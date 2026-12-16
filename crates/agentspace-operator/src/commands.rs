@@ -99,6 +99,14 @@ pub trait Reach {
         remote: &dyn Remote,
     ) -> Result<(), Failure>;
 
+    /// The instance that the command which started this program has already started and waited for:
+    /// `AGENTSPACE_READY_INSTANCE` as the program started, or `None` when it was unset or empty
+    /// (D171 G7, D172 K13). **`up` MUST ask only when it is nested**, and the value MUST NOT be
+    /// printed. The default is none, so a stand-in that does not answer waits as before.
+    fn ready_instance(&self) -> Option<String> {
+        None
+    }
+
     /// The platform seam's rows for a normalized platform (operator.md, The platform seam), or
     /// `None` for one agentspace does not support. The default is
     /// [`agentspace_platforms::for_platform`], the one function that picks a host's rows (D101);
@@ -306,7 +314,7 @@ impl HostRef {
 /// exactly (D91, D128). A host with no record fails before any program
 /// starts or any AWS call is made (operator.md, From the command line), and a project's host on
 /// one platform never stands in for its host on another.
-fn resolve(hosts: &Hosts, key: &HostKey) -> Result<HostRef, Failure> {
+pub(crate) fn resolve(hosts: &Hosts, key: &HostKey) -> Result<HostRef, Failure> {
     host_for_keyed(hosts, key)
         .map(HostRef::from_record)
         .ok_or_else(|| Failure {
@@ -364,13 +372,18 @@ pub fn dispatch(request: &Request, parts: &Parts) -> Result<Outcome, Failure> {
     if request.command == Command::Guard {
         return crate::guard::guard(parts);
     }
+    // `down -Unleased` (D153 F3, D158 U4; D175 K14): the stop a release asks. It finds its own record,
+    // since it logs how it ended even when it finds none.
+    if request.command == Command::Down && request.unleased {
+        return crate::unleased::run_unleased(request, parts).map(|()| Outcome::Done);
+    }
     dispatch_command(request, parts).map(|()| Outcome::Done)
 }
 
 /// The host a request names. The command line gives every command that reaches here a `-Host`, or
 /// `-All`, which never asks (D128); a request built some other way without one is refused with the
 /// command line's own message, before anything is read.
-fn named_key(request: &Request) -> Result<HostKey, Failure> {
+pub(crate) fn named_key(request: &Request) -> Result<HostKey, Failure> {
     request.host_key().ok_or_else(|| Failure {
         message: crate::cli::needs_host(request.command).unwrap_or_else(|| {
             format!(
@@ -382,7 +395,7 @@ fn named_key(request: &Request) -> Result<HostKey, Failure> {
     })
 }
 
-/// Runs a parsed command that is not `guard`.
+/// Runs a parsed command that is neither `guard` nor `down -Unleased`.
 ///
 /// `ca`, `provision` and `sync -All` read no record here: `ca` takes no host, `provision` finds its
 /// own (operator.md, provision, step 1), and `sync -All` reads the registry itself. Every other
@@ -425,9 +438,6 @@ fn dispatch_command(request: &Request, parts: &Parts) -> Result<(), Failure> {
     let host = resolve(&registry, &named_key(request)?)?;
     match request.command {
         Command::Up => up(parts, &host, request.alias.as_deref()),
-        // `down -Unleased` (D153 F3, D158 U4): the stop a release asks, which stops nothing under a
-        // live lease or a held `provision.lock`, and signs and writes no alias.
-        Command::Down if request.unleased => crate::unleased::down_unleased(parts, &host),
         Command::Down => down(parts, &host),
         Command::Status => status(parts, &host),
         Command::Grow => grow(parts, &host, request.gib),
@@ -589,7 +599,13 @@ pub fn up(parts: &Parts, host: &HostRef, alias: Option<&str>) -> Result<(), Fail
 /// operator alias, `agentspace-host.<host name>`, which its deadline's message names whatever log
 /// command the host's seam names after it (operator.md, Starting a host and waiting for it, "At
 /// the deadline"; D91, D128, D144 C1); `-Alias`, the push's, never reaches it.
+///
+/// **What this command found ready is noted for the programs it starts from then on** (D172 K13):
+/// any earlier note is forgotten first, so a step that fails leaves none, and the instance is noted
+/// once the step has succeeded. **A nested `up` does not wait again** for the running instance its
+/// own command found ready ([`Reach::ready_instance`]); one that is not nested never asks.
 fn start_and_wait(parts: &Parts, host: &HostRef, cache: &HostCache) -> Result<String, Failure> {
+    agentspace_run::forget_ready_instance();
     let seam = parts.reach.seam(&host.key.platform).ok_or_else(not_built)?;
     // Step 1a (operator.md, up; D138, O1; #0342): the host's `provision.lock` is tried, without
     // waiting, before a stopped host is started. The try is here, in `up`'s own start, and never in
@@ -601,7 +617,12 @@ fn start_and_wait(parts: &Parts, host: &HostRef, cache: &HostCache) -> Result<St
         cache,
         &host.stack,
     )?;
-    agentspace_box::start_and_wait_on(
+    let known_ready = if parts.ctx.nested {
+        parts.reach.ready_instance()
+    } else {
+        None
+    };
+    agentspace_box::start_and_wait_known_ready_on(
         parts.aws,
         parts.say,
         parts.clock,
@@ -611,7 +632,9 @@ fn start_and_wait(parts: &Parts, host: &HostRef, cache: &HostCache) -> Result<St
         seam,
         // A person's `up` starts its host whatever the leases say, and logs it (D171 G1 and G3).
         &agentspace_sync::LoggedStart::operator(parts.ctx, &host.key),
+        known_ready.as_deref(),
     )
+    .inspect(|id| agentspace_run::note_ready_instance(id))
 }
 
 /// The host's instance ID: from its record, or from its stack's output when the record has none,
@@ -648,9 +671,11 @@ pub fn down(parts: &Parts, host: &HostRef) -> Result<(), Failure> {
 
 /// The stop alone: asks EC2 to stop the instance, whatever state it is in, and prints
 /// `Stopping <id>.` once the request is accepted. It does not wait. `down -All` runs it for each
-/// host, and signs nothing.
+/// host, and signs nothing. Before the request, it forgets any instance noted ready, whether or not
+/// the request is accepted (D172 K13).
 pub(crate) fn stop(parts: &Parts, host: &HostRef) -> Result<(), Failure> {
     let id = instance_id(parts, host)?;
+    agentspace_run::forget_ready_instance();
     parts.aws.call(&Call {
         service: "ec2",
         operation: "stop-instances",

@@ -373,7 +373,11 @@ fn after_first_walk(
 
     // One line for every walk, written before the lease folder is deleted. A log that cannot be
     // written is ignored.
-    append_release_line(&ctx.state_dir, lease.id, &walks.log_text());
+    append_release_line(
+        &ctx.state_dir,
+        &format!("lease={}", lease.id),
+        &walks.log_text(),
+    );
 
     // When the alias file could not be deleted, the lease folder is left alone.
     removed?;

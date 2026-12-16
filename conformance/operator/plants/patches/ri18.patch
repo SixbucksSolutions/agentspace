@@ -1,0 +1,14 @@
+diff --git a/crates/agentspace-sync/src/syncing.rs b/crates/agentspace-sync/src/syncing.rs
+index ce13045..95b441e 100644
+--- a/crates/agentspace-sync/src/syncing.rs
++++ b/crates/agentspace-sync/src/syncing.rs
+@@ -468,8 +468,8 @@ pub(crate) fn install_step(
+     watch: Option<&InstallWatch<'_>>,
+ ) -> Result<(), Failure> {
+     let installed = ssh_to(remote, alias, &rows.install_command);
+-    agentspace_run::forget_ready_instance();
+     check(installed?, INSTALL_FAILED)?;
++    agentspace_run::forget_ready_instance();
+     if let (Some(watch), Some(path)) = (watch, rows.install_warnings_path.as_deref()) {
+         read_back_warnings(remote, alias, path, watch);
+     }

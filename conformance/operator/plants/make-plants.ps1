@@ -1,8 +1,10 @@
 #Requires -Version 7
 # Rebuilds the plants of E1.0-T04-S01 (#0306; D128) that E1.0-T05-S01 (#0308) kept: R1, R1b, R3, R6 and R7
-# for the box that ends, and S1 to S9 for scripts\retire-v10-box-record.ps1; and sl1 to sl11, the plants of
-# E1.08-T01-S01 (#0468; D171, D172) for the start of a host without a live lease; and st1 to st16, the
-# plants of E1.08-T02-S01 (#0473; D171 G3, D172 K12) for start.log
+# for the box that ends, and S1 to S9 for scripts\retire-v10-box-record.ps1; sl1 to sl11, the plants of
+# E1.08-T01-S01 (#0468; D171, D172) for the start of a host without a live lease; ul1 to ul13, the plants
+# of E1.08-T02-S04 (#0478; D175 K14) for the line `down -Unleased` adds to release.log; ri1 to ri18,
+# the plants of E1.08-T02-S02 (#0474; D171 G7, D172 K13) for the instance a command has found ready; and st1
+# to st16, the plants of E1.08-T02-S01 (#0473; D171 G3, D172 K12) for start.log
 # (conformance/operator/plants/README.md, which names the plants #0308 retired and why). Process tool, not
 # product (D28). A plant is a test asset and MUST NOT be applied to a build that ships, nor to a worktree.
 #
@@ -29,6 +31,9 @@ param(
   [switch]$FromWorktree,
   [string[]]$Plants = @('R1', 'R1b', 'R3', 'R6', 'R7', 'S1', 'S2', 'S2b', 'S3', 'S4', 'S5', 'S6', 'S7', 'S8', 'S9',
     'sl1', 'sl2', 'sl3', 'sl4', 'sl5', 'sl6', 'sl7', 'sl8', 'sl9', 'sl10', 'sl11',
+    'ul1', 'ul2', 'ul3', 'ul4', 'ul5', 'ul6', 'ul7', 'ul8', 'ul9', 'ul10', 'ul11', 'ul12', 'ul13',
+    'ri1', 'ri2', 'ri3', 'ri4', 'ri5', 'ri6', 'ri7', 'ri8', 'ri9', 'ri10', 'ri11', 'ri12', 'ri13', 'ri14', 'ri15',
+    'ri16', 'ri17', 'ri18',
     'st1', 'st2', 'st3', 'st4', 'st5', 'st6', 'st7', 'st8', 'st9', 'st10', 'st11', 'st12', 'st13', 'st14', 'st15', 'st16')
 )
 $ErrorActionPreference = 'Stop'
@@ -39,6 +44,10 @@ $script = 'scripts/retire-v10-box-record.ps1'
 $gate = 'crates/agentspace-ssh-proxy/src/gate.rs'
 $wait = 'crates/agentspace-box/src/wait.rs'
 $proxy = 'crates/agentspace-ssh-proxy/src/lib.rs'
+$unleased = 'crates/agentspace-operator/src/unleased.rs'
+$run = 'crates/agentspace-run/src/lib.rs'
+$commands = 'crates/agentspace-operator/src/commands.rs'
+$syncing = 'crates/agentspace-sync/src/syncing.rs'
 $provision = 'crates/agentspace-sync/src/provision.rs'
 $logged = 'crates/agentspace-sync/src/logged_start.rs'
 $startlog = 'crates/agentspace-hosts/src/startlog.rs'
@@ -85,6 +94,76 @@ $defs = [ordered]@{
   sl10 = @{ File = $gate; Old = "lease.project == self.key.project`n                && lease.platform"; New = "lease.platform" }
   # sl11: AGENTSPACE_NO_START is ignored entirely: the gate's first step is gone.
   sl11 = @{ File = $gate; Old = "        if self.no_start {`n            return Err(refusal(START_NOT_ALLOWED));`n        }`n"; New = "" }
+  # ul1 to ul13: the one line `down -Unleased` adds to release.log as it ends (E1.08-T02-S04, #0478; D175 K14),
+  # each but ul13 tagged in test-unmet-host-down-unleased.ps1, and each caught by the crates' tests.
+  # ul1: a stop EC2 accepted writes no line.
+  ul1  = @{ File = $unleased; Old = "        Ok(End::Accepted) => `"stop accepted`".to_string(),`n"; New = "        Ok(End::Accepted) => return,`n" }
+  # ul2: a live lease is logged as an accepted stop.
+  ul2  = @{ File = $unleased; Old = "            key.project, key.platform`n        );`n        parts.report.report(&nothing(&why));`n        return Ok(End::NotMade(why));`n"; New = "            key.project, key.platform`n        );`n        parts.report.report(&nothing(&why));`n        return Ok(End::Accepted);`n" }
+  # ul3: a held provision.lock is logged as an accepted stop.
+  ul3  = @{ File = $unleased; Old = "                key.host_name()`n            );`n            parts.report.report(&nothing(&why));`n            return Ok(End::NotMade(why));`n"; New = "                key.host_name()`n            );`n            parts.report.report(&nothing(&why));`n            return Ok(End::Accepted);`n" }
+  # ul4: a failure of the call to AWS, the expired sign-in included, writes no line.
+  ul4  = @{ File = $unleased; Old = "        Err(failure) => format!(`"stop failed"; New = "        Err(failure)`n            if failure.message == agentspace_operator_api::SIGN_IN_MESSAGE`n                || (failure.caller == agentspace_operator_api::CallerFailure::CouldNotReach`n                    && !failure.message.contains(`"host registry`")) =>`n        {`n            return;`n        }`n        Err(failure) => format!(`"stop failed" }
+  # ul5: a lease state file that is missing or cannot be read writes no line.
+  ul5  = @{ File = $unleased; Old = "        Err(failure) => format!(`"stop failed"; New = "        Err(failure) if failure.message.contains(`"The lease state file `") => return,`n        Err(failure) => format!(`"stop failed" }
+  # ul6: a release.log that cannot be written fails the command.
+  ul6  = @{ File = $unleased; Old = "    log_end(parts, &key, &ended);`n"; New = "    log_end(parts, &key, &ended);`n    if parts.reach.lease_state_dir(parts.ctx).join(`"release.log`").is_dir() {`n        return Err(fail(`"agentspace: Cannot write release.log.`".to_string()));`n    }`n" }
+  # ul7: a missing state folder is made for the line.
+  ul7  = @{ File = $unleased; Old = "    agentspace_driver_ec2::append_host_line("; New = "    let _ = fs::create_dir_all(&state_dir);`n    agentspace_driver_ec2::append_host_line(" }
+  # ul8: a failure's message keeps its `agentspace: ` prefix in the line.
+  ul8  = @{ File = $unleased; Old = "        .strip_prefix(`"agentspace: `")`n        .unwrap_or(message)`n"; New = "" }
+  # ul9: plain `down` adds a line too.
+  ul9  = @{ File = 'crates/agentspace-operator/src/commands.rs'; Old = "    stop(parts, host)?;`n    sign(parts, host)`n"; New = "    stop(parts, host)?;`n    let state_dir = parts.reach.lease_state_dir(parts.ctx);`n    agentspace_driver_ec2::append_host_line(&state_dir, &host.key, `"stop accepted`");`n    sign(parts, host)`n" }
+  # ul10: a registry that cannot be read, and a host with no record, fail before anything is logged.
+  ul10 = @{ File = $unleased; Old = "    let ended = down_unleased(parts, &key);`n"; New = "    resolve(&read_registry(&parts.ctx.home)?, &key)?;`n    let ended = down_unleased(parts, &key);`n" }
+  # ul11: the line names the project, not the host, for a host off linux/arm64.
+  ul11 = @{ File = 'crates/agentspace-driver-ec2/src/walk.rs'; Old = "&format!(`"host={}`", key.host_name())"; New = "&format!(`"host={}`", key.project)" }
+  # ul12: a failure's line breaks and other control characters reach the log.
+  ul12 = @{ File = $unleased; Old = "        .map(|c| if c.is_control() { '?' } else { c })`n"; New = "" }
+  # ul13: the writer finds the log's end and then writes there, in two steps, so two writers at once lose lines. No
+  # case can show it; walk.rs's two-writers test fails it.
+  ul13 = @{ File = 'crates/agentspace-driver-ec2/src/walk.rs'; Edits = @(
+      @{ Old = "    options.create(true).append(true);`n"; New = "    options.create(true).write(true).truncate(false);`n" },
+      @{ Old = "        let _ = file.write_all(line.as_bytes());`n"; New = "        let _ = std::io::Seek::seek(&mut file, std::io::SeekFrom::End(0));`n        let _ = file.write_all(line.as_bytes());`n" }
+    ) }
+  # ri1 to ri18: the instance a command has found ready (E1.08-T02-S02, #0474; D171 G7, D172 K13). ri3 leaves an
+  # argument that is never read, which the build warns of and does not refuse.
+  # ri1: no program is given the variable.
+  ri1  = @{ File = $run; Old = "        Some(id) => cmd.env(READY_INSTANCE_VAR, id),`n"; New = "        Some(_) => cmd.env_remove(READY_INSTANCE_VAR),`n" }
+  # ri2: an inherited value is not removed when no instance is noted.
+  ri2  = @{ File = $run; Old = "        None => cmd.env_remove(READY_INSTANCE_VAR),`n"; New = "        None => cmd,`n" }
+  # ri3: the start-and-wait step ignores the instance it is told is ready.
+  ri3  = @{ File = $wait; Old = "    let known = state == `"running`" && known_ready == Some(id);`n"; New = "    let known = false;`n" }
+  # ri4: any instance counts as the one the step is told is ready.
+  ri4  = @{ File = $wait; Old = "    let known = state == `"running`" && known_ready == Some(id);`n"; New = "    let known = state == `"running`" && known_ready.is_some();`n" }
+  # ri5: any state counts, so the instance is not waited for after its start either.
+  ri5  = @{ File = $wait; Old = "    let known = state == `"running`" && known_ready == Some(id);`n"; New = "    let known = known_ready == Some(id);`n" }
+  # ri6: the ProxyCommand reads the variable when AGENTSPACE_NESTED is unset too.
+  ri6  = @{ File = $proxy; Old = "    if !ctx.nested {`n        return None;`n    }`n    let id = env.get(READY_INSTANCE_VAR)"; New = "    let _ = ctx;`n    let id = env.get(READY_INSTANCE_VAR)" }
+  # ri7: the operator's up reads it when AGENTSPACE_NESTED is unset too.
+  ri7  = @{ File = $commands; Old = "    let known_ready = if parts.ctx.nested {`n        parts.reach.ready_instance()`n    } else {`n        None`n    };`n"; New = "    let known_ready = parts.reach.ready_instance();`n" }
+  # ri8: sync does not note the instance after its own start and wait.
+  ri8  = @{ File = $syncing; Old = "    )`n    .inspect(|id| agentspace_run::note_ready_instance(id))`n"; New = "    )`n" }
+  # ri9: the instance is not forgotten after the install.
+  ri9  = @{ File = $syncing; Old = "    agentspace_run::forget_ready_instance();`n    check(installed?, INSTALL_FAILED)?;`n"; New = "    check(installed?, INSTALL_FAILED)?;`n" }
+  # ri10: the next host's part of sync -All begins with the last one's instance.
+  ri10 = @{ File = $syncing; Old = "        // The programs of this host's part MUST NOT be given the last one's instance.`n        agentspace_run::forget_ready_instance();`n"; New = "" }
+  # ri11: a stop does not forget the instance.
+  ri11 = @{ File = $commands; Old = "    let id = instance_id(parts, host)?;`n    agentspace_run::forget_ready_instance();`n    parts.aws.call("; New = "    let id = instance_id(parts, host)?;`n    parts.aws.call(" }
+  # ri12: the instance is not noted again after the patch wait.
+  ri12 = @{ File = $syncing; Old = "    // The patch run the install may have started is over, so the host is ready again (D172 K13).`n    agentspace_run::note_ready_instance(&instance_id);`n"; New = "" }
+  # ri13: a full run does not note the instance after its step 5.
+  ri13 = @{ File = $provision; Old = "    // The programs from here on do not wait for the instance again (D172 K13).`n    agentspace_run::note_ready_instance(&instance_id);`n"; New = "" }
+  # ri14: a quick start does not note the instance after its start and wait.
+  ri14 = @{ File = $provision; Old = "    };`n    agentspace_run::note_ready_instance(&instance_id);`n"; New = "    };`n" }
+  # ri15: bootstrap does not note the instance after its own start and wait.
+  ri15 = @{ File = 'crates/agentspace-sync/src/bootstrap.rs'; Old = "    // Its programs' nested ``up`` does not wait for the instance again (D172 K13).`n    agentspace_run::note_ready_instance(&instance_id);`n"; New = "" }
+  # ri16: up does not note the instance after its own start and wait.
+  ri16 = @{ File = $commands; Old = "        known_ready.as_deref(),`n    )`n    .inspect(|id| agentspace_run::note_ready_instance(id))`n"; New = "        known_ready.as_deref(),`n    )`n" }
+  # ri17: sync does not forget the earlier instance before its own start and wait.
+  ri17 = @{ File = $syncing; Old = "    agentspace_run::forget_ready_instance();`n    start_and_wait_on(`n"; New = "    start_and_wait_on(`n" }
+  # ri18: the instance is forgotten only after an install that exited 0, so a failed one keeps it.
+  ri18 = @{ File = $syncing; Old = "    agentspace_run::forget_ready_instance();`n    check(installed?, INSTALL_FAILED)?;`n"; New = "    check(installed?, INSTALL_FAILED)?;`n    agentspace_run::forget_ready_instance();`n" }
   # st1 to st16: start.log (E1.08-T02-S01, #0473; D171 G3, D172 K12), each tagged in test-start-log.ps1 but st13
   # and st16, which a Rust test alone shows. Several leave a name that is never used, which the build warns of and
   # does not refuse.

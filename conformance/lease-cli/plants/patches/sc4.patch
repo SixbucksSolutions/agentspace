@@ -1,0 +1,12 @@
+diff --git a/crates/agentspace-connections/src/walk.rs b/crates/agentspace-connections/src/walk.rs
+--- a/crates/agentspace-connections/src/walk.rs
++++ b/crates/agentspace-connections/src/walk.rs
+@@ -130,7 +130,7 @@
+ fn names_alias(kind: Kind, command_line: &str, alias: &str) -> bool {
+     let args = argv::split_command_line(command_line);
+     let found = match kind {
+-        Kind::Ssh => argv::ssh_destination(&args),
++        Kind::Ssh => argv::ssh_destination(&args).filter(|_| false),
+         Kind::Proxy => argv::proxy_alias(&args),
+     };
+     found.is_some_and(|found| argv::is_alias(&found, alias))

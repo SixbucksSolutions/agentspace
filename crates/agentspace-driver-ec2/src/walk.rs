@@ -30,6 +30,7 @@ use agentspace_connections::line::release_text;
 use agentspace_connections::{
     EndError, Result as WalkResult, Walked, end_alias_clients, end_alias_clients_under,
 };
+use agentspace_hosts::HostKey;
 use agentspace_state::{format_time, now};
 
 /// The most walks one release makes, its first two included (driver.md, "Release a lease").
@@ -199,12 +200,13 @@ impl Walker {
     }
 }
 
-/// Appends the release's one line to `<state folder>\release.log`: a UTC time, `lease=<id>` and
-/// the text, ending in one LF, written whole in one write. The file is created when missing and
-/// opened for append sharing read, write and delete. Any failure is ignored (driver.md, "Where
-/// the count is logged").
-pub(crate) fn append_release_line(state_dir: &Path, lease_id: &str, text: &str) {
-    let line = format!("{} lease={lease_id} {text}\n", format_time(now()));
+/// Appends one line to `<state folder>\release.log`: a UTC time, the line's subject (`lease=<id>`
+/// for a release, `host=<host name>` for a stop's end) and the text, ending in one LF, written
+/// whole in one write. The file is created when missing and opened for append sharing read, write
+/// and delete, so two writers at once each add a whole line. The state folder is never made, and
+/// any failure is ignored (driver.md, "Where the count is logged"; state.md, "The release log").
+pub(crate) fn append_release_line(state_dir: &Path, subject: &str, text: &str) {
+    let line = format!("{} {subject} {text}\n", format_time(now()));
     let mut options = OpenOptions::new();
     options.create(true).append(true);
     #[cfg(windows)]
@@ -216,6 +218,14 @@ pub(crate) fn append_release_line(state_dir: &Path, lease_id: &str, text: &str) 
     if let Ok(mut file) = options.open(state_dir.join("release.log")) {
         let _ = file.write_all(line.as_bytes());
     }
+}
+
+/// Appends how the stop of the host `key` ended to `<state folder>\release.log`, as
+/// `<UTC time> host=<host name> <text>` (D175 K14): the one line `agentspace-operator down
+/// -Unleased` adds as it ends, through the writer the release's own lines use. `text` MUST hold no
+/// control character, so that it stays one line. A line that cannot be written is ignored.
+pub fn append_host_line(state_dir: &Path, key: &HostKey, text: &str) {
+    append_release_line(state_dir, &format!("host={}", key.host_name()), text);
 }
 
 #[cfg(test)]
@@ -239,6 +249,92 @@ mod tests {
     }
 
     const SOON: Duration = Duration::from_millis(5);
+
+    /// The log's bytes less each line's time, which is checked: a UTC time to the whole second.
+    fn untimed(dir: &Path) -> String {
+        let text = std::fs::read_to_string(dir.join("release.log")).unwrap();
+        assert!(text.ends_with('\n') && !text.contains('\r'));
+        text.lines()
+            .map(|line| {
+                let (time, rest) = line.split_once(' ').unwrap();
+                let at = agentspace_state::parse_time(time).expect("A UTC time first");
+                assert_eq!(format_time(at), time);
+                format!("{rest}\n")
+            })
+            .collect()
+    }
+
+    #[test]
+    fn both_subjects_lines_are_appended_by_the_one_writer() {
+        let dir = tempfile::tempdir().unwrap();
+        append_release_line(
+            dir.path(),
+            "lease=a-lease",
+            "stop asked project=p platform=q",
+        );
+        append_host_line(dir.path(), &HostKey::linux_arm64("swim"), "stop accepted");
+        append_host_line(
+            dir.path(),
+            &HostKey::new("swim", "windows/amd64"),
+            "stop failed reason=A reason.",
+        );
+        assert_eq!(
+            untimed(dir.path()),
+            "lease=a-lease stop asked project=p platform=q\n\
+             host=swim stop accepted\n\
+             host=swim.windows-amd64 stop failed reason=A reason.\n"
+        );
+    }
+
+    /// A release writes the log under the lease state lock and a stop writes it under none, so both
+    /// can write it at the same moment, each through a handle of its own.
+    #[test]
+    fn two_writers_at_once_each_add_every_line_whole_and_in_order() {
+        const EACH: usize = 2000;
+        // Lines of many lengths, so that one written over another's end shows.
+        let text = |what: &str, i: usize| format!("{what} {i} {}.", "x".repeat(i * 37 % 400));
+        let dir = tempfile::tempdir().unwrap();
+        let start = std::sync::Barrier::new(2);
+        std::thread::scope(|scope| {
+            scope.spawn(|| {
+                start.wait();
+                for i in 0..EACH {
+                    append_release_line(dir.path(), "lease=a-lease", &text("stop asked", i));
+                }
+            });
+            scope.spawn(|| {
+                let key = HostKey::linux_arm64("swim");
+                start.wait();
+                for i in 0..EACH {
+                    append_host_line(dir.path(), &key, &text("stop accepted", i));
+                }
+            });
+        });
+        let log = untimed(dir.path());
+        let of = |subject: &str| -> Vec<&str> {
+            log.lines().filter(|l| l.starts_with(subject)).collect()
+        };
+        let want = |subject: &str, what: &str| -> Vec<String> {
+            (0..EACH)
+                .map(|i| format!("{subject}{}", text(what, i)))
+                .collect()
+        };
+        assert_eq!(log.lines().count(), 2 * EACH, "No line is lost or broken");
+        assert!(of("lease=a-lease ") == want("lease=a-lease ", "stop asked"));
+        assert!(of("host=swim ") == want("host=swim ", "stop accepted"));
+    }
+
+    #[test]
+    fn a_line_makes_no_state_folder_and_a_folder_at_the_logs_path_is_left() {
+        let dir = tempfile::tempdir().unwrap();
+        let missing = dir.path().join("missing");
+        append_host_line(&missing, &HostKey::linux_arm64("swim"), "stop accepted");
+        assert!(!missing.exists());
+        let log = dir.path().join("release.log");
+        std::fs::create_dir(&log).unwrap();
+        append_host_line(dir.path(), &HostKey::linux_arm64("swim"), "stop accepted");
+        assert_eq!(std::fs::read_dir(&log).unwrap().count(), 0);
+    }
 
     #[test]
     fn a_further_walk_is_due_while_the_walk_before_ended_a_client() {

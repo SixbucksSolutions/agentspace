@@ -1,8 +1,8 @@
 diff --git a/crates/agentspace-sync/src/provision.rs b/crates/agentspace-sync/src/provision.rs
-index 0efc920..65ccc36 100644
+index 5a4bf58..d3914cf 100644
 --- a/crates/agentspace-sync/src/provision.rs
 +++ b/crates/agentspace-sync/src/provision.rs
-@@ -1002,7 +1002,7 @@ fn quick_start(
+@@ -1006,7 +1006,7 @@ fn quick_start(
          &record.stack,
          &alias,
          platform,

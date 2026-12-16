@@ -16,7 +16,7 @@
 //!   Every other outcome is a check that was not ready: `pending`, `unknown`, an empty or
 //!   unexpected answer, an invocation that ended in another status, 20 polls without an end, a
 //!   failed `ssm send-command` other than #0034's sign-in failure, and a `send-command` answer that
-//!   is empty, is not JSON or has no `Command.CommandId`. It has none of the four exceptions of
+//!   is empty, is not JSON or has no `Command.CommandId`. It has none of the exceptions of
 //!   `up`'s wait.
 //! - **A `failed` answer MUST NOT fail `sync`**: it ends the wait at once with one warning, and
 //!   `sync` goes on (P21).

@@ -162,6 +162,11 @@ mod tests {
     /// What the test does to the home while the host stops.
     type DuringWait<'a> = Box<dyn Fn(&Path) + 'a>;
 
+    /// A launch time more than 20 minutes ago: a `running` host is not waited for.
+    const LONG_AGO: &str = "2020-01-01T00:00:00Z";
+    /// 10 minutes before [`start`]: a `running` host is waited for.
+    const YOUNG: &str = "2026-12-14T18:51:30Z";
+
     /// The lines of `start.log` in `home` after its first `before`, each without its time and
     /// without the names above, which are the machine's own on Windows and `-` on any other system.
     /// With no file, or a folder in its place, none.
@@ -184,11 +189,12 @@ mod tests {
             .collect()
     }
 
-    /// An EC2 whose host is in `state`, and ready at its first check once it is started. While its
-    /// `ec2 wait` runs, `during_wait` runs. Its `start-instances` fails when `start_fails`, and
-    /// counts the lines `start.log` has gained since its first `before`.
+    /// An EC2 whose host is in `state`, launched at `launched`, and ready at its first check once it
+    /// is started. While its `ec2 wait` runs, `during_wait` runs. Its `start-instances` fails when
+    /// `start_fails`, and counts the lines `start.log` has gained since its first `before`.
     struct Ec2<'a> {
         state: &'a str,
+        launched: &'a str,
         home: &'a Path,
         before: usize,
         start_fails: bool,
@@ -202,7 +208,7 @@ mod tests {
             self.events.borrow_mut().push(call.operation.to_string());
             Ok(match call.operation {
                 "describe-instances" => json!({"Reservations":[{"Instances":[{
-                    "State": {"Name": self.state}, "LaunchTime": "2020-01-01T00:00:00Z"}]}]}),
+                    "State": {"Name": self.state}, "LaunchTime": self.launched}]}]}),
                 "wait" => {
                     (self.during_wait)(self.home);
                     Value::Null
@@ -354,6 +360,8 @@ mod tests {
     /// One connection, as a test sets it up.
     struct Case<'a> {
         state: &'a str,
+        launched: &'a str,
+        ready_instance: Option<&'a str>,
         platform: &'a str,
         alias: &'a str,
         nested: bool,
@@ -383,6 +391,8 @@ mod tests {
             now.set(start());
             Case {
                 state,
+                launched: LONG_AGO,
+                ready_instance: None,
                 platform: ARM,
                 alias: HOST_ALIAS,
                 nested: false,
@@ -427,6 +437,9 @@ mod tests {
             if let Some(value) = self.no_start {
                 pairs.push(("AGENTSPACE_NO_START", value.into()));
             }
+            if let Some(value) = self.ready_instance {
+                pairs.push((agentspace_run::READY_INSTANCE_VAR, value.into()));
+            }
             if let Some(dir) = &self.state_dir {
                 pairs.push(("AGENTSPACE_STATE_DIR", dir.clone().into_os_string()));
             }
@@ -442,6 +455,7 @@ mod tests {
             let say = Printer::new(Mode::Caller, false, self.diagnostic, Box::new(cap.clone()));
             let ec2 = Ec2 {
                 state: self.state,
+                launched: self.launched,
                 home: &home.0,
                 before,
                 start_fails: self.start_fails,
@@ -962,6 +976,160 @@ mod tests {
                 drop(held);
             }
         }
+    }
+
+    // The instance the connection's command found ready (D171 G7, D172 K13; #0474).
+
+    /// The whole of a connection to a host that is running and not waited for again.
+    const ONE_READ: [&str; 1] = ["describe-instances"];
+    /// The whole of a connection that waits for a young running host: its state, its launch time,
+    /// then the patch check.
+    const WAITED: [&str; 5] = [
+        "describe-instances",
+        "describe-instances",
+        "describe-instance-information",
+        "send-command",
+        "get-command-invocation",
+    ];
+
+    /// A young host, nested or not, with `AGENTSPACE_READY_INSTANCE` as `value` has it.
+    fn young<'a>(
+        state: &'a str,
+        nested: bool,
+        value: Option<&'a str>,
+        now: &'a Cell<i64>,
+    ) -> Case<'a> {
+        let mut case = Case::new(state, now);
+        case.launched = YOUNG;
+        case.nested = nested;
+        case.ready_instance = value;
+        case
+    }
+
+    /// A nested connection told its running instance is ready reads its state and nothing more: no
+    /// launch time, and no Session Manager call. (plant ri3-step-ignores)
+    #[test]
+    fn a_nested_connection_does_not_wait_again_for_the_instance_found_ready() {
+        let now = Cell::new(0);
+        let home = Home::new();
+        let seen = young("running", true, Some(ID), &now).run(&home);
+        assert_eq!(seen.result, Ok(ID.to_string()));
+        assert_eq!(seen.events, ONE_READ);
+        assert_eq!(seen.lines, ["The host is ready."]);
+        // The same connection told nothing waits, so the one read above is the variable's doing.
+        let seen = young("running", true, None, &now).run(&home);
+        assert_eq!(seen.events, WAITED);
+    }
+
+    /// Another instance, an empty value and a value that only holds the ID wait as a connection told
+    /// nothing does, and so does one that is not nested, whatever it is told.
+    /// (plant ri4-any-instance) (plant ri6-not-nested)
+    #[test]
+    fn any_other_value_and_a_connection_that_is_not_nested_wait_as_before() {
+        let now = Cell::new(0);
+        let longer = format!("{ID}0");
+        for (what, nested, value) in [
+            ("another instance", true, "i-0fedcba9876543210"),
+            ("empty", true, ""),
+            ("longer", true, longer.as_str()),
+            ("the first half", true, &ID[..10]),
+            ("not nested", false, ID),
+        ] {
+            let home = Home::new();
+            let seen = young("running", nested, Some(value), &now).run(&home);
+            assert_eq!(seen.result, Ok(ID.to_string()), "{what}");
+            assert_eq!(seen.events, WAITED, "{what}");
+        }
+    }
+
+    /// The instance found ready changes nothing for a host that is not `running`: it is started and
+    /// waited for, or waited for, with the very calls and lines of a connection told nothing.
+    /// (plant ri5-any-state)
+    #[test]
+    fn the_instance_found_ready_is_waited_for_again_unless_it_is_running() {
+        let now = Cell::new(0);
+        for state in ["pending", "stopped", "stopping"] {
+            let home = Home::new();
+            let told = young(state, true, Some(ID), &now).run(&home);
+            let untold = young(state, true, None, &now).run(&home);
+            assert_eq!(told.result, Ok(ID.to_string()), "{state}");
+            assert_eq!(told.events, untold.events, "{state}");
+            assert_eq!(told.lines, untold.lines, "{state}");
+            assert!(told.events.iter().any(|e| e == "send-command"), "{state}");
+            assert_eq!(told.started(), state != "pending", "{state}");
+        }
+    }
+
+    /// `AGENTSPACE_NO_START` stands beside it: a stopped host is not started.
+    #[test]
+    fn the_instance_found_ready_is_not_started_under_no_start() {
+        let now = Cell::new(0);
+        for state in ["stopped", "stopping"] {
+            let home = Home::new();
+            let mut case = young(state, true, Some(ID), &now);
+            case.no_start = Some("1");
+            case.run(&home)
+                .assert_refused(START_NOT_ALLOWED, &[], &["describe-instances"], state);
+        }
+    }
+
+    /// During a full provisioning run the run holds the host's lock, so step 1a reads the state once
+    /// more before the step's own read, and a connection told the instance is ready makes those two
+    /// reads and no Session Manager call. (plant ri3-step-ignores)
+    #[test]
+    fn under_a_run_s_lock_the_instance_found_ready_takes_two_reads() {
+        let now = Cell::new(0);
+        let home = Home::new();
+        let _held = agentspace_hosts::try_run_lock_keyed(&home.0, &HostKey::new("orchard", ARM))
+            .unwrap()
+            .expect("The test takes a free lock");
+        let seen = young("running", true, Some(ID), &now).run(&home);
+        assert_eq!(seen.result, Ok(ID.to_string()));
+        assert_eq!(seen.events, ["describe-instances", "describe-instances"]);
+    }
+
+    /// A connection leaves no instance noted, whether it waited or was told its instance is ready,
+    /// nested or not: the note is the operator's own wait's (D172 K13).
+    #[test]
+    fn a_connection_never_notes_the_instance_it_waited_for() {
+        let now = Cell::new(0);
+        for (what, nested, value) in [
+            ("nested, told nothing", true, None),
+            ("nested, told its own", true, Some(ID)),
+            ("not nested", false, None),
+        ] {
+            agentspace_run::forget_ready_instance();
+            let home = Home::new();
+            let seen = young("running", nested, value, &now).run(&home);
+            assert!(seen.result.is_ok(), "{what}");
+            assert!(agentspace_run::ready_instance().is_none(), "{what}");
+        }
+    }
+
+    /// A value that is not text names no instance.
+    #[cfg(unix)]
+    #[test]
+    fn a_value_that_is_not_text_names_no_instance() {
+        use std::os::unix::ffi::OsStringExt;
+        let ctx = Context {
+            home: std::path::PathBuf::from("no-home"),
+            local_app_data: None,
+            system_root: std::path::PathBuf::from("no-system-root"),
+            nested: true,
+        };
+        let name = agentspace_run::READY_INSTANCE_VAR;
+        let not_text = Env::from_pairs([(name, OsString::from_vec(vec![0xff]))]);
+        assert!(crate::known_ready(&ctx, &not_text).is_none());
+        let text = Env::from_pairs([(name, ID)]);
+        assert!(crate::known_ready(&ctx, &text).is_some());
+    }
+
+    /// The program reads the variable as it starts, and its [`Env`] never shows a value.
+    #[test]
+    fn the_program_reads_the_instance_found_ready() {
+        assert!(crate::NAMES.contains(&agentspace_run::READY_INSTANCE_VAR));
+        let env = Env::from_pairs([(agentspace_run::READY_INSTANCE_VAR, ID)]);
+        assert!(!format!("{env:?}").contains(ID), "A value was formatted");
     }
 
     /// The token push's ssh is given `AGENTSPACE_NO_START=1`: the choices `up_over` gives the push,

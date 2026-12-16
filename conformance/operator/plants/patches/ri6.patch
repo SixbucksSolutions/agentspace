@@ -1,0 +1,15 @@
+diff --git a/crates/agentspace-ssh-proxy/src/lib.rs b/crates/agentspace-ssh-proxy/src/lib.rs
+index 98da8c8..9f7206c 100644
+--- a/crates/agentspace-ssh-proxy/src/lib.rs
++++ b/crates/agentspace-ssh-proxy/src/lib.rs
+@@ -241,9 +241,7 @@ pub fn push_ssh(ssh: SystemSsh, stderr: &SshStderr) -> SystemSsh {
+ /// means nothing. An empty value is an unset one, and one that is not text names no instance. Its
+ /// value MUST NOT be printed.
+ fn known_ready(ctx: &Context, env: &Env) -> Option<String> {
+-    if !ctx.nested {
+-        return None;
+-    }
++    let _ = ctx;
+     let id = env.get(READY_INSTANCE_VAR)?.into_string().ok()?;
+     (!id.is_empty()).then_some(id)
+ }

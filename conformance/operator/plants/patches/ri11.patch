@@ -1,0 +1,12 @@
+diff --git a/crates/agentspace-operator/src/commands.rs b/crates/agentspace-operator/src/commands.rs
+index 277b2a5..f101b08 100644
+--- a/crates/agentspace-operator/src/commands.rs
++++ b/crates/agentspace-operator/src/commands.rs
+@@ -673,7 +673,6 @@ pub fn down(parts: &Parts, host: &HostRef) -> Result<(), Failure> {
+ /// the request is accepted (D172 K13).
+ pub(crate) fn stop(parts: &Parts, host: &HostRef) -> Result<(), Failure> {
+     let id = instance_id(parts, host)?;
+-    agentspace_run::forget_ready_instance();
+     parts.aws.call(&Call {
+         service: "ec2",
+         operation: "stop-instances",

@@ -1,0 +1,13 @@
+diff --git a/crates/agentspace-run/src/lib.rs b/crates/agentspace-run/src/lib.rs
+index 1895f4d..50802ec 100644
+--- a/crates/agentspace-run/src/lib.rs
++++ b/crates/agentspace-run/src/lib.rs
+@@ -445,7 +445,7 @@ fn prepare_with_env(cmd: &mut Command, env_names: impl Iterator<Item = OsString>
+     }
+     cmd.env("AGENTSPACE_NESTED", "1");
+     match ready_instance() {
+-        Some(id) => cmd.env(READY_INSTANCE_VAR, id),
++        Some(_) => cmd.env_remove(READY_INSTANCE_VAR),
+         // An inherited value names an instance this command did not find ready itself.
+         None => cmd.env_remove(READY_INSTANCE_VAR),
+     };

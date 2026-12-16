@@ -31,6 +31,9 @@
 //!
 //!   Each of the four takes a [`StartGate`], its last argument, which the step asks before it starts
 //!   the host: the step itself reads no lease (D172 K1).
+//! - [`start_and_wait_known_ready_on`]: [`start_and_wait_on`] for a nested `up`, with the instance
+//!   the command that started it has already found ready, which a `running` host is not waited for
+//!   again (D171 G7, D172 K13). **This crate reads no environment:** the caller passes the ID.
 //! - [`run_command_parameters`]: the `--parameters` value of a Run Command to a host of a
 //!   platform, the shorthand on `AWS-RunShellScript` and the JSON value on every other document.
 //! - [`instance_id`]: the instance ID from the cache, or from the given stack's output when the cache
@@ -155,10 +158,36 @@ pub fn start_and_wait_on(
     platform: &dyn HostPlatform,
     gate: &dyn StartGate,
 ) -> Result<String, Failure> {
+    start_and_wait_known_ready_on(aws, say, clock, cache, stack, alias, platform, gate, None)
+}
+
+/// [`start_and_wait_on`] with the instance a nested `up` was told is ready (operator.md, Starting a
+/// host and waiting for it, step 2; D171 G7, D172 K13).
+///
+/// `known_ready` is the instance that the command which started this program has itself started and
+/// waited for, or `None`. **For that instance alone, and only when the state this step has just read
+/// is `running`, the step makes no launch-time read and no wait**, and prints `Ready: <id>` as
+/// always. Any other instance or state goes exactly as [`start_and_wait_on`], `gate`'s questions
+/// included. An empty ID MUST be passed as `None`.
+///
+/// **A caller MUST pass one only when it is nested** (`AGENTSPACE_NESTED`), since only then was the
+/// value given by the command that made the wait.
+#[allow(clippy::too_many_arguments)]
+pub fn start_and_wait_known_ready_on(
+    aws: &dyn Aws,
+    say: &dyn Say,
+    clock: &dyn Clock,
+    cache: &dyn InstanceIdCache,
+    stack: &str,
+    alias: &str,
+    platform: &dyn HostPlatform,
+    gate: &dyn StartGate,
+    known_ready: Option<&str>,
+) -> Result<String, Failure> {
     // The platform's patch check is read first: a row that fails ends the step before any call.
     let check = wait::PatchCheck::of(platform)?;
     let id = instance_id(aws, cache, stack)?;
-    wait::start_and_wait_with(aws, say, clock, &id, alias, &check, gate)?;
+    wait::start_and_wait_with(aws, say, clock, &id, alias, &check, gate, known_ready)?;
     Ok(id)
 }
 
@@ -263,5 +292,88 @@ mod tests {
         assert_ne!(failure.message, fake::FAILED);
         assert!(cache.0.get() > 0);
         assert!(!aws.0.borrow().is_empty());
+    }
+
+    /// An AWS CLI whose one instance is `running` and launched a moment before the real clock, and
+    /// which refuses every other call.
+    #[derive(Default)]
+    struct YoungAndRunning(RefCell<Vec<String>>);
+
+    const ID: &str = "i-0123456789abcdef0";
+
+    impl Aws for YoungAndRunning {
+        fn call(&self, call: &Call) -> Result<serde_json::Value, AwsError> {
+            self.0
+                .borrow_mut()
+                .push(format!("{} {}", call.service, call.operation));
+            match call.operation {
+                "describe-instances" => Ok(serde_json::json!({"Reservations":[{"Instances":[{
+                    "State": {"Name": "running"}, "LaunchTime": "9999-01-01T00:00:00Z"}]}]})),
+                _ => Err(AwsError::Failed("refused by the test".to_string())),
+            }
+        }
+    }
+
+    /// A cache that holds [`ID`].
+    struct Held;
+
+    impl InstanceIdCache for Held {
+        fn path(&self) -> &Path {
+            Path::new("instance-id.json")
+        }
+        fn read(&self) -> CacheRead {
+            CacheRead::Bytes(cache_bytes(ID))
+        }
+        fn write(&self, _: &[u8]) -> Result<(), Failure> {
+            panic!("The cache is not written")
+        }
+    }
+
+    /// The new entry point hands its instance to the step, and `start_and_wait_on` hands none.
+    #[test]
+    fn the_known_instance_reaches_the_step_and_start_and_wait_on_gives_none() {
+        let run = |known: Option<Option<&str>>| {
+            let (aws, say, clock) = (
+                YoungAndRunning::default(),
+                Lines::default(),
+                SystemClock::new(),
+            );
+            let platform = &agentspace_platforms::LINUX_ARM64;
+            let (stack, alias) = ("agentspace-host-swimcoach", "agentspace-host.swimcoach");
+            let result = match known {
+                Some(known) => start_and_wait_known_ready_on(
+                    &aws,
+                    &say,
+                    &clock,
+                    &Held,
+                    stack,
+                    alias,
+                    platform,
+                    &AlwaysStart,
+                    known,
+                ),
+                None => start_and_wait_on(
+                    &aws,
+                    &say,
+                    &clock,
+                    &Held,
+                    stack,
+                    alias,
+                    platform,
+                    &AlwaysStart,
+                ),
+            };
+            (result.is_ok(), aws.0.into_inner())
+        };
+        assert_eq!(
+            run(Some(Some(ID))),
+            (true, vec!["ec2 describe-instances".to_string()])
+        );
+        // Told nothing, the young host is waited for, and this test's AWS refuses the wait's call.
+        for (ok, calls) in [run(Some(None)), run(None)] {
+            assert!(!ok);
+            assert_eq!(calls.len(), 3, "{calls:?}");
+            assert_eq!(calls[2], "ssm describe-instance-information");
+        }
     }
 }
