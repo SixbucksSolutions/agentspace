@@ -5198,23 +5198,27 @@ tagged with it passes is refused. A result no plant reaches says `(no plant: <wh
 
 | Plant | File, under `crates/` | The edit | Results tagged with it, which MUST fail | Rust tests that fail under it on `linux/arm64` |
 |---|---|---|---|---|
-| `st1-proxy` | `agentspace-ssh-proxy/src/lib.rs` | The ProxyCommand's start is not logged | 6: the ProxyCommand's six that start a host (host alias, lease alias, nested, nested and empty, `stopping`, `linux/amd64`) | To be filled |
-| `st2-up` | `agentspace-operator/src/commands.rs` | The operator's `up` start is not logged | 6: `up` plain, nested, `stopping`, `linux/amd64`, a failing `start-instances`, and `AGENTSPACE_STATE_DIR` moved | To be filled |
-| `st3-provision` | `agentspace-sync/src/provision.rs` | A provisioning run's step 5 start is not logged | 1: the run on a stopped host | To be filled |
-| `st4-quick` | `agentspace-sync/src/provision.rs` | A quick start's start is not logged | 1: the quick start | To be filled |
-| `st5-sync` | `agentspace-sync/src/syncing.rs` | `sync`'s start is not logged | 1: `sync -Host` on a stopped host | To be filled |
-| `st6-bootstrap` | `agentspace-sync/src/bootstrap.rs` | `bootstrap`'s start is not logged | 1: `bootstrap -Host` on a stopped host | To be filled |
-| `st7-before-gate` | `agentspace-sync/src/logged_start.rs` | The line is written before the start gate is asked, so a refusal writes one | 4: no live lease for a stopped host, `AGENTSPACE_NO_START`, a lease state file that is not valid, and a lease released during the wait | To be filled |
-| `st8-fails-start` | `agentspace-hosts/src/startlog.rs` | A line that cannot be written fails the start | 2: `start.log` a folder, through the ProxyCommand and through `up` | To be filled |
-| `st9-alias` | `agentspace-ssh-proxy/src/host.rs` | A lease's alias is logged as `host` | 1: the ProxyCommand through the lease's own alias | To be filled |
-| `st10-nested` | `agentspace-sync/src/logged_start.rs` | `nested=` is always `no` | 2: the nested ProxyCommand and the nested `up` | To be filled |
-| `st11-program` | `agentspace-ssh-proxy/src/lib.rs` | The ProxyCommand's line names `agentspace-operator` | 6: the ProxyCommand's six that start a host | To be filled |
-| `st12-state-dir` | `agentspace-hosts/src/startlog.rs` | The log is written into `AGENTSPACE_STATE_DIR` | 16: every result that expects a line | To be filled |
-| `st13-age` | `agentspace-hosts/src/ancestors.rs` | A parent process is taken whatever its creation time | 0: **A Rust test alone shows it**, since no case can make Windows give a process ID to a second process | To be filled |
-| `st14-above` | `agentspace-hosts/src/startlog.rs` | `above=` is always `-` | 16: every result that expects a line | To be filled |
-| `st15-wait` | `agentspace-sync/src/logged_start.rs` | The wait for `stopped` is taken for a start, and leaves a line of its own | 4: the `stopping` host with a live lease, with none, and with a lease released during the wait, through the ProxyCommand, and the `stopping` host of `up` | To be filled |
-| `st16-no-mark` | `agentspace-hosts/src/ancestors.rs` | A running parent whose creation time cannot be read ends the names with no `?` | 0: **A Rust test alone shows it**, since no case can be started by a process whose creation time it may not read | To be filled |
+| `st1-proxy` | `agentspace-ssh-proxy/src/lib.rs` | The ProxyCommand's start is not logged | 6: the ProxyCommand's six that start a host (host alias, lease alias, nested, nested and empty, `stopping`, `linux/amd64`) | `each_start_leaves_one_line_saying_what_asked_for_it` and 6 more of `gate.rs`; the program's test |
+| `st2-up` | `agentspace-operator/src/commands.rs` | The operator's `up` start is not logged | 6: `up` plain, nested, `stopping`, `linux/amd64`, a failing `start-instances`, and `AGENTSPACE_STATE_DIR` moved | `up_leaves_one_line_for_each_start_it_asks_for` of `commands/tests.rs` |
+| `st3-provision` | `agentspace-sync/src/provision.rs` | A provisioning run's step 5 start is not logged | 1: the run on a stopped host | `a_provisioning_runs_step_5_leaves_one_line` and `a_quick_start_leaves_one_line_and_the_full_run_after_it_its_own` of `tests.rs` |
+| `st4-quick` | `agentspace-sync/src/provision.rs` | A quick start's start is not logged | 1: the quick start | `a_quick_start_leaves_one_line_and_the_full_run_after_it_its_own` and `a_start_whose_line_cannot_be_written_goes_on` of `tests.rs` |
+| `st5-sync` | `agentspace-sync/src/syncing.rs` | `sync`'s start is not logged | 1: `sync -Host` on a stopped host | `syncs_start_leaves_one_line` of `tests.rs` |
+| `st6-bootstrap` | `agentspace-sync/src/bootstrap.rs` | `bootstrap`'s start is not logged | 1: `bootstrap -Host` on a stopped host | `bootstraps_start_leaves_one_line` of `tests.rs` |
+| `st7-before-gate` | `agentspace-sync/src/logged_start.rs` | The line is written before the start gate is asked, so a refusal writes one | 4: no live lease for a stopped host, `AGENTSPACE_NO_START`, a lease state file that is not valid, and a lease released during the wait | `a_start_the_inner_gate_refuses_gets_its_refusal_and_no_line` and 1 more of `logged_start.rs`; 9 of `gate.rs`; the program's test |
+| `st8-fails-start` | `agentspace-hosts/src/startlog.rs` | A line that cannot be written fails the start | 2: `start.log` a folder, through the ProxyCommand and through `up` | `a_line_that_cannot_be_written_is_dropped_after_its_tries` and 1 more of `startlog.rs`; 1 each of `logged_start.rs`, `gate.rs` and `tests.rs` |
+| `st9-alias` | `agentspace-ssh-proxy/src/host.rs` | A lease's alias is logged as `host` | 1: the ProxyCommand through the lease's own alias | `each_start_leaves_one_line_saying_what_asked_for_it` and 1 more of `gate.rs`; the program's test |
+| `st10-nested` | `agentspace-sync/src/logged_start.rs` | `nested=` is always `no` | 2: the nested ProxyCommand and the nested `up` | `a_start_the_inner_gate_allows_leaves_exactly_one_line` of `logged_start.rs`; 2 of `gate.rs`, 3 of `tests.rs` and 1 of `commands/tests.rs`; the program's test |
+| `st11-program` | `agentspace-ssh-proxy/src/lib.rs` | The ProxyCommand's line names `agentspace-operator` | 6: the ProxyCommand's six that start a host | `each_start_leaves_one_line_saying_what_asked_for_it` and 6 more of `gate.rs`; the program's test |
+| `st12-state-dir` | `agentspace-hosts/src/startlog.rs` | The log is written into `AGENTSPACE_STATE_DIR` | 16: every result that expects a line | The program's test alone, which sets `AGENTSPACE_STATE_DIR` |
+| `st13-age` | `agentspace-hosts/src/ancestors.rs` | A parent process is taken whatever its creation time | 0: **A Rust test alone shows it**, since no case can make Windows give a process ID to a second process | `a_parent_made_after_its_child_is_not_taken_and_ends_the_list` and 2 more of `ancestors.rs` |
+| `st14-above` | `agentspace-hosts/src/startlog.rs` | `above=` is always `-` | 16: every result that expects a line | None: off Windows the field is always `-` |
+| `st15-wait` | `agentspace-sync/src/logged_start.rs` | The wait for `stopped` is taken for a start, and leaves a line of its own | 4: the `stopping` host with a live lease, with none, and with a lease released during the wait, through the ProxyCommand, and the `stopping` host of `up` | `the_wait_is_the_inner_gates_question_and_leaves_no_line` and 1 more of `logged_start.rs`; 7 of `gate.rs`, 4 of `tests.rs` and 1 of `commands/tests.rs`; the program's test |
+| `st16-no-mark` | `agentspace-hosts/src/ancestors.rs` | A running parent whose creation time cannot be read ends the names with no `?` | 0: **A Rust test alone shows it**, since no case can be started by a process whose creation time it may not read | `a_running_parent_whose_time_may_not_be_read_ends_the_list_with_a_question_mark` and 1 more of `ancestors.rs` |
 
+- **The Rust tests are named as in the `sl` table above**: `gate.rs` and "the program's
+  test" are `agentspace-ssh-proxy`'s; `tests.rs` and `logged_start.rs` are `agentspace-sync`'s,
+  `commands/tests.rs` is `agentspace-operator`'s, and `startlog.rs` and `ancestors.rs` are
+  `agentspace-hosts`'s.
 - **The number of tagged results is counted by a command**, not by hand: the tags in the file's own
   result names, `(plant <id>-<name>)` and `(plants <id>-<name>, <id>-<name>)`, counted for each id.
   `st12` and `st14` reach every result that expects a line, since the line is then in the wrong
