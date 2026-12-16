@@ -8890,7 +8890,8 @@ approval putting #0453 In Progress.
   object its caller gives, asked with the instance ID before each `start-instances`, and once more
   before the wait for `stopped`, so a refusal does not wait first. An error ends the step with
   nothing started. The operator's `up`, `sync`, `bootstrap` and `provision` give one that always
-  allows. The step itself MUST NOT read a lease.
+  allows. The step itself MUST NOT read a lease. **Corrected 2026-12-15, in T01 (#288):** four public
+  functions stand over the step and take the gate, not three.
 - **K2, what is live (S01):** a record of the host's project and platform for which
   `agentspace_state::is_live` is true, the function the last release's stop and the guard already
   use (the guard through `live_count`), so a start and a stop never disagree. It and the keeper's
@@ -8933,6 +8934,16 @@ approval putting #0453 In Progress.
   - **Corrected 2026-12-15:** the installed keeper program is started by Task Scheduler, its logon
     task, and not by WMI. No Task Scheduler arm was measured; the arms were by hand and WMI, and a
     below-normal priority one, since the running keeper is at that priority.
+  - **Measured 2026-12-15, in T01 (S03, #290):** under WMI a program took 4.2 times its by-hand wall
+    time, and 1.2 times with its throttling off; below-normal priority with the throttling off took
+    0.76. So the throttling is the cause, priority is none, and G6 was built.
+  - **The check of the fix was changed on the day, before it ran.** The story's rule wanted the plain
+    WMI program at 3 times the by-hand one or more; three runs gave 2.84, 2.81 and 2.70, since the
+    by-hand program was slower that evening (about 500 ms against 345), for a reason not known. Those
+    runs were not counted and the 3 was not lowered. In their place the unfixed keeper and the fixed one
+    ran back to back, each throttled row to be at least 2 times slower unfixed: they were 3.5 to 4.4
+    times. **A later measurement SHOULD compare the two builds back to back**, not with a program
+    started by hand.
 - **K10, the reading of changes (S04):** `git status --porcelain -z`, so a name with a space or a
   quote is read whole. Only a `??` entry can be passed over, and by its path's components alone.
   Go's builder also takes in a file a `//go:embed` pattern names, whatever its folder. The keeper
@@ -8988,6 +8999,19 @@ restarted after T01's on Terry's typed word:
 - **G7's two timings cost no extra run:** an install changes the operator's hash, so the first lease
   on a stopped host after it makes a full run (D162 Q3). The first after T01's install is the
   timing before G7, and the first after T02's is the one after.
+
+### D173. The card found in v1.08-T01 is folded into v1.08
+
+**Decided 2026-12-15 by the architect, at v1.08-T01's close, under AGENTS.md, "The board" (a card
+found during a turn is folded into the release epic it fits when that turn closes).** RFC 2119
+keywords; the capitals are load-bearing.
+
+- **#0475** (a late second client hides R15's other two checks behind SKIPPED) **is folded into
+  v1.08's epic, #0453, whole, and archived.** It is about the same case R15 that #0472 changed, so it
+  fits no later release better.
+- **It is not laid out.** It is a small story of one conformance case and its plants, with a Windows
+  check, and shares no product file with T02's two. The architect SHOULD ask Terry, when T02 is next,
+  whether it joins T02. Until it is laid out and merged, or moved, it keeps #0453 open.
 
 ## Keys
 

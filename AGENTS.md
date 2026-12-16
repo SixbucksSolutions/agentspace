@@ -264,6 +264,12 @@ lease API: projects ask for compute and get a way to SSH in, without knowing wha
   on his word ("Yes, 8 hours", 8:04pm that day; D172 L3). **The architect who
   runs v1.08 reads [docs/handoff-v1.08.md](docs/handoff-v1.08.md) first, then D171 and D172**; where
   the handoff and D172 differ, D172 is right.
+- **v1.08-T01 ran 4:28pm to 10:12pm Eastern, 2026-12-15,** four dev leads on agentspace's EC2 host and
+  one Windows runner. It merged #0472 (aadfe80), #0471 (dac90b6), #0468 (3a097ce), #0469 (f6eb447)
+  and #0470 (3d63cc4), each after its Windows check; its rulings are in D172, and its run record is
+  [docs/runs/v1.08-t01.md](docs/runs/v1.08-t01.md). 3d63cc4 was installed on the laptop at 10:16pm (8
+  files, 0 mismatched). Its found card, #0475, is folded into v1.08 (#0453) and not laid out (D173).
+  **T02 (#0473, #0474) starts only when Terry says so.**
 - **Where v1.0 got to before its layout:** D105 to D121 in [docs/decisions.md](docs/decisions.md), from
   2026-11-28. The real project is ItineraryWatch, on `linux/arm64` (D105, D106, D109, D110). Every
   host moved to us-east-2, and the four us-west-2 hosts were torn down (D107). v1.0-T00 ran ahead of
@@ -712,6 +718,9 @@ resident rules, which end at that install. RFC 2119 keywords; the capitals are l
   Windows), which `agentspace-touch`, every SSH connection (`/etc/ssh/sshrc`) and the host's boot
   stamp; and each live lease's `touched_at`, which `create`, `renew` and `agentspace lease touch`
   write. Terry's input is no longer read, and a turn's milestone no longer holds anything off.
+  **From #0469's install** (3d63cc4, 10:16pm Eastern, 2026-12-15; D171 G4), `touch` and `renew` of a
+  `ready` lease on a Linux platform also make one ssh connection, which moves the host's proof file,
+  so the host's own idle check sees them too.
 - **The installed keeper checks every live lease's host** under `agentspace-keeper -Watch`, and
   releases each live lease of a host whose newest proof is an hour old or more, with one
   `alive acted` line in `idle.log` (docs/keeper.md, "The idle backstop"). It reads a running

@@ -1000,6 +1000,20 @@ through `scripts\heavy-gate.ps1` like any other.
     from scratch needs `rustup target add x86_64-pc-windows-msvc` again.
   - **A gated command MUST NOT itself call the gate:** three such runs can hold every slot while
     their inner calls wait, and none ends.
+- **Learned in v1.08-T01, 2026-12-15, one Windows runner for four stories:**
+  - **The runner MUST end its turn after each step, and while a run goes on in the background.** A
+    message to a laptop session in mid-turn waits until the turn ends. One turn held open over the
+    operator lane kept two lists waiting for over an hour, and a slot idle for 50 minutes. The
+    runner's starting prompt MUST say so, and MUST say to do nothing before the architect's list.
+  - **When a message is held, the keeper SHOULD relay it** with `SendMessage` to the runner's
+    `ListAgents` name: it reached the runner inside its turn both times it was tried.
+  - **Plants for Windows MUST be given as `.patch` files.** The keeper's plants are text in
+    conformance.md, and a runner writes no code, so the architect made the patches while it waited.
+  - **The operator lane takes 1 hour 45 minutes** with other runs beside it, so a turn's cap MUST
+    allow for it and for each story's own runs, all on one laptop.
+  - **Pull requests that change the same files SHOULD be stacked as soon as their reviews are done:**
+    each rebased on the one before as `main` will be, and tested on Windows there. Before each merge,
+    `git diff --name-only <tested> <head>` MUST name only files the architect changed on `main`.
 - **Every command a runner runs, short or long, MUST write its exit code to a file through a wrapper**
   (v0.08-T04), as live checks do ("Live checks on Terry's laptop and the box"), and the runner MUST
   wait for it in the foreground. A record cannot claim a result whose exit code was not kept.
