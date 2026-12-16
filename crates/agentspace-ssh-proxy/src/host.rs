@@ -36,8 +36,8 @@ use std::time::{Duration, Instant};
 
 use agentspace_box::{CacheRead, InstanceIdCache, cache_bytes, parse_cache};
 use agentspace_hosts::{
-    Host, HostKey, Hosts, HostsError, host_for_keyed, hosts_path, is_normalized_project,
-    target_for_keyed,
+    Host, HostKey, Hosts, HostsError, StartAlias, host_for_keyed, hosts_path,
+    is_normalized_project, target_for_keyed,
 };
 use agentspace_operator_api::{CallerFailure, Failure, Say};
 use agentspace_state::{Record, StateFile, StoreError, parse_time};
@@ -405,6 +405,16 @@ pub fn lease_key(
     match decide(&file.leases, alias, clock.now())? {
         Some(key) => Ok(Some(key)),
         None => Err(no_lease_refusal(alias)),
+    }
+}
+
+/// What `start.log` says of `alias`, the one the connection came through: a host's own, or a
+/// lease's, which any other is (D171 G3). The alias itself is never written there.
+pub fn alias_kind(alias: &str) -> StartAlias {
+    if alias.starts_with(HOST_ALIAS_PREFIX) {
+        StartAlias::Host
+    } else {
+        StartAlias::Lease
     }
 }
 

@@ -36,7 +36,7 @@
 use std::io::Write;
 use std::process::{Command, Stdio};
 
-use agentspace_box::{AlwaysStart, start_and_wait_on};
+use agentspace_box::start_and_wait_on;
 use agentspace_ca::CaEnv;
 use agentspace_hosts::HostKey;
 use agentspace_operator_api::{Aws, CallerFailure, Context, Failure, Remote, Say, ScriptDelivery};
@@ -105,7 +105,7 @@ pub(crate) fn run_key(
         &plan.host.stack,
         &plan.alias,
         platform,
-        &AlwaysStart,
+        &crate::LoggedStart::operator(ctx, &plan.key),
     )?;
     // Its programs' nested `up` does not wait for the instance again (D172 K13).
     agentspace_run::note_ready_instance(&instance_id);

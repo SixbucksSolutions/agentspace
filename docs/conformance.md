@@ -5315,6 +5315,88 @@ MUST show an untagged `FAIL` count of 0 beside the tagged count below.
   exactly the plants their tags name. The judging of the full run's five parts was run there on made-up
   call lists, one for each plant it names. The two full runs and the person's `up` were not run.
 
+### v1.08-T02-S01's cases and plants
+
+**RFC 2119 keywords again.** E1.08-T02-S01 (#0473; D171 G3, D172 K12) makes every program of
+agentspace that asks for an `ec2 start-instances` write one line to `start.log` first
+([state.md, The start log](state.md#the-start-log)). It adds one operator file,
+`test-start-log.ps1`, with the plants `st1` to `st16` below, and changes no existing file: **no
+earlier file lists, hashes or counts the whole `.agentspace` folder of a home in which a host is
+started**, so the new file breaks none (the survey is in the last bullets below). **Programs
+built before E1.08-T02-S01 fail the new file**, v1.08-T01's (3d63cc4) among them, since they write no
+`start.log`; **a build from that story on MUST pass every result line.**
+
+| File | Cases it holds, or what changed | Spec section | Card |
+|---|---|---|---|
+| `conformance/operator/test-start-log.ps1` | 28 results, each judging `start.log`'s bytes (no byte order mark, one LF per line, no carriage return) and each field of every line, one line for each `ec2 start-instances` call the stand-in `aws` logged. **The ProxyCommand** starting a stopped host for a live lease through the host alias (`alias=host`), through the lease's own alias (`alias=lease`, with neither alias nor the lease's ID anywhere in the file), with `AGENTSPACE_NESTED` set (`nested=yes`) and set and empty (`nested=no`), a `stopping` host, and a `linux/amd64` host (`host=agentspace.linux-amd64`); **the ProxyCommand starting nothing**, no line and no `start.log`: a running host, no live lease for a stopped and for a `stopping` host, `AGENTSPACE_NO_START`, a lease state file that is not valid, and a lease released during the wait. **`up`** starting a stopped host (`alias=-`), nested, a `stopping` host, a `linux/amd64` host, a `start-instances` that fails (the line is there), and `AGENTSPACE_STATE_DIR` set to another folder (the line in the home's `.agentspace`, none in the state folder); `up` starting nothing, for a running host and for a held `provision.lock`. **A provisioning run** on a stopped host (step 5), a quick start (a second run of the same home, once the first recorded its fingerprint, shown by its `quick begun` line), `sync -Host` and `bootstrap -Host`; and no line for a run on a running host and for a run that makes a new host, whose start is CloudFormation's. **`start.log` a folder**, through the ProxyCommand and through `up`: the start succeeds with the exit code and streams of the same run with no folder, and the folder stays an empty folder. `above=` is judged as not `-`, its first name the image name of this test's own `pwsh`, at most 12 names, none holding a backslash, a slash or a colon | [state.md, The start log](state.md#the-start-log); [operator.md, Laptop files](operator.md#laptop-files) | #0473 |
+| `conformance/operator/plants/patches/st1.patch` to `st16.patch` | No case: the plants below, one edit under `crates/` each, written against E1.08-T02-S01's own commit | As above | #0473 |
+
+**The plants.** Each is one edit of one file under `crates/`, kept as
+`conformance/operator/plants/patches/st1.patch` to `st16.patch` and made by `make-plants.ps1` there
+([the plants' README](../conformance/operator/plants/README.md#the-v108-start-log-plants)). The new file is run against each,
+and `scripts\plant-verdict.ps1` reads the run. **A result is tagged with every plant that makes it fail,
+and with no other**, as `(plant <id>-<name>)` or `(plants <id>-<name>, <id>-<name>)`, so a planted run
+MUST show an untagged `FAIL` count of 0 beside the tagged count below, and a plant that a result
+tagged with it passes is refused. A result no plant reaches says `(no plant: <why>)`.
+
+| Plant | File, under `crates/` | The edit | Results tagged with it, which MUST fail | Rust tests that fail under it on `linux/arm64` |
+|---|---|---|---|---|
+| `st1-proxy` | `agentspace-ssh-proxy/src/lib.rs` | The ProxyCommand's start is not logged | 6: the ProxyCommand's six that start a host (host alias, lease alias, nested, nested and empty, `stopping`, `linux/amd64`) | `each_start_leaves_one_line_saying_what_asked_for_it` and 6 more of `gate.rs`; the program's test |
+| `st2-up` | `agentspace-operator/src/commands.rs` | The operator's `up` start is not logged | 6: `up` plain, nested, `stopping`, `linux/amd64`, a failing `start-instances`, and `AGENTSPACE_STATE_DIR` moved | `up_leaves_one_line_for_each_start_it_asks_for` of `commands/tests.rs` |
+| `st3-provision` | `agentspace-sync/src/provision.rs` | A provisioning run's step 5 start is not logged | 1: the run on a stopped host | `a_provisioning_runs_step_5_leaves_one_line` and `a_quick_start_leaves_one_line_and_the_full_run_after_it_its_own` of `tests.rs` |
+| `st4-quick` | `agentspace-sync/src/provision.rs` | A quick start's start is not logged | 1: the quick start | `a_quick_start_leaves_one_line_and_the_full_run_after_it_its_own` and `a_start_whose_line_cannot_be_written_goes_on` of `tests.rs` |
+| `st5-sync` | `agentspace-sync/src/syncing.rs` | `sync`'s start is not logged | 1: `sync -Host` on a stopped host | `syncs_start_leaves_one_line` of `tests.rs` |
+| `st6-bootstrap` | `agentspace-sync/src/bootstrap.rs` | `bootstrap`'s start is not logged | 1: `bootstrap -Host` on a stopped host | `bootstraps_start_leaves_one_line` of `tests.rs` |
+| `st7-before-gate` | `agentspace-sync/src/logged_start.rs` | The line is written before the start gate is asked, so a refusal writes one | 4: no live lease for a stopped host, `AGENTSPACE_NO_START`, a lease state file that is not valid, and a lease released during the wait | `a_start_the_inner_gate_refuses_gets_its_refusal_and_no_line` and 1 more of `logged_start.rs`; 9 of `gate.rs`; the program's test |
+| `st8-fails-start` | `agentspace-hosts/src/startlog.rs` | A line that cannot be written fails the start | 2: `start.log` a folder, through the ProxyCommand and through `up` | `a_line_that_cannot_be_written_is_dropped_after_its_tries` and 1 more of `startlog.rs`; 1 each of `logged_start.rs`, `gate.rs` and `tests.rs` |
+| `st9-alias` | `agentspace-ssh-proxy/src/host.rs` | A lease's alias is logged as `host` | 1: the ProxyCommand through the lease's own alias | `each_start_leaves_one_line_saying_what_asked_for_it` and 1 more of `gate.rs`; the program's test |
+| `st10-nested` | `agentspace-sync/src/logged_start.rs` | `nested=` is always `no` | 2: the nested ProxyCommand and the nested `up` | `a_start_the_inner_gate_allows_leaves_exactly_one_line` of `logged_start.rs`; 2 of `gate.rs`, 3 of `tests.rs` and 1 of `commands/tests.rs`; the program's test |
+| `st11-program` | `agentspace-ssh-proxy/src/lib.rs` | The ProxyCommand's line names `agentspace-operator` | 6: the ProxyCommand's six that start a host | `each_start_leaves_one_line_saying_what_asked_for_it` and 6 more of `gate.rs`; the program's test |
+| `st12-state-dir` | `agentspace-hosts/src/startlog.rs` | The log is written into `AGENTSPACE_STATE_DIR` | 16: every result that expects a line | The program's test alone, which sets `AGENTSPACE_STATE_DIR` |
+| `st13-age` | `agentspace-hosts/src/ancestors.rs` | A parent process is taken whatever its creation time | 0: **A Rust test alone shows it**, since no case can make Windows give a process ID to a second process | `a_parent_made_after_its_child_is_not_taken_and_ends_the_list` and 2 more of `ancestors.rs` |
+| `st14-above` | `agentspace-hosts/src/startlog.rs` | `above=` is always `-` | 16: every result that expects a line | None: off Windows the field is always `-` |
+| `st15-wait` | `agentspace-sync/src/logged_start.rs` | The wait for `stopped` is taken for a start, and leaves a line of its own | 4: the `stopping` host with a live lease, with none, and with a lease released during the wait, through the ProxyCommand, and the `stopping` host of `up` | `the_wait_is_the_inner_gates_question_and_leaves_no_line` and 1 more of `logged_start.rs`; 7 of `gate.rs`, 4 of `tests.rs` and 1 of `commands/tests.rs`; the program's test |
+| `st16-no-mark` | `agentspace-hosts/src/ancestors.rs` | A running parent whose creation time cannot be read ends the names with no `?` | 0: **A Rust test alone shows it**, since no case can be started by a process whose creation time it may not read | `a_running_parent_whose_time_may_not_be_read_ends_the_list_with_a_question_mark` and 1 more of `ancestors.rs` |
+
+- **The Rust tests are named as in the `sl` table above**: `gate.rs` and "the program's
+  test" are `agentspace-ssh-proxy`'s; `tests.rs` and `logged_start.rs` are `agentspace-sync`'s,
+  `commands/tests.rs` is `agentspace-operator`'s, and `startlog.rs` and `ancestors.rs` are
+  `agentspace-hosts`'s.
+- **The number of tagged results is counted by a command**, not by hand: the tags in the file's own
+  result names, `(plant <id>-<name>)` and `(plants <id>-<name>, <id>-<name>)`, counted for each id.
+  `st12` and `st14` reach every result that expects a line, since the line is then in the wrong
+  place or says `-`, so each result that expects a line carries both.
+- **5 of the 28 results have no plant**: each is a control or a refusal no planned plant reaches (a
+  running host, `up` of a running host, `up` refused by a held `provision.lock`, a provisioning run
+  on a running host, and a run that makes a new host, whose start is CloudFormation's), which every
+  plant leaves passing.
+- **The tags follow the contract's call sites**, and the plants' own runs decide them: a result tagged
+  with a plant that it passes is refused by `plant-verdict.ps1`, and one that fails under a plant it
+  is not tagged with is that plant's collateral and is read from the run's untagged `FAIL` count.
+- **A case whose condition cannot be set up MUST fail and say so**: a stand-in `aws` that was never
+  called, a start that was not made where one was expected, a first run that recorded no
+  fingerprint, and a second run with no `quick begun` line are each a `FAIL`, never a pass for
+  lack of a call.
+- **A field check names the field that is wrong and never quotes a line of `start.log`**, a path or
+  a program's output, so a failure reason cannot carry the Windows user name or a lease's ID.
+- **No existing file changed, and none would break.** `start.log` is a file a start writes into
+  the home's `.agentspace` folder, so every earlier file that starts a host in a home it then
+  lists, hashes or counts as a whole was read for it. None does. **The keeper, lease CLI,
+  new-host and schemas lanes reach no `ec2 start-instances` at all**, and the operator lane's files
+  that start a host judge `hosts.json`, a host's folder, the alias files, the ssh configuration, a
+  stamp or the stand-in's calls, never the folder as a whole. **The whole-home snapshots**
+  (`Get-PfSnapshot` in `test-unmet-platform-flag.ps1` and `test-unmet-platform-hosts.ps1`,
+  `Get-HomeTree` in `test-unmet-grow-zero.ps1`, `Get-NrSnapshot` in `test-unmet-proxy-not-ready.ps1`,
+  `Get-HomeSnapshot` in `test-unmet-host-deploy-size.ps1`, `Get-RtMap` in
+  `test-unmet-host-retire.ps1`) run on cases that start no host: a refusal, a running instance, a
+  `grow`, a `retire` or a deploy that calls no `start-instances`. `windows-common.ps1` scans every
+  file of the `.agentspace` folder for the token, and `start.log` holds none.
+- **The lane runs only on Windows**, and the new file has not run there yet: its runs, plants
+  included, are the turn's Windows runner's. On the EC2 host a throwaway copy of the harness, not
+  committed, ran the whole file against the `linux/arm64` programs, with `above=-` accepted there:
+  its 28 results passed, and `st1` to `st12` and `st15` each failed exactly the results tagged with
+  them. That shows nothing of `above=`, of `start.log`'s share modes or of the keys' access rules.
+
 ## The gaps
 
 **A gap is a spec section that no sorted check covers.** The sorted checks leave these.
@@ -5662,6 +5744,7 @@ instance hours are asked for, and nothing costs money):
 | operator.md: the ProxyCommand refuses a lease alias whose lease is not `ready`, and one whose lease records cannot be read (#0229; D49 as changed for v0.11-T01, pins P21 to P23) | `conformance/operator/test-unmet-proxy-not-ready.ps1` (E0.11-T02-S04, #0237) and the cases of `test-unmet-host-proxy-lookup.ps1` that #0237 changed | Nothing more is claimed: D88's live check does not include it, and the refusal is made before any call, so the case's recording stand-in `aws` and its tripwires show that nothing ran |
 | operator.md: the ProxyCommand starts a stopped host only for a live lease (#0468; D171 G1, G2 and G9, D172 K1 to K5) | `conformance/operator/test-proxy-start-needs-lease.ps1` and case 3 of `test-unmet-push-nested.ps1` ([v1.08-T01-S01's cases and plants](#v108-t01-s01s-cases-and-plants)) | A release between the gate's read and `ec2 start-instances` (D172 K5): no stand-in can end a lease inside one AWS call, and the guard stops such a host |
 | operator.md: a nested `up` does not wait again for the running instance its command has found ready (#0474; D171 G7, D172 K13) | `conformance/operator/test-ready-instance.ps1` ([v1.08-T02-S02's cases and plants](#v108-t02-s02s-cases-and-plants)) | `sync -All`'s next host, a stop, a full run's step 5, a quick start and a failed install: the tests of `agentspace-sync` and `agentspace-operator`, with `ri10`, `ri11`, `ri13`, `ri14` and `ri18`. The seconds saved on a real host, and a patch run that reboots it between the install and the patch wait: no check shows them |
+| operator.md: every `ec2 start-instances` a program asks for is logged in `start.log`, with the program, the kind of alias, `nested` and the names above it (#0473; D171 G3, D172 K12) | `conformance/operator/test-start-log.ps1` ([v1.08-T02-S01's cases and plants](#v108-t02-s01s-cases-and-plants)) | **The names above a program as Windows' process table gives them**, and the rule that a parent is taken only when older than its child (`st13`): the crate tests of `ancestors.rs`; **a run started through WMI or Task Scheduler**, whose `above=` ends with `?`, since Windows will not give this user the creation time of a service's process: no case starts one, and the crate tests of `ancestors.rs` show the `?` over a made-up table. The installed programs: the keeper's check after the install |
 | The suite's own files: a provision case's failure quoting a log line it cannot parse (#0230) | `test-unmet-host-provision.ps1`'s reason, and `Get-HpLogShape` through `ConvertTo-HpMasked` (E0.11-T04-S02, #0240); the mask's own proof is S02's planted checks under its `target\`, not committed | The rest of the captured output a failure's reason quotes: [the shared mask](#the-shared-mask) (#0243; [the gaps table](#the-gaps)) |
 
 **v0.12's rows for the shared and Linux parts: a host per project and platform** (E0.12-T01-S04, #0248;

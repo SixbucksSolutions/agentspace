@@ -22,8 +22,9 @@
 //!    file: refused ([`NO_LIVE_LEASE`]).
 //!
 //! A host that is `running` or `pending` is never asked about, so it is reached as it always was. A
-//! person starts a host that has no lease with `agentspace-operator up -Host`, whose gate is
-//! [`agentspace_box::AlwaysStart`].
+//! person starts a host that has no lease with `agentspace-operator up -Host`, whose gate allows
+//! every start ([`agentspace_operator::LoggedStart::operator`]). This gate writes nothing: `up_over`
+//! gives it to a [`agentspace_operator::LoggedStart`], which logs each start it allows (D171 G3).
 //!
 //! **What is left** (D172 K5): a release that ends between the read and `start-instances` can still
 //! leave a started host, for the length of that one call. The guard stops it.
@@ -166,12 +167,38 @@ mod tests {
     /// 10 minutes before [`start`]: a `running` host is waited for.
     const YOUNG: &str = "2026-12-14T18:51:30Z";
 
+    /// The lines of `start.log` in `home` after its first `before`, each without its time and
+    /// without the names above, which are the machine's own on Windows and `-` on any other system.
+    /// With no file, or a folder in its place, none.
+    fn start_lines(home: &Path, before: usize) -> Vec<String> {
+        let path = agentspace_hosts::start_log_path(home);
+        if !path.is_file() {
+            return Vec::new();
+        }
+        let text = std::fs::read_to_string(path).unwrap();
+        text.lines()
+            .skip(before)
+            .map(|line| {
+                let (time, rest) = line.split_once(' ').unwrap();
+                assert!(parse_time(time).is_some(), "{time}");
+                let (fields, above) = rest.split_once(" above=").unwrap();
+                assert!(!above.is_empty());
+                assert!(cfg!(windows) || above == "-", "{above}");
+                fields.to_string()
+            })
+            .collect()
+    }
+
     /// An EC2 whose host is in `state`, launched at `launched`, and ready at its first check once it
-    /// is started. While its `ec2 wait` runs, `during_wait` runs.
+    /// is started. While its `ec2 wait` runs, `during_wait` runs. Its `start-instances` fails when
+    /// `start_fails`, and counts the lines `start.log` has gained since its first `before`.
     struct Ec2<'a> {
         state: &'a str,
         launched: &'a str,
         home: &'a Path,
+        before: usize,
+        start_fails: bool,
+        at_start: Cell<Option<usize>>,
         during_wait: &'a DuringWait<'a>,
         events: &'a Events,
     }
@@ -186,7 +213,14 @@ mod tests {
                     (self.during_wait)(self.home);
                     Value::Null
                 }
-                "start-instances" => json!({}),
+                "start-instances" => {
+                    let gained = start_lines(self.home, self.before).len();
+                    self.at_start.set(Some(gained));
+                    if self.start_fails {
+                        return Err(AwsError::Failed("no capacity".to_string()));
+                    }
+                    json!({})
+                }
                 "describe-instance-information" => {
                     json!({"InstanceInformationList":[{"PingStatus":"Online"}]})
                 }
@@ -333,17 +367,23 @@ mod tests {
         nested: bool,
         no_start: Option<&'a str>,
         state_dir: Option<PathBuf>,
+        start_fails: bool,
         during_wait: DuringWait<'a>,
         now: &'a Cell<i64>,
         diagnostic: bool,
     }
 
     /// What came of it: `up`'s answer, the events, and what the caller saw, the failure as the
-    /// program prints it included.
+    /// program prints it included. `logged` is what the run added to `start.log`, `at_start` how many
+    /// of its lines were there as `start-instances` was called, and `line` the one a start of this
+    /// case leaves.
     struct Seen {
         result: Result<String, Failure>,
         events: Vec<String>,
         lines: Vec<String>,
+        logged: Vec<String>,
+        at_start: Option<usize>,
+        line: String,
     }
 
     impl<'a> Case<'a> {
@@ -358,13 +398,35 @@ mod tests {
                 nested: false,
                 no_start: None,
                 state_dir: None,
+                start_fails: false,
                 during_wait: Box::new(|_| {}),
                 now,
                 diagnostic: false,
             }
         }
 
+        /// The line a start of this case leaves in `start.log` (D171 G3), without its time and its
+        /// names above.
+        fn line(&self) -> String {
+            let host = match self.platform {
+                ARM => "orchard",
+                "linux/amd64" => "orchard.linux-amd64",
+                "windows/amd64" => "orchard.windows-amd64",
+                other => panic!("No host name for {other}"),
+            };
+            let alias = match self.alias {
+                HOST_ALIAS => "host",
+                LEASE_ALIAS => "lease",
+                _ => panic!("An alias of neither kind"),
+            };
+            let nested = if self.nested { "yes" } else { "no" };
+            format!(
+                "host={host} start asked program=agentspace-ssh-proxy alias={alias} nested={nested}"
+            )
+        }
+
         fn run(&self, home: &Home) -> Seen {
+            let before = start_lines(&home.0, 0).len();
             let events = Events::default();
             let missing = home.0.join("no-such-program").into_os_string();
             let mut pairs: Vec<(&str, OsString)> = vec![
@@ -391,16 +453,20 @@ mod tests {
             host.instance_id = Some(ID.to_string());
             let cap = Capture::default();
             let say = Printer::new(Mode::Caller, false, self.diagnostic, Box::new(cap.clone()));
+            let ec2 = Ec2 {
+                state: self.state,
+                launched: self.launched,
+                home: &home.0,
+                before,
+                start_fails: self.start_fails,
+                at_start: Cell::new(None),
+                during_wait: &self.during_wait,
+                events: &events,
+            };
             let result = crate::up_over(
                 &ctx,
                 &say,
-                &Ec2 {
-                    state: self.state,
-                    launched: self.launched,
-                    home: &home.0,
-                    during_wait: &self.during_wait,
-                    events: &events,
-                },
+                &ec2,
                 &NoWait,
                 &Wall {
                     now: self.now,
@@ -416,7 +482,11 @@ mod tests {
                 crate::report(&say, failure);
             }
             let text = String::from_utf8(cap.0.lock().unwrap().clone()).unwrap();
+            let at_start = ec2.at_start.get();
             Seen {
+                logged: start_lines(&home.0, before),
+                at_start,
+                line: self.line(),
                 result,
                 events: events.into_inner(),
                 lines: text.lines().map(str::to_string).collect(),
@@ -429,14 +499,18 @@ mod tests {
             self.events.iter().any(|e| e == "start-instances")
         }
 
-        /// The host was started, once, and reached.
+        /// The host was started, once, and reached, and its one line was in `start.log` before the
+        /// start.
         fn assert_started(&self, what: &str) {
             assert_eq!(self.result, Ok(ID.to_string()), "{what}");
             let starts = self.events.iter().filter(|e| *e == "start-instances");
             assert_eq!(starts.count(), 1, "{what}: {:?}", self.events);
+            assert_eq!(self.logged, [self.line.as_str()], "{what}");
+            assert_eq!(self.at_start, Some(1), "{what}");
         }
 
-        /// Refused with `line` alone after `before`, and nothing was started: exactly `events`.
+        /// Refused with `line` alone after `before`, and nothing was started: exactly `events`, and
+        /// no line in `start.log`.
         fn assert_refused(&self, line: &str, before: &[&str], events: &[&str], what: &str) {
             assert_eq!(
                 self.result,
@@ -447,6 +521,7 @@ mod tests {
                 "{what}"
             );
             assert_eq!(self.events, events, "{what}");
+            assert!(self.logged.is_empty(), "{what}: {:?}", self.logged);
             let want: Vec<&str> = before.iter().copied().chain([line]).collect();
             assert_eq!(self.lines, want, "{what}");
         }
@@ -771,6 +846,7 @@ mod tests {
                     let seen = case.run(&home);
                     assert_eq!(seen.result, Ok(ID.to_string()), "{state}");
                     assert!(!seen.started(), "{state}");
+                    assert!(seen.logged.is_empty(), "{state}: {:?}", seen.logged);
                     assert!(
                         !seen.events.iter().any(|e| e == "clock" || e == "wait"),
                         "{state}: {:?}",
@@ -783,6 +859,76 @@ mod tests {
                 }
             }
         }
+    }
+
+    /// Each start leaves one line, right before its call, with the host's name, the kind of alias the
+    /// connection came through and whether it was nested; a `stopping` host's comes after the wait,
+    /// and a start that fails keeps its line. (plant st1-proxy) (plant st9-alias)
+    /// (plant st10-nested) (plant st11-program)
+    #[test]
+    fn each_start_leaves_one_line_saying_what_asked_for_it() {
+        let now = Cell::new(0);
+        for (platform, host) in [
+            (ARM, "orchard"),
+            ("linux/amd64", "orchard.linux-amd64"),
+            ("windows/amd64", "orchard.windows-amd64"),
+        ] {
+            for (alias, kind) in [(HOST_ALIAS, "host"), (LEASE_ALIAS, "lease")] {
+                for (nested, says) in [(false, "no"), (true, "yes")] {
+                    for state in ["stopped", "stopping"] {
+                        for start_fails in [false, true] {
+                            let what = format!("{host}, {kind}, {says}, {state}, {start_fails}");
+                            let logged_in_the_wait = Cell::new(0);
+                            let home = Home::new();
+                            write_leases(&home.0, &[lease_of("orchard", platform, "ready")]);
+                            let mut case = Case::new(state, &now);
+                            case.platform = platform;
+                            case.alias = alias;
+                            case.nested = nested;
+                            case.start_fails = start_fails;
+                            case.during_wait = Box::new(|home| {
+                                logged_in_the_wait.set(start_lines(home, 0).len());
+                            });
+                            let seen = case.run(&home);
+                            assert_eq!(seen.result.is_err(), start_fails, "{what}");
+                            assert_eq!(
+                                seen.logged,
+                                [format!(
+                                    "host={host} start asked program=agentspace-ssh-proxy alias={kind} nested={says}"
+                                )],
+                                "{what}"
+                            );
+                            assert_eq!(seen.at_start, Some(1), "{what}");
+                            assert_eq!(logged_in_the_wait.get(), 0, "{what}");
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    /// A log that cannot be written changes nothing the connection does or says.
+    /// (plant st8-fails-start)
+    #[test]
+    fn a_start_whose_line_cannot_be_written_goes_on_and_says_nothing() {
+        let now = Cell::new(0);
+        let home = Home::new();
+        write_leases(&home.0, &[lease("ready")]);
+        let log = agentspace_hosts::start_log_path(&home.0);
+        std::fs::create_dir(&log).unwrap();
+        let mut case = Case::new("stopped", &now);
+        case.diagnostic = true;
+        let seen = case.run(&home);
+        assert_eq!(seen.result, Ok(ID.to_string()));
+        assert!(seen.started());
+        assert!(
+            !seen.lines.iter().any(|l| l.contains("start.log")),
+            "A line names the log"
+        );
+        assert!(log.is_dir());
+        // With the folder gone, the next start's line is written.
+        std::fs::remove_dir(&log).unwrap();
+        case.run(&home).assert_started("The folder is gone");
     }
 
     /// The lease records are those of the state folder `AGENTSPACE_STATE_DIR` names, as for a lease

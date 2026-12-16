@@ -1,0 +1,13 @@
+diff --git a/crates/agentspace-operator/src/commands.rs b/crates/agentspace-operator/src/commands.rs
+index ca54d2a..1915e19 100644
+--- a/crates/agentspace-operator/src/commands.rs
++++ b/crates/agentspace-operator/src/commands.rs
+@@ -631,7 +631,7 @@ fn start_and_wait(parts: &Parts, host: &HostRef, cache: &HostCache) -> Result<St
+         &host.alias,
+         seam,
+         // A person's `up` starts its host whatever the leases say, and logs it (D171 G1 and G3).
+-        &agentspace_sync::LoggedStart::operator(parts.ctx, &host.key),
++        &agentspace_box::AlwaysStart,
+         known_ready.as_deref(),
+     )
+     .inspect(|id| agentspace_run::note_ready_instance(id))

@@ -17,6 +17,8 @@
 //!   A `linux/arm64` key is today's command for its project's host, byte for byte,
 //!   swimcoach's included (D128). Each has a hidden `<name>_using` twin over `Seams`.
 //!   The functions that take a project mean that project's `linux/arm64` host.
+//! - [`LoggedStart`], the start gate of every program of agentspace's, which leaves a line in
+//!   `start.log` for each start its inner gate allows (D171 G3).
 //! - `sync_target_using` and `deploy_target_sized_using`, the same over `Seams`, and
 //!   `Seams::real_except_go`, which
 //!   gives them the operator's own clock, CA check and push with a `go` finder and a localswim
@@ -71,6 +73,7 @@ mod fingerprint;
 mod folder;
 mod go;
 mod host;
+mod logged_start;
 mod params;
 mod patch_wait;
 mod provision;
@@ -92,6 +95,8 @@ use files::Places;
 use folder::CommandFolder;
 
 use agentspace_hosts::HostKey;
+
+pub use logged_start::LoggedStart;
 
 #[doc(hidden)]
 pub use fingerprint::ProgramRun;

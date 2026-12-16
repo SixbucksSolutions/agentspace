@@ -1,0 +1,13 @@
+diff --git a/crates/agentspace-sync/src/bootstrap.rs b/crates/agentspace-sync/src/bootstrap.rs
+index 6a291b5..cd2ad64 100644
+--- a/crates/agentspace-sync/src/bootstrap.rs
++++ b/crates/agentspace-sync/src/bootstrap.rs
+@@ -105,7 +105,7 @@ pub(crate) fn run_key(
+         &plan.host.stack,
+         &plan.alias,
+         platform,
+-        &crate::LoggedStart::operator(ctx, &plan.key),
++        &agentspace_box::AlwaysStart,
+     )?;
+     // Its programs' nested `up` does not wait for the instance again (D172 K13).
+     agentspace_run::note_ready_instance(&instance_id);

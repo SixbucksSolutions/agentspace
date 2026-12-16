@@ -1892,6 +1892,7 @@ fn syncs_start_step_deadline_names_the_plans_alias_on_every_platform() {
         *aws.describe.borrow_mut() = pending_instance();
         *aws.answer.borrow_mut() = "pending";
         let failure = crate::syncing::start_step(
+            &w.ctx,
             &plan,
             plan.platform().unwrap(),
             &aws,
@@ -2509,7 +2510,7 @@ mod host_deploy_and_provision {
 
         /// Seeds `PROJECT`'s record in `state` as a full run an hour ago left it, at `m9g.xlarge`
         /// with what a full run would send now, then `change` to it.
-        fn seed(w: &World, state: HostState, change: impl FnOnce(&mut Host)) {
+        pub(super) fn seed(w: &World, state: HostState, change: impl FnOnce(&mut Host)) {
             w.seed_registry(None, &[(PROJECT, state)]);
             let home = home(w);
             let print = now_print(w).unwrap();
@@ -4689,6 +4690,243 @@ mod host_deploy_and_provision {
             assert!(r.last_attempt_at.is_some());
             assert_eq!(r.last_success_at, None);
             assert_eq!(r.state, HostState::Ready);
+        }
+    }
+
+    /// `start.log` (D171 G3, D172 K12; E1.08-T02-S01, #0473): each of this crate's four starts
+    /// leaves one line right before its `ec2 start-instances`, and nothing else leaves any.
+    mod start_log {
+        use super::*;
+
+        /// The lines of `start.log` in `w`'s home, each without its time, which is checked for its
+        /// form, and without the names above, which are the machine's own on Windows and `-` on any
+        /// other system. With no file, or a folder in its place, none.
+        fn logged(w: &World) -> Vec<String> {
+            let path = agentspace_hosts::start_log_path(&home(w));
+            if !path.is_file() {
+                return Vec::new();
+            }
+            let text = std::fs::read_to_string(path).unwrap();
+            assert!(text.ends_with('\n') && !text.contains('\r'));
+            text.lines()
+                .map(|line| {
+                    let (time, rest) = line.split_once(' ').unwrap();
+                    assert!(agentspace_state::parse_time(time).is_some(), "{time}");
+                    let (fields, above) = rest.split_once(" above=").unwrap();
+                    assert!(!above.is_empty());
+                    assert!(cfg!(windows) || above == "-", "{above}");
+                    fields.to_string()
+                })
+                .collect()
+        }
+
+        /// An EC2 whose host is in `state`, and whose `start-instances` fails when `refuses`. It
+        /// counts the log's lines at each `ec2 wait` and each `ec2 start-instances`.
+        struct Ec2<'a> {
+            w: &'a World,
+            inner: ScriptedAws,
+            refuses: bool,
+            at_wait: RefCell<Vec<usize>>,
+            at_start: RefCell<Vec<usize>>,
+        }
+
+        impl<'a> Ec2<'a> {
+            fn new(w: &'a World, state: &str, refuses: bool) -> Ec2<'a> {
+                let inner = ScriptedAws::new(vec![]);
+                *inner.inner.describe.borrow_mut() = Ok(json!({"Reservations": [{"Instances": [{
+                    "State": {"Name": state},
+                    "LaunchTime": "2020-01-01T00:00:00+00:00"
+                }]}]}));
+                Ec2 {
+                    w,
+                    inner,
+                    refuses,
+                    at_wait: RefCell::default(),
+                    at_start: RefCell::default(),
+                }
+            }
+        }
+
+        impl Aws for Ec2<'_> {
+            fn call(&self, call: &Call) -> Result<Value, AwsError> {
+                match (call.service, call.operation) {
+                    ("ec2", "wait") => {
+                        self.at_wait.borrow_mut().push(logged(self.w).len());
+                        Ok(Value::Null)
+                    }
+                    ("ec2", "start-instances") => {
+                        self.at_start.borrow_mut().push(logged(self.w).len());
+                        if self.refuses {
+                            Err(AwsError::Failed("no capacity".into()))
+                        } else {
+                            Ok(json!({}))
+                        }
+                    }
+                    _ => self.inner.call(call),
+                }
+            }
+        }
+
+        /// Runs the command whose start is checked, on `key`'s host, over the given AWS. What the
+        /// command goes on to do after its start is not looked at.
+        type Site = fn(&World, &agentspace_hosts::HostKey, &dyn Aws);
+
+        /// `site` leaves exactly one line for a `stopped` host and for a `stopping` one, after its
+        /// wait, there as `start-instances` is called and kept when the call fails, and none for a
+        /// host that is `running` or `pending`.
+        fn one_line_for_each_start(name: &str, site: Site) {
+            for (platform, host, nested, says) in [
+                ("linux/arm64", "example", false, "no"),
+                ("linux/amd64", "example.linux-amd64", true, "yes"),
+            ] {
+                let want = format!(
+                    "host={host} start asked program=agentspace-operator alias=- nested={says}"
+                );
+                for (state, starts) in [
+                    ("stopped", true),
+                    ("stopping", true),
+                    ("running", false),
+                    ("pending", false),
+                ] {
+                    for refuses in [false, true] {
+                        let what = format!("{name}, {host}, {state}, refuses {refuses}");
+                        let mut w = World::new(&format!("start-log-{name}"));
+                        w.ctx.nested = nested;
+                        // The CA check comes after every start, and ends the command there, before
+                        // any ssh.
+                        w.ca = Err(Failure {
+                            message: "agentspace: No CA.".into(),
+                            caller: CallerFailure::CouldNotReach,
+                        });
+                        let key = seed_on(&w, platform);
+                        let aws = Ec2::new(&w, state, refuses);
+                        site(&w, &key, &aws);
+                        let lines = if starts { vec![want.clone()] } else { vec![] };
+                        assert_eq!(logged(&w), lines, "{what}");
+                        assert_eq!(*aws.at_start.borrow(), vec![1; lines.len()], "{what}");
+                        let waits = usize::from(state == "stopping");
+                        assert_eq!(*aws.at_wait.borrow(), vec![0; waits], "{what}");
+                    }
+                }
+            }
+        }
+
+        /// (plant st5-sync)
+        #[test]
+        fn syncs_start_leaves_one_line() {
+            one_line_for_each_start("sync", |w, key, aws| {
+                let places = crate::files::Places::new(&w.ctx);
+                let host = agentspace_hosts::Host::new(key, HostState::Ready);
+                let plan = crate::syncing::Plan::for_record(&places, &host);
+                let _ = crate::syncing::start_step(
+                    &w.ctx,
+                    &plan,
+                    plan.platform().unwrap(),
+                    aws,
+                    &FakeSay::default(),
+                    &w.clock,
+                );
+            });
+        }
+
+        /// (plant st6-bootstrap)
+        #[test]
+        fn bootstraps_start_leaves_one_line() {
+            one_line_for_each_start("bootstrap", |w, key, aws| {
+                let remote = FakeRemote::default();
+                let failed = w.run(|seams| {
+                    crate::bootstrap_keyed_using(
+                        &w.ctx,
+                        &CaEnv::default(),
+                        key,
+                        &FakeSay::default(),
+                        aws,
+                        &remote,
+                        seams,
+                    )
+                });
+                assert!(failed.is_err(), "It ends at the CA check at the latest");
+                assert!(remote.lines().is_empty());
+            });
+        }
+
+        /// (plant st3-provision)
+        #[test]
+        fn a_provisioning_runs_step_5_leaves_one_line() {
+            one_line_for_each_start("provision", |w, key, aws| {
+                let remote = FakeRemote::default();
+                let failed = provision_of(w, key, aws, &remote);
+                assert!(failed.is_err(), "It ends at sync's CA check at the latest");
+                assert!(remote.lines().is_empty());
+            });
+        }
+
+        fn provision_of(
+            w: &World,
+            key: &agentspace_hosts::HostKey,
+            aws: &dyn Aws,
+            remote: &FakeRemote,
+        ) -> Result<(), Failure> {
+            w.run(|seams| {
+                crate::provision::run_keyed(
+                    &w.ctx,
+                    &CaEnv::default(),
+                    key,
+                    &FakeSay::default(),
+                    aws,
+                    remote,
+                    seams,
+                    &|_| None,
+                )
+            })
+        }
+
+        /// The quick start leaves one line for its start, and the full run that follows one that
+        /// failed leaves one more for its own. (plant st4-quick) (plant st3-provision)
+        #[test]
+        fn a_quick_start_leaves_one_line_and_the_full_run_after_it_its_own() {
+            const LINE: &str =
+                "host=example start asked program=agentspace-operator alias=- nested=no";
+            let key = agentspace_hosts::HostKey::linux_arm64(PROJECT);
+            for (state, refuses, ends_well, lines) in [
+                ("stopped", false, true, 1),
+                ("stopping", false, true, 1),
+                ("running", false, true, 0),
+                ("pending", false, true, 0),
+                ("stopped", true, false, 2),
+            ] {
+                let w = World::new("start-log-quick").printable();
+                quick_start::seed(&w, HostState::Ready, |_| {});
+                let aws = Ec2::new(&w, state, refuses);
+                let result = provision_of(&w, &key, &aws, &FakeRemote::default());
+                assert_eq!(result.is_ok(), ends_well, "{state}");
+                let log = log_lines(&w);
+                assert_eq!(log[1], "quick begun", "{state}");
+                assert_eq!(log.contains(&"deploy done".to_string()), refuses, "{state}");
+                assert_eq!(logged(&w), vec![LINE; lines], "{state}");
+                let at_start: Vec<usize> = (1..=lines).collect();
+                assert_eq!(*aws.at_start.borrow(), at_start, "{state}");
+            }
+        }
+
+        /// A log that cannot be written fails no start, and is left as it was.
+        /// (plant st8-fails-start)
+        #[test]
+        fn a_start_whose_line_cannot_be_written_goes_on() {
+            let w = World::new("start-log-blocked").printable();
+            quick_start::seed(&w, HostState::Ready, |_| {});
+            let log = agentspace_hosts::start_log_path(&home(&w));
+            std::fs::create_dir(&log).unwrap();
+            let key = agentspace_hosts::HostKey::linux_arm64(PROJECT);
+            let aws = Ec2::new(&w, "stopped", false);
+            provision_of(&w, &key, &aws, &FakeRemote::default()).unwrap();
+            // It was started once, with no line there to count.
+            assert_eq!(*aws.at_start.borrow(), [0]);
+            assert!(log.is_dir());
+            // With the folder gone, the next start's line is written.
+            std::fs::remove_dir(&log).unwrap();
+            provision_of(&w, &key, &aws, &FakeRemote::default()).unwrap();
+            assert_eq!(*aws.at_start.borrow(), [0, 1]);
         }
     }
 }

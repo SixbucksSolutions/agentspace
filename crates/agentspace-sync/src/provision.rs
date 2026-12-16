@@ -46,7 +46,6 @@ use std::io::Write;
 use std::path::{Path, PathBuf};
 use std::time::Duration;
 
-use agentspace_box::AlwaysStart;
 use agentspace_ca::CaEnv;
 use agentspace_driver_ec2::{PendingPlaced, Unplaced};
 use agentspace_hosts::{Fingerprint, Host, HostKey, HostState, RunLock};
@@ -863,7 +862,7 @@ pub(crate) fn run_keyed(
         &instance_id,
         &alias,
         platform,
-        &AlwaysStart,
+        &crate::LoggedStart::operator(ctx, key),
     )
     .map_err(|f| fail("start", f))?;
     // The programs from here on do not wait for the instance again (D172 K13).
@@ -1007,7 +1006,7 @@ fn quick_start(
         &record.stack,
         &alias,
         platform,
-        &AlwaysStart,
+        &crate::LoggedStart::operator(ctx, key),
     );
     let instance_id = match started {
         Ok(id) => id,

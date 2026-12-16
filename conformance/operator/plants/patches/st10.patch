@@ -1,0 +1,13 @@
+diff --git a/crates/agentspace-sync/src/logged_start.rs b/crates/agentspace-sync/src/logged_start.rs
+index 3382557..9455296 100644
+--- a/crates/agentspace-sync/src/logged_start.rs
++++ b/crates/agentspace-sync/src/logged_start.rs
+@@ -36,7 +36,7 @@ impl<'a> LoggedStart<'a> {
+                 host: key.host_name(),
+                 program,
+                 alias,
+-                nested: ctx.nested,
++                nested: false,
+             },
+         }
+     }

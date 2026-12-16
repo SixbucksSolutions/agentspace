@@ -34,7 +34,7 @@ use std::cell::RefCell;
 use std::io::Write;
 use std::path::{Path, PathBuf};
 
-use agentspace_box::{AlwaysStart, Clock, start_and_wait_on};
+use agentspace_box::{Clock, start_and_wait_on};
 use agentspace_ca::CaEnv;
 use agentspace_hosts::{Host, HostKey, HostState, Hosts};
 use agentspace_operator_api::{
@@ -357,7 +357,7 @@ pub(crate) fn run_from_start(
     let alias = plan.alias.as_str();
 
     // Step 2: start the host and wait for it, ending with `Ready: <id>`.
-    let instance_id = start_step(plan, platform, aws, say, seams.clock)?;
+    let instance_id = start_step(ctx, plan, platform, aws, say, seams.clock)?;
 
     // Step 3: remove the staging folder, then copy the host's files there whole. A failed removal
     // fails before the copy, since a folder left behind would take the copy one level down (D36).
@@ -428,6 +428,7 @@ pub(crate) fn run_from_start(
 /// that its deadline can be checked off Windows, where [`run`] cannot reach it. The instance is
 /// noted for the programs after it once the step succeeds, and a failed step leaves none noted.
 pub(crate) fn start_step(
+    ctx: &Context,
     plan: &Plan,
     platform: &dyn HostPlatform,
     aws: &dyn Aws,
@@ -443,7 +444,7 @@ pub(crate) fn start_step(
         &plan.host.stack,
         &plan.alias,
         platform,
-        &AlwaysStart,
+        &crate::LoggedStart::operator(ctx, &plan.key),
     )
     .inspect(|id| agentspace_run::note_ready_instance(id))
 }

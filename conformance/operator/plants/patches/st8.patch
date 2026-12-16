@@ -1,0 +1,12 @@
+diff --git a/crates/agentspace-hosts/src/startlog.rs b/crates/agentspace-hosts/src/startlog.rs
+index 4fea627..5923448 100644
+--- a/crates/agentspace-hosts/src/startlog.rs
++++ b/crates/agentspace-hosts/src/startlog.rs
+@@ -95,6 +95,7 @@ pub fn log_start(home: &Path, start: &StartAsked) {
+             std::thread::sleep(RETRY_EVERY);
+         }
+     }
++    panic!("The start's line could not be written");
+ }
+ 
+ /// The names of the processes above this one. They are read on Windows alone.

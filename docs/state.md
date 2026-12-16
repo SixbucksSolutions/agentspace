@@ -172,6 +172,7 @@ the conformance file for each of these points passes against it. The last column
   and [the milestones copies](#the-milestones-copies)
 - [The guard's files](#the-guards-files): [the guard's log](#the-guards-log) and
   [the guard's lock](#the-guards-lock)
+- [The start log](#the-start-log)
 - [Files agentspace reads and never writes](#files-agentspace-reads-and-never-writes)
 - [Files in the checkout](#files-in-the-checkout)
 - [Project tooling](#project-tooling)
@@ -202,7 +203,8 @@ the conformance file for each of these points passes against it. The last column
   registry, the project list, each host's folder and agentspace's own `known_hosts` are state, so
   D21 puts them here too (D45, D47, D54, D55). They replace the instance-ID cache, which was here
   until v0.07 ([Files in the checkout](#files-in-the-checkout)). **The guard's log and lock are
-  state too**, so they live here as well (D56; [The guard's files](#the-guards-files)).
+  state too**, so they live here as well (D56; [The guard's files](#the-guards-files)), and so is
+  the start log (D171 G3; [The start log](#the-start-log)).
 - **`<state folder>`** is the folder that `AGENTSPACE_STATE_DIR` names when it is set and not
   empty, and `%USERPROFILE%\.agentspace` otherwise.
 - **`<ssh folder>`** is the folder that `AGENTSPACE_SSH_DIR` names when it is set and not empty,
@@ -236,7 +238,7 @@ starts; unset or empty means the default. What each means to the lease CLI is
 | Variable | Moves | Does not move |
 |---|---|---|
 | `USERPROFILE` | Everything on this page under `%USERPROFILE%`: `.agentspace` and all in it, and `.ssh`; and `.aws`, which the AWS CLI reads, and from #0297 until #0432 `.claude\projects`, which the keeper's idle backstop read ([Files agentspace reads and never writes](#files-agentspace-reads-and-never-writes)) | The checkout; `%LOCALAPPDATA%`; and where a program finds agentspace's other programs, which is its own folder ([operator.md](operator.md#how-each-program-finds-the-others)) |
-| `AGENTSPACE_STATE_DIR` | The lease state file and its lock, the release log ([The release log](#the-release-log); architect, 2026-11-21, for v0.08-T01), and every keeper file but the task's launcher program, the task launcher's error log included, as the task's logon environment sets it ([The keeper's logs](#the-keepers-logs)), and another host's holder record and holder log among them ([Another host's holder](#another-hosts-holder)); from #0297 `idle.log` and the `milestones\` folder with every copy in it ([The milestones copies](#the-milestones-copies)) | The lease folders, the CA, every host's push stamp, the host registry and its lock, the guard's log and lock (D63), the project list, every host's folder, agentspace's `known_hosts`, the retired instance-ID cache, the stack parameters file, the operator's folder, the install folder with the task's launcher in it, the prototype's `BoardHolderLauncher.exe`, and the project tooling, which stay under `%USERPROFILE%\.agentspace` |
+| `AGENTSPACE_STATE_DIR` | The lease state file and its lock, the release log ([The release log](#the-release-log); architect, 2026-11-21, for v0.08-T01), and every keeper file but the task's launcher program, the task launcher's error log included, as the task's logon environment sets it ([The keeper's logs](#the-keepers-logs)), and another host's holder record and holder log among them ([Another host's holder](#another-hosts-holder)); from #0297 `idle.log` and the `milestones\` folder with every copy in it ([The milestones copies](#the-milestones-copies)) | The lease folders, the CA, every host's push stamp, the host registry and its lock, the guard's log and lock (D63), `start.log` ([The start log](#the-start-log)), the project list, every host's folder, agentspace's `known_hosts`, the retired instance-ID cache, the stack parameters file, the operator's folder, the install folder with the task's launcher in it, the prototype's `BoardHolderLauncher.exe`, and the project tooling, which stay under `%USERPROFILE%\.agentspace` |
 | `AGENTSPACE_SSH_DIR` | `config`, its backups, `agentspace.d` and the alias files, for `create` and `release`, and `config`, its backups and `agentspace.d` for the operator; a host's operator alias and its temporary file, for the operator's commands that write it ([A host's operator alias](#a-hosts-operator-alias)); and from v1.0-T00 a project's stable alias and its temporary file, for `create`, `renew`, `release` and a provisioning run's `place_pending` ([A project's stable alias](#a-projects-stable-alias); D118) | The user's `known_hosts`, agentspace's `known_hosts`, and the user's own key; ssh itself reads neither variable |
 | `LOCALAPPDATA` | The localswim receipt, which the operator reads ([Files agentspace reads and never writes](#files-agentspace-reads-and-never-writes)) | Anything agentspace writes |
 
@@ -267,6 +269,10 @@ starts; unset or empty means the default. What each means to the lease CLI is
   builds it**, so the AWS CLI's own variables reach the guard (the same ruling).
   A lease recorded under another `AGENTSPACE_STATE_DIR` is not seen by that guard
   ([Live leases and the lease horizon](#live-leases-and-the-lease-horizon)).
+- **`start.log` moves with `USERPROFILE` and not with `AGENTSPACE_STATE_DIR`** (D172 K12), as the
+  guard's log does, so a conformance home that sets `USERPROFILE` gets its own `start.log`, and a
+  program run with a state folder of its own writes its line to the same file as any other
+  ([The start log](#the-start-log)).
 - **The OpenSSH client does not read `USERPROFILE` or `AGENTSPACE_SSH_DIR`.** An alias written into
   a moved `<ssh folder>` is usable only by an ssh pointed at the alias file itself with `-F`, or
   at a config of its own whose `Include` names that `agentspace.d` by its full path, since a
@@ -468,6 +474,7 @@ section, which this table only summarizes. "Never" under Removed means agentspac
 | `%USERPROFILE%\.agentspace\projects.json` | [The project list](#the-project-list) (D54) | A person, or the architect with Terry's yes; never agentspace | The driver and `provision`, for a project with no host on the lease's or the run's platform (D91) | Never |
 | `%USERPROFILE%\.agentspace\guard.log` | [The guard's log](#the-guards-log) (D56, D63) | `agentspace-operator guard`, which appends to it, and nobody else | People | Never |
 | `%USERPROFILE%\.agentspace\guard.lock` | [The guard's lock](#the-guards-lock) (D56, D63) | `agentspace-operator guard`, for the run's life; the keeper, which only tries it | None; it is held, not read | Never |
+| `%USERPROFILE%\.agentspace\start.log` | [The start log](#the-start-log) (D171 G3, D172 K12; from E1.08-T02-S01, #0473) | Every program that asks for `ec2 start-instances`, which appends to it: the ProxyCommand (`agentspace-ssh-proxy`), and `agentspace-operator` in `up`, `sync`, `deploy` (in its `sync` step), `bootstrap` and `provision` | People | Never |
 | `%USERPROFILE%\.agentspace\hosts\` | The folder of host folders | The first writer of a host's folder | Everything in it | Never |
 | `%USERPROFILE%\.agentspace\hosts\<project>\` for a `linux/arm64` host, `hosts\<project>.<os>-<arch>\` for a host of another platform (D91), so `hosts\<host name>\` | [A host's folder](#a-hosts-folder) | The first writer of a file in it; the driver, if it is missing, before it starts a provisioning run, which is not started if the folder cannot be made ([The provisioning run's start](#the-provisioning-runs-start)); from v0.12-T06 `retire`, when it takes the lock | The operator; ssh | `retire`, once it holds nothing (D104) |
 | `...\hosts\<host name>\id_ed25519`, `id_ed25519.pub` | [The operator's key](#the-operators-key-and-certificate) for that host | The first operator command that signs a certificate for the host | `ssh`, through the operator alias; the operator, to sign | `retire` |
@@ -1480,6 +1487,7 @@ of these:**
 | The operator's certificate's key ID ([The operator's key and certificate](#the-operators-key-and-certificate)) | `operator-<project>` | `operator-<project>.<os>-<arch>` (pin P12) |
 | The user a lease and the operator log in as | `ubuntu` | `ubuntu` on `linux/amd64`, `agent` on `windows/amd64` (D95), the operator's from the host's platform, never stored (architect, 2026-11-26, for v0.12-T01, pin P17) |
 | A guard log line's host field ([The guard's log](#the-guards-log)) | `host=<project>` | `host=<project>.<os>-<arch>` (pin P12) |
+| A start log line's host field ([The start log](#the-start-log)) | `host=<project>` | `host=<project>.<os>-<arch>` |
 
 - **Every log field and message that names a host names it by its host name** (pin P12): besides
   the guard's `host=`, which this page owns, the keeper's `host=` ([keeper.md](keeper.md)), the
@@ -4135,6 +4143,95 @@ means a guard is running** (D56, D63). It is held as
 - **Where it sits among the locks** is [The order of the locks](#the-order-of-the-locks): it is
   taken first and held throughout, and nothing waits for it.
 
+## The start log
+
+**`%USERPROFILE%\.agentspace\start.log` holds one line for every `ec2 start-instances` that a
+program of agentspace asks for** (D171 G3, D172 K12; from E1.08-T02-S01, #0473). It exists to name
+the program that started a host: before it, no log did, and a host found started with no lease
+could not be traced to the program that started it. The guard starts nothing, and writes nothing
+here. RFC 2119 keywords, and the capitals are load-bearing, as in the rest of this page.
+
+- **Its line's form is the guard's log's**, a UTC time in the form `YYYY-MM-DDTHH:MM:SSZ`
+  ([lease-api.md, Times](lease-api.md#times)), one space, `host=<host name>`, then the event's
+  fields, each after one space:
+
+  ```
+  <time> host=<host name> start asked program=<program> alias=<alias> nested=<nested> above=<names>
+  ```
+
+  - **`<time>` is read from the clock for that line**, when the line is written, as the guard's is.
+  - **`<host name>` is the guard log's** ([The guard's log](#the-guards-log)): the host's
+    `project` for a `linux/arm64` host, and `<project>.<os>-<arch>` for a host of another platform,
+    such as `host=agentspace.linux-amd64`.
+  - **`start asked` is two words, fixed.** A line says that a start was asked for, never that it
+    succeeded: **it is written right before the call**, so a program killed during the call, and a
+    call that fails, still leave their line. The line MUST NOT be read as proof that the host
+    started.
+  - **`program=` is the program that made the call**: `agentspace-operator` or
+    `agentspace-ssh-proxy`. The ProxyCommand always says `agentspace-ssh-proxy`, though the start
+    itself runs in the operator's crates.
+  - **`alias=` is the kind of the alias the connection came through**, never the alias: `host` for
+    an `agentspace-host.` alias, `lease` for any other alias the ProxyCommand was given (a lease's
+    own alias, and a project's stable alias, which the ProxyCommand is given as its lease's), and `-`
+    for the operator, always: the alias `up -Alias` names is the token push's, not the start's.
+  - **`nested=` is `yes` when `AGENTSPACE_NESTED` was set and not empty** as the program started,
+    and `no` otherwise ([operator.md, Environment variables](operator.md#environment-variables)).
+  - **`above=` is the last field, so a name MAY hold a space.** It names the processes above the
+    program, from the program's own parent upward, each by its image file name alone (`pwsh.exe`),
+    joined by `<` with no space, at most 12. **A `?` alone as the last name** is a parent that is
+    running and could not be shown to be the parent, and **`-`** is no parent read at all; both are
+    below. **No path, command line, lease ID or alias is written.** A control character or a `<` in a
+    name is written as `?` in its place.
+- **How far up the names go.** A parent is taken only when its creation time was read and is
+  strictly before its child's, since Windows reuses a process ID, and a parent ID that now names a
+  newer process is not the parent. The first process that is not taken ends the list, and so does
+  process ID 0.
+  - **A parent that is running, and whose creation time this user may not read, is written as `?`,
+    the last name**: `above=?` when it is the first, and `above=pwsh.exe<?` after one. Its image name
+    MUST NOT be written, since it was not shown to be the parent. **`?` most often means a run that
+    WMI or Task Scheduler started**, whose parent is a service's process.
+  - **A parent that has exited, or whose process ID a younger process has now, is not written**: the
+    list ends at the name before it, and is `-` when there is none. The field is `-` as well when the
+    running processes, or the program's own creation time, cannot be read.
+  - **Off Windows no names are read, and the field is `-`.**
+- **Its bytes:** UTF-8 without a byte order mark, each line ending in one LF, no line holding a
+  carriage return.
+- **Opened for append for each line, sharing read, write and delete**, as the guard's log is, so a
+  reader never blocks a program and a person's tool never blocks a rename or a delete. **A reader
+  SHOULD share the same.** Each line is written whole, in one write at the end of the file.
+- **It is created when the first line is written**, if it is missing, after the folder
+  ([The home folder](#the-home-folder)). **A line that cannot be written is tried up to 5 times,
+  50 ms apart, and then dropped, in silence**: no message, no change to the exit code, and the
+  start goes on, about 200 ms later. A folder at the file's path is such a case.
+- **`USERPROFILE` moves it, and `AGENTSPACE_STATE_DIR` does not** (D172 K12), as with the guard's
+  log ([What moves which files](#what-moves-which-files)).
+- **Written by** the ProxyCommand when it starts a stopped host, and by `agentspace-operator` in
+  `up`, `sync`, `bootstrap` and a provisioning run, whether a person's or the driver's: step 5's
+  start, a quick start's start ([operator.md, The quick start](operator.md#the-quick-start)), and
+  the start of `sync` and `bootstrap`. **`deploy -Host` ends in a `sync`, so a `deploy` of a stopped
+  host leaves a line when that `sync` starts it.** **A quick start that fails after its start leaves its line, and
+  the full run after it leaves another if it finds the host stopped.**
+- **Read by people**: no program of agentspace reads it, not the keeper, the guard or `status -All`.
+- **Never rotated or removed by agentspace**, and a person MAY delete or move it between starts. It
+  grows by one line for each start.
+- **It MUST NOT hold a secret**, a whole `aws` or `ssh` command line, or the CA's comment, as the
+  guard's log does not.
+- **When a line is written, and when none is.** One line is written right before each `ec2
+  start-instances`, after the start gate has allowed the start ([operator.md, A host starts only
+  for a live lease](operator.md#a-host-starts-only-for-a-live-lease)). **A `stopping` host gets its
+  one line after the wait for `stopped`**, since the call comes after it. **No line is written
+  for** a running or pending host, which is not started; for a start the gate refuses (no live
+  lease, `AGENTSPACE_NO_START` set, lease records that cannot be read), whether before or after the
+  wait for `stopped`; for an `up` that a held `provision.lock` refuses; or for **a start that
+  CloudFormation makes**, a new stack's or a resize's, which is no `ec2 start-instances` call of
+  agentspace's: `provision.log` holds it ([The provisioning run's
+  log](#the-provisioning-runs-log)).
+- **What it does not show.** It records the starts asked for from the release that adds it on, and
+  MUST NOT be read to say what started any host before it, since a host started earlier left no
+  line. A line names the processes above a program as they were when it was written, and not what
+  they did.
+- **Where it sits among the locks:** it has none ([What nothing locks](#what-nothing-locks)).
+
 ## Files agentspace reads and never writes
 
 **These belong to the user, to ssh, to the AWS CLI, to localswim or, from #0297, to Claude
@@ -4547,6 +4644,9 @@ never waits for the other's lock.
 - **The guard's log**, which the guard alone appends to, sharing read, write and delete. The
   guard's lock keeps a second writer out, so the log is locked by nothing of its own
   ([The guard's log](#the-guards-log)).
+- **The start log**, which every program that asks for a start appends to, sharing read, write and
+  delete, so two programs that start two hosts at once each add a whole line and neither waits
+  ([The start log](#the-start-log)).
 - **The operator's folder.** From v0.07 two operator commands can run at once, such as a
   provisioning run beside a person's `sync`, and need no lock there: each writes only its own
   `operator\<hex>\` ([Files in the checkout](#files-in-the-checkout); [Q15](#open-questions)).

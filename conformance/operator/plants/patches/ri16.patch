@@ -1,9 +1,9 @@
 diff --git a/crates/agentspace-operator/src/commands.rs b/crates/agentspace-operator/src/commands.rs
-index 277b2a5..b8635c5 100644
+index ca54d2a..444b520 100644
 --- a/crates/agentspace-operator/src/commands.rs
 +++ b/crates/agentspace-operator/src/commands.rs
-@@ -632,7 +632,6 @@ fn start_and_wait(parts: &Parts, host: &HostRef, cache: &HostCache) -> Result<St
-         &agentspace_box::AlwaysStart,
+@@ -634,7 +634,6 @@ fn start_and_wait(parts: &Parts, host: &HostRef, cache: &HostCache) -> Result<St
+         &agentspace_sync::LoggedStart::operator(parts.ctx, &host.key),
          known_ready.as_deref(),
      )
 -    .inspect(|id| agentspace_run::note_ready_instance(id))

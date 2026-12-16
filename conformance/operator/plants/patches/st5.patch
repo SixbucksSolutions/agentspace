@@ -1,0 +1,13 @@
+diff --git a/crates/agentspace-sync/src/syncing.rs b/crates/agentspace-sync/src/syncing.rs
+index 6618e56..0451acb 100644
+--- a/crates/agentspace-sync/src/syncing.rs
++++ b/crates/agentspace-sync/src/syncing.rs
+@@ -444,7 +444,7 @@ pub(crate) fn start_step(
+         &plan.host.stack,
+         &plan.alias,
+         platform,
+-        &crate::LoggedStart::operator(ctx, &plan.key),
++        &agentspace_box::AlwaysStart,
+     )
+     .inspect(|id| agentspace_run::note_ready_instance(id))
+ }

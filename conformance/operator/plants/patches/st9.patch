@@ -1,0 +1,13 @@
+diff --git a/crates/agentspace-ssh-proxy/src/host.rs b/crates/agentspace-ssh-proxy/src/host.rs
+index d4953c6..e5e4a50 100644
+--- a/crates/agentspace-ssh-proxy/src/host.rs
++++ b/crates/agentspace-ssh-proxy/src/host.rs
+@@ -414,7 +414,7 @@ pub fn alias_kind(alias: &str) -> StartAlias {
+     if alias.starts_with(HOST_ALIAS_PREFIX) {
+         StartAlias::Host
+     } else {
+-        StartAlias::Lease
++        StartAlias::Host
+     }
+ }
+ 

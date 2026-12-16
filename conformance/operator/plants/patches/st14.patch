@@ -1,0 +1,13 @@
+diff --git a/crates/agentspace-hosts/src/startlog.rs b/crates/agentspace-hosts/src/startlog.rs
+index 4fea627..88879d2 100644
+--- a/crates/agentspace-hosts/src/startlog.rs
++++ b/crates/agentspace-hosts/src/startlog.rs
+@@ -100,7 +100,7 @@ pub fn log_start(home: &Path, start: &StartAsked) {
+ /// The names of the processes above this one. They are read on Windows alone.
+ fn above() -> String {
+     #[cfg(windows)]
+-    let names = crate::process_table::names_above_this_process();
++    let names = crate::ancestors::NO_NAMES.to_string();
+     #[cfg(not(windows))]
+     let names = crate::ancestors::NO_NAMES.to_string();
+     names

@@ -1,0 +1,18 @@
+diff --git a/crates/agentspace-ssh-proxy/src/lib.rs b/crates/agentspace-ssh-proxy/src/lib.rs
+index 3bf8442..b912509 100644
+--- a/crates/agentspace-ssh-proxy/src/lib.rs
++++ b/crates/agentspace-ssh-proxy/src/lib.rs
+@@ -332,13 +332,6 @@ fn up_over(
+     // host that is not running, each time from a fresh read of the lease records (D171 G1).
+     let gate = gate::LiveLeaseGate::new(ctx, env, alias, host.key(), say, lease_clock);
+     // Each start it allows leaves a line in `start.log` (D171 G3).
+-    let gate = LoggedStart::new(
+-        ctx,
+-        &host.key(),
+-        StartProgram::SshProxy,
+-        host::alias_kind(alias),
+-        &gate,
+-    );
+     // A nested connection does not wait again for the instance its command has found ready.
+     let ready = known_ready(ctx, env);
+     let id = start_and_wait_known_ready_on(

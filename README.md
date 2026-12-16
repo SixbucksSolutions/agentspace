@@ -746,6 +746,13 @@ Four things stop a host:
   [operator.md, guard](docs/operator.md#guard)'s. An unexplained host is reported there and by
   `status -All`, and nowhere else (Terry, 2026-11-21): nothing reaches his phone, since the guard
   stops it on its own.
+- **Every start a program asks for is logged to `%USERPROFILE%\.agentspace\start.log`**: one line
+  right before each `ec2 start-instances`, with the time, the host's name, the program
+  (`agentspace-operator` or `agentspace-ssh-proxy`), the kind of alias, whether the call was nested,
+  and the image names of the processes above the program, never a command line. A line says a start
+  was asked for, not that it worked, and a start that CloudFormation makes gets none. A line that
+  cannot be written is dropped, and the start goes on. The file's form is
+  [state.md, The start log](docs/state.md#the-start-log)'s.
 - **Nothing renews a lease on its own.** A lease ends at its `expires_at` unless whoever holds it
   renews it
   ([D24](docs/decisions.md#d24-a-leases-ttl-is-8-hours-by-default-at-least-1-minute-and-at-most-24-hours)),
@@ -1294,6 +1301,8 @@ ssh agentspace-project.<project> journalctl -u agentspace-patch -b
 The guard's log is on the laptop, `%USERPROFILE%\.agentspace\guard.log`
 ([A host's life](#a-hosts-life)). How many connections each release ended, and how each
 stop that a last release asked for ended, is in `%USERPROFILE%\.agentspace\release.log`.
+Which program asked for each start of a host is in `%USERPROFILE%\.agentspace\start.log`, beside
+the guard's log.
 
 ### Which lease connected
 
