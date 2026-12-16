@@ -446,15 +446,21 @@ Windows' own `ssh.exe`. The file names no gap: every row has its result lines.
   the `last-look` that ends the release's own `release.log` line, the time its last walk that read
   the process list took the list it finds clients in. A client created strictly after it was in no
   list the release looked in, which driver.md places outside what a release claims. Such a client,
-  still running after the release, makes R15's two results that depend on it, the client ended and
-  the count of at least 2, `SKIPPED`, never `FAIL`, and the reason MUST name the cut-off. There is no
-  other cut-off: a line with no `last-look` is a `FAIL`.
-  - **Both results MUST `FAIL` when no walk is shown to have looked after the first client was
-    gone**: the `last-look` is at or before the exit time the stand-in recorded of that client, or
-    there is no such record. **This rule comes before the cut-off's.** The reason for a `last-look`
-    at or before that exit MUST name both causes: no second walk, or a last walk that could not read
-    the process list. A release that makes no second walk leaves a second client later than its only
-    look, which the cut-off alone would report `SKIPPED` (plant `ll2-no-second-walk`).
+  still running after the release, makes its own end and the count's 2 `SKIPPED`, never `FAIL`, and the
+  reason MUST name the cut-off. There is no other cut-off: a line with no `last-look` is a `FAIL`.
+  - **The first client's end and the supervisor's life are one result, which MUST be judged in every
+    run and MUST NOT be `SKIPPED`** (D175 K15, #0477; plants `sc3-ends-supervisor`, `sc4-spares-ssh`).
+  - **A late second client leaves a count of 1 owed**, the first client's: a count under 1 is a `FAIL`
+    (plant `sc5-count-short`).
+  - **A run that recorded no second client MUST `FAIL` the second client's result and the count's**,
+    each saying so, since the count of 2 was never tried (plant `sc2-no-second-client`).
+  - **Both results that judge the second client MUST `FAIL` when no walk is shown to have looked after
+    the first client was gone**: the `last-look` is at or before the exit time the stand-in recorded
+    of that client, or there is no such record. **This rule comes before the cut-off's.** The reason
+    for a `last-look` at or before that exit MUST name both causes: no second walk, or a last walk
+    that could not read the process list. A release that makes no second walk leaves a second client
+    later than its only look, which the cut-off alone would report `SKIPPED` (plant
+    `ll2-no-second-walk`).
   - **What it compares is sound only where a process's kernel stamps agree with the precise clock**,
     which two tests of `agentspace-connections`' `end_clients.rs` show, and which MUST pass on a
     Windows machine before R15 is believed there.
@@ -3051,7 +3057,7 @@ page gives no count of v0.08's.
 | `conformance/operator/test-unmet-push-nested.ps1` | #0167: a ProxyCommand connection whose push is due printing one `The host is ready.`, one push, one nested run and ssh's own line once; a current stamp giving no push through the ProxyCommand and through `up`, with a stopped host still started; `AGENTSPACE_DIAGNOSTIC` set giving two `The host is ready.` lines, and set and empty one; a push that fails still showing its ssh's error lines in order and once each; a person's `up` whose push is due printing the nested line; another host reached by its alias, pushed with that host's stamp; and the push's ssh carrying `AGENTSPACE_NESTED` | [operator.md, The stamp](operator.md#the-stamp), [What the laptop sends](operator.md#what-the-laptop-sends), [up](operator.md#up); D61 (P14) | #0182 |
 | `conformance/operator/test-unmet-sync-patch-wait.ps1` | `sync`'s calls after the install row, in order, with its messages; a reboot in the middle of the wait; a host already patched; the answers that keep the wait going (`unknown`, an empty and an unexpected one, an invocation that failed, 20 polls); a failed patch run, which warns while `sync` goes on, after `pending` too and for `sync -All`, `provision` and `-Quiet` (P21); a host launched less than 20 minutes ago; `up` not waiting on a failed run (P24.2); `sync` making no wait when its install fails; the wait's calls in `provision` and `deploy -Host`; #0034's sign-in failure; and, **only when asked for**, the 30-minute bound (P13) for `sync` (`-Case deadline`) and for a provisioning run (`-Case deadline-provision`), each about 32 minutes ([Cases that run only when asked for](#cases-that-run-only-when-asked-for)). A queued start (P24.3) is shown only as what the question `sync` sends reads (the marker, the unit's state, a queued start job and whether the unit is enabled): what a real host answers for a `failed` unit with a start queued is E0.08-T05-S01's live check | [operator.md, sync](operator.md#sync), [The patch wait](operator.md#the-patch-wait), [Starting a host and waiting for it](operator.md#starting-the-box-and-waiting-for-it); D61 (#0163) | #0182 |
 | `conformance/operator/test-unmet-resync-warnings.ps1` | The resync's read-back of the install's warnings (D138 S1, ruled a third time for #0350), each case a whole `provision -Host agentspace` run: a copy of two `install.sh: warning: ` lines and one other line giving two `resync warning reason=<rest>` lines in file order before `resync done`, with nothing printed, the host recorded `ready`, exit 0 and no `install-warnings` left, for a new host and a ready one; a copy whose scp exits 1 giving exactly one `resync warning` saying the warnings could not be read back, a stale copy not read, for both; a failed resync install making no copy, with `resync failed` and no warning; the one scp's exact arguments, its local copy in the folder that holds `provision.log` and deleted before the call, its place after the install and before the patch wait, and exactly one download in a run; a copy of `\r\n` lines whose last warning has no line feed logging both whole, with no `\r`. `windows/amd64`'s resync making no copy is shown by the crate test `a_windows_runs_resync_copies_nothing_back` | [operator.md, provision](operator.md#provision), step 7; D138 S1 | #0350 |
-| `conformance/lease-cli/test-unmet-release-ends-connections.ps1` | R1 to R15, each a case, through stand-in clients built with `csc.exe` in the throwaway home: `release` ending the alias's `ssh.exe` and `agentspace-ssh-proxy.exe` clients with their trees (R1, R3, R5, R6) and none that is not the alias's (R4); the alias file still there until the clients are ended (R2); a `release` that is itself a stand-in's child sparing that stand-in (R7, the one case that starts the program under test outside the harness: [The harness](#the-harness)); a released lease released again (R8); a `pending` lease that carries a driver (R9); an alias file that belongs to another lease (R10); `release.log` a folder (R11); no client, and an `unsatisfiable` lease (R12); ten clients within 15 seconds (R13); an expired lease (R14); and a client that comes back, counted at least 2 with no timing assumed (R15, which holds only for a second client created at or before the release's own `last-look`, a later one being `SKIPPED` with the cut-off named, and which fails when no walk looked after the first client was gone: plant `ll2`, [the plants' README](../conformance/lease-cli/plants/README.md#the-last-look-plants); the file names no gap). Each row that reads a `release.log` line that says `Ended` also checks the `last-look` that ends it (D172 K11, #0472). Each result name starts with the driver.md anchor the row cites and the row's number. `SKIPPED` when no `csc.exe` of the .NET Framework is found | [driver.md, Conformance cases for v0.08](driver.md#conformance-cases-for-v008) (R1 to R15), [Ending a lease's connections](driver.md#ending-a-leases-connections); [state.md, The release log](state.md#the-release-log); [lease-api.md, `release`](lease-api.md#agentspace-lease-release) | #0183 (E0.08-T04-S02) |
+| `conformance/lease-cli/test-unmet-release-ends-connections.ps1` | R1 to R15, each a case, through stand-in clients built with `csc.exe` in the throwaway home: `release` ending the alias's `ssh.exe` and `agentspace-ssh-proxy.exe` clients with their trees (R1, R3, R5, R6) and none that is not the alias's (R4); the alias file still there until the clients are ended (R2); a `release` that is itself a stand-in's child sparing that stand-in (R7, the one case that starts the program under test outside the harness: [The harness](#the-harness)); a released lease released again (R8); a `pending` lease that carries a driver (R9); an alias file that belongs to another lease (R10); `release.log` a folder (R11); no client, and an `unsatisfiable` lease (R12); ten clients within 15 seconds (R13); an expired lease (R14); and a client that comes back, counted at least 2 with no timing assumed (R15, which holds only for a second client created at or before the release's own `last-look`, the end of a later one and the count's 2 being `SKIPPED` with the cut-off named, while the first client's end and the supervisor's life are judged in every run, and which fails when no walk looked after the first client was gone or no second client was recorded: plants `ll2` and `sc2` to `sc5`, the plants' README, [The last-look plants](../conformance/lease-cli/plants/README.md#the-last-look-plants) and [The second-client plants](../conformance/lease-cli/plants/README.md#the-second-client-plants); the file names no gap). Each row that reads a `release.log` line that says `Ended` also checks the `last-look` that ends it (D172 K11, #0472). Each result name starts with the driver.md anchor the row cites and the row's number. `SKIPPED` when no `csc.exe` of the .NET Framework is found | [driver.md, Conformance cases for v0.08](driver.md#conformance-cases-for-v008) (R1 to R15), [Ending a lease's connections](driver.md#ending-a-leases-connections); [state.md, The release log](state.md#the-release-log); [lease-api.md, `release`](lease-api.md#agentspace-lease-release) | #0183 (E0.08-T04-S02) |
 | `conformance/keeper/test-unmet-keeper-guard.ps1` | G1 to G16, each with a result line named `keeper.md#<section> (G<n>): ...`: `AGENTSPACE_GUARD_CMD`'s stand-in started at the first pass with the one argument `guard` (G1, G9, G14); not started again within 300 seconds, and started again after a short `-GuardIntervalSeconds`, also from inside a wait (G2 to G4); never started while `guard.lock` is held (G5); a folder at `guard.lock`'s path logged as a failed start (G6); no `.agentspace` folder, which the keeper does not create (G7); a stand-in that cannot be started logged, with every holder unaffected (G8); the guard's environment by variable name (G10); a stand-in that outlives the keeper (G11); a one-pass run (G12); `board-holder.lock` held (G13); the two usage errors (G15); and a second keeper (G16). The file's "Gaps:" paragraph names what no stand-in shows ([The guard's start: the keeper's v0.08 cases](#the-guards-start-the-keepers-v008-cases)) | [keeper.md, Conformance cases for the guard's start](keeper.md#conformance-cases-for-the-guards-start) (G1 to G16), [Starting the guard](keeper.md#starting-the-guard) | #0184 (E0.08-T04-S03) |
 | `conformance/keeper/test-unmet-keeper-idle.ps1`, with `idle-operator-stub.cmd`, `idle-lease-stub.cmd` and `idle-ssh-stub.cmd` | **A1 to A17**, each with a result line named `keeper.md#the-idle-backstop (A<n>): ... (plant <id>-<name>)`, or `(no plant: <why>)`: a stale host's live leases released in the file's order with its exact `alive acted` line (A1); a host kept by a transcript time (A2), by its proof file (A3), by a recorded touch with no stand-in started (A4) and by a lease created under an hour ago (A11); a resident lease released like a plain one (A5); an unreadable host left while the next is released (A6); a host off `linux/arm64` (A7); a stopped host judged by its records, a host in another state and one not reported (A8a to A8c); `status -All` failing (A9); a failed release and exit 3 (A10a, A10b); the three removed arguments (A12a to A12c); ssh's exact ten arguments, and `AGENTSPACE_NO_START` given to ssh alone (A13, and A1 for the lease CLI); a touch of one lease of a host by the build's real lease CLI, `AGENTSPACE_CMD`'s program, keeping both leases of that host with no stand-in started (A14); passes that go on while a check hangs (A15), and no second check beside it (A16); and the keeper's end, which ends a read under way at once (A17a to A17c) and waits for a release (A17d, A17e). **From v1.08 A14 gives that one process its own quiet ssh stand-in** through `AGENTSPACE_SSH_CMD`, set around the one process start and restored after, since a touch of a ready Linux lease starts one, and it has one more result, `The touch starts the ssh stand-in it was given exactly once (one start)` (plant `rh1-touch-no-ssh`); every other case of the file starts no program as before. The three stand-ins are named through `AGENTSPACE_IDLE_OPERATOR_CMD`, `AGENTSPACE_IDLE_LEASE_CMD` and `AGENTSPACE_IDLE_SSH_CMD`, and no registry is written but in A15, A16, A17d and A17e. The file's header holds the plant table and its "Gaps:" paragraph ([v1.05-T01-S03's proof-of-life cases and plants](#v105-t01-s03s-proof-of-life-cases-and-plants)) | [keeper.md, The idle backstop](keeper.md#the-idle-backstop), [Its conformance cases](keeper.md#its-conformance-cases) (A1 to A17) | #0432 (E1.05-T01-S03), and #0470 (E1.08-T01-S03) for A15 to A17; I1 to I39 of #0297 and #0353 retired by #0432 |
 | `box/tests/test_agentspace_idle.py` | Not a `test-unmet-*` file and not run by the harness: the idle check's own test, D11's rule and D57's horizon, through the idle check's three seams ([The idle check's test](#the-idle-checks-test)) | [operator.md, The idle check and the lease horizon](operator.md#the-idle-check-and-the-lease-horizon) | #0172 (E0.08-T01-S05) |
@@ -5051,10 +5057,11 @@ starts it.
   held open with no sharing fails the release step itself after the record is written `released`,
   as `test-unmet-release-partial.ps1` makes a release fail part way, so no live lease is left and
   only D158 U3 keeps the stop from being asked: that result MUST fail under `sp14`.
-- **Two plants have no case at all and are caught by a Rust test alone**: `sp3`, the stop asked
-  when the lease state file cannot be read (the CLI reads the file before it asks the driver), and
-  `su14`, `-Unleased` of a host with no record succeeding and saying nothing, which the operator
-  crate's `unleased_for_a_host_with_no_record_fails_as_down_does` fails.
+- **One plant has no case at all and is caught by a Rust test alone**: `sp3`, the stop asked
+  when the lease state file cannot be read (the CLI reads the file before it asks the driver).
+  `su14`, `-Unleased` of a host with no record succeeding and saying nothing, had none either until
+  E1.08-T02-S04, whose J19 and J21 fail under it, beside the operator crate's
+  `unleased_for_a_host_with_no_record_fails_as_down_does`.
 - **The lane runs only on Windows**, so these files were parse-checked, alias-checked and checked
   for undefined commands on the EC2 host, and not run there. Every plant was caught by a Rust test
   of its crate on `linux/arm64`.
@@ -5171,6 +5178,75 @@ warning-line results as well.
   tripwire, so a build that starts the ssh fails that file's last result, and `rh10` fails it.
 - **The lane runs only on Windows**, so these files were parse-checked and alias-checked on the EC2
   host, and not run there. Their runs, plants included, are the turn's Windows runner's.
+
+### v1.08-T02-S04's cases and plants
+
+**RFC 2119 keywords again.** E1.08-T02-S04 (#0478; D175 K14) makes every `down -Unleased` past its checks of
+the command line add one line to `release.log` as it ends, `<UTC time> host=<host name> <text>`
+([state.md, The release log](state.md#the-release-log), [operator.md, down](operator.md#down)), and adds
+cases J14 to J22 to the operator's `test-unmet-host-down-unleased.ps1`, with the plants `ul1` to `ul13`.
+**A build older than this story's fails J14 to J19**, since it writes no such line; **a v1.08 build
+MUST pass every result line.**
+
+| File | Cases it holds, or what changed | Spec section | Card |
+|---|---|---|---|
+| `conformance/operator/test-unmet-host-down-unleased.ps1`, changed | J14 to J22 below, each naming its plants, read from the log's bytes; no earlier result is weakened, and one of J10 and one of J11 now name `ul7` too | [operator.md, down](operator.md#down) | #0478 |
+| `conformance/operator/plants/patches/ul1.patch` to `ul13.patch`, `make-plants.ps1` and the plants README | No case: the plants below, one edit under `crates/` each, written against E1.08-T02-S04's own commit | As above | #0478 |
+| `conformance/lease-cli/plants/make-stop-plants.ps1` and its README, changed | No case: `su1`, `su2`, `su6`, `su7` and `su14` written again for the code that moved, with the same faults, and the J14 to J22 results each `su` plant fails | [operator.md, down](operator.md#down) | #0478 |
+
+| Case | What it shows |
+|---|---|
+| J14 | A stop EC2 accepted adds `stop accepted`, on each of the three platforms by the host's own name, and with `-Quiet` after the `stop asked` line that is there, which stays as it was |
+| J15 | A live lease adds `stop not made reason=<why>` with the words of the stderr line: `ready` and `pending` on `linux/arm64`, and `pending` on `windows/amd64` |
+| J16 | A held `provision.lock` adds the same with its own words, on `linux/arm64` and `windows/amd64` |
+| J17 | An expired sign-in, a refusal by AWS and a refusal of two lines each fail the command as before and add `stop failed reason=<message>`, the second line's break written `?` |
+| J18 | A lease state file that is not valid, and one missing from a state folder that is there, fail the command as before and add its own message |
+| J19 | A host with no record, and a host registry that is not valid, do the same |
+| J20 | With `release.log` a folder, a stop is still made, a stop not made still says so, and nothing is written in the folder |
+| J21 | A missing state folder is not made for the line |
+| J22 | Plain `down`, `down -All` and three usage errors of `-Unleased` write no line |
+
+**In each, the exit code, stdout, stderr and the AWS calls are judged too**, and are what they were before the
+line existed. A failure reason names the difference and MUST NOT quote a line of the log, which can hold a path.
+
+**The plants.** Each is one edit of one file under `crates/`, kept in
+`conformance/operator/plants/patches/` and made by `make-plants.ps1` there ([the plants'
+README](../conformance/operator/plants/README.md#the-v108-stop-line-plants)). **A result is tagged with every
+plant that makes it fail, and with no other**, so a planted run of the file MUST show an untagged `FAIL` count
+of 0.
+
+| Plant | File, under `crates/` | The edit | Results tagged with it, which MUST fail | Rust tests that fail under it on `linux/arm64` |
+|---|---|---|---|---|
+| `ul1-accepted-unlogged` | `agentspace-operator/src/unleased.rs` | An accepted stop adds no line | 4: J14, all | `an_accepted_stop_is_logged_as_accepted_after_the_lines_there` and 3 more |
+| `ul2-live-accepted` | `agentspace-operator/src/unleased.rs` | A live lease is logged as an accepted stop | 3: J15, all | `a_live_lease_is_logged_in_the_words_of_the_stderr_line` |
+| `ul3-held-accepted` | `agentspace-operator/src/unleased.rs` | A held `provision.lock` is logged as an accepted stop | 2: J16, both | `a_held_provision_lock_is_logged_in_the_words_of_the_stderr_line` |
+| `ul4-aws-unlogged` | `agentspace-operator/src/unleased.rs` | A failure of the call to AWS, the expired sign-in included, adds no line | 3: J17, all | `an_expired_sign_in_is_logged_as_its_own_message`, `a_stop_that_ec2_refuses_is_logged_with_its_text` and 2 more |
+| `ul5-leases-unlogged` | `agentspace-operator/src/unleased.rs` | A lease state file that is missing or not valid adds no line | 2: J18, both | `a_lease_state_file_that_is_not_valid_or_is_missing_is_logged` |
+| `ul6-log-fails` | `agentspace-operator/src/unleased.rs` | A `release.log` that cannot be written fails the command | 2: J20, both | `a_log_that_cannot_be_written_changes_nothing_of_the_command` |
+| `ul7-folder-made` | `agentspace-operator/src/unleased.rs` | A missing state folder is made for the line | 3: J21; the J10 result with no lease state file; the J11 result with the file missing | `a_missing_state_folder_is_not_made_for_the_line` |
+| `ul8-prefix-kept` | `agentspace-operator/src/unleased.rs` | A failure keeps its `agentspace: ` prefix in the line | 7: J17, J18 and J19, all | `a_host_with_no_record_is_logged` and 7 more |
+| `ul9-plain-down-line` | `agentspace-operator/src/commands.rs` | Plain `down` adds a line too | 1: J22's plain `down` | `a_down_without_unleased_writes_no_line` |
+| `ul10-no-record-unlogged` | `agentspace-operator/src/unleased.rs` | A host with no record, or a registry that cannot be read, adds no line | 2: J19, both | `a_host_with_no_record_is_logged`, `a_registry_that_cannot_be_read_is_logged` |
+| `ul11-project-name` | `agentspace-driver-ec2/src/walk.rs` | The line names the project, not the host, off `linux/arm64` | 4: J14 on `linux/amd64` and `windows/amd64`; J15 and J16 on `windows/amd64` | `walk.rs`'s `both_subjects_lines_are_appended_by_the_one_writer`; `a_host_off_linux_arm64_is_logged_by_its_host_name` |
+| `ul12-breaks-kept` | `agentspace-operator/src/unleased.rs` | A message's line breaks and other control characters reach the line | 1: J17's refusal of two lines | `a_message_of_several_lines_is_logged_on_one_line` |
+| `ul13-two-step-write` | `agentspace-driver-ec2/src/walk.rs` | The writer finds the log's end and then writes there, so two writers at once lose lines | None: no case makes two writers meet | `walk.rs`'s `two_writers_at_once_each_add_every_line_whole_and_in_order` |
+
+- **A Rust test named with no file is one of
+  `agentspace-operator/src/commands/tests/unleased_log.rs`.**
+- **Four results of J22 have no `ul` plant**: `down -All`, since `ul9` plants plain `down` of one host, and
+  the three usage errors, which `su11` to `su13` fail.
+- **Shown by Rust tests alone, since no stand-in shows them**: a lease state lock that cannot be taken, a
+  `provision.lock` that cannot be taken, a state folder named by `AGENTSPACE_STATE_DIR` beside the home's own,
+  that the line is written after AWS has answered and not before, and that two writers at once, a
+  release's and a stop's, each add every line whole (`ul13`).
+- **No case shows a run with no `USERPROFILE` or no `SystemRoot`**, which writes no line ([state.md, The release
+  log](state.md#the-release-log)): the harness refuses to run a program without them.
+- **The lane runs only on Windows**, so the file was parse-checked, alias-checked and checked for undefined
+  commands on the EC2 host, and its judging functions were run there on planted text; no case was run. Every
+  plant was caught there by the Rust tests above. The conditions of J14 to J22 were also judged there by a throwaway
+  script, not committed, on the `linux/arm64` program built with no plant and with each `ul` and `su` plant:
+  each `ul` plant failed exactly the results that name it. A `linux/arm64` operator signs no certificate, so
+  what `su1` and `su6` do to a result after they sign was read from the code, not run.
 
 ### v1.08-T02-S02's cases and plants
 
@@ -5445,7 +5521,7 @@ agentspace's host unless it says one):
 | The alarm's 24 hours (D58) | The template's story, E0.08-T01-S04 (#0171), read live before its merge | Deployed and read back: E0.08-T05-S01 |
 | keeper.md: the keeper's start of the guard | `conformance/keeper/test-unmet-keeper-guard.ps1`, against a stand-in guard; three of the keeper's `<why>` texts are the keeper crate's own tests | The installed keeper starting the real guard: E0.08-T05-S01 |
 | keeper.md: the idle backstop, the proof-of-life check (D153 F10, F11, F13; D156 T10, T11; D171 G2, G5; D172 K8) | `conformance/keeper/test-unmet-keeper-idle.ps1`, against stand-ins for the operator, the lease CLI and ssh; the bounds, the kill of a program's tree, a `.cmd` through `cmd.exe`, the throttling of each program, the hour's exact edge and the panic's catch are the keeper crate's own tests ([Its programs](keeper.md#its-programs)) | The installed keeper's first `alive acted` line for a host left unused for an hour, and a host kept by a session's work on it, which are live |
-| driver.md, lease-api.md, state.md: `release` ending the lease's own connections and `release.log` (D59, #0064) | `conformance/lease-cli/test-unmet-release-ends-connections.ps1` (E0.08-T04-S02, #0183), R1 to R15 with stand-in clients, R15 only for a second client created at or before the release's own `last-look` (D172 K11, #0472); the second walk, the further walks of D59 as changed for v0.10-T03, and what no stand-in shows are the crates' own tests (E0.08-T03-S04, #0180; E0.10-T03-S02, #0196; `agentspace-connections`) | The desktop app's own connections, and the host's end of an ended connection: E0.08-T06-S02 |
+| driver.md, lease-api.md, state.md: `release` ending the lease's own connections and `release.log` (D59, #0064) | `conformance/lease-cli/test-unmet-release-ends-connections.ps1` (E0.08-T04-S02, #0183), R1 to R15 with stand-in clients, R15's second client only when it was created at or before the release's own `last-look` (D172 K11, #0472; D175 K15, #0477); the second walk, the further walks of D59 as changed for v0.10-T03, and what no stand-in shows are the crates' own tests (E0.08-T03-S04, #0180; E0.10-T03-S02, #0196; `agentspace-connections`) | The desktop app's own connections, and the host's end of an ended connection: E0.08-T06-S02 |
 | operator.md: #0167, the push at a start and the nested `The host is ready.` | `conformance/operator/test-unmet-push-nested.ps1` (E0.08-T04-S01, #0182) and the unit tests of `agentspace-push` and `agentspace-ssh-proxy` (E0.08-T02-S04, #0176) | Nothing: a stand-in `ssh` runs the ProxyCommand nested |
 | operator.md: `provision`'s step 10 line | A crate test of `agentspace-sync` (E0.08-T03-S05) and `test-unmet-host-provision.ps1`'s expected line, changed by that story, E0.08-T03-S05 (PR #123), and not by E0.08-T04-S01 | Nothing: the line is text |
 

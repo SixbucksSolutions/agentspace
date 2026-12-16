@@ -1,0 +1,12 @@
+diff --git a/crates/agentspace-connections/src/line.rs b/crates/agentspace-connections/src/line.rs
+--- a/crates/agentspace-connections/src/line.rs
++++ b/crates/agentspace-connections/src/line.rs
+@@ -85,7 +85,7 @@
+         }
+     };
+ 
+-    let mut text = format!("Ended {n} of the lease's connections");
++    let mut text = format!("Ended {} of the lease's connections", n.saturating_sub(1));
+     if k > 0 {
+         text.push_str(&format!("; {k} could not be ended"));
+     }

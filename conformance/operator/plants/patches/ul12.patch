@@ -1,0 +1,12 @@
+diff --git a/crates/agentspace-operator/src/unleased.rs b/crates/agentspace-operator/src/unleased.rs
+index b4f2e7f..75d9323 100644
+--- a/crates/agentspace-operator/src/unleased.rs
++++ b/crates/agentspace-operator/src/unleased.rs
+@@ -79,7 +79,6 @@ fn one_line(message: &str) -> String {
+         .strip_prefix("agentspace: ")
+         .unwrap_or(message)
+         .chars()
+-        .map(|c| if c.is_control() { '?' } else { c })
+         .collect()
+ }
+ 

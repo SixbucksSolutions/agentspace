@@ -1,0 +1,21 @@
+diff --git a/crates/agentspace-driver-ec2/src/walk.rs b/crates/agentspace-driver-ec2/src/walk.rs
+index 9577c9d..8248bf5 100644
+--- a/crates/agentspace-driver-ec2/src/walk.rs
++++ b/crates/agentspace-driver-ec2/src/walk.rs
+@@ -208,7 +208,7 @@ impl Walker {
+ pub(crate) fn append_release_line(state_dir: &Path, subject: &str, text: &str) {
+     let line = format!("{} {subject} {text}\n", format_time(now()));
+     let mut options = OpenOptions::new();
+-    options.create(true).append(true);
++    options.create(true).write(true).truncate(false);
+     #[cfg(windows)]
+     {
+         use std::os::windows::fs::OpenOptionsExt;
+@@ -216,6 +216,7 @@ pub(crate) fn append_release_line(state_dir: &Path, subject: &str, text: &str) {
+         options.share_mode(0x1 | 0x2 | 0x4);
+     }
+     if let Ok(mut file) = options.open(state_dir.join("release.log")) {
++        let _ = std::io::Seek::seek(&mut file, std::io::SeekFrom::End(0));
+         let _ = file.write_all(line.as_bytes());
+     }
+ }

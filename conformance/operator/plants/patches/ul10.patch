@@ -1,0 +1,12 @@
+diff --git a/crates/agentspace-operator/src/unleased.rs b/crates/agentspace-operator/src/unleased.rs
+index b4f2e7f..c8857fb 100644
+--- a/crates/agentspace-operator/src/unleased.rs
++++ b/crates/agentspace-operator/src/unleased.rs
+@@ -55,6 +55,7 @@ fn nothing(why: &str) -> String {
+ /// `down -Unleased` of the host `request` names, and the line of how it ended.
+ pub(crate) fn run_unleased(request: &Request, parts: &Parts) -> Result<(), Failure> {
+     let key = named_key(request)?;
++    resolve(&read_registry(&parts.ctx.home)?, &key)?;
+     let ended = down_unleased(parts, &key);
+     log_end(parts, &key, &ended);
+     ended.map(|_| ())

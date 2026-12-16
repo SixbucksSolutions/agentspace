@@ -8,6 +8,8 @@ use agentspace_hosts::hosts_path;
 use agentspace_operator_api::AwsError;
 use serde_json::json;
 
+mod unleased_log;
+
 const ID: &str = "i-1234567890abcdef0";
 const VOLUME: &str = "vol-1234567890abcdef0";
 

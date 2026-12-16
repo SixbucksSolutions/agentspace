@@ -314,7 +314,7 @@ impl HostRef {
 /// exactly (D91, D128). A host with no record fails before any program
 /// starts or any AWS call is made (operator.md, From the command line), and a project's host on
 /// one platform never stands in for its host on another.
-fn resolve(hosts: &Hosts, key: &HostKey) -> Result<HostRef, Failure> {
+pub(crate) fn resolve(hosts: &Hosts, key: &HostKey) -> Result<HostRef, Failure> {
     host_for_keyed(hosts, key)
         .map(HostRef::from_record)
         .ok_or_else(|| Failure {
@@ -372,13 +372,18 @@ pub fn dispatch(request: &Request, parts: &Parts) -> Result<Outcome, Failure> {
     if request.command == Command::Guard {
         return crate::guard::guard(parts);
     }
+    // `down -Unleased` (D153 F3, D158 U4; D175 K14): the stop a release asks. It finds its own record,
+    // since it logs how it ended even when it finds none.
+    if request.command == Command::Down && request.unleased {
+        return crate::unleased::run_unleased(request, parts).map(|()| Outcome::Done);
+    }
     dispatch_command(request, parts).map(|()| Outcome::Done)
 }
 
 /// The host a request names. The command line gives every command that reaches here a `-Host`, or
 /// `-All`, which never asks (D128); a request built some other way without one is refused with the
 /// command line's own message, before anything is read.
-fn named_key(request: &Request) -> Result<HostKey, Failure> {
+pub(crate) fn named_key(request: &Request) -> Result<HostKey, Failure> {
     request.host_key().ok_or_else(|| Failure {
         message: crate::cli::needs_host(request.command).unwrap_or_else(|| {
             format!(
@@ -390,7 +395,7 @@ fn named_key(request: &Request) -> Result<HostKey, Failure> {
     })
 }
 
-/// Runs a parsed command that is not `guard`.
+/// Runs a parsed command that is neither `guard` nor `down -Unleased`.
 ///
 /// `ca`, `provision` and `sync -All` read no record here: `ca` takes no host, `provision` finds its
 /// own (operator.md, provision, step 1), and `sync -All` reads the registry itself. Every other
@@ -433,9 +438,6 @@ fn dispatch_command(request: &Request, parts: &Parts) -> Result<(), Failure> {
     let host = resolve(&registry, &named_key(request)?)?;
     match request.command {
         Command::Up => up(parts, &host, request.alias.as_deref()),
-        // `down -Unleased` (D153 F3, D158 U4): the stop a release asks, which stops nothing under a
-        // live lease or a held `provision.lock`, and signs and writes no alias.
-        Command::Down if request.unleased => crate::unleased::down_unleased(parts, &host),
         Command::Down => down(parts, &host),
         Command::Status => status(parts, &host),
         Command::Grow => grow(parts, &host, request.gib),

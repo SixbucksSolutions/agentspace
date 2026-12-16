@@ -36,7 +36,7 @@ fails on, or says `(no plant: <why>)` (E1.0-T02-S04, #0285; [conformance.md](../
   `Plants: <n> checked, <a> apply, <s> stale.`; it exits 0 when every patch under
   `conformance/*/plants/patches` applies, 1 when one or more is stale, and 2 when it could not run (a
   missing Root, no patch found, no git, or its temporary folder inside a repository).
-- **In an extraction, a patch on a `.ps1` file (x1) MUST be applied with
+- **In an extraction, a patch on a `.ps1` file (x1, sc1 and sc2) MUST be applied with
   `git apply --ignore-whitespace`**: the extraction holds the file with CRLF line endings, and the
   patch, like the repository, LF ones, so a plain `git apply` refuses it at its first context line
   though the plant is not stale (#0449). `--ignore-whitespace` is looser than the check, which discounts
@@ -126,8 +126,13 @@ its own, and its verdict is read with `scripts\plant-verdict.ps1`.
   count as live is decided by the code `status` and the guard share, so a one-edit plant of it
   fails their cases too, and the crate tests show it; the others are controls, or results that each
   plant near them leaves passing.
+- **From E1.08-T02-S04 (#0478) the operator's file also holds J14 to J22**, the line `down -Unleased` adds
+  to `release.log`. Their own plants are `ul1` to `ul13` of `conformance/operator/plants/README.md`, "The
+  v1.08 stop line plants"; the table below names the `su` plants that fail them too, and each of those
+  results is tagged with every plant it fails under. That story wrote `su1`, `su2`, `su6`, `su7` and
+  `su14` again for the code it moved, with the same faults.
 - **A plant that shows on one platform only is carried by that platform's result alone**: `sp8` by
-  J1 on linux/arm64, `sp9` by J1 on linux/amd64, and `su8` by J9 off linux/arm64.
+  J1 on linux/arm64, `sp9` by J1 on linux/amd64, and `su8` by J9 and J15 off linux/arm64.
 
 | Plant | Crate | The fault | Its cases |
 |---|---|---|---|
@@ -148,20 +153,20 @@ its own, and its verdict is read with `scripts\plant-verdict.ps1`.
 | sp15 | `agentspace-driver-ec2` | The release asks no stop | J1, J5 |
 | sp16 | `agentspace-driver-ec2` | A run is started while the host's provision.lock is held | J7's first result |
 | sp17 | `agentspace-driver-ec2` | The stop starts the provisioning run's own arguments, not down's | J1 |
-| su1 | `agentspace-operator` | -Unleased is read and ignored: down stops as plain down does | J8, J9 |
-| su2 | `agentspace-operator` | A held provision.lock stops the host all the same | J10 |
-| su3 | `agentspace-operator` | A live lease of the project on the platform stops nothing no more | J9 |
+| su1 | `agentspace-operator` | -Unleased is read and ignored: down stops as plain down does | J8, J9; every result of J14 to J19, and J20's with a live lease |
+| su2 | `agentspace-operator` | A held provision.lock stops the host all the same | J10, J16 |
+| su3 | `agentspace-operator` | A live lease of the project on the platform stops nothing no more | J9, J15, and J20's with a live lease |
 | su4 | `agentspace-operator` | The lease state lock is held across the call to AWS | J8 |
-| su5 | `agentspace-operator` | The provision.lock is let go at once, not held for the command's life | J8 |
+| su5 | `agentspace-operator` | The provision.lock is let go at once, not held until AWS has answered | J8 |
 | su6 | `agentspace-operator` | The stop writes an alias and signs a certificate after it | J8 |
 | su7 | `agentspace-operator` | The line of a stop not made is hidden by -Quiet | J9 |
-| su8 | `agentspace-operator` | The live lease is judged on linux/arm64, whatever the host's platform | J8 |
+| su8 | `agentspace-operator` | The live lease is judged on linux/arm64, whatever the host's platform | J8, and J15 on windows/amd64 |
 | su9 | `agentspace-operator` | A missing lease state file is not checked before the lock, so its lock and folder are made | J11 |
-| su10 | `agentspace-operator` | A lease state file that cannot be read is read as no leases | J11 |
-| su11 | `agentspace-operator` | -Unleased is accepted with -All | J13 |
-| su12 | `agentspace-operator` | -Unleased is accepted by every command | J13 |
-| su13 | `agentspace-operator` | -Unleased is accepted without -Host | J13 |
-| su14 | `agentspace-operator` | -Unleased of a host with no record succeeds and says nothing | None: Rust only, `unleased_for_a_host_with_no_record_fails_as_down_does` |
+| su10 | `agentspace-operator` | A lease state file that cannot be read is read as no leases | J11, and J18's file that is not JSON |
+| su11 | `agentspace-operator` | -Unleased is accepted with -All | J13, J22 |
+| su12 | `agentspace-operator` | -Unleased is accepted by every command | J13, J22 |
+| su13 | `agentspace-operator` | -Unleased is accepted without -Host | J13, J22 |
+| su14 | `agentspace-operator` | -Unleased of a host with no record succeeds and says nothing | J19's host with no record, and J21. Until E1.08-T02-S04 a Rust test alone, `unleased_for_a_host_with_no_record_fails_as_down_does`, showed it |
 
 ## The exit-code plant
 
@@ -204,7 +209,42 @@ verdict is read with `scripts\plant-verdict.ps1`.
 | Plant | File | The fault | Its cases |
 |---|---|---|---|
 | ll1 | `agentspace-connections/src/walk.rs` | A walk reports a later round's list time, not its first list's (`ll1-later-round`) | None: Rust only, `walk::tests::a_walk_gives_its_first_list_s_time_when_later_rounds_list_again`, `a_walk_that_finds_no_client_gives_its_look_too` and `a_walk_that_could_not_end_a_client_gives_its_look_too` |
-| ll2 | `agentspace-driver-ec2/src/ops.rs` | The release makes no second walk, so a client that came back stays, created after the only look (`ll2-no-second-walk`) | R15's two results that judge the second client. The Rust test `release_tests::the_alias_file_is_deleted_after_the_first_walk_and_before_the_second` fails on it on every platform |
+| ll2 | `agentspace-driver-ec2/src/ops.rs` | The release makes no second walk, so a client that came back stays, created after the only look (`ll2-no-second-walk`) | R15's two results that judge the second client, its end and the count, and never the one that judges the first client and the supervisor. The Rust test `release_tests::the_alias_file_is_deleted_after_the_first_walk_and_before_the_second` fails on it on every platform |
+
+## The second-client plants
+
+These are the plants of E1.08-T02-S03 (#0477; D175 K15), what R15 of
+`conformance/lease-cli/test-unmet-release-ends-connections.ps1` judges when its second client is late
+or was never started. `sc2` to `sc5` are named in that file's header comment. The rules above apply to
+them as written: a plant is a test asset, applied only to a `git archive` extraction outside every
+worktree, with a `CARGO_TARGET_DIR` of its own, and a verdict is read with `scripts\plant-verdict.ps1`.
+
+- **`patches\sc1.patch` to `patches\sc5.patch` are the five**, each one edit to one file, as a diff
+  relative to the tree's root. No script makes them: the patch is each one's only definition.
+- **`sc1` and `sc2` change the test's own stand-in, not a program.** `sc1` is no fault and has no
+  verdict: it is the setup the others run beside. It makes the stand-in start the second client only
+  once `release.log` has grown, which is after the release's last walk, so the second client is late in
+  every run with no fixed sleep. `sc2` is tagged, since a run with no second client MUST `FAIL`.
+- **A Rust plant is combined with `sc1` by building the program from the planted crate and running it
+  under the test file patched with `sc1`**: the two touch different files. `sc1` and `sc2` MUST NOT be
+  combined.
+- **`sc1` and `sc2` MUST be applied in an extraction with `git apply --ignore-whitespace`**, as `x1` is.
+- **`sc3` ends every process on the machine named `desktop-standin.exe`**, the image name only this
+  test's supervisor has, so a run with it MUST NOT overlap another run of the file.
+- **On `linux/arm64` no Rust test fails on `sc3`**, so there R15 is its only check. `sc4` fails 31
+  tests of `agentspace-connections`' `walk::tests`, and `sc5` 22 of that crate's and 6 of
+  `agentspace-driver-ec2`'s `walk::tests`, all counted there.
+
+In the table, R15's results are 1, the first client's end and the supervisor's life; 2, the second
+client's end; and 4, the count. Result 3, the document, passes on each of them.
+
+| Plant | File | The fault | Expected of R15 |
+|---|---|---|---|
+| sc1 | The test file, its stand-in | None: the second client is forced late (`sc1-forced-late`) | On a right build 1 PASS, 2 and 4 SKIPPED |
+| sc2 | The test file, its stand-in | The second client is never started or recorded (`sc2-no-second-client`) | On a right build 1 PASS, and 2 and 4 FAIL, each saying that no second client was recorded |
+| sc3 | `agentspace-driver-ec2/src/ops.rs` | The release ends the supervisor, 2 seconds after it writes its line (`sc3-ends-supervisor`) | 1 FAILs for the supervisor alone, with `sc1` or without it. With `sc1` 2 and 4 are SKIPPED, and without it they PASS |
+| sc4 | `agentspace-connections/src/walk.rs` | No `ssh.exe` is ever found to be a client (`sc4-spares-ssh`) | 1 FAILs for the first client still running, and 2 and 4 FAIL, since no second client is started. Every other case with an `ssh.exe` client MAY fail too |
+| sc5 | `agentspace-connections/src/line.rs` | The line's count is 1 lower than it was, 0 staying 0 (`sc5-count-short`) | 4 FAILs, at 0 with `sc1` and at 1 without it. 1 PASSes, and 2 is SKIPPED with `sc1` and PASSes without it. Every other case that reads a count MAY fail too |
 
 ## The v1.08 reach plants
 

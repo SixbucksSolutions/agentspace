@@ -1,0 +1,13 @@
+diff --git a/crates/agentspace-operator/src/unleased.rs b/crates/agentspace-operator/src/unleased.rs
+index b4f2e7f..6f58f4b 100644
+--- a/crates/agentspace-operator/src/unleased.rs
++++ b/crates/agentspace-operator/src/unleased.rs
+@@ -96,7 +96,7 @@ fn down_unleased(parts: &Parts, key: &HostKey) -> Result<End, Failure> {
+                 key.host_name()
+             );
+             parts.report.report(&nothing(&why));
+-            return Ok(End::NotMade(why));
++            return Ok(End::Accepted);
+         }
+         Err(e) => {
+             return Err(fail(format!(

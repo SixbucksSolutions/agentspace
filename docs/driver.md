@@ -2629,7 +2629,8 @@ and after its last walk it logs all its walks and deletes the key and the certif
 are architect, 2026-11-21, for v0.08-T01; one line for both walks is architect, 2026-11-21, for
 v0.08-T01, pin P23, and one line for all of them, from v0.10, D59, as changed for v0.10-T03). `<state folder>` is the lease CLI's state folder, which the driver's context
 holds ([lease-api.md, Environment](lease-api.md#environment); [state.md](state.md)), so a check's
-throwaway state folder holds its own log. **Every driver's release step appends its line to this
+throwaway state folder holds its own log. From v1.08 `agentspace-operator down -Unleased` adds its own
+`host=` lines to the same file ([The last release's stop](#the-last-releases-stop)). **Every driver's release step appends its line to this
 file, in this form** (architect, 2026-11-21, for v0.08-T01, pin P23), so the log is the CLI's
 whichever driver placed the lease. A driver that does not call `end_alias_clients` writes the
 text of the row its own outcome matches.
@@ -2806,6 +2807,26 @@ asked project=<project> platform=<os/arch>`, written only when the start was beg
 written when no stop is asked, or when the start is not begun: the host's folder cannot be made, or
 the start's own thread cannot be started. A start that is begun and then fails, or is refused,
 still writes it (the driver crate's stop tests show both).
+
+**What the stop itself logs** (from v1.08; D175 K14, E1.08-T02-S04, #0478): `down -Unleased` adds one
+line of its own to the same `release.log` as it ends, `<UTC time> host=<host name> <text>`
+([state.md, The release log](state.md#the-release-log)): `stop accepted`, `stop not made reason=<why>` or
+`stop failed reason=<message>`. The release started it detached, with no one to read its stderr or its exit
+code, and does not wait for it, so this line is the only record of how the stop ended. The driver's crate
+holds the one writer of the log, and the operator calls it.
+- **How to read the pair:** a `stop asked` line, then a `host=` line for that project's host on that
+  platform. **`stop accepted` means EC2 took the request**, not that the host is stopped, which
+  `agentspace-operator status` shows.
+- **A `stop asked` with no `host=` line for that host near it means the stop did not finish**: its program
+  could not be started or was ended, or it had no `USERPROFILE` or `SystemRoot`. It can also mean that the log could not
+  be written, which is ignored. The host's status MUST then be read.
+- **The `host=` line usually comes after `stop asked`, and not always.** The release holds the lease state
+  lock until after it has written `stop asked`, and a stop that reads the lease state file waits for that
+  lock, so an accepted stop, a live lease, a refusal by AWS and a lease state file that is not valid
+  are logged after it. A held `provision.lock`, or one that cannot be taken, a missing lease
+  state file, a host with no record and a host registry that cannot be read end the stop before it
+  waits, so its line can land just before `stop asked`.
+- **A `host=` line with no `stop asked` near it** is a person's run of the command.
 
 **Why a hint and a guard.** The release cannot know the host's whole state: a lease made a moment
 after it, or a run that has just begun, would be stopped under. So the release only asks, from a
@@ -3385,7 +3406,9 @@ and the capitals are load-bearing.
 CLI with stand-ins, and MUST be a conformance case of E1.05-T02-S01** (#0430; D153 F3, D158 U1 to
 U7). The lease CLI's cases are `J1` to `J7` in `conformance/lease-cli/test-release-stop.ps1`, and
 the operator's are `J8` to `J13` in `conformance/operator/test-unmet-host-down-unleased.ps1`
-([operator.md, down](operator.md#down)). `J` is a letter no other section of this page or of
+([operator.md, down](operator.md#down)). From v1.08 that file also holds `J14` to `J22`, the line the stop
+adds to `release.log` (E1.08-T02-S04, #0478; [conformance.md, v1.08-T02-S04's cases and
+plants](conformance.md#v108-t02-s04s-cases-and-plants)). `J` is a letter no other section of this page or of
 conformance.md uses for a case; D138's "ruling J1" and "J2" are rulings, not cases. RFC 2119 keywords,
 and the capitals are load-bearing.
 - **Each case runs in the harness's throwaway home** with the stand-in the harness's other lease
