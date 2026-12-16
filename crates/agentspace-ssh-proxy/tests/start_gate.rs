@@ -90,8 +90,10 @@ impl Drop for Root {
 
 /// One case: how the home starts, what the `ec2 wait` leaves in the lease state file's place, and
 /// the variables the program is given beside the test seam's.
+/// `moved` gives the program `AGENTSPACE_STATE_DIR`, a folder beside the home, with the leases in it.
 #[derive(Clone, Default)]
 struct Case {
+    moved: bool,
     alias: &'static str,
     state: &'static str,
     leases: Option<String>,
@@ -104,12 +106,20 @@ struct Seen {
     stdout: String,
     stderr: String,
     calls: Vec<String>,
+    /// The lines of `start.log` in the home, each without its time.
+    logged: Vec<String>,
 }
 
 fn run(root: &Root, case: &Case) -> Seen {
     let dir = &root.0;
-    let state_dir = dir.join("home").join(".agentspace");
-    fs::write(state_dir.join("hosts.json"), REGISTRY).unwrap();
+    let own_dir = dir.join("home").join(".agentspace");
+    fs::write(own_dir.join("hosts.json"), REGISTRY).unwrap();
+    let log = own_dir.join("start.log");
+    let _ = fs::remove_file(&log);
+    let moved = dir.join("moved-state");
+    let _ = fs::remove_dir_all(&moved);
+    fs::create_dir(&moved).unwrap();
+    let state_dir = if case.moved { &moved } else { &own_dir };
     for (path, text) in [
         (state_dir.join("leases.json"), &case.leases),
         (dir.join("after-wait.json"), &case.after_wait),
@@ -135,9 +145,11 @@ fn run(root: &Root, case: &Case) -> Seen {
         .env("AGENTSPACE_SCP_CMD", dir.join("no-such-program"))
         .env("AGENTSPACE_TIMEZONE", "America/New_York")
         .envs(case.env.iter().copied())
+        .envs(case.moved.then_some(("AGENTSPACE_STATE_DIR", &moved)))
         .stdin(Stdio::null())
         .output()
         .expect("Start agentspace-ssh-proxy");
+    assert!(!moved.join("start.log").exists(), "The log moved");
     Seen {
         code: out.status.code(),
         stdout: String::from_utf8_lossy(&out.stdout).into_owned(),
@@ -147,10 +159,16 @@ fn run(root: &Root, case: &Case) -> Seen {
             .lines()
             .map(str::to_string)
             .collect(),
+        logged: fs::read_to_string(&log)
+            .unwrap_or_default()
+            .lines()
+            .map(|line| line.split_once(' ').expect("A time").1.to_string())
+            .collect(),
     }
 }
 
-/// Exit 1, nothing on stdout, exactly `lines` on stderr, and exactly `calls`: no start, no tunnel.
+/// Exit 1, nothing on stdout, exactly `lines` on stderr, and exactly `calls`: no start, no tunnel,
+/// and no line in `start.log`.
 fn assert_refused(root: &Root, case: &Case, lines: &[&str], calls: &[&str], what: &str) {
     let seen = run(root, case);
     assert_eq!(seen.code, Some(1), "{what}: {}", seen.stderr);
@@ -158,9 +176,11 @@ fn assert_refused(root: &Root, case: &Case, lines: &[&str], calls: &[&str], what
     let want: String = lines.iter().map(|l| format!("{l}\n")).collect();
     assert_eq!(seen.stderr, want, "{what}");
     assert_eq!(seen.calls, calls, "{what}");
+    assert!(seen.logged.is_empty(), "{what}: {:?}", seen.logged);
 }
 
-/// Exit 0, the tunnel's bytes alone on stdout, exactly `lines` on stderr, and one start or none.
+/// Exit 0, the tunnel's bytes alone on stdout, exactly `lines` on stderr, and one start or none, with
+/// a line in `start.log` for it that says what asked (D171 G3).
 fn assert_connected(root: &Root, case: &Case, lines: &[&str], starts: usize, what: &str) {
     let seen = run(root, case);
     assert_eq!(seen.code, Some(0), "{what}: {}", seen.stderr);
@@ -174,6 +194,20 @@ fn assert_connected(root: &Root, case: &Case, lines: &[&str], starts: usize, wha
         Some("ssm start-session"),
         "{what}"
     );
+    let kind = if case.alias == HOST_ALIAS {
+        "host"
+    } else {
+        "lease"
+    };
+    let nested = if case.env.contains(&("AGENTSPACE_NESTED", "1")) {
+        "yes"
+    } else {
+        "no"
+    };
+    let line = format!(
+        "host=orchard start asked program=agentspace-ssh-proxy alias={kind} nested={nested} above=-"
+    );
+    assert_eq!(seen.logged, vec![line; starts], "{what}");
 }
 
 #[test]
@@ -194,6 +228,20 @@ fn the_program_starts_a_host_only_for_a_live_lease() {
         ..live.clone()
     };
     assert_connected(&root, &by_lease, &[STARTING, READY], 1, "Lease alias");
+
+    // A host found `stopping` is started after its wait, with its one line.
+    let stopping = Case {
+        state: "stopping",
+        ..live.clone()
+    };
+    assert_connected(&root, &stopping, &[STARTING, READY], 1, "Stopping");
+
+    // AGENTSPACE_STATE_DIR moves the leases, and not the log. (plant st12-state-dir)
+    let moved = Case {
+        moved: true,
+        ..live.clone()
+    };
+    assert_connected(&root, &moved, &[STARTING, READY], 1, "Moved state folder");
 
     // No live lease starts nothing. (plant sl1-no-lease)
     for (what, file) in [("No file", None), ("Released", Some(leases(true)))] {

@@ -66,6 +66,7 @@ pub use agentspace_hosts::HostKey;
 pub use agentspace_operator_api::{
     Aws, CallerFailure, CallerLine, Context, Failure, HostPlatform, Mode, Remote, Say,
 };
+pub use agentspace_sync::LoggedStart;
 pub use cache::HostCache;
 pub use cli::{
     Command, DEFAULT_GIB, HelpLevel, PLATFORMS, Parsed, Request, help, needs_host, parse,

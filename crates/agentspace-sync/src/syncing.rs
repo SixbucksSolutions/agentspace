@@ -28,7 +28,7 @@ use std::cell::RefCell;
 use std::io::Write;
 use std::path::{Path, PathBuf};
 
-use agentspace_box::{AlwaysStart, Clock, start_and_wait_on};
+use agentspace_box::{Clock, start_and_wait_on};
 use agentspace_ca::CaEnv;
 use agentspace_hosts::{Host, HostKey, HostState, Hosts};
 use agentspace_operator_api::{
@@ -314,7 +314,7 @@ fn run(
     let rows = platform.sync_plan()?;
 
     // Step 2: start the host and wait for it, ending with `Ready: <id>`.
-    let instance_id = start_step(plan, platform, aws, say, seams.clock)?;
+    let instance_id = start_step(ctx, plan, platform, aws, say, seams.clock)?;
 
     // Step 3: remove the staging folder, then copy the host's files there whole. A failed removal
     // fails before the copy, since a folder left behind would take the copy one level down (D36).
@@ -382,6 +382,7 @@ fn run(
 /// deadline's hint names (operator.md, From the command line; D144 C1). It is its own function so
 /// that its deadline can be checked off Windows, where [`run`] cannot reach it.
 pub(crate) fn start_step(
+    ctx: &Context,
     plan: &Plan,
     platform: &dyn HostPlatform,
     aws: &dyn Aws,
@@ -396,7 +397,7 @@ pub(crate) fn start_step(
         &plan.host.stack,
         &plan.alias,
         platform,
-        &AlwaysStart,
+        &crate::LoggedStart::operator(ctx, &plan.key),
     )
 }
 

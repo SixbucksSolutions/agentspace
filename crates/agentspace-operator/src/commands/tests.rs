@@ -511,6 +511,124 @@ fn the_shared_start_step_starts_a_stopped_host_with_the_provision_lock_held() {
     );
 }
 
+// ---- up's line in start.log (D171 G3, D172 K12; E1.08-T02-S01, #0473) ----
+
+/// An EC2 whose host is in `state`, and whose `start-instances` fails when `refuses`. It counts the
+/// log's lines at each `ec2 wait` and each `ec2 start-instances`.
+struct LogAws<'a> {
+    home: &'a std::path::Path,
+    state: &'a str,
+    refuses: bool,
+    at_wait: std::cell::RefCell<Vec<usize>>,
+    at_start: std::cell::RefCell<Vec<usize>>,
+}
+
+impl Aws for LogAws<'_> {
+    fn call(&self, call: &Call) -> Result<Value, AwsError> {
+        match call.operation {
+            "describe-instances" => Ok(instance(self.state)),
+            "wait" => {
+                self.at_wait.borrow_mut().push(start_lines(self.home).len());
+                Ok(Value::Null)
+            }
+            "start-instances" => {
+                self.at_start
+                    .borrow_mut()
+                    .push(start_lines(self.home).len());
+                if self.refuses {
+                    Err(AwsError::Failed("no capacity".into()))
+                } else {
+                    Ok(json!({}))
+                }
+            }
+            "describe-instance-information" => Ok(ping("Online")),
+            "send-command" => Ok(json!({"Command": {"CommandId": "command-1"}})),
+            "get-command-invocation" => {
+                Ok(json!({"Status": "Success", "StandardOutputContent": "patched\n"}))
+            }
+            other => panic!("Unexpected call {other}"),
+        }
+    }
+}
+
+/// The lines of `start.log` in `home`, each without its time and without the names above, which are
+/// the machine's own on Windows and `-` on any other system. With no file, none.
+fn start_lines(home: &std::path::Path) -> Vec<String> {
+    let path = agentspace_hosts::start_log_path(home);
+    if !path.exists() {
+        return Vec::new();
+    }
+    std::fs::read_to_string(path)
+        .unwrap()
+        .lines()
+        .map(|line| {
+            let (time, rest) = line.split_once(' ').unwrap();
+            assert!(agentspace_state::parse_time(time).is_some(), "{time}");
+            let (fields, above) = rest.split_once(" above=").unwrap();
+            assert!(!above.is_empty());
+            assert!(cfg!(windows) || above == "-", "{above}");
+            fields.to_string()
+        })
+        .collect()
+}
+
+/// `up` of a `stopped` host, and of a `stopping` one after its wait, leaves one line, there as
+/// `start-instances` is called and kept when the call fails. It leaves none for a host that is
+/// running, or one whose provision lock another holds. (plant st2-up)
+#[test]
+fn up_leaves_one_line_for_each_start_it_asks_for() {
+    for (state, held, starts) in [
+        ("stopped", false, true),
+        ("stopping", false, true),
+        ("running", false, false),
+        ("pending", false, false),
+        ("stopped", true, false),
+        ("stopping", true, false),
+    ] {
+        for (nested, says) in [(false, "no"), (true, "yes")] {
+            for refuses in [false, true] {
+                let what = format!("{state}, held {held}, nested {nested}, refuses {refuses}");
+                let home = home_with_cache("up-start-log");
+                let rig = Rig::new(&home, false, nested, Vec::new());
+                let lock = held.then(|| hold_swimcoach_lock(&rig));
+                let aws = LogAws {
+                    home: &rig.ctx.home,
+                    state,
+                    refuses,
+                    at_wait: Default::default(),
+                    at_start: Default::default(),
+                };
+                let mut up = request(Command::Up);
+                // The push's alias is not the start's.
+                up.alias = Some("agentspace-swimcoach-aaaaaaaa".to_string());
+                let result = done(dispatch(
+                    &up,
+                    &Parts {
+                        ctx: &rig.ctx,
+                        ca_env: &rig.ca_env,
+                        say: &rig.say,
+                        report: &rig.say,
+                        aws: &aws,
+                        remote: &rig.remote,
+                        clock: &rig.clock,
+                        reach: &rig.reach,
+                    },
+                ));
+                assert_eq!(result.is_err(), held || (starts && refuses), "{what}");
+                let line = format!(
+                    "host=swimcoach start asked program=agentspace-operator alias=- nested={says}"
+                );
+                let lines = if starts { vec![line] } else { vec![] };
+                assert_eq!(start_lines(&rig.ctx.home), lines, "{what}");
+                assert_eq!(*aws.at_start.borrow(), vec![1; lines.len()], "{what}");
+                let waits = usize::from(starts && state == "stopping");
+                assert_eq!(*aws.at_wait.borrow(), vec![0; waits], "{what}");
+                drop(lock);
+            }
+        }
+    }
+}
+
 #[test]
 fn up_rebuilds_a_missing_cache_from_the_stack_and_writes_it() {
     let home = TempHome::new("up-rebuild");

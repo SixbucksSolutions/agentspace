@@ -28,7 +28,8 @@
 //!    host in its own process, in caller mode (D42): the instance ID from the host's record in the
 //!    host registry or its stack, the start-and-wait step of `agentspace-box`, which starts a host
 //!    that is not running only for a lease live at that moment, or for a nested connection, and
-//!    never while `AGENTSPACE_NO_START` is set ([`gate`]; D171 G1 and G2), and, unless
+//!    never while `AGENTSPACE_NO_START` is set ([`gate`]; D171 G1 and G2), and leaves a line in
+//!    `start.log` for each start ([`agentspace_operator::LoggedStart`]; D171 G3), and, unless
 //!    `AGENTSPACE_NESTED` was set as the program started, the token push of `agentspace-push` over
 //!    the alias, with that host's push stamp (D50). The push's ssh is given
 //!    `AGENTSPACE_NO_START=1`, so the push never starts the host again ([`push_ssh`]). Anything
@@ -71,8 +72,8 @@ use std::io::Write;
 use std::sync::{Arc, Mutex};
 
 use agentspace_box::{Clock, SystemClock, start_and_wait_on};
-use agentspace_hosts::{Host, host_for_keyed};
-use agentspace_operator::{Parsed, Printer, context_from, diagnostic_from, parse};
+use agentspace_hosts::{Host, StartProgram, host_for_keyed};
+use agentspace_operator::{LoggedStart, Parsed, Printer, context_from, diagnostic_from, parse};
 use agentspace_operator_api::{Aws, CallerFailure, Context, Failure, HostPlatform, Mode, Say};
 use agentspace_push::{Lookup, NO_START_VAR, SshStderr, StderrSink, SystemSsh, push_to_host_using};
 use agentspace_run::Runner;
@@ -311,6 +312,14 @@ fn up_over(
     // the host's own operator alias, never the connection's (D144 C1). The gate is asked about a
     // host that is not running, each time from a fresh read of the lease records (D171 G1).
     let gate = gate::LiveLeaseGate::new(ctx, env, alias, host.key(), say, lease_clock);
+    // Each start it allows leaves a line in `start.log` (D171 G3).
+    let gate = LoggedStart::new(
+        ctx,
+        &host.key(),
+        StartProgram::SshProxy,
+        host::alias_kind(alias),
+        &gate,
+    );
     let id = start_and_wait_on(
         aws,
         say,
