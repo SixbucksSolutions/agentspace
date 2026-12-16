@@ -1,0 +1,13 @@
+diff --git a/crates/agentspace-sync/src/bootstrap.rs b/crates/agentspace-sync/src/bootstrap.rs
+index 7c698cf..2c0c5ee 100644
+--- a/crates/agentspace-sync/src/bootstrap.rs
++++ b/crates/agentspace-sync/src/bootstrap.rs
+@@ -107,8 +107,6 @@ pub(crate) fn run_key(
+         platform,
+         &AlwaysStart,
+     )?;
+-    // Its programs' nested `up` does not wait for the instance again (D172 K13).
+-    agentspace_run::note_ready_instance(&instance_id);
+ 
+     // Step 2: the CA check, then the host's key, certificate and alias.
+     (seams.ca_check)(ctx, ca_env)?;

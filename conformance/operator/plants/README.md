@@ -1,11 +1,12 @@
-# The plants of E1.0-T04-S01, E1.08-T01-S01 and E1.08-T02-S04
+# The plants of E1.0-T04-S01, E1.08-T01-S01, E1.08-T02-S02 and E1.08-T02-S04
 
 RFC 2119 keywords; the capitals are load-bearing.
 
-**Three stories' plants are here.** E1.08-T01-S01's, `sl1` to `sl11`, have their own section,
+**Four stories' plants are here.** E1.08-T01-S01's, `sl1` to `sl11`, have their own section,
 [The v1.08 start gate plants](#the-v108-start-gate-plants), and so have E1.08-T02-S04's, `ul1` to
-`ul13`, [The v1.08 stop line plants](#the-v108-stop-line-plants). Everything else on this page is
-E1.0-T04-S01's, and its rules for a tag, a patch and a run bind all three.
+`ul13`, [The v1.08 stop line plants](#the-v108-stop-line-plants), and E1.08-T02-S02's, `ri1` to
+`ri18`, [The v1.08 ready instance plants](#the-v108-ready-instance-plants). Everything else on this
+page is E1.0-T04-S01's, and its rules for a tag, a patch and a run bind all four.
 
 These are the plants of #0306 (E1.0-T04-S01; D128, "the box ends") that #0308 (E1.0-T05-S01) kept: R1,
 R1b, R3, R6 and R7 for the rules that make swimcoach an ordinary project, and S1 to S9 for
@@ -238,6 +239,46 @@ plants".
 | ul13 | `agentspace-driver-ec2/src/walk.rs` | The writer finds the log's end and then writes there, in two steps, so two writers at once lose lines | `walk.rs`'s `two_writers_at_once_each_add_every_line_whole_and_in_order` |
 
 A test named with no file is one of `agentspace-operator/src/commands/tests/unleased_log.rs`.
+
+## The v1.08 ready instance plants
+
+These are the plants of `conformance/operator/test-ready-instance.ps1` and of the crates' tests
+(E1.08-T02-S02, #0474; D171 G7, D172 K13): the connections of a command that has itself waited for its
+host do not wait for it again. Their tags, `ri1-never-set` to `ri18-failed-keeps`, the results each one
+MUST fail and the Rust tests that catch it are in [conformance.md](../../../docs/conformance.md),
+"v1.08-T02-S02's cases and plants".
+
+- **Each is one fault in one file under `crates/`**, so its patch is applied with a plain `git apply`. The
+  programs under test are `agentspace-operator` and `agentspace-ssh-proxy`, both built from the planted
+  tree.
+- **`ri10`, `ri11`, `ri13`, `ri14` and `ri18` are caught by the crates' Rust tests alone**, and no
+  result of the file carries their tags, since no stand-in is started where it could see them:
+  conformance.md says why for each. A planted run of the file MUST show 0 failures under each.
+- **Every result is tagged with every plant it fails under**, so a planted run of that file MUST show no
+  untagged `FAIL`, and these plants have no collateral list.
+- **`ri3` leaves an argument that is never read.** The build warns of it and MUST NOT be given
+  `-D warnings`.
+
+| Plant | File | The fault |
+|---|---|---|
+| ri1 | `agentspace-run/src/lib.rs` | No program is given the variable |
+| ri2 | `agentspace-run/src/lib.rs` | An inherited value is not removed when no instance is noted |
+| ri3 | `agentspace-box/src/wait.rs` | The start-and-wait step ignores the instance it is told is ready |
+| ri4 | `agentspace-box/src/wait.rs` | The step takes any instance for the one it is told is ready |
+| ri5 | `agentspace-box/src/wait.rs` | The step does not look at the state of that instance |
+| ri6 | `agentspace-ssh-proxy/src/lib.rs` | The ProxyCommand reads the variable when it is not nested |
+| ri7 | `agentspace-operator/src/commands.rs` | The operator's `up` reads the variable when it is not nested |
+| ri8 | `agentspace-sync/src/syncing.rs` | `sync` does not note the instance after its own start and wait |
+| ri9 | `agentspace-sync/src/syncing.rs` | The instance is not forgotten after the install |
+| ri10 | `agentspace-sync/src/syncing.rs` | It is not forgotten as the next host's part of `sync -All` begins |
+| ri11 | `agentspace-operator/src/commands.rs` | It is not forgotten by a stop |
+| ri12 | `agentspace-sync/src/syncing.rs` | It is not noted again after the patch wait |
+| ri13 | `agentspace-sync/src/provision.rs` | A full run does not note it after its step 5 |
+| ri14 | `agentspace-sync/src/provision.rs` | A quick start does not note it |
+| ri15 | `agentspace-sync/src/bootstrap.rs` | `bootstrap` does not note it after its own start and wait |
+| ri16 | `agentspace-operator/src/commands.rs` | `up` does not note it after its own start and wait |
+| ri17 | `agentspace-sync/src/syncing.rs` | `sync` does not forget the earlier instance before its own start and wait |
+| ri18 | `agentspace-sync/src/syncing.rs` | The instance is forgotten only after an install that exited 0, so a failed one keeps it |
 
 ## Retired by #0308
 

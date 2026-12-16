@@ -16,9 +16,10 @@ use crate::access::Access;
 
 /// Every variable the program reads, by name. The context's, `ca`'s, the seam's four, `PATH`
 /// (the AWS CLI's fallback), `AGENTSPACE_DIAGNOSTIC`, `AGENTSPACE_SSH_DIR` (the ssh folder, where
-/// a host's operator alias and a placed lease's alias file are written) and `AGENTSPACE_STATE_DIR` (the lease state
-/// file's folder, which `status -All` and `guard` read).
-const VARIABLES: [&str; 16] = [
+/// a host's operator alias and a placed lease's alias file are written), `AGENTSPACE_STATE_DIR` (the lease state
+/// file's folder, which `status -All` and `guard` read) and `AGENTSPACE_READY_INSTANCE` (the instance
+/// a nested `up` does not wait for again).
+const VARIABLES: [&str; 17] = [
     "USERPROFILE",
     "LOCALAPPDATA",
     "SystemRoot",
@@ -35,6 +36,7 @@ const VARIABLES: [&str; 16] = [
     "AGENTSPACE_TIMEZONE",
     "AGENTSPACE_SSH_DIR",
     "AGENTSPACE_STATE_DIR",
+    agentspace_run::READY_INSTANCE_VAR,
 ];
 
 /// The program's environment as it started: the variables it reads, copied once from a lookup
@@ -114,6 +116,12 @@ impl SystemReach {
 }
 
 impl Reach for SystemReach {
+    /// From the environment as the program started. A value that is not text names no instance.
+    fn ready_instance(&self) -> Option<String> {
+        let id = self.env.get(agentspace_run::READY_INSTANCE_VAR)?;
+        id.into_string().ok().filter(|id| !id.is_empty())
+    }
+
     fn lease_state_dir(&self, ctx: &Context) -> std::path::PathBuf {
         self.state_dir
             .clone()
@@ -303,6 +311,25 @@ mod tests {
         assert_eq!(env.get("PATH"), Some("a;b".into()));
         assert_eq!(env.get("UNRELATED"), None);
         assert_eq!(env.get("COMPUTERNAME"), None);
+    }
+
+    /// The real reach answers with `AGENTSPACE_READY_INSTANCE` as the program started, and an unset
+    /// or an empty one is none. The assertions name no value.
+    #[test]
+    fn the_ready_instance_is_the_variable_s_and_an_empty_one_is_none() {
+        const ID: &str = "i-0123456789abcdef0";
+        let reach = |value: Option<&'static str>| {
+            SystemReach::new(Env::snapshot(&move |name| {
+                (name == "AGENTSPACE_READY_INSTANCE")
+                    .then_some(value)
+                    .flatten()
+                    .map(OsString::from)
+            }))
+            .ready_instance()
+        };
+        assert!(reach(Some(ID)).as_deref() == Some(ID));
+        assert!(reach(Some("")).is_none());
+        assert!(reach(None).is_none());
     }
 
     #[test]

@@ -11,12 +11,13 @@
 #   - One stand-in program for the AWS CLI, `ssh`, `scp` and `go` (a PowerShell 7 script that a .cmd
 #     starts). It logs every call as one JSON line (arguments, the time, the class of an ssh, what
 #     each local path argument held at the moment of the call, the operator's folders, whether
-#     provision.lock was held, and whether each lock a scenario's `locks` names was held), snapshots
-#     hosts.json at each call, records an ssh's standard input, and
-#     answers from scenario.json: the AWS CLI by `<service> <operation>`, one answer per call with the
-#     last one repeating, and ssh, scp and go by rules. A rule MAY make the stand-in stop at a named
-#     hook until the check releases it, so that a check can change the throwaway home at a given point
-#     of a run.
+#     provision.lock was held, whether each lock a scenario's `locks` names was held, and whether
+#     AGENTSPACE_READY_INSTANCE was set to the scenario's `readyInstance`, to another value or not at
+#     all, as `match`, `other` or `none` and never as the value), snapshots hosts.json at each call,
+#     records an ssh's standard input, and answers from scenario.json: the AWS CLI by
+#     `<service> <operation>`, one answer per call with the last one repeating, and ssh, scp and go by
+#     rules. A rule MAY make the stand-in stop at a named hook until the check releases it, so that a
+#     check can change the throwaway home at a given point of a run.
 #     The three `ssm` calls of a finished patch check have default answers, `Online`, a command ID of
 #     zeros and `patched` (docs/operator.md, The patch wait), which a scenario's own key replaces.
 #     A download `scp`, whose arguments hold `<alias>:<remote path>` and then a local path, is logged with the
@@ -142,6 +143,12 @@ if ($cfg.ContainsKey('locks') -and $cfg['locks']) {
 }
 $envNames = @()
 $goEnv = @{}
+# What AGENTSPACE_READY_INSTANCE is as this program starts, and never its value (E1.08-T02-S02): `none` when it is unset
+# or empty, `match` when it is the made-up instance the scenario's `readyInstance` names, and `other` for anything else.
+$readyIs = 'none'
+if (-not [string]::IsNullOrEmpty($env:AGENTSPACE_READY_INSTANCE)) {
+  $readyIs = if ($cfg.ContainsKey('readyInstance') -and $env:AGENTSPACE_READY_INSTANCE -ceq [string]$cfg['readyInstance']) { 'match' } else { 'other' }
+}
 if ($kind -eq 'go') {
   foreach ($k in 'GOOS', 'GOARCH', 'CGO_ENABLED') { $v = [Environment]::GetEnvironmentVariable($k); if ($null -ne $v) { $goEnv[$k] = $v } }
 }
@@ -153,7 +160,7 @@ try { if (Test-Path -LiteralPath $hostsFile -PathType Leaf) { [IO.File]::WriteAl
 $prev = @()
 $callsFile = Join-Path $dir 'calls.jsonl'
 if (Test-Path -LiteralPath $callsFile) { $prev = @(Get-Content -LiteralPath $callsFile | Where-Object { $_.Trim() -ne '' } | ForEach-Object { ConvertFrom-Json -InputObject $_ -AsHashtable }) }
-$entry = [ordered]@{ n = $n; kind = $kind; t = [string][DateTime]::UtcNow.Ticks; a = $a; alias = $alias; class = $class; paths = $paths; opdirs = $opDirs; lockHeld = $lockHeld; locks = $lockStates; cwd = (Get-Location).Path; goenv = $goEnv }
+$entry = [ordered]@{ n = $n; kind = $kind; t = [string][DateTime]::UtcNow.Ticks; a = $a; alias = $alias; class = $class; paths = $paths; opdirs = $opDirs; lockHeld = $lockHeld; locks = $lockStates; cwd = (Get-Location).Path; goenv = $goEnv; ready = $readyIs }
 [IO.File]::AppendAllText($callsFile, ((ConvertTo-Json -InputObject $entry -Compress -Depth 8) + "`n"))
 
 # Which answer: aws by <service> <operation>; the others by rules.
@@ -287,8 +294,9 @@ function New-HpStandIns {
 
 # Writes the scenario and forgets the calls, the snapshots, the hook flags and the counters of the last
 # run. $Scenario holds aws (a hashtable of '<service> <operation>' to a list of steps), rules (ssh and
-# scp), go (one step) and zone. A step is @{ out; err; code; hook }, and a rule for a download scp (class
-# 'download') MAY add file, the text the local copy holds when the scp exits 0.
+# scp), go (one step), zone and readyInstance (the made-up instance a call's `ready` is `match` for). A step
+# is @{ out; err; code; hook }, and a rule for a download scp (class 'download') MAY add file, the text the
+# local copy holds when the scp exits 0.
 function Set-HpScenario {
   param([Parameter(Mandatory)]$H, [Parameter(Mandatory)]$S, [hashtable]$Scenario = @{}, [string]$LockProject = '')
   foreach ($f in @(Get-ChildItem -LiteralPath $S.Dir -Force -ErrorAction SilentlyContinue | Where-Object { $_.Name -in 'calls.jsonl', 'seq.txt' -or $_.Name -like '*-calls.log' -or $_.Name -like 'hook-*' -or $_.Name -in 'snap', 'stdin' })) {
@@ -459,7 +467,7 @@ function Release-HpHook {
 }
 
 # ---- What the stand-ins saw -------------------------------------------------------------------------
-# Every call in order: n, kind, ticks, args, alias, class, paths, opdirs, lockHeld, cwd and goenv.
+# Every call in order: n, kind, ticks, args, alias, class, paths, opdirs, lockHeld, cwd, goenv and ready.
 function Get-HpCalls($S) {
   $log = Join-Path $S.Dir 'calls.jsonl'
   if (-not (Test-Path -LiteralPath $log -PathType Leaf)) { return @() }

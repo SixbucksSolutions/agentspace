@@ -10,6 +10,9 @@
 //!   opts in to an [`Output::Ignore`] call's stderr reaching the program's own stderr.
 //! - [`prepare_child_env`]: applies the environment rules to any [`std::process::Command`]; later
 //!   stories (the push's ssh, the tunnel, `go build`) MUST call it on theirs.
+//! - [`note_ready_instance`], [`forget_ready_instance`] and [`ready_instance`]: the instance this
+//!   command's own start and wait found ready, which every program started from then on is given in
+//!   [`READY_INSTANCE_VAR`] (D172 K13). The note is the calling thread's alone.
 //! - [`ssh_program`]: the ssh the push's own pipe-wired ssh MUST be started from (T02).
 //! - [`ssh_program_with`]: the same, over an injectable variable lookup.
 //! - [`ssh_found`] and [`ssh_found_with`]: the same ssh as a [`Program`], its path with the line a
@@ -53,8 +56,9 @@
 //!   execution-speed power throttling turned off right after its spawn, before its caller waits for
 //!   it. A failure to turn it off is ignored silently, and the program runs as it would have.
 //! - **The environment at start** (operator.md, Environment variables): every program gets its
-//!   environment with every variable whose name ends `_POSIX_FD_STATE` removed (#0026) and
-//!   `AGENTSPACE_NESTED` set to `1`.
+//!   environment with every variable whose name ends `_POSIX_FD_STATE` removed (#0026),
+//!   `AGENTSPACE_NESTED` set to `1`, and [`READY_INSTANCE_VAR`] set to the noted ready instance, or
+//!   removed when none is noted, so that an inherited value never reaches a program.
 //! - **Standard input** is closed (`/dev/null` or `NUL`) for every program started here.
 //! - **Sign-in test** (#0034): `expired`, `aws login` or `Unable to locate credentials` in the
 //!   CLI's error text, whatever the case, is [`AwsError::SignIn`].
@@ -78,6 +82,7 @@
 #[allow(unsafe_code)]
 mod win;
 
+use std::cell::RefCell;
 use std::ffi::{OsStr, OsString};
 use std::io::{Read, Write};
 use std::path::{Path, PathBuf};
@@ -95,6 +100,11 @@ const AWS_VAR: &str = "AGENTSPACE_AWS_CMD";
 const SSH_VAR: &str = "AGENTSPACE_SSH_CMD";
 /// The seam variable that names `scp`.
 const SCP_VAR: &str = "AGENTSPACE_SCP_CMD";
+/// The variable that names the instance the operator's own start and wait found ready in this
+/// command (operator.md, Environment variables; D171 G7, D172 K13). [`prepare_child_env`] sets it
+/// to the noted ID, or removes it when none is noted. **A nested `up` MUST read it only when
+/// `AGENTSPACE_NESTED` is set.** Its value is an instance ID, so it MUST NOT be printed or logged.
+pub const READY_INSTANCE_VAR: &str = "AGENTSPACE_READY_INSTANCE";
 /// The AWS CLI v2's fixed path (operator.md, Programs it starts).
 const AWS_FIXED_PATH: &str = r"C:\Program Files\Amazon\AWSCLIV2\aws.exe";
 /// The region every call passes (operator.md, AWS failures): the operator API's one constant.
@@ -371,9 +381,46 @@ fn is_posix_fd_state(name: &OsStr) -> bool {
     }
 }
 
+thread_local! {
+    /// The instance noted by [`note_ready_instance`], on this thread alone.
+    static READY_INSTANCE: RefCell<Option<String>> = const { RefCell::new(None) };
+}
+
+/// Notes `id` as the instance this command's own start and wait found ready, in place of any
+/// earlier one: every program this thread prepares with [`prepare_child_env`] from now on is given
+/// it in [`READY_INSTANCE_VAR`], and its nested `up` does not wait for it again (D171 G7, D172
+/// K13). An empty `id` notes nothing, as [`forget_ready_instance`] does.
+///
+/// - **It MUST be called only after the command's own start-and-wait step, or `sync`'s patch wait,
+///   succeeded for `id`**, and [`forget_ready_instance`] MUST be called before anything that can end
+///   that: the next start-and-wait step, a stop, another host's part, an install that starts a
+///   patch run.
+/// - **The note is this thread's alone, on purpose.** A program another thread prepares is given
+///   none, so its nested `up` waits as it would have, which is the safe answer; and tests that run
+///   side by side in one process do not see each other's. Under `--test-threads=1` every test shares
+///   one thread, so a test that notes an instance MUST forget it as it ends, and one that expects
+///   none MUST forget first.
+pub fn note_ready_instance(id: &str) {
+    READY_INSTANCE.set((!id.is_empty()).then(|| id.to_string()));
+}
+
+/// Forgets the instance [`note_ready_instance`] noted on this thread: the programs it prepares from
+/// now on are given no [`READY_INSTANCE_VAR`], and their nested `up` waits as it always did.
+pub fn forget_ready_instance() {
+    READY_INSTANCE.set(None);
+}
+
+/// The instance noted on this thread, if any: what the next program this thread prepares is given.
+/// It is here for the checks of the callers; **its value MUST NOT be printed.**
+pub fn ready_instance() -> Option<String> {
+    READY_INSTANCE.with_borrow(Clone::clone)
+}
+
 /// Gives `cmd` the environment the operator gives everything it starts (operator.md,
 /// Environment variables): every variable of the operator's own environment whose name ends
-/// `_POSIX_FD_STATE` removed (#0026), and `AGENTSPACE_NESTED` set to `1`.
+/// `_POSIX_FD_STATE` removed (#0026), `AGENTSPACE_NESTED` set to `1`, and [`READY_INSTANCE_VAR`]
+/// set to the instance this thread noted ([`note_ready_instance`]), or removed when it noted none,
+/// whether it was inherited or set on `cmd`.
 ///
 /// Every program the operator starts MUST go through this, since the operator cannot change its
 /// own environment without `unsafe`.
@@ -397,6 +444,11 @@ fn prepare_with_env(cmd: &mut Command, env_names: impl Iterator<Item = OsString>
         }
     }
     cmd.env("AGENTSPACE_NESTED", "1");
+    match ready_instance() {
+        Some(id) => cmd.env(READY_INSTANCE_VAR, id),
+        // An inherited value names an instance this command did not find ready itself.
+        None => cmd.env_remove(READY_INSTANCE_VAR),
+    };
 }
 
 /// A command for `program`, prepared by [`prepare_child_env`].
@@ -1099,5 +1151,102 @@ mod tests {
         assert!(!envs.contains_key(OsStr::new("PATH")));
         assert!(!envs.contains_key(OsStr::new("X_POSIX_FD_STATEX")));
         assert_eq!(envs[OsStr::new("AGENTSPACE_NESTED")], Some(OsStr::new("1")));
+    }
+}
+
+/// The note of the ready instance, on every platform (D172 K13). An assertion names what it found as
+/// none, the noted one or another, never the value.
+#[cfg(test)]
+mod ready_instance_tests {
+    use super::*;
+
+    /// Made up, as every ID here is.
+    const ID: &str = "i-0123456789abcdef0";
+    const OTHER: &str = "i-0fedcba9876543210";
+
+    /// Forgets the note as a test begins and as it ends, however it ends: under `--test-threads=1`
+    /// every test runs on one thread.
+    struct Clean;
+
+    impl Clean {
+        fn start() -> Clean {
+            forget_ready_instance();
+            Clean
+        }
+    }
+
+    impl Drop for Clean {
+        fn drop(&mut self) {
+            forget_ready_instance();
+        }
+    }
+
+    /// What a command prepared now would carry: `Some("removed")` when the variable is taken away
+    /// from what it would inherit, and `None` when the command says nothing about it.
+    fn carried(cmd: &Command) -> Option<&'static str> {
+        cmd.get_envs()
+            .find(|(name, _)| *name == OsStr::new(READY_INSTANCE_VAR))
+            .map(|(_, value)| match value {
+                None => "removed",
+                Some(value) if value == OsStr::new(ID) => "the first",
+                Some(value) if value == OsStr::new(OTHER) => "the other",
+                Some(_) => "something else",
+            })
+    }
+
+    fn prepared() -> Command {
+        let mut cmd = Command::new("x");
+        prepare_child_env(&mut cmd);
+        cmd
+    }
+
+    /// (plant ri1-never-set)
+    #[test]
+    fn a_noted_instance_reaches_the_next_command_and_a_new_note_replaces_it() {
+        let _clean = Clean::start();
+        note_ready_instance(ID);
+        assert_eq!(carried(&prepared()), Some("the first"));
+        assert!(ready_instance().as_deref() == Some(ID));
+        note_ready_instance(OTHER);
+        assert_eq!(carried(&prepared()), Some("the other"));
+        assert!(ready_instance().as_deref() == Some(OTHER));
+    }
+
+    /// (plant ri2-inherited-kept)
+    #[test]
+    fn with_none_noted_the_variable_is_removed_inherited_or_set_on_the_command() {
+        let _clean = Clean::start();
+        // `removed` is what takes an inherited value away: a command that said nothing would pass
+        // it on.
+        assert_eq!(carried(&prepared()), Some("removed"));
+        let mut cmd = Command::new("x");
+        cmd.env(READY_INSTANCE_VAR, OTHER);
+        prepare_child_env(&mut cmd);
+        assert_eq!(carried(&cmd), Some("removed"));
+    }
+
+    #[test]
+    fn a_forgotten_or_an_empty_instance_is_none() {
+        let _clean = Clean::start();
+        note_ready_instance(ID);
+        forget_ready_instance();
+        assert!(ready_instance().is_none());
+        assert_eq!(carried(&prepared()), Some("removed"));
+        note_ready_instance(ID);
+        note_ready_instance("");
+        assert!(ready_instance().is_none());
+        assert_eq!(carried(&prepared()), Some("removed"));
+    }
+
+    #[test]
+    fn another_thread_sees_none() {
+        let _clean = Clean::start();
+        note_ready_instance(ID);
+        let there = std::thread::spawn(|| (ready_instance().is_none(), carried(&prepared())))
+            .join()
+            .unwrap();
+        assert!(there.0, "Another thread read this thread's note");
+        assert_eq!(there.1, Some("removed"));
+        assert_eq!(carried(&prepared()), Some("the first"));
     }
 }

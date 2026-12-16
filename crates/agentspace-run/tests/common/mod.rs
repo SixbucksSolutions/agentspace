@@ -282,7 +282,11 @@ impl Standin {
 }
 
 /// The only variables whose values a stand-in records.
-const RECORDED: [&str; 2] = ["AGENTSPACE_NESTED", "KEEP_ME_FD_STATE_NOT"];
+const RECORDED: [&str; 3] = [
+    "AGENTSPACE_NESTED",
+    "KEEP_ME_FD_STATE_NOT",
+    agentspace_run::READY_INSTANCE_VAR,
+];
 /// The suffix of the variables a stand-in records by name only.
 const FD_STATE_SUFFIX: &str = "_POSIX_FD_STATE";
 

@@ -1,8 +1,9 @@
 #Requires -Version 7
 # Rebuilds the plants of E1.0-T04-S01 (#0306; D128) that E1.0-T05-S01 (#0308) kept: R1, R1b, R3, R6 and R7
 # for the box that ends, and S1 to S9 for scripts\retire-v10-box-record.ps1; sl1 to sl11, the plants of
-# E1.08-T01-S01 (#0468; D171, D172) for the start of a host without a live lease; and ul1 to ul13, the
-# plants of E1.08-T02-S04 (#0478; D175 K14) for the line `down -Unleased` adds to release.log
+# E1.08-T01-S01 (#0468; D171, D172) for the start of a host without a live lease; ul1 to ul13, the plants
+# of E1.08-T02-S04 (#0478; D175 K14) for the line `down -Unleased` adds to release.log; and ri1 to ri18,
+# the plants of E1.08-T02-S02 (#0474; D171 G7, D172 K13) for the instance a command has found ready
 # (conformance/operator/plants/README.md, which names the plants #0308 retired and why). Process tool, not
 # product (D28). A plant is a test asset and MUST NOT be applied to a build that ships, nor to a worktree.
 #
@@ -29,7 +30,9 @@ param(
   [switch]$FromWorktree,
   [string[]]$Plants = @('R1', 'R1b', 'R3', 'R6', 'R7', 'S1', 'S2', 'S2b', 'S3', 'S4', 'S5', 'S6', 'S7', 'S8', 'S9',
     'sl1', 'sl2', 'sl3', 'sl4', 'sl5', 'sl6', 'sl7', 'sl8', 'sl9', 'sl10', 'sl11',
-    'ul1', 'ul2', 'ul3', 'ul4', 'ul5', 'ul6', 'ul7', 'ul8', 'ul9', 'ul10', 'ul11', 'ul12', 'ul13')
+    'ul1', 'ul2', 'ul3', 'ul4', 'ul5', 'ul6', 'ul7', 'ul8', 'ul9', 'ul10', 'ul11', 'ul12', 'ul13',
+    'ri1', 'ri2', 'ri3', 'ri4', 'ri5', 'ri6', 'ri7', 'ri8', 'ri9', 'ri10', 'ri11', 'ri12', 'ri13', 'ri14', 'ri15',
+    'ri16', 'ri17', 'ri18')
 )
 $ErrorActionPreference = 'Stop'
 $repo = (Resolve-Path (Join-Path $PSScriptRoot '..\..\..')).Path
@@ -40,6 +43,10 @@ $gate = 'crates/agentspace-ssh-proxy/src/gate.rs'
 $wait = 'crates/agentspace-box/src/wait.rs'
 $proxy = 'crates/agentspace-ssh-proxy/src/lib.rs'
 $unleased = 'crates/agentspace-operator/src/unleased.rs'
+$run = 'crates/agentspace-run/src/lib.rs'
+$commands = 'crates/agentspace-operator/src/commands.rs'
+$syncing = 'crates/agentspace-sync/src/syncing.rs'
+$provision = 'crates/agentspace-sync/src/provision.rs'
 
 # Each plant: the file, the exact text (line feeds only) and its replacement.
 $defs = [ordered]@{
@@ -114,6 +121,44 @@ $defs = [ordered]@{
       @{ Old = "    options.create(true).append(true);`n"; New = "    options.create(true).write(true).truncate(false);`n" },
       @{ Old = "        let _ = file.write_all(line.as_bytes());`n"; New = "        let _ = std::io::Seek::seek(&mut file, std::io::SeekFrom::End(0));`n        let _ = file.write_all(line.as_bytes());`n" }
     ) }
+  # ri1 to ri18: the instance a command has found ready (E1.08-T02-S02, #0474; D171 G7, D172 K13). ri3 leaves an
+  # argument that is never read, which the build warns of and does not refuse.
+  # ri1: no program is given the variable.
+  ri1  = @{ File = $run; Old = "        Some(id) => cmd.env(READY_INSTANCE_VAR, id),`n"; New = "        Some(_) => cmd.env_remove(READY_INSTANCE_VAR),`n" }
+  # ri2: an inherited value is not removed when no instance is noted.
+  ri2  = @{ File = $run; Old = "        None => cmd.env_remove(READY_INSTANCE_VAR),`n"; New = "        None => cmd,`n" }
+  # ri3: the start-and-wait step ignores the instance it is told is ready.
+  ri3  = @{ File = $wait; Old = "    let known = state == `"running`" && known_ready == Some(id);`n"; New = "    let known = false;`n" }
+  # ri4: any instance counts as the one the step is told is ready.
+  ri4  = @{ File = $wait; Old = "    let known = state == `"running`" && known_ready == Some(id);`n"; New = "    let known = state == `"running`" && known_ready.is_some();`n" }
+  # ri5: any state counts, so the instance is not waited for after its start either.
+  ri5  = @{ File = $wait; Old = "    let known = state == `"running`" && known_ready == Some(id);`n"; New = "    let known = known_ready == Some(id);`n" }
+  # ri6: the ProxyCommand reads the variable when AGENTSPACE_NESTED is unset too.
+  ri6  = @{ File = $proxy; Old = "    if !ctx.nested {`n        return None;`n    }`n    let id = env.get(READY_INSTANCE_VAR)"; New = "    let _ = ctx;`n    let id = env.get(READY_INSTANCE_VAR)" }
+  # ri7: the operator's up reads it when AGENTSPACE_NESTED is unset too.
+  ri7  = @{ File = $commands; Old = "    let known_ready = if parts.ctx.nested {`n        parts.reach.ready_instance()`n    } else {`n        None`n    };`n"; New = "    let known_ready = parts.reach.ready_instance();`n" }
+  # ri8: sync does not note the instance after its own start and wait.
+  ri8  = @{ File = $syncing; Old = "    )`n    .inspect(|id| agentspace_run::note_ready_instance(id))`n"; New = "    )`n" }
+  # ri9: the instance is not forgotten after the install.
+  ri9  = @{ File = $syncing; Old = "    agentspace_run::forget_ready_instance();`n    check(installed?, INSTALL_FAILED)?;`n"; New = "    check(installed?, INSTALL_FAILED)?;`n" }
+  # ri10: the next host's part of sync -All begins with the last one's instance.
+  ri10 = @{ File = $syncing; Old = "        // The programs of this host's part MUST NOT be given the last one's instance.`n        agentspace_run::forget_ready_instance();`n"; New = "" }
+  # ri11: a stop does not forget the instance.
+  ri11 = @{ File = $commands; Old = "    let id = instance_id(parts, host)?;`n    agentspace_run::forget_ready_instance();`n    parts.aws.call("; New = "    let id = instance_id(parts, host)?;`n    parts.aws.call(" }
+  # ri12: the instance is not noted again after the patch wait.
+  ri12 = @{ File = $syncing; Old = "    // The patch run the install may have started is over, so the host is ready again (D172 K13).`n    agentspace_run::note_ready_instance(&instance_id);`n"; New = "" }
+  # ri13: a full run does not note the instance after its step 5.
+  ri13 = @{ File = $provision; Old = "    // The programs from here on do not wait for the instance again (D172 K13).`n    agentspace_run::note_ready_instance(&instance_id);`n"; New = "" }
+  # ri14: a quick start does not note the instance after its start and wait.
+  ri14 = @{ File = $provision; Old = "    };`n    agentspace_run::note_ready_instance(&instance_id);`n"; New = "    };`n" }
+  # ri15: bootstrap does not note the instance after its own start and wait.
+  ri15 = @{ File = 'crates/agentspace-sync/src/bootstrap.rs'; Old = "    // Its programs' nested ``up`` does not wait for the instance again (D172 K13).`n    agentspace_run::note_ready_instance(&instance_id);`n"; New = "" }
+  # ri16: up does not note the instance after its own start and wait.
+  ri16 = @{ File = $commands; Old = "        known_ready.as_deref(),`n    )`n    .inspect(|id| agentspace_run::note_ready_instance(id))`n"; New = "        known_ready.as_deref(),`n    )`n" }
+  # ri17: sync does not forget the earlier instance before its own start and wait.
+  ri17 = @{ File = $syncing; Old = "    agentspace_run::forget_ready_instance();`n    start_and_wait_on(`n"; New = "    start_and_wait_on(`n" }
+  # ri18: the instance is forgotten only after an install that exited 0, so a failed one keeps it.
+  ri18 = @{ File = $syncing; Old = "    agentspace_run::forget_ready_instance();`n    check(installed?, INSTALL_FAILED)?;`n"; New = "    check(installed?, INSTALL_FAILED)?;`n    agentspace_run::forget_ready_instance();`n" }
 }
 # S1 to S9 plant the script of D128's one write to Terry's real files, whose text is the implementer's:
 # the edits are in script-plants.psd1 beside this script, written from the committed script.

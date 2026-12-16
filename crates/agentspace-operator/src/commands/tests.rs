@@ -477,6 +477,140 @@ fn up_starts_nothing_when_its_provision_lock_cannot_be_tried() {
     assert!(rig.aws.calls().is_empty());
 }
 
+// ---- The instance found ready (D171 G7, D172 K13; #0474) ----
+
+/// Forgets this thread's noted instance as a test begins and as it ends, however it ends: under
+/// `--test-threads=1` every test runs on one thread.
+struct CleanNote;
+
+impl CleanNote {
+    fn start() -> CleanNote {
+        agentspace_run::forget_ready_instance();
+        CleanNote
+    }
+}
+
+impl Drop for CleanNote {
+    fn drop(&mut self) {
+        agentspace_run::forget_ready_instance();
+    }
+}
+
+/// What the next program this thread starts would be given, in a word: an assertion shows this and
+/// never the value.
+fn noted() -> &'static str {
+    match agentspace_run::ready_instance().as_deref() {
+        None => "none",
+        Some(ID) => "swimcoach's",
+        Some(OTHER_ID) => "the other host's",
+        Some(_) => "something else",
+    }
+}
+
+/// The answers of an `up` that waits for a running host: its state, its launch time of a minute ago,
+/// and a finished patch run.
+fn young_running_answers() -> Vec<Result<Value, AwsError>> {
+    let young = instance_launched("running", now_unix() - 60);
+    vec![
+        ok(young.clone()),
+        ok(young),
+        ok(ping("Online")),
+        ok(json!({"Command": {"CommandId": "command-1"}})),
+        ok(json!({"Status": "Success", "StandardOutputContent": "patched\n"})),
+    ]
+}
+
+/// A nested `up` told the instance is ready reads its state and nothing more, and prints `Ready`. The
+/// same `up` told nothing, told of another host's instance, or not nested, waits for it.
+/// (plant ri3-step-ignores) (plant ri4-any-instance) (plant ri7-up-not-nested)
+#[test]
+fn a_nested_up_does_not_wait_again_for_the_instance_found_ready() {
+    let _clean = CleanNote::start();
+    let described = format!("ec2 describe-instances --instance-ids {ID}");
+    for (what, nested, value, waits) in [
+        ("nested and told", true, Some(ID), false),
+        ("nested and told nothing", true, None, true),
+        ("nested and told of another", true, Some(OTHER_ID), true),
+        ("not nested and told", false, Some(ID), true),
+    ] {
+        let home = home_with_cache("up-ready-instance");
+        let mut rig = Rig::new(&home, false, nested, young_running_answers());
+        rig.reach.ready_instance = value.map(str::to_string);
+        rig.run(&request(Command::Up)).unwrap();
+        let calls = rig.aws.calls();
+        if waits {
+            assert_eq!(calls.len(), 5, "{what}: {calls:?}");
+            assert!(calls[3].starts_with("ssm send-command"), "{what}");
+        } else {
+            assert_eq!(calls, [described.as_str()], "{what}");
+        }
+        assert_eq!(rig.say.lines(), [format!("Ready: {ID}")], "{what}");
+    }
+}
+
+/// A nested `up` told the instance is ready starts and waits for it when it is stopped, as before.
+/// (plant ri5-any-state)
+#[test]
+fn a_nested_up_starts_and_waits_for_the_instance_found_ready_when_it_is_stopped() {
+    let _clean = CleanNote::start();
+    let home = home_with_cache("up-ready-stopped");
+    let mut rig = Rig::new(
+        &home,
+        false,
+        true,
+        vec![
+            ok(instance("stopped")),
+            ok(json!({})),
+            ok(ping("Online")),
+            ok(json!({"Command": {"CommandId": "command-1"}})),
+            ok(json!({"Status": "Success", "StandardOutputContent": "patched\n"})),
+        ],
+    );
+    rig.reach.ready_instance = Some(ID.to_string());
+    rig.run(&request(Command::Up)).unwrap();
+    assert_eq!(rig.aws.calls().len(), 5, "{:?}", rig.aws.calls());
+}
+
+/// `up` notes its instance once its wait has succeeded, so its push's ssh is given it, and a failed
+/// `up` leaves none noted, an earlier one included. (plant ri16-up-none)
+#[test]
+fn up_notes_the_instance_it_found_ready_and_a_failed_up_leaves_none() {
+    let _clean = CleanNote::start();
+    let home = home_with_cache("up-notes");
+    let rig = Rig::new(&home, false, false, young_running_answers());
+    rig.run(&request(Command::Up)).unwrap();
+    assert_eq!(noted(), "swimcoach's");
+
+    for earlier in [ID, OTHER_ID] {
+        agentspace_run::note_ready_instance(earlier);
+        let home = home_with_cache("up-notes-none");
+        let rig = Rig::new(&home, false, false, vec![ok(instance("terminated"))]);
+        rig.run(&request(Command::Up)).unwrap_err();
+        assert_eq!(noted(), "none");
+    }
+}
+
+/// A stop forgets the instance before its request, so it is forgotten when EC2 refuses it too, and
+/// `down -All` forgets with each host. (plant ri11-stop-keeps)
+#[test]
+fn a_stop_forgets_the_instance_found_ready() {
+    let _clean = CleanNote::start();
+    for answer in [ok(json!({})), Err(AwsError::Failed("Refused.".to_string()))] {
+        agentspace_run::note_ready_instance(ID);
+        let home = home_with_cache("down-forgets");
+        let rig = Rig::new(&home, false, false, vec![answer]);
+        let _ = rig.run(&request(Command::Down));
+        assert_eq!(rig.aws.calls().len(), 1);
+        assert_eq!(noted(), "none");
+    }
+    agentspace_run::note_ready_instance(OTHER_ID);
+    let home = home_with_two_hosts("down-all-forgets", HostState::Ready);
+    let rig = Rig::new(&home, false, false, vec![ok(json!({})), ok(json!({}))]);
+    rig.run(&all_request(Command::Down)).unwrap();
+    assert_eq!(rig.aws.calls().len(), 2);
+    assert_eq!(noted(), "none");
+}
+
 /// A provisioning run's own start is the shared step, run under the lock the run holds, and the step
 /// MUST NOT try the lock: it starts the stopped host with the lock held (D138, O1).
 #[test]
