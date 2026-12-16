@@ -23,6 +23,12 @@
 //!   <m> hosts failed.` when any did. #0034's sign-in message ends it at once. It writes each
 //!   platform's host files once, and builds the localswim CLI once per platform, in the first part
 //!   that gets to them; the skip message prints once.
+//! - **The instance a part's own start and wait found ready is noted for the programs after it**
+//!   (`agentspace_run::note_ready_instance`; D171 G7, D172 K13), so their nested `up` does not wait
+//!   for it again. It is forgotten as each host's part of `sync -All` begins, before the start step,
+//!   and once the install has exited 0, since an install can start a patch run that reboots the
+//!   host; it is noted again when the patch wait has returned, so the warnings' read-back between
+//!   the two waits as it always did.
 
 use std::cell::RefCell;
 use std::io::Write;
@@ -228,6 +234,8 @@ pub(crate) fn sync_all(
     let shared = Shared::new();
     let mut failed = 0usize;
     for record in &hosts.hosts {
+        // The programs of this host's part MUST NOT be given the last one's instance.
+        agentspace_run::forget_ready_instance();
         // Whatever `-Quiet` says, so every line after it is that host's. The host is named by its
         // host name, which on `linux/arm64` is its project (pins P12 and P44 of v0.12-T01).
         let _ = writeln!(
@@ -298,7 +306,6 @@ fn run(
     shared: &Shared,
     watch: Option<&InstallWatch<'_>>,
 ) -> Result<PatchOutcome, Failure> {
-    let alias = plan.alias.as_str();
     let platform = plan.platform()?;
 
     // Step 1: the CA, before the host is touched. A missing, half-made, mismatched or loosened CA
@@ -312,6 +319,42 @@ fn run(
     // The platform's rows are read before the host is started: a row that fails ends the part
     // before any AWS call, ssh or scp.
     let rows = platform.sync_plan()?;
+
+    run_from_start(
+        ctx,
+        places,
+        plan,
+        platform,
+        &rows,
+        &fingerprint,
+        say,
+        aws,
+        remote,
+        seams,
+        shared,
+        watch,
+    )
+}
+
+/// Steps 2 to 8 of one host's part, [`run`]'s, once its CA is checked, its access prepared and its
+/// rows read. `fingerprint` is the CA's. It is its own function so that what its programs are given
+/// can be checked off Windows, where [`run`] cannot prepare a host's access.
+#[allow(clippy::too_many_arguments)]
+pub(crate) fn run_from_start(
+    ctx: &Context,
+    places: &Places,
+    plan: &Plan,
+    platform: &dyn HostPlatform,
+    rows: &SyncPlan,
+    fingerprint: &str,
+    say: &dyn Say,
+    aws: &dyn Aws,
+    remote: &dyn Remote,
+    seams: &Seams,
+    shared: &Shared,
+    watch: Option<&InstallWatch<'_>>,
+) -> Result<PatchOutcome, Failure> {
+    let alias = plan.alias.as_str();
 
     // Step 2: start the host and wait for it, ending with `Ready: <id>`.
     let instance_id = start_step(plan, platform, aws, say, seams.clock)?;
@@ -327,7 +370,7 @@ fn run(
             "agentspace: Removing the old staging folder on the instance failed.",
         )?;
     }
-    let system = host_files(places, seams, shared, platform, &rows)?;
+    let system = host_files(places, seams, shared, platform, rows)?;
     let staging_target = format!("{alias}:{}", rows.staging);
     check(
         scp(remote, &["-r", &text(&system), &staging_target])?,
@@ -347,12 +390,14 @@ fn run(
 
     // Step 5: the staged install; the staging folder is removed only if it succeeded. For the
     // resync alone, its warnings are then read back from the host (D138 S1).
-    install_step(remote, alias, &rows, watch)?;
+    install_step(remote, alias, rows, watch)?;
 
     // Then, before step 6, the patch wait, only after an install that exited 0 (D61's change,
     // #0163): until the host answers `patched`, or `failed`, which warns and goes on (P21). Its
     // deadline fails `sync` here, with nothing after row 4 run.
     let outcome = patch_wait::wait_on(aws, say, seams.clock, &instance_id, alias, platform)?;
+    // The patch run the install may have started is over, so the host is ready again (D172 K13).
+    agentspace_run::note_ready_instance(&instance_id);
 
     // Step 6: CLAUDE.md, when the laptop has one. The folder step's exit code is not checked
     // (B-34): the copy after it is the check.
@@ -368,7 +413,7 @@ fn run(
     }
 
     // Step 7: the localswim CLI, when the laptop can build it, for the host's platform.
-    localswim(places, plan, platform, &rows, say, remote, seams, shared)?;
+    localswim(places, plan, platform, rows, say, remote, seams, shared)?;
 
     // Step 8: the push over the host's alias, forced, with the host's own stamp. It never fails
     // `sync`.
@@ -380,7 +425,8 @@ fn run(
 /// Step 2 of one host's part: start the host and wait for it, ending with `Ready: <id>`, and return
 /// its instance ID. The step is given the host's operator alias, `plan.alias`, which its
 /// deadline's hint names (operator.md, From the command line; D144 C1). It is its own function so
-/// that its deadline can be checked off Windows, where [`run`] cannot reach it.
+/// that its deadline can be checked off Windows, where [`run`] cannot reach it. The instance is
+/// noted for the programs after it once the step succeeds, and a failed step leaves none noted.
 pub(crate) fn start_step(
     plan: &Plan,
     platform: &dyn HostPlatform,
@@ -388,6 +434,7 @@ pub(crate) fn start_step(
     say: &dyn Say,
     clock: &dyn Clock,
 ) -> Result<String, Failure> {
+    agentspace_run::forget_ready_instance();
     start_and_wait_on(
         aws,
         say,
@@ -398,6 +445,7 @@ pub(crate) fn start_step(
         platform,
         &AlwaysStart,
     )
+    .inspect(|id| agentspace_run::note_ready_instance(id))
 }
 
 /// The message of a staged install that did not exit 0.
@@ -407,6 +455,10 @@ const INSTALL_FAILED: &str = "agentspace: Install on the instance failed.";
 /// exited 0. Only then, and only when `watch` is given and the platform's install keeps a warnings
 /// file, are the install's warnings read back from the host ([`read_back_warnings`]; D138 S1,
 /// "Ruled a third time for #0350"). A failed install copies nothing back.
+///
+/// **The instance noted ready is forgotten as soon as the install has exited 0**, so the read-back's
+/// connection waits as it always did: the install can have started this boot's patch run, which may
+/// reboot the host. The caller MUST note it again only once the patch wait has returned.
 pub(crate) fn install_step(
     remote: &dyn Remote,
     alias: &str,
@@ -417,6 +469,7 @@ pub(crate) fn install_step(
         ssh_to(remote, alias, &rows.install_command)?,
         INSTALL_FAILED,
     )?;
+    agentspace_run::forget_ready_instance();
     if let (Some(watch), Some(path)) = (watch, rows.install_warnings_path.as_deref()) {
         read_back_warnings(remote, alias, path, watch);
     }

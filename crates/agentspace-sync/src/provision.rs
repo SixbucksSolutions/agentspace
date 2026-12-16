@@ -855,6 +855,7 @@ pub(crate) fn run_keyed(
     // its own operator alias, which the step is given (operator.md, From the command line, "What a
     // command takes from its host"; D144 C1).
     let alias = key.operator_alias();
+    agentspace_run::forget_ready_instance();
     agentspace_box::start_and_wait_for_on(
         aws,
         say,
@@ -865,6 +866,8 @@ pub(crate) fn run_keyed(
         &AlwaysStart,
     )
     .map_err(|f| fail("start", f))?;
+    // The programs from here on do not wait for the instance again (D172 K13).
+    agentspace_run::note_ready_instance(&instance_id);
     log.line("start", "done", None);
 
     // Step 6: sync, its patch wait and its forced push included. A wait that ended on `failed` is
@@ -995,6 +998,7 @@ fn quick_start(
     // cache (D153 F1's ready: running, with its boot patch run finished).
     let cache = crate::registry::RegistryCache::new(home, &record);
     let alias = key.operator_alias();
+    agentspace_run::forget_ready_instance();
     let started = agentspace_box::start_and_wait_on(
         aws,
         say,
@@ -1012,6 +1016,7 @@ fn quick_start(
             return Ok(false);
         }
     };
+    agentspace_run::note_ready_instance(&instance_id);
     log.line("start", "done", None);
     record_ready_for(home, key, &instance_id).inspect_err(|f| log.failed("record", f))?;
     log.line("record", "done", None);

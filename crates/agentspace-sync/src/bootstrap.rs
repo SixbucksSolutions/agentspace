@@ -96,6 +96,7 @@ pub(crate) fn run_key(
 
     // Step 1: start the host and wait for it. The step is given the host's operator alias, which
     // its deadline's hint names (operator.md, From the command line; D144 C1).
+    agentspace_run::forget_ready_instance();
     let instance_id = start_and_wait_on(
         aws,
         say,
@@ -106,6 +107,8 @@ pub(crate) fn run_key(
         platform,
         &AlwaysStart,
     )?;
+    // Its programs' nested `up` does not wait for the instance again (D172 K13).
+    agentspace_run::note_ready_instance(&instance_id);
 
     // Step 2: the CA check, then the host's key, certificate and alias.
     (seams.ca_check)(ctx, ca_env)?;

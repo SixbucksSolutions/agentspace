@@ -4710,3 +4710,534 @@ fn swimcoach_hosts() -> agentspace_hosts::Hosts {
         }],
     }
 }
+
+/// The instance this command found ready, as each program it starts is given it (D171 G7, D172 K13;
+/// #0474). `agentspace-run` gives a program the instance noted on the thread that prepares it, and
+/// every fake here is called on the test's own thread, where its real counterpart prepares its
+/// program, so each fake records the note as it stands when it is called. A record says `none`,
+/// `first`, `second` or `stray`, never an ID.
+mod ready_instance {
+    use super::*;
+    use crate::syncing::{InstallWatch, Plan, Shared};
+    use agentspace_hosts::{Host, HostKey};
+
+    /// The second host's made-up instance, and one no host here has.
+    const SECOND: &str = "i-0fedcba9876543210";
+    const STRAY: &str = "i-00000000000000000";
+
+    /// Forgets the note as a test begins and as it ends, however it ends: under `--test-threads=1`
+    /// every test runs on one thread.
+    struct Clean;
+
+    impl Clean {
+        fn start() -> Clean {
+            agentspace_run::forget_ready_instance();
+            Clean
+        }
+    }
+
+    impl Drop for Clean {
+        fn drop(&mut self) {
+            agentspace_run::forget_ready_instance();
+        }
+    }
+
+    /// What a program started now would be given, in a word.
+    fn given() -> &'static str {
+        match agentspace_run::ready_instance().as_deref() {
+            None => "none",
+            Some(ID) => "first",
+            Some(SECOND) => "second",
+            Some(STRAY) => "stray",
+            Some(_) => "another",
+        }
+    }
+
+    /// Every program of a run in order, each with what it was given: `<program> <given>`.
+    #[derive(Default)]
+    struct Seen(RefCell<Vec<String>>);
+
+    impl Seen {
+        fn add(&self, program: &str) {
+            self.0.borrow_mut().push(format!("{program} {}", given()));
+        }
+        fn take(&self) -> Vec<String> {
+            self.0.take()
+        }
+    }
+
+    /// An AWS CLI that records, and answers as `inner` does, but that an instance in `refused` gives
+    /// no state.
+    struct Watched<'a> {
+        seen: &'a Seen,
+        inner: &'a dyn Aws,
+        refused: Option<&'static str>,
+    }
+
+    impl Aws for Watched<'_> {
+        fn call(&self, call: &Call) -> Result<Value, AwsError> {
+            self.seen.add(&format!("aws {}", call.operation));
+            let answer = self.inner.call(call);
+            if call.operation == "describe-instances"
+                && self.refused.is_some_and(|id| call.args.contains(&id))
+            {
+                return Err(AwsError::Failed("no such instance".into()));
+            }
+            answer
+        }
+    }
+
+    struct WatchedRemote<'a> {
+        seen: &'a Seen,
+        inner: FakeRemote,
+    }
+
+    impl Remote for WatchedRemote<'_> {
+        fn ssh(&self, options: &[&str], command: Option<&str>) -> Result<i32, Failure> {
+            self.seen.add("ssh");
+            self.inner.ssh(options, command)
+        }
+        fn scp(&self, args: &[&str]) -> Result<i32, Failure> {
+            // A download is the read-back of the install's warnings.
+            let down = matches!(args, [.., from, _] if from.contains(":/"));
+            self.seen.add(if down { "read-back" } else { "scp" });
+            self.inner.scp(args)
+        }
+    }
+
+    /// `w`'s seams, its CA check and its push recording too; `after_ca` runs at each CA check, once
+    /// it is recorded.
+    fn watched<T>(w: &World, seen: &Seen, after_ca: &dyn Fn(), f: impl FnOnce(&Seams) -> T) -> T {
+        w.run(|seams| {
+            let ca_check = |ctx: &Context, env: &CaEnv| {
+                seen.add("ca");
+                after_ca();
+                (seams.ca_check)(ctx, env)
+            };
+            let push = |ctx: &Context, say: &dyn Say, id: &str, alias: &str, host: &str| {
+                seen.add("push");
+                (seams.push)(ctx, say, id, alias, host);
+            };
+            f(&Seams {
+                clock: seams.clock,
+                ca_check: &ca_check,
+                find_go: seams.find_go,
+                localswim_checkout: seams.localswim_checkout.clone(),
+                push: &push,
+                folder: crate::folder::CommandFolder::new(),
+                ssh_dir: seams.ssh_dir.clone(),
+                operator_dir: seams.operator_dir.clone(),
+                find_git: seams.find_git,
+                read_output: seams.read_output,
+                operator_hash: seams.operator_hash,
+            })
+        })
+    }
+
+    /// An AWS CLI whose `running` hosts were launched 5 minutes ago, so each wait is a whole one.
+    fn young() -> FakeAws {
+        let aws = FakeAws::default();
+        let launched = agentspace_state::format_time(agentspace_state::now() - 300);
+        *aws.describe.borrow_mut() = Ok(json!({"Reservations": [{"Instances": [{
+            "State": {"Name": "running"}, "LaunchTime": launched
+        }]}]}));
+        aws
+    }
+
+    /// The calls of a whole start and wait for a young running host, each given nothing.
+    const WAIT: [&str; 5] = [
+        "aws describe-instances none",
+        "aws describe-instances none",
+        "aws describe-instance-information none",
+        "aws send-command none",
+        "aws get-command-invocation none",
+    ];
+    /// The patch wait's calls after the install, each given nothing.
+    const PATCH_WAIT: [&str; 3] = [
+        "aws describe-instance-information none",
+        "aws send-command none",
+        "aws get-command-invocation none",
+    ];
+
+    /// swimcoach's `ready` host as its record has it, its instance in it.
+    fn swimcoach() -> Host {
+        let mut host = swimcoach_hosts().hosts.remove(0);
+        host.instance_id = Some(ID.to_string());
+        host
+    }
+
+    /// Writes the registry: swimcoach's record, then `agentspace`'s, each `ready` with its instance.
+    fn seed_two(w: &World) {
+        let home = std::path::absolute(w.home()).unwrap();
+        let mut second = Host::new(&HostKey::linux_arm64("agentspace"), HostState::Ready);
+        second.instance_id = Some(SECOND.to_string());
+        let hosts = agentspace_hosts::Hosts {
+            hosts: vec![swimcoach(), second],
+        };
+        let held = agentspace_hosts::lock(&home).unwrap();
+        agentspace_hosts::write(&home, &hosts, &held).unwrap();
+    }
+
+    /// `sync`'s steps 2 to 8 on swimcoach's host, a resync's, with its warnings read back.
+    fn from_start(
+        w: &World,
+        seen: &Seen,
+        aws: &FakeAws,
+        remote: FakeRemote,
+    ) -> Result<crate::patch_wait::PatchOutcome, Failure> {
+        let places = crate::files::Places::new(&w.ctx);
+        let plan = Plan::for_record(&places, &swimcoach());
+        let platform = plan.platform().unwrap();
+        let rows = platform.sync_plan().unwrap();
+        let copy = std::path::absolute(w.home()).unwrap().join("warnings");
+        let watch = InstallWatch {
+            copy: &copy,
+            line: &|_| {},
+            unread: &|| {},
+        };
+        let aws = Watched {
+            seen,
+            inner: aws,
+            refused: None,
+        };
+        let remote = WatchedRemote {
+            seen,
+            inner: remote,
+        };
+        watched(w, seen, &|| {}, |seams| {
+            crate::syncing::run_from_start(
+                &w.ctx,
+                &places,
+                &plan,
+                platform,
+                &rows,
+                FP,
+                &FakeSay::default(),
+                &aws,
+                &remote,
+                seams,
+                &Shared::new(),
+                Some(&watch),
+            )
+        })
+    }
+
+    /// `sync`'s own wait is given nothing, whatever was noted before it; every ssh and scp after it
+    /// is given the host's instance, the install's included; the warnings' read-back and the patch
+    /// wait are given nothing, since the install can have started a patch run; and what follows the
+    /// patch wait is given the instance again, however the patch run ended.
+    /// (plants ri8-sync-no-note, ri9-install-keeps, ri12-no-note-again, ri17-start-keeps)
+    #[test]
+    fn a_sync_gives_its_instance_to_each_program_after_its_wait_but_the_read_back() {
+        let _clean = Clean::start();
+        for outcome in ["patched", "failed"] {
+            let w = World::new("ready-order").with_claude_md();
+            let seen = Seen::default();
+            agentspace_run::note_ready_instance(STRAY);
+            let aws = young();
+            *aws.answer.borrow_mut() = outcome;
+            assert!(from_start(&w, &seen, &aws, FakeRemote::default()).is_ok());
+            let mut want: Vec<&str> = WAIT.to_vec();
+            // The staging folder's removal, box/system, the CA's key, the install.
+            want.extend(["ssh first", "scp first", "scp first", "ssh first"]);
+            want.push("read-back none");
+            want.extend(PATCH_WAIT);
+            // CLAUDE.md's folder and copy, the localswim CLI's copy and install, the push.
+            want.extend(["ssh first", "scp first", "scp first", "ssh first"]);
+            want.push("push first");
+            assert_eq!(seen.take(), want, "{outcome}");
+        }
+    }
+
+    /// A start that fails, and a patch wait that runs out, leave nothing noted.
+    /// (plants ri8-sync-no-note, ri9-install-keeps, ri17-start-keeps)
+    #[test]
+    fn a_sync_whose_wait_fails_leaves_no_instance_noted() {
+        let _clean = Clean::start();
+        let w = World::new("ready-start-fails");
+        let seen = Seen::default();
+        agentspace_run::note_ready_instance(STRAY);
+        let aws = FakeAws::default();
+        *aws.describe.borrow_mut() = Err(AwsError::Failed("no such instance".into()));
+        assert!(from_start(&w, &seen, &aws, FakeRemote::default()).is_err());
+        assert_eq!(seen.take(), ["aws describe-instances none"]);
+        assert_eq!(given(), "none");
+
+        let w = World::new("ready-patch-wait-fails");
+        // Old, so the start's wait is no wait, and only the patch wait asks.
+        let aws = FakeAws::default();
+        *aws.answer.borrow_mut() = "pending";
+        assert!(from_start(&w, &seen, &aws, FakeRemote::default()).is_err());
+        let events = seen.take();
+        assert!(events.contains(&"ssh first".to_string()));
+        assert!(!events.iter().any(|e| e.starts_with("push")));
+        assert_eq!(given(), "none");
+    }
+
+    /// An install that failed ends the part, and nothing is read back. (plant ri8-sync-no-note)
+    #[test]
+    fn a_failed_install_starts_nothing_more() {
+        let _clean = Clean::start();
+        let w = World::new("ready-install-fails");
+        let seen = Seen::default();
+        assert!(from_start(&w, &seen, &young(), FakeRemote::failing(4, 1)).is_err());
+        assert_eq!(seen.take().last().unwrap(), "ssh first");
+    }
+
+    /// `sync -All`: each host's part begins with nothing noted, so the programs before its own wait,
+    /// the CA check's first, are given no earlier host's instance. Off Windows a host's access cannot
+    /// be prepared, so each part ends there, and the CA check notes what an earlier part's wait would
+    /// have. (plant ri10-next-host-keeps)
+    #[test]
+    fn sync_all_gives_no_host_the_one_before_its_instance() {
+        let _clean = Clean::start();
+        let w = World::new("ready-all");
+        seed_two(&w);
+        let seen = Seen::default();
+        agentspace_run::note_ready_instance(STRAY);
+        let inner = young();
+        let aws = Watched {
+            seen: &seen,
+            inner: &inner,
+            refused: None,
+        };
+        let remote = FakeRemote::default();
+        let _ = watched(
+            &w,
+            &seen,
+            &|| agentspace_run::note_ready_instance(ID),
+            |seams| {
+                crate::sync_all_using(
+                    &w.ctx,
+                    &CaEnv::default(),
+                    &FakeSay::default(),
+                    &aws,
+                    &remote,
+                    seams,
+                )
+            },
+        );
+        let checks: Vec<String> = seen
+            .take()
+            .into_iter()
+            .filter(|e| e.starts_with("ca "))
+            .collect();
+        assert_eq!(checks, ["ca none", "ca none"]);
+    }
+
+    /// The whole of `sync -All` on two hosts: each is given its own instance after its own wait, and
+    /// a second host whose wait fails is given nothing. (plant ri10-next-host-keeps)
+    #[cfg(windows)]
+    #[test]
+    fn sync_all_gives_each_host_its_own_instance_and_none_when_its_wait_fails() {
+        let _clean = Clean::start();
+        for refused in [None, Some(SECOND)] {
+            let w = World::new("ready-all-whole");
+            seed_two(&w);
+            let seen = Seen::default();
+            let inner = young();
+            let aws = Watched {
+                seen: &seen,
+                inner: &inner,
+                refused,
+            };
+            let remote = WatchedRemote {
+                seen: &seen,
+                inner: FakeRemote::default(),
+            };
+            let result = watched(&w, &seen, &|| {}, |seams| {
+                crate::sync_all_using(
+                    &w.ctx,
+                    &CaEnv::default(),
+                    &FakeSay::default(),
+                    &aws,
+                    &remote,
+                    seams,
+                )
+            });
+            assert_eq!(result.is_err(), refused.is_some());
+            let events = seen.take();
+            let parts: Vec<usize> = events
+                .iter()
+                .enumerate()
+                .filter(|(_, e)| e.starts_with("ca "))
+                .map(|(n, _)| n)
+                .collect();
+            assert_eq!(parts.len(), 2, "{events:?}");
+            let (first, second) = events.split_at(parts[1]);
+            assert!(first.contains(&"push first".to_string()), "{first:?}");
+            assert!(!first.iter().any(|e| e.ends_with("second")), "{first:?}");
+            assert_eq!(second[0], "ca none");
+            assert!(!second.iter().any(|e| e.ends_with("first")), "{second:?}");
+            if refused.is_some() {
+                assert_eq!(second, ["ca none", "aws describe-instances none"]);
+            } else {
+                assert_eq!(second.last().unwrap(), "push second");
+            }
+        }
+    }
+
+    /// `bootstrap` notes its host's instance once its own wait succeeded, and a wait that fails
+    /// leaves none, the earlier one included. (plant ri15-bootstrap-none)
+    #[test]
+    fn bootstraps_programs_after_its_wait_are_given_its_instance() {
+        let _clean = Clean::start();
+        for fails in [false, true] {
+            let w = World::new("ready-bootstrap");
+            seed_two(&w);
+            // The run ends at the CA check, the first program after the wait.
+            let w = World {
+                ca: Err(crate::step_failed("agentspace: The test stops here.")),
+                ..w
+            };
+            let seen = Seen::default();
+            agentspace_run::note_ready_instance(STRAY);
+            let inner = young();
+            let aws = Watched {
+                seen: &seen,
+                inner: &inner,
+                refused: fails.then_some(ID),
+            };
+            let remote = FakeRemote::default();
+            watched(&w, &seen, &|| {}, |seams| {
+                crate::bootstrap_keyed_using(
+                    &w.ctx,
+                    &CaEnv::default(),
+                    &HostKey::linux_arm64("swimcoach"),
+                    &FakeSay::default(),
+                    &aws,
+                    &remote,
+                    seams,
+                )
+            })
+            .unwrap_err();
+            if fails {
+                assert_eq!(seen.take(), ["aws describe-instances none"]);
+                assert_eq!(given(), "none");
+            } else {
+                let mut want = WAIT.to_vec();
+                want.push("ca first");
+                assert_eq!(seen.take(), want);
+            }
+        }
+    }
+
+    /// A full provisioning run of swimcoach's host, which ends at `sync`'s install at the latest, so
+    /// `bootstrap`'s real ssh is never started.
+    fn provision(w: &World, seen: &Seen, aws: &dyn Aws) -> Result<(), Failure> {
+        let remote = WatchedRemote {
+            seen,
+            inner: FakeRemote::failing(4, 1),
+        };
+        watched(w, seen, &|| {}, |seams| {
+            crate::provision_using(
+                &w.ctx,
+                &CaEnv::default(),
+                "swimcoach",
+                &FakeSay::default(),
+                aws,
+                &remote,
+                seams,
+            )
+        })
+    }
+
+    /// A full run gives the programs before its step 5's wait nothing, the stack's calls among them,
+    /// and the first program after it, `sync`'s CA check, the instance. (plant ri13-step5-no-note)
+    #[test]
+    fn a_full_run_gives_nothing_before_its_wait_and_its_instance_after_it() {
+        let _clean = Clean::start();
+        let w = World::new("ready-provision").with_deploy_files();
+        seed_two(&w);
+        let seen = Seen::default();
+        let inner = young();
+        let aws = Watched {
+            seen: &seen,
+            inner: &inner,
+            refused: None,
+        };
+        provision(&w, &seen, &aws).unwrap_err();
+        let events = seen.take();
+        // The fingerprint's CA check, the stack's calls, then step 5's whole wait.
+        assert_eq!(events[0], "ca none", "{events:?}");
+        let waited = events
+            .iter()
+            .position(|e| e.starts_with("aws get-command-invocation"))
+            .unwrap_or_else(|| panic!("The run did not wait: {events:?}"));
+        let before = &events[..=waited];
+        assert!(
+            before
+                .iter()
+                .any(|e| e.starts_with("aws describe-stacks") || e.starts_with("aws deploy")),
+            "{before:?}"
+        );
+        assert!(before.iter().all(|e| e.ends_with(" none")), "{before:?}");
+        assert!(before.ends_with(&WAIT.map(str::to_string)), "{before:?}");
+        assert_eq!(events[waited + 1], "ca first", "{events:?}");
+    }
+
+    /// A full run whose step 5 fails leaves nothing noted.
+    #[test]
+    fn a_full_run_whose_wait_fails_leaves_no_instance_noted() {
+        let _clean = Clean::start();
+        let w = World::new("ready-provision-fails").with_deploy_files();
+        seed_two(&w);
+        let seen = Seen::default();
+        let inner = young();
+        let aws = Watched {
+            seen: &seen,
+            inner: &inner,
+            refused: Some(ID),
+        };
+        provision(&w, &seen, &aws).unwrap_err();
+        assert!(seen.take().iter().all(|e| e.ends_with(" none")));
+        assert_eq!(given(), "none");
+    }
+
+    /// A quick start notes its instance once its own wait succeeded; one that fails leaves none, so
+    /// the full run that follows it changes the stack with none. (plant ri14-quick-no-note)
+    #[test]
+    fn a_quick_start_notes_its_instance_and_a_failed_one_leaves_none() {
+        let _clean = Clean::start();
+        for fails in [false, true] {
+            // A run is a process of its own, which starts with nothing noted.
+            agentspace_run::forget_ready_instance();
+            let w = World::new("ready-quick").with_deploy_files().printable();
+            seed_two(&w);
+            let home = std::path::absolute(w.home()).unwrap();
+            let print = w
+                .run(|seams| {
+                    crate::fingerprint::compute(
+                        &w.ctx,
+                        &CaEnv::default(),
+                        &agentspace_platforms::LINUX_ARM64,
+                        seams,
+                    )
+                })
+                .unwrap();
+            let held = agentspace_hosts::lock(&home).unwrap();
+            let mut hosts = agentspace_hosts::read(&home).unwrap();
+            let ago = agentspace_state::format_time(agentspace_state::now() - 3600);
+            hosts.hosts[0].instance_type = Some(STACK_TYPE.to_string());
+            hosts.hosts[0].last_success_at = Some(ago.clone());
+            hosts.hosts[0].full_run_at = Some(ago);
+            hosts.hosts[0].fingerprint = Some(print);
+            agentspace_hosts::write(&home, &hosts, &held).unwrap();
+            drop(held);
+            let seen = Seen::default();
+            let inner = young();
+            let aws = Watched {
+                seen: &seen,
+                inner: &inner,
+                refused: fails.then_some(ID),
+            };
+            let result = provision(&w, &seen, &aws);
+            let events = seen.take();
+            assert!(events.iter().all(|e| e.ends_with(" none")), "{events:?}");
+            let stack = events.iter().any(|e| e.starts_with("aws describe-stacks"));
+            assert_eq!(stack, fails, "Whether the run went on in full: {events:?}");
+            assert_eq!(result.is_err(), fails);
+            assert_eq!(given(), if fails { "none" } else { "first" });
+        }
+    }
+}
