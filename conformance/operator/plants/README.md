@@ -4,7 +4,7 @@ RFC 2119 keywords; the capitals are load-bearing.
 
 **Three stories' plants are here.** E1.08-T01-S01's, `sl1` to `sl11`, have their own section,
 [The v1.08 start gate plants](#the-v108-start-gate-plants), and so have E1.08-T02-S01's, `st1` to
-`st14`, [The v1.08 start log plants](#the-v108-start-log-plants). Everything else on this page is
+`st16`, [The v1.08 start log plants](#the-v108-start-log-plants). Everything else on this page is
 E1.0-T04-S01's, and its rules for a tag, a patch and a run bind all three.
 
 These are the plants of #0306 (E1.0-T04-S01; D128, "the box ends") that #0308 (E1.0-T05-S01) kept: R1,

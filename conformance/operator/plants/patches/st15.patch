@@ -1,8 +1,8 @@
 diff --git a/crates/agentspace-sync/src/logged_start.rs b/crates/agentspace-sync/src/logged_start.rs
-index 1049c03..23e010c 100644
+index 3382557..918f5f8 100644
 --- a/crates/agentspace-sync/src/logged_start.rs
 +++ b/crates/agentspace-sync/src/logged_start.rs
-@@ -57,6 +57,7 @@ impl<'a> LoggedStart<'a> {
+@@ -58,6 +58,7 @@ impl<'a> LoggedStart<'a> {
  impl StartGate for LoggedStart<'_> {
      /// The inner gate's answer. A wait for `stopped` is not a start, so nothing is written.
      fn before_wait(&self, instance_id: &str) -> Result<(), Failure> {

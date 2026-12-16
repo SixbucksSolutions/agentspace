@@ -41,8 +41,9 @@ impl<'a> LoggedStart<'a> {
         }
     }
 
-    /// The gate of `agentspace-operator`'s own commands, `up`, `sync`, `bootstrap` and `provision`:
-    /// [`AlwaysStart`], whatever the leases say (D171 G1), and a line that names no alias.
+    /// The gate of `agentspace-operator`'s own commands, `up`, `sync`, `deploy` in its `sync` step,
+    /// `bootstrap` and `provision`: [`AlwaysStart`], whatever the leases say (D171 G1), and a line
+    /// that names no alias.
     pub fn operator(ctx: &'a Context, key: &HostKey) -> LoggedStart<'a> {
         LoggedStart::new(
             ctx,

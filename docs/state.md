@@ -474,7 +474,7 @@ section, which this table only summarizes. "Never" under Removed means agentspac
 | `%USERPROFILE%\.agentspace\projects.json` | [The project list](#the-project-list) (D54) | A person, or the architect with Terry's yes; never agentspace | The driver and `provision`, for a project with no host on the lease's or the run's platform (D91) | Never |
 | `%USERPROFILE%\.agentspace\guard.log` | [The guard's log](#the-guards-log) (D56, D63) | `agentspace-operator guard`, which appends to it, and nobody else | People | Never |
 | `%USERPROFILE%\.agentspace\guard.lock` | [The guard's lock](#the-guards-lock) (D56, D63) | `agentspace-operator guard`, for the run's life; the keeper, which only tries it | None; it is held, not read | Never |
-| `%USERPROFILE%\.agentspace\start.log` | [The start log](#the-start-log) (D171 G3, D172 K12; from E1.08-T02-S01, #0473) | Every program that asks for `ec2 start-instances`, which appends to it: the ProxyCommand (`agentspace-ssh-proxy`), and `agentspace-operator` in `up`, `sync`, `bootstrap` and `provision` | People | Never |
+| `%USERPROFILE%\.agentspace\start.log` | [The start log](#the-start-log) (D171 G3, D172 K12; from E1.08-T02-S01, #0473) | Every program that asks for `ec2 start-instances`, which appends to it: the ProxyCommand (`agentspace-ssh-proxy`), and `agentspace-operator` in `up`, `sync`, `deploy` (in its `sync` step), `bootstrap` and `provision` | People | Never |
 | `%USERPROFILE%\.agentspace\hosts\` | The folder of host folders | The first writer of a host's folder | Everything in it | Never |
 | `%USERPROFILE%\.agentspace\hosts\<project>\` for a `linux/arm64` host, `hosts\<project>.<os>-<arch>\` for a host of another platform (D91), so `hosts\<host name>\` | [A host's folder](#a-hosts-folder) | The first writer of a file in it; the driver, if it is missing, before it starts a provisioning run, which is not started if the folder cannot be made ([The provisioning run's start](#the-provisioning-runs-start)); from v0.12-T06 `retire`, when it takes the lock | The operator; ssh | `retire`, once it holds nothing (D104) |
 | `...\hosts\<host name>\id_ed25519`, `id_ed25519.pub` | [The operator's key](#the-operators-key-and-certificate) for that host | The first operator command that signs a certificate for the host | `ssh`, through the operator alias; the operator, to sign | `retire` |
@@ -4176,9 +4176,10 @@ here. RFC 2119 keywords, and the capitals are load-bearing, as in the rest of th
 - **Written by** the ProxyCommand when it starts a stopped host, and by `agentspace-operator` in
   `up`, `sync`, `bootstrap` and a provisioning run, whether a person's or the driver's: step 5's
   start, a quick start's start ([operator.md, The quick start](operator.md#the-quick-start)), and
-  the start of `sync` and `bootstrap`. **A quick start that fails after its start leaves its line, and
-  the full run after it leaves another if it finds the host stopped.** **Read by people**: no program of agentspace reads it, not
-  the keeper, the guard or `status -All`.
+  the start of `sync` and `bootstrap`. **`deploy -Host` ends in a `sync`, so a `deploy` of a stopped
+  host leaves a line when that `sync` starts it.** **A quick start that fails after its start leaves its line, and
+  the full run after it leaves another if it finds the host stopped.**
+- **Read by people**: no program of agentspace reads it, not the keeper, the guard or `status -All`.
 - **Never rotated or removed by agentspace**, and a person MAY delete or move it between starts. It
   grows by one line for each start.
 - **It MUST NOT hold a secret**, a whole `aws` or `ssh` command line, or the CA's comment, as the

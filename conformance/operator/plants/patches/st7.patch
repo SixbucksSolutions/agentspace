@@ -1,8 +1,8 @@
 diff --git a/crates/agentspace-sync/src/logged_start.rs b/crates/agentspace-sync/src/logged_start.rs
-index 1049c03..1c36fd0 100644
+index 3382557..407ff9a 100644
 --- a/crates/agentspace-sync/src/logged_start.rs
 +++ b/crates/agentspace-sync/src/logged_start.rs
-@@ -62,9 +62,8 @@ impl StartGate for LoggedStart<'_> {
+@@ -63,9 +63,8 @@ impl StartGate for LoggedStart<'_> {
  
      /// The inner gate's answer, and the line once it allows the start.
      fn before_start(&self, instance_id: &str) -> Result<(), Failure> {

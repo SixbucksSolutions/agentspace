@@ -1,5 +1,5 @@
 diff --git a/crates/agentspace-sync/src/logged_start.rs b/crates/agentspace-sync/src/logged_start.rs
-index 1049c03..1b9e7e4 100644
+index 3382557..9455296 100644
 --- a/crates/agentspace-sync/src/logged_start.rs
 +++ b/crates/agentspace-sync/src/logged_start.rs
 @@ -36,7 +36,7 @@ impl<'a> LoggedStart<'a> {

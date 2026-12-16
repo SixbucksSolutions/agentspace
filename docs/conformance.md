@@ -5179,9 +5179,9 @@ agentspace that asks for an `ec2 start-instances` write one line to `start.log` 
 ([state.md, The start log](state.md#the-start-log)). It adds one operator file,
 `test-start-log.ps1`, with the plants `st1` to `st16` below, and changes no existing file: **no
 earlier file lists, hashes or counts the whole `.agentspace` folder of a home in which a host is
-started**, so the new file breaks none (the survey is in the last bullets below). **The
-installed v1.07 programs fail the new file**, since they write no `start.log`; **a v1.08 build MUST
-pass every result line.**
+started**, so the new file breaks none (the survey is in the last bullets below). **Programs
+built before E1.08-T02-S01 fail the new file**, v1.08-T01's (3d63cc4) among them, since they write no
+`start.log`; **a build from that story on MUST pass every result line.**
 
 | File | Cases it holds, or what changed | Spec section | Card |
 |---|---|---|---|
