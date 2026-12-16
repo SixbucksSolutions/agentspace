@@ -1,0 +1,12 @@
+diff --git a/crates/agentspace-operator/src/unleased.rs b/crates/agentspace-operator/src/unleased.rs
+index b4f2e7f..6284dee 100644
+--- a/crates/agentspace-operator/src/unleased.rs
++++ b/crates/agentspace-operator/src/unleased.rs
+@@ -66,6 +66,7 @@ fn log_end(parts: &Parts, key: &HostKey, ended: &Result<End, Failure>) {
+     let text = match ended {
+         Ok(End::Accepted) => "stop accepted".to_string(),
+         Ok(End::NotMade(why)) => format!("stop not made reason={why}"),
++        Err(failure) if failure.message.contains("The lease state file ") => return,
+         Err(failure) => format!("stop failed reason={}", one_line(&failure.message)),
+     };
+     let state_dir = parts.reach.lease_state_dir(parts.ctx);

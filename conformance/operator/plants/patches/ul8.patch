@@ -1,0 +1,13 @@
+diff --git a/crates/agentspace-operator/src/unleased.rs b/crates/agentspace-operator/src/unleased.rs
+index b4f2e7f..04dc5bb 100644
+--- a/crates/agentspace-operator/src/unleased.rs
++++ b/crates/agentspace-operator/src/unleased.rs
+@@ -76,8 +76,6 @@ fn log_end(parts: &Parts, key: &HostKey, ended: &Result<End, Failure>) {
+ /// character written `?`, as `provision.log` and `guard.log` write one.
+ fn one_line(message: &str) -> String {
+     message
+-        .strip_prefix("agentspace: ")
+-        .unwrap_or(message)
+         .chars()
+         .map(|c| if c.is_control() { '?' } else { c })
+         .collect()

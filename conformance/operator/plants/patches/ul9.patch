@@ -1,0 +1,13 @@
+diff --git a/crates/agentspace-operator/src/commands.rs b/crates/agentspace-operator/src/commands.rs
+index 71a610b..a6c3fb8 100644
+--- a/crates/agentspace-operator/src/commands.rs
++++ b/crates/agentspace-operator/src/commands.rs
+@@ -645,6 +645,8 @@ fn report_platform(parts: &Parts, host: &HostRef) {
+ /// already requested stands.
+ pub fn down(parts: &Parts, host: &HostRef) -> Result<(), Failure> {
+     stop(parts, host)?;
++    let state_dir = parts.reach.lease_state_dir(parts.ctx);
++    agentspace_driver_ec2::append_host_line(&state_dir, &host.key, "stop accepted");
+     sign(parts, host)
+ }
+ 

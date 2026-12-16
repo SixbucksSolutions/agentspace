@@ -30,7 +30,8 @@ $utf8 = [Text.UTF8Encoding]::new($false)
 
 # Each plant: the file, its exact text and its replacement (line feeds only; a checkout's carriage returns are
 # dropped from both before the edit), and the fault it makes, as the README's table gives it. Written against the
-# commit that builds the behavior, E1.05-T02-S01's own.
+# commit that builds the behavior, E1.05-T02-S01's own; su1, su2, su6, su7 and su14 were written again against
+# E1.08-T02-S04's (#0478), which moved `down -Unleased` out of dispatch_command, and make the same faults.
 $defs = [ordered]@{
   sp1 = @{
     File = 'crates/agentspace-driver-ec2/src/stop.rs'
@@ -216,22 +217,22 @@ $defs = [ordered]@{
   su1 = @{
     File = 'crates/agentspace-operator/src/commands.rs'
     Old = @'
-        Command::Down if request.unleased => crate::unleased::down_unleased(parts, &host),
+    if request.command == Command::Down && request.unleased {
 '@
     New = @'
-        Command::Down if request.unleased && false => crate::unleased::down_unleased(parts, &host),
+    if request.command == Command::Down && request.unleased && false {
 '@
     Fault = '-Unleased is read and ignored: down stops as plain down does'
   }
   su2 = @{
     File = 'crates/agentspace-operator/src/unleased.rs'
     Old = @'
-            return Ok(());
+            return Ok(End::NotMade(why));
         }
         Err(e) => {
 '@
     New = @'
-            return stop(parts, host);
+            return stop(parts, &host).map(|()| End::Accepted);
         }
         Err(e) => {
 '@
@@ -273,32 +274,25 @@ $defs = [ordered]@{
     File = 'crates/agentspace-operator/src/unleased.rs'
     Old = @'
     // Step 4: the stop, as plain `down` makes it, and no alias or certificate after it.
-    stop(parts, host)
-}
+    stop(parts, &host)?;
 '@
     New = @'
     // Step 4: the stop, as plain `down` makes it, and no alias or certificate after it.
-    crate::commands::down(parts, host)
-}
+    crate::commands::down(parts, &host)?;
 '@
     Fault = 'The stop writes an alias and signs a certificate after it'
   }
   su7 = @{
     File = 'crates/agentspace-operator/src/unleased.rs'
     Old = @'
-        parts.report.report(&nothing(&format!(
-            "project '{}' has a live lease on {}",
             key.project, key.platform
-        )));
+        );
+        parts.report.report(&nothing(&why));
 '@
     New = @'
-        parts.say.progress(
-            &nothing(&format!(
-                "project '{}' has a live lease on {}",
-                key.project, key.platform
-            )),
-            None,
+            key.project, key.platform
         );
+        parts.say.progress(&nothing(&why), None);
 '@
     Fault = 'The line of a stop not made is hidden by -Quiet'
   }
@@ -367,15 +361,13 @@ $defs = [ordered]@{
     Fault = '-Unleased is accepted without -Host'
   }
   su14 = @{
-    File = 'crates/agentspace-operator/src/commands.rs'
+    File = 'crates/agentspace-operator/src/unleased.rs'
     Old = @'
-    let host = resolve(&registry, &named_key(request)?)?;
+    let host = resolve(&read_registry(home)?, key)?;
 '@
     New = @'
-    let host = match resolve(&registry, &named_key(request)?) {
-        Ok(host) => host,
-        Err(_) if request.unleased => return Ok(()),
-        Err(failure) => return Err(failure),
+    let Ok(host) = resolve(&read_registry(home)?, key) else {
+        return Ok(End::Accepted);
     };
 '@
     Fault = '-Unleased of a host with no record succeeds and says nothing'

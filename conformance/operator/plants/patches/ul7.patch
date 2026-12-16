@@ -1,0 +1,12 @@
+diff --git a/crates/agentspace-operator/src/unleased.rs b/crates/agentspace-operator/src/unleased.rs
+index b4f2e7f..ee78736 100644
+--- a/crates/agentspace-operator/src/unleased.rs
++++ b/crates/agentspace-operator/src/unleased.rs
+@@ -69,6 +69,7 @@ fn log_end(parts: &Parts, key: &HostKey, ended: &Result<End, Failure>) {
+         Err(failure) => format!("stop failed reason={}", one_line(&failure.message)),
+     };
+     let state_dir = parts.reach.lease_state_dir(parts.ctx);
++    let _ = fs::create_dir_all(&state_dir);
+     agentspace_driver_ec2::append_host_line(&state_dir, key, &text);
+ }
+ 

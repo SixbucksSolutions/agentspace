@@ -1,0 +1,13 @@
+diff --git a/crates/agentspace-driver-ec2/src/walk.rs b/crates/agentspace-driver-ec2/src/walk.rs
+index 06cd81a..1d240e7 100644
+--- a/crates/agentspace-driver-ec2/src/walk.rs
++++ b/crates/agentspace-driver-ec2/src/walk.rs
+@@ -225,7 +225,7 @@ pub(crate) fn append_release_line(state_dir: &Path, subject: &str, text: &str) {
+ /// -Unleased` adds as it ends, through the writer the release's own lines use. `text` MUST hold no
+ /// control character, so that it stays one line. A line that cannot be written is ignored.
+ pub fn append_host_line(state_dir: &Path, key: &HostKey, text: &str) {
+-    append_release_line(state_dir, &format!("host={}", key.host_name()), text);
++    append_release_line(state_dir, &format!("host={}", key.project), text);
+ }
+ 
+ #[cfg(test)]
