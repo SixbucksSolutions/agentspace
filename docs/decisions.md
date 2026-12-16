@@ -8861,6 +8861,9 @@ approval putting #0453 In Progress.
   dev lead each. Its plan counts 4 agents at once. Both wait on S01, whose start seam they fill.
 - **L3, the release's cap is 9 hours**, the sum of its turns. Its plan is
   [docs/plans/v1.08.json](plans/v1.08.json).
+  - **Raised 2026-12-15 on Terry's word** ("Yes, 8 hours", 8:04pm Eastern): T01's cap to 8 hours, so
+    it ends at 12:28am, and the release's to 12. T02 keeps its 4. What was left then was Windows
+    test time; every story's code was written, and #286 and #287 were merged.
 - **L4, every story gets a Windows check at its final head** (D139 E4), each turn's by one runner.
   **T01's runner starts with the turn, not at the first pull request**: S03 cannot be built before
   its measurement (K9), and v1.07-T02 lost 1 hour 46 minutes to a late start. The whole operator

@@ -260,7 +260,8 @@ lease API: projects ask for compute and get a way to SSH in, without knowing wha
   #0474, cap 4 hours, once every T01 PR is merged. Its plan is
   [docs/plans/v1.08.json](docs/plans/v1.08.json). Each turn starts only when he says so, and the
   `v1.08` milestone's cap is 9 hours. **T01 started on his word** ("Start T01", 4:26pm Eastern,
-  2026-12-15), with four dev leads (D172 L1). **The architect who
+  2026-12-15), with four dev leads (D172 L1). Its cap was raised to 8 hours and the release's to 12
+  on his word ("Yes, 8 hours", 8:04pm that day; D172 L3). **The architect who
   runs v1.08 reads [docs/handoff-v1.08.md](docs/handoff-v1.08.md) first, then D171 and D172**; where
   the handoff and D172 differ, D172 is right.
 - **Where v1.0 got to before its layout:** D105 to D121 in [docs/decisions.md](docs/decisions.md), from
