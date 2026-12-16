@@ -1,10 +1,11 @@
-# The plants of E1.0-T04-S01 and E1.08-T01-S01
+# The plants of E1.0-T04-S01, E1.08-T01-S01 and E1.08-T02-S01
 
 RFC 2119 keywords; the capitals are load-bearing.
 
-**Two stories' plants are here.** E1.08-T01-S01's, `sl1` to `sl11`, have their own section,
-[The v1.08 start gate plants](#the-v108-start-gate-plants). Everything else on this page is
-E1.0-T04-S01's, and its rules for a tag, a patch and a run bind both.
+**Three stories' plants are here.** E1.08-T01-S01's, `sl1` to `sl11`, have their own section,
+[The v1.08 start gate plants](#the-v108-start-gate-plants), and so have E1.08-T02-S01's, `st1` to
+`st14`, [The v1.08 start log plants](#the-v108-start-log-plants). Everything else on this page is
+E1.0-T04-S01's, and its rules for a tag, a patch and a run bind all three.
 
 These are the plants of #0306 (E1.0-T04-S01; D128, "the box ends") that #0308 (E1.0-T05-S01) kept: R1,
 R1b, R3, R6 and R7 for the rules that make swimcoach an ordinary project, and S1 to S9 for
@@ -201,6 +202,42 @@ are in [conformance.md](../../../docs/conformance.md), "v1.08-T01-S01's cases an
 | sl9 | `agentspace-ssh-proxy/src/gate.rs` | A live lease of the project on another platform counts |
 | sl10 | `agentspace-ssh-proxy/src/gate.rs` | A live lease of another project on the platform counts |
 | sl11 | `agentspace-ssh-proxy/src/gate.rs` | `AGENTSPACE_NO_START` is ignored entirely |
+
+## The v1.08 start log plants
+
+These are the plants of `conformance/operator/test-start-log.ps1` (E1.08-T02-S01, #0473; D171 G3, D172
+K12): every `ec2 start-instances` a program asks for is logged to `start.log` first. Their tags,
+`st1-proxy` to `st14-above`, the results each one MUST fail and the Rust tests that catch it are in
+[conformance.md](../../../docs/conformance.md), "v1.08-T02-S01's cases and plants". **Their patches are
+written after the story's code is, against its own commit**, so the table says what each edit does and
+names no file yet.
+
+- **Each is one fault in one place under `crates/`**, so its patch is applied with a plain `git apply`.
+  The programs under test are `agentspace-ssh-proxy` for `st1`, `st9` and `st11`, and
+  `agentspace-operator`, which carries `agentspace-sync`, for the rest.
+- **Every result is tagged with every plant it fails under**, so a planted run of that file MUST show no
+  untagged `FAIL`, and these plants have no collateral list. `st12` and `st14` fail every result that
+  expects a line, and each such result carries both.
+- **`st13` has no result in the file.** A case would need a parent process older than its child that
+  this machine did not start, and a case MUST NOT start one; a Rust test of the walk over a given table
+  of processes shows it.
+
+| Plant | The fault |
+|---|---|
+| st1-proxy | The ProxyCommand's start is not logged |
+| st2-up | The operator's `up` start, the shared start-and-wait step, is not logged |
+| st3-provision | A provisioning run's step 5 start is not logged |
+| st4-quick | A quick start's start is not logged |
+| st5-sync | `sync`'s start is not logged |
+| st6-bootstrap | `bootstrap`'s start is not logged |
+| st7-before-gate | The line is written before the start gate is asked, so a refusal writes one |
+| st8-fails-start | A line that cannot be written fails the start |
+| st9-alias | A lease's alias is logged as `host` |
+| st10-nested | `nested=` is always `no` |
+| st11-program | The ProxyCommand's line names `agentspace-operator` |
+| st12-state-dir | The log is written into `AGENTSPACE_STATE_DIR` |
+| st13-age | A parent process is taken whatever its creation time (a Rust test alone) |
+| st14-above | `above=` is always `-` |
 
 ## Retired by #0308
 
