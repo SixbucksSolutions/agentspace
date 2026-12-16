@@ -2937,7 +2937,8 @@ it. **A caller sees nothing of it**: the document, the exit code, the
 standard output and the standard error are what they were, a stop that cannot be asked fails
 nothing, and a release that failed asks none. The stop itself stops the host only when no lease
 was made in the meantime and no provisioning run is making it
-([docs/operator.md, down](operator.md#down)), and writes a second line to the CLI's `release.log`
+([docs/operator.md, down](operator.md#down)). The release writes a second line to the CLI's
+`release.log` for the stop it asked, and from v1.08 the stop writes one of its own for how it ended
 ([docs/driver.md, The last release's stop](driver.md#the-last-releases-stop)).
 
 **`release` ends the lease's connections on the caller's machine, before it removes the lease's

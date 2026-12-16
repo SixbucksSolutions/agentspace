@@ -1,10 +1,11 @@
-# The plants of E1.0-T04-S01 and E1.08-T01-S01
+# The plants of E1.0-T04-S01, E1.08-T01-S01 and E1.08-T02-S04
 
 RFC 2119 keywords; the capitals are load-bearing.
 
-**Two stories' plants are here.** E1.08-T01-S01's, `sl1` to `sl11`, have their own section,
-[The v1.08 start gate plants](#the-v108-start-gate-plants). Everything else on this page is
-E1.0-T04-S01's, and its rules for a tag, a patch and a run bind both.
+**Three stories' plants are here.** E1.08-T01-S01's, `sl1` to `sl11`, have their own section,
+[The v1.08 start gate plants](#the-v108-start-gate-plants), and so have E1.08-T02-S04's, `ul1` to
+`ul12`, [The v1.08 stop line plants](#the-v108-stop-line-plants). Everything else on this page is
+E1.0-T04-S01's, and its rules for a tag, a patch and a run bind all three.
 
 These are the plants of #0306 (E1.0-T04-S01; D128, "the box ends") that #0308 (E1.0-T05-S01) kept: R1,
 R1b, R3, R6 and R7 for the rules that make swimcoach an ordinary project, and S1 to S9 for
@@ -201,6 +202,40 @@ are in [conformance.md](../../../docs/conformance.md), "v1.08-T01-S01's cases an
 | sl9 | `agentspace-ssh-proxy/src/gate.rs` | A live lease of the project on another platform counts |
 | sl10 | `agentspace-ssh-proxy/src/gate.rs` | A live lease of another project on the platform counts |
 | sl11 | `agentspace-ssh-proxy/src/gate.rs` | `AGENTSPACE_NO_START` is ignored entirely |
+
+## The v1.08 stop line plants
+
+These are the plants of cases J14 to J22 of `conformance/operator/test-unmet-host-down-unleased.ps1`
+(E1.08-T02-S04, #0478; D175 K14): the one line `down -Unleased` adds to `release.log` as it ends. Their
+tags, `ul1-accepted-unlogged` to `ul12-breaks-kept`, and the results each one MUST fail are in
+[conformance.md](../../../docs/conformance.md), "v1.08-T02-S04's cases and plants".
+
+- **Each is one fault in one file under `crates/`**, so its patch is applied with a plain `git apply`. The
+  program under test is `agentspace-operator`, built from the planted tree; `ul11` is in
+  `agentspace-driver-ec2`, which it is built with.
+- **Every result is tagged with every plant it fails under**, so a planted run of that file MUST show no
+  untagged `FAIL`, and these plants have no collateral list. `ul7` fails one result of J10 and one of J11,
+  which judge that no state folder is made, and both name it.
+- **The plants `su1` to `su14` of that file's other behaviors are made by
+  `conformance/lease-cli/plants/make-stop-plants.ps1`**, and its README says which of these results they
+  fail.
+
+| Plant | File | The fault | The Rust tests that fail under it on `linux/arm64` |
+|---|---|---|---|
+| ul1 | `agentspace-operator/src/unleased.rs` | An accepted stop adds no line | `an_accepted_stop_is_logged_as_accepted_after_the_lines_there` and 3 more |
+| ul2 | `agentspace-operator/src/unleased.rs` | A live lease is logged as an accepted stop | `a_live_lease_is_logged_in_the_words_of_the_stderr_line` |
+| ul3 | `agentspace-operator/src/unleased.rs` | A held `provision.lock` is logged as an accepted stop | `a_held_provision_lock_is_logged_in_the_words_of_the_stderr_line` |
+| ul4 | `agentspace-operator/src/unleased.rs` | A failure of the call to AWS, the expired sign-in included, adds no line | `an_expired_sign_in_is_logged_as_its_own_message`, `a_stop_that_ec2_refuses_is_logged_with_its_text` and 2 more |
+| ul5 | `agentspace-operator/src/unleased.rs` | A lease state file that is missing or not valid adds no line | `a_lease_state_file_that_is_not_valid_or_is_missing_is_logged` |
+| ul6 | `agentspace-operator/src/unleased.rs` | A `release.log` that cannot be written fails the command | `a_log_that_cannot_be_written_changes_nothing_of_the_command` |
+| ul7 | `agentspace-operator/src/unleased.rs` | A missing state folder is made for the line | `a_missing_state_folder_is_not_made_for_the_line` |
+| ul8 | `agentspace-operator/src/unleased.rs` | A failure keeps its `agentspace: ` prefix in the line | `a_host_with_no_record_is_logged` and 7 more |
+| ul9 | `agentspace-operator/src/commands.rs` | Plain `down` adds a line too | `a_down_without_unleased_writes_no_line` |
+| ul10 | `agentspace-operator/src/unleased.rs` | A host with no record, or a registry that cannot be read, adds no line | `a_host_with_no_record_is_logged`, `a_registry_that_cannot_be_read_is_logged` |
+| ul11 | `agentspace-driver-ec2/src/walk.rs` | The line names the project, not the host, off `linux/arm64` | `walk.rs`'s `both_subjects_lines_are_appended_by_the_one_writer`; `a_host_off_linux_arm64_is_logged_by_its_host_name` |
+| ul12 | `agentspace-operator/src/unleased.rs` | A message's line breaks and other control characters reach the line | `a_message_of_several_lines_is_logged_on_one_line` |
+
+A test named with no file is one of `agentspace-operator/src/commands/tests/unleased_log.rs`.
 
 ## Retired by #0308
 

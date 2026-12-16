@@ -461,7 +461,7 @@ section, which this table only summarizes. "Never" under Removed means agentspac
 | `<state folder>\leases.json` | [The lease state file](#the-lease-state-file) | `create`, `renew`, `release`; a provisioning run, through `place_pending`, which from v0.09 also writes a `pending` lease `unsatisfiable` (pin P1) | Every lease command; the keeper; the ProxyCommand; a provisioning run; the guard and `status -All`, read-only and without the lock (architect, 2026-11-21, for v0.08-T01, pin P18); from v0.09 the EC2 driver's place, read-only under its caller's lock, and a provisioning run's deploy step, read-only under the lock, which it takes itself (architect, 2026-11-23, for v0.09-T01, pin P26); from v0.12-T06 `agentspace-operator retire`, read-only under the lock, which it takes itself (D104; [operator.md, retire](operator.md#retire), step 4) | Never |
 | `<state folder>\leases.lock` | [The lease state lock](#the-lease-state-lock) | Every lease command that changes leases; a provisioning run, through `place_pending` and, from v0.09, at its deploy step (pin P26); from v0.12-T06 `retire`, for its read (D104) | None; it is held, not read | Never |
 | `<state folder>\leases.json.<hex>.tmp` | The state file's temporary file | The same | None | At once |
-| `<state folder>\release.log` | [The release log](#the-release-log) (D59, D63; pin P16; architect, 2026-11-21, for v0.08-T01) | The EC2 driver's `release`, which appends to it, and nobody else | People | Never |
+| `<state folder>\release.log` | [The release log](#the-release-log) (D59, D63; pin P16; architect, 2026-11-21, for v0.08-T01) | The EC2 driver's `release`, and from v1.08 `agentspace-operator down -Unleased` (D175 K14, #0478); each appends to it through the driver's one writer, and nobody else writes it | People | Never |
 | `%USERPROFILE%\.agentspace\hosts.json` | [The host registry](#the-host-registry) (D45) | The driver, in `create` and in `get` through `check_pending`; `provision`, which from v0.10 also records `last_success_at` at the end of a run that succeeded (D77; architect, 2026-11-24, for v0.10-T01, pin P23); an operator command that caches a host's instance ID; every `deploy` that names or implies a host, `provision`'s deploy step included, which records `instance_type` (D67, D71); the ProxyCommand, only a missing `instance_id`; from v0.12-T06 `retire`, which removes a record's `instance_type` and then the record (D104) | The driver; the operator's commands; the ProxyCommand, without its lock but for that write; the keeper, read-only and without its lock; the guard, read-only and without its lock (architect, 2026-11-21, for v0.08-T01, pin P18). Never `list`, `renew` or `release` | Never; a record, by `retire` alone |
 | `%USERPROFILE%\.agentspace\hosts.lock` | [The host registry lock](#the-host-registry-lock) | Every writer of `hosts.json` | None; it is held, not read | Never |
 | `%USERPROFILE%\.agentspace\hosts.json.<hex>.tmp` | The host registry's temporary file | The same | None | At once |
@@ -2776,7 +2776,8 @@ go before the lease folder, so that an alias never points at a key that is gone.
 ### The release log
 
 **`<state folder>\release.log` records what a release did to the lease's connections** (D59, as D63
-changed it; the dev lead's pin P16; architect, 2026-11-21, for v0.08-T01). It is written by the
+changed it; the dev lead's pin P16; architect, 2026-11-21, for v0.08-T01), **and from v1.08 how each
+`agentspace-operator down -Unleased` ended** (D175 K14, #0478; below). A release's line is written by the
 EC2 driver's `release` at step 3 of [the order above](#release-and-what-it-leaves), after all its
 walks, so after the alias file's deletion and before the lease folder's, and its line texts
 are [driver.md, Where the count is logged](driver.md#where-the-count-is-logged)'s. This section
@@ -2809,17 +2810,46 @@ owns the file as a file.
   platform, which are names of the lease, and never the alias, a path or the stop's arguments, and it
   has no `last-look`
   ([driver.md, The last release's stop](driver.md#the-last-releases-stop)).
-- **Written by the EC2 driver's `release` alone. Read by people**; no program of agentspace reads
-  it.
+- **From v1.08 every run of `agentspace-operator down -Unleased` that gets past its checks of the
+  command line adds exactly one line as it ends**, whether a release or a person started it (D175 K14,
+  E1.08-T02-S04, #0478; [operator.md, down](operator.md#down)). It names the host, since the command
+  knows no lease:
+
+  ```
+  <time> host=<host name> <text>
+  ```
+
+  `<host name>` is [the host's name](#a-hosts-platform-and-names), and `<text>` is one of three:
+
+  | Text | When |
+  |---|---|
+  | `stop accepted` | EC2 took the stop request. It does not say that the host is stopped, since the command does not wait for that |
+  | `stop not made reason=<why>` | A live lease, or a held `provision.lock`. `<why>` is the command's own line on stderr after `stopped nothing: `, without its final period |
+  | `stop failed reason=<message>` | Every other end. `<message>` is the failure's message on one line, without its `agentspace: ` prefix, each control character written `?`, its final period kept |
+
+  Plain `down`, `down -All` and a usage error of `-Unleased` write no line. **A run started with no
+  `USERPROFILE` or no `SystemRoot` writes none either**: it fails before it knows its state folder.
+  How to read the line beside a release's `stop asked` is
+  [driver.md's](driver.md#the-last-releases-stop).
+- **Written by the EC2 driver's `release` and by `down -Unleased`**, through one writer in the EC2
+  driver's crate. **Read by people**; no program of agentspace reads it.
 - **A log that cannot be written is ignored**: `release` goes on to step 4 and does not fail for
-  it, since the log reports on the release and the release MUST NOT depend on it.
-- **It never holds the alias**, nor a key, a certificate, a whole `ssh` command line or any
-  other secret ([The lease folder](#the-lease-folder)): the lease's ID is its only name for it,
-  and the alias, which is the lease's address, stays out.
+  it, and `down -Unleased` ends as it would have, with the same exit code and output, since the log
+  reports on a command and the command MUST NOT depend on it. **`down -Unleased` MUST NOT make a
+  missing state folder for its line**, and where the folder is missing it writes none.
+- **It never holds the alias**, nor a key, a certificate, a whole command line or any
+  other secret ([The lease folder](#the-lease-folder)): a release's lines name the lease by its ID
+  alone, and the alias, which is the lease's address, stays out. **A `stop failed` line can hold a
+  local path**, such as the lease state file's, which names the Windows user, **and the AWS CLI's own
+  text of a refusal, with the IDs it names**, as the guard's log and `provision.log` can. So a copy of
+  the log MUST be masked before it leaves the machine.
 - **Never rotated or removed by agentspace.** A person MAY delete or move it between releases.
-- **It is not under the lease state lock's protection as a file**, but it is written while
-  `release` holds that lock, so two releases never write it at once; a person's tool that holds
-  it open without sharing makes the write fail, which is ignored.
+- **It is not under the lease state lock's protection as a file.** `release` writes it while it
+  holds that lock, so two releases of one state folder never write it at once; `down -Unleased`
+  writes it without that lock, so its line can arrive at the same moment as a release's or another
+  stop's. **Each line is one append write at the end of the file**, so two writers' lines are each
+  whole, in the order they arrive. A person's tool that holds it open without sharing makes the write
+  fail, which is ignored.
 
 ### Between the prototype and the rewrite
 
@@ -4432,11 +4462,12 @@ MUST NOT wait for an earlier one, so no two programs wait for each other.
   `ssh-keygen`. For a host with no record it takes `provision.lock` alone, when the host's folder
   exists.
 - **From v1.05 `down -Unleased` takes two of the three, in the order** (D158 U4; [operator.md,
-  down](operator.md#down)): the host's `provision.lock` first, without waiting, held for its whole
-  life, so a lock held by a run or a deploy makes it stop nothing; then the lease state lock,
+  down](operator.md#down)): the host's `provision.lock` first, without waiting, held until AWS has
+  answered, so a lock held by a run or a deploy makes it stop nothing; then the lease state lock,
   waited for, for one read of the lease state file, released before any call to AWS. It takes the
   host registry lock never, and holds no lock of this page's but `provision.lock` during its call
-  to AWS. **The last release's stop is asked under no lock of its own**: the driver's release
+  to AWS. Its line in [the release log](#the-release-log) is written after both are released.
+  **The last release's stop is asked under no lock of its own**: the driver's release
   reads the lease state file and the host registry for its hint with the lease state lock the CLI
   already holds and no other, and only starts the program ([driver.md, The last release's
   stop](driver.md#the-last-releases-stop)).
@@ -4495,6 +4526,8 @@ never waits for the other's lock.
 
 ### What nothing locks
 
+- **[The release log](#the-release-log)** (from v1.08): `release` writes it under the lease state lock,
+  and `down -Unleased` under none. Each line is one append write.
 - **Every host's push stamp.** Two `up`s at once on one host can both push and
   both write its stamp, last writer winning; each writes the same value
   ([operator.md Q20](operator.md#open-questions)). Commands on different hosts write different

@@ -3,7 +3,7 @@
 //!
 //! Every test works in a throwaway home and state folder under the temp folder. A failure message
 //! of the command can hold that folder's path, so a comparison that fails prints it as `<home>`.
-//! Each plant `ul1` to `ul11` (conformance/operator/plants/README.md) fails the tests its row names.
+//! Each plant `ul1` to `ul12` (conformance/operator/plants/README.md) fails the tests its row names.
 
 use std::io::Write;
 use std::path::{Path, PathBuf};

@@ -4346,8 +4346,8 @@ D158 U4 and U5; E1.05-T02-S01). It is what the lease CLI's last release asks for
 ([driver.md, The last release's stop](driver.md#the-last-releases-stop)), and a person MAY run it.
 RFC 2119 keywords, and the capitals are load-bearing. **It takes its locks as `retire` does, in
 [the order of the locks](state.md#the-order-of-the-locks)**:
-1. **It tries the host's `provision.lock` once and never waits for it, and holds it for its
-   life.** A lock held by a provisioning run or a deploy stops nothing: exit 0 with one line,
+1. **It tries the host's `provision.lock` once and never waits for it, and holds it until AWS has
+   answered.** A lock held by a provisioning run or a deploy stops nothing: exit 0 with one line,
    `agentspace: down -Unleased stopped nothing: a provisioning run or deploy for '<host name>' is
    running.` A lease made after the release is then placed by that run, never stopped under it.
 2. **It checks, with no lock, that the lease state file exists.** A missing one stops nothing and
@@ -4367,9 +4367,25 @@ RFC 2119 keywords, and the capitals are load-bearing. **It takes its locks as `r
 5. **It writes no alias and signs no certificate**, as `down -All` does not, and prints `Stopping
    <id>.` as `down` does, unless `-Quiet` says otherwise.
 
-**A stop not made prints its one line whatever `-Quiet` says**, since it is the only record of
-it, and exits 0. `-Unleased` with `-All`, without `-Host`, or on any other command is a usage
+**A stop not made prints its one line whatever `-Quiet` says**, since `-Quiet` MUST NOT hide why a
+host still runs, and exits 0. `-Unleased` with `-All`, without `-Host`, or on any other command is a usage
 error, exit 1 as every check of the command line ([Command line](#command-line), check 3b).
+
+**From v1.08 every `down -Unleased` past those checks adds one line to `release.log` as it ends**
+(D175 K14, E1.08-T02-S04, #0478), in the state folder it reads `leases.json` from, `<UTC time>
+host=<host name> <text>` ([state.md, The release log](state.md#the-release-log)):
+
+| How it ended | The text | Exit code |
+|---|---|---|
+| EC2 took the stop request, which does not say the host is stopped | `stop accepted` | 0 |
+| A live lease, or a held `provision.lock` | `stop not made reason=<why>`, the words of its line on stderr after `stopped nothing: `, without the final period | 0 |
+| Every other end: a host with no record, a host registry, a lease state file or a lock that cannot be read or taken, an expired AWS sign-in, a refusal by AWS | `stop failed reason=<message>`, the message on stderr on one line, without its `agentspace: ` prefix, each control character written `?` | 1 |
+
+- **The line MUST NOT change the command.** Its exit code, stdout and stderr are what they were before
+  v1.08, and a line that cannot be written is ignored. A missing state folder is not made for it, and
+  then no line is written.
+- **Plain `down`, `down -All` and a usage error of `-Unleased` write no line**, and neither does a run
+  with no `USERPROFILE` or no `SystemRoot`, which fails before it knows the state folder.
 
 **Stdout:** nothing. **Stderr:** that line, and with `-All` each host's `Host` line. **Exit
 codes:** 0 and 1.
