@@ -13,7 +13,8 @@
 # time, UTC and in whole seconds, within the run; `host=`; the words `start asked`; `program=`; `alias=`; `nested=`;
 # `above=`; one LF per line; no byte order mark. A field check names the field that is wrong and never quotes the
 # log's content. `above=` is judged as: not `-`, its first name the image file name of the process that started the
-# program (this test's own pwsh), at most 12 names, and no name holds a backslash, a slash or a colon. A case whose
+# program (this test's own pwsh, whose creation time the program can read, so never `?`), at most 12 names, and no
+# name holds a backslash, a slash or a colon; a later name MAY be `?`, which ends the list. A case whose
 # stand-in aws was never called FAILS and says so: it MUST NOT pass for lack of a call.
 #
 # Cases, with every plant each one fails under, `(plant <id>-<name>)` or `(plants <id>-<name>, <id>-<name>)`, or
@@ -43,8 +44,7 @@
 # make-plants.ps1 there; their table, with the results each one fails, is in docs/conformance.md, "v1.08-T02-S01's
 # cases and plants". A result is tagged with every plant that makes it fail and with no other, and
 # `scripts\plant-verdict.ps1` refuses a plant that a result tagged with it passes. st13-age is shown by a Rust test
-# alone: a conformance case would need a parent process of this machine's that is older than its child, and a case
-# MUST NOT start one.
+# alone, since no case can make Windows give one process ID to a second process.
 #   st1-proxy        The ProxyCommand's start is not logged.
 #   st2-up           The operator's `up` start (the shared start-and-wait step) is not logged.
 #   st3-provision    A provisioning run's step 5 start is not logged.

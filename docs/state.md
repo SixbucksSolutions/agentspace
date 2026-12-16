@@ -4116,9 +4116,8 @@ means a guard is running** (D56, D63). It is held as
 **`%USERPROFILE%\.agentspace\start.log` holds one line for every `ec2 start-instances` that a
 program of agentspace asks for** (D171 G3, D172 K12; from E1.08-T02-S01, #0473). It exists to name
 the program that started a host: before it, no log did, and a host found started with no lease
-could not be traced to the program that started it. **It is not the guard's log**, and "The guard's
-files" is not changed by it: the guard writes nothing here. RFC 2119 keywords, and the capitals are
-load-bearing, as in the rest of this page.
+could not be traced to the program that started it. The guard starts nothing, and writes nothing
+here. RFC 2119 keywords, and the capitals are load-bearing, as in the rest of this page.
 
 - **Its line's form is the guard's log's**, a UTC time in the form `YYYY-MM-DDTHH:MM:SSZ`
   ([lease-api.md, Times](lease-api.md#times)), one space, `host=<host name>`, then the event's
@@ -4147,14 +4146,21 @@ load-bearing, as in the rest of this page.
     and `no` otherwise ([operator.md, Environment variables](operator.md#environment-variables)).
   - **`above=` is the last field, so a name MAY hold a space.** It names the processes above the
     program, from the program's own parent upward, each by its image file name alone (`pwsh.exe`),
-    joined by `<` with no space, at most 12, or `-` when none was read. **No path, command line,
-    lease ID or alias is written.** A control character or a `<` in a name is written as `?`.
+    joined by `<` with no space, at most 12. **A `?` alone as the last name** is a parent that is
+    running and could not be shown to be the parent, and **`-`** is no parent read at all; both are
+    below. **No path, command line, lease ID or alias is written.** A control character or a `<` in a
+    name is written as `?` in its place.
 - **How far up the names go.** A parent is taken only when its creation time was read and is
   strictly before its child's, since Windows reuses a process ID, and a parent ID that now names a
   newer process is not the parent. The first process that is not taken ends the list, and so does
-  process ID 0. **A process whose creation time Windows will not give the user, such as a service's,
-  ends the list too**: a run started through WMI or Task Scheduler can read `above=-` or stop short,
-  and that is not a fault of the line. **Off Windows no names are read, and the field is `-`.**
+  process ID 0.
+  - **A parent that is running, and whose creation time this user may not read, is written as `?`,
+    the last name**: `above=?` when it is the first, and `above=pwsh.exe<?` after one. Its image name
+    MUST NOT be written, since it was not shown to be the parent. **`?` most often means a run that
+    WMI or Task Scheduler started**, whose parent is a service's process.
+  - **A parent that has exited, or whose process ID a younger process has now, is not written**: the
+    list ends at the name before it, and is `-` when there is none.
+  - **Off Windows no names are read, and the field is `-`.**
 - **Its bytes:** UTF-8 without a byte order mark, each line ending in one LF, no line holding a
   carriage return.
 - **Opened for append for each line, sharing read, write and delete**, as the guard's log is, so a
