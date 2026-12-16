@@ -8986,6 +8986,19 @@ approval putting #0453 In Progress.
   ready in this command, given to every program it starts from then on and never before. A nested
   `up` reads it only when `AGENTSPACE_NESTED` is set, and for that instance alone, in state
   `running`, makes no launch-time read and no wait. `AGENTSPACE_NO_START` and the state read stand.
+  - **Ruled as it was built** (2026-12-16; PR #293), changing the words above:
+    - **What a connection then costs:** one `ec2 describe-instances` with the host's `provision.lock`
+      free, two inside a full run, which holds it (step 1a, D138 O1), and no `ssm` call in either.
+    - **It is not given from then on without a break.** `sync` forgets the instance as soon as the
+      install's ssh has returned, whatever its exit code, since an install can start this boot's patch
+      run, which may reboot the host. It notes it again once its patch wait has ended, `patched` or
+      `failed`. So the read-back of the install's warnings waits as before.
+    - **It is forgotten too** before each start and wait, as each host's part of `sync -All` begins, and
+      before a stop.
+    - **An inherited value is removed from every program started while none is noted.**
+    - **The note is the calling thread's alone.** A program another thread starts is given none, and
+      waits as before.
+    - **The ProxyCommand reads it and MUST NOT note one.**
 
 **Who owns which document**, the later merge rebasing: S01, operator.md's ProxyCommand and "Starting a
 host and waiting for it", and README.md's and using-agentspace.md's words on what a connection starts;
