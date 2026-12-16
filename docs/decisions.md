@@ -9062,6 +9062,10 @@ are load-bearing. T02 still starts only when he says so.
 - **K15, what R15 judges (S03).** The first client's end and the supervisor's life are one result,
   judged in every run. A late second client SKIPs only its own end and the count's 2. A run that
   recorded no second client FAILs the count. D172 K11 stands whole.
+  - **What was hidden was the supervisor alone** (2026-12-16; PR #291, merged as 6155a54). Before the
+    change, a first client left running already FAILed R15, however late the second client was. A
+    supervisor that had died did not. On Windows, with the second client forced late on a build that
+    ends the supervisor too (sc3), 51e9ec0's R15 ran with no FAIL and the new one FAILs.
 - **Until S04 is installed, after a project's last release the keeper MUST read the host's status**, and
   bring an expired sign-in to Terry, since `release.log` does not say how the stop ended.
 
