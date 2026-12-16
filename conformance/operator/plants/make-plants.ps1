@@ -1,7 +1,8 @@
 #Requires -Version 7
 # Rebuilds the plants of E1.0-T04-S01 (#0306; D128) that E1.0-T05-S01 (#0308) kept: R1, R1b, R3, R6 and R7
 # for the box that ends, and S1 to S9 for scripts\retire-v10-box-record.ps1; and sl1 to sl11, the plants of
-# E1.08-T01-S01 (#0468; D171, D172) for the start of a host without a live lease
+# E1.08-T01-S01 (#0468; D171, D172) for the start of a host without a live lease; and st1 to st16, the
+# plants of E1.08-T02-S01 (#0473; D171 G3, D172 K12) for start.log
 # (conformance/operator/plants/README.md, which names the plants #0308 retired and why). Process tool, not
 # product (D28). A plant is a test asset and MUST NOT be applied to a build that ships, nor to a worktree.
 #
@@ -27,7 +28,8 @@ param(
   [string]$Ref = 'HEAD',
   [switch]$FromWorktree,
   [string[]]$Plants = @('R1', 'R1b', 'R3', 'R6', 'R7', 'S1', 'S2', 'S2b', 'S3', 'S4', 'S5', 'S6', 'S7', 'S8', 'S9',
-    'sl1', 'sl2', 'sl3', 'sl4', 'sl5', 'sl6', 'sl7', 'sl8', 'sl9', 'sl10', 'sl11')
+    'sl1', 'sl2', 'sl3', 'sl4', 'sl5', 'sl6', 'sl7', 'sl8', 'sl9', 'sl10', 'sl11',
+    'st1', 'st2', 'st3', 'st4', 'st5', 'st6', 'st7', 'st8', 'st9', 'st10', 'st11', 'st12', 'st13', 'st14', 'st15', 'st16')
 )
 $ErrorActionPreference = 'Stop'
 $repo = (Resolve-Path (Join-Path $PSScriptRoot '..\..\..')).Path
@@ -37,6 +39,10 @@ $script = 'scripts/retire-v10-box-record.ps1'
 $gate = 'crates/agentspace-ssh-proxy/src/gate.rs'
 $wait = 'crates/agentspace-box/src/wait.rs'
 $proxy = 'crates/agentspace-ssh-proxy/src/lib.rs'
+$provision = 'crates/agentspace-sync/src/provision.rs'
+$logged = 'crates/agentspace-sync/src/logged_start.rs'
+$startlog = 'crates/agentspace-hosts/src/startlog.rs'
+$ancestors = 'crates/agentspace-hosts/src/ancestors.rs'
 
 # Each plant: the file, the exact text (line feeds only) and its replacement.
 $defs = [ordered]@{
@@ -79,6 +85,36 @@ $defs = [ordered]@{
   sl10 = @{ File = $gate; Old = "lease.project == self.key.project`n                && lease.platform"; New = "lease.platform" }
   # sl11: AGENTSPACE_NO_START is ignored entirely: the gate's first step is gone.
   sl11 = @{ File = $gate; Old = "        if self.no_start {`n            return Err(refusal(START_NOT_ALLOWED));`n        }`n"; New = "" }
+  # st1 to st16: start.log (E1.08-T02-S01, #0473; D171 G3, D172 K12), each tagged in test-start-log.ps1 but st13
+  # and st16, which a Rust test alone shows. Several leave a name that is never used, which the build warns of and
+  # does not refuse.
+  # st1 to st6: one start each is not logged, the gate being the one that only allows.
+  st1  = @{ File = $proxy; Old = "    let gate = LoggedStart::new(`n        ctx,`n        &host.key(),`n        StartProgram::SshProxy,`n        host::alias_kind(alias),`n        &gate,`n    );`n"; New = "" }
+  st2  = @{ File = 'crates/agentspace-operator/src/commands.rs'; Old = "&agentspace_sync::LoggedStart::operator(parts.ctx, &host.key)"; New = "&agentspace_box::AlwaysStart" }
+  st3  = @{ File = $provision; Old = "        &instance_id,`n        &alias,`n        platform,`n        &crate::LoggedStart::operator(ctx, key),`n"; New = "        &instance_id,`n        &alias,`n        platform,`n        &agentspace_box::AlwaysStart,`n" }
+  st4  = @{ File = $provision; Old = "        &record.stack,`n        &alias,`n        platform,`n        &crate::LoggedStart::operator(ctx, key),`n"; New = "        &record.stack,`n        &alias,`n        platform,`n        &agentspace_box::AlwaysStart,`n" }
+  st5  = @{ File = 'crates/agentspace-sync/src/syncing.rs'; Old = "&crate::LoggedStart::operator(ctx, &plan.key)"; New = "&agentspace_box::AlwaysStart" }
+  st6  = @{ File = 'crates/agentspace-sync/src/bootstrap.rs'; Old = "&crate::LoggedStart::operator(ctx, &plan.key)"; New = "&agentspace_box::AlwaysStart" }
+  # st7: the line is written before the inner gate is asked, so a start it refuses leaves one.
+  st7  = @{ File = $logged; Old = "        self.inner.before_start(instance_id)?;`n        log_start(&self.ctx.home, &self.start);`n        Ok(())`n"; New = "        log_start(&self.ctx.home, &self.start);`n        self.inner.before_start(instance_id)`n" }
+  # st8: a line that cannot be written ends the program.
+  st8  = @{ File = $startlog; Old = "            std::thread::sleep(RETRY_EVERY);`n        }`n    }`n}`n"; New = "            std::thread::sleep(RETRY_EVERY);`n        }`n    }`n    panic!(`"The start's line could not be written`");`n}`n" }
+  # st9: a lease's alias is logged as a host's.
+  st9  = @{ File = 'crates/agentspace-ssh-proxy/src/host.rs'; Old = "        StartAlias::Lease`n"; New = "        StartAlias::Host`n" }
+  # st10: nested= is always no.
+  st10 = @{ File = $logged; Old = "nested: ctx.nested,"; New = "nested: false," }
+  # st11: the ProxyCommand's line names the operator.
+  st11 = @{ File = $proxy; Old = "        StartProgram::SshProxy,`n"; New = "        StartProgram::Operator,`n" }
+  # st12: the log is in the folder AGENTSPACE_STATE_DIR names.
+  st12 = @{ File = $startlog; Old = "    let path = start_log_path(home);`n"; New = "    let path = std::env::var_os(`"AGENTSPACE_STATE_DIR`").map_or_else(`n        || start_log_path(home),`n        |dir| std::path::Path::new(&dir).join(`"start.log`"),`n    );`n" }
+  # st13: a parent is taken whatever its creation time.
+  st13 = @{ File = $ancestors; Old = "Created::At(at) if at < child_at => {"; New = "Created::At(at) => {" }
+  # st14: above= is always -.
+  st14 = @{ File = $startlog; Old = "crate::process_table::names_above_this_process()"; New = "crate::ancestors::NO_NAMES.to_string()" }
+  # st15: a wait for `stopped` is taken for a start, and leaves a line of its own.
+  st15 = @{ File = $logged; Old = "        self.inner.before_wait(instance_id)`n"; New = "        log_start(&self.ctx.home, &self.start);`n        self.inner.before_wait(instance_id)`n" }
+  # st16: a running parent whose creation time cannot be read ends the names with no ?.
+  st16 = @{ File = $ancestors; Old = "                    names.push(NOT_READABLE.to_string());`n"; New = "" }
 }
 # S1 to S9 plant the script of D128's one write to Terry's real files, whose text is the implementer's:
 # the edits are in script-plants.psd1 beside this script, written from the committed script.

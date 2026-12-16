@@ -1,0 +1,13 @@
+diff --git a/crates/agentspace-hosts/src/ancestors.rs b/crates/agentspace-hosts/src/ancestors.rs
+index 4b5d900..801672c 100644
+--- a/crates/agentspace-hosts/src/ancestors.rs
++++ b/crates/agentspace-hosts/src/ancestors.rs
+@@ -57,7 +57,7 @@ pub(crate) fn names_above(own: u32, table: &[Process], created: &dyn Fn(u32) ->
+                 break;
+             };
+             match created(parent.id) {
+-                Created::At(at) if at < child_at => {
++                Created::At(at) => {
+                     names.push(shown(&parent.name));
+                     child = parent;
+                     child_at = at;

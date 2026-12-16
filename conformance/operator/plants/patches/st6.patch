@@ -1,0 +1,13 @@
+diff --git a/crates/agentspace-sync/src/bootstrap.rs b/crates/agentspace-sync/src/bootstrap.rs
+index 83eafaf..7e73159 100644
+--- a/crates/agentspace-sync/src/bootstrap.rs
++++ b/crates/agentspace-sync/src/bootstrap.rs
+@@ -104,7 +104,7 @@ pub(crate) fn run_key(
+         &plan.host.stack,
+         &plan.alias,
+         platform,
+-        &crate::LoggedStart::operator(ctx, &plan.key),
++        &agentspace_box::AlwaysStart,
+     )?;
+ 
+     // Step 2: the CA check, then the host's key, certificate and alias.

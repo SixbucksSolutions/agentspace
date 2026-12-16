@@ -4141,7 +4141,7 @@ here. RFC 2119 keywords, and the capitals are load-bearing, as in the rest of th
   - **`alias=` is the kind of the alias the connection came through**, never the alias: `host` for
     an `agentspace-host.` alias, `lease` for any other alias the ProxyCommand was given (a lease's
     own alias, and a project's stable alias, which the ProxyCommand is given as its lease's), and `-`
-    for the operator, always, since it is given none.
+    for the operator, always: the alias `up -Alias` names is the token push's, not the start's.
   - **`nested=` is `yes` when `AGENTSPACE_NESTED` was set and not empty** as the program started,
     and `no` otherwise ([operator.md, Environment variables](operator.md#environment-variables)).
   - **`above=` is the last field, so a name MAY hold a space.** It names the processes above the
@@ -4159,7 +4159,8 @@ here. RFC 2119 keywords, and the capitals are load-bearing, as in the rest of th
     MUST NOT be written, since it was not shown to be the parent. **`?` most often means a run that
     WMI or Task Scheduler started**, whose parent is a service's process.
   - **A parent that has exited, or whose process ID a younger process has now, is not written**: the
-    list ends at the name before it, and is `-` when there is none.
+    list ends at the name before it, and is `-` when there is none. The field is `-` as well when the
+    running processes, or the program's own creation time, cannot be read.
   - **Off Windows no names are read, and the field is `-`.**
 - **Its bytes:** UTF-8 without a byte order mark, each line ending in one LF, no line holding a
   carriage return.
@@ -4169,13 +4170,14 @@ here. RFC 2119 keywords, and the capitals are load-bearing, as in the rest of th
 - **It is created when the first line is written**, if it is missing, after the folder
   ([The home folder](#the-home-folder)). **A line that cannot be written is tried up to 5 times,
   50 ms apart, and then dropped, in silence**: no message, no change to the exit code, and the
-  start goes on. A folder at the file's path is such a case.
+  start goes on, about 200 ms later. A folder at the file's path is such a case.
 - **`USERPROFILE` moves it, and `AGENTSPACE_STATE_DIR` does not** (D172 K12), as with the guard's
   log ([What moves which files](#what-moves-which-files)).
 - **Written by** the ProxyCommand when it starts a stopped host, and by `agentspace-operator` in
   `up`, `sync`, `bootstrap` and a provisioning run, whether a person's or the driver's: step 5's
   start, a quick start's start ([operator.md, The quick start](operator.md#the-quick-start)), and
-  the start of `sync` and `bootstrap`. **Read by people**: no program of agentspace reads it, not
+  the start of `sync` and `bootstrap`. **A quick start that fails after its start leaves its line, and
+  the full run after it leaves another if it finds the host stopped.** **Read by people**: no program of agentspace reads it, not
   the keeper, the guard or `status -All`.
 - **Never rotated or removed by agentspace**, and a person MAY delete or move it between starts. It
   grows by one line for each start.

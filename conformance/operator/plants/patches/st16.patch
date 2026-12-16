@@ -1,0 +1,12 @@
+diff --git a/crates/agentspace-hosts/src/ancestors.rs b/crates/agentspace-hosts/src/ancestors.rs
+index 4b5d900..7d80b0a 100644
+--- a/crates/agentspace-hosts/src/ancestors.rs
++++ b/crates/agentspace-hosts/src/ancestors.rs
+@@ -63,7 +63,6 @@ pub(crate) fn names_above(own: u32, table: &[Process], created: &dyn Fn(u32) ->
+                     child_at = at;
+                 }
+                 Created::NotReadable => {
+-                    names.push(NOT_READABLE.to_string());
+                     break;
+                 }
+                 Created::At(_) | Created::Ended => break,

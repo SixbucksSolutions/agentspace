@@ -1,0 +1,15 @@
+diff --git a/crates/agentspace-sync/src/logged_start.rs b/crates/agentspace-sync/src/logged_start.rs
+index 1049c03..1c36fd0 100644
+--- a/crates/agentspace-sync/src/logged_start.rs
++++ b/crates/agentspace-sync/src/logged_start.rs
+@@ -62,9 +62,8 @@ impl StartGate for LoggedStart<'_> {
+ 
+     /// The inner gate's answer, and the line once it allows the start.
+     fn before_start(&self, instance_id: &str) -> Result<(), Failure> {
+-        self.inner.before_start(instance_id)?;
+         log_start(&self.ctx.home, &self.start);
+-        Ok(())
++        self.inner.before_start(instance_id)
+     }
+ }
+ 

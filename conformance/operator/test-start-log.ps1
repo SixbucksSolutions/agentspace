@@ -23,14 +23,14 @@
 #      host alias (alias=host) and through the lease's own alias (alias=lease, neither that alias, the host alias
 #      nor the lease's ID anywhere in the file); with AGENTSPACE_NESTED set and not empty (nested=yes) and set and
 #      empty (nested=no); a stopping host, whose one line comes after the wait; and a host on linux/amd64, whose
-#      `host=` carries the platform (st1, st9, st10, st11, st12, st14).
+#      `host=` carries the platform (st1, st9, st10, st11, st12, st14, st15).
 #   2. The ProxyCommand starts nothing, so it writes no line and makes no start.log: a running host with no lease, no
 #      live lease, AGENTSPACE_NO_START set, a lease state file that is not valid, and a lease released while the
-#      wait for `stopped` runs (st7).
+#      wait for `stopped` runs (st7, st15).
 #   3. `agentspace-operator up -Host` starts a stopped host: one line, program=agentspace-operator, alias=-, with
 #      AGENTSPACE_NESTED set and not (nested=yes and no), a stopping host, a host on linux/amd64, a `start-instances`
 #      that fails (the line is there), and AGENTSPACE_STATE_DIR set to another folder (the line is in the home's
-#      `.agentspace` and none is in the state folder) (st2, st10, st12, st14).
+#      `.agentspace` and none is in the state folder) (st2, st10, st12, st14, st15).
 #   4. `up` starts nothing, so it writes no line: a running host, and a stopped host whose provision.lock is held
 #      (no plant: no planned plant touches either).
 #   5. A provisioning run on a stopped host, step 5's start (st3); a quick start, made by a second run of the same
@@ -40,11 +40,12 @@
 #   6. start.log is a folder: the start still succeeds, through the ProxyCommand and through `up`, with the same exit
 #      code and streams as the same run with no such folder, and the folder is still a folder and empty (st8).
 #
-# The plants are one edit under crates\ each, conformance\operator\plants\patches\st1.patch to st14.patch, made by
+# The plants are one edit under crates\ each, conformance\operator\plants\patches\st1.patch to st16.patch, made by
 # make-plants.ps1 there; their table, with the results each one fails, is in docs/conformance.md, "v1.08-T02-S01's
 # cases and plants". A result is tagged with every plant that makes it fail and with no other, and
-# `scripts\plant-verdict.ps1` refuses a plant that a result tagged with it passes. st13-age is shown by a Rust test
-# alone, since no case can make Windows give one process ID to a second process.
+# `scripts\plant-verdict.ps1` refuses a plant that a result tagged with it passes. st13-age and st16-no-mark are shown
+# by Rust tests alone: no case can make Windows give one process ID to a second process, or be started by a process
+# whose creation time it may not read.
 #   st1-proxy        The ProxyCommand's start is not logged.
 #   st2-up           The operator's `up` start (the shared start-and-wait step) is not logged.
 #   st3-provision    A provisioning run's step 5 start is not logged.
@@ -59,6 +60,8 @@
 #   st12-state-dir   The log is written into AGENTSPACE_STATE_DIR.
 #   st13-age         A parent process is taken whatever its creation time (Rust test only).
 #   st14-above       `above=` is always `-`.
+#   st15-wait        The wait for `stopped` is taken for a start, and leaves a line of its own.
+#   st16-no-mark     A running parent whose creation time cannot be read ends the names with no `?` (Rust test only).
 #
 # SAFETY. The harness points USERPROFILE, HOME, LOCALAPPDATA and APPDATA into the throwaway home and removes every
 # AWS credential. Before any program that can reach AWS starts, the check confirms under the same environment that
@@ -380,7 +383,7 @@ Invoke-HostFile -FileName 'test-start-log.ps1' -Body {
     Reset-StCase 'stopped'
     Write-StLeases (Get-StLeasesPath) @(New-StLive)
   }
-  Test-StCase -Name "${sec}: A stopping host reached through the ProxyCommand for a live lease gets its one line, after the wait for it to stop (plants st1-proxy, st11-program, st12-state-dir, st14-above)" -Program Proxy -Arguments $proxyArg -Want $proxyLine -Setup {
+  Test-StCase -Name "${sec}: A stopping host reached through the ProxyCommand for a live lease gets its one line, after the wait for it to stop (plants st1-proxy, st11-program, st12-state-dir, st14-above, st15-wait)" -Program Proxy -Arguments $proxyArg -Want $proxyLine -Setup {
     Reset-StCase 'stopping'
     Write-StLeases (Get-StLeasesPath) @(New-StLive)
   } -Extra {
@@ -399,7 +402,7 @@ Invoke-HostFile -FileName 'test-start-log.ps1' -Body {
   Test-StCase -Name "${sec}: A stopped host with no live lease is refused by the start gate, so no line is written and no start.log is made (plant st7-before-gate)" -Program Proxy -Arguments $proxyArg -Want (& $noLineProxy 1) -Setup {
     Reset-StCase 'stopped'
   }
-  Test-StCase -Name "${sec}: A stopping host with no live lease is refused before the wait, so no line is written and no start.log is made (plant st7-before-gate)" -Program Proxy -Arguments $proxyArg -Want (& $noLineProxy 1) -Setup {
+  Test-StCase -Name "${sec}: A stopping host with no live lease is refused before the wait, so no line is written and no start.log is made (plant st15-wait)" -Program Proxy -Arguments $proxyArg -Want (& $noLineProxy 1) -Setup {
     Reset-StCase 'stopping'
   }
   Test-StCase -Name "${sec}: AGENTSPACE_NO_START set refuses a stopped host that has a live lease, so no line is written and no start.log is made (plant st7-before-gate)" -Program Proxy -Arguments $proxyArg -Want (& $noLineProxy 1) -Environment @{ AGENTSPACE_NO_START = '1' } -Setup {
@@ -410,7 +413,7 @@ Invoke-HostFile -FileName 'test-start-log.ps1' -Body {
     Reset-StCase 'stopped'
     Write-StLeasesText '{ this is not a lease state file'
   }
-  Test-StCase -Name "${sec}: A lease released while the wait for a stopping host runs refuses the start after the wait, so no line is written and no start.log is made (plant st7-before-gate)" -Program Proxy -Arguments $proxyArg -Want (& $noLineProxy 1) -Setup {
+  Test-StCase -Name "${sec}: A lease released while the wait for a stopping host runs refuses the start after the wait, so no line is written and no start.log is made (plants st7-before-gate, st15-wait)" -Program Proxy -Arguments $proxyArg -Want (& $noLineProxy 1) -Setup {
     Reset-StCase 'stopping' -Extra @{ 'ec2 wait' = @(New-StSwapStep) }
     Write-StLeases (Get-StLeasesPath) @(New-StLive)
     Write-StLeases (Get-StSwapPath) @(New-StReleased)
@@ -426,7 +429,7 @@ Invoke-HostFile -FileName 'test-start-log.ps1' -Body {
   Test-StCase -Name "${sec}: agentspace-operator up -Host with AGENTSPACE_NESTED set starts a stopped host: nested=yes (plants st2-up, st10-nested, st12-state-dir, st14-above)" -Program Operator -Arguments $upArg -Want (Merge-Scenario $upLine @{ Nested = 'yes' }) -Environment @{ AGENTSPACE_NESTED = '1' } -Setup {
     Reset-StCase 'stopped'
   }
-  Test-StCase -Name "${sec}: agentspace-operator up -Host of a stopping host gets its one line, after the wait (plants st2-up, st12-state-dir, st14-above)" -Program Operator -Arguments $upArg -Want $upLine -Setup {
+  Test-StCase -Name "${sec}: agentspace-operator up -Host of a stopping host gets its one line, after the wait (plants st2-up, st12-state-dir, st14-above, st15-wait)" -Program Operator -Arguments $upArg -Want $upLine -Setup {
     Reset-StCase 'stopping'
   } -Extra {
     param($Facts)

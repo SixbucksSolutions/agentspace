@@ -207,37 +207,39 @@ are in [conformance.md](../../../docs/conformance.md), "v1.08-T01-S01's cases an
 
 These are the plants of `conformance/operator/test-start-log.ps1` (E1.08-T02-S01, #0473; D171 G3, D172
 K12): every `ec2 start-instances` a program asks for is logged to `start.log` first. Their tags,
-`st1-proxy` to `st14-above`, the results each one MUST fail and the Rust tests that catch it are in
-[conformance.md](../../../docs/conformance.md), "v1.08-T02-S01's cases and plants". **Their patches are
-written after the story's code is, against its own commit**, so the table says what each edit does and
-names no file yet.
+`st1-proxy` to `st16-no-mark`, the results each one MUST fail and the Rust tests that catch it are in
+[conformance.md](../../../docs/conformance.md), "v1.08-T02-S01's cases and plants". Their patches
+are written against the story's own commit.
 
 - **Each is one fault in one place under `crates/`**, so its patch is applied with a plain `git apply`.
-  The programs under test are `agentspace-ssh-proxy` for `st1`, `st9` and `st11`, and
-  `agentspace-operator`, which carries `agentspace-sync`, for the rest.
+  `st1`, `st9` and `st11` change `agentspace-ssh-proxy` alone and `st2` to `st6` `agentspace-operator`
+  alone; the rest change both programs.
 - **Every result is tagged with every plant it fails under**, so a planted run of that file MUST show no
   untagged `FAIL`, and these plants have no collateral list. `st12` and `st14` fail every result that
   expects a line, and each such result carries both.
-- **`st13` has no result in the file.** A case would need a parent process older than its child that
-  this machine did not start, and a case MUST NOT start one; a Rust test of the walk over a given table
-  of processes shows it.
+- **`st13` and `st16` have no result in the file**, since no case can make Windows give one process ID to
+  a second process, or be started by a process whose creation time it may not read. Rust tests of the
+  walk over a given table of processes show both.
+- **`st14` is caught by no Rust test off Windows**, where `above=` is always `-`.
 
-| Plant | The fault |
-|---|---|
-| st1-proxy | The ProxyCommand's start is not logged |
-| st2-up | The operator's `up` start, the shared start-and-wait step, is not logged |
-| st3-provision | A provisioning run's step 5 start is not logged |
-| st4-quick | A quick start's start is not logged |
-| st5-sync | `sync`'s start is not logged |
-| st6-bootstrap | `bootstrap`'s start is not logged |
-| st7-before-gate | The line is written before the start gate is asked, so a refusal writes one |
-| st8-fails-start | A line that cannot be written fails the start |
-| st9-alias | A lease's alias is logged as `host` |
-| st10-nested | `nested=` is always `no` |
-| st11-program | The ProxyCommand's line names `agentspace-operator` |
-| st12-state-dir | The log is written into `AGENTSPACE_STATE_DIR` |
-| st13-age | A parent process is taken whatever its creation time (a Rust test alone) |
-| st14-above | `above=` is always `-` |
+| Plant | File | The fault |
+|---|---|---|
+| st1-proxy | `agentspace-ssh-proxy/src/lib.rs` | The ProxyCommand's start is not logged |
+| st2-up | `agentspace-operator/src/commands.rs` | The operator's `up` start is not logged |
+| st3-provision | `agentspace-sync/src/provision.rs` | A provisioning run's step 5 start is not logged |
+| st4-quick | `agentspace-sync/src/provision.rs` | A quick start's start is not logged |
+| st5-sync | `agentspace-sync/src/syncing.rs` | `sync`'s start is not logged |
+| st6-bootstrap | `agentspace-sync/src/bootstrap.rs` | `bootstrap`'s start is not logged |
+| st7-before-gate | `agentspace-sync/src/logged_start.rs` | The line is written before the start gate is asked, so a refusal writes one |
+| st8-fails-start | `agentspace-hosts/src/startlog.rs` | A line that cannot be written fails the start |
+| st9-alias | `agentspace-ssh-proxy/src/host.rs` | A lease's alias is logged as `host` |
+| st10-nested | `agentspace-sync/src/logged_start.rs` | `nested=` is always `no` |
+| st11-program | `agentspace-ssh-proxy/src/lib.rs` | The ProxyCommand's line names `agentspace-operator` |
+| st12-state-dir | `agentspace-hosts/src/startlog.rs` | The log is written into `AGENTSPACE_STATE_DIR` |
+| st13-age | `agentspace-hosts/src/ancestors.rs` | A parent process is taken whatever its creation time (a Rust test alone) |
+| st14-above | `agentspace-hosts/src/startlog.rs` | `above=` is always `-` |
+| st15-wait | `agentspace-sync/src/logged_start.rs` | The wait for `stopped` is taken for a start, and leaves a line of its own |
+| st16-no-mark | `agentspace-hosts/src/ancestors.rs` | A running parent whose creation time cannot be read ends the names with no `?` (a Rust test alone) |
 
 ## Retired by #0308
 

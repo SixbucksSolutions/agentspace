@@ -1,0 +1,13 @@
+diff --git a/crates/agentspace-ssh-proxy/src/lib.rs b/crates/agentspace-ssh-proxy/src/lib.rs
+index 589a600..dc7ec25 100644
+--- a/crates/agentspace-ssh-proxy/src/lib.rs
++++ b/crates/agentspace-ssh-proxy/src/lib.rs
+@@ -316,7 +316,7 @@ fn up_over(
+     let gate = LoggedStart::new(
+         ctx,
+         &host.key(),
+-        StartProgram::SshProxy,
++        StartProgram::Operator,
+         host::alias_kind(alias),
+         &gate,
+     );
