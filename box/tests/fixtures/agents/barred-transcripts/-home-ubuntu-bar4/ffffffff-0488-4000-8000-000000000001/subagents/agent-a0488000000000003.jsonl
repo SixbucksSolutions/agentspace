@@ -1,0 +1,2 @@
+{"type":"assistant","isSidechain":true,"agentId":"a0488000000000003","sessionId":"ffffffff-0488-4000-8000-000000000001","timestamp":"2026-12-17T09:00:09.000Z","cwd":"/home/ubuntu/bar4","message":{"role":"assistant","content":"x"}}
+{"type":"assistant","isSidechain":true,"agentId":"a0488000000000003","sessionId":"ffffffff-0488-4000-8000-000000000001","timestamp":"2026-12-17T09:00:12.000Z","cwd":"/home/ubuntu/bar4","message":{"role":"assistant","content":"x"}}

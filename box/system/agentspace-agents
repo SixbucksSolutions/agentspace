@@ -5,11 +5,16 @@ Usage: agentspace-agents <record.jsonl> <transcripts folder> [--from <ISO 8601>]
 
 It reads the record that agentspace-sample writes (its format is pinned on card #0069) the way
 agentspace-footprint does, joins each recorded session to its Claude Code transcript, and reads
-from the transcript when each of the session's subagents ran. A session's tool calls are then
-divided by its working agents: its subagents running at that moment plus its main agent. It
-prints Markdown, or with --json one JSON object holding the same numbers. Decision D33. Python 3,
-standard library only, so it runs on the box and on the laptop alike. Exit 0, or 2 with a message
-on stderr for a missing file or folder, a record with no valid start line, or bad arguments.
+from the transcript when each of the session's subagents ran. A session joins the transcript its
+lines name ("transcript_id", from agentspace-sample 3 on). Only a session whose lines name none
+that is in the folder is matched by working directory and time, and never to a transcript that
+another session live at the same time names. A session's tool calls are then divided by
+its working agents: its subagents running at that moment plus its main agent. After a session ends
+no agent of it is working, so every session figure comes from its live lines alone, and the notes
+count the ended lines ("ended": true) left out. It prints Markdown, or with --json one JSON object
+holding the same numbers. Decisions D33 and D177 (M8). Python 3, standard library only, so it runs
+on the box and on the laptop alike. Exit 0, or 2 with a message on stderr for a missing file or
+folder, a record with no valid start line, or bad arguments.
 """
 
 import argparse
@@ -367,15 +372,125 @@ def _worktree(cwd):
     return (root + WORKTREES + name) if name else None
 
 
+def rank_named(ids):
+    """The file names a session's lines name, from the one each line names, in line order.
+
+    The one most lines name comes first, and on an equal count the one named latest.
+    """
+    counts = {}
+    latest = {}
+    for index, transcript_id in enumerate(ids):
+        name = transcript_id + ".jsonl"
+        counts[name] = counts.get(name, 0) + 1
+        latest[name] = index
+    return sorted(counts, key=lambda name: (counts[name], latest[name]), reverse=True)
+
+
+def _file_name(name):
+    """A transcript's file name: its name in read_spans()'s first value, without any folder."""
+    return name.rsplit("/", 1)[-1]
+
+
+def _in_folder(named, transcripts):
+    """Split rank_named()'s list at its first file name that is in transcripts.
+
+    Returns (own, missing, others): the transcripts with that file name, more than one when their
+    folders differ; the file names ranked above it, none of them there; and those ranked below it.
+    When none is there, own and others are empty and missing is the whole list.
+    """
+    for place, file_name in enumerate(named):
+        own = [name for name in transcripts if _file_name(name) == file_name]
+        if own:
+            return own, named[:place], named[place + 1:]
+    return [], named, []
+
+
+def _overlap(session, info):
+    """The seconds a transcript's [first, last] overlaps the session's; negative when apart."""
+    return (min(info["last"], session["last"])
+            - max(info["first"], session["first"])).total_seconds()
+
+
+def _candidates(session, transcripts, names):
+    """The names that could be the session's by cwd and time, each (name, overlap, roots, trees)."""
+    roots = {_checkout(c) for c in session["cwds"] if is_str(c) and c}
+    trees = {_worktree(c) for c in session["cwds"] if is_str(c) and c} - {None}
+    candidates = []
+    for name in names:
+        info = transcripts[name]
+        overlap = _overlap(session, info)
+        if overlap < 1:
+            continue
+        theirs = {_checkout(c) for c in info["cwd_set"]}
+        matching = len(roots & theirs)
+        if theirs and not matching:
+            continue
+        shared = len(trees & ({_worktree(c) for c in info["cwd_set"]} - {None}))
+        candidates.append((name, overlap, matching, shared))
+    return candidates
+
+
+def _choose(session, candidates, ties):
+    """The best candidate's name by join()'s rules; a tie within 1 second is added to ties."""
+    best = max(c[3] for c in candidates)
+    candidates = [c for c in candidates if c[3] == best]
+    most = max(c[1] for c in candidates)
+    tied = [c for c in candidates if most - c[1] <= 1]
+    tied.sort(key=lambda c: (-c[2], -c[1], c[0]))
+    pick = tied[0]
+    if len(tied) > 1:
+        runner = tied[1]
+        if pick[2] != runner[2]:
+            by = "roots"
+        elif pick[1] != runner[1]:
+            by = "overlap"
+        else:
+            by = "name"
+        ties.append({
+            "session": session["session"],
+            "transcript": pick[0],
+            "tied_with": [c[0] for c in tied[1:]],
+            "decided_by": by,
+        })
+    return pick[0]
+
+
+def _together(session, other):
+    """Whether two sessions' [first, last] live samples share at least one instant."""
+    return session["first"] <= other["last"] and other["first"] <= session["last"]
+
+
 def join(record_sessions, transcripts):
     """Pick each record session's main transcript.
 
     Contract: record_sessions is a list of {"session": id, "cwd": its first cwd (str or None),
-    "cwds": the set of its cwds, "first": aware datetime, "last": aware datetime} (its first and
-    last kept sample); transcripts is read_spans()'s first value. Returns (joined, ties):
-    joined = {session id: transcript name or None}, and ties = [{"session", "transcript",
-    "tied_with": [names], "decided_by": "roots", "overlap" or "name"}, ...], one for each session
-    whose pick a tie within 1 second decided. A transcript MAY be joined to more than one session.
+    "cwds": the set of its cwds, "first": aware datetime, "last": aware datetime (its first and
+    last kept sample), "named": rank_named() of its lines}, all from its live lines alone;
+    transcripts is read_spans()'s first value. Returns (joined, ties, notes):
+    joined = {session id: transcript name}, without the sessions joined to none; ties =
+    [{"session", "transcript", "tied_with": [names], "decided_by": "roots", "overlap" or "name"},
+    ...], one for each session whose pick a tie within 1 second decided; and notes = {
+        "none": [session id, ...]: sessions whose lines name none, so guessed,
+        "missing": [{"session", "missing": [file names], "transcript": name or None}, ...]: sessions
+            whose lines name some that are not in transcripts, ranked above the one joined by name;
+            None when none of those they name is there, so guessed,
+        "several": [{"session", "transcript", "others": [file names]}, ...]: sessions joined by
+            name whose lines name others too, all ranked below it,
+        "barred": [{"session", "transcripts": [names, sorted]}, ...]: sessions joined to none
+            because every candidate was barred,
+        "shared": [{"transcript", "sessions": [session ids]}, ...]: transcripts joined by name to
+            sessions live at the same time,
+    }. File names go by rank_named(). A transcript MAY be joined to more than one session.
+
+    By name: a session joins the first transcript in rank_named()'s order that is there, whatever
+    its cwds and times. When more than one transcript has that file name, the rules below choose
+    among those alone, and when none of them is a candidate, the greatest overlap does, then the
+    smaller name.
+
+    A guess: a session whose lines name none that is there is matched by the rules below. A
+    candidate is barred from it when another session live at the same time, so one whose [first,
+    last] shares an instant with its own, names that file name on any line, whether it joined it or
+    not: the transcript is that session's. A file name in two folders bars both.
 
     A transcript is a candidate when its [first, last] overlaps the session's by at least 1
     second, and some checkout root of the session's cwds equals one of the transcript's; a
@@ -389,47 +504,43 @@ def join(record_sessions, transcripts):
     """
     joined = {}
     ties = []
+    notes = {"none": [], "missing": [], "several": [], "barred": [], "shared": []}
+    holders = {}  # transcript name: the sessions that joined it by name
     for session in record_sessions:
-        roots = {_checkout(c) for c in session["cwds"] if is_str(c) and c}
-        trees = {_worktree(c) for c in session["cwds"] if is_str(c) and c} - {None}
-        candidates = []
-        for name in sorted(transcripts):
-            info = transcripts[name]
-            overlap = (min(info["last"], session["last"])
-                       - max(info["first"], session["first"])).total_seconds()
-            if overlap < 1:
-                continue
-            theirs = {_checkout(c) for c in info["cwd_set"]}
-            matching = len(roots & theirs)
-            if theirs and not matching:
-                continue
-            shared = len(trees & ({_worktree(c) for c in info["cwd_set"]} - {None}))
-            candidates.append((name, overlap, matching, shared))
-        if not candidates:
-            joined[session["session"]] = None
-            continue
-        best = max(c[3] for c in candidates)
-        candidates = [c for c in candidates if c[3] == best]
-        most = max(c[1] for c in candidates)
-        tied = [c for c in candidates if most - c[1] <= 1]
-        tied.sort(key=lambda c: (-c[2], -c[1], c[0]))
-        pick = tied[0]
-        joined[session["session"]] = pick[0]
-        if len(tied) > 1:
-            runner = tied[1]
-            if pick[2] != runner[2]:
-                by = "roots"
-            elif pick[1] != runner[1]:
-                by = "overlap"
-            else:
-                by = "name"
-            ties.append({
-                "session": session["session"],
-                "transcript": pick[0],
-                "tied_with": [c[0] for c in tied[1:]],
-                "decided_by": by,
-            })
-    return joined, ties
+        sid = session["session"]
+        own, missing, others = _in_folder(session["named"], transcripts)
+        if own:
+            joined[sid] = _choose(
+                session,
+                _candidates(session, transcripts, own)
+                or [(name, _overlap(session, transcripts[name]), 0, 0) for name in own],
+                ties)
+            holders.setdefault(joined[sid], []).append(session)
+        else:
+            # What the session's own lines name is not there, so no candidate is barred by itself.
+            taken = {file_name for other in record_sessions if _together(session, other)
+                     for file_name in other["named"]}
+            candidates = _candidates(session, transcripts, transcripts)
+            free = [c for c in candidates if _file_name(c[0]) not in taken]
+            if free:
+                joined[sid] = _choose(session, free, ties)
+            elif candidates:
+                notes["barred"].append(
+                    {"session": sid, "transcripts": sorted(c[0] for c in candidates)})
+        if not session["named"]:
+            notes["none"].append(sid)
+        if missing:
+            notes["missing"].append(
+                {"session": sid, "missing": missing, "transcript": joined[sid] if own else None})
+        if others:
+            notes["several"].append(
+                {"session": sid, "transcript": joined[sid], "others": others})
+    for name, sessions in holders.items():
+        at_once = [one["session"] for one in sessions
+                   if any(_together(one, other) for other in sessions if other is not one)]
+        if at_once:
+            notes["shared"].append({"transcript": name, "sessions": at_once})
+    return joined, ties, notes
 
 
 # ---------------------------------------------------------------------------------------------
@@ -470,6 +581,7 @@ class Notes:
         self.clamped = 0
         self.gaps = 0
         self.missing_end = False
+        self.ended = 0
 
     def diff(self, new, old):
         """A counter's difference, clamped to 0 and counted when negative."""
@@ -519,6 +631,7 @@ def summarize(lines, skipped, window_from, window_to, transcripts, read_notes):
     sessions = {}
     order = []
     by_seq = {}
+    cut = {}  # session: the places in its live lines that an ended line came just before
     for kind, obj, when in lines:
         if kind not in ("host", "session"):
             continue
@@ -529,6 +642,10 @@ def summarize(lines, skipped, window_from, window_to, transcripts, read_notes):
             continue
         if kind == "host":
             hosts.append((obj, when))
+        elif obj.get("ended") is True:
+            # No agent works after its session ends, so an ended line gives no session figure.
+            notes.ended += 1
+            cut.setdefault(obj["session"], set()).add(len(sessions.get(obj["session"], [])))
         else:
             sid = obj["session"]
             if sid not in sessions:
@@ -560,7 +677,7 @@ def summarize(lines, skipped, window_from, window_to, transcripts, read_notes):
             used = hosts[-1][0]["sampler_cpu_s"] - hosts[0][0]["sampler_cpu_s"]
             sampler_cores = max(used, 0.0) / span
 
-    # Join each session to its transcript.
+    # Join each session to its transcript: one its live lines name, else by cwd and time.
     record_sessions = []
     for sid in order:
         rows = sessions[sid]
@@ -570,8 +687,10 @@ def summarize(lines, skipped, window_from, window_to, transcripts, read_notes):
             "cwds": {o["cwd"] for o, _w in rows if is_str(o.get("cwd")) and o["cwd"]},
             "first": rows[0][1],
             "last": rows[-1][1],
+            "named": rank_named([o["transcript_id"] for o, _w in rows
+                                 if is_str(o.get("transcript_id")) and o["transcript_id"]]),
         })
-    joined, ties = join(record_sessions, transcripts)
+    joined, ties, join_notes = join(record_sessions, transcripts)
     spans_of = {}
     joined_names = set()
     subagents_outside = 0
@@ -586,7 +705,7 @@ def summarize(lines, skipped, window_from, window_to, transcripts, read_notes):
         subagents_outside += len(every) - len(inside)
         spans_of[sid] = inside
 
-    # Sessions: each one from its own lines only.
+    # Sessions: each one from its own live lines only.
     session_rows = []
     for sid, info in zip(order, record_sessions):
         rows = sessions[sid]
@@ -596,7 +715,9 @@ def summarize(lines, skipped, window_from, window_to, transcripts, read_notes):
         alone_cpu = []
         with_subagents = 0
         main_alone = 0
-        for (prev, t0), (cur, t1) in zip(rows, rows[1:]):
+        for place, ((prev, t0), (cur, t1)) in enumerate(zip(rows, rows[1:]), 1):
+            if place in cut.get(sid, ()):
+                continue  # The session had ended in between.
             dt = (t1 - t0).total_seconds()
             if dt <= 0:
                 continue
@@ -685,6 +806,11 @@ def summarize(lines, skipped, window_from, window_to, transcripts, read_notes):
             "missing_end": notes.missing_end,
             "sessions_unjoined": [row["session"] for row, _l, _t in session_rows
                                   if row["transcript"] is None],
+            "sessions_naming_none": join_notes["none"],
+            "sessions_named_missing": join_notes["missing"],
+            "sessions_named_several": join_notes["several"],
+            "sessions_barred": join_notes["barred"],
+            "transcripts_shared": join_notes["shared"],
             "join_ties": ties,
             "transcripts_unread": list(read_notes["transcripts"]),
             "transcripts_unjoined": sorted(n for n in transcripts if n not in joined_names),
@@ -694,6 +820,7 @@ def summarize(lines, skipped, window_from, window_to, transcripts, read_notes):
             "subagents_parent_missing": list(read_notes["parent_missing"]),
             "subagents_resumed": list(read_notes["resumed"]),
             "subagents_outside": subagents_outside,
+            "ended_lines": notes.ended,
         },
     }
     view = {
@@ -869,6 +996,32 @@ def markdown(result, view):
     if notes["sessions_unjoined"]:
         lines.append("Joined to no transcript, so given self figures only: %s."
                      % ", ".join(notes["sessions_unjoined"]))
+    if notes["sessions_naming_none"]:
+        lines.append("Named no transcript in the record, so looked for by working directory and time: %s."
+                     % ", ".join(notes["sessions_naming_none"]))
+    for miss in notes["sessions_named_missing"]:
+        names = ", ".join(miss["missing"])
+        if miss["transcript"] is None:
+            lines.append("Every transcript named is missing, unreadable or without a time, so looked for by "
+                         "working directory and time: session %s, which names %s."
+                         % (miss["session"], names))
+        else:
+            lines.append("Named a transcript that is missing, unreadable or without a time, so joined to "
+                         "the one named most of the rest: session %s to %s, not %s."
+                         % (miss["session"], miss["transcript"], names))
+    for several in notes["sessions_named_several"]:
+        lines.append("Named more than one transcript, so joined to the one named most, or latest on an "
+                     "equal count, of those that can be used: session %s to %s, not %s, whose subagents "
+                     "are not counted in the session."
+                     % (several["session"], several["transcript"], ", ".join(several["others"])))
+    for barred in notes["sessions_barred"]:
+        lines.append("Every match is a transcript that another session live at the same time names, so "
+                     "joined to none: session %s, not %s."
+                     % (barred["session"], ", ".join(barred["transcripts"])))
+    for shared in notes["transcripts_shared"]:
+        lines.append("Joined by name to sessions live at the same time, so a subagent of it can be "
+                     "counted in more than one: %s to sessions %s."
+                     % (shared["transcript"], ", ".join(shared["sessions"])))
     reasons = {"roots": "more matching checkout roots", "overlap": "more overlap",
                "name": "the smaller file name"}
     for tie in notes["join_ties"]:
@@ -906,6 +1059,9 @@ def markdown(result, view):
     if notes["subagents_outside"]:
         lines.append("Left out %s of a joined transcript that ran outside its session's samples."
                      % plural(notes["subagents_outside"], "subagent"))
+    if notes["ended_lines"]:
+        lines.append("Left out %s: no agent of a session works after it ends."
+                     % plural(notes["ended_lines"], "ended session line"))
     out += ["- " + text for text in lines] if lines else ["None."]
     return "\n".join(out) + "\n"
 

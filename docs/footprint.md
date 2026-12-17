@@ -575,10 +575,11 @@ or 2 keeps its meaning**, and the line kinds are the same four.
 | session | `ended` | `true` on an ended session's line. A live session's line has no such member |
 | session | `transcript_id` | The session's transcript, a UUID, which is its file's name without `.jsonl`. Left out when it could not be read |
 
-- **A record from 3 is read with the readers of v1.09-T02** (E1.09-T02-S01 and E1.09-T02-S02).
-  `agentspace-footprint` reads an ended line as such, from E1.09-T02-S01's merge (see
-  ["What `agentspace-footprint` does with a record from 3"](#what-agentspace-footprint-does-with-a-record-from-3),
-  below). `agentspace-agents` takes an ended line for a live one until E1.09-T02-S02 is merged.
+- **A record from 3 is read with the readers of v1.09-T02** (E1.09-T02-S01 and E1.09-T02-S02), and
+  both read an ended line as such: `agentspace-footprint` as
+  ["What `agentspace-footprint` does with a record from 3"](#what-agentspace-footprint-does-with-a-record-from-3)
+  says, and `agentspace-agents` as
+  ["How `agentspace-agents` reads the record"](#how-agentspace-agents-reads-the-record) says.
 
 ### An ended session's lines
 
@@ -669,6 +670,68 @@ From E1.09-T02-S01 (#0483; D177, M7):
 - **The JSON has one shape for every record**, from 1, 2 or 3: the same keys, `null` where a record
   has nothing to say.
 
+### How `agentspace-agents` reads the record
+
+Story E1.09-T02-S02 (#0484) made it use `transcript_id` and `ended` (D177, M8). It reads a record
+from 1, 2 or 3, and its figures for a record from 1 or 2 are what they were.
+
+- **A session joins the transcript its live lines name**, by its file name, whatever the
+  transcript's working directories and times.
+  - **When its lines name more than one, it joins the one most of them name**, and on an equal count
+    the one named latest. A line that names none does not count. A note gives the one joined and the
+    others. **The subagents of the others are not counted in that session.** A `/clear` moves a
+    session on to a second transcript. The tool calls of the stretch whose transcript it did not
+    join are then divided without that stretch's subagents, so the per-agent figures there are too
+    high.
+  - **When that one cannot be used, it joins the next one its lines name that can**, in the same
+    order. A transcript cannot be used when it is missing, unreadable or has no time in it. A note
+    gives the one joined and each one passed over.
+  - **A transcript whose main file is missing, and whose subagents' files are there, can still be
+    joined** by its name. The output then says that only its subagents were read.
+  - **When two folders hold that file name**, the rules of the next bullet choose between those two
+    alone. When they leave neither, the one with the greater overlap is joined.
+  - **Sessions that name one transcript each keep it.** When two of them are live at the same time,
+    a note names the transcript and those sessions. A subagent of it that ran while both were live
+    is then counted in both, and twice in the host's most subagents at once.
+- **A session is matched by working directory and time only when its lines name no transcript that
+  can be used.** Only a transcript that overlaps the session by at least 1 second can match, and
+  only when it shares the session's checkout or gives no working directory at all. One written in
+  the session's worktree comes before one that was not. Among those left, the longest overlap is
+  joined. **It is a guess, and it can be wrong** (#0300): a note names each such session, with one
+  note for a session that names none and another for one whose transcripts cannot be used. Every
+  session of a record from 1 or 2 is matched this way.
+  - **A guess MUST NOT take a transcript that another session names on any of its live lines, when
+    the two are live at the same time**, whether or not that session joined it. Two sessions are
+    live at the same time when the spans from their first live sample to their last share an
+    instant, one shared sample included. A name is a file name, so when two folders hold it, neither
+    file is taken. The guess takes the best of the others. When there is no other, the session is
+    joined to none, and a note names the session and what it was kept from.
+  - **It MAY take one that only sessions at another time name**, such as the transcript that a
+    session's first process wrote, when the session is resumed under a new process.
+- **Every session figure comes from its live lines alone**, since no agent of a session works after
+  it ends. That covers the span it is matched by, its own process, each working agent, the main
+  agent alone, its subagents, and the host's most sessions and most subagents at once.
+  - **The host's CPU and memory are of every sample**, as before.
+  - **An interval with an ended line inside it is left out**, when the session is found again after
+    it. It is not a gap, and nothing in it is clamped.
+  - **A session with only ended lines in the window has no row.**
+  - **A note counts the ended lines left out.** What that work used is in the host's
+    figures, and in no session's here.
+- **Its `--json` has these members in `notes` for every record**, an empty list or 0 when there is
+  nothing to say:
+  - **`sessions_naming_none`:** the sessions whose lines name no transcript.
+  - **`sessions_named_missing`:** one object a session whose lines name a transcript that cannot be
+    used before the one joined. `session`; `missing`, the file names passed over; and `transcript`,
+    the one joined by name, or `null` when no transcript named can be used. One was then looked
+    for by working directory and time, and the session's row gives what that found, if anything.
+  - **`sessions_named_several`:** one object a session joined by name whose lines name others after
+    it in the order above. `session`; `transcript`, the one joined; and `others`, their file names.
+  - **`sessions_barred`:** one object a session joined to none because other sessions live at the
+    same time name every match. `session`; and `transcripts`, those matches, sorted by name.
+  - **`transcripts_shared`:** one object a transcript joined by name to sessions live at the same
+    time. `transcript` and `sessions`.
+  - **`ended_lines`:** the ended lines left out, in the window.
+
 ## Measure a new project
 
 **A project's agent measures its own turn by README's
@@ -706,9 +769,12 @@ runs this analysis, which needs the turn's transcripts as well as its record.
      start line, or bad arguments.
 5. **Read each session's output on its own.** It names the transcript the session was joined to,
    or says none was. A session with none still has its own-process figures, and no per-agent or
-   main-agent-alone figure. The `notes` list skipped lines, gaps, clamped differences and any
-   transcript or subagent that could not be read or joined, and a figure with a note against it
-   MUST be reported with the note.
+   main-agent-alone figure. The `notes` list skipped lines, gaps, clamped differences, any
+   transcript or subagent that could not be read or joined, and the ended lines left out. They also
+   say which sessions were looked for by working directory and time, which is a guess, which were
+   left with no transcript because another session named it, and which named and joined the same one
+   while both were live, so that a subagent can be counted in both ("How `agentspace-agents` reads
+   the record", above). A figure with a note against it MUST be reported with the note.
 6. **Report the measurement's own load apart** from the agents', as this document does: the
    sampler, the connection and any observer.
    - **An observer SHOULD sleep to its next snapshot in one call** (D33), never poll each second.
