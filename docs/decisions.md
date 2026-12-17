@@ -9255,8 +9255,14 @@ change a ruling, through the architect.
       to take, the session is left with none, and a note says so. Where the two do not overlap, the guess MAY
       take it: a session resumed under a new process names the transcript its first process wrote. Records
       of sampler 1 and 2 name none, so nothing of theirs changes.
+    - **"Joined by name" in that rule is replaced by "names on any live line"** (architect, 2026-12-17, on
+      the story's review). After a `/clear` a session names two transcripts and joins one, and the rule as
+      first written let a guess take the other, with all of its subagents. The reviewer showed it, where
+      6131d4a had chosen better. The overlap test and "joined to none, with a note" stay as they are.
     - Two sessions that name one transcript at the same moment both keep it, and a note names them. It
       happened in v1.09-T01, where a second process continued a dev lead's conversation.
+    - **A session still joins one transcript.** After a `/clear`, the subagents of the other one are not
+      counted, as in 6131d4a, and the note that names them says so.
 - **M9, a sampler test asks how much CPU a process says it used, never how much time has passed** (#0381,
   #0384). Both cases expect a number of CPU seconds by a wall-clock moment, which a loaded host does not
   give. The burning process MUST write its own `process_time` as it goes and burn until it is told to stop,
