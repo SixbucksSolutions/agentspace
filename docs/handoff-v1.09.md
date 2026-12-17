@@ -11,7 +11,8 @@ and still holds where this file does not replace it.
 
 **v1.09 was laid out on 2026-12-17, after this was written: D177 is its design and D178 its layout**, in
 [decisions.md](decisions.md), and its stories are #0480 to #0484. Where this file and those differ, they
-are right. "The scope ahead", below, is what they started from.
+are right. "The scope ahead", below, is what they started from. **Terry dropped #0299 the same day** (Q31),
+so what is said of it below is history.
 
 ## Start here
 
