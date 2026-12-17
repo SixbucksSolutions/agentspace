@@ -404,7 +404,8 @@ deliberately red tests green.** A dev lead's brief carries these.
   made four runs on `main` after the dev lead's "no further reproduction".
 - **A test that shows a program raises no dialog MUST bound its time against the fixed build and
   check that its child ended on its own.** The operator `up` test passed on `main` in 10.63 seconds
-  while a dialog waited on Terry's desktop.
+  while a dialog waited on Terry's desktop. The bound MUST also stand well over the slowest sound start:
+  5 and 10 seconds were not, by v1.08 (#0479, D177 M11).
 - **Where every start a program makes is already guarded, a probe of the process's own error mode
   is the test that fails without `main`'s call**, and it adds no product surface.
 - **The architect reads the source before it relays a ruling's premise**: #0227 was carded in

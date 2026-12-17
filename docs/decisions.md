@@ -9221,6 +9221,17 @@ change a ruling, through the architect.
     the bound of the case that reads the operator's own error mode, which judges no dialog by time.
   - `up`'s push case times from the push's first line on standard error to the exit, and keeps its 5
     seconds: that leaves out every program's start before it, and an unguarded build still takes 10.
+  - **M11's `up` rule is replaced (architect, 2026-12-17, for E1.09-T01-S03, on dev lead 3's premise
+    check).** The finding above took its cause from a comment in `error_mode.rs`, and the code does not bear
+    it out: the case needs the push's "Could not send" line, which the push writes there only when the
+    ssh's start itself fails, and its 10-second wait on the ssh's output is reached only after a start that
+    worked. So nothing in the code ends that dialog, and why the 10.63-second run ended is not known. `up`'s
+    case gets the same 120 seconds as the others, on one condition: with the guard taken out and nobody
+    touching the dialog, it MUST still be waiting at 120 seconds. If it ends by itself, the rule above comes
+    back.
+  - **Two plants, not one:** taking the error mode's call out of `main` fails `up`'s case and the error-mode
+    case alone, since the other two starts are also guarded by `agentspace-run`'s `NoErrorBoxes`. The second
+    plant takes both out, and MUST fail all four.
 - **M12, F1 is not fitted again in v1.09.** One measured turn cannot refit a line drawn on 18, and the
   figures it was fitted on were never wrong. The run record of a measured turn gives F1's headroom, with
   the swap peak added to the memory peak. A turn under D131's 1.10, or any swap used at all, is carded for
