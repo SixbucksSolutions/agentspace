@@ -122,6 +122,8 @@ struct Params {
     credential: Cred,
     /// `None`: the stand-in confirms what a host of this platform would have written.
     ssh: Option<Ssh>,
+    /// A person's `up` or `sync`, or the ProxyCommand's caller mode.
+    mode: Mode,
 }
 
 fn params(host: &'static str, reply: Reply) -> Params {
@@ -135,6 +137,7 @@ fn params(host: &'static str, reply: Reply) -> Params {
         receipt: true,
         credential: Cred::Good,
         ssh: None,
+        mode: Mode::Person,
     }
 }
 
@@ -277,7 +280,7 @@ fn run(env: &Env, p: &Params) -> Out {
     let platform =
         agentspace_platforms::for_platform(host_platform(p.host).unwrap_or("linux/arm64"))
             .expect("a supported platform");
-    let say = FakeSay::new(Mode::Person);
+    let say = FakeSay::new(p.mode);
     let outcome = push_on_with_github(
         &ctx,
         &say,
@@ -781,6 +784,87 @@ fn no_age_warning_for_a_read_failure_no_token_or_a_windows_host() {
     let old = Reply::Token(GH.to_string(), NOW - 400 * DAY);
     let out = run(&env, &params(HOST_WIN, old));
     assert_eq!(out.printed, vec![sending()], "a Windows host");
+}
+
+/// Catches: G7's warning printed in the ProxyCommand's caller mode (the architect's amendment: a
+/// person's `up` and `sync` alone print it), whether the token is about to run out or has run out,
+/// and a caller-mode push that no longer sends the token it does not warn about.
+#[test]
+fn caller_mode_gets_no_age_warning_at_360_days_or_after_366() {
+    for age in [360 * DAY, 366 * DAY] {
+        let env = Env::new();
+        let mut p = params(HOST_AMD, Reply::Token(GH.to_string(), NOW - age));
+        p.mode = Mode::Caller;
+        let out = run(&env, &p);
+        assert_eq!(out.outcome, Outcome::Pushed, "age {age}");
+        let warnings = out
+            .events
+            .iter()
+            .filter(|e| matches!(e, Ev::Warning(_)))
+            .count();
+        assert_eq!(warnings, 0, "age {age}: the number of warnings asked");
+        assert_eq!(
+            out.printed,
+            Vec::<String>::new(),
+            "age {age}: nothing printed"
+        );
+        assert_eq!(
+            out.stdin(),
+            three_lines(GH).as_slice(),
+            "age {age}: the bytes sent"
+        );
+    }
+}
+
+/// Catches: the caller-mode gate applied to a person's push too, so that `up` and `sync` lose G7's
+/// warning at the threshold.
+#[test]
+fn a_persons_push_warns_at_351_days() {
+    let env = Env::new();
+    let stored = NOW - 351 * DAY;
+    let mut p = params(HOST_AMD, Reply::Token(GH.to_string(), stored));
+    p.mode = Mode::Person;
+    let out = run(&env, &p);
+    let day = utc_day(stored + 366 * DAY);
+    assert_eq!(
+        out.events.first(),
+        Some(&Ev::Warning(ages(&day))),
+        "the first call"
+    );
+    assert_eq!(out.printed, vec![ages(&day), sending()]);
+    assert_eq!(out.outcome, Outcome::Pushed);
+}
+
+/// Catches: the read-failure warning gated on a person's mode along with G7's (it prints on every
+/// push that reads the token, caller mode included), or printed in caller mode other than through
+/// Say's caller-mode form.
+#[test]
+fn caller_mode_still_warns_a_read_failure() {
+    for failure in ALL_FAILURES {
+        let env = Env::new();
+        let mut p = params(HOST_AMD, Reply::Fail(failure.clone()));
+        p.mode = Mode::Caller;
+        let out = run(&env, &p);
+        let name = format!("{failure:?}");
+        let text = github_not_read(PROJECT, &sentence(&failure));
+        let warnings: Vec<&Ev> = out
+            .events
+            .iter()
+            .filter(|e| matches!(e, Ev::Warning(_)))
+            .collect();
+        assert_eq!(
+            warnings,
+            vec![&Ev::Warning(text.clone())],
+            "{name}: the warnings asked"
+        );
+        assert_eq!(
+            out.printed,
+            vec![to_caller(&text)],
+            "{name}: what is printed"
+        );
+        assert_eq!(out.stdin(), CONTENT.as_bytes(), "{name}: the bytes sent");
+        assert_eq!(out.outcome, Outcome::Pushed, "{name}");
+    }
 }
 
 /// The UTC date of a unix time, worked out by days since the epoch (the civil-from-days rule).

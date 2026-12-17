@@ -6866,8 +6866,17 @@ takes two**, and reads, writes and hashes no GitHub token. Each step below says 
    connection.
 2. **Normalize them, in this order:** remove every CR, then remove a UTF-8 BOM (the bytes
    `EF BB BF`) at the start of the first line only, then drop every line left empty. The lines are
-   taken before empty lines are dropped, so blank lines ahead of them leave too few lines, and the
-   content is refused; on a Linux host, one blank line ahead of the two lines leaves the two lines.
+   counted as step 1 reads them, before empty lines are dropped, so an empty line among them takes
+   the place of a line that is never read:
+   - **On a Windows host**, an empty line among the first two leaves fewer than two lines, and the
+     content is refused at step 4.
+   - **On a Linux host**, two empty lines among the first three leave fewer than two, and the
+     content is refused at step 4. One empty line among them leaves the other two: a two-line
+     content with one empty line ahead of or between its lines is accepted, and a three-line
+     content with one empty line ahead of its third line loses that line, which is never read. The
+     host then installs the two lines, removes `github.env` (step 5) and prints their hash, which
+     the laptop does not confirm for three lines.
+
    The laptop MUST send nothing ahead of the lines but, at most, a BOM.
 3. **Write the result to a new temporary file, with a name no other run uses, in the credential
    file's folder**, each line ending in LF, creating the folder if it does not exist. The temporary

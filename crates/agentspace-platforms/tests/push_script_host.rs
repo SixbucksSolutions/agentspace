@@ -43,6 +43,8 @@ const GH_DIR: &str = ".config/agentspace";
 
 struct Sandbox {
     root: PathBuf,
+    /// The home's folder name under `root`.
+    home_name: &'static str,
 }
 
 /// Puts every folder and file under `dir` back to a mode that can be removed.
@@ -73,6 +75,11 @@ struct Ran {
 
 impl Sandbox {
     fn new() -> Sandbox {
+        Sandbox::with_home("home")
+    }
+
+    /// A sandbox whose home is the folder `home_name` under its root.
+    fn with_home(home_name: &'static str) -> Sandbox {
         static COUNT: AtomicU64 = AtomicU64::new(0);
         let root = Path::new(env!("CARGO_TARGET_TMPDIR")).join(format!(
             "push-script-{}-{}",
@@ -80,13 +87,13 @@ impl Sandbox {
             COUNT.fetch_add(1, Ordering::Relaxed)
         ));
         let _ = std::fs::remove_dir_all(&root);
-        std::fs::create_dir_all(root.join("home")).unwrap();
+        std::fs::create_dir_all(root.join(home_name)).unwrap();
         std::fs::create_dir_all(root.join("work")).unwrap();
-        Sandbox { root }
+        Sandbox { root, home_name }
     }
 
     fn home(&self) -> PathBuf {
-        self.root.join("home")
+        self.root.join(self.home_name)
     }
 
     fn path(&self, rel: &str) -> PathBuf {
@@ -434,7 +441,7 @@ fn assert_refused(case: &str, content: &[u8]) {
     assert_clean(case, &sb, &ran);
 }
 
-/// Catches: a third line accepted whatever it is (today's `head -n 2` would drop it).
+/// Catches: a third line accepted whatever it is (a two-line script's `head -n 2` would drop it).
 #[test]
 fn a_third_line_that_is_not_github_token_is_refused() {
     for (name, third) in [
@@ -479,14 +486,48 @@ fn github_token_among_the_first_two_lines_is_refused() {
     );
 }
 
-/// Catches: a fourth line ignored. P7 says the script accepts 2 or 3 lines only, and the tasking for
-/// this file lists four lines among the refusals; `head -n 3` alone would read three and accept.
+/// Catches: a host that reads or waits for a fourth line (P7: at most three lines are read, as the
+/// two-line script before #0491 read at most two, and the host MUST NOT wait beyond them), and a
+/// hash that would let the laptop confirm a four-line content. The laptop never sends four; were
+/// it to, the first three are installed, and the hash printed is the three lines', which is not the
+/// four's, so the laptop's check would not confirm the push.
 #[test]
-fn four_lines_are_refused() {
-    assert_refused(
-        "four lines",
-        &lines(&[URL_LINE, BOT_LINE, GH_LINE, "EXTRA=1"]),
+fn a_fourth_line_is_not_read() {
+    let sb = Sandbox::new();
+    let three = lines(&[URL_LINE, BOT_LINE, GH_LINE]);
+    let four = lines(&[URL_LINE, BOT_LINE, GH_LINE, "EXTRA=1"]);
+    let ran = sb.run(&four);
+    assert_eq!(ran.code, Some(0), "the exit code");
+    assert_eq!(
+        sb.read(BOT_ENV),
+        Some(lines(&[URL_LINE, BOT_LINE])),
+        "bot.env"
     );
+    assert_eq!(sb.read(GH_ENV), Some(lines(&[GH_LINE])), "github.env");
+    assert_eq!(ran.stdout, hash_line(&three), "the three lines' hash");
+    assert_ne!(ran.stdout, hash_line(&four), "the four lines' hash");
+    assert_clean("four lines", &sb, &ran);
+}
+
+/// Catches: the behaviour change that reading three lines makes, unrecorded (operator.md, What the
+/// host does, step 2): the two-line script before #0491 read two lines, so one blank line ahead of
+/// the two left one and was refused; this one reads three, so the blank line is dropped, the two
+/// lines are installed with their own hash, and any `github.env` is removed as for any two lines.
+#[test]
+fn one_blank_line_ahead_of_two_lines_is_accepted_now() {
+    for (name, blank) in [("an LF", "\n"), ("a CR and an LF", "\r\n")] {
+        let sb = Sandbox::new();
+        sb.put(GH_ENV, OLD_GH, 0o600);
+        let two = lines(&[URL_LINE, BOT_LINE]);
+        let mut sent = blank.as_bytes().to_vec();
+        sent.extend_from_slice(&two);
+        let ran = sb.run(&sent);
+        assert_eq!(ran.code, Some(0), "{name}: the exit code");
+        assert_eq!(sb.read(BOT_ENV), Some(two.clone()), "{name}: bot.env");
+        assert_eq!(sb.read(GH_ENV), None, "{name}: github.env is removed");
+        assert_eq!(ran.stdout, hash_line(&two), "{name}: the two lines' hash");
+        assert_clean(name, &sb, &ran);
+    }
 }
 
 /// Catches: one line accepted, or a lone GITHUB_TOKEN line taken for a credential.
@@ -644,6 +685,46 @@ fn a_bom_on_the_third_line_is_not_removed_and_the_content_is_refused() {
     sent.extend_from_slice(&[0xEF, 0xBB, 0xBF]);
     sent.extend_from_slice(format!("{GH_LINE}\n").as_bytes());
     assert_refused("a BOM before the third line", &sent);
+}
+
+// ---------------------------------------------------------------------------------------------
+// A home whose path holds a space.
+// ---------------------------------------------------------------------------------------------
+
+/// Catches: a path the script expands unquoted and split at the space (the remote command's rules
+/// allow no double quote to hold it), such as an absolute temporary file name: the run fails, or a
+/// file is made beside the home in place of in it.
+#[test]
+fn a_home_whose_path_holds_a_space_installs_three_lines() {
+    let sb = Sandbox::with_home("a home");
+    sb.put(GH_ENV, OLD_GH, 0o644);
+    let content = lines(&[URL_LINE, BOT_LINE, GH_LINE]);
+    let ran = sb.run(&content);
+    assert_eq!(ran.code, Some(0), "the exit code");
+    assert_eq!(
+        sb.read(BOT_ENV),
+        Some(lines(&[URL_LINE, BOT_LINE])),
+        "bot.env"
+    );
+    assert_eq!(sb.read(GH_ENV), Some(lines(&[GH_LINE])), "github.env");
+    assert_eq!(sb.mode(BOT_ENV), Some(0o600), "bot.env's mode");
+    assert_eq!(sb.mode(GH_ENV), Some(0o600), "github.env's mode");
+    assert_eq!(ran.stdout, hash_line(&content), "the content's hash line");
+    assert_eq!(ran.stderr.len(), 0, "the number of bytes on stderr");
+    assert_clean("a home with a space", &sb, &ran);
+    let mut beside: Vec<String> = std::fs::read_dir(&sb.root)
+        .unwrap()
+        .flatten()
+        .map(|e| e.file_name().to_string_lossy().into_owned())
+        .collect();
+    beside.sort();
+    assert_eq!(
+        beside,
+        vec!["a home".to_string(), "work".to_string()],
+        "the sandbox's own folders alone"
+    );
+    let in_work = std::fs::read_dir(sb.root.join("work")).unwrap().count();
+    assert_eq!(in_work, 0, "the number of files made in the working folder");
 }
 
 // ---------------------------------------------------------------------------------------------

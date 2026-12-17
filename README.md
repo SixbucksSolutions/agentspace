@@ -1325,21 +1325,25 @@ ssh agentspace-project.<project> "bash -s" < box\bootstrap.sh
 
 ### Signing the tools in
 
-Each tool is signed in once per instance, by Terry, at the box's shell prompt.
+RFC 2119 keywords; the capitals are load-bearing.
 
-- **Claude Code:** run `claude` and choose the option that shows a URL and a code.
-- **Codex:** its browser sign-in redirects to port 1455 on the machine running the browser,
-  so connect from the laptop with that port forwarded, then run `codex login` on the box and
-  open its URL in the laptop browser:
+**Almost nothing is signed in by hand from v1.10** (D181 G1). A sign-in that is still needed is
+done once per host, by Terry, at the host's shell prompt, under the steps of
+[Signing in on a new host](#signing-in-on-a-new-host) or
+[Signing in on a new Windows host](#signing-in-on-a-new-windows-host).
 
-  ```bat
-  ssh -L 1455:localhost:1455 agentspace-project.<project>
-  ```
-
-  Device-code sign-in (`codex login --device-auth`) SHOULD NOT be used: it needs a ChatGPT
-  security setting turned on, and device codes are a phishing route.
-- **gh:** `gh auth login`, choosing HTTPS and the web browser; it prints a code to enter at
-  `https://github.com/login/device`.
+- **gh on a Linux host:** the project's GitHub token replaces gh's sign-in once agentspace's keeper
+  has stored it on the laptop with `agentspace-operator github-token -Project <project>`. The token
+  push puts it on the host at the next connection, and the host's `gh` and `git` wrappers use it
+  ([operator.md, A Linux host's files](docs/operator.md#a-linux-hosts-files)). gh MUST NOT then be
+  signed in by hand.
+- **gh on a Windows host**, which the project's token does not reach (D181 G9), **and on a Linux
+  host until the token is stored:** `gh auth login`, choosing HTTPS and the web browser; it prints
+  a code to enter at `https://github.com/login/device`.
+- **Claude Code needs no sign-in on a host**: the desktop app signs each SSH session in itself. It
+  is signed in on a host only for a script or hook that runs `claude` there: run `claude` and
+  choose the option that shows a URL and a code.
+- **Codex is not signed in**, and nothing of agentspace's uses it.
 
 ## Logs
 

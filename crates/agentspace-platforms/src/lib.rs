@@ -187,30 +187,34 @@ fn horizon_command(horizon: u64) -> String {
 ///   removed on every exit but its rename, the script prints no part of the content, and the
 ///   command keeps FA-15's rule: no `%`, no double quote, no control character, and no backslash
 ///   at its end.
+/// - **No path it expands is split into words**, though no double quote may hold one: it works in
+///   `~/.config`, reached by a tilde form, whose expansion is never split, and every other path,
+///   the temporary files' included, is relative to it (`mktemp localswim/bot.env.XXXXXXXXXX` prints
+///   the name as relative as its template). So a home whose path holds a space works.
 fn push_script(zone: &str) -> String {
     let mut cmd = String::from(
         "umask 077; export LC_ALL=C; t=; b=; g=; trap 'rm -f -- $t $b $g' EXIT; \
          trap 'exit 1' HUP INT TERM PIPE; \
-         mkdir -p ~/.config/localswim && cd ~/.config/localswim || exit 1; \
-         t=$(mktemp bot.env.XXXXXXXXXX) || exit 1; \
+         mkdir -p ~/.config/localswim && cd ~/.config || exit 1; \
+         t=$(mktemp localswim/bot.env.XXXXXXXXXX) || exit 1; \
          timeout 30 head -n 3 | tr -d '\\r' | sed '1s/^\\xEF\\xBB\\xBF//' | sed '/^$/d' >$t || exit 1; \
          n=$(wc -l <$t) || exit 1; \
          case $n in 2|3) ;; *) exit 1;; esac; \
          test $(grep -c '' <$t) -eq $n || exit 1; \
          head -n 2 <$t | grep -q '^LOCALSWIM_URL=.' || exit 1; \
          head -n 2 <$t | grep -q '^LOCALSWIM_TOKEN=.' || exit 1; \
-         b=$(mktemp bot.env.XXXXXXXXXX) || exit 1; \
+         b=$(mktemp localswim/bot.env.XXXXXXXXXX) || exit 1; \
          head -n 2 <$t >$b || exit 1; \
          if test $n -eq 3; then \
          sed -n 3p <$t | grep -q '^GITHUB_TOKEN=.' || exit 1; \
-         mkdir -p ~/.config/agentspace || exit 1; \
-         g=$(mktemp ~/.config/agentspace/github.env.XXXXXXXXXX) || exit 1; \
+         mkdir -p agentspace || exit 1; \
+         g=$(mktemp agentspace/github.env.XXXXXXXXXX) || exit 1; \
          sed -n 3p <$t >$g || exit 1; \
-         mv -f -- $g ~/.config/agentspace/github.env || exit 1; g=; \
-         else rm -f -- ~/.config/agentspace/github.env || exit 1; fi; \
-         mv -f -- $b bot.env || exit 1; b=; \
-         if test $n -eq 3; then cat bot.env ~/.config/agentspace/github.env; \
-         else cat bot.env; fi | sha256sum || exit 1;",
+         mv -f -- $g agentspace/github.env || exit 1; g=; \
+         else rm -f -- agentspace/github.env || exit 1; fi; \
+         mv -f -- $b localswim/bot.env || exit 1; b=; \
+         if test $n -eq 3; then cat localswim/bot.env agentspace/github.env; \
+         else cat localswim/bot.env; fi | sha256sum || exit 1;",
     );
     // The last guard: only a zone that passes the zone check is ever put on the host's command
     // line (operator.md, The time zone), whoever calls this.
