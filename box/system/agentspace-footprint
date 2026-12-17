@@ -17,11 +17,17 @@ attributed session leader's or its CLAUDE_PID names the session; once attributed
 PID and start time) stays the session's until it ends or the session does. Records from
 "agentspace-sample 1" counted every live descendant of the session alone.
 
-A record MUST read the same whichever sampler wrote it: the second format's new members change no
-figure, and the JSON's shape is the same for both. A record whose sampler ended early (end reason
-disk-floor or write-failed) gains a Markdown note saying so. A write-failed record MAY end with a
-partial line, which is counted as malformed, and its figures stop at the last whole sample, the
-end line's "samples".
+A record MUST read the same whichever sampler wrote it: the JSON's shape is the same for all three,
+and a record from 1 or 2, which has no swap and no ended line, reads as it did, with null swap
+figures. What "agentspace-sample 3" adds (D177, M7): the host line's swap (swap_total_kib and
+swap_used_kib) gives the host's swap figures, and a session line whose "ended" member is true is an
+ended session's, kept while its work goes on. A session line is ended only when "ended" is exactly
+true, and every other line is live. Self figures, samples, the times seen and the peak of sessions
+come from live lines alone; tools figures, the session's and the concurrency's, come from every line.
+A session with only ended lines in the window keeps its row. A record whose sampler ended early (end
+reason disk-floor or write-failed) gains a Markdown note saying so. A write-failed record MAY end
+with a partial line, which is counted as malformed, and its figures stop at the last whole sample,
+the end line's "samples".
 """
 
 import argparse
@@ -179,6 +185,19 @@ def stats(values):
     return {"peak": ordered[-1], "p95": rank(ordered, 95), "p50": rank(ordered, 50)}
 
 
+def is_ended(obj):
+    """An ended session's line: only an "ended" member that is exactly true says so."""
+    return obj.get("ended") is True
+
+
+def swap_kib(obj):
+    """A host line's (total, used) swap in KiB, or None when either member is absent or not a number."""
+    total, used = obj.get("swap_total_kib"), obj.get("swap_used_kib")
+    if is_num(total) and is_num(used):
+        return total, used
+    return None
+
+
 def clock(value, tz):
     """h:mm plus am or pm, in the record's own UTC offset (D32)."""
     local = value.astimezone(tz)
@@ -249,6 +268,7 @@ def summarize(lines, skipped, window_from, window_to):
     sessions = {}
     order = []
     by_seq = {}
+    live_count = {}  # seq -> the live session lines in that sample
     for kind, obj, when in lines:
         if kind not in ("host", "session"):
             continue
@@ -266,6 +286,8 @@ def summarize(lines, skipped, window_from, window_to):
                 order.append(sid)
             sessions[sid].append((obj, when))
             by_seq.setdefault(obj["seq"], []).append(obj)
+            if not is_ended(obj):
+                live_count[obj["seq"]] = live_count.get(obj["seq"], 0) + 1
 
     # The host: CPU over intervals, memory over samples.
     host_cpu = []
@@ -282,6 +304,10 @@ def summarize(lines, skipped, window_from, window_to):
         if total > 0:
             host_cpu.append(cpus * busy / total)
     host_mem = [obj["mem_used_kib"] / 1048576 for obj, _w in hosts]
+    swaps = [swap_kib(obj) for obj, _w in hosts]
+    swaps = [pair for pair in swaps if pair is not None]
+    swap_used = [used / 1048576 for _total, used in swaps]
+    swap_total = max(total for total, _used in swaps) / 1048576 if swaps else None
 
     overhead = None
     if len(hosts) >= 2:
@@ -290,11 +316,14 @@ def summarize(lines, skipped, window_from, window_to):
             used = hosts[-1][0]["sampler_cpu_s"] - hosts[0][0]["sampler_cpu_s"]
             overhead = max(used, 0.0) / span
 
-    # Sessions: each one from its own lines only.
+    # Sessions: each one from its own lines only. Self figures come from live lines, tools figures from
+    # every line (D177, M7).
     tools_cpu_at = {}  # seq -> sum of the sessions' tools CPU over their intervals ending there
     session_rows = []
     for sid in order:
         rows = sessions[sid]
+        live = [(o, w) for o, w in rows if not is_ended(o)]
+        ended = [(o, w) for o, w in rows if is_ended(o)]
         self_cpu = []
         tools_cpu = []
         for (prev, t0), (cur, t1) in zip(rows, rows[1:]):
@@ -304,9 +333,10 @@ def summarize(lines, skipped, window_from, window_to):
             if dt > limit:
                 notes.gaps += 1
                 continue
-            own = notes.diff(cur["self"]["cpu_s"], prev["self"]["cpu_s"])
+            if not is_ended(prev) and not is_ended(cur):
+                own = notes.diff(cur["self"]["cpu_s"], prev["self"]["cpu_s"])
+                self_cpu.append(own / dt)
             tool = notes.diff(cur["tools"]["cpu_s"], prev["tools"]["cpu_s"])
-            self_cpu.append(own / dt)
             tools_cpu.append(tool / dt)
             tools_cpu_at[cur["seq"]] = tools_cpu_at.get(cur["seq"], 0.0) + tool / dt
         first = rows[0][0]
@@ -317,19 +347,21 @@ def summarize(lines, skipped, window_from, window_to):
                 "label": "%s %s" % (folder, sid[:8]),
                 "session": sid,
                 "cwd": cwd,
-                "first_seen": first["t"],
-                "last_seen": rows[-1][0]["t"],
-                "samples": len(rows),
+                "first_seen": live[0][0]["t"] if live else None,
+                "last_seen": live[-1][0]["t"] if live else None,
+                "samples": len(live),
+                "ended_samples": len(ended),
                 "self": {
                     "cpu_cores": stats(self_cpu),
-                    "pss_mib": stats([o["self"]["pss_kib"] / 1024 for o, _w in rows]),
+                    "pss_mib": stats([o["self"]["pss_kib"] / 1024 for o, _w in live]),
                 },
                 "tools": {
                     "cpu_cores": stats(tools_cpu),
                     "pss_mib": stats([o["tools"]["pss_kib"] / 1024 for o, _w in rows]),
                     "procs": {"peak": max(int(o["tools"]["procs"]) for o, _w in rows)},
                 },
-                "_times": (rows[0][1], rows[-1][1]),
+                "_times": (live[0][1] if live else None, live[-1][1] if live else None,
+                           ended[-1][1] if ended else None),
             }
         )
 
@@ -339,7 +371,7 @@ def summarize(lines, skipped, window_from, window_to):
         sum(o["tools"]["pss_kib"] for o in by_seq.get(obj["seq"], [])) / 1024
         for obj, _w in hosts
     ]
-    sessions_peak = max((len(group) for group in by_seq.values()), default=0)
+    sessions_peak = max(live_count.values(), default=0)
 
     result = {
         "run": {
@@ -355,6 +387,8 @@ def summarize(lines, skipped, window_from, window_to):
         "host": {
             "cpu_cores": stats(host_cpu),
             "mem_used_gib": stats(host_mem),
+            "swap_used_gib": stats(swap_used),
+            "swap_total_gib": swap_total,
         },
         "sessions": [],
         "concurrency": {
@@ -432,9 +466,11 @@ def markdown(result, tz, hosts, times, early=None):
     out.append("## Host")
     out.append("")
     head = ["CPU cores peak", "CPU cores p95", "CPU cores p50",
-            "Memory GiB peak", "Memory GiB p95", "Memory GiB p50"]
+            "Memory GiB peak", "Memory GiB p95", "Memory GiB p50",
+            "Swap GiB peak", "Swap GiB p95", "Swap GiB p50", "Swap total GiB"]
     host = result["host"]
-    out += table(head, [three(host["cpu_cores"]) + three(host["mem_used_gib"])])
+    out += table(head, [three(host["cpu_cores"]) + three(host["mem_used_gib"])
+                        + three(host["swap_used_gib"]) + [fmt(host["swap_total_gib"])]])
     out.append("")
 
     out.append("## Sessions")
@@ -447,8 +483,9 @@ def markdown(result, tz, hosts, times, early=None):
                 head.append("%s %s %s %s" % (who, what, unit, stat))
         head.append("Tools procs peak")
         rows = []
-        for row, (t0, t1) in zip(result["sessions"], times):
-            cells = [row["label"].replace("|", "\\|"), "%s to %s" % (clock(t0, tz), clock(t1, tz)), str(row["samples"])]
+        for row, (t0, t1, _last_ended) in zip(result["sessions"], times):
+            seen = "%s to %s" % (clock(t0, tz), clock(t1, tz)) if t0 is not None else "-"
+            cells = [row["label"].replace("|", "\\|"), seen, str(row["samples"])]
             cells += three(row["self"]["cpu_cores"]) + three(row["self"]["pss_mib"])
             cells += three(row["tools"]["cpu_cores"]) + three(row["tools"]["pss_mib"])
             cells.append(fmt(row["tools"]["procs"]["peak"], integer=True))
@@ -481,6 +518,19 @@ def markdown(result, tz, hosts, times, early=None):
                      % plural(notes["gaps"], "gap"))
     if notes["missing_end"]:
         lines.append("No end line: the record was summarized up to its last complete line.")
+    went_on = ["%s (%s, last seen at %s)" % (row["label"], plural(row["ended_samples"], "sample"),
+                                           clock(last_ended, tz))
+               for row, (_t0, _t1, last_ended) in zip(result["sessions"], times) if row["ended_samples"]]
+    if went_on:
+        lines.append("Work went on after its session ended: %s." % "; ".join(went_on))
+    # Markdown only, like the early-end note: the JSON's notes keep their keys.
+    if hosts:
+        missing = sum(1 for obj, _w in hosts if swap_kib(obj) is None)
+        if missing == len(hosts):
+            lines.append("No swap figures: no sample read here holds the host's swap.")
+        elif missing:
+            lines.append("Left out %s that %s no swap from the swap figures."
+                         % (plural(missing, "sample"), "holds" if missing == 1 else "hold"))
     if early is not None:
         # Markdown only: the JSON's shape MUST stay as it was (ruling R2, Q7).
         lines.append("The sampler ended early (%s): its record stops at %s." % (early[0], clock(early[1], tz)))

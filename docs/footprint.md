@@ -473,7 +473,8 @@ it says otherwise.
 - **`procs`, `pss_kib` and `rss_kib` cover the whole attributed set**, orphans included, not the
   session's live tree alone.
 - **`agentspace-footprint` reads a record from before this story unchanged**, and the new members
-  change none of its figures. Its JSON has the same shape for both formats.
+  change none of its figures. Its JSON has the same shape for every format: a record from 2 holds
+  no swap, so its swap figures are `null`.
 
 ### How orphans are attributed
 
@@ -574,9 +575,10 @@ or 2 keeps its meaning**, and the line kinds are the same four.
 | session | `ended` | `true` on an ended session's line. A live session's line has no such member |
 | session | `transcript_id` | The session's transcript, a UUID, which is its file's name without `.jsonl`. Left out when it could not be read |
 
-- **A record from 3 is read with the readers of v1.09-T02** (E1.09-T02-S01 and E1.09-T02-S02). Until
-  those are merged, `agentspace-footprint` and `agentspace-agents` take an ended line for a live
-  one.
+- **A record from 3 is read with the readers of v1.09-T02** (E1.09-T02-S01 and E1.09-T02-S02).
+  `agentspace-footprint` reads an ended line as such, from E1.09-T02-S01's merge ("What
+  `agentspace-footprint` does with a record from 3", below). `agentspace-agents` takes an ended line
+  for a live one until E1.09-T02-S02 is merged.
 
 ### An ended session's lines
 
@@ -635,6 +637,36 @@ or 2 keeps its meaning**, and the line kinds are the same four.
 - **It opens that one file, at most 64 KiB, at each sample of a live session**, since one process
   can change its transcript. It never lists the folder, opens no other file of it and reads no
   transcript. Nothing else of the file reaches the record, the journal or an error file.
+
+### What `agentspace-footprint` does with a record from 3
+
+RFC 2119 keywords; the capitals are load-bearing. From E1.09-T02-S01 (#0483; D177, M7):
+
+- **A session line is ended only when its `ended` member is exactly `true`.** Any other line,
+  `false`, `1`, `"true"` and `null` included, is live.
+- **The self figures, `samples`, `first_seen`, `last_seen` and `sessions_peak` come from live lines
+  alone.** A self CPU interval counts only between two live lines that follow each other among all
+  of the session's lines, so no interval into or out of an ended line counts, and none of them adds
+  to the clamped count.
+- **The tools figures, the session's and the concurrency's, come from every line.** Each pair of
+  lines that follow each other gives an interval, a live-to-ended one included, and a gap between
+  two lines is counted once.
+- **Each session gains `ended_samples`**, its ended lines in the window, placed after `samples`. A
+  session with ended lines alone in the window keeps its row, with `samples` 0, `null` for its self
+  figures and for `first_seen` and `last_seen`, and `-` in the Markdown's Seen column.
+- **`host` gains `swap_used_gib`, with a peak, p95 and p50, and `swap_total_gib`**, the largest
+  total of the samples. Only a sample whose host line has both swap members as numbers counts; a
+  member that is not a number counts as absent and MUST NOT make the line malformed. A host with
+  no swap, 0 and 0, gives 0 and no note. When no sample counts, the figures are `null`.
+- **The Markdown's Host table gains four columns after the memory ones:** Swap GiB peak, p95 and
+  p50, and Swap total GiB, a `null` printing as `-`.
+- **Its notes gain, in the Markdown only** and in this order, before the early-end note: one line
+  naming each session with ended lines in the window, with their count and the time of the last
+  one, as "last seen" then, since the work MAY go on past the window or the record; then, for swap,
+  either "No swap figures", when no sample read holds it, or a count of the samples left out of the
+  swap figures. A window that keeps no sample gets neither swap note.
+- **The JSON has one shape for every record**, from 1, 2 or 3: the same keys, `null` where a record
+  has nothing to say.
 
 ## Measure a new project
 
