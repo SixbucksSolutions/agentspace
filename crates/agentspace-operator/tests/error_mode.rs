@@ -41,8 +41,12 @@ const CREATE_DEFAULT_ERROR_MODE: u32 = 0x0400_0000;
 /// the operator's own that times out. The exit code and the lines can then be those of a good run,
 /// so a person MUST NOT close a dialog while these tests run.
 ///
-/// `the_operator_sets_its_error_mode_first` reads the mode and does not depend on a dialog, so
-/// there the limit only catches a hang.
+/// `the_operator_sets_its_error_mode_first` catches that for the call in the operator's `main`: it
+/// reads the mode from outside and does not depend on a dialog, so there the limit only catches a
+/// hang.
+///
+/// One unguarded run of `up` did end early: 10.63 s, on 2026-11-24, with a good run's exit code and
+/// lines. Its cause is not known. A dialog closed from outside is a likely one, and was not shown.
 const LIMIT: Duration = Duration::from_secs(120);
 
 /// A throwaway home that is removed when it goes out of scope.
