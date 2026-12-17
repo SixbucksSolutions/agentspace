@@ -194,7 +194,17 @@ function Test-SyncCalls([string]$Name, [string[]]$Arguments, [string]$Alias, [st
       $a = @($scp[0]['a'])
       if ($a.Count -ne 6 -or -not (Test-Same $a[0..3] @('-o', $caf, '-q', '-r')) -or $a[5] -cne "${Alias}:$staging") { $p.Add("scp of box/system is not -o ClearAllForwardings=yes -q -r <folder> ${Alias}:$staging") }
       $a = @($scp[1]['a'])
-      if ($a.Count -ne 5 -or -not (Test-Same $a[0..2] @('-o', $caf, '-q')) -or -not (Test-HpSamePath $a[3] $ca) -or $a[4] -cne "${Alias}:$staging/agentspace_ca.pub") { $p.Add("scp of the CA's public key is not ... %USERPROFILE%\.agentspace\ca\agentspace_ca.pub ${Alias}:$staging/agentspace_ca.pub") }
+      # The CA's key is sent from a file named agentspace_ca.pub in the command's own folder, holding the derived
+      # line alone: the laptop file's first two words, joined by one space, and one line feed (D181 H1).
+      $caHex = if ($a.Count -ge 4) { Get-HpOperatorHex $h ([string]$a[3]) } else { $null }
+      $caSource = if ($caHex) { Join-Path $h.UserProfile ".agentspace\operator\$caHex\agentspace_ca.pub" } else { '' }
+      if ($a.Count -ne 5 -or -not (Test-Same $a[0..2] @('-o', $caf, '-q')) -or -not (Test-HpSamePath $a[3] $caSource) -or $a[4] -cne "${Alias}:$staging/agentspace_ca.pub") { $p.Add("scp of the CA's public key is not ... %USERPROFILE%\.agentspace\operator\<32 hex>\agentspace_ca.pub ${Alias}:$staging/agentspace_ca.pub") }
+      else {
+        $caWords = @((([IO.File]::ReadAllText($ca).Trim() -split '[\r\n]')[0]) -split '[ \t]+' | Where-Object { $_ })
+        $caWantSha = [BitConverter]::ToString([Security.Cryptography.SHA256]::HashData([Text.Encoding]::ASCII.GetBytes("$($caWords[0]) $($caWords[1])`n"))).Replace('-', '').ToLowerInvariant()
+        $caSeen = @($scp[1]['paths'])[0]
+        if ($null -eq $caSeen -or $caSeen['type'] -ne 'file' -or $caSeen['sha'] -cne $caWantSha) { $p.Add('The CA''s public key file, as it was at the copy, is not the derived line alone: the key type and the base64, one space between them, and one line feed, with no comment and no carriage return') }
+      }
       $a = @($scp[2]['a'])
       if ($a.Count -ne 5 -or -not (Test-Same $a[0..2] @('-o', $caf, '-q')) -or -not (Test-HpSamePath $a[3] $claude) -or $a[4] -cne "${Alias}:.claude/CLAUDE.md") { $p.Add("scp of CLAUDE.md is not ... %USERPROFILE%\.claude\CLAUDE.md ${Alias}:.claude/CLAUDE.md") }
       $a = @($scp[3]['a'])
