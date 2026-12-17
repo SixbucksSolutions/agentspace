@@ -647,6 +647,10 @@ as needed, up to 64 GiB, "so it stays a minimum of 60% used".**
   root filesystem to 100%. The keeper grew it 20 to 50 GiB (`grow -Host agentspace -GiB 30`,
   checked against `status -Host` first) at 8:03pm Eastern: 48G, 12G used (24%), below the floor on
   his word. `/tmp` on this host is a 1.9 GB tmpfs, so a build folder MUST NOT be put under it.
+- **swimcoach's host, ahead of swimcoach 2.0's parallel turns, on Terry's word** (2026-12-17,
+  "Yes, 40 GiB"): its keeper asked for 40 GiB for 7 checkouts a turn. The keeper grew it 20 to
+  40 GiB (`grow -Host swimcoach -GiB 20`, checked against `status -Host` first) with the host
+  running, at 6:01pm Eastern: 38G, 13G used (34%), below the floor on his word.
 
 ## Sizing a host before it runs agents
 
