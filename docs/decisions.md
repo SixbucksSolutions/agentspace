@@ -9182,6 +9182,15 @@ change a ruling, through the architect.
     most 12 hours long.
   - **A `claude` process held by an ended session becomes a session of its own**, with its live
     descendants, as today. What they had used by their last sample stays in the ended session's sum.
+  - **Added on dev lead 1's premise check (architect, 2026-12-17, for E1.09-T01-S01):**
+    - A session whose process is alive and still matches, but is now found under another live session's
+      work, has not ended. Its state is dropped as today, the other session claims it, and it gets no ended
+      line.
+    - When a process the ended session holds reaps such a `claude`, what that `claude` used as a session of
+      its own MUST NOT enter the ended session's `tools.cpu_s`. Where the split cannot be known, the sum is
+      left short, and it never falls.
+    - The session's own `cutime` and `cstime` stay in `tools.cpu_s` after its end, as before it; only its
+      `utime` and `stime` stay out. A held process that is a zombie does not keep the line.
 - **M4, the host line carries swap** (#0304): `swap_total_kib` and `swap_used_kib`, `SwapTotal` and
   `SwapTotal` less `SwapFree` from the same read of `/proc/meminfo` as the memory. A host with no swap
   writes 0 and 0. Both members are left out when either line is missing. A fourth test seam,
