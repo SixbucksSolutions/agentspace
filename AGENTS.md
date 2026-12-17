@@ -285,8 +285,9 @@ lease API: projects ask for compute and get a way to SSH in, without knowing wha
   line, as [docs/handoff-v1.0-keeper.md](docs/handoff-v1.0-keeper.md) says. **The architect who lays
   out v1.09 reads [docs/handoff-v1.09.md](docs/handoff-v1.09.md) first**; it stands alone.
 - **v1.08 is in Completed** (Terry, "Reviewed & approved" on the board, 8:18am Eastern, 2026-12-17):
-  #0453 and its nine stories. v1.09 (#0334) is next in order; it and the releases after it MUST NOT be
-  laid out until Terry says so.
+  #0453 and its nine stories. **v1.09 (#0334) MAY be laid out: Terry's word is "lay out
+  1.09"** (8:18am Eastern that day). Each of its turns starts only when Terry says so, and the releases
+  after it MUST NOT be laid out until Terry says so.
 - **Where v1.0 got to before its layout:** D105 to D121 in [docs/decisions.md](docs/decisions.md), from
   2026-11-28. The real project is ItineraryWatch, on `linux/arm64` (D105, D106, D109, D110). Every
   host moved to us-east-2, and the four us-west-2 hosts were torn down (D107). v1.0-T00 ran ahead of

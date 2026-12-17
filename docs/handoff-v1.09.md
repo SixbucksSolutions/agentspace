@@ -2,11 +2,12 @@
 
 RFC 2119 keywords; the capitals are load-bearing.
 
-**Written by `Agentspace Inception Architect (EC2)` on 2026-12-16, after v1.08-T02's last merge.** It
-is the first thing the architect who lays out v1.09 (#0334) reads, and it stands alone.
-[handoff-v1.08.md](handoff-v1.08.md) is now history, and this file carries what of it is still in use.
-[handoff-v1.0-architect.md](handoff-v1.0-architect.md) is the day-one handoff for this seat and still
-holds where this file does not replace it.
+**Written by `Agentspace Inception Architect (EC2)` on 2026-12-16, after v1.08-T02's last merge, and
+brought up to date on 2026-12-17 on Terry's word** ("write a handoff and post clear prompt to start
+1.09", 8:19am Eastern). It is the first thing the architect who lays out v1.09 (#0334) reads, and it
+stands alone. [handoff-v1.08.md](handoff-v1.08.md) is now history, and this file carries what of it is
+still in use. [handoff-v1.0-architect.md](handoff-v1.0-architect.md) is the day-one handoff for this seat
+and still holds where this file does not replace it.
 
 ## Start here
 
@@ -22,8 +23,12 @@ holds where this file does not replace it.
 5. **Arm the board watcher** under the Monitor tool, for 30 minutes, and again each time it expires:
    `cd /home/ubuntu/agentspace && python3 -I ~/briefs/board-watch.py 2>&1`. The script is on this host,
    outside the repository.
-6. **v1.09 MUST NOT be laid out until Terry says so.** v1.08, which blocked it, is in Completed. Starting
-   each turn takes a word of its own.
+6. **Terry has given the word to lay out v1.09** ("lay out 1.09", 8:18am Eastern, 2026-12-17). Nothing of
+   it was designed, numbered or created before this handoff. The order is: check each card's premise,
+   settle the design as a numbered decision, then the layout as another, the plan file, and the stories
+   with their board links in Ready For Work.
+7. **No turn starts on that word.** Starting each turn takes a word of its own. The epic's move to In
+   Progress and the `v1.09` milestone wait for his word to start T01.
 
 ## Where things stand
 
@@ -32,29 +37,62 @@ holds where this file does not replace it.
 - **Releases are worked in version order** (Terry, 2026-12-15), so which comes next is not a question for
   him. v1.09 (#0334) is next, and v1.10 (#0335) follows.
 - **Backlog holds no loose card.** #0479 went to v1.09 (D176).
+- **Nothing is running:** no dev lead, no open pull request, and `milestones.json` holds none. v1.08's
+  live checks have all passed ([runs/v1.08-t02.md](runs/v1.08-t02.md), "What it left").
+- **The next free numbers on 2026-12-17:** decision D177, question Q31, card #0480. Check each before
+  using it.
+- **The host:** agentspace's `linux/arm64` host, `m` (4 vCPUs, 15 GiB), its 48 GB disk 27% used, under a
+  resident lease that ends at 7:48am Eastern, 2026-12-18.
 
 ## The scope ahead: v1.09
 
 **Measurement you can size from.** D131's fit F1 sizes every plan from measured turns, so what the
-sampler misses biases every lease. Nothing of it is designed: the design comes first, as D171 was for
-v1.08.
+sampler misses biases every lease. [footprint.md](footprint.md) is the sampler's, the join's and the
+report's document. The design comes first, as D171 was for v1.08.
 
-| Cards | What | Where it runs |
+**Each claim below was read in the code at 8060e5e on 2026-12-17.** None was run.
+
+| Card | What | What the code shows |
 |---|---|---|
-| #0298, #0304 | Work that outlives its session is counted; the host line carries swap | `box/system`, Linux |
-| #0300 | The join picks each session's own transcript | `box/system`, Linux |
-| #0299 | A cgroup for each agent session: a design question first, and the largest | `box/system`, and how sessions start on a host |
-| #0381, #0384, #0385 | The sampler's own tests hold under load and on a second run | `box/tests`, Linux |
-| #0479 | The operator's no-dialog test tells a slow start from a dialog (D141 A1) | Windows only |
+| #0298 | Work that outlives its session is still counted | It holds: `attribute` in `box/system/agentspace-sample` drops every key and state of a session that is no longer one |
+| #0304 | The host line carries swap | It holds: `sample` writes `mem_used_kib` and nothing of swap |
+| #0300 | The join picks each session's own transcript | It holds: `agentspace-agents` keeps the transcripts that share the most worktrees, then takes the greatest overlap |
+| #0299 | A cgroup for each agent session | Nothing is built: a design question first, and the largest |
+| #0381, #0384 | Two sampler tests fail under load | They stand: each asks for a rise in CPU seconds by a wall-clock point in `box/tests/test_agentspace_sample.py` |
+| #0385 | A second run of `box/tests` in one tree fails | It holds: the module is loaded with `SourceFileLoader`, and nothing turns bytecode off |
+| #0479 | The operator's no-dialog test is slower than its bound | It holds: `from_secs(10)` in `crates/agentspace-operator/tests/seam_and_hygiene.rs`, against 16.66 seconds measured (D176) |
 
-- **All but #0479 can be built and tested on this host**, with no Windows check unless a program the
-  laptop runs changes.
-- **Check each card's premise at `main` first.** Five of the eight date from 2026-11-30 or 2026-12-06,
-  and their line numbers and commits are old.
-- **#0299 MAY need a change to how agent sessions are started**, which is not agentspace's code alone. It
-  SHOULD be settled with Terry before it is a story.
-- **Done when** (the epic's): every card's own "Done when" is met, merged and installed, and one real turn
-  is measured with it. v1.09's own last turn could be that turn.
+**What the design MUST settle:**
+- **#0298, when an ended session's work stops being counted.** The card says until its processes end. The
+  points under it: what the line of an ended session says, and that it is additive; whether work found
+  only after the session ended, by its lineage or `CLAUDE_PID`, is claimed; a process that never ends; and
+  what each reader does with such a line (`agentspace-footprint`, `agentspace-agents`,
+  `scripts/watch-sampler.ps1`).
+- **#0304, the members' names,** what a host with no swap writes, and what `agentspace-footprint` says of
+  an older record that has no swap in it.
+- **#0300, the rule that tells a session's own transcript** from a checkout's that once visited the same
+  worktree, when both share it.
+- **#0299, whether to build it at all.** Agent sessions on a host are started by the Claude app, not by
+  agentspace, so a scope around each one MAY not be agentspace's to add. Bring Terry one question with a
+  recommendation before it is a story. If it is not built now, it stays open in its epic, which then
+  cannot close, or moves to another on Terry's word.
+- **Whether D131's fit is made again** from turns measured with the new sampler, or whether that is later
+  work.
+
+**What the layout MUST allow for:**
+- **`box/system` is built into the operator.** `crates/agentspace-platforms/box_system.files` lists the
+  files it embeds, the sampler, the join and the report among them. So every story that changes one
+  changes a program the laptop runs: it needs a Windows check at its final head (D139 E1). #0372's, the
+  last change to the sampler, was `cargo test -p agentspace-platforms` alone.
+- **An install comes before the measured turn.** The epic's "Done when" asks for one real turn measured
+  with the new sampler. The keeper installs the operator, and a host gets the new files at its next full
+  provisioning run or a `sync`. So the measured turn is one that starts after that install.
+- **One file, several stories.** #0298 and #0304 both change `agentspace-sample`, and they, #0381, #0384
+  and #0385 all change `test_agentspace_sample.py`. Give each file one story, or say which merges first.
+  #0298's own new cases need tests that hold under load.
+- **#0479 is a Windows-only test.** It can be written and cross-checked on EC2 (clippy for
+  `x86_64-pc-windows-msvc`), and shown only by the Windows runner: the case passing repeatedly, and the
+  dialog plant failing it.
 
 ## What you own, and what the keeper owns (D126)
 
