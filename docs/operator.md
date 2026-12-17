@@ -6770,23 +6770,24 @@ and runs its `install.sh` as root from that folder. The install:
   `box/tests` alone (D63), and the one-step runs that `AGENTSPACE_INSTALL_ONLY` makes empty it too.
 - **Fails at once if `agentspace_ca.pub` is missing or empty**, printing `install.sh:
   agentspace_ca.pub is missing; run agentspace-operator sync, which sends it` to stderr and
-  exiting 1. **It also fails at once, with the same exit, unless the file is exactly one
-  `ssh-ed25519` key on one line** (D181 H2), since sshd trusts every key in the file: its bytes MUST
-  be one line and one LF, with no CR and nothing after the LF; the line MUST be `ssh-ed25519`, one
-  space and the key's base64 (`[A-Za-z0-9+/]+` and up to two `=`), with no comment; and `ssh-keygen
-  -l -f agentspace_ca.pub` MUST exit 0 and print one line. Any other file prints `install.sh:
+  exiting 1. The prototype's host files name `scripts\agentspace.ps1` there. **The repository's
+  `box\system\install.sh` is changed to this text in the pull request that removes
+  `scripts\agentspace.ps1`** (architect, 2026-11-19, for v0.06, gap FA-12): under D37's addendum
+  the host's files change only through the repository, so the clean room's builders do not edit it.
+  **That pull request is E0.06-T06-S01's, not the cutover's** (D42, 2026-11-19; E0.06-T06-S01,
+  2026-11-20), and it makes this change.
+  **It also fails at once, with the same exit, unless the file is exactly one `ssh-ed25519` key on
+  one line** (D181 H2), since sshd trusts every key in the file: its bytes MUST be one line and one
+  LF, with no CR and nothing after the LF; the line MUST be `ssh-ed25519`, one space and the key's
+  base64 (`[A-Za-z0-9+/]+` and up to two `=`), with no comment; and `ssh-keygen -l -f
+  agentspace_ca.pub` MUST exit 0 and print one line. Any other file prints `install.sh:
   agentspace_ca.pub is not one ssh-ed25519 key on one line; run agentspace-operator sync, which
   sends the CA's key alone` to stderr and exits 1, before any file is installed, and the message
   never shows the file's content. The check reads the file with bash and `ssh-keygen -l` alone and
   writes nothing. **Its seam is `AGENTSPACE_INSTALL_ONLY=ca`** (for `box/tests` alone, D63): it
   runs the check alone, in the script's own folder, prints nothing when the file is sound, exits
   with the check's status, and writes nothing outside that folder but the warnings file, which it
-  empties as every one-step run does. The prototype's host files name `scripts\agentspace.ps1` there. **The repository's
-  `box\system\install.sh` is changed to this text in the pull request that removes
-  `scripts\agentspace.ps1`** (architect, 2026-11-19, for v0.06, gap FA-12): under D37's addendum
-  the host's files change only through the repository, so the clean room's builders do not edit it.
-  **That pull request is E0.06-T06-S01's, not the cutover's** (D42, 2026-11-19; E0.06-T06-S01,
-  2026-11-20), and it makes this change.
+  empties as every one-step run does.
 - **Installs the host's files** (the table below), reloads systemd, enables and starts the idle
   timer, and enables the patch service. It prints `Installed: idle check (timer <active state>),
   patch at boot (<enabled state>)`.
