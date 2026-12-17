@@ -311,7 +311,9 @@ lease API: projects ask for compute and get a way to SSH in, without knowing wha
   1.9% of the CPU used outside every session. Its run record is
   [docs/runs/v1.09-t02.md](docs/runs/v1.09-t02.md). **All five of v1.09's laid-out stories are in Ready For
   Review; its epic, #0334, stays In Progress** while #0485 is folded into it and not laid out, since Terry did
-  not add it to T02, until he lays it out or moves it.
+  not add it to T02, until he lays it out or moves it. **Its programs were installed on the laptop at
+  12:42pm** that day, built from b2cc7d5 (8 files, 0 mismatched; the keeper program not restarted, since
+  none of its source changed), and agentspace's host was synced at 12:43pm; its two readers are `main`'s.
 - **Where v1.0 got to before its layout:** D105 to D121 in [docs/decisions.md](docs/decisions.md), from
   2026-11-28. The real project is ItineraryWatch, on `linux/arm64` (D105, D106, D109, D110). Every
   host moved to us-east-2, and the four us-west-2 hosts were torn down (D107). v1.0-T00 ran ahead of
