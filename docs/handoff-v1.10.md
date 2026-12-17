@@ -2,7 +2,8 @@
 
 RFC 2119 keywords; the capitals are load-bearing.
 
-**Written by `Agentspace Inception Architect (EC2)` on 2026-12-17, after v1.09-T03's merge.** It is the first
+**Written by `Agentspace Inception Architect (EC2)` on 2026-12-17, after v1.09-T03's merge, and brought up to
+date that day on Terry's word** ("take a lease for 1.10, write its handoff and a post clear prompt"). It is the first
 thing the architect who lays out v1.10 (#0335) reads, and it stands alone.
 [handoff-v1.09.md](handoff-v1.09.md) is now history, and this file carries what of it is still in use.
 [handoff-v1.0-architect.md](handoff-v1.0-architect.md) is the day-one handoff for this seat and still holds
@@ -23,9 +24,13 @@ where this file does not replace it.
 5. **Arm the board watcher** under the Monitor tool, for 30 minutes, and again each time it expires:
    `cd /home/ubuntu/agentspace && python3 -I ~/briefs/board-watch.py 2>&1`. The script is on this host,
    outside the repository.
-6. **v1.10 MUST NOT be laid out until Terry says so.** Nothing of it is designed,
-   numbered or created. The order is then: check each card's premise, settle the design as a numbered
-   decision, the layout as another, the plan file, and the stories with their board links in Ready For Work.
+6. **v1.10 MUST NOT be laid out until Terry says so.** Nothing of it is designed, numbered or created. The
+   order is then:
+   1. Check each card's premise against the code and, where it can be done harmlessly, on this host.
+   2. **Bring Terry the design one question at a time**, a card each, with a recommendation: the epic asks for his
+      approval of each. A story MUST NOT be made for a card before he has approved its design.
+   3. Record the design as a numbered decision and the layout as another, write `docs/plans/v1.10.json`, and
+      create the stories with their board links in Ready For Work.
 7. **No turn starts on the word to lay out.** Starting each turn takes a word of its own.
 
 ## Where things stand
@@ -45,8 +50,8 @@ where this file does not replace it.
 that Terry approves for each card** before its stories, so the design goes to him, one question a card, each
 with a recommendation.
 
-**Each claim below was read at 13a0954 on 2026-12-17.** None was run, but for the EC2 Instance Connect package,
-which is installed on this host.
+**Each claim below was read at 13a0954 on 2026-12-17.** What is said of this host was read on it that day, as a
+`linux/arm64` host. No `linux/amd64` or Windows host was looked at.
 
 | Card | What | What the code shows |
 |---|---|---|
@@ -58,15 +63,23 @@ which is installed on this host.
 - **A second key line in `agentspace_ca.pub` passes: it stands.** `check_pair` in `crates/agentspace-ca/src/keys.rs`
   compares the first two words only, and `sync` then sends the whole file.
 - **`install.sh` checks only that the file is not empty: it stands** (`[ ! -s agentspace_ca.pub ]`).
-- **The `sshd -T` check reads files only: it stands.**
+- **The `sshd -T` check reads files only: it stands, and it misses something real.** On this host `sshd -T` prints
+  `authorizedkeyscommand none`, while the running sshd was started with `-o AuthorizedKeysCommand ...` for
+  EC2 Instance Connect, below. `systemctl cat ssh.service` shows it.
 - **The CA is trusted for every account: it stands on Linux**, where no `AllowUsers` or principals file is set. A
   Windows host has `AllowUsers agent`.
 - **The staging folder is the fixed `/tmp/agentspace-system`, run with `sudo bash`: it stands** on Linux
   (`crates/agentspace-platforms/src/lib.rs`).
-- **EC2 Instance Connect is a second way in: it stands.** The package is installed on this host.
+- **EC2 Instance Connect is a second way in: it stands, and it is live.** Its package is installed here, and its
+  drop-in, `/usr/lib/systemd/system/ssh.service.d/ec2-instance-connect.conf`, passes sshd its key command.
+- **`ubuntu`'s `authorized_keys` holds one key on this host**, which no certificate or lease governs. The card does
+  not name it. It is a third way in, and MAY be the way back in that a change here needs, so find out whose it is
+  before anything is closed.
 - **A refused login's `ssm-session-worker` counts as activity: it is met.** `agentspace-idle-check` counts a
   worker only when it holds a connection to port 22 or has a child.
-- **The CA file's CRLF line endings, and `deploy` checking the CA only at its last sync,** were not checked.
+- **The CA file's CRLF line ending: it stands.** The installed `/etc/ssh/agentspace_ca.pub` has one.
+- **`deploy` checks the CA only at its last sync: met for a host's stack it creates**, which operator.md's `deploy`,
+  step 3, says is checked first. Read there, not in the code.
 
 **What the design MUST settle:**
 - **#0010, how a revocation reaches a host that is stopped.** The last release stops the host (D153 F3), so a list
