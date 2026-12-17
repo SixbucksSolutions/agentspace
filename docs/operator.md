@@ -7266,7 +7266,7 @@ its own** (D28); the template story of v0.07 (E0.07-T01-S05) adds Rust and gcc t
 **A new host's first boot also trusts the CA** (D44): the stack's `CaPublicKey` is installed with
 its sshd drop-in by the first-boot user data, so the operator's certificate is accepted at its first
 connection. `sync` then installs the CA's public key as for every host ([What sync
-installs](#what-sync-installs)), replacing the first boot's copy with the CA file's own bytes, which
+installs](#what-sync-installs)), replacing the first boot's copy with the derived line (D181 H1), the same bytes, which
 sshd reads the same (P8).
 
 **At every boot, the host grows its root partition and root filesystem to fill the root volume**,
