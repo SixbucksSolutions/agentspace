@@ -119,6 +119,9 @@ enum Localswim {
 pub(crate) struct Shared {
     /// Each folder written, by its name in the command's folder (`system`, `windows`).
     systems: RefCell<Vec<(&'static str, PathBuf)>>,
+    /// The CA's derived public key line, written into the command's folder once for all the parts
+    /// of one command (step 4).
+    ca_line: RefCell<Option<PathBuf>>,
     localswim: RefCell<Localswim>,
     /// Each build tried, by its file name: the built file, or `None` for a build that failed.
     builds: RefCell<Vec<(&'static str, Option<PathBuf>)>>,
@@ -128,6 +131,7 @@ impl Shared {
     pub(crate) fn new() -> Shared {
         Shared {
             systems: RefCell::new(Vec::new()),
+            ca_line: RefCell::new(None),
             localswim: RefCell::new(Localswim::Untried),
             builds: RefCell::new(Vec::new()),
         }
@@ -377,14 +381,21 @@ pub(crate) fn run_from_start(
         "agentspace: Copy to the instance failed.",
     )?;
 
-    // Step 4: the CA's public key into the staging folder.
+    // Step 4: the CA's public key into the staging folder. What is copied is the key derived, never
+    // the laptop's file as it is: check 4 of step 1 has shown that the laptop file's first two
+    // words equal, exactly, those of the public key derived from the CA's private key, so sending
+    // exactly those two words and one line feed is sending the derived key, with no comment, no
+    // carriage return and no second line for a host to trust (D181 H1).
     say.progress(
         &format!("Copying the agentspace SSH CA's public key ({fingerprint}) to the instance..."),
         None,
     );
     let ca_target = format!("{alias}:{}/agentspace_ca.pub", rows.staging);
     check(
-        scp(remote, &[&text(&places.ca_public_key()), &ca_target])?,
+        scp(
+            remote,
+            &[&text(&ca_file(places, seams, shared)?), &ca_target],
+        )?,
         "agentspace: Copying the CA's public key to the instance failed.",
     )?;
 
@@ -526,6 +537,22 @@ pub(crate) fn warning_file_lines(bytes: &[u8]) -> Vec<&[u8]> {
         lines.push(rest);
     }
     lines
+}
+
+/// The file step 4 copies: the CA's derived public key line, `<type> <base64>` and one line feed,
+/// written into the command's folder once for all the parts of one command. The line is built from
+/// the laptop's checked public key file by [`crate::deploy::ca_key_for_stack`], the same reading the
+/// stack's `CaPublicKey` takes (P8).
+fn ca_file(places: &Places, seams: &Seams, shared: &Shared) -> Result<PathBuf, Failure> {
+    let written = shared.ca_line.borrow().clone();
+    if let Some(path) = written {
+        return Ok(path);
+    }
+    let line = crate::deploy::ca_key_for_stack(&places.ca_public_key())?;
+    let folder = seams.folder.path(places)?;
+    let path = files::write_ca_line(&folder, &line)?;
+    *shared.ca_line.borrow_mut() = Some(path.clone());
+    Ok(path)
 }
 
 /// The host's files written out into the command's folder, once per platform for one command:

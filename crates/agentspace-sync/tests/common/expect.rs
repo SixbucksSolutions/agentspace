@@ -119,6 +119,53 @@ pub fn resolve(rig: &Rig, path: &str, folder: Folder, what: &str) -> String {
     }
 }
 
+/// The line `sync` copies as the CA's public key: the first two words of the laptop's file, joined
+/// by one space, and one line feed, with no comment and no carriage return (operator.md, sync,
+/// step 4; D181 H1).
+pub fn derived_ca_line(rig: &Rig) -> Vec<u8> {
+    let path = rig
+        .home
+        .join(".agentspace")
+        .join("ca")
+        .join("agentspace_ca.pub");
+    let text = std::fs::read_to_string(path).expect("The throwaway CA's public key is there");
+    let first = text.trim().split(['\n', '\r']).next().unwrap_or_default();
+    let mut words = first.split_whitespace();
+    let kind = words.next().expect("A public key has a type");
+    let key = words.next().expect("A public key has a key");
+    format!("{kind} {key}\n").into_bytes()
+}
+
+/// Checks that the `scp_number`th scp (counted from 1) copied the CA's public key from the file
+/// named `agentspace_ca.pub` in the command's own folder, and that the file's bytes, read as the
+/// stand-in saw them at the call, were exactly [`derived_ca_line`]: never the laptop's file as it
+/// is, whatever its comment and line endings (operator.md, sync, step 4; D181 H1).
+pub fn check_ca_source(
+    rig: &Rig,
+    log: &Log,
+    scp_number: u32,
+    source: &str,
+    folder: Folder,
+    what: &str,
+) {
+    let operator = rig.home.join(".agentspace").join("operator");
+    rig.same_path(
+        &format!("{what}'s source"),
+        &resolve(rig, source, folder, &format!("{what}'s source")),
+        &operator.join("agentspace_ca.pub"),
+    );
+    let snap = log.file_snap("scp", scp_number);
+    let want = derived_ca_line(rig);
+    rig.check(
+        snap.len() == 1 && snap[0].1 == want.len() as u64 && snap[0].2 == fnv(&want),
+        &format!(
+            "{what} MUST copy the CA's public key line alone, `<type> <base64>` and one line feed, with no comment and no carriage return, as the stand-in read it at the call; it read {} byte(s) of the expected {}",
+            snap.first().map_or(0, |s| s.1),
+            want.len()
+        ),
+    );
+}
+
 /// Checks the ssh, scp and go calls of a finished `sync` of swimcoach's host over its own alias,
 /// `agentspace-host.swimcoach` (D128), and what they saw. What it sends is in the command's own
 /// folder, as operator.md, The operator's folder, one per command, says of every command (v0.07).
@@ -144,10 +191,6 @@ pub fn check_calls_with(
     folder: Folder,
 ) {
     let home = rig.home.clone();
-    let ca_pub = home
-        .join(".agentspace")
-        .join("ca")
-        .join("agentspace_ca.pub");
     let operator = home.join(".agentspace").join("operator");
 
     let ssh = log.calls("ssh");
@@ -192,7 +235,7 @@ pub fn check_calls_with(
             && s2.args[4] == format!("{alias}:{STAGING}/agentspace_ca.pub"),
         &format!("Call 3 MUST be `scp -o ClearAllForwardings=yes -q <ca pub> {alias}:.agentspace-system/agentspace_ca.pub`"),
     );
-    rig.same_path("Call 3's source", &s2.args[3], &ca_pub);
+    check_ca_source(rig, log, 2, &s2.args[3], folder, "Call 3");
     // ssh 2: the install, as root, removing the staging folder only after it.
     let c4 = is_ssh(ssh[1], rig, "Call 4", alias);
     let at_install = c4.find("install.sh");

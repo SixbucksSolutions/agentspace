@@ -86,6 +86,15 @@ pub(crate) fn write_template(_places: &Places, folder: &Path) -> Result<PathBuf,
     Ok(path)
 }
 
+/// Writes the CA's public key line, `<type> <base64>` and one line feed, to
+/// `<folder>\agentspace_ca.pub`, the command's own folder, and returns its path. It is the file
+/// `sync`'s step 4 copies, never the laptop's own (operator.md, sync, step 4).
+pub(crate) fn write_ca_line(folder: &Path, line: &str) -> Result<PathBuf, Failure> {
+    let path = folder.join("agentspace_ca.pub");
+    std::fs::write(&path, format!("{line}\n")).map_err(|_| cannot_write(&path))?;
+    Ok(path)
+}
+
 /// Writes a platform's carried host files, the seam's sync row's `files` (`box\system` on Linux,
 /// `box\windows` on Windows), to `<folder>\<name>\`, in the command's own folder, after removing
 /// whatever that held, so it holds exactly the carried files. Returns that folder's path.
