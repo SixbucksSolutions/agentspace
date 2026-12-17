@@ -434,6 +434,20 @@ pub fn remove_github_token(home: &Path, project: &str) -> Result<bool, StateFail
     }
 }
 
+/// Runs `f`, which reads the token from the process's stdin, with the console's echo off when
+/// stdin is a Windows console, and the console's mode put back afterwards on every path (D181 G4:
+/// the token is never shown). Off Windows, and when stdin is not a console, `f` runs as it is.
+pub fn with_stdin_echo_off<T>(f: impl FnOnce() -> T) -> T {
+    #[cfg(windows)]
+    {
+        crate::github_windows::with_stdin_echo_off(f)
+    }
+    #[cfg(not(windows))]
+    {
+        f()
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -671,6 +685,30 @@ mod tests {
         ]
         .concat();
         assert_eq!(parse(&two_marks, "p"), None, "two marks");
+    }
+
+    /// The schema's samples (schemas/state/samples, and its invalid folder): the reader takes every
+    /// valid one and refuses every invalid one, so it is never looser than the schema.
+    #[test]
+    fn the_reader_agrees_with_the_schemas_samples() {
+        let samples = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../schemas/state/samples");
+        let mut seen = (0, 0);
+        for (dir, valid) in [(samples.clone(), true), (samples.join("invalid"), false)] {
+            for entry in std::fs::read_dir(&dir).unwrap() {
+                let name = entry.unwrap().file_name().to_string_lossy().into_owned();
+                if !name.starts_with("github-token.state.") {
+                    continue;
+                }
+                let bytes = std::fs::read(dir.join(&name)).unwrap();
+                assert_eq!(parse(&bytes, "agentspace").is_some(), valid, "{name}");
+                if valid {
+                    seen.0 += 1;
+                } else {
+                    seen.1 += 1;
+                }
+            }
+        }
+        assert!(seen.0 >= 1 && seen.1 >= 10, "Samples found: {seen:?}");
     }
 
     #[test]

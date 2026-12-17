@@ -168,6 +168,7 @@ the conformance file for each of these points passes against it. The last column
   [a project's stable alias](#a-projects-stable-alias)
 - [The CA](#the-ca)
 - [The push stamp](#the-push-stamp)
+- [A project's GitHub token](#a-projects-github-token)
 - [The keeper's files](#the-keepers-files), with [another host's holder](#another-hosts-holder)
   and [the milestones copies](#the-milestones-copies)
 - [The guard's files](#the-guards-files): [the guard's log](#the-guards-log) and
@@ -295,7 +296,8 @@ starts; unset or empty means the default. What each means to the lease CLI is
   `SYSTEM` or `Administrators`, and readable or writable by no other principal. A private key that
   another principal can read is refused by ssh as unprotected, and so is a configuration file that
   another principal can write.
-- **Owner-only:** all four of these hold. Only the CA uses it ([The CA](#the-ca)).
+- **Owner-only:** all four of these hold. The CA uses it ([The CA](#the-ca)), and from v1.10 a
+  project's GitHub token ([A project's GitHub token](#a-projects-github-token); D181 G4).
   1. **Owner:** the file's or folder's owner is the security identifier (SID) of the user the
      process runs as: the user SID of the process's token, never a group such as
      `Administrators`.
@@ -472,6 +474,9 @@ section, which this table only summarizes. "Never" under Removed means agentspac
 | `%USERPROFILE%\.agentspace\hosts.lock` | [The host registry lock](#the-host-registry-lock) | Every writer of `hosts.json` | None; it is held, not read | Never |
 | `%USERPROFILE%\.agentspace\hosts.json.<hex>.tmp` | The host registry's temporary file | The same | None | At once |
 | `%USERPROFILE%\.agentspace\projects.json` | [The project list](#the-project-list) (D54) | A person, or the architect with Terry's yes; never agentspace | The driver and `provision`, for a project with no host on the lease's or the run's platform (D91) | Never |
+| `%USERPROFILE%\.agentspace\github\` | [A project's GitHub token](#a-projects-github-token)'s folder, owner-only (D181 G4) | `agentspace-operator github-token`, which makes it owner-only when it is missing | The same, and the token's reader | Never |
+| `%USERPROFILE%\.agentspace\github\<project>.json` | [A project's GitHub token](#a-projects-github-token), encrypted with DPAPI for the user, owner-only (D181 G4, D182 L4) | `agentspace-operator github-token` | `agentspace-state`'s `github_token`, through which the token push reads it (D181 G5) | `github-token -Remove` |
+| `%USERPROFILE%\.agentspace\github\<project>.json.<hex>.tmp` | Its temporary file, owner-only from its create call | `github-token` | None | At once |
 | `%USERPROFILE%\.agentspace\guard.log` | [The guard's log](#the-guards-log) (D56, D63) | `agentspace-operator guard`, which appends to it, and nobody else | People | Never |
 | `%USERPROFILE%\.agentspace\guard.lock` | [The guard's lock](#the-guards-lock) (D56, D63) | `agentspace-operator guard`, for the run's life; the keeper, which only tries it | None; it is held, not read | Never |
 | `%USERPROFILE%\.agentspace\start.log` | [The start log](#the-start-log) (D171 G3, D172 K12; from E1.08-T02-S01, #0473) | Every program that asks for `ec2 start-instances`, which appends to it: the ProxyCommand (`agentspace-ssh-proxy`), and `agentspace-operator` in `up`, `sync`, `deploy` (in its `sync` step), `bootstrap` and `provision` | People | Never |
@@ -1946,13 +1951,14 @@ the schema disagree, both are wrong and MUST be fixed together.
 **The document** is `{"version":0,"projects":[<entry>, ...]}`:
 - **`version`** is the integer `0`. A reader MUST refuse any other value as an invalid file.
 - **`projects`** is an array of entries, each an object with these members, and no others; until
-  v0.12 an entry held exactly the first two:
+  v0.12 an entry held exactly the first two, and until v1.10 at most the first three:
 
 | Member | Required | Value |
 |---|---|---|
 | `name` | Yes | The project, in the lease contract's normalized form: `^[a-z0-9]([a-z0-9-]{0,30}[a-z0-9])?$(?!\n)` |
 | `approved` | Yes | The date Terry approved it, `YYYY-MM-DD`: `^[0-9]{4}-(0[1-9]\|1[0-2])-(0[1-9]\|[12][0-9]\|3[01])$(?!\n)` |
 | `platforms` | No | From v0.12: the whole list of platforms the project MAY have a host made on, each with the date Terry approved it (D91, D101; architect, 2026-11-26, for v0.12-T01, pin P4). An array of at least one approval, each an object with exactly two members, both required: `platform`, a normalized platform by the lease's normalized platform pattern, the lease state file's and lease.output.schema.json's, by its form and not from a list (pin P4): `^[a-z0-9]+/[a-z0-9]+(/[a-z0-9]+)?$(?!\n)`, and not one whose architecture is `aarch64` or that is `arm64/v8`; and `approved`, the date Terry approved that platform for the project, in the form of the entry's `approved`. Written after `approved` |
+| `repository` | No | From v1.10 (D181 G3): the project's one GitHub repository, `<owner>/<name>`, for which its [GitHub token](#a-projects-github-token) is made: the owner `^[A-Za-z0-9]([A-Za-z0-9-]{0,37}[A-Za-z0-9])?$`, a `/`, then the name, 1 to 100 of ASCII letters, digits, `.`, `_` and `-`, and neither `.` nor `..`; the schema's pattern is `^[A-Za-z0-9]([A-Za-z0-9-]{0,37}[A-Za-z0-9])?/(?!\.\.?$)[A-Za-z0-9._-]{1,100}$(?!\n)`. Absent, the project has no repository, and `github-token` stores no token for it ([operator.md, github-token](operator.md#github-token)). Stored as written: a reader MUST NOT change its case. Written after `platforms` when the entry has it, else after `approved` |
 
 - **A project is listed when an entry's `name` equals the lease's normalized project, exactly.** A
   reader MUST NOT normalize a stored name: one that is not in the normalized form fails the schema.
@@ -1987,12 +1993,17 @@ the schema disagree, both are wrong and MUST be fixed together.
 - **Two entries with one `name` make the file not valid**, though the schema cannot refuse it, as
   two host records with one project do.
 - **An object that names one member twice makes the file not valid.**
+- **`repository` names the repository a project's GitHub token is for, from v1.10** (D181 G3). It is
+  read by `github-token` alone, which refuses to store a token for a project whose entry lacks it,
+  and nothing compares it with GitHub: a repository that does not exist is found when Terry makes
+  the token. `null` is never accepted for it.
 
 **Who writes it: a person, or the architect with Terry's yes, never agentspace** (D54). Every
 entry takes Terry's yes, recorded as its `approved` date, and from v0.12 every platform in
 `platforms` takes its own, recorded as that approval's `approved` (D91; Q21). No agentspace
 program creates, changes or removes it, and none offers to. For v0.07 it holds `agentspace` alone
-(D54). swimcoach needed no entry while its host was the box; from v1.0-T04 its host is an ordinary
+(D54). **From v1.10 an entry's `repository` is written by the keeper on Terry's word**, like any
+other change to an entry (D181 G3). swimcoach needed no entry while its host was the box; from v1.0-T04 its host is an ordinary
 one, made from its entry like any project's, which Terry's `scripts\retire-v10-box-record.ps1`
 adds, `{"name":"swimcoach","approved":"2026-11-30"}`, `linux/arm64` alone (D128).
 - **At v0.12's install the architect adds `platforms` to `agentspace`'s entry**, listing
@@ -2020,7 +2031,9 @@ adds, `{"name":"swimcoach","approved":"2026-11-30"}`, `linux/arm64` alone (D128)
 ([driver.md](driver.md#where-it-places-a-lease); [operator.md](operator.md#provision)), and from
 v0.12 for a project with no record on the lease's platform, or the run's (D91). A reader
 reads it while it holds [the host registry lock](#the-host-registry-lock), so its answer and the
-record it adds agree. A reader SHOULD open it sharing read, write and delete.
+record it adds agree. **From v1.10 `github-token` reads it too**, without that lock, for the
+project's `repository`, before it reads a token from stdin; it writes no record
+([operator.md, github-token](operator.md#github-token); D181 G4). A reader SHOULD open it sharing read, write and delete.
 
 **A lease on a platform its project is not approved for, with no host on that platform, is
 `unsatisfiable` with `no_capacity`** (D91, as D54 answers a project with no entry; architect,
@@ -2038,7 +2051,9 @@ refuses a file whose entry holds `platforms` as not valid, by its schema, and so
 with `internal` for a project with no host, and its `provision` for one with no record fails,
 as for any file that is not valid (below). **So v0.12's programs MUST be installed together**, as
 the host registry's [`platform`](#a-hosts-platform-and-names) requires too, and Q21 has the
-architect write `platforms` at the install itself.
+architect write `platforms` at the install itself. **The same holds for `repository`, from v1.10**
+(D181 G3): a program built before v1.10 refuses an entry holding it, so the keeper MUST NOT write a
+`repository` before v1.10's programs are installed.
 
 **A missing file lists nothing** (D54), so a laptop without one makes no host at all. **Something at
 its path that is not a file, a file that cannot be opened, or a file that is not valid, lists
@@ -3695,6 +3710,95 @@ v0.07 the stamp is kept per host (D50):** every host's is in its own folder
 - **Never removed by agentspace.** A person, or a check, MAY delete it or set it aside to force the
   next push ([operator.md](operator.md#the-stamp)). Nothing locks it
   ([Concurrency](#concurrency)).
+
+## A project's GitHub token
+
+**`%USERPROFILE%\.agentspace\github\<project>.json` holds one project's GitHub token, encrypted for
+the Windows user alone, and when it was stored** (D181 G2, G4, G7; D182 L4; from E1.10-T01-S04,
+#0490). The token is one fine-grained personal access token per project, made by Terry in GitHub's
+web page for the project's one repository, its entry's [`repository`](#the-project-list) (D181 G2,
+G3). Its schema is
+[`schemas/state/github-token.state.schema.json`](../schemas/state/github-token.state.schema.json),
+which no program carries: the reader checks the file in code, and is stricter than the schema
+(below). Where this section and the schema disagree, both are wrong and MUST be fixed together.
+
+- **Its place:** `<home>\.agentspace\github\<project>.json`, `<home>` being `USERPROFILE` and
+  `<project>` the project in the lease contract's normalized form,
+  `^[a-z0-9]([a-z0-9-]{0,30}[a-z0-9])?$`. **`AGENTSPACE_STATE_DIR` MUST NOT move it.** A project
+  name that is not in that form names no file: no path is built from it, and the writer, the reader
+  and the removal each refuse it as not valid.
+- **Its form:** one line, then one LF, its members in this order, written as UTF-8 with no byte
+  order mark:
+
+  ```
+  {"version":0,"project":"<project>","stored_at":"<time>","token_dpapi_hex":"<hex>"}
+  ```
+
+  `version` is the integer `0`; `project` the file's own project; `stored_at` the UTC time the token
+  was stored, in the contract's time form, `YYYY-MM-DDTHH:MM:SSZ`, from which its age is counted
+  (D181 G7); and `token_dpapi_hex` the DPAPI blob of the token's UTF-8 bytes, as lowercase hex
+  digits.
+- **The token MUST NOT be on the disk in plain text, here or anywhere else.** The blob is made by
+  `CryptProtectData` with no description, the entropy the UTF-8 bytes of `agentspace github token `
+  followed by the project (so `agentspace github token agentspace` for agentspace's), no prompt
+  structure and `CRYPTPROTECT_UI_FORBIDDEN` alone: it is the Windows user's alone, and MUST NOT be
+  made with `CRYPTPROTECT_LOCAL_MACHINE`, which any user of the computer could decrypt. It is
+  decrypted by `CryptUnprotectData` with the same entropy and flag, which succeeds only as the same
+  user on the same computer.
+- **Its access rules: owner-only** ([Access rules](#access-rules); D17), the `github` folder and the
+  file each. **The folder is made owner-only in its create call**, with the security descriptor
+  `O:<user>D:P(A;OICI;FA;;;<user>)`, `<user>` being the user SID of the process's token. **The file
+  is written through a temporary file in the same folder, `<project>.json.<hex>.tmp`, made
+  owner-only in its create call** (`O:<user>D:P(A;;FA;;;<user>)`, never replacing a file that
+  exists), then moved over the file as [Replacing a file](#replacing-a-file) says, so neither the
+  folder nor the file ever exists with rules it inherited. **A `github` folder that exists and is
+  not owner-only MUST be refused, never repaired**, as the CA's folder is. `<home>\.agentspace` is
+  made when it is missing, with inherited rules, as every first writer of a file in it does.
+- **Who writes it:** `agentspace-operator github-token -Project <project>` alone, through
+  `agentspace-state`'s `store_github_token`, and only for a project whose entry in the project list
+  names its `repository` ([operator.md, github-token](operator.md#github-token)). **Who removes
+  it:** `github-token -Project <project> -Remove`, through `remove_github_token`, on every system.
+  Nothing else removes it: `retire` leaves it, since it is the project's, not a host's.
+- **Who reads it:** `agentspace-state`'s `github_token(home, project)`, its one reader (D182 L4),
+  through which the token push carries the token to the project's hosts (D181 G5;
+  [operator.md, The token push](operator.md#the-token-push)). It returns the token and its stored
+  time. **Neither its `Debug` nor anything else of agentspace's prints the token**, and the token's
+  text is held in memory that zeroes itself when dropped. A program that reads it MUST NOT print,
+  log or write the token, or pass it as an argument (D181 G4, G5).
+- **The reader's answers, in this order**, each a failure but the first two rows and the last:
+
+  | What it finds | Its answer |
+  |---|---|
+  | A project not in the normalized form | Not valid; no path is built |
+  | No file, or no `github` folder, or a file where the folder belongs | No token, on every system |
+  | A file, on a system that is not Windows | Unsupported: a token is kept only on Windows (D8) |
+  | The folder or the file not owner-only, or either one a link | Not owner-only; a link is never followed |
+  | A file that cannot be read | Unreadable |
+  | Bytes not in the form below | Not valid |
+  | A blob shorter than 44 bytes, or whose `dwFlags`, the 32-bit little-endian value at byte 40 (after `dwVersion`, `guidProvider`, `dwMasterKeyVersion` and `guidMasterKey`), holds `CRYPTPROTECT_LOCAL_MACHINE` (`0x4`) | Not decrypted, before any call to decrypt it |
+  | A blob `CryptUnprotectData` refuses: another user's, another computer's, made with other entropy, or corrupted | Not decrypted |
+  | A plaintext that is not the UTF-8 of a fine-grained token, below | Not valid |
+  | Anything else | The token, and its `stored_at` |
+
+- **The form a reader accepts, exactly:** UTF-8, after an optional UTF-8 byte order mark; one JSON
+  object, with only whitespace around it; exactly the four members, each once, so a name given
+  twice, or one that differs from another only in ASCII case, is refused; `version` the integer `0`,
+  so `0.0`, `-0` and `"0"` are refused; `project` equal to the file's own project; `stored_at` in
+  the contract's time form, naming a real instant; and `token_dpapi_hex` an even number of hex
+  digits, at least two, in either case.
+- **A fine-grained token's shape** (D181 G4): `github_pat_`, then one or more ASCII letters, digits
+  and underscores, 255 characters at most in all, with nothing trimmed. A token of any other shape,
+  a classic `ghp_` token among them, MUST NOT be stored.
+- **The writer's failures, in this order:** a project not in the normalized form, then a token not
+  of the shape, are not valid, before anything is read or written; on a system that is not Windows
+  it is unsupported, and nothing is written; a `github` folder that exists and is not owner-only is
+  not owner-only; and a failure to encrypt, to make a folder, or to write or replace the file is
+  unwritable, with no temporary file left behind. The token is never in a message.
+- **On a system that is not Windows: NOT THE CONTRACT'S** (D8). A token is never stored there, a
+  file found there is never read, and the removal works, so a test of the portable half runs on any
+  system.
+- **Nothing locks it** ([Concurrency](#concurrency)): two stores at once each replace the file
+  whole, and the last one's token stands.
 
 ## The keeper's files
 

@@ -234,6 +234,7 @@ dependencies = [
  "sha2",
  "tempfile",
  "windows-sys",
+ "zeroize",
 ]
 
 [[package]]

@@ -31,7 +31,7 @@ use std::fmt;
 pub use atomic::{write_atomically, write_atomically_within};
 pub use github::{
     GithubToken, StateFailure, github_token, github_token_path, is_github_token,
-    remove_github_token, store_github_token,
+    remove_github_token, store_github_token, with_stdin_echo_off,
 };
 pub use live::{is_live, last_lease_end, lease_end, lease_horizon, live_count};
 pub use paths::{Paths, resolve_paths};

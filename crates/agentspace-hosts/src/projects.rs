@@ -27,6 +27,10 @@ pub struct Project {
     /// when the member is absent, which approves `linux/arm64` alone, and the approvals in the
     /// order they are stored when it is present, which approve exactly the platforms they name.
     pub platforms: Option<Vec<ApprovedPlatform>>,
+    /// From v1.10, the entry's `repository` (D181 G3; docs/state.md, The project list): the
+    /// project's one GitHub repository, `<owner>/<name>`, as stored, or `None` when the member is
+    /// absent. Its form is the schema's; nothing here reaches GitHub.
+    pub repository: Option<String>,
 }
 
 /// One approval of an entry's `platforms`: a platform, and the date Terry approved it for the
@@ -104,10 +108,15 @@ pub fn parse(bytes: &[u8]) -> Result<Projects, Invalid> {
                     .collect::<Result<Vec<_>, Invalid>>()?,
             ),
         };
+        let repository = match item.get("repository") {
+            None => None,
+            Some(_) => Some(field(item, "repository")?),
+        };
         projects.push(Project {
             name: field(item, "name")?,
             approved: field(item, "approved")?,
             platforms,
+            repository,
         });
     }
     let mut seen = HashSet::new();

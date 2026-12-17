@@ -5,12 +5,13 @@
 //! Each text MUST equal its block in docs/operator.md, with a line feed after every line, the last
 //! included and no carriage return (gap FA-13). A change to either MUST change both.
 
-pub(crate) const TOP: &str = r##"Usage: agentspace-operator <command> [-Host <project> | -All] [-Platform <os/arch>] [-GiB <n>] [-Alias <alias>] [-InstanceType <type>] [-Confirm <host name>] [-Unleased] [-Quiet] [--help]
+pub(crate) const TOP: &str = r##"Usage: agentspace-operator <command> [-Host <project> | -All] [-Platform <os/arch>] [-GiB <n>] [-Alias <alias>] [-InstanceType <type>] [-Confirm <host name>] [-Unleased] [-Project <project>] [-Remove] [-Quiet] [--help]
 
 Manages agentspace's hosts from the laptop: each host's stack, its power, its
 system files and toolchain, the SSH CA they trust, and the localswim Bot token
-they use. A project has a host on each platform it uses. Every command but
-ca and guard names its host with -Host, or every host with -All.
+and each project's GitHub token they use. A project has a host on each
+platform it uses. Every command but ca, guard and github-token names its host
+with -Host, or every host with -All.
 
 Commands:
   deploy     Create or update a host's stack, then run sync
@@ -28,6 +29,9 @@ Commands:
              15-minute grace, and send each running host its lease horizon
   retire     Destroy a host for good: its stack, its disk, its record and
              its laptop files
+  github-token
+             Store a project's GitHub token on this laptop, encrypted, read
+             from stdin; or remove it
 
 Parameters:
   -Host <project>  The project whose host to act on; every command but ca
@@ -45,13 +49,19 @@ Parameters:
                    For retire: the host's name, typed out
   -Unleased        For down: stop the host only if no live lease of the
                    project on its platform exists and no run is making it
+  -Project <project>
+                   For github-token: the project whose GitHub token to store
+                   or remove
+  -Remove          For github-token: remove the project's token
   -Quiet           Print no progress or warnings; failures and status
                    still print
   -h, --help       Print this help, or a command's, and exit
 
 The operator's own messages go to stderr; deploy, sync, bootstrap, provision
 and grow pass other programs' output through. up writes nothing to stdout, so
-it is safe in an SSH ProxyCommand.
+it is safe in an SSH ProxyCommand. github-token prints its link and its
+result to stdout. A GitHub token on the command line is refused, by every
+command.
 
 Exit codes:
   0  Success
@@ -249,3 +259,23 @@ finish a retire that stopped part way.
 Exit codes: 0 retired, or nothing to retire; 1 failure.
 "##
 );
+
+pub(crate) const GITHUB_TOKEN: &str = r##"Usage: agentspace-operator github-token -Project <project> [-Remove]
+
+Stores the GitHub token of a project's hosts on this laptop, in
+%USERPROFILE%\.agentspace\github\<project>.json, encrypted with DPAPI for this
+Windows user alone. The project's entry in projects.json MUST name its
+repository first, as "repository": "<owner>/<name>". It prints a link that
+fills in GitHub's form for a fine-grained token for that repository, then
+reads the token from stdin, one line, never from the command line. The token
+push carries it to the project's hosts.
+
+  -Project <project>  The project whose token to store or remove.
+  -Remove             Delete the project's stored token instead; nothing is
+                      read from stdin and projects.json is not read.
+
+Refuses a token that does not start with github_pat_, and a token given on
+the command line, by every command. The token is never printed.
+
+Exit codes: 0 stored or removed, or nothing to remove; 1 failure.
+"##;

@@ -4,7 +4,7 @@ RFC 2119 keywords; the capitals are load-bearing.
 
 **The reference for the operator: the laptop-side commands that manage agentspace's hosts
 (`deploy`, `up`, `sync`, `bootstrap`, `provision`, `ca`, `down`, `status`, `grow`, `guard`,
-`retire`), the
+`retire`, `github-token`), the
 SSH ProxyCommand, and the localswim token push.** It is written so that the operator can be rebuilt
 without reading any of its code (D20, D34). It names every command, parameter, message, stream and
 exit code, which host each command and each connection reaches, the protocol of the token push,
@@ -118,7 +118,8 @@ the one part of this page that a lease's client sees, so D1 binds it, and everyt
   [which checks show it](#which-checks-show-it)
 - [Commands](#commands): [the top level](#the-top-level), [`deploy`](#deploy), [`up`](#up),
   [`sync`](#sync), [`bootstrap`](#bootstrap), [`provision`](#provision), [`ca`](#ca),
-  [`down`](#down), [`status`](#status), [`grow`](#grow), [`guard`](#guard), [`retire`](#retire)
+  [`down`](#down), [`status`](#status), [`grow`](#grow), [`guard`](#guard), [`retire`](#retire),
+  [`github-token`](#github-token)
 - [Starting a host and waiting for it](#starting-a-host-and-waiting-for-it)
 - [The ProxyCommand](#the-proxycommand)
 - [The token push](#the-token-push)
@@ -172,6 +173,7 @@ the one part of this page that a lease's client sees, so D1 binds it, and everyt
 
 ```
 operator <command> [-Host <project> | -All] [-Platform <os/arch>] [-GiB <n>] [-Alias <alias>] [-InstanceType <type>] [-Confirm <host name>] [-Unleased] [-Quiet]
+operator github-token -Project <project> [-Remove]
 operator -h | --help
 operator <command> -h | --help
 ```
@@ -183,14 +185,14 @@ prototype's entry point is `powershell -NoProfile -File <checkout>\scripts\agent
 which its ProxyCommand adds `-ExecutionPolicy Bypass`.
 
 - **`<command>` is the first positional argument** and MUST be one of `deploy`, `up`, `sync`,
-  `bootstrap`, `provision`, `ca`, `down`, `status`, `grow`, `guard` and, from v0.12-T06, `retire`
-  (D104), whole: it is matched without regard to case, and never as an abbreviation (`st` is
+  `bootstrap`, `provision`, `ca`, `down`, `status`, `grow`, `guard`, from v0.12-T06 `retire`
+  (D104) and from v1.10 `github-token` (D181 G4), whole: it is matched without regard to case, and never as an abbreviation (`st` is
   unknown).
 - **Parameter names are matched without regard to case**, and a value follows its name as the next
   argument (`-GiB 4`). **The argument after `-GiB`, `-Alias`, `-Host`, `-InstanceType`,
-  `-Platform` or `-Confirm` is its value, whatever it looks like**, so `-Alias -Fx` gives `-Alias`
-  the value `-Fx`, and `-GiB -1` gives `-GiB` the value -1.
-  `-All` and `-Quiet` are switches, and take no value.
+  `-Platform`, `-Confirm` or, from v1.10, `-Project` is its value, whatever it looks like**, so
+  `-Alias -Fx` gives `-Alias` the value `-Fx`, and `-GiB -1` gives `-GiB` the value -1.
+  `-All`, `-Quiet`, `-Unleased` and `-Remove` are switches, and take no value.
   The one exception is help, below. The rewrite MAY accept other spellings the prototype's shell
   accepts (a unique prefix such as `-Q`, `-GiB:4`, `-Command status`, or a common parameter such as
   `-Verbose`, accepted and ignored), and a caller MUST NOT depend on them. **`-Confirm` is
@@ -218,6 +220,16 @@ which its ProxyCommand adds `-ExecutionPolicy Bypass`.
   `agentspace-host-<project>`, is therefore at most 48 characters (D44; P13, architect,
   2026-11-20, for v0.07-T01), and from v0.12 the longest, `agentspace-windows-amd64-host-<project>`,
   at most 62 of CloudFormation's 128 (D91).
+- **`-Project`'s value, from v1.10, MUST be a project name in `-Host`'s form, and is normalized as
+  `-Host`'s is** (D181 G4): `github-token`'s project, so `-Project Agentspace` names `agentspace`.
+  Anything else is a usage error, worded as `-Host`'s with its own name.
+- **The token guard comes first, from v1.10, before help and before any other reading of the line**
+  (D181 G4): **an argument that holds `github_pat_` anywhere, or starts with `ghp_`, `gho_`, `ghu_`,
+  `ghs_` or `ghr_`, compared exactly, is refused**, whatever the command, and with no command, with
+  exactly `agentspace: A GitHub token MUST NOT be given on the command line. github-token reads it
+  from stdin.` (one line) on stderr, nothing on stdout, and exit 1. **The message MUST NOT echo the
+  argument**, and nothing else of the line is read, so `-h` beside a token gets this refusal, not
+  help. A token belongs on `github-token`'s stdin alone ([github-token](#github-token)).
 - **`-Platform`'s value MUST name a platform agentspace supports** (D91, D98; architect,
   2026-11-26, for v0.12-T01, pin P9). **It takes every form the lease CLI's `--platform` takes, and
   is normalized the same way, through the same parser** ([lease-api.md,
@@ -303,26 +315,30 @@ which its ProxyCommand adds `-ExecutionPolicy Bypass`.
   below to stderr, writes nothing to stdout, starts no program and exits 1
   ([Exit codes](#exit-codes)). **The operator MUST NOT prompt for anything**, a missing command
   included, because it runs where nobody can answer (inside a ProxyCommand, and under the lease
-  CLI).
+  CLI). **The one exception is `github-token`, from v1.10**, a person's command that no program
+  starts, which asks for its token on stdin ([github-token](#github-token); D181 G4).
 
   | Problem | Message |
   |---|---|
-  | No command | `agentspace: No command given. The commands are deploy, up, sync, bootstrap, provision, ca, down, status, grow, guard and retire.` |
-  | An unknown command `<arg>` | `agentspace: Unknown command '<arg>'. The commands are deploy, up, sync, bootstrap, provision, ca, down, status, grow, guard and retire.` |
+  | An argument that looks like a GitHub token, by the token guard above, before everything else | `agentspace: A GitHub token MUST NOT be given on the command line. github-token reads it from stdin.` |
+  | No command | `agentspace: No command given. The commands are deploy, up, sync, bootstrap, provision, ca, down, status, grow, guard, retire and github-token.` |
+  | An unknown command `<arg>` | `agentspace: Unknown command '<arg>'. The commands are deploy, up, sync, bootstrap, provision, ca, down, status, grow, guard, retire and github-token.` |
   | A second positional argument `<arg>` | `agentspace: Unexpected argument '<arg>'.` |
   | An unknown parameter `<arg>` (an argument that starts with `-` and is not a parameter's value) | `agentspace: Unknown parameter '<arg>'.` |
   | A parameter given twice, `-Quiet` and `-All` included | `agentspace: <name> is given more than once.` |
-  | `-GiB`, `-Alias`, `-Host`, `-InstanceType`, `-Platform` or `-Confirm` as the last argument, with no value | `agentspace: <name> needs a value.` |
+  | `-GiB`, `-Alias`, `-Host`, `-InstanceType`, `-Platform`, `-Confirm` or `-Project` as the last argument, with no value | `agentspace: <name> needs a value.` |
   | A `-GiB` value that is not a decimal integer in range | `agentspace: -GiB MUST be a whole number, not '<arg>'.` |
   | `grow` given a `-GiB` value of 0 or less, by `grow`'s check below | `agentspace: -GiB MUST be 1 or more for grow, not '<arg>'.` |
   | A `-Host` value that is not a project name in the form above | `agentspace: -Host MUST be a project name of 1 to 32 letters, digits and '-' that starts and ends with a letter or digit, not '<arg>'.` |
+  | A `-Project` value that is not a project name in `-Host`'s form, from v1.10 | `agentspace: -Project MUST be a project name of 1 to 32 letters, digits and '-' that starts and ends with a letter or digit, not '<arg>'.` |
   | A `-Platform` value that the lease CLI's parser accepts and that is not a supported platform (architect, 2026-11-26, for v0.12-T01, pins P2 and P9) | `agentspace: Platform '<platform>' is not supported; agentspace supports linux/arm64, linux/amd64 and windows/amd64.` |
   | A `-Platform` value that the lease CLI's parser refuses as not an `os/arch` pair (architect, 2026-11-26, for v0.12-T01, pin P54) | `agentspace: Platform '<arg>' is not an os/arch pair. Give one as in 'linux/arm64'.` |
   | An `-InstanceType` value that is not of the form above | `agentspace: -InstanceType MUST be an EC2 instance type such as m9g.xlarge, not '<arg>'.` |
   | `deploy` given an `-InstanceType` value of the form above whose family is not one of its platform's: `c9g`, `m9g` and `r9g` on `linux/arm64`; `c8a`, `m8a` and `r8a` on `linux/amd64` and `windows/amd64` (from v1.2; D138, O2) | `agentspace: -InstanceType MUST be of a latest-generation C, M or R family for <platform> (<families>; never T class), not '<arg>'.` Here `<platform>` is the platform as normalized, `linux/arm64` when none was given, and `<families>` its three families joined as `c9g, m9g or r9g` or `c8a, m8a or r8a`. |
 
   `<name>` is the parameter as this page spells it (`-GiB`, `-Alias`, `-Host`, `-InstanceType`,
-  `-Platform`, `-Confirm`, `-All`, `-Quiet`), whatever case was given. `<platform>` is the value as the lease
+  `-Platform`, `-Confirm`, `-All`, `-Quiet`, `-Unleased`, `-Project`, `-Remove`), whatever case was
+  given. `<platform>` is the value as the lease
   CLI's parser normalizes it, for a value that parser accepts; such a value holds only ASCII
   letters, digits and `/`. A value it refuses is reported as `<arg>`, the argument as given, as in
   every other row, so `-Platform " Linux "` reports `' Linux '` and an empty value `''` (architect,
@@ -334,12 +350,14 @@ which its ProxyCommand adds `-ExecutionPolicy Bypass`.
   command-list messages' `guard`, added for v0.08, and the `-GiB` message for `grow`, which keeps
   its "MUST", are confirmed by the architect, 2026-11-21, for v0.08-T01, S01 batch; the
   command-list messages' `retire`, last, is E0.12-T06-S01's, added in the order the commands were
-  added. `<arg>` is the argument as given, with each control character in it
+  added, and its `github-token`, last, is E1.10-T01-S04's. `<arg>` is the argument as given, with each control character in it
   written as `?`, so that the message stays one line: so `grow -GiB -0` reports `'-0'` and
   `grow -GiB +0` reports `'+0'`.
-- **The checks run in this order, and the first failure ends the command:** help; then the
+- **The checks run in this order, and the first failure ends the command:** from v1.10 the token
+  guard above; then help; then the
   arguments read from left to right, the first usage error found among them reported (a missing
-  command is found only once the whole line is read); then the two `-Alias` checks below, in their
+  command is found only once the whole line is read); then, from v1.10, `github-token`'s checks
+  below; then the two `-Alias` checks below, in their
   order; then the host checks below, in their order, with v0.12's three among them and
   v0.12-T06's two; then `grow`'s `-GiB` check below; then `retire`'s check
   ([retire](#retire), its command line); then, from v1.0-T04, the last check below, of a command
@@ -379,8 +397,25 @@ which its ProxyCommand adds `-ExecutionPolicy Bypass`.
 | `-Confirm <host name>` (from v0.12-T06) | A host's name | None | `retire`, which requires it (D104; architect, 2026-11-28, for v0.12-T06, pin P1) | The host's name, typed out: `<project>` on `linux/arm64`, `<project>.<os>-<arch>` on any other platform, compared byte for byte with the name `-Host` and `-Platform` give ([retire](#retire)). Any other command given `-Confirm` fails (host check 6). |
 | `-All` | Switch | Off | `status`, `down`, `sync` | Every host in the host registry, one at a time ([Every host at once](#every-host-at-once--all)). Any other command given `-All` fails, and so does `-All` with `-Host`. |
 | `-Unleased` (from v1.05) | Switch | Off | `down`, with `-Host` | Stop the host only when no live lease of the project on its platform exists and no provisioning run or deploy is making it (D153 F3, D158 U4; [down](#down)). Any other command given `-Unleased` fails, and so does `-Unleased` with `-All` or without `-Host`. The lease CLI's last release asks for it. |
-| `-Quiet` | Switch | Off | Every command | Suppresses every message that is not a failure and not `status`'s report, warnings included ([Messages](#messages)). |
+| `-Project <project>` (from v1.10) | Project name | None | `github-token`, which requires it (D181 G4) | The project whose GitHub token `github-token` stores or removes, normalized as `-Host`'s value is ([github-token](#github-token)). Any other command given `-Project` fails. |
+| `-Remove` (from v1.10) | Switch | Off | `github-token` | Deletes the project's stored GitHub token in place of storing one; the project list and stdin are not read ([github-token](#github-token)). Any other command given `-Remove` fails. |
+| `-Quiet` | Switch | Off | Every command but `github-token`, which refuses it | Suppresses every message that is not a failure and not `status`'s report, warnings included ([Messages](#messages)). |
 | `-h`, `--help` | Switch | | Every level | Prints the help of the level it is at to stdout and exits 0, doing nothing else. The prototype has no help of its own ([Q2](#open-questions)); the texts below are what the rewrite MUST print, naming the operator `agentspace-operator` ([Programs and install layout](#the-programs)). |
+
+**`github-token`'s checks come right after the command is found, from v1.10** (D181 G4), before
+the `-Alias` checks, so a line refused before v1.10 keeps its message: a line holding
+`github-token`, `-Project` or `-Remove` was an unknown command or parameter before.
+1. **Any command but `github-token` given `-Project`** fails with
+   `agentspace: -Project does not apply to <command>.`, and **given `-Remove`** with
+   `agentspace: -Remove does not apply to <command>.`, checked in that order.
+2. **`github-token` given any other parameter** fails with
+   `agentspace: <name> does not apply to github-token.`, the first given of `-Host`, `-Platform`,
+   `-All`, `-GiB`, `-Alias`, `-InstanceType`, `-Confirm`, `-Unleased` and `-Quiet`, in that order,
+   whatever order the line gives them in.
+3. **`github-token` without `-Project`** fails with
+   `agentspace: github-token needs -Project <project>.`, with `<project>` written as those nine
+   characters. A line that passes runs `github-token`, after the home and the system folder; no
+   other check below applies to it.
 
 **`-Alias` is checked before anything but help and the usage errors runs**, for every command:
 1. **Given with any command but `up`**, the operator fails with `agentspace: -Alias applies to up
@@ -517,6 +552,10 @@ Nothing is started before these checks either, and none reads a file.
   program wrote already passed through, as the bullet above says (architect, 2026-11-20, for
   E0.06-T05-S02, #0139). The operator's `deploy` once waited forever after the AWS CLI's
   `cloudformation deploy` had exited, having passed none of its lines through.
+- **`github-token` is the one exception to both rules above, from v1.10** (D181 G4): it prints its
+  link and its result to stdout, and reads one line, the token, from its stdin
+  ([github-token](#github-token)). Its failures go to stderr, as every command's do. No agentspace
+  program starts it, so it never runs inside a ProxyCommand.
 - **Help goes to stdout**, with exit 0. **Help that cannot be written**, to a full or closed
   stdout, fails with `agentspace: Could not write the help to stdout.` on stderr and exit 1
   (architect, 2026-11-19, for E0.06-T01-S01).
@@ -557,7 +596,8 @@ some cases
   `provision`'s last step, which places the project's pending leases ([provision](#provision)),
   and `sync`'s patch wait, for a patch run that failed ([The patch wait](#the-patch-wait); P21),
   warn.
-- **A progress message has no prefix.**
+- **A progress message has no prefix.** So has each line `github-token` prints to stdout, from
+  v1.10 ([github-token](#github-token)), and `-Quiet` does not apply to it.
 - **`-Quiet` suppresses progress messages and warnings.** Failures, `status`'s report and the
   `Host` line that `-All` prints before each host always print. `guard`'s progress lines are
   suppressed, and its log is not ([guard](#guard)). Output passed through from other
@@ -926,7 +966,8 @@ names](#a-hosts-platform-and-its-names)).
 |---|---|---|---|
 | `<checkout>\.instance-id`, then `%USERPROFILE%\.agentspace\instance-id.json` (D21, D40), until v0.07 | Nothing, from v0.07 | Nothing, from v0.07 | The instance-ID cache, retired by D45: the host registry's records hold each host's instance ID. No v0.07 program reads, writes or removes the file, and nothing migrates from it; a person MAY delete it |
 | `%USERPROFILE%\.agentspace\hosts.json`, and its lock `hosts.lock` beside it | Every command but `ca`, `guard` without its lock; the ProxyCommand | `deploy`, `provision`, which alone of the operator's commands write a record's `instance_type` (D67, D71); any command that finds a record's instance ID missing, and the ProxyCommand's `up`, which writes that member alone (P13, architect, 2026-11-20, for v0.07-T01); from v0.12-T06 `retire`, which removes a record's `instance_type` and then the record (D104; [retire](#retire), steps 5 and 10); the EC2 driver ([driver.md](driver.md)) | The host registry: one record per host, with its project, from v0.12 its platform, stack, state, instance ID, instance type and last attempt (D45, D67, D91; [state.md, The host registry](state.md#the-host-registry); [below](#the-host-registry-as-the-operator-uses-it)) |
-| `%USERPROFILE%\.agentspace\projects.json` | `provision` (and the EC2 driver) | Never: a person, or the architect with Terry's yes (D54) | The project list: the projects that MAY have a host made, and from v0.12 on which platforms (D91; [state.md, The project list](state.md#the-project-list)) |
+| `%USERPROFILE%\.agentspace\projects.json` | `provision` (and the EC2 driver); from v1.10 `github-token`, for the project's `repository` | Never: a person, or the architect with Terry's yes (D54); from v1.10 the keeper writes `repository` on Terry's word (D181 G3) | The project list: the projects that MAY have a host made, from v0.12 on which platforms (D91), and from v1.10 each project's GitHub repository ([state.md, The project list](state.md#the-project-list)) |
+| `%USERPROFILE%\.agentspace\github\<project>.json`, its folder and its temporary file | `agentspace-state`'s `github_token`, through which the token push reads it (D181 G5, D182 L4) | `github-token`, which makes the folder owner-only when it is missing; removed by `github-token -Remove` alone | A project's GitHub token, encrypted with DPAPI for the Windows user alone, owner-only, and the time it was stored (D181 G4; [state.md, A project's GitHub token](state.md#a-projects-github-token)) |
 | `%USERPROFILE%\.agentspace\localswim-pushed.sha256` and `localswim-pushed.json` | Nothing, from v1.0-T05 | Nothing, from v1.0-T05 | v0.06's root push stamp, no host's: no program reads or writes either, and one left behind stays as it is (D128; [The stamp](#the-stamp)) |
 | `%USERPROFILE%\.agentspace\hosts\<host folder>\localswim-pushed.json` | `up` | `up`, `sync`; removed by `retire` | A host's push stamp, every host's (D50, D128; [state.md, A host's folder](state.md#a-hosts-folder)) |
 | `%USERPROFILE%\.agentspace\hosts\<host folder>\id_ed25519`, its `.pub`, and `id_ed25519-cert.pub` | The ssh client, through the host's operator alias | Every command given `-Host`, or `-All`, but `retire` ([How the operator reaches a host](#how-the-operator-reaches-a-host)); removed by `retire` ([retire](#retire), step 9) | The operator's own key for that host, and its one-hour certificate (D47; [state.md, A host's folder](state.md#a-hosts-folder)). Whether the key's folder holds the public half as `id_ed25519.pub` is state.md's |
@@ -954,7 +995,8 @@ names](#a-hosts-platform-and-its-names)).
 | `%LOCALAPPDATA%\localswim-v2\service.json` | `up` and `sync`, each time they consider a push | Never | The localswim service's receipt: the service's base URL and its credential folder. Its format is localswim's, and what the push checks in it is [The receipt](#the-receipt)'s |
 | `bot.json` in the folder the receipt names | `up` and `sync`, after the receipt | Never | The localswim Bot credential, which holds the Bot token protected with DPAPI. Its format is localswim's, and what the push checks in it is [The Bot credential](#the-bot-credential)'s |
 
-**The token is never in any of the operator's own files** ([Secrecy](#secrecy)).
+**The token is never in any of the operator's own files** ([Secrecy](#secrecy)), and from v1.10 a
+project's GitHub token is in none but its encrypted file ([github-token](#github-token)).
 
 **The instance-ID cache was retired by D45.** Until v0.07 the instance ID was cached alone in
 `%USERPROFILE%\.agentspace\instance-id.json` (D21, D40, which settled [Q7](#open-questions)). From
@@ -2486,18 +2528,20 @@ host in them was launched less than 20 minutes ago, so that a connection that is
 
 ```
 operator <command> [-Host <project> | -All] [-Platform <os/arch>] [-GiB <n>] [-Alias <alias>] [-InstanceType <type>] [-Confirm <host name>] [-Unleased] [-Quiet]
+operator github-token -Project <project> [-Remove]
 operator -h | --help
 ```
 
-**Help** (v0.12-T06's change to it, `retire` and `-Confirm`, E0.12-T06-S01's text, under the architect's rulings, 2026-11-28, for v0.12-T06, pins P1 and P11; architect, 2026-11-21, for v0.08-T01, as every help text v0.08 changes or adds is; v0.07's were for v0.07-T01; v0.09's change to it, and to `deploy`'s and `provision`'s, are architect, 2026-11-23, for v0.09-T01, pin P25; v0.12's change to it, and to the help of `deploy`, `up`, `sync`, `bootstrap`, `provision`, `down`, `status` and `grow`, written in E0.12-T01-S04 for the behaviour the architect ruled, 2026-11-26, for v0.12-T01, pins P9, P39 and P41 (the help's wording settled by the dev lead's review under a delegation, architect, 2026-11-26, for v0.12-T01, pin P53)):
+**Help** (v1.10's change to it, `github-token`, `-Project` and `-Remove`, E1.10-T01-S04's text under D181 G4; v0.12-T06's change to it, `retire` and `-Confirm`, E0.12-T06-S01's text, under the architect's rulings, 2026-11-28, for v0.12-T06, pins P1 and P11; architect, 2026-11-21, for v0.08-T01, as every help text v0.08 changes or adds is; v0.07's were for v0.07-T01; v0.09's change to it, and to `deploy`'s and `provision`'s, are architect, 2026-11-23, for v0.09-T01, pin P25; v0.12's change to it, and to the help of `deploy`, `up`, `sync`, `bootstrap`, `provision`, `down`, `status` and `grow`, written in E0.12-T01-S04 for the behaviour the architect ruled, 2026-11-26, for v0.12-T01, pins P9, P39 and P41 (the help's wording settled by the dev lead's review under a delegation, architect, 2026-11-26, for v0.12-T01, pin P53)):
 
 ```
-Usage: agentspace-operator <command> [-Host <project> | -All] [-Platform <os/arch>] [-GiB <n>] [-Alias <alias>] [-InstanceType <type>] [-Confirm <host name>] [-Unleased] [-Quiet] [--help]
+Usage: agentspace-operator <command> [-Host <project> | -All] [-Platform <os/arch>] [-GiB <n>] [-Alias <alias>] [-InstanceType <type>] [-Confirm <host name>] [-Unleased] [-Project <project>] [-Remove] [-Quiet] [--help]
 
 Manages agentspace's hosts from the laptop: each host's stack, its power, its
 system files and toolchain, the SSH CA they trust, and the localswim Bot token
-they use. A project has a host on each platform it uses. Every command but
-ca and guard names its host with -Host, or every host with -All.
+and each project's GitHub token they use. A project has a host on each
+platform it uses. Every command but ca, guard and github-token names its host
+with -Host, or every host with -All.
 
 Commands:
   deploy     Create or update a host's stack, then run sync
@@ -2515,6 +2559,9 @@ Commands:
              15-minute grace, and send each running host its lease horizon
   retire     Destroy a host for good: its stack, its disk, its record and
              its laptop files
+  github-token
+             Store a project's GitHub token on this laptop, encrypted, read
+             from stdin; or remove it
 
 Parameters:
   -Host <project>  The project whose host to act on; every command but ca
@@ -2532,13 +2579,19 @@ Parameters:
                    For retire: the host's name, typed out
   -Unleased        For down: stop the host only if no live lease of the
                    project on its platform exists and no run is making it
+  -Project <project>
+                   For github-token: the project whose GitHub token to store
+                   or remove
+  -Remove          For github-token: remove the project's token
   -Quiet           Print no progress or warnings; failures and status
                    still print
   -h, --help       Print this help, or a command's, and exit
 
 The operator's own messages go to stderr; deploy, sync, bootstrap, provision
 and grow pass other programs' output through. up writes nothing to stdout, so
-it is safe in an SSH ProxyCommand.
+it is safe in an SSH ProxyCommand. github-token prints its link and its
+result to stdout. A GitHub token on the command line is refused, by every
+command.
 
 Exit codes:
   0  Success
@@ -5610,6 +5663,128 @@ finish a retire that stopped part way.
 
 Exit codes: 0 retired, or nothing to retire; 1 failure.
 ```
+
+### github-token
+
+```
+operator github-token -Project <project> [-Remove]
+```
+
+**Stores a project's GitHub token on the laptop, encrypted for the Windows user alone, or removes
+it** (D181 G3, G4; D182 L4; from E1.10-T01-S04, #0490). The token is one fine-grained personal
+access token per project, which Terry makes in GitHub's web page for the project's one repository,
+with Contents, Pull requests, Issues and Workflows read and write, Commit statuses read and Metadata
+read, expiring after 366 days (D181 G2). Where and how it is kept is state.md's ([A project's GitHub
+token](state.md#a-projects-github-token)); the token push carries it to the project's hosts (D181
+G5; [The token push](#the-token-push)). **It is a person's command**: no agentspace program starts
+it, and it is the one command that reads its stdin. It reaches no host, makes no AWS call, starts
+no program and reads no host's record.
+
+**Help:**
+
+```
+Usage: agentspace-operator github-token -Project <project> [-Remove]
+
+Stores the GitHub token of a project's hosts on this laptop, in
+%USERPROFILE%\.agentspace\github\<project>.json, encrypted with DPAPI for this
+Windows user alone. The project's entry in projects.json MUST name its
+repository first, as "repository": "<owner>/<name>". It prints a link that
+fills in GitHub's form for a fine-grained token for that repository, then
+reads the token from stdin, one line, never from the command line. The token
+push carries it to the project's hosts.
+
+  -Project <project>  The project whose token to store or remove.
+  -Remove             Delete the project's stored token instead; nothing is
+                      read from stdin and projects.json is not read.
+
+Refuses a token that does not start with github_pat_, and a token given on
+the command line, by every command. The token is never printed.
+
+Exit codes: 0 stored or removed, or nothing to remove; 1 failure.
+```
+
+**Its command line** ([Command line](#command-line)): `github-token` takes `-Project` and
+`-Remove`, and no other parameter; `-Project` is required. Before any of it, **the token guard
+refuses a line that holds a GitHub token**, whatever the command.
+
+**With `-Remove`:**
+1. **It deletes `%USERPROFILE%\.agentspace\github\<project>.json`**, for any project in the
+   normalized form, listed or not. It MUST NOT read the project list, and MUST NOT read stdin.
+2. **It prints to stdout `Removed the GitHub token of <project>.`** when it deleted the file, or
+   `No GitHub token is stored for <project>.` when there was none, and exits 0. A file that cannot
+   be deleted fails with `agentspace: The GitHub token of <project> was not removed: <reason>`,
+   exit 1, `<reason>` being one of the reader's sentences in the table below. The removal works on
+   every system.
+
+**Without `-Remove`, it stores a token, in this order**, and the first failure ends it with exit 1:
+1. **It reads the project list** ([state.md, The project list](state.md#the-project-list)). A list
+   that cannot be read fails with `provision`'s message for it,
+   `agentspace: The project list <path> cannot be read: <reason>.`
+   ([provision](#provision), step 1). A project with no entry fails with
+   `agentspace: Project <project> is not in the project list.`, and an entry with no `repository`
+   with `agentspace: Project <project> has no repository in the project list. Add "repository":
+   "<owner>/<name>" to its entry first.` (one line). **Nothing is read from stdin before these
+   pass.**
+2. **It prints to stdout exactly these four lines**, `<owner>/<name>` being the entry's
+   `repository` and `<owner>` the part before its `/`:
+
+   ```
+   Make a fine-grained GitHub token for <owner>/<name> at:
+   https://github.com/settings/personal-access-tokens/new?name=<project>&description=agentspace+hosts+of+<project>&target_name=<owner>&expires_in=366&contents=write&pull_requests=write&issues=write&workflows=write&statuses=read&metadata=read
+   Under "Repository access", choose "Only select repositories" and pick <owner>/<name>: the link cannot pick it.
+   Then paste the token here and press Enter, or pipe it to this command.
+   ```
+
+   The link fills in GitHub's form for D181 G2's token: its name, its description, the owner, 366
+   days and the six permissions. GitHub's form takes no repository from a link, so the third line
+   says to pick it.
+3. **It reads one line from stdin**: up to the first LF, with that LF dropped and a CR right before
+   it dropped too, and nothing else trimmed; at most 4096 bytes are read, so a longer line is no
+   token. **When stdin is a Windows console, its echo is off while the line is read**, and the
+   console's mode is put back afterwards on every path, so the token is never shown. A pipe or a
+   file is read as it is. The line read MUST be held in memory that zeroes itself when dropped. A
+   read that fails fails with `agentspace: No token could be read from stdin. Nothing was stored.`
+4. **An empty line, or no input at all, fails with**
+   `agentspace: No token was given on stdin. Nothing was stored.`
+5. **A line that is not a fine-grained token's shape fails with** `agentspace: That is not a
+   fine-grained GitHub token, which starts with github_pat_ and holds only letters, digits and
+   underscores. Nothing was stored.` (one line): `github_pat_`, then one or more ASCII letters,
+   digits and underscores, 255 characters at most in all ([state.md, A project's GitHub
+   token](state.md#a-projects-github-token)). **The message MUST NOT quote what was read.** A
+   classic `ghp_` token is refused here, since it reaches every repository its owner can.
+6. **It stores the token**, with the time now as `stored_at`. On success it prints to stdout
+   `Stored the GitHub token of <project>, encrypted for this Windows user, on <YYYY-MM-DD>.`, the
+   date being `stored_at`'s, UTC, and exits 0. **On a system that is not Windows** it fails with
+   `agentspace: GitHub tokens are kept only on Windows. Nothing was stored.`, and writes nothing.
+   Any other failure of the store fails with
+   `agentspace: The GitHub token of <project> was not stored: <reason>`, `<reason>` being one of
+   these sentences, in agentspace's own words, naming no path and no token:
+
+   | Failure | `<reason>` |
+   |---|---|
+   | The file could not be read | `The GitHub token file could not be read.` |
+   | A name, a token or a file not in agentspace's form | `The project name, the token or the GitHub token file is not in agentspace's form.` |
+   | The `github` folder or the file not owner-only | `The GitHub token's folder or file is not owner-only, so it was not used.` |
+   | A blob that does not decrypt for this user | `The GitHub token could not be decrypted for this Windows user.` |
+   | The folder or the file could not be written | `The GitHub token file could not be written.` |
+   | Not Windows | `GitHub tokens are kept only on Windows.` |
+
+**A stdout it cannot write to** fails with `agentspace: Could not write to stdout. Nothing was
+stored.`, before stdin is read when it is the link that could not be written.
+
+**Secrecy** (D181 G4), each a MUST:
+- **The token MUST NOT be given on the command line**: the token guard refuses it, by every
+  command ([Command line](#command-line)), so it never reaches a shell's history or a process
+  list.
+- **The token MUST NOT be printed, logged, passed as an argument to any program, or written
+  anywhere but the encrypted file.** No message quotes stdin's line, and the success line names
+  the project and the date alone.
+- **A test MUST use a made-up token** (`github_pat_` followed by a test marker), and MUST NOT
+  print a token's value or an environment it captured.
+
+**What only Windows shows:** DPAPI's round trip, the owner-only folder and file, and the console's
+echo. Off Windows a store fails as unsupported, after every check before it, so the command line,
+the project list's checks, stdin's reading and the shape check run on any system.
 
 <a id="starting-the-box-and-waiting-for-it"></a>
 

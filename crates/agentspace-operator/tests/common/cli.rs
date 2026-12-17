@@ -15,10 +15,10 @@ use std::process::{Command, Stdio};
 use std::sync::OnceLock;
 
 /// The text every unknown-command and no-command message ends with.
-pub const COMMANDS_SENTENCE: &str = "The commands are deploy, up, sync, bootstrap, provision, ca, down, status, grow, guard and retire.";
+pub const COMMANDS_SENTENCE: &str = "The commands are deploy, up, sync, bootstrap, provision, ca, down, status, grow, guard, retire and github-token.";
 pub const ALIAS_APPLIES: &str = "agentspace: -Alias applies to up alone.";
 pub const ALIAS_INVALID: &str = "agentspace: -Alias MUST be an SSH host alias of letters, digits, '.', '_' and '-' that does not start with '-'.";
-pub const COMMANDS: [&str; 11] = [
+pub const COMMANDS: [&str; 12] = [
     "deploy",
     "up",
     "sync",
@@ -30,6 +30,7 @@ pub const COMMANDS: [&str; 11] = [
     "grow",
     "guard",
     "retire",
+    "github-token",
 ];
 
 /// The host checks' messages (docs/operator.md, Command line, "The host checks run next").
@@ -63,6 +64,9 @@ pub fn command_args(command: &str) -> Vec<&str> {
         .any(|c| command.eq_ignore_ascii_case(c))
     {
         vec![command]
+    } else if command.eq_ignore_ascii_case("github-token") {
+        // From v1.10 (D181 G4): `-Project` alone, and `-Remove`, so no stdin is read.
+        vec![command, "-Project", "x", "-Remove"]
     } else {
         vec![command, "-Host", "x"]
     }
@@ -523,6 +527,10 @@ pub fn assert_reaches_command<S: AsRef<OsStr> + std::fmt::Debug>(args: &[S], com
         assert_reaches_retire(args);
         return;
     }
+    if command == "github-token" {
+        assert_reaches_github_token(args);
+        return;
+    }
     let args = host_given(args);
     let args = args.as_slice();
     let home = Home::for_line(args, command);
@@ -611,6 +619,27 @@ pub fn assert_reaches_sync_crate<S: AsRef<OsStr> + std::fmt::Debug>(args: &[S], 
 ///
 /// So the run gives exit 1, that one line on stderr, nothing on stdout, and leaves exactly two
 /// files in the home, both in `profile\.agentspace`: `guard.lock`, empty, and `guard.log`, one line.
+/// `github-token -Project x -Remove` runs in a throwaway home with no token stored, and says so:
+/// stdout `No GitHub token is stored for x.`, nothing on stderr, exit 0 (operator.md,
+/// github-token; D181 G4). It reaches no program and writes nothing.
+pub fn assert_reaches_github_token<S: AsRef<OsStr> + std::fmt::Debug>(args: &[S]) {
+    let home = Home::new();
+    let r = home.run(args);
+    let shown = format!("{args:?}");
+    assert_eq!(
+        r.code,
+        Some(0),
+        "{shown}: exit code; stderr was {:?}",
+        r.err()
+    );
+    assert_eq!(
+        r.out(),
+        "No GitHub token is stored for x.\n",
+        "{shown}: stdout"
+    );
+    assert_eq!(r.err(), "", "{shown}: stderr");
+}
+
 pub fn assert_reaches_guard<S: AsRef<OsStr> + std::fmt::Debug>(args: &[S]) {
     let home = Home::new();
     let r = home.run(args);

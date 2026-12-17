@@ -275,7 +275,7 @@ Exit codes: 0 success, or another guard is running; 1 failure.
 # The ten commands whose help and system-folder refusal this file shows. Retire's help, and its refusals, which come before
 # the system folder, are test-unmet-host-retire.ps1's (docs/conformance.md, v0.12-T06's case X1).
 $commands = 'deploy', 'up', 'sync', 'bootstrap', 'provision', 'ca', 'down', 'status', 'grow', 'guard'
-$noCommand = 'agentspace: No command given. The commands are deploy, up, sync, bootstrap, provision, ca, down, status, grow, guard and retire.'
+$noCommand = 'agentspace: No command given. The commands are deploy, up, sync, bootstrap, provision, ca, down, status, grow, guard, retire and github-token.'
 $tab = [string][char]9
 $lf = [string][char]10
 $soh = [string][char]1
@@ -405,7 +405,7 @@ try {
 
     # =============== Usage errors, one each (Command line, the table) ===============
     $c = 'operator.md#command-line'
-    $unknown = { param([string]$A) "agentspace: Unknown command '$A'. The commands are deploy, up, sync, bootstrap, provision, ca, down, status, grow, guard and retire." }
+    $unknown = { param([string]$A) "agentspace: Unknown command '$A'. The commands are deploy, up, sync, bootstrap, provision, ca, down, status, grow, guard, retire and github-token." }
     $cases = @(
       @{ N = 'no arguments is No command given'; A = @(); M = $noCommand }
       @{ N = '-Quiet alone is No command given (the command is found missing once the whole line is read)'; A = @('-Quiet'); M = $noCommand }

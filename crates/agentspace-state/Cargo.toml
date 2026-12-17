@@ -19,10 +19,10 @@ jsonschema = { version = "=0.60.2", default-features = false }
 zeroize = { version = "=1.8.2", default-features = false, features = ["alloc"] }
 
 # Only the Windows half uses it: the POSIX rename and its MoveFileExW fallback (src/windows.rs), and
-# the GitHub token's DPAPI calls and owner-only creates (src/github_windows.rs), the only unsafe
+# the GitHub token's DPAPI calls, owner-only creates and console echo (src/github_windows.rs), the only unsafe
 # calls. The version is the one already in Cargo.lock (published 2025-10-06).
 [target.'cfg(windows)'.dependencies]
-windows-sys = { version = "=0.61.2", features = ["Win32_Foundation", "Win32_Security", "Win32_Security_Authorization", "Win32_Security_Cryptography", "Win32_Storage_FileSystem", "Win32_System_WindowsProgramming"] }
+windows-sys = { version = "=0.61.2", features = ["Win32_Foundation", "Win32_Security", "Win32_Security_Authorization", "Win32_Security_Cryptography", "Win32_Storage_FileSystem", "Win32_System_Console", "Win32_System_WindowsProgramming"] }
 # D17's one owner-only check and the user's SID, for the GitHub token's folder and file
 # (src/github_windows.rs). It depends on no agentspace crate, so there is no cycle.
 agentspace-credential = { path = "../agentspace-credential" }

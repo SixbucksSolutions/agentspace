@@ -144,7 +144,9 @@ fn grows_gib_refusal_is_a_usage_error_that_needs_neither() {
 
 #[test]
 fn quiet_does_not_hide_either_failure() {
-    for command in COMMANDS {
+    // `github-token` refuses `-Quiet` as a usage error, before the home (operator.md, Command
+    // line, `github-token`'s checks; D181 G4), so it has no such line.
+    for command in COMMANDS.into_iter().filter(|c| *c != "github-token") {
         let mut after = command_args(command);
         after.push("-Quiet");
         let r = run_without(&after, Some(Gone::Unset), None);

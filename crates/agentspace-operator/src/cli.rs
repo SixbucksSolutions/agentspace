@@ -2,14 +2,17 @@
 //!
 //! RFC 2119 keywords, and the capitals are load-bearing.
 //!
-//! [`parse`] checks, in this order, and the first failure ends the command: help; the arguments
+//! [`parse`] checks, in this order, and the first failure ends the command: from v1.10, the token
+//! guard, an argument that looks like a GitHub token (D181 G4); help; the arguments
 //! read from left to right, the first usage error found among them reported (a missing command is
 //! found only once the whole line is read); then the two `-Alias` checks; then the five host checks,
 //! with v0.12's checks 1a, 3a and 4a each right after the check it mirrors (D91; pin P39 and P55 of
 //! v0.12-T01), and v0.12-T06's `retire` form of check 4 and its checks 6 and 7 (D104); then `grow`'s
 //! `-GiB` check; then `retire`'s own check, the confirmation (operator.md, retire, its command line;
 //! pins P1, P2, P3 and P21 of v0.12-T06); then the last check,
-//! a command that needs `-Host`, or `-Host` or `-All`, and was given neither (D128).
+//! a command that needs `-Host`, or `-Host` or `-All`, and was given neither (D128). From v1.10
+//! `github-token`'s own checks come right after the command is found, before the `-Alias` checks:
+//! `-Project` and `-Remove` are its alone, and it takes no other parameter (D181 G4).
 
 use agentspace_hosts::{HostKey, LINUX_ARM64};
 
@@ -30,11 +33,13 @@ pub enum Command {
     Guard,
     /// From v0.12-T06 (D104): removes one host for good.
     Retire,
+    /// From v1.10 (D181 G4): stores or removes a project's GitHub token on the laptop.
+    GithubToken,
 }
 
 impl Command {
     /// Every command, in operator.md's order.
-    pub const ALL: [Command; 11] = [
+    pub const ALL: [Command; 12] = [
         Command::Deploy,
         Command::Up,
         Command::Sync,
@@ -46,6 +51,7 @@ impl Command {
         Command::Grow,
         Command::Guard,
         Command::Retire,
+        Command::GithubToken,
     ];
 
     /// The command's name as operator.md spells it: lowercase.
@@ -62,6 +68,7 @@ impl Command {
             Command::Grow => "grow",
             Command::Guard => "guard",
             Command::Retire => "retire",
+            Command::GithubToken => "github-token",
         }
     }
 
@@ -98,6 +105,7 @@ pub fn help(level: HelpLevel) -> &'static str {
         HelpLevel::Command(Command::Grow) => help_text::GROW,
         HelpLevel::Command(Command::Guard) => help_text::GUARD,
         HelpLevel::Command(Command::Retire) => help_text::RETIRE,
+        HelpLevel::Command(Command::GithubToken) => help_text::GITHUB_TOKEN,
     }
 }
 
@@ -129,6 +137,12 @@ pub struct Request {
     /// nothing when a live lease of the project on the platform exists, or the host's
     /// `provision.lock` is held, and writes no alias and signs no certificate.
     pub unleased: bool,
+    /// `-Project`, from v1.10 (D181 G4): `github-token`'s alone, which needs it, in its normalized
+    /// form as `-Host`'s is. `None` for every other command.
+    pub project: Option<String>,
+    /// `-Remove`, from v1.10 (D181 G4): `github-token`'s alone, which then deletes the project's
+    /// token in place of storing one.
+    pub remove: bool,
 }
 
 impl Request {
@@ -161,7 +175,7 @@ pub enum Parsed {
 /// The default `-GiB`.
 pub const DEFAULT_GIB: i32 = 2;
 
-const COMMANDS_TEXT: &str = "The commands are deploy, up, sync, bootstrap, provision, ca, down, status, grow, guard and retire.";
+const COMMANDS_TEXT: &str = "The commands are deploy, up, sync, bootstrap, provision, ca, down, status, grow, guard, retire and github-token.";
 const ALIAS_APPLIES: &str = "agentspace: -Alias applies to up alone.";
 const ALL_APPLIES: &str = "agentspace: -All applies to status, down and sync alone.";
 const HOST_AND_ALL: &str = "agentspace: -Host and -All cannot be given together.";
@@ -176,6 +190,13 @@ const UNLEASED_APPLIES: &str = "agentspace: -Unleased applies to down alone.";
 const UNLEASED_AND_ALL: &str = "agentspace: -Unleased and -All cannot be given together.";
 const UNLEASED_NEEDS_HOST: &str = "agentspace: down -Unleased needs -Host <project>.";
 const ALIAS_INVALID: &str = "agentspace: -Alias MUST be an SSH host alias of letters, digits, '.', '_' and '-' that does not start with '-'.";
+/// The token guard's refusal (D181 G4): a GitHub token never stands on a command line.
+const TOKEN_ON_LINE: &str = "agentspace: A GitHub token MUST NOT be given on the command line. github-token reads it from stdin.";
+const GITHUB_TOKEN_NEEDS_PROJECT: &str = "agentspace: github-token needs -Project <project>.";
+/// What a GitHub token's text holds anywhere in it, and what its classic forms start with (D181
+/// G4): an argument that matches either is refused before anything else is read.
+const TOKEN_MARK: &str = "github_pat_";
+const TOKEN_STARTS: [&str; 5] = ["ghp_", "gho_", "ghu_", "ghs_", "ghr_"];
 
 /// Which parameter an argument names, matched without regard to case.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -189,6 +210,10 @@ enum Param {
     Quiet,
     All,
     Unleased,
+    /// From v1.10: `github-token`'s project (D181 G4).
+    Project,
+    /// From v1.10: `github-token`'s switch that deletes the token (D181 G4).
+    Remove,
 }
 
 impl Param {
@@ -211,6 +236,10 @@ impl Param {
             Some(Param::All)
         } else if arg.eq_ignore_ascii_case("-Unleased") {
             Some(Param::Unleased)
+        } else if arg.eq_ignore_ascii_case("-Project") {
+            Some(Param::Project)
+        } else if arg.eq_ignore_ascii_case("-Remove") {
+            Some(Param::Remove)
         } else {
             None
         }
@@ -228,12 +257,23 @@ impl Param {
             Param::Quiet => "-Quiet",
             Param::All => "-All",
             Param::Unleased => "-Unleased",
+            Param::Project => "-Project",
+            Param::Remove => "-Remove",
         }
     }
 
     fn takes_value(self) -> bool {
-        !matches!(self, Param::Quiet | Param::All | Param::Unleased)
+        !matches!(
+            self,
+            Param::Quiet | Param::All | Param::Unleased | Param::Remove
+        )
     }
+}
+
+/// Whether an argument looks like a GitHub token (D181 G4): it holds `github_pat_` anywhere, or
+/// starts with `ghp_`, `gho_`, `ghu_`, `ghs_` or `ghr_`. Compared exactly, case and all.
+fn looks_like_a_token(arg: &str) -> bool {
+    arg.contains(TOKEN_MARK) || TOKEN_STARTS.iter().any(|s| arg.starts_with(s))
 }
 
 fn is_help(arg: &str) -> bool {
@@ -249,8 +289,8 @@ fn shown(arg: &str) -> String {
 }
 
 /// Which help a line that holds a help argument gets (gap FB-11): the line is read from left to
-/// right, the argument after `-GiB`, `-Alias`, `-Host`, `-InstanceType`, `-Platform` or `-Confirm`
-/// is that parameter's value unless it is help, an
+/// right, the argument after `-GiB`, `-Alias`, `-Host`, `-InstanceType`, `-Platform`, `-Confirm` or,
+/// from v1.10, `-Project` is that parameter's value unless it is help, an
 /// argument that starts with `-` and is not a value counts as a parameter, known or not, and the
 /// command is the first argument that is none of a parameter, a parameter's value and help.
 fn help_level(args: &[String]) -> HelpLevel {
@@ -351,6 +391,11 @@ fn valid_alias(alias: &str) -> bool {
 
 /// Reads a command line, the program's own name excluded.
 pub fn parse(args: &[String]) -> Parsed {
+    // The token guard, first of all, for every command and for none (D181 G4): no argument is
+    // echoed, and nothing else is read.
+    if args.iter().any(|a| looks_like_a_token(a)) {
+        return Parsed::Failure(TOKEN_ON_LINE.to_string());
+    }
     if args.iter().any(|a| is_help(a)) {
         return Parsed::Help(help_level(args));
     }
@@ -366,6 +411,9 @@ pub fn parse(args: &[String]) -> Parsed {
     let mut quiet = false;
     let mut all = false;
     let mut unleased = false;
+    let mut project: Option<String> = None;
+    let mut remove = false;
+    let mut seen_project = false;
     let mut seen_gib = false;
     let mut seen_alias = false;
     let mut seen_host = false;
@@ -388,6 +436,8 @@ pub fn parse(args: &[String]) -> Parsed {
                 Param::Quiet => &mut quiet,
                 Param::All => &mut all,
                 Param::Unleased => &mut unleased,
+                Param::Project => &mut seen_project,
+                Param::Remove => &mut remove,
             };
             // At each argument a repeated name is found before a missing value, so
             // `-GiB 1 -GiB` reports the repeat.
@@ -440,6 +490,16 @@ pub fn parse(args: &[String]) -> Parsed {
                         Ok(normalized) => platform = Some(normalized),
                         Err(message) => return Parsed::Failure(message),
                     },
+                    // `-Host`'s form and normalization, with its own name (D181 G4).
+                    Param::Project => match agentspace_values::project(value) {
+                        Ok(name) => project = Some(name),
+                        Err(_) => {
+                            return Parsed::Failure(format!(
+                                "agentspace: -Project MUST be a project name of 1 to 32 letters, digits and '-' that starts and ends with a letter or digit, not '{}'.",
+                                shown(value)
+                            ));
+                        }
+                    },
                     // Any argument, with no form of its own to check (operator.md, Command line).
                     Param::Confirm => confirm = Some(value.clone()),
                     _ => alias = Some(value.clone()),
@@ -465,6 +525,59 @@ pub fn parse(args: &[String]) -> Parsed {
     let Some(command) = command else {
         return Parsed::Failure(format!("agentspace: No command given. {COMMANDS_TEXT}"));
     };
+
+    // `github-token`'s checks, from v1.10 (D181 G4), before the `-Alias` checks: every line that
+    // holds `-Project`, `-Remove` or `github-token` was refused by the reading above before v1.10,
+    // so no line refused before changes its message.
+    if command != Command::GithubToken {
+        if seen_project {
+            return Parsed::Failure(format!(
+                "agentspace: -Project does not apply to {}.",
+                command.name()
+            ));
+        }
+        if remove {
+            return Parsed::Failure(format!(
+                "agentspace: -Remove does not apply to {}.",
+                command.name()
+            ));
+        }
+    } else {
+        let given = [
+            (host.is_some(), Param::Host),
+            (platform.is_some(), Param::Platform),
+            (all, Param::All),
+            (seen_gib, Param::Gib),
+            (alias.is_some(), Param::Alias),
+            (instance_type.is_some(), Param::InstanceType),
+            (confirm.is_some(), Param::Confirm),
+            (unleased, Param::Unleased),
+            (quiet, Param::Quiet),
+        ];
+        if let Some((_, p)) = given.iter().find(|(is_given, _)| *is_given) {
+            return Parsed::Failure(format!(
+                "agentspace: {} does not apply to github-token.",
+                p.name()
+            ));
+        }
+        if project.is_none() {
+            return Parsed::Failure(GITHUB_TOKEN_NEEDS_PROJECT.to_string());
+        }
+        return Parsed::Run(Request {
+            command,
+            gib: DEFAULT_GIB,
+            alias: None,
+            host: None,
+            all: false,
+            instance_type: None,
+            quiet: false,
+            platform: LINUX_ARM64.to_string(),
+            confirm: None,
+            unleased: false,
+            project,
+            remove,
+        });
+    }
 
     // The two -Alias checks, in their order, before anything runs.
     if alias.is_some() && command != Command::Up {
@@ -599,6 +712,8 @@ pub fn parse(args: &[String]) -> Parsed {
         platform,
         confirm,
         unleased,
+        project: None,
+        remove: false,
     })
 }
 
@@ -607,7 +722,8 @@ pub fn parse(args: &[String]) -> Parsed {
 pub fn needs_host(command: Command) -> Option<String> {
     let all_too = matches!(command, Command::Sync | Command::Down | Command::Status);
     match command {
-        Command::Ca | Command::Guard => None,
+        // `github-token` takes no host; its `-Project` is checked by `parse` (D181 G4).
+        Command::Ca | Command::Guard | Command::GithubToken => None,
         _ if all_too => Some(format!(
             "agentspace: {} needs -Host <project> or -All.",
             command.name()
@@ -714,7 +830,7 @@ mod tests {
         assert!(matches!(p(&["STATUS", "-All"]), Parsed::Run(r) if r.command == Command::Status));
         assert_eq!(
             fails(&["st"]),
-            "agentspace: Unknown command 'st'. The commands are deploy, up, sync, bootstrap, provision, ca, down, status, grow, guard and retire."
+            "agentspace: Unknown command 'st'. The commands are deploy, up, sync, bootstrap, provision, ca, down, status, grow, guard, retire and github-token."
         );
     }
 
@@ -722,7 +838,7 @@ mod tests {
     fn usage_errors_have_their_texts() {
         assert_eq!(
             fails(&[]),
-            "agentspace: No command given. The commands are deploy, up, sync, bootstrap, provision, ca, down, status, grow, guard and retire."
+            "agentspace: No command given. The commands are deploy, up, sync, bootstrap, provision, ca, down, status, grow, guard, retire and github-token."
         );
         assert_eq!(
             fails(&["up", "down"]),
@@ -813,7 +929,7 @@ mod tests {
         );
         assert_eq!(
             fails(&["foo", "-GiB", "abc"]),
-            "agentspace: Unknown command 'foo'. The commands are deploy, up, sync, bootstrap, provision, ca, down, status, grow, guard and retire."
+            "agentspace: Unknown command 'foo'. The commands are deploy, up, sync, bootstrap, provision, ca, down, status, grow, guard, retire and github-token."
         );
         assert_eq!(
             fails(&["-GiB", "abc"]),
@@ -1343,7 +1459,7 @@ mod tests {
         levels.extend(Command::ALL.map(HelpLevel::Command));
         assert_eq!(blocks.len(), levels.len(), "One block per level");
         // Doc order: the top level, then deploy, up, sync, bootstrap, provision, ca, down, status,
-        // grow, guard and retire, which is `Command::ALL`'s order.
+        // grow, guard, retire and github-token, which is `Command::ALL`'s order.
         for (block, level) in blocks.iter().zip(levels) {
             assert_eq!(help(level), block, "{level:?}");
         }

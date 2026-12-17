@@ -10,6 +10,8 @@
 //!   none is followed.
 //! - **Rules are set only in a create call**, by the security descriptor given to it, so a folder
 //!   or a file never exists with rules it inherited; nothing here changes an existing one's rules.
+//! - **Echo is turned off only on a console stdin, and restored on every path**, a panic's
+//!   included ([`with_stdin_echo_off`]).
 //! - **A plaintext buffer the system allocated is zeroed and freed before a function returns**, and
 //!   the copy handed back zeroes itself when dropped.
 
@@ -34,6 +36,9 @@ use windows_sys::Win32::Security::{PSECURITY_DESCRIPTOR, SECURITY_ATTRIBUTES};
 use windows_sys::Win32::Storage::FileSystem::{
     CREATE_NEW, CreateDirectoryW, CreateFileW, DELETE, FILE_ATTRIBUTE_NORMAL, FILE_SHARE_DELETE,
     FILE_SHARE_READ, FILE_SHARE_WRITE,
+};
+use windows_sys::Win32::System::Console::{
+    CONSOLE_MODE, ENABLE_ECHO_INPUT, GetConsoleMode, GetStdHandle, STD_INPUT_HANDLE, SetConsoleMode,
 };
 use zeroize::{Zeroize, Zeroizing};
 
@@ -232,4 +237,42 @@ pub fn create_owner_only_file(path: &Path) -> io::Result<File> {
     }
     // SAFETY: `handle` is a valid, open file handle that nothing else owns.
     Ok(unsafe { File::from_raw_handle(handle) })
+}
+
+/// The console's input mode as it was, put back when this drops.
+struct EchoRestore {
+    handle: windows_sys::Win32::Foundation::HANDLE,
+    mode: CONSOLE_MODE,
+}
+
+impl Drop for EchoRestore {
+    fn drop(&mut self) {
+        // SAFETY: `handle` is the process's stdin console handle, read when the mode was saved;
+        // a failure to restore is ignored, as nothing else can be done.
+        unsafe {
+            SetConsoleMode(self.handle, self.mode);
+        }
+    }
+}
+
+/// Runs `f` with echo off on the process's stdin when it is a console, and puts the console's
+/// mode back afterwards on every path, a panic's included; when stdin is not a console (a pipe or
+/// a file), `f` runs as it is.
+pub fn with_stdin_echo_off<T>(f: impl FnOnce() -> T) -> T {
+    // SAFETY: GetStdHandle takes a constant and returns a handle or INVALID_HANDLE_VALUE/NULL.
+    let handle = unsafe { GetStdHandle(STD_INPUT_HANDLE) };
+    let mut mode: CONSOLE_MODE = 0;
+    // SAFETY: `mode` is a valid local; the call fails for a handle that is not a console.
+    let console = !handle.is_null()
+        && handle != INVALID_HANDLE_VALUE
+        && unsafe { GetConsoleMode(handle, &mut mode) } != 0;
+    if !console {
+        return f();
+    }
+    let _restore = EchoRestore { handle, mode };
+    // SAFETY: `handle` is a console input handle, as GetConsoleMode just showed.
+    unsafe {
+        SetConsoleMode(handle, mode & !ENABLE_ECHO_INPUT);
+    }
+    f()
 }
