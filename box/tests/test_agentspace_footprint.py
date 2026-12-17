@@ -1087,6 +1087,18 @@ def built(lines, *extra):
     return json.loads(as_json.stdout), as_md.stdout
 
 
+def built_once(lines, *extra):
+    """Write a record, ended by a stop-file end line, and run the program once: return its result, which the
+    case checks itself. A record with NaN or Infinity in it is written as Python's json writes them."""
+    lines = lines + [{"kind": "end", "t": lines[-1]["t"], "reason": "stop-file"}]
+    with tempfile.TemporaryDirectory() as d:
+        path = os.path.join(d, "built.jsonl")
+        with open(path, "w") as f:
+            for obj in lines:
+                f.write(json.dumps(obj) + "\n")
+        return run(path, *extra)
+
+
 def key_paths(value, prefix=""):
     """Every key path of a JSON value, a list's items merged under [], so two records compare by shape."""
     paths = set()
@@ -1263,6 +1275,67 @@ class SwapMembersThatAreNotNumbers(Base):
     def test_the_note_counts_them_as_lacking(self):
         # Plant: F-SWAPLOOSE (as above).
         self.assertEqual(note_lines(self.md), ["Left out 4 samples that hold no swap from the swap figures."])
+
+
+class SwapMembersThatAreNotFinite(Base):
+    """A swap member that is NaN or Infinity is a number that is not finite, and counts as absent.
+
+    Python's json writes and reads both. Sample 1 holds swap (1 GiB total, 0.5 GiB used). Sample 2's used is
+    NaN and sample 3's total is Infinity. The line is kept, not malformed.
+    """
+
+    LINES = [b_start(), b_host(1, swap=(1048576, 524288)),
+             b_host(2, swap_total_kib=1048576, swap_used_kib=float("nan")),
+             b_host(3, swap_total_kib=float("inf"), swap_used_kib=262144)]
+
+    def test_no_line_is_skipped(self):
+        p = built_once(self.LINES, "--json")
+        self.assertEqual(p.returncode, 0, p.stderr)
+        j = json.loads(p.stdout)
+        self.assertEqual(j["run"]["samples"], 3)
+        self.notes(j)
+
+    def test_the_figures_are_those_of_the_one_good_sample(self):
+        # Plant: F-SWAPNONFINITE (a number that is not finite is taken).
+        # Sample 1 alone: 524288 KiB used is 0.5 GiB (N = 1: peak, p95 and p50 are all 0.5) and 1048576 KiB
+        # total is 1.0 GiB. Taken, NaN would be a used figure and Infinity the total.
+        p = built_once(self.LINES, "--json")
+        self.assertEqual(p.returncode, 0, p.stderr)
+        j = json.loads(p.stdout)
+        self.stat(j["host"].get("swap_used_gib"), 0.5, 0.5, 0.5, "swap used")
+        self.assertEqual(j["host"].get("swap_total_gib", "absent"), 1.0)
+
+    def test_the_note_counts_them_as_lacking(self):
+        # Samples 2 and 3 lack swap: 3 samples, 1 that holds it.
+        p = built_once(self.LINES)
+        self.assertEqual(p.returncode, 0, "the Markdown run's exit code")
+        self.assertEqual(note_lines(p.stdout), ["Left out 2 samples that hold no swap from the swap figures."])
+
+
+class SwapMembersThatAreFloats(Base):
+    """A swap member that is a float, as 1048576.0 is, is a number and counts.
+
+    Sample 1: total 1048576.0 KiB, used 524288.0 KiB. Sample 2: total 2097152.0, used 1048576.0.
+    """
+
+    @classmethod
+    def setUpClass(cls):
+        lines = [b_start(), b_host(1, swap=(1048576.0, 524288.0)), b_host(2, swap=(2097152.0, 1048576.0))]
+        cls.j, cls.md = built(lines)
+
+    def test_the_figures(self):
+        # Plant: F-SWAPINTONLY (only integers are taken).
+        # Used is 524288 / 1048576 = 0.5 GiB and 1048576 / 1048576 = 1.0 GiB (N = 2): peak 1.0,
+        # p95 = ceil(1.9) = 2nd = 1.0, p50 = ceil(1) = 1st = 0.5. The total is the larger, 2097152 KiB = 2.0 GiB.
+        self.assertEqual(self.j["run"]["samples"], 2)
+        self.stat(self.j["host"].get("swap_used_gib"), 1.0, 1.0, 0.5, "swap used")
+        self.assertEqual(self.j["host"].get("swap_total_gib", "absent"), 2.0)
+
+    def test_the_cells_and_no_note(self):
+        # Plant: F-SWAPINTONLY (as above).
+        row = table_dicts(sections(self.md)["host"])[0]
+        self.assertEqual([row[c] for c in SWAP_COLUMNS], ["1.00", "1.00", "0.50", "2.00"])
+        self.assertEqual(note_lines(self.md), ["None."])
 
 
 class WindowWithNoSample(Base):
@@ -1532,6 +1605,29 @@ class EndedMember(Base):
         self.stat(s["self"]["cpu_cores"], None, None, None, "self cpu")
         self.stat(s["tools"]["cpu_cores"], 1.5, 1.5, 0.5, "tools cpu")
         self.stat(j["concurrency"]["tools_cpu_cores"], 1.5, 1.5, 0.5, "concurrency cpu")
+
+    def test_a_falling_tools_counter_at_both_ends_of_an_ended_line_is_clamped_and_counted(self):
+        # Plant: F-CLAMPLIVEENDED (a fall on a live-to-ended interval is set to 0 and not counted).
+        # Plant: F-CLAMPENDEDLIVE (a fall on an ended-to-live interval is set to 0 and not counted).
+        # One session, 2 s per seq: seq 1 live, tools 100; seq 2 ended, 98; seq 3 live, 96; seq 4 live, 98. Its
+        # self counter rises throughout, 10 11 12 13, so nothing of the self figures is clamped.
+        # Intervals: 1 -> 2 falls by 2 and 2 -> 3 falls by 2, each set to 0 and counted, 2 clamped; 3 -> 4 is
+        #   2 / 2 s = 1.0 cores. Session tools CPU: 0, 0, 1.0 (N = 3): peak 1.0, p95 = ceil(2.85) = 3rd = 1.0,
+        #   p50 = ceil(1.5) = 2nd = 0.
+        # Self: only 3 -> 4 lies between two live lines that follow each other, 1 / 2 s = 0.5 cores.
+        # The concurrency's tools CPU, seq 2 to 4 (N = 3): 0, 0, 1.0, so the same peak, p95 and p50.
+        lines = [b_start(), b_host(1), b_session(1, "7000-7", 10, 100),
+                 b_host(2), b_session(2, "7000-7", 11, 98, ended=True),
+                 b_host(3), b_session(3, "7000-7", 12, 96),
+                 b_host(4), b_session(4, "7000-7", 13, 98)]
+        j, md = built(lines)
+        self.notes(j, clamped=2)
+        s = j["sessions"][0]
+        self.assertEqual((s["samples"], s.get("ended_samples", "absent")), (3, 1))
+        self.stat(s["self"]["cpu_cores"], 0.5, 0.5, 0.5, "self cpu")
+        self.stat(s["tools"]["cpu_cores"], 1.0, 1.0, 0.0, "tools cpu")
+        self.stat(j["concurrency"]["tools_cpu_cores"], 1.0, 1.0, 0.0, "concurrency cpu")
+        self.assertIn("Clamped 2 negative differences to 0.", note_lines(md))
 
     def test_a_gap_between_a_live_line_and_an_ended_one_is_counted_once(self):
         # Plant: F-GAPTWICE (a gap that ends at an ended line is counted for the self figures too).
