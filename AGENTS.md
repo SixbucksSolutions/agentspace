@@ -312,13 +312,11 @@ lease API: projects ask for compute and get a way to SSH in, without knowing wha
   [docs/runs/v1.09-t02.md](docs/runs/v1.09-t02.md). **Its programs were installed on the laptop at 12:42pm**
   that day, built from b2cc7d5 (8 files, 0 mismatched; the keeper program not restarted, since none of its
   source changed), and agentspace's host was synced at 12:43pm; its two readers are `main`'s.
-- **v1.09-T03 is laid out on Terry's word** (2026-12-17, typed to the keeper: "Keep architect lease as we're
-  going to work T03 next"; D180): one story, #0486, carrying #0485, in Ready For Work, on agentspace's EC2
-  host with one dev lead and one Windows runner, cap 3 hours, the release's 12. `agentspace-sample start` says
-  "Started" and exits 0 for a sampler that has already ended under the disk floor or was killed, and "did not
-  start" for one that started and then failed a write. **It started on his
-  word** ("Start T03", 2026-12-17), its dev lead running by 2:46pm Eastern. Once it is merged, nothing folded
-  in #0334 is left.
+- **v1.09-T03 ran 2:46pm to 4:08pm Eastern, 2026-12-17,** on Terry's word ("Start T03"), laid out that day
+  by D180 on his "we're going to work T03 next", typed to the keeper: one dev lead on agentspace's EC2 host
+  and one Windows runner. It merged #0486 (4993696), which carries #0485: `agentspace-sample start` no
+  longer says "Started" for a sampler that has already ended early, nor "did not start" for one that
+  started. Its run record is [docs/runs/v1.09-t03.md](docs/runs/v1.09-t03.md), and it found no card.
 - **Where v1.0 got to before its layout:** D105 to D121 in [docs/decisions.md](docs/decisions.md), from
   2026-11-28. The real project is ItineraryWatch, on `linux/arm64` (D105, D106, D109, D110). Every
   host moved to us-east-2, and the four us-west-2 hosts were torn down (D107). v1.0-T00 ran ahead of
