@@ -280,7 +280,8 @@ lease API: projects ask for compute and get a way to SSH in, without knowing wha
   its run record is [docs/runs/v1.08-t02.md](docs/runs/v1.08-t02.md). Its found card, #0479, is folded
   into v1.09 (#0334; D176). **v1.08's epic, #0453, is in Ready For Review**, all nine of its stories
   merged, and its milestones are ended, so `milestones.json` holds none. **89dd3de's programs were installed on the laptop at 6:00pm**
-  that day, built from 9f16ef1. After a project's last release the keeper reads `release.log`'s `host=`
+  that day, built from 9f16ef1, the keeper program restarted on them at 7:38pm, and every live check had
+  passed by 7:48am, 2026-12-17. After a project's last release the keeper reads `release.log`'s `host=`
   line, as [docs/handoff-v1.0-keeper.md](docs/handoff-v1.0-keeper.md) says. v1.09 (#0334) is next in
   order; it MUST NOT be laid out until v1.08 is in Completed and Terry says so. **The architect who lays
   out v1.09 reads [docs/handoff-v1.09.md](docs/handoff-v1.09.md) first**; it stands alone.

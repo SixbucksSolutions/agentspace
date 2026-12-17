@@ -109,9 +109,8 @@ rule; this is the list:
 
 ## Open rows
 
-- **Two of v1.08's live checks, the keeper's:** the first `start.log` line, and a full run's time, against
-  4 minutes 52 seconds before #0474. A miss is a defect card. #0478's passed on 2026-12-16.
-- **The keeper program's restart on T02's build** waits on Terry's typed word to the keeper.
+- **v1.08's live checks have all passed** (2026-12-17), and the keeper program runs T02's build; the
+  results are in [runs/v1.08-t02.md](runs/v1.08-t02.md), "What it left".
 - **The no-dialog test** (#0479): until it is fixed, D176 says how a Windows run that fails on it alone is
   treated.
 - **`status -All` timed out in the keeper's check on 2026-12-12**, twice. #0470 took the throttling off
