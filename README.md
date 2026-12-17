@@ -486,6 +486,11 @@ summarizes the record.
 - **`<alias>` is the lease's `ssh.host_alias`** (lease step 1). **`<run>` is a name the agent
   picks**, which MUST match `^[a-z0-9][a-z0-9-]{0,63}$` and MUST be new for every measurement,
   such as `myproject-t05`.
+- **A third tool, `agentspace-agents`, divides each session's tool calls among its agents**, from
+  the same record and the sessions' transcripts. It joins each session to a transcript its lines
+  name. When they name none it can use, it looks for one by working directory and time, and a note
+  says so. It leaves out the lines of a session that has ended
+  ([docs/footprint.md, "Measure a new project"](docs/footprint.md#measure-a-new-project)).
 
 Before step 1:
 - **The lease MUST be created** (lease step 1), and its `expires_at` MUST leave the turn plus a
