@@ -395,7 +395,8 @@ try {
     @{ Name = 'text that is no key'; Text = "This is not a key at all`n" },
     @{ Name = 'a base64 word that is not a key'; Text = "ssh-ed25519 AAAAAAAAAAAAAAAA`n" },
     @{ Name = 'a key of another type, ecdsa'; Text = ($caKeyEcdsaLine + "`n") },
-    @{ Name = 'a key of another type, rsa'; Text = ($caKeyRsaLine + "`n") }
+    @{ Name = 'a key of another type, rsa'; Text = ($caKeyRsaLine + "`n") },
+    @{ Name = 'an rsa key named ssh-ed25519'; Text = ('ssh-ed25519 ' + $caKeyRsaLine.Split(' ')[1] + "`n") }
   )
   foreach ($refusal in $caRefusals) {
     $refusalCopy = $refusal

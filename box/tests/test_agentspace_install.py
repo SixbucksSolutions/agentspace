@@ -783,6 +783,15 @@ class CaCheck(unittest.TestCase):
         self.assertTrue(kind.startswith("ecdsa-"))
         self.assert_refused(("%s %s\n" % (kind, blob)).encode())
 
+    def test_another_types_key_named_ssh_ed25519_is_refused(self):
+        # Plant: today, and a copy of the check with no `ssh-keygen -l`. The line has the right
+        # shape and its base64 is a whole key, an rsa one, so only `ssh-keygen -l` can refuse it.
+        path = keygen(self, self.keys, "rsa", "rsa")
+        with open(path + ".pub") as fh:
+            kind, blob = key_words(fh.read())
+        self.assertEqual(kind, "ssh-rsa")
+        self.assert_refused(("ssh-ed25519 %s\n" % blob).encode())
+
     def test_a_missing_file_keeps_its_message(self):
         code, out, err = self.run_check()
         self.assertFalse(os.path.exists(os.path.join(self.folder, "agentspace_ca.pub")))
