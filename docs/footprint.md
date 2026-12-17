@@ -510,16 +510,19 @@ it says otherwise.
   that ended before a sample read the child's CPU in its `cutime` took that debt with it, so when its
   own parent reaped it, the child was counted twice. Now the nearest live counted ancestor owes it.
 - **Three rare cases still count CPU twice, and all err upward** (found for #0480 by playing random
-  process trees through the sampler; with all three kept out of the trees, none was counted twice):
+  process trees through the sampler; with all three kept out of the trees, none was counted
+  twice). Each kind can happen in a record from 2 too, less often, since an ended session's work is
+  not counted there:
   - A process that goes to a nested `claude`'s new session ("A `claude` process an ended session
     held", below) and is reaped during that same sample's scan. What it had used stays in the ended
     session, and is in its reaper's `cutime`, so in the new session, as well.
-  - A nested session that has ended and holds nothing, whose process stays a zombie under PID 1 past
-    that sample. An ended session that held it before can claim it again by its session ID, and then
-    counts its CPU as its own. PID 1 normally reaps it at once.
-  - A session that stops matching and later matches again, as a process that changes its command line
-    twice would. A nested `claude` that had become a session goes back into it, and what both
-    counted in between is in its sum twice.
+  - A session that has ended and holds nothing, whose process stays a zombie under PID 1 past that
+    sample. Another session can claim that process by its session ID, and then counts its CPU as its
+    own. PID 1 normally reaps it at once.
+  - A session whose process stops matching while it runs, as one that changes its command line would.
+    Another session can take that process in, as its descendant or by its session ID, with the CPU its
+    own lines had counted. When the process matches again, a nested `claude` that had become a
+    session goes back into it in the same way.
 
 ### When the disk fills, or a write fails
 
