@@ -1465,15 +1465,16 @@ class Sampler:
             state = self.sessions_state[ks.session]
             own = key == ks.session
             if own:
-                state.handed[key] = ks.cut - ks.foreign
                 state.departed += ks.cut - ks.foreign
             else:
                 state.departed += ks.raw
             heir = self.heir_of(ks.parent, gone)
             if heir is None:
                 continue
-            # What it still owed, its heir now owes: the heir's times take that up with its own.
-            heir.pending += [[seq, e[1], e[2] and heir.session == ks.session] for e in ks.pending]
+            # What it still owed, its heir now owes: the heir's times take that up with its own. A
+            # debt older than the last sample has lapsed, as below.
+            heir.pending += [[seq, e[1], e[2] and heir.session == ks.session]
+                             for e in ks.pending if e[0] >= seq - 1]
             if heir.session == ks.session and not own:
                 heir.pending.append([seq, ks.raw, True])
                 heir.pending.append([seq, ks.foreign, False])

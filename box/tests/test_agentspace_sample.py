@@ -2358,6 +2358,28 @@ class EndedLifetime(EndedBase):
             self.assertEqual(self.ticks(line), 100 + utime + (utime - 50))
         self.assertNotIn((500, 1500), self.sampler.sessions_state)
 
+    def test_a_held_zombie_keeps_no_line(self):
+        # Plant: S-HELDZOMBIE (a held process that is a zombie keeps the ended session's line).
+        self.play({100: self.session(), 200: self.tool(300)})
+        self.assertEqual(self.play({200: self.tool(300, ppid=1, state=b"Z")}), [])
+        self.assert_nothing_of()
+
+    def test_a_claude_that_ended_goes_back_to_the_session_around_it_before_that_one_is_dropped(self):
+        # Plant: S-DROPORDER (the session that started first dropped first).
+        # Plant: S-DROPQUIET (a process that goes back does not keep the session around it).
+        # S (PID 100) runs N, a claude, and K. S stops matching, and N is a session. Then K ends and N
+        # stops matching too. N still runs and is S's child, so it is S's work again: 60 ticks, what N
+        # used as a session of its own left out, beside K's 300.
+        n = lambda utime: stat(100, 3000, 300, utime=utime)
+        self.play({100: self.session(), 200: self.tool(300), 300: n(60)}, matching=(100, 300))
+        by = self.by_session(self.play(
+            {100: self.session(), 200: self.tool(300), 300: n(80)}, matching=(300,)))
+        self.assertEqual(sorted(by), [self.KEY, "300-3000"])
+        for utime, expected in ((90, 360), (95, 365)):
+            line = self.only(self.play(
+                {100: self.session(cutime=300), 300: n(utime)}, matching=()))
+            self.assertEqual((line["session"], self.ticks(line)), (self.KEY, expected))
+
 
 class EndedTiers(EndedBase):
     """M2: the tiers run for an ended session, so work found only after the end is counted."""
@@ -2456,6 +2478,17 @@ class EndedTiers(EndedBase):
         self.assertEqual((line["session"], self.ticks(line)), (self.KEY, 305))
         self.assertEqual(line["tools"]["procs"], 1)
 
+    def test_an_older_ended_session_is_named_beside_a_younger_live_one(self):
+        # Plant: S-EARLIESTLIVE (only a process no older than the first live session has its
+        # CLAUDE_PID read). As when a session is started again and its orphans are found late.
+        self.named = {500: 100}
+        younger = stat(1, 4000, 700)
+        self.play({100: self.session(), 200: self.tool(300), 700: younger}, matching=(100, 700))
+        by = self.by_session(self.play({
+            200: self.tool(300, ppid=1), 700: younger, 500: stat(1, 3000, 500, utime=40)},
+            matching=(700,)))
+        self.assertEqual(self.ticks(by[self.KEY]), 340)
+
 
 class EndedNesting(EndedBase):
     """M3: a claude that an ended session holds becomes a session of its own, with its descendants."""
@@ -2526,6 +2559,73 @@ class EndedNesting(EndedBase):
         self.assertIs(by[self.KEY].get("ended"), True)
         self.assertEqual(self.ticks(by[self.KEY]), 250 + 105)
 
+    def nested_alone(self):
+        """S, its wrapper W (10 ticks) and W's child N, a claude (PID 300), which had used 50 ticks when
+        S ended and N became a session, and has used 250 by this sample."""
+        self.play({100: self.session(), 200: stat(100, 2000, 200, utime=10),
+                   300: stat(200, 3000, 300, utime=50)}, matching=(100, 300))
+        by = self.by_session(self.play({
+            200: stat(1, 2000, 200, utime=10), 300: stat(200, 3000, 300, utime=250)}, matching=(300,)))
+        self.assertEqual(self.ticks(by[self.KEY]), 60)
+
+    def test_its_cpu_stays_out_when_a_sample_sees_it_as_a_zombie_first(self):
+        # Plant: S-NOREHOME (what is left of a dropped session is forgotten, so no one owes it).
+        self.nested_alone()
+        zombie = {200: stat(1, 2000, 200, utime=10),
+                  300: stat(200, 3000, 300, utime=250, state=b"Z")}
+        after = {200: stat(1, 2000, 200, utime=10, cutime=250)}
+        series = [self.ticks(self.only(self.play(procs, matching=(300,))))
+                  for procs in (zombie, zombie, after, after)]
+        self.assertEqual(series, [60, 60, 60, 60])
+
+    def test_its_cpu_stays_out_when_its_reaper_is_reaped_in_turn(self):
+        # Plant: S-FOREIGNLOST (a process that ends passes on its own CPU, not the foreign CPU it
+        # had reaped).
+        # W2 (PID 190) runs W, which runs N. W reaps N's 250 ticks, and at the next sample W2 reaps W.
+        w2 = lambda ppid, cutime=0: stat(ppid, 1900, 190, utime=1, cutime=cutime)
+        w = lambda cutime=0: stat(190, 2000, 200, utime=10, cutime=cutime)
+        n = lambda utime: stat(200, 3000, 300, utime=utime)
+        self.play({100: self.session(), 190: w2(100), 200: w(), 300: n(50)}, matching=(100, 300))
+        series = [self.ticks(self.by_session(self.play(procs, matching=(300,)))[self.KEY])
+                  for procs in ({190: w2(1), 200: w(), 300: n(250)}, {190: w2(1), 200: w(250)},
+                                {190: w2(1, 260)}, {190: w2(1, 260)})]
+        self.assertEqual(series, [61, 61, 61, 61])
+
+    def test_its_cpu_stays_out_when_it_is_reaped_during_the_scan(self):
+        # Plant: S-REAPEDLOST (a session's process reaped during the scan is owed by no one).
+        # W has the higher PID here, so the scan reads N first, and then W with N already in its
+        # cutime.
+        w = lambda ppid, cutime=0: stat(ppid, 2000, 400, utime=10, cutime=cutime)
+        n = lambda utime: stat(400, 3000, 300, utime=utime)
+        self.play({100: self.session(), 400: w(100), 300: n(50)}, matching=(100, 300))
+        series = [self.ticks(self.by_session(self.play(procs, matching=(300,), reaped=reaped))[self.KEY])
+                  for procs, reaped in (({400: w(1), 300: n(250)}, ()),
+                                        ({400: w(1, 250), 300: n(250)}, (300,)),
+                                        ({400: w(1, 250)}, ()))]
+        self.assertEqual(series, [60, 60, 60])
+
+    def test_its_own_session_id_goes_with_it(self):
+        # Plant: S-LINEAGEKEPT (the ended session still claims by the session ID of a nested one that
+        # left it).
+        # K (PID 310) is N's child. N ends, and an orphan that N's session ID alone names is found.
+        self.nested_alone()
+        w, k = stat(1, 2000, 200, utime=10), lambda ppid: stat(ppid, 3100, 300, utime=5)
+        self.play({200: w, 300: stat(200, 3000, 300, utime=250), 310: k(300)}, matching=(300,))
+        by = self.by_session(self.play(
+            {200: w, 310: k(1), 320: stat(1, 3200, 300, utime=40)}, matching=()))
+        self.assertEqual(self.ticks(by["300-3000"]), 45)
+
+    def test_what_it_had_used_is_counted_once_when_the_outer_session_matches_again(self):
+        # Plant: S-HANDEDOFF (what a nested session left in the sum stays there when it comes back).
+        # S stops matching for one sample, and N and NC are a session for it. Then they are S's again.
+        s = self.session(utime=10)
+        series = [self.ticks(self.only(self.s1()))]
+        by = self.by_session(self.play(self.at_end(105, 205, 55, session=s), matching=(300,)))
+        series.append(self.ticks(by[self.KEY]))
+        series.append(self.ticks(self.only(self.play(
+            self.at_end(110, 215, 70, session=s), matching=(100, 300)))))
+        self.assertEqual(series, [350, 355, 110 + 215 + 70])
+
 
 class ReapedReaper(EndedBase):
     """A reaper that ends before any sample read in its cutime what it reaped: the debt is its heir's.
@@ -2567,6 +2667,20 @@ class ReapedReaper(EndedBase):
         # W2's 20, W's 5 and the 50 N had used while the session held it. With the debt lost the last
         # two are 475.
         self.assertEqual(series, [75, 75, 75, 75, 75])
+
+    def test_a_debt_that_lapsed_is_not_passed_on(self):
+        # Plant: S-DEBTSTALE (a debt that can no longer be matched passed on all the same).
+        # B runs A, and A runs C (500 ticks). A and C end in one interval, and PID 1 reaps C, so B owes
+        # 500 that it never takes up, for two samples. Two samples on, the session reaps B, which had
+        # reaped 600 ticks no sample saw. None of the 600 is owed by then.
+        b = stat(100, 2000, 100)
+        series = [self.ticks(self.only(self.play(procs))) for procs in (
+            {100: self.session(), 200: b, 300: stat(200, 3000, 100), 400: stat(300, 4000, 100, utime=500)},
+            {100: self.session(), 200: b},
+            {100: self.session(), 200: b},
+            {100: self.session(cutime=600)},
+            {100: self.session(cutime=600)})]
+        self.assertEqual(series, [500, 500, 500, 1100, 1100])
 
 
 class EndedLine(EndedBase):
@@ -2655,6 +2769,12 @@ class EndedLine(EndedBase):
         line = self.only(self.play({100: self.session(), 200: self.tool(310)}, matching=()))
         self.assertIs(line.get("ended"), True)
         self.assertEqual((line["tools"]["procs"], line["tools"]["orphan_procs"]), (1, 0))
+
+    def test_an_ended_line_keeps_the_last_transcript_when_the_last_live_read_failed(self):
+        # Plant: S-TRANSCRIPTCLEARED (a live read that fails clears the one kept for the end).
+        live, ended = self.live_then_ended(transcripts=(ID_ONE, None))
+        self.assertNotIn("transcript_id", live)
+        self.assertEqual(ended.get("transcript_id"), ID_ONE)
 
 
 class SwapMeasurement(SampleTestBase):

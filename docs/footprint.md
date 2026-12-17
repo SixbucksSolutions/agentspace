@@ -508,9 +508,10 @@ it says otherwise.
   CPU, and up to all of it can be left out, at most what the session reaped in those two samples.
 - **From "agentspace-sample 3", a process that ends passes on what it still owed the sum.** A reaper
   that ended before a sample read the child's CPU in its `cutime` took that debt with it, so when its
-  own parent reaped it, the child was counted twice. Now the nearest live counted ancestor owes it.
-- **Three rare cases still count CPU twice, and all err upward** (found for #0480 by playing random
-  process trees through the sampler; with all three kept out of the trees, none was counted
+  own parent reaped it, the child was counted twice. Now the nearest live counted ancestor owes it,
+  for as long as the process itself would have.
+- **Four rare cases still count CPU twice, and all err upward** (found for #0480 by playing random
+  process trees through the sampler; with all four kept out of the trees, none was counted
   twice). Each kind can happen in a record from 2 too, less often, since an ended session's work is
   not counted there:
   - A process that goes to a nested `claude`'s new session ("A `claude` process an ended session
@@ -523,6 +524,9 @@ it says otherwise.
     Another session can take that process in, as its descendant or by its session ID, with the CPU its
     own lines had counted. When the process matches again, a nested `claude` that had become a
     session goes back into it in the same way.
+  - A counted process that is a subreaper, so orphans under it pass to it and not to PID 1. When it
+    reaps such an orphan before the orphan's own parent, which has ended too, the sampler takes that
+    parent for the reaper, and the orphan's CPU is counted twice.
 
 ### When the disk fills, or a write fails
 
