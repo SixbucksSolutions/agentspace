@@ -9,7 +9,8 @@
 #      is missing, from the release $PowerShell7Version names, its x64 MSI checked against
 #      $PowerShell7MsiSha256 before it runs, then runs itself again under PowerShell 7, by that full
 #      path, with the same arguments, and exits with that run's status.
-#   2. Fails at once if agentspace_ca.pub is missing or empty beside itself.
+#   2. Fails at once if agentspace_ca.pub is missing or empty beside itself, or is not one
+#      ssh-ed25519 key on one line (D181 H2).
 #   3. Makes C:\ProgramData\agentspace with its own access rules.
 #   4. Installs the host agent's files from beside itself into that folder, and makes the proof of life's
 #      file, C:\ProgramData\agentspace\alive, when it is missing, with an access rule that lets
@@ -70,6 +71,9 @@ $gitBashPath = 'C:\Program Files\Git\bin\bash.exe'
 # sshd by its full path, never by name (pin P13). Under the seam it is never started: the stand-in
 # AGENTSPACE_SSHD_TEST_PROGRAM names takes its place.
 $sshdExe = 'C:\Windows\System32\OpenSSH\sshd.exe'
+# ssh-keygen by its full path, never by name, as sshd is (pin P13): the CA check's `ssh-keygen -l`
+# reads the CA file alone, under the seam too (D181 H2).
+$sshKeygenExe = 'C:\Windows\System32\OpenSSH\ssh-keygen.exe'
 $agentspaceDir = 'C:\ProgramData\agentspace'
 $hostSshdConfig = 'C:\ProgramData\ssh\sshd_config'
 $penaltyLine = 'PerSourcePenaltyExemptList 127.0.0.1,::1'
@@ -349,6 +353,38 @@ function Get-AgentspaceFingerprint([byte[]]$KeyBytes) {
     }
 }
 
+# The CA check, step 2's and step 9's alike (D181 H2): the file at $Path MUST be the CA's key alone,
+# since sshd trusts every key in the file it is given. A missing or empty file keeps its own message.
+# Any other file is accepted only when its bytes are exactly one line and one line feed, with no
+# carriage return and nothing after the line feed; the line is ssh-ed25519, one space and the key's
+# base64, with no comment; and ssh-keygen -l, by its full path, exits 0 and prints one line. Else it
+# exits 1 with a message that never shows the file's content. It reads the file and writes nothing.
+function Test-AgentspaceCaFile([string]$Path) {
+    if (-not (Test-Path -LiteralPath $Path -PathType Leaf) -or (Get-Item -LiteralPath $Path).Length -eq 0) {
+        Write-AgentspaceError 'install.ps1: agentspace_ca.pub is missing; run agentspace-operator sync, which sends it'
+        exit 1
+    }
+    $refusal = 'install.ps1: agentspace_ca.pub is not one ssh-ed25519 key on one line; run agentspace-operator sync, which sends the CA''s key alone'
+    $text = [Text.Encoding]::ASCII.GetString([IO.File]::ReadAllBytes($Path))
+    if ($text -cnotmatch '\Assh-ed25519 [A-Za-z0-9+/]+={0,2}\n\z') {
+        Write-AgentspaceError $refusal
+        exit 1
+    }
+    $ErrorActionPreference = 'Continue'
+    $lines = @()
+    $keygenExit = -1
+    try {
+        $lines = @(& $sshKeygenExe -l -f $Path 2>$null)
+        $keygenExit = $LASTEXITCODE
+    } catch {
+        $keygenExit = -1
+    }
+    if ($keygenExit -ne 0 -or $lines.Count -ne 1) {
+        Write-AgentspaceError $refusal
+        exit 1
+    }
+}
+
 # Step 9: the CA's public key and the agentspace lines of sshd_config, as one transaction
 # (docs/operator.md, Windows hosts, sshd's settings on a Windows host; #0193's twin). Exits 1 on
 # any failure, with the files as they were.
@@ -359,10 +395,7 @@ function Install-AgentspaceSshdConfig([string]$ConfigPath, [string]$SeamProgram)
     $destCa = Join-Path $sshDir 'agentspace_ca.pub'
     $latin1 = [Text.Encoding]::GetEncoding(28591)
 
-    if (-not (Test-Path -LiteralPath $sourceCa -PathType Leaf) -or (Get-Item -LiteralPath $sourceCa).Length -eq 0) {
-        Write-AgentspaceError 'install.ps1: agentspace_ca.pub is missing; run agentspace-operator sync, which sends it'
-        exit 1
-    }
+    Test-AgentspaceCaFile $sourceCa
     if (-not (Test-Path -LiteralPath $sourceLines -PathType Leaf)) {
         Write-AgentspaceError 'install.ps1: sshd_config.agentspace is missing beside install.ps1; run agentspace-operator sync, which sends it'
         exit 1
@@ -661,10 +694,7 @@ if ($underSeam) {
 
 # 2. sync sends the CA's public key beside these files; it is never in the repository (D17).
 $caSource = Join-Path $PSScriptRoot 'agentspace_ca.pub'
-if (-not (Test-Path -LiteralPath $caSource -PathType Leaf) -or (Get-Item -LiteralPath $caSource).Length -eq 0) {
-    Write-AgentspaceError 'install.ps1: agentspace_ca.pub is missing; run agentspace-operator sync, which sends it'
-    exit 1
-}
+Test-AgentspaceCaFile $caSource
 
 # 3. C:\ProgramData\agentspace, so no account but an administrator can change a script SYSTEM runs.
 foreach ($folder in @($agentspaceDir, (Join-Path $agentspaceDir 'bin'), (Join-Path $agentspaceDir 'localswim'))) {

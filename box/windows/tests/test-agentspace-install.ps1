@@ -13,6 +13,12 @@
 # the file. The program is a .cmd stand-in made here. The staged copy of box/windows (beside which the
 # CA's public key is, as sync stages it) is made in the throwaway home. The script's folder is
 # -ScriptDir (default: box/windows beside this folder).
+#
+# The CA check (E1.10-T01-S01, #0487; D181 H2; WB34 to WB36): the staged agentspace_ca.pub MUST be one
+# ssh-ed25519 key on one line, and step 9 under this seam reads it with the real
+# C:\Windows\System32\OpenSSH\ssh-keygen.exe, which reads only the throwaway file. The key lines of
+# these cases are fixed texts made once with ssh-keygen and pasted in, throwaways and never a real CA's;
+# no case runs ssh-keygen to make a key.
 param([string]$ScriptDir = '', [string]$Only = '')
 
 . (Join-Path $PSScriptRoot 'windows-test-common.ps1')
@@ -38,6 +44,14 @@ $agentspaceLines = @(
   '# agentspace end'
 )
 $exemptLine = 'PerSourcePenaltyExemptList 127.0.0.1,::1'
+# The CA check's fixtures (WB34 to WB36): throwaway public keys, each as `<type> <base64>` with no comment.
+$caKeyLine = 'ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIJ4EDVIMVdiJH/AFdnUtmUz62wrJxo+8usczoteGAZtX'
+$caKeyOtherLine = 'ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIFNeFkPbD2xkaFF216AA9RQlFcwoyE64v3S+4PXL0Xpn'
+$caKeyEcdsaLine = 'ecdsa-sha2-nistp256 AAAAE2VjZHNhLXNoYTItbmlzdHAyNTYAAAAIbmlzdHAyNTYAAABBBCs62kiuD5lu5AnIt4txLP8C901ka/2OErXVhmGacO16vSY3Z5dVygOhnVrd+qDj5plGiN6ccbE97rHGYBexFDE='
+$caKeyRsaLine = 'ssh-rsa AAAAB3NzaC1yc2EAAAADAQABAAABAQC5PfqCoq0h4LPQrHIMd4S3XvqA+GuvIlmQzLObvB5D+2zjj7eQEo21yJFUgEvhkh7v0vxDhnJUxUkFUBIcsf1QoBGZWGyxy48uok2KLGPSpT75uRiJpEksGZOchGbm/O1XCOPIERfz7WzRD3knNrx3HPBT4p0FD2irVmIGE92X3fupM2HunLWJGVwvoCDoFeDb5uhEDKoD2JCBpH/c3doKeR141FfZzv95W5JvTuhSsxPCzvDyZViyoe0jD0VhVjrFnawQqe3NFhXqifCG5D/3AyyB2bDd6ZFzZ9cO8SHKRz2imjC1MVfLaSSPc9WPgI5YXDiR3pA6fk23iYH1xszX'
+$caKeyBlob = $caKeyLine.Split(' ')[1]
+$caRefusal = 'install.ps1: agentspace_ca.pub is not one ssh-ed25519 key on one line; run agentspace-operator sync, which sends the CA''s key alone'
+$caMissing = 'install.ps1: agentspace_ca.pub is missing; run agentspace-operator sync, which sends it'
 $probeWith = "port 22`nlogingracetime 30`npersourcepenalties crash:1 authfail:1`npersourcepenaltyexemptlist 127.0.0.1,::1`nclientaliveinterval 15`n"
 $probeWithout = "port 22`nlogingracetime 30`npersourcepenalties`nclientaliveinterval 15`n"
 
@@ -86,14 +100,16 @@ function Get-WtSddl { param([string]$Path) return (Get-Acl -LiteralPath $Path).S
 # folder holding sshd_config and the old CA file, and the stand-in program. -NoCa leaves the CA out of
 # the stage (for a case that must not get as far as the edit).
 function New-WtInstall {
-  param([Parameter(Mandatory)][AllowEmptyCollection()][byte[]]$Config, [string]$Probe = '', [int]$TestExit = 0, [switch]$NoCa, [string]$OldCa = "OLD-CA-KEY`n")
+  param([Parameter(Mandatory)][AllowEmptyCollection()][byte[]]$Config, [string]$Probe = '', [int]$TestExit = 0, [switch]$NoCa, [string]$OldCa = "OLD-CA-KEY`n", [AllowNull()][byte[]]$CaBytes = $null)
   $dir = New-WtCase -TestHome $testHome
   $stage = New-WtFolder -TestHome $testHome -Path (Join-Path $dir 'stage')
   foreach ($f in (Get-ChildItem -LiteralPath $resolvedDir -File -Force)) {
     Copy-Item -LiteralPath $f.FullName -Destination (Assert-ConformancePath -ConformanceHome $testHome -Path (Join-Path $stage $f.Name))
   }
-  $caText = "ssh-ed25519 NEW-CA-KEY-FOR-TESTS agentspace-test-ca`n"
-  if (-not $NoCa) { Write-WtText -TestHome $testHome -Path (Join-Path $stage 'agentspace_ca.pub') -Text $caText }
+  # What sync sends: the CA's key alone, `<type> <base64>` and one line feed (D181 H1).
+  $caText = $caKeyLine + "`n"
+  if (-not $NoCa -and $null -eq $CaBytes) { Write-WtText -TestHome $testHome -Path (Join-Path $stage 'agentspace_ca.pub') -Text $caText }
+  if (-not $NoCa -and $null -ne $CaBytes) { Write-WtBytes -TestHome $testHome -Path (Join-Path $stage 'agentspace_ca.pub') -Bytes $CaBytes }
   $ssh = New-WtFolder -TestHome $testHome -Path (Join-Path $dir 'ssh')
   Write-WtBytes -TestHome $testHome -Path (Join-Path $ssh 'sshd_config') -Bytes $Config
   Write-WtText -TestHome $testHome -Path (Join-Path $ssh 'agentspace_ca.pub') -Text $OldCa
@@ -334,7 +350,7 @@ try {
     [void](Invoke-WtInstall -Case $c)
     $t = Read-WtText -Path $c.Ca
     Assert-Wt (-not $t.Contains('THE-OLD-CA-KEY') -and -not $t.Contains('ANOTHER-OLD-KEY')) 'The old CA keys MUST be gone'
-    Assert-Wt ($t.Contains('NEW-CA-KEY-FOR-TESTS')) 'The staged CA key MUST be there'
+    Assert-Wt ($t.Contains($caKeyBlob)) 'The staged CA key MUST be there'
   }
   Test-WtCase 'CA: A missing CA file beside sshd_config is made' {
     $c = New-WtInstall -Config $defaultConfig
@@ -342,6 +358,62 @@ try {
     $r = Invoke-WtInstall -Case $c
     Assert-WtEqual $r.ExitCode 0 'Exit code'
     Assert-WtBytes -Actual (Read-WtBytes -Path $c.Ca) -Expected $c.NewCaBytes -What 'agentspace_ca.pub'
+  }
+
+  # --- The CA check (D181 H2; WB34 to WB36) -------------------------------------------------------------------------------------
+  # A refused CA file: exit 1 with the one message on stderr and nothing on stdout, the CA file and sshd_config
+  # as they were, sshd -t not run, and no sshd-restarted.
+  function Assert-WtCaRefused {
+    param($Case, $Result, [byte[]]$OldConfig, [string]$Message)
+    Assert-WtEqual $Result.ExitCode 1 'Exit code'
+    Assert-WtEqual $Result.Stderr.Trim() $Message 'stderr'
+    Assert-WtEqual $Result.Stdout.Trim() '' 'stdout'
+    Assert-WtBytes -Actual (Read-WtBytes -Path $Case.Config) -Expected $OldConfig -What 'sshd_config'
+    Assert-WtEqual (Read-WtText -Path $Case.Ca) "OLD-CA-KEY`n" 'The CA file beside sshd_config'
+    Assert-Wt (-not (Test-Path -LiteralPath $Case.Restarted)) 'sshd MUST NOT be restarted'
+    Assert-Wt (-not (Test-Path -LiteralPath $Case.Calls)) 'sshd -t MUST NOT be run'
+    Assert-WtEqual ((Get-WtNames -Path $Case.Ssh) -join ',') 'agentspace_ca.pub,sshd_config' 'Files beside sshd_config'
+  }
+  Test-WtCase 'WB34 CA check: The CA''s key on one line, with one line feed, is accepted and is the CA file after the install' {
+    $bytes = [Text.Encoding]::ASCII.GetBytes($caKeyLine + "`n")
+    $c = New-WtInstall -Config $defaultConfig -CaBytes $bytes
+    $r = Invoke-WtInstall -Case $c
+    Assert-WtEdited -Case $c -Result $r -Old $defaultConfig
+    Assert-WtEqual $r.Stderr.Trim() '' 'stderr'
+    Assert-WtBytes -Actual (Read-WtBytes -Path $c.Ca) -Expected $bytes -What 'agentspace_ca.pub'
+  }
+  $caRefusals = @(
+    @{ Name = 'two key lines'; Text = ($caKeyLine + "`n" + $caKeyOtherLine + "`n") },
+    @{ Name = 'two key lines with a blank line between them'; Text = ($caKeyLine + "`n`n" + $caKeyOtherLine + "`n") },
+    @{ Name = 'a second line that is no key'; Text = ($caKeyLine + "`n# a comment`n") },
+    @{ Name = 'a blank line after the key'; Text = ($caKeyLine + "`n`n") },
+    @{ Name = 'CR LF line endings'; Text = ($caKeyLine + "`r`n") },
+    @{ Name = 'a key with no line feed'; Text = $caKeyLine },
+    @{ Name = 'a comment after the key'; Text = ($caKeyLine + " agentspace-ca HOST 2026-12-17`n") },
+    @{ Name = 'a blank line before the key'; Text = ("`n" + $caKeyLine + "`n") },
+    @{ Name = 'a word that is not base64'; Text = "ssh-ed25519 notbase64!!`n" },
+    @{ Name = 'text that is no key'; Text = "This is not a key at all`n" },
+    @{ Name = 'a base64 word that is not a key'; Text = "ssh-ed25519 AAAAAAAAAAAAAAAA`n" },
+    @{ Name = 'a key of another type, ecdsa'; Text = ($caKeyEcdsaLine + "`n") },
+    @{ Name = 'a key of another type, rsa'; Text = ($caKeyRsaLine + "`n") }
+  )
+  foreach ($refusal in $caRefusals) {
+    $refusalCopy = $refusal
+    Test-WtCase ("WB35 CA check: A CA file with " + $refusalCopy.Name + " is refused, and the host's files are left as they were") {
+      $bytes = [Text.Encoding]::ASCII.GetBytes($refusalCopy.Text)
+      $c = New-WtInstall -Config $defaultConfig -CaBytes $bytes
+      $r = Invoke-WtInstall -Case $c
+      Assert-WtCaRefused -Case $c -Result $r -OldConfig $defaultConfig -Message $caRefusal
+      Assert-Wt (-not $r.Stderr.Contains($caKeyBlob)) 'The message MUST NOT show the file''s content'
+    }
+  }
+  Test-WtCase 'WB36 CA check: A missing CA file and an empty one keep their own message, and the host''s files are left as they were' {
+    $c = New-WtInstall -Config $defaultConfig -NoCa
+    $r = Invoke-WtInstall -Case $c
+    Assert-WtCaRefused -Case $c -Result $r -OldConfig $defaultConfig -Message $caMissing
+    $c = New-WtInstall -Config $defaultConfig -CaBytes ([byte[]]@())
+    $r = Invoke-WtInstall -Case $c
+    Assert-WtCaRefused -Case $c -Result $r -OldConfig $defaultConfig -Message $caMissing
   }
 
   # --- sshd -t before the move, and the failed test's transaction ---------------------------------------------------------
