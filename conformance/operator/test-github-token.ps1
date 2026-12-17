@@ -2,7 +2,7 @@
 # RFC 2119 keywords in these comments; the capitals are load-bearing.
 #
 # Conformance check of the operator's `github-token` command (docs/operator.md, "github-token"; docs/state.md,
-# "The GitHub token"; D181 G3, G4 and G7; D182 L4; docs/conformance.md, "v1.10-T01-S04's cases and plants").
+# "A project's GitHub token"; D181 G3, G4 and G7; D182 L4; docs/conformance.md, "v1.10-T01-S04's cases and plants").
 # Card #0490 (E1.10-T01-S04). The program under test is the one AGENTSPACE_OPERATOR_CMD names; unset, it
 # takes its default from conformance/defaults.ps1 (docs/conformance.md, "Naming the program under test").
 #

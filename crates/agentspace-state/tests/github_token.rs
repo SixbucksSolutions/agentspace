@@ -1,6 +1,6 @@
-//! A project's GitHub token, kept on the laptop (docs/state.md, The GitHub token; D181 G3, G4, G7;
-//! D182 L4; E1.10-T01-S04, #0490): the reader and the writer in `agentspace-state`'s `github`
-//! module, and the shape of the file at `<home>\.agentspace\github\<project>.json`.
+//! A project's GitHub token, kept on the laptop (docs/state.md, A project's GitHub token; D181
+//! G3, G4, G7; D182 L4; E1.10-T01-S04, #0490): the reader and the writer in `agentspace-state`'s
+//! `github` module, and the shape of the file at `<home>\.agentspace\github\<project>.json`.
 //!
 //! RFC 2119 keywords, and the capitals are load-bearing.
 //!
