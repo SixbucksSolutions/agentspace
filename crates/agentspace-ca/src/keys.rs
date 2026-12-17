@@ -396,6 +396,10 @@ mod tests {
             format!("{}\n{}", a.public, b.public),
             format!("{}\r\n{}", a.public.trim_end(), b.public),
             format!("{kind} {blob}\x0b{kind} {blob}"),
+            // A carriage return alone, and a form feed alone, each end a line too (U+000A to
+            // U+000D), with no line feed anywhere in the file.
+            format!("{kind} {blob}\r{}", b.public.trim_end()),
+            format!("{kind} {blob}\x0c{}", b.public.trim_end()),
         ]
         .into_iter()
         .enumerate()
