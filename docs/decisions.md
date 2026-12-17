@@ -9398,6 +9398,11 @@ architect lease as we're going to work T03 next". RFC 2119 keywords; the capital
     reported as in N1, and the three of N5 keep today's lines.
   - **N4, changed for a kill:** it leaves nothing in the journal and no `.error` file, so `start` names the
     signal from the exit status and points nowhere. It MUST NOT guess who sent it.
+- **N1 has one exception, accepted on the review's finding** (2026-12-17). A sampler killed after it has
+  removed its marker and before it has exited is still reported as one that exited "before it wrote its
+  start line", with exit 1. Without the marker `start` cannot tell that record from another start's (R3,
+  N3). The review hit it in 27 of 216 kills aimed at the 30 ms after the end line, and nowhere else in 3,024
+  judged starts.
 
 **The layout:**
 - **E1.09-T03-S01 (#0486) carries #0485,** 1.5 hours, on agentspace's EC2 host with one dev lead. It owns
