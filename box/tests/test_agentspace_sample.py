@@ -8,8 +8,9 @@ The script is driven as a subprocess and MUST NOT be imported, except by the in-
 cases, which load it by importlib's SourceFileLoader: class InProcessAttribution (the
 architect's ruling R5) calls Sampler.attribute over synthetic readings, with read_stat and
 claude_pid_of replaced and no /proc read; class InProcessLoop calls Sampler.loop on a clock of
-its own; and class InProcessLoad checks that loading the script writes nothing. The script's
-path comes from the AGENTSPACE_SAMPLE environment variable, defaulting to
+its own; class InProcessLoad checks that loading the script writes nothing; and class
+TestStartAfterTheEnd calls cmd_start, whose detached sampler it starts, and holds, itself. The
+script's path comes from the AGENTSPACE_SAMPLE environment variable, defaulting to
 ../system/agentspace-sample relative to this file. Every test sets HOME to its own temp
 directory, so the sampler's state (~/agentspace-samples/) never touches another sampler on the
 box.
@@ -18,8 +19,10 @@ box.
 import builtins
 import contextlib
 import errno
+import functools
 import importlib.machinery
 import importlib.util
+import io
 import json
 import os
 import re
@@ -33,6 +36,7 @@ import sys
 import tempfile
 import threading
 import time
+import types
 import unittest
 import uuid
 from unittest import mock
@@ -163,8 +167,9 @@ BURN_S = 3.0
 # sampler looks for its stop file twice a second whatever its interval is, so this costs no time.
 STOP_INTERVAL = "30"
 
-# The interval of a case whose sampler fails at its second sample. Start refuses a sampler that has
-# already failed when it looks for the start line, so the failure MUST come well after start has looked.
+# The interval of a case whose sampler fails at its second sample. Start exits 1, and prints no PID, for a
+# sampler that has already failed when it looks (class TestStartAfterTheEnd), so the failure MUST come
+# well after start has looked.
 FAIL_INTERVAL = "3"
 
 
@@ -1246,6 +1251,586 @@ class TestStartRefusals(SampleTestBase):
                                         **{SEAM_FREE: self.free_file(FLOOR_BYTES - 1)})
         self.assertEqual(rc, 1, "start: out=%r err=%r" % (so, se))
         self.assertFalse(os.path.exists(self.record_path("snorecord")))
+
+
+# Stands in for the detached sampler where the real one cannot be made to end in the way a case needs.
+# Its argument is a JSON object. "lines", when there are any, are written as the record, after a marker
+# that names this process, as the sampler orders them. It then waits for the file "until", when one is
+# named, or until the samples folder is gone, and ends with the exit status "code", or by the signal
+# "signal".
+STANDIN_CODE = r"""
+import json, os, signal, sys, time
+config, spec = json.loads(os.environ["AGENTSPACE_SAMPLE_CONFIG"]), json.loads(sys.argv[1])
+folder = config["folder"]
+if spec.get("lines"):
+    with open(os.path.join(folder, "sampler.json"), "w") as f:
+        json.dump({"pid": os.getpid(), "start_ticks": 0, "run": config["run"]}, f)
+    with open(os.path.join(folder, config["run"] + ".jsonl"), "w") as f:
+        f.write("".join(json.dumps(line) + "\n" for line in spec["lines"]))
+while spec.get("until") and os.path.isdir(folder) and not os.path.exists(spec["until"]):
+    time.sleep(0.02)
+if spec.get("signal"):
+    os.kill(os.getpid(), spec["signal"])
+os._exit(spec.get("code", 0))
+"""
+
+# Runs the sampler, loaded from its first argument, with each record write raising an error that is no
+# OSError. No seam gives one between the marker and the start line.
+BROKEN_WRITE_CODE = r"""
+import importlib.machinery, importlib.util, sys
+sys.dont_write_bytecode = True
+loader = importlib.machinery.SourceFileLoader("agentspace_sample_broken", sys.argv[1])
+module = importlib.util.module_from_spec(importlib.util.spec_from_loader(loader.name, loader))
+loader.exec_module(module)
+def put(self, data):
+    raise ValueError("This stand-in's write")
+module.Sampler.put = put
+sys.exit(module.cmd_internal())
+"""
+
+
+class TestStartAfterTheEnd(SampleTestBase):
+    """What start says of a sampler that has already ended when start looks (D180, #0485).
+
+    RFC 2119 keywords; the capitals are load-bearing. Start MUST NOT say that its own sampler did not
+    start once that one wrote its start line, and MUST NOT say "Started", nor exit 0, when it has ended
+    early. A run that ended as asked is no failure, and a record MUST NOT be taken for this start's own
+    when it is another's.
+
+    Start looks once it has started its sampler, so each case runs cmd_start in process with a stand-in
+    for subprocess, whose Popen starts the real sampler and returns when the case has done with it. The
+    product has no seam for this (N7). Every sampler runs under the case's own HOME, sends its journal
+    lines to no journal, matches no session, and is reaped by tearDown. Each count of samples a case
+    expects is the record's own whole host lines."""
+
+    NO_SESSION = "^no-session-of-this-case$"
+    JOURNAL = "; the journal may say why (journalctl -t agentspace-sample)"
+
+    def setUp(self):
+        super().setUp()
+        self.children = []
+        self.now = datetime.now().astimezone()
+        self.seam_env(**{SEAM_LOG: os.path.join(self.tmp, "no-journal")})
+
+    def tearDown(self):
+        for child in self.children:
+            if child.poll() is None:
+                child.kill()
+                child.wait()
+        super().tearDown()
+
+    # --- holding start --------------------------------------------------------------
+
+    def launch(self, argv, **kwargs):
+        child = subprocess.Popen(argv, **kwargs)
+        self.children.append(child)
+        return child
+
+    def wait_exit(self, child):
+        try:
+            child.wait(HANG_S)
+        except subprocess.TimeoutExpired:
+            self.fail("The sampler was still running after %s s" % HANG_S)
+
+    def wait_start_line(self, run):
+        self.assertTrue(wait_for(lambda: self.records(run), HANG_S, step=0.01),
+                        "No start line within %s s" % HANG_S)
+
+    def call_start(self, run, popen, *opts, first_line=None, marker_pid=None, sleep=time.sleep):
+        """Calls cmd_start with popen in place of subprocess.Popen: (exit code, stdout, stderr).
+
+        first_line and marker_pid, when given, each stand in for the module's own, which is its first
+        argument, and sleep stands in for the module's time.sleep. The module is this call's own copy:
+        what it prints of today's date is the case's, so that midnight does not pass in between, and its
+        wait for a start line only catches a hang."""
+        module = load_sampler_module()
+        module.time = types.SimpleNamespace(monotonic=time.monotonic, sleep=sleep)
+        module.subprocess = types.SimpleNamespace(Popen=popen, DEVNULL=subprocess.DEVNULL)
+        module.START_WAIT_S = HANG_S
+        module.now_local = lambda: self.now
+        for name, hook in (("first_line", first_line), ("marker_pid", marker_pid)):
+            if hook is not None:
+                setattr(module, name, functools.partial(hook, getattr(module, name)))
+        out, err = io.StringIO(), io.StringIO()
+        with mock.patch.dict(os.environ, self.env, clear=True), \
+                contextlib.redirect_stdout(out), contextlib.redirect_stderr(err):
+            rc = module.cmd_start([run, "--interval", "0.5", "--for", "1h",
+                                   "--match", self.NO_SESSION, *opts])
+        return rc, out.getvalue(), err.getvalue()
+
+    def start_after(self, run, *opts, act=None, preexec_fn=None):
+        """Start, whose sampler has exited before start looks. act, when given, is called with the
+        sampler once its start line is there. Returns the sampler and what start gave."""
+        def popen(argv, **kwargs):
+            child = self.launch(argv, preexec_fn=preexec_fn, **kwargs)
+            if act is not None:
+                self.wait_start_line(run)
+                act(child)
+            self.wait_exit(child)
+            return child
+        got = self.call_start(run, popen, *opts)
+        return self.children[-1], got
+
+    def start_standin(self, run, **spec):
+        """As start_after, with STANDIN_CODE in the sampler's place."""
+        def popen(argv, **kwargs):
+            child = self.launch([argv[0], "-c", STANDIN_CODE, json.dumps(spec)], **kwargs)
+            self.wait_exit(child)
+            return child
+        got = self.call_start(run, popen)
+        return self.children[-1], got
+
+    def start_raced(self, run, *opts, act=None):
+        """Start, whose sampler writes its whole record and exits just after the first read that start
+        makes, of the record or of the marker: start is given what it read before. The sampler is held
+        before it creates either, by a FIFO as its free-space file, until that read is done. act is as in
+        start_after."""
+        fifo = os.path.join(self.tmp, "free")
+        os.mkfifo(fifo)
+        self.seam_env(**{SEAM_FREE: fifo})
+        reads = []
+
+        def read(real, path):
+            got = real(path)
+            reads.append(got)
+            if len(reads) == 1:
+                fd = self.open_for_reader(fifo)
+                try:
+                    self.set_free(ROOM_BYTES, fifo)
+                    os.write(fd, b"%d\n" % ROOM_BYTES)
+                finally:
+                    os.close(fd)
+                if act is not None:
+                    self.wait_start_line(run)
+                    act(self.children[-1])
+                self.wait_exit(self.children[-1])
+            return got
+        got = self.call_start(run, self.launch, *opts, first_line=read, marker_pid=read)
+        self.assertIsNone(reads[0], "The first read came after the sampler's first write")
+        return self.children[-1], got
+
+    def kill_after_end_line(self, run, child, **end):
+        """Leaves what a kill that follows the end line leaves: the sampler is stopped, the end line is
+        written for it, and it is killed, so that its marker stays."""
+        child.send_signal(signal.SIGSTOP)
+
+        def stopped():
+            with open("/proc/%d/stat" % child.pid, "rb") as f:
+                return f.read().rsplit(b")", 1)[1].split()[0] == b"T"
+        self.assertTrue(wait_for(stopped, HANG_S, step=0.01), "The sampler was not stopped")
+        with open(self.record_path(run), "a") as f:
+            f.write(json.dumps(dict({"kind": "end", "samples": self.host_lines(run)}, **end)) + "\n")
+        child.kill()
+
+    def set_error(self, _child=None):
+        """Makes the sampler's next reading of its free space raise: int() refuses 5,000 digits with a
+        ValueError, outside the reading's own try."""
+        self.set_free("9" * 5000)
+
+    # --- what start is to say -------------------------------------------------------
+
+    def host_lines(self, run):
+        return len([r for r in self.raw_lines(run) if r is not None and r.get("kind") == "host"])
+
+    def error_file(self, run):
+        return os.path.join(self.home, "agentspace-samples", run + ".error")
+
+    def started(self, run, child):
+        """What start gives for a sampler that runs, or ended as asked."""
+        deadline = parse_t(self.raw_lines(run)[0]["deadline"]).astimezone()
+        day = " tomorrow" if deadline.date() != self.now.date() else ""
+        return (0, "Started sampler PID %d for run %s.\nRecord: %s\n"
+                   "Samples every 0.5 seconds. Runs until %s%s.\n"
+                % (child.pid, run, self.record_path(run), clock_text(deadline), day), "")
+
+    def ended_early(self, run, reason, samples=None, at=True):
+        """What start gives for a sampler that ended early with an end line, by what the record holds."""
+        when = ""
+        if at:
+            when = ": the sampler ended early, at %s" % clock_text(parse_t(self.end_of(run)["t"]))
+        return (1, "", "The sampler for run %s started and then ended: %s, after %s.\n"
+                       "The record %s is partial%s.\n"
+                % (run, reason, sample_count(self.host_lines(run) if samples is None else samples),
+                   self.record_path(run), when))
+
+    def ended_without_end_line(self, run, why):
+        return (1, "", "The sampler for run %s started and then ended without writing its end line%s.\n"
+                       "The record %s is partial.\n" % (run, why, self.record_path(run)))
+
+    def killed(self, run, name):
+        return (1, "", "The sampler for run %s started and was then killed by %s, without writing its "
+                       "end line.\nThe record %s is partial.\n" % (run, name, self.record_path(run)))
+
+    def exited_before(self, status, see=""):
+        return (1, "", "The sampler exited with status %d before it wrote its start line%s.\n"
+                % (status, see))
+
+    # --- started, and ended early ---------------------------------------------------
+
+    def test_a_failed_write_is_said_as_started_and_ended(self):
+        # Plant: S-WRITEFAILED5 (a failed write after the start line exits 5, as it did).
+        # Plant: S-COUNT (the count of samples taken as one more).
+        # Plant: S-PLURAL (the word always "samples").
+        for k, samples in ((2, 0), (3, 1), (4, 2)):  # Write k is sample k - 1.
+            with self.subTest(samples=samples):
+                run = "write%d" % samples
+                self.seam_env(**{SEAM_FAIL: str(k)})
+                child, got = self.start_after(run)
+                self.assertEqual(got, self.ended_early(run, "write-failed", samples))
+                self.assertEqual(self.host_lines(run), samples)
+                self.assertEqual(child.returncode, 7)
+
+    def test_a_failed_write_with_no_end_line_names_the_journal(self):
+        # Plant: S-WRITEFAILED5 (as above).
+        # Plant: S-NOWHY (the words for an ended sampler with no end line name no journal and no file).
+        child, got = self.start_after("limit", preexec_fn=limit_file_size)
+        self.assertEqual(got, self.ended_without_end_line("limit", self.JOURNAL))
+        self.assertFalse(os.path.exists(self.error_file("limit")))
+        self.assertEqual(child.returncode, 7)
+
+    def test_the_floor_is_said_as_started_and_ended(self):
+        # Plant: S-FLOOR0 (the floor after the start line exits 0, as it did).
+        # Plant: S-NOTIME (the end line's time left out of the words on the record).
+        self.seam_env(**{SEAM_FREE: self.free_file(ROOM_BYTES)})
+        child, got = self.start_after("floor", act=lambda child: self.set_free(FLOOR_BYTES - 1))
+        self.assertEqual(got, self.ended_early("floor", "disk-floor"))
+        self.assertEqual(child.returncode, 7)
+
+    def test_an_unexpected_error_is_said_as_started_and_ended_and_names_its_file(self):
+        # Plant: S-ERROR1 (an unexpected error after the start line exits 1, as it did).
+        # Plant: S-NOWHY (as above).
+        self.seam_env(**{SEAM_FREE: self.free_file(ROOM_BYTES)})
+        child, got = self.start_after("error", act=self.set_error)
+        self.assertEqual(got, self.ended_without_end_line("error", "; see " + self.error_file("error")))
+        with open(self.error_file("error")) as f:
+            self.assertIn("\nValueError: ", f.read())
+        self.assertEqual(child.returncode, 7)
+
+    def test_a_kill_is_said_as_started_and_killed(self):
+        # Plant: S-KILLSTARTED (a killed sampler whose marker names it is said to run, as it was).
+        # Plant: S-KILLJOURNAL (the words for a kill send the reader to the journal).
+        child, got = self.start_after("kill", act=lambda child: child.kill())
+        self.assertEqual(got, self.killed("kill", "SIGKILL"))
+        self.assertEqual(child.returncode, -signal.SIGKILL)
+
+    def test_a_kill_by_a_signal_with_no_name_gives_its_number(self):
+        # Plant: S-SIGNALNUMBER (a signal with no name said as an unknown signal).
+        child, got = self.start_after("kill40", act=lambda child: child.send_signal(40))
+        self.assertEqual(got, self.killed("kill40", "signal 40"))
+        self.assertEqual(child.returncode, -40)
+
+    def test_a_kill_after_an_early_end_line_gives_the_lines_reason(self):
+        # Plant: S-KILLSTARTED (as above).
+        # Plant: S-KILLFIRST (a kill is said as one whatever the end line says).
+        for reason in ("write-failed", "disk-floor"):
+            with self.subTest(reason=reason):
+                run = "early-" + reason
+                child, got = self.start_after(run, act=lambda child: self.kill_after_end_line(
+                    run, child, reason=reason, t=self.now.isoformat()))
+                self.assertEqual(got, self.ended_early(run, reason))
+                self.assertEqual(child.returncode, -signal.SIGKILL)
+
+    def test_an_end_line_with_no_readable_time_gives_no_time(self):
+        # Plant: S-UNKNOWNTIME (a time that cannot be read said as an unknown time).
+        for name, end in (("missing", {}), ("garbled", {"t": "not a time"}), ("number", {"t": 5})):
+            with self.subTest(time=name):
+                run = "time-" + name
+                _child, got = self.start_after(run, act=lambda child: self.kill_after_end_line(
+                    run, child, reason="write-failed", **end))
+                self.assertEqual(got, self.ended_early(run, "write-failed", at=False))
+
+    def test_another_exit_code_is_said_as_started_and_ended_when_the_marker_names_the_sampler(self):
+        # Plant: S-OTHERCODE (any exit code but 7, with the marker naming the sampler, said to run).
+        start = {"kind": "start", "deadline": self.now.isoformat()}
+        child, got = self.start_standin("code1", lines=[start], code=1)
+        self.assertEqual(got, self.ended_without_end_line("code1", self.JOURNAL))
+        self.assertEqual(child.returncode, 1)
+
+    def test_another_exit_code_after_an_early_end_line_gives_the_lines_reason(self):
+        # Plant: S-OTHERCODE (as above).
+        # Plant: S-NOSAMPLES (an end line that has no "samples" counted as 1).
+        start = {"kind": "start", "deadline": self.now.isoformat()}
+        end = {"kind": "end", "t": self.now.isoformat(), "reason": "disk-floor"}
+        child, got = self.start_standin("code1end", lines=[start, end], code=1)
+        self.assertEqual(got, self.ended_early("code1end", "disk-floor", 0))
+        self.assertEqual(child.returncode, 1)
+
+    def test_exit_code_7_is_an_early_end_when_the_record_is_gone(self):
+        # Plant: S-SEVENBYRECORD (code 7 counts only with a start line in the record).
+        self.seam_env(**{SEAM_FREE: self.free_file(ROOM_BYTES)})
+
+        def delete_record(_child):
+            os.unlink(self.record_path("deleted"))
+            self.set_free(FLOOR_BYTES - 1)
+        child, got = self.start_after("deleted", act=delete_record)
+        self.assertEqual(got, self.ended_without_end_line("deleted", self.JOURNAL))
+        self.assertEqual(child.returncode, 7)
+
+    def test_exit_code_7_is_an_early_end_whatever_the_end_line_says(self):
+        # Plant: S-SEVENBYREASON (code 7 with an end line that is not early said to run).
+        _child, got = self.start_standin("asked7", code=7, lines=[
+            {"kind": "start", "deadline": self.now.isoformat()},
+            {"kind": "end", "t": self.now.isoformat(), "reason": "deadline", "samples": 0}])
+        self.assertEqual(got, self.ended_early("asked7", "deadline"))
+
+    # --- the pass that has the exit code --------------------------------------------
+
+    def test_a_short_run_that_ends_between_starts_two_readings_is_said_as_started(self):
+        # Plant: S-READFIRST (the record read before the exit code, as it was).
+        child, got = self.start_raced("raced", "--for", "1s")
+        self.assertEqual(got, self.started("raced", child))
+        self.assertEqual((self.end_of("raced")["reason"], child.returncode), ("deadline", 0))
+
+    def test_a_kill_between_starts_two_readings_is_said_as_started_and_killed(self):
+        # Plant: S-READFIRST (as above).
+        # Plant: S-MARKERFIRST (the marker read before the exit code, and the record after it).
+        child, got = self.start_raced("racedkill", act=lambda child: child.kill())
+        self.assertEqual(got, self.killed("racedkill", "SIGKILL"))
+        self.assertEqual(child.returncode, -signal.SIGKILL)
+
+    def test_a_failed_write_between_starts_two_readings_is_said_as_started_and_ended(self):
+        # Plant: S-SEVENSTALE (the record read before the exit code, and code 7 counted only with a start
+        # line in what was read). The order alone does not fail this case: code 7 needs no start line.
+        self.seam_env(**{SEAM_FAIL: "3"})
+        child, got = self.start_raced("racedwrite")
+        self.assertEqual(got, self.ended_early("racedwrite", "write-failed"))
+        self.assertEqual(child.returncode, 7)
+
+    # --- started, and running or ended as asked --------------------------------------
+
+    def test_a_live_sampler_is_said_as_started_and_runs_on(self):
+        # Plant: S-LIVEEARLY (a sampler with no exit code yet taken for one that has ended).
+        got = self.call_start("live", self.launch)
+        child = self.children[-1]
+        self.assertIsNone(child.poll(), "The sampler had ended when start returned")
+        self.assertEqual(got, self.started("live", child))
+
+    def test_start_does_not_wait_once_it_sees_the_start_line(self):
+        # Plant: S-LATESLEEP (start sleeps once more after it has seen a live sampler's start line).
+        def popen(argv, **kwargs):
+            child = self.launch(argv, **kwargs)
+            self.wait_start_line("nowait")
+            return child
+        got = self.call_start("nowait", popen, sleep=lambda _s: self.fail(
+            "Start slept, with a live sampler's start line there when it first looked"))
+        child = self.children[-1]
+        self.assertIsNone(child.poll(), "The sampler had ended when start returned")
+        self.assertEqual(got, self.started("nowait", child))
+
+    def test_a_run_that_ended_as_asked_is_said_as_started(self):
+        # Plant: S-ZEROMARKER (a sampler that exited 0 is start's own only by the marker, which it has
+        # removed).
+        def stop(_child):
+            with open(os.path.join(self.home, "agentspace-samples", "stop-file.stop"), "w"):
+                pass
+        for reason, opts, act in (
+                ("deadline", ["--for", "1s"], None),
+                ("stop-file", [], stop),
+                ("signal", [], lambda child: child.terminate())):
+            with self.subTest(reason=reason):
+                child, got = self.start_after(reason, *opts, act=act)
+                self.assertEqual(got, self.started(reason, child))
+                self.assertEqual((self.end_of(reason)["reason"], child.returncode), (reason, 0))
+
+    def test_a_sampler_killed_after_it_ended_as_asked_is_said_as_started(self):
+        # Plant: S-KILLFIRST (as above).
+        for reason in ("deadline", "stop-file", "signal"):
+            with self.subTest(reason=reason):
+                run = "killed-" + reason
+                child, got = self.start_after(run, act=lambda child: self.kill_after_end_line(
+                    run, child, reason=reason, t=self.now.isoformat()))
+                self.assertEqual(got, self.started(run, child))
+                self.assertEqual(child.returncode, -signal.SIGKILL)
+
+    def test_another_exit_code_after_an_end_as_asked_is_said_as_started(self):
+        # Plant: S-ASKEDFAILED (an exit code other than 0 is an early end whatever the end line says).
+        child, got = self.start_standin("asked1", code=1, lines=[
+            {"kind": "start", "deadline": self.now.isoformat()},
+            {"kind": "end", "t": self.now.isoformat(), "reason": "deadline", "samples": 0}])
+        self.assertEqual(got, self.started("asked1", child))
+        self.assertEqual(child.returncode, 1)
+
+    # --- did not start --------------------------------------------------------------
+
+    def test_a_failed_write_of_the_start_line_is_said_as_not_started(self):
+        # Plant: S-START7 (a start line that could not be written exits 7).
+        self.seam_env(**{SEAM_FAIL: "1"})
+        child, got = self.start_after("first")
+        self.assertEqual(got, (1, "", "The sampler could not write the record %s, so it did not start; "
+                                      "the journal says why (journalctl -t agentspace-sample).\n"
+                               % self.record_path("first")))
+        self.assertEqual(child.returncode, 5)
+
+    def test_the_floor_at_start_is_said_as_not_started(self):
+        # Plant: S-STARTFLOOR7 (a floor found before the start line exits 7).
+        self.seam_env(**{SEAM_FREE: self.free_file(FLOOR_BYTES - 1)})
+        child, got = self.start_after("underfloor")
+        self.assertEqual(got, (1, "", "The record's disk has under 128 MiB free, the sampler's floor, so "
+                                      "it did not start; the journal says how much "
+                                      "(journalctl -t agentspace-sample).\n"))
+        self.assertEqual(child.returncode, 6)
+
+    def test_an_unexpected_error_before_the_start_line_is_said_as_not_started(self):
+        # Plant: S-STARTERROR7 (an unexpected error in setup() exits 7).
+        # The error is raised inside setup(), which reads the free space before it creates the record.
+        self.seam_env(**{SEAM_FREE: self.free_file(ROOM_BYTES)})
+        self.set_error()
+        child, got = self.start_after("errorfirst")
+        self.assertEqual(got, self.exited_before(1, "; see " + self.error_file("errorfirst")))
+        self.assertEqual(child.returncode, 1)
+
+    def test_an_unexpected_error_between_setup_and_the_start_line_is_said_as_not_started(self):
+        # Plant: S-CRASH7 (an unexpected error exits 7 from the end of setup() on).
+        # read_meminfo raises: setup() is done, and the marker is not written yet.
+        path = os.path.join(self.tmp, "meminfo")
+        with open(path, "w") as f:
+            f.write("MemTotal: junk kB\n")
+        self.seam_env(**{SEAM_MEMINFO: path})
+        child, got = self.start_after("errormem")
+        self.assertEqual(got, self.exited_before(1, "; see " + self.error_file("errormem")))
+        self.assertEqual(child.returncode, 1)
+
+    def test_an_unexpected_error_in_the_start_lines_write_is_said_as_not_started(self):
+        # Plant: S-CRASH7 (as above).
+        # Plant: S-CRASHMARKER (an unexpected error exits 7 from just before the marker is written).
+        def launch(argv, **kwargs):
+            return self.launch_to_exit([argv[0], "-c", BROKEN_WRITE_CODE, argv[1]], **kwargs)
+        got = self.call_start("errorline", launch)
+        self.assertEqual(got, self.exited_before(1, "; see " + self.error_file("errorline")))
+        self.assertEqual(self.children[-1].returncode, 1)
+
+    def test_a_lock_that_cannot_be_opened_is_said_as_not_started(self):
+        # Plant: S-SETUPWRITE7 (an OSError in setup() exits 7).
+        # A folder cannot be opened for writing, by root either.
+        os.makedirs(os.path.join(self.home, "agentspace-samples", "sampler.lock"))
+        child, got = self.start_after("nolock")
+        self.assertEqual(got, (1, "", "The sampler could not write the record %s, so it did not start; "
+                                      "the journal says why (journalctl -t agentspace-sample).\n"
+                               % self.record_path("nolock")))
+        self.assertEqual(child.returncode, 5)
+
+    def test_a_record_with_no_start_line_is_said_as_not_started_whatever_the_marker_names(self):
+        # Plant: S-NOKIND (any first line of the record taken for a start line).
+        child, got = self.start_standin("nokind", lines=[{"kind": "host", "seq": 1}], code=1)
+        self.assertEqual(got, self.exited_before(1))
+        self.assertEqual(child.returncode, 1)
+
+    def test_an_exit_0_with_no_start_line_is_said_as_not_started(self):
+        # Plant: S-NORECORD (an exit status 0 or a kill taken as started with no start line).
+        child, got = self.start_standin("nothing", code=0)
+        self.assertEqual((child.returncode, got), (0, self.exited_before(0)))
+
+    def test_a_kill_before_the_start_line_is_said_as_not_started(self):
+        # Plant: S-NORECORD (as above).
+        child, got = self.start_standin("killedfirst", signal=signal.SIGKILL)
+        self.assertEqual((child.returncode, got), (-9, self.exited_before(-9)))
+
+    def test_codes_3_to_6_are_said_as_not_started_whatever_the_marker_names(self):
+        # Plant: S-REFUSALLAST (codes 3 to 6 looked at only when no start line is start's own).
+        start = {"kind": "start", "deadline": self.now.isoformat()}
+        for code, rc, want in (
+                (3, 2, "A sampler is already running. One sampler runs at a time.\n"),
+                (4, 2, "The record %s already exists; choose another run name.\n"),
+                (5, 1, "The sampler could not write the record %s, so it did not start; the journal says "
+                       "why (journalctl -t agentspace-sample).\n"),
+                (6, 1, "The record's disk has under 128 MiB free, the sampler's floor, so it did not "
+                       "start; the journal says how much (journalctl -t agentspace-sample).\n")):
+            with self.subTest(code=code):
+                run = "refused%d" % code
+                _child, got = self.start_standin(run, lines=[start], code=code)
+                self.assertEqual(got, (rc, "", want.replace("%s", self.record_path(run))))
+
+    # --- another start's record -----------------------------------------------------
+
+    def start_beside(self, run, launch, *opts, after=None, first_line=None):
+        """Start, which finds another start's record of the same run, made once start had looked for
+        one. after is called with the other sampler, and launch gives start's own. Returns the other
+        sampler, start's own, and what start gave."""
+        def popen(argv, **kwargs):
+            other = self.launch(argv, **kwargs)
+            self.wait_start_line(run)
+            if after is not None:
+                after(other)
+            return launch(argv, **kwargs)
+        got = self.call_start(run, popen, *opts, first_line=first_line)
+        return self.children[0], self.children[1], got
+
+    def launch_to_exit(self, argv, **kwargs):
+        child = self.launch(argv, **kwargs)
+        self.wait_exit(child)
+        return child
+
+    def test_a_live_samplers_record_is_not_taken_for_starts_own(self):
+        # Plant: S-OWNBYRECORD (any start line in the record taken for start's own).
+        other, child, got = self.start_beside("twice", self.launch_to_exit)
+        self.assertEqual(got, (2, "", "A sampler is already running: run twice, PID %d. One sampler runs "
+                                      "at a time.\n" % other.pid))
+        self.assertEqual(child.returncode, 3)
+        self.assertIsNone(other.poll(), "The other sampler had ended")
+
+    def test_a_live_samplers_record_is_not_taken_for_starts_own_while_its_own_starts(self):
+        # Plant: S-OWNBYRECORD (as above).
+        looked = os.path.join(self.tmp, "looked")
+        reads = []
+
+        def launch(argv, **kwargs):
+            return self.launch([argv[0], "-c", STANDIN_CODE, json.dumps({"until": looked, "code": 3})],
+                               **kwargs)
+
+        def first_line(real, path):
+            reads.append(real(path))
+            if len(reads) == 2:  # One pass has seen the other's record beside a live sampler of its own.
+                with open(looked, "w"):
+                    pass
+            return reads[-1]
+        other, _child, got = self.start_beside("starting", launch, first_line=first_line)
+        self.assertEqual(got, (2, "", "A sampler is already running: run starting, PID %d. One sampler "
+                                      "runs at a time.\n" % other.pid))
+        self.assertEqual(reads[0]["kind"], "start")
+
+    def test_a_kill_beside_another_samplers_record_is_said_as_not_started(self):
+        # Plant: S-OWNBYRECORD (as above).
+        def launch(argv, **kwargs):
+            return self.launch_to_exit(
+                [argv[0], "-c", STANDIN_CODE, json.dumps({"signal": signal.SIGKILL})], **kwargs)
+        _other, child, got = self.start_beside("killedbeside", launch)
+        self.assertEqual((child.returncode, got), (-9, self.exited_before(-9)))
+
+    def test_an_ended_samplers_record_is_not_taken_for_starts_own(self):
+        # Plant: S-OWNBYRECORD (as above).
+        _other, child, got = self.start_beside(
+            "taken", self.launch_to_exit, "--for", "1s", after=self.wait_exit)
+        self.assertEqual(got, (2, "", "The record %s already exists; choose another run name.\n"
+                               % self.record_path("taken")))
+        self.assertEqual(child.returncode, 4)
+
+    # --- the watchdog ---------------------------------------------------------------
+
+    def watchdog_code(self, run, fail_write):
+        """The status the watchdog ends the sampler with, and the end line it leaves: it is called past
+        its time on a sampler whose main thread has written nothing since its start line."""
+        folder = os.path.join(self.home, "agentspace-samples")
+        os.makedirs(folder, exist_ok=True)
+        module = load_sampler_module()
+        with mock.patch.dict(os.environ, self.env, clear=True):
+            sampler = module.Sampler({
+                "run": run, "interval_s": 1, "for_s": 1, "match": self.NO_SESSION,
+                "folder": folder, "starter_pid": 0, "starter_ticks": 0})
+        sampler.fd = os.open(self.record_path(run), os.O_WRONLY | os.O_CREAT | os.O_APPEND)
+        self.addCleanup(os.close, sampler.fd)
+        sampler.fail_write = fail_write
+        with mock.patch.object(module.os, "_exit") as ended:
+            sampler.watchdog(0)
+        self.assertEqual(ended.call_count, 1)
+        return ended.call_args.args[0], self.end_of(run)["reason"]
+
+    def test_the_watchdog_exits_7_when_its_end_line_cannot_be_written(self):
+        # Plant: S-WATCHDOG5 (the watchdog exits 5 for it, as it did).
+        self.assertEqual(self.watchdog_code("dogfailed", 1), (7, "write-failed"))
+
+    def test_the_watchdog_exits_0_with_its_end_line_written(self):
+        # Plant: S-WATCHDOGSEVEN (the watchdog exits 7 whatever it wrote).
+        self.assertEqual(self.watchdog_code("dogwrote", None), (0, "deadline"))
 
 
 class TestStartWait(SampleTestBase):

@@ -543,10 +543,26 @@ it says otherwise.
   path, and the record gets one `write-failed` end line.
 - **Each of these is said in the journal**, `journalctl -t agentspace-sample`, never in the
   record alone: the failed write, an end line that could not be written either, the floor,
-  and a sampler that could not start. While `start` waits for the start line, a sampler that could
-  not write its record, or found the disk under the floor, is also said on `start`'s stderr, and
-  `start` exits 1. The journal is on the root disk too, and the floor leaves it room. On a root
-  disk already full, a journal line may reach only journald's memory.
+  and a sampler that could not start. The journal is on the root disk too, and the floor leaves it
+  room. On a root disk already full, a journal line may reach only journald's memory.
+- **`start` also says it, for a sampler that has ended by the time `start` looks**
+  ([D180](decisions.md#d180-v109-t03-is-one-story-what-agentspace-sample-start-says-of-a-sampler-that-ended-at-once)).
+  Its words go to stderr, and it exits 1:
+  - A sampler that could not write its start line, or found the disk under the floor before it, did
+    not start, and `start` says so.
+  - A sampler that wrote its start line and then ended early is said to have started and then ended,
+    with the end line's reason and samples. When there is no end line, `start` names the `.error`
+    file, or the journal when there is none. A second line says that the record is partial.
+  - A sampler that was killed after its start line is said to have been killed, with the signal. A
+    kill leaves nothing in the journal. When the record has an end line, that line decides instead.
+- **A run that ended as asked is no failure.** For the reasons `deadline`, `stop-file` and `signal`,
+  `start` prints on stdout what it prints for a running sampler, and exits 0.
+- **`start` does not wait for a failure.** A sampler that fails after `start` has seen it running is
+  found by watching it (README, ["Measure a turn"](../README.md#measure-a-turn), step 2).
+- **The sampler's exit code says on which side of its start line it failed.** Code 7 is any failure
+  after the start line: a failed write, the floor or an unexpected error. Codes 5 (a failed write)
+  and 6 (the floor) mean only that it did not start. Only `start` reads them, since the sampler is
+  detached.
 - **`start` waits up to 15 seconds for the sampler's start line** (D141, A2). A sampler slowed by
   load can take several seconds to write it, and `start` MUST NOT refuse a sound start for that. A
   sampler that writes no start line in 15 seconds is sent SIGTERM, and `start` exits 1 with
