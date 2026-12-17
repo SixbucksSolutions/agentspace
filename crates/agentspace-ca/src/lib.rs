@@ -512,7 +512,8 @@ fn write_pair(paths: &CaPaths, pair: &keys::NewCa) -> io::Result<()> {
     Ok(())
 }
 
-/// Step 5: state.md's checks 1 to 5, in order, each with `ca`'s message. Returns the fingerprint.
+/// Step 5: state.md's checks 1 to 5, in order, each with `ca`'s message, then `ca`'s and `sync`'s
+/// own check that the public key file holds one line. Returns the fingerprint.
 fn check(
     host: &dyn Host,
     paths: &CaPaths,
@@ -560,6 +561,13 @@ fn check(
             "agentspace: ssh-keygen could not read {public}: {why}"
         ))
     };
+    // After check 5, `ca`'s and `sync`'s own check (operator.md, ca; not one of state.md's): the
+    // public key file holds one line, since a host trusts every key in the file it is sent.
+    let more_than_one_line = || {
+        fail(format!(
+            "agentspace: {public} holds more than one line, and a host trusts every key in it. Write it again from the CA's private key with ssh-keygen -y, then run ca again."
+        ))
+    };
     let private = fs::read(&paths.key).map_err(|_| read_key_failed())?;
     let public_bytes = match fs::read(&paths.public) {
         Ok(bytes) => bytes,
@@ -577,6 +585,7 @@ fn check(
         KeyFailure::Passphrase => read_key_failed(),
         KeyFailure::NotItsOwn => not_its_own(),
         KeyFailure::Fingerprint(why) => no_fingerprint(&why),
+        KeyFailure::MoreThanOneLine => more_than_one_line(),
     })
 }
 
