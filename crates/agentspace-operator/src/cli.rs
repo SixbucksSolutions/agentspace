@@ -12,7 +12,8 @@
 //! pins P1, P2, P3 and P21 of v0.12-T06); then the last check,
 //! a command that needs `-Host`, or `-Host` or `-All`, and was given neither (D128). From v1.10
 //! `github-token`'s own checks come right after the command is found, before the `-Alias` checks:
-//! `-Project` and `-Remove` are its alone, and it takes no other parameter (D181 G4).
+//! `-Project` and `-Remove` are its alone, and it takes no other parameter but `-Quiet`, which
+//! every command takes (D181 G4).
 
 use agentspace_hosts::{HostKey, LINUX_ARM64};
 
@@ -552,7 +553,6 @@ pub fn parse(args: &[String]) -> Parsed {
             (instance_type.is_some(), Param::InstanceType),
             (confirm.is_some(), Param::Confirm),
             (unleased, Param::Unleased),
-            (quiet, Param::Quiet),
         ];
         if let Some((_, p)) = given.iter().find(|(is_given, _)| *is_given) {
             return Parsed::Failure(format!(
@@ -570,7 +570,7 @@ pub fn parse(args: &[String]) -> Parsed {
             host: None,
             all: false,
             instance_type: None,
-            quiet: false,
+            quiet,
             platform: LINUX_ARM64.to_string(),
             confirm: None,
             unleased: false,

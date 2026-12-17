@@ -260,7 +260,7 @@ Exit codes: 0 retired, or nothing to retire; 1 failure.
 "##
 );
 
-pub(crate) const GITHUB_TOKEN: &str = r##"Usage: agentspace-operator github-token -Project <project> [-Remove]
+pub(crate) const GITHUB_TOKEN: &str = r##"Usage: agentspace-operator github-token -Project <project> [-Remove] [-Quiet]
 
 Stores the GitHub token of a project's hosts on this laptop, in
 %USERPROFILE%\.agentspace\github\<project>.json, encrypted with DPAPI for this
@@ -273,6 +273,8 @@ push carries it to the project's hosts.
   -Project <project>  The project whose token to store or remove.
   -Remove             Delete the project's stored token instead; nothing is
                       read from stdin and projects.json is not read.
+  -Quiet              Print nothing to stdout, the link included; failures
+                      still print.
 
 Refuses a token that does not start with github_pat_, and a token given on
 the command line, by every command. The token is never printed.

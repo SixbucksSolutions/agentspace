@@ -8,6 +8,9 @@
 //!   anywhere but the encrypted file.** The line read is held in memory that zeroes itself when
 //!   dropped, and no message quotes it.
 //! - **`-Remove` reads neither the project list nor stdin.**
+//! - **`-Quiet` withholds every line it prints to stdout**, the four lines before stdin is read and
+//!   the closing line, as it withholds every command's progress messages; a failure still prints,
+//!   and stdin is read the same way.
 //! - **A token is stored only for a listed project whose entry names its repository**, checked
 //!   before stdin is read.
 
@@ -29,7 +32,8 @@ type Refusal = String;
 /// Runs `github-token` for `request`, whose `project` the command line has checked, with `home`
 /// as `USERPROFILE`, `stdin` as the token's source and `now` as UTC Unix seconds. `echo_off` says
 /// whether stdin is the process's own, whose console echo is turned off while it is read.
-/// Everything it prints goes to `stdout`; a failure is returned as its whole `agentspace: ` line.
+/// Everything it prints goes to `stdout`, and nothing does under `-Quiet`; a failure is returned as
+/// its whole `agentspace: ` line.
 pub(crate) fn run(
     request: &Request,
     home: &Path,
@@ -41,14 +45,24 @@ pub(crate) fn run(
     let Some(project) = request.project.as_deref() else {
         return Err("agentspace: github-token needs -Project <project>.".to_string());
     };
+    let mut out = Out {
+        stdout,
+        quiet: request.quiet,
+    };
     if request.remove {
-        return remove(home, project, stdout);
+        return remove(home, project, &mut out);
     }
-    store(home, project, stdin, stdout, now, echo_off)
+    store(home, project, stdin, &mut out, now, echo_off)
+}
+
+/// Stdout, and whether `-Quiet` withholds what would be printed to it.
+struct Out<'a> {
+    stdout: &'a mut dyn Write,
+    quiet: bool,
 }
 
 /// `-Remove`: deletes the file, whether or not the project is listed.
-fn remove(home: &Path, project: &str, stdout: &mut dyn Write) -> Result<(), Refusal> {
+fn remove(home: &Path, project: &str, out: &mut Out) -> Result<(), Refusal> {
     let line = match agentspace_state::remove_github_token(home, project) {
         Ok(true) => format!("Removed the GitHub token of {project}."),
         Ok(false) => format!("No GitHub token is stored for {project}."),
@@ -58,11 +72,15 @@ fn remove(home: &Path, project: &str, stdout: &mut dyn Write) -> Result<(), Refu
             ));
         }
     };
-    say(stdout, &[line])
+    say(out, &[line])
 }
 
-/// Prints `lines` to stdout, each with a line feed, and flushes.
-fn say(stdout: &mut dyn Write, lines: &[String]) -> Result<(), Refusal> {
+/// Prints `lines` to stdout, each with a line feed, and flushes; under `-Quiet` it prints nothing.
+fn say(out: &mut Out, lines: &[String]) -> Result<(), Refusal> {
+    if out.quiet {
+        return Ok(());
+    }
+    let stdout = &mut *out.stdout;
     let mut text = String::new();
     for line in lines {
         text.push_str(line);
@@ -109,7 +127,7 @@ fn store(
     home: &Path,
     project: &str,
     stdin: &mut dyn BufRead,
-    stdout: &mut dyn Write,
+    out: &mut Out,
     now: i64,
     echo_off: bool,
 ) -> Result<(), Refusal> {
@@ -128,7 +146,7 @@ fn store(
     let owner = repository.split('/').next().unwrap_or(repository);
 
     say(
-        stdout,
+        out,
         &[
             format!("Make a fine-grained GitHub token for {repository} at:"),
             token_link(project, owner),
@@ -161,7 +179,7 @@ fn store(
 
     match agentspace_state::store_github_token(home, project, token, now) {
         Ok(()) => say(
-            stdout,
+            out,
             &[format!(
                 "Stored the GitHub token of {project}, encrypted for this Windows user, on {}.",
                 &agentspace_state::format_time(now)[..10]

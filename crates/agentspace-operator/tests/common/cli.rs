@@ -620,12 +620,15 @@ pub fn assert_reaches_sync_crate<S: AsRef<OsStr> + std::fmt::Debug>(args: &[S], 
 /// So the run gives exit 1, that one line on stderr, nothing on stdout, and leaves exactly two
 /// files in the home, both in `profile\.agentspace`: `guard.lock`, empty, and `guard.log`, one line.
 /// `github-token -Project x -Remove` runs in a throwaway home with no token stored, and says so:
-/// stdout `No GitHub token is stored for x.`, nothing on stderr, exit 0 (operator.md,
-/// github-token; D181 G4). It reaches no program and writes nothing.
+/// stdout `No GitHub token is stored for x.`, or nothing under `-Quiet`, nothing on stderr, exit 0
+/// (operator.md, github-token; D181 G4). It reaches no program and writes nothing.
 pub fn assert_reaches_github_token<S: AsRef<OsStr> + std::fmt::Debug>(args: &[S]) {
     let home = Home::new();
     let r = home.run(args);
     let shown = format!("{args:?}");
+    let quiet = args
+        .iter()
+        .any(|a| a.as_ref().eq_ignore_ascii_case("-Quiet"));
     assert_eq!(
         r.code,
         Some(0),
@@ -634,7 +637,11 @@ pub fn assert_reaches_github_token<S: AsRef<OsStr> + std::fmt::Debug>(args: &[S]
     );
     assert_eq!(
         r.out(),
-        "No GitHub token is stored for x.\n",
+        if quiet {
+            ""
+        } else {
+            "No GitHub token is stored for x.\n"
+        },
         "{shown}: stdout"
     );
     assert_eq!(r.err(), "", "{shown}: stderr");

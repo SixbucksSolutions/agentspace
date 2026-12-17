@@ -176,8 +176,7 @@ fn quiet_does_not_suppress_help() {
 
 #[test]
 fn quiet_is_accepted_by_every_command_and_in_any_case() {
-    // `github-token` refuses `-Quiet` (operator.md, `github-token`'s checks; D181 G4).
-    for command in COMMANDS.into_iter().filter(|c| *c != "github-token") {
+    for command in COMMANDS {
         let base = command_args(command);
         for place in ["-Quiet", "-QUIET", "-quiet"] {
             let mut after = base.clone();
@@ -187,20 +186,6 @@ fn quiet_is_accepted_by_every_command_and_in_any_case() {
             before.extend(base.iter().copied());
             assert_reaches_command(&before, command);
         }
-    }
-}
-
-#[test]
-fn quiet_is_refused_by_github_token_in_any_case_and_place() {
-    for place in ["-Quiet", "-QUIET", "-quiet"] {
-        assert_failure(
-            &["github-token", "-Project", "x", "-Remove", place],
-            "agentspace: -Quiet does not apply to github-token.",
-        );
-        assert_failure(
-            &[place, "github-token", "-Project", "x", "-Remove"],
-            "agentspace: -Quiet does not apply to github-token.",
-        );
     }
 }
 

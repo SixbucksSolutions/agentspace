@@ -173,7 +173,7 @@ the one part of this page that a lease's client sees, so D1 binds it, and everyt
 
 ```
 operator <command> [-Host <project> | -All] [-Platform <os/arch>] [-GiB <n>] [-Alias <alias>] [-InstanceType <type>] [-Confirm <host name>] [-Unleased] [-Quiet]
-operator github-token -Project <project> [-Remove]
+operator github-token -Project <project> [-Remove] [-Quiet]
 operator -h | --help
 operator <command> -h | --help
 ```
@@ -399,7 +399,7 @@ which its ProxyCommand adds `-ExecutionPolicy Bypass`.
 | `-Unleased` (from v1.05) | Switch | Off | `down`, with `-Host` | Stop the host only when no live lease of the project on its platform exists and no provisioning run or deploy is making it (D153 F3, D158 U4; [down](#down)). Any other command given `-Unleased` fails, and so does `-Unleased` with `-All` or without `-Host`. The lease CLI's last release asks for it. |
 | `-Project <project>` (from v1.10) | Project name | None | `github-token`, which requires it (D181 G4) | The project whose GitHub token `github-token` stores or removes, normalized as `-Host`'s value is ([github-token](#github-token)). Any other command given `-Project` fails. |
 | `-Remove` (from v1.10) | Switch | Off | `github-token` | Deletes the project's stored GitHub token in place of storing one; the project list and stdin are not read ([github-token](#github-token)). Any other command given `-Remove` fails. |
-| `-Quiet` | Switch | Off | Every command but `github-token`, which refuses it | Suppresses every message that is not a failure and not `status`'s report, warnings included ([Messages](#messages)). |
+| `-Quiet` | Switch | Off | Every command | Suppresses every message that is not a failure and not `status`'s report, warnings included ([Messages](#messages)); for `github-token`, every line it prints to stdout ([github-token](#github-token)). |
 | `-h`, `--help` | Switch | | Every level | Prints the help of the level it is at to stdout and exits 0, doing nothing else. The prototype has no help of its own ([Q2](#open-questions)); the texts below are what the rewrite MUST print, naming the operator `agentspace-operator` ([Programs and install layout](#the-programs)). |
 
 **`github-token`'s checks come right after the command is found, from v1.10** (D181 G4), before
@@ -410,8 +410,8 @@ the `-Alias` checks, so a line refused before v1.10 keeps its message: a line ho
    `agentspace: -Remove does not apply to <command>.`, checked in that order.
 2. **`github-token` given any other parameter** fails with
    `agentspace: <name> does not apply to github-token.`, the first given of `-Host`, `-Platform`,
-   `-All`, `-GiB`, `-Alias`, `-InstanceType`, `-Confirm`, `-Unleased` and `-Quiet`, in that order,
-   whatever order the line gives them in.
+   `-All`, `-GiB`, `-Alias`, `-InstanceType`, `-Confirm` and `-Unleased`, in that order,
+   whatever order the line gives them in. `-Quiet` is not among them: every command takes it.
 3. **`github-token` without `-Project`** fails with
    `agentspace: github-token needs -Project <project>.`, with `<project>` written as those nine
    characters. A line that passes runs `github-token`, after the home and the system folder; no
@@ -597,7 +597,8 @@ some cases
   and `sync`'s patch wait, for a patch run that failed ([The patch wait](#the-patch-wait); P21),
   warn.
 - **A progress message has no prefix.** So has each line `github-token` prints to stdout, from
-  v1.10 ([github-token](#github-token)), and `-Quiet` does not apply to it.
+  v1.10 ([github-token](#github-token)), and `-Quiet` withholds every one of them, its link
+  included, as it withholds a progress message.
 - **`-Quiet` suppresses progress messages and warnings.** Failures, `status`'s report and the
   `Host` line that `-All` prints before each host always print. `guard`'s progress lines are
   suppressed, and its log is not ([guard](#guard)). Output passed through from other
@@ -2528,7 +2529,7 @@ host in them was launched less than 20 minutes ago, so that a connection that is
 
 ```
 operator <command> [-Host <project> | -All] [-Platform <os/arch>] [-GiB <n>] [-Alias <alias>] [-InstanceType <type>] [-Confirm <host name>] [-Unleased] [-Quiet]
-operator github-token -Project <project> [-Remove]
+operator github-token -Project <project> [-Remove] [-Quiet]
 operator -h | --help
 ```
 
@@ -5667,7 +5668,7 @@ Exit codes: 0 retired, or nothing to retire; 1 failure.
 ### github-token
 
 ```
-operator github-token -Project <project> [-Remove]
+operator github-token -Project <project> [-Remove] [-Quiet]
 ```
 
 **Stores a project's GitHub token on the laptop, encrypted for the Windows user alone, or removes
@@ -5683,7 +5684,7 @@ no program and reads no host's record.
 **Help:**
 
 ```
-Usage: agentspace-operator github-token -Project <project> [-Remove]
+Usage: agentspace-operator github-token -Project <project> [-Remove] [-Quiet]
 
 Stores the GitHub token of a project's hosts on this laptop, in
 %USERPROFILE%\.agentspace\github\<project>.json, encrypted with DPAPI for this
@@ -5696,6 +5697,8 @@ push carries it to the project's hosts.
   -Project <project>  The project whose token to store or remove.
   -Remove             Delete the project's stored token instead; nothing is
                       read from stdin and projects.json is not read.
+  -Quiet              Print nothing to stdout, the link included; failures
+                      still print.
 
 Refuses a token that does not start with github_pat_, and a token given on
 the command line, by every command. The token is never printed.
@@ -5703,8 +5706,11 @@ the command line, by every command. The token is never printed.
 Exit codes: 0 stored or removed, or nothing to remove; 1 failure.
 ```
 
-**Its command line** ([Command line](#command-line)): `github-token` takes `-Project` and
-`-Remove`, and no other parameter; `-Project` is required. Before any of it, **the token guard
+**Its command line** ([Command line](#command-line)): `github-token` takes `-Project`, `-Remove`
+and `-Quiet`, which every command takes, and no other parameter; `-Project` is required. **`-Quiet`
+withholds every line it prints to stdout**: the four lines of step 2 below, and the `Stored ...`,
+`Removed ...` and `No GitHub token is stored ...` lines. Every failure still prints, and stdin is read
+the same way with it as without it. Before any of it, **the token guard
 refuses a line that holds a GitHub token**, whatever the command.
 
 **With `-Remove`:**

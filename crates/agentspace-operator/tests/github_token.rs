@@ -816,6 +816,113 @@ fn a_valid_token_is_not_kept_off_windows_and_nothing_is_stored() {
     }
 }
 
+// ---- -Quiet: every command takes it, and github-token prints nothing on stdout under it ----
+
+#[test]
+fn quiet_withholds_every_line_on_stdout_and_never_a_failure() {
+    for quiet in ["-Quiet", "-QUIET", "-quiet"] {
+        // -Remove with nothing stored, then with a file there: exit 0, nothing on either stream.
+        let home = Home::new();
+        let before = listing(home.path());
+        let r = run(
+            &home,
+            &["github-token", "-Project", "demo", "-Remove", quiet],
+            Stdin::Held,
+        );
+        assert_eq!(r.code, Some(0), "{quiet}, nothing stored: exit code");
+        assert!(
+            r.stdout.is_empty(),
+            "{quiet}, nothing stored: stdout MUST be empty"
+        );
+        assert!(
+            r.stderr.is_empty(),
+            "{quiet}, nothing stored: stderr MUST be empty"
+        );
+        assert_eq!(listing(home.path()), before, "{quiet}: nothing is made");
+
+        let file = put_token_file(&home, "demo");
+        let r = run(
+            &home,
+            &[quiet, "github-token", "-Remove", "-Project", "demo"],
+            Stdin::Held,
+        );
+        assert_eq!(r.code, Some(0), "{quiet}, a file stored: exit code");
+        assert!(
+            r.stdout.is_empty(),
+            "{quiet}, a file stored: stdout MUST be empty"
+        );
+        assert!(
+            r.stderr.is_empty(),
+            "{quiet}, a file stored: stderr MUST be empty"
+        );
+        assert!(!file.exists(), "{quiet}: the file MUST be deleted");
+
+        // The store: no prompt, and a failure still prints, after stdin is read as without -Quiet.
+        let home = listed_home();
+        let r = run(
+            &home,
+            &["github-token", quiet, "-Project", "demo"],
+            Stdin::Bytes(b"not-a-token\n"),
+        );
+        assert_eq!(r.code, Some(1), "{quiet}, a bad shape: exit code");
+        assert!(
+            r.stdout.is_empty(),
+            "{quiet}, a bad shape: no prompt on stdout"
+        );
+        assert!(
+            r.stderr == format!("{BAD_SHAPE}\n").as_bytes(),
+            "{quiet}, a bad shape: stderr MUST be the shape line"
+        );
+        let r = run(
+            &home,
+            &["github-token", "-Project", "demo", quiet],
+            Stdin::Bytes(b""),
+        );
+        assert_eq!(r.code, Some(1), "{quiet}, no token: exit code");
+        assert!(
+            r.stdout.is_empty(),
+            "{quiet}, no token: no prompt on stdout"
+        );
+        assert!(
+            r.stderr == format!("{NO_TOKEN}\n").as_bytes(),
+            "{quiet}, no token: stderr MUST be the no-token line"
+        );
+
+        let given = format!("{}\n", token());
+        let r = run(
+            &home,
+            &["github-token", "-Project", "demo", quiet],
+            Stdin::Bytes(given.as_bytes()),
+        );
+        assert!(
+            r.stdout.is_empty(),
+            "{quiet}, a token: stdout MUST be empty"
+        );
+        assert!(
+            !holds(&r.stdout, CORE) && !holds(&r.stderr, CORE),
+            "{quiet}: the output holds the planted token"
+        );
+        #[cfg(not(windows))]
+        {
+            assert_eq!(r.code, Some(1), "{quiet}, a token off Windows: exit code");
+            assert!(
+                r.stderr == format!("{WINDOWS_ONLY}\n").as_bytes(),
+                "{quiet}, a token off Windows: the failure MUST still print"
+            );
+            assert!(!github_folder(&home).exists(), "{quiet}: nothing is stored");
+        }
+        #[cfg(windows)]
+        {
+            assert_eq!(r.code, Some(0), "{quiet}, a token on Windows: exit code");
+            assert!(r.stderr.is_empty(), "{quiet}, a token on Windows: stderr");
+            assert!(
+                token_file(&home, "demo").is_file(),
+                "{quiet}: the token is stored"
+            );
+        }
+    }
+}
+
 // ---- On Windows: stored encrypted, read back, removed ----
 
 #[cfg(windows)]
