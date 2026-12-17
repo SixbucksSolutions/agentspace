@@ -12,16 +12,17 @@
 /// `agentspace-sync` `bootstrap.rs`, `REMOTE_COMMAND`.
 pub(crate) const BOOTSTRAP_REMOTE_COMMAND: &str = "bash -s";
 
-/// `agentspace-sync` `steps.rs`, `STAGING`.
-pub(crate) const STAGING: &str = "/tmp/agentspace-system";
+/// `agentspace-sync` `steps.rs`, `STAGING`. Changed under D181 H8 (#0489): the login user's home.
+pub(crate) const STAGING: &str = ".agentspace-system";
 
-/// `agentspace-sync` `steps.rs`, `REMOVE_STAGING`.
+/// `agentspace-sync` `steps.rs`, `REMOVE_STAGING`. Changed under D181 H8 (#0489): the login user's
+/// home.
 pub(crate) const REMOVE_STAGING: &str =
-    r"sudo -n rm -rf -- /tmp/agentspace-system && test ! -e /tmp/agentspace-system";
+    r"sudo -n rm -rf -- ~/.agentspace-system && test ! -e ~/.agentspace-system";
 
-/// `agentspace-sync` `steps.rs`, `INSTALL`.
+/// `agentspace-sync` `steps.rs`, `INSTALL`. Changed under D181 H8 (#0489): the login user's home.
 pub(crate) const INSTALL: &str =
-    r"sudo -n bash /tmp/agentspace-system/install.sh && sudo -n rm -rf -- /tmp/agentspace-system";
+    r"sudo -n bash ~/.agentspace-system/install.sh && sudo -n rm -rf -- ~/.agentspace-system";
 
 /// `agentspace-sync` `steps.rs`, `MAKE_CLAUDE_FOLDER` (pin P9 of v0.12-T03).
 pub(crate) const MAKE_CLAUDE_FOLDER: &str = "mkdir -p -- ~/.claude";
@@ -31,15 +32,16 @@ pub(crate) const MAKE_CLAUDE_FOLDER: &str = "mkdir -p -- ~/.claude";
 pub(crate) const CLAUDE_MD_PATH: &str = ".claude/CLAUDE.md";
 
 /// `agentspace-sync` `steps.rs`, `LOCALSWIM_STAGING`, step 7's scp target after the alias and its
-/// colon (pin P9 of v0.12-T03).
-pub(crate) const LOCALSWIM_STAGING: &str = "/tmp/localswim";
+/// colon (pin P9 of v0.12-T03). Changed under D181 H8 (#0489): the login user's home.
+pub(crate) const LOCALSWIM_STAGING: &str = ".agentspace-localswim";
 
 /// `install.sh`'s warnings file, which a provisioning run's resync copies back (D138 S1, "Ruled a
 /// third time for #0350"; pin P1 of E1.2-T03-S01).
 pub(crate) const INSTALL_WARNINGS: &str = "/var/lib/agentspace/install-warnings";
 
-/// `agentspace-sync` `steps.rs`, `INSTALL_LOCALSWIM`.
-pub(crate) const INSTALL_LOCALSWIM: &str = r"sudo -n install -d -o root -g root -m 0755 /usr/local/lib/localswim && sudo -n install -o root -g root -m 0755 /tmp/localswim /usr/local/lib/localswim/localswim && sudo -n rm -f -- /tmp/localswim";
+/// `agentspace-sync` `steps.rs`, `INSTALL_LOCALSWIM`. Changed under D181 H8 (#0489): the login
+/// user's home.
+pub(crate) const INSTALL_LOCALSWIM: &str = r"sudo -n install -d -o root -g root -m 0755 /usr/local/lib/localswim && sudo -n install -o root -g root -m 0755 ~/.agentspace-localswim /usr/local/lib/localswim/localswim && sudo -n rm -f -- ~/.agentspace-localswim";
 
 /// `agentspace-sync` `go.rs`, the build's `GOOS` and `GOARCH`, and `files.rs`, `localswim_build`'s
 /// file name, today's for `linux/arm64`.

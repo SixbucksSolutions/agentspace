@@ -61,8 +61,9 @@ pub struct SyncPlan {
     /// The host agent's files, each as its name under the staging folder and its bytes: the files
     /// of `box/system` on Linux, of `box/windows/` on Windows, carried in the program.
     pub files: &'static [(&'static str, &'static [u8])],
-    /// The staging folder, as `scp` and the remote commands name it: `/tmp/agentspace-system` on
-    /// Linux, `.agentspace-system` in the login user's home on Windows.
+    /// The staging folder, as `scp` names it after `<alias>:`: `.agentspace-system`, relative to
+    /// the login user's home, on both Linux and Windows (D181 H8). The Linux remote commands name
+    /// it `~/.agentspace-system`.
     pub staging: String,
     /// The remote command that installs from the staging folder, in the platform's remote form
     /// ([`HostPlatform::remote_command`]).
@@ -78,8 +79,9 @@ pub struct SyncPlan {
     pub claude_md_path: String,
     /// The localswim CLI's build and install.
     pub localswim: LocalswimTarget,
-    /// Where `scp` puts the built CLI before `localswim_install_command` runs: `/tmp/localswim` on
-    /// Linux, `.agentspace-localswim.exe` in the login user's home on Windows (pin P9 of v0.12-T03).
+    /// Where `scp` puts the built CLI before `localswim_install_command` runs, relative to the
+    /// login user's home: `.agentspace-localswim` on Linux (D181 H8; the remote commands name it
+    /// `~/.agentspace-localswim`), `.agentspace-localswim.exe` on Windows (pin P9 of v0.12-T03).
     pub localswim_staging: String,
     /// The remote command that installs the copied localswim CLI, in the platform's remote form.
     pub localswim_install_command: String,

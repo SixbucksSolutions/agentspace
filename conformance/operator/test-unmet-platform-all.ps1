@@ -187,7 +187,7 @@ Invoke-HostFile -FileName 'test-unmet-platform-all.ps1' -Push -Body {
           $outs = @($go | ForEach-Object { $i = [array]::IndexOf($_.a, '-o'); if ($i -ge 0) { Split-Path -Leaf $_.a[$i + 1] } else { '' } })
           if ($outs[0] -cne 'localswim-linux-arm64' -or $outs[1] -cne 'localswim-linux-amd64') { 'The builds are not named localswim-linux-arm64 and localswim-linux-amd64' }
         }
-        $cli = @(Get-ScpCalls | Where-Object { $_.a.Count -gt 0 -and $_.a[-1] -like '*:/tmp/localswim' })
+        $cli = @(Get-ScpCalls | Where-Object { $_.a.Count -gt 0 -and $_.a[-1] -like '*:.agentspace-localswim' })
         if ($cli.Count -ne 3) { return "There were $($cli.Count) copies of the localswim CLI, not one for each of three hosts" }
         $want = @{ 'agentspace-host.swimcoach' = 'localswim-linux-arm64'; 'agentspace-host.agentspace.linux-amd64' = 'localswim-linux-amd64'; 'agentspace-host.agentspace' = 'localswim-linux-arm64' }
         foreach ($c in $cli) {

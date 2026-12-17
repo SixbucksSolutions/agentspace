@@ -166,8 +166,8 @@ pub fn check_calls_with(
     // ssh 1: remove the staging folder.
     let c1 = is_ssh(ssh[0], rig, "Call 1", alias);
     rig.check(
-        c1.contains(STAGING) && c1.contains("rm"),
-        "Call 1 MUST remove the staging folder /tmp/agentspace-system",
+        c1.contains(&format!("~/{STAGING}")) && c1.contains("rm"),
+        "Call 1 MUST remove the staging folder ~/.agentspace-system",
     );
     // scp 1: box/system, whole and recursively.
     let s1 = scp[0];
@@ -178,7 +178,7 @@ pub fn check_calls_with(
             && s1.args[2] == "-q"
             && s1.args[3] == "-r"
             && s1.args[5] == format!("{alias}:{STAGING}"),
-        &format!("Call 2 MUST be `scp -o ClearAllForwardings=yes -q -r <system folder> {alias}:/tmp/agentspace-system`"),
+        &format!("Call 2 MUST be `scp -o ClearAllForwardings=yes -q -r <system folder> {alias}:.agentspace-system`"),
     );
     let source = resolve(rig, &s1.args[4], folder, "Call 2's source");
     rig.same_path("Call 2's source", &source, &operator.join("system"));
@@ -190,7 +190,7 @@ pub fn check_calls_with(
             && s2.args[1] == "ClearAllForwardings=yes"
             && s2.args[2] == "-q"
             && s2.args[4] == format!("{alias}:{STAGING}/agentspace_ca.pub"),
-        &format!("Call 3 MUST be `scp -o ClearAllForwardings=yes -q <ca pub> {alias}:/tmp/agentspace-system/agentspace_ca.pub`"),
+        &format!("Call 3 MUST be `scp -o ClearAllForwardings=yes -q <ca pub> {alias}:.agentspace-system/agentspace_ca.pub`"),
     );
     rig.same_path("Call 3's source", &s2.args[3], &ca_pub);
     // ssh 2: the install, as root, removing the staging folder only after it.
@@ -198,7 +198,7 @@ pub fn check_calls_with(
     let at_install = c4.find("install.sh");
     let at_rm = c4.rfind("rm");
     rig.check(
-        c4.contains(STAGING)
+        c4.contains(&format!("~/{STAGING}"))
             && c4.contains("sudo")
             && at_install.is_some()
             && at_rm.is_some()
@@ -248,8 +248,8 @@ pub fn check_calls_with(
                 && s.args[0] == "-o"
                 && s.args[1] == "ClearAllForwardings=yes"
                 && s.args[2] == "-q"
-                && s.args[4] == format!("{alias}:/tmp/localswim"),
-            &format!("Call 7 MUST be `scp -o ClearAllForwardings=yes -q <built CLI> {alias}:/tmp/localswim`"),
+                && s.args[4] == format!("{alias}:.agentspace-localswim"),
+            &format!("Call 7 MUST be `scp -o ClearAllForwardings=yes -q <built CLI> {alias}:.agentspace-localswim`"),
         );
         let source = resolve(rig, &s.args[3], folder, "Call 7's source");
         rig.same_path(
@@ -266,10 +266,10 @@ pub fn check_calls_with(
         let c8 = is_ssh(ssh[next_ssh], rig, "Call 8", alias);
         rig.check(
             c8.contains("/usr/local/lib/localswim/localswim")
-                && c8.contains("/tmp/localswim")
+                && c8.contains("~/.agentspace-localswim")
                 && c8.contains("sudo")
                 && c8.contains("755"),
-            "Call 8 MUST install /tmp/localswim at /usr/local/lib/localswim/localswim as root, mode 0755",
+            "Call 8 MUST install ~/.agentspace-localswim at /usr/local/lib/localswim/localswim as root, mode 0755",
         );
     }
 }

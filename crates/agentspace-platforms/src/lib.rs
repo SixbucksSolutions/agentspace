@@ -97,18 +97,21 @@ pub fn for_platform(platform: &str) -> Option<&'static dyn HostPlatform> {
 /// its status. Today's `agentspace-sync` `bootstrap.rs`, `REMOTE_COMMAND`.
 const BOOTSTRAP_REMOTE_COMMAND: &str = "bash -s";
 
-/// The staging folder. Today's `agentspace-sync` `steps.rs`, `STAGING`.
-const STAGING: &str = "/tmp/agentspace-system";
+/// The staging folder, in the login user's home (D181 H8; #0489), as `scp` names it after
+/// `<alias>:`: relative to the home, with no tilde. The remote commands name the same folder as
+/// `~/.agentspace-system`, which the login user's shell expands before `sudo` runs. It MUST NOT be
+/// under `/tmp`, where any other login user of the host could put files first.
+const STAGING: &str = ".agentspace-system";
 
 /// Sync's row 1: remove the staging folder and everything in it, as root; exit 0 only when it is
-/// gone. Today's `agentspace-sync` `steps.rs`, `REMOVE_STAGING`.
+/// gone. The folder is named `~/.agentspace-system` (D181 H8; #0489).
 const REMOVE_STAGING: &str =
-    "sudo -n rm -rf -- /tmp/agentspace-system && test ! -e /tmp/agentspace-system";
+    "sudo -n rm -rf -- ~/.agentspace-system && test ! -e ~/.agentspace-system";
 
 /// Sync's row 4: as root, the staged install with bash, then, only if it exited 0, the staging
-/// folder's removal. Today's `agentspace-sync` `steps.rs`, `INSTALL`.
-const INSTALL: &str = "sudo -n bash /tmp/agentspace-system/install.sh \
-&& sudo -n rm -rf -- /tmp/agentspace-system";
+/// folder's removal. The folder is named `~/.agentspace-system` (D181 H8; #0489).
+const INSTALL: &str = "sudo -n bash ~/.agentspace-system/install.sh \
+&& sudo -n rm -rf -- ~/.agentspace-system";
 
 /// Sync's row 5: as the login user, make sure `~/.claude` exists, with its parents. Today's
 /// `agentspace-sync` `steps.rs`, `MAKE_CLAUDE_FOLDER` (pin P9 of v0.12-T03).
@@ -118,9 +121,10 @@ const MAKE_CLAUDE_FOLDER: &str = "mkdir -p -- ~/.claude";
 /// home. Today's `agentspace-sync` `syncing.rs`, step 6's target, `{alias}:.claude/CLAUDE.md`.
 const CLAUDE_MD_PATH: &str = ".claude/CLAUDE.md";
 
-/// Where scp puts the built localswim CLI, after `<alias>:`, before row 8 installs it. Today's
-/// `agentspace-sync` `steps.rs`, `LOCALSWIM_STAGING` (pin P9 of v0.12-T03).
-const LOCALSWIM_STAGING: &str = "/tmp/localswim";
+/// Where scp puts the built localswim CLI, after `<alias>:`, before row 8 installs it: a file in
+/// the login user's home, relative to it with no tilde (D181 H8; #0489). Row 8 names it
+/// `~/.agentspace-localswim`. It MUST NOT be under `/tmp`.
+const LOCALSWIM_STAGING: &str = ".agentspace-localswim";
 
 /// The file `install.sh` appends each of its `install.sh: warning: ` lines to, emptied as it
 /// begins, which a provisioning run's resync copies back after an install that exited 0 (D138 S1,
@@ -128,12 +132,12 @@ const LOCALSWIM_STAGING: &str = "/tmp/localswim";
 const INSTALL_WARNINGS: &str = "/var/lib/agentspace/install-warnings";
 
 /// Sync's row 8: as root, the staged localswim CLI installed at
-/// `/usr/local/lib/localswim/localswim`, then its staged copy removed. Today's `agentspace-sync`
-/// `steps.rs`, `INSTALL_LOCALSWIM`.
+/// `/usr/local/lib/localswim/localswim`, then its staged copy removed. The staged copy is named
+/// `~/.agentspace-localswim` (D181 H8; #0489).
 const INSTALL_LOCALSWIM: &str = "sudo -n install -d -o root -g root -m 0755 \
 /usr/local/lib/localswim \
-&& sudo -n install -o root -g root -m 0755 /tmp/localswim /usr/local/lib/localswim/localswim \
-&& sudo -n rm -f -- /tmp/localswim";
+&& sudo -n install -o root -g root -m 0755 ~/.agentspace-localswim /usr/local/lib/localswim/localswim \
+&& sudo -n rm -f -- ~/.agentspace-localswim";
 
 /// The patch question, run as root by `AWS-RunShellScript`. Today's `agentspace-box` `wait.rs`,
 /// `PATCH_QUESTION`, which `up`'s wait and `sync`'s patch wait both send (operator.md, What up

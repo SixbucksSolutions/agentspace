@@ -249,8 +249,8 @@ function Test-SyncBuild {
       if ((Split-Path -Leaf $out) -cne "localswim-$part") { $p.Add("The output file is not named localswim-$part") }
       if ($null -eq (Get-HpOperatorHex $h $out)) { $p.Add('The output file is not in the command''s own folder under %USERPROFILE%\.agentspace\operator\<32 hex>\') }
       $scp = @($calls | Where-Object { $_['kind'] -eq 'scp' })
-      $cli = @($scp | Where-Object { @($_['a']) -ccontains "${Alias}:/tmp/localswim" })
-      if ($cli.Count -ne 1) { $p.Add('There is no one scp of the localswim CLI to <alias>:/tmp/localswim (row 7)') }
+      $cli = @($scp | Where-Object { @($_['a']) -ccontains "${Alias}:.agentspace-localswim" })
+      if ($cli.Count -ne 1) { $p.Add('There is no one scp of the localswim CLI to <alias>:.agentspace-localswim (row 7)') }
       elseif (-not (Test-HpSamePath ([string]@($cli[0]['a'])[3]) $out)) { $p.Add('Row 7''s scp does not copy the file the build wrote') }
       foreach ($other in @('linux-arm64', 'linux-amd64') | Where-Object { $_ -cne $part }) {
         if (@($calls | Where-Object { @($_['a']) | Where-Object { [string]$_ -like "*localswim-$other*" } }).Count -gt 0) { $p.Add("A call names localswim-$other, another platform's build") }

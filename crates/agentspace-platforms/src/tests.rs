@@ -336,3 +336,144 @@ fn the_two_linux_platforms_differ_only_in_image_type_and_localswim_target() {
 fn the_embedded_bootstrap_is_the_one_the_row_gives() {
     assert!(LINUX_ARM64.bootstrap().unwrap().script == embedded::BOOTSTRAP);
 }
+
+/// D181 H8 (#0489): a Linux host stages in the login user's home, never under `/tmp`.
+#[test]
+fn the_linux_staging_is_in_the_login_users_home_never_under_tmp() {
+    for platform in BOTH {
+        let name = platform.platform();
+        let plan = platform.sync_plan().unwrap();
+        for staging in [plan.staging.as_str(), plan.localswim_staging.as_str()] {
+            assert!(
+                !staging.starts_with('/') && !staging.starts_with('~'),
+                "{name}: {staging}"
+            );
+            assert!(!staging.contains("tmp"), "{name}: {staging}");
+        }
+        let clear = plan.clear_command.as_deref().unwrap();
+        for (command, staging) in [
+            (clear, plan.staging.as_str()),
+            (plan.install_command.as_str(), plan.staging.as_str()),
+            (
+                plan.localswim_install_command.as_str(),
+                plan.localswim_staging.as_str(),
+            ),
+        ] {
+            let home_form = format!("~/{staging}");
+            assert!(command.contains(&home_form), "{name}: {command}");
+            // Every mention of the folder is its `~/` form.
+            assert_eq!(
+                command.matches(staging).count(),
+                command.matches(&home_form).count(),
+                "{name}: {command}"
+            );
+        }
+        for field in [
+            plan.staging.as_str(),
+            plan.install_command.as_str(),
+            clear,
+            plan.claude_folder_command.as_str(),
+            plan.claude_md_path.as_str(),
+            plan.localswim_staging.as_str(),
+            plan.localswim_install_command.as_str(),
+            plan.install_warnings_path.as_deref().unwrap(),
+        ] {
+            assert!(!field.contains("/tmp/"), "{name}: {field}");
+        }
+    }
+}
+
+/// The real-shell test (D181 H8; #0489): the plan's clear and install commands, run by bash against
+/// a throwaway home, with a stand-in `sudo` first on `PATH` so the real one never starts. Nothing
+/// of the environment is printed.
+#[cfg(unix)]
+mod real_shell {
+    use std::os::unix::fs::PermissionsExt;
+    use std::path::Path;
+    use std::process::{Command, Output};
+
+    use agentspace_operator_api::HostPlatform;
+
+    use super::BOTH;
+
+    /// Runs `command` as `bash --noprofile --norc -c`, with only `PATH` (the stand-in's folder, then
+    /// the system's) and `HOME` set.
+    fn run(bin: &Path, home: &Path, command: &str) -> Output {
+        Command::new("/bin/bash")
+            .args(["--noprofile", "--norc", "-c", command])
+            .env_clear()
+            .env("PATH", format!("{}:/usr/bin:/bin", bin.display()))
+            .env("HOME", home)
+            .output()
+            .unwrap()
+    }
+
+    /// Replaces the staged `install.sh` in `home` with one that records its run and exits `code`.
+    fn stage(home: &Path, code: i32) {
+        let folder = home.join(".agentspace-system");
+        std::fs::create_dir_all(&folder).unwrap();
+        std::fs::write(
+            folder.join("install.sh"),
+            format!("echo ran >> \"$HOME/ran\"\nexit {code}\n"),
+        )
+        .unwrap();
+    }
+
+    #[test]
+    fn the_staging_commands_run_in_the_login_users_home_and_remove_it_only_after_a_good_install() {
+        let temp = tempfile::tempdir().unwrap();
+        let home = temp.path().join("home");
+        let bin = temp.path().join("bin");
+        std::fs::create_dir_all(&home).unwrap();
+        std::fs::create_dir_all(&bin).unwrap();
+        let sudo = bin.join("sudo");
+        std::fs::write(&sudo, "#!/bin/sh\n[ \"$1\" = -n ] && shift\nexec \"$@\"\n").unwrap();
+        std::fs::set_permissions(&sudo, std::fs::Permissions::from_mode(0o755)).unwrap();
+
+        // The real sudo MUST NEVER run: `sudo` here is the stand-in.
+        let found = run(&bin, &home, "command -v sudo");
+        assert!(found.status.success());
+        assert_eq!(
+            String::from_utf8(found.stdout).unwrap().trim_end(),
+            sudo.to_str().unwrap(),
+            "sudo MUST be the stand-in"
+        );
+
+        for platform in BOTH {
+            let name = platform.platform();
+            let plan = platform.sync_plan().unwrap();
+            let clear = plan.clear_command.as_deref().unwrap();
+            let staged = home.join(&plan.staging);
+            let ran = home.join("ran");
+            let _ = std::fs::remove_file(&ran);
+
+            // (i) `~` is the login user's HOME.
+            let tilde = run(&bin, &home, "printf %s ~");
+            assert_eq!(
+                String::from_utf8(tilde.stdout).unwrap(),
+                home.to_str().unwrap(),
+                "{name}: ~ MUST be HOME"
+            );
+
+            // (ii) An install that exits 1 fails the command and leaves the staging folder.
+            stage(&home, 1);
+            let failed = run(&bin, &home, &plan.install_command);
+            assert!(!failed.status.success(), "{name}: a failed install MUST fail");
+            assert!(ran.exists(), "{name}: install.sh MUST run from the home");
+            assert!(staged.exists(), "{name}: a failed install MUST leave the folder");
+
+            // (iii) The clear removes it and exits 0.
+            let cleared = run(&bin, &home, clear);
+            assert!(cleared.status.success(), "{name}: the clear MUST exit 0");
+            assert!(!staged.exists(), "{name}: the clear MUST remove the folder");
+
+            // (iv) An install that exits 0 succeeds and removes the folder.
+            let _ = std::fs::remove_file(&ran);
+            stage(&home, 0);
+            let good = run(&bin, &home, &plan.install_command);
+            assert!(good.status.success(), "{name}: a good install MUST exit 0");
+            assert!(ran.exists(), "{name}: install.sh MUST run from the home");
+            assert!(!staged.exists(), "{name}: a good install MUST remove the folder");
+        }
+    }
+}

@@ -650,11 +650,11 @@ impl World {
         vec![
             format!("{ssh} {}", rows.clear_command.as_deref().unwrap()),
             format!(
-                "scp -o ClearAllForwardings=yes -q -r {} {ALIAS}:/tmp/agentspace-system",
+                "scp -o ClearAllForwardings=yes -q -r {} {ALIAS}:.agentspace-system",
                 op.join("system").display()
             ),
             format!(
-                "scp -o ClearAllForwardings=yes -q {} {ALIAS}:/tmp/agentspace-system/agentspace_ca.pub",
+                "scp -o ClearAllForwardings=yes -q {} {ALIAS}:.agentspace-system/agentspace_ca.pub",
                 home.join(".agentspace")
                     .join("ca")
                     .join("agentspace_ca.pub")
@@ -667,7 +667,7 @@ impl World {
                 home.join(".claude").join("CLAUDE.md").display()
             ),
             format!(
-                "scp -o ClearAllForwardings=yes -q {} {ALIAS}:/tmp/localswim",
+                "scp -o ClearAllForwardings=yes -q {} {ALIAS}:.agentspace-localswim",
                 op.join("localswim-linux-arm64").display()
             ),
             format!("{ssh} {}", rows.localswim_install_command),

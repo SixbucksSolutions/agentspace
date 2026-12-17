@@ -21,3 +21,8 @@ agentspace-windows = { path = "../agentspace-windows" }
 # The push's zone check, `is_valid_zone`, the last guard of the Linux push script, as the push's
 # own remote command has it today (operator.md, The time zone). A leaf crate.
 agentspace-zone = { path = "../agentspace-zone" }
+
+# The real-shell test of the Linux staging commands (D181 H8; #0489) runs them against a throwaway
+# home. The version is the workspace's own, already in Cargo.lock.
+[dev-dependencies]
+tempfile = { version = "=3.23.0", default-features = false }

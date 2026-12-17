@@ -61,7 +61,9 @@ pub const US: char = '\u{1f}';
 pub const ID: &str = "i-1234567890abcdef0";
 /// Another, for a deploy that finds a new instance.
 pub const ID2: &str = "i-fedcba9876543210f";
-pub const STAGING: &str = "/tmp/agentspace-system";
+/// The staging folder as `scp` names it after `<alias>:` (D181 H8); the remote commands name it
+/// `~/` and this.
+pub const STAGING: &str = ".agentspace-system";
 pub const CLAUDE_MD: &str = "# Test instructions\nSecond line.\n";
 pub const KEY_LINE: &str =
     "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIEXAMPLEEXAMPLEEXAMPLEEXAMPLEEXAMPLEEXAMP user@example";

@@ -173,7 +173,7 @@ fn every_ready_host_is_synced_in_order_and_the_others_are_skipped_with_their_lin
         let clis: Vec<String> = log
             .calls("scp")
             .iter()
-            .filter(|c| c.args.last().is_some_and(|a| a.ends_with(":/tmp/localswim")))
+            .filter(|c| c.args.last().is_some_and(|a| a.ends_with(":.agentspace-localswim")))
             .filter_map(|c| c.args.get(3).cloned())
             .collect();
         rig.check(
