@@ -108,6 +108,30 @@
      ]
     }
    ]
+  },
+  {
+   "name": "T03",
+   "budget_minutes": 180,
+   "stories": [
+    {
+     "name": "E1.09-T03-S01",
+     "subagents": [
+      {
+       "name": "implementer",
+       "model": "Opus",
+       "effort": "high"
+      },
+      {
+       "name": "reviewer",
+       "model": "Opus",
+       "effort": "high",
+       "after": [
+        "implementer"
+       ]
+      }
+     ]
+    }
+   ]
   }
  ]
 }

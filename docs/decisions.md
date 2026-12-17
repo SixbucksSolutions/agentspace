@@ -9342,11 +9342,63 @@ capitals are load-bearing.
 
 - **#0485** (`agentspace-sample start` says the sampler did not start when it started and then failed at
   once) **is folded into v1.09's epic, #0334, whole, and archived.** It is the sampler's, as the epic is.
-- **It is not laid out, so it keeps #0334 open** until Terry lays it out or moves it. The architect
+- ~~**It is not laid out, so it keeps #0334 open** until Terry lays it out or moves it.~~ **Laid out as T03
+  by D180, the same day.** The architect
   recommends it as a third story of T02: it is small, and it changes `box/system/agentspace-sample` and
   its tests, which neither of T02's two stories does.
 - **It does not hold T02's measurement** (D178 L4). It needs a sampler that fails within moments of its
   start line, and the architect watches the sampler from its start.
+
+### D180. v1.09-T03 is one story: what `agentspace-sample start` says of a sampler that ended at once
+
+**Decided 2026-12-17 by the architect.** Asked whether to lay #0485 out as a third turn of v1.09 or move it
+to v1.10, Terry typed to the keeper: "Release T02's plan lease and archive its Windows runner. Keep
+architect lease as we're going to work T03 next". RFC 2119 keywords; the capitals are load-bearing.
+
+**What the check at 282fff8 found**, with `start` held in process until its sampler had exited:
+
+| The sampler, after its start line | `start` today | Right |
+|---|---|---|
+| Fails its next write (exit 5) | "could not write the record ..., so it did not start", exit 1 | It started and ended |
+| Finds the disk under the floor (exit 0) | "Started sampler PID ...", "Runs until ...", **exit 0** | It started and ended, exit 1 |
+| Is killed (SIGKILL) | "Started sampler PID ...", "Runs until ...", **exit 0** | It started and ended, exit 1 |
+
+- **#0485 is right on the failed write and wrong on the disk floor.** It says that the floor is also reported as
+  a sampler that did not start. It is reported as a sampler that runs, which is the worse fault: a person
+  believes a turn is being measured when it is not.
+- **An unexpected error after the start line is the fourth,** by reading: exit 1 gives "before it wrote its start
+  line".
+
+**The rulings:**
+- **N1:** `start` MUST NOT say that the sampler did not start once the record holds its own sampler's start line.
+  It MUST NOT say "Started", nor exit 0, when its own sampler has already ended early by the time it looks. It
+  says on stderr that the sampler started and ended, why, and which record it left, and exits 1.
+- **N2, the sampler says which side of its start line it failed on.** It MUST exit with a code of its own, 7, for
+  a failed write, the floor or an unexpected error after its start line. Codes 5 and 6 then mean only that it
+  did not start. `start` MUST NOT infer this from the record, which can be another start's (R3). Only `start`
+  reads these codes, since the sampler is detached.
+- **N3, a killed sampler has no code of its own.** `start` takes it as started and ended when the marker names
+  its child, and as today otherwise.
+- **N4, why:** from the record's end line when there is one, else from the journal or the `.error` file, named as
+  `stop` names them.
+- **N5, a run that ended as asked is no failure:** the end reasons `deadline`, `stop-file` and `signal` keep
+  today's lines and exit 0.
+- **N6, no wait is added.** `start` returns as soon as it sees its start line and a live sampler. A sampler that
+  fails later is the watch's to find (AGENTS.md, "Watching a measurement").
+- **N7, the tests hold `start` with no new seam in the product:** they run it in process with a `Popen` that
+  returns once the sampler has exited, or an equal way. The plants are today's code for each of the four.
+- **N8, the record does not change,** so the sampler stays `agentspace-sample 3`.
+
+**The layout:**
+- **E1.09-T03-S01 (#0486) carries #0485,** 1.5 hours, on agentspace's EC2 host with one dev lead. It owns
+  `box/system/agentspace-sample`, `box/tests/test_agentspace_sample.py`, and the words on `start` in README.md
+  and docs/footprint.md.
+- **T03's cap is 3 hours, and the release's goes from 9 to 12.** It starts only when Terry says so. Its plan is
+  in [plans/v1.09.json](plans/v1.09.json) and counts 2 agents at once, which the host holds as it stands.
+- **One Windows runner** (D139 E4), with the tests of `agentspace-platforms` and `agentspace-sync` at the final
+  head, since the operator embeds the sampler.
+- **Its install is the keeper's**, as D178 L7 says: the laptop, then `sync` to agentspace's host.
+- **With it merged nothing folded in #0334 is left**, so the epic can go to Ready For Review.
 
 ## Keys
 
