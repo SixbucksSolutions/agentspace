@@ -304,8 +304,14 @@ lease API: projects ask for compute and get a way to SSH in, without knowing wha
   not laid out (D179). **Its programs were installed on the laptop by 10:49am** that day, built from 778ca92
   (8 files, 0 mismatched; the keeper program not restarted, since none of its source changed), and
   agentspace's host was synced at 10:49am and answers `agentspace-sample 3`.
-- **v1.09-T02 started on Terry's word** ("start t02", 2026-12-17), two dev leads running by 11:03am Eastern,
-  with #0483 and #0484. He did not add #0485, so it stays folded in #0334 and not laid out.
+- **v1.09-T02 ran 11:03am to 12:38pm Eastern, 2026-12-17,** on Terry's word ("start t02"), two dev leads on
+  agentspace's EC2 host and one Windows runner. It merged #0483 (a552973) and #0484 (282fff8): both record
+  readers now read a record of `agentspace-sample 3`, with swap, ended sessions and each session's own
+  transcript. It was the measured turn (D178 L4): CPU p95 2.04 of 4 cores, memory peak 2.24 GiB, no swap, and
+  1.9% of the CPU used outside every session. Its run record is
+  [docs/runs/v1.09-t02.md](docs/runs/v1.09-t02.md). **All five of v1.09's laid-out stories are in Ready For
+  Review; its epic, #0334, stays In Progress** while #0485 is folded into it and not laid out, since Terry did
+  not add it to T02, until he lays it out or moves it.
 - **Where v1.0 got to before its layout:** D105 to D121 in [docs/decisions.md](docs/decisions.md), from
   2026-11-28. The real project is ItineraryWatch, on `linux/arm64` (D105, D106, D109, D110). Every
   host moved to us-east-2, and the four us-west-2 hosts were torn down (D107). v1.0-T00 ran ahead of
