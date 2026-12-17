@@ -316,8 +316,9 @@ lease API: projects ask for compute and get a way to SSH in, without knowing wha
   going to work T03 next"; D180): one story, #0486, carrying #0485, in Ready For Work, on agentspace's EC2
   host with one dev lead and one Windows runner, cap 3 hours, the release's 12. `agentspace-sample start` says
   "Started" and exits 0 for a sampler that has already ended under the disk floor or was killed, and "did not
-  start" for one that started and then failed a write. It starts only when Terry says so. Once it is merged,
-  nothing folded in #0334 is left.
+  start" for one that started and then failed a write. **It started on his
+  word** ("Start T03", 2026-12-17), its dev lead running by 2:46pm Eastern. Once it is merged, nothing folded
+  in #0334 is left.
 - **Where v1.0 got to before its layout:** D105 to D121 in [docs/decisions.md](docs/decisions.md), from
   2026-11-28. The real project is ItineraryWatch, on `linux/arm64` (D105, D106, D109, D110). Every
   host moved to us-east-2, and the four us-west-2 hosts were torn down (D107). v1.0-T00 ran ahead of
