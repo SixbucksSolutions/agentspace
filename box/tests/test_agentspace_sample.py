@@ -5,14 +5,17 @@ RFC 2119 keywords; the capitals are load-bearing.
 Run on the box (Linux, /proc): python3 -m unittest -v test_agentspace_sample
 
 The script is driven as a subprocess and MUST NOT be imported, except by the in-process
-cases of class InProcessAttribution (the architect's ruling R5), which load it by
-importlib's SourceFileLoader and call Sampler.attribute over synthetic readings, with
-read_stat and claude_pid_of replaced and no /proc read. Its path comes from
-the AGENTSPACE_SAMPLE environment variable, defaulting to ../system/agentspace-sample
-relative to this file. Every test sets HOME to its own temp directory, so the
-sampler's state (~/agentspace-samples/) never touches another sampler on the box.
+cases, which load it by importlib's SourceFileLoader: class InProcessAttribution (the
+architect's ruling R5) calls Sampler.attribute over synthetic readings, with read_stat and
+claude_pid_of replaced and no /proc read; class InProcessLoop calls Sampler.loop on a clock of
+its own; and class InProcessLoad checks that loading the script writes nothing. The script's
+path comes from the AGENTSPACE_SAMPLE environment variable, defaulting to
+../system/agentspace-sample relative to this file. Every test sets HOME to its own temp
+directory, so the sampler's state (~/agentspace-samples/) never touches another sampler on the
+box.
 """
 
+import contextlib
 import errno
 import importlib.machinery
 import importlib.util
@@ -49,6 +52,7 @@ SEAM_LOG = "AGENTSPACE_SAMPLE_TEST_LOG"
 SEAMS = (SEAM_FREE, SEAM_FAIL, SEAM_LOG)
 
 FLOOR_BYTES = 134217728
+ROOM_BYTES = 10 * 1024 ** 3  # A free-space reading far above the floor.
 DATAGRAM_RE = re.compile(r"^<(\d+)>agentspace-sample\[(\d+)\]: (.*)$", re.S)
 
 # The stub tree's root. It spawns a child per command file and reaps finished ones,
@@ -66,17 +70,9 @@ while True:
                 spec = json.load(fh)
             env = dict(os.environ, **spec["env"]) if spec.get("env") else None
             kids.append(subprocess.Popen(
-                [sys.executable, "-c", spec["code"]] + spec.get("args", []), env=env))
+                spec.get("argv") or [sys.executable, "-c", spec["code"]] + spec["args"], env=env))
     kids = [k for k in kids if k.poll() is None]
     time.sleep(0.1)
-'''
-
-BURN_CODE = r'''
-import sys, time
-secs = float(sys.argv[2])
-while time.process_time() < secs:
-    pass
-open(sys.argv[1], "w").write("done")
 '''
 
 MEM_CODE = r'''
@@ -97,38 +93,77 @@ time.sleep(600)
 
 
 # Runs inside the stub tree: starts one shell with the command it is given, waits for the shell to
-# end, then writes its marker. Its arguments are the marker, the command, and "1" when the shell
-# MUST lead a new session. The shell's command decides which of its children outlive it.
+# end, then writes its own PID to its marker and ends. Its arguments are the marker, the command, and
+# "1" when the shell MUST lead a new session. The shell's command decides which of its children
+# outlive it.
 LAUNCH_CODE = r'''
-import subprocess, sys
+import os, subprocess, sys
 marker, cmd, new_session = sys.argv[1], sys.argv[2], sys.argv[3] == "1"
 subprocess.Popen(["sh", "-c", cmd], start_new_session=new_session).wait()
-open(marker, "w").write("done")
+open(marker, "w").write(str(os.getpid()))
 '''
 
-# The orphan: a script file, so its command line never carries the stub's match token. Arguments:
-# a file for its PID, a file it writes when it is done, the CPU seconds to burn, and a comma
-# separated mode. "setsid" makes it lead its own session. "fork" makes it wait until its parent has
-# gone, then run a burning child of its own in a session of that child's own (so only its parent
-# links the child to the orphan), then linger 2.5 s. Without "fork" it burns itself.
-ORPHAN_SCRIPT = r'''
+# The metered burner (D177 M9): a process that says how much CPU it has used, so a case never asks how
+# much time has passed. A script file, so its command line never carries the stub's match token.
+# Arguments: the base path of its files, and a comma separated mode. It writes <base>.pid, then burns,
+# writing its own process_time to <base>.cpu about every 0.05 s of CPU, until <base>.stop exists. It
+# then writes <base>.cpu a last time and <base>.held, and sleeps, using next to nothing, until
+# <base>.end exists, or until its folder is gone, so that a failed case never leaves one behind.
+# "setsid" makes it lead its own session. "fork" makes it burn nothing itself: it waits until its parent
+# has gone, then runs a burner on <base>.child in a session of that child's own, so only its parent
+# links the child to it, and then waits for its own <base>.end.
+BURNER_SCRIPT = r'''
 import os, subprocess, sys, time
-pidfile, donefile, secs, modes = sys.argv[1], sys.argv[2], float(sys.argv[3]), sys.argv[4].split(",")
+base, modes = sys.argv[1], sys.argv[2].split(",")
+
+def write(suffix, text):
+    with open(base + suffix + ".new", "w") as f:
+        f.write(text)
+    os.replace(base + suffix + ".new", base + suffix)
+
 if "setsid" in modes:
     os.setsid()
 parent0 = os.getppid()
-open(pidfile, "w").write(str(os.getpid()))
+write(".pid", str(os.getpid()))
 if "fork" in modes:
     while os.getppid() == parent0:
         time.sleep(0.05)
-    subprocess.Popen([sys.executable, sys.argv[0], pidfile + ".child", donefile + ".child",
-                      str(secs), "plain"], start_new_session=True).wait()
-    time.sleep(2.5)
+    subprocess.Popen([sys.executable, sys.argv[0], base + ".child", "plain"],
+                     start_new_session=True).wait()
 else:
-    while time.process_time() < secs:
-        pass
-open(donefile, "w").write("done")
+    while not os.path.exists(base + ".stop"):
+        used = time.process_time()
+        write(".cpu", "%.6f" % used)
+        while time.process_time() < used + 0.05:
+            pass
+    write(".cpu", "%.6f" % time.process_time())
+write(".held", "")
+while os.path.isdir(os.path.dirname(base)) and not os.path.exists(base + ".end"):
+    time.sleep(0.05)
 '''
+
+# The limit on any wait: far past what a loaded host needs, so that it only ever catches a hang. A case
+# MUST NOT expect an amount of anything by a moment (D177 M9): it waits for what it needs.
+HANG_S = 180
+
+# What a burner's own count and the sampler's may differ by, in seconds of CPU. Below: /proc cuts user
+# and system time to a hundredth each. Above: the burner's unwritten last step, and the CPU of the
+# interpreters and shells that started it, which are the session's too.
+CPU_UNDER_S = 0.05
+CPU_OVER_S = 0.3
+
+# The CPU a case has a burner use before it reads a sample: more than CPU_OVER_S, so that a count of
+# none of it, or of all of it twice, is never mistaken for one within the limits above.
+BURN_S = 3.0
+
+# The interval of a case that runs stop on a live sampler and checks what it says. Stop itself gives up
+# after 3 intervals, the product's own limit, so a short one is a limit a loaded host can reach. The
+# sampler looks for its stop file twice a second whatever its interval is, so this costs no time.
+STOP_INTERVAL = "30"
+
+# The interval of a case whose sampler fails at its second sample. Start refuses a sampler that has
+# already failed when it looks for the start line, so the failure MUST come well after start has looked.
+FAIL_INTERVAL = "3"
 
 
 class Journal:
@@ -200,6 +235,49 @@ def parse_t(s):
     return datetime.fromisoformat(s.replace("Z", "+00:00"))
 
 
+class Burner:
+    """The test's handle on one metered burner (BURNER_SCRIPT), by the base path of its files."""
+
+    def __init__(self, base, launch_marker=None):
+        self.base = base
+        self.launch_marker = launch_marker  # What LAUNCH_CODE writes once the shell has ended.
+
+    def pid(self):
+        """Its PID, or None before it has written one."""
+        try:
+            with open(self.base + ".pid") as f:
+                return int(f.read())
+        except OSError:
+            return None
+
+    def used(self):
+        """The CPU seconds it last said it had used; 0.0 before it has said anything."""
+        try:
+            with open(self.base + ".cpu") as f:
+                return float(f.read())
+        except OSError:
+            return 0.0
+
+    def child(self):
+        """The burner that a "fork" burner starts."""
+        return Burner(self.base + ".child")
+
+    def tell(self, word):
+        with open(self.base + word, "w"):
+            pass
+
+    def hold(self):
+        """Has it stop burning and stay alive. Returns the CPU seconds it used in all."""
+        self.tell(".stop")
+        if not wait_for(lambda: os.path.exists(self.base + ".held"), HANG_S):
+            raise AssertionError("The burner did not stop burning within %s s" % HANG_S)
+        return self.used()
+
+    def end(self):
+        """Has it end, once it holds."""
+        self.tell(".end")
+
+
 class Stub:
     """A python3 process tree whose root's command line carries a unique token."""
 
@@ -221,16 +299,24 @@ class Stub:
             stderr=subprocess.DEVNULL)
 
     def _spawn(self, code, args, env=None):
-        self.n += 1
-        marker = os.path.join(self.cmd_dir, "marker-%d" % self.n)
+        marker = os.path.join(self.cmd_dir, "marker-%d" % (self.n + 1))
         spec = {"code": code, "args": [marker] + [str(a) for a in args]}
         if env:
             spec["env"] = env
+        self._order(spec)
+        return marker
+
+    def spawn_argv(self, argv):
+        """Ask the root to start a child running this command line. Nothing is returned: the child
+        writes what it has to say itself."""
+        self._order({"argv": argv})
+
+    def _order(self, spec):
+        self.n += 1
         tmpname = os.path.join(self.cmd_dir, "c%03d.tmp" % self.n)
         with open(tmpname, "w") as f:
             json.dump(spec, f)
         os.rename(tmpname, os.path.join(self.cmd_dir, "c%03d.json" % self.n))
-        return marker
 
     def spawn(self, code, *args):
         """Ask the root to start a child running code. Returns the marker path the
@@ -251,7 +337,7 @@ class Stub:
         except OSError:
             pass
         try:
-            self.root.wait(timeout=5)
+            self.root.wait(timeout=HANG_S)
         except Exception:
             pass
 
@@ -272,7 +358,7 @@ class SampleTestBase(unittest.TestCase):
     def tearDown(self):
         for run in self.runs:
             try:
-                self.sample("stop", run, timeout=40)
+                self.sample("stop", run)
             except Exception:
                 pass
         for pid in self.pids:
@@ -290,7 +376,7 @@ class SampleTestBase(unittest.TestCase):
 
     # --- driving the script -------------------------------------------------
 
-    def sample(self, *args, timeout=60, env=None, preexec_fn=None):
+    def sample(self, *args, timeout=HANG_S, env=None, preexec_fn=None):
         """Run the script; returns (returncode, stdout, stderr). Output goes via
         files so a sampler that kept a pipe open could not hang the test."""
         out = os.path.join(self.tmp, "o-%s" % uuid.uuid4().hex)
@@ -316,18 +402,19 @@ class SampleTestBase(unittest.TestCase):
         return pid, so
 
     def pid_from(self, out, run):
-        cands = [int(n) for n in re.findall(r"\d+", out)]
-        live = [n for n in cands if os.path.exists("/proc/%d" % n)]
-        self.assertTrue(live, "start printed no live PID: %r" % out)
-        for n in live:
-            try:
-                with open("/proc/%d/cmdline" % n, "rb") as f:
-                    cl = f.read().replace(b"\0", b" ").decode(errors="replace")
-            except OSError:
-                continue
-            if "agentspace-sample" in cl or run in cl:
-                return n
-        return live[0]
+        """The sampler's PID, as start printed it. The sampler MAY have ended since: one that fails its
+        second sample can be gone before a loaded host gets here."""
+        m = re.search(r"\bPID (\d+)\b", out)
+        self.assertIsNotNone(m, "start printed no PID: %r" % out)
+        pid = int(m.group(1))
+        try:
+            with open("/proc/%d/cmdline" % pid, "rb") as f:
+                cl = f.read().replace(b"\0", b" ").decode(errors="replace")
+        except OSError:
+            cl = ""
+        if cl:
+            self.assertIn("agentspace-sample", cl, "start printed another process's PID, %d" % pid)
+        return pid
 
     def record_path(self, run):
         return os.path.join(self.home, "agentspace-samples", run + ".jsonl")
@@ -358,7 +445,7 @@ class SampleTestBase(unittest.TestCase):
         seqs = [r["seq"] for r in self.records(run) if r.get("kind") == "host"]
         return max(seqs) if seqs else 0
 
-    def wait_session(self, run, pred=lambda s: True, timeout=30):
+    def wait_session(self, run, pred=lambda s: True, timeout=HANG_S):
         def look():
             for s in self.sessions(run):
                 if pred(s):
@@ -368,7 +455,13 @@ class SampleTestBase(unittest.TestCase):
         self.assertIsNotNone(got, "No matching session line within %ss" % timeout)
         return got
 
-    def wait_end(self, run, timeout=30):
+    def wait_fresh_session(self, run, pred=lambda s: True, timeout=HANG_S):
+        """Waits for the first session line that pred accepts of a sample whose scan began after this
+        call. The next sample's scan can have begun already; the one after it has not."""
+        seq = self.last_seq(run) + 2
+        return self.wait_session(run, lambda s: s["seq"] >= seq and pred(s), timeout=timeout)
+
+    def wait_end(self, run, timeout=HANG_S):
         def look():
             recs = self.records(run)
             if recs and recs[-1].get("kind") == "end":
@@ -378,10 +471,62 @@ class SampleTestBase(unittest.TestCase):
         self.assertIsNotNone(got, "No end line within %ss" % timeout)
         return got
 
+    def end_run(self, run, pid):
+        """Has the sampler end by its stop file, and waits for its end line and its exit. What stop says
+        is not looked at: it gives up after 3 intervals."""
+        self.sample("stop", run)
+        self.wait_end(run)
+        self.wait_gone(pid)
+
     def make_stub(self):
         stub = Stub(self.tmp)
         self.stubs.append(stub)
         return stub
+
+    # --- burners: CPU that a process itself has said it used (D177 M9) -------------
+
+    def burner_base(self, name):
+        """The base path of a burner's files, and its script, written once for the test."""
+        script = os.path.join(self.tmp, "burner.py")
+        if not os.path.exists(script):
+            with open(script, "w") as f:
+                f.write(BURNER_SCRIPT)
+        return script, os.path.join(self.tmp, "burner-" + name)
+
+    def spawn_burner(self, stub, name):
+        """Has the stub's root start a burner as its own child, which it reaps once it ends."""
+        script, base = self.burner_base(name)
+        stub.spawn_argv([sys.executable, script, base, "plain"])
+        return self.burner_started(Burner(base))
+
+    def burner_started(self, burner):
+        """Waits for the burner's PID, and has tearDown kill it. Returns the burner."""
+        pid = wait_for(burner.pid, HANG_S)
+        self.assertIsNotNone(pid, "The burner never wrote its PID")
+        self.pids.append(pid)
+        return burner
+
+    def wait_sample_after_cpu(self, run, burner, seconds, pred=lambda s: True, timeout=HANG_S):
+        """Waits until the burner says it has used `seconds` of CPU, then for the first session line
+        that pred accepts of a sample whose scan began after that. Returns (line, low, high): the line,
+        and the CPU the burner had said it used before that scan began and after the line was read. The
+        sampler read an amount between them, however slow the host; assert_cpu_counted compares it."""
+        self.assertTrue(wait_for(lambda: burner.used() >= seconds, timeout),
+                        "The burner used %.2f s of CPU, not %.2f s, within %s s"
+                        % (burner.used(), seconds, timeout))
+        low = burner.used()
+        line = self.wait_fresh_session(run, pred, timeout)
+        return line, low, burner.used()
+
+    def assert_cpu_counted(self, rise, low, high):
+        """A rise of tools.cpu_s holds a burner's CPU once: no less than it had used before the sample,
+        and no more than it had used after it and what starting it cost."""
+        self.assertGreaterEqual(
+            rise, low - CPU_UNDER_S,
+            "tools.cpu_s rose by %.2f s, and the burner had used %.2f s" % (rise, low))
+        self.assertLessEqual(
+            rise, high + CPU_OVER_S,
+            "tools.cpu_s rose by %.2f s, and the burner had used only %.2f s" % (rise, high))
 
     def assert_capitals(self, text):
         for line in text.splitlines():
@@ -413,6 +558,44 @@ class SampleTestBase(unittest.TestCase):
             f.write(str(value))
         os.replace(new, path)
 
+    def open_for_reader(self, fifo):
+        """Opens a FIFO for writing once a reader has it open, and returns the descriptor."""
+        def look():
+            try:
+                return [os.open(fifo, os.O_WRONLY | os.O_NONBLOCK)]
+            except OSError as e:
+                if e.errno != errno.ENXIO:  # ENXIO: no reader yet.
+                    raise
+                return None
+        got = wait_for(look, HANG_S)
+        self.assertIsNotNone(got, "Nothing opened the FIFO within %s s" % HANG_S)
+        return got[0]
+
+    @contextlib.contextmanager
+    def held_between_samples(self, run):
+        """Holds the sampler between two samples, so that what a case does meanwhile falls between them
+        on any host, with no guess at how long it takes. Gives the seq of the last sample taken.
+
+        The sampler reads its free space at the top of each sample, before anything else of it. Its
+        seam's file (free_file, set before start) is replaced by a FIFO: once the sampler has that open,
+        the sample before is written and the next has read nothing, and it waits for this test."""
+        path = self.env[SEAM_FREE]
+        os.mkfifo(path + ".fifo")
+        os.replace(path + ".fifo", path)
+        fd = None
+        try:
+            fd = self.open_for_reader(path)
+            yield self.last_seq(run)
+        finally:
+            self.set_free(ROOM_BYTES, path)
+            if fd is not None:
+                try:
+                    os.write(fd, b"%d\n" % ROOM_BYTES)
+                except BrokenPipeError:
+                    pass  # The sampler is gone: what the case goes on to wait for says so.
+                finally:
+                    os.close(fd)
+
     def gone(self, pid):
         try:
             with open("/proc/%d/stat" % pid, "rb") as f:
@@ -420,9 +603,24 @@ class SampleTestBase(unittest.TestCase):
         except OSError:
             return True
 
-    def wait_gone(self, pid, timeout=20):
+    def wait_gone(self, pid, timeout=HANG_S):
         self.assertTrue(wait_for(lambda: self.gone(pid), timeout),
                         "The sampler was still running after %s s" % timeout)
+
+    def wait_reaped(self, pid):
+        """Waits until the process has ended and its parent has reaped it."""
+        self.assertTrue(wait_for(lambda: not os.path.exists("/proc/%d" % pid), HANG_S),
+                        "A process that was to end was still there after %s s" % HANG_S)
+
+    def wait_ended_before(self, run, pid, seq):
+        """Waits for the sampler to end. One that runs on is caught by its sample `seq`, which it MUST
+        NOT take, and never by a time."""
+        def seqs():
+            return [r["seq"] for r in self.raw_lines(run) if r is not None and "seq" in r]
+        self.assertTrue(wait_for(lambda: self.gone(pid) or seq in seqs(), HANG_S),
+                        "The sampler neither ended nor took sample %d within %s s" % (seq, HANG_S))
+        self.assertNotIn(seq, seqs(), "The sampler ran on, and took sample %d" % seq)
+        self.wait_gone(pid)
 
     def raw_lines(self, run):
         """The record's lines as parsed objects, with None for a line that is not JSON."""
@@ -445,16 +643,13 @@ class SampleTestBase(unittest.TestCase):
         with open(self.record_path(run)) as f:
             return f.read().endswith("\n")
 
-    def end_of(self, run, timeout=20):
-        """The record's end line, waited for through a record that may hold a cut line."""
-        def look():
-            lines = self.raw_lines(run)
-            if lines and lines[-1] is not None and lines[-1].get("kind") == "end":
-                return lines[-1]
-            return None
-        got = wait_for(look, timeout)
-        self.assertIsNotNone(got, "No end line within %ss" % timeout)
-        return got
+    def end_of(self, run):
+        """The end line of a record whose sampler has exited, which no wait can change. The record may
+        hold a cut line."""
+        lines = self.raw_lines(run)
+        self.assertTrue(lines and lines[-1] is not None and lines[-1].get("kind") == "end",
+                        "The sampler exited, and its record has no end line")
+        return lines[-1]
 
     def whole_samples(self, run):
         """How many samples the record holds whole, counted by their session lines (one session)."""
@@ -464,16 +659,16 @@ class SampleTestBase(unittest.TestCase):
         """Starts a sampler with room, drops the free space under the floor after its second
         sample, and waits for it to end. Returns its PID and its end line."""
         stub = self.make_stub()
-        seams = {SEAM_FREE: self.free_file(10 * 1024 ** 3)}
+        seams = {SEAM_FREE: self.free_file(ROOM_BYTES)}
         if journal is not None:
             seams[SEAM_LOG] = journal.path
         self.seam_env(**seams)
         pid, _ = self.start(run, "--interval", "1", "--match", stub.match)
         self.wait_session(run, lambda s: s["seq"] >= 2)
         self.set_free(FLOOR_BYTES - 1)
-        end = self.wait_end(run, 15)
-        self.wait_gone(pid)
-        return pid, end
+        # The next sample can have read its free space before the drop; the one after it has not.
+        self.wait_ended_before(run, pid, self.last_seq(run) + 2)
+        return pid, self.end_of(run)
 
     def start_refused(self, run, stub, **seams):
         """A start whose sampler is expected to exit before its start line: (rc, stdout, stderr)."""
@@ -490,86 +685,80 @@ class SampleTestBase(unittest.TestCase):
 
     # --- orphans: processes that outlive the shell that started them ----------------
 
-    def launch_orphan(self, stub, name, modes, secs, tail, new_session, env=None):
-        """Has the stub tree start `sh -c "<orphan script> & <tail>"`. Returns the files the orphan
-        writes: its PID and its done marker."""
-        script = os.path.join(self.tmp, "orphan.py")
-        if not os.path.exists(script):
-            with open(script, "w") as f:
-                f.write(ORPHAN_SCRIPT)
-        pidfile = os.path.join(self.tmp, name + ".pid")
-        done = os.path.join(self.tmp, name + ".done")
-        cmd = "%s %s %s %s %s %s & %s" % (
-            shlex.quote(sys.executable), shlex.quote(script), shlex.quote(pidfile),
-            shlex.quote(done), secs, shlex.quote(modes), tail)
-        stub.spawn_env(LAUNCH_CODE, env or {}, cmd, "1" if new_session else "0")
-        return pidfile, done
+    def launch_burner(self, stub, name, modes, tail, new_session, env=None):
+        """Has the stub tree start `sh -c "<burner> & <tail>"`, so the burner is an orphan once the
+        shell has run tail and ended. new_session has the shell lead a session of its own."""
+        script, base = self.burner_base(name)
+        cmd = "%s %s %s %s & %s" % (shlex.quote(sys.executable), shlex.quote(script),
+                                    shlex.quote(base), shlex.quote(modes), tail)
+        marker = stub.spawn_env(LAUNCH_CODE, env or {}, cmd, "1" if new_session else "0")
+        return self.burner_started(Burner(base, marker))
 
-    def orphan_pid(self, pidfile, timeout=20):
-        """The PID the orphan wrote, added to the pids tearDown kills."""
-        def look():
+    def wait_tail(self, name):
+        """A tail for launch_burner that has the shell wait on a FIFO, and the FIFO's path: the shell ends
+        when the case calls release_tail, and never after a time. It uses no CPU while it waits."""
+        path = os.path.join(self.tmp, "release-" + name)
+        os.mkfifo(path)
+        return "read _ < %s; exit 0" % shlex.quote(path), path
+
+    def release_tail(self, path):
+        """Has the shell that waits on this FIFO end."""
+        os.close(self.open_for_reader(path))
+
+    def wait_orphaned(self, burner):
+        """Waits until the shell that launched the burner has ended, and the process that ran the shell
+        has ended and been reaped: nothing of the launch is left in the stub tree."""
+        def launcher():
             try:
-                with open(pidfile) as f:
+                with open(burner.launch_marker) as f:
                     return int(f.read())
             except (OSError, ValueError):
                 return None
-        pid = wait_for(look, timeout)
-        self.assertIsNotNone(pid, "The orphan never wrote its PID")
-        self.pids.append(pid)
-        return pid
+        pid = wait_for(launcher, HANG_S)
+        self.assertIsNotNone(pid, "The launching shell did not end within %s s" % HANG_S)
+        self.wait_reaped(pid)
 
-    def wait_samples_after(self, run, count, timeout=20):
+    def wait_samples_after(self, run, count, timeout=HANG_S):
         seq = self.last_seq(run)
         self.assertTrue(wait_for(lambda: self.last_seq(run) >= seq + count, timeout),
                         "Fewer than %d more samples within %s s" % (count, timeout))
 
-    def wait_done(self, run, done, after=3, timeout=45):
-        """Waits for the orphan's done marker, then for `after` more samples."""
-        self.assertTrue(wait_for(lambda: os.path.exists(done), timeout),
-                        "The orphan was not done within %s s" % timeout)
-        self.wait_samples_after(run, after)
-
 
 class TestMeasurement(SampleTestBase):
     def test_cpu_burn_counts_in_tools_not_self(self):
+        # Plant: S-REAPEDONLY (a live process's own CPU left out of tools.cpu_s, so a child counts only
+        # once it is reaped).
+        # Plant: S-DOUBLE (an ended process's CPU added to the departed sum with no credit against its
+        # parent's reaped CPU).
+        # Plant: S-SCALE (tools.cpu_s a fifth too high).
         stub = self.make_stub()
         self.start("cpu", "--interval", "1", "--match", stub.match)
         base = self.wait_session("cpu")
-        spawned = datetime.now().astimezone()
-        marker = stub.spawn(BURN_CODE, "20")
-        # A sample taken while the child is alive, about 10 s in: tools.cpu_s MUST already
-        # count its CPU, not only the CPU of reaped children (cutime + cstime).
-        mid = self.wait_session(
-            "cpu",
-            lambda s: s["tools"]["procs"] == 1
-            and (parse_t(s["t"]) - spawned).total_seconds() >= 10,
-            timeout=60)
-        d_mid = mid["tools"]["cpu_s"] - base["tools"]["cpu_s"]
-        elapsed = (parse_t(mid["t"]) - parse_t(base["t"])).total_seconds()
-        self.assertGreaterEqual(d_mid, 5.0,
-                                "Mid-burn tools.cpu_s rose by only %.2f s" % d_mid)
-        self.assertLessEqual(d_mid, elapsed + 2.0,
-                             "Mid-burn tools.cpu_s rose by %.2f s in %.2f s" % (d_mid, elapsed))
-        self.assertTrue(wait_for(lambda: os.path.exists(marker), 90),
-                        "Burn child never finished")
-        seq_done = self.last_seq("cpu")
-        final = self.wait_session("cpu", lambda s: s["seq"] >= seq_done + 2)
-        d_tools = final["tools"]["cpu_s"] - base["tools"]["cpu_s"]
+        burner = self.spawn_burner(stub, "cpu")
+        # Samples taken while the child is alive: tools.cpu_s MUST already count its CPU, not only
+        # the CPU of reaped children (cutime + cstime).
+        mid, low, high = self.wait_sample_after_cpu("cpu", burner, BURN_S)
+        self.assertEqual(mid["tools"]["procs"], 1)
+        self.assert_cpu_counted(mid["tools"]["cpu_s"] - base["tools"]["cpu_s"], low, high)
+        used = burner.hold()
+        burner.end()
+        # The sample MUST begin after the reap. One whose scan the reap falls in can hold the child's CPU
+        # as of the sample before, and puts it right at the next (ruling R4's window).
+        self.wait_reaped(burner.pid())
+        final = self.wait_fresh_session("cpu")
+        self.assertEqual(final["tools"]["procs"], 0)
+        self.assert_cpu_counted(final["tools"]["cpu_s"] - base["tools"]["cpu_s"], used, used)
         d_self = final["self"]["cpu_s"] - base["self"]["cpu_s"]
-        self.assertAlmostEqual(d_tools, 20.0, delta=2.0,
-                               msg="tools.cpu_s rose by %.2f s" % d_tools)
-        self.assertLess(d_self, 2.0, "self.cpu_s took %.2f s of the child's CPU" % d_self)
+        self.assertLess(d_self, used / 2, "self.cpu_s took %.2f s of the child's CPU" % d_self)
 
     def test_touched_memory_shows_in_tools_pss(self):
         stub = self.make_stub()
         self.start("mem", "--interval", "1", "--match", stub.match)
         self.wait_session("mem")
         marker = stub.spawn(MEM_CODE)
-        self.assertTrue(wait_for(lambda: os.path.exists(marker), 90),
+        self.assertTrue(wait_for(lambda: os.path.exists(marker), HANG_S),
                         "Memory child never became ready")
-        seq_ready = self.last_seq("mem")
-        # The scan of seq_ready + 1 can begin before the child writes its marker.
-        s = self.wait_session("mem", lambda s: s["seq"] > seq_ready + 1)
+        s = self.wait_fresh_session("mem")
         self.assertGreaterEqual(s["tools"]["pss_kib"], 486 * 1024)
         self.assertGreaterEqual(s["tools"]["rss_kib"], 486 * 1024)
         self.assertLess(s["tools"]["pss_kib"], 700 * 1024,
@@ -579,29 +768,38 @@ class TestMeasurement(SampleTestBase):
         self.assertEqual(s["tools"]["procs"], 1)
 
     def test_short_build_between_samples_is_counted_next_sample(self):
+        # Plant: S-SHORTLOST (tools.cpu_s made of the processes a sample saw, with the session's own
+        # reaped CPU left out, so a child that no sample saw is lost).
         stub = self.make_stub()
-        self.start("short", "--interval", "5", "--match", stub.match)
-        first = self.wait_session("short")
-        # Spawn right after a sample, so the child starts and ends well before the next.
-        s1 = self.wait_session("short", lambda s: s["seq"] > first["seq"], timeout=20)
-        marker = stub.spawn(BURN_CODE, "1")
-        self.assertTrue(wait_for(lambda: os.path.exists(marker), 20),
-                        "Short child never finished")
-        if self.last_seq("short") != s1["seq"]:
-            self.skipTest("A sample landed during the short build; load stretched it")
-        s2 = self.wait_session("short", lambda s: s["seq"] == s1["seq"] + 1, timeout=20)
-        gap = (parse_t(s2["t"]) - parse_t(s1["t"])).total_seconds()
-        self.assertGreaterEqual(gap, 4.0, "Samples were not 5 s apart")
-        self.assertEqual(s2["tools"]["procs"], 0, "Child was still alive at the sample")
-        d = s2["tools"]["cpu_s"] - s1["tools"]["cpu_s"]
-        self.assertAlmostEqual(d, 1.0, delta=0.35, msg="tools.cpu_s rose by %.2f s" % d)
+        self.seam_env(**{SEAM_FREE: self.free_file(ROOM_BYTES)})
+        self.start("short", "--interval", "1", "--match", stub.match)
+        self.wait_session("short")
+        with self.held_between_samples("short") as seq:
+            before = datetime.now().astimezone()
+            burner = self.spawn_burner(stub, "short")
+            self.assertTrue(wait_for(lambda: burner.used() >= BURN_S, HANG_S),
+                            "The burner did not use %s s of CPU" % BURN_S)
+            used = burner.hold()
+            burner.end()
+            self.wait_reaped(burner.pid())
+            after = datetime.now().astimezone()
+        s1 = self.wait_session("short", lambda s: s["seq"] == seq)
+        s2 = self.wait_session("short", lambda s: s["seq"] == seq + 1)
+        # A sample's time is read before its scan (0.1 s for a step of the clock). So no sample saw the
+        # child.
+        self.assertLessEqual((parse_t(s1["t"]) - before).total_seconds(), 0.1,
+                             "A sample began after the child was started")
+        self.assertGreaterEqual((parse_t(s2["t"]) - after).total_seconds(), -0.1,
+                                "The next sample began before the child had ended")
+        self.assertEqual([s1["tools"]["procs"], s2["tools"]["procs"]], [0, 0])
+        self.assert_cpu_counted(s2["tools"]["cpu_s"] - s1["tools"]["cpu_s"], used, used)
 
     def test_session_mentioning_sampler_is_recorded(self):
         # With a custom --match, a session whose command line also names agentspace-sample
         # (R6) is still a session; only the sampler's own invocations are excluded.
         stub = self.make_stub()
         stub.root.kill()
-        stub.root.wait(timeout=5)
+        stub.root.wait(timeout=HANG_S)
         # No regex metacharacters, so the match text appears literally in the command line.
         token = "stubroot%s" % uuid.uuid4().hex[:12]
         root = subprocess.Popen(
@@ -611,7 +809,7 @@ class TestMeasurement(SampleTestBase):
             stderr=subprocess.DEVNULL)
         stub.root = root
         self.start("mention", "--interval", "1", "--match", token)
-        s = self.wait_session("mention", timeout=20)
+        s = self.wait_session("mention")
         self.assertTrue(s["session"].startswith("%d-" % root.pid))
 
     def test_matching_process_inside_tree_is_not_a_second_session(self):
@@ -619,9 +817,9 @@ class TestMeasurement(SampleTestBase):
         self.start("nest", "--interval", "1", "--match", stub.match)
         self.wait_session("nest")
         marker = stub.spawn_matching(NEST_CODE)
-        self.assertTrue(wait_for(lambda: os.path.exists(marker), 30))
-        seq_ready = self.last_seq("nest")
-        self.wait_session("nest", lambda s: s["seq"] > seq_ready + 1)
+        self.assertTrue(wait_for(lambda: os.path.exists(marker), HANG_S),
+                        "The nested process never became ready")
+        self.wait_fresh_session("nest")
         by_seq = {}
         for r in self.records("nest"):
             if r["kind"] == "session":
@@ -648,8 +846,10 @@ class TestLifecycle(SampleTestBase):
 
     def test_start_on_existing_record_refused_after_end(self):
         stub = self.make_stub()
-        self.start("again", "--interval", "1", "--for", "3s", "--match", stub.match)
-        self.wait_end("again")
+        pid, _ = self.start("again", "--interval", "1", "--match", stub.match)
+        self.wait_session("again")
+        # Its exit, and not only its end line: a start beside a live sampler is refused for that alone.
+        self.end_run("again", pid)
         with open(self.record_path("again")) as f:
             before = f.read()
         rc, so, se = self.sample("start", "again", "--match", stub.match)
@@ -657,21 +857,21 @@ class TestLifecycle(SampleTestBase):
         with open(self.record_path("again")) as f:
             self.assertEqual(f.read(), before)
         # With no sampler running, another run name starts fine.
-        self.start("another", "--interval", "1", "--for", "3s", "--match", stub.match)
-        self.wait_end("another")
+        pid, _ = self.start("another", "--interval", "1", "--match", stub.match)
+        self.wait_session("another")
+        self.end_run("another", pid)
 
     def test_stop_writes_stop_file_end_line(self):
         stub = self.make_stub()
-        pid, _ = self.start("stopme", "--interval", "1", "--match", stub.match)
+        pid, _ = self.start("stopme", "--interval", STOP_INTERVAL, "--match", stub.match)
         self.wait_session("stopme")
         rc, so, se = self.sample("stop", "stopme")
         self.assertEqual(rc, 0, "stop: out=%r err=%r" % (so, se))
         self.assertIn("stop-file", so)
         self.assert_capitals(so)
-        end = self.wait_end("stopme", 5)
+        end = self.wait_end("stopme")
         self.assertEqual(end["reason"], "stop-file")
-        self.assertTrue(wait_for(lambda: not os.path.exists("/proc/%d" % pid), 5),
-                        "Sampler did not exit after its end line")
+        self.wait_gone(pid)
         # Stop on a run whose sampler already ended: the reason again, exit 0.
         rc, so, se = self.sample("stop", "stopme")
         self.assertEqual(rc, 0)
@@ -682,13 +882,24 @@ class TestLifecycle(SampleTestBase):
         self.assertEqual(rc, 2)
 
     def test_short_for_ends_with_deadline_by_itself(self):
+        # Plant: S-DEADLINEOFF (the loop's deadline check removed, so the alarm ends the run).
+        # Plant: S-LATEDEADLINE (the loop's deadline 30 s after the one the start line names).
+        # Plant: S-EARLYDEADLINE (the loop's deadline at a sixth of the run).
         stub = self.make_stub()
         pid, _ = self.start("short-for", "--interval", "1", "--for", "6s",
                             "--match", stub.match)
-        end = self.wait_end("short-for", 20)
+        end = self.wait_end("short-for")
         self.assertEqual(end["reason"], "deadline")
-        self.assertTrue(wait_for(lambda: not os.path.exists("/proc/%d" % pid), 5),
-                        "Sampler outlived its deadline")
+        self.wait_gone(pid)
+        recs = self.records("short-for", strict=True)
+        # The sampler's alarm ends a run whose loop missed its deadline, with the same reason. No limit on
+        # the time tells the two apart on a paused host, and the count of samples does: 6 s hold 6.
+        late = (parse_t(end["t"]) - parse_t(recs[0]["deadline"])).total_seconds()
+        self.assertGreaterEqual(late, -0.1, "The run ended %.1f s before its deadline" % -late)
+        self.assertLessEqual(end["samples"], 6, "The loop sampled on past its deadline")
+        self.assertEqual([r["kind"] for r in recs if r["kind"] in ("start", "end")], ["start", "end"])
+        self.assertEqual(end["samples"], len([r for r in recs if r["kind"] == "host"]))
+        self.assertTrue(self.record_ends_with_newline("short-for"))
         rc, so, se = self.sample("stop", "short-for")
         self.assertEqual(rc, 0)
         self.assertIn("deadline", so)
@@ -704,16 +915,16 @@ class TestLifecycle(SampleTestBase):
                 pid, _ = self.start(name, "--interval", "1", "--match", stub.match)
                 self.wait_session(name)
                 os.kill(pid, sig)
-                end = self.wait_end(name, 10)
+                end = self.wait_end(name)
                 self.assertEqual(end["reason"], "signal")
-                self.assertTrue(wait_for(lambda: not os.path.exists("/proc/%d" % pid), 5))
+                self.wait_gone(pid)
 
     def test_status_running_and_after_end(self):
         rc, so, se = self.sample("status")
         self.assertEqual(rc, 0)
         self.assertIn("No sampler is running.", so)
         stub = self.make_stub()
-        pid, _ = self.start("stat", "--interval", "1", "--match", stub.match)
+        pid, _ = self.start("stat", "--interval", STOP_INTERVAL, "--match", stub.match)
         self.wait_session("stat")
         rc, so, se = self.sample("status")
         self.assertEqual(rc, 0)
@@ -759,7 +970,7 @@ class TestArguments(SampleTestBase):
         self.assertTrue(isinstance(start["match"], str) and start["match"])
         span = (parse_t(start["deadline"]) - parse_t(start["t"])).total_seconds()
         self.assertAlmostEqual(span, 8 * 3600, delta=5)
-        self.sample("stop", "defaults")
+        self.end_run("defaults", pid)  # The next start is refused while this sampler lives.
         # The edges: 0.5 s and 12h are accepted.
         self.start("edges", "--interval", "0.5", "--for", "12h")
         rec = self.records("edges")[0]
@@ -770,7 +981,7 @@ class TestArguments(SampleTestBase):
 
     def test_default_match_takes_cli_and_desktop_app_sessions_only(self):
         # The default is read from a run's start line, since the script MUST NOT be imported.
-        self.start("dmatch", "--for", "5s")
+        self.start("dmatch")
         default = re.compile(self.records("dmatch")[0]["match"])
         self.sample("stop", "dmatch")
         sessions = [
@@ -798,11 +1009,12 @@ class TestArguments(SampleTestBase):
 
 class TestRecordFormat(SampleTestBase):
     def test_record_parses_and_matches_format(self):
+        # Plant: S-INTERVALHALF (the loop samples at half the interval).
         stub = self.make_stub()
-        self.start("fmt", "--interval", "1", "--for", "6s", "--match", stub.match)
-        self.wait_end("fmt", 20)
+        pid, _ = self.start("fmt", "--interval", "1", "--for", "1h", "--match", stub.match)
+        self.wait_session("fmt", lambda s: s["seq"] >= 8)
+        self.end_run("fmt", pid)
         recs = self.records("fmt", strict=True)
-        self.assertGreaterEqual(len(recs), 4)
         # Every raw line parses as JSON, and the last ends with a newline.
         with open(self.record_path("fmt")) as f:
             raw = f.read()
@@ -828,11 +1040,11 @@ class TestRecordFormat(SampleTestBase):
         self.assertTrue(start["sampler"].startswith("agentspace-sample "))
         self.assertRegex(start["deadline"], T_RE)
         span = (parse_t(start["deadline"]) - parse_t(start["t"])).total_seconds()
-        self.assertAlmostEqual(span, 6, delta=2)
+        self.assertAlmostEqual(span, 3600, delta=2)
 
         end = recs[-1]
         self.assertEqual(end["kind"], "end")
-        self.assertEqual(end["reason"], "deadline")
+        self.assertEqual(end["reason"], "stop-file")
         self.assertEqual(sum(1 for r in recs if r["kind"] == "start"), 1)
         self.assertEqual(sum(1 for r in recs if r["kind"] == "end"), 1)
 
@@ -840,8 +1052,7 @@ class TestRecordFormat(SampleTestBase):
         hosts = [r for r in body if r["kind"] == "host"]
         sessions = [r for r in body if r["kind"] == "session"]
         self.assertEqual(len(hosts) + len(sessions), len(body), "Unknown line kind")
-        self.assertGreaterEqual(len(hosts), 3)
-        self.assertLessEqual(len(hosts), 8)
+        self.assertGreaterEqual(len(hosts), 8)
         # Hosts count from 1 with no gaps, and each sample's host line comes first.
         self.assertEqual([h["seq"] for h in hosts], list(range(1, len(hosts) + 1)))
         self.assertEqual(end["samples"], len(hosts))
@@ -869,12 +1080,15 @@ class TestRecordFormat(SampleTestBase):
                 self.assertGreaterEqual(h["sampler_cpu_s"], prev["sampler_cpu_s"])
                 self.assertGreater(parse_t(h["t"]), parse_t(prev["t"]))
             prev = h
-        for a, b in zip(hosts, hosts[1:]):
-            g = (parse_t(b["t"]) - parse_t(a["t"])).total_seconds()
-            self.assertTrue(0.5 <= g <= 2.0, "Sample gap of %.2f s" % g)
+        # Load makes a sample late, and the gap after a late one short, so no gap says what the interval is.
+        # What holds on any host: a sample is never early. Sample k comes at least k - 1 intervals after the
+        # start, less 0.1 s for a step of the clock. InProcessLoop catches an interval that is too long.
+        times = [(parse_t(h["t"]) - parse_t(start["t"])).total_seconds() for h in hosts]
+        for k, at in enumerate(times):
+            self.assertGreaterEqual(at, k - 0.1, "Sample %d came %.2f s after the start" % (k + 1, at))
 
-        # The sampler's own cost is counted, and tiny at this interval.
-        self.assertLess(hosts[-1]["sampler_cpu_s"], 3.0)
+        # The sampler's own cost is counted, and tiny: 8 samples, however many more the case waited through.
+        self.assertLess(hosts[7]["sampler_cpu_s"], 3.0)
 
         # The stub root is the only session in every sample. The sampler's own
         # command line carries the match too, and MUST NOT be counted.
@@ -905,9 +1119,9 @@ class TestRecordFormat(SampleTestBase):
         self.start("gone", "--interval", "1", "--match", stub.match)
         self.wait_session("gone")
         os.killpg(stub.root.pid, signal.SIGKILL)
-        stub.root.wait(timeout=5)
+        stub.root.wait(timeout=HANG_S)
         seq = self.last_seq("gone")
-        wait_for(lambda: self.last_seq("gone") >= seq + 3, 15)
+        self.wait_samples_after("gone", 3)
         recs = self.records("gone")
         self.assertTrue([r for r in recs if r["kind"] == "host" and r["seq"] >= seq + 2])
         late = [r for r in recs if r["kind"] == "session" and r["seq"] >= seq + 2]
@@ -931,8 +1145,8 @@ class TestJournal(SampleTestBase):
         journal = self.open_journal()
         stub = self.make_stub()
         self.seam_env(**{SEAM_FAIL: str(k), SEAM_LOG: journal.path})
-        pid, _ = self.start(run, "--interval", "1", "--match", stub.match)
-        self.wait_gone(pid)
+        pid, _ = self.start(run, "--interval", FAIL_INTERVAL, "--match", stub.match)
+        self.wait_ended_before(run, pid, k)  # Write k is sample k - 1.
         return pid, journal
 
     def test_failed_write_is_said_in_the_journal(self):
@@ -1077,19 +1291,24 @@ class TestStartWait(SampleTestBase):
         self.assertEqual((rc, so), (1, ""), "start: err=%r" % se)
         self.assertEqual(
             se, "The sampler wrote no start line within 15 seconds; it was sent SIGTERM.\n")
+        # There is no bound above but the hang limit on the call: load alone can make a start long.
         self.assertGreaterEqual(waited, 15, "Start gave up after %.1f s" % waited)
-        self.assertLess(waited, 30, "Start waited %.1f s" % waited)
         self.assertIsNotNone(pid, "The sampler was not found running")
         self.assertFalse(os.path.exists(self.record_path("nostart")))
         # Give the held sampler its free space: it writes its start line, finds the SIGTERM it was
-        # sent, and ends its run with reason signal.
-        fd = os.open(fifo, os.O_WRONLY | os.O_NONBLOCK)
+        # sent, and ends its run with reason signal before its first sample. A plain file takes the
+        # FIFO's place first, so a sampler that was sent nothing goes on to a sample and is caught by it.
+        fd = self.open_for_reader(fifo)
         try:
-            os.write(fd, b"10737418240\n")
+            self.set_free(ROOM_BYTES, fifo)
+            os.write(fd, b"%d\n" % ROOM_BYTES)
         finally:
             os.close(fd)
-        end = self.wait_end("nostart", 20)
-        self.assertEqual(end["reason"], "signal")
+        self.assertTrue(wait_for(lambda: len(self.records("nostart")) >= 2, HANG_S),
+                        "The sampler wrote nothing after its start line within %s s" % HANG_S)
+        end = self.records("nostart")[1]
+        self.assertEqual((end["kind"], end.get("reason")), ("end", "signal"),
+                         "The sampler was not sent SIGTERM")
         self.wait_gone(pid)
 
 
@@ -1103,8 +1322,8 @@ class TestWriteFailure(SampleTestBase):
     def run_failing(self, run, k=3):
         stub = self.make_stub()
         self.seam_env(**{SEAM_FAIL: str(k)})
-        pid, _ = self.start(run, "--interval", "1", "--match", stub.match)
-        self.wait_gone(pid)
+        pid, _ = self.start(run, "--interval", FAIL_INTERVAL, "--match", stub.match)
+        self.wait_ended_before(run, pid, k)  # Write k is sample k - 1.
         return pid
 
     def test_failed_write_ends_with_a_write_failed_end_line(self):
@@ -1208,8 +1427,9 @@ class TestDiskFloor(SampleTestBase):
         stub = self.make_stub()
         self.seam_env(**{SEAM_FREE: self.free_file(FLOOR_BYTES)})
         pid, _ = self.start("atfloor", "--interval", "1", "--match", stub.match)
-        self.wait_session("atfloor", lambda s: s["seq"] >= 4, timeout=20)
+        wait_for(lambda: self.last_seq("atfloor") >= 4 or self.gone(pid), HANG_S)
         self.assertFalse(self.gone(pid), "The sampler ended at exactly the floor")
+        self.assertGreaterEqual(self.last_seq("atfloor"), 4)
         self.assertEqual([r for r in self.records("atfloor") if r["kind"] == "end"], [])
 
     def test_an_unreadable_free_reading_is_not_under_the_floor(self):
@@ -1220,8 +1440,9 @@ class TestDiskFloor(SampleTestBase):
             f.write("not a number")
         self.seam_env(**{SEAM_FREE: path})
         pid, _ = self.start("unknown", "--interval", "1", "--match", stub.match)
-        self.wait_session("unknown", lambda s: s["seq"] >= 3, timeout=20)
+        wait_for(lambda: self.last_seq("unknown") >= 3 or self.gone(pid), HANG_S)
         self.assertFalse(self.gone(pid), "The sampler ended on a reading it could not read")
+        self.assertGreaterEqual(self.last_seq("unknown"), 3)
         self.assertEqual([r for r in self.records("unknown") if r["kind"] == "end"], [])
 
     def test_stop_after_a_floor_end_says_the_record_is_partial(self):
@@ -1239,8 +1460,9 @@ class TestDiskFloor(SampleTestBase):
     def test_stop_after_a_clean_end_says_nothing_of_a_partial_record(self):
         # Plant: S-STOPNOTEALWAYS (the partial-record line printed after every end).
         stub = self.make_stub()
-        self.start("cleanstop", "--interval", "1", "--for", "3s", "--match", stub.match)
-        self.wait_end("cleanstop", 15)
+        pid, _ = self.start("cleanstop", "--interval", "1", "--for", "3s", "--match", stub.match)
+        self.wait_end("cleanstop")
+        self.wait_gone(pid)
         rc, so, se = self.sample("stop", "cleanstop")
         self.assertEqual((rc, se), (0, ""))
         self.assertEqual(len(so.splitlines()), 1, "Stop printed %d lines" % len(so.splitlines()))
@@ -1254,35 +1476,35 @@ class TestSeamsAndNewMembers(SampleTestBase):
         # Plant: S-SEAMMUTE (test_seams never written).
         stub = self.make_stub()
         journal = self.open_journal()
-        self.seam_env(**{SEAM_FREE: self.free_file(10 * 1024 ** 3), SEAM_LOG: journal.path})
-        self.start("seamed", "--interval", "1", "--for", "3s", "--match", stub.match)
+        self.seam_env(**{SEAM_FREE: self.free_file(ROOM_BYTES), SEAM_LOG: journal.path})
+        self.start("seamed", "--interval", "1", "--match", stub.match)
         self.wait_session("seamed")
         start = self.records("seamed")[0]
         self.assertEqual(start["kind"], "start")
-        self.assertEqual(start["test_seams"], sorted([SEAM_FREE, SEAM_LOG]))
+        self.assertEqual(start.get("test_seams"), sorted([SEAM_FREE, SEAM_LOG]))
 
     def test_record_without_seams_names_none(self):
         # Plant: S-SEAMALWAYS (test_seams written, empty, when no seam is set).
         stub = self.make_stub()
-        self.start("unseamed", "--interval", "1", "--for", "3s", "--match", stub.match)
+        self.start("unseamed", "--interval", "1", "--match", stub.match)
         self.wait_session("unseamed")
         self.assertNotIn("test_seams", self.records("unseamed")[0])
 
     def test_host_line_carries_the_free_bytes(self):
         # Plant: S-FREEFIELD (disk_free_bytes not taken from the reading the floor check uses).
         stub = self.make_stub()
-        self.seam_env(**{SEAM_FREE: self.free_file(10737418240)})
-        self.start("freefield", "--interval", "1", "--for", "4s", "--match", stub.match)
-        self.wait_end("freefield", 20)
+        self.seam_env(**{SEAM_FREE: self.free_file(ROOM_BYTES)})
+        self.start("freefield", "--interval", "1", "--match", stub.match)
+        self.wait_session("freefield", lambda s: s["seq"] >= 3)
         hosts = [r for r in self.records("freefield") if r["kind"] == "host"]
         self.assertGreaterEqual(len(hosts), 2)
-        self.assertEqual([h["disk_free_bytes"] for h in hosts], [10737418240] * len(hosts))
+        self.assertEqual([h["disk_free_bytes"] for h in hosts], [ROOM_BYTES] * len(hosts))
 
     def test_host_line_free_bytes_without_a_seam_is_a_real_reading(self):
         # Plant: S-FREENULL (disk_free_bytes null on every host line).
         stub = self.make_stub()
-        self.start("freereal", "--interval", "1", "--for", "3s", "--match", stub.match)
-        self.wait_end("freereal", 20)
+        self.start("freereal", "--interval", "1", "--match", stub.match)
+        self.wait_session("freereal", lambda s: s["seq"] >= 2)
         hosts = [r for r in self.records("freereal") if r["kind"] == "host"]
         self.assertGreaterEqual(len(hosts), 2)
         total = os.statvfs(self.home).f_blocks * os.statvfs(self.home).f_frsize
@@ -1340,38 +1562,54 @@ class ScenarioBase(unittest.TestCase):
     @classmethod
     def start_with_stub(cls, h, run):
         stub = h.make_stub()
+        h.seam_env(**{SEAM_FREE: h.free_file(ROOM_BYTES)})  # For held_between_samples.
         h.start(run, "--interval", "1", "--match", stub.match)
         return stub, h.wait_session(run)
+
+    @classmethod
+    def play_fast_orphan(cls, h, stub, new_session, env=None):
+        """Plays a burning orphan from its launch to its end, over a running sampler. The shell that
+        launches it ends while the sampler is held, so no sample can see the orphan as a descendant.
+        Samples fall while it burns, while it holds and after it has ended, so the last one holds all
+        the CPU it used."""
+        run = cls.run_name
+        with h.held_between_samples(run) as cls.seq_before:
+            burner = h.launch_burner(stub, "o", "plain", "exit 0", new_session, env)
+            h.wait_orphaned(burner)
+        h.wait_sample_after_cpu(run, burner, BURN_S)
+        cls.used = burner.hold()
+        h.wait_fresh_session(run)
+        burner.end()
+        h.wait_reaped(burner.pid())
+        cls.seq_ended = h.last_seq(run) + 1  # The last sample whose scan can have begun before its end.
+        h.wait_samples_after(run, 3)
 
     def rise(self, line):
         return line["tools"]["cpu_s"] - self.base["tools"]["cpu_s"]
 
 
 class LineageScenario(ScenarioBase):
-    """The stub root leads its session. A shell it runs ends at once, leaving a burning orphan of
-    8 s of CPU, in the root's session, with no CLAUDE_PID, that no sample saw as a descendant."""
+    """The stub root leads its session. A shell it runs ends at once, leaving a burning orphan in the
+    root's session, with no CLAUDE_PID, that no sample saw as a descendant."""
 
     run_name = "lineage"
 
     @classmethod
     def play(cls, h):
         stub, cls.base = cls.start_with_stub(h, cls.run_name)
-        pidfile, done = h.launch_orphan(stub, "o", "plain", 8, "exit 0", False)
-        h.orphan_pid(pidfile)
-        h.wait_done(cls.run_name, done)
+        cls.play_fast_orphan(h, stub, False)
         cls.lines = h.sessions(cls.run_name)
 
     def test_fast_orphan_of_a_session_leader_stub_is_counted(self):
         # Plant: S-LINEAGEOFF (tier C, the session lineage, removed).
-        rise = self.rise(self.lines[-1])
-        self.assertAlmostEqual(rise, 8.0, delta=1.5, msg="tools.cpu_s rose by %.2f s" % rise)
+        self.h.assert_cpu_counted(self.rise(self.lines[-1]), self.used, self.used)
 
 
 class ClaudePidScenario(ScenarioBase):
-    """A shell that leads a new session runs at once, leaving a burning orphan of 8 s of CPU whose
-    session leader is gone and whose environment holds CLAUDE_PID, the stub root's PID, and a canary
-    variable. The sampler runs on until 3 samples after the burn ends, and its journal socket is
-    bound, so every place a byte of the orphan's environment could go is read."""
+    """A shell that leads a new session ends at once, leaving a burning orphan whose session leader is
+    gone and whose environment holds CLAUDE_PID, the stub root's PID, and a canary variable. The
+    sampler runs on until 3 samples after the orphan has ended, and its journal socket is bound, so
+    every place a byte of the orphan's environment could go is read."""
 
     run_name = "claudepid"
     canary_name = "AGENTSPACE_TEST_CANARY"
@@ -1379,20 +1617,21 @@ class ClaudePidScenario(ScenarioBase):
     @classmethod
     def play(cls, h):
         journal = h.open_journal()
-        h.seam_env(**{SEAM_LOG: journal.path})
+        h.seam_env(**{SEAM_LOG: journal.path, SEAM_FREE: h.free_file(ROOM_BYTES)})
         stub = h.make_stub()
         h.runs.append(cls.run_name)
         rc, start_out, start_err = h.sample("start", cls.run_name, "--interval", "1",
                                             "--match", stub.match)
         h.assertEqual(rc, 0, "start: rc=%s" % rc)
-        h.pids.append(h.pid_from(start_out, cls.run_name))
+        pid = h.pid_from(start_out, cls.run_name)
+        h.pids.append(pid)
         cls.base = h.wait_session(cls.run_name)
         canary = uuid.uuid4().hex
         env = {"CLAUDE_PID": str(stub.root.pid), cls.canary_name: canary}
-        pidfile, done = h.launch_orphan(stub, "o", "plain", 8, "exit 0", True, env)
-        h.orphan_pid(pidfile)
-        h.wait_done(cls.run_name, done)
+        cls.play_fast_orphan(h, stub, True, env)
+        h.wait_session(cls.run_name, lambda s: s["seq"] >= 10)
         rc, stop_out, stop_err = h.sample("stop", cls.run_name)
+        h.wait_gone(pid)  # Stop gives up after 3 intervals, and the files below MUST be the last ones.
         cls.lines = h.sessions(cls.run_name)
         cls.counted = any(s["tools"].get("orphan_procs", 0) >= 1 for s in cls.lines)
 
@@ -1415,23 +1654,30 @@ class ClaudePidScenario(ScenarioBase):
 
     def test_fast_orphan_carrying_claude_pid_is_counted(self):
         # Plant: S-CLAUDEPIDOFF (tier D, the CLAUDE_PID match, removed).
-        rise = self.rise(self.lines[-1])
-        self.assertAlmostEqual(rise, 8.0, delta=1.5, msg="tools.cpu_s rose by %.2f s" % rise)
+        self.h.assert_cpu_counted(self.rise(self.lines[-1]), self.used, self.used)
 
     def test_tools_cpu_never_drops_when_an_orphan_ends(self):
         # Plant: S-DEPARTEDOFF (no departed sum: an ended orphan's CPU leaves tools.cpu_s).
         values = [s["tools"]["cpu_s"] for s in self.lines]
         self.assertGreaterEqual(len(values), 10)
+        seqs = [s["seq"] for s in self.lines]
+        self.assertLessEqual(seqs[0], self.seq_before, "No sample came before the orphan")
+        self.assertGreater(seqs[-1], self.seq_ended, "No sample came after the orphan had ended")
         drops = [i for i, (a, b) in enumerate(zip(values, values[1:])) if b < a]
         self.assertEqual(drops, [], "tools.cpu_s fell after sample lines %r" % (drops,))
 
     def test_ended_orphans_cpu_is_kept_in_departed(self):
         # Plant: S-DEPARTEDOFF (as above).
-        self.assertGreaterEqual(self.lines[-1]["tools"]["departed_cpu_s"], 6.5)
+        departed = self.lines[-1]["tools"]["departed_cpu_s"]
+        self.assertGreaterEqual(departed, self.used - CPU_UNDER_S,
+                                "The ended orphan had used %.2f s of CPU" % self.used)
+        self.assertLessEqual(departed, self.used + CPU_OVER_S,
+                             "The ended orphan had used only %.2f s of CPU" % self.used)
 
     def test_session_lines_carry_the_departed_and_orphan_members(self):
         # Plant: S-NOMEMBERS (departed_cpu_s and orphan_procs left off the session line).
         for s in self.lines:
+            self.assertEqual({"departed_cpu_s", "orphan_procs"} - set(s["tools"]), set())
             self.assertIsInstance(s["tools"]["departed_cpu_s"], (int, float))
             self.assertIsInstance(s["tools"]["orphan_procs"], int)
 
@@ -1445,61 +1691,66 @@ class ClaudePidScenario(ScenarioBase):
 
 
 class SeenOrphanScenario(ScenarioBase):
-    """A shell runs a burning orphan of 8 s of CPU that leads its own session, with no CLAUDE_PID,
-    and sleeps 3 s before it ends, so samples see the orphan as a descendant first."""
+    """A shell runs a burning orphan that leads its own session, with no CLAUDE_PID, and ends only once a
+    sample has seen the orphan as a descendant."""
 
     run_name = "seen"
 
     @classmethod
     def play(cls, h):
         stub, cls.base = cls.start_with_stub(h, cls.run_name)
-        pidfile, done = h.launch_orphan(stub, "o", "setsid", 8, "sleep 3; exit 0", False)
-        h.orphan_pid(pidfile)
-
-        def look():
-            for s in h.sessions(cls.run_name):
-                if s["tools"].get("orphan_procs") == 1:
-                    return s
-            return None
-        cls.found = wait_for(look, 25)
+        tail, release = h.wait_tail("o")
+        burner = h.launch_burner(stub, "o", "setsid", tail, False)
+        cls.first = h.wait_fresh_session(cls.run_name)
+        h.release_tail(release)
+        h.wait_orphaned(burner)
+        cls.line = h.wait_fresh_session(cls.run_name)
+        cls.alive = not h.gone(burner.pid())
 
     def test_seen_orphan_is_counted_after_reparenting(self):
         # Plant: S-STICKYOFF (the live tree alone: attributed processes forgotten at each sample,
         # and tier C off).
-        self.assertIsNotNone(self.found, "No sample counted the orphan after its shell ended")
+        # The launching process, its shell and the orphan.
+        self.assertEqual(self.first["tools"]["procs"], 3)
+        self.assertEqual(self.first["tools"]["orphan_procs"], 0)
+        self.assertTrue(self.alive, "The orphan ended before the sample was read")
+        self.assertEqual(self.line["tools"]["orphan_procs"], 1,
+                         "The orphan was not counted after its shell ended")
 
 
 class OrphansChildScenario(ScenarioBase):
-    """As the seen orphan, but it burns nothing itself: after its shell ends it starts a child of 8 s
-    of CPU in a session of that child's own. Only the child's parent links it to the session."""
+    """As the seen orphan, but it burns nothing itself: after its shell ends it starts a burning child in
+    a session of that child's own. Only the child's parent links it to the session."""
 
     run_name = "orphanchild"
 
     @classmethod
     def play(cls, h):
-        stub, cls.base = cls.start_with_stub(h, cls.run_name)
-        pidfile, done = h.launch_orphan(stub, "o", "setsid,fork", 8, "sleep 3; exit 0", False)
-        h.orphan_pid(pidfile)
-        h.orphan_pid(pidfile + ".child", 30)
-        child_started = datetime.now().astimezone()
-        cls.mid = h.wait_session(
-            cls.run_name, lambda s: (parse_t(s["t"]) - child_started).total_seconds() >= 5, timeout=30)
-        cls.child_alive = not os.path.exists(done + ".child")
+        stub, _ = cls.start_with_stub(h, cls.run_name)
+        tail, release = h.wait_tail("o")
+        burner = h.launch_burner(stub, "o", "setsid,fork", tail, False)
+        # The base is a sample that has seen the orphan, so what launching it cost is in it.
+        cls.base = h.wait_fresh_session(cls.run_name)
+        h.release_tail(release)
+        child = h.burner_started(burner.child())
+        cls.mid, cls.low, cls.high = h.wait_sample_after_cpu(cls.run_name, child, BURN_S)
+        cls.child_alive = not h.gone(child.pid())
 
     def test_orphans_child_is_counted(self):
         # Plant: S-STICKYOFF (the live tree alone: attributed processes forgotten at each sample,
         # and tier C off).
         # Plant: S-STICKYDESC (attributed processes kept, but not their descendants).
         self.assertTrue(self.child_alive, "The burning child ended before the sample")
-        rise = self.rise(self.mid)
-        self.assertGreaterEqual(rise, 3.5, "tools.cpu_s rose by only %.2f s mid-burn" % rise)
+        self.h.assert_cpu_counted(self.rise(self.mid), self.low, self.high)
 
 
 class NoLineageScenario(ScenarioBase):
-    """A shell that leads a new session runs at once, leaving a burning orphan of 8 s of CPU with no
-    CLAUDE_PID, no attributed ancestor and no attributed session. Its environment holds a decoy
-    variable whose name only ends in CLAUDE_PID, set to the stub root's PID. The sampler reads 4
-    samples while the orphan burns."""
+    """A shell that leads a new session ends at once, leaving a burning orphan with no CLAUDE_PID, no
+    attributed ancestor and no attributed session. Its environment holds a decoy variable whose name
+    only ends in CLAUDE_PID, set to the stub root's PID. The sampler is held until the shell and the
+    process that ran it are gone: either is the session's own while it lives, and a sample of the
+    orphan beneath them would make it the session's for good. The sampler then reads 4 samples while
+    the orphan burns."""
 
     run_name = "nolineage"
 
@@ -1507,18 +1758,18 @@ class NoLineageScenario(ScenarioBase):
     def play(cls, h):
         stub, cls.base = cls.start_with_stub(h, cls.run_name)
         decoy = {"NOT_CLAUDE_PID": str(stub.root.pid)}
-        pidfile, done = h.launch_orphan(stub, "o", "plain", 8, "exit 0", True, decoy)
-        pid = h.orphan_pid(pidfile)
-        seq = h.last_seq(cls.run_name)
-        h.wait_samples_after(cls.run_name, 4)
-        cls.alive = not h.gone(pid) and not os.path.exists(done)
+        with h.held_between_samples(cls.run_name) as seq:
+            burner = h.launch_burner(stub, "o", "plain", "exit 0", True, decoy)
+            h.wait_orphaned(burner)
+        h.wait_session(cls.run_name, lambda s: s["seq"] >= seq + 4)
+        cls.alive = not h.gone(burner.pid())
         cls.lines = [s for s in h.sessions(cls.run_name) if s["seq"] > seq]
 
     def test_fast_orphan_without_lineage_is_not_counted(self):
         # Plant: S-OVERCLAIM (every unattributed process that started after a session is claimed).
         # Plant: S-ENVSUBSTR (the decoy variable read as CLAUDE_PID).
         self.assertTrue(self.alive, "The orphan ended before the samples were read")
-        self.assertGreaterEqual(len(self.lines), 3)
+        self.assertGreaterEqual(len(self.lines), 4)
         self.assertEqual([s["tools"]["orphan_procs"] for s in self.lines], [0] * len(self.lines))
 
     def test_a_variable_that_only_ends_in_claude_pid_names_no_session(self):
@@ -1529,24 +1780,28 @@ class NoLineageScenario(ScenarioBase):
 
 
 class ReapedChildScenario(ScenarioBase):
-    """A child of 4 s of CPU of the stub root, which reaps it, so its CPU moves into the root's
-    cutime and cstime."""
+    """A burning child of the stub root, which reaps it, so its CPU moves into the root's cutime and
+    cstime. Samples fall while it burns, while it holds and after it is reaped."""
 
     run_name = "reaped"
 
     @classmethod
     def play(cls, h):
         stub, cls.base = cls.start_with_stub(h, cls.run_name)
-        marker = stub.spawn(BURN_CODE, "4")
-        h.assertTrue(wait_for(lambda: os.path.exists(marker), 40), "The child never finished")
+        burner = h.spawn_burner(stub, "r")
+        h.wait_sample_after_cpu(cls.run_name, burner, BURN_S)
+        cls.used = burner.hold()
+        h.wait_fresh_session(cls.run_name)
+        burner.end()
+        h.wait_reaped(burner.pid())
         h.wait_samples_after(cls.run_name, 3)
+        h.wait_session(cls.run_name, lambda s: s["seq"] >= 8)
         cls.lines = h.sessions(cls.run_name)
 
     def test_reaped_childs_cpu_is_counted_once(self):
         # Plant: S-DOUBLE (an ended process's CPU added to the departed sum with no credit against
         # its parent's reaped CPU), and the existing test_cpu_burn_counts_in_tools_not_self.
-        rise = self.rise(self.lines[-1])
-        self.assertAlmostEqual(rise, 4.0, delta=1.0, msg="tools.cpu_s rose by %.2f s" % rise)
+        self.h.assert_cpu_counted(self.rise(self.lines[-1]), self.used, self.used)
 
     def test_reaped_child_leaves_nothing_in_departed(self):
         # Plant: S-DOUBLE (as above: the matched amount left in the departed sum, so a child
@@ -1564,14 +1819,61 @@ class ReapedChildScenario(ScenarioBase):
         self.assertEqual(drops, [], "tools.cpu_s fell after sample lines %r" % (drops,))
 
 
-def load_sampler_module():
+def load_sampler_module(path=SCRIPT):
     """Loads the script as a module of its own, under a name that is not __main__, so main never
-    runs. Each call returns a fresh module, so a stand-in set on one never reaches another."""
-    loader = importlib.machinery.SourceFileLoader("agentspace_sample_in_process", SCRIPT)
+    runs. Each call returns a fresh module, so a stand-in set on one never reaches another. It MUST
+    write nothing beside the script: SourceFileLoader would put bytecode in a __pycache__ there (M10)."""
+    loader = importlib.machinery.SourceFileLoader("agentspace_sample_in_process", path)
     spec = importlib.util.spec_from_loader(loader.name, loader)
     module = importlib.util.module_from_spec(spec)
-    loader.exec_module(module)
+    with mock.patch.object(sys, "dont_write_bytecode", True):
+        loader.exec_module(module)
     return module
+
+
+class InProcessLoad(unittest.TestCase):
+    """Loading the sampler in process writes nothing beside it (D177 M10)."""
+
+    def test_loading_the_sampler_writes_nothing_beside_it(self):
+        # Plant: S-BYTECODE (this file's loader with bytecode caching left on).
+        folder = tempfile.mkdtemp(prefix="asample-load-")
+        self.addCleanup(shutil.rmtree, folder, ignore_errors=True)
+        script = os.path.join(folder, "agentspace-sample")
+        shutil.copyfile(SCRIPT, script)
+        # The caller's own settings, python3 -B among them, MUST NOT hide what the loader writes.
+        with mock.patch.object(sys, "dont_write_bytecode", False), \
+                mock.patch.object(sys, "pycache_prefix", None):
+            module = load_sampler_module(script)
+        self.assertEqual(module.SCRIPT_PATH, os.path.abspath(script))
+        self.assertEqual(sorted(os.listdir(folder)), ["agentspace-sample"])
+
+
+class InProcessLoop(unittest.TestCase):
+    """Sampler.loop on a clock of the test's own, which only the loop's sleeps move. So when a sample falls
+    due is exact, and no host is too slow for it (D177 M9)."""
+
+    def test_the_loop_samples_at_the_interval_until_the_deadline(self):
+        # Plant: S-INTERVAL2 (the loop samples at twice the interval).
+        # Plant: S-INTERVALHALF (the loop samples at half the interval).
+        # Plant: S-DEADLINEOFF (the loop's deadline check removed).
+        module = load_sampler_module()
+        sampler = module.Sampler({
+            "run": "inloop", "interval_s": 1, "for_s": 6, "match": "claude",
+            "folder": "/nonexistent-in-process", "starter_pid": 0, "starter_ticks": 0,
+        })
+        now, taken = [1000.0], []
+
+        def sleep(seconds):
+            now[0] += seconds
+            self.assertLess(now[0], 1060, "The loop ran on past its deadline")
+
+        clock = mock.Mock(spec=["monotonic", "sleep"])
+        clock.monotonic = lambda: now[0]
+        clock.sleep = sleep
+        sampler.sample = lambda seq, free: taken.append((seq, now[0] - 1000))
+        with mock.patch.object(module, "time", clock):
+            self.assertEqual(sampler.loop(1000.0, 1006.0), "deadline")
+        self.assertEqual(taken, [(1, 0), (2, 1), (3, 2), (4, 3), (5, 4), (6, 5)])
 
 
 def stat(ppid, start, sid, utime=0, stime=0, cutime=0, cstime=0, state=b"S"):
