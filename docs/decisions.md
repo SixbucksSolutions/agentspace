@@ -9305,6 +9305,20 @@ Progress.
   no longer counts it. L4's measured turn still gives the share of CPU that no session accounts for; a
   share worth finding is a new card.
 
+### D179. The card found in v1.09-T01 is folded into v1.09
+
+**Decided 2026-12-17 by the architect, at v1.09-T01's close, under AGENTS.md, "The board" (a card found
+during a turn is folded into the release epic it fits when that turn closes).** RFC 2119 keywords; the
+capitals are load-bearing.
+
+- **#0485** (`agentspace-sample start` says the sampler did not start when it started and then failed at
+  once) **is folded into v1.09's epic, #0334, whole, and archived.** It is the sampler's, as the epic is.
+- **It is not laid out, so it keeps #0334 open** until Terry lays it out or moves it. The architect
+  recommends it as a third story of T02: it is small, and it changes `box/system/agentspace-sample` and
+  its tests, which neither of T02's two stories does.
+- **It does not hold T02's measurement** (D178 L4). It needs a sampler that fails within moments of its
+  start line, and the architect watches the sampler from its start.
+
 ## Keys
 
 ### D17. The CA key lives on the laptop, owner-only and without a passphrase

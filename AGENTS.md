@@ -297,6 +297,12 @@ lease API: projects ask for compute and get a way to SSH in, without knowing wha
   "drop it", 8:48am Eastern that day; Q31), so it no longer keeps #0334 open. **The architect who runs v1.09 reads
   [docs/handoff-v1.09.md](docs/handoff-v1.09.md) first, then D177 and D178**; where the handoff and those
   differ, they are right.
+- **v1.09-T01 ran 8:52am to 10:45am Eastern, 2026-12-17,** three dev leads on agentspace's EC2 host and one
+  Windows runner. It merged #0482 (0b16958), #0481 (f4e91c9) and #0480 (1b18718), the sampler now
+  `agentspace-sample 3`. Its rulings are in D177, and its run record is
+  [docs/runs/v1.09-t01.md](docs/runs/v1.09-t01.md). Its found card, #0485, is folded into v1.09 (#0334) and
+  not laid out (D179). **T02 starts only when Terry says so**, and only once the programs are installed and
+  the host answers `agentspace-sample 3` (D178 L7).
 - **Where v1.0 got to before its layout:** D105 to D121 in [docs/decisions.md](docs/decisions.md), from
   2026-11-28. The real project is ItineraryWatch, on `linux/arm64` (D105, D106, D109, D110). Every
   host moved to us-east-2, and the four us-west-2 hosts were torn down (D107). v1.0-T00 ran ahead of
@@ -810,6 +816,13 @@ helper, `vctip.exe`, which writes a WinINet cache there. The lease CLI's isolati
 moved home created that way, and nothing of agentspace's. It now builds with the real environment
 and runs each test executable under the moved home (#0210). A test that moves the home also keeps
 `TMP` and `TEMP` set, since with them absent the temp folder falls back to `USERPROFILE`.
+
+**A stand-in that runs under the name `claude` MUST name its interpreter by its full path, and MUST NOT
+start a child through `sys.executable`** (found in v1.09-T01, 2026-12-17). Python takes `sys.executable`
+from the name it was started under, so in a stub started as `claude` it was the installed Claude CLI. The
+stub's child then ran `claude -c`, which continued its dev lead's own conversation as a second agent for
+29 seconds. That copy told the architect that the story was blocked; it changed no file. A check that uses
+such a stub MUST show that its interpreter is python3 before it runs, and that no stub is left after it.
 
 **A test MUST NOT print, log or format the values of an environment it captured** (found in
 v0.06-T01, 2026-11-19). E0.06-T01-S04's harness recorded the whole environment a fake ssh saw and
