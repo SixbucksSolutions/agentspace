@@ -9191,6 +9191,19 @@ change a ruling, through the architect.
       left short, and it never falls.
     - The session's own `cutime` and `cstime` stay in `tools.cpu_s` after its end, as before it; only its
       `utime` and `stime` stay out. A held process that is a zombie does not keep the line.
+  - **Changed on E1.09-T01-S01's build and review (architect, 2026-12-17):**
+    - What such a `claude` used after its last sample, at most one interval's, MAY stay in the ended
+      session's sum when a process that session holds reaps it. No line of the nested session holds it, so
+      nothing is counted twice. The review asked for it to be kept out; that would also leave out other work
+      of the reaper's that no sample saw.
+    - **A process that ends passes what it still owed the sum to its nearest live counted ancestor.** On
+      `main` that debt was lost with the process, and its child was counted twice. A debt too old for the
+      process itself to have matched MUST NOT be passed on, since the sum would then lose work.
+    - **CPU can still be counted twice in four rare cases, all upward, and this is accepted.** Played over
+      20,000 random process trees, `main`'s sampler with the debt's fix alone does so in 8 and the story's in
+      24, since an ended session's work is now counted. [footprint.md](footprint.md) names the four.
+    - A session that stopped matching, held nothing alive and matches again was forgotten in between, so its
+      departed sum starts again at 0.
 - **M4, the host line carries swap** (#0304): `swap_total_kib` and `swap_used_kib`, `SwapTotal` and
   `SwapTotal` less `SwapFree` from the same read of `/proc/meminfo` as the memory. A host with no swap
   writes 0 and 0. Both members are left out when either line is missing. A fourth test seam,
