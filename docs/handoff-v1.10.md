@@ -41,8 +41,11 @@ where this file does not replace it.
   him. v1.10 (#0335) is next, and v1.11 (#0336) follows.
 - **Backlog holds no loose card**, and v1.09's turns left none.
 - **The next free numbers, 2026-12-17:** decision D181, question Q32, card #0487. Check each before using it.
-- **The host:** agentspace's `linux/arm64` host, `m` (4 vCPUs, 15 GiB), its 48 GB disk 28% used, under a
-  resident lease that ends at 7:48am Eastern, 2026-12-18.
+- **The host:** agentspace's `linux/arm64` host, `m` (4 vCPUs, 15 GiB), its 48 GB disk 28% used.
+- **v1.10's lease is made** (the keeper, on Terry's word): a resident lease, size `m`, that ends at 4:27pm Eastern,
+  2026-12-18. The resident lease before it runs out by itself at 7:48am that day, which changes nothing.
+  **An hour with no proof of life releases both and stops the host** (D153 F10), so after a long silence ask the
+  keeper for a new one. T01's plan lease is asked for only once there is a plan and Terry says to start.
 
 ## The scope ahead: v1.10
 
