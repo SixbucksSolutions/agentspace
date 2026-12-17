@@ -324,6 +324,18 @@ lease API: projects ask for compute and get a way to SSH in, without knowing wha
   all installed, and its milestones are ended, so `milestones.json` holds none. v1.10 (#0335) is next in
   order; it and the releases after it MUST NOT be laid out until Terry says so. **The architect who lays out
   v1.10 reads [docs/handoff-v1.10.md](docs/handoff-v1.10.md) first**; it stands alone.
+- **v1.10 (#0335) is laid out on Terry's word** (2026-12-17: "This is my word to lay out v1.10 (#0335)"),
+  its design D181, approved card by card, and its layout D182. #0032's design was approved at 4:57pm Eastern
+  ("whatever you recommend"), #0010 moved whole to v1.13 (#0338) at 5:26pm ("Move to v1.13"), and #0009's
+  design was approved at 5:28pm ("Approve #0009"): a GitHub token per project, pushed to its Linux hosts, and
+  no hand sign-in for Claude Code or Codex. Five stories, #0487 to #0491, in Ready For Work, as one turn,
+  T01, on agentspace's EC2 host, a dev lead each, cap 6 hours; its plan is
+  [docs/plans/v1.10.json](docs/plans/v1.10.json). **No install of v1.10's programs MAY come before the
+  keeper's live check on a throwaway `linux/amd64` host** (D182 L5), since every Linux host takes
+  `box/system` at its next full run. The turn starts only when Terry says so, and the `v1.10` milestone
+  waits on his approval putting #0335 In Progress. **The architect who runs v1.10 reads
+  [docs/handoff-v1.10.md](docs/handoff-v1.10.md) first, then D181 and D182**; where they differ, D181 and
+  D182 are right.
 - **Where v1.0 got to before its layout:** D105 to D121 in [docs/decisions.md](docs/decisions.md), from
   2026-11-28. The real project is ItineraryWatch, on `linux/arm64` (D105, D106, D109, D110). Every
   host moved to us-east-2, and the four us-west-2 hosts were torn down (D107). v1.0-T00 ran ahead of

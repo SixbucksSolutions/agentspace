@@ -47,7 +47,7 @@ line's text after `Status:`, without its full stop.
 - [D7. SSH access through short-lived certificates from an agentspace CA](#d7-ssh-access-through-short-lived-certificates-from-an-agentspace-ca): Decided
 - [D8. The MVP control plane is a CLI on the laptop](#d8-the-mvp-control-plane-is-a-cli-on-the-laptop): MVP only; replaced by card #0011
 - [D9. Reachability belongs to the driver](#d9-reachability-belongs-to-the-driver): Decided
-- [D10. Releasing a lease does not revoke its certificate](#d10-releasing-a-lease-does-not-revoke-its-certificate): MVP only; replaced by card #0010
+- [D10. Releasing a lease does not revoke its certificate](#d10-releasing-a-lease-does-not-revoke-its-certificate): MVP only; replaced by card #0010, which D181 moved to v1.13 (#0338)
 - [D11. Today's idle stop stays](#d11-todays-idle-stop-stays): MVP only; replaced by v0.08 (#0048), as D56 and D57 design
 - [D12. Board access is unchanged](#d12-board-access-is-unchanged): MVP only; replaced by card #0008, and its hand-run holder by D30
 - [D13. arm64 is the default platform](#d13-arm64-is-the-default-platform): Decided
@@ -1062,7 +1062,7 @@ alias, the desktop app included. The evidence is in
 
 ### D10. Releasing a lease does not revoke its certificate
 
-**Status: MVP only; replaced by card #0010.**
+**Status: MVP only; replaced by card #0010, which D181 moved to v1.13 (#0338); until it lands, D181 R3 keeps this as it is.**
 
 **MVP only.** Release deletes the lease's key on the laptop, and the certificate stays valid until
 it expires. TTLs are short, so the exposure is bounded. **Replaced by card #0010**, which pushes a
@@ -9415,6 +9415,168 @@ architect lease as we're going to work T03 next". RFC 2119 keywords; the capital
 - **Its install is the keeper's**, as D178 L7 says: the laptop, then `sync` to agentspace's host.
 - **With it merged nothing folded in #0334 is left**, so the epic can go to Ready For Review.
 
+### D181. v1.10's design: the CA's trust on a host, revocation moved to v1.13, and a GitHub token per project
+
+**Designed 2026-12-17 by the architect, on Terry's word to lay out v1.10 (#0335)** ("This is my word to
+lay out v1.10 (#0335): you may now design it and create its stories"), each card's design brought to him
+one question at a time: **#0032** approved at 4:57pm Eastern ("whatever you recommend", the throwaway host
+included), **#0010** moved to v1.13 at 5:26pm ("Move to v1.13"), and **#0009** approved at 5:28pm
+("Approve #0009"). RFC 2119 keywords; the capitals are load-bearing. Each claim was read against the code
+at 10d804e, and what was run says so; nothing of a host's own was changed. A dev lead's premise check MAY
+still change a ruling, through the architect.
+
+**What the reading and the runs found**
+- **#0032's sshd claims were run, not only read**, against a throwaway sshd on this host's loopback, with
+  throwaway keys and its own config, at OpenSSH 10.2p1:
+  - **A second key line in the CA file is a second trusted CA**: a certificate of the second CA logged in.
+  - **A CA file with CRLF line endings is accepted**, and **a CA file that is no key at all passes `sshd -t`**
+    and simply trusts nothing, so `install.sh`'s `[ ! -s ... ]` is the only check today.
+  - **`AllowUsers ubuntu` keeps both a certificate and a plain key working**, and `AllowUsers` naming another
+    user refuses both: a wrong value locks out every login, Terry's own key included.
+  - **A `RevokedKeys` file that is missing, or that is not a KRL, refuses every public key**, certificates and
+    plain keys alike; an empty KRL refuses nothing; a KRL of `id: <key id>`, made with the CA's *public* key
+    (`ssh-keygen -k -s <ca.pub>`), refuses that key ID's certificates and no other.
+- **`ubuntu`'s one `authorized_keys` key is Terry's laptop's own** (`SshPublicKey`, from
+  `%USERPROFILE%\.ssh\id_ed25519.pub`, installed by the first boot; operator.md, The stack). It is D17's way
+  back in after a CA replacement.
+- **EC2 Instance Connect** is the package `ec2-instance-connect`, which nothing installed on this host depends
+  on. Its drop-in is `/lib/systemd/system/ssh.service.d/ec2-instance-connect.conf`, and its `postrm` restarts
+  `ssh.service` on purge. `ssh.service` has `KillMode=process`, so open sessions survive the restart.
+- **A Session Manager shell and Run Command reach a host without sshd**, as root: the guard sends every
+  running host its horizon that way every 5 minutes (operator.md, guard, step 7). That is the way back in when
+  sshd refuses everyone.
+- **#0009's premise is mostly gone.** Claude Code's docs say the desktop app signs each SSH session in
+  itself, and a host needs its own sign-in only for a script or hook that runs `claude` there
+  (code.claude.com, "SSH sessions in Claude Desktop"); on this host the hand sign-in's credentials file was
+  last refreshed at 9:31am, by the stray `claude -c` of v1.09-T01, while every desktop session worked all day.
+  **Codex has never been signed in on this host**, and nothing of agentspace's uses it. **gh is the one sign-in
+  that matters**: its token here has the scopes `repo`, `workflow`, `gist` and `read:org`, and so reaches
+  every repository Terry can, 55 of them, 25 private.
+
+**#0032: the CA's trust on a host (rulings H1 to H9)**
+- **H1, the CA file is one key line.** `sync` MUST send the public key derived from the CA's private key,
+  `<type> <base64>` and one LF, with no comment, never the laptop's `agentspace_ca.pub` as it is. So a
+  second line, a comment that names the laptop and a CRLF never reach a host. The CA check of `ca` and `sync`
+  (`check_pair`) MUST refuse a public key file that holds more than one key line, with a message of its own.
+- **H2, the install checks it.** `install.sh` and `install.ps1` MUST refuse an `agentspace_ca.pub` that is not
+  exactly one line holding one `ssh-ed25519` key that `ssh-keygen -l` reads, before anything is installed, as
+  the empty file is refused today.
+- **H3, only `ubuntu` logs in on Linux:** `AllowUsers ubuntu`, in `51-agentspace-logins.conf`, never in
+  `50-agentspace-ca.conf`, which the template's first boot carries byte for byte and whose change would change
+  every stack's user data. A Windows host already has `AllowUsers agent`. No principals file is added: `AllowUsers`
+  covers a plain key as well.
+- **H4, EC2 Instance Connect is removed from every Linux host**: `install.sh` purges `ec2-instance-connect`
+  when it is installed, after the sshd step has passed, and says so in an `Installed:` line. A purge that fails
+  is a warning, as the CloudWatch agent's is, and the next `sync` tries again.
+- **H5, the install checks the sshd that runs, not only its files.** After its reload it MUST fail when
+  `ssh.service`'s `ExecStart` carries anything beside `-D $SSHD_OPTS`, and it MUST read the effective settings
+  for a login as `ubuntu` from `127.0.0.1` with `sshd -T -C user=ubuntu,host=localhost,addr=127.0.0.1`, so a
+  `Match` block is seen too.
+- **H6, `ubuntu`'s own key stays**: it is Terry's, and D17's way back in after a CA replacement.
+- **H7, a way back in when sshd refuses everyone.** `install.sh` keeps the agentspace sshd files it replaces in
+  `/var/lib/agentspace/sshd-previous/`, and installs `/usr/local/sbin/agentspace-sshd-restore`, which puts them
+  back, checks with `sshd -t`, and reloads `ssh.service`. operator.md gives the exact `aws ssm send-command`
+  line that runs it as root through Run Command, which needs no sshd. A person runs it; the keeper on the
+  laptop.
+- **H8, `sync` stages in the login user's home**: `~/.agentspace-system` and `~/.agentspace-localswim` on a
+  Linux host, in place of the fixed `/tmp/agentspace-system` and `/tmp/localswim`, so no other user on a host
+  can put files where root will run them. A Windows host already stages in `agent`'s profile.
+- **H9, shown on a host that can be spared before any real host gets it** (Terry, 4:57pm). Every Linux host
+  takes `box/system` at its next full run once the laptop's programs are installed, so the live check comes
+  first, from a build of `main` that is not installed: the keeper makes a throwaway `linux/amd64` host of
+  `agentspace` (approved for it, D91; about $0.24 an hour at `m`), checks H1 to H5 and H8 on it, breaks its sshd
+  on purpose, gets back in with H7, and retires it. Only then are the programs installed on the laptop.
+
+**#0010: revocation moves to v1.13 (rulings R1 to R3)**
+- **R1, #0010 is folded into v1.13 (#0338)**, whole, beside the hosted control plane (#0011) and the other
+  backends, where a lease can be held by someone without Terry's AWS sign-in and revoking it would matter.
+- **R2, why:** release ends a lease's connections and deletes its key (D59); the last release stops the host
+  (D153 F3); a host starts only for a live lease (D171 G1); and a released lease's alias is refused (#0229).
+  What is left needs a copy of the key and Terry's AWS sign-in, which already gives root on every host through
+  Run Command. A revocation list would also be a new way to lock every login out (the runs above).
+- **R3, D10 and D24 stand as they are**: no certificate is revoked, and the 24-hour maximum bounds a copy.
+
+**#0009: a GitHub token per project (rulings G1 to G9)**
+- **G1, Claude Code and Codex need nothing built.** The sign-in procedures (README, "Signing in on a new host"
+  and its Windows twin) drop both, and say that Claude Code needs its own sign-in on a host only for a script
+  that runs `claude` there. The bootstrap still installs both, as the profile promises.
+- **G2, the token:** one GitHub fine-grained personal access token per project, made by Terry in GitHub's web
+  page, for the project's one repository, with Contents, Pull requests, Issues and Workflows read and write,
+  Commit statuses read, and Metadata read, expiring after 366 days. Such a token cannot call the Checks API;
+  no agentspace project runs GitHub Actions today. It can also read every public repository on GitHub.
+- **G3, the project's repository** is a new optional member of `projects.json`'s entry, `repository`,
+  `<owner>/<name>`, written by the keeper on Terry's word like any other entry change.
+- **G4, kept on the laptop, encrypted:** `%USERPROFILE%\.agentspace\github\<project>.json`, holding the token
+  encrypted with DPAPI for Terry's Windows user alone, and the date it was stored, under D17's owner-only
+  rules. `agentspace-operator github-token -Project <project>` prints the link that fills in G2's form, reads
+  the token from its stdin, never from an argument, refuses one that does not start `github_pat_`, and stores
+  it; `-Remove` deletes it. Nothing prints, logs or passes the token as an argument.
+- **G5, the token push carries it.** When the project has a token, the push's content gains a third line,
+  `GITHUB_TOKEN=<token>`, and the stamp covers it, so a new token is pushed at the next connection. The host
+  writes it to `~/.config/agentspace/github.env`, readable by the login user alone; content with no such line
+  removes that file, so a removed token leaves the host at the next push. The token push's secrecy rules
+  (operator.md, Secrecy) apply to it whole.
+- **G6, gh and git on the host use it.** `install.sh` installs a root-owned wrapper, `/usr/local/bin/gh`, which
+  sets `GH_TOKEN` from that file when the file exists and neither `GH_TOKEN` nor `GITHUB_TOKEN` is set, then runs
+  `/usr/bin/gh`. Git over HTTPS to `github.com` MUST use the same token on a host that has the file, whatever
+  the login user's own git configuration holds; how is the story's premise check's.
+- **G7, its age is told.** `up` and `sync` warn once a stored token is 351 days old, naming the project and the
+  day it runs out, and the warning stops when a new one is stored.
+- **G8, each host's hand sign-in ends after its check.** Once a host has its project's token and gh and git
+  work there with it, its own gh sign-in is logged out with `gh auth logout`, which revokes that token, by the
+  keeper, one host at a time, on Terry's word.
+- **G9, Linux hosts first.** A Windows host keeps its hand sign-in; its wrapper is v1.12's (#0337). An
+  organization's repository needs the organization to allow fine-grained tokens, which the live check shows on
+  `SixbucksSolutions/agentspace` first.
+
+### D182. v1.10's layout: five stories in one turn on agentspace's EC2 host, then a live check on a throwaway host
+
+**Laid out on Terry's word** (2026-12-17, D181's). RFC 2119 keywords; the capitals are load-bearing. The
+turn starts only when Terry says so, and the `v1.10` milestone waits on his approval putting #0335 In
+Progress.
+
+| Story | Card | Rulings | Carries | Estimate | Windows check at its final head (D139 E4) |
+|---|---|---|---|---|---|
+| E1.10-T01-S01 | #0487 | H1, H2 | #0032's CA file | 2 h | `agentspace-ca`, `agentspace-sync` and `agentspace-platforms` tests; `install.ps1`'s tests |
+| E1.10-T01-S02 | #0488 | H3, H4, H5, H7 | #0032's sshd points | 2.75 h | `agentspace-platforms` and `agentspace-sync` tests |
+| E1.10-T01-S03 | #0489 | H8 | #0032's staging folder | 2 h | `agentspace-platforms` and `agentspace-sync` tests |
+| E1.10-T01-S04 | #0490 | G3, G4, G7 | #0009's laptop side | 2.75 h | The operator's and `agentspace-state`'s tests, DPAPI's round trip on Windows |
+| E1.10-T01-S05 | #0491 | G1, G5, G6 | #0009's push and host side | 2.75 h | `agentspace-push`, `agentspace-platforms` and `agentspace-sync` tests |
+
+- **L1, one turn, T01, cap 6 hours, on agentspace's `linux/arm64` host under an `m` plan lease** (D134,
+  D139 E1): its five stories at once, a dev lead each (`Agentspace Inception v1.10 T01 dev lead <n> (EC2)`,
+  one to five by story), and one Windows runner on the laptop. The plan counts 9 agents at once, which `m`
+  holds. The release's cap is 6 hours. Its plan is [plans/v1.10.json](plans/v1.10.json).
+- **L2, the operator lane runs once**, at the last story's head with every other story's merged or stacked
+  under it (handoff-v1.10.md, "Running it"): S01, S03, S04 and S05 each change what the operator lane runs.
+  Each story's own Windows tests run at its own final head.
+- **L3, shared files, merged in story order where two meet:** `box/system/install.sh` is S01's CA check, S02's
+  sshd step and S05's wrapper step; `crates/agentspace-platforms/src/lib.rs` is S03's staging paths and S05's
+  push script; docs/operator.md is everyone's, each in its own sections. A story that merges after another
+  that shares a file rebases on `main` before its final head.
+- **L4, S04 and S05 meet at a pinned reader.** S04 owns `%USERPROFILE%\.agentspace\github\<project>.json`
+  and its one reader, in `agentspace-state`:
+  `pub fn github_token(home: &Path, project: &str) -> Result<Option<GithubToken>, StateFailure>`, where
+  `GithubToken` holds the decrypted token, which never appears in `Debug` or `Display`, and its stored date.
+  S05 builds against that signature with a stand-in until S04 merges, then rebases, so **S04 merges before
+  S05**.
+- **L5, the live check comes before the install, on a throwaway host** (D181 H9), the keeper's, on Terry's
+  word to make and retire the host, from a build of `main` with all five merged, never the installed programs:
+  1. Make an `agentspace` lease on `linux/amd64` with that build, which provisions a new host.
+  2. On it: the CA file one line and LF; `ubuntu` alone logs in (a certificate naming `daemon` refused);
+     Instance Connect gone and `ssh.service` started with `-D` alone; `sync`'s staging in the home.
+  3. The way back in: set `AllowUsers nobody` through Run Command, see every ssh refused, run
+     `agentspace-sshd-restore` through Run Command, and log in again.
+  4. GitHub: with a token Terry made for `SixbucksSolutions/agentspace` stored, `gh repo view` of it and a
+     `git ls-remote` work, and one of another private repository is refused.
+  5. Release the lease and `retire` the host.
+- **L6, then the install and each host's cutover:** the keeper installs the programs on the laptop and syncs
+  agentspace's own host first, checks it as in L5's steps 2 and 4, and runs G8's logout there on Terry's word.
+  Each other project's Linux host takes `box/system` at its next full run, and its token and logout come when
+  Terry has made its project's token.
+- **L7, carried:** a Windows host's gh wrapper and token (G9) are added to v1.12's epic, #0337, as a note; and
+  #0010 moves whole to v1.13's epic, #0338 (R1).
+
 ## Keys
 
 ### D17. The CA key lives on the laptop, owner-only and without a passphrase
@@ -9483,7 +9645,7 @@ the key from `%LOCALAPPDATA%\agentspace\ca` (in fact the Claude app's package ca
 | | Question | Settled by |
 |---|---|---|
 | **Q1** | **Later, not blocking:** card #0011 is after 1.0 (roadmap.md), and contract v0 keeps both on the laptop (D8, D17, D21). Where do the CA key and lease state live once the API is hosted? A KMS-backed signer? DynamoDB? | #0011 |
-| **Q2** | **Later, not blocking:** card #0009 is after 1.0 (roadmap.md), and contract v0 issues no per-project credential. Where do per-project credentials (Claude Code, Codex, gh) live, so a fresh host or container needs no sign-in? Needs Terry. | #0009 |
+| **Q2** | **Closed by D181 (Terry, 2026-12-17: "Approve #0009").** ~~Where do per-project credentials (Claude Code, Codex, gh) live, so a fresh host or container needs no sign-in?~~ Claude Code needs none: the desktop app signs each SSH session in. Codex is dropped from the sign-ins. gh: one fine-grained token per project, kept on the laptop encrypted for Terry's user, and pushed to each of the project's Linux hosts with the localswim token (D181 G2 to G9); a Windows host's half is v1.12's (#0337). | Closed, D181 |
 | **Q3** | **Later, not blocking:** card #0008 is after 1.0 (roadmap.md), and contract v0's board access is D12's. How do many leases, and later many project users, reach the laptop's localswim board? | #0008 |
 | **Q4** | **Later, not blocking:** card #0016 is after 1.0 (roadmap.md), and contract v0 has one driver, whose reachability is D9's. One overlay network across all backends (WireGuard, Tailscale, Cloudflare Tunnel), or a reachability path per driver? | #0016 |
 | **Q5** | ~~Is the lease CLI PowerShell or Go?~~ PowerShell 7 for the MVP (D18), then Rust (D28). ~~Its default and maximum TTL?~~ 8 hours by default, 24 hours at most, 1 minute at least (D24). | #0001 |
