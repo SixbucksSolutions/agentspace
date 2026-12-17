@@ -66,7 +66,7 @@ while True:
                 spec = json.load(fh)
             env = dict(os.environ, **spec["env"]) if spec.get("env") else None
             kids.append(subprocess.Popen(
-                [sys.executable, "-c", spec["code"]] + spec.get("args", []), env=env))
+                spec.get("argv") or [sys.executable, "-c", spec["code"]] + spec["args"], env=env))
     kids = [k for k in kids if k.poll() is None]
     time.sleep(0.1)
 '''
@@ -129,6 +129,54 @@ else:
         pass
 open(donefile, "w").write("done")
 '''
+
+# The metered burner (D177 M9): a process that says how much CPU it has used, so a case never asks how
+# much time has passed. A script file, so its command line never carries the stub's match token.
+# Arguments: the base path of its files, and a comma separated mode. It writes <base>.pid, then burns,
+# writing its own process_time to <base>.cpu about every 0.05 s of CPU, until <base>.stop exists. It
+# then writes <base>.cpu a last time and <base>.held, and sleeps, using next to nothing, until
+# <base>.end exists. "setsid" makes it lead its own session. "fork" makes it burn nothing itself: it
+# waits until its parent has gone, then runs a burner on <base>.child in a session of that child's
+# own, so only its parent links the child to it, and then waits for its own <base>.end.
+BURNER_SCRIPT = r'''
+import os, subprocess, sys, time
+base, modes = sys.argv[1], sys.argv[2].split(",")
+
+def write(suffix, text):
+    with open(base + suffix + ".new", "w") as f:
+        f.write(text)
+    os.replace(base + suffix + ".new", base + suffix)
+
+if "setsid" in modes:
+    os.setsid()
+parent0 = os.getppid()
+write(".pid", str(os.getpid()))
+if "fork" in modes:
+    while os.getppid() == parent0:
+        time.sleep(0.05)
+    subprocess.Popen([sys.executable, sys.argv[0], base + ".child", "plain"],
+                     start_new_session=True).wait()
+else:
+    while not os.path.exists(base + ".stop"):
+        used = time.process_time()
+        write(".cpu", "%.6f" % used)
+        while time.process_time() < used + 0.05:
+            pass
+    write(".cpu", "%.6f" % time.process_time())
+write(".held", "")
+while not os.path.exists(base + ".end"):
+    time.sleep(0.05)
+'''
+
+# The limit on any wait: far past what a loaded host needs, so that it only ever catches a hang. A case
+# MUST NOT expect an amount of anything by a moment (D177 M9): it waits for what it needs.
+HANG_S = 180
+
+# What a burner's own count and the sampler's may differ by, in seconds of CPU. Below: /proc cuts user
+# and system time to a hundredth each. Above: the burner's unwritten last step, and the CPU of the
+# interpreters and shells that started it, which are the session's too.
+CPU_UNDER_S = 0.05
+CPU_OVER_S = 1.0
 
 
 class Journal:
@@ -200,6 +248,48 @@ def parse_t(s):
     return datetime.fromisoformat(s.replace("Z", "+00:00"))
 
 
+class Burner:
+    """The test's handle on one metered burner (BURNER_SCRIPT), by the base path of its files."""
+
+    def __init__(self, base):
+        self.base = base
+
+    def pid(self):
+        """Its PID, or None before it has written one."""
+        try:
+            with open(self.base + ".pid") as f:
+                return int(f.read())
+        except OSError:
+            return None
+
+    def used(self):
+        """The CPU seconds it last said it had used; 0.0 before it has said anything."""
+        try:
+            with open(self.base + ".cpu") as f:
+                return float(f.read())
+        except OSError:
+            return 0.0
+
+    def child(self):
+        """The burner that a "fork" burner starts."""
+        return Burner(self.base + ".child")
+
+    def tell(self, word):
+        with open(self.base + word, "w"):
+            pass
+
+    def hold(self):
+        """Has it stop burning and stay alive. Returns the CPU seconds it used in all."""
+        self.tell(".stop")
+        if not wait_for(lambda: os.path.exists(self.base + ".held"), HANG_S):
+            raise AssertionError("The burner did not stop burning within %s s" % HANG_S)
+        return self.used()
+
+    def end(self):
+        """Has it end, once it holds."""
+        self.tell(".end")
+
+
 class Stub:
     """A python3 process tree whose root's command line carries a unique token."""
 
@@ -221,16 +311,24 @@ class Stub:
             stderr=subprocess.DEVNULL)
 
     def _spawn(self, code, args, env=None):
-        self.n += 1
-        marker = os.path.join(self.cmd_dir, "marker-%d" % self.n)
+        marker = os.path.join(self.cmd_dir, "marker-%d" % (self.n + 1))
         spec = {"code": code, "args": [marker] + [str(a) for a in args]}
         if env:
             spec["env"] = env
+        self._order(spec)
+        return marker
+
+    def spawn_argv(self, argv):
+        """Ask the root to start a child running this command line. Nothing is returned: the child
+        writes what it has to say itself."""
+        self._order({"argv": argv})
+
+    def _order(self, spec):
+        self.n += 1
         tmpname = os.path.join(self.cmd_dir, "c%03d.tmp" % self.n)
         with open(tmpname, "w") as f:
             json.dump(spec, f)
         os.rename(tmpname, os.path.join(self.cmd_dir, "c%03d.json" % self.n))
-        return marker
 
     def spawn(self, code, *args):
         """Ask the root to start a child running code. Returns the marker path the
@@ -383,6 +481,53 @@ class SampleTestBase(unittest.TestCase):
         self.stubs.append(stub)
         return stub
 
+    # --- burners: CPU that a process itself has said it used (D177 M9) -------------
+
+    def burner_base(self, name):
+        """The base path of a burner's files, and its script, written once for the test."""
+        script = os.path.join(self.tmp, "burner.py")
+        if not os.path.exists(script):
+            with open(script, "w") as f:
+                f.write(BURNER_SCRIPT)
+        return script, os.path.join(self.tmp, "burner-" + name)
+
+    def spawn_burner(self, stub, name):
+        """Has the stub's root start a burner as its own child, which it reaps once it ends."""
+        script, base = self.burner_base(name)
+        stub.spawn_argv([sys.executable, script, base, "plain"])
+        return self.burner_started(Burner(base))
+
+    def burner_started(self, burner):
+        """Waits for the burner's PID, and has tearDown kill it. Returns the burner."""
+        pid = wait_for(burner.pid, HANG_S)
+        self.assertIsNotNone(pid, "The burner never wrote its PID")
+        self.pids.append(pid)
+        return burner
+
+    def wait_sample_after_cpu(self, run, burner, seconds, pred=lambda s: True, timeout=HANG_S):
+        """Waits until the burner says it has used `seconds` of CPU, then for the first session line
+        that pred accepts of a sample whose scan began after that. Returns (line, low, high): the line,
+        and the CPU the burner had said it used before that scan began and after the line was read. The
+        sampler read an amount between them, however slow the host; assert_cpu_counted compares it."""
+        self.assertTrue(wait_for(lambda: burner.used() >= seconds, timeout),
+                        "The burner used %.2f s of CPU, not %.2f s, within %s s"
+                        % (burner.used(), seconds, timeout))
+        low = burner.used()
+        # The scan of the next sample can have begun before the burner said so; the one after it has not.
+        seq = self.last_seq(run) + 2
+        line = self.wait_session(run, lambda s: s["seq"] >= seq and pred(s), timeout=timeout)
+        return line, low, burner.used()
+
+    def assert_cpu_counted(self, rise, low, high):
+        """A rise of tools.cpu_s holds a burner's CPU once: no less than it had used before the sample,
+        and no more than it had used after it and what starting it cost."""
+        self.assertGreaterEqual(
+            rise, low - CPU_UNDER_S,
+            "tools.cpu_s rose by %.2f s, and the burner had used %.2f s" % (rise, low))
+        self.assertLessEqual(
+            rise, high + CPU_OVER_S,
+            "tools.cpu_s rose by %.2f s, and the burner had used only %.2f s" % (rise, high))
+
     def assert_capitals(self, text):
         for line in text.splitlines():
             if line.strip():
@@ -505,6 +650,15 @@ class SampleTestBase(unittest.TestCase):
         stub.spawn_env(LAUNCH_CODE, env or {}, cmd, "1" if new_session else "0")
         return pidfile, done
 
+    def launch_burner(self, stub, name, modes, tail, new_session, env=None):
+        """Has the stub tree start `sh -c "<burner> & <tail>"`, so the burner is an orphan once the
+        shell has run tail and ended. new_session has the shell lead a session of its own."""
+        script, base = self.burner_base(name)
+        cmd = "%s %s %s %s & %s" % (shlex.quote(sys.executable), shlex.quote(script),
+                                    shlex.quote(base), shlex.quote(modes), tail)
+        stub.spawn_env(LAUNCH_CODE, env or {}, cmd, "1" if new_session else "0")
+        return self.burner_started(Burner(base))
+
     def orphan_pid(self, pidfile, timeout=20):
         """The PID the orphan wrote, added to the pids tearDown kills."""
         def look():
@@ -532,33 +686,28 @@ class SampleTestBase(unittest.TestCase):
 
 class TestMeasurement(SampleTestBase):
     def test_cpu_burn_counts_in_tools_not_self(self):
+        # Plant: S-REAPEDONLY (a live process's own CPU left out of tools.cpu_s, so a child counts only
+        # once it is reaped).
+        # Plant: S-DOUBLE (an ended process's CPU added to the departed sum with no credit against its
+        # parent's reaped CPU).
         stub = self.make_stub()
         self.start("cpu", "--interval", "1", "--match", stub.match)
         base = self.wait_session("cpu")
-        spawned = datetime.now().astimezone()
-        marker = stub.spawn(BURN_CODE, "20")
-        # A sample taken while the child is alive, about 10 s in: tools.cpu_s MUST already
-        # count its CPU, not only the CPU of reaped children (cutime + cstime).
-        mid = self.wait_session(
-            "cpu",
-            lambda s: s["tools"]["procs"] == 1
-            and (parse_t(s["t"]) - spawned).total_seconds() >= 10,
-            timeout=60)
-        d_mid = mid["tools"]["cpu_s"] - base["tools"]["cpu_s"]
-        elapsed = (parse_t(mid["t"]) - parse_t(base["t"])).total_seconds()
-        self.assertGreaterEqual(d_mid, 5.0,
-                                "Mid-burn tools.cpu_s rose by only %.2f s" % d_mid)
-        self.assertLessEqual(d_mid, elapsed + 2.0,
-                             "Mid-burn tools.cpu_s rose by %.2f s in %.2f s" % (d_mid, elapsed))
-        self.assertTrue(wait_for(lambda: os.path.exists(marker), 90),
-                        "Burn child never finished")
-        seq_done = self.last_seq("cpu")
-        final = self.wait_session("cpu", lambda s: s["seq"] >= seq_done + 2)
-        d_tools = final["tools"]["cpu_s"] - base["tools"]["cpu_s"]
+        burner = self.spawn_burner(stub, "cpu")
+        # Samples taken while the child is alive: tools.cpu_s MUST already count its CPU, not only
+        # the CPU of reaped children (cutime + cstime).
+        mid, low, high = self.wait_sample_after_cpu("cpu", burner, 3.0)
+        self.assertEqual(mid["tools"]["procs"], 1)
+        self.assert_cpu_counted(mid["tools"]["cpu_s"] - base["tools"]["cpu_s"], low, high)
+        used = burner.hold()
+        burner.end()
+        # Once its parent has reaped it, no process of the session's is left.
+        seq = self.last_seq("cpu")
+        final = self.wait_session("cpu", lambda s: s["seq"] > seq and s["tools"]["procs"] == 0,
+                                  timeout=HANG_S)
+        self.assert_cpu_counted(final["tools"]["cpu_s"] - base["tools"]["cpu_s"], used, used)
         d_self = final["self"]["cpu_s"] - base["self"]["cpu_s"]
-        self.assertAlmostEqual(d_tools, 20.0, delta=2.0,
-                               msg="tools.cpu_s rose by %.2f s" % d_tools)
-        self.assertLess(d_self, 2.0, "self.cpu_s took %.2f s of the child's CPU" % d_self)
+        self.assertLess(d_self, used / 2, "self.cpu_s took %.2f s of the child's CPU" % d_self)
 
     def test_touched_memory_shows_in_tools_pss(self):
         stub = self.make_stub()
