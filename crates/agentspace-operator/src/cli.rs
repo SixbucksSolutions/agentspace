@@ -195,7 +195,8 @@ const ALIAS_INVALID: &str = "agentspace: -Alias MUST be an SSH host alias of let
 const TOKEN_ON_LINE: &str = "agentspace: A GitHub token MUST NOT be given on the command line. github-token reads it from stdin.";
 const GITHUB_TOKEN_NEEDS_PROJECT: &str = "agentspace: github-token needs -Project <project>.";
 /// What a GitHub token's text holds anywhere in it, and what its classic forms start with (D181
-/// G4): an argument that matches either is refused before anything else is read.
+/// G4): an argument that holds the one, or one of the others where a word starts, is refused before
+/// anything else is read.
 const TOKEN_MARK: &str = "github_pat_";
 const TOKEN_STARTS: [&str; 5] = ["ghp_", "gho_", "ghu_", "ghs_", "ghr_"];
 
@@ -272,9 +273,19 @@ impl Param {
 }
 
 /// Whether an argument looks like a GitHub token (D181 G4): it holds `github_pat_` anywhere, or
-/// starts with `ghp_`, `gho_`, `ghu_`, `ghs_` or `ghr_`. Compared exactly, case and all.
+/// `ghp_`, `gho_`, `ghu_`, `ghs_` or `ghr_` at its start or right after a character that is not an
+/// ASCII letter, a digit or `_`, so `-Project=ghp_...` and `-ghp_...`, which a usage error would
+/// echo, are refused too. Compared exactly, case and all.
 fn looks_like_a_token(arg: &str) -> bool {
-    arg.contains(TOKEN_MARK) || TOKEN_STARTS.iter().any(|s| arg.starts_with(s))
+    arg.contains(TOKEN_MARK)
+        || TOKEN_STARTS.iter().any(|start| {
+            arg.match_indices(start).any(|(at, _)| {
+                arg[..at]
+                    .chars()
+                    .next_back()
+                    .is_none_or(|c| !c.is_ascii_alphanumeric() && c != '_')
+            })
+        })
 }
 
 fn is_help(arg: &str) -> bool {

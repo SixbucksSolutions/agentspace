@@ -224,8 +224,10 @@ which its ProxyCommand adds `-ExecutionPolicy Bypass`.
   `-Host`'s is** (D181 G4): `github-token`'s project, so `-Project Agentspace` names `agentspace`.
   Anything else is a usage error, worded as `-Host`'s with its own name.
 - **The token guard comes first, from v1.10, before help and before any other reading of the line**
-  (D181 G4): **an argument that holds `github_pat_` anywhere, or starts with `ghp_`, `gho_`, `ghu_`,
-  `ghs_` or `ghr_`, compared exactly, is refused**, whatever the command, and with no command, with
+  (D181 G4): **an argument that holds `github_pat_` anywhere, or holds `ghp_`, `gho_`, `ghu_`,
+  `ghs_` or `ghr_` at its start or right after a character that is not an ASCII letter, a digit or
+  `_` (so `-Project=ghp_...` and `-ghp_...` too), compared exactly, is refused**, whatever the
+  command, and with no command, with
   exactly `agentspace: A GitHub token MUST NOT be given on the command line. github-token reads it
   from stdin.` (one line) on stderr, nothing on stdout, and exit 1. **The message MUST NOT echo the
   argument**, and nothing else of the line is read, so `-h` beside a token gets this refusal, not

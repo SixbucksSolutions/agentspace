@@ -274,11 +274,18 @@ fn gt1_a_token_given_as_an_argument_is_refused_whatever_the_command() {
         vec!["deploy", "-Host", "swimcoach", "-InstanceType", &t],
         vec!["grow", "-Host", "swimcoach", "-GiB", &t],
     ];
+    // A classic token after `=` or `-`, which an unknown parameter's message would echo.
+    let classic_assigned: Vec<String> = classic.iter().map(|c| format!("-Project={c}")).collect();
+    let classic_flagged: Vec<String> = classic.iter().map(|c| format!("-{c}")).collect();
     for c in &classic {
         lines.push(vec!["github-token", "-Project", c]);
         lines.push(vec!["github-token", c]);
         lines.push(vec![c]);
         lines.push(vec!["status", "-Host", c]);
+    }
+    for c in classic_assigned.iter().chain(&classic_flagged) {
+        lines.push(vec!["github-token", c]);
+        lines.push(vec!["status", "-Host", "swimcoach", c]);
     }
     for line in &lines {
         let home = Home::with_swimcoach();
@@ -312,6 +319,21 @@ fn gt1_a_token_given_as_an_argument_is_refused_whatever_the_command() {
                 .exists(),
             "A line of {} arguments: nothing is stored",
             line.len()
+        );
+    }
+}
+
+#[test]
+fn a_classic_mark_inside_a_word_is_no_token() {
+    // `ghp_` after a letter, a digit or `_` starts no token: such an alias reaches its command.
+    for alias in ["xghp_1", "a_ghs_b", "9gho_x"] {
+        let home = Home::with_swimcoach();
+        let r = run(&home, &["status", "-Alias", alias], Stdin::Held);
+        assert_eq!(r.code, Some(1), "{alias}: exit code");
+        assert_eq!(
+            r.err(),
+            "agentspace: -Alias applies to up alone.\n",
+            "{alias}: the -Alias check, not the token guard"
         );
     }
 }
