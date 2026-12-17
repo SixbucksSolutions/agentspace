@@ -97,13 +97,17 @@ LOCK_NAME = "sampler.lock"
 CONFIG_ENV = "AGENTSPACE_SAMPLE_CONFIG"
 INTERNAL_COMMAND = "_sample"
 
-# Exit codes of the detached sampler, which start turns into its own refusal.
+# Exit codes of the detached sampler, which only start reads, to say what happened to it.
 CHILD_RUNNING = 3
 CHILD_RECORD_EXISTS = 4
-# The sampler could not write its record (pin 2), or the record's disk was under the floor at
-# start (pin 3).
+# Codes 5 and 6 mean only that the sampler did not start: it could not write its files up to and
+# with its start line (pin 2), or the record's disk was under the floor at start (pin 3). Code 7
+# means that it started and then ended early: any failure after its start line was written, be it
+# a failed write, the floor or an unexpected error (D180 N2).
 CHILD_WRITE_FAILED = 5
 CHILD_DISK_FLOOR = 6
+CHILD_ENDED_EARLY = 7
+CHILD_NOT_STARTED = (CHILD_RUNNING, CHILD_RECORD_EXISTS, CHILD_WRITE_FAILED, CHILD_DISK_FLOOR)
 
 # The disk floor (pin 3): the sampler MUST NOT take a sample while the record's disk has fewer
 # than this many bytes free. Exactly the floor keeps sampling.
@@ -617,6 +621,39 @@ def parse_one_run(command, args):
 # start
 
 
+def own_early_end(folder, run, record, code):
+    """What start says of its own sampler, which wrote its start line, when it has ended early.
+
+    None when the sampler runs on (no exit code) or ended as asked, which is no failure (D180 N5).
+    """
+    if not code:
+        return None
+    end = end_line(record)
+    if end is not None:
+        if code != CHILD_ENDED_EARLY and end.get("reason") not in EARLY_REASONS:
+            return None  # Killed, or failed, once its run had ended as asked.
+        text = ("The sampler for run %s started and then ended: %s, after %s."
+                % (run, end.get("reason"), plural_samples(end.get("samples", 0))))
+    elif code < 0:
+        # A kill leaves nothing in the journal and no .error file, so neither is named (D180 N4).
+        text = ("The sampler for run %s started and was then killed by %s, without writing its end "
+                "line." % (run, signal_name(-code)))
+    else:
+        text = ("The sampler for run %s started and then ended without writing its end line%s."
+                % (run, see_error_or_journal(folder, run)))
+    at = at_end_time(end)
+    return "%s\nThe record %s is partial%s." % (
+        text, record, ": the sampler ended early" + at if at else "")
+
+
+def signal_name(signum):
+    """The signal's name, such as SIGKILL, or "signal 40" for one that has none."""
+    try:
+        return signal.Signals(signum).name
+    except ValueError:
+        return "signal %d" % signum
+
+
 def cmd_start(args):
     opts = parse_start(args)
     folder = samples_dir()
@@ -663,15 +700,25 @@ def cmd_start(args):
 
     waited_until = time.monotonic() + START_WAIT_S
     while True:
-        start = first_line(record)
+        # The exit code is read first, and the record and the marker after it, so a pass that has an
+        # exit code judges files that the sampler can no longer change. Read the other way round, a
+        # sampler that wrote its start line and exited in between is judged on a record without it.
+        # One that ends after a pass that saw it alive is not start's to catch (D180 N6).
         code = child.poll()
-        if start is not None and start.get("kind") == "start":
-            # The start line can be another start's: two starts of one run at once, where this
-            # one's sampler lost the lock (R3). The marker is written before the start line, so
-            # it names this child when the line is this child's. A child that already exited 0
-            # wrote its whole run, so the line is its own too.
-            if marker_pid(folder) == child.pid or code == 0:
+        start = first_line(record)
+        # The start line can be another start's: two starts of one run at once, where this one's
+        # sampler lost the lock (R3). The marker is written before the start line, so it names this
+        # child when the line is this child's, until the child removes it as it ends. A child that
+        # exited 0 wrote its whole run, and one that exited 7 says itself that it wrote its start
+        # line, so neither needs the marker. A killed one leaves it behind (D180 N3).
+        own = start is not None and start.get("kind") == "start" and (
+            code == 0 or marker_pid(folder) == child.pid)
+        if code == CHILD_ENDED_EARLY or (own and code not in CHILD_NOT_STARTED):
+            early = own_early_end(folder, opts["run"], record, code)
+            if early is None:
                 break
+            print(early, file=sys.stderr)
+            return 1
         if code is not None:
             if code == CHILD_RUNNING:
                 running = read_marker(folder)
@@ -758,11 +805,15 @@ def print_ended(text, end):
     """
     print(text)
     if end.get("reason") in EARLY_REASONS:
-        try:
-            at = ", at %s" % clock_hm(datetime.datetime.fromisoformat(end["t"]))
-        except (KeyError, TypeError, ValueError):
-            at = ""
-        print("The record is partial: the sampler ended early%s." % at)
+        print("The record is partial: the sampler ended early%s." % at_end_time(end))
+
+
+def at_end_time(end):
+    """The text ", at <h:mmam>" from an end line, or "" with no line or no readable time."""
+    try:
+        return ", at %s" % clock_hm(datetime.datetime.fromisoformat(end["t"]))
+    except (KeyError, TypeError, ValueError):
+        return ""
 
 
 # ---------------------------------------------------------------------------------------------
@@ -1046,7 +1097,8 @@ class Sampler:
 
         On an OSError: J-WRITE to the journal, one attempt at the write-failed end line (after a
         newline when the failed write left a partial line), and J-ENDFAIL when that fails too.
-        Then raises WriteFailed, and the sampler MUST exit CHILD_WRITE_FAILED.
+        Then raises WriteFailed, and the sampler MUST exit CHILD_ENDED_EARLY: only writes after the
+        start line come here.
         """
         try:
             self.put(data)
@@ -1094,7 +1146,7 @@ class Sampler:
             wrote = self.write_end("deadline")
             code = 0
         except WriteFailed:
-            wrote, code = True, CHILD_WRITE_FAILED
+            wrote, code = True, CHILD_ENDED_EARLY
         if wrote:
             self.cleanup()
             os._exit(code)
@@ -1112,7 +1164,8 @@ class Sampler:
     def setup(self):
         """Takes the lock, checks the floor, creates the record. Returns an exit code or None.
 
-        An OSError is raised to main, which MUST end with CHILD_WRITE_FAILED (pin 2).
+        An OSError is raised to main, which MUST end with CHILD_WRITE_FAILED (pin 2). Every code it
+        returns means that the sampler did not start.
         """
         os.makedirs(self.folder, exist_ok=True)
         self.lock_fd = os.open(os.path.join(self.folder, LOCK_NAME),
@@ -1707,6 +1760,8 @@ class Sampler:
             return 1
         if code is not None:
             return code
+        # What an unexpected error exits with: 1 before the start line, 7 after it (D180 N2).
+        crash_code = 1
         try:
             started = now_local()
             mono0 = time.monotonic()
@@ -1729,6 +1784,7 @@ class Sampler:
             try:
                 self.write_marker(deadline)
                 self.put((dumps(start) + "\n").encode("utf-8"))
+                crash_code = CHILD_ENDED_EARLY
             except OSError as err:
                 self.journal_start_write(err)
                 return CHILD_WRITE_FAILED
@@ -1751,12 +1807,12 @@ class Sampler:
             if reason == "disk-floor":
                 self.journal_floor(self.floor_free)
             self.write_end(reason)
-            return 0
+            return CHILD_ENDED_EARLY if reason == "disk-floor" else 0
         except WriteFailed:
-            return CHILD_WRITE_FAILED
+            return CHILD_ENDED_EARLY  # Only a write after the start line raises it.
         except BaseException as exc:
             self.crash(exc)
-            return 1
+            return crash_code
         finally:
             self.ending = True
             signal.alarm(0)
