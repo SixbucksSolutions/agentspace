@@ -543,11 +543,13 @@ mod real_shell {
         let log = temp.path().join("sudo.log");
         write_sudo(&bin, &log);
 
+        // Each planted command names only a path that does not exist, or one inside the temp
+        // folder, so a loosened guard MUST NOT reach a real sudo or a real file of the host.
         for planted in [
-            "sudo -n rm -rf -- /tmp/x",
+            "sudo -n rm -rf -- /tmp/nonexistent-agentspace-guard-x",
             "sudo -n rm -rf -- ~/../x",
-            "/usr/bin/sudo -n true",
-            "cat /etc/hostname",
+            "/nonexistent-agentspace-guard/sudo -n true",
+            "cat /nonexistent-agentspace-guard/hostname",
         ] {
             assert!(
                 try_run(&bin, &home, planted).is_err(),
