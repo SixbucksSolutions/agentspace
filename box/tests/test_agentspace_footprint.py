@@ -7,8 +7,8 @@ environment variable AGENTSPACE_FOOTPRINT, defaulting to ../system/agentspace-fo
 to this file. Standard library only, so it runs on the laptop and on the box alike.
 
 Every expected figure is worked by hand from a small fixture in fixtures/ (or a record the case builds
-and writes to a temporary folder), and the hand calculation sits in a comment beside it. Nearest rank: value[ceil(p * N) - 1] over the sorted
-values. Intervals are 2 s unless a fixture says otherwise.
+and writes to a temporary folder), and the hand calculation sits in a comment beside it. Nearest rank:
+value[ceil(p * N) - 1] over the sorted values. Intervals are 2 s unless a fixture says otherwise.
 """
 import json
 import os
@@ -961,6 +961,8 @@ class BackCompat(Base):
 
     def test_record_from_before_this_story_reads_unchanged_in_json(self):
         # Plant: F-STRICT (the tool requires a member the first format never wrote).
+        # Plant: F-JSONINDENT (the JSON printed with an indent of 4).
+        # Plant: F-JSONNEWLINE (the JSON printed with no final newline).
         p = run(fx("clean"), "--json")
         self.assertEqual(p.returncode, 0, p.stderr)
         self.assertEqual(without_story_members_json(p.stdout), read_fixture("footprint-clean.expected.json"))
@@ -1135,7 +1137,8 @@ class Swap(Base):
 
     def test_markdown_columns_by_header(self):
         # Plant: F-SWAPCOLUMNS (the p95 and p50 columns swapped).
-        # 1.25, 1.1875 and 0.625 print as 1.25, 1.19 (a tie rounds up) and 0.63; the total as 4.00
+        # 1.25, 1.1875 and 0.625 print as 1.25, 1.19 (1.1875 is above the tie 1.185) and 0.63 (0.625 is a tie,
+        # and a tie rounds up); the total as 4.00
         row = table_dicts(sections(self.md)["host"])[0]
         self.assertEqual(list(row)[-4:], list(SWAP_COLUMNS))
         self.assertEqual([row[c] for c in SWAP_COLUMNS], ["1.25", "1.19", "0.63", "4.00"])
@@ -1308,8 +1311,9 @@ class EndedSessions(Base):
         # Plant: F-ENDEDIGNORED (an ended line is read as a live one, as before this story).
         # Plant: F-ENDEDSELFCPU (every interval counts for the self figures, ended or not).
         # Plant: F-SELFLIVETOENDED (a live-to-ended interval counts).
-        # A: the five live intervals are 1 s over 60 s = 1/60 cores. Ended, the 25 -> 27 s interval would be
-        #   2/60 and the two 27 -> 27 s ones 0, which would make the peak 2/60 and the p50 smaller.
+        # A: the five live intervals are 1 s over 60 s = 1/60 cores. Counting the ended intervals too, the
+        #   25 -> 27 s one is 2/60 and the two 27 -> 27 s ones 0: 0, 0, 1/60 x 5, 2/60 (N = 8). Its p50, the
+        #   4th, is still 1/60, so only the peak and the p95 (the 8th, 2/60) change.
         self.stat(self.a["self"]["cpu_cores"], 1 / 60, 1 / 60, 1 / 60, "A self cpu")
 
     def test_self_cpu_after_a_session_is_found_again(self):
@@ -1322,8 +1326,8 @@ class EndedSessions(Base):
 
     def test_self_pss_from_live_lines_only(self):
         # Plant: F-ENDEDSELFPSS (an ended line's 0 MiB counts).
-        # A: 10 20 .. 60 MiB (6 lines, 3 ended with 0): peak 60, p95 = ceil(5.7) = 6th = 60, p50 = 3rd = 30
-        #   (with the ended 0s, N = 9: p50 = 5th = 20)
+        # A: 10 20 .. 60 MiB on its 6 live lines, and 0 on its 3 ended ones: peak 60, p95 = ceil(5.7) = 6th = 60,
+        #   p50 = 3rd = 30 (with the ended 0s, N = 9: p50 = ceil(4.5) = 5th = 20)
         self.stat(self.a["self"]["pss_mib"], 60.0, 60.0, 30.0, "A self pss")
         # C: 5 6 7 8 MiB: peak 8, p95 = 4th = 8, p50 = 2nd = 6
         self.stat(self.c["self"]["pss_mib"], 8.0, 8.0, 6.0, "C self pss")
@@ -1348,8 +1352,8 @@ class EndedSessions(Base):
 
     def test_sessions_peak_counts_live_lines(self):
         # Plant: F-ENDEDPEAK (an ended line counts for the sessions at once).
-        # Live per sample: 2 2 2 2 2 2 1 1 1 0 (seq 3 holds A and B live, C ended): peak 2. With ended lines
-        # counted seq 3 and 4 hold three.
+        # Live per sample: 2 2 2 2 2 2 0 0 0 0 (seq 3 and 4 hold A and B live, C ended; A is ended in 7 to 9):
+        # peak 2. With ended lines counted seq 3 and 4 hold three.
         self.assertEqual(self.j["concurrency"]["sessions_peak"], 2)
 
     def test_tools_cpu_counts_every_line(self):
@@ -1455,6 +1459,28 @@ class OnlyEndedLinesInTheWindow(Base):
         self.assertEqual(row_cell(self.md, "proj 4242-100", "Samples"), "0")
 
 
+class EndedLinesFirstInTheWindow(Base):
+    """--from 3:02pm keeps seq 3 to 10 of footprint-ended. mid 6363-300 (C) has its first lines of the window
+    ended, at 3:02pm (seq 3) and 3:03pm (seq 4), and then live ones at 3:04pm (seq 5) and 3:05pm (seq 6)."""
+
+    @classmethod
+    def setUpClass(cls):
+        args = ("--from", "2026-12-17T15:02:00-05:00")
+        cls.j = summarize("ended", *args)
+        cls.md = markdown("ended", *args)
+        cls.c = next(s for s in cls.j["sessions"] if s["label"] == "mid 6363-300")
+
+    def test_first_seen_is_the_first_live_line(self):
+        # Plant: F-FIRSTSEENANY (first_seen is the time of the session's first line of either kind).
+        self.assertEqual((self.c["samples"], self.c.get("ended_samples", "absent")), (2, 2))
+        self.assertEqual((self.c["first_seen"], self.c["last_seen"]),
+                         ("2026-12-17T15:04:00.000-05:00", "2026-12-17T15:05:00.000-05:00"))
+
+    def test_the_seen_cell_starts_at_the_first_live_line(self):
+        # Plant: F-SEENSTARTANY (the Markdown's Seen starts at the session's first line of either kind).
+        self.assertEqual(row_cell(self.md, "mid 6363-300", "Seen"), "3:04pm to 3:05pm")
+
+
 class SessionOrder(Base):
     def test_a_session_keeps_its_place_by_its_first_line_of_either_kind(self):
         # Plant: F-ORDERLIVE (the order is that of the first live line).
@@ -1490,17 +1516,22 @@ class EndedMember(Base):
 
     def test_a_falling_self_counter_across_an_ended_line_is_not_clamped(self):
         # Plant: F-ENDEDCLAMP (a self interval with an ended line at one end is still clamped and counted).
+        # Plant: F-ENDEDTOLIVE (the ended-to-live tools interval left out of the session's figures).
+        # Plant: F-ENDEDTOLIVECONC (the ended-to-live tools interval left out of the concurrency's).
         # Live seq 1 self 30, ended seq 2 self 5 (a fall), live seq 3 self 40: no live pair follows another, so
-        # no self figure and nothing clamped. tools.cpu_s rises 100 101 102.
+        # no self figure and nothing clamped. tools.cpu_s 100 101 104, 2 s apart: the live-to-ended interval is
+        # 1 / 2 = 0.5 cores and the ended-to-live one 3 / 2 = 1.5 (N = 2): peak 1.5, p95 = ceil(1.9) = 2nd = 1.5,
+        # p50 = 1st = 0.5. The session is alone, so the concurrency's tools CPU (seq 2 and 3) has the same two.
         lines = [b_start(), b_host(1), b_session(1, "4000-4", 30, 100),
                  b_host(2), b_session(2, "4000-4", 5, 101, ended=True),
-                 b_host(3), b_session(3, "4000-4", 40, 102)]
+                 b_host(3), b_session(3, "4000-4", 40, 104)]
         j, _md = built(lines)
         self.notes(j)
         s = j["sessions"][0]
         self.assertEqual((s["samples"], s.get("ended_samples", "absent")), (2, 1))
         self.stat(s["self"]["cpu_cores"], None, None, None, "self cpu")
-        self.stat(s["tools"]["cpu_cores"], 0.5, 0.5, 0.5, "tools cpu")
+        self.stat(s["tools"]["cpu_cores"], 1.5, 1.5, 0.5, "tools cpu")
+        self.stat(j["concurrency"]["tools_cpu_cores"], 1.5, 1.5, 0.5, "concurrency cpu")
 
     def test_a_gap_between_a_live_line_and_an_ended_one_is_counted_once(self):
         # Plant: F-GAPTWICE (a gap that ends at an ended line is counted for the self figures too).
@@ -1514,6 +1545,41 @@ class EndedMember(Base):
         self.notes(j, gaps=1)
         self.stat(j["sessions"][0]["tools"]["cpu_cores"], 0.5, 0.5, 0.5, "tools cpu")
         self.assertIn("Left out 1 gap of more than three times the interval from the CPU figures.",
+                      note_lines(md))
+
+    def test_gaps_and_a_falling_tools_counter_beside_ended_lines(self):
+        # Plant: F-GAPENDEDENDED (an ended-to-ended gap is not counted).
+        # Plant: F-GAPENDEDLIVE (an ended-to-live gap is not counted).
+        # Plant: F-GAPENDEDUSED (a gap interval with an ended line at an end is used for the tools CPU anyway).
+        # Plant: F-CLAMPENDEDQUIET (a falling tools counter at an ended line is set to 0 and not counted).
+        # One session, 2 s per seq and a limit of 6 s, with a host line in every seq 1 to 12 and these lines:
+        #   seq 1 live, tools 100; seq 2 ended, 102; seq 3 ended, 100 (a fall); seq 7 ended, 150 (8 s after
+        #   seq 3); seq 11 live, 400 (8 s after seq 7); seq 12 live, 401.
+        # Intervals: 1 -> 2 is 2 / 2 = 1.0 cores; 2 -> 3 falls by 2, so it is clamped to 0 and counted once;
+        #   3 -> 7 is an ended-to-ended gap and 7 -> 11 an ended-to-live one, 2 gaps, neither counting for the
+        #   tools CPU (used, they would be 50 / 8 and 250 / 8 cores); 11 -> 12 is 1 / 2 = 0.5.
+        #   Session tools CPU: 1.0, 0, 0.5 (N = 3): peak 1.0, p95 = ceil(2.85) = 3rd = 1.0, p50 = 2nd = 0.5.
+        # Self: only seq 11 -> 12 is between two live lines that follow each other, 1 / 2 = 0.5 cores, and the
+        #   ended lines' self counters (5, 5, 5) fall from seq 1's 10 without being clamped.
+        # The concurrency's tools CPU, seq 2 to 12 (N = 11): 1.0 at seq 2, 0 at 3, 0 at 4 to 11, 0.5 at 12:
+        #   peak 1.0, p95 = ceil(10.45) = 11th = 1.0, p50 = ceil(5.5) = 6th = 0.
+        lines = [b_start()] + [b_host(i) for i in range(1, 13)]
+        lines += [b_session(1, "6000-6", 10, 100),
+                  b_session(2, "6000-6", 5, 102, ended=True),
+                  b_session(3, "6000-6", 5, 100, ended=True),
+                  b_session(7, "6000-6", 5, 150, ended=True),
+                  b_session(11, "6000-6", 12, 400),
+                  b_session(12, "6000-6", 13, 401)]
+        lines.sort(key=lambda o: (o.get("seq", 0), o["kind"] == "session"))
+        j, md = built(lines)
+        self.notes(j, clamped=1, gaps=2)
+        s = j["sessions"][0]
+        self.assertEqual((s["samples"], s.get("ended_samples", "absent")), (3, 3))
+        self.stat(s["self"]["cpu_cores"], 0.5, 0.5, 0.5, "self cpu")
+        self.stat(s["tools"]["cpu_cores"], 1.0, 1.0, 0.5, "tools cpu")
+        self.stat(j["concurrency"]["tools_cpu_cores"], 1.0, 1.0, 0.0, "concurrency cpu")
+        self.assertIn("Clamped 1 negative difference to 0.", note_lines(md))
+        self.assertIn("Left out 2 gaps of more than three times the interval from the CPU figures.",
                       note_lines(md))
 
 
@@ -1704,6 +1770,8 @@ def without_story_members_json(text):
     """The JSON text with E1.09-T02-S01's members taken out, each asserted to be what a record without
     swap or ended lines gives, so it can be compared with a golden file that predates them."""
     j = json.loads(text)
+    # The program's own layout, which the reprint below would hide: indent 2 and one final newline.
+    assert text == json.dumps(j, indent=2) + "\n", "the JSON is not laid out as the program lays it out"
     for s in j["sessions"]:
         assert s.get("ended_samples", "absent") == 0, s
         del s["ended_samples"]

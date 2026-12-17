@@ -635,10 +635,10 @@ The steps MUST run before lease step 5, because the record has to be fetched fir
    - **The host:** CPU cores busy, memory used and swap used in GiB, and the swap's total. A
      record that holds no swap gives `-`, as the notes say.
    - **One row per session:** its own process and its tools, apart, each as CPU cores and PSS in
-     MiB, with the most tools processes at once. The own-process figures and the times seen come
-     from the session's live lines, and the tools figures run to the end of its work, so a session
-     whose work outlived it (`ended` lines, from `agentspace-sample 3`) shows tools figures after
-     its last live line.
+     MiB, with the most tools processes at once. The own-process figures, the times seen and the
+     Samples column come from the session's live lines. The tools figures include the work done
+     after the session was last seen, which a record from `agentspace-sample 3` keeps in `ended`
+     lines.
    - **The concurrency:** the most sessions alive at once, and the sum of every session's tools
      CPU and PSS at each sample, ended sessions' work included.
    - **The notes:** skipped lines, clamped negative differences, gaps and a missing end line. The
@@ -647,8 +647,8 @@ The steps MUST run before lease step 5, because the record has to be fetched fir
      and says when the sampler ended early (`disk-floor` or `write-failed`), and the time its
      record stops.
 
-   Every CPU, memory and swap figure is given as peak, p95 and p50. The tools processes and the most
-   sessions at once are given as peak only.
+   Every CPU, memory and swap figure is given as peak, p95 and p50, except the swap total, which is
+   the largest seen. The tools processes and the most sessions at once are given as peak only.
 
 ### A host's life
 

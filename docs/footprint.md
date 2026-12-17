@@ -576,9 +576,9 @@ or 2 keeps its meaning**, and the line kinds are the same four.
 | session | `transcript_id` | The session's transcript, a UUID, which is its file's name without `.jsonl`. Left out when it could not be read |
 
 - **A record from 3 is read with the readers of v1.09-T02** (E1.09-T02-S01 and E1.09-T02-S02).
-  `agentspace-footprint` reads an ended line as such, from E1.09-T02-S01's merge ("What
-  `agentspace-footprint` does with a record from 3", below). `agentspace-agents` takes an ended line
-  for a live one until E1.09-T02-S02 is merged.
+  `agentspace-footprint` reads an ended line as such, from E1.09-T02-S01's merge (see
+  ["What `agentspace-footprint` does with a record from 3"](#what-agentspace-footprint-does-with-a-record-from-3),
+  below). `agentspace-agents` takes an ended line for a live one until E1.09-T02-S02 is merged.
 
 ### An ended session's lines
 
@@ -640,14 +640,15 @@ or 2 keeps its meaning**, and the line kinds are the same four.
 
 ### What `agentspace-footprint` does with a record from 3
 
-RFC 2119 keywords; the capitals are load-bearing. From E1.09-T02-S01 (#0483; D177, M7):
+From E1.09-T02-S01 (#0483; D177, M7):
 
 - **A session line is ended only when its `ended` member is exactly `true`.** Any other line,
   `false`, `1`, `"true"` and `null` included, is live.
 - **The self figures, `samples`, `first_seen`, `last_seen` and `sessions_peak` come from live lines
   alone.** A self CPU interval counts only between two live lines that follow each other among all
-  of the session's lines, so no interval into or out of an ended line counts, and none of them adds
-  to the clamped count.
+  of the session's lines, so no interval into or out of an ended line counts, and a falling self
+  counter on one adds nothing to the clamped count. A falling tools counter on such an interval does
+  add to it, since the tools figures take every interval.
 - **The tools figures, the session's and the concurrency's, come from every line.** Each pair of
   lines that follow each other gives an interval, a live-to-ended one included, and a gap between
   two lines is counted once.
