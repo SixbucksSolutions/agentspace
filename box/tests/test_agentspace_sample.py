@@ -19,6 +19,7 @@ box.
 import builtins
 import contextlib
 import errno
+import functools
 import importlib.machinery
 import importlib.util
 import io
@@ -1273,6 +1274,20 @@ if spec.get("signal"):
 os._exit(spec.get("code", 0))
 """
 
+# Runs the sampler, loaded from its first argument, with each record write raising an error that is no
+# OSError. No seam gives one between the marker and the start line.
+BROKEN_WRITE_CODE = r"""
+import importlib.machinery, importlib.util, sys
+sys.dont_write_bytecode = True
+loader = importlib.machinery.SourceFileLoader("agentspace_sample_broken", sys.argv[1])
+module = importlib.util.module_from_spec(importlib.util.spec_from_loader(loader.name, loader))
+loader.exec_module(module)
+def put(self, data):
+    raise ValueError("This stand-in's write")
+module.Sampler.put = put
+sys.exit(module.cmd_internal())
+"""
+
 
 class TestStartAfterTheEnd(SampleTestBase):
     """What start says of a sampler that has already ended when start looks (D180, #0485).
@@ -1321,19 +1336,21 @@ class TestStartAfterTheEnd(SampleTestBase):
         self.assertTrue(wait_for(lambda: self.records(run), HANG_S, step=0.01),
                         "No start line within %s s" % HANG_S)
 
-    def call_start(self, run, popen, *opts, first_line=None):
+    def call_start(self, run, popen, *opts, first_line=None, marker_pid=None, sleep=time.sleep):
         """Calls cmd_start with popen in place of subprocess.Popen: (exit code, stdout, stderr).
 
-        first_line, when given, stands in for the module's own, which is its first argument. The module
-        is this call's own copy: what it prints of today's date is the case's, so that midnight does not
-        pass in between, and its wait for a start line only catches a hang."""
+        first_line and marker_pid, when given, each stand in for the module's own, which is its first
+        argument, and sleep stands in for the module's time.sleep. The module is this call's own copy:
+        what it prints of today's date is the case's, so that midnight does not pass in between, and its
+        wait for a start line only catches a hang."""
         module = load_sampler_module()
+        module.time = types.SimpleNamespace(monotonic=time.monotonic, sleep=sleep)
         module.subprocess = types.SimpleNamespace(Popen=popen, DEVNULL=subprocess.DEVNULL)
         module.START_WAIT_S = HANG_S
         module.now_local = lambda: self.now
-        if first_line is not None:
-            real = module.first_line
-            module.first_line = lambda path: first_line(real, path)
+        for name, hook in (("first_line", first_line), ("marker_pid", marker_pid)):
+            if hook is not None:
+                setattr(module, name, functools.partial(hook, getattr(module, name)))
         out, err = io.StringIO(), io.StringIO()
         with mock.patch.dict(os.environ, self.env, clear=True), \
                 contextlib.redirect_stdout(out), contextlib.redirect_stderr(err):
@@ -1364,17 +1381,18 @@ class TestStartAfterTheEnd(SampleTestBase):
         return self.children[-1], got
 
     def start_raced(self, run, *opts, act=None):
-        """Start, whose sampler writes its whole record and exits while start's first pass reads that
-        record, after the read: start is given what it read before. The sampler is held before it creates
-        its record, by a FIFO as its free-space file, until that read is done. act is as in start_after."""
+        """Start, whose sampler writes its whole record and exits just after the first read that start
+        makes, of the record or of the marker: start is given what it read before. The sampler is held
+        before it creates either, by a FIFO as its free-space file, until that read is done. act is as in
+        start_after."""
         fifo = os.path.join(self.tmp, "free")
         os.mkfifo(fifo)
         self.seam_env(**{SEAM_FREE: fifo})
         reads = []
 
-        def first_line(real, path):
-            line = real(path)
-            reads.append(line)
+        def read(real, path):
+            got = real(path)
+            reads.append(got)
             if len(reads) == 1:
                 fd = self.open_for_reader(fifo)
                 try:
@@ -1386,9 +1404,9 @@ class TestStartAfterTheEnd(SampleTestBase):
                     self.wait_start_line(run)
                     act(self.children[-1])
                 self.wait_exit(self.children[-1])
-            return line
-        got = self.call_start(run, self.launch, *opts, first_line=first_line)
-        self.assertIsNone(reads[0], "The first read came after the start line")
+            return got
+        got = self.call_start(run, self.launch, *opts, first_line=read, marker_pid=read)
+        self.assertIsNone(reads[0], "The first read came after the sampler's first write")
         return self.children[-1], got
 
     def kill_after_end_line(self, run, child, **end):
@@ -1530,10 +1548,11 @@ class TestStartAfterTheEnd(SampleTestBase):
 
     def test_another_exit_code_after_an_early_end_line_gives_the_lines_reason(self):
         # Plant: S-OTHERCODE (as above).
+        # Plant: S-NOSAMPLES (an end line that has no "samples" counted as 1).
         start = {"kind": "start", "deadline": self.now.isoformat()}
-        end = {"kind": "end", "t": self.now.isoformat(), "reason": "disk-floor", "samples": 0}
+        end = {"kind": "end", "t": self.now.isoformat(), "reason": "disk-floor"}
         child, got = self.start_standin("code1end", lines=[start, end], code=1)
-        self.assertEqual(got, self.ended_early("code1end", "disk-floor"))
+        self.assertEqual(got, self.ended_early("code1end", "disk-floor", 0))
         self.assertEqual(child.returncode, 1)
 
     def test_exit_code_7_is_an_early_end_when_the_record_is_gone(self):
@@ -1564,6 +1583,7 @@ class TestStartAfterTheEnd(SampleTestBase):
 
     def test_a_kill_between_starts_two_readings_is_said_as_started_and_killed(self):
         # Plant: S-READFIRST (as above).
+        # Plant: S-MARKERFIRST (the marker read before the exit code, and the record after it).
         child, got = self.start_raced("racedkill", act=lambda child: child.kill())
         self.assertEqual(got, self.killed("racedkill", "SIGKILL"))
         self.assertEqual(child.returncode, -signal.SIGKILL)
@@ -1584,6 +1604,18 @@ class TestStartAfterTheEnd(SampleTestBase):
         child = self.children[-1]
         self.assertIsNone(child.poll(), "The sampler had ended when start returned")
         self.assertEqual(got, self.started("live", child))
+
+    def test_start_does_not_wait_once_it_sees_the_start_line(self):
+        # Plant: S-LATESLEEP (start sleeps once more after it has seen a live sampler's start line).
+        def popen(argv, **kwargs):
+            child = self.launch(argv, **kwargs)
+            self.wait_start_line("nowait")
+            return child
+        got = self.call_start("nowait", popen, sleep=lambda _s: self.fail(
+            "Start slept, with a live sampler's start line there when it first looked"))
+        child = self.children[-1]
+        self.assertIsNone(child.poll(), "The sampler had ended when start returned")
+        self.assertEqual(got, self.started("nowait", child))
 
     def test_a_run_that_ended_as_asked_is_said_as_started(self):
         # Plant: S-ZEROMARKER (a sampler that exited 0 is start's own only by the marker, which it has
@@ -1639,11 +1671,48 @@ class TestStartAfterTheEnd(SampleTestBase):
         self.assertEqual(child.returncode, 6)
 
     def test_an_unexpected_error_before_the_start_line_is_said_as_not_started(self):
-        # Plant: S-STARTERROR7 (an unexpected error before the start line exits 7).
+        # Plant: S-STARTERROR7 (an unexpected error in setup() exits 7).
+        # The error is raised inside setup(), which reads the free space before it creates the record.
         self.seam_env(**{SEAM_FREE: self.free_file(ROOM_BYTES)})
         self.set_error()
         child, got = self.start_after("errorfirst")
         self.assertEqual(got, self.exited_before(1, "; see " + self.error_file("errorfirst")))
+        self.assertEqual(child.returncode, 1)
+
+    def test_an_unexpected_error_between_setup_and_the_start_line_is_said_as_not_started(self):
+        # Plant: S-CRASH7 (an unexpected error exits 7 from the end of setup() on).
+        # read_meminfo raises: setup() is done, and the marker is not written yet.
+        path = os.path.join(self.tmp, "meminfo")
+        with open(path, "w") as f:
+            f.write("MemTotal: junk kB\n")
+        self.seam_env(**{SEAM_MEMINFO: path})
+        child, got = self.start_after("errormem")
+        self.assertEqual(got, self.exited_before(1, "; see " + self.error_file("errormem")))
+        self.assertEqual(child.returncode, 1)
+
+    def test_an_unexpected_error_in_the_start_lines_write_is_said_as_not_started(self):
+        # Plant: S-CRASH7 (as above).
+        # Plant: S-CRASHMARKER (an unexpected error exits 7 from just before the marker is written).
+        def launch(argv, **kwargs):
+            return self.launch_to_exit([argv[0], "-c", BROKEN_WRITE_CODE, argv[1]], **kwargs)
+        got = self.call_start("errorline", launch)
+        self.assertEqual(got, self.exited_before(1, "; see " + self.error_file("errorline")))
+        self.assertEqual(self.children[-1].returncode, 1)
+
+    def test_a_lock_that_cannot_be_opened_is_said_as_not_started(self):
+        # Plant: S-SETUPWRITE7 (an OSError in setup() exits 7).
+        # A folder cannot be opened for writing, by root either.
+        os.makedirs(os.path.join(self.home, "agentspace-samples", "sampler.lock"))
+        child, got = self.start_after("nolock")
+        self.assertEqual(got, (1, "", "The sampler could not write the record %s, so it did not start; "
+                                      "the journal says why (journalctl -t agentspace-sample).\n"
+                               % self.record_path("nolock")))
+        self.assertEqual(child.returncode, 5)
+
+    def test_a_record_with_no_start_line_is_said_as_not_started_whatever_the_marker_names(self):
+        # Plant: S-NOKIND (any first line of the record taken for a start line).
+        child, got = self.start_standin("nokind", lines=[{"kind": "host", "seq": 1}], code=1)
+        self.assertEqual(got, self.exited_before(1))
         self.assertEqual(child.returncode, 1)
 
     def test_an_exit_0_with_no_start_line_is_said_as_not_started(self):

@@ -555,10 +555,10 @@ it says otherwise.
     file, or the journal when there is none. A second line says that the record is partial.
   - A sampler that was killed after its start line is said to have been killed, with the signal. A
     kill leaves nothing in the journal. When the record has an end line, that line decides instead.
-  - A run that ended as asked, with reason `deadline`, `stop-file` or `signal`, is no failure:
-    `start` prints what it prints for a running sampler, and exits 0.
-  - `start` does not wait for a failure. A sampler that fails after `start` has seen it running is
-    found by watching it (README, ["Measure a turn"](../README.md#measure-a-turn), step 2).
+- **A run that ended as asked is no failure.** For the reasons `deadline`, `stop-file` and `signal`,
+  `start` prints on stdout what it prints for a running sampler, and exits 0.
+- **`start` does not wait for a failure.** A sampler that fails after `start` has seen it running is
+  found by watching it (README, ["Measure a turn"](../README.md#measure-a-turn), step 2).
 - **The sampler's exit code says on which side of its start line it failed.** Code 7 is any failure
   after the start line: a failed write, the floor or an unexpected error. Codes 5 (a failed write)
   and 6 (the floor) mean only that it did not start. Only `start` reads them, since the sampler is

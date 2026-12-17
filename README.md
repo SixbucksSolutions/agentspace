@@ -524,17 +524,19 @@ The steps MUST run before lease step 5, because the record has to be fetched fir
      existing record, the agent MUST pick a new `<run>` and repeat step 1. For a running sampler,
      it MUST run `agentspace-sample status` the same way, MUST NOT stop a run it did not start,
      and MUST wait for that run to end or ask agentspace's architect.
-   - **Exit 1** means that no sampler is recording the turn. The agent MUST report the message,
-     which says which of two things happened:
+   - **Exit 1** means that no sampler is recording the turn. The agent MUST report the message and,
+     for a failed write or a disk under 128 MiB free, also what the journal says on the box
+     (`journalctl -t agentspace-sample`), as in step 4. The message says which of two things
+     happened:
      - **The sampler did not start:** it exited, or wrote no start line within 15 seconds and was
        stopped. The message names `~/agentspace-samples/<run>.error` when the sampler left one, and
-       the journal (`journalctl -t agentspace-sample`) when the sampler could not write its record
-       or the record's disk had under 128 MiB free.
+       the journal when it could not write its record or the record's disk had under 128 MiB free.
      - **The sampler started and then ended early:** a write to the record failed, the record's disk
-       fell under 128 MiB free, the sampler met an unexpected error, or it was killed. It leaves a
-       partial record, which the message names, and the agent MUST report that record as partial. To
-       start again, the agent MUST use a new `<run>`, since `start` refuses an existing record with
-       exit 2.
+       fell under 128 MiB free, the sampler met an unexpected error, or it was killed. When the
+       record has no end line, the message names `~/agentspace-samples/<run>.error`, or the journal
+       when there is no such file; for a kill it names the signal instead. It also names the partial
+       record, which the agent MUST report as partial. To start again, the agent MUST use a new
+       `<run>`, since `start` refuses an existing record with exit 2.
    - **`--match` is a Python regex**, searched in each process's full command line with NUL bytes
      read as spaces. The default, `^(?:\S*/)?(?:claude|ccd-cli/[^/\s]+)(?:\s|$)`, matches a
      process whose first argument is `claude` or a path ending in `/claude`, and a desktop-app
