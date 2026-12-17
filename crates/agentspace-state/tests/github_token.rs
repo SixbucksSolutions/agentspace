@@ -1427,6 +1427,61 @@ mod on_windows {
         );
     }
 
+    // ---- A link is never followed (plant gt12) ----
+
+    /// Makes `link` a junction to the folder `target` with Windows' own `mklink /J`, which needs no
+    /// privilege, as a symbolic link would. Its output names both paths, so none of it is kept.
+    fn junction(link: &Path, target: &Path) {
+        use std::os::windows::fs::MetadataExt;
+        let system_root = std::env::var_os("SystemRoot").expect("SystemRoot is set on Windows");
+        let cmd = Path::new(&system_root).join("System32").join("cmd.exe");
+        let status = std::process::Command::new(cmd)
+            .args(["/d", "/c", "mklink", "/J"])
+            .arg(link)
+            .arg(target)
+            .stdin(std::process::Stdio::null())
+            .stdout(std::process::Stdio::null())
+            .stderr(std::process::Stdio::null())
+            .status()
+            .expect("cmd.exe starts");
+        assert!(status.success(), "mklink /J made no junction");
+        let attributes = std::fs::symlink_metadata(link)
+            .expect("The junction is there")
+            .file_attributes();
+        assert!(attributes & 0x400 != 0, "The junction is a reparse point");
+    }
+
+    // The junction's target is an owner-only folder that holds a token stored the ordinary way, so
+    // only the refusal of the link itself keeps the token from being read through it, or a store
+    // from writing through it.
+    #[test]
+    fn gt12_a_link_in_place_of_the_github_folder_is_never_followed() {
+        let real = home();
+        let secret = token();
+        stored(real.path(), "demo", &secret);
+        reads_back_equal(real.path(), "demo", &secret);
+        let linked = home();
+        std::fs::create_dir_all(linked.path().join(".agentspace")).unwrap();
+        junction(&github_folder(linked.path()), &github_folder(real.path()));
+        assert_eq!(
+            failure(github_token(linked.path(), "demo")),
+            StateFailure::NotOwnerOnly,
+            "A token is not read through a junction"
+        );
+        assert_eq!(
+            failure(store_github_token(
+                linked.path(),
+                "demo",
+                &token_with("B"),
+                T0
+            )),
+            StateFailure::NotOwnerOnly,
+            "A token is not stored through a junction"
+        );
+        reads_back_equal(real.path(), "demo", &secret);
+        // `linked` is dropped first, and its removal deletes the junction, never what it names.
+    }
+
     // ---- Removing ----
 
     #[test]
