@@ -3054,7 +3054,8 @@ D94).
    (D17).
 2. **Starts the host and waits for it** ([Starting a host](#starting-a-host-and-waiting-for-it)).
 3. **Prints `Copying box/system to the instance...`**, removes the host's staging folder
-   (`.agentspace-system` in the login user's home on a Linux host, D181 H8), and copies `<checkout>\box\system` there, whole and
+   (`.agentspace-system` in the login user's home on a Linux host, D181 H8), and copies
+   `<checkout>\box\system` there, whole and
    recursively, so that the staging folder holds exactly `box\system`'s files. **A failed removal
    MUST fail with `agentspace: Removing the old staging folder on the instance failed.`**, before
    the copy (D36; [Q25](#open-questions), closed): a staging folder left behind would take the copy one
@@ -3102,7 +3103,8 @@ D94).
      and `GOARCH`** (D94), where before it every host got `linux/arm64`'s; a `linux/arm64` host's
      build is unchanged.
    - **Prints `Copying the localswim CLI to the instance...`**, copies the binary to the host's
-     staging path (`.agentspace-localswim` in the login user's home on a Linux host, D181 H8), and fails with `agentspace: Copying the localswim CLI
+     staging path (`.agentspace-localswim` in the login user's home on a Linux host, D181 H8),
+     and fails with `agentspace: Copying the localswim CLI
      failed.` if that fails.
    - **Installs it as root, mode 0755, at `/usr/local/lib/localswim/localswim`**, and removes the
      staged copy. A failure fails with `agentspace: Installing the localswim CLI failed.`
@@ -3233,7 +3235,13 @@ bounded time is 1,240 seconds (1,030 + 210), plus the agent package's install.
 exactly these arguments in this order, its stdout and stderr the operator's, and each through the
 host's alias, `<alias>`, so each runs its own nested ProxyCommand. None of rows 1 to 8 sets `BatchMode`; row 9, the push,
 does ([What the laptop sends](#what-the-laptop-sends)). The local paths
-are full Windows paths, with `%USERPROFILE%` and `<checkout>` written as their values; `<alias>` is the host's alias; `<staging>` is the host's staging folder, as `scp` names it after `<alias>:`: `.agentspace-system`, relative to the login user's home, on a Linux host (D181 H8). **A Linux host's staging MUST NOT be under `/tmp`**, where any other login user of the host could put files first, and **a Linux host's remote commands MUST name each staging path as `~/<path>`**, which the login user's shell expands before `sudo` runs (`~/.agentspace-system`, `~/.agentspace-localswim`). In the rewrite, rows 2 and 7 name the command's own folder in place of the
+are full Windows paths, with `%USERPROFILE%` and `<checkout>` written as their values; `<alias>` is the host's alias; `<staging>` is the host's staging folder,
+as `scp` names it after `<alias>:`: `.agentspace-system`, relative to the login user's home, on a
+Linux host (D181 H8). **A Linux host's staging MUST NOT be under `/tmp`**, where any other login
+user of the host could put files first, and **a Linux host's remote commands MUST name each
+staging path as `~/<path>`**, which the login user's shell expands before `sudo` runs
+(`~/.agentspace-system`, `~/.agentspace-localswim`). In the rewrite, rows 2 and 7 name the
+command's own folder in place of the
 `<checkout>` paths: `%USERPROFILE%\.agentspace\operator\<hex>\system` and
 `%USERPROFILE%\.agentspace\operator\<hex>\localswim-<os>-<arch>`, the host's platform's build
 ([The operator's folder, one per command](#the-operators-folder-one-per-command)). The table is

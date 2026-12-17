@@ -351,6 +351,8 @@ fn the_linux_staging_is_in_the_login_users_home_never_under_tmp() {
             assert!(!staging.contains("tmp"), "{name}: {staging}");
         }
         let clear = plan.clear_command.as_deref().unwrap();
+        let clear_ends = format!("&& test ! -e ~/{}", plan.staging);
+        assert!(clear.ends_with(&clear_ends), "{name}: {clear}");
         for (command, staging) in [
             (clear, plan.staging.as_str()),
             (plan.install_command.as_str(), plan.staging.as_str()),
@@ -396,16 +398,61 @@ mod real_shell {
 
     use super::BOTH;
 
-    /// Runs `command` as `bash --noprofile --norc -c`, with only `PATH` (the stand-in's folder, then
-    /// the system's) and `HOME` set.
-    fn run(bin: &Path, home: &Path, command: &str) -> Output {
-        Command::new("/bin/bash")
+    /// Why `command` MUST NOT run, or `None` when it may. The test's shell runs a Linux plan's
+    /// command against a throwaway home, so a command that could reach a path outside it is
+    /// refused before anything starts: a word, split on whitespace, with a `/` that does not
+    /// begin `~/`; a word with `..`; and any `/sudo`, so every `sudo` is the bare word, which
+    /// `command -v sudo` shows is the stand-in.
+    fn refusal(command: &str) -> Option<String> {
+        if command.contains("/sudo") {
+            return Some("a path to sudo".to_string());
+        }
+        command.split_whitespace().find_map(|word| {
+            if word.contains("..") {
+                Some(format!("a word with ..: {word}"))
+            } else if word.contains('/') && !word.starts_with("~/") {
+                Some(format!("a path outside the home: {word}"))
+            } else {
+                None
+            }
+        })
+    }
+
+    /// Runs `command` as `bash --noprofile --norc -c` in `home`, with only `PATH` (the stand-in's
+    /// folder, then the system's) and `HOME` set, unless `refusal` refuses it, which starts nothing.
+    fn try_run(bin: &Path, home: &Path, command: &str) -> Result<Output, String> {
+        if let Some(why) = refusal(command) {
+            return Err(why);
+        }
+        Ok(Command::new("/bin/bash")
             .args(["--noprofile", "--norc", "-c", command])
+            .current_dir(home)
             .env_clear()
             .env("PATH", format!("{}:/usr/bin:/bin", bin.display()))
             .env("HOME", home)
             .output()
-            .unwrap()
+            .unwrap())
+    }
+
+    /// `try_run` for a command the test expects to be allowed.
+    fn run(bin: &Path, home: &Path, command: &str) -> Output {
+        try_run(bin, home, command).unwrap_or_else(|why| panic!("The guard refused: {why}"))
+    }
+
+    /// Writes the stand-in `sudo` into `bin`: it appends a line to `log` each time it runs, drops
+    /// a leading `-n` and runs the rest as the user.
+    fn write_sudo(bin: &Path, log: &Path) -> std::path::PathBuf {
+        let sudo = bin.join("sudo");
+        std::fs::write(
+            &sudo,
+            format!(
+                "#!/bin/sh\necho x >> '{}'\n[ \"$1\" = -n ] && shift\nexec \"$@\"\n",
+                log.display()
+            ),
+        )
+        .unwrap();
+        std::fs::set_permissions(&sudo, std::fs::Permissions::from_mode(0o755)).unwrap();
+        sudo
     }
 
     /// Replaces the staged `install.sh` in `home` with one that records its run and exits `code`.
@@ -426,9 +473,7 @@ mod real_shell {
         let bin = temp.path().join("bin");
         std::fs::create_dir_all(&home).unwrap();
         std::fs::create_dir_all(&bin).unwrap();
-        let sudo = bin.join("sudo");
-        std::fs::write(&sudo, "#!/bin/sh\n[ \"$1\" = -n ] && shift\nexec \"$@\"\n").unwrap();
-        std::fs::set_permissions(&sudo, std::fs::Permissions::from_mode(0o755)).unwrap();
+        let sudo = write_sudo(&bin, &temp.path().join("sudo.log"));
 
         // The real sudo MUST NEVER run: `sudo` here is the stand-in.
         let found = run(&bin, &home, "command -v sudo");
@@ -484,5 +529,36 @@ mod real_shell {
                 "{name}: a good install MUST remove the folder"
             );
         }
+    }
+
+    /// The guard refuses a command that could reach outside the throwaway home, and nothing runs:
+    /// the stand-in `sudo` writes no line to its log.
+    #[test]
+    fn the_guard_refuses_a_command_that_reaches_outside_the_home_and_runs_nothing() {
+        let temp = tempfile::tempdir().unwrap();
+        let home = temp.path().join("home");
+        let bin = temp.path().join("bin");
+        std::fs::create_dir_all(&home).unwrap();
+        std::fs::create_dir_all(&bin).unwrap();
+        let log = temp.path().join("sudo.log");
+        write_sudo(&bin, &log);
+
+        for planted in [
+            "sudo -n rm -rf -- /tmp/x",
+            "sudo -n rm -rf -- ~/../x",
+            "/usr/bin/sudo -n true",
+            "cat /etc/hostname",
+        ] {
+            assert!(
+                try_run(&bin, &home, planted).is_err(),
+                "The guard MUST refuse {planted}"
+            );
+        }
+        assert!(!log.exists(), "A refused command MUST start nothing");
+
+        // The guard does not refuse the stand-in's own use, so the log is a real witness.
+        let allowed = try_run(&bin, &home, "sudo -n true").unwrap();
+        assert!(allowed.status.success());
+        assert!(log.exists(), "The stand-in MUST log a run");
     }
 }
