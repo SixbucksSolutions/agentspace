@@ -22,13 +22,13 @@ holds where this file does not replace it.
 5. **Arm the board watcher** under the Monitor tool, for 30 minutes, and again each time it expires:
    `cd /home/ubuntu/agentspace && python3 -I ~/briefs/board-watch.py 2>&1`. The script is on this host,
    outside the repository.
-6. **v1.09 MUST NOT be laid out until v1.08 is in Completed and Terry says so.** Starting each turn takes
-   a word of its own.
+6. **v1.09 MUST NOT be laid out until Terry says so.** v1.08, which blocked it, is in Completed. Starting
+   each turn takes a word of its own.
 
 ## Where things stand
 
-- **v1.08 (#0453) is in Ready For Review**, its nine stories merged (2026-12-16), and T02's programs are
-  installed on the laptop (6:00pm Eastern that day, built from 9f16ef1).
+- **v1.08 (#0453) is in Completed** (Terry, 8:18am Eastern, 2026-12-17) with its nine stories. T02's
+  programs are installed on the laptop, built from 9f16ef1.
 - **Releases are worked in version order** (Terry, 2026-12-15), so which comes next is not a question for
   him. v1.09 (#0334) is next, and v1.10 (#0335) follows.
 - **Backlog holds no loose card.** #0479 went to v1.09 (D176).
