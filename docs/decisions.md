@@ -9154,6 +9154,11 @@ change a ruling, through the architect.
 - **A cgroup for each session needs no change to the app.** Every session on this host runs in one login
   session's scope, and root can move a running process into a scope of its own (shown the same day on a
   throwaway process). So #0299 can be built; whether it is worth building is Q31.
+- **The three sampler-test cards were run, at b54d66c on agentspace's host, 2026-12-17.** A second run of
+  `box/tests` in one extraction failed on `box/system/__pycache__` after the first passed all 656 (#0385).
+  Beside eight busy loops on 4 vCPUs, `test_agentspace_sample.py` failed the two cases #0381 and #0384 name
+  and no other of its 63, in each of two runs: at most 2.61 CPU seconds where 3.5 were wanted, and 4.85
+  where 5.0 were.
 - **`scripts/watch-sampler.ps1` reads `agentspace-sample status` alone**, never a session line, so no
   ruling here changes it.
 
