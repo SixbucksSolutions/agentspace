@@ -5219,6 +5219,40 @@ class SshdBadCheckRestore(SshdBase):
         self.assertEqual(self.root_files(), found)
         self.assertEqual(self.kept_snapshot(), kept)
 
+    def test_a_failed_check_after_a_ca_rotation_leaves_the_rotated_key_and_the_kept_set(self):
+        # (plant ss17-restore-on-no-change)
+        # The architect's ruling on D1, its scenario exactly: a first run installs CA key A; a
+        # second run rotates it to key B, which keeps the set holding A; a third run changes no file
+        # and its check fails (a foreign AllowUsers). Set A MUST NOT be put back: key B stays in
+        # place, and the kept set and the three files are unchanged.
+        self.put_old()
+        self.step_ok()
+        key_a = self.read(self.path_of(SSHD_PUB))
+        keys = os.path.join(self.root, "keys-b")
+        os.mkdir(keys)
+        subprocess.run(["ssh-keygen", "-q", "-t", "ed25519", "-N", "", "-f",
+                        os.path.join(keys, "throwaway")], check=True, stdin=subprocess.DEVNULL,
+                       env={"PATH": "/usr/bin:/bin", "HOME": self.home})
+        shutil.copyfile(os.path.join(keys, "throwaway.pub"), self.staged_pub)
+        key_b = self.staged(SSHD_PUB)
+        self.assertNotEqual(key_a, key_b)
+        self.step_ok()
+        self.assertEqual(self.read(self.path_of(SSHD_PUB)), key_b)
+        self.assertEqual(self.kept_files()[SSHD_PUB], key_a, "the rotation keeps set A")
+        self.age_kept()
+        kept = self.kept_snapshot()
+        found = self.root_files()
+        self.tc_with("allowusers", "allowusers daemon")
+        self.forget_calls()
+        code, out, err = self.run_step()
+        self.assertEqual((code, out), (1, ""))
+        self.assertEqual(err.splitlines(), [sshd_reports("allowusers daemon ", SSHD_LOGINS), SSHD_NO_CHANGE])
+        self.assertEqual(self.main_calls(), [CALL_SSHD_T, CALL_SSHD_RELOAD, CALL_SSHD_TC])
+        self.assertNotIn(CALL_SSHD_RESTART, self.calls())
+        self.assertEqual(self.read(self.path_of(SSHD_PUB)), key_b, "the rotated key stays")
+        self.assertEqual(self.root_files(), found)
+        self.assertEqual(self.kept_snapshot(), kept)
+
     def test_a_failing_sshd_T_C_on_a_run_that_changed_files_puts_the_kept_set_back(self):
         # (plant ss18-tc-exit-silent)
         # D2: sshd -T -C exits 3; set -e alone would end the step silently after the reload. It
