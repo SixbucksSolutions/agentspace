@@ -18,6 +18,11 @@ pub fn owner_only(_path: &Path) -> bool {
     false
 }
 
+/// Not the contract's: there is no user SID on this platform.
+pub fn user_sid() -> Option<String> {
+    None
+}
+
 /// Not the contract's: no private key's rules are verified on this platform.
 pub fn verify_private_key(_path: &Path) -> bool {
     false

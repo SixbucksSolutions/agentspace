@@ -13,6 +13,9 @@
 #![deny(unsafe_code)]
 
 mod atomic;
+mod github;
+#[cfg(windows)]
+mod github_windows;
 mod live;
 mod paths;
 mod schemas;
@@ -26,6 +29,10 @@ use std::collections::HashSet;
 use std::fmt;
 
 pub use atomic::{write_atomically, write_atomically_within};
+pub use github::{
+    GithubToken, StateFailure, github_token, github_token_path, is_github_token,
+    remove_github_token, store_github_token,
+};
 pub use live::{is_live, last_lease_end, lease_end, lease_horizon, live_count};
 pub use paths::{Paths, resolve_paths};
 pub use store::{LockGuard, StoreError, lock, read, write};

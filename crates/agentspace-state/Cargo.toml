@@ -14,13 +14,24 @@ serde = { version = "=1.0.229", default-features = false }
 # No default features: resolve-http and resolve-file stay off, so a validator never fetches a
 # reference (D38).
 jsonschema = { version = "=0.60.2", default-features = false }
+# A project's GitHub token, held in memory that zeroes itself when dropped (src/github.rs; D181
+# G4). The version agentspace-push pins.
+zeroize = { version = "=1.8.2", default-features = false, features = ["alloc"] }
 
-# Only the Windows half uses it: the POSIX rename and its MoveFileExW fallback (src/windows.rs), the
-# only unsafe calls. The version is
-# the one already in Cargo.lock (published 2025-10-06).
+# Only the Windows half uses it: the POSIX rename and its MoveFileExW fallback (src/windows.rs), and
+# the GitHub token's DPAPI calls and owner-only creates (src/github_windows.rs), the only unsafe
+# calls. The version is the one already in Cargo.lock (published 2025-10-06).
 [target.'cfg(windows)'.dependencies]
-windows-sys = { version = "=0.61.2", features = ["Win32_Foundation", "Win32_Storage_FileSystem", "Win32_System_WindowsProgramming"] }
+windows-sys = { version = "=0.61.2", features = ["Win32_Foundation", "Win32_Security", "Win32_Security_Authorization", "Win32_Security_Cryptography", "Win32_Storage_FileSystem", "Win32_System_WindowsProgramming"] }
+# D17's one owner-only check and the user's SID, for the GitHub token's folder and file
+# (src/github_windows.rs). It depends on no agentspace crate, so there is no cycle.
+agentspace-credential = { path = "../agentspace-credential" }
 
 [dev-dependencies]
 # Throwaway folders for the on-disk tests; the version agentspace-credential already uses.
 tempfile = { version = "=3.23.0", default-features = false }
+
+# The Windows tests of the GitHub token file: DPAPI and the access rules, called directly
+# (tests/github_token.rs). The version the other crates already use.
+[target.'cfg(windows)'.dev-dependencies]
+windows-sys = { version = "=0.61.2", default-features = false, features = ["Win32_Foundation", "Win32_Security", "Win32_Security_Authorization", "Win32_Security_Cryptography", "Win32_Storage_FileSystem"] }

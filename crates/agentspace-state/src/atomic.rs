@@ -36,13 +36,17 @@ fn random_bits() -> u128 {
 
 /// Makes `<file name>.<32 hex digits>.tmp` beside the file, a name a reader never takes for the
 /// file, and returns it with the new file open.
-fn create_temp(path: &Path, name: &std::ffi::OsStr) -> io::Result<(PathBuf, File)> {
+fn create_temp(
+    path: &Path,
+    name: &std::ffi::OsStr,
+    create: &CreateTemp,
+) -> io::Result<(PathBuf, File)> {
     let mut last = io::Error::other("no temporary file name was free");
     for _ in 0..8 {
         let mut temp_name: OsString = name.to_os_string();
         temp_name.push(format!(".{:032x}.tmp", random_bits()));
         let temp = path.with_file_name(temp_name);
-        match sys::create_temp_file(&temp) {
+        match create(&temp) {
             Ok(f) => return Ok((temp, f)),
             Err(e) if e.kind() == io::ErrorKind::AlreadyExists => last = e,
             Err(e) => return Err(e),
@@ -95,6 +99,30 @@ fn write_within_using(
 /// The move over the file: `sys::replace`, or a stand-in in a test of the retry.
 type Replace<'a> = dyn FnMut(&File, &Path, &Path) -> Result<(), ReplaceFailure> + 'a;
 
+/// What makes the temporary file: `sys::create_temp_file`, or a creator that gives the new file
+/// its access rules in its create call (the GitHub token file, state.md, A project's GitHub
+/// token). It MUST fail with `ErrorKind::AlreadyExists` when the name is taken.
+pub(crate) type CreateTemp = dyn Fn(&Path) -> io::Result<File>;
+
+/// [`write_atomically`], with the temporary file made by `create` in place of
+/// `sys::create_temp_file`. Every other rule of [`write_atomically`] holds, the temporary file's
+/// deletion on a failure included.
+#[cfg_attr(not(windows), allow(dead_code))]
+pub(crate) fn write_atomically_creating(
+    path: &Path,
+    bytes: &[u8],
+    create: &CreateTemp,
+) -> io::Result<()> {
+    write_atomically_full(
+        path,
+        bytes,
+        REPLACE_WAIT,
+        RETRY_EVERY,
+        &mut sys::replace,
+        create,
+    )
+}
+
 fn write_atomically_with(
     path: &Path,
     bytes: &[u8],
@@ -102,10 +130,21 @@ fn write_atomically_with(
     every: Duration,
     replace: &mut Replace,
 ) -> io::Result<()> {
+    write_atomically_full(path, bytes, wait, every, replace, &sys::create_temp_file)
+}
+
+fn write_atomically_full(
+    path: &Path,
+    bytes: &[u8],
+    wait: Duration,
+    every: Duration,
+    replace: &mut Replace,
+    create: &CreateTemp,
+) -> io::Result<()> {
     let name = path
         .file_name()
         .ok_or_else(|| io::Error::new(io::ErrorKind::InvalidInput, "the path names no file"))?;
-    let (temp, mut handle) = create_temp(path, name)?;
+    let (temp, mut handle) = create_temp(path, name, create)?;
     let remove_temp = || {
         let _ = fs::remove_file(&temp);
     };
