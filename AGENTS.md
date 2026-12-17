@@ -320,10 +320,10 @@ lease API: projects ask for compute and get a way to SSH in, without knowing wha
   programs were installed on the laptop by 4:12pm** that day, built from 13a0954 (8 files, 0 mismatched; the
   keeper program not restarted, since none of its source changed), and agentspace's host was synced by then;
   its installed sampler gave the right words for a failed write, the disk floor, a kill and a sound run.
-- **v1.09's epic, #0334, is in Ready For Review** (2026-12-17), all six of its stories merged and installed,
-  and its milestones are ended, so `milestones.json` holds none. v1.10 (#0335) is next in order; it and the
-  releases after it MUST NOT be laid out until v1.09 is in Completed and Terry says so. **The architect who
-  lays out v1.10 reads [docs/handoff-v1.10.md](docs/handoff-v1.10.md) first**; it stands alone.
+- **v1.09 is in Completed** (Terry, on the board, 4:26pm Eastern, 2026-12-17): #0334 and its six stories,
+  all installed, and its milestones are ended, so `milestones.json` holds none. v1.10 (#0335) is next in
+  order; it and the releases after it MUST NOT be laid out until Terry says so. **The architect who lays out
+  v1.10 reads [docs/handoff-v1.10.md](docs/handoff-v1.10.md) first**; it stands alone.
 - **Where v1.0 got to before its layout:** D105 to D121 in [docs/decisions.md](docs/decisions.md), from
   2026-11-28. The real project is ItineraryWatch, on `linux/arm64` (D105, D106, D109, D110). Every
   host moved to us-east-2, and the four us-west-2 hosts were torn down (D107). v1.0-T00 ran ahead of

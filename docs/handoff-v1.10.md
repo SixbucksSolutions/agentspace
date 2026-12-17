@@ -23,15 +23,15 @@ where this file does not replace it.
 5. **Arm the board watcher** under the Monitor tool, for 30 minutes, and again each time it expires:
    `cd /home/ubuntu/agentspace && python3 -I ~/briefs/board-watch.py 2>&1`. The script is on this host,
    outside the repository.
-6. **v1.10 MUST NOT be laid out until Terry says so**, and v1.09 is in Completed. Nothing of it is designed,
+6. **v1.10 MUST NOT be laid out until Terry says so.** Nothing of it is designed,
    numbered or created. The order is then: check each card's premise, settle the design as a numbered
    decision, the layout as another, the plan file, and the stories with their board links in Ready For Work.
 7. **No turn starts on the word to lay out.** Starting each turn takes a word of its own.
 
 ## Where things stand
 
-- **v1.09 (#0334) is merged**, its six stories #0480 to #0484 and #0486, in three turns. AGENTS.md says whether
-  Terry has moved it to Completed, and what is installed.
+- **v1.09 (#0334) is in Completed** (Terry, 4:26pm Eastern, 2026-12-17) with its six stories, #0480 to #0484 and
+  #0486, which ran in three turns. All of it is installed on the laptop and on agentspace's host.
 - **Releases are worked in version order** (Terry, 2026-12-15), so which comes next is not a question for
   him. v1.10 (#0335) is next, and v1.11 (#0336) follows.
 - **Backlog holds no loose card**, and v1.09's turns left none.
