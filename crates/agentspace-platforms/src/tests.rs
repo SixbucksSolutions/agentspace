@@ -336,3 +336,231 @@ fn the_two_linux_platforms_differ_only_in_image_type_and_localswim_target() {
 fn the_embedded_bootstrap_is_the_one_the_row_gives() {
     assert!(LINUX_ARM64.bootstrap().unwrap().script == embedded::BOOTSTRAP);
 }
+
+/// D181 H8 (#0489): a Linux host stages in the login user's home, never under `/tmp`.
+#[test]
+fn the_linux_staging_is_in_the_login_users_home_never_under_tmp() {
+    for platform in BOTH {
+        let name = platform.platform();
+        let plan = platform.sync_plan().unwrap();
+        for staging in [plan.staging.as_str(), plan.localswim_staging.as_str()] {
+            assert!(
+                !staging.starts_with('/') && !staging.starts_with('~'),
+                "{name}: {staging}"
+            );
+            assert!(!staging.contains("tmp"), "{name}: {staging}");
+        }
+        let clear = plan.clear_command.as_deref().unwrap();
+        let clear_ends = format!("&& test ! -e ~/{}", plan.staging);
+        assert!(clear.ends_with(&clear_ends), "{name}: {clear}");
+        for (command, staging) in [
+            (clear, plan.staging.as_str()),
+            (plan.install_command.as_str(), plan.staging.as_str()),
+            (
+                plan.localswim_install_command.as_str(),
+                plan.localswim_staging.as_str(),
+            ),
+        ] {
+            let home_form = format!("~/{staging}");
+            assert!(command.contains(&home_form), "{name}: {command}");
+            // Every mention of the folder is its `~/` form.
+            assert_eq!(
+                command.matches(staging).count(),
+                command.matches(&home_form).count(),
+                "{name}: {command}"
+            );
+        }
+        for field in [
+            plan.staging.as_str(),
+            plan.install_command.as_str(),
+            clear,
+            plan.claude_folder_command.as_str(),
+            plan.claude_md_path.as_str(),
+            plan.localswim_staging.as_str(),
+            plan.localswim_install_command.as_str(),
+            plan.install_warnings_path.as_deref().unwrap(),
+        ] {
+            assert!(!field.contains("/tmp/"), "{name}: {field}");
+        }
+    }
+}
+
+/// The real-shell test (D181 H8; #0489): the plan's clear and install commands, run by bash against
+/// a throwaway home, with a stand-in `sudo` first on `PATH` so the real one never starts. Nothing
+/// of the environment is printed.
+#[cfg(unix)]
+mod real_shell {
+    use std::os::unix::fs::PermissionsExt;
+    use std::path::Path;
+    use std::process::{Command, Output};
+
+    use agentspace_operator_api::HostPlatform;
+
+    use super::BOTH;
+
+    /// Why `command` MUST NOT run, or `None` when it may. The test's shell runs a Linux plan's
+    /// command against a throwaway home, so a command that could reach a path outside it is
+    /// refused before anything starts: a word, split on whitespace, with a `/` that does not
+    /// begin `~/`; a word with `..`; and any `/sudo`, so every `sudo` is the bare word, which
+    /// `command -v sudo` shows is the stand-in.
+    fn refusal(command: &str) -> Option<String> {
+        if command.contains("/sudo") {
+            return Some("a path to sudo".to_string());
+        }
+        command.split_whitespace().find_map(|word| {
+            if word.contains("..") {
+                Some(format!("a word with ..: {word}"))
+            } else if word.contains('/') && !word.starts_with("~/") {
+                Some(format!("a path outside the home: {word}"))
+            } else {
+                None
+            }
+        })
+    }
+
+    /// Runs `command` as `bash --noprofile --norc -c` in `home`, with only `PATH` (the stand-in's
+    /// folder, then the system's) and `HOME` set, unless `refusal` refuses it, which starts nothing.
+    fn try_run(bin: &Path, home: &Path, command: &str) -> Result<Output, String> {
+        if let Some(why) = refusal(command) {
+            return Err(why);
+        }
+        Ok(Command::new("/bin/bash")
+            .args(["--noprofile", "--norc", "-c", command])
+            .current_dir(home)
+            .env_clear()
+            .env("PATH", format!("{}:/usr/bin:/bin", bin.display()))
+            .env("HOME", home)
+            .output()
+            .unwrap())
+    }
+
+    /// `try_run` for a command the test expects to be allowed.
+    fn run(bin: &Path, home: &Path, command: &str) -> Output {
+        try_run(bin, home, command).unwrap_or_else(|why| panic!("The guard refused: {why}"))
+    }
+
+    /// Writes the stand-in `sudo` into `bin`: it appends a line to `log` each time it runs, drops
+    /// a leading `-n` and runs the rest as the user.
+    fn write_sudo(bin: &Path, log: &Path) -> std::path::PathBuf {
+        let sudo = bin.join("sudo");
+        std::fs::write(
+            &sudo,
+            format!(
+                "#!/bin/sh\necho x >> '{}'\n[ \"$1\" = -n ] && shift\nexec \"$@\"\n",
+                log.display()
+            ),
+        )
+        .unwrap();
+        std::fs::set_permissions(&sudo, std::fs::Permissions::from_mode(0o755)).unwrap();
+        sudo
+    }
+
+    /// Replaces the staged `install.sh` in `home` with one that records its run and exits `code`.
+    fn stage(home: &Path, code: i32) {
+        let folder = home.join(".agentspace-system");
+        std::fs::create_dir_all(&folder).unwrap();
+        std::fs::write(
+            folder.join("install.sh"),
+            format!("echo ran >> \"$HOME/ran\"\nexit {code}\n"),
+        )
+        .unwrap();
+    }
+
+    #[test]
+    fn the_staging_commands_run_in_the_login_users_home_and_remove_it_only_after_a_good_install() {
+        let temp = tempfile::tempdir().unwrap();
+        let home = temp.path().join("home");
+        let bin = temp.path().join("bin");
+        std::fs::create_dir_all(&home).unwrap();
+        std::fs::create_dir_all(&bin).unwrap();
+        let sudo = write_sudo(&bin, &temp.path().join("sudo.log"));
+
+        // The real sudo MUST NEVER run: `sudo` here is the stand-in.
+        let found = run(&bin, &home, "command -v sudo");
+        assert!(found.status.success());
+        assert_eq!(
+            String::from_utf8(found.stdout).unwrap().trim_end(),
+            sudo.to_str().unwrap(),
+            "sudo MUST be the stand-in"
+        );
+
+        for platform in BOTH {
+            let name = platform.platform();
+            let plan = platform.sync_plan().unwrap();
+            let clear = plan.clear_command.as_deref().unwrap();
+            let staged = home.join(&plan.staging);
+            let ran = home.join("ran");
+            let _ = std::fs::remove_file(&ran);
+
+            // (i) `~` is the login user's HOME.
+            let tilde = run(&bin, &home, "printf %s ~");
+            assert_eq!(
+                String::from_utf8(tilde.stdout).unwrap(),
+                home.to_str().unwrap(),
+                "{name}: ~ MUST be HOME"
+            );
+
+            // (ii) An install that exits 1 fails the command and leaves the staging folder.
+            stage(&home, 1);
+            let failed = run(&bin, &home, &plan.install_command);
+            assert!(
+                !failed.status.success(),
+                "{name}: a failed install MUST fail"
+            );
+            assert!(ran.exists(), "{name}: install.sh MUST run from the home");
+            assert!(
+                staged.exists(),
+                "{name}: a failed install MUST leave the folder"
+            );
+
+            // (iii) The clear removes it and exits 0.
+            let cleared = run(&bin, &home, clear);
+            assert!(cleared.status.success(), "{name}: the clear MUST exit 0");
+            assert!(!staged.exists(), "{name}: the clear MUST remove the folder");
+
+            // (iv) An install that exits 0 succeeds and removes the folder.
+            let _ = std::fs::remove_file(&ran);
+            stage(&home, 0);
+            let good = run(&bin, &home, &plan.install_command);
+            assert!(good.status.success(), "{name}: a good install MUST exit 0");
+            assert!(ran.exists(), "{name}: install.sh MUST run from the home");
+            assert!(
+                !staged.exists(),
+                "{name}: a good install MUST remove the folder"
+            );
+        }
+    }
+
+    /// The guard refuses a command that could reach outside the throwaway home, and nothing runs:
+    /// the stand-in `sudo` writes no line to its log.
+    #[test]
+    fn the_guard_refuses_a_command_that_reaches_outside_the_home_and_runs_nothing() {
+        let temp = tempfile::tempdir().unwrap();
+        let home = temp.path().join("home");
+        let bin = temp.path().join("bin");
+        std::fs::create_dir_all(&home).unwrap();
+        std::fs::create_dir_all(&bin).unwrap();
+        let log = temp.path().join("sudo.log");
+        write_sudo(&bin, &log);
+
+        // Each planted command names only a path that does not exist, or one inside the temp
+        // folder, so a loosened guard MUST NOT reach a real sudo or a real file of the host.
+        for planted in [
+            "sudo -n rm -rf -- /tmp/nonexistent-agentspace-guard-x",
+            "sudo -n rm -rf -- ~/../x",
+            "/nonexistent-agentspace-guard/sudo -n true",
+            "cat /nonexistent-agentspace-guard/hostname",
+        ] {
+            assert!(
+                try_run(&bin, &home, planted).is_err(),
+                "The guard MUST refuse {planted}"
+            );
+        }
+        assert!(!log.exists(), "A refused command MUST start nothing");
+
+        // The guard does not refuse the stand-in's own use, so the log is a real witness.
+        let allowed = try_run(&bin, &home, "sudo -n true").unwrap();
+        assert!(allowed.status.success());
+        assert!(log.exists(), "The stand-in MUST log a run");
+    }
+}

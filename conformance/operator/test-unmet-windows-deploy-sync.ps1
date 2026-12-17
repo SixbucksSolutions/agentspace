@@ -252,7 +252,7 @@ Invoke-HostFile -FileName 'test-unmet-windows-deploy-sync.ps1' -Push -Body {
         if (@($win[0].a)[-1] -cne "${aliasW}:.agentspace-system") { 'box\windows was sent to another alias than the Windows host''s' }
         foreach ($m in (Get-WnFolderProblems $win[0].locals[0] 'box\windows' 'The Windows host''s folder' -Without 'tests')) { $m }
         foreach ($s in $sys) {
-          if (@($s.a)[-1] -cnotmatch '^agentspace-host\.(example|swimcoach):/tmp/agentspace-system$') { 'box\system was sent to something other than a Linux host''s staging folder' }
+          if (@($s.a)[-1] -cnotmatch '^agentspace-host\.(example|swimcoach):\.agentspace-system$') { 'box\system was sent to something other than a Linux host''s staging folder' }
           foreach ($m in (Get-WnFolderProblems $s.locals[0] 'box\system' 'A Linux host''s folder')) { $m }
         }
         $cli = @($scp | Where-Object { $_.locals.Count -gt 0 -and -not $_.locals[0].isDir -and $_.locals[0].leaf -like 'localswim-*' })

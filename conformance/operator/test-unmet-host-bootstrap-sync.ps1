@@ -47,7 +47,7 @@ $bs = 'operator.md#bootstrap'
 $sy = 'operator.md#sync'
 $alias = 'agentspace-host.agentspace'
 $caf = 'ClearAllForwardings=yes'
-$staging = '/tmp/agentspace-system'
+$staging = '.agentspace-system'
 $bootErr = 'The toolchain bootstrap failed on the instance.'
 
 function Initialize-Setup($H, $S, [hashtable]$Rule = @{}) {
@@ -198,7 +198,7 @@ function Test-SyncCalls([string]$Name, [string[]]$Arguments, [string]$Alias, [st
       $a = @($scp[2]['a'])
       if ($a.Count -ne 5 -or -not (Test-Same $a[0..2] @('-o', $caf, '-q')) -or -not (Test-HpSamePath $a[3] $claude) -or $a[4] -cne "${Alias}:.claude/CLAUDE.md") { $p.Add("scp of CLAUDE.md is not ... %USERPROFILE%\.claude\CLAUDE.md ${Alias}:.claude/CLAUDE.md") }
       $a = @($scp[3]['a'])
-      if ($a.Count -ne 5 -or -not (Test-Same $a[0..2] @('-o', $caf, '-q')) -or $a[4] -cne "${Alias}:/tmp/localswim") { $p.Add("scp of the localswim CLI is not ... <build> ${Alias}:/tmp/localswim") }
+      if ($a.Count -ne 5 -or -not (Test-Same $a[0..2] @('-o', $caf, '-q')) -or $a[4] -cne "${Alias}:.agentspace-localswim") { $p.Add("scp of the localswim CLI is not ... <build> ${Alias}:.agentspace-localswim") }
     }
     Write-HpProblems "${sy}: every ssh and scp of $($Arguments -join ' ') names the alias $Alias with exactly the arguments of operator.md's table, the push's ssh with BatchMode (steps 1 to 9; Its ssh and scp calls)" $p
 

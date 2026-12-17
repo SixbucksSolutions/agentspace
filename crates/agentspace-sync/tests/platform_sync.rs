@@ -425,7 +425,7 @@ fn builds_for(
             rig.same_list(
                 "The CLI's copy",
                 &cli[0].args[..3].iter().cloned().chain([cli[0].args[4].clone()]).collect::<Vec<_>>(),
-                &svec(&["-o", "ClearAllForwardings=yes", "-q", &format!("{a}:/tmp/localswim")]),
+                &svec(&["-o", "ClearAllForwardings=yes", "-q", &format!("{a}:.agentspace-localswim")]),
             );
             let snap = log.file_snap("scp", cli[0].n);
             rig.check(
@@ -654,7 +654,7 @@ fn sync_all_covers_every_ready_host_of_every_linux_platform_naming_each_by_its_h
         let clis: Vec<String> = log
             .calls("scp")
             .iter()
-            .filter(|c| c.args.last().is_some_and(|a| a.ends_with(":/tmp/localswim")))
+            .filter(|c| c.args.last().is_some_and(|a| a.ends_with(":.agentspace-localswim")))
             .filter_map(|c| c.args.get(3).cloned())
             .collect();
         rig.check(

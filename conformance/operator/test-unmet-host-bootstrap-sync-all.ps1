@@ -129,7 +129,7 @@ Invoke-HpInHome -Name "${sec}: sync -All over five records" -NeedsLocalswim -Bod
   $goCalls = @($calls | Where-Object { $_['kind'] -eq 'go' })
   $scp = @($calls | Where-Object { $_['kind'] -eq 'scp' })
   $systems = @($scp | Where-Object { $_['a'] -contains '-r' })
-  $cli = @($scp | Where-Object { [string]$_['a'][-1] -like '*:/tmp/localswim' })
+  $cli = @($scp | Where-Object { [string]$_['a'][-1] -like '*:.agentspace-localswim' })
   if ($goCalls.Count -ne 1) { $p.Add("go was started $($goCalls.Count) times, not once") }
   if (@($lines | Where-Object { $_ -ceq $building }).Count -ne 1) { $p.Add('The build message is not printed once, in the first host''s part') }
   if ($lines -ccontains $skipGo) { $p.Add('The skip message was printed though go built') }
@@ -171,7 +171,7 @@ Invoke-HpInHome -Name "${sec}: sync -All with no go" -Body {
   Add-HpRunProblems $p $r 0
   if (@($lines | Where-Object { $_ -ceq $skipGo }).Count -ne 1) { $p.Add('The skip message is not printed once, in the first host''s part') }
   if (@($calls | Where-Object { $_['kind'] -eq 'go' }).Count -gt 0) { $p.Add('go was started') }
-  if (@($calls | Where-Object { $_['kind'] -eq 'scp' -and [string]$_['a'][-1] -like '*:/tmp/localswim' }).Count -gt 0) { $p.Add('A localswim build was copied though none was made') }
+  if (@($calls | Where-Object { $_['kind'] -eq 'scp' -and [string]$_['a'][-1] -like '*:.agentspace-localswim' }).Count -gt 0) { $p.Add('A localswim build was copied though none was made') }
   if (-not (Test-Same (Get-Blocks $calls) $allBlocks)) { $p.Add('The ready hosts were not all synced') }
   Write-HpProblems "${sec}: with no go the skip message is printed once, in the first host's part, the hosts are all synced, and it is no failure (Every host at once; sync, step 7)" $p
 }
@@ -208,7 +208,7 @@ Invoke-HpInHome -Name "${sec}: a localswim build that fails" -NeedsLocalswim -Bo
   if (@($lines | Where-Object { $_ -ceq $building }).Count -ne 1) { $p.Add('The build message is not printed once') }
   if (@($lines | Where-Object { $_ -ceq $buildFailed }).Count -ne 3) { $p.Add('The build''s failure is not the message of each of the three synced hosts'' parts, at the same step') }
   if ($lines -cnotcontains 'go build wrote this') { $p.Add('go''s own output did not pass through') }
-  if (@($calls | Where-Object { $_['kind'] -eq 'scp' -and [string]$_['a'][-1] -like '*:/tmp/localswim' }).Count -gt 0) { $p.Add('A localswim build was copied though it failed') }
+  if (@($calls | Where-Object { $_['kind'] -eq 'scp' -and [string]$_['a'][-1] -like '*:.agentspace-localswim' }).Count -gt 0) { $p.Add('A localswim build was copied though it failed') }
   if ($lines.Count -eq 0 -or $lines[-1] -cne 'agentspace: 3 of 5 hosts failed.') { $p.Add('The last line of stderr is not agentspace: 3 of 5 hosts failed.') }
   $iFail = @(0..($lines.Count - 1) | Where-Object { $lines[$_] -ceq $buildFailed })
   $idx = @(Get-HostLineIndexes $lines)

@@ -44,10 +44,10 @@ mod tests {
     fn the_install_removes_the_staging_folder_only_after_it_succeeded() {
         let plan = linux();
         let (install, removal) = plan.install_command.split_once(" && ").unwrap();
-        assert!(install.contains("bash /tmp/agentspace-system/install.sh"));
-        assert!(removal.contains("rm -rf -- /tmp/agentspace-system"));
+        assert!(install.contains("bash ~/.agentspace-system/install.sh"));
+        assert!(removal.contains("rm -rf -- ~/.agentspace-system"));
         let parts: Vec<&str> = plan.localswim_install_command.split(" && ").collect();
         assert_eq!(parts.len(), 3);
-        assert!(parts[2].contains("rm -f -- /tmp/localswim"));
+        assert!(parts[2].contains("rm -f -- ~/.agentspace-localswim"));
     }
 }
