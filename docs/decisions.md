@@ -9388,6 +9388,16 @@ architect lease as we're going to work T03 next". RFC 2119 keywords; the capital
 - **N7, the tests hold `start` with no new seam in the product:** they run it in process with a `Popen` that
   returns once the sampler has exited, or an equal way. The plants are today's code for each of the four.
 - **N8, the record does not change,** so the sampler stays `agentspace-sample 3`.
+- **What the dev lead's premise check at b2f6dbe settled** (2026-12-17). Every premise above held, the
+  unexpected error now run and not only read.
+  - **One more fault, fixed here too:** `start` reads the record and then polls the sampler. A sampler that
+    writes its start line and exits between the two is judged on the stale read: a sound 1-second run was
+    told it had exited "before it wrote its start line", with its whole record on disk. A pass that has an exit
+    code MUST judge the record and the marker as read after that code.
+  - **N3, when the killed sampler's record has an end line, that line decides:** an early reason is
+    reported as in N1, and the three of N5 keep today's lines.
+  - **N4, changed for a kill:** it leaves nothing in the journal and no `.error` file, so `start` names the
+    signal from the exit status and points nowhere. It MUST NOT guess who sent it.
 
 **The layout:**
 - **E1.09-T03-S01 (#0486) carries #0485,** 1.5 hours, on agentspace's EC2 host with one dev lead. It owns
