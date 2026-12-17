@@ -2324,7 +2324,11 @@ D27's per-agent footprint is measured.
   orphaned before it could be seen, when its session ID is an attributed session leader's or its
   CLAUDE_PID names the session; once attributed, a process (its PID and start time) stays the
   session's until it ends or the session does. Records from before it name
-  "agentspace-sample 1" ([docs/footprint.md](footprint.md)).
+  "agentspace-sample 1" ([docs/footprint.md](footprint.md)). **Changed again by v1.09's
+  E1.09-T01-S01 (#0480), 2026-12-17, D177 M1 to M3:** an attributed process stays the session's
+  until it ends, also after the session does, so a session's work is counted until that work ends. A
+  `claude` process an ended session holds becomes a session of its own. Records from then on name
+  "agentspace-sample 3".
 - **Each sample MUST record the session's own process apart from its descendants.** The session's
   own process is paid once per session, whatever it is doing. Its descendants, the tool calls, are
   what grows with the number of subagents working at once (D27). The footprint table (v0.03-T03)

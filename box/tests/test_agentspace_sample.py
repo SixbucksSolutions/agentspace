@@ -15,6 +15,7 @@ directory, so the sampler's state (~/agentspace-samples/) never touches another 
 box.
 """
 
+import builtins
 import contextlib
 import errno
 import importlib.machinery
@@ -30,6 +31,7 @@ import socket
 import subprocess
 import sys
 import tempfile
+import threading
 import time
 import unittest
 import uuid
@@ -1513,14 +1515,14 @@ class TestSeamsAndNewMembers(SampleTestBase):
             self.assertGreater(h["disk_free_bytes"], 0)
             self.assertLessEqual(h["disk_free_bytes"], total)
 
-    def test_sampler_names_the_second_format(self):
-        # Plant: S-VERSION (the version left at agentspace-sample 1).
+    def test_sampler_names_the_third_format(self):
+        # Plant: S-VERSION (the version left at agentspace-sample 2).
         stub = self.make_stub()
         self.start("version", "--interval", "1", "--for", "3s", "--match", stub.match)
         self.wait_session("version")
-        self.assertEqual(self.records("version")[0]["sampler"], "agentspace-sample 2")
+        self.assertEqual(self.records("version")[0]["sampler"], "agentspace-sample 3")
         rc, so, se = self.sample("--version")
-        self.assertEqual((rc, so, se), (0, "agentspace-sample 2\n", ""))
+        self.assertEqual((rc, so, se), (0, "agentspace-sample 3\n", ""))
 
 
 class Harness(SampleTestBase):
@@ -2018,6 +2020,984 @@ class InProcessAttribution(unittest.TestCase):
             600: stat(1, 2500, 600, utime=40),
         }
         self.assertEqual(self.step(procs), 140)
+
+
+# ---------------------------------------------------------------------------------------------
+# E1.09-T01-S01 (#0480): what an ended session leaves in the record, the host's swap and the
+# transcript each session names (D177, M1 to M5). The cases of this block follow the rulings, never
+# what the sampler happens to do.
+
+SEAM_MEMINFO = "AGENTSPACE_SAMPLE_TEST_MEMINFO"
+
+# Made-up ids, obviously so.
+ID_ONE = "11111111-2222-4333-8444-555555555555"
+ID_TWO = "aaaaaaaa-bbbb-4ccc-8ddd-eeeeeeeeeeee"
+
+
+def start_ticks_of(pid):
+    """The start time, in ticks, of a live process: field 22 of its /proc/<pid>/stat."""
+    with open("/proc/%d/stat" % pid, "rb") as f:
+        data = f.read()
+    return int(data[data.rindex(b")") + 2:].split()[19])
+
+
+class EndedOrphanScenario(ScenarioBase):
+    """A stub session is seen with a burner in its tools, and ends: its root is killed while the
+    burner, an orphan in a session of its own by then, burns on. The burner then holds, which fixes
+    its CPU, and last it ends. Every amount a case expects is one the burner said it had used (M9)."""
+
+    run_name = "endedorphan"
+    first_ended = ()
+
+    @classmethod
+    def play(cls, h):
+        run = cls.run_name
+        stub, cls.base = cls.start_with_stub(h, run)
+        # The shell ends only once a sample has seen the burner as a descendant: nothing else links
+        # the two.
+        tail, release = h.wait_tail("ended")
+        burner = h.launch_burner(stub, "ended", "setsid", tail, False)
+        h.wait_fresh_session(run, lambda s: s["tools"]["procs"] >= 3)
+        with open(release, "w"):
+            pass
+        h.wait_orphaned(burner)
+        cls.live = h.wait_sample_after_cpu(run, burner, 1.0)
+
+        stub.kill()
+        cls.survived = not h.gone(burner.pid())
+        seq = h.last_seq(run)
+        wait_for(lambda: h.last_seq(run) >= seq + 3, HANG_S)
+        cls.first_ended = [s for s in h.sessions(run) if s.get("ended")]
+        if not cls.first_ended:
+            return  # Each case says so by its own assertion.
+
+        is_ended = lambda s: s.get("ended") is True
+        cls.burning = h.wait_sample_after_cpu(run, burner, burner.used() + BURN_S, is_ended)
+        used = burner.hold()
+        cls.held = h.wait_sample_after_cpu(run, burner, used, is_ended)
+        burner.end()
+        cls.exited = wait_for(lambda: h.gone(burner.pid()), HANG_S)
+        # The sample after the next one began once the burner had gone.
+        seq = h.last_seq(run)
+        wait_for(lambda: h.last_seq(run) >= seq + 4, HANG_S)
+        cls.samples_after = h.last_seq(run) - seq
+        cls.lines = h.sessions(run)
+        cls.after_exit = [s for s in cls.lines if s["seq"] >= seq + 2]
+
+    def setUp(self):
+        super().setUp()
+        self.assertTrue(self.survived, "The orphan ended with its session")
+        self.assertTrue(self.first_ended, "No session line counts the orphan, 3 samples after the "
+                        "session's root was killed while it burned")
+
+    def test_a_session_that_ends_keeps_its_lines_while_its_orphan_burns(self):
+        # Plant: S-ENDEDOFF (an ended session is dropped at once, as before v1.09).
+        # Plant: S-ENDEDFLAG (the ended lines carry no "ended" member).
+        # Plant: S-ENDEDMEM (the ended lines keep the session's last memory in self).
+        live = [s for s in self.lines if "ended" not in s][-1]
+        for s in self.first_ended:
+            self.assertIs(s["ended"], True)
+            self.assertEqual(s["session"], live["session"])
+            self.assertEqual(s["cwd"], live["cwd"])
+            self.assertEqual(s["self"], {"cpu_s": live["self"]["cpu_s"], "pss_kib": 0, "rss_kib": 0})
+            self.assertEqual((s["tools"]["procs"], s["tools"]["orphan_procs"]), (1, 1))
+            self.assertGreater(s["tools"]["pss_kib"], 0)
+
+    def test_ended_lines_count_the_orphans_work(self):
+        # Plant: S-ENDEDFROZEN (an ended session's tools stay as they were at its end: the held
+        # processes are no longer read).
+        # Plant: S-ENDEDDOUBLE (an ended session's held processes counted twice).
+        self.assertEqual(self.live[0]["tools"]["orphan_procs"], 1, "Not counted while it was live")
+        for line, low, high in (self.live, self.burning, self.held):
+            self.h.assert_cpu_counted(self.rise(line), low, high)
+        self.assertGreater(self.burning[0]["tools"]["cpu_s"], self.live[0]["tools"]["cpu_s"] + BURN_S / 2)
+
+    def test_tools_cpu_never_falls_across_the_end(self):
+        # Plant: S-ENDEDFALL (an ended session's tools.cpu_s counts only the processes alive, so the
+        # CPU of one that ended leaves it).
+        values = [s["tools"]["cpu_s"] for s in self.lines]
+        drops = [i for i, (a, b) in enumerate(zip(values, values[1:])) if b < a]
+        self.assertEqual(drops, [], "tools.cpu_s fell after session lines %r" % (drops,))
+
+    def test_no_line_once_the_orphan_has_ended(self):
+        # Plant: S-KEEPEMPTY (an ended session that holds nothing alive keeps its line).
+        self.assertTrue(self.exited, "The orphan did not end")
+        self.assertGreaterEqual(self.samples_after, 4)
+        self.assertEqual(self.after_exit, [], "A session had lines after its orphan ended")
+
+    def test_a_live_line_has_no_ended_member(self):
+        # Plant: S-ENDEDALWAYS (every session line carries "ended", false while it is alive).
+        first = self.first_ended[0]["seq"]
+        live = [s for s in self.lines if s["seq"] < first]
+        self.assertGreaterEqual(len(live), 3)
+        for s in live:
+            self.assertNotIn("ended", s)
+
+
+class EndedBase(unittest.TestCase):
+    """Cases over the whole of Sampler.sample, played in process over synthetic readings.
+
+    RFC 2119 keywords; the capitals are load-bearing. As InProcessAttribution, a case MUST NOT start
+    a process, read an environment or print a value of one. Each sample is one call of Sampler.sample
+    over the readings the case names, so sessions() and attribute() run together as they do on a
+    host: only scan, the host's own readings, write_sample, read_stat (the re-check), claude_pid_of,
+    read_mem, readlink of a session's cwd and transcript_id_of are replaced. The session is PID 100,
+    started at 1000 ticks, and the sampler's own PID is 0. HOME is a throwaway folder.
+    """
+
+    SESSION = 100
+    KEY = "100-1000"
+
+    def setUp(self):
+        self.module = load_sampler_module()
+        self.sampler = self.module.Sampler({
+            "run": "inproc", "interval_s": 1, "for_s": 60, "match": "claude",
+            "folder": "/nonexistent-in-process", "starter_pid": 0, "starter_ticks": 0,
+        })
+        self.sampler.pid = 0
+        self.seq = 0
+        self.after_scan = {}
+        self.named = {}
+        self.cwds = {}
+        self.transcripts = {}
+        self.present = {}
+        self.written = []
+        self.sampler.write_sample = self.written.append
+        home = tempfile.mkdtemp(prefix="asample-inproc-")
+        self.addCleanup(shutil.rmtree, home, True)
+        real_readlink = os.readlink
+
+        def readlink(path, *args, **kwargs):
+            m = re.fullmatch(r"/proc/(\d+)/cwd", str(path))
+            if m is None:
+                return real_readlink(path, *args, **kwargs)
+            pid = int(m.group(1))
+            if pid in self.present and self.present[pid][6] != b"Z":
+                return self.cwds.get(pid, "/made-up/cwd-%d" % pid)
+            raise FileNotFoundError(path)
+
+        patches = [
+            (self.module, "read_stat", self.read_stat, {}),
+            (self.module, "claude_pid_of", lambda pid: self.named.get(pid), {}),
+            (self.module, "read_mem", lambda pid: (pid * 3, pid * 2), {}),
+            (self.module, "read_host_cpu", lambda: (1.0, 2.0), {}),
+            (self.module, "read_meminfo", lambda *a, **k: {b"MemTotal": 1000, b"MemAvailable": 500}, {}),
+            (self.module, "read_load1", lambda: 0.0, {}),
+            (self.module, "transcript_id_of", lambda pid, start: self.transcripts.get(pid),
+             {"create": True}),
+            (os, "readlink", readlink, {}),
+        ]
+        for target, name, stand_in, extra in patches:
+            patcher = mock.patch.object(target, name, stand_in, **extra)
+            patcher.start()
+            self.addCleanup(patcher.stop)
+        patcher = mock.patch.dict(os.environ, {"HOME": home})
+        patcher.start()
+        self.addCleanup(patcher.stop)
+        self.cwds = {self.SESSION: "/made-up/cwd"}
+
+    def read_stat(self, pid):
+        """The re-check's reading: what a process looks like after the scan, or gone."""
+        if pid not in self.after_scan:
+            raise FileNotFoundError(pid)
+        return self.after_scan[pid]
+
+    def play(self, procs, matching=(100,), reaped=()):
+        """One sample over procs ({pid: stat}); the processes of `matching` that are not zombies
+        match the sampler's regex, as a scan finds them. A PID in reaped is read by the scan and gone
+        by the re-check. Returns the sample's session lines, in the order written."""
+        self.seq += 1
+        children = {}
+        for pid in sorted(procs):
+            children.setdefault(procs[pid][0], []).append(pid)
+        match = {pid for pid in matching if pid in procs and procs[pid][6] != b"Z"}
+        self.present = procs
+        self.after_scan = {pid: st for pid, st in procs.items() if pid not in reaped}
+        self.sampler.scan = lambda: (procs, children, match)
+        del self.written[:]
+        self.sampler.sample(self.seq, 10 ** 12)
+        lines = [json.loads(text) for data in self.written for text in data.decode().splitlines()]
+        return [line for line in lines if line["kind"] == "session"]
+
+    def ticks(self, line):
+        return round(line["tools"]["cpu_s"] * self.module.CLK_TCK)
+
+    def by_session(self, lines):
+        return {line["session"]: line for line in lines}
+
+    def only(self, lines):
+        """The one session line of a sample."""
+        self.assertEqual(len(lines), 1, "Lines: %r" % ([(l["session"], l.get("ended")) for l in lines],))
+        return lines[0]
+
+    def session(self, **kw):
+        return stat(1, 1000, 100, **kw)
+
+    def tool(self, utime, ppid=100, pid_start=2000, sid=100, **kw):
+        """A child of the session, or of PID 1 once its parent has ended."""
+        return stat(ppid, pid_start, sid, utime=utime, **kw)
+
+    def assert_nothing_of(self, key=(100, 1000)):
+        self.assertNotIn(key, self.sampler.sessions_state)
+        self.assertEqual([k for k, ks in self.sampler.keys.items() if ks.session == key], [])
+
+
+class EndedLifetime(EndedBase):
+    """M1: an ended session has a line while one of its processes is alive, and none after."""
+
+    def test_nothing_is_left_when_the_session_and_all_its_tools_are_gone(self):
+        # Plant: S-KEEPEMPTY (an ended session that holds nothing alive keeps its line).
+        self.play({100: self.session(), 200: self.tool(300)})
+        self.assertEqual(self.play({}), [])
+        self.assertEqual(self.sampler.sessions_state, {})
+        self.assertEqual(self.sampler.keys, {})
+
+    def test_an_ended_session_has_a_line_until_its_last_process_ends(self):
+        # Plant: S-KEEPEMPTY (as above).
+        # Plant: S-ENDEDOFF (as above).
+        self.play({100: self.session(), 200: self.tool(300)})
+        for utime in (310, 320):
+            line = self.only(self.play({200: self.tool(utime, ppid=1)}))
+            self.assertIs(line.get("ended"), True)
+            self.assertEqual(line["session"], self.KEY)
+        self.assertEqual(self.play({}), [])
+        self.assert_nothing_of()
+
+    def test_a_zombie_session_alone_has_no_line(self):
+        # Plant: S-ZOMBIEHOLDS (a zombie session's own process counted as a process it holds).
+        self.play({100: self.session(), 200: self.tool(300)})
+        self.assertEqual(self.play({100: self.session(state=b"Z")}), [])
+        self.assert_nothing_of()
+
+    def test_a_zombie_session_with_a_live_tool_keeps_an_ended_line(self):
+        # Plant: S-ZOMBIELIVE (a zombie session dropped though a process it holds is alive).
+        self.play({100: self.session(), 200: self.tool(300)})
+        line = self.only(self.play({100: self.session(state=b"Z"), 200: self.tool(310, ppid=1)}))
+        self.assertIs(line.get("ended"), True)
+        self.assertEqual(self.play({100: self.session(state=b"Z")}), [])
+        self.assert_nothing_of()
+
+    def test_tools_cpu_never_falls_across_the_end(self):
+        # Plant: S-CUTLOST (the session's own cutime and cstime leave the sum when it ends).
+        # Plant: S-SELFINTOOLS (the session's own utime and stime enter the sum when it ends).
+        # The session's own cutime and cstime, 130 ticks, are in its tools before and after its end;
+        # its utime and stime, 70, never are.
+        s = self.session(utime=50, stime=20, cutime=100, cstime=30)
+        series = [
+            self.ticks(self.only(self.play({100: s, 200: self.tool(300)}))),
+            self.ticks(self.only(self.play({100: s, 200: self.tool(310)}))),
+        ]
+        for utime in (320, 330):
+            line = self.only(self.play({200: self.tool(utime, ppid=1)}))
+            self.assertIs(line.get("ended"), True)
+            series.append(self.ticks(line))
+        self.assertEqual(series, [430, 440, 450, 460])
+        self.assertEqual(self.play({}), [])
+
+    def test_a_child_reaped_by_the_session_just_before_it_ended_is_counted_once(self):
+        # Plant: S-REAPDOUBLE (the CPU of a child the session reaped just before it ended counted
+        # both in the session's cutime and as departed).
+        # J (PID 210) used 200 ticks, then 210, then 215 when the session reaped it as it ended.
+        s = lambda cutime, **kw: self.session(utime=50, stime=20, cutime=cutime, cstime=30, **kw)
+        j = lambda utime: stat(100, 2100, 100, utime=utime)
+        first = self.ticks(self.only(self.play({100: s(100), 200: self.tool(300), 210: j(200)})))
+        second = self.ticks(self.only(self.play({100: s(100), 200: self.tool(310), 210: j(210)})))
+        self.assertEqual((first, second), (630, 650))
+        third = self.ticks(self.only(self.play({
+            100: s(315, state=b"Z"), 200: self.tool(320, ppid=1)})))
+        # The 215 ticks are counted once: in the session's cutime, or as the 210 seen last, with the
+        # 5 ticks the session's cutime may add. Counted twice they would be 875.
+        self.assertIn(third, (660, 665))
+        fourth = self.ticks(self.only(self.play({
+            100: s(315, state=b"Z"), 200: self.tool(330, ppid=1)})))
+        self.assertEqual(fourth - third, 10)
+        self.assertEqual(self.play({100: s(315, state=b"Z")}), [])
+
+    def test_a_session_found_again_loses_ended_and_its_sum_neither_falls_nor_doubles(self):
+        # Plant: S-REFOUNDKEEPS (a session found again keeps its "ended" member).
+        # Plant: S-REFOUNDDOUBLE (the session's own cutime and cstime counted again when it is
+        # found again).
+        # The session stops matching the sampler's regex at the second sample, and matches again.
+        s = self.session(utime=50, stime=20, cutime=100, cstime=30)
+        lines = [
+            self.only(self.play({100: s, 200: self.tool(300)})),
+            self.only(self.play({100: s, 200: self.tool(310)}, matching=())),
+            self.only(self.play({100: s, 200: self.tool(320)})),
+            self.only(self.play({100: s, 200: self.tool(330)})),
+        ]
+        self.assertEqual([self.ticks(line) for line in lines], [430, 440, 450, 460])
+        self.assertEqual([line.get("ended") for line in lines], [None, True, None, None])
+
+    def test_ended_lines_follow_the_live_lines(self):
+        # Plant: S-ENDEDFIRST (an ended line written before the live lines of its sample).
+        other = stat(1, 1500, 300, utime=10)
+        self.play({100: self.session(), 200: self.tool(300), 300: other}, matching=(100, 300))
+        lines = self.play({200: self.tool(310, ppid=1), 300: other}, matching=(300,))
+        self.assertEqual([(line["session"], line.get("ended")) for line in lines],
+                         [("300-1500", None), (self.KEY, True)])
+
+    def test_a_session_found_under_another_live_sessions_work_gets_no_ended_line(self):
+        # Plant: S-NESTEDENDED (a session that is alive and matching but is found under another
+        # live session is treated as ended).
+        # B (PID 500) is a session of its own at the first sample, and at the second the child of a
+        # process of A's, where the outer session claims it with its child BC.
+        a = self.session()
+        w = lambda: stat(100, 2000, 100, utime=100)
+        first = self.play({
+            100: a, 200: w(), 500: stat(1, 1500, 500, utime=90), 510: stat(500, 1600, 500, utime=40)},
+            matching=(100, 500))
+        self.assertEqual({line["session"]: self.ticks(line) for line in first},
+                         {self.KEY: 100, "500-1500": 40})
+        for utime in (95, 100):
+            line = self.only(self.play({
+                100: a, 200: w(), 500: stat(200, 1500, 500, utime=utime),
+                510: stat(500, 1600, 500, utime=utime - 50)}, matching=(100, 500)))
+            self.assertNotIn("ended", line)
+            self.assertEqual(line["session"], self.KEY)
+            self.assertEqual(line["tools"]["procs"], 3)
+            self.assertEqual(self.ticks(line), 100 + utime + (utime - 50))
+        self.assertNotIn((500, 1500), self.sampler.sessions_state)
+
+
+class EndedTiers(EndedBase):
+    """M2: the tiers run for an ended session, so work found only after the end is counted."""
+
+    def test_an_orphan_first_seen_at_the_sample_that_finds_the_session_gone_is_counted_by_lineage(self):
+        # Plant: S-DROPFIRST (an ended session that holds nothing is dropped before the tiers run).
+        # Plant: S-LINEAGEENDED (the lineages of an ended session ignored).
+        self.assertEqual(self.ticks(self.only(self.play({100: self.session()}))), 0)
+        orphan = lambda utime: stat(1, 1500, 100, utime=utime)
+        line = self.only(self.play({400: orphan(40)}, matching=()))
+        self.assertEqual((line["session"], line.get("ended"), self.ticks(line)), (self.KEY, True, 40))
+        self.assertEqual((line["tools"]["procs"], line["tools"]["orphan_procs"]), (1, 1))
+        self.assertEqual(self.ticks(self.only(self.play({400: orphan(55)}, matching=()))), 55)
+        self.assertEqual(self.play({}, matching=()), [])
+
+    def test_an_orphan_first_seen_at_the_sample_that_finds_the_session_gone_is_counted_by_claude_pid(self):
+        # Plant: S-DROPFIRST (as above).
+        # Plant: S-DLIVEONLY (tier D runs only while a live session exists).
+        self.play({100: self.session()})
+        self.named = {500: 100}
+        orphan = lambda utime: stat(1, 1500, 500, utime=utime)
+        line = self.only(self.play({500: orphan(40)}, matching=()))
+        self.assertEqual((line["session"], line.get("ended"), self.ticks(line)), (self.KEY, True, 40))
+        self.assertEqual(self.ticks(self.only(self.play({500: orphan(55)}, matching=()))), 55)
+        self.assertEqual(self.play({}, matching=()), [])
+
+    def test_an_orphan_found_several_samples_after_the_end_is_counted(self):
+        # Plant: S-LATEFOUND (an ended session claims nothing at a sample after the one that found
+        # it ended).
+        # Plant: S-DLIVEONLY (as above).
+        # The session's tool K keeps it held. O1 names it in CLAUDE_PID, O2 is in its lineage.
+        self.named = {500: 100}
+        o1 = lambda utime: stat(1, 3000, 500, utime=utime)
+        o2 = lambda utime: stat(1, 3100, 100, utime=utime)
+        self.play({100: self.session(), 200: self.tool(300)})
+        series = []
+        for utime in (305, 310):
+            series.append(self.ticks(self.only(self.play({200: self.tool(utime, ppid=1)}, matching=()))))
+        line = self.only(self.play({
+            200: self.tool(315, ppid=1), 500: o1(40), 600: o2(25)}, matching=()))
+        series.append(self.ticks(line))
+        self.assertEqual(line["tools"]["procs"], 3)
+        series.append(self.ticks(self.only(self.play({
+            200: self.tool(320, ppid=1), 500: o1(45), 600: o2(30)}, matching=()))))
+        self.assertEqual(series, [305, 310, 380, 395])
+        self.assertEqual(self.play({}, matching=()), [])
+
+    def test_a_claude_pid_naming_the_ended_session_is_accepted_and_one_older_than_it_refused(self):
+        # Plant: S-DNOSTART (an ended session named by CLAUDE_PID takes an orphan that started
+        # before it did).
+        # Plant: S-DNOENDED (a CLAUDE_PID that no live process has names nobody).
+        # T, a session that started at 500, keeps the earliest start low enough for both orphans'
+        # environments to be read, so only the comparison with the ended session's start refuses.
+        self.named = {500: 100, 510: 100}
+        t = stat(1, 500, 700, utime=1)
+        self.play({100: self.session(), 200: self.tool(300), 700: t}, matching=(100, 700))
+        lines = self.play({
+            200: self.tool(305, ppid=1), 700: t,
+            500: stat(1, 1500, 500, utime=40), 510: stat(1, 900, 510, utime=7000)}, matching=(700,))
+        by = self.by_session(lines)
+        self.assertEqual(sorted(by), [self.KEY, "700-500"])
+        self.assertEqual(self.ticks(by[self.KEY]), 305 + 40)
+        self.assertEqual(by[self.KEY]["tools"]["procs"], 2)
+
+    def test_of_two_ended_sessions_with_one_pid_the_one_that_started_last_takes_the_orphan(self):
+        # Plant: S-DFIRSTENDED (of several ended sessions with the PID, the first found, not the one
+        # that started last).
+        # Plant: S-DNOSTART (as above).
+        # PID 100 is S1 at 1000, then, once S1 ended, another process, S2, started at 5000.
+        s2 = stat(1, 5000, 100, utime=1)
+        k1 = lambda utime: self.tool(utime, ppid=1)
+        k2 = lambda utime: stat(1, 5100, 100, utime=utime)
+        self.named = {500: 100, 510: 100}
+        self.play({100: self.session(), 200: self.tool(300)})
+        self.play({200: k1(310)}, matching=())
+        lines = self.by_session(self.play({
+            100: s2, 200: k1(320), 300: stat(100, 5100, 100, utime=50)}))
+        self.assertEqual({k: (v.get("ended"), self.ticks(v)) for k, v in lines.items()},
+                         {"100-5000": (None, 50), self.KEY: (True, 320)})
+        self.play({200: k1(330), 300: k2(60)}, matching=())
+        # O_A started at 6000, after both sessions, and belongs to the later. O_B started at 3000,
+        # after S1 and before S2, and can belong to S1 alone.
+        lines = self.by_session(self.play({
+            200: k1(340), 300: k2(70), 500: stat(1, 6000, 500, utime=40),
+            510: stat(1, 3000, 510, utime=25)}, matching=()))
+        self.assertEqual({k: self.ticks(v) for k, v in lines.items()},
+                         {self.KEY: 340 + 25, "100-5000": 70 + 40})
+
+    def test_a_claude_pid_whose_pid_a_live_unrelated_process_has_names_nobody(self):
+        # Plant: S-DREUSE (an ended session named by its PID though a live process now has that PID).
+        self.named = {500: 100}
+        self.play({100: self.session(), 200: self.tool(300)})
+        line = self.only(self.play({
+            200: self.tool(305, ppid=1), 100: stat(1, 5000, 77, utime=5),
+            500: stat(1, 6000, 500, utime=40)}, matching=()))
+        self.assertEqual((line["session"], self.ticks(line)), (self.KEY, 305))
+        self.assertEqual(line["tools"]["procs"], 1)
+
+
+class EndedNesting(EndedBase):
+    """M3: a claude that an ended session holds becomes a session of its own, with its descendants."""
+
+    def s1(self):
+        """The session S, its wrapper W, a nested claude N (PID 300, in a session of its own) and N's
+        child NC. N is under S's work, so it is no session."""
+        return self.play({
+            100: self.session(utime=10), 200: stat(100, 2000, 100, utime=100),
+            300: stat(200, 3000, 300, utime=200), 310: stat(300, 3100, 300, utime=50)},
+            matching=(100, 300))
+
+    def at_end(self, w, n, nc, wrapper_cutime=0, session=None):
+        """The sample at which S is gone, or the processes `session` says: W is held by PID 1 (or by
+        S), N and NC are alive unless their utime is None."""
+        procs = {200: stat(1 if session is None else 100, 2000, 100, utime=w, cutime=wrapper_cutime)}
+        if session is not None:
+            procs[100] = session
+        if n is not None:
+            procs[300] = stat(200, 3000, 300, utime=n)
+            procs[310] = stat(300, 3100, 300, utime=nc)
+        return procs
+
+    def test_a_nested_claude_held_by_an_ended_session_becomes_its_own_session(self):
+        # Plant: S-NESTEDHELD (a matching process an ended session holds stays under it).
+        # Plant: S-NESTEDDEPART (what the nested session had used is left out of the ended sum).
+        self.assertEqual([self.ticks(line) for line in self.s1()], [350])
+        by = self.by_session(self.play(self.at_end(105, 205, 55), matching=(300,)))
+        self.assertEqual(sorted(by), [self.KEY, "300-3000"])
+        self.assertEqual(self.ticks(by["300-3000"]), 55)
+        self.assertEqual(by["300-3000"]["tools"]["procs"], 1)
+        self.assertNotIn("ended", by["300-3000"])
+        # What N and NC had used by the last sample, 250 ticks, stays in the ended sum once, beside
+        # W's 105.
+        self.assertEqual(self.ticks(by[self.KEY]), 250 + 105)
+        self.assertIs(by[self.KEY].get("ended"), True)
+
+    def test_its_later_cpu_stays_out_of_the_ended_sum_when_a_wrapper_reaps_it(self):
+        # Plant: S-NESTEDREAP (the CPU of a nested session its wrapper reaps counted in the ended
+        # session's sum).
+        # Plant: S-NESTEDFALL (the nested session's ticks taken off the ended sum when it ends).
+        # N, which used 215 ticks by the last sample, and NC, 70, end; W reaps N, and W's cutime
+        # rises by what N used in all, 305. Of it, 285 was seen and 20 came after the last sample.
+        self.s1()
+        series = [350]
+        by = self.by_session(self.play(self.at_end(105, 205, 55), matching=(300,)))
+        series.append(self.ticks(by[self.KEY]))
+        by = self.by_session(self.play(self.at_end(110, 215, 70), matching=(300,)))
+        series.append(self.ticks(by[self.KEY]))
+        self.assertEqual(series, [350, 355, 360])
+        self.assertEqual(self.ticks(by["300-3000"]), 70)
+        lines = self.play(self.at_end(120, None, None, wrapper_cutime=305), matching=())
+        line = self.only(lines)
+        self.assertEqual(line["session"], self.KEY)
+        # W's 120 is the ended session's own work. N's later CPU stays out, but for the 20 ticks
+        # between its last sample and its end, which no sample saw.
+        self.assertGreaterEqual(self.ticks(line), 360, "The ended session's sum fell")
+        self.assertLessEqual(self.ticks(line), 250 + 120 + 20, "N's later CPU is in the ended sum")
+
+    def test_a_session_that_no_longer_matches_holds_no_nested_claude_back(self):
+        # Plant: S-OWNEDLIVE (a session that is alive but no longer matches still holds the claude
+        # under it back from being a session).
+        self.s1()
+        by = self.by_session(self.play(
+            self.at_end(105, 205, 55, session=self.session(utime=10)), matching=(300,)))
+        self.assertEqual(sorted(by), [self.KEY, "300-3000"])
+        self.assertEqual(self.ticks(by["300-3000"]), 55)
+        self.assertIs(by[self.KEY].get("ended"), True)
+        self.assertEqual(self.ticks(by[self.KEY]), 250 + 105)
+
+
+class ReapedReaper(EndedBase):
+    """A reaper that ends before any sample read in its cutime what it reaped: the debt is its heir's.
+    A defect of the sampler before v1.09, which the nested session's discount (M3) rests on."""
+
+    def test_a_child_whose_reaper_ends_before_the_next_sample_is_counted_once(self):
+        # Plant: S-DEBTLOST (what an ended process still owed is dropped with it).
+        # C (PID 210) is read by the second scan and then reaped by P (PID 200), whose stat was read
+        # before. P ends, and the session reaps it, so the session's cutime takes up P's 10 ticks and
+        # C's 237 at once. With the debt lost, the 237 are in the sum twice, 484.
+        p = stat(100, 2000, 100, utime=10)
+        c = stat(200, 2100, 100, utime=237)
+        series = [self.ticks(self.only(lines)) for lines in (
+            self.play({100: self.session(), 200: p, 210: c}),
+            self.play({100: self.session(), 200: p, 210: c}, reaped=(210,)),
+            self.play({100: self.session(cutime=247)}),
+            self.play({100: self.session(cutime=247)}),
+        )]
+        self.assertEqual(series, [247, 247, 247, 247])
+
+    def test_a_nested_session_whose_reaper_ends_before_the_next_sample_stays_out_of_the_ended_sum(self):
+        # Plant: S-DEBTLOST (as above).
+        # The session has ended and holds W2 (PID 200) and its child W (PID 210). W's child N (PID
+        # 300), which had used 50 ticks, is a session of its own from then on and uses 400 in all. W
+        # reaps N after its own stat was read, and ends. W2 reaps W, and takes up 5 + 400 at once.
+        w2 = lambda ppid, cutime=0: stat(ppid, 2000, 200, utime=20, cutime=cutime)
+        w = stat(200, 2100, 200, utime=5)
+        n = lambda utime: stat(210, 3000, 300, utime=utime)
+        self.play({100: self.session(), 200: w2(100), 210: w, 300: n(50)}, matching=(100, 300))
+        series = []
+        for procs, reaped in (
+                ({200: w2(1), 210: w, 300: n(300)}, ()),
+                ({200: w2(1), 210: w, 300: n(400)}, ()),
+                ({200: w2(1), 210: w, 300: n(400)}, (300,)),
+                ({200: w2(1, cutime=405)}, ()),
+                ({200: w2(1, cutime=405)}, ())):
+            by = self.by_session(self.play(procs, matching=(300,), reaped=reaped))
+            series.append(self.ticks(by[self.KEY]))
+        # W2's 20, W's 5 and the 50 N had used while the session held it. With the debt lost the last
+        # two are 475.
+        self.assertEqual(series, [75, 75, 75, 75, 75])
+
+
+class EndedLine(EndedBase):
+    """M1 and M5: the shape of an ended line, and the transcript it carries."""
+
+    def live_then_ended(self, transcripts=(ID_ONE, ID_TWO)):
+        """Two samples of the live session, then the sample at which it is gone. Returns the last
+        live line and the ended line."""
+        self.cwds = {100: "/made-up/a"}
+        self.transcripts = {100: transcripts[0]}
+        self.play({100: self.session(utime=50, stime=20, cutime=100, cstime=30),
+                   200: self.tool(300)})
+        self.cwds = {100: "/made-up/b"}
+        self.transcripts = {100: transcripts[1]}
+        live = self.only(self.play({
+            100: self.session(utime=55, stime=20, cutime=100, cstime=30), 200: self.tool(310)}))
+        # Nothing of a session that is gone can be read again, and what a stand-in answers now MUST
+        # not reach its line.
+        self.cwds = {100: "/made-up/c"}
+        self.transcripts = {100: ID_ONE}
+        ended = self.only(self.play({200: self.tool(320, ppid=1)}))
+        return live, ended
+
+    def test_the_ended_line_has_the_whole_shape(self):
+        # Plant: S-ENDEDCWD (the ended line's cwd empty in place of the last one read).
+        # Plant: S-ENDEDMEM (as above).
+        # Plant: S-ENDEDSELFCPU (the ended line's self.cpu_s 0).
+        # Plant: S-ENDEDTOOLS (an ended line's tools members fewer than a live line's).
+        live, ended = self.live_then_ended()
+        self.assertEqual(set(ended), set(live) | {"ended"})
+        self.assertNotIn("ended", live)
+        self.assertIs(ended.get("ended"), True)
+        self.assertEqual((ended["kind"], ended["seq"], ended["session"]), ("session", 3, self.KEY))
+        self.assertRegex(ended["t"], T_RE)
+        self.assertEqual(ended["cwd"], "/made-up/b")
+        self.assertEqual(ended["self"], {"cpu_s": 0.75, "pss_kib": 0, "rss_kib": 0})
+        self.assertEqual(live["self"], {"cpu_s": 0.75, "pss_kib": 300, "rss_kib": 200})
+        self.assertEqual(set(ended["tools"]), set(live["tools"]))
+        tools = ended["tools"]
+        # K, PID 200: 320 ticks, and the session's own cutime and cstime, 130.
+        self.assertEqual(tools["cpu_s"], 4.5)
+        self.assertEqual((tools["pss_kib"], tools["rss_kib"], tools["procs"]), (600, 400, 1))
+        self.assertEqual(tools["orphan_procs"], 1)
+        self.assertIsInstance(tools["departed_cpu_s"], (int, float))
+        self.assertGreaterEqual(tools["departed_cpu_s"], 0)
+
+    def test_an_ended_line_carries_the_last_transcript_read(self):
+        # Plant: S-ENDEDNOTRANSCRIPT (the ended line leaves the transcript out).
+        # Plant: S-ENDEDFIRSTTRANSCRIPT (the ended line carries the first one read).
+        live, ended = self.live_then_ended()
+        self.assertEqual(live["transcript_id"], ID_TWO)
+        self.assertEqual(ended["transcript_id"], ID_TWO)
+
+    def test_an_ended_line_has_no_transcript_when_none_was_read(self):
+        # Plant: S-ENDEDNULL (an ended line carries a null transcript_id when none was read).
+        live, ended = self.live_then_ended(transcripts=(None, None))
+        self.assertNotIn("transcript_id", live)
+        self.assertNotIn("transcript_id", ended)
+        self.assertEqual(set(ended), set(live) | {"ended"})
+
+    def test_a_live_line_follows_the_transcript_its_session_names(self):
+        # Plant: S-TRANSCRIPTONCE (the transcript read at the first sample only).
+        # Plant: S-TRANSCRIPTSTICKY (a transcript that can no longer be read kept on the line).
+        s = self.session()
+        seen = []
+        for named in (ID_ONE, ID_TWO, None):
+            self.transcripts = {100: named}
+            seen.append(self.only(self.play({100: s})).get("transcript_id"))
+        self.assertEqual(seen, [ID_ONE, ID_TWO, None])
+
+    def test_a_process_that_reused_the_sessions_pid_is_not_taken_for_it(self):
+        # Plant: S-ORPHANREUSE (a held process counted inside the ended session's tree because
+        # its parent has the session's PID, though a process that started later has it).
+        # K, held by the ended session, is now the child of PID 100, which another process has.
+        self.play({100: self.session(), 200: self.tool(300)})
+        line = self.only(self.play({
+            100: stat(1, 5000, 77, utime=5), 200: self.tool(310, ppid=100)}, matching=()))
+        self.assertIs(line.get("ended"), True)
+        self.assertEqual(self.ticks(line), 310)
+        self.assertEqual(line["tools"]["orphan_procs"], 1)
+
+    def test_a_process_in_the_ended_sessions_live_tree_is_not_an_orphan(self):
+        # Plant: S-ORPHANALL (every process an ended session holds counted as an orphan).
+        # The session no longer matches but runs, with K its child.
+        self.play({100: self.session(), 200: self.tool(300)})
+        line = self.only(self.play({100: self.session(), 200: self.tool(310)}, matching=()))
+        self.assertIs(line.get("ended"), True)
+        self.assertEqual((line["tools"]["procs"], line["tools"]["orphan_procs"]), (1, 0))
+
+
+class SwapMeasurement(SampleTestBase):
+    """M4: the host line carries the swap, from the same read of /proc/meminfo as the memory, and a
+    fourth seam names a file read in its place."""
+
+    MEMINFO = (("MemTotal", 8000000), ("MemFree", 1000000), ("MemAvailable", 6000000),
+               ("SwapTotal", 4194304), ("SwapFree", 3145728))
+
+    def setUp(self):
+        super().setUp()
+        self.env.pop(SEAM_MEMINFO, None)
+
+    def meminfo(self, **changes):
+        """Creates the stand-in for /proc/meminfo, with the members the call changes; None drops one."""
+        values = dict(self.MEMINFO)
+        values.update(changes)
+        path = os.path.join(self.tmp, "meminfo")
+        with open(path, "w") as f:
+            for name, value in values.items():
+                if value is not None:
+                    f.write("%s:%16d kB\n" % (name, value))
+        return path
+
+    def first_host(self, run, **changes):
+        stub = self.make_stub()
+        self.seam_env(**{SEAM_MEMINFO: self.meminfo(**changes)})
+        self.start(run, "--interval", "1", "--match", stub.match)
+        self.wait_session(run)
+        return [r for r in self.records(run) if r["kind"] == "host"][0]
+
+    def test_the_host_line_carries_the_swap_and_the_memory_of_the_same_file(self):
+        # Plant: S-SWAPREAL (the swap read from /proc/meminfo, not from the seam's file).
+        # Plant: S-SWAPFREE (swap_used_kib the free swap, not the swap in use).
+        # Plant: S-SWAPSTALE (swap_used_kib the total, as if none were free).
+        host = self.first_host("swapused")
+        self.assertEqual((host.get("swap_total_kib"), host.get("swap_used_kib")), (4194304, 1048576))
+        self.assertEqual(host["mem_used_kib"], 2000000)
+
+    def test_a_host_with_no_swap_writes_zero_and_zero(self):
+        # Plant: S-SWAPNONE (a host with no swap leaves both members out).
+        host = self.first_host("swapnone", SwapTotal=0, SwapFree=0)
+        self.assertEqual((host.get("swap_total_kib"), host.get("swap_used_kib")), (0, 0))
+
+    def test_all_the_swap_in_use_is_the_total(self):
+        # Plant: S-SWAPFREE (as above).
+        host = self.first_host("swapfull", SwapFree=0)
+        self.assertEqual((host.get("swap_total_kib"), host.get("swap_used_kib")), (4194304, 4194304))
+
+    def test_both_members_are_left_out_when_swap_total_is_missing(self):
+        # Plant: S-SWAPHALF (the members written as 0 when a line is missing).
+        host = self.first_host("noswaptotal", SwapTotal=None)
+        self.assertNotIn("swap_total_kib", host)
+        self.assertNotIn("swap_used_kib", host)
+        self.assertEqual(host["mem_used_kib"], 2000000)
+
+    def test_both_members_are_left_out_when_swap_free_is_missing(self):
+        # Plant: S-SWAPHALF (as above).
+        # Plant: S-SWAPTOTALONLY (swap_total_kib written alone when SwapFree is missing).
+        host = self.first_host("noswapfree", SwapFree=None)
+        self.assertNotIn("swap_total_kib", host)
+        self.assertNotIn("swap_used_kib", host)
+        self.assertEqual(host["mem_used_kib"], 2000000)
+
+    def test_the_start_line_names_the_seam(self):
+        # Plant: S-SEAMUNNAMED (the meminfo seam left out of the seams the start line names).
+        self.first_host("swapseam")
+        start = self.records("swapseam")[0]
+        self.assertEqual(start.get("test_seams"), [SEAM_MEMINFO])
+
+    def test_without_the_seam_the_host_line_has_a_real_reading(self):
+        # Plant: S-SWAPNEVER (the swap members never written).
+        stub = self.make_stub()
+        self.start("swapreal", "--interval", "1", "--match", stub.match)
+        self.wait_session("swapreal")
+        self.assertNotIn("test_seams", self.records("swapreal")[0])
+        host = [r for r in self.records("swapreal") if r["kind"] == "host"][0]
+        self.assertIsInstance(host.get("swap_total_kib"), int)
+        self.assertIsInstance(host.get("swap_used_kib"), int)
+        self.assertGreaterEqual(host.get("swap_used_kib"), 0)
+        self.assertLessEqual(host.get("swap_used_kib"), host.get("swap_total_kib"))
+
+
+class TranscriptIdOf(unittest.TestCase):
+    """M5: transcript_id_of(pid, start_ticks) over ~/.claude/sessions/<PID>.json, in a throwaway HOME.
+
+    RFC 2119 keywords; the capitals are load-bearing. It MUST give the file's sessionId when the
+    file's pid and procStart are the process's own and the id is a whole UUID, and None otherwise,
+    without raising, blocking or reading any other file. Every id here is made up.
+    """
+
+    PID = 4242
+    START = 987654
+
+    def setUp(self):
+        self.module = load_sampler_module()
+        self.home = tempfile.mkdtemp(prefix="asample-transcript-")
+        self.addCleanup(shutil.rmtree, self.home, True)
+        patcher = mock.patch.dict(os.environ, {"HOME": self.home})
+        patcher.start()
+        self.addCleanup(patcher.stop)
+        self.folder = os.path.join(self.home, ".claude", "sessions")
+        os.makedirs(self.folder)
+
+    def path(self, pid=None):
+        return os.path.join(self.folder, "%d.json" % (pid or self.PID))
+
+    def put(self, text, pid=None, mode="w"):
+        with open(self.path(pid), mode) as f:
+            f.write(text)
+
+    def put_members(self, **changes):
+        members = {"pid": self.PID, "procStart": str(self.START), "sessionId": ID_ONE}
+        members.update(changes)
+        self.put(json.dumps(members))
+
+    def ask(self, pid=None, start=None):
+        try:
+            return self.module.transcript_id_of(pid or self.PID, start or self.START)
+        except BaseException as exc:
+            self.fail("It raised %s, and MUST give None" % type(exc).__name__)
+
+    def test_a_file_that_names_the_process_gives_its_session_id(self):
+        # Plant: S-TRANSCRIPTNONE (transcript_id_of gives None whatever the file holds).
+        self.put_members()
+        self.assertEqual(self.ask(), ID_ONE)
+
+    def test_a_process_start_that_is_an_int_is_accepted(self):
+        # Plant: S-STARTSTRONLY (procStart accepted as a string alone).
+        self.put_members(procStart=self.START)
+        self.assertEqual(self.ask(), ID_ONE)
+
+    def test_a_stale_file_whose_process_start_differs_gives_none(self):
+        # Plant: S-NOSTARTCHECK (procStart not compared with the process's start time).
+        self.put_members(procStart=str(self.START - 1))
+        self.assertIsNone(self.ask())
+        self.put_members(procStart=self.START + 1)
+        self.assertIsNone(self.ask())
+        self.put_members(procStart="not a number")
+        self.assertIsNone(self.ask())
+
+    def test_a_file_that_names_another_pid_gives_none(self):
+        # Plant: S-NOPIDCHECK (the pid inside the file not compared with the process's).
+        self.put_members(pid=self.PID + 1)
+        self.assertIsNone(self.ask())
+        self.put_members(pid=str(self.PID))
+        self.assertIsNone(self.ask())
+
+    def test_a_pid_that_is_a_bool_gives_none(self):
+        # Plant: S-PIDBOOL (a true accepted as the pid 1).
+        self.put(json.dumps({"pid": True, "procStart": str(self.START), "sessionId": ID_ONE}), pid=1)
+        self.assertIsNone(self.module.transcript_id_of(1, self.START))
+
+    def test_a_file_that_is_not_the_expected_json_gives_none(self):
+        # Plant: S-JSONRAISES (a file that is not JSON raises in place of giving None).
+        for text in ("", "{", '{"pid": 4242, "procStart": "987654", "sessionId": "%s"' % ID_ONE,
+                     "[]", '"%s"' % ID_ONE, "null"):
+            with self.subTest(text=text[:20]):
+                self.put(text)
+                self.assertIsNone(self.ask())
+        self.put(b"\xff\xfe\x00 not text", mode="wb")
+        self.assertIsNone(self.ask())
+
+    def test_no_file_gives_none(self):
+        # Plant: S-OSERRORRAISES (a file that is missing, or cannot be opened or read, raises).
+        self.assertIsNone(self.ask())
+        # A file of another process is not this one's.
+        self.put(json.dumps({"pid": self.PID + 1, "procStart": str(self.START),
+                             "sessionId": ID_ONE}), pid=self.PID + 1)
+        self.assertIsNone(self.ask())
+
+    def test_a_session_id_that_is_not_a_whole_uuid_gives_none(self):
+        # Plant: S-UUIDPARTIAL (the id matched from its start, so text after a UUID is accepted).
+        # Plant: S-UUIDDOLLAR (the id matched with $, so a newline after a UUID is accepted).
+        # Plant: S-UUIDANY (any string accepted as the id).
+        for value in ("not-a-uuid", "", "1111111-2222-4333-8444-555555555555",
+                      "11111111-2222-4333-8444-5555555555555", "11111111222243338444555555555555",
+                      "11111111-2222-4333-8444-55555555555g", ID_ONE + "x", ID_ONE + "\n",
+                      ID_ONE + " ", ID_ONE + "-" + ID_TWO, " " + ID_ONE, "x" + ID_ONE,
+                      12345, None, [ID_ONE], {"id": ID_ONE}, True):
+            with self.subTest(value=str(value)[:48]):
+                self.put_members(sessionId=value)
+                self.assertIsNone(self.ask())
+        self.put(json.dumps({"pid": self.PID, "procStart": str(self.START)}))
+        self.assertIsNone(self.ask())
+
+    def test_a_file_over_64_kib_gives_none_and_one_of_64_kib_is_read(self):
+        # Plant: S-NOSIZELIMIT (no limit on the size of the file read).
+        # Plant: S-SIZETOOSMALL (a file of exactly 64 KiB refused).
+        def padded(size):
+            text = json.dumps({"pid": self.PID, "procStart": str(self.START),
+                               "sessionId": ID_ONE, "pad": ""})
+            filler = "x" * (size - len(text))
+            return text.replace('"pad": ""', '"pad": "%s"' % filler)
+        for size, want in ((60000, ID_ONE), (65536, ID_ONE), (65537, None), (200000, None)):
+            with self.subTest(size=size):
+                self.put(padded(size))
+                self.assertEqual(os.path.getsize(self.path()), size)
+                self.assertEqual(self.ask(), want)
+
+    def test_a_folder_in_its_place_gives_none(self):
+        # Plant: S-NOTREGULAR (the file's kind not checked, and a failed read raises).
+        os.mkdir(self.path())
+        self.assertIsNone(self.ask())
+
+    def test_a_file_that_cannot_be_read_gives_none(self):
+        # Plant: S-OSERRORRAISES (as above).
+        if os.geteuid() == 0:
+            self.skipTest("Root reads any file")
+        self.put_members()
+        os.chmod(self.path(), 0)
+        self.assertIsNone(self.ask())
+
+    def test_a_fifo_in_its_place_does_not_block(self):
+        # Plant: S-FIFOBLOCKS (the file opened without O_NONBLOCK, so a FIFO with no writer blocks).
+        os.mkfifo(self.path())
+        result = []
+        thread = threading.Thread(target=lambda: result.append(self.ask()), daemon=True)
+
+        def release():
+            # A writer's open frees a thread blocked in the reader's, so none outlives the case.
+            try:
+                os.close(os.open(self.path(), os.O_RDWR | os.O_NONBLOCK))
+            except OSError:
+                pass
+        self.addCleanup(release)
+        thread.start()
+        thread.join(30)
+        self.assertFalse(thread.is_alive(), "The read of a FIFO did not return in 30 s")
+        self.assertEqual(result, [None])
+
+    def test_it_opens_the_one_file_and_lists_nothing(self):
+        # Plant: S-LISTFOLDER (the sessions folder listed to find the file).
+        # Plant: S-OPENOTHER (another process's file of the folder opened as well).
+        self.put_members()
+        self.put(json.dumps({"pid": self.PID + 1, "procStart": str(self.START),
+                             "sessionId": ID_TWO}), pid=self.PID + 1)
+        opened, listed = [], []
+        real_open, real_os_open = builtins.open, os.open
+        real_listdir, real_scandir = os.listdir, os.scandir
+
+        def note(into, real):
+            def wrapper(path, *args, **kwargs):
+                if isinstance(path, (str, bytes, os.PathLike)) and str(os.fsdecode(path)).startswith(
+                        self.home):
+                    into.append(os.fsdecode(path))
+                return real(path, *args, **kwargs)
+            return wrapper
+        with mock.patch.object(builtins, "open", note(opened, real_open)), \
+                mock.patch.object(os, "open", note(opened, real_os_open)), \
+                mock.patch.object(os, "listdir", note(listed, real_listdir)), \
+                mock.patch.object(os, "scandir", note(listed, real_scandir)):
+            self.assertEqual(self.ask(), ID_ONE)
+        self.assertEqual(sorted(set(opened)), [self.path()])
+        self.assertEqual(listed, [])
+
+
+class TranscriptScenario(ScenarioBase):
+    """Three stub sessions, each with a file in ~/.claude/sessions of the throwaway HOME, named with
+    the stub root's real PID and start time. A names its session's id and has another member that
+    holds a marker. B's sessionId is a UUID followed by the marker, and C's file is cut short after
+    the marker. The sampler runs until every session has 4 lines, with its journal socket bound, so
+    every place a byte of a file could go is read."""
+
+    run_name = "transcripts"
+
+    @classmethod
+    def play(cls, h):
+        run = cls.run_name
+        journal = h.open_journal()
+        h.seam_env(**{SEAM_LOG: journal.path})
+        stubs = [h.make_stub() for _ in range(3)]
+        cls.marker = uuid.uuid4().hex
+        folder = os.path.join(h.home, ".claude", "sessions")
+        os.makedirs(folder)
+        cls.names = []
+        for stub, kind in zip(stubs, "ABC"):
+            pid = stub.root.pid
+            start = start_ticks_of(pid)
+            cls.names.append("%d-%d" % (pid, start))
+            head = '{"pid": %d, "procStart": "%d", ' % (pid, start)
+            text = {
+                "A": head + '"sessionId": "%s", "note": "%s"}' % (ID_ONE, cls.marker),
+                "B": head + '"sessionId": "%s-%s"}' % (ID_ONE, cls.marker),
+                "C": head + '"sessionId": "%s", "note": "%s' % (ID_ONE, cls.marker),
+            }[kind]
+            with open(os.path.join(folder, "%d.json" % pid), "w") as f:
+                f.write(text)
+        h.runs.append(run)
+        rc, start_out, start_err = h.sample("start", run, "--interval", "1",
+                                            "--match", "|".join(stub.match for stub in stubs))
+        h.assertEqual(rc, 0, "start: rc=%s" % rc)
+        h.pids.append(h.pid_from(start_out, run))
+        enough = wait_for(lambda: all(
+            len([s for s in h.sessions(run) if s["session"] == name]) >= 4
+            for name in cls.names), HANG_S)
+        cls.enough = enough
+        rc, stop_out, stop_err = h.sample("stop", run)
+        cls.lines = {name: [s for s in h.sessions(run) if s["session"] == name]
+                     for name in cls.names}
+
+        surfaces = {
+            "start stdout": start_out.encode(), "start stderr": start_err.encode(),
+            "stop stdout": stop_out.encode(), "stop stderr": stop_err.encode(),
+            "journal": journal.joined(),
+        }
+        samples = os.path.join(h.home, "agentspace-samples")
+        for name in sorted(os.listdir(samples)):
+            kind = ("record" if name.endswith(".jsonl") else "error file" if name.endswith(".error")
+                    else "marker" if name == "sampler.json" else "other file")
+            with open(os.path.join(samples, name), "rb") as f:
+                surfaces[kind] = surfaces.get(kind, b"") + f.read()
+        needle = cls.marker.encode()
+        cls.leaks = sorted(name for name, data in surfaces.items() if needle in data)
+        cls.surface_count = len(surfaces)
+
+    def test_a_file_that_names_the_session_gives_every_line_its_transcript(self):
+        # Plant: S-TRANSCRIPTNOTWRITTEN (the transcript read and never put on a line).
+        self.assertTrue(self.enough, "Not every session had 4 lines")
+        lines = self.lines[self.names[0]]
+        self.assertEqual([s.get("transcript_id") for s in lines], [ID_ONE] * len(lines))
+
+    def test_a_session_id_with_text_after_the_uuid_is_left_off_its_lines(self):
+        # Plant: S-UUIDPARTIAL (the id matched from its start; see TranscriptIdOf).
+        self.assertTrue(self.enough, "Not every session had 4 lines")
+        for s in self.lines[self.names[1]]:
+            self.assertNotIn("transcript_id", s)
+
+    def test_a_cut_file_is_left_off_its_lines_and_the_session_is_still_sampled(self):
+        # Plant: S-JSONRAISES (a file that is not JSON raises, so the sampler ends).
+        self.assertTrue(self.enough, "Not every session had 4 lines")
+        lines = self.lines[self.names[2]]
+        for s in lines:
+            self.assertNotIn("transcript_id", s)
+
+    def test_nothing_else_of_a_file_reaches_any_output(self):
+        # Plant: S-TRANSCRIPTLEAK (the file's other members written into the record).
+        # Plant: S-TRANSCRIPTERR (the text of a file that could not be read put in the .error file
+        # and the journal).
+        self.assertGreaterEqual(self.surface_count, 6)
+        self.assertEqual(self.leaks, [], "The marker reached: %s" % ", ".join(self.leaks))
+        # The file was read, so that nothing reaching an output is a result and not a file unread.
+        self.assertEqual([s.get("transcript_id") for s in self.lines[self.names[0]][:1]], [ID_ONE])
 
 
 if __name__ == "__main__":

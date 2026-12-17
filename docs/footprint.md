@@ -47,6 +47,12 @@ partly recorded, was added by card #0102 (E0.05-T02-S04): see
   once attributed, a process (its PID and start time) stays the session's until it ends or the
   session does. A subagent adds no process, and nothing on the box tells one subagent's tool call
   from another's.
+  - **Changed 2026-12-17 by v1.09-T01-S01 (#0480, D177 M1 to M3):** once attributed, a process stays
+    the session's until it ends, also after the session does. The one exception is a `claude`
+    process an ended session holds, which becomes a session of its own with its live descendants.
+    Records from then on name "agentspace-sample 3" (the section
+    ["The record from agentspace-sample 3"](#the-record-from-agentspace-sample-3)). No turn in this
+    document was measured under the change.
 
 ## The footprint
 
@@ -450,7 +456,9 @@ Story E1.0-T01-S01 (#0291) made the sampler end soundly on a full disk (#0109) a
 tool call orphans (#0082), under the architect's ruling R2 (D33's change). Its records name
 `"agentspace-sample 2"` on their start line. The line kinds are still start, host, session and
 end, and every member of the first format keeps its name and its meaning, except that `tools`
-now counts the unit given under "The turn that was measured".
+now counts the unit given under "The turn that was measured", as it stood before its change of
+2026-12-17. What this section says holds for a record from "agentspace-sample 3" too, except where
+it says otherwise.
 
 | Line | New member | What it holds |
 | --- | --- | --- |
@@ -475,7 +483,10 @@ now counts the unit given under "The turn that was measured".
 - **A CLAUDE_PID is read from at most 128 KiB of a process's environment, and only its digits are
   kept.** Nothing else of the environment is kept, written to the record, or said in the journal.
   The read is limited to live processes, unowned by any session, that started no earlier than the
-  earliest live session.
+  earliest live session (from "agentspace-sample 3", the earliest session, live or ended).
+- **In a record from 2, all of this stops when the session ends:** its lines stop, and its
+  processes are dropped and counted in no session's row. A record from 3 goes on with them
+  ([below](#the-record-from-agentspace-sample-3)).
 
 ### The departed sum
 
@@ -487,14 +498,28 @@ now counts the unit given under "The turn that was measured".
 - **`tools.cpu_s` never drops within a run.** It is the departed sum, the session's own `cutime`
   and `cstime`, and each live attributed process's `utime`, `stime`, `cutime` and `cstime`. This
   fixes D33's smaller error, a child reaped mid-scan dipping it for one sample.
-- **The error is an undercount, never a subtraction.** The CPU a process spends after its last
-  sample, at most one interval each, can be left out. When a reap lands between the parent's read
-  and the child's re-check, `departed_cpu_s` shows that child's CPU for one sample before the
-  parent's next sample takes it up, while `tools.cpu_s` still never drops. When a counted parent
-  and its child both end in one interval, and the child was reparented to PID 1 and reaped there
-  (a tool call killed on a timeout, say), the sampler cannot tell that from the parent having
-  reaped it: the child's CPU is matched against the session's own unrelated reaped CPU, and up to
-  all of it can be left out, at most what the session reaped in those two samples.
+- **The error is an undercount, never a subtraction**, but for the cases below. The CPU a process
+  spends after its last sample, at most one interval each, can be left out. When a reap lands
+  between the parent's read and the child's re-check, `departed_cpu_s` shows that child's CPU for
+  one sample before the parent's next sample takes it up, while `tools.cpu_s` still never drops.
+  When a counted parent and its child both end in one interval, and the child was reparented to PID
+  1 and reaped there (a tool call killed on a timeout, say), the sampler cannot tell that from the
+  parent having reaped it: the child's CPU is matched against the session's own unrelated reaped
+  CPU, and up to all of it can be left out, at most what the session reaped in those two samples.
+- **From "agentspace-sample 3", a process that ends passes on what it still owed the sum.** A reaper
+  that ended before a sample read the child's CPU in its `cutime` took that debt with it, so when its
+  own parent reaped it, the child was counted twice. Now the nearest live counted ancestor owes it.
+- **Three rare cases still count CPU twice, and all err upward** (found for #0480 by playing random
+  process trees through the sampler; with all three kept out of the trees, none was counted twice):
+  - A process that goes to a nested `claude`'s new session ("A `claude` process an ended session
+    held", below) and is reaped during that same sample's scan. What it had used stays in the ended
+    session, and is in its reaper's `cutime`, so in the new session, as well.
+  - A nested session that has ended and holds nothing, whose process stays a zombie under PID 1 past
+    that sample. An ended session that held it before can claim it again by its session ID, and then
+    counts its CPU as its own. PID 1 normally reaps it at once.
+  - A session that stops matching and later matches again, as a process that changes its command line
+    twice would. A nested `claude` that had become a session goes back into it, and what both
+    counted in between is in its sum twice.
 
 ### When the disk fills, or a write fails
 
@@ -526,6 +551,83 @@ now counts the unit given under "The turn that was measured".
   Whole lines of the cut sample are dropped, and only the cut line counts as malformed.
 - **A fresh `start` under a new run name, once the disk has room, records the rest of the
   turn.**
+
+## The record from agentspace-sample 3
+
+Story E1.09-T01-S01 (#0480) made the sampler count a session's work after the session ends (#0298),
+and added the host's swap (#0304) and each session's transcript (#0300) to the record
+([D177](decisions.md#d177-v109s-design-what-the-sampler-counts-and-the-tests-it-stands-on), M1 to
+M6). Its records name `"agentspace-sample 3"` on their start line. **Every line of a record from 1
+or 2 keeps its meaning**, and the line kinds are the same four.
+
+| Line | New member | What it holds |
+| --- | --- | --- |
+| start | `test_seams` | A fourth name it MAY hold, `AGENTSPACE_SAMPLE_TEST_MEMINFO`, a file read in place of `/proc/meminfo` |
+| host | `swap_total_kib`, `swap_used_kib` | `SwapTotal`, and `SwapTotal` less `SwapFree`, from the same reading as `mem_used_kib`. A host with no swap has 0 and 0. Both are left out when either line is missing |
+| session | `ended` | `true` on an ended session's line. A live session's line has no such member |
+| session | `transcript_id` | The session's transcript, a UUID, which is its file's name without `.jsonl`. Left out when it could not be read |
+
+- **A record from 3 is read with the readers of v1.09-T02** (E1.09-T02-S01 and E1.09-T02-S02). Until
+  those are merged, `agentspace-footprint` and `agentspace-agents` take an ended line for a live
+  one.
+
+### An ended session's lines
+
+- **A session has ended at a sample when its process is gone, is a zombie, or no longer matches.**
+  It keeps a line at each sample, after the live sessions' lines, while at least one process
+  attributed to it is alive and not a zombie. Its own process does not count for that. At the first
+  sample with none it gets no line, and the sampler forgets it.
+- **An ended line holds** `session`; `cwd` and `transcript_id` as last read; `self.cpu_s` as last
+  read while it was live; 0 for `self.pss_kib` and `self.rss_kib`; and `tools`, whose members mean
+  what they mean on a live line. With the session's process gone, every process it holds is in
+  `orphan_procs`.
+- **`tools.cpu_s` does not fall when the session ends, nor on any ended line.** What the session's
+  own process had reaped stays in it: it moves into `departed_cpu_s` once that process is gone. The
+  session's own CPU never enters it.
+- **A session found again under the same PID and start time is the same session**, and its line
+  loses `ended`. When it held no live process in between, it was forgotten, and its departed sum
+  starts again at 0.
+- **A session whose process goes while its line is read has no line at that sample**, as in a record
+  from 2. Its ended lines start at the next.
+- **A process that never ends is counted until the sampler does.** It is a real load, and a record
+  is at most 12 hours long.
+
+### Work found after the end
+
+- **It is attributed as a live session's is:** a descendant of a process the ended session holds,
+  and a process whose session ID is a leader's that session held, are its own.
+- **A CLAUDE_PID that no live process has names the ended session whose PID it was**, for a process
+  that started no earlier than that session did. Of two such sessions, it names the one that started
+  last. A CLAUDE_PID whose PID another process now has names no ended session.
+- **An orphan first seen at the sample that finds the session ended is counted**, since it is looked
+  for before the session can be forgotten.
+
+### A `claude` process an ended session held
+
+- **It becomes a session of its own, with its live descendants.** Under a live session it is part of
+  that session's tools, as in a record from 2.
+- **What each of those processes had used by its last sample stays in the ended session's
+  `departed_cpu_s`.** What they use from then on is the new session's alone. The new session's
+  figures start at what its processes have used since they started, so its work is the rise between
+  its lines.
+- **When a process the ended session holds reaps the new session's process, that CPU is taken off
+  the reaper's.** The reaper's `cutime` and `cstime` take it up, so the sampler discounts them by
+  what the new session's process had used at its last sample, the CPU it had itself reaped
+  included. It is matched over the same two samples as the departed sum, and it is never subtracted
+  from `departed_cpu_s`. What that process used after its last sample, at most one interval's, stays
+  in the ended session's sum.
+
+### The transcript's ID
+
+- **Claude Code writes `~/.claude/sessions/<PID>.json` for each running session.** This is
+  undocumented Claude Code behaviour, as `CLAUDE_PID` is, seen with Claude Code 2.1.347, and a later
+  version MAY change it. The member is then left out, and no other figure changes.
+- **The sampler reads `pid`, `procStart` and `sessionId` from it, and keeps `sessionId` alone.** It
+  takes it only when `pid` and `procStart` are the session's own PID and start time, since the file
+  outlives its process, and only when it is a UUID.
+- **It opens that one file, at most 64 KiB, at each sample of a live session**, since one process
+  can change its transcript. It never lists the folder, opens no other file of it and reads no
+  transcript. Nothing else of the file reaches the record, the journal or an error file.
 
 ## Measure a new project
 

@@ -538,6 +538,10 @@ The steps MUST run before lease step 5, because the record has to be fetched fir
      sample, and the session ID of a session leader it saw) still hold. When the stub orphan is
      not counted, the agent MUST say so in its report, since that session's orphaned work is then
      missing from its figures.
+   - **A session's work is recorded after the session ends, until that work does** (from
+     `agentspace-sample 3`, the `sampler` on the record's first line). Its lines then carry
+     `"ended": true`, and stop once none of its processes is alive
+     ([docs/footprint.md](docs/footprint.md#an-ended-sessions-lines)).
 2. **Confirm it is running:**
 
    ```bash
