@@ -1,13 +1,14 @@
-# The plants of E1.0-T04-S01, E1.08-T01-S01, E1.08-T02-S01, E1.08-T02-S02 and E1.08-T02-S04
+# The plants of E1.0-T04-S01, E1.08-T01-S01, E1.08-T02-S01, E1.08-T02-S02, E1.08-T02-S04 and E1.10-T01-S04
 
 RFC 2119 keywords; the capitals are load-bearing.
 
-**Five stories' plants are here.** E1.08-T01-S01's, `sl1` to `sl11`, have their own section,
+**Six stories' plants are here.** E1.08-T01-S01's, `sl1` to `sl11`, have their own section,
 [The v1.08 start gate plants](#the-v108-start-gate-plants), and so have E1.08-T02-S01's, `st1` to
 `st16`, [The v1.08 start log plants](#the-v108-start-log-plants), E1.08-T02-S04's, `ul1` to
-`ul13`, [The v1.08 stop line plants](#the-v108-stop-line-plants), and E1.08-T02-S02's, `ri1` to
-`ri18`, [The v1.08 ready instance plants](#the-v108-ready-instance-plants). Everything else on this
-page is E1.0-T04-S01's, and its rules for a tag, a patch and a run bind all five.
+`ul13`, [The v1.08 stop line plants](#the-v108-stop-line-plants), E1.08-T02-S02's, `ri1` to
+`ri18`, [The v1.08 ready instance plants](#the-v108-ready-instance-plants), and E1.10-T01-S04's,
+`gt1` to `gt12`, [The v1.10 GitHub token plants](#the-v110-github-token-plants). Everything else on
+this page is E1.0-T04-S01's, and its rules for a tag, a patch and a run bind all six.
 
 These are the plants of #0306 (E1.0-T04-S01; D128, "the box ends") that #0308 (E1.0-T05-S01) kept: R1,
 R1b, R3, R6 and R7 for the rules that make swimcoach an ordinary project, and S1 to S9 for
@@ -318,6 +319,52 @@ are written against the story's own commit.
 | st14-above | `agentspace-hosts/src/startlog.rs` | `above=` is always `-` |
 | st15-wait | `agentspace-sync/src/logged_start.rs` | The wait for `stopped` is taken for a start, and leaves a line of its own |
 | st16-no-mark | `agentspace-hosts/src/ancestors.rs` | A running parent whose creation time cannot be read ends the names with no `?` (a Rust test alone) |
+
+## The v1.10 GitHub token plants
+
+These are the plants of `conformance/operator/test-github-token.ps1` and of the crates' tests of the
+GitHub token (E1.10-T01-S04, #0490; D181 G3, G4 and G7, D182 L4): the operator's `github-token`, the
+token guard on every command line, and the token file's writer and reader in `agentspace-state`. Their
+tags, `gt1-arg-token` to `gt10-plain-file`, the results each one MUST fail and the Rust tests that
+catch it are in [conformance.md](../../../docs/conformance.md), "v1.10-T01-S04's cases and plants".
+
+- **Each is one fault in one file under `crates/`**, so its patch is applied with a plain `git apply`.
+  The program under test is `agentspace-operator`, built from the planted tree; `gt2`, `gt5` to `gt8`,
+  `gt10`, `gt11` and `gt12` are in `agentspace-state`, which it is built with.
+- **Every result is tagged with every plant it fails under**, so a planted run of that file MUST show no
+  untagged `FAIL`, and these plants have no collateral list. **`gt5` to `gt8`, `gt11` and `gt12` have
+  no result in the file**, since the program has no command that reads a stored token back or prints a
+  `Debug` text, and the program checks a project's name before the crate does: a planted run of the file
+  MUST show 0 failures under each.
+- **The Rust tests named below MUST fail**, each for its own reason: the tests named for a plant carry
+  its id at the start of their names, and the others are the tests that fail besides. A test not named
+  for a plant's row MUST pass under it.
+- **The Windows tests are the Windows runner's.** On `linux/arm64` each plant of the last column's
+  Linux tests was applied to a `git archive` extraction of the story's head, built with a target folder
+  of its own and run (`cargo test -p agentspace-state -p agentspace-operator --lib --test github_token
+  --no-fail-fast`), and every plant was compiled for `x86_64-pc-windows-msvc`
+  (`cargo check --tests --target x86_64-pc-windows-msvc -p agentspace-state -p agentspace-operator`).
+- **`gt10` leaves a variable that is never read.** The build warns of it and MUST NOT be given
+  `-D warnings`.
+
+| Plant | File | The fault | The Rust tests that MUST fail under it |
+|---|---|---|---|
+| gt1-arg-token | `agentspace-operator/src/cli.rs` | The token guard never refuses a line | `gt1_a_token_given_as_an_argument_is_refused_whatever_the_command`, `gt1_a_token_on_the_command_line_is_refused_before_a_usage_error_would_echo_it`; besides, `planted_token_reaches_no_output` |
+| gt2-no-prefix | `agentspace-state/src/github.rs` | `is_github_token` takes a text without `github_pat_` | State: `gt2_a_text_without_the_prefix_is_not_a_token`, `gt2_a_text_without_the_prefix_is_not_stored`, `gt2_a_token_that_is_not_in_the_form_is_not_valid_and_writes_nothing`; operator: `gt2_a_text_without_the_prefix_is_not_taken_for_a_token`; besides, operator `gt9_a_text_that_is_not_a_token_is_refused_and_not_echoed` and the state unit tests `the_shape_is_the_prefix_then_letters_digits_and_underscores` and, off Windows, `off_windows_an_existing_file_is_unsupported_and_nothing_is_stored` |
+| gt3-no-repository | `agentspace-operator/src/github_token.rs` | A project with no `repository` is taken, its name standing in for the owner | `gt3_a_project_with_no_repository_is_refused_before_stdin_is_read` (it waits for stdin and fails after a minute), `gt3_a_project_with_no_repository_is_refused_even_when_a_token_is_piped` |
+| gt4-remove-keeps | `agentspace-operator/src/github_token.rs` | `-Remove` says it removed a file that is there, and deletes nothing | `gt4_remove_deletes_the_file_and_says_so_once`, `gt4_remove_reads_neither_the_project_list_nor_stdin`, `gt4_remove_finds_the_file_under_the_home_whatever_the_state_folder_variable_says`, `gt4_remove_takes_the_option_in_any_order`; besides, `quiet_withholds_every_line_on_stdout_and_never_a_failure` and the operator unit test `a_stdout_that_cannot_be_written_says_what_was_done` |
+| gt5-no-entropy | `agentspace-state/src/github.rs` | The DPAPI entropy is empty, on both sides | Windows: `gt5_a_file_moved_to_another_project_does_not_read`, `gt5_a_blob_sealed_with_no_entropy_does_not_read`; besides, Windows `gt6_a_machine_scope_blob_does_not_read` (its control) and `a_blob_that_holds_something_that_is_not_a_token_is_not_valid`, and on every system the unit test `the_entropy_names_the_project` |
+| gt6-machine-scope | `agentspace-state/src/github.rs` | The reader's `dwFlags` check never refuses | Windows: `gt6_a_machine_scope_blob_does_not_read` |
+| gt7-no-owner-check | `agentspace-state/src/github.rs` | The reader never checks that the folder and the file are owner-only | Windows: the six `gt7_` tests; besides, `gt12_a_link_in_place_of_the_github_folder_is_never_followed` |
+| gt8-debug-token | `agentspace-state/src/github.rs` | `Debug` of a `GithubToken` prints the token | `gt8_the_debug_text_of_a_token_hides_the_token_and_shows_the_time`; besides, the unit test `debug_never_shows_the_token` |
+| gt9-echo-input | `agentspace-operator/src/github_token.rs` | The refusal of a bad shape quotes the line it read | `gt9_a_text_that_is_not_a_token_is_refused_and_not_echoed`; besides, `gt2_a_text_without_the_prefix_is_not_taken_for_a_token`, `planted_token_reaches_no_output`, `quiet_withholds_every_line_on_stdout_and_never_a_failure` |
+| gt10-plain-file | `agentspace-state/src/github.rs` | The stored hex is of the plaintext, not of the blob | Windows: `gt10_the_file_and_its_blob_hold_no_copy_of_the_token`; besides, every Windows case that reads a stored token back |
+| gt11-loose-project | `agentspace-state/src/github.rs` | The token file's path is built from any project name | `gt11_a_name_not_in_the_contracts_form_has_no_path`, `gt11_a_name_not_in_the_form_is_not_valid_in_every_function`, `gt11_a_name_that_climbs_out_of_the_folder_removes_nothing` and, off Windows, `gt11_a_bad_name_or_shape_is_not_valid_before_it_is_unsupported`; besides, the unit test `only_a_contract_project_name_makes_a_path` |
+| gt12-follow-link | `agentspace-state/src/github_windows.rs` | A reparse point in place of the folder or the file is checked as what it names | Windows: `gt12_a_link_in_place_of_the_github_folder_is_never_followed` |
+
+A test named with no crate is in `crates/agentspace-operator/tests/github_token.rs` when its plant's file is
+the operator's, and in `crates/agentspace-state/tests/github_token.rs` when it is the state crate's; a unit
+test is in the planted file's own `tests` module.
 
 ## Retired by #0308
 

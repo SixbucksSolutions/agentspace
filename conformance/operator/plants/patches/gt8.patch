@@ -1,0 +1,15 @@
+diff --git a/crates/agentspace-state/src/github.rs b/crates/agentspace-state/src/github.rs
+index a2be7df..8f46d31 100644
+--- a/crates/agentspace-state/src/github.rs
++++ b/crates/agentspace-state/src/github.rs
+@@ -113,8 +113,8 @@ impl fmt::Debug for GithubToken {
+     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+         write!(
+             f,
+-            "GithubToken {{ token: <redacted>, stored_at: {} }}",
+-            self.stored_at
++            "GithubToken {{ token: {}, stored_at: {} }}",
++            &*self.token, self.stored_at
+         )
+     }
+ }

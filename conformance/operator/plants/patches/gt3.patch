@@ -1,0 +1,13 @@
+diff --git a/crates/agentspace-operator/src/github_token.rs b/crates/agentspace-operator/src/github_token.rs
+index 04bd6e4..3d7a6ee 100644
+--- a/crates/agentspace-operator/src/github_token.rs
++++ b/crates/agentspace-operator/src/github_token.rs
+@@ -142,7 +142,7 @@ fn store(
+             "agentspace: Project {project} is not in the project list."
+         ));
+     };
+-    let Some(repository) = entry.repository.as_deref() else {
++    let Some(repository) = entry.repository.as_deref().or(Some(project)) else {
+         return Err(format!(
+             "agentspace: Project {project} has no repository in the project list. Add \"repository\": \"<owner>/<name>\" to its entry first."
+         ));
