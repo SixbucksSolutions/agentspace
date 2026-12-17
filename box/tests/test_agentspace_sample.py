@@ -5,13 +5,14 @@ RFC 2119 keywords; the capitals are load-bearing.
 Run on the box (Linux, /proc): python3 -m unittest -v test_agentspace_sample
 
 The script is driven as a subprocess and MUST NOT be imported, except by the in-process
-cases of class InProcessAttribution (the architect's ruling R5), which load it by
-importlib's SourceFileLoader and call Sampler.attribute over synthetic readings, with
-read_stat and claude_pid_of replaced and no /proc read, and by class InProcessLoad, which
-checks that loading it writes nothing. Its path comes from
-the AGENTSPACE_SAMPLE environment variable, defaulting to ../system/agentspace-sample
-relative to this file. Every test sets HOME to its own temp directory, so the
-sampler's state (~/agentspace-samples/) never touches another sampler on the box.
+cases, which load it by importlib's SourceFileLoader: class InProcessAttribution (the
+architect's ruling R5) calls Sampler.attribute over synthetic readings, with read_stat and
+claude_pid_of replaced and no /proc read; class InProcessLoop calls Sampler.loop on a clock of
+its own; and class InProcessLoad checks that loading the script writes nothing. The script's
+path comes from the AGENTSPACE_SAMPLE environment variable, defaulting to
+../system/agentspace-sample relative to this file. Every test sets HOME to its own temp
+directory, so the sampler's state (~/agentspace-samples/) never touches another sampler on the
+box.
 """
 
 import contextlib
@@ -149,7 +150,7 @@ HANG_S = 180
 # and system time to a hundredth each. Above: the burner's unwritten last step, and the CPU of the
 # interpreters and shells that started it, which are the session's too.
 CPU_UNDER_S = 0.05
-CPU_OVER_S = 1.0
+CPU_OVER_S = 0.3
 
 # The CPU a case has a burner use before it reads a sample: more than CPU_OVER_S, so that a count of
 # none of it, or of all of it twice, is never mistaken for one within the limits above.
@@ -159,6 +160,10 @@ BURN_S = 3.0
 # after 3 intervals, the product's own limit, so a short one is a limit a loaded host can reach. The
 # sampler looks for its stop file twice a second whatever its interval is, so this costs no time.
 STOP_INTERVAL = "30"
+
+# The interval of a case whose sampler fails at its second sample. Start refuses a sampler that has
+# already failed when it looks for the start line, so the failure MUST come well after start has looked.
+FAIL_INTERVAL = "3"
 
 
 class Journal:
@@ -584,8 +589,12 @@ class SampleTestBase(unittest.TestCase):
         finally:
             self.set_free(ROOM_BYTES, path)
             if fd is not None:
-                os.write(fd, b"%d\n" % ROOM_BYTES)
-                os.close(fd)
+                try:
+                    os.write(fd, b"%d\n" % ROOM_BYTES)
+                except BrokenPipeError:
+                    pass  # The sampler is gone: what the case goes on to wait for says so.
+                finally:
+                    os.close(fd)
 
     def gone(self, pid):
         try:
@@ -686,10 +695,15 @@ class SampleTestBase(unittest.TestCase):
         return self.burner_started(Burner(base, marker))
 
     def wait_tail(self, name):
-        """A tail for launch_burner that has the shell wait for a file, and the file's path: the shell
-        ends when the case says so, and never after a time."""
+        """A tail for launch_burner that has the shell wait on a FIFO, and the FIFO's path: the shell ends
+        when the case calls release_tail, and never after a time. It uses no CPU while it waits."""
         path = os.path.join(self.tmp, "release-" + name)
-        return "while [ ! -e %s ]; do sleep 0.1; done; exit 0" % shlex.quote(path), path
+        os.mkfifo(path)
+        return "read _ < %s; exit 0" % shlex.quote(path), path
+
+    def release_tail(self, path):
+        """Has the shell that waits on this FIFO end."""
+        os.close(self.open_for_reader(path))
 
     def wait_orphaned(self, burner):
         """Waits until the shell that launched the burner has ended, and the process that ran the shell
@@ -716,6 +730,7 @@ class TestMeasurement(SampleTestBase):
         # once it is reaped).
         # Plant: S-DOUBLE (an ended process's CPU added to the departed sum with no credit against its
         # parent's reaped CPU).
+        # Plant: S-SCALE (tools.cpu_s a fifth too high).
         stub = self.make_stub()
         self.start("cpu", "--interval", "1", "--match", stub.match)
         base = self.wait_session("cpu")
@@ -727,9 +742,11 @@ class TestMeasurement(SampleTestBase):
         self.assert_cpu_counted(mid["tools"]["cpu_s"] - base["tools"]["cpu_s"], low, high)
         used = burner.hold()
         burner.end()
-        # Once its parent has reaped it, no process of the session's is left.
-        seq = self.last_seq("cpu")
-        final = self.wait_session("cpu", lambda s: s["seq"] > seq and s["tools"]["procs"] == 0)
+        # The sample MUST begin after the reap. One whose scan the reap falls in can hold the child's CPU
+        # as of the sample before, and puts it right at the next (ruling R4's window).
+        self.wait_reaped(burner.pid())
+        final = self.wait_fresh_session("cpu")
+        self.assertEqual(final["tools"]["procs"], 0)
         self.assert_cpu_counted(final["tools"]["cpu_s"] - base["tools"]["cpu_s"], used, used)
         d_self = final["self"]["cpu_s"] - base["self"]["cpu_s"]
         self.assertLess(d_self, used / 2, "self.cpu_s took %.2f s of the child's CPU" % d_self)
@@ -866,6 +883,8 @@ class TestLifecycle(SampleTestBase):
 
     def test_short_for_ends_with_deadline_by_itself(self):
         # Plant: S-DEADLINEOFF (the loop's deadline check removed, so the alarm ends the run).
+        # Plant: S-LATEDEADLINE (the loop's deadline 30 s after the one the start line names).
+        # Plant: S-EARLYDEADLINE (the loop's deadline at a sixth of the run).
         stub = self.make_stub()
         pid, _ = self.start("short-for", "--interval", "1", "--for", "6s",
                             "--match", stub.match)
@@ -873,10 +892,11 @@ class TestLifecycle(SampleTestBase):
         self.assertEqual(end["reason"], "deadline")
         self.wait_gone(pid)
         recs = self.records("short-for", strict=True)
-        # The sampler's alarm ends a run whose loop missed its deadline, 60 s late and with the same
-        # reason. So an end that late was not the loop's (1 s for the clock's own steps).
+        # The sampler's alarm ends a run whose loop missed its deadline, with the same reason. No limit on
+        # the time tells the two apart on a paused host, and the count of samples does: 6 s hold 6.
         late = (parse_t(end["t"]) - parse_t(recs[0]["deadline"])).total_seconds()
-        self.assertLess(late, 59, "The loop missed the deadline: the run ended %.1f s after it" % late)
+        self.assertGreaterEqual(late, -0.1, "The run ended %.1f s before its deadline" % -late)
+        self.assertLessEqual(end["samples"], 6, "The loop sampled on past its deadline")
         self.assertEqual([r["kind"] for r in recs if r["kind"] in ("start", "end")], ["start", "end"])
         self.assertEqual(end["samples"], len([r for r in recs if r["kind"] == "host"]))
         self.assertTrue(self.record_ends_with_newline("short-for"))
@@ -989,7 +1009,6 @@ class TestArguments(SampleTestBase):
 
 class TestRecordFormat(SampleTestBase):
     def test_record_parses_and_matches_format(self):
-        # Plant: S-INTERVAL2 (the loop samples at twice the interval).
         # Plant: S-INTERVALHALF (the loop samples at half the interval).
         stub = self.make_stub()
         pid, _ = self.start("fmt", "--interval", "1", "--for", "1h", "--match", stub.match)
@@ -1061,16 +1080,12 @@ class TestRecordFormat(SampleTestBase):
                 self.assertGreaterEqual(h["sampler_cpu_s"], prev["sampler_cpu_s"])
                 self.assertGreater(parse_t(h["t"]), parse_t(prev["t"]))
             prev = h
-        # Load makes a sample late, and the gap after a late one short, so no single gap says what the
-        # interval is. Two things hold on any host. A sample is never early: sample k comes at least
-        # k - 1 intervals after the start, less 0.1 s for a step of the clock.
+        # Load makes a sample late, and the gap after a late one short, so no gap says what the interval is.
+        # What holds on any host: a sample is never early. Sample k comes at least k - 1 intervals after the
+        # start, less 0.1 s for a step of the clock. InProcessLoop catches an interval that is too long.
         times = [(parse_t(h["t"]) - parse_t(start["t"])).total_seconds() for h in hosts]
         for k, at in enumerate(times):
             self.assertGreaterEqual(at, k - 0.1, "Sample %d came %.2f s after the start" % (k + 1, at))
-        # And 4 gaps in a row hold at least 3 whole intervals, however late the first sample of them is.
-        # So at twice the interval every 4 gaps take 6 s or more, and at this one they take about 4 s.
-        shortest = min(b - a for a, b in zip(times, times[4:]))
-        self.assertLess(shortest, 5.9, "Every 4 gaps in a row took %.2f s or more" % shortest)
 
         # The sampler's own cost is counted, and tiny: 8 samples, however many more the case waited through.
         self.assertLess(hosts[7]["sampler_cpu_s"], 3.0)
@@ -1130,7 +1145,7 @@ class TestJournal(SampleTestBase):
         journal = self.open_journal()
         stub = self.make_stub()
         self.seam_env(**{SEAM_FAIL: str(k), SEAM_LOG: journal.path})
-        pid, _ = self.start(run, "--interval", "1", "--match", stub.match)
+        pid, _ = self.start(run, "--interval", FAIL_INTERVAL, "--match", stub.match)
         self.wait_ended_before(run, pid, k)  # Write k is sample k - 1.
         return pid, journal
 
@@ -1307,7 +1322,7 @@ class TestWriteFailure(SampleTestBase):
     def run_failing(self, run, k=3):
         stub = self.make_stub()
         self.seam_env(**{SEAM_FAIL: str(k)})
-        pid, _ = self.start(run, "--interval", "1", "--match", stub.match)
+        pid, _ = self.start(run, "--interval", FAIL_INTERVAL, "--match", stub.match)
         self.wait_ended_before(run, pid, k)  # Write k is sample k - 1.
         return pid
 
@@ -1687,8 +1702,7 @@ class SeenOrphanScenario(ScenarioBase):
         tail, release = h.wait_tail("o")
         burner = h.launch_burner(stub, "o", "setsid", tail, False)
         cls.first = h.wait_fresh_session(cls.run_name)
-        with open(release, "w"):
-            pass
+        h.release_tail(release)
         h.wait_orphaned(burner)
         cls.line = h.wait_fresh_session(cls.run_name)
         cls.alive = not h.gone(burner.pid())
@@ -1696,8 +1710,8 @@ class SeenOrphanScenario(ScenarioBase):
     def test_seen_orphan_is_counted_after_reparenting(self):
         # Plant: S-STICKYOFF (the live tree alone: attributed processes forgotten at each sample,
         # and tier C off).
-        # The launching process, its shell and the orphan, with or without the shell's own sleep.
-        self.assertGreaterEqual(self.first["tools"]["procs"], 3)
+        # The launching process, its shell and the orphan.
+        self.assertEqual(self.first["tools"]["procs"], 3)
         self.assertEqual(self.first["tools"]["orphan_procs"], 0)
         self.assertTrue(self.alive, "The orphan ended before the sample was read")
         self.assertEqual(self.line["tools"]["orphan_procs"], 1,
@@ -1715,10 +1729,9 @@ class OrphansChildScenario(ScenarioBase):
         stub, _ = cls.start_with_stub(h, cls.run_name)
         tail, release = h.wait_tail("o")
         burner = h.launch_burner(stub, "o", "setsid,fork", tail, False)
-        # The base is a sample that has seen the orphan, so what the shell's wait cost is in it.
+        # The base is a sample that has seen the orphan, so what launching it cost is in it.
         cls.base = h.wait_fresh_session(cls.run_name)
-        with open(release, "w"):
-            pass
+        h.release_tail(release)
         child = h.burner_started(burner.child())
         cls.mid, cls.low, cls.high = h.wait_sample_after_cpu(cls.run_name, child, BURN_S)
         cls.child_alive = not h.gone(child.pid())
@@ -1833,6 +1846,34 @@ class InProcessLoad(unittest.TestCase):
             module = load_sampler_module(script)
         self.assertEqual(module.SCRIPT_PATH, os.path.abspath(script))
         self.assertEqual(sorted(os.listdir(folder)), ["agentspace-sample"])
+
+
+class InProcessLoop(unittest.TestCase):
+    """Sampler.loop on a clock of the test's own, which only the loop's sleeps move. So when a sample falls
+    due is exact, and no host is too slow for it (D177 M9)."""
+
+    def test_the_loop_samples_at_the_interval_until_the_deadline(self):
+        # Plant: S-INTERVAL2 (the loop samples at twice the interval).
+        # Plant: S-INTERVALHALF (the loop samples at half the interval).
+        # Plant: S-DEADLINEOFF (the loop's deadline check removed).
+        module = load_sampler_module()
+        sampler = module.Sampler({
+            "run": "inloop", "interval_s": 1, "for_s": 6, "match": "claude",
+            "folder": "/nonexistent-in-process", "starter_pid": 0, "starter_ticks": 0,
+        })
+        now, taken = [1000.0], []
+
+        def sleep(seconds):
+            now[0] += seconds
+            self.assertLess(now[0], 1060, "The loop ran on past its deadline")
+
+        clock = mock.Mock(spec=["monotonic", "sleep"])
+        clock.monotonic = lambda: now[0]
+        clock.sleep = sleep
+        sampler.sample = lambda seq, free: taken.append((seq, now[0] - 1000))
+        with mock.patch.object(module, "time", clock):
+            self.assertEqual(sampler.loop(1000.0, 1006.0), "deadline")
+        self.assertEqual(taken, [(1, 0), (2, 1), (3, 2), (4, 3), (5, 4), (6, 5)])
 
 
 def stat(ppid, start, sid, utime=0, stime=0, cutime=0, cstime=0, state=b"S"):
