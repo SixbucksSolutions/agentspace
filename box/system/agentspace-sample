@@ -894,9 +894,8 @@ class SessionState:
         self.lineages = {}
         # True from the first sample whose sessions it is not among; false again if it returns.
         self.ended = False
-        # {key: ticks} moved into the departed sum for a process that could be counted here again:
-        # one that went with a nested `claude`, or the ended session's own, for what it had reaped.
-        # They come off the sum if it is.
+        # {key: ticks} moved into the departed sum for a process that went with a nested `claude` and
+        # could be counted here again. They come off the sum if it is.
         self.handed = {}
         # For the ended line, each as last read while the session was live.
         self.self_ticks = 0  # Its own utime + stime.
