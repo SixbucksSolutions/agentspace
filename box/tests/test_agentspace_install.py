@@ -3906,7 +3906,12 @@ class AliveScript(unittest.TestCase):
         self.assertIn('settings=$(sshd -T -C "$sshd_settings_for")', text)
         i = text.index(check)
         after = text[i:i + 400]
-        self.assertIn("exit 1", after)
+        # A failed check goes through sshd_check_failed, which ends the run with exit 1 (D181 H5 and
+        # the architect's ruling on a failed check after the reload).
+        self.assertIn("sshd_check_failed ", after)
+        body = re.search(r"^sshd_check_failed\(\) \{\n(.*?)\n\}$", text, re.S | re.M)
+        self.assertIsNotNone(body)
+        self.assertEqual(body.group(1).rstrip().splitlines()[-1].strip(), "exit 1")
 
     def test_the_drop_ins_are_still_one_transaction_with_the_new_keyword_in_the_same_file(self):
         # The keyword is in 51-agentspace-logins.conf, which the transaction backs up, installs and puts
