@@ -9227,6 +9227,16 @@ change a ruling, through the architect.
     `ended_samples`. A record with no swap in it gives `null`, `-` in the Markdown, and one note that says
     so. The JSON has one shape for every record.
   - One note names each session whose work went on after it ended, and until when.
+  - **What the build settled (architect, 2026-12-17, for E1.09-T02-S01, on dev lead 1's premise check):**
+    - A line is ended only when `ended` is exactly `true`. A self interval needs two live lines in a row; a
+      tools interval takes any two lines in a row.
+    - A session with ended lines alone in the window keeps its row: its tools figures, `samples` 0, and
+      `null` for its self figures and the times seen.
+    - `swap_total_gib` is the largest total seen. **A host with no swap file, whose total is 0, reads 0 and gets no
+      note; `null` and the note are for a record whose lines carry no swap.** When some lines lack it, the
+      figures come from the rest and a note counts those left out.
+    - "Until when" is the time of the session's last ended line, worded as last seen then, since the work
+      MAY go on past the record.
 - **M8, `agentspace-agents`** (#0300, #0298):
   - **A session joins the transcript its lines name**, by file name, before anything is guessed; when its
     lines name more than one, the one most of them name, and a note says so. A session whose lines name
@@ -9234,6 +9244,19 @@ change a ruling, through the architect.
   - The join's window, the per-agent figures, the main-agent-alone figures and the host's `sessions_peak`
     come from live lines alone: after a session ends, no agent of it is working. A note counts the ended
     lines left out.
+  - **What the build settled (architect, 2026-12-17, for E1.09-T02-S02, on dev lead 2's premise check):**
+    - Self figures, the times seen and the votes for a transcript come from live lines too. On an equal count,
+      the one named latest wins. A session with no live line in the window has no row.
+    - **When the transcript most lines name is not in the folder and another one they name is, the session joins
+      that one**, the most named of those in the folder, and a note names the missing one. A name is better
+      evidence than a guess.
+    - **A guess MUST NOT take a transcript that another session joined by name, when the two sessions' live
+      lines overlap in time**, since its subagents would be counted twice at one moment. With nothing else
+      to take, the session is left with none, and a note says so. Where the two do not overlap, the guess MAY
+      take it: a session resumed under a new process names the transcript its first process wrote. Records
+      of sampler 1 and 2 name none, so nothing of theirs changes.
+    - Two sessions that name one transcript at the same moment both keep it, and a note names them. It
+      happened in v1.09-T01, where a second process continued a dev lead's conversation.
 - **M9, a sampler test asks how much CPU a process says it used, never how much time has passed** (#0381,
   #0384). Both cases expect a number of CPU seconds by a wall-clock moment, which a loaded host does not
   give. The burning process MUST write its own `process_time` as it goes and burn until it is told to stop,
