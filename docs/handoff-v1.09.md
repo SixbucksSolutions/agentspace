@@ -2,6 +2,9 @@
 
 RFC 2119 keywords; the capitals are load-bearing.
 
+**History since v1.09's last merge, 2026-12-17:** the architect who lays out v1.10 reads
+[handoff-v1.10.md](handoff-v1.10.md) instead.
+
 **Written by `Agentspace Inception Architect (EC2)` on 2026-12-16, after v1.08-T02's last merge, and
 brought up to date on 2026-12-17 on Terry's word** ("write a handoff and post clear prompt to start
 1.09", 8:19am Eastern). It is the first thing the architect who lays out v1.09 (#0334) reads, and it
