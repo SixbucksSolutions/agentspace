@@ -365,17 +365,20 @@ mod tests {
         let a = new_ca("one").unwrap();
         let (kind, blob) = words_of(&a.public);
         let fp = check_pair(a.private.as_bytes(), a.public.as_bytes()).unwrap();
-        for public in [
+        for (case, public) in [
             format!("{kind} {blob}\r\n"),
             format!("{kind} {blob}\n\n"),
             format!("{kind} {blob} a trailing comment\r\n"),
             format!("\n  {kind} {blob}  \n"),
             format!("{kind} {blob}"),
-        ] {
+        ]
+        .into_iter()
+        .enumerate()
+        {
             assert_eq!(
                 check_pair(a.private.as_bytes(), public.as_bytes()).as_deref(),
                 Ok(fp.as_str()),
-                "public key {public:?}"
+                "case {case}"
             );
         }
     }
@@ -385,7 +388,7 @@ mod tests {
         let a = new_ca("one").unwrap();
         let b = new_ca("two").unwrap();
         let (kind, blob) = words_of(&a.public);
-        for public in [
+        for (case, public) in [
             format!("{}{}", a.public, b.public),
             format!("{kind} {blob}\n{}", words_of(&b.public).1),
             format!("{kind} {blob} comment\n# x\n"),
@@ -393,11 +396,14 @@ mod tests {
             format!("{}\n{}", a.public, b.public),
             format!("{}\r\n{}", a.public.trim_end(), b.public),
             format!("{kind} {blob}\x0b{kind} {blob}"),
-        ] {
+        ]
+        .into_iter()
+        .enumerate()
+        {
             assert_eq!(
                 check_pair(a.private.as_bytes(), public.as_bytes()),
                 Err(KeyFailure::MoreThanOneLine),
-                "public key {public:?}"
+                "case {case}"
             );
         }
     }
@@ -425,21 +431,20 @@ mod tests {
         // this file through checks 4 and 5, since it reads across the line break.
         let a = new_ca("one").unwrap();
         let (kind, blob) = words_of(&a.public);
-        for public in [
+        for (case, public) in [
             format!("{kind}\n{blob}\n"),
             format!("{kind}\r\n{blob}"),
             format!("{kind}\x0b{blob}"),
-        ] {
+        ]
+        .into_iter()
+        .enumerate()
+        {
             assert_eq!(
                 check_pair(a.private.as_bytes(), public.as_bytes()),
                 Err(KeyFailure::Fingerprint(NOT_A_PUBLIC_KEY.to_string())),
-                "public key {public:?}"
+                "case {case}"
             );
-            assert_eq!(
-                fingerprint(public.as_bytes()),
-                None,
-                "public key {public:?}"
-            );
+            assert_eq!(fingerprint(public.as_bytes()), None, "case {case}");
         }
     }
 
