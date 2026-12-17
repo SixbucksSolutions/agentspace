@@ -5422,6 +5422,78 @@ holds their verdicts. Each is run against the story's tests, and each MUST fail 
 | `install-sh-today` | `install.sh`'s check is `[ ! -s agentspace_ca.pub ]` alone, under the new seam | Every `CaCheck` refusal case, and the case that writes nothing outside the folder |
 | `wb-ca-today` | `install.ps1`'s two checks are the missing-or-empty tests alone | WB35's cases, each exiting 0 where 1 is wanted |
 
+### v1.10-T01-S04's cases and plants
+
+**RFC 2119 keywords again.** E1.10-T01-S04 (#0490; D181 G3, G4 and G7; D182 L4) adds the operator's
+`github-token -Project <project> [-Remove]`, which keeps a project's GitHub token on the laptop,
+encrypted for the Windows user with DPAPI, and refuses a token on any command line. Its cases are
+below, with the plants `gt1` to `gt11`. **A build older than this story's fails every result of
+`test-github-token.ps1`**, since it has no `github-token` command; **a v1.10 build MUST pass every
+result line.**
+
+| File | Cases it holds | Spec section | Card |
+|---|---|---|---|
+| `conformance/operator/test-github-token.ps1`, new | G1 to G10 below, each naming its plants; it runs on Windows alone, in the harness's throwaway home, with a project list the file writes | [operator.md, github-token](operator.md#github-token) | #0490 |
+| `crates/agentspace-state/tests/github_token.rs`, new | The reader and the writer: the name and token forms, what a missing folder or file reads as, what is never written, the debug text, and, on Windows alone, DPAPI, the entropy, the flags, the access rules and the file's form | [state.md, A project's GitHub token](state.md#a-projects-github-token) | #0490 |
+| `crates/agentspace-operator/tests/github_token.rs`, new | The command through the program in a throwaway home: D.1 to D.7, a stdin of the test's own, and, on Windows alone, the stored round trip | [operator.md, github-token](operator.md#github-token) | #0490 |
+| `crates/agentspace-hosts/tests/project_repository.rs`, new | The project list's `repository`: absent reads as none, a value in the form is kept, and every other value makes the list not valid | [state.md, The project list](state.md#the-project-list) | #0490 |
+
+| Case | What it shows |
+|---|---|
+| G1 | A token given as an argument is refused for `github-token`, for another command and for no command, in the forms `-Project <token>`, `-Project=<token>`, a bare word and a classic prefix: exit 1, the one line on stderr, nothing on stdout, nothing echoed, nothing stored |
+| G2 | `github-token` with no `-Project`, and `-Project` and `-Remove` given to `ca`, are each refused with their own line |
+| G3a, G3b | A project the list does not name, and a project with no repository, are each refused with their own line, though a token is piped, and nothing is stored |
+| G4 | With nothing on stdin, the prompt is printed whole and exactly, then the no-token line, exit 1 |
+| G5a, G5b | A text without the prefix, a bare prefix, and a near token (a prefix before it, text after it, a hyphen after it, a word) are each refused with the shape line, the prompt on stdout, nothing echoed and nothing stored |
+| G6 | `-Remove` with nothing stored says so, exit 0, and makes nothing |
+| G7a, G7b, G7c | A token on stdin is stored: the prompt and the success line, exit 0, one file; the file and its decoded blob hold no copy of the token, as UTF-8 or UTF-16LE; the blob is not machine scope |
+| G8a, G8b | `-Remove` after a store says it removed the token and the file is gone; a second `-Remove` says none is stored |
+| G9 | No output of any run, and no file the home holds, holds the planted token, as UTF-8 or UTF-16LE |
+| G10 | The command starts no AWS CLI, ssh or scp |
+
+**Every made-up token holds the marker `11S04TESTMARKER`**, and the search for it is the one of G9 and of
+the Rust case `planted_token_reaches_no_output`. **A reason names what differs and counts, and MUST NOT
+quote an output, a file or a token.** A made-up token is never a real one: no case reads
+`~/.config/gh`, runs `gh auth` or sets `GH_TOKEN`.
+
+**The plants.** Each is one edit of one file under `crates/`, written against the head the story was
+committed at. **A result is tagged with every plant that makes it fail, and with no other**, so a planted
+run of the file MUST show an untagged `FAIL` count of 0. A Rust test that MUST fail under a plant carries
+the plant's id at the start of its name, and the table lists the tests that fail besides, which carry none.
+
+| Plant | The edit | Results tagged with it, which MUST fail | Rust tests named for it, which MUST fail | Other Rust tests that fail under it |
+|---|---|---|---|---|
+| `gt1-arg-token` | The refusal of a token on the command line is removed | G1, G9 | Operator: `gt1_a_token_given_as_an_argument_is_refused_whatever_the_command`, `gt1_a_token_on_the_command_line_is_refused_before_a_usage_error_would_echo_it` | Operator: `planted_token_reaches_no_output` |
+| `gt2-no-prefix` | `is_github_token` accepts a text without `github_pat_` | G5a | State: `gt2_a_text_without_the_prefix_is_not_a_token`, `gt2_a_text_without_the_prefix_is_not_stored`, `gt2_a_token_that_is_not_in_the_form_is_not_valid_and_writes_nothing`; operator: `gt2_a_text_without_the_prefix_is_not_taken_for_a_token` | Operator: `gt9_a_text_that_is_not_a_token_is_refused_and_not_echoed` |
+| `gt3-no-repository` | The check for a repository in the project list is removed | G3b | Operator: `gt3_a_project_with_no_repository_is_refused_before_stdin_is_read`, `gt3_a_project_with_no_repository_is_refused_even_when_a_token_is_piped` | None |
+| `gt4-remove-keeps` | `-Remove` says it removed the token and deletes nothing | G8a, G8b | Operator: `gt4_remove_deletes_the_file_and_says_so_once`, `gt4_remove_reads_neither_the_project_list_nor_stdin`, `gt4_remove_finds_the_file_under_the_home_whatever_the_state_folder_variable_says`, `gt4_remove_takes_the_option_in_any_order` | Operator: `remove_with_no_github_folder_says_none_is_stored_and_makes_nothing`, when the plant also reports a removal that never was |
+| `gt5-no-entropy` | Empty entropy on both sides | None: no command reads a stored token back | State, Windows: `gt5_a_file_moved_to_another_project_does_not_read`, `gt5_a_blob_sealed_with_no_entropy_does_not_read` | None |
+| `gt6-machine-scope` | The `dwFlags` check of the reader is removed | None: as `gt5` | State, Windows: `gt6_a_machine_scope_blob_does_not_read` | None |
+| `gt7-no-owner-check` | The reader skips the owner-only check of the folder and the file | None: as `gt5` | State, Windows: `gt7_a_file_with_a_second_entry_does_not_read`, `gt7_a_file_whose_one_entry_is_not_the_users_does_not_read`, `gt7_a_file_whose_one_entry_is_less_than_full_control_does_not_read`, `gt7_a_file_that_is_not_protected_from_inheritance_does_not_read`, `gt7_a_folder_with_a_second_entry_does_not_read`, `gt7_a_folder_that_is_not_protected_from_inheritance_does_not_read` | None |
+| `gt8-debug-token` | `Debug` of a `GithubToken` prints the token | None: no output of the command is a `Debug` text | State: `gt8_the_debug_text_of_a_token_hides_the_token_and_shows_the_time` | None |
+| `gt9-echo-input` | The refusal of a bad shape echoes the text it was given | G5a, G5b, G9 | Operator: `gt9_a_text_that_is_not_a_token_is_refused_and_not_echoed` | Operator: `gt2_a_text_without_the_prefix_is_not_taken_for_a_token`, `planted_token_reaches_no_output` |
+| `gt10-plain-file` | The stored hex is of the plaintext | G7b | State, Windows: `gt10_the_file_and_its_blob_hold_no_copy_of_the_token` | State, Windows: every case that reads a stored token back, which decrypts a blob that is none |
+| `gt11-loose-project` | The project-name check of the state crate is removed | None: the program checks the name before it reaches the crate | State: `gt11_a_name_not_in_the_contracts_form_has_no_path`, `gt11_a_name_not_in_the_form_is_not_valid_in_every_function`, `gt11_a_name_that_climbs_out_of_the_folder_removes_nothing`, `gt11_a_bad_name_or_shape_is_not_valid_before_it_is_unsupported` | None |
+
+- **Shown by the Rust tests alone, since the program has no command that reads a stored token back**: a token
+  stored under another Windows user (stood in for by a blob whose `guidMasterKey`, bytes 24 to 39, is
+  changed, since a test cannot make a second Windows user and the suite MUST NOT run elevated), a file that
+  was changed, the entropy, the machine-scope flag, the access rules of the folder and the file, a folder
+  that exists and is not owner-only (a store is refused and the folder is not repaired), and the file's
+  form.
+- **Shown by the Rust tests alone, since the harness closes stdin at once**: that a refusal of the command
+  line, of the project list and `-Remove` never read stdin. The tests hold the pipe open, so a read waits and
+  the run fails after a minute.
+- **A refusal of the command line, of the project list and of the bad shape writes nothing**, which the Rust
+  tests judge by the home's listing before and after, and the conformance file by the github folder's absence.
+- **The lane runs only on Windows**, so the conformance file was parse-checked and alias-checked on the EC2
+  host, and its judging functions (`Get-GtToken`, `Test-GtHolds`, `Get-GtPrompt`) were run there on planted
+  text; no result was run. The Rust tests of the state, operator and hosts files ran on `linux/arm64`: the
+  state tests' Windows module and the operator tests' Windows module were built and linted for
+  `x86_64-pc-windows-msvc` and never run. Plants `gt1`, `gt2`, `gt3`, `gt4`, `gt8` and `gt9` were applied to a
+  throwaway extraction of the head and each failed the tests the table names; `gt11` failed the state tests
+  it names. `gt5`, `gt6`, `gt7` and `gt10` were not run: they need Windows.
+
 ## The gaps
 
 **A gap is a spec section that no sorted check covers.** The sorted checks leave these.
