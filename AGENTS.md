@@ -292,8 +292,8 @@ lease API: projects ask for compute and get a way to SSH in, without knowing wha
   stories, #0480 to #0484, in Ready For Work, in two turns on agentspace's EC2 host: T01's three at once,
   #0480 to #0482, cap 5 hours, then T02's two, #0483 and #0484, cap 4 hours, once every T01 PR is merged
   and installed, T02 being the turn the new sampler measures. Its plan is
-  [docs/plans/v1.09.json](docs/plans/v1.09.json). The `v1.09` milestone, cap 9 hours, waits on Terry's
-  approval putting #0334 In Progress. **#0299, a cgroup for each agent session, is dropped** (Terry,
+  [docs/plans/v1.09.json](docs/plans/v1.09.json). The `v1.09` milestone's cap is 9 hours. **T01 started
+  on his word** ("Start T01", 2026-12-17), three dev leads running by 8:52am Eastern. **#0299, a cgroup for each agent session, is dropped** (Terry,
   "drop it", 8:48am Eastern that day; Q31), so it no longer keeps #0334 open. **The architect who runs v1.09 reads
   [docs/handoff-v1.09.md](docs/handoff-v1.09.md) first, then D177 and D178**; where the handoff and those
   differ, they are right.
