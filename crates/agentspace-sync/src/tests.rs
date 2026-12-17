@@ -316,8 +316,11 @@ struct FakeRemote {
     cannot_start: Option<usize>,
     /// Each scp's local source file as it was at the call, `(path, bytes)`: a command's folder is
     /// gone once the command ends. A test keeps a clone of the handle.
-    sources: std::rc::Rc<RefCell<Vec<(PathBuf, Vec<u8>)>>>,
+    sources: std::rc::Rc<RefCell<Vec<Source>>>,
 }
+
+/// A scp's local source file as it was at the call: its path and its bytes.
+type Source = (PathBuf, Vec<u8>);
 
 impl FakeRemote {
     fn failing(n: usize, code: i32) -> FakeRemote {
@@ -5246,7 +5249,7 @@ mod ready_instance {
             );
             assert_ne!(
                 std::path::absolute(path).unwrap(),
-                std::path::absolute(&ca.join("agentspace_ca.pub")).unwrap(),
+                std::path::absolute(ca.join("agentspace_ca.pub")).unwrap(),
                 "{name}: not the laptop's file"
             );
         }
