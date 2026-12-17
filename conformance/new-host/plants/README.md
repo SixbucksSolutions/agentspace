@@ -57,3 +57,43 @@ The plant table, rule by rule, with the cases that hold each plant, is in
 | ds10-marker-path | `box/bootstrap.sh` | The marker is written at another path |
 | ds11-marker-nosudo | `box/bootstrap.sh` | The marker is written without `sudo` |
 | ds12-no-resync | `crates/agentspace-sync/src/provision.rs` | `provision` runs no `resync` |
+
+## The plants of E1.10-T01-S02 (#0488)
+
+These are the plants of #0488 (E1.10-T01-S02; D181 H3, H4, H5, H7, the architect's rulings on the
+story's premise check, and the review's three fixes): `ss01` to `ss19`, each one edit to one file of
+`box/system`. Their cases are the `Sshd` classes of `box/tests/test_agentspace_install.py` and the
+classes of `box/tests/test_agentspace_sshd_restore.py`, each tagged in a comment of its body as above. They run on
+Linux alone, so they have no Windows verdict and `tag-results.ps1` does not read them.
+
+- **How one is run:** extract the head with `git archive`, apply the patch with `git apply`, and run
+  `python3 -I -m unittest discover -v -s box/tests -p test_agentspace_install.py -k Sshd` and
+  `python3 -I -m unittest discover -v -s box/tests -p test_agentspace_sshd_restore.py` in the extraction,
+  as the ubuntu user and never as root (every class skips as root). **Every tagged case MUST fail for the
+  plant's own reason**, on an assertion, never by an error or a skip, and the unplanted head MUST pass
+  them all.
+- **A plant MUST NOT be run against a host's real files**: the cases reach the step only through the
+  seam, `AGENTSPACE_INSTALL_ONLY=sshd` with `AGENTSPACE_SSHD_ROOT`, and the restore program only with
+  `AGENTSPACE_SSHD_ROOT`, with stand-ins for `sshd`, `systemctl`, `dpkg-query` and `apt-get`.
+
+| Plant | File | The fault |
+|---|---|---|
+| ss01-no-restore-on-bad-check | `box/system/install.sh` | A failed `sshd -T -C` check does not run `agentspace-sshd-restore` |
+| ss02-no-allowusers-in-51 | `box/system/51-agentspace-logins.conf` | `AllowUsers ubuntu` is removed |
+| ss03-purge-skipped | `box/system/install.sh` | The purge of `ec2-instance-connect` is not run |
+| ss04-purge-when-absent | `box/system/install.sh` | A package that is not installed is purged too |
+| ss05-execstart-takes-o | `box/system/install.sh` | The `ExecStart` check takes any options between `-D` and `$SSHD_OPTS` |
+| ss06-plain-sshd-T | `box/system/install.sh` | The effective settings are read with plain `sshd -T`, so a `Match` block is missed |
+| ss07-restore-no-putback | `box/system/agentspace-sshd-restore` | A kept file is not put back |
+| ss08-restore-reload-bad-t | `box/system/agentspace-sshd-restore` | A kept set that fails `sshd -t` is reloaded anyway |
+| ss09-restore-no-reload | `box/system/agentspace-sshd-restore` | `ssh.service` is not reloaded |
+| ss10-kept-on-no-change | `box/system/install.sh` | The kept set is rewritten by a run that changed none of the three files |
+| ss11-kept-before-sshd-t | `box/system/install.sh` | The kept set is written before `sshd -t` |
+| ss12-no-txn-rollback | `box/system/install.sh` | A failed `sshd -t` does not put the files back |
+| ss13-no-listener-check | `box/system/install.sh` | The running listener's command line is not checked |
+| ss14-execstart-fail-restores | `box/system/install.sh` | A failed `ExecStart` check runs the restore |
+| ss15-kept-not-replaced | `box/system/install.sh` | The old kept folder is not renamed aside, so the new set is moved into it |
+| ss16-no-allowusers-check | `box/system/install.sh` | The `allowusers` check is removed |
+| ss17-restore-on-no-change | `box/system/install.sh` | A failed `sshd -T -C` check puts the kept set back on a run that changed no sshd file (`kept earlier`) |
+| ss18-tc-exit-silent | `box/system/install.sh` | An `sshd -T -C` that exits non-zero ends the step silently under `set -e`, with no message and no restore |
+| ss19-kept-old-left | `box/system/install.sh` | The old kept set, renamed aside to `sshd-previous.old`, is not removed |

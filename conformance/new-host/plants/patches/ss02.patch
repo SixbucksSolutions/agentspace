@@ -1,0 +1,8 @@
+diff --git a/box/system/51-agentspace-logins.conf b/box/system/51-agentspace-logins.conf
+--- a/box/system/51-agentspace-logins.conf
++++ b/box/system/51-agentspace-logins.conf
+@@ -45,4 +45,3 @@
+ # install.sh checks with sshd -T -C, for a login as ubuntu from 127.0.0.1, that exactly one user is
+ # allowed, ubuntu. A wrong value here refuses every login, Terry's own key included; the way back in
+ # is agentspace-sshd-restore through Run Command (operator.md, "When sshd refuses every login").
+-AllowUsers ubuntu

@@ -1,0 +1,12 @@
+diff --git a/box/system/agentspace-sshd-restore b/box/system/agentspace-sshd-restore
+--- a/box/system/agentspace-sshd-restore
++++ b/box/system/agentspace-sshd-restore
+@@ -86,7 +86,7 @@
+   exit 1
+ fi
+ rc=0
+-systemctl reload-or-restart ssh.service || rc=$?
++: || rc=$?
+ if [ "$rc" -ne 0 ]; then
+   echo "agentspace-sshd-restore: systemctl exited $rc reloading ssh.service; the kept files are in place" >&2
+   exit 1

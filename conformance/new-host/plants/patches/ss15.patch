@@ -1,0 +1,11 @@
+diff --git a/box/system/install.sh b/box/system/install.sh
+--- a/box/system/install.sh
++++ b/box/system/install.sh
+@@ -789,7 +789,6 @@
+   # the renames, not there; a half-removed folder is only ever sshd-previous.old, which the restore
+   # never reads and the next keep removes.
+   rm -rf "$sshd_kept.old"
+-  if [ -e "$sshd_kept" ]; then mv "$sshd_kept" "$sshd_kept.old"; fi
+   mv "$sshd_kept.new" "$sshd_kept"
+   rm -rf "$sshd_kept.old"
+ }

@@ -1,0 +1,12 @@
+diff --git a/box/system/install.sh b/box/system/install.sh
+--- a/box/system/install.sh
++++ b/box/system/install.sh
+@@ -897,7 +897,7 @@
+   fi
+   if [ "$entries" -ne 1 ] || { [ "$argv" != "$sshd_argv" ] \
+     && { [ "$eic_warned" = no ] || [ "$argv" != "/usr/sbin/sshd -D $eic_opts \$SSHD_OPTS" ]; }; }; then
+-    echo "install.sh: ssh.service starts sshd as '$argv', not '$sshd_argv'; an option there is one sshd -T cannot see" >&2
++    sshd_check_failed "install.sh: ssh.service starts sshd as '$argv', not '$sshd_argv'; an option there is one sshd -T cannot see"
+     exit 1
+   fi
+   if [ "$argv" != "$sshd_argv" ]; then eic_form=yes; fi

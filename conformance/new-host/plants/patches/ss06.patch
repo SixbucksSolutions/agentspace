@@ -1,0 +1,12 @@
+diff --git a/box/system/install.sh b/box/system/install.sh
+--- a/box/system/install.sh
++++ b/box/system/install.sh
+@@ -855,7 +855,7 @@
+   systemctl reload ssh.service
+   # A failing sshd -T -C goes through the same failure path, which set -e alone would skip; $? is
+   # the substitution's exit status, read before sshd_check_failed runs.
+-  settings=$(sshd -T -C "$sshd_settings_for") || sshd_check_failed "install.sh: sshd -T -C exited $?; sshd's effective settings could not be read"
++  settings=$(sshd -T) || sshd_check_failed "install.sh: sshd -T -C exited $?; sshd's effective settings could not be read"
+   effective=$(grep -Ei '^(trustedusercakeys|permitrootlogin) ' <<<"$settings" | sort | tr '\n' ' ') || true
+   if [ "$effective" != "permitrootlogin no trustedusercakeys $ca_pub_name " ]; then
+     sshd_check_failed "install.sh: sshd reports '$effective'; another setting overrides 50-agentspace-ca.conf"

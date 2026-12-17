@@ -1,0 +1,12 @@
+diff --git a/box/system/install.sh b/box/system/install.sh
+--- a/box/system/install.sh
++++ b/box/system/install.sh
+@@ -806,7 +806,7 @@
+   local rc=0
+   echo "$1" >&2
+   if [ "$kept_state" = "kept now" ]; then
+-    "$sshd_restore" >&2 || rc=$?
++    : >&2 || rc=$?
+     if [ "$rc" -eq 0 ]; then
+       echo "install.sh: put back the sshd files kept in /var/lib/agentspace/sshd-previous and reloaded ssh.service" >&2
+     else
