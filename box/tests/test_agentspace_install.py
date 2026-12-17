@@ -37,6 +37,11 @@ amended, P4's bound), and answers 124 or 137 when a case asks, as timeout does w
 out. Nothing is fetched, installed or started. Each case names, in a comment, the
 plants of target\\runs\\linux\\plants it is meant to fail on.
 
+The CA check (E1.10-T01-S01, #0487; D181 H2) is tested by CaCheck. Its seam is
+AGENTSPACE_INSTALL_ONLY=ca, which runs that check alone in the script's own folder, prints nothing
+when the key is sound, and exits with its status; a file that is not one ssh-ed25519 key on one
+line is refused with exit 1.
+
 The swap file step (E1.0-T01-S03, #0302; D127, part 3; the architect's pins 1 to 11 and ruling R3)
 is tested by the classes from SwapBase on. Its seam is AGENTSPACE_INSTALL_ONLY=swap, which runs that
 step alone and exits 0 whatever it did, and AGENTSPACE_SWAP_ROOT, a folder put before the step's
@@ -603,6 +608,237 @@ class WithNoSeam(unittest.TestCase):
         self.assertEqual(after, before, "the run MUST write nothing")
         with open(warnings, "rb") as fh:
             self.assertEqual(fh.read(), b"", "the warnings file MUST be made empty")
+
+
+CA_REFUSED = ("install.sh: agentspace_ca.pub is not one ssh-ed25519 key on one line; run "
+              "agentspace-operator sync, which sends the CA's key alone")
+
+
+def keygen(case, folder, name, kind, comment="a comment"):
+    """Makes a key pair named `name` in `folder` with the real ssh-keygen, as the user this runs
+    as, with no passphrase, and returns the private key's path. Every key is a throwaway's; the
+    real CA is never read."""
+    path = os.path.join(folder, name)
+    args = ["ssh-keygen", "-q", "-t", kind, "-N", "", "-C", comment, "-f", path]
+    if kind == "rsa":
+        args[4:4] = ["-b", "2048"]
+    r = subprocess.run(args, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE,
+                       stderr=subprocess.PIPE, timeout=60)
+    case.assertEqual(r.returncode, 0, "ssh-keygen MUST make the throwaway key")
+    return path
+
+
+def key_words(public):
+    """The type and the base64 of a public key line, with its comment dropped."""
+    words = public.split()
+    return words[0], words[1]
+
+
+class CaCheck(unittest.TestCase):
+    """D181 H2: install.sh accepts agentspace_ca.pub only as the CA's one key (operator.md, What
+    sync installs). Its seam, AGENTSPACE_INSTALL_ONLY=ca, runs that check alone, in the script's
+    own folder.
+
+    A copy of install.sh runs from a throwaway folder that holds it and the file under test, as the
+    user this runs as, with the real ssh-keygen first on a PATH of `/usr/local/bin:/usr/bin:/bin`,
+    which reads only that throwaway file. The case runs from another folder, so a script that
+    ignored the folder it is in would not find the file. The warnings file's seam is set to a
+    throwaway path, so no run reaches /var/lib. Each case asserts the exit code, stderr line by
+    line and stdout, and a test MUST NOT print a key. Each names, in a comment, the plant it is
+    meant to fail on: `today` is install.sh as it was before D181, whose whole check was
+    `[ ! -s agentspace_ca.pub ]`.
+    """
+
+    def setUp(self):
+        if os.geteuid() == 0:
+            self.skipTest("MUST NOT run as root: the check runs under the seam, as a user")
+        self.root = tempfile.mkdtemp(prefix="install-ca-")
+        self.addCleanup(shutil.rmtree, self.root, ignore_errors=True)
+        self.folder = os.path.join(self.root, "system")
+        self.elsewhere = os.path.join(self.root, "elsewhere")
+        self.home = os.path.join(self.root, "home")
+        self.tmp = os.path.join(self.root, "tmp")
+        self.keys = os.path.join(self.root, "keys")
+        for d in (self.folder, self.elsewhere, self.home, self.tmp, self.keys):
+            os.mkdir(d)
+        self.copy = os.path.join(self.folder, "install.sh")
+        shutil.copyfile(SCRIPT, self.copy)
+        self.warnings = throwaway_warnings(self)
+        private = keygen(self, self.keys, "ca", "ed25519")
+        r = subprocess.run(["ssh-keygen", "-y", "-f", private], stdin=subprocess.DEVNULL,
+                           stdout=subprocess.PIPE, stderr=subprocess.PIPE, timeout=60)
+        self.assertEqual(r.returncode, 0)
+        kind, blob = key_words(r.stdout.decode())
+        # The derived line, as `ssh-keygen -y` prints it with its comment dropped.
+        self.derived = ("%s %s" % (kind, blob)).encode()
+        other = keygen(self, self.keys, "other", "ed25519")
+        with open(other + ".pub") as fh:
+            kind, blob = key_words(fh.read())
+        self.other = ("%s %s" % (kind, blob)).encode()
+
+    def write_ca(self, data):
+        with open(os.path.join(self.folder, "agentspace_ca.pub"), "wb") as fh:
+            fh.write(data)
+
+    def env(self):
+        return {
+            "PATH": "/usr/local/bin:/usr/bin:/bin",
+            "HOME": self.home,
+            "TMPDIR": self.tmp,
+            "LC_ALL": "C",
+            "AGENTSPACE_INSTALL_ONLY": "ca",
+            "AGENTSPACE_INSTALL_WARNINGS": self.warnings,
+        }
+
+    def run_check(self):
+        r = subprocess.run(["bash", self.copy], env=self.env(), cwd=self.elsewhere,
+                           stdin=subprocess.DEVNULL, stdout=subprocess.PIPE,
+                           stderr=subprocess.PIPE, timeout=60)
+        return r.returncode, r.stdout.decode("utf-8", "replace"), r.stderr.decode("utf-8", "replace")
+
+    def assert_refused(self, data, message=CA_REFUSED):
+        self.write_ca(data)
+        code, out, err = self.run_check()
+        self.assertEqual((code, out, err.splitlines()), (1, "", [message]))
+
+    def assert_accepted(self, data):
+        self.write_ca(data)
+        code, out, err = self.run_check()
+        self.assertEqual((code, out, err), (0, "", ""))
+
+    def test_the_derived_line_and_one_line_feed_is_accepted(self):
+        # Plants: none; the accepted case, so a script that refuses everything fails it.
+        self.assert_accepted(self.derived + b"\n")
+
+    def test_two_key_lines_are_refused(self):
+        # Plant: today (exit 0).
+        self.assert_refused(self.derived + b"\n" + self.other + b"\n")
+
+    def test_two_key_lines_with_a_blank_line_between_are_refused(self):
+        # Plant: today.
+        self.assert_refused(self.derived + b"\n\n" + self.other + b"\n")
+
+    def test_a_second_line_that_is_not_a_key_is_refused(self):
+        # Plant: today.
+        self.assert_refused(self.derived + b"\n# a comment\n")
+
+    def test_a_blank_line_after_the_key_is_refused(self):
+        # Plant: today.
+        self.assert_refused(self.derived + b"\n\n")
+
+    def test_a_carriage_return_line_feed_is_refused(self):
+        # Plant: today.
+        self.assert_refused(self.derived + b"\r\n")
+
+    def test_a_carriage_return_inside_the_line_is_refused(self):
+        # Plant: today.
+        self.assert_refused(self.derived.replace(b" ", b"\r", 1) + b"\n")
+
+    def test_a_key_with_a_comment_is_refused(self):
+        # Plant: today.
+        self.assert_refused(self.derived + b" agentspace-ca HOST 2026-12-17\n")
+
+    def test_a_key_with_no_line_feed_is_refused(self):
+        # Plant: today.
+        self.assert_refused(self.derived)
+
+    def test_a_key_after_a_blank_first_line_is_refused(self):
+        # Plant: today.
+        self.assert_refused(b"\n" + self.derived + b"\n")
+
+    def test_a_second_space_between_the_words_is_refused(self):
+        # Plant: today.
+        kind, blob = self.derived.split(b" ")
+        self.assert_refused(kind + b"  " + blob + b"\n")
+
+    def test_a_word_that_is_not_base64_is_refused(self):
+        # Plant: today.
+        self.assert_refused(b"ssh-ed25519 notbase64!!\n")
+
+    def test_plain_text_is_refused(self):
+        # Plant: today.
+        self.assert_refused(b"This is not a key at all\n")
+
+    def test_a_base64_word_that_is_not_a_key_is_refused(self):
+        # Plant: today. The line has the right shape, so only `ssh-keygen -l` can refuse it.
+        self.assert_refused(b"ssh-ed25519 AAAAAAAAAAAAAAAA\n")
+
+    def test_a_truncated_key_is_refused(self):
+        # Plant: today. The shape is right and the base64 holds the key's start alone.
+        self.assert_refused(self.derived[:-12] + b"\n")
+
+    def test_an_rsa_key_is_refused(self):
+        # Plant: today.
+        path = keygen(self, self.keys, "rsa", "rsa")
+        with open(path + ".pub") as fh:
+            kind, blob = key_words(fh.read())
+        self.assertEqual(kind, "ssh-rsa")
+        self.assert_refused(("%s %s\n" % (kind, blob)).encode())
+
+    def test_an_ecdsa_key_is_refused(self):
+        # Plant: today.
+        path = keygen(self, self.keys, "ecdsa", "ecdsa")
+        with open(path + ".pub") as fh:
+            kind, blob = key_words(fh.read())
+        self.assertTrue(kind.startswith("ecdsa-"))
+        self.assert_refused(("%s %s\n" % (kind, blob)).encode())
+
+    def test_a_missing_file_keeps_its_message(self):
+        code, out, err = self.run_check()
+        self.assertFalse(os.path.exists(os.path.join(self.folder, "agentspace_ca.pub")))
+        self.assertEqual((code, out, err.splitlines()), (1, "", [CA_MISSING]))
+
+    def test_an_empty_file_keeps_its_message(self):
+        self.assert_refused(b"", CA_MISSING)
+
+    def test_a_refusal_never_shows_the_files_content(self):
+        # Plant: none; a script that echoed the file would show its words.
+        self.write_ca(b"ssh-ed25519 notbase64!! marker-comment-must-not-print\n")
+        code, out, err = self.run_check()
+        self.assertEqual(code, 1)
+        self.assertNotIn("marker-comment-must-not-print", out + err)
+        self.assertNotIn("notbase64", out + err)
+
+    def snapshot(self):
+        """Every name under the throwaway tree, with its bytes and its modification time, but the
+        warnings file's."""
+        tree = {}
+        for d, dirs, files in os.walk(self.root):
+            dirs.sort()
+            for name in dirs + files:
+                path = os.path.join(d, name)
+                key = os.path.relpath(path, self.root)
+                if os.path.isdir(path) and not os.path.islink(path):
+                    tree[key] = ("dir", os.stat(path).st_mtime_ns)
+                else:
+                    with open(path, "rb") as fh:
+                        tree[key] = ("file", fh.read(), os.stat(path).st_mtime_ns)
+        return tree
+
+    def test_the_ca_seam_writes_and_touches_nothing_outside_the_scripts_folder(self):
+        # Plant: none of today's; a run that wrote a temporary file, or made a folder in the home,
+        # the temp folder or the working folder, fails it. The warnings file alone is emptied,
+        # as every one-step run empties it (operator.md, What sync installs).
+        for name in (self.home, self.tmp, self.elsewhere):
+            with open(os.path.join(name, "marker"), "wb") as fh:
+                fh.write(b"a marker\n")
+        os.makedirs(os.path.dirname(self.warnings), exist_ok=True)
+        for data, want in ((self.derived + b"\n", (0, "", [])),
+                           (self.derived + b"\n" + self.other + b"\n", (1, "", [CA_REFUSED]))):
+            self.write_ca(data)
+            with open(self.warnings, "wb") as fh:
+                fh.write(b"an old warning\n")
+            time.sleep(0.05)
+            before = self.snapshot()
+            before_warnings = os.path.relpath(self.warnings, self.root)
+            code, out, err = self.run_check()
+            self.assertEqual((code, out, err.splitlines()), want)
+            with open(self.warnings, "rb") as fh:
+                self.assertEqual(fh.read(), b"", "the warnings file MUST be made empty")
+            after = self.snapshot()
+            # The warnings file lies outside the tree, so the snapshot never held it.
+            self.assertNotIn(before_warnings, before)
+            self.assertEqual(after, before, "nothing under the tree MUST change or appear")
 
 
 # The CloudWatch agent step (E1.0-T00-S03, #0287). Every expected value below is written from
@@ -1292,7 +1528,7 @@ class CloudWatchSeam(CloudWatchBase):
         self.assertEqual(
             (code, out, err.splitlines(), self.calls()),
             (1, "", ["install.sh: AGENTSPACE_INSTALL_ONLY names no step it can run alone; the "
-                     "ones it takes are environment, cloudwatch, swap and alive"], []))
+                     "ones it takes are environment, cloudwatch, swap, alive and ca"], []))
 
 
 def script_text():
