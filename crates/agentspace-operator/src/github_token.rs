@@ -72,11 +72,16 @@ fn remove(home: &Path, project: &str, out: &mut Out) -> Result<(), Refusal> {
             ));
         }
     };
-    say(out, &[line])
+    // The removal is done: a stdout that cannot be written says so, and not that nothing was.
+    say(out, std::slice::from_ref(&line)).map_err(|()| format!("{UNWRITABLE_STDOUT} {line}"))
 }
 
+/// The start of the failure when stdout cannot be written; what was done, or not, follows it.
+const UNWRITABLE_STDOUT: &str = "agentspace: Could not write to stdout.";
+
 /// Prints `lines` to stdout, each with a line feed, and flushes; under `-Quiet` it prints nothing.
-fn say(out: &mut Out, lines: &[String]) -> Result<(), Refusal> {
+/// `Err` is a write or a flush that failed, which the caller words for what it had done.
+fn say(out: &mut Out, lines: &[String]) -> Result<(), ()> {
     if out.quiet {
         return Ok(());
     }
@@ -89,7 +94,7 @@ fn say(out: &mut Out, lines: &[String]) -> Result<(), Refusal> {
     stdout
         .write_all(text.as_bytes())
         .and_then(|()| stdout.flush())
-        .map_err(|_| "agentspace: Could not write to stdout. Nothing was stored.".to_string())
+        .map_err(|_| ())
 }
 
 /// The project list's error, as `provision` words it (operator.md, provision, step 1): its path,
@@ -155,7 +160,8 @@ fn store(
             ),
             "Then paste the token here and press Enter, or pipe it to this command.".to_string(),
         ],
-    )?;
+    )
+    .map_err(|()| format!("{UNWRITABLE_STDOUT} Nothing was stored."))?;
 
     let line = if echo_off {
         agentspace_state::with_stdin_echo_off(|| read_line(stdin))
@@ -178,13 +184,15 @@ fn store(
     };
 
     match agentspace_state::store_github_token(home, project, token, now) {
+        // The token is stored: a stdout that cannot be written says so, and not that it was not.
         Ok(()) => say(
             out,
             &[format!(
                 "Stored the GitHub token of {project}, encrypted for this Windows user, on {}.",
                 &agentspace_state::format_time(now)[..10]
             )],
-        ),
+        )
+        .map_err(|()| format!("{UNWRITABLE_STDOUT} The GitHub token of {project} was stored.")),
         Err(StateFailure::Unsupported) => Err(
             "agentspace: GitHub tokens are kept only on Windows. Nothing was stored.".to_string(),
         ),
@@ -198,7 +206,9 @@ fn store(
 /// CR before it; nothing else is trimmed. End of input with nothing read is an empty line. `Err`
 /// is a read that failed.
 fn read_line(stdin: &mut dyn BufRead) -> Result<Zeroizing<Vec<u8>>, ()> {
-    let mut line = Zeroizing::new(Vec::new());
+    // Room for the whole limit at once, so the vector never grows: a growth would move the bytes
+    // read so far and free the old block unzeroed, leaving a copy of part of the token behind.
+    let mut line = Zeroizing::new(Vec::with_capacity(LINE_LIMIT as usize));
     stdin
         .take(LINE_LIMIT)
         .read_until(b'\n', &mut line)
@@ -240,6 +250,82 @@ mod tests {
     fn a_line_past_the_limit_is_cut_and_so_is_no_token() {
         let long = vec![b'a'; 10_000];
         assert_eq!(line_of(&long).len(), LINE_LIMIT as usize);
+    }
+
+    #[test]
+    fn the_line_never_grows_out_of_its_first_block() {
+        // A growth would free a block that held part of the line without zeroing it.
+        for input in [&[b'a'; 10_000][..], &[b'a'; 4096][..], b"github_pat_x\n"] {
+            let line = read_line(&mut &input[..]).unwrap();
+            assert_eq!(
+                line.capacity(),
+                LINE_LIMIT as usize,
+                "{} bytes",
+                input.len()
+            );
+        }
+    }
+
+    /// A stdout that refuses every write.
+    struct Closed;
+
+    impl Write for Closed {
+        fn write(&mut self, _: &[u8]) -> std::io::Result<usize> {
+            Err(std::io::Error::other("closed"))
+        }
+        fn flush(&mut self) -> std::io::Result<()> {
+            Err(std::io::Error::other("closed"))
+        }
+    }
+
+    #[test]
+    fn a_stdout_that_cannot_be_written_says_what_was_done() {
+        let home = tempfile::tempdir().unwrap();
+        let args: Vec<String> = ["github-token", "-Project", "demo", "-Remove"]
+            .iter()
+            .map(|a| a.to_string())
+            .collect();
+        let crate::Parsed::Run(request) = crate::parse(&args) else {
+            panic!("The line must parse");
+        };
+        let folder = home.path().join(".agentspace").join("github");
+        std::fs::create_dir_all(&folder).unwrap();
+        std::fs::write(folder.join("demo.json"), b"{}\n").unwrap();
+        let mut stdin: &[u8] = b"";
+        assert_eq!(
+            run(&request, home.path(), &mut stdin, &mut Closed, 0, false),
+            Err(
+                "agentspace: Could not write to stdout. Removed the GitHub token of demo."
+                    .to_string()
+            )
+        );
+        assert!(!folder.join("demo.json").exists(), "The file is deleted");
+        assert_eq!(
+            run(&request, home.path(), &mut stdin, &mut Closed, 0, false),
+            Err(
+                "agentspace: Could not write to stdout. No GitHub token is stored for demo."
+                    .to_string()
+            )
+        );
+        // The store's link: nothing is read from stdin, and nothing was stored.
+        std::fs::write(
+            home.path().join(".agentspace").join("projects.json"),
+            "{\"version\":0,\"projects\":[{\"name\":\"demo\",\"approved\":\"2026-12-17\",\"repository\":\"o/r\"}]}\n",
+        )
+        .unwrap();
+        let args: Vec<String> = ["github-token", "-Project", "demo"]
+            .iter()
+            .map(|a| a.to_string())
+            .collect();
+        let crate::Parsed::Run(request) = crate::parse(&args) else {
+            panic!("The line must parse");
+        };
+        let mut stdin: &[u8] = TOKEN.as_bytes();
+        assert_eq!(
+            run(&request, home.path(), &mut stdin, &mut Closed, 0, false),
+            Err("agentspace: Could not write to stdout. Nothing was stored.".to_string())
+        );
+        assert_eq!(stdin.len(), TOKEN.len(), "Stdin is not read");
     }
 
     #[test]

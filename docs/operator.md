@@ -5775,8 +5775,13 @@ refuses a line that holds a GitHub token**, whatever the command.
    | The folder or the file could not be written | `The GitHub token file could not be written.` |
    | Not Windows | `GitHub tokens are kept only on Windows.` |
 
-**A stdout it cannot write to** fails with `agentspace: Could not write to stdout. Nothing was
-stored.`, before stdin is read when it is the link that could not be written.
+**A stdout it cannot write to** fails with exit 1 and one line on stderr that says what was done:
+`agentspace: Could not write to stdout. Nothing was stored.` when it is the link of step 2, before
+stdin is read; `agentspace: Could not write to stdout. The GitHub token of <project> was stored.`
+when it is step 6's line, the token being stored; and with `-Remove`,
+`agentspace: Could not write to stdout. ` followed by the line it could not print, `Removed the
+GitHub token of <project>.` or `No GitHub token is stored for <project>.` Under `-Quiet` nothing is
+written to stdout, so none of these can happen.
 
 **Secrecy** (D181 G4), each a MUST:
 - **The token MUST NOT be given on the command line**: the token guard refuses it, by every
