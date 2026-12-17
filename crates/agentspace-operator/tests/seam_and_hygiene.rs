@@ -99,10 +99,11 @@ fn an_aws_variable_that_names_nothing_runnable_fails_the_command_and_never_falls
 /// #0191: the operator, started with error mode 0 so that no error mode this test process
 /// inherited can help it, answers an AWS variable naming a file Windows takes for a 16-bit program
 /// at once. Without its own guard, the operator's start of that file puts a modal "Unsupported
-/// 16-Bit Application" dialog on the desktop and waits for OK, and the rig stops it at the bound.
+/// 16-Bit Application" dialog on the desktop and waits for OK, and the rig stops it at the bound
+/// and fails the test. The bound is 120 s because a slow start ends and a dialog does not (#0479):
+/// it is about 7 times the slowest sound start measured on the laptop, 16.66 s.
 #[test]
 fn an_aws_variable_naming_a_file_that_is_no_program_fails_at_once_with_no_dialog() {
-    let bound = std::time::Duration::from_secs(10);
     let Some(rig) = Rig::signed() else {
         return;
     };
@@ -113,9 +114,9 @@ fn an_aws_variable_naming_a_file_that_is_no_program_fails_at_once_with_no_dialog
         .op(&["status", "-Host", "swimcoach"])
         .env("AGENTSPACE_AWS_CMD", &value)
         .default_error_mode()
-        .timeout(bound)
+        .timeout(std::time::Duration::from_secs(120))
         .run();
-    assert!(out.elapsed < bound, "The operator took {:?}", out.elapsed);
+    println!("Took {:.2} s", out.elapsed.as_secs_f64());
     assert_fails_with(
         &out,
         &format!(
