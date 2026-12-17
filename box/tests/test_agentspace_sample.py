@@ -2093,7 +2093,6 @@ class EndedOrphanScenario(ScenarioBase):
     def test_a_session_that_ends_keeps_its_lines_while_its_orphan_burns(self):
         # Plant: S-ENDEDOFF (an ended session is dropped at once, as before v1.09).
         # Plant: S-ENDEDFLAG (the ended lines carry no "ended" member).
-        # Plant: S-ENDEDMEM (the ended lines keep the session's last memory in self).
         live = [s for s in self.lines if "ended" not in s][-1]
         for s in self.first_ended:
             self.assertIs(s["ended"], True)
@@ -2113,8 +2112,8 @@ class EndedOrphanScenario(ScenarioBase):
         self.assertGreater(self.burning[0]["tools"]["cpu_s"], self.live[0]["tools"]["cpu_s"] + BURN_S / 2)
 
     def test_tools_cpu_never_falls_across_the_end(self):
-        # Plant: S-ENDEDFALL (an ended session's tools.cpu_s counts only the processes alive, so the
-        # CPU of one that ended leaves it).
+        # Plant: S-ENDEDFROMZERO (an ended session's tools.cpu_s counts what its processes used since
+        # it ended only).
         values = [s["tools"]["cpu_s"] for s in self.lines]
         drops = [i for i, (a, b) in enumerate(zip(values, values[1:])) if b < a]
         self.assertEqual(drops, [], "tools.cpu_s fell after session lines %r" % (drops,))
@@ -2279,6 +2278,8 @@ class EndedLifetime(EndedBase):
 
     def test_tools_cpu_never_falls_across_the_end(self):
         # Plant: S-CUTLOST (the session's own cutime and cstime leave the sum when it ends).
+        # Plant: S-ENDEDFALL (an ended session's tools.cpu_s counts only the processes alive, so the
+        # CPU of one that ended leaves it).
         # Plant: S-SELFINTOOLS (the session's own utime and stime enter the sum when it ends).
         # The session's own cutime and cstime, 130 ticks, are in its tools before and after its end;
         # its utime and stime, 70, never are.
@@ -2592,7 +2593,7 @@ class EndedLine(EndedBase):
 
     def test_the_ended_line_has_the_whole_shape(self):
         # Plant: S-ENDEDCWD (the ended line's cwd empty in place of the last one read).
-        # Plant: S-ENDEDMEM (as above).
+        # Plant: S-ENDEDMEM (the ended line reads self's memory again, from whatever has the PID).
         # Plant: S-ENDEDSELFCPU (the ended line's self.cpu_s 0).
         # Plant: S-ENDEDTOOLS (an ended line's tools members fewer than a live line's).
         live, ended = self.live_then_ended()
@@ -2618,7 +2619,7 @@ class EndedLine(EndedBase):
         # Plant: S-ENDEDFIRSTTRANSCRIPT (the ended line carries the first one read).
         live, ended = self.live_then_ended()
         self.assertEqual(live["transcript_id"], ID_TWO)
-        self.assertEqual(ended["transcript_id"], ID_TWO)
+        self.assertEqual(ended.get("transcript_id"), ID_TWO)
 
     def test_an_ended_line_has_no_transcript_when_none_was_read(self):
         # Plant: S-ENDEDNULL (an ended line carries a null transcript_id when none was read).
