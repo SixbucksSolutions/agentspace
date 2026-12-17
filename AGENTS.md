@@ -301,8 +301,10 @@ lease API: projects ask for compute and get a way to SSH in, without knowing wha
   Windows runner. It merged #0482 (0b16958), #0481 (f4e91c9) and #0480 (1b18718), the sampler now
   `agentspace-sample 3`. Its rulings are in D177, and its run record is
   [docs/runs/v1.09-t01.md](docs/runs/v1.09-t01.md). Its found card, #0485, is folded into v1.09 (#0334) and
-  not laid out (D179). **T02 starts only when Terry says so**, and only once the programs are installed and
-  the host answers `agentspace-sample 3` (D178 L7).
+  not laid out (D179). **Its programs were installed on the laptop by 10:49am** that day, built from 778ca92
+  (8 files, 0 mismatched; the keeper program not restarted, since none of its source changed), and
+  agentspace's host was synced at 10:49am and answers `agentspace-sample 3`. **T02 starts only when Terry
+  says so.**
 - **Where v1.0 got to before its layout:** D105 to D121 in [docs/decisions.md](docs/decisions.md), from
   2026-11-28. The real project is ItineraryWatch, on `linux/arm64` (D105, D106, D109, D110). Every
   host moved to us-east-2, and the four us-west-2 hosts were torn down (D107). v1.0-T00 ran ahead of
