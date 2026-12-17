@@ -5,7 +5,7 @@
 //! - **The key pair MUST be ed25519 with no passphrase, made in this program's own code** from the
 //!   operating system's random source, never by running `ssh-keygen` (card #0118).
 //! - **Checks 3 to 5 MUST be made in their order**, each failure naming its check, so that `ca` and
-//!   `sync` print that check's message.
+//!   `sync` print that check's message. `ca`'s and `sync`'s own check of one line follows check 5.
 //! - **Nothing here MUST put key material or a library's error text in a message.**
 
 use agentspace_credential::{CaProblem, check_ca_keys, check_unencrypted};
@@ -48,6 +48,10 @@ pub(crate) enum KeyFailure {
     NotItsOwn,
     /// Check 5: the public key's fingerprint cannot be read; the reason in agentspace's words.
     Fingerprint(String),
+    /// After check 5, `ca`'s and `sync`'s own check (operator.md, ca; not one of state.md's): the
+    /// public key file, trimmed of ASCII whitespace at both ends, holds a line break, so a host
+    /// that trusts every key in the file would trust more than the CA's one.
+    MoreThanOneLine,
 }
 
 /// What check 5's `<tool output>` says when the public key does not parse. The rewrite reads the
@@ -62,10 +66,14 @@ pub(crate) const NOT_A_PUBLIC_KEY: &str = "It is not an OpenSSH public key.";
 /// - **Check 3** is agentspace-credential's `check_unencrypted`. A private key of an algorithm this
 ///   program does not know fails check 4 instead (it may load, but it is not ed25519), as
 ///   `check_ca_keys` classes it.
-/// - **Check 4** compares the public key's first two words, split at whitespace after trimming,
-///   with those of the public key derived from the private key, exactly, and wants `ssh-ed25519`.
+/// - **Check 4** compares the public key's first two words, read from its first line after
+///   trimming, with those of the public key derived from the private key, exactly, and wants
+///   `ssh-ed25519`.
 /// - **Check 5** parses those two words as an OpenSSH public key. So the comment, and the
 ///   whitespace around and between the words, never matter, as they do not to `ssh-keygen -l`.
+/// - **After check 5**, `ca` and `sync` refuse a file that, trimmed of ASCII whitespace at both
+///   ends, holds a line break: [`KeyFailure::MoreThanOneLine`]. `key\n`, `key\r\n` and `key\n\n`
+///   pass; a second line of any kind does not.
 ///
 /// state.md lets a build treat a public key of fewer than two words as any of these checks'
 /// failures; here it is check 5's, since it has no fingerprint.
@@ -96,17 +104,49 @@ pub(crate) fn check_pair(private: &[u8], public: &[u8]) -> Result<String, KeyFai
         return Err(KeyFailure::NotItsOwn);
     }
 
-    fingerprint(public).ok_or_else(unreadable)
+    let fingerprint = fingerprint(public).ok_or_else(unreadable)?;
+    if holds_a_line_break(public) {
+        return Err(KeyFailure::MoreThanOneLine);
+    }
+    Ok(fingerprint)
 }
 
 /// The first word of an ed25519 public key line.
 const ED25519: &str = "ssh-ed25519";
 
-/// The first two words of a public key file, split at whitespace after trimming, or `None` for a
-/// file that is not text or holds fewer than two words.
+/// Whether a character is ASCII whitespace as state.md's "The CA" (check 4) trims a key's line:
+/// U+0009 to U+000D and U+0020, and nothing else. A non-ASCII space such as U+00A0 is not one.
+fn is_key_whitespace(c: char) -> bool {
+    matches!(c, '\u{9}'..='\u{d}' | ' ')
+}
+
+/// The line breaks of state.md's "The CA" (check 4): U+000A to U+000D.
+const LINE_BREAKS: [char; 4] = ['\n', '\u{b}', '\u{c}', '\r'];
+
+/// A public key file's text trimmed of ASCII whitespace at both ends, or `None` for a file that
+/// is not text.
+fn trimmed(public: &[u8]) -> Option<&str> {
+    Some(
+        std::str::from_utf8(public)
+            .ok()?
+            .trim_matches(is_key_whitespace),
+    )
+}
+
+/// Whether a public key file, trimmed of ASCII whitespace at both ends, holds a line break. A
+/// file that is not text holds none that this check can see; check 5 refuses it first.
+fn holds_a_line_break(public: &[u8]) -> bool {
+    trimmed(public).is_some_and(|text| text.contains(LINE_BREAKS))
+}
+
+/// The first two words of a public key file, read as `ssh-keygen` reads a key and as
+/// agentspace-credential's own `first_two_words` does (state.md, "The CA", check 4): the text is
+/// trimmed of ASCII whitespace at both ends, it ends at the first line break, and its line is split
+/// at runs of spaces and tabs only. `None` for a file that is not text or whose first line holds
+/// fewer than two words: a line break between the words ends the line, so the key has one word.
 fn first_two_words(public: &[u8]) -> Option<(String, String)> {
-    let text = std::str::from_utf8(public).ok()?;
-    let mut words = text.split_whitespace();
+    let line = trimmed(public)?.split(LINE_BREAKS).next()?;
+    let mut words = line.split([' ', '\t']).filter(|w| !w.is_empty());
     Some((words.next()?.to_string(), words.next()?.to_string()))
 }
 
@@ -309,6 +349,107 @@ mod tests {
             check_pair(a.private.as_bytes(), shouted.as_bytes()),
             Err(KeyFailure::NotItsOwn)
         );
+    }
+
+    /// A key's two words, and the file around them, for the line rule's tests.
+    fn words_of(public: &str) -> (String, String) {
+        let mut words = public.split_whitespace();
+        (
+            words.next().unwrap().to_string(),
+            words.next().unwrap().to_string(),
+        )
+    }
+
+    #[test]
+    fn a_file_of_one_line_passes_whatever_ends_it() {
+        let a = new_ca("one").unwrap();
+        let (kind, blob) = words_of(&a.public);
+        let fp = check_pair(a.private.as_bytes(), a.public.as_bytes()).unwrap();
+        for (case, public) in [
+            format!("{kind} {blob}\r\n"),
+            format!("{kind} {blob}\n\n"),
+            format!("{kind} {blob} a trailing comment\r\n"),
+            format!("\n  {kind} {blob}  \n"),
+            format!("{kind} {blob}"),
+        ]
+        .into_iter()
+        .enumerate()
+        {
+            assert_eq!(
+                check_pair(a.private.as_bytes(), public.as_bytes()).as_deref(),
+                Ok(fp.as_str()),
+                "case {case}"
+            );
+        }
+    }
+
+    #[test]
+    fn a_file_with_a_second_line_fails_after_check_5() {
+        let a = new_ca("one").unwrap();
+        let b = new_ca("two").unwrap();
+        let (kind, blob) = words_of(&a.public);
+        for (case, public) in [
+            format!("{}{}", a.public, b.public),
+            format!("{kind} {blob}\n{}", words_of(&b.public).1),
+            format!("{kind} {blob} comment\n# x\n"),
+            // A blank line between two key lines.
+            format!("{}\n{}", a.public, b.public),
+            format!("{}\r\n{}", a.public.trim_end(), b.public),
+            format!("{kind} {blob}\x0b{kind} {blob}"),
+            // A carriage return alone, and a form feed alone, each end a line too (U+000A to
+            // U+000D), with no line feed anywhere in the file.
+            format!("{kind} {blob}\r{}", b.public.trim_end()),
+            format!("{kind} {blob}\x0c{}", b.public.trim_end()),
+        ]
+        .into_iter()
+        .enumerate()
+        {
+            assert_eq!(
+                check_pair(a.private.as_bytes(), public.as_bytes()),
+                Err(KeyFailure::MoreThanOneLine),
+                "case {case}"
+            );
+        }
+    }
+
+    #[test]
+    fn the_second_line_is_not_read_for_checks_4_and_5() {
+        // Check 4 and check 5 keep their order: they read the first line only, and fail first.
+        let a = new_ca("one").unwrap();
+        let b = new_ca("two").unwrap();
+        let two_lines = format!("{}{}", b.public, a.public);
+        assert_eq!(
+            check_pair(a.private.as_bytes(), two_lines.as_bytes()),
+            Err(KeyFailure::NotItsOwn)
+        );
+        let broken = format!("ssh-ed25519 !!!\n{}", a.public);
+        assert_eq!(
+            check_pair(a.private.as_bytes(), broken.as_bytes()),
+            Err(KeyFailure::NotItsOwn)
+        );
+    }
+
+    #[test]
+    fn a_type_and_a_blob_on_two_lines_fail_check_5_not_the_line_rule() {
+        // The first line has one word. A plant of the whitespace-splitting `first_two_words` passes
+        // this file through checks 4 and 5, since it reads across the line break.
+        let a = new_ca("one").unwrap();
+        let (kind, blob) = words_of(&a.public);
+        for (case, public) in [
+            format!("{kind}\n{blob}\n"),
+            format!("{kind}\r\n{blob}"),
+            format!("{kind}\x0b{blob}"),
+        ]
+        .into_iter()
+        .enumerate()
+        {
+            assert_eq!(
+                check_pair(a.private.as_bytes(), public.as_bytes()),
+                Err(KeyFailure::Fingerprint(NOT_A_PUBLIC_KEY.to_string())),
+                "case {case}"
+            );
+            assert_eq!(fingerprint(public.as_bytes()), None, "case {case}");
+        }
     }
 
     #[test]

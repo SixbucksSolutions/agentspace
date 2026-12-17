@@ -744,6 +744,8 @@ fn a_windows_sync_makes_operator_mds_rows_in_order_each_remote_command_encoded()
     // Depends on E0.12-T03-S06's rows (sync_plan and the encoded remote form).
     let rig = plat_rig(true, &[PRec::new(WINDOWS, "ready").id(ID4)]);
     rig.with_claude_md();
+    // The laptop's file has a comment and CR LF line endings, and the host is sent neither.
+    rig.dress_ca_public_key();
     rig.run(|rig| {
         let fp = fingerprint(rig);
         let a = alias(WINDOWS);
@@ -769,7 +771,6 @@ fn a_windows_sync_makes_operator_mds_rows_in_order_each_remote_command_encoded()
             &format!("Four ssh and four scp (the push is off); it was {} and {}", ssh.len(), scp.len()),
         );
         let operator = rig.home.join(".agentspace").join("operator");
-        let ca_pub = rig.home.join(".agentspace").join("ca").join("agentspace_ca.pub");
         let flags = svec(&["-o", "ClearAllForwardings=yes"]);
 
         // Every ssh: `-o ClearAllForwardings=yes <alias> <encoded remote command>`.
@@ -819,7 +820,7 @@ fn a_windows_sync_makes_operator_mds_rows_in_order_each_remote_command_encoded()
                 &format!("{a}:.agentspace-system/agentspace_ca.pub"),
             ]),
         );
-        rig.same_path("Row 3's source", &scp[1].args[3], &ca_pub);
+        check_ca_source(rig, &log, 2, &scp[1].args[3], Folder::PerCommand, "Row 3");
         // Row 4: the install, under Windows PowerShell 5.1 with -File, then the staging removed.
         let s4 = script(1);
         rig.check(

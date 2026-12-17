@@ -214,7 +214,7 @@ Invoke-HostFile -FileName 'test-unmet-windows-deploy-sync.ps1' -Push -Body {
           if ($l.path -cnotmatch '\\\.agentspace\\operator\\[0-9a-f]{32}\\windows$') { 'The folder row 2 sends is not in the command''s own operator\<hex>\ folder' }
         }
         $a = @((& $row 3).a)
-        if ($a.Count -ne 5 -or (($a | Select-Object -First 3) -join ' ') -cne '-o ClearAllForwardings=yes -q' -or $a[4] -cne "${aliasW}:.agentspace-system/agentspace_ca.pub" -or $a[3] -cnotmatch '\\\.agentspace\\ca\\agentspace_ca\.pub$') { 'Row 3 is not -o ClearAllForwardings=yes -q <the CA''s public key> <alias>:.agentspace-system/agentspace_ca.pub' }
+        if ($a.Count -ne 5 -or (($a | Select-Object -First 3) -join ' ') -cne '-o ClearAllForwardings=yes -q' -or $a[4] -cne "${aliasW}:.agentspace-system/agentspace_ca.pub" -or $a[3] -cnotmatch '\\\.agentspace\\operator\\[0-9a-f]{32}\\agentspace_ca\.pub$') { 'Row 3 is not -o ClearAllForwardings=yes -q <operator\<hex>\agentspace_ca.pub, the CA''s public key line alone> <alias>:.agentspace-system/agentspace_ca.pub' }
         $a = @((& $row 6).a)
         if ($a.Count -ne 5 -or (($a | Select-Object -First 3) -join ' ') -cne '-o ClearAllForwardings=yes -q' -or $a[4] -cne "${aliasW}:.claude/CLAUDE.md" -or $a[3] -cnotmatch '\\\.claude\\CLAUDE\.md$') { 'Row 6 is not -o ClearAllForwardings=yes -q <CLAUDE.md> <alias>:.claude/CLAUDE.md' }
         $a = @((& $row 7).a)

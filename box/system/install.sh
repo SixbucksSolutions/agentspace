@@ -21,14 +21,15 @@
 # for box/tests alone too (D63), names a folder the proof-of-life step puts before its four paths,
 # /usr/local/bin/agentspace-touch, /var/lib/agentspace/alive,
 # /etc/systemd/system/agentspace-alive.service and /etc/ssh/sshrc (D153 F11, F12; D156 T9);
+# AGENTSPACE_INSTALL_ONLY=ca runs the CA check alone, in this script's folder, prints nothing when the key is sound, and exits with its status (D181 H2);
 # AGENTSPACE_INSTALL_ONLY=alive runs that step alone in the same way as swap. Unset or empty,
 # the files are the host's own and every step runs, as on a host.
 set -euo pipefail
 install_only=${AGENTSPACE_INSTALL_ONLY:-}
 case $install_only in
-  "" | environment | cloudwatch | swap | alive) ;;
+  "" | environment | cloudwatch | swap | alive | ca) ;;
   *)
-    echo "install.sh: AGENTSPACE_INSTALL_ONLY names no step it can run alone; the ones it takes are environment, cloudwatch, swap and alive" >&2
+    echo "install.sh: AGENTSPACE_INSTALL_ONLY names no step it can run alone; the ones it takes are environment, cloudwatch, swap, alive and ca" >&2
     exit 1
     ;;
 esac
@@ -724,6 +725,45 @@ install_alive() {
 # MUST NOT change install.sh's exit status (P4).
 alive_step() { install_alive || true; }
 
+# The CA check (D181 H2): agentspace_ca.pub, in the folder this script is in, MUST be the CA's key
+# alone, since sshd trusts every key in the file it is given. It is accepted only when its bytes
+# are exactly one line and one line feed, with no carriage return and nothing after the line feed;
+# the line is `ssh-ed25519`, one space and the key's base64, with no comment; and `ssh-keygen -l`
+# reads the file and prints one line. A missing or empty file keeps its own message. Every other
+# file is refused, with a message that never shows the file's content, and exits 1. It reads the
+# file with bash and `ssh-keygen -l` alone, and writes nothing.
+ca_check_step() {
+  local refusal="install.sh: agentspace_ca.pub is not one ssh-ed25519 key on one line; run agentspace-operator sync, which sends the CA's key alone"
+  # sync sends the CA's public key beside these files; it is never in the repo (decision D17).
+  if [ ! -s agentspace_ca.pub ]; then
+    echo "install.sh: agentspace_ca.pub is missing; run agentspace-operator sync, which sends it" >&2
+    exit 1
+  fi
+  local LC_ALL=C line='' size='' out=''
+  if [ ! -f agentspace_ca.pub ]; then
+    echo "$refusal" >&2
+    exit 1
+  fi
+  # The first line, up to its line feed, and the file's length: the length is the line's and one
+  # line feed exactly only when there is no other line feed, no line without one, and no more.
+  IFS= read -r line <agentspace_ca.pub 2>/dev/null || true
+  size=$(wc -c <agentspace_ca.pub)
+  if [ "$((size))" -ne "$((${#line} + 1))" ] || ! [[ $line =~ ^ssh-ed25519\ [A-Za-z0-9+/]+={0,2}$ ]]; then
+    echo "$refusal" >&2
+    exit 1
+  fi
+  if ! out=$(ssh-keygen -l -f agentspace_ca.pub 2>/dev/null) || [ -z "$out" ]; then
+    echo "$refusal" >&2
+    exit 1
+  fi
+  case $out in
+    *$'\n'*)
+      echo "$refusal" >&2
+      exit 1
+      ;;
+  esac
+}
+
 # The seam's one step, for box/tests alone (D63): nothing before or after it runs.
 if [ "$install_only" = environment ]; then
   install_environment
@@ -741,14 +781,15 @@ if [ "$install_only" = alive ]; then
   alive_step
   exit 0
 fi
+if [ "$install_only" = ca ]; then
+  cd "$(dirname "$0")"
+  ca_check_step
+  exit 0
+fi
 
 cd "$(dirname "$0")"
 
-# sync sends the CA's public key beside these files; it is never in the repo (decision D17).
-if [ ! -s agentspace_ca.pub ]; then
-  echo "install.sh: agentspace_ca.pub is missing; run agentspace-operator sync, which sends it" >&2
-  exit 1
-fi
+ca_check_step
 
 install -D -m 0644 idle.conf                  /etc/agentspace/idle.conf
 install -D -m 0755 agentspace-idle-check      /usr/local/sbin/agentspace-idle-check

@@ -630,6 +630,25 @@ impl Rig {
         }
     }
 
+    /// Rewrites the CA's public key file as another tool might leave it, with a comment and CR LF
+    /// line endings. Its first two words stay the CA's own, so the CA's checks still pass, and
+    /// `sync` MUST send the host neither the comment nor the carriage return.
+    pub fn dress_ca_public_key(&self) {
+        if self.child {
+            return;
+        }
+        let path = self
+            .home
+            .join(".agentspace")
+            .join("ca")
+            .join("agentspace_ca.pub");
+        let text = fs::read_to_string(&path).expect("The CA's public key is there");
+        let mut words = text.split_whitespace();
+        let kind = words.next().expect("A public key has a type");
+        let key = words.next().expect("A public key has a key");
+        fs::write(&path, format!("{kind} {key} a comment of its own\r\n")).unwrap();
+    }
+
     /// The localswim receipt and a dummy credential under the rig's `LOCALAPPDATA`, and an ssh
     /// stand-in that confirms the push as a host would.
     pub fn enable_push(&self) {

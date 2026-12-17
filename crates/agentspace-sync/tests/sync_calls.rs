@@ -416,14 +416,16 @@ fn the_box_system_folder_sync_copies_is_byte_identical_to_the_repositorys() {
 }
 
 #[test]
-fn the_ca_public_key_sync_copies_is_the_laptops_own() {
+fn the_ca_public_key_sync_copies_is_the_derived_line_alone() {
     let rig = Rig::new(false);
     rig.make_ca();
+    // The laptop's file has a comment and CR LF line endings, and the host is sent neither.
+    rig.dress_ca_public_key();
     rig.run(|rig| {
         let say = rig.say();
         rig.succeeded(rig.do_sync(&say), "sync");
         let log = rig.log();
-        let snap = log.file_snap("scp", 2);
+        let scp = log.calls("scp");
         let on_disk = std::fs::read(
             rig.home
                 .join(".agentspace")
@@ -432,8 +434,16 @@ fn the_ca_public_key_sync_copies_is_the_laptops_own() {
         )
         .unwrap();
         rig.check(
-            snap.len() == 1 && snap[0].1 == on_disk.len() as u64 && snap[0].2 == fnv(&on_disk),
-            "The second scp MUST copy the CA's public key file as it is",
+            on_disk.contains(&b'\r') && on_disk.ends_with(b"comment of its own\r\n"),
+            "The laptop's file in this test MUST have a comment and CR LF line endings",
+        );
+        check_ca_source(
+            rig,
+            &log,
+            2,
+            &scp[1].args[3],
+            Folder::PerCommand,
+            "The second scp",
         );
     });
 }

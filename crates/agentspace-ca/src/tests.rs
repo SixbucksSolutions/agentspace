@@ -1008,6 +1008,47 @@ fn step_5_check_5_a_public_key_that_does_not_parse_is_refused() {
 }
 
 #[test]
+fn step_5_a_public_key_of_two_key_lines_is_refused_and_changes_nothing() {
+    let (lab, fake) = made();
+    let own = fs::read_to_string(&lab.paths.public).unwrap();
+    let other = crate::keys::new_ca("other").unwrap();
+    // A blank line between the keys, and a CR LF file, are two lines as much as an LF file is.
+    for two in [
+        format!("{own}{}", other.public),
+        format!("{own}\n{}", other.public),
+        format!("{own}{}", other.public).replace('\n', "\r\n"),
+        format!("{own}# a comment\n"),
+    ] {
+        fs::write(&lab.paths.public, two.as_bytes()).unwrap();
+        let before = snapshot(&lab);
+        let expected = format!(
+            "agentspace: {} holds more than one line, and a host trusts every key in it. Write it again from the CA's private key with ssh-keygen -y, then run ca again.",
+            d(&lab.paths.public)
+        );
+        same(message(ca_with(&lab, &env(), &fake).0), &expected);
+        same(message(sync_with(&lab, &env(), &fake)), &expected);
+        assert_eq!(snapshot(&lab), before);
+    }
+}
+
+#[test]
+fn step_5_a_public_key_of_one_line_passes_with_its_line_ending_and_comment() {
+    let (lab, fake) = made();
+    let own = fs::read_to_string(&lab.paths.public).unwrap();
+    let one = own.trim_end().to_string();
+    let fingerprint = fine(sync_with(&lab, &env(), &fake));
+    for text in [
+        format!("{one}\r\n"),
+        format!("{one}\n\n"),
+        format!("{one} a longer comment\n"),
+        one,
+    ] {
+        fs::write(&lab.paths.public, text.as_bytes()).unwrap();
+        assert_eq!(fine(sync_with(&lab, &env(), &fake)), fingerprint);
+    }
+}
+
+#[test]
 fn utc_dates_are_civil() {
     use std::time::{Duration, UNIX_EPOCH};
     assert_eq!(crate::utc_date(UNIX_EPOCH), "1970-01-01");

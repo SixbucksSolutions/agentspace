@@ -314,7 +314,13 @@ struct FakeRemote {
     calls: RefCell<Vec<String>>,
     codes: HashMap<usize, i32>,
     cannot_start: Option<usize>,
+    /// Each scp's local source file as it was at the call, `(path, bytes)`: a command's folder is
+    /// gone once the command ends. A test keeps a clone of the handle.
+    sources: std::rc::Rc<RefCell<Vec<Source>>>,
 }
+
+/// A scp's local source file as it was at the call: its path and its bytes.
+type Source = (PathBuf, Vec<u8>);
 
 impl FakeRemote {
     fn failing(n: usize, code: i32) -> FakeRemote {
@@ -351,6 +357,12 @@ impl Remote for FakeRemote {
         ))
     }
     fn scp(&self, args: &[&str]) -> Result<i32, Failure> {
+        if let [.., from, _] = args
+            && Path::new(from).is_absolute()
+            && let Ok(bytes) = std::fs::read(from)
+        {
+            self.sources.borrow_mut().push((PathBuf::from(from), bytes));
+        }
         let code = self.answer(format!("scp {}", args.join(" ")))?;
         if let [.., from, to] = args
             && code == 0
@@ -655,10 +667,7 @@ impl World {
             ),
             format!(
                 "scp -o ClearAllForwardings=yes -q {} {ALIAS}:.agentspace-system/agentspace_ca.pub",
-                home.join(".agentspace")
-                    .join("ca")
-                    .join("agentspace_ca.pub")
-                    .display()
+                op.join("agentspace_ca.pub").display()
             ),
             format!("{ssh} {}", rows.install_command),
             format!("{ssh} {}", rows.claude_folder_command),
@@ -5128,6 +5137,17 @@ mod ready_instance {
         let platform = plan.platform().unwrap();
         let rows = platform.sync_plan().unwrap();
         let copy = std::path::absolute(w.home()).unwrap().join("warnings");
+        // Step 4 reads the laptop's CA public key file, as `sync`'s CA check has passed it. A
+        // world with no CA of its own is given one here, with a comment and CR LF line endings.
+        let ca = w.home().join(".agentspace").join("ca");
+        if !ca.join("agentspace_ca.pub").exists() {
+            std::fs::create_dir_all(&ca).unwrap();
+            std::fs::write(
+                ca.join("agentspace_ca.pub"),
+                "ssh-ed25519 AAAAcakey agentspace-ca NAME 2026-11-20\r\n",
+            )
+            .unwrap();
+        }
         let watch = InstallWatch {
             copy: &copy,
             line: &|_| {},
@@ -5184,6 +5204,54 @@ mod ready_instance {
             want.extend(["ssh first", "scp first", "scp first", "ssh first"]);
             want.push("push first");
             assert_eq!(seen.take(), want, "{outcome}");
+        }
+    }
+
+    /// Step 4 copies the derived line, never the laptop's file as it is: a file named
+    /// `agentspace_ca.pub` in the command's own folder, `<type> <base64>` and one line feed, whatever
+    /// the laptop's file has after its two words. (plant e1.10-t01-s01-ca-laptop-file)
+    #[test]
+    fn step_4_copies_the_derived_line_from_the_commands_own_folder() {
+        let _clean = Clean::start();
+        for (name, laptop) in [
+            ("comment-crlf", "ssh-ed25519 AAAAcakey a comment\r\n"),
+            (
+                "two-lines",
+                "ssh-ed25519 AAAAcakey\nssh-ed25519 AAAAother\n",
+            ),
+            ("padded", "  ssh-ed25519\tAAAAcakey  \r\n\r\n"),
+        ] {
+            let w = World::new(&format!("ca-line-{name}"));
+            let ca = w.home().join(".agentspace").join("ca");
+            std::fs::create_dir_all(&ca).unwrap();
+            std::fs::write(ca.join("agentspace_ca.pub"), laptop).unwrap();
+            let remote = FakeRemote::default();
+            let sources = remote.sources.clone();
+            assert!(
+                from_start(&w, &Seen::default(), &young(), remote).is_ok(),
+                "{name}"
+            );
+            let sources = sources.borrow();
+            let ours: Vec<_> = sources
+                .iter()
+                .filter(|(path, _)| path.file_name().is_some_and(|n| n == "agentspace_ca.pub"))
+                .collect();
+            assert_eq!(ours.len(), 1, "{name}: one copy of the CA's key");
+            let (path, bytes) = ours[0];
+            assert_eq!(bytes.as_slice(), b"ssh-ed25519 AAAAcakey\n", "{name}");
+            let folder = path.parent().unwrap();
+            assert_eq!(folder.parent().unwrap(), w.operator_root(), "{name}");
+            assert!(
+                crate::folder::is_command_folder_name(
+                    &folder.file_name().unwrap().to_string_lossy()
+                ),
+                "{name}: the command's own folder"
+            );
+            assert_ne!(
+                std::path::absolute(path).unwrap(),
+                std::path::absolute(ca.join("agentspace_ca.pub")).unwrap(),
+                "{name}: not the laptop's file"
+            );
         }
     }
 

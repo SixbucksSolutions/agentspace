@@ -3537,12 +3537,14 @@ their access rules, and what a usable CA is. Signing leaves the laptop with card
 - **Its comment is `agentspace-ca <computer name> <date>`**, where `<computer name>` is the
   `COMPUTERNAME` environment variable and `<date>` the local date of creation as `YYYY-MM-DD`.
   Nothing reads the comment.
-- **The comment names the caller's machine, and it leaves that machine.** The operator's `sync`
-  sends the whole public key line, comment included, to each host ([operator.md](operator.md#sync)),
-  so each host holds the laptop's computer name. An implementation MUST NOT spread it further: it
-  MUST NOT write the comment, or the public key line that carries it, to a log, to output, to a
-  lease's files or to the repo. A doc or a check MUST show it as `<computer name>`, never a real
-  one. A rewrite MAY drop the computer name from a CA it creates, since nothing reads the comment.
+- **The comment names the caller's machine, and from D181 it stays there.** The operator's `sync`
+  sends each host the derived key alone, `<type> <base64>` and one line feed, with no comment
+  ([operator.md](operator.md#sync), step 4), so a host holds no computer name. A host made before
+  that change holds the whole line, comment included, until its next `sync`. An implementation
+  MUST NOT spread the comment: it MUST NOT write the comment, or the public key line that carries
+  it, to a log, to output, to a lease's files or to the repo. A doc or a check MUST show it as
+  `<computer name>`, never a real one. A rewrite MAY drop the computer name from a CA it creates,
+  since nothing reads the comment.
 - **The stack parameter `CaPublicKey` carries the public key without its comment** (D44;
   architect, 2026-11-20, for v0.07-T01, the dev lead's pin P8): its first two fields only,
   `<type> <base64>`, split as [Its checks](#its-checks), check 4, splits them, joined by one space,
@@ -3550,7 +3552,8 @@ their access rules, and what a usable CA is. Signing leaves the laptop with card
   `agentspace_ca.pub` when it creates a host's stack; a stack that exists keeps its previous value
   ([Files in the checkout](#files-in-the-checkout)). A stack parameter is kept and shown by
   CloudFormation, so the comment MUST NOT reach it. `sync` later replaces the host's copy with the
-  public key file's own bytes, as it does on every host (D44).
+  same line, `<type> <base64>` and one line feed, written to the command's own folder and copied
+  from there, as it does on every host (D44; D181 H1).
 - **Neither `AGENTSPACE_STATE_DIR` nor any other agentspace variable moves it**; `USERPROFILE`
   does ([What moves which files](#what-moves-which-files)).
 - **The folder MUST NOT be inside a folder that OneDrive syncs** (the `OneDrive`,
@@ -3632,6 +3635,9 @@ check:
   `ca` and reading only its exit code, 0 meaning usable; on a laptop with no CA, that run creates
   one, which no host trusts until `sync`
   ([Requirements the prototype does not meet yet](#requirements-the-prototype-does-not-meet-yet)).
+- **`ca` and `sync` also refuse a public key file of more than one line** (D181 H1; [operator.md,
+  ca](operator.md#ca), step 5), since a host trusts every key in the file it is sent; `create`
+  and `renew` do not make that check, and it is not a sixth of these.
 - **A check MUST NOT change the CA.** Nothing in agentspace repairs, loosens, overwrites or
   replaces a CA; a person decides (D17).
 

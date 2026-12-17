@@ -3045,7 +3045,8 @@ D94).
 
 1. **Checks the CA**, exactly as `ca` checks an existing one ([ca](#ca), the checks), and fails
    with that check's message before the host is touched. **That is `ca`'s steps 1, 2, 3 and 5, in
-   that order, each with `ca`'s own message, and never step 4** (architect, 2026-11-19, for
+   that order, each with `ca`'s own message, the check that the public key file holds one line
+   among them, and never step 4** (architect, 2026-11-19, for
    v0.06, gaps FA-14 and FB-12): so a CA in a synced folder or a git working tree, or a half-made
    one, fails `sync` as it fails `ca`, and a laptop with neither file fails at step 5's first
    check, `agentspace: <key> does not exist; run ca.`, since `sync` never creates a CA. A missing `ssh-keygen.exe` fails first,
@@ -3062,8 +3063,15 @@ D94).
    level down, and the install would then run the old files. A failed copy fails with
    `agentspace: Copy to the instance failed.`
 4. **Prints `Copying the agentspace SSH CA's public key (<fp>) to the instance...`** and copies
-   the CA's public key into the staging folder as `agentspace_ca.pub`. A failure fails with
-   `agentspace: Copying the CA's public key to the instance failed.`
+   the CA's public key into the staging folder as `agentspace_ca.pub`. **What it copies is the
+   derived key, never the laptop's file as it is** (D181 H1): the CA's public key line, the key
+   type and the base64, joined by one space, with no comment and no carriage return, and one LF,
+   written once for the command to `agentspace_ca.pub` in the command's own folder ([The
+   operator's folder, one per command](#the-operators-folder-one-per-command)) and copied from
+   there. Step 1 has shown that the laptop file's first two words equal, exactly, those of the
+   public key derived from the CA's private key, so sending exactly those two words and one LF is
+   sending the derived key. A failure to write the file fails as the folder's other writes do. A
+   failure to copy fails with `agentspace: Copying the CA's public key to the instance failed.`
 5. **Runs the staged install as root on the host, and removes the staging folder only if the
    install succeeds**, with its output passed through. A non-zero exit fails with `agentspace:
    Install on the instance failed.`, and leaves the staging folder on the host, which the next
@@ -3251,7 +3259,7 @@ both Linux platforms' ([The platform seam](#the-platform-seam)).
 |---|---|---|---|
 | 1 | Always | `ssh -o ClearAllForwardings=yes <alias> <remote command>` | Remove `<staging>` and everything in it. A folder that is not there is not an error. Exit 0 only when it is gone |
 | 2 | Always | `scp -o ClearAllForwardings=yes -q -r <checkout>\box\system <alias>:<staging>` | Nothing: a copy |
-| 3 | Always | `scp -o ClearAllForwardings=yes -q %USERPROFILE%\.agentspace\ca\agentspace_ca.pub <alias>:<staging>/agentspace_ca.pub` | Nothing: a copy |
+| 3 | Always | `scp -o ClearAllForwardings=yes -q %USERPROFILE%\.agentspace\operator\<hex>\agentspace_ca.pub <alias>:<staging>/agentspace_ca.pub` | Nothing: a copy |
 | 4 | Always | `ssh -o ClearAllForwardings=yes <alias> <remote command>` | As root, never prompting: run the staged install, which MUST NOT need an execute bit, since a copy from Windows carries none (on a Linux host, the staged `install.sh` run by bash); then, only if it exited 0, remove `<staging>`. Exit with the install's status, or the removal's. The install finds its files beside itself, whatever the remote working folder |
 | 5 | `CLAUDE.md` exists | `ssh -o ClearAllForwardings=yes <alias> <remote command>` | As the login user, make sure the login user's `~/.claude` folder exists, creating its parents. A folder already there is not an error, and its mode is left as it is. A new folder gets the login user's default mode (its umask); no mode is required |
 | 6 | `CLAUDE.md` exists | `scp -o ClearAllForwardings=yes -q %USERPROFILE%\.claude\CLAUDE.md <alias>:.claude/CLAUDE.md` | Nothing: a copy, relative to the login user's home |
@@ -4257,6 +4265,17 @@ nothing.
       the ed25519 public key of <key>. ca does not repair a mismatched pair.`
    5. **The public key's fingerprint can be read:** `agentspace: ssh-keygen could not read <pub>:
       <tool output>`
+
+   **Then `ca`'s and `sync`'s own check, after check 5** (D181 H1; it is not one of state.md's, and
+   `create` and `renew` do not make it): **the public key file holds one line.** The file,
+   trimmed of ASCII whitespace at both ends, MUST hold no line break (U+000A to U+000D), so `key`,
+   `key` and one LF, `key` and CR LF, and `key` and two LFs pass, and a second line of any kind,
+   a blank line between two keys included, fails, since a host trusts every key in the file it is
+   sent. Checks 4 and 5 read the first line alone, as state.md gives them. It fails with:
+
+   ```
+   agentspace: <pub> holds more than one line, and a host trusts every key in it. Write it again from the CA's private key with ssh-keygen -y, then run ca again.
+   ```
 6. **Prints the result**, four lines, the first of which says whether it created the CA:
 
    ```
@@ -4329,10 +4348,13 @@ other host is recovered by hand, one at a time:**
    line, such as
    `ssh -i "%USERPROFILE%\.ssh\id_ed25519" agentspace-host.<project>` from cmd, with the path
    written out. The operator alias exists for every host the operator has reached.
-2. **Over that connection, the person does `sync`'s CA step by hand**: puts the new CA's public key,
-   `%USERPROFILE%\.agentspace\ca\agentspace_ca.pub`, in place of the old one, as root, at the path
-   the host's sshd trusts (`/etc/ssh/agentspace_ca.pub` on a Linux host), and reloads sshd, as
-   [What sync installs](#what-sync-installs) does.
+2. **Over that connection, the person does `sync`'s CA step by hand**: puts the new CA's public key
+   in place of the old one, as root, at the path the host's sshd trusts
+   (`/etc/ssh/agentspace_ca.pub` on a Linux host), and reloads sshd, as [What sync
+   installs](#what-sync-installs) does. **What the person writes is the type and the base64 that
+   `ssh-keygen -y -f %USERPROFILE%\.agentspace\ca\agentspace_ca` prints, without its comment,
+   and one LF**, never the laptop's `agentspace_ca.pub` as it is (D181 H1): a host trusts every
+   key in the file, so it MUST hold the CA's alone.
 3. **Then runs `agentspace-operator sync -Host <project>`**, which now reaches the host, and
    installs the rest as every `sync` does.
 
@@ -6732,8 +6754,9 @@ set a keyword that another drop-in already sets.
 
 ### What sync installs
 
-`sync` sends `<checkout>\box\system` whole, with the CA's public key beside it as
-`agentspace_ca.pub`, and runs its `install.sh` as root from that folder. The install:
+`sync` sends `<checkout>\box\system` whole, with the CA's public key line beside it as
+`agentspace_ca.pub` (the derived key alone, `<type> <base64>` and one LF; [sync](#sync), step 4),
+and runs its `install.sh` as root from that folder. The install:
 
 - **Empties its warnings file first, before any step and before the CA check**:
   `/var/lib/agentspace/install-warnings`, made empty, mode 0644, owned by root, its folder made
@@ -6753,6 +6776,18 @@ set a keyword that another drop-in already sets.
   the host's files change only through the repository, so the clean room's builders do not edit it.
   **That pull request is E0.06-T06-S01's, not the cutover's** (D42, 2026-11-19; E0.06-T06-S01,
   2026-11-20), and it makes this change.
+  **It also fails at once, with the same exit, unless the file is exactly one `ssh-ed25519` key on
+  one line** (D181 H2), since sshd trusts every key in the file: its bytes MUST be one line and one
+  LF, with no CR and nothing after the LF; the line MUST be `ssh-ed25519`, one space and the key's
+  base64 (`[A-Za-z0-9+/]+` and up to two `=`), with no comment; and `ssh-keygen -l -f
+  agentspace_ca.pub` MUST exit 0 and print one line. Any other file prints `install.sh:
+  agentspace_ca.pub is not one ssh-ed25519 key on one line; run agentspace-operator sync, which
+  sends the CA's key alone` to stderr and exits 1, before any file is installed, and the message
+  never shows the file's content. The check reads the file with bash and `ssh-keygen -l` alone and
+  writes nothing. **Its seam is `AGENTSPACE_INSTALL_ONLY=ca`** (for `box/tests` alone, D63): it
+  runs the check alone, in the script's own folder, prints nothing when the file is sound, exits
+  with the check's status, and writes nothing outside that folder but the warnings file, which it
+  empties as every one-step run does.
 - **Installs the host's files** (the table below), reloads systemd, enables and starts the idle
   timer, and enables the patch service. It prints `Installed: idle check (timer <active state>),
   patch at boot (<enabled state>)`.
@@ -7232,7 +7267,7 @@ its own** (D28); the template story of v0.07 (E0.07-T01-S05) adds Rust and gcc t
 **A new host's first boot also trusts the CA** (D44): the stack's `CaPublicKey` is installed with
 its sshd drop-in by the first-boot user data, so the operator's certificate is accepted at its first
 connection. `sync` then installs the CA's public key as for every host ([What sync
-installs](#what-sync-installs)), replacing the first boot's copy with the CA file's own bytes, which
+installs](#what-sync-installs)), replacing the first boot's copy with the derived line (D181 H1), the same bytes, which
 sshd reads the same (P8).
 
 **At every boot, the host grows its root partition and root filesystem to fill the root volume**,
@@ -7997,7 +8032,7 @@ host:
 |---|---|---|---|
 | 1 | Always | `ssh -o ClearAllForwardings=yes <alias> <remote command>` | Remove `<home>\.agentspace-system` and everything in it. A folder that is not there is not an error. Exit 0 only when it is gone |
 | 2 | Always | `scp -o ClearAllForwardings=yes -q -r %USERPROFILE%\.agentspace\operator\<hex>\windows <alias>:.agentspace-system` | Nothing: a copy |
-| 3 | Always | `scp -o ClearAllForwardings=yes -q %USERPROFILE%\.agentspace\ca\agentspace_ca.pub <alias>:.agentspace-system/agentspace_ca.pub` | Nothing: a copy |
+| 3 | Always | `scp -o ClearAllForwardings=yes -q %USERPROFILE%\.agentspace\operator\<hex>\agentspace_ca.pub <alias>:.agentspace-system/agentspace_ca.pub` | Nothing: a copy |
 | 4 | Always | `ssh -o ClearAllForwardings=yes <alias> <remote command>` | Run `<home>\.agentspace-system\install.ps1` under Windows PowerShell 5.1 with `-File`, never prompting ([What the install does](#what-the-install-does)); then, only if it exited 0, remove `<home>\.agentspace-system`. Exit with the install's status, or the removal's |
 | 5 | `CLAUDE.md` exists | `ssh -o ClearAllForwardings=yes <alias> <remote command>` | Make sure `<home>\.claude` exists. A folder already there is not an error, and its access rules are left as they are; a new one takes its parent's |
 | 6 | `CLAUDE.md` exists | `scp -o ClearAllForwardings=yes -q %USERPROFILE%\.claude\CLAUDE.md <alias>:.claude/CLAUDE.md` | Nothing: a copy, to `<home>\.claude\CLAUDE.md` (D96) |
@@ -8035,7 +8070,14 @@ still installs it on a host that lacks it. The install, in this order:
    PowerShell 7 a host gets](#which-powershell-7-a-host-gets) gives it, and installs nothing.
 2. **Fails at once if `agentspace_ca.pub` is missing or empty** beside itself, with
    `install.ps1: agentspace_ca.pub is missing; run agentspace-operator sync, which sends it` on
-   stderr and exit 1, as `install.sh` does.
+   stderr and exit 1, as `install.sh` does. **It also fails at once unless the file is exactly one
+   `ssh-ed25519` key on one line** (D181 H2), by the same rules as `install.sh`'s (one line and
+   one LF, no CR, `ssh-ed25519` and the base64 and nothing else, and `ssh-keygen -l -f` exiting 0
+   with one line, run as `C:\Windows\System32\OpenSSH\ssh-keygen.exe`, never `ssh-keygen` by name),
+   with `install.ps1: agentspace_ca.pub is not one ssh-ed25519 key on one line; run
+   agentspace-operator sync, which sends the CA's key alone` on stderr and exit 1. Step 9 makes
+   the same check on the file before it writes anything, so it holds under the sshd-config seam
+   too, where the same `ssh-keygen.exe` reads only the seam's file.
 3. **Makes `C:\ProgramData\agentspace\` with its own access rules**: inheritance off, full control
    for SYSTEM and Administrators, and read and execute for Users, so no account but an
    administrator can change a script that SYSTEM runs. A folder that exists gets the same rules
@@ -8757,7 +8799,7 @@ keeper's test
 |---|---|---|
 | `agentspace-idle-check.ps1` | `AGENTSPACE_IDLE_STATE`, `AGENTSPACE_IDLE_CONF`, `AGENTSPACE_IDLE_FACTS` | The state folder, which holds `last-active` and `lease-horizon`; the settings file; and every probe: a JSON file holding `boot`, this boot's start as Unix seconds, `alive_file`, the proof file's path, and `projects`, the Claude projects folder's path (each a non-empty string, naming a path with nothing at it when the file or folder is not there; D156 T8 removed `cpu_busy_ticks`), `ssh_connections`, the count of established connections on port 22, `workers`, an array with one object per `ssm-session-worker` holding `sshd_connection`, a boolean, and `children`, an array of its children's process names, and `patch_running`, a boolean. **In place of `shutdown.exe` it writes `poweroff` in the state folder**: one line, the time as Unix seconds, and LF |
 | `agentspace-patch.ps1` | `AGENTSPACE_PATCH_STATE`, `AGENTSPACE_PATCH_FACTS` | The state folder, which holds the markers, `last-patch-reboot` and `patch.log`; and Windows Update and the session probes: a JSON file holding `boot`, `result` (`ok` or `failed`), `restart_needed`, a boolean, `logins_since_boot`, a count, and `workers`, a count. **It calls no Windows Update API and starts no tools, and in place of `shutdown.exe /r` it writes `restart` in the state folder**, in `poweroff`'s form |
-| `install.ps1` | `AGENTSPACE_INSTALL_ONLY` set to `sshd-config`, `AGENTSPACE_SSHD_CONFIG`, `AGENTSPACE_SSHD_TEST_PROGRAM` (architect, 2026-11-26, for v0.12-T02, pin P18) | Steps 1 to 8, 10 and 11, which it skips, running step 9's edit alone; the `sshd_config` file, beside which the CA file is `agentspace_ca.pub`; `sshd.exe -t -f <file>`, by the program named, given the temporary file's full path as its one argument, whose exit 0 means valid; and **`sshd -T` for the `PerSourcePenalties` probe, by the same program given the one argument `-T`, whose stdout stands for `sshd -T`'s**: the probe reads the keyword from it, a `persourcepenaltyexemptlist` line meaning the host's sshd knows it (architect, 2026-11-26, for v0.12-T02, pin P17). **In place of restarting sshd and of step 7's check, it writes `sshd-restarted` beside the file**, in `poweroff`'s form, and it exits with step 9's status and prints its lines |
+| `install.ps1` | `AGENTSPACE_INSTALL_ONLY` set to `sshd-config`, `AGENTSPACE_SSHD_CONFIG`, `AGENTSPACE_SSHD_TEST_PROGRAM` (architect, 2026-11-26, for v0.12-T02, pin P18) | Steps 1 to 8, 10 and 11, which it skips, running step 9's edit alone; the `sshd_config` file, beside which the CA file is `agentspace_ca.pub`; `sshd.exe -t -f <file>`, by the program named, given the temporary file's full path as its one argument, whose exit 0 means valid; and **`sshd -T` for the `PerSourcePenalties` probe, by the same program given the one argument `-T`, whose stdout stands for `sshd -T`'s**: the probe reads the keyword from it, a `persourcepenaltyexemptlist` line meaning the host's sshd knows it (architect, 2026-11-26, for v0.12-T02, pin P17). **In place of restarting sshd and of step 7's check, it writes `sshd-restarted` beside the file**, in `poweroff`'s form, and it exits with step 9's status and prints its lines. **Step 9's CA check runs for real under it** (D181 H2): the CA file MUST be one `ssh-ed25519` key on one line, and `C:\Windows\System32\OpenSSH\ssh-keygen.exe`, which the seam does not replace, reads only that file |
 | `agentspace-boot.ps1` | `AGENTSPACE_IDLE_STATE`, `AGENTSPACE_PATCH_STATE` (pin P17; its markers, its log and its facts as named here, architect, 2026-11-26, for v0.12-T02, pin P18) | The state folders: `lease-horizon`, `last-active` and `busy` are removed from the first, and `patched` and `patch-failed` from the second, where `last-patch-reboot` is kept and `boot.log` is written. **In place of growing `C:` and of starting the patch task, it writes `partition-grown` and `patch-started` in the second folder**, each in `poweroff`'s form, **and in place of the proof file it stamps `alive` in the second folder** (D156 T9), and it exits 0 |
 | `agentspace-touch.ps1` | `AGENTSPACE_ALIVE_FILE`, `AGENTSPACE_TOUCH_SECONDS` (E1.05-T01-S02; for `box/windows/tests` alone, D63; each alone or both) | The proof file's path, and the seconds between stamps (300 unless 1 to 6 digits and not 0). Unset or empty, each is its default, and no task, script or file the install puts on a host sets either. The script has no account guard, since it stamps the file only and runs as whoever calls it |
 | `agentspace-patch-check.ps1` | `AGENTSPACE_PATCH_STATE`, `AGENTSPACE_PATCH_FACTS` (pin P17; its facts' members and values as named here, pin P18) | The state folder, which holds `patched` and `patch-failed`; and the patch task and this boot's start: a JSON file holding `boot`, this boot's start as Unix seconds, `task_state`, one of `running`, `queued`, `ready`, `disabled` and `missing`, the last for a task not registered, `task_last_run`, the task's last run's start as Unix seconds or `null`, and `task_last_result`, its last result as a number or `null`. A marker counts as written this boot when its last write is at or after `boot`. It prints its one word as on a host |
