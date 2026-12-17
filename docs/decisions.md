@@ -9127,6 +9127,139 @@ keywords; the capitals are load-bearing.
 - **Until it is fixed, a Windows run whose only failure is that test, at its bound, is reported and
   MUST NOT hold a merge.** Any other failure does.
 
+### D177. v1.09's design: what the sampler counts, and the tests it stands on
+
+**Designed 2026-12-17 by the architect, on Terry's word to lay out v1.09 (#0334)** ("lay out 1.09",
+8:18am Eastern, and the starting prompt that followed it: "you may now design it and create its
+stories"). RFC 2119 keywords; the capitals are load-bearing. The eight cards are folded in #0334. Each
+claim was read against the code at b54d66c; what was run says so. A dev lead's premise check MAY still
+change a ruling, through the architect.
+
+**What the reading found**
+- **Every card's claim holds**, with two corrections:
+  - **What the sampler credits to no session has never biased a lease.** D131's F1 is fitted on the host
+    line alone, the whole host's CPU and used memory
+    ([runs/v1.0-host-sizing.md](runs/v1.0-host-sizing.md), "The fit F1"), and the host line counts every
+    process whoever started it. So #0298, #0300 and #0299 change what a session or an agent is said to
+    cost, and only #0304's swap is missing from what sizes a lease.
+  - **A longer bound alone does not fix #0479's second file.** In the operator's `error_mode.rs`, three
+    cases share a 5-second bound. In one, `up`'s push, a build with no guard ends by itself after 10.63
+    seconds with the same lines and exit code, which is less than the slowest sound start measured, 16.66
+    seconds. No bound on the whole run tells those two apart.
+- **Claude Code names each session's transcript itself.** It writes
+  `~/.claude/sessions/<PID>.json` with the process's PID, its start time in ticks (`procStart`) and its
+  `sessionId`, which is the transcript's file name. Read on agentspace's host on 2026-12-17 with Claude
+  Code 2.1.347: the live session's three values matched `/proc` and its transcript. It is undocumented,
+  as `CLAUDE_PID` is. A file there outlives its process, so the PID alone proves nothing.
+- **A cgroup for each session needs no change to the app.** Every session on this host runs in one login
+  session's scope, and root can move a running process into a scope of its own (shown the same day on a
+  throwaway process). So #0299 can be built; whether it is worth building is Q31.
+- **`scripts/watch-sampler.ps1` reads `agentspace-sample status` alone**, never a session line, so no
+  ruling here changes it.
+
+**The rulings**
+- **M1, an ended session's work is counted until its processes end** (#0298).
+  - A session has ended when it is not among a sample's sessions: its process is gone, is a zombie, or no
+    longer matches. While at least one live process is still attributed to it, it keeps its line, with one
+    added member, `"ended": true`. A live session's line has no such member.
+  - On an ended line, `session` and `cwd` are as last read, `self.cpu_s` is its last value, and
+    `self.pss_kib` and `self.rss_kib` are 0. `tools` means what it means today. The session's own CPU MUST
+    NOT enter `tools.cpu_s`, and `tools.cpu_s` MUST NOT fall at the session's end or after it.
+  - It gets no line once none of its processes is alive, and what is kept for it is then dropped.
+  - A session found again under the same PID and start time is the same session: its line loses `ended`.
+- **M2, work found only after the end is claimed by today's tiers** (#0298). Descendants of a held
+  process, and tier C's lineage, work as they do for a live session. For tier D, a `CLAUDE_PID` that no
+  live process has names the ended session whose PID it was, for a process that started no earlier than
+  that session did. At the first sample that finds a session ended, the tiers MUST run before it is
+  dropped for holding nothing, so an orphan first seen at that sample is counted.
+- **M3, two edges of M1.**
+  - **A process that never ends is counted until the sampler does.** It is a real load, and a record is at
+    most 12 hours long.
+  - **A `claude` process held by an ended session becomes a session of its own**, with its live
+    descendants, as today. What they had used by their last sample stays in the ended session's sum.
+- **M4, the host line carries swap** (#0304): `swap_total_kib` and `swap_used_kib`, `SwapTotal` and
+  `SwapTotal` less `SwapFree` from the same read of `/proc/meminfo` as the memory. A host with no swap
+  writes 0 and 0. Both members are left out when either line is missing. A fourth test seam,
+  `AGENTSPACE_SAMPLE_TEST_MEMINFO`, names a file read in place of `/proc/meminfo`, and the start line names
+  it as it does the other three.
+- **M5, the record carries each session's transcript** (#0300): a session line gains `transcript_id`, the
+  `sessionId` of `~/.claude/sessions/<PID>.json`, only when that file's `pid` and `procStart` are the
+  session's own PID and start time and the value is a UUID. The sampler reads that one file, at most 64 KiB,
+  keeps nothing else of it, and never opens another file of that folder. Any failure leaves the member out.
+  An ended line carries the last one read.
+- **M6, the sampler names itself `agentspace-sample 3`.** Every line of a record from 1 or 2 keeps its
+  meaning, and every reader MUST read all three.
+- **M7, `agentspace-footprint`** (#0298, #0304):
+  - Self figures, `samples`, the times seen and `sessions_peak` come from live lines alone. Tools figures,
+    the session's and the concurrency table's, come from every line.
+  - `host` gains `swap_used_gib`, with a peak, p95 and p50, and `swap_total_gib`. Each session gains
+    `ended_samples`. A record with no swap in it gives `null`, `-` in the Markdown, and one note that says
+    so. The JSON has one shape for every record.
+  - One note names each session whose work went on after it ended, and until when.
+- **M8, `agentspace-agents`** (#0300, #0298):
+  - **A session joins the transcript its lines name**, by file name, before anything is guessed; when its
+    lines name more than one, the one most of them name, and a note says so. A session whose lines name
+    none, or one that is not in the folder, is joined as today, and a note names it.
+  - The join's window, the per-agent figures, the main-agent-alone figures and the host's `sessions_peak`
+    come from live lines alone: after a session ends, no agent of it is working. A note counts the ended
+    lines left out.
+- **M9, a sampler test asks how much CPU a process says it used, never how much time has passed** (#0381,
+  #0384). Both cases expect a number of CPU seconds by a wall-clock moment, which a loaded host does not
+  give. The burning process MUST write its own `process_time` as it goes and burn until it is told to stop,
+  and the case MUST wait for a sample taken after a stated amount, with a time limit that only catches a
+  hang. Every case of `test_agentspace_sample.py` MUST hold under load, not these two alone.
+- **M10, the in-process load writes no bytecode** (#0385), and a case fails when loading the sampler adds
+  anything beside it.
+- **M11, the operator's no-dialog cases tell a slow start from a dialog** (#0479).
+  - Where the unguarded build waits for a person and so never ends, in `seam_and_hygiene.rs`'s case and
+    `error_mode.rs`'s bootstrap case, the bound is 120 seconds, 7 times the slowest start measured. So is
+    the bound of the case that reads the operator's own error mode, which judges no dialog by time.
+  - `up`'s push case times from the push's first line on standard error to the exit, and keeps its 5
+    seconds: that leaves out every program's start before it, and an unguarded build still takes 10.
+- **M12, F1 is not fitted again in v1.09.** One measured turn cannot refit a line drawn on 18, and the
+  figures it was fitted on were never wrong. The run record of a measured turn gives F1's headroom, with
+  the swap peak added to the memory peak. A turn under D131's 1.10, or any swap used at all, is carded for
+  a refit.
+
+### D178. v1.09's layout: five stories in two turns, and #0299 left to Q31
+
+**Laid out on Terry's word** (2026-12-17, D177's). RFC 2119 keywords; the capitals are load-bearing.
+Each turn starts only when Terry says so, and the `v1.09` milestone waits on his approval putting #0334 In
+Progress.
+
+| Story | Card | Rulings | Carries | Turn | Estimate |
+|---|---|---|---|---|---|
+| E1.09-T01-S01 | #0480 | M1 to M6 | #0298, #0304's and #0300's sampler side | T01 | 2.75 h |
+| E1.09-T01-S02 | #0481 | M9, M10 | #0381, #0384, #0385 | T01 | 2.5 h |
+| E1.09-T01-S03 | #0482 | M11 | #0479 | T01 | 2 h |
+| E1.09-T02-S01 | #0483 | M7 | #0304 and #0298, `agentspace-footprint` | T02 | 1.75 h |
+| E1.09-T02-S02 | #0484 | M8 | #0300 and #0298, `agentspace-agents` | T02 | 2 h |
+
+- **L1, T01, cap 5 hours, on agentspace's `linux/arm64` host under an `m` plan lease** (D134, D139 E1):
+  its three stories at once, a dev lead each. The plan counts 5 agents at once with one dev lead, and 7
+  with three, which `m` holds.
+- **L2, T02, cap 4 hours, on the same host**, its two stories at once, a dev lead each, **once every T01
+  pull request is merged, installed on the laptop and on the host.** It waits for two things T01 makes:
+  each story's done-when reads a real record of the new sampler, and the turn is the one the epic's
+  done-when wants measured (L4). Its plan counts 3 agents at once, and 4 with two dev leads.
+- **L3, the release's cap is 9 hours**, the sum of its turns. Its plan is
+  [plans/v1.09.json](plans/v1.09.json).
+- **L4, T02 is the measured turn.** The architect starts `agentspace-sample` before T02's dev leads and
+  stops it once T02's last pull request is merged, with the liveness watch AGENTS.md asks for. It then runs
+  both merged readers over the record, and the turn's run record holds the figures, F1's headroom, the swap
+  peak, and the share of the host's CPU that no session accounts for. It is a light turn, of Python and
+  small Rust builds, so it shows that the instrument reads a real turn right and says nothing new about a
+  heavy build.
+- **L5, one file, two stories:** S01 and S02 both change `box/tests/test_agentspace_sample.py`. S02
+  merges first, and S01 rebases onto it and follows M9 in its own new cases.
+- **L6, the Windows checks** (D139 E4), one runner a turn, started with the turn. S03 needs most of T01's:
+  its cases alone, five whole runs of the operator crate's tests, and the plant in each case. S01 and T02's
+  two change files the operator embeds, so each gets the tests of `agentspace-platforms` and
+  `agentspace-sync` at its head. S02 changes only `box/tests`, which no crate embeds, and needs none.
+- **L7, the installs are the keeper's:** one after T01 and one after T02, each then sent to agentspace's
+  host with `sync`. **Before T02 starts the host MUST answer `agentspace-sample 3`.**
+- **#0299 is in neither turn.** It is Q31, and D177's findings are what it is asked on.
+
 ## Keys
 
 ### D17. The CA key lives on the laptop, owner-only and without a passphrase
@@ -9224,3 +9357,4 @@ the key from `%LOCALAPPDATA%\agentspace\ca` (in fact the Claude app's package ca
 | **Q28** | **Closed (Terry, 2026-12-06, by 8:10pm Eastern: "Yes, together then T03", the architect's recommendation).** ~~Do v1.4's three turns, T01 on the laptop, T02 and T03 on EC2, run T01 and T02 together and then T03, or one after another?~~ T01 and T02 together, then T03. | D145 |
 | **Q29** | **Closed (Terry, 2026-12-11, 7:44am Eastern: "Q29: I accept you rrecommendation"; D155).** ~~May a project's sessions run any operator command, such as `status` or `grow`, or does everything below the lease go to agentspace's keeper, which runs it for the project? The architect recommends the second: with D153, a project needs no operator command to take, reach or give back a host, and a disk grow or a host check is agentspace's to do.~~ Everything below the lease goes to agentspace's keeper. | D153, D155 |
 | **Q30** | **Closed (Terry, 2026-12-13, 5:52pm Eastern: "Accept Q30", the architect's recommendation).** ~~Does the quick start skip `sync`, `bootstrap` and `resync` on a provisioned host only while a fingerprint of what they send (the hash of `box/system`, the CA's fingerprint, the hash of `CLAUDE.md`, the localswim CLI's version and the operator's version) matches the one recorded at its last full run, making a full run when any differs, when none is recorded, or when the last full run is 7 days old or more? The architect recommends yes.~~ Yes: the fingerprint of those five, recorded at each full run, and a full run when any differs, when none is recorded, or when the last is 7 days old or more (D160 L2). | Closed, D160 |
+| **Q31** | Is a cgroup for each agent session (#0299) built, or dropped? It would credit every process to its session exactly. It sizes nothing: F1 reads the whole host's figures (D177). The one turn it was worked out for left 1.1 to 4.7 CPU-seconds of 36 minutes to no session ([footprint.md](footprint.md)), before the sampler counted orphans at all, and D177's M1 and M2 count most of what is left. It would need a root service on every host that moves each running agent into a scope of its own. The architect recommends dropping it, and carding it again if a measured turn leaves a share worth finding. | Terry |

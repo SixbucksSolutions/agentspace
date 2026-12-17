@@ -164,7 +164,8 @@ down two** (D164; Terry: "Yeah, split into 2+ multi turn epics, pushing existing
 to make room"): v1.07 (#0452) is checks that hold, laid out as two turns (D165, D166), its plan in
 [plans/v1.07.json](plans/v1.07.json); v1.08 (#0453) is leases and hosts you can trace, laid
 out on 2026-12-15 as two turns (D171, D172), its plan in [plans/v1.08.json](plans/v1.08.json); and v1.09
-(#0334) keeps the sampler.
+(#0334) keeps the sampler, laid out on 2026-12-17 as two turns (D177, D178), its plan in
+[plans/v1.09.json](plans/v1.09.json).
 
 | Release | Epic | What | Cards |
 |---|---|---|---|
@@ -175,7 +176,7 @@ out on 2026-12-15 as two turns (D171, D172), its plan in [plans/v1.08.json](plan
 | **v1.06** (done) | #0441 | **A lease ready in a minute** (D159, D160): why ssh, scp and aws calls stall inside a detached provisioning run, and a quick start for a host already provisioned, which starts it and waits for SSH without a full run; the full run's fingerprint is Q30 | #0440; laid out as #0442 to #0444, in two turns (D160) |
 | **v1.07** (done) | #0452 | **Checks that hold** (D164, D165): formatting that fails on `main`, rustdoc links, committed plants that no longer apply, a conformance file that prints FAIL and exits 0, two repository checks that miss forms they claim, keeper cases that fail under load, and comments and conformance rows that no longer agree with the code | Moved from #0334 (D164): #0448, #0417, #0427, #0435, #0426, #0428, #0437, #0450, #0422, #0424, #0449, #0419, #0425; laid out as #0454 to #0460, in two turns (D165, D166) |
 | **v1.08** (done) | #0453 | **Leases and hosts you can trace** (D164, D171, D172): a host started with no lease by a caller no log names, a lease touch that reaches the host, an unthrottled keeper and a bounded proof check, a full run's repeated waits, a quick start that is not too strict, the ssh proxy's second read, and R15's record of the last walk | Moved from #0334 (D164): #0451, #0446, #0445, #0436, #0438, #0439, #0420, #0423; found after v1.07-T02 and folded at T03's close (D170): #0467; found in v1.08-T01 (D173, D174): #0475, #0476; laid out as #0468 to #0474, #0477 and #0478, in two turns (D172, D175), all nine merged by 2026-12-16 |
-| **v1.09** | #0334 | **Measurement to size from** (D131's F1): work that outlives its session, swap on the host line, the agents join, and a cgroup per session; and the sampler's own box tests that fail under load (D143); its other 21 cards moved to v1.07 and v1.08 (D164) | #0298, #0304, #0300, #0299; found in v1.3 and folded at its close (D143): #0381, #0384, #0385; found in v1.08-T02 (D176): #0479 |
+| **v1.09** | #0334 | **Measurement to size from** (D131's F1): work that outlives its session, swap on the host line, the agents join, and a cgroup per session; and the sampler's own box tests that fail under load (D143); its other 21 cards moved to v1.07 and v1.08 (D164) | #0298, #0304, #0300, #0299; found in v1.3 and folded at its close (D143): #0381, #0384, #0385; found in v1.08-T02 (D176): #0479; laid out as #0480 to #0484, in two turns (D178), with #0299 left to Q31 |
 | **v1.10** | #0335 | **Credentials and trust**, after v1.1's role (#0283): credentials per project, revoking a released lease's certificate, and the CA's trust on each host | #0009, #0010, #0032 |
 | **v1.11** | #0336 | **Hosts anywhere**: switching regions as a config change (Terry travels), hosts spread over zones, a smaller image, and versioned profiles as baked images | #0280, #0315, #0317, #0014 |
 | **v1.12** | #0337 | **Windows hosts, finished**, when a project needs one: the idle check's first boot, the backstop's read of a Windows host, Windows Update, and sync's text | #0274, #0313, #0275, #0272 |

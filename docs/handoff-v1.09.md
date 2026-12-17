@@ -9,6 +9,10 @@ stands alone. [handoff-v1.08.md](handoff-v1.08.md) is now history, and this file
 still in use. [handoff-v1.0-architect.md](handoff-v1.0-architect.md) is the day-one handoff for this seat
 and still holds where this file does not replace it.
 
+**v1.09 was laid out on 2026-12-17, after this was written: D177 is its design and D178 its layout**, in
+[decisions.md](decisions.md), and its stories are #0480 to #0484. Where this file and those differ, they
+are right. "The scope ahead", below, is what they started from.
+
 ## Start here
 
 1. **Read [AGENTS.md](../AGENTS.md) whole, then this file.** Then, in [decisions.md](decisions.md), D131
@@ -39,15 +43,16 @@ and still holds where this file does not replace it.
 - **Backlog holds no loose card.** #0479 went to v1.09 (D176).
 - **Nothing is running:** no dev lead, no open pull request, and `milestones.json` holds none. v1.08's
   live checks have all passed ([runs/v1.08-t02.md](runs/v1.08-t02.md), "What it left").
-- **The next free numbers on 2026-12-17:** decision D177, question Q31, card #0480. Check each before
-  using it.
+- **The next free numbers after the layout, 2026-12-17:** decision D179, question Q32, card #0485. Check
+  each before using it.
 - **The host:** agentspace's `linux/arm64` host, `m` (4 vCPUs, 15 GiB), its 48 GB disk 27% used, under a
   resident lease that ends at 7:48am Eastern, 2026-12-18.
 
 ## The scope ahead: v1.09
 
-**Measurement you can size from.** D131's fit F1 sizes every plan from measured turns, so what the
-sampler misses biases every lease. [footprint.md](footprint.md) is the sampler's, the join's and the
+**Measurement you can size from.** D131's fit F1 sizes every plan from measured turns. **Corrected by
+D177:** F1 is fitted on the whole host's figures, so of these cards only #0304's swap bears on a lease's
+size; the others bear on what a session or an agent is said to cost. [footprint.md](footprint.md) is the sampler's, the join's and the
 report's document. The design comes first, as D171 was for v1.08.
 
 **Each claim below was read in the code at 8060e5e on 2026-12-17.** None was run.

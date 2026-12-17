@@ -288,6 +288,15 @@ lease API: projects ask for compute and get a way to SSH in, without knowing wha
   #0453 and its nine stories. **v1.09 (#0334) MAY be laid out: Terry's word is "lay out
   1.09"** (8:18am Eastern that day). Each of its turns starts only when Terry says so, and the releases
   after it MUST NOT be laid out until Terry says so.
+- **v1.09 (#0334) is laid out on that word** (2026-12-17; its design D177, its layout D178): five
+  stories, #0480 to #0484, in Ready For Work, in two turns on agentspace's EC2 host: T01's three at once,
+  #0480 to #0482, cap 5 hours, then T02's two, #0483 and #0484, cap 4 hours, once every T01 PR is merged
+  and installed, T02 being the turn the new sampler measures. Its plan is
+  [docs/plans/v1.09.json](docs/plans/v1.09.json). The `v1.09` milestone, cap 9 hours, waits on Terry's
+  approval putting #0334 In Progress. **#0299 is not laid out:** whether it is built or dropped is Q31,
+  Terry's, and it keeps #0334 open until he answers. **The architect who runs v1.09 reads
+  [docs/handoff-v1.09.md](docs/handoff-v1.09.md) first, then D177 and D178**; where the handoff and those
+  differ, they are right.
 - **Where v1.0 got to before its layout:** D105 to D121 in [docs/decisions.md](docs/decisions.md), from
   2026-11-28. The real project is ItineraryWatch, on `linux/arm64` (D105, D106, D109, D110). Every
   host moved to us-east-2, and the four us-west-2 hosts were torn down (D107). v1.0-T00 ran ahead of
