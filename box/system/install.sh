@@ -29,13 +29,16 @@
 # sshd's /proc/<pid>/cmdline (D181 H3 to H5, H7); AGENTSPACE_INSTALL_ONLY=sshd runs that step
 # alone, its checks, the Instance Connect purge and its lines included, and exits with its status,
 # reading the staged files beside this script and finding sshd, systemctl, dpkg-query and apt-get
-# on PATH. Unset or empty, the files are the host's own and every step runs, as on a host.
+# on PATH. AGENTSPACE_GH_ROOT, for box/tests alone too (D63), names a folder the wrappers' step puts
+# before /usr/local/bin, where it installs /usr/local/bin/gh and /usr/local/bin/git (D181 G6);
+# AGENTSPACE_INSTALL_ONLY=gh runs that step alone in the same way as swap. Unset or empty, the
+# files are the host's own and every step runs, as on a host.
 set -euo pipefail
 install_only=${AGENTSPACE_INSTALL_ONLY:-}
 case $install_only in
-  "" | environment | cloudwatch | swap | alive | ca | sshd) ;;
+  "" | environment | cloudwatch | swap | alive | ca | sshd | gh) ;;
   *)
-    echo "install.sh: AGENTSPACE_INSTALL_ONLY names no step it can run alone; the ones it takes are environment, cloudwatch, swap, alive, ca and sshd" >&2
+    echo "install.sh: AGENTSPACE_INSTALL_ONLY names no step it can run alone; the ones it takes are environment, cloudwatch, swap, alive, ca, sshd and gh" >&2
     exit 1
     ;;
 esac
@@ -983,6 +986,64 @@ install_sshd() {
   fi
 }
 
+# The gh and git wrappers (D181 G6; #0491's pins P12 to P14): /usr/local/bin/gh sets GH_TOKEN from
+# the project's GitHub token, which the token push keeps in ~/.config/agentspace/github.env, and
+# /usr/local/bin/git has git over HTTPS to github.com ask gh for it. Both come ahead of
+# /usr/bin on PATH.
+# - Each is installed, mode 0755 and root's, only when the file there differs from the staged one
+#   or its mode is not 755: written to <dest>.agentspace-new beside it, then renamed over it, so no
+#   reader ever runs half a wrapper. A run that finds both as staged writes nothing.
+# - It prints one Installed: line, installed when it wrote either wrapper and already there when
+#   it wrote neither.
+# - As the swap, CloudWatch and proof-of-life steps (P4): a failure MUST NOT fail sync or
+#   provisioning. The step stops at its first failure, leaves no .agentspace-new file, and prints
+#   one warning line on stderr, and nothing else of its own.
+gh_root=${AGENTSPACE_GH_ROOT:-}
+gh_bin_dir=$gh_root/usr/local/bin
+gh_wrote=0
+
+gh_warn() {
+  warn "install.sh: warning: the gh and git wrappers are not as pinned: $1; the host is usable, and the next sync tries again"
+}
+
+# Installs the wrapper box/system names $1 at /usr/local/bin/$1 when it is not as staged; sets
+# gh_wrote to 1 when it wrote it. Returns 1, after its one warning, when it could not.
+install_gh_wrapper() {
+  local name=$1 staged="$script_dir/$1" dest="$gh_bin_dir/$1" new mode rc=0
+  new=$dest.agentspace-new
+  mode=$(stat -c '%a' -- "$dest" 2>/dev/null) || mode=""
+  if [ "$mode" = 755 ] && [ -f "$dest" ] && [ ! -L "$dest" ] && cmp -s "$staged" "$dest"; then
+    return 0
+  fi
+  install -D -m 0755 "$staged" "$new" </dev/null >/dev/null 2>&1 || rc=$?
+  if [ "$rc" -ne 0 ]; then
+    rm -f -- "$new" </dev/null >/dev/null 2>&1 || true
+    gh_warn "/usr/local/bin/$name.agentspace-new could not be written (install exited $rc)"
+    return 1
+  fi
+  # -T: a folder at the destination is refused, never written into.
+  mv -fT -- "$new" "$dest" </dev/null >/dev/null 2>&1 || rc=$?
+  if [ "$rc" -ne 0 ]; then
+    rm -f -- "$new" </dev/null >/dev/null 2>&1 || true
+    gh_warn "/usr/local/bin/$name could not be replaced (mv exited $rc)"
+    return 1
+  fi
+  gh_wrote=1
+}
+
+install_gh() {
+  local state
+  gh_wrote=0
+  install_gh_wrapper gh || return 1
+  install_gh_wrapper git || return 1
+  if [ "$gh_wrote" = 1 ]; then state=installed; else state="already there"; fi
+  echo "Installed: gh and git use the project's GitHub token when the host has one ($state)"
+}
+
+# The step as install.sh runs it, on a host and under the seam alike: its failure is reported and
+# MUST NOT change install.sh's exit status (P4).
+gh_step() { install_gh || true; }
+
 # The seam's one step, for box/tests alone (D63): nothing before or after it runs.
 if [ "$install_only" = environment ]; then
   install_environment
@@ -1009,6 +1070,10 @@ if [ "$install_only" = sshd ]; then
   install_sshd
   exit 0
 fi
+if [ "$install_only" = gh ]; then
+  gh_step
+  exit 0
+fi
 
 cd "$(dirname "$0")"
 
@@ -1032,6 +1097,10 @@ echo "Installed: idle check (timer $(systemctl is-active agentspace-idle.timer))
 
 # Proof of life (D153 F11, F12; D156 T9): beside the idle timer, since the idle check reads it.
 alive_step
+
+# The gh and git wrappers (D181 G6): right after proof of life. Their failure is a warning, never
+# this script's exit status (P4).
+gh_step
 
 install_environment
 

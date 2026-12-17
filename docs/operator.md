@@ -6345,7 +6345,9 @@ ProxyCommand then exits with the tunnel's code. A tunnel that cannot be started 
 **The push puts the laptop's localswim service URL and its current Bot token on a host, where the
 host's `localswim` wrapper reads them, and sets the host's time zone to the laptop's** (D9, D12,
 D32). localswim makes a new token at every cold start, so the push runs on every connection and
-sends only when something has changed.
+sends only when something has changed. **From v1.10 it also puts the project's GitHub token on a
+Linux host, when the laptop holds one** (D181 G5), where the host's `gh` and `git` wrappers use it
+([A Linux host's files](#a-linux-hosts-files)); a Windows host is never sent it (D181 G9).
 
 ### When it runs
 
@@ -6377,7 +6379,9 @@ stamp covers the token and so cannot be computed without it:
    credentials ([The receipt](#the-receipt)).
 2. **The Bot credential, `bot.json` in that folder, and from it the Bot token**
    ([The Bot credential](#the-bot-credential)).
-3. **The laptop's time zone**, as an IANA name ([The time zone](#the-time-zone)).
+3. **For a `linux/*` host alone, the project's GitHub token**, once the first two were read and
+   accepted ([The project's GitHub token](#the-projects-github-token)).
+4. **The laptop's time zone**, as an IANA name ([The time zone](#the-time-zone)).
 
 **Both files are localswim's, and agentspace never writes, moves or deletes them**
 ([docs/state.md](state.md#files-agentspace-reads-and-never-writes), which owns that rule).
@@ -6601,6 +6605,53 @@ LOCALSWIM_URL=<base URL>
 LOCALSWIM_TOKEN=<token>
 ```
 
+**For a `linux/*` host whose project has a GitHub token that can be sent, it is three lines**, the
+third `GITHUB_TOKEN=<GitHub token>` and an LF (D181 G5):
+
+```
+LOCALSWIM_URL=<base URL>
+LOCALSWIM_TOKEN=<token>
+GITHUB_TOKEN=<GitHub token>
+```
+
+**A `windows/*` host MUST NEVER be sent the third line**, and its project's GitHub token MUST NOT
+even be read for it (D181 G9): its half reads two lines and hashes them
+([The token push to a Windows host](#the-token-push-to-a-windows-host)). Every other host, a
+project with no GitHub token, and one whose token cannot be read or sent, gets the two lines.
+
+#### The project's GitHub token
+
+**A project's GitHub token is the one `agentspace-operator github-token -Project <project>` stored
+on the laptop, encrypted for Terry's Windows user, with the time it was stored** (D181 G4). Its file
+and its reader are [docs/state.md](state.md)'s and `agentspace-state`'s; the push reads it only
+through that reader, never the file itself.
+- **It is read at most once per push, for a `linux/*` host alone**, for the project the host's name
+  names (`<project>` of `<project>.linux-amd64` too), after the receipt and the Bot credential were
+  read and accepted, and before the zone. A push that stops earlier, a nested `up` that does not
+  push, a host name or an alias that is refused, and a `windows/*` host never read it.
+- **No token stored:** the two lines, and no warning.
+- **A token that can be sent** is the third line. It cannot be sent when it is empty or holds a CR,
+  an LF or a NUL, any of which would break the content's framing.
+- **A token that cannot be read, or cannot be sent, MUST warn once and push the two lines**, which
+  remove the host's copy ([What the host does](#what-the-host-does)), so a token that stops being
+  readable leaves the host at the next push:
+  `agentspace: Could not read <project>'s GitHub token (<why>); gh and git on the host will not use
+  it this session.` `<why>` is the reader's own sentence, which names no path and no token, with
+  one trailing `.` removed, or for a token that cannot be sent, `it is empty or holds a CR, an LF or
+  a NUL`. The push MUST NOT tell one failure of the reader from another: each is its sentence.
+- **Its age is told** (D181 G7): a token sent when it is 351 days old or more warns once,
+  `agentspace: <project>'s GitHub token runs out on <day>; store a new one with agentspace-operator
+  github-token -Project <project>.`, or, on or after `<day>`,
+  `agentspace: <project>'s GitHub token ran out on <day>; store a new one with agentspace-operator
+  github-token -Project <project>.` `<day>` is the time it was stored and 366 days, as a UTC date,
+  `YYYY-MM-DD`. **It is a person's warning alone**: `up`, `up -Host` and `sync` print it, and the
+  ProxyCommand's caller mode never does (architect, 2026-12-17, for #0491). A token that cannot be
+  sent gets no age warning. A new token stored stops it.
+- **These warnings print before the push is known to be due**, as "Could not read" does: on every
+  push that reads the token, due or not, so before the `Sending` line of a push that is due, and
+  alone in one that is not. `-Quiet` suppresses them with the rest. None of them changes the push's
+  outcome.
+
 ### The time zone
 
 **The push carries the laptop's time zone as an IANA name, so that `date` on the host gives the
@@ -6656,9 +6707,12 @@ quote and no character a shell treats as syntax.
 ```
 
 where `<instance ID>` is the ID as EC2 gives it, with no whitespace around it, `<zone>` is the
-checked zone or empty, and `<content>` is the two lines above with their LFs. So it changes when
-the instance, the zone, the URL or the token changes, and a stamp written by an operator that
-built its input differently never matches, so the first connection after such a change pushes once.
+checked zone or empty, and `<content>` is the content above, its two lines or three with their
+LFs. So it changes when the instance, the zone, the URL, the token or the project's GitHub token
+changes, and a stamp written by an operator that built its input differently never matches, so the
+first connection after such a change pushes once. A new GitHub token makes the push due and the
+same one does not, and a token that stops being readable makes it due too, since the two lines'
+stamp differs from the three's.
 
 - **There is one stamp per host** (D50), each over that host's own instance ID, so one stamp for
   every host would differ at each connection to another host and push every time. The hash's input
@@ -6723,7 +6777,7 @@ When the push is due, the laptop:
      login user's shell on the host carry out the host's half of the protocol
      ([What the host does](#what-the-host-does)). The operator writes its own command; this page
      specifies what it MUST do, never its text (D34). It names the zone when one is sent, and
-     MUST NOT carry the token.
+     MUST NOT carry the Bot token or the GitHub token.
    - **On Windows, where a program receives one command-line string, the operator MUST quote the
      command so that the C runtime's argument rules give it back to ssh as one argument.** A
      command that holds no double quote and does not end in a backslash MAY simply be wrapped in
@@ -6801,27 +6855,46 @@ When the push is due, the laptop:
 shell command run by the login user's shell; on another platform it is that platform's
 equivalent.
 
-1. **Read at most two lines from stdin, and stop reading after 30 seconds.** It MUST NOT wait for
-   the end of its input beyond those two lines. Whatever was read when the limit hit, if anything,
-   goes on to the next steps and is refused at step 4 unless it is complete. The host's 30 seconds
-   are longer than the laptop's 20, so in a push the laptop's limit comes first; the host's bounds a
-   read whose laptop end has gone without closing the connection.
+**A Linux host takes two or three lines; a Windows host, which is never sent a third (D181 G9),
+takes two**, and reads, writes and hashes no GitHub token. Each step below says which.
+
+1. **Read at most three lines from stdin on a Linux host, two on a Windows host, and stop reading
+   after 30 seconds.** It MUST NOT wait for the end of its input beyond those lines. Whatever was
+   read when the limit hit, if anything, goes on to the next steps and is refused at step 4 unless
+   it is complete. The host's 30 seconds are longer than the laptop's 20, so in a push the laptop's
+   limit comes first; the host's bounds a read whose laptop end has gone without closing the
+   connection.
 2. **Normalize them, in this order:** remove every CR, then remove a UTF-8 BOM (the bytes
-   `EF BB BF`) at the start of the first line only, then drop every line left empty. The two lines
-   are taken before empty lines are dropped, so a blank line ahead of them leaves one line, and the
-   content is refused. The laptop MUST send nothing ahead of the two lines but, at most, a BOM.
+   `EF BB BF`) at the start of the first line only, then drop every line left empty. The lines are
+   taken before empty lines are dropped, so blank lines ahead of them leave too few lines, and the
+   content is refused; on a Linux host, one blank line ahead of the two lines leaves the two lines.
+   The laptop MUST send nothing ahead of the lines but, at most, a BOM.
 3. **Write the result to a new temporary file, with a name no other run uses, in the credential
    file's folder**, each line ending in LF, creating the folder if it does not exist. The temporary
    file and the credential file MUST be readable by the login user alone from the moment they
    exist, and so MUST a folder the host creates (today: file mode 0600, and a new folder 0700). A
    folder that already exists is used as it is, its mode unchanged.
-4. **Accept it only if it has exactly two lines, one starting `LOCALSWIM_URL=` and one starting
-   `LOCALSWIM_TOKEN=`, each followed by at least one character.** A Linux host checks the count and
-   that each prefix is present, not their order.
-5. **Rename the temporary file over the credential file**, in one atomic step. The credential file
-   is `~/.config/localswim/bot.env` on a Linux host.
-6. **Print the SHA-256 of the installed credential file's bytes** on a line of its own: 64
-   lowercase hex digits, then whitespace (today `sha256sum`'s `<hash>  -`).
+4. **Accept it only if it has exactly two lines, or on a Linux host two or three**: among the first
+   two, one starting `LOCALSWIM_URL=` and one starting `LOCALSWIM_TOKEN=`, each followed by at
+   least one character, and a third line, when there is one, starting `GITHUB_TOKEN=` and followed
+   by at least one character. A Linux host checks the count and that each prefix is present among
+   the first two lines, not their order, and refuses any other third line and a last line with no
+   LF after it, which is not known to be whole.
+5. **Rename a temporary file holding the first two lines over the credential file**, in one atomic
+   step. The credential file is `~/.config/localswim/bot.env` on a Linux host, and holds the two
+   `LOCALSWIM_` lines alone. **On a Linux host, the GitHub token is put in place, or removed,
+   first** (D181 G5):
+   - **With a third line**, it is written to a new temporary file in `~/.config/agentspace` (made
+     0700 when it does not exist, a folder that exists used as it is), readable by the login user
+     alone from the moment it exists, and renamed over `~/.config/agentspace/github.env` in one
+     atomic step.
+   - **With two lines**, `~/.config/agentspace/github.env` is removed, so a token the laptop no
+     longer sends leaves the host at the next push. A file that is not there is no failure; one
+     that cannot be removed is.
+6. **Print the SHA-256 of the installed credential file's bytes, followed on a Linux host by
+   `github.env`'s when step 5 wrote one**, on a line of its own: 64 lowercase hex digits, then
+   whitespace (today `sha256sum`'s `<hash>  -`). So it is the hash of the content as the laptop
+   sent it, two lines or three.
 7. **If a zone was given, and only after step 6:** set the system time zone to it, with the
    privilege that takes but never prompting for a password, with no input, printing nothing of its
    own, and giving up after 5 seconds (a setter still running 1 second later is killed). A Linux
@@ -6830,15 +6903,18 @@ equivalent.
    The zone MUST be the system zone, never an exported `TZ` (D32). A Linux host does not check the
    zone itself; the laptop's check is the only one ([The time zone](#the-time-zone)), and a host
    MAY check it again.
-8. **Without a zone,** exit 0 once the hash is printed. Whatever ends the run, the temporary file
-   from step 3 MUST NOT be left behind: the rename in step 5 consumes it, and every other exit
-   removes it.
+8. **Without a zone,** exit 0 once the hash is printed. Whatever ends the run, no temporary file
+   from steps 3 and 5 MUST be left behind: each rename consumes its own, and every other exit
+   removes them.
 
-**On any failure before step 6**, the host MUST remove the temporary file, leave the old credential
-file as it was, and exit non-zero (1 today). If step 6 itself fails, the new credential file stays
-in place, no hash line is printed, and the host exits non-zero. The credential file is never left
-empty or partial, whatever happens to the connection. **The host MUST NOT write the content, or any
-part of it, to stdout or stderr.**
+**On any failure before step 6**, the host MUST remove every temporary file and exit non-zero (1
+today), with no hash line. A failure before the credential file's rename leaves the old credential
+file as it was. On a Linux host `github.env` is put in place or removed first, so a failure between
+that and the credential file's rename leaves `github.env` new, or gone, beside the old credential
+file; the laptop, with no hash line, records nothing and pushes again. If step 6 itself fails, the
+new files stay in place, no hash line is printed, and the host exits non-zero. Neither file is ever
+left empty or partial, whatever happens to the connection. **The host MUST NOT write the content,
+or any part of it, to stdout or stderr.**
 
 **What the host answers, then:**
 
@@ -6847,9 +6923,13 @@ part of it, to stdout or stderr.**
 | Token installed, no zone sent | `<hash>  -` | 0 |
 | Token installed, zone set | `<hash>  -`, then `zone <zone>` | 0 |
 | Token installed, zone refused | `<hash>  -`, then `zone-failed` | 0 |
-| Token refused, or any failure before step 6; the old credential file stays | No hash line | Non-zero (1 today) |
+| Content refused, or any failure before step 6; the old credential file stays | No hash line | Non-zero (1 today) |
 | Token installed, but step 6 failed | No hash line | Non-zero (1 today) |
 | The ssh itself failed: no login, an alias that needs a prompt, no tunnel | Nothing | 255, ssh's own |
+
+"Token installed" means the credential file and, on a Linux host, `github.env` as the content
+says: written from a third line, or removed for two lines. The hash covers both files' bytes when a
+third line was sent.
 
 **Other lines MAY come before or among these**, such as a banner that the login user's shell or
 its startup files print. The laptop skips every line it is not looking for
@@ -6865,8 +6945,9 @@ end.
    or `A-F`) and whose 65th is a space, a tab, a CR or the LF that ends it. The hash is compared
    with the expected one without regard to case. The expected hash is the SHA-256, as hex, of the
    content as the host writes it: CRs removed, a leading BOM removed, empty lines dropped, and every
-   remaining line ending in LF. Content the laptop has accepted holds none of those, so that is the
-   SHA-256 of the content's own bytes.
+   remaining line ending in LF, in `bot.env` and, for a third line, `github.env` after it. Content
+   the laptop has accepted holds none of those, so that is the SHA-256 of the content's own bytes,
+   two lines or three.
    **Otherwise, for any non-zero exit (255 included) or no matching hash line**, it warns
    `agentspace: The instance did not confirm the localswim token; the board will not work on the
    box this session.`, records nothing, and checks no zone.
@@ -6907,21 +6988,32 @@ skips; from the command line it cannot happen.
 
 ### Secrecy
 
+**Every rule here binds the project's GitHub token as it binds the Bot token** (D181 G5): "the
+token" below is either.
+
 - **The token MUST travel only on the push's stdin.** It MUST NOT appear in any process's
   arguments, on the laptop or the host; in any environment variable the operator sets or any
-  program it starts inherits; in any message, warning or log; or in any file on the laptop. On the
-  host, only the wrapper puts it in the environment, of the one CLI run it starts
-  ([A Linux host's files](#a-linux-hosts-files)).
-- **On the host it lives only in the credential file**, and briefly in its temporary file, both
-  readable by the login user alone.
-- **On the laptop the operator keeps only the stamp**, a hash that covers the token
-  ([Q27](#open-questions)). It MUST NOT keep the token in a file, a cache or a temporary file, and
-  SHOULD drop it from memory once the push ends.
+  program it starts inherits; in any message, warning or log; or in any file on the laptop that the
+  push writes. On the host, only a wrapper puts it in the environment, of the one CLI run it
+  starts: `localswim`'s for the Bot token, and `gh`'s, as `GH_TOKEN`, for the GitHub token. The
+  `git` wrapper passes it in no argument and no environment variable; git asks the `gh` wrapper
+  for it as its credential helper ([A Linux host's files](#a-linux-hosts-files)).
+- **On the host it lives only in its file**, the Bot token in the credential file and the GitHub
+  token in `~/.config/agentspace/github.env`, and briefly in their temporary files, all readable by
+  the login user alone. A Windows host is never sent the GitHub token.
+- **On the laptop the operator keeps only the stamp**, a hash that covers both tokens
+  ([Q27](#open-questions)). It MUST NOT keep either token in a file, a cache or a temporary file,
+  and SHOULD drop it from memory once the push ends. The GitHub token's own file, encrypted, is
+  `agentspace-operator github-token`'s, which the push only reads (D181 G4).
 - **A warning or failure in the push MUST NOT quote the error that caused it**, because that text
-  could carry part of the receipt or the credential. Each warning is a fixed text.
+  could carry part of the receipt or the credential. Each warning is a fixed text, but for the
+  GitHub token's "Could not read" warning, which quotes the reader's own sentence: that sentence
+  names no path and no token ([The project's GitHub token](#the-projects-github-token)).
 - **A check that stubs ssh MUST point `LOCALAPPDATA` at a fake receipt and credential**, so that a
   stub never receives the real token on its stdin. The operator finds the receipt only through
   `LOCALAPPDATA` ([What the laptop reads](#what-the-laptop-reads); [The test seam](#the-test-seam)).
+  **It MUST also point `USERPROFILE` at a throwaway home**, where the project's GitHub token is
+  read, so that a stub is sent a made-up GitHub token or none, never the real one.
 
 <a id="the-box-as-the-laptop-sees-it"></a>
 
@@ -7521,6 +7613,8 @@ purge and running sshd's check as E1.10-T01-S02 (#0488) adds them.
 | `/usr/local/bin/agentspace-touch`, `/etc/systemd/system/agentspace-alive.service` (enabled), `/etc/ssh/sshrc` | `sync` | The proof of life's stamp, its boot stamp and its per-connection stamp (D153 F11, F12; D156 T9, T11); a foreign `/etc/ssh/sshrc` is left as it is ([The proof of life](#the-proof-of-life)) |
 | `/usr/local/bin/localswim` | `sync` | The wrapper agents run as `localswim`; it reads the credential file |
 | `/usr/local/lib/localswim/localswim` | `sync`, built on the laptop | The real localswim CLI |
+| `/usr/local/bin/gh` (root's, mode 0755) | `sync` | The gh wrapper (D181 G6): when neither `GH_TOKEN` nor `GITHUB_TOKEN` is set, an empty value included, and `~/.config/agentspace/github.env` is a readable file, it sets `GH_TOKEN` from that file's first `GITHUB_TOKEN=` line for the one run of `/usr/bin/gh` it starts, its arguments unchanged |
+| `/usr/local/bin/git` (root's, mode 0755) | `sync` | The git wrapper (D181 G6): when `~/.config/agentspace/github.env` is a readable file, it starts `/usr/bin/git` with two `-c` options ahead of its arguments, which empty the credential helpers for `https://github.com` and name `/usr/local/bin/gh auth git-credential`, so git over HTTPS to `github.com` uses the project's token whatever the login user's own git configuration holds; otherwise it only starts `/usr/bin/git` |
 | `/usr/local/bin/agentspace-sample`, `/usr/local/bin/agentspace-footprint` | `sync` | Measure a turn (D33) |
 | `/etc/ssh/agentspace_ca.pub` | `sync` | The CA sshd trusts for user certificates |
 | `/etc/ssh/sshd_config.d/50-agentspace-ca.conf` | `sync` | Trusts the CA, and closes root login (D7) |
@@ -7536,6 +7630,7 @@ purge and running sshd's check as E1.10-T01-S02 (#0488) adds them.
 | `/etc/systemd/system/swapfile.swap` (enabled) | `sync`, only after `swapon` succeeded | Turns `/swapfile` on at every boot; a copy of `box/system/swapfile.swap` (D127) |
 | `/etc/sysctl.d/60-agentspace-swap.conf` | `sync` | `vm.swappiness = 10` at every boot; a copy of `box/system/60-agentspace-swap.conf`, which `sync` also applies with `sysctl -w` when the running value is not 10 (D127) |
 | `~/.config/localswim/bot.env` (login user's, mode 0600, folder 0700 when created) | The token push | The board's URL and Bot token, for the wrapper |
+| `~/.config/agentspace/github.env` (login user's, mode 0600, folder 0700 when created) | The token push, when the laptop holds the project's GitHub token; removed by a push that sends none | One line, `GITHUB_TOKEN=<token>`, for the `gh` and `git` wrappers (D181 G5, G6) |
 | `~/.claude/CLAUDE.md` (login user's) | `sync` | A copy of the laptop's; MUST NOT be edited on the host |
 | The system time zone | The token push | The laptop's zone (D32) |
 | `~/.agentspace-system/`, `~/.agentspace-localswim` (login user's) | `sync`, briefly | Staging, in the login user's home (D181 H8); removed once installed |
@@ -7552,6 +7647,14 @@ port from 1 to 65535 ([The receipt](#the-receipt)), none of whose characters a P
 as syntax. Both checks close [Q9](#open-questions). The wrapper refuses with a message to stderr and exit 1 when the CLI is
 not installed, when the credential file is missing, or when the board's address does not answer,
 which happens whenever no connection holds the board's forwards (D12).
+
+**The `gh` and `git` wrappers work only for a command that finds them first on `PATH`.** They are
+in `/usr/local/bin`, ahead of `/usr/bin`, where the bootstrap's apt puts the real ones, on Ubuntu's
+`PATH`. But **a `gh` or `git` earlier on `PATH`, such as one in `~/.local/bin`, which Ubuntu's
+`~/.profile` puts first for a login shell, bypasses them**, and so does a command that names
+`/usr/bin/gh` or `/usr/bin/git` itself. Such a command uses the login user's own sign-in, or none. **A wrapper prints
+nothing of its own and passes the real program's exit code through**, and with no `github.env` it
+only starts the real program, so a host with no project token works as before.
 
 **Installed by `bootstrap`, not by `sync`: the toolchain** ([bootstrap](#bootstrap); D46). The
 bootstrap is the repository's `box/bootstrap.sh`, run as the login user, and **MUST install**, each

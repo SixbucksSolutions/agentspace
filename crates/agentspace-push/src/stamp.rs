@@ -1,7 +1,7 @@
 //! The content, the stamp and the stamp file (operator.md, What the laptop reads, The stamp;
 //! docs/state.md, The push stamp).
 
-use crate::{Content, Token};
+use crate::{Content, GithubToken, Token};
 use serde_json::Value;
 use sha2::{Digest, Sha256};
 use zeroize::Zeroizing;
@@ -21,7 +21,7 @@ fn hex(bytes: &[u8], upper: bool) -> String {
 }
 
 /// A value the content refuses: missing, empty, or holding a CR, an LF or a NUL.
-fn refused(value: &str) -> bool {
+pub(crate) fn refused(value: &str) -> bool {
     value.is_empty() || value.contains(['\r', '\n', '\0'])
 }
 
@@ -29,15 +29,35 @@ fn refused(value: &str) -> bool {
 /// the base URL or the token is missing, empty, or holds a CR, an LF or a NUL, which gives the
 /// "Could not read" warning.
 pub fn content(base: Option<&str>, token: &Token) -> Option<Content> {
+    content_with_github(base, token, None)
+}
+
+/// [`content`]'s two lines, then `GITHUB_TOKEN=<token>` LF when `github` is `Some` (D181 G5; pin
+/// P1 of #0491): the content a `linux/*` host is sent when its project has a GitHub token. `None`
+/// when the base URL or the Bot token is refused, as [`content`] refuses them, or when `github` is
+/// `Some` and its token is empty or holds a CR, an LF or a NUL. With `github` `None` it is
+/// [`content`]'s two lines exactly.
+pub fn content_with_github(
+    base: Option<&str>,
+    token: &Token,
+    github: Option<&GithubToken>,
+) -> Option<Content> {
     let base = base?;
     let token = token.expose();
     if refused(base) || refused(token) {
         return None;
     }
+    let github = match github {
+        Some(g) if refused(g.token()) => return None,
+        Some(g) => Some(g.token()),
+        None => None,
+    };
     const URL: &[u8] = b"LOCALSWIM_URL=";
     const TOKEN: &[u8] = b"LOCALSWIM_TOKEN=";
-    let len = URL.len() + base.len() + 1 + TOKEN.len() + token.len() + 1;
-    // Sized once, so no reallocation leaves a copy of the token behind.
+    const GITHUB: &[u8] = b"GITHUB_TOKEN=";
+    let github_len = github.map_or(0, |g| GITHUB.len() + g.len() + 1);
+    let len = URL.len() + base.len() + 1 + TOKEN.len() + token.len() + 1 + github_len;
+    // Sized once, so no reallocation leaves a copy of either token behind.
     let mut bytes = Zeroizing::new(Vec::with_capacity(len));
     bytes.extend_from_slice(URL);
     bytes.extend_from_slice(base.as_bytes());
@@ -45,6 +65,12 @@ pub fn content(base: Option<&str>, token: &Token) -> Option<Content> {
     bytes.extend_from_slice(TOKEN);
     bytes.extend_from_slice(token.as_bytes());
     bytes.push(b'\n');
+    if let Some(g) = github {
+        bytes.extend_from_slice(GITHUB);
+        bytes.extend_from_slice(g.as_bytes());
+        bytes.push(b'\n');
+    }
+    debug_assert_eq!(bytes.len(), len);
     Some(Content(bytes))
 }
 
@@ -133,6 +159,63 @@ mod tests {
             assert!(content(Some(bad), &token(DUMMY)).is_none());
             assert!(content(Some(URL), &token(bad)).is_none());
         }
+    }
+
+    /// A made-up GitHub token, in the form `github_pat_` and a test marker.
+    const GITHUB_DUMMY: &str = "github_pat_FAKE_DUMMY_0123456789";
+
+    #[test]
+    fn content_with_no_github_token_is_the_two_lines_exactly() {
+        let two = content(Some(URL), &token(DUMMY)).expect("Content");
+        let with = content_with_github(Some(URL), &token(DUMMY), None).expect("Content");
+        assert_eq!(with.as_bytes(), two.as_bytes());
+    }
+
+    #[test]
+    fn content_with_a_github_token_is_three_lines() {
+        let github = GithubToken::new(GITHUB_DUMMY.to_owned(), 0);
+        let c = content_with_github(Some(URL), &token(DUMMY), Some(&github)).expect("Content");
+        // Compared without printing either value on a mismatch.
+        assert!(
+            c.as_bytes()
+                == b"LOCALSWIM_URL=http://127.0.0.1:8811\nLOCALSWIM_TOKEN=dummy-token-not-real\nGITHUB_TOKEN=github_pat_FAKE_DUMMY_0123456789\n",
+            "The three lines are not as pinned"
+        );
+        // The stamp covers the third line, and the box's hash is of all three lines' bytes.
+        let two = content(Some(URL), &token(DUMMY)).expect("Content");
+        assert_ne!(stamp("i-1", "", &c), stamp("i-1", "", &two));
+        let other = GithubToken::new(format!("{GITHUB_DUMMY}x"), 0);
+        let c2 = content_with_github(Some(URL), &token(DUMMY), Some(&other)).expect("Content");
+        assert_ne!(stamp("i-1", "", &c), stamp("i-1", "", &c2));
+        let same = GithubToken::new(GITHUB_DUMMY.to_owned(), 99);
+        let c3 = content_with_github(Some(URL), &token(DUMMY), Some(&same)).expect("Content");
+        assert_eq!(
+            stamp("i-1", "", &c),
+            stamp("i-1", "", &c3),
+            "The stored time is not sent"
+        );
+        assert_eq!(
+            box_hash(&c),
+            hex(&Sha256::digest(c.as_bytes()), false),
+            "The box's hash is of the three lines"
+        );
+    }
+
+    #[test]
+    fn content_with_a_github_token_that_is_not_sendable_is_refused() {
+        for bad in ["", "a\rb", "a\nb", "a\0b", "\n"] {
+            let github = GithubToken::new(bad.to_owned(), 0);
+            assert!(
+                content_with_github(Some(URL), &token(DUMMY), Some(&github)).is_none(),
+                "{:?}",
+                bad.len()
+            );
+        }
+        // The Bot line's refusals hold with a GitHub token too.
+        let github = GithubToken::new(GITHUB_DUMMY.to_owned(), 0);
+        assert!(content_with_github(None, &token(DUMMY), Some(&github)).is_none());
+        assert!(content_with_github(Some(URL), &token(""), Some(&github)).is_none());
+        assert!(content_with_github(Some("a\nb"), &token(DUMMY), Some(&github)).is_none());
     }
 
     #[test]

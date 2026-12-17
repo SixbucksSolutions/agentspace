@@ -244,7 +244,8 @@ mod tests {
         use std::process::{Command, Stdio};
         use zeroize::Zeroizing;
 
-        const TOOLS: [&str; 12] = [
+        const TOOLS: [&str; 13] = [
+            "cat",
             "mkdir",
             "mktemp",
             "timeout",
@@ -419,10 +420,10 @@ mod tests {
                 assert_eq!(std::fs::read_to_string(b.bot_env()).unwrap(), other);
                 assert_eq!(b.names(), ["bot.env"], "{shell}");
 
-                // Step 1: at most two lines are read. Step 4: the count and each prefix are
-                // checked, not their order.
+                // Step 1: at most three lines are read, the third here an empty one that is
+                // dropped. Step 4: the count and each prefix are checked, not their order.
                 let swapped = format!("{TOKEN_LINE}\n{URL_LINE}\n");
-                let sent = format!("{swapped}LOCALSWIM_EXTRA=never-read\n");
+                let sent = format!("{swapped}\nLOCALSWIM_EXTRA=never-read\n");
                 let r = b.run(shell, "", sent.as_bytes(), (0, 0));
                 assert_eq!(r.code, Some(0), "{shell}");
                 assert_eq!(r.stdout, hash_line(&swapped), "{shell}");
@@ -437,10 +438,10 @@ mod tests {
                 String::new(),
                 format!("{URL_LINE}\n"),
                 format!("{TOKEN_LINE}\n"),
-                // The two lines are taken before empty lines are dropped, so a blank line ahead
-                // of them leaves one line.
-                format!("\n{}", content()),
-                format!("\r\n{}", content()),
+                // The lines are taken before empty lines are dropped, so two blank lines ahead
+                // of them leave one line.
+                format!("\n\n{}", content()),
+                format!("\r\n\r\n{}", content()),
                 format!("LOCALSWIM_URL=\n{TOKEN_LINE}\n"),
                 format!("{URL_LINE}\nLOCALSWIM_TOKEN=\n"),
                 format!("{URL_LINE}\n{URL_LINE}\n"),

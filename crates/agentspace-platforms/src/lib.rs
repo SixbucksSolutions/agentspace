@@ -169,19 +169,48 @@ fn horizon_command(horizon: u64) -> String {
 }
 
 /// The push's remote half in the login user's POSIX shell, naming `zone` when it passes the zone
-/// check, and the command for the empty zone otherwise. Today's `agentspace-push` `boxside.rs`,
-/// `remote_command(zone)` (operator.md, What the host does; The time zone).
+/// check, and the command for the empty zone otherwise (operator.md, What the host does; The time
+/// zone). Today's `agentspace-push` `boxside.rs`, `remote_command(zone)`, as #0491 (D181 G5; its
+/// pins P7 to P11) widened it to a third line, a project's GitHub token:
+/// - **At most three lines are read**, normalized as before (every CR removed, a BOM at the start of
+///   the first line removed, empty lines dropped), and only two or three whole lines, each ending in
+///   an LF, are accepted. Lines 1 and 2 MUST hold the two `LOCALSWIM_` prefixes, in either order,
+///   and a third line MUST start `GITHUB_TOKEN=` and hold a character after it.
+/// - **Three lines:** line 3 goes to a temporary file in `~/.config/agentspace` (made 0700 when
+///   missing, an existing folder used as it is), renamed over `github.env`; then lines 1 and 2 go
+///   to a temporary file in `~/.config/localswim`, renamed over `bot.env`. **Two lines:**
+///   `~/.config/agentspace/github.env` is removed first, so a token the laptop no longer sends
+///   leaves the host. Either failure exits 1 before `bot.env` is replaced, with no hash line.
+/// - **The hash line** is the SHA-256 of `bot.env`'s bytes, then `github.env`'s when one was
+///   written: the content's own bytes, as the laptop expects.
+/// - Under `umask 077`, so every file is 0600 from the moment it exists. Every temporary file is
+///   removed on every exit but its rename, the script prints no part of the content, and the
+///   command keeps FA-15's rule: no `%`, no double quote, no control character, and no backslash
+///   at its end.
 fn push_script(zone: &str) -> String {
     let mut cmd = String::from(
-        "umask 077; export LC_ALL=C; t=; trap 'rm -f -- $t' EXIT; trap 'exit 1' HUP INT TERM PIPE; \
+        "umask 077; export LC_ALL=C; t=; b=; g=; trap 'rm -f -- $t $b $g' EXIT; \
+         trap 'exit 1' HUP INT TERM PIPE; \
          mkdir -p ~/.config/localswim && cd ~/.config/localswim || exit 1; \
          t=$(mktemp bot.env.XXXXXXXXXX) || exit 1; \
-         timeout 30 head -n 2 | tr -d '\\r' | sed '1s/^\\xEF\\xBB\\xBF//' | sed '/^$/d' >$t || exit 1; \
-         test $(wc -l <$t) -eq 2 || exit 1; \
-         grep -q '^LOCALSWIM_URL=.' $t || exit 1; \
-         grep -q '^LOCALSWIM_TOKEN=.' $t || exit 1; \
-         mv -f -- $t bot.env || exit 1; t=; \
-         sha256sum <bot.env || exit 1;",
+         timeout 30 head -n 3 | tr -d '\\r' | sed '1s/^\\xEF\\xBB\\xBF//' | sed '/^$/d' >$t || exit 1; \
+         n=$(wc -l <$t) || exit 1; \
+         case $n in 2|3) ;; *) exit 1;; esac; \
+         test $(grep -c '' <$t) -eq $n || exit 1; \
+         head -n 2 <$t | grep -q '^LOCALSWIM_URL=.' || exit 1; \
+         head -n 2 <$t | grep -q '^LOCALSWIM_TOKEN=.' || exit 1; \
+         b=$(mktemp bot.env.XXXXXXXXXX) || exit 1; \
+         head -n 2 <$t >$b || exit 1; \
+         if test $n -eq 3; then \
+         sed -n 3p <$t | grep -q '^GITHUB_TOKEN=.' || exit 1; \
+         mkdir -p ~/.config/agentspace || exit 1; \
+         g=$(mktemp ~/.config/agentspace/github.env.XXXXXXXXXX) || exit 1; \
+         sed -n 3p <$t >$g || exit 1; \
+         mv -f -- $g ~/.config/agentspace/github.env || exit 1; g=; \
+         else rm -f -- ~/.config/agentspace/github.env || exit 1; fi; \
+         mv -f -- $b bot.env || exit 1; b=; \
+         if test $n -eq 3; then cat bot.env ~/.config/agentspace/github.env; \
+         else cat bot.env; fi | sha256sum || exit 1;",
     );
     // The last guard: only a zone that passes the zone check is ever put on the host's command
     // line (operator.md, The time zone), whoever calls this.

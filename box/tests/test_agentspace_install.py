@@ -1560,7 +1560,7 @@ class CloudWatchSeam(CloudWatchBase):
         self.assertEqual(
             (code, out, err.splitlines(), self.calls()),
             (1, "", ["install.sh: AGENTSPACE_INSTALL_ONLY names no step it can run alone; the "
-                     "ones it takes are environment, cloudwatch, swap, alive, ca and sshd"], []))
+                     "ones it takes are environment, cloudwatch, swap, alive, ca, sshd and gh"], []))
 
 
 def script_text():
