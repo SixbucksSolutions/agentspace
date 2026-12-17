@@ -303,8 +303,9 @@ lease API: projects ask for compute and get a way to SSH in, without knowing wha
   [docs/runs/v1.09-t01.md](docs/runs/v1.09-t01.md). Its found card, #0485, is folded into v1.09 (#0334) and
   not laid out (D179). **Its programs were installed on the laptop by 10:49am** that day, built from 778ca92
   (8 files, 0 mismatched; the keeper program not restarted, since none of its source changed), and
-  agentspace's host was synced at 10:49am and answers `agentspace-sample 3`. **T02 starts only when Terry
-  says so.**
+  agentspace's host was synced at 10:49am and answers `agentspace-sample 3`.
+- **v1.09-T02 started on Terry's word** ("start t02", 2026-12-17), two dev leads running by 11:03am Eastern,
+  with #0483 and #0484. He did not add #0485, so it stays folded in #0334 and not laid out.
 - **Where v1.0 got to before its layout:** D105 to D121 in [docs/decisions.md](docs/decisions.md), from
   2026-11-28. The real project is ItineraryWatch, on `linux/arm64` (D105, D106, D109, D110). Every
   host moved to us-east-2, and the four us-west-2 hosts were torn down (D107). v1.0-T00 ran ahead of
