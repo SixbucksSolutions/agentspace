@@ -1518,7 +1518,7 @@ class TestSeamsAndNewMembers(SampleTestBase):
     def test_sampler_names_the_third_format(self):
         # Plant: S-VERSION (the version left at agentspace-sample 2).
         stub = self.make_stub()
-        self.start("version", "--interval", "1", "--for", "3s", "--match", stub.match)
+        self.start("version", "--interval", "1", "--match", stub.match)
         self.wait_session("version")
         self.assertEqual(self.records("version")[0]["sampler"], "agentspace-sample 3")
         rc, so, se = self.sample("--version")
@@ -2057,9 +2057,8 @@ class EndedOrphanScenario(ScenarioBase):
         # the two.
         tail, release = h.wait_tail("ended")
         burner = h.launch_burner(stub, "ended", "setsid", tail, False)
-        h.wait_fresh_session(run, lambda s: s["tools"]["procs"] >= 3)
-        with open(release, "w"):
-            pass
+        h.wait_fresh_session(run, lambda s: s["tools"]["procs"] == 3)
+        h.release_tail(release)
         h.wait_orphaned(burner)
         cls.live = h.wait_sample_after_cpu(run, burner, 1.0)
 
