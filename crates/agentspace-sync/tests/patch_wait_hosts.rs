@@ -405,7 +405,7 @@ fn failed_patch_run_case(kind: Kind, checks: Vec<Check>) {
         let last = say.events.borrow().last().cloned();
         if kind == Kind::Ready {
             rig.check(
-                !progress.iter().any(|l| l.starts_with("Sign in on this host")),
+                !progress.iter().any(|l| l.contains("gh in on this host once")),
                 "A host that was ready has no sign-in line",
             );
         } else {
@@ -536,7 +536,7 @@ fn the_new_last_line_of_a_run_is_the_sign_in_pointer_byte_for_byte() {
         let say = rig.say();
         rig.succeeded(rig.do_provision(&say, PROJECT), "provision");
         let last = say.events.borrow().last().cloned();
-        let want = "Sign in on this host once, by hand, under a lease: see \"Signing in on a new host\" in the agentspace README.";
+        let want = "If the project has no GitHub token stored (agentspace-operator github-token), sign gh in on this host once, by hand, under a lease: see \"Signing in on a new host\" in the agentspace README.";
         rig.check(
             last.as_ref().is_some_and(|(k, t)| k == "progress" && t == want),
             "The run's last line MUST be the sign-in pointer, exactly",

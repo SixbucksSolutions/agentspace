@@ -230,7 +230,7 @@ fn deadline_case(kind: Kind) {
         );
         let progress = say.progress_lines();
         rig.check(
-            !progress.iter().any(|l| l.starts_with("Recorded the host") || l.starts_with("Sign in on this host")),
+            !progress.iter().any(|l| l.starts_with("Recorded the host") || l.contains("gh in on this host once")),
             "A failed run MUST NOT print that the host is recorded ready, nor the sign-in pointer",
         );
         rig.check(

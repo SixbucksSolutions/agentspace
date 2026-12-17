@@ -309,7 +309,7 @@ fn a_ready_hosts_run_writes_only_the_attempt_at_its_start_and_keeps_ready_throug
             "A run on a host whose stack exists MUST deploy with no parameter, so every one keeps its value",
         );
         rig.check(
-            !say.progress_lines().iter().any(|l| l.starts_with("Sign in on this host")),
+            !say.progress_lines().iter().any(|l| l.contains("gh in on this host once")),
             "A host that was already ready has had its sign-ins: no sign-in line",
         );
         rig.same_list(

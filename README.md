@@ -868,9 +868,10 @@ no sign-in** (D181 G1 to G8, closing card #0009):
   signed in by hand at step 5.
 
 The operator's provisioning run ends by printing where it is:
-`Sign in on this host once, by hand, under a lease: see "Signing in on a new host" in the
-agentspace README.` (architect, 2026-11-21, for v0.08-T01; built by E0.08-T03-S05, so a run of
-v0.07's operator still prints the line it had). Only a run started by hand shows that line: a run
+`If the project has no GitHub token stored (agentspace-operator github-token), sign gh in on this
+host once, by hand, under a lease: see "Signing in on a new host" in the agentspace README.`
+(architect, 2026-11-21, for v0.08-T01, worded for gh alone by D181 G1; an operator from before
+v1.10 still prints the line it had). Only a run started by hand shows that line: a run
 a lease starts is detached, its output goes to a hidden console that nothing reads, and its log is
 its only record
 ([operator.md, provision](docs/operator.md#provision)).

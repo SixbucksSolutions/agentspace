@@ -158,7 +158,7 @@ fn failure_case(step: Step, kind: Kind) {
         }
         let progress = say.progress_lines();
         rig.check(
-            !progress.iter().any(|l| l.starts_with("Recorded the host") || l.starts_with("Sign in on this host")),
+            !progress.iter().any(|l| l.starts_with("Recorded the host") || l.contains("gh in on this host once")),
             "A failed run MUST NOT print that the host is recorded ready, nor the sign-in line",
         );
         rig.check(
@@ -479,7 +479,7 @@ fn a_registry_write_that_fails_at_step_8_logs_record_failed_and_leaves_the_recor
         );
         rig.check(
             !say.progress_lines().iter().any(|l| {
-                l.starts_with("Recorded the host") || l.starts_with("Sign in on this host")
+                l.starts_with("Recorded the host") || l.contains("gh in on this host once")
             }) && !say.warnings().iter().any(|w| w.contains("could not be placed")),
             "A run that stopped at step 8 MUST record nothing more and go no further",
         );

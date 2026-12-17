@@ -530,6 +530,98 @@ fn one_blank_line_ahead_of_two_lines_is_accepted_now() {
     }
 }
 
+/// Catches: the other behaviour change that reading three lines makes (operator.md, What the host
+/// does, step 2): one blank line anywhere ahead of a three-line content's third line takes that
+/// line's place among the three read, so the GITHUB_TOKEN line is never read. The push MUST fail
+/// safe: the two lines are installed, the old `github.env` is removed, and the hash printed is the
+/// two lines', never the three's, so the laptop, which expects the three's, records nothing.
+#[test]
+fn one_blank_line_ahead_of_three_lines_fails_safe() {
+    let two = lines(&[URL_LINE, BOT_LINE]);
+    let three = lines(&[URL_LINE, BOT_LINE, GH_LINE]);
+    for (name, sent) in [
+        (
+            "an LF first",
+            format!("\n{URL_LINE}\n{BOT_LINE}\n{GH_LINE}\n"),
+        ),
+        (
+            "a CR and an LF first",
+            format!("\r\n{URL_LINE}\n{BOT_LINE}\n{GH_LINE}\n"),
+        ),
+        (
+            "an LF after line 1",
+            format!("{URL_LINE}\n\n{BOT_LINE}\n{GH_LINE}\n"),
+        ),
+        (
+            "an LF after line 2",
+            format!("{URL_LINE}\n{BOT_LINE}\n\n{GH_LINE}\n"),
+        ),
+    ] {
+        let sb = Sandbox::new();
+        sb.put(BOT_ENV, OLD_BOT, 0o600);
+        sb.put(GH_ENV, OLD_GH, 0o600);
+        let ran = sb.run(sent.as_bytes());
+        assert_eq!(ran.code, Some(0), "{name}: the exit code");
+        assert_eq!(sb.read(GH_ENV), None, "{name}: github.env is removed");
+        assert_eq!(sb.read(BOT_ENV), Some(two.clone()), "{name}: bot.env");
+        assert_eq!(sb.mode(BOT_ENV), Some(0o600), "{name}: bot.env's mode");
+        assert_eq!(ran.stdout, hash_line(&two), "{name}: the two lines' hash");
+        assert_ne!(
+            ran.stdout,
+            hash_line(&three),
+            "{name}: the hash the laptop expects for three lines"
+        );
+        assert_clean(name, &sb, &ran);
+    }
+}
+
+/// Catches: a last line with no LF after it accepted (operator.md, What the host does, step 4: it
+/// is not known to be whole), whether it is the third line, which the token push would install as a
+/// cut token, or the second, which would leave one line.
+#[test]
+fn a_last_line_with_no_lf_is_refused() {
+    let mut partial_third = lines(&[URL_LINE, BOT_LINE]);
+    partial_third.extend_from_slice(GH_LINE.as_bytes());
+    assert_refused("two whole lines and a partial third", &partial_third);
+    let mut cut_third = lines(&[URL_LINE, BOT_LINE]);
+    cut_third.extend_from_slice(&GH_LINE.as_bytes()[..GH_LINE.len() - 5]);
+    assert_refused("two whole lines and a cut third", &cut_third);
+    let mut partial_second = lines(&[URL_LINE]);
+    partial_second.extend_from_slice(BOT_LINE.as_bytes());
+    assert_refused("a partial second line", &partial_second);
+}
+
+/// Catches: the partial-line refusal catching the laptop's own content. The laptop's content ends
+/// every line in LF, the last included (operator.md, What the laptop reads, "The content"), and
+/// both its forms, two lines and three, install with their own hash.
+#[test]
+fn todays_laptop_content_every_line_lf_ended_installs() {
+    for parts in [
+        &[URL_LINE, BOT_LINE][..],
+        &[URL_LINE, BOT_LINE, GH_LINE][..],
+    ] {
+        let case = format!("{} lines", parts.len());
+        let sb = Sandbox::new();
+        sb.put(BOT_ENV, OLD_BOT, 0o600);
+        let content = lines(parts);
+        let ran = sb.run(&content);
+        assert_eq!(ran.code, Some(0), "{case}: the exit code");
+        assert_eq!(
+            sb.read(BOT_ENV),
+            Some(lines(&[URL_LINE, BOT_LINE])),
+            "{case}: bot.env"
+        );
+        let github = (parts.len() == 3).then(|| lines(&[GH_LINE]));
+        assert_eq!(sb.read(GH_ENV), github, "{case}: github.env");
+        assert_eq!(
+            ran.stdout,
+            hash_line(&content),
+            "{case}: the content's hash"
+        );
+        assert_clean(&case, &sb, &ran);
+    }
+}
+
 /// Catches: one line accepted, or a lone GITHUB_TOKEN line taken for a credential.
 #[test]
 fn one_line_and_no_lines_are_refused() {

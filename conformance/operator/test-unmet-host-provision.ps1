@@ -55,7 +55,7 @@ $sec = 'operator.md#provision'
 $hr = 'operator.md#the-host-registry-as-the-operator-uses-it'
 $stack = 'agentspace-host-agentspace'
 $alias = 'agentspace-host.agentspace'
-$signInLine = 'Sign in on this host once, by hand, under a lease: see "Signing in on a new host" in the agentspace README.'
+$signInLine = 'If the project has no GitHub token stored (agentspace-operator github-token), sign gh in on this host once, by hand, under a lease: see "Signing in on a new host" in the agentspace README.'
 $startSteps = 'run begun,deploy done,start done,sync done,bootstrap done,resync done,record done,place done placed=0,run done'
 
 # The record of the project at the registry snapshot of call $N.
@@ -273,7 +273,7 @@ Invoke-HpInHome -Name "${sec}: -Quiet" -Body {
   $log = Read-HpLog $h 'agentspace'
   $p = New-HpProblems
   Add-HpRunProblems $p $r 0
-  if ($r.Stderr -match 'Provisioning the host|Recorded the host|Sign in on this host|Deploying stack|Bootstrapped:|Ready:') { $p.Add('-Quiet left a progress message on stderr') }
+  if ($r.Stderr -match 'Provisioning the host|Recorded the host|gh in on this host once|Deploying stack|Bootstrapped:|Ready:') { $p.Add('-Quiet left a progress message on stderr') }
   if ($r.Stdout -cne "deploy-out`nbootstrap-out`n") { $p.Add('-Quiet changed what the steps pass through to stdout') }
   if ((Get-HpLogShape $log) -cne $startSteps) { $p.Add('-Quiet changed the log''s lines') }
   Write-HpProblems "${sec}: -Quiet quiets every step, the sign-in line included, and changes neither the log nor what the programs pass through (Stdout, Stderr, Its log)" $p
@@ -339,7 +339,7 @@ foreach ($case in @(
     $deploy = Find-Call $calls 'aws cloudformation deploy'
     if ($deploy -and ($deploy['a'] -contains '--parameter-overrides')) { $p.Add('The deploy of a stack that exists passes parameter overrides: every parameter keeps its previous value') }
     if ((Get-HpLogShape $log) -cne $startSteps) { $p.Add("The log's lines are not: $startSteps") }
-    if ($lines | Where-Object { $_ -like 'Sign in on this host*' }) { $p.Add('The sign-in line was printed for a host that was already ready') }
+    if ($lines | Where-Object { $_ -like '*gh in on this host once*' }) { $p.Add('The sign-in line was printed for a host that was already ready') }
     Write-HpProblems "${sec}: a ready record only has last_attempt_at written at the start, is ready at every call, keeps ready and has the instance ID written ($($c.N)); the deploy of an existing stack takes no parameter and reads no key or file; no sign-in line (steps 3, 4, 8 and 10; P3, P13)" $p
   }
 }

@@ -512,7 +512,7 @@ function Test-SzPlace($C) {
       $dc = @($calls | Where-Object { (Get-HpCallName $_) -eq 'aws cloudformation deploy' }) | Select-Object -First 1
       if ($dc) { $rd = Get-HpRecordFromText (Get-HpSnapshotText $s $dc['n']) 'agentspace'; if ($null -eq $rd -or $rd.ContainsKey('instance_type')) { $p.Add('The record held a type while the stack''s type was changing') } }
       $lastLine = if ($lines.Count -gt 0) { $lines[-1] } else { '' }
-      if ($lastLine -like 'Sign in on this host*') { $p.Add('The sign-in line was printed for a host that was already ready') }
+      if ($lastLine -like '*gh in on this host once*') { $p.Add('The sign-in line was printed for a host that was already ready') }
       Write-HpProblems "resize: a resize on a ready host runs every step (deploy, start, sync, bootstrap, resync, record, place), its record ready at every call, with no type while the stack's changes" $p
     }
   }

@@ -1926,9 +1926,10 @@ Each of these messages is confirmed by the architect, 2026-11-20, for v0.07-T01.
   hand](#what-the-guard-can-race)). `status` never starts a host and changes nothing on it, and its
   report shows whether the host is running. The sign-in procedure (D52), [README, Signing in on a
   new host](../README.md#signing-in-on-a-new-host), and the line `provision` ends with
-  ([provision](#provision), step 10), `Sign in on this host once, by hand, under a lease: see
+  ([provision](#provision), step 10), `If the project has no GitHub token stored
+  (agentspace-operator github-token), sign gh in on this host once, by hand, under a lease: see
   "Signing in on a new host" in the agentspace README.`, say the same (P20, architect, 2026-11-21,
-  for v0.08-T01).
+  for v0.08-T01; worded for gh alone by D181 G1).
 - **The operator's key is a private key**: it MUST NOT be printed, logged or put in any message, and
   no program gets more of it than its path.
 
@@ -2232,7 +2233,7 @@ state folder, with times set relative to the real clock, and never reads Terry's
 | `status -All`'s `Guard` line, its padding and its time in the laptop's zone, read by the case from the same system: from the launch time, from a released lease's `released_at` and from an expired lease's `expires_at`, each when it is the later; an `unsatisfiable` lease adding no end; a past-due host showing the report's minute (the case accepts that minute or the next); no `Guard` line for a host a live lease explains, for a `stopped`, `stopping` or `pending` host, or for `Instance  none recorded` | Conformance case, E0.08-T04-S01, with launch and lease times relative to the run's time so the stop time falls inside the grace |
 | `status -All` over a missing lease state file, one that is not valid, one holding two records with one `id`, a folder at its path, and one that cannot be opened: each with every host's five lines and no `Leases` or `Guard` line, the lease state file's message once, on the stream the host lines go to, after the last host and before any closing count (`the file does not exist` for the missing one, architect, 2026-11-21, for v0.08-T01, pin P24), the exit code the one the host lines alone give, 0 when every host's part passed and 1 when one failed, and the same AWS calls (P18, architect, 2026-11-21, for v0.08-T01; architect, 2026-11-21, for v0.08-T01, pin P25); `AGENTSPACE_STATE_DIR` moving it; a running unexplained host with no `LaunchTime` failing its part alone; the same AWS calls as before v0.08; the file's bytes unchanged; a run finishing while the case holds the lease state lock; the lines, the lease state file's message among them, printed whatever `-Quiet` says; #0034's message ending it with the lease state file's line unprinted | Conformance case, E0.08-T04-S01 |
 | `status` and `status -Host` printing the five lines alone, with a lease state file that is not valid in the home; `status -All`'s `Leases` and `Guard` lines shown by `conformance/operator/test-unmet-status-leases.ps1`; `test-unmet-host-commands-all.ps1`'s `status -All` reports, in homes with no lease state file, gaining that file's one line instead, as E0.08-T03-S02 (#125) left them (row corrected by the architect, 2026-11-22, for v0.08-T04) | Conformance case, E0.08-T04-S01 |
-| `provision`'s step 10 line, `Sign in on this host once, by hand, under a lease: see "Signing in on a new host" in the agentspace README.`, byte for byte, as the run's last line for a host that was not `ready`, and never for the original host or a `ready` host (P20, architect, 2026-11-21, for v0.08-T01) | Crate test of `agentspace-sync`, E0.08-T03-S05 (#0181), which builds the line and changes the crate's tests that assert v0.07's; conformance case: `conformance/operator/test-unmet-host-provision.ps1`'s expected line, changed by E0.08-T03-S05 itself (#123) so main's suite stayed green at its merge (architect, 2026-11-22, for v0.08-T03), not by E0.08-T04-S01 as first planned |
+| `provision`'s step 10 line, `If the project has no GitHub token stored (agentspace-operator github-token), sign gh in on this host once, by hand, under a lease: see "Signing in on a new host" in the agentspace README.`, byte for byte, as the run's last line for a host that was not `ready`, and never for the original host or a `ready` host (P20, architect, 2026-11-21, for v0.08-T01) | Crate test of `agentspace-sync`, E0.08-T03-S05 (#0181), which builds the line and changes the crate's tests that assert v0.07's; conformance case: `conformance/operator/test-unmet-host-provision.ps1`'s expected line, changed by E0.08-T03-S05 itself (#123) so main's suite stayed green at its merge (architect, 2026-11-22, for v0.08-T03), not by E0.08-T04-S01 as first planned |
 | The 12-hour form at every hour: `12:05am` after midnight, `11:59am`, `12:00pm`, `1:07pm`, the minute rounded up, and a date on each side of a daylight saving change | Crate test, E0.08-T03-S02, over the formatting function with fixed times and zones, since a case cannot choose the hour of its run |
 | `guard.lock` held by the case: exit 0, nothing on stdout or stderr, no line in `guard.log`, no call the stand-in records; `guard.lock` that cannot be taken (a folder at its path): exit 1, its message, its `failed step=lock` line, no AWS call | Conformance case, E0.08-T04-S01 |
 | The host registry missing (the original host alone; from v1.0-T04 no hosts, no AWS call and exit 0, D128) or not valid (`failed step=hosts`); `AGENTSPACE_STATE_DIR` moving the lease state file and not `hosts.json`, `guard.lock` or `guard.log` | Conformance case, E0.08-T04-S01 |
@@ -3911,7 +3912,7 @@ failure logged in `provision.log` and the leases `pending` for the next run. The
 10. **Prints where the sign-in procedure is** (D52), as the run's last line, **only for a host
     that was not `ready` when the run began**, since a host that was
     already `ready` has had its sign-ins (the condition is confirmed by the architect, 2026-11-20, for v0.07-T01):
-    `Sign in on this host once, by hand, under a lease: see "Signing in on a new host" in the agentspace README.`
+    `If the project has no GitHub token stored (agentspace-operator github-token), sign gh in on this host once, by hand, under a lease: see "Signing in on a new host" in the agentspace README.`
     **The line is exactly that, byte for byte** (architect, 2026-11-21, for v0.08-T01, pin P20). It
     replaces v0.07's line, which sent a person to `agentspace-operator status -Host <project>`
     first for a one-hour certificate: from v0.08 a host runs only while its project holds a live
@@ -3919,9 +3920,12 @@ failure logged in `provision.log` and the leases `pending` for the next run. The
     confirmed by the architect, 2026-11-20, for v0.07-T01. E0.08-T03-S05 (#0181) builds the new
     line in `agentspace-sync`. It logs `run done`, releases `provision.lock`, and exits 0.
     **For a `windows/amd64` host the line names the README's Windows procedure, and is exactly**
-    `Sign in on this host once, by hand, under a lease: see "Signing in on a new Windows host" in the agentspace README.`
+    `Sign gh in on this host once, by hand, under a lease: see "Signing in on a new Windows host" in the agentspace README.`
     (architect, 2026-11-26, for v0.12-T02, pin P14, worded for v0.12-T03). Both Linux platforms keep
-    the line above, byte for byte.
+    the line above, byte for byte. **From v1.10 both lines name gh alone** (D181 G1, worded by the
+    architect for #0491): Claude Code and Codex need no sign-in on a host, a Linux host needs gh's
+    only when its project has no GitHub token stored on the laptop, and a Windows host keeps its hand
+    sign-in of gh (D181 G9).
 
 **A host is `ready` for leases before the sign-ins** (D52): `ready` means a connection is expected
 to succeed (lease-api.md, States), not that an agent can work there yet.
@@ -6875,7 +6879,8 @@ takes two**, and reads, writes and hashes no GitHub token. Each step below says 
      content with one empty line ahead of or between its lines is accepted, and a three-line
      content with one empty line ahead of its third line loses that line, which is never read. The
      host then installs the two lines, removes `github.env` (step 5) and prints their hash, which
-     the laptop does not confirm for three lines.
+     the laptop does not confirm for three lines, so it records nothing and pushes again at the
+     next connection. Such a push fails safe: it leaves no GitHub token on the host.
 
    The laptop MUST send nothing ahead of the lines but, at most, a BOM.
 3. **Write the result to a new temporary file, with a name no other run uses, in the credential
@@ -6888,7 +6893,9 @@ takes two**, and reads, writes and hashes no GitHub token. Each step below says 
    least one character, and a third line, when there is one, starting `GITHUB_TOKEN=` and followed
    by at least one character. A Linux host checks the count and that each prefix is present among
    the first two lines, not their order, and refuses any other third line and a last line with no
-   LF after it, which is not known to be whole.
+   LF after it, which is not known to be whole, whether it is the second line or the third. The
+   content the laptop sends ends every line in LF, the last included ([What the laptop
+   reads](#what-the-laptop-reads), "The content"), so this refusal never meets it.
 5. **Rename a temporary file holding the first two lines over the credential file**, in one atomic
    step. The credential file is `~/.config/localswim/bot.env` on a Linux host, and holds the two
    `LOCALSWIM_` lines alone. **On a Linux host, the GitHub token is put in place, or removed,
@@ -7087,6 +7094,16 @@ and runs its `install.sh` as root from that folder. The install:
   connection (<state>)`. **Its failure MUST NOT fail the install** (P4): one `install.sh: warning:
   proof of life is not as pinned: ...` line on stderr and in the warnings file, the exit status
   unchanged.
+- **Then installs the gh and git wrappers** (D181 G6; #0491): `/usr/local/bin/gh` and
+  `/usr/local/bin/git`, each root-owned, mode 0755, which use the project's GitHub token when the
+  host has one ([A Linux host's files](#a-linux-hosts-files) says what each does). **Each is
+  written only when the file there differs from the staged one or its mode is not 755**, to
+  `<path>.agentspace-new` beside it, then renamed over the old, so no reader ever runs half a
+  wrapper. It prints `Installed: gh and git use the project's GitHub token when the host has one
+  (installed)`, or `(already there)` in place of `(installed)` when it wrote neither. **Its failure
+  MUST NOT fail the install** (P4): the step stops at its first failure, leaves no
+  `.agentspace-new` file, and prints one `install.sh: warning: the gh and git wrappers are not as
+  pinned: ...` line on stderr and in the warnings file, the exit status unchanged.
 - **Puts the login user's tool folders on every session's `PATH`** (D61's change, #0166; P5,
   architect, 2026-11-21, for v0.08-T01), in `/etc/environment`, which PAM reads at the start of
   every ssh session, a non-login, non-interactive one included, and reads without expanding

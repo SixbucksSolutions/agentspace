@@ -164,7 +164,7 @@ pub fn state_is(record: &str, state: &str) -> bool {
 /// provision, step 10; pin P20, E0.08-T03-S05). From v0.08 a host runs only while its project holds
 /// a live lease, so the line sends a person to take a lease first, never to `status -Host`.
 pub fn sign_in_line(_project: &str) -> String {
-    "Sign in on this host once, by hand, under a lease: see \"Signing in on a new host\" in the agentspace README."
+    "If the project has no GitHub token stored (agentspace-operator github-token), sign gh in on this host once, by hand, under a lease: see \"Signing in on a new host\" in the agentspace README."
         .to_string()
 }
 
