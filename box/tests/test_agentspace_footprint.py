@@ -6,9 +6,9 @@ The suite drives the script as a subprocess and MUST NOT import it. The path com
 environment variable AGENTSPACE_FOOTPRINT, defaulting to ../system/agentspace-footprint relative
 to this file. Standard library only, so it runs on the laptop and on the box alike.
 
-Every expected figure is worked by hand from a small fixture in fixtures/, and the hand
-calculation sits in a comment beside it. Nearest rank: value[ceil(p * N) - 1] over the sorted
-values. Intervals are 2 s unless a fixture says otherwise.
+Every expected figure is worked by hand from a small fixture in fixtures/ (or a record the case builds
+and writes to a temporary folder), and the hand calculation sits in a comment beside it. Nearest rank:
+value[ceil(p * N) - 1] over the sorted values. Intervals are 2 s unless a fixture says otherwise.
 """
 import json
 import os
@@ -49,9 +49,19 @@ def markdown(name, *extra):
     return p.stdout
 
 
+NO_SWAP_NOTE = "No swap figures: no sample read here holds the host's swap."
+
+
+def note_lines(md):
+    """The Markdown's note lines, each without its bullet."""
+    return [l.strip()[2:] if l.strip().startswith("- ") else l.strip()
+            for l in sections(md)["notes"].splitlines() if l.strip()]
+
+
 class Base(unittest.TestCase):
     def stat(self, d, peak, p95, p50, msg=""):
         """Check a {peak, p95, p50} object; None means all three are null."""
+        self.assertIsInstance(d, dict, msg)
         self.assertEqual(sorted(d.keys()), ["p50", "p95", "peak"], msg)
         for key, want in (("peak", peak), ("p95", p95), ("p50", p50)):
             if want is None:
@@ -158,7 +168,8 @@ class TwoSessions(Base):
         self.assertRegex(md, r"Interval: 2 seconds")
         pos = [md.index(h) for h in ("## Host", "## Sessions", "## Concurrency", "## Notes")]
         self.assertEqual(pos, sorted(pos))
-        self.assertEqual(sections(md)["notes"].strip(), "None.")
+        # No sampler 3 swap members in the record: the one note says so (D177, M7).
+        self.assertEqual(note_lines(md), [NO_SWAP_NOTE])
 
 
 class Lifecycle(Base):
@@ -293,9 +304,11 @@ class Anomalies(Base):
     def test_gap_markdown_note(self):
         notes = sections(markdown("gap"))["notes"]
         # The count is asserted exactly from --json in test_gap (gaps = 2); here the same count must be
-        # on the one note line that names gaps, as a whole word, and no other note appears.
-        lines = [l for l in notes.splitlines() if l.strip()]
+        # on the one note line that names gaps, as a whole word, beside the swap note every record
+        # without swap members gets, and no other note appears.
+        lines = [l for l in notes.splitlines() if l.strip() and NO_SWAP_NOTE not in l]
         self.assertEqual(len(lines), 1, lines)
+        self.assertIn(NO_SWAP_NOTE, notes)
         self.assertRegex(lines[0], r"(?i)\b2\b.*\bgaps?\b|\bgaps?\b.*\b2\b")
         self.assertNotIn("No end line", notes)
         self.assertNotRegex(notes, r"(?i)skipped|clamp")
@@ -367,7 +380,7 @@ class Anomalies(Base):
         j = summarize("unknown-key")
         self.notes(j)
         self.assertEqual(j, self.clean)
-        self.assertEqual(sections(markdown("unknown-key"))["notes"].strip(), "None.")
+        self.assertEqual(note_lines(markdown("unknown-key")), [NO_SWAP_NOTE])
 
     def test_missing_end_line(self):
         p = run(fx("noend"), "--json")
@@ -393,7 +406,7 @@ class Anomalies(Base):
         self.assertRegex(notes, r"Skipped 1 malformed line")
 
     def test_notes_lines_start_with_a_capital(self):
-        for name in ("gap", "negative", "malformed", "noend", "noend-truncated"):
+        for name in ("gap", "negative", "malformed", "noend", "noend-truncated", "ended"):
             lines = [l for l in sections(markdown(name))["notes"].splitlines() if l.strip()]
             self.assertTrue(lines, name)
             for l in lines:
@@ -582,6 +595,11 @@ class JsonMatchesMarkdown(Base):
         sec = sections(md)
         h = j["host"]
         want = [h["cpu_cores"][k] for k in ("peak", "p95", "p50")] + [h["mem_used_gib"][k] for k in ("peak", "p95", "p50")]
+        self.assertIn("swap_used_gib", h)
+        self.assertIn("swap_total_gib", h)
+        want += [h["swap_used_gib"][k] for k in ("peak", "p95", "p50") if h["swap_used_gib"][k] is not None]
+        if h["swap_total_gib"] is not None:
+            want.append(h["swap_total_gib"])
         self.assertTrue(has_all(all_numeric(sec["host"]), want), (name, "host", want, all_numeric(sec["host"])))
         for s in j["sessions"]:
             self.assertIn(s["label"], md)
@@ -606,6 +624,12 @@ class JsonMatchesMarkdown(Base):
 
     def test_rounding(self):
         self.check("rounding")
+
+    def test_swap(self):
+        self.check("swap")
+
+    def test_ended(self):
+        self.check("ended")
 
     def test_json_parses_and_is_one_object(self):
         p = run(fx("clean"), "--json")
@@ -779,7 +803,10 @@ class MarkdownColumns(Base):
         # cpu: peak 2.0, p95 1.9, p50 1.0; memory GiB: peak 10.5, p95 10.0, p50 5.5
         self.check(rows[0], [
             (r"cpu.*peak", 2.0), (r"cpu.*p95", 1.9), (r"cpu.*p50", 1.0),
-            (r"(mem|gib).*peak", 10.5), (r"(mem|gib).*p95", 10.0), (r"(mem|gib).*p50", 5.5)])
+            (r"^memory.*peak", 10.5), (r"^memory.*p95", 10.0), (r"^memory.*p50", 5.5)])
+        # The record holds no swap: its four swap cells are dashes.
+        for column in ("Swap GiB peak", "Swap GiB p95", "Swap GiB p50", "Swap total GiB"):
+            self.assertEqual(rows[0][column], "-", column)
 
     def test_session_columns(self):
         rows = [r for r in table_dicts(self.sec["sessions"]) if "projA 12345-67" in " ".join(r.values())]
@@ -924,24 +951,28 @@ class BackCompat(Base):
 
     The expected outputs, fixtures/footprint-clean.expected.json and .md, were generated by
     agentspace-footprint at base commit 20025b4 over fixtures/footprint-clean.jsonl, and MUST NOT be
-    regenerated with a later tool. fixtures/footprint-sampler2.jsonl is the same record as the clean
-    one with every member of agentspace-sample 2 added: the start line's test_seams, each host line's
+    regenerated with a later tool. They hold none of E1.09-T02-S01's members (the swap figures,
+    ended_samples and the swap note), so each case takes exactly those out of the output, asserting their
+    values as it does, before it compares. fixtures/footprint-sampler2.jsonl is the same record as the
+    clean one with every member of agentspace-sample 2 added: the start line's test_seams, each host line's
     disk_free_bytes (null in the third), each session line's tools.departed_cpu_s and
     tools.orphan_procs, and an end line of reason disk-floor with free_bytes and floor_bytes.
     """
 
     def test_record_from_before_this_story_reads_unchanged_in_json(self):
         # Plant: F-STRICT (the tool requires a member the first format never wrote).
+        # Plant: F-JSONINDENT (the JSON printed with an indent of 4).
+        # Plant: F-JSONNEWLINE (the JSON printed with no final newline).
         p = run(fx("clean"), "--json")
         self.assertEqual(p.returncode, 0, p.stderr)
-        self.assertEqual(p.stdout, read_fixture("footprint-clean.expected.json"))
+        self.assertEqual(without_story_members_json(p.stdout), read_fixture("footprint-clean.expected.json"))
 
     def test_record_from_before_this_story_reads_unchanged_in_markdown(self):
         # Plant: F-STRICT (as above).
         # Plant: F-NOTEALWAYS (the early-end note printed for every end reason).
         p = run(fx("clean"))
         self.assertEqual(p.returncode, 0, p.stderr)
-        self.assertEqual(p.stdout, read_fixture("footprint-clean.expected.md"))
+        self.assertEqual(without_story_members_md(p.stdout), read_fixture("footprint-clean.expected.md"))
 
     def test_new_members_change_no_figure(self):
         # Plant: F-NEWSTRICT (a host line whose disk_free_bytes is null is refused).
@@ -955,7 +986,7 @@ class BackCompat(Base):
         clean = read_fixture("footprint-clean.expected.md")
         self.assertTrue(clean.endswith("## Notes\n\nNone.\n"))
         want = clean[:-len("None.\n")] + "- The sampler ended early (disk-floor): its record stops at 3:00am.\n"
-        self.assertEqual(markdown("sampler2"), want)
+        self.assertEqual(without_story_members_md(markdown("sampler2")), want)
 
 
 class WriteFailedRecord(Base):
@@ -1005,7 +1036,719 @@ class WriteFailedRecord(Base):
         lines = sorted(l.strip()[2:] for l in notes.splitlines() if l.strip())
         self.assertEqual(lines, sorted([
             "Skipped 1 malformed line.",
+            NO_SWAP_NOTE,
             "The sampler ended early (write-failed): its record stops at 3:00am."]))
+
+
+# ---- E1.09-T02-S01 (#0483): swap and an ended session's lines (D177, M7)
+
+def tm(seq):
+    """Seq s of a built record is at 12:00:00 + 2 (s - 1) seconds, in -08:00: every interval is 2 s."""
+    sec = 2 * (seq - 1)
+    return "2026-12-17T12:%02d:%02d.000-08:00" % (sec // 60, sec % 60)
+
+
+def b_start():
+    return {"kind": "start", "t": tm(1), "run": "built", "interval_s": 2, "cpus": 2,
+            "sampler": "agentspace-sample 3"}
+
+
+def b_host(seq, swap=None, **members):
+    """A host line: 2 CPUs, 1 GiB of memory, and swap as (total_kib, used_kib) when given."""
+    obj = {"kind": "host", "t": tm(seq), "seq": seq, "cpu_busy_s": 100.0 + 2 * seq,
+           "cpu_total_s": 1000.0 + 4 * seq, "mem_used_kib": 1048576, "sampler_cpu_s": 0.1 * seq}
+    if swap is not None:
+        obj["swap_total_kib"], obj["swap_used_kib"] = swap
+    obj.update(members)
+    return obj
+
+
+def b_session(seq, sid, self_cpu, tools_cpu, self_pss_kib=1024, tools_pss_kib=2048, procs=1, **members):
+    """A session line in /work/built: 1 MiB of self PSS and 2 MiB of tools PSS unless given."""
+    obj = {"kind": "session", "t": tm(seq), "seq": seq, "session": sid, "cwd": "/work/built"}
+    obj.update(members)
+    obj["self"] = {"cpu_s": self_cpu, "pss_kib": self_pss_kib}
+    obj["tools"] = {"cpu_s": tools_cpu, "pss_kib": tools_pss_kib, "procs": procs}
+    return obj
+
+
+def built(lines, *extra):
+    """Write a record, ended by a stop-file end line, to a temporary folder and return (the --json object,
+    the Markdown)."""
+    lines = lines + [{"kind": "end", "t": lines[-1]["t"], "reason": "stop-file"}]
+    with tempfile.TemporaryDirectory() as d:
+        path = os.path.join(d, "built.jsonl")
+        with open(path, "w") as f:
+            for obj in lines:
+                f.write(json.dumps(obj) + "\n")
+        as_json, as_md = run(path, "--json", *extra), run(path, *extra)
+    for p in (as_json, as_md):
+        assert p.returncode == 0, "exit %d, stderr %r" % (p.returncode, p.stderr)
+    return json.loads(as_json.stdout), as_md.stdout
+
+
+def built_once(lines, *extra):
+    """Write a record, ended by a stop-file end line, and run the program once: return its result, which the
+    case checks itself. A record with NaN or Infinity in it is written as Python's json writes them."""
+    lines = lines + [{"kind": "end", "t": lines[-1]["t"], "reason": "stop-file"}]
+    with tempfile.TemporaryDirectory() as d:
+        path = os.path.join(d, "built.jsonl")
+        with open(path, "w") as f:
+            for obj in lines:
+                f.write(json.dumps(obj) + "\n")
+        return run(path, *extra)
+
+
+def key_paths(value, prefix=""):
+    """Every key path of a JSON value, a list's items merged under [], so two records compare by shape."""
+    paths = set()
+    if isinstance(value, dict):
+        for key, item in value.items():
+            paths.add(prefix + "." + key)
+            paths |= key_paths(item, prefix + "." + key)
+    elif isinstance(value, list):
+        for item in value:
+            paths |= key_paths(item, prefix + "[]")
+    return paths
+
+
+SWAP_COLUMNS = ("Swap GiB peak", "Swap GiB p95", "Swap GiB p50", "Swap total GiB")
+SESSION_KEYS = ["label", "session", "cwd", "first_seen", "last_seen", "samples", "ended_samples", "self", "tools"]
+
+
+class Swap(Base):
+    """footprint-swap: 20 samples 2 s apart, 2 CPUs, one live session, and the host's swap in every sample.
+
+    Swap used is 65536 KiB (1/16 GiB) times k, k a permutation of 1..20 (7 12 3 20 15 9 1 18 5 11 14 2 19 8
+    16 4 13 6 17 10), so the sorted values are 0.0625 .. 1.25 GiB. The total is 2 GiB in samples 1 to 6, 4 GiB
+    in 7 to 12 and 3 GiB in 13 to 20, so the first is 2, the last is 3 and the largest is 4.
+    """
+
+    @classmethod
+    def setUpClass(cls):
+        cls.j = summarize("swap")
+        cls.md = markdown("swap")
+
+    def test_peak_p95_and_p50(self):
+        # Plant: F-SWAPPEAK (the peak is taken as the p95).
+        # Plant: F-SWAPUNIT (swap KiB divided by a million, not by 1048576).
+        # N = 20: peak is the 20th = 20 / 16 = 1.25, p95 the 19th (ceil(19) = 19) = 19 / 16 = 1.1875, p50 the
+        # 10th = 10 / 16 = 0.625
+        self.stat(self.j["host"].get("swap_used_gib"), 1.25, 1.1875, 0.625, "swap used")
+
+    def test_the_total_is_the_largest(self):
+        # Plant: F-SWAPTOTALLAST (the last sample's total, 3 GiB).
+        # Plant: F-SWAPTOTALFIRST (the first sample's total, 2 GiB).
+        # 2097152 KiB = 2 GiB, 4194304 KiB = 4 GiB, 3145728 KiB = 3 GiB: the largest is 4
+        self.assertEqual(self.j["host"].get("swap_total_gib", "absent"), 4.0)
+
+    def test_host_keys_and_their_order(self):
+        # Plant: F-KEYORDERHOST (the swap members placed before mem_used_gib).
+        self.assertEqual(list(self.j["host"]),
+                         ["cpu_cores", "mem_used_gib", "swap_used_gib", "swap_total_gib"])
+
+    def test_markdown_columns_by_header(self):
+        # Plant: F-SWAPCOLUMNS (the p95 and p50 columns swapped).
+        # 1.25, 1.1875 and 0.625 print as 1.25, 1.19 (1.1875 is above the tie 1.185) and 0.63 (0.625 is a tie,
+        # and a tie rounds up); the total as 4.00
+        row = table_dicts(sections(self.md)["host"])[0]
+        self.assertEqual(list(row)[-4:], list(SWAP_COLUMNS))
+        self.assertEqual([row[c] for c in SWAP_COLUMNS], ["1.25", "1.19", "0.63", "4.00"])
+
+    def test_every_sample_holds_swap_so_no_swap_note(self):
+        # Plant: F-NOTESWAPALWAYS (the no-swap note printed whenever there are samples).
+        self.assertEqual(note_lines(self.md), ["None."])
+        self.assertEqual(self.j["run"]["samples"], 20)
+
+
+class NoSwap(Base):
+    """A record whose host lines hold no swap members (a sampler 1 or 2 record): footprint-clean."""
+
+    def test_nulls_in_the_json(self):
+        # Plant: F-SWAPNULLZERO (no swap gives 0, not null).
+        j = summarize("clean")
+        self.stat(j["host"].get("swap_used_gib"), None, None, None, "swap used")
+        self.assertIsNone(j["host"].get("swap_total_gib", "absent"))
+
+    def test_dashes_and_one_note_in_the_markdown(self):
+        # Plant: F-NOTENOSWAP (the no-swap note dropped).
+        md = markdown("clean")
+        row = table_dicts(sections(md)["host"])[0]
+        self.assertEqual([row[c] for c in SWAP_COLUMNS], ["-", "-", "-", "-"])
+        self.assertEqual(note_lines(md), [NO_SWAP_NOTE])
+        self.assertEqual(note_lines(markdown("sampler2"))[:1], [NO_SWAP_NOTE])
+
+
+class ZeroSwap(Base):
+    """A host with no swap writes 0 and 0 (D177, M4): that is a figure, not a missing one."""
+
+    @classmethod
+    def setUpClass(cls):
+        cls.j, cls.md = built([b_start()] + [b_host(i, swap=(0, 0)) for i in (1, 2, 3)])
+
+    def test_zeros_in_the_json(self):
+        # Plant: F-SWAPZERONULL (a total of 0 is taken as no swap).
+        self.stat(self.j["host"].get("swap_used_gib"), 0.0, 0.0, 0.0, "swap used")
+        self.assertEqual(self.j["host"].get("swap_total_gib", "absent"), 0.0)
+
+    def test_zero_cells_and_no_note(self):
+        # Plant: F-SWAPZERONULL (as above).
+        # Plant: F-NOTESWAPALWAYS (as above).
+        row = table_dicts(sections(self.md)["host"])[0]
+        self.assertEqual([row[c] for c in SWAP_COLUMNS], ["0.00", "0.00", "0.00", "0.00"])
+        self.assertEqual(note_lines(self.md), ["None."])
+
+
+class SomeSamplesLackSwap(Base):
+    """Swap used, in GiB, in the samples that hold it: 0.25 1.0 | 0.5 | 0.75, the total 2 GiB throughout.
+
+    Four such samples (N = 4): peak 1.0, p95 = ceil(3.8) = 4th = 1.0, p50 = ceil(2) = 2nd = 0.5. A lacking
+    sample read as 0 would make six values and a p50 of 0.25.
+    """
+
+    SWAPS = {1: (2097152, 262144), 2: (2097152, 1048576), 4: (2097152, 524288), 6: (2097152, 786432)}
+
+    def record(self, seqs, partial=()):
+        """Hosts 1..max(seqs): swap in the given seqs, only a total in the partial ones, none elsewhere."""
+        lines = [b_start()]
+        for i in range(1, max(seqs) + 1):
+            if i in self.SWAPS and i in seqs:
+                lines.append(b_host(i, swap=self.SWAPS[i]))
+            elif i in partial:
+                lines.append(b_host(i, swap_total_kib=2097152))
+            else:
+                lines.append(b_host(i))
+        return lines
+
+    def test_figures_come_from_the_samples_that_hold_swap(self):
+        # Plant: F-SWAPMISSINGZERO (a sample with no swap counts as 0 used).
+        # Six samples, 3 holds none and 5 only a total: the figures are those of 1, 2, 4 and 6.
+        j, _md = built(self.record((1, 2, 4, 6), partial=(5,)))
+        self.assertEqual(j["run"]["samples"], 6)
+        self.stat(j["host"].get("swap_used_gib"), 1.0, 1.0, 0.5, "swap used")
+        self.assertEqual(j["host"].get("swap_total_gib", "absent"), 2.0)
+
+    def test_note_with_its_count_in_the_plural(self):
+        # Plant: F-NOTESOME (the note dropped).
+        # Plant: F-NOTESOMECOUNT (the count is that of the samples that hold swap).
+        # Plant: F-NOTESOMEPLURAL (the verb is always "holds").
+        _j, md = built(self.record((1, 2, 4, 6), partial=(5,)))
+        self.assertEqual(note_lines(md), ["Left out 2 samples that hold no swap from the swap figures."])
+
+    def test_note_with_its_count_in_the_singular(self):
+        # Plant: F-NOTESOME (as above).
+        # Plant: F-NOTESOMESINGULAR (the verb is always "hold").
+        # Plant: F-NOTESOMECOUNT (as above).
+        # Five samples, 3 holds none: 1, 2, 4 and 6 are four samples that hold it.
+        lines = self.record((1, 2, 4, 6))
+        lines = [l for l in lines if l.get("seq") != 5]
+        _j, md = built(lines)
+        self.assertEqual(note_lines(md), ["Left out 1 sample that holds no swap from the swap figures."])
+
+
+class SwapMembersThatAreNotNumbers(Base):
+    """A swap member that is a string, a bool or null counts as absent: the line is kept, not malformed.
+
+    Sample 1 holds swap (1 GiB total, 0.5 GiB used). Sample 2's used is the string "262144", 3's is true,
+    4's is null, and 5's total is false.
+    """
+
+    @classmethod
+    def setUpClass(cls):
+        lines = [b_start(), b_host(1, swap=(1048576, 524288)),
+                 b_host(2, swap_total_kib=1048576, swap_used_kib="262144"),
+                 b_host(3, swap_total_kib=1048576, swap_used_kib=True),
+                 b_host(4, swap_total_kib=1048576, swap_used_kib=None),
+                 b_host(5, swap_total_kib=False, swap_used_kib=786432)]
+        cls.j, cls.md = built(lines)
+
+    def test_no_line_is_skipped(self):
+        # Plant: F-BADSWAPMALFORMED (a bad swap member makes the host line malformed).
+        self.assertEqual(self.j["run"]["samples"], 5)
+        self.notes(self.j)
+
+    def test_the_figures_are_those_of_the_one_good_sample(self):
+        # Plant: F-SWAPLOOSE (a string or a bool is read as a number).
+        self.stat(self.j["host"].get("swap_used_gib"), 0.5, 0.5, 0.5, "swap used")
+        self.assertEqual(self.j["host"].get("swap_total_gib", "absent"), 1.0)
+
+    def test_the_note_counts_them_as_lacking(self):
+        # Plant: F-SWAPLOOSE (as above).
+        self.assertEqual(note_lines(self.md), ["Left out 4 samples that hold no swap from the swap figures."])
+
+
+class SwapMembersThatAreNotFinite(Base):
+    """A swap member that is NaN or Infinity is a number that is not finite, and counts as absent.
+
+    Python's json writes and reads both. Sample 1 holds swap (1 GiB total, 0.5 GiB used). Sample 2's used is
+    NaN and sample 3's total is Infinity. The line is kept, not malformed.
+    """
+
+    LINES = [b_start(), b_host(1, swap=(1048576, 524288)),
+             b_host(2, swap_total_kib=1048576, swap_used_kib=float("nan")),
+             b_host(3, swap_total_kib=float("inf"), swap_used_kib=262144)]
+
+    def test_no_line_is_skipped(self):
+        p = built_once(self.LINES, "--json")
+        self.assertEqual(p.returncode, 0, p.stderr)
+        j = json.loads(p.stdout)
+        self.assertEqual(j["run"]["samples"], 3)
+        self.notes(j)
+
+    def test_the_figures_are_those_of_the_one_good_sample(self):
+        # Plant: F-SWAPNONFINITE (a number that is not finite is taken).
+        # Sample 1 alone: 524288 KiB used is 0.5 GiB (N = 1: peak, p95 and p50 are all 0.5) and 1048576 KiB
+        # total is 1.0 GiB. Taken, NaN would be a used figure and Infinity the total.
+        p = built_once(self.LINES, "--json")
+        self.assertEqual(p.returncode, 0, p.stderr)
+        j = json.loads(p.stdout)
+        self.stat(j["host"].get("swap_used_gib"), 0.5, 0.5, 0.5, "swap used")
+        self.assertEqual(j["host"].get("swap_total_gib", "absent"), 1.0)
+
+    def test_the_note_counts_them_as_lacking(self):
+        # Samples 2 and 3 lack swap: 3 samples, 1 that holds it.
+        p = built_once(self.LINES)
+        self.assertEqual(p.returncode, 0, "the Markdown run's exit code")
+        self.assertEqual(note_lines(p.stdout), ["Left out 2 samples that hold no swap from the swap figures."])
+
+
+class SwapMembersThatAreFloats(Base):
+    """A swap member that is a float, as 1048576.0 is, is a number and counts.
+
+    Sample 1: total 1048576.0 KiB, used 524288.0 KiB. Sample 2: total 2097152.0, used 1048576.0.
+    """
+
+    @classmethod
+    def setUpClass(cls):
+        lines = [b_start(), b_host(1, swap=(1048576.0, 524288.0)), b_host(2, swap=(2097152.0, 1048576.0))]
+        cls.j, cls.md = built(lines)
+
+    def test_the_figures(self):
+        # Plant: F-SWAPINTONLY (only integers are taken).
+        # Used is 524288 / 1048576 = 0.5 GiB and 1048576 / 1048576 = 1.0 GiB (N = 2): peak 1.0,
+        # p95 = ceil(1.9) = 2nd = 1.0, p50 = ceil(1) = 1st = 0.5. The total is the larger, 2097152 KiB = 2.0 GiB.
+        self.assertEqual(self.j["run"]["samples"], 2)
+        self.stat(self.j["host"].get("swap_used_gib"), 1.0, 1.0, 0.5, "swap used")
+        self.assertEqual(self.j["host"].get("swap_total_gib", "absent"), 2.0)
+
+    def test_the_cells_and_no_note(self):
+        # Plant: F-SWAPINTONLY (as above).
+        row = table_dicts(sections(self.md)["host"])[0]
+        self.assertEqual([row[c] for c in SWAP_COLUMNS], ["1.00", "1.00", "0.50", "2.00"])
+        self.assertEqual(note_lines(self.md), ["None."])
+
+
+class WindowWithNoSample(Base):
+    def test_no_swap_note_and_exit_zero(self):
+        # Plant: F-NOTEWINDOWEMPTY (the no-swap note printed with no sample to judge).
+        # The swap record is in -05:00 and ends at 10:00:38; this window starts the next day.
+        args = ("--from", "2026-12-18T00:00:00-05:00")
+        j = summarize("swap", *args)
+        self.assertEqual(j["run"]["samples"], 0)
+        self.stat(j["host"].get("swap_used_gib"), None, None, None, "swap used")
+        self.assertIsNone(j["host"].get("swap_total_gib", "absent"))
+        md = markdown("swap", *args)
+        self.assertEqual(note_lines(md), ["None."])
+        row = table_dicts(sections(md)["host"])[0]
+        self.assertEqual([row[c] for c in SWAP_COLUMNS], ["-", "-", "-", "-"])
+
+
+class EndedSessions(Base):
+    """footprint-ended: 10 samples 60 s apart (seq s at 3:00pm + (s - 1) minutes, -05:00), 4 CPUs, three sessions.
+
+    proj 4242-100000 (A): live in seq 1 to 6, ended lines in 7, 8 and 9, none in 10. Its self.cpu_s is
+    20 .. 25 while live and 27 on the ended lines, above the last live one as the sampler writes a later read.
+    mid 6363-300000 (C): live in 1 and 2, ended in 3 and 4, live again in 5 and 6.
+    other 5151-200000 (B): live in 3 and 4. Never ended.
+    """
+
+    @classmethod
+    def setUpClass(cls):
+        cls.j = summarize("ended")
+        cls.md = markdown("ended")
+        cls.a, cls.c, cls.b = cls.j["sessions"]
+
+    def test_sessions_in_the_order_of_their_first_line(self):
+        self.assertEqual([s["label"] for s in self.j["sessions"]],
+                         ["proj 4242-100", "mid 6363-300", "other 5151-200"])
+
+    def test_notes_keys_are_unchanged(self):
+        self.notes(self.j)
+
+    def test_session_keys_and_their_order(self):
+        # Plant: F-KEYORDERSESSION (ended_samples placed before samples).
+        for s in self.j["sessions"]:
+            self.assertEqual(list(s), SESSION_KEYS)
+
+    def test_self_cpu_from_live_lines_only(self):
+        # Plant: F-ENDEDIGNORED (an ended line is read as a live one, as before this story).
+        # Plant: F-ENDEDSELFCPU (every interval counts for the self figures, ended or not).
+        # Plant: F-SELFLIVETOENDED (a live-to-ended interval counts).
+        # A: the five live intervals are 1 s over 60 s = 1/60 cores. Counting the ended intervals too, the
+        #   25 -> 27 s one is 2/60 and the two 27 -> 27 s ones 0: 0, 0, 1/60 x 5, 2/60 (N = 8). Its p50, the
+        #   4th, is still 1/60, so only the peak and the p95 (the 8th, 2/60) change.
+        self.stat(self.a["self"]["cpu_cores"], 1 / 60, 1 / 60, 1 / 60, "A self cpu")
+
+    def test_self_cpu_after_a_session_is_found_again(self):
+        # Plant: F-ENDEDSELFCPU (as above).
+        # Plant: F-SELFENDEDTOLIVE (an ended-to-live interval counts).
+        # C is live in 1, 2, 5, 6 with self.cpu_s 30 31 | 32 32 | 40 43: only 1 -> 2 (1/60) and 5 -> 6 (3/60 =
+        #   0.05) are between two live lines that follow each other. 4 -> 5 would be 8/60, 2 -> 3 1/60.
+        #   N = 2: peak 0.05, p95 = ceil(1.9) = 2nd = 0.05, p50 = 1st = 1/60
+        self.stat(self.c["self"]["cpu_cores"], 0.05, 0.05, 1 / 60, "C self cpu")
+
+    def test_self_pss_from_live_lines_only(self):
+        # Plant: F-ENDEDSELFPSS (an ended line's 0 MiB counts).
+        # A: 10 20 .. 60 MiB on its 6 live lines, and 0 on its 3 ended ones: peak 60, p95 = ceil(5.7) = 6th = 60,
+        #   p50 = 3rd = 30 (with the ended 0s, N = 9: p50 = ceil(4.5) = 5th = 20)
+        self.stat(self.a["self"]["pss_mib"], 60.0, 60.0, 30.0, "A self pss")
+        # C: 5 6 7 8 MiB: peak 8, p95 = 4th = 8, p50 = 2nd = 6
+        self.stat(self.c["self"]["pss_mib"], 8.0, 8.0, 6.0, "C self pss")
+
+    def test_samples_are_the_live_lines(self):
+        # Plant: F-ENDEDSAMPLES (samples counts every line).
+        self.assertEqual((self.a["samples"], self.c["samples"], self.b["samples"]), (6, 4, 2))
+
+    def test_ended_samples_are_the_ended_lines(self):
+        # Plant: F-ENDEDCOUNT (ended_samples counts the live lines).
+        # Plant: F-ENDEDIGNORED (as above).
+        self.assertEqual(tuple(x.get("ended_samples", "absent") for x in (self.a, self.c, self.b)), (3, 2, 0))
+
+    def test_the_times_seen_are_those_of_live_lines(self):
+        # Plant: F-ENDEDSEEN (the times seen run to the ended lines).
+        # A is live from 3:00pm (seq 1) to 3:05pm (seq 6), ended to 3:08pm; C is live to 3:05pm (seq 6)
+        self.assertEqual((self.a["first_seen"], self.a["last_seen"]),
+                         ("2026-12-17T15:00:00.000-05:00", "2026-12-17T15:05:00.000-05:00"))
+        self.assertEqual((self.c["first_seen"], self.c["last_seen"]),
+                         ("2026-12-17T15:00:00.000-05:00", "2026-12-17T15:05:00.000-05:00"))
+        self.assertEqual(row_cell(self.md, "proj 4242-100", "Seen"), "3:00pm to 3:05pm")
+
+    def test_sessions_peak_counts_live_lines(self):
+        # Plant: F-ENDEDPEAK (an ended line counts for the sessions at once).
+        # Live per sample: 2 2 2 2 2 2 0 0 0 0 (seq 3 and 4 hold A and B live, C ended; A is ended in 7 to 9):
+        # peak 2. With ended lines counted seq 3 and 4 hold three.
+        self.assertEqual(self.j["concurrency"]["sessions_peak"], 2)
+
+    def test_tools_cpu_counts_every_line(self):
+        # Plant: F-ENDEDTOOLSCPU (an interval with an ended line at either end is left out).
+        # Plant: F-LIVETOENDED (the live-to-ended interval is left out).
+        # A tools.cpu_s 100 106 112 118 124 130 | 148 154 166, 60 s apart: 6 6 6 6 6 | 18 6 12 s, so
+        #   0.1 x 5, 0.3, 0.1, 0.2 cores (N = 8): sorted 0.1 x 6, 0.2, 0.3: peak 0.3, p95 = ceil(7.6) = 8th =
+        #   0.3, p50 = 4th = 0.1. The live-to-ended 130 -> 148 is the peak.
+        self.stat(self.a["tools"]["cpu_cores"], 0.3, 0.3, 0.1, "A tools cpu")
+        # C tools.cpu_s 200 202 | 206 208 | 210 214: 2 4 2 2 4 s over 60 s (N = 5): sorted 1/30 x 3, 1/15 x 2:
+        #   peak 1/15, p95 = 5th = 1/15, p50 = ceil(2.5) = 3rd = 1/30
+        self.stat(self.c["tools"]["cpu_cores"], 1 / 15, 1 / 15, 1 / 30, "C tools cpu")
+
+    def test_tools_pss_counts_every_line(self):
+        # Plant: F-ENDEDTOOLSPSS (the tools PSS is that of the live lines).
+        # A: 100 200 300 400 500 600 | 900 800 300 MiB (N = 9): sorted 100 200 300 300 400 500 600 800 900:
+        #   peak 900, p95 = ceil(8.55) = 9th = 900, p50 = 5th = 400 (live only: 600, 600, 300)
+        self.stat(self.a["tools"]["pss_mib"], 900.0, 900.0, 400.0, "A tools pss")
+        # C: 50 60 | 70 80 | 90 100 (N = 6): peak 100, p95 = 6th = 100, p50 = 3rd = 70
+        self.stat(self.c["tools"]["pss_mib"], 100.0, 100.0, 70.0, "C tools pss")
+
+    def test_tools_procs_peak_counts_every_line(self):
+        # Plant: F-ENDEDPROCS (the procs peak is that of the live lines).
+        # A procs 2 3 4 3 2 2 | 6 5 2: the peak 6 is on an ended line (live only: 4)
+        self.assertEqual(self.a["tools"]["procs"], {"peak": 6})
+        self.assertEqual(self.c["tools"]["procs"], {"peak": 2})
+
+    def test_concurrency_cpu_counts_every_line(self):
+        # Plant: F-ENDEDCONCPU (the concurrency's tools CPU leaves the ended lines out).
+        # Plant: F-LIVETOENDED (as above).
+        # Per sample after the first (9), the sum of the sessions' tools cores over the interval ending there:
+        #   seq 2 A 0.1 + C 1/30; 3 A 0.1 + C 1/15 (B has one line); 4 A 0.1 + C 1/30 + B 0.05;
+        #   5 A 0.1 + C 1/30; 6 A 0.1 + C 1/15; 7 A 0.3; 8 A 0.1; 9 A 0.2; 10 none, 0
+        #   = 0.1333 0.1667 0.1833 0.1333 0.1667 0.3 0.1 0.2 0: sorted 0 0.1 0.1333 0.1333 0.1667 0.1667
+        #   0.1833 0.2 0.3 (N = 9): peak 0.3, p95 = ceil(8.55) = 9th = 0.3, p50 = 5th = 1/6
+        self.stat(self.j["concurrency"]["tools_cpu_cores"], 0.3, 0.3, 1 / 6, "concurrency cpu")
+
+    def test_concurrency_pss_counts_every_line(self):
+        # Plant: F-ENDEDCONCPSS (the concurrency's tools PSS leaves the ended lines out).
+        # Per sample (10), MiB: seq 1 A 100 + C 50 = 150; 2 200 + 60 = 260; 3 300 + 70 + B 20 = 390;
+        #   4 400 + 80 + 30 = 510; 5 500 + 90 = 590; 6 600 + 100 = 700; 7 900; 8 800; 9 300; 10 0
+        #   sorted 0 150 260 300 390 510 590 700 800 900: peak 900, p95 = ceil(9.5) = 10th = 900,
+        #   p50 = 5th = 390
+        self.stat(self.j["concurrency"]["tools_pss_mib"], 900.0, 900.0, 390.0, "concurrency pss")
+
+    def test_markdown_row_of_a_session_that_ended(self):
+        row = table_dicts(sections(self.md)["sessions"])[0]
+        self.assertEqual((row["Session"], row["Samples"]), ("proj 4242-100", "6"))
+        self.assertEqual((row["Self PSS MiB peak"], row["Tools PSS MiB peak"], row["Tools procs peak"]),
+                         ("60.00", "900.00", "6"))
+
+
+class OnlyEndedLinesInTheWindow(Base):
+    """--from 3:07pm keeps seq 8, 9 and 10 of footprint-ended. A has ended lines in 8 and 9 and nothing else."""
+
+    @classmethod
+    def setUpClass(cls):
+        cls.args = ("--from", "2026-12-17T15:07:00-05:00")
+        cls.j = summarize("ended", *cls.args)
+        cls.md = markdown("ended", *cls.args)
+
+    def session(self):
+        self.assertEqual([s["label"] for s in self.j["sessions"]], ["proj 4242-100"])
+        return self.j["sessions"][0]
+
+    def test_the_session_keeps_its_row(self):
+        # Plant: F-ENDEDONLYDROP (a session with no live line in the window is dropped).
+        self.assertEqual(self.j["run"]["samples"], 3)
+        s = self.session()
+        self.assertEqual((s["samples"], s.get("ended_samples", "absent")), (0, 2))
+        self.assertIsNone(s["first_seen"])
+        self.assertIsNone(s["last_seen"])
+
+    def test_self_figures_are_null(self):
+        # Plant: F-ENDEDSELFPSS (the ended lines' 0 MiB counts).
+        # Plant: F-ENDEDSELFCPU (the interval between the two ended lines counts).
+        s = self.session()
+        self.stat(s["self"]["cpu_cores"], None, None, None, "self cpu")
+        self.stat(s["self"]["pss_mib"], None, None, None, "self pss")
+
+    def test_tools_figures_come_from_its_lines(self):
+        # Plant: F-ENDEDTOOLSCPU (as in EndedSessions).
+        # Plant: F-ENDEDTOOLSPSS (as in EndedSessions).
+        # tools.cpu_s 154 -> 166 over 60 s = 0.2 cores, one interval; tools PSS 800 and 300 MiB (N = 2): peak
+        #   800, p95 = ceil(1.9) = 2nd = 800, p50 = 1st = 300; procs 5 and 2
+        s = self.session()
+        self.stat(s["tools"]["cpu_cores"], 0.2, 0.2, 0.2, "tools cpu")
+        self.stat(s["tools"]["pss_mib"], 800.0, 800.0, 300.0, "tools pss")
+        self.assertEqual(s["tools"]["procs"], {"peak": 5})
+
+    def test_concurrency(self):
+        # Plant: F-ENDEDPEAK (an ended line counts at once).
+        # No session is live in any kept sample. CPU after the first sample: seq 9 A 0.2, seq 10 none = 0
+        #   (N = 2): peak 0.2, p95 = 2nd = 0.2, p50 = 1st = 0. PSS 800 300 0: peak 800, p95 = 3rd = 800, p50 = 300
+        c = self.j["concurrency"]
+        self.assertEqual(c["sessions_peak"], 0)
+        self.stat(c["tools_cpu_cores"], 0.2, 0.2, 0.0, "concurrency cpu")
+        self.stat(c["tools_pss_mib"], 800.0, 800.0, 300.0, "concurrency pss")
+
+    def test_seen_is_a_dash_in_the_markdown(self):
+        # Plant: F-SEENDASH (the Seen cell shows the time of the ended lines).
+        self.assertEqual(row_cell(self.md, "proj 4242-100", "Seen"), "-")
+        self.assertEqual(row_cell(self.md, "proj 4242-100", "Samples"), "0")
+
+
+class EndedLinesFirstInTheWindow(Base):
+    """--from 3:02pm keeps seq 3 to 10 of footprint-ended. mid 6363-300 (C) has its first lines of the window
+    ended, at 3:02pm (seq 3) and 3:03pm (seq 4), and then live ones at 3:04pm (seq 5) and 3:05pm (seq 6)."""
+
+    @classmethod
+    def setUpClass(cls):
+        args = ("--from", "2026-12-17T15:02:00-05:00")
+        cls.j = summarize("ended", *args)
+        cls.md = markdown("ended", *args)
+        cls.c = next(s for s in cls.j["sessions"] if s["label"] == "mid 6363-300")
+
+    def test_first_seen_is_the_first_live_line(self):
+        # Plant: F-FIRSTSEENANY (first_seen is the time of the session's first line of either kind).
+        self.assertEqual((self.c["samples"], self.c.get("ended_samples", "absent")), (2, 2))
+        self.assertEqual((self.c["first_seen"], self.c["last_seen"]),
+                         ("2026-12-17T15:04:00.000-05:00", "2026-12-17T15:05:00.000-05:00"))
+
+    def test_the_seen_cell_starts_at_the_first_live_line(self):
+        # Plant: F-SEENSTARTANY (the Markdown's Seen starts at the session's first line of either kind).
+        self.assertEqual(row_cell(self.md, "mid 6363-300", "Seen"), "3:04pm to 3:05pm")
+
+
+class SessionOrder(Base):
+    def test_a_session_keeps_its_place_by_its_first_line_of_either_kind(self):
+        # Plant: F-ORDERLIVE (the order is that of the first live line).
+        # X's first line is an ended one at seq 1 and its first live line is at seq 3; Y's first line is live at
+        # seq 2. By first line of either kind X comes first (1 < 2), by first live line Y would (2 < 3).
+        lines = [b_start(), b_host(1), b_session(1, "1000-1", 10, 100, ended=True),
+                 b_host(2), b_session(2, "2000-2", 10, 100),
+                 b_host(3), b_session(3, "1000-1", 12, 102), b_session(3, "2000-2", 11, 101),
+                 b_host(4), b_session(4, "1000-1", 13, 103), b_session(4, "2000-2", 12, 102)]
+        j, _md = built(lines)
+        self.assertEqual([s["session"] for s in j["sessions"]], ["1000-1", "2000-2"])
+        self.assertEqual([s["samples"] for s in j["sessions"]], [2, 3])
+
+
+class EndedMember(Base):
+    def test_only_exactly_true_is_ended(self):
+        # Plant: F-ENDEDTRUTHY (any truthy value, 1 or "true", is ended).
+        # One session, six lines, "ended" absent, false, 1, "true", null, then true. Self cpu_s 10 .. 14, then 30
+        # on the ended line. The first five are live: 4 intervals of 1 s over 2 s = 0.5 cores, and the ended
+        # line's interval counts for neither self figure: peak, p95 and p50 are all 0.5.
+        lines = [b_start()] + [b_host(i) for i in range(1, 7)]
+        members = [{}, {"ended": False}, {"ended": 1}, {"ended": "true"}, {"ended": None}, {"ended": True}]
+        sessions = [b_session(i + 1, "3000-3", 10 + i if i < 5 else 30, 100 + i, **m)
+                    for i, m in enumerate(members)]
+        lines = sorted(lines + sessions, key=lambda o: (o.get("seq", 0), o["kind"] == "session"))
+        j, _md = built(lines)
+        s = j["sessions"][0]
+        self.assertEqual((s["samples"], s.get("ended_samples", "absent")), (5, 1))
+        self.stat(s["self"]["cpu_cores"], 0.5, 0.5, 0.5, "self cpu")
+        # tools.cpu_s 100 .. 105 over 2 s: five intervals of 0.5, the live-to-ended one included
+        self.stat(s["tools"]["cpu_cores"], 0.5, 0.5, 0.5, "tools cpu")
+        self.assertEqual(j["concurrency"]["sessions_peak"], 1)
+
+    def test_a_falling_self_counter_across_an_ended_line_is_not_clamped(self):
+        # Plant: F-ENDEDCLAMP (a self interval with an ended line at one end is still clamped and counted).
+        # Plant: F-ENDEDTOLIVE (the ended-to-live tools interval left out of the session's figures).
+        # Plant: F-ENDEDTOLIVECONC (the ended-to-live tools interval left out of the concurrency's).
+        # Live seq 1 self 30, ended seq 2 self 5 (a fall), live seq 3 self 40: no live pair follows another, so
+        # no self figure and nothing clamped. tools.cpu_s 100 101 104, 2 s apart: the live-to-ended interval is
+        # 1 / 2 = 0.5 cores and the ended-to-live one 3 / 2 = 1.5 (N = 2): peak 1.5, p95 = ceil(1.9) = 2nd = 1.5,
+        # p50 = 1st = 0.5. The session is alone, so the concurrency's tools CPU (seq 2 and 3) has the same two.
+        lines = [b_start(), b_host(1), b_session(1, "4000-4", 30, 100),
+                 b_host(2), b_session(2, "4000-4", 5, 101, ended=True),
+                 b_host(3), b_session(3, "4000-4", 40, 104)]
+        j, _md = built(lines)
+        self.notes(j)
+        s = j["sessions"][0]
+        self.assertEqual((s["samples"], s.get("ended_samples", "absent")), (2, 1))
+        self.stat(s["self"]["cpu_cores"], None, None, None, "self cpu")
+        self.stat(s["tools"]["cpu_cores"], 1.5, 1.5, 0.5, "tools cpu")
+        self.stat(j["concurrency"]["tools_cpu_cores"], 1.5, 1.5, 0.5, "concurrency cpu")
+
+    def test_a_falling_tools_counter_at_both_ends_of_an_ended_line_is_clamped_and_counted(self):
+        # Plant: F-CLAMPLIVEENDED (a fall on a live-to-ended interval is set to 0 and not counted).
+        # Plant: F-CLAMPENDEDLIVE (a fall on an ended-to-live interval is set to 0 and not counted).
+        # One session, 2 s per seq: seq 1 live, tools 100; seq 2 ended, 98; seq 3 live, 96; seq 4 live, 98. Its
+        # self counter rises throughout, 10 11 12 13, so nothing of the self figures is clamped.
+        # Intervals: 1 -> 2 falls by 2 and 2 -> 3 falls by 2, each set to 0 and counted, 2 clamped; 3 -> 4 is
+        #   2 / 2 s = 1.0 cores. Session tools CPU: 0, 0, 1.0 (N = 3): peak 1.0, p95 = ceil(2.85) = 3rd = 1.0,
+        #   p50 = ceil(1.5) = 2nd = 0.
+        # Self: only 3 -> 4 lies between two live lines that follow each other, 1 / 2 s = 0.5 cores.
+        # The concurrency's tools CPU, seq 2 to 4 (N = 3): 0, 0, 1.0, so the same peak, p95 and p50.
+        lines = [b_start(), b_host(1), b_session(1, "7000-7", 10, 100),
+                 b_host(2), b_session(2, "7000-7", 11, 98, ended=True),
+                 b_host(3), b_session(3, "7000-7", 12, 96),
+                 b_host(4), b_session(4, "7000-7", 13, 98)]
+        j, md = built(lines)
+        self.notes(j, clamped=2)
+        s = j["sessions"][0]
+        self.assertEqual((s["samples"], s.get("ended_samples", "absent")), (3, 1))
+        self.stat(s["self"]["cpu_cores"], 0.5, 0.5, 0.5, "self cpu")
+        self.stat(s["tools"]["cpu_cores"], 1.0, 1.0, 0.0, "tools cpu")
+        self.stat(j["concurrency"]["tools_cpu_cores"], 1.0, 1.0, 0.0, "concurrency cpu")
+        self.assertIn("Clamped 2 negative differences to 0.", note_lines(md))
+
+    def test_a_gap_between_a_live_line_and_an_ended_one_is_counted_once(self):
+        # Plant: F-GAPTWICE (a gap that ends at an ended line is counted for the self figures too).
+        # Live at seq 1, ended at seq 5 (8 s later, over the 6 s limit), ended at seq 6: the gap is one pair of
+        # lines, so gaps = 1, and the 5 -> 6 interval, (121 - 120) / 2 s = 0.5 cores, is the only one.
+        lines = [b_start()] + [b_host(i) for i in range(1, 7)]
+        lines += [b_session(1, "5000-5", 10, 100), b_session(5, "5000-5", 11, 120, ended=True),
+                  b_session(6, "5000-5", 11, 121, ended=True)]
+        lines.sort(key=lambda o: (o.get("seq", 0), o["kind"] == "session"))
+        j, md = built(lines)
+        self.notes(j, gaps=1)
+        self.stat(j["sessions"][0]["tools"]["cpu_cores"], 0.5, 0.5, 0.5, "tools cpu")
+        self.assertIn("Left out 1 gap of more than three times the interval from the CPU figures.",
+                      note_lines(md))
+
+    def test_gaps_and_a_falling_tools_counter_beside_ended_lines(self):
+        # Plant: F-GAPENDEDENDED (an ended-to-ended gap is not counted).
+        # Plant: F-GAPENDEDLIVE (an ended-to-live gap is not counted).
+        # Plant: F-GAPENDEDUSED (a gap interval with an ended line at an end is used for the tools CPU anyway).
+        # Plant: F-CLAMPENDEDQUIET (a falling tools counter at an ended line is set to 0 and not counted).
+        # One session, 2 s per seq and a limit of 6 s, with a host line in every seq 1 to 12 and these lines:
+        #   seq 1 live, tools 100; seq 2 ended, 102; seq 3 ended, 100 (a fall); seq 7 ended, 150 (8 s after
+        #   seq 3); seq 11 live, 400 (8 s after seq 7); seq 12 live, 401.
+        # Intervals: 1 -> 2 is 2 / 2 = 1.0 cores; 2 -> 3 falls by 2, so it is clamped to 0 and counted once;
+        #   3 -> 7 is an ended-to-ended gap and 7 -> 11 an ended-to-live one, 2 gaps, neither counting for the
+        #   tools CPU (used, they would be 50 / 8 and 250 / 8 cores); 11 -> 12 is 1 / 2 = 0.5.
+        #   Session tools CPU: 1.0, 0, 0.5 (N = 3): peak 1.0, p95 = ceil(2.85) = 3rd = 1.0, p50 = 2nd = 0.5.
+        # Self: only seq 11 -> 12 is between two live lines that follow each other, 1 / 2 = 0.5 cores, and the
+        #   ended lines' self counters (5, 5, 5) fall from seq 1's 10 without being clamped.
+        # The concurrency's tools CPU, seq 2 to 12 (N = 11): 1.0 at seq 2, 0 at 3, 0 at 4 to 11, 0.5 at 12:
+        #   peak 1.0, p95 = ceil(10.45) = 11th = 1.0, p50 = ceil(5.5) = 6th = 0.
+        lines = [b_start()] + [b_host(i) for i in range(1, 13)]
+        lines += [b_session(1, "6000-6", 10, 100),
+                  b_session(2, "6000-6", 5, 102, ended=True),
+                  b_session(3, "6000-6", 5, 100, ended=True),
+                  b_session(7, "6000-6", 5, 150, ended=True),
+                  b_session(11, "6000-6", 12, 400),
+                  b_session(12, "6000-6", 13, 401)]
+        lines.sort(key=lambda o: (o.get("seq", 0), o["kind"] == "session"))
+        j, md = built(lines)
+        self.notes(j, clamped=1, gaps=2)
+        s = j["sessions"][0]
+        self.assertEqual((s["samples"], s.get("ended_samples", "absent")), (3, 3))
+        self.stat(s["self"]["cpu_cores"], 0.5, 0.5, 0.5, "self cpu")
+        self.stat(s["tools"]["cpu_cores"], 1.0, 1.0, 0.5, "tools cpu")
+        self.stat(j["concurrency"]["tools_cpu_cores"], 1.0, 1.0, 0.0, "concurrency cpu")
+        self.assertIn("Clamped 1 negative difference to 0.", note_lines(md))
+        self.assertIn("Left out 2 gaps of more than three times the interval from the CPU figures.",
+                      note_lines(md))
+
+
+class EndedWorkNote(Base):
+    """One line names every session with ended lines in the window, in row order (D177, M7)."""
+
+    A_NOTE = "Work went on after its session ended: proj 4242-100 (%s, last seen at 3:08pm)."
+
+    def test_two_sessions_in_the_plural(self):
+        # Plant: F-NOTEENDED (the note dropped).
+        # Plant: F-NOTEENDEDCOUNT (the count is that of the live lines).
+        # Plant: F-NOTEENDEDTIME (the time is that of the session's last live line).
+        # Plant: F-NOTEENDEDLASTLINE (the time is that of the session's last line of either kind).
+        # Plant: F-NOTEENDEDALL (a session that never ended is named too).
+        # A has 3 ended lines, the last at seq 9 = 3:08pm. C has 2, the last at seq 4 = 3:03pm, and its last
+        # line of all is a live one at 3:05pm. B never ended, and is not named.
+        self.assertEqual(note_lines(markdown("ended")), [
+            "Work went on after its session ended: proj 4242-100 (3 samples, last seen at 3:08pm); "
+            "mid 6363-300 (2 samples, last seen at 3:03pm).",
+            NO_SWAP_NOTE])
+
+    def test_one_session_in_the_plural_and_in_the_singular(self):
+        # Plant: F-NOTEENDEDCOUNT (as above).
+        # Plant: F-NOTEENDEDSINGULAR (always "samples").
+        # --from 3:07pm keeps A's ended lines of seq 8 and 9 (2 samples); --from 3:08pm only seq 9's (1 sample)
+        self.assertEqual(note_lines(markdown("ended", "--from", "2026-12-17T15:07:00-05:00"))[0],
+                         self.A_NOTE % "2 samples")
+        self.assertEqual(note_lines(markdown("ended", "--from", "2026-12-17T15:08:00-05:00"))[0],
+                         self.A_NOTE % "1 sample")
+
+    def test_the_time_is_in_the_records_own_offset(self):
+        # Plant: F-NOTEENDEDTIME (as above).
+        # The record is in -05:00, and this machine's zone, here Tokyo, is not the one the note is in.
+        p = run_env({"TZ": "Asia/Tokyo"}, fx("ended"))
+        self.assertEqual(p.returncode, 0, p.stderr)
+        self.assertIn("last seen at 3:08pm", note_lines(p.stdout)[0])
+
+    def test_no_note_when_no_session_ended(self):
+        # Plant: F-NOTEENDEDALL (as above).
+        for name in ("clean", "swap", "two-sessions"):
+            self.assertNotIn("Work went on", markdown(name), name)
+
+    def test_order_with_the_swap_note_and_the_early_end_note(self):
+        # Plant: F-NOTEENDEDORDER (the ended-work note printed after the swap note).
+        # The ended record with its end line made a disk-floor one at 3:09pm: the ended-work note, then the
+        # swap note, then the early-end note.
+        with open(fx("ended"), encoding="utf-8") as fh:
+            lines = fh.read().splitlines()
+        end = json.loads(lines[-1])
+        end.update(reason="disk-floor", free_bytes=1, floor_bytes=134217728)
+        lines[-1] = json.dumps(end)
+        with tempfile.TemporaryDirectory() as d:
+            path = os.path.join(d, "early.jsonl")
+            with open(path, "w") as f:
+                f.write("\n".join(lines) + "\n")
+            p = run(path)
+        self.assertEqual(p.returncode, 0, p.stderr)
+        got = note_lines(p.stdout)
+        self.assertEqual(got[1:], [NO_SWAP_NOTE, "The sampler ended early (disk-floor): its record stops at 3:09pm."])
+        self.assertTrue(got[0].startswith("Work went on after its session ended: "), got)
+
+
+class OneShape(Base):
+    def test_the_same_keys_for_a_record_from_1_2_and_3(self):
+        # Plant: F-SHAPE (a member is left out when it has nothing to say: swap_total_gib when null).
+        # clean is from agentspace-sample 1, sampler2 from 2, swap and ended from 3 (the second holds no swap,
+        # the first no ended line)
+        shapes = {name: key_paths(summarize(name)) for name in ("clean", "sampler2", "swap", "ended")}
+        for name, paths in shapes.items():
+            self.assertEqual(paths, shapes["clean"], name)
+        self.assertIn(".host.swap_total_gib", shapes["clean"])
+        self.assertIn(".sessions[].ended_samples", shapes["clean"])
+        self.assertIn(".host.swap_used_gib.peak", shapes["clean"])
 
 
 # ---- helpers for the Markdown, read loosely: sections by "## " heading, tables by "|" rows
@@ -1109,6 +1852,47 @@ def figure(row, pattern):
 
 def without_notes(j):
     return {k: v for k, v in j.items() if k != "notes"}
+
+
+def row_cell(md, label, column):
+    """The cell of the Sessions row whose Session cell is the label, under the column."""
+    for row in table_dicts(sections(md)["sessions"]):
+        if row["Session"] == label:
+            return row[column]
+    raise AssertionError("No Sessions row for %r" % label)
+
+
+def without_story_members_json(text):
+    """The JSON text with E1.09-T02-S01's members taken out, each asserted to be what a record without
+    swap or ended lines gives, so it can be compared with a golden file that predates them."""
+    j = json.loads(text)
+    # The program's own layout, which the reprint below would hide: indent 2 and one final newline.
+    assert text == json.dumps(j, indent=2) + "\n", "the JSON is not laid out as the program lays it out"
+    for s in j["sessions"]:
+        assert s.get("ended_samples", "absent") == 0, s
+        del s["ended_samples"]
+    assert j["host"].get("swap_used_gib") == {"peak": None, "p95": None, "p50": None}, j["host"]
+    assert j["host"].get("swap_total_gib", "absent") is None, j["host"]
+    del j["host"]["swap_used_gib"], j["host"]["swap_total_gib"]
+    return json.dumps(j, indent=2) + "\n"
+
+
+def without_story_members_md(md):
+    """The Markdown with the four swap columns and the swap note taken out, each asserted to be what a
+    record without swap gives: four dashes, and the note. A Notes section left empty reads None."""
+    lines = md.split("\n")
+    host = lines.index("## Host")
+    want = [list(SWAP_COLUMNS), ["---"] * 4, ["-"] * 4]
+    for offset, tail in zip((2, 3, 4), want):
+        cells = lines[host + offset][2:-2].split(" | ")
+        assert cells[-4:] == tail, (offset, cells)
+        lines[host + offset] = "| " + " | ".join(cells[:-4]) + " |"
+    assert "- " + NO_SWAP_NOTE in lines
+    lines.remove("- " + NO_SWAP_NOTE)
+    notes = lines.index("## Notes")
+    if not any(l.startswith("- ") for l in lines[notes:]):
+        lines.insert(notes + 2, "None.")
+    return "\n".join(lines)
 
 
 if __name__ == "__main__":
