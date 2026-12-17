@@ -452,6 +452,20 @@ pub fn with_stdin_echo_off<T>(f: impl FnOnce() -> T) -> T {
 mod tests {
     use super::*;
 
+    /// This module's `assert_eq!`, in place of the standard one, which prints both values on a
+    /// mismatch: a `Debug` text or a path holding a made-up token would then reach a run's log under
+    /// a plant. This one compares the same way and reports a mismatch by its message alone.
+    macro_rules! assert_eq {
+        ($left:expr, $right:expr $(,)?) => {{
+            let (left, right) = (&$left, &$right);
+            assert!(*left == *right, "Two values differ; neither is shown");
+        }};
+        ($left:expr, $right:expr, $($message:tt)+) => {{
+            let (left, right) = (&$left, &$right);
+            assert!(*left == *right, $($message)+);
+        }};
+    }
+
     const TOKEN: &str = "github_pat_11S04TESTMARKERxxxxxxxxxxxxxxxxxxxxxxxx";
 
     fn file(project: &str, stored_at: &str, hex: &str) -> String {
