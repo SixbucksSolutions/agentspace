@@ -458,9 +458,15 @@ mod real_shell {
             // (ii) An install that exits 1 fails the command and leaves the staging folder.
             stage(&home, 1);
             let failed = run(&bin, &home, &plan.install_command);
-            assert!(!failed.status.success(), "{name}: a failed install MUST fail");
+            assert!(
+                !failed.status.success(),
+                "{name}: a failed install MUST fail"
+            );
             assert!(ran.exists(), "{name}: install.sh MUST run from the home");
-            assert!(staged.exists(), "{name}: a failed install MUST leave the folder");
+            assert!(
+                staged.exists(),
+                "{name}: a failed install MUST leave the folder"
+            );
 
             // (iii) The clear removes it and exits 0.
             let cleared = run(&bin, &home, clear);
@@ -473,7 +479,10 @@ mod real_shell {
             let good = run(&bin, &home, &plan.install_command);
             assert!(good.status.success(), "{name}: a good install MUST exit 0");
             assert!(ran.exists(), "{name}: install.sh MUST run from the home");
-            assert!(!staged.exists(), "{name}: a good install MUST remove the folder");
+            assert!(
+                !staged.exists(),
+                "{name}: a good install MUST remove the folder"
+            );
         }
     }
 }
