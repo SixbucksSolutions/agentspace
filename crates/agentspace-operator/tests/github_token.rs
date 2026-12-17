@@ -23,6 +23,20 @@
 #[path = "common/cli.rs"]
 mod cli;
 
+/// This file's `assert_eq!`, in place of the standard one, which prints both values on a mismatch:
+/// an output, a path or a made-up token would then reach a run's log under a plant. This one
+/// compares the same way and reports a mismatch by its message alone (the file's rule above).
+macro_rules! assert_eq {
+    ($left:expr, $right:expr $(,)?) => {{
+        let (left, right) = (&$left, &$right);
+        assert!(*left == *right, "Two values differ; neither is shown");
+    }};
+    ($left:expr, $right:expr, $($message:tt)+) => {{
+        let (left, right) = (&$left, &$right);
+        assert!(*left == *right, $($message)+);
+    }};
+}
+
 use std::io::{Read, Write};
 use std::path::{Path, PathBuf};
 use std::process::Stdio;
