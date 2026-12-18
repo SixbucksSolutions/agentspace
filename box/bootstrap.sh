@@ -5,9 +5,13 @@
 set -euo pipefail
 
 echo "== build-essential (gcc, for linking)"
+# Every apt-get here waits up to 300 seconds for dpkg's lock, as install.sh's do: on a new host,
+# cloud-init's first-boot packages or the boot's patch run can still hold it, above all on the
+# minimal image. It is never wrapped in timeout, since a killed dpkg leaves the package database
+# half-configured (D183 M3, D121).
 if ! dpkg -s build-essential >/dev/null 2>&1; then
-  sudo apt-get update -qq
-  sudo apt-get install -y -qq build-essential
+  sudo apt-get -o DPkg::Lock::Timeout=300 update -qq
+  sudo apt-get -o DPkg::Lock::Timeout=300 install -y -qq build-essential
 fi
 
 echo "== GitHub CLI"
@@ -17,8 +21,8 @@ if ! command -v gh >/dev/null; then
     | sudo tee /etc/apt/keyrings/githubcli-archive-keyring.gpg >/dev/null
   echo "deb [arch=$(dpkg --print-architecture) signed-by=/etc/apt/keyrings/githubcli-archive-keyring.gpg] https://cli.github.com/packages stable main" \
     | sudo tee /etc/apt/sources.list.d/github-cli.list >/dev/null
-  sudo apt-get update -qq
-  sudo apt-get install -y -qq gh
+  sudo apt-get -o DPkg::Lock::Timeout=300 update -qq
+  sudo apt-get -o DPkg::Lock::Timeout=300 install -y -qq gh
 fi
 
 echo "== Node (fnm; each project's .node-version picks its version)"
@@ -74,7 +78,7 @@ done
 
 echo "== Clean caches"
 npm cache clean --force >/dev/null 2>&1 || true
-sudo apt-get clean
+sudo apt-get -o DPkg::Lock::Timeout=300 clean
 
 echo "== Versions"
 # ~/.local/bin is first, so the Rust links above resolve to rustup's proxies and print its default.
