@@ -201,8 +201,9 @@ class BootstrapOnANewHost(BootstrapBase):
         # (plant bs01-install-no-wait) (plant bs02-timeout-wrap) (plant bs03-wait-30)
         rc = self.run_bootstrap()
         calls = self.sudo_calls()
-        self.assertEqual([c for c in calls if c.startswith("apt-get")], APT_ALL)
+        # The timeout check first, so a wrapped call fails for that reason by name.
         self.check_no_timeout(calls)
+        self.assertEqual([c for c in calls if c.startswith("apt-get")], APT_ALL)
         self.assertEqual(rc, 0, "The bootstrap exited %d; its sudo calls: %r" % (rc, calls))
 
 
@@ -216,8 +217,9 @@ class BootstrapOnAToolchainHost(BootstrapBase):
         # (plant bs03-wait-30)
         rc = self.run_bootstrap()
         calls = self.sudo_calls()
-        self.assertEqual([c for c in calls if c.startswith("apt-get")], APT_CLEAN_ONLY)
+        # The timeout check first, so a wrapped call fails for that reason by name.
         self.check_no_timeout(calls)
+        self.assertEqual([c for c in calls if c.startswith("apt-get")], APT_CLEAN_ONLY)
         self.assertEqual(rc, 0, "The bootstrap exited %d; its sudo calls: %r" % (rc, calls))
 
 
