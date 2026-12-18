@@ -1,9 +1,9 @@
 diff --git a/crates/agentspace-box/src/wait.rs b/crates/agentspace-box/src/wait.rs
-index 23bb241..8e7d9be 100644
+index f692988..bd1f7a7 100644
 --- a/crates/agentspace-box/src/wait.rs
 +++ b/crates/agentspace-box/src/wait.rs
-@@ -153,8 +153,6 @@ pub(crate) fn start_and_wait_with(
-             start_instance(aws, id)?;
+@@ -177,8 +177,6 @@ pub(crate) fn start_and_wait_with(
+             start_instance(aws, region, id)?;
          }
          "stopping" => {
 -            // Asked first, so that a refusal does not wait for the host to stop.

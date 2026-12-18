@@ -320,6 +320,7 @@ fn up_over(
     // provisioning run's own start runs there under its lock.
     agentspace_operator::refuse_while_a_run_holds_the_lock(
         aws,
+        host.region(),
         &ctx.home,
         &host.key(),
         &cache,
@@ -343,6 +344,7 @@ fn up_over(
     let ready = known_ready(ctx, env);
     let id = start_and_wait_known_ready_on(
         aws,
+        host.region(),
         say,
         clock,
         &cache,
@@ -469,7 +471,8 @@ fn proxy(
     // The ProxyCommand's own work ends here: a console on stderr gets the output mode ssh needs
     // before the tunnel starts (What it MUST NOT do).
     platform::repair_console();
-    let code = tunnel::run(&program, &id, &path, diagnostic)?;
+    // The tunnel is started in the host's own region, its record's (D183 R2).
+    let code = tunnel::run(&program, found.region(), &id, &path, diagnostic)?;
     if code != 0 {
         say.failure(&Failure {
             message: tunnel::CONNECTION_FAILED.to_string(),
@@ -1316,6 +1319,7 @@ mod tests {
             hosts: vec![agentspace_hosts::Host {
                 project: "swimcoach".to_string(),
                 platform: None,
+                region: None,
                 stack: "agentspace-host-swimcoach".to_string(),
                 state: agentspace_hosts::HostState::Ready,
                 instance_id: None,

@@ -25,9 +25,7 @@ use std::path::{Path, PathBuf};
 
 use agentspace_ca::CaEnv;
 use agentspace_hosts::{Host, HostKey, Hosts, HostsLock};
-use agentspace_operator_api::{
-    Aws, AwsError, Call, Context, Failure, HostPlatform, Output, REGION, Say,
-};
+use agentspace_operator_api::{Aws, AwsError, Call, Context, Failure, HostPlatform, Output, Say};
 use serde_json::Value;
 
 use crate::files::{self, Places};
@@ -139,6 +137,11 @@ pub(crate) fn host_stack(
 /// (step 3; pins P41 and P43 of v0.12-T01). **A stack it updates is given none of them.** Every
 /// platform's seam names an image parameter, `linux/arm64`'s included (D111), so every stack it
 /// creates is given `ImageId`.
+///
+/// **The existence check, and every call of a stack it updates, are made in the host's region**,
+/// its record's (D183 R2), and the `ROLLBACK_COMPLETE` message names it. A stack it creates is made
+/// in [`DEFAULT_REGION`](agentspace_operator_api::DEFAULT_REGION), its image read there too, and
+/// the progress line names the region the deploy acts in.
 #[allow(clippy::too_many_arguments)]
 pub(crate) fn host_stack_keyed(
     ctx: &Context,
@@ -159,7 +162,14 @@ pub(crate) fn host_stack_keyed(
     // Whether the record holds a full run's members, which this deploy then removes (D162 R1).
     let holds_full_run = record.full_run_at.is_some() || record.fingerprint.is_some();
 
-    let overrides = match existence(aws, &stack, &registry::host_flags(key))? {
+    let existing = existence(aws, record.region(), &stack, &registry::host_flags(key))?;
+    // An update acts in the host's own region; a stack this deploy creates is made in the region
+    // of a record with none (D183 R1, R2).
+    let region = match existing {
+        Existence::Create => agentspace_operator_api::DEFAULT_REGION,
+        Existence::Update => record.region(),
+    };
+    let overrides = match existing {
         Existence::Create => {
             // Steps 1 and 2.
             let public_key = read_public_key(&places)?;
@@ -182,7 +192,7 @@ pub(crate) fn host_stack_keyed(
             let ca_key = ca_key_for_stack(&places.ca_public_key())?;
             // Then, for a platform whose seam names one, the image, read once, now (pin P43).
             let image = match platform.image_parameter() {
-                Some(parameter) => Some(read_image(aws, parameter)?),
+                Some(parameter) => Some(read_image(aws, region, parameter)?),
                 None => None,
             };
             let mut overrides = vec![
@@ -212,11 +222,11 @@ pub(crate) fn host_stack_keyed(
 
     // Step 4: the type's and the full run's removal, when there is one to make, then the deploy.
     remove_before_deploy(&home, key, instance_type, holds_full_run)?;
-    say.progress(&format!("Deploying stack '{stack}' in {REGION}..."), None);
-    run_deploy(&places, &stack, overrides.as_deref(), aws, seams)?;
+    say.progress(&format!("Deploying stack '{stack}' in {region}..."), None);
+    run_deploy(&places, region, &stack, overrides.as_deref(), aws, seams)?;
 
     // Step 5.
-    refresh_instance(ctx, key, &stack, say, aws)
+    refresh_instance(ctx, key, region, &stack, say, aws)
 }
 
 /// Step 3's image read (operator.md, deploy, step 3; Calls by command; pins P43 and P59 of
@@ -224,10 +234,12 @@ pub(crate) fn host_stack_keyed(
 /// string of the form `^ami-[0-9a-f]{8}([0-9a-f]{9})?\z`. A failed call fails under AWS failures,
 /// #0034's sign-in message first; an answer with no such value fails with `agentspace: Unexpected
 /// answer from ssm get-parameter: no Parameter.Value.`, which holds no part of the answer. **The
-/// image ID is never put in a message**: it reaches `cloudformation deploy`'s arguments alone.
-pub(crate) fn read_image(aws: &dyn Aws, parameter: &str) -> Result<String, Failure> {
+/// image ID is never put in a message**: it reaches `cloudformation deploy`'s arguments alone. The
+/// read is made in `region`, the region the stack is made in.
+pub(crate) fn read_image(aws: &dyn Aws, region: &str, parameter: &str) -> Result<String, Failure> {
     let answer = aws
         .call(&Call {
+            region,
             service: "ssm",
             operation: "get-parameter",
             args: &["--name", parameter],
@@ -258,9 +270,16 @@ pub(crate) fn is_image_id(text: &str) -> bool {
 /// The existence check: `cloudformation describe-stacks --stack-name <stack>`, read for
 /// `Stacks[0].StackStatus` alone (operator.md, deploy; P17 and P19). `project` is what the
 /// `ROLLBACK_COMPLETE` message's `provision -Host` takes: the project, then ` -Platform
-/// <platform>` for a host not on `linux/arm64` (Messages; pins P12 and P44 of v0.12-T01).
-pub(crate) fn existence(aws: &dyn Aws, stack: &str, project: &str) -> Result<Existence, Failure> {
+/// <platform>` for a host not on `linux/arm64` (Messages; pins P12 and P44 of v0.12-T01). The read
+/// is made in `region`, the host's (D183 R2), which the `ROLLBACK_COMPLETE` message names.
+pub(crate) fn existence(
+    aws: &dyn Aws,
+    region: &str,
+    stack: &str,
+    project: &str,
+) -> Result<Existence, Failure> {
     let answer = match aws.call(&Call {
+        region,
         service: "cloudformation",
         operation: "describe-stacks",
         args: &["--stack-name", stack],
@@ -280,11 +299,17 @@ pub(crate) fn existence(aws: &dyn Aws, stack: &str, project: &str) -> Result<Exi
             "agentspace: Unexpected answer from cloudformation describe-stacks: no Stacks[0].StackStatus.",
         ));
     };
-    decide(status, stack, project)
+    decide(status, region, stack, project)
 }
 
-/// What a `StackStatus` makes `deploy` do (operator.md, deploy).
-pub(crate) fn decide(status: &str, stack: &str, project: &str) -> Result<Existence, Failure> {
+/// What a `StackStatus` makes `deploy` do (operator.md, deploy). `region` is the stack's, which the
+/// `ROLLBACK_COMPLETE` message's `delete-stack` names.
+pub(crate) fn decide(
+    status: &str,
+    region: &str,
+    stack: &str,
+    project: &str,
+) -> Result<Existence, Failure> {
     match status {
         "REVIEW_IN_PROGRESS" => Ok(Existence::Create),
         "CREATE_COMPLETE"
@@ -296,7 +321,7 @@ pub(crate) fn decide(status: &str, stack: &str, project: &str) -> Result<Existen
             "agentspace: Stack '{stack}' is {s}; try again once that operation has finished."
         ))),
         "ROLLBACK_COMPLETE" => Err(step_failed(&format!(
-            "agentspace: Stack '{stack}' is ROLLBACK_COMPLETE, which no update can start from. Look at its events, delete it with 'aws cloudformation delete-stack --region {REGION} --stack-name {stack}', then run 'agentspace-operator provision -Host {project}' again."
+            "agentspace: Stack '{stack}' is ROLLBACK_COMPLETE, which no update can start from. Look at its events, delete it with 'aws cloudformation delete-stack --region {region} --stack-name {stack}', then run 'agentspace-operator provision -Host {project}' again."
         ))),
         s => Err(step_failed(&format!(
             "agentspace: Stack '{stack}' is {}, which no update can start from. Look at its events; it can still hold the host's instance and disk, so do not delete it unless nothing on the host is to be kept.",
@@ -339,6 +364,7 @@ fn ca_key_from_text(text: &str) -> Option<String> {
 /// `overrides` is `None` for no `--parameter-overrides` at all.
 fn run_deploy(
     places: &Places,
+    region: &str,
     stack: &str,
     overrides: Option<&[String]>,
     aws: &dyn Aws,
@@ -363,6 +389,7 @@ fn run_deploy(
         args.extend(overrides.iter().map(String::as_str));
     }
     aws.call(&Call {
+        region,
         service: "cloudformation",
         operation: "deploy",
         args: &args,
@@ -392,6 +419,7 @@ fn run_deploy(
 fn refresh_instance(
     ctx: &Context,
     key: &HostKey,
+    region: &str,
     stack: &str,
     say: &dyn Say,
     aws: &dyn Aws,
@@ -400,6 +428,7 @@ fn refresh_instance(
     registry::set_instance_keyed(&home, key, None, None)?;
     let answer = aws
         .call(&Call {
+            region,
             service: "cloudformation",
             operation: "describe-stacks",
             args: &["--stack-name", stack],
@@ -407,7 +436,7 @@ fn refresh_instance(
         })
         .map_err(Failure::from)?;
     // The one answer is read for both, through the same reading of `InstanceId` as every command's.
-    let instance_id = agentspace_box::instance_id_from_stack(&Answer(&answer), stack)?;
+    let instance_id = agentspace_box::instance_id_from_stack(&Answer(&answer), region, stack)?;
     let Some(instance_type) = instance_type_parameter(&answer) else {
         registry::set_instance_keyed(&home, key, Some(&instance_id), None)?;
         return Err(step_failed(&format!(
@@ -465,12 +494,13 @@ pub(crate) fn is_instance_type(text: &str) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use agentspace_operator_api::DEFAULT_REGION;
 
     #[test]
     fn each_status_takes_its_path() {
         let s = "agentspace-host-example";
         assert_eq!(
-            decide("REVIEW_IN_PROGRESS", s, "example"),
+            decide("REVIEW_IN_PROGRESS", DEFAULT_REGION, s, "example"),
             Ok(Existence::Create)
         );
         for update in [
@@ -481,31 +511,38 @@ mod tests {
             "IMPORT_ROLLBACK_COMPLETE",
         ] {
             assert_eq!(
-                decide(update, s, "example"),
+                decide(update, DEFAULT_REGION, s, "example"),
                 Ok(Existence::Update),
                 "{update}"
             );
         }
         for busy in ["CREATE_IN_PROGRESS", "UPDATE_ROLLBACK_IN_PROGRESS"] {
             assert_eq!(
-                decide(busy, s, "example").unwrap_err().message,
+                decide(busy, DEFAULT_REGION, s, "example")
+                    .unwrap_err()
+                    .message,
                 format!(
                     "agentspace: Stack '{s}' is {busy}; try again once that operation has finished."
                 )
             );
         }
-        let m = decide("ROLLBACK_COMPLETE", s, "example")
+        let m = decide("ROLLBACK_COMPLETE", DEFAULT_REGION, s, "example")
             .unwrap_err()
             .message;
         assert!(m.contains("delete-stack --region us-east-2 --stack-name agentspace-host-example"));
         assert!(m.ends_with("'agentspace-operator provision -Host example' again."));
-        let m = decide("UPDATE_ROLLBACK_FAILED", s, "example")
+        let m = decide("UPDATE_ROLLBACK_FAILED", DEFAULT_REGION, s, "example")
             .unwrap_err()
             .message;
         assert!(m.starts_with(
             "agentspace: Stack 'agentspace-host-example' is UPDATE_ROLLBACK_FAILED, which no update"
         ));
         assert!(!m.contains("delete-stack"));
+        // A stack in another region is deleted in it (D183 R2).
+        let m = decide("ROLLBACK_COMPLETE", "eu-west-3", s, "example")
+            .unwrap_err()
+            .message;
+        assert!(m.contains("delete-stack --region eu-west-3 --stack-name agentspace-host-example"));
     }
 
     #[test]
@@ -527,6 +564,7 @@ mod tests {
         let key = HostKey::new("example", "linux/amd64");
         let m = decide(
             "ROLLBACK_COMPLETE",
+            DEFAULT_REGION,
             &key.stack_name(),
             &registry::host_flags(&key),
         )

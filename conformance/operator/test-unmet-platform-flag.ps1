@@ -112,10 +112,10 @@ Exit codes:
 $script:PfHelp['deploy'] = @'
 Usage: agentspace-operator deploy -Host <project> [-Platform <os/arch>] [-InstanceType <type>] [-Quiet]
 
-Creates or updates a host's CloudFormation stack in us-east-2 from its
+Creates or updates a host's CloudFormation stack in the host's region from its
 template, records the host's instance type in ~/.agentspace/hosts.json, then
 runs sync. It deploys the stack of -Host's project's host: when there is
-none, it creates it with the SubnetId and VpcId in
+none, it creates it in us-east-2 with the SubnetId and VpcId in
 ~/.agentspace/stack-parameters.json, whose InstanceType is ignored, your
 ~/.ssh/id_ed25519.pub and the SSH CA's public key; when there is one, it
 keeps every parameter but -InstanceType's as it was.

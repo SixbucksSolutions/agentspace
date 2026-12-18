@@ -406,7 +406,15 @@ pub(crate) fn run_from_start(
     // Then, before step 6, the patch wait, only after an install that exited 0 (D61's change,
     // #0163): until the host answers `patched`, or `failed`, which warns and goes on (P21). Its
     // deadline fails `sync` here, with nothing after row 4 run.
-    let outcome = patch_wait::wait_on(aws, say, seams.clock, &instance_id, alias, platform)?;
+    let outcome = patch_wait::wait_on(
+        aws,
+        plan.host.region(),
+        say,
+        seams.clock,
+        &instance_id,
+        alias,
+        platform,
+    )?;
     // The patch run the install may have started is over, so the host is ready again (D172 K13).
     agentspace_run::note_ready_instance(&instance_id);
 
@@ -447,8 +455,10 @@ pub(crate) fn start_step(
     clock: &dyn Clock,
 ) -> Result<String, Failure> {
     agentspace_run::forget_ready_instance();
+    // In the host's own region, its record's (D183 R2).
     start_and_wait_on(
         aws,
+        plan.host.region(),
         say,
         clock,
         &plan.cache,

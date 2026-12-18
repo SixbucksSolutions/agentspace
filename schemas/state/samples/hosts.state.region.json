@@ -1,0 +1,8 @@
+{
+  "version": 0,
+  "hosts": [
+    { "project": "swimcoach", "stack": "agentspace-host-swimcoach", "state": "ready", "instance_id": "i-0123456789abcdef0", "instance_type": "m9g.xlarge", "last_attempt_at": "2026-12-18T15:00:00Z", "last_success_at": "2026-12-18T15:08:00Z" },
+    { "project": "agentspace", "platform": "linux/amd64", "region": "eu-west-3", "stack": "agentspace-linux-amd64-host-agentspace", "state": "ready", "instance_id": "i-0123456789abcdef1", "instance_type": "m8a.xlarge", "last_attempt_at": "2026-12-18T15:10:00Z", "last_success_at": "2026-12-18T15:17:30Z" },
+    { "project": "orchard", "region": "ap-south-2", "stack": "agentspace-host-orchard", "state": "creating", "last_attempt_at": "2026-12-18T16:00:00Z" }
+  ]
+}

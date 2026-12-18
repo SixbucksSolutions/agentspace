@@ -88,7 +88,7 @@ fn show(state: &DescribedState) -> String {
 }
 
 fn describe(sim: &Sim, ids: &[&str]) -> Vec<Described> {
-    match describe_hosts(&sim.aws, ids) {
+    match describe_hosts(&sim.aws, agentspace_operator_api::DEFAULT_REGION, ids) {
         Ok(described) => described,
         Err(failure) => panic!("describe_hosts failed: {}", failure.message),
     }
@@ -530,7 +530,8 @@ fn a_running_element_with_no_state_name_is_that_hosts_failure_alone() {
 #[test]
 fn a_failed_describe_call_fails_with_the_cli_s_error_text() {
     let sim = sim_describing(vec![failed("An error occurred (UnauthorizedOperation)")]);
-    let failure = describe_hosts(&sim.aws, &[A, B]).expect_err("A failure");
+    let failure = describe_hosts(&sim.aws, agentspace_operator_api::DEFAULT_REGION, &[A, B])
+        .expect_err("A failure");
     assert_eq!(
         failure.message,
         "agentspace: An error occurred (UnauthorizedOperation)"
@@ -542,14 +543,16 @@ fn a_failed_describe_call_fails_with_the_cli_s_error_text() {
 fn a_describe_call_that_cannot_run_fails_with_its_message() {
     let message = "agentspace: Cannot run the AWS CLI: not found.";
     let sim = sim_describing(vec![Err(AwsError::CannotRun(message.to_string()))]);
-    let failure = describe_hosts(&sim.aws, &[A]).expect_err("A failure");
+    let failure = describe_hosts(&sim.aws, agentspace_operator_api::DEFAULT_REGION, &[A])
+        .expect_err("A failure");
     assert_eq!(failure.message, message);
 }
 
 #[test]
 fn an_expired_sign_in_in_the_describe_call_is_exactly_the_sign_in_message() {
     let sim = sim_describing(vec![Err(AwsError::SignIn)]);
-    let failure = describe_hosts(&sim.aws, &[A]).expect_err("A failure");
+    let failure = describe_hosts(&sim.aws, agentspace_operator_api::DEFAULT_REGION, &[A])
+        .expect_err("A failure");
     assert_eq!(failure.message, SIGN_IN_MESSAGE);
     assert_eq!(failure.caller, CallerFailure::Same);
     assert_eq!(sim.count(DESCRIBE), 1);
@@ -562,7 +565,7 @@ fn an_expired_sign_in_in_the_describe_call_is_exactly_the_sign_in_message() {
 #[test]
 fn a_stop_is_one_stop_instances_call_for_the_one_instance() {
     let sim = sim_stopping(Ok(json!({"StoppingInstances": []})));
-    stop_host(&sim.aws, A).expect("The stop is accepted");
+    stop_host(&sim.aws, agentspace_operator_api::DEFAULT_REGION, A).expect("The stop is accepted");
     let call = only_call(&sim, STOP);
     assert_eq!(call.service, "ec2");
     assert_eq!(call.operation, "stop-instances");
@@ -572,7 +575,7 @@ fn a_stop_is_one_stop_instances_call_for_the_one_instance() {
 #[test]
 fn a_stop_is_json_and_checked_by_its_exit_code_alone() {
     let sim = sim_stopping(Ok(json!({})));
-    stop_host(&sim.aws, A).expect("The stop is accepted");
+    stop_host(&sim.aws, agentspace_operator_api::DEFAULT_REGION, A).expect("The stop is accepted");
     assert_eq!(only_call(&sim, STOP).output, Output::Checked);
 }
 
@@ -586,7 +589,8 @@ fn a_stop_reads_nothing_of_the_answer() {
         Ok(json!({"StoppingInstances": [{"InstanceId": B, "CurrentState": {"Name": "running"}}]})),
     ] {
         let sim = sim_stopping(answer);
-        stop_host(&sim.aws, A).expect("An answer is not read, only the exit code");
+        stop_host(&sim.aws, agentspace_operator_api::DEFAULT_REGION, A)
+            .expect("An answer is not read, only the exit code");
         assert_eq!(sim.calls().len(), 1);
     }
 }
@@ -597,7 +601,7 @@ fn a_stop_does_not_wait_or_describe() {
     sim.script(STOP, vec![Ok(json!({}))]);
     sim.script("ec2 wait instance-stopped", vec![Ok(Value::Null)]);
     sim.script(DESCRIBE, vec![state("stopped")]);
-    stop_host(&sim.aws, A).expect("The stop is accepted");
+    stop_host(&sim.aws, agentspace_operator_api::DEFAULT_REGION, A).expect("The stop is accepted");
     assert_eq!(sim.keys(), vec![STOP.to_string()]);
     assert!(sim.elapsed().is_zero(), "The stop slept");
 }
@@ -605,7 +609,8 @@ fn a_stop_does_not_wait_or_describe() {
 #[test]
 fn a_failed_stop_fails_with_the_cli_s_error_text() {
     let sim = sim_stopping(failed("An error occurred (IncorrectInstanceState)"));
-    let failure = stop_host(&sim.aws, A).expect_err("A failure");
+    let failure =
+        stop_host(&sim.aws, agentspace_operator_api::DEFAULT_REGION, A).expect_err("A failure");
     assert!(
         failure.message.starts_with("agentspace: "),
         "Message does not start with agentspace: {}",
@@ -628,7 +633,9 @@ fn a_failed_stop_has_the_form_the_guard_prints_or_the_plain_aws_failure() {
     // Either the library gives the plain failure and the guard adds its words, or it gives the
     // whole.
     let sim = sim_stopping(failed("boom"));
-    let message = stop_host(&sim.aws, A).expect_err("A failure").message;
+    let message = stop_host(&sim.aws, agentspace_operator_api::DEFAULT_REGION, A)
+        .expect_err("A failure")
+        .message;
     let plain = "agentspace: boom".to_string();
     let whole = format!("agentspace: Could not stop {A}: boom");
     assert!(
@@ -640,7 +647,8 @@ fn a_failed_stop_has_the_form_the_guard_prints_or_the_plain_aws_failure() {
 #[test]
 fn an_expired_sign_in_in_a_stop_is_exactly_the_sign_in_message() {
     let sim = sim_stopping(Err(AwsError::SignIn));
-    let failure = stop_host(&sim.aws, A).expect_err("A failure");
+    let failure =
+        stop_host(&sim.aws, agentspace_operator_api::DEFAULT_REGION, A).expect_err("A failure");
     assert_eq!(failure.message, SIGN_IN_MESSAGE);
     assert_eq!(failure.caller, CallerFailure::Same);
     assert_eq!(sim.count(STOP), 1);
@@ -650,7 +658,8 @@ fn an_expired_sign_in_in_a_stop_is_exactly_the_sign_in_message() {
 fn a_stop_that_cannot_run_fails_with_its_message() {
     let message = "agentspace: Cannot run the AWS CLI: not found.";
     let sim = sim_stopping(Err(AwsError::CannotRun(message.to_string())));
-    let failure = stop_host(&sim.aws, A).expect_err("A failure");
+    let failure =
+        stop_host(&sim.aws, agentspace_operator_api::DEFAULT_REGION, A).expect_err("A failure");
     assert!(failure.message.contains(message) || failure.message == message);
 }
 
@@ -703,7 +712,13 @@ fn words_of(text: &str) -> Vec<String> {
 
 fn send(horizon: i64) -> (Sim, Rec) {
     let sim = sim_sending(Ok(json!({"Command": {"CommandId": "cmd-0"}})));
-    send_horizon(&sim.aws, A, horizon).expect("The send is accepted");
+    send_horizon(
+        &sim.aws,
+        agentspace_operator_api::DEFAULT_REGION,
+        A,
+        horizon,
+    )
+    .expect("The send is accepted");
     let call = only_call(&sim, SEND);
     (sim, call)
 }
@@ -752,7 +767,8 @@ fn a_send_is_json_and_checked_by_its_exit_code_alone() {
 #[test]
 fn a_send_goes_to_the_instance_it_is_given() {
     let sim = sim_sending(Ok(json!({})));
-    send_horizon(&sim.aws, D, T0).expect("The send is accepted");
+    send_horizon(&sim.aws, agentspace_operator_api::DEFAULT_REGION, D, T0)
+        .expect("The send is accepted");
     let call = only_call(&sim, SEND);
     assert_eq!(call.args[0], "--instance-ids");
     assert_eq!(call.args[1], D, "One call names one instance");
@@ -779,7 +795,8 @@ fn a_send_reads_nothing_of_the_answer() {
         Ok(json!({"Command": {"CommandId": "cmd-0"}})),
     ] {
         let sim = sim_sending(answer);
-        send_horizon(&sim.aws, A, T0).expect("An answer is not read, only the exit code");
+        send_horizon(&sim.aws, agentspace_operator_api::DEFAULT_REGION, A, T0)
+            .expect("An answer is not read, only the exit code");
         assert_eq!(sim.keys(), vec![SEND.to_string()]);
     }
 }
@@ -891,7 +908,8 @@ fn the_command_renames_a_temporary_file_over_the_horizon_file() {
 #[test]
 fn a_failed_send_fails_with_the_cli_s_error_text() {
     let sim = sim_sending(failed("An error occurred (InvalidInstanceId)"));
-    let failure = send_horizon(&sim.aws, A, T0).expect_err("A failure");
+    let failure = send_horizon(&sim.aws, agentspace_operator_api::DEFAULT_REGION, A, T0)
+        .expect_err("A failure");
     assert!(failure.message.starts_with("agentspace: "));
     assert!(
         failure
@@ -908,7 +926,7 @@ fn a_failed_send_fails_with_the_cli_s_error_text() {
 fn a_failed_send_has_the_form_the_guard_prints_or_the_plain_aws_failure() {
     // `Could not send the lease horizon to <id>: <error>` (operator.md, guard, step 7).
     let sim = sim_sending(failed("boom"));
-    let message = send_horizon(&sim.aws, A, T0)
+    let message = send_horizon(&sim.aws, agentspace_operator_api::DEFAULT_REGION, A, T0)
         .expect_err("A failure")
         .message;
     let plain = "agentspace: boom".to_string();
@@ -922,7 +940,8 @@ fn a_failed_send_has_the_form_the_guard_prints_or_the_plain_aws_failure() {
 #[test]
 fn an_expired_sign_in_in_a_send_is_exactly_the_sign_in_message() {
     let sim = sim_sending(Err(AwsError::SignIn));
-    let failure = send_horizon(&sim.aws, A, T0).expect_err("A failure");
+    let failure = send_horizon(&sim.aws, agentspace_operator_api::DEFAULT_REGION, A, T0)
+        .expect_err("A failure");
     assert_eq!(failure.message, SIGN_IN_MESSAGE);
     assert_eq!(failure.caller, CallerFailure::Same);
     assert_eq!(sim.count(SEND), 1);
@@ -932,7 +951,8 @@ fn an_expired_sign_in_in_a_send_is_exactly_the_sign_in_message() {
 fn a_send_that_cannot_run_fails_with_its_message() {
     let message = "agentspace: Cannot run the AWS CLI: not found.";
     let sim = sim_sending(Err(AwsError::CannotRun(message.to_string())));
-    let failure = send_horizon(&sim.aws, A, T0).expect_err("A failure");
+    let failure = send_horizon(&sim.aws, agentspace_operator_api::DEFAULT_REGION, A, T0)
+        .expect_err("A failure");
     assert!(failure.message.contains(message) || failure.message == message);
 }
 
@@ -955,8 +975,9 @@ fn a_run_of_all_three_makes_no_call_but_its_own_and_never_polls_an_invocation() 
     sim.script(INVOCATION, vec![Ok(json!({"Status": "Success"}))]);
     let described = describe(&sim, &[A, B]);
     assert_running(&described, A, T0);
-    stop_host(&sim.aws, A).expect("The stop is accepted");
-    send_horizon(&sim.aws, B, T0).expect("The send is accepted");
+    stop_host(&sim.aws, agentspace_operator_api::DEFAULT_REGION, A).expect("The stop is accepted");
+    send_horizon(&sim.aws, agentspace_operator_api::DEFAULT_REGION, B, T0)
+        .expect("The send is accepted");
     assert_eq!(
         sim.keys(),
         vec![DESCRIBE.to_string(), STOP.to_string(), SEND.to_string()]

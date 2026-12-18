@@ -61,12 +61,20 @@ pub enum DescribedState {
 /// `agentspace: Unexpected answer from ec2 describe-instances: no Reservations.`, since a filter
 /// that matches nothing still gets an empty array; a reservation with no `Instances` array holds
 /// no element.
-pub fn describe_hosts(aws: &dyn Aws, ids: &[&str]) -> Result<Vec<Described>, Failure> {
+///
+/// The call is made in `region`, and every ID MUST be of a host in it: a guard whose hosts are in
+/// more than one region makes one call a region (D183 R2).
+pub fn describe_hosts(
+    aws: &dyn Aws,
+    region: &str,
+    ids: &[&str],
+) -> Result<Vec<Described>, Failure> {
     if ids.is_empty() {
         return Ok(Vec::new());
     }
     let filter = format!("Name=instance-id,Values={}", ids.join(","));
     let answer = aws.call(&Call {
+        region,
         service: "ec2",
         operation: "describe-instances",
         args: &["--filters", &filter],
@@ -131,9 +139,11 @@ fn unexpected(member: &str) -> DescribedState {
 /// the crate's calls return one, and the guard words it `Could not stop <id>: <error>`.
 ///
 /// This is a function of its own, making the same call as `down`'s stop, which stays in the
-/// operator crate (the architect, 2026-11-22, for v0.08-T02).
-pub fn stop_host(aws: &dyn Aws, id: &str) -> Result<(), Failure> {
+/// operator crate (the architect, 2026-11-22, for v0.08-T02). The call is made in `region`, the
+/// host's (D183 R2).
+pub fn stop_host(aws: &dyn Aws, region: &str, id: &str) -> Result<(), Failure> {
     aws.call(&Call {
+        region,
         service: "ec2",
         operation: "stop-instances",
         args: &["--instance-ids", id],
@@ -160,9 +170,10 @@ pub fn stop_host(aws: &dyn Aws, id: &str) -> Result<(), Failure> {
 /// `horizon` is Unix seconds and MUST NOT be negative: a negative one makes no call and returns a
 /// failure, since the file holds a decimal integer with no sign.
 ///
-/// It is `linux/arm64`'s: [`send_horizon_on`] with `agentspace_platforms::LINUX_ARM64`.
-pub fn send_horizon(aws: &dyn Aws, id: &str, horizon: i64) -> Result<(), Failure> {
-    send_horizon_on(aws, id, &agentspace_platforms::LINUX_ARM64, horizon)
+/// It is `linux/arm64`'s: [`send_horizon_on`] with `agentspace_platforms::LINUX_ARM64`. The call is
+/// made in `region`, the host's (D183 R2).
+pub fn send_horizon(aws: &dyn Aws, region: &str, id: &str, horizon: i64) -> Result<(), Failure> {
+    send_horizon_on(aws, region, id, &agentspace_platforms::LINUX_ARM64, horizon)
 }
 
 /// [`send_horizon`] to a host of `platform` (operator.md, The platform seam, the horizon row): one
@@ -171,9 +182,11 @@ pub fn send_horizon(aws: &dyn Aws, id: &str, horizon: i64) -> Result<(), Failure
 /// on both Linux platforms, byte for byte as before v0.12, and the JSON value
 /// `{"commands":["<command>"]}` on every other document, never the shorthand (pins P17 and P18 of
 /// v0.12-T02). A negative `horizon` makes no call and fails as [`send_horizon`]'s does; a platform
-/// whose horizon command fails makes no call and returns that failure.
+/// whose horizon command fails makes no call and returns that failure. The call is made in
+/// `region`, the host's (D183 R2).
 pub fn send_horizon_on(
     aws: &dyn Aws,
+    region: &str,
     id: &str,
     platform: &dyn HostPlatform,
     horizon: i64,
@@ -187,6 +200,7 @@ pub fn send_horizon_on(
     let command = platform.horizon_command(horizon)?;
     let parameters = run_command::parameters(platform, &command);
     aws.call(&Call {
+        region,
         service: "ssm",
         operation: "send-command",
         args: &[
@@ -207,7 +221,7 @@ pub fn send_horizon_on(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use agentspace_operator_api::AwsError;
+    use agentspace_operator_api::{AwsError, DEFAULT_REGION};
     use serde_json::json;
     use std::cell::RefCell;
 
@@ -218,6 +232,8 @@ mod tests {
     /// An AWS that records each call and answers one canned result.
     struct Recorder {
         calls: RefCell<Vec<(String, Output)>>,
+        /// Each call's region, in order (D183 R2).
+        regions: RefCell<Vec<String>>,
         answer: Result<Value, AwsError>,
     }
 
@@ -225,6 +241,7 @@ mod tests {
         fn new(answer: Result<Value, AwsError>) -> Self {
             Recorder {
                 calls: RefCell::new(Vec::new()),
+                regions: RefCell::new(Vec::new()),
                 answer,
             }
         }
@@ -238,6 +255,7 @@ mod tests {
             let mut line = vec![call.service, call.operation];
             line.extend(call.args);
             self.calls.borrow_mut().push((line.join(" "), call.output));
+            self.regions.borrow_mut().push(call.region.to_string());
             self.answer.clone()
         }
     }
@@ -256,7 +274,7 @@ mod tests {
 
     fn describe(answer: Value, ids: &[&str]) -> (Vec<Described>, Recorder) {
         let aws = Recorder::new(Ok(answer));
-        let described = describe_hosts(&aws, ids).unwrap();
+        let described = describe_hosts(&aws, DEFAULT_REGION, ids).unwrap();
         (described, aws)
     }
 
@@ -286,7 +304,10 @@ mod tests {
     #[test]
     fn no_ids_make_no_call() {
         let aws = Recorder::new(Err(AwsError::Failed("must not be called".to_string())));
-        assert_eq!(describe_hosts(&aws, &[]).unwrap(), Vec::new());
+        assert_eq!(
+            describe_hosts(&aws, DEFAULT_REGION, &[]).unwrap(),
+            Vec::new()
+        );
         assert!(aws.lines().is_empty());
     }
 
@@ -488,7 +509,7 @@ mod tests {
             json!([]),
         ] {
             let aws = Recorder::new(Ok(malformed.clone()));
-            let failure = describe_hosts(&aws, &[A]).unwrap_err();
+            let failure = describe_hosts(&aws, DEFAULT_REGION, &[A]).unwrap_err();
             assert_eq!(
                 failure.message,
                 "agentspace: Unexpected answer from ec2 describe-instances: no Reservations.",
@@ -501,12 +522,12 @@ mod tests {
     #[test]
     fn a_failed_describe_returns_the_crates_failure() {
         let aws = Recorder::new(Err(AwsError::Failed("Throttled".to_string())));
-        let failure = describe_hosts(&aws, &[A]).unwrap_err();
+        let failure = describe_hosts(&aws, DEFAULT_REGION, &[A]).unwrap_err();
         assert_eq!(failure.message, "agentspace: Throttled");
         assert_eq!(failure.caller, CallerFailure::CouldNotReach);
 
         let aws = Recorder::new(Err(AwsError::SignIn));
-        let failure = describe_hosts(&aws, &[A]).unwrap_err();
+        let failure = describe_hosts(&aws, DEFAULT_REGION, &[A]).unwrap_err();
         assert_eq!(failure.message, agentspace_operator_api::SIGN_IN_MESSAGE);
         assert_eq!(failure.caller, CallerFailure::Same);
     }
@@ -514,7 +535,7 @@ mod tests {
     #[test]
     fn a_stop_is_the_one_call_and_reads_nothing() {
         let aws = Recorder::new(Ok(Value::Null));
-        stop_host(&aws, A).unwrap();
+        stop_host(&aws, DEFAULT_REGION, A).unwrap();
         assert_eq!(
             aws.lines(),
             [format!("ec2 stop-instances --instance-ids {A}")]
@@ -526,12 +547,12 @@ mod tests {
     fn a_failed_stop_is_returned() {
         let aws = Recorder::new(Err(AwsError::Failed("Denied".to_string())));
         assert_eq!(
-            stop_host(&aws, A).unwrap_err().message,
+            stop_host(&aws, DEFAULT_REGION, A).unwrap_err().message,
             "agentspace: Denied"
         );
         let aws = Recorder::new(Err(AwsError::SignIn));
         assert_eq!(
-            stop_host(&aws, A).unwrap_err().message,
+            stop_host(&aws, DEFAULT_REGION, A).unwrap_err().message,
             agentspace_operator_api::SIGN_IN_MESSAGE
         );
     }
@@ -552,7 +573,7 @@ mod tests {
     #[test]
     fn a_send_is_the_one_call_with_the_commands_text() {
         let aws = Recorder::new(Ok(Value::Null));
-        send_horizon(&aws, A, 1_795_075_954).unwrap();
+        send_horizon(&aws, DEFAULT_REGION, A, 1_795_075_954).unwrap();
         assert_eq!(
             aws.lines(),
             [format!(
@@ -603,12 +624,14 @@ mod tests {
     #[test]
     fn a_failed_send_is_returned() {
         let aws = Recorder::new(Err(AwsError::Failed("InvalidInstanceId".to_string())));
-        let failure = send_horizon(&aws, A, 5).unwrap_err();
+        let failure = send_horizon(&aws, DEFAULT_REGION, A, 5).unwrap_err();
         assert_eq!(failure.message, "agentspace: InvalidInstanceId");
         assert_eq!(failure.caller, CallerFailure::CouldNotReach);
         let aws = Recorder::new(Err(AwsError::SignIn));
         assert_eq!(
-            send_horizon(&aws, A, 5).unwrap_err().message,
+            send_horizon(&aws, DEFAULT_REGION, A, 5)
+                .unwrap_err()
+                .message,
             agentspace_operator_api::SIGN_IN_MESSAGE
         );
     }
@@ -616,7 +639,7 @@ mod tests {
     #[test]
     fn a_negative_horizon_makes_no_call() {
         let aws = Recorder::new(Ok(Value::Null));
-        assert!(send_horizon(&aws, A, -1).is_err());
+        assert!(send_horizon(&aws, DEFAULT_REGION, A, -1).is_err());
         assert!(aws.lines().is_empty());
     }
 
@@ -654,7 +677,7 @@ mod tests {
             &agentspace_platforms::LINUX_AMD64,
         ] {
             let aws = Recorder::new(Ok(Value::Null));
-            send_horizon_on(&aws, A, platform, 1_795_075_954).unwrap();
+            send_horizon_on(&aws, DEFAULT_REGION, A, platform, 1_795_075_954).unwrap();
             assert_eq!(
                 aws.lines(),
                 [format!(
@@ -671,7 +694,7 @@ mod tests {
     fn a_powershell_platform_gets_its_horizon_command_as_json() {
         let aws = Recorder::new(Ok(Value::Null));
         let platform = TestPlatform::powershell();
-        send_horizon_on(&aws, A, &platform, 1_795_075_954).unwrap();
+        send_horizon_on(&aws, DEFAULT_REGION, A, &platform, 1_795_075_954).unwrap();
         let command = platform.horizon_command(1_795_075_954).unwrap();
         let json = json!({ "commands": [command] }).to_string();
         assert_eq!(
@@ -687,7 +710,8 @@ mod tests {
     #[test]
     fn a_negative_horizon_or_a_failed_command_makes_no_call_on_any_platform() {
         let aws = Recorder::new(Ok(Value::Null));
-        let failure = send_horizon_on(&aws, A, &TestPlatform::powershell(), -1).unwrap_err();
+        let failure =
+            send_horizon_on(&aws, DEFAULT_REGION, A, &TestPlatform::powershell(), -1).unwrap_err();
         assert_eq!(
             failure.message,
             "agentspace: The lease horizon cannot be negative."
@@ -698,9 +722,25 @@ mod tests {
             fails: true,
         };
         assert_eq!(
-            send_horizon_on(&aws, A, &failing, 5).unwrap_err().message,
+            send_horizon_on(&aws, DEFAULT_REGION, A, &failing, 5)
+                .unwrap_err()
+                .message,
             fake::FAILED
         );
         assert!(aws.lines().is_empty());
+    }
+
+    /// Each of the three calls is made in the region it is given, the host's (D183 R2).
+    #[test]
+    fn each_call_names_the_region_it_is_given() {
+        let aws = Recorder::new(Ok(json!({"Reservations": []})));
+        describe_hosts(&aws, "eu-west-3", &[A]).unwrap();
+        stop_host(&aws, "ap-south-2", A).unwrap();
+        send_horizon(&aws, "eu-west-3", A, 5).unwrap();
+        send_horizon_on(&aws, "ap-south-2", A, &agentspace_platforms::LINUX_AMD64, 5).unwrap();
+        assert_eq!(
+            *aws.regions.borrow(),
+            ["eu-west-3", "ap-south-2", "eu-west-3", "ap-south-2"]
+        );
     }
 }

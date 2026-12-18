@@ -25,6 +25,8 @@ path = "src/bin/hosts-guard-lock-helper.rs"
 test = false
 
 [dependencies]
+# DEFAULT_REGION, the region of a record with none (D183 R1, D184 L4).
+agentspace-operator-api = { path = "../agentspace-operator-api" }
 # write_atomically, the contract's times and the embedded schemas' validator.
 agentspace-state = { path = "../agentspace-state" }
 # The same pins agentspace-state uses. preserve_order keeps a document's members in the order they

@@ -282,6 +282,9 @@ pub struct HostRef {
     pub state: HostState,
     /// The record's `instance_id`, when it holds one.
     pub instance_id: Option<String>,
+    /// The record's region (`agentspace_hosts::Host::region`), which every AWS call about the host
+    /// names (D183 R1, R2).
+    pub region: String,
 }
 
 impl HostRef {
@@ -294,6 +297,7 @@ impl HostRef {
             key,
             state: record.state,
             instance_id: record.instance_id.clone(),
+            region: record.region().to_string(),
         }
     }
 
@@ -623,6 +627,7 @@ fn start_and_wait(parts: &Parts, host: &HostRef, cache: &HostCache) -> Result<St
     // the shared step below, which a provisioning run's own start also runs, under its lock.
     crate::provision_gate::refuse_while_a_run_holds_the_lock(
         parts.aws,
+        &host.region,
         &parts.ctx.home,
         &host.key,
         cache,
@@ -635,6 +640,7 @@ fn start_and_wait(parts: &Parts, host: &HostRef, cache: &HostCache) -> Result<St
     };
     agentspace_box::start_and_wait_known_ready_on(
         parts.aws,
+        &host.region,
         parts.say,
         parts.clock,
         cache,
@@ -649,10 +655,16 @@ fn start_and_wait(parts: &Parts, host: &HostRef, cache: &HostCache) -> Result<St
 }
 
 /// The host's instance ID: from its record, or from its stack's output when the record has none,
-/// writing it into the record then. The record is the host's own, by its key.
+/// writing it into the record then. The record is the host's own, by its key, and the stack's read
+/// is made in the host's region (D183 R2).
 fn instance_id(parts: &Parts, host: &HostRef) -> Result<String, Failure> {
     let cache = HostCache::keyed(&parts.ctx.home, &host.key);
-    agentspace_box::instance_id(parts.aws, &cache as &dyn InstanceIdCache, &host.stack)
+    agentspace_box::instance_id(
+        parts.aws,
+        &host.region,
+        &cache as &dyn InstanceIdCache,
+        &host.stack,
+    )
 }
 
 /// The host's key, certificate and alias, by its key.
@@ -688,6 +700,7 @@ pub(crate) fn stop(parts: &Parts, host: &HostRef) -> Result<(), Failure> {
     let id = instance_id(parts, host)?;
     agentspace_run::forget_ready_instance();
     parts.aws.call(&Call {
+        region: &host.region,
         service: "ec2",
         operation: "stop-instances",
         args: &["--instance-ids", &id],
@@ -784,8 +797,14 @@ fn going_away(state: &str) -> bool {
 /// order: the first member that is missing fails. **A missing root volume does not fail the read
 /// for an instance that is going away** ([`going_away`]): its `volume_id` is then `None`, and each
 /// command decides (operator.md, status; pin T02-S03-P1 of v1.0-T02).
-fn describe_instance(aws: &dyn Aws, id: &str, with_type: bool) -> Result<Described, Failure> {
+fn describe_instance(
+    aws: &dyn Aws,
+    region: &str,
+    id: &str,
+    with_type: bool,
+) -> Result<Described, Failure> {
     let answer = aws.call(&Call {
+        region,
         service: "ec2",
         operation: "describe-instances",
         args: &["--instance-ids", id],
@@ -825,8 +844,9 @@ fn describe_instance(aws: &dyn Aws, id: &str, with_type: bool) -> Result<Describ
 }
 
 /// One `ec2 describe-volumes --volume-ids <vol>` (JSON): `Volumes[0].Size`, in GiB.
-fn volume_size(aws: &dyn Aws, volume_id: &str) -> Result<i64, Failure> {
+fn volume_size(aws: &dyn Aws, region: &str, volume_id: &str) -> Result<i64, Failure> {
     let answer = aws.call(&Call {
+        region,
         service: "ec2",
         operation: "describe-volumes",
         args: &["--volume-ids", volume_id],
@@ -840,9 +860,10 @@ fn volume_size(aws: &dyn Aws, volume_id: &str) -> Result<i64, Failure> {
 
 /// Whether Session Manager reports the instance's agent `Online`, from one
 /// `ssm describe-instance-information` (JSON). An empty list is not online.
-fn ssm_online(aws: &dyn Aws, id: &str) -> Result<bool, Failure> {
+fn ssm_online(aws: &dyn Aws, region: &str, id: &str) -> Result<bool, Failure> {
     let filter = format!("Key=InstanceIds,Values={id}");
     let answer = aws.call(&Call {
+        region,
         service: "ssm",
         operation: "describe-instance-information",
         args: &["--filters", &filter],
@@ -879,19 +900,19 @@ pub fn status(parts: &Parts, host: &HostRef) -> Result<(), Failure> {
 /// that is missing, or not of its form, fails the host's part before its five lines.
 fn report_status(parts: &Parts, host: &HostRef, leases: Option<&LeaseView>) -> Result<(), Failure> {
     let id = instance_id(parts, host)?;
-    let instance = describe_instance(parts.aws, &id, true)?;
+    let instance = describe_instance(parts.aws, &host.region, &id, true)?;
     // An instance going away whose root volume is already detached gets `Disk      -`, and no
     // `ec2 describe-volumes` call (operator.md, status; pin T02-S03-P1 of v1.0-T02).
     let disk = match &instance.volume_id {
         Some(volume_id) => {
-            let size = volume_size(parts.aws, volume_id)?;
+            let size = volume_size(parts.aws, &host.region, volume_id)?;
             // `gp3` is a constant (operator.md, status; Q16).
             format!("{size} GiB gp3 ({volume_id})")
         }
         None => "-".to_string(),
     };
     let ssm = if instance.state == "running" {
-        if ssm_online(parts.aws, &id)? {
+        if ssm_online(parts.aws, &host.region, &id)? {
             "online"
         } else {
             "not yet"
@@ -952,13 +973,13 @@ fn grow_remote_command(parts: &Parts, host: &HostRef) -> Result<String, Failure>
 /// there fails `grow`, and the volume's change stands.
 pub fn grow(parts: &Parts, host: &HostRef, gib: i32) -> Result<(), Failure> {
     let id = instance_id(parts, host)?;
-    let instance = describe_instance(parts.aws, &id, false)?;
+    let instance = describe_instance(parts.aws, &host.region, &id, false)?;
     // `grow` needs the root volume in every state: one that is missing fails it, as before #0278.
     let volume = instance
         .volume_id
         .as_deref()
         .ok_or_else(|| unexpected(DESCRIBE_INSTANCES, ROOT_VOLUME_ID))?;
-    let size = volume_size(parts.aws, volume)?;
+    let size = volume_size(parts.aws, &host.region, volume)?;
     let new = size + i64::from(gib);
     parts.say.progress(
         &format!(
@@ -968,6 +989,7 @@ pub fn grow(parts: &Parts, host: &HostRef, gib: i32) -> Result<(), Failure> {
     );
     let new_text = new.to_string();
     parts.aws.call(&Call {
+        region: &host.region,
         service: "ec2",
         operation: "modify-volume",
         args: &["--volume-id", volume, "--size", &new_text],

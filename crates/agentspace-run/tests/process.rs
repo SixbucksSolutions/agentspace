@@ -76,6 +76,7 @@ fn child_start_every_program() {
     };
     let r = common::make_runner_real_env(child_ctx(&dir));
     let aws_call = Call {
+        region: agentspace_operator_api::DEFAULT_REGION,
         service: "ec2",
         operation: "describe-instances",
         args: &[],
@@ -83,11 +84,13 @@ fn child_start_every_program() {
     };
     r.call(&aws_call).unwrap();
     let pass = Call {
+        region: agentspace_operator_api::DEFAULT_REGION,
         output: Output::PassThrough,
         ..aws_call
     };
     r.call(&pass).unwrap();
     let ignore = Call {
+        region: agentspace_operator_api::DEFAULT_REGION,
         output: Output::Ignore,
         ..aws_call
     };
@@ -106,6 +109,7 @@ fn child_ignore_call() {
     };
     let ctx = child_ctx(&dir);
     let ignore = Call {
+        region: agentspace_operator_api::DEFAULT_REGION,
         service: "ec2",
         operation: "wait",
         args: &["instance-stopped", "--instance-ids", "i-1234567890abcdef0"],

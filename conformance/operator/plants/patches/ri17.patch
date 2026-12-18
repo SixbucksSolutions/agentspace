@@ -1,12 +1,12 @@
 diff --git a/crates/agentspace-sync/src/syncing.rs b/crates/agentspace-sync/src/syncing.rs
-index ce13045..f27839a 100644
+index 55a6d00..d87a6d6 100644
 --- a/crates/agentspace-sync/src/syncing.rs
 +++ b/crates/agentspace-sync/src/syncing.rs
-@@ -434,7 +434,6 @@ pub(crate) fn start_step(
+@@ -454,7 +454,6 @@ pub(crate) fn start_step(
      say: &dyn Say,
      clock: &dyn Clock,
  ) -> Result<String, Failure> {
 -    agentspace_run::forget_ready_instance();
+     // In the host's own region, its record's (D183 R2).
      start_and_wait_on(
          aws,
-         say,

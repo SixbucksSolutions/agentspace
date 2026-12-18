@@ -8,6 +8,7 @@ use common::{Rig, cannot_run_message, not_runnable_file};
 
 fn aws_call() -> Call<'static> {
     Call {
+        region: agentspace_operator_api::DEFAULT_REGION,
         service: "ec2",
         operation: "describe-instances",
         args: &[],
@@ -131,6 +132,7 @@ fn empty_or_whitespace_aws_value_is_the_default_not_a_cannot_run_failure() {
         let rig = Rig::new();
         rig.env.set("AGENTSPACE_AWS_CMD", value);
         let c = Call {
+            region: agentspace_operator_api::DEFAULT_REGION,
             service: "zz-no-such-service",
             operation: "zz-no-such-operation",
             args: &[],
@@ -218,6 +220,7 @@ fn an_executable_file_the_system_cannot_start_gives_the_seam_message() {
     assert_eq!(f.message, cannot_run_message("AGENTSPACE_SCP_CMD", &value));
     for output in [Output::Json, Output::PassThrough, Output::Ignore] {
         let c = Call {
+            region: agentspace_operator_api::DEFAULT_REGION,
             output,
             ..aws_call()
         };

@@ -1,8 +1,8 @@
 diff --git a/crates/agentspace-operator/src/commands.rs b/crates/agentspace-operator/src/commands.rs
-index 277b2a5..60ca3ac 100644
+index ee373c7..fb9f1f9 100644
 --- a/crates/agentspace-operator/src/commands.rs
 +++ b/crates/agentspace-operator/src/commands.rs
-@@ -615,11 +615,7 @@ fn start_and_wait(parts: &Parts, host: &HostRef, cache: &HostCache) -> Result<St
+@@ -633,11 +633,7 @@ fn start_and_wait(parts: &Parts, host: &HostRef, cache: &HostCache) -> Result<St
          cache,
          &host.stack,
      )?;
@@ -14,4 +14,4 @@ index 277b2a5..60ca3ac 100644
 +    let known_ready = parts.reach.ready_instance();
      agentspace_box::start_and_wait_known_ready_on(
          parts.aws,
-         parts.say,
+         &host.region,

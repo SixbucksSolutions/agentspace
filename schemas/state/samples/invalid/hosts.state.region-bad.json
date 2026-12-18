@@ -1,0 +1,1 @@
+{"version":0,"hosts":[{"project":"swimcoach","stack":"agentspace-host-swimcoach","state":"ready"},{"project":"agentspace","region":"EU_WEST","stack":"agentspace-host-agentspace","state":"creating"}]}

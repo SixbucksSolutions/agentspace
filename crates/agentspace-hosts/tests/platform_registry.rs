@@ -180,6 +180,7 @@ fn doc_of(records: &[Rec]) -> String {
 fn host_of(r: &Rec) -> Host {
     Host {
         platform: r.platform.map(str::to_string),
+        region: None,
         stack: r.stack.to_string(),
         ..host(r.project, HostState::Ready)
     }
@@ -667,6 +668,7 @@ fn a_platform_that_is_not_in_the_normalized_form_is_refused_on_write() {
     ] {
         let r = Host {
             platform: Some(platform.to_string()),
+            region: None,
             stack: LINUX_AMD64_STACK.to_string(),
             ..host("agentspace", HostState::Ready)
         };

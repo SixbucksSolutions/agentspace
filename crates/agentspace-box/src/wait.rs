@@ -73,6 +73,7 @@ const SEND_COMMAND: &str = "ssm send-command";
 /// It is `linux/arm64`'s: this crate's `start_and_wait_for_on` on `LINUX_ARM64`.
 pub fn start_and_wait_for(
     aws: &dyn Aws,
+    region: &str,
     say: &dyn Say,
     clock: &dyn Clock,
     instance_id: &str,
@@ -81,6 +82,7 @@ pub fn start_and_wait_for(
 ) -> Result<(), Failure> {
     start_and_wait_for_on(
         aws,
+        region,
         say,
         clock,
         instance_id,
@@ -121,8 +123,10 @@ impl PatchCheck {
 /// platform seam). On both Linux platforms every call and message is today's, byte for byte. A
 /// platform whose patch check fails ends the step with that failure before any call. The
 /// deadline's message names `alias`, the host's operator alias. `gate` is asked before each start.
+#[allow(clippy::too_many_arguments)]
 pub fn start_and_wait_for_on(
     aws: &dyn Aws,
+    region: &str,
     say: &dyn Say,
     clock: &dyn Clock,
     instance_id: &str,
@@ -131,7 +135,17 @@ pub fn start_and_wait_for_on(
     gate: &dyn StartGate,
 ) -> Result<(), Failure> {
     let check = PatchCheck::of(platform)?;
-    start_and_wait_with(aws, say, clock, instance_id, alias, &check, gate, None)
+    start_and_wait_with(
+        aws,
+        region,
+        say,
+        clock,
+        instance_id,
+        alias,
+        &check,
+        gate,
+        None,
+    )
 }
 
 /// [`start_and_wait_for_on`] with the platform's patch check already read.
@@ -144,6 +158,7 @@ pub fn start_and_wait_for_on(
 #[allow(clippy::too_many_arguments)]
 pub(crate) fn start_and_wait_with(
     aws: &dyn Aws,
+    region: &str,
     say: &dyn Say,
     clock: &dyn Clock,
     instance_id: &str,
@@ -153,13 +168,13 @@ pub(crate) fn start_and_wait_with(
     known_ready: Option<&str>,
 ) -> Result<(), Failure> {
     let id = instance_id;
-    let state = describe_instance(aws, id, STATE_NAME)?;
+    let state = describe_instance(aws, region, id, STATE_NAME)?;
     match state.as_str() {
         "running" | "pending" => {}
         "stopped" => {
             gate.before_start(id)?;
             say.progress(&format!("Starting {id}..."), Some(CallerLine::Starting));
-            start_instance(aws, id)?;
+            start_instance(aws, region, id)?;
         }
         "stopping" => {
             // Asked first, so that a refusal does not wait for the host to stop.
@@ -170,6 +185,7 @@ pub(crate) fn start_and_wait_with(
             );
             // The wait's exit code is not checked (B-34): the start request after it is the check.
             let _ = aws.call(&Call {
+                region,
                 service: "ec2",
                 operation: "wait",
                 args: &["instance-stopped", "--instance-ids", id],
@@ -178,7 +194,7 @@ pub(crate) fn start_and_wait_with(
             // Asked again: a release can have come while the host was stopping (#0467).
             gate.before_start(id)?;
             say.progress(&format!("Starting {id}..."), Some(CallerLine::Starting));
-            start_instance(aws, id)?;
+            start_instance(aws, region, id)?;
         }
         other => {
             return Err(Failure {
@@ -189,8 +205,8 @@ pub(crate) fn start_and_wait_with(
     }
 
     let known = state == "running" && known_ready == Some(id);
-    if !known && (state != "running" || !running_long_enough(aws, clock, id)?) {
-        wait(aws, say, clock, id, alias, check)?;
+    if !known && (state != "running" || !running_long_enough(aws, region, clock, id)?) {
+        wait(aws, region, say, clock, id, alias, check)?;
     }
 
     say.progress(&format!("Ready: {id}"), Some(CallerLine::Ready));
@@ -203,15 +219,21 @@ pub(crate) fn start_and_wait_with(
 /// (`describe_instance`'s). It starts nothing and takes no lock
 /// (operator.md, up, step 1a; D138, O1): it is what an `up` that finds its host's `provision.lock`
 /// held reads before it refuses, and **the shared step never calls it**.
-pub fn would_start(aws: &dyn Aws, instance_id: &str) -> Result<bool, Failure> {
-    let state = describe_instance(aws, instance_id, STATE_NAME)?;
+pub fn would_start(aws: &dyn Aws, region: &str, instance_id: &str) -> Result<bool, Failure> {
+    let state = describe_instance(aws, region, instance_id, STATE_NAME)?;
     Ok(matches!(state.as_str(), "stopped" | "stopping"))
 }
 
 /// One `ec2 describe-instances --instance-ids <id>` (JSON), and the one member this step reads
 /// from it (FB-08).
-fn describe_instance(aws: &dyn Aws, id: &str, member: answer::Member) -> Result<String, Failure> {
+fn describe_instance(
+    aws: &dyn Aws,
+    region: &str,
+    id: &str,
+    member: answer::Member,
+) -> Result<String, Failure> {
     let answer = aws.call(&Call {
+        region,
         service: "ec2",
         operation: "describe-instances",
         args: &["--instance-ids", id],
@@ -221,8 +243,9 @@ fn describe_instance(aws: &dyn Aws, id: &str, member: answer::Member) -> Result<
 }
 
 /// `ec2 start-instances --instance-ids <id>` (JSON), read no further than its exit code.
-fn start_instance(aws: &dyn Aws, id: &str) -> Result<(), Failure> {
+fn start_instance(aws: &dyn Aws, region: &str, id: &str) -> Result<(), Failure> {
     aws.call(&Call {
+        region,
         service: "ec2",
         operation: "start-instances",
         args: &["--instance-ids", id],
@@ -233,8 +256,13 @@ fn start_instance(aws: &dyn Aws, id: &str) -> Result<(), Failure> {
 
 /// Step 2's second `ec2 describe-instances`: whether the launch time is 20 minutes ago or more,
 /// compared in UTC. A launch time in the future is not.
-fn running_long_enough(aws: &dyn Aws, clock: &dyn Clock, id: &str) -> Result<bool, Failure> {
-    let text = describe_instance(aws, id, LAUNCH_TIME)?;
+fn running_long_enough(
+    aws: &dyn Aws,
+    region: &str,
+    clock: &dyn Clock,
+    id: &str,
+) -> Result<bool, Failure> {
+    let text = describe_instance(aws, region, id, LAUNCH_TIME)?;
     let launched = launch_time::parse(&text)
         .ok_or_else(|| answer::unexpected(DESCRIBE_INSTANCES, LAUNCH_TIME))?;
     let now = launch_time::nanos_since_epoch(clock.utc_now());
@@ -251,6 +279,7 @@ fn running_long_enough(aws: &dyn Aws, clock: &dyn Clock, id: &str) -> Result<boo
 /// operator alias (D144 C1).
 fn wait(
     aws: &dyn Aws,
+    region: &str,
     say: &dyn Say,
     clock: &dyn Clock,
     id: &str,
@@ -261,9 +290,9 @@ fn wait(
     let started = clock.now();
     let mut last: Option<&str> = None;
     loop {
-        let message = if !session_manager_online(aws, id)? {
+        let message = if !session_manager_online(aws, region, id)? {
             WAITING_FOR_SESSION_MANAGER
-        } else if patch_pending(aws, clock, id, check)? {
+        } else if patch_pending(aws, region, clock, id, check)? {
             messages.phase.as_str()
         } else {
             return Ok(());
@@ -289,9 +318,10 @@ fn wait(
 
 /// `ssm describe-instance-information --filters Key=InstanceIds,Values=<id>` (JSON): online only
 /// when `InstanceInformationList[0].PingStatus` is `Online`, and an empty list is not online.
-fn session_manager_online(aws: &dyn Aws, id: &str) -> Result<bool, Failure> {
+fn session_manager_online(aws: &dyn Aws, region: &str, id: &str) -> Result<bool, Failure> {
     let filter = format!("Key=InstanceIds,Values={id}");
     let answer = aws.call(&Call {
+        region,
         service: "ssm",
         operation: "describe-instance-information",
         args: &["--filters", &filter],
@@ -328,11 +358,13 @@ fn session_manager_online(aws: &dyn Aws, id: &str) -> Result<bool, Failure> {
 /// `commands=<question>` through `AWS-RunShellScript`, as before v0.12.
 fn patch_pending(
     aws: &dyn Aws,
+    region: &str,
     clock: &dyn Clock,
     id: &str,
     check: &PatchCheck,
 ) -> Result<bool, Failure> {
     let sent = aws.call(&Call {
+        region,
         service: "ssm",
         operation: "send-command",
         args: &[
@@ -358,6 +390,7 @@ fn patch_pending(
         // A failed poll is polled again: the invocation is often not readable for a moment after
         // send-command (operator.md, Calls by command).
         let Ok(invocation) = aws.call(&Call {
+            region,
             service: "ssm",
             operation: "get-command-invocation",
             args: &["--command-id", command_id, "--instance-id", id],
@@ -389,6 +422,8 @@ mod tests {
     use std::time::SystemTime;
 
     const ID: &str = "i-0123456789abcdef0";
+    /// The region every call here is made in: a record with none's (D183 R1).
+    const HOST_REGION: &str = agentspace_operator_api::DEFAULT_REGION;
     /// The host's operator alias every call here passes, which the deadline's message names
     /// (D144 C1).
     const ALIAS: &str = "agentspace-host.example";
@@ -780,7 +815,7 @@ esac\n";
             invocation("Success", "failed\n"),
         ]);
         let f = fake();
-        start_and_wait_for(&aws, &f, &f, ID, ALIAS, &AlwaysStart).unwrap();
+        start_and_wait_for(&aws, HOST_REGION, &f, &f, ID, ALIAS, &AlwaysStart).unwrap();
         assert_eq!(*f.lines.borrow(), vec![format!("Ready: {ID}")]);
         assert!(aws.answers.borrow().is_empty());
 
@@ -795,7 +830,7 @@ esac\n";
             invocation("Success", "failed"),
         ]);
         let f = fake();
-        start_and_wait_for(&aws, &f, &f, ID, ALIAS, &AlwaysStart).unwrap();
+        start_and_wait_for(&aws, HOST_REGION, &f, &f, ID, ALIAS, &AlwaysStart).unwrap();
         assert_eq!(
             *f.lines.borrow(),
             vec![
@@ -811,6 +846,8 @@ esac\n";
     struct Script {
         answers: RefCell<VecDeque<(&'static str, Result<Value, AwsError>)>>,
         calls: RefCell<Vec<String>>,
+        /// Each call's region, in order (D183 R2).
+        regions: RefCell<Vec<String>>,
     }
 
     impl Script {
@@ -818,6 +855,7 @@ esac\n";
             Script {
                 answers: RefCell::new(answers.into()),
                 calls: RefCell::new(Vec::new()),
+                regions: RefCell::new(Vec::new()),
             }
         }
     }
@@ -827,6 +865,7 @@ esac\n";
             let mut line = vec![call.service, call.operation];
             line.extend(call.args);
             self.calls.borrow_mut().push(line.join(" "));
+            self.regions.borrow_mut().push(call.region.to_string());
             let (operation, answer) = self
                 .answers
                 .borrow_mut()
@@ -919,7 +958,7 @@ esac\n";
     fn a_box_running_long_enough_is_not_asked() {
         let aws = Script::new(vec![state("running"), launched("2026-11-19T07:52:34Z")]);
         let f = fake();
-        start_and_wait_for(&aws, &f, &f, ID, ALIAS, &AlwaysStart).unwrap();
+        start_and_wait_for(&aws, HOST_REGION, &f, &f, ID, ALIAS, &AlwaysStart).unwrap();
         assert_eq!(*f.lines.borrow(), vec![format!("Ready: {ID}")]);
         assert_eq!(aws.calls.borrow().len(), 2);
     }
@@ -941,7 +980,7 @@ esac\n";
             invocation("Success", " patched \n"),
         ]);
         let f = fake();
-        start_and_wait_for(&aws, &f, &f, ID, ALIAS, &AlwaysStart).unwrap();
+        start_and_wait_for(&aws, HOST_REGION, &f, &f, ID, ALIAS, &AlwaysStart).unwrap();
         assert_eq!(
             *f.lines.borrow(),
             vec![
@@ -966,7 +1005,8 @@ esac\n";
         }
         let aws = Script::new(answers);
         let f = fake();
-        let failure = start_and_wait_for(&aws, &f, &f, ID, ALIAS, &AlwaysStart).unwrap_err();
+        let failure =
+            start_and_wait_for(&aws, HOST_REGION, &f, &f, ID, ALIAS, &AlwaysStart).unwrap_err();
         assert_eq!(failure.caller, CallerFailure::NotReady);
         assert_eq!(
             failure.message,
@@ -994,7 +1034,7 @@ esac\n";
             invocation("Success", "unknown"),
         ]);
         let f = fake();
-        start_and_wait_for(&aws, &f, &f, ID, ALIAS, &AlwaysStart).unwrap();
+        start_and_wait_for(&aws, HOST_REGION, &f, &f, ID, ALIAS, &AlwaysStart).unwrap();
         assert_eq!(
             *f.lines.borrow(),
             vec![
@@ -1016,7 +1056,8 @@ esac\n";
             ("start-instances", Err(AwsError::SignIn)),
         ]);
         let f = fake();
-        let failure = start_and_wait_for(&aws, &f, &f, ID, ALIAS, &AlwaysStart).unwrap_err();
+        let failure =
+            start_and_wait_for(&aws, HOST_REGION, &f, &f, ID, ALIAS, &AlwaysStart).unwrap_err();
         assert_eq!(failure.caller, CallerFailure::Same);
         assert_eq!(*f.lines.borrow(), vec![format!("Starting {ID}...")]);
     }
@@ -1026,7 +1067,8 @@ esac\n";
         for name in ["terminated", "shutting-down", ""] {
             let aws = Script::new(vec![state(name)]);
             let f = fake();
-            let failure = start_and_wait_for(&aws, &f, &f, ID, ALIAS, &AlwaysStart).unwrap_err();
+            let failure =
+                start_and_wait_for(&aws, HOST_REGION, &f, &f, ID, ALIAS, &AlwaysStart).unwrap_err();
             assert_eq!(
                 failure.message,
                 format!("agentspace: Instance {ID} is {name}.")
@@ -1046,7 +1088,7 @@ esac\n";
             invocation("Success", "patched"),
         ]);
         let f = fake();
-        start_and_wait_for(&aws, &f, &f, ID, ALIAS, &AlwaysStart).unwrap();
+        start_and_wait_for(&aws, HOST_REGION, &f, &f, ID, ALIAS, &AlwaysStart).unwrap();
         let describes = aws
             .calls
             .borrow()
@@ -1061,7 +1103,7 @@ esac\n";
         // Exactly 20 minutes ago is long enough.
         let aws = Script::new(vec![state("running"), launched("2026-11-19T07:52:34Z")]);
         let f = fake();
-        start_and_wait_for(&aws, &f, &f, ID, ALIAS, &AlwaysStart).unwrap();
+        start_and_wait_for(&aws, HOST_REGION, &f, &f, ID, ALIAS, &AlwaysStart).unwrap();
         // A second less waits, and so does a launch time in the future.
         for time in ["2026-11-19T07:52:35Z", "2026-11-19T09:00:00+00:00"] {
             let aws = Script::new(vec![
@@ -1072,7 +1114,7 @@ esac\n";
                 invocation("Success", "patched"),
             ]);
             let f = fake();
-            start_and_wait_for(&aws, &f, &f, ID, ALIAS, &AlwaysStart).unwrap();
+            start_and_wait_for(&aws, HOST_REGION, &f, &f, ID, ALIAS, &AlwaysStart).unwrap();
             assert!(aws.answers.borrow().is_empty());
         }
     }
@@ -1086,7 +1128,8 @@ esac\n";
         ] {
             let aws = Script::new(vec![state("running"), ("describe-instances", Ok(answer))]);
             let f = fake();
-            let failure = start_and_wait_for(&aws, &f, &f, ID, ALIAS, &AlwaysStart).unwrap_err();
+            let failure =
+                start_and_wait_for(&aws, HOST_REGION, &f, &f, ID, ALIAS, &AlwaysStart).unwrap_err();
             assert_eq!(
                 failure.message,
                 "agentspace: Unexpected answer from ec2 describe-instances: no Reservations[0].Instances[0].LaunchTime."
@@ -1111,7 +1154,7 @@ esac\n";
         answers.extend([ping(Some("Online")), sent(), invocation("Failed", "")]);
         let aws = Script::new(answers);
         let f = fake();
-        start_and_wait_for(&aws, &f, &f, ID, ALIAS, &AlwaysStart).unwrap();
+        start_and_wait_for(&aws, HOST_REGION, &f, &f, ID, ALIAS, &AlwaysStart).unwrap();
         assert_eq!(
             *f.lines.borrow(),
             vec![PATCHING.to_string(), format!("Ready: {ID}")]
@@ -1130,7 +1173,7 @@ esac\n";
             ("get-command-invocation", Ok(json!({"Status":"Success"}))),
         ]);
         let f = fake();
-        start_and_wait_for(&aws, &f, &f, ID, ALIAS, &AlwaysStart).unwrap();
+        start_and_wait_for(&aws, HOST_REGION, &f, &f, ID, ALIAS, &AlwaysStart).unwrap();
         assert_eq!(*f.lines.borrow(), vec![format!("Ready: {ID}")]);
         assert!(aws.answers.borrow().is_empty());
     }
@@ -1171,7 +1214,8 @@ esac\n";
             answers.insert(0, state("pending"));
             let aws = Script::new(answers);
             let f = fake();
-            let failure = start_and_wait_for(&aws, &f, &f, ID, ALIAS, &AlwaysStart).unwrap_err();
+            let failure =
+                start_and_wait_for(&aws, HOST_REGION, &f, &f, ID, ALIAS, &AlwaysStart).unwrap_err();
             assert_eq!(
                 failure.message,
                 format!("agentspace: Unexpected answer from {tail}")
@@ -1189,7 +1233,7 @@ esac\n";
             invocation("Success", "patched"),
         ]);
         let f = fake();
-        start_and_wait_for(&aws, &f, &f, ID, ALIAS, &AlwaysStart).unwrap();
+        start_and_wait_for(&aws, HOST_REGION, &f, &f, ID, ALIAS, &AlwaysStart).unwrap();
         assert_eq!(
             *aws.calls.borrow(),
             vec![
@@ -1225,7 +1269,7 @@ esac\n";
     fn both_linux_platforms_wait_with_todays_calls_and_lines() {
         let today = patched_once();
         let f = fake();
-        start_and_wait_for(&today, &f, &f, ID, ALIAS, &AlwaysStart).unwrap();
+        start_and_wait_for(&today, HOST_REGION, &f, &f, ID, ALIAS, &AlwaysStart).unwrap();
         let today_lines = f.lines.borrow().clone();
         assert_eq!(
             today_lines,
@@ -1237,7 +1281,8 @@ esac\n";
         ] {
             let aws = patched_once();
             let f = fake();
-            start_and_wait_for_on(&aws, &f, &f, ID, ALIAS, platform, &AlwaysStart).unwrap();
+            start_and_wait_for_on(&aws, HOST_REGION, &f, &f, ID, ALIAS, platform, &AlwaysStart)
+                .unwrap();
             assert_eq!(*aws.calls.borrow(), *today.calls.borrow());
             assert_eq!(*f.lines.borrow(), today_lines);
         }
@@ -1254,6 +1299,7 @@ esac\n";
         let f = fake();
         start_and_wait_for_on(
             &aws,
+            HOST_REGION,
             &f,
             &f,
             ID,
@@ -1287,6 +1333,7 @@ esac\n";
         let f = fake();
         let failure = start_and_wait_for_on(
             &aws,
+            HOST_REGION,
             &f,
             &f,
             ID,
@@ -1316,8 +1363,17 @@ esac\n";
             document: "AWS-RunPowerShellScript",
             fails: true,
         };
-        let failure = start_and_wait_for_on(&aws, &f, &f, ID, OTHER_ALIAS, &platform, &AlwaysStart)
-            .unwrap_err();
+        let failure = start_and_wait_for_on(
+            &aws,
+            HOST_REGION,
+            &f,
+            &f,
+            ID,
+            OTHER_ALIAS,
+            &platform,
+            &AlwaysStart,
+        )
+        .unwrap_err();
         assert_eq!(failure.message, fake::FAILED);
         assert!(aws.calls.borrow().is_empty(), "{:?}", aws.calls.borrow());
         assert_eq!(aws.answers.borrow().len(), 1);
@@ -1433,7 +1489,7 @@ esac\n";
             log: log.share(),
             refuses,
         };
-        let result = start_and_wait_for(&aws, &log, &fake(), ID, ALIAS, &gate);
+        let result = start_and_wait_for(&aws, HOST_REGION, &log, &fake(), ID, ALIAS, &gate);
         let lines = log.0.borrow().clone();
         let end = lines
             .iter()
@@ -1569,8 +1625,17 @@ esac\n";
             refuses,
         };
         let check = PatchCheck::of(&agentspace_platforms::LINUX_ARM64).unwrap();
-        let result =
-            start_and_wait_with(&aws, &log, &fake(), ID, ALIAS, &check, &gate, known_ready);
+        let result = start_and_wait_with(
+            &aws,
+            HOST_REGION,
+            &log,
+            &fake(),
+            ID,
+            ALIAS,
+            &check,
+            &gate,
+            known_ready,
+        );
         let lines = log.0.borrow().clone();
         (result, lines)
     }
@@ -1634,5 +1699,30 @@ esac\n";
     fn always_start_allows_both_questions() {
         assert_eq!(AlwaysStart.before_wait(ID), Ok(()));
         assert_eq!(AlwaysStart.before_start(ID), Ok(()));
+    }
+
+    /// Every call of the step names the region it is given, the host's (D183 R2): the state's
+    /// read, the wait for a stopping host, the start, Session Manager's read and the patch
+    /// question with its poll.
+    #[test]
+    fn every_call_of_the_step_names_the_hosts_region() {
+        let aws = Script::new(vec![
+            state("stopping"),
+            ("wait", Ok(json!({}))),
+            ("start-instances", Ok(json!({}))),
+            ping(Some("Online")),
+            sent(),
+            invocation("Success", "patched"),
+        ]);
+        let f = fake();
+        start_and_wait_for(&aws, "eu-west-3", &f, &f, ID, ALIAS, &AlwaysStart).unwrap();
+        assert!(aws.answers.borrow().is_empty());
+        let regions = aws.regions.borrow();
+        assert_eq!(regions.len(), 6);
+        assert!(regions.iter().all(|r| r == "eu-west-3"), "{regions:?}");
+
+        let aws = Script::new(vec![state("stopped")]);
+        assert!(would_start(&aws, "ap-south-2", ID).unwrap());
+        assert_eq!(*aws.regions.borrow(), vec!["ap-south-2".to_string()]);
     }
 }

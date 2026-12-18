@@ -99,6 +99,7 @@ pub(crate) fn run_key(
     agentspace_run::forget_ready_instance();
     let instance_id = start_and_wait_on(
         aws,
+        plan.host.region(),
         say,
         seams.clock,
         &plan.cache,

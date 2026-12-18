@@ -63,6 +63,8 @@ type Hook<'a> = Box<dyn Fn(&str) + 'a>;
 /// line before it answers, and answers from a script.
 struct HookAws<'a> {
     calls: RefCell<Vec<String>>,
+    /// Each call's region, in the order of the calls (D183 R2).
+    regions: RefCell<Vec<String>>,
     answers: RefCell<VecDeque<Result<Value, AwsError>>>,
     hook: Hook<'a>,
 }
@@ -74,6 +76,7 @@ impl<'a> HookAws<'a> {
     fn hooked(answers: Vec<Result<Value, AwsError>>, hook: Hook<'a>) -> Self {
         HookAws {
             calls: RefCell::default(),
+            regions: RefCell::default(),
             answers: RefCell::new(answers.into()),
             hook,
         }
@@ -91,6 +94,7 @@ impl Aws for HookAws<'_> {
             line.push_str(arg);
         }
         self.calls.borrow_mut().push(line.clone());
+        self.regions.borrow_mut().push(call.region.to_string());
         (self.hook)(&line);
         self.answers
             .borrow_mut()
@@ -565,6 +569,28 @@ fn a_retire_deletes_the_stack_waits_and_removes_the_files_then_the_record() {
     assert!(
         w.state_dir().join("leases.json").is_file(),
         "The lease state file is kept"
+    );
+}
+
+/// D183 R2: a host whose record names a region is retired in it: every call about its stack names
+/// that region, and the delete's line says it.
+#[test]
+fn a_host_in_another_region_is_retired_in_it_and_the_line_names_it() {
+    let w = World::new("retire-region", LINUX_ARM64);
+    let mut hosts = w.hosts();
+    let at = hosts.hosts.iter().position(|h| h.is_for(&w.key)).unwrap();
+    hosts.hosts[at].region = Some("eu-west-3".to_string());
+    w.write_hosts(&hosts);
+    let stack = w.key.stack_name();
+    let aws = HookAws::new(vec![status("CREATE_COMPLETE"), deleted(), gone()]);
+    let (result, lines) = w.retire(&aws, &TestClock::default(), false);
+    result.unwrap();
+    assert_eq!(*aws.regions.borrow(), ["eu-west-3"; 3]);
+    assert_eq!(
+        lines[0],
+        format!(
+            "Deleting stack '{stack}' in eu-west-3, and with it the host's instance and its disk..."
+        )
     );
 }
 
@@ -1770,6 +1796,7 @@ fn legacy_hosts() -> agentspace_hosts::Hosts {
         hosts: vec![agentspace_hosts::Host {
             project: "swimcoach".to_string(),
             platform: None,
+            region: None,
             stack: "agentspace-host-swimcoach".to_string(),
             state: agentspace_hosts::HostState::Ready,
             instance_id: None,

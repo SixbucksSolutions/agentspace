@@ -1189,7 +1189,8 @@ and is `ready`, its `expires_at` is the horizon.
 v0.12 on which platform (D91).** It holds one record per host: its project, from v0.12 its platform
 when that is not `linux/arm64`, its stack's name, its state, its instance ID once known, the start
 time of its last provisioning run, from v0.09 the instance type its stack was last deployed with
-(D67), and from v0.10 the time its last provisioning run that succeeded ended (D77). **A host is
+(D67), from v0.10 the time its last provisioning run that succeeded ended (D77), and from v1.11
+its region when that is not `us-east-2` (D183 R1). **A host is
 keyed by its project and its platform** (D91;
 [A host's platform and names](#a-hosts-platform-and-names)).
 It is laptop state, never output (D1): no lease command prints
@@ -1212,6 +1213,7 @@ schema disagree, both are wrong and MUST be fixed together.
 |---|---|---|
 | `project` | Yes | The project the host serves, in the lease contract's normalized form ([lease-api.md](lease-api.md#project)): `^[a-z0-9]([a-z0-9-]{0,30}[a-z0-9])?$(?!\n)` |
 | `platform` | No | From v0.12: the platform the host serves, the normalized platform, `<os>/<arch>` (D91, D101; architect, 2026-11-26, for v0.12-T01, pin P1): `^[a-z0-9]+/[a-z0-9]+$(?!\n)`, with no variant, since a platform with a variant is unsupported and makes no host (pin P21), and not one whose architecture is `aarch64`, which normalizes to `arm64`. **Absent means `linux/arm64`**, which is what every record written before v0.12 is, and a writer omits it for `linux/arm64` (pin P16; [A host's platform and names](#a-hosts-platform-and-names)) |
+| `region` | No | From v1.11: the AWS region the host was made in, which it keeps for life (D183 R1): `^[a-z]{2}(-[a-z]+)+-[0-9]+$(?!\n)`, a region's name such as `eu-west-3`. **Absent means `us-east-2`**, which is what every record written before v1.11 is. A writer MUST omit it for `us-east-2` and write it for every other region, after `platform`, so every record of a host in `us-east-2` is written byte for byte as before; a reader MUST take an explicit `us-east-2` as equal to absent, and such a record is written back without it. **Every AWS call about the host MUST name this region** (D183 R2; [operator.md, The AWS side](operator.md#the-aws-side)). A program before v1.11 refuses a record holding it, so v1.11's programs MUST be installed together |
 | `stack` | Yes | The host's CloudFormation stack (D44): `agentspace-host-<project>` for a `linux/arm64` host, swimcoach's included (D128), so at most 48 characters, 16 for the prefix and 32 for the project (D44; architect, 2026-11-20, for v0.07-T01), and from v0.12 `agentspace-<os>-<arch>-host-<project>` for a host of any other platform, at most 62 characters (D91). `^(agentspace-host-[a-z0-9]([a-z0-9-]{0,30}[a-z0-9])?\|agentspace-[a-z0-9]+-[a-z0-9]+-host-[a-z0-9]([a-z0-9-]{0,30}[a-z0-9])?)$(?!\n)`; a record whose `platform` is present and not `linux/arm64` holds the last form alone, and every other record one of the first two, which the schema checks |
 | `state` | Yes | `creating`, `ready` or `failed` ([Its states](#its-states)) |
 | `instance_id` | No | The host's EC2 instance ID, cached from its stack's `InstanceId` output: `^i-([0-9a-f]{8}\|[0-9a-f]{17})$(?!\n)`. Absent until a writer has read it ([The instance ID](#the-instance-id)) |

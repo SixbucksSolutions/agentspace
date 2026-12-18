@@ -54,6 +54,11 @@ pub struct Host {
     /// it read it, and only the writer that adds a record sets it: [`Host::new`] gives `None` for a
     /// `linux/arm64` host and the platform for any other. [`Host::platform`] reads it.
     pub platform: Option<String>,
+    /// From v1.11 (D183 R1, D184 L4): the region the host was made in, which it keeps for life.
+    /// `None` when the record has no `region` member or names `us-east-2`, which a reader takes as
+    /// equal to absent; a writer writes it after `platform`, and omits it for `None`, so a record
+    /// naming `us-east-2` is written back without it. [`Host::region`] reads it.
+    pub region: Option<String>,
     /// The host's CloudFormation stack: `agentspace-host-<project>`, from v0.12
     /// `agentspace-<os>-<arch>-host-<project>` for a host of another platform (D44, D91).
     pub stack: String,
@@ -165,6 +170,7 @@ impl Host {
         Host {
             project: key.project.clone(),
             platform: (!key.is_linux_arm64()).then(|| key.platform.clone()),
+            region: None,
             stack: key.stack_name(),
             state,
             instance_id: None,
@@ -180,6 +186,15 @@ impl Host {
     /// (D101). A stored platform is never normalized.
     pub fn platform(&self) -> &str {
         self.platform.as_deref().unwrap_or(LINUX_ARM64)
+    }
+
+    /// The record's region (D183 R1, D184 L4): its `region` member, or
+    /// [`DEFAULT_REGION`](agentspace_operator_api::DEFAULT_REGION) when it has none. Every AWS call
+    /// about the host names it (D183 R2).
+    pub fn region(&self) -> &str {
+        self.region
+            .as_deref()
+            .unwrap_or(agentspace_operator_api::DEFAULT_REGION)
     }
 
     /// The record's key: its project and its platform, a record without `platform` being
@@ -289,6 +304,8 @@ fn record_from(v: &Value) -> Result<Host, Invalid> {
     Ok(Host {
         project: text(o, "project")?.ok_or(Invalid::Schema)?,
         platform: text(o, "platform")?,
+        // An explicit us-east-2 reads as absent (D183 R1).
+        region: text(o, "region")?.filter(|r| r != agentspace_operator_api::DEFAULT_REGION),
         stack: text(o, "stack")?.ok_or(Invalid::Schema)?,
         state: text(o, "state")?
             .as_deref()
@@ -370,6 +387,16 @@ pub fn serialize(hosts: &Hosts) -> Result<Vec<u8>, Invalid> {
             out.push_str(",\"platform\":");
             out.push_str(&json::quote(platform));
         }
+        // Written after platform, and only for a region other than us-east-2 (D183 R1): a record
+        // given an explicit us-east-2 is written without it, as a reader takes it.
+        if let Some(region) = h
+            .region
+            .as_deref()
+            .filter(|r| *r != agentspace_operator_api::DEFAULT_REGION)
+        {
+            out.push_str(",\"region\":");
+            out.push_str(&json::quote(region));
+        }
         out.push_str(",\"stack\":");
         out.push_str(&json::quote(&h.stack));
         out.push_str(",\"state\":");
@@ -424,6 +451,7 @@ mod tests {
             full_run_at: None,
             fingerprint: None,
             platform: None,
+            region: None,
             project: project.to_string(),
             stack: stack.to_string(),
             state,
@@ -710,8 +738,9 @@ mod tests {
         patterns(&schema, &mut found);
         // project, platform and its `not`, the stack's three (the member's, and the `then` and
         // `else` of a record's platform) and the `then`'s `not`, instance_id, instance_type and the
-        // time (v0.12-T01, D91), and from v1.06 the fingerprint's five (D162).
-        assert_eq!(found.len(), 15, "{found:?}");
+        // time (v0.12-T01, D91), from v1.06 the fingerprint's five (D162), and from v1.11 the
+        // region's (D183 R1).
+        assert_eq!(found.len(), 16, "{found:?}");
         for p in found {
             assert!(p.ends_with("$(?!\\n)"), "{p}");
         }
@@ -1147,7 +1176,7 @@ mod tests {
         };
     }
 
-    const VALID_SAMPLES: [(&str, &str); 8] = [
+    const VALID_SAMPLES: [(&str, &str); 9] = [
         sample!("hosts.state.creating-and-failed.json"),
         sample!("hosts.state.fingerprint.json"),
         sample!("hosts.state.full.json"),
@@ -1156,9 +1185,10 @@ mod tests {
         sample!("hosts.state.last-success.json"),
         sample!("hosts.state.platform-linux-arm64-written.json"),
         sample!("hosts.state.platforms.json"),
+        sample!("hosts.state.region.json"),
     ];
 
-    const INVALID_SAMPLES: [(&str, &str); 29] = [
+    const INVALID_SAMPLES: [(&str, &str); 32] = [
         sample!("invalid/hosts.state.bad-instance-id.json"),
         sample!("invalid/hosts.state.bare-array.json"),
         sample!("invalid/hosts.state.extra-member.json"),
@@ -1183,6 +1213,9 @@ mod tests {
         sample!("invalid/hosts.state.platform-null.json"),
         sample!("invalid/hosts.state.platform-uppercase.json"),
         sample!("invalid/hosts.state.platform-with-variant.json"),
+        sample!("invalid/hosts.state.region-bad.json"),
+        sample!("invalid/hosts.state.region-trailing-line-feed.json"),
+        sample!("invalid/hosts.state.region-trailing-space.json"),
         sample!("invalid/hosts.state.stack-of-other-name.json"),
         sample!("invalid/hosts.state.time-with-offset.json"),
         sample!("invalid/hosts.state.unknown-state.json"),

@@ -74,7 +74,8 @@ struct Question {
     log_command: String,
 }
 
-/// The wait on a `linux/arm64` host: [`wait_on`] with its seam.
+/// The wait on a `linux/arm64` host in the region of a record with none: [`wait_on`] with its
+/// seam.
 #[cfg(test)]
 pub(crate) fn wait(
     aws: &dyn Aws,
@@ -85,6 +86,7 @@ pub(crate) fn wait(
 ) -> Result<PatchOutcome, Failure> {
     wait_on(
         aws,
+        agentspace_operator_api::DEFAULT_REGION,
         say,
         clock,
         id,
@@ -96,9 +98,11 @@ pub(crate) fn wait(
 /// The wait, for the host `id` of `platform`, whose alias `alias` the deadline's and the warning's
 /// hint names (`agentspace-host.<host name>`), with
 /// the platform's log command (`journalctl -u agentspace-patch` on Linux). A platform whose patch
-/// check fails ends the wait with that failure before any line or call.
+/// check fails ends the wait with that failure before any line or call. Every call is made in
+/// `region`, the host's (D183 R2).
 pub(crate) fn wait_on(
     aws: &dyn Aws,
+    region: &str,
     say: &dyn Say,
     clock: &dyn Clock,
     id: &str,
@@ -121,7 +125,7 @@ pub(crate) fn wait_on(
     let started = clock.now();
     let mut last: Option<&str> = None;
     loop {
-        let message = match check(aws, clock, id, &question)? {
+        let message = match check(aws, region, clock, id, &question)? {
             Check::Patched => {
                 say.progress(&format!("Patched: {id}"), None);
                 return Ok(PatchOutcome::Patched);
@@ -153,14 +157,16 @@ pub(crate) fn wait_on(
 /// One check: Session Manager's agent, then, when it is `Online`, the question.
 fn check(
     aws: &dyn Aws,
+    region: &str,
     clock: &dyn Clock,
     id: &str,
     question: &Question,
 ) -> Result<Check, Failure> {
-    if !session_manager_online(aws, id)? {
+    if !session_manager_online(aws, region, id)? {
         return Ok(Check::NotOnline);
     }
     let sent = aws.call(&Call {
+        region,
         service: "ssm",
         operation: "send-command",
         args: &[
@@ -199,6 +205,7 @@ fn check(
         // A failed poll is polled again: the invocation is often not readable for a moment after
         // send-command (operator.md, Calls by command).
         let Ok(invocation) = aws.call(&Call {
+            region,
             service: "ssm",
             operation: "get-command-invocation",
             args: &["--command-id", command_id, "--instance-id", id],
@@ -231,9 +238,10 @@ fn check(
 /// `ssm describe-instance-information --filters Key=InstanceIds,Values=<id>` (JSON): online only
 /// when `InstanceInformationList[0].PingStatus` is `Online`, and an empty list is not online. A
 /// failed call fails `sync`, under AWS failures, as it fails `up`.
-fn session_manager_online(aws: &dyn Aws, id: &str) -> Result<bool, Failure> {
+fn session_manager_online(aws: &dyn Aws, region: &str, id: &str) -> Result<bool, Failure> {
     let filter = format!("Key=InstanceIds,Values={id}");
     let answer = aws.call(&Call {
+        region,
         service: "ssm",
         operation: "describe-instance-information",
         args: &["--filters", &filter],
@@ -288,6 +296,8 @@ mod tests {
         answers: RefCell<VecDeque<Answer>>,
         then: Option<Vec<Answer>>,
         calls: RefCell<Vec<String>>,
+        /// Each call's region, in order (D183 R2).
+        regions: RefCell<Vec<String>>,
     }
 
     impl Script {
@@ -296,6 +306,7 @@ mod tests {
                 answers: RefCell::new(answers.into()),
                 then: None,
                 calls: RefCell::new(Vec::new()),
+                regions: RefCell::new(Vec::new()),
             }
         }
     }
@@ -305,6 +316,7 @@ mod tests {
             let mut line = vec![call.service, call.operation];
             line.extend(call.args);
             self.calls.borrow_mut().push(line.join(" "));
+            self.regions.borrow_mut().push(call.region.to_string());
             let mut answers = self.answers.borrow_mut();
             if answers.is_empty()
                 && let Some(then) = &self.then
@@ -414,6 +426,18 @@ mod tests {
         assert_eq!(*f.lines.borrow(), vec![checking(), patched()]);
         assert!(aws.answers.borrow().is_empty());
         assert_eq!(f.now.get(), Duration::ZERO);
+    }
+
+    /// Every call of the wait names the region it is given, the host's (D183 R2).
+    #[test]
+    fn every_call_of_the_wait_names_the_hosts_region() {
+        let aws = Script::new(asked(invocation("Success", "patched")));
+        let f = fake();
+        let platform = &agentspace_platforms::LINUX_ARM64;
+        wait_on(&aws, "eu-west-3", &f, &f, ID, "agentspace", platform).unwrap();
+        let regions = aws.regions.borrow();
+        assert_eq!(regions.len(), 3);
+        assert!(regions.iter().all(|r| r == "eu-west-3"), "{regions:?}");
     }
 
     #[test]
@@ -857,7 +881,16 @@ mod tests {
         let aws = Script::new(answers);
         let f = fake();
         assert_eq!(
-            wait_on(&aws, &f, &f, ID, alias, &PowerShellPlatform).unwrap(),
+            wait_on(
+                &aws,
+                agentspace_operator_api::DEFAULT_REGION,
+                &f,
+                &f,
+                ID,
+                alias,
+                &PowerShellPlatform
+            )
+            .unwrap(),
             PatchOutcome::Failed
         );
         let json = serde_json::json!({ "commands": [PS_QUESTION] }).to_string();
@@ -884,9 +917,17 @@ mod tests {
         aws.then = Some(asked(invocation("Success", "pending")));
         let f = fake();
         assert_eq!(
-            wait_on(&aws, &f, &f, ID, alias, &PowerShellPlatform)
-                .unwrap_err()
-                .message,
+            wait_on(
+                &aws,
+                agentspace_operator_api::DEFAULT_REGION,
+                &f,
+                &f,
+                ID,
+                alias,
+                &PowerShellPlatform
+            )
+            .unwrap_err()
+            .message,
             format!(
                 "agentspace: {ID} did not finish its patch run within 30 minutes; check: ssh {alias} cat C:/ProgramData/agentspace/patch.log"
             )
@@ -902,7 +943,16 @@ mod tests {
         ] {
             let aws = Script::new(asked(invocation("Success", "patched")));
             let f = fake();
-            wait_on(&aws, &f, &f, ID, "agentspace", platform).unwrap();
+            wait_on(
+                &aws,
+                agentspace_operator_api::DEFAULT_REGION,
+                &f,
+                &f,
+                ID,
+                "agentspace",
+                platform,
+            )
+            .unwrap();
             assert_eq!(
                 aws.calls.borrow()[1],
                 format!(

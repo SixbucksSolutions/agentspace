@@ -60,7 +60,15 @@ pub mod api {
         clock: &FakeClock,
         id: &str,
     ) -> Result<(), Failure> {
-        agentspace_box::start_and_wait_for(aws, say, clock, id, ALIAS, &agentspace_box::AlwaysStart)
+        agentspace_box::start_and_wait_for(
+            aws,
+            agentspace_operator_api::DEFAULT_REGION,
+            say,
+            clock,
+            id,
+            ALIAS,
+            &agentspace_box::AlwaysStart,
+        )
     }
 
     /// What the crate decides from the read of `instance-id.json`: `Ok(Some(id))` for a cache
@@ -84,10 +92,11 @@ pub mod api {
 
     /// The same rebuild from the stack named `stack`, a host's.
     pub fn rebuild_cache_for(aws: &FakeAws, stack: &str) -> Result<(String, Vec<u8>), Failure> {
-        agentspace_box::instance_id_from_stack(aws, stack).map(|id| {
-            let bytes = agentspace_box::cache_bytes(&id);
-            (id, bytes)
-        })
+        agentspace_box::instance_id_from_stack(aws, agentspace_operator_api::DEFAULT_REGION, stack)
+            .map(|id| {
+                let bytes = agentspace_box::cache_bytes(&id);
+                (id, bytes)
+            })
     }
 
     /// The bytes of the cache for `id`: compact JSON, no byte order mark, no line ending.
@@ -135,6 +144,7 @@ pub mod api {
     pub fn up_for(sim: &Sim, cache: &FakeCache, stack: &str) -> Result<String, Failure> {
         agentspace_box::start_and_wait(
             &sim.aws,
+            agentspace_operator_api::DEFAULT_REGION,
             &sim.say,
             &*sim.clock,
             cache,

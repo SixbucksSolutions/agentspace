@@ -5,6 +5,8 @@
 //! Each text MUST equal its block in docs/operator.md, with a line feed after every line, the last
 //! included and no carriage return (gap FA-13). A change to either MUST change both.
 
+use std::sync::LazyLock;
+
 pub(crate) const TOP: &str = r##"Usage: agentspace-operator <command> [-Host <project> | -All] [-Platform <os/arch>] [-GiB <n>] [-Alias <alias>] [-InstanceType <type>] [-Confirm <host name>] [-Unleased] [-Project <project>] [-Remove] [-Quiet] [--help]
 
 Manages agentspace's hosts from the laptop: each host's stack, its power, its
@@ -68,15 +70,19 @@ Exit codes:
   1  Failure or usage error; the message on stderr says which
 "##;
 
-pub(crate) const DEPLOY: &str = concat!(
-    r##"Usage: agentspace-operator deploy -Host <project> [-Platform <os/arch>] [-InstanceType <type>] [-Quiet]
+/// `deploy`'s help. The region a new host is made in is
+/// [`DEFAULT_REGION`](agentspace_operator_api::DEFAULT_REGION), the one region literal in product
+/// code, so the text is put together once, at its first use (D183 R2).
+pub(crate) static DEPLOY: LazyLock<String> = LazyLock::new(|| {
+    [
+        r##"Usage: agentspace-operator deploy -Host <project> [-Platform <os/arch>] [-InstanceType <type>] [-Quiet]
 
-Creates or updates a host's CloudFormation stack in "##,
-    agentspace_operator_api::region!(),
-    r##" from its
+Creates or updates a host's CloudFormation stack in the host's region from its
 template, records the host's instance type in ~/.agentspace/hosts.json, then
 runs sync. It deploys the stack of -Host's project's host: when there is
-none, it creates it with the SubnetId and VpcId in
+none, it creates it in "##,
+        agentspace_operator_api::DEFAULT_REGION,
+        r##" with the SubnetId and VpcId in
 ~/.agentspace/stack-parameters.json, whose InstanceType is ignored, your
 ~/.ssh/id_ed25519.pub and the SSH CA's public key; when there is one, it
 keeps every parameter but -InstanceType's as it was.
@@ -94,8 +100,10 @@ Never change the template's ImageId on a live stack: it replaces the instance
 and its disk.
 
 Exit codes: 0 success, 1 failure.
-"##
-);
+"##,
+    ]
+    .concat()
+});
 
 pub(crate) const UP: &str = r##"Usage: agentspace-operator up -Host <project> [-Platform <os/arch>] [-Alias <alias>] [-Quiet]
 
@@ -234,15 +242,12 @@ that finds another one running exits at once.
 Exit codes: 0 success, or another guard is running; 1 failure.
 "##;
 
-pub(crate) const RETIRE: &str = concat!(
-    r##"Usage: agentspace-operator retire -Host <project> [-Platform <os/arch>] -Confirm <host name> [-Quiet]
+pub(crate) const RETIRE: &str = r##"Usage: agentspace-operator retire -Host <project> [-Platform <os/arch>] -Confirm <host name> [-Quiet]
 
-Destroys a host for good: deletes its CloudFormation stack in "##,
-    agentspace_operator_api::region!(),
-    r##",
-which deletes the host's instance and its root volume, waits for the delete
-to end, then removes the host's record from ~/.agentspace/hosts.json, its
-folder in ~/.agentspace/hosts, its SSH alias and its host key. The root
+Destroys a host for good: deletes its CloudFormation stack in the host's
+region, which deletes the host's instance and its root volume, waits for the
+delete to end, then removes the host's record from ~/.agentspace/hosts.json,
+its folder in ~/.agentspace/hosts, its SSH alias and its host key. The root
 volume, and everything on it, is gone for good. The project's next lease on
 that platform makes a new host.
 
@@ -257,8 +262,7 @@ on. A host with no record has nothing to retire. Run it again to
 finish a retire that stopped part way.
 
 Exit codes: 0 retired, or nothing to retire; 1 failure.
-"##
-);
+"##;
 
 pub(crate) const GITHUB_TOKEN: &str = r##"Usage: agentspace-operator github-token -Project <project> [-Remove] [-Quiet]
 

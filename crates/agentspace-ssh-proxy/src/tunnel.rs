@@ -98,13 +98,14 @@ pub fn resolve(seam: Option<&OsStr>) -> Result<Tunnel, Failure> {
     }
 }
 
-/// The tunnel's arguments, in the order operator.md gives them.
-pub fn arguments(instance_id: &str) -> Vec<String> {
+/// The tunnel's arguments, in the order operator.md gives them. `region` is the host's, its
+/// record's (D183 R2).
+pub fn arguments(region: &str, instance_id: &str) -> Vec<String> {
     [
         "ssm",
         "start-session",
         "--region",
-        agentspace_operator_api::REGION,
+        region,
         "--target",
         instance_id,
         "--document-name",
@@ -142,7 +143,7 @@ fn add_arguments(cmd: &mut Command, arguments: Vec<String>) {
     }
 }
 
-/// Gives `cmd` the tunnel's arguments, `PATH` and standard streams.
+/// Gives `cmd` the tunnel's arguments, `--region <region>` the host's, `PATH` and standard streams.
 ///
 /// - `PATH` is `path`, the two folders first (step 2), set on the command itself so that the
 ///   tunnel's AWS CLI finds Session Manager's plugin whatever the system.
@@ -151,8 +152,8 @@ fn add_arguments(cmd: &mut Command, arguments: Vec<String>) {
 /// - Standard input and output are the ProxyCommand's own. Standard error is the ProxyCommand's
 ///   only when `diagnostic`, and is otherwise discarded: what the AWS CLI and Session Manager's
 ///   plugin write there is backend text.
-pub fn prepare(cmd: &mut Command, instance_id: &str, path: &OsStr, diagnostic: bool) {
-    add_arguments(cmd, arguments(instance_id));
+pub fn prepare(cmd: &mut Command, region: &str, instance_id: &str, path: &OsStr, diagnostic: bool) {
+    add_arguments(cmd, arguments(region, instance_id));
     cmd.env("PATH", path);
     agentspace_run::prepare_child_env(cmd);
     cmd.stdin(Stdio::inherit()).stdout(Stdio::inherit());
@@ -178,15 +179,16 @@ fn exit_code(status: ExitStatus) -> i32 {
 }
 
 /// Runs the tunnel to its end and returns its exit code. A tunnel that cannot be started is the
-/// "Could not reach the host" failure.
+/// "Could not reach the host" failure. The session is started in `region`, the host's (D183 R2).
 pub fn run(
     tunnel: &Tunnel,
+    region: &str,
     instance_id: &str,
     path: &OsString,
     diagnostic: bool,
 ) -> Result<i32, Failure> {
     let mut cmd = Command::new(&tunnel.program);
-    prepare(&mut cmd, instance_id, path, diagnostic);
+    prepare(&mut cmd, region, instance_id, path, diagnostic);
     let ended = cmd.spawn().and_then(|mut child| {
         // Right after the spawn, before the wait (D161 P1).
         agentspace_run::unthrottle_child(&child);
@@ -205,8 +207,17 @@ mod tests {
     #[test]
     fn the_arguments_are_operator_mds_line() {
         assert_eq!(
-            arguments("i-1234567890abcdef0").join(" "),
+            arguments(
+                agentspace_operator_api::DEFAULT_REGION,
+                "i-1234567890abcdef0"
+            )
+            .join(" "),
             "ssm start-session --region us-east-2 --target i-1234567890abcdef0 --document-name AWS-StartSSHSession --parameters portNumber=22"
+        );
+        // A host in another region is reached in it (D183 R2).
+        assert_eq!(
+            arguments("eu-west-3", "i-1234567890abcdef0").join(" "),
+            "ssm start-session --region eu-west-3 --target i-1234567890abcdef0 --document-name AWS-StartSSHSession --parameters portNumber=22"
         );
     }
 
@@ -303,6 +314,7 @@ mod tests {
         cmd.env("C28F_POSIX_FD_STATE", "leaked");
         prepare(
             &mut cmd,
+            agentspace_operator_api::DEFAULT_REGION,
             "i-1234567890abcdef0",
             OsStr::new("first;second;"),
             diagnostic,
@@ -343,7 +355,14 @@ mod tests {
             program: dir.join("gone.exe"),
             cannot_start: "agentspace: Could not run the tunnel.".to_string(),
         };
-        let failure = run(&tunnel, "i-1234567890abcdef0", &OsString::from("x"), false).unwrap_err();
+        let failure = run(
+            &tunnel,
+            agentspace_operator_api::DEFAULT_REGION,
+            "i-1234567890abcdef0",
+            &OsString::from("x"),
+            false,
+        )
+        .unwrap_err();
         assert_eq!(failure.caller, CallerFailure::CouldNotReach);
         assert_eq!(failure.message, "agentspace: Could not run the tunnel.");
         let _ = std::fs::remove_dir_all(&dir);

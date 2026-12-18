@@ -857,9 +857,12 @@ pub(crate) fn run_keyed(
     // its own operator alias, which the step is given (operator.md, From the command line, "What a
     // command takes from its host"; D144 C1).
     let alias = key.operator_alias();
+    // In the host's region, its record's as the deploy left it (D183 R2).
+    let region = host_region(&home, key).map_err(|f| fail("start", f))?;
     agentspace_run::forget_ready_instance();
     agentspace_box::start_and_wait_for_on(
         aws,
+        &region,
         say,
         seams.clock,
         &instance_id,
@@ -934,6 +937,15 @@ pub(crate) fn run_keyed(
     Ok(())
 }
 
+/// The host's region, its record's as it stands now (D183 R1, R2): read after the deploy, which
+/// made or updated the stack there. A host with no record fails with the "has no host" message.
+fn host_region(home: &Path, key: &HostKey) -> Result<String, Failure> {
+    let hosts = read_hosts(home)?;
+    agentspace_hosts::host_for_keyed(&hosts, key)
+        .map(|record| record.region().to_string())
+        .ok_or_else(|| crate::registry::no_host_keyed(key))
+}
+
 /// The quick start (D162 Q4 to Q6), between step 3 and step 4 of the run on the host `key`: the
 /// choice, read under the lease state lock, and its `quick` line. **`Ok(true)` when the quick start
 /// ended the run**, its steps logged `quick begun`, `start done`, `record done`, step 9's lines and
@@ -1003,6 +1015,7 @@ fn quick_start(
     agentspace_run::forget_ready_instance();
     let started = agentspace_box::start_and_wait_on(
         aws,
+        record.region(),
         say,
         seams.clock,
         &cache,
@@ -1108,6 +1121,7 @@ mod tests {
             hosts: vec![Host {
                 project: BOX_PROJECT.to_string(),
                 platform: None,
+                region: None,
                 stack: "agentspace-host-swimcoach".to_string(),
                 state: HostState::Ready,
                 instance_id: None,

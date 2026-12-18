@@ -74,6 +74,7 @@ fn a_file_that_is_no_program_fails_to_start_at_once_with_no_dialog_whatever_the_
         let before = unsafe { GetThreadErrorMode() };
         let started = Instant::now();
         let call = |output| Call {
+            region: agentspace_operator_api::DEFAULT_REGION,
             service: "ec2",
             operation: "describe-instances",
             args: &[],

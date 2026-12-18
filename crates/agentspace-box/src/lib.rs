@@ -31,6 +31,9 @@
 //!
 //!   Each of the four takes a [`StartGate`], its last argument, which the step asks before it starts
 //!   the host: the step itself reads no lease (D172 K1).
+//!
+//!   **Every entry point that makes an AWS call takes the host's region, after the [`Aws`]**, and
+//!   every call it makes names it (D183 R2): a host keeps the region it was made in (D183 R1).
 //! - [`start_and_wait_known_ready_on`]: [`start_and_wait_on`] for a nested `up`, with the instance
 //!   the command that started it has already found ready, which a `running` host is not waited for
 //!   again (D171 G7, D172 K13). **This crate reads no environment:** the caller passes the ID.
@@ -112,8 +115,13 @@ use agentspace_operator_api::Mode;
 ///
 /// `gate` is asked whether the host may be started, before the wait for a `stopping` host and
 /// before each `start-instances`. Its refusal ends the step with nothing started (D172 K1).
+///
+/// `region` is the host's region, its record's (`agentspace_hosts::Host::region`), which every AWS
+/// call of the step names (D183 R2).
+#[allow(clippy::too_many_arguments)]
 pub fn start_and_wait(
     aws: &dyn Aws,
+    region: &str,
     say: &dyn Say,
     clock: &dyn Clock,
     cache: &dyn InstanceIdCache,
@@ -123,6 +131,7 @@ pub fn start_and_wait(
 ) -> Result<String, Failure> {
     start_and_wait_on(
         aws,
+        region,
         say,
         clock,
         cache,
@@ -150,6 +159,7 @@ pub fn start_and_wait(
 #[allow(clippy::too_many_arguments)]
 pub fn start_and_wait_on(
     aws: &dyn Aws,
+    region: &str,
     say: &dyn Say,
     clock: &dyn Clock,
     cache: &dyn InstanceIdCache,
@@ -158,7 +168,9 @@ pub fn start_and_wait_on(
     platform: &dyn HostPlatform,
     gate: &dyn StartGate,
 ) -> Result<String, Failure> {
-    start_and_wait_known_ready_on(aws, say, clock, cache, stack, alias, platform, gate, None)
+    start_and_wait_known_ready_on(
+        aws, region, say, clock, cache, stack, alias, platform, gate, None,
+    )
 }
 
 /// [`start_and_wait_on`] with the instance a nested `up` was told is ready (operator.md, Starting a
@@ -175,6 +187,7 @@ pub fn start_and_wait_on(
 #[allow(clippy::too_many_arguments)]
 pub fn start_and_wait_known_ready_on(
     aws: &dyn Aws,
+    region: &str,
     say: &dyn Say,
     clock: &dyn Clock,
     cache: &dyn InstanceIdCache,
@@ -186,8 +199,18 @@ pub fn start_and_wait_known_ready_on(
 ) -> Result<String, Failure> {
     // The platform's patch check is read first: a row that fails ends the step before any call.
     let check = wait::PatchCheck::of(platform)?;
-    let id = instance_id(aws, cache, stack)?;
-    wait::start_and_wait_with(aws, say, clock, &id, alias, &check, gate, known_ready)?;
+    let id = instance_id(aws, region, cache, stack)?;
+    wait::start_and_wait_with(
+        aws,
+        region,
+        say,
+        clock,
+        &id,
+        alias,
+        &check,
+        gate,
+        known_ready,
+    )?;
     Ok(id)
 }
 
@@ -264,6 +287,7 @@ mod tests {
         };
         let failure = start_and_wait_on(
             &aws,
+            agentspace_operator_api::DEFAULT_REGION,
             &say,
             &clock,
             &cache,
@@ -280,6 +304,7 @@ mod tests {
 
         let failure = start_and_wait_on(
             &aws,
+            agentspace_operator_api::DEFAULT_REGION,
             &say,
             &clock,
             &cache,
@@ -343,6 +368,7 @@ mod tests {
             let result = match known {
                 Some(known) => start_and_wait_known_ready_on(
                     &aws,
+                    agentspace_operator_api::DEFAULT_REGION,
                     &say,
                     &clock,
                     &Held,
@@ -354,6 +380,7 @@ mod tests {
                 ),
                 None => start_and_wait_on(
                     &aws,
+                    agentspace_operator_api::DEFAULT_REGION,
                     &say,
                     &clock,
                     &Held,
