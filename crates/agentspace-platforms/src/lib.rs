@@ -78,8 +78,9 @@ pub const LINUX_AMD64_FULL_IMAGE: &str =
 /// `linux/arm64`: Canonical's public parameter for Ubuntu 26.04 LTS `server-minimal` on `arm64`
 /// (D183 M1), and the template's own type.
 ///
-/// The image is this one setting (D183 M2): a return to the full image is changing
-/// `image_parameter` below to [`LINUX_ARM64_FULL_IMAGE`], and nothing else. Either way only a new
+/// The image is this one setting (D183 M2): a return to the full image is one line of product
+/// code, `image_parameter` below set to [`LINUX_ARM64_FULL_IMAGE`]; the tests, conformance cases
+/// and docs/operator.md rows that pin the minimal parameter change with it. Either way only a new
 /// stack takes it: a live stack keeps its image, since an update never passes `ImageId`.
 pub static LINUX_ARM64: Linux = Linux {
     platform: "linux/arm64",
@@ -95,8 +96,9 @@ pub static LINUX_ARM64: Linux = Linux {
 /// `linux/amd64`: Canonical's public parameter for Ubuntu 26.04 LTS `server-minimal` on `amd64`
 /// (D183 M1), and `m8a.xlarge`.
 ///
-/// The image is this one setting (D183 M2): a return to the full image is changing
-/// `image_parameter` below to [`LINUX_AMD64_FULL_IMAGE`], and nothing else. Either way only a new
+/// The image is this one setting (D183 M2): a return to the full image is one line of product
+/// code, `image_parameter` below set to [`LINUX_AMD64_FULL_IMAGE`]; the tests, conformance cases
+/// and docs/operator.md rows that pin the minimal parameter change with it. Either way only a new
 /// stack takes it: a live stack keeps its image, since an update never passes `ImageId`.
 pub static LINUX_AMD64: Linux = Linux {
     platform: "linux/amd64",

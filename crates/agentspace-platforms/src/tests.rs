@@ -382,7 +382,7 @@ fn each_linux_platform_takes_the_minimal_image_with_the_full_one_kept_beside_it(
         assert_eq!(
             minimal.replacen("/ubuntu/server-minimal/", "/ubuntu/server/", 1),
             full,
-            "the full and minimal parameters differ only in server against server-minimal (D183 M2)"
+            "The full and minimal parameters differ only in server against server-minimal (D183 M2)"
         );
     }
 }
