@@ -1252,3 +1252,47 @@ mod ready_instance_tests {
         assert_eq!(carried(&prepared()), Some("the first"));
     }
 }
+
+/// The region a call passes, on every platform (D183 R2, D184 L4): its own [`Call::region`], in
+/// gap FB-07's place, whatever region it names.
+#[cfg(test)]
+mod region_tests {
+    use super::*;
+
+    fn passed(region: &str) -> Vec<String> {
+        let call = Call {
+            region,
+            service: "ec2",
+            operation: "describe-instances",
+            args: &["--instance-ids", "i-0123456789abcdef0"],
+            output: Output::Json,
+        };
+        aws_args(&call)
+            .iter()
+            .map(|a| a.to_string_lossy().into_owned())
+            .collect()
+    }
+
+    #[test]
+    fn a_call_passes_its_own_region() {
+        for region in [
+            agentspace_operator_api::DEFAULT_REGION,
+            "eu-west-3",
+            "ap-south-2",
+        ] {
+            assert_eq!(
+                passed(region),
+                [
+                    "ec2",
+                    "describe-instances",
+                    "--region",
+                    region,
+                    "--output",
+                    "json",
+                    "--instance-ids",
+                    "i-0123456789abcdef0",
+                ]
+            );
+        }
+    }
+}

@@ -141,10 +141,10 @@ Exit codes:
 $script:RtHelpRetire = @'
 Usage: agentspace-operator retire -Host <project> [-Platform <os/arch>] -Confirm <host name> [-Quiet]
 
-Destroys a host for good: deletes its CloudFormation stack in us-east-2,
-which deletes the host's instance and its root volume, waits for the delete
-to end, then removes the host's record from ~/.agentspace/hosts.json, its
-folder in ~/.agentspace/hosts, its SSH alias and its host key. The root
+Destroys a host for good: deletes its CloudFormation stack in the host's
+region, which deletes the host's instance and its root volume, waits for the
+delete to end, then removes the host's record from ~/.agentspace/hosts.json,
+its folder in ~/.agentspace/hosts, its SSH alias and its host key. The root
 volume, and everything on it, is gone for good. The project's next lease on
 that platform makes a new host.
 

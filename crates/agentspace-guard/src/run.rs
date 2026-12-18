@@ -3,9 +3,9 @@
 //! RFC 2119 keywords, and the capitals are load-bearing.
 //!
 //! The run takes `guard.lock`, reads the host registry and the lease state file without their
-//! locks, finds each host's instance ID, asks EC2 about every host in one call, has
+//! locks, finds each host's instance ID, asks EC2 about every host in one call a region, has
 //! [`decide`](crate::decide::decide) decide each host, carries out what it returns, and sends
-//! every running host its horizon. It writes neither file it reads. The streams are `say`'s
+//! every running host its horizon. Every call about a host is made in its region (D183 R2). It writes neither file it reads. The streams are `say`'s
 //! alone, and the log is [`crate::log`]'s.
 //!
 //! **Where each line goes.** A progress line, the three of step 6 and the closing line of step 8,
@@ -112,16 +112,18 @@ fn no_seam(platform: &str) -> Failure {
 /// `--parameters` is `commands=<command>` on `AWS-RunShellScript`, byte for byte as before v0.12,
 /// and the JSON value `{"commands":["<command>"]}` on every other document. `platform` is the seam
 /// of the host's platform, or `None` for a record whose platform, `record_platform`, agentspace has
-/// no seam for: that send makes no call and fails with [`no_seam`] (pin P10).
+/// no seam for: that send makes no call and fails with [`no_seam`] (pin P10). The send is made in
+/// `region`, the host's (D183 R2).
 fn send_horizon_for(
     aws: &dyn Aws,
+    region: &str,
     platform: Option<&dyn HostPlatform>,
     record_platform: &str,
     instance_id: &str,
     horizon: i64,
 ) -> Result<(), Failure> {
     match platform {
-        Some(platform) => send_horizon_on(aws, instance_id, platform, horizon),
+        Some(platform) => send_horizon_on(aws, region, instance_id, platform, horizon),
         None => Err(no_seam(record_platform)),
     }
 }
@@ -279,7 +281,7 @@ fn execute_with(
         let id = match &host.instance_id {
             Some(id) => id.clone(),
             None if host.state == HostState::Ready => {
-                match instance_id_from_stack(aws, &host.stack) {
+                match instance_id_from_stack(aws, host.region(), &host.stack) {
                     Ok(id) => id,
                     Err(f) if is_sign_in(&f) => return Err(run.sign_in("instance", f)),
                     Err(f) => {
@@ -298,13 +300,35 @@ fn execute_with(
         decided.push(index);
     }
 
-    // Step 5: every host's instance in one call, not made when no ID was found.
-    let ids: Vec<&str> = to_decide.iter().map(|h| h.instance_id.as_str()).collect();
-    let described: Vec<Described> = match describe_hosts(aws, &ids) {
-        Ok(described) => described,
-        Err(f) if is_sign_in(&f) => return Err(run.sign_in("describe", f)),
-        Err(f) => return Err(run.ends("describe", f)),
-    };
+    // Step 5: every host's instance in one call a region (D183 R2), not made for a region where
+    // no ID was found, the regions in the order each first appears in the registry. A failed call
+    // ends the run, as the one call did before v1.11.
+    let mut regions: Vec<&str> = Vec::new();
+    for host in &hosts.hosts {
+        if !regions.contains(&host.region()) {
+            regions.push(host.region());
+        }
+    }
+    let mut by_region: Vec<(Vec<usize>, Vec<Described>)> = Vec::new();
+    for region in regions {
+        // The positions in `to_decide` of the hosts in this region.
+        let at: Vec<usize> = (0..to_decide.len())
+            .filter(|&n| hosts.hosts[decided[n]].region() == region)
+            .collect();
+        let ids: Vec<&str> = at
+            .iter()
+            .map(|&n| to_decide[n].instance_id.as_str())
+            .collect();
+        if ids.is_empty() {
+            continue;
+        }
+        let described = match describe_hosts(aws, region, &ids) {
+            Ok(described) => described,
+            Err(f) if is_sign_in(&f) => return Err(run.sign_in("describe", f)),
+            Err(f) => return Err(run.ends("describe", f)),
+        };
+        by_region.push((at, described));
+    }
 
     // Step 6: decide each host, in the registry's order, and carry out what is decided.
     // A host's provisioning lock is its own folder's, `hosts\<host name>\provision.lock`.
@@ -316,7 +340,16 @@ fn execute_with(
             error: lock_error(&e),
         },
     };
-    let actions = decide_on(&to_decide, &leases, &described, &provision_held, now);
+    // Each host is decided against its own region's answer alone, and its action put back in its
+    // place in `to_decide`, so the registry's order holds whatever the regions.
+    let mut placed: Vec<(usize, Action)> = Vec::with_capacity(to_decide.len());
+    for (at, described) in &by_region {
+        let group: Vec<HostOnPlatform> = at.iter().map(|&n| to_decide[n].clone()).collect();
+        let actions = decide_on(&group, &leases, described, &provision_held, now);
+        placed.extend(at.iter().copied().zip(actions));
+    }
+    placed.sort_by_key(|(n, _)| *n);
+    let actions: Vec<Action> = placed.into_iter().map(|(_, action)| action).collect();
 
     let (mut running, mut stopped, mut unexplained) = (0usize, 0usize, 0usize);
     // Each running host the run did not stop, for step 7: its registry index, ID, horizon.
@@ -416,7 +449,7 @@ fn execute_with(
                 ..
             } => {
                 running += 1;
-                match stop_host(aws, &instance_id) {
+                match stop_host(aws, hosts.hosts[index].region(), &instance_id) {
                     Ok(()) => {
                         stopped += 1;
                         run.log_host(
@@ -447,6 +480,7 @@ fn execute_with(
         let record_platform = hosts.hosts[index].platform();
         match send_horizon_for(
             aws,
+            hosts.hosts[index].region(),
             pick(record_platform),
             record_platform,
             &instance_id,
@@ -1595,6 +1629,7 @@ mod flow_tests {
             let aws = aws(Value::Null, ok);
             send_horizon_for(
                 &aws,
+                agentspace_operator_api::DEFAULT_REGION,
                 agentspace_platforms::for_platform(platform),
                 platform,
                 ID,
@@ -1602,13 +1637,22 @@ mod flow_tests {
             )
             .unwrap();
             let direct = aws_of(&[]);
-            agentspace_box::send_horizon(&direct, ID, 7).unwrap();
+            agentspace_box::send_horizon(&direct, agentspace_operator_api::DEFAULT_REGION, ID, 7)
+                .unwrap();
             assert_eq!(*aws.calls.borrow(), *direct.calls.borrow(), "{platform}");
             assert_eq!(operations(&aws), ["ssm send-command"], "{platform}");
         }
         // Another document: its own command, as the JSON value.
         let aws = aws_of(&[]);
-        send_horizon_for(&aws, Some(&STAND_IN_WINDOWS), "windows/amd64", ID, 7).unwrap();
+        send_horizon_for(
+            &aws,
+            agentspace_operator_api::DEFAULT_REGION,
+            Some(&STAND_IN_WINDOWS),
+            "windows/amd64",
+            ID,
+            7,
+        )
+        .unwrap();
         assert_eq!(
             *aws.calls.borrow(),
             [format!(
@@ -1617,7 +1661,15 @@ mod flow_tests {
         );
         // A platform with no rows (pin P10): no call, and the failure names the platform.
         let aws = aws_of(&[]);
-        let failed = send_horizon_for(&aws, None, "windows/arm64", ID, 7).unwrap_err();
+        let failed = send_horizon_for(
+            &aws,
+            agentspace_operator_api::DEFAULT_REGION,
+            None,
+            "windows/arm64",
+            ID,
+            7,
+        )
+        .unwrap_err();
         assert_eq!(
             failed.message,
             "agentspace: No Session Manager document or horizon command exists for the platform windows/arm64."
@@ -1703,6 +1755,90 @@ mod flow_tests {
         assert_eq!(log.len(), 1, "{log:?}");
         assert!(log[0].ends_with(&format!(
             "Z host={ODD_HOST} failed step=horizon reason={line}"
+        )));
+    }
+
+    /// Records each call as `<region> <service> <operation> <args...>`, and answers every
+    /// `describe-instances` with each ID of its filter running since long ago.
+    struct RegionAws {
+        calls: RefCell<Vec<String>>,
+    }
+
+    impl Aws for RegionAws {
+        fn call(&self, call: &Call) -> Result<Value, AwsError> {
+            let mut line = vec![call.region, call.service, call.operation];
+            line.extend(call.args);
+            self.calls.borrow_mut().push(line.join(" "));
+            if call.operation != "describe-instances" {
+                return Ok(Value::Null);
+            }
+            let ids = call.args[1]
+                .strip_prefix("Name=instance-id,Values=")
+                .unwrap_or_default();
+            let instances: Vec<Value> = ids
+                .split(',')
+                .map(|id| {
+                    json!({"InstanceId": id, "State": {"Name": "running"},
+                        "LaunchTime": format_time(NOW - 100_000)})
+                })
+                .collect();
+            Ok(json!({"Reservations": [{"Instances": instances}]}))
+        }
+    }
+
+    /// D183 R2: hosts in three regions get one `describe-instances` a region, each naming its own
+    /// hosts' IDs alone, in the order each region first appears in the registry; each stop and each
+    /// horizon is sent in its host's own region, in the registry's order.
+    #[test]
+    fn hosts_in_several_regions_get_one_describe_a_region_and_every_call_in_their_own() {
+        let w = World::new();
+        let mut hosts = four_hosts();
+        hosts[1]["region"] = json!("eu-west-3");
+        hosts[3]["region"] = json!("ap-south-2");
+        // An explicit us-east-2 is the same as none (D183 R1).
+        hosts[2]["region"] = json!("us-east-2");
+        w.seed(
+            &hosts,
+            &[lease_on("linux/amd64", "ready", Some(NOW + 1800))],
+        );
+        let aws = RegionAws {
+            calls: RefCell::default(),
+        };
+        let say = FakeSay::default();
+        let state_dir = w.state_dir();
+        let report = execute_with(
+            &Input {
+                ctx: &w.ctx,
+                state_dir: &state_dir,
+                now: NOW,
+            },
+            &say,
+            &aws,
+            &stand_in_pick,
+        )
+        .unwrap();
+        assert_eq!((report.running, report.stopped), (4, 3));
+        let calls = aws.calls.borrow();
+        assert_eq!(calls.len(), 7, "{calls:?}");
+        assert_eq!(
+            calls[..6],
+            [
+                format!(
+                    "us-east-2 ec2 describe-instances --filters Name=instance-id,Values={BOX_ID},{WIN_ID}"
+                ),
+                format!(
+                    "eu-west-3 ec2 describe-instances --filters Name=instance-id,Values={ARM_ID}"
+                ),
+                format!(
+                    "ap-south-2 ec2 describe-instances --filters Name=instance-id,Values={AMD_ID}"
+                ),
+                format!("us-east-2 ec2 stop-instances --instance-ids {BOX_ID}"),
+                format!("eu-west-3 ec2 stop-instances --instance-ids {ARM_ID}"),
+                format!("us-east-2 ec2 stop-instances --instance-ids {WIN_ID}"),
+            ]
+        );
+        assert!(calls[6].starts_with(&format!(
+            "ap-south-2 ssm send-command --instance-ids {AMD_ID} "
         )));
     }
 }

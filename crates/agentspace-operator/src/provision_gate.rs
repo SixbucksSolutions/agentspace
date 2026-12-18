@@ -26,9 +26,10 @@ use agentspace_operator_api::{Aws, CallerFailure, Failure};
 /// sees as the "could not reach" line.
 ///
 /// `cache` and `stack` give the host's instance ID as step 1 does, and are read only when the lock
-/// is held.
+/// is held. Its calls are made in `region`, the host's (D183 R2).
 pub fn refuse_while_a_run_holds_the_lock(
     aws: &dyn Aws,
+    region: &str,
     home: &Path,
     key: &HostKey,
     cache: &dyn InstanceIdCache,
@@ -37,8 +38,8 @@ pub fn refuse_while_a_run_holds_the_lock(
     match run_is_running_keyed(home, key) {
         Ok(false) => Ok(()),
         Ok(true) => {
-            let id = instance_id(aws, cache, stack)?;
-            if would_start(aws, &id)? {
+            let id = instance_id(aws, region, cache, stack)?;
+            if would_start(aws, region, &id)? {
                 return Err(Failure {
                     message: format!(
                         "agentspace: A provisioning run or resize for '{}' is under way; the host was not started.",

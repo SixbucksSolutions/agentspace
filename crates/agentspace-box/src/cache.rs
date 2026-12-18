@@ -123,10 +123,10 @@ pub fn cache_unreadable(path: &Path) -> Failure {
 /// missing `Stacks[0]` or `Outputs`, and an `InstanceId` output whose value is not a string
 /// matching the cache's schema (the architect's ruling of 2026-11-19 for E0.06-T01-S03, in Calls
 /// by command): no cache is written that every later read would treat as missing. A failed call
-/// fails under AWS failures.
-pub fn instance_id_from_stack(aws: &dyn Aws, stack: &str) -> Result<String, Failure> {
+/// fails under AWS failures. The call is made in `region`, the host's (D183 R2).
+pub fn instance_id_from_stack(aws: &dyn Aws, region: &str, stack: &str) -> Result<String, Failure> {
     let answer = aws.call(&Call {
-        region: agentspace_operator_api::DEFAULT_REGION,
+        region,
         service: "cloudformation",
         operation: "describe-stacks",
         args: &["--stack-name", stack],
@@ -157,15 +157,18 @@ pub fn instance_id_from_stack(aws: &dyn Aws, stack: &str) -> Result<String, Fail
 /// A cache that cannot be written fails the command with the message [`InstanceIdCache::write`]
 /// gave, and a caller always sees "Could not reach the host" for it, whatever `caller` that
 /// failure named (operator.md, What a caller sees: "a cache that cannot be read or written").
+///
+/// The stack's read is made in `region`, the host's (D183 R2).
 pub fn instance_id(
     aws: &dyn Aws,
+    region: &str,
     cache: &dyn InstanceIdCache,
     stack: &str,
 ) -> Result<String, Failure> {
     if let Some(id) = read_cache(cache.path(), cache.read())? {
         return Ok(id);
     }
-    let id = instance_id_from_stack(aws, stack)?;
+    let id = instance_id_from_stack(aws, region, stack)?;
     cache.write(&cache_bytes(&id)).map_err(|failure| Failure {
         caller: CallerFailure::CouldNotReach,
         ..failure
@@ -184,7 +187,7 @@ fn is_instance_id(id: &str) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use agentspace_operator_api::AwsError;
+    use agentspace_operator_api::{AwsError, DEFAULT_REGION};
     use std::cell::RefCell;
 
     const ID: &str = "i-0123456789abcdef0";
@@ -327,7 +330,7 @@ mod tests {
         let aws = stack_with(json!([]));
         let file = File(CacheRead::Bytes(cache_bytes(ID)), RefCell::new(Vec::new()));
         assert_eq!(
-            instance_id(&aws, &file, "agentspace-host-swimcoach").unwrap(),
+            instance_id(&aws, DEFAULT_REGION, &file, "agentspace-host-swimcoach").unwrap(),
             ID
         );
         assert!(aws.1.borrow().is_empty());
@@ -349,7 +352,7 @@ mod tests {
             ]));
             let file = File(read, RefCell::new(Vec::new()));
             assert_eq!(
-                instance_id(&aws, &file, "agentspace-host-swimcoach").unwrap(),
+                instance_id(&aws, DEFAULT_REGION, &file, "agentspace-host-swimcoach").unwrap(),
                 ID
             );
             assert_eq!(
@@ -364,7 +367,8 @@ mod tests {
     fn an_unopenable_cache_fails_with_no_call() {
         let aws = stack_with(json!([{"OutputKey":"InstanceId","OutputValue":ID}]));
         let file = File(CacheRead::Unopenable, RefCell::new(Vec::new()));
-        let failure = instance_id(&aws, &file, "agentspace-host-swimcoach").unwrap_err();
+        let failure =
+            instance_id(&aws, DEFAULT_REGION, &file, "agentspace-host-swimcoach").unwrap_err();
         assert_eq!(
             failure,
             cache_unreadable(Path::new("/tmp/home/.agentspace/instance-id.json"))
@@ -387,7 +391,8 @@ mod tests {
         ] {
             let aws = Stack(Ok(answer), RefCell::new(Vec::new()));
             let file = File(CacheRead::Missing, RefCell::new(Vec::new()));
-            let failure = instance_id(&aws, &file, "agentspace-host-swimcoach").unwrap_err();
+            let failure =
+                instance_id(&aws, DEFAULT_REGION, &file, "agentspace-host-swimcoach").unwrap_err();
             assert_eq!(
                 failure.message,
                 "agentspace: Stack 'agentspace-host-swimcoach' has no InstanceId output."
@@ -406,7 +411,8 @@ mod tests {
             RefCell::new(Vec::new()),
         );
         let file = File(CacheRead::Missing, RefCell::new(Vec::new()));
-        let failure = instance_id(&aws, &file, "agentspace-host-swimcoach").unwrap_err();
+        let failure =
+            instance_id(&aws, DEFAULT_REGION, &file, "agentspace-host-swimcoach").unwrap_err();
         assert_eq!(
             failure.message,
             "agentspace: Stack with id agentspace-host-swimcoach does not exist"
@@ -415,7 +421,8 @@ mod tests {
         assert!(file.1.borrow().is_empty());
 
         let aws = Stack(Err(AwsError::SignIn), RefCell::new(Vec::new()));
-        let failure = instance_id(&aws, &file, "agentspace-host-swimcoach").unwrap_err();
+        let failure =
+            instance_id(&aws, DEFAULT_REGION, &file, "agentspace-host-swimcoach").unwrap_err();
         assert_eq!(failure.caller, CallerFailure::Same);
     }
 
@@ -438,7 +445,7 @@ mod tests {
         }
         let aws = stack_with(json!([{"OutputKey":"InstanceId","OutputValue":ID}]));
         assert_eq!(
-            instance_id(&aws, &Denied, "agentspace-host-swimcoach")
+            instance_id(&aws, DEFAULT_REGION, &Denied, "agentspace-host-swimcoach")
                 .unwrap_err()
                 .message,
             "agentspace: Cannot write x."
@@ -471,8 +478,13 @@ mod tests {
             CallerFailure::CouldNotReach,
         ] {
             let aws = stack_with(json!([{"OutputKey":"InstanceId","OutputValue":ID}]));
-            let failure =
-                instance_id(&aws, &Wrong(caller), "agentspace-host-swimcoach").unwrap_err();
+            let failure = instance_id(
+                &aws,
+                DEFAULT_REGION,
+                &Wrong(caller),
+                "agentspace-host-swimcoach",
+            )
+            .unwrap_err();
             assert_eq!(
                 failure.message,
                 "agentspace: Cannot write the instance-ID cache x."

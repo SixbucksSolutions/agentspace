@@ -133,6 +133,7 @@ fn run_on(sim: &Sim, platform: &dyn HostPlatform) -> Result<String, Failure> {
 fn run_named(sim: &Sim, alias: &str, platform: &dyn HostPlatform) -> Result<String, Failure> {
     agentspace_box::start_and_wait_on(
         &sim.aws,
+        agentspace_operator_api::DEFAULT_REGION,
         &sim.say,
         &*sim.clock,
         &cache(sim),
@@ -151,6 +152,7 @@ fn both_linux_platforms_make_the_calls_and_say_the_lines_start_and_wait_does() {
     stopped_then(&reference, &["pending", "patched"]);
     let id = agentspace_box::start_and_wait(
         &reference.aws,
+        agentspace_operator_api::DEFAULT_REGION,
         &reference.say,
         &*reference.clock,
         &cache(&reference),
@@ -321,14 +323,26 @@ const HORIZON: i64 = 1_795_089_600;
 
 fn send_horizon(sim: &Sim, platform: &dyn HostPlatform, horizon: i64) -> Result<(), Failure> {
     sim.script(SEND, vec![sent("cmd-0")]);
-    agentspace_box::send_horizon_on(&sim.aws, ID, platform, horizon)
+    agentspace_box::send_horizon_on(
+        &sim.aws,
+        agentspace_operator_api::DEFAULT_REGION,
+        ID,
+        platform,
+        horizon,
+    )
 }
 
 #[test]
 fn both_linux_platforms_send_the_horizon_as_send_horizon_does() {
     let reference = Sim::new(Mode::Person);
     reference.script(SEND, vec![sent("cmd-0")]);
-    agentspace_box::send_horizon(&reference.aws, ID, HORIZON).unwrap();
+    agentspace_box::send_horizon(
+        &reference.aws,
+        agentspace_operator_api::DEFAULT_REGION,
+        ID,
+        HORIZON,
+    )
+    .unwrap();
     for (name, platform) in [
         ("linux/arm64", &LINUX_ARM64 as &dyn HostPlatform),
         ("linux/amd64", &LINUX_AMD64 as &dyn HostPlatform),

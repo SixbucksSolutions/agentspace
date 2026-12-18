@@ -107,6 +107,8 @@ impl Report for FakeSay {
 /// An AWS CLI that answers from a script and records each call as `service operation args...`.
 pub(crate) struct FakeAws {
     calls: RefCell<Vec<String>>,
+    /// Each call's region, in the order of [`FakeAws::calls`] (D183 R2).
+    regions: RefCell<Vec<String>>,
     outputs: RefCell<Vec<Output>>,
     answers: RefCell<VecDeque<Result<Value, AwsError>>>,
 }
@@ -115,6 +117,7 @@ impl FakeAws {
     pub(crate) fn new(answers: Vec<Result<Value, AwsError>>) -> Self {
         FakeAws {
             calls: RefCell::default(),
+            regions: RefCell::default(),
             outputs: RefCell::default(),
             answers: RefCell::new(answers.into()),
         }
@@ -122,6 +125,11 @@ impl FakeAws {
 
     pub(crate) fn calls(&self) -> Vec<String> {
         self.calls.borrow().clone()
+    }
+
+    /// Each call's region, in the order of [`FakeAws::calls`].
+    pub(crate) fn regions(&self) -> Vec<String> {
+        self.regions.borrow().clone()
     }
 
     /// How each call asked for its answer to be handled, in the order of [`FakeAws::calls`].
@@ -138,6 +146,7 @@ impl Aws for FakeAws {
             line.push_str(arg);
         }
         self.calls.borrow_mut().push(line);
+        self.regions.borrow_mut().push(call.region.to_string());
         self.outputs.borrow_mut().push(call.output);
         self.answers
             .borrow_mut()

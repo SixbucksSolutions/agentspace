@@ -26,7 +26,7 @@ use std::time::Duration;
 use agentspace_hosts::{
     HostKey, RunLock, host_dir_keyed, host_for_keyed, host_run_lock_path_keyed, known_hosts_path,
 };
-use agentspace_operator_api::{Aws, AwsError, Call, CallerFailure, Failure, Output, REGION};
+use agentspace_operator_api::{Aws, AwsError, Call, CallerFailure, Failure, Output};
 use serde_json::Value;
 
 use crate::cache::{read_registry, registry_failure};
@@ -113,6 +113,8 @@ pub(crate) fn retire(parts: &Parts, key: &HostKey) -> Result<(), Failure> {
         return no_record(parts, key);
     };
     let stack = record.stack.clone();
+    // Every call about the stack is made in the host's own region, its record's (D183 R2).
+    let region = record.region().to_string();
 
     // Step 3: provision.lock, held until step 11.
     let run_lock = take_run_lock(home, key)?;
@@ -121,7 +123,7 @@ pub(crate) fn retire(parts: &Parts, key: &HostKey) -> Result<(), Failure> {
     refuse_a_live_lease_then_remove_the_type(parts, key)?;
 
     // Steps 6 to 8: the stack.
-    match read_stack(parts.aws, &stack)? {
+    match read_stack(parts.aws, &region, &stack)? {
         Stack::Gone => parts.say.progress(
             &format!(
                 "Stack '{stack}' does not exist; removing the host's record and laptop files."
@@ -133,7 +135,7 @@ pub(crate) fn retire(parts: &Parts, key: &HostKey) -> Result<(), Failure> {
                 &format!("Stack '{stack}' is already being deleted; waiting for it..."),
                 None,
             );
-            wait_for_the_delete(parts, key, &stack)?;
+            wait_for_the_delete(parts, key, &region, &stack)?;
         }
         Stack::Status(status)
             if status.ends_with("_IN_PROGRESS") && status != "REVIEW_IN_PROGRESS" =>
@@ -146,21 +148,21 @@ pub(crate) fn retire(parts: &Parts, key: &HostKey) -> Result<(), Failure> {
         Stack::Status(_) => {
             parts.say.progress(
                 &format!(
-                    "Deleting stack '{stack}' in {REGION}, and with it the host's instance and its disk..."
+                    "Deleting stack '{stack}' in {region}, and with it the host's instance and its disk..."
                 ),
                 None,
             );
             parts
                 .aws
                 .call(&Call {
-                    region: agentspace_operator_api::DEFAULT_REGION,
+                    region: &region,
                     service: "cloudformation",
                     operation: "delete-stack",
                     args: &["--stack-name", &stack],
                     output: Output::Checked,
                 })
                 .map_err(Failure::from)?;
-            wait_for_the_delete(parts, key, &stack)?;
+            wait_for_the_delete(parts, key, &region, &stack)?;
         }
     }
 
@@ -299,9 +301,9 @@ enum Stack {
 /// to case, is the stack gone, as `deploy`'s existence check reads it, and so is
 /// `DELETE_COMPLETE`. Any other failure fails under AWS failures, and an answer with no string
 /// status with its own message (pins P7 and P15).
-fn read_stack(aws: &dyn Aws, stack: &str) -> Result<Stack, Failure> {
+fn read_stack(aws: &dyn Aws, region: &str, stack: &str) -> Result<Stack, Failure> {
     let answer = match aws.call(&Call {
-        region: agentspace_operator_api::DEFAULT_REGION,
+        region,
         service: "cloudformation",
         operation: "describe-stacks",
         args: &["--stack-name", stack],
@@ -346,10 +348,15 @@ fn rerun_line(key: &HostKey) -> String {
 /// 10-second pause follows each check that did not end the wait; the 30-minute deadline, counted
 /// from the wait's start, is tested after each such check, and the last pause is cut short to end
 /// on it. It prints nothing while it waits.
-fn wait_for_the_delete(parts: &Parts, key: &HostKey, stack: &str) -> Result<(), Failure> {
+fn wait_for_the_delete(
+    parts: &Parts,
+    key: &HostKey,
+    region: &str,
+    stack: &str,
+) -> Result<(), Failure> {
     let started = parts.clock.now();
     loop {
-        match read_stack(parts.aws, stack)? {
+        match read_stack(parts.aws, region, stack)? {
             Stack::Gone => {
                 parts
                     .say

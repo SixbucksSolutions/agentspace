@@ -630,6 +630,7 @@ fn the_shared_start_step_starts_a_stopped_host_with_the_provision_lock_held() {
     let _held = hold_swimcoach_lock(&rig);
     agentspace_box::start_and_wait_for(
         &aws,
+        agentspace_operator_api::DEFAULT_REGION,
         &rig.say,
         &rig.clock,
         ID,
@@ -1361,6 +1362,54 @@ fn grow_of_a_stopped_box_starts_no_ssh_and_says_it_grows_at_boot() {
             .iter()
             .all(|c| !c.starts_with("ec2 start-instances"))
     );
+}
+
+/// D183 R2: every call `status`, `grow`, `down` and `up` make about a host names the host's own
+/// region, its record's, and a record with none acts in us-east-2.
+#[test]
+fn every_call_about_a_host_names_its_records_region() {
+    for (region, want) in [(Some("eu-west-3"), "eu-west-3"), (None, "us-east-2")] {
+        let run = |name: &str, command: Command, answers: Vec<Result<Value, AwsError>>| {
+            let mut hosts = swimcoach_hosts();
+            hosts.hosts[0].instance_id = Some(ID.to_string());
+            hosts.hosts[0].region = region.map(str::to_string);
+            let home = home_with_registry(name, &hosts);
+            let rig = Rig::new(&home, false, false, answers);
+            rig.run(&request(command)).unwrap();
+            rig.aws.regions()
+        };
+        let status = run(
+            "region-status",
+            Command::Status,
+            vec![ok(instance("running")), ok(volume(8)), ok(ping("Online"))],
+        );
+        let grow = run(
+            "region-grow",
+            Command::Grow,
+            vec![ok(instance("stopped")), ok(volume(8)), ok(json!({}))],
+        );
+        let down = run("region-down", Command::Down, vec![ok(json!({}))]);
+        let up = run(
+            "region-up",
+            Command::Up,
+            vec![
+                ok(instance("stopped")),
+                ok(json!({})),
+                ok(ping("Online")),
+                ok(json!({"Command": {"CommandId": "command-1"}})),
+                ok(json!({"Status": "Success", "StandardOutputContent": "patched\n"})),
+            ],
+        );
+        for (command, regions, calls) in [
+            ("status", status, 3),
+            ("grow", grow, 3),
+            ("down", down, 1),
+            ("up", up, 5),
+        ] {
+            assert_eq!(regions.len(), calls, "{command}");
+            assert!(regions.iter().all(|r| r == want), "{command}: {regions:?}");
+        }
+    }
 }
 
 #[test]

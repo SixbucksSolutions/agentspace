@@ -387,8 +387,13 @@ pub fn serialize(hosts: &Hosts) -> Result<Vec<u8>, Invalid> {
             out.push_str(",\"platform\":");
             out.push_str(&json::quote(platform));
         }
-        // Written after platform, and only for a region other than us-east-2 (D183 R1).
-        if let Some(region) = &h.region {
+        // Written after platform, and only for a region other than us-east-2 (D183 R1): a record
+        // given an explicit us-east-2 is written without it, as a reader takes it.
+        if let Some(region) = h
+            .region
+            .as_deref()
+            .filter(|r| *r != agentspace_operator_api::DEFAULT_REGION)
+        {
             out.push_str(",\"region\":");
             out.push_str(&json::quote(region));
         }
@@ -733,8 +738,9 @@ mod tests {
         patterns(&schema, &mut found);
         // project, platform and its `not`, the stack's three (the member's, and the `then` and
         // `else` of a record's platform) and the `then`'s `not`, instance_id, instance_type and the
-        // time (v0.12-T01, D91), and from v1.06 the fingerprint's five (D162).
-        assert_eq!(found.len(), 15, "{found:?}");
+        // time (v0.12-T01, D91), from v1.06 the fingerprint's five (D162), and from v1.11 the
+        // region's (D183 R1).
+        assert_eq!(found.len(), 16, "{found:?}");
         for p in found {
             assert!(p.ends_with("$(?!\\n)"), "{p}");
         }

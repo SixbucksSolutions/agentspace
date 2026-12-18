@@ -95,7 +95,7 @@ pub enum HelpLevel {
 pub fn help(level: HelpLevel) -> &'static str {
     match level {
         HelpLevel::Top => help_text::TOP,
-        HelpLevel::Command(Command::Deploy) => help_text::DEPLOY,
+        HelpLevel::Command(Command::Deploy) => help_text::DEPLOY.as_str(),
         HelpLevel::Command(Command::Up) => help_text::UP,
         HelpLevel::Command(Command::Sync) => help_text::SYNC,
         HelpLevel::Command(Command::Bootstrap) => help_text::BOOTSTRAP,

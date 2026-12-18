@@ -108,24 +108,10 @@ pub enum Output {
 /// names that host's region ([`Call::region`]), which is this one for a record with none.
 pub const DEFAULT_REGION: &str = "us-east-2";
 
-/// The one region literal, for `concat!` in a help text built at compile time. **Pinned item's
-/// stand-in, removed by E1.11-T01-S01 (D183 R2) before its head**: a help line names the region
-/// it acts in, and no product code reads this.
-#[doc(hidden)]
-#[macro_export]
-macro_rules! region {
-    () => {
-        "us-east-2"
-    };
-}
-
-/// **Removed by E1.11-T01-S01 (D183 R2) before its head**: every call names [`Call::region`].
-#[doc(hidden)]
-pub const REGION: &str = DEFAULT_REGION;
-
 /// One AWS CLI call. The runner adds `--region <region>`, the call's [`Call::region`], and
-/// `--output json`, in gap FB-07's order. The call's shape decides `--output json`, not its [`Output`]: every call passes it but
-/// `cloudformation deploy` and `ec2 wait instance-stopped` (operator.md, AWS failures).
+/// `--output json`, in gap FB-07's order. The call's shape decides `--output json`, not its
+/// [`Output`]: every call passes it but `cloudformation deploy` and `ec2 wait instance-stopped`
+/// (operator.md, AWS failures).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct Call<'a> {
     /// The region the call acts in, which the runner passes as `--region` (D183 R2, D184 L4): the
