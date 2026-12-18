@@ -336,6 +336,15 @@ lease API: projects ask for compute and get a way to SSH in, without knowing wha
   waits on his approval putting #0335 In Progress. **The architect who runs v1.10 reads
   [docs/handoff-v1.10.md](docs/handoff-v1.10.md) first, then D181 and D182**; where they differ, D181 and
   D182 are right.
+- **v1.10-T01 ran 5:42pm to 9:42pm Eastern, 2026-12-17,** on Terry's word ("Start T01"), five dev leads on
+  agentspace's EC2 host and one Windows runner. It merged #0489 (937c9fe), #0487 (8bd7b46), #0488 (2da0e1b),
+  #0490 (2d98859) and #0491 (210a51b), each after its Windows check, the operator lane once at #0491's head,
+  which holds all five. Its rulings are D181's "Rulings during T01", its run record is
+  [docs/runs/v1.10-t01.md](docs/runs/v1.10-t01.md), and its found card, #0492, is folded into v1.11 (#0336).
+  **v1.10's epic, #0335, is in Ready For Review**, and its milestones are ended, so `milestones.json` holds
+  none. Work stopped that evening on Terry's word, relayed by the keeper. **Nothing of v1.10 is installed:**
+  the keeper's live check on a throwaway `linux/amd64` host (D182 L5) comes first, on his word, with a GitHub
+  token for `SixbucksSolutions/agentspace`, then the install (L6).
 - **Where v1.0 got to before its layout:** D105 to D121 in [docs/decisions.md](docs/decisions.md), from
   2026-11-28. The real project is ItineraryWatch, on `linux/arm64` (D105, D106, D109, D110). Every
   host moved to us-east-2, and the four us-west-2 hosts were torn down (D107). v1.0-T00 ran ahead of

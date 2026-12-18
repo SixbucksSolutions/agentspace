@@ -208,7 +208,15 @@ first.**
     arrived while the dev lead sat `BLOCKED` waiting for them. When a ruling is not acknowledged by
     the dev lead's next status, the architect stops its turn with `stop_session`, so the queue runs
     next, at a moment when nothing live is mid-step. Every ruling asks for a one-line
-    acknowledgement.
+    acknowledgement. **`stop_session` stops the turn, not the subagents it launched** (v1.10-T01): a
+    reviewer went on writing for about 15 minutes after its dev lead's stop, beside the fresh one it
+    had launched. After such a stop, the dev lead MUST confirm each of its subagents has stopped, and
+    stop any that has not, before it launches a replacement.
+21. **A story that changes the operator's help MUST run the lane files that hold a copy of it at its
+    own head** (v1.10-T01): `test-unmet-usage-help.ps1`, `test-unmet-host-retire.ps1`,
+    `test-unmet-platform-flag.ps1` and `test-unmet-host-commands-line.ps1`, even when the lane as a
+    whole runs once at the turn's stacked head. #0490's help change merged unchecked against them,
+    and the stacked lane failed 21 cases.
 
 **While a question to Terry is open, the architect's turn is held, and the dev leads' messages
 queue** (v0.06-T05: an 80-minute wait). When his answer comes, read each linked session's state

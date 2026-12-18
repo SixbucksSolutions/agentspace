@@ -9529,6 +9529,55 @@ still change a ruling, through the architect.
   organization's repository needs the organization to allow fine-grained tokens, which the live check shows on
   `SixbucksSolutions/agentspace` first.
 
+**Rulings during T01** (2026-12-17, by the architect, each recorded at its story's merge; RFC 2119 keywords
+as above). Where one differs from H1 to H9 or G1 to G9, it is right.
+- **#0489 (H8), merged as 937c9fe:** `scp`'s remote path is home-relative with no `~`, and a remote command
+  names `~/`; the old `/tmp` folders on a host are left alone. A test that plants a stand-in for a system
+  program MUST plant only paths that do not exist, and MUST keep its guard on (found in the turn: a run with
+  the guard loosened started the host's real `sudo` once, as root, to run `true`; nothing changed).
+- **#0487 (H1, H2), merged as 8bd7b46:** the key's first two words are read from its first line only, the
+  first line ending at any of U+000A to U+000D. `ca` and `sync` refuse a public key file that, trimmed of ASCII
+  whitespace at both ends, holds a line break, after check 5 and with a message of their own; state.md's five
+  checks stay as they are. `sync` copies `<type> <base64>` and one line feed, written to the command's own
+  folder from the file check 4 proved, never the laptop's file. Both install scripts accept exactly
+  `ssh-ed25519`, one space, the base64 and one line feed, which `ssh-keygen -l` reads as one key, with
+  `AGENTSPACE_INSTALL_ONLY=ca` as the check's seam.
+- **#0488 (H3 to H5, H7), merged as 2da0e1b:** the step's order is: install the restore program, write the
+  three files, `sshd -t`, keep the files replaced (only when this run changed one, and only after `sshd -t`
+  passed), reload, the `sshd -T -C` checks for a login as `ubuntu` from 127.0.0.1, the Instance Connect purge
+  (its failure a warning), then `ssh.service`'s ExecStart and the running listener's command line, each `-D`
+  alone (Instance Connect's own form only while a warned purge left the package in place). A failed
+  `sshd -T -C` check, or an `sshd -T -C` that exits non-zero, runs `agentspace-sshd-restore` before its exit 1
+  **only when this run wrote the kept set**; a run that changed no sshd file puts nothing back, so a check
+  broken by something else never undoes a CA rotation. A failed ExecStart or listener check restores nothing.
+  The restore uses `systemctl reload-or-restart ssh.service`, and its seam is
+  `AGENTSPACE_INSTALL_ONLY=sshd` with `AGENTSPACE_SSHD_ROOT`.
+- **#0490 (G3, G4), merged as 2d98859:** the reader's failures are a new `StateFailure`, and its Windows DPAPI
+  lives in agentspace-state; agentspace-credential exports its owner-only check and the user's SID. The link
+  cannot pick the repository, so the command says how. `github-token` takes `-Quiet` like every command, which
+  silences its prompt and its confirmations, never a failure. Every operator command refuses, before anything
+  else, an argument holding `github_pat_` anywhere, or `ghp_`, `gho_`, `ghu_`, `ghs_` or `ghr_` after a
+  character that is not a letter, digit or underscore, so no usage error can echo one. The token folder is never
+  followed when it is a link, and stdin is read up to 4096 bytes, its echo off at a console and restored on
+  every exit.
+- **#0491 (G5 to G7), merged as 210a51b:** the token goes only to a `linux/*` host; a Windows host's push
+  reads two lines. The host reads at most three lines, accepts two or three, and refuses a last line with no
+  line feed; one blank line ahead of two is dropped, and one ahead of three pushes the token line out of the
+  read, which fails safe (no `github.env`, the hash differs, nothing recorded). `github.env` is written
+  before `bot.env`, each by a temporary file and a rename, and a failure in either fails the whole push, so
+  both stay as they were. A token the laptop cannot read is a warning on every push, naming the project and
+  why, and the push then carries none, which removes the host's file. A failed push that carried a token
+  adds one line after its warning: "agentspace: <project>'s GitHub token may not have reached the host
+  either; gh and git there use whatever copy it had before, if any."; `-Quiet` withholds both, as it does
+  every warning. **G6's git half is a root-owned wrapper, `/usr/local/bin/git`**: when
+  `~/.config/agentspace/github.env` exists, it empties the login user's credential helpers for
+  `https://github.com` and names `gh auth git-credential`, whose wrapper supplies the token, since a hand
+  sign-in's helper is absolute and resets the list, so no system helper is ever reached. Neither wrapper is
+  checked for its owner: `/usr/local/bin` is root's. **G7's warning is #0491's** (not the table D182 gave),
+  shown only in a person's `up` and `sync`, never in caller mode, from 351 days, with "runs out on" the day
+  366 days after the token was stored, and "ran out on" from that day. The provisioning run's sign-in line
+  names `github-token` and asks for no Claude Code or Codex sign-in (G1).
+
 ### D182. v1.10's layout: five stories in one turn on agentspace's EC2 host, then a live check on a throwaway host
 
 **Laid out on Terry's word** (2026-12-17, D181's). RFC 2119 keywords; the capitals are load-bearing. The
@@ -9576,6 +9625,19 @@ Progress.
   Terry has made its project's token.
 - **L7, carried:** a Windows host's gh wrapper and token (G9) are added to v1.12's epic, #0337, as a note; and
   #0010 moves whole to v1.13's epic, #0338 (R1).
+
+**How T01 ran** (2026-12-17; its run record is [docs/runs/v1.10-t01.md](runs/v1.10-t01.md)). Terry said
+"Start T01" at 5:40pm Eastern, and the last of its five pull requests merged at 9:42pm, inside the cap.
+- **L2 held with one gap:** the operator lane ran once, at #0491's head, holding all five stories, and failed
+  21 cases on #0490's change to the operator's help, which four lane files copy. They were fixed on #0491's
+  pull request and ran again before its merge. docs/architect.md, rule 21, now has a story that changes the
+  operator's help run those four files at its own head.
+- **L4 held:** #0490 merged before #0491, which then took `main`'s reader in place of its stand-in.
+- **G7's warning is #0491's**, not the table's as L1 gave it (D181, Rulings during T01).
+- **One found card,** #0492, a Windows test of the atomic write that fails now and then, folded into v1.11
+  (#0336), the next release in order, as #0479 was into v1.09 (D176), and not laid out.
+- **Work stopped on Terry's word** that evening, relayed by the keeper: the turn's work in flight was
+  finished and nothing new was started. L5 and L6 wait on his word.
 
 ## Keys
 
