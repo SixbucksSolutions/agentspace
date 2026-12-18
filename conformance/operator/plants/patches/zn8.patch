@@ -1,13 +1,13 @@
 diff --git a/crates/agentspace-sync/src/deploy.rs b/crates/agentspace-sync/src/deploy.rs
-index b746a76..033c5bb 100644
+index 24443d6..ed7d311 100644
 --- a/crates/agentspace-sync/src/deploy.rs
 +++ b/crates/agentspace-sync/src/deploy.rs
-@@ -285,8 +285,7 @@ pub(crate) fn host_stack_creating(
+@@ -292,8 +292,7 @@ pub(crate) fn host_stack_creating(
      // Step 4: the type's and the full run's removal, when there is one to make, with a creation's
      // region when the record does not already name it (D183 R1, R7), then the deploy.
      let member = (region != DEFAULT_REGION).then_some(region);
 -    let writes_region =
--        (existence == Existence::Create && record.region.as_deref() != member).then_some(member);
+-        (existing == Existence::Create && record.region.as_deref() != member).then_some(member);
 +    let writes_region: Option<Option<&str>> = None;
      remove_before_deploy(&home, key, instance_type, holds_full_run, writes_region)?;
      say.progress(&format!("Deploying stack '{stack}' in {region}..."), None);

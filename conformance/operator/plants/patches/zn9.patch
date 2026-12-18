@@ -1,13 +1,13 @@
 diff --git a/crates/agentspace-sync/src/deploy.rs b/crates/agentspace-sync/src/deploy.rs
-index b746a76..f55e055 100644
+index 24443d6..ea45a7e 100644
 --- a/crates/agentspace-sync/src/deploy.rs
 +++ b/crates/agentspace-sync/src/deploy.rs
-@@ -222,7 +222,7 @@ pub(crate) fn host_stack_creating(
+@@ -228,7 +228,7 @@ pub(crate) fn host_stack_creating(
+         Existence::Update => Regions::default(),
      };
-     let region = match existence {
-         Existence::Update => record.region(),
+     let region = match existing {
 -        Existence::Create => regions.current.as_str(),
 +        Existence::Create => DEFAULT_REGION,
+         Existence::Update => record.region(),
      };
-     let overrides = match existence {
-         Existence::Create => {
+     let overrides = match existing {
