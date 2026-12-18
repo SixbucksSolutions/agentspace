@@ -2481,7 +2481,11 @@ mod host_deploy_and_provision {
                 let answer = self.inner.call(call);
                 match (call.service, call.operation) {
                     ("ec2", "describe-instance-type-offerings") => Ok(self.offerings.clone()),
-                    ("ec2", "describe-instances") => Ok(self.counted.clone()),
+                    // Z1's count, by its filters; step 5's reads of the instance, by its ID, are
+                    // answered as [`ScriptedAws`] answers them.
+                    ("ec2", "describe-instances") if call.args.first() == Some(&"--filters") => {
+                        Ok(self.counted.clone())
+                    }
                     ("cloudformation", "deploy") => {
                         let hosts = agentspace_hosts::read(&self.home).unwrap();
                         let record = agentspace_hosts::host_for(&hosts, PROJECT).unwrap();
@@ -2759,6 +2763,53 @@ mod host_deploy_and_provision {
                     &no_env,
                 )
             })
+        }
+
+        /// R7 and R2 through the product path: a provisioning run that creates its host with
+        /// us-east-1 current and its network listed starts and waits for it in us-east-1. Step 5
+        /// reads the host's region from its record after the deploy (S01's `host_region`), so
+        /// the record MUST name us-east-1 by then; it is written before `cloudformation deploy`
+        /// is called, which the stand-in checks at that call. Every call from the zone reads on,
+        /// step 5's and every later one's included, names us-east-1; only the existence check
+        /// names the record's region as it stood, us-east-2 for a record with none.
+        #[test]
+        fn a_run_that_creates_its_host_in_another_region_starts_it_there() {
+            let w = with_ca(World::new("region-run-create").with_deploy_files());
+            w.seed_registry(None, &[(PROJECT, HostState::Creating)]);
+            set_regions(&w, "us-east-1", vec![east_1(), east_2()]);
+            let aws = Zoned::new(
+                &w,
+                vec![missing(), outputs()],
+                offerings(&LADDER, &["us-east-1a", "us-east-1b"]),
+            );
+            let _ = run_of(&w, &aws);
+            let lines = log_lines(&w);
+            assert!(
+                lines.iter().any(|l| l == "deploy done"),
+                "The deploy is done: {lines:?}"
+            );
+            assert!(
+                lines.iter().any(|l| l == "start done"),
+                "Step 5 is done: {lines:?}"
+            );
+            // The record named us-east-1 when `cloudformation deploy` was called, and still does.
+            assert_eq!(*aws.at_deploy.borrow(), [Some("us-east-1".to_string())]);
+            assert_eq!(record(&w, PROJECT).region.as_deref(), Some("us-east-1"));
+            let regions = aws.regions();
+            assert_eq!(regions[0], "cloudformation describe-stacks us-east-2");
+            let deployed = regions
+                .iter()
+                .position(|c| c == "cloudformation deploy us-east-1")
+                .expect("The deploy is made in us-east-1");
+            let step_5: Vec<&String> = regions[deployed + 2..].iter().collect();
+            assert!(
+                step_5.iter().any(|c| c.starts_with("ec2 describe-instances ")),
+                "Step 5 reads the instance: {regions:?}"
+            );
+            assert!(
+                regions[1..].iter().all(|c| c.ends_with(" us-east-1")),
+                "Every call after the existence check names us-east-1: {regions:?}"
+            );
         }
 
         /// Z2 through the product path, a provisioning run with a network listed: its type,
