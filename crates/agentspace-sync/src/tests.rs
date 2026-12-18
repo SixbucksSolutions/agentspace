@@ -2803,7 +2803,9 @@ mod host_deploy_and_provision {
                 .expect("The deploy is made in us-east-1");
             let step_5: Vec<&String> = regions[deployed + 2..].iter().collect();
             assert!(
-                step_5.iter().any(|c| c.starts_with("ec2 describe-instances ")),
+                step_5
+                    .iter()
+                    .any(|c| c.starts_with("ec2 describe-instances ")),
                 "Step 5 reads the instance: {regions:?}"
             );
             assert!(
