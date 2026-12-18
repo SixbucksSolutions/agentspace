@@ -56,12 +56,13 @@ $ErrorActionPreference = 'Stop'
 # Copied from docs/operator.md, the Help block of each section, by key: the top level, then each command.
 $helpText = [ordered]@{
   'top' = @'
-Usage: agentspace-operator <command> [-Host <project> | -All] [-Platform <os/arch>] [-GiB <n>] [-Alias <alias>] [-InstanceType <type>] [-Confirm <host name>] [-Unleased] [-Quiet] [--help]
+Usage: agentspace-operator <command> [-Host <project> | -All] [-Platform <os/arch>] [-GiB <n>] [-Alias <alias>] [-InstanceType <type>] [-Confirm <host name>] [-Unleased] [-Project <project>] [-Remove] [-Quiet] [--help]
 
 Manages agentspace's hosts from the laptop: each host's stack, its power, its
 system files and toolchain, the SSH CA they trust, and the localswim Bot token
-they use. A project has a host on each platform it uses. Every command but
-ca and guard names its host with -Host, or every host with -All.
+and each project's GitHub token they use. A project has a host on each
+platform it uses. Every command but ca, guard and github-token names its host
+with -Host, or every host with -All.
 
 Commands:
   deploy     Create or update a host's stack, then run sync
@@ -79,6 +80,9 @@ Commands:
              15-minute grace, and send each running host its lease horizon
   retire     Destroy a host for good: its stack, its disk, its record and
              its laptop files
+  github-token
+             Store a project's GitHub token on this laptop, encrypted, read
+             from stdin; or remove it
 
 Parameters:
   -Host <project>  The project whose host to act on; every command but ca
@@ -96,13 +100,19 @@ Parameters:
                    For retire: the host's name, typed out
   -Unleased        For down: stop the host only if no live lease of the
                    project on its platform exists and no run is making it
+  -Project <project>
+                   For github-token: the project whose GitHub token to store
+                   or remove
+  -Remove          For github-token: remove the project's token
   -Quiet           Print no progress or warnings; failures and status
                    still print
   -h, --help       Print this help, or a command's, and exit
 
 The operator's own messages go to stderr; deploy, sync, bootstrap, provision
 and grow pass other programs' output through. up writes nothing to stdout, so
-it is safe in an SSH ProxyCommand.
+it is safe in an SSH ProxyCommand. github-token prints its link and its
+result to stdout. A GitHub token on the command line is refused, by every
+command.
 
 Exit codes:
   0  Success
