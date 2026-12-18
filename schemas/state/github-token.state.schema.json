@@ -1,0 +1,35 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://github.com/SixbucksSolutions/agentspace/schemas/state/v0/github-token.state.schema.json",
+  "title": "A project's GitHub token (laptop, internal)",
+  "description": "%USERPROFILE%\\.agentspace\\github\\<project>.json (D181 G4, D182 L4): one project's GitHub fine-grained token, encrypted with DPAPI for the Windows user alone, and when it was stored. Internal: written by agentspace-operator github-token, deleted by github-token -Remove, read through agentspace-state's github_token. One line, then LF, its members in this order. The token is never in it in plain text: token_dpapi_hex is the DPAPI blob of the token's UTF-8 bytes, made with CryptProtectData, the entropy the UTF-8 bytes of \"agentspace github token \" followed by the project, and CRYPTPROTECT_UI_FORBIDDEN alone. The reader is stricter than this schema: it also refuses a member named twice or in another case, a project that is not the file's own, a day the month lacks, a blob flagged CRYPTPROTECT_LOCAL_MACHINE, and a blob that does not decrypt to a token. Anchored patterns end with $(?!\\n). See docs/state.md, \"A project's GitHub token\".",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "version",
+    "project",
+    "stored_at",
+    "token_dpapi_hex"
+  ],
+  "properties": {
+    "version": {
+      "description": "The format's version. 0 until a change that an older reader would misread.",
+      "const": 0
+    },
+    "project": {
+      "description": "The project, in the lease contract's normalized form, and the file's own name without .json.",
+      "type": "string",
+      "pattern": "^[a-z0-9]([a-z0-9-]{0,30}[a-z0-9])?$(?!\\n)"
+    },
+    "stored_at": {
+      "description": "When the token was stored, UTC, in the contract's time form, YYYY-MM-DDTHH:MM:SSZ. Its age is counted from it (D181 G7).",
+      "type": "string",
+      "pattern": "^[0-9]{4}-(0[1-9]|1[0-2])-(0[1-9]|[12][0-9]|3[01])T([01][0-9]|2[0-3]):[0-5][0-9]:[0-5][0-9]Z$(?!\\n)"
+    },
+    "token_dpapi_hex": {
+      "description": "The DPAPI blob, as hex digits, lowercase as written; a reader accepts either case. An even number of digits, at least two.",
+      "type": "string",
+      "pattern": "^([0-9a-fA-F]{2})+$(?!\\n)"
+    }
+  }
+}

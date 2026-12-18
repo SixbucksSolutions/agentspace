@@ -403,6 +403,13 @@ pub(crate) fn named_key(request: &Request) -> Result<HostKey, Failure> {
 /// makes any AWS call.
 fn dispatch_command(request: &Request, parts: &Parts) -> Result<(), Failure> {
     match request.command {
+        // It reads stdin, which `Parts` does not hold, so `run` runs it (D181 G4).
+        Command::GithubToken => {
+            return Err(Failure {
+                message: "agentspace: github-token reads its token from stdin, so the program runs it, never dispatch.".to_string(),
+                caller: CallerFailure::Same,
+            });
+        }
         Command::Ca => return parts.reach.ca(parts.ctx, parts.ca_env, parts.say),
         Command::Provision => {
             // The command line gives `provision` a `-Host` always, and `-Platform` or none.
@@ -466,7 +473,11 @@ fn dispatch_command(request: &Request, parts: &Parts) -> Result<(), Failure> {
             parts.aws,
             parts.remote,
         ),
-        Command::Ca | Command::Provision | Command::Guard | Command::Retire => Ok(()),
+        Command::Ca
+        | Command::Provision
+        | Command::Guard
+        | Command::Retire
+        | Command::GithubToken => Ok(()),
     }
 }
 

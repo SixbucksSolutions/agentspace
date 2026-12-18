@@ -1,0 +1,13 @@
+diff --git a/crates/agentspace-state/src/github.rs b/crates/agentspace-state/src/github.rs
+index a2be7df..b26566c 100644
+--- a/crates/agentspace-state/src/github.rs
++++ b/crates/agentspace-state/src/github.rs
+@@ -161,7 +161,7 @@ fn github_dir(home: &Path) -> PathBuf {
+ /// the project.
+ #[cfg_attr(not(windows), allow(dead_code))]
+ fn entropy(project: &str) -> Vec<u8> {
+-    format!("{ENTROPY_PREFIX}{project}").into_bytes()
++    format!("{ENTROPY_PREFIX}{project}").into_bytes()[..0].to_vec()
+ }
+ 
+ /// Whether a DPAPI blob is the user's alone: at least 44 bytes, and its `dwFlags`, at byte 40,

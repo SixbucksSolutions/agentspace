@@ -154,7 +154,7 @@ function Get-RtHelp([string]$Text) { (($Text -replace "`r`n", "`n") + "`n") }
 
 $script:RtSignIn = "agentspace: AWS sign-in has expired. Run 'aws login --remote' and open its link in a fresh Incognito window, then retry."
 $script:RtCredText = 'Unable to locate credentials. You can configure credentials by running "aws login".'
-$script:RtCommands = 'The commands are deploy, up, sync, bootstrap, provision, ca, down, status, grow, guard and retire.'
+$script:RtCommands = 'The commands are deploy, up, sync, bootstrap, provision, ca, down, status, grow, guard, retire and github-token.'
 $script:RtTmpHex = 'a1b2c3d4e5f60718'
 $script:RtKeygen = Join-Path $env:SystemRoot 'System32\OpenSSH\ssh-keygen.exe'
 

@@ -1,0 +1,13 @@
+diff --git a/crates/agentspace-operator/src/github_token.rs b/crates/agentspace-operator/src/github_token.rs
+index 04bd6e4..65e2931 100644
+--- a/crates/agentspace-operator/src/github_token.rs
++++ b/crates/agentspace-operator/src/github_token.rs
+@@ -179,7 +179,7 @@ fn store(
+         Ok(text) if agentspace_state::is_github_token(text) => text,
+         // Never echoed: the line may be a token of another kind, or a token with a typo.
+         _ => {
+-            return Err("agentspace: That is not a fine-grained GitHub token, which starts with github_pat_ and holds only letters, digits and underscores. Nothing was stored.".to_string());
++            return Err(format!("agentspace: That is not a fine-grained GitHub token, which starts with github_pat_ and holds only letters, digits and underscores: '{}'. Nothing was stored.", String::from_utf8_lossy(&line)));
+         }
+     };
+ 

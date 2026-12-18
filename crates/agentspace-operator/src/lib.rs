@@ -7,7 +7,8 @@
 //! - [`parse`] reads a command line into [`Parsed`]: help ([`HelpLevel`]), a [`Request`] to run,
 //!   or the whole `agentspace: ` line of a usage error or an `-Alias` refusal.
 //! - [`help`] gives the help text of a [`HelpLevel`], byte for byte as operator.md gives it.
-//! - [`Command`] names the eleven commands, `retire` last from v0.12-T06 (D104);
+//! - [`Command`] names the twelve commands, `retire` from v0.12-T06 (D104) and `github-token` last
+//!   from v1.10 (D181 G4);
 //!   [`Command::name`] is operator.md's spelling.
 //! - [`Printer`] implements the pinned [`Say`] for a person's command and for caller mode, to any
 //!   writer, and prints a [`Failure`] with [`Printer::failure`].
@@ -18,7 +19,8 @@
 //!   `AGENTSPACE_DIAGNOSTIC` the same way. [`process_env`] is the process's own environment as
 //!   such a lookup.
 //! - [`run`] is the program: it parses, checks the home and the system folder, prints and
-//!   dispatches, and returns the exit code, 0 or 1.
+//!   dispatches, and returns the exit code, 0 or 1. `github-token` runs there, not through
+//!   [`dispatch`], since it reads stdin; [`run_with_stdin`] gives it a test's input.
 //! - [`dispatch`] is where a parsed command runs and gives an [`Outcome`] or a [`Failure`], over
 //!   [`Parts`]: the pinned [`Aws`], [`Remote`]
 //!   and [`Say`], a [`Clock`], a [`Report`] for `status`'s lines and a [`Reach`] for the token
@@ -44,6 +46,7 @@ mod access;
 mod cache;
 mod cli;
 mod commands;
+mod github_token;
 mod guard;
 mod help_text;
 mod provision_gate;
@@ -141,6 +144,30 @@ pub fn run(
     stdout: &mut dyn Write,
     stderr: Box<dyn Write + Send>,
 ) -> i32 {
+    run_reading(args, lookup, stdout, stderr, None)
+}
+
+/// [`run`], with `stdin` in place of the process's own for `github-token`, the one command that
+/// reads it (operator.md, github-token; D181 G4), so that a test gives it its input. The console's
+/// echo is left alone, since `stdin` is not the console.
+pub fn run_with_stdin(
+    args: &[String],
+    lookup: EnvLookup,
+    stdout: &mut dyn Write,
+    stderr: Box<dyn Write + Send>,
+    stdin: &mut dyn std::io::BufRead,
+) -> i32 {
+    run_reading(args, lookup, stdout, stderr, Some(stdin))
+}
+
+/// [`run`] over `stdin`, or the process's own stdin when it is `None`.
+fn run_reading(
+    args: &[String],
+    lookup: EnvLookup,
+    stdout: &mut dyn Write,
+    stderr: Box<dyn Write + Send>,
+    stdin: Option<&mut dyn std::io::BufRead>,
+) -> i32 {
     match parse(args) {
         Parsed::Help(level) => {
             let written = stdout
@@ -167,6 +194,33 @@ pub fn run(
                 caller: CallerFailure::Same,
             });
             1
+        }
+        Parsed::Run(request) if request.command == Command::GithubToken => {
+            let say = Printer::new(Mode::Person, false, false, stderr);
+            // The home's check, as for every command; nothing else of the environment is read.
+            let result = context_from(lookup).and_then(|context| {
+                let now = agentspace_state::now();
+                let outcome = match stdin {
+                    Some(input) => {
+                        github_token::run(&request, &context.home, input, stdout, now, false)
+                    }
+                    None => {
+                        let mut input = std::io::stdin().lock();
+                        github_token::run(&request, &context.home, &mut input, stdout, now, true)
+                    }
+                };
+                outcome.map_err(|message| Failure {
+                    message,
+                    caller: CallerFailure::Same,
+                })
+            });
+            match result {
+                Ok(()) => 0,
+                Err(failure) => {
+                    say.failure(&failure);
+                    1
+                }
+            }
         }
         Parsed::Run(request) => {
             let say = Printer::new(Mode::Person, request.quiet, false, stderr);
@@ -402,6 +456,9 @@ mod tests {
                 vec![c.name(), "-Host", "agentspace", "-Confirm", "agentspace"]
             } else if matches!(c, Command::Ca | Command::Guard) {
                 vec![c.name()]
+            } else if c == Command::GithubToken {
+                // It takes `-Project` alone, and with `-Remove` reads no stdin (D181 G4).
+                vec![c.name(), "-Project", "agentspace", "-Remove"]
             } else {
                 // Every other command needs `-Host` too (D128).
                 vec![c.name(), "-Host", "agentspace"]

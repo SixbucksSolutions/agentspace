@@ -38,6 +38,11 @@ pub use operator::{
     ensure_operator_key, ensure_operator_key_for, sign_operator_certificate,
     sign_operator_certificate_for,
 };
+/// D17's owner-only check of a file or a folder (state.md, "Access rules"), and the user SID of the
+/// process's token, for another crate that keeps a file under the same rules (agentspace-state's
+/// GitHub token, D181 G4), so that there is one check and not a copy. Off Windows, not the
+/// contract's: nothing is owner-only, and there is no SID.
+pub use platform::{owner_only, user_sid};
 
 use ssh_key::certificate::{Builder, CertType};
 use ssh_key::rand_core::OsRng;

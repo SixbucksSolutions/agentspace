@@ -1,0 +1,16 @@
+diff --git a/crates/agentspace-operator/src/github_token.rs b/crates/agentspace-operator/src/github_token.rs
+index 04bd6e4..66858da 100644
+--- a/crates/agentspace-operator/src/github_token.rs
++++ b/crates/agentspace-operator/src/github_token.rs
+@@ -63,7 +63,10 @@ struct Out<'a> {
+ 
+ /// `-Remove`: deletes the file, whether or not the project is listed.
+ fn remove(home: &Path, project: &str, out: &mut Out) -> Result<(), Refusal> {
+-    let line = match agentspace_state::remove_github_token(home, project) {
++    let line = match agentspace_state::github_token_path(home, project)
++        .map(|path| path.exists())
++        .ok_or(StateFailure::NotValid)
++    {
+         Ok(true) => format!("Removed the GitHub token of {project}."),
+         Ok(false) => format!("No GitHub token is stored for {project}."),
+         Err(failure) => {

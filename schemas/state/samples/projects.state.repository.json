@@ -1,0 +1,1 @@
+{"version":0,"projects":[{"name":"agentspace","approved":"2026-11-20","platforms":[{"platform":"linux/arm64","approved":"2026-11-20"}],"repository":"SixbucksSolutions/agentspace"},{"name":"example-one","approved":"2026-11-21","repository":"example-owner/example.one_2-x"},{"name":"example-two","approved":"2026-11-22"}]}

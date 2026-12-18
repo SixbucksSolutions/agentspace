@@ -193,6 +193,11 @@ fn every_command_checks_gib_s_form() {
     for command in COMMANDS {
         assert_line_fails(&format!("{command} -GiB abc"), &not_a_number("abc"));
         let line = format!("{} -GiB 7", command_args(command).join(" "));
+        if command == "github-token" {
+            // From v1.10 it takes no `-GiB` at all (D181 G4).
+            assert_line_fails(&line, "agentspace: -GiB does not apply to github-token.");
+            continue;
+        }
         reaches_the_stub(&line, command);
     }
 }

@@ -177,6 +177,8 @@ fn request(command: Command) -> Request {
         platform: agentspace_hosts::LINUX_ARM64.to_string(),
         confirm: None,
         unleased: false,
+        project: None,
+        remove: false,
     }
 }
 

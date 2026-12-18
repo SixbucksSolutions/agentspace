@@ -234,6 +234,7 @@ dependencies = [
  "sha2",
  "tempfile",
  "windows-sys",
+ "zeroize",
 ]
 
 [[package]]
@@ -311,11 +312,13 @@ dependencies = [
 name = "agentspace-state"
 version = "0.5.0"
 dependencies = [
+ "agentspace-credential",
  "jsonschema",
  "serde",
  "serde_json",
  "tempfile",
  "windows-sys",
+ "zeroize",
 ]
 
 [[package]]

@@ -2,7 +2,7 @@
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "$id": "https://github.com/SixbucksSolutions/agentspace/schemas/state/v0/projects.state.schema.json",
   "title": "Project list (laptop, written by a person)",
-  "description": "%USERPROFILE%\\.agentspace\\projects.json (D54, D55, D91): the projects that may have a host made, each with the date Terry approved it, and from v0.12 the platforms each MAY have a host made on, each with the date Terry approved it (D91, Q21). Written by a person, read by the driver and the operator, and never added to by agentspace on its own. It governs only making a host: a project that has a host on a platform in hosts.json is placed on that platform whether the list approves it or not. A missing file lists nothing. Strict like the contract's output schemas: anchored patterns end with $(?!\\n). A file in which two entries share a name is not valid, though this schema cannot refuse it. A program before v0.12 refuses an entry holding platforms, so v0.12's programs MUST be installed together (D91); the version stays 0, since an older reader refuses such a file rather than misreading it. See docs/state.md, \"The project list\".",
+  "description": "%USERPROFILE%\\.agentspace\\projects.json (D54, D55, D91): the projects that may have a host made, each with the date Terry approved it, and from v0.12 the platforms each MAY have a host made on, each with the date Terry approved it (D91, Q21). Written by a person, read by the driver and the operator, and never added to by agentspace on its own. It governs only making a host: a project that has a host on a platform in hosts.json is placed on that platform whether the list approves it or not. A missing file lists nothing. Strict like the contract's output schemas: anchored patterns end with $(?!\\n). A file in which two entries share a name is not valid, though this schema cannot refuse it. A program before v0.12 refuses an entry holding platforms, so v0.12's programs MUST be installed together (D91); the version stays 0, since an older reader refuses such a file rather than misreading it. The same holds for repository, from v1.10 (D181 G3): a program before v1.10 refuses an entry holding it. See docs/state.md, \"The project list\".",
   "type": "object",
   "additionalProperties": false,
   "required": ["version", "projects"],
@@ -42,6 +42,11 @@
             { "contains": { "properties": { "platform": { "const": "linux/amd64" } } }, "minContains": 0, "maxContains": 1 },
             { "contains": { "properties": { "platform": { "const": "windows/amd64" } } }, "minContains": 0, "maxContains": 1 }
           ]
+        },
+        "repository": {
+          "description": "From v1.10 (D181 G3): the project's one GitHub repository, <owner>/<name>, for which its GitHub token is made (agentspace-operator github-token; docs/state.md, A project's GitHub token). The owner is 1 to 39 letters, digits and '-', starting and ending with a letter or digit; the name is 1 to 100 letters, digits, '.', '_' and '-', and neither . nor .. Optional: an entry without it has no repository, and github-token refuses to store a token for it. Written by the keeper on Terry's word, like any other change to an entry. Written after platforms when present, else after approved.",
+          "type": "string",
+          "pattern": "^[A-Za-z0-9]([A-Za-z0-9-]{0,37}[A-Za-z0-9])?/(?!\\.\\.?$)[A-Za-z0-9._-]{1,100}$(?!\\n)"
         }
       }
     },

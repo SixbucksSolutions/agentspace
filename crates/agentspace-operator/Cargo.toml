@@ -38,6 +38,9 @@ agentspace-guard = { path = "../agentspace-guard" }
 # The program's main sets its process error mode first (#0225, #0226; D81).
 agentspace-launch = { path = "../agentspace-launch" }
 serde_json = { version = "=1.0.154", features = ["preserve_order"] }
+# github-token's line read from stdin, held in memory that zeroes itself when dropped (D181 G4).
+# The version agentspace-push and agentspace-state pin.
+zeroize = { version = "=1.8.2", default-features = false, features = ["alloc"] }
 # The latest-generation C, M and R families of the size map, which `-InstanceType`'s family check
 # derives from the map and never restates (D138, O2; #0314). Already in the build through
 # agentspace-sync.

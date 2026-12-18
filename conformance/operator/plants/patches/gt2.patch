@@ -1,0 +1,15 @@
+diff --git a/crates/agentspace-state/src/github.rs b/crates/agentspace-state/src/github.rs
+index a2be7df..a86d4ae 100644
+--- a/crates/agentspace-state/src/github.rs
++++ b/crates/agentspace-state/src/github.rs
+@@ -134,9 +134,7 @@ fn valid_project(project: &str) -> bool {
+ /// Whether `text` has a fine-grained GitHub token's shape (D181 G4): `github_pat_`, then one or
+ /// more ASCII letters, digits and underscores, 255 characters at most in all. Nothing is trimmed.
+ pub fn is_github_token(text: &str) -> bool {
+-    let Some(rest) = text.strip_prefix(TOKEN_PREFIX) else {
+-        return false;
+-    };
++    let rest = text.strip_prefix(TOKEN_PREFIX).unwrap_or(text);
+     !rest.is_empty()
+         && text.len() <= TOKEN_MAX
+         && rest.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'_')
