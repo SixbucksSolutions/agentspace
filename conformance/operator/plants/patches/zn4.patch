@@ -1,0 +1,16 @@
+diff --git a/crates/agentspace-sync/src/zone.rs b/crates/agentspace-sync/src/zone.rs
+index f82046e..0912dec 100644
+--- a/crates/agentspace-sync/src/zone.rs
++++ b/crates/agentspace-sync/src/zone.rs
+@@ -154,10 +154,7 @@ pub(crate) fn candidates<'s>(
+     if !whole.is_empty() {
+         return whole;
+     }
+-    zones
+-        .into_iter()
+-        .filter(|(zone, _)| offers(offerings, zone, size_asked))
+-        .collect()
++    Vec::new()
+ }
+ 
+ /// Z1: of `candidates`, in the byte order of their names, the first that holds the fewest of the

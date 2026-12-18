@@ -1,0 +1,13 @@
+diff --git a/crates/agentspace-driver-ec2/src/pending.rs b/crates/agentspace-driver-ec2/src/pending.rs
+index 12fa9ca..82bfc50 100644
+--- a/crates/agentspace-driver-ec2/src/pending.rs
++++ b/crates/agentspace-driver-ec2/src/pending.rs
+@@ -321,7 +321,7 @@ pub fn refuse_unoffered(
+     }
+     let platform = key.platform.as_str();
+     let unoffered = |r: &Record| {
+-        instance_type_on(platform, &r.size).is_some_and(|t| !offered.iter().any(|o| o == t))
++        instance_type_on(platform, &r.size).is_some_and(|t| !offered.iter().any(|o| o == t) || true)
+     };
+     let mut judged = HashSet::new();
+     let mut out = Vec::new();

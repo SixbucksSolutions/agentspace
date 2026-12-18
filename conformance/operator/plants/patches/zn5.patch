@@ -1,0 +1,14 @@
+diff --git a/crates/agentspace-sync/src/zone.rs b/crates/agentspace-sync/src/zone.rs
+index f82046e..a7f1fa1 100644
+--- a/crates/agentspace-sync/src/zone.rs
++++ b/crates/agentspace-sync/src/zone.rs
+@@ -347,9 +347,6 @@ pub(crate) fn creation_placement(
+             offered: offered_types(&asked, subnets, &offerings),
+         })
+     };
+-    if candidates.is_empty() {
+-        return Err(no_zone());
+-    }
+     let counted = read_counted(aws, region)?;
+     // `pick` answers a zone whenever there is a candidate.
+     let (_, subnet) = pick(&candidates, &counted).ok_or_else(no_zone)?;

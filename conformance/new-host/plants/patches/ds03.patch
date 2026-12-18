@@ -1,8 +1,8 @@
 diff --git a/crates/agentspace-sync/src/deploy.rs b/crates/agentspace-sync/src/deploy.rs
-index 8f5c66e..90edf5e 100644
+index 24443d6..62e4b13 100644
 --- a/crates/agentspace-sync/src/deploy.rs
 +++ b/crates/agentspace-sync/src/deploy.rs
-@@ -207,7 +207,11 @@ pub(crate) fn host_stack_keyed(
+@@ -286,7 +286,11 @@ pub(crate) fn host_stack_creating(
              }
              Some(overrides)
          }
@@ -14,4 +14,4 @@ index 8f5c66e..90edf5e 100644
 +        ),
      };
  
-     // Step 4: the type's and the full run's removal, when there is one to make, then the deploy.
+     // Step 4: the type's and the full run's removal, when there is one to make, with a creation's

@@ -804,6 +804,37 @@ cannot meet, and never be met by something else (D5).**
   v0.09-T01, pins P1 and P2). A host with no recorded type is never refused so: it answers
   `pending`. It applies only to a supported request, so it is never listed beside an
   `unsupported_*` reason.
+- **From v1.11 the EC2 driver also answers `no_capacity` for a `pending` lease whose size's type
+  no zone offers** (D183 Z2; [operator.md, Where a new host goes](operator.md#where-a-new-host-goes)).
+  When a provisioning run's deploy step is to create the host's stack and no zone of the current
+  region with a subnet in agentspace's network offers the type it asked for, no stack is made, and
+  the run calls the driver's `refuse_unoffered_keyed` for its host, with every type such a zone
+  offers. **It answers `unsatisfiable`, with exactly one reason, `no_capacity`, each `pending`
+  lease of the host's project on its platform, placed by this driver, whose size's type in the
+  platform's column ([Sizes and instance types](#sizes-and-instance-types)) is not offered**, and
+  MUST leave every other record as it is: a lease whose type is offered stays `pending`, and a
+  size with no type in the column, `xs` on `windows/amd64`, is never answered so.
+  - **It answers each lease as [`place_pending`](#place_pending)'s step 3.4 answers one**: under a
+    hold of its own of the lease state lock, re-reading the lease state file in it, the lease's
+    leftover files removed as release removes them, then only its `state` and `reasons` written. A
+    removal or a write that fails leaves the lease `pending`, named as a failure, and stops no
+    other. The run released the lease state lock before its first call to AWS
+    ([operator.md, provision](operator.md#provision), step 4.4), so the driver takes it again
+    here. It reads no host record, starts nothing and calls no backend.
+  - **The EC2 driver MUST emit its message byte for byte as below** (the architect's wording,
+    2026-12-18), with `<project>` the normalized project and `<size>` the normalized size, each
+    quoted as every reason quotes. It names the project and the size, no backend (D1), and no
+    region or zone by name:
+
+    ```
+    No capacity for project '<project>' at size '<size>': no zone of agentspace's current region offers it.
+    ```
+
+  - **A lease so answered MUST NOT be tried again** (the architect's ruling, 2026-12-18): it is
+    `unsatisfiable`, so a later run's deploy step does not size the host for it
+    (`resize_target_on`), `place_pending` passes over it, and the lease CLI's `get` asks
+    `check_pending` for a lease stored `pending` alone. **A later `create` is judged afresh**, as
+    for every `no_capacity` ([lease-api.md, Fields](lease-api.md#fields)).
 - **A driver MUST NOT swap one value for another,** whether it is the platform, the profile or
   the size, however close a match it has.
 - **A host larger than the size asked for meets the request, and is not a swap (D66).** D5 forbids

@@ -2305,6 +2305,594 @@ mod host_deploy_and_provision {
         assert_eq!(record(&w, PROJECT).instance_id.as_deref(), Some(ID));
     }
 
+    // ---- v1.11: a creation's subnet, and none for an update (D183 Z3, Z4) ----------------------
+
+    /// Whether `call` is one of the zone choice's two reads.
+    fn is_zone_read(call: &str) -> bool {
+        call.starts_with("ec2 describe-instance-type-offerings ")
+            || call.starts_with("ec2 describe-instances ")
+    }
+
+    /// Z4: an update is given no `SubnetId` and no `VpcId`, with a type or without one, however the
+    /// parameters file reads, and makes neither zone read.
+    #[test]
+    fn an_update_passes_no_subnet_and_makes_no_zone_read() {
+        let w = with_ca(World::new("zone-update").with_deploy_files());
+        w.seed_registry(None, &[(PROJECT, HostState::Ready)]);
+        for instance_type in [None, Some("m9g.2xlarge")] {
+            let aws = ScriptedAws::new(vec![status("UPDATE_COMPLETE"), outputs()]);
+            host_stack(&w, &aws, instance_type).unwrap();
+            let calls = aws.calls();
+            let deploy = calls
+                .iter()
+                .find(|c| c.starts_with("cloudformation deploy "))
+                .expect("an update deploys");
+            assert!(
+                !deploy.contains("SubnetId") && !deploy.contains("VpcId"),
+                "{instance_type:?}"
+            );
+            assert!(!calls.iter().any(|c| is_zone_read(c)), "{instance_type:?}");
+        }
+    }
+
+    /// Z3: with no network listed for the region (none is, until v1.11's regions are wired), a
+    /// creation takes the file's pair, at the same point as before v1.11, and makes neither zone read.
+    #[test]
+    fn a_creation_with_no_network_takes_the_files_pair_and_makes_no_zone_read() {
+        let w = with_ca(World::new("zone-create").with_deploy_files());
+        w.seed_registry(None, &[(PROJECT, HostState::Creating)]);
+        for instance_type in [None, Some("m9g.4xlarge")] {
+            let aws = ScriptedAws::new(vec![missing(), outputs()]);
+            host_stack(&w, &aws, instance_type).unwrap();
+            let calls = aws.calls();
+            assert!(!calls.iter().any(|c| is_zone_read(c)), "{calls:?}");
+            assert!(
+                calls[2].contains(" | SubnetId=SUBNET_Y | VpcId=VPC_X | "),
+                "{instance_type:?}"
+            );
+            assert_eq!(calls.len(), 4, "{instance_type:?}");
+        }
+    }
+
+    /// v1.11's regions in a creating deploy (D183 R1, R2, R7, Z1 to Z4; the architect's rulings A,
+    /// D and R7, 2026-12-18): the current region a creation reads from `regions.json`, names in each
+    /// of its calls and writes into the record before `cloudformation deploy`; the refusal of a
+    /// region with no network; and a provisioning run's answer when no zone offers its type. Every
+    /// ID is made up, in AWS's shape, with the test marker `0a0a` or `0b0b`.
+    mod regions {
+        use super::*;
+        use agentspace_state::{Network, Regions, Subnet, regions_path, write_regions};
+
+        const VPC_1: &str = "vpc-0a0a0a0a0a0a0a0a1";
+        const SUBNET_1A: &str = "subnet-0b0b0b0b0b0b0b0a1";
+        const SUBNET_1B: &str = "subnet-0b0b0b0b0b0b0b0b1";
+        const VPC_2: &str = "vpc-0a0a0a0a0a0a0a0a2";
+        const SUBNET_2A: &str = "subnet-0b0b0b0b0b0b0b0a2";
+        const SUBNET_2B: &str = "subnet-0b0b0b0b0b0b0b0b2";
+        const SUBNET_2C: &str = "subnet-0b0b0b0b0b0b0b0c2";
+
+        /// `linux/arm64`'s ladder (driver.md, Sizes and instance types).
+        const LADDER: [&str; 5] = [
+            "c9g.large",
+            "m9g.large",
+            "m9g.xlarge",
+            "m9g.2xlarge",
+            "m9g.4xlarge",
+        ];
+
+        fn network(region: &str, vpc: &str, subnets: &[(&str, &str)]) -> Network {
+            Network {
+                region: region.to_string(),
+                vpc: vpc.to_string(),
+                subnets: subnets
+                    .iter()
+                    .map(|(zone, subnet)| Subnet {
+                        zone: zone.to_string(),
+                        subnet: subnet.to_string(),
+                    })
+                    .collect(),
+            }
+        }
+
+        fn east_1() -> Network {
+            network(
+                "us-east-1",
+                VPC_1,
+                &[("us-east-1a", SUBNET_1A), ("us-east-1b", SUBNET_1B)],
+            )
+        }
+
+        fn east_2() -> Network {
+            network(
+                "us-east-2",
+                VPC_2,
+                &[
+                    ("us-east-2a", SUBNET_2A),
+                    ("us-east-2b", SUBNET_2B),
+                    ("us-east-2c", SUBNET_2C),
+                ],
+            )
+        }
+
+        /// Writes the throwaway home's `regions.json` through its one writer.
+        fn set_regions(w: &World, current: &str, networks: Vec<Network>) {
+            let regions = Regions {
+                current: current.to_string(),
+                networks,
+            };
+            write_regions(&home(w), &regions).unwrap();
+        }
+
+        /// The offerings answer: each of `types` in each of `zones`.
+        fn offerings(types: &[&str], zones: &[&str]) -> Value {
+            let mut out = Vec::new();
+            for z in zones {
+                for t in types {
+                    out.push(json!({"InstanceType": t, "LocationType": "availability-zone", "Location": z}));
+                }
+            }
+            json!({ "InstanceTypeOfferings": out })
+        }
+
+        /// The count's answer: one agentspace instance in each zone of `zones`.
+        fn counted(zones: &[&str]) -> Value {
+            json!({"Reservations": [{"Instances": zones
+                .iter()
+                .map(|z| json!({"Placement": {"AvailabilityZone": z}}))
+                .collect::<Vec<_>>()}]})
+        }
+
+        /// Answers the two zone reads from its own answers and every other call as [`ScriptedAws`]
+        /// does, which records each; records each call's region as `<service> <operation>
+        /// <region>`; and at `cloudformation deploy` reads the registry, as a person would at that
+        /// moment, for the `region` of `PROJECT`'s record.
+        struct Zoned {
+            inner: ScriptedAws,
+            home: PathBuf,
+            offerings: Value,
+            counted: Value,
+            regions: RefCell<Vec<String>>,
+            at_deploy: RefCell<Vec<Option<String>>>,
+        }
+
+        impl Zoned {
+            fn new(w: &World, stacks: Vec<Result<Value, AwsError>>, offerings: Value) -> Zoned {
+                Zoned {
+                    inner: ScriptedAws::new(stacks),
+                    home: home(w),
+                    offerings,
+                    counted: counted(&["us-east-1a"]),
+                    regions: RefCell::default(),
+                    at_deploy: RefCell::default(),
+                }
+            }
+
+            fn regions(&self) -> Vec<String> {
+                self.regions.borrow().clone()
+            }
+        }
+
+        impl Aws for Zoned {
+            fn call(&self, call: &Call) -> Result<Value, AwsError> {
+                self.regions.borrow_mut().push(format!(
+                    "{} {} {}",
+                    call.service, call.operation, call.region
+                ));
+                let answer = self.inner.call(call);
+                match (call.service, call.operation) {
+                    ("ec2", "describe-instance-type-offerings") => Ok(self.offerings.clone()),
+                    // Z1's count, by its filters; step 5's reads of the instance, by its ID, are
+                    // answered as [`ScriptedAws`] answers them.
+                    ("ec2", "describe-instances") if call.args.first() == Some(&"--filters") => {
+                        Ok(self.counted.clone())
+                    }
+                    ("cloudformation", "deploy") => {
+                        let hosts = agentspace_hosts::read(&self.home).unwrap();
+                        let record = agentspace_hosts::host_for(&hosts, PROJECT).unwrap();
+                        self.at_deploy.borrow_mut().push(record.region.clone());
+                        answer
+                    }
+                    _ => answer,
+                }
+            }
+        }
+
+        fn deploy_of(w: &World, aws: &Zoned, say: &FakeSay) -> Result<String, Failure> {
+            w.run(|seams| {
+                crate::deploy::host_stack(&w.ctx, &CaEnv::default(), PROJECT, None, say, aws, seams)
+            })
+        }
+
+        fn set_record_region(w: &World, region: Option<&str>) {
+            let key = agentspace_hosts::HostKey::linux_arm64(PROJECT);
+            crate::deploy::change_record(&home(w), &key, |r| {
+                r.region = region.map(str::to_string);
+                true
+            })
+            .unwrap();
+        }
+
+        fn hosts_text(w: &World) -> String {
+            std::fs::read_to_string(agentspace_hosts::hosts_path(&home(w))).unwrap()
+        }
+
+        /// A creation with us-east-1 current and its network: the existence check names the
+        /// record's region, us-east-2 for a record with none; every later call names us-east-1,
+        /// the zone reads, the image, `cloudformation deploy` and step 5's read; the chosen zone's
+        /// subnet and the network's VPC are passed; and the record names us-east-1 before the
+        /// deploy is called, so a deploy that fails leaves it there, and the next existence check,
+        /// and its `ROLLBACK_COMPLETE` message, name us-east-1. (ruling D; D183 R1, R2, R7)
+        #[test]
+        fn a_creation_in_another_region_names_it_in_every_call_and_records_it_first() {
+            let w = with_ca(World::new("region-create").with_deploy_files());
+            w.seed_registry(None, &[(PROJECT, HostState::Creating)]);
+            set_regions(&w, "us-east-1", vec![east_1(), east_2()]);
+            let aws = Zoned::new(
+                &w,
+                vec![missing(), outputs()],
+                offerings(&LADDER, &["us-east-1a", "us-east-1b"]),
+            );
+            let say = FakeSay::default();
+            assert_eq!(deploy_of(&w, &aws, &say).unwrap(), ID);
+            assert_eq!(
+                aws.regions(),
+                [
+                    "cloudformation describe-stacks us-east-2",
+                    "ec2 describe-instance-type-offerings us-east-1",
+                    "ec2 describe-instances us-east-1",
+                    "ssm get-parameter us-east-1",
+                    "cloudformation deploy us-east-1",
+                    "cloudformation describe-stacks us-east-1",
+                ]
+            );
+            // us-east-1a holds the one instance counted: us-east-1b's subnet, the network's VPC.
+            let calls = aws.inner.calls();
+            assert!(
+                calls[4].contains(&format!(" | SubnetId={SUBNET_1B} | VpcId={VPC_1} | ")),
+                "The deploy is given the chosen zone's subnet"
+            );
+            assert_eq!(*aws.at_deploy.borrow(), [Some("us-east-1".to_string())]);
+            assert_eq!(record(&w, PROJECT).region.as_deref(), Some("us-east-1"));
+            assert!(
+                say.lines().contains(&format!(
+                    "progress: Deploying stack '{STACK}' in us-east-1..."
+                )),
+                "The progress line names the current region"
+            );
+
+            // A deploy that fails leaves the region in the record.
+            let w = with_ca(World::new("region-create-fails").with_deploy_files());
+            w.seed_registry(None, &[(PROJECT, HostState::Creating)]);
+            set_regions(&w, "us-east-1", vec![east_1()]);
+            let mut aws = Zoned::new(
+                &w,
+                vec![missing()],
+                offerings(&LADDER, &["us-east-1a", "us-east-1b"]),
+            );
+            aws.inner.deploy = Err(AwsError::Failed("CREATE_FAILED".into()));
+            assert_eq!(
+                deploy_of(&w, &aws, &FakeSay::default())
+                    .unwrap_err()
+                    .message,
+                "agentspace: Stack deploy failed; see the stack events in the console."
+            );
+            assert_eq!(*aws.at_deploy.borrow(), [Some("us-east-1".to_string())]);
+            assert_eq!(record(&w, PROJECT).region.as_deref(), Some("us-east-1"));
+            // The next deploy looks for the stack where it was made, even with us-east-2 current.
+            set_regions(&w, "us-east-2", vec![]);
+            let aws = Zoned::new(&w, vec![status("ROLLBACK_COMPLETE")], offerings(&[], &[]));
+            let m = deploy_of(&w, &aws, &FakeSay::default())
+                .unwrap_err()
+                .message;
+            assert_eq!(aws.regions(), ["cloudformation describe-stacks us-east-1"]);
+            assert!(
+                m.contains(&format!(
+                    "'aws cloudformation delete-stack --region us-east-1 --stack-name {STACK}'"
+                )),
+                "The message names the stack's own region"
+            );
+        }
+
+        /// A creation with us-east-2 current and its network chooses a zone, as in another region,
+        /// and the record gets no `region` member: a us-east-2 host's record reads as before v1.11.
+        #[test]
+        fn a_creation_in_us_east_2_with_a_network_chooses_a_zone_and_writes_no_region() {
+            let w = with_ca(World::new("region-create-2").with_deploy_files());
+            w.seed_registry(None, &[(PROJECT, HostState::Creating)]);
+            set_regions(&w, "us-east-2", vec![east_2(), east_1()]);
+            let mut aws = Zoned::new(
+                &w,
+                vec![missing(), outputs()],
+                offerings(&LADDER, &["us-east-2a", "us-east-2b", "us-east-2c"]),
+            );
+            aws.counted = counted(&["us-east-2a"; 6]);
+            deploy_of(&w, &aws, &FakeSay::default()).unwrap();
+            assert!(aws.regions().iter().all(|c| c.ends_with(" us-east-2")));
+            assert_eq!(aws.regions().len(), 6);
+            assert!(
+                aws.inner.calls()[4]
+                    .contains(&format!(" | SubnetId={SUBNET_2B} | VpcId={VPC_2} | "))
+            );
+            assert_eq!(*aws.at_deploy.borrow(), [None]);
+            assert_eq!(record(&w, PROJECT).region, None);
+            assert!(!hosts_text(&w).contains("\"region\""));
+        }
+
+        /// R7: another region current with no network listed is refused after the existence
+        /// check, with exactly the architect's message, before the CA check, the image read, any
+        /// call that changes anything and any record write.
+        #[test]
+        fn a_current_region_with_no_network_is_refused_before_anything_changes() {
+            let w = with_ca(World::new("region-no-network").with_deploy_files());
+            w.seed_registry(None, &[(PROJECT, HostState::Creating)]);
+            // us-east-2's network is listed; the current region's is not.
+            set_regions(&w, "us-east-1", vec![east_2()]);
+            let before = hosts_text(&w);
+            let aws = Zoned::new(
+                &w,
+                vec![missing(), outputs()],
+                offerings(&LADDER, &["us-east-1a"]),
+            );
+            let f = deploy_of(&w, &aws, &FakeSay::default()).unwrap_err();
+            assert_eq!(
+                f.message,
+                "agentspace: Region 'us-east-1' has no network; run 'agentspace-operator network -Region us-east-1' first."
+            );
+            assert_eq!(
+                f.caller,
+                agentspace_operator_api::CallerFailure::CouldNotReach
+            );
+            assert_eq!(aws.regions(), ["cloudformation describe-stacks us-east-2"]);
+            assert!(!w.ca_checked.get());
+            assert_eq!(hosts_text(&w), before);
+        }
+
+        /// A `regions.json` that is not valid, or cannot be read, fails a creation with its full
+        /// path after the existence check and before anything else; an update never reads it.
+        #[test]
+        fn a_regions_file_that_cannot_be_used_fails_a_creation_before_anything_changes() {
+            let w = with_ca(World::new("region-bad-file").with_deploy_files());
+            w.seed_registry(None, &[(PROJECT, HostState::Creating)]);
+            let path = regions_path(&home(&w));
+            let before = hosts_text(&w);
+            std::fs::write(&path, b"{").unwrap();
+            let aws = Zoned::new(&w, vec![missing()], offerings(&LADDER, &["us-east-2a"]));
+            assert_eq!(
+                deploy_of(&w, &aws, &FakeSay::default())
+                    .unwrap_err()
+                    .message,
+                format!("agentspace: {} is not valid.", path.display())
+            );
+            assert_eq!(aws.regions(), ["cloudformation describe-stacks us-east-2"]);
+            assert!(!w.ca_checked.get());
+            assert_eq!(hosts_text(&w), before);
+            // A folder in its place cannot be read.
+            std::fs::remove_file(&path).unwrap();
+            std::fs::create_dir(&path).unwrap();
+            let aws = Zoned::new(&w, vec![missing()], offerings(&LADDER, &["us-east-2a"]));
+            assert_eq!(
+                deploy_of(&w, &aws, &FakeSay::default())
+                    .unwrap_err()
+                    .message,
+                format!("agentspace: Cannot read {}.", path.display())
+            );
+            assert_eq!(aws.inner.calls().len(), 1);
+            assert_eq!(hosts_text(&w), before);
+            // An update reads no such file, and goes on.
+            let aws = Zoned::new(
+                &w,
+                vec![status("UPDATE_COMPLETE"), outputs()],
+                offerings(&[], &[]),
+            );
+            deploy_of(&w, &aws, &FakeSay::default()).unwrap();
+        }
+
+        /// Z4 with a network listed: an update names the record's region in every call, passes no
+        /// `SubnetId` and no `VpcId`, makes no zone read, and leaves the record's region as it is.
+        #[test]
+        fn an_update_names_the_records_region_and_passes_no_subnet() {
+            for (record_region, current) in [(None, "us-east-1"), (Some("us-east-1"), "us-east-2")]
+            {
+                let w = with_ca(World::new("region-update").with_deploy_files());
+                w.seed_registry(None, &[(PROJECT, HostState::Ready)]);
+                set_record_region(&w, record_region);
+                set_regions(&w, current, vec![east_1(), east_2()]);
+                let aws = Zoned::new(
+                    &w,
+                    vec![status("UPDATE_COMPLETE"), outputs()],
+                    offerings(&LADDER, &["us-east-1a", "us-east-2a"]),
+                );
+                deploy_of(&w, &aws, &FakeSay::default()).unwrap();
+                let region = record_region.unwrap_or("us-east-2");
+                assert_eq!(
+                    aws.regions(),
+                    [
+                        format!("cloudformation describe-stacks {region}"),
+                        format!("cloudformation deploy {region}"),
+                        format!("cloudformation describe-stacks {region}"),
+                    ]
+                );
+                assert!(
+                    aws.inner
+                        .calls()
+                        .iter()
+                        .all(|c| !c.contains("SubnetId") && !c.contains("VpcId"))
+                );
+                assert_eq!(record(&w, PROJECT).region.as_deref(), record_region);
+            }
+        }
+
+        fn no_env(_: &str) -> Option<std::ffi::OsString> {
+            None
+        }
+
+        /// A `pending` `linux/arm64` lease of `PROJECT` placed by the EC2 driver.
+        fn pending(n: u32, size: &str) -> agentspace_state::Record {
+            agentspace_state::Record {
+                sized_for: None,
+                plan: None,
+                plan_source: None,
+                resident: false,
+                touched_at: None,
+                id: format!("8d41b6a2-0c3e-4f57-a1d9-2e6b7c8f90{n:02x}"),
+                project: PROJECT.to_string(),
+                state: "pending".to_string(),
+                platform: "linux/arm64".to_string(),
+                profile: "agent-linux".to_string(),
+                size: size.to_string(),
+                ttl_seconds: 3600,
+                created_at: "2026-11-23T10:00:00Z".to_string(),
+                expires_at: None,
+                released_at: None,
+                ssh: None,
+                reasons: None,
+                driver: Some("ec2".to_string()),
+            }
+        }
+
+        fn run_of(w: &World, aws: &Zoned) -> Result<(), Failure> {
+            w.run(|seams| {
+                crate::provision::run(
+                    &w.ctx,
+                    &CaEnv::default(),
+                    PROJECT,
+                    &FakeSay::default(),
+                    aws,
+                    &FakeRemote::default(),
+                    seams,
+                    &no_env,
+                )
+            })
+        }
+
+        /// R7 and R2 through the product path: a provisioning run that creates its host with
+        /// us-east-1 current and its network listed starts and waits for it in us-east-1. Step 5
+        /// reads the host's region from its record after the deploy (S01's `host_region`), so
+        /// the record MUST name us-east-1 by then; it is written before `cloudformation deploy`
+        /// is called, which the stand-in checks at that call. Every call from the zone reads on,
+        /// step 5's and every later one's included, names us-east-1; only the existence check
+        /// names the record's region as it stood, us-east-2 for a record with none.
+        #[test]
+        fn a_run_that_creates_its_host_in_another_region_starts_it_there() {
+            let w = with_ca(World::new("region-run-create").with_deploy_files());
+            w.seed_registry(None, &[(PROJECT, HostState::Creating)]);
+            set_regions(&w, "us-east-1", vec![east_1(), east_2()]);
+            let aws = Zoned::new(
+                &w,
+                vec![missing(), outputs()],
+                offerings(&LADDER, &["us-east-1a", "us-east-1b"]),
+            );
+            let _ = run_of(&w, &aws);
+            let lines = log_lines(&w);
+            assert!(
+                lines.iter().any(|l| l == "deploy done"),
+                "The deploy is done: {lines:?}"
+            );
+            assert!(
+                lines.iter().any(|l| l == "start done"),
+                "Step 5 is done: {lines:?}"
+            );
+            // The record named us-east-1 when `cloudformation deploy` was called, and still does.
+            assert_eq!(*aws.at_deploy.borrow(), [Some("us-east-1".to_string())]);
+            assert_eq!(record(&w, PROJECT).region.as_deref(), Some("us-east-1"));
+            let regions = aws.regions();
+            assert_eq!(regions[0], "cloudformation describe-stacks us-east-2");
+            let deployed = regions
+                .iter()
+                .position(|c| c == "cloudformation deploy us-east-1")
+                .expect("The deploy is made in us-east-1");
+            let step_5: Vec<&String> = regions[deployed + 2..].iter().collect();
+            assert!(
+                step_5
+                    .iter()
+                    .any(|c| c.starts_with("ec2 describe-instances ")),
+                "Step 5 reads the instance: {regions:?}"
+            );
+            assert!(
+                regions[1..].iter().all(|c| c.ends_with(" us-east-1")),
+                "Every call after the existence check names us-east-1: {regions:?}"
+            );
+        }
+
+        /// Z2 through the product path, a provisioning run with a network listed: its type,
+        /// `l`'s, is offered in no zone, so the `pending` `l` lease is answered `unsatisfiable`
+        /// with the architect's message, the `s` lease stays `pending`, no stack is made, and the
+        /// run ends `deploy failed`. A later run never tries the refused lease again: its type is
+        /// `s`'s, and the refused record is left as it was. (ruling A)
+        #[test]
+        fn a_run_whose_type_no_zone_offers_refuses_its_leases_and_makes_no_stack() {
+            let w = with_ca(World::new("region-run-no-zone").with_deploy_files());
+            w.seed_registry(None, &[(PROJECT, HostState::Creating)]);
+            set_regions(&w, "us-east-1", vec![east_1()]);
+            let state = home(&w).join(".agentspace");
+            let (l, s) = (pending(1, "l"), pending(2, "s"));
+            let bytes = agentspace_state::serialize(&agentspace_state::StateFile {
+                leases: vec![l.clone(), s.clone()],
+            })
+            .unwrap();
+            std::fs::write(state.join("leases.json"), bytes).unwrap();
+            let aws = Zoned::new(
+                &w,
+                vec![missing()],
+                offerings(&["c9g.large", "m9g.large", "m9g.xlarge"], &["us-east-1a"]),
+            );
+            let message = "agentspace: No zone of region 'us-east-1' offers instance type 'm9g.2xlarge'; no stack was made.";
+            assert_eq!(run_of(&w, &aws).unwrap_err().message, message);
+            assert!(
+                aws.inner
+                    .calls()
+                    .iter()
+                    .all(|c| !c.starts_with("cloudformation deploy")),
+                "No stack is made"
+            );
+            assert_eq!(
+                aws.regions(),
+                [
+                    "cloudformation describe-stacks us-east-2",
+                    "ec2 describe-instance-type-offerings us-east-1",
+                ]
+            );
+            assert_eq!(
+                log_lines(&w),
+                [
+                    "run begun".to_string(),
+                    format!("place refused lease={}", l.id),
+                    format!(
+                        "deploy failed type=m9g.2xlarge reason={}",
+                        message.trim_start_matches("agentspace: ")
+                    ),
+                ]
+            );
+            let after = agentspace_state::read(&state).unwrap().leases;
+            assert_eq!(after[0].state, "unsatisfiable");
+            assert_eq!(
+                after[0].reasons,
+                Some(vec![agentspace_state::Reason {
+                    code: "no_capacity".to_string(),
+                    message: "No capacity for project 'example' at size 'l': no zone of agentspace's current region offers it.".to_string(),
+                }])
+            );
+            assert_eq!(after[1], s);
+            assert_eq!(record(&w, PROJECT).state, HostState::Failed);
+
+            // A later run sizes by the lease still pending alone, and leaves the refused one as
+            // it was. With no type offered at all, it refuses that one too, and makes no stack.
+            let aws = Zoned::new(&w, vec![missing()], offerings(&[], &[]));
+            run_of(&w, &aws).unwrap_err();
+            let lines = log_lines(&w);
+            assert_eq!(
+                lines[lines.len() - 2..],
+                [
+                    format!("place refused lease={}", s.id),
+                    "deploy failed type=m9g.large reason=No zone of region 'us-east-1' offers instance type 'm9g.large'; no stack was made.".to_string(),
+                ]
+            );
+            let again = agentspace_state::read(&state).unwrap().leases;
+            assert_eq!(again[0], after[0]);
+            assert_eq!(again[1].state, "unsatisfiable");
+        }
+    }
+
     #[test]
     fn a_new_stack_needs_subnet_and_vpc_before_any_change() {
         let w = with_ca(World::new("host-no-subnet").with_deploy_files());
