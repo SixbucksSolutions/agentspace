@@ -359,7 +359,10 @@ fn a_due_push_to_a_linux_host_with_a_token_sends_exactly_three_lf_lines() {
         let out = run(&env, &params(host, token_reply(GH)));
         assert_eq!(out.outcome, Outcome::Pushed, "{host}");
         let stdin = out.stdin();
-        assert_eq!(stdin, three_lines(GH).as_slice(), "{host}: the bytes sent");
+        assert!(
+            stdin == three_lines(GH).as_slice(),
+            "{host}: the bytes sent"
+        );
         assert_eq!(
             stdin.iter().filter(|&&b| b == b'\n').count(),
             3,
@@ -371,9 +374,8 @@ fn a_due_push_to_a_linux_host_with_a_token_sends_exactly_three_lf_lines() {
             "{host}"
         );
         let text = std::str::from_utf8(stdin).unwrap();
-        assert_eq!(
-            text.lines().nth(2),
-            Some(format!("GITHUB_TOKEN={GH}").as_str()),
+        assert!(
+            text.lines().nth(2) == Some(format!("GITHUB_TOKEN={GH}").as_str()),
             "{host}: the third line"
         );
     }
@@ -385,7 +387,7 @@ fn no_token_sends_todays_two_lines_byte_for_byte() {
     let env = Env::new();
     let out = run(&env, &params(HOST_AMD, Reply::Absent));
     assert_eq!(out.outcome, Outcome::Pushed);
-    assert_eq!(out.stdin(), CONTENT.as_bytes());
+    assert!(out.stdin() == CONTENT.as_bytes(), "the bytes sent");
     assert_eq!(out.printed, vec![sending()], "no warning for Ok(None)");
 }
 
@@ -398,7 +400,7 @@ fn a_windows_host_never_calls_the_reader_and_is_sent_two_lines() {
     let reply = Reply::Token(GH.to_string(), NOW - 400 * DAY);
     let out = run(&env, &params(HOST_WIN, reply));
     assert_eq!(out.reads.len(), 0, "the number of reader calls");
-    assert_eq!(out.stdin(), CONTENT.as_bytes());
+    assert!(out.stdin() == CONTENT.as_bytes(), "the bytes sent");
     assert_eq!(
         out.printed,
         vec![sending()],
@@ -430,17 +432,19 @@ fn content_with_github_gives_three_lines_two_lines_or_none() {
     }
     let bot = read_token(&good_credential(), &Plain(utf16le(TOKEN))).expect("a Bot token");
     let github = GithubToken::new(GH.to_string(), FRESH);
-    assert_eq!(
+    assert!(
         content_with_github(Some(BASE), &bot, Some(&github))
             .expect("three lines")
-            .as_bytes(),
-        three_lines(GH).as_slice()
+            .as_bytes()
+            == three_lines(GH).as_slice(),
+        "the content"
     );
-    assert_eq!(
+    assert!(
         content_with_github(Some(BASE), &bot, None)
             .expect("two lines")
-            .as_bytes(),
-        CONTENT.as_bytes()
+            .as_bytes()
+            == CONTENT.as_bytes(),
+        "the content"
     );
     assert!(
         content_with_github(None, &bot, Some(&github)).is_none(),
@@ -506,7 +510,10 @@ fn a_new_token_is_due() {
     run(&env, &params(HOST_AMD, token_reply(GH)));
     let second = run(&env, &params(HOST_AMD, token_reply(GH_B)));
     assert_eq!(second.outcome, Outcome::Pushed);
-    assert_eq!(second.stdin(), three_lines(GH_B).as_slice());
+    assert!(
+        second.stdin() == three_lines(GH_B).as_slice(),
+        "the bytes sent"
+    );
     assert_eq!(second.stamp_after, Some(linux_stamp(&three_lines(GH_B))));
 }
 
@@ -518,7 +525,7 @@ fn a_token_gone_is_due_and_sends_two_lines() {
     run(&env, &params(HOST_AMD, token_reply(GH)));
     let second = run(&env, &params(HOST_AMD, Reply::Absent));
     assert_eq!(second.outcome, Outcome::Pushed);
-    assert_eq!(second.stdin(), CONTENT.as_bytes());
+    assert!(second.stdin() == CONTENT.as_bytes(), "the bytes sent");
     assert_eq!(second.stamp_after, Some(linux_stamp(CONTENT.as_bytes())));
 }
 
@@ -533,7 +540,7 @@ fn a_token_that_stops_being_readable_makes_the_push_due() {
         &params(HOST_AMD, Reply::Fail(StateFailure::Unreadable)),
     );
     assert_eq!(second.outcome, Outcome::Pushed);
-    assert_eq!(second.stdin(), CONTENT.as_bytes());
+    assert!(second.stdin() == CONTENT.as_bytes(), "the bytes sent");
 }
 
 /// Catches: a token that appears after a two-line push leaving the push not due.
@@ -543,7 +550,10 @@ fn a_token_that_appears_after_a_two_line_push_is_due() {
     run(&env, &params(HOST_AMD, Reply::Absent));
     let second = run(&env, &params(HOST_AMD, token_reply(GH)));
     assert_eq!(second.outcome, Outcome::Pushed);
-    assert_eq!(second.stdin(), three_lines(GH).as_slice());
+    assert!(
+        second.stdin() == three_lines(GH).as_slice(),
+        "the bytes sent"
+    );
 }
 
 /// Catches: the forced push (sync's) taking the stamp's word for it with a token present.
@@ -555,7 +565,10 @@ fn a_forced_push_sends_three_lines_though_the_stamp_matches() {
     p.forced = true;
     let second = run(&env, &p);
     assert_eq!(second.outcome, Outcome::Pushed);
-    assert_eq!(second.stdin(), three_lines(GH).as_slice());
+    assert!(
+        second.stdin() == three_lines(GH).as_slice(),
+        "the bytes sent"
+    );
 }
 
 // ---------------------------------------------------------------------------------------------
@@ -576,7 +589,7 @@ fn every_err_warns_once_before_sending_and_sends_two_lines() {
             vec![github_not_read(PROJECT, &sentence(&failure)), sending()],
             "{name}: what is printed, in order"
         );
-        assert_eq!(out.stdin(), CONTENT.as_bytes(), "{name}: the bytes sent");
+        assert!(out.stdin() == CONTENT.as_bytes(), "{name}: the bytes sent");
         assert_eq!(out.reads.len(), 1, "{name}: the number of reader calls");
     }
 }
@@ -623,7 +636,7 @@ fn a_token_that_cannot_be_sent_warns_with_the_fixed_sentence_and_sends_two_lines
             ],
             "{name}"
         );
-        assert_eq!(out.stdin(), CONTENT.as_bytes(), "{name}: the bytes sent");
+        assert!(out.stdin() == CONTENT.as_bytes(), "{name}: the bytes sent");
         assert_eq!(out.outcome, Outcome::Pushed, "{name}");
     }
 }
@@ -670,7 +683,7 @@ fn aged(age: i64) -> Out {
 fn a_token_stored_350_days_ago_gets_no_warning() {
     let out = aged(350 * DAY);
     assert_eq!(out.printed, vec![sending()]);
-    assert_eq!(out.stdin(), three_lines(GH).as_slice());
+    assert!(out.stdin() == three_lines(GH).as_slice(), "the bytes sent");
 }
 
 /// Catches: a threshold of 352 days or a strict comparison at exactly 351 days.
@@ -680,7 +693,7 @@ fn a_token_stored_exactly_351_days_ago_gets_one_ages_warning_and_is_still_sent()
     let out = aged(351 * DAY);
     let day = utc_day(stored + 366 * DAY);
     assert_eq!(out.printed, vec![ages(&day), sending()]);
-    assert_eq!(out.stdin(), three_lines(GH).as_slice());
+    assert!(out.stdin() == three_lines(GH).as_slice(), "the bytes sent");
     assert_eq!(out.outcome, Outcome::Pushed);
 }
 
@@ -734,7 +747,7 @@ fn a_token_stored_366_days_ago_or_more_gets_the_ran_out_warning() {
         let out = aged(age);
         let day = utc_day(stored + 366 * DAY);
         assert_eq!(out.printed, vec![ran_out(&day), sending()], "age {age}");
-        assert_eq!(out.stdin(), three_lines(GH).as_slice(), "age {age}");
+        assert!(out.stdin() == three_lines(GH).as_slice(), "age {age}");
     }
 }
 
@@ -808,9 +821,8 @@ fn caller_mode_gets_no_age_warning_at_360_days_or_after_366() {
             Vec::<String>::new(),
             "age {age}: nothing printed"
         );
-        assert_eq!(
-            out.stdin(),
-            three_lines(GH).as_slice(),
+        assert!(
+            out.stdin() == three_lines(GH).as_slice(),
             "age {age}: the bytes sent"
         );
     }
@@ -862,7 +874,7 @@ fn caller_mode_still_warns_a_read_failure() {
             vec![to_caller(&text)],
             "{name}: what is printed"
         );
-        assert_eq!(out.stdin(), CONTENT.as_bytes(), "{name}: the bytes sent");
+        assert!(out.stdin() == CONTENT.as_bytes(), "{name}: the bytes sent");
         assert_eq!(out.outcome, Outcome::Pushed, "{name}");
     }
 }
@@ -917,7 +929,7 @@ fn a_nested_forced_push_asks_the_reader_and_sends() {
     p.forced = true;
     let out = run(&env, &p);
     assert_eq!(out.reads.len(), 1, "the number of reader calls");
-    assert_eq!(out.stdin(), three_lines(GH).as_slice());
+    assert!(out.stdin() == three_lines(GH).as_slice(), "the bytes sent");
 }
 
 /// Catches: the reader asked before the host's name is checked.

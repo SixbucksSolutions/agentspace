@@ -17,9 +17,10 @@ unset, empty, equal to the planted token or something else, and how many of its 
 environment entries hold the planted token. It prints one fixed line on each of stdout and stderr and
 exits with the code a case asks for. A tripwire folder is first on the wrapper's PATH: a `gh`, `git`,
 `ssh` or `sshd` in it only records that it ran and exits 99, and each utility in it records whether the
-token was in its arguments or its environment before it runs the real one by its full path. The
-token is a made-up one, `github_pat_` and a test marker, and a failing assertion reports a name or a
-count, never a value.
+token was in its arguments or its environment before it runs the real one by its full path. One
+case puts a folder of tripwires that run nothing alone on PATH, so a child process of any kind shows.
+The token is a made-up one, `github_pat_` and a test marker, and a failing assertion reports a name
+or a count, never a value.
 
 The step (P14) runs as a subprocess under AGENTSPACE_INSTALL_ONLY=gh, which runs it alone and exits 0
 whatever it did, and AGENTSPACE_GH_ROOT, a folder put before /usr/local/bin. The cases run under umask
@@ -100,6 +101,16 @@ e=$(/usr/bin/env | /usr/bin/grep -c -F -e "$expected")
 echo "util $name args=$n env=$e" >> "$d/log"
 exec /usr/bin/$name "$@"
 """
+
+# A tripwire that runs nothing: it records its own name and exits 99. It prints nothing, and reads
+# neither its arguments nor its environment.
+ONLY_TRIPWIRE = r"""#!/bin/sh
+echo "ran ${0##*/}" >> "${0%/*}/log"
+exit 99
+"""
+
+ONLY_TRIPWIRES = ["sed", "head", "grep", "awk", "cat", "cut", "tr", "env", "printenv", "tail", "gh", "git",
+                  "ssh", "sshd"]
 
 UTILITIES = ["cat", "head", "tail", "sed", "awk", "grep", "cut", "tr", "env", "dirname", "basename", "test"]
 
@@ -361,6 +372,27 @@ class GhWrapper(WrapperBase):
         holding = [ln for ln in seen if "args=0 env=0" not in ln]
         self.assertEqual(len(holding), 0, "The number of utilities that saw the token")
         self.assert_no_program_by_bare_name()
+
+
+    def test_the_wrapper_starts_no_program_but_the_real_one(self):
+        # Catches: the token read by any child process, which then holds it on its stdin, its
+        # stdout or its arguments (a `$(sed ... "$file" | head -n 1)` where P12 asks for the
+        # shell's own `read`). PATH holds only a folder of tripwires: each records its name and
+        # exits 99, and none runs the real utility. The real program is the stand-in, named by
+        # its full path on the wrapper's `real=` line.
+        only = os.path.join(self.root, "only")
+        os.mkdir(only)
+        for name in ONLY_TRIPWIRES:
+            write_exec(os.path.join(only, name), ONLY_TRIPWIRE)
+        self.token_file("# a comment\nOTHER=1\nGITHUB_TOKEN=%s\n" % TOKEN)
+        code, out, err = self.run_wrapper(["pr", "list"], env={"PATH": only})
+        log = os.path.join(only, "log")
+        ran = read_bytes(log).decode().splitlines() if os.path.exists(log) else []
+        self.assertEqual(len(ran), 0, "The number of programs the wrapper started from PATH")
+        rec, got = self.record()
+        self.assert_ran_with(["pr", "list"], rec, got)
+        self.assertEqual(rec["gh_token"], "equal")
+        self.assertEqual((code, out, err), (0, "standin-out\n", "standin-err\n"))
 
 
 class GitWrapper(WrapperBase):
@@ -683,6 +715,27 @@ class GhStepFailures(StepBase):
         self.warned(err)
         self.assertEqual(self.new_files(), [])
         self.assertEqual(os.listdir(self.bin), [])
+
+    def test_a_folder_at_the_destination_is_one_warning_and_leaves_no_new_file(self):
+        # Catches: a rename refused by a folder where the wrapper belongs (mv -T) that leaves its
+        # `.agentspace-new` file beside the destination, that writes the wrapper into the folder,
+        # that is silent, or that prints the Installed line anyway. Each wrapper's turn: a folder
+        # at gh's place stops the step before git, and one at git's place after gh is installed.
+        for name in ("gh", "git"):
+            with self.subTest(name=name):
+                shutil.rmtree(self.groot)
+                os.mkdir(self.groot)
+                dest = os.path.join(self.bin, name)
+                os.makedirs(dest)
+                self.put(os.path.join(dest, "kept"), b"a file in the folder\n", 0o644)
+                code, out, err = self.run_step()
+                self.assertEqual(code, 0, "The exit code")
+                self.assertNotIn("Installed:", out)
+                line = self.warned(err)
+                self.assertEqual(self.read_warnings(), line + "\n", "The warnings file holds the same line")
+                self.assertEqual(self.new_files(), [], "The .agentspace-new files left behind")
+                self.assertTrue(os.path.isdir(dest), "The folder at the destination is left as it was")
+                self.assertEqual(os.listdir(dest), ["kept"], "The folder's files")
 
     def test_a_failed_run_is_not_kept_by_the_next_run_that_works(self):
         # Catches: the warnings file not emptied at the start of a run (the header's rule, which the

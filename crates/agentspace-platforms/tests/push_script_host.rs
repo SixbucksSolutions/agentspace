@@ -244,12 +244,11 @@ fn three_lines_put_two_in_bot_env_and_the_third_in_github_env() {
     let content = lines(&[URL_LINE, BOT_LINE, GH_LINE]);
     let ran = sb.run(&content);
     assert_eq!(ran.code, Some(0), "the exit code");
-    assert_eq!(
-        sb.read(BOT_ENV),
-        Some(lines(&[URL_LINE, BOT_LINE])),
+    assert!(
+        sb.read(BOT_ENV) == Some(lines(&[URL_LINE, BOT_LINE])),
         "bot.env"
     );
-    assert_eq!(sb.read(GH_ENV), Some(lines(&[GH_LINE])), "github.env");
+    assert!(sb.read(GH_ENV) == Some(lines(&[GH_LINE])), "github.env");
     assert_eq!(sb.mode(BOT_ENV), Some(0o600), "bot.env's mode");
     assert_eq!(sb.mode(GH_ENV), Some(0o600), "github.env's mode");
     assert_eq!(sb.mode(GH_DIR), Some(0o700), "the folder the script made");
@@ -303,10 +302,9 @@ fn a_new_token_replaces_the_old_files_whole_in_mode_0600() {
     sb.put(BOT_ENV, OLD_BOT, 0o644);
     let ran = sb.run(&lines(&[URL_LINE, BOT_LINE, GH_LINE]));
     assert_eq!(ran.code, Some(0));
-    assert_eq!(sb.read(GH_ENV), Some(lines(&[GH_LINE])), "github.env");
-    assert_eq!(
-        sb.read(BOT_ENV),
-        Some(lines(&[URL_LINE, BOT_LINE])),
+    assert!(sb.read(GH_ENV) == Some(lines(&[GH_LINE])), "github.env");
+    assert!(
+        sb.read(BOT_ENV) == Some(lines(&[URL_LINE, BOT_LINE])),
         "bot.env"
     );
     assert_eq!(sb.mode(GH_ENV), Some(0o600), "github.env's mode");
@@ -322,8 +320,11 @@ fn the_first_two_lines_may_come_in_either_order() {
     let content = lines(&[BOT_LINE, URL_LINE, GH_LINE]);
     let ran = sb.run(&content);
     assert_eq!(ran.code, Some(0));
-    assert_eq!(sb.read(BOT_ENV), Some(lines(&[BOT_LINE, URL_LINE])));
-    assert_eq!(sb.read(GH_ENV), Some(lines(&[GH_LINE])));
+    assert!(
+        sb.read(BOT_ENV) == Some(lines(&[BOT_LINE, URL_LINE])),
+        "bot.env"
+    );
+    assert!(sb.read(GH_ENV) == Some(lines(&[GH_LINE])), "github.env");
     assert_eq!(ran.stdout, hash_line(&content));
 }
 
@@ -336,7 +337,7 @@ fn a_token_with_shell_syntax_is_written_verbatim_and_never_run() {
     let content = lines(&[URL_LINE, BOT_LINE, hostile]);
     let ran = sb.run(&content);
     assert_eq!(ran.code, Some(0), "the exit code");
-    assert_eq!(sb.read(GH_ENV), Some(lines(&[hostile])), "github.env");
+    assert!(sb.read(GH_ENV) == Some(lines(&[hostile])), "github.env");
     assert_eq!(ran.stdout, hash_line(&content));
     let made: Vec<String> = [sb.list(""), sb.list(BOT_DIR), sb.list(GH_DIR)]
         .concat()
@@ -365,8 +366,8 @@ fn two_lines_remove_github_env_and_hash_the_two_lines() {
     let content = lines(&[URL_LINE, BOT_LINE]);
     let ran = sb.run(&content);
     assert_eq!(ran.code, Some(0), "the exit code");
-    assert_eq!(sb.read(GH_ENV), None, "github.env is removed");
-    assert_eq!(sb.read(BOT_ENV), Some(content.clone()), "bot.env");
+    assert!(sb.read(GH_ENV).is_none(), "github.env is removed");
+    assert!(sb.read(BOT_ENV) == Some(content.clone()), "bot.env");
     assert_eq!(sb.mode(BOT_ENV), Some(0o600), "bot.env's mode");
     assert_eq!(ran.stdout, hash_line(&content));
     assert_clean("two lines", &sb, &ran);
@@ -379,7 +380,7 @@ fn two_lines_with_no_github_env_to_remove_still_succeed() {
     let content = lines(&[URL_LINE, BOT_LINE]);
     let ran = sb.run(&content);
     assert_eq!(ran.code, Some(0), "the exit code");
-    assert_eq!(sb.read(GH_ENV), None, "github.env");
+    assert!(sb.read(GH_ENV).is_none(), "github.env");
     assert_eq!(ran.stdout, hash_line(&content));
     assert_clean("two lines, no github.env", &sb, &ran);
 }
@@ -405,7 +406,7 @@ fn a_github_env_that_cannot_be_removed_fails_with_bot_env_unchanged() {
     let ran = sb.run(&lines(&[URL_LINE, BOT_LINE]));
     assert_ne!(ran.code, Some(0), "the exit code");
     assert!(!has_hash_line(&ran.stdout), "a hash line was printed");
-    assert_eq!(sb.read(BOT_ENV), Some(OLD_BOT.to_vec()), "bot.env");
+    assert!(sb.read(BOT_ENV) == Some(OLD_BOT.to_vec()), "bot.env");
     assert_clean("github.env cannot be removed", &sb, &ran);
 }
 
@@ -424,8 +425,14 @@ fn assert_refused(case: &str, content: &[u8]) {
         !has_hash_line(&ran.stdout),
         "{case}: a hash line was printed"
     );
-    assert_eq!(sb.read(BOT_ENV), Some(OLD_BOT.to_vec()), "{case}: bot.env");
-    assert_eq!(sb.read(GH_ENV), Some(OLD_GH.to_vec()), "{case}: github.env");
+    assert!(
+        sb.read(BOT_ENV) == Some(OLD_BOT.to_vec()),
+        "{case}: bot.env"
+    );
+    assert!(
+        sb.read(GH_ENV) == Some(OLD_GH.to_vec()),
+        "{case}: github.env"
+    );
     assert_eq!(sb.mode(BOT_ENV), Some(0o600), "{case}: bot.env's mode");
     assert_eq!(sb.mode(GH_ENV), Some(0o600), "{case}: github.env's mode");
     assert_eq!(
@@ -498,12 +505,11 @@ fn a_fourth_line_is_not_read() {
     let four = lines(&[URL_LINE, BOT_LINE, GH_LINE, "EXTRA=1"]);
     let ran = sb.run(&four);
     assert_eq!(ran.code, Some(0), "the exit code");
-    assert_eq!(
-        sb.read(BOT_ENV),
-        Some(lines(&[URL_LINE, BOT_LINE])),
+    assert!(
+        sb.read(BOT_ENV) == Some(lines(&[URL_LINE, BOT_LINE])),
         "bot.env"
     );
-    assert_eq!(sb.read(GH_ENV), Some(lines(&[GH_LINE])), "github.env");
+    assert!(sb.read(GH_ENV) == Some(lines(&[GH_LINE])), "github.env");
     assert_eq!(ran.stdout, hash_line(&three), "the three lines' hash");
     assert_ne!(ran.stdout, hash_line(&four), "the four lines' hash");
     assert_clean("four lines", &sb, &ran);
@@ -523,8 +529,8 @@ fn one_blank_line_ahead_of_two_lines_is_accepted_now() {
         sent.extend_from_slice(&two);
         let ran = sb.run(&sent);
         assert_eq!(ran.code, Some(0), "{name}: the exit code");
-        assert_eq!(sb.read(BOT_ENV), Some(two.clone()), "{name}: bot.env");
-        assert_eq!(sb.read(GH_ENV), None, "{name}: github.env is removed");
+        assert!(sb.read(BOT_ENV) == Some(two.clone()), "{name}: bot.env");
+        assert!(sb.read(GH_ENV).is_none(), "{name}: github.env is removed");
         assert_eq!(ran.stdout, hash_line(&two), "{name}: the two lines' hash");
         assert_clean(name, &sb, &ran);
     }
@@ -562,8 +568,8 @@ fn one_blank_line_ahead_of_three_lines_fails_safe() {
         sb.put(GH_ENV, OLD_GH, 0o600);
         let ran = sb.run(sent.as_bytes());
         assert_eq!(ran.code, Some(0), "{name}: the exit code");
-        assert_eq!(sb.read(GH_ENV), None, "{name}: github.env is removed");
-        assert_eq!(sb.read(BOT_ENV), Some(two.clone()), "{name}: bot.env");
+        assert!(sb.read(GH_ENV).is_none(), "{name}: github.env is removed");
+        assert!(sb.read(BOT_ENV) == Some(two.clone()), "{name}: bot.env");
         assert_eq!(sb.mode(BOT_ENV), Some(0o600), "{name}: bot.env's mode");
         assert_eq!(ran.stdout, hash_line(&two), "{name}: the two lines' hash");
         assert_ne!(
@@ -606,13 +612,12 @@ fn todays_laptop_content_every_line_lf_ended_installs() {
         let content = lines(parts);
         let ran = sb.run(&content);
         assert_eq!(ran.code, Some(0), "{case}: the exit code");
-        assert_eq!(
-            sb.read(BOT_ENV),
-            Some(lines(&[URL_LINE, BOT_LINE])),
+        assert!(
+            sb.read(BOT_ENV) == Some(lines(&[URL_LINE, BOT_LINE])),
             "{case}: bot.env"
         );
         let github = (parts.len() == 3).then(|| lines(&[GH_LINE]));
-        assert_eq!(sb.read(GH_ENV), github, "{case}: github.env");
+        assert!(sb.read(GH_ENV) == github, "{case}: github.env");
         assert_eq!(
             ran.stdout,
             hash_line(&content),
@@ -653,8 +658,8 @@ fn a_refusal_makes_no_github_env_on_a_host_with_none() {
     let sb = Sandbox::new();
     let ran = sb.run(&lines(&[URL_LINE, "OTHER=1", GH_LINE]));
     assert_ne!(ran.code, Some(0), "the exit code");
-    assert_eq!(sb.read(GH_ENV), None, "github.env");
-    assert_eq!(sb.read(BOT_ENV), None, "bot.env");
+    assert!(sb.read(GH_ENV).is_none(), "github.env");
+    assert!(sb.read(BOT_ENV).is_none(), "bot.env");
     assert!(!has_hash_line(&ran.stdout), "a hash line was printed");
     assert_clean("a refusal on a bare host", &sb, &ran);
 }
@@ -674,7 +679,7 @@ fn a_github_folder_that_cannot_be_made_leaves_bot_env_as_it_was() {
     let ran = sb.run(&lines(&[URL_LINE, BOT_LINE, GH_LINE]));
     assert_ne!(ran.code, Some(0), "the exit code");
     assert!(!has_hash_line(&ran.stdout), "a hash line was printed");
-    assert_eq!(sb.read(BOT_ENV), Some(OLD_BOT.to_vec()), "bot.env");
+    assert!(sb.read(BOT_ENV) == Some(OLD_BOT.to_vec()), "bot.env");
     assert_eq!(
         sb.list(BOT_DIR),
         vec!["bot.env".to_string()],
@@ -707,8 +712,8 @@ fn an_unwritable_github_folder_leaves_bot_env_as_it_was() {
     let ran = sb.run(&lines(&[URL_LINE, BOT_LINE, GH_LINE]));
     assert_ne!(ran.code, Some(0), "the exit code");
     assert!(!has_hash_line(&ran.stdout), "a hash line was printed");
-    assert_eq!(sb.read(BOT_ENV), Some(OLD_BOT.to_vec()), "bot.env");
-    assert_eq!(sb.read(GH_ENV), Some(OLD_GH.to_vec()), "github.env");
+    assert!(sb.read(BOT_ENV) == Some(OLD_BOT.to_vec()), "bot.env");
+    assert!(sb.read(GH_ENV) == Some(OLD_GH.to_vec()), "github.env");
     assert_eq!(
         sb.list(BOT_DIR),
         vec!["bot.env".to_string()],
@@ -740,12 +745,11 @@ fn crlf_and_a_leading_bom_are_normalized_on_three_lines() {
     sent.extend_from_slice(format!("{URL_LINE}\r\n{BOT_LINE}\r\n{GH_LINE}\r\n").as_bytes());
     let ran = sb.run(&sent);
     assert_eq!(ran.code, Some(0), "the exit code");
-    assert_eq!(
-        sb.read(BOT_ENV),
-        Some(lines(&[URL_LINE, BOT_LINE])),
+    assert!(
+        sb.read(BOT_ENV) == Some(lines(&[URL_LINE, BOT_LINE])),
         "bot.env"
     );
-    assert_eq!(sb.read(GH_ENV), Some(lines(&[GH_LINE])), "github.env");
+    assert!(sb.read(GH_ENV) == Some(lines(&[GH_LINE])), "github.env");
     assert_eq!(
         ran.stdout,
         hash_line(&lines(&[URL_LINE, BOT_LINE, GH_LINE]))
@@ -761,9 +765,8 @@ fn crlf_and_a_leading_bom_are_normalized_on_two_lines() {
     sent.extend_from_slice(format!("{URL_LINE}\r\n{BOT_LINE}\r\n").as_bytes());
     let ran = sb.run(&sent);
     assert_eq!(ran.code, Some(0), "the exit code");
-    assert_eq!(
-        sb.read(BOT_ENV),
-        Some(lines(&[URL_LINE, BOT_LINE])),
+    assert!(
+        sb.read(BOT_ENV) == Some(lines(&[URL_LINE, BOT_LINE])),
         "bot.env"
     );
     assert_eq!(ran.stdout, hash_line(&lines(&[URL_LINE, BOT_LINE])));
@@ -793,12 +796,11 @@ fn a_home_whose_path_holds_a_space_installs_three_lines() {
     let content = lines(&[URL_LINE, BOT_LINE, GH_LINE]);
     let ran = sb.run(&content);
     assert_eq!(ran.code, Some(0), "the exit code");
-    assert_eq!(
-        sb.read(BOT_ENV),
-        Some(lines(&[URL_LINE, BOT_LINE])),
+    assert!(
+        sb.read(BOT_ENV) == Some(lines(&[URL_LINE, BOT_LINE])),
         "bot.env"
     );
-    assert_eq!(sb.read(GH_ENV), Some(lines(&[GH_LINE])), "github.env");
+    assert!(sb.read(GH_ENV) == Some(lines(&[GH_LINE])), "github.env");
     assert_eq!(sb.mode(BOT_ENV), Some(0o600), "bot.env's mode");
     assert_eq!(sb.mode(GH_ENV), Some(0o600), "github.env's mode");
     assert_eq!(ran.stdout, hash_line(&content), "the content's hash line");

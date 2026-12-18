@@ -168,7 +168,10 @@ mod tests {
     fn content_with_no_github_token_is_the_two_lines_exactly() {
         let two = content(Some(URL), &token(DUMMY)).expect("Content");
         let with = content_with_github(Some(URL), &token(DUMMY), None).expect("Content");
-        assert_eq!(with.as_bytes(), two.as_bytes());
+        assert!(
+            with.as_bytes() == two.as_bytes(),
+            "The content is not the two lines exactly"
+        );
     }
 
     #[test]

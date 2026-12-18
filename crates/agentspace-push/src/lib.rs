@@ -658,8 +658,8 @@ fn read_bot(
 /// host's project's GitHub token is read here, once, and goes on a third line when it can be sent
 /// (D181 G5); every other host, and a project with no token or one that cannot be read or sent,
 /// gets the two lines. The reader's failure and G7's age are warned here, before the due check, so
-/// they print on every push that reads the token, due or not. G7's warning is a person's alone
-/// (architect, 2026-12-17, 6:08pm): the ProxyCommand's caller mode never prints it.
+/// they print on every push that reads the token, due or not. G7's warning is a person's alone:
+/// the ProxyCommand's caller mode never prints it.
 fn content_for(
     say: &dyn Say,
     home: &Path,

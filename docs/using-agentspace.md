@@ -167,9 +167,9 @@ agentspace lease create --project <project> --plan <file> --turn <turn> --wait
   - **A session SHOULD run `gh` and `git` by name**, so that the wrappers in `/usr/local/bin` are
     found. A `gh` or `git` earlier on `PATH`, such as one in `~/.local/bin`, or one named by its
     path, such as `/usr/bin/gh`, bypasses the token.
-  - **A token runs out 366 days after it was stored.** From its 351st day, `up` and `sync` on the
-    laptop warn, naming the day; a project whose gh or git stops working asks agentspace's keeper,
-    which brings a new token to Terry.
+  - **A token runs out 366 days after it was stored.** From when it is 351 days old, `up` and
+    `sync` on the laptop warn, naming the day; a project whose gh or git stops working asks
+    agentspace's keeper, which brings a new token to Terry.
 - **A Windows host keeps gh's hand sign-in** until v1.12 (#0337) brings the token there (D181 G9).
 
 ## Renewing

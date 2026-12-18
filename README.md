@@ -926,7 +926,7 @@ the alias `agentspace-host.<project>.linux-amd64`. A Windows host's is
    differ ([operator.md, How the operator reaches a host](docs/operator.md#how-the-operator-reaches-a-host)).
 5. **Check gh at the host's prompt, and sign in only what still needs it:**
    - **With the project's GitHub token stored**, step 4's connection pushed it, and
-     `gh repo view <owner>/<repo>` of the project's repository MUST work with no sign-in. gh MUST
+     `gh repo view <owner>/<repo>` of the project's repository MUST work with no sign-in. gh SHOULD
      NOT then be signed in by hand: the token replaces it (D181 G2 to G4). A host that already had a
      hand sign-in keeps it until agentspace's keeper logs it out with `gh auth logout`, which revokes
      that sign-in's token, one host at a time, on Terry's word, once gh and git work there with the
@@ -981,8 +981,7 @@ Linux procedure:
   Windows PowerShell 5.1 is the fallback if the desktop app's session fails under Git Bash, and the
   change then goes back to D97. Every command below that runs at the host's prompt is typed in Git
   Bash.
-- **Codex is not on a Windows host** (D97), so the connection forwards no port, and step 5 has no
-  `codex login`.
+- **Codex is not on a Windows host** (D97), where a Linux host has it installed and not signed in.
 - **Sign-ins are kept as files in `agent`'s profile, readable by `agent` and Administrators
   alone** (Q23, in [decisions.md](docs/decisions.md), closed by Terry on 2026-11-26): gh's token in
   its config file, `hosts.yml` in `%APPDATA%\GitHub CLI`, and, on a host whose scripts run
@@ -1336,8 +1335,8 @@ done once per host, by Terry, at the host's shell prompt, under the steps of
 - **gh on a Linux host:** the project's GitHub token replaces gh's sign-in once agentspace's keeper
   has stored it on the laptop with `agentspace-operator github-token -Project <project>`. The token
   push puts it on the host at the next connection, and the host's `gh` and `git` wrappers use it
-  ([operator.md, A Linux host's files](docs/operator.md#a-linux-hosts-files)). gh MUST NOT then be
-  signed in by hand.
+  ([operator.md, A Linux host's files](docs/operator.md#a-linux-hosts-files)). gh SHOULD NOT then
+  be signed in by hand.
 - **gh on a Windows host**, which the project's token does not reach (D181 G9), **and on a Linux
   host until the token is stored:** `gh auth login`, choosing HTTPS and the web browser; it prints
   a code to enter at `https://github.com/login/device`.
