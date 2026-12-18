@@ -671,7 +671,15 @@ some cases
   `<type>` the size asked, exactly; and a malformed answer of either zone read fails with
   `agentspace: Unexpected answer from ec2 <operation>: no <member>.`, as every malformed answer
   does. **The lease's own message for it is the EC2 driver's** ([driver.md, Unsatisfiable
-  requests](driver.md#unsatisfiable-requests)) and names no region and no zone (D1).
+  requests](driver.md#unsatisfiable-requests)), which names no backend (D1) and no region or zone
+  by name.
+- **From v1.11 a creation whose current region has no network listed fails with
+  `agentspace: Region '<region>' has no network; run 'agentspace-operator network -Region <region>' first.`**,
+  `<region>` the current region, exactly, for every current region but us-east-2 ([Where a new
+  host goes](#where-a-new-host-goes); D183 R7); **and a `regions.json` that a creation cannot
+  read fails with `agentspace: Cannot read <path>.`, one that is not valid with
+  `agentspace: <path> is not valid.`**, `<path>` the file's full path. Neither names a VPC or a
+  subnet.
 - **Messages carry the instance ID and volume IDs.** A check that captures the operator's stderr
   captures them, and MUST withhold them from anything committed or reported. The repository is
   public.
@@ -797,8 +805,9 @@ whether or not its output is then read ([Calls by command](#calls-by-command)). 
 host keeps the region it was made in for life, its record's `region`, and every AWS call about a
 host MUST name that region** (D183 R1, R2; [state.md, The host
 registry](state.md#the-host-registry)): a record with no `region`, which is every host made before
-v1.11, is in `us-east-2` (D107, D111). **A stack `deploy` creates is created in `us-east-2`**, the
-operator's `DEFAULT_REGION`. The calls are listed per command in
+v1.11, is in `us-east-2` (D107, D111), the operator's `DEFAULT_REGION`. **A stack `deploy` creates
+is created in the current region** ([Where a new host goes](#where-a-new-host-goes); D183 R7), which
+is `us-east-2` unless `region -Set` chose another. The calls are listed per command in
 [The AWS side](#the-aws-side).
 **The order of the arguments MUST be:** the service, the operation, `--region <the host's region>`,
 then `--output json` where it is passed, then the operation's own arguments in the order
@@ -2922,8 +2931,14 @@ names no way to remove it at all.
    `provision.lock`, and only a run's end adds the members ([The quick
    start](#the-quick-start); [state.md, The order of the locks](state.md#the-order-of-the-locks)).
 
+   **From v1.11, for a stack it creates, the same first write also sets the record's `region` to
+   the current region** when the record does not already name it, and is then made whatever else
+   it removes ([Where a new host goes](#where-a-new-host-goes); D183 R1, R7). The progress line
+   below, `cloudformation deploy` and step 5's read then name the current region.
+
    **Then prints `Deploying stack '<stack>' in <region>...`, for every stack, `<region>` being the
-   host's region for a stack it updates and `us-east-2` for one it creates (D183 R2). Then runs
+   host's region for a stack it updates and the current region for one it creates (D183 R2, R7).
+   Then runs
    `cloudformation deploy`** ([The AWS side](#calls-by-command)), with its output passed through,
    and with these parameters (P13, architect, 2026-11-20, for v0.07-T01):
    - **A host's stack it creates**: `SshPublicKey`, `SubnetId` and `VpcId`, `HostName=<stack>` and
@@ -3072,8 +3087,32 @@ was in one zone, and that zone's outage stopped them all.
   takes `SubnetId` and `VpcId` from `stack-parameters.json`, read and checked as step 2 says, and
   `deploy` makes neither read below. A network is listed for a region in the laptop's
   `%USERPROFILE%\.agentspace\regions.json` (D183 R3); with no such file, the current region is
-  us-east-2 and no network is listed, which is every `deploy` until v1.11's region settings are in
-  use.
+  us-east-2 and no network is listed.
+- **A creation is made in the current region, and every call it makes after the existence check
+  names that region** (D183 R7; the architect's rulings, 2026-12-18):
+  - **The current region is `regions.json`'s `current`**, read from the same home as
+    `stack-parameters.json`, once, right after the existence check finds a stack to create and
+    before step 1. **A stack it updates reads no `regions.json`**, and names the record's region
+    in every call. The existence check itself names the record's region, us-east-2 for a record
+    with none, so a stack is looked for where its host was made, and the `ROLLBACK_COMPLETE`
+    message's `--region` names that region too.
+  - **A file that cannot be read fails `deploy` with `agentspace: Cannot read <path>.`, and one
+    that is not valid with `agentspace: <path> is not valid.`**, `<path>` its full path
+    ([Messages](#messages)).
+  - **A current region other than us-east-2 with no network listed MUST be refused**, exit 1,
+    with exactly `agentspace: Region '<region>' has no network; run 'agentspace-operator network -Region <region>' first.`
+    us-east-2 with no network listed takes `stack-parameters.json`'s pair instead (Z3).
+  - **Each of these failures comes before step 1, the CA check, the image read, any call that
+    changes anything and any write of the record.**
+  - **The zone reads, the image's `ssm get-parameter`, `cloudformation deploy` and step 5's
+    `cloudformation describe-stacks` name the current region as `--region`**, and step 4's
+    progress line is `Deploying stack '<stack>' in <region>...`, `<region>` the current region.
+  - **The record names the current region before `cloudformation deploy`** (D183 R1): step 4's
+    first record write, under `hosts.lock`, sets its `region` member when the record does not
+    already name it, removing the member for us-east-2, with the removals step 4 gives, in the
+    same write. So a creation that fails leaves the region in the record, and the next `deploy`'s
+    existence check looks for the stack there. A us-east-2 creation's record that names none is
+    not written for it, and reads as it did before v1.11.
 - **With a network listed for the current region, the choice is made at step 2's place**, after
   step 1's public key and before step 3's CA check and image read, and before any call that changes
   anything, in this order:
@@ -10164,7 +10203,7 @@ it one call no command made before**, `cloudformation delete-stack` (D104). **v1
 call of a new kind** (dev lead, 2026-11-28, pin L2): `deploy`'s `ssm get-parameter` is made when
 it creates a stack on `linux/arm64` too. **Every call passes `--region us-east-2`** (D107,
 D111; pin L1), **until v1.11, from which every call about a host passes its region**, and a
-stack's creation `us-east-2` (D183 R1, R2). A command line without `-Platform`, or with
+stack's creation the current region (D183 R1, R2, R7). A command line without `-Platform`, or with
 `-Platform linux/arm64`, makes exactly the calls it made before v0.12, but for that addition, and a
 host's `<stack>` is its platform's name. **The `ssm send-command` document below,
 `AWS-RunShellScript`, is the host's platform's Session Manager document** ([The platform
@@ -10184,7 +10223,7 @@ place of `us-east-2` ([network](#network)). It adds one call no command made bef
 |---|---|
 | Any but `ca` and `retire`, and the ProxyCommand, when the host's record holds no instance ID | `cloudformation describe-stacks --stack-name <stack>` (JSON) |
 | `deploy -Host` | `cloudformation describe-stacks --stack-name <stack>` (JSON), the existence check ([deploy](#deploy)), and nothing more when its `StackStatus` fails it; then `cloudformation deploy --stack-name <stack> --template-file %USERPROFILE%\.agentspace\operator\<hex>\agentspace.yaml --capabilities CAPABILITY_IAM --no-fail-on-empty-changeset --tags project=<stack>`, the template in the command's own folder ([The operator's folder, one per command](#the-operators-folder-one-per-command)), and then: creating the stack, `--parameter-overrides SshPublicKey=<key> SubnetId=<subnet> VpcId=<vpc> HostName=<stack> CaPublicKey=<CA key>`, with `InstanceType=<type>` last when `-InstanceType` is given, and, on every platform, `linux/arm64` included (dev lead, 2026-11-28, for v1.0-T00, pin L2), first `ssm get-parameter --name <parameter>` (JSON) for the platform's image, after the existence check and before `cloudformation deploy`, then `ImageId=<image>` after `CaPublicKey=<CA key>` and, from v0.12, on a platform other than `linux/arm64`, `InstanceType=<type>` always last, `-InstanceType`'s or the platform's (architect, 2026-11-26, for v0.12-T01, pins P41 and P43), each `Name=value` one argument, `CaPublicKey=<CA key>` included though the key holds a space; updating it, no `--parameter-overrides` at all, or `--parameter-overrides InstanceType=<type>` when `-InstanceType` is given (output passed through); then `cloudformation describe-stacks --stack-name <stack>` (JSON), read for `InstanceId` and `InstanceType`; then `sync`'s. The order of the overrides is confirmed by the architect, 2026-11-20, for v0.07-T01. A failure before `cloudformation deploy`, deploy's step 4's removal from the record included, makes no later call. **None at all** when the host's `provision.lock` is held or cannot be taken, which `deploy` finds before the existence check (architect, 2026-11-23, for v0.09-T01, pin P34) |
-| `deploy -Host`, creating a stack with a network listed for the current region (from v1.11) | Between the existence check and the image's `ssm get-parameter`, at step 2's place: `ec2 describe-instance-type-offerings --location-type availability-zone --filters Name=instance-type,Values=<types>` (JSON), `<types>` the platform's ladder then the size asked when it is not one of them, joined by commas; then, only when a zone is a candidate, `ec2 describe-instances --filters Name=tag:project,Values=agentspace-host-*,agentspace-*-host-* Name=instance-state-name,Values=pending,running,shutting-down,stopping,stopped` (JSON); then the rest of the row above, `SubnetId=<subnet>` and `VpcId=<vpc>` being the chosen zone's subnet and the network's VPC. **With no zone, nothing more** ([Where a new host goes](#where-a-new-host-goes); D183 Z1, Z2). **With no network listed, neither call**, and the row above as it is (Z3); an update makes neither (Z4) |
+| `deploy -Host`, creating a stack with a network listed for the current region (from v1.11) | Between the existence check and the image's `ssm get-parameter`, at step 2's place: `ec2 describe-instance-type-offerings --location-type availability-zone --filters Name=instance-type,Values=<types>` (JSON), `<types>` the platform's ladder then the size asked when it is not one of them, joined by commas; then, only when a zone is a candidate, `ec2 describe-instances --filters Name=tag:project,Values=agentspace-host-*,agentspace-*-host-* Name=instance-state-name,Values=pending,running,shutting-down,stopping,stopped` (JSON); then the rest of the row above, `SubnetId=<subnet>` and `VpcId=<vpc>` being the chosen zone's subnet and the network's VPC. **With no zone, nothing more** ([Where a new host goes](#where-a-new-host-goes); D183 Z1, Z2). **With no network listed, neither call**, and the row above as it is (Z3); an update makes neither (Z4). **From v1.11 every call of a creation after the existence check, with a network listed or without, names the current region as `--region`, and the existence check the record's** (D183 R7); with another region than us-east-2 current and no network listed, the existence check is the only call |
 | `bootstrap` | The start and wait's below, then nothing more from AWS: the bootstrap goes over SSH, whose nested `up` makes its own calls and a tunnel |
 | `provision` | `deploy -Host`'s, without its `sync`, with `-InstanceType <type>` when its step 4 found a type and without it otherwise (D68, D71); then the start and wait's; then `sync`'s, its patch wait included, and `bootstrap`'s; then the `resync`'s `sync`, the same calls again. The `resync` alone adds one `scp` right after its install, the read-back of the install's warnings ([provision](#provision), step 7; D138 S1), which makes no AWS call of its own beyond the nested `up` and tunnel every scp makes. Its first and last steps, the registry and `place_pending`, make none (D48), nor does its reading of the lease state file, under the lease state lock it releases before its first call (pin P26); a lease state lock not taken, or a lease state file that cannot be read or is not valid, fails the deploy step before any call |
 | `up`, `sync`: [start and wait](#starting-a-host-and-waiting-for-it) | `ec2 describe-instances --instance-ids <id>` (JSON); if stopped, `ec2 start-instances --instance-ids <id>` (JSON); if stopping, `ec2 wait instance-stopped --instance-ids <id>`, then `ec2 start-instances`; `ec2 describe-instances` again, for the launch time, only if it was `running` (FB-09) and is not the instance a nested `up` was told is ready (D172 K13), for which it makes no further call; while waiting, every 5 seconds, `ssm describe-instance-information --filters Key=InstanceIds,Values=<id>` (JSON), and once that is `Online`, `ssm send-command --instance-ids <id> --document-name AWS-RunShellScript --comment "agentspace up: patch check" --parameters commands=<question>` (JSON) and up to 20 of `ssm get-command-invocation --command-id <command id> --instance-id <id>` (JSON) |
