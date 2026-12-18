@@ -70,9 +70,11 @@ impl Rec {
 }
 
 /// Answers a `describe-instances` with each ID of its filter running since long ago, a stack read
-/// with `NEW_ID`, and every other call with `null`; and records each call with its region.
+/// with `NEW_ID`, and every other call with `null`; and records each call with its region. A
+/// `describe-instances` in the region `fail_describe_in` names fails instead, as the CLI's own error.
 struct FakeAws {
     calls: RefCell<Vec<Rec>>,
+    fail_describe_in: RefCell<Option<&'static str>>,
 }
 
 const NEW_ID: &str = "i-0123456789abcdef9";
@@ -85,6 +87,12 @@ impl Aws for FakeAws {
             operation: call.operation.to_string(),
             args: call.args.iter().map(|a| a.to_string()).collect(),
         };
+        if rec.key() == "ec2 describe-instances"
+            && *self.fail_describe_in.borrow() == Some(rec.region.as_str())
+        {
+            self.calls.borrow_mut().push(rec);
+            return Err(AwsError::Failed("An error occurred (Unavailable)".into()));
+        }
         let answer = match rec.key().as_str() {
             "ec2 describe-instances" => {
                 let instances: Vec<Value> = rec
@@ -145,6 +153,7 @@ impl World {
             home,
             aws: FakeAws {
                 calls: RefCell::default(),
+                fail_describe_in: RefCell::default(),
             },
         }
     }
@@ -369,4 +378,43 @@ fn an_instance_id_read_from_a_stack_is_read_in_the_hosts_region() {
     assert_eq!(describes.len(), 1);
     assert_eq!(describes[0].region, EU);
     assert_eq!(describes[0].described(), [NEW_ID]);
+}
+
+#[test]
+fn a_failed_describe_in_the_second_region_ends_the_run_with_no_stop_and_no_send_in_either() {
+    // First us-east-2: swimcoach's host, which no lease explains and so would be stopped, and
+    // agentspace's, which a live lease explains and so would be sent its horizon. Then eu-west-3,
+    // whose describe fails. The run ends at the describe step, as it does for one region, so
+    // nothing is done in us-east-2 either, though its describe answered.
+    let w = World::new(
+        &[
+            host("swimcoach", "linux/arm64", None, Some(BOX_ID)),
+            host("agentspace", "linux/arm64", Some(DEFAULT), Some(ARM_ID)),
+            host("orchard", "linux/arm64", Some(EU), Some(ORCHARD_ID)),
+        ],
+        &[live_lease("agentspace", 1)],
+    );
+    *w.aws.fail_describe_in.borrow_mut() = Some(EU);
+    assert!(w.run().is_err(), "A failed describe MUST end the run");
+    let describes: Vec<String> = w
+        .calls_of("ec2 describe-instances")
+        .iter()
+        .map(|c| c.region.clone())
+        .collect();
+    assert_eq!(
+        describes,
+        [DEFAULT, EU],
+        "The describe in us-east-2 answers, then the one in eu-west-3 fails"
+    );
+    assert_eq!(
+        w.calls_of("ec2 stop-instances").len(),
+        0,
+        "No stop in either region"
+    );
+    assert_eq!(
+        w.calls_of("ssm send-command").len(),
+        0,
+        "No send in either region"
+    );
+    assert_eq!(w.calls().len(), 2, "The two describes and nothing else");
 }

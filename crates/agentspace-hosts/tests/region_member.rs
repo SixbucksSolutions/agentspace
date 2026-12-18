@@ -205,6 +205,30 @@ fn a_record_with_no_region_is_written_without_the_member() {
 }
 
 #[test]
+fn a_record_given_an_explicit_us_east_2_is_written_byte_for_byte_as_one_with_none() {
+    // The writer's own omission: the record is built in code with Some("us-east-2"), never read,
+    // so no reader has turned it into None first (D183 R1).
+    for (label, explicit, none) in [
+        (
+            "linux/arm64 with no platform",
+            host_in(Some(DEFAULT)),
+            host_in(None),
+        ),
+        (
+            "linux/amd64",
+            amd64_host_in(Some(DEFAULT)),
+            amd64_host_in(None),
+        ),
+    ] {
+        assert_eq!(explicit.region.as_deref(), Some("us-east-2"), "{label}");
+        let with = written(vec![explicit]);
+        let without = written(vec![none]);
+        assert_eq!(with, without, "{label}");
+        assert!(!with.contains("region"), "{label}: {with}");
+    }
+}
+
+#[test]
 fn a_region_is_written_right_after_its_platform() {
     assert_eq!(
         written(vec![amd64_host_in(Some(OTHER))]),
