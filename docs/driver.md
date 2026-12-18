@@ -821,17 +821,20 @@ cannot meet, and never be met by something else (D5).**
     other. The run released the lease state lock before its first call to AWS
     ([operator.md, provision](operator.md#provision), step 4.4), so the driver takes it again
     here. It reads no host record, starts nothing and calls no backend.
-  - **The EC2 driver MUST emit its message byte for byte as below**, with `<project>` the
-    normalized project and `<size>` the normalized size, each quoted as every reason quotes. It
-    names the project and the size, and no backend, no region and no zone (D1). **Its wording is
-    provisional** (D183 Z2, reading A), **and is the architect's to confirm**:
+  - **The EC2 driver MUST emit its message byte for byte as below** (the architect's wording,
+    2026-12-18), with `<project>` the normalized project and `<size>` the normalized size, each
+    quoted as every reason quotes. It names the project and the size, no backend (D1), and no
+    region or zone by name:
 
     ```
-    Project '<project>' cannot have a host of size '<size>' made now: no place agentspace can make hosts in offers it.
+    No capacity for project '<project>' at size '<size>': no zone of agentspace's current region offers it.
     ```
 
-    **A later `create` is judged afresh**, as for every `no_capacity`
-    ([lease-api.md, Fields](lease-api.md#fields)).
+  - **A lease so answered MUST NOT be tried again** (the architect's ruling, 2026-12-18): it is
+    `unsatisfiable`, so a later run's deploy step does not size the host for it
+    (`resize_target_on`), `place_pending` passes over it, and the lease CLI's `get` asks
+    `check_pending` for a lease stored `pending` alone. **A later `create` is judged afresh**, as
+    for every `no_capacity` ([lease-api.md, Fields](lease-api.md#fields)).
 - **A driver MUST NOT swap one value for another,** whether it is the platform, the profile or
   the size, however close a match it has.
 - **A host larger than the size asked for meets the request, and is not a swap (D66).** D5 forbids

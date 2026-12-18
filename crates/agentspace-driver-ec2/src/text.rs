@@ -198,14 +198,12 @@ pub fn no_capacity_at_size(project: &str, size: &str) -> String {
 /// D183 Z2's `no_capacity` message (v1.11; driver.md, "Unsatisfiable requests"), for a `pending`
 /// lease whose size's instance type no zone of the current region with a subnet in agentspace's
 /// network offers, so that no host can be made for it there and no stack is made. `project` and
-/// `size` are the normalized values, quoted as every reason quotes. **It MUST name no backend, no
-/// region and no zone** (D1), and it is written here alone.
-///
-/// **Its wording is provisional (D183 Z2's reading A): it is the architect's to confirm**, and a
-/// change to it changes this one function, driver.md's line and their tests.
+/// `size` are the normalized values, quoted as every reason quotes. **It MUST be emitted byte for
+/// byte** (the architect's wording, 2026-12-18), and it is written here alone. It names no backend
+/// (D1), and no region or zone by name.
 pub fn no_capacity_no_place(project: &str, size: &str) -> String {
     format!(
-        "Project '{}' cannot have a host of size '{}' made now: no place agentspace can make hosts in offers it.",
+        "No capacity for project '{}' at size '{}': no zone of agentspace's current region offers it.",
         quote(project),
         quote(size)
     )
@@ -319,14 +317,14 @@ mod tests {
         let m = no_capacity_no_place("other", "l");
         assert_eq!(
             m,
-            "Project 'other' cannot have a host of size 'l' made now: no place agentspace can make hosts in offers it."
+            "No capacity for project 'other' at size 'l': no zone of agentspace's current region offers it."
         );
-        for word in ["AWS", "EC2", "ec2", "region", "zone", "us-east", "subnet"] {
+        for word in ["AWS", "EC2", "ec2", "us-east", "subnet", "vpc-"] {
             assert!(!m.contains(word), "{word}");
         }
         assert_eq!(
             no_capacity_no_place("a\nb", "m"),
-            "Project 'a\\u000ab' cannot have a host of size 'm' made now: no place agentspace can make hosts in offers it."
+            "No capacity for project 'a\\u000ab' at size 'm': no zone of agentspace's current region offers it."
         );
     }
 

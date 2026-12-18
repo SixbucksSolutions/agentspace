@@ -1062,7 +1062,7 @@ mod tests {
         expected.state = "unsatisfiable".to_string();
         expected.reasons = Some(vec![Reason {
             code: "no_capacity".to_string(),
-            message: "Project 'other' cannot have a host of size 'l' made now: no place agentspace can make hosts in offers it.".to_string(),
+            message: "No capacity for project 'other' at size 'l': no zone of agentspace's current region offers it.".to_string(),
         }]);
         assert_eq!(after[0], expected);
         assert_eq!(after[1..], before[1..]);
@@ -1094,7 +1094,7 @@ mod tests {
         assert!(after.iter().all(|r| r.state == "unsatisfiable"));
         assert_eq!(
             after[1].reasons.as_ref().unwrap()[0].message,
-            "Project 'other' cannot have a host of size 'xl' made now: no place agentspace can make hosts in offers it."
+            "No capacity for project 'other' at size 'xl': no zone of agentspace's current region offers it."
         );
         // A second call finds nothing pending, and writes nothing.
         let written = fs::read(&path).unwrap();
@@ -1171,6 +1171,49 @@ mod tests {
         );
         assert!(refuse_unoffered(&c, &HostKey::new("Other", "linux/arm64"), &[]).is_err());
         assert_eq!(fs::read(&path).unwrap(), before);
+    }
+
+    /// The architect's ruling A on D183 Z2 (2026-12-18): a lease refused for no zone is never tried
+    /// again by what the driver does for pending leases. It is `unsatisfiable`, so
+    /// `resize_target_keyed`, which a run's deploy step sizes by, no longer selects it;
+    /// `place_pending`, a run's step 9, passes over it while it tries a lease still `pending`; and a
+    /// second refusal finds nothing. `check_pending` is asked by the lease CLI's `get` for a lease
+    /// stored `pending` alone (agentspace-cli's show.rs), so it is never asked for this one.
+    #[test]
+    fn a_lease_refused_for_no_zone_is_never_tried_again() {
+        let dir = tempfile::tempdir().unwrap();
+        let c = ctx(dir.path());
+        // A host that meets both sizes, with no CA: a lease placement tries fails, and stays
+        // `pending`, so a lease it tries is seen in its result.
+        other_ready(&c, Some("m9g.4xlarge"));
+        let path = write_state(
+            &c,
+            &[
+                pending_sized(A, "other", Some("ec2"), "l"),
+                pending_sized(B, "other", Some("ec2"), "m"),
+            ],
+        );
+        let key = HostKey::linux_arm64("other");
+        assert_eq!(
+            crate::sizes::resize_target_keyed(&records(&path), &key),
+            Some("m9g.2xlarge")
+        );
+        let done = refuse_unoffered(&c, &key, &all_but_l()).unwrap();
+        assert_eq!(answered(&done), [("refused", A)]);
+        let after = records(&path);
+        assert_eq!(after[0].state, "unsatisfiable");
+        // Only `m`'s type is selected now.
+        assert_eq!(
+            crate::sizes::resize_target_keyed(&after, &key),
+            Some("m9g.xlarge")
+        );
+        let written = fs::read(&path).unwrap();
+        let placed = place_pending(&c, "other").unwrap();
+        assert_eq!(placed.placed, 0);
+        assert_eq!(kinds(&placed), [("failed", B)]);
+        assert_eq!(fs::read(&path).unwrap(), written);
+        assert!(refuse_unoffered(&c, &key, &all_but_l()).unwrap().is_empty());
+        assert_eq!(fs::read(&path).unwrap(), written);
     }
 
     /// swimcoach's record alone, `ready` at `m9g.xlarge`.

@@ -2326,7 +2326,7 @@ mod tests {
         assert_eq!(states, ["unsatisfiable", "pending", "unsatisfiable"]);
         assert_eq!(
             after[0].reasons.as_ref().unwrap()[0].message,
-            "Project 'swimcoach' cannot have a host of size 'l' made now: no place agentspace can make hosts in offers it."
+            "No capacity for project 'swimcoach' at size 'l': no zone of agentspace's current region offers it."
         );
         // The record was `creating`: it is now `failed`.
         let hosts = read_hosts(&home).unwrap();
