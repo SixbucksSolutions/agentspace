@@ -757,14 +757,15 @@ registry](state.md#the-host-registry)): a record with no `region`, which is ever
 v1.11, is in `us-east-2` (D107, D111). **A stack `deploy` creates is created in `us-east-2`**, the
 operator's `DEFAULT_REGION`. The calls are listed per command in
 [The AWS side](#the-aws-side).
-**The order of the arguments MUST be:** the service, the operation, `--region <the host's region>`, then
-`--output json` where it is passed, then the operation's own arguments in the order
+**The order of the arguments MUST be:** the service, the operation, `--region <the host's region>`,
+then `--output json` where it is passed, then the operation's own arguments in the order
 [Calls by command](#calls-by-command) gives them (architect, 2026-11-19, for v0.06, gap FB-07). The
 tunnel's line in [The ProxyCommand](#the-proxycommand), step 6, is that order. So a stand-in finds
 the service and the operation as its first two arguments. **For `ec2 wait instance-stopped` the
 operation is `wait`**, and `instance-stopped` is the first of its own arguments, so the line is
-`ec2 wait --region <the host's region> instance-stopped --instance-ids <id>`, with no `--output json`
-(architect, 2026-11-19, for E0.06-T03-S03, run against the real AWS CLI and accepted).
+`ec2 wait --region <the host's region> instance-stopped --instance-ids <id>`, with no
+`--output json` (architect, 2026-11-19, for E0.06-T03-S03, run against the real AWS CLI and
+accepted).
 
 ### Environment variables
 
@@ -5477,7 +5478,8 @@ is the host's record's `stack`, and `<host alias>` its operator alias and host-k
      each removing nothing more (pin P7).
 7. **Asks CloudFormation to delete the stack**, with
    `cloudformation delete-stack --stack-name <stack>` ([Calls by command](#calls-by-command)),
-   having printed `Deleting stack '<stack>' in <region>, and with it the host's instance and its disk...`,
+   having printed
+   `Deleting stack '<stack>' in <region>, and with it the host's instance and its disk...`,
    `<region>` being the host's region, where the delete is made (D183 R2)
    (pin P21). A failure fails `retire` under [AWS failures](#aws-failures), #0034's sign-in message
    first, and removes nothing more (pin P7). **The stack's delete removes every resource the stack
@@ -7808,7 +7810,8 @@ failed login, and MUST NOT run it for any other host.
    this program runs on a Linux host alone.
 3. **Reads the result**, `<command-id>` the ID step 2 printed, in step 2's `<region>`, until its
    status is neither `Pending`, `InProgress` nor `Delayed`. An invocation is often not readable
-   for a moment after the send, so an `InvocationDoesNotExist` answer is read again a few seconds later:
+   for a moment after the send, so an `InvocationDoesNotExist` answer is read again a few
+   seconds later:
 
    ```
    aws ssm get-command-invocation --region <region> --command-id <command-id> --instance-id <instance-id> --query "[Status,StandardOutputContent,StandardErrorContent]"
@@ -9762,9 +9765,10 @@ call of a new kind** (dev lead, 2026-11-28, pin L2): `deploy`'s `ssm get-paramet
 it creates a stack on `linux/arm64` too. **Every call passes `--region us-east-2`** (D107,
 D111; pin L1), **until v1.11, from which every call about a host passes its region**, and a
 stack's creation `us-east-2` (D183 R1, R2). A command line without `-Platform`, or with
-`-Platform linux/arm64`, makes exactly the calls it made before v0.12, but for that addition, and a host's `<stack>` is
-its platform's name. **The `ssm send-command` document below, `AWS-RunShellScript`, is the host's
-platform's Session Manager document** ([The platform seam](#the-platform-seam); architect,
+`-Platform linux/arm64`, makes exactly the calls it made before v0.12, but for that addition, and a
+host's `<stack>` is its platform's name. **The `ssm send-command` document below,
+`AWS-RunShellScript`, is the host's platform's Session Manager document** ([The platform
+seam](#the-platform-seam); architect,
 2026-11-26, for v0.12-T01, pin P42),
 `AWS-RunShellScript` on both Linux platforms and `AWS-RunPowerShellScript` on `windows/amd64`,
 where the patch check's and the guard's horizon's `--parameters` is a JSON value,
