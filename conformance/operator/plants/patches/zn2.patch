@@ -1,0 +1,13 @@
+diff --git a/crates/agentspace-sync/src/zone.rs b/crates/agentspace-sync/src/zone.rs
+index f82046e..bdc5e1b 100644
+--- a/crates/agentspace-sync/src/zone.rs
++++ b/crates/agentspace-sync/src/zone.rs
+@@ -171,7 +171,7 @@ pub(crate) fn pick<'s>(
+     let mut best: Option<((&'s str, &'s str), usize)> = None;
+     for candidate in sorted {
+         let n = counted.iter().filter(|z| z.as_str() == candidate.0).count();
+-        if best.is_none_or(|(_, least)| n < least) {
++        if best.is_none_or(|(_, least)| n <= least) {
+             best = Some((candidate, n));
+         }
+     }

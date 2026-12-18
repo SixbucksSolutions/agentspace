@@ -1,0 +1,13 @@
+diff --git a/crates/agentspace-sync/src/zone.rs b/crates/agentspace-sync/src/zone.rs
+index f82046e..b730720 100644
+--- a/crates/agentspace-sync/src/zone.rs
++++ b/crates/agentspace-sync/src/zone.rs
+@@ -254,7 +254,7 @@ pub(crate) fn read_offerings(
+     let offerings = answer
+         .get("InstanceTypeOfferings")
+         .and_then(Value::as_array)
+-        .ok_or_else(|| unexpected(OPERATION, "InstanceTypeOfferings"))?;
++        .map_or(&[][..], |a| a.as_slice());
+     offerings
+         .iter()
+         .map(|o| {

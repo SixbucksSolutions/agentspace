@@ -1,0 +1,13 @@
+diff --git a/crates/agentspace-sync/src/deploy.rs b/crates/agentspace-sync/src/deploy.rs
+index b746a76..2850907 100644
+--- a/crates/agentspace-sync/src/deploy.rs
++++ b/crates/agentspace-sync/src/deploy.rs
+@@ -313,7 +313,7 @@ fn creation_regions(places: &Places) -> Result<Regions, Failure> {
+         }
+     })?;
+     let current = regions.current.as_str();
+-    if current != DEFAULT_REGION && regions.network(current).is_none() {
++    if current != DEFAULT_REGION && regions.network(current).is_none() && false {
+         return Err(step_failed(&format!(
+             "agentspace: Region '{current}' has no network; run 'agentspace-operator network -Region {current}' first."
+         )));

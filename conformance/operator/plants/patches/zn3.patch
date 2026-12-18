@@ -1,0 +1,13 @@
+diff --git a/crates/agentspace-sync/src/zone.rs b/crates/agentspace-sync/src/zone.rs
+index f82046e..43cda3a 100644
+--- a/crates/agentspace-sync/src/zone.rs
++++ b/crates/agentspace-sync/src/zone.rs
+@@ -148,7 +148,7 @@ pub(crate) fn candidates<'s>(
+         .iter()
+         .copied()
+         .filter(|(zone, _)| {
+-            offers(offerings, zone, size_asked) && ladder.iter().all(|t| offers(offerings, zone, t))
++            offers(offerings, zone, size_asked)
+         })
+         .collect();
+     if !whole.is_empty() {
