@@ -105,7 +105,7 @@ function Add-GtRefusalProblems {
 }
 
 function Write-GtResult {
-  param([Parameter(Mandatory)][string]$Name, [Parameter(Mandatory)][System.Collections.Generic.List[string]]$Problems)
+  param([Parameter(Mandatory)][string]$Name, [Parameter(Mandatory)][AllowEmptyCollection()][System.Collections.Generic.List[string]]$Problems)
   if ($Problems.Count -eq 0) { Write-ConformanceResult -Name $Name -Status PASS }
   else { Write-ConformanceResult -Name $Name -Status FAIL -Reason (ConvertTo-ConformanceMasked ($Problems -join '; ')) }
 }

@@ -594,9 +594,9 @@ mod on_windows {
         CRYPT_INTEGER_BLOB, CRYPTPROTECT_LOCAL_MACHINE, CRYPTPROTECT_UI_FORBIDDEN, CryptProtectData,
     };
     use windows_sys::Win32::Security::{
-        ACL, DACL_SECURITY_INFORMATION, GetSecurityDescriptorDacl, OWNER_SECURITY_INFORMATION,
-        PROTECTED_DACL_SECURITY_INFORMATION, PSECURITY_DESCRIPTOR, PSID,
-        UNPROTECTED_DACL_SECURITY_INFORMATION,
+        ACL, DACL_SECURITY_INFORMATION, GetSecurityDescriptorDacl, GetSecurityDescriptorOwner,
+        OWNER_SECURITY_INFORMATION, PROTECTED_DACL_SECURITY_INFORMATION, PSECURITY_DESCRIPTOR,
+        PSID, UNPROTECTED_DACL_SECURITY_INFORMATION,
     };
 
     const T0: i64 = 1_765_000_000;
@@ -844,6 +844,53 @@ mod on_windows {
         // SAFETY: `descriptor` was LocalAlloc'd by the conversion above.
         unsafe { LocalFree(descriptor) };
         assert_eq!(status, ERROR_SUCCESS, "The made-up rules are set");
+    }
+
+    /// Sets a path's owner to `sid` and its DACL to one protected full-control entry for `sid`:
+    /// the rules state.md, "Access rules", asks of the github folder.
+    fn set_owner_only(path: &Path, sid: &str) {
+        let text = wide_str(&format!("O:{sid}D:P(A;OICI;FA;;;{sid})"));
+        let mut descriptor: PSECURITY_DESCRIPTOR = std::ptr::null_mut();
+        // SAFETY: `text` is NUL-ended, and `descriptor` receives a LocalAlloc'd descriptor.
+        let ok = unsafe {
+            ConvertStringSecurityDescriptorToSecurityDescriptorW(
+                text.as_ptr(),
+                SDDL_REVISION_1,
+                &mut descriptor,
+                std::ptr::null_mut(),
+            )
+        };
+        assert!(ok != 0, "The owner-only rules are valid SDDL");
+        let mut owner: PSID = std::ptr::null_mut();
+        let mut owner_defaulted: i32 = 0;
+        let mut present: i32 = 0;
+        let mut defaulted: i32 = 0;
+        let mut dacl: *mut ACL = std::ptr::null_mut();
+        // SAFETY: `descriptor` is the valid descriptor just made.
+        let ok = unsafe {
+            GetSecurityDescriptorOwner(descriptor, &mut owner, &mut owner_defaulted) != 0
+                && GetSecurityDescriptorDacl(descriptor, &mut present, &mut dacl, &mut defaulted)
+                    != 0
+        };
+        assert!(ok && !owner.is_null() && present != 0 && !dacl.is_null());
+        let mut name = wide(path);
+        // SAFETY: `name` is NUL-ended; `owner` and `dacl` are valid until `descriptor` is freed.
+        let status = unsafe {
+            SetNamedSecurityInfoW(
+                name.as_mut_ptr(),
+                SE_FILE_OBJECT,
+                OWNER_SECURITY_INFORMATION
+                    | DACL_SECURITY_INFORMATION
+                    | PROTECTED_DACL_SECURITY_INFORMATION,
+                owner,
+                std::ptr::null_mut(),
+                dacl,
+                std::ptr::null(),
+            )
+        };
+        // SAFETY: `descriptor` was LocalAlloc'd by the conversion above.
+        unsafe { LocalFree(descriptor) };
+        assert_eq!(status, ERROR_SUCCESS, "The owner-only rules are set");
     }
 
     // ---- A token stored and read back ----
@@ -1451,18 +1498,29 @@ mod on_windows {
         assert!(attributes & 0x400 != 0, "The junction is a reparse point");
     }
 
-    // The junction's target is an owner-only folder that holds a token stored the ordinary way, so
-    // only the refusal of the link itself keeps the token from being read through it, or a store
-    // from writing through it.
+    // The junction's target is an owner-only folder that holds a token stored the ordinary way,
+    // and the junction itself is given owner-only rules, so D17's check alone passes it: only the
+    // refusal of the link itself keeps the token from being read through it, or a store from
+    // writing through it. A junction made by mklink inherits its parent's rules, which D17's check
+    // refuses whether the link is followed or not, so without its own rules this case could not
+    // tell a followed link from a refused one (plant gt12 passed on Windows that way).
     #[test]
     fn gt12_a_link_in_place_of_the_github_folder_is_never_followed() {
         let real = home();
         let secret = token();
         stored(real.path(), "demo", &secret);
         reads_back_equal(real.path(), "demo", &secret);
+        let (sid, _) = rules(&github_folder(real.path()));
         let linked = home();
         std::fs::create_dir_all(linked.path().join(".agentspace")).unwrap();
-        junction(&github_folder(linked.path()), &github_folder(real.path()));
+        let link = github_folder(linked.path());
+        junction(&link, &github_folder(real.path()));
+        set_owner_only(&link, &sid);
+        assert!(
+            agentspace_credential::owner_only(&link)
+                && agentspace_credential::owner_only(&file_of(linked.path(), "demo")),
+            "D17's check alone passes the junction and the file through it"
+        );
         assert_eq!(
             failure(github_token(linked.path(), "demo")),
             StateFailure::NotOwnerOnly,
