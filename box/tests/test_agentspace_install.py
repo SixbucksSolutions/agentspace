@@ -58,6 +58,28 @@ BootstrapMarker, text checks of box/bootstrap.sh. SwapBase puts the marker in ev
 case removes it. Each of their cases names, in a comment, the plant of the story's ds table it MUST
 fail on, as `(plant <id>-<name>)`, the form scripts\\plant-verdict.ps1 reads once
 conformance/new-host/plants/tag-results.ps1 has put the tag on the case's result line.
+
+The sshd step (E1.10-T01-S02, #0488; D181 H3, H4, H5 and H7) is tested by the classes from
+SshdLoginsFiles on: text checks of the repository's two drop-ins (the one AllowUsers line), and
+the classes built on SshdBase, which run the step alone. Its seam is AGENTSPACE_INSTALL_ONLY=sshd,
+which runs that step, a to g, and exits with its status, and AGENTSPACE_SSHD_ROOT, a folder put
+before each of the step's paths: the three sshd files, the kept set in /var/lib/agentspace/sshd-previous,
+the restore program in /usr/local/sbin and /proc/<pid>/cmdline. A copy of install.sh runs from a
+throwaway folder that holds the repository's 50-agentspace-ca.conf and 51-agentspace-logins.conf, its
+agentspace-sshd-restore and a throwaway agentspace_ca.pub made by ssh-keygen. The programs the step
+starts (sshd, systemctl, dpkg-query and apt-get) are stand-ins first on PATH that append one line per
+call to the stand-in folder's `calls` file, as the CloudWatch ones do, and never call the real
+program; sshd answers `-T` with the lines a case sets when -C is among its arguments, and with lines
+that pass every check when it is not, so that only the calls tell the two forms apart (every check MUST
+go through `sshd -T -C user=ubuntu,host=localhost,addr=127.0.0.1`). A timeout stand-in and guards for
+curl, dpkg, sysctl, swapon, the CloudWatch ctl and sudo record a call and refuse, so a step that left
+the seam shows in the calls. The classes skip as root. A failed sshd -T -C check, when a kept set
+is there, runs the restore program the step installed, and so its own sshd -t and `systemctl
+reload-or-restart ssh.service` through the same stand-ins (SshdBadCheckRestore; the architect's
+ruling 3); the sshd stand-in's -t answer MAY be set for the nth call alone. The running sshd's
+title is read too (SshdListener; ruling 2). A plant a case is shown to fail on is named in a comment
+of its body as `(plant ssNN-<name>)`, by the reviewer who builds the plant. The restore program,
+agentspace-sshd-restore, has its own file, test_agentspace_sshd_restore.py.
 """
 
 import json
@@ -1532,12 +1554,13 @@ class CloudWatchSeam(CloudWatchBase):
 
     def test_any_other_value_is_refused_naming_every_step(self):
         # Plants: L-SEAM-REFUSAL (the refusal's text not updated), S-SEAM-REFUSAL (the text not
-        # naming swap, E1.0-T01-S03).
-        code, out, err = self.run_step(only="sshd")
+        # naming swap, E1.0-T01-S03). E1.10-T01-S02 made sshd a step the seam runs, so the unknown
+        # value is now one no step has, and the list names sshd too.
+        code, out, err = self.run_step(only="nosuchstep")
         self.assertEqual(
             (code, out, err.splitlines(), self.calls()),
             (1, "", ["install.sh: AGENTSPACE_INSTALL_ONLY names no step it can run alone; the "
-                     "ones it takes are environment, cloudwatch, swap, alive and ca"], []))
+                     "ones it takes are environment, cloudwatch, swap, alive, ca and sshd"], []))
 
 
 def script_text():
@@ -1746,8 +1769,11 @@ class CloudWatchScript(unittest.TestCase):
         lines = script_text().split("\n")
         calls = [i for i, ln in enumerate(lines) if ln == "cloudwatch_step"]
         self.assertEqual(len(calls), 1, "One call of the step on the host's path, unindented")
-        last_ssh = max(i for i, ln in enumerate(lines)
-                       if ln.startswith('echo "Installed: a session whose client has gone'))
+        # E1.10-T01-S02 put the SSH steps in one function, install_sshd, called once unindented on
+        # the host's path; its call is the SSH steps' place.
+        ssh_calls = [i for i, ln in enumerate(lines) if ln == "install_sshd"]
+        self.assertEqual(len(ssh_calls), 1, "One call of the SSH steps on the host's path, unindented")
+        last_ssh = ssh_calls[0]
         patch = lines.index("if [ -e /run/agentspace/patched ]; then")
         self.assertTrue(last_ssh < calls[0] < patch,
                         "The step MUST come after the SSH steps' last line and before the patch run")
@@ -3872,11 +3898,20 @@ class AliveScript(unittest.TestCase):
 
     def test_the_effective_check_reads_the_variable_and_exits_1_without_it(self):
         # Plant: E-CHECK (the check removed).
+        # E1.10-T01-S02 (D181 H5): every effective check reads one `sshd -T -C` answer, so the check
+        # greps that answer; the -C form itself is asserted by the Sshd classes.
         text = script_text()
-        self.assertIn("sshd -T | grep -Eiq '^acceptenv agentspace_no_proof$'", text)
-        i = text.index("sshd -T | grep -Eiq '^acceptenv agentspace_no_proof$'")
+        check = "grep -Eiq '^acceptenv agentspace_no_proof$' <<<\"$settings\""
+        self.assertIn(check, text)
+        self.assertIn('settings=$(sshd -T -C "$sshd_settings_for")', text)
+        i = text.index(check)
         after = text[i:i + 400]
-        self.assertIn("exit 1", after)
+        # A failed check goes through sshd_check_failed, which ends the run with exit 1 (D181 H5 and
+        # the architect's ruling on a failed check after the reload).
+        self.assertIn("sshd_check_failed ", after)
+        body = re.search(r"^sshd_check_failed\(\) \{\n(.*?)\n\}$", text, re.S | re.M)
+        self.assertIsNotNone(body)
+        self.assertEqual(body.group(1).rstrip().splitlines()[-1].strip(), "exit 1")
 
     def test_the_drop_ins_are_still_one_transaction_with_the_new_keyword_in_the_same_file(self):
         # The keyword is in 51-agentspace-logins.conf, which the transaction backs up, installs and puts
@@ -3904,6 +3939,1426 @@ class AliveScript(unittest.TestCase):
             outside = [ln for ln in text.split("\n") if word in ln and not ln.lstrip().startswith("#")
                        and "alive_" not in ln and "_name=" not in ln and "warn" not in ln]
             self.assertEqual(outside, [], word)
+
+
+
+# The sshd step (E1.10-T01-S02, #0488; D181 H3, H4, H5 and H7). Every expectation is written from the
+# story's contract and docs/operator.md, never from install.sh's code. RFC 2119 keywords; the
+# capitals are load-bearing. A case names, in a comment of its body, a plant it is shown to fail on
+# as `(plant ssNN-<name>)`.
+SSHD_STAGED_DIR = os.path.join(REPO, "box", "system")
+SSHD_CA_CONF = os.path.join(SSHD_STAGED_DIR, "50-agentspace-ca.conf")
+SSHD_LOGINS_CONF = os.path.join(SSHD_STAGED_DIR, "51-agentspace-logins.conf")
+SSHD_RESTORE = os.environ.get(
+    "AGENTSPACE_SSHD_RESTORE",
+    os.path.join(HERE, os.pardir, "system", "agentspace-sshd-restore"),
+)
+# The three files the transaction saves and installs, by basename.
+SSHD_PUB, SSHD_CA, SSHD_LOGINS = "agentspace_ca.pub", "50-agentspace-ca.conf", "51-agentspace-logins.conf"
+SSHD_NAMES = (SSHD_PUB, SSHD_CA, SSHD_LOGINS)
+SSHD_C_ARG = "user=ubuntu,host=localhost,addr=127.0.0.1"
+SSHD_PID = "4242"
+SSHD_TITLE = "sshd: /usr/sbin/sshd -D [listener] 0 of 10-100 startups"
+SSHD_EXEC_PLAIN = ("{ path=/usr/sbin/sshd ; argv[]=/usr/sbin/sshd -D $SSHD_OPTS ; ignore_errors=no ; "
+                   "start_time=[n/a] ; stop_time=[n/a] ; pid=0 ; code=(null) ; status=0/0 }")
+SSHD_ARGV_PLAIN = "/usr/sbin/sshd -D $SSHD_OPTS"
+# EC2 Instance Connect's own form (contract 2g): its AuthorizedKeysCommand options between -D and
+# $SSHD_OPTS.
+SSHD_ARGV_EIC = ("/usr/sbin/sshd -D -o AuthorizedKeysCommand "
+                 "/usr/share/ec2-instance-connect/eic_run_authorized_keys %u %f "
+                 "-o AuthorizedKeysCommandUser ec2-instance-connect $SSHD_OPTS")
+SSHD_EXEC_EIC = ("{ path=/usr/sbin/sshd ; argv[]=" + SSHD_ARGV_EIC + " ; ignore_errors=no ; "
+                 "start_time=[n/a] ; stop_time=[n/a] ; pid=0 ; code=(null) ; status=0/0 }")
+SSHD_TC_HEALTHY = ["permitrootlogin no", "trustedusercakeys /etc/ssh/agentspace_ca.pub",
+                   "clientalivecountmax 5", "clientaliveinterval 15", "logingracetime 30",
+                   "persourcepenaltyexemptlist 127.0.0.1", "acceptenv lang",
+                   "acceptenv agentspace_no_proof", "allowusers ubuntu"]
+
+SSHD_REFUSED = ("install.sh: sshd -t rejected the new SSH config; put the old files back and did not "
+                "reload ssh.service")
+SSHD_ONLY_REFUSED = ("install.sh: AGENTSPACE_INSTALL_ONLY names no step it can run alone; the ones "
+                     "it takes are environment, cloudwatch, swap, alive, ca and sshd")
+SSHD_L_CA = "Installed: 127.0.0.1 exempt from sshd penalties, login grace time 30 seconds"
+SSHD_L_ALIVE = ("Installed: a session whose client has gone is dropped about 90 seconds after it goes "
+                "quiet (probe every 15 seconds, 5 unanswered)")
+SSHD_L_ENV = ("Installed: sshd accepts AGENTSPACE_NO_PROOF from a client, which keeps a session from "
+              "stamping the proof of life")
+SSHD_L_USERS = "Installed: only ubuntu may log in over SSH (AllowUsers ubuntu)"
+SSHD_IC_PURGED = "Installed: EC2 Instance Connect removed (purged)"
+SSHD_IC_GONE = "Installed: EC2 Instance Connect is not on this host (already gone)"
+# The closing line of step g (contract 2g): the running sshd is checked too (ruling 2). When the purge
+# warned and EC2 Instance Connect's own form passed, the second line is printed in its place.
+SSHD_L_G = "Installed: ssh.service starts sshd with -D alone, and so does the running sshd"
+SSHD_L_G_EIC = ("Installed: ssh.service starts sshd with EC2 Instance Connect's options until its purge "
+                "succeeds at a later sync")
+# A failed sshd -T -C check (contract 2e, ruling 3): the line install.sh prints after the restore.
+SSHD_PUT_BACK = ("install.sh: put back the sshd files kept in /var/lib/agentspace/sshd-previous and "
+                 "reloaded ssh.service")
+SSHD_NOTHING_KEPT = "install.sh: no sshd files are kept, so nothing was put back"
+# A failed check on a run that changed no sshd file (`kept earlier`) puts nothing back.
+SSHD_NO_CHANGE = "install.sh: this run changed no sshd file, so nothing was put back"
+# The restore program's own lines (contract 4).
+SSHD_RESTORED = ("Restored: the sshd files from before the last install that changed them; ssh.service "
+                 "reloaded")
+SSHD_RESTORE_T_REJECTED = ("agentspace-sshd-restore: sshd -t rejected the kept sshd files; put back the "
+                           "files that were there and did not reload ssh.service")
+
+
+def sshd_reports(text, conf):
+    return "install.sh: sshd reports '%s'; another setting overrides %s" % (text, conf)
+
+
+def sshd_exec_refused(argv):
+    return ("install.sh: ssh.service starts sshd as '%s', not '/usr/sbin/sshd -D $SSHD_OPTS'; an "
+            "option there is one sshd -T cannot see" % argv)
+
+
+def sshd_listener_refused(text):
+    return ("install.sh: the running sshd was started as '%s', not '/usr/sbin/sshd -D'; an option "
+            "there is one sshd -T cannot see" % text)
+
+
+def sshd_purge_warning(rc):
+    return ("install.sh: warning: EC2 Instance Connect was not removed: apt-get exited %d purging "
+            "ec2-instance-connect; it is a second way in until the next sync tries again" % rc)
+
+
+def sshd_restore_exited(rc):
+    return ("install.sh: agentspace-sshd-restore exited %d; its own line above says which sshd files "
+            "are in place" % rc)
+
+
+def sshd_tc_exited(rc):
+    return ("install.sh: sshd -T -C exited %d; sshd's effective settings could not be read" % rc)
+
+
+def sshd_kept_line(state):
+    return ("Installed: agentspace-sshd-restore, with the sshd files from before the last change kept "
+            "in /var/lib/agentspace/sshd-previous (%s)" % state)
+
+
+def sshd_exec_text(argv):
+    return ("{ path=/usr/sbin/sshd ; argv[]=" + argv + " ; ignore_errors=no ; start_time=[n/a] ; "
+            "stop_time=[n/a] ; pid=0 ; code=(null) ; status=0/0 }")
+
+
+CALL_SSHD_T = ("sshd", "-t")
+CALL_SSHD_TC = ("sshd", "-T", "-C", SSHD_C_ARG)
+CALL_SSHD_RELOAD = ("systemctl", "reload", "ssh.service")
+CALL_SSHD_DPKG = ("dpkg-query", "-W", "-f", "${Status}\\n", "ec2-instance-connect")
+CALL_SSHD_PURGE = ("apt-get", "DEBIAN_FRONTEND=noninteractive", "purge", "-y", "-q", "-o",
+                   "DPkg::Lock::Timeout=300", "ec2-instance-connect")
+CALL_SSHD_EXEC = ("systemctl", "show", "-p", "ExecStart", "--value", "ssh.service")
+CALL_SSHD_PID = ("systemctl", "show", "-p", "MainPID", "--value", "ssh.service")
+CALL_SSHD_RESTART = ("systemctl", "reload-or-restart", "ssh.service")
+# A healthy host's calls, the listener's reading apart (sshd_main_calls drops it) and the effective
+# checks squeezed to one: the step MAY make one sshd -T -C call or one for each check.
+SSHD_HEALTHY_CALLS = [CALL_SSHD_T, CALL_SSHD_RELOAD, CALL_SSHD_TC, CALL_SSHD_DPKG, CALL_SSHD_PURGE,
+                      CALL_SSHD_EXEC]
+
+
+def sshd_squeezed(calls):
+    """The calls with each run of identical sshd -T -C calls made one, and the listener's reading
+    (SshdListener's) left out."""
+    out = []
+    for c in calls:
+        if c == CALL_SSHD_PID:
+            continue
+        if c == CALL_SSHD_TC and out and out[-1] == CALL_SSHD_TC:
+            continue
+        out.append(c)
+    return out
+
+
+SSHD_HEAD = STANDIN_HEAD
+SSHD_STANDINS = {
+    # -t exits `sshd-t-exit-<n>` for the nth -t call when that file is there, else `sshd-t-exit`,
+    # and prints nothing. -T prints `sshd-TC` when -C is among its arguments and `sshd-T` when it is
+    # not: the plain -T always prints lines that pass every check, so only the calls file can tell
+    # the two forms apart. With -C it then exits as `sshd-TC-exit` says, 0 when that file is not
+    # there.
+    "sshd": r"""record sshd "$@"
+case "${1-}" in
+  -t)
+    n=$(grep -c -x -F "$(printf 'sshd\t-t')" "$d/calls")
+    if [ -e "$d/sshd-t-exit-$n" ]; then exit "$(cat "$d/sshd-t-exit-$n")"; fi
+    exit "$(cat "$d/sshd-t-exit")"
+    ;;
+  -T)
+    withc=
+    for a in "$@"; do if [ "$a" = -C ]; then withc=1; fi; done
+    if [ -z "$withc" ]; then cat "$d/sshd-T"; exit 0; fi
+    cat "$d/sshd-TC"
+    if [ -e "$d/sshd-TC-exit" ]; then exit "$(cat "$d/sshd-TC-exit")"; fi
+    exit 0
+    ;;
+esac
+echo "sshd: the stand-in takes -t and -T alone" >&2
+exit 2
+""",
+    # reload and reload-or-restart exit as their files say; show prints the file of its property.
+    "systemctl": r"""record systemctl "$@"
+case "$*" in
+  "reload ssh.service") exit "$(cat "$d/reload-exit")" ;;
+  "reload-or-restart ssh.service") exit "$(cat "$d/reload-or-restart-exit")" ;;
+  "show -p ExecStart --value ssh.service") cat "$d/execstart"; exit 0 ;;
+  "show -p MainPID --value ssh.service") cat "$d/mainpid"; exit 0 ;;
+esac
+echo "systemctl: the stand-in takes reload, reload-or-restart and show -p ExecStart or MainPID alone" >&2
+exit 2
+""",
+    # Prints the status line, or fails as dpkg-query does for a package it does not know.
+    "dpkg-query": r"""record dpkg-query "$@"
+if [ -e "$d/dpkg-fail" ]; then echo "dpkg-query: no packages found matching ec2-instance-connect" >&2; exit 1; fi
+cat "$d/dpkg-status"
+exit 0
+""",
+    # Records DEBIAN_FRONTEND's value (by name and value, never the environment) as its first
+    # field, where its standard input points, then makes noise on both streams.
+    "apt-get": r"""{ printf 'apt-get\tDEBIAN_FRONTEND=%s' "${DEBIAN_FRONTEND-unset}"; for a in "$@"; do printf '\t%s' "$a"; done; printf '\n'; } >> "$d/calls"
+readlink "/proc/$$/fd/0" > "$d/apt-stdin" 2>/dev/null || true
+echo "Reading package lists..."
+echo "E: a stand-in complaint" >&2
+code=0
+if [ -e "$d/apt-exit" ]; then code=$(cat "$d/apt-exit"); fi
+exit "$code"
+""",
+    # A timeout around the purge (D121: a package step MUST NOT be killed) is recorded, and runs
+    # nothing.
+    "timeout": r"""record timeout "$@"
+exit 99
+""",
+}
+# Programs another step would call: each records its call and refuses, so a step that left the seam
+# is seen in the calls and never reaches the network or the host.
+SSHD_GUARDS = ("curl", "dpkg", "sysctl", "swapon", "amazon-cloudwatch-agent-ctl", "sudo")
+SSHD_GUARD = r"""record "$(basename "$0")" "$@"
+echo "$(basename "$0"): the sshd step MUST NOT call this program" >&2
+exit 97
+"""
+
+
+class SshdBase(unittest.TestCase):
+    """A throwaway tree: the script, the repository's two drop-ins, the restore program and a
+    throwaway CA public key in one folder; the stand-ins; the sshd root with its sshd_config.d,
+    var/lib/agentspace and proc/4242 (the listener's title); a working directory, a home and a temp
+    folder. It starts as a healthy host with no older sshd files and EC2 Instance Connect installed,
+    whose purge succeeds."""
+
+    def setUp(self):
+        if os.geteuid() == 0:
+            self.skipTest("MUST NOT run as root: a step that left the seam would reach the real "
+                          "sshd files and ssh.service")
+        self.root = tempfile.mkdtemp(prefix="install-sshd-test-")
+        self.addCleanup(shutil.rmtree, self.root, ignore_errors=True)
+        self.warnings = throwaway_warnings(self)
+        self.system = os.path.join(self.root, "system")
+        self.stubs = os.path.join(self.root, "stubs")
+        self.sroot = os.path.join(self.root, "sroot")
+        self.cwd = os.path.join(self.root, "cwd")
+        self.home = os.path.join(self.root, "home")
+        self.tmp = os.path.join(self.root, "tmp")
+        keys = os.path.join(self.root, "keys")
+        for d in (self.system, self.stubs, self.sroot, self.cwd, self.home, self.tmp, keys):
+            os.mkdir(d)
+        self.ssh_dir = os.path.join(self.sroot, "etc", "ssh")
+        self.dropins = os.path.join(self.ssh_dir, "sshd_config.d")
+        self.state = os.path.join(self.sroot, "var", "lib", "agentspace")
+        self.kept = os.path.join(self.state, "sshd-previous")
+        self.restore_path = os.path.join(self.sroot, "usr", "local", "sbin", "agentspace-sshd-restore")
+        for d in (self.dropins, self.state, os.path.join(self.sroot, "proc", SSHD_PID),
+                  os.path.dirname(self.restore_path)):
+            os.makedirs(d)
+        self.script = os.path.join(self.system, "install.sh")
+        shutil.copyfile(SCRIPT, self.script)
+        shutil.copyfile(SSHD_CA_CONF, os.path.join(self.system, SSHD_CA))
+        shutil.copyfile(SSHD_LOGINS_CONF, os.path.join(self.system, SSHD_LOGINS))
+        shutil.copyfile(SSHD_RESTORE, os.path.join(self.system, "agentspace-sshd-restore"))
+        # A throwaway key, never a real one: the step reads its fingerprint.
+        subprocess.run(["ssh-keygen", "-q", "-t", "ed25519", "-N", "", "-f",
+                        os.path.join(keys, "throwaway")], check=True, stdin=subprocess.DEVNULL,
+                       env={"PATH": "/usr/bin:/bin", "HOME": self.home})
+        shutil.copyfile(os.path.join(keys, "throwaway.pub"), os.path.join(self.system, SSHD_PUB))
+        self.staged_pub = os.path.join(self.system, SSHD_PUB)
+        r = subprocess.run(["ssh-keygen", "-l", "-f", self.staged_pub], stdout=subprocess.PIPE,
+                           check=True, stdin=subprocess.DEVNULL, env={"PATH": "/usr/bin:/bin"})
+        self.fingerprint = r.stdout.decode().split()[1]
+        for name, body in SSHD_STANDINS.items():
+            self.put_program(name, SSHD_HEAD + body)
+        for name in SSHD_GUARDS:
+            self.put_program(name, SSHD_HEAD + SSHD_GUARD)
+        self.stub_file("sshd-t-exit", "0\n")
+        self.set_tc(SSHD_TC_HEALTHY)
+        self.stub_file("sshd-T", "\n".join(SSHD_TC_HEALTHY) + "\n")
+        self.stub_file("reload-exit", "0\n")
+        self.stub_file("reload-or-restart-exit", "0\n")
+        self.set_exec(SSHD_EXEC_PLAIN)
+        self.stub_file("mainpid", SSHD_PID + "\n")
+        self.set_title(SSHD_TITLE)
+        self.stub_file("dpkg-status", "install ok installed\n")
+
+    # Scenario helpers.
+    def put_program(self, name, text):
+        p = os.path.join(self.stubs, name)
+        with open(p, "w") as fh:
+            fh.write(text)
+        os.chmod(p, 0o755)
+
+    def stub_file(self, name, data=""):
+        with open(os.path.join(self.stubs, name), "w") as fh:
+            fh.write(data)
+
+    def set_tc(self, lines):
+        """What sshd -T -C user=ubuntu,... prints."""
+        self.stub_file("sshd-TC", "".join(ln + "\n" for ln in lines))
+
+    def tc_with(self, key, *new):
+        """The healthy -T -C lines with each line that starts `key ` replaced by the new ones."""
+        self.set_tc([ln for ln in SSHD_TC_HEALTHY if not ln.startswith(key + " ")] + list(new))
+
+    def set_exec(self, text):
+        self.stub_file("execstart", text + "\n")
+
+    def set_title(self, title, pid=SSHD_PID):
+        """The listener's process title, as sshd leaves it in /proc/<pid>/cmdline: NUL-padded."""
+        d = os.path.join(self.sroot, "proc", pid)
+        os.makedirs(d, exist_ok=True)
+        with open(os.path.join(d, "cmdline"), "wb") as fh:
+            fh.write(title.encode() + b"\0" * 40)
+
+    def set_dpkg(self, status):
+        """The status line dpkg-query prints; None makes it fail, as for an unknown package."""
+        if status is None:
+            self.stub_file("dpkg-fail")
+        else:
+            self.stub_file("dpkg-status", status + "\n")
+
+    def set_purge_exit(self, code):
+        self.stub_file("apt-exit", "%d\n" % code)
+
+    def set_sshd_tc_exit(self, code):
+        """The sshd stand-in's exit for -T -C, after it prints its lines."""
+        self.stub_file("sshd-TC-exit", "%d\n" % code)
+
+    def set_sshd_t_exit(self, code, call=None):
+        """The sshd stand-in's -t exit: for every call, or for the nth -t call alone."""
+        self.stub_file("sshd-t-exit" if call is None else "sshd-t-exit-%d" % call, "%d\n" % code)
+
+    def path_of(self, name):
+        return os.path.join(self.ssh_dir if name == SSHD_PUB else self.dropins, name)
+
+    def staged(self, name):
+        return self.read(os.path.join(self.system, name))
+
+    def put_old(self, names=SSHD_NAMES, modes=None):
+        """Writes older, distinct bytes into the named files of the root, a stray byte among them;
+        returns their paths' bytes by name."""
+        modes = modes or {SSHD_PUB: 0o644, SSHD_CA: 0o640, SSHD_LOGINS: 0o600}
+        old = {}
+        for name in names:
+            old[name] = b"older " + name.encode() + b"\n\xff\x00 kept as it was\n"
+            with open(self.path_of(name), "wb") as fh:
+                fh.write(old[name])
+            os.chmod(self.path_of(name), modes[name])
+        return old
+
+    def put_installed(self, names=SSHD_NAMES):
+        """Puts the staged bytes into the named files of the root: a host that already has them."""
+        for name in names:
+            shutil.copyfile(os.path.join(self.system, name), self.path_of(name))
+            os.chmod(self.path_of(name), 0o644)
+
+    def put_kept(self, files, absent=()):
+        """Makes a kept set: the files, byte for byte, and `absent` naming those absent."""
+        os.makedirs(self.kept, mode=0o700)
+        os.chmod(self.kept, 0o700)
+        for name, data in files.items():
+            with open(os.path.join(self.kept, name), "wb") as fh:
+                fh.write(data)
+        with open(os.path.join(self.kept, "absent"), "w") as fh:
+            fh.write("".join(n + "\n" for n in absent))
+
+    def read(self, path):
+        with open(path, "rb") as fh:
+            return fh.read()
+
+    def kept_files(self):
+        """The kept set's files by name, bytes; {} when the folder is not there."""
+        if not os.path.isdir(self.kept):
+            return {}
+        return {n: self.read(os.path.join(self.kept, n)) for n in sorted(os.listdir(self.kept))}
+
+    def kept_snapshot(self):
+        """The kept set's folder and files: name, inode, modification time, mode and bytes."""
+        if not os.path.isdir(self.kept):
+            return None
+        rows = []
+        for n in sorted(os.listdir(self.kept)):
+            p = os.path.join(self.kept, n)
+            s = os.lstat(p)
+            rows.append((n, s.st_ino, s.st_mtime_ns, stat.S_IMODE(s.st_mode), self.read(p)))
+        s = os.lstat(self.kept)
+        return (s.st_ino, stat.S_IMODE(s.st_mode), rows)
+
+    def age_kept(self):
+        for n in os.listdir(self.kept):
+            os.utime(os.path.join(self.kept, n), (1000000000, 1000000000))
+
+    def tree(self, folder):
+        """Every file under the folder: its path from there, mode and bytes."""
+        rows = []
+        for d, _, files in os.walk(folder):
+            for f in files:
+                p = os.path.join(d, f)
+                rows.append((os.path.relpath(p, folder), stat.S_IMODE(os.lstat(p).st_mode),
+                             self.read(p)))
+        return sorted(rows)
+
+    def calls(self):
+        p = os.path.join(self.stubs, "calls")
+        if not os.path.exists(p):
+            return []
+        with open(p) as fh:
+            return [tuple(ln.rstrip("\n").split("\t")) for ln in fh if ln.strip()]
+
+    def main_calls(self):
+        return sshd_squeezed(self.calls())
+
+    def forget_calls(self):
+        p = os.path.join(self.stubs, "calls")
+        if os.path.exists(p):
+            os.remove(p)
+
+    def warnings_text(self):
+        return self.read(self.warnings)
+
+    def run_step(self, only="sshd", stdin=subprocess.DEVNULL):
+        env = {
+            "PATH": self.stubs + ":/usr/local/bin:/usr/bin:/bin",
+            "HOME": self.home,
+            "TMPDIR": self.tmp,
+            "LC_ALL": "C",
+            "AGENTSPACE_INSTALL_ONLY": only,
+            "AGENTSPACE_SSHD_ROOT": self.sroot,
+            "AGENTSPACE_INSTALL_WARNINGS": self.warnings,
+        }
+        r = subprocess.run(["bash", self.script], env=env, cwd=self.cwd, stdin=stdin,
+                           stdout=subprocess.PIPE, stderr=subprocess.PIPE, timeout=60)
+        return r.returncode, r.stdout.decode("utf-8", "replace"), r.stderr.decode("utf-8", "replace")
+
+    def step_ok(self):
+        """Runs the step and asserts it passed: exit 0 and nothing on stderr. Returns stdout's lines."""
+        code, out, err = self.run_step()
+        self.assertEqual((code, err), (0, ""), "exit code and stderr")
+        return out.splitlines()
+
+    def step_fails(self, message):
+        """Runs the step and asserts exit 1, the message among stderr's lines and no Installed: line
+        on stdout; returns stderr's lines."""
+        code, out, err = self.run_step()
+        self.assertEqual(code, 1, "exit code")
+        self.assertIn(message, err.splitlines(), "stderr")
+        self.assertEqual([ln for ln in out.splitlines() if ln.startswith("Installed:")], [],
+                         "no Installed: line before a failed check")
+        return err.splitlines()
+
+    def lines(self, kept="kept now", ic=SSHD_IC_PURGED, last=SSHD_L_G):
+        """Every line of a healthy run's stdout, in order."""
+        return ["Installed: SSH trusts the agentspace CA (%s), root login closed" % self.fingerprint,
+                SSHD_L_CA, SSHD_L_ALIVE, SSHD_L_ENV, SSHD_L_USERS, sshd_kept_line(kept), ic, last]
+
+
+class SshdLoginsFiles(unittest.TestCase):
+    """Text checks of the repository's two drop-ins (contract 1): the only AllowUsers is the one
+    line in 51-agentspace-logins.conf, and the CA drop-in is not changed."""
+
+    def text(self, path):
+        with open(path, "rb") as fh:
+            return fh.read().decode()
+
+    def allowusers(self, text):
+        return [ln.strip() for ln in text.split("\n")
+                if re.match(r"(?i)\s*allowusers\b", ln)]
+
+    def test_the_logins_file_holds_exactly_one_allowusers_line_and_it_names_ubuntu(self):
+        # (plant ss02-no-allowusers-in-51)
+        self.assertEqual(self.allowusers(self.text(SSHD_LOGINS_CONF)), ["AllowUsers ubuntu"])
+
+    def test_the_ca_file_holds_no_allowusers(self):
+        # Its first boot carries the file byte for byte.
+        self.assertEqual(self.allowusers(self.text(SSHD_CA_CONF)), [])
+
+    def test_the_logins_file_comment_names_the_way_back_in(self):
+        # A comment says why, and that the way back is the restore program.
+        comments = [ln for ln in self.text(SSHD_LOGINS_CONF).split("\n") if ln.startswith("#")]
+        self.assertTrue(any("agentspace-sshd-restore" in ln for ln in comments), comments)
+
+
+class SshdAllowUsers(SshdBase):
+    """The AllowUsers check: sshd -T -C prints one allowusers line for each user, and exactly one,
+    `allowusers ubuntu`, passes."""
+
+    def test_one_allowusers_ubuntu_passes_and_the_step_says_so(self):
+        out = self.step_ok()
+        self.assertIn(SSHD_L_USERS, out)
+
+    def test_no_allowusers_line_fails_with_the_message(self):
+        # (plants ss06-plain-sshd-T, ss16-no-allowusers-check)
+        self.set_tc([ln for ln in SSHD_TC_HEALTHY if not ln.startswith("allowusers ")])
+        self.step_fails(sshd_reports("", SSHD_LOGINS))
+
+    def test_a_different_user_fails_with_the_message(self):
+        # (plants ss06-plain-sshd-T, ss16-no-allowusers-check)
+        self.tc_with("allowusers", "allowusers daemon")
+        self.step_fails(sshd_reports("allowusers daemon ", SSHD_LOGINS))
+
+    def test_ubuntu_with_another_user_fails_with_both_lines_in_the_message(self):
+        # (plants ss06-plain-sshd-T, ss16-no-allowusers-check)
+        # Exactly one line passes: ubuntu among others does not.
+        self.tc_with("allowusers", "allowusers ubuntu", "allowusers daemon")
+        self.step_fails(sshd_reports("allowusers daemon allowusers ubuntu ", SSHD_LOGINS))
+
+    def test_a_failed_allowusers_check_never_reaches_the_purge(self):
+        # (plants ss06-plain-sshd-T, ss16-no-allowusers-check)
+        self.tc_with("allowusers", "allowusers daemon")
+        self.run_step()
+        self.assertNotIn(CALL_SSHD_PURGE, self.calls())
+        self.assertNotIn("apt-get", [c[0] for c in self.calls()])
+
+
+class SshdMatch(SshdBase):
+    """Every effective check goes through sshd -T -C user=ubuntu,host=localhost,addr=127.0.0.1, so
+    a Match block is seen; plain sshd -T, which the stand-in answers with passing lines, MUST NOT be
+    used."""
+
+    def sshd_t_calls(self):
+        return [c for c in self.calls() if c[0] == "sshd" and "-T" in c]
+
+    def test_every_sshd_T_call_carries_the_connection_spec(self):
+        # (plant ss06-plain-sshd-T)
+        self.step_ok()
+        got = self.sshd_t_calls()
+        self.assertGreaterEqual(len(got), 1, "at least one effective check")
+        self.assertEqual(got, [CALL_SSHD_TC] * len(got))
+
+    def test_a_match_block_that_opens_root_login_fails_the_ca_check(self):
+        # (plant ss06-plain-sshd-T)
+        # Plain sshd -T, as the stand-in answers it, would pass.
+        self.tc_with("permitrootlogin", "permitrootlogin yes")
+        self.step_fails(sshd_reports(
+            "permitrootlogin yes trustedusercakeys /etc/ssh/agentspace_ca.pub ", SSHD_CA))
+
+    def test_a_match_block_that_changes_a_keepalive_fails_the_logins_check(self):
+        # (plant ss06-plain-sshd-T)
+        self.tc_with("clientaliveinterval", "clientaliveinterval 300")
+        self.step_fails(sshd_reports(
+            "clientalivecountmax 5 clientaliveinterval 300 logingracetime 30 "
+            "persourcepenaltyexemptlist 127.0.0.1 ", SSHD_LOGINS))
+
+    def test_a_match_block_that_drops_acceptenv_fails_its_check(self):
+        # (plant ss06-plain-sshd-T)
+        self.set_tc([ln for ln in SSHD_TC_HEALTHY if ln != "acceptenv agentspace_no_proof"])
+        self.step_fails("install.sh: sshd does not list AcceptEnv AGENTSPACE_NO_PROOF; another "
+                        "setting overrides 51-agentspace-logins.conf")
+
+    def test_no_plain_sshd_T_call_is_made_in_a_failing_run_either(self):
+        # (plant ss06-plain-sshd-T)
+        self.tc_with("permitrootlogin", "permitrootlogin yes")
+        self.run_step()
+        self.assertEqual([c for c in self.sshd_t_calls() if c != CALL_SSHD_TC], [])
+
+
+class SshdHealthy(SshdBase):
+    """A healthy host, no older sshd files: every line, every call, the files and the kept set."""
+
+    def test_stdout_is_the_eight_installed_lines_in_order_and_stderr_is_empty(self):
+        self.assertEqual(self.step_ok(), self.lines())
+
+    def test_the_calls_are_the_transaction_the_checks_the_purge_and_the_unit_in_order(self):
+        # (plant ss03-purge-skipped)
+        self.step_ok()
+        self.assertEqual(self.main_calls(), SSHD_HEALTHY_CALLS)
+
+    def test_the_three_files_are_installed_as_staged_mode_0644(self):
+        self.step_ok()
+        for name in SSHD_NAMES:
+            self.assertEqual((self.read(self.path_of(name)),
+                              stat.S_IMODE(os.stat(self.path_of(name)).st_mode)),
+                             (self.staged(name), 0o644), name)
+
+    def test_the_logins_file_installed_holds_the_allowusers_line(self):
+        # (plant ss02-no-allowusers-in-51)
+        # The staged copy is the repository's, installed as it is.
+        self.step_ok()
+        self.assertIn(b"\nAllowUsers ubuntu\n", self.read(self.path_of(SSHD_LOGINS)))
+
+    def test_the_restore_program_is_installed_first_with_mode_0755(self):
+        # Byte for byte the staged one.
+        self.step_ok()
+        self.assertEqual((self.read(self.restore_path),
+                          stat.S_IMODE(os.stat(self.restore_path).st_mode)),
+                         (self.read(os.path.join(self.system, "agentspace-sshd-restore")), 0o755))
+
+    def test_the_warnings_file_is_empty_after_a_healthy_run(self):
+        with open(self.warnings, "wb") as fh:
+            fh.write(b"stale\n")
+        self.step_ok()
+        self.assertEqual(self.warnings_text(), b"")
+
+
+class SshdTransaction(SshdBase):
+    """The transaction as today, and its rollback: a failed sshd -t puts every file back and
+    reloads nothing."""
+
+    def test_a_failed_sshd_t_puts_every_older_file_back_with_its_mode(self):
+        # (plant ss12-no-txn-rollback)
+        old = self.put_old()
+        before = self.tree(self.ssh_dir)
+        self.set_sshd_t_exit(1)
+        self.run_step()
+        self.assertEqual(self.tree(self.ssh_dir), before)
+        for name, data in old.items():
+            self.assertEqual(self.read(self.path_of(name)), data, name)
+
+    def test_a_failed_sshd_t_removes_a_file_that_was_not_there(self):
+        # (plant ss12-no-txn-rollback)
+        # Only the CA key and 50 are older; 51 was missing.
+        self.put_old((SSHD_PUB, SSHD_CA))
+        self.set_sshd_t_exit(1)
+        self.run_step()
+        self.assertEqual(sorted(os.listdir(self.dropins)), [SSHD_CA])
+        self.assertEqual(os.listdir(self.ssh_dir).count(SSHD_PUB), 1)
+        self.assertFalse(os.path.exists(self.path_of(SSHD_LOGINS)))
+
+    def test_a_failed_sshd_t_on_a_bare_root_leaves_no_file_of_the_three(self):
+        # (plant ss12-no-txn-rollback)
+        self.set_sshd_t_exit(1)
+        self.run_step()
+        self.assertEqual([n for n in SSHD_NAMES if os.path.exists(self.path_of(n))], [])
+
+    def test_a_failed_sshd_t_prints_todays_message_and_exits_1(self):
+        self.set_sshd_t_exit(1)
+        code, out, err = self.run_step()
+        self.assertEqual((code, out, err.splitlines()), (1, "", [SSHD_REFUSED]))
+
+    def test_a_failed_sshd_t_calls_nothing_after_it(self):
+        # No reload, no effective check, no purge, no unit reading.
+        self.put_old()
+        self.set_sshd_t_exit(1)
+        self.run_step()
+        self.assertEqual(self.calls(), [CALL_SSHD_T])
+
+    def test_a_failed_sshd_t_writes_no_kept_set_and_leaves_an_earlier_one(self):
+        # (plant ss11-kept-before-sshd-t)
+        # The kept set of an earlier run stays, byte for byte.
+        old = self.put_old()
+        good = {SSHD_PUB: b"good pub\n", SSHD_CA: b"good ca\n", SSHD_LOGINS: b"good logins\n"}
+        self.put_kept(good)
+        self.age_kept()
+        before = self.kept_snapshot()
+        self.set_sshd_t_exit(1)
+        self.run_step()
+        self.assertEqual(self.kept_snapshot(), before)
+
+    def test_a_failed_sshd_t_with_no_earlier_kept_set_writes_none(self):
+        # (plant ss11-kept-before-sshd-t)
+        self.put_old()
+        self.set_sshd_t_exit(1)
+        self.run_step()
+        self.assertEqual(os.listdir(self.state), [])
+
+    def test_the_restore_program_is_installed_even_when_sshd_t_fails(self):
+        # Contract 2a: installed before the transaction.
+        self.set_sshd_t_exit(1)
+        self.run_step()
+        self.assertEqual(self.read(self.restore_path),
+                         self.read(os.path.join(self.system, "agentspace-sshd-restore")))
+
+    def test_a_failed_reload_stops_the_step_before_any_check_or_purge(self):
+        self.stub_file("reload-exit", "1\n")
+        code, out, err = self.run_step()
+        self.assertNotEqual(code, 0)
+        self.assertEqual([c[0] for c in self.calls() if c[0] in ("apt-get", "dpkg-query")], [])
+        self.assertNotIn(CALL_SSHD_TC, self.calls())
+
+
+class SshdKeptSet(SshdBase):
+    """The kept set (H7): /var/lib/agentspace/sshd-previous, the three files from before the last run
+    that changed one, and `absent` naming those that were missing."""
+
+    def test_a_first_run_on_older_files_keeps_them_byte_for_byte_with_an_empty_absent(self):
+        old = self.put_old()
+        self.step_ok()
+        want = dict(old)
+        want["absent"] = b""
+        self.assertEqual(self.kept_files(), want)
+
+    def test_the_kept_folder_is_mode_0700(self):
+        self.put_old()
+        self.step_ok()
+        self.assertEqual(stat.S_IMODE(os.stat(self.kept).st_mode), 0o700)
+
+    def test_the_kept_folder_is_mode_0700_when_every_file_was_missing(self):
+        self.step_ok()
+        self.assertEqual(stat.S_IMODE(os.stat(self.kept).st_mode), 0o700)
+
+    def test_a_first_run_says_kept_now(self):
+        self.put_old()
+        self.assertEqual(self.step_ok(), self.lines(kept="kept now"))
+
+    def test_a_run_on_a_root_with_none_of_the_three_keeps_an_absent_naming_all_three(self):
+        self.step_ok()
+        self.assertEqual(sorted(self.kept_files()), ["absent"])
+        self.assertEqual(sorted(self.read(os.path.join(self.kept, "absent")).decode().splitlines()),
+                         sorted(SSHD_NAMES))
+
+    def test_a_run_on_a_root_with_one_older_file_keeps_it_and_the_others_named_absent(self):
+        old = self.put_old((SSHD_CA,))
+        self.step_ok()
+        got = self.kept_files()
+        self.assertEqual(sorted(got), ["50-agentspace-ca.conf", "absent"])
+        self.assertEqual(got[SSHD_CA], old[SSHD_CA])
+        self.assertEqual(sorted(got["absent"].decode().splitlines()), sorted([SSHD_PUB, SSHD_LOGINS]))
+
+    def test_an_unchanged_file_is_kept_with_the_changed_ones(self):
+        # The set is replaced whole by the saved files: the CA key is already as staged, 50 is older
+        # and 51 is missing, and the set holds both that are there.
+        self.put_installed((SSHD_PUB,))
+        old = self.put_old((SSHD_CA,))
+        self.step_ok()
+        got = self.kept_files()
+        self.assertEqual(sorted(got), ["50-agentspace-ca.conf", "absent", "agentspace_ca.pub"])
+        self.assertEqual((got[SSHD_PUB], got[SSHD_CA], got["absent"]),
+                         (self.staged(SSHD_PUB), old[SSHD_CA], (SSHD_LOGINS + "\n").encode()))
+
+    def test_the_kept_files_are_not_the_installed_ones(self):
+        # The older bytes are kept, never the ones this run installed.
+        old = self.put_old()
+        self.step_ok()
+        self.assertNotEqual(self.read(os.path.join(self.kept, SSHD_LOGINS)), self.staged(SSHD_LOGINS))
+        self.assertEqual(self.read(os.path.join(self.kept, SSHD_LOGINS)), old[SSHD_LOGINS])
+
+    def test_a_second_run_with_the_same_staged_files_leaves_the_kept_set_untouched(self):
+        # (plants ss10-kept-on-no-change, ss11-kept-before-sshd-t)
+        # A bad set synced twice never overwrites the good set kept by the first sync.
+        self.put_old()
+        self.step_ok()
+        self.age_kept()
+        before = self.kept_snapshot()
+        self.forget_calls()
+        self.step_ok()
+        self.assertEqual(self.kept_snapshot(), before)
+
+    def test_a_second_run_says_kept_earlier(self):
+        # (plant ss10-kept-on-no-change)
+        self.put_old()
+        self.step_ok()
+        self.assertEqual(self.step_ok(), self.lines(kept="kept earlier"))
+
+    def test_a_second_run_still_changes_nothing_in_the_three_files(self):
+        self.put_old()
+        self.step_ok()
+        self.age_kept()
+        before = self.tree(self.ssh_dir)
+        self.step_ok()
+        self.assertEqual(self.tree(self.ssh_dir), before)
+
+    def test_a_run_that_changes_one_file_replaces_the_set_whole_with_the_files_from_before(self):
+        # After a first run on a bare root the set held only `absent`, naming all three; a staged 51
+        # that differs now replaces it whole: the three files as the first run installed them, and
+        # an empty absent.
+        self.step_ok()
+        first = {n: self.read(self.path_of(n)) for n in SSHD_NAMES}
+        with open(os.path.join(self.system, SSHD_LOGINS), "ab") as fh:
+            fh.write(b"# A later change\n")
+        self.age_kept()
+        self.assertEqual(self.step_ok(), self.lines(kept="kept now"))
+        want = dict(first)
+        want["absent"] = b""
+        self.assertEqual(self.kept_files(), want)
+
+    def test_a_run_that_changes_one_file_says_kept_now(self):
+        self.put_installed()
+        self.put_kept({SSHD_PUB: b"a\n"}, absent=[SSHD_CA, SSHD_LOGINS])
+        with open(os.path.join(self.system, SSHD_CA), "ab") as fh:
+            fh.write(b"# A later change\n")
+        self.assertEqual(self.step_ok(), self.lines(kept="kept now"))
+
+    def test_a_run_that_changes_one_file_keeps_the_new_set_alone_in_the_folder(self):
+        # (plant ss15-kept-not-replaced)
+        # The older set is replaced, never added to: after a first run over older files and a second
+        # that changes the CA file, the folder holds the three files and `absent` alone, each as the
+        # first run installed it, and nothing of the older set or a folder of the new one.
+        self.put_old()
+        self.step_ok()
+        first = {n: self.read(self.path_of(n)) for n in SSHD_NAMES}
+        with open(os.path.join(self.system, SSHD_CA), "ab") as fh:
+            fh.write(b"# A later change\n")
+        self.step_ok()
+        self.assertEqual(sorted(os.listdir(self.kept)), sorted(list(SSHD_NAMES) + ["absent"]))
+        self.assertEqual({n: self.read(os.path.join(self.kept, n)) for n in SSHD_NAMES}, first)
+
+    def test_a_run_on_a_root_that_has_the_staged_files_and_no_kept_set_says_none_kept_yet(self):
+        # (plants ss10-kept-on-no-change, ss11-kept-before-sshd-t)
+        # Nothing changed, so nothing is kept.
+        self.put_installed()
+        self.assertEqual(self.step_ok(), self.lines(kept="none kept yet"))
+        self.assertFalse(os.path.exists(self.kept))
+
+    def test_no_sshd_previous_new_is_left_after_a_run(self):
+        self.put_old()
+        self.step_ok()
+        self.assertEqual(os.listdir(self.state), ["sshd-previous"])
+
+    def test_no_sshd_previous_new_is_left_after_a_second_run(self):
+        # (plant ss19-kept-old-left)
+        self.put_old()
+        self.step_ok()
+        with open(os.path.join(self.system, SSHD_CA), "ab") as fh:
+            fh.write(b"# A later change\n")
+        self.step_ok()
+        self.assertEqual(os.listdir(self.state), ["sshd-previous"])
+
+    def test_a_run_that_replaces_a_set_leaves_no_old_and_no_new_folder(self):
+        # (plant ss19-kept-old-left)
+        # The old set is renamed aside to sshd-previous.old, the new one renamed in, and the old one
+        # removed: neither sshd-previous.old nor sshd-previous.new is left beside the new set.
+        self.put_old()
+        self.step_ok()
+        first = {n: self.read(self.path_of(n)) for n in SSHD_NAMES}
+        with open(os.path.join(self.system, SSHD_CA), "ab") as fh:
+            fh.write(b"# A later change\n")
+        self.assertEqual(self.step_ok(), self.lines(kept="kept now"))
+        self.assertFalse(os.path.lexists(self.kept + ".old"), "sshd-previous.old")
+        self.assertFalse(os.path.lexists(self.kept + ".new"), "sshd-previous.new")
+        want = dict(first)
+        want["absent"] = b""
+        self.assertEqual(self.kept_files(), want)
+
+    def test_a_leftover_old_folder_is_gone_after_a_run_that_keeps_a_set(self):
+        # (plant ss19-kept-old-left)
+        # A crash between sshd_keep's two renames leaves sshd-previous.old; it is no kept set, and a
+        # run that keeps a set over an earlier one removes it, and the one it makes, and keeps the
+        # files it replaced.
+        old = self.put_old()
+        self.put_kept({SSHD_PUB: b"an earlier key\n"}, absent=[SSHD_CA, SSHD_LOGINS])
+        leftover = self.kept + ".old"
+        os.mkdir(leftover, 0o700)
+        with open(os.path.join(leftover, "junk"), "wb") as fh:
+            fh.write(b"left by a crash\n")
+        self.assertEqual(self.step_ok(), self.lines(kept="kept now"))
+        self.assertEqual(os.listdir(self.state), ["sshd-previous"])
+        want = dict(old)
+        want["absent"] = b""
+        self.assertEqual(self.kept_files(), want)
+
+    def test_a_failed_effective_check_leaves_no_folder_named_new(self):
+        # The check fails after the kept set is written, and the restore program then reads that set
+        # (contract 2e); no sshd-previous.new is left.
+        self.put_old()
+        self.tc_with("permitrootlogin", "permitrootlogin yes")
+        self.run_step()
+        self.assertNotIn("sshd-previous.new", os.listdir(self.state))
+
+
+class SshdInstanceConnect(SshdBase):
+    """EC2 Instance Connect (H4): purged where installed, after the reload and every effective
+    check."""
+
+    def test_an_installed_package_is_purged_with_the_exact_call(self):
+        # (plant ss03-purge-skipped)
+        self.step_ok()
+        self.assertIn(CALL_SSHD_PURGE, self.calls())
+
+    def test_the_purge_is_called_once(self):
+        # (plant ss03-purge-skipped)
+        self.step_ok()
+        self.assertEqual(self.calls().count(CALL_SSHD_PURGE), 1)
+
+    def test_the_status_is_read_with_the_exact_dpkg_query_call(self):
+        self.step_ok()
+        self.assertEqual([c for c in self.calls() if c[0] == "dpkg-query"], [CALL_SSHD_DPKG])
+
+    def test_a_purge_prints_the_purged_line_and_no_other_instance_connect_line(self):
+        out = self.step_ok()
+        self.assertEqual([ln for ln in out if "EC2 Instance Connect" in ln], [SSHD_IC_PURGED])
+
+    def test_the_purge_is_silenced_and_reads_no_standard_input(self):
+        # The stand-in prints on both streams; the case gives the run a regular file for its
+        # standard input, which the purge MUST NOT keep.
+        stdin_file = os.path.join(self.root, "stdin-file")
+        with open(stdin_file, "w") as fh:
+            fh.write("a line a prompt would read\n")
+        with open(stdin_file) as fh:
+            code, out, err = self.run_step(stdin=fh)
+        self.assertEqual((code, err), (0, ""))
+        self.assertNotIn("Reading package lists", out)
+        self.assertEqual(self.read(os.path.join(self.stubs, "apt-stdin")), b"/dev/null\n")
+
+    def test_the_purge_is_not_wrapped_in_a_timeout(self):
+        # D121: a package step MUST NOT be killed.
+        self.step_ok()
+        self.assertNotIn("timeout", [c[0] for c in self.calls()])
+
+    def test_the_purge_comes_after_the_reload_and_every_effective_check(self):
+        self.step_ok()
+        calls = self.calls()
+        last_check = max(i for i, c in enumerate(calls) if c == CALL_SSHD_TC)
+        self.assertGreater(calls.index(CALL_SSHD_PURGE), last_check)
+        self.assertGreater(calls.index(CALL_SSHD_PURGE), calls.index(CALL_SSHD_RELOAD))
+
+    def test_a_failed_sshd_t_never_reaches_the_purge_or_the_package_reading(self):
+        self.set_sshd_t_exit(1)
+        self.run_step()
+        self.assertEqual([c for c in self.calls() if c[0] in ("apt-get", "dpkg-query")], [])
+
+    def test_a_failed_effective_check_never_reaches_the_purge(self):
+        self.tc_with("permitrootlogin", "permitrootlogin yes")
+        self.run_step()
+        self.assertEqual([c for c in self.calls() if c[0] in ("apt-get", "dpkg-query")], [])
+
+    def test_a_package_that_is_not_known_calls_no_apt_get_and_says_already_gone(self):
+        # (plant ss04-purge-when-absent)
+        # dpkg-query fails with a message on stderr, which the step silences, and its failure reads
+        # as empty.
+        self.set_dpkg(None)
+        code, out, err = self.run_step()
+        self.assertEqual((code, err), (0, ""))
+        self.assertEqual(out.splitlines(), self.lines(ic=SSHD_IC_GONE))
+        self.assertEqual(self.main_calls(),
+                         [CALL_SSHD_T, CALL_SSHD_RELOAD, CALL_SSHD_TC, CALL_SSHD_DPKG, CALL_SSHD_EXEC])
+
+    def test_a_package_with_status_not_installed_calls_no_apt_get_and_says_already_gone(self):
+        # (plant ss04-purge-when-absent)
+        self.set_dpkg("unknown ok not-installed")
+        code, out, err = self.run_step()
+        self.assertEqual((code, err), (0, ""))
+        self.assertEqual(out.splitlines(), self.lines(ic=SSHD_IC_GONE))
+        self.assertNotIn("apt-get", [c[0] for c in self.calls()])
+
+    def test_an_empty_status_calls_no_apt_get_and_says_already_gone(self):
+        # (plant ss04-purge-when-absent)
+        self.set_dpkg("")
+        code, out, err = self.run_step()
+        self.assertEqual((code, err), (0, ""))
+        self.assertEqual(out.splitlines(), self.lines(ic=SSHD_IC_GONE))
+        self.assertNotIn("apt-get", [c[0] for c in self.calls()])
+
+    def test_a_package_whose_configuration_files_remain_is_purged(self):
+        # (plant ss03-purge-skipped)
+        # `deinstall ok config-files` does not end in not-installed.
+        self.set_dpkg("deinstall ok config-files")
+        out = self.step_ok()
+        self.assertIn(CALL_SSHD_PURGE, self.calls())
+        self.assertIn(SSHD_IC_PURGED, out)
+
+    def test_a_purge_that_exits_100_warns_on_stderr_and_leaves_the_exit_status_0(self):
+        self.set_purge_exit(100)
+        code, out, err = self.run_step()
+        self.assertEqual((code, err.splitlines()), (0, [sshd_purge_warning(100)]))
+
+    def test_a_failed_purge_prints_no_purged_line_and_every_other_line(self):
+        self.set_purge_exit(100)
+        code, out, err = self.run_step()
+        want = self.lines()
+        want.remove(SSHD_IC_PURGED)
+        self.assertEqual(out.splitlines(), want)
+
+    def test_a_failed_purge_puts_the_warning_in_the_warnings_file(self):
+        # Through warn(), so the file holds what stderr got.
+        self.set_purge_exit(100)
+        self.run_step()
+        self.assertEqual(self.warnings_text(), (sshd_purge_warning(100) + "\n").encode())
+
+    def test_the_warning_names_the_exit_status_it_got(self):
+        self.set_purge_exit(7)
+        code, out, err = self.run_step()
+        self.assertEqual((code, err.splitlines()), (0, [sshd_purge_warning(7)]))
+
+    def test_a_failed_purge_does_not_skip_the_unit_check(self):
+        # The reading of the unit follows the warning.
+        self.set_purge_exit(100)
+        self.run_step()
+        self.assertIn(CALL_SSHD_EXEC, self.calls())
+
+    def test_a_clean_run_leaves_the_warnings_file_empty(self):
+        self.step_ok()
+        self.assertEqual(self.warnings_text(), b"")
+
+
+class SshdExecStart(SshdBase):
+    """The sshd that ssh.service starts (H5): its ExecStart holds exactly one entry, whose argv is
+    `/usr/sbin/sshd -D $SSHD_OPTS`; an option there is one sshd -T cannot see."""
+
+    def test_the_unit_is_read_with_the_exact_systemctl_call(self):
+        self.step_ok()
+        self.assertIn(CALL_SSHD_EXEC, self.calls())
+
+    def test_the_healthy_unit_prints_the_closing_line(self):
+        self.assertEqual(self.step_ok()[-1], SSHD_L_G)
+
+    def test_instance_connects_form_fails_when_the_purge_succeeded(self):
+        # (plant ss05-execstart-takes-o)
+        self.set_exec(SSHD_EXEC_EIC)
+        code, out, err = self.run_step()
+        self.assertEqual((code, err.splitlines()), (1, [sshd_exec_refused(SSHD_ARGV_EIC)]))
+        self.assertNotIn(SSHD_L_G, out.splitlines())
+
+    def test_an_extra_option_after_dash_D_fails(self):
+        # (plants ss05-execstart-takes-o, ss14-execstart-fail-restores)
+        argv = "/usr/sbin/sshd -D -o Foo=bar $SSHD_OPTS"
+        self.set_exec(sshd_exec_text(argv))
+        code, out, err = self.run_step()
+        self.assertEqual((code, err.splitlines()), (1, [sshd_exec_refused(argv)]))
+        self.assertNotIn(SSHD_L_G, out.splitlines())
+
+    def test_an_argv_without_sshd_opts_fails(self):
+        # (plant ss14-execstart-fail-restores)
+        # Exactly `/usr/sbin/sshd -D $SSHD_OPTS`.
+        argv = "/usr/sbin/sshd -D"
+        self.set_exec(sshd_exec_text(argv))
+        code, out, err = self.run_step()
+        self.assertEqual((code, err.splitlines()), (1, [sshd_exec_refused(argv)]))
+
+    def test_an_argv_with_a_different_path_fails(self):
+        # (plant ss14-execstart-fail-restores)
+        argv = "/opt/sshd -D $SSHD_OPTS"
+        self.set_exec(sshd_exec_text(argv))
+        code, out, err = self.run_step()
+        self.assertEqual((code, err.splitlines()), (1, [sshd_exec_refused(argv)]))
+
+    def test_two_entries_fail(self):
+        # A second ExecStart= line, as a drop-in adds, shows as a second { ... } entry; the case
+        # does not ask which message, only that the step refuses it in the message's form.
+        self.set_exec(SSHD_EXEC_PLAIN + "\n" + sshd_exec_text("/usr/sbin/sshd -D -o Foo=bar $SSHD_OPTS"))
+        code, out, err = self.run_step()
+        self.assertEqual(code, 1)
+        # The contract names no argv for two entries, so the message's two ends are held, and the
+        # text between them MAY span lines.
+        self.assertTrue(err.startswith("install.sh: ssh.service starts sshd as '"), err)
+        self.assertTrue(err.endswith("', not '/usr/sbin/sshd -D $SSHD_OPTS'; an option there is "
+                                     "one sshd -T cannot see\n"), err)
+        self.assertNotIn(SSHD_L_G, out.splitlines())
+
+    def test_two_entries_on_one_line_fail(self):
+        # systemd prints `ExecStart={ ... } { ... }` entries separated by a line each; a reader that
+        # takes every argv on a line MUST still refuse two.
+        self.set_exec(SSHD_EXEC_PLAIN + " " + SSHD_EXEC_PLAIN)
+        code, out, err = self.run_step()
+        self.assertEqual(code, 1)
+        self.assertNotIn(SSHD_L_G, out.splitlines())
+
+    def test_an_empty_answer_fails(self):
+        # No entry is not exactly one.
+        self.set_exec("")
+        code, out, err = self.run_step()
+        self.assertEqual(code, 1)
+        self.assertNotIn(SSHD_L_G, out.splitlines())
+
+    def test_the_failed_unit_check_is_after_the_purge(self):
+        # The purge is step f, the unit step g.
+        self.set_exec(SSHD_EXEC_EIC)
+        self.run_step()
+        calls = self.calls()
+        self.assertLess(calls.index(CALL_SSHD_PURGE), calls.index(CALL_SSHD_EXEC))
+
+
+class SshdSeam(SshdBase):
+    """The seam (D63; box/tests alone): AGENTSPACE_INSTALL_ONLY=sshd runs the step alone."""
+
+    def test_nothing_but_the_sshd_step_runs(self):
+        # (plant ss03-purge-skipped)
+        # No other step's Installed: line, no CA check message, and no call of any program of
+        # another step.
+        code, out, err = self.run_step()
+        self.assertEqual((code, err, out.splitlines()), (0, "", self.lines()))
+        self.assertEqual(sorted({c[0] for c in self.calls()}),
+                         ["apt-get", "dpkg-query", "sshd", "systemctl"])
+
+    def test_nothing_is_written_outside_the_root_and_the_warnings_file(self):
+        # The working directory, the home, the temp folder and the staged folder are as they were.
+        def snap():
+            return {d: self.tree(d) for d in (self.cwd, self.home, self.tmp, self.system)}
+        before = snap()
+        self.put_old()
+        self.step_ok()
+        self.assertEqual(snap(), before)
+
+    def test_the_warnings_file_is_emptied_first(self):
+        with open(self.warnings, "wb") as fh:
+            fh.write(b"stale\n")
+        self.set_sshd_t_exit(1)
+        self.run_step()
+        self.assertEqual(self.warnings_text(), b"")
+
+    def test_an_unknown_value_is_refused_and_the_list_names_sshd(self):
+        code, out, err = self.run_step(only="ssh")
+        self.assertEqual((code, out, err.splitlines()), (1, "", [SSHD_ONLY_REFUSED]))
+        self.assertEqual(self.calls(), [])
+
+    def test_a_refused_value_touches_nothing_in_the_root(self):
+        before = self.tree(self.sroot)
+        self.run_step(only="sshdx")
+        self.assertEqual(self.tree(self.sroot), before)
+
+    def test_the_tree_holds_the_installed_files_the_kept_set_and_the_listener_title_alone(self):
+        # Under the root: the three files, the restore program, the kept set (only `absent` on a
+        # bare root) and the listener's title.
+        self.step_ok()
+        found = sorted(os.path.relpath(os.path.join(d, f), self.sroot)
+                       for d, _, files in os.walk(self.sroot) for f in files)
+        self.assertEqual(found, sorted([
+            os.path.join("etc", "ssh", SSHD_PUB),
+            os.path.join("etc", "ssh", "sshd_config.d", SSHD_CA),
+            os.path.join("etc", "ssh", "sshd_config.d", SSHD_LOGINS),
+            os.path.join("usr", "local", "sbin", "agentspace-sshd-restore"),
+            os.path.join("var", "lib", "agentspace", "sshd-previous", "absent"),
+            os.path.join("proc", SSHD_PID, "cmdline")]))
+
+
+class SshdListener(SshdBase):
+    """The running sshd (contract 2g; the architect's ruling 2): its title is read after the purge's
+    restart. `systemctl show -p MainPID --value ssh.service` gives the pid, `$R/proc/<pid>/cmdline`
+    (NULs read as spaces, trailing blanks dropped) MUST start `sshd: `, and the text between that
+    and ` [listener]` MUST be exactly `/usr/sbin/sshd -D`, or EC2 Instance Connect's own form when the
+    purge warned, which then prints its own closing line."""
+
+    def test_the_pid_is_read_after_the_unit(self):
+        # The pid is read once, after the unit's ExecStart.
+        self.step_ok()
+        calls = self.calls()
+        self.assertEqual(calls.count(CALL_SSHD_PID), 1)
+        self.assertGreater(calls.index(CALL_SSHD_PID), calls.index(CALL_SSHD_EXEC))
+
+    def test_a_listener_started_with_an_option_fails_with_the_listener_message(self):
+        # (plant ss13-no-listener-check)
+        # An option on the running sshd's command line fails with the listener's message alone.
+        self.set_title("sshd: /usr/sbin/sshd -D -o Foo=bar [listener] 0 of 10-100 startups")
+        code, out, err = self.run_step()
+        self.assertEqual((code, err.splitlines()),
+                         (1, [sshd_listener_refused("/usr/sbin/sshd -D -o Foo=bar")]))
+        self.assertNotIn(SSHD_L_G, out.splitlines())
+
+    def test_the_title_of_the_pid_systemctl_names_is_the_one_read(self):
+        # (plant ss13-no-listener-check)
+        # Another pid whose title is bad, while 4242's is good.
+        self.stub_file("mainpid", "4343\n")
+        self.set_title("sshd: /usr/sbin/sshd -D -o Foo=bar [listener] 0 of 10-100 startups", "4343")
+        code, out, err = self.run_step()
+        self.assertEqual((code, err.splitlines()),
+                         (1, [sshd_listener_refused("/usr/sbin/sshd -D -o Foo=bar")]))
+
+    def test_a_listener_that_is_exactly_dash_D_passes_with_a_different_count_of_startups(self):
+        # Only the text before ` [listener]` counts.
+        self.set_title("sshd: /usr/sbin/sshd -D [listener] 3 of 10-100 startups")
+        self.assertEqual(self.step_ok(), self.lines())
+
+    def test_a_purge_that_warned_lets_instance_connects_own_form_pass_in_both_places(self):
+        # Step f warned, so the form EC2 Instance Connect starts sshd with is the one the unit and
+        # the running sshd may show; its title has no $SSHD_OPTS.
+        self.set_purge_exit(100)
+        self.set_exec(SSHD_EXEC_EIC)
+        self.set_title("sshd: " + SSHD_ARGV_EIC.replace(" $SSHD_OPTS", "")
+                       + " [listener] 0 of 10-100 startups")
+        code, out, err = self.run_step()
+        self.assertEqual((code, err.splitlines()), (0, [sshd_purge_warning(100)]))
+        self.assertEqual(out.splitlines()[-1], SSHD_L_G_EIC)
+
+    def test_instance_connects_form_prints_its_closing_line_and_not_the_usual_one(self):
+        # The purge warned and EC2 Instance Connect's own form passed both checks: "-D alone" is not
+        # true, so the closing line says the sshd keeps its options until a later sync purges it.
+        self.set_purge_exit(100)
+        self.set_exec(SSHD_EXEC_EIC)
+        self.set_title("sshd: " + SSHD_ARGV_EIC.replace(" $SSHD_OPTS", "")
+                       + " [listener] 0 of 10-100 startups")
+        code, out, err = self.run_step()
+        want = self.lines(last=SSHD_L_G_EIC)
+        want.remove(SSHD_IC_PURGED)
+        self.assertEqual((code, out.splitlines()), (0, want))
+        self.assertNotIn(SSHD_L_G, out.splitlines())
+
+    def test_a_purge_that_warned_with_the_plain_form_running_prints_the_usual_closing_line(self):
+        # The purge warned but the unit and the running sshd are the plain form: "-D alone" holds.
+        self.set_purge_exit(100)
+        code, out, err = self.run_step()
+        want = self.lines()
+        want.remove(SSHD_IC_PURGED)
+        self.assertEqual((code, err.splitlines(), out.splitlines()),
+                         (0, [sshd_purge_warning(100)], want))
+        self.assertNotIn(SSHD_L_G_EIC, out.splitlines())
+
+    def test_a_purge_that_warned_does_not_pass_instance_connects_form_with_an_extra_option(self):
+        # (plant ss05-execstart-takes-o)
+        # Only its own form passes, not that form with an option added.
+        self.set_purge_exit(100)
+        argv = SSHD_ARGV_EIC.replace(" $SSHD_OPTS", " -o Foo=bar $SSHD_OPTS")
+        self.set_exec(sshd_exec_text(argv))
+        code, out, err = self.run_step()
+        self.assertEqual(code, 1)
+        self.assertIn(sshd_exec_refused(argv), err.splitlines())
+
+    def test_a_purge_that_warned_still_refuses_the_plain_form_with_an_option(self):
+        # (plant ss05-execstart-takes-o)
+        # A purge that warned does not loosen the plain form's check.
+        self.set_purge_exit(100)
+        argv = "/usr/sbin/sshd -D -o Foo=bar $SSHD_OPTS"
+        self.set_exec(sshd_exec_text(argv))
+        code, out, err = self.run_step()
+        self.assertEqual(code, 1)
+        self.assertIn(sshd_exec_refused(argv), err.splitlines())
+
+
+class SshdBadCheckRestore(SshdBase):
+    """A failed sshd -T -C check after the reload (contract 2e; the architect's ruling 3): after the
+    check's message, when a kept set is there, the restore program the step installed puts it back
+    with its own code (sshd -t, then `systemctl reload-or-restart ssh.service`), its lines on stderr,
+    then one line of install.sh's own, then exit 1. Only a run that wrote the kept set (`kept now`)
+    puts it back: a run that changed no sshd file (`kept earlier`) puts nothing back and says so, and
+    with no kept set nothing is put back either. An sshd -T -C that exits non-zero fails the same
+    way. A failed ExecStart or listener check restores nothing."""
+
+    def good_run_then_bad_staged_allowusers(self):
+        """A first, healthy run over older files; then the staged 51 says `AllowUsers daemon`, which
+        the stand-in's sshd -t passes, and -T -C reports `allowusers daemon`. Returns the three files
+        as the first run installed them, bytes and mode."""
+        self.put_old()
+        self.step_ok()
+        good = {n: (self.read(self.path_of(n)), stat.S_IMODE(os.stat(self.path_of(n)).st_mode))
+                for n in SSHD_NAMES}
+        staged = os.path.join(self.system, SSHD_LOGINS)
+        text = self.read(staged)
+        self.assertEqual(text.count(b"\nAllowUsers ubuntu\n"), 1)
+        with open(staged, "wb") as fh:
+            fh.write(text.replace(b"\nAllowUsers ubuntu\n", b"\nAllowUsers daemon\n"))
+        # The staged 51 now differs from the one installed, so the next run changes a file and writes
+        # the kept set (`kept now`), the only state whose failed check puts the set back.
+        self.assertNotEqual(self.read(staged), good[SSHD_LOGINS][0])
+        self.tc_with("allowusers", "allowusers daemon")
+        self.forget_calls()
+        return good
+
+    def good_run_then_same_staged_files(self):
+        """A first, healthy run over older files, which keeps them; the staged files are left as they
+        are, so the next run changes no sshd file (`kept earlier`). Returns the kept set's snapshot."""
+        self.put_old()
+        self.assertEqual(self.step_ok(), self.lines(kept="kept now"))
+        self.age_kept()
+        self.forget_calls()
+        return self.kept_snapshot()
+
+    def fresh_tree(self):
+        """Starts the sshd root and the stand-ins' state over, for a subTest of its own."""
+        for d in (os.path.join(self.sroot, "etc"), os.path.join(self.sroot, "var"),
+                  os.path.join(self.sroot, "usr")):
+            shutil.rmtree(d, ignore_errors=True)
+        for d in (self.dropins, self.state, os.path.dirname(self.restore_path)):
+            os.makedirs(d)
+        shutil.copyfile(SSHD_LOGINS_CONF, os.path.join(self.system, SSHD_LOGINS))
+        self.set_tc(SSHD_TC_HEALTHY)
+        self.forget_calls()
+
+    def root_files(self):
+        return {n: (self.read(self.path_of(n)), stat.S_IMODE(os.stat(self.path_of(n)).st_mode))
+                if os.path.exists(self.path_of(n)) else None for n in SSHD_NAMES}
+
+    def test_a_bad_allowusers_that_passes_sshd_t_is_undone_with_the_kept_set(self):
+        # (plants ss01-no-restore-on-bad-check, ss09-restore-no-reload, ss16-no-allowusers-check) The second run keeps the first run's files, then its
+        # AllowUsers check fails, and the restore puts those kept files back and reloads.
+        good = self.good_run_then_bad_staged_allowusers()
+        code, out, err = self.run_step()
+        self.assertEqual(code, 1, "exit code")
+        self.assertEqual(err.splitlines(), [sshd_reports("allowusers daemon ", SSHD_LOGINS),
+                                            SSHD_RESTORED, SSHD_PUT_BACK])
+        self.assertEqual(out, "")
+        kept = self.kept_files()
+        self.assertEqual(kept, {SSHD_PUB: good[SSHD_PUB][0], SSHD_CA: good[SSHD_CA][0],
+                                SSHD_LOGINS: good[SSHD_LOGINS][0], "absent": b""})
+        for name in SSHD_NAMES:
+            self.assertEqual(self.read(self.path_of(name)), kept[name], name)
+        self.assertEqual(self.root_files(), good)
+        self.assertEqual(self.main_calls(), [CALL_SSHD_T, CALL_SSHD_RELOAD, CALL_SSHD_TC,
+                                             CALL_SSHD_T, CALL_SSHD_RESTART])
+        self.assertEqual([c[0] for c in self.calls() if c[0] in ("apt-get", "dpkg-query")], [])
+
+    def test_each_of_the_other_three_checks_also_puts_the_kept_set_back(self):
+        # (plants ss01-no-restore-on-bad-check, ss15-kept-not-replaced)
+        # The CA check, the keepalive check and the AcceptEnv check, each in a fresh tree.
+        cases = [
+            (("permitrootlogin", "permitrootlogin yes"), sshd_reports(
+                "permitrootlogin yes trustedusercakeys /etc/ssh/agentspace_ca.pub ", SSHD_CA)),
+            (("clientaliveinterval", "clientaliveinterval 300"), sshd_reports(
+                "clientalivecountmax 5 clientaliveinterval 300 logingracetime 30 "
+                "persourcepenaltyexemptlist 127.0.0.1 ", SSHD_LOGINS)),
+            (("acceptenv", "acceptenv lang"), "install.sh: sshd does not list AcceptEnv "
+             "AGENTSPACE_NO_PROOF; another setting overrides 51-agentspace-logins.conf"),
+        ]
+        for (key, line), message in cases:
+            with self.subTest(key=key):
+                self.fresh_tree()
+                good = self.good_run_then_bad_staged_allowusers()
+                self.tc_with(key, line)
+                code, out, err = self.run_step()
+                self.assertEqual((code, err.splitlines()), (1, [message, SSHD_RESTORED, SSHD_PUT_BACK]))
+                self.assertEqual(self.root_files(), good)
+                self.assertEqual(self.calls().count(CALL_SSHD_RESTART), 1)
+
+    def test_a_failed_check_on_a_run_that_changed_no_file_puts_nothing_back(self):
+        # (plant ss17-restore-on-no-change)
+        # D1: a kept set is there, but this run changed none of the three files, so they are not the
+        # change; a check broken by something else (here a foreign AllowUsers) MUST NOT put back the
+        # older set, which could undo a CA rotation.
+        kept = self.good_run_then_same_staged_files()
+        found = self.root_files()
+        self.tc_with("allowusers", "allowusers daemon")
+        code, out, err = self.run_step()
+        self.assertEqual((code, out), (1, ""))
+        self.assertEqual(err.splitlines(), [sshd_reports("allowusers daemon ", SSHD_LOGINS), SSHD_NO_CHANGE])
+        self.assertEqual(self.main_calls(), [CALL_SSHD_T, CALL_SSHD_RELOAD, CALL_SSHD_TC])
+        self.assertEqual(self.calls().count(CALL_SSHD_T), 1)
+        self.assertNotIn(CALL_SSHD_RESTART, self.calls())
+        self.assertEqual(self.root_files(), found)
+        self.assertEqual(self.kept_snapshot(), kept)
+
+    def test_a_failed_check_after_a_ca_rotation_leaves_the_rotated_key_and_the_kept_set(self):
+        # (plant ss17-restore-on-no-change)
+        # The architect's ruling on D1, its scenario exactly: a first run installs CA key A; a
+        # second run rotates it to key B, which keeps the set holding A; a third run changes no file
+        # and its check fails (a foreign AllowUsers). Set A MUST NOT be put back: key B stays in
+        # place, and the kept set and the three files are unchanged.
+        self.put_old()
+        self.step_ok()
+        key_a = self.read(self.path_of(SSHD_PUB))
+        keys = os.path.join(self.root, "keys-b")
+        os.mkdir(keys)
+        subprocess.run(["ssh-keygen", "-q", "-t", "ed25519", "-N", "", "-f",
+                        os.path.join(keys, "throwaway")], check=True, stdin=subprocess.DEVNULL,
+                       env={"PATH": "/usr/bin:/bin", "HOME": self.home})
+        shutil.copyfile(os.path.join(keys, "throwaway.pub"), self.staged_pub)
+        key_b = self.staged(SSHD_PUB)
+        self.assertNotEqual(key_a, key_b)
+        self.step_ok()
+        self.assertEqual(self.read(self.path_of(SSHD_PUB)), key_b)
+        self.assertEqual(self.kept_files()[SSHD_PUB], key_a, "the rotation keeps set A")
+        self.age_kept()
+        kept = self.kept_snapshot()
+        found = self.root_files()
+        self.tc_with("allowusers", "allowusers daemon")
+        self.forget_calls()
+        code, out, err = self.run_step()
+        self.assertEqual((code, out), (1, ""))
+        self.assertEqual(err.splitlines(), [sshd_reports("allowusers daemon ", SSHD_LOGINS), SSHD_NO_CHANGE])
+        self.assertEqual(self.main_calls(), [CALL_SSHD_T, CALL_SSHD_RELOAD, CALL_SSHD_TC])
+        self.assertNotIn(CALL_SSHD_RESTART, self.calls())
+        self.assertEqual(self.read(self.path_of(SSHD_PUB)), key_b, "the rotated key stays")
+        self.assertEqual(self.root_files(), found)
+        self.assertEqual(self.kept_snapshot(), kept)
+
+    def test_a_failing_sshd_T_C_on_a_run_that_changed_files_puts_the_kept_set_back(self):
+        # (plant ss18-tc-exit-silent)
+        # D2: sshd -T -C exits 3; set -e alone would end the step silently after the reload. It
+        # fails with its exit status, and this run wrote the kept set, so the restore puts it back.
+        good = self.good_run_then_bad_staged_allowusers()
+        self.set_tc(SSHD_TC_HEALTHY)
+        self.set_sshd_tc_exit(3)
+        code, out, err = self.run_step()
+        self.assertEqual((code, out), (1, ""))
+        self.assertEqual(err.splitlines(), [sshd_tc_exited(3), SSHD_RESTORED, SSHD_PUT_BACK])
+        self.assertEqual(self.root_files(), good)
+        self.assertEqual(self.main_calls(), [CALL_SSHD_T, CALL_SSHD_RELOAD, CALL_SSHD_TC,
+                                             CALL_SSHD_T, CALL_SSHD_RESTART])
+        self.assertEqual([c[0] for c in self.calls() if c[0] in ("apt-get", "dpkg-query")], [])
+
+    def test_a_failing_sshd_T_C_on_a_run_that_changed_no_file_puts_nothing_back(self):
+        # (plants ss18-tc-exit-silent, ss17-restore-on-no-change)
+        # D2 with D1: the same exit after a run that changed no sshd file says so and restores nothing.
+        kept = self.good_run_then_same_staged_files()
+        found = self.root_files()
+        self.set_sshd_tc_exit(3)
+        code, out, err = self.run_step()
+        self.assertEqual((code, out), (1, ""))
+        self.assertEqual(err.splitlines(), [sshd_tc_exited(3), SSHD_NO_CHANGE])
+        self.assertEqual(self.main_calls(), [CALL_SSHD_T, CALL_SSHD_RELOAD, CALL_SSHD_TC])
+        self.assertNotIn(CALL_SSHD_RESTART, self.calls())
+        self.assertEqual(self.root_files(), found)
+        self.assertEqual(self.kept_snapshot(), kept)
+
+    def test_a_failing_sshd_T_C_with_no_kept_set_says_nothing_is_kept(self):
+        # (plant ss18-tc-exit-silent)
+        self.put_installed()
+        self.set_sshd_tc_exit(3)
+        code, out, err = self.run_step()
+        self.assertEqual((code, out, err.splitlines()), (1, "", [sshd_tc_exited(3), SSHD_NOTHING_KEPT]))
+        self.assertNotIn(CALL_SSHD_RESTART, self.calls())
+        self.assertFalse(os.path.exists(self.kept))
+
+    def test_no_kept_set_puts_nothing_back_and_says_so(self):
+        # (plant ss10-kept-on-no-change)
+        # The root already has the staged files and no kept set, so this run keeps nothing, and the
+        # failed check finds nothing to put back: no restore, no reload-or-restart.
+        self.put_installed()
+        self.tc_with("allowusers", "allowusers daemon")
+        code, out, err = self.run_step()
+        self.assertEqual((code, out, err.splitlines()),
+                         (1, "", [sshd_reports("allowusers daemon ", SSHD_LOGINS), SSHD_NOTHING_KEPT]))
+        self.assertEqual(self.main_calls(), [CALL_SSHD_T, CALL_SSHD_RELOAD, CALL_SSHD_TC])
+        self.assertNotIn(CALL_SSHD_RESTART, self.calls())
+        self.assertFalse(os.path.exists(self.kept))
+        for name in SSHD_NAMES:
+            self.assertEqual(self.read(self.path_of(name)), self.staged(name), name)
+
+    def test_a_kept_folder_with_no_absent_file_is_no_kept_set(self):
+        # Contract 2e: a kept set is the folder with its `absent` file. The root holds the staged
+        # files, so this run keeps nothing, and the folder there holds a file but no `absent`.
+        self.put_installed()
+        self.put_kept({SSHD_LOGINS: b"older logins\n"})
+        os.remove(os.path.join(self.kept, "absent"))
+        self.tc_with("allowusers", "allowusers daemon")
+        code, out, err = self.run_step()
+        self.assertEqual((code, err.splitlines()),
+                         (1, [sshd_reports("allowusers daemon ", SSHD_LOGINS), SSHD_NOTHING_KEPT]))
+        self.assertNotIn(CALL_SSHD_RESTART, self.calls())
+        self.assertEqual(self.read(self.path_of(SSHD_LOGINS)), self.staged(SSHD_LOGINS))
+
+    def test_a_restore_that_fails_says_so_with_its_status_and_exits_1(self):
+        # (plants ss01-no-restore-on-bad-check, ss08-restore-reload-bad-t)
+        # The restore's own sshd -t, the second -t call of the run, refuses the kept files: the
+        # restore puts the new files back and exits 1, and install.sh names that status.
+        self.good_run_then_bad_staged_allowusers()
+        self.set_sshd_t_exit(1, call=2)
+        code, out, err = self.run_step()
+        self.assertEqual((code, out), (1, ""))
+        self.assertEqual(err.splitlines(), [sshd_reports("allowusers daemon ", SSHD_LOGINS),
+                                            SSHD_RESTORE_T_REJECTED, sshd_restore_exited(1)])
+        self.assertEqual(self.main_calls(), [CALL_SSHD_T, CALL_SSHD_RELOAD, CALL_SSHD_TC, CALL_SSHD_T])
+        self.assertNotIn(CALL_SSHD_RESTART, self.calls())
+        self.assertEqual(self.read(self.path_of(SSHD_LOGINS)), self.staged(SSHD_LOGINS))
+
+    def test_a_failed_execstart_check_restores_nothing_and_leaves_the_new_files(self):
+        # (plants ss05-execstart-takes-o, ss14-execstart-fail-restores)
+        # Ruling 2: the files are not at fault, so no restore runs, though a kept set is there.
+        self.put_old()
+        argv = "/usr/sbin/sshd -D -o Foo=bar $SSHD_OPTS"
+        self.set_exec(sshd_exec_text(argv))
+        code, out, err = self.run_step()
+        self.assertEqual((code, err.splitlines()), (1, [sshd_exec_refused(argv)]))
+        self.assertTrue(os.path.isfile(os.path.join(self.kept, "absent")))
+        self.assertNotIn(CALL_SSHD_RESTART, self.calls())
+        self.assertEqual(self.calls().count(CALL_SSHD_T), 1)
+        for name in SSHD_NAMES:
+            self.assertEqual(self.read(self.path_of(name)), self.staged(name), name)
+
+    def test_a_failed_listener_check_restores_nothing_and_leaves_the_new_files(self):
+        # (plant ss13-no-listener-check)
+        # Ruling 2, for the running sshd's title.
+        self.put_old()
+        self.set_title("sshd: /usr/sbin/sshd -D -o Foo=bar [listener] 0 of 10-100 startups")
+        code, out, err = self.run_step()
+        self.assertEqual((code, err.splitlines()),
+                         (1, [sshd_listener_refused("/usr/sbin/sshd -D -o Foo=bar")]))
+        self.assertNotIn(CALL_SSHD_RESTART, self.calls())
+        self.assertEqual(self.calls().count(CALL_SSHD_T), 1)
+        for name in SSHD_NAMES:
+            self.assertEqual(self.read(self.path_of(name)), self.staged(name), name)
 
 
 if __name__ == "__main__":

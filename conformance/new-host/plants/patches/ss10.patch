@@ -1,0 +1,12 @@
+diff --git a/box/system/install.sh b/box/system/install.sh
+--- a/box/system/install.sh
++++ b/box/system/install.sh
+@@ -831,7 +831,7 @@
+     name=$(basename "$f")
+     if [ ! -e "$backup/$name" ] || ! cmp -s "$backup/$name" "$f"; then changed=yes; fi
+   done
+-  if [ "$changed" = yes ]; then
++  if true; then
+     sshd_keep
+     kept_state="kept now"
+   elif [ -f "$sshd_kept/absent" ]; then

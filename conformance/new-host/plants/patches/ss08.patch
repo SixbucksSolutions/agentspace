@@ -1,0 +1,12 @@
+diff --git a/box/system/agentspace-sshd-restore b/box/system/agentspace-sshd-restore
+--- a/box/system/agentspace-sshd-restore
++++ b/box/system/agentspace-sshd-restore
+@@ -80,7 +80,7 @@
+   echo "agentspace-sshd-restore: the kept sshd files could not be put in place; put back the files that were there and did not reload ssh.service" >&2
+   exit 1
+ fi
+-if ! sshd -t; then
++if ! { sshd -t || true; }; then
+   put_back
+   echo "agentspace-sshd-restore: sshd -t rejected the kept sshd files; put back the files that were there and did not reload ssh.service" >&2
+   exit 1

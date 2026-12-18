@@ -1,0 +1,12 @@
+diff --git a/box/system/install.sh b/box/system/install.sh
+--- a/box/system/install.sh
++++ b/box/system/install.sh
+@@ -874,7 +874,7 @@
+       echo "Installed: EC2 Instance Connect is not on this host (already gone)"
+       ;;
+     *)
+-      DEBIAN_FRONTEND=noninteractive apt-get purge -y -q -o DPkg::Lock::Timeout=300 \
++      true \
+         ec2-instance-connect </dev/null >/dev/null 2>&1 || rc=$?
+       if [ "$rc" -eq 0 ]; then
+         echo "Installed: EC2 Instance Connect removed (purged)"

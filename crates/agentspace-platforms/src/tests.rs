@@ -111,11 +111,12 @@ fn no_embedded_file_is_a_cache_a_tool_left() {
 }
 
 #[test]
-fn the_list_holds_the_twenty_files_of_box_system_at_v1_05() {
-    // D138's 17 files, and the 3 that E1.05-T01-S02 adds (D153 F11, F12; D156 T9): agentspace-touch,
-    // agentspace-alive.service and sshrc.
+fn the_list_holds_the_twenty_one_files_of_box_system_at_v1_10() {
+    // D138's 17 files, the 3 that E1.05-T01-S02 adds (D153 F11, F12; D156 T9): agentspace-touch,
+    // agentspace-alive.service and sshrc, and the 1 that E1.10-T01-S02 adds (D181 H7):
+    // agentspace-sshd-restore.
     let names: Vec<String> = listed_files().into_iter().map(|(name, _)| name).collect();
-    assert_eq!(names.len(), 20);
+    assert_eq!(names.len(), 21);
     for name in [
         "install.sh",
         "idle.conf",
@@ -124,6 +125,7 @@ fn the_list_holds_the_twenty_files_of_box_system_at_v1_05() {
         "agentspace-touch",
         "agentspace-alive.service",
         "sshrc",
+        "agentspace-sshd-restore",
     ] {
         assert!(names.iter().any(|n| n == name), "{name} MUST be listed");
     }

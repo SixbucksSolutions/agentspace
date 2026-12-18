@@ -116,7 +116,9 @@ then each runs by its full path, `%USERPROFILE%\.agentspace\bin\agentspace-opera
     after 30 seconds rather than 120 (D7, E3.01 finding); and `ClientAliveInterval 15` with
     `ClientAliveCountMax 5`, so a logged-in session whose client has gone, which the Session
     Manager tunnel never reports, is dropped with its forwards about 90 seconds after it goes quiet
-    (D12, 0.02.T1.1 finding). It shares the CA drop-in's `sshd -t` gate and rollback.
+    (D12, 0.02.T1.1 finding); and `AllowUsers ubuntu`, so only `ubuntu` logs in, and a
+    certificate naming any other user is refused (D181 H3). It shares the CA drop-in's `sshd -t`
+    gate and rollback.
   - The Amazon CloudWatch agent, at its pinned version with each package's SHA-256 checked before
     it installs, and its config from `box/system/cloudwatch-agent.json`, enabled so it survives a
     stop and start ([Memory in the console](#memory-in-the-console)). A host that already runs

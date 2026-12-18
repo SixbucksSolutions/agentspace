@@ -1,0 +1,12 @@
+diff --git a/box/system/install.sh b/box/system/install.sh
+--- a/box/system/install.sh
++++ b/box/system/install.sh
+@@ -914,7 +914,7 @@
+     listener=${listener%% \[listener\]*}
+     parsed=yes
+   fi
+-  if [ "$parsed" = no ] || { [ "$listener" != "$sshd_listener" ] \
++  if false && { [ "$listener" != "$sshd_listener" ] \
+     && { [ "$eic_warned" = no ] || [ "$listener" != "$sshd_listener $eic_opts" ]; }; }; then
+     echo "install.sh: the running sshd was started as '$listener', not '$sshd_listener'; an option there is one sshd -T cannot see" >&2
+     exit 1

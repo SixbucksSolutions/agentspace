@@ -1,0 +1,12 @@
+diff --git a/box/system/install.sh b/box/system/install.sh
+--- a/box/system/install.sh
++++ b/box/system/install.sh
+@@ -870,7 +870,7 @@
+   # restarts ssh.service, since its ExecStart drop-in goes with it.
+   eic=$(dpkg-query -W -f '${Status}\n' ec2-instance-connect 2>/dev/null) || eic=""
+   case $eic in
+-    "" | *not-installed)
++    no-such-status)
+       echo "Installed: EC2 Instance Connect is not on this host (already gone)"
+       ;;
+     *)

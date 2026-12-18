@@ -6761,8 +6761,8 @@ and runs its `install.sh` as root from that folder. The install:
 - **Empties its warnings file first, before any step and before the CA check**:
   `/var/lib/agentspace/install-warnings`, made empty, mode 0644, owned by root, its folder made
   when missing (D138 S1, "Ruled a third time for #0350"). **Each `install.sh: warning: ` line it
-  prints on stderr, the CloudWatch agent's and the swap step's, MUST also be appended to that
-  file**, byte for byte as printed, with one line feed, in the order printed, so the file holds
+  prints on stderr, the CloudWatch agent's, the swap step's and the Instance Connect purge's, MUST
+  also be appended to that file**, byte for byte as printed, with one line feed, in the order printed, so the file holds
   this run's warnings alone. **A failure to empty the file or to append to it MUST NOT print
   anything or change the install's exit status**: the warning still reaches stderr. A provisioning
   run's `resync` copies the file back and logs its warnings ([provision](#provision), step 7); no
@@ -6839,30 +6839,139 @@ and runs its `install.sh` as root from that folder. The install:
     it started with.
   - It prints `Installed: /etc/environment's PATH holds the ubuntu user's tool folders (added)`,
     or `(already there)` in place of `(added)` when it changed nothing.
+- **Installs the sshd restore program first**, `install -D -m 0755
+  <staging>/agentspace-sshd-restore /usr/local/sbin/agentspace-sshd-restore`, before any sshd file
+  changes, so the way back in is on the host before the change that may need it (D181 H7; [When
+  sshd refuses every login](#when-sshd-refuses-every-login)). The step's failures from here to its
+  last check are fatal, as before: the install exits 1, apart from the Instance Connect purge's,
+  which is a warning (below).
 - **Installs the CA's public key and both sshd drop-ins as one transaction.** It saves what was
-  there, installs the three files, and runs sshd's config test. If the test fails, it puts back
-  every file it changed, does not reload sshd, prints `install.sh: sshd -t rejected the new SSH
-  config; put the old files back and did not reload ssh.service`, and exits 1. Otherwise it reloads
-  sshd, which applies to new connections only. The CA key file is replaced, never appended to, so
-  a new CA drops the old one (D7, D17).
-- **Checks that sshd's effective settings are the drop-ins' values**, and exits 1 with
-  `install.sh: sshd reports '<settings>'; another setting overrides <drop-in>` if not:
+  there (`cp -p`, a file that is missing remembered as missing), installs the three files, mode
+  0644, and runs sshd's config test, `sshd -t`. If the test fails, it puts back every file it
+  changed (a missing one removed), does not reload sshd, leaves the kept set below as it was, prints
+  `install.sh: sshd -t rejected the new SSH config; put the old files back and did not reload
+  ssh.service`, and exits 1. The CA key file is replaced, never appended to, so a new CA drops the
+  old one (D7, D17).
+- **Keeps the files it replaced, once `sshd -t` has passed** (D181 H7). **Only a run that changed
+  at least one of the three files** (a saved file that differs byte for byte from the one
+  installed, or one that was missing) **writes the kept set**, `/var/lib/agentspace/sshd-previous/`,
+  mode 0700: the saved files, byte for byte with their modes, and a file `absent` naming, one a
+  line, each of the three that was missing (`agentspace_ca.pub`, `50-agentspace-ca.conf`,
+  `51-agentspace-logins.conf`); `absent` exists even when empty. It is written whole beside it as
+  `sshd-previous.new`; then the old folder is renamed aside to `sshd-previous.old`, the new one is
+  renamed into place, and `sshd-previous.old` is removed, so it never holds a mix of two runs, and a
+  crash between the two renames leaves no half-written set. A `sshd-previous.old` left by such a
+  crash MUST be removed before the rename, and is never a kept set, since the restore reads
+  `sshd-previous` alone. **A run that changed none of the three MUST leave the kept set as it is**, so a
+  second `sync` of a bad set never overwrites the good set the first one kept. Then it reloads sshd,
+  which applies to new connections only.
+- **Checks that sshd's effective settings are the drop-ins' values**, every check through
+  `sshd -T -C user=ubuntu,host=localhost,addr=127.0.0.1`, the settings for a login as `ubuntu`
+  from `127.0.0.1`, so that a `Match` block is seen too, never a plain `sshd -T` (D181 H5). It exits
+  1 with `install.sh: sshd reports '<settings>'; another setting overrides <drop-in>` if not:
   `permitrootlogin no` and `trustedusercakeys /etc/ssh/agentspace_ca.pub`; and
   `clientalivecountmax 5`, `clientaliveinterval 15`, `logingracetime 30` and
-  `persourcepenaltyexemptlist 127.0.0.1`. A failure here comes after the reload, so the new files
-  stay in place.
-- **Checks that sshd accepts `AGENTSPACE_NO_PROOF` from a client** (D156 T11): `sshd -T` MUST list
-  `acceptenv agentspace_no_proof`, since `AcceptEnv` accumulates across the drop-ins and another
-  setting cannot remove it, and the install exits 1 with `install.sh: sshd does not list AcceptEnv
-  AGENTSPACE_NO_PROOF; another setting overrides 51-agentspace-logins.conf` if not.
-- **Prints four closing lines:**
+  `persourcepenaltyexemptlist 127.0.0.1`. An `sshd -T -C` that exits non-zero MUST fail the same
+  way, with `install.sh: sshd -T -C exited <n>; sshd's effective settings could not be read`, `<n>`
+  its exit status, never a silent exit. A failure here, and of the two checks below, comes after the
+  reload, which has already applied the new files, so it puts back the kept set before its exit 1
+  when this run wrote it (below).
+- **Checks that sshd accepts `AGENTSPACE_NO_PROOF` from a client** (D156 T11): `sshd -T -C` MUST
+  list `acceptenv agentspace_no_proof`, since `AcceptEnv` accumulates across the drop-ins and
+  another setting cannot remove it, and the install exits 1 with `install.sh: sshd does not list
+  AcceptEnv AGENTSPACE_NO_PROOF; another setting overrides 51-agentspace-logins.conf` if not.
+- **Checks that only `ubuntu` may log in** (D181 H3): `sshd -T -C` lists one `allowusers` line for
+  each user allowed, since `AllowUsers` adds up across the files sshd reads and a `Match` block
+  replaces it, and its `allowusers` lines MUST be exactly one, `allowusers ubuntu`. Otherwise the
+  install exits 1 with
+  `install.sh: sshd reports '<the allowusers lines>'; another setting overrides 51-agentspace-logins.conf`,
+  the lines sorted and each followed by one space, as for the checks above, and empty when there is
+  none.
+- **A failed check of these four, or a failed `sshd -T -C`, MUST put back the kept set before its
+  exit 1 when this run wrote the kept set** (`kept now`; D181 H7; the architect's ruling 3,
+  2026-12-17), since `sshd -t` passed and the reload has applied files that a check says are wrong,
+  such as an `AllowUsers` that refuses every login. **A run that changed none of the three files
+  (`kept earlier`) MUST NOT put anything back**: its files are not the change, and a check broken
+  by something else, such as another drop-in or a `Match` block, would otherwise put back an older
+  set and could undo a CA rotation (D17), refusing every certificate. After the check's message,
+  when this run wrote the kept set, it runs the restore
+  program it installed, `/usr/local/sbin/agentspace-sshd-restore` ([When sshd refuses every
+  login](#when-sshd-refuses-every-login)), whose own code puts the kept files back, runs `sshd -t` and
+  then `systemctl reload-or-restart ssh.service`, and whose lines go to stderr, its `Restored:` line
+  included. It then prints one line of its own on stderr and exits 1:
+  - `install.sh: put back the sshd files kept in /var/lib/agentspace/sshd-previous and reloaded ssh.service`,
+    when the restore exited 0;
+  - `install.sh: agentspace-sshd-restore exited <n>; its own line above says which sshd files are in place`, when it
+    exited `<n>`, not 0;
+  - `install.sh: this run changed no sshd file, so nothing was put back`, when a kept set is there
+    and this run left it as it was; no restore runs;
+  - `install.sh: no sshd files are kept, so nothing was put back`, when there is no kept set; no
+    restore runs.
+
+  The purge and the running sshd's check do not run after such a failure.
+- **Prints six closing lines**, `<state>` being `kept now` when this run wrote the kept set,
+  `kept earlier` when one was there and this run left it, and `none kept yet` when there is none:
 
   ```
   Installed: SSH trusts the agentspace CA (<fp>), root login closed
   Installed: 127.0.0.1 exempt from sshd penalties, login grace time 30 seconds
   Installed: a session whose client has gone is dropped about 90 seconds after it goes quiet (probe every 15 seconds, 5 unanswered)
   Installed: sshd accepts AGENTSPACE_NO_PROOF from a client, which keeps a session from stamping the proof of life
+  Installed: only ubuntu may log in over SSH (AllowUsers ubuntu)
+  Installed: agentspace-sshd-restore, with the sshd files from before the last change kept in /var/lib/agentspace/sshd-previous (<state>)
   ```
+
+- **Removes EC2 Instance Connect, once the sshd checks have passed** (D181 H4), since it is a second
+  way in that agentspace does not use. It reads
+  `dpkg-query -W -f '${Status}\n' ec2-instance-connect`, its stderr silenced and its failure read as
+  empty. **Empty, or a status ending in `not-installed`**: it prints
+  `Installed: EC2 Instance Connect is not on this host (already gone)` and runs nothing else.
+  **Otherwise** it runs exactly
+  `DEBIAN_FRONTEND=noninteractive apt-get purge -y -q -o DPkg::Lock::Timeout=300 ec2-instance-connect`,
+  its stdin from `/dev/null`, its stdout and stderr silenced, and with no time limit around it, as
+  for the CloudWatch agent's `apt-get`. The package's own removal script restarts `ssh.service`,
+  since the `ExecStart` drop-in it ships goes with it. Exit 0 prints
+  `Installed: EC2 Instance Connect removed (purged)`. **A purge that fails MUST NOT fail the
+  install**: it prints one warning on stderr, and appends it to the warnings file,
+  `install.sh: warning: EC2 Instance Connect was not removed: apt-get exited <n> purging ec2-instance-connect; it is a second way in until the next sync tries again`,
+  and the exit status is unchanged.
+- **Checks the sshd that runs, not only its files** (D181 H5), after the purge, since an option on
+  sshd's command line is one `sshd -T` cannot see:
+  - `systemctl show -p ExecStart --value ssh.service` MUST hold exactly one `{ ... }` entry, whose
+    `argv[]=` field (the text after `argv[]=` up to the next ` ; `) MUST be exactly
+    `/usr/sbin/sshd -D $SSHD_OPTS`. Otherwise the install exits 1 with
+    `install.sh: ssh.service starts sshd as '<argv>', not '/usr/sbin/sshd -D $SSHD_OPTS'; an option there is one sshd -T cannot see`,
+    `<argv>` that field, or the whole value when it holds no entry or more than one.
+  - The running listener: `systemctl show -p MainPID --value ssh.service`, then
+    `/proc/<pid>/cmdline`, its NULs read as spaces and its trailing blanks dropped. It MUST start
+    `sshd: `, and the text between that and ` [listener]` MUST be exactly `/usr/sbin/sshd -D`.
+    Otherwise the install exits 1 with
+    `install.sh: the running sshd was started as '<text>', not '/usr/sbin/sshd -D'; an option there is one sshd -T cannot see`,
+    `<text>` that text, or the whole command line when it is not of that form, and empty when there
+    is none.
+  - **When this run's purge failed**, EC2 Instance Connect's own form also passes both checks: the
+    `argv[]=` field
+    `/usr/sbin/sshd -D -o AuthorizedKeysCommand /usr/share/ec2-instance-connect/eic_run_authorized_keys %u %f -o AuthorizedKeysCommandUser ec2-instance-connect $SSHD_OPTS`,
+    and the listener's text the same with ` $SSHD_OPTS` gone, so a purge that failed stays a warning.
+  - **A failure of either check MUST NOT put back the kept set**: the files are not at fault.
+  - It then prints
+    `Installed: ssh.service starts sshd with -D alone, and so does the running sshd`, or, when EC2
+    Instance Connect's own form passed either check because this run's purge failed,
+    `Installed: ssh.service starts sshd with EC2 Instance Connect's options until its purge succeeds at a later sync`
+    in its place.
+- **Names every program it starts bare**, found on root's `PATH`: `sshd`, `systemctl`,
+  `dpkg-query`, `apt-get` and `ssh-keygen`, and the coreutils and diffutils it uses on files,
+  `install`, `cp`, `cmp`, `rm`, `mv` and `mkdir`, so `box/tests` can put a stand-in for any of them
+  first on `PATH`.
+- **Its seam is for `box/tests` alone (D63)**: `AGENTSPACE_INSTALL_ONLY=sshd` runs this step
+  alone, from the restore program's install to the running sshd's check, its lines and its warning
+  included, and exits with its status, after emptying the warnings file as every run does; nothing
+  before or after it runs, the CA check included. It reads the three staged files and
+  `agentspace-sshd-restore` from the folder `install.sh` is in. `AGENTSPACE_SSHD_ROOT` names a
+  folder the step puts before each of its paths: the three sshd files, the kept set, the restore
+  program and `/proc/<pid>/cmdline`. The checks and the messages name the real paths. Unset or
+  empty, the paths are the host's own. No unit, script or file that `sync` installs or runs sets
+  either, and `install.sh`'s header comment names both.
 
 - **Then sets up the Amazon CloudWatch agent, the pinned version with its config** (D120, D121;
   [Which CloudWatch agent a host gets](#which-cloudwatch-agent-a-host-gets)), after the SSH
@@ -7196,12 +7305,14 @@ and runs its `install.sh` as root from that folder. The install:
 
 **The `Installed:` lines and the `Patch run:` line go to the host's stdout, and so to `sync`'s
 stdout; the `install.sh:` lines go to stderr.** Exit 0 means everything above took effect, the
-patch run's start queued when it was due, and `sync` fails on any other exit, **with two
-exceptions: the CloudWatch agent's step and the swap step, whose failures are their
-`install.sh: warning:` lines and leave the exit 0** (P4; D121; D127). **Those two warnings are the
-only `install.sh:` lines that do not mean exit 1.** The install's lines are as E0.08-T01-S05 builds
-`box/system/install.sh`, the agent's step as E1.0-T00-S03 (#0287) adds it, and the swap step as
-E1.0-T01-S03 (#0302) adds it.
+patch run's start queued when it was due, and `sync` fails on any other exit, **with these
+exceptions: the CloudWatch agent's step, the swap step and the Instance Connect purge, whose
+failures are their `install.sh: warning:` lines and leave the exit 0** (P4; D121; D127; D181 H4),
+and the proof of life's step, whose warning does the same. **Those warnings are the only
+`install.sh:` lines that do not mean exit 1.** The install's lines are as E0.08-T01-S05 builds
+`box/system/install.sh`, the agent's step as E1.0-T00-S03 (#0287) adds it, the swap step as
+E1.0-T01-S03 (#0302) adds it, and the sshd step's restore program, kept set, `AllowUsers` check,
+purge and running sshd's check as E1.10-T01-S02 (#0488) adds them.
 
 <a id="the-boxs-files"></a>
 
@@ -7225,7 +7336,9 @@ E1.0-T01-S03 (#0302) adds it.
 | `/usr/local/bin/agentspace-sample`, `/usr/local/bin/agentspace-footprint` | `sync` | Measure a turn (D33) |
 | `/etc/ssh/agentspace_ca.pub` | `sync` | The CA sshd trusts for user certificates |
 | `/etc/ssh/sshd_config.d/50-agentspace-ca.conf` | `sync` | Trusts the CA, and closes root login (D7) |
-| `/etc/ssh/sshd_config.d/51-agentspace-logins.conf` | `sync` | Exempts 127.0.0.1 from login penalties, a 30-second login grace time, a dead client dropped after about 90 seconds (D7, D12), and `AcceptEnv AGENTSPACE_NO_PROOF` (D156 T11) |
+| `/etc/ssh/sshd_config.d/51-agentspace-logins.conf` | `sync` | Exempts 127.0.0.1 from login penalties, a 30-second login grace time, a dead client dropped after about 90 seconds (D7, D12), `AcceptEnv AGENTSPACE_NO_PROOF` (D156 T11), and `AllowUsers ubuntu`, so only `ubuntu` logs in (D181 H3) |
+| `/usr/local/sbin/agentspace-sshd-restore` (mode 0755) | `sync`, before any sshd file changes | Puts the kept sshd files back, checks them with `sshd -t` and reloads `ssh.service`; run as root through Run Command when sshd refuses every login (D181 H7; [When sshd refuses every login](#when-sshd-refuses-every-login)) |
+| `/var/lib/agentspace/sshd-previous/` (root's, mode 0700) | `sync`, only when it changed one of the three sshd files and `sshd -t` passed | The kept set: the CA key and drop-ins as they were before the last install that changed them, and `absent`, naming each that was missing; read by `agentspace-sshd-restore` alone, and never written by it ([What sync installs](#what-sync-installs)) |
 | `/etc/environment`, its `PATH` lines | `sync` | Puts the login user's tool folders on every ssh session's `PATH` (#0166); the file's other lines are left as they are ([What sync installs](#what-sync-installs)) |
 | `/opt/aws/amazon-cloudwatch-agent/` (the agent, its ctl, `bin/CWAGENT_VERSION` and its config under `etc/`), `/usr/bin/amazon-cloudwatch-agent-ctl` (a link to the ctl) | `sync`, through `apt-get`, from the pinned .deb | The Amazon CloudWatch agent, about 250 MB installed (D120, D121; [Which CloudWatch agent a host gets](#which-cloudwatch-agent-a-host-gets)). Its config under `etc/` is the ctl's translation of the record's file, and MUST NOT be edited on the host |
 | `/etc/systemd/system/amazon-cloudwatch-agent.service` (enabled, started) | The package; enabled and started by the ctl's `fetch-config -s` at `sync` | Runs the agent, which sends memory, swap and the root filesystem's use to `CWAgent` every 60 seconds |
@@ -7286,6 +7399,95 @@ starts at 20 GiB, its provisioning run's first `sync` prints the step's warning 
 bootstrap's reason and makes nothing, and the run's `resync` after the bootstrap makes the file.
 A host made at 8 GiB before D132 usually had no room until it was grown, and each `sync` until
 then prints the step's warning ([What sync installs](#what-sync-installs)).
+
+### When sshd refuses every login
+
+**A Linux host whose sshd refuses every login is reached through Run Command, which needs no sshd,
+and `agentspace-sshd-restore` puts back the sshd files from before the last install that changed
+them** (D181 H7). RFC 2119 keywords; the capitals are load-bearing.
+
+**What locks every login out:** a set of sshd files that `sshd -t` accepts and that still refuses
+everyone, so the install's transaction ([What sync installs](#what-sync-installs)) cannot catch it.
+- **A wrong `AllowUsers`** in `51-agentspace-logins.conf`, or a drop-in that adds to it or
+  replaces it in a `Match` block: every login is refused, Terry's own key included (H3, H6).
+- **A bad CA file**, `agentspace_ca.pub` holding a key that is not the CA's: every certificate is
+  refused, and so every lease's and the operator's login.
+- **Any other drop-in that passed `sshd -t`** and refuses logins. For the settings the install's
+  checks after the reload read (the CA, the keepalives, `AcceptEnv` and `AllowUsers`), a failed
+  check runs this program itself before its exit 1, when that `sync` changed the files and so wrote
+  the kept set ([What sync installs](#what-sync-installs)), so `sync` fails with the kept files back
+  in place. A setting no check reads, or a failed check on a `sync` that changed no sshd file or
+  found no kept set, leaves the files applied, and the next connection is refused.
+
+**Run Command runs as root, needs no sshd, and reaches the host through its SSM agent.** The
+document is `AWS-RunShellScript`, as for `up`'s patch check and the guard's horizon ([Calls by
+command](#calls-by-command)). **The keeper runs it on the laptop, on Terry's word, for a host he
+names**; a person MAY run it the same way. The keeper MUST NOT run it on its own reading of a
+failed login, and MUST NOT run it for any other host.
+
+1. **Reads the host's instance ID** with `agentspace-operator status -Host <project>`, adding
+   `-Platform <os/arch>` for a host off `linux/arm64`, whose first report line is
+   `Instance  <id>` on stderr ([status](#status)). Its `State` MUST read `running` and its `SSM`
+   `online`: Run Command reaches no other host. A stopped host is started first with
+   `agentspace-operator up -Host <project>` ([up](#up)), whose start and patch wait go through
+   Run Command and need no sshd; its token push over SSH then fails, which fails nothing, and
+   `status` is read again. A real instance ID MUST NOT be written in a card, a doc or a commit.
+2. **Sends the restore**, exactly as below, `<instance-id>` the ID step 1 read. It prints the
+   command's ID:
+
+   ```
+   aws ssm send-command --region us-east-2 --instance-ids <instance-id> --document-name AWS-RunShellScript --comment "agentspace: sshd restore" --parameters commands=/usr/local/sbin/agentspace-sshd-restore --query Command.CommandId --output text
+   ```
+
+   **The shorthand `commands=` is safe here**, since the command holds no comma, bracket, quote or
+   equals sign for the shorthand syntax to read. The rule that every Run Command MUST be sent as a
+   JSON value of `--parameters` ([The platform seam](#the-platform-seam)) is a Windows host's, and
+   this program runs on a Linux host alone.
+3. **Reads the result**, `<command-id>` the ID step 2 printed, until its status is neither
+   `Pending`, `InProgress` nor `Delayed`. An invocation is often not readable for a moment after
+   the send, so an `InvocationDoesNotExist` answer is read again a few seconds later:
+
+   ```
+   aws ssm get-command-invocation --region us-east-2 --command-id <command-id> --instance-id <instance-id> --query "[Status,StandardOutputContent,StandardErrorContent]"
+   ```
+
+   An expired AWS sign-in fails either call; it is renewed with `aws login --remote`, its link
+   opened in a fresh Incognito window with every other Incognito window closed first ([README,
+   Rules](../README.md#rules)), and the step is run again.
+4. **Checks with one ssh**: once the restore succeeded, a person, or the keeper, makes one
+   connection to the host, `ssh <host alias> true` under a live lease of the project, `<host
+   alias>` being `agentspace-host.<project>`, or `agentspace-host.<project>.<os>-<arch>` for a host
+   off `linux/arm64` ([A host's platform and its names](#a-hosts-platform-and-its-names)). It MUST
+   succeed before the host is treated as reachable again.
+
+**What it prints:**
+- **`Success`, its output
+  `Restored: the sshd files from before the last install that changed them; ssh.service reloaded`**:
+  the kept files are in place, `sshd -t` accepted them, and `systemctl reload-or-restart
+  ssh.service` applied them (a start, for an sshd that a failed restart left stopped).
+- **`Failed`, each with one line on its error output and exit 1:**
+  - `agentspace-sshd-restore: no sshd files are kept in /var/lib/agentspace/sshd-previous; nothing was changed`:
+    no install has changed the sshd files since the restore program was installed, so there is
+    nothing to put back. It goes to Terry.
+  - `agentspace-sshd-restore: sshd -t rejected the kept sshd files; put back the files that were there and did not reload ssh.service`:
+    the kept set itself fails sshd's test; nothing changed. It goes to Terry.
+  - `agentspace-sshd-restore: the kept sshd files could not be put in place; put back the files that were there and did not reload ssh.service`:
+    a copy or a removal failed, and the files that were there are back; nothing was reloaded. It
+    goes to Terry.
+  - `agentspace-sshd-restore: systemctl exited <n> reloading ssh.service; the kept files are in place`:
+    the kept files are on disk and accepted, but `ssh.service` did not take them. The restore MAY
+    be sent once more; a second failure goes to Terry.
+  - `agentspace-sshd-restore: run it as root, through Run Command or sudo`: it was not run as
+    root, which Run Command always is, so it was not run through Run Command.
+- **`Failed` with none of these lines**, such as a missing program on a host last synced before
+  E1.10-T01-S02, or a status of `TimedOut` or `Cancelled`, goes to Terry.
+
+**The restore goes back one change, and the next `sync` installs the repository's files again.**
+The kept set is what the last install that changed the sshd files replaced, and the restore leaves
+it as it is, so a second run does the same again. **So the bad set MUST be fixed in the repository,
+and merged, before the next `sync` of that host**, or that `sync` installs it and locks every login
+out again. That `sync` keeps the restored set as the new kept set, since it changes the files, so
+the restore still works after it.
 
 ### Which CloudWatch agent a host gets
 

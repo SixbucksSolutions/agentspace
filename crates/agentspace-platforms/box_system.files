@@ -14,6 +14,7 @@ agentspace-idle.timer
 agentspace-patch
 agentspace-patch.service
 agentspace-sample
+agentspace-sshd-restore
 agentspace-tools
 agentspace-touch
 cloudwatch-agent.json
