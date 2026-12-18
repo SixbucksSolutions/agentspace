@@ -9625,6 +9625,11 @@ Progress.
   Terry has made its project's token.
 - **L7, carried:** a Windows host's gh wrapper and token (G9) are added to v1.12's epic, #0337, as a note; and
   #0010 moves whole to v1.13's epic, #0338 (R1).
+- **L5 and L6 changed, Terry, 2026-12-18** ("Install v1.10 on the host first", then, asked whether to test on a
+  throwaway host first or install at once, "Throwaway check, then install"): v1.10 is installed on agentspace's
+  host before v1.11's work, after L5's steps 1 to 3 and 5. **L5's step 4, GitHub, moves to after the install**,
+  once Terry has made and stored the project's token, and L6's check of step 4 on agentspace's host and G8's
+  logout wait with it. With no token stored, a push carries none and each host keeps its hand `gh` sign-in.
 
 **How T01 ran** (2026-12-17; its run record is [docs/runs/v1.10-t01.md](runs/v1.10-t01.md)). Terry said
 "Start T01" at 5:40pm Eastern, and the last of its five pull requests merged at 9:42pm, inside the cap.

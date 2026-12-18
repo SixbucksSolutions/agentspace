@@ -173,12 +173,10 @@ the list:
 
 ## Open rows
 
-- **v1.10's live check and install (D182 L5, L6)**, above, and then G8's logout of each Linux host's hand `gh`
-  sign-in, on Terry's word, host by host. The lines Terry types to the keeper:
-  1. Once he has made the token and stored it with `agentspace-operator github-token -Project agentspace`: "Yes,
-     make a throwaway linux/amd64 agentspace host for v1.10's live check, run it from main without installing,
-     and retire the host after."
-  2. Once that passes: "Yes, install v1.10 and sync agentspace's host."
+- **v1.10's live check and install (D182 L5, L6, as Terry changed them on 2026-12-18)**: L5's steps 1 to 3 and
+  5 on a throwaway `linux/amd64` host, then the install and agentspace's host's sync, before v1.11's work. L5's
+  step 4 (GitHub), L6's check of it and G8's logout of each Linux host's hand `gh` sign-in wait until Terry has
+  made and stored the project's token. Confirm with the keeper that the install is done before relying on it.
 - **The first `sync` of v1.10 to agentspace's own host purges EC2 Instance Connect and restarts sshd** (the run
   record, #0488). The way back in is Run Command's `agentspace-sshd-restore`, which L5 shows first.
 - **The Windows runner of v1.10-T01** is idle; its session is the keeper's to archive on Terry's word, and its
