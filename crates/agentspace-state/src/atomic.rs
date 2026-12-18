@@ -217,6 +217,19 @@ mod tests {
         let _ = fs::remove_dir_all(&dir);
     }
 
+    // On Windows this test failed once: its first replace over x.json, right after `fs::write` had
+    // created and closed it, was refused as in use for the whole 5 seconds of the write's retry
+    // (100 tries), the last try with Windows error 5 (access denied), and failed as "the file
+    // stayed in use: Windows error 5". It is read as a process outside agentspace holding the new
+    // file open without sharing delete: the test's own handles are not inheritable, and the
+    // crate's unit tests start no child process. It was seen once, in v1.10-T01's run 633
+    // (2026-12-17): 1 in 89 recorded Windows results, 80 of them the runs of D183 W2 (#0497,
+    // 2026-12-18), which all passed: 20 of the test alone, 20 of the crate's suite, 20 of the test
+    // alone on a test binary relinked before each run, and 20 of it alone beside the Windows
+    // runner's heavy runs. No setting of the laptop was changed for these runs, Windows Defender's
+    // included (D183 W2). The product's `write_atomically` meets the same holder, so a recurrence,
+    // in this test or in a real write, is the evidence for a defect card for the 5-second wait
+    // (D183 W3's third branch), not a reason to change the test.
     #[test]
     fn an_existing_file_is_replaced_whole() {
         let dir = folder("replace");
