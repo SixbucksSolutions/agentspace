@@ -1,0 +1,25 @@
+#!/bin/sh
+# The git wrapper (D181 G6; operator.md, A Linux host's files). install.sh installs it root-owned,
+# mode 0755, at /usr/local/bin/git, ahead of the real git on PATH. RFC 2119 keywords; the capitals
+# are load-bearing.
+#
+# - When HOME is set and not empty and $HOME/.config/agentspace/github.env is a readable file, git
+#   over HTTPS to github.com uses the project's GitHub token, whatever the login user's own git
+#   configuration holds: two -c options, given ahead of every argument, first empty the list of
+#   credential helpers for https://github.com, then name gh's own helper, which runs the gh wrapper
+#   at /usr/local/bin/gh, so the token comes from that file.
+# - Otherwise it only starts git.
+# - Either way it replaces itself with the real git, passing every argument unchanged, so git's exit
+#   code is this program's. The token is in none of its arguments and none of its environment, and
+#   it MUST print nothing of its own.
+# - The real program is named on the next line alone, which box/tests rewrites in a copy to point
+#   at a stand-in; the shipped wrapper has no test seam.
+real=/usr/bin/git
+
+if [ -n "${HOME:-}" ] && [ -f "$HOME/.config/agentspace/github.env" ] \
+  && [ -r "$HOME/.config/agentspace/github.env" ]; then
+  exec "$real" -c credential.https://github.com.helper= \
+    -c 'credential.https://github.com.helper=!/usr/local/bin/gh auth git-credential' "$@"
+fi
+
+exec "$real" "$@"

@@ -18,6 +18,8 @@ agentspace-sshd-restore
 agentspace-tools
 agentspace-touch
 cloudwatch-agent.json
+gh
+git
 idle.conf
 install.sh
 localswim

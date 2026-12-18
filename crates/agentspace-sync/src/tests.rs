@@ -2611,7 +2611,7 @@ mod host_deploy_and_provision {
             assert!(
                 say.lines()
                     .iter()
-                    .all(|l| !l.contains("Sign in on this host"))
+                    .all(|l| !l.contains("gh in on this host once"))
             );
             // The record: its success is the quick start's; its full run and fingerprint are kept.
             let r = record(&w, PROJECT);
@@ -3542,7 +3542,7 @@ mod host_deploy_and_provision {
         assert!(
             say.lines()
                 .iter()
-                .all(|l| !l.contains("Sign in on this host") && !l.contains("bootstrap"))
+                .all(|l| !l.contains("gh in on this host once") && !l.contains("bootstrap"))
         );
     }
 

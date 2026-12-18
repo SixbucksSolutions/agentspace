@@ -854,11 +854,24 @@ RFC 2119 keywords; the capitals are load-bearing.
 
 **A host the operator made for a project is `ready` for leases before any tool on it is signed in**
 (D52; `ready` means a connection is expected to succeed, not that an agent can work there yet). This
-procedure is done by hand, once per new host, by Terry, on his laptop. Card #0009 automates it
-after 1.0. The operator's provisioning run ends by printing where it is:
-`Sign in on this host once, by hand, under a lease: see "Signing in on a new host" in the
-agentspace README.` (architect, 2026-11-21, for v0.08-T01; built by E0.08-T03-S05, so a run of
-v0.07's operator still prints the line it had). Only a run started by hand shows that line: a run
+procedure is done by hand, once per new host, by Terry, on his laptop. **From v1.10 it needs almost
+no sign-in** (D181 G1 to G8, closing card #0009):
+- **Claude Code needs none**: the desktop app signs each SSH session in itself. **A host needs Claude
+  Code's own sign-in only for a script or hook that runs `claude` there**, and then step 5 signs it
+  in.
+- **Codex is not signed in**, and nothing of agentspace's uses it. The bootstrap still installs both
+  tools, as the profile promises.
+- **gh and git use the project's GitHub token on a Linux host**, once agentspace's keeper has stored
+  it on the laptop with `agentspace-operator github-token -Project <project>`, on Terry's word: the
+  token push puts it on the host at the next connection, and the host's `gh` and `git` wrappers use
+  it ([operator.md, A Linux host's files](docs/operator.md#a-linux-hosts-files)). Until then, gh is
+  signed in by hand at step 5.
+
+The operator's provisioning run ends by printing where it is:
+`If the project has no GitHub token stored (agentspace-operator github-token), sign gh in on this
+host once, by hand, under a lease: see "Signing in on a new host" in the agentspace README.`
+(architect, 2026-11-21, for v0.08-T01, worded for gh alone by D181 G1; an operator from before
+v1.10 still prints the line it had). Only a run started by hand shows that line: a run
 a lease starts is detached, its output goes to a hidden console that nothing reads, and its log is
 its only record
 ([operator.md, provision](docs/operator.md#provision)).
@@ -902,21 +915,28 @@ the alias `agentspace-host.<project>.linux-amd64`. A Windows host's is
    ([The lease CLI](#the-lease-cli)). The certificate lasts an hour, so the same command MUST be
    run again after an hour, before any new `ssh` to the host
    ([operator.md, How the operator reaches a host](docs/operator.md#how-the-operator-reaches-a-host)).
-4. **Connect, with Codex's port forwarded:**
+4. **Connect:**
 
    ```bat
-   ssh -L 1455:localhost:1455 agentspace-host.<project>
+   ssh agentspace-host.<project>
    ```
 
    The alias `agentspace-host.<project>` is written by the provisioning run, and written again by
    any operator command given `-Host <project>`, step 3's `status` included, whenever its bytes
    differ ([operator.md, How the operator reaches a host](docs/operator.md#how-the-operator-reaches-a-host)).
-5. **Sign in to each tool at the host's prompt, as [Signing the tools in](#signing-the-tools-in)
-   gives them:** Claude Code
-   (`claude`, then its URL-and-code option), Codex (`codex login`, its URL opened in the laptop
-   browser) and gh (`gh auth login`, HTTPS and the web browser).
-6. **Clone the project's checkout after gh's sign-in**, never before it, since a private
-   repository needs gh's credential (D52):
+5. **Check gh at the host's prompt, and sign in only what still needs it:**
+   - **With the project's GitHub token stored**, step 4's connection pushed it, and
+     `gh repo view <owner>/<repo>` of the project's repository MUST work with no sign-in. gh SHOULD
+     NOT then be signed in by hand: the token replaces it (D181 G2 to G4). A host that already had a
+     hand sign-in keeps it until agentspace's keeper logs it out with `gh auth logout`, which revokes
+     that sign-in's token, one host at a time, on Terry's word, once gh and git work there with the
+     project's token (D181 G8).
+   - **With no token stored**, sign gh in by hand: `gh auth login`, HTTPS and the web browser, as
+     [Signing the tools in](#signing-the-tools-in) gives it.
+   - **Claude Code**, only for a script or hook that runs `claude` on the host: `claude`, then its
+     URL-and-code option. Codex is not signed in.
+6. **Clone the project's checkout once gh works**, with the project's token or its sign-in, never
+   before, since a private repository needs gh's credential (D52):
 
    ```sh
    gh repo clone <owner>/<repo> ~/<project>
@@ -927,8 +947,8 @@ the alias `agentspace-host.<project>.linux-amd64`. A Windows host's is
    agentspace's `Include` line, when it is missing, and never writes his `known_hosts` (D47);
    agentspace's host keys are in `%USERPROFILE%\.agentspace\known_hosts`, written only by ssh,
    but for `agentspace-operator retire`'s removal of a retired host's lines (D104).
-8. **Release the lease** once the sign-ins and the clone are done, with step 1's `id`. Step 4's
-   connection is the operator's, which the release does not end; close it first:
+8. **Release the lease** once the check, any sign-in and the clone are done, with step 1's `id`.
+   Step 4's connection is the operator's, which the release does not end; close it first:
 
    ```bat
    agentspace lease release <id>
@@ -942,8 +962,11 @@ the alias `agentspace-host.<project>.linux-amd64`. A Windows host's is
 RFC 2119 keywords; the capitals are load-bearing.
 
 **A Windows host is signed in as a Linux host is** (D52, above): by hand, once, by Terry, on his
-laptop, under a lease (D56), and `ready` for leases before any tool on it is signed in. It is
-done as `agent` over the operator's alias, `agentspace-host.<project>.windows-amd64`
+laptop, under a lease (D56), and `ready` for leases before any tool on it is signed in. Claude Code
+needs no sign-in there either, but for a script or hook that runs `claude` on the host, and Codex is
+not on a Windows host (D181 G1). **gh keeps its hand sign-in on a Windows host**: the project's
+GitHub token reaches Linux hosts alone until v1.12 (#0337) adds a Windows host's wrapper (D181 G9).
+It is done as `agent` over the operator's alias, `agentspace-host.<project>.windows-amd64`
 ([D91](docs/decisions.md#d91-a-host-per-project-and-platform)). How the host is made, and what its
 files do, is [operator.md, Windows hosts](docs/operator.md#windows-hosts)'s. What differs from the
 Linux procedure:
@@ -958,12 +981,11 @@ Linux procedure:
   Windows PowerShell 5.1 is the fallback if the desktop app's session fails under Git Bash, and the
   change then goes back to D97. Every command below that runs at the host's prompt is typed in Git
   Bash.
-- **Codex is not on a Windows host** (D97), so the connection forwards no port, and step 5 has no
-  `codex login`.
+- **Codex is not on a Windows host** (D97), where a Linux host has it installed and not signed in.
 - **Sign-ins are kept as files in `agent`'s profile, readable by `agent` and Administrators
-  alone** (Q23, in [decisions.md](docs/decisions.md), closed by Terry on 2026-11-26): Claude Code's
-  own credentials file, `.credentials.json` in `.claude`, and gh's token in its config file,
-  `hosts.yml` in `%APPDATA%\GitHub CLI`. **A key-based logon cannot use the Windows Credential
+  alone** (Q23, in [decisions.md](docs/decisions.md), closed by Terry on 2026-11-26): gh's token in
+  its config file, `hosts.yml` in `%APPDATA%\GitHub CLI`, and, on a host whose scripts run
+  `claude`, Claude Code's own credentials file, `.credentials.json` in `.claude`. **A key-based logon cannot use the Windows Credential
   Manager** (D95): it has no password, so Windows gives it no saved credentials and no DPAPI. The
   spike's `cmdkey` was refused with "Credentials cannot be saved from this logon session.", DPAPI
   with "Access is denied.", and files written under `.claude`, `%APPDATA%\GitHub CLI` and
@@ -1010,19 +1032,22 @@ Linux procedure:
    The alias is written by the provisioning run, and written again by any operator command given
    `-Host <project> -Platform windows/amd64`, step 3's `status` included, whenever its bytes
    differ. The prompt is Git Bash's.
-5. **Sign in to each tool at the host's prompt:** Claude Code (`claude`, then its URL-and-code
-   option) and gh (`gh auth login`, HTTPS and the web browser). Codex is not signed in on a Windows
-   host. **Then check who can read each file**, which MUST name no account but `agent`,
-   Administrators and SYSTEM: the `icacls` check accepts those three, the three a profile's own
-   access list holds, and nothing else (architect, 2026-11-26, for v0.12-T02, pin P13):
+5. **Sign gh in at the host's prompt:** `gh auth login`, HTTPS and the web browser. Claude Code is
+   signed in (`claude`, then its URL-and-code option) only for a script or hook that runs `claude`
+   on the host, and Codex is not signed in on a Windows host. **Then check who can read each file a
+   sign-in wrote**, which MUST name no account but `agent`, Administrators and SYSTEM: the `icacls`
+   check accepts those three, the three a profile's own access list holds, and nothing else
+   (architect, 2026-11-26, for v0.12-T02, pin P13):
+
+   ```sh
+   pwsh -NoProfile -Command 'icacls "$env:APPDATA\GitHub CLI\hosts.yml"'
+   ```
 
    ```sh
    pwsh -NoProfile -Command 'icacls "$env:USERPROFILE\.claude\.credentials.json"'
    ```
 
-   ```sh
-   pwsh -NoProfile -Command 'icacls "$env:APPDATA\GitHub CLI\hosts.yml"'
-   ```
+   The second check is for a host whose Claude Code was signed in.
 
    - **A tool that still tries the Credential Manager fails with the spike's messages**:
      "Credentials cannot be saved from this logon session." from the Credential Manager, or "Access
@@ -1300,21 +1325,25 @@ ssh agentspace-project.<project> "bash -s" < box\bootstrap.sh
 
 ### Signing the tools in
 
-Each tool is signed in once per instance, by Terry, at the box's shell prompt.
+RFC 2119 keywords; the capitals are load-bearing.
 
-- **Claude Code:** run `claude` and choose the option that shows a URL and a code.
-- **Codex:** its browser sign-in redirects to port 1455 on the machine running the browser,
-  so connect from the laptop with that port forwarded, then run `codex login` on the box and
-  open its URL in the laptop browser:
+**Almost nothing is signed in by hand from v1.10** (D181 G1). A sign-in that is still needed is
+done once per host, by Terry, at the host's shell prompt, under the steps of
+[Signing in on a new host](#signing-in-on-a-new-host) or
+[Signing in on a new Windows host](#signing-in-on-a-new-windows-host).
 
-  ```bat
-  ssh -L 1455:localhost:1455 agentspace-project.<project>
-  ```
-
-  Device-code sign-in (`codex login --device-auth`) SHOULD NOT be used: it needs a ChatGPT
-  security setting turned on, and device codes are a phishing route.
-- **gh:** `gh auth login`, choosing HTTPS and the web browser; it prints a code to enter at
-  `https://github.com/login/device`.
+- **gh on a Linux host:** the project's GitHub token replaces gh's sign-in once agentspace's keeper
+  has stored it on the laptop with `agentspace-operator github-token -Project <project>`. The token
+  push puts it on the host at the next connection, and the host's `gh` and `git` wrappers use it
+  ([operator.md, A Linux host's files](docs/operator.md#a-linux-hosts-files)). gh SHOULD NOT then
+  be signed in by hand.
+- **gh on a Windows host**, which the project's token does not reach (D181 G9), **and on a Linux
+  host until the token is stored:** `gh auth login`, choosing HTTPS and the web browser; it prints
+  a code to enter at `https://github.com/login/device`.
+- **Claude Code needs no sign-in on a host**: the desktop app signs each SSH session in itself. It
+  is signed in on a host only for a script or hook that runs `claude` there: run `claude` and
+  choose the option that shows a URL and a code.
+- **Codex is not signed in**, and nothing of agentspace's uses it.
 
 ## Logs
 

@@ -1,0 +1,41 @@
+#!/bin/sh
+# The gh wrapper (D181 G6; operator.md, A Linux host's files). install.sh installs it root-owned,
+# mode 0755, at /usr/local/bin/gh, ahead of the real CLI on PATH. RFC 2119 keywords; the capitals
+# are load-bearing.
+#
+# - When neither GH_TOKEN nor GITHUB_TOKEN is set (set at all, an empty value included) and
+#   $HOME/.config/agentspace/github.env is a readable file, it reads that file's first line that
+#   starts GITHUB_TOKEN= with the shell's own read, so no other program sees the token, and, when
+#   the value after the = is not empty, exports it as GH_TOKEN for the one run of gh it starts.
+#   The token push writes that file, readable by the login user alone, from the project's GitHub
+#   token on the laptop, and removes it when the laptop sends none (operator.md, What the host
+#   does).
+# - With HOME unset or empty, or no such file, it only starts gh.
+# - Either way it then replaces itself with the real gh, passing every argument unchanged, so gh's
+#   exit code is this program's. It MUST print nothing of its own and MUST NOT put the token in an
+#   argument, a file or a message.
+# - The real program is named on the next line alone, which box/tests rewrites in a copy to point
+#   at a stand-in; the shipped wrapper has no test seam.
+real=/usr/bin/gh
+
+if [ -z "${GH_TOKEN+set}" ] && [ -z "${GITHUB_TOKEN+set}" ] && [ -n "${HOME:-}" ]; then
+  agentspace_gh_file=$HOME/.config/agentspace/github.env
+  if [ -f "$agentspace_gh_file" ] && [ -r "$agentspace_gh_file" ]; then
+    while IFS= read -r agentspace_gh_line || [ -n "$agentspace_gh_line" ]; do
+      case $agentspace_gh_line in
+        GITHUB_TOKEN=*)
+          agentspace_gh_token=${agentspace_gh_line#GITHUB_TOKEN=}
+          if [ -n "$agentspace_gh_token" ]; then
+            GH_TOKEN=$agentspace_gh_token
+            export GH_TOKEN
+          fi
+          break
+          ;;
+      esac
+    done <"$agentspace_gh_file"
+    unset agentspace_gh_line agentspace_gh_token
+  fi
+  unset agentspace_gh_file
+fi
+
+exec "$real" "$@"

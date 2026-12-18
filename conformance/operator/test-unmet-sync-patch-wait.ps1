@@ -700,7 +700,7 @@ $provisionSteps = 'run begun,deploy done,start done,sync done,bootstrap done,res
 # A failed patch run's provision: the resync's own sync waits again and finds the run failed too, so its warning is
 # logged as resync warning between bootstrap done and resync done (D138 S1), and is not printed a second time.
 $failedProvisionSteps = 'run begun,deploy done,start done,sync done,bootstrap done,resync warning,resync done,record done,place done placed=0,run done'
-$signInLine = 'Sign in on this host once, by hand, under a lease: see "Signing in on a new host" in the agentspace README.'
+$signInLine = 'If the project has no GitHub token stored (agentspace-operator github-token), sign gh in on this host once, by hand, under a lease: see "Signing in on a new host" in the agentspace README.'
 function Initialize-ProvisionHome {
   param($H, $S, [object[]]$Get, [switch]$Ready, [string]$Launch = '2020-01-01T00:00:00+00:00')
   $records = @()
@@ -768,7 +768,7 @@ if (Get-Selected 'failed-provision') {
       if (@($lines | Where-Object { $_ -ceq (Get-FailedWarning $hostId $alias) }).Count -ne 1) { $p.Add('The warning for the failed patch run was not printed exactly once, naming the host''s alias') }
       if ($lines -ccontains (Get-PatchedLine $hostId)) { $p.Add('Patched was printed') }
       if (-not ($lines -ccontains "Bootstrapped: $hostId")) { $p.Add('The run did not go on to bootstrap') }
-      if ($ready) { if ($lines | Where-Object { $_ -like 'Sign in on this host*' }) { $p.Add('The sign-in line was printed for a host that was ready') } }
+      if ($ready) { if ($lines | Where-Object { $_ -like '*gh in on this host once*' }) { $p.Add('The sign-in line was printed for a host that was ready') } }
       elseif ($lines.Count -eq 0 -or $lines[-1] -cne $signInLine) { $p.Add('The last line of stderr is not the sign-in line') }
       Write-HpProblems "${pv}: a failed patch run does not fail provision: step 6 logs sync done; the patch run failed, see the host's journal exactly, with no other field, the run goes on to bootstrap, logs the rest of its steps with the resync's own warning between bootstrap done and resync done, records the host ready and exits 0, for $label (step 6; its log; P21, P27; D138 S1)" $p
     }

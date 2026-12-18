@@ -83,13 +83,16 @@ impl Say for Quieted<'_> {
     }
 }
 
-/// Step 10's line, the run's last, exactly (operator.md, provision, step 10; pin P20).
-pub(crate) const SIGN_IN_LINE: &str = "Sign in on this host once, by hand, under a lease: see \"Signing in on a new host\" in the agentspace README.";
+/// Step 10's line, the run's last, exactly (operator.md, provision, step 10; pin P20). From v1.10
+/// it names gh alone, since Claude Code and Codex need no sign-in on a host, and gh needs one only
+/// when the project has no GitHub token stored on the laptop (D181 G1, G5, G6).
+pub(crate) const SIGN_IN_LINE: &str = "If the project has no GitHub token stored (agentspace-operator github-token), sign gh in on this host once, by hand, under a lease: see \"Signing in on a new host\" in the agentspace README.";
 
 /// Step 10's line for a `windows/amd64` host, which names README's own procedure for a Windows host
-/// (pin P14 of v0.12-T02). For the dev lead: operator.md gives no wording for it yet; this is
-/// [`SIGN_IN_LINE`] with that heading in place of the Linux one.
-pub(crate) const SIGN_IN_LINE_WINDOWS: &str = "Sign in on this host once, by hand, under a lease: see \"Signing in on a new Windows host\" in the agentspace README.";
+/// (pin P14 of v0.12-T02), exactly as operator.md's step 10 gives it. From v1.10 it names gh alone
+/// (D181 G1), and it has no GitHub token condition, since a Windows host keeps its hand sign-in of
+/// gh (D181 G9).
+pub(crate) const SIGN_IN_LINE_WINDOWS: &str = "Sign gh in on this host once, by hand, under a lease: see \"Signing in on a new Windows host\" in the agentspace README.";
 
 /// How many times a log line is tried, and the pause between tries (keeper.md, Log lines).
 const LOG_TRIES: u32 = 5;
@@ -1127,7 +1130,7 @@ mod tests {
         }
         assert_eq!(
             sign_in_line("windows/amd64"),
-            "Sign in on this host once, by hand, under a lease: see \"Signing in on a new Windows host\" in the agentspace README."
+            "Sign gh in on this host once, by hand, under a lease: see \"Signing in on a new Windows host\" in the agentspace README."
         );
         assert_ne!(SIGN_IN_LINE_WINDOWS, SIGN_IN_LINE);
     }
@@ -1312,7 +1315,7 @@ mod tests {
     fn the_sign_in_line_sends_a_person_to_a_lease_first() {
         assert_eq!(
             SIGN_IN_LINE,
-            "Sign in on this host once, by hand, under a lease: see \"Signing in on a new host\" in the agentspace README."
+            "If the project has no GitHub token stored (agentspace-operator github-token), sign gh in on this host once, by hand, under a lease: see \"Signing in on a new host\" in the agentspace README."
         );
         assert!(!SIGN_IN_LINE.contains("status -Host"));
     }

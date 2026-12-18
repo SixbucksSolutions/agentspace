@@ -143,6 +143,35 @@ agentspace lease create --project <project> --plan <file> --turn <turn> --wait
 - **From Git Bash, `ssh` MUST be called by its full path**,
   `C:\Windows\System32\OpenSSH\ssh.exe` ([README](../README.md#use-a-lease-from-a-project), step 3).
 
+## Signing in on a host
+
+**A project's session signs in to nothing by hand on its Linux host** (D181 G1 to G9, closing card
+#0009):
+
+- **Claude Code needs no sign-in**: the desktop app signs each SSH session in itself. A host needs
+  Claude Code's own sign-in only for a script or hook that runs `claude` there; a project that has
+  one asks agentspace's keeper, and Terry signs it in by hand
+  ([README, Signing in on a new host](../README.md#signing-in-on-a-new-host)).
+- **Codex is not signed in**, and agentspace offers no sign-in for it.
+- **gh and git use the project's GitHub token**, once agentspace's keeper has stored it on Terry's
+  word: one fine-grained token for the project's one repository, which Terry makes in GitHub's web
+  page (D181 G2 to G4). The token push puts it on the host at each connection that finds it new,
+  in `~/.config/agentspace/github.env`, and the host's `gh` and `git` wrappers use it, git over HTTPS
+  to `github.com` included ([operator.md, A Linux host's files](operator.md#a-linux-hosts-files)).
+  A token removed on the laptop leaves the host at the next push.
+  - **The token reaches the project's repository and public ones alone**, so a session SHOULD NOT
+    expect gh or git to reach another private repository.
+  - **A session MUST NOT print, log or pass the token as an argument**, and SHOULD NOT sign gh in by
+    hand on a host that has it: the token replaces that sign-in, and agentspace's keeper logs out
+    an older hand sign-in on Terry's word (D181 G8).
+  - **A session SHOULD run `gh` and `git` by name**, so that the wrappers in `/usr/local/bin` are
+    found. A `gh` or `git` earlier on `PATH`, such as one in `~/.local/bin`, or one named by its
+    path, such as `/usr/bin/gh`, bypasses the token.
+  - **A token runs out 366 days after it was stored.** From when it is 351 days old, `up` and
+    `sync` on the laptop warn, naming the day; a project whose gh or git stops working asks
+    agentspace's keeper, which brings a new token to Terry.
+- **A Windows host keeps gh's hand sign-in** until v1.12 (#0337) brings the token there (D181 G9).
+
 ## Renewing
 
 - **A lease ends at its `expires_at`, and nothing renews it** (D56). **The holder of a lease it
@@ -300,3 +329,4 @@ first.
 | What `lease touch` reaches, and `agentspace-touch --` for a long quiet job | D158 U8 |
 | Which rules are SHOULD, and which MUST NOT | D158 U9 |
 | No operator command, no `aws`, no state files, ask the keeper | D153 F9, D155, D158 U9 |
+| Signing in on a host: no Claude Code or Codex sign-in, the project's GitHub token for gh and git | [README, Signing in on a new host](../README.md#signing-in-on-a-new-host), [operator.md, A Linux host's files](operator.md#a-linux-hosts-files), D181 G1 to G9 |

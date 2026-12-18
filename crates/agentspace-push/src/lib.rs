@@ -4,7 +4,8 @@
 //!
 //! The portable half (v0.06-T01) is everything about the push that is not a Windows call: when it
 //! runs and when it is due, what the laptop reads (the receipt, and the Bot credential, `bot.json`,
-//! down to its `token_dpapi_hex` member's bytes), the content and the stamp, the ssh's arguments and remote command, what
+//! down to its `token_dpapi_hex` member's bytes, and for a Linux host its project's GitHub token),
+//! the content and the stamp, the ssh's arguments and remote command, what
 //! the laptop checks in the box's answer, and every warning, through the pinned [`Say`]. What
 //! needs Windows, touches the disk or starts a program is behind three small traits: [`Files`],
 //! [`Unprotect`] and [`SshRun`].
@@ -30,6 +31,11 @@
 //!   `agentspace_platforms::for_platform` alone. [`push_with_host_zone`] adds the laptop's Windows
 //!   zone ID, which a host not on Linux is given, and [`push_on`] takes the platform as a
 //!   [`HostPlatform`], so a test MAY pass a stand-in.
+//! - A project's GitHub token (D181 G5, G7; #0491): [`push_on_with_github`] is [`push_on`] with
+//!   its reader and clock as a [`GithubSeam`], which a test MAY replace; [`push_on`] passes the
+//!   real reader and the system clock. The token is read for a `linux/*` host alone, and goes on
+//!   the content's third line ([`content_with_github`]). [`GithubToken`] and [`StateFailure`] are
+//!   the reader's types.
 //! - [`Seams`], holding the three traits and the zone: [`Files`] (with [`FileRead`], and
 //!   [`StdFiles`], a portable `Files` that T02 MAY use or replace), [`Unprotect`] and [`SshRun`]
 //!   (with [`SshResult`]).
@@ -43,14 +49,18 @@
 //!   board read; architect, 2026-11-25, for v0.11-T02, pin P1).
 //! - The steps, for a caller that needs one alone: [`receipt_path`], [`parse_receipt`] and
 //!   [`Receipt`]; [`credential_path`], [`parse_credential_blob`] and [`read_token`];
-//!   [`check_zone`], the zone's guard; [`content`]; [`fn@stamp`], [`stamp_path_for`],
+//!   [`check_zone`], the zone's guard; [`content`] and [`content_with_github`]; [`fn@stamp`],
+//!   [`stamp_path_for`],
 //!   [`parse_stamp_file`] and [`stamp_file_bytes`]; [`alias_is_valid`] and [`ssh_args`]. The
 //!   remote half is the host's platform's row of the seam, `remote_command(push_script(zone))`,
 //!   on every platform, both Linux ones included (D101's change at T03's start): this crate keeps
 //!   no copy of its text.
 //! - The warnings' texts, as a person's command prints them: [`COULD_NOT_READ`], [`NO_ZONE`],
 //!   [`TIMED_OUT`], [`NOT_CONFIRMED`], [`zone_not_taken`], [`COULD_NOT_SEND`], [`BAD_ALIAS`] and [`BAD_HOST`];
-//!   and the progress line [`SENDING`]. In caller mode, [`Say`] rewrites `the instance`.
+//!   the GitHub token's [`github_not_read`] (with [`GITHUB_TOKEN_NOT_SENDABLE`]),
+//!   [`github_token_ages`], [`github_token_ran_out`] and [`github_not_installed`]; and the
+//!   progress line [`SENDING`]. In
+//!   caller mode, [`Say`] rewrites `the instance`.
 //!
 //! The zone is `agentspace-zone`'s: [`Seams::zone`] gives it already mapped and checked, and this
 //! crate only guards it again before it goes on a command line.
@@ -62,7 +72,11 @@
 //! it to nothing but [`SshRun::run`]'s `stdin` and, through [`Token::bearer`], to the [`Bearer`]
 //! that the board read sends as that header; it puts it in no argument, environment variable,
 //! file, message or panic, and keeps it only in [`Token`], [`Bearer`] and [`Content`], which never
-//! print it. No warning quotes the failure behind it: each is a fixed text. A [`SshRun`] MUST write `stdin` to the ssh's stdin
+//! print it. **A project's GitHub token MUST travel only on the push's stdin** (D181 G5): this
+//! crate keeps it only in [`GithubToken`] and [`Content`], which never print it, and passes it to
+//! nothing but [`SshRun::run`]'s `stdin`. No warning quotes the failure behind it: each is a fixed
+//! text, but for [`github_not_read`], which quotes the reader's own sentence, one that names no
+//! path and no token. A [`SshRun`] MUST write `stdin` to the ssh's stdin
 //! pipe and nowhere else, and an [`Unprotect`] MUST hand the plaintext to nothing but its return
 //! value. The `Debug` of [`FileRead`] and [`SshResult`] gives byte counts, never the bytes, so
 //! that no file's content and nothing the box printed reaches a log through them.
@@ -91,9 +105,11 @@ mod zone;
 pub use agentspace_operator_api::{Context, Say};
 pub use boxside::{alias_is_valid, ssh_args};
 pub use credential::{parse_credential_blob, read_token};
+// The reader of a project's GitHub token is agentspace-state's (D182 L4, #0490).
+pub use agentspace_state::{GithubToken, StateFailure};
 pub use receipt::{Receipt, parse_receipt};
 pub use relay::{HOST_READY_LINE, SshStderr, StderrFilter, StderrSink};
-pub use stamp::{content, parse_stamp_file, stamp, stamp_file_bytes};
+pub use stamp::{content, content_with_github, parse_stamp_file, stamp, stamp_file_bytes};
 pub use system::{
     DpapiUnprotect, Lookup, NO_START_VAR, SSH_LIMIT, STDOUT_WAIT, SystemFiles, SystemSsh,
     end_process_tree, push_to_host, push_to_host_using, push_using_with_host,
@@ -101,7 +117,7 @@ pub use system::{
 pub use zeroize::Zeroizing;
 pub use zone::check_zone;
 
-use agentspace_operator_api::HostPlatform;
+use agentspace_operator_api::{HostPlatform, Mode};
 use boxside::Answer;
 use std::ffi::OsString;
 use std::fmt;
@@ -136,6 +152,116 @@ pub fn zone_not_taken(zone: &str) -> String {
     format!(
         "agentspace: The instance did not take the time zone {zone}; times on the box stay in its own zone."
     )
+}
+
+/// The warning for a project's GitHub token that could not be read, or that cannot be sent
+/// (architect, 2026-12-17, for #0491, ruling (a)): `sentence` is the reader's failure's `Display`
+/// with one trailing `.` removed, or [`GITHUB_TOKEN_NOT_SENDABLE`]. The push then sends its two
+/// lines, which remove the host's copy (operator.md, What the host does).
+pub fn github_not_read(project: &str, sentence: &str) -> String {
+    format!(
+        "agentspace: Could not read {project}'s GitHub token ({sentence}); gh and git on the host will not use it this session."
+    )
+}
+
+/// [`github_not_read`]'s sentence for a token that is empty or holds a CR, an LF or a NUL, any of
+/// which would break the content's framing.
+pub const GITHUB_TOKEN_NOT_SENDABLE: &str = "it is empty or holds a CR, an LF or a NUL";
+
+/// The line that follows a failed push's warning when the content held the project's GitHub token
+/// (architect, 2026-12-17, for #0491, fix pass 4): after [`NOT_CONFIRMED`], [`TIMED_OUT`], or
+/// [`COULD_NOT_SEND`] for a remote half that cannot be built or an ssh that cannot be started. It
+/// is a warning like the one it follows, through the same [`Say::warning`], in the same modes.
+/// It is not printed where no content was built ([`BAD_HOST`], [`BAD_ALIAS`],
+/// [`COULD_NOT_READ`]), nor after a host confirmed the content's hash ([`zone_not_taken`], or
+/// [`COULD_NOT_SEND`] for a stamp that cannot be written), since that hash covers `github.env`.
+pub fn github_not_installed(project: &str) -> String {
+    format!(
+        "agentspace: {project}'s GitHub token may not have reached the host either; gh and git there use whatever copy it had before, if any."
+    )
+}
+
+/// G7's warning for a token at least 351 days old that has not run out yet (D181 G7): `day` is
+/// the day it runs out, its stored time and 366 days, as a UTC date `YYYY-MM-DD`.
+pub fn github_token_ages(project: &str, day: &str) -> String {
+    format!(
+        "agentspace: {project}'s GitHub token runs out on {day}; store a new one with agentspace-operator github-token -Project {project}."
+    )
+}
+
+/// G7's warning for a token on or after the day it runs out (D181 G7), `day` as
+/// [`github_token_ages`] gives it.
+pub fn github_token_ran_out(project: &str, day: &str) -> String {
+    format!(
+        "agentspace: {project}'s GitHub token ran out on {day}; store a new one with agentspace-operator github-token -Project {project}."
+    )
+}
+
+/// Seconds in a day, for G7's ages.
+const DAY_SECONDS: i64 = 86_400;
+/// G7's age from which the push warns (D181 G7).
+const GITHUB_WARN_DAYS: i64 = 351;
+/// G7's lifetime of a fine-grained token, after which it has run out (D181 G2).
+const GITHUB_LIFE_DAYS: i64 = 366;
+
+/// The proleptic Gregorian date of a count of days since 1970-01-01, as `(year, month, day)`:
+/// Howard Hinnant's `civil_from_days`, in whole-number arithmetic alone.
+fn civil_from_days(days: i64) -> (i64, u32, u32) {
+    let z = days + 719_468;
+    let era = z.div_euclid(146_097);
+    let doe = z.rem_euclid(146_097); // [0, 146096]
+    let yoe = (doe - doe / 1460 + doe / 36_524 - doe / 146_096) / 365; // [0, 399]
+    let doy = doe - (365 * yoe + yoe / 4 - yoe / 100); // [0, 365]
+    let mp = (5 * doy + 2) / 153; // [0, 11]
+    let day = doy - (153 * mp + 2) / 5 + 1; // [1, 31]
+    let month = if mp < 10 { mp + 3 } else { mp - 9 }; // [1, 12]
+    let year = yoe + era * 400 + i64::from(month <= 2);
+    // Both are in range by the bounds above, so the conversions never fail.
+    (
+        year,
+        u32::try_from(month).unwrap_or(1),
+        u32::try_from(day).unwrap_or(1),
+    )
+}
+
+/// The UTC date of `unix_seconds`, as `YYYY-MM-DD`.
+fn utc_date(unix_seconds: i64) -> String {
+    let (year, month, day) = civil_from_days(unix_seconds.div_euclid(DAY_SECONDS));
+    format!("{year:04}-{month:02}-{day:02}")
+}
+
+/// G7's warning for a token stored at `stored_at` when it is `now` (UTC Unix seconds both), or
+/// `None` while it is younger than 351 days.
+fn github_age_warning(project: &str, stored_at: i64, now: i64) -> Option<String> {
+    if now.saturating_sub(stored_at) < GITHUB_WARN_DAYS * DAY_SECONDS {
+        return None;
+    }
+    let runs_out = stored_at.saturating_add(GITHUB_LIFE_DAYS * DAY_SECONDS);
+    let day = utc_date(runs_out);
+    Some(if now >= runs_out {
+        github_token_ran_out(project, &day)
+    } else {
+        github_token_ages(project, &day)
+    })
+}
+
+/// The system clock as UTC Unix seconds; a clock before 1970 reads as 0.
+fn unix_now() -> i64 {
+    std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map_or(0, |d| i64::try_from(d.as_secs()).unwrap_or(i64::MAX))
+}
+
+/// The project's GitHub token reader and the clock, as the push takes them (D181 G5, G7).
+/// [`push_on`] passes the real reader and the system clock; a test MAY pass stand-ins.
+pub struct GithubSeam<'a> {
+    /// The reader, `agentspace_state::github_token`'s signature: the home folder (`ctx.home`) and
+    /// the host's project. Called at most once per push, for a `linux/*` host alone.
+    // The pinned signature, written out whole (api.md for #0491), so no alias names it.
+    #[allow(clippy::type_complexity)]
+    pub read: &'a dyn Fn(&Path, &str) -> Result<Option<GithubToken>, StateFailure>,
+    /// Now, as UTC Unix seconds, for G7's age.
+    pub now: &'a dyn Fn() -> i64,
 }
 
 /// The Bot token. Its `Debug` redacts it, it has no `Display`, and it is zeroed when dropped.
@@ -375,7 +501,9 @@ pub struct Seams<'a> {
 }
 
 /// How a push ended. `Nested`, `NoReceipt`, `NotDue` and `Pushed` print no warning of their own;
-/// every other outcome prints the one it names.
+/// every other outcome prints the one it names. The GitHub token's warnings ([`github_not_read`],
+/// [`github_token_ages`] and [`github_token_ran_out`]) are no outcome's: each MAY print beside any
+/// outcome of a push that read the token ([`push_on_with_github`]).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Outcome {
     /// A nested `up`, not forced: nothing read, nothing printed.
@@ -511,12 +639,13 @@ fn takes_windows_zone(platform: &dyn HostPlatform) -> bool {
     platform.platform().starts_with("windows/")
 }
 
-/// The receipt, the token, and so the content; `Err` is the outcome when they cannot be had.
-fn read_content(
+/// The receipt's base URL and the Bot token, checked as [`content`] checks them; `Err` is the
+/// outcome when they cannot be had.
+fn read_bot(
     ctx: &Context,
     files: &dyn Files,
     unprotect: &dyn Unprotect,
-) -> Result<Content, Outcome> {
+) -> Result<(Option<String>, Token), Outcome> {
     let Some(path) = receipt_path(ctx) else {
         return Err(Outcome::NoReceipt);
     };
@@ -529,7 +658,61 @@ fn read_content(
         FileRead::Bytes(bytes) => read_token(&bytes, unprotect).ok_or(Outcome::CouldNotRead)?,
         FileRead::Missing | FileRead::Unreadable => return Err(Outcome::CouldNotRead),
     };
-    content(receipt.base.as_deref(), &token).ok_or(Outcome::CouldNotRead)
+    if content(receipt.base.as_deref(), &token).is_none() {
+        return Err(Outcome::CouldNotRead);
+    }
+    Ok((receipt.base, token))
+}
+
+/// The content for `platform`, from the base URL and the Bot token [`read_bot`] gave: a `linux/*`
+/// host's project's GitHub token is read here, once, and goes on a third line when it can be sent
+/// (D181 G5); every other host, and a project with no token or one that cannot be read or sent,
+/// gets the two lines. The reader's failure and G7's age are warned here, before the due check, so
+/// they print on every push that reads the token, due or not. G7's warning is a person's alone:
+/// the ProxyCommand's caller mode never prints it. With the content comes the project whose token
+/// its third line holds, or `None` for two lines, so a failed push can say the token was not
+/// installed ([`github_not_installed`]) without the token.
+fn content_for<'h>(
+    say: &dyn Say,
+    home: &Path,
+    host: &'h str,
+    platform: &dyn HostPlatform,
+    base: Option<&str>,
+    token: &Token,
+    github: &GithubSeam,
+) -> Option<(Content, Option<&'h str>)> {
+    let two = || content(base, token).map(|c| (c, None));
+    if !platform.platform().starts_with("linux/") {
+        return two();
+    }
+    let Some((project, _)) = parse_host_name(host) else {
+        return two();
+    };
+    match (github.read)(home, project) {
+        Ok(None) => two(),
+        Ok(Some(github_token)) => {
+            if stamp::refused(github_token.token()) {
+                say.warning(&github_not_read(project, GITHUB_TOKEN_NOT_SENDABLE));
+                return two();
+            }
+            let three =
+                content_with_github(base, token, Some(&github_token)).map(|c| (c, Some(project)));
+            if say.mode() == Mode::Person
+                && let Some(text) =
+                    github_age_warning(project, github_token.stored_at(), (github.now)())
+            {
+                say.warning(&text);
+            }
+            three
+        }
+        // Every failure alike, by its own sentence: no variant is matched by name.
+        Err(failure) => {
+            let sentence = failure.to_string();
+            let sentence = sentence.strip_suffix('.').unwrap_or(&sentence);
+            say.warning(&github_not_read(project, sentence));
+            two()
+        }
+    }
 }
 
 /// Whether a push is due: forced, or no stored stamp that matches its schema and equals `stamp`.
@@ -625,6 +808,9 @@ pub fn push_with_host_zone(
 /// - **The remote command** is its `remote_command(push_script(zone))`; a row that fails warns
 ///   [`COULD_NOT_SEND`] after the `Sending` line, as any other failure to send does, and records
 ///   nothing.
+///
+/// A `linux/*` host's project's GitHub token is read with the real reader and the system clock
+/// ([`push_on_with_github`]).
 #[allow(clippy::too_many_arguments)]
 pub fn push_on(
     ctx: &Context,
@@ -636,6 +822,58 @@ pub fn push_on(
     host: &str,
     platform: &dyn HostPlatform,
     windows_zone: &dyn Fn() -> Option<String>,
+) -> Outcome {
+    let github = GithubSeam {
+        read: &agentspace_state::github_token,
+        now: &unix_now,
+    };
+    push_on_with_github(
+        ctx,
+        say,
+        instance_id,
+        alias,
+        forced,
+        seams,
+        host,
+        platform,
+        windows_zone,
+        &github,
+    )
+}
+
+/// [`push_on`], with the project's GitHub token reader and the clock as `github` (D181 G5, G7;
+/// operator.md, What the laptop reads, The project's GitHub token).
+///
+/// - **The reader is called at most once per push, for a `linux/*` host alone**, with `ctx.home`
+///   and the host name's project, and only once the receipt and the Bot credential were read and
+///   accepted: the order is the receipt, the credential, the GitHub token, then the zone. A
+///   `windows/*` host's push never calls it, and is [`push_on`]'s before #0491 byte for byte; nor
+///   does a nested unforced `up`, a bad host name or a bad alias.
+/// - **`Ok(None)` is the two lines**, with no warning. **A token that can be sent is the third
+///   line** ([`content_with_github`]), which the stamp covers; then, when it is at least 351 days
+///   old by `github.now` and the command is a person's, one of G7's warnings,
+///   [`github_token_ran_out`] on or after its stored time and 366 days, else
+///   [`github_token_ages`]. **A token that cannot be sent, or any `Err`**, warns
+///   [`github_not_read`] once and is the two lines, which remove the host's copy.
+/// - **Its warnings print before the due check**, on every push that reads the token, due or not:
+///   so before the `Sending` line of a push that is due, and alone in one that is not.
+/// - **A push whose content held the token and that then fails before the host confirmed its
+///   hash** prints [`github_not_installed`] right after its warning: after [`NOT_CONFIRMED`],
+///   [`TIMED_OUT`], and [`COULD_NOT_SEND`] for a remote half that cannot be built or an ssh that
+///   cannot be started. A confirmed hash covers `github.env`, so [`zone_not_taken`] and a stamp
+///   that cannot be written are not followed by it.
+#[allow(clippy::too_many_arguments)]
+pub fn push_on_with_github(
+    ctx: &Context,
+    say: &dyn Say,
+    instance_id: &str,
+    alias: &str,
+    forced: bool,
+    seams: &Seams,
+    host: &str,
+    platform: &dyn HostPlatform,
+    windows_zone: &dyn Fn() -> Option<String>,
+    github: &GithubSeam,
 ) -> Outcome {
     let warn = |text: &str, outcome: Outcome| {
         say.warning(text);
@@ -660,11 +898,37 @@ pub fn push_on(
         return warn(BAD_ALIAS, Outcome::BadAlias);
     }
 
-    // What the laptop reads, in its order: the receipt, the credential, then the zone.
-    let content = match read_content(ctx, seams.files, seams.unprotect) {
-        Ok(c) => c,
+    // What the laptop reads, in its order: the receipt, the credential, a Linux host's project's
+    // GitHub token, then the zone.
+    let (base, token) = match read_bot(ctx, seams.files, seams.unprotect) {
+        Ok(read) => read,
         Err(Outcome::NoReceipt) => return Outcome::NoReceipt,
         Err(o) => return warn(COULD_NOT_READ, o),
+    };
+    let Some((content, github_project)) = content_for(
+        say,
+        &ctx.home,
+        host,
+        platform,
+        base.as_deref(),
+        &token,
+        github,
+    ) else {
+        // `read_bot` accepted the base URL and the Bot token, and `content_for` sends a GitHub
+        // token only once it is known to be sendable, so this is not reached.
+        return warn(COULD_NOT_READ, Outcome::CouldNotRead);
+    };
+    drop(token);
+    // A failure after the content was built and before the host confirmed its hash: the warning,
+    // then, when the content held the project's GitHub token, the line that says it was not
+    // installed either. `github_project` is the project whose token the content holds, so the
+    // token itself is not needed again.
+    let failed = |text: &str, outcome: Outcome| {
+        say.warning(text);
+        if let Some(project) = github_project {
+            say.warning(&github_not_installed(project));
+        }
+        outcome
     };
     // The zone is already mapped and checked; step 3's check again is the guard before it goes on
     // the command line. Every platform's zone is its own row's, from the IANA name and, on a
@@ -697,19 +961,21 @@ pub fn push_on(
         .and_then(|script| platform.remote_command(&script))
     {
         Ok(command) => command,
-        Err(_) => return warn(COULD_NOT_SEND, Outcome::CouldNotSend),
+        Err(_) => return failed(COULD_NOT_SEND, Outcome::CouldNotSend),
     };
     let args = ssh_args(alias, &command);
     let args: Vec<&str> = args.iter().map(String::as_str).collect();
     let (code, stdout) = match seams.ssh.run(&args, content.as_bytes()) {
-        SshResult::CouldNotStart => return warn(COULD_NOT_SEND, Outcome::CouldNotSend),
-        SshResult::TimedOut => return warn(TIMED_OUT, Outcome::TimedOut),
+        SshResult::CouldNotStart => return failed(COULD_NOT_SEND, Outcome::CouldNotSend),
+        SshResult::TimedOut => return failed(TIMED_OUT, Outcome::TimedOut),
         SshResult::Exited { code, stdout } => (code, stdout),
     };
 
-    // What the laptop checks; the stamp is written only once everything sent is confirmed.
+    // What the laptop checks; the stamp is written only once everything sent is confirmed. A
+    // confirmed hash covers `github.env` too, so neither a zone the host did not take nor a stamp
+    // that cannot be written is followed by the GitHub token's line.
     match boxside::check_answer(code, &stdout, &stamp::box_hash(&content), &zone) {
-        Answer::NotConfirmed => warn(NOT_CONFIRMED, Outcome::NotConfirmed),
+        Answer::NotConfirmed => failed(NOT_CONFIRMED, Outcome::NotConfirmed),
         Answer::ZoneNotTaken => warn(&zone_not_taken(&zone), Outcome::ZoneNotTaken),
         Answer::Confirmed => {
             if seams.files.write_stamp(&path, &stamp_file_bytes(&computed)) {
@@ -723,6 +989,99 @@ pub fn push_on(
 
 #[cfg(test)]
 mod tests;
+
+#[cfg(test)]
+mod github_tests {
+    use super::*;
+
+    #[test]
+    fn the_civil_date_of_known_days() {
+        assert_eq!(utc_date(0), "1970-01-01");
+        assert_eq!(utc_date(-1), "1969-12-31");
+        assert_eq!(utc_date(86_399), "1970-01-01");
+        assert_eq!(utc_date(86_400), "1970-01-02");
+        // date -u -d @951782400: the leap day of a year divisible by 400.
+        assert_eq!(utc_date(951_782_400), "2000-02-29");
+        assert_eq!(utc_date(951_868_800), "2000-03-01");
+        // date -u -d @4107456000 and @4107542400: 2100 is not a leap year.
+        assert_eq!(utc_date(4_107_456_000), "2100-02-28");
+        assert_eq!(utc_date(4_107_542_400), "2100-03-01");
+        // date -u -d @1797465600, the day this story was laid out, and a year on.
+        assert_eq!(utc_date(1_797_465_600), "2026-12-17");
+        assert_eq!(utc_date(1_797_465_600 + 366 * 86_400), "2027-12-18");
+        assert_eq!(utc_date(1_798_761_599), "2026-12-31");
+        assert_eq!(utc_date(1_798_761_600), "2027-01-01");
+        assert_eq!(utc_date(253_402_300_799), "9999-12-31");
+    }
+
+    #[test]
+    fn the_civil_date_agrees_with_a_day_by_day_count_over_four_centuries() {
+        // Every day from 1970 through 2369, counted one at a time with the Gregorian rules.
+        let leap = |y: i64| (y % 4 == 0 && y % 100 != 0) || y % 400 == 0;
+        let mut days = 0;
+        for year in 1970..2370 {
+            for month in 1..=12u32 {
+                let length = match month {
+                    2 if leap(year) => 29,
+                    2 => 28,
+                    4 | 6 | 9 | 11 => 30,
+                    _ => 31,
+                };
+                for day in 1..=length {
+                    assert_eq!(civil_from_days(days), (year, month, day));
+                    days += 1;
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn the_civil_date_survives_the_extremes() {
+        // No overflow and no panic at the ends of the stored time's range.
+        for seconds in [i64::MIN, i64::MIN + 1, i64::MAX - 1, i64::MAX] {
+            let _ = utc_date(seconds);
+        }
+        assert!(github_age_warning("p", i64::MAX, i64::MIN).is_none());
+        assert!(github_age_warning("p", i64::MIN, i64::MAX).is_some());
+    }
+
+    #[test]
+    fn the_age_warning_starts_at_351_days_and_runs_out_at_366() {
+        const STORED: i64 = 1_797_465_600; // 2026-12-17T00:00:00Z
+        let at = |days: i64, extra: i64| {
+            github_age_warning("proj", STORED, STORED + days * 86_400 + extra)
+        };
+        assert_eq!(at(0, 0), None);
+        assert_eq!(at(351, -1), None);
+        let ages = github_token_ages("proj", "2027-12-18");
+        let ran_out = github_token_ran_out("proj", "2027-12-18");
+        assert_eq!(at(351, 0).as_deref(), Some(ages.as_str()));
+        assert_eq!(at(366, -1).as_deref(), Some(ages.as_str()));
+        assert_eq!(at(366, 0).as_deref(), Some(ran_out.as_str()));
+        assert_eq!(at(5000, 0).as_deref(), Some(ran_out.as_str()));
+        // A stored time in the future is no age at all.
+        assert_eq!(
+            github_age_warning("proj", STORED, STORED - 400 * 86_400),
+            None
+        );
+    }
+
+    #[test]
+    fn the_warnings_are_the_pinned_texts() {
+        assert_eq!(
+            github_not_read("proj", GITHUB_TOKEN_NOT_SENDABLE),
+            "agentspace: Could not read proj's GitHub token (it is empty or holds a CR, an LF or a NUL); gh and git on the host will not use it this session."
+        );
+        assert_eq!(
+            github_token_ages("proj", "2027-12-18"),
+            "agentspace: proj's GitHub token runs out on 2027-12-18; store a new one with agentspace-operator github-token -Project proj."
+        );
+        assert_eq!(
+            github_token_ran_out("proj", "2027-12-18"),
+            "agentspace: proj's GitHub token ran out on 2027-12-18; store a new one with agentspace-operator github-token -Project proj."
+        );
+    }
+}
 
 #[cfg(test)]
 mod bearer_tests {
