@@ -55,7 +55,7 @@ $script:HpSignIn = "agentspace: AWS sign-in has expired. Run 'aws login --remote
 # (docs/operator.md, deploy, step 3; dev lead, 2026-11-28, for v1.0-T00, pin L2), and the made-up image the
 # stand-in aws answers it with. The parameter's name is passed from PowerShell, never from Git Bash, which
 # rewrites an argument that starts with /aws/ into a Windows path.
-$script:HpArmImageParameter = '/aws/service/canonical/ubuntu/server/26.04/stable/current/arm64/hvm/ebs-gp3/ami-id'
+$script:HpArmImageParameter = '/aws/service/canonical/ubuntu/server-minimal/26.04/stable/current/arm64/hvm/ebs-gp3/ami-id'
 $script:HpImage = 'ami' + '-' + ('0' * 17)
 
 # ---- The stand-in program -------------------------------------------------------------------------

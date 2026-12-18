@@ -1166,7 +1166,7 @@ pub const DEFAULT_IMAGE: &str = "ami-0d0d0d0d";
 /// The `linux/arm64` image parameter, which every `linux/arm64` host's creating
 /// `deploy` reads (D111).
 pub const ARM64_PARAMETER: &str =
-    "/aws/service/canonical/ubuntu/server/26.04/stable/current/arm64/hvm/ebs-gp3/ami-id";
+    "/aws/service/canonical/ubuntu/server-minimal/26.04/stable/current/arm64/hvm/ebs-gp3/ami-id";
 
 /// `ssm describe-instance-information`'s answer for a host whose Session Manager agent is online.
 pub fn json_online() -> String {

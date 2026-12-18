@@ -54,13 +54,37 @@ pub struct Linux {
     localswim: LocalswimTarget,
 }
 
-/// `linux/arm64`: Canonical's public parameter for Ubuntu 26.04 LTS on `arm64` (D111), and the
-/// template's own type.
+/// Canonical's public parameter for Ubuntu 26.04 LTS `server-minimal` on `arm64`, the image a new
+/// `linux/arm64` stack is given (D183 M1, M2).
+pub const LINUX_ARM64_MINIMAL_IMAGE: &str =
+    "/aws/service/canonical/ubuntu/server-minimal/26.04/stable/current/arm64/hvm/ebs-gp3/ami-id";
+
+/// Canonical's public parameter for the full Ubuntu 26.04 LTS server image on `arm64`, the image
+/// before D183 (D111), kept beside the minimal one so a return to it is one line (D183 M2).
+pub const LINUX_ARM64_FULL_IMAGE: &str =
+    "/aws/service/canonical/ubuntu/server/26.04/stable/current/arm64/hvm/ebs-gp3/ami-id";
+
+/// Canonical's public parameter for Ubuntu 26.04 LTS `server-minimal` on `amd64`, the image a new
+/// `linux/amd64` stack is given (D183 M1, M2).
+pub const LINUX_AMD64_MINIMAL_IMAGE: &str =
+    "/aws/service/canonical/ubuntu/server-minimal/26.04/stable/current/amd64/hvm/ebs-gp3/ami-id";
+
+/// Canonical's public parameter for the full Ubuntu 26.04 LTS server image on `amd64`, the image
+/// before D183 (D91's reading, D94), kept beside the minimal one so a return to it is one line
+/// (D183 M2).
+pub const LINUX_AMD64_FULL_IMAGE: &str =
+    "/aws/service/canonical/ubuntu/server/26.04/stable/current/amd64/hvm/ebs-gp3/ami-id";
+
+/// `linux/arm64`: Canonical's public parameter for Ubuntu 26.04 LTS `server-minimal` on `arm64`
+/// (D183 M1), and the template's own type.
+///
+/// The image is this one setting (D183 M2): a return to the full image is one line of product
+/// code, `image_parameter` below set to [`LINUX_ARM64_FULL_IMAGE`]; the tests, conformance cases
+/// and docs/operator.md rows that pin the minimal parameter change with it. Either way only a new
+/// stack takes it: a live stack keeps its image, since an update never passes `ImageId`.
 pub static LINUX_ARM64: Linux = Linux {
     platform: "linux/arm64",
-    image_parameter: Some(
-        "/aws/service/canonical/ubuntu/server/26.04/stable/current/arm64/hvm/ebs-gp3/ami-id",
-    ),
+    image_parameter: Some(LINUX_ARM64_MINIMAL_IMAGE),
     new_stack_instance_type: None,
     localswim: LocalswimTarget {
         goos: "linux",
@@ -69,12 +93,16 @@ pub static LINUX_ARM64: Linux = Linux {
     },
 };
 
-/// `linux/amd64`: Canonical's public parameter for Ubuntu 26.04 LTS on `amd64`, and `m8a.xlarge`.
+/// `linux/amd64`: Canonical's public parameter for Ubuntu 26.04 LTS `server-minimal` on `amd64`
+/// (D183 M1), and `m8a.xlarge`.
+///
+/// The image is this one setting (D183 M2): a return to the full image is one line of product
+/// code, `image_parameter` below set to [`LINUX_AMD64_FULL_IMAGE`]; the tests, conformance cases
+/// and docs/operator.md rows that pin the minimal parameter change with it. Either way only a new
+/// stack takes it: a live stack keeps its image, since an update never passes `ImageId`.
 pub static LINUX_AMD64: Linux = Linux {
     platform: "linux/amd64",
-    image_parameter: Some(
-        "/aws/service/canonical/ubuntu/server/26.04/stable/current/amd64/hvm/ebs-gp3/ami-id",
-    ),
+    image_parameter: Some(LINUX_AMD64_MINIMAL_IMAGE),
     new_stack_instance_type: Some("m8a.xlarge"),
     localswim: LocalswimTarget {
         goos: "linux",
