@@ -29,10 +29,10 @@ const AMD64: &str = "linux/amd64";
 /// The image the stand-in's `ssm get-parameter` answers with: made up, in the form the page gives.
 const IMAGE: &str = "ami-0123456789abcdef0";
 const CANONICAL: &str =
-    "/aws/service/canonical/ubuntu/server/26.04/stable/current/amd64/hvm/ebs-gp3/ami-id";
+    "/aws/service/canonical/ubuntu/server-minimal/26.04/stable/current/amd64/hvm/ebs-gp3/ami-id";
 /// Canonical's public parameter for the Ubuntu 26.04 `arm64` image (D111).
 const CANONICAL_ARM64: &str =
-    "/aws/service/canonical/ubuntu/server/26.04/stable/current/arm64/hvm/ebs-gp3/ami-id";
+    "/aws/service/canonical/ubuntu/server-minimal/26.04/stable/current/arm64/hvm/ebs-gp3/ami-id";
 
 struct Signing {
     rig: Rig,

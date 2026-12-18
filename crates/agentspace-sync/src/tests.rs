@@ -2128,8 +2128,7 @@ mod host_deploy_and_provision {
 
     /// `linux/arm64`'s public image parameter, which every `linux/arm64` host's creating deploy
     /// reads (D111).
-    const ARM64_PARAMETER: &str =
-        "/aws/service/canonical/ubuntu/server/26.04/stable/current/arm64/hvm/ebs-gp3/ami-id";
+    const ARM64_PARAMETER: &str = "/aws/service/canonical/ubuntu/server-minimal/26.04/stable/current/arm64/hvm/ebs-gp3/ami-id";
 
     /// Seeds swimcoach's record and `PROJECT`'s host on `platform`, `creating`.
     fn seed_on(w: &World, platform: &str) -> agentspace_hosts::HostKey {
@@ -2177,7 +2176,7 @@ mod host_deploy_and_provision {
         for (platform, parameter, stack, extras) in [
             (
                 "linux/amd64",
-                "/aws/service/canonical/ubuntu/server/26.04/stable/current/amd64/hvm/ebs-gp3/ami-id",
+                "/aws/service/canonical/ubuntu/server-minimal/26.04/stable/current/amd64/hvm/ebs-gp3/ami-id",
                 "agentspace-linux-amd64-host-example",
                 "",
             ),

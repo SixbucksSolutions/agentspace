@@ -281,7 +281,8 @@ fn every_linux_remote_command_keeps_fa15s_rule() {
 }
 
 /// The two Linux platforms differ only in the image, a new stack's instance type and the localswim
-/// target (D94; pin P41 of v0.12-T01): every other row is equal.
+/// target (D94; pin P41 of v0.12-T01): every other row is equal. `linux/arm64`'s image is the
+/// `server-minimal` parameter (D183 M1, M2).
 #[test]
 fn the_two_linux_platforms_differ_only_in_image_type_and_localswim_target() {
     let (arm, amd) = (&LINUX_ARM64, &LINUX_AMD64);
@@ -289,7 +290,9 @@ fn the_two_linux_platforms_differ_only_in_image_type_and_localswim_target() {
     assert_ne!(arm.new_stack_instance_type(), amd.new_stack_instance_type());
     assert_eq!(
         arm.image_parameter(),
-        Some("/aws/service/canonical/ubuntu/server/26.04/stable/current/arm64/hvm/ebs-gp3/ami-id")
+        Some(
+            "/aws/service/canonical/ubuntu/server-minimal/26.04/stable/current/arm64/hvm/ebs-gp3/ami-id"
+        )
     );
     assert_eq!(arm.new_stack_instance_type(), None);
     assert_eq!(
@@ -334,6 +337,54 @@ fn the_two_linux_platforms_differ_only_in_image_type_and_localswim_target() {
         arm.remote_command("x").unwrap(),
         amd.remote_command("x").unwrap()
     );
+}
+
+/// Each Linux platform's image is Canonical's `server-minimal` parameter, one setting a platform,
+/// and the full image's parameter is kept beside it, differing only in `server` against
+/// `server-minimal`, so a return to it is one line (D183 M1, M2).
+#[test]
+fn each_linux_platform_takes_the_minimal_image_with_the_full_one_kept_beside_it() {
+    assert_eq!(
+        LINUX_ARM64.image_parameter(),
+        Some(
+            "/aws/service/canonical/ubuntu/server-minimal/26.04/stable/current/arm64/hvm/ebs-gp3/ami-id"
+        ),
+        "linux/arm64's image is the server-minimal parameter (D183 M1)"
+    );
+    assert_eq!(
+        LINUX_AMD64.image_parameter(),
+        Some(
+            "/aws/service/canonical/ubuntu/server-minimal/26.04/stable/current/amd64/hvm/ebs-gp3/ami-id"
+        ),
+        "linux/amd64's image is the server-minimal parameter (D183 M1)"
+    );
+    assert_eq!(
+        crate::LINUX_ARM64_FULL_IMAGE,
+        "/aws/service/canonical/ubuntu/server/26.04/stable/current/arm64/hvm/ebs-gp3/ami-id",
+        "linux/arm64's full image parameter is kept beside it (D183 M2)"
+    );
+    assert_eq!(
+        crate::LINUX_AMD64_FULL_IMAGE,
+        "/aws/service/canonical/ubuntu/server/26.04/stable/current/amd64/hvm/ebs-gp3/ami-id",
+        "linux/amd64's full image parameter is kept beside it (D183 M2)"
+    );
+    for (minimal, full) in [
+        (
+            crate::LINUX_ARM64_MINIMAL_IMAGE,
+            crate::LINUX_ARM64_FULL_IMAGE,
+        ),
+        (
+            crate::LINUX_AMD64_MINIMAL_IMAGE,
+            crate::LINUX_AMD64_FULL_IMAGE,
+        ),
+    ] {
+        assert_ne!(minimal, full);
+        assert_eq!(
+            minimal.replacen("/ubuntu/server-minimal/", "/ubuntu/server/", 1),
+            full,
+            "the full and minimal parameters differ only in server against server-minimal (D183 M2)"
+        );
+    }
 }
 
 #[test]

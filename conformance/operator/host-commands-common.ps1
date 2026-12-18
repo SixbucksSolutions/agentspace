@@ -757,7 +757,7 @@ function Get-CallStack([string]$Stack) { "cloudformation describe-stacks --regio
 # (docs/operator.md, deploy, step 3; dev lead, 2026-11-28, for v1.0-T00, pin L2), and the made-up image the
 # stand-in aws answers it with. The parameter's name is passed from PowerShell, never from Git Bash, which
 # rewrites an argument that starts with /aws/ into a Windows path.
-$script:ArmImageParameter = '/aws/service/canonical/ubuntu/server/26.04/stable/current/arm64/hvm/ebs-gp3/ami-id'
+$script:ArmImageParameter = '/aws/service/canonical/ubuntu/server-minimal/26.04/stable/current/arm64/hvm/ebs-gp3/ami-id'
 $script:StandInImage = 'ami' + '-' + ('0' * 17)
 function Get-CallGetParameter([string]$Name) { "ssm get-parameter --region us-east-2 --output json --name $Name" }
 function Get-CallDescribe([string]$Id) { "ec2 describe-instances --region us-east-2 --output json --instance-ids $Id" }

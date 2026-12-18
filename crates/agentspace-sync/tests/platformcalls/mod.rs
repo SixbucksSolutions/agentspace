@@ -40,7 +40,7 @@ pub const IMAGE17: &str = "ami-0b0b0b0b0b0b0b0b0";
 /// `linux/arm64`'s, which the box's and every `linux/arm64` host's creating deploy reads (D111),
 /// is `common`'s `ARM64_PARAMETER`.
 pub const AMD64_PARAMETER: &str =
-    "/aws/service/canonical/ubuntu/server/26.04/stable/current/amd64/hvm/ebs-gp3/ami-id";
+    "/aws/service/canonical/ubuntu/server-minimal/26.04/stable/current/amd64/hvm/ebs-gp3/ami-id";
 pub const WINDOWS_PARAMETER: &str =
     "/aws/service/ami-windows-latest/Windows_Server-2025-English-Full-Base";
 
