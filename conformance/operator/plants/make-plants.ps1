@@ -161,7 +161,7 @@ $defs = [ordered]@{
   # ri16: up does not note the instance after its own start and wait.
   ri16 = @{ File = $commands; Old = "        known_ready.as_deref(),`n    )`n    .inspect(|id| agentspace_run::note_ready_instance(id))`n"; New = "        known_ready.as_deref(),`n    )`n" }
   # ri17: sync does not forget the earlier instance before its own start and wait.
-  ri17 = @{ File = $syncing; Old = "    agentspace_run::forget_ready_instance();`n    start_and_wait_on(`n"; New = "    start_and_wait_on(`n" }
+  ri17 = @{ File = $syncing; Old = "    agentspace_run::forget_ready_instance();`n    // In the host's own region, its record's (D183 R2).`n    start_and_wait_on(`n"; New = "    // In the host's own region, its record's (D183 R2).`n    start_and_wait_on(`n" }
   # ri18: the instance is forgotten only after an install that exited 0, so a failed one keeps it.
   ri18 = @{ File = $syncing; Old = "    agentspace_run::forget_ready_instance();`n    check(installed?, INSTALL_FAILED)?;`n"; New = "    check(installed?, INSTALL_FAILED)?;`n    agentspace_run::forget_ready_instance();`n" }
   # st1 to st16: start.log (E1.08-T02-S01, #0473; D171 G3, D172 K12), each tagged in test-start-log.ps1 but st13
