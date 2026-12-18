@@ -55,6 +55,7 @@ use crate::deploy::{self, full_home, read_hosts};
 use crate::fingerprint::NoFingerprint;
 use crate::patch_wait::PatchOutcome;
 use crate::quick::{Choice, Inputs};
+use crate::zone::Creation;
 use crate::{Seams, step_failed};
 
 /// The resync's [`Say`] (D132; Q1's ruling; D138 S1): the run's own, with every progress line
@@ -597,7 +598,18 @@ fn log_placed(log: &Log, placed: &PendingPlaced) {
         Some(&format!("placed={}", placed.placed)),
         None,
     );
-    for lease in &placed.unplaced {
+    log_unplaced(log, &placed.unplaced);
+    // From v1.0-T00 (pin S-RUNLOG): the project's stable alias could not be written by the call's
+    // last write of it, which leaves every lease placed and is no failure of the run.
+    if let Some(why) = &placed.stable_alias {
+        log.line_with("place alias", "failed", None, Some(why));
+    }
+}
+
+/// One line per lease in `unplaced`, in its order: `place failed lease=<id> reason=<message>`,
+/// `place refused lease=<id>` or `place left lease=<id>` (operator.md, provision, "Its log").
+fn log_unplaced(log: &Log, unplaced: &[Unplaced]) {
+    for lease in unplaced {
         let id = format!("lease={}", log_field(lease.lease_id()));
         match lease {
             Unplaced::Failed(f) => log.line_with("place", "failed", Some(&id), Some(&f.message)),
@@ -605,11 +617,59 @@ fn log_placed(log: &Log, placed: &PendingPlaced) {
             Unplaced::Left { .. } => log.line_with("place", "left", Some(&id), None),
         }
     }
-    // From v1.0-T00 (pin S-RUNLOG): the project's stable alias could not be written by the call's
-    // last write of it, which leaves every lease placed and is no failure of the run.
-    if let Some(why) = &placed.stable_alias {
-        log.line_with("place alias", "failed", None, Some(why));
+}
+
+/// Step 4's refusal when its creating deploy found no zone for the host (D183 Z2; operator.md,
+/// provision, step 4): the EC2 driver's `refuse_unoffered_keyed` for the host `key`, `offered`
+/// being every type some zone of the region with a subnet offers, which answers `unsatisfiable`
+/// each `pending` lease of the key whose size's type is not among them. It takes the lease state
+/// lock again, since step 4.4 released it before any call to AWS. Each lease it answered is logged
+/// `place refused lease=<id>`, and each it could not `place failed lease=<id> reason=<message>`, as
+/// step 9 logs them; a failure of the whole call is logged `place failed reason=<message>`. It
+/// changes nothing else, and the run's `deploy failed` line follows it.
+fn refuse_unoffered_for(ctx: &Context, env: Env<'_>, key: &HostKey, log: &Log, offered: &[String]) {
+    let refused = driver_context(ctx, env).and_then(|d| {
+        agentspace_driver_ec2::refuse_unoffered_keyed(&d, key, offered).map_err(|f| Failure {
+            message: format!("agentspace: {}", f.message),
+            caller: agentspace_operator_api::CallerFailure::Same,
+        })
+    });
+    match refused {
+        Ok(unplaced) => log_unplaced(log, &unplaced),
+        Err(f) => log.failed("place", &f),
     }
+}
+
+/// Where a run's step fails: its host, the home its registry is in, whether the record was `ready`
+/// as the run began, and its log.
+struct Failing<'a> {
+    key: &'a HostKey,
+    home: &'a Path,
+    was_ready: bool,
+    log: &'a Log,
+}
+
+/// Step 4's end for a deploy that failed (operator.md, provision, step 4): **a creation with no
+/// zone for the host (D183 Z2) first answers `unsatisfiable` each `pending` lease whose type no
+/// zone offers** ([`refuse_unoffered_for`], one `place` line each), and no stack was made; then,
+/// for every failure, `deploy failed[ type=<type>] reason=<message>` and the record's failure, as
+/// before v1.11. Returns the failure the run ends with: a no zone's is
+/// [`NoZone::failure`](crate::zone::NoZone::failure)'s.
+fn deploy_failed(
+    ctx: &Context,
+    env: Env<'_>,
+    at: &Failing<'_>,
+    type_field: Option<&str>,
+    failed: Creation,
+) -> Failure {
+    if let Creation::NoZone(no_zone) = &failed {
+        refuse_unoffered_for(ctx, env, at.key, at.log, &no_zone.offered);
+    }
+    let f = failed.into_failure();
+    at.log
+        .line_with("deploy", "failed", type_field, Some(&f.message));
+    record_failure_for(at.home, at.key, at.was_ready, at.log);
+    f
 }
 
 /// [`place_and_record_for`] for `project`'s `linux/arm64` host.
@@ -846,11 +906,19 @@ pub(crate) fn run_keyed(
     // pin P26). A step 4 that failed before it found a type logs no `type` field (pin P24).
     let found = find_type_for(ctx, env, &home, key).map_err(|f| fail("deploy", f))?;
     let type_field = found.map(|t| format!("type={}", log_field(t)));
-    let deployed = deploy::host_stack_keyed(ctx, ca_env, key, platform, found, say, aws, seams);
-    let instance_id = deployed.inspect_err(|f| {
-        log.line_with("deploy", "failed", type_field.as_deref(), Some(&f.message));
-        record_failure_for(&home, key, was_ready, &log);
-    })?;
+    let deployed = deploy::host_stack_creating(ctx, ca_env, key, platform, found, say, aws, seams);
+    let instance_id = match deployed {
+        Ok(instance_id) => instance_id,
+        Err(failed) => {
+            let at = Failing {
+                key,
+                home: &home,
+                was_ready,
+                log: &log,
+            };
+            return Err(deploy_failed(ctx, env, &at, type_field.as_deref(), failed));
+        }
+    };
     log.line_with("deploy", "done", type_field.as_deref(), None);
 
     // Step 5: start and wait, with no push, on the host's platform. A host's deadline hint names
@@ -2186,6 +2254,152 @@ mod tests {
         );
         assert!(success.is_some(), "{lines:?}");
         assert!(lines[1].starts_with("place refused lease="), "{lines:?}");
+    }
+
+    /// D183 Z2 in a run: a creation with no zone answers `unsatisfiable` each pending lease whose
+    /// type no zone offers, one `place refused` line each, then ends `deploy failed` with the
+    /// operator's message; a lease whose type is offered stays `pending`. A record that was not
+    /// `ready` is recorded `failed`, as for every deploy failure.
+    #[test]
+    fn a_creation_with_no_zone_refuses_the_unoffered_leases_then_fails_the_deploy() {
+        let dir = Scratch::new("no-zone");
+        let ctx = crate::tests::ctx_in(dir.path());
+        let home = full_home(&ctx);
+        legacy(&home);
+        let key = HostKey::linux_arm64(BOX_PROJECT);
+        // A host being made: `creating`, which a failure records `failed`.
+        deploy::change_record(&home, &key, |r| {
+            r.state = HostState::Creating;
+            true
+        })
+        .unwrap();
+        let state = home.join(".agentspace");
+        let leases = vec![
+            box_lease(1, "pending", "l"),
+            box_lease(2, "pending", "s"),
+            box_lease(3, "pending", "xl"),
+        ];
+        let bytes = agentspace_state::serialize(&agentspace_state::StateFile { leases }).unwrap();
+        std::fs::write(state.join("leases.json"), bytes).unwrap();
+        let path = dir.path().join("provision.log");
+        let log = open_log(&path).unwrap();
+        let no_zone = crate::zone::NoZone {
+            region: "us-east-1".to_string(),
+            instance_type: "m9g.4xlarge".to_string(),
+            offered: ["c9g.large", "m9g.large", "m9g.xlarge"]
+                .map(str::to_string)
+                .to_vec(),
+        };
+        let at = Failing {
+            key: &key,
+            home: &home,
+            was_ready: false,
+            log: &log,
+        };
+        let f = deploy_failed(
+            &ctx,
+            &no_env,
+            &at,
+            Some("type=m9g.4xlarge"),
+            Creation::NoZone(no_zone),
+        );
+        drop(log);
+        assert_eq!(
+            f.message,
+            "agentspace: No zone of region 'us-east-1' offers instance type 'm9g.4xlarge'; no stack was made."
+        );
+        let lines: Vec<String> = std::fs::read_to_string(&path)
+            .unwrap()
+            .lines()
+            .map(|l| l.split_once(' ').unwrap().1.to_string())
+            .collect();
+        assert_eq!(
+            lines,
+            [
+                format!("place refused lease={}", box_lease(1, "pending", "l").id),
+                format!("place refused lease={}", box_lease(3, "pending", "xl").id),
+                "deploy failed type=m9g.4xlarge reason=No zone of region 'us-east-1' offers instance type 'm9g.4xlarge'; no stack was made.".to_string(),
+            ]
+        );
+        let after = agentspace_state::read(&state).unwrap().leases;
+        let states: Vec<&str> = after.iter().map(|r| r.state.as_str()).collect();
+        assert_eq!(states, ["unsatisfiable", "pending", "unsatisfiable"]);
+        assert_eq!(
+            after[0].reasons.as_ref().unwrap()[0].message,
+            "Project 'swimcoach' cannot have a host of size 'l' made now: no place agentspace can make hosts in offers it."
+        );
+        // The record was `creating`: it is now `failed`.
+        let hosts = read_hosts(&home).unwrap();
+        assert_eq!(
+            agentspace_hosts::host_for(&hosts, BOX_PROJECT)
+                .unwrap()
+                .state,
+            HostState::Failed
+        );
+    }
+
+    /// Any other deploy failure refuses nothing and logs as before v1.11; a whole refusal call that
+    /// fails is one `place failed` line before the deploy's.
+    #[test]
+    fn another_deploy_failure_refuses_nothing_and_a_failed_refusal_is_logged() {
+        let dir = Scratch::new("no-zone-other");
+        let ctx = crate::tests::ctx_in(dir.path());
+        let home = full_home(&ctx);
+        legacy(&home);
+        let key = HostKey::linux_arm64(BOX_PROJECT);
+        let state = home.join(".agentspace");
+        let leases = vec![box_lease(1, "pending", "l")];
+        let bytes = agentspace_state::serialize(&agentspace_state::StateFile { leases }).unwrap();
+        std::fs::write(state.join("leases.json"), &bytes).unwrap();
+        let path = dir.path().join("provision.log");
+        let log = open_log(&path).unwrap();
+        let at = Failing {
+            key: &key,
+            home: &home,
+            was_ready: true,
+            log: &log,
+        };
+        let failed =
+            step_failed("agentspace: Stack deploy failed; see the stack events in the console.");
+        let f = deploy_failed(&ctx, &no_env, &at, None, Creation::Failed(failed.clone()));
+        assert_eq!(f, failed);
+        assert_eq!(std::fs::read(state.join("leases.json")).unwrap(), bytes);
+        // A lease state file that cannot be read: the refusal fails as a whole.
+        std::fs::write(state.join("leases.json"), b"{").unwrap();
+        let no_zone = crate::zone::NoZone {
+            region: "us-east-2".to_string(),
+            instance_type: "m9g.xlarge".to_string(),
+            offered: Vec::new(),
+        };
+        deploy_failed(&ctx, &no_env, &at, None, Creation::NoZone(no_zone));
+        drop(log);
+        let lines: Vec<String> = std::fs::read_to_string(&path)
+            .unwrap()
+            .lines()
+            .map(|l| l.split_once(' ').unwrap().1.to_string())
+            .collect();
+        assert_eq!(lines.len(), 3, "{lines:?}");
+        assert_eq!(
+            lines[0],
+            "deploy failed reason=Stack deploy failed; see the stack events in the console."
+        );
+        assert!(
+            lines[1].starts_with("place failed reason=The lease records could not be read: "),
+            "{lines:?}"
+        );
+        assert_eq!(
+            lines[2],
+            "deploy failed reason=No zone of region 'us-east-2' offers instance type 'm9g.xlarge'; no stack was made."
+        );
+        assert_eq!(std::fs::read(state.join("leases.json")).unwrap(), b"{");
+        // A record that was `ready` as the run began stays `ready`.
+        let hosts = read_hosts(&home).unwrap();
+        assert_eq!(
+            agentspace_hosts::host_for(&hosts, BOX_PROJECT)
+                .unwrap()
+                .state,
+            HostState::Ready
+        );
     }
 
     #[test]

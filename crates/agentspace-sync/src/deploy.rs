@@ -29,7 +29,8 @@ use agentspace_operator_api::{Aws, AwsError, Call, Context, Failure, HostPlatfor
 use serde_json::Value;
 
 use crate::files::{self, Places};
-use crate::{Seams, params, read_public_key, registry, step_failed, text};
+use crate::zone::{self, Creation};
+use crate::{Seams, read_public_key, registry, step_failed, text};
 
 /// What the existence check found (operator.md, deploy).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -128,7 +129,9 @@ pub(crate) fn host_stack(
 
 /// A host's existence check and steps 1 to 5 (operator.md, deploy), for the host `key`, on
 /// `platform`, its seam. `instance_type` is `-InstanceType`'s value, or a
-/// provisioning run's. Returns the instance ID.
+/// provisioning run's. Returns the instance ID. It is [`host_stack_creating`] with a creation
+/// that finds no zone failing with [`NoZone::failure`](crate::zone::NoZone::failure)'s message, as
+/// a person's `deploy` fails.
 ///
 /// **A stack it creates on a platform whose seam names an image parameter** reads the image with
 /// one `ssm get-parameter` after the CA check and before any call that changes anything, and
@@ -153,6 +156,29 @@ pub(crate) fn host_stack_keyed(
     aws: &dyn Aws,
     seams: &Seams,
 ) -> Result<String, Failure> {
+    host_stack_creating(ctx, ca_env, key, platform, instance_type, say, aws, seams)
+        .map_err(Creation::into_failure)
+}
+
+/// [`host_stack_keyed`], whose creation that finds no zone of the region to put the host in (D183
+/// Z2) is told apart from every other failure, as [`Creation::NoZone`], before any call that
+/// changes anything, so a provisioning run can answer its leases `unsatisfiable`. Every other
+/// failure is [`Creation::Failed`], its message and exit unchanged.
+///
+/// **A stack it creates takes its subnet and VPC from [`zone::creation_placement`]** (step 2; D183
+/// Z1 to Z3): with no network listed for the current region, `stack-parameters.json`'s, read and
+/// checked at the same point and in the same way as before v1.11, with no zone read made.
+#[allow(clippy::too_many_arguments)]
+pub(crate) fn host_stack_creating(
+    ctx: &Context,
+    ca_env: &CaEnv,
+    key: &HostKey,
+    platform: &dyn HostPlatform,
+    instance_type: Option<&str>,
+    say: &dyn Say,
+    aws: &dyn Aws,
+    seams: &Seams,
+) -> Result<String, Creation> {
     let places = Places::new(ctx);
     let home = full_home(ctx);
     let hosts = read_hosts(&home)?;
@@ -173,20 +199,17 @@ pub(crate) fn host_stack_keyed(
         Existence::Create => {
             // Steps 1 and 2.
             let public_key = read_public_key(&places)?;
-            let path = places.stack_parameters();
-            let parameters = params::read(&path)?;
-            let find = |name: &str| {
-                parameters
-                    .iter()
-                    .find(|(n, _)| n == name)
-                    .map(|(_, v)| v.clone())
-            };
-            let (Some(subnet), Some(vpc)) = (find("SubnetId"), find("VpcId")) else {
-                return Err(step_failed(&format!(
-                    "agentspace: {} MUST name SubnetId and VpcId for a new host's stack.",
-                    path.display()
-                )));
-            };
+            // Step 2's subnet and VPC (D183 Z1 to Z3): the current region's chosen zone's, or,
+            // with no network listed for it, stack-parameters.json's, with no zone read made.
+            let size = zone::size_asked(instance_type, platform.new_stack_instance_type());
+            let (subnet, vpc) = zone::creation_placement(
+                aws,
+                region, // S01: the current region
+                None,   // S02: the region's network
+                platform.platform(),
+                size,
+                &places.stack_parameters(),
+            )?;
             // Step 3: the CA check, then its public key without its comment.
             (seams.ca_check)(ctx, ca_env)?;
             let ca_key = ca_key_for_stack(&places.ca_public_key())?;
@@ -226,7 +249,7 @@ pub(crate) fn host_stack_keyed(
     run_deploy(&places, region, &stack, overrides.as_deref(), aws, seams)?;
 
     // Step 5.
-    refresh_instance(ctx, key, region, &stack, say, aws)
+    Ok(refresh_instance(ctx, key, region, &stack, say, aws)?)
 }
 
 /// Step 3's image read (operator.md, deploy, step 3; Calls by command; pins P43 and P59 of

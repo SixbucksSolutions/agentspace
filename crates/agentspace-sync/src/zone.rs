@@ -1,0 +1,986 @@
+//! The zone a stack `deploy` creates goes in (docs/operator.md, deploy, "Where a new host goes";
+//! D183 R7, Z1 to Z5; #0315): the current region's least-used zone that offers the host's
+//! platform's whole size ladder.
+//!
+//! RFC 2119 keywords, and the capitals are load-bearing.
+//!
+//! - **Only a creation reads it.** A stack `deploy` updates is given no subnet, ever (Z4), so a
+//!   host is never moved.
+//! - **With no network listed for the region, the subnet and VPC are `stack-parameters.json`'s**,
+//!   read and checked exactly as before v1.11, and neither read below is made (Z3).
+//! - **With a network, the candidates are its zones alone** (a zone with one of its subnets): those
+//!   that offer every type of the platform's ladder and the size asked (Z2); with none, those that
+//!   offer the size asked; with none of those, no zone, and no stack is made.
+//! - **Among the candidates, the zone holding the fewest agentspace hosts wins** (Z1), counted from
+//!   one `ec2 describe-instances` made only when there is a candidate; a tie goes to the first zone
+//!   in the byte order of its name.
+//! - **Each read is one call, and its answer is read strictly**: a member missing or not of its
+//!   form fails with `agentspace: Unexpected answer from ec2 <operation>: no <member>.`, which holds
+//!   no part of the answer. A failed call fails as every call does, #0034's sign-in message first.
+//! - **No ID is put in a message**: a subnet and a VPC reach `cloudformation deploy`'s arguments
+//!   alone.
+
+use std::path::Path;
+
+use agentspace_driver_ec2::{SIZES, instance_type_on};
+use agentspace_operator_api::{Aws, Call, Failure, Output};
+use serde_json::Value;
+
+use crate::{params, step_failed};
+
+/// The template's own `InstanceType` default (infra/agentspace.yaml, `Parameters.InstanceType`), the
+/// type a `linux/arm64` stack is made at when `deploy` is given none, since that platform's seam
+/// names no new stack type. A test reads it from the embedded template.
+pub(crate) const TEMPLATE_INSTANCE_TYPE: &str = "m9g.xlarge";
+
+/// Why a creating deploy stopped: a failure as every step has, or no zone to put the host in.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(crate) enum Creation {
+    /// Any failure but no zone, its message and exit unchanged.
+    Failed(Failure),
+    /// No zone of the region with a subnet in its network offers the size asked (Z2).
+    NoZone(NoZone),
+}
+
+impl From<Failure> for Creation {
+    fn from(f: Failure) -> Self {
+        Creation::Failed(f)
+    }
+}
+
+impl Creation {
+    /// The failure a person's `deploy` gives: the failure itself, or [`NoZone::failure`].
+    pub(crate) fn into_failure(self) -> Failure {
+        match self {
+            Creation::Failed(f) => f,
+            Creation::NoZone(no_zone) => no_zone.failure(),
+        }
+    }
+}
+
+/// What a creation with no zone knows (Z2), for the person's message and the run's refusals.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(crate) struct NoZone {
+    /// The region the creation was to be made in.
+    pub region: String,
+    /// The size asked: the type the deploy would have passed, or the template's default.
+    pub instance_type: String,
+    /// Every type some zone of the region with a subnet in its network offers, in the order the
+    /// offerings read asked for them, each once. A lease whose size's type is not in it is refused.
+    pub offered: Vec<String>,
+}
+
+impl NoZone {
+    /// The step's failure: `agentspace: No zone of region '<region>' offers instance type '<type>';
+    /// no stack was made.`
+    pub(crate) fn failure(&self) -> Failure {
+        step_failed(&format!(
+            "agentspace: No zone of region '{}' offers instance type '{}'; no stack was made.",
+            self.region, self.instance_type
+        ))
+    }
+}
+
+/// `platform`'s size ladder (Z2): [`instance_type_on`] over [`SIZES`], smallest first, a size with
+/// no type on the platform left out (`xs` on `windows/amd64`), each type once.
+pub(crate) fn ladder(platform: &str) -> Vec<&'static str> {
+    let mut types: Vec<&'static str> = Vec::new();
+    for t in SIZES.iter().filter_map(|s| instance_type_on(platform, s)) {
+        if !types.contains(&t) {
+            types.push(t);
+        }
+    }
+    types
+}
+
+/// The size asked: the type a creating deploy passes, `-InstanceType`'s or a run's resize type,
+/// else the platform's new stack type, else the template's default.
+pub(crate) fn size_asked<'a>(
+    instance_type: Option<&'a str>,
+    new_stack_type: Option<&'a str>,
+) -> &'a str {
+    instance_type
+        .or(new_stack_type)
+        .unwrap_or(TEMPLATE_INSTANCE_TYPE)
+}
+
+/// The types the offerings read asks for: the ladder's, in [`SIZES`]'s order, then the size asked
+/// when it is not one of them.
+pub(crate) fn asked_types<'a>(ladder: &[&'a str], size_asked: &'a str) -> Vec<&'a str> {
+    let mut types = ladder.to_vec();
+    if !types.contains(&size_asked) {
+        types.push(size_asked);
+    }
+    types
+}
+
+/// The zones that have a subnet in the network, each once, its first subnet kept, in the network's
+/// order.
+fn zones_with_subnet<'s>(subnets: &[(&'s str, &'s str)]) -> Vec<(&'s str, &'s str)> {
+    let mut out: Vec<(&'s str, &'s str)> = Vec::new();
+    for &(zone, subnet) in subnets {
+        if !out.iter().any(|(z, _)| *z == zone) {
+            out.push((zone, subnet));
+        }
+    }
+    out
+}
+
+/// Whether `offerings`, (type, zone) pairs, say `zone` offers `instance_type`.
+fn offers(offerings: &[(String, String)], zone: &str, instance_type: &str) -> bool {
+    offerings
+        .iter()
+        .any(|(t, z)| t == instance_type && z == zone)
+}
+
+/// Z2's candidates, as (zone, subnet), in the byte order of the zone's name: of the zones with a
+/// subnet, those that offer every ladder type and the size asked; with none, those that offer the
+/// size asked; with none of those, none.
+pub(crate) fn candidates<'s>(
+    ladder: &[&str],
+    size_asked: &str,
+    subnets: &[(&'s str, &'s str)],
+    offerings: &[(String, String)],
+) -> Vec<(&'s str, &'s str)> {
+    let mut zones = zones_with_subnet(subnets);
+    zones.sort_by(|a, b| a.0.cmp(b.0));
+    let whole: Vec<(&str, &str)> = zones
+        .iter()
+        .copied()
+        .filter(|(zone, _)| {
+            offers(offerings, zone, size_asked) && ladder.iter().all(|t| offers(offerings, zone, t))
+        })
+        .collect();
+    if !whole.is_empty() {
+        return whole;
+    }
+    zones
+        .into_iter()
+        .filter(|(zone, _)| offers(offerings, zone, size_asked))
+        .collect()
+}
+
+/// Z1: of `candidates`, in the byte order of their names, the first that holds the fewest of the
+/// `counted` instances' zones; `None` when there is no candidate.
+pub(crate) fn pick<'s>(
+    candidates: &[(&'s str, &'s str)],
+    counted: &[String],
+) -> Option<(&'s str, &'s str)> {
+    let mut sorted = candidates.to_vec();
+    sorted.sort_by(|a, b| a.0.cmp(b.0));
+    let mut best: Option<((&'s str, &'s str), usize)> = None;
+    for candidate in sorted {
+        let n = counted.iter().filter(|z| z.as_str() == candidate.0).count();
+        if best.is_none_or(|(_, least)| n < least) {
+            best = Some((candidate, n));
+        }
+    }
+    best.map(|(chosen, _)| chosen)
+}
+
+/// The whole decision, pure (Z1, Z2): the (zone, subnet) a creation goes in, or `None` for no zone.
+/// `ladder` is the platform's, `size_asked` the type the deploy would pass, `subnets` the network's
+/// (zone, subnet) pairs, `offerings` the (type, zone) pairs offered, and `counted` the zone of each
+/// agentspace instance counted. The run makes [`candidates`] and [`pick`] apart, so that it counts
+/// only when there is a candidate.
+#[cfg(test)]
+pub(crate) fn choose<'s>(
+    ladder: &[&str],
+    size_asked: &str,
+    subnets: &[(&'s str, &'s str)],
+    offerings: &[(String, String)],
+    counted: &[String],
+) -> Option<(&'s str, &'s str)> {
+    pick(&candidates(ladder, size_asked, subnets, offerings), counted)
+}
+
+/// Every type of `asked` that some zone with a subnet offers, in `asked`'s order, each once: what a
+/// run's refusal of its leases is judged against.
+pub(crate) fn offered_types(
+    asked: &[&str],
+    subnets: &[(&str, &str)],
+    offerings: &[(String, String)],
+) -> Vec<String> {
+    asked
+        .iter()
+        .filter(|t| subnets.iter().any(|(zone, _)| offers(offerings, zone, t)))
+        .map(|t| t.to_string())
+        .collect()
+}
+
+/// The `--filters` value of the offerings read: `Name=instance-type,Values=<types joined by
+/// commas>`.
+pub(crate) fn offerings_filter(types: &[&str]) -> String {
+    format!("Name=instance-type,Values={}", types.join(","))
+}
+
+/// The tag filter of the count: both stack names' forms (agentspace-hosts' `HostKey::stack_name`),
+/// which the template gives every instance as its `project` tag.
+pub(crate) const COUNT_TAG_FILTER: &str =
+    "Name=tag:project,Values=agentspace-host-*,agentspace-*-host-*";
+
+/// The state filter of the count: every state but `terminated`.
+pub(crate) const COUNT_STATE_FILTER: &str =
+    "Name=instance-state-name,Values=pending,running,shutting-down,stopping,stopped";
+
+/// The step's failure for a malformed answer of `ec2 <operation>`, naming the `member` missing.
+fn unexpected(operation: &str, member: &str) -> Failure {
+    step_failed(&format!(
+        "agentspace: Unexpected answer from ec2 {operation}: no {member}."
+    ))
+}
+
+/// Z2's read: one `ec2 describe-instance-type-offerings --location-type availability-zone --filters
+/// Name=instance-type,Values=<types>` (JSON), read as (type, zone) pairs from
+/// `InstanceTypeOfferings[].InstanceType` and `.Location`. A type a zone lacks is absent from the
+/// answer, which is no failure. An answer with no `InstanceTypeOfferings` array, or an element with
+/// no string `InstanceType` or `Location`, fails with its member named.
+pub(crate) fn read_offerings(
+    aws: &dyn Aws,
+    types: &[&str],
+) -> Result<Vec<(String, String)>, Failure> {
+    let filter = offerings_filter(types);
+    // S01: region
+    let answer = aws
+        .call(&Call {
+            service: "ec2",
+            operation: "describe-instance-type-offerings",
+            args: &["--location-type", "availability-zone", "--filters", &filter],
+            output: Output::Json,
+        })
+        .map_err(Failure::from)?;
+    const OPERATION: &str = "describe-instance-type-offerings";
+    let offerings = answer
+        .get("InstanceTypeOfferings")
+        .and_then(Value::as_array)
+        .ok_or_else(|| unexpected(OPERATION, "InstanceTypeOfferings"))?;
+    offerings
+        .iter()
+        .map(|o| {
+            let member = |name: &str| {
+                o.get(name)
+                    .and_then(Value::as_str)
+                    .map(str::to_string)
+                    .ok_or_else(|| {
+                        unexpected(OPERATION, &format!("InstanceTypeOfferings[].{name}"))
+                    })
+            };
+            Ok((member("InstanceType")?, member("Location")?))
+        })
+        .collect()
+}
+
+/// Z1's read: one `ec2 describe-instances --filters <tag filter> <state filter>` (JSON), the zone
+/// of each agentspace instance not terminated, from `Reservations[].Instances[].Placement
+/// .AvailabilityZone`. An answer with no `Reservations` array, a reservation with no `Instances`
+/// array, or an instance with no string zone fails with its member named.
+pub(crate) fn read_counted(aws: &dyn Aws) -> Result<Vec<String>, Failure> {
+    const OPERATION: &str = "describe-instances";
+    // S01: region
+    let answer = aws
+        .call(&Call {
+            service: "ec2",
+            operation: OPERATION,
+            args: &["--filters", COUNT_TAG_FILTER, COUNT_STATE_FILTER],
+            output: Output::Json,
+        })
+        .map_err(Failure::from)?;
+    let reservations = answer
+        .get("Reservations")
+        .and_then(Value::as_array)
+        .ok_or_else(|| unexpected(OPERATION, "Reservations"))?;
+    let mut zones = Vec::new();
+    for reservation in reservations {
+        let instances = reservation
+            .get("Instances")
+            .and_then(Value::as_array)
+            .ok_or_else(|| unexpected(OPERATION, "Reservations[].Instances"))?;
+        for instance in instances {
+            let zone = instance
+                .pointer("/Placement/AvailabilityZone")
+                .and_then(Value::as_str)
+                .ok_or_else(|| {
+                    unexpected(
+                        OPERATION,
+                        "Reservations[].Instances[].Placement.AvailabilityZone",
+                    )
+                })?;
+            zones.push(zone.to_string());
+        }
+    }
+    Ok(zones)
+}
+
+/// The subnet and VPC a stack `deploy` creates is given (operator.md, deploy, step 2; D183 Z1 to
+/// Z3), as (subnet, VPC).
+///
+/// - **`network` `None`**, no network listed for `region`: `stack_parameters`' `SubnetId` and
+///   `VpcId`, read and checked as before v1.11, and no call is made (Z3).
+/// - **`network` `Some((vpc, subnets))`**, the region's VPC and its (zone, subnet) pairs: one
+///   offerings read for `platform`'s ladder and `size_asked`, then, only when there is a candidate,
+///   one count; the chosen zone's subnet and the network's VPC. With no candidate,
+///   [`Creation::NoZone`], and no count is made.
+///
+/// The wiring of v1.11's regions supplies `region` and `network` from the laptop's settings.
+pub(crate) fn creation_placement(
+    aws: &dyn Aws,
+    region: &str,
+    network: Option<(&str, &[(&str, &str)])>,
+    platform: &str,
+    size_asked: &str,
+    stack_parameters: &Path,
+) -> Result<(String, String), Creation> {
+    let Some((vpc, subnets)) = network else {
+        return Ok(file_pair(stack_parameters)?);
+    };
+    let ladder = ladder(platform);
+    let asked = asked_types(&ladder, size_asked);
+    let offerings = read_offerings(aws, &asked)?;
+    let candidates = candidates(&ladder, size_asked, subnets, &offerings);
+    let no_zone = || {
+        Creation::NoZone(NoZone {
+            region: region.to_string(),
+            instance_type: size_asked.to_string(),
+            offered: offered_types(&asked, subnets, &offerings),
+        })
+    };
+    if candidates.is_empty() {
+        return Err(no_zone());
+    }
+    let counted = read_counted(aws)?;
+    // `pick` answers a zone whenever there is a candidate.
+    let (_, subnet) = pick(&candidates, &counted).ok_or_else(no_zone)?;
+    Ok((subnet.to_string(), vpc.to_string()))
+}
+
+/// `stack-parameters.json`'s `SubnetId` and `VpcId`, as a creation took them before v1.11: the
+/// file read and checked, then each value found by its name, and a file that names either not
+/// failing with `agentspace: <path> MUST name SubnetId and VpcId for a new host's stack.`
+fn file_pair(path: &Path) -> Result<(String, String), Failure> {
+    let parameters = params::read(path)?;
+    let find = |name: &str| {
+        parameters
+            .iter()
+            .find(|(n, _)| n == name)
+            .map(|(_, v)| v.clone())
+    };
+    let (Some(subnet), Some(vpc)) = (find("SubnetId"), find("VpcId")) else {
+        return Err(step_failed(&format!(
+            "agentspace: {} MUST name SubnetId and VpcId for a new host's stack.",
+            path.display()
+        )));
+    };
+    Ok((subnet, vpc))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use agentspace_operator_api::AwsError;
+    use serde_json::json;
+    use std::cell::RefCell;
+
+    // Made-up IDs in AWS's shapes, each marked as a test's (`0b0b...`, `0a0a...`).
+    const SUBNET_A: &str = "subnet-0b0b0b0b0b0b0b0a1";
+    const SUBNET_B: &str = "subnet-0b0b0b0b0b0b0b0b2";
+    const SUBNET_C: &str = "subnet-0b0b0b0b0b0b0b0c3";
+    const VPC: &str = "vpc-0a0a0a0a0a0a0a0a0";
+
+    const ARM: &str = "linux/arm64";
+
+    fn three() -> Vec<(&'static str, &'static str)> {
+        vec![
+            ("us-east-2a", SUBNET_A),
+            ("us-east-2b", SUBNET_B),
+            ("us-east-2c", SUBNET_C),
+        ]
+    }
+
+    /// Every type of `types` offered in every zone of `zones`.
+    fn offered(types: &[&str], zones: &[&str]) -> Vec<(String, String)> {
+        let mut out = Vec::new();
+        for z in zones {
+            for t in types {
+                out.push((t.to_string(), z.to_string()));
+            }
+        }
+        out
+    }
+
+    fn counted(zones: &[(&str, usize)]) -> Vec<String> {
+        zones
+            .iter()
+            .flat_map(|(z, n)| std::iter::repeat_n(z.to_string(), *n))
+            .collect()
+    }
+
+    // ---- The decision (Z1, Z2) ------------------------------------------------------------------
+
+    #[test]
+    fn the_ladders_are_the_size_maps_columns_with_xs_on_linux_alone() {
+        assert_eq!(
+            ladder(ARM),
+            [
+                "c9g.large",
+                "m9g.large",
+                "m9g.xlarge",
+                "m9g.2xlarge",
+                "m9g.4xlarge"
+            ]
+        );
+        assert_eq!(
+            ladder("linux/amd64"),
+            [
+                "c8a.large",
+                "m8a.large",
+                "m8a.xlarge",
+                "m8a.2xlarge",
+                "m8a.4xlarge"
+            ]
+        );
+        // windows/amd64 has no type for xs (D131), so its ladder has four types and no c8a.
+        assert_eq!(
+            ladder("windows/amd64"),
+            ["m8a.large", "m8a.xlarge", "m8a.2xlarge", "m8a.4xlarge"]
+        );
+        assert!(ladder("windows/arm64").is_empty());
+    }
+
+    #[test]
+    fn six_hosts_in_2a_and_none_elsewhere_places_a_new_host_in_2b() {
+        let l = ladder(ARM);
+        let offerings = offered(&l, &["us-east-2a", "us-east-2b", "us-east-2c"]);
+        assert_eq!(
+            choose(
+                &l,
+                "m9g.xlarge",
+                &three(),
+                &offerings,
+                &counted(&[("us-east-2a", 6)])
+            ),
+            Some(("us-east-2b", SUBNET_B))
+        );
+    }
+
+    #[test]
+    fn a_tie_goes_to_the_first_zone_in_name_order_whatever_the_networks_order() {
+        let l = ladder(ARM);
+        let offerings = offered(&l, &["us-east-2a", "us-east-2b", "us-east-2c"]);
+        let mut reversed = three();
+        reversed.reverse();
+        for subnets in [three(), reversed] {
+            // No host anywhere: 2a.
+            assert_eq!(
+                choose(&l, "m9g.xlarge", &subnets, &offerings, &[]),
+                Some(("us-east-2a", SUBNET_A))
+            );
+            // 2a and 2c hold one each, 2b two: 2a.
+            assert_eq!(
+                choose(
+                    &l,
+                    "m9g.xlarge",
+                    &subnets,
+                    &offerings,
+                    &counted(&[("us-east-2c", 1), ("us-east-2b", 2), ("us-east-2a", 1)])
+                ),
+                Some(("us-east-2a", SUBNET_A))
+            );
+            // 2c alone holds fewest.
+            assert_eq!(
+                choose(
+                    &l,
+                    "m9g.xlarge",
+                    &subnets,
+                    &offerings,
+                    &counted(&[("us-east-2a", 1), ("us-east-2b", 1)])
+                ),
+                Some(("us-east-2c", SUBNET_C))
+            );
+        }
+        // Byte order, not length: "us-east-2a" before "us-east-2aa" before "us-east-2b".
+        let odd = [
+            ("us-east-2b", SUBNET_B),
+            ("us-east-2aa", SUBNET_C),
+            ("us-east-2a", SUBNET_A),
+        ];
+        let offerings = offered(&l, &["us-east-2a", "us-east-2aa", "us-east-2b"]);
+        assert_eq!(
+            choose(
+                &l,
+                "m9g.xlarge",
+                &odd,
+                &offerings,
+                &counted(&[("us-east-2a", 1)])
+            ),
+            Some(("us-east-2aa", SUBNET_C))
+        );
+    }
+
+    #[test]
+    fn a_zone_lacking_one_ladder_type_is_passed_over_however_empty() {
+        let l = ladder(ARM);
+        let mut offerings = offered(&l, &["us-east-2a", "us-east-2b"]);
+        // 2c offers every type but the largest.
+        offerings.extend(offered(&l[..4], &["us-east-2c"]));
+        assert_eq!(
+            choose(
+                &l,
+                "m9g.large",
+                &three(),
+                &offerings,
+                &counted(&[("us-east-2a", 3), ("us-east-2b", 2)])
+            ),
+            Some(("us-east-2b", SUBNET_B))
+        );
+    }
+
+    #[test]
+    fn with_no_full_ladder_zone_the_zones_offering_the_size_asked_are_the_candidates() {
+        let l = ladder(ARM);
+        // No zone offers m9g.4xlarge; 2a and 2c offer m9g.xlarge, 2b does not.
+        let mut offerings = offered(
+            &["c9g.large", "m9g.large", "m9g.xlarge"],
+            &["us-east-2a", "us-east-2c"],
+        );
+        offerings.extend(offered(
+            &["c9g.large", "m9g.large", "m9g.2xlarge"],
+            &["us-east-2b"],
+        ));
+        assert_eq!(
+            candidates(&l, "m9g.xlarge", &three(), &offerings),
+            [("us-east-2a", SUBNET_A), ("us-east-2c", SUBNET_C)]
+        );
+        assert_eq!(
+            choose(
+                &l,
+                "m9g.xlarge",
+                &three(),
+                &offerings,
+                &counted(&[("us-east-2a", 2), ("us-east-2b", 0)])
+            ),
+            Some(("us-east-2c", SUBNET_C))
+        );
+    }
+
+    #[test]
+    fn a_full_ladder_zone_lacking_a_size_asked_outside_the_ladder_is_not_a_full_candidate() {
+        // A -InstanceType outside the ladder (r9g.large) is asked for: the whole-ladder zones must
+        // offer it too, so 2a, which lacks it, is passed over for 2b.
+        let l = ladder(ARM);
+        let mut offerings = offered(&l, &["us-east-2a", "us-east-2b"]);
+        offerings.push(("r9g.large".to_string(), "us-east-2b".to_string()));
+        assert_eq!(
+            choose(
+                &l,
+                "r9g.large",
+                &three(),
+                &offerings,
+                &counted(&[("us-east-2b", 4)])
+            ),
+            Some(("us-east-2b", SUBNET_B))
+        );
+    }
+
+    #[test]
+    fn no_zone_offering_the_size_asked_answers_none() {
+        let l = ladder(ARM);
+        let offerings = offered(
+            &["c9g.large", "m9g.large"],
+            &["us-east-2a", "us-east-2b", "us-east-2c"],
+        );
+        assert_eq!(choose(&l, "m9g.xlarge", &three(), &offerings, &[]), None);
+        assert_eq!(choose(&l, "m9g.xlarge", &three(), &[], &[]), None);
+        assert_eq!(
+            choose(&l, "m9g.xlarge", &[], &offered(&l, &["us-east-2a"]), &[]),
+            None
+        );
+    }
+
+    #[test]
+    fn a_zone_with_no_subnet_is_never_chosen() {
+        let l = ladder(ARM);
+        // 2d offers everything and holds nothing, but the network has no subnet there.
+        let offerings = offered(
+            &l,
+            &["us-east-2a", "us-east-2b", "us-east-2c", "us-east-2d"],
+        );
+        assert_eq!(
+            choose(
+                &l,
+                "m9g.xlarge",
+                &three(),
+                &offerings,
+                &counted(&[("us-east-2a", 1), ("us-east-2b", 1), ("us-east-2c", 1)])
+            ),
+            Some(("us-east-2a", SUBNET_A))
+        );
+        // Only 2d offers the size asked: no zone.
+        let offerings = offered(&l, &["us-east-2d"]);
+        assert_eq!(choose(&l, "m9g.xlarge", &three(), &offerings, &[]), None);
+        // A zone listed twice keeps its first subnet.
+        let twice = [("us-east-2a", SUBNET_A), ("us-east-2a", SUBNET_B)];
+        assert_eq!(
+            choose(&l, "m9g.xlarge", &twice, &offered(&l, &["us-east-2a"]), &[]),
+            Some(("us-east-2a", SUBNET_A))
+        );
+    }
+
+    #[test]
+    fn windows_ladder_is_judged_without_xs() {
+        // c8a.large, linux/amd64's xs, is offered nowhere: windows/amd64 needs none of it.
+        let l = ladder("windows/amd64");
+        let offerings = offered(&l, &["us-east-1a"]);
+        let subnets = [("us-east-1a", SUBNET_A), ("us-east-1f", SUBNET_B)];
+        assert_eq!(
+            candidates(&l, "m8a.xlarge", &subnets, &offerings),
+            [("us-east-1a", SUBNET_A)]
+        );
+        // linux/amd64's ladder holds c8a.large, so 1a is no whole-ladder zone there; it is still
+        // a candidate by the size asked.
+        let amd = ladder("linux/amd64");
+        assert_eq!(
+            candidates(&amd, "m8a.xlarge", &subnets, &offerings),
+            [("us-east-1a", SUBNET_A)]
+        );
+        let mut both = offerings.clone();
+        both.extend(offered(&amd, &["us-east-1f"]));
+        assert_eq!(
+            candidates(&amd, "m8a.xlarge", &subnets, &both),
+            [("us-east-1f", SUBNET_B)]
+        );
+    }
+
+    #[test]
+    fn the_size_asked_is_the_type_given_then_the_platforms_then_the_templates() {
+        assert_eq!(
+            size_asked(Some("m9g.2xlarge"), Some("m8a.xlarge")),
+            "m9g.2xlarge"
+        );
+        assert_eq!(size_asked(None, Some("m8a.xlarge")), "m8a.xlarge");
+        assert_eq!(size_asked(None, None), "m9g.xlarge");
+    }
+
+    #[test]
+    fn the_templates_default_is_the_one_infra_agentspace_yaml_gives() {
+        let template = std::str::from_utf8(crate::embedded::TEMPLATE).unwrap();
+        let block = template
+            .split_once("\n  InstanceType:\n")
+            .expect("the template has an InstanceType parameter")
+            .1;
+        let default = block
+            .lines()
+            .take_while(|l| l.starts_with("    "))
+            .find_map(|l| l.trim().strip_prefix("Default: "))
+            .expect("the InstanceType parameter has a default");
+        assert_eq!(default, TEMPLATE_INSTANCE_TYPE);
+    }
+
+    #[test]
+    fn the_offered_types_are_those_a_zone_with_a_subnet_offers() {
+        let asked = ["c9g.large", "m9g.large", "m9g.xlarge"];
+        let mut offerings = offered(&["c9g.large"], &["us-east-2a"]);
+        offerings.extend(offered(&["m9g.xlarge"], &["us-east-2z"]));
+        offerings.extend(offered(&["m9g.large", "c9g.large"], &["us-east-2b"]));
+        assert_eq!(
+            offered_types(&asked, &three(), &offerings),
+            ["c9g.large", "m9g.large"]
+        );
+    }
+
+    // ---- The reads --------------------------------------------------------------------------
+
+    /// Records each call as `<service> <operation> [<output>] <args joined by " | ">`, and answers
+    /// each operation from its own queue.
+    #[derive(Default)]
+    struct Recording {
+        calls: RefCell<Vec<String>>,
+        offerings: RefCell<Vec<Result<Value, AwsError>>>,
+        instances: RefCell<Vec<Result<Value, AwsError>>>,
+    }
+
+    impl Aws for Recording {
+        fn call(&self, call: &Call) -> Result<Value, AwsError> {
+            let output = match call.output {
+                Output::Json => "json",
+                Output::PassThrough => "pass",
+                Output::Ignore => "ignore",
+                Output::Checked => "checked",
+            };
+            self.calls.borrow_mut().push(format!(
+                "{} {} [{output}] {}",
+                call.service,
+                call.operation,
+                call.args.join(" | ")
+            ));
+            let queue = match (call.service, call.operation) {
+                ("ec2", "describe-instance-type-offerings") => &self.offerings,
+                ("ec2", "describe-instances") => &self.instances,
+                other => panic!("unexpected call {other:?}"),
+            };
+            queue.borrow_mut().remove(0)
+        }
+    }
+
+    fn offerings_answer(pairs: &[(String, String)]) -> Result<Value, AwsError> {
+        Ok(json!({"InstanceTypeOfferings": pairs
+            .iter()
+            .map(|(t, z)| json!({"InstanceType": t, "LocationType": "availability-zone", "Location": z}))
+            .collect::<Vec<_>>()}))
+    }
+
+    fn instances_answer(zones: &[&str]) -> Result<Value, AwsError> {
+        Ok(json!({"Reservations": [
+            {"Instances": zones.iter().map(|z| json!({"Placement": {"AvailabilityZone": z}})).collect::<Vec<_>>()},
+            {"Instances": []}
+        ]}))
+    }
+
+    const OFFERINGS_CALL: &str = "ec2 describe-instance-type-offerings [json] --location-type | availability-zone | --filters | Name=instance-type,Values=c9g.large,m9g.large,m9g.xlarge,m9g.2xlarge,m9g.4xlarge";
+    const COUNT_CALL: &str = "ec2 describe-instances [json] --filters | Name=tag:project,Values=agentspace-host-*,agentspace-*-host-* | Name=instance-state-name,Values=pending,running,shutting-down,stopping,stopped";
+
+    #[test]
+    fn each_read_passes_its_exact_arguments() {
+        let aws = Recording::default();
+        aws.offerings
+            .borrow_mut()
+            .push(offerings_answer(&offered(&ladder(ARM), &["us-east-2a"])));
+        aws.instances
+            .borrow_mut()
+            .push(instances_answer(&["us-east-2a"]));
+        let pairs = read_offerings(&aws, &asked_types(&ladder(ARM), "m9g.xlarge")).unwrap();
+        assert_eq!(pairs.len(), 5);
+        assert_eq!(read_counted(&aws).unwrap(), ["us-east-2a"]);
+        assert_eq!(*aws.calls.borrow(), [OFFERINGS_CALL, COUNT_CALL]);
+        // A size asked outside the ladder comes last; windows/amd64's ladder has no c8a.large.
+        let aws = Recording::default();
+        aws.offerings.borrow_mut().push(offerings_answer(&[]));
+        aws.offerings.borrow_mut().push(offerings_answer(&[]));
+        read_offerings(&aws, &asked_types(&ladder(ARM), "r9g.large")).unwrap();
+        read_offerings(&aws, &asked_types(&ladder("windows/amd64"), "m8a.xlarge")).unwrap();
+        assert_eq!(
+            *aws.calls.borrow(),
+            [
+                format!("{OFFERINGS_CALL},r9g.large"),
+                "ec2 describe-instance-type-offerings [json] --location-type | availability-zone | --filters | Name=instance-type,Values=m8a.large,m8a.xlarge,m8a.2xlarge,m8a.4xlarge".to_string(),
+            ]
+        );
+    }
+
+    #[test]
+    fn a_malformed_offerings_answer_names_its_member_and_nothing_of_the_answer() {
+        for (answer, member) in [
+            (json!({}), "InstanceTypeOfferings"),
+            (
+                json!({"InstanceTypeOfferings": {}}),
+                "InstanceTypeOfferings",
+            ),
+            (
+                json!({"InstanceTypeOfferings": [{"Location": "us-east-2a"}]}),
+                "InstanceTypeOfferings[].InstanceType",
+            ),
+            (
+                json!({"InstanceTypeOfferings": [{"InstanceType": "m9g.large", "Location": 7}]}),
+                "InstanceTypeOfferings[].Location",
+            ),
+        ] {
+            let aws = Recording::default();
+            aws.offerings.borrow_mut().push(Ok(answer));
+            let f = read_offerings(&aws, &["m9g.large"]).unwrap_err();
+            assert_eq!(
+                f.message,
+                format!(
+                    "agentspace: Unexpected answer from ec2 describe-instance-type-offerings: no {member}."
+                )
+            );
+        }
+        // An empty list is an answer: no zone offers any type asked.
+        let aws = Recording::default();
+        aws.offerings.borrow_mut().push(offerings_answer(&[]));
+        assert_eq!(read_offerings(&aws, &["m9g.large"]).unwrap(), []);
+    }
+
+    #[test]
+    fn a_malformed_count_answer_names_its_member_and_nothing_of_the_answer() {
+        for (answer, member) in [
+            (json!({}), "Reservations"),
+            (json!({"Reservations": [{}]}), "Reservations[].Instances"),
+            (
+                json!({"Reservations": [{"Instances": [{"Placement": {}, "InstanceId": "i-0a0a0a0a0a0a0a0a0"}]}]}),
+                "Reservations[].Instances[].Placement.AvailabilityZone",
+            ),
+            (
+                json!({"Reservations": [{"Instances": [{"Placement": {"AvailabilityZone": 2}}]}]}),
+                "Reservations[].Instances[].Placement.AvailabilityZone",
+            ),
+        ] {
+            let aws = Recording::default();
+            aws.instances.borrow_mut().push(Ok(answer));
+            let f = read_counted(&aws).unwrap_err();
+            assert_eq!(
+                f.message,
+                format!("agentspace: Unexpected answer from ec2 describe-instances: no {member}.")
+            );
+            assert!(!f.message.contains("i-0a0a"));
+        }
+        let aws = Recording::default();
+        aws.instances
+            .borrow_mut()
+            .push(Ok(json!({"Reservations": []})));
+        assert!(read_counted(&aws).unwrap().is_empty());
+    }
+
+    #[test]
+    fn a_failed_read_fails_as_every_call_does_sign_in_first() {
+        let aws = Recording::default();
+        aws.offerings.borrow_mut().push(Err(AwsError::SignIn));
+        assert_eq!(
+            read_offerings(&aws, &["m9g.large"]).unwrap_err(),
+            Failure::from(AwsError::SignIn)
+        );
+        aws.instances
+            .borrow_mut()
+            .push(Err(AwsError::Failed("UnauthorizedOperation".into())));
+        assert_eq!(
+            read_counted(&aws).unwrap_err().message,
+            "agentspace: UnauthorizedOperation"
+        );
+    }
+
+    // ---- The placement ----------------------------------------------------------------------
+
+    fn parameters_file(dir: &Path, body: &str) -> std::path::PathBuf {
+        let path = dir.join("stack-parameters.json");
+        std::fs::write(&path, body).unwrap();
+        path
+    }
+
+    #[test]
+    fn with_no_network_the_files_pair_is_used_and_neither_read_is_made() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = parameters_file(
+            dir.path(),
+            &format!(r#"{{"version":0,"parameters":{{"VpcId":"{VPC}","SubnetId":"{SUBNET_A}"}}}}"#),
+        );
+        let aws = Recording::default();
+        assert_eq!(
+            creation_placement(&aws, "us-east-2", None, ARM, "m9g.xlarge", &path),
+            Ok((SUBNET_A.to_string(), VPC.to_string()))
+        );
+        assert!(aws.calls.borrow().is_empty());
+        // A file that names neither fails as before v1.11, and still makes no call.
+        let path = parameters_file(dir.path(), r#"{"version":0,"parameters":{"VpcId":"x"}}"#);
+        let f = creation_placement(&aws, "us-east-2", None, ARM, "m9g.xlarge", &path).unwrap_err();
+        assert_eq!(
+            f,
+            Creation::Failed(step_failed(&format!(
+                "agentspace: {} MUST name SubnetId and VpcId for a new host's stack.",
+                path.display()
+            )))
+        );
+        assert!(aws.calls.borrow().is_empty());
+    }
+
+    #[test]
+    fn with_a_network_the_chosen_zones_subnet_and_the_networks_vpc_are_used() {
+        let dir = tempfile::tempdir().unwrap();
+        // No file at all: a network's creation never reads it.
+        let path = dir.path().join("stack-parameters.json");
+        let aws = Recording::default();
+        let l = ladder(ARM);
+        aws.offerings.borrow_mut().push(offerings_answer(&offered(
+            &l,
+            &["us-east-2a", "us-east-2b", "us-east-2c"],
+        )));
+        aws.instances
+            .borrow_mut()
+            .push(instances_answer(&["us-east-2a"; 6]));
+        let subnets = three();
+        assert_eq!(
+            creation_placement(
+                &aws,
+                "us-east-2",
+                Some((VPC, &subnets)),
+                ARM,
+                "m9g.xlarge",
+                &path
+            ),
+            Ok((SUBNET_B.to_string(), VPC.to_string()))
+        );
+        assert_eq!(*aws.calls.borrow(), [OFFERINGS_CALL, COUNT_CALL]);
+    }
+
+    #[test]
+    fn with_no_candidate_no_count_is_made_and_the_answer_is_no_zone() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("stack-parameters.json");
+        let aws = Recording::default();
+        aws.offerings.borrow_mut().push(offerings_answer(&offered(
+            &["c9g.large", "m9g.large"],
+            &["us-east-1a", "us-east-1f"],
+        )));
+        let subnets = [("us-east-1a", SUBNET_A)];
+        let no = creation_placement(
+            &aws,
+            "us-east-1",
+            Some((VPC, &subnets)),
+            ARM,
+            "m9g.2xlarge",
+            &path,
+        )
+        .unwrap_err();
+        assert_eq!(
+            no,
+            Creation::NoZone(NoZone {
+                region: "us-east-1".to_string(),
+                instance_type: "m9g.2xlarge".to_string(),
+                offered: vec!["c9g.large".to_string(), "m9g.large".to_string()],
+            })
+        );
+        assert_eq!(aws.calls.borrow().len(), 1);
+        let f = no.into_failure();
+        assert_eq!(
+            f.message,
+            "agentspace: No zone of region 'us-east-1' offers instance type 'm9g.2xlarge'; no stack was made."
+        );
+        assert!(!f.message.contains("subnet-") && !f.message.contains("vpc-"));
+        // A network with no subnet at all has no candidate either.
+        let aws = Recording::default();
+        aws.offerings
+            .borrow_mut()
+            .push(offerings_answer(&offered(&ladder(ARM), &["us-east-1a"])));
+        assert!(matches!(
+            creation_placement(
+                &aws,
+                "us-east-1",
+                Some((VPC, &[])),
+                ARM,
+                "m9g.xlarge",
+                &path
+            ),
+            Err(Creation::NoZone(_))
+        ));
+    }
+
+    #[test]
+    fn a_failed_read_in_a_placement_is_a_plain_failure() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("stack-parameters.json");
+        let aws = Recording::default();
+        aws.offerings
+            .borrow_mut()
+            .push(offerings_answer(&offered(&ladder(ARM), &["us-east-2a"])));
+        aws.instances.borrow_mut().push(Err(AwsError::SignIn));
+        let subnets = three();
+        assert_eq!(
+            creation_placement(
+                &aws,
+                "us-east-2",
+                Some((VPC, &subnets)),
+                ARM,
+                "m9g.xlarge",
+                &path
+            ),
+            Err(Creation::Failed(Failure::from(AwsError::SignIn)))
+        );
+    }
+}

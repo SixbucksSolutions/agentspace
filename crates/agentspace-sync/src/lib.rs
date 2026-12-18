@@ -81,6 +81,7 @@ mod quick;
 mod registry;
 mod steps;
 mod syncing;
+mod zone;
 
 #[cfg(test)]
 mod tests;

@@ -1972,6 +1972,9 @@ mod host_deploy_and_provision {
     use super::*;
     use agentspace_hosts::HostState;
 
+    // v1.11's creation in a zone (D183 Z3, Z4), through this module's fakes.
+    mod creation_zone;
+
     /// Answers `describe-stacks` from a queue, first to last, and every other call as [`FakeAws`]
     /// does; records each call as one line.
     struct ScriptedAws {
