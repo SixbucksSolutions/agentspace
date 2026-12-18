@@ -8,7 +8,7 @@ RFC 2119 keywords; the capitals are load-bearing.
 `ul13`, [The v1.08 stop line plants](#the-v108-stop-line-plants), E1.08-T02-S02's, `ri1` to
 `ri18`, [The v1.08 ready instance plants](#the-v108-ready-instance-plants), and E1.10-T01-S04's,
 `gt1` to `gt12`, [The v1.10 GitHub token plants](#the-v110-github-token-plants), and E1.11-T01-S03's,
-`zn1` to `zn10`, [The v1.11 zone plants](#the-v111-zone-plants). Everything else on
+`zn1` to `zn12`, [The v1.11 zone plants](#the-v111-zone-plants). Everything else on
 this page is E1.0-T04-S01's, and its rules for a tag, a patch and a run bind all seven.
 
 These are the plants of #0306 (E1.0-T04-S01; D128, "the box ends") that #0308 (E1.0-T05-S01) kept: R1,
@@ -369,16 +369,18 @@ test is in the planted file's own `tests` module.
 
 ## The v1.11 zone plants
 
-These are the plants of `conformance/operator/test-unmet-host-deploy-zone.ps1` and of the crates' tests of a
+These are the plants of `conformance/operator/test-unmet-host-deploy-zone.ps1`, of
+`conformance/operator/test-unmet-host-provision-zone.ps1` and of the crates' tests of a
 creation's zone (E1.11-T01-S03, #0495; D183 R1, R2, R7 and Z1 to Z4, D184 L3 and L4): the zone a new stack
-is made in, and the region it is made in and recorded under. Their tags, `zn1-fewest-most` to
-`zn10-offerings-empty`, the results each one MUST fail and the Rust tests that fail under it are in
+is made in, the region it is made in and recorded under, and the answer a provisioning run gives its leases
+when no zone offers their type. Their tags, `zn1-fewest-most` to
+`zn12-refuse-all`, the results each one MUST fail and the Rust tests that fail under it are in
 [conformance.md](../../../docs/conformance.md), "v1.11-T01-S03's cases and plants".
 
 - **Each is one fault in one file under `crates/`**, made by one edit, so its patch is applied with a plain
-  `git apply`. `zn1` to `zn6` and `zn10` are in `agentspace-sync/src/zone.rs`, and `zn7` to `zn9` in
-  `agentspace-sync/src/deploy.rs`. The program under test is `agentspace-operator`, built from the planted
-  tree.
+  `git apply`. `zn1` to `zn6` and `zn10` are in `agentspace-sync/src/zone.rs`, `zn7` to `zn9` in
+  `agentspace-sync/src/deploy.rs`, and `zn11` and `zn12` in `agentspace-driver-ec2/src/pending.rs`. The program
+  under test is `agentspace-operator`, built from the planted tree.
 - **A result of the file carries every plant it MUST fail under, in one tag**, `(plants zn1-fewest-most,
   zn2-tie-last)`, since `scripts\plant-verdict.ps1` reads the first tag of a line alone. A case no plant
   reaches says `(no plant: <why>)`, and these are the cases that have none: a zone with no subnet in the

@@ -1928,7 +1928,8 @@ each is run as `pwsh -NoProfile -File conformance/operator/<file>.ps1`.
   `test-unmet-host-deploy-folders.ps1`; and `host-provision-common.ps1`, which serves
   `test-unmet-host-provision.ps1`, `test-unmet-host-provision-failures.ps1`,
   `test-unmet-host-provision-start.ps1`, `test-unmet-host-provision-place.ps1`,
-  `test-unmet-host-bootstrap-sync.ps1` and `test-unmet-host-bootstrap-sync-all.ps1`. Each case is a row of
+  `test-unmet-host-provision-zone.ps1`, `test-unmet-host-bootstrap-sync.ps1` and
+  `test-unmet-host-bootstrap-sync-all.ps1`. Each case is a row of
   [operator.md, Which checks show it](operator.md#which-checks-show-it), and
   [The files that are expected to fail](#the-files-that-are-expected-to-fail) gives which file holds
   which. **The four files that E0.07-T03 edited** (`test-unmet-commands.ps1`,
@@ -5602,9 +5603,10 @@ ee97ab6, ran against the story's own script only. **It ran against the story's o
 
 **RFC 2119 keywords again.** E1.11-T01-S03 (#0495; D183 R1, R2, R7 and Z1 to Z4, D184 L3 and L4) makes a
 creating `deploy` choose its zone and its region: a new stack goes in the zone with the fewest agentspace hosts
-that offers the platform's whole size ladder, in the current region, and its record names that region. Its
-cases are below, with the plants `zn1` to `zn10`, whose patches are
-`conformance/operator/plants/patches/zn1.patch` to `zn10.patch`
+that offers the platform's whole size ladder, in the current region, and its record names that region; and a
+provisioning run whose creating `deploy` finds no zone for its type answers the leases that type belongs to
+`unsatisfiable`, makes no stack and fails. Its cases are below, with the plants `zn1` to `zn12`, whose patches are
+`conformance/operator/plants/patches/zn1.patch` to `zn12.patch`
 ([their README](../conformance/operator/plants/README.md#the-v111-zone-plants)). **A build older than this story's fails the
 cases that make a stack in a zone**, which read nothing of `regions.json`; **a v1.11 build MUST pass every
 result line.**
@@ -5612,6 +5614,7 @@ result line.**
 | File | Cases it holds | Spec section | Card |
 |---|---|---|---|
 | `conformance/operator/test-unmet-host-deploy-zone.ps1`, new | Cases 1 to 15 below, 41 results, each naming its plants; it runs on Windows alone, in the harness's throwaway home, with a `regions.json` the file writes | [operator.md, deploy](operator.md#deploy) | #0495 |
+| `conformance/operator/test-unmet-host-provision-zone.ps1`, new | Scenarios A to C below, 17 results, each naming its plants; `provision -Host` with `pending` leases and a network whose zones lack a lease's type, through `host-provision-common.ps1`'s stand-ins; it runs on Windows alone, in the harness's throwaway home, with a `regions.json` the file writes (the architect's ruling A, 2026-12-18) | [operator.md, provision](operator.md#provision), step 4.4; [deploy](operator.md#deploy), "Where a new host goes"; [driver.md, Unsatisfiable requests](driver.md#unsatisfiable-requests) | #0495 |
 
 | Case | What it shows |
 |---|---|
@@ -5635,12 +5638,27 @@ result line.**
 path or an ID: **a reason names what differs and counts**. The file starts no ssh and no scp: each case ends
 at step 5 or before it.
 
+**The provisioning cases** are in `test-unmet-host-provision-zone.ps1`, which seeds a `creating` host record of the
+project `agentspace`, `pending` leases and a `regions.json` whose network lists three zones, each offering the
+whole ladder but `m9g.2xlarge`, `l`'s type, and runs `provision -Host agentspace`. The stand-in `aws` answers the
+existence check "no such stack" and the one offerings read, and nothing else: no answer is made up for a call the
+spec says is not made. Each scenario's results begin with its letter.
+
+| Scenario | What it shows |
+|---|---|
+| A, 5 results | One `pending` lease sized `l`, us-east-2 current: exit 1 with the no-zone message last; the calls are the existence check and the offerings read alone, with no hosts read, image read, `cloudformation deploy`, `ssm`, `ssh` or `scp`; the lease is `unsatisfiable` with exactly one reason, `no_capacity`, the driver's message for its project and size, and only `state` and `reasons` change; the log holds `run begun`, `place refused lease=<id>` and `deploy failed type=m9g.2xlarge reason=<message>`, in that order, as `provision.rs` writes them; the record is `failed` with no instance, swimcoach's record as it was, `provision.lock` released and the operator's folder removed |
+| B, 7 results | The same five for two `pending` leases, sized `l` and `s`, and a `pending` `l` lease of another project; and only the `l` lease is refused, the `s` lease and the other project's staying as they were member for member (the architect's ruling A: a lease whose type some zone offers stays `pending`); and a later run, with an offerings answer that holds nothing, sizes by the `s` lease alone, refuses it with the message for `m9g.large`, and leaves the `l` lease exactly as the first run left it |
+| C, 5 results | As A with us-east-1 current and a network listed for it: the existence check names the record's us-east-2, the offerings read names us-east-1, and the no-zone message says so |
+
 **The plants.** Each is one edit of one file under `crates/`, written against the story's head. **A result is
 tagged, in one `(plants ...)` tag, with every plant that makes it fail, and with no other**, so a planted run of
 the file MUST show an untagged `FAIL` count of 0. A result no plant can reach says `(no plant: <why>)`: case 3b,
 case 8's us-east-2 results, cases 9, 10 but for its two offerings results, 14 and 15, which no one edit of
-the story reaches. The story's Rust tests carry no plant's id, so the fourth column is empty and the fifth lists
-every Rust test that fails.
+the story reaches. **The provisioning file's results are tagged the same way**; its one result with no plant is
+the record at the end of each scenario (every plant ends the run at the same step, so the record is left the same
+whether or not a lease is refused). A planted run of either file MUST show an untagged `FAIL` count of 0. The
+story's Rust tests carry no plant's id, so the fourth column is empty and the fifth lists every Rust test that
+fails.
 
 | Plant | The edit | Results tagged with it, which MUST fail | Rust tests named for it, which MUST fail | Other Rust tests that fail under it |
 |---|---|---|---|---|
@@ -5648,12 +5666,14 @@ every Rust test that fails.
 | `zn2-tie-last` | `zone.rs`'s `pick` takes the last of a tie: `n < least` is `n <= least` | 8: cases 1, 2 (three results), 11a, 11b, 12, 13 | None | `a_creation_in_us_east_2_with_a_network_chooses_a_zone_and_writes_no_region`, `a_tie_goes_to_the_first_zone_in_name_order_whatever_the_networks_order`, `a_zone_with_no_subnet_is_never_chosen`, `six_hosts_in_2a_and_none_elsewhere_places_a_new_host_in_2b`, `with_a_network_the_chosen_zones_subnet_and_the_networks_vpc_are_used` |
 | `zn3-no-ladder` | `zone.rs`'s `candidates` asks only for the size asked, not the whole ladder | 1: case 3a | None | `a_zone_lacking_one_ladder_type_is_passed_over_however_empty`, `windows_ladder_is_judged_without_xs` |
 | `zn4-no-fallback` | `zone.rs`'s `candidates` has no fall-back to the zones that offer the size asked | 1: case 4 | None | `with_no_full_ladder_zone_the_zones_offering_the_size_asked_are_the_candidates`, `windows_ladder_is_judged_without_xs` |
-| `zn5-count-no-zone` | `zone.rs`'s `creation_placement` has no refusal before the hosts read, so a count is read with no candidate | 2: cases 5a, 5b | None | `a_run_whose_type_no_zone_offers_refuses_its_leases_and_makes_no_stack`, `with_no_candidate_no_count_is_made_and_the_answer_is_no_zone` |
+| `zn5-count-no-zone` | `zone.rs`'s `creation_placement` has no refusal before the hosts read, so a count is read with no candidate | 15: cases 5a, 5b, and 13 of `test-unmet-host-provision-zone.ps1`'s, every result of scenarios A to C but each one's record result, and scenario B's one on the leases left as they were | None | `a_run_whose_type_no_zone_offers_refuses_its_leases_and_makes_no_stack`, `with_no_candidate_no_count_is_made_and_the_answer_is_no_zone` |
 | `zn6-no-net-reads` | `zone.rs`'s `creation_placement` reads for a network that is not listed, in place of taking the file's pair | 3: cases 6a, 6b, 8d | None | Eight: `a_creation_with_no_network_takes_the_files_pair_and_makes_no_zone_read`, `a_missing_stack_is_created_with_the_creation_parameters_alone`, `a_new_stack_needs_subnet_and_vpc_before_any_change`, `a_new_stack_on_another_platform_gets_its_image_parameters_and_type`, `an_image_that_cannot_be_read_fails_before_any_change`, `instance_type_comes_last_on_a_create_and_alone_on_an_update`, `deploys_file_failures_come_after_the_existence_check_alone`, `with_no_network_the_files_pair_is_used_and_neither_read_is_made` |
 | `zn7-no-refusal` | `deploy.rs`'s `creation_regions` never refuses a current region that has no network | 2: cases 7a, 7b | None | `a_current_region_with_no_network_is_refused_before_anything_changes` |
 | `zn8-no-record-region` | `deploy.rs`'s creation writes no `region` to the record | 2: cases 8a, 8b | None | `a_creation_in_another_region_names_it_in_every_call_and_records_it_first` |
-| `zn9-create-default` | `deploy.rs`'s creation names us-east-2, the default, in its calls and record, not the current region | 3: cases 8a, 8b, 11a | None | `a_creation_in_another_region_names_it_in_every_call_and_records_it_first`, `a_run_whose_type_no_zone_offers_refuses_its_leases_and_makes_no_stack` |
+| `zn9-create-default` | `deploy.rs`'s creation names us-east-2, the default, in its calls and record, not the current region | 7: cases 8a, 8b, 11a, and scenario C's exit, calls, lease and log results of `test-unmet-host-provision-zone.ps1` | None | `a_creation_in_another_region_names_it_in_every_call_and_records_it_first`, `a_run_whose_type_no_zone_offers_refuses_its_leases_and_makes_no_stack` |
 | `zn10-offerings-empty` | `zone.rs`'s `read_offerings` takes an answer with no list as an empty one | 2: cases 10's answer with no member and answer whose member is not a list | None | `a_malformed_offerings_answer_names_its_member_and_nothing_of_the_answer` |
+| `zn11-refuse-none` | `pending.rs`'s `refuse_unoffered` refuses no lease: its filter takes a type only when `false` holds besides | 7 of `test-unmet-host-provision-zone.ps1`: scenarios A, B and C's lease and log results, and scenario B's later run | None | `a_lease_refused_for_no_zone_is_never_tried_again`, `a_size_with_no_type_in_the_column_is_never_refused`, `an_unoffered_lease_whose_leftovers_cannot_go_stays_pending_and_the_rest_go_on`, `every_unoffered_lease_is_refused_and_its_leftovers_removed`, `only_the_keys_pending_leases_whose_type_is_unoffered_are_refused`, `a_creation_with_no_zone_refuses_the_unoffered_leases_then_fails_the_deploy`, `a_run_whose_type_no_zone_offers_refuses_its_leases_and_makes_no_stack` |
+| `zn12-refuse-all` | `pending.rs`'s `refuse_unoffered` refuses every pending lease of the host's project and platform, whatever the zones offer: its filter takes a type whether or not it is offered | 3 of `test-unmet-host-provision-zone.ps1`: scenario B's log result, its result on the leases left as they were, and its later run | None | `a_lease_refused_for_no_zone_is_never_tried_again`, `a_size_with_no_type_in_the_column_is_never_refused`, `only_the_keys_pending_leases_whose_type_is_unoffered_are_refused`, `a_creation_with_no_zone_refuses_the_unoffered_leases_then_fails_the_deploy`, `a_run_whose_type_no_zone_offers_refuses_its_leases_and_makes_no_stack` |
 
 **What was run, and what was not.** The Windows lane runs only on Windows, and this file has not run there: its
 runs, plants included, are the turn's Windows runner's. On the EC2 host a driver that is not committed ran the
@@ -5668,6 +5688,16 @@ for `x86_64-pc-windows-msvc`, and its crates' tests were run**
 (`cargo test -p agentspace-sync -p agentspace-driver-ec2 --no-fail-fast -- --include-ignored`) on a tree with
 S01's schema member; the one failure that every tree shows, the story's own test that waits on S01's schema
 (`the_region_tests_wait_on_s01s_hosts_schema`), is not counted above.
+
+**The provisioning file was run the same way**, in a second scratch driver for `host-provision-common.ps1`: it
+replaces that file's Windows stand-ins (`.cmd` programs and drive-letter paths) with shell wrappers that name
+`pwsh` by full path and start a stand-in `aws`, which logs each call and answers from the scenario, and `ssh` and
+`scp`, which are tripwires, and it shows each wrapper before any case runs. No call is answered that the spec says
+is not made. Against the story's head with the same two scratch edits all 17 results pass; against each plant
+the failing results are exactly the ones tagged with it (`zn5-count-no-zone` 13, `zn9-create-default` 4,
+`zn11-refuse-none` 7, `zn12-refuse-all` 3), `scripts\plant-verdict.ps1` reads each as caught with no untagged
+`FAIL`, and the other eight plants fail none of them. `test-unmet-host-deploy-zone.ps1`'s 41 results pass under
+`zn11` and `zn12`, which edit the driver's refusal and not the zone choice.
 
 ## The gaps
 
@@ -5812,7 +5842,7 @@ check that shows it, never "Later".
 | driver.md: place_pending, and a run's records | `test-unmet-host-provision-place.ps1`, with a seeded lease state file: a failure costing one lease while the others are placed, a killed placement's leftovers removed first, a lease released meanwhile never placed, a missing ProxyCommand program leaving every lease `pending`, and the ready-host rule. That `place_pending` takes the lock once per lease is the driver crate's own test, `tests\pending_place_pending.rs` ([operator.md, Which checks show it](operator.md#which-checks-show-it); architect, 2026-11-21) | A real run placing a real lease: D53's check of a first agentspace lease |
 | operator.md: the command line, `-Host` and `-All`, the host registry, signing, the operator's folder and its sweep | `test-unmet-host-commands-line.ps1`, `test-unmet-host-commands.ps1`, `test-unmet-host-commands-all.ps1`, `test-unmet-host-commands-up.ps1`, `test-unmet-host-deploy.ps1` (the registry's write, with `test-unmet-host-deploy-registry.ps1`) and `test-unmet-host-deploy-folders.ps1` (the operator's folder and its sweep) | Every command with `-Host` started from Git Bash (#0027, carried by D55): E0.07-T05-S01's live check. The laptop's AWS sign-in needing no new permission (D44): E0.07-T05-S01's live check, by its run with today's sign-in |
 | operator.md: `deploy -Host`, its arguments, the stack's status, `stack-parameters.json` and `-InstanceType` | `test-unmet-host-deploy.ps1` and `test-unmet-host-deploy-registry.ps1`, through the stand-in `aws` | `deploy -Host` creating a stack, and the host coming up from it: E0.07-T05-S01's live check. The box's stack's change set: D53's check, shown by E0.07-T01-S05 (#0145) and checked again by E0.07-T05-S01 (#0159) as its step 5 |
-| operator.md: `provision`, its steps, records, log lines and locks | `test-unmet-host-provision.ps1` (the steps, records, log and ready-host rule), `test-unmet-host-provision-failures.ps1` (each step failing), `test-unmet-host-provision-start.ps1` (the first steps, the locks and steps 3 and 8 on the registry) and `test-unmet-host-provision-place.ps1` (step 9), run as `provision -Host <project>` with the seam set | `provision` making a real host: E0.07-T05-S01's live check |
+| operator.md: `provision`, its steps, records, log lines and locks | `test-unmet-host-provision.ps1` (the steps, records, log and ready-host rule), `test-unmet-host-provision-failures.ps1` (each step failing), `test-unmet-host-provision-start.ps1` (the first steps, the locks and steps 3 and 8 on the registry), `test-unmet-host-provision-place.ps1` (step 9) and `test-unmet-host-provision-zone.ps1` (step 4.4's refusal of the leases when no zone offers their type, from v1.11), run as `provision -Host <project>` with the seam set | `provision` making a real host: E0.07-T05-S01's live check |
 | operator.md: `bootstrap` | `test-unmet-host-bootstrap-sync.ps1`: its ssh's arguments, the script's bytes on its stdin, and its failure message | `bootstrap` installing the toolchain, and a second run changing nothing that matters: E0.07-T05-S01's live check |
 | operator.md: `sync -Host` and `sync -All` | `test-unmet-host-bootstrap-sync.ps1`: the host's alias in every ssh and scp, and the calls in order for `sync`, `sync -Host` and `sync -Host swimcoach`; `test-unmet-host-bootstrap-sync-all.ps1`: `sync -All`'s `system\` and one build, its `Host` lines, a skipped host, the closing count and its exit code | `sync` on a new host, its copies, the install and the CA it trusts, and `sync -All`'s copies to real hosts: E0.07-T05-S01's live check. `go` and `ssh-keygen` have no seam ([operator.md Q30](operator.md#open-questions)) |
 | operator.md: the operator's alias file and certificate | `test-unmet-host-alias-file.ps1`: the alias file's bytes, the `Include` line, a foreign file refused, a lease's `create` and `release` leaving it, and that the operator never writes agentspace's known-hosts file; `test-unmet-host-alias-no-proxy-program.ps1`: the refusal without `agentspace-ssh-proxy.exe` beside the operator; `test-unmet-host-alias-certificate.ps1`: the certificate's fields against a throwaway CA | A new host accepting the operator's certificate, and its key accepted on first use into agentspace's known-hosts file: E0.07-T05-S01's live check |
