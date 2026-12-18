@@ -85,10 +85,6 @@
 
 mod boxside;
 mod credential;
-// The reader of a project's GitHub token, until #0490 (E1.10-T01-S04) merges (D182 L4). The rebase
-// onto #0490 deletes this module and its `pub use` below, and names `agentspace_state`'s
-// `GithubToken`, `StateFailure` and `github_token` in their place, which have the same surface.
-mod github_stand_in;
 // The Windows half's calls, and the only module with `unsafe` (the Windows one, `win.rs`). On any
 // other system `other.rs` stands in, which is NOT THE CONTRACT'S: it exists so that the crate
 // builds and its portable logic is tested on Linux.
@@ -109,8 +105,8 @@ mod zone;
 pub use agentspace_operator_api::{Context, Say};
 pub use boxside::{alias_is_valid, ssh_args};
 pub use credential::{parse_credential_blob, read_token};
-// The rebase onto #0490 replaces this with `pub use agentspace_state::{GithubToken, StateFailure};`.
-pub use github_stand_in::{GithubToken, StateFailure};
+// The reader of a project's GitHub token is agentspace-state's (D182 L4, #0490).
+pub use agentspace_state::{GithubToken, StateFailure};
 pub use receipt::{Receipt, parse_receipt};
 pub use relay::{HOST_READY_LINE, SshStderr, StderrFilter, StderrSink};
 pub use stamp::{content, content_with_github, parse_stamp_file, stamp, stamp_file_bytes};
@@ -827,9 +823,8 @@ pub fn push_on(
     platform: &dyn HostPlatform,
     windows_zone: &dyn Fn() -> Option<String>,
 ) -> Outcome {
-    // The rebase onto #0490 names `agentspace_state::github_token` here.
     let github = GithubSeam {
-        read: &github_stand_in::github_token,
+        read: &agentspace_state::github_token,
         now: &unix_now,
     };
     push_on_with_github(
