@@ -748,19 +748,22 @@ requirement.**
   exit code is checked, and the message above never prints (#0034). The same
   mechanism may reach two more calls ([Q5](#open-questions)).
 
-**Every AWS CLI call the operator makes passes `--region us-east-2`, and every call but
+**Every AWS CLI call the operator makes passes `--region <the host's region>`, and every call but
 `cloudformation deploy`, `ec2 wait instance-stopped` and the tunnel also passes `--output json`**,
-whether or not its output is then read ([Calls by command](#calls-by-command)). **The region is
-us-east-2 for every host, and not configurable** (D107, D111; dev lead,
-2026-11-28, for v1.0-T00, pin L1; [Q15](#open-questions)). The calls are listed per command in
+whether or not its output is then read ([Calls by command](#calls-by-command)). **From v1.11 a
+host keeps the region it was made in for life, its record's `region`, and every AWS call about a
+host MUST name that region** (D183 R1, R2; [state.md, The host
+registry](state.md#the-host-registry)): a record with no `region`, which is every host made before
+v1.11, is in `us-east-2` (D107, D111). **A stack `deploy` creates is created in `us-east-2`**, the
+operator's `DEFAULT_REGION`. The calls are listed per command in
 [The AWS side](#the-aws-side).
-**The order of the arguments MUST be:** the service, the operation, `--region us-east-2`, then
+**The order of the arguments MUST be:** the service, the operation, `--region <the host's region>`, then
 `--output json` where it is passed, then the operation's own arguments in the order
 [Calls by command](#calls-by-command) gives them (architect, 2026-11-19, for v0.06, gap FB-07). The
 tunnel's line in [The ProxyCommand](#the-proxycommand), step 6, is that order. So a stand-in finds
 the service and the operation as its first two arguments. **For `ec2 wait instance-stopped` the
 operation is `wait`**, and `instance-stopped` is the first of its own arguments, so the line is
-`ec2 wait --region us-east-2 instance-stopped --instance-ids <id>`, with no `--output json`
+`ec2 wait --region <the host's region> instance-stopped --instance-ids <id>`, with no `--output json`
 (architect, 2026-11-19, for E0.06-T03-S03, run against the real AWS CLI and accepted).
 
 ### Environment variables
@@ -2701,9 +2704,10 @@ for v0.07-T01). The call comes after `provision.lock` and the host's lookup and 
   `agentspace: Stack '<stack>' is <status>; try again once that operation has finished.`
 - **`ROLLBACK_COMPLETE`**, which a stack whose first creation failed is left in, which no update
   can start from, and which holds no instance: `deploy` fails with
-  `agentspace: Stack '<stack>' is ROLLBACK_COMPLETE, which no update can start from. Look at its events, delete it with 'aws cloudformation delete-stack --region us-east-2 --stack-name <stack>', then run 'agentspace-operator provision -Host <project>' again.`,
+  `agentspace: Stack '<stack>' is ROLLBACK_COMPLETE, which no update can start from. Look at its events, delete it with 'aws cloudformation delete-stack --region <region> --stack-name <stack>', then run 'agentspace-operator provision -Host <project>' again.`,
   with ` -Platform <platform>` after `-Host <project>` for a host not on `linux/arm64`
-  ([Messages](#messages); architect, 2026-11-26, for v0.12-T01, pins P12 and P44).
+  ([Messages](#messages); architect, 2026-11-26, for v0.12-T01, pins P12 and P44), `<region>`
+  being the host's region (D183 R2).
 - **Any other status**, such as `UPDATE_ROLLBACK_FAILED` or `DELETE_FAILED`, which no update can
   start from and which can still hold the host's instance and its disk: `deploy` fails with
   `agentspace: Stack '<stack>' is <status>, which no update can start from. Look at its events; it can still hold the host's instance and disk, so do not delete it unless nothing on the host is to be kept.`
@@ -2837,7 +2841,8 @@ every host, swimcoach's included (D128).
    `provision.lock`, and only a run's end adds the members ([The quick
    start](#the-quick-start); [state.md, The order of the locks](state.md#the-order-of-the-locks)).
 
-   **Then prints `Deploying stack '<stack>' in us-east-2...`, for every stack. Then runs
+   **Then prints `Deploying stack '<stack>' in <region>...`, for every stack, `<region>` being the
+   host's region for a stack it updates and `us-east-2` for one it creates (D183 R2). Then runs
    `cloudformation deploy`** ([The AWS side](#calls-by-command)), with its output passed through,
    and with these parameters (P13, architect, 2026-11-20, for v0.07-T01):
    - **A host's stack it creates**: `SshPublicKey`, `SubnetId` and `VpcId`, `HostName=<stack>` and
@@ -2948,10 +2953,10 @@ P5).
 ```
 Usage: agentspace-operator deploy -Host <project> [-Platform <os/arch>] [-InstanceType <type>] [-Quiet]
 
-Creates or updates a host's CloudFormation stack in us-east-2 from its
+Creates or updates a host's CloudFormation stack in the host's region from its
 template, records the host's instance type in ~/.agentspace/hosts.json, then
 runs sync. It deploys the stack of -Host's project's host: when there is
-none, it creates it with the SubnetId and VpcId in
+none, it creates it in us-east-2 with the SubnetId and VpcId in
 ~/.agentspace/stack-parameters.json, whose InstanceType is ignored, your
 ~/.ssh/id_ed25519.pub and the SSH CA's public key; when there is one, it
 keeps every parameter but -InstanceType's as it was.
@@ -4894,7 +4899,8 @@ too**, and a run by hand is logged and decided the same way.
 
 **It acts on every host in the host registry, every run, and takes no `-Host` or `-All`** (D63). It
 is not `-All`: it prints no `Host` line, and it decides every host from one read of the files and
-one `ec2 describe-instances` call, rather than running a command once per host. **Every host is
+one `ec2 describe-instances` call, from v1.11 one a region (D183 R2), rather than running a command
+once per host. **Every host is
 guarded alike** (D56; Terry, 2026-11-21, closing Q9).
 
 **From v0.12 the guard decides each host by its project and its platform** (D91, D57; [A host's
@@ -5006,7 +5012,12 @@ checks ([Command line](#command-line)):
      (architect, 2026-11-21, for v0.08-T01, S01 batch).
 5. **Asks EC2 for every host's instance in one call**, `ec2 describe-instances` with a filter
    naming every ID step 4 found, in the registry's order ([Calls by command](#calls-by-command)).
-   It is not made when step 4 found no ID. **A failure of the call, #0034's sign-in message
+   It is not made when step 4 found no ID. **From v1.11 it is one call a region** (D183 R2): the
+   regions in the order each first appears in the registry, each call in its region and naming
+   the IDs of that region's hosts alone, in the registry's order, and none for a region none of
+   whose hosts has an ID; each host is decided against its own region's answer, and every stop
+   and send of steps 6 and 7 is made in the host's region. A failure of any one call fails the run
+   as below. **A failure of the call, #0034's sign-in message
    included, fails the run** (D56; P8, architect, 2026-11-21, for v0.08-T01): logged, and the run
    stops nothing, sends nothing and exits 1. An answer that is not JSON fails it the same way, with
    `agentspace: Unexpected answer from ec2 describe-instances: not JSON.`
@@ -5466,7 +5477,8 @@ is the host's record's `stack`, and `<host alias>` its operator alias and host-k
      each removing nothing more (pin P7).
 7. **Asks CloudFormation to delete the stack**, with
    `cloudformation delete-stack --stack-name <stack>` ([Calls by command](#calls-by-command)),
-   having printed `Deleting stack '<stack>' in us-east-2, and with it the host's instance and its disk...`
+   having printed `Deleting stack '<stack>' in <region>, and with it the host's instance and its disk...`,
+   `<region>` being the host's region, where the delete is made (D183 R2)
    (pin P21). A failure fails `retire` under [AWS failures](#aws-failures), #0034's sign-in message
    first, and removes nothing more (pin P7). **The stack's delete removes every resource the stack
    holds**, the instance and its root volume, which the stack deletes with the instance, the role,
@@ -5651,10 +5663,10 @@ P9 and P11):
 ```
 Usage: agentspace-operator retire -Host <project> [-Platform <os/arch>] -Confirm <host name> [-Quiet]
 
-Destroys a host for good: deletes its CloudFormation stack in us-east-2,
-which deletes the host's instance and its root volume, waits for the delete
-to end, then removes the host's record from ~/.agentspace/hosts.json, its
-folder in ~/.agentspace/hosts, its SSH alias and its host key. The root
+Destroys a host for good: deletes its CloudFormation stack in the host's
+region, which deletes the host's instance and its root volume, waits for the
+delete to end, then removes the host's record from ~/.agentspace/hosts.json,
+its folder in ~/.agentspace/hosts, its SSH alias and its host key. The root
 volume, and everything on it, is gone for good. The project's next lease on
 that platform makes a new host.
 
@@ -5984,10 +5996,11 @@ CLI writes holds none ([state.md, The alias file](state.md#the-alias-file)).
    instance ID](state.md#the-instance-id): a failed write never fails the connection; architect,
    2026-11-21, for v0.07-T03, on #0153's review). A registry that cannot be read here, or a host
    with no ID from either, fails with the caller's failure message, exit 1, and starts no tunnel.
-6. **Runs the tunnel**, with the ProxyCommand's own stdin and stdout:
+6. **Runs the tunnel**, with the ProxyCommand's own stdin and stdout, `<region>` being the host's
+   region, its record's (D183 R2):
 
    ```
-   "C:\Program Files\Amazon\AWSCLIV2\aws.exe" ssm start-session --region us-east-2 --target <id> --document-name AWS-StartSSHSession --parameters portNumber=22
+   "C:\Program Files\Amazon\AWSCLIV2\aws.exe" ssm start-session --region <region> --target <id> --document-name AWS-StartSSHSession --parameters portNumber=22
    ```
 
    and exits with the tunnel's exit code. When `AGENTSPACE_AWS_CMD` is set, the program it names is
@@ -7781,23 +7794,24 @@ failed login, and MUST NOT run it for any other host.
    `agentspace-operator up -Host <project>` ([up](#up)), whose start and patch wait go through
    Run Command and need no sshd; its token push over SSH then fails, which fails nothing, and
    `status` is read again. A real instance ID MUST NOT be written in a card, a doc or a commit.
-2. **Sends the restore**, exactly as below, `<instance-id>` the ID step 1 read. It prints the
-   command's ID:
+2. **Sends the restore**, exactly as below, `<instance-id>` the ID step 1 read and `<region>` the
+   host's region, its record's `region`, `us-east-2` when it has none (D183 R1, R2). It prints
+   the command's ID:
 
    ```
-   aws ssm send-command --region us-east-2 --instance-ids <instance-id> --document-name AWS-RunShellScript --comment "agentspace: sshd restore" --parameters commands=/usr/local/sbin/agentspace-sshd-restore --query Command.CommandId --output text
+   aws ssm send-command --region <region> --instance-ids <instance-id> --document-name AWS-RunShellScript --comment "agentspace: sshd restore" --parameters commands=/usr/local/sbin/agentspace-sshd-restore --query Command.CommandId --output text
    ```
 
    **The shorthand `commands=` is safe here**, since the command holds no comma, bracket, quote or
    equals sign for the shorthand syntax to read. The rule that every Run Command MUST be sent as a
    JSON value of `--parameters` ([The platform seam](#the-platform-seam)) is a Windows host's, and
    this program runs on a Linux host alone.
-3. **Reads the result**, `<command-id>` the ID step 2 printed, until its status is neither
-   `Pending`, `InProgress` nor `Delayed`. An invocation is often not readable for a moment after
-   the send, so an `InvocationDoesNotExist` answer is read again a few seconds later:
+3. **Reads the result**, `<command-id>` the ID step 2 printed, in step 2's `<region>`, until its
+   status is neither `Pending`, `InProgress` nor `Delayed`. An invocation is often not readable
+   for a moment after the send, so an `InvocationDoesNotExist` answer is read again a few seconds later:
 
    ```
-   aws ssm get-command-invocation --region us-east-2 --command-id <command-id> --instance-id <instance-id> --query "[Status,StandardOutputContent,StandardErrorContent]"
+   aws ssm get-command-invocation --region <region> --command-id <command-id> --instance-id <instance-id> --query "[Status,StandardOutputContent,StandardErrorContent]"
    ```
 
    An expired AWS sign-in fails either call; it is renewed with `aws login --remote`, its link
@@ -9525,7 +9539,8 @@ never committed (D37; docs/state.md).
 
 ### The stack
 
-**One CloudFormation stack per host, in `us-east-2`, every one from the one template** (D44).
+**One CloudFormation stack per host, in the host's region, every one from the one template** (D44;
+D183 R1): `us-east-2` for every host made before v1.11 and for every stack `deploy` creates.
 - **Every `linux/arm64` host's stack that a writer names is `agentspace-host-<project>`**,
   swimcoach's included (D128), the name its record holds
   (D44, D55). The project is a normalized lease project ([lease-api.md,
@@ -9728,7 +9743,8 @@ today's administrator sign-in already has; its second inline policy is put with 
 
 ### Calls by command
 
-**Every call passes `--region us-east-2`; the ones marked JSON also pass `--output json`.** Of
+**Every call passes `--region <the host's region>` (D183 R2); the ones marked JSON also pass
+`--output json`.** Of
 those, the output is read as [What is read from each answer](#calls-by-command) below says, and
 the rest are checked by their exit code alone. **Every call is per host:** `<stack>` is the
 command's host's stack  and `<id>` the instance ID in that host's record
@@ -9744,8 +9760,9 @@ lease state file, under its lock, is a file read. **v0.12 adds one call, to one 
 it one call no command made before**, `cloudformation delete-stack` (D104). **v1.0-T00 adds no
 call of a new kind** (dev lead, 2026-11-28, pin L2): `deploy`'s `ssm get-parameter` is made when
 it creates a stack on `linux/arm64` too. **Every call passes `--region us-east-2`** (D107,
-D111; pin L1). A command line without `-Platform`, or with `-Platform linux/arm64`, makes exactly
-the calls it made before v0.12, but for that addition, and a host's `<stack>` is
+D111; pin L1), **until v1.11, from which every call about a host passes its region**, and a
+stack's creation `us-east-2` (D183 R1, R2). A command line without `-Platform`, or with
+`-Platform linux/arm64`, makes exactly the calls it made before v0.12, but for that addition, and a host's `<stack>` is
 its platform's name. **The `ssm send-command` document below, `AWS-RunShellScript`, is the host's
 platform's Session Manager document** ([The platform seam](#the-platform-seam); architect,
 2026-11-26, for v0.12-T01, pin P42),
@@ -9933,7 +9950,7 @@ v0.09's Q36 is closed (architect, 2026-11-23, for v0.09-T01, pin P26). Several n
 | **Q12** | **Closed by [The test seam](#the-test-seam).** `AGENTSPACE_TIMEZONE` gives the push a zone. | Closed |
 | **Q13** | **Later, not blocking:** **What does `deploy` do when `id_ed25519.pub` has changed?** The key is in the instance's user data, which runs at first boot only, so the new key is never installed; and CloudFormation may stop and start the instance to change user data. | `deploy` passes the key as [deploy](#deploy) says, and what CloudFormation then does is AWS's behavior, not the operator's. Later: a deploy on the laptop, or AWS's documentation |
 | **Q14** | **Answered by the template, from E1.1-T01-S01 (#0283; D134, P2):** ~~Does a host require IMDSv2?~~ Until then the template set no metadata options, so the answer came from the image's and the account's defaults, and was unobserved. **The template now sets them**: `HttpEndpoint: enabled`, `HttpTokens: required` and `HttpPutResponseHopLimit: 1` ([The stack](#the-stack)), and an instance's own options take precedence over both defaults. So every host requires IMDSv2 once its stack takes the template. | No operator command and no host's step on this page reads instance metadata. **It closes in #0283's install record**, once each instance's options are read live, before and after its stack's update, as comparisons rather than through the mask (D134); until then it stays open |
-| **Q15** | **Later, not blocking:** **SHOULD the region and the stack name be configurable?** Both are fixed in the prototype, in two places each (the operator and the ProxyCommand). | This page fixes both ([The stack](#the-stack)), which is what a drop-in builds; making them configurable is an addition. From v0.07 the stack's name follows the host (D44), the original host's own stack for the original host and `agentspace-host-<project>` for another, and is still not configurable; the region stays fixed. Later: the architect |
+| **Q15** | **Later, not blocking:** **SHOULD the region and the stack name be configurable?** Both are fixed in the prototype, in two places each (the operator and the ProxyCommand). | This page fixes both ([The stack](#the-stack)), which is what a drop-in builds; making them configurable is an addition. From v0.07 the stack's name follows the host (D44), the original host's own stack for the original host and `agentspace-host-<project>` for another, and is still not configurable; the region stays fixed. **From v1.11 the region is a host's own, its record's `region`, and a new host's is `us-east-2`** (D183 R1, R2). Later: the architect |
 | **Q16** | **Later, not blocking:** **SHOULD `status` read the volume's type**, rather than print `gp3` as a constant? | [status](#status) states the constant, and the stack makes only `gp3` volumes ([The stack](#the-stack)). Later: the architect |
 | **Q17** | **Later, not blocking:** **Does the rewrite's ProxyCommand still need the console-mode repair?** The damage came from Windows PowerShell 5.1 starting under ssh. A ProxyCommand that never starts it might not need the repair, but this page requires the outcome either way. | [The ProxyCommand](#the-proxycommand) requires the console's state, not the repair, so a drop-in meets it either way. Later: a run on the laptop |
 | **Q18** | **Later, not blocking:** **What does the prototype's runtime write ahead of the push's content?** The host strips a UTF-8 BOM, and the laptop's expected hash ignores one, but whether one is sent today depends on the console's input encoding. | The push works with or without a BOM ([What the host does](#what-the-host-does)), and the rewrite SHOULD send none, so only the prototype's bytes are open. Later: a run on the laptop, with the host's input logged |
