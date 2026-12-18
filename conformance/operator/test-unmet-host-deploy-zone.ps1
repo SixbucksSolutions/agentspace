@@ -1,46 +1,54 @@
 #Requires -Version 7
 # RFC 2119 keywords in these comments; the capitals are load-bearing.
 #
-# Conformance check of the zone a stack `deploy` creates goes in (docs/operator.md, "deploy" steps 2 and 3
-# for a stack it creates, "Calls by command", "The host registry, as the operator uses it"; docs/state.md,
-# "The host registry"; D183 R7 and Z1 to Z5, D184 L3 and L4). Card #0495 (E1.11-T01-S03), the cases of its
-# "Done when": the zone with the fewest agentspace hosts that offers the platform's whole size ladder, the
-# fall-back to the zones that offer the type passed, no stack when none does, today's behaviour with no
-# network listed for us-east-2, the refusal of another region with no network, the host record's `region`,
-# an update that passes no SubnetId, and the malformed or failed answer of each new read.
+# Conformance check of the zone a stack `deploy` creates goes in (docs/operator.md, "deploy" steps 2 and 4 for
+# a stack it creates, "Where a new host goes", "Calls by command", "Messages"; docs/state.md, "The host registry"
+# and "The regions file"; D183 R1, R2, R7 and Z1 to Z4, D184 L3 and L4). Card #0495 (E1.11-T01-S03), the cases of
+# its "Done when": the zone with the fewest agentspace hosts that offers the platform's whole size ladder, the
+# fall-back to the zones that offer the size asked, no stack when none does, today's behaviour with no network
+# listed for us-east-2, the refusal of another region with no network, the host record's `region`, the calls an
+# update makes, a `regions.json` that cannot be read, and the malformed or failed answer of each new read.
 #
-# What it does: it runs the operator in a throwaway home with stand-ins for `aws`, `ssh` and `scp` that
-# log every call and answer from files beside them (conformance/operator/host-commands-common.ps1), a
-# made-up public key, the home's throwaway CA, a stack parameters file the fixture writes, and a
-# regions.json the case writes. A creation reads, in this order and only when the current region has a
-# network listed (Z3): `ec2 describe-instance-type-offerings --location-type availability-zone --filters
-# Name=instance-type,Values=<the ladder's types, comma-joined, then the type passed when it is not in the
-# ladder>`, then, only when a zone can be a candidate, `ec2 describe-instances --filters
-# Name=tag:project,Values=agentspace-host-*,agentspace-*-host-* Name=instance-state-name,Values=pending,
-# running,shutting-down,stopping,stopped`. The zone's subnet and the network's VPC are `SubnetId=` and
-# `VpcId=` in `cloudformation deploy`'s overrides, in the places the file's are today. Every case ends
-# `deploy` at step 5 with a stack that has no InstanceId output, so that `sync` never runs, but the cases
-# of the record's `region`, which run the whole flow with ssh and scp stand-ins that succeed, and PATH
-# holds no go.
+# What it does: it runs the operator in a throwaway home with stand-ins for `aws`, `ssh` and `scp` that log every
+# call and answer from files beside them (conformance/operator/host-commands-common.ps1), a made-up public key,
+# the home's throwaway CA, a stack parameters file the fixture writes, and a regions.json the case writes. Every
+# case ends `deploy` at step 5 or before it, with a stack that has no InstanceId output, so that `sync` never
+# runs and neither ssh nor scp is started.
 #
-# The order of the new reads among the existing calls is checked as far as the spec fixes it: the
-# existence check first, the zone reads in their order, the image's `ssm get-parameter` before `cloudformation
-# deploy`, and `cloudformation deploy` after every read. The place of `ssm get-parameter` among the zone
-# reads is not fixed, so no case asserts it (the helper Get-ZoneCallProblems takes it out of the sequence).
+# The calls of a creation are checked exactly, as a list, in the order the spec fixes (operator.md, "Where a new
+# host goes", and "Calls by command"). With a network listed for the current region:
+#   1. `cloudformation describe-stacks`, the existence check, in the RECORD's region (us-east-2 for a record with
+#      none); the current region is read from regions.json right after it, with no call.
+#   2. `ec2 describe-instance-type-offerings --location-type availability-zone --filters
+#      Name=instance-type,Values=<the ladder's types, comma-joined, then the size asked when it is not one of
+#      them>`, in the current region.
+#   3. `ec2 describe-instances --filters Name=tag:project,Values=agentspace-host-*,agentspace-*-host-*
+#      Name=instance-state-name,Values=pending,running,shutting-down,stopping,stopped`, only when a zone is a
+#      candidate.
+#   4. `ssm get-parameter`, the image, after the CA check, which makes no call.
+#   5. `cloudformation deploy`, with the zone's subnet and the network's VPC as `SubnetId=` and `VpcId=`.
+#   6. `cloudformation describe-stacks`, step 5's read, in the current region.
+# With no network listed for us-east-2 the calls are 1, 4, 5 and 6, with the file's pair. A stack that exists is
+# updated with calls 1, 5 and 6 alone, all in the record's region.
 #
-# Not settled when this file was written, each in ONE place so that a change is one edit:
-# - regions.json's exact form is story S02's (#0494): Set-RegionsFile writes it, in the pinned shape
+# The messages are the spec's, exactly: the no-zone message and the no-network refusal of operator.md, "Where a
+# new host goes", and each malformed answer of the two new reads as zone.rs words them.
+#
+# Pinned by other stories, each in ONE place so that a change is one edit:
+# - regions.json's form is story S02's (#0494): Set-RegionsFile writes it, in the pinned shape
 #   `{ version, current, networks: [ { region, vpc, subnets: [ { zone, subnet } ] } ] }`.
-# - The record's `region` member is story S01's (#0493): `region`, after `platform`, omitted for us-east-2
-#   (D183 R1). Case 8 reads it with Get-RecordMember.
-# - The message of a deploy with no zone to use ($noZoneMessage) and of a region with no network
-#   ($noNetworkMessage), and the members the malformed answers of the two new reads name
-#   ($memberOfferings, $memberHostZones).
+# - The record's `region` member is story S01's (#0493): `region`, after `platform`, omitted for us-east-2 (D183
+#   R1). A case that needs a record with it, New-RegionRecord, fails on a build whose hosts schema lacks the
+#   member; the cases that read it, with Get-RecordMember, say so.
 #
 # Cases: 1 to 4 the zone choice (Z1, Z2); 5 no zone at all; 6 no network listed for us-east-2 (Z3); 7 another
-# region with no network; 8 the record's region (R1, R7); 9 an update (Z4); 10 each new read's malformed
-# answer and failure; 11 every new call carries the current region (R2, R7); 12 a linux/amd64 ladder;
-# 13 a type passed that is not in the ladder. Cases 1 to 11 are the story's list; 12 and 13 are added.
+# region with no network (R7); 8 the record's region (R1, R7); 9 an update (Z4); 10 each new read's malformed
+# answer and failure; 11 every call of a creation carries its region (R2, R7); 12 a linux/amd64 ladder; 13 a size
+# asked that is not in the ladder; 14 an update names the record's region and reads no regions.json (R2); 15 a
+# regions.json that cannot be read.
+#
+# Each result's name ends in `(plants zn<k>-<name>, ...)`, naming each plant of
+# conformance/operator/plants/patches/zn<k>.patch that it MUST fail under, or in `(no plant: <why>)`.
 #
 # SAFETY. The harness points USERPROFILE, HOME, LOCALAPPDATA and APPDATA into the throwaway home and
 # removes every AWS credential. Before any program that can reach AWS starts, the check confirms under
@@ -59,15 +67,15 @@ $ErrorActionPreference = 'Stop'
 $signIn = "agentspace: AWS sign-in has expired. Run 'aws login --remote' and open its link in a fresh Incognito window, then retry."
 $templatePattern = 're:\\\.agentspace\\operator\\[0-9a-f]{32}\\agentspace\.yaml$'
 
-# ---- The wording and members that are not settled (see the header); each is the one place to change ----
-# A deploy with no zone to use (case 5): `agentspace: ` first, and the type passed named. The text is the story's.
+# ---- The spec's messages, exactly (operator.md, "Where a new host goes") ----
+# A deploy with no zone to use (case 5): the current region and the size asked.
 $passedType = 'm9g.2xlarge'
-$noZoneMessage = 're:^agentspace: .*' + [regex]::Escape($passedType)
-# A current region with no network listed (case 7): `agentspace: ` first, naming the command that makes one.
-$noNetworkMessage = 're:^agentspace: .*network -Region us-east-1'
-# The member each new read's answer MUST hold (case 10): `agentspace: Unexpected answer from ec2 <operation>: no <member>.`
-$memberOfferings = 'InstanceTypeOfferings'
-$memberHostZones = 'Reservations'
+$noZoneMessage = "agentspace: No zone of region 'us-east-2' offers instance type '$passedType'; no stack was made."
+# A current region with no network listed (case 7), for every region but us-east-2.
+$noNetworkMessage = "agentspace: Region 'us-east-1' has no network; run 'agentspace-operator network -Region us-east-1' first."
+# The prefixes of each new read's malformed answer (case 10); the member is the path operator.md writes.
+$unexpectedOfferings = 'agentspace: Unexpected answer from ec2 describe-instance-type-offerings: no '
+$unexpectedHosts = 'agentspace: Unexpected answer from ec2 describe-instances: no '
 
 # ---- Made-up identifiers, in AWS's shapes, built from parts so that no line holds one whole ----
 function New-FakeId([string]$Prefix, [string]$Tail) { $Prefix + '-' + $Tail }
@@ -86,7 +94,7 @@ $ladders = @{
   'linux/arm64' = @('c9g.large', 'm9g.large', 'm9g.xlarge', 'm9g.2xlarge', 'm9g.4xlarge')
   'linux/amd64' = @('c8a.large', 'm8a.large', 'm8a.xlarge', 'm8a.2xlarge', 'm8a.4xlarge')
 }
-# The types the offerings read asks for: the platform's ladder, then the type passed when it is not in it.
+# The types the offerings read asks for: the platform's ladder, then the size asked when it is not in it.
 function Get-LadderTypes([string]$Platform = 'linux/arm64', [string]$Passed = '') {
   $t = @($ladders[$Platform])
   if ($Passed -and $t -cnotcontains $Passed) { $t += $Passed }
@@ -94,9 +102,9 @@ function Get-LadderTypes([string]$Platform = 'linux/arm64', [string]$Passed = ''
 }
 
 # ---- regions.json ----
-# The file's form is story S02's (#0494), not merged when this was written: this one helper writes it, in the
-# pinned shape (`version` first as stack-parameters.json's form has it, then `current` and `networks`, each
-# network its `region`, `vpc` and `subnets` of `zone` and `subnet`). A change to the form is a change here.
+# The file's form is story S02's (#0494): this one helper writes it, in the pinned shape (`version` first as
+# stack-parameters.json's form has it, then `current` and `networks`, each network its `region`, `vpc` and
+# `subnets` of `zone` and `subnet`). A change to the form is a change here.
 # $Networks is a list of hashtables @{ Region; Vpc; Subnets = <ordered zone -> subnet> }.
 function Set-RegionsFile {
   param([string]$Current = 'us-east-2', [object[]]$Networks = @())
@@ -107,8 +115,11 @@ function Set-RegionsFile {
       }
     })
   $text = ConvertTo-Json -Compress -Depth 8 -InputObject ([ordered]@{ version = 0; current = $Current; networks = $nets })
+  Set-RegionsText ($text + "`n")
+}
+function Set-RegionsText([string]$Text) {
   $path = Join-Path $script:Fx.Agentspace 'regions.json'
-  [IO.File]::WriteAllText((Assert-ConformancePath -ConformanceHome $script:Fx.H -Path $path), $text + "`n")
+  [IO.File]::WriteAllText((Assert-ConformancePath -ConformanceHome $script:Fx.H -Path $path), $Text)
 }
 function Remove-RegionsFile { Remove-HomePath (Join-Path $script:Fx.Agentspace 'regions.json') }
 # A network of $Region over the zones named, in the order given, with the made-up subnets above.
@@ -116,6 +127,11 @@ function New-ZoneNetwork([string]$Region, [string]$Vpc, [string[]]$Zones) {
   $s = [ordered]@{}
   foreach ($z in $Zones) { $s[$z] = $zoneSubnets[$z] }
   @{ Region = $Region; Vpc = $Vpc; Subnets = $s }
+}
+
+# ---- The host registry's record with a region, story S01's member (#0493), after `platform` and before `stack` ----
+function New-RegionRecord([string]$Region, [string]$Project = 'agentspace', [string]$State = 'creating', [string]$LastAttempt = '2026-01-01T00:00:00Z') {
+  (New-HostRecord -Project $Project -State $State -LastAttempt $LastAttempt) -creplace '"stack":', ('"region":"' + $Region + '","stack":')
 }
 
 # ---- The answers of the two new reads, in the JSON the AWS CLI prints ----
@@ -142,7 +158,7 @@ function Get-ZoneAnswers([System.Collections.IDictionary]$Offered, [System.Colle
 }
 
 # ---- The calls, as the spec writes them, each for a region ----
-function Get-ZoneCallStack([string]$Stack) { 'cloudformation describe-stacks --region re:^us-east-[12]$ --output json --stack-name ' + $Stack }
+function Get-ZoneCallStack([string]$Stack, [string]$Region) { "cloudformation describe-stacks --region $Region --output json --stack-name $Stack" }
 function Get-ZoneCallOfferings([string]$Region, [string[]]$Types) {
   "ec2 describe-instance-type-offerings --region $Region --output json --location-type availability-zone --filters Name=instance-type,Values=$($Types -join ',')"
 }
@@ -157,48 +173,24 @@ function Get-ZoneDeployCall([string]$Stack, [string]$Region, [string[]]$Override
   , $a
 }
 
-# What the log of aws calls shows against a wanted sequence. $Want holds every call but the image read, in order;
-# the image read, `ssm get-parameter`, is taken out of the log first, since its place among the zone reads is not
-# fixed: $Image says whether it MUST be made once ('once'), MUST NOT be made ('none'), or MAY be made ('either'), and
-# when it is made it MUST match $ImageCall and come after the first call and before `cloudformation deploy`.
-function Get-ZoneCallProblems {
-  param([Parameter(Mandatory)][AllowEmptyCollection()][object[]]$Want, [string]$ImageCall = '', [ValidateSet('once', 'none', 'either')][string]$Image = 'once')
-  $p = [System.Collections.Generic.List[string]]::new()
-  $all = @(Get-AwsCalls)
-  $isImage = { param($c) $c.a.Count -ge 2 -and $c.a[0] -ceq 'ssm' -and $c.a[1] -ceq 'get-parameter' }
-  $images = @($all | Where-Object { & $isImage $_ })
-  $rest = @($all | Where-Object { -not (& $isImage $_) })
-  if ($Image -ceq 'once' -and $images.Count -ne 1) { $p.Add("ssm get-parameter was called $($images.Count) times, not once") }
-  if ($Image -ceq 'none' -and $images.Count -ne 0) { $p.Add("ssm get-parameter was called $($images.Count) times, not never") }
-  if ($Image -cne 'none' -and $images.Count -ge 1 -and $ImageCall) {
-    if (-not (Test-CallMatch $ImageCall $images[0].a)) { $p.Add('The ssm get-parameter call is not the one the spec gives') }
-  }
-  Add-CallProblem $p 'The AWS CLI' $rest $Want
-  if ($images.Count -ge 1) {
-    $at = -1; $deployAt = -1
-    for ($i = 0; $i -lt $all.Count; $i++) {
-      if ($at -lt 0 -and (& $isImage $all[$i])) { $at = $i }
-      if ($deployAt -lt 0 -and $all[$i].a.Count -ge 2 -and $all[$i].a[0] -ceq 'cloudformation' -and $all[$i].a[1] -ceq 'deploy') { $deployAt = $i }
-    }
-    if ($at -eq 0) { $p.Add('ssm get-parameter came before the existence check') }
-    if ($deployAt -ge 0 -and $at -gt $deployAt) { $p.Add('ssm get-parameter came after cloudformation deploy') }
-  }
-  $p.ToArray()
-}
-
 # The calls of one operation, by the start of their arguments joined by single spaces.
 function Get-MadeCalls([string]$Prefix) { @(Get-AwsCalls | Where-Object { $_.Text -like "$Prefix*" }) }
 
-# Every call of the four kinds that carry the region by spec (R2, R7) holds `--region <Region>`, and no other.
-# A problem names the call's operation and never a value.
-function Get-ZoneRegionProblems([string]$Region) {
+# Every call of the five kinds that carry a region by spec (R2, R7) holds `--region <wanted>` exactly once. The
+# existence check, the first `describe-stacks`, names $Record, the record's region (us-east-2 for a record with
+# none); every other call of the five names $Current. A problem names the call's operation and never a value.
+function Get-ZoneRegionProblems([string]$Current, [string]$Record = 'us-east-2') {
   $p = [System.Collections.Generic.List[string]]::new()
+  $stacks = 0
   foreach ($c in Get-AwsCalls) {
     $op = if ($c.a.Count -ge 2) { $c.a[0] + ' ' + $c.a[1] } else { '' }
     $isHosts = $op -ceq 'ec2 describe-instances' -and $c.Text.Contains('Name=tag:project')
-    if ($op -cne 'ec2 describe-instance-type-offerings' -and $op -cne 'ssm get-parameter' -and $op -cne 'cloudformation deploy' -and -not $isHosts) { continue }
+    $want = $null
+    if ($op -ceq 'cloudformation describe-stacks') { $want = if ($stacks -eq 0) { $Record } else { $Current }; $stacks++ }
+    elseif ($op -ceq 'ec2 describe-instance-type-offerings' -or $op -ceq 'ssm get-parameter' -or $op -ceq 'cloudformation deploy' -or $isHosts) { $want = $Current }
+    else { continue }
     $i = [array]::IndexOf($c.a, '--region')
-    if ($i -lt 0 -or $i + 1 -ge $c.a.Count -or $c.a[$i + 1] -cne $Region) { $p.Add("The $op call does not carry --region $Region") }
+    if ($i -lt 0 -or $i + 1 -ge $c.a.Count -or $c.a[$i + 1] -cne $want) { $p.Add("The $op call does not carry the region the spec gives it") }
     if (@($c.a | Where-Object { $_ -ceq '--region' }).Count -ne 1) { $p.Add("The $op call does not carry --region exactly once") }
   }
   $p.ToArray()
@@ -232,12 +224,13 @@ Invoke-HostFile -FileName 'test-unmet-host-deploy-zone.ps1' -Body {
   function Get-ZoneOverrides([string]$ForStack, [string]$Subnet, [string]$Vpc, [string]$ImageId, [string[]]$Tail = @()) {
     @("SshPublicKey=$key", "SubnetId=$Subnet", "VpcId=$Vpc", "HostName=$ForStack", "CaPublicKey=$ca", "ImageId=$ImageId") + $Tail
   }
-  # The calls of a creation that makes both zone reads and then deploys, but for the image read.
+  # The calls of a creation that makes both zone reads and goes on to deploy, in the order the spec fixes: the existence
+  # check in the record's region, the offerings, the count, the image, the deploy and step 5's read, each in the current one.
   function Get-ZoneRun {
-    param([string]$ForStack = $stack, [string]$Region = 'us-east-2', [string[]]$Types = $arm, [Parameter(Mandatory)][string]$Zone, [string[]]$Tail = @())
-    $n = if ($Region -ceq 'us-east-2') { $net2 } else { $net1 }
-    @((Get-ZoneCallStack $ForStack), (Get-ZoneCallOfferings $Region $Types), (Get-ZoneCallHosts $Region),
-      (Get-ZoneDeployCall $ForStack $Region (Get-ZoneOverrides $ForStack $n.Subnets[$Zone] $n.Vpc $image $Tail)), (Get-ZoneCallStack $ForStack))
+    param([string]$ForStack = $stack, [string]$Region = 'us-east-2', [string]$RecordRegion = 'us-east-2', [string[]]$Types = $arm, [Parameter(Mandatory)][string]$Zone, [string[]]$Tail = @(), [string]$Parameter = $armParameter, $Network = $null)
+    $n = if ($null -ne $Network) { $Network } elseif ($Region -ceq 'us-east-2') { $net2 } else { $net1 }
+    @((Get-ZoneCallStack $ForStack $RecordRegion), (Get-ZoneCallOfferings $Region $Types), (Get-ZoneCallHosts $Region), (Get-ZoneCallImage $Region $Parameter),
+      (Get-ZoneDeployCall $ForStack $Region (Get-ZoneOverrides $ForStack $n.Subnets[$Zone] $n.Vpc $image $Tail)), (Get-ZoneCallStack $ForStack $Region))
   }
   # A host whose record exists and whose stack is answered by $Steps (existence check, then step 5), with the zone reads' answers.
   function Set-ZoneStack($Steps, [hashtable]$More = @{}, [string]$ForStack = $stack, [string[]]$Records = $rec) {
@@ -253,13 +246,14 @@ Invoke-HostFile -FileName 'test-unmet-host-deploy-zone.ps1' -Body {
   # A success of the zone reads, as every case that goes on to deploy sees it.
   $allOffer2 = [ordered]@{ 'us-east-2a' = $arm; 'us-east-2b' = $arm; 'us-east-2c' = $arm }
   $allOffer1 = [ordered]@{ 'us-east-1a' = $arm; 'us-east-1b' = $arm; 'us-east-1c' = $arm }
+  $deploying2 = "Deploying stack '$stack' in us-east-2..."
+  $deploying1 = "Deploying stack '$stack' in us-east-1..."
 
   # ============ Case 1 to 4: the zone choice (Z1, Z2) ============
   # Case 1: six hosts in 2a and none elsewhere places the new host in 2b, the first of the two zones with none.
   $zRun = Get-ZoneRun -Zone 'us-east-2b'
-  Test-ZoneCase "${d}: D183 Z1: six hosts in us-east-2a and none elsewhere, every zone offering the whole ladder: the new stack takes us-east-2b's subnet and the network's VPC, after one offerings read and one hosts read" @('deploy', '-Host', 'agentspace') @{
-    Exit = 1; StdoutAny = $true; StderrLines = $createdOk; Calls = 'any'
-    Check = { Get-ZoneCallProblems -Want $zRun -ImageCall (Get-ZoneCallImage 'us-east-2' $armParameter) -Image once } } -ZSetup {
+  Test-ZoneCase "${d}: D183 Z1: six hosts in us-east-2a and none elsewhere, every zone offering the whole ladder: the new stack takes us-east-2b's subnet and the network's VPC, after one offerings read and one hosts read (plants zn1-fewest-most, zn2-tie-last)" @('deploy', '-Host', 'agentspace') @{
+    Exit = 1; StdoutAny = $true; StderrLines = @($deploying2, $noInstanceId); Calls = $zRun } -ZSetup {
     Set-ZoneStack @($absent, $noOutput) (Get-ZoneAnswers $allOffer2 ([ordered]@{ 'us-east-2a' = 6 }))
     Set-RegionsFile -Current 'us-east-2' -Networks @($net2)
   }
@@ -268,45 +262,43 @@ Invoke-HostFile -FileName 'test-unmet-host-deploy-zone.ps1' -Body {
   $netCba = New-ZoneNetwork 'us-east-2' $vpcEast2 @('us-east-2c', 'us-east-2b', 'us-east-2a')
   $offerCab = [ordered]@{ 'us-east-2c' = $arm; 'us-east-2a' = $arm; 'us-east-2b' = $arm }
   $zRun = Get-ZoneRun -Zone 'us-east-2a'
-  Test-ZoneCase "${d}: D183 Z1: a tie, one host in each of us-east-2a, us-east-2b and us-east-2c, goes to the first zone by name, us-east-2a, whatever order the network and the answers list the zones in" @('deploy', '-Host', 'agentspace') @{
-    Exit = 1; StdoutAny = $true; StderrLines = $createdOk; Calls = 'any'
-    Check = { Get-ZoneCallProblems -Want $zRun -ImageCall (Get-ZoneCallImage 'us-east-2' $armParameter) -Image once } } -ZSetup {
+  Test-ZoneCase "${d}: D183 Z1: a tie, one host in each of us-east-2a, us-east-2b and us-east-2c, goes to the first zone by name, us-east-2a, whatever order the network and the answers list the zones in (plant zn2-tie-last)" @('deploy', '-Host', 'agentspace') @{
+    Exit = 1; StdoutAny = $true; StderrLines = $createdOk; Calls = $zRun } -ZSetup {
     Set-ZoneStack @($absent, $noOutput) (Get-ZoneAnswers $offerCab ([ordered]@{ 'us-east-2c' = 1; 'us-east-2a' = 1; 'us-east-2b' = 1 }))
     Set-RegionsFile -Current 'us-east-2' -Networks @($netCba)
   }
   $zRun = Get-ZoneRun -Zone 'us-east-2b'
-  Test-ZoneCase "${d}: D183 Z1: a tie among the fewest, us-east-2b and us-east-2c with one host each and us-east-2a with two, goes to the first of those two by name, us-east-2b" @('deploy', '-Host', 'agentspace') @{
-    Exit = 1; StdoutAny = $true; StderrLines = $createdOk; Calls = 'any'
-    Check = { Get-ZoneCallProblems -Want $zRun -ImageCall (Get-ZoneCallImage 'us-east-2' $armParameter) -Image once } } -ZSetup {
+  Test-ZoneCase "${d}: D183 Z1: a tie among the fewest, us-east-2b and us-east-2c with one host each and us-east-2a with two, goes to the first of those two by name, us-east-2b (plants zn1-fewest-most, zn2-tie-last)" @('deploy', '-Host', 'agentspace') @{
+    Exit = 1; StdoutAny = $true; StderrLines = $createdOk; Calls = $zRun } -ZSetup {
     Set-ZoneStack @($absent, $noOutput) (Get-ZoneAnswers $offerCab ([ordered]@{ 'us-east-2c' = 1; 'us-east-2a' = 2; 'us-east-2b' = 1 }))
     Set-RegionsFile -Current 'us-east-2' -Networks @($netCba)
   }
   $zRun = Get-ZoneRun -Zone 'us-east-2a'
-  Test-ZoneCase "${d}: D183 Z1: no agentspace host in the region at all, which the hosts read answers with an empty list, goes to the first zone by name, us-east-2a" @('deploy', '-Host', 'agentspace') @{
-    Exit = 1; StdoutAny = $true; StderrLines = $createdOk; Calls = 'any'
-    Check = { Get-ZoneCallProblems -Want $zRun -ImageCall (Get-ZoneCallImage 'us-east-2' $armParameter) -Image once } } -ZSetup {
+  Test-ZoneCase "${d}: D183 Z1: no agentspace host in the region at all, which the hosts read answers with an empty list, goes to the first zone by name, us-east-2a (plant zn2-tie-last)" @('deploy', '-Host', 'agentspace') @{
+    Exit = 1; StdoutAny = $true; StderrLines = $createdOk; Calls = $zRun } -ZSetup {
     Set-ZoneStack @($absent, $noOutput) (Get-ZoneAnswers $offerCab ([ordered]@{}))
     Set-RegionsFile -Current 'us-east-2' -Networks @($netCba)
   }
   # Case 3: a zone that lacks one ladder type is passed over though it holds the fewest hosts (Z2).
   $lacksXl = @($arm | Where-Object { $_ -cne 'm9g.4xlarge' })
   $zRun = Get-ZoneRun -Zone 'us-east-2b'
-  Test-ZoneCase "${d}: D183 Z2: us-east-2a, which has no host but lacks m9g.4xlarge, is passed over for us-east-2b, which has one host and the whole ladder" @('deploy', '-Host', 'agentspace') @{
-    Exit = 1; StdoutAny = $true; StderrLines = $createdOk; Calls = 'any'
-    Check = { Get-ZoneCallProblems -Want $zRun -ImageCall (Get-ZoneCallImage 'us-east-2' $armParameter) -Image once } } -ZSetup {
+  Test-ZoneCase "${d}: D183 Z2: us-east-2a, which has no host but lacks m9g.4xlarge, is passed over for us-east-2b, which has one host and the whole ladder (plants zn1-fewest-most, zn3-no-ladder)" @('deploy', '-Host', 'agentspace') @{
+    Exit = 1; StdoutAny = $true; StderrLines = $createdOk; Calls = $zRun } -ZSetup {
     Set-ZoneStack @($absent, $noOutput) (Get-ZoneAnswers ([ordered]@{ 'us-east-2a' = $lacksXl; 'us-east-2b' = $arm; 'us-east-2c' = $arm }) ([ordered]@{ 'us-east-2b' = 1; 'us-east-2c' = 2 }))
     Set-RegionsFile -Current 'us-east-2' -Networks @($net2)
   }
-  # A zone that offers the whole ladder but has no subnet in the region's network is not a candidate (Z3).
-  $zRun = Get-ZoneRun -Zone 'us-east-2a'
-  Test-ZoneCase "${d}: D183 Z3: a zone that offers the whole ladder and holds no host, but has no subnet in the network, is not a candidate: the stack takes the network's own us-east-2a" @('deploy', '-Host', 'agentspace') @{
-    Exit = 1; StdoutAny = $true; StderrLines = $createdOk; Calls = 'any'
-    Check = { Get-ZoneCallProblems -Want $zRun -ImageCall (Get-ZoneCallImage 'us-east-2' $armParameter) -Image once } } -ZSetup {
-    $zOffered = [ordered]@{ 'us-east-2a' = $arm; 'us-east-2b' = $arm; 'us-east-2c' = $arm; 'us-east-2d' = $arm }
-    Set-ZoneStack @($absent, $noOutput) (Get-ZoneAnswers $zOffered ([ordered]@{ 'us-east-2a' = 1; 'us-east-2b' = 1; 'us-east-2c' = 1 }))
-    Set-RegionsFile -Current 'us-east-2' -Networks @($net2)
+  # A zone that offers the whole ladder but has no subnet in the region's network is not a candidate (Z3). The network
+  # lists us-east-2a alone, which holds three hosts, while us-east-2b, with none, and us-east-2c offer the whole ladder
+  # and have no subnet: a zone chosen by its count and not by its place in the network would be us-east-2b. With one
+  # candidate, no choice among candidates changes the result.
+  $netA = New-ZoneNetwork 'us-east-2' $vpcEast2 @('us-east-2a')
+  $zRun = Get-ZoneRun -Zone 'us-east-2a' -Network $netA
+  Test-ZoneCase "${d}: D183 Z3: us-east-2b and us-east-2c offer the whole ladder, and us-east-2b holds no host, but neither has a subnet in the network, which lists us-east-2a alone: the stack takes us-east-2a's subnet (no plant: the candidates are made from the network's own subnets, so no one edit puts a zone with none among them)" @('deploy', '-Host', 'agentspace') @{
+    Exit = 1; StdoutAny = $true; StderrLines = $createdOk; Calls = $zRun } -ZSetup {
+    Set-ZoneStack @($absent, $noOutput) (Get-ZoneAnswers $allOffer2 ([ordered]@{ 'us-east-2a' = 3 }))
+    Set-RegionsFile -Current 'us-east-2' -Networks @($netA)
   }
-  # Case 4: no zone offers the whole ladder, so the candidates are the zones that offer the type passed, and the
+  # Case 4: no zone offers the whole ladder, so the candidates are the zones that offer the size asked, and the
   # fewest hosts among those wins, though a zone that does not offer it has fewer still.
   $zRun = Get-ZoneRun -Zone 'us-east-2c' -Types (Get-LadderTypes 'linux/arm64' $passedType) -Tail @("InstanceType=$passedType")
   $zOffered = [ordered]@{
@@ -314,104 +306,99 @@ Invoke-HostFile -FileName 'test-unmet-host-deploy-zone.ps1' -Body {
     'us-east-2b' = @($arm | Where-Object { $_ -cne 'c9g.large' })
     'us-east-2c' = @($arm | Where-Object { $_ -cne 'm9g.4xlarge' })
   }
-  Test-ZoneCase "${d}: D183 Z2: with no zone offering the whole ladder, the candidates are the zones that offer the type passed, ${passedType}: us-east-2c, with one host, wins over us-east-2b with three and over us-east-2a, which has none but lacks the type" @('deploy', '-Host', 'agentspace', '-InstanceType', $passedType) @{
-    Exit = 1; StdoutAny = $true; StderrLines = $createdOk; Calls = 'any'
-    Check = { Get-ZoneCallProblems -Want $zRun -ImageCall (Get-ZoneCallImage 'us-east-2' $armParameter) -Image once } } -ZSetup {
+  Test-ZoneCase "${d}: D183 Z2: with no zone offering the whole ladder, the candidates are the zones that offer the size asked, ${passedType}: us-east-2c, with one host, wins over us-east-2b with three and over us-east-2a, which has none but lacks the type (plants zn1-fewest-most, zn4-no-fallback)" @('deploy', '-Host', 'agentspace', '-InstanceType', $passedType) @{
+    Exit = 1; StdoutAny = $true; StderrLines = $createdOk; Calls = $zRun } -ZSetup {
     Set-ZoneStack @($absent, $noOutput) (Get-ZoneAnswers $zOffered ([ordered]@{ 'us-east-2b' = 3; 'us-east-2c' = 1 }))
     Set-RegionsFile -Current 'us-east-2' -Networks @($net2)
   }
 
-  # ============ Case 5: no zone offers even the type passed ============
-  # Exit 1, no `cloudformation deploy`, no hosts read, and hosts.json as written: the record holds no instance_type,
-  # full_run_at or fingerprint, so step 4 has nothing to remove, and no step before it writes the registry.
-  $zRun = @((Get-ZoneCallStack $stack), (Get-ZoneCallOfferings 'us-east-2' (Get-LadderTypes 'linux/arm64' $passedType)))
+  # ============ Case 5: no zone offers even the size asked ============
+  # Exit 1, the existence check and the offerings read and no other call: no hosts read, no image read, no
+  # `cloudformation deploy`, and hosts.json as written: the record holds no instance_type, full_run_at or fingerprint,
+  # so step 4 has nothing to remove, and no step before it writes the registry.
+  $zRun = @((Get-ZoneCallStack $stack 'us-east-2'), (Get-ZoneCallOfferings 'us-east-2' (Get-LadderTypes 'linux/arm64' $passedType)))
   foreach ($case in @(
-      @('every zone offers the ladder but not the type passed', [ordered]@{ 'us-east-2a' = @($arm | Where-Object { $_ -cne $passedType }); 'us-east-2b' = @($arm | Where-Object { $_ -cne $passedType }); 'us-east-2c' = @($arm | Where-Object { $_ -cne $passedType }) }),
+      @('every zone offers the ladder but not the size asked', [ordered]@{ 'us-east-2a' = @($arm | Where-Object { $_ -cne $passedType }); 'us-east-2b' = @($arm | Where-Object { $_ -cne $passedType }); 'us-east-2c' = @($arm | Where-Object { $_ -cne $passedType }) }),
       @('the offerings read answers with no zone at all', [ordered]@{})
     )) {
     $zWhy = $case[0]; $zOff = $case[1]
-    Test-ZoneCase "${d}: D183 Z2: no zone offers the type passed ($zWhy): exit 1 with an agentspace: message that names $passedType, no hosts read, no cloudformation deploy, and hosts.json as it was" @('deploy', '-Host', 'agentspace', '-InstanceType', $passedType) @{
-      Exit = 1; StdoutAny = $true; StderrLines = @($noZoneMessage); Calls = 'any'
-      Check = {
-        Get-ZoneCallProblems -Want $zRun -ImageCall (Get-ZoneCallImage 'us-east-2' $armParameter) -Image either
-        if (@(Get-MadeCalls 'cloudformation deploy').Count -gt 0) { 'cloudformation deploy was called' }
-        if (@(Get-MadeCalls 'ec2 describe-instances').Count -gt 0) { 'ec2 describe-instances was called' }
-        & $registryIsAsWritten } } -ZSetup {
+    Test-ZoneCase "${d}: D183 Z2: no zone offers the size asked ($zWhy): exit 1 with the no-zone message, the existence check and the offerings read and no other call, and hosts.json as it was (plant zn5-count-no-zone)" @('deploy', '-Host', 'agentspace', '-InstanceType', $passedType) @{
+      Exit = 1; StdoutAny = $true; StderrLines = @($noZoneMessage); Calls = $zRun
+      Check = { & $registryIsAsWritten } } -ZSetup {
       Set-ZoneStack @($absent, $noOutput) (Get-ZoneAnswers $zOff ([ordered]@{ 'us-east-2a' = 1 }))
       Set-RegionsFile -Current 'us-east-2' -Networks @($net2)
     }
   }
 
   # ============ Case 6: no network listed for us-east-2 is today's behaviour (Z3) ============
-  # The file's SubnetId and VpcId, and neither read in the call log.
-  $zRun = @((Get-ZoneCallStack $stack),
-    (Get-ZoneDeployCall $stack 'us-east-2' (Get-ZoneOverrides $stack $fx.SubnetValue $fx.VpcValue $image)), (Get-ZoneCallStack $stack))
+  # The file's SubnetId and VpcId, and neither zone read in the calls.
+  $zRun = @((Get-ZoneCallStack $stack 'us-east-2'), (Get-ZoneCallImage 'us-east-2' $armParameter),
+    (Get-ZoneDeployCall $stack 'us-east-2' (Get-ZoneOverrides $stack $fx.SubnetValue $fx.VpcValue $image)), (Get-ZoneCallStack $stack 'us-east-2'))
   foreach ($case in @(@('there is no regions.json at all', $false), @('regions.json names current us-east-2 and lists no network', $true))) {
     $zWhy = $case[0]; $zFile = $case[1]
-    Test-ZoneCase "${d}: D183 Z3: when $zWhy, the stack takes the SubnetId and VpcId of stack-parameters.json, and neither the offerings nor the hosts are read" @('deploy', '-Host', 'agentspace') @{
-      Exit = 1; StdoutAny = $true; StderrLines = $createdOk; Calls = 'any'
-      Check = {
-        Get-ZoneCallProblems -Want $zRun -ImageCall (Get-ZoneCallImage 'us-east-2' $armParameter) -Image once
-        if (@(Get-MadeCalls 'ec2 describe-instance-type-offerings').Count -gt 0) { 'ec2 describe-instance-type-offerings was called' }
-        if (@(Get-MadeCalls 'ec2 describe-instances').Count -gt 0) { 'ec2 describe-instances was called' } } } -ZSetup {
+    Test-ZoneCase "${d}: D183 Z3: when $zWhy, the stack takes the SubnetId and VpcId of stack-parameters.json, and neither the offerings nor the hosts are read (plant zn6-no-net-reads)" @('deploy', '-Host', 'agentspace') @{
+      Exit = 1; StdoutAny = $true; StderrLines = @($deploying2, $noInstanceId); Calls = $zRun } -ZSetup {
       Set-ZoneStack @($absent, $noOutput) (Get-ZoneAnswers $allOffer2 ([ordered]@{ 'us-east-2a' = 6 }))
       if ($zFile) { Set-RegionsFile -Current 'us-east-2' -Networks @() }
     }
   }
 
   # ============ Case 7: another region with no network is refused before anything changes (R7) ============
+  # The existence check is the only call, in the record's region: us-east-2, since the record names none.
+  $zRun = @((Get-ZoneCallStack $stack 'us-east-2'))
   foreach ($case in @(@('regions.json lists only us-east-2''s network', $true), @('regions.json lists no network', $false))) {
     $zWhy = $case[0]; $zWithEast2 = $case[1]
-    Test-ZoneCase "${d}: D183 R7: with current us-east-1 and no network listed for it ($zWhy), a deploy that would create a stack is refused with exit 1 and a message naming network -Region us-east-1, before cloudformation deploy, with no zone read and hosts.json as it was" @('deploy', '-Host', 'agentspace') @{
-      Exit = 1; StdoutAny = $true; StderrLines = @($noNetworkMessage); Calls = 'any'
-      Check = {
-        foreach ($zOp in 'cloudformation deploy', 'ec2 describe-instance-type-offerings', 'ec2 describe-instances') {
-          if (@(Get-MadeCalls $zOp).Count -gt 0) { "$zOp was called" }
-        }
-        & $registryIsAsWritten } } -ZSetup {
+    Test-ZoneCase "${d}: D183 R7: with current us-east-1 and no network listed for it ($zWhy), a deploy that would create a stack is refused with exit 1 and the no-network message, after the existence check and no other call, with hosts.json as it was (plant zn7-no-refusal)" @('deploy', '-Host', 'agentspace') @{
+      Exit = 1; StdoutAny = $true; StderrLines = @($noNetworkMessage); Calls = $zRun
+      Check = { & $registryIsAsWritten } } -ZSetup {
       Set-ZoneStack @($absent, $noOutput) (Get-ZoneAnswers $allOffer1 ([ordered]@{ 'us-east-1a' = 1 }))
       Set-RegionsFile -Current 'us-east-1' -Networks $(if ($zWithEast2) { @($net2) } else { @() })
     }
   }
 
-  # ============ Case 8: the new host's record carries its region (R1, R7) ============
-  # The whole flow runs: the stack answers with an InstanceId and an InstanceType, and sync's ssh and scp succeed.
-  $stackDone = New-Step (New-StackDoc -StackName $stack -Id $idNew -Status 'CREATE_COMPLETE')
+  # ============ Case 8: the new host's record carries its region before `cloudformation deploy` (R1, R7) ============
+  # A creation that fails leaves the region in the record: step 4's first write names it, and a record that holds no
+  # region reads as us-east-2. The calls are not asserted here, only the record. The cases that use a us-east-1 record
+  # or write one need story S01's hosts schema (#0493), which takes the `region` member.
+  $deployFails = New-Step '' ("An error occurred (ValidationError) when calling the CreateChangeSet operation: not allowed" + "`n") 254
+  $deployFailed = 'agentspace: Stack deploy failed; see the stack events in the console.'
   foreach ($case in @(
-      @('us-east-1, which has a network listed, has region us-east-1 in its record', 'us-east-1', $net1, $allOffer1, 'us-east-1'),
-      @('us-east-2, which has a network listed, has no region in its record', 'us-east-2', $net2, $allOffer2, $null),
-      @('us-east-2, with no regions.json, has no region in its record', 'us-east-2', $null, $allOffer2, $null)
+      @('us-east-1, which has a network listed, has region us-east-1 in its record, after a creation that fails at step 5', 'us-east-1', $net1, $allOffer1, 'us-east-1', $false, '(plants zn8-no-record-region, zn9-create-default)'),
+      @('us-east-1, which has a network listed, has region us-east-1 in its record, after a cloudformation deploy that fails', 'us-east-1', $net1, $allOffer1, 'us-east-1', $true, '(plants zn8-no-record-region, zn9-create-default)'),
+      @('us-east-2, which has a network listed, has no region in its record', 'us-east-2', $net2, $allOffer2, $null, $false, '(no plant: us-east-2 is the default, and no edit of the story makes a creation write the member for it)'),
+      @('us-east-2, with no regions.json, has no region in its record', 'us-east-2', $null, $allOffer2, $null, $false, '(plant zn6-no-net-reads)')
     )) {
-    $zWhy = $case[0]; $zCurrent = $case[1]; $zNet = $case[2]; $zOff = $case[3]; $zWant = $case[4]
-    Test-ZoneCase "${d}: D183 R1, R7: a new host made in $zWhy" @('deploy', '-Host', 'agentspace') @{
-      Exit = 0; StdoutAny = $true; Calls = 'any'; SshCalls = 'any'; ScpCalls = 'any'
+    $zWhy = $case[0]; $zCurrent = $case[1]; $zNet = $case[2]; $zOff = $case[3]; $zWant = $case[4]; $zDeployFails = $case[5]; $zTag = $case[6]
+    Test-ZoneCase "${d}: D183 R1, R7: a new host made in $zWhy $zTag" @('deploy', '-Host', 'agentspace') @{
+      Exit = 1; StdoutAny = $true; StderrLines = @($(if ($zDeployFails) { $deployFailed } else { $noInstanceId })); Calls = 'any'
       Check = {
         $zText = if (Test-Path -LiteralPath $fx.HostsFile -PathType Leaf) { [IO.File]::ReadAllText($fx.HostsFile) } else { $null }
         $zGot = Get-RecordMember $zText 'agentspace' 'region'
         if ($null -eq $zWant -and $null -ne $zGot) { 'The record carries a region member, which a writer omits for us-east-2' }
         if ($null -ne $zWant -and $zGot -cne $zWant) { "The record's region is not $zWant" }
-        if ($null -eq (Get-RecordMember $zText 'agentspace' 'instance_id')) { 'The record holds no instance ID, so the flow did not reach step 5' } } } -ZSetup {
-      Set-ZoneStack @($absent, $stackDone) (Merge-Scenario (Get-HealthyAnswers -Id $script:IdNew) (Get-ZoneAnswers $zOff ([ordered]@{})))
+        if (@(Get-MadeCalls 'cloudformation deploy').Count -ne 1) { 'cloudformation deploy was not called once, so the record was not read at the step the case means' }
+        if ($zDeployFails -and @(Get-MadeCalls 'cloudformation describe-stacks').Count -ne 1) { 'Step 5 read the stack, though cloudformation deploy failed' } } } -ZSetup {
+      $zMore = Get-ZoneAnswers $zOff ([ordered]@{})
+      if ($zDeployFails) { $zMore['cloudformation deploy'] = @($deployFails) }
+      Set-ZoneStack @($absent, $noOutput) $zMore
       if ($null -ne $zNet) { Set-RegionsFile -Current $zCurrent -Networks @($zNet) }
     }
   }
 
   # ============ Case 9: an update passes no SubnetId and makes no zone read (Z4) ============
   $updated = New-Step (New-StackDoc -StackName $stack -Status 'CREATE_COMPLETE')
-  $zRun = @((Get-ZoneCallStack $stack), (Get-ZoneDeployCall $stack 'us-east-2'), (Get-ZoneCallStack $stack))
-  Test-ZoneCase "${d}: D183 Z4: a stack in CREATE_COMPLETE is updated with no --parameter-overrides at all, so no SubnetId, and neither the offerings nor the hosts are read, though the network lists zones" @('deploy', '-Host', 'agentspace') @{
-    Exit = 1; StdoutAny = $true; StderrLines = $createdOk; Calls = 'any'
+  $zRun = @((Get-ZoneCallStack $stack 'us-east-2'), (Get-ZoneDeployCall $stack 'us-east-2'), (Get-ZoneCallStack $stack 'us-east-2'))
+  Test-ZoneCase "${d}: D183 Z4: a stack in CREATE_COMPLETE is updated with no --parameter-overrides at all, so no SubnetId, and neither the offerings nor the hosts are read, though the network lists zones (no plant: no edit of the story's makes an update pass a parameter)" @('deploy', '-Host', 'agentspace') @{
+    Exit = 1; StdoutAny = $true; StderrLines = $createdOk; Calls = $zRun
     Check = {
-      Get-ZoneCallProblems -Want $zRun -Image none
       foreach ($zCall in Get-MadeCalls 'cloudformation deploy') { if ($zCall.Text.Contains('SubnetId') -or $zCall.Text.Contains('VpcId')) { 'The update was given a SubnetId or a VpcId' } } } } -ZSetup {
     Set-ZoneStack @($updated) (Get-ZoneAnswers $allOffer2 ([ordered]@{ 'us-east-2a' = 6 }))
     Set-RegionsFile -Current 'us-east-2' -Networks @($net2)
     Remove-HomePath $fx.ParamsFile
   }
-  $zRun = @((Get-ZoneCallStack $stack), (Get-ZoneDeployCall $stack 'us-east-2' @('InstanceType=m9g.2xlarge')), (Get-ZoneCallStack $stack))
-  Test-ZoneCase "${d}: D183 Z4: a stack that exists, deployed with -InstanceType, passes InstanceType alone, with no SubnetId and no zone read" @('deploy', '-Host', 'agentspace', '-InstanceType', 'm9g.2xlarge') @{
-    Exit = 1; StdoutAny = $true; StderrLines = $createdOk; Calls = 'any'
-    Check = { Get-ZoneCallProblems -Want $zRun -Image none } } -ZSetup {
+  $zRun = @((Get-ZoneCallStack $stack 'us-east-2'), (Get-ZoneDeployCall $stack 'us-east-2' @('InstanceType=m9g.2xlarge')), (Get-ZoneCallStack $stack 'us-east-2'))
+  Test-ZoneCase "${d}: D183 Z4: a stack that exists, deployed with -InstanceType, passes InstanceType alone, with no SubnetId and no zone read (no plant: as the case before)" @('deploy', '-Host', 'agentspace', '-InstanceType', 'm9g.2xlarge') @{
+    Exit = 1; StdoutAny = $true; StderrLines = $createdOk; Calls = $zRun } -ZSetup {
     Set-ZoneStack @($updated) (Get-ZoneAnswers $allOffer2 ([ordered]@{ 'us-east-2a' = 6 }))
     Set-RegionsFile -Current 'us-east-2' -Networks @($net2)
     Remove-HomePath $fx.ParamsFile
@@ -419,56 +406,60 @@ Invoke-HostFile -FileName 'test-unmet-host-deploy-zone.ps1' -Body {
 
   # ============ Case 10: each new read's malformed answer and failure ============
   # The offerings read fails: the sequence stops after it. The hosts read fails: it stops after that. Neither
-  # reaches cloudformation deploy, and hosts.json stays as it was.
+  # reaches the image read or cloudformation deploy, and hosts.json stays as it was.
   $offerStep = New-Step (New-OfferingsDoc $allOffer2)
   $hostsStep = New-Step (New-ZoneHostsDoc ([ordered]@{ 'us-east-2a' = 1 }))
-  $runOffer = @((Get-ZoneCallStack $stack), (Get-ZoneCallOfferings 'us-east-2' $arm))
-  $runHosts = @((Get-ZoneCallStack $stack), (Get-ZoneCallOfferings 'us-east-2' $arm), (Get-ZoneCallHosts 'us-east-2'))
+  $runOffer = @((Get-ZoneCallStack $stack 'us-east-2'), (Get-ZoneCallOfferings 'us-east-2' $arm))
+  $runHosts = @((Get-ZoneCallStack $stack 'us-east-2'), (Get-ZoneCallOfferings 'us-east-2' $arm), (Get-ZoneCallHosts 'us-east-2'))
   $signInStep = New-Step '' 'Unable to locate credentials. You can configure credentials by running "aws login".' 255
+  $noPlantRead = '(no plant: no one edit of the story makes this answer read as a good one)'
+  $plantOffer = '(plant zn10-offerings-empty)'
+  $offOp = 'ec2 describe-instance-type-offerings'; $hostOp = 'ec2 describe-instances'
   foreach ($case in @(
-      @('ec2 describe-instance-type-offerings', 'offerings', 'an answer with no member', (New-Step '{}'), "agentspace: Unexpected answer from ec2 describe-instance-type-offerings: no $memberOfferings."),
-      @('ec2 describe-instance-type-offerings', 'offerings', 'an answer whose member is not a list', (New-Step '{"InstanceTypeOfferings":5}'), "agentspace: Unexpected answer from ec2 describe-instance-type-offerings: no $memberOfferings."),
-      @('ec2 describe-instance-type-offerings', 'offerings', 'a failed read', (New-Step '' 'An error occurred (UnauthorizedOperation) when calling the DescribeInstanceTypeOfferings operation: not allowed' 254), 'agentspace: An error occurred (UnauthorizedOperation) when calling the DescribeInstanceTypeOfferings operation: not allowed'),
-      @('ec2 describe-instance-type-offerings', 'offerings', 'an expired sign-in', $signInStep, $signIn),
-      @('ec2 describe-instances', 'hosts', 'an answer with no member', (New-Step '{}'), "agentspace: Unexpected answer from ec2 describe-instances: no $memberHostZones."),
-      @('ec2 describe-instances', 'hosts', 'an answer whose member is not a list', (New-Step '{"Reservations":5}'), "agentspace: Unexpected answer from ec2 describe-instances: no $memberHostZones."),
-      @('ec2 describe-instances', 'hosts', 'a failed read', (New-Step '' 'An error occurred (UnauthorizedOperation) when calling the DescribeInstances operation: not allowed' 254), 'agentspace: An error occurred (UnauthorizedOperation) when calling the DescribeInstances operation: not allowed'),
-      @('ec2 describe-instances', 'hosts', 'an expired sign-in', $signInStep, $signIn)
+      @($offOp, 'offerings', 'an answer with no member', (New-Step '{}'), "${unexpectedOfferings}InstanceTypeOfferings.", $plantOffer),
+      @($offOp, 'offerings', 'an answer whose member is not a list', (New-Step '{"InstanceTypeOfferings":5}'), "${unexpectedOfferings}InstanceTypeOfferings.", $plantOffer),
+      @($offOp, 'offerings', 'an element with no InstanceType', (New-Step '{"InstanceTypeOfferings":[{"Location":"us-east-2a"}]}'), "${unexpectedOfferings}InstanceTypeOfferings[].InstanceType.", $noPlantRead),
+      @($offOp, 'offerings', 'an element whose InstanceType is not a string', (New-Step '{"InstanceTypeOfferings":[{"InstanceType":5,"Location":"us-east-2a"}]}'), "${unexpectedOfferings}InstanceTypeOfferings[].InstanceType.", $noPlantRead),
+      @($offOp, 'offerings', 'an element with no Location', (New-Step '{"InstanceTypeOfferings":[{"InstanceType":"m9g.large"}]}'), "${unexpectedOfferings}InstanceTypeOfferings[].Location.", $noPlantRead),
+      @($offOp, 'offerings', 'a failed read', (New-Step '' 'An error occurred (UnauthorizedOperation) when calling the DescribeInstanceTypeOfferings operation: not allowed' 254), 'agentspace: An error occurred (UnauthorizedOperation) when calling the DescribeInstanceTypeOfferings operation: not allowed', $noPlantRead),
+      @($offOp, 'offerings', 'an expired sign-in', $signInStep, $signIn, $noPlantRead),
+      @($hostOp, 'hosts', 'an answer with no member', (New-Step '{}'), "${unexpectedHosts}Reservations.", $noPlantRead),
+      @($hostOp, 'hosts', 'an answer whose member is not a list', (New-Step '{"Reservations":5}'), "${unexpectedHosts}Reservations.", $noPlantRead),
+      @($hostOp, 'hosts', 'a reservation with no Instances', (New-Step '{"Reservations":[{}]}'), "${unexpectedHosts}Reservations[].Instances.", $noPlantRead),
+      @($hostOp, 'hosts', 'an instance with no Placement', (New-Step '{"Reservations":[{"Instances":[{}]}]}'), "${unexpectedHosts}Reservations[].Instances[].Placement.AvailabilityZone.", $noPlantRead),
+      @($hostOp, 'hosts', 'an instance whose AvailabilityZone is not a string', (New-Step '{"Reservations":[{"Instances":[{"Placement":{"AvailabilityZone":5}}]}]}'), "${unexpectedHosts}Reservations[].Instances[].Placement.AvailabilityZone.", $noPlantRead),
+      @($hostOp, 'hosts', 'a failed read', (New-Step '' 'An error occurred (UnauthorizedOperation) when calling the DescribeInstances operation: not allowed' 254), 'agentspace: An error occurred (UnauthorizedOperation) when calling the DescribeInstances operation: not allowed', $noPlantRead),
+      @($hostOp, 'hosts', 'an expired sign-in', $signInStep, $signIn, $noPlantRead)
     )) {
-    $zOp = $case[0]; $zWhich = $case[1]; $zWhy = $case[2]; $zStep = $case[3]; $zLine = $case[4]
+    $zOp = $case[0]; $zWhich = $case[1]; $zWhy = $case[2]; $zStep = $case[3]; $zLine = $case[4]; $zTag = $case[5]
     $zWant = if ($zWhich -ceq 'offerings') { $runOffer } else { $runHosts }
     # The bare key of the read that fails takes the bad step; the other read answers as it should.
     $zMore = @{ 'ec2 describe-instance-type-offerings' = @($offerStep); 'ec2 describe-instances' = @($hostsStep) }
     $zMore[$zOp] = @($zStep)
-    Test-ZoneCase "${d}: D183 Z1, Z2: the $zWhich read of a creation given $zWhy fails deploy with exit 1 and its message, before cloudformation deploy, with hosts.json as it was" @('deploy', '-Host', 'agentspace') @{
-      Exit = 1; StdoutAny = $true; StderrLines = @($zLine); Calls = 'any'
-      Check = {
-        Get-ZoneCallProblems -Want $zWant -ImageCall (Get-ZoneCallImage 'us-east-2' $armParameter) -Image either
-        & $registryIsAsWritten } } -ZSetup {
+    Test-ZoneCase "${d}: D183 Z1, Z2: the $zWhich read of a creation given $zWhy fails deploy with exit 1 and its message, with no later call, and hosts.json as it was $zTag" @('deploy', '-Host', 'agentspace') @{
+      Exit = 1; StdoutAny = $true; StderrLines = @($zLine); Calls = $zWant
+      Check = { & $registryIsAsWritten } } -ZSetup {
       Set-ZoneStack @($absent, $noOutput) $zMore
       Set-RegionsFile -Current 'us-east-2' -Networks @($net2)
     }
   }
 
-  # ============ Case 11: every new call carries the current region (R2, R7) ============
-  # us-east-1 has a network; its whole creation reads and deploys in us-east-1, and the new stack takes us-east-1b's
-  # subnet, since 1a holds one host.
+  # ============ Case 11: every call of a creation carries its region (R2, R7) ============
+  # us-east-1 has a network; its whole creation, but the existence check, reads and deploys in us-east-1, the progress
+  # line names it, and the new stack takes us-east-1b's subnet, since 1a holds one host. The existence check names
+  # the record's region, us-east-2, since the record names none.
   $zRun = Get-ZoneRun -Region 'us-east-1' -Zone 'us-east-1b'
-  Test-ZoneCase "${d}: D183 R2, R7: with current us-east-1 and a network listed for it, the offerings read, the hosts read, the image read and cloudformation deploy each carry --region us-east-1 and none carries us-east-2, and the stack takes us-east-1b's subnet and the network's VPC" @('deploy', '-Host', 'agentspace') @{
-    Exit = 1; StdoutAny = $true; StderrLines = $createdOk; Calls = 'any'
-    Check = {
-      Get-ZoneCallProblems -Want $zRun -ImageCall (Get-ZoneCallImage 'us-east-1' $armParameter) -Image once
-      Get-ZoneRegionProblems 'us-east-1' } } -ZSetup {
+  Test-ZoneCase "${d}: D183 R2, R7: with current us-east-1 and a network listed for it, the offerings read, the hosts read, the image read, cloudformation deploy and step 5's read each carry --region us-east-1, the existence check carries the record's us-east-2, and the stack takes us-east-1b's subnet and the network's VPC (plants zn1-fewest-most, zn2-tie-last, zn9-create-default)" @('deploy', '-Host', 'agentspace') @{
+    Exit = 1; StdoutAny = $true; StderrLines = @($deploying1, $noInstanceId); Calls = $zRun
+    Check = { Get-ZoneRegionProblems -Current 'us-east-1' -Record 'us-east-2' } } -ZSetup {
     Set-ZoneStack @($absent, $noOutput) (Get-ZoneAnswers $allOffer1 ([ordered]@{ 'us-east-1a' = 1 }))
     Set-RegionsFile -Current 'us-east-1' -Networks @($net2, $net1)
   }
   # And us-east-2's own calls carry us-east-2 when the file's current is us-east-2 and lists both networks.
   $zRun = Get-ZoneRun -Zone 'us-east-2b'
-  Test-ZoneCase "${d}: D183 R2, R7: with current us-east-2 and both networks listed, the same four calls carry --region us-east-2 and the stack takes a us-east-2 subnet" @('deploy', '-Host', 'agentspace') @{
-    Exit = 1; StdoutAny = $true; StderrLines = $createdOk; Calls = 'any'
-    Check = {
-      Get-ZoneCallProblems -Want $zRun -ImageCall (Get-ZoneCallImage 'us-east-2' $armParameter) -Image once
-      Get-ZoneRegionProblems 'us-east-2' } } -ZSetup {
+  Test-ZoneCase "${d}: D183 R2, R7: with current us-east-2 and both networks listed, every call carries --region us-east-2 and the stack takes a us-east-2 subnet (plants zn1-fewest-most, zn2-tie-last)" @('deploy', '-Host', 'agentspace') @{
+    Exit = 1; StdoutAny = $true; StderrLines = @($deploying2, $noInstanceId); Calls = $zRun
+    Check = { Get-ZoneRegionProblems -Current 'us-east-2' -Record 'us-east-2' } } -ZSetup {
     Set-ZoneStack @($absent, $noOutput) (Get-ZoneAnswers $allOffer2 ([ordered]@{ 'us-east-2a' = 6 }))
     Set-RegionsFile -Current 'us-east-2' -Networks @($net1, $net2)
   }
@@ -478,26 +469,55 @@ Invoke-HostFile -FileName 'test-unmet-host-deploy-zone.ps1' -Body {
   $ampStack = 'agentspace-linux-amd64-host-agentspace'
   $ampRecord = '{"project":"agentspace","platform":"linux/amd64","stack":"' + $ampStack + '","state":"creating","last_attempt_at":"2026-01-01T00:00:00Z"}'
   $amd = Get-LadderTypes 'linux/amd64'
-  $zRun = @((Get-ZoneCallStack $ampStack), (Get-ZoneCallOfferings 'us-east-2' $amd), (Get-ZoneCallHosts 'us-east-2'),
-    (Get-ZoneDeployCall $ampStack 'us-east-2' (Get-ZoneOverrides $ampStack $net2.Subnets['us-east-2b'] $net2.Vpc $image @('InstanceType=m8a.xlarge'))), (Get-ZoneCallStack $ampStack))
-  Test-ZoneCase "${d}: D183 Z2: a linux/amd64 host's creation asks the offerings read for linux/amd64's five types, and the new stack takes us-east-2b's subnet, the platform's image and its type last" @('deploy', '-Host', 'agentspace', '-Platform', 'linux/amd64') @{
-    Exit = 1; StdoutAny = $true; StderrLines = @("agentspace: Stack '$ampStack' has no InstanceId output."); Calls = 'any'
-    Check = { Get-ZoneCallProblems -Want $zRun -ImageCall (Get-ZoneCallImage 'us-east-2' $amdParameter) -Image once } } -ZSetup {
+  $zRun = Get-ZoneRun -ForStack $ampStack -Types $amd -Zone 'us-east-2b' -Tail @('InstanceType=m8a.xlarge') -Parameter $amdParameter
+  Test-ZoneCase "${d}: D183 Z2: a linux/amd64 host's creation asks the offerings read for linux/amd64's five types, and the new stack takes us-east-2b's subnet, the platform's image and its type last (plants zn1-fewest-most, zn2-tie-last)" @('deploy', '-Host', 'agentspace', '-Platform', 'linux/amd64') @{
+    Exit = 1; StdoutAny = $true; StderrLines = @("agentspace: Stack '$ampStack' has no InstanceId output."); Calls = $zRun } -ZSetup {
     $zOffered = [ordered]@{ 'us-east-2a' = $amd; 'us-east-2b' = $amd; 'us-east-2c' = $amd }
     Set-ZoneStack @($absent, (New-Step (New-StackDoc -StackName $ampStack))) (Get-ZoneAnswers $zOffered ([ordered]@{ 'us-east-2a' = 2 })) -ForStack $ampStack -Records @((New-BoxRecord), $ampRecord)
     Set-RegionsFile -Current 'us-east-2' -Networks @($net2)
   }
 
-  # ============ Case 13: a type passed that is not in the ladder ============
+  # ============ Case 13: a size asked that is not in the ladder ============
   # The offerings read asks for the ladder's five types and then that type.
   $metal = 'm9g.metal-24xl'
   $zRun = Get-ZoneRun -Zone 'us-east-2b' -Types (Get-LadderTypes 'linux/arm64' $metal) -Tail @("InstanceType=$metal")
-  Test-ZoneCase "${d}: D183 Z2: -InstanceType $metal, which is not in the ladder, is the sixth type of the offerings read, after the ladder's five" @('deploy', '-Host', 'agentspace', '-InstanceType', $metal) @{
-    Exit = 1; StdoutAny = $true; StderrLines = $createdOk; Calls = 'any'
-    Check = { Get-ZoneCallProblems -Want $zRun -ImageCall (Get-ZoneCallImage 'us-east-2' $armParameter) -Image once } } -ZSetup {
+  Test-ZoneCase "${d}: D183 Z2: -InstanceType $metal, which is not in the ladder, is the sixth type of the offerings read, after the ladder's five (plants zn1-fewest-most, zn2-tie-last)" @('deploy', '-Host', 'agentspace', '-InstanceType', $metal) @{
+    Exit = 1; StdoutAny = $true; StderrLines = $createdOk; Calls = $zRun } -ZSetup {
     $zOffered = [ordered]@{ 'us-east-2a' = ($arm + $metal); 'us-east-2b' = ($arm + $metal); 'us-east-2c' = ($arm + $metal) }
     Set-ZoneStack @($absent, $noOutput) (Get-ZoneAnswers $zOffered ([ordered]@{ 'us-east-2a' = 1 }))
     Set-RegionsFile -Current 'us-east-2' -Networks @($net2)
+  }
+
+  # ============ Case 14: an update names the record's region and reads no regions.json (R2) ============
+  # The record names us-east-1 (story S01's member, #0493) and regions.json names us-east-2 and is not valid, so a
+  # read of it would fail: an update reads none, and every call names us-east-1. The record still names it after.
+  $zRun = @((Get-ZoneCallStack $stack 'us-east-1'), (Get-ZoneDeployCall $stack 'us-east-1' @('InstanceType=m9g.2xlarge')), (Get-ZoneCallStack $stack 'us-east-1'))
+  Test-ZoneCase "${d}: D183 R2: a stack that exists, whose record names us-east-1, is updated with every call naming us-east-1, though the current region is another and regions.json is not valid, and the record still names us-east-1 (no plant: the story's plants edit a creation alone, and the update's region is the record's own)" @('deploy', '-Host', 'agentspace', '-InstanceType', 'm9g.2xlarge') @{
+    Exit = 1; StdoutAny = $true; StderrLines = $createdOk; Calls = $zRun
+    Check = {
+      Get-ZoneRegionProblems -Current 'us-east-1' -Record 'us-east-1'
+      $zText = if (Test-Path -LiteralPath $fx.HostsFile -PathType Leaf) { [IO.File]::ReadAllText($fx.HostsFile) } else { $null }
+      if ((Get-RecordMember $zText 'agentspace' 'region') -cne 'us-east-1') { "The record's region is not us-east-1" } } } -ZSetup {
+    Set-ZoneStack @($updated) @{} -Records @((New-BoxRecord), (New-RegionRecord 'us-east-1'))
+    Set-RegionsText "not json`n"
+  }
+
+  # ============ Case 15: a regions.json that cannot be read ============
+  # Each fails `deploy` with exit 1 after the existence check and no other call, and hosts.json is as it was.
+  # The file's path is the throwaway home's own, so the message is matched by its form.
+  $zRun = @((Get-ZoneCallStack $stack 'us-east-2'))
+  foreach ($case in @(
+      @('is not JSON', { Set-RegionsText "not json`n" }, 're:^agentspace: .*regions\.json is not valid\.$'),
+      @('is JSON of another form, with no networks member', { Set-RegionsText ('{"version":0,"current":"us-east-2"}' + "`n") }, 're:^agentspace: .*regions\.json is not valid\.$'),
+      @('is a folder', { New-HomeFolder (Join-Path $fx.Agentspace 'regions.json') }, 're:^agentspace: Cannot read .*regions\.json\.$')
+    )) {
+    $zWhy = $case[0]; $zWrite = $case[1]; $zLine = $case[2]
+    Test-ZoneCase "${d}: D183 R7: a regions.json that $zWhy fails a creation with exit 1 and the spec's message for it, after the existence check and no other call, with hosts.json as it was (no plant: none of the story's plants edits the read of the file)" @('deploy', '-Host', 'agentspace') @{
+      Exit = 1; StdoutAny = $true; StderrLines = @($zLine); Calls = $zRun
+      Check = { & $registryIsAsWritten } } -ZSetup {
+      Set-ZoneStack @($absent, $noOutput) (Get-ZoneAnswers $allOffer2 ([ordered]@{ 'us-east-2a' = 1 }))
+      & $zWrite
+    }
   }
 }
 Exit-ConformanceRun
