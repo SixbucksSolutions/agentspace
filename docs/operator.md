@@ -3052,7 +3052,10 @@ Usage: agentspace-operator deploy -Host <project> [-Platform <os/arch>] [-Instan
 Creates or updates a host's CloudFormation stack in the host's region from its
 template, records the host's instance type in ~/.agentspace/hosts.json, then
 runs sync. It deploys the stack of -Host's project's host: when there is
-none, it creates it in us-east-2 with the SubnetId and VpcId in
+none, it creates it in the current region (region shows it; us-east-2 unless
+region -Set chose another), in the zone with the fewest agentspace hosts that
+offers the platform's whole size ladder, with that region's network's subnet
+and VPC, or, with no network listed for us-east-2, the SubnetId and VpcId in
 ~/.agentspace/stack-parameters.json, whose InstanceType is ignored, your
 ~/.ssh/id_ed25519.pub and the SSH CA's public key; when there is one, it
 keeps every parameter but -InstanceType's as it was.

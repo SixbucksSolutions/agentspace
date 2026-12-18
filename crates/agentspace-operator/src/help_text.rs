@@ -76,19 +76,26 @@ Exit codes:
   1  Failure or usage error; the message on stderr says which
 "##;
 
-/// `deploy`'s help. The region a new host is made in is
-/// [`DEFAULT_REGION`](agentspace_operator_api::DEFAULT_REGION), the one region literal in product
-/// code, so the text is put together once, at its first use (D183 R2).
+/// `deploy`'s help. A new host is made in the current region, which is
+/// [`DEFAULT_REGION`](agentspace_operator_api::DEFAULT_REGION) unless `region -Set` chose another
+/// (D183 R7, Z1 to Z3). That literal is the one region literal in product code, so the text is put
+/// together once, at its first use (D183 R2); it reads no file.
 pub(crate) static DEPLOY: LazyLock<String> = LazyLock::new(|| {
+    let default = agentspace_operator_api::DEFAULT_REGION;
     [
         r##"Usage: agentspace-operator deploy -Host <project> [-Platform <os/arch>] [-InstanceType <type>] [-Quiet]
 
 Creates or updates a host's CloudFormation stack in the host's region from its
 template, records the host's instance type in ~/.agentspace/hosts.json, then
 runs sync. It deploys the stack of -Host's project's host: when there is
-none, it creates it in "##,
-        agentspace_operator_api::DEFAULT_REGION,
-        r##" with the SubnetId and VpcId in
+none, it creates it in the current region (region shows it; "##,
+        default,
+        r##" unless
+region -Set chose another), in the zone with the fewest agentspace hosts that
+offers the platform's whole size ladder, with that region's network's subnet
+and VPC, or, with no network listed for "##,
+        default,
+        r##", the SubnetId and VpcId in
 ~/.agentspace/stack-parameters.json, whose InstanceType is ignored, your
 ~/.ssh/id_ed25519.pub and the SSH CA's public key; when there is one, it
 keeps every parameter but -InstanceType's as it was.
