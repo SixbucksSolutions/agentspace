@@ -195,6 +195,22 @@ pub fn no_capacity_at_size(project: &str, size: &str) -> String {
     )
 }
 
+/// D183 Z2's `no_capacity` message (v1.11; driver.md, "Unsatisfiable requests"), for a `pending`
+/// lease whose size's instance type no zone of the current region with a subnet in agentspace's
+/// network offers, so that no host can be made for it there and no stack is made. `project` and
+/// `size` are the normalized values, quoted as every reason quotes. **It MUST name no backend, no
+/// region and no zone** (D1), and it is written here alone.
+///
+/// **Its wording is provisional (D183 Z2's reading A): it is the architect's to confirm**, and a
+/// change to it changes this one function, driver.md's line and their tests.
+pub fn no_capacity_no_place(project: &str, size: &str) -> String {
+    format!(
+        "Project '{}' cannot have a host of size '{}' made now: no place agentspace can make hosts in offers it.",
+        quote(project),
+        quote(size)
+    )
+}
+
 /// driver.md's message for an operator program that is not beside the CLI, with
 /// `AGENTSPACE_PROVISION_CMD` unset or empty (Starting a provisioning run, step 3).
 pub const OPERATOR_NOT_BESIDE: &str = "The lease's host cannot be made: agentspace's operator program is not installed beside this program. Nothing was recorded.";
@@ -295,6 +311,22 @@ mod tests {
         assert_eq!(
             no_capacity_on_platform("other", "linux/amd64"),
             "No capacity can be found for project 'other' on platform 'linux/amd64': it has no host there and is not approved for that platform on agentspace's project list."
+        );
+    }
+
+    #[test]
+    fn the_no_place_message_names_the_project_and_the_size_and_no_backend() {
+        let m = no_capacity_no_place("other", "l");
+        assert_eq!(
+            m,
+            "Project 'other' cannot have a host of size 'l' made now: no place agentspace can make hosts in offers it."
+        );
+        for word in ["AWS", "EC2", "ec2", "region", "zone", "us-east", "subnet"] {
+            assert!(!m.contains(word), "{word}");
+        }
+        assert_eq!(
+            no_capacity_no_place("a\nb", "m"),
+            "Project 'a\\u000ab' cannot have a host of size 'm' made now: no place agentspace can make hosts in offers it."
         );
     }
 

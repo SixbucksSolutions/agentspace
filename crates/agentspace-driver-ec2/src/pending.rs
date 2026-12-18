@@ -43,8 +43,8 @@ use agentspace_state::{Reason, Record, Ssh, StoreError, format_time, now};
 
 use crate::host::{holds_host, registry_why};
 use crate::ops::{self, HostLines};
-use crate::sizes::{SIZES, is_mapped_on, is_runs, meets_on};
-use crate::text::{failure, no_capacity_at_size, with_leftovers};
+use crate::sizes::{SIZES, instance_type_on, is_mapped_on, is_runs, meets_on};
+use crate::text::{failure, no_capacity_at_size, no_capacity_no_place, with_leftovers};
 use crate::{PendingFailure, PendingPlaced, Unplaced};
 
 /// What follows a failure of the whole call: what it placed before stays `ready`.
@@ -276,24 +276,91 @@ pub fn place_pending(ctx: &Context, key: &HostKey) -> Result<PendingPlaced, Fail
             drop(guard);
             continue;
         }
-        result
-            .unplaced
-            .push(refuse(ctx, project, &mut file, index, &guard));
+        result.unplaced.push(refuse(
+            ctx,
+            project,
+            &mut file,
+            index,
+            &guard,
+            no_capacity_at_size,
+        ));
         drop(guard);
     }
     Ok(result)
 }
 
+/// D183 Z2 in a provisioning run (v1.11; driver.md, "Unsatisfiable requests"): answers
+/// `unsatisfiable` each `pending` lease of the host `key`, its project on its platform, placed by
+/// this driver, whose size has a type in the platform's column that `offered` does not hold, with
+/// exactly one reason, `no_capacity`, and [`no_capacity_no_place`]'s message for its project and its
+/// size. `offered` is every instance type that some zone of the current region with a subnet in
+/// agentspace's network offers, compared exactly. The run calls it when no such zone offers the
+/// type its creating deploy asked for, so no stack is made.
+///
+/// - **It takes the lease state lock once per lease, and re-reads the lease state file in each
+///   hold**, as step 3 does; the run released that lock before any call to AWS (operator.md,
+///   provision, step 4), so it takes it again here.
+/// - **Each lease is refused as step 3.4 refuses one**: its leftover files removed as release
+///   removes them, then only its `state` and `reasons` written. A removal or a write that fails
+///   leaves it `pending`, named as a failure, and stops no other.
+/// - **A lease whose type is offered, or whose size has no type in the column, is left as it is**,
+///   and so is every other record. It reads no host record, starts nothing and calls no backend.
+///
+/// The result names each lease it answered or could not answer, in the order it judged them. The
+/// call fails as a whole only for a key that is not valid, or at a hold's lock or read.
+pub fn refuse_unoffered(
+    ctx: &Context,
+    key: &HostKey,
+    offered: &[String],
+) -> Result<Vec<Unplaced>, Failure> {
+    if !hosts::is_normalized_project(&key.project) {
+        return Err(host_failure(HostsError::BadProject));
+    }
+    if !key.is_valid() {
+        return Err(host_failure_why(BAD_PLATFORM_WHY));
+    }
+    let platform = key.platform.as_str();
+    let unoffered = |r: &Record| {
+        instance_type_on(platform, &r.size).is_some_and(|t| !offered.iter().any(|o| o == t))
+    };
+    let mut judged = HashSet::new();
+    let mut out = Vec::new();
+    loop {
+        let guard = agentspace_state::lock(&ctx.state_dir).map_err(store_failure)?;
+        let mut file = agentspace_state::read(&ctx.state_dir).map_err(store_failure)?;
+        let Some(index) = file
+            .leases
+            .iter()
+            .position(|r| is_runs(r, key) && unoffered(r) && !judged.contains(&r.id))
+        else {
+            break;
+        };
+        judged.insert(file.leases[index].id.clone());
+        out.push(refuse(
+            ctx,
+            &key.project,
+            &mut file,
+            index,
+            &guard,
+            no_capacity_no_place,
+        ));
+        drop(guard);
+    }
+    Ok(out)
+}
+
 /// Step 3.4's refusal of one lease, under the hold `guard` proves: its leftover files removed as
 /// release removes them (pin P21), then its record written `unsatisfiable`, with exactly one
-/// reason, `no_capacity`, and D66's message for its project and its size. Only `state` and
-/// `reasons` change. A removal or a write that fails leaves it `pending`, named as a failure.
+/// reason, `no_capacity`, and `message`'s text for its project and its size: D66's in step 3.4,
+/// D183 Z2's in [`refuse_unoffered`]. Only `state` and `reasons` change. A removal or a write that
+/// fails leaves it `pending`, named as a failure.
 fn refuse(
     ctx: &Context,
     project: &str,
     file: &mut agentspace_state::StateFile,
     index: usize,
     guard: &agentspace_state::LockGuard,
+    message: fn(&str, &str) -> String,
 ) -> Unplaced {
     let id = file.leases[index].id.clone();
     let platform = file.leases[index].platform.clone();
@@ -309,7 +376,7 @@ fn refuse(
     lease.state = "unsatisfiable".to_string();
     lease.reasons = Some(vec![Reason {
         code: "no_capacity".to_string(),
-        message: no_capacity_at_size(&lease.project, &lease.size),
+        message: message(&lease.project, &lease.size),
     }]);
     match agentspace_state::write(&ctx.state_dir, file, guard) {
         Ok(()) => Unplaced::Refused { lease_id: id },
@@ -938,6 +1005,172 @@ mod tests {
         assert_eq!(done.unplaced[0].lease_id(), A);
         assert_eq!(done.unplaced[0].message(), Some(crate::text::FOREIGN_ALIAS));
         assert!(alias.exists());
+    }
+
+    // ---- v1.11: no zone offers the type (D183 Z2) ---------------------------------------------
+
+    /// What [`refuse_unoffered`] answered, as (kind, lease) pairs, in its order.
+    fn answered(done: &[Unplaced]) -> Vec<(&str, &str)> {
+        done.iter()
+            .map(|u| {
+                let kind = match u {
+                    Unplaced::Failed(_) => "failed",
+                    Unplaced::Refused { .. } => "refused",
+                    Unplaced::Left { .. } => "left",
+                };
+                (kind, u.lease_id())
+            })
+            .collect()
+    }
+
+    /// Every `linux/arm64` type but `m9g.2xlarge`, `l`'s.
+    fn all_but_l() -> Vec<String> {
+        ["c9g.large", "m9g.large", "m9g.xlarge", "m9g.4xlarge"]
+            .map(str::to_string)
+            .to_vec()
+    }
+
+    #[test]
+    fn only_the_keys_pending_leases_whose_type_is_unoffered_are_refused() {
+        const E: &str = "5f2a9c1e-5b7d-4a60-8c11-0d2e4f6a8b90";
+        const F: &str = "7f2a9c1e-5b7d-4a60-8c11-0d2e4f6a8b90";
+        const G: &str = "9f2a9c1e-5b7d-4a60-8c11-0d2e4f6a8b90";
+        let dir = tempfile::tempdir().unwrap();
+        let c = ctx(dir.path());
+        let path = write_state(
+            &c,
+            &[
+                // Refused: the key's, this driver's, `l` is m9g.2xlarge, which is not offered.
+                pending_sized(A, "other", Some("ec2"), "l"),
+                // Left: `s` is m9g.large, which is offered.
+                pending_sized(B, "other", Some("ec2"), "s"),
+                // Left: another driver's, another platform's, another project's.
+                pending_sized(C, "other", Some("x"), "l"),
+                on(AMD, pending_sized(E, "other", Some("ec2"), "l")),
+                pending_sized(F, "swimcoach", Some("ec2"), "l"),
+                // Left: not pending, and a size outside SIZES.
+                ready(HELD, "other", 3600),
+                pending_sized(G, "other", Some("ec2"), "xxl"),
+            ],
+        );
+        let before = records(&path);
+        let done = refuse_unoffered(&c, &HostKey::linux_arm64("other"), &all_but_l()).unwrap();
+        assert_eq!(answered(&done), [("refused", A)]);
+        let after = records(&path);
+        // Only the refused lease's `state` and `reasons` change, and no other record at all.
+        let mut expected = before[0].clone();
+        expected.state = "unsatisfiable".to_string();
+        expected.reasons = Some(vec![Reason {
+            code: "no_capacity".to_string(),
+            message: "Project 'other' cannot have a host of size 'l' made now: no place agentspace can make hosts in offers it.".to_string(),
+        }]);
+        assert_eq!(after[0], expected);
+        assert_eq!(after[1..], before[1..]);
+    }
+
+    #[test]
+    fn every_unoffered_lease_is_refused_and_its_leftovers_removed() {
+        let dir = tempfile::tempdir().unwrap();
+        let c = ctx(dir.path());
+        let path = write_state(
+            &c,
+            &[
+                pending_sized(A, "other", Some("ec2"), "l"),
+                pending_sized(B, "other", Some("ec2"), "xl"),
+            ],
+        );
+        let folder = c.home.join(".agentspace").join("leases").join(A);
+        fs::create_dir_all(&folder).unwrap();
+        fs::write(folder.join("id_ed25519"), b"k").unwrap();
+        let aliases = c.ssh_dir.join("agentspace.d");
+        fs::create_dir_all(&aliases).unwrap();
+        let alias = aliases.join("agentspace-other-3f2a9c1e");
+        fs::write(&alias, format!("# agentspace lease {A}; x\nHost y\n")).unwrap();
+        let done = refuse_unoffered(&c, &HostKey::linux_arm64("other"), &[]).unwrap();
+        assert_eq!(answered(&done), [("refused", A), ("refused", B)]);
+        assert!(!folder.exists());
+        assert!(!alias.exists());
+        let after = records(&path);
+        assert!(after.iter().all(|r| r.state == "unsatisfiable"));
+        assert_eq!(
+            after[1].reasons.as_ref().unwrap()[0].message,
+            "Project 'other' cannot have a host of size 'xl' made now: no place agentspace can make hosts in offers it."
+        );
+        // A second call finds nothing pending, and writes nothing.
+        let written = fs::read(&path).unwrap();
+        assert!(
+            refuse_unoffered(&c, &HostKey::linux_arm64("other"), &[])
+                .unwrap()
+                .is_empty()
+        );
+        assert_eq!(fs::read(&path).unwrap(), written);
+    }
+
+    #[test]
+    fn an_unoffered_lease_whose_leftovers_cannot_go_stays_pending_and_the_rest_go_on() {
+        let dir = tempfile::tempdir().unwrap();
+        let c = ctx(dir.path());
+        let path = write_state(
+            &c,
+            &[
+                pending_sized(A, "other", Some("ec2"), "l"),
+                pending_sized(B, "other", Some("ec2"), "l"),
+            ],
+        );
+        let aliases = c.ssh_dir.join("agentspace.d");
+        fs::create_dir_all(&aliases).unwrap();
+        let alias = aliases.join("agentspace-other-3f2a9c1e");
+        fs::write(&alias, b"# a person's file\n").unwrap();
+        let done = refuse_unoffered(&c, &HostKey::linux_arm64("other"), &all_but_l()).unwrap();
+        assert_eq!(answered(&done), [("failed", A), ("refused", B)]);
+        assert_eq!(done[0].message(), Some(crate::text::FOREIGN_ALIAS));
+        assert!(alias.exists());
+        let after = records(&path);
+        assert_eq!(after[0].state, "pending");
+        assert_eq!(after[0].reasons, None);
+        assert_eq!(after[1].state, "unsatisfiable");
+    }
+
+    #[test]
+    fn a_size_with_no_type_in_the_column_is_never_refused() {
+        // windows/amd64 has no type for `xs` (D131), so nothing offered or not can refuse it.
+        let dir = tempfile::tempdir().unwrap();
+        let c = ctx(dir.path());
+        let win = "windows/amd64";
+        let path = write_state(
+            &c,
+            &[
+                on(win, pending_sized(A, "other", Some("ec2"), "xs")),
+                on(win, pending_sized(B, "other", Some("ec2"), "s")),
+            ],
+        );
+        let done = refuse_unoffered(&c, &HostKey::new("other", win), &[]).unwrap();
+        assert_eq!(answered(&done), [("refused", B)]);
+        let after = records(&path);
+        assert_eq!(after[0].state, "pending");
+        assert_eq!(after[1].state, "unsatisfiable");
+        // On linux/amd64 the same `s` is m8a.large, offered here, so it is left.
+        let path = write_state(&c, &[on(AMD, pending_sized(A, "other", Some("ec2"), "s"))]);
+        let before = fs::read(&path).unwrap();
+        let done =
+            refuse_unoffered(&c, &HostKey::new("other", AMD), &["m8a.large".to_string()]).unwrap();
+        assert!(done.is_empty());
+        assert_eq!(fs::read(&path).unwrap(), before);
+    }
+
+    #[test]
+    fn a_key_that_is_not_valid_refuses_nothing() {
+        let dir = tempfile::tempdir().unwrap();
+        let c = ctx(dir.path());
+        let path = write_state(&c, &[pending_sized(A, "other", Some("ec2"), "l")]);
+        let before = fs::read(&path).unwrap();
+        let f = refuse_unoffered(&c, &HostKey::new("other", "linux/amd64/v3"), &[]).unwrap_err();
+        assert_eq!(
+            f.message,
+            "The project's host could not be looked up: the platform is not in its normalized form. Every pending lease stays pending."
+        );
+        assert!(refuse_unoffered(&c, &HostKey::new("Other", "linux/arm64"), &[]).is_err());
+        assert_eq!(fs::read(&path).unwrap(), before);
     }
 
     /// swimcoach's record alone, `ready` at `m9g.xlarge`.

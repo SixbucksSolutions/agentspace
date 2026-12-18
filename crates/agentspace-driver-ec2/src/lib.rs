@@ -256,3 +256,25 @@ pub fn place_pending(ctx: &Context, project: &str) -> Result<PendingPlaced, Fail
 pub fn place_pending_keyed(ctx: &Context, key: &HostKey) -> Result<PendingPlaced, Failure> {
     pending::place_pending(ctx, key)
 }
+
+/// D183 Z2 in a provisioning run (v1.11; driver.md, "Unsatisfiable requests"; operator.md,
+/// provision, step 4): answers `unsatisfiable`, with exactly one reason, `no_capacity`, each
+/// `pending` lease of the host `key` placed by this driver whose size's type in the key's platform's
+/// column is not in `offered`, the instance types that some zone of the current region with a subnet
+/// in agentspace's network offers. The run calls it when no such zone offers the type its creating
+/// deploy asked for, and logs each lease in the result as step 9 logs one, `place refused
+/// lease=<id>` for a lease it answered and `place failed lease=<id> reason=<message>` for one it
+/// could not, which stays `pending`.
+///
+/// Each lease is answered under a hold of its own of the lease state lock, its leftover files
+/// removed first, and only its `state` and `reasons` written, as [`place_pending`] answers one. A
+/// lease whose type is offered is left as it is. `Err` is a failure of the whole call: a key that
+/// is not valid, or a lease state lock or file that cannot be had; what it answered before stays
+/// as it was written.
+pub fn refuse_unoffered_keyed(
+    ctx: &Context,
+    key: &HostKey,
+    offered: &[String],
+) -> Result<Vec<Unplaced>, Failure> {
+    pending::refuse_unoffered(ctx, key, offered)
+}
