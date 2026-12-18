@@ -71,7 +71,8 @@ impl Rec {
 
 /// Answers a `describe-instances` with each ID of its filter running since long ago, a stack read
 /// with `NEW_ID`, and every other call with `null`; and records each call with its region. A
-/// `describe-instances` in the region `fail_describe_in` names fails instead, as the CLI's own error.
+/// `describe-instances` in the region `fail_describe_in` names fails instead, as the CLI's own
+/// error.
 struct FakeAws {
     calls: RefCell<Vec<Rec>>,
     fail_describe_in: RefCell<Option<&'static str>>,
