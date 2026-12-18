@@ -1,0 +1,266 @@
+# RFC 2119 keywords; the capitals are load-bearing.
+#
+# agentspace's network in one AWS region (D183 R5; docs/operator.md, network): one VPC, an internet
+# gateway and a route to it, and one public subnet in each zone the stack is given, each mapping a
+# public IPv4 address at launch. `agentspace-operator network -Region <region>` deploys it as the
+# stack agentspace-network in that region, passing all six slots, Zone1 to Zone6, each a zone or
+# empty, and records VpcId and each ZoneN's SubnetN in %USERPROFILE%\.agentspace\regions.json.
+# - A zone MUST keep its slot for the stack's life: a create fills the slots in the order of the
+#   zones' names, and an update keeps each zone in the slot it had and puts a new zone in the
+#   lowest empty slot, since a zone that moved to another slot would replace its subnet.
+# - It MUST hold no ID of any account, VPC or subnet: every one is made by the stack.
+# - It holds six zone slots; a region with more available zones than slots is refused by `network`
+#   before any deploy, so a slot MUST be added here, with its subnet, association and outputs,
+#   before such a region is used.
+# - The operator carries this file inside its program, built from the repository's copy, and
+#   writes it to the command's own folder just before the deploy.
+AWSTemplateFormatVersion: "2010-09-09"
+Description: >-
+  agentspace: the network of one region, made by agentspace-operator network. One VPC, an
+  internet gateway, and one public subnet in each zone given, each mapping a public IPv4 address
+  at launch.
+
+Parameters:
+  VpcCidr:
+    Type: String
+    Default: 10.20.0.0/16
+    Description: The VPC's IPv4 block; each subnet is a /20 of it.
+  Zone1:
+    Type: String
+    Default: ""
+    Description: An availability zone of the region, such as us-east-2a, or empty for none.
+  Zone2:
+    Type: String
+    Default: ""
+    Description: An availability zone of the region, such as us-east-2a, or empty for none.
+  Zone3:
+    Type: String
+    Default: ""
+    Description: An availability zone of the region, such as us-east-2a, or empty for none.
+  Zone4:
+    Type: String
+    Default: ""
+    Description: An availability zone of the region, such as us-east-2a, or empty for none.
+  Zone5:
+    Type: String
+    Default: ""
+    Description: An availability zone of the region, such as us-east-2a, or empty for none.
+  Zone6:
+    Type: String
+    Default: ""
+    Description: An availability zone of the region, such as us-east-2a, or empty for none.
+
+Conditions:
+  HasZone1: !Not [!Equals [!Ref Zone1, ""]]
+  HasZone2: !Not [!Equals [!Ref Zone2, ""]]
+  HasZone3: !Not [!Equals [!Ref Zone3, ""]]
+  HasZone4: !Not [!Equals [!Ref Zone4, ""]]
+  HasZone5: !Not [!Equals [!Ref Zone5, ""]]
+  HasZone6: !Not [!Equals [!Ref Zone6, ""]]
+
+Resources:
+  VPC:
+    Type: AWS::EC2::VPC
+    Properties:
+      CidrBlock: !Ref VpcCidr
+      EnableDnsSupport: true
+      EnableDnsHostnames: true
+      Tags:
+        - { Key: project, Value: agentspace-network }
+        - { Key: Name, Value: agentspace-network }
+
+  InternetGateway:
+    Type: AWS::EC2::InternetGateway
+    Properties:
+      Tags:
+        - { Key: project, Value: agentspace-network }
+        - { Key: Name, Value: agentspace-network }
+
+  GatewayAttachment:
+    Type: AWS::EC2::VPCGatewayAttachment
+    Properties:
+      VpcId: !Ref VPC
+      InternetGatewayId: !Ref InternetGateway
+
+  RouteTable:
+    Type: AWS::EC2::RouteTable
+    Properties:
+      VpcId: !Ref VPC
+      Tags:
+        - { Key: project, Value: agentspace-network }
+        - { Key: Name, Value: agentspace-network }
+
+  DefaultRoute:
+    Type: AWS::EC2::Route
+    DependsOn: GatewayAttachment
+    Properties:
+      RouteTableId: !Ref RouteTable
+      DestinationCidrBlock: 0.0.0.0/0
+      GatewayId: !Ref InternetGateway
+
+  Subnet1:
+    Type: AWS::EC2::Subnet
+    Condition: HasZone1
+    Properties:
+      VpcId: !Ref VPC
+      AvailabilityZone: !Ref Zone1
+      CidrBlock: !Select [0, !Cidr [!GetAtt VPC.CidrBlock, 6, 12]]
+      MapPublicIpOnLaunch: true
+      Tags:
+        - { Key: project, Value: agentspace-network }
+        - { Key: Name, Value: !Sub "agentspace-network-${Zone1}" }
+
+  SubnetRouteTableAssociation1:
+    Type: AWS::EC2::SubnetRouteTableAssociation
+    Condition: HasZone1
+    Properties:
+      SubnetId: !Ref Subnet1
+      RouteTableId: !Ref RouteTable
+
+  Subnet2:
+    Type: AWS::EC2::Subnet
+    Condition: HasZone2
+    Properties:
+      VpcId: !Ref VPC
+      AvailabilityZone: !Ref Zone2
+      CidrBlock: !Select [1, !Cidr [!GetAtt VPC.CidrBlock, 6, 12]]
+      MapPublicIpOnLaunch: true
+      Tags:
+        - { Key: project, Value: agentspace-network }
+        - { Key: Name, Value: !Sub "agentspace-network-${Zone2}" }
+
+  SubnetRouteTableAssociation2:
+    Type: AWS::EC2::SubnetRouteTableAssociation
+    Condition: HasZone2
+    Properties:
+      SubnetId: !Ref Subnet2
+      RouteTableId: !Ref RouteTable
+
+  Subnet3:
+    Type: AWS::EC2::Subnet
+    Condition: HasZone3
+    Properties:
+      VpcId: !Ref VPC
+      AvailabilityZone: !Ref Zone3
+      CidrBlock: !Select [2, !Cidr [!GetAtt VPC.CidrBlock, 6, 12]]
+      MapPublicIpOnLaunch: true
+      Tags:
+        - { Key: project, Value: agentspace-network }
+        - { Key: Name, Value: !Sub "agentspace-network-${Zone3}" }
+
+  SubnetRouteTableAssociation3:
+    Type: AWS::EC2::SubnetRouteTableAssociation
+    Condition: HasZone3
+    Properties:
+      SubnetId: !Ref Subnet3
+      RouteTableId: !Ref RouteTable
+
+  Subnet4:
+    Type: AWS::EC2::Subnet
+    Condition: HasZone4
+    Properties:
+      VpcId: !Ref VPC
+      AvailabilityZone: !Ref Zone4
+      CidrBlock: !Select [3, !Cidr [!GetAtt VPC.CidrBlock, 6, 12]]
+      MapPublicIpOnLaunch: true
+      Tags:
+        - { Key: project, Value: agentspace-network }
+        - { Key: Name, Value: !Sub "agentspace-network-${Zone4}" }
+
+  SubnetRouteTableAssociation4:
+    Type: AWS::EC2::SubnetRouteTableAssociation
+    Condition: HasZone4
+    Properties:
+      SubnetId: !Ref Subnet4
+      RouteTableId: !Ref RouteTable
+
+  Subnet5:
+    Type: AWS::EC2::Subnet
+    Condition: HasZone5
+    Properties:
+      VpcId: !Ref VPC
+      AvailabilityZone: !Ref Zone5
+      CidrBlock: !Select [4, !Cidr [!GetAtt VPC.CidrBlock, 6, 12]]
+      MapPublicIpOnLaunch: true
+      Tags:
+        - { Key: project, Value: agentspace-network }
+        - { Key: Name, Value: !Sub "agentspace-network-${Zone5}" }
+
+  SubnetRouteTableAssociation5:
+    Type: AWS::EC2::SubnetRouteTableAssociation
+    Condition: HasZone5
+    Properties:
+      SubnetId: !Ref Subnet5
+      RouteTableId: !Ref RouteTable
+
+  Subnet6:
+    Type: AWS::EC2::Subnet
+    Condition: HasZone6
+    Properties:
+      VpcId: !Ref VPC
+      AvailabilityZone: !Ref Zone6
+      CidrBlock: !Select [5, !Cidr [!GetAtt VPC.CidrBlock, 6, 12]]
+      MapPublicIpOnLaunch: true
+      Tags:
+        - { Key: project, Value: agentspace-network }
+        - { Key: Name, Value: !Sub "agentspace-network-${Zone6}" }
+
+  SubnetRouteTableAssociation6:
+    Type: AWS::EC2::SubnetRouteTableAssociation
+    Condition: HasZone6
+    Properties:
+      SubnetId: !Ref Subnet6
+      RouteTableId: !Ref RouteTable
+
+Outputs:
+  VpcId:
+    Description: The network's VPC.
+    Value: !Ref VPC
+  Zone1:
+    Condition: HasZone1
+    Description: The zone of Subnet1.
+    Value: !Ref Zone1
+  Subnet1:
+    Condition: HasZone1
+    Description: The public subnet of Zone1.
+    Value: !Ref Subnet1
+  Zone2:
+    Condition: HasZone2
+    Description: The zone of Subnet2.
+    Value: !Ref Zone2
+  Subnet2:
+    Condition: HasZone2
+    Description: The public subnet of Zone2.
+    Value: !Ref Subnet2
+  Zone3:
+    Condition: HasZone3
+    Description: The zone of Subnet3.
+    Value: !Ref Zone3
+  Subnet3:
+    Condition: HasZone3
+    Description: The public subnet of Zone3.
+    Value: !Ref Subnet3
+  Zone4:
+    Condition: HasZone4
+    Description: The zone of Subnet4.
+    Value: !Ref Zone4
+  Subnet4:
+    Condition: HasZone4
+    Description: The public subnet of Zone4.
+    Value: !Ref Subnet4
+  Zone5:
+    Condition: HasZone5
+    Description: The zone of Subnet5.
+    Value: !Ref Zone5
+  Subnet5:
+    Condition: HasZone5
+    Description: The public subnet of Zone5.
+    Value: !Ref Subnet5
+  Zone6:
+    Condition: HasZone6
+    Description: The zone of Subnet6.
+    Value: !Ref Zone6
+  Subnet6:
+    Condition: HasZone6
+    Description: The public subnet of Zone6.
+    Value: !Ref Subnet6

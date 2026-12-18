@@ -161,6 +161,7 @@ the conformance file for each of these points passes against it. The last column
   [a host's platform and names](#a-hosts-platform-and-names), [the instance type](#the-instance-type)
   and [the last success](#the-last-success)
 - [The project list](#the-project-list)
+- [The regions file](#the-regions-file)
 - [A lease's credential](#a-leases-credential), with
   [a lease alias for a host](#a-lease-alias-for-a-host) and
   [agentspace's host keys](#agentspaces-host-keys)
@@ -474,6 +475,9 @@ section, which this table only summarizes. "Never" under Removed means agentspac
 | `%USERPROFILE%\.agentspace\hosts.lock` | [The host registry lock](#the-host-registry-lock) | Every writer of `hosts.json` | None; it is held, not read | Never |
 | `%USERPROFILE%\.agentspace\hosts.json.<hex>.tmp` | The host registry's temporary file | The same | None | At once |
 | `%USERPROFILE%\.agentspace\projects.json` | [The project list](#the-project-list) (D54) | A person, or the architect with Terry's yes; never agentspace | The driver and `provision`, for a project with no host on the lease's or the run's platform (D91) | Never |
+| `%USERPROFILE%\.agentspace\regions.json` | [The regions file](#the-regions-file) (D183 R3, D184 L4), from v1.11 | `agentspace-operator region -Set`, which writes `current` alone, and `network`, which adds its region's network; `scripts/set-v111-us-east-2-zones.ps1`, once, for `us-east-2`'s network made before v1.11 | `region`; `network`; from E1.11-T01-S03 a stack deploy that creates a host, for the current region and its network | Never |
+| `%USERPROFILE%\.agentspace\regions.json.<hex>.tmp` | Its temporary file | Its writers | None | At once |
+| `%USERPROFILE%\.agentspace\regions.json.before-v1.11` | The regions file as it was before v1.11's install, a copy kept for a person ([The regions file](#the-regions-file); D184 L4) | `scripts/set-v111-us-east-2-zones.ps1`, once, before its own write, only when `regions.json` exists; the script refuses to run again while this copy exists | A person, to put the earlier file back; never agentspace | Never |
 | `%USERPROFILE%\.agentspace\github\` | [A project's GitHub token](#a-projects-github-token)'s folder, owner-only (D181 G4) | `agentspace-operator github-token`, which makes it owner-only when it is missing | The same, and the token's reader | Never |
 | `%USERPROFILE%\.agentspace\github\<project>.json` | [A project's GitHub token](#a-projects-github-token), encrypted with DPAPI for the user, owner-only (D181 G4, D182 L4) | `agentspace-operator github-token` | `agentspace-state`'s `github_token`, through which the token push reads it (D181 G5) | `github-token -Remove` |
 | `%USERPROFILE%\.agentspace\github\<project>.json.<hex>.tmp` | Its temporary file, owner-only from its create call | `github-token` | None | At once |
@@ -2064,6 +2068,75 @@ changes nothing, rather than answer a terminal `unsatisfiable` for a project tha
 `provision` fails with a message that names the file ([operator.md](operator.md#provision)).
 **`get` of a `pending` lease never fails over it** (architect, 2026-11-20, for v0.07-T01): it
 starts no run and answers as it would otherwise.
+
+- **`AGENTSPACE_STATE_DIR` does not move it.** **Access rules:** inherited; agentspace sets none.
+- **Never removed by agentspace.**
+
+## The regions file
+
+**`%USERPROFILE%\.agentspace\regions.json` names the current region, the one a new host is made
+in, and agentspace's network in each region that has one** (D183 R1, R3 to R5; D184 L4; from
+E1.11-T01-S02, #0494). **A host keeps the region it was made in for life** (D183 R1): its record
+in [the host registry](#the-host-registry) says which, and this file never moves a host. The
+current region is a laptop setting, which `agentspace-operator region -Set` changes; a region's
+network is made and recorded by `agentspace-operator network -Region <region>`
+([operator.md, region](operator.md#region), [network](operator.md#network)). Its schema is
+[`schemas/state/regions.state.schema.json`](../schemas/state/regions.state.schema.json), draft
+2020-12 and strict (D20), carried inside every program that reads it, and where this section and
+the schema disagree, both are wrong and MUST be fixed together.
+
+**The document** is an object with exactly these three members, in this order:
+- **`version`**, the integer `0`. A reader MUST refuse any other value as an invalid file.
+- **`current`**, the current region: an AWS region's name, `^[a-z]{2}(-[a-z]+)+-[0-9]{1,2}$(?!\n)`,
+  such as `us-east-2`. It need not have a network; from E1.11-T01-S03 a stack deploy that creates a
+  host in a region with none fails ([operator.md, The stack](operator.md#the-stack)), and that
+  story's text there governs it.
+- **`networks`**, an array of networks, at most one a region, each an object with exactly these
+  three members, in this order:
+  - **`region`**, the network's region, of `current`'s form;
+  - **`vpc`**, its VPC's ID, `^vpc-[0-9a-f]{8,17}$(?!\n)`;
+  - **`subnets`**, an array of at least one subnet, at most one a zone, each an object with exactly
+    two members, in this order: **`zone`**, an availability zone's name, which MUST be the network's
+    `region` followed by exactly one lowercase letter, such as `us-east-2a`; and **`subnet`**, that
+    zone's public subnet's ID, `^subnet-[0-9a-f]{8,17}$(?!\n)`. A public subnet maps a public IPv4
+    address at launch, and its route table sends `0.0.0.0/0` to an internet gateway.
+
+**The reader is stricter than the schema**, and a file that breaks any of these rules is not
+valid: a member named twice in one object, at any depth; a zone that is not its network's region
+followed by one letter; two networks of one region; and two subnets of one zone. A UTF-8 byte order
+mark before the document is accepted, and nothing else but whitespace around it.
+
+**It is written in one form, byte for byte**, so two writers of one content write the same bytes:
+serde_json's pretty form, two spaces an indent, the members in the orders above, the networks
+sorted by `region` and each network's subnets by `zone`, then one LF; UTF-8 with no byte order
+mark. **Every write replaces the whole file** through a temporary file in the same folder,
+`regions.json.<hex>.tmp`, then a move over the file, as [Replacing a file](#replacing-a-file) says.
+`<home>\.agentspace` is made when it is missing, with inherited rules; the file's own folder is
+never made by a replace. A writer MUST NOT write a document that is not valid, and fails instead.
+
+**A missing file is the default, and is not written by a read**:
+`{"version":0,"current":"us-east-2","networks":[]}`, so a laptop that never ran `region` or
+`network` makes new hosts in `us-east-2`, as before v1.11 (D107). **Something at its path that is
+not a file, a file that cannot be read, or a file that is not valid is an error**, never the
+default: each reader fails with its own message ([operator.md, region](operator.md#region)), and
+no writer replaces such a file.
+
+**Who writes it** (D183 R4, R5; D184 L4):
+- **`agentspace-operator region -Set <region>`**, which reads the file, sets `current` and writes
+  it, every network kept.
+- **`agentspace-operator network -Region <region>`**, which reads the file again after its deploy,
+  adds its region's network and writes it, `current` kept.
+- **Each of the two commands reads the file right before its write and changes only its own
+  member** (the architect's ruling, 2026-12-18): `region -Set` its `current`, `network` its own
+  region's entry in `networks`, every other member kept as the file holds it at that moment.
+- **`scripts/set-v111-us-east-2-zones.ps1`**, once, at v1.11's install, which records the
+  `us-east-2` network that was made by hand before v1.11 from the VPC and subnets the stack
+  parameters file names, in the writer's exact bytes, and copies a file that exists to
+  `regions.json.before-v1.11` first.
+
+**Who reads it:** `region`; `network`; and from E1.11-T01-S03 a stack deploy that creates a host,
+for the current region and its network (D183 R1, R2). **Its IDs MUST NOT be printed** by any of
+them (D183 R3), nor committed: a test uses made-up IDs in AWS's shapes.
 
 - **`AGENTSPACE_STATE_DIR` does not move it.** **Access rules:** inherited; agentspace sets none.
 - **Never removed by agentspace.**

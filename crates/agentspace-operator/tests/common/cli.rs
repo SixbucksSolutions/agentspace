@@ -15,10 +15,10 @@ use std::process::{Command, Stdio};
 use std::sync::OnceLock;
 
 /// The text every unknown-command and no-command message ends with.
-pub const COMMANDS_SENTENCE: &str = "The commands are deploy, up, sync, bootstrap, provision, ca, down, status, grow, guard, retire and github-token.";
+pub const COMMANDS_SENTENCE: &str = "The commands are deploy, up, sync, bootstrap, provision, ca, down, status, grow, guard, retire, github-token, region and network.";
 pub const ALIAS_APPLIES: &str = "agentspace: -Alias applies to up alone.";
 pub const ALIAS_INVALID: &str = "agentspace: -Alias MUST be an SSH host alias of letters, digits, '.', '_' and '-' that does not start with '-'.";
-pub const COMMANDS: [&str; 12] = [
+pub const COMMANDS: [&str; 14] = [
     "deploy",
     "up",
     "sync",
@@ -31,6 +31,8 @@ pub const COMMANDS: [&str; 12] = [
     "guard",
     "retire",
     "github-token",
+    "region",
+    "network",
 ];
 
 /// The host checks' messages (docs/operator.md, Command line, "The host checks run next").
@@ -67,6 +69,12 @@ pub fn command_args(command: &str) -> Vec<&str> {
     } else if command.eq_ignore_ascii_case("github-token") {
         // From v1.10 (D181 G4): `-Project` alone, and `-Remove`, so no stdin is read.
         vec![command, "-Project", "x", "-Remove"]
+    } else if command.eq_ignore_ascii_case("region") {
+        // From v1.11 (D183 R4): no host, and `-Set` is optional.
+        vec![command]
+    } else if command.eq_ignore_ascii_case("network") {
+        // From v1.11 (D183 R4): no host, and `-Region` is required.
+        vec![command, "-Region", "us-east-1"]
     } else {
         vec![command, "-Host", "x"]
     }
@@ -531,6 +539,10 @@ pub fn assert_reaches_command<S: AsRef<OsStr> + std::fmt::Debug>(args: &[S], com
         assert_reaches_github_token(args);
         return;
     }
+    if command == "region" {
+        assert_reaches_region(args);
+        return;
+    }
     let args = host_given(args);
     let args = args.as_slice();
     let home = Home::for_line(args, command);
@@ -645,6 +657,30 @@ pub fn assert_reaches_github_token<S: AsRef<OsStr> + std::fmt::Debug>(args: &[S]
         "{shown}: stdout"
     );
     assert_eq!(r.err(), "", "{shown}: stderr");
+}
+
+/// `region`, from v1.11 (D183 R4): in a home with no regions.json it lists the default, us-east-2
+/// and no network, on stderr, whatever `-Quiet` says, exit 0, and writes nothing.
+pub fn assert_reaches_region<S: AsRef<OsStr> + std::fmt::Debug>(args: &[S]) {
+    let home = Home::new();
+    let r = home.run(args);
+    let shown = format!("{args:?}");
+    assert_eq!(r.code, Some(0), "{shown}: exit code");
+    assert_eq!(r.out(), "", "{shown}: stdout");
+    assert_eq!(
+        r.err(),
+        "Current region: us-east-2\nNo region has a network listed.\n",
+        "{shown}: stderr"
+    );
+    assert!(
+        !home
+            .path()
+            .join("profile")
+            .join(".agentspace")
+            .join("regions.json")
+            .exists(),
+        "{shown}: nothing written"
+    );
 }
 
 pub fn assert_reaches_guard<S: AsRef<OsStr> + std::fmt::Debug>(args: &[S]) {

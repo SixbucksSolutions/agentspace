@@ -1,0 +1,70 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://github.com/SixbucksSolutions/agentspace/schemas/state/v0/regions.state.schema.json",
+  "title": "The current region and each region's network (laptop, internal)",
+  "description": "%USERPROFILE%\\.agentspace\\regions.json (D183 R3 to R5, D184 L4): the AWS region a stack deploy creates a host in, and each region's network, its VPC and one public subnet a zone. Internal: written by agentspace-operator region -Set and network, and by scripts/set-v111-us-east-2-zones.ps1, through agentspace-state's write_regions or in its exact bytes; read through agentspace-state's read_regions. A missing file reads as {\"version\":0,\"current\":\"us-east-2\",\"networks\":[]}. Written as serde_json's pretty printer writes it, two spaces an indent, its members in this order, then one LF, UTF-8 with no byte order mark; networks sorted by region and subnets by zone. No ID in it is ever committed or printed. The reader is stricter than this schema: it also refuses a member named twice at any depth, a zone that is not its network's region followed by one letter, two networks of one region and two subnets of one zone, none of which JSON Schema can say. Anchored patterns end with $(?!\\n). See docs/state.md, \"The regions file\".",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["version", "current", "networks"],
+  "properties": {
+    "version": {
+      "description": "The format's version. 0 until a change that an older reader would misread.",
+      "const": 0
+    },
+    "current": {
+      "description": "The current region: the one a stack deploy creates a host in (D183 R3, R7). It need not have a network.",
+      "$ref": "#/$defs/region"
+    },
+    "networks": {
+      "description": "Each region's network, at most one a region.",
+      "type": "array",
+      "items": { "$ref": "#/$defs/network" }
+    }
+  },
+  "$defs": {
+    "region": {
+      "description": "An AWS region's name, such as us-east-2: two letters, one or more words of letters, then one or two digits, each after a hyphen.",
+      "type": "string",
+      "pattern": "^[a-z]{2}(-[a-z]+)+-[0-9]{1,2}$(?!\\n)"
+    },
+    "network": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["region", "vpc", "subnets"],
+      "properties": {
+        "region": {
+          "description": "The network's region.",
+          "$ref": "#/$defs/region"
+        },
+        "vpc": {
+          "description": "The network's VPC ID.",
+          "type": "string",
+          "pattern": "^vpc-[0-9a-f]{8,17}$(?!\\n)"
+        },
+        "subnets": {
+          "description": "One public subnet a zone, at least one.",
+          "type": "array",
+          "minItems": 1,
+          "items": { "$ref": "#/$defs/subnet" }
+        }
+      }
+    },
+    "subnet": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["zone", "subnet"],
+      "properties": {
+        "zone": {
+          "description": "The availability zone's name: its region followed by one lowercase letter, such as us-east-2a. That it is its network's region's is the reader's check.",
+          "type": "string",
+          "pattern": "^[a-z]{2}(-[a-z]+)+-[0-9]{1,2}[a-z]$(?!\\n)"
+        },
+        "subnet": {
+          "description": "The zone's public subnet ID: it maps a public IPv4 address at launch and routes 0.0.0.0/0 to an internet gateway.",
+          "type": "string",
+          "pattern": "^subnet-[0-9a-f]{8,17}$(?!\\n)"
+        }
+      }
+    }
+  }
+}

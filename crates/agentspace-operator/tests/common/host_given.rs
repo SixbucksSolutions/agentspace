@@ -5,10 +5,11 @@
 //! all three of these hold, and returns the line unchanged otherwise:
 //! - The line's command word, its first word that does not start with `-` once the value after each
 //!   of `-GiB`, `-Alias`, `-Host`, `-InstanceType`, `-Platform`, `-Confirm` and, from v1.10,
-//!   `-Project` (in any case) is skipped, is there and is not `ca`, `guard`, `provision`, `retire` or
-//!   `github-token` (in any case). A word that is no command at all counts as a command here.
+//!   `-Project`, and from v1.11 `-Set` and `-Region` (in any case) is skipped, is there and is not
+//!   `ca`, `guard`, `provision`, `retire`, `github-token`, `region` or `network` (in any case). A
+//!   word that is no command at all counts as a command here.
 //! - No word of the line is `-Host`, `-All`, `-Platform`, `-h`, `--help` or `-?` (in any case).
-//! - The line's last word is not one of the seven valued parameters above, which would take the added
+//! - The line's last word is not one of the nine valued parameters above, which would take the added
 //!   `-Host` as its value.
 //!
 //! **Who uses it (ruling R4 of v1.0-T04).** `Rig::op` and `Rig::run` (rig.rs) and `host_given`
@@ -30,6 +31,8 @@ pub fn host_given_words(words: Vec<String>) -> Vec<String> {
         "-Platform",
         "-Confirm",
         "-Project",
+        "-Set",
+        "-Region",
     ];
     let mut command = None;
     let mut next = words.iter();
@@ -47,8 +50,14 @@ pub fn host_given_words(words: Vec<String>) -> Vec<String> {
     };
     let needs = command
         .as_deref()
-        // `github-token` takes no host: its `-Project` names a project (D181 G4).
-        .is_some_and(|c| !matches!(c, "ca" | "guard" | "provision" | "retire" | "github-token"))
+        // `github-token` takes no host: its `-Project` names a project (D181 G4); nor do `region`
+        // and `network`, from v1.11 (D183 R4).
+        .is_some_and(|c| {
+            !matches!(
+                c,
+                "ca" | "guard" | "provision" | "retire" | "github-token" | "region" | "network"
+            )
+        })
         && !named(&["-Host", "-All", "-Platform", "-h", "--help", "-?"]);
     // A valued parameter that ends the line has no value yet, and the host MUST NOT become it.
     let ends_on_a_valued = words

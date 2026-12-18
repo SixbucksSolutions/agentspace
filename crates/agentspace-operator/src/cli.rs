@@ -13,7 +13,9 @@
 //! a command that needs `-Host`, or `-Host` or `-All`, and was given neither (D128). From v1.10
 //! `github-token`'s own checks come right after the command is found, before the `-Alias` checks:
 //! `-Project` and `-Remove` are its alone, and it takes no other parameter but `-Quiet`, which
-//! every command takes (D181 G4).
+//! every command takes (D181 G4). From v1.11 the checks of `region` and `network` follow them
+//! (D183 R4): `-Set` is `region`'s alone and `-Region` `network`'s alone, each a region's name, and
+//! neither command takes any other parameter but `-Quiet`; `network` needs `-Region`.
 
 use agentspace_hosts::{HostKey, LINUX_ARM64};
 
@@ -36,11 +38,16 @@ pub enum Command {
     Retire,
     /// From v1.10 (D181 G4): stores or removes a project's GitHub token on the laptop.
     GithubToken,
+    /// From v1.11 (D183 R3, R4): shows the current region and the regions with a network, or sets
+    /// the current region.
+    Region,
+    /// From v1.11 (D183 R4, R5): makes agentspace's network in a region that has none.
+    Network,
 }
 
 impl Command {
     /// Every command, in operator.md's order.
-    pub const ALL: [Command; 12] = [
+    pub const ALL: [Command; 14] = [
         Command::Deploy,
         Command::Up,
         Command::Sync,
@@ -53,6 +60,8 @@ impl Command {
         Command::Guard,
         Command::Retire,
         Command::GithubToken,
+        Command::Region,
+        Command::Network,
     ];
 
     /// The command's name as operator.md spells it: lowercase.
@@ -70,6 +79,8 @@ impl Command {
             Command::Guard => "guard",
             Command::Retire => "retire",
             Command::GithubToken => "github-token",
+            Command::Region => "region",
+            Command::Network => "network",
         }
     }
 
@@ -107,6 +118,8 @@ pub fn help(level: HelpLevel) -> &'static str {
         HelpLevel::Command(Command::Guard) => help_text::GUARD,
         HelpLevel::Command(Command::Retire) => help_text::RETIRE,
         HelpLevel::Command(Command::GithubToken) => help_text::GITHUB_TOKEN,
+        HelpLevel::Command(Command::Region) => help_text::REGION,
+        HelpLevel::Command(Command::Network) => help_text::NETWORK,
     }
 }
 
@@ -144,6 +157,12 @@ pub struct Request {
     /// `-Remove`, from v1.10 (D181 G4): `github-token`'s alone, which then deletes the project's
     /// token in place of storing one.
     pub remove: bool,
+    /// `-Set`, from v1.11 (D183 R4): `region`'s alone, a region's name as given, which becomes the
+    /// current region. `None` for every other command, and for `region` without it.
+    pub set: Option<String>,
+    /// `-Region`, from v1.11 (D183 R4, R5): `network`'s alone, which needs it, a region's name as
+    /// given. `None` for every other command.
+    pub network_region: Option<String>,
 }
 
 impl Request {
@@ -176,7 +195,7 @@ pub enum Parsed {
 /// The default `-GiB`.
 pub const DEFAULT_GIB: i32 = 2;
 
-const COMMANDS_TEXT: &str = "The commands are deploy, up, sync, bootstrap, provision, ca, down, status, grow, guard, retire and github-token.";
+const COMMANDS_TEXT: &str = "The commands are deploy, up, sync, bootstrap, provision, ca, down, status, grow, guard, retire, github-token, region and network.";
 const ALIAS_APPLIES: &str = "agentspace: -Alias applies to up alone.";
 const ALL_APPLIES: &str = "agentspace: -All applies to status, down and sync alone.";
 const HOST_AND_ALL: &str = "agentspace: -Host and -All cannot be given together.";
@@ -194,6 +213,11 @@ const ALIAS_INVALID: &str = "agentspace: -Alias MUST be an SSH host alias of let
 /// The token guard's refusal (D181 G4): a GitHub token never stands on a command line.
 const TOKEN_ON_LINE: &str = "agentspace: A GitHub token MUST NOT be given on the command line. github-token reads it from stdin.";
 const GITHUB_TOKEN_NEEDS_PROJECT: &str = "agentspace: github-token needs -Project <project>.";
+/// From v1.11 (D183 R4): `network` without `-Region`.
+const NETWORK_NEEDS_REGION: &str = "agentspace: network needs -Region <region>.";
+/// What a region's name is, for the refusal of a `-Set` or `-Region` value that is not one
+/// (`agentspace_state::is_region`).
+const REGION_FORM: &str = "an AWS region's name such as us-east-1: two lowercase letters, one or more lowercase words and one or two digits, joined by hyphens";
 /// What a GitHub token's text holds anywhere in it, and what its classic forms start with (D181
 /// G4): an argument that holds the one, or one of the others where a word starts, is refused before
 /// anything else is read.
@@ -216,6 +240,10 @@ enum Param {
     Project,
     /// From v1.10: `github-token`'s switch that deletes the token (D181 G4).
     Remove,
+    /// From v1.11: `region`'s new current region (D183 R4).
+    Set,
+    /// From v1.11: `network`'s region (D183 R4, R5).
+    Region,
 }
 
 impl Param {
@@ -242,6 +270,10 @@ impl Param {
             Some(Param::Project)
         } else if arg.eq_ignore_ascii_case("-Remove") {
             Some(Param::Remove)
+        } else if arg.eq_ignore_ascii_case("-Set") {
+            Some(Param::Set)
+        } else if arg.eq_ignore_ascii_case("-Region") {
+            Some(Param::Region)
         } else {
             None
         }
@@ -261,6 +293,8 @@ impl Param {
             Param::Unleased => "-Unleased",
             Param::Project => "-Project",
             Param::Remove => "-Remove",
+            Param::Set => "-Set",
+            Param::Region => "-Region",
         }
     }
 
@@ -301,8 +335,9 @@ fn shown(arg: &str) -> String {
 }
 
 /// Which help a line that holds a help argument gets (gap FB-11): the line is read from left to
-/// right, the argument after `-GiB`, `-Alias`, `-Host`, `-InstanceType`, `-Platform`, `-Confirm` or,
-/// from v1.10, `-Project` is that parameter's value unless it is help, an
+/// right, the argument after `-GiB`, `-Alias`, `-Host`, `-InstanceType`, `-Platform`, `-Confirm`,
+/// from v1.10 `-Project`, or from v1.11 `-Set` or `-Region` is that parameter's value unless it is
+/// help, an
 /// argument that starts with `-` and is not a value counts as a parameter, known or not, and the
 /// command is the first argument that is none of a parameter, a parameter's value and help.
 fn help_level(args: &[String]) -> HelpLevel {
@@ -432,6 +467,10 @@ pub fn parse(args: &[String]) -> Parsed {
     let mut seen_instance_type = false;
     let mut seen_platform = false;
     let mut seen_confirm = false;
+    let mut set: Option<String> = None;
+    let mut network_region: Option<String> = None;
+    let mut seen_set = false;
+    let mut seen_region = false;
 
     let mut i = 0;
     while i < args.len() {
@@ -450,6 +489,8 @@ pub fn parse(args: &[String]) -> Parsed {
                 Param::Unleased => &mut unleased,
                 Param::Project => &mut seen_project,
                 Param::Remove => &mut remove,
+                Param::Set => &mut seen_set,
+                Param::Region => &mut seen_region,
             };
             // At each argument a repeated name is found before a missing value, so
             // `-GiB 1 -GiB` reports the repeat.
@@ -512,6 +553,21 @@ pub fn parse(args: &[String]) -> Parsed {
                             ));
                         }
                     },
+                    // A region's name, as given, from v1.11 (D183 R4): never normalized.
+                    Param::Set | Param::Region => {
+                        if !agentspace_state::is_region(value) {
+                            return Parsed::Failure(format!(
+                                "agentspace: {} MUST be {REGION_FORM}, not '{}'.",
+                                p.name(),
+                                shown(value)
+                            ));
+                        }
+                        if p == Param::Set {
+                            set = Some(value.clone());
+                        } else {
+                            network_region = Some(value.clone());
+                        }
+                    }
                     // Any argument, with no form of its own to check (operator.md, Command line).
                     Param::Confirm => confirm = Some(value.clone()),
                     _ => alias = Some(value.clone()),
@@ -554,7 +610,62 @@ pub fn parse(args: &[String]) -> Parsed {
                 command.name()
             ));
         }
-    } else {
+    }
+    // The checks of `region` and `network`, from v1.11 (D183 R4), right after them: every line
+    // that holds `-Set`, `-Region`, `region` or `network` was refused by the reading above before
+    // v1.11, so no line refused before changes its message.
+    if seen_set && command != Command::Region {
+        return Parsed::Failure(format!(
+            "agentspace: -Set does not apply to {}.",
+            command.name()
+        ));
+    }
+    if seen_region && command != Command::Network {
+        return Parsed::Failure(format!(
+            "agentspace: -Region does not apply to {}.",
+            command.name()
+        ));
+    }
+    if matches!(command, Command::Region | Command::Network) {
+        // `-Project` and `-Remove` were refused just above, with the same words.
+        let given = [
+            (host.is_some(), Param::Host),
+            (platform.is_some(), Param::Platform),
+            (all, Param::All),
+            (seen_gib, Param::Gib),
+            (alias.is_some(), Param::Alias),
+            (instance_type.is_some(), Param::InstanceType),
+            (confirm.is_some(), Param::Confirm),
+            (unleased, Param::Unleased),
+        ];
+        if let Some((_, p)) = given.iter().find(|(is_given, _)| *is_given) {
+            return Parsed::Failure(format!(
+                "agentspace: {} does not apply to {}.",
+                p.name(),
+                command.name()
+            ));
+        }
+        if command == Command::Network && network_region.is_none() {
+            return Parsed::Failure(NETWORK_NEEDS_REGION.to_string());
+        }
+        return Parsed::Run(Request {
+            command,
+            gib: DEFAULT_GIB,
+            alias: None,
+            host: None,
+            all: false,
+            instance_type: None,
+            quiet,
+            platform: LINUX_ARM64.to_string(),
+            confirm: None,
+            unleased: false,
+            project: None,
+            remove: false,
+            set,
+            network_region,
+        });
+    }
+    if command == Command::GithubToken {
         let given = [
             (host.is_some(), Param::Host),
             (platform.is_some(), Param::Platform),
@@ -587,6 +698,8 @@ pub fn parse(args: &[String]) -> Parsed {
             unleased: false,
             project,
             remove,
+            set: None,
+            network_region: None,
         });
     }
 
@@ -725,6 +838,8 @@ pub fn parse(args: &[String]) -> Parsed {
         unleased,
         project: None,
         remove: false,
+        set: None,
+        network_region: None,
     })
 }
 
@@ -733,8 +848,13 @@ pub fn parse(args: &[String]) -> Parsed {
 pub fn needs_host(command: Command) -> Option<String> {
     let all_too = matches!(command, Command::Sync | Command::Down | Command::Status);
     match command {
-        // `github-token` takes no host; its `-Project` is checked by `parse` (D181 G4).
-        Command::Ca | Command::Guard | Command::GithubToken => None,
+        // `github-token` takes no host; its `-Project` is checked by `parse` (D181 G4). From v1.11
+        // `region` and `network` take none either; `network`'s `-Region` is checked by `parse`.
+        Command::Ca
+        | Command::Guard
+        | Command::GithubToken
+        | Command::Region
+        | Command::Network => None,
         _ if all_too => Some(format!(
             "agentspace: {} needs -Host <project> or -All.",
             command.name()
@@ -841,7 +961,7 @@ mod tests {
         assert!(matches!(p(&["STATUS", "-All"]), Parsed::Run(r) if r.command == Command::Status));
         assert_eq!(
             fails(&["st"]),
-            "agentspace: Unknown command 'st'. The commands are deploy, up, sync, bootstrap, provision, ca, down, status, grow, guard, retire and github-token."
+            "agentspace: Unknown command 'st'. The commands are deploy, up, sync, bootstrap, provision, ca, down, status, grow, guard, retire, github-token, region and network."
         );
     }
 
@@ -849,7 +969,7 @@ mod tests {
     fn usage_errors_have_their_texts() {
         assert_eq!(
             fails(&[]),
-            "agentspace: No command given. The commands are deploy, up, sync, bootstrap, provision, ca, down, status, grow, guard, retire and github-token."
+            "agentspace: No command given. The commands are deploy, up, sync, bootstrap, provision, ca, down, status, grow, guard, retire, github-token, region and network."
         );
         assert_eq!(
             fails(&["up", "down"]),
@@ -940,7 +1060,7 @@ mod tests {
         );
         assert_eq!(
             fails(&["foo", "-GiB", "abc"]),
-            "agentspace: Unknown command 'foo'. The commands are deploy, up, sync, bootstrap, provision, ca, down, status, grow, guard, retire and github-token."
+            "agentspace: Unknown command 'foo'. The commands are deploy, up, sync, bootstrap, provision, ca, down, status, grow, guard, retire, github-token, region and network."
         );
         assert_eq!(
             fails(&["-GiB", "abc"]),
@@ -1470,7 +1590,7 @@ mod tests {
         levels.extend(Command::ALL.map(HelpLevel::Command));
         assert_eq!(blocks.len(), levels.len(), "One block per level");
         // Doc order: the top level, then deploy, up, sync, bootstrap, provision, ca, down, status,
-        // grow, guard, retire and github-token, which is `Command::ALL`'s order.
+        // grow, guard, retire, github-token, region and network, which is `Command::ALL`'s order.
         for (block, level) in blocks.iter().zip(levels) {
             assert_eq!(help(level), block, "{level:?}");
         }
@@ -1855,5 +1975,148 @@ mod tests {
             assert!(!text.contains('\r'), "{level:?}");
             assert!(text.starts_with("Usage: agentspace-operator "), "{level:?}");
         }
+    }
+
+    /// From v1.11 (D183 R4): `region` takes `-Set` alone, `network` needs `-Region`, each a
+    /// region's name as given, and neither takes a host or any other parameter but `-Quiet`.
+    #[test]
+    fn region_and_network_take_their_own_parameter_alone() {
+        let r = run(&["region"]);
+        assert_eq!(r.command, Command::Region);
+        assert_eq!((r.set, r.network_region), (None, None));
+        let r = run(&["Region", "-set", "us-east-1", "-Quiet"]);
+        assert_eq!(r.set.as_deref(), Some("us-east-1"));
+        assert!(r.quiet);
+        let r = run(&["network", "-Region", "eu-west-3"]);
+        assert_eq!(r.command, Command::Network);
+        assert_eq!(r.network_region.as_deref(), Some("eu-west-3"));
+        assert_eq!(r.set, None);
+        assert_eq!(r.host, None);
+
+        assert_eq!(
+            fails(&["network"]),
+            "agentspace: network needs -Region <region>."
+        );
+        assert_eq!(
+            fails(&["network", "-Quiet"]),
+            "agentspace: network needs -Region <region>."
+        );
+        for (line, message) in [
+            (
+                vec!["status", "-Host", "x", "-Set", "us-east-1"],
+                "agentspace: -Set does not apply to status.",
+            ),
+            (
+                vec!["network", "-Set", "us-east-1"],
+                "agentspace: -Set does not apply to network.",
+            ),
+            (
+                vec!["github-token", "-Project", "x", "-Set", "us-east-1"],
+                "agentspace: -Set does not apply to github-token.",
+            ),
+            (
+                vec!["region", "-Region", "us-east-1"],
+                "agentspace: -Region does not apply to region.",
+            ),
+            (
+                vec!["deploy", "-Host", "x", "-Region", "us-east-1"],
+                "agentspace: -Region does not apply to deploy.",
+            ),
+            (
+                vec!["region", "-Host", "x"],
+                "agentspace: -Host does not apply to region.",
+            ),
+            (
+                vec!["network", "-Region", "us-east-1", "-All"],
+                "agentspace: -All does not apply to network.",
+            ),
+            (
+                vec![
+                    "network",
+                    "-Region",
+                    "us-east-1",
+                    "-Platform",
+                    "linux/amd64",
+                ],
+                "agentspace: -Platform does not apply to network.",
+            ),
+            (
+                vec!["region", "-GiB", "3", "-Alias", "a"],
+                "agentspace: -GiB does not apply to region.",
+            ),
+            (
+                vec!["region", "-Confirm", "x"],
+                "agentspace: -Confirm does not apply to region.",
+            ),
+            (
+                vec!["region", "-Unleased"],
+                "agentspace: -Unleased does not apply to region.",
+            ),
+            (
+                vec!["region", "-InstanceType", "m9g.large"],
+                "agentspace: -InstanceType does not apply to region.",
+            ),
+            (
+                vec!["region", "-Project", "x"],
+                "agentspace: -Project does not apply to region.",
+            ),
+            (
+                vec!["network", "-Region", "us-east-1", "-Remove"],
+                "agentspace: -Remove does not apply to network.",
+            ),
+            (vec!["region", "-Set"], "agentspace: -Set needs a value."),
+            (
+                vec!["region", "-Set", "us-east-1", "-set", "us-west-2"],
+                "agentspace: -Set is given more than once.",
+            ),
+        ] {
+            assert_eq!(fails(&line), message, "{line:?}");
+        }
+    }
+
+    #[test]
+    fn a_set_or_region_value_that_is_not_a_regions_name_is_a_usage_error() {
+        for bad in [
+            "",
+            "us-east",
+            "us-east-2a",
+            "US-EAST-2",
+            " us-east-2",
+            "us_east_2",
+            "us-east-200",
+        ] {
+            for name in ["-Set", "-Region"] {
+                let command = if name == "-Set" { "region" } else { "network" };
+                assert_eq!(
+                    fails(&[command, name, bad]),
+                    format!(
+                        "agentspace: {name} MUST be an AWS region's name such as us-east-1: two lowercase letters, one or more lowercase words and one or two digits, joined by hyphens, not '{bad}'."
+                    ),
+                    "{name} {bad:?}"
+                );
+            }
+        }
+        assert_eq!(
+            fails(&["region", "-Set", "us\neast-1"]),
+            "agentspace: -Set MUST be an AWS region's name such as us-east-1: two lowercase letters, one or more lowercase words and one or two digits, joined by hyphens, not 'us?east-1'."
+        );
+    }
+
+    #[test]
+    fn help_reads_a_set_or_region_value_as_a_value() {
+        assert_eq!(
+            p(&["-Set", "network", "region", "-h"]),
+            Parsed::Help(HelpLevel::Command(Command::Region))
+        );
+        assert_eq!(
+            p(&["-Region", "region", "-h"]),
+            Parsed::Help(HelpLevel::Top)
+        );
+        assert_eq!(
+            p(&["network", "-h"]),
+            Parsed::Help(HelpLevel::Command(Command::Network))
+        );
+        assert_eq!(needs_host(Command::Region), None);
+        assert_eq!(needs_host(Command::Network), None);
     }
 }

@@ -1,0 +1,38 @@
+{
+  "version": 0,
+  "current": "us-east-1",
+  "networks": [
+    {
+      "region": "us-east-1",
+      "vpc": "vpc-0c0c0c0c",
+      "subnets": [
+        {
+          "zone": "us-east-1a",
+          "subnet": "subnet-0d0d0d01"
+        },
+        {
+          "zone": "us-east-1b",
+          "subnet": "subnet-0d0d0d02"
+        }
+      ]
+    },
+    {
+      "region": "us-east-2",
+      "vpc": "vpc-0a0a0a0a0a0a0a0a0",
+      "subnets": [
+        {
+          "zone": "us-east-2a",
+          "subnet": "subnet-0b0b0b0b0b0b0b0b1"
+        },
+        {
+          "zone": "us-east-2b",
+          "subnet": "subnet-0b0b0b0b0b0b0b0b2"
+        },
+        {
+          "zone": "us-east-2c",
+          "subnet": "subnet-0b0b0b0b0b0b0b0b3"
+        }
+      ]
+    }
+  ]
+}

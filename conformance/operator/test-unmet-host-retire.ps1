@@ -76,13 +76,14 @@ $ErrorActionPreference = 'Stop'
 # ---- The spec's texts, copied from docs/operator.md and never from a run ----
 
 $script:RtHelpTop = @'
-Usage: agentspace-operator <command> [-Host <project> | -All] [-Platform <os/arch>] [-GiB <n>] [-Alias <alias>] [-InstanceType <type>] [-Confirm <host name>] [-Unleased] [-Project <project>] [-Remove] [-Quiet] [--help]
+Usage: agentspace-operator <command> [-Host <project> | -All] [-Platform <os/arch>] [-GiB <n>] [-Alias <alias>] [-InstanceType <type>] [-Confirm <host name>] [-Unleased] [-Project <project>] [-Remove] [-Set <region>] [-Region <region>] [-Quiet] [--help]
 
 Manages agentspace's hosts from the laptop: each host's stack, its power, its
-system files and toolchain, the SSH CA they trust, and the localswim Bot token
-and each project's GitHub token they use. A project has a host on each
-platform it uses. Every command but ca, guard and github-token names its host
-with -Host, or every host with -All.
+system files and toolchain, the SSH CA they trust, the localswim Bot token
+and each project's GitHub token they use, and the region and network new
+hosts are made in. A project has a host on each platform it uses. Every
+command but ca, guard, github-token, region and network names its host with
+-Host, or every host with -All.
 
 Commands:
   deploy     Create or update a host's stack, then run sync
@@ -103,6 +104,9 @@ Commands:
   github-token
              Store a project's GitHub token on this laptop, encrypted, read
              from stdin; or remove it
+  region     Show the current region and the regions with a network, or
+             set the current region
+  network    Make agentspace's network in a region that has none
 
 Parameters:
   -Host <project>  The project whose host to act on; every command but ca
@@ -124,15 +128,17 @@ Parameters:
                    For github-token: the project whose GitHub token to store
                    or remove
   -Remove          For github-token: remove the project's token
+  -Set <region>    For region: the region new hosts are made in
+  -Region <region> For network: the region to make the network in
   -Quiet           Print no progress or warnings; failures and status
                    still print
   -h, --help       Print this help, or a command's, and exit
 
-The operator's own messages go to stderr; deploy, sync, bootstrap, provision
-and grow pass other programs' output through. up writes nothing to stdout, so
-it is safe in an SSH ProxyCommand. github-token prints its link and its
-result to stdout. A GitHub token on the command line is refused, by every
-command.
+The operator's own messages go to stderr; deploy, sync, bootstrap, provision,
+grow and network pass other programs' output through. up writes nothing to
+stdout, so it is safe in an SSH ProxyCommand. github-token prints its link
+and its result to stdout. A GitHub token on the command line is refused, by
+every command.
 
 Exit codes:
   0  Success
@@ -164,7 +170,7 @@ function Get-RtHelp([string]$Text) { (($Text -replace "`r`n", "`n") + "`n") }
 
 $script:RtSignIn = "agentspace: AWS sign-in has expired. Run 'aws login --remote' and open its link in a fresh Incognito window, then retry."
 $script:RtCredText = 'Unable to locate credentials. You can configure credentials by running "aws login".'
-$script:RtCommands = 'The commands are deploy, up, sync, bootstrap, provision, ca, down, status, grow, guard, retire and github-token.'
+$script:RtCommands = 'The commands are deploy, up, sync, bootstrap, provision, ca, down, status, grow, guard, retire, github-token, region and network.'
 $script:RtTmpHex = 'a1b2c3d4e5f60718'
 $script:RtKeygen = Join-Path $env:SystemRoot 'System32\OpenSSH\ssh-keygen.exe'
 

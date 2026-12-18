@@ -1,6 +1,6 @@
-//! The sixteen schemas, embedded at build time, and the validator that checks against them:
+//! The seventeen schemas, embedded at build time, and the validator that checks against them:
 //! the contract's ten (`lease-touch.input` from v1.05, #0432), `schemas/*.schema.json`, v3's from v1.2 (lease-api.md, Schemas; D76, D87;
-//! D138 R3, ruled for #0352), and six state schemas. The kept schemas of v0, v1 and v2, under
+//! D138 R3, ruled for #0352), and seven state schemas, the regions file's from v1.11 (D184 L4). The kept schemas of v0, v1 and v2, under
 //! `schemas/v0/`, `schemas/v1/` and `schemas/v2/`, are not embedded.
 //!
 //! The validator is draft 2020-12 and fetches nothing: the `jsonschema` crate is built without its
@@ -18,7 +18,7 @@ macro_rules! schema {
 }
 
 /// Each schema's name (its file name without `.schema.json`) and its text.
-const SCHEMAS: [(&str, &str); 16] = [
+const SCHEMAS: [(&str, &str); 17] = [
     ("error.output", schema!("error.output.schema.json")),
     (
         "lease-create.input",
@@ -65,6 +65,8 @@ const SCHEMAS: [(&str, &str); 16] = [
         "projects.state",
         schema!("state/projects.state.schema.json"),
     ),
+    // The current region and each region's network, from v1.11 (D183 R3, D184 L4).
+    ("regions.state", schema!("state/regions.state.schema.json")),
 ];
 
 /// A schema's validator, or `None` if the schema could not be built, which would be a defect.
@@ -91,11 +93,11 @@ pub fn validate(name: &str, doc: &Value) -> Option<bool> {
 mod tests {
     use super::*;
 
-    /// A schema that failed to build would refuse every document, so each of the sixteen MUST
-    /// build, the three board-holder schemas and the plan's included.
+    /// A schema that failed to build would refuse every document, so each of the seventeen MUST
+    /// build, the three board-holder schemas, the plan's and the regions file's included.
     #[test]
     fn every_embedded_schema_builds_with_the_validator() {
-        assert_eq!(SCHEMAS.len(), 16);
+        assert_eq!(SCHEMAS.len(), 17);
         for (name, text) in SCHEMAS {
             assert!(build(text).is_some(), "Schema {name} must build");
         }
@@ -107,17 +109,18 @@ mod tests {
             "board-holder-launch.state",
             "board-holder-launch-result.state",
             "plan.input",
+            "regions.state",
         ] {
             assert!(SCHEMAS.iter().any(|(n, _)| *n == name), "{name}");
         }
     }
 
     #[test]
-    fn the_sixteen_names_are_distinct() {
+    fn the_seventeen_names_are_distinct() {
         let mut names: Vec<&str> = SCHEMAS.iter().map(|(n, _)| *n).collect();
         names.sort_unstable();
         names.dedup();
-        assert_eq!(names.len(), 16);
+        assert_eq!(names.len(), 17);
     }
 
     /// The embedded contract schemas are v3's (D138 R3, as the architect ruled it for #0352): every
@@ -161,9 +164,10 @@ mod tests {
         }
     }
 
-    /// The two v0.07 schemas accept their samples and refuse their invalid ones (D45, D54).
+    /// The two v0.07 schemas, and from v1.11 the regions file's, accept their samples and refuse
+    /// their invalid ones (D45, D54, D184 L4).
     #[test]
-    fn the_host_registry_and_project_list_schemas_check_their_samples() {
+    fn the_host_registry_project_list_and_regions_schemas_check_their_samples() {
         let dir =
             std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../schemas/state/samples");
         let mut checked = 0;
@@ -175,6 +179,8 @@ mod tests {
                     "hosts.state"
                 } else if name.starts_with("projects.state.") {
                     "projects.state"
+                } else if name.starts_with("regions.state.") {
+                    "regions.state"
                 } else {
                     continue;
                 };

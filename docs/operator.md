@@ -119,7 +119,7 @@ the one part of this page that a lease's client sees, so D1 binds it, and everyt
 - [Commands](#commands): [the top level](#the-top-level), [`deploy`](#deploy), [`up`](#up),
   [`sync`](#sync), [`bootstrap`](#bootstrap), [`provision`](#provision), [`ca`](#ca),
   [`down`](#down), [`status`](#status), [`grow`](#grow), [`guard`](#guard), [`retire`](#retire),
-  [`github-token`](#github-token)
+  [`github-token`](#github-token), [`region`](#region), [`network`](#network)
 - [Starting a host and waiting for it](#starting-a-host-and-waiting-for-it)
 - [The ProxyCommand](#the-proxycommand)
 - [The token push](#the-token-push)
@@ -174,6 +174,8 @@ the one part of this page that a lease's client sees, so D1 binds it, and everyt
 ```
 operator <command> [-Host <project> | -All] [-Platform <os/arch>] [-GiB <n>] [-Alias <alias>] [-InstanceType <type>] [-Confirm <host name>] [-Unleased] [-Quiet]
 operator github-token -Project <project> [-Remove] [-Quiet]
+operator region [-Set <region>] [-Quiet]
+operator network -Region <region> [-Quiet]
 operator -h | --help
 operator <command> -h | --help
 ```
@@ -186,11 +188,13 @@ which its ProxyCommand adds `-ExecutionPolicy Bypass`.
 
 - **`<command>` is the first positional argument** and MUST be one of `deploy`, `up`, `sync`,
   `bootstrap`, `provision`, `ca`, `down`, `status`, `grow`, `guard`, from v0.12-T06 `retire`
-  (D104) and from v1.10 `github-token` (D181 G4), whole: it is matched without regard to case, and never as an abbreviation (`st` is
+  (D104), from v1.10 `github-token` (D181 G4) and from v1.11 `region` and `network` (D183 R4),
+  whole: it is matched without regard to case, and never as an abbreviation (`st` is
   unknown).
 - **Parameter names are matched without regard to case**, and a value follows its name as the next
   argument (`-GiB 4`). **The argument after `-GiB`, `-Alias`, `-Host`, `-InstanceType`,
-  `-Platform`, `-Confirm` or, from v1.10, `-Project` is its value, whatever it looks like**, so
+  `-Platform`, `-Confirm`, from v1.10 `-Project` or, from v1.11, `-Set` or `-Region` is its value,
+  whatever it looks like**, so
   `-Alias -Fx` gives `-Alias` the value `-Fx`, and `-GiB -1` gives `-GiB` the value -1.
   `-All`, `-Quiet`, `-Unleased` and `-Remove` are switches, and take no value.
   The one exception is help, below. The rewrite MAY accept other spellings the prototype's shell
@@ -223,6 +227,14 @@ which its ProxyCommand adds `-ExecutionPolicy Bypass`.
 - **`-Project`'s value, from v1.10, MUST be a project name in `-Host`'s form, and is normalized as
   `-Host`'s is** (D181 G4): `github-token`'s project, so `-Project Agentspace` names `agentspace`.
   Anything else is a usage error, worded as `-Host`'s with its own name.
+- **`-Set`'s and `-Region`'s values, from v1.11, MUST each be an AWS region's name** (D183 R4):
+  they match `^[a-z]{2}(-[a-z]+)+-[0-9]{1,2}$`, case-sensitively, with no whitespace, such as
+  `us-east-1` or `ap-southeast-2`, the form [state.md, The regions file](state.md#the-regions-file)
+  gives a region. **Neither is normalized**: `US-EAST-1` and ` us-east-1` are usage errors, not
+  `us-east-1`, since a region names an AWS endpoint and the regions file records it as given. Anything
+  else is a usage error, with the message in the table below. Whether AWS has such a region is not
+  checked here: `region -Set` records any name of the form, and `network`'s first AWS call fails
+  for one AWS does not have ([network](#network)).
 - **The token guard comes first, from v1.10, before help and before any other reading of the line**
   (D181 G4): **an argument that holds `github_pat_` anywhere, or holds `ghp_`, `gho_`, `ghu_`,
   `ghs_` or `ghr_` at its start or right after a character that is not an ASCII letter, a digit or
@@ -303,7 +315,8 @@ which its ProxyCommand adds `-ExecutionPolicy Bypass`.
   otherwise. So `sync -Alias x --help` prints `sync`'s help and exits 0.
   **Which argument is the command, for help** (architect, 2026-11-19, for v0.06, gap FB-11): the
   line is read from left to right, the argument after `-GiB`, `-Alias`, `-Host`, `-InstanceType`,
-  `-Platform` or `-Confirm` is that parameter's value unless it is `-h` or `--help`, and the command is the first argument
+  `-Platform`, `-Confirm`, `-Project`, `-Set` or `-Region` is that parameter's value unless it is
+  `-h` or `--help`, and the command is the first argument
   that is none of a parameter, a parameter's value and help. A value never names a command, so
   `-Alias up -h` prints the top level's help, and `-Alias -h up` prints `up`'s. **An argument that
   starts with `-` and is not a parameter's value counts as a parameter, known or not** (architect,
@@ -323,24 +336,25 @@ which its ProxyCommand adds `-ExecutionPolicy Bypass`.
   | Problem | Message |
   |---|---|
   | An argument that looks like a GitHub token, by the token guard above, before everything else | `agentspace: A GitHub token MUST NOT be given on the command line. github-token reads it from stdin.` |
-  | No command | `agentspace: No command given. The commands are deploy, up, sync, bootstrap, provision, ca, down, status, grow, guard, retire and github-token.` |
-  | An unknown command `<arg>` | `agentspace: Unknown command '<arg>'. The commands are deploy, up, sync, bootstrap, provision, ca, down, status, grow, guard, retire and github-token.` |
+  | No command | `agentspace: No command given. The commands are deploy, up, sync, bootstrap, provision, ca, down, status, grow, guard, retire, github-token, region and network.` |
+  | An unknown command `<arg>` | `agentspace: Unknown command '<arg>'. The commands are deploy, up, sync, bootstrap, provision, ca, down, status, grow, guard, retire, github-token, region and network.` |
   | A second positional argument `<arg>` | `agentspace: Unexpected argument '<arg>'.` |
   | An unknown parameter `<arg>` (an argument that starts with `-` and is not a parameter's value) | `agentspace: Unknown parameter '<arg>'.` |
   | A parameter given twice, `-Quiet` and `-All` included | `agentspace: <name> is given more than once.` |
-  | `-GiB`, `-Alias`, `-Host`, `-InstanceType`, `-Platform`, `-Confirm` or `-Project` as the last argument, with no value | `agentspace: <name> needs a value.` |
+  | `-GiB`, `-Alias`, `-Host`, `-InstanceType`, `-Platform`, `-Confirm`, `-Project`, `-Set` or `-Region` as the last argument, with no value | `agentspace: <name> needs a value.` |
   | A `-GiB` value that is not a decimal integer in range | `agentspace: -GiB MUST be a whole number, not '<arg>'.` |
   | `grow` given a `-GiB` value of 0 or less, by `grow`'s check below | `agentspace: -GiB MUST be 1 or more for grow, not '<arg>'.` |
   | A `-Host` value that is not a project name in the form above | `agentspace: -Host MUST be a project name of 1 to 32 letters, digits and '-' that starts and ends with a letter or digit, not '<arg>'.` |
   | A `-Project` value that is not a project name in `-Host`'s form, from v1.10 | `agentspace: -Project MUST be a project name of 1 to 32 letters, digits and '-' that starts and ends with a letter or digit, not '<arg>'.` |
+  | A `-Set` or `-Region` value that is not an AWS region's name in the form above, from v1.11 | `agentspace: <name> MUST be an AWS region's name such as us-east-1: two lowercase letters, one or more lowercase words and one or two digits, joined by hyphens, not '<arg>'.` |
   | A `-Platform` value that the lease CLI's parser accepts and that is not a supported platform (architect, 2026-11-26, for v0.12-T01, pins P2 and P9) | `agentspace: Platform '<platform>' is not supported; agentspace supports linux/arm64, linux/amd64 and windows/amd64.` |
   | A `-Platform` value that the lease CLI's parser refuses as not an `os/arch` pair (architect, 2026-11-26, for v0.12-T01, pin P54) | `agentspace: Platform '<arg>' is not an os/arch pair. Give one as in 'linux/arm64'.` |
   | An `-InstanceType` value that is not of the form above | `agentspace: -InstanceType MUST be an EC2 instance type such as m9g.xlarge, not '<arg>'.` |
   | `deploy` given an `-InstanceType` value of the form above whose family is not one of its platform's: `c9g`, `m9g` and `r9g` on `linux/arm64`; `c8a`, `m8a` and `r8a` on `linux/amd64` and `windows/amd64` (from v1.2; D138, O2) | `agentspace: -InstanceType MUST be of a latest-generation C, M or R family for <platform> (<families>; never T class), not '<arg>'.` Here `<platform>` is the platform as normalized, `linux/arm64` when none was given, and `<families>` its three families joined as `c9g, m9g or r9g` or `c8a, m8a or r8a`. |
 
   `<name>` is the parameter as this page spells it (`-GiB`, `-Alias`, `-Host`, `-InstanceType`,
-  `-Platform`, `-Confirm`, `-All`, `-Quiet`, `-Unleased`, `-Project`, `-Remove`), whatever case was
-  given. `<platform>` is the value as the lease
+  `-Platform`, `-Confirm`, `-All`, `-Quiet`, `-Unleased`, `-Project`, `-Remove`, `-Set`, `-Region`),
+  whatever case was given. `<platform>` is the value as the lease
   CLI's parser normalizes it, for a value that parser accepts; such a value holds only ASCII
   letters, digits and `/`. A value it refuses is reported as `<arg>`, the argument as given, as in
   every other row, so `-Platform " Linux "` reports `' Linux '` and an empty value `''` (architect,
@@ -352,14 +366,16 @@ which its ProxyCommand adds `-ExecutionPolicy Bypass`.
   command-list messages' `guard`, added for v0.08, and the `-GiB` message for `grow`, which keeps
   its "MUST", are confirmed by the architect, 2026-11-21, for v0.08-T01, S01 batch; the
   command-list messages' `retire`, last, is E0.12-T06-S01's, added in the order the commands were
-  added, and its `github-token`, last, is E1.10-T01-S04's. `<arg>` is the argument as given, with each control character in it
+  added, its `github-token` is E1.10-T01-S04's, and its `region` and `network`, last, are
+  E1.11-T01-S02's. `<arg>` is the argument as given, with each control character in it
   written as `?`, so that the message stays one line: so `grow -GiB -0` reports `'-0'` and
   `grow -GiB +0` reports `'+0'`.
 - **The checks run in this order, and the first failure ends the command:** from v1.10 the token
   guard above; then help; then the
   arguments read from left to right, the first usage error found among them reported (a missing
   command is found only once the whole line is read); then, from v1.10, `github-token`'s checks
-  below; then the two `-Alias` checks below, in their
+  below; then, from v1.11, the checks of `region` and `network` below; then the two `-Alias` checks
+  below, in their
   order; then the host checks below, in their order, with v0.12's three among them and
   v0.12-T06's two; then `grow`'s `-GiB` check below; then `retire`'s check
   ([retire](#retire), its command line); then, from v1.0-T04, the last check below, of a command
@@ -401,7 +417,9 @@ which its ProxyCommand adds `-ExecutionPolicy Bypass`.
 | `-Unleased` (from v1.05) | Switch | Off | `down`, with `-Host` | Stop the host only when no live lease of the project on its platform exists and no provisioning run or deploy is making it (D153 F3, D158 U4; [down](#down)). Any other command given `-Unleased` fails, and so does `-Unleased` with `-All` or without `-Host`. The lease CLI's last release asks for it. |
 | `-Project <project>` (from v1.10) | Project name | None | `github-token`, which requires it (D181 G4) | The project whose GitHub token `github-token` stores or removes, normalized as `-Host`'s value is ([github-token](#github-token)). Any other command given `-Project` fails. |
 | `-Remove` (from v1.10) | Switch | Off | `github-token` | Deletes the project's stored GitHub token in place of storing one; the project list and stdin are not read ([github-token](#github-token)). Any other command given `-Remove` fails. |
-| `-Quiet` | Switch | Off | Every command | Suppresses every message that is not a failure and not `status`'s report, warnings included ([Messages](#messages)); for `github-token`, every line it prints to stdout ([github-token](#github-token)). |
+| `-Set <region>` (from v1.11) | AWS region's name | None: `region` then only lists | `region` | The region to make current, the one a new host's stack is made in (D183 R1, R4; [region](#region)). Any other command given `-Set` fails. |
+| `-Region <region>` (from v1.11) | AWS region's name | None | `network`, which requires it (D183 R4) | The region to make agentspace's network in ([network](#network)). Any other command given `-Region` fails. |
+| `-Quiet` | Switch | Off | Every command | Suppresses every message that is not a failure and not `status`'s report, warnings included ([Messages](#messages)); for `github-token`, every line it prints to stdout ([github-token](#github-token)); for `region`, every line but its listing ([region](#region)). |
 | `-h`, `--help` | Switch | | Every level | Prints the help of the level it is at to stdout and exits 0, doing nothing else. The prototype has no help of its own ([Q2](#open-questions)); the texts below are what the rewrite MUST print, naming the operator `agentspace-operator` ([Programs and install layout](#the-programs)). |
 
 **`github-token`'s checks come right after the command is found, from v1.10** (D181 G4), before
@@ -418,6 +436,22 @@ the `-Alias` checks, so a line refused before v1.10 keeps its message: a line ho
    `agentspace: github-token needs -Project <project>.`, with `<project>` written as those nine
    characters. A line that passes runs `github-token`, after the home and the system folder; no
    other check below applies to it.
+
+**The checks of `region` and `network` come right after `github-token`'s, from v1.11** (D183 R4),
+before the `-Alias` checks, so a line refused before v1.11 keeps its message: a line holding
+`region`, `network`, `-Set` or `-Region` was an unknown command or parameter before.
+1. **Any command but `region` given `-Set`** fails with
+   `agentspace: -Set does not apply to <command>.`, and **any command but `network` given
+   `-Region`** with `agentspace: -Region does not apply to <command>.`, checked in that order.
+2. **`region` or `network` given any other parameter** fails with
+   `agentspace: <name> does not apply to <command>.`, the first given of `-Host`, `-Platform`,
+   `-All`, `-GiB`, `-Alias`, `-InstanceType`, `-Confirm` and `-Unleased`, in that order, whatever
+   order the line gives them in. `-Project` and `-Remove` are refused by `github-token`'s check 1,
+   with the same words, and `-Quiet` is not among them: every command takes it.
+3. **`network` without `-Region`** fails with `agentspace: network needs -Region <region>.`, with
+   `<region>` written as those eight characters. A line that passes runs its command, after the
+   home and the system folder; no other check below applies to it, and neither command looks up a
+   host.
 
 **`-Alias` is checked before anything but help and the usage errors runs**, for every command:
 1. **Given with any command but `up`**, the operator fails with `agentspace: -Alias applies to up
@@ -546,7 +580,8 @@ Nothing is started before these checks either, and none reads a file.
   AWS CLI inherit `up`'s stdin ([Requirements the prototype does not meet
   yet](#requirements-the-prototype-does-not-meet-yet)).
 - **Output of programs the operator runs is passed through as they write it**, for `deploy`,
-  `sync`, `bootstrap`, `provision` and `grow`: the AWS CLI's `cloudformation deploy` output,
+  `sync`, `bootstrap`, `provision`, `grow` and, from v1.11, `network`: the AWS CLI's
+  `cloudformation deploy` output,
   `go build`'s, the host's `install.sh` lines, the bootstrap's output and `grow`'s `df` table
   reach the operator's stdout or stderr as those programs wrote them. A caller MUST NOT parse
   that output; it is for a person.
@@ -601,8 +636,9 @@ some cases
 - **A progress message has no prefix.** So has each line `github-token` prints to stdout, from
   v1.10 ([github-token](#github-token)), and `-Quiet` withholds every one of them, its link
   included, as it withholds a progress message.
-- **`-Quiet` suppresses progress messages and warnings.** Failures, `status`'s report and the
-  `Host` line that `-All` prints before each host always print. `guard`'s progress lines are
+- **`-Quiet` suppresses progress messages and warnings.** Failures, `status`'s report, from v1.11
+  `region`'s listing ([region](#region)), and the `Host` line that `-All` prints before each host
+  always print. `guard`'s progress lines are
   suppressed, and its log is not ([guard](#guard)). Output passed through from other
   programs is not affected by `-Quiet`. **Nor is the detail `AGENTSPACE_DIAGNOSTIC` asks for**
   (architect, 2026-11-19, for E0.06-T01-S01): it prints only in caller mode, which has no
@@ -766,6 +802,11 @@ operation is `wait`**, and `instance-stopped` is the first of its own arguments,
 `ec2 wait --region <the host's region> instance-stopped --instance-ids <id>`, with no
 `--output json` (architect, 2026-11-19, for E0.06-T03-S03, run against the real AWS CLI and
 accepted).
+
+**`network`'s calls, from v1.11, name the region its `-Region` gives** (D183 R2, R5): each passes
+`--region <region>` in the place above, never `us-east-2` unless that is the region given, so
+`ec2 describe-availability-zones --region us-east-1 --output json --filters ...` for
+`network -Region us-east-1` ([network](#network)).
 
 ### Environment variables
 
@@ -975,6 +1016,7 @@ names](#a-hosts-platform-and-its-names)).
 | `%USERPROFILE%\.agentspace\hosts.json`, and its lock `hosts.lock` beside it | Every command but `ca`, `guard` without its lock; the ProxyCommand | `deploy`, `provision`, which alone of the operator's commands write a record's `instance_type` (D67, D71); any command that finds a record's instance ID missing, and the ProxyCommand's `up`, which writes that member alone (P13, architect, 2026-11-20, for v0.07-T01); from v0.12-T06 `retire`, which removes a record's `instance_type` and then the record (D104; [retire](#retire), steps 5 and 10); the EC2 driver ([driver.md](driver.md)) | The host registry: one record per host, with its project, from v0.12 its platform, stack, state, instance ID, instance type and last attempt (D45, D67, D91; [state.md, The host registry](state.md#the-host-registry); [below](#the-host-registry-as-the-operator-uses-it)) |
 | `%USERPROFILE%\.agentspace\projects.json` | `provision` (and the EC2 driver); from v1.10 `github-token`, for the project's `repository` | Never: a person, or the architect with Terry's yes (D54); from v1.10 the keeper writes `repository` on Terry's word (D181 G3) | The project list: the projects that MAY have a host made, from v0.12 on which platforms (D91), and from v1.10 each project's GitHub repository ([state.md, The project list](state.md#the-project-list)) |
 | `%USERPROFILE%\.agentspace\github\<project>.json`, its folder and its temporary file | `agentspace-state`'s `github_token`, through which the token push reads it (D181 G5, D182 L4) | `github-token`, which makes the folder owner-only when it is missing; removed by `github-token -Remove` alone | A project's GitHub token, encrypted with DPAPI for the Windows user alone, owner-only, and the time it was stored (D181 G4; [state.md, A project's GitHub token](state.md#a-projects-github-token)) |
+| `%USERPROFILE%\.agentspace\regions.json`, and its temporary file | From v1.11 `region` and `network`; from v1.11 a stack deploy that creates a host, for the current region and its network (D183 R1, R2) | From v1.11 `region -Set`, which writes `current` alone, and `network`, which adds its region's network; `scripts/set-v111-us-east-2-zones.ps1`, once, for `us-east-2`'s network made before v1.11 (D184 L4) | The regions file: the current region, the one a new host is made in, and each region's network, its VPC and one subnet per zone, never printed (D183 R1, R3; [state.md, The regions file](state.md#the-regions-file)) |
 | `%USERPROFILE%\.agentspace\localswim-pushed.sha256` and `localswim-pushed.json` | Nothing, from v1.0-T05 | Nothing, from v1.0-T05 | v0.06's root push stamp, no host's: no program reads or writes either, and one left behind stays as it is (D128; [The stamp](#the-stamp)) |
 | `%USERPROFILE%\.agentspace\hosts\<host folder>\localswim-pushed.json` | `up` | `up`, `sync`; removed by `retire` | A host's push stamp, every host's (D50, D128; [state.md, A host's folder](state.md#a-hosts-folder)) |
 | `%USERPROFILE%\.agentspace\hosts\<host folder>\id_ed25519`, its `.pub`, and `id_ed25519-cert.pub` | The ssh client, through the host's operator alias | Every command given `-Host`, or `-All`, but `retire` ([How the operator reaches a host](#how-the-operator-reaches-a-host)); removed by `retire` ([retire](#retire), step 9) | The operator's own key for that host, and its one-hour certificate (D47; [state.md, A host's folder](state.md#a-hosts-folder)). Whether the key's folder holds the public half as `id_ed25519.pub` is state.md's |
@@ -994,8 +1036,9 @@ names](#a-hosts-platform-and-its-names)).
 | `<ssh folder>\agentspace.d\<alias>`, a lease's alias file | The ssh client | `provision`'s `place_pending`, for each lease it places; never the operator's own commands | A placed lease's alias ([state.md, The alias file](state.md#the-alias-file); [state.md, A lease alias for a host](state.md#a-lease-alias-for-a-host)) |
 | `%USERPROFILE%\.claude\CLAUDE.md` | `sync` | Never | The user's global instructions for Claude Code, copied to each host |
 | `<checkout>\infra\local.parameters` today; `%USERPROFILE%\.agentspace\stack-parameters.json` as D37 and D40 require | `deploy` | Never | The account-specific stack parameters, which are not committed. Only `SubnetId` and `VpcId` go to a new host's stack, and none to an existing host's. Its `InstanceType`, if it names one, is passed to no stack and used for nothing from v0.09, and is left in the file (D67, D71; [deploy](#deploy), step 2) |
-| `%USERPROFILE%\.agentspace\operator\<hex>\` | `deploy`, `sync`, `provision`, and the programs they start on what is there | Each of those commands, its own folder, removed as it ends; a folder there older than 24 hours is removed by the next such command | The files a command sends: the template, `box\system` and the localswim build ([What the prototype took from its checkout](#what-the-prototype-took-from-its-checkout); P13, architect, 2026-11-20, for v0.07-T01) |
+| `%USERPROFILE%\.agentspace\operator\<hex>\` | `deploy`, `sync`, `provision`, from v1.11 `network`, and the programs they start on what is there | Each of those commands, its own folder, removed as it ends; a folder there older than 24 hours is removed by the next such command | The files a command sends: the template, `box\system` and the localswim build, and from v1.11 `network`'s template, `agentspace-network.yaml` ([What the prototype took from its checkout](#what-the-prototype-took-from-its-checkout); P13, architect, 2026-11-20, for v0.07-T01) |
 | `<checkout>\infra\agentspace.yaml` | `deploy` | Never | The stack's template ([The stack](#the-stack)) |
+| `infra\agentspace-network.yaml`, from v1.11, carried inside the operator | `network` | Never | The network stack's template: one VPC, an internet gateway and up to six public subnets, one per zone ([network](#network); D183 R5) |
 | `<checkout>\box\system\` | `sync` | Never | A Linux host's system files, sent whole |
 | `<checkout>\.build\localswim-linux-arm64` | `sync` | `sync` | The localswim CLI built for a `linux/arm64` host |
 | `C:\Projects\localswim` | `sync` | Never | The localswim checkout the CLI is built from |
@@ -1090,7 +1133,7 @@ settles [Q10](#open-questions) here, and keeper.md's [Q3, Q8 and Q10](keeper.md#
 |---|---|---|---|---|
 | `agentspace.exe` | The lease CLI, run as `agentspace` | [lease-api.md](lease-api.md) | Console program | `AGENTSPACE_CMD` |
 | `agentspace` | The lease CLI's wrapper for Git Bash and other POSIX shells: it runs `agentspace.exe` from its own folder with its arguments unchanged and MSYS path conversion off, as [lease-api.md, The program](lease-api.md#the-program) allows | lease-api.md | POSIX `sh` script, no extension, with LF line ends and `#!/bin/sh` as its first line, which is what makes Git Bash run a file with no extension | None |
-| `agentspace-operator.exe` | The operator: `deploy`, `up`, `sync`, `bootstrap`, `provision`, `ca`, `down`, `status`, `grow` and `guard` | [Command line](#command-line) | Console program | `AGENTSPACE_OPERATOR_CMD` |
+| `agentspace-operator.exe` | The operator: `deploy`, `up`, `sync`, `bootstrap`, `provision`, `ca`, `down`, `status`, `grow`, `guard`, `retire`, `github-token` and, from v1.11, `region` and `network` | [Command line](#command-line) | Console program | `AGENTSPACE_OPERATOR_CMD` |
 | `agentspace-ssh-proxy.exe` | The ProxyCommand | [The ProxyCommand](#the-proxycommand) | Console program | `AGENTSPACE_SSH_PROXY_CMD` |
 | `agentspace-keeper.exe` | The keeper | [keeper.md, Command line](keeper.md#command-line) | Console program | `AGENTSPACE_KEEPER_CMD` |
 | `agentspace-keeper-task.exe` | The keeper task's launcher, which the logon task runs | [keeper.md, The task's launcher](keeper.md#the-tasks-launcher) | Windows program, with no console | None |
@@ -1235,6 +1278,7 @@ the place this table gives** (D37; [Laptop files](#laptop-files), [deploy](#depl
 | The prototype's | Used by | The rewrite's |
 |---|---|---|
 | `<checkout>\infra\agentspace.yaml`, the stack's template | `deploy` | Carried inside the operator program, built from the repository's `infra\agentspace.yaml`. `deploy` writes it to `%USERPROFILE%\.agentspace\operator\<hex>\agentspace.yaml`, in its own folder ([below](#the-operators-folder-one-per-command)), just before the call that reads it, and names that file to the AWS CLI |
+| None: new in v1.11, `infra\agentspace-network.yaml`, the network stack's template | `network` | Carried inside the operator program, built from the repository's `infra\agentspace-network.yaml`, and written to `%USERPROFILE%\.agentspace\operator\<hex>\agentspace-network.yaml` as `deploy`'s template is ([network](#network), step 4) |
 | `<checkout>\box\system\`, a Linux host's system files | `sync` | Carried inside the operator program, built from the repository's `box\system`. `sync` writes them to `%USERPROFILE%\.agentspace\operator\<hex>\system\`, in its own folder ([below](#the-operators-folder-one-per-command)), just before the copy, and copies that folder |
 | `<checkout>\schemas\state\leases.state.schema.json` and the keeper's state schemas | The lease CLI and the keeper, to check the state files they read and write | Carried inside each program that checks a file against them |
 | `<checkout>\infra\local.parameters`, `KEY=VALUE` lines | `deploy` | `%USERPROFILE%\.agentspace\stack-parameters.json`, JSON written by a person (D40) |
@@ -1247,7 +1291,7 @@ the place this table gives** (D37; [Laptop files](#laptop-files), [deploy](#depl
 | `<checkout>`, the task's working folder | The keeper's task | `%USERPROFILE%` ([keeper.md, The task's fields](keeper.md#the-tasks-fields)) |
 | `<checkout>`, the main checkout the installer runs from | The keeper's installer | The install folder ([keeper.md, The installer](keeper.md#the-installer)) |
 
-- **The template, `box\system` and `box\bootstrap.sh` the operator carries MUST be the
+- **The templates, `box\system` and `box\bootstrap.sh` the operator carries MUST be the
   repository's own files, embedded as they are at build time, and MUST NOT be re-authored from
   this page** (D37's addendum, FA-11, D46). They are maintained YAML and shell, not the prototype
   (D28). What the operator builds and sends to a host at run time, every remote command line
@@ -1306,17 +1350,20 @@ P36).
   `box\system` that `sync` copies (`system\`), and the localswim CLI that `sync` builds
   (`localswim-<os>-<arch>`, one build per platform present among the hosts the command syncs,
   `localswim-linux-arm64` for a `linux/arm64` host; architect, 2026-11-26, for v0.12-T01, pin
-  P40). The bootstrap is sent on an ssh's stdin and never written to a file
+  P40). From v1.11 `network` writes its template there too (`agentspace-network.yaml`;
+  [network](#network)). The bootstrap is sent on an ssh's stdin and never written to a file
   ([bootstrap](#bootstrap)). Nothing else the operator writes is in it.
 - **`<hex>` is 32 lowercase hexadecimal digits, drawn at random as the command makes the folder**,
   which it creates new, never reusing a folder that exists. A name that exists is drawn again.
 - **One folder per command line**: a command's steps share it, so `deploy`'s `sync` step and
   `provision`'s `deploy` and `sync` steps write into their command's folder. A command that sends
-  no file (`up`, `bootstrap`, `ca`, `down`, `status`, `grow`) makes none, and nor does the
-  ProxyCommand.
+  no file (`up`, `bootstrap`, `ca`, `down`, `status`, `grow`, and from v1.11 `region`) makes none,
+  and nor does the ProxyCommand.
 - **It is made just before its first file is written**, and removed, with everything in it, as the
   command ends, whether it succeeded or failed. A folder that cannot be removed then is left, and
   changes neither the command's messages nor its exit code; the sweep below removes it later.
+  **`network` removes its folder once its deploy has ended**, the one step that reads it, and before
+  its next call ([network](#network), step 4).
 - **The sweep:** a command that makes its folder first removes every folder in
   `%USERPROFILE%\.agentspace\operator\` whose name is 32 lowercase hexadecimal digits and whose
   creation time is more than 24 hours before now, left by a command that was killed. A folder it
@@ -2538,19 +2585,22 @@ host in them was launched less than 20 minutes ago, so that a connection that is
 ```
 operator <command> [-Host <project> | -All] [-Platform <os/arch>] [-GiB <n>] [-Alias <alias>] [-InstanceType <type>] [-Confirm <host name>] [-Unleased] [-Quiet]
 operator github-token -Project <project> [-Remove] [-Quiet]
+operator region [-Set <region>] [-Quiet]
+operator network -Region <region> [-Quiet]
 operator -h | --help
 ```
 
-**Help** (v1.10's change to it, `github-token`, `-Project` and `-Remove`, E1.10-T01-S04's text under D181 G4; v0.12-T06's change to it, `retire` and `-Confirm`, E0.12-T06-S01's text, under the architect's rulings, 2026-11-28, for v0.12-T06, pins P1 and P11; architect, 2026-11-21, for v0.08-T01, as every help text v0.08 changes or adds is; v0.07's were for v0.07-T01; v0.09's change to it, and to `deploy`'s and `provision`'s, are architect, 2026-11-23, for v0.09-T01, pin P25; v0.12's change to it, and to the help of `deploy`, `up`, `sync`, `bootstrap`, `provision`, `down`, `status` and `grow`, written in E0.12-T01-S04 for the behaviour the architect ruled, 2026-11-26, for v0.12-T01, pins P9, P39 and P41 (the help's wording settled by the dev lead's review under a delegation, architect, 2026-11-26, for v0.12-T01, pin P53)):
+**Help** (v1.11's change to it, `region`, `network`, `-Set` and `-Region`, E1.11-T01-S02's text under D183 R4; v1.10's change to it, `github-token`, `-Project` and `-Remove`, E1.10-T01-S04's text under D181 G4; v0.12-T06's change to it, `retire` and `-Confirm`, E0.12-T06-S01's text, under the architect's rulings, 2026-11-28, for v0.12-T06, pins P1 and P11; architect, 2026-11-21, for v0.08-T01, as every help text v0.08 changes or adds is; v0.07's were for v0.07-T01; v0.09's change to it, and to `deploy`'s and `provision`'s, are architect, 2026-11-23, for v0.09-T01, pin P25; v0.12's change to it, and to the help of `deploy`, `up`, `sync`, `bootstrap`, `provision`, `down`, `status` and `grow`, written in E0.12-T01-S04 for the behaviour the architect ruled, 2026-11-26, for v0.12-T01, pins P9, P39 and P41 (the help's wording settled by the dev lead's review under a delegation, architect, 2026-11-26, for v0.12-T01, pin P53)):
 
 ```
-Usage: agentspace-operator <command> [-Host <project> | -All] [-Platform <os/arch>] [-GiB <n>] [-Alias <alias>] [-InstanceType <type>] [-Confirm <host name>] [-Unleased] [-Project <project>] [-Remove] [-Quiet] [--help]
+Usage: agentspace-operator <command> [-Host <project> | -All] [-Platform <os/arch>] [-GiB <n>] [-Alias <alias>] [-InstanceType <type>] [-Confirm <host name>] [-Unleased] [-Project <project>] [-Remove] [-Set <region>] [-Region <region>] [-Quiet] [--help]
 
 Manages agentspace's hosts from the laptop: each host's stack, its power, its
-system files and toolchain, the SSH CA they trust, and the localswim Bot token
-and each project's GitHub token they use. A project has a host on each
-platform it uses. Every command but ca, guard and github-token names its host
-with -Host, or every host with -All.
+system files and toolchain, the SSH CA they trust, the localswim Bot token
+and each project's GitHub token they use, and the region and network new
+hosts are made in. A project has a host on each platform it uses. Every
+command but ca, guard, github-token, region and network names its host with
+-Host, or every host with -All.
 
 Commands:
   deploy     Create or update a host's stack, then run sync
@@ -2571,6 +2621,9 @@ Commands:
   github-token
              Store a project's GitHub token on this laptop, encrypted, read
              from stdin; or remove it
+  region     Show the current region and the regions with a network, or
+             set the current region
+  network    Make agentspace's network in a region that has none
 
 Parameters:
   -Host <project>  The project whose host to act on; every command but ca
@@ -2592,15 +2645,17 @@ Parameters:
                    For github-token: the project whose GitHub token to store
                    or remove
   -Remove          For github-token: remove the project's token
+  -Set <region>    For region: the region new hosts are made in
+  -Region <region> For network: the region to make the network in
   -Quiet           Print no progress or warnings; failures and status
                    still print
   -h, --help       Print this help, or a command's, and exit
 
-The operator's own messages go to stderr; deploy, sync, bootstrap, provision
-and grow pass other programs' output through. up writes nothing to stdout, so
-it is safe in an SSH ProxyCommand. github-token prints its link and its
-result to stdout. A GitHub token on the command line is refused, by every
-command.
+The operator's own messages go to stderr; deploy, sync, bootstrap, provision,
+grow and network pass other programs' output through. up writes nothing to
+stdout, so it is safe in an SSH ProxyCommand. github-token prints its link
+and its result to stdout. A GitHub token on the command line is refused, by
+every command.
 
 Exit codes:
   0  Success
@@ -2731,6 +2786,17 @@ The list of states, the two messages, and
 `deploy` by itself writing no `state`, are confirmed by the architect, 2026-11-20, for v0.07-T01.
 Below, "a stack it creates" and "a host's stack it updates" are the two paths the check gives, for
 every host, swimcoach's included (D128).
+
+**From v1.11 `network` makes this existence check of its own stack, `agentspace-network`, in the
+region its `-Region` gives, with these paths but for the last** ([network](#network), step 3; the
+architect's ruling, 2026-12-18): the same `does not exist` reading, the same create on no stack or
+`REVIEW_IN_PROGRESS`, the same five statuses it updates, and the same `_IN_PROGRESS` and
+`ROLLBACK_COMPLETE` messages, the latter naming that region and `agentspace-operator network -Region
+<region>` in place of `provision`. **Any other status fails with a message of its own**, which names
+the status, says `network` changes nothing and brings it to Terry, and MUST NOT name `delete-stack`.
+Deploy's message for that path warns against a delete because the stack can still hold a host's
+disk; the network stack holds no disk, but by then hosts in its region can use its subnets, so it
+names no way to remove it at all.
 
 1. **Reads the user's public key** from `%USERPROFILE%\.ssh\id_ed25519.pub`, trimmed, for a stack
    it creates, and not for a host's stack it updates: it is the template's `SshPublicKey`,
@@ -5817,6 +5883,231 @@ written to stdout, so none of these can happen.
 **What only Windows shows:** DPAPI's round trip, the owner-only folder and file, and the console's
 echo. Off Windows a store fails as unsupported, after every check before it, so the command line,
 the project list's checks, stdin's reading and the shape check run on any system.
+
+### region
+
+```
+operator region [-Set <region>] [-Quiet]
+```
+
+**Shows the current region and every region with a network, or makes another region current**
+(D183 R1, R3, R4; from E1.11-T01-S02, #0494). The current region is the one a new host's stack is
+made in; a host keeps the region it was made in for life, and the region it is in is its record's
+(D183 R1, R2). Both live in the regions file ([state.md, The regions file](state.md#the-regions-file)).
+**It makes no AWS call, starts no program, reaches no host and reads no host's record.**
+
+**Help:**
+
+```
+Usage: agentspace-operator region [-Set <region>] [-Quiet]
+
+Shows the current region, the one a new host's stack is made in, and each
+region that has a network in %USERPROFILE%\.agentspace\regions.json, by its
+zones' names. With -Set, makes another region the current one. A host keeps
+the region it was made in: a project's host moves to the current region only
+when it is retired and made again. No VPC or subnet ID is ever printed.
+
+  -Set <region>  The region to make current, such as us-east-1. A region
+                 with no network needs network -Region <region> first.
+  -Quiet         Print nothing after -Set; the listing and failures still
+                 print.
+
+Makes no AWS call and changes no host.
+
+Exit codes: 0 success; 1 failure.
+```
+
+**Its command line** ([Command line](#command-line)): `region` takes `-Set` and `-Quiet`, which
+every command takes, and no other parameter. `-Set`'s value MUST be a region's name in the form the
+Command line gives, and is used as given.
+
+**Without `-Set`, it lists**, and the lines are its report, so **they print on stderr whatever
+`-Quiet` says**, as `status`'s report does ([Messages](#messages)):
+1. **It reads the regions file.** A missing file is the default, `us-east-2` and no network
+   ([state.md, The regions file](state.md#the-regions-file)), and nothing is written. A file that
+   cannot be read or is not valid fails with `agentspace: <reason>`, exit 1, `<reason>` being one
+   of the reader's sentences in the table below.
+2. **It prints `Current region: <region>`**, then **`Network <region>: <zones>`** for each region
+   with a network, in the order of the regions' names, `<zones>` being that network's zones' names
+   in order, joined by `, `; or, when no region has one, **`No region has a network listed.`** It
+   exits 0.
+
+**With `-Set <region>`, it makes `<region>` current:**
+1. **It reads the regions file**, as above, then **writes it with `current` set to `<region>`**,
+   every network kept as it was. A region with no network is accepted: `network -Region <region>`
+   makes one, and until then, from E1.11-T01-S03, a stack deploy that creates a host there fails
+   ([The stack](#the-stack)). **The current region MAY be set at any time, and moves no host.**
+2. **It prints `The current region is now <region>.`**, then, when the file lists no network for
+   it, **`<region> has no network listed; network -Region <region> makes one.`**, both progress
+   lines that `-Quiet` withholds, and exits 0. A file that cannot be read, is not valid or cannot be
+   written fails with `agentspace: The current region was not set to <region>: <reason>`, exit 1,
+   and the file is left as it was.
+
+| Failure | `<reason>` |
+|---|---|
+| The file could not be read | `The regions file could not be read.` |
+| A file not in agentspace's form, or a record that would not be | `The regions file is not in agentspace's form.` |
+| The `.agentspace` folder or the file could not be written | `The regions file could not be written.` |
+
+**No line it prints MUST hold a VPC or subnet ID** (D183 R3): a network is named by its region and
+its zones alone.
+
+### network
+
+```
+operator network -Region <region> [-Quiet]
+```
+
+**Makes agentspace's own network in a region that has none, and records it** (D183 R3, R5; from
+E1.11-T01-S02, #0494): one CloudFormation stack, `agentspace-network`, in that region, holding one
+VPC, an internet gateway, one route table with a default route to it, and one public subnet in each
+of the region's available zones, each subnet mapping a public IP on launch. Its template is
+`infra/agentspace-network.yaml`, carried inside the operator as `deploy`'s host template is
+([What the prototype took from its checkout](#what-the-prototype-took-from-its-checkout)). It does
+not change the current region; `region -Set` does. **It reaches no host and reads no host's record.**
+
+**Help:**
+
+```
+Usage: agentspace-operator network -Region <region> [-Quiet]
+
+Makes agentspace's network in a region that has none: deploys the
+CloudFormation stack agentspace-network in <region>, with one VPC, an
+internet gateway and one public subnet in each of the region's available
+zones, then records the VPC and each zone's subnet in
+%USERPROFILE%\.agentspace\regions.json. It does not change the current
+region; region -Set does.
+
+  -Region <region>  The region to make the network in, such as us-east-1.
+  -Quiet            Print no progress; the deploy's own output and failures
+                    still print.
+
+Refuses, before any AWS call, a region that already has a network in
+regions.json, and before the deploy a region with no available zone or with
+more than six. No VPC or subnet ID is ever printed.
+
+Exit codes: 0 success; 1 failure.
+```
+
+**Its command line** ([Command line](#command-line)): `network` takes `-Region`, which it requires,
+and `-Quiet`, which every command takes, and no other parameter. `-Region`'s value MUST be a
+region's name in the form the Command line gives, and is used as given. **Every AWS call it makes
+names that region**, never the default region nor the current one (D183 R2).
+
+**Its steps, in order**, and the first failure ends it with exit 1:
+1. **It reads the regions file** ([state.md, The regions file](state.md#the-regions-file)). A file
+   that cannot be read or is not valid fails with
+   `agentspace: No network was made in <region>: <reason>`, `<reason>` being one of the reader's
+   sentences in [region](#region)'s table. **A region the file already lists a network for fails,
+   before any AWS call**, with
+   `agentspace: <region> already has a network in regions.json, so no network was made.`
+2. **It reads the region's available zones** with `ec2 describe-availability-zones --filters
+   Name=state,Values=available Name=zone-type,Values=availability-zone`, for every
+   `AvailabilityZones[].ZoneName`, in the order of their names. An answer with no
+   `AvailabilityZones`, a zone with no `ZoneName`, a `ZoneName` that is not a zone of `<region>`
+   (the region's name and one lowercase letter) or one given twice fails with
+   `agentspace: Unexpected answer from ec2 describe-availability-zones: <what>.`, `<what>` being
+   `no AvailabilityZones`, `no AvailabilityZones[].ZoneName`, `a ZoneName that is not a zone of
+   <region>` or `a ZoneName given twice`. **A region with no available zone fails**, on a create
+   and an update alike, with
+   `agentspace: <region> has no available zone, so no network was made.` More than six is step 3's
+   to refuse, since a create and an update refuse it differently.
+3. **It checks whether the stack exists**, with [deploy](#deploy)'s existence check's paths but
+   for the last (the architect's ruling, 2026-12-18), with `cloudformation describe-stacks
+   --stack-name agentspace-network`, read for `Stacks[0].StackStatus`, and on an update for
+   `Stacks[0].Parameters`, before anything is written or deployed, and **places the zones in the
+   template's six zone slots, `Zone1` to `Zone6`, which are stable for the stack's life** (the
+   architect's ruling, 2026-12-18): once a zone is in a slot, no later run of `network` MUST move it
+   to another, since a zone that moved would replace its subnet, which hosts use.
+   - **No stack**, a failure whose error text holds `does not exist`, without regard to case, **or
+     `REVIEW_IN_PROGRESS`**: the deploy creates it. **A create fills the slots in the order of the
+     zones' names**, `Zone1` first, and every slot above the last zone is empty. A region with more
+     than six available zones fails with
+     `agentspace: <region> has <n> available zones, more than the 6 agentspace's network holds, so no network was made.`
+   - **`CREATE_COMPLETE`, `UPDATE_COMPLETE`, `UPDATE_ROLLBACK_COMPLETE`, `IMPORT_COMPLETE` or
+     `IMPORT_ROLLBACK_COMPLETE`**, made by a person or by an earlier run that was not recorded: the
+     deploy updates it. **An update reads the slots the stack holds now** from `Stacks[0].Parameters`,
+     each element `{ParameterKey, ParameterValue}`, the values of the keys `Zone1` to `Zone6`, an
+     absent or empty value, or a slot no element names, being an empty slot. **Each zone already in
+     a slot keeps that slot**; each zone step 2 found that no slot holds takes the lowest empty slot,
+     in the order of the zones' names; and **a zone in a slot that the region no longer offers keeps
+     its slot**, since `network` never removes a subnet. So a zone AWS adds later goes in a slot of
+     its own, after every zone already there, whatever its name. **A new zone that finds no empty
+     slot fails**, before the deploy, with nothing written and no folder made, with
+     `agentspace: The network stack in <region> has no empty zone slot for <zone>, a zone <region> now offers; network changes nothing. Bring it to Terry.`,
+     `<zone>` being the first such zone in the order of their names (a zone's name is not an ID).
+     More than six available zones fails on an update this way only, since six slots cannot hold
+     seven zones. **A `Parameters` answer not of that shape fails as an unexpected answer**: no
+     `Stacks[0].Parameters` array fails with
+     `agentspace: Unexpected answer from cloudformation describe-stacks: no Stacks[0].Parameters.`,
+     and an element that is not an object, that has no string `ParameterKey` or whose
+     `ParameterValue` is there and not a string, a slot named twice, a slot's value that is not a
+     zone of `<region>`, and a zone in two slots each count once, and any count above 0 fails with
+     `agentspace: Unexpected answer from cloudformation describe-stacks: <k> of the <n> parameters of agentspace-network are not of their form.`,
+     `<n>` being the elements of `Parameters`, quoting no value. The value of a key other than the
+     six, such as `VpcCidr`, is not read past its shape.
+   - **Any other status that ends `_IN_PROGRESS`** fails with deploy's message,
+     `agentspace: Stack 'agentspace-network' is <status>; try again once that operation has finished.`
+   - **`ROLLBACK_COMPLETE`** fails with deploy's message for this stack, its region and this
+     command:
+     `agentspace: Stack 'agentspace-network' is ROLLBACK_COMPLETE, which no update can start from. Look at its events, delete it with 'aws cloudformation delete-stack --region <region> --stack-name agentspace-network', then run 'agentspace-operator network -Region <region>' again.`
+   - **Every other status**, such as `UPDATE_ROLLBACK_FAILED`, `DELETE_FAILED` or `DELETE_COMPLETE`,
+     fails with
+     `agentspace: The network stack in <region> is <status>; network changes nothing. Bring it to Terry.`
+     **It MUST NOT name `delete-stack`**: by then hosts in that region can use the network's
+     subnets, and deleting the stack would take their network from under them.
+
+   Each control character of `<status>` is written `?`, so a message stays one line. An answer with
+   no string `Stacks[0].StackStatus` fails with
+   `agentspace: Unexpected answer from cloudformation describe-stacks: no Stacks[0].StackStatus.`,
+   and #0034's sign-in failure, or any other failure of the call, fails as [AWS
+   failures](#aws-failures) says. A failure here deploys nothing, makes no command folder and
+   writes nothing. Then it prints the progress line
+   `Making agentspace's network in <region>, in <n> zones: <zones>.`, `<n>` and `<zones>` being the
+   zones the slots hold, a zone the region no longer offers included, in the order of their names.
+4. **It deploys the stack.** It writes the carried template to
+   `%USERPROFILE%\.agentspace\operator\<hex>\agentspace-network.yaml`, in its own command folder
+   ([The operator's folder, one per command](#the-operators-folder-one-per-command)), and runs
+   `cloudformation deploy --stack-name agentspace-network --template-file <that file>
+   --no-fail-on-empty-changeset --tags project=agentspace-network --parameter-overrides
+   Zone1=<zone or empty> ... Zone6=<zone or empty>`, **all six slots on every deploy**, in slot
+   order, one argument each: `ZoneK=<zone>` for a slot step 3 put a zone in, and `ZoneK=`, empty,
+   for one it left empty. The template makes no subnet for an empty slot. Every slot is named
+   because `cloudformation deploy` keeps a parameter it is not given at its previous value; with
+   step 3's slots, a slot's value on an update is the one it had, or a new zone in a slot that was
+   empty, so **no zone moves and no subnet is replaced**. **Its output is passed through**,
+   as `deploy`'s is ([Streams](#streams)), whatever `-Quiet` says. A folder or file that cannot be
+   written fails with `agentspace: Cannot write <path>.`; #0034's sign-in failure fails with its
+   message ([AWS failures](#aws-failures)); any other failure of the deploy fails with
+   `agentspace: The agentspace-network stack's deploy in <region> failed; see the stack events in
+   the console.` The command's folder is removed once the deploy has ended, whatever its outcome.
+   A stack step 3 found is updated in place, and a deploy that changes nothing succeeds.
+5. **It reads the stack's outputs** with `cloudformation describe-stacks --stack-name
+   agentspace-network`: `VpcId`, a VPC ID's shape, and for each slot `N` that holds a zone, `ZoneN`,
+   that zone's name, and `SubnetN`, a subnet ID's shape ([state.md, The regions file](state.md#the-regions-file)).
+   So the record names every zone the slots hold, a zone the region no longer offers included.
+   **Any of these `1 + 2n` outputs, `n` being the slots that hold a zone, missing or not of its
+   form fails** with
+   `agentspace: Unexpected answer from cloudformation describe-stacks: <k> of the <1 + 2n> outputs
+   of agentspace-network are missing or not of their form.`, counting them and quoting none, and
+   nothing is recorded.
+6. **It records the network.** It reads the regions file again right before its write and changes
+   only its own region's entry in `networks` (the architect's ruling, 2026-12-18): it adds the
+   network, its VPC and each zone's subnet, and keeps `current` and every other network as the file
+   holds them at that moment, so a `region -Set` or another region's `network` made while it ran is
+   not undone. A region listed by then fails with
+   `agentspace: The network stack in <region> was deployed, but nothing was recorded: regions.json lists a network for <region> now.`,
+   naming no ID and writing nothing, and a file that cannot be read,
+   is not valid or cannot be written fails with
+   `agentspace: The network of <region> was made but not recorded: <reason>`. On success it prints
+   the progress line `Recorded the network of <region>: <n> zones, <zones>.`, the zones recorded
+   in the order of their names, and exits 0.
+
+**No line it prints MUST hold a VPC or subnet ID** (D183 R3): its lines name the region and its
+zones alone, and its failures count what is wrong. The deploy's passed-through output is the AWS
+CLI's own, and names the stack alone. **A person runs it once per region**, before the first host is
+made there; `us-east-2`'s network, made by hand before v1.11, is recorded by
+`scripts/set-v111-us-east-2-zones.ps1` instead (D184 L4; [state.md, The regions file](state.md#the-regions-file)).
 
 <a id="starting-the-box-and-waiting-for-it"></a>
 
@@ -9782,6 +10073,11 @@ where the patch check's and the guard's horizon's `--parameters` is a JSON value
 `{"commands":["<command>"]}`, in place of `commands=<command>` ([Windows hosts](#windows-hosts);
 architect, 2026-11-26, for v0.12-T02, pins P17 and P18).
 
+**v1.11 adds two commands** (D183 R4, R5): `region`, which makes no call, and `network`, which
+names no host and whose every call passes `--region <region>`, the region its `-Region` gives, in
+place of `us-east-2` ([network](#network)). It adds one call no command made before,
+`ec2 describe-availability-zones`.
+
 | Command | AWS CLI calls, in order |
 |---|---|
 | Any but `ca` and `retire`, and the ProxyCommand, when the host's record holds no instance ID | `cloudformation describe-stacks --stack-name <stack>` (JSON) |
@@ -9797,6 +10093,8 @@ architect, 2026-11-26, for v0.12-T02, pins P17 and P18).
 | `guard` | For each `ready` record with no instance ID, in the registry's order, `cloudformation describe-stacks --stack-name <stack>` (JSON); then, when any host has an instance ID, one `ec2 describe-instances --filters Name=instance-id,Values=<id>,<id>,...` (JSON), the IDs in the registry's order joined by commas, `Name=instance-id,Values=...` one argument (architect, 2026-11-21, for v0.08-T01, S01 batch); then, for each due host whose provisioning lock is free, in the registry's order, `ec2 stop-instances --instance-ids <id>` (JSON); then, for each running host the run did not stop, in the registry's order, `ssm send-command --instance-ids <id> --document-name AWS-RunShellScript --comment "agentspace guard: lease horizon" --parameters commands=<command>` (JSON). No `ssm get-command-invocation`. One call never stops or sends to two instances ([guard](#guard)). **No call at all** when `guard.lock` is held or cannot be taken, when the host registry cannot be read or is not valid, or when the lease state file is missing, cannot be read or is not valid (steps 1 to 3; P18, architect, 2026-11-21, for v0.08-T01) |
 | `ca` | None |
 | `retire` (from v0.12-T06) | `cloudformation describe-stacks --stack-name <stack>` (JSON), read for `Stacks[0].StackStatus`, and nothing more when the stack does not exist, is `DELETE_COMPLETE`, or is in another operation; then, unless it is `DELETE_IN_PROGRESS`, `cloudformation delete-stack --stack-name <stack>` (JSON); then `cloudformation describe-stacks --stack-name <stack>` (JSON), read the same way, after each 10-second pause, until the stack is gone, is `DELETE_FAILED` or any status but `DELETE_IN_PROGRESS`, or 30 minutes have passed ([retire](#retire), steps 6 to 8; architect, 2026-11-28, for v0.12-T06, pins P4 and P15). No `ec2` or `ssm` call, and no read of the instance ID. **None at all** when the command line refuses it, the host has no record, its `provision.lock` is held or cannot be taken, the lease state lock is not taken, the lease state file cannot be read, a live lease of the project on the platform exists, or step 5's write fails |
+| `region` (from v1.11) | None |
+| `network -Region <region>` (from v1.11) | `ec2 describe-availability-zones --filters Name=state,Values=available Name=zone-type,Values=availability-zone` (JSON), each filter one argument; then `cloudformation describe-stacks --stack-name agentspace-network` (JSON), the existence check ([network](#network), step 3), and nothing more when its `StackStatus` fails it, when a create finds more than six zones, when an update's `Parameters` are not of their form, or when an update finds a new zone with no empty slot; then `cloudformation deploy --stack-name agentspace-network --template-file %USERPROFILE%\.agentspace\operator\<hex>\agentspace-network.yaml --no-fail-on-empty-changeset --tags project=agentspace-network --parameter-overrides Zone1=<zone or empty> ... Zone6=<zone or empty>` (output passed through), all six slots in slot order, one argument each, `ZoneK=<zone>` for a slot that holds a zone and `ZoneK=` for an empty one; the slots are stable for the stack's life: a create fills them in the order of the zones' names, and an update keeps each zone the stack's `Parameters` hold in its slot, a zone no longer offered included, and puts each new zone in the lowest empty slot; then `cloudformation describe-stacks --stack-name agentspace-network` (JSON). Each passes `--region <region>`. **None at all** when the regions file cannot be read, is not valid or already lists a network for `<region>`; nothing after the first when the region has no available zone; nothing after the existence check when it fails; and nothing after the deploy when it fails ([network](#network)) |
 | The ProxyCommand | `up`'s, then `ssm start-session --target <id> --document-name AWS-StartSSHSession --parameters portNumber=22`, the tunnel |
 
 **Which failures are tolerated:** a failed `ssm get-command-invocation` is polled again, since the
@@ -9809,7 +10107,8 @@ exit code is not checked, since the start request after it is the check
 host and exits 1 at its end, unless it is #0034's sign-in failure, which ends it at once
 ([guard](#guard)); and `retire`'s `cloudformation describe-stacks` whose error text holds
 `does not exist` is the stack gone, which ends its wait or skips its delete, as `deploy`'s existence
-check reads it ([retire](#retire)). Every other failed call fails the command, under
+check reads it ([retire](#retire)), and from v1.11 `network`'s existence check reads it the same
+way, as no stack ([network](#network), step 3). Every other failed call fails the command, under
 [AWS failures](#aws-failures).
 
 **What is read from each answer** (B-32). Members are named by their path in the JSON the AWS CLI
@@ -9822,6 +10121,7 @@ prints; `[0]` is the first element of an array. Every other member is ignored, a
 | `cloudformation describe-stacks` | `Stacks[0].Outputs`: the element whose `OutputKey` is `InstanceId`, its `OutputValue` | The host's record's instance ID. No such element is the "no `InstanceId` output" failure ([The host registry, as the operator uses it](#the-host-registry-as-the-operator-uses-it)) |
 | `cloudformation describe-stacks`, as `deploy`'s read after `cloudformation deploy` succeeded, every host's | As the row above, and also `Stacks[0].Parameters`: the element whose `ParameterKey` is `InstanceType`, its `ParameterValue` (D67, D71) | The host's record's instance ID and its `instance_type` ([deploy](#deploy), step 5). No such element, two such elements, or a `ParameterValue` that is not a string of the host registry's form for `instance_type`, is the "no `InstanceType` parameter" failure, `agentspace: Stack '<stack>' has no InstanceType parameter.`, exit 1, checked after `InstanceId`, leaving the record with no type (architect, 2026-11-23, for v0.09-T01, pin P22). Every other element of `Parameters` is ignored, and a read for the instance ID alone, by a command that is not `deploy`, never reads `Parameters` |
 | `cloudformation describe-stacks`, as `deploy`'s existence check | `Stacks[0].StackStatus` alone | Whether `deploy` creates the stack, updates it or fails ([deploy](#deploy); P17, architect, 2026-11-20, for v0.07-T01). A missing or non-string `StackStatus` fails with `agentspace: Unexpected answer from cloudformation describe-stacks: no Stacks[0].StackStatus.` |
+| `cloudformation describe-stacks`, as `network`'s existence check (from v1.11) | `Stacks[0].StackStatus`; a failure whose error text holds `does not exist`, without regard to case, is no stack, as for `deploy`'s existence check. On an update, also `Stacks[0].Parameters`: each element's `ParameterKey` and `ParameterValue`, both strings, the value absent or empty being an empty slot, and the values of `Zone1` to `Zone6` read, each a zone of the region given | Whether `network`'s deploy creates the stack, updates it or does not run, by `deploy`'s existence check's paths but for the last: `REVIEW_IN_PROGRESS` creates, `CREATE_COMPLETE`, `UPDATE_COMPLETE`, `UPDATE_ROLLBACK_COMPLETE`, `IMPORT_COMPLETE` and `IMPORT_ROLLBACK_COMPLETE` update, and every other status fails it; and on an update, the slots the stack holds now, which are stable for its life: each zone keeps its slot, and a new zone takes the lowest empty one ([network](#network), step 3). A missing or non-string `StackStatus` fails with the same message as `deploy`'s row. No `Parameters` array fails with `agentspace: Unexpected answer from cloudformation describe-stacks: no Stacks[0].Parameters.`; an element not of that shape, a slot named twice, a slot's value not a zone of the region and a zone in two slots each count once, and any count above 0 fails with a message that gives the count and quotes no value |
 | `cloudformation describe-stacks`, as `retire`'s status read and each check of its wait (from v0.12-T06) | `Stacks[0].StackStatus` alone; a failure whose error text holds `does not exist`, without regard to case, is the stack gone, as for `deploy`'s existence check | Whether `retire` deletes the stack, waits, goes on to the laptop files or fails ([retire](#retire), steps 6 and 8). A missing or non-string `StackStatus` fails with the same message as the row above, and never reads the instance ID or `Parameters` |
 | `ec2 describe-instances` | `Reservations[0].Instances[0]`: `State.Name`, `LaunchTime` (ISO 8601, compared in UTC), `InstanceType`, `RootDeviceName`, and in `BlockDeviceMappings` the element whose `DeviceName` equals `RootDeviceName`, its `Ebs.VolumeId` | The state, the 20-minute rule, `status`'s type, the root volume's ID, and `status -All`'s stop time |
 | `ec2 describe-instances`, as `guard`'s | Every element of `Reservations[].Instances[]`: `InstanceId`; and for the element whose `InstanceId` is a host's ID, `State.Name`, and for every `running` one, explained or not, `LaunchTime` (ISO 8601, compared in UTC) | Which hosts run, each running host's horizon sent (P12), and an unexplained host's since and stop time ([guard](#guard)) |
@@ -9831,6 +10131,8 @@ prints; `[0]` is the first element of an array. Every other member is ignored, a
 | `ssm send-command` | `Command.CommandId` | The poll |
 | `ssm get-parameter`, as `deploy`'s read of a platform's image (from v0.12) | `Parameter.Value`, a string of the form `^ami-[0-9a-f]{8}([0-9a-f]{9})?\z` | The `ImageId` of a stack `deploy` creates, on every platform (from v1.0-T00, pin L2; [deploy](#deploy), step 3). A missing or non-string value, or one not of that form, fails with `agentspace: Unexpected answer from ssm get-parameter: no Parameter.Value.` (architect, 2026-11-26, for v0.12-T01, pin P59), which holds no part of the answer, the image ID included |
 | `ssm get-command-invocation` | `Status`, and once it is not `Pending`, `InProgress` or `Delayed`, `StandardOutputContent`, trimmed | The patch check's answer ([What up waits for](#what-up-waits-for)) |
+| `ec2 describe-availability-zones`, as `network`'s (from v1.11) | `AvailabilityZones[].ZoneName`, every element's, each a zone of the region given: its name and one lowercase letter | The zones the network's subnets go in, in the order of their names ([network](#network), step 2). No `AvailabilityZones` array, an element with no string `ZoneName`, a name not of the region and a name given twice each fail with `agentspace: Unexpected answer from ec2 describe-availability-zones: <what>.` |
+| `cloudformation describe-stacks`, as `network`'s read of `agentspace-network` (from v1.11) | `Stacks[0].Outputs`: the `OutputValue` of the elements whose `OutputKey` is `VpcId`, and for each slot `N` deployed with a zone, `ZoneN` and `SubnetN` | The network's record: its VPC and each zone's subnet, a zone the region no longer offers included ([network](#network), step 5). Each of the `1 + 2n` outputs that is missing or not of its form (a VPC ID's, the zone passed as `ZoneN`, a subnet ID's) counts once, and any count above 0 fails with a message that gives the count and quotes no value |
 
 (The three `ssm` rows were split off below the rulings by an edit on 2026-11-19 and put back by
 the architect the same afternoon, found in E0.06-T01-S03's review.) **A member's path in a message

@@ -3,7 +3,9 @@
 //! The lease state file: its model, schema checks and bytes, and its place on the disk: the
 //! folders (docs/state.md, The home folder), the lease state lock and the atomic replace; and live
 //! leases, a project's last lease end and its horizon (docs/state.md, Live leases and the lease
-//! horizon; D56, D63). RFC 2119 keywords in this crate's comments, and the capitals are
+//! horizon; D56, D63). From v1.11 also the regions file, `regions.json`: the current region and
+//! each region's network, its one reader and its one writer (docs/state.md, The regions file;
+//! D183 R3, D184 L4). RFC 2119 keywords in this crate's comments, and the capitals are
 //! load-bearing.
 //!
 //! A library crate: it never writes to stdout or stderr. The Windows half is behind `cfg(windows)`;
@@ -18,6 +20,7 @@ mod github;
 mod github_windows;
 mod live;
 mod paths;
+mod regions;
 mod schemas;
 mod store;
 mod sys;
@@ -35,6 +38,10 @@ pub use github::{
 };
 pub use live::{is_live, last_lease_end, lease_end, lease_horizon, live_count};
 pub use paths::{Paths, resolve_paths};
+pub use regions::{
+    DEFAULT_CURRENT, Network, Regions, RegionsFailure, Subnet, is_region, is_subnet_id, is_vpc_id,
+    is_zone_of, read_regions, regions_path, write_regions,
+};
 pub use store::{LockGuard, StoreError, lock, read, write};
 pub use time::{format_time, now, parse_time};
 
@@ -665,9 +672,10 @@ pub fn validate_output(kind: OutputKind, doc: &Value) -> bool {
     schemas::validate(name, doc) == Some(true)
 }
 
-/// Validates a document against one of the sixteen embedded schemas, named by its file name
+/// Validates a document against one of the seventeen embedded schemas, named by its file name
 /// without `.schema.json`, such as `lease-create.input`, `plan.input` or `leases.state`: contract
-/// v3's ten (lease-api.md, Schemas), `lease-touch.input` from v1.05, and six state schemas. `None` for a name that is not one of
+/// v3's ten (lease-api.md, Schemas), `lease-touch.input` from v1.05, and seven state schemas,
+/// `regions.state` from v1.11. `None` for a name that is not one of
 /// them, v0's kept schemas under `schemas/v0/` included, which are not embedded.
 pub fn validate_schema(name: &str, doc: &Value) -> Option<bool> {
     schemas::validate(name, doc)

@@ -7,8 +7,8 @@
 //! - [`parse`] reads a command line into [`Parsed`]: help ([`HelpLevel`]), a [`Request`] to run,
 //!   or the whole `agentspace: ` line of a usage error or an `-Alias` refusal.
 //! - [`help`] gives the help text of a [`HelpLevel`], byte for byte as operator.md gives it.
-//! - [`Command`] names the twelve commands, `retire` from v0.12-T06 (D104) and `github-token` last
-//!   from v1.10 (D181 G4);
+//! - [`Command`] names the fourteen commands, `retire` from v0.12-T06 (D104), `github-token` from
+//!   v1.10 (D181 G4), and `region` and `network` last from v1.11 (D183 R4);
 //!   [`Command::name`] is operator.md's spelling.
 //! - [`Printer`] implements the pinned [`Say`] for a person's command and for caller mode, to any
 //!   writer, and prints a [`Failure`] with [`Printer::failure`].
@@ -51,6 +51,7 @@ mod guard;
 mod help_text;
 mod provision_gate;
 mod reach;
+mod regions;
 mod retire;
 mod say;
 mod status;
@@ -459,6 +460,12 @@ mod tests {
             } else if c == Command::GithubToken {
                 // It takes `-Project` alone, and with `-Remove` reads no stdin (D181 G4).
                 vec![c.name(), "-Project", "agentspace", "-Remove"]
+            } else if c == Command::Region {
+                // It takes no host, and `-Set` alone (D183 R4).
+                vec![c.name()]
+            } else if c == Command::Network {
+                // It takes no host, and needs `-Region` (D183 R4).
+                vec![c.name(), "-Region", "us-east-1"]
             } else {
                 // Every other command needs `-Host` too (D128).
                 vec![c.name(), "-Host", "agentspace"]
