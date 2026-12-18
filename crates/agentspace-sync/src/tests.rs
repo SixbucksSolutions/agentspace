@@ -2519,6 +2519,7 @@ mod host_deploy_and_provision {
         /// deploy is called, so a deploy that fails leaves it there, and the next existence check,
         /// and its `ROLLBACK_COMPLETE` message, name us-east-1. (ruling D; D183 R1, R2, R7)
         #[test]
+        #[ignore = "needs the hosts schema's region member, S01's (#0493): see the_region_tests_wait_on_s01s_hosts_schema"]
         fn a_creation_in_another_region_names_it_in_every_call_and_records_it_first() {
             let w = with_ca(World::new("region-create").with_deploy_files());
             w.seed_registry(None, &[(PROJECT, HostState::Creating)]);
@@ -2686,6 +2687,7 @@ mod host_deploy_and_provision {
         /// Z4 with a network listed: an update names the record's region in every call, passes no
         /// `SubnetId` and no `VpcId`, makes no zone read, and leaves the record's region as it is.
         #[test]
+        #[ignore = "needs the hosts schema's region member, S01's (#0493): see the_region_tests_wait_on_s01s_hosts_schema"]
         fn an_update_names_the_records_region_and_passes_no_subnet() {
             for (record_region, current) in [(None, "us-east-1"), (Some("us-east-1"), "us-east-2")]
             {
@@ -2716,6 +2718,25 @@ mod host_deploy_and_provision {
                 );
                 assert_eq!(record(&w, PROJECT).region.as_deref(), record_region);
             }
+        }
+
+        /// The two tests above that write a region other than us-east-2 into a record are ignored
+        /// until the hosts schema takes the record's `region` member, which S01 (#0493) adds: the
+        /// pinned item of D184 L4 gave `Host::region` and its writer, and left the schema's member
+        /// to that story, so the registry's writer refuses such a record here. **This test fails
+        /// once the schema takes it**: then remove both `#[ignore]`s and this test.
+        #[test]
+        fn the_region_tests_wait_on_s01s_hosts_schema() {
+            let w = World::new("region-schema");
+            let mut hosts = swimcoach_hosts();
+            hosts.hosts[0].region = Some("us-east-1".to_string());
+            let held = agentspace_hosts::lock(&home(&w)).unwrap();
+            // The same records with no region are written: the refusal is the region's alone.
+            agentspace_hosts::write(&home(&w), &swimcoach_hosts(), &held).unwrap();
+            assert!(
+                agentspace_hosts::write(&home(&w), &hosts, &held).is_err(),
+                "The hosts schema takes a record's region now: remove the #[ignore] of the two region tests above, and this test"
+            );
         }
 
         fn no_env(_: &str) -> Option<std::ffi::OsString> {
