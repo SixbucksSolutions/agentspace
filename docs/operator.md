@@ -3097,14 +3097,18 @@ was in one zone, and that zone's outage stopped them all.
     with none, so a stack is looked for where its host was made, and the `ROLLBACK_COMPLETE`
     message's `--region` names that region too. A `REVIEW_IN_PROGRESS` stack found there, which
     holds no resources, reads as a stack to create, and when the current region differs from the
-    record's, the creation goes to the current region and that stack is left where it is; nothing
-    deletes it.
+    record's, the creation goes to the current region and that stack stays behind, empty, until a
+    person deletes it by hand.
   - **A file that cannot be read fails `deploy` with `agentspace: Cannot read <path>.`, and one
     that is not valid with `agentspace: <path> is not valid.`**, `<path>` its full path
     ([Messages](#messages)).
   - **A current region other than us-east-2 with no network listed MUST be refused**, exit 1,
     with exactly `agentspace: Region '<region>' has no network; run 'agentspace-operator network -Region <region>' first.`
-    us-east-2 with no network listed takes `stack-parameters.json`'s pair instead (Z3).
+    us-east-2 with no network listed takes `stack-parameters.json`'s pair instead (Z3). In a
+    provisioning run the refusal ends the run `deploy failed`, and the host's leases stay `pending`:
+    each later run fails the same way, after the existence check's one read and no other AWS call,
+    so a pending lease waits until `network -Region <region>` is run or the current region is set
+    back.
   - **Each of these failures comes before step 1, the CA check, the image read, any call that
     changes anything and any write of the record.**
   - **The zone reads, the image's `ssm get-parameter`, `cloudformation deploy` and step 5's
