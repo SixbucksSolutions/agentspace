@@ -173,9 +173,10 @@ the list:
 ## Open rows
 
 - **v1.10's GitHub half:** agentspace's token is stored and pushed, and L5's step 4 passed on agentspace's host
-  (2026-12-18, 10:00am Eastern; [runs/v1.10-t01.md](runs/v1.10-t01.md)), so `gh` and `git` here use it. G8's
-  logout of the host's hand `gh` sign-in waits on Terry's word to the keeper, and each other project's token on
-  his making it.
+  (2026-12-18, 10:00am Eastern; [runs/v1.10-t01.md](runs/v1.10-t01.md)), and G8's logout of the host's hand `gh`
+  sign-in followed on Terry's word, so `gh` and `git` here use the project's token alone: it can push to
+  `agentspace` and reads no private repository of the organization. Each other project's token waits on his
+  making it.
 - **The Windows runner of v1.10-T01** is idle; its session is the keeper's to archive on Terry's word, and its
   logs under `as-runs\v110t01-winrun` on the laptop MAY now be deleted.
 - **`/home/ubuntu/runs`** holds finished turns' output, v1.10's included, which MAY be deleted on Terry's word. It

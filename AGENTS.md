@@ -348,7 +348,8 @@ lease API: projects ask for compute and get a way to SSH in, without knowing wha
 - **v1.10 is in Completed** (Terry, "Reviewed & approved" on the board, 9:53pm Eastern, 2026-12-17): #0335 and its
   five stories. **It is installed** (2026-12-18, on his word: "Throwaway check, then install"): the live check on a
   throwaway `linux/amd64` host passed, the laptop's programs at 9:52am Eastern and agentspace's host's sync at
-  9:53am, Instance Connect purged there; agentspace's token was stored and its GitHub step passed on the host at 10:00am; G8's logout waits on his word (D182). **v1.11
+  9:53am, Instance Connect purged there; agentspace's token was stored, its GitHub step passed on the host at 10:00am, and G8's logout of the host's
+  hand `gh` sign-in followed on his word, so `gh` and `git` there use the project's token alone (D182). **v1.11
   (#0336) is in In Progress on his word** ("Looks like it's time to move v1.11 into in progress", 9:07am Eastern,
   2026-12-18), which is not the word to lay it out: it MUST NOT be laid out until Terry says so. Its `v1.11` milestone is added with its stories at layout. **The architect who lays
   out v1.11 reads [docs/handoff-v1.11.md](docs/handoff-v1.11.md) first**; it stands alone.
