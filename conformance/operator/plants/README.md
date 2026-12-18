@@ -1,14 +1,15 @@
-# The plants of E1.0-T04-S01, E1.08-T01-S01, E1.08-T02-S01, E1.08-T02-S02, E1.08-T02-S04 and E1.10-T01-S04
+# The plants of E1.0-T04-S01, E1.08-T01-S01, E1.08-T02-S01, E1.08-T02-S02, E1.08-T02-S04, E1.10-T01-S04 and E1.11-T01-S03
 
 RFC 2119 keywords; the capitals are load-bearing.
 
-**Six stories' plants are here.** E1.08-T01-S01's, `sl1` to `sl11`, have their own section,
+**Seven stories' plants are here.** E1.08-T01-S01's, `sl1` to `sl11`, have their own section,
 [The v1.08 start gate plants](#the-v108-start-gate-plants), and so have E1.08-T02-S01's, `st1` to
 `st16`, [The v1.08 start log plants](#the-v108-start-log-plants), E1.08-T02-S04's, `ul1` to
 `ul13`, [The v1.08 stop line plants](#the-v108-stop-line-plants), E1.08-T02-S02's, `ri1` to
 `ri18`, [The v1.08 ready instance plants](#the-v108-ready-instance-plants), and E1.10-T01-S04's,
-`gt1` to `gt12`, [The v1.10 GitHub token plants](#the-v110-github-token-plants). Everything else on
-this page is E1.0-T04-S01's, and its rules for a tag, a patch and a run bind all six.
+`gt1` to `gt12`, [The v1.10 GitHub token plants](#the-v110-github-token-plants), and E1.11-T01-S03's,
+`zn1` to `zn10`, [The v1.11 zone plants](#the-v111-zone-plants). Everything else on
+this page is E1.0-T04-S01's, and its rules for a tag, a patch and a run bind all seven.
 
 These are the plants of #0306 (E1.0-T04-S01; D128, "the box ends") that #0308 (E1.0-T05-S01) kept: R1,
 R1b, R3, R6 and R7 for the rules that make swimcoach an ordinary project, and S1 to S9 for
@@ -365,6 +366,57 @@ catch it are in [conformance.md](../../../docs/conformance.md), "v1.10-T01-S04's
 A test named with no crate is in `crates/agentspace-operator/tests/github_token.rs` when its plant's file is
 the operator's, and in `crates/agentspace-state/tests/github_token.rs` when it is the state crate's; a unit
 test is in the planted file's own `tests` module.
+
+## The v1.11 zone plants
+
+These are the plants of `conformance/operator/test-unmet-host-deploy-zone.ps1` and of the crates' tests of a
+creation's zone (E1.11-T01-S03, #0495; D183 R1, R2, R7 and Z1 to Z4, D184 L3 and L4): the zone a new stack
+is made in, and the region it is made in and recorded under. Their tags, `zn1-fewest-most` to
+`zn10-offerings-empty`, the results each one MUST fail and the Rust tests that fail under it are in
+[conformance.md](../../../docs/conformance.md), "v1.11-T01-S03's cases and plants".
+
+- **Each is one fault in one file under `crates/`**, made by one edit, so its patch is applied with a plain
+  `git apply`. `zn1` to `zn6` and `zn10` are in `agentspace-sync/src/zone.rs`, and `zn7` to `zn9` in
+  `agentspace-sync/src/deploy.rs`. The program under test is `agentspace-operator`, built from the planted
+  tree.
+- **A result of the file carries every plant it MUST fail under, in one tag**, `(plants zn1-fewest-most,
+  zn2-tie-last)`, since `scripts\plant-verdict.ps1` reads the first tag of a line alone. A case no plant
+  reaches says `(no plant: <why>)`, and these are the cases that have none: a zone with no subnet in the
+  network (the candidates are made from the network's own subnets, so no one edit puts such a zone among
+  them), the creation in us-east-2 that has a network, the updates, with a region of the record or none (no edit of the story's makes an
+  update pass a parameter or read a zone), the per-element and failed-read answers of the two zone reads
+  and the three forms of an unreadable `regions.json` (no one edit of the story makes either read as good).
+- **A planted run of the file MUST show no untagged `FAIL`**, so these plants have no collateral list.
+- **The file was run against a Linux build of the operator on `linux/arm64`, which the harness skips**, in
+  a driver kept outside the repository: it makes the throwaway home, runs the built operator with
+  `USERPROFILE` and `HOME` in it, no `AWS_*` variable and `AGENTSPACE_AWS_CMD` set to a stand-in `aws` that
+  names its interpreter by full path, answers from the case's scenario and logs each call, and
+  `AGENTSPACE_SSH_CMD` and `AGENTSPACE_SCP_CMD` set to stand-ins that fail the case if they are run. It
+  proves before the first case that the stand-in is what the operator runs. **Two scratch edits are needed
+  there and are not part of any plant**: the hosts schema's `region` member, which story S01 (#0493) adds,
+  and a Linux build's CA check, which fails closed (`agentspace-ca`'s `Unsupported` platform) before the
+  image read, so every creation fails there without a stand-in for it. Without the second a Linux run of
+  the file passes 23 of its 41 results, the cases that make a stack failing at the CA check.
+- **The Rust tests that MUST fail are listed by plant**, and a test not named for a plant's row MUST pass
+  under it. Each plant was applied to a `git archive` extraction of the story's head with S01's schema
+  member, built with a target folder of its own and run (`cargo test -p agentspace-sync
+  -p agentspace-driver-ec2 --no-fail-fast -- --include-ignored`), and compiled for
+  `x86_64-pc-windows-msvc` (`cargo check -p agentspace-operator --target x86_64-pc-windows-msvc`). **A
+  tree without S01's schema member fails `the_region_tests_wait_on_s01s_hosts_schema` besides,** which is
+  the story's own test of that wait, and it is not counted below.
+
+| Plant | File | The fault |
+|---|---|---|
+| zn1-fewest-most | `agentspace-sync/src/zone.rs` | `pick` takes the zone with the most hosts: `n < least` becomes `n > least` |
+| zn2-tie-last | `agentspace-sync/src/zone.rs` | `pick` takes the last zone of a tie: `n < least` becomes `n <= least` |
+| zn3-no-ladder | `agentspace-sync/src/zone.rs` | `candidates` asks only that a zone offer the size asked, not the whole ladder |
+| zn4-no-fallback | `agentspace-sync/src/zone.rs` | `candidates` has no fallback to the zones offering the size asked |
+| zn5-count-no-zone | `agentspace-sync/src/zone.rs` | `creation_placement` reads the hosts when there is no candidate, before the no-zone refusal |
+| zn6-no-net-reads | `agentspace-sync/src/zone.rs` | `creation_placement` makes both reads with no network listed, in place of taking `stack-parameters.json`'s pair |
+| zn7-no-refusal | `agentspace-sync/src/deploy.rs` | `creation_regions` never refuses a current region with no network |
+| zn8-no-record-region | `agentspace-sync/src/deploy.rs` | A creation writes no `region` to the record |
+| zn9-create-default | `agentspace-sync/src/deploy.rs` | A creation's calls name us-east-2, the default, not the current region |
+| zn10-offerings-empty | `agentspace-sync/src/zone.rs` | `read_offerings` takes an answer with no `InstanceTypeOfferings` list as an empty one |
 
 ## Retired by #0308
 

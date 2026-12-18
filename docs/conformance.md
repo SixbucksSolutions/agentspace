@@ -5598,6 +5598,77 @@ three refusals `version-a-string-*`, `upper-case-member-*` and `member-twice-*` 
 ee97ab6, ran against the story's own script only. **It ran against the story's own
 `set-v111-us-east-2-zones.ps1` at 37d2572 on `linux/arm64` and passed all 30.**
 
+### v1.11-T01-S03's cases and plants
+
+**RFC 2119 keywords again.** E1.11-T01-S03 (#0495; D183 R1, R2, R7 and Z1 to Z4, D184 L3 and L4) makes a
+creating `deploy` choose its zone and its region: a new stack goes in the zone with the fewest agentspace hosts
+that offers the platform's whole size ladder, in the current region, and its record names that region. Its
+cases are below, with the plants `zn1` to `zn10`, whose patches are
+`conformance/operator/plants/patches/zn1.patch` to `zn10.patch`
+([their README](../conformance/operator/plants/README.md#the-v111-zone-plants)). **A build older than this story's fails the
+cases that make a stack in a zone**, which read nothing of `regions.json`; **a v1.11 build MUST pass every
+result line.**
+
+| File | Cases it holds | Spec section | Card |
+|---|---|---|---|
+| `conformance/operator/test-unmet-host-deploy-zone.ps1`, new | Cases 1 to 15 below, 41 results, each naming its plants; it runs on Windows alone, in the harness's throwaway home, with a `regions.json` the file writes | [operator.md, deploy](operator.md#deploy) | #0495 |
+
+| Case | What it shows |
+|---|---|
+| 1 | With three zones that offer the whole ladder and six hosts in us-east-2a, the new stack takes us-east-2b's subnet and the network's VPC, after the existence check, one offerings read and one hosts read, the image read, `cloudformation deploy` and step 5's read, in that order |
+| 2 | A tie goes to the first zone by name, whatever order the network and the answers list the zones in: one host in each of three zones, the tie of two zones with one host each against a third with two, and no host in the region at all |
+| 3a, 3b | A zone that lacks one type of the ladder is passed over for a zone with a host, however empty it is; a zone with the whole ladder and no subnet in the network is never chosen |
+| 4 | With no zone offering the whole ladder, the candidates are the zones that offer the size asked, and the fewest hosts wins among them |
+| 5a, 5b | With no zone offering the size asked, nothing is made and the message is the spec's, with the existence check and the offerings read the only calls, and `hosts.json` as it was: once with every zone offering the ladder but not the type, once with an offerings answer of no zones |
+| 6a, 6b | With no `regions.json`, or one that names us-east-2 and lists no network, the stack takes `stack-parameters.json`'s `SubnetId` and `VpcId`, and neither the offerings nor the hosts are read |
+| 7a, 7b | A current region other than us-east-2 with no network listed is refused with the spec's line after the existence check and no other call, with `hosts.json` as it was |
+| 8a to 8d | The record of a creation: us-east-1 current, with a network listed, has `region` us-east-1 before `cloudformation deploy` is called, after a creation that fails at step 5 and after a deploy that fails; us-east-2 current has no `region`, with a network and with no `regions.json` |
+| 9a, 9b | A stack that exists is updated with no `--parameter-overrides`, and with `InstanceType=<type>` alone under `-InstanceType`: no `SubnetId`, no `VpcId`, no zone read |
+| 10 | Each malformed or failed answer of the two new reads: no member, a member that is not a list, an element with no `InstanceType` or `Location` (or `Instances`, `Placement` or `AvailabilityZone` for the hosts), a failed read and an expired sign-in, each with its own line exactly as `zone.rs` words it, and no call after it |
+| 11a, 11b | With us-east-1 current and a network listed, the offerings read, the hosts read, the image read, `cloudformation deploy` and step 5's read each carry `--region us-east-1` once, the existence check carries the record's us-east-2, and the progress line names us-east-1; with us-east-2 current and both networks listed every call carries us-east-2 |
+| 12 | A `linux/amd64` host's offerings read names that platform's five types, and its image and type are passed last |
+| 13 | A size asked that is not in the ladder is the sixth type of the offerings read |
+| 14 | A stack that exists, whose record names us-east-1, is updated with every call naming us-east-1, though the current region is another and `regions.json` is not valid, and the record keeps its region |
+| 15a to 15c | A `regions.json` that is not JSON, one that is JSON of another form with no `networks`, and one that is a folder each fail a creation with exit 1 and the spec's line (`is not valid` or `Cannot read`), after the existence check and no other call |
+
+**Every ID in the file is made up and holds the file's test markers**, and no result quotes an answer, a
+path or an ID: **a reason names what differs and counts**. The file starts no ssh and no scp: each case ends
+at step 5 or before it.
+
+**The plants.** Each is one edit of one file under `crates/`, written against the story's head. **A result is
+tagged, in one `(plants ...)` tag, with every plant that makes it fail, and with no other**, so a planted run of
+the file MUST show an untagged `FAIL` count of 0. A result no plant can reach says `(no plant: <why>)`: case 3b,
+case 8's us-east-2 results, cases 9, 10 but for its two offerings results, 14 and 15, which no one edit of
+the story reaches. The story's Rust tests carry no plant's id, so the fourth column is empty and the fifth lists
+every Rust test that fails.
+
+| Plant | The edit | Results tagged with it, which MUST fail | Rust tests named for it, which MUST fail | Other Rust tests that fail under it |
+|---|---|---|---|---|
+| `zn1-fewest-most` | `zone.rs`'s `pick` takes the most hosts: `n < least` is `n > least` | 8: cases 1, 2 (the tie among the fewest), 3a, 4, 11a, 11b, 12, 13 | None | `a_creation_in_another_region_names_it_in_every_call_and_records_it_first`, `a_creation_in_us_east_2_with_a_network_chooses_a_zone_and_writes_no_region`, `a_tie_goes_to_the_first_zone_in_name_order_whatever_the_networks_order`, `a_zone_lacking_one_ladder_type_is_passed_over_however_empty`, `six_hosts_in_2a_and_none_elsewhere_places_a_new_host_in_2b`, `with_a_network_the_chosen_zones_subnet_and_the_networks_vpc_are_used`, `with_no_full_ladder_zone_the_zones_offering_the_size_asked_are_the_candidates` |
+| `zn2-tie-last` | `zone.rs`'s `pick` takes the last of a tie: `n < least` is `n <= least` | 8: cases 1, 2 (three results), 11a, 11b, 12, 13 | None | `a_creation_in_us_east_2_with_a_network_chooses_a_zone_and_writes_no_region`, `a_tie_goes_to_the_first_zone_in_name_order_whatever_the_networks_order`, `a_zone_with_no_subnet_is_never_chosen`, `six_hosts_in_2a_and_none_elsewhere_places_a_new_host_in_2b`, `with_a_network_the_chosen_zones_subnet_and_the_networks_vpc_are_used` |
+| `zn3-no-ladder` | `zone.rs`'s `candidates` asks only for the size asked, not the whole ladder | 1: case 3a | None | `a_zone_lacking_one_ladder_type_is_passed_over_however_empty`, `windows_ladder_is_judged_without_xs` |
+| `zn4-no-fallback` | `zone.rs`'s `candidates` has no fall-back to the zones that offer the size asked | 1: case 4 | None | `with_no_full_ladder_zone_the_zones_offering_the_size_asked_are_the_candidates`, `windows_ladder_is_judged_without_xs` |
+| `zn5-count-no-zone` | `zone.rs`'s `creation_placement` has no refusal before the hosts read, so a count is read with no candidate | 2: cases 5a, 5b | None | `a_run_whose_type_no_zone_offers_refuses_its_leases_and_makes_no_stack`, `with_no_candidate_no_count_is_made_and_the_answer_is_no_zone` |
+| `zn6-no-net-reads` | `zone.rs`'s `creation_placement` reads for a network that is not listed, in place of taking the file's pair | 3: cases 6a, 6b, 8d | None | Eight: `a_creation_with_no_network_takes_the_files_pair_and_makes_no_zone_read`, `a_missing_stack_is_created_with_the_creation_parameters_alone`, `a_new_stack_needs_subnet_and_vpc_before_any_change`, `a_new_stack_on_another_platform_gets_its_image_parameters_and_type`, `an_image_that_cannot_be_read_fails_before_any_change`, `instance_type_comes_last_on_a_create_and_alone_on_an_update`, `deploys_file_failures_come_after_the_existence_check_alone`, `with_no_network_the_files_pair_is_used_and_neither_read_is_made` |
+| `zn7-no-refusal` | `deploy.rs`'s `creation_regions` never refuses a current region that has no network | 2: cases 7a, 7b | None | `a_current_region_with_no_network_is_refused_before_anything_changes` |
+| `zn8-no-record-region` | `deploy.rs`'s creation writes no `region` to the record | 2: cases 8a, 8b | None | `a_creation_in_another_region_names_it_in_every_call_and_records_it_first` |
+| `zn9-create-default` | `deploy.rs`'s creation names us-east-2, the default, in its calls and record, not the current region | 3: cases 8a, 8b, 11a | None | `a_creation_in_another_region_names_it_in_every_call_and_records_it_first`, `a_run_whose_type_no_zone_offers_refuses_its_leases_and_makes_no_stack` |
+| `zn10-offerings-empty` | `zone.rs`'s `read_offerings` takes an answer with no list as an empty one | 2: cases 10's answer with no member and answer whose member is not a list | None | `a_malformed_offerings_answer_names_its_member_and_nothing_of_the_answer` |
+
+**What was run, and what was not.** The Windows lane runs only on Windows, and this file has not run there: its
+runs, plants included, are the turn's Windows runner's. On the EC2 host a driver that is not committed ran the
+whole file against a Linux build of the story's head with a stand-in `aws` that names its interpreter by full
+path and tripwires for ssh and scp, after one call that proved the stand-in is what the operator runs. **Two
+scratch edits of that build are not the story's**: the hosts schema's `region` member, which story S01 (#0493)
+adds and this branch lacks, and the CA check, which fails closed on Linux before the image read. With both, the
+41 results pass, and each plant failed exactly the results tagged with it and none besides. Without the first,
+the four results that write or seed a record naming us-east-1, cases 8a, 8b, 11a and 14, fail on the schema
+alone; without the second, 17 of the 41 results fail at the CA check, and without both 23 pass. **Each plant was compiled natively and
+for `x86_64-pc-windows-msvc`, and its crates' tests were run**
+(`cargo test -p agentspace-sync -p agentspace-driver-ec2 --no-fail-fast -- --include-ignored`) on a tree with
+S01's schema member; the one failure that every tree shows, the story's own test that waits on S01's schema
+(`the_region_tests_wait_on_s01s_hosts_schema`), is not counted above.
+
 ## The gaps
 
 **A gap is a spec section that no sorted check covers.** The sorted checks leave these.
