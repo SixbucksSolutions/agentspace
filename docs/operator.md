@@ -3095,7 +3095,10 @@ was in one zone, and that zone's outage stopped them all.
     before step 1. **A stack it updates reads no `regions.json`**, and names the record's region
     in every call. The existence check itself names the record's region, us-east-2 for a record
     with none, so a stack is looked for where its host was made, and the `ROLLBACK_COMPLETE`
-    message's `--region` names that region too.
+    message's `--region` names that region too. A `REVIEW_IN_PROGRESS` stack found there, which
+    holds no resources, reads as a stack to create, and when the current region differs from the
+    record's, the creation goes to the current region and that stack is left where it is; nothing
+    deletes it.
   - **A file that cannot be read fails `deploy` with `agentspace: Cannot read <path>.`, and one
     that is not valid with `agentspace: <path> is not valid.`**, `<path>` its full path
     ([Messages](#messages)).
@@ -3142,14 +3145,25 @@ was in one zone, and that zone's outage stopped them all.
      first in the byte order of the zone's name**. A stack it creates is given that zone's subnet
      as `SubnetId` and the network's VPC as `VpcId`, in the places step 4 gives them.
 - **Each answer is read strictly**, as [What is read from each answer](#calls-by-command) says: an
-  offerings answer with no `InstanceTypeOfferings` array, or an element of it with no string
-  `InstanceType` or `Location`, fails with `agentspace: Unexpected answer from ec2
-  describe-instance-type-offerings: no <member>.`, and a count answer with no `Reservations`
-  array, a reservation with no `Instances` array, or an instance with no string
-  `Placement.AvailabilityZone`, with `agentspace: Unexpected answer from ec2 describe-instances: no
-  <member>.`, `<member>` the path as that table writes it. **Neither message holds any part of the
-  answer.** A failed call fails `deploy` under [AWS failures](#aws-failures), #0034's sign-in
-  message first. Each comes before any call that changes anything.
+  offerings answer fails with exactly one of these, by what it lacks:
+  - **No `InstanceTypeOfferings` array:**
+    `agentspace: Unexpected answer from ec2 describe-instance-type-offerings: no InstanceTypeOfferings.`
+  - **An element with no string `InstanceType`:**
+    `agentspace: Unexpected answer from ec2 describe-instance-type-offerings: no InstanceTypeOfferings[].InstanceType.`
+  - **An element with no string `Location`:**
+    `agentspace: Unexpected answer from ec2 describe-instance-type-offerings: no InstanceTypeOfferings[].Location.`
+
+  And a count answer with exactly one of these:
+  - **No `Reservations` array:**
+    `agentspace: Unexpected answer from ec2 describe-instances: no Reservations.`
+  - **A reservation with no `Instances` array:**
+    `agentspace: Unexpected answer from ec2 describe-instances: no Reservations[].Instances.`
+  - **An instance with no string `Placement.AvailabilityZone`:**
+    `agentspace: Unexpected answer from ec2 describe-instances: no Reservations[].Instances[].Placement.AvailabilityZone.`
+
+  **No such message holds any part of the answer.** A failed call fails `deploy` under [AWS
+  failures](#aws-failures), #0034's sign-in message first. Each comes before any call that changes
+  anything.
 - **No zone: no stack is made** (Z2). `deploy` makes no count, no image read and no `cloudformation
   deploy`, and changes no file.
   - **A person's `deploy` fails**, exit 1, with exactly
