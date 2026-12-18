@@ -6671,12 +6671,12 @@ through that reader, never the file itself.
   - **It prints wherever the warning it follows prints**: in a person's `up`, `up -Host` and `sync`,
     and in the ProxyCommand's caller mode. `-Quiet` suppresses it with that warning, since both go
     through the same warning call.
-  - **A failed push leaves the Bot token and `github.env` on the host as they were**, except where
-    the host's half fails between its two renames or at its hash, or a push that timed out had
-    already got that far ([What the host does](#what-the-host-does)): either file can then be the new
-    one. The laptop records nothing in every case, so the next connection pushes again. A
-    `github.env` an earlier push installed stays on the host until a push is confirmed, and gh and
-    git on the host use it meanwhile.
+  - **A failed push leaves the Bot token and `github.env` on the host as they were**, unless the
+    host's half got past its first rename ([What the host does](#what-the-host-does)): a failure
+    between its two renames or at its hash, a push that timed out after that, or an answer the
+    laptop does not confirm though the host's half finished. Either file can then be the new one.
+    The laptop records nothing in every case, so the next connection pushes again, and gh and git
+    on the host use whichever `github.env` is there meanwhile.
 
 ### The time zone
 

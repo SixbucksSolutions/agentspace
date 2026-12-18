@@ -1138,8 +1138,8 @@ fn the_line_is_asked_as_a_warning_right_after_the_one_it_follows() {
         let elsewhere = out.events[..n - 2]
             .iter()
             .filter(|e| match e {
-                Ev::Warning(t) | Ev::Detail(t) => t.contains("not installed"),
-                Ev::Progress { person, .. } => person.contains("not installed"),
+                Ev::Warning(t) | Ev::Detail(t) => t.contains("may not have reached"),
+                Ev::Progress { person, .. } => person.contains("may not have reached"),
             })
             .count();
         assert_eq!(elsewhere, 0, "{name}: the line asked elsewhere");
