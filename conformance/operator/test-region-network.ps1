@@ -171,6 +171,15 @@
 #       Fails R3a, R3b, R5a, R6, R8b, R12a, R12c, R15, R15d, R16, R18, R19, R20, R21.
 #   error-not-last: a line follows the `agentspace: ` line on stderr.
 #       Fails R4a, R4b, R7a, R7b, R8a, R9, R10a, R10b, R12b, R13, R14a, R14b, R15b, R15c, R22.
+# 3. The shared-log fault (the Windows runner, PR #309 at 51e74d7: the file stopped at R5a, "Conversion from JSON
+#    failed ... line 394"). New-OperatorStandIn's `.cmd` appends a plain line (`ec2 describe-...`) to
+#    `aws-calls.log` ahead of its body, and the file's own stand-in appended JSON arrays to the same name, which
+#    the call reader then parsed line by line. The scratch driver's stand-in wrapper had no such line, so rounds
+#    1 to 4 never saw it. The wrapper was made faithful (a shell line appending `"$1 $2"` to
+#    `<Name>-calls.log` beside it), and the file at 51e74d7, unchanged, then failed the same way on EC2: R1 to R4b
+#    passed and R5a stopped with the same JSON conversion error at line 394. With the stand-in's log renamed, all
+#    35 results pass again against the Rust operator at 51e74d7. The call count of every "no AWS call" case reads
+#    the larger of the two logs, so a call the wrapper saw counts even if the stand-in's did not.
 # Not shown that way, and why: the Windows `.cmd` wrapper of the stand-in and the quoting of an argument that
 # holds `=` or `,` through cmd.exe (the scratch driver's wrapper is a shell file), the harness's own functions
 # (the driver stands in for them), and R7a's refusal writing: a refusal that rewrites the same bytes cannot be
@@ -188,7 +197,9 @@ $deadlineSeconds = 120
 $rollbackLine = "agentspace: Stack 'agentspace-network' is ROLLBACK_COMPLETE, which no update can start from. Look at its events, delete it with 'aws cloudformation delete-stack --region us-east-1 --stack-name agentspace-network', then run 'agentspace-operator network -Region us-east-1' again."
 $signIn = "agentspace: AWS sign-in has expired. Run 'aws login --remote' and open its link in a fresh Incognito window, then retry."
 
-# The stand-in `aws`: one pwsh script, started by the .cmd of New-OperatorStandIn. It logs each call as one line
+# The stand-in `aws`: one pwsh script, started by the .cmd of New-OperatorStandIn. That .cmd, as every stand-in's
+# does (helpers.ps1), first appends one plain line, its first two arguments, to `aws-calls.log` beside it; this script
+# MUST NOT share that file, so it logs each call to its own `aws-standin-calls.log` as one line
 # holding the JSON array of its arguments, answers from ans\<service>-<operation>.out, .err and .code, and, for
 # `cloudformation deploy`, logs the template file's path and whether the file existed at that moment. It answers
 # the nth call of a key from its own files, and a call MAY rewrite a file meanwhile (below). It never reads
@@ -197,7 +208,7 @@ $awsStandInScript = @'
 $ErrorActionPreference = 'Stop'
 $dir = $PSScriptRoot
 $argv = [string[]]$args
-[IO.File]::AppendAllText((Join-Path $dir 'aws-calls.log'), ((ConvertTo-Json -InputObject $argv -Compress) + "`n"))
+[IO.File]::AppendAllText((Join-Path $dir 'aws-standin-calls.log'), ((ConvertTo-Json -InputObject $argv -Compress) + "`n"))
 $k = [string]$argv[0] + '-' + [string]$argv[1]
 if ($k -ceq 'cloudformation-deploy') {
   $i = [Array]::IndexOf($argv, '--template-file')
@@ -500,14 +511,15 @@ try {
     $trip = Get-OperatorTripwireEnvironment -ConformanceHome $h
     $env0 = @{ AGENTSPACE_AWS_CMD = $aws; AGENTSPACE_SSH_CMD = $trip['AGENTSPACE_SSH_CMD']; AGENTSPACE_SCP_CMD = $trip['AGENTSPACE_SCP_CMD'] }
     $ansDir = Join-Path $standins 'ans'
-    $callsLog = Join-Path $standins 'aws-calls.log'
+    $callsLog = Join-Path $standins 'aws-standin-calls.log'
+    $wrapperLog = Join-Path $standins 'aws-calls.log'
     $templatesLog = Join-Path $standins 'aws-templates.log'
     $stateDir = Join-Path $h.UserProfile '.agentspace'
     New-Item -ItemType Directory -Force -Path (Assert-ConformancePath -ConformanceHome $h -Path $stateDir) | Out-Null
     $regionsFile = Join-Path $stateDir 'regions.json'
 
     function Reset-Rn {
-      foreach ($f in @($callsLog, $templatesLog)) {
+      foreach ($f in @($callsLog, $wrapperLog, $templatesLog)) {
         if (Test-Path -LiteralPath $f) { Remove-Item -LiteralPath (Assert-ConformancePath -ConformanceHome $h -Path $f) -Force }
       }
       if (Test-Path -LiteralPath $ansDir) { Remove-Item -LiteralPath (Assert-ConformancePath -ConformanceHome $h -Path $ansDir) -Recurse -Force }
@@ -583,7 +595,13 @@ try {
     }
     # The calls made, by key `<service>-<operation>`.
     function Get-RnCalls { return , (Get-RnCallList $callsLog) }
-    function Get-RnCallCount { return @((Get-RnCallList $callsLog)).Count }
+    # The calls made, by the larger of the two logs: the stand-in's own and the .cmd wrapper's plain lines, so a call
+    # either one saw counts, and none is seen only when both logs are empty or absent.
+    function Get-RnCallCount {
+      $wrapped = 0
+      if (Test-Path -LiteralPath $wrapperLog -PathType Leaf) { $wrapped = @(Get-Content -LiteralPath $wrapperLog | Where-Object { $_.Trim() -ne '' }).Count }
+      return [Math]::Max(@((Get-RnCallList $callsLog)).Count, $wrapped)
+    }
 
     $seedTwo = Get-RnText 'us-east-2' @($east2Net)
 

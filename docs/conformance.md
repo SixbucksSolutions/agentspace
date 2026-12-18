@@ -5508,6 +5508,13 @@ the plant's id at the start of its name, and the table lists the tests that fail
 cases are below. **A build older than this story's fails every result of `test-region-network.ps1`**, since it
 has no `region` command; **a v1.11 build MUST pass every result line.**
 
+**The file's stand-in `aws` MUST keep a call log of its own name** (found by the Windows runner at 51e74d7, PR
+#309): `New-OperatorStandIn`'s `.cmd` appends a plain line to `aws-calls.log` ahead of its body, and the first
+version of the file's stand-in appended JSON arrays to that same name, so the case's reader failed to parse the
+first plain line at R5a ("Conversion from JSON failed"). The stand-in now writes `aws-standin-calls.log`, the case
+reads that one, and a "no AWS call" check counts a call seen in either log. Shown on EC2 with a stand-in wrapper that
+appends the same plain line: the unchanged file failed at R5a as the runner saw, and the fixed file passed all 35.
+
 | File | Cases it holds | Spec section | Card |
 |---|---|---|---|
 | `conformance/operator/test-region-network.ps1`, new | R1 to R22 below (R17, the last result, is the check of every run's output), each with a stand-in `aws` that answers each call from files and records the calls it got; it runs on Windows alone, in the harness's throwaway home | [operator.md, region](operator.md#region) and [network](operator.md#network) | #0494 |
