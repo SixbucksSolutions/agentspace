@@ -431,7 +431,7 @@ fn the_warning_texts_are_the_pinned_ones() {
 fn the_not_installed_text_is_the_ruled_one() {
     assert_eq!(
         github_not_installed("proj"),
-        "agentspace: proj's GitHub token was not installed either; gh and git on the host will not use it this session."
+        "agentspace: proj's GitHub token may not have reached the host either; gh and git there use whatever copy it had before, if any."
     );
 }
 

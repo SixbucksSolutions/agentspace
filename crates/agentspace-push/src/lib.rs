@@ -181,7 +181,7 @@ pub const GITHUB_TOKEN_NOT_SENDABLE: &str = "it is empty or holds a CR, an LF or
 /// [`COULD_NOT_SEND`] for a stamp that cannot be written), since that hash covers `github.env`.
 pub fn github_not_installed(project: &str) -> String {
     format!(
-        "agentspace: {project}'s GitHub token was not installed either; gh and git on the host will not use it this session."
+        "agentspace: {project}'s GitHub token may not have reached the host either; gh and git there use whatever copy it had before, if any."
     )
 }
 

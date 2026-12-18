@@ -6658,8 +6658,8 @@ through that reader, never the file itself.
 - **A failed push whose content held the token MUST say so** (architect, 2026-12-17, for #0491,
   fix pass 4). When the content is three lines and the push then fails before the host confirmed
   its hash, the push MUST print, right after that failure's own warning and as a warning too:
-  `agentspace: <project>'s GitHub token was not installed either; gh and git on the host will not
-  use it this session.` It follows `The instance did not confirm the localswim token`, `Sending the
+  `agentspace: <project>'s GitHub token may not have reached the host either; gh and git there use
+  whatever copy it had before, if any.` It follows `The instance did not confirm the localswim token`, `Sending the
   localswim token took over 20 seconds`, and `Could not send the localswim token` for a remote half
   that cannot be built or an ssh that cannot be started ([What the laptop
   checks](#what-the-laptop-checks)).
@@ -7006,8 +7006,8 @@ warnings with the rest ([Messages](#messages); [Q21](#open-questions)).
 push that fails before the host confirmed its hash, by step 1's `did not confirm` warning, the
 20-second limit's warning ([What the laptop sends](#what-the-laptop-sends), step 4), or `Could not
 send` for an ssh that cannot be started or a remote half that cannot be built, MUST print one more
-warning right after its own: `agentspace: <project>'s GitHub token was not installed either; gh and
-git on the host will not use it this session.` A zone the host did not take and a stamp that cannot
+warning right after its own: `agentspace: <project>'s GitHub token may not have reached the host
+either; gh and git there use whatever copy it had before, if any.` A zone the host did not take and a stamp that cannot
 be written come after a confirmed hash, which covers `github.env`, so they MUST NOT print it. Such a
 failed push leaves the Bot token and `github.env` on the host as they were, but for the cases
 [The project's GitHub token](#the-projects-github-token) names.
