@@ -1,6 +1,7 @@
 //! The project's GitHub token on the push (E1.10-T01-S05, #0491; D181 G1, G5, G6, G7; D182 L3, L4):
 //! the third line, the stamp that covers it, what each failure of the reader does, G7's age
-//! warnings, when the reader is called, and where the token may and may not appear. Written from
+//! warnings, the line a failed push adds when its content held the token, when the reader is
+//! called, and where the token may and may not appear. Written from
 //! the pinned surface in the run's `api.md` and the design's P1, P5 and P6, never from the push's code.
 //!
 //! RFC 2119 keywords, and the capitals are load-bearing.
@@ -11,12 +12,15 @@
 //! marker. A failing assertion reports a count or a name, never a token's value.
 
 mod common;
-use agentspace_operator_api::{Context, Mode};
+use agentspace_operator_api::{
+    Bootstrap, CallerFailure, Context, Failure, HostPlatform, Mode, PatchMessages, SyncPlan,
+};
 use agentspace_push::{
-    COULD_NOT_READ, GITHUB_TOKEN_NOT_SENDABLE, GithubSeam, GithubToken, NOT_CONFIRMED, Outcome,
-    Seams, SshResult, SshRun, StateFailure, StdFiles, Zeroizing, content_with_github,
-    github_not_read, github_token_ages, github_token_ran_out, host_platform, push_on_with_github,
-    read_token, stamp_file_bytes, stamp_path_for,
+    COULD_NOT_READ, COULD_NOT_SEND, FileRead, Files, GITHUB_TOKEN_NOT_SENDABLE, GithubSeam,
+    GithubToken, NOT_CONFIRMED, Outcome, Seams, SshResult, SshRun, StateFailure, StdFiles,
+    TIMED_OUT, Zeroizing, content_with_github, github_not_installed, github_not_read,
+    github_token_ages, github_token_ran_out, host_platform, push_on_with_github, read_token,
+    stamp_file_bytes, stamp_path_for, zone_not_taken,
 };
 use common::*;
 use sha2::{Digest, Sha256};
@@ -124,6 +128,10 @@ struct Params {
     ssh: Option<Ssh>,
     /// A person's `up` or `sync`, or the ProxyCommand's caller mode.
     mode: Mode,
+    /// The platform's row cannot build the remote half (`push_script` fails).
+    no_script: bool,
+    /// The stamp cannot be written.
+    stamp_fails: bool,
 }
 
 fn params(host: &'static str, reply: Reply) -> Params {
@@ -138,6 +146,8 @@ fn params(host: &'static str, reply: Reply) -> Params {
         credential: Cred::Good,
         ssh: None,
         mode: Mode::Person,
+        no_script: false,
+        stamp_fails: false,
     }
 }
 
@@ -186,6 +196,72 @@ impl SshRun for RecSsh {
             Ssh::TimedOut => SshResult::TimedOut,
             Ssh::CouldNotStart => SshResult::CouldNotStart,
         }
+    }
+}
+
+/// The real platform's rows, but for a remote half that cannot be built.
+struct NoScript(&'static dyn HostPlatform);
+
+impl HostPlatform for NoScript {
+    fn platform(&self) -> &'static str {
+        self.0.platform()
+    }
+    fn image_parameter(&self) -> Option<&'static str> {
+        self.0.image_parameter()
+    }
+    fn new_stack_instance_type(&self) -> Option<&'static str> {
+        self.0.new_stack_instance_type()
+    }
+    fn new_stack_extra_parameters(&self) -> &'static [&'static str] {
+        self.0.new_stack_extra_parameters()
+    }
+    fn login_user(&self) -> &'static str {
+        self.0.login_user()
+    }
+    fn ssm_document(&self) -> &'static str {
+        self.0.ssm_document()
+    }
+    fn remote_command(&self, script: &str) -> Result<String, Failure> {
+        self.0.remote_command(script)
+    }
+    fn bootstrap(&self) -> Result<Bootstrap, Failure> {
+        self.0.bootstrap()
+    }
+    fn sync_plan(&self) -> Result<SyncPlan, Failure> {
+        self.0.sync_plan()
+    }
+    fn patch_check_command(&self) -> Result<String, Failure> {
+        self.0.patch_check_command()
+    }
+    fn patch_messages(&self) -> PatchMessages {
+        self.0.patch_messages()
+    }
+    fn horizon_command(&self, horizon: u64) -> Result<String, Failure> {
+        self.0.horizon_command(horizon)
+    }
+    fn grow_script(&self) -> Result<String, Failure> {
+        self.0.grow_script()
+    }
+    fn push_zone(&self, windows_zone_id: &str, iana: &str) -> Result<String, Failure> {
+        self.0.push_zone(windows_zone_id, iana)
+    }
+    fn push_script(&self, _zone: &str) -> Result<String, Failure> {
+        Err(Failure {
+            message: "agentspace: The stand-in does not build the remote half.".to_string(),
+            caller: CallerFailure::Same,
+        })
+    }
+}
+
+/// `StdFiles`, but for a stamp that cannot be written.
+struct NoStamp;
+
+impl Files for NoStamp {
+    fn read(&self, path: &Path) -> FileRead {
+        StdFiles.read(path)
+    }
+    fn write_stamp(&self, _path: &Path, _bytes: &[u8]) -> bool {
+        false
     }
 }
 
@@ -271,15 +347,17 @@ fn run(env: &Env, p: &Params) -> Out {
         order.borrow_mut().push("zone");
         Some(ZONE.to_string())
     };
+    let files: &dyn Files = if p.stamp_fails { &NoStamp } else { &StdFiles };
     let seams = Seams {
-        files: &StdFiles,
+        files,
         unprotect: &unprotect,
         ssh: &ssh,
         zone: &zone,
     };
-    let platform =
-        agentspace_platforms::for_platform(host_platform(p.host).unwrap_or("linux/arm64"))
-            .expect("a supported platform");
+    let real = agentspace_platforms::for_platform(host_platform(p.host).unwrap_or("linux/arm64"))
+        .expect("a supported platform");
+    let no_script = NoScript(real);
+    let platform: &dyn HostPlatform = if p.no_script { &no_script } else { real };
     let say = FakeSay::new(p.mode);
     let outcome = push_on_with_github(
         &ctx,
@@ -344,6 +422,16 @@ fn the_warning_texts_are_the_pinned_ones() {
     assert_eq!(
         github_token_ran_out("proj", "2027-01-02"),
         "agentspace: proj's GitHub token ran out on 2027-01-02; store a new one with agentspace-operator github-token -Project proj."
+    );
+}
+
+/// Catches: a changed word, name or full stop in the line a failed push adds for the token (the
+/// architect, fix pass 4).
+#[test]
+fn the_not_installed_text_is_the_ruled_one() {
+    assert_eq!(
+        github_not_installed("proj"),
+        "agentspace: proj's GitHub token was not installed either; gh and git on the host will not use it this session."
     );
 }
 
@@ -487,7 +575,14 @@ fn a_host_that_confirms_the_hash_of_two_lines_for_three_is_not_confirmed() {
     p.ssh = Some(Ssh::Confirm(CONTENT.as_bytes().to_vec()));
     let out = run(&env, &p);
     assert_eq!(out.outcome, Outcome::NotConfirmed);
-    assert_eq!(out.printed, vec![sending(), NOT_CONFIRMED.to_string()]);
+    assert_eq!(
+        out.printed,
+        vec![
+            sending(),
+            NOT_CONFIRMED.to_string(),
+            github_not_installed(PROJECT)
+        ]
+    );
     assert_eq!(out.stamp_after, None, "no stamp for a push not confirmed");
 }
 
@@ -877,6 +972,253 @@ fn caller_mode_still_warns_a_read_failure() {
         assert!(out.stdin() == CONTENT.as_bytes(), "{name}: the bytes sent");
         assert_eq!(out.outcome, Outcome::Pushed, "{name}");
     }
+}
+
+// ---------------------------------------------------------------------------------------------
+// A failed push whose content held the token (the architect, fix pass 4).
+// ---------------------------------------------------------------------------------------------
+
+/// The four failures after the content was built and before the host confirmed its hash, each with
+/// the warning it prints: `(name, its Params' changes, its warning, its outcome)`.
+fn failures_after_content(
+    host: &'static str,
+    reply: Reply,
+) -> Vec<(&'static str, Params, String, Outcome)> {
+    let base = || params(host, reply.clone());
+    vec![
+        (
+            "not confirmed",
+            Params {
+                ssh: Some(Ssh::Stdout(String::new())),
+                ..base()
+            },
+            NOT_CONFIRMED.to_string(),
+            Outcome::NotConfirmed,
+        ),
+        (
+            "timed out",
+            Params {
+                ssh: Some(Ssh::TimedOut),
+                ..base()
+            },
+            TIMED_OUT.to_string(),
+            Outcome::TimedOut,
+        ),
+        (
+            "could not start",
+            Params {
+                ssh: Some(Ssh::CouldNotStart),
+                ..base()
+            },
+            COULD_NOT_SEND.to_string(),
+            Outcome::CouldNotSend,
+        ),
+        (
+            "could not build the remote half",
+            Params {
+                no_script: true,
+                ..base()
+            },
+            COULD_NOT_SEND.to_string(),
+            Outcome::CouldNotSend,
+        ),
+    ]
+}
+
+/// The warnings the push asked `Say` for, in order.
+fn warnings_asked(out: &Out) -> Vec<String> {
+    out.events
+        .iter()
+        .filter_map(|e| match e {
+            Ev::Warning(w) => Some(w.clone()),
+            _ => None,
+        })
+        .collect()
+}
+
+/// Catches: a failed push that sent the token and does not say it was not installed, says it
+/// before its warning or more than once, or records a stamp; on either Linux platform.
+#[test]
+fn each_failure_with_a_token_warns_then_says_the_token_was_not_installed() {
+    for host in [HOST_ARM, HOST_AMD] {
+        for (name, p, warning, outcome) in failures_after_content(host, token_reply(GH)) {
+            let env = Env::new();
+            let out = run(&env, &p);
+            assert_eq!(out.outcome, outcome, "{host}, {name}");
+            assert_eq!(
+                out.printed,
+                vec![sending(), warning, github_not_installed(PROJECT)],
+                "{host}, {name}: what is printed, in order"
+            );
+            assert_eq!(out.stamp_after, None, "{host}, {name}: a stamp was written");
+            assert_eq!(
+                out.reads.len(),
+                1,
+                "{host}, {name}: the number of reader calls"
+            );
+        }
+    }
+}
+
+/// Catches: the line printed for content that held no token: none stored, one that cannot be
+/// read, and one that cannot be sent, each of which sends the two lines.
+#[test]
+fn a_failure_with_no_token_in_the_content_says_nothing_of_it() {
+    let replies = [
+        ("no token", Reply::Absent, None),
+        (
+            "a read failure",
+            Reply::Fail(StateFailure::Unreadable),
+            Some(github_not_read(
+                PROJECT,
+                &sentence(&StateFailure::Unreadable),
+            )),
+        ),
+        (
+            "a token that cannot be sent",
+            token_reply(&format!("{GH}\nx")),
+            Some(github_not_read(PROJECT, GITHUB_TOKEN_NOT_SENDABLE)),
+        ),
+    ];
+    for (what, reply, before) in replies {
+        for (name, p, warning, outcome) in failures_after_content(HOST_ARM, reply) {
+            let env = Env::new();
+            let out = run(&env, &p);
+            assert_eq!(out.outcome, outcome, "{what}, {name}");
+            let mut expected: Vec<String> = before.iter().cloned().collect();
+            expected.push(sending());
+            expected.push(warning);
+            assert_eq!(out.printed, expected, "{what}, {name}: what is printed");
+            // A remote half that cannot be built starts no ssh, so nothing is sent.
+            if !p.no_script {
+                assert!(
+                    out.stdin() == CONTENT.as_bytes(),
+                    "{what}, {name}: the bytes sent"
+                );
+            }
+        }
+    }
+}
+
+/// Catches: the line printed for a Windows host, which is never sent the token.
+#[test]
+fn a_windows_host_with_a_token_stored_gets_no_such_line() {
+    for (name, p, warning, outcome) in failures_after_content(HOST_WIN, token_reply(GH)) {
+        let env = Env::new();
+        let out = run(&env, &p);
+        assert_eq!(out.outcome, outcome, "{name}");
+        assert_eq!(
+            out.printed,
+            vec![sending(), warning],
+            "{name}: what is printed"
+        );
+        assert_eq!(out.reads.len(), 0, "{name}: the number of reader calls");
+    }
+}
+
+/// Catches: the line given to `Say` other than as a warning (as progress or detail), or apart from
+/// the warning it follows. `-Quiet` lives in the operator's printer, not in the push: the push asks
+/// for both lines through `Say::warning`, one after the other, so whatever the printer does with
+/// the first warning, `-Quiet` included, it does with the second.
+#[test]
+fn the_line_is_asked_as_a_warning_right_after_the_one_it_follows() {
+    for (name, p, warning, _) in failures_after_content(HOST_ARM, token_reply(GH)) {
+        let env = Env::new();
+        let out = run(&env, &p);
+        let n = out.events.len();
+        assert!(n >= 2, "{name}: the number of calls");
+        assert_eq!(
+            out.events[n - 2..].to_vec(),
+            vec![
+                Ev::Warning(warning),
+                Ev::Warning(github_not_installed(PROJECT))
+            ],
+            "{name}: the last two calls"
+        );
+        let elsewhere = out.events[..n - 2]
+            .iter()
+            .filter(|e| match e {
+                Ev::Warning(t) | Ev::Detail(t) => t.contains("not installed"),
+                Ev::Progress { person, .. } => person.contains("not installed"),
+            })
+            .count();
+        assert_eq!(elsewhere, 0, "{name}: the line asked elsewhere");
+    }
+}
+
+/// Catches: the line gated on a person's mode, as G7's age warning is: it prints in the
+/// ProxyCommand's caller mode too, after the caller's form of the warning it follows.
+#[test]
+fn caller_mode_prints_the_line_too() {
+    for (name, mut p, warning, outcome) in failures_after_content(HOST_ARM, token_reply(GH)) {
+        p.mode = Mode::Caller;
+        let env = Env::new();
+        let out = run(&env, &p);
+        assert_eq!(out.outcome, outcome, "{name}");
+        assert_eq!(
+            warnings_asked(&out),
+            vec![warning.clone(), github_not_installed(PROJECT)],
+            "{name}: the warnings asked"
+        );
+        assert_eq!(
+            out.printed,
+            vec![
+                to_caller(&warning),
+                to_caller(&github_not_installed(PROJECT))
+            ],
+            "{name}: what is printed"
+        );
+    }
+}
+
+/// Catches: the line printed once the host confirmed the content's hash, which covers
+/// `github.env`: a zone the host did not take, and a stamp that cannot be written. And for a bad
+/// alias, which comes before any content is built.
+#[test]
+fn no_line_after_a_confirmed_hash_or_before_the_content() {
+    let env = Env::new();
+    let mut p = params(HOST_ARM, token_reply(GH));
+    p.ssh = Some(Ssh::Stdout(format!(
+        "{}  -\nzone-failed\n",
+        sha_lower(&three_lines(GH))
+    )));
+    let out = run(&env, &p);
+    assert_eq!(out.outcome, Outcome::ZoneNotTaken);
+    assert_eq!(
+        out.printed,
+        vec![sending(), zone_not_taken(ZONE)],
+        "a zone not taken: what is printed"
+    );
+
+    let env = Env::new();
+    let mut p = params(HOST_ARM, token_reply(GH));
+    p.stamp_fails = true;
+    let out = run(&env, &p);
+    assert_eq!(out.outcome, Outcome::CouldNotSend);
+    assert_eq!(
+        out.printed,
+        vec![sending(), COULD_NOT_SEND.to_string()],
+        "a stamp not written: what is printed"
+    );
+    assert!(
+        out.stdin() == three_lines(GH).as_slice(),
+        "a stamp not written: the bytes sent"
+    );
+
+    let env = Env::new();
+    let mut p = params(HOST_ARM, token_reply(GH));
+    p.alias = "-oProxyCommand=x";
+    let out = run(&env, &p);
+    assert_eq!(out.outcome, Outcome::BadAlias);
+    assert_eq!(
+        warnings_asked(&out).len(),
+        1,
+        "a bad alias: the number of warnings asked"
+    );
+    assert!(
+        !warnings_asked(&out).contains(&github_not_installed(PROJECT)),
+        "a bad alias: the line was asked"
+    );
 }
 
 /// The UTC date of a unix time, worked out by days since the epoch (the civil-from-days rule).

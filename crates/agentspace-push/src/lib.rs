@@ -58,7 +58,8 @@
 //! - The warnings' texts, as a person's command prints them: [`COULD_NOT_READ`], [`NO_ZONE`],
 //!   [`TIMED_OUT`], [`NOT_CONFIRMED`], [`zone_not_taken`], [`COULD_NOT_SEND`], [`BAD_ALIAS`] and [`BAD_HOST`];
 //!   the GitHub token's [`github_not_read`] (with [`GITHUB_TOKEN_NOT_SENDABLE`]),
-//!   [`github_token_ages`] and [`github_token_ran_out`]; and the progress line [`SENDING`]. In
+//!   [`github_token_ages`], [`github_token_ran_out`] and [`github_not_installed`]; and the
+//!   progress line [`SENDING`]. In
 //!   caller mode, [`Say`] rewrites `the instance`.
 //!
 //! The zone is `agentspace-zone`'s: [`Seams::zone`] gives it already mapped and checked, and this
@@ -170,6 +171,19 @@ pub fn github_not_read(project: &str, sentence: &str) -> String {
 /// [`github_not_read`]'s sentence for a token that is empty or holds a CR, an LF or a NUL, any of
 /// which would break the content's framing.
 pub const GITHUB_TOKEN_NOT_SENDABLE: &str = "it is empty or holds a CR, an LF or a NUL";
+
+/// The line that follows a failed push's warning when the content held the project's GitHub token
+/// (architect, 2026-12-17, for #0491, fix pass 4): after [`NOT_CONFIRMED`], [`TIMED_OUT`], or
+/// [`COULD_NOT_SEND`] for a remote half that cannot be built or an ssh that cannot be started. It
+/// is a warning like the one it follows, through the same [`Say::warning`], in the same modes.
+/// It is not printed where no content was built ([`BAD_HOST`], [`BAD_ALIAS`],
+/// [`COULD_NOT_READ`]), nor after a host confirmed the content's hash ([`zone_not_taken`], or
+/// [`COULD_NOT_SEND`] for a stamp that cannot be written), since that hash covers `github.env`.
+pub fn github_not_installed(project: &str) -> String {
+    format!(
+        "agentspace: {project}'s GitHub token was not installed either; gh and git on the host will not use it this session."
+    )
+}
 
 /// G7's warning for a token at least 351 days old that has not run out yet (D181 G7): `day` is
 /// the day it runs out, its stored time and 366 days, as a UTC date `YYYY-MM-DD`.
@@ -659,17 +673,19 @@ fn read_bot(
 /// (D181 G5); every other host, and a project with no token or one that cannot be read or sent,
 /// gets the two lines. The reader's failure and G7's age are warned here, before the due check, so
 /// they print on every push that reads the token, due or not. G7's warning is a person's alone:
-/// the ProxyCommand's caller mode never prints it.
-fn content_for(
+/// the ProxyCommand's caller mode never prints it. With the content comes the project whose token
+/// its third line holds, or `None` for two lines, so a failed push can say the token was not
+/// installed ([`github_not_installed`]) without the token.
+fn content_for<'h>(
     say: &dyn Say,
     home: &Path,
-    host: &str,
+    host: &'h str,
     platform: &dyn HostPlatform,
     base: Option<&str>,
     token: &Token,
     github: &GithubSeam,
-) -> Option<Content> {
-    let two = || content(base, token);
+) -> Option<(Content, Option<&'h str>)> {
+    let two = || content(base, token).map(|c| (c, None));
     if !platform.platform().starts_with("linux/") {
         return two();
     }
@@ -683,7 +699,8 @@ fn content_for(
                 say.warning(&github_not_read(project, GITHUB_TOKEN_NOT_SENDABLE));
                 return two();
             }
-            let three = content_with_github(base, token, Some(&github_token));
+            let three =
+                content_with_github(base, token, Some(&github_token)).map(|c| (c, Some(project)));
             if say.mode() == Mode::Person
                 && let Some(text) =
                     github_age_warning(project, github_token.stored_at(), (github.now)())
@@ -845,6 +862,11 @@ pub fn push_on(
 ///   [`github_not_read`] once and is the two lines, which remove the host's copy.
 /// - **Its warnings print before the due check**, on every push that reads the token, due or not:
 ///   so before the `Sending` line of a push that is due, and alone in one that is not.
+/// - **A push whose content held the token and that then fails before the host confirmed its
+///   hash** prints [`github_not_installed`] right after its warning: after [`NOT_CONFIRMED`],
+///   [`TIMED_OUT`], and [`COULD_NOT_SEND`] for a remote half that cannot be built or an ssh that
+///   cannot be started. A confirmed hash covers `github.env`, so [`zone_not_taken`] and a stamp
+///   that cannot be written are not followed by it.
 #[allow(clippy::too_many_arguments)]
 pub fn push_on_with_github(
     ctx: &Context,
@@ -888,7 +910,7 @@ pub fn push_on_with_github(
         Err(Outcome::NoReceipt) => return Outcome::NoReceipt,
         Err(o) => return warn(COULD_NOT_READ, o),
     };
-    let Some(content) = content_for(
+    let Some((content, github_project)) = content_for(
         say,
         &ctx.home,
         host,
@@ -902,6 +924,17 @@ pub fn push_on_with_github(
         return warn(COULD_NOT_READ, Outcome::CouldNotRead);
     };
     drop(token);
+    // A failure after the content was built and before the host confirmed its hash: the warning,
+    // then, when the content held the project's GitHub token, the line that says it was not
+    // installed either. `github_project` is the project whose token the content holds, so the
+    // token itself is not needed again.
+    let failed = |text: &str, outcome: Outcome| {
+        say.warning(text);
+        if let Some(project) = github_project {
+            say.warning(&github_not_installed(project));
+        }
+        outcome
+    };
     // The zone is already mapped and checked; step 3's check again is the guard before it goes on
     // the command line. Every platform's zone is its own row's, from the IANA name and, on a
     // Windows host, the laptop's Windows zone ID (D96), read only for a host that is given it. A
@@ -933,19 +966,21 @@ pub fn push_on_with_github(
         .and_then(|script| platform.remote_command(&script))
     {
         Ok(command) => command,
-        Err(_) => return warn(COULD_NOT_SEND, Outcome::CouldNotSend),
+        Err(_) => return failed(COULD_NOT_SEND, Outcome::CouldNotSend),
     };
     let args = ssh_args(alias, &command);
     let args: Vec<&str> = args.iter().map(String::as_str).collect();
     let (code, stdout) = match seams.ssh.run(&args, content.as_bytes()) {
-        SshResult::CouldNotStart => return warn(COULD_NOT_SEND, Outcome::CouldNotSend),
-        SshResult::TimedOut => return warn(TIMED_OUT, Outcome::TimedOut),
+        SshResult::CouldNotStart => return failed(COULD_NOT_SEND, Outcome::CouldNotSend),
+        SshResult::TimedOut => return failed(TIMED_OUT, Outcome::TimedOut),
         SshResult::Exited { code, stdout } => (code, stdout),
     };
 
-    // What the laptop checks; the stamp is written only once everything sent is confirmed.
+    // What the laptop checks; the stamp is written only once everything sent is confirmed. A
+    // confirmed hash covers `github.env` too, so neither a zone the host did not take nor a stamp
+    // that cannot be written is followed by the GitHub token's line.
     match boxside::check_answer(code, &stdout, &stamp::box_hash(&content), &zone) {
-        Answer::NotConfirmed => warn(NOT_CONFIRMED, Outcome::NotConfirmed),
+        Answer::NotConfirmed => failed(NOT_CONFIRMED, Outcome::NotConfirmed),
         Answer::ZoneNotTaken => warn(&zone_not_taken(&zone), Outcome::ZoneNotTaken),
         Answer::Confirmed => {
             if seams.files.write_stamp(&path, &stamp_file_bytes(&computed)) {

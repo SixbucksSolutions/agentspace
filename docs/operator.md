@@ -6655,6 +6655,28 @@ through that reader, never the file itself.
   push that reads the token, due or not, so before the `Sending` line of a push that is due, and
   alone in one that is not. `-Quiet` suppresses them with the rest. None of them changes the push's
   outcome.
+- **A failed push whose content held the token MUST say so** (architect, 2026-12-17, for #0491,
+  fix pass 4). When the content is three lines and the push then fails before the host confirmed
+  its hash, the push MUST print, right after that failure's own warning and as a warning too:
+  `agentspace: <project>'s GitHub token was not installed either; gh and git on the host will not
+  use it this session.` It follows `The instance did not confirm the localswim token`, `Sending the
+  localswim token took over 20 seconds`, and `Could not send the localswim token` for a remote half
+  that cannot be built or an ssh that cannot be started ([What the laptop
+  checks](#what-the-laptop-checks)).
+  - **It MUST NOT be printed for two lines**: no token stored, one that cannot be read or sent, and
+    every `windows/*` host. **Nor before the content is built**: a host name or an alias that is
+    refused, or a receipt or Bot credential that cannot be read. **Nor once the host confirmed the
+    content's hash**, which covers `github.env`: a zone the host did not take, or a stamp that
+    cannot be written.
+  - **It prints wherever the warning it follows prints**: in a person's `up`, `up -Host` and `sync`,
+    and in the ProxyCommand's caller mode. `-Quiet` suppresses it with that warning, since both go
+    through the same warning call.
+  - **A failed push leaves the Bot token and `github.env` on the host as they were**, except where
+    the host's half fails between its two renames or at its hash, or a push that timed out had
+    already got that far ([What the host does](#what-the-host-does)): either file can then be the new
+    one. The laptop records nothing in every case, so the next connection pushes again. A
+    `github.env` an earlier push installed stays on the host until a push is confirmed, and gh and
+    git on the host use it meanwhile.
 
 ### The time zone
 
@@ -6979,6 +7001,16 @@ written, warns `agentspace: Could not send the localswim token; the board will n
 this session.` and records nothing. **A push never fails the command**: every outcome here is a
 warning, and `up` and `sync` go on as if the push had succeeded. `-Quiet` suppresses these
 warnings with the rest ([Messages](#messages); [Q21](#open-questions)).
+
+**When the content held the project's GitHub token** (three lines, a `linux/*` host alone), a
+push that fails before the host confirmed its hash, by step 1's `did not confirm` warning, the
+20-second limit's warning ([What the laptop sends](#what-the-laptop-sends), step 4), or `Could not
+send` for an ssh that cannot be started or a remote half that cannot be built, MUST print one more
+warning right after its own: `agentspace: <project>'s GitHub token was not installed either; gh and
+git on the host will not use it this session.` A zone the host did not take and a stamp that cannot
+be written come after a confirmed hash, which covers `github.env`, so they MUST NOT print it. Such a
+failed push leaves the Bot token and `github.env` on the host as they were, but for the cases
+[The project's GitHub token](#the-projects-github-token) names.
 
 **Rulings for the rewrite's push** (architect, 2026-11-19, for E0.06-T01-S04):
 - **The zone comes from `agentspace-zone`**, already mapped and checked (steps 1 to 3 of
