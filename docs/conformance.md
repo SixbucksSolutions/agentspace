@@ -5669,8 +5669,8 @@ fails.
 | `zn5-count-no-zone` | `zone.rs`'s `creation_placement` has no refusal before the hosts read, so a count is read with no candidate | 15: cases 5a, 5b, and 13 of `test-unmet-host-provision-zone.ps1`'s, every result of scenarios A to C but each one's record result, and scenario B's one on the leases left as they were | None | `a_run_whose_type_no_zone_offers_refuses_its_leases_and_makes_no_stack`, `with_no_candidate_no_count_is_made_and_the_answer_is_no_zone` |
 | `zn6-no-net-reads` | `zone.rs`'s `creation_placement` reads for a network that is not listed, in place of taking the file's pair | 3: cases 6a, 6b, 8d | None | Eight: `a_creation_with_no_network_takes_the_files_pair_and_makes_no_zone_read`, `a_missing_stack_is_created_with_the_creation_parameters_alone`, `a_new_stack_needs_subnet_and_vpc_before_any_change`, `a_new_stack_on_another_platform_gets_its_image_parameters_and_type`, `an_image_that_cannot_be_read_fails_before_any_change`, `instance_type_comes_last_on_a_create_and_alone_on_an_update`, `deploys_file_failures_come_after_the_existence_check_alone`, `with_no_network_the_files_pair_is_used_and_neither_read_is_made` |
 | `zn7-no-refusal` | `deploy.rs`'s `creation_regions` never refuses a current region that has no network | 2: cases 7a, 7b | None | `a_current_region_with_no_network_is_refused_before_anything_changes` |
-| `zn8-no-record-region` | `deploy.rs`'s creation writes no `region` to the record | 2: cases 8a, 8b | None | `a_creation_in_another_region_names_it_in_every_call_and_records_it_first` |
-| `zn9-create-default` | `deploy.rs`'s creation names us-east-2, the default, in its calls and record, not the current region | 7: cases 8a, 8b, 11a, and scenario C's exit, calls, lease and log results of `test-unmet-host-provision-zone.ps1` | None | `a_creation_in_another_region_names_it_in_every_call_and_records_it_first`, `a_run_whose_type_no_zone_offers_refuses_its_leases_and_makes_no_stack` |
+| `zn8-no-record-region` | `deploy.rs`'s creation writes no `region` to the record | 2: cases 8a, 8b | None | `a_creation_in_another_region_names_it_in_every_call_and_records_it_first`, `a_run_that_creates_its_host_in_another_region_starts_it_there` |
+| `zn9-create-default` | `deploy.rs`'s creation names us-east-2, the default, in its calls and record, not the current region | 7: cases 8a, 8b, 11a, and scenario C's exit, calls, lease and log results of `test-unmet-host-provision-zone.ps1` | None | `a_creation_in_another_region_names_it_in_every_call_and_records_it_first`, `a_run_that_creates_its_host_in_another_region_starts_it_there`, `a_run_whose_type_no_zone_offers_refuses_its_leases_and_makes_no_stack` |
 | `zn10-offerings-empty` | `zone.rs`'s `read_offerings` takes an answer with no list as an empty one | 2: cases 10's answer with no member and answer whose member is not a list | None | `a_malformed_offerings_answer_names_its_member_and_nothing_of_the_answer` |
 | `zn11-refuse-none` | `pending.rs`'s `refuse_unoffered` refuses no lease: its filter takes a type only when `false` holds besides | 7 of `test-unmet-host-provision-zone.ps1`: scenarios A, B and C's lease and log results, and scenario B's later run | None | `a_lease_refused_for_no_zone_is_never_tried_again`, `a_size_with_no_type_in_the_column_is_never_refused`, `an_unoffered_lease_whose_leftovers_cannot_go_stays_pending_and_the_rest_go_on`, `every_unoffered_lease_is_refused_and_its_leftovers_removed`, `only_the_keys_pending_leases_whose_type_is_unoffered_are_refused`, `a_creation_with_no_zone_refuses_the_unoffered_leases_then_fails_the_deploy`, `a_run_whose_type_no_zone_offers_refuses_its_leases_and_makes_no_stack` |
 | `zn12-refuse-all` | `pending.rs`'s `refuse_unoffered` refuses every pending lease of the host's project and platform, whatever the zones offer: its filter takes a type whether or not it is offered | 3 of `test-unmet-host-provision-zone.ps1`: scenario B's log result, its result on the leases left as they were, and its later run | None | `a_lease_refused_for_no_zone_is_never_tried_again`, `a_size_with_no_type_in_the_column_is_never_refused`, `only_the_keys_pending_leases_whose_type_is_unoffered_are_refused`, `a_creation_with_no_zone_refuses_the_unoffered_leases_then_fails_the_deploy`, `a_run_whose_type_no_zone_offers_refuses_its_leases_and_makes_no_stack` |
@@ -5678,22 +5678,26 @@ fails.
 **What was run, and what was not.** The Windows lane runs only on Windows, and this file has not run there: its
 runs, plants included, are the turn's Windows runner's. On the EC2 host a driver that is not committed ran the
 whole file against a Linux build of the story's head with a stand-in `aws` that names its interpreter by full
-path and tripwires for ssh and scp, after one call that proved the stand-in is what the operator runs. **Two
-scratch edits of that build are not the story's**: the hosts schema's `region` member, which story S01 (#0493)
-adds and this branch lacks, and the CA check, which fails closed on Linux before the image read. With both, the
-41 results pass, and each plant failed exactly the results tagged with it and none besides. Without the first,
-the four results that write or seed a record naming us-east-1, cases 8a, 8b, 11a and 14, fail on the schema
-alone; without the second, 17 of the 41 results fail at the CA check, and without both 23 pass. **Each plant was compiled natively and
-for `x86_64-pc-windows-msvc`, and its crates' tests were run**
-(`cargo test -p agentspace-sync -p agentspace-driver-ec2 --no-fail-fast -- --include-ignored`) on a tree with
-S01's schema member; the one failure that every tree shows, the story's own test that waits on S01's schema
-(`the_region_tests_wait_on_s01s_hosts_schema`), is not counted above.
+path and tripwires for ssh and scp, after one call that proved the stand-in is what the operator runs. **One
+scratch edit of that build is not the story's**: the CA check, which fails closed on Linux before the image read.
+The first runs, before the story was rebased on S01 (#0493) and S02 (#0494), needed a second, the hosts schema's
+`region` member, which S01 adds; on `main` with both merged it is no longer needed and was not applied. **At the
+story's rebased head, with the CA stand-in all 41 results pass; without it 24 pass and 17 fail, each at the CA
+check** (cases 1 to 4, 6, 8, 11, 12 and 13, every one that makes a stack). Each plant failed exactly the results
+tagged with it and none besides: `zn1` to `zn7` and `zn10` to `zn12` at the head before the rebase, with both
+scratch edits, and `zn8` and `zn9`, remade for the rebased `deploy.rs`, at the rebased head with the CA stand-in
+alone (2 and 3 results, `scripts\plant-verdict.ps1` reading each as caught with no untagged `FAIL`). **Each plant
+was compiled natively and for `x86_64-pc-windows-msvc`, and its crates' tests were run** (`cargo test -p
+agentspace-sync -p agentspace-driver-ec2 --no-fail-fast`, with `-- --include-ignored` on a tree with S01's schema
+member before the rebase); the Rust tests that fail under `zn8` and `zn9` were read again at the rebased head,
+where no test of the story is ignored.
 
 **The provisioning file was run the same way**, in a second scratch driver for `host-provision-common.ps1`: it
 replaces that file's Windows stand-ins (`.cmd` programs and drive-letter paths) with shell wrappers that name
 `pwsh` by full path and start a stand-in `aws`, which logs each call and answers from the scenario, and `ssh` and
 `scp`, which are tripwires, and it shows each wrapper before any case runs. No call is answered that the spec says
-is not made. Against the story's head with the same two scratch edits all 17 results pass; against each plant
+is not made. Against the story's head with the same two scratch edits all 17 results pass, and at the rebased head
+all 17 pass with the CA stand-in and without it, since every scenario ends before the CA check; against each plant
 the failing results are exactly the ones tagged with it (`zn5-count-no-zone` 13, `zn9-create-default` 4,
 `zn11-refuse-none` 7, `zn12-refuse-all` 3), `scripts\plant-verdict.ps1` reads each as caught with no untagged
 `FAIL`, and the other eight plants fail none of them. `test-unmet-host-deploy-zone.ps1`'s 41 results pass under

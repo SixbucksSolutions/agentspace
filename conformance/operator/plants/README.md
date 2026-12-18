@@ -394,18 +394,19 @@ when no zone offers their type. Their tags, `zn1-fewest-most` to
   `USERPROFILE` and `HOME` in it, no `AWS_*` variable and `AGENTSPACE_AWS_CMD` set to a stand-in `aws` that
   names its interpreter by full path, answers from the case's scenario and logs each call, and
   `AGENTSPACE_SSH_CMD` and `AGENTSPACE_SCP_CMD` set to stand-ins that fail the case if they are run. It
-  proves before the first case that the stand-in is what the operator runs. **Two scratch edits are needed
-  there and are not part of any plant**: the hosts schema's `region` member, which story S01 (#0493) adds,
-  and a Linux build's CA check, which fails closed (`agentspace-ca`'s `Unsupported` platform) before the
-  image read, so every creation fails there without a stand-in for it. Without the second a Linux run of
-  the file passes 23 of its 41 results, the cases that make a stack failing at the CA check.
+  proves before the first case that the stand-in is what the operator runs. **One scratch edit is needed
+  there and is not part of any plant**: a Linux build's CA check, which fails closed before the image read,
+  so every creation fails there without a stand-in for it. Without it a Linux run of the file at the
+  story's rebased head passes 24 of its 41 results, the 17 cases that make a stack failing at the CA check.
+  Before the story was rebased on S01 (#0493) and S02 (#0494), the hosts schema's `region` member, which
+  S01 adds, was a second scratch edit; `main` holds it now.
 - **The Rust tests that MUST fail are listed by plant**, and a test not named for a plant's row MUST pass
-  under it. Each plant was applied to a `git archive` extraction of the story's head with S01's schema
-  member, built with a target folder of its own and run (`cargo test -p agentspace-sync
-  -p agentspace-driver-ec2 --no-fail-fast -- --include-ignored`), and compiled for
-  `x86_64-pc-windows-msvc` (`cargo check -p agentspace-operator --target x86_64-pc-windows-msvc`). **A
-  tree without S01's schema member fails `the_region_tests_wait_on_s01s_hosts_schema` besides,** which is
-  the story's own test of that wait, and it is not counted below.
+  under it. Each plant was applied to a `git archive` extraction of the story's head, built with a target
+  folder of its own and run (`cargo test -p agentspace-sync -p agentspace-driver-ec2 --no-fail-fast`), and
+  compiled for `x86_64-pc-windows-msvc` (`cargo check -p agentspace-operator --target
+  x86_64-pc-windows-msvc`). `zn1` to `zn7` and `zn10` to `zn12` were run so before the rebase, on a tree with
+  S01's schema member and with `-- --include-ignored`; **`zn8` and `zn9` were remade for the rebased
+  `deploy.rs`**, with the same faults, and run at the rebased head, where no test of the story is ignored.
 
 | Plant | File | The fault |
 |---|---|---|
@@ -419,6 +420,8 @@ when no zone offers their type. Their tags, `zn1-fewest-most` to
 | zn8-no-record-region | `agentspace-sync/src/deploy.rs` | A creation writes no `region` to the record |
 | zn9-create-default | `agentspace-sync/src/deploy.rs` | A creation's calls name us-east-2, the default, not the current region |
 | zn10-offerings-empty | `agentspace-sync/src/zone.rs` | `read_offerings` takes an answer with no `InstanceTypeOfferings` list as an empty one |
+| zn11-refuse-none | `agentspace-driver-ec2/src/pending.rs` | `refuse_unoffered` refuses no lease: its filter takes a type only when `false` holds besides |
+| zn12-refuse-all | `agentspace-driver-ec2/src/pending.rs` | `refuse_unoffered` refuses every pending lease of the host's project and platform, whatever the zones offer |
 
 ## Retired by #0308
 
