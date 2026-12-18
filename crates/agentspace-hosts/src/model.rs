@@ -1176,7 +1176,7 @@ mod tests {
         };
     }
 
-    const VALID_SAMPLES: [(&str, &str); 8] = [
+    const VALID_SAMPLES: [(&str, &str); 9] = [
         sample!("hosts.state.creating-and-failed.json"),
         sample!("hosts.state.fingerprint.json"),
         sample!("hosts.state.full.json"),
@@ -1185,9 +1185,10 @@ mod tests {
         sample!("hosts.state.last-success.json"),
         sample!("hosts.state.platform-linux-arm64-written.json"),
         sample!("hosts.state.platforms.json"),
+        sample!("hosts.state.region.json"),
     ];
 
-    const INVALID_SAMPLES: [(&str, &str); 29] = [
+    const INVALID_SAMPLES: [(&str, &str); 32] = [
         sample!("invalid/hosts.state.bad-instance-id.json"),
         sample!("invalid/hosts.state.bare-array.json"),
         sample!("invalid/hosts.state.extra-member.json"),
@@ -1212,6 +1213,9 @@ mod tests {
         sample!("invalid/hosts.state.platform-null.json"),
         sample!("invalid/hosts.state.platform-uppercase.json"),
         sample!("invalid/hosts.state.platform-with-variant.json"),
+        sample!("invalid/hosts.state.region-bad.json"),
+        sample!("invalid/hosts.state.region-trailing-line-feed.json"),
+        sample!("invalid/hosts.state.region-trailing-space.json"),
         sample!("invalid/hosts.state.stack-of-other-name.json"),
         sample!("invalid/hosts.state.time-with-offset.json"),
         sample!("invalid/hosts.state.unknown-state.json"),
