@@ -60,11 +60,11 @@ fn the_two_command_list_messages_name_guard() {
     // operator.md, Command line, Usage errors: the text, byte for byte.
     assert_failure::<&str>(
         &[],
-        "agentspace: No command given. The commands are deploy, up, sync, bootstrap, provision, ca, down, status, grow, guard, retire and github-token.",
+        "agentspace: No command given. The commands are deploy, up, sync, bootstrap, provision, ca, down, status, grow, guard, retire, github-token, region and network.",
     );
     assert_failure(
         &["bogus"],
-        "agentspace: Unknown command 'bogus'. The commands are deploy, up, sync, bootstrap, provision, ca, down, status, grow, guard, retire and github-token.",
+        "agentspace: Unknown command 'bogus'. The commands are deploy, up, sync, bootstrap, provision, ca, down, status, grow, guard, retire, github-token, region and network.",
     );
 }
 
@@ -253,10 +253,12 @@ fn the_top_levels_help_lists_guard() {
         ),
         "the extracted block names guard"
     );
-    // From v1.10 (D181 G4) the sentence names `github-token` too, which takes `-Project`.
+    // From v1.10 (D181 G4) the sentence names `github-token` too, which takes `-Project`, and
+    // from v1.11 (D183 R4) `region` and `network`, which take no host.
     assert!(doc.contains(
-        "Every command but ca, guard and github-token names its host
-with -Host, or every host with -All."
+        "Every
+command but ca, guard, github-token, region and network names its host with
+-Host, or every host with -All."
     ));
     for spelling in ["-h", "--help"] {
         assert_help(&[spelling], "top");

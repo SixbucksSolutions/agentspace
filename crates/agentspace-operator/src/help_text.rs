@@ -7,13 +7,14 @@
 
 use std::sync::LazyLock;
 
-pub(crate) const TOP: &str = r##"Usage: agentspace-operator <command> [-Host <project> | -All] [-Platform <os/arch>] [-GiB <n>] [-Alias <alias>] [-InstanceType <type>] [-Confirm <host name>] [-Unleased] [-Project <project>] [-Remove] [-Quiet] [--help]
+pub(crate) const TOP: &str = r##"Usage: agentspace-operator <command> [-Host <project> | -All] [-Platform <os/arch>] [-GiB <n>] [-Alias <alias>] [-InstanceType <type>] [-Confirm <host name>] [-Unleased] [-Project <project>] [-Remove] [-Set <region>] [-Region <region>] [-Quiet] [--help]
 
 Manages agentspace's hosts from the laptop: each host's stack, its power, its
-system files and toolchain, the SSH CA they trust, and the localswim Bot token
-and each project's GitHub token they use. A project has a host on each
-platform it uses. Every command but ca, guard and github-token names its host
-with -Host, or every host with -All.
+system files and toolchain, the SSH CA they trust, the localswim Bot token
+and each project's GitHub token they use, and the region and network new
+hosts are made in. A project has a host on each platform it uses. Every
+command but ca, guard, github-token, region and network names its host with
+-Host, or every host with -All.
 
 Commands:
   deploy     Create or update a host's stack, then run sync
@@ -34,6 +35,9 @@ Commands:
   github-token
              Store a project's GitHub token on this laptop, encrypted, read
              from stdin; or remove it
+  region     Show the current region and the regions with a network, or
+             set the current region
+  network    Make agentspace's network in a region that has none
 
 Parameters:
   -Host <project>  The project whose host to act on; every command but ca
@@ -55,15 +59,17 @@ Parameters:
                    For github-token: the project whose GitHub token to store
                    or remove
   -Remove          For github-token: remove the project's token
+  -Set <region>    For region: the region new hosts are made in
+  -Region <region> For network: the region to make the network in
   -Quiet           Print no progress or warnings; failures and status
                    still print
   -h, --help       Print this help, or a command's, and exit
 
-The operator's own messages go to stderr; deploy, sync, bootstrap, provision
-and grow pass other programs' output through. up writes nothing to stdout, so
-it is safe in an SSH ProxyCommand. github-token prints its link and its
-result to stdout. A GitHub token on the command line is refused, by every
-command.
+The operator's own messages go to stderr; deploy, sync, bootstrap, provision,
+grow and network pass other programs' output through. up writes nothing to
+stdout, so it is safe in an SSH ProxyCommand. github-token prints its link
+and its result to stdout. A GitHub token on the command line is refused, by
+every command.
 
 Exit codes:
   0  Success
@@ -284,4 +290,42 @@ Refuses a token that does not start with github_pat_, and a token given on
 the command line, by every command. The token is never printed.
 
 Exit codes: 0 stored or removed, or nothing to remove; 1 failure.
+"##;
+
+pub(crate) const REGION: &str = r##"Usage: agentspace-operator region [-Set <region>] [-Quiet]
+
+Shows the current region, the one a new host's stack is made in, and each
+region that has a network in %USERPROFILE%\.agentspace\regions.json, by its
+zones' names. With -Set, makes another region the current one. A host keeps
+the region it was made in: a project's host moves to the current region only
+when it is retired and made again. No VPC or subnet ID is ever printed.
+
+  -Set <region>  The region to make current, such as us-east-1. A region
+                 with no network needs network -Region <region> first.
+  -Quiet         Print nothing after -Set; the listing and failures still
+                 print.
+
+Makes no AWS call and changes no host.
+
+Exit codes: 0 success; 1 failure.
+"##;
+
+pub(crate) const NETWORK: &str = r##"Usage: agentspace-operator network -Region <region> [-Quiet]
+
+Makes agentspace's network in a region that has none: deploys the
+CloudFormation stack agentspace-network in <region>, with one VPC, an
+internet gateway and one public subnet in each of the region's available
+zones, then records the VPC and each zone's subnet in
+%USERPROFILE%\.agentspace\regions.json. It does not change the current
+region; region -Set does.
+
+  -Region <region>  The region to make the network in, such as us-east-1.
+  -Quiet            Print no progress; the deploy's own output and failures
+                    still print.
+
+Refuses, before any AWS call, a region that already has a network in
+regions.json, and before the deploy a region with no available zone or with
+more than six. No VPC or subnet ID is ever printed.
+
+Exit codes: 0 success; 1 failure.
 "##;

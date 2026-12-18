@@ -180,6 +180,8 @@ fn request(command: Command) -> Request {
         unleased: false,
         project: None,
         remove: false,
+        set: None,
+        network_region: None,
     }
 }
 

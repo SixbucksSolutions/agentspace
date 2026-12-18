@@ -56,13 +56,14 @@ $ErrorActionPreference = 'Stop'
 # Copied from docs/operator.md, the Help block of each section, by key: the top level, then each command.
 $helpText = [ordered]@{
   'top' = @'
-Usage: agentspace-operator <command> [-Host <project> | -All] [-Platform <os/arch>] [-GiB <n>] [-Alias <alias>] [-InstanceType <type>] [-Confirm <host name>] [-Unleased] [-Project <project>] [-Remove] [-Quiet] [--help]
+Usage: agentspace-operator <command> [-Host <project> | -All] [-Platform <os/arch>] [-GiB <n>] [-Alias <alias>] [-InstanceType <type>] [-Confirm <host name>] [-Unleased] [-Project <project>] [-Remove] [-Set <region>] [-Region <region>] [-Quiet] [--help]
 
 Manages agentspace's hosts from the laptop: each host's stack, its power, its
-system files and toolchain, the SSH CA they trust, and the localswim Bot token
-and each project's GitHub token they use. A project has a host on each
-platform it uses. Every command but ca, guard and github-token names its host
-with -Host, or every host with -All.
+system files and toolchain, the SSH CA they trust, the localswim Bot token
+and each project's GitHub token they use, and the region and network new
+hosts are made in. A project has a host on each platform it uses. Every
+command but ca, guard, github-token, region and network names its host with
+-Host, or every host with -All.
 
 Commands:
   deploy     Create or update a host's stack, then run sync
@@ -83,6 +84,9 @@ Commands:
   github-token
              Store a project's GitHub token on this laptop, encrypted, read
              from stdin; or remove it
+  region     Show the current region and the regions with a network, or
+             set the current region
+  network    Make agentspace's network in a region that has none
 
 Parameters:
   -Host <project>  The project whose host to act on; every command but ca
@@ -104,15 +108,17 @@ Parameters:
                    For github-token: the project whose GitHub token to store
                    or remove
   -Remove          For github-token: remove the project's token
+  -Set <region>    For region: the region new hosts are made in
+  -Region <region> For network: the region to make the network in
   -Quiet           Print no progress or warnings; failures and status
                    still print
   -h, --help       Print this help, or a command's, and exit
 
-The operator's own messages go to stderr; deploy, sync, bootstrap, provision
-and grow pass other programs' output through. up writes nothing to stdout, so
-it is safe in an SSH ProxyCommand. github-token prints its link and its
-result to stdout. A GitHub token on the command line is refused, by every
-command.
+The operator's own messages go to stderr; deploy, sync, bootstrap, provision,
+grow and network pass other programs' output through. up writes nothing to
+stdout, so it is safe in an SSH ProxyCommand. github-token prints its link
+and its result to stdout. A GitHub token on the command line is refused, by
+every command.
 
 Exit codes:
   0  Success
@@ -285,7 +291,7 @@ Exit codes: 0 success, or another guard is running; 1 failure.
 # The ten commands whose help and system-folder refusal this file shows. Retire's help, and its refusals, which come before
 # the system folder, are test-unmet-host-retire.ps1's (docs/conformance.md, v0.12-T06's case X1).
 $commands = 'deploy', 'up', 'sync', 'bootstrap', 'provision', 'ca', 'down', 'status', 'grow', 'guard'
-$noCommand = 'agentspace: No command given. The commands are deploy, up, sync, bootstrap, provision, ca, down, status, grow, guard, retire and github-token.'
+$noCommand = 'agentspace: No command given. The commands are deploy, up, sync, bootstrap, provision, ca, down, status, grow, guard, retire, github-token, region and network.'
 $tab = [string][char]9
 $lf = [string][char]10
 $soh = [string][char]1
@@ -415,7 +421,7 @@ try {
 
     # =============== Usage errors, one each (Command line, the table) ===============
     $c = 'operator.md#command-line'
-    $unknown = { param([string]$A) "agentspace: Unknown command '$A'. The commands are deploy, up, sync, bootstrap, provision, ca, down, status, grow, guard, retire and github-token." }
+    $unknown = { param([string]$A) "agentspace: Unknown command '$A'. The commands are deploy, up, sync, bootstrap, provision, ca, down, status, grow, guard, retire, github-token, region and network." }
     $cases = @(
       @{ N = 'no arguments is No command given'; A = @(); M = $noCommand }
       @{ N = '-Quiet alone is No command given (the command is found missing once the whole line is read)'; A = @('-Quiet'); M = $noCommand }

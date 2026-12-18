@@ -5501,6 +5501,103 @@ the plant's id at the start of its name, and the table lists the tests that fail
   unit tests each define their own `assert_eq!`, which compares as the standard one does and reports its
   message alone, so a planted run never prints an output, a path or a made-up token.
 
+### E1.11-T01-S02's cases
+
+**RFC 2119 keywords again.** E1.11-T01-S02 (#0494; D183 R3 to R5; D184 L4) adds the operator's `region`,
+`region -Set <region>` and `network -Region <region>`, and the setting `regions.json` they read and write. Its
+cases are below. **A build older than this story's fails every result of `test-region-network.ps1`**, since it
+has no `region` command; **a v1.11 build MUST pass every result line.**
+
+**The file's stand-in `aws` MUST keep a call log of its own name** (found by the Windows runner at 51e74d7, PR
+#309): `New-OperatorStandIn`'s `.cmd` appends a plain line to `aws-calls.log` ahead of its body, and the first
+version of the file's stand-in appended JSON arrays to that same name, so the case's reader failed to parse the
+first plain line at R5a ("Conversion from JSON failed"). The stand-in now writes `aws-standin-calls.log`, the case
+reads that one, and a "no AWS call" check counts a call seen in either log. Shown on EC2 with a stand-in wrapper that
+appends the same plain line: the unchanged file failed at R5a as the runner saw, and the fixed file passed all 35.
+
+| File | Cases it holds | Spec section | Card |
+|---|---|---|---|
+| `conformance/operator/test-region-network.ps1`, new | R1 to R22 below (R17, the last result, is the check of every run's output), each with a stand-in `aws` that answers each call from files and records the calls it got; it runs on Windows alone, in the harness's throwaway home | [operator.md, region](operator.md#region) and [network](operator.md#network) | #0494 |
+| `scripts/test-set-v111-us-east-2-zones.ps1`, new | The process script `set-v111-us-east-2-zones.ps1`, on a throwaway home under `target/test-set-v111/` with a stand-in `aws` of its own; it needs no harness and runs on Windows and on Linux | [state.md, The regions file](state.md#the-regions-file) | #0494 |
+
+| Case | What it shows |
+|---|---|
+| R1 | `region` with no file prints, on stderr, `Current region: us-east-2` and `No region has a network listed.` and nothing else, with exit 0 and an empty stdout, makes no AWS call and no file |
+| R2 | `region` with a file prints, on stderr, `Current region: <region>` and `Network <region>: <zones>` for each listed network, in the order of the regions' names and the zones' names joined by `, `, exactly, with exit 0, an empty stdout and no ID, makes no AWS call and leaves the file as it was |
+| R3a, R3b | `region -Set us-east-1` writes `regions.json` exactly, with no file and with one: two-space JSON, UTF-8 with no BOM, one LF, members in order; with a file it changes `current` alone and keeps every network; `region` then lists it on stderr; the two progress lines of operator.md (`The current region is now <region>.`, and `<region> has no network listed; network -Region <region> makes one.` when none is listed) are on stderr, with an empty stdout; no AWS call |
+| R4a, R4b | `region -Set` refuses `US-EAST-1`, `us-east`, `useast1`, `us-east-1a` and an empty name, each with a non-zero exit and exactly one stderr line that starts `agentspace: `, which is the last, writes nothing, with no file and with one, and makes no AWS call |
+| R5a | `network -Region us-east-1`, with five zones answered in no order (us-east-1a to d and 1f), makes `ec2 describe-availability-zones`, `cloudformation describe-stacks` (the existence check's read), `cloudformation deploy` and `cloudformation describe-stacks` in order, each with `--region us-east-1` right after the operation, and the deploy with all six slots, `Zone1` to `Zone5` in name order and `Zone6=` empty, as six arguments, and no `--output json`; it prints its two progress lines on stderr (`Making agentspace's network in us-east-1, in 5 zones: <zones>.` and `Recorded the network of us-east-1: 5 zones, <zones>.`, the zones in name order) and nothing on stdout |
+| R5b | The template file the deploy names ends in `agentspace-network.yaml`, existed when the deploy ran, and is gone after the command ends |
+| R5c | `regions.json` is written exactly: `current` us-east-2 (no file before), one network, one subnet a zone in name order |
+| R6 | With a file whose `current` is us-west-2 and which lists us-east-2's network, `network -Region us-east-1` keeps `current` and the other network, and sorts the networks by region |
+| R7a, R7b | `network` is refused, with one `agentspace: ` line, no AWS call and the file unchanged, for a region the file already lists, and for a name the pattern refuses |
+| R8a, R8b | Seven available zones, on a create, are refused after the read of the zones and the existence check's read of the stack, exactly two calls, with operator.md's `agentspace: us-east-1 has 7 available zones, more than the 6 agentspace's network holds, so no network was made.`, no deploy and no file (a); six are taken, one in each of `Zone1` to `Zone6` (b) |
+| R9 | No available zone is refused after the one read of the zones, with operator.md's `agentspace: us-east-1 has no available zone, so no network was made.`, no deploy and no file |
+| R10a, R10b | A describe-stacks answer missing the output `Subnet3` fails with a non-zero exit and one `agentspace: ` line, the last of stderr (the "Making" progress line comes before it), and writes nothing, with no file and with one |
+| R11 | A sign-in failure on `describe-availability-zones` gives [operator.md's](operator.md#aws-failures) exact sign-in line and nothing else on stderr, after the one call |
+| R12a, R12b | The existence check: a `describe-stacks` failure whose text holds `does not exist`, in any case, means no stack, and `network` makes the four calls and records the network (a); a failure of any other text fails with one `agentspace: ` line, no deploy and no file (b) |
+| R12c | A stack in `REVIEW_IN_PROGRESS`, which holds no resources, is no stack: `network` deploys as on the create path, with the four calls in order, the network recorded and exit 0 |
+| R13 | A stack in `ROLLBACK_COMPLETE` fails before the deploy with the one `agentspace: ` line that [operator.md's `network`, step 3](operator.md#network) gives for region us-east-1, naming `aws cloudformation delete-stack --region us-east-1 --stack-name agentspace-network` and `agentspace-operator network -Region us-east-1`, and writes nothing |
+| R14a, R14b | A stack in `CREATE_IN_PROGRESS` (a) or `UPDATE_IN_PROGRESS` (b) fails before the deploy with operator.md's one line, `agentspace: Stack 'agentspace-network' is <status>; try again once that operation has finished.`, and writes nothing |
+| R15 | A stack in `UPDATE_COMPLETE` is deployed over, as an update, and its network recorded, with the four calls in order |
+| R15d | A stack in `UPDATE_ROLLBACK_COMPLETE`, a second complete status, is deployed over, as an update, and its network recorded, with the four calls in order |
+| R15b, R15c | A stack in `DELETE_FAILED` (b) or `UPDATE_ROLLBACK_FAILED` (c), a status no path takes, fails before the deploy with one `agentspace: ` line that names the status and not `delete-stack`, and writes nothing |
+| R16 | Writers keep each other's members (ruling A): the stand-in, on the deploy call, rewrites `regions.json` with another `current` and another region's network, and after `network` the file holds that `current`, that network, the old one and the new one, sorted |
+| R18 | A stable update: the stack holds `us-east-1b`, `1a` and `1d` in slots 1 to 3 (an order no sort of the names gives), as its `Stacks[0].Parameters` say, and the region offers the same three; the deploy passes `Zone1=us-east-1b Zone2=us-east-1a Zone3=us-east-1d Zone4= Zone5= Zone6=`, and the record names each zone's own subnet |
+| R19 | A new zone appended: the stack holds `1a`, `1b` and `1d` in slots 1 to 3 and the region now offers `1c` too; `1c` goes in slot 4 and the others keep theirs (`Zone1=us-east-1a Zone2=us-east-1b Zone3=us-east-1d Zone4=us-east-1c Zone5= Zone6=`) |
+| R20 | A gap is filled, lowest first: the stack holds `1a` and `1d` in slots 1 and 3, slot 2 empty, and the region offers `1c` too; `1c` takes slot 2 |
+| R21 | A zone gone: the stack holds `1a` to `1d` and the region no longer offers `1d`; it keeps slot 4 in the deploy, its subnet stays in the record, and the progress lines count four zones |
+| R22 | Six slots taken and a new zone: the stack holds `1a` to `1f` and the region offers `1a` to `1e` and `1g`; `network` fails after two AWS calls, before the deploy, with operator.md's `agentspace: The network stack in us-east-1 has no empty zone slot for us-east-1g, a zone us-east-1 now offers; network changes nothing. Bring it to Terry.`, writes nothing and makes no folder |
+| R17 | No line of stdout or stderr of any run holds `vpc-` or `subnet-` followed by 8 or more hex digits |
+
+**The script's cases** are named in its own output, `PASS <case>` or `FAIL <case>: <why>`. The stand-in's
+fixtures hold three public subnets (2a, 2b, 2c) and two the script MUST ignore: a subnet in 2a that maps a public
+IP but is routed through a NAT gateway, and a subnet in 2b that is routed to the internet gateway through the
+main route table but maps no public IP. 2a and 2c are associated to a route table of their own; 2b has no
+association, so it takes the main one.
+
+| Case | What it shows |
+|---|---|
+| `three-zones-*` | Exit 0; `regions.json` is written exactly with us-east-2's three zones and the three public subnets, and no before-copy when there was no file; `stack-parameters.json` is untouched; every call is a read of subnets or route tables with `--region us-east-2` right after the operation; the first call asks for the parameters' `SubnetId`, and the rest are filtered by its VPC; the output is counts and yes or no, with no ID |
+| `two-in-a-zone-*` | A zone with two candidates exits 4 and writes nothing |
+| `none-found-*` | A VPC with no public routed subnet exits 4 and writes nothing |
+| `keeps-the-other-network-*` | A `regions.json` that exists is copied to `regions.json.before-v1.11` first, byte for byte; the result keeps `current` and the us-east-1 network and adds us-east-2 after it; no ID is printed |
+| `second-run-*` | A second run exits 4 and changes nothing |
+| `already-lists-us-east-2-*` | A file that already lists us-east-2 exits 4, writes nothing and makes no copy |
+| `copy-exists-*` | A file with `regions.json.before-v1.11` beside it exits 4 and writes nothing |
+| `version-a-string-*`, `upper-case-member-*`, `member-twice-*` | A `regions.json` the Rust reader refuses (`version` the string `"0"`, a member named `Version`, `current` named twice) exits 4 and writes nothing, one pair of results each |
+| `no-run-printed-an-id` | No run's output holds an ID's shape |
+
+**Every ID in these cases is made up**, in AWS's shapes with a marker (`vpc-0a0a0a0a0a0a0a0a0`,
+`subnet-0b0b0b0b0b0b0b0b1`), and no case reads or writes a real `hosts.json`, `regions.json` or
+`stack-parameters.json`. **A reason names what differs and counts, and MUST NOT quote an output, a path or an ID.**
+
+**What was shown, and what was not.** The lane runs only on Windows, so the writer of `test-region-network.ps1`
+ran it on `linux/arm64` in a scratch driver that stood in for the harness's functions, in two ways. **First, against
+a scratch fake of the operator**, a small pwsh program. The first round's fake was written from the writer's
+tasking, which summarized the spec, and not from [operator.md](operator.md#region) itself, and it was wrong where
+the summary was silent: it printed `region`'s listing on stdout and printed no progress line, so the file looked for
+the listing on stdout and required an empty stderr from a success, and 12 of its 28 results failed against the Rust
+operator (the review's finding). The fake and the file were then corrected from operator.md's `region` and `network`
+sections at 37d2572: the listing and every progress line are on stderr and stdout holds nothing
+([Streams](operator.md#streams)), a success is exit 0, an empty stdout and no `agentspace: ` line, a failure's one
+`agentspace: ` line is the last on stderr, `network` passes all six slots, and an update reads the stack's slots from
+its `Stacks[0].Parameters`. **Second, against the Rust operator itself**, built from an extraction of 37d2572 with
+`cargo build -p agentspace-operator` and run in the fake's place by the same driver: **all 35 results passed.** The
+corrected fake passed all 35 results too, and each of 41 loosened fakes failed the results its row names in the
+file's header, and no others; the five new cases R18 to R22 are each failed by a loosened fake of its own
+(`slots-by-name`, `new-zone-last-slot`, `gone-zone-dropped` and `gone-zone-unrecorded`, `full-slots-deploys`), and
+`listing-on-stdout` fails R1, R2 and R3a. **Not shown that way:** the Windows `.cmd` wrapper of the stand-in and the
+quoting of `=` and `,` through `cmd.exe`, which the Windows runner's run shows.
+
+The script's test, `test-set-v111-us-east-2-zones.ps1`, holds 30 results: its first 24 ran against a pwsh stand-in
+for the script, written from the spec, which passed all of them, and each of seven loosened stand-ins (it counts a
+subnet with no public IP, it counts one with no igw- route, it takes two candidates in a zone, it makes no copy, it
+takes a second run, it ignores the copy, it prints the VPC's ID) failed the cases its name says. Its last six, the
+three refusals `version-a-string-*`, `upper-case-member-*` and `member-twice-*` that the third fixer added at
+ee97ab6, ran against the story's own script only. **It ran against the story's own
+`set-v111-us-east-2-zones.ps1` at 37d2572 on `linux/arm64` and passed all 30.**
+
 ## The gaps
 
 **A gap is a spec section that no sorted check covers.** The sorted checks leave these.
