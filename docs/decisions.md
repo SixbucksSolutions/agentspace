@@ -9757,6 +9757,48 @@ host (R6), a smaller image makes that host sooner (M1), and a provisioned host s
   written beside the test as its bound and reason; a write at fault, such as a 5-second wait too short for a
   real holder, is a defect card of its own, folded into v1.11, not fixed under the story.
 
+**Rulings during T01** (2026-12-18, by the architect, each recorded at its story's merge; RFC 2119 keywords
+as above). Where one differs from R1 to R9, Z1 to Z5, M1 to M5, W1 to W3 or D184 L4, it is right. The run
+record is [runs/v1.11-t01.md](runs/v1.11-t01.md).
+- **#0497 (W1 to W3), merged as 4000d51:** W2's 80 runs all passed (alone, the crate's suite, a fresh
+  relink before each run, and beside a Windows runner's build), so W3 takes its second branch: the bound and
+  the reason are written beside the test, with no code change and no defect card. A recurrence is the
+  evidence for the third branch.
+- **#0496 (M1 to M3, M5), merged as ac15aff:** the image parameter for both Linux platforms is the minimal
+  one, the full one kept beside it as a constant. `box/bootstrap.sh`'s `apt-get` calls MUST wait for dpkg's
+  lock (`-o DPkg::Lock::Timeout=300`), since cloud-init installs packages at a minimal host's first boot. No
+  published manifest settled whether the minimal image carries the SSM agent: the change is built anyway, and
+  D184 L5's step 2 is its gate; a throwaway host that does not answer is retired through CloudFormation, and
+  the setting returns to the full image before any install.
+- **#0493 (R1, R2), merged as 06adb9c:** `DEFAULT_REGION` is at `agentspace_operator_api`'s root, and
+  `Call.region` is `Call`'s first field. An explicit us-east-2 in a record reads as no `region`, and a record
+  is written without it. The guard groups its `describe-instances` by region, one call per region. Deploy's
+  shared functions take the region before the stack; the update arm names the record's region, the creation
+  arm the region a creation goes to. `retire`'s and `deploy`'s help name the host's region, and a story that
+  changes the help runs the four files that copy it (architect.md, rule 21).
+- **#0494 (R3 to R5), merged as 3053192:** the regions file's reader and writer fail with
+  `RegionsFailure { Unreadable, NotValid, Unwritable }`, not `StateFailure`, which is the GitHub token's (this
+  changes L4's pin). The file is `<USERPROFILE>\.agentspace\regions.json`, which `AGENTSPACE_STATE_DIR` does
+  not move; it takes no lock, and each writer re-reads it just before writing and changes only its own part.
+  `region -Set` MAY name a region with no network. `network -Region` reads its stack first and follows
+  deploy's existence paths; `ROLLBACK_COMPLETE` names `delete-stack` and the rerun, and every other status it
+  cannot update MUST fail naming the status and `Bring it to Terry.`, and MUST NOT name a delete, since hosts
+  MAY use the stack's subnets. Every deploy of it passes all six zone slots; a zone keeps its slot for the
+  stack's life (a creation fills them in sorted order, a new zone takes the lowest empty slot, a gone zone
+  keeps its own), and a seventh zone fails. A conformance file MUST be judged against the real build before
+  the Windows runner reads it, and a Linux stand-in MUST write what the harness's Windows `.cmd` wrapper
+  writes (found in the turn: two faults a fake hid, one only on Windows).
+- **#0495 (R7, Z1 to Z5), merged as f728887:** a creation's size is the type the deploy would pass (a run's
+  resize type, `-InstanceType`, the platform's new-stack type, else the template's default), and a candidate
+  zone MUST have a subnet in the region's network. A creation with no zone answers, in a provisioning run,
+  each `pending` lease of the host whose type no zone offers `unsatisfiable` with `no_capacity`, through a
+  driver function beside `refuse`, and the run ends `deploy failed` with no stack made; `deploy` fails with
+  its message. The record's region is written under `hosts.lock` before `cloudformation deploy`, and the
+  existence check reads it. R7's refusal reads `agentspace: Region '<r>' has no network; run
+  'agentspace-operator network -Region <r>' first.`, and leaves a run's leases pending, each run making one
+  `describe-stacks` first; #0498 asks to answer them instead. A `REVIEW_IN_PROGRESS` stack left in a record's
+  old region by a creation elsewhere is left behind, as operator.md says.
+
 ### D184. v1.11's layout: five stories in one turn, four on agentspace's EC2 host and one on the laptop, then live checks before the install
 
 **Laid out on Terry's word** (2026-12-18, D183's). RFC 2119 keywords; the capitals are load-bearing. Terry's

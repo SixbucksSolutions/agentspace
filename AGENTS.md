@@ -362,6 +362,13 @@ lease API: projects ask for compute and get a way to SSH in, without knowing wha
   the laptop under its own dev lead; its plan is [docs/plans/v1.11.json](docs/plans/v1.11.json). The same message
   was his word to start T01 once the layout is pushed. **No install of v1.11's programs MAY come before the
   keeper's live checks on throwaway hosts** (D184 L5), on his word.
+- **v1.11-T01 ran 11:20am to 4:21pm Eastern, 2026-12-18,** four dev leads on agentspace's EC2 host, one on the
+  laptop and one Windows runner. It merged #0497 (4000d51), #0496 (ac15aff), #0493 (06adb9c), #0494 (3053192) and
+  #0495 (f728887), each after its Windows check, the operator lane once at #0495's head (2,439 passed). Its
+  rulings are D183's "Rulings during T01", and its run record is [docs/runs/v1.11-t01.md](docs/runs/v1.11-t01.md).
+  **v1.11's epic, #0336, is in Ready For Review**, and its milestones are ended, so `milestones.json` holds none.
+  Its found card, #0498, waits on Terry's placement. **Nothing of v1.11 is installed:** D184 L5's live checks on
+  throwaway hosts come first, on his word, then L6's install.
 - **Where v1.0 got to before its layout:** D105 to D121 in [docs/decisions.md](docs/decisions.md), from
   2026-11-28. The real project is ItineraryWatch, on `linux/arm64` (D105, D106, D109, D110). Every
   host moved to us-east-2, and the four us-west-2 hosts were torn down (D107). v1.0-T00 ran ahead of
