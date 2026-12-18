@@ -107,8 +107,6 @@ const SCP_VAR: &str = "AGENTSPACE_SCP_CMD";
 pub const READY_INSTANCE_VAR: &str = "AGENTSPACE_READY_INSTANCE";
 /// The AWS CLI v2's fixed path (operator.md, Programs it starts).
 const AWS_FIXED_PATH: &str = r"C:\Program Files\Amazon\AWSCLIV2\aws.exe";
-/// The region every call passes (operator.md, AWS failures): the operator API's one constant.
-const REGION: &str = agentspace_operator_api::REGION;
 
 type Lookup = dyn Fn(&str) -> Option<OsString> + Send + Sync;
 
@@ -610,7 +608,7 @@ fn passes_output_json(call: &Call) -> bool {
 /// The AWS CLI's arguments, in gap FB-07's order.
 fn aws_args(call: &Call) -> Vec<OsString> {
     let mut args: Vec<OsString> = vec![call.service.into(), call.operation.into()];
-    args.extend(["--region", REGION].map(OsString::from));
+    args.extend(["--region", call.region].map(OsString::from));
     if passes_output_json(call) {
         args.extend(["--output", "json"].map(OsString::from));
     }
@@ -974,6 +972,7 @@ mod tests {
         );
         let r = runner(&dir, &[(AWS_VAR, &aws)]);
         let call = Call {
+            region: agentspace_operator_api::DEFAULT_REGION,
             service: "ec2",
             operation: "describe-instances",
             args: &["--instance-ids", "i-0123456789abcdef0"],
@@ -1005,6 +1004,7 @@ mod tests {
         let aws = script(&dir, "aws", "echo '  boom  ' >&2; exit 254");
         let r = runner(&dir, &[(AWS_VAR, &aws)]);
         let call = Call {
+            region: agentspace_operator_api::DEFAULT_REGION,
             service: "ec2",
             operation: "x",
             args: &[],
@@ -1024,6 +1024,7 @@ mod tests {
         );
         let r = runner(&dir, &[(AWS_VAR, &aws)]);
         let mut call = Call {
+            region: agentspace_operator_api::DEFAULT_REGION,
             service: "ec2",
             operation: "x",
             args: &[],
@@ -1046,6 +1047,7 @@ mod tests {
             &[(AWS_VAR, &missing), (SSH_VAR, &dir), (SCP_VAR, &missing)],
         );
         let call = Call {
+            region: agentspace_operator_api::DEFAULT_REGION,
             service: "ec2",
             operation: "x",
             args: &[],

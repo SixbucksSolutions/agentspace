@@ -67,6 +67,7 @@ pub fn describe_hosts(aws: &dyn Aws, ids: &[&str]) -> Result<Vec<Described>, Fai
     }
     let filter = format!("Name=instance-id,Values={}", ids.join(","));
     let answer = aws.call(&Call {
+        region: agentspace_operator_api::DEFAULT_REGION,
         service: "ec2",
         operation: "describe-instances",
         args: &["--filters", &filter],
@@ -134,6 +135,7 @@ fn unexpected(member: &str) -> DescribedState {
 /// operator crate (the architect, 2026-11-22, for v0.08-T02).
 pub fn stop_host(aws: &dyn Aws, id: &str) -> Result<(), Failure> {
     aws.call(&Call {
+        region: agentspace_operator_api::DEFAULT_REGION,
         service: "ec2",
         operation: "stop-instances",
         args: &["--instance-ids", id],
@@ -187,6 +189,7 @@ pub fn send_horizon_on(
     let command = platform.horizon_command(horizon)?;
     let parameters = run_command::parameters(platform, &command);
     aws.call(&Call {
+        region: agentspace_operator_api::DEFAULT_REGION,
         service: "ssm",
         operation: "send-command",
         args: &[

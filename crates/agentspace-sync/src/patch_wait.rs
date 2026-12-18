@@ -161,6 +161,7 @@ fn check(
         return Ok(Check::NotOnline);
     }
     let sent = aws.call(&Call {
+        region: agentspace_operator_api::DEFAULT_REGION,
         service: "ssm",
         operation: "send-command",
         args: &[
@@ -199,6 +200,7 @@ fn check(
         // A failed poll is polled again: the invocation is often not readable for a moment after
         // send-command (operator.md, Calls by command).
         let Ok(invocation) = aws.call(&Call {
+            region: agentspace_operator_api::DEFAULT_REGION,
             service: "ssm",
             operation: "get-command-invocation",
             args: &["--command-id", command_id, "--instance-id", id],
@@ -234,6 +236,7 @@ fn check(
 fn session_manager_online(aws: &dyn Aws, id: &str) -> Result<bool, Failure> {
     let filter = format!("Key=InstanceIds,Values={id}");
     let answer = aws.call(&Call {
+        region: agentspace_operator_api::DEFAULT_REGION,
         service: "ssm",
         operation: "describe-instance-information",
         args: &["--filters", &filter],

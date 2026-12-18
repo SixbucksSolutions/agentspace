@@ -228,6 +228,7 @@ pub(crate) fn host_stack_keyed(
 pub(crate) fn read_image(aws: &dyn Aws, parameter: &str) -> Result<String, Failure> {
     let answer = aws
         .call(&Call {
+            region: agentspace_operator_api::DEFAULT_REGION,
             service: "ssm",
             operation: "get-parameter",
             args: &["--name", parameter],
@@ -261,6 +262,7 @@ pub(crate) fn is_image_id(text: &str) -> bool {
 /// <platform>` for a host not on `linux/arm64` (Messages; pins P12 and P44 of v0.12-T01).
 pub(crate) fn existence(aws: &dyn Aws, stack: &str, project: &str) -> Result<Existence, Failure> {
     let answer = match aws.call(&Call {
+        region: agentspace_operator_api::DEFAULT_REGION,
         service: "cloudformation",
         operation: "describe-stacks",
         args: &["--stack-name", stack],
@@ -363,6 +365,7 @@ fn run_deploy(
         args.extend(overrides.iter().map(String::as_str));
     }
     aws.call(&Call {
+        region: agentspace_operator_api::DEFAULT_REGION,
         service: "cloudformation",
         operation: "deploy",
         args: &args,
@@ -400,6 +403,7 @@ fn refresh_instance(
     registry::set_instance_keyed(&home, key, None, None)?;
     let answer = aws
         .call(&Call {
+            region: agentspace_operator_api::DEFAULT_REGION,
             service: "cloudformation",
             operation: "describe-stacks",
             args: &["--stack-name", stack],

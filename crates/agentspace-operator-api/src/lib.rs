@@ -103,10 +103,15 @@ pub enum Output {
     Checked,
 }
 
-/// The one AWS region every call names, as a literal, for `concat!` in a help text or a message
-/// built at compile time (D107, D111). **It MUST be the only place the region is written in product
-/// code**: [`REGION`] is made from it, and every crate that calls AWS or names the region reads one
-/// or the other from here. The region is not configurable.
+/// The region of a host whose record names none, and so of every host made before v1.11 (D107,
+/// D111, D183 R1, R2). **It MUST be the only region literal in product code**: a call about a host
+/// names that host's region ([`Call::region`]), which is this one for a record with none.
+pub const DEFAULT_REGION: &str = "us-east-2";
+
+/// The one region literal, for `concat!` in a help text built at compile time. **Pinned item's
+/// stand-in, removed by E1.11-T01-S01 (D183 R2) before its head**: a help line names the region
+/// it acts in, and no product code reads this.
+#[doc(hidden)]
 #[macro_export]
 macro_rules! region {
     () => {
@@ -114,15 +119,18 @@ macro_rules! region {
     };
 }
 
-/// The region every AWS call passes as `--region`, and every message and help line names: the
-/// one literal [`region!`] expands to.
-pub const REGION: &str = region!();
+/// **Removed by E1.11-T01-S01 (D183 R2) before its head**: every call names [`Call::region`].
+#[doc(hidden)]
+pub const REGION: &str = DEFAULT_REGION;
 
-/// One AWS CLI call. The runner adds `--region <REGION>` and `--output json`, in gap FB-07's
-/// order. The call's shape decides `--output json`, not its [`Output`]: every call passes it but
+/// One AWS CLI call. The runner adds `--region <region>`, the call's [`Call::region`], and
+/// `--output json`, in gap FB-07's order. The call's shape decides `--output json`, not its [`Output`]: every call passes it but
 /// `cloudformation deploy` and `ec2 wait instance-stopped` (operator.md, AWS failures).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct Call<'a> {
+    /// The region the call acts in, which the runner passes as `--region` (D183 R2, D184 L4): the
+    /// region of the host the call is about ([`DEFAULT_REGION`] for a record with none).
+    pub region: &'a str,
     pub service: &'a str,
     pub operation: &'a str,
     /// The operation's own arguments, in the order Calls by command gives them.

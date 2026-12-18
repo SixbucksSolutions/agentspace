@@ -126,6 +126,7 @@ pub fn cache_unreadable(path: &Path) -> Failure {
 /// fails under AWS failures.
 pub fn instance_id_from_stack(aws: &dyn Aws, stack: &str) -> Result<String, Failure> {
     let answer = aws.call(&Call {
+        region: agentspace_operator_api::DEFAULT_REGION,
         service: "cloudformation",
         operation: "describe-stacks",
         args: &["--stack-name", stack],

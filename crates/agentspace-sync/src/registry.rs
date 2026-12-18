@@ -313,6 +313,7 @@ mod tests {
             full_run_at: None,
             fingerprint: None,
             platform: None,
+            region: None,
             project: "agentspace".into(),
             stack: "agentspace-host-agentspace".into(),
             state: HostState::Creating,
@@ -419,6 +420,7 @@ mod tests {
             hosts: vec![agentspace_hosts::Host {
                 project: "swimcoach".to_string(),
                 platform: None,
+                region: None,
                 stack: "agentspace-host-swimcoach".to_string(),
                 state: agentspace_hosts::HostState::Ready,
                 instance_id: None,

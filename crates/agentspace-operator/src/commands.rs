@@ -688,6 +688,7 @@ pub(crate) fn stop(parts: &Parts, host: &HostRef) -> Result<(), Failure> {
     let id = instance_id(parts, host)?;
     agentspace_run::forget_ready_instance();
     parts.aws.call(&Call {
+        region: agentspace_operator_api::DEFAULT_REGION,
         service: "ec2",
         operation: "stop-instances",
         args: &["--instance-ids", &id],
@@ -786,6 +787,7 @@ fn going_away(state: &str) -> bool {
 /// command decides (operator.md, status; pin T02-S03-P1 of v1.0-T02).
 fn describe_instance(aws: &dyn Aws, id: &str, with_type: bool) -> Result<Described, Failure> {
     let answer = aws.call(&Call {
+        region: agentspace_operator_api::DEFAULT_REGION,
         service: "ec2",
         operation: "describe-instances",
         args: &["--instance-ids", id],
@@ -827,6 +829,7 @@ fn describe_instance(aws: &dyn Aws, id: &str, with_type: bool) -> Result<Describ
 /// One `ec2 describe-volumes --volume-ids <vol>` (JSON): `Volumes[0].Size`, in GiB.
 fn volume_size(aws: &dyn Aws, volume_id: &str) -> Result<i64, Failure> {
     let answer = aws.call(&Call {
+        region: agentspace_operator_api::DEFAULT_REGION,
         service: "ec2",
         operation: "describe-volumes",
         args: &["--volume-ids", volume_id],
@@ -843,6 +846,7 @@ fn volume_size(aws: &dyn Aws, volume_id: &str) -> Result<i64, Failure> {
 fn ssm_online(aws: &dyn Aws, id: &str) -> Result<bool, Failure> {
     let filter = format!("Key=InstanceIds,Values={id}");
     let answer = aws.call(&Call {
+        region: agentspace_operator_api::DEFAULT_REGION,
         service: "ssm",
         operation: "describe-instance-information",
         args: &["--filters", &filter],
@@ -968,6 +972,7 @@ pub fn grow(parts: &Parts, host: &HostRef, gib: i32) -> Result<(), Failure> {
     );
     let new_text = new.to_string();
     parts.aws.call(&Call {
+        region: agentspace_operator_api::DEFAULT_REGION,
         service: "ec2",
         operation: "modify-volume",
         args: &["--volume-id", volume, "--size", &new_text],

@@ -59,6 +59,7 @@ fn a_call_of_the_stand_in_starts_at_most_two_processes() {
     let before = processes_held(job);
     rig.runner()
         .call(&Call {
+            region: agentspace_operator_api::DEFAULT_REGION,
             service: "ec2",
             operation: "describe-instances",
             args: &[],

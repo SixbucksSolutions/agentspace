@@ -42,6 +42,7 @@ fn record(project: &str, state: HostState, instance_id: Option<&str>) -> Record 
         full_run_at: None,
         fingerprint: None,
         platform: None,
+        region: None,
         project: project.to_string(),
         stack: agentspace_hosts::stack_name(project),
         state,
@@ -3292,6 +3293,7 @@ fn swimcoach_hosts() -> agentspace_hosts::Hosts {
         hosts: vec![agentspace_hosts::Host {
             project: "swimcoach".to_string(),
             platform: None,
+            region: None,
             stack: "agentspace-host-swimcoach".to_string(),
             state: agentspace_hosts::HostState::Ready,
             instance_id: None,

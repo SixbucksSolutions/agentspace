@@ -1108,6 +1108,7 @@ mod tests {
             hosts: vec![Host {
                 project: BOX_PROJECT.to_string(),
                 platform: None,
+                region: None,
                 stack: "agentspace-host-swimcoach".to_string(),
                 state: HostState::Ready,
                 instance_id: None,

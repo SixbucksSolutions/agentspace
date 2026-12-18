@@ -170,6 +170,7 @@ pub(crate) fn start_and_wait_with(
             );
             // The wait's exit code is not checked (B-34): the start request after it is the check.
             let _ = aws.call(&Call {
+                region: agentspace_operator_api::DEFAULT_REGION,
                 service: "ec2",
                 operation: "wait",
                 args: &["instance-stopped", "--instance-ids", id],
@@ -212,6 +213,7 @@ pub fn would_start(aws: &dyn Aws, instance_id: &str) -> Result<bool, Failure> {
 /// from it (FB-08).
 fn describe_instance(aws: &dyn Aws, id: &str, member: answer::Member) -> Result<String, Failure> {
     let answer = aws.call(&Call {
+        region: agentspace_operator_api::DEFAULT_REGION,
         service: "ec2",
         operation: "describe-instances",
         args: &["--instance-ids", id],
@@ -223,6 +225,7 @@ fn describe_instance(aws: &dyn Aws, id: &str, member: answer::Member) -> Result<
 /// `ec2 start-instances --instance-ids <id>` (JSON), read no further than its exit code.
 fn start_instance(aws: &dyn Aws, id: &str) -> Result<(), Failure> {
     aws.call(&Call {
+        region: agentspace_operator_api::DEFAULT_REGION,
         service: "ec2",
         operation: "start-instances",
         args: &["--instance-ids", id],
@@ -292,6 +295,7 @@ fn wait(
 fn session_manager_online(aws: &dyn Aws, id: &str) -> Result<bool, Failure> {
     let filter = format!("Key=InstanceIds,Values={id}");
     let answer = aws.call(&Call {
+        region: agentspace_operator_api::DEFAULT_REGION,
         service: "ssm",
         operation: "describe-instance-information",
         args: &["--filters", &filter],
@@ -333,6 +337,7 @@ fn patch_pending(
     check: &PatchCheck,
 ) -> Result<bool, Failure> {
     let sent = aws.call(&Call {
+        region: agentspace_operator_api::DEFAULT_REGION,
         service: "ssm",
         operation: "send-command",
         args: &[
@@ -358,6 +363,7 @@ fn patch_pending(
         // A failed poll is polled again: the invocation is often not readable for a moment after
         // send-command (operator.md, Calls by command).
         let Ok(invocation) = aws.call(&Call {
+            region: agentspace_operator_api::DEFAULT_REGION,
             service: "ssm",
             operation: "get-command-invocation",
             args: &["--command-id", command_id, "--instance-id", id],

@@ -153,6 +153,7 @@ pub(crate) fn retire(parts: &Parts, key: &HostKey) -> Result<(), Failure> {
             parts
                 .aws
                 .call(&Call {
+                    region: agentspace_operator_api::DEFAULT_REGION,
                     service: "cloudformation",
                     operation: "delete-stack",
                     args: &["--stack-name", &stack],
@@ -300,6 +301,7 @@ enum Stack {
 /// status with its own message (pins P7 and P15).
 fn read_stack(aws: &dyn Aws, stack: &str) -> Result<Stack, Failure> {
     let answer = match aws.call(&Call {
+        region: agentspace_operator_api::DEFAULT_REGION,
         service: "cloudformation",
         operation: "describe-stacks",
         args: &["--stack-name", stack],

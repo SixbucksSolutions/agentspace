@@ -21,6 +21,7 @@ const LINUX_AMD64_STACK: &str = "agentspace-linux-amd64-host-agentspace";
 fn on(project: &str, platform: &str, stack: &str, state: HostState) -> agentspace_hosts::Host {
     agentspace_hosts::Host {
         platform: Some(platform.to_string()),
+        region: None,
         stack: stack.to_string(),
         ..host(project, state)
     }

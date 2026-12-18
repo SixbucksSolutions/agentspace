@@ -12,6 +12,7 @@ const AWS_FIXED_PATH: &str = r"C:\Program Files\Amazon\AWSCLIV2\aws.exe";
 
 fn call<'a>(output: Output, args: &'a [&'a str]) -> Call<'a> {
     Call {
+        region: agentspace_operator_api::DEFAULT_REGION,
         service: "ec2",
         operation: "describe-instances",
         args,
@@ -277,6 +278,7 @@ fn every_call_but_deploy_and_the_stopped_wait_passes_output_json() {
         for output in [Output::Json, Output::PassThrough, Output::Ignore] {
             let rig = Rig::new();
             let c = Call {
+                region: agentspace_operator_api::DEFAULT_REGION,
                 service,
                 operation,
                 args,

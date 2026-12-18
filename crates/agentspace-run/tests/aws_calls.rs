@@ -9,6 +9,7 @@ use serde_json::json;
 
 fn call<'a>(output: Output, args: &'a [&'a str]) -> Call<'a> {
     Call {
+        region: agentspace_operator_api::DEFAULT_REGION,
         service: "ec2",
         operation: "describe-instances",
         args,
@@ -76,6 +77,7 @@ fn pass_through_call_has_region_but_no_output_flag() {
         "CAPABILITY_IAM",
     ];
     let c = Call {
+        region: agentspace_operator_api::DEFAULT_REGION,
         service: "cloudformation",
         operation: "deploy",
         args: &own,
@@ -106,6 +108,7 @@ fn ignore_call_has_region_and_no_output_flag() {
     rig.env.set("AGENTSPACE_AWS_CMD", s.value());
     let own = ["--instance-ids", "i-0123456789abcdef0"];
     let c = Call {
+        region: agentspace_operator_api::DEFAULT_REGION,
         service: "ec2",
         operation: "wait",
         args: &["instance-stopped", own[0], own[1]],
