@@ -9644,6 +9644,175 @@ Progress.
 - **Work stopped on Terry's word** that evening, relayed by the keeper: the turn's work in flight was
   finished and nothing new was started. L5 and L6 wait on his word.
 
+## v1.11: hosts anywhere
+
+### D183. v1.11's design: a region a host keeps for life, a zone chosen at creation, a minimal image behind a live gate, and #0014 moved to v1.13
+
+**Designed 2026-12-18 by the architect, on Terry's word to lay out v1.11 (#0336)** ("This is my word to lay
+out v1.11 (#0336): design it and create its stories"), each card's design brought to him one question at a
+time, each approved as the architect recommended: **#0280** at 10:15am Eastern ("Approve #0280"), **#0315**
+at 10:15am ("Approve #0315"), **#0317** at 10:17am ("Approve #0317"), **#0014** moved to v1.13 at 10:17am
+("Move to v1.13"), and **#0492** at 10:18am ("Approve #0492"). RFC 2119 keywords; the capitals are
+load-bearing. Each claim was read against the code at 249ab77; what AWS holds was read by the keeper,
+read-only, at 10:10am, with no ID printed. A dev lead's premise check MAY still change a ruling, through the
+architect.
+
+**What the reading found**
+- **The region is one compile-time literal**, `agentspace_operator_api::region!()`, `"us-east-2"`, from which
+  `REGION` is made; product code reads it in six places in five crates (the operator's help and `retire`,
+  `agentspace-run`'s runner, which adds `--region` to every AWS call, the ProxyCommand's tunnel and
+  `agentspace-sync`'s deploy). Tests and conformance files hold about 60 more literals.
+- **A stack update passes no parameter at all** (`agentspace-sync`'s deploy, pin P6), so every value keeps
+  its previous one: a changed subnet in the laptop's files can never move or rebuild a live host. Only a
+  stack `deploy` creates takes `SubnetId` and `VpcId`. **`cloudformation deploy` sends the template on every
+  update**, so a change to the template's first boot (`UserData`) reaches every live stack at its next deploy.
+- **Every host is in us-east-2a:** six stacks, four running and two stopped. us-east-2's VPC has a public
+  subnet in each of 2a, 2b and 2c (D112), and all three zones offer all ten types of the size ladders
+  (`c9g.large`, `m9g.large` to `m9g.4xlarge`, `c8a.large`, `m8a.large` to `m8a.4xlarge`).
+- **us-east-1 has one VPC, its default**; zones 1a to 1d offer all ten types, 1f offers the `c8a` and
+  `m8a` types only, and there is no 1e. Canonical's full and `server-minimal` 26.04 parameters exist there and
+  in us-east-2 for both arches.
+- **Nothing of agentspace's installs the SSM agent:** every Linux host gets it from Canonical's full image,
+  as a snap, and the ProxyCommand's tunnel and Run Command, the way back in (D181 H7), both need it.
+- **#0492's test writes in a folder of its own**, under `%TEMP%` with a random name, and its write had
+  retried every 50 milliseconds for its whole 5 seconds when it failed.
+
+**#0280: a region a host keeps for life (rulings R1 to R8)**
+- **R1, a host keeps the region it was made in.** The host registry's record gains `region`, written after
+  `platform`; absent means us-east-2, and a writer omits it for us-east-2, so every record today reads as it
+  is and the file stays byte for byte. A reader takes an explicit `us-east-2` as equal to absent. The
+  programs that read it are installed together, as D91's were.
+- **R2, every AWS call about a host names that host's region**: the tunnel, `status`, the guard, the idle
+  backstop's reads, start, stop, resize, `grow`, `retire` and a stack update. The literal goes:
+  `agentspace_operator_api::DEFAULT_REGION`, `"us-east-2"`, is the region of a record with none and the only
+  region literal in product code, and a help line or message names the region it acts in.
+- **R3, the current region is a laptop setting**, `%USERPROFILE%\.agentspace\regions.json`, which also holds
+  each region's network: its VPC and one public subnet per zone. No ID is ever committed or printed. A
+  missing file reads as current `us-east-2` with no network listed, and then a stack `deploy` creates in
+  us-east-2 takes `SubnetId` and `VpcId` from `stack-parameters.json`, as today.
+- **R4, the commands:** `agentspace-operator region` prints the current region and the regions with a
+  network, by zone names alone; `region -Set <region>` sets the current one; `network -Region <region>`
+  makes a network in a region with none.
+- **R5, a network agentspace makes:** `network` deploys a stack, `agentspace-network`, from a template of its
+  own: one VPC, an internet gateway, and one public subnet a zone in every available zone of the region, each
+  mapping a public IPv4 at launch. It records the stack's outputs in `regions.json`. us-east-2 keeps Terry's
+  own VPC: a script Terry runs once after the install records its three public subnets by their shape, as
+  D112's did, printing counts only.
+- **R6, no host is ever moved by agentspace.** After a switch, a project's next lease still goes to its host
+  in the old region. A project's host is brought to the new region by its `retire`, on Terry's word, since it
+  deletes the disk, and the project's next lease makes the host there.
+- **R7, one host a project and platform** (D25, D91), in one region at a time; a stack `deploy` creates is
+  made in the current region and its record says so.
+- **R8, the 15 to 30 minutes** count from Terry's word to every chosen project's lease `ready` in the new
+  region: one `region -Set`, a `retire` a project, and a new host's provisioning, about 4 to 6 minutes, the
+  projects side by side. A region's first use adds its `network`.
+
+**#0315: a zone chosen at creation (rulings Z1 to Z5)**
+- **Z1, the fewest hosts:** a stack `deploy` creates goes in the zone of the current region that holds the
+  fewest agentspace hosts, counted from one `ec2 describe-instances` of the region's agentspace instances
+  that are not terminated, by `Placement.AvailabilityZone`; a tie goes to the first zone in name order.
+- **Z2, only a zone that offers the whole ladder:** a zone is a candidate only when it offers every type of
+  the host's platform's size ladder (`agentspace-driver-ec2`'s `instance_type_on` over `SIZES`), read with one
+  `ec2 describe-instance-type-offerings --location-type availability-zone` a creation, so a later resize
+  never meets a type its zone lacks. With no such zone, the candidates are the zones that offer the size
+  asked; with none of those, the lease is `unsatisfiable`, and no stack is made.
+- **Z3, the subnet is the zone's**, from the region's network (R3); with no network listed for us-east-2, the
+  one subnet of `stack-parameters.json`, and the count and the offer check are skipped.
+- **Z4, a host is never moved** (#0315): its stack is never given another subnet (an update passes none).
+- **Z5, a capacity failure at creation fails as today**, with no second try in another zone: a failed
+  creation leaves a stack in `ROLLBACK_COMPLETE` to delete first. A card of its own if it is ever met.
+
+**#0317: Ubuntu's minimal image behind a live gate (rulings M1 to M5)**
+- **M1, new Linux hosts take Ubuntu 26.04 `server-minimal`**,
+  `/aws/service/canonical/ubuntu/server-minimal/26.04/stable/current/<arch>/hvm/ebs-gp3/ami-id`, on
+  `linux/arm64` and `linux/amd64`, once the live gate (M4) has passed. A live host keeps its image, since an
+  image never changes on a live stack.
+- **M2, the image is one setting a platform** in `agentspace-platforms`, so a return to the full image is one
+  line.
+- **M3, what minimal lacks is installed by the bootstrap or `box/system`**, never by a change to the
+  template's first boot, which every live stack would take at its next deploy. **If the minimal image lacks
+  the SSM agent or snapd, the story stops and comes to the architect** before anything else: without the
+  agent a new host is reachable by no route agentspace has.
+- **M4, the gate,** the keeper's, on Terry's word, before the install: a throwaway `linux/arm64` host on the
+  minimal image MUST pass the tunnel, a Run Command, the whole `box/system` install, the idle check and the
+  patch service, and MUST NOT be slower to `ready` than a throwaway host on the full image made just before it;
+  disk used and package count are recorded beside it. A host that fails it leaves M2's setting on the full
+  image, and #0317 is done as checked, with why.
+- **M5, no Debian:** `box/system` assumes Ubuntu's apt, snap and package names, and another distribution is a
+  profile of its own (D4).
+
+**#0014 moves whole to v1.13 (#0338)** (R9). A host replaced rather than patched still loses its checkout and
+its sessions' transcripts, which then need a home that outlives the host; and under R1 a baked image would
+be built or copied into every region used, for both arches. A region's move is already a retire and a new
+host (R6), a smaller image makes that host sooner (M1), and a provisioned host starts in about 25 seconds
+(D162). It fits v1.13's disposable hosts beside #0015 and #0017. D25 stands until then.
+
+**#0492: the Windows flake (rulings W1 to W3)**
+- **W1, a laptop story**, with no Linux-testable part (D139 E1), under a laptop dev lead at Opus/high started
+  by the keeper, since its fix MAY be code.
+- **W2, the cause from runs:** at least 20 runs of the one test alone in a row, then 20 of the crate's whole
+  suite, each failure's time recorded, with C: at 200 GB free or more. No setting of Terry's laptop is
+  changed, Defender's included.
+- **W3, the outcome:** a test at fault is fixed to pass reliably; an outside holder that cannot be avoided is
+  written beside the test as its bound and reason; a write at fault, such as a 5-second wait too short for a
+  real holder, is a defect card of its own, folded into v1.11, not fixed under the story.
+
+### D184. v1.11's layout: five stories in one turn, four on agentspace's EC2 host and one on the laptop, then live checks before the install
+
+**Laid out on Terry's word** (2026-12-18, D183's). RFC 2119 keywords; the capitals are load-bearing. Terry's
+same message is the word to start T01 once the layout is pushed.
+
+| Story | Card | Rulings | Carries | Side | Estimate | Windows check at its final head (D139 E4) |
+|---|---|---|---|---|---|---|
+| E1.11-T01-S01 | #0493 | R1, R2 | #0280's host region | EC2 | 2.75 h | The operator's, `agentspace-run`'s, `agentspace-hosts`', `agentspace-ssh-proxy`'s, `agentspace-sync`'s and `agentspace-driver-ec2`'s tests |
+| E1.11-T01-S02 | #0494 | R3 to R5 | #0280's setting and networks | EC2 | 2.75 h | The operator's and `agentspace-state`'s tests |
+| E1.11-T01-S03 | #0495 | R7, Z1 to Z5 | #0315 | EC2 | 2.5 h | `agentspace-sync`'s and `agentspace-driver-ec2`'s tests; the operator lane, once, at this head (L2) |
+| E1.11-T01-S04 | #0496 | M1 to M3, M5 | #0317 | EC2 | 2 h | `agentspace-platforms`' and `agentspace-sync`'s tests |
+| E1.11-T01-S05 | #0497 | W1 to W3 | #0492 | Laptop | 2 h | Its own: it runs on Windows |
+
+- **L1, one turn, T01, cap 6 hours** (D166): S01 to S04 on agentspace's `linux/arm64` host under an `m` plan
+  lease, a dev lead each (`Agentspace Inception v1.11 T01 dev lead <n> (EC2)`, one to four by story), with one
+  Windows runner on the laptop; S05 under `Agentspace Inception v1.11 T01 dev lead (laptop)`. The plan counts
+  9 agents at once, which `m` holds. The release's cap is 6 hours. Its plan is
+  [plans/v1.11.json](plans/v1.11.json).
+- **L2, the operator lane runs once**, at S03's final head with S01 and S02 merged under it, and S04 too if it
+  has merged; a story that changes the operator's help runs the four files that copy it at its own head
+  (architect.md, rule 21).
+- **L3, merged in story order where they meet:** S01, then S02, then S03. `agentspace-sync`'s deploy is S01's
+  calls, S02's nothing and S03's creation; `agentspace-operator` is S01's callers and S02's commands;
+  docs/operator.md and docs/state.md are everyone's, each in its own sections. A story that merges after
+  another that shares a file rebases on `main` before its final head. S04 and S05 MAY merge at any time.
+- **L4, pinned where stories meet:**
+  - S01 owns `agentspace_operator_api::DEFAULT_REGION: &str` and the record's region:
+    `agentspace_hosts::Host` gains `region: Option<String>` and `pub fn region(&self) -> &str`, which gives
+    `DEFAULT_REGION` for `None`; and `agentspace_operator_api::Call` gains `pub region: &'a str`, which the
+    runner passes as `--region`.
+  - S02 owns `regions.json`, its schema `schemas/state/regions.state.schema.json`, and its one reader and
+    writer in `agentspace-state`: `pub fn read_regions(home: &Path) -> Result<Regions, StateFailure>` and
+    `pub fn write_regions(home: &Path, regions: &Regions) -> Result<(), StateFailure>`, where `Regions` holds
+    `current: String` and `networks: Vec<Network>`, `Network` holds `region`, `vpc` and
+    `subnets: Vec<Subnet>`, `Subnet` holds `zone` and `subnet`, and `Regions::network(&self, region: &str) ->
+    Option<&Network>` finds one.
+  - S03 builds against both with stand-ins until they merge, then rebases.
+- **L5, the live checks come before the install** (D183 R8, M4, Z1), the keeper's, on Terry's word to add a
+  throwaway project to `projects.json`, make its hosts and retire them, from a build of `main` with S01 to S04
+  merged, one host at a time, each released and retired before the next:
+  1. **The baseline:** a `linux/arm64` lease for the throwaway project with the installed programs, on the
+     full image in us-east-2a; time to `ready`, disk used and package count.
+  2. **Minimal and zone:** Terry runs R5's us-east-2 script first, which the installed programs never read;
+     then the same lease with the new build in us-east-2: it lands in 2b (Z1); the tunnel, a Run
+     Command, `sync` exit 0, the idle timer and the patch service; time to `ready`, disk used and package
+     count against step 1 (M4).
+  3. **The region switch, timed:** `region -Set us-east-1`, `network -Region us-east-1`, then the same lease:
+     `ready` in us-east-1a (Z2 leaves out 1f), and ssh in; then `region -Set us-east-2`. The time from the
+     `-Set` to `ready` is the switch shown live (#0336's "Done when").
+  Then the throwaway project is removed from `projects.json`. The us-east-1 network stack MAY stay; it costs
+  nothing.
+- **L6, then the install:** the keeper installs the laptop's programs, and `region` shows us-east-2 with three
+  zones; no live host changes. The way back is the build before it, kept
+  by the keeper.
+- **L7, carried:** #0014 moves whole to v1.13's epic, #0338 (R9), with its text.
+
 ## Keys
 
 ### D17. The CA key lives on the laptop, owner-only and without a passphrase

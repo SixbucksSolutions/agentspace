@@ -353,6 +353,15 @@ lease API: projects ask for compute and get a way to SSH in, without knowing wha
   (#0336) is in In Progress on his word** ("Looks like it's time to move v1.11 into in progress", 9:07am Eastern,
   2026-12-18), which is not the word to lay it out: it MUST NOT be laid out until Terry says so. Its `v1.11` milestone is added with its stories at layout. **The architect who lays
   out v1.11 reads [docs/handoff-v1.11.md](docs/handoff-v1.11.md) first**; it stands alone.
+- **v1.11 (#0336) is laid out on Terry's word** (2026-12-18: "This is my word to lay out v1.11 (#0336)"), its
+  design D183, approved card by card from 10:15am to 10:18am Eastern, and its layout D184: a host keeps its region
+  for life and a laptop setting names the region for new hosts (#0280), a new host goes in the least-used zone
+  that offers its whole size ladder (#0315), and new Linux hosts take Ubuntu 26.04 `server-minimal` behind a live
+  gate (#0317). **#0014 moved whole to v1.13 (#0338)** ("Move to v1.13"). Five stories, #0493 to #0497, in Ready
+  For Work, as one turn, T01, cap 6 hours: four on agentspace's EC2 host, a dev lead each, and #0497 (#0492) on
+  the laptop under its own dev lead; its plan is [docs/plans/v1.11.json](docs/plans/v1.11.json). The same message
+  was his word to start T01 once the layout is pushed. **No install of v1.11's programs MAY come before the
+  keeper's live checks on throwaway hosts** (D184 L5), on his word.
 - **Where v1.0 got to before its layout:** D105 to D121 in [docs/decisions.md](docs/decisions.md), from
   2026-11-28. The real project is ItineraryWatch, on `linux/arm64` (D105, D106, D109, D110). Every
   host moved to us-east-2, and the four us-west-2 hosts were torn down (D107). v1.0-T00 ran ahead of
