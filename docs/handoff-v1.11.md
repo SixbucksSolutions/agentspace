@@ -37,11 +37,11 @@ where this file does not replace it.
 ## Where things stand
 
 - **v1.10 (#0335) is in Completed** (Terry, on the board, 9:53pm Eastern, 2026-12-17: "Reviewed & approved") with
-  its five stories, #0487 to #0491, which ran as one turn, T01 (D182). **None of it is installed.** The keeper's
-  live check on a throwaway `linux/amd64` host (D182 L5) comes first, on Terry's word, once he has made a GitHub
-  token for `SixbucksSolutions/agentspace`; then the install and agentspace's host's sync (L6). **No install of
-  v1.11 MAY come before L5 passes**, since an install of v1.11 carries v1.10's code with it, `box/system`
-  included, which every Linux host takes at its next full run.
+  its five stories, #0487 to #0491, which ran as one turn, T01 (D182). **It is installed** (2026-12-18, on Terry's
+  word, D182 L5 and L6 as he changed them): the live check on a throwaway `linux/amd64` host passed, the way back
+  in included; the laptop's programs were installed at 9:52am Eastern, and agentspace's host synced at 9:53am,
+  which purged Instance Connect and restarted sshd ([runs/v1.10-t01.md](runs/v1.10-t01.md)). Every other Linux
+  host takes v1.10's `box/system` at its next full run.
 - **v1.11 (#0336) is in In Progress** on Terry's word (9:07am Eastern, 2026-12-18), moved by the architect.
   **No `v1.11` milestone is in `scripts/milestones.json`:** a release milestone counts its stories, never its
   epic, and v1.11 has none and no cap yet, so the architect who lays it out adds it with them, then tells the
@@ -118,7 +118,6 @@ story under a Windows runner or a laptop dev lead, and can run beside the EC2 st
   operator's help runs the four files that copy it at its own head (architect.md, rule 21).
 - **Live checks on real hosts are the keeper's**, on Terry's word: a host in a second region, a host in another
   zone, a host on a new image. Each costs a host for a while, and each is retired after.
-- **v1.10's live check (L5) comes before any of them**, as above.
 
 ## What you own, and what the keeper owns (D126)
 
@@ -173,12 +172,9 @@ the list:
 
 ## Open rows
 
-- **v1.10's live check and install (D182 L5, L6, as Terry changed them on 2026-12-18)**: L5's steps 1 to 3 and
-  5 on a throwaway `linux/amd64` host, then the install and agentspace's host's sync, before v1.11's work. L5's
-  step 4 (GitHub), L6's check of it and G8's logout of each Linux host's hand `gh` sign-in wait until Terry has
-  made and stored the project's token. Confirm with the keeper that the install is done before relying on it.
-- **The first `sync` of v1.10 to agentspace's own host purges EC2 Instance Connect and restarts sshd** (the run
-  record, #0488). The way back in is Run Command's `agentspace-sshd-restore`, which L5 shows first.
+- **v1.10's GitHub half waits on the project's token:** L5's step 4, its check on agentspace's host, and G8's
+  logout of each Linux host's hand `gh` sign-in, each on Terry's word once he has made the token and stored it
+  with `agentspace-operator github-token -Project agentspace`.
 - **The Windows runner of v1.10-T01** is idle; its session is the keeper's to archive on Terry's word, and its
   logs under `as-runs\v110t01-winrun` on the laptop MAY now be deleted.
 - **`/home/ubuntu/runs`** holds finished turns' output, v1.10's included, which MAY be deleted on Terry's word. It

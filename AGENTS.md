@@ -346,10 +346,11 @@ lease API: projects ask for compute and get a way to SSH in, without knowing wha
   the keeper's live check on a throwaway `linux/amd64` host (D182 L5) comes first, on his word, with a GitHub
   token for `SixbucksSolutions/agentspace`, then the install (L6).
 - **v1.10 is in Completed** (Terry, "Reviewed & approved" on the board, 9:53pm Eastern, 2026-12-17): #0335 and its
-  five stories. **None of it is installed**: D182 L5's live check, then L6's install, each on his word. **v1.11
+  five stories. **It is installed** (2026-12-18, on his word: "Throwaway check, then install"): the live check on a
+  throwaway `linux/amd64` host passed, the laptop's programs at 9:52am Eastern and agentspace's host's sync at
+  9:53am, Instance Connect purged there; the GitHub step and G8's logout wait for the project's token (D182). **v1.11
   (#0336) is in In Progress on his word** ("Looks like it's time to move v1.11 into in progress", 9:07am Eastern,
-  2026-12-18), which is not the word to lay it out: it MUST NOT be laid out until Terry says so, and no install of
-  it MAY come before L5 passes. Its `v1.11` milestone is added with its stories at layout. **The architect who lays
+  2026-12-18), which is not the word to lay it out: it MUST NOT be laid out until Terry says so. Its `v1.11` milestone is added with its stories at layout. **The architect who lays
   out v1.11 reads [docs/handoff-v1.11.md](docs/handoff-v1.11.md) first**; it stands alone.
 - **Where v1.0 got to before its layout:** D105 to D121 in [docs/decisions.md](docs/decisions.md), from
   2026-11-28. The real project is ItineraryWatch, on `linux/arm64` (D105, D106, D109, D110). Every
