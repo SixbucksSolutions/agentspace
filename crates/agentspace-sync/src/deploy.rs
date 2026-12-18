@@ -20,12 +20,20 @@
 //!   (step 5; P11, P23, P30), each under `hosts.lock`. A read-back that fails or is malformed
 //!   leaves no type; a stack with no usable `InstanceType` parameter fails the deploy (P22).
 //!   `deploy` never sets a `state`.
+//! - **Every call about a host names its region** (D183 R1, R2, R7): the existence check the
+//!   record's ([`Host::region`]); an update every later call the record's too; a creation every
+//!   later call the current region, `regions.json`'s `current` ([`creation_regions`]), which step 4's
+//!   record write puts in the record before `cloudformation deploy`, so a failed creation leaves it
+//!   there and the next existence check looks where the stack was made.
 
 use std::path::{Path, PathBuf};
 
 use agentspace_ca::CaEnv;
 use agentspace_hosts::{Host, HostKey, Hosts, HostsLock};
-use agentspace_operator_api::{Aws, AwsError, Call, Context, Failure, HostPlatform, Output, Say};
+use agentspace_operator_api::{
+    Aws, AwsError, Call, Context, DEFAULT_REGION, Failure, HostPlatform, Output, Say,
+};
+use agentspace_state::{Regions, RegionsFailure, read_regions, regions_path};
 use serde_json::Value;
 
 use crate::files::{self, Places};
@@ -91,12 +99,30 @@ pub(crate) fn change_record(
 /// holds none of them is left as it is, and a host with no record fails (D128). A lock not taken,
 /// or a write that fails, fails the step with the registry's message, before `cloudformation
 /// deploy`.
+///
+/// **From v1.11, `region` is `Some` for a creation whose record does not already name the current
+/// region** (D183 R1, R7): `Some(None)` for us-east-2, which a record names by having no `region`,
+/// and `Some(Some(r))` for any other. The record's `region` is then set in this same write, with
+/// the removals above, so a creation that fails leaves the region in the record.
 fn remove_before_deploy(
     home: &Path,
     key: &HostKey,
     instance_type: Option<&str>,
     holds_full_run: bool,
+    region: Option<Option<&str>>,
 ) -> Result<(), Failure> {
+    if let Some(region) = region {
+        return change_record(home, key, |h| {
+            let before = h.clone();
+            h.region = region.map(str::to_string);
+            h.full_run_at = None;
+            h.fingerprint = None;
+            if instance_type.is_some() {
+                h.instance_type = None;
+            }
+            *h != before
+        });
+    }
     if instance_type.is_some() || holds_full_run {
         registry::remove_full_run_keyed(home, key, instance_type.is_some())?;
     }
@@ -168,6 +194,11 @@ pub(crate) fn host_stack_keyed(
 /// **A stack it creates takes its subnet and VPC from [`zone::creation_placement`]** (step 2; D183
 /// Z1 to Z3): with no network listed for the current region, `stack-parameters.json`'s, read and
 /// checked at the same point and in the same way as before v1.11, with no zone read made.
+///
+/// **The existence check names the record's region** ([`Host::region`]). An update's later calls
+/// name it too; a creation's name the current region, read by [`creation_regions`] right after the
+/// existence check and before step 1, whose failure and refusal come before any call that changes
+/// anything, the CA check and the image read (D183 R7).
 #[allow(clippy::too_many_arguments)]
 pub(crate) fn host_stack_creating(
     ctx: &Context,
@@ -189,10 +220,15 @@ pub(crate) fn host_stack_creating(
     let holds_full_run = record.full_run_at.is_some() || record.fingerprint.is_some();
 
     let existing = existence(aws, record.region(), &stack, &registry::host_flags(key))?;
-    // An update acts in the host's own region; a stack this deploy creates is made in the region
-    // of a record with none (D183 R1, R2).
+    // An update acts in the host's own region; a stack this deploy creates is made in the current
+    // region, read with its network from regions.json (D183 R1 to R3, R7). An update reads no such
+    // file.
+    let regions = match existing {
+        Existence::Create => creation_regions(&places)?,
+        Existence::Update => Regions::default(),
+    };
     let region = match existing {
-        Existence::Create => agentspace_operator_api::DEFAULT_REGION,
+        Existence::Create => regions.current.as_str(),
         Existence::Update => record.region(),
     };
     let overrides = match existing {
@@ -202,10 +238,20 @@ pub(crate) fn host_stack_creating(
             // Step 2's subnet and VPC (D183 Z1 to Z3): the current region's chosen zone's, or,
             // with no network listed for it, stack-parameters.json's, with no zone read made.
             let size = zone::size_asked(instance_type, platform.new_stack_instance_type());
+            let network = regions.network(region).map(|n| {
+                let subnets: Vec<(&str, &str)> = n
+                    .subnets
+                    .iter()
+                    .map(|s| (s.zone.as_str(), s.subnet.as_str()))
+                    .collect();
+                (n.vpc.as_str(), subnets)
+            });
             let (subnet, vpc) = zone::creation_placement(
                 aws,
-                region, // S01: the current region
-                None,   // S02: the region's network
+                region,
+                network
+                    .as_ref()
+                    .map(|(vpc, subnets)| (*vpc, subnets.as_slice())),
                 platform.platform(),
                 size,
                 &places.stack_parameters(),
@@ -243,8 +289,12 @@ pub(crate) fn host_stack_creating(
         Existence::Update => instance_type.map(|t| vec![format!("InstanceType={t}")]),
     };
 
-    // Step 4: the type's and the full run's removal, when there is one to make, then the deploy.
-    remove_before_deploy(&home, key, instance_type, holds_full_run)?;
+    // Step 4: the type's and the full run's removal, when there is one to make, with a creation's
+    // region when the record does not already name it (D183 R1, R7), then the deploy.
+    let member = (region != DEFAULT_REGION).then_some(region);
+    let writes_region =
+        (existing == Existence::Create && record.region.as_deref() != member).then_some(member);
+    remove_before_deploy(&home, key, instance_type, holds_full_run, writes_region)?;
     say.progress(&format!("Deploying stack '{stack}' in {region}..."), None);
     run_deploy(&places, region, &stack, overrides.as_deref(), aws, seams)?;
 
@@ -252,8 +302,35 @@ pub(crate) fn host_stack_creating(
     Ok(refresh_instance(ctx, key, region, &stack, say, aws)?)
 }
 
+/// The current region and the networks a stack `deploy` creates reads (D183 R3, R7): the laptop's
+/// `regions.json` in the home `stack-parameters.json` is found in, a missing file reading as
+/// current us-east-2 with no network listed. A file that cannot be read fails with
+/// `agentspace: Cannot read <path>.`, one that is not valid with `agentspace: <path> is not
+/// valid.`, `<path>` its full path; and **a current region other than us-east-2 with no network
+/// listed is refused** with `agentspace: Region '<region>' has no network; run
+/// 'agentspace-operator network -Region <region>' first.` Each fails `deploy` with exit 1, writes
+/// nothing, and comes before step 1, the CA check, the image read and any call that changes
+/// anything. With us-east-2 current and no network, the file's pair is used (Z3).
+fn creation_regions(places: &Places) -> Result<Regions, Failure> {
+    let path = || regions_path(places.home()).display().to_string();
+    let regions = read_regions(places.home()).map_err(|e| match e {
+        RegionsFailure::NotValid => step_failed(&format!("agentspace: {} is not valid.", path())),
+        RegionsFailure::Unreadable | RegionsFailure::Unwritable => {
+            step_failed(&format!("agentspace: Cannot read {}.", path()))
+        }
+    })?;
+    let current = regions.current.as_str();
+    if current != DEFAULT_REGION && regions.network(current).is_none() {
+        return Err(step_failed(&format!(
+            "agentspace: Region '{current}' has no network; run 'agentspace-operator network -Region {current}' first."
+        )));
+    }
+    Ok(regions)
+}
+
 /// Step 3's image read (operator.md, deploy, step 3; Calls by command; pins P43 and P59 of
-/// v0.12-T01): one `ssm get-parameter --name <parameter>` (JSON), whose `Parameter.Value` MUST be a
+/// v0.12-T01): one `ssm get-parameter --name <parameter>` (JSON) in `region`, the region the stack
+/// is created in, since an image ID exists in one region only, whose `Parameter.Value` MUST be a
 /// string of the form `^ami-[0-9a-f]{8}([0-9a-f]{9})?\z`. A failed call fails under AWS failures,
 /// #0034's sign-in message first; an answer with no such value fails with `agentspace: Unexpected
 /// answer from ssm get-parameter: no Parameter.Value.`, which holds no part of the answer. **The
@@ -290,8 +367,8 @@ pub(crate) fn is_image_id(text: &str) -> bool {
     })
 }
 
-/// The existence check: `cloudformation describe-stacks --stack-name <stack>`, read for
-/// `Stacks[0].StackStatus` alone (operator.md, deploy; P17 and P19). `project` is what the
+/// The existence check: `cloudformation describe-stacks --stack-name <stack>` in `region`, the
+/// record's, read for `Stacks[0].StackStatus` alone (operator.md, deploy; P17 and P19). `project` is what the
 /// `ROLLBACK_COMPLETE` message's `provision -Host` takes: the project, then ` -Platform
 /// <platform>` for a host not on `linux/arm64` (Messages; pins P12 and P44 of v0.12-T01). The read
 /// is made in `region`, the host's (D183 R2), which the `ROLLBACK_COMPLETE` message names.
@@ -384,7 +461,7 @@ fn ca_key_from_text(text: &str) -> Option<String> {
 
 /// Step 4's `cloudformation deploy`: the template written into the command's folder just before
 /// the call, its output passed through, and its error text scanned for the sign-in test.
-/// `overrides` is `None` for no `--parameter-overrides` at all.
+/// `overrides` is `None` for no `--parameter-overrides` at all. `region` is the stack's.
 fn run_deploy(
     places: &Places,
     region: &str,
@@ -439,6 +516,8 @@ fn run_deploy(
 ///   with `agentspace: Stack '<stack>' has no InstanceType parameter.` after the instance ID is
 ///   written alone, so the record is left with no type.
 /// - A failed call, lock or write leaves no instance ID and no type in the record.
+///
+/// `region` is the stack's, which the read names.
 fn refresh_instance(
     ctx: &Context,
     key: &HostKey,
@@ -517,7 +596,6 @@ pub(crate) fn is_instance_type(text: &str) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use agentspace_operator_api::DEFAULT_REGION;
 
     #[test]
     fn each_status_takes_its_path() {
@@ -554,6 +632,11 @@ mod tests {
             .message;
         assert!(m.contains("delete-stack --region us-east-2 --stack-name agentspace-host-example"));
         assert!(m.ends_with("'agentspace-operator provision -Host example' again."));
+        // It names the stack's own region, the one it was looked for in (D183 R2).
+        let m = decide("ROLLBACK_COMPLETE", "us-east-1", s, "example")
+            .unwrap_err()
+            .message;
+        assert!(m.contains("delete-stack --region us-east-1 --stack-name agentspace-host-example"));
         let m = decide("UPDATE_ROLLBACK_FAILED", DEFAULT_REGION, s, "example")
             .unwrap_err()
             .message;

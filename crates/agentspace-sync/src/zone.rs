@@ -231,18 +231,19 @@ fn unexpected(operation: &str, member: &str) -> Failure {
 }
 
 /// Z2's read: one `ec2 describe-instance-type-offerings --location-type availability-zone --filters
-/// Name=instance-type,Values=<types>` (JSON), read as (type, zone) pairs from
+/// Name=instance-type,Values=<types>` (JSON) in `region`, the current region, read as (type, zone) pairs from
 /// `InstanceTypeOfferings[].InstanceType` and `.Location`. A type a zone lacks is absent from the
 /// answer, which is no failure. An answer with no `InstanceTypeOfferings` array, or an element with
 /// no string `InstanceType` or `Location`, fails with its member named.
 pub(crate) fn read_offerings(
     aws: &dyn Aws,
+    region: &str,
     types: &[&str],
 ) -> Result<Vec<(String, String)>, Failure> {
     let filter = offerings_filter(types);
-    // S01: region
     let answer = aws
         .call(&Call {
+            region,
             service: "ec2",
             operation: "describe-instance-type-offerings",
             args: &["--location-type", "availability-zone", "--filters", &filter],
@@ -270,15 +271,16 @@ pub(crate) fn read_offerings(
         .collect()
 }
 
-/// Z1's read: one `ec2 describe-instances --filters <tag filter> <state filter>` (JSON), the zone
+/// Z1's read: one `ec2 describe-instances --filters <tag filter> <state filter>` (JSON) in `region`,
+/// the current region, the zone
 /// of each agentspace instance not terminated, from `Reservations[].Instances[].Placement
 /// .AvailabilityZone`. An answer with no `Reservations` array, a reservation with no `Instances`
 /// array, or an instance with no string zone fails with its member named.
-pub(crate) fn read_counted(aws: &dyn Aws) -> Result<Vec<String>, Failure> {
+pub(crate) fn read_counted(aws: &dyn Aws, region: &str) -> Result<Vec<String>, Failure> {
     const OPERATION: &str = "describe-instances";
-    // S01: region
     let answer = aws
         .call(&Call {
+            region,
             service: "ec2",
             operation: OPERATION,
             args: &["--filters", COUNT_TAG_FILTER, COUNT_STATE_FILTER],
@@ -321,7 +323,8 @@ pub(crate) fn read_counted(aws: &dyn Aws) -> Result<Vec<String>, Failure> {
 ///   one count; the chosen zone's subnet and the network's VPC. With no candidate,
 ///   [`Creation::NoZone`], and no count is made.
 ///
-/// The wiring of v1.11's regions supplies `region` and `network` from the laptop's settings.
+/// `region` is the current region (R7), which both reads name, and `network` its network in
+/// `regions.json`, as the creating deploy reads them ([`crate::deploy`]).
 pub(crate) fn creation_placement(
     aws: &dyn Aws,
     region: &str,
@@ -335,7 +338,7 @@ pub(crate) fn creation_placement(
     };
     let ladder = ladder(platform);
     let asked = asked_types(&ladder, size_asked);
-    let offerings = read_offerings(aws, &asked)?;
+    let offerings = read_offerings(aws, region, &asked)?;
     let candidates = candidates(&ladder, size_asked, subnets, &offerings);
     let no_zone = || {
         Creation::NoZone(NoZone {
@@ -347,7 +350,7 @@ pub(crate) fn creation_placement(
     if candidates.is_empty() {
         return Err(no_zone());
     }
-    let counted = read_counted(aws)?;
+    let counted = read_counted(aws, region)?;
     // `pick` answers a zone whenever there is a candidate.
     let (_, subnet) = pick(&candidates, &counted).ok_or_else(no_zone)?;
     Ok((subnet.to_string(), vpc.to_string()))
@@ -694,6 +697,8 @@ mod tests {
     #[derive(Default)]
     struct Recording {
         calls: RefCell<Vec<String>>,
+        /// The region each call named, in the calls' order.
+        regions: RefCell<Vec<String>>,
         offerings: RefCell<Vec<Result<Value, AwsError>>>,
         instances: RefCell<Vec<Result<Value, AwsError>>>,
     }
@@ -712,6 +717,7 @@ mod tests {
                 call.operation,
                 call.args.join(" | ")
             ));
+            self.regions.borrow_mut().push(call.region.to_string());
             let queue = match (call.service, call.operation) {
                 ("ec2", "describe-instance-type-offerings") => &self.offerings,
                 ("ec2", "describe-instances") => &self.instances,
@@ -747,16 +753,24 @@ mod tests {
         aws.instances
             .borrow_mut()
             .push(instances_answer(&["us-east-2a"]));
-        let pairs = read_offerings(&aws, &asked_types(&ladder(ARM), "m9g.xlarge")).unwrap();
+        let pairs =
+            read_offerings(&aws, "us-east-1", &asked_types(&ladder(ARM), "m9g.xlarge")).unwrap();
         assert_eq!(pairs.len(), 5);
-        assert_eq!(read_counted(&aws).unwrap(), ["us-east-2a"]);
+        assert_eq!(read_counted(&aws, "us-east-1").unwrap(), ["us-east-2a"]);
         assert_eq!(*aws.calls.borrow(), [OFFERINGS_CALL, COUNT_CALL]);
+        // Each names the region it is given, the current region (R7).
+        assert_eq!(*aws.regions.borrow(), ["us-east-1", "us-east-1"]);
         // A size asked outside the ladder comes last; windows/amd64's ladder has no c8a.large.
         let aws = Recording::default();
         aws.offerings.borrow_mut().push(offerings_answer(&[]));
         aws.offerings.borrow_mut().push(offerings_answer(&[]));
-        read_offerings(&aws, &asked_types(&ladder(ARM), "r9g.large")).unwrap();
-        read_offerings(&aws, &asked_types(&ladder("windows/amd64"), "m8a.xlarge")).unwrap();
+        read_offerings(&aws, "us-east-2", &asked_types(&ladder(ARM), "r9g.large")).unwrap();
+        read_offerings(
+            &aws,
+            "us-east-2",
+            &asked_types(&ladder("windows/amd64"), "m8a.xlarge"),
+        )
+        .unwrap();
         assert_eq!(
             *aws.calls.borrow(),
             [
@@ -785,7 +799,7 @@ mod tests {
         ] {
             let aws = Recording::default();
             aws.offerings.borrow_mut().push(Ok(answer));
-            let f = read_offerings(&aws, &["m9g.large"]).unwrap_err();
+            let f = read_offerings(&aws, "us-east-2", &["m9g.large"]).unwrap_err();
             assert_eq!(
                 f.message,
                 format!(
@@ -796,7 +810,10 @@ mod tests {
         // An empty list is an answer: no zone offers any type asked.
         let aws = Recording::default();
         aws.offerings.borrow_mut().push(offerings_answer(&[]));
-        assert_eq!(read_offerings(&aws, &["m9g.large"]).unwrap(), []);
+        assert_eq!(
+            read_offerings(&aws, "us-east-2", &["m9g.large"]).unwrap(),
+            []
+        );
     }
 
     #[test]
@@ -815,7 +832,7 @@ mod tests {
         ] {
             let aws = Recording::default();
             aws.instances.borrow_mut().push(Ok(answer));
-            let f = read_counted(&aws).unwrap_err();
+            let f = read_counted(&aws, "us-east-2").unwrap_err();
             assert_eq!(
                 f.message,
                 format!("agentspace: Unexpected answer from ec2 describe-instances: no {member}.")
@@ -826,7 +843,7 @@ mod tests {
         aws.instances
             .borrow_mut()
             .push(Ok(json!({"Reservations": []})));
-        assert!(read_counted(&aws).unwrap().is_empty());
+        assert!(read_counted(&aws, "us-east-2").unwrap().is_empty());
     }
 
     #[test]
@@ -834,14 +851,14 @@ mod tests {
         let aws = Recording::default();
         aws.offerings.borrow_mut().push(Err(AwsError::SignIn));
         assert_eq!(
-            read_offerings(&aws, &["m9g.large"]).unwrap_err(),
+            read_offerings(&aws, "us-east-2", &["m9g.large"]).unwrap_err(),
             Failure::from(AwsError::SignIn)
         );
         aws.instances
             .borrow_mut()
             .push(Err(AwsError::Failed("UnauthorizedOperation".into())));
         assert_eq!(
-            read_counted(&aws).unwrap_err().message,
+            read_counted(&aws, "us-east-2").unwrap_err().message,
             "agentspace: UnauthorizedOperation"
         );
     }
@@ -907,6 +924,7 @@ mod tests {
             Ok((SUBNET_B.to_string(), VPC.to_string()))
         );
         assert_eq!(*aws.calls.borrow(), [OFFERINGS_CALL, COUNT_CALL]);
+        assert_eq!(*aws.regions.borrow(), ["us-east-2", "us-east-2"]);
     }
 
     #[test]
@@ -937,6 +955,7 @@ mod tests {
             })
         );
         assert_eq!(aws.calls.borrow().len(), 1);
+        assert_eq!(*aws.regions.borrow(), ["us-east-1"]);
         let f = no.into_failure();
         assert_eq!(
             f.message,
