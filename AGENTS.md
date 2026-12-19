@@ -367,7 +367,7 @@ lease API: projects ask for compute and get a way to SSH in, without knowing wha
   #0495 (f728887), each after its Windows check, the operator lane once at #0495's head (2,439 passed). Its
   rulings are D183's "Rulings during T01", and its run record is [docs/runs/v1.11-t01.md](docs/runs/v1.11-t01.md).
   **v1.11's epic, #0336, is in Ready For Review**, and its milestones are ended, so `milestones.json` holds none.
-  Its found card, #0498, waits on Terry's placement.
+  Its found card, #0498, is folded into v1.12 (#0337) on his word ("whatever you recommend").
 - **v1.11 is installed** (2026-12-18, each step on Terry's typed word): D184 L5's three live checks passed on
   throwaway hosts, the minimal image in us-east-2b no slower than the full one (6.4 against 6.8 minutes to
   `ready`) and a switch to us-east-1 taking about 7.5 minutes to an ssh; Terry's us-east-2 script recorded his
