@@ -367,8 +367,14 @@ lease API: projects ask for compute and get a way to SSH in, without knowing wha
   #0495 (f728887), each after its Windows check, the operator lane once at #0495's head (2,439 passed). Its
   rulings are D183's "Rulings during T01", and its run record is [docs/runs/v1.11-t01.md](docs/runs/v1.11-t01.md).
   **v1.11's epic, #0336, is in Ready For Review**, and its milestones are ended, so `milestones.json` holds none.
-  Its found card, #0498, waits on Terry's placement. **Nothing of v1.11 is installed:** D184 L5's live checks on
-  throwaway hosts come first, on his word, then L6's install.
+  Its found card, #0498, waits on Terry's placement.
+- **v1.11 is installed** (2026-12-18, each step on Terry's typed word): D184 L5's three live checks passed on
+  throwaway hosts, the minimal image in us-east-2b no slower than the full one (6.4 against 6.8 minutes to
+  `ready`) and a switch to us-east-1 taking about 7.5 minutes to an ssh; Terry's us-east-2 script recorded his
+  three zones; and the laptop's programs went in at 7:00pm Eastern from 7287ec6, the keeper program restarted on
+  them. us-east-2 is the current region, and us-east-1 has agentspace's network. **The v1.10 operator cannot read
+  a `hosts.json` holding a `region`, so a host outside us-east-2 MUST be retired before any older build is
+  installed** (D184 L6 as changed).
 - **Where v1.0 got to before its layout:** D105 to D121 in [docs/decisions.md](docs/decisions.md), from
   2026-11-28. The real project is ItineraryWatch, on `linux/arm64` (D105, D106, D109, D110). Every
   host moved to us-east-2, and the four us-west-2 hosts were torn down (D107). v1.0-T00 ran ahead of

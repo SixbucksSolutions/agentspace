@@ -9853,6 +9853,13 @@ same message is the word to start T01 once the layout is pushed.
 - **L6, then the install:** the keeper installs the laptop's programs, and `region` shows us-east-2 with three
   zones; no live host changes. The way back is the build before it, kept
   by the keeper.
+  - **Changed at the live checks** (2026-12-18; [runs/v1.11-t01.md](runs/v1.11-t01.md)): the v1.10 operator
+    refuses a `hosts.json` holding a record's `region` as not matching its schema, which step 3 showed. So the
+    operator and the keeper program MUST be installed together and the keeper restarted at once, and **the
+    way back reads the registry only while every host is in us-east-2: a host in another region MUST be
+    retired before an older build is installed.** No copy of the build before was kept; the way back is a
+    rebuild of v1.10's installed source, 9194fdd. After the install, `region` showed us-east-2 current with
+    networks in us-east-2 (3 zones) and us-east-1 (6), the second made by step 3.
 - **L7, carried:** #0014 moves whole to v1.13's epic, #0338 (R9), with its text.
 
 ## Keys
