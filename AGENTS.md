@@ -375,6 +375,9 @@ lease API: projects ask for compute and get a way to SSH in, without knowing wha
   them. us-east-2 is the current region, and us-east-1 has agentspace's network. **The v1.10 operator cannot read
   a `hosts.json` holding a `region`, so a host outside us-east-2 MUST be retired before any older build is
   installed** (D184 L6 as changed).
+- **v1.11 is in Completed** (Terry, "Reviewed & approved" on the board, 7:16pm Eastern, 2026-12-18): #0336 and its
+  five stories, all installed, and its milestones are ended, so `milestones.json` holds none. v1.12 (#0337) is next
+  in order, carrying #0498; it and the releases after it MUST NOT be laid out until Terry says so.
 - **Where v1.0 got to before its layout:** D105 to D121 in [docs/decisions.md](docs/decisions.md), from
   2026-11-28. The real project is ItineraryWatch, on `linux/arm64` (D105, D106, D109, D110). Every
   host moved to us-east-2, and the four us-west-2 hosts were torn down (D107). v1.0-T00 ran ahead of
