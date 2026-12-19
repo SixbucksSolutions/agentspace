@@ -455,7 +455,7 @@ in "The localswim board on the box" below. Story E3.03 ran these steps
   `renew` of a `ready` lease on a Linux host also makes one ssh connection to it** (D171 G4), which
   the host reads as proof and which starts a stopped host; a host it cannot reach is one warning
   on stderr. **The host still never reads a `create`'s record**, nor a `touch` of a `pending` or a
-  `windows/amd64` lease, which reach no host (D158 U8; a Windows host's waits for v1.12): a host
+  `windows/amd64` lease, which reach no host (D158 U8; a Windows host's waits for v1.13): a host
   whose only proof for an hour is one of those stops itself while its lease stays live, and the next connection through
   the lease's alias starts it again, so a long quiet job SHOULD run under `agentspace-touch --` on
   the host.
@@ -714,7 +714,7 @@ asks of it:
   again (D153 F6). **From v1.08 a `lease touch` and a `renew` of a `ready` lease on a Linux host
   each make one ssh connection to it** (D171 G4), which stamps the host's own proof, so those two
   reach the host's stop; a `pending` lease and a failed connection keep the gap, and a
-  `windows/amd64` lease keeps it until v1.12.
+  `windows/amd64` lease keeps it until v1.13.
 
 Four things stop a host:
 
@@ -965,7 +965,7 @@ RFC 2119 keywords; the capitals are load-bearing.
 laptop, under a lease (D56), and `ready` for leases before any tool on it is signed in. Claude Code
 needs no sign-in there either, but for a script or hook that runs `claude` on the host, and Codex is
 not on a Windows host (D181 G1). **gh keeps its hand sign-in on a Windows host**: the project's
-GitHub token reaches Linux hosts alone until v1.12 (#0337) adds a Windows host's wrapper (D181 G9).
+GitHub token reaches Linux hosts alone until v1.13 (#0337) adds a Windows host's wrapper (D181 G9).
 It is done as `agent` over the operator's alias, `agentspace-host.<project>.windows-amd64`
 ([D91](docs/decisions.md#d91-a-host-per-project-and-platform)). How the host is made, and what its
 files do, is [operator.md, Windows hosts](docs/operator.md#windows-hosts)'s. What differs from the

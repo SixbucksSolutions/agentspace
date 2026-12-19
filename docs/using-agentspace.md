@@ -4,7 +4,10 @@ RFC 2119 keywords; the capitals are load-bearing.
 
 **This is the guide for a project that uses agentspace's compute** (D153 F9; E1.05-T02-S02, #0433).
 It is written for a project's sessions: its keeper on the laptop, which holds the project's leases,
-and the sessions that work on the project's host. **It gives one way in: a lease.** A project asks
+and the sessions that work on the project's host. **It holds for every coding agent agentspace
+supports, Claude Code and Codex alike** (D185). Where the two differ, the rule names the
+difference and [Claude Code and Codex](#claude-code-and-codex) gives it, and everything else
+holds for both. **It gives one way in: a lease.** A project asks
 for a lease, connects, gives it back, and asks agentspace's keeper for anything below it. The rules
 behind each step are in [lease-api.md](lease-api.md), [README.md](../README.md) and the pages cited
 beside them, and where this guide and one of those disagree, both are wrong and MUST be fixed
@@ -12,6 +15,8 @@ together.
 
 ## The one-minute version
 
+0. **A new project is set up once**, by agentspace's keeper on Terry's word: listed, with its
+   repository and its GitHub token ([A project's first host](#a-projects-first-host)).
 1. **Take a lease and wait for it**: `agentspace lease create --project <project> --wait`.
 2. **Connect** with `ssh agentspace-project.<project>`, or the lease's own alias.
 3. **Renew** the lease before its `expires_at` if the work will outlast it.
@@ -21,15 +26,19 @@ together.
    stopped.
 6. **Run no operator command, no `aws`, and read no agentspace state file.** Ask agentspace's
    keeper for anything below the lease.
+7. **A host that is no longer needed is retired** by agentspace's keeper, on Terry's word
+   ([The end of a host](#the-end-of-a-host)).
 
 ## Who does what
 
 - **The lease CLI is the laptop's.** `agentspace lease` runs on the laptop, where leases are kept
   ([lease-api.md, States](lease-api.md#states)), so a project's keeper on the laptop takes,
-  renews, touches and releases its project's leases. A session on the host takes no lease and
+  renews, touches and releases its project's leases. **A project's keeper is whoever holds its
+  leases on the laptop**: a session of the project's own, of either agent, or Terry. A session on the host takes no lease and
   releases none: it asks its project's keeper.
-- **A session on the host works, and proves life by working.** It MAY run `agentspace-touch`
-  ([Proof of life](#proof-of-life)).
+- **A session on the host works, and proves life by working**, as far as its agent's work is
+  read as proof ([Proof of life](#proof-of-life); [Claude Code and
+  Codex](#claude-code-and-codex)). It MAY run `agentspace-touch`.
 - **The session named `Agentspace Inception keeper (laptop)` is agentspace's keeper.** It runs
   everything below the lease, and a project asks it ([What a project asks of agentspace's
   keeper](#what-a-project-asks-of-agentspaces-keeper)).
@@ -69,6 +78,46 @@ together.
   and waits on it, as above.
 - **A lease's TTL starts when it becomes `ready`**, so time spent `pending` costs none of it
   ([lease-api.md, States](lease-api.md#states)).
+
+## A project's first host
+
+**A project's first lease on a platform makes its host**, and nothing else does: no session makes
+a host by hand. The whole life, from nothing to a retired host:
+
+1. **Agentspace's keeper sets the project up, once, on Terry's word** (D54, D181 G2 to G4). The
+   project asks it for this ([What a project asks of agentspace's
+   keeper](#what-a-project-asks-of-agentspaces-keeper)), naming:
+   - **The project's name**, lowercase letters, digits and `-`, up to 32 characters, which is the
+     name every lease and alias uses ([state.md, The project list](state.md#the-project-list)).
+   - **Its platform**, `linux/arm64` unless it needs another. Each platform is a host of its own,
+     and each takes Terry's yes. **A project that runs Codex MUST be on a Linux platform**, since
+     Codex is not on a Windows host (D97).
+   - **Its one GitHub repository**, `<owner>/<name>`. Terry makes the project's fine-grained token
+     in GitHub's web page, from the link agentspace's keeper gives him, and the keeper stores it
+     ([operator.md, github-token](operator.md#github-token)). A project with no token has gh
+     signed in by hand instead ([README, Signing in on a new host](../README.md#signing-in-on-a-new-host)).
+2. **Take the first lease and wait for it**, as [Taking a lease](#taking-a-lease) gives it. It is
+   `pending` while the host is made in the current region, in a zone agentspace chooses, and given
+   its tools, both agents included, and its first patch run. That is several minutes: 6.4 minutes
+   to `ready` for a new `linux/amd64` host in us-east-2 on 2026-12-18 (D184 L5). A project not
+   yet set up answers `unsatisfiable`, with the reason `no_capacity` (D54, D91).
+3. **Connect, and check gh** ([Connecting](#connecting)). With the project's token stored, `gh repo
+   view <owner>/<repo>` at the host's prompt MUST work with no sign-in
+   ([Signing in on a host](#signing-in-on-a-host)).
+4. **Clone the project's checkout, once**, into the folder its sessions will open:
+   `gh repo clone <owner>/<repo> ~/<project>`. Nothing clones it for the project. The checkout is
+   on the host's disk, so it outlives every lease and every stop, and goes only with the host.
+5. **Sign the project's agent in, once per host, where it needs it** ([Claude Code and
+   Codex](#claude-code-and-codex)). Claude Code needs none; Codex needs Terry's sign-in by hand.
+6. **Work**, proving life ([Proof of life](#proof-of-life)), and renew the lease if the work will
+   outlast it ([Renewing](#renewing)).
+7. **Release the lease when the work has landed** ([Releasing](#releasing)). The host stops, and
+   keeps its disk: the checkout, the sign-ins and every file a session left.
+8. **The next piece of work takes a new lease.** On a host already made, with nothing changed since
+   its last full provisioning run, it is `ready` in well under 2 minutes: 25.2 seconds on
+   2026-12-13 (D162). Steps 3 to 5 are not repeated.
+9. **When the project no longer needs the host, it is retired** ([The end of a
+   host](#the-end-of-a-host)).
 
 ## Taking a lease
 
@@ -145,14 +194,10 @@ agentspace lease create --project <project> --plan <file> --turn <turn> --wait
 
 ## Signing in on a host
 
-**A project's session signs in to nothing by hand on its Linux host** (D181 G1 to G9, closing card
-#0009):
+**A project's session signs in to nothing for GitHub on its Linux host** (D181 G1 to G9, closing
+card #0009). **The agent's own sign-in differs by agent**, and [Claude Code and
+Codex](#claude-code-and-codex) gives it.
 
-- **Claude Code needs no sign-in**: the desktop app signs each SSH session in itself. A host needs
-  Claude Code's own sign-in only for a script or hook that runs `claude` there; a project that has
-  one asks agentspace's keeper, and Terry signs it in by hand
-  ([README, Signing in on a new host](../README.md#signing-in-on-a-new-host)).
-- **Codex is not signed in**, and agentspace offers no sign-in for it.
 - **gh and git use the project's GitHub token**, once agentspace's keeper has stored it on Terry's
   word: one fine-grained token for the project's one repository, which Terry makes in GitHub's web
   page (D181 G2 to G4). The token push puts it on the host at each connection that finds it new,
@@ -170,7 +215,8 @@ agentspace lease create --project <project> --plan <file> --turn <turn> --wait
   - **A token runs out 366 days after it was stored.** From when it is 351 days old, `up` and
     `sync` on the laptop warn, naming the day; a project whose gh or git stops working asks
     agentspace's keeper, which brings a new token to Terry.
-- **A Windows host keeps gh's hand sign-in** until v1.12 (#0337) brings the token there (D181 G9).
+- **A Windows host keeps gh's hand sign-in** until v1.13 (#0337) brings the token there (D181 G9;
+  D185).
 
 ## Renewing
 
@@ -209,6 +255,17 @@ agentspace lease create --project <project> --plan <file> --turn <turn> --wait
 - **A released lease stays released.** The next piece of work takes a new lease, which is `pending`
   again while the host starts.
 
+## The end of a host
+
+- **A host is retired by agentspace's keeper alone, on Terry's word**, never by a project's
+  session. The project asks for it ([What a project asks of agentspace's
+  keeper](#what-a-project-asks-of-agentspaces-keeper)) once its last lease is released.
+- **A retired host's disk goes with it**: the checkout, every sign-in made on it and every file a
+  session left. **A session MUST have pushed everything the project keeps before it asks.**
+- **The project stays set up**: its name, platforms, repository and token stay on the laptop, so
+  its next lease makes a new host, and steps 3 to 5 of [A project's first
+  host](#a-projects-first-host) are done again there.
+
 ## Proof of life
 
 **A lease needs proof of life** (D153 F10 to F15): a host with no proof for an hour has every live
@@ -222,7 +279,7 @@ that was directed has landed.
 
 | Proof | Made by |
 |---|---|
-| Work by any Claude Code session on the host | The session itself: the newest line of any transcript on the host counts, a subagent's included. **A working session proves life with nothing more** |
+| Work by an agent session on the host | The session itself, when its agent's work is read as proof: the newest line of any of its transcripts on the host counts, a subagent's included. **Such a session proves life by working, with nothing more.** Claude Code's work is read; Codex's is not yet ([Claude Code and Codex](#claude-code-and-codex)) |
 | `agentspace-touch` on the host | A session or a script on the host, as below |
 | `agentspace lease touch <id>` on the laptop | The project's keeper. It records the time in the lease's record on the laptop, and changes no certificate, expiry or alias. **It holds off the keeper's release of the host's leases. From v1.08, for a `ready` lease on a Linux host it also makes one ssh connection to the host, which the host reads as proof**, so it holds off the host's own proof stop too; a `pending` lease, a `windows/amd64` lease and a host that cannot be reached leave the gap (D158 U8, D171 G4; see the bullet "What `lease touch` reaches" below) |
 | A `create` or a `renew` of a lease | The project's keeper. A new lease has an hour to be used. **A `create` holds off the keeper's release, and the host never reads it** (D158 U8). **From v1.08 a `renew` of a `ready` lease on a Linux host also makes one ssh connection, as a `lease touch` does** (D171 G4) |
@@ -234,6 +291,9 @@ that was directed has landed.
   `agentspace-touch` stamps once and prints nothing.
 - **An open SSH session is not proof.** A connection stamps once, when it is made, and a session
   that is idle writes no transcript line.
+- **An agent whose work is not read as proof MUST run under `agentspace-touch --`**, which today
+  is Codex ([Claude Code and Codex](#claude-code-and-codex)). Without it, the host stops an hour
+  after the session's last connection or touch, mid-task.
 - **What `lease touch` reaches** (D158 U8, changed by D171 G4 from v1.08), in three points.
   `agentspace lease touch <id>` records proof in the lease's record on the laptop, and that holds
   off the keeper's release (D153 F13). **For a `ready` lease on a Linux host it then also makes one
@@ -242,7 +302,8 @@ that was directed has landed.
   is still touched. A `renew` of such a lease does the same. **A `pending` lease and a
   `windows/amd64` lease start no connection**, and a `create` reaches no host, so for them the proof
   is on the laptop alone: the host's own proof stop (D153 F14) reads only proof on the host, which
-  is its proof file, the transcripts under its Claude projects folder and its boot. A touch needs a
+  is its proof file, the agent transcripts it reads ([Claude Code and
+  Codex](#claude-code-and-codex)) and its boot. A touch needs a
   live lease: a `ready` one not past its `expires_at`, or a `pending` one. Any other state is
   `invalid_state`, exit 4. One touch is proof for every lease of the host
   ([lease-api.md, `touch`](lease-api.md#agentspace-lease-touch)).
@@ -276,6 +337,32 @@ that was directed has landed.
     stopped and releases its leases whose recorded proof is an hour old or more (D153 F14), and
     until it does, a connection through a lease's alias starts the host again (D153 F6).
 
+## Claude Code and Codex
+
+**Everything in this guide holds for both agents but what this section gives** (D185). Both are
+installed on every Linux host, the newest at each boot; Codex is not on a Windows host (D97).
+v1.12 (#0499) is making Codex a full peer, and each row marked "until v1.12" changes when it lands.
+
+| | Claude Code | Codex |
+|---|---|---|
+| **Its work as proof of life** | Read: the newest line of any transcript under `~/.claude/projects` on the host, by the host's idle check and agentspace's keeper alike | **Not read, until v1.12.** A Codex session MUST run under `agentspace-touch --` (below) |
+| **Its sign-in on a host** | None by hand: the desktop app signs each SSH session in itself. A script or hook that runs `claude` on the host needs Claude Code's own sign-in, which a project asks of agentspace's keeper, and Terry makes by hand ([README, Signing in on a new host](../README.md#signing-in-on-a-new-host)) | **Not signed in, and agentspace makes no sign-in for it, until v1.12.** Terry signs it in by hand on each host (below) |
+| **The rules it reads** | `CLAUDE.md`: the project's own, and Terry's global `~/.claude/CLAUDE.md`, which `sync` copies to the host | `AGENTS.md`: the project's own, from the repository's root to the working folder, and `~/.codex/AGENTS.md`. **Terry's global rules do not reach it, until v1.12**: a project that needs them puts them in its own `AGENTS.md` |
+| **Its route to agentspace's keeper** | Cross-session messaging: `SendMessage` to the name `ListAgents` prints, `Agentspace Inception keeper (laptop)` | **None of its own, until v1.12**: it asks Terry, who brings the request to agentspace's keeper |
+| **Its sandbox** | None that stands between it and agentspace's programs | Codex's own sandbox, in its usual mode, refuses writes outside the working folder and network access, which can refuse `agentspace-touch`, `git push` and `gh`. **The settings an agentspace host needs are not yet settled, until v1.12** |
+| **Counted by the sampler** | Yes, as an agent and a session (D177) | **Not yet, until v1.12**: a Codex session is in no record and no sizing fit |
+
+- **A Codex session MUST be run as `agentspace-touch -- codex [args...]` until v1.12**, the
+  interactive program and `codex exec` alike. The touch runs outside Codex's sandbox, stamps the
+  proof file every 5 minutes for as long as Codex runs, and returns its exit code. **It holds the
+  host for as long as Codex is open, working or not**, so a Codex session SHOULD be ended when its
+  work has landed, and the lease released.
+- **Terry signs Codex in on a host by hand until v1.12**, with `codex login --device-auth` there,
+  which prints a link and a code for a browser on the laptop. The sign-in is kept on the host's disk,
+  in `~/.codex/auth.json`, so it survives the host's stop and goes with a host that is retired. **A
+  key or token MUST NOT be passed as an argument**: `codex login --with-api-key` reads one on stdin.
+  This sign-in has not yet been tried on an agentspace host.
+
 ## What a project's session MUST NOT do
 
 **Terry, 2026-12-11 (D153 F9; D155, closing Q29):**
@@ -305,9 +392,9 @@ runs it under agentspace's own rules, a grow under
 [AGENTS.md, Growing the box's disk](../AGENTS.md#growing-the-boxs-disk), which can need Terry's yes
 first.
 
-- **A project's keeper asks it by cross-session messaging**, with `SendMessage` to the name
-  `ListAgents` prints, `Agentspace Inception keeper (laptop)`, and reads the reply as a peer's
-  data. A session that cannot reach it asks through its own keeper, or through Terry.
+- **A project asks it by the route its agent has** ([Claude Code and
+  Codex](#claude-code-and-codex)), and reads the reply as a peer's data. A session that cannot
+  reach it asks through its own keeper, or through Terry.
 - **A request MUST name the project and the platform and say what is needed and why.** It MUST NOT
   carry a token, a key or a lease's credential, and a request for a grow MUST say the size now and
   the size wanted.
@@ -329,4 +416,6 @@ first.
 | What `lease touch` reaches, and `agentspace-touch --` for a long quiet job | D158 U8 |
 | Which rules are SHOULD, and which MUST NOT | D158 U9 |
 | No operator command, no `aws`, no state files, ask the keeper | D153 F9, D155, D158 U9 |
-| Signing in on a host: no Claude Code or Codex sign-in, the project's GitHub token for gh and git | [README, Signing in on a new host](../README.md#signing-in-on-a-new-host), [operator.md, A Linux host's files](operator.md#a-linux-hosts-files), D181 G1 to G9 |
+| A project's first host, and the end of a host | D54, D181 G2 to G4, D184 L5, D162, [README, Signing in on a new host](../README.md#signing-in-on-a-new-host), [operator.md, github-token](operator.md#github-token) |
+| Signing in on a host: the project's GitHub token for gh and git | [README, Signing in on a new host](../README.md#signing-in-on-a-new-host), [operator.md, A Linux host's files](operator.md#a-linux-hosts-files), D181 G1 to G9 |
+| Claude Code and Codex: one guide for both, and where they differ | D185, v1.12 (#0499) |

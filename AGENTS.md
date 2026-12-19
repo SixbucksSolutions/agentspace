@@ -378,6 +378,15 @@ lease API: projects ask for compute and get a way to SSH in, without knowing wha
 - **v1.11 is in Completed** (Terry, "Reviewed & approved" on the board, 7:16pm Eastern, 2026-12-18): #0336 and its
   five stories, all installed, and its milestones are ended, so `milestones.json` holds none. v1.12 (#0337) is next
   in order, carrying #0498; it and the releases after it MUST NOT be laid out until Terry says so.
+- **v1.12 is now Codex support (#0499), and the releases after it moved down one** (Terry, 11:58am
+  Eastern, 2026-12-19: "let's create a new 1.12 and call it codex support. existing 1.12+ shift up to
+  1.13+"; D185): #0337, Windows hosts finished, carrying #0498, is v1.13, and #0338 is v1.14. Codex
+  is on every Linux host, but its work is not yet proof of life, it is signed in nowhere, and
+  agentspace's rules, the keeper's route and the sampler reach Claude Code alone; #0499's description
+  gives each. [docs/using-agentspace.md](docs/using-agentspace.md) is written for both agents, with
+  what differs in one section (D185 N3), and covers a project's whole life from its first host. v1.12
+  MUST NOT be laid out until Terry says so. **The architect who lays out v1.12 reads
+  [docs/handoff-v1.12.md](docs/handoff-v1.12.md) first**; it stands alone.
 - **Where v1.0 got to before its layout:** D105 to D121 in [docs/decisions.md](docs/decisions.md), from
   2026-11-28. The real project is ItineraryWatch, on `linux/arm64` (D105, D106, D109, D110). Every
   host moved to us-east-2, and the four us-west-2 hosts were torn down (D107). v1.0-T00 ran ahead of
