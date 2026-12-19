@@ -61,10 +61,64 @@ seat and still holds where this file does not replace it.
   it with its stories, once Terry's approval puts #0499 In Progress, then tells the keeper.
 - **Releases are worked in version order** (Terry, 2026-12-15), so which comes next is not a question for him.
 - **Backlog holds no loose card.**
-- **The next free numbers, 2026-12-19:** decision D186, question Q32, card #0500. Check each before using it.
+- **The next free numbers, 2026-12-19:** decision D186, question Q32, card #0501. Check each before using it.
 - **The host:** agentspace's `linux/arm64` host, its 48 GB disk 29% used; it ran at `xs` (2 vCPUs) under the
   resident lease on 2026-12-19. Ask the keeper which lease holds it and when that lease ends; **an hour with no
   proof of life releases every lease on it and stops the host** (D153 F10). A turn of builds wants `m`.
+
+## Where the layout got to, 2026-12-19
+
+**Terry gave the word to lay out v1.12 at 12:06pm Eastern, 2026-12-19**, with CitiesSpire, his new Codex project, as
+the real case, and stopped for the night at 5:06pm ("let's shut this work down for the night we'll pick up
+tomorrow", typed to the keeper). No part's design is approved yet, no decision is recorded and no story exists. The
+architect who picks it up reads this section after "Start here", and MUST NOT make a story for a part before Terry
+has approved its design.
+
+- **Every finding in #0499 held at `main` (981d532).** The checks were read, and run where harmless, on agentspace's
+  host with Codex CLI 0.179.0.
+- **A part P8 is added on Terry's word** (12:14pm: "I think it works better as `agentspace project <name> init` but
+  yes, I like the proposed flow"): a lease for a project that is not listed answers a clear error, today an
+  `unsatisfiable` lease with `no_capacity` and exit 0, and the project lists itself with `agentspace project <name>
+  init`, which records its platform and repository and stores its GitHub token from Terry's keyboard. Its design,
+  what replaces D54's gate above all, is a question for him; it is shown live on a throwaway project.
+- **CitiesSpire was set up the current way, each step on Terry's typed word to the keeper:** `citiesspire` listed
+  on `linux/arm64` with `SixbucksSolutions/citiesspire` (12:16pm); its GitHub token stored by Terry himself
+  (12:19pm); its first lease `ready` in 6.4 minutes on a new `m9g.xlarge` host (12:27pm); the way back in tested,
+  a login with Terry's own key and one Run Command, both passing (12:29pm). **Terry signed Codex in on the host
+  with `codex login --device-auth`, first time, by 12:31pm**; no secret passed through an agent. The host is
+  stopped with no lease since the evening. It holds two test leftovers of the observation, `~/cs-try` and the
+  watcher's `~/codex-watch.sh` and `~/codex-watch.log`, which SHOULD be removed once the design is settled.
+- **#0500, found on that host:** a Linux host made since v1.10's install has no real GitHub CLI. A full run's `sync`
+  installs the token wrapper at `/usr/local/bin/gh` before `bootstrap`, whose `if ! command -v gh` then finds the
+  wrapper and skips the install, so gh and git over HTTPS fail there. The keeper installed gh on CitiesSpire's host
+  by hand on Terry's word (12:34pm). It is in Backlog; the architect recommends it as a v1.12 story.
+- **P5: Codex's sandbox cannot start on an agentspace host.** Ubuntu 26.04 sets
+  `kernel.apparmor_restrict_unprivileged_userns = 1`, and Codex runs a bubblewrap of its own from its npm package,
+  which Ubuntu's `bwrap-userns-restrict` profile (for `/usr/bin/bwrap` alone, not installed) does not cover:
+  every mode fails (`bwrap: setting up uid map: Permission denied`). Codex then retried a command outside its
+  sandbox; Terry chose "run as me" in `/permissions` (12:39pm), and the proof file and gh with the project's token
+  worked there. Codex 0.179 names a system bubblewrap, so Ubuntu's `bubblewrap` package is the option to try live.
+- **P1: what Codex wrote, seen by a read-only watcher of file names, sizes and times** (12:35pm to 2:05pm):
+  - Its sessions are rollout files, `~/.codex/sessions/<yyyy>/<mm>/<dd>/rollout-<time>-<uuid>.jsonl`, written about
+    every 10 seconds while a turn works, and not at all during a 10-minute `sleep` in one tool call (12:40pm to
+    12:50pm) nor while Codex sat idle at its prompt. Its binary also names `archived_sessions`.
+  - **While idle, Codex still writes**: `~/.codex/logs_2.sqlite-wal` once or twice a minute, `models_cache.json`
+    about every 4.5 minutes, and its app-server daemon's updater. So the newest change anywhere under `~/.codex`
+    MUST NOT be read as proof.
+  - Codex writes its own `~/.codex/config.toml` (a folder's trust) and `rules/default.rules` (an approval kept).
+  - Three `codex` processes of about 630 MiB together, and `codex-code-mode` of about 42 MiB, while it ran.
+- **Seen in the binary, not yet tried:** hooks (`SessionStart`, `UserPromptSubmit`, `PreToolUse`, `PostToolUse`,
+  `Stop` and others, in `hooks.json`, trusted before they run), `notify`, `project_doc_fallback_filenames`, and
+  `~/.codex/AGENTS.md` and `AGENTS.override.md`.
+
+**Where tomorrow picks up:**
+1. **Two reads on CitiesSpire's host, on a new lease the keeper takes on Terry's word**: whether Codex's rollout
+   lines carry a `"timestamp"` that the host's idle check's own pattern reads (timestamps and each file's first 14
+   bytes only; the keeper asked Terry for his word, since it opens the session files); and what Codex's daemon does
+   after `/quit`: whether it outlives the session and keeps writing.
+2. **Then Terry's questions, one part at a time, each with a recommendation**: P1 (the rollout files' timestamps, read
+   by both readers beside `~/.claude/projects`, if the read confirms them), P5, P2, P3, P4, P6, P7, P8 and #0500.
+3. **Then the decisions, `docs/plans/v1.12.json`, the stories and their links**, and no turn starts without his word.
 
 ## The scope ahead: v1.12
 
