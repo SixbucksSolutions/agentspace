@@ -279,3 +279,21 @@ with a `CARGO_TARGET_DIR` of its own, and a conformance verdict is read with
 | rh10 (`rh10-windows-reached`) | `reach.rs` | A lease on `windows/amd64` is reached | `a_lease_on_windows_starts_no_ssh` |
 | rh11 (`rh11-arguments`) | `reach.rs` | The ssh is not given `ClearAllForwardings=yes` | `a_touch_starts_one_ssh_with_exactly_these_arguments`, `a_renew_starts_one_ssh_with_exactly_these_arguments` |
 | rh12 (`rh12-tree-left`) | `reach.rs` | At the bound only the ssh itself is ended, and its children are left | `at_the_bound_the_sshs_whole_process_tree_is_ended`, on Windows |
+
+## The v1.12 sign-in plants
+
+These are the plants of the sign-in check (E1.12-T01-S01, #0502; D187, D188). The rules of the first
+section apply to them as written: a plant is a test asset, applied only to a `git archive` extraction
+outside every worktree, with a `CARGO_TARGET_DIR` of its own, and a conformance verdict is read with
+`scripts\plant-verdict.ps1`. Each conformance result they are meant for, in
+`test-sign-in-expired.ps1` and in the keeper's A14, names its plant, or says `(no plant: <why>)`.
+
+- **`patches\pl18.patch` to `patches\pl21.patch` are the four**, each one fault under `crates/`, as a
+  diff relative to the tree's root. No script makes them: the patch is the one definition of each.
+
+| Plant | The fault, which its patch MUST make | What it MUST leave as it was |
+|---|---|---|
+| pl18 (`pl18-no-check`) | No command asks the driver to check the sign-in, at the start or during a wait | Everything else each command does |
+| pl19 (`pl19-check-late`) | `create`, `renew` and `touch` check the sign-in after their records are written, not before the lock, and fail with the same code and message | `get --wait`'s check, and the order of every other failure: a `renew` of an unknown ID answers `not_found`, and of a released lease `invalid_state` |
+| pl20 (`pl20-no-wait-check`) | A wait, `create --wait` and `get --wait` alike, never checks again after its start | The check at the start |
+| pl21 (`pl21-all-expired`) | Every outcome of the check but success is `expired`: any non-zero exit, a certificate's and `Signature expired` among them, a program that cannot be started, and a call that did not end within its bound | Success, and the bound |

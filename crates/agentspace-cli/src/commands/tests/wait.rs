@@ -16,10 +16,10 @@ use super::*;
 const MOST_SLEEPS: u32 = 1000;
 
 /// What one run with the stand-in clock did.
-struct Waited {
-    out: Outcome,
+pub(super) struct Waited {
+    pub(super) out: Outcome,
     /// How many times the run slept, and for how long in all.
-    sleeps: u32,
+    pub(super) sleeps: u32,
     slept: Duration,
     /// Every variable name the run read, in order.
     read: Vec<String>,
@@ -38,7 +38,7 @@ fn run_waiting(
 }
 
 /// [`run_waiting`], on the clock given, which the test's fake driver MAY also move.
-fn run_waiting_on(
+pub(super) fn run_waiting_on(
     clock: &Rc<Cell<i64>>,
     env: &Env,
     args: &[&str],
@@ -52,7 +52,7 @@ fn run_waiting_on(
 
 /// [`run_waiting_on`], with `step` giving the clock after each sleep from the clock before it and
 /// the time slept.
-fn run_waiting_stepped(
+pub(super) fn run_waiting_stepped(
     clock: &Rc<Cell<i64>>,
     env: &Env,
     args: &[&str],
@@ -106,7 +106,7 @@ fn run_waiting_stepped(
 }
 
 /// Whether the lease state lock is free now: `leases.lock` opened and locked, then let go.
-fn lock_is_free(state_dir: &Path) -> bool {
+pub(super) fn lock_is_free(state_dir: &Path) -> bool {
     let Ok(file) = OpenOptions::new()
         .read(true)
         .write(true)

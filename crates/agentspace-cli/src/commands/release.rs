@@ -13,8 +13,14 @@ use super::support::{
 };
 use crate::{LeaseError, ParsedCommand, Sub, World};
 
-/// `release <id>`: the ID, then the records under the lock (or no home), `not_found`, and then by
-/// the stored state, as lease-api.md's table says:
+/// `release <id>`: the ID, then [`release_id`]. It makes no sign-in check (D188 L2).
+pub fn release(cmd: &ParsedCommand, world: &World<'_>) -> Result<Value, LeaseError> {
+    release_id(&lease_id(cmd)?, world)
+}
+
+/// Releases the lease `id`, a normalized ID, for `release`, and for a `create --wait` whose sign-in
+/// expired (lease-api.md, The sign-in check): the records under the lock (or no home), `not_found`,
+/// and then by the stored state, as lease-api.md's table says:
 /// - `unsatisfiable`: nothing changes, and the lease is printed as it is.
 /// - `pending` with no driver stored: the record is written `released`; no driver is asked and no
 ///   file is touched.
@@ -25,8 +31,7 @@ use crate::{LeaseError, ParsedCommand, Sub, World};
 ///   released (lease-api.md, `release`; card #0150). A driver this build lacks fails the release
 ///   as for a `ready` lease; with no home folder, a `pending` lease's driver is not asked, and the
 ///   record is written `released` all the same.
-pub fn release(cmd: &ParsedCommand, world: &World<'_>) -> Result<Value, LeaseError> {
-    let id = lease_id(cmd)?;
+pub fn release_id(id: &str, world: &World<'_>) -> Result<Value, LeaseError> {
     let paths = paths(world)?;
     let dir = state_dir(&paths, Sub::Release)?;
     let held = lock(dir).map_err(store_error)?;
@@ -37,7 +42,7 @@ pub fn release(cmd: &ParsedCommand, world: &World<'_>) -> Result<Value, LeaseErr
         .leases
         .iter()
         .position(|r| r.id == id)
-        .ok_or_else(|| not_found(&id))?;
+        .ok_or_else(|| not_found(id))?;
     let record = &file.leases[index];
 
     let mut next = file.clone();
@@ -80,13 +85,13 @@ pub fn release(cmd: &ParsedCommand, world: &World<'_>) -> Result<Value, LeaseErr
     };
     // A `pending` lease needs no file, so with no home folder its driver's cleanup is skipped and
     // the release still succeeds (driver.md, Release a lease, pin P16; lease-api.md, Exit codes
-    // and errors, step 3). A later release of the `released` lease, with the home set, removes
+    // and errors, step 4). A later release of the `released` lease, with the home set, removes
     // what is left.
     let driver = driver.filter(|_| record.state != "pending" || paths.has_home());
     if let Some(driver) = driver {
         let ctx = context(world, &paths, Sub::Release, Purpose::Release)?;
         let lease = LeaseRef {
-            id: &id,
+            id,
             project: &record.project,
             platform: &record.platform,
         };

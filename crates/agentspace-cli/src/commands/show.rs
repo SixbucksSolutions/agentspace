@@ -1,6 +1,7 @@
 //! `get` and `list` (lease-api.md, `agentspace lease get` and `agentspace lease list`). Neither
 //! takes the lease state lock or writes (docs/state.md, The lease state lock). `list` asks no
-//! driver, and `get` asks one only to check a pending lease (driver.md, check_pending).
+//! driver, and `get` asks one only to check a pending lease (driver.md, check_pending), and with
+//! `--wait` whether the sign-in works (driver.md, check_sign_in).
 //!
 //! RFC 2119 keywords; the capitals are load-bearing.
 //!
@@ -8,6 +9,8 @@
 //!   `get` or `create` gave it (D153 F2): each poll reads the lease state file as `get` does.
 //! - **`--wait`'s bound MUST be read through the world's `var` only when `--wait` is given**, and
 //!   the clock MUST be read after each sleep to keep it (D156 T6).
+//! - **`--wait` MUST check the sign-in before its first read, and again as `sign_in.rs` says**
+//!   (lease-api.md, The sign-in check; #0502).
 
 use std::panic::{AssertUnwindSafe, catch_unwind};
 use std::path::Path;
@@ -17,6 +20,7 @@ use agentspace_driver_api::LeaseRef;
 use agentspace_state::{OutputKind, Record, lease_document, list_document, read};
 use serde_json::Value;
 
+use super::sign_in;
 use super::support::{
     Paths, Purpose, check_value, check_values, checked, context, flag, flags, lease_id, not_found,
     paths, state_dir, store_error, stored_driver,
@@ -53,45 +57,77 @@ pub fn wait_bound(world: &World<'_>) -> i64 {
     }
 }
 
-/// `get <id> [--wait]`: the ID, then the records (or no home), then `not_found`; with `--wait`,
-/// polled while the lease is `pending`.
+/// `get <id> [--wait]`: the ID, then the records (or no home), then `not_found`; with `--wait`, the
+/// sign-in before the records, and then polled while the lease is `pending`.
 pub fn get(cmd: &ParsedCommand, world: &World<'_>) -> Result<Value, LeaseError> {
     let id = lease_id(cmd)?;
-    let now = (world.now)();
+    let begun = (world.now)();
     let paths = paths(world)?;
     let dir = state_dir(&paths, Sub::Get)?;
-    let bound = flag(cmd, WAIT).map(|_| wait_bound(world));
-    show(world, &paths, dir, &id, (now, now), bound, Sub::Get)
+    if flag(cmd, WAIT).is_none() {
+        return show(world, &paths, dir, &id, begun, None, Sub::Get);
+    }
+    const UNCHANGED: &str = "The lease is unchanged.";
+    sign_in::check(world, &paths, Sub::Get, UNCHANGED)?;
+    let checked = (world.now)();
+    let wait = Wait {
+        begun,
+        bound: wait_bound(world),
+        checked,
+        expired: &|| Err(sign_in::failure(Sub::Get, UNCHANGED)),
+    };
+    show(world, &paths, dir, &id, checked, Some(&wait), Sub::Get)
 }
 
-/// Shows lease `id` as `get` does, `at` being the command's start and the time of the first read.
-/// With a `bound` (`--wait`), while the lease is stored `pending` and no more than `bound` whole
-/// seconds have passed since the command's start, it sleeps the poll interval, reads the clock, and
-/// reads the lease again; it then prints the lease as it stands, a lease still `pending` at the
-/// bound included, which is not an error (lease-api.md, `get`; D153 F2). The clock is whole
-/// seconds, so a read at exactly `bound` seconds polls again: the wait MUST NOT end before its
-/// bound, and MAY end up to a second and a poll after it (D156 T12). It never takes the lease state
-/// lock. `create --wait` polls its new lease through it.
+/// What a `--wait` keeps to, its times read from the world's clock.
+pub struct Wait<'a> {
+    /// When the command began, from which its bound is counted.
+    pub begun: i64,
+    /// The bound, in whole seconds ([`wait_bound`]).
+    pub bound: i64,
+    /// When the command's own sign-in check, the one before this wait, ended.
+    pub checked: i64,
+    /// What the wait ends with when the sign-in has expired: the command's to say, and to do.
+    pub expired: &'a dyn Fn() -> Result<Value, LeaseError>,
+}
+
+/// Shows lease `id` as `get` does, `now` being the time of the first read. With a `wait` (`--wait`),
+/// while the lease is stored `pending` and no more than its bound's whole seconds have passed since
+/// the command's start, it sleeps the poll interval, reads the clock, checks the sign-in when
+/// [`sign_in::AGAIN`] or more have passed since the last check ended, and reads the lease again; it
+/// then prints the lease as it stands, a lease still `pending` at the bound included, which is not an
+/// error (lease-api.md, `get`; D153 F2). The clock is whole seconds, so a read at exactly the bound's
+/// seconds polls again: the wait MUST NOT end before its bound, and MAY end up to a second and a poll
+/// after it (D156 T12), and later by a sign-in check just before its last read. It never takes the
+/// lease state lock. `create --wait` polls its new lease through it.
 pub fn show(
     world: &World<'_>,
     paths: &Paths,
     dir: &Path,
     id: &str,
-    at: (i64, i64),
-    bound: Option<i64>,
+    mut now: i64,
+    wait: Option<&Wait<'_>>,
     sub: Sub,
 ) -> Result<Value, LeaseError> {
-    let (begun, mut now) = at;
+    let mut checked = wait.map_or(now, |w| w.checked);
     loop {
         let (doc, pending) = read_once(world, paths, dir, id, now, sub)?;
-        let Some(bound) = bound else {
+        let Some(wait) = wait else {
             return Ok(doc);
         };
-        if !pending || now.saturating_sub(begun) > bound {
+        if !pending || now.saturating_sub(wait.begun) > wait.bound {
             return Ok(doc);
         }
         (world.sleep)(POLL);
         now = (world.now)();
+        if now.saturating_sub(checked) >= sign_in::AGAIN {
+            if sign_in::expired(world, paths) {
+                return (wait.expired)();
+            }
+            // The time is counted from the check's end, and the read that follows is made as of it.
+            now = (world.now)();
+            checked = now;
+        }
     }
 }
 

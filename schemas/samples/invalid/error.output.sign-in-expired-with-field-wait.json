@@ -1,0 +1,1 @@
+{"code":"sign_in_expired","message":"agentspace lease create failed: your AWS sign-in has expired or is missing, and nothing in agentspace works without it. No lease was made. Run 'aws login --remote', open its link in a fresh Incognito window, then run this command again.","field":"wait"}

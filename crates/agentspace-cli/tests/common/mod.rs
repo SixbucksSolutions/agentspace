@@ -4,12 +4,15 @@
 //! from docs/lease-api.md and schemas/error.output.schema.json, never from the program's code (D31).
 //! The tests run the built binary in a throwaway working folder with a throwaway home, and never read
 //! or write the real `~/.agentspace` or `~/.ssh`. Every run, and every world here, is given a
-//! stand-in for ssh of its own, a tripwire, so none can reach the real ssh configuration (D172 K7).
+//! stand-in for ssh of its own, a tripwire, so none can reach the real ssh configuration (D172 K7), and
+//! stand-ins for the AWS CLI, so no sign-in check can reach AWS (`aws_stand_in.rs`; #0502).
 
 #![allow(dead_code)]
 
+pub mod aws_stand_in;
 pub mod ssh_stand_in;
 
+use aws_stand_in::{AWS_VAR, AwsForRuns};
 use serde_json::Value;
 use ssh_stand_in::{SSH_VAR, Tripwire};
 use std::collections::BTreeMap;
@@ -78,6 +81,9 @@ const RUN_HOME_PREFIX: &str = "home-";
 /// The folder, in a run's own throwaway home, of the stand-in for ssh that it MUST NOT start.
 const RUN_TRIPWIRE: &str = "ssh-tripwire";
 
+/// The folder, in a run's own throwaway home, of its stand-ins for the AWS CLI.
+const RUN_AWS: &str = "aws-stand-ins";
+
 /// Swimcoach's one ordinary host, ready at the default size's type, as a registry holds it (a missing
 /// registry reads as no records since D128, so `create --project swimcoach` answers `no_capacity`
 /// without one): the lines of these tests that need a failure with no CA ask `create` of a project
@@ -94,7 +100,9 @@ fn seed_swimcoach_host(home: &Path) {
 /// The binary's command, with a throwaway home of its own (fresh for each run, so that the
 /// leases one run records are never seen by another, now that the build holds the EC2 driver) and
 /// none of agentspace's own variables set but `AGENTSPACE_SSH_CMD`, which names a tripwire in that
-/// home: `remove_run_home` fails a test whose run started it.
+/// home, and `AGENTSPACE_AWS_CMD`, which names a tripwire there too, or, for a line that makes the
+/// sign-in check, a stand-in whose sign-in works: `remove_run_home` fails a test whose run started a
+/// tripwire.
 pub fn command(line: &[OsString]) -> Command {
     static COUNT: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(0);
     let n = COUNT.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
@@ -102,12 +110,14 @@ pub fn command(line: &[OsString]) -> Command {
     std::fs::create_dir_all(&home).expect("The throwaway home can be made");
     seed_swimcoach_host(&home);
     let tripwire = Tripwire::new(&home.join(RUN_TRIPWIRE));
+    let aws = AwsForRuns::new(&home.join(RUN_AWS));
     let mut cmd = Command::new(BIN);
     cmd.args(line)
         .current_dir(&home)
         .env("HOME", &home)
         .env("USERPROFILE", &home)
         .env(SSH_VAR, tripwire.value())
+        .env(AWS_VAR, aws.value_for(line))
         .env_remove("AGENTSPACE_STATE_DIR")
         .env_remove("AGENTSPACE_SSH_DIR")
         .env_remove("AGENTSPACE_PROXY_COMMAND")
@@ -127,11 +137,12 @@ pub fn run_home_of(cmd: &Command) -> Option<PathBuf> {
         .map(Path::to_path_buf)
 }
 
-/// Removes a run's throwaway home, as `run_home_of` named it, once it has checked that the run
-/// started no ssh.
-pub fn remove_run_home(home: Option<PathBuf>) {
+/// Removes a run's throwaway home, as `run_home_of` named it, once it has checked that the run, which
+/// ended with `exit`, started no ssh, and made no sign-in check that it MUST NOT make.
+pub fn remove_run_home(home: Option<PathBuf>, exit: Option<i32>) {
     if let Some(home) = home {
         Tripwire::made_in(&home.join(RUN_TRIPWIRE)).check();
+        AwsForRuns::made_in(&home.join(RUN_AWS)).check(exit);
         let _ = std::fs::remove_dir_all(home);
     }
 }
@@ -148,7 +159,7 @@ pub fn run_command(mut cmd: Command) -> Run {
         .recv_timeout(Duration::from_secs(60))
         .expect("The binary ends within a minute")
         .expect("The binary's output can be read");
-    remove_run_home(home);
+    remove_run_home(home, out.status.code());
     Run {
         status: out.status.code(),
         stdout: out.stdout,
@@ -178,11 +189,11 @@ pub fn exit_number(code: ExitCode) -> i32 {
 
 /// Runs the program in this process through `execute_in`, with the arguments after the program's
 /// name, in a world of its own (E0.05-T03-S02): `USERPROFILE` is a fresh throwaway folder under the
-/// temp folder, `AGENTSPACE_SSH_CMD` names a tripwire in it, which the run MUST NOT start, and no
-/// other variable is set, the working folder is that folder, the clock and the
-/// IDs are fixed, and the drivers are the build's own (`agentspace_cli::commands::drivers()`, so
-/// that this run and the binary cannot drift). It never builds a world from the real process, so it
-/// never reads or writes a real home.
+/// temp folder, `AGENTSPACE_SSH_CMD` names a tripwire in it, which the run MUST NOT start,
+/// `AGENTSPACE_AWS_CMD` names what `command` would give the line, and no other variable is set, the
+/// working folder is that folder, the clock and the IDs are fixed, and the drivers are the build's own
+/// (`agentspace_cli::commands::drivers()`, so that this run and the binary cannot drift). It never
+/// builds a world from the real process, so it never reads or writes a real home.
 pub fn in_process_outcome(line: &[OsString]) -> agentspace_cli::Outcome {
     static COUNT: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(0);
     let n = COUNT.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
@@ -190,11 +201,14 @@ pub fn in_process_outcome(line: &[OsString]) -> agentspace_cli::Outcome {
     std::fs::create_dir_all(&home).expect("The throwaway home can be made");
     seed_swimcoach_host(&home);
     let tripwire = Tripwire::new(&home.join(RUN_TRIPWIRE));
+    let aws = AwsForRuns::new(&home.join(RUN_AWS));
     let home_var = home.clone().into_os_string();
     let ssh_var = tripwire.value();
+    let aws_var = aws.value_for(line);
     let var = move |k: &str| match k {
         "USERPROFILE" => Some(home_var.clone()),
         SSH_VAR => Some(ssh_var.clone()),
+        AWS_VAR => Some(aws_var.clone()),
         _ => None,
     };
     let now = || 1_800_000_000_i64;
@@ -213,6 +227,8 @@ pub fn in_process_outcome(line: &[OsString]) -> agentspace_cli::Outcome {
     };
     let out = agentspace_cli::execute_in(line, &world);
     tripwire.check();
+    aws.check(Some(i32::from(out.exit_code)));
+    drop(aws);
     let _ = std::fs::remove_dir_all(&home);
     out
 }
@@ -225,7 +241,7 @@ pub fn in_process(line: &[OsString]) -> i32 {
 /// The exit code that each error code MUST come with (lease-api.md, Exit codes and errors).
 pub fn exit_for(code: &str) -> i32 {
     match code {
-        "internal" => 1,
+        "internal" | "sign_in_expired" => 1,
         "usage" | "invalid_value" | "out_of_range" => 2,
         "not_found" => 3,
         "invalid_state" => 4,
@@ -436,9 +452,9 @@ pub fn shape_problems(doc: &Value, schema: &Value) -> Vec<String> {
     }
     let has = |k: &str| obj.contains_key(k);
     match code {
-        Some("internal") => {
+        Some(c @ ("internal" | "sign_in_expired")) => {
             if has("field") || has("lease_id") || has("state") {
-                p.push("An internal error carries no field, lease_id or state".to_string());
+                p.push(format!("{c} carries no field, lease_id or state"));
             }
         }
         Some("usage") => {

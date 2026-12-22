@@ -6,8 +6,9 @@
 //! `Command::env` and `USERPROFILE`, `HOME`, `LOCALAPPDATA` and `APPDATA` pointed into it, and
 //! with `AGENTSPACE_PROVISION_CMD` set to a stand-in inside that home, so no test can start a real
 //! provisioning run, and with `AGENTSPACE_SSH_CMD` set to a tripwire beside it, which a test fails
-//! for starting (D172 K7). The stand-in is a `.cmd` program that records its arguments, its working
-//! folder and the four variables of its environment that the detached start sets, and exits at
+//! for starting (D172 K7). `AGENTSPACE_AWS_CMD` names a stand-in for the AWS CLI beside it too, whose
+//! sign-in works (#0502). The provisioning stand-in is a `.cmd` program that records its arguments, its
+//! working folder and the four variables of its environment that the detached start sets, and exits at
 //! once. A test names the variables it checks and never prints an environment.
 //!
 //! The whole suite is run again by the isolation guard with the process's own home moved away, and
@@ -16,6 +17,7 @@
 
 mod common;
 
+use common::aws_stand_in::{AWS_VAR, AwsForRuns};
 use common::ssh_stand_in::{SSH_VAR, Tripwire};
 use common::{BIN, ID, Run};
 use serde_json::{Value, json};
@@ -69,6 +71,8 @@ fn fresh_id() -> String {
 struct Throwaway {
     /// The first field, so that it is checked before the folder goes.
     tripwire: Tripwire,
+    /// The AWS CLI of its runs, checked in the same way (#0502).
+    aws: AwsForRuns,
     _tmp: tempfile::TempDir,
     root: PathBuf,
     home: PathBuf,
@@ -94,6 +98,7 @@ impl Throwaway {
         fs::write(bin.join("standin.cmd"), STAND_IN.as_bytes()).unwrap();
         Throwaway {
             tripwire: Tripwire::new(&root.join("ssh-tripwire")),
+            aws: AwsForRuns::new(&root.join("aws-stand-ins")),
             _tmp: tmp,
             root,
             home,
@@ -216,7 +221,8 @@ impl Throwaway {
             .env("HOME", &self.home)
             .env("LOCALAPPDATA", self.home.join("AppData").join("Local"))
             .env("APPDATA", self.home.join("AppData").join("Roaming"))
-            .env(SSH_VAR, self.tripwire.value());
+            .env(SSH_VAR, self.tripwire.value())
+            .env(AWS_VAR, self.aws.value_for(line));
         for var in [
             "AGENTSPACE_STATE_DIR",
             "AGENTSPACE_SSH_DIR",

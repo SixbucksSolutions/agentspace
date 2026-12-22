@@ -11,7 +11,8 @@
 //! RFC 2119 keywords, and the capitals are load-bearing.
 //!
 //! - **The driver MUST NOT read an environment variable, write to stdout or stderr, or prompt.**
-//!   Everything it needs comes in the [`Context`](agentspace_driver_api::Context).
+//!   Everything it needs comes in the [`Context`](agentspace_driver_api::Context), or, for the
+//!   sign-in check, through the CLI's own variable lookup.
 //! - **A message MUST NOT name the driver, its backend, or a path** (D1), except a home-relative
 //!   leftover, or an alias file outside the home folder named as `the host alias file <alias>`.
 //! - **A function MUST NOT panic on any input.**
@@ -29,16 +30,22 @@ mod pending;
 mod reasons;
 #[cfg(test)]
 mod release_tests;
+mod sign_in;
 mod sizes;
 mod stable;
 mod stop;
 mod text;
 mod walk;
 
+use std::ffi::OsString;
+use std::path::Path;
 use std::sync::Arc;
+use std::time::Duration;
 
 use agentspace_detach::Detach;
-use agentspace_driver_api::{Context, Driver, Failure, LeaseRef, PlaceRequest, Placed, Renewal};
+use agentspace_driver_api::{
+    Context, Driver, Failure, LeaseRef, PlaceRequest, Placed, Renewal, SignIn,
+};
 
 use crate::walk::Walker;
 
@@ -60,12 +67,14 @@ use agentspace_hosts::HostKey;
 /// name). `place_pending` places only the records that carry it.
 pub(crate) const NAME: &str = "ec2";
 
-/// The EC2 driver. It holds only the detached start it uses for a provisioning run: everything
-/// else it needs is in the context of each call.
+/// The EC2 driver. It holds the detached start it uses for a provisioning run, and two things a test
+/// can narrow: where a release walks for clients, and how long the sign-in check may take.
+/// Everything else it needs comes with each call.
 #[derive(Clone)]
 pub struct Ec2Driver {
     detach: Arc<dyn Detach + Send + Sync>,
     walk: Walker,
+    sign_in_bound: Duration,
 }
 
 /// Prints the type's name alone: the detached start has nothing a reader needs.
@@ -98,6 +107,7 @@ impl Ec2Driver {
         Ec2Driver {
             detach,
             walk: Walker::default(),
+            sign_in_bound: sign_in::BOUND,
         }
     }
 
@@ -110,6 +120,15 @@ impl Ec2Driver {
     #[must_use]
     pub fn with_walk_under(mut self, dir: impl Into<std::path::PathBuf>) -> Ec2Driver {
         self.walk = Walker::under(dir.into());
+        self
+    }
+
+    /// TEST-ONLY. The same driver, whose sign-in check is ended after `bound` in place of 20 seconds,
+    /// so that a test of a call that hangs need not wait them. The product never calls it.
+    #[doc(hidden)]
+    #[must_use]
+    pub fn with_sign_in_bound(mut self, bound: Duration) -> Ec2Driver {
+        self.sign_in_bound = bound;
         self
     }
 }
@@ -154,6 +173,10 @@ impl Driver for Ec2Driver {
 
     fn check_pending(&self, ctx: &Context, lease: &LeaseRef) -> Result<(), Failure> {
         host::check_pending(ctx, lease, &self.detach)
+    }
+
+    fn check_sign_in(&self, home: Option<&Path>, var: &dyn Fn(&str) -> Option<OsString>) -> SignIn {
+        sign_in::check(home, var, self.sign_in_bound)
     }
 }
 

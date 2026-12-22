@@ -2,14 +2,14 @@
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "$id": "https://github.com/SixbucksSolutions/agentspace/schemas/v3/error.output.schema.json",
   "title": "Error (output, contract v3)",
-  "description": "The one document an agentspace lease command writes to stderr when it fails. Its code fixes the exit code: internal 1; usage, invalid_value and out_of_range 2; not_found 3; invalid_state 4. Strict: anchored patterns end with $(?!\\n), since $ alone matches before a final line feed in .NET. Each code requires and forbids its own fields. See docs/lease-api.md.",
+  "description": "The one document an agentspace lease command writes to stderr when it fails. Its code fixes the exit code: internal and sign_in_expired 1; usage, invalid_value and out_of_range 2; not_found 3; invalid_state 4. Strict: anchored patterns end with $(?!\\n), since $ alone matches before a final line feed in .NET. Each code requires and forbids its own fields. See docs/lease-api.md.",
   "type": "object",
   "additionalProperties": false,
   "required": ["code", "message"],
   "properties": {
     "code": {
       "type": "string",
-      "enum": ["internal", "usage", "invalid_value", "out_of_range", "not_found", "invalid_state"]
+      "enum": ["internal", "usage", "invalid_value", "out_of_range", "not_found", "invalid_state", "sign_in_expired"]
     },
     "message": {
       "description": "One or more sentences for a person: what was wrong, and what to do. No control characters, and not empty or starting with a space; a quoted value escapes them as \\uXXXX or is left out.",
@@ -35,7 +35,7 @@
   },
   "allOf": [
     {
-      "if": { "required": ["code"], "properties": { "code": { "const": "internal" } } },
+      "if": { "required": ["code"], "properties": { "code": { "enum": ["internal", "sign_in_expired"] } } },
       "then": { "properties": { "field": false, "lease_id": false, "state": false } }
     },
     {

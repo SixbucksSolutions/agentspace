@@ -1,0 +1,12 @@
+diff --git a/crates/agentspace-cli/src/commands/show.rs b/crates/agentspace-cli/src/commands/show.rs
+--- a/crates/agentspace-cli/src/commands/show.rs
++++ b/crates/agentspace-cli/src/commands/show.rs
+@@ -120,7 +120,7 @@ pub fn show(
+         }
+         (world.sleep)(POLL);
+         now = (world.now)();
+-        if now.saturating_sub(checked) >= sign_in::AGAIN {
++        if now.saturating_sub(checked) >= i64::MAX {
+             if sign_in::expired(world, paths) {
+                 return (wait.expired)();
+             }

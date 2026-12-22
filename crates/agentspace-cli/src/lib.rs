@@ -60,12 +60,14 @@ pub enum ErrorCode {
     OutOfRange,
     NotFound,
     InvalidState,
+    /// From v1.12: the caller's AWS sign-in has expired or is missing (D187, D188 L4).
+    SignInExpired,
 }
 
 impl ErrorCode {
     pub fn exit_code(self) -> u8 {
         match self {
-            ErrorCode::Internal => 1,
+            ErrorCode::Internal | ErrorCode::SignInExpired => 1,
             ErrorCode::Usage | ErrorCode::InvalidValue | ErrorCode::OutOfRange => 2,
             ErrorCode::NotFound => 3,
             ErrorCode::InvalidState => 4,
@@ -80,6 +82,7 @@ impl ErrorCode {
             ErrorCode::OutOfRange => "out_of_range",
             ErrorCode::NotFound => "not_found",
             ErrorCode::InvalidState => "invalid_state",
+            ErrorCode::SignInExpired => "sign_in_expired",
         }
     }
 }

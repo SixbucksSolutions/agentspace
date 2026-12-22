@@ -88,16 +88,18 @@ prototype stay as the record of the change.
 
 ### The boundary
 
-**The boundary is four operations: place a lease, renew a lease, release a lease, and check a
-pending lease ([`check_pending`](#check_pending), from v0.07, D48).** The CLI asks nothing else of
+**The boundary is five operations: place a lease, renew a lease, release a lease, check a
+pending lease ([`check_pending`](#check_pending), from v0.07, D48), and check the sign-in
+([`check_sign_in`](#check_sign_in), from v1.12, D187).** The CLI asks nothing else of
 a driver. `list` never calls one, `get` calls only `check_pending`, and only for a lease whose
-stored state is `pending`, and no command calls one for a lease that is `unsatisfiable`. Which
+stored state is `pending`, and with `--wait` `check_sign_in`, and no command calls one of the first four
+for a lease that is `unsatisfiable`. Which
 commands ask a driver for a lease in each state is in [Release a lease](#release-a-lease) and
 [`check_pending`](#check_pending).
 - **A driver that never answers `pending` needs no `check_pending` of its own:** the CLI calls
   `check_pending` only for a lease that a driver placed `pending`, so it never calls one for such a
-  driver, and the boundary's default, which does nothing, is all that driver has. So the four
-  operations ask nothing more of such a driver than the three did
+  driver, and the boundary's default, which does nothing, is all that driver has. So the
+  operation asks nothing more of such a driver than the first three did
   ([Writing another driver](#writing-another-driver)).
 - In the prototype, no command reaches a driver for a lease that is `pending`, because the
   prototype's driver never answers `pending`. How a `pending` lease becomes `ready` was
@@ -158,7 +160,8 @@ operations are unchanged ([Q10](#open-questions), closed).
 **The CLI turns every failure into the `internal` error (exit 1)**
 ([lease-api.md](lease-api.md#exit-codes-and-errors)). A driver MUST NOT produce another code:
 `not_found`, `invalid_state`, `usage`, `invalid_value` and `out_of_range` are the CLI's, and are
-decided before any driver is asked.
+decided before any driver is asked to do anything. `sign_in_expired` is the CLI's too, from what
+[`check_sign_in`](#check_sign_in) answers, which is a result and never a failure.
 - **The CLI MUST print every driver failure as `internal`, whatever the failure holds, and MUST
   NOT look inside the cause for an error of its own** (architect, 2026-11-19, gap FA-22). A driver
   MUST NOT produce a lease error, so a conforming driver never puts this rule to the test.
@@ -222,7 +225,8 @@ MUST NOT read it as a contract. `ssh -G <alias>` prints it all the same, which i
 
 ### Ordering and concurrency
 
-**The CLI takes the lease state file's lock before it asks a driver anything, and holds it until
+**The CLI takes the lease state file's lock before it asks a driver anything but
+[`check_sign_in`](#check_sign_in), which it asks before it takes the lock, and holds it until
 the operation is over**: until it has recorded the outcome, or, for a release, until the driver's
 release step has returned, since a release's record is written between its two steps
 ([Release a lease](#release-a-lease); [state.md](state.md#the-lease-state-file) owns the file, and
@@ -332,6 +336,7 @@ under.
 | [Place a lease](#place-a-lease) | `create` | A lease ID, project, platform, profile, size and TTL | The CLI has chosen an ID whose alias no kept lease uses |
 | [Renew a lease](#renew-a-lease) | `renew` | A lease's new certificate | The lease is `ready` |
 | [Release a lease](#release-a-lease) | `release`, and `create` when it fails after a `ready` place | In two steps: a check that the alias's place holds no other lease's file, then the lease's connections on the caller's machine ended and its local credential and alias gone | The lease's stored state is `ready` or `released`, or `pending` with a `driver`, or it has just been placed |
+| [Check the sign-in](#check_sign_in) | `create`, `renew`, `touch`, and `get` with `--wait` | Whether the caller's sign-in to the backend works | Before the lease records are read, and again during a `--wait`; from v1.12 |
 | [Check a pending lease](#check_pending) | `get` | Nothing it returns: the driver carries on with the lease's placement, if it needs to | The lease's stored state is `pending` |
 
 ### Place a lease
@@ -781,6 +786,57 @@ step 2 still bounds how often a run starts. `list` never asks, and neither do `c
 not have, is asked of no driver**, and `get` prints it as always (architect, 2026-11-20, for v0.07-T01). Every
 record a v0.07 `create` writes carries `driver` ([state.md](state.md#the-lease-state-file)). So
 `get` of such a record starts nothing.
+
+### check_sign_in
+
+**Says whether the caller's sign-in to the driver's backend works, before a command that needs the backend
+does anything** (from v1.12; #0502, D187, D188). It changes nothing. The code's boundary has it with a
+default that answers `unknown`, since a driver that makes no check cannot say that the sign-in works
+(architect, 2026-12-22, for v1.12-T01, pin P1). That is all a driver whose backend needs no sign-in needs.
+
+**The request:**
+
+| Input | Value | Notes |
+|---|---|---|
+| Home folder | A full path, or none when the CLI has none | Where the driver MAY read its own settings. The EC2 driver reads the current region there. |
+| Variable lookup | The CLI's own lookup of an environment variable by its name | A driver MUST NOT read the environment itself ([The boundary](#the-boundary)). The CLI hands over its lookup, so it names no variable of any backend. |
+
+**The result is one of three, and there is no failure:**
+- **`works`**: the sign-in works.
+- **`expired`**: the backend's own tool said that the sign-in has expired or is missing. The CLI fails the
+  command with `sign_in_expired` ([lease-api.md, The sign-in check](lease-api.md#the-sign-in-check)).
+- **`unknown`**: the check could not be made, or failed for any other reason. The CLI goes on as it does for
+  `works`, and says nothing of it (D187 F3).
+
+**What a driver MUST and MUST NOT do in it:**
+- **It MUST end within about 20 seconds** (architect, 2026-12-22, for v1.12-T01, pin P2), whatever its backend does, and MUST answer `unknown` when it had to
+  end the check itself.
+- **It MUST NOT answer `expired` for a failure it is not sure of**, since that fails the caller's command.
+- **What the check read MUST NOT be printed, logged or stored**, nor put in the result, not even masked: it can name an account.
+- **It MUST NOT take the lease state lock, or read or write the lease state file.**
+
+**When the CLI asks:** once for each `create`, `renew`, `touch` and `get --wait`, before it takes the lease
+state lock or reads the records, and in a `--wait` again after a sleep, once 20 seconds or more have passed since the
+last check ended (pin P5). No other command asks. The
+stored driver is not known before the records are read, so the CLI asks the driver that it would ask to place
+a lease ([The driver's name](#the-drivers-name)).
+
+**The EC2 driver's check** is one AWS CLI call, `aws sts get-caller-identity --region <region> --output json`,
+through the program the operator's calls use ([operator.md, Programs it starts](operator.md#programs-it-starts))
+or the one `AGENTSPACE_AWS_CMD` names:
+- **`<region>` is the current region** of [the regions file](state.md#the-regions-file), and its default when
+  the file is missing or cannot be read, or there is no home folder. Any region answers this call for the whole account.
+- **Its stdout is null, so the account ID never reaches agentspace.** Its stderr is read into memory alone. Its
+  stdin is null.
+- **It is `expired` when the call fails and its stderr passes the operator's sign-in test**
+  ([operator.md, AWS failures](operator.md#aws-failures)), **unless that text names a certificate or says
+  `signature expired`**, in any case (architect, 2026-12-22, for v1.12-T01, pin P3): an expired TLS
+  certificate and a wrong clock are not the sign-in. `The security token included in the request is expired`
+  is `expired`.
+- **At 20 seconds it is ended with its whole process tree**, and the answer is `unknown`: the AWS CLI can start
+  slowly on a loaded laptop, and an answer lost to a shorter bound would leave the silent `pending` lease that
+  this check is for. A program that is
+  missing or cannot be started is `unknown` too.
 
 ## Unsatisfiable requests
 
@@ -1351,7 +1407,8 @@ sections that follow, means that the list approves the lease's platform for the 
   lease-api.md's rule that `create` with no CA fails ([lease-api.md](lease-api.md#the-credential))
   holds for a `pending` answer as for a `ready` one. An `unsatisfiable` answer runs no CA check,
   as before v0.07. [`place_pending`](#place_pending) checks the CA again when it places the lease.
-- **Place still makes no call to AWS and never waits for a host** (D48;
+- **Place still makes no call to AWS and never waits for a host** (D48; from v1.12 the CLI asks
+  [`check_sign_in`](#check_sign_in) before it, outside the lock;
   [Reachability](#reachability)). A provisioning run does both, in a process of its own. From
   v0.09 that holds for a resize too: place never changes a host's type itself, and never learns it
   from AWS (D66, D67).

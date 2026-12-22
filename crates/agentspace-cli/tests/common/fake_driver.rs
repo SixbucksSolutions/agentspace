@@ -3,7 +3,9 @@
 //! RFC 2119 keywords in these comments; the capitals are load-bearing. The fake implements the
 //! pinned `agentspace_driver_api::Driver`. It answers as it is scripted, touches no file, and logs
 //! every call in order, so a test can assert what the CLI asked of a driver and in what order. A
-//! `Renewal` it hands out records whether it was committed, rolled back or dropped with neither.
+//! `Renewal` it hands out records whether it was committed, rolled back or dropped with neither. Its
+//! sign-in check answers that the sign-in works, and is logged nowhere: src/commands/tests/sign_in.rs
+//! checks when it is asked (#0502).
 //!
 //! A test file includes this module with `#[path = "common/fake_driver.rs"] mod fake_driver;`, so
 //! the tests of the front (E0.05-T01-S01), which share `common/mod.rs`, need none of its
@@ -12,9 +14,11 @@
 #![allow(dead_code)]
 
 use agentspace_driver_api::{
-    Context, Driver, Failure, LeaseRef, PlaceRequest, Placed, Reason, Renewal,
+    Context, Driver, Failure, LeaseRef, PlaceRequest, Placed, Reason, Renewal, SignIn,
 };
 use std::collections::VecDeque;
+use std::ffi::OsString;
+use std::path::Path;
 use std::sync::{Arc, Mutex, MutexGuard};
 
 /// The clock the fake's default answers use, in whole seconds since the Unix epoch.
@@ -361,6 +365,10 @@ impl Driver for FakeDriver {
             .check_pending
             .pop_front()
             .unwrap_or(Ok(()))
+    }
+
+    fn check_sign_in(&self, _: Option<&Path>, _: &dyn Fn(&str) -> Option<OsString>) -> SignIn {
+        SignIn::Works
     }
 }
 

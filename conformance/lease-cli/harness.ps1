@@ -31,6 +31,9 @@
 #   `ready` host unless -NoHolder, and Get-ConformanceHolderIds, which finds it. E1.07-T01-S02 (#0455; D165
 #   R4a) adds Get-ConformanceCannotRun and Assert-ConformanceCanRun, which end a run on a host where the
 #   harness cannot run with one result line: SKIPPED and exit 2 off Windows, FAIL and exit 1 otherwise.
+#   E1.12-T01-S01 (#0502; D187, D188) adds Get-ConformanceDefaultAws, New-ConformanceAwsStandIn,
+#   Get-ConformanceAwsStandInCalls, Get-ConformanceAwsStandInChildPath, Get-ConformanceMissingAws and
+#   Get-ConformanceAwsMistakes, and gives every lease CLI run a default AGENTSPACE_AWS_CMD (below).
 #
 # The provisioning-run tripwire (E0.07-T04-S01, D48, D54; docs/driver.md, "Conformance cases for
 # v0.07", pin P12). Under D48 a lease CLI that places a lease for a project whose host is not ready can
@@ -61,6 +64,22 @@
 # - The tripwires and the stand-ins are given to the lease CLI alone, as the provisioning tripwire is, so no other
 #   suite's view of its environment changes (the operator lane, the keeper lane, the schemas lane and box\windows\tests
 #   load this file too, and none of them runs the lease CLI through Invoke-ConformanceProgram).
+#
+# The AWS stand-in (E1.12-T01-S01, #0502; D187, D188). From v1.12 `create`, `renew`, `touch` and every `--wait` check the
+# caller's sign-in: one `aws sts get-caller-identity --region <region> --output json`, started as AGENTSPACE_AWS_CMD
+# names it. A home's AWS files name nothing, so without a stand-in each such command would fail with sign_in_expired,
+# and an unset variable would start the real AWS CLI. So every lease CLI run the harness starts also gets
+# AGENTSPACE_AWS_CMD set to a third program in the home, tripwire\aws-default.cmd, which answers that call with a made-up
+# document and exit 0.
+# - A check MAY name another value through -Environment, and MUST NOT name an empty value or $null (this throws),
+#   since either would start the real AWS CLI.
+# - Every AWS stand-in this file makes takes only the call above, and records one line a start: its arguments, and never
+#   a variable or a value of one. Any other call is a mistake: it is recorded, the stand-in exits 1, and
+#   Remove-ConformanceHome reports FAIL by count.
+# - No file in the home holds the stand-in's account ID as one text, so a check can search a whole home for it.
+# - A stand-in with another answer is made with New-ConformanceAwsStandIn, and read with Get-ConformanceAwsStandInCalls.
+# - A route that starts the lease CLI without Invoke-ConformanceProgram MUST give it Get-ConformanceDefaultAws itself, or
+#   a stand-in of its own, when the command it runs checks the sign-in.
 
 $script:ConformanceRepo = Split-Path -Parent (Split-Path -Parent $PSScriptRoot)
 $script:ConformanceSchemas = Join-Path $script:ConformanceRepo 'schemas'
@@ -267,6 +286,153 @@ function Get-ConformanceDefaultSsh {
   return (Initialize-ConformanceSshTripwire -ConformanceHome $ConformanceHome)
 }
 
+# --- The AWS stand-in (see the header) ---------------------------------------------------------------------------
+
+# The name of the stand-in every lease CLI run gets unless the check names another value.
+$script:ConformanceDefaultAwsName = 'default'
+
+# The account ID the stand-ins answer with, as the three pieces their files hold, so that the whole ID is in no file of
+# a home and a check can search the home for it.
+$script:ConformanceAwsAccountPieces = @('1111', '2222', '3333')
+
+# The stand-ins' answers other than `works`, by name: the line each writes to stderr and its exit code. The texts are the
+# AWS CLI's. The first three are an expired or missing sign-in (lease-api.md, "The sign-in check"; driver.md,
+# check_sign_in), and none of the others is one: the last four hold the word `expired` in a text that names a
+# certificate or says `Signature expired`, in two letter cases.
+$script:ConformanceAwsFailures = [ordered]@{
+  'session-expired'   = @{ Exit = 255; Text = 'Your session has expired. Please reauthenticate using ''aws login''.' }
+  'token-expired'     = @{ Exit = 254; Text = 'An error occurred (ExpiredToken) when calling the GetCallerIdentity operation: The security token included in the request is expired' }
+  'no-credentials'    = @{ Exit = 253; Text = 'Unable to locate credentials. You can configure credentials by running "aws login".' }
+  'access-denied'     = @{ Exit = 254; Text = 'An error occurred (AccessDenied) when calling the GetCallerIdentity operation: User is not authorized to perform: sts:GetCallerIdentity' }
+  'connection'        = @{ Exit = 255; Text = 'Could not connect to the endpoint URL: "https://sts.us-east-2.amazonaws.com/"' }
+  'certificate'       = @{ Exit = 255; Text = 'SSL validation failed for https://sts.us-east-2.amazonaws.com/ [SSL: CERTIFICATE_VERIFY_FAILED] certificate verify failed: certificate has expired (_ssl.c:1006)' }
+  'certificate-upper' = @{ Exit = 255; Text = 'SSL VALIDATION FAILED: CERTIFICATE VERIFY FAILED: CERTIFICATE HAS EXPIRED' }
+  'signature'         = @{ Exit = 254; Text = 'An error occurred (SignatureDoesNotMatch) when calling the GetCallerIdentity operation: Signature expired: 20261222T120000Z is now earlier than 20261222T121500Z' }
+  'signature-upper'   = @{ Exit = 254; Text = 'AN ERROR OCCURRED (SIGNATUREDOESNOTMATCH): SIGNATURE EXPIRED: 20261222T120000Z IS NOW EARLIER THAN 20261222T121500Z' }
+}
+
+# The folder the AWS stand-ins and their records are in: the tripwires' folder, outside the profile.
+function Get-ConformanceAwsDir {
+  param([Parameter(Mandatory)]$ConformanceHome)
+  Split-Path -Parent (Get-ConformanceTripwirePath -ConformanceHome $ConformanceHome)
+}
+
+# Makes an AWS stand-in in the home, tripwire\aws-<Name>.cmd, and returns its full path. Each start appends the raw %* of
+# the call to aws-<Name>-calls.txt beside it. A call that is not `sts get-caller-identity --region <one value> --output
+# json` appends one line to aws-unexpected.txt and exits 1. To that call it answers:
+# - `works`: a made-up caller identity on stdout, exit 0;
+# - a name of $script:ConformanceAwsFailures: that line on stderr and that exit code;
+# - `hang`: it starts a pwsh child that writes its process ID and start time to the file
+#   Get-ConformanceAwsStandInChildPath names, sleeps 600 seconds, and answers nothing.
+# With -WorksFirst N the first N starts answer `works`, and only those after them answer -Answer. The starts are counted
+# one after another, so a stand-in with -WorksFirst MUST NOT be shared by commands that run at once.
+# -BeforeAnswer is PowerShell text that a pwsh child runs, its output dropped, each time before -Answer is given, for a
+# check that changes the home while the command waits on the stand-in.
+# A name is letters, digits and hyphens.
+function New-ConformanceAwsStandIn {
+  param(
+    [Parameter(Mandatory)]$ConformanceHome,
+    [Parameter(Mandatory)][string]$Name,
+    [string]$Answer = 'works',
+    [ValidateRange(0, 9)][int]$WorksFirst = 0,
+    [string]$BeforeAnswer = ''
+  )
+  if ($Name -cnotmatch '\A[A-Za-z0-9-]+\z') { throw 'Refusing an AWS stand-in name that is not letters, digits and hyphens.' }
+  if ($Answer -cne 'works' -and $Answer -cne 'hang' -and -not $script:ConformanceAwsFailures.Contains($Answer)) { throw "There is no AWS stand-in answer '$Answer'." }
+  $dir = Get-ConformanceAwsDir -ConformanceHome $ConformanceHome
+  New-Item -ItemType Directory -Force -Path (Assert-ConformancePath -ConformanceHome $ConformanceHome -Path $dir) | Out-Null
+  $pwshExe = [Diagnostics.Process]::GetCurrentProcess().MainModule.FileName
+  $utf8 = [Text.UTF8Encoding]::new($false)
+  $lines = [System.Collections.Generic.List[string]]::new()
+  $lines.Add('@echo off')
+  $lines.Add('setlocal DisableDelayedExpansion')
+  $lines.Add(">>`"%~dp0aws-$Name-calls.txt`" echo(%*")
+  $lines.Add('if not "%~1"=="sts" goto mistake')
+  $lines.Add('if not "%~2"=="get-caller-identity" goto mistake')
+  $lines.Add('if not "%~3"=="--region" goto mistake')
+  $lines.Add('if "%~4"=="" goto mistake')
+  $lines.Add('if not "%~5"=="--output" goto mistake')
+  $lines.Add('if not "%~6"=="json" goto mistake')
+  $lines.Add('if not "%~7"=="" goto mistake')
+  for ($n = 1; $n -le $WorksFirst; $n++) {
+    $lines.Add("if exist `"%~dp0aws-$Name-seen-$n.txt`" goto after$n")
+    $lines.Add(">`"%~dp0aws-$Name-seen-$n.txt`" echo seen")
+    $lines.Add('goto works')
+    $lines.Add(":after$n")
+  }
+  if ($BeforeAnswer) {
+    [IO.File]::WriteAllBytes((Assert-ConformancePath -ConformanceHome $ConformanceHome -Path (Join-Path $dir "aws-$Name-before.ps1")), $utf8.GetBytes($BeforeAnswer + "`n"))
+    $lines.Add("`"$pwshExe`" -NoProfile -NonInteractive -File `"%~dp0aws-$Name-before.ps1`" >nul 2>&1")
+  }
+  if ($Answer -ceq 'works') {
+    $lines.Add('goto works')
+  } elseif ($Answer -ceq 'hang') {
+    $child = @(
+      '$self = Get-Process -Id $PID',
+      "[IO.File]::WriteAllText((Join-Path `$PSScriptRoot 'aws-$Name-child.txt'), (`"`$PID `" + `$self.StartTime.ToFileTimeUtc()))",
+      'Start-Sleep -Seconds 600') -join "`n"
+    [IO.File]::WriteAllBytes((Assert-ConformancePath -ConformanceHome $ConformanceHome -Path (Join-Path $dir "aws-$Name-child.ps1")), $utf8.GetBytes($child + "`n"))
+    $lines.Add("`"$pwshExe`" -NoProfile -NonInteractive -File `"%~dp0aws-$Name-child.ps1`"")
+    $lines.Add('exit /b 255')
+  } else {
+    $failure = $script:ConformanceAwsFailures[$Answer]
+    $lines.Add(">&2 echo($($failure.Text)")
+    $lines.Add("exit /b $($failure.Exit)")
+  }
+  $a, $b, $c = $script:ConformanceAwsAccountPieces
+  $lines.Add(':works')
+  $lines.Add("set `"AsA=$a`"")
+  $lines.Add("set `"AsB=$b`"")
+  $lines.Add("set `"AsC=$c`"")
+  $lines.Add('echo({"UserId": "AIDASTANDIN", "Account": "%AsA%%AsB%%AsC%", "Arn": "arn:aws:iam::%AsA%%AsB%%AsC%:user/stand-in"}')
+  $lines.Add('exit /b 0')
+  $lines.Add(':mistake')
+  $lines.Add(">>`"%~dp0aws-unexpected.txt`" echo($Name")
+  $lines.Add('exit /b 1')
+  $path = Join-Path $dir "aws-$Name.cmd"
+  [IO.File]::WriteAllBytes((Assert-ConformancePath -ConformanceHome $ConformanceHome -Path $path), [Text.Encoding]::ASCII.GetBytes((($lines -join "`r`n") + "`r`n")))
+  return (Assert-ConformancePath -ConformanceHome $ConformanceHome -Path $path)
+}
+
+# The calls an AWS stand-in recorded, in order, each as its arguments in one line, with the quotes around an argument
+# that holds no space taken off. An empty array when it never ran. The array comes back whole (return , ...), so a
+# caller assigns it as it is and MUST NOT wrap the call in @().
+function Get-ConformanceAwsStandInCalls {
+  param([Parameter(Mandatory)]$ConformanceHome, [string]$Name = $script:ConformanceDefaultAwsName)
+  $log = Join-Path (Get-ConformanceAwsDir -ConformanceHome $ConformanceHome) "aws-$Name-calls.txt"
+  if (-not (Test-Path -LiteralPath $log -PathType Leaf)) { return , @() }
+  $calls = @([IO.File]::ReadAllLines($log) | Where-Object { $_ -ne '' } | ForEach-Object { ($_ -creplace '(?<=\A| )"([^" ]+)"(?= |\z)', '$1').TrimEnd() })
+  return , $calls
+}
+
+# Where a `hang` stand-in's child writes its process ID and start time, as a file time, one space between them.
+function Get-ConformanceAwsStandInChildPath {
+  param([Parameter(Mandatory)]$ConformanceHome, [Parameter(Mandatory)][string]$Name)
+  Join-Path (Get-ConformanceAwsDir -ConformanceHome $ConformanceHome) "aws-$Name-child.txt"
+}
+
+# How many starts of any AWS stand-in of this home were not the sign-in check's call.
+function Get-ConformanceAwsMistakes {
+  param([Parameter(Mandatory)]$ConformanceHome)
+  $marker = Join-Path (Get-ConformanceAwsDir -ConformanceHome $ConformanceHome) 'aws-unexpected.txt'
+  if (-not (Test-Path -LiteralPath $marker -PathType Leaf)) { return 0 }
+  return @([IO.File]::ReadAllLines($marker) | Where-Object { $_ -ne '' }).Count
+}
+
+# A path in the home that names no program, for a check of an AWS CLI that cannot be run. Nothing is made there.
+function Get-ConformanceMissingAws {
+  param([Parameter(Mandatory)]$ConformanceHome)
+  Join-Path (Get-ConformanceAwsDir -ConformanceHome $ConformanceHome) 'no-such-aws.exe'
+}
+
+# The AWS stand-in a lease CLI run of this home gets by default, made now when it is not there.
+function Get-ConformanceDefaultAws {
+  param([Parameter(Mandatory)]$ConformanceHome)
+  $path = Join-Path (Get-ConformanceAwsDir -ConformanceHome $ConformanceHome) "aws-$($script:ConformanceDefaultAwsName).cmd"
+  if (Test-Path -LiteralPath $path -PathType Leaf) { return (Assert-ConformancePath -ConformanceHome $ConformanceHome -Path $path) }
+  return (New-ConformanceAwsStandIn -ConformanceHome $ConformanceHome -Name $script:ConformanceDefaultAwsName)
+}
+
 # Starts a program as a separate process, captures its output as bytes, and returns the result.
 # stdin is always redirected: it carries $InputText when given, and is closed at once otherwise, so
 # a program that reads it never waits for a terminal.
@@ -374,12 +540,18 @@ function Invoke-ConformanceProgram {
   }
   # The lease CLI, and only it, gets the provisioning-run tripwire and the ssh's default (the ssh tripwire, or the
   # home's quiet stand-in) unless the check names another value (a stand-in of its own, an empty value, or $null to
-  # remove the variable).
+  # remove the variable). It also gets the AWS stand-in's default, which a check MAY replace with another program's
+  # path, and MUST NOT empty or remove, since either would start the real AWS CLI.
   $runEnvironment = @{}
   if ($Variable -ceq 'AGENTSPACE_CMD') {
     $runEnvironment['AGENTSPACE_PROVISION_CMD'] = Initialize-ConformanceTripwire -ConformanceHome $ConformanceHome
     # The ssh a touch or a renew makes (D172 K7): the home's quiet stand-in when it opted in, else the ssh tripwire.
     $runEnvironment['AGENTSPACE_SSH_CMD'] = Get-ConformanceDefaultSsh -ConformanceHome $ConformanceHome
+    # The sign-in check's `aws` (D188): the stand-in that answers it.
+    if ($Environment.ContainsKey('AGENTSPACE_AWS_CMD') -and [string]::IsNullOrWhiteSpace([string]$Environment['AGENTSPACE_AWS_CMD'])) {
+      throw 'An empty AGENTSPACE_AWS_CMD for the lease CLI is refused: it would start the real AWS CLI.'
+    }
+    $runEnvironment['AGENTSPACE_AWS_CMD'] = Get-ConformanceDefaultAws -ConformanceHome $ConformanceHome
   }
   foreach ($key in $Environment.Keys) { $runEnvironment[$key] = $Environment[$key] }
   $childEnv = Get-ConformanceChildEnvironment -ConformanceHome $ConformanceHome -Override $runEnvironment
@@ -724,6 +896,7 @@ function New-ConformanceHome {
     # The provisioning-run tripwire, made here while nothing else runs (see the header).
     [void](Initialize-ConformanceTripwire -ConformanceHome $h)
     [void](Initialize-ConformanceSshTripwire -ConformanceHome $h)
+    [void](Get-ConformanceDefaultAws -ConformanceHome $h)
     $r = Invoke-ConformanceProgram -Variable 'AGENTSPACE_OPERATOR_CMD' -ConformanceHome $h -Arguments @('ca', '-Quiet') -TimeoutSeconds 120
   } catch {
     # The caller never gets the object, so it could not remove the folder: this MUST. The check that
@@ -768,6 +941,12 @@ function Remove-ConformanceHome {
   if ($sshStarts -gt 0) {
     Write-ConformanceResult -Name 'Remove-ConformanceHome: No ssh was started without a stand-in' -Status FAIL `
       -Reason "A program started the ssh tripwire $sshStarts time(s): a check reached an ssh connection without naming its own AGENTSPACE_SSH_CMD stand-in"
+  }
+  # And an AWS stand-in asked for anything but the sign-in check's call (D188). Counted and reported by number alone.
+  $awsMistakes = Get-ConformanceAwsMistakes -ConformanceHome $ConformanceHome
+  if ($awsMistakes -gt 0) {
+    Write-ConformanceResult -Name 'Remove-ConformanceHome: The AWS stand-in was asked only for the sign-in check' -Status FAIL `
+      -Reason "An AWS stand-in was started $awsMistakes time(s) with a call that is not 'sts get-caller-identity --region <region> --output json'"
   }
   # A home this run locked is emptied while the lock is held, so no sweep takes it meanwhile, and the lock is
   # then released for the removal below (D147 E3). A home with no lock of this run's, one whose lock could not be

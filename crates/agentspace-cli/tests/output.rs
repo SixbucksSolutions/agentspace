@@ -107,7 +107,7 @@ fn the_error_document_is_valid_against_the_error_schema_for_every_usage_error_sh
         schema["properties"]["code"]["enum"]
             .as_array()
             .map(Vec::len),
-        Some(6)
+        Some(7)
     );
     let lines = [
         args(&[]),
@@ -447,7 +447,7 @@ fn a_run_reads_nothing_from_standard_input() {
         .expect("The binary ends without input")
         .expect("Output");
     drop(held);
-    remove_run_home(home);
+    remove_run_home(home, out.status.code());
     // A get of an ID that names no lease, in the throwaway home: `not_found`, exit 3.
     assert_eq!(out.status.code(), Some(3));
 }

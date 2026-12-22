@@ -15,7 +15,9 @@ use serde_json::Value;
 
 use super::board::{self, BoardRead, EpicReader, Localswim};
 use super::plan::read_plan;
-use super::show::{show, wait_bound};
+use super::release::release_id;
+use super::show::{Wait, show, wait_bound};
+use super::sign_in;
 use super::support::{
     Purpose, alias_of, check_value, context, driver_failure, failed, flag, keep_stable,
     lease_document_is_valid, paths, state_dir, store_error, unwritable_why,
@@ -333,8 +335,9 @@ fn record_of(req: &Request, id: &str, now: i64, placed: Placed, driver: &str) ->
     record
 }
 
-/// `create`: the values, then the records under the lock (or no home), then a driver, then the
-/// context (or no home), then an ID, the place, the record, its document, and the write.
+/// `create`: the values, then the sign-in (or no home), then the records under the lock, then a
+/// driver, then the context (or no home), then an ID, the place, the record, its document, and the
+/// write.
 ///
 /// A plan that no size holds goes the same way up to the place, which it never reaches: in its
 /// stead the CLI checks that the lease's way to reach its host is installed, as the place would,
@@ -352,15 +355,15 @@ pub fn create(cmd: &ParsedCommand, world: &World<'_>) -> Result<Value, LeaseErro
 /// With `--wait` (D153 F2), once the create is done as without it and the lease state lock is let
 /// go, a `pending` answer is polled as `get --wait` polls it, its bound counted from the command's
 /// start, which is read only when `--wait` is given; any other answer, or a failure, returns at
-/// once.
+/// once. A wait whose sign-in expires gives the lease up ([`give_up`]).
 pub(crate) fn create_with(
     cmd: &ParsedCommand,
     world: &World<'_>,
     reader: &dyn EpicReader,
 ) -> Result<Value, LeaseError> {
     let begun = flag(cmd, WAIT).map(|_| (world.now)());
-    let doc = create_once(cmd, world, reader)?;
-    let Some(begun) = begun else {
+    let (doc, checked) = create_once(cmd, world, reader)?;
+    let (Some(begun), Some(checked)) = (begun, checked) else {
         return Ok(doc);
     };
     let pending = doc.get("state").and_then(Value::as_str) == Some("pending");
@@ -368,30 +371,48 @@ pub(crate) fn create_with(
         return Ok(doc);
     };
     let id = id.to_owned();
-    let bound = wait_bound(world);
+    let wait = Wait {
+        begun,
+        bound: wait_bound(world),
+        checked,
+        expired: &|| give_up(&id, world),
+    };
     let paths = paths(world)?;
     let dir = state_dir(&paths, Sub::Create)?;
     let now = (world.now)();
-    show(
-        world,
-        &paths,
-        dir,
-        &id,
-        (begun, now),
-        Some(bound),
-        Sub::Create,
-    )
+    show(world, &paths, dir, &id, now, Some(&wait), Sub::Create)
 }
 
-/// One `create`, as it is made without `--wait`.
+/// Ends a `create --wait` whose sign-in expired while it waited: its lease `id` is released as
+/// `release` does it, one that has become `ready` by then included, since nobody could reach it, and
+/// the failure says so, or that the release failed and what releases it. A lease that has become
+/// `unsatisfiable` has nothing to release, and is the command's answer, as the wait's next read would
+/// have made it (lease-api.md, The sign-in check; the architect's pin P6). Whatever the release
+/// warned of is dropped with the failure, whose error document is all of stderr.
+fn give_up(id: &str, world: &World<'_>) -> Result<Value, LeaseError> {
+    let outcome = match release_id(id, world) {
+        Ok(doc) if doc.get("state").and_then(Value::as_str) == Some("unsatisfiable") => {
+            return Ok(doc);
+        }
+        Ok(_) => format!("Lease {id} was released."),
+        Err(_) => format!(
+            "Lease {id} could not be released; release it with 'agentspace lease release {id}'."
+        ),
+    };
+    Err(sign_in::failure(Sub::Create, &outcome))
+}
+
+/// One `create`, as it is made without `--wait`, and, only with it, when its sign-in check ended.
 fn create_once(
     cmd: &ParsedCommand,
     world: &World<'_>,
     reader: &dyn EpicReader,
-) -> Result<Value, LeaseError> {
+) -> Result<(Value, Option<i64>), LeaseError> {
     let req = request(cmd, world, reader)?;
     let paths = paths(world)?;
     let dir = state_dir(&paths, Sub::Create)?;
+    sign_in::check(world, &paths, Sub::Create, "No lease was made.")?;
+    let checked = flag(cmd, WAIT).map(|_| (world.now)());
     let held = lock(dir).map_err(store_error)?;
     // The clock is read once the lock is held, never before a wait on it.
     let now = (world.now)();
@@ -458,7 +479,7 @@ fn create_once(
         keep_stable(Sub::Create, Some(&ctx.ssh_dir), &next.leases, record, now);
     }
     drop(held);
-    Ok(doc)
+    Ok((doc, checked))
 }
 
 /// The check of the lease's way to reach its host that a place makes before it issues anything,

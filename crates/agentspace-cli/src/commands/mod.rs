@@ -10,8 +10,11 @@
 //! - **`touch` and `renew` MUST free it before they reach the lease's host over ssh**, which they do
 //!   once, under a bound, and whose failure is a warning and fails neither (`reach.rs`).
 //! - **Each command checks its values in its table's order, after the parser's usage errors, and
-//!   reports errors in lease-api.md's order** (Exit codes and errors): the values, then the records
-//!   or the no-home failure, then `not_found`, then `invalid_state`, then any other `internal`.
+//!   reports errors in lease-api.md's order** (Exit codes and errors): the values, then the no-home
+//!   failure of the state folder, then `sign_in_expired`, then the records, then `not_found`, then
+//!   `invalid_state`, then any other `internal`.
+//! - **`create`, `renew`, `touch` and a `--wait` check the caller's sign-in before they take the lock
+//!   or read the records**, and no other command does (`sign_in.rs`; D187, D188).
 //! - **Every document is checked against its output schema before it is printed**, and before the
 //!   change it reports is made where the document is known first.
 
@@ -22,6 +25,7 @@ mod reach;
 mod release;
 mod renew;
 mod show;
+mod sign_in;
 mod support;
 mod touch;
 

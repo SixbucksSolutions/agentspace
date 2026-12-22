@@ -117,7 +117,8 @@ pub struct World<'a> {
     /// The running program's own file, a full path.
     pub own_exe: &'a Path,
     /// The time now, in whole seconds since the Unix epoch, UTC. A command reads it once, but for
-    /// `--wait`, which reads it again after each sleep to keep its bound (lease-api.md, `get`).
+    /// `--wait`, which reads it again after each sleep to keep its bound (lease-api.md, `get`), and
+    /// after each sign-in check, to count the time to the next (The sign-in check).
     pub now: &'a dyn Fn() -> i64,
     /// Sleeps for the time given: `--wait`'s poll interval, and nothing else (D153 F2). A test
     /// gives a stand-in that moves its own clock, so no test waits in real time.
@@ -484,6 +485,7 @@ mod tests {
             (ErrorCode::OutOfRange, 2),
             (ErrorCode::NotFound, 3),
             (ErrorCode::InvalidState, 4),
+            (ErrorCode::SignInExpired, 1),
         ];
         for (code, exit) in codes {
             assert_eq!(code.exit_code(), exit);

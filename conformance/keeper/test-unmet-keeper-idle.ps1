@@ -563,16 +563,21 @@ function Get-IdleQuietSshStarts {
 # its records are the case's <state>\leases.json. Its output goes to files in <state>, never to this run's output. Returns its exit code,
 # or -999 when it did not end within 60 seconds. $SshStandIn, when given, is AGENTSPACE_SSH_CMD for this one process start alone: it is set
 # on this process just before Start-Process and put back as it was right after, so the keeper's own runs keep keeper-common.ps1's ssh tripwire.
-function Invoke-RealTouch([string]$Id, [string]$SshStandIn = '') {
+# $AwsStandIn is the same for AGENTSPACE_AWS_CMD, which the touch's sign-in check starts (D188): without it the touch would start
+# keeper-common.ps1's aws tripwire, which fails with no sign-in text, and the case would count that start.
+function Invoke-RealTouch([string]$Id, [string]$SshStandIn = '', [string]$AwsStandIn = '') {
   $out = Join-Path $script:caseHome.StateDir 'touch.out'
   $err = Join-Path $script:caseHome.StateDir 'touch.err'
   $savedSsh = [Environment]::GetEnvironmentVariable('AGENTSPACE_SSH_CMD')
+  $savedAws = [Environment]::GetEnvironmentVariable('AGENTSPACE_AWS_CMD')
   try {
     if ($SshStandIn) { Set-ProcessVariable 'AGENTSPACE_SSH_CMD' $SshStandIn }
+    if ($AwsStandIn) { Set-ProcessVariable 'AGENTSPACE_AWS_CMD' $AwsStandIn }
     $proc = Start-Process -FilePath $cliProgram -ArgumentList (ConvertTo-ArgString @('lease', 'touch', $Id)) -PassThru -WindowStyle Hidden -RedirectStandardOutput (Assert-ConformancePath -ConformanceHome $runHome -Path $out) -RedirectStandardError (Assert-ConformancePath -ConformanceHome $runHome -Path $err)
     $null = $proc.Handle
   } finally {
     if ($SshStandIn) { Set-ProcessVariable 'AGENTSPACE_SSH_CMD' $savedSsh }
+    if ($AwsStandIn) { Set-ProcessVariable 'AGENTSPACE_AWS_CMD' $savedAws }
   }
   Register-OwnRoot $proc
   if (-not $proc.WaitForExit(60000)) { Stop-OwnTree -Roots $proc; return -999 }
@@ -863,13 +868,18 @@ function Write-StaleThree {
     # The touch of a ready Linux lease makes one ssh (D171 G4): this one start is given its own quiet stand-in, and the keeper's own runs keep
     # keeper-common.ps1's ssh tripwire, so Add-IdleTripwires still counts 0.
     $quietSsh = New-IdleQuietSsh
+    # From v1.12 the touch checks the sign-in first (D188): this one start is given an AWS stand-in of its own too.
+    $signIn = New-ConformanceAwsStandIn -ConformanceHome $runHome -Name 'a14'
     $t0 = Get-WholeNow
-    $code = Invoke-RealTouch (Get-TestId 'a') -SshStandIn $quietSsh
+    $code = Invoke-RealTouch (Get-TestId 'a') -SshStandIn $quietSsh -AwsStandIn $signIn
     $t1 = (Get-WholeNow).AddSeconds(1)
     $after = Read-IdleLeases
     Add-IdleCheck ($code -eq 0) 'The build''s lease CLI runs lease touch on the first lease in the case''s home, with exit 0' -NoPlant 'kt1 still exits 0' -Why "The exit code was $code (-999 means it did not end in time)."
     $quietStarts = Get-IdleQuietSshStarts
     Add-IdleCheck ($quietStarts -eq 1) 'The touch starts the ssh stand-in it was given exactly once (one start)' -Plants 'rh1-touch-no-ssh' -Why "The stand-in was started $quietStarts time(s)."
+    $signInCalls = Get-ConformanceAwsStandInCalls -ConformanceHome $runHome -Name 'a14'
+    $asked = ($signInCalls.Count -eq 1) -and ($signInCalls[0] -ceq 'sts get-caller-identity --region us-east-2 --output json')
+    Add-IdleCheck $asked 'The touch starts the AWS stand-in it was given exactly once, for the sign-in check''s call' -Plants 'pl18-no-check' -Why "The stand-in was started $($signInCalls.Count) time(s), or not with the sign-in check's call."
     $ra = Get-IdleLease $after 'a'
     $touchTime = $null
     if ($ra -and $ra.ContainsKey('touched_at') -and [string]$ra['touched_at'] -cmatch ('\A' + $timeRx + '\z')) {

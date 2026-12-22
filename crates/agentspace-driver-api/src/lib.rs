@@ -14,7 +14,8 @@
 
 #![forbid(unsafe_code)]
 
-use std::path::PathBuf;
+use std::ffi::OsString;
+use std::path::{Path, PathBuf};
 
 /// What the CLI hands a driver with every operation, so that no driver reads the environment.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -121,6 +122,20 @@ pub struct Failure {
     pub leftovers: Vec<String>,
 }
 
+/// What a driver's check of its backend's sign-in found (driver.md, check_sign_in; D187). There is
+/// no failure, and no detail: what the check read can name an account.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum SignIn {
+    /// The sign-in works.
+    Works,
+    /// The backend's own tool said that the sign-in has expired or is missing. **A driver MUST NOT
+    /// answer it for a failure it is not sure of**, since the CLI fails the command.
+    Expired,
+    /// The check could not be made, or failed for any other reason. The CLI goes on as for `Works`,
+    /// and says nothing of it (D187 F3).
+    Unknown,
+}
+
 /// A renewal whose new certificate is in place (docs/state.md, Renewal, steps 1 to 5). The CLI
 /// writes the record, then commits, or rolls back when the write failed (steps 6 to 8; driver.md
 /// Q4). It MUST be bound to a name and held, under the lease state lock, until one of the two is
@@ -169,5 +184,24 @@ pub trait Driver {
     fn check_pending(&self, ctx: &Context, lease: &LeaseRef) -> Result<(), Failure> {
         let _ = (ctx, lease);
         Ok(())
+    }
+
+    /// Whether the caller's sign-in to the driver's backend works (driver.md, check_sign_in; D187,
+    /// D188; E1.12-T01-S01, #0502). `create`, `renew`, `touch` and `get --wait` ask it before they
+    /// take the lease state lock or read the records, and a `--wait` asks it again while it waits.
+    ///
+    /// - `home` is the home folder made full, when the CLI has one, where a driver MAY read its own
+    ///   settings. `var` is the CLI's own lookup of an environment variable, since a driver MUST NOT
+    ///   read the environment itself.
+    /// - It MUST end within about 20 seconds whatever its backend does, and answer
+    ///   [`SignIn::Unknown`] when it had to end the check itself.
+    /// - It MUST NOT print, log, store or return what it read, not even masked, and MUST NOT take
+    ///   the lease state lock or touch the lease state file.
+    ///
+    /// The default answers [`SignIn::Unknown`], since a driver that makes no check cannot say that
+    /// the sign-in works.
+    fn check_sign_in(&self, home: Option<&Path>, var: &dyn Fn(&str) -> Option<OsString>) -> SignIn {
+        let _ = (home, var);
+        SignIn::Unknown
     }
 }

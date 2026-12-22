@@ -324,7 +324,7 @@ pub(crate) fn read_counted(aws: &dyn Aws, region: &str) -> Result<Vec<String>, F
 ///   [`Creation::NoZone`], and no count is made.
 ///
 /// `region` is the current region (R7), which both reads name, and `network` its network in
-/// `regions.json`, as the creating deploy reads them ([`crate::deploy`]).
+/// `regions.json`, as the creating deploy reads them ([`mod@crate::deploy`]).
 pub(crate) fn creation_placement(
     aws: &dyn Aws,
     region: &str,

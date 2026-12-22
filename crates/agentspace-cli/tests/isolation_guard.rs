@@ -13,12 +13,16 @@
 //!   test that started it; a test that means to reach a host names its own
 //!   (`tests/common/ssh_stand_in.rs`). **A World whose `var` returns nothing for every name MAY go
 //!   without one**: with no `SystemRoot` either, it can find no ssh.
-//! - **This guard gives each of its children a tripwire of its own**, and MUST fail when one was
-//!   started: a run of the built program that named no stand-in would inherit it.
+//! - **Every such World that has the build's own drivers, and every run of the built program, MUST
+//!   name a stand-in for the AWS CLI in `AGENTSPACE_AWS_CMD` in the same way** (#0502): the sign-in
+//!   check starts the AWS CLI it names, and with none named it would find the real one at its fixed
+//!   path and call AWS (`tests/common/aws_stand_in.rs`).
+//! - **This guard gives each of its children a tripwire of its own for each of the two**, and MUST fail
+//!   when one was started: a run of the built program that named no stand-in would inherit it.
 //! - **This guard proves it for the whole crate:** it runs every one of the crate's test
 //!   executables again, as children, with `USERPROFILE` and `HOME` pointed at a folder that does
-//!   not exist and no `AGENTSPACE_*` variable set but its own two, the mark of a child and the
-//!   tripwire above, and then shows that nothing created that
+//!   not exist and no `AGENTSPACE_*` variable set but its own three, the mark of a child and the
+//!   tripwires above, and then shows that nothing created that
 //!   folder. A test that reached the process's own environment would resolve its home there, and
 //!   the lease state lock alone would create it.
 //!
@@ -89,9 +93,12 @@ use std::ffi::OsString;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
 
+#[path = "common/aws_stand_in.rs"]
+mod aws_stand_in;
 #[path = "common/ssh_stand_in.rs"]
 mod ssh_stand_in;
 
+use aws_stand_in::{AWS_VAR, AwsTripwire};
 use ssh_stand_in::{SSH_VAR, Tripwire};
 
 /// Set on the child runs, so that the guard does not run inside itself.
@@ -693,6 +700,7 @@ fn the_whole_suite_creates_nothing_in_a_home_that_does_not_exist() {
     let home = scratch.path().join("no-such-home");
     assert!(!home.exists());
     let tripwire = Tripwire::new(&scratch.path().join("ssh-tripwire"));
+    let aws_tripwire = AwsTripwire::new(&scratch.path().join("aws-tripwire"));
 
     let target = std::env::var_os("CARGO_TARGET_DIR")
         .map(PathBuf::from)
@@ -772,6 +780,7 @@ fn the_whole_suite_creates_nothing_in_a_home_that_does_not_exist() {
         c.current_dir(crate_dir())
             .env(CHILD, "1")
             .env(SSH_VAR, tripwire.value())
+            .env(AWS_VAR, aws_tripwire.value())
             .env("USERPROFILE", &home)
             .env("HOME", &home)
             .env("TMP", &tmp)
@@ -822,6 +831,7 @@ fn the_whole_suite_creates_nothing_in_a_home_that_does_not_exist() {
 
     // The listing is taken before the throwaway folder is closed, since closing removes it.
     let ssh_starts = tripwire.starts();
+    let aws_starts = aws_tripwire.starts();
     let home_created = home.exists();
     let created = created_under(&home);
     let scratch_name = short_name(scratch.path());
@@ -944,6 +954,18 @@ fn the_whole_suite_creates_nothing_in_a_home_that_does_not_exist() {
             &format!(
                 "A run of the built program named no stand-in for ssh, and started the guard's own \
                  {ssh_starts} time(s) (D172 K7)."
+            ),
+            listing,
+            &note
+        )
+    );
+    assert!(
+        aws_starts == 0,
+        "{}",
+        failure_message(
+            &format!(
+                "A run of the built program named no stand-in for the AWS CLI, and started the \
+                 guard's own {aws_starts} time(s) (#0502)."
             ),
             listing,
             &note

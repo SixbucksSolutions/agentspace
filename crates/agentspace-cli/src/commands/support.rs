@@ -238,6 +238,13 @@ impl Paths {
         self.resolved.home.is_some()
     }
 
+    /// The home folder, for the sign-in check: `None` when there is none, or when it is relative and
+    /// cannot be made full, which fails no check.
+    pub fn home(&self) -> Option<&Path> {
+        let home = self.resolved.home.as_deref()?;
+        (self.cwd_known || home.is_absolute()).then_some(home)
+    }
+
     /// A folder as a command uses it: `None` when its variable (or the home under it) is unset,
     /// and the working-folder failure when it is relative and there is no working folder to make
     /// it full against.
@@ -275,7 +282,7 @@ pub fn paths(world: &World<'_>) -> Result<Paths, LeaseError> {
 }
 
 /// The state folder, or the no-home failure when it is the default one under a home that is not
-/// set (lease-api.md, Exit codes and errors, step 3, gap FB-22), or the working-folder failure.
+/// set (lease-api.md, Exit codes and errors, step 4, gap FB-22), or the working-folder failure.
 pub fn state_dir(paths: &Paths, sub: Sub) -> Result<&Path, LeaseError> {
     paths
         .usable(&paths.resolved.state_dir, sub)?
