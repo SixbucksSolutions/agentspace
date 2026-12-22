@@ -394,7 +394,8 @@ lease API: projects ask for compute and get a way to SSH in, without knowing wha
   it picks up. #0500, a new Linux host with no real gh, is in Backlog.
 - **v1.12 is now Fail fast (#0501), and the releases after it moved down one** (Terry, 3:52am Eastern,
   2026-12-22: "Yeah make this its own tiny release"; D186): a lease says at once when the AWS sign-in has
-  expired. Codex support (#0499) is v1.13, #0337 is v1.14 and #0338 is v1.15; the bullets above name them as
+  expired. Its design is D187: fail loud and leave no lease (Terry, 3:56am). Codex support (#0499) is v1.13,
+  #0337 is v1.14 and #0338 is v1.15; the bullets above name them as
   they were numbered then. v1.12 MUST NOT be broken into stories until Terry says so.
 - **Where v1.0 got to before its layout:** D105 to D121 in [docs/decisions.md](docs/decisions.md), from
   2026-11-28. The real project is ItineraryWatch, on `linux/arm64` (D105, D106, D109, D110). Every

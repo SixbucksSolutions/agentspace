@@ -9912,8 +9912,28 @@ keywords; the capitals are load-bearing.
   before this decision that names v1.12, v1.13 or v1.14 means the release each card held then.**
 - **N2, the names** are D154 N1's: stories `E1.12-Tnn-Smm`, branches `v1.12/e1.12-tnn-smm`, milestones
   `v1.12` and `v1.12-Tnn`, plan `docs/plans/v1.12.json`. Codex support's names are v1.13's.
-- **N3, not designed:** how a lease says so is not yet approved, and v1.12 MUST NOT be broken into stories
-  until Terry says so.
+- **N3, its design** is D187, and v1.12 MUST NOT be broken into stories until Terry says so.
+
+### D187. v1.12's design: a lease command that needs AWS checks the sign-in first, fails loud and leaves no lease
+
+**Terry, 2026-12-22, 3:56am Eastern: "Yes, leave nothing", on the architect's question whether the command MUST
+fail and leave no lease when the sign-in has expired, and then "fail fast and loud".** The mechanism below is the
+architect's. RFC 2119 keywords; the capitals are load-bearing.
+
+- **F1, the check:** a `create` that would answer `pending`, and so depends on a provisioning run, MUST first
+  make one short AWS call that shows whether the sign-in works. **This changes D48's "place makes no AWS call"**
+  for that path alone. A `create` that answers `ready` at once makes no call, as today.
+- **F2, fail and leave nothing:** when the call reports the sign-in expired or missing, `create` MUST exit
+  non-zero within seconds, with or without `--wait`, and MUST write no lease, credential, alias or host record,
+  and start no run.
+- **F3, only the sign-in fails it:** any other failure of the call MUST NOT fail the `create`, which goes on as
+  today, so a fault that may pass is still retried (D48, D77).
+- **F4, during a wait:** a `--wait` whose sign-in expires while it waits MUST end at once with the same failure.
+  A lease that this `create` made MUST be released; a `get --wait` on an existing lease MUST leave it as it is.
+- **F5, loud:** the message MUST say that the sign-in has expired, that no lease was made when none was, and
+  that the person runs `aws login --remote` and then the command again. **It names the backend, an exception to
+  D1**, since only a person can fix it and needs the command.
+- **Not laid out:** v1.12 MUST NOT be broken into stories until Terry says so.
 
 ## Keys
 
