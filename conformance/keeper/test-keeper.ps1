@@ -1121,8 +1121,9 @@ $farFuture = '2099-01-01T00:00:00Z'
     $newLine = ''
     try {
       # The first pass's line, whatever it is, so that a keeper that does not keep the holder ends the case
-      # at once and not at each deadline.
-      $null = Wait-Until { @(Read-LogLines).Count -ge 1 } 60 $p
+      # at once and not at each deadline. Read-LogLines returns an array, and @() around it would count an
+      # empty log as 1.
+      $null = Wait-Until { (Read-LogLines).Count -ge 1 } 60 $p
       $firstLog = Read-LogLines
       $kept = $firstLog.Count -ge 1 -and (Test-LogLine $firstLog[0] 'kept' (Get-TestId 'a') (Get-TestAlias 'a') $h.Pid)
       $after = if (Test-Path -LiteralPath $recordPath) { [IO.File]::ReadAllText($recordPath) } else { '' }
