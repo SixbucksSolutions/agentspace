@@ -9977,14 +9977,14 @@ renumbered. The mechanism is the architect's. RFC 2119 keywords; the capitals ar
   connection dying. keeper.md MUST say this. No new log word is added.
 - **H4, the alias files MUST NOT change.** They serve a person's and the desktop app's connections too, and one of
   those MAY rightly wait longer than two minutes while the ProxyCommand starts its host.
-- **H5, nothing left behind** (ruled during T02, on the dev lead's finding): when ssh for Windows gives up, it
-  terminates its ProxyCommand alone. The keeper session saw a stand-in's child still running afterwards on the
-  laptop. By its source, a session plugin stuck before its handshake does not notice that its input has closed, so
-  each hang could leave an `aws` and a plugin running. **So `agentspace-ssh-proxy` MUST take its tunnel down with
-  it:** on Windows, just before it starts the tunnel, it joins a Job Object that ends every process in it when it
-  closes, and holds the only handle until it ends itself. Nothing it started earlier is in the job. A tunnel that
-  ends by itself behaves as before, to the byte and the exit code. **A job that cannot be made MUST NOT cost the
-  connection:** the tunnel then runs as it did. This covers every connection from the laptop, not only holders.
+- **H5, what an ended holder leaves behind** (changed twice during T02): when ssh for Windows ends, it terminates its
+  ProxyCommand alone, and an AWS CLI and session plugin stuck before their handshake run on. The laptop had six such
+  pairs that morning, all from connections to CitiesSpire's host that hung. The architect first ruled that
+  `agentspace-ssh-proxy` take its tunnel down with it. **That is withdrawn:** at a normal end, ssh writes its
+  disconnect and at once terminates the proxy, and the tunnel's outliving it is what can deliver that message. A
+  lost one would leave the host holding the board's forwards for about 90 seconds. **So T02 leaves the proxy as it
+  is, and #0505 carries the leftovers**, with a design that waits for the message. Until then, a holder that ends at
+  its connect limit can leave one pair a round, which keeper.md MUST say.
 - **H6, no check through the forward.** A request made on the host through the forward would need a Session Manager
   connection of its own every time, and would restart a sound connection when only localswim on the laptop is down.
   H1 needs neither. This replaces the end-to-end check the architect had first described to Terry.
