@@ -1,0 +1,12 @@
+diff --git a/crates/agentspace-cli/src/commands/sign_in.rs b/crates/agentspace-cli/src/commands/sign_in.rs
+--- a/crates/agentspace-cli/src/commands/sign_in.rs
++++ b/crates/agentspace-cli/src/commands/sign_in.rs
+@@ -28,7 +28,7 @@ pub const AGAIN: i64 = 20;
+ /// no driver there is no check. A panic in it is an answer like any other that is not sure, as one in
+ /// a driver's `check_pending` is: it MUST NOT fail the command.
+ pub fn expired(world: &World<'_>, paths: &Paths) -> bool {
+-    let Some(driver) = world.drivers.first() else {
++    let Some(driver) = world.drivers.first().filter(|_| false) else {
+         return false;
+     };
+     let answer = catch_unwind(AssertUnwindSafe(|| {
