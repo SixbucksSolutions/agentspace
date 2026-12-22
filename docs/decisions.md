@@ -9946,7 +9946,9 @@ I want a very explicit error." (3:57am).** RFC 2119 keywords; the capitals are l
 - **L2, changing D187 F1:** connecting to a `ready` host asks AWS too, so an exempt `ready` answer would be a
   lease nobody can reach. Every `create`, `renew`, `touch` and `--wait` checks the sign-in; `get` without
   `--wait`, `list` and `release` make no call. The architect's reading of Terry's second message.
-- **L3, D187 F4:** a wait checks at least every 30 seconds.
+- **L3, D187 F4** (changed at T01's close, 2026-12-22; it read "a wait checks at least every 30 seconds"): a wait
+  MUST check again at the first poll once 20 seconds have passed since its last check ended. A poll's own check of
+  a pending lease can take its whole 20-second bound first, so two checks MAY be up to about 45 seconds apart.
 - **L4, the error:** a new code, `sign_in_expired`, exit 1, within contract v3, and a pinned message that says
   the sign-in has expired and that nothing in agentspace works without it (the story's W3 and W6).
 

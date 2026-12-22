@@ -400,6 +400,13 @@ lease API: projects ask for compute and get a way to SSH in, without knowing wha
 - **v1.12 (#0501) is laid out on Terry's word** ("Yes, lay it out", 3:57am Eastern, 2026-12-22; D188): one
   story, #0502, in Ready For Work, as T01 on agentspace's EC2 host, cap 4 hours; its plan is
   [docs/plans/v1.12.json](docs/plans/v1.12.json). The turn starts only when he says so.
+- **v1.12-T01 ran 5:32am to 7:52am Eastern, 2026-12-22,** on Terry's word ("Start T01"), one dev lead on
+  agentspace's EC2 host and one Windows runner. It merged #0502 (ef5292e): every `create`, `renew`, `touch` and
+  `--wait` checks the AWS sign-in first, and an expired one is `sign_in_expired`, exit 1, with nothing left
+  behind. Its run record is [docs/runs/v1.12-t01.md](docs/runs/v1.12-t01.md), and its found card, #0503, is in
+  Backlog until Terry says which release takes it. **v1.12's epic, #0501, is in Ready For Review**, and its
+  milestones are ended, so `milestones.json` holds none. **It is not installed yet:** the install and its live
+  check are the keeper's.
 - **Where v1.0 got to before its layout:** D105 to D121 in [docs/decisions.md](docs/decisions.md), from
   2026-11-28. The real project is ItineraryWatch, on `linux/arm64` (D105, D106, D109, D110). Every
   host moved to us-east-2, and the four us-west-2 hosts were torn down (D107). v1.0-T00 ran ahead of
