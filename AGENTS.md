@@ -421,7 +421,11 @@ lease API: projects ask for compute and get a way to SSH in, without knowing wha
   were installed on the laptop at 11:13am** that day, built from 897d539 (8 files, 0 mismatched by size and write
   time), and the keeper program restarted on them on Terry's typed "Install and restart". Its first pass logged
   `kept` for both running holders, with the PIDs they had before, and the board answered from agentspace's host.
-  **Not shown yet:** a real holder under the new command. The keeper session checks the next one the program starts.
+  **A real holder runs under the new command** since 11:55am that day, and the board answers through it: the keeper
+  session ended agentspace's holder as a test, on Terry's word. The board was down for 7 minutes, not the 2
+  expected, since the host never dropped the dead session (#0506, in Backlog like #0505). **Until #0506 is built, a
+  program on a host SHOULD wait 30 seconds or more between tries when the board does not answer:** any request more
+  often than every 15 seconds keeps sshd from dropping the dead session, and so keeps the board down.
 - **Where v1.0 got to before its layout:** D105 to D121 in [docs/decisions.md](docs/decisions.md), from
   2026-11-28. The real project is ItineraryWatch, on `linux/arm64` (D105, D106, D109, D110). Every
   host moved to us-east-2, and the four us-west-2 hosts were torn down (D107). v1.0-T00 ran ahead of
