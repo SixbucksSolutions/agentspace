@@ -9952,6 +9952,40 @@ I want a very explicit error." (3:57am).** RFC 2119 keywords; the capitals are l
 - **L4, the error:** a new code, `sign_in_expired`, exit 1, within contract v3, and a pinned message that says
   the sign-in has expired and that nothing in agentspace works without it (the story's W3 and W6).
 
+### D189. v1.12-T02: a board connection that never comes up ends itself
+
+**Terry, 2026-12-22, 8:53am Eastern: "let's do it now is the answer"**, on whether #0503 goes into v1.13 or waits. It
+is one more turn of v1.12, since it is the same kind of fault, something broken that said nothing, and no release is
+renumbered. The mechanism is the architect's. RFC 2119 keywords; the capitals are load-bearing.
+
+- **What was found (#0503):** CitiesSpire's holder ran from 6:01am to 6:24am that day with no session on its host,
+  and the keeper logged `kept` for it throughout, since a holder is kept while its process is alive.
+- **The cause, shown on agentspace's host with OpenSSH 10.2 and stand-in ProxyCommands:** an ssh whose far end never
+  sends its first line waits forever. `ServerAliveInterval` and `ServerAliveCountMax`, which every alias sets, do not
+  end it: they count only once that line has come, and end a far end that goes silent after it. `ConnectTimeout`
+  ends the first case and not the second. So the two together leave no stage without a bound. CitiesSpire's holder
+  ran for 23 minutes, against a keepalive bound of two, so it can only have been in the first case.
+- **H1, the fix:** the holder command MUST be `<SshExe> -N -o ExitOnForwardFailure=yes -o ConnectTimeout=120 <alias>`.
+  The holder then ends itself, and the keeper finds it gone, waits the grace and starts another, as it does for any
+  holder that ended: about 4 minutes after a start that hangs. Two minutes is long enough for a slow Session Manager
+  session, or for a host the ProxyCommand has to start.
+- **H2, holders already running:** the matcher MUST accept the command with and without
+  `-o ConnectTimeout=120`, each exactly, and nothing else. A keeper that refused the old form at an install would
+  leave the old holder running, untracked, with the forwards, and every new holder would fail.
+- **H3, what `kept` says:** that the holder's process is alive. With H1 a holder older than two minutes has
+  connected, its forwards were accepted (`ExitOnForwardFailure`), and it ends within about two minutes of its
+  connection dying. keeper.md MUST say this. No new log word is added.
+- **H4, the alias files MUST NOT change.** They serve a person's and the desktop app's connections too, and one of
+  those MAY rightly wait longer than two minutes while the ProxyCommand starts its host.
+- **H5, nothing left behind:** what an ended holder leaves running on the laptop (the ProxyCommand, the AWS CLI, its
+  session plugin) MUST be known before the merge. If it leaves any, the architect rules before more is built, since
+  a holder that hangs again and again would leave one set each time.
+- **H6, no check through the forward.** A request made on the host through the forward would need a Session Manager
+  connection of its own every time, and would restart a sound connection when only localswim on the laptop is down.
+  H1 needs neither. This replaces the end-to-end check the architect had first described to Terry.
+- **The layout:** one story, E1.12-T02-S01, on agentspace's EC2 host with a Windows check, cap 3 hours, the
+  release's 7; its plan is [docs/plans/v1.12.json](plans/v1.12.json).
+
 ## Keys
 
 ### D17. The CA key lives on the laptop, owner-only and without a passphrase

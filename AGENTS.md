@@ -409,6 +409,10 @@ lease API: projects ask for compute and get a way to SSH in, without knowing wha
   that day, built from af92c4b (8 files, 0 mismatched by size and write time; the keeper program not restarted,
   since its behaviour did not change). **The live check passed:** a `create` given no AWS credentials exited 1 in
   0.7 seconds with the pinned message and made no lease, and a `touch` of a ready lease worked as before.
+- **v1.12-T02 is laid out and started on Terry's word** ("let's do it now is the answer", 8:53am Eastern,
+  2026-12-22; D189): one story, #0504, carrying #0503, on agentspace's EC2 host with a Windows check, cap 3 hours.
+  The keeper's board connection to a host ends itself when it never comes up, so another is started. It keeps
+  v1.12's epic, #0501, in In Progress until it merges.
 - **Where v1.0 got to before its layout:** D105 to D121 in [docs/decisions.md](docs/decisions.md), from
   2026-11-28. The real project is ItineraryWatch, on `linux/arm64` (D105, D106, D109, D110). Every
   host moved to us-east-2, and the four us-west-2 hosts were torn down (D107). v1.0-T00 ran ahead of
