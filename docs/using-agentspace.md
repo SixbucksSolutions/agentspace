@@ -161,6 +161,12 @@ agentspace lease create --project <project> --plan <file> --turn <turn> --wait
 - **An exit of 0 does not mean `ready`.** An unsatisfiable lease and a lease still `pending` are
   both exit 0, so a caller that only checks the exit code MUST NOT connect
   ([lease-api.md, `create`](lease-api.md#agentspace-lease-create)).
+- **A lease command that fails with `sign_in_expired` MUST go to a person, and MUST NOT be retried** (from
+  v1.12; D187, D188). Terry's AWS sign-in on the laptop has expired, and nothing in agentspace works
+  until he signs in with the command the message gives. The session gives him the message, and runs its
+  command again once he says he has signed in. No lease was made, or the one that `create --wait` made
+  was released, as the message says
+  ([lease-api.md, The sign-in check](lease-api.md#the-sign-in-check)).
 - **A project MUST NOT set `AGENTSPACE_WAIT_SECONDS`.** It is a check's variable, as every
   `AGENTSPACE_*` variable that moves where the CLI reads and writes is, and no caller in normal use
   sets one ([lease-api.md, Environment](lease-api.md#environment); D156 T6). A caller that wants a

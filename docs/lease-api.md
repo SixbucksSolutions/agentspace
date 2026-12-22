@@ -8,7 +8,8 @@ exit code, and gives the `--help` text at every level word for word. The JSON sc
 [`schemas/`](../schemas) are part of this contract, except those under `schemas/v0/`,
 `schemas/v1/` and `schemas/v2/`, which are contract v0's, v1's and v2's ([Schemas](#schemas)).
 Where this page and a schema disagree, both are wrong and MUST be fixed together. What agentspace's
-v1.08 release changes within contract v3 is in
+v1.12 release changes within contract v3 is in
+[Changes in v1.12, within v3](#changes-in-v112-within-v3), what its v1.08 release changed in
 [Changes in v1.08, within v3](#changes-in-v108-within-v3), what its v1.05 release changed within
 contract v3 in [Changes in v1.05, within v3](#changes-in-v105-within-v3), what contract v3, agentspace's v1.2
 release, changes from v2 is in [Changes from v2](#changes-from-v2), what the
@@ -23,7 +24,9 @@ each rule is in [decisions.md](decisions.md), cited as `D<n>`.
 
 **What it never says:** a request, a response, an error or a help text MUST NOT name a backend, a
 machine type, a location or a particular machine (D1). A lease looks the same whatever serves it,
-and a reason or message that would need such a name MUST be written without it.
+and a reason or message that would need such a name MUST be written without it. **The one exception,
+from v1.12, is the `sign_in_expired` message** ([Messages](#messages)), which names AWS and its sign-in
+command, since only a person can sign in and needs the command (D187 F5).
 
 **What it does not hold (D34).** Each of these facts has its own reference, and this page cites it
 rather than restating it:
@@ -52,6 +55,7 @@ of the change.
 
 ## Contents
 
+- [Changes in v1.12, within v3](#changes-in-v112-within-v3)
 - [Changes in v1.08, within v3](#changes-in-v108-within-v3)
 - [Changes in v1.05, within v3](#changes-in-v105-within-v3)
 - [Changes from v2](#changes-from-v2)
@@ -61,7 +65,8 @@ of the change.
 - [Changes from v0](#changes-from-v0)
 - [Conventions](#conventions): [the program](#the-program), [output](#output),
   [times](#times), [input tolerance](#input-tolerance), [command lines](#command-lines),
-  [concurrency and atomicity](#concurrency-and-atomicity), [the board read](#the-board-read)
+  [concurrency and atomicity](#concurrency-and-atomicity), [the sign-in check](#the-sign-in-check),
+  [the board read](#the-board-read)
 - [The lease](#the-lease): [fields](#fields), [states](#states),
   [a host's life follows its leases](#a-hosts-life-follows-its-leases),
   [the credential](#the-credential)
@@ -79,6 +84,28 @@ of the change.
 - [Versioning](#versioning)
 - [Hardening carried in](#hardening-carried-in)
 - [Open questions](#open-questions)
+
+## Changes in v1.12, within v3
+
+**agentspace's v1.12 release (#0501) makes a lease command fail at once when the caller's AWS sign-in
+has expired or is missing, within contract v3** (E1.12-T01-S01, #0502; D187, D188). Until v1.12 such a
+`create` recorded a `pending` lease whose compute could never be made, and its `--wait` waited for it.
+**One error code, `sign_in_expired`, with exit 1, is added.** No lease document, field, state or reason
+code changes; the contract's version stays v3, and its schemas keep their `$id`s.
+
+| Change | Where | Could fail a v3 schema |
+|---|---|---|
+| Every `create`, `renew` and `touch`, and every `--wait`, checks that the caller's sign-in works before it reads or writes the lease records, whatever the lease's state would be (D188 L2). One whose sign-in has expired or is missing fails with `sign_in_expired`, exit 1, and writes nothing | [The sign-in check](#the-sign-in-check), [Exit codes and errors](#exit-codes-and-errors) | Yes: v3's `code` was an enum of six until v1.12, and the error schema gains `sign_in_expired` in place, by D188 L4's ruling |
+| A `--wait` checks again after each sleep between polls, and ends with the same code when the sign-in expires while it waits: `create --wait` releases the lease it made, and `get --wait` leaves its lease as it is (D187 F4, D188 L3) | [The sign-in check](#the-sign-in-check), [`create`](#agentspace-lease-create), [`get`](#agentspace-lease-get) | Yes, as above |
+| A `sign_in_expired` message names AWS and the command that signs in, the one exception to D1 (D187 F5) | [Messages](#messages) | No: a message is text |
+| `AGENTSPACE_AWS_CMD`, a check's variable that names the program the sign-in check starts; a caller in normal use MUST NOT set it | [Environment](#environment) | No |
+| The help of `agentspace lease`: exit code 1's line | [`agentspace lease`](#agentspace-lease) | No: help is text, not a document |
+
+- **`get` without `--wait`, `list`, `release` and every help MUST make no such check** (D188 L2), so a
+  lease can always be seen and given up. A command line refused for its usage or its values makes none
+  either.
+- **Nothing else changes.** With a sign-in that works, or one that could not be checked, every command
+  prints what v1.11 printed for the same leases.
 
 ## Changes in v1.08, within v3
 
@@ -675,6 +702,36 @@ P4). These are the order that steps 3 and 4 give them:
     ([`release`](#agentspace-lease-release)).
   - **The connections a failed `release` already ended stay ended.** They cannot be restored, and
     are a change of a failed command that is not undone (architect, 2026-11-21, for v0.08-T01).
+
+### The sign-in check
+
+**From v1.12, every `create`, `renew` and `touch`, and every `--wait`, checks that the caller's AWS
+sign-in works, and fails at once when it does not** (#0502; D187, D188). Nothing in agentspace works
+without it: compute cannot be made, and a lease that is `ready` cannot be connected to.
+- **Which commands:** `create`, `renew` and `touch`, whatever the lease's state is or would be, and
+  `get --wait`, though its lease is no longer `pending`. **`get` without `--wait`, `list`, `release` and
+  every help MUST NOT check it.**
+- **When:** after the command line and its values are checked, the board read included, and after the
+  no-home failure of the state folder, and before the lease state lock is taken or the lease records are
+  read ([Exit codes and errors](#exit-codes-and-errors) gives the order). So a command that fails it holds
+  no other command back and has read no lease: a `renew` of an ID that no lease has is `sign_in_expired`,
+  not `not_found`, while the sign-in is expired. A command with no driver makes no check.
+- **What it is:** the driver's check of its backend's sign-in
+  ([docs/driver.md](driver.md#check_sign_in)), one short call of at most 10 seconds. **What the call
+  answers MUST NOT be printed, logged or stored.**
+- **An expired or missing sign-in is `sign_in_expired`, exit 1, and nothing is written:** no lease,
+  credential, alias, host record, renewal or touch, and no work is started.
+- **Any other outcome MUST NOT fail the command, print anything or change its output**: a check that could
+  not be made, did not end in its 10 seconds, or failed for any other reason. The command goes on as it
+  did before v1.12, so a fault that may pass is still retried (D187 F3).
+- **During a wait:** `--wait` checks again after each sleep between polls, before it reads the lease, so at
+  most about 25 seconds pass between the end of one check and the start of the next, inside D188 L3's 30.
+  When the sign-in has expired by then, the wait ends at once with `sign_in_expired`:
+  - **`create --wait` MUST release the lease it made**, as [`release`](#agentspace-lease-release) does, and
+    its message names it. When that release fails, the message says so and gives the command that releases
+    it. A lease that has become `unsatisfiable` by then has nothing to release, so it is printed as the
+    wait's next read would have printed it, with exit 0.
+  - **`get --wait` MUST leave its lease as it is.**
 
 ### The board read
 
@@ -2286,7 +2343,7 @@ States:
 
 Exit codes:
   0  Success; stdout holds one JSON document
-  1  Internal error
+  1  Internal error, or your AWS sign-in has expired or is missing
   2  Usage error, or a value that is malformed or out of range
   3  No lease has that ID
   4  The lease's state does not allow the subcommand
@@ -2513,6 +2570,7 @@ v1.2, `resident`.
 | `usage` | None | An unknown option, or any positional argument. |
 | `invalid_value` | `project`, `platform`, `profile`, `plan`, `board`, `epic`, `turn`, `size` or `ttl` | The first bad value, in the order [Exit codes and errors](#exit-codes-and-errors) gives for `create`. For `plan`, a file that cannot be read, or that does not hold a plan as [Plan](#plan) defines it. For `board` and `epic`, a value outside its form, or a board or epic the board read refuses ([Board](#board), [Epic](#epic), [The board read](#the-board-read)). For `turn`, a value outside its form, or one that names no turn of the plan ([Turn](#turn)). |
 | `out_of_range` | `ttl` | A TTL below 1 minute or above 24 hours. |
+| `sign_in_expired` | None | From v1.12: the caller's AWS sign-in has expired or is missing ([The sign-in check](#the-sign-in-check)). No lease was made, or with `--wait`, the lease this command made was released. |
 | `internal` | None | The board could not be read: the receipt or the credential could not be read, or the board did not answer, refused agentspace's credential, or gave an answer that could not be read ([The board read](#the-board-read)). No lease was recorded, and the lease records were not read. |
 | `internal` | None | The credential could not be issued, agentspace's CA is not set up, the alias could not be set up, the lease's host could not be looked up or its making could not be started (from v0.07, [docs/driver.md](driver.md#where-it-places-a-lease)), or the lease records could not be read, written or locked. No lease was recorded. What a failed `create` removes, what it MAY keep in the OpenSSH configuration, and what its message MUST name when a removal fails are in [Concurrency and atomicity](#concurrency-and-atomicity). |
 
@@ -2656,6 +2714,9 @@ passed is printed as `expired`.
   - **Each read can fail as a `get` without `--wait` can**, with the same error and exit code: a
     lease removed from the records during the wait is `not_found`, and records that cannot be read
     are `internal`.
+  - **From v1.12 the sign-in is checked before the first read and after each sleep**, and a wait whose
+    sign-in has expired ends at once with `sign_in_expired` ([The sign-in check](#the-sign-in-check)). A check
+    takes up to 10 seconds, so a wait MAY end that much later still after its bound.
 
 | Argument or flag | Type | Notes |
 |---|---|---|
@@ -2676,6 +2737,7 @@ passed is printed as `expired`.
 | `usage` | `wait` | `--wait` given a value, or given twice (from v1.05). |
 | `usage` | None | A second positional argument, or any option other than `--wait` and help. |
 | `invalid_value` | `id` | The ID is not a [lease ID](#lease-id). |
+| `sign_in_expired` | None | From v1.12: the caller's AWS sign-in has expired or is missing ([The sign-in check](#the-sign-in-check)). Only with `--wait`. The lease is unchanged. |
 | `not_found` | `lease_id` | No kept lease has that ID. |
 | `internal` | None | The lease records could not be read. |
 
@@ -2768,6 +2830,7 @@ with the lease from the moment it becomes `ready`; how is [docs/state.md](state.
 | `usage` | None | A second positional argument, or an unknown option. |
 | `invalid_value` | `id`, then `ttl` | The ID is not a [lease ID](#lease-id), or else the TTL is not a [TTL](#ttl). |
 | `out_of_range` | `ttl` | A TTL below 1 minute or above 24 hours. |
+| `sign_in_expired` | None | From v1.12: the caller's AWS sign-in has expired or is missing ([The sign-in check](#the-sign-in-check)). The lease is unchanged. |
 | `not_found` | `lease_id` | No kept lease has that ID. |
 | `invalid_state` | `lease_id` and `state` | The lease is not `ready`; `state` is the state it is in. |
 | `internal` | None | The certificate could not be issued, agentspace's CA is not set up, or the lease records could not be read, written or locked. The lease is unchanged. |
@@ -2812,7 +2875,8 @@ of one lease is proof for every lease of its host
   output: its `touched_at`, to the whole second as [Times](#times) says, the time read once the
   lease records are locked
   ([docs/state.md, What a recorded touch adds](state.md#what-a-recorded-touch-adds)).
-- **It MUST change nothing else in the lease.** It issues no certificate and asks no backend, and it
+- **It MUST change nothing else in the lease.** It issues no certificate and asks no backend anything but
+  whether the sign-in works ([The sign-in check](#the-sign-in-check)), and it
   leaves the lease's state, `expires_at`, `ttl_seconds`, credential and alias, and every other
   lease, as they were. From v1.08 it contacts a host only as the bullets below say, and for a
   `ready` lease on a Linux host alone. `create` and `renew` record the same proof, so a lease just
@@ -2882,6 +2946,7 @@ lease.** Any other state is `invalid_state` (exit 4) and changes nothing:
 | `usage` | `id` | No lease ID. |
 | `usage` | None | A second positional argument, or an unknown option, `--ttl` among them. |
 | `invalid_value` | `id` | The ID is not a [lease ID](#lease-id). |
+| `sign_in_expired` | None | From v1.12: the caller's AWS sign-in has expired or is missing ([The sign-in check](#the-sign-in-check)). The lease is unchanged. |
 | `not_found` | `lease_id` | No kept lease has that ID. |
 | `invalid_state` | `lease_id` and `state` | The lease is not live; `state` is the state it is in: `expired`, `released` or `unsatisfiable`. |
 | `internal` | None | The lease records could not be read, written or locked. The lease is unchanged. |
@@ -3163,6 +3228,7 @@ Options:
 |---|---|---|
 | 0 | None | The command did what was asked, or printed help. Stdout holds its document or help. |
 | 1 | `internal` | Anything that is not the caller's fault, such as a credential that could not be issued, lease records that could not be read, or a board that did not answer. |
+| 1 | `sign_in_expired` | From v1.12: the caller's AWS sign-in has expired or is missing, so the command did nothing, or a `--wait` ended ([The sign-in check](#the-sign-in-check)). |
 | 2 | `usage` | An unknown or missing command, subcommand, flag or argument, a flag given twice, a flag with no value or an empty value, `--plan` with `--size`, `--board` or `--epic` with `--plan` or `--size`, `--board` without `--epic` or `--epic` without `--board`, `--turn` without `--plan` or `--epic`, or from v1.2 `--resident` with a value, with `--plan`, `--board` or `--epic`, or with a `--size` other than `xs` or `m`, or from v1.05 `--wait` with a value ([Command lines](#command-lines)). |
 | 2 | `invalid_value` | A value outside its [accepted forms](#values), a plan that is not well formed among them ([Plan](#plan)), a board or epic that the board read refuses ([The board read](#the-board-read)), or a turn the plan does not have ([Turn](#turn)). |
 | 2 | `out_of_range` | A well-formed value outside its allowed range; in v3, only the TTL. |
@@ -3193,12 +3259,16 @@ the error codes beside it, and every failure that fits none of the others is `in
       turn of the plan.
 
    **All of it comes before step 3**, so a bad epic, a board that does not answer and a turn the
-   plan lacks never touch the lease records, and `create` reads the board, as it reads a plan
+   plan lacks make no sign-in check and never touch the lease records, and `create` reads the board, as it reads a plan
    file, before it waits for any other command
    ([Concurrency and atomicity](#concurrency-and-atomicity)). **A command line with none of
    `--board`, `--epic` and `--turn` is checked in v1's order**, project, platform, profile, plan,
    size and TTL, since items 3, 5 and 6 then check nothing (D87).
-3. **`internal`, when the lease records cannot be read or are busy**, and the no-home `internal`
+3. **From v1.12, `sign_in_expired`**, for a command that makes [the sign-in check](#the-sign-in-check),
+   when its sign-in has expired or is missing. It comes before everything below but one case: a
+   state folder that cannot be found, for want of a home or of a working folder, is step 4's `internal`
+   and is reported first.
+4. **`internal`, when the lease records cannot be read or are busy**, and the no-home `internal`
    ([Messages](#messages)), which belongs here when the state folder is the default one under the
    home (architect, 2026-11-19, gap FB-22). **A command fails with no home only when it needs a
    path under the home folder, and at the first point it needs one:** with `AGENTSPACE_STATE_DIR`
@@ -3206,9 +3276,9 @@ the error codes beside it, and every failure that fits none of the others is `in
    their records first, so a `not_found` or `invalid_state` comes before the no-home failure, and
    a `release` of a `pending` or `unsatisfiable` lease, which needs no file, succeeds
    ([docs/state.md](state.md#the-home-folder)).
-4. **`not_found`**, from looking the lease up.
-5. **`invalid_state`**, from the lease's state.
-6. **Any other `internal`.**
+5. **`not_found`**, from looking the lease up.
+6. **`invalid_state`**, from the lease's state.
+7. **Any other `internal`.**
 
 So `renew <id of an expired lease> --ttl 48h` is `out_of_range` (exit 2),
 `renew <unknown id> --ttl 8` is `invalid_value` for `ttl`, and `get <bad id> --ttl 8h` is `usage`.
@@ -3259,7 +3329,8 @@ The error schema checks none of the seventeen, so conformance does, each by its 
 ([Schemas](#schemas)). It does check that only `usage` names `resident`, and from v1.05 that only
 `usage` names `wait`.
 
-**A message MUST NOT echo a secret, and MUST NOT name a backend, a location or a machine (D1).** A
+**A message MUST NOT echo a secret, and MUST NOT name a backend, a location or a machine (D1)**, but
+for `sign_in_expired`'s, which MUST name AWS and `aws login --remote`, and nothing more (D187 F5). A
 message SHOULD quote the value that was refused, and SHOULD say how to fix it, as in `TTL '8' has
 no unit. Give one, as in '8h'.`
 
@@ -3284,6 +3355,8 @@ blocking. A message such as `agentspace lease create failed: The lease's credent
 issued. Nothing was recorded; try again.` is the shape meant.
 
 ### Messages
+
+**A `sign_in_expired` message MUST be worded exactly as below** (D188 L4).
 
 **Messages are for people.** A caller MUST NOT parse a message; the code, `field`, `lease_id` and
 `state` are what a program reads. An implementation SHOULD word its messages as below, and MAY word
@@ -3356,6 +3429,12 @@ them differently where this page does not say MUST.
 | `not_found` | Any subcommand | `No lease has ID '<id>'.` The prototype's `renew` and `release` say `No lease has the ID '<id>'.` |
 | `invalid_state` | `renew` | `Lease '<id>' is <state>, and only a ready lease can be renewed. <advice>`, where `<advice>` is `Create a new lease.` for `expired`, `Wait for it to be ready.` for `pending`, and `The <state> state is final.` for `released` and `unsatisfiable` |
 | `invalid_state` | `touch`, from v1.05 | `Lease '<id>' is <state>, and only a ready or pending lease can be touched. <advice>`, where `<advice>` is `Create a new lease.` for `expired`, and `The <state> state is final.` for `released` and `unsatisfiable` |
+| `sign_in_expired` | `create`, and `create --wait` before its lease is made | `agentspace lease create failed: your AWS sign-in has expired or is missing, and nothing in agentspace works without it. No lease was made. Run 'aws login --remote', open its link in a fresh Incognito window, then run this command again.` |
+| `sign_in_expired` | `create --wait`, once its lease is made and is released | `agentspace lease create failed: your AWS sign-in has expired or is missing, and nothing in agentspace works without it. Lease <id> was released. Run 'aws login --remote', open its link in a fresh Incognito window, then run this command again.` |
+| `sign_in_expired` | `create --wait`, once its lease is made and its release fails | `agentspace lease create failed: your AWS sign-in has expired or is missing, and nothing in agentspace works without it. Lease <id> could not be released; release it with 'agentspace lease release <id>'. Run 'aws login --remote', open its link in a fresh Incognito window, then run this command again.` |
+| `sign_in_expired` | `get --wait` | `agentspace lease get failed: your AWS sign-in has expired or is missing, and nothing in agentspace works without it. The lease is unchanged. Run 'aws login --remote', open its link in a fresh Incognito window, then run this command again.` |
+| `sign_in_expired` | `renew` | `agentspace lease renew failed: your AWS sign-in has expired or is missing, and nothing in agentspace works without it. The lease was not renewed. Run 'aws login --remote', open its link in a fresh Incognito window, then run this command again.` |
+| `sign_in_expired` | `touch` | `agentspace lease touch failed: your AWS sign-in has expired or is missing, and nothing in agentspace works without it. The lease was not touched. Run 'aws login --remote', open its link in a fresh Incognito window, then run this command again.` |
 | `internal` | Records unreadable | `The lease records could not be read: <why>. Nothing was changed.`, where `<why>` is `the state file is not valid` for a file that does not validate, and otherwise says what kept it from being read, as in `the state file could not be opened` (gap FA-08) |
 | `internal` | Key missing (`renew`) | `agentspace lease renew failed: The lease's key could not be found, so no certificate can be issued. Nothing was changed.` (gap FA-08) |
 | `internal` | Records busy | `The lease records are busy: another agentspace lease command held them for 30 seconds. Try again.` |
@@ -3390,6 +3469,7 @@ starts, and one that is unset or empty means the default.
 | `AGENTSPACE_PROXY_COMMAND` | `create` gives the alias this command as its way to reach the lease's host, instead of agentspace's own ([docs/driver.md](driver.md)). |
 | `AGENTSPACE_PROVISION_CMD` | From agentspace's v0.07 release (#0047): the full path of the program that `create` and `get` start, instead of agentspace's own, when a lease's compute has to be made, from v0.09 (#0049) when its size has to be changed, or when a `pending` lease has to be placed ([docs/driver.md](driver.md#starting-a-provisioning-run)). It changes no output. |
 | `AGENTSPACE_SSH_CMD` | From agentspace's v1.08 release (#0453; D172 K7): the full path of the program that `touch` and `renew` start for their one ssh connection to the lease's host, in place of Windows OpenSSH's `ssh.exe` under `%SystemRoot%\System32\OpenSSH`, which is never looked for on the `PATH` ([`touch`](#agentspace-lease-touch)). It changes no output but for the warning line when that program cannot be started or does not end 0. |
+| `AGENTSPACE_AWS_CMD` | From agentspace's v1.12 release (#0501; D187): the full path of the program that [the sign-in check](#the-sign-in-check) starts, in place of the AWS CLI, as the operator reads it ([docs/operator.md](operator.md#the-test-seam)). It changes no output but for a `sign_in_expired` error. |
 | `AGENTSPACE_WAIT_SECONDS` | From agentspace's v1.05 release (#0434): the bound of `create --wait` and `get --wait`, in whole seconds from 1 to 1800, in place of 30 minutes, so that a check of the wait need not take 30 minutes (D156 T6). Read only by a command given `--wait`, which ends at its first poll once more than this many seconds have passed, never before them (D156 T12). Unset or empty, it is 1800; set but outside 1 to 1800, or not whole seconds in ASCII digits alone, it is read as unset, 1800 (D156 T6). It changes no output but for when the wait ends. |
 
 - **They exist so that a check, or a worktree, can run the CLI without touching the caller's real
@@ -3400,6 +3480,12 @@ starts, and one that is unset or empty means the default.
   real host. A check that expects no such start SHOULD set it to a stand-in that fails when
   started, as the conformance harness does by default for every lease CLI run
   ([conformance.md](conformance.md)).
+- **`AGENTSPACE_AWS_CMD` is a check's variable too**, and a caller in normal use MUST NOT set it. **A check
+  that runs a `create`, `renew`, `touch` or `--wait` MUST set it to a stand-in**, so that it never makes a
+  real call, as the conformance harness does by default for every lease CLI run
+  ([conformance.md](conformance.md)). When it is unset, the check looks for the AWS CLI where the operator
+  does, `PATH` included ([docs/operator.md](operator.md#programs-it-starts)), and one that is not found is a
+  check that could not be made.
 - **`AGENTSPACE_WAIT_SECONDS` is a check's variable, as `AGENTSPACE_PROVISION_CMD` is** (D156 T6): a
   caller in normal use MUST NOT set it, and a caller that wants a shorter wait than 30 minutes
   polls with `get` itself. A value that is set but outside 1 to 1800, or is not whole seconds in
@@ -3621,9 +3707,10 @@ agentspace's release are two numbers, kept apart (D26). Every change v3 makes is
 [Changes from v2](#changes-from-v2), every change v2 made in [Changes from v1](#changes-from-v1),
 and every change v1 made in [Changes from v0](#changes-from-v0). What v0.12 and v1.0 changed within
 v2 is listed in [Changes in v0.12, within v2](#changes-in-v012-within-v2) and
-[Changes in v1.0, within v2](#changes-in-v10-within-v2), and what v1.05 and v1.08 changed within v3 in
-[Changes in v1.05, within v3](#changes-in-v105-within-v3) and
-[Changes in v1.08, within v3](#changes-in-v108-within-v3).
+[Changes in v1.0, within v2](#changes-in-v10-within-v2), and what v1.05, v1.08 and v1.12 changed within v3 in
+[Changes in v1.05, within v3](#changes-in-v105-within-v3),
+[Changes in v1.08, within v3](#changes-in-v108-within-v3) and
+[Changes in v1.12, within v3](#changes-in-v112-within-v3).
 
 **What makes a new version:**
 - **Any change after which an output could fail to validate against the schema of the version
@@ -3714,6 +3801,10 @@ v2 is listed in [Changes in v0.12, within v2](#changes-in-v012-within-v2) and
   needs no change; **D156 T5 adds `wait` to v3's error schema in place**, since only a caller that
   gives `--wait`, written for v1.05, can receive it. They are those rulings' exceptions; the rules
   above stand for every other change.
+- **v1.12's new error code stays within v3 by ruling too** (D188 L4; [Changes in v1.12, within
+  v3](#changes-in-v112-within-v3)): `sign_in_expired` could fail v3's error schema as it stood before
+  v1.12, and it is added in place, as `wait` was. A caller that reads the exit code alone sees 1, as for
+  `internal`.
 - **v1.08's changes stay within v3 as well, and need no ruling to**: no document, field, error or
   exit code changes, and the one new output is a warning line on stderr, which a success MAY already
   write ([Changes in v1.08, within v3](#changes-in-v108-within-v3)).

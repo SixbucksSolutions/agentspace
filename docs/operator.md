@@ -936,7 +936,8 @@ by a real host.
   real one.
 - **No other source MAY set the variables.** The operator reads them from the environment alone,
   never from a file. A person in normal use MUST NOT set them, as with the lease CLI's own test
-  variables ([lease-api.md](lease-api.md#environment)); the lease CLI does not read them.
+  variables ([lease-api.md](lease-api.md#environment)). The lease CLI reads two of them for its own
+  calls: `AGENTSPACE_SSH_CMD` from v1.08, and `AGENTSPACE_AWS_CMD` from v1.12.
 - **A check that stands in for `ssh` is bound by [Secrecy](#secrecy)'s last rule**, about the
   receipt and the credential that `LOCALAPPDATA` points at.
 
