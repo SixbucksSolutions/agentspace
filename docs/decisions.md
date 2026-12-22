@@ -9895,7 +9895,25 @@ with codex". RFC 2119 keywords; the capitals are load-bearing.
   Codex session MUST run under `agentspace-touch --` and Terry signs Codex in by hand on each host,
   and the section says so; each of v1.12's stories changes its row.
 - **N4, not laid out:** v1.12 MUST NOT be broken into stories until Terry says so. **The architect who
-  lays it out reads [handoff-v1.12.md](handoff-v1.12.md) first.**
+  lays it out reads [handoff-v1.13.md](handoff-v1.13.md) first.**
+
+### D186. Fail fast on an expired AWS sign-in becomes v1.12, a release of its own, and the releases after it move down one
+
+**Terry, 2026-12-22, typed to the keeper: "grab a medium lease for yourself as we're gonna update the app to
+fast fail on that"; and to the architect at 3:52am Eastern: "Yeah make this its own tiny release".** RFC 2119
+keywords; the capitals are load-bearing.
+
+- **What was found, as the keeper reported it:** CitiesSpire's lease request at 3:27am ran while the AWS
+  sign-in had expired. Its provisioning run failed within seconds, but the lease stayed pending and the waiting
+  command kept waiting, until a retry at 3:32am succeeded after Terry signed in.
+- **N1, the epics:** a new epic, #0501, is v1.12, Fail fast, in Ready For Work. #0499, Codex support, is
+  renamed v1.12 to v1.13, #0337 v1.13 to v1.14 and #0338 v1.14 to v1.15, each keeping its card and folded
+  cards. #0336 `blocks` #0501, which `blocks` #0499; #0336's `blocks` of #0499 is removed. **Text written
+  before this decision that names v1.12, v1.13 or v1.14 means the release each card held then.**
+- **N2, the names** are D154 N1's: stories `E1.12-Tnn-Smm`, branches `v1.12/e1.12-tnn-smm`, milestones
+  `v1.12` and `v1.12-Tnn`, plan `docs/plans/v1.12.json`. Codex support's names are v1.13's.
+- **N3, not designed:** how a lease says so is not yet approved, and v1.12 MUST NOT be broken into stories
+  until Terry says so.
 
 ## Keys
 
