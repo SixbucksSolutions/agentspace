@@ -114,6 +114,14 @@ try {
     if (([string]$r.Stdout).Contains($old)) { $p.Add("The help still holds a line that an earlier release replaced: $old") }
   }
   Complete-ConformanceCheck -Name "lease-api.md#agentspace-lease-create: create's help holds none of the size lines that v0.09 to v0.12 wrote, nor v1.0's 'In v2 only these can be met:', which contract v3 replaced (plant p13-help-no-xs)" -Problems $p
+
+  # v1.12's one help line that changed (#0502; lease-api.md, "Changes in v1.12"): exit code 1's line in the help of
+  # agentspace lease, written out here and not read from the doc.
+  $r = Invoke-AgentspaceCli -ConformanceHome $h -Arguments @('lease', '--help')
+  $p = [System.Collections.Generic.List[string]]::new()
+  if (-not ([string]$r.Stdout).Contains("`n  1  Internal error, or your AWS sign-in has expired or is missing`n")) { $p.Add('The help lacks the line of exit code 1, byte for byte') }
+  if (([string]$r.Stdout).Contains("`n  1  Internal error`n")) { $p.Add('The help still holds the line v1.12 replaced') }
+  Complete-ConformanceCheck -Name "lease-api.md#agentspace-lease: The help of agentspace lease says exit code 1 is an internal error or a sign-in that has expired or is missing, written out byte for byte (no plant: none of v1.12's plants edits the help)" -Problems $p
 } catch {
   Write-ConformanceResult -Name 'test-help.ps1: The check ran to its end without an unexpected error' -Status FAIL -Reason "$(ConvertTo-ConformanceMasked $_.Exception.Message) at line $($_.InvocationInfo.ScriptLineNumber)"
 } finally {

@@ -378,7 +378,39 @@ function Get-CcSshG([string]$ConfigFile, [string]$Alias) {
   @(& (Get-CcTool 'ssh') -G -F $ConfigFile $Alias 2>&1 | ForEach-Object { [string]$_ })
 }
 
-# True when text names no backend, location or machine (lease-api.md, "What it never says").
+# The pinned message of a `sign_in_expired` failure (lease-api.md, "Messages"), for one of the six places it has:
+# `create` (and `create --wait` before its lease is made), `create --wait` that released its lease, `create --wait`
+# whose release failed, `get --wait`, `renew` and `touch`. $LeaseId is the lease the two create --wait messages name.
+function Get-CcSignInMessage {
+  param(
+    [Parameter(Mandatory)][ValidateSet('create', 'create-released', 'create-not-released', 'get-wait', 'renew', 'touch')][string]$Place,
+    [string]$LeaseId = ''
+  )
+  $why = ' failed: your AWS sign-in has expired or is missing, and nothing in agentspace works without it.'
+  $then = " Run 'aws login --remote', open its link in a fresh Incognito window, then run this command again."
+  switch ($Place) {
+    'create' { "agentspace lease create$why No lease was made.$then" }
+    'create-released' { "agentspace lease create$why Lease $LeaseId was released.$then" }
+    'create-not-released' { "agentspace lease create$why Lease $LeaseId could not be released; release it with 'agentspace lease release $LeaseId'.$then" }
+    'get-wait' { "agentspace lease get$why The lease is unchanged.$then" }
+    'renew' { "agentspace lease renew$why The lease was not renewed.$then" }
+    'touch' { "agentspace lease touch$why The lease was not touched.$then" }
+  }
+}
+
+# A pattern that matches any one of those messages, whole, byte for byte.
+function Get-CcSignInMessagePattern {
+  $uuid = '[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}'
+  $forms = foreach ($place in 'create', 'create-released', 'create-not-released', 'get-wait', 'renew', 'touch') {
+    [regex]::Escape((Get-CcSignInMessage -Place $place -LeaseId 'LEASEIDHERE')).Replace('LEASEIDHERE', $uuid)
+  }
+  return ($forms -join '|')
+}
+
+# True when text names no backend, location or machine (lease-api.md, "What it never says"). The one exception is a
+# `sign_in_expired` message, whole (D187 F5): it is taken out before the rest is judged, so the same words anywhere
+# else still fail.
 function Test-CcNoBackendWords([string]$Text) {
-  $Text -notmatch '(?i)\bec2\b|\baws\b|amazon|\bssm\b|region|\b(us|eu|ap|ca|sa|me|af|il|mx|cn)-[a-z]+-\d\b|instance|\bi-[0-9a-f]{6,}'
+  $rest = [regex]::Replace([string]$Text, (Get-CcSignInMessagePattern), '')
+  $rest -notmatch '(?i)\bec2\b|\baws\b|amazon|\bssm\b|region|\b(us|eu|ap|ca|sa|me|af|il|mx|cn)-[a-z]+-\d\b|instance|\bi-[0-9a-f]{6,}'
 }

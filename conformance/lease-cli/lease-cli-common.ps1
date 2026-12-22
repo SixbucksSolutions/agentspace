@@ -7,7 +7,7 @@
 # The program under test is untrusted (docs/conformance.md, "The program under test is untrusted"), so
 # every write below calls Assert-ConformancePath first.
 
-$script:ExitCodeOf = @{ internal = 1; usage = 2; invalid_value = 2; out_of_range = 2; not_found = 3; invalid_state = 4 }
+$script:ExitCodeOf = @{ internal = 1; sign_in_expired = 1; usage = 2; invalid_value = 2; out_of_range = 2; not_found = 3; invalid_state = 4 }
 
 # Reports one check: PASS when it has no problems, FAIL with the problems joined otherwise, through the
 # suite's mask, since a problem can quote what a program printed (conformance\mask-common.ps1).

@@ -1133,7 +1133,10 @@ try {
         $parent = New-CeStand -Lab $lab -Base $base -Case r7 -Name parent -Image 'ssh.exe' -Kids @(@{ Label = 'beside'; Stand = $beside; Args = 'worker' }) `
           -Extra @("gate|$gate", "run|rel|$cli|lease release $($l.Id)|$(Join-Path $dir 'rel.out')|$(Join-Path $dir 'rel.err')")
         $tripwire = Get-ConformanceTripwirePath -ConformanceHome $lab
-        Start-CeStand -Lab $lab -Stand $parent -Line "ssh.exe $($l.Alias)" -Environment @{ AGENTSPACE_PROXY_COMMAND = $script:CcProxy; AGENTSPACE_PROVISION_CMD = $tripwire }
+        # This release is not started by the harness, so it is given the AWS stand-in here (harness.ps1, "The AWS stand-in"),
+        # though release checks no sign-in (D188 L2).
+        $signIn = Get-ConformanceDefaultAws -ConformanceHome $lab
+        Start-CeStand -Lab $lab -Stand $parent -Line "ssh.exe $($l.Alias)" -Environment @{ AGENTSPACE_PROXY_COMMAND = $script:CcProxy; AGENTSPACE_PROVISION_CMD = $tripwire; AGENTSPACE_AWS_CMD = $signIn }
         $readyS = [int]($script:CeReadyMs / 1000)
         if (-not (Wait-CeStarted -Tops @($parent))) {
           Write-ConformanceResult -Name (Get-CeName $aClients 'R7' 'Setup, the spared ssh.exe <a> and the second child beside the release recorded themselves before the release') -Status FAIL `
