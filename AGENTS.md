@@ -426,6 +426,11 @@ lease API: projects ask for compute and get a way to SSH in, without knowing wha
   expected, since the host never dropped the dead session (#0506, in Backlog like #0505). **Until #0506 is built, a
   program on a host SHOULD wait 30 seconds or more between tries when the board does not answer:** any request more
   often than every 15 seconds keeps sshd from dropping the dead session, and so keeps the board down.
+- **v1.12 is in Completed** (Terry, "Reviewed & approved" on the board, 4:53pm Eastern, 2026-12-22): #0501 and its
+  two stories, both installed and shown live, `sign_in_expired` with a really expired session at 4:33pm. v1.13
+  (#0499), Codex support, is next in order. Its layout was begun on Terry's word and stopped with no part's design
+  approved; it picks up when he says so, from [docs/handoff-v1.13.md](docs/handoff-v1.13.md), "Where the layout got
+  to". Four loose cards wait in Backlog for his word on their release: #0500, #0505, #0506 and #0507.
 - **Where v1.0 got to before its layout:** D105 to D121 in [docs/decisions.md](docs/decisions.md), from
   2026-11-28. The real project is ItineraryWatch, on `linux/arm64` (D105, D106, D109, D110). Every
   host moved to us-east-2, and the four us-west-2 hosts were torn down (D107). v1.0-T00 ran ahead of
