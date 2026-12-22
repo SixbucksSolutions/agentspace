@@ -397,6 +397,9 @@ lease API: projects ask for compute and get a way to SSH in, without knowing wha
   expired. Its design is D187: fail loud and leave no lease (Terry, 3:56am). Codex support (#0499) is v1.13,
   #0337 is v1.14 and #0338 is v1.15; the bullets above name them as
   they were numbered then. v1.12 MUST NOT be broken into stories until Terry says so.
+- **v1.12 (#0501) is laid out on Terry's word** ("Yes, lay it out", 3:57am Eastern, 2026-12-22; D188): one
+  story, #0502, in Ready For Work, as T01 on agentspace's EC2 host, cap 4 hours; its plan is
+  [docs/plans/v1.12.json](docs/plans/v1.12.json). The turn starts only when he says so.
 - **Where v1.0 got to before its layout:** D105 to D121 in [docs/decisions.md](docs/decisions.md), from
   2026-11-28. The real project is ItineraryWatch, on `linux/arm64` (D105, D106, D109, D110). Every
   host moved to us-east-2, and the four us-west-2 hosts were torn down (D107). v1.0-T00 ran ahead of

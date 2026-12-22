@@ -9920,7 +9920,7 @@ keywords; the capitals are load-bearing.
 fail and leave no lease when the sign-in has expired, and then "fail fast and loud".** The mechanism below is the
 architect's. RFC 2119 keywords; the capitals are load-bearing.
 
-- **F1, the check:** a `create` that would answer `pending`, and so depends on a provisioning run, MUST first
+- **F1, the check** (widened by D188 L2 to every command that needs the host): a `create` that would answer `pending`, and so depends on a provisioning run, MUST first
   make one short AWS call that shows whether the sign-in works. **This changes D48's "place makes no AWS call"**
   for that path alone. A `create` that answers `ready` at once makes no call, as today.
 - **F2, fail and leave nothing:** when the call reports the sign-in expired or missing, `create` MUST exit
@@ -9934,6 +9934,21 @@ architect's. RFC 2119 keywords; the capitals are load-bearing.
   that the person runs `aws login --remote` and then the command again. **It names the backend, an exception to
   D1**, since only a person can fix it and needs the command.
 - **Not laid out:** v1.12 MUST NOT be broken into stories until Terry says so.
+
+### D188. v1.12's layout: one story, and every command that needs the host checks the sign-in
+
+**Terry, 2026-12-22: "Yes, lay it out" (3:57am Eastern), and "nothing in agentspace works without AWS access, so
+I want a very explicit error." (3:57am).** RFC 2119 keywords; the capitals are load-bearing.
+
+- **L1, the layout:** one story, E1.12-T01-S01 (#0502), in one turn on agentspace's EC2 host with a Windows
+  check, cap 4 hours; its plan is [docs/plans/v1.12.json](plans/v1.12.json). The turn starts only when Terry
+  says so, and the `v1.12` milestone waits on his approval putting #0501 In Progress.
+- **L2, changing D187 F1:** connecting to a `ready` host asks AWS too, so an exempt `ready` answer would be a
+  lease nobody can reach. Every `create`, `renew`, `touch` and `--wait` checks the sign-in; `get` without
+  `--wait`, `list` and `release` make no call. The architect's reading of Terry's second message.
+- **L3, D187 F4:** a wait checks at least every 30 seconds.
+- **L4, the error:** a new code, `sign_in_expired`, exit 1, within contract v3, and a pinned message that says
+  the sign-in has expired and that nothing in agentspace works without it (the story's W3 and W6).
 
 ## Keys
 
