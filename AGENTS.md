@@ -715,6 +715,10 @@ as needed, up to 64 GiB, "so it stays a minimum of 60% used".**
   "Yes, 40 GiB"): its keeper asked for 40 GiB for 7 checkouts a turn. The keeper grew it 20 to
   40 GiB (`grow -Host swimcoach -GiB 20`, checked against `status -Host` first) with the host
   running, at 6:01pm Eastern: 38G, 13G used (34%), below the floor on his word.
+- **CitiesSpire's host, which its project reported was getting tight, on Terry's word** (2026-12-22,
+  "Lets kick it up to 40, yeah"): the keeper grew it 20 to 40 GiB (`grow -Host citiesspire -GiB 20`,
+  checked against `status -Host` first) with the host running, at 6:14am Eastern: from 19G, 13G used
+  (69%), to 38G, 12G used (32%), below the floor on his word.
 
 ## Sizing a host before it runs agents
 
