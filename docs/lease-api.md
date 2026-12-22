@@ -90,13 +90,14 @@ of the change.
 **agentspace's v1.12 release (#0501) makes a lease command fail at once when the caller's AWS sign-in
 has expired or is missing, within contract v3** (E1.12-T01-S01, #0502; D187, D188). Until v1.12 such a
 `create` recorded a `pending` lease whose compute could never be made, and its `--wait` waited for it.
-**One error code, `sign_in_expired`, with exit 1, is added.** No lease document, field, state or reason
+**One error code, `sign_in_expired`, with exit 1, is added**, and its document carries `code` and
+`message` alone (architect, 2026-12-22, for v1.12-T01, pin P7). No lease document, field, state or reason
 code changes; the contract's version stays v3, and its schemas keep their `$id`s.
 
 | Change | Where | Could fail a v3 schema |
 |---|---|---|
 | Every `create`, `renew` and `touch`, and every `--wait`, checks that the caller's sign-in works before it reads or writes the lease records, whatever the lease's state would be (D188 L2). One whose sign-in has expired or is missing fails with `sign_in_expired`, exit 1, and writes nothing | [The sign-in check](#the-sign-in-check), [Exit codes and errors](#exit-codes-and-errors) | Yes: v3's `code` was an enum of six until v1.12, and the error schema gains `sign_in_expired` in place, by D188 L4's ruling |
-| A `--wait` checks again after each sleep between polls, and ends with the same code when the sign-in expires while it waits: `create --wait` releases the lease it made, and `get --wait` leaves its lease as it is (D187 F4, D188 L3) | [The sign-in check](#the-sign-in-check), [`create`](#agentspace-lease-create), [`get`](#agentspace-lease-get) | Yes, as above |
+| A `--wait` checks again after a poll's sleep once 20 seconds have passed since its last check, and ends with the same code when the sign-in expires while it waits: `create --wait` releases the lease it made, and `get --wait` leaves its lease as it is (D187 F4, D188 L3) | [The sign-in check](#the-sign-in-check), [`create`](#agentspace-lease-create), [`get`](#agentspace-lease-get) | Yes, as above |
 | A `sign_in_expired` message names AWS and the command that signs in, the one exception to D1 (D187 F5) | [Messages](#messages) | No: a message is text |
 | `AGENTSPACE_AWS_CMD`, a check's variable that names the program the sign-in check starts; a caller in normal use MUST NOT set it | [Environment](#environment) | No |
 | The help of `agentspace lease`: exit code 1's line | [`agentspace lease`](#agentspace-lease) | No: help is text, not a document |
@@ -717,20 +718,32 @@ without it: compute cannot be made, and a lease that is `ready` cannot be connec
   no other command back and has read no lease: a `renew` of an ID that no lease has is `sign_in_expired`,
   not `not_found`, while the sign-in is expired. A command with no driver makes no check.
 - **What it is:** the driver's check of its backend's sign-in
-  ([docs/driver.md](driver.md#check_sign_in)), one short call of at most 10 seconds. **What the call
-  answers MUST NOT be printed, logged or stored.**
+  ([docs/driver.md](driver.md#check_sign_in)), one short call of at most 20 seconds (architect, 2026-12-22, for v1.12-T01,
+  pin P2). **What the call answers, on either stream, MUST NOT be printed, logged or stored**, not even
+  masked, and MUST NOT reach a message or a document.
 - **An expired or missing sign-in is `sign_in_expired`, exit 1, and nothing is written:** no lease,
   credential, alias, host record, renewal or touch, and no work is started.
 - **Any other outcome MUST NOT fail the command, print anything or change its output**: a check that could
-  not be made, did not end in its 10 seconds, or failed for any other reason. The command goes on as it
+  not be made, did not end in its 20 seconds, or failed for any other reason. The command goes on as it
   did before v1.12, so a fault that may pass is still retried (D187 F3).
-- **During a wait:** `--wait` checks again after each sleep between polls, before it reads the lease, so at
-  most about 25 seconds pass between the end of one check and the start of the next, inside D188 L3's 30.
-  When the sign-in has expired by then, the wait ends at once with `sign_in_expired`:
+- **During a wait:** after a poll's sleep, and before it reads the lease, `--wait` MUST check again when 20
+  seconds or more have passed since its last check ended, by the CLI's whole-second clock, and MUST NOT
+  check again sooner (architect, 2026-12-22, for v1.12-T01, pin P5). So about 25 seconds at most pass
+  between the end of one check and the start of the next, inside D188 L3's 30.
+  - **D188 L3's "at least every 30 seconds" does not cover a check that itself runs to its 20-second
+    bound**: about 45 seconds then pass between one check's start and the next one's. Nor does it cover a
+    poll whose check of a `pending` lease runs to that check's own 20 seconds
+    ([docs/driver.md](driver.md#check_pending)), which delays the next sign-in check by as much.
+  - **A check can carry a wait past its bound**: the wait ends only at a read, and a check just before the
+    last read adds up to its 20 seconds to the second and the poll that
+    [`get`](#agentspace-lease-get) allows.
+- **When the sign-in has expired during a wait, the wait ends at once with `sign_in_expired`:**
   - **`create --wait` MUST release the lease it made**, as [`release`](#agentspace-lease-release) does, and
     its message names it. When that release fails, the message says so and gives the command that releases
-    it. A lease that has become `unsatisfiable` by then has nothing to release, so it is printed as the
-    wait's next read would have printed it, with exit 0.
+    it. **A lease that has become `ready` by then is released too, with the same failure**, since nobody
+    could reach it (D187 F4; architect, 2026-12-22, for v1.12-T01, pin P6). A lease that has become
+    `unsatisfiable` by then has nothing to release, so it is printed as the wait's next read would have
+    printed it, with exit 0 (the same pin).
   - **`get --wait` MUST leave its lease as it is.**
 
 ### The board read
@@ -2714,9 +2727,10 @@ passed is printed as `expired`.
   - **Each read can fail as a `get` without `--wait` can**, with the same error and exit code: a
     lease removed from the records during the wait is `not_found`, and records that cannot be read
     are `internal`.
-  - **From v1.12 the sign-in is checked before the first read and after each sleep**, and a wait whose
-    sign-in has expired ends at once with `sign_in_expired` ([The sign-in check](#the-sign-in-check)). A check
-    takes up to 10 seconds, so a wait MAY end that much later still after its bound.
+  - **From v1.12 the sign-in is checked before the first read, and after a sleep once 20 seconds have passed
+    since the last check**, and a wait whose sign-in has expired ends at once with `sign_in_expired`
+    ([The sign-in check](#the-sign-in-check)). A check takes up to 20 seconds, so a wait MAY end that much
+    later still after its bound.
 
 | Argument or flag | Type | Notes |
 |---|---|---|
@@ -3267,7 +3281,7 @@ the error codes beside it, and every failure that fits none of the others is `in
 3. **From v1.12, `sign_in_expired`**, for a command that makes [the sign-in check](#the-sign-in-check),
    when its sign-in has expired or is missing. It comes before everything below but one case: a
    state folder that cannot be found, for want of a home or of a working folder, is step 4's `internal`
-   and is reported first.
+   and is reported first (architect, 2026-12-22, for v1.12-T01, pin P4).
 4. **`internal`, when the lease records cannot be read or are busy**, and the no-home `internal`
    ([Messages](#messages)), which belongs here when the state folder is the default one under the
    home (architect, 2026-11-19, gap FB-22). **A command fails with no home only when it needs a
@@ -3356,7 +3370,8 @@ issued. Nothing was recorded; try again.` is the shape meant.
 
 ### Messages
 
-**A `sign_in_expired` message MUST be worded exactly as below** (D188 L4).
+**A `sign_in_expired` message MUST be worded exactly as below** (D188 L4; for a release that fails,
+architect, 2026-12-22, for v1.12-T01, pin P6).
 
 **Messages are for people.** A caller MUST NOT parse a message; the code, `field`, `lease_id` and
 `state` are what a program reads. An implementation SHOULD word its messages as below, and MAY word

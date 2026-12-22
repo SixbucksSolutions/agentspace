@@ -335,7 +335,7 @@ under.
 | [Place a lease](#place-a-lease) | `create` | A lease ID, project, platform, profile, size and TTL | The CLI has chosen an ID whose alias no kept lease uses |
 | [Renew a lease](#renew-a-lease) | `renew` | A lease's new certificate | The lease is `ready` |
 | [Release a lease](#release-a-lease) | `release`, and `create` when it fails after a `ready` place | In two steps: a check that the alias's place holds no other lease's file, then the lease's connections on the caller's machine ended and its local credential and alias gone | The lease's stored state is `ready` or `released`, or `pending` with a `driver`, or it has just been placed |
-| [Check the sign-in](#check_sign_in) | `create`, `renew`, `touch`, and `get` with `--wait` | Whether the caller's sign-in to the backend works | Before the lease records are read, and after each sleep of a `--wait`; from v1.12 |
+| [Check the sign-in](#check_sign_in) | `create`, `renew`, `touch`, and `get` with `--wait` | Whether the caller's sign-in to the backend works | Before the lease records are read, and again during a `--wait`; from v1.12 |
 | [Check a pending lease](#check_pending) | `get` | Nothing it returns: the driver carries on with the lease's placement, if it needs to | The lease's stored state is `pending` |
 
 ### Place a lease
@@ -790,7 +790,8 @@ record a v0.07 `create` writes carries `driver` ([state.md](state.md#the-lease-s
 
 **Says whether the caller's sign-in to the driver's backend works, before a command that needs the backend
 does anything** (from v1.12; #0502, D187, D188). It changes nothing. The code's boundary has it with a
-default that answers `works`, which is all a driver whose backend needs no sign-in needs.
+default that answers `unknown`, since a driver that makes no check cannot say that the sign-in works
+(architect, 2026-12-22, for v1.12-T01, pin P1). That is all a driver whose backend needs no sign-in needs.
 
 **The request:**
 
@@ -807,14 +808,15 @@ default that answers `works`, which is all a driver whose backend needs no sign-
   `works`, and says nothing of it (D187 F3).
 
 **What a driver MUST and MUST NOT do in it:**
-- **It MUST end within about 10 seconds**, whatever its backend does, and MUST answer `unknown` when it had to
+- **It MUST end within about 20 seconds** (architect, 2026-12-22, for v1.12-T01, pin P2), whatever its backend does, and MUST answer `unknown` when it had to
   end the check itself.
 - **It MUST NOT answer `expired` for a failure it is not sure of**, since that fails the caller's command.
-- **What the check read MUST NOT be printed, logged or stored**, nor put in the result: it can name an account.
+- **What the check read MUST NOT be printed, logged or stored**, nor put in the result, not even masked: it can name an account.
 - **It MUST NOT take the lease state lock, or read or write the lease state file.**
 
 **When the CLI asks:** once for each `create`, `renew`, `touch` and `get --wait`, before it takes the lease
-state lock or reads the records, and once more after each sleep of a `--wait`. No other command asks. The
+state lock or reads the records, and in a `--wait` again after a sleep, once 20 seconds or more have passed since the
+last check ended (pin P5). No other command asks. The
 stored driver is not known before the records are read, so the CLI asks the driver that it would ask to place
 a lease ([The driver's name](#the-drivers-name)).
 
@@ -827,8 +829,12 @@ or the one `AGENTSPACE_AWS_CMD` names:
   stdin is null.
 - **It is `expired` when the call fails and its stderr passes the operator's sign-in test**
   ([operator.md, AWS failures](operator.md#aws-failures)), **unless that text names a certificate or says
-  `signature expired`**, in any case: an expired TLS certificate and a wrong clock are not the sign-in.
-- **At 10 seconds it is ended with its whole process tree**, and the answer is `unknown`. A program that is
+  `signature expired`**, in any case (architect, 2026-12-22, for v1.12-T01, pin P3): an expired TLS
+  certificate and a wrong clock are not the sign-in. `The security token included in the request is expired`
+  is `expired`.
+- **At 20 seconds it is ended with its whole process tree**, and the answer is `unknown`: the AWS CLI can start
+  slowly on a loaded laptop, and an answer lost to a shorter bound would leave the silent `pending` lease that
+  this check is for. A program that is
   missing or cannot be started is `unknown` too.
 
 ## Unsatisfiable requests
