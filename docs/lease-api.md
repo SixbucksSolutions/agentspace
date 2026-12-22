@@ -692,6 +692,9 @@ P4). These are the order that steps 3 and 4 give them:
     - **What it MAY leave in the OpenSSH client configuration** is the line that pulls aliases in,
       a dated backup of the configuration from before that line was added, and the folder of alias
       files. None of them is a lease's, and each stays ([docs/state.md](state.md#creation-in-order)).
+    - **From v1.12, a `create --wait` whose sign-in expires during its wait has already made its lease**,
+      so it is the exception to this rule: it leaves the lease's record, `released`, or as it was when its
+      release fails ([The sign-in check](#the-sign-in-check)).
     - **A `create` that was killed is not a failed one**, and can leave a lease's files with no
       record; what a later `create` does then is [docs/state.md](state.md#the-alias-file)'s.
   - **A failed `renew` MUST leave the lease's `expires_at`, `ttl_seconds` and certificate as they
@@ -2423,13 +2426,17 @@ to check either, and goes with every other flag.
   `create` does before it prints: the same checks, errors, record and placing, with the same exit
   codes.
 - **When the answer is `pending`, `create` then polls the new lease exactly as
-  [`get --wait`](#agentspace-lease-get) does**, and prints the lease as the last poll read it.
+  [`get --wait`](#agentspace-lease-get) does**, but for a sign-in that expires, below, and prints the lease as the last poll read it.
   When the answer is `ready` or `unsatisfiable`, or `create` fails, it prints that at once, as it
   would without `--wait`.
 - **The bound counts from the command's start**: 30 minutes, or the seconds that
   [`AGENTSPACE_WAIT_SECONDS`](#environment) gives in a check. **The wait MUST NOT end before its
   bound** (D156 T12): it ends at the first poll once more than the bound has passed, so it MAY
   end up to a second and a poll after the bound, never before it.
+- **From v1.12 the sign-in is checked again during the wait** ([The sign-in check](#the-sign-in-check)).
+  When it has expired, `create` releases the lease it made and fails with `sign_in_expired`, where
+  `get --wait` leaves its lease as it is. A check takes up to 20 seconds, so a wait MAY end that much
+  later still after its bound.
 - **The polls MUST NOT take the lease state lock**: `create` lets the lock go once the lease is
   recorded and placed, before its first poll ([Concurrency and atomicity](#concurrency-and-atomicity)).
 - **A lease still `pending` at the bound is printed `pending`, with exit 0**, as any `pending`
@@ -2583,7 +2590,7 @@ v1.2, `resident`.
 | `usage` | None | An unknown option, or any positional argument. |
 | `invalid_value` | `project`, `platform`, `profile`, `plan`, `board`, `epic`, `turn`, `size` or `ttl` | The first bad value, in the order [Exit codes and errors](#exit-codes-and-errors) gives for `create`. For `plan`, a file that cannot be read, or that does not hold a plan as [Plan](#plan) defines it. For `board` and `epic`, a value outside its form, or a board or epic the board read refuses ([Board](#board), [Epic](#epic), [The board read](#the-board-read)). For `turn`, a value outside its form, or one that names no turn of the plan ([Turn](#turn)). |
 | `out_of_range` | `ttl` | A TTL below 1 minute or above 24 hours. |
-| `sign_in_expired` | None | From v1.12: the caller's AWS sign-in has expired or is missing ([The sign-in check](#the-sign-in-check)). No lease was made, or with `--wait`, the lease this command made was released. |
+| `sign_in_expired` | None | From v1.12: the caller's AWS sign-in has expired or is missing ([The sign-in check](#the-sign-in-check)). No lease was made, or with `--wait`, the lease this command made was released, or could not be, as the message says. |
 | `internal` | None | The board could not be read: the receipt or the credential could not be read, or the board did not answer, refused agentspace's credential, or gave an answer that could not be read ([The board read](#the-board-read)). No lease was recorded, and the lease records were not read. |
 | `internal` | None | The credential could not be issued, agentspace's CA is not set up, the alias could not be set up, the lease's host could not be looked up or its making could not be started (from v0.07, [docs/driver.md](driver.md#where-it-places-a-lease)), or the lease records could not be read, written or locked. No lease was recorded. What a failed `create` removes, what it MAY keep in the OpenSSH configuration, and what its message MUST name when a removal fails are in [Concurrency and atomicity](#concurrency-and-atomicity). |
 

@@ -165,7 +165,8 @@ agentspace lease create --project <project> --plan <file> --turn <turn> --wait
   v1.12; D187, D188). Terry's AWS sign-in on the laptop has expired, and nothing in agentspace works
   until he signs in with the command the message gives. The session gives him the message, and runs its
   command again once he says he has signed in. No lease was made, or the one that `create --wait` made
-  was released, as the message says
+  was released, as the message says. **When it says that the lease could not be released, the session
+  MUST first release it with the command the message gives**, or it would hold two leases
   ([lease-api.md, The sign-in check](lease-api.md#the-sign-in-check)).
 - **A project MUST NOT set `AGENTSPACE_WAIT_SECONDS`.** It is a check's variable, as every
   `AGENTSPACE_*` variable that moves where the CLI reads and writes is, and no caller in normal use

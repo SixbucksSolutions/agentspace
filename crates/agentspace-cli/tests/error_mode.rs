@@ -26,8 +26,9 @@
 //! Every variable the child reads is passed through `Command::env`, `USERPROFILE`, `HOME`,
 //! `LOCALAPPDATA` and `APPDATA` point into the throwaway home, `AGENTSPACE_SSH_CMD` names a
 //! tripwire beside it, which a test fails for starting (D172 K7), `AGENTSPACE_AWS_CMD` names a
-//! stand-in beside it (#0502), and a test never prints an environment. The whole suite is run again by the isolation guard with the process's own home
-//! moved away, and a test here MUST NOT read the process's environment for a home.
+//! stand-in beside it (#0502), and a test never prints an environment. The whole suite is run again
+//! by the isolation guard with the process's own home moved away, and a test here MUST NOT read the
+//! process's environment for a home.
 #![cfg(windows)]
 #![allow(unsafe_code)]
 

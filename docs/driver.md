@@ -160,7 +160,8 @@ operations are unchanged ([Q10](#open-questions), closed).
 **The CLI turns every failure into the `internal` error (exit 1)**
 ([lease-api.md](lease-api.md#exit-codes-and-errors)). A driver MUST NOT produce another code:
 `not_found`, `invalid_state`, `usage`, `invalid_value` and `out_of_range` are the CLI's, and are
-decided before any driver is asked.
+decided before any driver is asked to do anything. `sign_in_expired` is the CLI's too, from what
+[`check_sign_in`](#check_sign_in) answers, which is a result and never a failure.
 - **The CLI MUST print every driver failure as `internal`, whatever the failure holds, and MUST
   NOT look inside the cause for an error of its own** (architect, 2026-11-19, gap FA-22). A driver
   MUST NOT produce a lease error, so a conforming driver never puts this rule to the test.
