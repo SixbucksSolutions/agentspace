@@ -413,6 +413,12 @@ lease API: projects ask for compute and get a way to SSH in, without knowing wha
   2026-12-22; D189): one story, #0504, carrying #0503, on agentspace's EC2 host with a Windows check, cap 3 hours.
   The keeper's board connection to a host ends itself when it never comes up, so another is started. It keeps
   v1.12's epic, #0501, in In Progress until it merges.
+- **v1.12-T02 ran 8:57am to 10:46am Eastern, 2026-12-22,** one dev lead on agentspace's EC2 host and one Windows
+  runner. It merged #0504 (de40e60): a holder now runs with `-o ConnectTimeout=120`, and one started under the
+  earlier command is still trusted. Its run record is [docs/runs/v1.12-t02.md](docs/runs/v1.12-t02.md), and its
+  found card, #0505, is in Backlog until Terry says which release takes it. **v1.12's epic, #0501, is in Ready For
+  Review**, both of its stories merged, and its milestones are ended, so `milestones.json` holds none. **It is not
+  installed yet:** the keeper program itself changed, so the install restarts it, on Terry's typed word.
 - **Where v1.0 got to before its layout:** D105 to D121 in [docs/decisions.md](docs/decisions.md), from
   2026-11-28. The real project is ItineraryWatch, on `linux/arm64` (D105, D106, D109, D110). Every
   host moved to us-east-2, and the four us-west-2 hosts were torn down (D107). v1.0-T00 ran ahead of
