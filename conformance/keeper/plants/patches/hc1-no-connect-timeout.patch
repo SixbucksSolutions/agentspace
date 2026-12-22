@@ -1,0 +1,13 @@
+diff --git a/crates/agentspace-keeper-files/src/matcher.rs b/crates/agentspace-keeper-files/src/matcher.rs
+index a2814b3..23edbb8 100644
+--- a/crates/agentspace-keeper-files/src/matcher.rs
++++ b/crates/agentspace-keeper-files/src/matcher.rs
+@@ -325,7 +325,7 @@ impl Matcher for HolderMatcher {
+     /// ConnectTimeout=120 <alias>"`.
+     fn holder_command(&self, ssh_exe: &Path, alias: &str) -> String {
+         let ssh = ssh_exe.to_string_lossy();
+-        let direct = format!("\"{ssh}\" {} {alias}", STARTED_ARGS.join(" "));
++        let direct = format!("\"{ssh}\" {} {alias}", EARLIER_ARGS.join(" "));
+         if is_batch(&ssh) {
+             format!("\"{}\" /d /c \"{direct}\"", self.cmd_path())
+         } else {

@@ -196,7 +196,7 @@ mod tests {
     fn request() -> LaunchRequest {
         LaunchRequest {
             application: r"C:\Tools\OpenSSH\ssh.exe".to_string(),
-            command_line: r#""C:\Tools\OpenSSH\ssh.exe" -N -o ExitOnForwardFailure=yes agentspace-demo-0a1b2c3d"#.to_string(),
+            command_line: r#""C:\Tools\OpenSSH\ssh.exe" -N -o ExitOnForwardFailure=yes -o ConnectTimeout=120 agentspace-demo-0a1b2c3d"#.to_string(),
             log: r"C:\Users\someone\.agentspace\board-holder-ssh.log".to_string(),
             directory: r"C:\Users\someone".to_string(),
             not_after: "2026-11-19T04:05:36.1234567Z".to_string(),

@@ -647,10 +647,42 @@ fn ssh_clients_naming_the_alias_are_ended() {
                     "<a>",
                 ],
             ),
-            ("ssh.exe", &["-N", "-o", "ExitOnForwardFailure=yes", "<a>"]),
             ("ssh.exe", &["ubuntu@<a>"]),
         ],
         &[("ssh.exe", &["<b>"])],
+    );
+}
+
+/// The keeper's holder, and one started before D189, which has no `ConnectTimeout` and MAY still
+/// run when its lease is released. Another lease's holder runs on.
+#[test]
+fn the_keepers_holder_and_an_earlier_one_are_ended() {
+    case(
+        &[
+            (
+                "ssh.exe",
+                &[
+                    "-N",
+                    "-o",
+                    "ExitOnForwardFailure=yes",
+                    "-o",
+                    "ConnectTimeout=120",
+                    "<a>",
+                ],
+            ),
+            ("ssh.exe", &["-N", "-o", "ExitOnForwardFailure=yes", "<a>"]),
+        ],
+        &[(
+            "ssh.exe",
+            &[
+                "-N",
+                "-o",
+                "ExitOnForwardFailure=yes",
+                "-o",
+                "ConnectTimeout=120",
+                "<b>",
+            ],
+        )],
     );
 }
 

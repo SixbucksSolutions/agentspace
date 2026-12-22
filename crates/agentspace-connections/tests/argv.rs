@@ -54,7 +54,18 @@ fn row_quoted_program_with_proxy_command_is_a_client() {
 
 #[test]
 fn row_keepers_holder_is_a_client() {
-    assert!(ssh_client("ssh.exe -N -o ExitOnForwardFailure=yes <a>"));
+    let line = "ssh.exe -N -o ExitOnForwardFailure=yes -o ConnectTimeout=120 <a>";
+    assert!(ssh_client(line));
+    assert_eq!(ssh_destination(&split(line)), Some(ALIAS.to_string()));
+}
+
+/// A holder started before D189 has no `ConnectTimeout`, and MAY still run when its lease is
+/// released.
+#[test]
+fn row_keepers_earlier_holder_is_a_client() {
+    let line = "ssh.exe -N -o ExitOnForwardFailure=yes <a>";
+    assert!(ssh_client(line));
+    assert_eq!(ssh_destination(&split(line)), Some(ALIAS.to_string()));
 }
 
 #[test]

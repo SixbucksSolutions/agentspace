@@ -21,7 +21,7 @@ fn started() -> Answer {
 fn the_request_is_written_as_exact_compact_bytes() {
     let want = concat!(
         r#"{"application":"C:\\Tools\\OpenSSH\\ssh.exe","#,
-        r#""command_line":"\"C:\\Tools\\OpenSSH\\ssh.exe\" -N -o ExitOnForwardFailure=yes agentspace-demo-0123abcd","#,
+        r#""command_line":"\"C:\\Tools\\OpenSSH\\ssh.exe\" -N -o ExitOnForwardFailure=yes -o ConnectTimeout=120 agentspace-demo-0123abcd","#,
         r#""log":"C:\\Users\\fake\\.agentspace\\board-holder-ssh.log","#,
         r#""directory":"C:\\Users\\fake","#,
         r#""not_after":"2026-11-19T13:45:37.1234567Z","#,
@@ -49,7 +49,7 @@ fn a_batch_stand_in_request_carries_cmd_as_its_application() {
     let mut r = good_request();
     r.application = r"C:\Windows\System32\cmd.exe".into();
     r.command_line = format!(
-        r#""C:\Windows\System32\cmd.exe" /d /c ""C:\Temp\stub.cmd" -N -o ExitOnForwardFailure=yes {ALIAS}""#
+        r#""C:\Windows\System32\cmd.exe" /d /c ""C:\Temp\stub.cmd" -N -o ExitOnForwardFailure=yes -o ConnectTimeout=120 {ALIAS}""#
     );
     let b = request_bytes(&r);
     assert_valid_json_file(&b, REQUEST_SCHEMA);
@@ -168,7 +168,7 @@ fn a_claim_is_one_line_of_utf8_without_a_byte_order_mark() {
 fn a_started_result_is_written_as_exact_compact_bytes() {
     let want = concat!(
         r#"{"pid":4242,"process_started_at":"2026-11-19T13:45:07.123Z","#,
-        r#""command_line":"\"C:\\Tools\\OpenSSH\\ssh.exe\" -N -o ExitOnForwardFailure=yes agentspace-demo-0123abcd"}"#,
+        r#""command_line":"\"C:\\Tools\\OpenSSH\\ssh.exe\" -N -o ExitOnForwardFailure=yes -o ConnectTimeout=120 agentspace-demo-0123abcd"}"#,
         "\n"
     );
     assert_eq!(answer_bytes(&started()), want.as_bytes());

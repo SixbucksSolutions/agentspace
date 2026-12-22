@@ -330,6 +330,8 @@ mod tests {
             format!(
                 r#""C:\Windows\System32\OpenSSH\ssh.exe" -T -o ProxyCommand="x y" -o ClearAllForwardings=yes {A}"#
             ),
+            // The keeper's holder, and one started before D189.
+            format!("ssh.exe -N -o ExitOnForwardFailure=yes -o ConnectTimeout=120 {A}"),
             format!("ssh.exe -N -o ExitOnForwardFailure=yes {A}"),
             format!("ssh.exe ubuntu@{A}"),
             format!("ssh.exe ssh://ubuntu@{A}:22"),

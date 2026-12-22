@@ -323,7 +323,7 @@ impl FakeMatcher {
 impl Matcher for FakeMatcher {
     fn holder_command(&self, ssh_exe: &Path, alias: &str) -> String {
         format!(
-            "\"{}\" -N -o ExitOnForwardFailure=yes {alias}",
+            "\"{}\" -N -o ExitOnForwardFailure=yes -o ConnectTimeout=120 {alias}",
             ssh_exe.display()
         )
     }

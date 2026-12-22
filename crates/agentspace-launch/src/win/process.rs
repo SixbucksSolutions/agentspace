@@ -177,8 +177,7 @@ mod tests {
     use std::cell::RefCell;
 
     const AT: &str = "2026-12-03T10:00:00.123Z";
-    const LINE: &str =
-        r#""C:\Tools\OpenSSH\ssh.exe" -N -o ExitOnForwardFailure=yes agentspace-demo-0a1b2c3d"#;
+    const LINE: &str = r#""C:\Tools\OpenSSH\ssh.exe" -N -o ExitOnForwardFailure=yes -o ConnectTimeout=120 agentspace-demo-0a1b2c3d"#;
 
     /// Step 7's reads, scripted: each read of the exit state takes the next answer, and the last
     /// one stands once they run out. It keeps the wait of each exit-state read.

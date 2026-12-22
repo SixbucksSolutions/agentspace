@@ -98,7 +98,7 @@ impl Scratch {
         let request = LaunchRequest {
             application: cmd.display().to_string(),
             command_line: format!(
-                "\"{}\" /d /c \"\"{}\" -N -o ExitOnForwardFailure=yes {alias}\"",
+                "\"{}\" /d /c \"\"{}\" -N -o ExitOnForwardFailure=yes -o ConnectTimeout=120 {alias}\"",
                 cmd.display(),
                 stub.display()
             ),

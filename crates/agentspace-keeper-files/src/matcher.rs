@@ -10,7 +10,23 @@
 use agentspace_keeper_api::Matcher;
 use std::path::{Path, PathBuf};
 
-const ARGS: &str = "-N -o ExitOnForwardFailure=yes";
+/// The arguments of a holder a pass starts, before the alias.
+///
+/// `ConnectTimeout` ends an ssh whose far end never sends its first line. `ServerAliveInterval`,
+/// which every alias sets, counts only after that line, so without it such an ssh waits forever
+/// (D189).
+const STARTED_ARGS: [&str; 5] = [
+    "-N",
+    "-o",
+    "ExitOnForwardFailure=yes",
+    "-o",
+    "ConnectTimeout=120",
+];
+
+/// The arguments of a holder started by a keeper from before D189. No pass starts one, and one that
+/// is running MUST still be recognized: a keeper that refused it would leave it running, untracked,
+/// with the forwards.
+const EARLIER_ARGS: [&str; 3] = ["-N", "-o", "ExitOnForwardFailure=yes"];
 
 fn is_blank(c: char) -> bool {
     c == ' ' || c == '\t'
@@ -206,16 +222,18 @@ fn is_batch(path: &str) -> bool {
         .is_some_and(|(_, ext)| ext.eq_ignore_ascii_case("cmd") || ext.eq_ignore_ascii_case("bat"))
 }
 
-/// Rules 1 to 3: the program is `ssh`, then exactly `-N`, `-o`, `ExitOnForwardFailure=yes` and the
-/// alias, each compared exactly.
+/// Rules 1 to 3: the program is `ssh`, then exactly the arguments of a started holder, or exactly
+/// those of an earlier one (the same without `-o ConnectTimeout=120`), then the alias, each token
+/// compared exactly, case included.
 fn matches_directly(line: &str, ssh: &str, alias: &str) -> bool {
-    let t = split_tokens(line);
-    t.len() == 5
-        && same_file(&t[0].text, ssh)
-        && t[1].text == "-N"
-        && t[2].text == "-o"
-        && t[3].text == "ExitOnForwardFailure=yes"
-        && t[4].text == alias
+    let tokens = split_tokens(line);
+    let [program, args @ .., last] = tokens.as_slice() else {
+        return false;
+    };
+    let args: Vec<&str> = args.iter().map(|t| t.text.as_str()).collect();
+    same_file(&program.text, ssh)
+        && last.text == alias
+        && (args == STARTED_ARGS || args == EARLIER_ARGS)
 }
 
 /// The text after `/c`, read as cmd reads it (rule 4): when it starts with a `"`, that quote and
@@ -302,11 +320,12 @@ impl HolderMatcher {
 }
 
 impl Matcher for HolderMatcher {
-    /// For an exe, `"<SshExe>" -N -o ExitOnForwardFailure=yes <alias>`; for a `.cmd` or `.bat`,
-    /// `"<System32>\cmd.exe" /d /c ""<SshExe>" -N -o ExitOnForwardFailure=yes <alias>"`.
+    /// For an exe, `"<SshExe>" -N -o ExitOnForwardFailure=yes -o ConnectTimeout=120 <alias>`; for a
+    /// `.cmd` or `.bat`, `"<System32>\cmd.exe" /d /c ""<SshExe>" -N -o ExitOnForwardFailure=yes -o
+    /// ConnectTimeout=120 <alias>"`.
     fn holder_command(&self, ssh_exe: &Path, alias: &str) -> String {
         let ssh = ssh_exe.to_string_lossy();
-        let direct = format!("\"{ssh}\" {ARGS} {alias}");
+        let direct = format!("\"{ssh}\" {} {alias}", STARTED_ARGS.join(" "));
         if is_batch(&ssh) {
             format!("\"{}\" /d /c \"{direct}\"", self.cmd_path())
         } else {
@@ -314,8 +333,9 @@ impl Matcher for HolderMatcher {
         }
     }
 
-    /// Recognizes the holder command structurally, never byte for byte (keeper.md, The holder
-    /// command, rules 1 to 5). A `-SshExe` that is not fully qualified matches nothing.
+    /// Recognizes the holder command, with or without `-o ConnectTimeout=120`, structurally, never
+    /// byte for byte (keeper.md, The holder command, rules 1 to 5). A `-SshExe` that is not fully
+    /// qualified matches nothing.
     fn is_holder(&self, command_line: &str, ssh_exe: &Path, alias: &str) -> bool {
         let ssh = ssh_exe.to_string_lossy();
         if normalize_path(&ssh).is_none() {
@@ -350,7 +370,9 @@ struct Case {
 fn cases(m: &dyn Matcher, system32: &str) -> Vec<Case> {
     let cmd = format!("{}\\cmd.exe", system32.trim_end_matches(['\\', '/']));
     let other_cmd = format!("{}\\other\\cmd.exe", system32.trim_end_matches(['\\', '/']));
-    let args = "-N -o ExitOnForwardFailure=yes";
+    // Written out, never taken from the constants, so that a wrong constant is caught here.
+    let earlier = "-N -o ExitOnForwardFailure=yes";
+    let args = "-N -o ExitOnForwardFailure=yes -o ConnectTimeout=120";
     let mut v: Vec<Case> = Vec::new();
     let mut add = |name: &'static str,
                    line: String,
@@ -396,7 +418,7 @@ fn cases(m: &dyn Matcher, system32: &str) -> Vec<Case> {
     add(
         "An exe unquoted, in another case, with extra blanks and a tab, and a blank at the end",
         format!(
-            "{}  -N\t-o   ExitOnForwardFailure=yes \t {ALIAS} ",
+            "{}  -N\t-o   ExitOnForwardFailure=yes \t-o  ConnectTimeout=120\t {ALIAS} ",
             SSH.to_uppercase()
         ),
         SSH,
@@ -489,7 +511,7 @@ fn cases(m: &dyn Matcher, system32: &str) -> Vec<Case> {
     );
     add(
         "-n for -N",
-        format!("\"{SSH}\" -n -o ExitOnForwardFailure=yes {ALIAS}"),
+        format!("\"{SSH}\" -n -o ExitOnForwardFailure=yes -o ConnectTimeout=120 {ALIAS}"),
         SSH,
         ALIAS,
         false,
@@ -563,6 +585,41 @@ fn cases(m: &dyn Matcher, system32: &str) -> Vec<Case> {
         STUB,
         ALIAS,
         true,
+    );
+    add(
+        "The earlier form for an exe",
+        format!("\"{SSH}\" {earlier} {ALIAS}"),
+        SSH,
+        ALIAS,
+        true,
+    );
+    add(
+        "The earlier form for a .cmd",
+        format!("\"{cmd}\" /d /c \"\"{STUB}\" {earlier} {ALIAS}\""),
+        STUB,
+        ALIAS,
+        true,
+    );
+    add(
+        "Another value of ConnectTimeout",
+        format!("\"{SSH}\" {earlier} -o ConnectTimeout=60 {ALIAS}"),
+        SSH,
+        ALIAS,
+        false,
+    );
+    add(
+        "The two options swapped",
+        format!("\"{SSH}\" -N -o ConnectTimeout=120 -o ExitOnForwardFailure=yes {ALIAS}"),
+        SSH,
+        ALIAS,
+        false,
+    );
+    add(
+        "ConnectTimeout twice",
+        format!("\"{SSH}\" {args} -o ConnectTimeout=120 {ALIAS}"),
+        SSH,
+        ALIAS,
+        false,
     );
     add("An empty line", String::new(), SSH, ALIAS, false);
     add(
@@ -675,7 +732,21 @@ mod tests {
         );
         // Each kind of wrong answer, found by one line that holds the mark.
         for mark in [
-            "calc", " /k ", "/s /c", "ffffffff", "-n ", "scp.exe", " -v", "other", " /C ",
+            "calc",
+            " /k ",
+            "/s /c",
+            "ffffffff",
+            "-n ",
+            "scp.exe",
+            " -v",
+            "other",
+            " /C ",
+            // The two forms of the options, and the three that are neither (D189).
+            "=yes agentspace",
+            "=yes -o ConnectTimeout=120 agentspace",
+            "=60",
+            "=120 -o Exit",
+            "=120 -o Connect",
         ] {
             let flip = |l: &str| l.contains(mark);
             let err = Wrong {
@@ -817,18 +888,18 @@ mod tests {
         let m = matcher();
         assert_eq!(
             m.holder_command(Path::new(SSH), ALIAS),
-            format!("\"{SSH}\" -N -o ExitOnForwardFailure=yes {ALIAS}")
+            format!("\"{SSH}\" -N -o ExitOnForwardFailure=yes -o ConnectTimeout=120 {ALIAS}")
         );
         assert_eq!(
             m.holder_command(Path::new(STUB), ALIAS),
             format!(
-                "\"{SYS}\\cmd.exe\" /d /c \"\"{STUB}\" -N -o ExitOnForwardFailure=yes {ALIAS}\""
+                "\"{SYS}\\cmd.exe\" /d /c \"\"{STUB}\" -N -o ExitOnForwardFailure=yes -o ConnectTimeout=120 {ALIAS}\""
             )
         );
         assert_eq!(
             m.holder_command(Path::new(r"C:\x\STUB.BAT"), ALIAS),
             format!(
-                "\"{SYS}\\cmd.exe\" /d /c \"\"C:\\x\\STUB.BAT\" -N -o ExitOnForwardFailure=yes {ALIAS}\""
+                "\"{SYS}\\cmd.exe\" /d /c \"\"C:\\x\\STUB.BAT\" -N -o ExitOnForwardFailure=yes -o ConnectTimeout=120 {ALIAS}\""
             )
         );
     }
@@ -867,12 +938,12 @@ mod tests {
 
     #[test]
     fn a_line_that_is_the_command_by_another_spelling_matches() {
-        let a = "-N -o ExitOnForwardFailure=yes";
+        let a = "-N -o ExitOnForwardFailure=yes -o ConnectTimeout=120";
         assert!(holder(&format!("\"{SSH}\" {a} {ALIAS}"), SSH));
         assert!(holder(&format!("{SSH} {a} {ALIAS}"), SSH));
         assert!(holder(
             &format!(
-                "c:/tools/./openssh/../OPENSSH/Ssh.Exe  -N \t -o\tExitOnForwardFailure=yes {ALIAS} "
+                "c:/tools/./openssh/../OPENSSH/Ssh.Exe  -N \t -o\tExitOnForwardFailure=yes -o  \tConnectTimeout=120 {ALIAS} "
             ),
             SSH
         ));
@@ -909,21 +980,21 @@ mod tests {
 
     #[test]
     fn a_line_that_is_not_the_command_does_not_match() {
-        let a = "-N -o ExitOnForwardFailure=yes";
+        let a = "-N -o ExitOnForwardFailure=yes -o ConnectTimeout=120";
         let cmd = format!("{SYS}\\cmd.exe");
         for (line, ssh) in [
             (format!("\"{SSH}\" {a}"), SSH),
             (format!("\"{SSH}\" {a} {ALIAS}\\"), SSH),
             (
-                format!("\"{SSH}\" -N -o exitonforwardfailure=yes {ALIAS}"),
+                format!("\"{SSH}\" -N -o exitonforwardfailure=yes -o ConnectTimeout=120 {ALIAS}"),
                 SSH,
             ),
             (
-                format!("\"{SSH}\" -N -oExitOnForwardFailure=yes {ALIAS}"),
+                format!("\"{SSH}\" -N -oExitOnForwardFailure=yes -o ConnectTimeout=120 {ALIAS}"),
                 SSH,
             ),
             (
-                format!("\"{SSH}\" -o ExitOnForwardFailure=yes -N {ALIAS}"),
+                format!("\"{SSH}\" -o ExitOnForwardFailure=yes -N -o ConnectTimeout=120 {ALIAS}"),
                 SSH,
             ),
             (

@@ -354,8 +354,10 @@ in "The localswim board on the box" below. Story E3.03 ran these steps
    - **The keeper runs at logon as the scheduled task `agentspace board holder`.** It runs
      `agentspace-keeper-task.exe -Watch`, a no-window launcher in the install folder, which runs
      `agentspace-keeper.exe` beside it. While a lease is ready and no holder runs, the keeper
-     starts `ssh.exe -N -o ExitOnForwardFailure=yes <alias>` through the ready lease that expires
-     last, and it stops a holder whose lease is no longer ready.
+     starts `ssh.exe -N -o ExitOnForwardFailure=yes -o ConnectTimeout=120 <alias>` through the
+     ready lease that expires last, and it stops a holder whose lease is no longer ready. A holder
+     whose connection never comes up ends itself after about 120 seconds, and the keeper starts
+     another.
    - **`agentspace-keeper-install` registers the task.** `-DryRun` prints every field of the task
      it would register and changes nothing, and `-Uninstall` removes the task and the prototype's
      launcher, `BoardHolderLauncher.exe`, if one is left. Registering the task

@@ -842,7 +842,14 @@ fn every_client_of_the_run_of_e0_08_t06_s02s_shape_is_ended() {
     // The keeper's holder, with the alias's proxy below it.
     let holder = lab.start_with(
         "ssh.exe",
-        &["-N", "-o", "ExitOnForwardFailure=yes", &a],
+        &[
+            "-N",
+            "-o",
+            "ExitOnForwardFailure=yes",
+            "-o",
+            "ConnectTimeout=120",
+            &a,
+        ],
         Opts {
             children: vec![(proxy.clone(), vec![a.clone()])],
             ..Opts::default()

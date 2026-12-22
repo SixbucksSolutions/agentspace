@@ -45,7 +45,7 @@ pub fn good_request() -> Request {
     Request {
         application: r"C:\Tools\OpenSSH\ssh.exe".into(),
         command_line: format!(
-            r#""C:\Tools\OpenSSH\ssh.exe" -N -o ExitOnForwardFailure=yes {ALIAS}"#
+            r#""C:\Tools\OpenSSH\ssh.exe" -N -o ExitOnForwardFailure=yes -o ConnectTimeout=120 {ALIAS}"#
         ),
         log: r"C:\Users\fake\.agentspace\board-holder-ssh.log".into(),
         directory: r"C:\Users\fake".into(),

@@ -584,7 +584,9 @@ mod tests {
         assert_eq!(request.application, ssh().to_string_lossy());
         assert_eq!(
             request.command_line,
-            format!(r#""C:\Tools\OpenSSH\ssh.exe" -N -o ExitOnForwardFailure=yes {ALIAS}"#)
+            format!(
+                r#""C:\Tools\OpenSSH\ssh.exe" -N -o ExitOnForwardFailure=yes -o ConnectTimeout=120 {ALIAS}"#
+            )
         );
         assert_eq!(
             request.log,
@@ -1105,7 +1107,9 @@ mod tests {
         assert_eq!(request.application, r"C:\Tools\OpenSSH\ssh.exe");
         assert_eq!(
             request.command_line,
-            format!(r#""C:\Tools\OpenSSH\ssh.exe" -N -o ExitOnForwardFailure=yes {ALIAS}"#)
+            format!(
+                r#""C:\Tools\OpenSSH\ssh.exe" -N -o ExitOnForwardFailure=yes -o ConnectTimeout=120 {ALIAS}"#
+            )
         );
         assert_eq!(request.directory, r"C:\Users\someone");
         for path in [&request.log, &request.result] {
@@ -1147,7 +1151,7 @@ mod tests {
         assert_eq!(
             request.command_line,
             format!(
-                r#""C:\Windows\System32\cmd.exe" /d /c ""C:\Tools\stub holder\ssh-stub.cmd" -N -o ExitOnForwardFailure=yes {ALIAS}""#
+                r#""C:\Windows\System32\cmd.exe" /d /c ""C:\Tools\stub holder\ssh-stub.cmd" -N -o ExitOnForwardFailure=yes -o ConnectTimeout=120 {ALIAS}""#
             )
         );
     }

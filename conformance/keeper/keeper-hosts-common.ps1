@@ -119,8 +119,9 @@ function Add-HostSkipped([string]$Text, [string]$Why) {
 # Writes the stand-in for ssh into the run's folder and points keeper-common.ps1's $stub at it, so that
 # every helper there (Invoke-Keeper, Start-Stub, Start-Watch) runs the keeper and its holders with it.
 # The stand-in exits at once when <run>\markers\fail.<alias> exists. The alias is the last word of its
-# arguments, found without starting another program: a batch splits its arguments at the = of
-# ExitOnForwardFailure=yes too, and the for loop below gives the same last word whichever way.
+# arguments, found without starting another program: a batch splits its arguments at the = of each
+# -o value too (ExitOnForwardFailure=yes and ConnectTimeout=120), and the for loop below gives the
+# same last word whichever way.
 function Initialize-HostsRun {
   $hostsStub = Join-Path $script:temp 'ssh-hosts-stub.cmd'
   $lines = @('@echo off',

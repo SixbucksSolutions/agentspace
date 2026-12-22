@@ -151,7 +151,7 @@ fn a_command_line_that_is_not_the_holder_command_is_untrusted() {
     for command in [
         "notepad.exe",
         "",
-        "-N -o ExitOnForwardFailure=yes agentspace-swimcoach-3f2a9c1e",
+        "-N -o ExitOnForwardFailure=yes -o ConnectTimeout=120 agentspace-swimcoach-3f2a9c1e",
     ] {
         let h = Harness::new();
         let r = rec();
