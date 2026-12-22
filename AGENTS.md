@@ -405,8 +405,10 @@ lease API: projects ask for compute and get a way to SSH in, without knowing wha
   `--wait` checks the AWS sign-in first, and an expired one is `sign_in_expired`, exit 1, with nothing left
   behind. Its run record is [docs/runs/v1.12-t01.md](docs/runs/v1.12-t01.md), and its found card, #0503, is in
   Backlog until Terry says which release takes it. **v1.12's epic, #0501, is in Ready For Review**, and its
-  milestones are ended, so `milestones.json` holds none. **It is not installed yet:** the install and its live
-  check are the keeper's.
+  milestones are ended, so `milestones.json` holds none. **Its programs were installed on the laptop at 7:55am**
+  that day, built from af92c4b (8 files, 0 mismatched by size and write time; the keeper program not restarted,
+  since its behaviour did not change). **The live check passed:** a `create` given no AWS credentials exited 1 in
+  0.7 seconds with the pinned message and made no lease, and a `touch` of a ready lease worked as before.
 - **Where v1.0 got to before its layout:** D105 to D121 in [docs/decisions.md](docs/decisions.md), from
   2026-11-28. The real project is ItineraryWatch, on `linux/arm64` (D105, D106, D109, D110). Every
   host moved to us-east-2, and the four us-west-2 hosts were torn down (D107). v1.0-T00 ran ahead of
