@@ -5,8 +5,9 @@
 //!
 //! - **It records proof of life for a live lease's host**, as the record's `touched_at`, the time
 //!   it runs, read once the lease state lock is held, in the record's form, as `created_at` is.
-//! - **It MUST change nothing else on this machine**: it asks no driver, issues no certificate, and
-//!   leaves every other member of the record, and every other record, as it read them.
+//! - **It MUST change nothing else on this machine**: it asks a driver nothing but whether the sign-in
+//!   works (`sign_in.rs`; #0502), issues no certificate, and leaves every other member of the record,
+//!   and every other record, as it read them.
 //! - **A `ready` lease's Linux host is then reached over ssh, once, with the lock freed**
 //!   (`reach.rs`; E1.08-T01-S02, #0469), so that the host has the proof too. A host that cannot be
 //!   reached is a warning, and the lease is still touched.
@@ -19,6 +20,7 @@ use agentspace_state::{
 };
 use serde_json::Value;
 
+use super::sign_in;
 use super::support::{
     lease_document_is_valid, lease_id, not_found, not_valid_document, paths, state_dir, store_error,
 };
@@ -41,13 +43,14 @@ fn invalid_state(id: &str, state: &str) -> LeaseError {
     }
 }
 
-/// `touch <id>`: the ID, then the records under the lock (or no home), `not_found`,
+/// `touch <id>`: the ID, then the sign-in (or no home), the records under the lock, `not_found`,
 /// `invalid_state`, the record's `touched_at`, its checks, the write, and, once the lock is freed,
 /// the one connection to the lease's host.
 pub fn touch(cmd: &ParsedCommand, world: &World<'_>) -> Result<Value, LeaseError> {
     let id = lease_id(cmd)?;
     let paths = paths(world)?;
     let dir = state_dir(&paths, Sub::Touch)?;
+    sign_in::check(world, &paths, Sub::Touch, "The lease was not touched.")?;
     let held = lock(dir).map_err(store_error)?;
     // The clock is read once the lock is held, so a touch that waited on it decides expiry, and
     // records its time, as of when it reads the lease.

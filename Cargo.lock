@@ -106,6 +106,8 @@ dependencies = [
  "agentspace-driver-api",
  "agentspace-hosts",
  "agentspace-operator-api",
+ "agentspace-push",
+ "agentspace-run",
  "agentspace-state",
  "serde_json",
  "tempfile",

@@ -8,17 +8,21 @@ use std::path::{Path, PathBuf};
 use std::rc::Rc;
 
 use agentspace_driver_api::{
-    Context, Driver, Failure, LeaseRef, PlaceRequest, Placed, Reason, Renewal,
+    Context, Driver, Failure, LeaseRef, PlaceRequest, Placed, Reason, Renewal, SignIn,
 };
 use agentspace_state::{Record, Ssh, StateFile, format_time, serialize};
 use serde_json::Value;
 
 use crate::{Outcome, World, execute_in};
 
+/// The stand-in for the AWS CLI that every world here is given (#0502), shared as the next one is.
+#[path = "../../tests/common/aws_stand_in.rs"]
+mod aws_stand_in;
 /// The stand-in for ssh that every world here is given (D172 K7), shared with the integration tests.
 #[path = "../../tests/common/ssh_stand_in.rs"]
 mod ssh_stand_in;
 
+use aws_stand_in::{AWS_VAR, AwsTripwire};
 use ssh_stand_in::{SSH_VAR, SshStandIn, Tripwire};
 
 const NOW: i64 = 1_800_000_000;
@@ -41,6 +45,8 @@ struct Fake {
     on_check: Box<dyn Fn()>,
     /// Runs inside `place`, after the call is logged (the `--wait` tests: a place that takes time).
     on_place: Box<dyn Fn()>,
+    /// Answers `check_sign_in`, which is not logged unless this does it (#0502).
+    on_sign_in: Box<dyn Fn() -> SignIn>,
     rollback_fails: bool,
     check_fails: bool,
     check_panics: bool,
@@ -62,6 +68,7 @@ impl Fake {
             on_renew: Box::new(|| {}),
             on_check: Box::new(|| {}),
             on_place: Box::new(|| {}),
+            on_sign_in: Box::new(|| SignIn::Works),
             rollback_fails: false,
             check_fails: false,
             check_panics: false,
@@ -174,6 +181,13 @@ impl Driver for Fake {
         }
         Ok(())
     }
+    fn check_sign_in(
+        &self,
+        _home: Option<&Path>,
+        _var: &dyn Fn(&str) -> Option<OsString>,
+    ) -> SignIn {
+        (self.on_sign_in)()
+    }
     fn release(&self, _ctx: &Context, lease: &LeaseRef) -> Result<(), Failure> {
         self.log.borrow_mut().push(format!("release {}", lease.id));
         let left = self.release_failures.get();
@@ -193,10 +207,13 @@ impl Driver for Fake {
 /// A throwaway home, and the variables that point into it.
 ///
 /// `AGENTSPACE_SSH_CMD` names a [`Tripwire`] in it, which fails a test whose command starts an ssh
-/// the test did not name ([`Env::quiet_ssh`] and [`Env::name_ssh`] name one; D172 K7). It is the
-/// first field, so that it is checked before the folder it records in is removed.
+/// the test did not name ([`Env::quiet_ssh`] and [`Env::name_ssh`] name one; D172 K7), and
+/// `AGENTSPACE_AWS_CMD` names one for the AWS CLI, which no command here starts, since the fake driver
+/// answers its sign-in check itself (#0502). They are the first fields, so that they are checked
+/// before the folder they record in is removed.
 struct Env {
     tripwire: Tripwire,
+    aws_tripwire: AwsTripwire,
     dir: tempfile::TempDir,
     vars: HashMap<String, OsString>,
     /// The world's own executable: `agentspace`, relative, unless a test sets a full one.
@@ -212,8 +229,11 @@ impl Env {
         vars.insert("USERPROFILE".to_owned(), dir.path().as_os_str().to_owned());
         let tripwire = Tripwire::new(&dir.path().join("ssh-tripwire"));
         vars.insert(SSH_VAR.to_owned(), tripwire.value());
+        let aws_tripwire = AwsTripwire::new(&dir.path().join("aws-tripwire"));
+        vars.insert(AWS_VAR.to_owned(), aws_tripwire.value());
         Env {
             tripwire,
+            aws_tripwire,
             dir,
             vars,
             own_exe: PathBuf::from("agentspace"),
@@ -1227,5 +1247,7 @@ mod plan;
 mod reach;
 /// The lease CLI's `--resident` (E1.2-T03-S03, #0352).
 mod resident;
+/// The sign-in check (E1.12-T01-S01, #0502).
+mod sign_in;
 /// The lease CLI's `--wait` (E1.05-T01-S01, #0429).
 mod wait;

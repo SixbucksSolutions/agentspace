@@ -34,6 +34,7 @@ fn code_name(code: &ErrorCode) -> &'static str {
         ErrorCode::OutOfRange => "out_of_range",
         ErrorCode::NotFound => "not_found",
         ErrorCode::InvalidState => "invalid_state",
+        ErrorCode::SignInExpired => "sign_in_expired",
     }
 }
 
@@ -56,7 +57,8 @@ fn command_for(sub: Sub) -> ParsedCommand {
 /// Runs `f` with an empty world (E0.05-T03-S02): no variable is set, the working folder is a
 /// throwaway folder under the temp folder, the clock and the IDs are fixed, and there is no driver.
 /// It never reads the process's environment, so it never reads a real home; and with no
-/// `AGENTSPACE_SSH_CMD` and no `SystemRoot`, it can find no ssh to start (D172 K7).
+/// `AGENTSPACE_SSH_CMD` and no `SystemRoot`, it can find no ssh to start (D172 K7), and with no driver
+/// it makes no sign-in check (#0502).
 fn with_empty_world<T>(own_exe: &Path, f: impl FnOnce(&agentspace_cli::World) -> T) -> T {
     let cwd = scratch_dir();
     let var = |_: &str| None;
@@ -142,8 +144,8 @@ fn a_lease_error_carries_its_code_message_field_lease_id_and_state() {
 }
 
 #[test]
-fn error_codes_are_the_six_of_the_table() {
-    // An exhaustive match: a seventh code, or a missing one, stops this from compiling.
+fn error_codes_are_the_seven_of_the_table() {
+    // An exhaustive match: an eighth code, or a missing one, stops this from compiling.
     let all = [
         ErrorCode::Internal,
         ErrorCode::Usage,
@@ -151,6 +153,7 @@ fn error_codes_are_the_six_of_the_table() {
         ErrorCode::OutOfRange,
         ErrorCode::NotFound,
         ErrorCode::InvalidState,
+        ErrorCode::SignInExpired,
     ];
     let names: Vec<&str> = all.iter().map(code_name).collect();
     assert_eq!(
@@ -161,7 +164,8 @@ fn error_codes_are_the_six_of_the_table() {
             "invalid_value",
             "out_of_range",
             "not_found",
-            "invalid_state"
+            "invalid_state",
+            "sign_in_expired"
         ]
     );
 }

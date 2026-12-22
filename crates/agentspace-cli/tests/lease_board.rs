@@ -28,6 +28,7 @@ mod fake_driver;
 #[path = "common/lab.rs"]
 mod lab;
 
+use common::aws_stand_in::{AWS_VAR, AwsForRuns};
 use common::ssh_stand_in::{SSH_VAR, Tripwire};
 use common::{MSG_NO_PROJECT, Run, failure_problems};
 use fake_driver::Call;
@@ -1748,6 +1749,8 @@ fn the_largest_ticket_and_revision_are_read_and_recorded() {
 /// tripwire beside the home (D172 K7), checked before the folder goes.
 struct Bin {
     tripwire: Tripwire,
+    /// The AWS CLI of its runs, checked in the same way (#0502).
+    aws: AwsForRuns,
     _tmp: tempfile::TempDir,
     home: PathBuf,
 }
@@ -1764,6 +1767,7 @@ impl Bin {
         std::fs::create_dir_all(home.join("AppData").join("Roaming")).unwrap();
         Bin {
             tripwire: Tripwire::new(&tmp.path().join("ssh-tripwire")),
+            aws: AwsForRuns::new(&tmp.path().join("aws-stand-ins")),
             _tmp: tmp,
             home,
         }
@@ -1789,7 +1793,8 @@ impl Bin {
                 self.home.join("no-such-run.cmd"),
             )
             .env("AGENTSPACE_PROXY_COMMAND", "no-such-forwarder --stdio")
-            .env(SSH_VAR, self.tripwire.value());
+            .env(SSH_VAR, self.tripwire.value())
+            .env(AWS_VAR, self.aws.value_for(line));
         for var in [
             "AGENTSPACE_STATE_DIR",
             "AGENTSPACE_SSH_DIR",

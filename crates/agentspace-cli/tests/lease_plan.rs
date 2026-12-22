@@ -19,6 +19,7 @@ mod fake_driver;
 mod lab;
 
 use agentspace_driver_api::Placed;
+use common::aws_stand_in::{AWS_VAR, AwsForRuns};
 #[cfg(windows)]
 use common::not_unicode;
 use common::ssh_stand_in::{SSH_VAR, Tripwire};
@@ -2874,6 +2875,8 @@ fn v0s_schemas_refuse_what_v1_adds_and_v1s_accept_it() {
 struct Throwaway {
     /// The ssh of its runs, beside the home, checked before the folder goes (D172 K7).
     tripwire: Tripwire,
+    /// The AWS CLI of its runs, checked in the same way (#0502).
+    aws: AwsForRuns,
     _tmp: tempfile::TempDir,
     home: std::path::PathBuf,
 }
@@ -2890,6 +2893,7 @@ impl Throwaway {
         std::fs::create_dir_all(home.join("AppData").join("Roaming")).unwrap();
         Throwaway {
             tripwire: Tripwire::new(&tmp.path().join("ssh-tripwire")),
+            aws: AwsForRuns::new(&tmp.path().join("aws-stand-ins")),
             _tmp: tmp,
             home,
         }
@@ -2925,7 +2929,8 @@ impl Throwaway {
                 self.home.join("no-such-run.cmd"),
             )
             .env("AGENTSPACE_PROXY_COMMAND", "no-such-forwarder --stdio")
-            .env(SSH_VAR, self.tripwire.value());
+            .env(SSH_VAR, self.tripwire.value())
+            .env(AWS_VAR, self.aws.value_for(line));
         for var in [
             "AGENTSPACE_STATE_DIR",
             "AGENTSPACE_SSH_DIR",

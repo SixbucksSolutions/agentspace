@@ -41,7 +41,7 @@ States:
 
 Exit codes:
   0  Success; stdout holds one JSON document
-  1  Internal error
+  1  Internal error, or your AWS sign-in has expired or is missing
   2  Usage error, or a value that is malformed or out of range
   3  No lease has that ID
   4  The lease's state does not allow the subcommand

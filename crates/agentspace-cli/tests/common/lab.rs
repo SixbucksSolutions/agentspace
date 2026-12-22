@@ -6,7 +6,8 @@
 //! points `USERPROFILE`, `AGENTSPACE_STATE_DIR` and `AGENTSPACE_SSH_DIR` there, so a test never
 //! touches the real home and never changes its own process's environment. `AGENTSPACE_SSH_CMD`
 //! names a tripwire there, which fails a test whose command starts an ssh the test did not name
-//! ([`Lab::quiet_ssh`] and [`Lab::name_ssh`] name one; D172 K7).
+//! ([`Lab::quiet_ssh`] and [`Lab::name_ssh`] name one; D172 K7), and `AGENTSPACE_AWS_CMD` names one that
+//! no command here starts, since a fake driver answers its sign-in check itself (#0502).
 //!
 //! Every expectation is taken from docs/lease-api.md, docs/state.md and docs/driver.md, and from the
 //! schemas under `schemas/`, never from the program's code (D31).
@@ -16,6 +17,7 @@
 
 #![allow(dead_code)]
 
+use crate::common::aws_stand_in::{AWS_VAR, AwsTripwire};
 use crate::common::ssh_stand_in::{SSH_VAR, SshStandIn, Tripwire};
 use crate::common::{Run, failure_problems, is_compact, repo_root};
 use agentspace_cli::{World, execute_in};
@@ -264,6 +266,8 @@ pub struct Lab {
     drivers: Vec<Box<dyn Driver>>,
     /// The stand-in for ssh that no command here MAY start, named until a test names its own.
     pub tripwire: Tripwire,
+    /// The same for the AWS CLI.
+    pub aws_tripwire: AwsTripwire,
     /// The world's bound on reaching a host: long, unless a test sets a short one.
     pub reach_bound: std::time::Duration,
 }
@@ -300,6 +304,8 @@ impl Lab {
         );
         let tripwire = Tripwire::new(&root.join("ssh-tripwire"));
         vars.insert(SSH_VAR.to_string(), tripwire.value());
+        let aws_tripwire = AwsTripwire::new(&root.join("aws-tripwire"));
+        vars.insert(AWS_VAR.to_string(), aws_tripwire.value());
         Lab {
             exe: root.join("bin").join("agentspace.exe"),
             root,
@@ -316,6 +322,7 @@ impl Lab {
             next_id: AtomicU32::new(1),
             drivers: Vec::new(),
             tripwire,
+            aws_tripwire,
             reach_bound: std::time::Duration::from_secs(60),
         }
     }
@@ -561,11 +568,16 @@ impl Default for Lab {
 impl Drop for Lab {
     fn drop(&mut self) {
         let starts = self.tripwire.starts();
+        let aws_starts = self.aws_tripwire.starts();
         let _ = std::fs::remove_dir_all(&self.root);
         // Checked last, so that a test that fails here leaves no folder behind either.
         assert!(
             starts == 0 || std::thread::panicking(),
             "A command started ssh {starts} time(s), in a test that named no stand-in for it"
+        );
+        assert!(
+            aws_starts == 0 || std::thread::panicking(),
+            "A command started the AWS CLI {aws_starts} time(s), in a world of fake drivers"
         );
     }
 }

@@ -17,6 +17,9 @@
 //! - [`ssh_program_with`]: the same, over an injectable variable lookup.
 //! - [`ssh_found`] and [`ssh_found_with`]: the same ssh as a [`Program`], its path with the line a
 //!   failed start of it MUST give, for a caller that starts the ssh itself (`bootstrap`, #0227).
+//! - [`aws_found_with`]: the AWS CLI a [`Runner`]'s call starts, as a [`Program`], over an injectable
+//!   variable lookup, and [`is_sign_in_failure`], the sign-in test of its error text, for a caller
+//!   that starts the AWS CLI itself under a bound (the EC2 driver's sign-in check, #0502).
 //! - [`start_guarded`]: starts a caller's own prepared [`std::process::Command`] the way this crate
 //!   starts every program, under the same guard against a dialog. **`bootstrap`'s ssh MUST be
 //!   started through this** (the architect's ruling P7 for E0.10-T03-S03). The other starts that a
@@ -168,19 +171,7 @@ impl Runner {
     }
 
     fn aws_program(&self) -> Result<Program, AwsError> {
-        match seam(&*self.lookup, AWS_VAR) {
-            Some(value) => Program::from_seam(AWS_VAR, &value).map_err(AwsError::CannotRun),
-            None if Path::new(AWS_FIXED_PATH).is_file() => {
-                Ok(Program::default(PathBuf::from(AWS_FIXED_PATH)))
-            }
-            None => find_on_path(&*self.lookup)
-                .map(Program::default)
-                .ok_or_else(|| {
-                    AwsError::CannotRun(format!(
-                        "agentspace: The AWS CLI is not installed: {AWS_FIXED_PATH} is missing and no aws is on PATH."
-                    ))
-                }),
-        }
+        aws_found_with(&*self.lookup)
     }
 
     fn run_remote(&self, program: &Program, args: &[&OsStr]) -> Result<i32, Failure> {
@@ -256,6 +247,28 @@ pub fn ssh_found_with(
     lookup: &dyn Fn(&str) -> Option<OsString>,
 ) -> Result<Program, Failure> {
     program_or_default(ctx, lookup, SSH_VAR, "ssh.exe")
+}
+
+/// The AWS CLI every call starts, found over an injectable variable lookup: the program
+/// `AGENTSPACE_AWS_CMD` names, or the AWS CLI v2 at its fixed path, else `aws` on `PATH`
+/// (operator.md, Programs it starts; The test seam). The EC2 driver's sign-in check finds its
+/// program through it (docs/driver.md, check_sign_in; #0502).
+///
+/// A value that names nothing runnable fails, and MUST NOT fall back to the default.
+pub fn aws_found_with(lookup: &dyn Fn(&str) -> Option<OsString>) -> Result<Program, AwsError> {
+    match seam(lookup, AWS_VAR) {
+        Some(value) => Program::from_seam(AWS_VAR, &value).map_err(AwsError::CannotRun),
+        None if Path::new(AWS_FIXED_PATH).is_file() => {
+            Ok(Program::default(PathBuf::from(AWS_FIXED_PATH)))
+        }
+        None => find_on_path(lookup)
+            .map(Program::default)
+            .ok_or_else(|| {
+                AwsError::CannotRun(format!(
+                    "agentspace: The AWS CLI is not installed: {AWS_FIXED_PATH} is missing and no aws is on PATH."
+                ))
+            }),
+    }
 }
 
 /// The seam variable's value, or `None` when it is unset, empty or only whitespace.
@@ -616,8 +629,10 @@ fn aws_args(call: &Call) -> Vec<OsString> {
     args
 }
 
-/// The sign-in test (#0034).
-fn is_sign_in_failure(error_text: &str) -> bool {
+/// The sign-in test (#0034): whether an AWS CLI's error text says that the sign-in has expired or is
+/// missing. It is the operator's, and `expired` alone passes it, whatever expired: a caller that
+/// MUST be sure, as the EC2 driver's sign-in check is, sets the other texts aside itself.
+pub fn is_sign_in_failure(error_text: &str) -> bool {
     let text = error_text.to_lowercase();
     ["expired", "aws login", "unable to locate credentials"]
         .iter()
