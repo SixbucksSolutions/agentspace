@@ -14,7 +14,10 @@ const SSH_SP: &str = r"C:\Program Files\OpenSSH\ssh.exe";
 const STUB: &str = r"C:\Temp\stub.cmd";
 const STUB_SP: &str = r"C:\Temp dir\my stub.cmd";
 const CMD: &str = r"C:\Windows\System32\cmd.exe";
-const ARGS: &str = "-N -o ExitOnForwardFailure=yes";
+/// The arguments of a holder a pass starts, written out, never taken from the crate.
+const ARGS: &str = "-N -o ExitOnForwardFailure=yes -o ConnectTimeout=120";
+/// The arguments of a holder started before D189, which MAY still run.
+const EARLIER: &str = "-N -o ExitOnForwardFailure=yes";
 
 fn holds(line: &str, ssh: &str, alias: &str) -> bool {
     matcher().is_holder(line, Path::new(ssh), alias)
@@ -43,7 +46,7 @@ fn no(line: &str, ssh: &str) {
 fn an_exe_holder_command_is_quoted_program_and_the_fixed_arguments() {
     assert_eq!(
         command(SSH, ALIAS),
-        format!(r#""{SSH}" -N -o ExitOnForwardFailure=yes {ALIAS}"#)
+        format!(r#""{SSH}" -N -o ExitOnForwardFailure=yes -o ConnectTimeout=120 {ALIAS}"#)
     );
 }
 
@@ -51,7 +54,7 @@ fn an_exe_holder_command_is_quoted_program_and_the_fixed_arguments() {
 fn an_exe_with_spaces_in_its_path_is_quoted_whole() {
     assert_eq!(
         command(SSH_SP, ALIAS),
-        format!(r#""{SSH_SP}" -N -o ExitOnForwardFailure=yes {ALIAS}"#)
+        format!(r#""{SSH_SP}" -N -o ExitOnForwardFailure=yes -o ConnectTimeout=120 {ALIAS}"#)
     );
 }
 
@@ -59,7 +62,9 @@ fn an_exe_with_spaces_in_its_path_is_quoted_whole() {
 fn a_cmd_holder_command_runs_through_system32_cmd_with_d_and_c() {
     assert_eq!(
         command(STUB, ALIAS),
-        format!(r#""{CMD}" /d /c ""{STUB}" -N -o ExitOnForwardFailure=yes {ALIAS}""#)
+        format!(
+            r#""{CMD}" /d /c ""{STUB}" -N -o ExitOnForwardFailure=yes -o ConnectTimeout=120 {ALIAS}""#
+        )
     );
 }
 
@@ -67,7 +72,9 @@ fn a_cmd_holder_command_runs_through_system32_cmd_with_d_and_c() {
 fn a_cmd_path_with_spaces_is_quoted_inside_the_outer_quotes() {
     assert_eq!(
         command(STUB_SP, ALIAS),
-        format!(r#""{CMD}" /d /c ""{STUB_SP}" -N -o ExitOnForwardFailure=yes {ALIAS}""#)
+        format!(
+            r#""{CMD}" /d /c ""{STUB_SP}" -N -o ExitOnForwardFailure=yes -o ConnectTimeout=120 {ALIAS}""#
+        )
     );
 }
 
@@ -80,7 +87,9 @@ fn a_bat_and_an_upper_case_extension_are_batch_files_too() {
     ] {
         assert_eq!(
             command(stub, ALIAS),
-            format!(r#""{CMD}" /d /c ""{stub}" -N -o ExitOnForwardFailure=yes {ALIAS}""#),
+            format!(
+                r#""{CMD}" /d /c ""{stub}" -N -o ExitOnForwardFailure=yes -o ConnectTimeout=120 {ALIAS}""#
+            ),
             "{stub}"
         );
     }
@@ -119,7 +128,9 @@ fn an_exe_quoted_matches() {
 #[test]
 fn an_exe_unquoted_in_another_case_with_extra_blanks_and_a_tab_matches() {
     yes(
-        &format!("c:\\tools\\openssh\\SSH.EXE  -N\t-o   ExitOnForwardFailure=yes  {ALIAS} "),
+        &format!(
+            "c:\\tools\\openssh\\SSH.EXE  -N\t-o   ExitOnForwardFailure=yes  -o\tConnectTimeout=120   {ALIAS} "
+        ),
         SSH,
     );
 }
@@ -170,6 +181,81 @@ fn a_batch_run_directly_matches() {
     yes(&format!(r#""{STUB}" {ARGS} {ALIAS}"#), STUB);
 }
 
+// ---- The connect timeout (rule 3, D189) ----
+
+/// Each command line these options give, for an exe, and for a `.cmd` under cmd and run directly.
+fn lines_with(options: &str) -> [(String, &'static str); 3] {
+    [
+        (format!(r#""{SSH}" {options} {ALIAS}"#), SSH),
+        (
+            format!(r#""{CMD}" /d /c ""{STUB}" {options} {ALIAS}""#),
+            STUB,
+        ),
+        (format!(r#""{STUB}" {options} {ALIAS}"#), STUB),
+    ]
+}
+
+#[test]
+fn a_holder_with_the_connect_timeout_matches() {
+    for (line, ssh) in lines_with(ARGS) {
+        yes(&line, ssh);
+    }
+}
+
+#[test]
+fn a_holder_started_without_the_connect_timeout_matches() {
+    for (line, ssh) in lines_with(EARLIER) {
+        yes(&line, ssh);
+        assert!(!holds(&line, ssh, "agentspace-demo-ffffffff"));
+    }
+}
+
+#[test]
+fn the_command_given_always_has_the_connect_timeout() {
+    for ssh in [SSH, SSH_SP, STUB, STUB_SP] {
+        let line = command(ssh, ALIAS);
+        assert_eq!(line.matches(ARGS).count(), 1, "{line}");
+        assert!(!line.contains(&format!("{EARLIER} {ALIAS}")), "{line}");
+    }
+}
+
+#[test]
+fn another_value_of_the_connect_timeout_does_not_match() {
+    for value in ["60", "1200", "12", "0120", "120s", "+120", "0", "none", ""] {
+        for (line, ssh) in lines_with(&format!("{EARLIER} -o ConnectTimeout={value}")) {
+            no(&line, ssh);
+        }
+    }
+}
+
+#[test]
+fn the_connect_timeout_is_compared_exactly_and_in_its_place() {
+    for options in [
+        // The two options swapped, and the timeout before `-N`.
+        "-N -o ConnectTimeout=120 -o ExitOnForwardFailure=yes",
+        "-o ConnectTimeout=120 -N -o ExitOnForwardFailure=yes",
+        // Either option twice.
+        "-N -o ExitOnForwardFailure=yes -o ConnectTimeout=120 -o ConnectTimeout=120",
+        "-N -o ExitOnForwardFailure=yes -o ExitOnForwardFailure=yes",
+        // Joined to its `-o`, in another case, with a blank for its `=`, or with no `-o`.
+        "-N -o ExitOnForwardFailure=yes -oConnectTimeout=120",
+        "-N -o ExitOnForwardFailure=yes -o connecttimeout=120",
+        "-N -o ExitOnForwardFailure=yes -o ConnectTimeout 120",
+        "-N -o ExitOnForwardFailure=yes -o \"ConnectTimeout 120\"",
+        "-N -o ExitOnForwardFailure=yes ConnectTimeout=120",
+        "-N -o ExitOnForwardFailure=yes -O ConnectTimeout=120",
+        // An `-o` with its value missing.
+        "-N -o ExitOnForwardFailure=yes -o",
+        // The timeout alone, and another option in its place.
+        "-N -o ConnectTimeout=120",
+        "-N -o ExitOnForwardFailure=yes -o ServerAliveInterval=120",
+    ] {
+        for (line, ssh) in lines_with(options) {
+            no(&line, ssh);
+        }
+    }
+}
+
 // ---- The table's cases that do not match ----
 
 #[test]
@@ -215,7 +301,7 @@ fn an_extra_argument_after_the_alias_or_before_dash_n_does_not_match() {
 #[test]
 fn a_lower_case_n_or_an_o_without_its_value_does_not_match() {
     no(
-        &format!(r#""{SSH}" -n -o ExitOnForwardFailure=yes {ALIAS}"#),
+        &format!(r#""{SSH}" -n -o ExitOnForwardFailure=yes -o ConnectTimeout=120 {ALIAS}"#),
         SSH,
     );
     no(&format!(r#""{SSH}" -N -o {ALIAS}"#), SSH);
@@ -225,15 +311,15 @@ fn a_lower_case_n_or_an_o_without_its_value_does_not_match() {
 #[test]
 fn the_option_value_is_compared_exactly_with_its_case() {
     no(
-        &format!(r#""{SSH}" -N -o exitonforwardfailure=yes {ALIAS}"#),
+        &format!(r#""{SSH}" -N -o exitonforwardfailure=yes -o ConnectTimeout=120 {ALIAS}"#),
         SSH,
     );
     no(
-        &format!(r#""{SSH}" -N -o ExitOnForwardFailure=no {ALIAS}"#),
+        &format!(r#""{SSH}" -N -o ExitOnForwardFailure=no -o ConnectTimeout=120 {ALIAS}"#),
         SSH,
     );
     no(
-        &format!(r#""{SSH}" -N -O ExitOnForwardFailure=yes {ALIAS}"#),
+        &format!(r#""{SSH}" -N -O ExitOnForwardFailure=yes -o ConnectTimeout=120 {ALIAS}"#),
         SSH,
     );
 }

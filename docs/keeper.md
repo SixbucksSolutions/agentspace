@@ -144,7 +144,7 @@ in [decisions.md](decisions.md), cited as `D<n>`.
 
 | Word | Means |
 |---|---|
-| Holder | The ssh client process the keeper starts to hold the board's forwards on one host: `<ssh> -N -o ExitOnForwardFailure=yes <alias>` ([The holder command](#the-holder-command)). |
+| Holder | The ssh client process the keeper starts to hold the board's forwards on one host: `<ssh> -N -o ExitOnForwardFailure=yes -o ConnectTimeout=120 <alias>` ([The holder command](#the-holder-command)). |
 | Host | A machine leases connect to, keyed by its project and its platform (D91): one record of the host registry ([Hosts](#hosts)). |
 | A host's key | The host's project and its platform, the normalized `os/arch` ([A host's key and name](#a-hosts-key-and-name)). |
 | A host's name | The name every per-host name but the stack's is built from, the keeper's files and lines among them: its project for a `linux/arm64` host, else its project, a `.`, and its platform with the `/` written `-`, such as `foo.windows-amd64` ([A host's key and name](#a-hosts-key-and-name)). |
@@ -471,6 +471,10 @@ nobody tracking it, and neither can stop it when a lease expires.
   at its longest, for as long as the other connection holds them. When that connection closes, the
   board is down until the keeper's next start succeeds: up to one backoff, plus the host's release
   of that session if it did not close cleanly.
+- **A holder whose connection never comes up ends itself after about 120 seconds**
+  (`ConnectTimeout`; [The holder command](#the-holder-command)), and the keeper starts another
+  after the release grace ([Fast failures and backoff](#fast-failures-and-backoff)). The board is
+  down on that host until a holder connects.
 
 ## Command line
 
@@ -991,17 +995,29 @@ holds the ports.
 
 ### The holder command
 
-**The holder is `<SshExe> -N -o ExitOnForwardFailure=yes <alias>`.**
+**The holder is `<SshExe> -N -o ExitOnForwardFailure=yes -o ConnectTimeout=120 <alias>`** (D189,
+H1). Every holder a pass starts MUST run that command.
 - **For an exe, the command line the keeper gives Windows is**
-  `"<SshExe>" -N -o ExitOnForwardFailure=yes <alias>`, and the program run is `<SshExe>`.
+  `"<SshExe>" -N -o ExitOnForwardFailure=yes -o ConnectTimeout=120 <alias>`, and the program run is
+  `<SshExe>`.
 - **For a `.cmd` or `.bat`**, which Windows runs only through cmd, the program run is
   `<System32>\cmd.exe` and the command line is
-  `"<System32>\cmd.exe" /d /c ""<SshExe>" -N -o ExitOnForwardFailure=yes <alias>"`. `/d` skips
-  cmd's AutoRun. `<System32>` is the Windows system folder, as Windows reports it.
+  `"<System32>\cmd.exe" /d /c ""<SshExe>" -N -o ExitOnForwardFailure=yes -o ConnectTimeout=120 <alias>"`.
+  `/d` skips cmd's AutoRun. `<System32>` is the Windows system folder, as Windows reports it.
 - **The record names the holder process itself**: `ssh.exe` for an exe, or the `cmd.exe` that runs
   the batch. It never names a launcher or a wrapper (D30).
 - **`-N`** opens no shell, and **`ExitOnForwardFailure=yes`** makes the holder exit rather than run
   without the forwards, when another connection already holds them (D12).
+- **`ConnectTimeout=120` ends a holder whose connection never comes up** (D189, H1). An ssh whose
+  far end never sends its first line waits forever, since `ServerAliveInterval` and
+  `ServerAliveCountMax` count only after that line. `ConnectTimeout` bounds that stage, and the
+  alias's keepalives bound the later ones. 120 seconds leaves time for a slow Session Manager
+  session, or for a host the ProxyCommand has to start.
+- **The alias files do not carry `ConnectTimeout`, and MUST NOT** (D189, H4). They serve a person's
+  and the desktop app's connections too, and one of those MAY rightly wait longer than 120 seconds
+  while the ProxyCommand starts its host.
+- **The earlier form is the same command without `-o ConnectTimeout=120`.** No pass starts it. A
+  holder that runs it, started by a keeper built before D189, is a holder all the same (rule 3).
 
 **A command line is recognized as the holder command structurally, never byte for byte (D30).**
 The trust check and the stop's re-check MUST use this one rule:
@@ -1022,8 +1038,16 @@ The trust check and the stop's re-check MUST use this one rule:
 2. **The program matches `-SshExe` when both are fully qualified paths that name the same file as
    Windows compares them**: each normalized as a full path (separators, `.` and `..` resolved),
    then compared without regard to case. A path that is not fully qualified matches nothing.
-3. **The tokens after the program MUST be exactly `-N`, `-o`, `ExitOnForwardFailure=yes` and the
-   alias**, in that order and no more, each compared exactly, case included.
+3. **The tokens after the program MUST be exactly those of the started form or of the earlier
+   form**, in that order and no more, each compared exactly, case included (D189, H2):
+   - **The started form:** `-N`, `-o`, `ExitOnForwardFailure=yes`, `-o`, `ConnectTimeout=120` and
+     the alias.
+   - **The earlier form:** the same without `-o` and `ConnectTimeout=120`.
+
+   **A holder under the earlier form is trusted, kept, adopted and stopped like any other, and MUST
+   NOT be restarted for its form.** A keeper that refused it would leave such a holder running,
+   untracked, with the forwards, and every holder it started after that would fail on
+   `ExitOnForwardFailure`.
 4. **For a `.cmd` or `.bat` `-SshExe` only**, the line MAY instead have `<System32>\cmd.exe` as its
    program (by rule 2), then optionally `/d`, then `/c`, each switch compared without regard to
    case on its raw text. The text after `/c`, less its leading blanks, is then read as cmd reads
@@ -1034,8 +1058,9 @@ The trust check and the stop's re-check MUST use this one rule:
 
 **The matcher MUST check itself at the start of every pass**, against cases that include at least
 the following, and a pass whose matcher gives any wrong answer MUST trust nothing and fail
-(step 2). `<ssh>` is an exe path, `<stub>` a `.cmd` path, `<cmd>` is `<System32>\cmd.exe`, and
-`<args>` is `-N -o ExitOnForwardFailure=yes`.
+(step 2). `<ssh>` is an exe path, `<stub>` a `.cmd` path, `<cmd>` is `<System32>\cmd.exe`,
+`<args>` is `-N -o ExitOnForwardFailure=yes -o ConnectTimeout=120`, the started form's, and
+`<earlier>` is `-N -o ExitOnForwardFailure=yes`, the earlier form's.
 
 | Case | Matches |
 |---|---|
@@ -1058,6 +1083,11 @@ the following, and a pass whose matcher gives any wrong answer MUST trust nothin
 | A `.cmd` under `<cmd> /k`, or `<cmd> /s /c` | No |
 | A `.cmd` under cmd with another alias, an extra argument inside the quotes, or `& calc` after them | No |
 | `"<stub>" <args> <alias>`, a batch run directly | Yes |
+| `"<ssh>" <earlier> <alias>`, the earlier form for an exe | Yes |
+| `<cmd> /d /c ""<stub>" <earlier> <alias>"`, the earlier form for a `.cmd` under cmd | Yes |
+| `"<ssh>" <earlier> -o ConnectTimeout=60 <alias>`, another value of `ConnectTimeout` | No |
+| `"<ssh>" -N -o ConnectTimeout=120 -o ExitOnForwardFailure=yes <alias>`, the two options swapped | No |
+| `"<ssh>" <args> -o ConnectTimeout=120 <alias>`, `ConnectTimeout` given twice | No |
 | An empty line | No |
 | A relative `-SshExe`, such as `ssh.exe` | No |
 
@@ -1073,6 +1103,13 @@ was "compared exactly" until 2026-11-19, when the architect ruled for E0.06-T01-
 keeps a record's `lease_id` as stored, which state.md's MAY lets be in any case.) The pass logs `kept lease=<id>
 alias=<alias> pid=<pid> host=<host name>` and changes nothing. A keeper that did not start that
 holder adopts it ([Watching](#watching)).
+
+**What `kept` says is that the holder's process is alive, not that the board answers** (D189, H3).
+A holder started with `-o ConnectTimeout=120` and older than two minutes has had the far end's
+first line. The alias's keepalives then end it within about two minutes when its connection dies,
+and `ExitOnForwardFailure` ends it when a forward is refused
+([The holder command](#the-holder-command)). **A holder under the earlier form has no such bound:**
+one whose far end never sends its first line stays alive, and is kept.
 
 ### Stopping a holder
 
@@ -1110,6 +1147,10 @@ a host's record out of `ready` is seen the same way, at the first pass that read
   them with the holder, as far as it can open and check them. When a holder
   ends by itself, whether its ProxyCommand ends too is ssh's and the ProxyCommand's, and the keeper
   never looks for it ([Q20](#open-questions)).
+  - **A holder that ends at its connect limit can leave its AWS CLI and session plugin running on
+    the laptop, one pair a round, until #0505 is built** (D189, H5). ssh for Windows ends its
+    ProxyCommand alone, and a session plugin still stuck before its handshake runs on, with the AWS
+    CLI that started it.
 - **Every handle is held until the stop ends**, so no PID in the tree is reused while it is being
   stopped.
 - **A stop MUST NOT terminate the keeper's own process**, as the holder or anywhere in its tree
@@ -1943,6 +1984,11 @@ with its own count alone: a host whose starts keep failing never lengthens anoth
 - **With the defaults, a start that keeps failing on a host waits** 30, 60, 120, 240, then 300
   seconds for every failure after, each logged `backoff seconds=<n>`, and each hold-off comes after
   the pass that failed. With one host, each is the keeper's whole wait, as in v0.06.
+- **A holder that never connects is no fast failure** (D189, H1). It ends itself after about 120
+  seconds, so it has been seen alive past 60 seconds, is proven, and resets the count. With the
+  defaults, each round on its host is about 4 minutes: 120 seconds, up to one interval until it is
+  found gone, and the 95-second grace, with no growing backoff. Each such round can leave processes
+  running on the laptop ([Stopping a holder](#stopping-a-holder)).
 
 ### Release grace
 
@@ -1966,7 +2012,9 @@ on each host's own loopback, so a session left on one host holds nothing on anot
 changed it). From v0.08, `agentspace lease release` ends every ssh client on the laptop whose
 destination is the lease's alias, each with its tree, before it deletes the alias
 ([driver.md](driver.md), [lease-api.md](lease-api.md)). The keeper's holder, `ssh.exe -N -o
-ExitOnForwardFailure=yes <alias>`, is one of them, so the release ends it, and the keeper does not.
+ExitOnForwardFailure=yes -o ConnectTimeout=120 <alias>`, or one under the
+[earlier form](#the-holder-command), is one of them, so the release ends it, and the keeper does
+not.
 - **A keeper that tracks it finds it gone at its next look**, and sets the host's hold-off from
   that look exactly as for any holder that ended by itself: the release grace, or the longer
   backoff when the holder was never proven, at least `-IntervalSeconds`, logged `grace seconds=<n>`
@@ -2099,6 +2147,7 @@ pass also logs a line for every other host it acts on.
 | The holder ends between a look and its pass, or its record is removed | `lost` for it, then `grace seconds=95`; then `started` if a lease is ready |
 | A holder that exits at once (the ports still held) | `failed ... reason=The holder could not be started: The holder exited at once; ...`, then `backoff seconds=30` |
 | Another connection holds the forwards | `failed ... reason=The holder could not be started: The holder exited at once; ...` after each start, with `backoff` waits growing to `backoff seconds=300` |
+| A holder never connects: its far end sends no first line | `started`, then `kept` every 30 seconds or so; it ends itself about 120 seconds after its start, and within about 30 seconds `grace seconds=95`, or `lost` and then `grace seconds=95` when it ended between a look and its pass; then `started`, and the same round about every 4 minutes, with no `backoff` line |
 | A second keeper starts | One `another keeper is running pid=<pid>` line, from the second keeper, which exits |
 | The keeper is killed | No line. The task starts a new keeper within about a minute, and its first pass logs `kept` for a holder that still runs, or `started` or `idle` |
 | A keeper starts, from v0.08 | `guard started pid=<pid>` before its first pass's lines, then one about every 300 seconds, with no `host=` ([Starting the guard](#starting-the-guard)) |
@@ -3497,7 +3546,7 @@ those blocks building a drop-in of contract v0.
 | **Q17** | **Closed (E0.04-T05-S04, 2026-11-18; D35; B-40, A-25).** The launcher's deadline is a UTC time. Every other duration is measured on one clock that local time never moves, the UTC clock or a monotonic one, which SHOULD count the time the laptop sleeps. A wait that spans a sleep MAY end at once on waking or run on, a step of the UTC clock MAY end one measured on it early or late, and a check MUST NOT depend on either ([Times](#times)). | Closed |
 | **Q18** | **Later, not blocking:** **What does logoff do to the keeper and to a holder created outside the keeper's job?** Both run as the user in the user's session, so logoff would end them; the host's session then waits out sshd's bound. Unobserved. | Nothing on this page depends on it: the next logon's trigger starts a keeper, which finds the record untrusted if the holder is gone and starts one ([The installed task](#the-installed-task)). Later: a run on the laptop |
 | **Q19** | **Closed for v0.07 by E0.07-T01-S04 (#0144; D44, D46).** ~~Where does a keeper get the release grace for a host other than today's box?~~ Every host is made from the one template and gets `box/system`, and with it the box's sshd keepalive settings, from `sync` (D44, D46), so the box's grace is every host's, and `-ReleaseGraceSeconds` sets one grace for all ([Release grace](#release-grace)). A host of another platform (D4) or with other keepalive settings would need a grace of its own, which the lease or its driver would have to give; nothing in v0.07 makes one. | Closed for v0.07. Later, with a host of other settings: the architect |
-| **Q20** | **Later, not blocking:** **Does a holder's ProxyCommand end when the holder ends by itself?** A stop ends the holder's tree; a holder that dies or is killed by something else leaves its children untraceable by parent, and the keeper never looks for them. | This page states the rule to build, that the keeper never looks for them ([Stopping a holder](#stopping-a-holder)), and what the ProxyCommand does is [operator.md](operator.md#the-proxycommand)'s. Later: a run on the laptop |
+| **Q20** | **Later, not blocking:** **Does a holder's ProxyCommand end when the holder ends by itself?** A stop ends the holder's tree; a holder that dies or is killed by something else leaves its children untraceable by parent, and the keeper never looks for them. **Shown:** on Linux, and with OpenSSH for Windows 9.5p2, ssh ends its direct child when it ends itself, and a child of that one that never reads its input keeps running (D189, H5; #0505 carries what a holder that ends at its connect limit leaves). | This page states the rule to build, that the keeper never looks for them ([Stopping a holder](#stopping-a-holder)), and what the ProxyCommand does is [operator.md](operator.md#the-proxycommand)'s. Later: a run on the laptop |
 | **Q21** | **Later, not blocking:** **Should `-Uninstall` wait for the launcher to exit before it deletes the exe?** It can fail on a launcher still exiting ([The installer](#the-installer)). Unobserved. | The installer's `-Uninstall` is stated as it is, and running it again removes the exe. Whether a compiled keeper keeps a launcher at all goes with the installer ([Q8](#open-questions)); where it keeps none, this concerns only a launcher that a prototype install left behind. Later: the architect; a run on the laptop |
 | **Q22** | **OBE, overcome by D48's ready-host ruling (architect, 2026-11-20, for v0.07-T01).** ~~Should the box leave out a ready lease of another project whose host is not `ready`?~~ The case needed a host whose record leaves `ready` while one of its leases is ready, and D48 now says a provisioning run never takes a `ready` host out of `ready`, and nothing in agentspace moves a record out of `ready` or removes one ([state.md, Its states](state.md#its-states)). A lease is made `ready` only on a host that is `ready`, so only a person's edit or removal of `hosts.json` can put such a lease on the box, and the keeper's stop of that host's holder is a safeguard for that edit ([The order of a pass](#the-order-of-a-pass)). [Which host a lease is on](#which-host-a-lease-is-on) follows D55's last row exactly, as the ProxyCommand does. | OBE: D48 |
 | **Q23** | **Later, not blocking:** **Should a keeper pass sooner, while every host it knows is in a hold-off, so that a lease newly ready on another host gets its first holder at once?** [The keeper's wait](#the-keepers-wait) waits until the first hold-off ends, at most the grace or `-BackoffMaxSeconds`, as v0.06's keeper did for any lease while the box waited out a grace or a backoff (architect, 2026-11-20, for v0.07-T01). | Passing at `-IntervalSeconds` through a hold-off would add passes, and lines, that v0.06's keeper never made with one host, which the card's done-when keeps as it was. The delay is bounded, and comes only while every host of the keeper's last pass is in a hold-off. **A candidate that keeps that parity, from the review:** during a wait in which every one of the keeper's hosts is in a hold-off, the keeper re-reads `leases.json` and `hosts.json` every `-IntervalSeconds`, without a lock and logging nothing, and ends the wait early only for a ready lease on a host that was not in its last pass. Later: the architect |

@@ -774,7 +774,7 @@ impl World {
 /// The holder command the fake matcher reads as a holder's own.
 pub fn command_for(ssh_exe: &Path, alias: &str) -> String {
     format!(
-        "\"{}\" -N -o ExitOnForwardFailure=yes {}",
+        "\"{}\" -N -o ExitOnForwardFailure=yes -o ConnectTimeout=120 {}",
         ssh_exe.display(),
         alias
     )

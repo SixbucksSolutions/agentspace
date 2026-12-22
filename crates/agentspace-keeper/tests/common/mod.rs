@@ -306,7 +306,7 @@ impl FakeMatcher {
     /// The command this fake reads as the holder's: its own `holder_command`.
     pub fn command_for(ssh_exe: &Path, alias: &str) -> String {
         format!(
-            "\"{}\" -N -o ExitOnForwardFailure=yes {}",
+            "\"{}\" -N -o ExitOnForwardFailure=yes -o ConnectTimeout=120 {}",
             ssh_exe.display(),
             alias
         )

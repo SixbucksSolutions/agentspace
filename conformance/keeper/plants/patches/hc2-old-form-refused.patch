@@ -1,0 +1,13 @@
+diff --git a/crates/agentspace-keeper-files/src/matcher.rs b/crates/agentspace-keeper-files/src/matcher.rs
+index a2814b3..478cc88 100644
+--- a/crates/agentspace-keeper-files/src/matcher.rs
++++ b/crates/agentspace-keeper-files/src/matcher.rs
+@@ -233,7 +233,7 @@ fn matches_directly(line: &str, ssh: &str, alias: &str) -> bool {
+     let args: Vec<&str> = args.iter().map(|t| t.text.as_str()).collect();
+     same_file(&program.text, ssh)
+         && last.text == alias
+-        && (args == STARTED_ARGS || args == EARLIER_ARGS)
++        && args == STARTED_ARGS
+ }
+ 
+ /// The text after `/c`, read as cmd reads it (rule 4): when it starts with a `"`, that quote and

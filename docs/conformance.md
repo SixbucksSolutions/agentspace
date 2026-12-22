@@ -2184,10 +2184,10 @@ code ([below](#the-three-installer-cases-prototype-code)), until E0.06-T06-S01 r
   that is not a file fails.
 - **Options:** `-Case <wildcard>` runs only the cases whose name matches. `-SelfCheck` runs each
   case again with a broken fixture, and a case that still passes is reported `CANNOT-FAIL`.
-- **Cases:** 42, each named by the section of [docs/keeper.md](keeper.md) or
+- **Cases:** 45, each named by the section of [docs/keeper.md](keeper.md) or
   [docs/state.md](state.md) that it enforces, which starts every result line
   (`PASS keeper.md#locks: Lock busy: The pass exits 0`):
-  21 one-pass cases, 20 `-Watch` cases, and the new case that validates the files a run writes
+  23 one-pass cases, 21 `-Watch` cases, and the case that validates the files a run writes
   against `schemas/state/` ([docs/state.md](state.md#open-questions), Q13).
 - **Output:** One `PASS`, `FAIL` or `SKIPPED` line per check, a summary line, and exit 0 when every
   check passed, 1 when any failed, and 2 when none failed but any was skipped. A `FAIL` line says
@@ -2295,8 +2295,8 @@ in about 7 minutes 22 seconds each; after it, only the Idle case was run again.
 
 | Cases | Count | Class | Notes |
 |---|---|---|---|
-| Idle; Start; Keep; Stop on release; Stop on expiry; Stop at the expiry second; Stop when the lease is gone; Stop leaves a foreign process alone; Dead PID; Reused PID (ready, released); Command line differs; Foreign process (released, ready); Last expiry; Unreadable lease state (with and without a holder); A holder that cannot be opened is kept; Lock busy; Bad `-Now`; Rotation of `board-holder-ssh.log` | 21 | Conformance | They read and write `leases.json`, `board-holder.json`, `board-holder.log`, `board-holder-ssh.log` and `board-holder.lock`, each documented in `keeper.md` or `state.md`. Two of them (Reused PID released, Command line differs) gained a check that the untrusted record is removed and one idle line is logged, because they passed against a keeper that does nothing |
-| Watch: the backoff doubles and is capped; it resets after a long-lived holder; a holder that dies unproven backs off; a log that cannot be written does not end the loop; `-MaxPasses` ends the loop; passes are spaced; a locked pass is skipped; the log holds no secret; the next holder waits the release grace; a first holder is not delayed; a backoff longer than the grace is still waited; the holder after one the keeper stopped waits the grace; the grace is 95 seconds by default; `-ReleaseGraceSeconds <bad>` is a usage error (4 values); a second keeper exits at once; a new keeper starts once the first is killed and adopts its holder; a one-pass run is unaffected by a running keeper | 20 | Conformance | They depend on the flags above and on the `grace seconds=` and `another keeper is running pid=<n>` log lines. The kill case kills the process the suite started, by PID, and spares the holder |
+| Idle; Start; Keep; Stop on release; Stop on expiry; Stop at the expiry second; Stop when the lease is gone; Stop leaves a foreign process alone; Dead PID; Reused PID (ready, released); Command line differs; Foreign process (released, ready); Last expiry; Unreadable lease state (with and without a holder); A holder that cannot be opened is kept; Lock busy; Bad `-Now`; Rotation of `board-holder-ssh.log`; a holder under the earlier command is kept, and is stopped on release | 23 | Conformance | They read and write `leases.json`, `board-holder.json`, `board-holder.log`, `board-holder-ssh.log` and `board-holder.lock`, each documented in `keeper.md` or `state.md`. Two of them (Reused PID released, Command line differs) gained a check that the untrusted record is removed and one idle line is logged, because they passed against a keeper that does nothing |
+| Watch: the backoff doubles and is capped; it resets after a long-lived holder; a holder that dies unproven backs off; a log that cannot be written does not end the loop; `-MaxPasses` ends the loop; passes are spaced; a locked pass is skipped; the log holds no secret; the next holder waits the release grace; a first holder is not delayed; a backoff longer than the grace is still waited; the holder after one the keeper stopped waits the grace; the grace is 95 seconds by default; `-ReleaseGraceSeconds <bad>` is a usage error (4 values); a second keeper exits at once; a new keeper starts once the first is killed and adopts its holder; a one-pass run is unaffected by a running keeper; a keeper adopts a holder under the earlier command | 21 | Conformance | They depend on the flags above and on the `grace seconds=` and `another keeper is running pid=<n>` log lines. The kill case kills the process the suite started, by PID, and spares the holder |
 | The files a keeper run writes match `schemas/state/`: the holder record, the launch request and the launch result against their schemas; the files' bytes; that the three files of one start share one token of 32 lowercase hex digits, matched case-sensitively (D35); the claim's content, `launcher <pid>` or `abandoned`; the launch files removed at the pass's end | 1 (new) | Conformance | Answers [docs/state.md](state.md#open-questions)'s Q13. The launch files live only while a holder is started, so a watcher inside the case keeps a copy of each as it appears, and a pass it missed is run again |
 
 #### The #0068 file: `test-unmet-holder-dies-mid-pass.ps1`
@@ -5782,6 +5782,31 @@ checks again only 20 seconds after its last check ended.
   which is a live check, and a wait whose check runs to its 20-second bound.
 - **The lane runs only on Windows**, so these files were parse-checked and alias-checked on the EC2 host, and
   not run there. Their runs, plants included, are the turn's Windows runner's.
+
+### E1.12-T02-S01's cases and plants
+
+**RFC 2119 keywords again.** E1.12-T02-S01 (#0504; D189) gives every holder a pass starts
+`-o ConnectTimeout=120`, so that a holder whose connection never comes up ends itself, and keeps a
+holder under the earlier command, without the option, trusted
+([keeper.md, The holder command](keeper.md#the-holder-command)). **A build of the story MUST pass every
+result line.** A build that starts its holder without the option fails the two checks tagged
+`hc1-no-connect-timeout`.
+
+| File | Cases it holds, or what changed | Spec section | Card |
+|---|---|---|---|
+| `conformance/keeper/test-keeper.ps1`, changed | Three cases more: `Keep: a holder under the earlier command`, `Stop on release: a holder under the earlier command` and `Watch: a keeper adopts a holder under the earlier command`. `Start` requires the whole command line, with the option. `Watch: backoff resets after a long-lived holder` has two checks more: the proven holder that ends by itself gets the release grace with no backoff line, and a new start follows | [keeper.md, The holder command](keeper.md#the-holder-command), [Fast failures and backoff](keeper.md#fast-failures-and-backoff), [Release grace](keeper.md#release-grace) | #0504 |
+| `conformance/keeper/keeper-common.ps1` and `keeper-hosts-common.ps1`, changed | No case of their own: the stand-in holder runs the started command, or, from `Start-Stub` and `Start-TrustedHolder` with `-EarlierForm`, the earlier one | [keeper.md, The holder command](keeper.md#the-holder-command) | #0504 |
+| `conformance/keeper/test-keeper-helpers-scope.ps1`, changed | No result added: its holder-shaped stubs run the started command | [keeper.md, The holder command](keeper.md#the-holder-command) | #0504 |
+| `conformance/lease-cli/test-unmet-release-ends-connections.ps1`, changed | R3 ends eleven stand-ins, both forms of the keeper's holder among them, and R6's stand-in runs the started command | [driver.md, Conformance cases for v0.08](driver.md#conformance-cases-for-v008) | #0504 |
+
+- **The stand-in for ssh.exe does not connect**, so no case shows that `ConnectTimeout` ends a holder.
+  The case that ends a proven holder shows what the keeper does after such a holder ends: its stand-in
+  ends by itself after about 10 seconds, proven under `-FastFailureSeconds 2`. No case runs a proven
+  holder under the default threshold of 60 seconds.
+- **The plants** are three, and [conformance/keeper/holder-command-plants.md](../conformance/keeper/holder-command-plants.md)
+  has each one's run and what it shows: `hc1-no-connect-timeout`, `hc2-old-form-refused` and
+  `hc3-any-timeout`. No conformance check tells `hc3-any-timeout` apart, since a matcher that fails its
+  own check fails every pass; the crate `agentspace-keeper-files`'s tests name it.
 
 ## The gaps
 

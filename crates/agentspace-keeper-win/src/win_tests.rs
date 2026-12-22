@@ -54,8 +54,14 @@ fn utc_text(t: SystemTime) -> String {
     filetime_text(ticks)
 }
 
+/// The arguments of a holder a pass starts, before its alias.
+const STARTED: &str = "-N -o ExitOnForwardFailure=yes -o ConnectTimeout=120";
+/// The arguments of a holder started before D189, which MAY still run.
+const EARLIER: &str = "-N -o ExitOnForwardFailure=yes";
+
 /// A holder this test started: `"<System32>\cmd.exe" /d /c ""<stub>" -N -o
-/// ExitOnForwardFailure=yes <alias>"`, the keeper's own form for a `.cmd` `-SshExe`.
+/// ExitOnForwardFailure=yes -o ConnectTimeout=120 <alias>"`, the keeper's own form for a `.cmd`
+/// `-SshExe`, or the same with the arguments a test gives.
 struct Holder {
     child: Child,
     ssh: PathBuf,
@@ -65,6 +71,10 @@ struct Holder {
 
 impl Holder {
     fn start(dir: &Path, home: &Path, name: &str) -> Holder {
+        Holder::start_with(dir, home, name, STARTED)
+    }
+
+    fn start_with(dir: &Path, home: &Path, name: &str, args: &str) -> Holder {
         let system = system_folder().unwrap();
         let matcher = HolderMatcher::new(&system);
         let child_cmd = dir.join(format!("{name}-child.cmd"));
@@ -92,13 +102,10 @@ impl Holder {
         }
         let job = KillOnDrop::new();
         let mut cmd = Command::new(matcher.cmd_exe());
-        cmd.raw_arg(format!(
-            "/d /c \"\"{}\" -N -o ExitOnForwardFailure=yes {ALIAS}\"",
-            ssh.display()
-        ))
-        .stdin(Stdio::null())
-        .stdout(Stdio::null())
-        .stderr(Stdio::null());
+        cmd.raw_arg(format!("/d /c \"\"{}\" {args} {ALIAS}\"", ssh.display()))
+            .stdin(Stdio::null())
+            .stdout(Stdio::null())
+            .stderr(Stdio::null());
         sandboxed(&mut cmd, home);
         let child = cmd.spawn().unwrap();
         job.add(&child);
@@ -407,6 +414,41 @@ fn a_stop_ends_the_whole_tree_and_leaves_another_holder_with_the_same_command() 
         );
     }
     assert_eq!(other.stop(), Stopped::All);
+}
+
+/// A holder that runs under the command from before D189 is still the holder its record names, so
+/// its stop ends it with its tree.
+#[test]
+fn a_holder_started_without_the_connect_timeout_is_stopped_with_its_tree() {
+    let (dir, home) = scratch();
+    let holder = Holder::start_with(dir.path(), &home, "earlier", EARLIER);
+    let Query::Running(info) = WinProcesses.query(holder.pid()) else {
+        panic!("The holder is not running");
+    };
+    let cl = info.command_line.expect("No command line");
+    // No message prints the line: it holds the temp folder's path, and so the user's name.
+    assert!(
+        cl.contains(&format!("{EARLIER} {ALIAS}")),
+        "The holder does not run under the earlier command"
+    );
+    assert!(holder.matcher.is_holder(&cl, &holder.ssh, ALIAS));
+    let tree = wait_for_tree_by_the_stops_rule(holder.pid());
+    let record = holder.record();
+
+    assert_eq!(holder.stop(), Stopped::All);
+
+    let ended_by = Instant::now() + Duration::from_secs(30);
+    assert!(!still_runs_at_the_deadline(
+        ended_by,
+        record.pid,
+        &record.process_started_at
+    ));
+    for (pid, at) in &tree {
+        assert!(
+            !still_runs_at_the_deadline(ended_by, *pid, at),
+            "A process of its tree still runs"
+        );
+    }
 }
 
 #[test]

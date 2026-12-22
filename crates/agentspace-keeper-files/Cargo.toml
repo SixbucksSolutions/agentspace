@@ -9,6 +9,13 @@ publish = false
 name = "agentspace_keeper_files"
 path = "src/lib.rs"
 
+# TEST-ONLY. The ProxyCommand of tests/real_ssh.rs, which says nothing and never ends. It is never
+# installed: xtask builds only the binaries it names (crates/xtask), and this is not one of them.
+[[bin]]
+name = "agentspace-keeper-files-ssh-stand-in"
+path = "tests/support/ssh_stand_in.rs"
+test = false
+
 [dependencies]
 agentspace-keeper-api = { path = "../agentspace-keeper-api" }
 # The normalized project rule, the host registry's own (D55).

@@ -497,7 +497,7 @@ $wmiLauncherLines = @(
   '}'
   'if ($Mode -ne ''claim-hang'') {'
   '  $si = [Diagnostics.ProcessStartInfo]::new([IO.Path]::Combine([Environment]::SystemDirectory, ''cmd.exe''))'
-  '  $si.Arguments = ''/d /c ""'' + $Stub + ''" -N -o ExitOnForwardFailure=yes '' + $Alias + ''"'''
+  '  $si.Arguments = ''/d /c ""'' + $Stub + ''" -N -o ExitOnForwardFailure=yes -o ConnectTimeout=120 '' + $Alias + ''"'''
   '  $si.UseShellExecute = $false'
   '  $si.CreateNoWindow = $true'
   '  $null = [Diagnostics.Process]::Start($si)'
@@ -511,7 +511,7 @@ $wmiLauncherLines = @(
 
 # A holder-shaped process the case starts itself: the fixture's stub with the holder's arguments.
 function Start-ScopeStub([string]$Alias) {
-  $p = Start-Process -FilePath $script:scopeStub -ArgumentList @('-N', '-o', 'ExitOnForwardFailure=yes', $Alias) -PassThru -WindowStyle Hidden
+  $p = Start-Process -FilePath $script:scopeStub -ArgumentList @('-N', '-o', 'ExitOnForwardFailure=yes', '-o', 'ConnectTimeout=120', $Alias) -PassThru -WindowStyle Hidden
   $null = $p.Handle
   $script:tracked.Add($p)
   $p
@@ -533,7 +533,7 @@ function New-TreeFixture {
   $f = New-DecoyFixture
   $tag = New-Tag
   $wrapper = Join-Path $temp "scope-root-$tag.cmd"
-  $body = ('@echo off', "cmd /d /c `"`"$($script:scopeStub)`" -N -o ExitOnForwardFailure=yes scope-holder-$tag`"") -join "`r`n"
+  $body = ('@echo off', "cmd /d /c `"`"$($script:scopeStub)`" -N -o ExitOnForwardFailure=yes -o ConnectTimeout=120 scope-holder-$tag`"") -join "`r`n"
   [IO.File]::WriteAllText((Assert-ConformancePath -ConformanceHome $runHome -Path $wrapper), $body + "`r`n")
   $root = Start-Process -FilePath $wrapper -PassThru -WindowStyle Hidden
   $null = $root.Handle
@@ -1535,7 +1535,7 @@ $leftBehind = -1
       Stop-ScopeStubAlone $amb1
       $tag = New-Tag
       $wrapper = Join-Path $temp "scope-own-$tag.cmd"
-      $body = ('@echo off', "cmd /d /c `"`"$($script:scopeStub)`" -N -o ExitOnForwardFailure=yes scope-own-$tag`"") -join "`r`n"
+      $body = ('@echo off', "cmd /d /c `"`"$($script:scopeStub)`" -N -o ExitOnForwardFailure=yes -o ConnectTimeout=120 scope-own-$tag`"") -join "`r`n"
       [IO.File]::WriteAllText((Assert-ConformancePath -ConformanceHome $runHome -Path $wrapper), $body + "`r`n")
       $root = Start-Process -FilePath $wrapper -PassThru -WindowStyle Hidden
       $null = $root.Handle

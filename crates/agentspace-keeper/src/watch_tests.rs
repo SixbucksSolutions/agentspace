@@ -6,6 +6,7 @@ use agentspace_keeper_api::{
     Clock, HolderRecord, Locks, Matcher, ProcessInfo, Processes, Query, StartRequest, Started,
     Starter, Stopped, Taken,
 };
+use agentspace_keeper_files::HolderMatcher;
 use std::cell::{Cell, RefCell};
 use std::collections::HashMap;
 use std::ffi::{OsStr, OsString};
@@ -60,6 +61,16 @@ struct World {
     alpha: Cell<bool>,
     /// Each holder's alias, by PID.
     aliases: RefCell<HashMap<u32, String>>,
+    /// When it is set, the matcher is the real one, asked about this Windows `-SshExe`: the
+    /// throwaway home's own path is not a Windows path on Linux, and the real matcher reads text
+    /// alone.
+    real_ssh: Cell<Option<&'static str>>,
+    /// The command line of each process that a start or a test gave one, by PID.
+    command_lines: RefCell<HashMap<u32, String>>,
+    /// Each holder a stop was asked for, by PID.
+    stops: RefCell<Vec<u32>>,
+    /// When swimcoach's lease expires.
+    expires_at: Cell<&'static str>,
     /// The guard's start: what each try of `guard.lock` finds, in order (free when the list runs
     /// out), and what each start answers, in order (`Ok(Some(9000 + n))` when it runs out).
     guard_locks: RefCell<Vec<GuardLockTry>>,
@@ -112,6 +123,10 @@ impl World {
             pass_locks: Cell::new(0),
             alpha: Cell::new(false),
             aliases: RefCell::new(HashMap::new()),
+            real_ssh: Cell::new(None),
+            command_lines: RefCell::new(HashMap::new()),
+            stops: RefCell::new(Vec::new()),
+            expires_at: Cell::new("2036-11-19T10:00:00Z"),
             guard_locks: RefCell::new(Vec::new()),
             guard_answers: RefCell::new(Vec::new()),
             guard_tries: RefCell::new(Vec::new()),
@@ -138,13 +153,26 @@ fn started_at(pid: u32) -> String {
     format!("2026-11-19T10:00:{:02}.000Z", pid % 60)
 }
 
+/// The real matcher, for the `<System32>` its tests use.
+fn real_matcher() -> HolderMatcher {
+    HolderMatcher::new(r"C:\Windows\System32")
+}
+
 impl Matcher for W {
     fn holder_command(&self, _: &Path, alias: &str) -> String {
-        format!("holder {alias}")
+        match self.0.real_ssh.get() {
+            Some(ssh) => real_matcher().holder_command(Path::new(ssh), alias),
+            None => format!("holder {alias}"),
+        }
     }
     fn is_holder(&self, command_line: &str, _: &Path, alias: &str) -> bool {
-        command_line == format!("holder {alias}")
+        match self.0.real_ssh.get() {
+            Some(ssh) => real_matcher().is_holder(command_line, Path::new(ssh), alias),
+            None => command_line == format!("holder {alias}"),
+        }
     }
+    /// Always passes, for the real matcher too, so that a matcher that is wrong is seen here in what the
+    /// keeper does with a holder. Its self-check has its own tests.
     fn self_check(&self) -> Result<(), String> {
         Ok(())
     }
@@ -158,29 +186,33 @@ impl Processes for W {
             Some(Some(t)) => self.0.clock.monotonic() < *t,
         };
         if alive {
+            let given = self.0.command_lines.borrow().get(&pid).cloned();
             Query::Running(ProcessInfo {
                 process_started_at: started_at(pid),
-                command_line: Some(format!(
-                    "holder {}",
-                    self.0
-                        .aliases
-                        .borrow()
-                        .get(&pid)
-                        .map_or(ALIAS, String::as_str)
-                )),
+                command_line: Some(given.unwrap_or_else(|| {
+                    format!(
+                        "holder {}",
+                        self.0
+                            .aliases
+                            .borrow()
+                            .get(&pid)
+                            .map_or(ALIAS, String::as_str)
+                    )
+                })),
             })
         } else {
             Query::Gone
         }
     }
     fn stop(&self, holder: &HolderRecord, _: &Path, _: &dyn Matcher) -> Stopped {
+        self.0.stops.borrow_mut().push(holder.pid);
         self.0.dies_at.borrow_mut().remove(&holder.pid);
         Stopped::All
     }
 }
 
 impl Starter for W {
-    fn start(&self, req: &StartRequest, _: &dyn Matcher) -> Started {
+    fn start(&self, req: &StartRequest, matcher: &dyn Matcher) -> Started {
         let n = self.0.starts.get() + 1;
         self.0.starts.set(n);
         if self.0.fail_starts.borrow().contains(&n) {
@@ -194,6 +226,10 @@ impl Starter for W {
             .aliases
             .borrow_mut()
             .insert(pid, req.alias.to_string());
+        self.0
+            .command_lines
+            .borrow_mut()
+            .insert(pid, matcher.holder_command(req.ssh_exe, req.alias));
         let life = {
             let l = self.0.lifetimes.borrow();
             l.get(n as usize - 1).copied().flatten()
@@ -383,7 +419,7 @@ fn watch(world: &Rc<World>, extra: &[&str]) -> Ran {
         "id": LEASE, "project": "swimcoach", "state": "ready", "platform": "linux/arm64",
         "profile": "agent-linux", "size": "m", "ttl_seconds": 3600,
         "created_at": "2026-11-19T10:00:00Z", "driver": "ec2",
-        "expires_at": "2036-11-19T10:00:00Z",
+        "expires_at": world.expires_at.get(),
         "ssh": {"host_alias": ALIAS, "user": "ubuntu"}
     }]});
     let mut leases = leases;
@@ -483,6 +519,9 @@ fn started(pid: u32) -> String {
 }
 fn kept(pid: u32) -> String {
     format!("kept lease={LEASE} alias={ALIAS} pid={pid} host=swimcoach")
+}
+fn stopped(pid: u32) -> String {
+    format!("stopped lease={LEASE} alias={ALIAS} pid={pid} host=swimcoach")
 }
 fn lost(pid: u32) -> String {
     format!("lost lease={LEASE} alias={ALIAS} pid={pid} host=swimcoach")
@@ -711,6 +750,155 @@ fn one_hosts_backoff_holds_off_only_that_host() {
     );
     // swimcoach's host has no hold-off, so every wait is the interval.
     assert_eq!(ran.sleeps, vec![30, 30, 30]);
+}
+
+// ---------------------------------------------------------------------------------------------
+// The holder command's two forms (keeper.md, The holder command; D189), with the real matcher. Every
+// command line is written out here, never taken from the matcher.
+
+const SSH_EXE: &str = r"C:\Tools\OpenSSH\ssh.exe";
+const SSH_BATCH: &str = r"C:\Tools\stub.cmd";
+
+/// The keeper with these arguments, its guard's start and idle check made once, so that neither
+/// splits a wait.
+fn watch_undivided(w: &Rc<World>, passes: &str) -> Ran {
+    watch(
+        w,
+        &[
+            "-MaxPasses",
+            passes,
+            "-GuardIntervalSeconds",
+            "86400",
+            "-IdleIntervalSeconds",
+            "86400",
+        ],
+    )
+}
+
+/// A world whose record names process 55, which this keeper did not start, running under
+/// `command_line` until `ends` on the keeper's clock, or for ever.
+fn recorded(command_line: String, ends: Option<u64>) -> Rc<World> {
+    let w = World::new();
+    w.real_ssh.set(Some(SSH_EXE));
+    *w.record.borrow_mut() = Some(HolderRecord {
+        pid: 55,
+        process_started_at: started_at(55),
+        lease_id: LEASE.to_string(),
+        alias: ALIAS.to_string(),
+    });
+    w.dies_at
+        .borrow_mut()
+        .insert(55, ends.map(|s| Duration::from_secs(1000 + s)));
+    w.command_lines.borrow_mut().insert(55, command_line);
+    w
+}
+
+/// The command of a holder started before D189, as Windows gives it back.
+fn earlier_command() -> String {
+    format!(r#""C:\Tools\OpenSSH\ssh.exe" -N -o ExitOnForwardFailure=yes {ALIAS}"#)
+}
+
+#[test]
+fn a_started_holder_runs_the_command_with_the_connect_timeout() {
+    for (ssh, want) in [
+        (
+            SSH_EXE,
+            r#""C:\Tools\OpenSSH\ssh.exe" -N -o ExitOnForwardFailure=yes -o ConnectTimeout=120 agentspace-demo-0a0a0a0a"#,
+        ),
+        (
+            SSH_BATCH,
+            r#""C:\Windows\System32\cmd.exe" /d /c ""C:\Tools\stub.cmd" -N -o ExitOnForwardFailure=yes -o ConnectTimeout=120 agentspace-demo-0a0a0a0a""#,
+        ),
+    ] {
+        let w = World::new();
+        w.real_ssh.set(Some(ssh));
+        let ran = watch_undivided(&w, "2");
+        assert_eq!(ran.lines, vec![started(101), kept(101)]);
+        assert_eq!(w.command_lines.borrow()[&101], want);
+    }
+}
+
+/// It is kept in every pass, with no start, and stopped when its lease ends: here, 75 seconds after
+/// the keeper's start.
+#[test]
+fn a_holder_under_the_earlier_command_is_kept_and_stopped_when_its_lease_ends() {
+    let w = recorded(earlier_command(), None);
+    w.expires_at.set("2026-11-18T11:07:55Z");
+    let ran = watch_undivided(&w, "5");
+    assert_eq!(ran.code, 0);
+    assert_eq!(
+        ran.lines,
+        vec![
+            kept(55),
+            kept(55),
+            kept(55),
+            stopped(55),
+            "grace seconds=95 host=swimcoach".to_string(),
+        ]
+    );
+    assert_eq!(*w.stops.borrow(), vec![55]);
+    assert_eq!(w.starts.get(), 0, "Its form is no reason to start another");
+    assert_eq!(*w.record.borrow(), None);
+}
+
+/// The keeper adopts it, as proven: when it ends, 45 seconds on, the grace follows, and the next
+/// holder has the connect timeout.
+#[test]
+fn a_holder_under_the_earlier_command_is_adopted() {
+    let w = recorded(earlier_command(), Some(45));
+    let ran = watch_undivided(&w, "4");
+    assert_eq!(
+        ran.lines,
+        vec![
+            kept(55),
+            kept(55),
+            "grace seconds=95 host=swimcoach".to_string(),
+            started(101),
+            kept(101),
+        ]
+    );
+    assert!(w.stops.borrow().is_empty());
+    assert_eq!(
+        w.command_lines.borrow()[&101],
+        r#""C:\Tools\OpenSSH\ssh.exe" -N -o ExitOnForwardFailure=yes -o ConnectTimeout=120 agentspace-demo-0a0a0a0a"#
+    );
+}
+
+/// A command that is neither form is not the holder's: its record is dropped, and its process is left
+/// running.
+#[test]
+fn a_process_with_another_connect_timeout_is_not_the_holder() {
+    let w = recorded(
+        format!(
+            r#""C:\Tools\OpenSSH\ssh.exe" -N -o ExitOnForwardFailure=yes -o ConnectTimeout=60 {ALIAS}"#
+        ),
+        None,
+    );
+    let ran = watch_undivided(&w, "1");
+    assert_eq!(ran.lines, vec![started(101)]);
+    assert!(w.stops.borrow().is_empty());
+    assert!(w.dies_at.borrow().contains_key(&55));
+}
+
+/// A holder that never connects ends itself about two minutes after its start (D189). By then it has
+/// been seen alive past 60 seconds, so it is proven: every round is the same length, about 4 minutes,
+/// with the grace and no backoff, however often it happens.
+#[test]
+fn a_holder_that_never_connects_is_started_again_after_the_grace_with_no_growing_wait() {
+    let w = World::new();
+    w.real_ssh.set(Some(SSH_EXE));
+    *w.lifetimes.borrow_mut() = vec![Some(121); 6];
+    let ran = watch_undivided(&w, "31");
+    let mut want = Vec::new();
+    for pid in 101..=106 {
+        want.push(started(pid));
+        want.extend(vec![kept(pid); 4]);
+        want.push("grace seconds=95 host=swimcoach".to_string());
+    }
+    want.push(started(107));
+    assert_eq!(ran.lines, want);
+    assert_eq!(ran.sleeps, [30, 30, 30, 30, 30, 95].repeat(6));
+    assert!(w.stops.borrow().is_empty());
 }
 
 // ---------------------------------------------------------------------------------------------

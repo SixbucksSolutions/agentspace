@@ -331,8 +331,7 @@ mod tests {
 
     const SSH: &str = "C:\\Tools\\ssh.exe";
     const ALIAS: &str = "agentspace-lease";
-    const HOLDER_CMD: &str =
-        "\"C:\\Tools\\ssh.exe\" -N -o ExitOnForwardFailure=yes agentspace-lease";
+    const HOLDER_CMD: &str = "\"C:\\Tools\\ssh.exe\" -N -o ExitOnForwardFailure=yes -o ConnectTimeout=120 agentspace-lease";
     const OWN: u32 = 9000;
 
     /// A matcher that says yes to exactly `HOLDER_CMD`, for `SSH` and `ALIAS`.
@@ -857,7 +856,7 @@ mod tests {
         let f = Fake::with(&[(
             10,
             Proc {
-                cmd: Some("\"C:\\Tools\\ssh.exe\" -N -o ExitOnForwardFailure=yes other".into()),
+                cmd: Some("\"C:\\Tools\\ssh.exe\" -N -o ExitOnForwardFailure=yes -o ConnectTimeout=120 other".into()),
                 ..holder_proc()
             },
         )]);

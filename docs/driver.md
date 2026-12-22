@@ -2501,7 +2501,8 @@ project is normalized and the ID's hex digits are lowercase
   runs `agentspace-ssh-proxy.cmd`. Each reaches a host only through an `ssh.exe` or ProxyCommand
   that is a client, or is a descendant of one, and is ended in that client's tree.
 - **The keeper's holder is a client** (D59's change): it is an `ssh.exe` whose destination is the
-  alias, `<SshExe> -N -o ExitOnForwardFailure=yes <alias>`
+  alias, `<SshExe> -N -o ExitOnForwardFailure=yes -o ConnectTimeout=120 <alias>`, or the same
+  without `-o ConnectTimeout=120` for a holder under the earlier form
   ([keeper.md, The holder command](keeper.md#the-holder-command)). The release ends it with the
   rest, reads and writes none of the keeper's files, and leaves the keeper to find its holder gone
   at its next pass, with its release grace
@@ -2552,7 +2553,8 @@ after the program are read in order:
 |---|---|
 | `ssh.exe <a>` | Yes |
 | `"C:\Windows\System32\OpenSSH\ssh.exe" -T -o ProxyCommand="x y" -o ClearAllForwardings=yes <a>` | Yes |
-| `ssh.exe -N -o ExitOnForwardFailure=yes <a>`, the keeper's holder | Yes |
+| `ssh.exe -N -o ExitOnForwardFailure=yes -o ConnectTimeout=120 <a>`, the keeper's holder | Yes |
+| `ssh.exe -N -o ExitOnForwardFailure=yes <a>`, the keeper's holder under the earlier form | Yes |
 | `ssh.exe ubuntu@<a>`, and `ssh.exe ssh://ubuntu@<a>:22` | Yes |
 | `ssh.exe -l ubuntu -p 22 <a> uname -a`, and `ssh.exe -s <a> sftp` | Yes |
 | `ssh.exe -vvv -oPort=22 AGENTSPACE-FOO-1234ABCD` | Yes |
@@ -3173,7 +3175,7 @@ Each runs in the harness's throwaway home ([conformance.md](conformance.md)).
 | R3 | Every `ssh.exe` command line of the table's "Yes" rows in [An ssh client's destination](#an-ssh-clients-destination), each a stand-in of its own, is ended by one `release`, and the line logs their count | [An ssh client's destination](#an-ssh-clients-destination) |
 | R4 | Every `ssh.exe` command line of the table's "No" rows, each a stand-in of its own, is still running after the `release`, and so are `ssh.exe <b>`, `agentspace-ssh-proxy.exe <b>`, and a stand-in under another image file name whose only argument is `<a>` | [Which processes are the alias's clients](#which-processes-are-the-aliass-clients) |
 | R5 | A stand-in `agentspace-ssh-proxy.exe <a>` with no `ssh.exe` above it is ended, and counted; `agentspace-ssh-proxy.exe <a> extra` is not | [Which processes are the alias's clients](#which-processes-are-the-aliass-clients) |
-| R6 | A stand-in in the keeper's holder form, `ssh.exe -N -o ExitOnForwardFailure=yes <a>`, is ended, and the keeper's files in the throwaway state folder are byte for byte as they were | [Which processes are the alias's clients](#which-processes-are-the-aliass-clients) |
+| R6 | A stand-in in the keeper's holder form, `ssh.exe -N -o ExitOnForwardFailure=yes -o ConnectTimeout=120 <a>`, is ended, and the keeper's files in the throwaway state folder are byte for byte as they were | [Which processes are the alias's clients](#which-processes-are-the-aliass-clients) |
 | R7 | A `release` started as the child of a stand-in `ssh.exe <a>`, which has a second stand-in child of any name beside it, leaves that stand-in and that second child running, succeeds with exit 0 and its usual document, deletes the alias file and the lease folder, and logs `Ended 0 of the lease's connections; 1 could not be ended.`, since the spared stand-in is counted once in a release, though both walks find it (architect, 2026-11-21, for v0.08-T01, pin P26); the check's own process is never ended | [Which processes are the alias's clients](#which-processes-are-the-aliass-clients), the release's own process and its ancestors |
 | R8 | `release` of a `released` lease, with a stand-in `ssh.exe <a>` started after the first `release`, ends it, exit 0, prints the lease with its first `released_at`, and logs a line | [The order of a release](#the-order-of-a-release), for which leases |
 | R9 | `release` of a `pending` lease that carries a `driver` ends nothing (a stand-in `ssh.exe <b>` keeps running), exit 0, its document as v0.07's, and logs `Ended 0 of the lease's connections.` | [The order of a release](#the-order-of-a-release) |

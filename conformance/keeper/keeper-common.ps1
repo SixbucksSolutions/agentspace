@@ -1128,6 +1128,7 @@ function Wait-Until([scriptblock]$Condition, [int]$Seconds = 30, $Process = $nul
 
 # A holder is a process whose command line is this run's stub with the holder's arguments (keeper.md,
 # "The holder command"); the keeper's own command line holds the stub's path but not those arguments.
+# The started form and the earlier form both hold ExitOnForwardFailure=yes, so both are found.
 function Test-HolderLine([string]$CommandLine) {
   [bool]($CommandLine -and $CommandLine.Contains($temp) -and $CommandLine.Contains('ExitOnForwardFailure=yes'))
 }
@@ -1298,8 +1299,12 @@ function Test-PingLine([string]$CommandLine) { $CommandLine -match '(?i)(\A|[\\"
 # start time as the record writes it, its children (the ping among them), each as a root (New-OwnRoot,
 # with the creation time the snapshot gives it), and the Process object,
 # whose handle pins the PID for as long as the object is held. The process is one of the run's roots.
-function Start-Stub([string]$Alias) {
-  $p = Start-Process -FilePath $stub -ArgumentList @('-N', '-o', 'ExitOnForwardFailure=yes', $Alias) -PassThru -WindowStyle Hidden
+# Its arguments are those of the holder a pass starts (keeper.md, "The holder command"), or, with
+# -EarlierForm, those of the earlier form, the same without -o ConnectTimeout=120.
+function Start-Stub([string]$Alias, [switch]$EarlierForm) {
+  $options = @('-N', '-o', 'ExitOnForwardFailure=yes')
+  if (-not $EarlierForm) { $options += @('-o', 'ConnectTimeout=120') }
+  $p = Start-Process -FilePath $stub -ArgumentList ($options + $Alias) -PassThru -WindowStyle Hidden
   $null = $p.Handle
   Register-OwnRoot $p
   Wait-Until {
@@ -1348,8 +1353,9 @@ function Test-LogLine([string]$Line, [string]$Action, [string]$LeaseId, [string]
 }
 
 # A running holder that the keeper would trust: a stub with the holder's arguments, and its record.
-function Start-TrustedHolder([string]$Letter) {
-  $h = Start-Stub (Get-TestAlias $Letter)
+# -EarlierForm gives the stub the earlier form (Start-Stub).
+function Start-TrustedHolder([string]$Letter, [switch]$EarlierForm) {
+  $h = Start-Stub (Get-TestAlias $Letter) -EarlierForm:$EarlierForm
   Write-Record $h.Pid $h.Started (Get-TestId $Letter) (Get-TestAlias $Letter)
   $h
 }

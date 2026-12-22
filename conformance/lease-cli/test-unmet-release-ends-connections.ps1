@@ -981,6 +981,7 @@ try {
         $rows = @(
           @{ T = 'ssh.exe <a>'; L = "ssh.exe $a" },
           @{ T = '"C:\Windows\System32\OpenSSH\ssh.exe" -T -o ProxyCommand="x y" -o ClearAllForwardings=yes <a>'; L = '"C:\Windows\System32\OpenSSH\ssh.exe" -T -o ProxyCommand="x y" -o ClearAllForwardings=yes ' + $a },
+          @{ T = 'ssh.exe -N -o ExitOnForwardFailure=yes -o ConnectTimeout=120 <a>'; L = "ssh.exe -N -o ExitOnForwardFailure=yes -o ConnectTimeout=120 $a" },
           @{ T = 'ssh.exe -N -o ExitOnForwardFailure=yes <a>'; L = "ssh.exe -N -o ExitOnForwardFailure=yes $a" },
           @{ T = 'ssh.exe ubuntu@<a>'; L = "ssh.exe ubuntu@$a" },
           @{ T = 'ssh.exe ssh://ubuntu@<a>:22'; L = "ssh.exe ssh://ubuntu@${a}:22" },
@@ -998,7 +999,7 @@ try {
           Start-CeStand -Lab $lab -Stand $s -Line $r.L
           $stands += $s
         }
-        if (-not (Wait-CeStarted -Tops $stands)) { Write-ConformanceResult -Name (Get-CeName $aDest 'R3' 'Setup, the ten stand-ins started') -Status FAIL -Reason 'A stand-in did not record itself within 30 seconds'; return }
+        if (-not (Wait-CeStarted -Tops $stands)) { Write-ConformanceResult -Name (Get-CeName $aDest 'R3' 'Setup, the eleven stand-ins started') -Status FAIL -Reason 'A stand-in did not record itself within 30 seconds'; return }
         $rel = Invoke-CeRelease -Lab $lab -Id $l.Id
         [void](Wait-CeEnded -Stands $stands)
         for ($i = 0; $i -lt $rows.Count; $i++) {
@@ -1006,8 +1007,8 @@ try {
           Add-CeProblemResult -Name (Get-CeName $aDest 'R3' "$($rows[$i].T) is ended by the release") -Problems $p
         }
         $p = Get-CeExitProblems $rel.Run
-        foreach ($q in (Get-CeLogProblems -Lab $lab -Id $l.Id -Rel $rel -TextPattern '\AEnded 10 of the lease''s connections\.\z')) { $p.Add($q) }
-        Add-CeProblemResult -Name (Get-CeName $aDest 'R3' 'One release ends all ten, and its release.log line says Ended 10 of the lease''s connections.') -Problems $p
+        foreach ($q in (Get-CeLogProblems -Lab $lab -Id $l.Id -Rel $rel -TextPattern '\AEnded 11 of the lease''s connections\.\z')) { $p.Add($q) }
+        Add-CeProblemResult -Name (Get-CeName $aDest 'R3' 'One release ends all eleven, and its release.log line says Ended 11 of the lease''s connections.') -Problems $p
       }
 
       # === R4: every "No" row, and the other alias's clients ======================================================
@@ -1080,7 +1081,7 @@ try {
       Invoke-CeCase $aClients 'R6' {
         $l = New-CeCaseLease -Lab $lab -Anchor $aClients -Row 'R6'; if (-not $l) { return }
         $h = New-CeStand -Lab $lab -Base $base -Case r6 -Name holder -Image 'ssh.exe'
-        Start-CeStand -Lab $lab -Stand $h -Line "ssh.exe -N -o ExitOnForwardFailure=yes $($l.Alias)"
+        Start-CeStand -Lab $lab -Stand $h -Line "ssh.exe -N -o ExitOnForwardFailure=yes -o ConnectTimeout=120 $($l.Alias)"
         if (-not (Wait-CeStarted -Tops @($h))) { Write-ConformanceResult -Name (Get-CeName $aClients 'R6' 'Setup, the holder stand-in started') -Status FAIL -Reason 'A stand-in did not record itself within 30 seconds'; return }
         # The keeper's files in the throwaway state folder: a leftover v0.06 holder record and output, which no
         # program reads (D128), the record and output of another host's holder, named by the lease's project, `conf`, which
@@ -1111,7 +1112,7 @@ try {
         $p2 = Get-CeExitProblems $rel.Run
         foreach ($q in (Get-CeLogProblems -Lab $lab -Id $l.Id -Rel $rel -TextPattern '\AEnded 1 of the lease''s connections\.\z')) { $p2.Add($q) }
         foreach ($q in $p2) { $p.Add($q) }
-        Add-CeProblemResult -Name (Get-CeName $aClients 'R6' 'A stand-in in the keeper''s holder form, ssh.exe -N -o ExitOnForwardFailure=yes <a>, is ended and counted: Ended 1 of the lease''s connections.') -Problems $p
+        Add-CeProblemResult -Name (Get-CeName $aClients 'R6' 'A stand-in in the keeper''s holder form, ssh.exe -N -o ExitOnForwardFailure=yes -o ConnectTimeout=120 <a>, is ended and counted: Ended 1 of the lease''s connections.') -Problems $p
         $p = New-CeProblems
         foreach ($k in $files.Keys) { if ((Get-CcFileHash (Join-Path $lab.StateDir $k)) -cne $before[$k]) { $p.Add("$k changed or is gone") } }
         $namesAfter = (Get-CcFileNames $lab.StateDir | Where-Object { $_ -like 'board-holder*' }) -join ','

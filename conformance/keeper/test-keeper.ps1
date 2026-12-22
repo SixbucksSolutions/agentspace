@@ -41,8 +41,8 @@
 # or the record names a process the case expects to be foreign), and the case MUST then register at
 # least one failed check. A case that still passes on its broken fixture cannot fail and is reported
 # CANNOT-FAIL, which exits 1. The self check is meaningful only for a keeper that passes the normal run.
-# Two cases also name plants of the keeper in their checks, as (plant <tag>): their table is
-# conformance/keeper/grace-backoff-plants.md.
+# Some checks also name plants of the keeper, as (plant <tag>): their tables are
+# conformance/keeper/grace-backoff-plants.md and conformance/keeper/holder-command-plants.md.
 #
 # Output: PASS <check name>, FAIL <check name>: <reason>, SKIPPED <check name>: <reason>, then one
 # summary line. A check name starts with the spec section it enforces. Exit 0 when every check
@@ -162,14 +162,16 @@ function Test-StartTimeExact([string]$Recorded, [string]$Actual) {
 }
 
 # The checks after a stop: the holder and its tree are gone, the record is gone, one stopped line.
-function Assert-Stopped([string]$Name, $Holder, [string]$Letter) {
+# -Tag, a plant's tag, ends the names of the two checks that a keeper which does not stop the holder
+# fails: the holder process gone and the stopped line.
+function Assert-Stopped([string]$Name, $Holder, [string]$Letter, [string]$Tag = '') {
   $gone = Wait-Until { -not (Test-Alive $Holder.Process) } 30
-  Write-Result $gone "${Name}: The holder process is gone"
+  Write-Result $gone "${Name}: The holder process is gone$Tag"
   $kidsGone = Wait-Until { @($Holder.Children | Where-Object { Test-Alive $_ }).Count -eq 0 } 30
   Write-Result ($Holder.Children.Count -gt 0 -and $kidsGone) "${Name}: The holder's child process is gone too"
   Write-Result ($null -eq (Read-Record) -and -not (Test-Path -LiteralPath (Join-Path $env:AGENTSPACE_STATE_DIR 'board-holder.json'))) "${Name}: The record is removed"
   $log = Read-LogLines
-  Write-Result ($log.Count -eq 1 -and (Test-LogLine $log[0] 'stopped' (Get-TestId $Letter) (Get-TestAlias $Letter) $Holder.Pid)) "${Name}: One stopped line is logged with the lease, alias and PID"
+  Write-Result ($log.Count -eq 1 -and (Test-LogLine $log[0] 'stopped' (Get-TestId $Letter) (Get-TestAlias $Letter) $Holder.Pid)) "${Name}: One stopped line is logged with the lease, alias and PID$Tag"
 }
 
 
@@ -244,8 +246,9 @@ $farFuture = '2099-01-01T00:00:00Z'
     $startTime = if ($null -ne $liveStart) { Format-Utc $liveStart } else { '' }
     Write-Result ($alive -and $rec -and (Test-StartTimeExact $rec['process_started_at'] $startTime)) 'Start: The record holds exactly that process''s start time, UTC truncated to the millisecond' "The record has '$(if ($rec) { $rec['process_started_at'] })' and the process started at '$startTime'."
     $cl = if ($alive) { Get-CommandLine (ConvertTo-RecordRoot $rec) } else { '' }
-    $tail = '-N -o ExitOnForwardFailure=yes ' + [regex]::Escape((Get-TestAlias 'a')) + '"?\s*\z'
-    Write-Result ($cl.Contains($stub) -and $cl -cmatch $tail) 'Start: The holder runs -SshExe -N -o ExitOnForwardFailure=yes <alias>' "The holder's command line is '$cl'."
+    # The whole of the arguments, from the quote that closes the program's path to the end of the line.
+    $tail = [regex]::Escape($stub) + '" -N -o ExitOnForwardFailure=yes -o ConnectTimeout=120 ' + [regex]::Escape((Get-TestAlias 'a')) + '"?\s*\z'
+    Write-Result ($cl -cmatch $tail) 'Start: The holder runs -SshExe -N -o ExitOnForwardFailure=yes -o ConnectTimeout=120 <alias> and nothing more (plant hc1-no-connect-timeout)' "The holder's command line is '$cl'."
     $log = Read-LogLines
     Write-Result ($log.Count -eq 1 -and (Test-LogLine $log[0] 'started' (Get-TestId 'a') (Get-TestAlias 'a') $recPid)) 'Start: One started line is logged with the lease, alias and PID'
     $sshLog = Join-Path $env:AGENTSPACE_STATE_DIR 'board-holder-ssh.swimcoach.log'
@@ -268,6 +271,24 @@ $farFuture = '2099-01-01T00:00:00Z'
     Write-Result ($log.Count -eq 1 -and (Test-LogLine $log[0] 'kept' (Get-TestId 'a') (Get-TestAlias 'a') $h.Pid)) 'Keep: One kept line is logged with the lease, alias and PID'
   }
 
+  # Keep, a holder under the earlier form (keeper.md, "The holder command", rule 3): the command without
+  # -o ConnectTimeout=120, which a keeper MUST keep and MUST NOT restart for its form.
+  Invoke-Case 'Keep: a holder under the earlier command' 'keeper.md#the-holder-command' {
+    Write-Leases @((New-ReadyRecord 'a' '2026-11-17T13:00:00Z'))
+    $h = Start-TrustedHolder 'a' -EarlierForm
+    if ($script:mut) { Write-Leases @((New-ReleasedRecord 'a' '2026-11-17T13:00:00Z')) }
+    $cl = Get-CommandLine $h.Process
+    Write-Result ($cl.Contains($stub) -and $cl -cnotmatch 'ConnectTimeout') 'Keep earlier: The stand-in runs the command without -o ConnectTimeout=120' "The stand-in's command line is '$cl'."
+    $code = Invoke-Keeper $now
+    Write-Result ($code -eq 0) 'Keep earlier: The pass exits 0' "The exit code was $code."
+    Write-Result (Test-Alive $h.Process) 'Keep earlier: The running holder is still running'
+    $rec = Read-Record
+    Write-Result ($rec -and [int]$rec['pid'] -eq $h.Pid -and $rec['process_started_at'] -ceq $h.Started) 'Keep earlier: The record still names the same PID and start time'
+    Write-Result ((Get-HolderProcesses | Where-Object { $_.ProcessId -ne $h.Pid }).Count -eq 0) 'Keep earlier: No second holder is started'
+    $log = Read-LogLines
+    Write-Result ($log.Count -eq 1 -and (Test-LogLine $log[0] 'kept' (Get-TestId 'a') (Get-TestAlias 'a') $h.Pid)) 'Keep earlier: One kept line is logged with the lease, alias and PID, and no started line (plant hc2-old-form-refused)'
+  }
+
   # Stop on release.
   Invoke-Case 'Stop on release' 'keeper.md#stopping-a-holder' {
     Write-Leases @((New-ReadyRecord 'a' '2026-11-17T13:00:00Z'))
@@ -276,6 +297,18 @@ $farFuture = '2099-01-01T00:00:00Z'
     $code = Invoke-Keeper $now
     Write-Result ($code -eq 0) 'Stop on release: The pass exits 0' "The exit code was $code."
     Assert-Stopped 'Stop on release' $h 'a'
+  }
+
+  # Stop, a holder under the earlier form: it is stopped like any other once its lease is not ready.
+  Invoke-Case 'Stop on release: a holder under the earlier command' 'keeper.md#stopping-a-holder' {
+    Write-Leases @((New-ReadyRecord 'a' '2026-11-17T13:00:00Z'))
+    $h = Start-TrustedHolder 'a' -EarlierForm
+    if (-not $script:mut) { Write-Leases @((New-ReleasedRecord 'a' '2026-11-17T13:00:00Z')) }
+    $cl = Get-CommandLine $h.Process
+    Write-Result ($cl.Contains($stub) -and $cl -cnotmatch 'ConnectTimeout') 'Stop earlier: The stand-in runs the command without -o ConnectTimeout=120' "The stand-in's command line is '$cl'."
+    $code = Invoke-Keeper $now
+    Write-Result ($code -eq 0) 'Stop earlier: The pass exits 0' "The exit code was $code."
+    Assert-Stopped 'Stop earlier' $h 'a' ' (plant hc2-old-form-refused)'
   }
 
   # Stop on expiry, through -Now.
@@ -622,6 +655,8 @@ $farFuture = '2099-01-01T00:00:00Z'
   # -Watch, backoff reset: a holder that lived past the fast-failure threshold clears the doubling.
   # The third start lives about 10 seconds and the threshold is 2 (-FastFailureSeconds), so a look
   # finds it alive past the threshold with a wide margin. Its kept passes take about 10 of the 20 passes.
+  # That start ends by itself, as a holder whose connection never comes up does (keeper.md, "Fast
+  # failures and backoff"): proven, it gets the release grace, no backoff, and then a new start.
   Invoke-Case 'Watch: backoff resets after a long-lived holder' 'keeper.md#fast-failures-and-backoff' {
     Write-Leases @((New-ReadyRecord 'a' $farFuture))
     $fail = New-FailStub $true
@@ -634,6 +669,22 @@ $farFuture = '2099-01-01T00:00:00Z'
     $b = Get-BackoffSeconds (Read-LogLines)
     Write-Result ($b.Count -ge 3 -and $b[0] -eq 1 -and $b[1] -eq 2) "Watch backoff reset: The waits before the long-lived start are 1 then 2 (got $($b -join ','))"
     Write-Result ($b.Count -ge 3 -and $b[2] -eq 1) 'Watch backoff reset: The first wait after the long-lived holder is back at the base, 1'
+    # The long-lived holder is the PID that the most kept lines name: a holder that exits at once is kept
+    # once at most. The first wait after its last kept line is its own.
+    $log = Read-LogLines
+    $keptPids = @($log | ForEach-Object { if ($_ -cmatch ' kept lease=\S+ alias=\S+ pid=(\d+) ') { $Matches[1] } })
+    $long = $keptPids | Group-Object | Sort-Object Count -Descending | Select-Object -First 1
+    $wait = ''; $startAfter = $false
+    if ($long) {
+      $last = -1
+      for ($i = 0; $i -lt $log.Count; $i++) { if ($log[$i] -cmatch " kept lease=\S+ alias=\S+ pid=$($long.Name) ") { $last = $i } }
+      for ($i = $last + 1; $i -lt $log.Count; $i++) {
+        if (-not $wait) { if ($log[$i] -cmatch ' (grace|backoff) seconds=') { $wait = $log[$i] } }
+        elseif ($log[$i] -cmatch ' (started|failed) lease=') { $startAfter = $true; break }
+      }
+    }
+    Write-Result ($wait -cmatch ' grace seconds=\d+ host=swimcoach\z') "Watch backoff reset: The long-lived holder, proven, ends by itself, and the wait after it is the release grace, with no backoff line (got '$wait')"
+    Write-Result $startAfter 'Watch backoff reset: A new start follows that grace'
   }
 
   # -Watch, a holder that dies unproven: every start lives about 6 seconds, past the 4-second
@@ -1052,6 +1103,46 @@ $farFuture = '2099-01-01T00:00:00Z'
       Write-Result ($passLines.Count -eq 1) "Watch single: The second keeper ran no pass, so only the first keeper's one pass line is there (got $($passLines.Count))"
       Write-Result ($null -ne $p1 -and -not $p1.HasExited) 'Watch single: The first keeper is still running'
     } finally { if ($p1) { Stop-Watch $p1 }; if ($p2) { Stop-Watch $p2 } }
+  }
+
+  # A watching keeper adopts a holder under the earlier form: its first pass keeps it, with no start,
+  # and tracks it, proven, so that its end gets the release grace and no backoff. The holder it then
+  # starts carries -o ConnectTimeout=120.
+  Invoke-Case 'Watch: a keeper adopts a holder under the earlier command' 'keeper.md#the-holder-command' {
+    Write-Leases @((New-ReadyRecord 'a' $farFuture))
+    $h = Start-TrustedHolder 'a' -EarlierForm
+    if ($script:mut) { Write-Leases @((New-ReleasedRecord 'a' $farFuture)) }
+    $cl = Get-CommandLine $h.Process
+    Write-Result ($cl.Contains($stub) -and $cl -cnotmatch 'ConnectTimeout') 'Watch adopt earlier: The stand-in runs the command without -o ConnectTimeout=120' "The stand-in's command line is '$cl'."
+    $recordPath = Join-Path $env:AGENTSPACE_STATE_DIR 'board-holder.swimcoach.json'
+    $before = [IO.File]::ReadAllText($recordPath)
+    $p = Start-Watch @('-IntervalSeconds', '1', '-MaxPasses', '200', '-BackoffBaseSeconds', '30', '-BackoffMaxSeconds', '30', '-ReleaseGraceSeconds', '6') $stub
+    $started = $false
+    $newLine = ''
+    try {
+      # The first pass's line, whatever it is, so that a keeper that does not keep the holder ends the case
+      # at once and not at each deadline.
+      $null = Wait-Until { @(Read-LogLines).Count -ge 1 } 60 $p
+      $firstLog = Read-LogLines
+      $kept = $firstLog.Count -ge 1 -and (Test-LogLine $firstLog[0] 'kept' (Get-TestId 'a') (Get-TestAlias 'a') $h.Pid)
+      $after = if (Test-Path -LiteralPath $recordPath) { [IO.File]::ReadAllText($recordPath) } else { '' }
+      $graced = $false
+      if ($kept) {
+        Stop-OwnTree -Roots $h.Process
+        $graced = Wait-Until { @(Get-GraceSeconds (Read-LogLines)).Count -ge 1 } 60 $p
+        $started = Wait-Until { @(Get-ActionTimes (Read-LogLines) 'started').Count -ge 1 } 60 $p
+        if ($started) { $rec = Read-Record; if ($rec) { $newLine = Get-CommandLine (ConvertTo-RecordRoot $rec) } }
+      }
+    } finally { Stop-Watch $p }
+    Write-Result ($kept -and $after -ceq $before) 'Watch adopt earlier: The keeper''s first pass keeps the holder it did not start, with the record unchanged (plant hc2-old-form-refused)'
+    $log = Read-LogLines
+    $iStarted = -1; $iGrace = -1
+    for ($i = 0; $i -lt $log.Count; $i++) {
+      if ($iStarted -lt 0 -and $log[$i] -cmatch ' started ') { $iStarted = $i }
+      if ($iGrace -lt 0 -and $log[$i] -cmatch ' grace seconds=') { $iGrace = $i }
+    }
+    Write-Result ($graced -and $iGrace -ge 0 -and ($iStarted -lt 0 -or $iGrace -lt $iStarted) -and -not ($log -cmatch ' backoff seconds=')) 'Watch adopt earlier: The adopted holder ends and gets the release grace before any start, with no backoff line'
+    Write-Result ($started -and $newLine -cmatch (' -o ConnectTimeout=120 ' + [regex]::Escape((Get-TestAlias 'a')) + '"?\s*\z')) 'Watch adopt earlier: The holder started after it runs with -o ConnectTimeout=120 (plant hc1-no-connect-timeout)' "The started holder's command line is '$newLine'."
   }
 
   # The lock goes when the keeper process is killed, and the holder it started does not carry it on.
