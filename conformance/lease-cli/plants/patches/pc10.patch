@@ -1,0 +1,13 @@
+diff --git a/crates/agentspace-cli/src/commands/project.rs b/crates/agentspace-cli/src/commands/project.rs
+--- a/crates/agentspace-cli/src/commands/project.rs
++++ b/crates/agentspace-cli/src/commands/project.rs
+@@ -124,7 +124,8 @@ pub(super) fn create_locking(
+             }
+             let repository = match repository {
+                 Some(repository) => repository,
+-                None => format!("{}/{name}", one_owner(&list.projects)?),
++                // PLANT pc10-no-owner-added.
++                None => format!("{}/{name}", one_owner(&list.projects).unwrap_or(&name)),
+             };
+             let entry = Entry {
+                 name,

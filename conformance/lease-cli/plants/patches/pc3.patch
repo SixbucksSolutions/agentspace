@@ -1,0 +1,13 @@
+diff --git a/crates/agentspace-cli/src/commands/project.rs b/crates/agentspace-cli/src/commands/project.rs
+--- a/crates/agentspace-cli/src/commands/project.rs
++++ b/crates/agentspace-cli/src/commands/project.rs
+@@ -115,7 +115,8 @@ pub(super) fn create_locking(
+     let list = agentspace_hosts::read_projects(home).map_err(list_error)?;
+     let (entry, created) = match list.projects.iter().find(|p| p.name == name) {
+         Some(entry) => {
+-            agrees(entry, &platforms, given.zip(repository.as_deref()))?;
++            // PLANT pc3-differs-accepted.
++            let _ = agrees(entry, &platforms, given.zip(repository.as_deref()));
+             (Entry::of(entry), false)
+         }
+         None => {

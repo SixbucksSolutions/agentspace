@@ -1,0 +1,15 @@
+diff --git a/crates/agentspace-cli/src/commands/project.rs b/crates/agentspace-cli/src/commands/project.rs
+--- a/crates/agentspace-cli/src/commands/project.rs
++++ b/crates/agentspace-cli/src/commands/project.rs
+@@ -83,7 +83,10 @@ fn operator_beside(own_exe: &Path) -> Option<PathBuf> {
+ /// `project create <name>`: the values, the home folder, the list under the host registry lock, the
+ /// entry found or added, and, once the lock is let go, the token's step.
+ pub fn create(cmd: &ParsedCommand, world: &World<'_>) -> Result<Value, LeaseError> {
+-    create_locking(cmd, world, &agentspace_hosts::lock)
++    // PLANT pc6-no-lock: a lock of a home of its own, which nothing else takes.
++    create_locking(cmd, world, &|home| {
++        agentspace_hosts::lock(&home.join("pc6"))
++    })
+ }
+ 
+ /// [`create`] with the lock's taker given, so that a test of a held lock need not wait 30 seconds.

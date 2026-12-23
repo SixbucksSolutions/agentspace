@@ -1,0 +1,14 @@
+diff --git a/crates/agentspace-hosts/src/projects.rs b/crates/agentspace-hosts/src/projects.rs
+--- a/crates/agentspace-hosts/src/projects.rs
++++ b/crates/agentspace-hosts/src/projects.rs
+@@ -177,6 +177,10 @@ fn read_bytes(home: &Path) -> Result<Option<Vec<u8>>, Failure> {
+     let mut bytes = Vec::new();
+     file.read_to_end(&mut bytes)
+         .map_err(|_| Failure::CannotRead)?;
++    // PLANT pc5-invalid-list-empty.
++    if parse(&bytes).is_err() {
++        return Ok(None);
++    }
+     Ok(Some(bytes))
+ }
+ 

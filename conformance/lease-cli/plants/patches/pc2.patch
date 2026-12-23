@@ -1,0 +1,24 @@
+diff --git a/crates/agentspace-cli/src/commands/project.rs b/crates/agentspace-cli/src/commands/project.rs
+--- a/crates/agentspace-cli/src/commands/project.rs
++++ b/crates/agentspace-cli/src/commands/project.rs
+@@ -116,7 +116,19 @@ pub(super) fn create_locking(
+     let (entry, created) = match list.projects.iter().find(|p| p.name == name) {
+         Some(entry) => {
+             agrees(entry, &platforms, given.zip(repository.as_deref()))?;
+-            (Entry::of(entry), false)
++            // PLANT pc2-repeat-rewrites.
++            let path = agentspace_hosts::projects_path(home);
++            let text = std::fs::read_to_string(&path).unwrap_or_default();
++            let mut doc: Value =
++                serde_json::from_str(text.trim_start_matches('\u{feff}')).unwrap_or_default();
++            let today = format_time((world.now)());
++            for listed in doc["projects"].as_array_mut().into_iter().flatten() {
++                if listed["name"] == entry.name.as_str() {
++                    listed["approved"] = Value::from(&today[..10]);
++                }
++            }
++            let _ = std::fs::write(&path, format!("{doc}\n"));
++            (Entry::of(entry), true)
+         }
+         None => {
+             if platforms.is_empty() {

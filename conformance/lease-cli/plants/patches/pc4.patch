@@ -1,0 +1,13 @@
+diff --git a/crates/agentspace-cli/src/commands/project.rs b/crates/agentspace-cli/src/commands/project.rs
+--- a/crates/agentspace-cli/src/commands/project.rs
++++ b/crates/agentspace-cli/src/commands/project.rs
+@@ -239,7 +239,8 @@ fn one_owner(projects: &[Project]) -> Result<&str, LeaseError> {
+     let first = owners
+         .next()
+         .ok_or_else(|| needed("no listed project has a repository to take the owner from"))?;
+-    if owners.all(|owner| owner.eq_ignore_ascii_case(first)) {
++    // PLANT pc4-first-owner.
++    if owners.all(|_| true) {
+         Ok(first)
+     } else {
+         Err(needed(

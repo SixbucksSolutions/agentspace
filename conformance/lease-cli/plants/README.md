@@ -297,3 +297,33 @@ outside every worktree, with a `CARGO_TARGET_DIR` of its own, and a conformance 
 | pl19 (`pl19-check-late`) | `create`, `renew` and `touch` check the sign-in after their records are written, not before the lock, and fail with the same code and message | `get --wait`'s check, and the order of every other failure: a `renew` of an unknown ID answers `not_found`, and of a released lease `invalid_state` |
 | pl20 (`pl20-no-wait-check`) | A wait, `create --wait` and `get --wait` alike, never checks again after its start | The check at the start |
 | pl21 (`pl21-all-expired`) | Every outcome of the check but success is `expired`: any non-zero exit, a certificate's and `Signature expired` among them, a program that cannot be started, and a call that did not end within its bound | Success, and the bound |
+
+## The v1.13 project create plants
+
+These are the plants of `agentspace project create` (E1.13-T01-S06, #0510; D191 P1 to P7). The rules of
+the first section apply to them as written: a plant is a test asset, applied only to a `git archive`
+extraction outside every worktree, with a `CARGO_TARGET_DIR` of its own, and a conformance verdict is read
+with `scripts\plant-verdict.ps1`. Each conformance result they are meant for, in
+`test-project-create.ps1`, names its plant, or says `(no plant: <why>)`.
+
+- **`patches\pc1.patch` to `patches\pc10.patch` are the ten**, each one fault and one edit, as a diff
+  relative to the tree's root. No script makes them: the patch is the one definition of each. `pc5` and
+  `pc9` edit `crates/agentspace-hosts/src/projects.rs`, and every other one edits
+  `crates/agentspace-cli/src/commands/project.rs`.
+- **Each is also caught by a Rust test of `agentspace-cli`**, in `src/commands/tests/project.rs` (the
+  names below) or, where the row says so, elsewhere. A plant MAY break other tests too.
+- **`pc7` MUST be run only where the `agentspace-operator.exe` beside the program is a stand-in, or a
+  build whose home is a throwaway one**, since the program then starts it.
+
+| Plant | The fault | Its Rust tests |
+|---|---|---|
+| pc1 (`pc1-ignores-platform`) | `--platform` is checked and then ignored, and the project gets `linux/arm64` | `each_platform_is_written_as_given_once_each_and_linux_arm64_alone_is_left_out` |
+| pc2 (`pc2-repeat-rewrites`) | A repeat rewrites the entry, dated today, and says `created` is `true` | `a_repeat_that_agrees_changes_not_a_byte_and_prints_the_entry` |
+| pc3 (`pc3-differs-accepted`) | A repeat that differs from its entry is accepted | `a_repeat_that_differs_is_refused_platform_first_and_changes_nothing` |
+| pc4 (`pc4-first-owner`) | With two owners the first is taken | `the_default_repository_takes_the_lists_one_owner_as_its_first_entry_spells_it` |
+| pc5 (`pc5-invalid-list-empty`) | A list that is not valid is read as empty, and written over | `a_list_that_cannot_be_read_is_internal_and_left_byte_for_byte`; `a_list_that_is_not_valid_or_has_the_project_is_never_written_over` of `agentspace-hosts` |
+| pc6 (`pc6-no-lock`) | The host registry's lock is not taken: the command locks a file that nothing else takes | `a_lock_that_is_held_is_waited_for_and_at_the_end_of_the_wait_is_busy` |
+| pc7 (`pc7-always-console`) | The command takes itself to be at a console always, and so starts the operator beside it | `with_no_console_it_ends_at_once_and_neither_starts_the_operator_nor_reads_stdin` of `tests/project_create.rs` |
+| pc8 (`pc8-token-on-stderr`) | A stored token is written to stderr | `a_token_that_is_stored_is_left_alone_and_shows_nowhere`; on Windows `a_token_in_the_real_store_is_found_and_shows_nowhere` too |
+| pc9 (`pc9-drops-members`) | Adding an entry drops the other entries' `platforms` and `repository` | `a_second_project_leaves_every_other_entry_as_it_was_member_for_member`; `a_later_entry_goes_last_and_every_other_keeps_its_members_and_their_order` of `agentspace-hosts` |
+| pc10 (`pc10-no-owner-added`) | A project with no owner to take is added, its repository made up as `<name>/<name>` | `the_default_repository_takes_the_lists_one_owner_as_its_first_entry_spells_it` |

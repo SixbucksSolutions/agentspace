@@ -1,0 +1,12 @@
+diff --git a/crates/agentspace-cli/src/commands/project.rs b/crates/agentspace-cli/src/commands/project.rs
+--- a/crates/agentspace-cli/src/commands/project.rs
++++ b/crates/agentspace-cli/src/commands/project.rs
+@@ -104,6 +104,8 @@ pub(super) fn create_locking(
+             platforms.push(platform);
+         }
+     }
++    // PLANT pc1-ignores-platform.
++    platforms.clear();
+     let given = flag(cmd, "repository");
+     let repository = given
+         .map(|value| check_value(value, "repository", agentspace_values::repository))
