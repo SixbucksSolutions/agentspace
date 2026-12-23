@@ -330,8 +330,9 @@ which its ProxyCommand adds `-ExecutionPolicy Bypass`.
   below to stderr, writes nothing to stdout, starts no program and exits 1
   ([Exit codes](#exit-codes)). **The operator MUST NOT prompt for anything**, a missing command
   included, because it runs where nobody can answer (inside a ProxyCommand, and under the lease
-  CLI). **The one exception is `github-token`, from v1.10**, a person's command that no program
-  starts, which asks for its token on stdin ([github-token](#github-token); D181 G4).
+  CLI). **The one exception is `github-token`, from v1.10**, a person's command, which
+  asks for its token on stdin ([github-token](#github-token); D181 G4). From v1.13 `agentspace project
+  create` starts it too, at a console alone, for the person who typed it (D191 P6).
 
   | Problem | Message |
   |---|---|
@@ -591,8 +592,10 @@ Nothing is started before these checks either, and none reads a file.
   `cloudformation deploy` had exited, having passed none of its lines through.
 - **`github-token` is the one exception to both rules above, from v1.10** (D181 G4): it prints its
   link and its result to stdout, and reads one line, the token, from its stdin
-  ([github-token](#github-token)). Its failures go to stderr, as every command's do. No agentspace
-  program starts it, so it never runs inside a ProxyCommand.
+  ([github-token](#github-token)). Its failures go to stderr, as every command's do. From v1.13
+  `agentspace project create` starts it, at a console alone and with its stdout sent to stderr (D191 P6),
+  and no other agentspace program does, so it never runs inside a ProxyCommand, under the keeper or under
+  `agentspace lease`.
 - **Help goes to stdout**, with exit 0. **Help that cannot be written**, to a full or closed
   stdout, fails with `agentspace: Could not write the help to stdout.` on stderr and exit 1
   (architect, 2026-11-19, for E0.06-T01-S01).
@@ -5944,8 +5947,10 @@ access token per project, which Terry makes in GitHub's web page for the project
 with Contents, Pull requests, Issues and Workflows read and write, Commit statuses read and Metadata
 read, expiring after 366 days (D181 G2). Where and how it is kept is state.md's ([A project's GitHub
 token](state.md#a-projects-github-token)); the token push carries it to the project's hosts (D181
-G5; [The token push](#the-token-push)). **It is a person's command**: no agentspace program starts
-it, and it is the one command that reads its stdin. It reaches no host, makes no AWS call, starts
+G5; [The token push](#the-token-push)). **It is a person's command**: from v1.13 `agentspace project
+create` starts it at a console alone, for the person who typed it ([lease-api.md, `project
+create`](lease-api.md#agentspace-project-create); D191 P6), and no other agentspace program does. It is
+the one command that reads its stdin. It reaches no host, makes no AWS call, starts
 no program and reads no host's record.
 
 **Help:**

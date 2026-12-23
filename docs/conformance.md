@@ -5887,6 +5887,7 @@ the story MUST pass every result line.**
 | `pc11-writes-in-place` | The old list is emptied before it is replaced, so a write that fails loses it | PC23 |
 | `pc12-refused-but-changed` | A repeat that differs is refused, but its entry is dated today all the same | PC9 |
 | `pc13-sorts-platforms` | The platforms are written sorted by name, not in the order given | One of PC4 |
+| `pc14-operator-stdout` | What the operator prints goes to stdout, beside the document | PC21 and PC22 |
 
 - **What no case shows:** that the console is the test `project create` makes on both standard input
   and standard error, since each case has both or neither; and that the lock is let go before the

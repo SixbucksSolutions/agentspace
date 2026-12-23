@@ -304,9 +304,9 @@ These are the plants of `agentspace project create` (E1.13-T01-S06, #0510; D191 
 the first section apply to them as written: a plant is a test asset, applied only to a `git archive`
 extraction outside every worktree, with a `CARGO_TARGET_DIR` of its own, and a conformance verdict is read
 with `scripts\plant-verdict.ps1`. Each conformance result they are meant for, in
-`test-project-create.ps1`, names its plant, or says `(no plant: <why>)`.
+`test-project-create.ps1` or `test-project-create-console.ps1`, names its plant, or says `(no plant: <why>)`.
 
-- **`patches\pc1.patch` to `patches\pc13.patch` are the thirteen**, each one fault and one edit, as a diff
+- **`patches\pc1.patch` to `patches\pc14.patch` are the fourteen**, each one fault and one edit, as a diff
   relative to the tree's root. No script makes them: the patch is the one definition of each. `pc5`,
   `pc9` and `pc11` edit `crates/agentspace-hosts/src/projects.rs`, and every other one edits
   `crates/agentspace-cli/src/commands/project.rs`.
@@ -330,3 +330,4 @@ with `scripts\plant-verdict.ps1`. Each conformance result they are meant for, in
 | pc11 (`pc11-writes-in-place`) | The old list is emptied before the replace, so a write that fails loses it | `a_list_that_cannot_be_written_is_internal_and_left_as_it_was`, on Linux; `a_write_that_fails_is_an_error_and_the_write_waits_as_the_registrys_does` of `agentspace-hosts` |
 | pc12 (`pc12-refused-but-changed`) | A repeat that differs is refused, but its entry is dated today all the same | `a_repeat_that_differs_is_refused_platform_first_and_changes_nothing` |
 | pc13 (`pc13-sorts-platforms`) | The platforms are written sorted by name, not in the order given | `each_platform_is_written_as_given_once_each_and_linux_arm64_alone_is_left_out` |
+| pc14 (`pc14-operator-stdout`) | What the operator prints goes to stdout, beside the document | `the_installed_operator_reads_our_stdin_and_its_stdout_goes_to_our_stderr`, on Linux |

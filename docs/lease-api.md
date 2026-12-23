@@ -453,6 +453,9 @@ record, and v2's changes to the same places are in [Changes from v1](#changes-fr
     connections a failed `release` ended are. Its message MUST say that the change was made and
     that `get` or `list` shows it, as in `agentspace lease create failed: The lease was
     recorded, but its document could not be written. Run 'agentspace lease list' to see it.`
+    From v1.13 it holds for a `project create` that added its project too, whose message MUST say that
+    running the command again shows it: `agentspace project create failed: The project was added, but its
+    document could not be written. Run the command again to see it.`
 - **Members appear in the order this page lists them**, but a caller MUST NOT depend on the order.
 - **A string MAY use any escape that JSON allows**, and MUST escape what JSON requires. A caller
   MUST compare parsed values, never bytes.
@@ -3364,8 +3367,8 @@ so a person makes it, once per project:
   with the console's echo off, and stores it encrypted. What it prints goes to stderr. The command waits
   for it with no bound, since a person is making the token. **A console means that stdin and stderr are
   both one.**
-- **With no console, as in an agent's session, nothing is started, stdin is not read, and the command
-  never waits.**
+- **With no console, which is what an agent's session usually has, nothing is started, stdin is not read,
+  and the command never waits.**
 - **`github_token` is `stored` only when the token can be read once that is done**, and otherwise
   `missing`. A missing token fails nothing: the exit code is 0, and a lease of the project works. Only
   `gh` and `git` over https on the project's hosts wait for it. One line on stderr then says so and gives
@@ -3405,8 +3408,8 @@ so a person makes it, once per project:
 
 | Code | Field | When |
 |---|---|---|
-| `usage` | `project` | No name. |
 | `usage` | None, or the flag | Anything else in [Command lines](#command-lines): a second positional argument, an unknown option, `--project` among them, a flag with no value or an empty one, or `--repository` given twice. |
+| `usage` | `project` | No name. |
 | `invalid_value` | `project`, then `platform`, then `repository` | A value outside its accepted forms, or a platform that is not one of the three. The first bad `--platform` in line order is named. |
 | `internal` | None | No home folder, or the list could not be locked or read. |
 | `invalid_value` | `platform`, then `repository` | The project is on the list, and what was given differs from its entry. |
@@ -3692,7 +3695,7 @@ them differently where this page does not say MUST.
 | `internal` | Records unwritable after a ready place (`create`), its undo leaving files | `agentspace lease create failed: The lease records could not be written: <why>. No lease was recorded, and these could not be removed: <leftover>, <leftover>.`, each leftover named as [Concurrency and atomicity](#concurrency-and-atomicity) says; when the undo failed and named none, the last sentence is `No lease was recorded, but some of the lease's files could not be removed.` (architect, 2026-11-19, for E0.05-T03-S02) |
 | `internal` | Records unwritable (`renew`), and the previous certificate not put back | `agentspace lease renew failed: The lease records could not be written: <why>. Its previous certificate could not be put back; renew the lease again.` (architect, 2026-11-19, for E0.05-T03-S02) |
 | `internal` | `AGENTSPACE_PROXY_COMMAND` not valid text (`create`) | `agentspace lease create failed: AGENTSPACE_PROXY_COMMAND is not valid text. Nothing was recorded.`, before any driver is asked. A `SystemRoot` that is not valid text is read as unset ([docs/state.md](state.md#the-alias-file)) (architect, 2026-11-19, for E0.05-T03-S02) |
-| `internal` | Anything else | `agentspace lease <sub> failed: <what failed>`, where `<what failed>` meets the rules above. Before a subcommand is read, it is `agentspace lease failed: <what failed>`, and a message that would otherwise be empty is `agentspace lease failed.` |
+| `internal` | Anything else | `agentspace lease <sub> failed: <what failed>`, where `<what failed>` meets the rules above. Before a subcommand is read, it is `agentspace lease failed: <what failed>`, and a message that would otherwise be empty is `agentspace lease failed.` **For `project create`, this row, "No home folder" and the working folder's row say `agentspace project create failed:` in place of `agentspace lease <sub> failed:`** |
 
 ## Environment
 
@@ -3745,6 +3748,8 @@ starts, and one that is unset or empty means the default.
   ([docs/driver.md](driver.md#starting-a-provisioning-run)). So a check MUST keep
   `AGENTSPACE_STATE_DIR`, `AGENTSPACE_SSH_DIR` and `AGENTSPACE_PROXY_COMMAND` the same across a
   `pending` lease's `create`, every `get` of it and its `release`.
+- **No variable of agentspace's moves the project list**, `AGENTSPACE_STATE_DIR` included, so a check that
+  runs `project create` MUST point `USERPROFILE` at a throwaway home of its own (from v1.13; D191 P2).
 - **`LOCALAPPDATA` is the caller's system's, not agentspace's, and from v2 `create --board` finds
   localswim's service receipt under it**, at localswim's documented path,
   `<LOCALAPPDATA>\localswim-v2\service.json` ([The board read](#the-board-read); architect,

@@ -390,7 +390,11 @@ fn a_run_held_by_another_process_does_not_hold_the_guards_lock() {
     let mut helper = Helper::start(t.path(), PROJECT, 3000);
     assert_eq!(helper.next_line(Duration::from_secs(30)), "held");
     assert!(try_guard_lock(t.path()).unwrap().is_some());
-    assert!(!guard_is_running(t.path()).unwrap());
+    // On Linux, another test thread's fork can hold the dropped lock's descriptor until its exec.
+    assert!(
+        free_within(FREE_WITHIN, || !guard_is_running(t.path()).unwrap()),
+        "No guard is running once its lock is dropped"
+    );
     helper.kill();
 }
 

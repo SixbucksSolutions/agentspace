@@ -18,7 +18,8 @@
 #   Without it, each case is SKIPPED. The operator's file is not opened.
 # - Every wait has a bound. At a bound, only the processes this check started are ended.
 #
-# The cases, neither with a plant: PC21, a token typed at the prompt is stored; PC22, Enter alone stores nothing.
+# The cases: PC21, a token typed at the prompt is stored; PC22, Enter alone stores nothing. Each fails on the plant
+# pc14-operator-stdout: what the operator prints goes to standard output, beside the document.
 param([string]$ChildSpec = '')
 
 $ErrorActionPreference = 'Stop'
@@ -337,8 +338,8 @@ function Get-PccMarkerFiles {
 }
 
 $sec = 'lease-api.md#agentspace-project-create; operator.md#github-token'
-$pc21 = "PC21 ($sec): At a real console, the link is shown, a token typed at the prompt is stored and never shown, the document says stored, and a later run with no console says stored (no plant: pc7 holds at a console anyway, and PC15 catches pc8)"
-$pc22 = "PC22 ($sec): At a real console, Enter alone at the prompt stores nothing, and the command succeeds with missing and its one line (no plant: no plant edits an empty answer)"
+$pc21 = "PC21 ($sec): At a real console, the link is shown, a token typed at the prompt is stored and never shown, the document says stored, and a later run with no console says stored (plant pc14-operator-stdout)"
+$pc22 = "PC22 ($sec): At a real console, Enter alone at the prompt stores nothing, and the command succeeds with missing and its one line (plant pc14-operator-stdout)"
 
 $program = Get-ConformanceProgram -Variable 'AGENTSPACE_CMD'
 if (-not $program -or -not (Test-Path -LiteralPath (Join-Path (Split-Path -Parent ([IO.Path]::GetFullPath($program))) 'agentspace-operator.exe') -PathType Leaf)) {

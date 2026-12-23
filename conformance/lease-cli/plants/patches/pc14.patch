@@ -1,0 +1,13 @@
+diff --git a/crates/agentspace-cli/src/commands/project.rs b/crates/agentspace-cli/src/commands/project.rs
+--- a/crates/agentspace-cli/src/commands/project.rs
++++ b/crates/agentspace-cli/src/commands/project.rs
+@@ -64,7 +64,8 @@
+         cmd.args(["github-token", "-Project", project])
+             .stdin(Stdio::inherit())
+             // Stdout holds this command's one document and nothing else.
+-            .stdout(Stdio::from(std::io::stderr()))
++            // PLANT pc14-operator-stdout.
++            .stdout(Stdio::inherit())
+             .stderr(Stdio::inherit());
+         agentspace_run::prepare_child_env(&mut cmd);
+         if let Ok(mut child) = agentspace_run::start_guarded(&mut cmd) {

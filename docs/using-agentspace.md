@@ -110,7 +110,8 @@ a host by hand. The whole life, from nothing to a retired host:
      keeper](#what-a-project-asks-of-agentspaces-keeper)).
    - **Terry makes the project's GitHub token, once**, since GitHub gives a program no way to make one
      (D191 P6). Run at a console, the command prints the link that makes the token, and reads the token
-     with the echo off. **In an agent's session it reads nothing and never waits**: the JSON says
+     with the echo off. **With no console, as in most agents' sessions, it reads nothing and never
+     waits**: the JSON says
      `"github_token":"missing"`, and one line on stderr gives the command that stores the token. **The
      session MUST hand Terry that line, and MUST NOT run the command itself**, since it is an
      `agentspace-operator` command ([What a project's session MUST NOT

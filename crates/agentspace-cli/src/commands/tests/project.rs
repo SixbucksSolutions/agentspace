@@ -11,7 +11,7 @@ use agentspace_state::{GithubToken, OutputKind, StateFailure, validate_output};
 
 use super::*;
 use crate::commands::TokenStep;
-use crate::commands::project::create_locking;
+use crate::commands::project::{create_locking, operator_beside};
 use crate::{LeaseError, ParsedCommand};
 
 /// The token's step of every world that no `project create` runs in: a tripwire.
@@ -594,11 +594,11 @@ fn a_lock_that_is_held_is_waited_for_and_at_the_end_of_the_wait_is_busy() {
         assert_eq!(list_text(&env), LISTED);
     }
     // The command's own lock waits, and goes on once the holder lets go.
+    let began = std::time::Instant::now();
     let let_go = std::thread::spawn(move || {
         std::thread::sleep(std::time::Duration::from_millis(300));
         drop(held);
     });
-    let began = std::time::Instant::now();
     printed(&run(&env, &["new"]));
     assert!(began.elapsed() >= std::time::Duration::from_millis(250));
     let_go.join().unwrap();
@@ -743,6 +743,79 @@ fn a_token_in_the_real_store_is_found_and_shows_nowhere() {
     }
 }
 
+/// A program file that is not a full path names no operator, since a `PATH` could answer for it.
+#[test]
+fn an_operator_is_named_only_beside_a_full_path() {
+    let dir = tempfile::TempDir::new().unwrap();
+    assert_eq!(
+        operator_beside(&dir.path().join("agentspace")),
+        Some(dir.path().join("agentspace-operator.exe"))
+    );
+    for own_exe in ["agentspace", "bin/agentspace", ""] {
+        assert_eq!(operator_beside(Path::new(own_exe)), None, "{own_exe:?}");
+    }
+}
+
+/// The operator reads this process's stdin, for a person types the token into it, and what it prints to
+/// stdout goes to this process's stderr, since stdout holds the one document. The streams are a
+/// process's, so the test runs itself again as a child, with three pipes, to look at them.
+#[cfg(unix)]
+#[test]
+fn the_installed_operator_reads_our_stdin_and_its_stdout_goes_to_our_stderr() {
+    use crate::commands::Installed;
+    use std::io::Write;
+    use std::os::unix::fs::PermissionsExt;
+    use std::process::{Command, Stdio};
+    const CHILD: &str = "S06_TEST_OPERATOR_BESIDE";
+    if let Some(own_exe) = std::env::var_os(CHILD) {
+        Installed.run_operator(Path::new(&own_exe), "demo");
+        return;
+    }
+    let dir = tempfile::TempDir::new().unwrap();
+    let operator = dir.path().join("agentspace-operator.exe");
+    fs::write(
+        &operator,
+        "#!/bin/sh\nread line\necho \"operator stdout, read $line\"\necho 'operator stderr' >&2\n",
+    )
+    .unwrap();
+    fs::set_permissions(&operator, fs::Permissions::from_mode(0o755)).unwrap();
+    let name = concat!(
+        module_path!(),
+        "::the_installed_operator_reads_our_stdin_and_its_stdout_goes_to_our_stderr"
+    );
+    let mut seen = (String::new(), String::new());
+    // A script another thread's fork still holds open for writing cannot start, for a moment.
+    for _ in 0..100 {
+        let mut child = Command::new(std::env::current_exe().unwrap())
+            .args(["--exact", name.split_once("::").unwrap().1, "--nocapture"])
+            .env(CHILD, dir.path().join("agentspace"))
+            .stdin(Stdio::piped())
+            .stdout(Stdio::piped())
+            .stderr(Stdio::piped())
+            .spawn()
+            .unwrap();
+        // An operator that never started leaves the pipe unread, and the next try writes again.
+        let _ = child.stdin.take().unwrap().write_all(b"a typed line\n");
+        let out = child.wait_with_output().unwrap();
+        assert!(out.status.success());
+        seen = (
+            String::from_utf8(out.stdout).unwrap(),
+            String::from_utf8(out.stderr).unwrap(),
+        );
+        if seen.1.contains("operator stderr") {
+            break;
+        }
+        std::thread::sleep(std::time::Duration::from_millis(20));
+    }
+    let (stdout, stderr) = seen;
+    assert!(stdout.contains("1 passed"), "{stdout}");
+    assert!(!stdout.contains("operator std"), "{stdout}");
+    assert!(
+        stderr.contains("operator stdout, read a typed line\n"),
+        "{stderr}"
+    );
+}
+
 /// The program's own operator run, against a stand-in script beside a made-up program file.
 #[cfg(unix)]
 #[test]
@@ -753,10 +826,6 @@ fn the_installed_operator_is_the_one_beside_the_program_and_is_given_no_token() 
     let own_exe = dir.path().join("agentspace");
     // None is there: nothing is started, and nothing fails.
     Installed.run_operator(&own_exe, "demo");
-    // A program file that is not a full path names none, since a `PATH` could answer for it.
-    Installed.run_operator(Path::new("agentspace"), "demo");
-    Installed.run_operator(Path::new(""), "demo");
-
     let operator = dir.path().join("agentspace-operator.exe");
     let seen = dir.path().join("seen");
     fs::write(

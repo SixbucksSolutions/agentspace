@@ -75,7 +75,7 @@ impl TokenStep for Installed {
 
 /// The operator beside this program. A path that is not full names none, since it would be looked for
 /// on the `PATH`.
-fn operator_beside(own_exe: &Path) -> Option<PathBuf> {
+pub(super) fn operator_beside(own_exe: &Path) -> Option<PathBuf> {
     let program = own_exe.parent()?.join("agentspace-operator.exe");
     program.is_absolute().then_some(program)
 }
