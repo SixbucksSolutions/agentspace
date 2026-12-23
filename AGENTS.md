@@ -438,7 +438,8 @@ lease API: projects ask for compute and get a way to SSH in, without knowing wha
   2026-12-23: "yeah let's turn those into 1.13 and renumber the rest please"; D190): it folds #0500, #0505, #0506 and
   #0507, so Backlog is empty. Codex support (#0499) is v1.14, #0337 is v1.15 and #0338 is v1.16; the bullets above name
   them as they were numbered then. v1.13 MUST NOT be broken into stories until Terry says so. **The architect who lays
-  it out reads #0508 whole, then D189 and D190.** Codex support's layout picks up after it, when Terry says so.
+  it out reads [docs/handoff-v1.13.md](docs/handoff-v1.13.md) first**; it stands alone. Codex support's layout
+  picks up after it, when Terry says so.
 - **Where v1.0 got to before its layout:** D105 to D121 in [docs/decisions.md](docs/decisions.md), from
   2026-11-28. The real project is ItineraryWatch, on `linux/arm64` (D105, D106, D109, D110). Every
   host moved to us-east-2, and the four us-west-2 hosts were torn down (D107). v1.0-T00 ran ahead of
