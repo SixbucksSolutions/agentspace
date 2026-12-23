@@ -174,8 +174,9 @@ then each runs by its full path, `%USERPROFILE%\.agentspace\bin\agentspace-opera
 RFC 2119 keywords; the capitals are load-bearing.
 
 **The lease CLI is the installed `agentspace`**, `%USERPROFILE%\.agentspace\bin\agentspace.exe`,
-the Rust build of D38. It is `agentspace lease`, whose contract is
-[docs/lease-api.md](docs/lease-api.md). `--help` works at every level, and every subcommand works.
+the Rust build of D38. It is `agentspace lease` and, from v1.13, `agentspace project create`, which adds
+a project (D191 P1). The contract of both is [docs/lease-api.md](docs/lease-api.md). `--help` works at
+every level, and every subcommand works.
 Leases are kept in `%USERPROFILE%\.agentspace\leases.json`, or in the folder that
 `AGENTSPACE_STATE_DIR` names.
 
@@ -863,10 +864,11 @@ no sign-in** (D181 G1 to G8, closing card #0009):
   in.
 - **Codex is not signed in**, and nothing of agentspace's uses it. The bootstrap still installs both
   tools, as the profile promises.
-- **gh and git use the project's GitHub token on a Linux host**, once agentspace's keeper has stored
-  it on the laptop with `agentspace-operator github-token -Project <project>`, on Terry's word: the
-  token push puts it on the host at the next connection, and the host's `gh` and `git` wrappers use
-  it ([operator.md, A Linux host's files](docs/operator.md#a-linux-hosts-files)). Until then, gh is
+- **gh and git use the project's GitHub token on a Linux host**, once it is stored on
+  the laptop, by `agentspace project create` at a console or by `agentspace-operator github-token
+  -Project <project>` (D181 G4, D191 P6): the token push puts it on the host at the next connection,
+  and the host's `gh` and `git` wrappers use it
+  ([operator.md, A Linux host's files](docs/operator.md#a-linux-hosts-files)). Until then, gh is
   signed in by hand at step 5.
 
 The operator's provisioning run ends by printing where it is:
@@ -898,7 +900,8 @@ the alias `agentspace-host.<project>.linux-amd64`. A Windows host's is
 2. **Start once the host is `ready`**: its log,
    `%USERPROFILE%\.agentspace\hosts\<project>\provision.log`, ends `run done`, and step 3's
    `status -Host <project>` shows the host `ready`. Only a project listed in
-   `%USERPROFILE%\.agentspace\projects.json` gets a host (D54), and adding one takes Terry's yes.
+   `%USERPROFILE%\.agentspace\projects.json` gets a host (D54), and `agentspace project create
+   <project>` adds one ([lease-api.md](docs/lease-api.md#agentspace-project-create); D191 P1).
    A lease for the project answers `pending` until its host is ready.
    - **A new host's first provisioning run waits out its first patch run in `sync`**, up to 30
      minutes, and then makes the host `ready` (#0163, fixed by v0.08, D61; shown live in
@@ -1011,11 +1014,12 @@ Linux procedure:
    the sign-in does MUST be renewed before its `expires_at`, since nothing renews it on its own.
 2. **Start once the host is `ready`**: its log,
    `%USERPROFILE%\.agentspace\hosts\<project>.windows-amd64\provision.log`, ends `run done`, and
-   step 3's `status` shows the host `ready`. Only a project that Terry has approved for
-   `windows/amd64` in `%USERPROFILE%\.agentspace\projects.json` gets a Windows host, and each new
-   platform takes his yes (D91). For a project not approved, the lease is `unsatisfiable` with
-   `no_capacity`, and its message names the platform. A lease for the project answers `pending`
-   until its host is ready.
+   step 3's `status` shows the host `ready`. Only a project listed for `windows/amd64` in
+   `%USERPROFILE%\.agentspace\projects.json` gets a Windows host (D91): `agentspace project create
+   <project> --platform windows/amd64` adds a new project so, and agentspace's keeper adds the platform
+   to a listed one on Terry's word (D191 P1, P5). For a project not approved for it, the lease is
+   `unsatisfiable` with `no_capacity`, and its message names the platform. A lease for the project
+   answers `pending` until its host is ready.
 3. **Sign the operator's one-hour certificate:**
 
    ```bat
@@ -1337,11 +1341,11 @@ done once per host, by Terry, at the host's shell prompt, under the steps of
 [Signing in on a new host](#signing-in-on-a-new-host) or
 [Signing in on a new Windows host](#signing-in-on-a-new-windows-host).
 
-- **gh on a Linux host:** the project's GitHub token replaces gh's sign-in once agentspace's keeper
-  has stored it on the laptop with `agentspace-operator github-token -Project <project>`. The token
-  push puts it on the host at the next connection, and the host's `gh` and `git` wrappers use it
-  ([operator.md, A Linux host's files](docs/operator.md#a-linux-hosts-files)). gh SHOULD NOT then
-  be signed in by hand.
+- **gh on a Linux host:** the project's GitHub token replaces gh's sign-in once it is stored on the
+  laptop, by `agentspace project create` at a console or by `agentspace-operator github-token -Project
+  <project>`. The token push puts it on the host at the next connection, and the host's `gh` and `git`
+  wrappers use it ([operator.md, A Linux host's files](docs/operator.md#a-linux-hosts-files)). gh SHOULD
+  NOT then be signed in by hand.
 - **gh on a Windows host**, which the project's token does not reach (D181 G9), **and on a Linux
   host until the token is stored:** `gh auth login`, choosing HTTPS and the web browser; it prints
   a code to enter at `https://github.com/login/device`.

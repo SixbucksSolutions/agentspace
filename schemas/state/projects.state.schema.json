@@ -1,8 +1,8 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "$id": "https://github.com/SixbucksSolutions/agentspace/schemas/state/v0/projects.state.schema.json",
-  "title": "Project list (laptop, written by a person)",
-  "description": "%USERPROFILE%\\.agentspace\\projects.json (D54, D55, D91): the projects that may have a host made, each with the date Terry approved it, and from v0.12 the platforms each MAY have a host made on, each with the date Terry approved it (D91, Q21). Written by a person, read by the driver and the operator, and never added to by agentspace on its own. It governs only making a host: a project that has a host on a platform in hosts.json is placed on that platform whether the list approves it or not. A missing file lists nothing. Strict like the contract's output schemas: anchored patterns end with $(?!\\n). A file in which two entries share a name is not valid, though this schema cannot refuse it. A program before v0.12 refuses an entry holding platforms, so v0.12's programs MUST be installed together (D91); the version stays 0, since an older reader refuses such a file rather than misreading it. The same holds for repository, from v1.10 (D181 G3): a program before v1.10 refuses an entry holding it. See docs/state.md, \"The project list\".",
+  "title": "Project list (laptop, written by agentspace project create, or by a person)",
+  "description": "%USERPROFILE%\\.agentspace\\projects.json (D54, D55, D91): the projects that may have a host made, each with the date it was added, and from v0.12 the platforms each MAY have a host made on, each with the date it was added (D91). Until v1.13 each date was the day of Terry's yes, and a person wrote every entry. From v1.13 agentspace project create adds an entry, and changes none (D191 P1, P2, P5); agentspace's keeper makes any other change, on Terry's word. Read by those two, the driver and the operator. It governs only making a host: a project that has a host on a platform in hosts.json is placed on that platform whether the list approves it or not. A missing file lists nothing. Strict like the contract's output schemas: anchored patterns end with $(?!\\n). A file in which two entries share a name is not valid, though this schema cannot refuse it. A program before v0.12 refuses an entry holding platforms, so v0.12's programs MUST be installed together (D91); the version stays 0, since an older reader refuses such a file rather than misreading it. The same holds for repository, from v1.10 (D181 G3): a program before v1.10 refuses an entry holding it. See docs/state.md, \"The project list\".",
   "type": "object",
   "additionalProperties": false,
   "required": ["version", "projects"],
@@ -28,11 +28,11 @@
           "pattern": "^[a-z0-9]([a-z0-9-]{0,30}[a-z0-9])?$(?!\\n)"
         },
         "approved": {
-          "description": "The date Terry approved the project, as YYYY-MM-DD.",
+          "description": "The date the project was added, as YYYY-MM-DD, in UTC when agentspace project create added it. Until v1.13, the date Terry approved it.",
           "$ref": "#/$defs/date"
         },
         "platforms": {
-          "description": "From v0.12 (D91, D101; architect, 2026-11-26, for v0.12-T01, pin P4): the whole list of platforms the project MAY have a host made on, each with the date Terry approved it. When present, linux/arm64 is approved only if it is listed. Absent means linux/arm64 alone, approved on the entry's approved, which is what every entry before v0.12 is. At least one item. Two items naming one platform make the file not valid, as two entries of one name do: this schema refuses two equal items (uniqueItems), and two items naming linux/arm64, linux/amd64 or windows/amd64, the platforms v0.12 supports (D98), by maxContains, but cannot refuse two naming any other platform with different dates, since JSON Schema cannot compare two items' members; docs/state.md's text covers them. A platform agentspace does not support MAY be listed, a platform with a variant included (pin P21), and approving it has no effect. Written after approved.",
+          "description": "From v0.12 (D91, D101; architect, 2026-11-26, for v0.12-T01, pin P4): the whole list of platforms the project MAY have a host made on, each with the date it was added. When present, linux/arm64 is approved only if it is listed. Absent means linux/arm64 alone, approved on the entry's approved, which is what every entry before v0.12 is. At least one item. Two items naming one platform make the file not valid, as two entries of one name do: this schema refuses two equal items (uniqueItems), and two items naming linux/arm64, linux/amd64 or windows/amd64, the platforms v0.12 supports (D98), by maxContains, but cannot refuse two naming any other platform with different dates, since JSON Schema cannot compare two items' members; docs/state.md's text covers them. A platform agentspace does not support MAY be listed, a platform with a variant included (pin P21), and approving it has no effect. Written after approved.",
           "type": "array",
           "minItems": 1,
           "uniqueItems": true,
@@ -44,14 +44,14 @@
           ]
         },
         "repository": {
-          "description": "From v1.10 (D181 G3): the project's one GitHub repository, <owner>/<name>, for which its GitHub token is made (agentspace-operator github-token; docs/state.md, A project's GitHub token). The owner is 1 to 39 letters, digits and '-', starting and ending with a letter or digit; the name is 1 to 100 letters, digits, '.', '_' and '-', and neither . nor .. Optional: an entry without it has no repository, and github-token refuses to store a token for it. Written by the keeper on Terry's word, like any other change to an entry. Written after platforms when present, else after approved.",
+          "description": "From v1.10 (D181 G3): the project's one GitHub repository, <owner>/<name>, for which its GitHub token is made (agentspace-operator github-token; docs/state.md, A project's GitHub token). The owner is 1 to 39 letters, digits and '-', starting and ending with a letter or digit; the name is 1 to 100 letters, digits, '.', '_' and '-', and neither . nor .. Optional: an entry without it has no repository, and github-token refuses to store a token for it. Written by agentspace project create in the entry it adds (from v1.13), and otherwise by the keeper on Terry's word, like any other change to an entry. Written after platforms when present, else after approved.",
           "type": "string",
           "pattern": "^[A-Za-z0-9]([A-Za-z0-9-]{0,37}[A-Za-z0-9])?/(?!\\.\\.?$)[A-Za-z0-9._-]{1,100}$(?!\\n)"
         }
       }
     },
     "approval": {
-      "description": "One platform's approval: the platform, then the date Terry approved it for the project. No other member is allowed.",
+      "description": "One platform's approval: the platform, then the date it was added for the project. No other member is allowed.",
       "type": "object",
       "additionalProperties": false,
       "required": ["platform", "approved"],
@@ -61,7 +61,7 @@
           "$ref": "#/$defs/platform"
         },
         "approved": {
-          "description": "The date Terry approved this platform for the project, as YYYY-MM-DD, the form of the entry's approved.",
+          "description": "The date this platform was added for the project, as YYYY-MM-DD, the form of the entry's approved.",
           "$ref": "#/$defs/date"
         }
       }

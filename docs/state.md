@@ -115,6 +115,10 @@ and each ruling is cited "architect, 2026-12-05, for v1.2-T04, pin Pn" where it 
 `touched_at`, the time its lease last proved life from the laptop, which no output prints
 ([What a recorded touch adds](#what-a-recorded-touch-adds)).
 
+**A project list that agentspace writes (v1.13, D191 P1 to P7, #0510).** `agentspace project create`
+adds an entry to the project list, which until then a person alone wrote. Its form does not change
+([The project list](#the-project-list)).
+
 **Defects carried in.** #0041's second and third points (a record without its driver; the order
 of renew's and release's writes) are carried into this page as requirements on behavior (D28,
 D34), where they touch the files; the rest of #0041, and #0029, are
@@ -365,12 +369,13 @@ of any other file replaced this way SHOULD share the same**; the keeper's reader
 files share read only, and the writer's retry below covers them
 ([Requirements the prototype does not meet yet](#requirements-the-prototype-does-not-meet-yet)).
 **A writer whose rename fails because another process holds the file without sharing delete MAY
-retry, and MUST stop retrying within 10 seconds for the lease state file and the host registry,
-and 5 seconds for the keeper's JSON files**, then fail. A
+retry, and MUST stop retrying within 10 seconds for the lease state file, the host registry and the
+project list, and 5 seconds for the keeper's JSON files**, then fail. A
 retry of the lease state file runs under [the lease state lock](#the-lease-state-lock), so its
 time is part of the time the command holds the lock, and of the 30 seconds another changing
-command waits for it; it adds no wait of its own to that limit. A retry of the host registry runs
-under [the host registry lock](#the-host-registry-lock) the same way. The prototype retries every 20 milliseconds for 10 seconds (the lease state file)
+command waits for it; it adds no wait of its own to that limit. A retry of the host registry, or of the
+project list, runs under [the host registry lock](#the-host-registry-lock) the same way. The prototype
+retries every 20 milliseconds for 10 seconds (the lease state file)
 or every 50 milliseconds for 5 seconds (the keeper's JSON files).
 
 **Which failures of a Windows rename mean the file is in use** (architect, 2026-11-30, ruling R6
@@ -472,9 +477,10 @@ section, which this table only summarizes. "Never" under Removed means agentspac
 | `<state folder>\leases.json.<hex>.tmp` | The state file's temporary file | The same | None | At once |
 | `<state folder>\release.log` | [The release log](#the-release-log) (D59, D63; pin P16; architect, 2026-11-21, for v0.08-T01) | The EC2 driver's `release`, and from v1.08 `agentspace-operator down -Unleased` (D175 K14, #0478); each appends to it through the driver's one writer, and nobody else writes it | People | Never |
 | `%USERPROFILE%\.agentspace\hosts.json` | [The host registry](#the-host-registry) (D45) | The driver, in `create` and in `get` through `check_pending`; `provision`, which from v0.10 also records `last_success_at` at the end of a run that succeeded (D77; architect, 2026-11-24, for v0.10-T01, pin P23); an operator command that caches a host's instance ID; every `deploy` that names or implies a host, `provision`'s deploy step included, which records `instance_type` (D67, D71); the ProxyCommand, only a missing `instance_id`; from v0.12-T06 `retire`, which removes a record's `instance_type` and then the record (D104) | The driver; the operator's commands; the ProxyCommand, without its lock but for that write; the keeper, read-only and without its lock; the guard, read-only and without its lock (architect, 2026-11-21, for v0.08-T01, pin P18). Never `list`, `renew` or `release` | Never; a record, by `retire` alone |
-| `%USERPROFILE%\.agentspace\hosts.lock` | [The host registry lock](#the-host-registry-lock) | Every writer of `hosts.json` | None; it is held, not read | Never |
+| `%USERPROFILE%\.agentspace\hosts.lock` | [The host registry lock](#the-host-registry-lock) | Every writer of `hosts.json`; from v1.13 `agentspace project create`, for `projects.json` | None; it is held, not read | Never |
 | `%USERPROFILE%\.agentspace\hosts.json.<hex>.tmp` | The host registry's temporary file | The same | None | At once |
-| `%USERPROFILE%\.agentspace\projects.json` | [The project list](#the-project-list) (D54) | A person, or the architect with Terry's yes; never agentspace | The driver and `provision`, for a project with no host on the lease's or the run's platform (D91) | Never |
+| `%USERPROFILE%\.agentspace\projects.json` | [The project list](#the-project-list) (D54) | From v1.13 `agentspace project create`, which adds an entry and changes none (D191 P2); agentspace's keeper, on Terry's word, for any other change | The driver and `provision`, for a project with no host on the lease's or the run's platform (D91); from v1.10 `github-token`, for the project's `repository`; from v1.13 `agentspace project create` | Never |
+| `%USERPROFILE%\.agentspace\projects.json.<hex>.tmp` | Its temporary file, from v1.13 | `agentspace project create` | None | At once |
 | `%USERPROFILE%\.agentspace\regions.json` | [The regions file](#the-regions-file) (D183 R3, D184 L4), from v1.11 | `agentspace-operator region -Set`, which writes `current` alone, and `network`, which adds its region's network; `scripts/set-v111-us-east-2-zones.ps1`, once, for `us-east-2`'s network made before v1.11 | `region`; `network`; from E1.11-T01-S03 a stack deploy that creates a host, for the current region and its network | Never |
 | `%USERPROFILE%\.agentspace\regions.json.<hex>.tmp` | Its temporary file | Its writers | None | At once |
 | `%USERPROFILE%\.agentspace\regions.json.before-v1.11` | The regions file as it was before v1.11's install, a copy kept for a person ([The regions file](#the-regions-file); D184 L4) | `scripts/set-v111-us-east-2-zones.ps1`, once, before its own write, only when `regions.json` exists; the script refuses to run again while this copy exists | A person, to put the earlier file back; never agentspace | Never |
@@ -1944,8 +1950,8 @@ the files on this page** (D49, D55; architect, 2026-11-20, for v0.07-T01, the de
 
 **`%USERPROFILE%\.agentspace\projects.json` lists the projects that may have a host made (D54,
 D55), and from v0.12 the platforms each MAY have a host made on (D91).** A host costs money while
-it exists, so a mistyped project MUST NOT make one, and each new platform for a project takes
-Terry's yes, since each is a host that costs its disk while it exists (D91; Q21). It governs only
+it exists, so a mistyped project MUST NOT make one: no `lease` command ever adds a project, and from
+v1.13 `agentspace project create` alone does (D191 P2). It governs only
 making a host: a project that has a record in [the host registry](#the-host-registry) is placed by
 that record, listed or not, and from v0.12 a project that has a record on a lease's platform is
 placed on that platform by that record, whatever the list approves
@@ -1962,8 +1968,8 @@ the schema disagree, both are wrong and MUST be fixed together.
 | Member | Required | Value |
 |---|---|---|
 | `name` | Yes | The project, in the lease contract's normalized form: `^[a-z0-9]([a-z0-9-]{0,30}[a-z0-9])?$(?!\n)` |
-| `approved` | Yes | The date Terry approved it, `YYYY-MM-DD`: `^[0-9]{4}-(0[1-9]\|1[0-2])-(0[1-9]\|[12][0-9]\|3[01])$(?!\n)` |
-| `platforms` | No | From v0.12: the whole list of platforms the project MAY have a host made on, each with the date Terry approved it (D91, D101; architect, 2026-11-26, for v0.12-T01, pin P4). An array of at least one approval, each an object with exactly two members, both required: `platform`, a normalized platform by the lease's normalized platform pattern, the lease state file's and lease.output.schema.json's, by its form and not from a list (pin P4): `^[a-z0-9]+/[a-z0-9]+(/[a-z0-9]+)?$(?!\n)`, and not one whose architecture is `aarch64` or that is `arm64/v8`; and `approved`, the date Terry approved that platform for the project, in the form of the entry's `approved`. Written after `approved` |
+| `approved` | Yes | The date the project was added, `YYYY-MM-DD`, in UTC when `agentspace project create` added it; until v1.13, the date Terry approved it: `^[0-9]{4}-(0[1-9]\|1[0-2])-(0[1-9]\|[12][0-9]\|3[01])$(?!\n)` |
+| `platforms` | No | From v0.12: the whole list of platforms the project MAY have a host made on, each with the date it was added; until v1.13, the date Terry approved it (D91, D101; architect, 2026-11-26, for v0.12-T01, pin P4). An array of at least one approval, each an object with exactly two members, both required: `platform`, a normalized platform by the lease's normalized platform pattern, the lease state file's and lease.output.schema.json's, by its form and not from a list (pin P4): `^[a-z0-9]+/[a-z0-9]+(/[a-z0-9]+)?$(?!\n)`, and not one whose architecture is `aarch64` or that is `arm64/v8`; and `approved`, the date that platform was added for the project, in the form of the entry's `approved`. Written after `approved` |
 | `repository` | No | From v1.10 (D181 G3): the project's one GitHub repository, `<owner>/<name>`, for which its [GitHub token](#a-projects-github-token) is made: the owner `^[A-Za-z0-9]([A-Za-z0-9-]{0,37}[A-Za-z0-9])?$`, a `/`, then the name, 1 to 100 of ASCII letters, digits, `.`, `_` and `-`, and neither `.` nor `..`; the schema's pattern is `^[A-Za-z0-9]([A-Za-z0-9-]{0,37}[A-Za-z0-9])?/(?!\.\.?$)[A-Za-z0-9._-]{1,100}$(?!\n)`. Absent, the project has no repository, and `github-token` stores no token for it ([operator.md, github-token](operator.md#github-token)). Stored as written: a reader MUST NOT change its case. Written after `platforms` when the entry has it, else after `approved` |
 
 - **A project is listed when an entry's `name` equals the lease's normalized project, exactly.** A
@@ -1974,12 +1980,12 @@ the schema disagree, both are wrong and MUST be fixed together.
     which is what every entry written before v0.12 is.
   - **An entry with `platforms` approves exactly the platforms it lists**: `linux/arm64` is
     approved only if it is listed, whatever the entry's `approved` says. **So an entry that gains
-    `platforms` and keeps `linux/arm64` MUST list it**, dated by its yes, which for a project
-    approved before v0.12 is the entry's `approved`.
+    `platforms` and keeps `linux/arm64` MUST list it**, dated by the day it was added, which
+    for a project listed before v0.12 is the entry's `approved`.
   - **A platform is approved when an approval's `platform` equals the lease's normalized platform,
     exactly**, and a reader MUST NOT normalize a stored platform, as for a name.
-  - **The entry's `approved` stays required beside `platforms`**, and records when Terry first
-    approved the project; with `platforms` present it approves no platform by itself.
+  - **The entry's `approved` stays required beside `platforms`**, and records when the
+    project was added; with `platforms` present it approves no platform by itself.
   - **Approving a platform agentspace does not support has no effect**, a platform with a variant
     such as `linux/amd64/v3` included (pin P21): no lease on it reaches a host or makes one
     ([A host's platform and names](#a-hosts-platform-and-names)), and the entry is valid.
@@ -1994,29 +2000,45 @@ the schema disagree, both are wrong and MUST be fixed together.
   with different dates, since JSON Schema cannot compare two items' members, so this rule covers
   them, and a reader treats such a file as one that fails its schema.
 - **`platforms` with no approval, `[]`, makes the file not valid**, by the schema (pin P4).
-- **Nothing in agentspace compares `approved` with the clock.** It records when Terry's yes was
-  given; a date in the future is valid.
+- **Nothing in agentspace compares `approved` with the clock.** It records when the entry or
+  the platform was added; a date in the future is valid.
 - **Two entries with one `name` make the file not valid**, though the schema cannot refuse it, as
   two host records with one project do.
 - **An object that names one member twice makes the file not valid.**
 - **`repository` names the repository a project's GitHub token is for, from v1.10** (D181 G3). It is
-  read by `github-token` alone, which refuses to store a token for a project whose entry lacks it,
-  and nothing compares it with GitHub: a repository that does not exist is found when Terry makes
-  the token. `null` is never accepted for it.
+  read by `github-token`, which refuses to store a token for a project whose entry lacks it, and from
+  v1.13 by `agentspace project create`, which takes a new project's owner from the listed repositories
+  (D191 P4). Nothing compares it with GitHub: a repository that does not exist is found when a person
+  makes the token. `null` is never accepted for it.
 
-**Who writes it: a person, or the architect with Terry's yes, never agentspace** (D54). Every
-entry takes Terry's yes, recorded as its `approved` date, and from v0.12 every platform in
-`platforms` takes its own, recorded as that approval's `approved` (D91; Q21). No agentspace
-program creates, changes or removes it, and none offers to. For v0.07 it holds `agentspace` alone
-(D54). **From v1.10 an entry's `repository` is written by the keeper on Terry's word**, like any
-other change to an entry (D181 G3). swimcoach needed no entry while its host was the box; from v1.0-T04 its host is an ordinary
-one, made from its entry like any project's, which Terry's `scripts\retire-v10-box-record.ps1`
-adds, `{"name":"swimcoach","approved":"2026-11-30"}`, `linux/arm64` alone (D128).
+**Who writes it, from v1.13: `agentspace project create`, which adds one entry, and agentspace's
+keeper, who makes any other change on Terry's word** (D191 P1, P2, P5, replacing the yes from Terry
+that D54 and D91 had each entry and platform take). Adding a project takes no yes. No other agentspace
+program writes it. **`agentspace project create`**
+([lease-api.md](lease-api.md#agentspace-project-create)):
+- **MUST hold [the host registry lock](#the-host-registry-lock)** from before it reads the file until
+  after the rename, for a project that is listed already too, and MUST let it go before the project's
+  GitHub token is asked for.
+- **MUST add its entry last, and MUST NOT change any other**: each keeps its members, their order and
+  their values. The entry holds `name`, `approved`, `platforms` unless it is `linux/arm64` alone, and
+  `repository`, each date the UTC day it runs.
+- **MUST check the whole new content by this section's rules before it writes**, and writes it as
+  compact JSON followed by one LF, UTF-8 with no byte order mark, replaced atomically through
+  `projects.json.<hex>.tmp` in the same folder ([Replacing a file](#replacing-a-file)).
+- **Makes the file, with its one entry, when there is none**, and MUST NOT replace one that it cannot
+  read or that is not valid: that is an error, and the file stays as it was.
+
+**Until v1.13 a person wrote it, or the architect with Terry's yes, and never agentspace** (D54), each
+entry's and platform's `approved` the date of that yes (D91; Q21). For v0.07 it held `agentspace` alone
+(D54), and from v1.10 the keeper wrote an entry's `repository` on Terry's word (D181 G3). swimcoach
+needed no entry while its host was the box; from v1.0-T04 its host is an ordinary one, made from its
+entry like any project's, which Terry's `scripts\retire-v10-box-record.ps1` adds,
+`{"name":"swimcoach","approved":"2026-11-30"}`, `linux/arm64` alone (D128).
 - **At v0.12's install the architect adds `platforms` to `agentspace`'s entry**, listing
   `linux/arm64` on the entry's `approved`, and `linux/amd64` and `windows/amd64` on 2026-11-26, the
   day of Terry's yes (Q21, which writes it into the list at the install, when the programs that
   read `platforms` are in place). No other project gets a new platform (Q21).
-- **A person writes it, so a reader MUST accept a UTF-8 byte order mark, and whitespace and line
+- **A person MAY write it, so a reader MUST accept a UTF-8 byte order mark, and whitespace and line
   endings that JSON allows**, as for the stack parameters file. Bytes that are not valid UTF-8
   make the file not valid. For example:
 
@@ -2030,8 +2052,9 @@ adds, `{"name":"swimcoach","approved":"2026-11-30"}`, `linux/arm64` alone (D128)
   {"version":0,"projects":[{"name":"agentspace","approved":"2026-11-20","platforms":[{"platform":"linux/arm64","approved":"2026-11-20"},{"platform":"linux/amd64","approved":"2026-11-26"},{"platform":"windows/amd64","approved":"2026-11-26"}]}]}
   ```
 
-  The architect writes it as compact JSON followed by one LF, each entry's members in the order of
-  the member table, and each approval's `platform` before its `approved`.
+  Whoever writes it writes compact JSON followed by one LF, a new entry's members in the order of the
+  member table, and each approval's `platform` before its `approved`.
+
 **Who reads it, and when:** the driver, in `create` and in `get`'s `check_pending`, and
 `provision`, each only for a project with no record in the host registry
 ([driver.md](driver.md#where-it-places-a-lease); [operator.md](operator.md#provision)), and from
@@ -2039,7 +2062,8 @@ v0.12 for a project with no record on the lease's platform, or the run's (D91). 
 reads it while it holds [the host registry lock](#the-host-registry-lock), so its answer and the
 record it adds agree. **From v1.10 `github-token` reads it too**, without that lock, for the
 project's `repository`, before it reads a token from stdin; it writes no record
-([operator.md, github-token](operator.md#github-token); D181 G4). A reader SHOULD open it sharing read, write and delete.
+([operator.md, github-token](operator.md#github-token); D181 G4). **From v1.13 `agentspace project
+create` reads it**, under the lock, as above. A reader SHOULD open it sharing read, write and delete.
 
 **A lease on a platform its project is not approved for, with no host on that platform, is
 `unsatisfiable` with `no_capacity`** (D91, as D54 answers a project with no entry; architect,
@@ -2061,10 +2085,11 @@ architect write `platforms` at the install itself. **The same holds for `reposit
 (D181 G3): a program built before v1.10 refuses an entry holding it, so the keeper MUST NOT write a
 `repository` before v1.10's programs are installed.
 
-**A missing file lists nothing** (D54), so a laptop without one makes no host at all. **Something at
-its path that is not a file, a file that cannot be opened, or a file that is not valid, lists
-nothing either, but is an error** (architect, 2026-11-20, for v0.07-T01): `create` fails with `internal` and
-changes nothing, rather than answer a terminal `unsatisfiable` for a project that MAY be listed;
+**A missing file lists nothing** (D54), so a laptop without one makes no host until a project is added.
+**Something at its path that is not a file, a file that cannot be opened, or a file that is not valid,
+lists nothing either, but is an error** (architect, 2026-11-20, for v0.07-T01): `create` fails with `internal` and
+changes nothing, rather than answer a terminal `unsatisfiable` for a project that MAY be listed; from
+v1.13 `agentspace project create` fails with `internal` and leaves the file as it was;
 `provision` fails with a message that names the file ([operator.md](operator.md#provision)).
 **`get` of a `pending` lease never fails over it** (architect, 2026-11-20, for v0.07-T01): it
 starts no run and answers as it would otherwise.
@@ -4421,19 +4446,17 @@ here. RFC 2119 keywords, and the capitals are load-bearing, as in the rest of th
 ## Files agentspace reads and never writes
 
 **These belong to the user, to ssh, to the AWS CLI, to localswim or, from #0297, to Claude
-Code**, but for the project list,
-which a person writes in agentspace's folder and whose format is this page's
+Code.** The project list was among them until v1.13, when agentspace began to write it
 ([The project list](#the-project-list)). agentspace reads them, or
 starts a program that reads them, and MUST NOT write,
 move or delete them. Their formats are their owners', and this page names only what agentspace
 relies on. This settles [operator.md Q8](operator.md#open-questions): docs/state.md lists them,
-and owns none of their formats but the project list's.
+and owns none of their formats.
 
 | Path | Owner | Read by | What agentspace relies on |
 |---|---|---|---|
 | `%USERPROFILE%\.ssh\config`, outside the `Include` line | The user | `ssh` | Nothing: the user's own entries, which no agentspace program uses from v1.0-T05 ([operator.md](operator.md#the-agentspace-ssh-entry); D128) |
 | `%USERPROFILE%\.agentspace\known_hosts` | `ssh` | `ssh` | Every host's key under `agentspace-host.<project>`, from v0.12 `agentspace-host.<host name>` ([Agentspace's host keys](#agentspaces-host-keys)) |
-| `%USERPROFILE%\.agentspace\projects.json` | A person, or the architect with Terry's yes | The driver and `provision` | The projects that may have a host made, and from v0.12 on which platforms ([The project list](#the-project-list)) |
 | `%USERPROFILE%\.ssh\id_ed25519` | The user | `ssh`, given it by a person ([operator.md, ca](operator.md#ca)) | Logging in to a host as the user, not as a lease, to recover it after the CA is replaced |
 | `%USERPROFILE%\.ssh\id_ed25519.pub` | The user | The operator's `deploy` | One line, the user's public key, trimmed ([operator.md](operator.md#deploy)) |
 | `%USERPROFILE%\.claude\CLAUDE.md` | The user | The operator's `sync`, and `provision` through it | Copied to each host as it is ([operator.md](operator.md#sync); D50) |
@@ -4650,7 +4673,8 @@ stay `pending`.
 ### The host registry lock
 
 **`%USERPROFILE%\.agentspace\hosts.lock` serializes every change to [the host
-registry](#the-host-registry)** (D45, D55), and follows every rule of
+registry](#the-host-registry)** (D45, D55), **and from v1.13 every change that `agentspace project
+create` makes to [the project list](#the-project-list)** (D191 P2), and follows every rule of
 [the lease state lock](#the-lease-state-lock) (architect, 2026-11-20, for v0.07-T01, the dev
 lead's pin P10):
 - **Holding it means having `hosts.lock` open with no sharing**, for reading and writing,
@@ -4666,8 +4690,9 @@ lead's pin P10):
 - **Every writer of `hosts.json` holds it from before it reads the file until after the rename**,
   and holds it for no longer than its decision and its write take: never while a provisioning run
   runs, and never across a call to AWS. While it holds it, it waits for no other lock. A reader
-  of the project list for a project with no host reads it under this lock too
-  ([The project list](#the-project-list)), and a command that makes a host's operator key makes it
+  of the project list for a project with no host reads it under this lock too, and from v1.13
+  `agentspace project create` holds it from before it reads that list until after its rename
+  ([The project list](#the-project-list)); and a command that makes a host's operator key makes it
   under this lock ([The operator's key and certificate](#the-operators-key-and-certificate)).
 - **The keeper, the guard and `status -All` MUST NOT take it, and the ProxyCommand takes it only
   to write a missing `instance_id`** ([The instance ID](#the-instance-id); the guard and
@@ -4801,6 +4826,7 @@ never waits for the other's lock.
 | A guard run, and `create`, `renew`, `release` or a provisioning run's `place_pending` | The guard reads the lease state file without its lock, so it sees it as it was before a change or as it is after, never part of either ([Replacing a file](#replacing-a-file)), and never makes a change wait. A lease created or released an instant after the guard read the file is seen by the next run, about 5 minutes later, while a keeper runs ([keeper.md, When the keeper starts it](keeper.md#when-the-keeper-starts-it)) |
 | A guard run, and a provisioning run on a host | The guard tries the host's [provisioning run's lock](#the-provisioning-runs-lock) and releases it at once, and what it does when the lock is held is operator.md's ([operator.md, guard](operator.md#guard)). It never waits for the run, and the run never waits for the guard |
 | A guard run, and the keeper | The keeper tries the guard's lock and releases it at once. A guard a person starts during that try finds it held and exits 0, and the next run does the work (the keeper's try is a hint, [The guard's lock](#the-guards-lock)). Neither waits for the other |
+| Two `agentspace project create`s, or one and a `create` of a lease (v1.13) | Each takes [the host registry lock](#the-host-registry-lock) before it reads the project list, so the second sees the first's entry: two of one project add it once, and two of two projects add both. A person's change by hand takes no lock, so it MUST NOT be made while a `project create` runs |
 | `agentspace-operator retire`, and a `create` or `get` of a lease of the same host (v0.12-T06) | They wait for each other at the lease state lock, which `retire` holds while it reads the leases and removes the record's `instance_type` (D104; architect, 2026-11-28, for v0.12-T06, pin P16). **A `create` wholly before** has its lease in the file `retire` reads, which is live, so `retire` is refused and changes nothing. **A `create` wholly after** finds the record with no type and answers `pending` ([driver.md, On a `ready` host](driver.md#on-a-ready-host), row 2), never `ready` on a host whose stack is being deleted; its run, which the driver tries to start, finds `provision.lock` held and is not started. Once `retire` has removed the record and released the lock, that lease's next `create` or `get` finds no record and, for a project the project list approves on the platform, adds one and starts the run that makes a new host |
 | `retire`, and a provisioning run, a person's `deploy` or a second `retire` of the same host (v0.12-T06) | Whichever takes the host's [`provision.lock`](#the-provisioning-runs-lock) first runs, and the second is refused at once, with no wait and before any call to AWS (D104). The guard leaves the host while `retire` holds it, as for a run ([operator.md, guard](operator.md#guard)) |
 | `release` of a project's last live lease, and a `create` of the same project on the same platform (v1.05) | The `create` waits for the lease state lock, which `release` holds while it releases and reads the leases. **A `create` wholly before** has its lease in the file the release reads, so the release is not the last and asks no stop. **A `create` wholly after** finds the lease state file with no live lease, and the stop the release started reads the file under the lease state lock too: a `create` before its read wins, and the stop stops nothing. A `create` after the read, while the stop holds the host's `provision.lock`, is answered `pending` on the host being stopped and never `ready`, and its run is not started while the lock is held; a later `get` or `create` that finds the lock free starts the run that starts the host (D158 U5, D156 T4) |
