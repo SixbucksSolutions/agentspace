@@ -1,0 +1,382 @@
+#!/usr/bin/python3 -I
+"""Ends a dead ssh session that holds the board's forwarded ports (D191, F1 to F6; #0506).
+
+Installed at /usr/local/sbin/agentspace-forwards, mode 0755, by install.sh, and run as root by
+agentspace-forwards.service. It takes no arguments and prints its journal lines on stdout
+(journalctl -u agentspace-forwards). docs/operator.md, "The board's ports", describes every line.
+Python 3, standard library only.
+
+RFC 2119 keywords; the capitals are load-bearing.
+- The laptop's board connection forwards 127.0.0.1:8811 and :53147 to the host. When the laptop
+  goes away without a word, the host's sshd-session keeps both ports bound. sshd drops a dead
+  client only after waiting whole intervals with nothing to do on any of the session's sockets,
+  so requests to the board through the dead forward every few seconds put that off without end.
+- Every 5 seconds it looks once, with one run of ss: who listens on each board port, and how long
+  that sshd-session's one connection has received nothing (lastrcv).
+- From 30 seconds of silence it opens and closes one connection to the held port at each look. A
+  live client answers the channel that opens, which ends the silence. A session that only
+  streams output receives nothing for minutes and is alive, so a session MUST NOT be ended before
+  its first probe is 55 seconds old with nothing received since. A live client can then stop for
+  most of a minute and keep its session.
+- At 90 seconds of silence it ends the session: SIGTERM, through a pidfd opened before a second
+  read, and only when that read shows the same process, port, connection and silence.
+- It MUST NOT act on a guess. A look it cannot read is acted on in no way, and a port held by
+  anything but one sshd-session with one connection is left; each is said once.
+- It MUST NOT write a file, make an ssh connection, stamp the proof of life, change a setting, or
+  send a signal but SIGTERM or to any process but that sshd-session. The one exception is its own
+  ss, which it kills when it does not finish within 10 seconds.
+
+The test seams, for box/tests and a trial on a private sshd alone (D63); a unit, script or file
+that sync installs MUST NOT set any of them:
+- AGENTSPACE_FORWARDS_SSHD_PORT replaces 22, and AGENTSPACE_FORWARDS_PORTS, 1 to 4 distinct ports
+  with one space between, replaces "8811 53147".
+- AGENTSPACE_FORWARDS_LOOK_SECONDS, over 0 and at most 5, replaces the 5 seconds between looks.
+- Unset or empty, each is its real value. When any is set, both port seams MUST be set, so no test
+  reaches the host's real ports; anything else exits 2 before any ss runs.
+"""
+
+import os
+import re
+import signal
+import socket
+import subprocess
+import sys
+import time
+from typing import NamedTuple
+
+NAME = "agentspace-forwards"
+HOLDER = "sshd-session"
+
+SSHD_PORT = 22
+BOARD_PORTS = (8811, 53147)
+LOOK_S = 5.0
+
+SEAM_SSHD_PORT = "AGENTSPACE_FORWARDS_SSHD_PORT"
+SEAM_PORTS = "AGENTSPACE_FORWARDS_PORTS"
+SEAM_LOOK = "AGENTSPACE_FORWARDS_LOOK_SECONDS"
+MAX_PORTS = 4
+
+# The silence a probe starts at and the silence a session is ended at, in ss's milliseconds, and
+# how long a probe MUST have gone unanswered before an end. None has a seam.
+PROBE_MS = 30_000
+END_MS = 90_000
+ANSWER_S = 55.0
+
+SS_LIMIT_S = 10
+CONNECT_LIMIT_S = 1.0
+# The least wait before a look that comes early for an end, so rounding never makes it spin.
+LEAST_WAIT_S = 0.05
+
+PORT_RE = re.compile(r"[0-9]{1,5}")
+SECONDS_RE = re.compile(r"[0-9]+(\.[0-9]+)?")
+DIGITS_RE = re.compile(r"[0-9]{1,18}")
+USER_RE = re.compile(r'\("(.*?)",pid=([0-9]{1,10}),fd=[0-9]+\)')
+UNSAFE_NAME_RE = re.compile(r"[^A-Za-z0-9._-]")
+
+
+class BadSeam(Exception):
+    """A test seam that is not of its form; the message says which."""
+
+
+class LookFailed(Exception):
+    """A look that could not be read whole; the message is the reason its journal line gives."""
+
+
+class Settings(NamedTuple):
+    sshd_port: int
+    ports: tuple
+    look_s: float
+
+
+class Session(NamedTuple):
+    """An sshd-session that holds a board port: its PID, its one connection's peer address, and
+    how long that connection has received nothing."""
+
+    pid: int
+    peer: str
+    silence_ms: int
+
+
+class Probe:
+    """What this program has done about one silent session."""
+
+    def __init__(self, first):
+        self.first = first  # When its first probe was made (time.monotonic).
+        self.signalled = False
+        self.repeat_said = False
+
+
+class State:
+    """What is kept from one look to the next."""
+
+    def __init__(self):
+        self.probes = {}  # (PID, peer address) to Probe, for the sessions now silent.
+        self.said = {}  # Port to the line last printed for it, until its look gives another.
+
+
+def say(line):
+    """Prints one journal line. A stdout that is gone MUST NOT end the loop."""
+    try:
+        print(line, flush=True)
+    except OSError:
+        pass
+
+
+def read_port(text, seam):
+    if not PORT_RE.fullmatch(text) or not 1 <= int(text) <= 65535:
+        raise BadSeam(f"{seam} holds a port that is not 1 to 65535 in digits")
+    return int(text)
+
+
+def read_settings(environ):
+    """The real values with no seam set; the seams' values, each checked, otherwise."""
+    sshd, ports, look = (environ.get(seam, "") for seam in (SEAM_SSHD_PORT, SEAM_PORTS, SEAM_LOOK))
+    if not (sshd or ports or look):
+        return Settings(SSHD_PORT, BOARD_PORTS, LOOK_S)
+    if not (sshd and ports):
+        raise BadSeam(f"{SEAM_SSHD_PORT} and {SEAM_PORTS} MUST both be set when any seam is")
+    sshd_port = read_port(sshd, SEAM_SSHD_PORT)
+    board = tuple(read_port(text, SEAM_PORTS) for text in ports.split(" "))
+    if len(board) > MAX_PORTS or len(set(board)) != len(board):
+        raise BadSeam(f"{SEAM_PORTS} is not 1 to {MAX_PORTS} distinct ports")
+    look_s = LOOK_S
+    if look:
+        if not SECONDS_RE.fullmatch(look) or not 0 < float(look) <= LOOK_S:
+            raise BadSeam(f"{SEAM_LOOK} is not a number over 0 and at most 5")
+        look_s = float(look)
+    return Settings(sshd_port, board, look_s)
+
+
+def run_ss(settings):
+    """One run of ss over the sshd port and the board's ports: its output, or LookFailed."""
+    ports = (settings.sshd_port, *settings.ports)
+    where = "( " + " or ".join(f"sport = :{port}" for port in ports) + " )"
+    try:
+        ss = subprocess.Popen(["ss", "-HOtinap", where], stdin=subprocess.DEVNULL,
+                              stdout=subprocess.PIPE, stderr=subprocess.DEVNULL)
+    except OSError:
+        raise LookFailed("ss could not be started") from None
+    try:
+        output, _ = ss.communicate(timeout=SS_LIMIT_S)
+    except subprocess.TimeoutExpired:
+        # Its output is not read after the kill: a child of its own could hold the pipe open.
+        ss.kill()
+        ss.wait()
+        ss.stdout.close()
+        raise LookFailed(f"ss did not finish within {SS_LIMIT_S} seconds") from None
+    if ss.returncode != 0:
+        raise LookFailed(f"ss exited {ss.returncode}")
+    return output.decode("utf-8", "replace")
+
+
+def parse_users(rest):
+    """What follows a socket's five fields, as its users, [(name, PID)], and its TCP info. The
+    users are None when the line has no users: part. One it cannot read whole is LookFailed."""
+    unreadable = LookFailed("ss printed a line that could not be read")
+    if not rest.startswith("users:("):
+        if "users:" in rest:
+            raise unreadable
+        return None, rest
+    users = []
+    at = len("users:(")
+    while True:
+        user = USER_RE.match(rest, at)
+        if not user:
+            raise unreadable
+        users.append((user[1], int(user[2])))
+        at = user.end()
+        if rest[at:at + 1] == ",":
+            at += 1
+        elif rest[at:at + 1] == ")":
+            return users, rest[at + 1:]
+        else:
+            raise unreadable
+
+
+def parse_silence(info):
+    """How long a connection has received nothing, in milliseconds, or None when its TCP info does
+    not say. ss leaves lastrcv out when it is 0, so its absence beside bytes_received MUST read as
+    just received (F2)."""
+    values = {"bytes_received": [], "lastrcv": []}
+    for word in info.split():
+        key, colon, value = word.partition(":")
+        if colon and key in values:
+            values[key].append(value)
+    received, last = values["bytes_received"], values["lastrcv"]
+    if len(received) != 1 or len(last) > 1:
+        return None
+    if not all(DIGITS_RE.fullmatch(value) for value in received + last):
+        return None
+    return int(last[0]) if last else 0
+
+
+def parse(output, settings):
+    """One look's sockets: {port: the users of each listener on 127.0.0.1:<port>} and the sshd
+    port's established connections, [(peer, users, info)]. Any other socket is ignored."""
+    listeners = {port: [] for port in settings.ports}
+    by_address = {f"127.0.0.1:{port}": port for port in settings.ports}
+    connections = []
+    lines = output.split("\n")
+    if lines[-1] == "":
+        lines.pop()
+    for line in lines:
+        fields = line.split(None, 5)
+        if len(fields) < 5:
+            raise LookFailed("ss printed a line that could not be read")
+        state, local, peer = fields[0], fields[3], fields[4]
+        rest = fields[5] if len(fields) > 5 else ""
+        if state == "LISTEN" and local in by_address:
+            listeners[by_address[local]].append(parse_users(rest)[0])
+        elif state == "ESTAB" and local.rpartition(":")[2] == str(settings.sshd_port):
+            users, info = parse_users(rest)
+            connections.append((peer, users or [], info))
+    return listeners, connections
+
+
+def judge(listening, connections):
+    """Who holds one port: None when nothing does, its Session, or, as text, why it is left."""
+    if not listening:
+        return None
+    if None in listening:
+        return "who holds it could not be read."
+    holders = [user for users in listening for user in users]
+    pids = {pid for _, pid in holders}
+    if len(pids) != 1 or any(name != HOLDER for name, _ in holders):
+        name = UNSAFE_NAME_RE.sub("?", holders[0][0])
+        return f"it is held by {name}, not by one {HOLDER}."
+    pid = pids.pop()
+    own = [(peer, info) for peer, users, info in connections if pid in {p for _, p in users}]
+    if len(own) != 1:
+        return f"its {HOLDER} has {len(own)} connections at the sshd port, not one."
+    peer, info = own[0]
+    silence_ms = parse_silence(info)
+    if silence_ms is None:
+        return "how long its client has been silent could not be read."
+    return Session(pid, peer, silence_ms)
+
+
+def read_ports(settings):
+    """One read: {port: judge's answer}, in the ports' order."""
+    listeners, connections = parse(run_ss(settings), settings)
+    return {port: judge(listeners[port], connections) for port in settings.ports}
+
+
+def sessions_of(found):
+    """The sessions of one read, each with the ports it holds. Two ports held by one PID have one
+    Session in one read, so it is judged once."""
+    sessions = {}
+    for port, answer in found.items():
+        if isinstance(answer, Session):
+            sessions.setdefault(answer, []).append(port)
+    return sessions
+
+
+def say_left(found, state):
+    """Prints why each port is left, unless its last look gave the same line."""
+    for port, answer in found.items():
+        line = f"Left 127.0.0.1:{port}: {answer}" if isinstance(answer, str) else None
+        if line and state.said.get(port) != line:
+            say(line)
+        state.said[port] = line
+
+
+def probe(port):
+    """Opens one connection to a held port, sends nothing and closes it. A failure is ignored: the
+    silence alone says whether the client answered."""
+    try:
+        socket.create_connection(("127.0.0.1", port), timeout=CONNECT_LIMIT_S).close()
+    except OSError:
+        pass
+
+
+def end(session, record, settings):
+    """Sends the session SIGTERM when a second read, made after its pidfd is open, shows the same
+    process still holding a board port over the same connection, still silent. The pidfd is what
+    keeps a PID used again in between from being signalled."""
+    try:
+        pidfd = os.pidfd_open(session.pid)
+    except ProcessLookupError:
+        return
+    try:
+        for now, ports in sessions_of(read_ports(settings)).items():
+            if (now.pid, now.peer) == (session.pid, session.peer) and now.silence_ms >= END_MS:
+                break
+        else:
+            return
+        try:
+            signal.pidfd_send_signal(pidfd, signal.SIGTERM)
+        except ProcessLookupError:
+            return
+    finally:
+        os.close(pidfd)
+    if not record.signalled:
+        record.signalled = True
+        held = " and ".join(f"127.0.0.1:{port}" for port in ports)
+        say(f"Ended {HOLDER} {now.pid}: it held {held}, and nothing had come from its client for "
+            f"{now.silence_ms // 1000} seconds.")
+    elif not record.repeat_said:
+        record.repeat_said = True
+        say(f"Left 127.0.0.1:{ports[0]}: {HOLDER} {now.pid} still holds it after SIGTERM, which "
+            "is sent again.")
+
+
+def look(settings, state):
+    """One look, and what it calls for. Returns when the next end falls due, or None."""
+    found = read_ports(settings)
+    now = time.monotonic()
+    say_left(found, state)
+    silent = {(session.pid, session.peer): (session, ports)
+              for session, ports in sessions_of(found).items() if session.silence_ms >= PROBE_MS}
+    state.probes = {key: record for key, record in state.probes.items() if key in silent}
+    due = []
+    for key, (session, ports) in silent.items():
+        record = state.probes.get(key)
+        # Something came after the first probe, unseen by any look, so the count starts again.
+        if record is None or session.silence_ms / 1000 < now - record.first:
+            record = state.probes[key] = Probe(time.monotonic())
+        probe(ports[0])
+        if session.silence_ms >= END_MS and now - record.first >= ANSWER_S:
+            end(session, record, settings)
+        else:
+            silent_enough = now + (END_MS - session.silence_ms) / 1000
+            due.append(max(silent_enough, record.first + ANSWER_S))
+    return min(due, default=None)
+
+
+def watch(settings):
+    """Looks for ever. Whatever a look does, the next one MUST come."""
+    state = State()
+    failure = None
+    while True:
+        due = None
+        try:
+            due = look(settings, state)
+            reason = None
+        except LookFailed as failed:
+            reason = str(failed)
+        except Exception as failed:  # pylint: disable=broad-exception-caught
+            reason = f"the look failed ({type(failed).__name__})"
+        if reason and reason != failure:
+            say(f"Left every port: {reason}.")
+        failure = reason
+        wait_s = settings.look_s
+        if due is not None:
+            wait_s = min(wait_s, max(due - time.monotonic(), LEAST_WAIT_S))
+        time.sleep(wait_s)
+
+
+def main():
+    if len(sys.argv) > 1:
+        print(f"{NAME}: It takes no arguments", file=sys.stderr)
+        return 2
+    try:
+        settings = read_settings(os.environ)
+    except BadSeam as bad:
+        print(f"{NAME}: {bad}", file=sys.stderr)
+        return 2
+    watch(settings)
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

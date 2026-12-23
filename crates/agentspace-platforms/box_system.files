@@ -8,6 +8,8 @@
 agentspace-agents
 agentspace-alive.service
 agentspace-footprint
+agentspace-forwards
+agentspace-forwards.service
 agentspace-idle-check
 agentspace-idle.service
 agentspace-idle.timer
