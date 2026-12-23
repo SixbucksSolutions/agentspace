@@ -1054,7 +1054,10 @@ gh_step() { install_gh || true; }
 #   written only when it differs from the staged one or its mode is not 755: to
 #   <path>.agentspace-new beside it, then renamed over it, so systemd never starts half a program.
 # - The service is enabled before the program is written, so a run whose daemon-reload or enable
-#   failed has left the old program in place, and the next sync writes the new one and restarts.
+#   failed has written no new program, and the next sync writes it and restarts.
+# - The files alone say what is left to do. After a daemon-reload that failed for a changed unit
+#   alone, a restart that failed, or a run killed before its restart, the next sync finds them as
+#   staged and restarts nothing: what ran before runs until a boot or the next change (D191).
 # - A run that wrote either restarts the service, so the program that runs is the one installed.
 #   One that wrote neither starts it only when it is not active, and changes nothing else.
 # - It prints one Installed: line, installed when it wrote a file, started when it wrote none and

@@ -7634,8 +7634,13 @@ and runs its `install.sh` as root from that folder. The install:
     `<path>.agentspace-new` beside it, then renamed over the old; `systemctl restart` when either
     file was written, and otherwise `systemctl start` only when the service is not active; and last
     a check that `systemctl is-enabled` prints `enabled` and `systemctl is-active` prints `active`.
-    The enable comes before the program, so a run it failed has left the old program in place, and
-    the next `sync` writes the new one and restarts the service.
+    The enable comes before the program, so a run whose `daemon-reload` or `enable` failed has
+    written no new program, and the next `sync` writes it and restarts the service.
+  - **What the next `sync` does not mend** (D191): the files alone say what is left to do. When a
+    changed unit's `daemon-reload` fails and the program had not changed, when the `restart` fails,
+    or when the install is killed between a write and the restart, the next `sync` finds both files
+    as staged and restarts nothing. What ran before runs until the host boots or a file changes
+    again. The first run's warning says that it failed, unless it was killed.
   - **`<state>`** is `installed` when it wrote a file, `started` when it wrote none and the service
     was not active, and `already there` otherwise, when it restarts nothing.
   - **Its failure MUST NOT fail the install** (P4): the step stops at its first failure, leaves no
@@ -8775,14 +8780,16 @@ A session that holds both ports is judged once.
 
 | Silence | What it does |
 |---|---|
-| Under 70 seconds | Nothing, and forgets any probe it made |
-| From 70 seconds | Probes at each look: opens one connection to the session's first held port, sends nothing and closes it. A live client answers, and the silence ends |
-| From 90 seconds, once its first probe is 15 seconds old and nothing has come since | Ends the session |
+| Under 30 seconds | Nothing, and forgets any probe it made |
+| From 30 seconds | Probes at each look: opens one connection to the session's first held port, sends nothing and closes it. A live client answers, and the silence ends |
+| From 90 seconds, once its first probe is 55 seconds old and nothing has come since | Ends the session |
 
-- **A session MUST NOT be ended before a probe of it has gone unanswered for 15 seconds** (F3). A live
-  session that only streams output receives nothing for minutes, so its silence alone proves
-  nothing. A session first seen at 90 seconds or more, as when the service starts, is probed first, so a
-  dead one is ended about 15 seconds after the first look.
+- **A session MUST NOT be ended unless its first probe is at least 55 seconds old and nothing has come
+  from its client since** (F3). A live session that only streams output receives nothing for minutes,
+  so its silence alone proves nothing. It answers each probe, so it gets one empty connection to the
+  board about every 30 seconds, and only a client that stops for about 55 seconds can be ended.
+- **A session first seen at 90 seconds of silence or more**, as when the service starts, is probed
+  first, so a dead one is ended about 55 seconds after the first look.
 - **The end** (F4): it opens a pidfd for the process, runs `ss` once more, and sends SIGTERM through
   the pidfd only when that second read shows the same process, still named `sshd-session`, still
   listening on a board port over the same one connection, still silent for 90 seconds or more. Otherwise it
@@ -8835,7 +8842,7 @@ and a trial on a private sshd alone** (D63), are read at its start:
 
 - **When any is set, both port variables MUST be set**, so that no test reaches a host's real ports.
   Any other mix, or a value not of its form, exits 2 with one line on stderr before any `ss` runs.
-  Unset or empty, each is its real value. The 70, 90 and 15 seconds have no seam.
+  Unset or empty, each is its real value. The 30, 55 and 90 seconds have no seam.
 - **No unit, script or file that `sync` installs sets any of them.**
 
 ### The idle check and the lease horizon

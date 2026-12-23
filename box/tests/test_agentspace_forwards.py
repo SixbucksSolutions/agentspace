@@ -26,8 +26,9 @@ ports 22, 8811 or 53147.
 The program runs as a subprocess. The stand-in `ss` prints whole lines in the real form, works out
 each connection's lastrcv at each call, and records its arguments, the time, and which of the
 session PIDs its parent holds a pidfd for. A "session" is a child of this file that records each
-signal in a file and exits, or records it and stays. The 70, 90 and 15 seconds have no seam, so the
-slow scenarios run at once, before the first case that needs them.
+signal in a file and exits, or records it and stays. The 30, 55 and 90 seconds have no seam, so the
+slow scenarios run at once, before the first case that needs them, in about 75 seconds. One scenario
+needs longer, so there the program's own clock runs ten times as fast, and the stand-in's with it.
 
 The install step runs as a subprocess under AGENTSPACE_INSTALL_ONLY=forwards and
 AGENTSPACE_FORWARDS_ROOT, with a stand-in systemctl that records its calls. The cases skip as root.
@@ -63,10 +64,13 @@ AS_ROOT = os.geteuid() == 0
 # The stand-in ss. It reads the case's state.json beside its folder, picks the phase for this call
 # (by the call's number or by the time since the case began), records the call and prints the phase's
 # sockets. The "after" phase takes over, for good, at the first call made while its parent holds a
-# pidfd for one of the case's sessions: that call is the program's second read.
-STANDIN_SS = r'''#!/usr/bin/python3 -I
+# pidfd for one of the case's sessions: that call is the program's second read. It is kept beside the
+# program's PATH, and what stands there as ss is one line that names it: the kernel has read that line
+# whole before anything runs, so a case that removes ss never breaks one that is starting.
+SS_LINE = "#!/usr/bin/env -S /usr/bin/python3 -I %s\n"
+STANDIN_SS = r'''
 import json, os, sys, time
-top = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+top = os.path.dirname(os.path.abspath(__file__))
 with open(os.path.join(top, "state.json")) as fh:
     state = json.load(fh)
 calls = os.path.join(top, "calls")
@@ -122,7 +126,7 @@ for s in phase["sockets"]:
     if silence is not None:
         kind = silence[0]
         if kind == "run":
-            value = str(silence[1] + int((now - silence[2]) * 1000))
+            value = str(silence[1] + int((now - silence[2]) * 1000 * state["speed"]))
         elif kind == "fixed":
             value = str(silence[1])
         elif kind == "saw":
@@ -146,7 +150,7 @@ try:
     stdin = os.readlink("/proc/self/fd/0")
 except OSError:
     stdin = "?"
-record = {"n": number, "t": now, "argv": sys.argv[1:], "stdin": stdin, "held": held, "after": after,
+record = {"n": number, "t": now, "argv": sys.argv[2:], "stdin": stdin, "held": held, "after": after,
           "mode": phase.get("mode", "ok"), "ms": silences}
 with open(calls, "a") as fh:
     fh.write(json.dumps(record) + "\n")
@@ -230,6 +234,19 @@ sys.addaudithook(hook)
 runpy.run_path(program, run_name="__main__")
 '''
 
+# Runs the program with its own clock running faster: what it reads as the time, and how long it
+# sleeps. Its limits on ss and on a probe stay real.
+CLOCK = r'''
+import runpy, socket, subprocess, sys, time
+speed, program = int(sys.argv[1]), sys.argv[2]
+sys.argv = [program]
+real, rest = time.monotonic, time.sleep
+start = real()
+time.monotonic = lambda: start + (real() - start) * speed
+time.sleep = lambda seconds: rest(seconds / speed)
+runpy.run_path(program, run_name="__main__")
+'''
+
 
 def read_text(path):
     try:
@@ -252,13 +269,16 @@ class Stand:
         self.ss = os.path.join(self.bin, "ss")
         self.lock = threading.Lock()
         self.state = {"t0": time.monotonic(), "after": None, "sessions": [], "drop_exited": True,
-                      "phases": [{"sockets": []}]}
+                      "speed": 1, "phases": [{"sockets": []}]}
+        self.standin = os.path.join(self.root, "standin-ss.py")
+        with open(self.standin, "w") as fh:
+            fh.write(STANDIN_SS)
         self.add_ss()
         self.save()
 
     def add_ss(self):
         with open(self.ss + ".new", "w") as fh:
-            fh.write(STANDIN_SS)
+            fh.write(SS_LINE % self.standin)
         os.chmod(self.ss + ".new", 0o755)
         os.rename(self.ss + ".new", self.ss)
 
@@ -287,7 +307,7 @@ class Stand:
         shutil.rmtree(self.root, ignore_errors=True)
 
 
-def launch(stand, seams, args=(), audit=None):
+def launch(stand, seams, args=(), audit=None, speed=1):
     """Starts the program. The one place it is started: see the safety rules at the top."""
     env = {"PATH": stand.bin, "LC_ALL": "C", "HOME": stand.home, "TMPDIR": stand.tmp}
     env.update(seams)
@@ -298,7 +318,9 @@ def launch(stand, seams, args=(), audit=None):
         raise AssertionError("No port seams and a stand-in that lists sockets: the program is not started")
     if not set(os.listdir(stand.bin)) <= {"ss"}:
         raise AssertionError("Something but the stand-in ss on the program's PATH")
-    if audit is None:
+    if speed != 1:
+        command = ["/usr/bin/python3", "-I", "-B", "-c", CLOCK, str(speed), PROGRAM]
+    elif audit is None:
         command = ["/usr/bin/python3", "-I", PROGRAM] + list(args)
     else:
         log, fail = audit
@@ -476,7 +498,7 @@ class Run:
         self.stand.state["sessions"] = [s.pid for s in self.sessions.values()]
         self.stand.save()
 
-    def start(self, sshd, ports, look="1", audit=None, seams=None):
+    def start(self, sshd, ports, look="1", audit=None, seams=None, speed=1):
         if self.t0 is None:
             self.begin()
         if seams is None:
@@ -484,7 +506,7 @@ class Run:
         self.sshd = sshd
         self.filter = "( sport = :%d or %s )" % (
             sshd.number, " or ".join("sport = :%d" % p.number for p in ports))
-        self.program = launch(self.stand, seams, audit=audit)
+        self.program = launch(self.stand, seams, audit=audit, speed=speed)
 
     def sleep_until(self, seconds):
         time.sleep(max(0, self.t0 + seconds - time.monotonic()))
@@ -544,10 +566,10 @@ def one_session(run, silence, holders=None, both=False, stay=False):
 
 @scenario
 def dead(run):
-    """Silent from 74 s, a client connecting to the port each second, its forwarded connections and
+    """Silent from 28 s, a client connecting to the port each second, its forwarded connections and
     a ::1 listener in ss's output."""
     t0 = run.begin()
-    sshd, board, a, parent, sockets = one_session(run, ["run", 74000, t0])
+    sshd, board, a, parent, sockets = one_session(run, ["run", 28000, t0])
     held = users(a.pid)
     sockets += [listen(board[0].number, held, local="[::1]:%d" % board[0].number),
                 estab(board[0].number, held, ["fixed", 120], peer=40010),
@@ -555,56 +577,102 @@ def dead(run):
     run.table(sockets)
     board[0].client_each_second()
     run.start(sshd, board)
-    run.sleep_until(19)
+    run.sleep_until(66)
     run.snapshot()
 
 
 @scenario
 def between_looks(run):
-    """Silent from 74 s with 5 s between looks: the looks fall at 74, 79, 84, 89 and 94."""
+    """Silent from 29 s with 5 s between looks: the looks fall at 29, 34 and so on to 89 and 94."""
     t0 = run.begin()
-    sshd, board, a, parent, sockets = one_session(run, ["run", 74000, t0])
+    sshd, board, a, parent, sockets = one_session(run, ["run", 29000, t0])
     run.table(sockets)
     run.start(sshd, board, look="5")
-    run.sleep_until(19)
+    run.sleep_until(67)
     run.snapshot()
 
 
 @scenario
 def first_seen(run):
-    """Seen first at 100 s, with 4.5 s between looks: 15 s after the probe falls between looks."""
+    """Seen first at 100 s, with 4.5 s between looks: 55 s after the probe falls between looks."""
     t0 = run.begin()
     sshd, board, a, parent, sockets = one_session(run, ["run", 100000, t0])
     run.table(sockets)
     run.start(sshd, board[:1], look="4.5")
-    run.sleep_until(19)
+    run.sleep_until(60)
     run.snapshot()
 
 
-def answering(run, start):
-    """A session that receives half a second after a probe."""
+def answering(run, start, seconds, stopped=None):
+    """A session whose client answers a probe 0.3 s after it; one `stopped` from one time to another
+    answers at the second time what came in between."""
     t0 = run.begin()
     sshd, board, a, parent, sockets = one_session(run, ["run", start, t0])
     run.table(sockets)
 
     def answer():
+        if stopped and stopped[0] <= time.monotonic() - t0 < stopped[1]:
+            run.missed += 1
+            run.sleep_until(stopped[1])
         time.sleep(0.3)
         sockets[-1]["silence"] = ["run", 0, time.monotonic()]
         run.table(sockets)
+    run.missed = 0
     board[0].on_probe = answer
     run.start(sshd, board, look="1")
-    run.sleep_until(18)
+    run.sleep_until(seconds)
     run.snapshot()
 
 
 @scenario
 def first_seen_answers(run):
-    answering(run, 100000)
+    answering(run, 100000, 20)
 
 
 @scenario
 def streaming(run):
-    answering(run, 69000)
+    """Output alone, from 29 s of silence on, for 70 s."""
+    answering(run, 29000, 70)
+
+
+@scenario
+def stops_for_22(run):
+    """Output alone. Its client stops when 69 s have passed since something last came, had nothing
+    been probed, and is back at 91 s."""
+    answering(run, 25000, 70, stopped=(44, 66))
+
+
+@scenario
+def stops_before_probe(run):
+    """Output alone, and its client stops before any probe, at 38 s of silence, and is back at 90 s,
+    52 s after the first probe."""
+    answering(run, 38000, 60, stopped=(0, 52))
+
+
+@scenario
+def received_unseen(run):
+    """First probed at 80 s, it receives. No look works from then until it has been silent for 90 s
+    again. The program's clock runs ten times as fast, so 1 s here is 10 s to it."""
+    run.stand.state["speed"] = 10
+    t0 = run.begin()
+    sshd, board, a, parent, sockets = one_session(run, ["run", 80000, t0])
+    run.table(sockets)
+
+    def answer():
+        time.sleep(0.3)
+        sockets[-1]["silence"] = ["run", 0, time.monotonic()]
+        if len(board[0].of("probe")) == 1:
+            run.again = time.monotonic() - t0 + 9.2
+            run.table({"mode": "exit", "code": 1, "sockets": sockets}, {"at": run.again, "sockets": sockets})
+        else:
+            run.table(sockets)
+    run.again = None
+    board[0].on_probe = answer
+    run.start(sshd, board, look="5", speed=10)
+    while run.again is None and time.monotonic() < t0 + 20:
+        time.sleep(0.05)
+    run.sleep_until((run.again or 0) + 2)
+    run.snapshot()
 
 
 def steady(run, silence, seconds, look="0.5", **kind):
@@ -624,18 +692,18 @@ def quiet(run):
 
 
 @scenario
-def under_seventy(run):
-    steady(run, ["fixed", 69999], 4)
+def under_thirty(run):
+    steady(run, ["fixed", 29999], 4)
 
 
 @scenario
-def at_seventy(run):
-    steady(run, ["fixed", 70000], 4)
+def at_thirty(run):
+    steady(run, ["fixed", 30000], 4)
 
 
 @scenario
 def under_ninety(run):
-    steady(run, ["fixed", 89999], 18, look="1")
+    steady(run, ["fixed", 89999], 58, look="1")
 
 
 @scenario
@@ -651,7 +719,7 @@ def both_ended(run):
     run.table(sockets)
     run.board = board
     run.start(sshd, board)
-    run.sleep_until(18)
+    run.sleep_until(58)
     run.snapshot()
 
 
@@ -665,7 +733,7 @@ def second_port_only(run):
                estab(sshd.number, users(a.pid, parent.pid), ["fixed", 100000])])
     run.board = board
     run.start(sshd, board)
-    run.sleep_until(18)
+    run.sleep_until(58)
     run.snapshot()
 
 
@@ -682,13 +750,14 @@ def one_of_two(run):
                estab(sshd.number, users(b.pid, parent.pid), ["saw", 15000, t0], peer=51002)])
     run.board = board
     run.start(sshd, board)
-    run.sleep_until(18)
+    run.sleep_until(58)
     run.snapshot()
 
 
 @scenario
 def forgets(run):
-    """Silent at 100 s and probed, then receiving, then silent at 100 s again."""
+    """Silent at 100 s and probed, then receiving, then silent at 100 s again. A probe made at the
+    start would be 55 s old 8 s before one made for the second silence."""
     t0 = run.begin()
     sshd, board, a, parent, sockets = one_session(run, ["run", 100000, t0])
     run.table(sockets)
@@ -700,7 +769,7 @@ def forgets(run):
     run.again = time.monotonic()
     sockets[-1]["silence"] = ["run", 100000, run.again]
     run.table(sockets)
-    run.sleep_until(27)
+    run.sleep_until(67)
     run.snapshot()
 
 
@@ -715,7 +784,7 @@ def new_connection(run):
     run.again = time.monotonic()
     sockets[-1]["peer"] = "127.0.0.1:52999"
     run.table(sockets)
-    run.sleep_until(27)
+    run.sleep_until(67)
     run.snapshot()
 
 
@@ -727,7 +796,7 @@ def ignores(run):
     run.table(sockets)
     run.board = board
     run.start(sshd, board[:1])
-    run.sleep_until(19)
+    run.sleep_until(59)
     run.snapshot()
 
 
@@ -741,7 +810,7 @@ def second_read(run, change):
     run.table(sockets, after=after)
     run.board = board
     run.start(sshd, board[:1])
-    run.sleep_until(19)
+    run.sleep_until(59)
     run.snapshot()
 
 
@@ -817,7 +886,7 @@ def pid_gone(run):
     run.start(sshd, board[:1])
     run.sleep_until(5)
     stop(a.process)  # Ended and reaped, so the PID names nothing.
-    run.sleep_until(19)
+    run.sleep_until(59)
     run.snapshot()
 
 
@@ -829,7 +898,7 @@ def not_acted(run, make):
     run.table(make(sshd.number, board[0].number, a.pid, b.pid, parent.pid))
     run.board = board
     run.start(sshd, board[:1])
-    run.sleep_until(18)
+    run.sleep_until(58)
     run.snapshot()
 
 
@@ -951,7 +1020,7 @@ def ss_exits_long(run):
         estab(sshd.number, users(a.pid, parent.pid), ["fixed", 100000])]})
     run.board = board
     run.start(sshd, board, look="1")
-    run.sleep_until(18)
+    run.sleep_until(58)
     run.snapshot()
 
 
@@ -993,7 +1062,7 @@ def audited(run):
     run.board = board
     log = os.path.join(run.stand.root, "audit")
     run.start(sshd, board, audit=(log, []))
-    run.sleep_until(18)
+    run.sleep_until(58)
     run.snapshot()
     run.audit = [json.loads(ln) for ln in read_text(log).split("\n") if ln]
 
@@ -1023,7 +1092,7 @@ def probe_refused(run):
                estab(sshd.number, users(a.pid, parent.pid), ["fixed", 100000])])
     run.board = board
     run.start(sshd, board)
-    run.sleep_until(18)
+    run.sleep_until(58)
     run.snapshot()
 
 
@@ -1175,10 +1244,10 @@ class Ending(ProgramCase):
         run = self.seen("dead")
         self.assert_untouched(run, "parent")
         at = self.ended_once(run)
-        silence = 74 + (at - run.t0)
+        silence = 28 + (at - run.t0)
         self.assertGreaterEqual(silence, 90.0, "Ended before 90 s of silence")
         self.assertLessEqual(silence, 91.0, "Ended more than 1 second after it was due")
-        self.assertGreaterEqual(len(run.ports[1].of("client")), 14, "The client's connections")
+        self.assertGreaterEqual(len(run.ports[1].of("client")), 50, "The client's connections")
 
     @needs("dead")
     def test_its_one_journal_line_is_exact_and_flushed(self):
@@ -1187,13 +1256,13 @@ class Ending(ProgramCase):
         self.assertEqual(run.out, [ended(run.sessions["a"], run.ports[1:2], 90)])
 
     @needs("dead")
-    def test_the_first_probe_came_15_seconds_or_more_before_the_end(self):
+    def test_the_first_probe_came_55_seconds_or_more_before_the_end(self):
         # Plant: F-NO-PROBE-FIRST.
         run = self.seen("dead")
         at = self.ended_once(run)
         probes = run.ports[1].of("probe")
         self.assertGreaterEqual(len(probes), 1, "Probes")
-        self.assertGreaterEqual(at - probes[0], 15.0, "Seconds from the first probe to the end")
+        self.assertGreaterEqual(at - probes[0], 55.0, "Seconds from the first probe to the end")
 
     @needs("dead")
     def test_the_end_follows_a_second_read_made_with_the_pid_held_open(self):
@@ -1218,19 +1287,19 @@ class Ending(ProgramCase):
         # Plant: F-NO-SOONER (the end waits for the look at 94 s).
         run = self.seen("between_looks")
         at = self.ended_once(run)
-        silence = 74 + (at - run.t0)
+        silence = 29 + (at - run.t0)
         self.assertGreaterEqual(silence, 90.0)
         self.assertLessEqual(silence, 91.0, "Ended more than 1 second after it was due")
 
     @needs("first_seen")
-    def test_a_session_first_seen_at_100_seconds_is_probed_first_and_ended_15_seconds_later(self):
-        # Plants: F-NO-PROBE-FIRST (ended at the first look), F-NO-SOONER (ended at 18 s).
+    def test_a_session_first_seen_at_100_seconds_is_probed_first_and_ended_55_seconds_later(self):
+        # Plants: F-NO-PROBE-FIRST (ended at the first look), F-NO-SOONER (ended at 58.5 s), F-ANSWER-15.
         run = self.seen("first_seen")
         at = self.ended_once(run)
         probes = run.ports[1].of("probe")
         self.assertGreaterEqual(len(probes), 1, "Probes")
-        self.assertGreaterEqual(at - probes[0], 15.0, "Ended under 15 s after the first probe")
-        self.assertLessEqual(at - probes[0], 16.0, "Ended more than 1 second after it was due")
+        self.assertGreaterEqual(at - probes[0], 55.0, "Ended under 55 s after the first probe")
+        self.assertLessEqual(at - probes[0], 56.0, "Ended more than 1 second after it was due")
         self.assertEqual(run.out, [ended(run.sessions["a"], run.ports[1:2], 100 + int(at - run.t0))])
 
     @needs("first_seen_answers")
@@ -1246,11 +1315,49 @@ class Ending(ProgramCase):
         run = self.seen("streaming")
         self.assert_untouched(run)
         self.assertEqual(run.out, [])
-        self.assertEqual(len(run.ports[1].of("probe")), 1, "One probe, at 70 s")
+
+    @needs("streaming")
+    def test_a_live_session_that_only_streams_is_probed_about_every_30_seconds_not_at_every_look(self):
+        # Plant: F-PROBE-BELOW-30.
+        run = self.seen("streaming")
+        probes = run.ports[1].of("probe")
+        self.assertGreaterEqual(len(run.calls), 50, "Looks")
+        self.assertEqual(len(probes), 3, "Probes, at about 30 s of silence each time")
+        for gap in (b - a for a, b in zip(probes, probes[1:])):
+            self.assertGreaterEqual(gap, 30.0, "Seconds between two probes")
+            self.assertLessEqual(gap, 33.0, "Seconds between two probes")
+
+    @needs("stops_for_22")
+    def test_a_live_client_stopped_from_69_to_91_seconds_keeps_its_session(self):
+        # Plant: F-RULE-70-15 (probed first at 70 s, and ended at 90 s).
+        run = self.seen("stops_for_22")
+        self.assert_untouched(run)
+        self.assertEqual(run.out, [])
+        self.assertGreaterEqual(len(run.ports[1].of("probe")), 2, "Probes")
+
+    @needs("stops_before_probe")
+    def test_a_live_client_back_52_seconds_after_its_first_probe_keeps_its_session(self):
+        # Plants: F-RULE-70-15, F-ANSWER-15 (each ended as it reached 90 s).
+        run = self.seen("stops_before_probe")
+        self.assertGreaterEqual(run.missed, 1, "Probes made while the client was stopped")
+        self.assertGreaterEqual(max(max(c["ms"].values(), default=0) for c in run.calls), 89000,
+                                "The longest silence a look saw")
+        self.assert_untouched(run)
+        self.assertEqual(run.out, [])
+
+    @needs("received_unseen")
+    def test_a_session_that_received_after_its_first_probe_unseen_by_any_look_is_probed_again(self):
+        # Plant: F-NO-RESET (the old probe counts, and the session is ended at the next look).
+        run = self.seen("received_unseen")
+        self.assertGreaterEqual(max(max(c["ms"].values(), default=0) for c in run.calls if c["mode"] == "ok"),
+                                90000, "The silence the first look that worked again saw")
+        self.assert_untouched(run)
+        self.assertEqual(run.out, [every("ss exited 1")])
+        self.assertEqual(len(run.ports[1].of("probe")), 2, "One probe at each look that worked and was silent")
 
     @needs("quiet")
     def test_a_live_quiet_session_is_never_probed_or_ended(self):
-        # Plant: F-PROBE-BELOW-70.
+        # Plant: F-PROBE-BELOW-30.
         run = self.seen("quiet")
         self.assertGreaterEqual(len(run.calls), 20, "Looks")
         self.assert_untouched(run)
@@ -1285,20 +1392,20 @@ class Ending(ProgramCase):
         self.assertEqual(len(run.ports[2].seen), 0, "Connections to the live session's port")
 
     @needs("forgets")
-    def test_a_probe_is_forgotten_once_the_silence_is_under_70_seconds(self):
+    def test_a_probe_is_forgotten_once_the_silence_is_under_30_seconds(self):
         # Plant: F-NO-FORGET (the probe made at the start counts for the second silence).
         run = self.seen("forgets")
         at = self.ended_once(run)
-        self.assertGreaterEqual(at - run.again, 15.0, "Seconds from the second silence's first look")
-        self.assertLessEqual(at - run.again, 17.0)
+        self.assertGreaterEqual(at - run.again, 55.0, "Seconds from the second silence's first look")
+        self.assertLessEqual(at - run.again, 57.0)
 
     @needs("new_connection")
     def test_a_probe_counts_only_for_the_connection_it_was_made_for(self):
         # Plant: F-PROBE-PID-ONLY.
         run = self.seen("new_connection")
         at = self.ended_once(run)
-        self.assertGreaterEqual(at - run.again, 15.0, "Seconds from the new connection")
-        self.assertLessEqual(at - run.again, 17.0)
+        self.assertGreaterEqual(at - run.again, 55.0, "Seconds from the new connection")
+        self.assertLessEqual(at - run.again, 57.0)
 
     @needs("ignores")
     def test_a_session_that_ignores_sigterm_is_signalled_again_with_the_second_line_once(self):
@@ -1324,18 +1431,18 @@ class Probing(ProgramCase):
         times = [c["t"] for c in run.calls]
         return [sum(1 for t in probes if a <= t < b) for a, b in zip(times, times[1:])]
 
-    @needs("under_seventy")
-    def test_at_69999_milliseconds_nothing_is_probed(self):
-        # Plant: F-PROBE-BELOW-70.
-        run = self.seen("under_seventy")
+    @needs("under_thirty")
+    def test_at_29999_milliseconds_nothing_is_probed(self):
+        # Plant: F-PROBE-BELOW-30.
+        run = self.seen("under_thirty")
         self.assertGreaterEqual(len(run.calls), 4, "Looks")
         self.assert_no_probe(run)
         self.assertEqual(run.out, [])
 
-    @needs("at_seventy")
-    def test_at_70_seconds_there_is_one_probe_at_each_look(self):
-        # Plant: F-NO-PROBE-70.
-        run = self.seen("at_seventy")
+    @needs("at_thirty")
+    def test_at_30_seconds_there_is_one_probe_at_each_look(self):
+        # Plant: F-NO-PROBE-30.
+        run = self.seen("at_thirty")
         per_look = self.probes_per_look(run, run.ports[1])
         self.assertGreaterEqual(len(per_look), 4, "Looks")
         self.assertEqual(per_look, [1] * len(per_look), "Probes after each look")
@@ -1348,7 +1455,7 @@ class Probing(ProgramCase):
     def test_at_89999_milliseconds_the_session_is_never_ended(self):
         # Plant: F-END-60.
         run = self.seen("under_ninety")
-        self.assertGreaterEqual(len(run.ports[1].of("probe")), 15, "Probes")
+        self.assertGreaterEqual(len(run.ports[1].of("probe")), 45, "Probes")
         self.assert_untouched(run)
         self.assertEqual(run.out, [])
 

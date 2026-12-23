@@ -13,10 +13,11 @@ RFC 2119 keywords; the capitals are load-bearing.
   so requests to the board through the dead forward every few seconds put that off without end.
 - Every 5 seconds it looks once, with one run of ss: who listens on each board port, and how long
   that sshd-session's one connection has received nothing (lastrcv).
-- From 70 seconds of silence it opens and closes one connection to the held port at each look. A
+- From 30 seconds of silence it opens and closes one connection to the held port at each look. A
   live client answers the channel that opens, which ends the silence. A session that only
   streams output receives nothing for minutes and is alive, so a session MUST NOT be ended before
-  a probe of it has gone unanswered for 15 seconds.
+  its first probe is 55 seconds old with nothing received since. A live client can then stop for
+  most of a minute and keep its session.
 - At 90 seconds of silence it ends the session: SIGTERM, through a pidfd opened before a second
   read, and only when that read shows the same process, port, connection and silence.
 - It MUST NOT act on a guess. A look it cannot read is acted on in no way, and a port held by
@@ -57,9 +58,9 @@ MAX_PORTS = 4
 
 # The silence a probe starts at and the silence a session is ended at, in ss's milliseconds, and
 # how long a probe MUST have gone unanswered before an end. None has a seam.
-PROBE_MS = 70_000
+PROBE_MS = 30_000
 END_MS = 90_000
-ANSWER_S = 15.0
+ANSWER_S = 55.0
 
 SS_LIMIT_S = 10
 CONNECT_LIMIT_S = 1.0
