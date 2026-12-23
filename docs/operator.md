@@ -7635,12 +7635,13 @@ and runs its `install.sh` as root from that folder. The install:
     file was written, and otherwise `systemctl start` only when the service is not active; and last
     a check that `systemctl is-enabled` prints `enabled` and `systemctl is-active` prints `active`.
     The enable comes before the program, so a run whose `daemon-reload` or `enable` failed has
-    written no new program, and the next `sync` writes it and restarts the service.
-  - **What the next `sync` does not mend** (D191): the files alone say what is left to do. When a
-    changed unit's `daemon-reload` fails and the program had not changed, when the `restart` fails,
-    or when the install is killed between a write and the restart, the next `sync` finds both files
-    as staged and restarts nothing. What ran before runs until the host boots or a file changes
-    again. The first run's warning says that it failed, unless it was killed.
+    left a changed program unwritten, and the next `sync` writes it and restarts the service.
+  - **What the next `sync` does not mend** (D191): the files alone say what is left to do. It runs
+    `daemon-reload` only when it writes the unit, and restarts the service only when it writes a
+    file. So after a run whose `daemon-reload`, `enable` or `restart` failed, or that was killed
+    before its restart, a service still running can keep its old program or its old unit until the
+    host boots or that file changes again. A service that is not running is started. The first
+    run's warning says that it failed, unless it was killed.
   - **`<state>`** is `installed` when it wrote a file, `started` when it wrote none and the service
     was not active, and `already there` otherwise, when it restarts nothing.
   - **Its failure MUST NOT fail the install** (P4): the step stops at its first failure, leaves no

@@ -603,6 +603,17 @@ def first_seen(run):
     run.snapshot()
 
 
+@scenario
+def failed_look_between(run):
+    """Seen first at 100 s. The looks from 20 to 23 s fail, and those after them work."""
+    t0 = run.begin()
+    sshd, board, a, parent, sockets = one_session(run, ["run", 100000, t0])
+    run.table(sockets, {"at": 20, "mode": "exit", "code": 1, "sockets": sockets}, {"at": 23, "sockets": sockets})
+    run.start(sshd, board)
+    run.sleep_until(60)
+    run.snapshot()
+
+
 def answering(run, start, seconds, stopped=None):
     """A session whose client answers a probe 0.3 s after it; one `stopped` from one time to another
     answers at the second time what came in between."""
@@ -656,12 +667,12 @@ def received_unseen(run):
     run.stand.state["speed"] = 10
     t0 = run.begin()
     sshd, board, a, parent, sockets = one_session(run, ["run", 80000, t0])
-    run.table(sockets)
+    run.table({"call": 1, "sockets": sockets}, {"call": 2, "mode": "exit", "code": 1, "sockets": sockets})
 
     def answer():
         time.sleep(0.3)
         sockets[-1]["silence"] = ["run", 0, time.monotonic()]
-        if len(board[0].of("probe")) == 1:
+        if run.again is None:
             run.again = time.monotonic() - t0 + 9.2
             run.table({"mode": "exit", "code": 1, "sockets": sockets}, {"at": run.again, "sockets": sockets})
         else:
@@ -1302,6 +1313,17 @@ class Ending(ProgramCase):
         self.assertLessEqual(at - probes[0], 56.0, "Ended more than 1 second after it was due")
         self.assertEqual(run.out, [ended(run.sessions["a"], run.ports[1:2], 100 + int(at - run.t0))])
 
+    @needs("failed_look_between")
+    def test_looks_that_fail_do_not_start_the_55_seconds_again(self):
+        # Plant: F-FAIL-RESTARTS (a failed look forgets the probe).
+        run = self.seen("failed_look_between")
+        at = self.ended_once(run)
+        probes = run.ports[1].of("probe")
+        self.assertGreaterEqual(at - probes[0], 55.0, "Ended under 55 s after the first probe")
+        self.assertLessEqual(at - probes[0], 57.0, "Ended late")
+        self.assertEqual(run.out, [every("ss exited 1"),
+                                   ended(run.sessions["a"], run.ports[1:2], 100 + int(at - run.t0))])
+
     @needs("first_seen_answers")
     def test_a_session_first_seen_at_100_seconds_that_answers_the_probe_is_never_ended(self):
         # Plant: F-NO-PROBE-FIRST.
@@ -1353,7 +1375,7 @@ class Ending(ProgramCase):
                                 90000, "The silence the first look that worked again saw")
         self.assert_untouched(run)
         self.assertEqual(run.out, [every("ss exited 1")])
-        self.assertEqual(len(run.ports[1].of("probe")), 2, "One probe at each look that worked and was silent")
+        self.assertGreaterEqual(len(run.ports[1].of("probe")), 2, "Probes, the second once a look works again")
 
     @needs("quiet")
     def test_a_live_quiet_session_is_never_probed_or_ended(self):
