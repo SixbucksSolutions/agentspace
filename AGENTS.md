@@ -443,11 +443,14 @@ lease API: projects ask for compute and get a way to SSH in, without knowing wha
   and decides which stories change before any starts (7:19am). He dropped #0505 and added his own #0509, an AWS sign-in
   that lasts 90 days, and #0510, `agentspace project create`. Seven stories, #0511 to #0515, #0509 and #0510, in Ready
   For Work, as one turn, T01, cap 7 hours, on agentspace's EC2 host with a dev lead each; #0509 has no code and is the
-  keeper's and Terry's. Its plan is [docs/plans/v1.13.json](docs/plans/v1.13.json). **T01 MUST NOT start until Terry says
-  so**, and no install MAY come before the keeper's live check on a throwaway host (D192 L4). Its `v1.13` milestone waits
-  for T01's start. Terry moved the epic to In Progress and #0499, #0337 and #0338 to Backlog that morning. **The
-  architect who runs it reads [docs/handoff-v1.13.md](docs/handoff-v1.13.md) first, then D191 and D192**; where they
-  differ, D191 and D192 are right.
+  keeper's and Terry's. Its plan is [docs/plans/v1.13.json](docs/plans/v1.13.json). **No install
+  MAY come before the keeper's live check on a throwaway host** (D192 L4). Terry moved the epic to In Progress and
+  #0499, #0337 and #0338 to Backlog that morning. **The architect who runs it reads
+  [docs/handoff-v1.13.md](docs/handoff-v1.13.md) first, then D191 and D192**; where they differ, D191 and D192 are right.
+- **v1.13-T01 started at 8:17am Eastern, 2026-12-23,** on Terry's word, after his review ("Breakdown looks good"):
+  #0510 to #0515, a dev lead each, on agentspace's EC2 host under an `xl` lease of his choice (D192 L1, L6). The app
+  starts at most five sessions working at once without a card, so dev lead 6 (#0515) went up as a card for Terry to
+  start.
 - **Where v1.0 got to before its layout:** D105 to D121 in [docs/decisions.md](docs/decisions.md), from
   2026-11-28. The real project is ItineraryWatch, on `linux/arm64` (D105, D106, D109, D110). Every
   host moved to us-east-2, and the four us-west-2 hosts were torn down (D107). v1.0-T00 ran ahead of
