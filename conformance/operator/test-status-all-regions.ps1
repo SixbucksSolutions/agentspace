@@ -16,7 +16,8 @@
 #       region, and the report in the registry's order.
 #   3   Answers in another order than asked, with a foreign element, an element with no ID and a second
 #       element for one ID.
-#   4   An instance in no element of the answer fails its own part alone and is in no later call.
+#   4   An instance in no element of the answer fails its own part alone and is in no later call, and an
+#       answer with no Reservations array, or an empty one, fails each host of the region.
 #   5   A running instance with no root volume fails alone beside a terminated one, which is reported.
 #   6   Each member missing in turn: that host alone, and a running host no Session Manager element names
 #       reads `not yet`.
@@ -141,7 +142,7 @@ Invoke-HostFile -FileName 'test-status-all-regions.ps1' -Body {
     (New-RegionHost 'agentspace' $i[1] 'running' -R $east1),
     (New-RegionHost 'bravo' $i[2] 'stopped'),
     (New-RegionHost 'charlie' $i[3] 'running' -R $east1))
-  Test-HostCase "${c}: 2: two regions interleaved in the registry make 6 calls, each region's three together when the report first reaches it, each naming its region, and the report keeps the registry's order (plants rg1-per-host, rg3-one-region)" @('status', '-All') @{
+  Test-HostCase "${c}: 2: two regions interleaved in the registry make 6 calls, each region's three together when the report first reaches it, each naming its region, and the report keeps the registry's order (plants rg1-per-host, rg3-one-region, rg9-ssm-all)" @('status', '-All') @{
     Exit = 0; Stderr = (Get-RegionReport @($two | ForEach-Object { , (Get-RegionPart $_) }))
     Calls = @(
       (Get-CallDescribeAll @($i[0], $i[2])), (Get-CallVolumesAll @($i[0], $i[2])), (Get-CallSsmAll @($i[0])),
@@ -195,7 +196,7 @@ Invoke-HostFile -FileName 'test-status-all-regions.ps1' -Body {
       $lines = @((Get-StatusLines $i[$_] 'running' $types[$_] $sizes[$_] $ssm) -split "`n" | Where-Object { $_ -ne '' })
       , (@(Get-RegionHostLine $three[$_]) + $lines)
     })
-  Test-HostCase "${c}: 3: answers in another order than asked, with a foreign element, an element with no ID and a second element for one ID, are matched by ID: each host gets its own type, size and Session Manager state, from the first element with its ID (plants rg2-by-position, rg13-last-wins)" @('status', '-All') @{
+  Test-HostCase "${c}: 3: answers in another order than asked, with a foreign element, an element with no ID and a second element for one ID, are matched by ID: each host gets its own type, size and Session Manager state, from the first element with its ID (plants rg1-per-host, rg2-by-position, rg13-last-wins, rg14-volumes-by-position, rg16-ssm-by-position)" @('status', '-All') @{
     Exit = 0; Stderr = (Get-RegionReport $shuffledParts)
     Calls = @((Get-CallDescribeAll @($i[0..2])), (Get-CallVolumesAll @($i[0..2])), (Get-CallSsmAll @($i[0..2]))) } -Setup { Set-RegionHosts $three $shuffled }
 
@@ -209,6 +210,17 @@ Invoke-HostFile -FileName 'test-status-all-regions.ps1' -Body {
     $sc.Remove("ec2 describe-instances $($i[1])")
     Set-AwsScenario $sc
   }
+
+  $allThree = @((New-RegionHost 'swimcoach' $i[0]), (New-RegionHost 'agentspace' $i[1]), (New-RegionHost 'bravo' $i[2]))
+  $noArray = 'agentspace: Unexpected answer from ec2 describe-instances: no Reservations[0].Instances[0].State.Name.'
+  Test-HostCase "${c}: 4b: a describe-instances answer with no Reservations array fails each host of the region with State.Name's message and makes no later call for it: 3 of 3 hosts failed (plants rg1-per-host, rg7-first-only, rg15-no-reservations)" @('status', '-All') @{
+    Exit = 1
+    Stderr = (Get-RegionReport @($allThree | ForEach-Object { , (Get-RegionFailure $_ $noArray) }) 3 3)
+    Calls = @(Get-CallDescribeAll @($i[0..2])) } -Setup { Set-RegionHosts $allThree @{ 'ec2 describe-instances' = @(New-Step '{}') } }
+  Test-HostCase "${c}: 4c: a describe-instances answer with an empty Reservations array fails each host of the region with Instance <id> was not found. and makes no later call for it: 3 of 3 hosts failed (plants rg1-per-host, rg10-old-absent)" @('status', '-All') @{
+    Exit = 1
+    Stderr = (Get-RegionReport @(0..2 | ForEach-Object { , (Get-RegionFailure $allThree[$_] "agentspace: Instance $($i[$_]) was not found.") }) 3 3)
+    Calls = @(Get-CallDescribeAll @($i[0..2])) } -Setup { Set-RegionHosts $allThree @{ 'ec2 describe-instances' = @(New-Step '{"Reservations":[]}') } }
 
   # ============ 5: no root volume ============
   $unrooted = @((New-RegionHost 'swimcoach' $i[0]), (New-RegionHost 'agentspace' $i[1] 'running' -NoVolume), (New-RegionHost 'bravo' $i[2] 'terminated' -NoVolume))
@@ -250,7 +262,7 @@ Invoke-HostFile -FileName 'test-status-all-regions.ps1' -Body {
       M = "$unexpected ec2 describe-instances: no Reservations[0].Instances[0].InstanceType." },
     @{ K = 'root'; N = '6c: no RootDeviceName'; Calls = $without; Tag = 'rg1-per-host, rg8-bad-all'
       M = "$unexpected ec2 describe-instances: no Reservations[0].Instances[0].RootDeviceName." },
-    @{ K = 'volume'; N = '6d: a root volume in no element of the describe-volumes answer'; Calls = $namedForVolume; Tag = 'rg1-per-host, rg2-by-position, rg8-bad-all'
+    @{ K = 'volume'; N = '6d: a root volume in no element of the describe-volumes answer'; Calls = $namedForVolume; Tag = 'rg1-per-host, rg8-bad-all, rg14-volumes-by-position'
       M = "$unexpected ec2 describe-volumes: no Volumes[0].Size." },
     @{ K = 'size'; N = '6e: a volume with no Size'; Calls = $namedForVolume; Tag = 'rg1-per-host, rg8-bad-all'
       M = "$unexpected ec2 describe-volumes: no Volumes[0].Size." },
@@ -262,7 +274,7 @@ Invoke-HostFile -FileName 'test-status-all-regions.ps1' -Body {
       Stderr = (Get-RegionReport @((Get-RegionPart $mid[0]), (Get-RegionFailure $mid[1] $m.M), (Get-RegionPart $mid[2])) 1 3)
       Calls = $m.Calls } -Setup $script:BadSetups[$m.K]
   }
-  Test-HostCase "${s}: 6g: a running host that no element of the describe-instance-information answer names reads SSM not yet, and no host fails (plants rg1-per-host, rg2-by-position, rg12-ssm-absent)" @('status', '-All') @{
+  Test-HostCase "${s}: 6g: a running host that no element of the describe-instance-information answer names reads SSM not yet, and no host fails (plants rg1-per-host, rg12-ssm-absent, rg16-ssm-by-position)" @('status', '-All') @{
     Exit = 0
     Stderr = (Get-RegionReport @((Get-RegionPart $mid[0]), (Get-RegionPart $mid[1] 'not yet'), (Get-RegionPart $mid[2])))
     Calls = $namedForAll } -Setup $script:BadSetups['absent']
@@ -284,7 +296,7 @@ Invoke-HostFile -FileName 'test-status-all-regions.ps1' -Body {
     Set-RegionHosts $down @{ "ec2 describe-instances $($i[0])" = @(New-Step '' $deniedI 254) }
   }
   $deniedV = & $deniedOf 'DescribeVolumes'
-  Test-HostCase "${e}: 7b: a failed describe-volumes fails each host whose volume it named, a host going away with no volume is still reported, and the second region is read: 2 of 4 hosts failed (plants rg1-per-host, rg3-one-region, rg4-stop-region, rg7-first-only)" @('status', '-All') @{
+  Test-HostCase "${e}: 7b: a failed describe-volumes fails each host whose volume it named, a host going away with no volume is still reported, and the second region is read: 2 of 4 hosts failed (plants rg1-per-host, rg3-one-region, rg4-stop-region, rg7-first-only, rg9-ssm-all)" @('status', '-All') @{
     Exit = 1
     Stderr = (Get-RegionReport @((Get-RegionFailure $down[0] "agentspace: $deniedV"), (Get-RegionPart $down[1]), (Get-RegionFailure $down[2] "agentspace: $deniedV"), (Get-RegionPart $down[3])) 2 4)
     Calls = (@((Get-CallDescribeAll $east2Ids), (Get-CallVolumesAll @($i[0], $i[2]))) + $second) } -Setup {
@@ -296,7 +308,7 @@ Invoke-HostFile -FileName 'test-status-all-regions.ps1' -Body {
     (New-RegionHost 'bravo' $i[2] 'stopped'),
     (New-RegionHost 'charlie' $i[3] 'running'))
   $deniedS = & $deniedOf 'DescribeInstanceInformation'
-  Test-HostCase "${e}: 7c: a failed describe-instance-information fails the running hosts it named, the stopped host is still reported, and the second region is read: 2 of 4 hosts failed (plants rg1-per-host, rg3-one-region, rg4-stop-region, rg7-first-only)" @('status', '-All') @{
+  Test-HostCase "${e}: 7c: a failed describe-instance-information fails the running hosts it named, the stopped host is still reported, and the second region is read: 2 of 4 hosts failed (plants rg1-per-host, rg3-one-region, rg4-stop-region, rg7-first-only, rg9-ssm-all)" @('status', '-All') @{
     Exit = 1
     Stderr = (Get-RegionReport @((Get-RegionFailure $downRunning[0] "agentspace: $deniedS"), (Get-RegionPart $downRunning[1]), (Get-RegionPart $downRunning[2]), (Get-RegionFailure $downRunning[3] "agentspace: $deniedS")) 2 4)
     Calls = (@((Get-CallDescribeAll $east2Ids), (Get-CallVolumesAll $east2Ids), (Get-CallSsmAll @($i[0], $i[3]))) + $second) } -Setup {
@@ -324,7 +336,7 @@ Invoke-HostFile -FileName 'test-status-all-regions.ps1' -Body {
     Set-RegionHosts $goingFirst @{ "ec2 describe-volumes $(Get-VolumeOf $i[1])" = $unsigned }
   }
   $stoppedFirst = @((New-RegionHost 'swimcoach' $i[0] 'stopped'), (New-RegionHost 'agentspace' $i[1]))
-  Test-HostCase "${a}: 8d: an expired sign-in at describe-instance-information ends status -All at once, at the first host, which the call does not name (plants rg1-per-host, rg6-ssm-signin)" @('status', '-All') @{
+  Test-HostCase "${a}: 8d: an expired sign-in at describe-instance-information ends status -All at once, at the first host, which the call does not name (plants rg1-per-host, rg6-ssm-signin, rg9-ssm-all)" @('status', '-All') @{
     Exit = 1; Stderr = (Get-SignInReport @() $stoppedFirst[0]); Calls = @((Get-CallDescribeAll $pairIds), (Get-CallVolumesAll $pairIds), (Get-CallSsmAll @($i[1]))) } -Setup {
     Set-RegionHosts $stoppedFirst @{ "ssm describe-instance-information $($i[1])" = $unsigned }
   }
@@ -351,7 +363,7 @@ Invoke-HostFile -FileName 'test-status-all-regions.ps1' -Body {
     Calls = @((Get-CallStack 'agentspace-host-agentspace'), (Get-CallDescribeAll @($i[0..2])), (Get-CallVolumesAll @($i[0..2])), (Get-CallSsmAll @($i[0..2])))
     Check = { param($run, $started) & $registryAfter $noId } } -Setup { Set-RegionHosts $noId $stackAnswer }
   $deniedStack = & $deniedOf 'DescribeStacks'
-  Test-HostCase "${e}: 9b: a failed stack read costs that host alone: its failure line at its own place, the region's other hosts read and reported, 1 of 3 hosts failed, hosts.json unchanged (plants rg1-per-host, rg11-stack-region)" @('status', '-All') @{
+  Test-HostCase "${e}: 9b: a failed stack read costs that host alone: its failure line at its own place, the region's other hosts read and reported, 1 of 3 hosts failed, hosts.json unchanged (plants rg1-per-host, rg4-stop-region, rg11-stack-region)" @('status', '-All') @{
     Exit = 1
     Stderr = (Get-RegionReport @((Get-RegionPart $noId[0]), (Get-RegionFailure $noId[1] "agentspace: $deniedStack"), (Get-RegionPart $noId[2])) 1 3)
     Calls = @((Get-CallStack 'agentspace-host-agentspace'), (Get-CallDescribeAll @($i[0], $i[2])), (Get-CallVolumesAll @($i[0], $i[2])), (Get-CallSsmAll @($i[0], $i[2])))

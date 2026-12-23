@@ -1,0 +1,12 @@
+diff --git a/crates/agentspace-box/src/region_read.rs b/crates/agentspace-box/src/region_read.rs
+--- a/crates/agentspace-box/src/region_read.rs
++++ b/crates/agentspace-box/src/region_read.rs
+@@ -91,7 +91,7 @@ pub fn instance_information_by_id(
+         .pointer(INSTANCE_INFORMATION_LIST)
+         .and_then(Value::as_array)
+         .ok_or_else(|| unexpected("ssm describe-instance-information", PING_STATUS))?;
+-    Ok(by_id(list, "InstanceId"))
++    Ok(ids.iter().map(|id| id.to_string()).zip(list.iter().cloned()).collect())
+ }
+ 
+ /// One call with the one filter `<filter>,Values=<id>,<id>,...`, or `None`, and no call, for no IDs.
