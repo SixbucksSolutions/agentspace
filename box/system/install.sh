@@ -31,14 +31,18 @@
 # reading the staged files beside this script and finding sshd, systemctl, dpkg-query and apt-get
 # on PATH. AGENTSPACE_GH_ROOT, for box/tests alone too (D63), names a folder the wrappers' step puts
 # before /usr/local/bin, where it installs /usr/local/bin/gh and /usr/local/bin/git (D181 G6);
-# AGENTSPACE_INSTALL_ONLY=gh runs that step alone in the same way as swap. Unset or empty, the
+# AGENTSPACE_INSTALL_ONLY=gh runs that step alone in the same way as swap.
+# AGENTSPACE_FORWARDS_ROOT, for box/tests alone too (D63), names a folder the board ports' step puts
+# before its two paths, /usr/local/sbin/agentspace-forwards and
+# /etc/systemd/system/agentspace-forwards.service (D191 F1); AGENTSPACE_INSTALL_ONLY=forwards runs
+# that step alone in the same way as swap, finding systemctl on PATH. Unset or empty, the
 # files are the host's own and every step runs, as on a host.
 set -euo pipefail
 install_only=${AGENTSPACE_INSTALL_ONLY:-}
 case $install_only in
-  "" | environment | cloudwatch | swap | alive | ca | sshd | gh) ;;
+  "" | environment | cloudwatch | swap | alive | ca | sshd | gh | forwards) ;;
   *)
-    echo "install.sh: AGENTSPACE_INSTALL_ONLY names no step it can run alone; the ones it takes are environment, cloudwatch, swap, alive, ca, sshd and gh" >&2
+    echo "install.sh: AGENTSPACE_INSTALL_ONLY names no step it can run alone; the ones it takes are environment, cloudwatch, swap, alive, ca, sshd, gh and forwards" >&2
     exit 1
     ;;
 esac
@@ -1044,6 +1048,99 @@ install_gh() {
 # MUST NOT change install.sh's exit status (P4).
 gh_step() { install_gh || true; }
 
+# The board ports' step (D191 F1; #0512): agentspace-forwards, the root program that ends a dead
+# ssh session holding 127.0.0.1:8811 and :53147, and the service that runs it, enabled and active.
+# - The unit is written, and daemon-reload run, only when it is not as staged. The program is
+#   written only when it differs from the staged one or its mode is not 755: to
+#   <path>.agentspace-new beside it, then renamed over it, so systemd never starts half a program.
+# - A run that wrote either restarts the service, so the program that runs is the one installed.
+#   One that wrote neither starts it only when it is not active, and changes nothing else.
+# - It prints one Installed: line, installed when it wrote a file, started when it wrote none and
+#   the service was not active, and already there otherwise.
+# - As the swap, CloudWatch, proof-of-life and wrappers' steps (P4): a failure MUST NOT fail sync or
+#   provisioning. The step stops at its first failure, leaves no .agentspace-new file, and prints
+#   one warning line on stderr, and nothing else of its own.
+forwards_root=${AGENTSPACE_FORWARDS_ROOT:-}
+forwards_bin=$forwards_root/usr/local/sbin/agentspace-forwards
+forwards_unit_file=$forwards_root/etc/systemd/system/agentspace-forwards.service
+# The messages name each path as operator.md gives it, whatever folder the seam names.
+forwards_bin_name=/usr/local/sbin/agentspace-forwards
+forwards_unit_name=/etc/systemd/system/agentspace-forwards.service
+forwards_unit=agentspace-forwards.service
+
+forwards_warn() {
+  warn "install.sh: warning: the check that frees a dead session's board ports is not as pinned: $1; the host is usable, and the next sync tries again"
+}
+
+# The step: prints its Installed: line and returns 0, or prints its warning and returns 1.
+install_forwards() {
+  local staged_bin="$script_dir/agentspace-forwards" staged_unit="$script_dir/$forwards_unit"
+  local new=$forwards_bin.agentspace-new mode state="already there" enabled active rc=0
+  if ! cmp -s "$staged_unit" "$forwards_unit_file"; then
+    install -D -m 0644 "$staged_unit" "$forwards_unit_file" </dev/null >/dev/null 2>&1 || rc=$?
+    if [ "$rc" -ne 0 ]; then
+      forwards_warn "$forwards_unit_name could not be written (install exited $rc)"
+      return 1
+    fi
+    state=installed
+    systemctl daemon-reload </dev/null >/dev/null 2>&1 || rc=$?
+    if [ "$rc" -ne 0 ]; then
+      forwards_warn "systemctl daemon-reload exited $rc"
+      return 1
+    fi
+  fi
+  mode=$(stat -c '%a' -- "$forwards_bin" 2>/dev/null) || mode=""
+  if [ "$mode" != 755 ] || [ ! -f "$forwards_bin" ] || [ -L "$forwards_bin" ] || ! cmp -s "$staged_bin" "$forwards_bin"; then
+    install -D -m 0755 "$staged_bin" "$new" </dev/null >/dev/null 2>&1 || rc=$?
+    if [ "$rc" -ne 0 ]; then
+      rm -f -- "$new" >/dev/null 2>&1 || true
+      forwards_warn "$forwards_bin_name could not be written (install exited $rc)"
+      return 1
+    fi
+    # -T: a folder at the destination is refused, never written into.
+    mv -fT -- "$new" "$forwards_bin" >/dev/null 2>&1 || rc=$?
+    if [ "$rc" -ne 0 ]; then
+      rm -f -- "$new" >/dev/null 2>&1 || true
+      forwards_warn "$forwards_bin_name could not be replaced (mv exited $rc)"
+      return 1
+    fi
+    state=installed
+  fi
+  if ! systemctl is-enabled --quiet "$forwards_unit" </dev/null >/dev/null 2>&1; then
+    systemctl enable --quiet "$forwards_unit" </dev/null >/dev/null 2>&1 || rc=$?
+    if [ "$rc" -ne 0 ]; then
+      forwards_warn "systemctl enable $forwards_unit exited $rc"
+      return 1
+    fi
+  fi
+  if [ "$state" = installed ]; then
+    systemctl restart "$forwards_unit" </dev/null >/dev/null 2>&1 || rc=$?
+    if [ "$rc" -ne 0 ]; then
+      forwards_warn "systemctl restart $forwards_unit exited $rc"
+      return 1
+    fi
+  elif ! systemctl is-active --quiet "$forwards_unit" </dev/null >/dev/null 2>&1; then
+    state=started
+    systemctl start "$forwards_unit" </dev/null >/dev/null 2>&1 || rc=$?
+    if [ "$rc" -ne 0 ]; then
+      forwards_warn "systemctl start $forwards_unit exited $rc"
+      return 1
+    fi
+  fi
+  # The check after it: the service enabled and active.
+  enabled=$(systemctl is-enabled "$forwards_unit" </dev/null 2>/dev/null) || true
+  active=$(systemctl is-active "$forwards_unit" </dev/null 2>/dev/null) || true
+  if [ "$enabled" != enabled ] || [ "$active" != active ]; then
+    forwards_warn "after the step, $forwards_unit is '$enabled $active' where 'enabled active' was expected"
+    return 1
+  fi
+  echo "Installed: agentspace-forwards ends a dead session that holds the board's ports ($state)"
+}
+
+# The step as install.sh runs it, on a host and under the seam alike: its failure is reported and
+# MUST NOT change install.sh's exit status (P4).
+forwards_step() { install_forwards || true; }
+
 # The seam's one step, for box/tests alone (D63): nothing before or after it runs.
 if [ "$install_only" = environment ]; then
   install_environment
@@ -1074,6 +1171,10 @@ if [ "$install_only" = gh ]; then
   gh_step
   exit 0
 fi
+if [ "$install_only" = forwards ]; then
+  forwards_step
+  exit 0
+fi
 
 cd "$(dirname "$0")"
 
@@ -1101,6 +1202,9 @@ alive_step
 # The gh and git wrappers (D181 G6): right after proof of life. Their failure is a warning, never
 # this script's exit status (P4).
 gh_step
+
+# The board ports' step (D191 F1). Its failure is a warning, never this script's exit status (P4).
+forwards_step
 
 install_environment
 

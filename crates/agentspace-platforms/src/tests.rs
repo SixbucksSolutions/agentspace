@@ -111,12 +111,13 @@ fn no_embedded_file_is_a_cache_a_tool_left() {
 }
 
 #[test]
-fn the_list_holds_the_twenty_three_files_of_box_system_at_v1_10() {
+fn the_list_holds_the_twenty_five_files_of_box_system_at_v1_13() {
     // D138's 17 files, the 3 that E1.05-T01-S02 adds (D153 F11, F12; D156 T9): agentspace-touch,
     // agentspace-alive.service and sshrc, the 1 that E1.10-T01-S02 adds (D181 H7):
-    // agentspace-sshd-restore, and the 2 that E1.10-T01-S05 adds (D181 G6): gh and git.
+    // agentspace-sshd-restore, the 2 that E1.10-T01-S05 adds (D181 G6): gh and git, and the 2 that
+    // E1.13-T01-S02 adds (D191 F1): agentspace-forwards and agentspace-forwards.service.
     let names: Vec<String> = listed_files().into_iter().map(|(name, _)| name).collect();
-    assert_eq!(names.len(), 23);
+    assert_eq!(names.len(), 25);
     for name in [
         "install.sh",
         "idle.conf",
@@ -128,6 +129,8 @@ fn the_list_holds_the_twenty_three_files_of_box_system_at_v1_10() {
         "agentspace-sshd-restore",
         "gh",
         "git",
+        "agentspace-forwards",
+        "agentspace-forwards.service",
     ] {
         assert!(names.iter().any(|n| n == name), "{name} MUST be listed");
     }
