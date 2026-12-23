@@ -119,7 +119,7 @@
 # a result no plant of the table can fail says (no plant: <why>). docs/conformance.md, "The edits of ka1 to ka24, exactly", gives each edit.
 #
 #   id                         The edit, and the results that carry it
-#   ka1-stale-kept             check: `if !self.release(host, proof, now) { return; }` becomes `let _ = proof;`. A1, A5, A6 (beta), A8a, A10
+#   ka1-stale-kept             check: `if !self.release(host, proof, now) { return; }` becomes `let _ = proof;`. A1, A5, A6 (beta), A8a, A10,
 #                              A18 and A22 (beta).
 #   ka2-transcript-ignored     check: `[Some(recorded), read.time, read.alive]` drops `read.time` for `None`. A2 and A13.
 #   ka3-alive-ignored          check: the same array drops `read.alive` for `None`. A1 (the line's last=) and A3.

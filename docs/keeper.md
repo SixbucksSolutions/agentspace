@@ -2383,7 +2383,8 @@ second when step 1 begins**, and every host is judged against it, as a pass uses
    - **Any other exit, a negative one included, however good its report looks**: `reason=status -All
      exited <n>.`
 5. **Judge each stale host, in order, by what `status -All` reports of it** (D156 T10, S3): its
-   part of the report is the one whose `Host` line gives its host name. A host that cannot be
+   part of the report is the one whose `Host` line gives its host name, up to the next line that begins
+   `Host      `, whatever that line holds. A host that cannot be
    judged is left with one `idle failed step=host host=<host name>` line, **and the next host is
    still judged** (S4):
    - **Reported `State     running`, exactly**: a `linux/arm64` host is read

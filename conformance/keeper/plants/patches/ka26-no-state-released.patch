@@ -1,8 +1,8 @@
 diff --git a/crates/agentspace-keeper/src/idle.rs b/crates/agentspace-keeper/src/idle.rs
-index 44dd68b..819eff1 100644
+index eb867cb..8de2bde 100644
 --- a/crates/agentspace-keeper/src/idle.rs
 +++ b/crates/agentspace-keeper/src/idle.rs
-@@ -1252,10 +1252,7 @@ impl Check<'_> {
+@@ -1256,10 +1256,7 @@ impl Check<'_> {
              let read = match report.state {
                  // A stopped host has no proof beyond its records (D153 F14's catch-up).
                  Reported::Stopped => HostRead::default(),

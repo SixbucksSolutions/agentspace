@@ -1181,6 +1181,27 @@ fn an_exit_1_leaves_a_failed_host_of_another_platform() {
     );
 }
 
+/// A `Host` line that is not of its form names no host, and what follows it is not the failed host's
+/// before it, which is left (D122).
+#[test]
+fn a_state_after_a_host_line_not_of_its_form_is_no_hosts() {
+    for line in ["Host      beta", "Host      ", "Host       beta (x), ready"] {
+        let text =
+            format!("{ALPHA_FAILED}{line}\nPlatform  linux/amd64\nState     stopped\n{ONE_FAILED}");
+        let (p, w) = two_hosts_and(1, &text);
+        check(&p, &w);
+        assert_eq!(
+            p.lines(),
+            vec![
+                NO_STATE_ALPHA,
+                "idle failed step=host host=beta reason=The host is not in the status report."
+            ],
+            "{line:?}"
+        );
+        assert!(w.script.released().is_empty(), "{line:?}");
+    }
+}
+
 /// Exit 1 that names some hosts and not one of the stale ones: the named one is judged, and the other
 /// is left with the line of a host not reported, as at exit 0.
 #[test]

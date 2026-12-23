@@ -39,6 +39,6 @@ form `(plant <tag>)` or `(plants <tag>, <tag>)`.
 - **No case shows a start that fails**, which adds nothing: no stand-in makes a start fail after the
   holder's log has been written.
 - **No case shows a holder log that cannot be read**, or one shorter at the end than at the start.
-- **ka15 also covers A20** (`ka15-act-on-status-fail`): its edit is pinned in
+- **ka15 covers A20** (`ka15-act-on-status-fail`): its edit is pinned in
   [docs/conformance.md](../../docs/conformance.md), "The edits of ka1 to ka24, exactly", and it has
   no patch here.

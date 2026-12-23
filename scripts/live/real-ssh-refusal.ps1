@@ -11,8 +11,9 @@
 # -Out. A first ssh asks it for one remote forward and holds it. A second ssh asks for the same forward with the keeper's options
 # (-N -o ExitOnForwardFailure=yes -o ConnectTimeout=120). No configuration file of the user is read (-F none), no agent is asked, and nothing
 # outside 127.0.0.1 is connected to. No system sshd is read, started, stopped or signalled. It ends only the processes it started, by their own
-# handles, and removes the folder -Out with everything in it, keys and logs, however it ended. What it prints holds no path, user name or key,
-# and MAY be posted.
+# handles, and removes the folder -Out with everything in it, keys and logs, whether it passed, failed or was skipped. What it prints holds no
+# path, user name or key, and MAY be posted. A run that is itself killed can clean nothing: its folder, and any sshd or ssh it started, MUST then
+# be removed by hand.
 #
 # Usage, each program by its full path, since no program is found on PATH:
 #   pwsh -NoProfile -File scripts/live/real-ssh-refusal.ps1 -Ssh <ssh> -Sshd <sshd> -Out <folder that does not exist> [-Keygen <ssh-keygen>]
@@ -38,6 +39,7 @@ $words = 'remote port forwarding failed for listen port'
 $script:passed = 0
 $script:failed = 0
 $script:owned = [System.Collections.Generic.List[object]]::new()
+$script:ports = @()
 
 # Text with no path, user name, address of a key or key in it.
 function ConvertTo-Unnamed([string]$Text) {
@@ -144,13 +146,24 @@ function New-KeyPair([string]$Name) {
   }
 }
 
+function Assert-Program([string]$Name, [string]$Path) {
+  if (-not [System.IO.Path]::IsPathFullyQualified($Path) -or -not (Test-Path -LiteralPath $Path -PathType Leaf)) { throw "$Name is not the full path of a file." }
+}
+
+# A log that a program can still have open for writing, read as one text; what stopped the read when it cannot be read.
+function Read-Shared([string]$Path) {
+  try {
+    $stream = [System.IO.File]::Open($Path, [System.IO.FileMode]::Open, [System.IO.FileAccess]::Read, [System.IO.FileShare]::ReadWrite -bor [System.IO.FileShare]::Delete)
+    try { [System.IO.StreamReader]::new($stream).ReadToEnd() } finally { $stream.Dispose() }
+  } catch { "Its log could not be read: $($_.Exception.GetBaseException().GetType().Name)." }
+}
+
 # The whole run. It throws when it cannot be made.
 function Invoke-Run {
-  foreach ($program in @(@('-Ssh', $Ssh), @('-Sshd', $Sshd), @('-Keygen', $Keygen))) {
-    if (-not [System.IO.Path]::IsPathFullyQualified($program[1]) -or -not (Test-Path -LiteralPath $program[1] -PathType Leaf)) {
-      throw "$($program[0]) is not the full path of a file."
-    }
-  }
+  Assert-Program '-Ssh' $Ssh
+  Assert-Program '-Sshd' $Sshd
+  if (-not $Keygen) { $Keygen = Join-Path (Split-Path -Parent $Ssh) $(if ($IsWindows) { 'ssh-keygen.exe' } else { 'ssh-keygen' }) }
+  Assert-Program '-Keygen' $Keygen
   $version = Start-Owned $Ssh @('-V')
   if ($version.Process.WaitForExit(30000)) { Write-Output "Client: $(Get-Tail (Get-Printed $version))" }
 
@@ -161,6 +174,7 @@ function Invoke-Run {
   $sshdPort = Get-FreePort
   $forwardPort = Get-FreePort @($sshdPort)
   $otherPort = Get-FreePort @($sshdPort, $forwardPort)
+  $script:ports = @($sshdPort, $forwardPort, $otherPort)
   $config = @(
     "Port $sshdPort"
     'ListenAddress 127.0.0.1'
@@ -183,7 +197,7 @@ function Invoke-Run {
   $said = {
     Stop-Owned $server
     $text = Get-Printed $server
-    if (Test-Path -LiteralPath $log) { $text += [System.IO.File]::ReadAllText($log) }
+    if (Test-Path -LiteralPath $log) { $text += Read-Shared $log }
     Get-Tail $text
   }
   if (-not (Wait-Listening $sshdPort $server 20)) {
@@ -216,9 +230,6 @@ function Invoke-Run {
   Add-Line ($held -and -not $firstText.Contains($words)) 'The first ssh still held its forward then, and never printed those words' "Still running: $held. It printed: $(Get-Tail $firstText)"
 }
 
-if (-not $Keygen) {
-  $Keygen = Join-Path (Split-Path -Parent $Ssh) $(if ($IsWindows) { 'ssh-keygen.exe' } else { 'ssh-keygen' })
-}
 $script:outFull = $ExecutionContext.SessionState.Path.GetUnresolvedProviderPathFromPSPath($Out)
 if (Test-Path -LiteralPath $script:outFull) {
   Write-Output 'SKIPPED real-ssh: -Out exists already; it MUST name a folder that does not.'
@@ -235,6 +246,8 @@ try {
   Write-Output "SKIPPED real-ssh: The run could not be made: $(ConvertTo-Unnamed $_.Exception.Message)"
 } finally {
   foreach ($one in $script:owned) { Stop-Owned $one }
+  # The sshd of a session is not always this run's own child, and ends by itself once its client is gone.
+  for ($try = 1; $try -le 40 -and @($script:ports | Where-Object { Test-Listening $_ }).Count -gt 0; $try++) { Start-Sleep -Milliseconds 250 }
   # A program just ended can hold its log for a moment on Windows.
   for ($try = 1; $try -le 20 -and (Test-Path -LiteralPath $script:outFull); $try++) {
     try { Remove-Item -LiteralPath $script:outFull -Recurse -Force -ErrorAction Stop } catch { Start-Sleep -Milliseconds 250 }
@@ -243,6 +256,7 @@ try {
 
 $left = @($script:owned | Where-Object { -not $_.Process.HasExited }).Count
 if ($left -gt 0) { Add-Line $false 'No process this run started is left' "$left still run(s)." }
+if (@($script:ports | Where-Object { Test-Listening $_ }).Count -gt 0) { Add-Line $false 'Nothing answers at a port of this run' 'One still answers, so a program of this run is left.' }
 if (Test-Path -LiteralPath $script:outFull) { Add-Line $false 'The folder this run made is removed' 'It is still there: it holds keys and logs, so it MUST be deleted by hand.' }
 Write-Output "$($script:passed) passed, $($script:failed) failed, $skipped skipped"
 if ($script:failed -gt 0) { exit 1 }

@@ -835,15 +835,19 @@ pub(crate) struct ReportedHost {
 /// `status -All`'s hosts, in its order: a host begins at `^Host {6}(\S+) \(`, its platform is an
 /// optional `^Platform  (\S+)`, and its state is a line that is exactly `State     running` or
 /// `State     stopped`, any other being [`Reported::Other`] and none [`Reported::Missing`] (P7.1;
-/// D156 T10, S3; D191 I4).
+/// D156 T10, S3; D191 I4). A line that begins `Host      ` and is not of that form belongs to no host,
+/// and ends the part of the one before it, which MUST NOT be given a later host's state (D122).
 pub(crate) fn parse_status_all(stderr: &[u8]) -> Vec<ReportedHost> {
     let text = String::from_utf8_lossy(stderr);
     let mut hosts: Vec<ReportedHost> = Vec::new();
+    // Whether the last `Host` line read is that of the last of `hosts`.
+    let mut in_a_part = false;
     for raw in text.lines() {
         let line = raw.strip_suffix('\r').unwrap_or(raw);
         if let Some(rest) = line.strip_prefix("Host      ") {
             let name: String = rest.chars().take_while(|c| !c.is_whitespace()).collect();
-            if !name.is_empty() && rest[name.len()..].starts_with(" (") {
+            in_a_part = !name.is_empty() && rest[name.len()..].starts_with(" (");
+            if in_a_part {
                 hosts.push(ReportedHost {
                     name,
                     platform: None,
@@ -852,7 +856,7 @@ pub(crate) fn parse_status_all(stderr: &[u8]) -> Vec<ReportedHost> {
             }
             continue;
         }
-        let Some(current) = hosts.last_mut() else {
+        let Some(current) = hosts.last_mut().filter(|_| in_a_part) else {
             continue;
         };
         if let Some(rest) = line.strip_prefix("Platform  ") {
