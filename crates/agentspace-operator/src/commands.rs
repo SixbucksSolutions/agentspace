@@ -21,6 +21,7 @@ use agentspace_operator_api::{
 };
 use serde_json::Value;
 
+use self::region_status::Readings;
 use crate::cache::{HostCache, read_registry};
 use crate::status::{self, LeaseView};
 use crate::{Command, Request};
@@ -491,15 +492,20 @@ fn dispatch_command(request: &Request, parts: &Parts) -> Result<(), Failure> {
     }
 }
 
-/// `status -All` and `down -All` (operator.md, Every host at once): every record, in the file's
-/// order, one at a time. `sync -All` is agentspace-sync's [`Reach::sync_all`], and never comes here.
+/// `status -All` and `down -All` (operator.md, Every host at once): every record, reported in the
+/// file's order. `sync -All` is agentspace-sync's [`Reach::sync_all`], and never comes here.
 /// Before each host the command prints `Host      <project> (<stack>), <state>`, whatever `-Quiet`
-/// says. Each host's part is that command's own steps with the host, but `status` and `down` MUST
-/// NOT sign a certificate or write an alias.
+/// says. `status` and `down` MUST NOT sign a certificate or write an alias here.
 ///
-/// A failure ends that host's part, and the command goes on to the next. At the end, when any host
+/// **`down` works host by host: each host's part is its own stop. `status` prints host by host, but
+/// asks AWS once a region**: when the report reaches a region's first host that needs AWS, after
+/// that host's `Host` and `Platform` lines, it reads all of that region's hosts, in at most three
+/// calls (region_status.rs; D191 I1), and each host's part prints what was read of it.
+///
+/// A failure ends that host's part, and the command goes on to the next. A region's failed call
+/// fails each of its hosts that needed the call, each at its own place. At the end, when any host
 /// failed, it fails with `agentspace: <n> of <m> hosts failed.`. #0034's sign-in message ends the
-/// command at once, since every later host's AWS call would fail the same way.
+/// command at once, from any call, since every later call would fail the same way.
 fn all(parts: &Parts, command: Command, hosts: &[HostRef]) -> Result<(), Failure> {
     let mut failed = 0usize;
     // `status -All` reads the lease state file once, before the first host's part, and takes the
@@ -509,7 +515,8 @@ fn all(parts: &Parts, command: Command, hosts: &[HostRef]) -> Result<(), Failure
     let leases: Option<Result<LeaseView, String>> = matches!(command, Command::Status)
         .then(|| status::read_leases(&lease_dir, status::unix_seconds(parts.clock.utc_now())));
     let view = leases.as_ref().and_then(|read| read.as_ref().ok());
-    for host in hosts {
+    let mut readings = Readings::default();
+    for (at, host) in hosts.iter().enumerate() {
         // From v0.12 the line names the host by its host name, which is its project on
         // `linux/arm64`, so that platform's line is unchanged (pins P12 and P44 of v0.12-T01).
         parts.report.report(&format!(
@@ -523,26 +530,28 @@ fn all(parts: &Parts, command: Command, hosts: &[HostRef]) -> Result<(), Failure
                 // A host off `linux/arm64` gets its platform first, before anything else of its
                 // part, a failure line included (D91; pin P57 of v0.12-T01).
                 report_platform(parts, host);
-                if host.instance_id.is_none() && host.state != HostState::Ready {
+                if needs_aws(host) {
+                    readings
+                        .take(parts, hosts, at)
+                        .and_then(|reading| report_status(parts, host, &reading, view))
+                } else {
                     parts.report.report("Instance  none recorded");
                     if let Some(view) = view {
                         parts.report.report(&view.leases_line(&host.key));
                     }
                     Ok(())
-                } else {
-                    report_status(parts, host, view)
                 }
             }
             // The command line gives `-All` to `status`, `down` and `sync` alone, and `sync -All`
             // is dispatched to agentspace-sync, so this is `down`.
             _ => {
-                if host.instance_id.is_none() && host.state != HostState::Ready {
+                if needs_aws(host) {
+                    stop(parts, host)
+                } else {
                     parts
                         .say
                         .progress("Skipping: no instance is recorded for this host.", None);
                     Ok(())
-                } else {
-                    stop(parts, host)
                 }
             }
         };
@@ -570,6 +579,12 @@ fn all(parts: &Parts, command: Command, hosts: &[HostRef]) -> Result<(), Failure
         });
     }
     Ok(())
+}
+
+/// Whether a host's part of `-All` needs AWS: its record holds an instance ID, or is `ready`, whose
+/// stack then gives one. Any other host is one whose first `provision` has not made its instance.
+fn needs_aws(host: &HostRef) -> bool {
+    host.instance_id.is_some() || host.state == HostState::Ready
 }
 
 /// A failed step's message as the cause in a sentence: without its `agentspace: ` prefix and its
@@ -721,19 +736,19 @@ const DESCRIBE_VOLUMES: &str = "ec2 describe-volumes";
 const DESCRIBE_INSTANCE_INFORMATION: &str = "ssm describe-instance-information";
 
 const STATE_NAME: Member = Member {
-    pointer: "/Reservations/0/Instances/0/State/Name",
+    pointer: "/State/Name",
     path: "Reservations[0].Instances[0].State.Name",
 };
 const INSTANCE_TYPE: Member = Member {
-    pointer: "/Reservations/0/Instances/0/InstanceType",
+    pointer: "/InstanceType",
     path: "Reservations[0].Instances[0].InstanceType",
 };
 const LAUNCH_TIME: Member = Member {
-    pointer: "/Reservations/0/Instances/0/LaunchTime",
+    pointer: "/LaunchTime",
     path: "Reservations[0].Instances[0].LaunchTime",
 };
 const ROOT_DEVICE_NAME: Member = Member {
-    pointer: "/Reservations/0/Instances/0/RootDeviceName",
+    pointer: "/RootDeviceName",
     path: "Reservations[0].Instances[0].RootDeviceName",
 };
 /// No `BlockDeviceMappings` element with the `RootDeviceName`, or one with no `Ebs.VolumeId`
@@ -744,15 +759,17 @@ const ROOT_VOLUME_ID: Member = Member {
     path: "Reservations[0].Instances[0].BlockDeviceMappings[].Ebs.VolumeId",
 };
 const VOLUME_SIZE: Member = Member {
-    pointer: "/Volumes/0/Size",
+    pointer: "/Size",
     path: "Volumes[0].Size",
 };
 const PING_STATUS: Member = Member {
-    pointer: "/InstanceInformationList/0/PingStatus",
+    pointer: "/PingStatus",
     path: "InstanceInformationList[0].PingStatus",
 };
 
-/// A member of an answer: its JSON pointer, and its path as Calls by command writes it.
+/// A member of one element of an answer: its JSON pointer in that element, and its path as Calls by
+/// command writes it. **The path is the same whichever element was read**: `status -All`'s answers
+/// hold every host of a region, and its messages say `[0]` all the same (D191 I2).
 #[derive(Clone, Copy)]
 struct Member {
     pointer: &'static str,
@@ -771,8 +788,8 @@ fn unexpected(call: &str, member: Member) -> Failure {
     }
 }
 
-fn string_member<'v>(answer: &'v Value, call: &str, member: Member) -> Result<&'v str, Failure> {
-    answer
+fn string_member<'v>(element: &'v Value, call: &str, member: Member) -> Result<&'v str, Failure> {
+    element
         .pointer(member.pointer)
         .and_then(Value::as_str)
         .ok_or_else(|| unexpected(call, member))
@@ -798,11 +815,67 @@ fn going_away(state: &str) -> bool {
     matches!(state, "shutting-down" | "terminated")
 }
 
-/// One `ec2 describe-instances --instance-ids <id>` (JSON). The state, the root device's name and
-/// the root volume's ID are read by both commands, and the type only when `with_type`, in that
-/// order: the first member that is missing fails. **A missing root volume does not fail the read
-/// for an instance that is going away** ([`going_away`]): its `volume_id` is then `None`, and each
-/// command decides (operator.md, status; pin T02-S03-P1 of v1.0-T02).
+impl Described {
+    /// The members of one element of `Reservations[].Instances[]`. The state, the root device's name
+    /// and the root volume's ID are read by both commands, and the type only when `with_type`, in
+    /// that order: the first member that is missing fails. **A missing root volume does not fail the
+    /// read for an instance that is going away** ([`going_away`]): its `volume_id` is then `None`,
+    /// and each command decides (operator.md, status; pin T02-S03-P1 of v1.0-T02).
+    fn of(element: &Value, with_type: bool) -> Result<Described, Failure> {
+        let state = string_member(element, DESCRIBE_INSTANCES, STATE_NAME)?.to_string();
+        let instance_type = if with_type {
+            Some(string_member(element, DESCRIBE_INSTANCES, INSTANCE_TYPE)?.to_string())
+        } else {
+            None
+        };
+        let root_device = string_member(element, DESCRIBE_INSTANCES, ROOT_DEVICE_NAME)?;
+        let volume_id = element
+            .get("BlockDeviceMappings")
+            .and_then(Value::as_array)
+            .and_then(|mappings| {
+                mappings
+                    .iter()
+                    .find(|m| m.get("DeviceName").and_then(Value::as_str) == Some(root_device))
+            })
+            .and_then(|m| m.pointer("/Ebs/VolumeId"))
+            .and_then(Value::as_str)
+            .map(str::to_string);
+        if volume_id.is_none() && !going_away(&state) {
+            return Err(unexpected(DESCRIBE_INSTANCES, ROOT_VOLUME_ID));
+        }
+        let launch_time = element
+            .pointer(LAUNCH_TIME.pointer)
+            .and_then(Value::as_str)
+            .map(str::to_string);
+        Ok(Described {
+            state,
+            instance_type,
+            volume_id,
+            launch_time,
+        })
+    }
+
+    fn is_running(&self) -> bool {
+        self.state == "running"
+    }
+}
+
+/// The `Size`, in GiB, of a volume's element of `Volumes[]`, or the failure for one with none, the
+/// answer that holds no such element included.
+fn size_of(element: Option<&Value>) -> Result<i64, Failure> {
+    element
+        .and_then(|element| element.pointer(VOLUME_SIZE.pointer))
+        .and_then(Value::as_i64)
+        .ok_or_else(|| unexpected(DESCRIBE_VOLUMES, VOLUME_SIZE))
+}
+
+/// Whether an instance's element of `InstanceInformationList[]` says its agent is `Online`.
+fn is_online(element: &Value) -> Result<bool, Failure> {
+    Ok(string_member(element, DESCRIBE_INSTANCE_INFORMATION, PING_STATUS)? == "Online")
+}
+
+/// One `ec2 describe-instances --instance-ids <id>` (JSON), and what [`Described::of`] reads of its
+/// first element.
 fn describe_instance(
     aws: &dyn Aws,
     region: &str,
@@ -816,37 +889,8 @@ fn describe_instance(
         args: &["--instance-ids", id],
         output: Output::Json,
     })?;
-    let state = string_member(&answer, DESCRIBE_INSTANCES, STATE_NAME)?.to_string();
-    let instance_type = if with_type {
-        Some(string_member(&answer, DESCRIBE_INSTANCES, INSTANCE_TYPE)?.to_string())
-    } else {
-        None
-    };
-    let root_device = string_member(&answer, DESCRIBE_INSTANCES, ROOT_DEVICE_NAME)?;
-    let volume_id = answer
-        .pointer("/Reservations/0/Instances/0/BlockDeviceMappings")
-        .and_then(Value::as_array)
-        .and_then(|mappings| {
-            mappings
-                .iter()
-                .find(|m| m.get("DeviceName").and_then(Value::as_str) == Some(root_device))
-        })
-        .and_then(|m| m.pointer("/Ebs/VolumeId"))
-        .and_then(Value::as_str)
-        .map(str::to_string);
-    if volume_id.is_none() && !going_away(&state) {
-        return Err(unexpected(DESCRIBE_INSTANCES, ROOT_VOLUME_ID));
-    }
-    let launch_time = answer
-        .pointer(LAUNCH_TIME.pointer)
-        .and_then(Value::as_str)
-        .map(str::to_string);
-    Ok(Described {
-        state,
-        instance_type,
-        volume_id,
-        launch_time,
-    })
+    let element = answer.pointer("/Reservations/0/Instances/0");
+    Described::of(element.unwrap_or(&Value::Null), with_type)
 }
 
 /// One `ec2 describe-volumes --volume-ids <vol>` (JSON): `Volumes[0].Size`, in GiB.
@@ -858,10 +902,7 @@ fn volume_size(aws: &dyn Aws, region: &str, volume_id: &str) -> Result<i64, Fail
         args: &["--volume-ids", volume_id],
         output: Output::Json,
     })?;
-    answer
-        .pointer(VOLUME_SIZE.pointer)
-        .and_then(Value::as_i64)
-        .ok_or_else(|| unexpected(DESCRIBE_VOLUMES, VOLUME_SIZE))
+    size_of(answer.pointer("/Volumes/0"))
 }
 
 /// Whether Session Manager reports the instance's agent `Online`, from one
@@ -879,10 +920,41 @@ fn ssm_online(aws: &dyn Aws, region: &str, id: &str) -> Result<bool, Failure> {
         .pointer("/InstanceInformationList")
         .and_then(Value::as_array)
         .ok_or_else(|| unexpected(DESCRIBE_INSTANCE_INFORMATION, PING_STATUS))?;
-    if list.is_empty() {
-        return Ok(false);
-    }
-    Ok(string_member(&answer, DESCRIBE_INSTANCE_INFORMATION, PING_STATUS)? == "Online")
+    list.first().map_or(Ok(false), is_online)
+}
+
+/// What AWS says of one host, for the report's five lines.
+struct Reading {
+    id: String,
+    instance: Described,
+    /// The root volume's size in GiB. `None` only for an instance with no `volume_id`.
+    volume_size: Option<i64>,
+    /// Whether Session Manager reports the agent `Online`. `None` for an instance that is not
+    /// `running`, which it is not asked about.
+    online: Option<bool>,
+}
+
+/// `status -Host`'s reading of its one host, a call at a time.
+fn read_host(parts: &Parts, host: &HostRef) -> Result<Reading, Failure> {
+    let id = instance_id(parts, host)?;
+    let instance = describe_instance(parts.aws, &host.region, &id, true)?;
+    // An instance going away whose root volume is already detached gets no `ec2 describe-volumes`
+    // call (operator.md, status; pin T02-S03-P1 of v1.0-T02).
+    let volume_size = match &instance.volume_id {
+        Some(volume_id) => Some(volume_size(parts.aws, &host.region, volume_id)?),
+        None => None,
+    };
+    let online = if instance.is_running() {
+        Some(ssm_online(parts.aws, &host.region, &id)?)
+    } else {
+        None
+    };
+    Ok(Reading {
+        id,
+        instance,
+        volume_size,
+        online,
+    })
 }
 
 /// `status` (operator.md, status): five lines about the host's instance, to stderr, whatever
@@ -894,37 +966,36 @@ pub fn status(parts: &Parts, host: &HostRef) -> Result<(), Failure> {
     // prints it (pin P57 of v0.12-T01).
     report_platform(parts, host);
     // No lease state file is read, and no `LaunchTime`: the five lines alone, as before v0.07.
-    report_status(parts, host, None)?;
+    report_status(parts, host, &read_host(parts, host)?, None)?;
     sign(parts, host)
 }
 
-/// The five lines, printed only once every call they need has succeeded, and, for `status -All`
-/// when its lease state file was read (`leases`), the `Leases` line and the `Guard` line after
-/// them (`status::LeaseView::lines`). `status -All` runs it for each host, and signs nothing.
+/// The five lines of a host that was read, and, for `status -All` when its lease state file was read
+/// (`leases`), the `Leases` line and the `Guard` line after them (`status::LeaseView::lines`).
+///
+/// **It makes no AWS call**: every call the lines need has succeeded by then, in [`read_host`] for
+/// `status -Host` and in region_status.rs for `status -All`. It signs nothing.
 ///
 /// A running host that no live lease explains needs its `LaunchTime`, from the same answer: one
 /// that is missing, or not of its form, fails the host's part before its five lines.
-fn report_status(parts: &Parts, host: &HostRef, leases: Option<&LeaseView>) -> Result<(), Failure> {
-    let id = instance_id(parts, host)?;
-    let instance = describe_instance(parts.aws, &host.region, &id, true)?;
-    // An instance going away whose root volume is already detached gets `Disk      -`, and no
-    // `ec2 describe-volumes` call (operator.md, status; pin T02-S03-P1 of v1.0-T02).
-    let disk = match &instance.volume_id {
-        Some(volume_id) => {
-            let size = volume_size(parts.aws, &host.region, volume_id)?;
-            // `gp3` is a constant (operator.md, status; Q16).
-            format!("{size} GiB gp3 ({volume_id})")
-        }
-        None => "-".to_string(),
+fn report_status(
+    parts: &Parts,
+    host: &HostRef,
+    reading: &Reading,
+    leases: Option<&LeaseView>,
+) -> Result<(), Failure> {
+    let Reading { id, instance, .. } = reading;
+    // An instance going away whose root volume is already detached gets `Disk      -` (operator.md,
+    // status; pin T02-S03-P1 of v1.0-T02).
+    let disk = match (&instance.volume_id, reading.volume_size) {
+        // `gp3` is a constant (operator.md, status; Q16).
+        (Some(volume_id), Some(size)) => format!("{size} GiB gp3 ({volume_id})"),
+        _ => "-".to_string(),
     };
-    let ssm = if instance.state == "running" {
-        if ssm_online(parts.aws, &host.region, &id)? {
-            "online"
-        } else {
-            "not yet"
-        }
-    } else {
-        "-"
+    let ssm = match reading.online {
+        Some(true) => "online",
+        Some(false) => "not yet",
+        None => "-",
     };
     // The `LaunchTime` is read only for a host that gets a `Guard` line, and fails its part before
     // any line prints (operator.md, status -All).
@@ -938,7 +1009,7 @@ fn report_status(parts: &Parts, host: &HostRef, leases: Option<&LeaseView>) -> R
         ),
         _ => None,
     };
-    let instance_type = instance.instance_type.unwrap_or_default();
+    let instance_type = instance.instance_type.as_deref().unwrap_or_default();
     for line in [
         format!("Instance  {id}"),
         format!("State     {}", instance.state),
@@ -1025,6 +1096,8 @@ pub fn grow(parts: &Parts, host: &HostRef, gib: i32) -> Result<(), Failure> {
     }
     Ok(())
 }
+
+mod region_status;
 
 #[cfg(test)]
 mod tests;

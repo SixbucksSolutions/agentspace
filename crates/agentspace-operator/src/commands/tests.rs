@@ -8,6 +8,7 @@ use agentspace_hosts::hosts_path;
 use agentspace_operator_api::AwsError;
 use serde_json::json;
 
+mod status_all;
 mod unleased_log;
 
 const ID: &str = "i-1234567890abcdef0";
@@ -34,7 +35,48 @@ fn ping(status: &str) -> Value {
     json!({"InstanceInformationList": [{"PingStatus": status}]})
 }
 
+/// The element of [`instance`]'s answer, or of an answer made from it, as `status -All`'s answers
+/// hold it: with its host's instance ID, by which it is matched.
+fn of_host(id: &str, mut answer: Value) -> Value {
+    let mut element = answer["Reservations"][0]["Instances"][0].take();
+    element["InstanceId"] = json!(id);
+    element
+}
+
+/// The answers of `status -All`'s read of one region whose hosts are these elements ([`of_host`]),
+/// in the order of its calls: every instance, each in a reservation of its own as EC2 gives them,
+/// every root volume at 8 GiB, and every running instance's agent `Online`. As the read does, it
+/// leaves out the volumes' answer when no element has a root volume, and Session Manager's when none
+/// is running.
+fn region_answers(elements: Vec<Value>) -> Vec<Result<Value, AwsError>> {
+    let volumes: Vec<Value> = elements
+        .iter()
+        .filter_map(|e| e["BlockDeviceMappings"].as_array()?.last())
+        .map(|root| json!({"VolumeId": root["Ebs"]["VolumeId"], "Size": 8}))
+        .collect();
+    let online: Vec<Value> = elements
+        .iter()
+        .filter(|e| e["State"]["Name"] == "running")
+        .map(|e| json!({"InstanceId": e["InstanceId"], "PingStatus": "Online"}))
+        .collect();
+    let instances: Vec<Value> = elements
+        .into_iter()
+        .map(|e| json!({"Instances": [e]}))
+        .collect();
+    let mut answers = vec![ok(json!({"Reservations": instances}))];
+    if !volumes.is_empty() {
+        answers.push(ok(json!({"Volumes": volumes})));
+    }
+    if !online.is_empty() {
+        answers.push(ok(json!({"InstanceInformationList": online})));
+    }
+    answers
+}
+
 const OTHER_ID: &str = "i-fedcba9876543210f";
+
+/// A region beside the default one, us-east-2.
+const OTHER_REGION: &str = "us-east-1";
 
 fn record(project: &str, state: HostState, instance_id: Option<&str>) -> Record {
     Record {
@@ -1833,7 +1875,13 @@ fn sync_deploy_bootstrap_and_provision_name_their_host() {
 // ---- -All ----
 
 fn three_hosts(name: &str) -> TempHome {
+    three_hosts_with_swimcoach_in(name, None)
+}
+
+/// [`three_hosts`], with swimcoach's record in `region`.
+fn three_hosts_with_swimcoach_in(name: &str, region: Option<&str>) -> TempHome {
     let mut hosts = swimcoach_hosts();
+    hosts.hosts[0].region = region.map(str::to_string);
     hosts.hosts[0].instance_id = Some(ID.to_string());
     hosts
         .hosts
@@ -1851,12 +1899,10 @@ fn status_all_reports_every_host_in_the_files_order_and_signs_nothing() {
         &home,
         true,
         false,
-        vec![
-            ok(instance("stopped")),
-            ok(volume(8)),
-            ok(instance("stopped")),
-            ok(volume(8)),
-        ],
+        region_answers(vec![
+            of_host(ID, instance("stopped")),
+            of_host(OTHER_ID, instance("stopped")),
+        ]),
     );
     rig.run(&all_request(Command::Status)).unwrap();
     let lines = rig.say.lines();
@@ -1888,23 +1934,23 @@ fn status_all_reports_every_host_in_the_files_order_and_signs_nothing() {
         )]
     );
     assert!(rig.reach.calls().is_empty(), "status -All signs nothing");
-    assert_eq!(rig.aws.calls().len(), 4, "No call for the skipped host");
+    assert_eq!(
+        rig.aws.calls(),
+        [
+            format!("ec2 describe-instances --filters Name=instance-id,Values={ID},{OTHER_ID}"),
+            format!("ec2 describe-volumes --filters Name=volume-id,Values={VOLUME},{VOLUME}"),
+        ],
+        "No call for the skipped host"
+    );
 }
 
 #[test]
 fn status_all_goes_on_past_a_failed_host_and_counts_it() {
-    let home = three_hosts("status-all-fails");
-    let rig = Rig::new(
-        &home,
-        false,
-        false,
-        vec![
-            Err(AwsError::Failed("No such instance.".to_string())),
-            ok(instance("running")),
-            ok(volume(8)),
-            ok(ping("Online")),
-        ],
-    );
+    // swimcoach's host is in a region of its own, whose failed call costs it alone.
+    let home = three_hosts_with_swimcoach_in("status-all-fails", Some(OTHER_REGION));
+    let mut answers = vec![Err(AwsError::Failed("No such instance.".to_string()))];
+    answers.extend(region_answers(vec![of_host(OTHER_ID, instance("running"))]));
+    let rig = Rig::new(&home, false, false, answers);
     let failure = rig.run(&all_request(Command::Status)).unwrap_err();
     assert_eq!(failure.message, "agentspace: 1 of 3 hosts failed.");
     let lines = rig.say.lines();
@@ -2231,13 +2277,10 @@ fn lease_lines_of_a_running_host(
         &home,
         false,
         false,
-        vec![
-            ok(instance("stopped")),
-            ok(volume(8)),
-            ok(instance_launched("running", launch)),
-            ok(volume(8)),
-            ok(ping("Online")),
-        ],
+        region_answers(vec![
+            of_host(ID, instance("stopped")),
+            of_host(OTHER_ID, instance_launched("running", launch)),
+        ]),
     );
     rig.run_in(&all_request(Command::Status), &zoned(offset))
         .unwrap();
@@ -2272,14 +2315,10 @@ fn status_all_prints_the_leases_line_for_every_host_and_the_guard_line_for_a_run
         &home,
         false,
         false,
-        vec![
-            ok(instance("running")),
-            ok(volume(8)),
-            ok(ping("Online")),
-            ok(instance_launched("running", now - 300)),
-            ok(volume(8)),
-            ok(ping("Online")),
-        ],
+        region_answers(vec![
+            of_host(ID, instance("running")),
+            of_host(OTHER_ID, instance_launched("running", now - 300)),
+        ]),
     );
     rig.run_in(&all_request(Command::Status), &zoned(minus_five_hours))
         .unwrap();
@@ -2300,7 +2339,7 @@ fn status_all_prints_the_leases_line_for_every_host_and_the_guard_line_for_a_run
     assert_eq!(lines[making_at + 1], "Instance  none recorded");
     assert_eq!(lines[making_at + 2], "Leases    1 live");
     assert_eq!(lines.len(), making_at + 3, "nothing more: {lines:?}");
-    assert_eq!(rig.aws.calls().len(), 6, "no call beyond the report's own");
+    assert_eq!(rig.aws.calls().len(), 3, "no call beyond the report's own");
 }
 
 #[test]
@@ -2313,7 +2352,10 @@ fn status_all_reports_a_host_going_away_with_no_root_volume_and_does_not_count_i
         &home,
         false,
         false,
-        vec![ok(instance("stopped")), ok(volume(8)), ok(terminated)],
+        region_answers(vec![
+            of_host(ID, instance("stopped")),
+            of_host(OTHER_ID, terminated),
+        ]),
     );
     let result = rig.run(&all_request(Command::Status));
     assert!(result.is_ok(), "{result:?}");
@@ -2336,9 +2378,8 @@ fn status_all_reports_a_host_going_away_with_no_root_volume_and_does_not_count_i
     assert_eq!(
         rig.aws.calls(),
         vec![
-            format!("ec2 describe-instances --instance-ids {ID}"),
-            format!("ec2 describe-volumes --volume-ids {VOLUME}"),
-            format!("ec2 describe-instances --instance-ids {OTHER_ID}"),
+            format!("ec2 describe-instances --filters Name=instance-id,Values={ID},{OTHER_ID}"),
+            format!("ec2 describe-volumes --filters Name=volume-id,Values={VOLUME}"),
         ]
     );
 }
@@ -2529,7 +2570,7 @@ fn a_host_a_live_lease_explains_a_stopped_host_and_a_pending_host_get_no_guard_l
             &home,
             false,
             false,
-            vec![ok(instance(state)), ok(volume(8))],
+            region_answers(vec![of_host(ID, instance(state))]),
         );
         rig.run_in(&all_request(Command::Status), &zoned(utc))
             .unwrap();
@@ -2563,13 +2604,10 @@ fn a_running_unexplained_host_with_no_launch_time_fails_its_part_alone() {
         &home,
         false,
         false,
-        vec![
-            ok(instance("stopped")),
-            ok(volume(8)),
-            ok(running),
-            ok(volume(8)),
-            ok(ping("Online")),
-        ],
+        region_answers(vec![
+            of_host(ID, instance("stopped")),
+            of_host(OTHER_ID, running),
+        ]),
     );
     let failure = rig
         .run_in(&all_request(Command::Status), &zoned(utc))
@@ -2609,7 +2647,7 @@ fn an_unreadable_lease_state_file_leaves_out_the_lease_lines_and_says_why_once()
             &home,
             quiet,
             false,
-            vec![ok(instance("running")), ok(volume(8)), ok(ping("Online"))],
+            region_answers(vec![of_host(ID, instance("running"))]),
         );
         rig.run_in(&all_request(Command::Status), &zoned(utc))
             .unwrap();
@@ -2965,6 +3003,11 @@ fn a_reach_with_only_the_projects_methods_keeps_them_for_linux_arm64_and_reaches
 
 /// swimcoach's host and `agentspace`'s `windows/amd64` host, running.
 fn home_with_a_windows_host(name: &str) -> TempHome {
+    home_with_registry(name, &windows_hosts())
+}
+
+/// [`home_with_a_windows_host`]'s registry.
+fn windows_hosts() -> Hosts {
     let mut hosts = swimcoach_hosts();
     hosts.hosts[0].instance_id = Some(ID.to_string());
     hosts.hosts.push(record_on(
@@ -2973,7 +3016,7 @@ fn home_with_a_windows_host(name: &str) -> TempHome {
         HostState::Ready,
         Some(WIN_ID),
     ));
-    home_with_registry(name, &hosts)
+    hosts
 }
 
 #[test]
@@ -3237,16 +3280,11 @@ fn status_all_names_each_host_by_its_host_name_and_prints_its_platform_off_linux
         &home,
         true,
         false,
-        vec![
-            ok(instance("stopped")),
-            ok(volume(8)),
-            ok(instance("running")),
-            ok(volume(8)),
-            ok(ping("Online")),
-            ok(instance_launched("running", now - 300)),
-            ok(volume(8)),
-            ok(ping("Online")),
-        ],
+        region_answers(vec![
+            of_host(ID, instance("stopped")),
+            of_host(OTHER_ID, instance("running")),
+            of_host(AMD_ID, instance_launched("running", now - 300)),
+        ]),
     );
     rig.run_in(&all_request(Command::Status), &zoned(utc))
         .unwrap();
@@ -3291,17 +3329,13 @@ fn status_all_names_each_host_by_its_host_name_and_prints_its_platform_off_linux
 
 #[test]
 fn status_all_prints_a_platform_line_before_a_failed_hosts_failure() {
-    let home = home_with_a_windows_host("status-all-platform-fails");
-    let rig = Rig::new(
-        &home,
-        false,
-        false,
-        vec![
-            ok(instance("stopped")),
-            ok(volume(8)),
-            Err(AwsError::Failed("the call failed".to_string())),
-        ],
-    );
+    // The Windows host is in a region of its own, whose failed call costs it alone.
+    let mut hosts = windows_hosts();
+    hosts.hosts[1].region = Some(OTHER_REGION.to_string());
+    let home = home_with_registry("status-all-platform-fails", &hosts);
+    let mut answers = region_answers(vec![of_host(ID, instance("stopped"))]);
+    answers.push(Err(AwsError::Failed("the call failed".to_string())));
+    let rig = Rig::new(&home, false, false, answers);
     let failure = rig.run(&all_request(Command::Status)).unwrap_err();
     assert_eq!(failure.message, "agentspace: 1 of 2 hosts failed.");
     let lines = rig.say.lines();
