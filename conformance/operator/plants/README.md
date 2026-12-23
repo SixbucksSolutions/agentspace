@@ -426,7 +426,7 @@ when no zone offers their type. Their tags, `zn1-fewest-most` to
 
 ## The v1.13 region read plants
 
-**RFC 2119 keywords again.** E1.13-T01-S03 (#0513; D191 I1 to I4) makes `status -All` read each region's hosts
+**RFC 2119 keywords again.** E1.13-T01-S03 (#0513; D191 I1 to I3) makes `status -All` read each region's hosts
 in three calls. Its plants are `patches/rg1.patch` to `rg16.patch`, each one fault made by one edit. Their cases
 are `test-status-all-regions.ps1`'s, and [conformance.md](../../../docs/conformance.md#v113-t01-s03s-cases-and-plants)
 has each plant's results and the Rust tests it fails.

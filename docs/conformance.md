@@ -5904,11 +5904,12 @@ the story MUST pass every result line.**
 
 ### v1.13-T01-S03's cases and plants
 
-**RFC 2119 keywords again.** E1.13-T01-S03 (#0513; D191 I1 to I4) makes `status -All` read each region's hosts in
+**RFC 2119 keywords again.** E1.13-T01-S03 (#0513; D191 I1 to I3) makes `status -All` read each region's hosts in
 three calls: one `ec2 describe-instances`, one `ec2 describe-volumes` and one `ssm describe-instance-information`,
 each naming the region's IDs in one filter ([operator.md, Every host at once](operator.md#every-host-at-once--all)).
-Its report is what it was, but for a host whose instance EC2 does not know. **An older build fails the cases that
-list these calls**; a v1.13 build MUST pass every result line.
+Its report is what it was, but for a host whose instance is in no element of the answer, and for an expired sign-in
+partway through a region's calls, which now ends the report at that region's first host. **An older build fails the
+cases that list these calls**; a v1.13 build MUST pass every result line.
 
 | File | Cases it holds, or what changed | Spec section | Card |
 |---|---|---|---|
@@ -5950,14 +5951,13 @@ list these calls**; a v1.13 build MUST pass every result line.
 | rg15 | 1: 4b | `an_answer_with_no_list_costs_the_hosts_that_needed_it`, `an_answer_with_no_list_fails_but_for_volumes_where_it_holds_no_element` |
 | rg16 | 2: 3, 6g | `an_agent_with_no_ping_status_fails_its_host_alone`, `each_host_gets_the_values_of_its_own_id_whatever_the_answers_order_and_strangers`, `eight_hosts_of_one_region_are_read_in_three_calls`, `elements_are_kept_by_their_own_id_whatever_the_order_the_first_one_of_an_id_winning` |
 
-**What was run, and what was not.** The Windows lane runs only on Windows, and these files have not run there. On
-the EC2 host a driver that is not committed ran them against a Linux build, with a stand-in `aws` that names `pwsh`
-by full path, shown first to be what the operator starts. The new file passed all 28 results, and failed exactly
-the results in the table under each plant; each plant's `cargo test -p agentspace-box -p agentspace-operator
---no-fail-fast` gave the Rust column. Of the changed files and `test-unmet-guard.ps1`, which shares the stand-in,
-the cases that sign, one that needs a Windows file lock and three of the guard file fail on Linux at the story's
-base and head alike; one
-`sync` case is skipped there.
+**What was run.** On Windows at cddd6f0, 2026-12-23, the new file (26 results then, before `4b` and `4c`), the five
+changed files and `test-unmet-guard.ps1`, which shares the stand-in, gave 176 passed, 0 failed and 0 skipped. The
+plants ran on the EC2 host alone, through a driver that is not committed, against a Linux build and a stand-in `aws`
+that names `pwsh` by its full path. There the new file passed all 28 results, and under each plant it failed exactly
+the results in the table; each plant's `cargo test -p agentspace-box -p agentspace-operator --no-fail-fast` gave the
+Rust column. Of the other six files, the cases that sign, one that needs a Windows file lock and three of the guard
+file fail on Linux, at the story's base and head alike, and the two that build the `localswim` CLI are one skip.
 
 ## The gaps
 
@@ -6158,7 +6158,7 @@ agentspace's host unless it says one):
 | state.md: live leases, a lease's end and the horizon, as the guard and `status -All` read them | Every guard and `status` case seeds the lease state file, and `agentspace-state`'s own tests (E0.08-T02-S01, #0173) | Nothing: the functions read a file |
 | operator.md: `status -All`'s `Leases` and `Guard` lines (D60) | `conformance/operator/test-unmet-status-leases.ps1`; the 12-hour form at every hour is a crate test (E0.08-T03-S02), since a case cannot choose the hour of its run | `Leases    <n> live` matching the leases held before and after each lifecycle step: E0.08-T06-S01 and E0.08-T06-S02. The `Guard` line for an unexplained host: E0.08-T06-S02 |
 | operator.md: `status` of an instance that is going away, `Disk      -` and no failure (#0278) | `conformance/operator/test-unmet-status-going-away.ps1`; the read itself is the operator crate's test, `status_of_an_instance_going_away_with_no_root_volume_prints_disk_as_a_dash` | A real terminate's answer: none planned, since EC2's answer during a terminate is what #0278 recorded |
-| operator.md: `status -All`'s three calls a region, matched by ID, and what each failure costs (D191 I1 to I4) | `conformance/operator/test-status-all-regions.ps1`; the reads and each failure are also the box and operator crates' tests | A real region's answers: the keeper's live check |
+| operator.md: `status -All`'s three calls a region, matched by ID, and what each failure costs (D191 I1 to I3) | `conformance/operator/test-status-all-regions.ps1`; the reads and each failure are also the box and operator crates' tests | A real region's answers: the keeper's live check |
 | operator.md: `grow`'s refusal of `-GiB 0` and a negative `<n>` (D61, #0164) | `conformance/operator/test-unmet-grow-zero.ps1`, beside `test-unmet-commands.ps1`'s two cases; the refusal with `USERPROFILE` unset is the operator crate's test, `grows_gib_refusal_is_a_usage_error_that_needs_neither` | Nothing: the refusal reaches no host |
 | operator.md: `sync`'s patch wait, and `up` not waiting on a failed patch run (D61: #0163; P13, P21, P24) | `conformance/operator/test-unmet-sync-patch-wait.ps1`; the patch check's command text by its builder's own test under bash with a stand-in `systemctl` first on `PATH` (E0.08-T03-S05, #0181) | The install starting the run, #0163 with no 15-minute wait, a `failed` unit with a start queued, the install starting nothing when the marker exists, and a patch reboot if the run asks for one: E0.08-T05-S01 |
 | operator.md: #0166, the tool folders on every session's `PATH` | **`box/tests/test_agentspace_install.py`** (E0.12-T02-S03, #0252), through `install.sh`'s two seam variables ([The idle check's test](#the-idle-checks-test)): the edit's edges, which operator.md leaves to such a test where there is one. It is `box/system`'s install, so no conformance case. **Until then the edges were a gap**, since E0.08-T01-S05's test covered the idle check alone, **carded as #0193** (Backlog; the architect, 2026-11-22, for v0.08-T04) | The `/etc/environment` `PATH` lines as operator.md gives them with its other lines kept, the `Installed:` line's `(added)` at the first `sync` and `(already there)` at the second, and `command -v` finding every tool on both hosts: E0.08-T05-S01 |
