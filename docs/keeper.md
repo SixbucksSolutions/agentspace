@@ -73,6 +73,7 @@ in [decisions.md](decisions.md), cited as `D<n>`.
   the desktop app's ssh clearing every forward.
   None binds a rewrite; a check MUST NOT assert one.
 - **The sshd bound measured on v0.06's box (about 90 seconds) is a property of that host's sshd**, not of the contract.
+  So are the 90 seconds of a Linux host's `agentspace-forwards` service (D191 F4).
   The requirement built on it is the default of `-ReleaseGraceSeconds`, 95, which a conforming
   keeper MUST use when the argument is not given ([Release grace](#release-grace)).
 - **A note on where a requirement came from MAY name a story or a decision, and the reader needs
@@ -116,7 +117,8 @@ in [decisions.md](decisions.md), cited as `D<n>`.
 - **A host's platform is a parameter of the contract (D4).** Nothing here depends on the host's OS,
   with one exception, marked "v0.06's box" where it appears: the default release grace is derived
   from the sshd keepalive settings measured there, which every host gets from `sync`
-  ([Release grace](#release-grace)).
+  ([Release grace](#release-grace)). What frees a host's ports differs by its OS from v1.13 (D191 F1),
+  and the default grace is the same for both.
   - **From v0.12 a host is one of a project's hosts, one for each platform it has** (D91): the
     keeper tells hosts apart by their project and platform ([A host's key and
     name](#a-hosts-key-and-name)), and does for each what it does for any other. It runs the same
@@ -184,7 +186,7 @@ share modes and access rules. This table says only what the keeper does with it.
 | `board-holder.<host name>.json` | A host's record, in v0.06's record form ([state.md, Another host's holder](state.md#another-hosts-holder)), with the member `platform` where the host's platform is not `linux/arm64` ([A host's key and name](#a-hosts-key-and-name)). The keeper reads, writes and removes it for that host alone, and finds it by its name ([The hosts of a pass](#the-hosts-of-a-pass)). For a `linux/arm64` host `<host name>` is its project, so v0.11's `board-holder.<project>.json` keeps its name. |
 | `board-holder.log` | Appends its log lines, for every host ([Log lines](#log-lines)). |
 | `board-holder-ssh.log`, `board-holder-ssh.log.1` | v0.06's box holder's log. From v1.0-T05 the keeper never writes, rotates or removes either (D128). |
-| `board-holder-ssh.<host name>.log`, `board-holder-ssh.<host name>.log.1` | A host's holder's log, given to that host's holder and rotated by the keeper ([The holder's log](#the-holders-log); [state.md, Another host's holder](state.md#another-hosts-holder)). |
+| `board-holder-ssh.<host name>.log`, `board-holder-ssh.<host name>.log.1` | A host's holder's log, given to that host's holder and rotated by the keeper. From #0514 a keeper also reads the part a holder it started wrote, once that holder is gone (D191 F7; [The holder's log](#the-holders-log); [state.md, Another host's holder](state.md#another-hosts-holder)). |
 | `board-holder.lock` | Holds it for the length of a pass ([Locks](#locks)). |
 | `board-holder-keeper.lock` | A keeper holds it for its whole life ([Locks](#locks)). |
 | `board-holder-launch.<hex>.json`, `.claim`, `.result.json` | The launch request, its claim and its result. Every start writes them, and they exist only while a holder is being started ([Starting a holder](#starting-a-holder)). `<hex>` is the token [docs/state.md](state.md#a-holders-launch-files) defines, new for each start and shared by its three files. |
@@ -374,7 +376,7 @@ never contend: each binds the board's ports on its own host's loopback.
     move.** That covers the 60-second proof of a holder, the waits for a lock and for a launch
     result, the 10-second bound on a create call, the interval, the backoff and the grace. That
     clock MAY be the UTC clock or a monotonic clock. It SHOULD count the time the laptop spends
-    asleep or hibernated, because a host's sshd drops a dead session on the host's own time, so the
+    asleep or hibernated, because a host ends a dead session on the host's own time, so the
     grace is about time that passed on the host.
   - **Across a laptop sleep, a wait MAY end at once on waking, or run on for its remaining
     seconds.** Neither breaks a rule here: no wait ends before its seconds have passed on the clock
@@ -1168,7 +1170,7 @@ a host's record out of `ready` is seen the same way, at the first pass that read
 - **The tree is terminated leaves first, the holder last.** The stop then waits up to 2 seconds for
   each process to exit, and walks the tree again for any child made meanwhile, for up to 5 rounds.
 - **A terminated holder does not close its session on its host.** That session keeps the forwards
-  until the host's sshd drops it, which is why a keeper waits the release grace before the next
+  until the host ends it ([What frees the ports](#what-frees-the-ports)), which is why a keeper waits the release grace before the next
   start on that host ([Release grace](#release-grace)).
 
 **What the pass logs, and what becomes of the record:**
@@ -1805,7 +1807,9 @@ writes to `idle.log` alone and changes no look, pass or line of `board-holder.lo
      this look: the longer of the release grace and, for an unproven holder, the backoff for the
      new count, and at least `-IntervalSeconds`. It logs `grace seconds=<n>` or `backoff
      seconds=<n>` for it ([Release grace](#release-grace)); with the defaults, a proven holder
-     gives `grace seconds=95`.
+     gives `grace seconds=95`. The line says so when the holder's own log shows that the host
+     refused the board's ports ([A keeper's own lines](#a-keepers-own-lines); D191 F7), which changes
+     no count and no hold-off.
    - **When the look set a hold-off, the keeper waits before the pass**, as
      [The keeper's wait](#the-keepers-wait) says. With one host, that waits out its hold-off, as
      v0.06's wait after the look did. Then it goes on to the pass.
@@ -1861,7 +1865,7 @@ writes to `idle.log` alone and changes no look, pass or line of `board-holder.lo
 |---|---|---|
 | A failed start | The backoff for the host's count, at least `-IntervalSeconds` | `backoff seconds=<n>` |
 | A stop, or a tried stop | The release grace, at least `-IntervalSeconds` | `grace seconds=<n>` |
-| A turn that logged `lost` (card #0068) | The release grace, or the longer backoff if the holder was unproven, at least `-IntervalSeconds` | `grace seconds=<n>` or `backoff seconds=<n>` |
+| A turn that logged `lost` (card #0068) | The release grace, or the longer backoff if the holder was unproven, at least `-IntervalSeconds` | `grace seconds=<n>` or `backoff seconds=<n>`, with a `reason=` when the holder's own log shows the refused ports (D191 F7) |
 | Anything else | None set; a running one runs on | None |
 
 7. **The wait**, as [The keeper's wait](#the-keepers-wait) says. With one host, it is v0.06's:
@@ -1994,9 +1998,9 @@ with its own count alone: a host whose starts keep failing never lengthens anoth
 
 **When a look finds a tracked holder gone, the keeper MUST NOT start a holder on that host until
 `-ReleaseGraceSeconds` has passed, counted from that look (D30, E0.02-T04-S03).** A holder that
-ends leaves its session on its host, which keeps the forwards until the host's sshd drops it. A
-holder started there meanwhile fails on `ExitOnForwardFailure`, and leaves another session for
-sshd to time out. **The grace is per host**: it is the host's hold-off, and another host's holders
+ends leaves its session on its host, which keeps the forwards until the host ends that session
+([What frees the ports](#what-frees-the-ports)). A holder started there meanwhile fails on
+`ExitOnForwardFailure`, and leaves another session for the host to end. **The grace is per host**: it is the host's hold-off, and another host's holders
 are started, kept and stopped through it as usual ([Watching](#watching)). The forwards are bound
 on each host's own loopback, so a session left on one host holds nothing on another.
 
@@ -2038,8 +2042,8 @@ not.
   nothing. Its lines read as a holder that ended by itself, and say nothing of the release.
 - **Why the grace still applies:** the release ends only the laptop's end of the connection. The
   Session Manager tunnel never passes the close on, so the host keeps the holder's session, and the
-  forwards it bound, until its sshd drops it within about 90 seconds (D59), which is what the grace
-  waits out. It costs what the keeper's own stop at its next pass would have cost: one grace on
+  forwards it bound, until the host ends that session, about 90 seconds later (D59, D191 F4;
+  [What frees the ports](#what-frees-the-ports)), which is what the grace waits out. It costs what the keeper's own stop at its next pass would have cost: one grace on
   that host.
 - **This changes nothing for an expired lease**: nothing ends a holder at expiry but the keeper's
   stop ([Stopping a holder](#stopping-a-holder)), and the grace follows that stop.
@@ -2066,6 +2070,10 @@ not.
   (architect, 2026-11-26, for v0.12-T01, pin P35): `-ReleaseGraceSeconds` serves every platform.
   A `windows/amd64` host's sshd drops a dead session on its own keepalive settings (D96 gives them
   the same values), and the spike (D100) is where a different bound would show.
+- **The default is unchanged by the `agentspace-forwards` service** (D191 F1 to F6), and still fits it:
+  the service ends a dead session once it has been silent for 90 seconds, and makes a look when that is
+  due ([What frees the ports](#what-frees-the-ports)), so within about 95 seconds of the session's last
+  packet. The grace counts from a look of the keeper that comes after the holder ended.
 - **It applies to every holder the keeper started or adopted, whether it died or the keeper stopped
   it** (the architect's ruling, 2026-11-17). The stop terminates the holder, which leaves its
   host's session holding the forwards, so the next holder there, for the next lease, waits the
@@ -2099,7 +2107,7 @@ not.
   tracking it, counts a fast failure on that host if it was never proven, and sets the host's
   hold-off after that pass: the release grace, or the longer backoff if the holder was unproven,
   and at least `-IntervalSeconds`, logged `grace seconds=<n>` or `backoff seconds=<n>` as for any
-  other. The first pass after the hold-off starts the next holder there if one of the host's
+  other, its `reason=` included ([A keeper's own lines](#a-keepers-own-lines)). The first pass after the hold-off starts the next holder there if one of the host's
   leases is ready.
 - **The grace counts from the end of that pass**, as after a stop. So the next start comes one
   wait after the pass that found the holder gone, never in that pass.
@@ -2128,6 +2136,36 @@ not.
   the next look applies the grace, so the gap opens only while a lease is ready. It never logs
   `lost`.
 
+### What frees the ports
+
+**A dead session is one whose client is gone and never said so.** Two things on its host can end it, and
+with it free `127.0.0.1:8811` and `:53147`:
+- **sshd's own keepalive, on every host.** sshd asks a client that has sent nothing for 15 seconds
+  whether it is there, and drops the session after 5 such asks with no answer, about 90 seconds after
+  the client's end. **It counts only while the session is quiet**: any program on the host that asks
+  for the board more often than every 15 seconds puts it off without end, since each request goes down
+  the dead session (#0506). Until v1.13 it was all that freed the ports, so such a program kept the
+  board down.
+- **From v1.13, on a Linux host, the root service `agentspace-forwards`** (D191 F1 to F6, #0512). It
+  finds the sshd session that listens on the board's ports, and reads how long that session's connection
+  has received nothing from its client, which no request on the host changes:
+  - **It looks every 5 seconds. Once the silence is 70 seconds or more, the next look comes sooner when
+    the end is due sooner** (F2).
+  - **From 70 seconds of silence, each look opens and closes one connection to the held port** (F3). A
+    live client answers it, and the silence ends. Without it, a live session that only streams output
+    would read as silent.
+  - **At 90 seconds of silence it ends that one session** (F4), whoever asks for the board meanwhile,
+    **but only once a connection of its own to that session has gone unanswered for 15 seconds.** So a
+    live session is never ended for having only streamed output, and a session already dead when the
+    service starts is ended about 15 seconds after the service's first look.
+  - **It never acts on a guess** (F5): what it cannot read, or a port held by anything but an sshd
+    session with one connection, it leaves. sshd's keepalive is then all that frees the ports there.
+- **A Linux host gets the service at its next full provisioning run or `sync`** after v1.13's install,
+  and has sshd's keepalive alone until then. **A `windows/amd64` host has sshd's keepalive alone.**
+- **The keeper has no part in either.** It neither asks the host nor learns which of the two freed the
+  ports. It waits the grace, starts a holder, and says when the host refused that holder its ports
+  ([A keeper's own lines](#a-keepers-own-lines); D191 F7).
+
 ### What a keeper does over time
 
 **With the defaults, as seen in `board-holder.log`.** Each row is about one host, and its lines
@@ -2146,6 +2184,7 @@ pass also logs a line for every other host it acts on.
 | The holder is killed | Within about 30 seconds, `grace seconds=95`; then `started` |
 | The holder ends between a look and its pass, or its record is removed | `lost` for it, then `grace seconds=95`; then `started` if a lease is ready |
 | A holder that exits at once (the ports still held) | `failed ... reason=The holder could not be started: The holder exited at once; ...`, then `backoff seconds=30` |
+| The host refuses a holder the board's ports, and the holder ends after its start was recorded (D191 F7) | `started`, then within about 30 seconds `grace seconds=95 host=<host name> reason=The host refused the board's ports.`, or `lost` and then that line when it ended between a look and its pass; then `started`. Refused again and again before it is proven, the same reason on each line, whose waits grow to `backoff seconds=300` |
 | Another connection holds the forwards | `failed ... reason=The holder could not be started: The holder exited at once; ...` after each start, with `backoff` waits growing to `backoff seconds=300` |
 | A holder never connects: its far end sends no first line | `started`, then `kept` every 30 seconds or so; it ends itself about 120 seconds after its start, and within about 30 seconds `grace seconds=95`, or `lost` and then `grace seconds=95` when it ended between a look and its pass; then `started`, and the same round about every 4 minutes, with no `backoff` line |
 | A second keeper starts | One `another keeper is running pid=<pid>` line, from the second keeper, which exits |
@@ -2182,7 +2221,10 @@ writer's pins of D130 that still hold, as "D130, pin Pn".
   is alive.
 - **It MUST NOT act on a guess** (D122, kept by D156 T10, S4). A host whose proof cannot be read is
   left with one `idle failed` line, and the other hosts are still checked; a lease state file that
-  cannot be read, or a `status -All` that fails, leaves everything it would have judged.
+  cannot be read, or a `status -All` that gives no report to judge, leaves everything it would have
+  judged. **A `status -All` that exits 1 is judged host by host from #0514** (D191 I4): one failed host
+  no longer costs the check every other. A host its report gives no state for is one that cannot be
+  read, and is left.
 - **It pushes nothing to Terry** (D130, R2 on pin P3). Its lines go to `idle.log`, and the keeper
   session's follower relays them to him (handoff-v1.0-keeper.md, AGENTS.md).
 - **Nothing here changes a pass, a holder, the guard's start, a lock, `board-holder.log` or an exit
@@ -2327,11 +2369,22 @@ second when step 1 begins**, and every host is judged against it, as a pass uses
 3. **Keep every host whose recorded proof is under an hour old**, with no program started and no
    line (D156 T10, S2). **With every host kept, the check ends here.** The others are the stale
    hosts.
-4. **Run `status -All` once** ([Its programs](#its-programs)). One that cannot be found or started,
-   passes its bound, or exits other than 0, an expired AWS sign-in included: one `idle failed
-   step=status` line, and the check ends with every stale host left.
+4. **Run `status -All` once** ([Its programs](#its-programs)). **An exit of 0 gives a report to
+   judge, and so does an exit of 1** (D191 I4, #0514): the operator exits 1 when one host's part
+   failed, and still reports the others. **Each of these gives none**: one `idle failed step=status`
+   line, and the check ends with every stale host left. They are tested in this order:
+   - **It cannot be found or started, or passes its bound.**
+   - **An exit of 1 whose stderr holds the operator's sign-in message as a line of its own** (D191
+     I5), its text exactly as [operator.md, AWS failures](operator.md#aws-failures) gives it, a
+     carriage return before the line feed dropped: `reason=status -All exited 1: the AWS sign-in has
+     expired.` **No host is judged, whatever was reported before the message.** A line that only
+     contains the message is not it.
+   - **An exit of 1 whose report names no host**: `reason=status -All exited 1.`
+   - **Any other exit, a negative one included, however good its report looks**: `reason=status -All
+     exited <n>.`
 5. **Judge each stale host, in order, by what `status -All` reports of it** (D156 T10, S3): its
-   part of the report is the one whose `Host` line gives its host name. A host that cannot be
+   part of the report is the one whose `Host` line gives its host name, up to the next line that begins
+   `Host      `, whatever that line holds. A host that cannot be
    judged is left with one `idle failed step=host host=<host name>` line, **and the next host is
    still judged** (S4):
    - **Reported `State     running`, exactly**: a `linux/arm64` host is read
@@ -2342,8 +2395,11 @@ second when step 1 begins**, and every host is judged against it, as a pass uses
    - **Reported `State     stopped`, exactly**: it is judged by its recorded proof alone, with no
      program started for it, so a host stopped by hand or by its idle stop still has its leases
      released (D153 F14's catch-up).
-   - **Any other state, or no `State` line** (pending, stopping, a host being created):
-     `reason=The host is neither running nor stopped.`
+   - **No `State` line** (D191 I4): `reason=The status report gives no state for the host.` The
+     operator prints a host's lines only once every call for that host has succeeded, so a host whose
+     part failed has its `Host` line and the failure's text alone. A host still being created has no
+     state either, at an exit of 0. Until #0514 such a host had the next item's reason.
+   - **Any other state** (pending, stopping): `reason=The host is neither running nor stopped.`
    - **Not in the report**: `reason=The host is not in the status report.`
 6. **The host's proof is the newest of its recorded proof and what its read found.** Under an hour
    old, the host is kept with no line.
@@ -2397,7 +2453,7 @@ P2 and P7; D156 T10, T11; D171 G5):
 
 | # | Command | What the keeper reads | Bound |
 |---|---|---|---|
-| 1 | `"<op>" status -All` | Its exit, and its stderr, where the operator writes its report; stdout discarded | 120 seconds |
+| 1 | `"<op>" status -All` | Its exit, and its stderr, where the operator writes its report, each failed host's text and its sign-in message; stdout discarded. The report is judged at exits 0 and 1 ([A check](#a-check), step 4) | 120 seconds |
 | 2 | `"<op>" status -Host <host name> -Quiet` | Its exit only | 60 seconds |
 | 3 | `"<ssh>" -o BatchMode=yes -o ClearAllForwardings=yes -o ConnectTimeout=30 -o SetEnv=AGENTSPACE_NO_PROOF=1 agentspace-host.<host name> "<remote>"` | Its stdout and exit; stderr discarded | 90 seconds |
 | 4 | `"<cli>" lease release <id>` | Its exit only; stdout, the lease's document, is discarded and never logged | 120 seconds |
@@ -2512,10 +2568,12 @@ apart, and a line that still cannot be written is dropped. It is created with it
 | `status`, `host`, `release` | A `.cmd` or `.bat` program, with `SystemRoot` unset or empty | `Windows' command interpreter cannot be found, because SystemRoot is not set.` |
 | `status`, `host`, `release` | The program could not be started | `<command> could not be started: Windows error <n>.` |
 | `status`, `host`, `release` | It passed its bound, and was killed with its tree | `<command> did not end within <s> seconds.` |
-| `status`, `host`, `release` | It exited other than 0 (for a release, other than 0 or 3) | `<command> exited <n>.` |
+| `status` | `status -All` exited 1 and wrote the operator's sign-in message (D191 I5) | `status -All exited 1: the AWS sign-in has expired.` |
+| `status`, `host`, `release` | It exited other than 0 (for a release, other than 0 or 3; for `status -All`, other than 0 or 1, or 1 with a report that names no host; D191 I4) | `<command> exited <n>.` |
 | `host` | A live lease's recorded time cannot be read | `A lease record's time could not be read.` |
 | `host` | The host is not in `status -All`'s report | `The host is not in the status report.` |
-| `host` | The host is reported neither running nor stopped | `The host is neither running nor stopped.` |
+| `host` | The report has the host's `Host` line and no `State` line for it: its part failed, or it is being created (D191 I4) | `The status report gives no state for the host.` |
+| `host` | The host is reported in a state other than running or stopped | `The host is neither running nor stopped.` |
 | `host` | The host is running and not `linux/arm64` | `The host is not linux/arm64.` |
 | `host` | ssh's stdout has no `read-ok` as its last line | `The read gave no read-ok line.` |
 | `host` | ssh's stdout holds an `alive` line not of its form, or two | `The read gave an alive line that is not a time.` |
@@ -2525,7 +2583,8 @@ apart, and a line that still cannot be written is dropped. It is created with it
 
 `<command>` is `status -All`, `status -Host`, `ssh` or `lease release`, never a full command line,
 a host's name, an alias or a lease ID; `<s>` is the bound in seconds. The texts are this page's,
-and a check SHOULD match a reason only to its first `:`, or to its end where it has none.
+and a check SHOULD match a reason only to its first `:`, or to its end where it has none. **The
+sign-in's reason is pinned whole** (D191 I5): to its first `:` it reads as another line's.
 
 **No line carries a lease ID, an alias or a path** (pin P3): times, counts, project and host
 names, platforms and the reasons above only. **Examples**:
@@ -2535,6 +2594,8 @@ names, platforms and the reasons above only. **Examples**:
 2026-12-11T14:05:09Z idle failed step=host host=swimcoach reason=ssh exited 255.
 2026-12-11T14:10:11Z idle failed step=release host=agentspace reason=lease release exited 1.
 2026-12-11T14:15:12Z idle failed step=status reason=status -All exited 1.
+2026-12-23T14:20:13Z idle failed step=status reason=status -All exited 1: the AWS sign-in has expired.
+2026-12-23T14:25:14Z idle failed step=host host=swimcoach reason=The status report gives no state for the host.
 ```
 
 ### Its arguments
@@ -2557,7 +2618,7 @@ it.
 
 **Each behavior below is one that a stand-in can show, and MUST be a conformance case of the
 keeper, in `conformance/keeper/test-unmet-keeper-idle.ps1`** (D156 T10, T11; E1.05-T01-S03,
-#0432; A15 to A17 from E1.08-T01-S03, #0470). Each case's result is named
+#0432; A15 to A17 from E1.08-T01-S03, #0470; A18 to A22 from E1.13-T01-S04, #0514). Each case's result is named
 `keeper.md#the-idle-backstop (A<n>): <text>`, and its plants
 are [conformance.md](conformance.md)'s. They replace I1 to I39, which tested the backstop D153 F13
 retired. How every case runs:
@@ -2591,7 +2652,7 @@ retired. How every case runs:
 | A6 | Hosts `alpha` and `beta` running, a stale lease each; ssh to `alpha` exits 255 | `idle failed step=host host=alpha reason=ssh exited 255.`, then `beta`'s lease released with its line; `alpha`'s left |
 | A7 | Host `p.windows-amd64` running, its lease stale | `idle failed step=host host=p.windows-amd64 reason=The host is not linux/arm64.`; only `status -All` runs |
 | A8 | `p` stopped with stale records (A8a); `p` stopping (A8b); `p` not in the report (A8c) | A8a: its lease released with no `status -Host` and no ssh, `last=` the record's time; A8b and A8c: one `step=host` line each, with its reason, and only `status -All` runs |
-| A9 | `status -All` exits 1 | `idle failed step=status reason=status -All exited 1.`; only `status -All` runs |
+| A9 | `status -All` exits 1, and its report names no host | `idle failed step=status reason=status -All exited 1.`; only `status -All` runs |
 | A10 | Two stale leases on `alpha`, one on `beta`, both stopped; the first release exits 1 (A10a) or 3 (A10b) | A10a: `idle failed step=release host=alpha reason=lease release exited 1.`, `alpha`'s second lease not tried, no `alive acted` line for `alpha`, `beta` released; A10b: exit 3 counts, `released=2 of=2` |
 | A11 | A lease created 50 minutes ago, no touch, host `p` running with no host proof | No line and no stand-in started: a host just started is kept (D153 F10); the control, a lease created 2 hours ago, is released |
 | A12 | `-Watch -IdleSeconds 60`, `-Watch -IdleWarnSeconds 60`, `-Watch -ResidentSeconds 60` | `Unknown argument '<name>'.` on stderr with the usage lines, exit 2 and nothing logged |
@@ -2600,11 +2661,18 @@ retired. How every case runs:
 | A15 | `status -All` hangs, on a host whose every pass logs one line | At least 3 more passes run while it hangs: a check holds no pass (D171 G5) |
 | A16 | As A15, over more than 3 idle intervals; then `status -All` ends | It is the only program started while it hangs; the next check's `status -All` comes no sooner than `-IdleIntervalSeconds` after it ended |
 | A17 | The keeper ends by `-MaxPasses` while `status -All` (A17a), `status -Host` (A17b), ssh (A17c) or a `lease release` (A17d, A17e) hangs | A17a to A17c: exit 0 well inside the program's bound, nothing of the program left, no line and no later program. A17d, two stale leases: the keeper waits for the first release, then exits 0; the second is never started, and no line is written. A17e, one stale lease: the keeper waits, then the host's `alive acted` line is written, and exit 0 (D172 K8) |
+| A18 | `status -All` exits 1: `alpha`'s part failed, its `Host` line and the failure's text with no `State` line, and `beta` is stopped; a stale lease each | `idle failed step=host host=alpha reason=The status report gives no state for the host.`, then `beta`'s `alive acted` line; `beta`'s lease released, `alpha`'s never (D191 I4) |
+| A19 | `status -All` exits 1: a stopped silent host reported whole, then the operator's sign-in message | `idle failed step=status reason=status -All exited 1: the AWS sign-in has expired.`; nothing released; only `status -All` runs (D191 I5) |
+| A20 | `status -All` exits 2 with a whole report of a stopped silent host | `idle failed step=status reason=status -All exited 2.`; nothing released |
+| A21 | `status -All` exits 0, and a stale host has no `State` line | `idle failed step=host host=<host name> reason=The status report gives no state for the host.`; nothing released (D191 I4) |
+| A22 | `status -All` exits 1 and names `beta` alone, stopped; `alpha` and `beta` have a stale lease each | `idle failed step=host host=alpha reason=The host is not in the status report.`, then `beta`'s `alive acted` line; `beta`'s lease released, `alpha`'s never (D191 I4) |
 
 **What the keeper crate's own tests show, and no case does**: the hour's exact edge (a proof
 exactly 60 minutes old is released, one a second younger kept), a ready lease past its
 `expires_at`, an unreadable `leases.json`, each unreadable read but ssh's exit, the parse of every
-read form, the exact remote command and that every argument of the read can be given to a batch
+read form, a failed host reported after a silent one as well as before it, a silent running host read
+beside a failed one, the sign-in message with CRLF, inside a longer line, at another exit and with no
+host before it, an exit below 0 (D191 I4, I5), the exact remote command and that every argument of the read can be given to a batch
 (no `%`), the second read of step 7 (a touch, a release by hand and an unreadable file written
 while `status -All` runs, which no stand-in can do, since none writes `leases.json` while a check
 runs), the panic's catch, a release that fails as the keeper ends, a thread that cannot be started,
@@ -2693,7 +2761,7 @@ orphans their holders, on every host ([Trusting the record](#trusting-the-record
 
 **A one-pass run keeps no state, so it never waits a grace or a backoff, on any host.** One run
 while a keeper waits out a grace on a host can start a holder there at once, which fails on
-`ExitOnForwardFailure` and leaves another session on that host for sshd to time out. That is
+`ExitOnForwardFailure` and leaves another session for that host to end. That is
 allowed; anything that runs passes beside a keeper SHOULD expect it. The keeper then finds a record
 it did not write: its next pass adopts the holder if it is trusted, or drops the record if not.
 
@@ -2841,8 +2909,8 @@ last three on agentspace's host:
 ### A keeper's own lines
 
 ```
-<time> backoff seconds=<n> host=<host name>
-<time> grace seconds=<n> host=<host name>
+<time> backoff seconds=<n> host=<host name>[ reason=<reason>]
+<time> grace seconds=<n> host=<host name>[ reason=<reason>]
 <time> another keeper is running pid=<pid>
 <time> guard started pid=<pid>
 <time> failed lease=- alias=- pid=- reason=<reason>
@@ -2860,6 +2928,20 @@ last three on agentspace's host:
   until v1.0-T05 the box's read as v0.06's, with none (architect, 2026-11-20, for v0.07-T01;
   [A pass's line](#a-passs-line)). The keeper's
   `another keeper is running` and `failed` lines concern no host and never carry it.
+- **`reason=<reason>`** (D191 F7, #0514) is the last field of a `backoff` or `grace` line, and has one
+  value, ` reason=The host refused the board's ports.`, byte for byte. **It MUST be written when, and
+  only when, both hold**:
+  - **The hold-off is for a holder this keeper started and has found gone**: by a look that finds it
+    ended, or by a pass that logs `lost` for it.
+  - **What that holder's own part of its host's log says shows it**
+    ([The holder's log](#the-holders-log)).
+
+  So a start that failed, a holder the keeper stopped and an adopted holder have no reason. **The reason
+  changes nothing else**: no wait, count, hold-off or exit code. For example:
+
+  ```
+  2026-12-23T14:30:15Z grace seconds=95 host=swimcoach reason=The host refused the board's ports.
+  ```
 - **`pid=<pid>`** is, on an `another keeper is running` line, the running keeper's PID as its lock
   file gives it, or `-` ([Locks](#locks)); on a `guard started` line, the process ID the detached
   start returned, in decimal, or `-` only for a start that returned none, which only a keeper
@@ -2885,6 +2967,7 @@ and so MUST a holder left running because its record could not be written.
 | A record that cannot be written | The two texts at the end of [The handshake](#the-handshake) |
 | A record that could not be read, from the third pass in a row (D138, K2) | `The holder record could not be read in <n> passes in a row: Windows error <code>.` ([A record that could not be read](#a-record-that-could-not-be-read)) |
 | A stop | The texts in [Stopping a holder](#stopping-a-holder) |
+| A `grace` or `backoff` line for a holder the host refused the board's ports (D191 F7) | `The host refused the board's ports.` Pinned: a keeper MUST write it byte for byte ([A keeper's own lines](#a-keepers-own-lines)) |
 | A keeper's look | `The look at the holder stopped on an error: <error>` |
 | A keeper's pass, escaping the pass's own handling | `The pass stopped on an error: <error>` |
 | A keeper's wait | `The wait stopped on an error: <error>` |
@@ -2895,9 +2978,34 @@ and so MUST a holder left running because its record could not be written.
 
 **`board-holder-ssh.<host name>.log` holds a host's holder's stdout and stderr, appended**; its
 bytes are [docs/state.md](state.md#the-keepers-files)'s
-([state.md, Another host's holder](state.md#another-hosts-holder)). Nothing parses it, and nothing
-but a holder on that host writes to it. Every rule below holds for each host's log on its own.
+([state.md, Another host's holder](state.md#another-hosts-holder)). Nothing but a holder on that host
+writes to it, and nothing parses it but a keeper that finds a holder gone, as below. Every rule below
+holds for each host's log on its own.
 v0.06's `board-holder-ssh.log`, the box's, is no host's (D128): nothing writes, rotates or removes it.
+
+**What a keeper reads from it** (D191 F7, #0514; until then nothing parsed it):
+- **When:** once, when it finds a holder it started gone, by a look or by a pass that logs `lost`, just
+  before it writes the hold-off's line. A one-pass run never reads it.
+- **What it looks for:** the words `remote port forwarding failed for listen port`, anywhere in the
+  holder's own part, matched as bytes, since the log need not be UTF-8. OpenSSH's ssh writes
+  `Error: remote port forwarding failed for listen port 8811` and exits, under the holder command's
+  `ExitOnForwardFailure=yes`. The words found, the hold-off's line says that the host refused the
+  board's ports ([A keeper's own lines](#a-keepers-own-lines)).
+- **The holder's own part begins at the log's length just before the holder's start**, 0 when there was
+  no log, which the keeper keeps in its process with the holder it tracks. **Text from before the start
+  is an earlier holder's and MUST NOT count.** At most 1 MiB (1,048,576 bytes) from there is read.
+- **It reads nothing, and the line has no reason, in each of these cases**, since it cannot tell which
+  text is the holder's:
+  - The holder was adopted, so its start is not known.
+  - The log's length could not be read at the start.
+  - A pass of this keeper has rotated the log since the start, whether or not that pass went on to any
+    host's turn.
+  - The log is missing, is no regular file, cannot be read, or is now shorter than it was at the start.
+- **A failure to read it MUST NOT be logged, and MUST NOT change the hold-off.**
+
+> **Note.** A keeper knows of its own rotations alone. A one-pass run beside a keeper can rotate a log and
+> start a holder in a new one, and the keeper would then read that log if it is long enough. Its
+> only effect would be a wrong reason on one line.
 
 **Rotation:**
 - **At the start of every pass that holds `board-holder.lock`**, before the lease state is read,
@@ -3368,6 +3476,25 @@ look and its pass's trust check gets the grace before the next start, with no st
 ([Release grace](#release-grace)). It is `conformance/keeper/test-unmet-holder-dies-mid-pass.ps1`
 ([docs/conformance.md](conformance.md#the-files-that-are-expected-to-fail)), which settles
 [Q9](#open-questions).
+
+**The refused ports' cases** (D191 F7, #0514) are `conformance/keeper/test-unmet-holder-refused.ps1`'s,
+with a stand-in holder that writes ssh's words to its log and ends, each result named
+`keeper.md#the-holders-log (R<n>): <text>`:
+
+| # | The case | It shows |
+|---|---|---|
+| R1 | A holder the keeper started writes the refusal and ends | Its host's next `grace` line (R1), or `backoff` line (R1b), ends in ` reason=The host refused the board's ports.`; its seconds are what they are without it, and the next start still waits them |
+| R2 | It writes another error of ssh and ends | The line ends at `host=swimcoach` |
+| R3 | A second keeper adopts a holder a first one left running, which then writes the refusal and ends | No reason |
+| R4 | The holder's log passes 1 MiB and a pass logs `rotated`; the holder then writes the refusal and ends | No reason |
+| R5 | An earlier holder's refusal is in the log before the start, and this holder ends otherwise | No reason |
+| R6 | The keeper stops a holder whose log holds the refusal | No reason |
+
+**What the keeper crate's own tests show of it, and no case does**: a start that failed, a log that is
+missing, shorter than at the start or no file, a new file at the name of a rotated log, a rotation by a
+pass that then failed, the bound on what is read, and one host refused beside one that was not. **That
+real ssh writes these words** is shown by a run of `scripts/live/real-ssh-refusal.ps1`, which no
+stand-in can show.
 
 ### Conformance cases for a host per project
 

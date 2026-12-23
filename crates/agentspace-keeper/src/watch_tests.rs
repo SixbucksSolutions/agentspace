@@ -24,6 +24,55 @@ struct FakeClock {
     mono: Cell<Duration>,
     ms: Cell<i64>,
     sleeps: RefCell<Vec<u64>>,
+    /// The run's state folder, which `watch` sets.
+    state: RefCell<PathBuf>,
+    /// What happens to files of the state folder, each at a second of the keeper's clock: 0 is before
+    /// its first pass, and a later one takes place at the end of the sleep that reaches it.
+    events: RefCell<Vec<(u64, Event)>>,
+}
+
+/// What a test does to a file of the state folder, given by its name there.
+#[derive(Clone, Debug)]
+enum Event {
+    Append(&'static str, Vec<u8>),
+    Replace(&'static str, Vec<u8>),
+    /// A folder in place of the file.
+    Folder(&'static str),
+}
+
+impl FakeClock {
+    /// Does what is due by now, in the order it was given.
+    fn do_due(&self) {
+        let second = self.mono.get().as_secs() - 1000;
+        let state = self.state.borrow();
+        self.events.borrow_mut().retain(|(at, event)| {
+            if *at > second {
+                return true;
+            }
+            match event {
+                Event::Append(name, bytes) => append(&state.join(name), bytes),
+                Event::Replace(name, bytes) => {
+                    let path = state.join(name);
+                    if path.is_dir() {
+                        std::fs::remove_dir(&path).unwrap();
+                    }
+                    std::fs::write(path, bytes).unwrap();
+                }
+                Event::Folder(name) => std::fs::create_dir(state.join(name)).unwrap(),
+            }
+            false
+        });
+    }
+}
+
+fn append(path: &Path, bytes: &[u8]) {
+    use std::io::Write;
+    let mut file = std::fs::OpenOptions::new()
+        .append(true)
+        .create(true)
+        .open(path)
+        .unwrap();
+    file.write_all(bytes).unwrap();
 }
 
 impl Clock for FakeClock {
@@ -37,6 +86,7 @@ impl Clock for FakeClock {
         self.sleeps.borrow_mut().push(d.as_secs());
         self.mono.set(self.mono.get() + d);
         self.ms.set(self.ms.get() + d.as_millis() as i64);
+        self.do_due();
     }
 }
 
@@ -59,6 +109,11 @@ struct World {
     /// A second host, `alpha`, `ready` in the registry with a ready lease of its own, whose every
     /// start fails.
     alpha: Cell<bool>,
+    /// alpha's starts give a holder, as swimcoach's do.
+    alpha_starts: Cell<bool>,
+    /// What each start writes to its host's holder log, in the order of the starts, a failed one
+    /// included; nothing when the list runs out.
+    says: RefCell<Vec<Vec<u8>>>,
     /// Each holder's alias, by PID.
     aliases: RefCell<HashMap<u32, String>>,
     /// When it is set, the matcher is the real one, asked about this Windows `-SshExe`: the
@@ -111,6 +166,8 @@ impl World {
                 mono: Cell::new(Duration::from_secs(1000)),
                 ms: Cell::new(BASE_SECS * 1000),
                 sleeps: RefCell::new(Vec::new()),
+                state: RefCell::new(PathBuf::new()),
+                events: RefCell::new(Vec::new()),
             }),
             dies_at: RefCell::new(HashMap::new()),
             lifetimes: RefCell::new(Vec::new()),
@@ -122,6 +179,8 @@ impl World {
             keeper_lock: RefCell::new(None),
             pass_locks: Cell::new(0),
             alpha: Cell::new(false),
+            alpha_starts: Cell::new(false),
+            says: RefCell::new(Vec::new()),
             aliases: RefCell::new(HashMap::new()),
             real_ssh: Cell::new(None),
             command_lines: RefCell::new(HashMap::new()),
@@ -215,10 +274,15 @@ impl Starter for W {
     fn start(&self, req: &StartRequest, matcher: &dyn Matcher) -> Started {
         let n = self.0.starts.get() + 1;
         self.0.starts.set(n);
+        if let Some(text) = self.0.says.borrow().get(n as usize - 1)
+            && !text.is_empty()
+        {
+            append(req.log.expect("Every start names its log"), text);
+        }
         if self.0.fail_starts.borrow().contains(&n) {
             return Started::Failed("The holder could not be started: It failed.".to_string());
         }
-        if req.alias == ALPHA_ALIAS {
+        if req.alias == ALPHA_ALIAS && !self.0.alpha_starts.get() {
             return Started::Failed("The holder could not be started: It failed.".to_string());
         }
         let pid = 100 + n;
@@ -451,6 +515,8 @@ fn watch(world: &Rc<World>, extra: &[&str]) -> Ran {
     std::fs::write(state.join("leases.json"), leases.to_string()).unwrap();
     // The fake's record shows in the state folder before the first pass lists it.
     mirror_record(&state, world.record.borrow().is_some());
+    *world.clock.state.borrow_mut() = state.clone();
+    world.clock.do_due();
 
     // Every run of the keeper names a stand-in guard in its throwaway home (AGENTS.md;
     // conformance.md, The harness); the fake guard starts nothing all the same.
@@ -1298,4 +1364,274 @@ fn a_start_of_a_check_that_panics_is_one_line_and_counts_as_a_check() {
     // At 0, and at 60, the seventh pass.
     assert_eq!(ran.idle, vec![line, line]);
     assert_eq!((ran.code, ran.lines.len()), (0, 7));
+}
+
+// ---------------------------------------------------------------------------------------------
+// A holder the host refused the board's ports (keeper.md, A keeper's own lines and The holder's log;
+// D191 F7). ssh's lines are written out here, never taken from the constant.
+
+const SWIM_LOG: &str = "board-holder-ssh.swimcoach.log";
+const REFUSED: &str = "Error: remote port forwarding failed for listen port 8811\r\n";
+const RESET: &str = "Connection reset by 192.0.2.1 port 22\r\n";
+const WHY: &str = " reason=The host refused the board's ports.";
+
+/// The hold-off lines of a run, each whole but for its time.
+fn holds(ran: &Ran) -> Vec<&str> {
+    ran.lines
+        .iter()
+        .filter(|l| l.starts_with("grace") || l.starts_with("backoff"))
+        .map(String::as_str)
+        .collect()
+}
+
+/// A world whose starts write these texts, each holder living 10 seconds, so that the next look finds
+/// it ended, unproven.
+fn saying(texts: &[&str]) -> Rc<World> {
+    let w = World::new();
+    *w.says.borrow_mut() = texts.iter().map(|t| t.as_bytes().to_vec()).collect();
+    *w.lifetimes.borrow_mut() = vec![Some(10); texts.len()];
+    w
+}
+
+/// These things happen to files of the state folder, each at a second of the keeper's clock.
+fn events(w: &World, list: &[(u64, Event)]) {
+    *w.clock.events.borrow_mut() = list.to_vec();
+}
+
+/// More than a holder log may hold before a pass rotates it.
+fn over_a_mib() -> Vec<u8> {
+    vec![b'x'; 1_048_577]
+}
+
+/// Refused each time: every `grace` and `backoff` line says so, and nothing else of the run differs
+/// from one whose holders end without a word.
+#[test]
+fn a_refused_holder_found_by_the_look_is_said_and_changes_no_wait() {
+    let refused = saying(&[REFUSED; 6]);
+    let silent = saying(&[""; 6]);
+    let (said, plain) = (
+        watch_undivided(&refused, "6"),
+        watch_undivided(&silent, "6"),
+    );
+    assert_eq!(
+        holds(&said),
+        vec![
+            format!("grace seconds=95 host=swimcoach{WHY}"),
+            format!("grace seconds=95 host=swimcoach{WHY}"),
+            format!("backoff seconds=120 host=swimcoach{WHY}"),
+            format!("backoff seconds=240 host=swimcoach{WHY}"),
+            format!("backoff seconds=300 host=swimcoach{WHY}"),
+        ]
+    );
+    assert_eq!(said.sleeps, plain.sleeps);
+    assert_eq!((said.code, refused.starts.get()), (0, silent.starts.get()));
+    let without: Vec<String> = said.lines.iter().map(|l| l.replace(WHY, "")).collect();
+    assert_eq!(without, plain.lines);
+}
+
+/// Refused, and found by a pass that logs `lost`, whose line stays as it is.
+#[test]
+fn a_refused_holder_that_a_pass_finds_lost_is_said() {
+    let w = saying(&[REFUSED, ""]);
+    *w.lifetimes.borrow_mut() = vec![None, None];
+    w.vanish_from_read.set(Some(2));
+    let ran = watch_undivided(&w, "3");
+    assert_eq!(
+        ran.lines,
+        vec![
+            started(101),
+            lost(101),
+            format!("grace seconds=95 host=swimcoach{WHY}"),
+            started(102),
+        ]
+    );
+    assert_eq!(ran.sleeps, vec![30, 95]);
+}
+
+#[test]
+fn a_holder_that_ended_otherwise_gets_no_reason() {
+    let ran = watch_undivided(&saying(&[RESET, ""]), "2");
+    assert_eq!(holds(&ran), vec!["grace seconds=95 host=swimcoach"]);
+}
+
+/// An earlier keeper's holder: where its own text begins is not known, so nothing is read for it.
+#[test]
+fn an_adopted_holder_gets_no_reason() {
+    let w = World::new();
+    *w.record.borrow_mut() = Some(HolderRecord {
+        pid: 55,
+        process_started_at: started_at(55),
+        lease_id: LEASE.to_string(),
+        alias: ALIAS.to_string(),
+    });
+    w.dies_at
+        .borrow_mut()
+        .insert(55, Some(Duration::from_secs(1000 + 45)));
+    events(&w, &[(20, Event::Append(SWIM_LOG, REFUSED.into()))]);
+    let ran = watch_undivided(&w, "3");
+    assert_eq!(
+        ran.lines[..3],
+        [
+            kept(55),
+            kept(55),
+            "grace seconds=95 host=swimcoach".to_string()
+        ]
+    );
+}
+
+/// An earlier holder's refusal is in the log before the start, and this one ends otherwise.
+#[test]
+fn an_earlier_holders_refusal_gives_no_reason() {
+    let ran = watch_undivided(&saying(&[REFUSED, RESET, ""]), "3");
+    assert_eq!(
+        holds(&ran),
+        vec![
+            format!("grace seconds=95 host=swimcoach{WHY}"),
+            "grace seconds=95 host=swimcoach".to_string()
+        ]
+    );
+}
+
+#[test]
+fn a_missing_holder_log_gives_no_reason() {
+    let ran = watch_undivided(&saying(&["", ""]), "2");
+    assert_eq!(holds(&ran), vec!["grace seconds=95 host=swimcoach"]);
+}
+
+/// The log is now shorter than it was at the start, so what it holds is not known to be this
+/// holder's.
+#[test]
+fn a_log_shorter_than_at_the_start_gives_no_reason() {
+    let w = saying(&[RESET, ""]);
+    events(
+        &w,
+        &[
+            (0, Event::Append(SWIM_LOG, vec![b'x'; 500])),
+            (20, Event::Replace(SWIM_LOG, REFUSED.into())),
+        ],
+    );
+    let ran = watch_undivided(&w, "2");
+    assert_eq!(holds(&ran), vec!["grace seconds=95 host=swimcoach"]);
+}
+
+/// The log's length could not be read at the start.
+#[test]
+fn a_log_that_was_no_file_at_the_start_gives_no_reason() {
+    let w = saying(&["", ""]);
+    events(
+        &w,
+        &[
+            (0, Event::Folder(SWIM_LOG)),
+            (20, Event::Replace(SWIM_LOG, REFUSED.into())),
+        ],
+    );
+    let ran = watch_undivided(&w, "2");
+    assert_eq!(holds(&ran), vec!["grace seconds=95 host=swimcoach"]);
+}
+
+/// The keeper's own pass rotates the log under a running holder, and a new file then holds the words
+/// at its name.
+#[test]
+fn a_log_rotated_since_the_start_gives_no_reason() {
+    let w = saying(&["", ""]);
+    *w.lifetimes.borrow_mut() = vec![Some(45), None];
+    events(
+        &w,
+        &[
+            (30, Event::Append(SWIM_LOG, over_a_mib())),
+            (60, Event::Append(SWIM_LOG, REFUSED.into())),
+        ],
+    );
+    let ran = watch_undivided(&w, "3");
+    assert_eq!(
+        ran.lines[..4],
+        [
+            started(101),
+            "rotated lease=- alias=- pid=- host=swimcoach".to_string(),
+            kept(101),
+            "grace seconds=95 host=swimcoach".to_string(),
+        ]
+    );
+}
+
+/// The same, when the pass that rotates the log then fails before any turn.
+#[test]
+fn a_log_rotated_by_a_pass_that_then_fails_gives_no_reason() {
+    let w = saying(&["", ""]);
+    *w.lifetimes.borrow_mut() = vec![Some(45), None];
+    events(
+        &w,
+        &[
+            (30, Event::Append(SWIM_LOG, over_a_mib())),
+            (30, Event::Replace("leases.json", b"{".to_vec())),
+            (60, Event::Append(SWIM_LOG, REFUSED.into())),
+        ],
+    );
+    let ran = watch_undivided(&w, "3");
+    assert!(
+        ran.lines[2].starts_with("failed lease=- alias=- pid=- reason=Lease state"),
+        "{:?}",
+        ran.lines
+    );
+    assert_eq!(
+        (ran.lines[1].as_str(), ran.lines[3].as_str()),
+        (
+            "rotated lease=- alias=- pid=- host=swimcoach",
+            "grace seconds=95 host=swimcoach"
+        )
+    );
+}
+
+/// A pass that rotates the log and then starts a holder tracks that holder from the new file.
+#[test]
+fn a_holder_started_by_the_pass_that_rotated_its_log_is_said() {
+    let w = saying(&["", REFUSED, ""]);
+    events(&w, &[(30, Event::Append(SWIM_LOG, over_a_mib()))]);
+    let ran = watch_undivided(&w, "3");
+    assert!(ran.lines.iter().any(|l| l.starts_with("rotated ")));
+    assert_eq!(
+        holds(&ran),
+        vec![
+            "grace seconds=95 host=swimcoach".to_string(),
+            format!("grace seconds=95 host=swimcoach{WHY}")
+        ]
+    );
+}
+
+/// Two hosts, one refused: each host's own log is read for its own holder.
+#[test]
+fn only_the_refused_host_gets_the_reason() {
+    for (texts, swimcoach, alpha) in [([REFUSED, RESET], WHY, ""), ([RESET, REFUSED], "", WHY)] {
+        let w = saying(&texts);
+        w.alpha.set(true);
+        w.alpha_starts.set(true);
+        let ran = watch_undivided(&w, "2");
+        assert_eq!(
+            holds(&ran),
+            vec![
+                format!("grace seconds=95 host=swimcoach{swimcoach}"),
+                format!("grace seconds=95 host=alpha{alpha}")
+            ]
+        );
+    }
+}
+
+/// A start that failed is no holder found gone: its line has no reason, whatever its log holds.
+#[test]
+fn a_start_that_failed_gets_no_reason() {
+    let w = saying(&[REFUSED, ""]);
+    *w.fail_starts.borrow_mut() = vec![1];
+    let ran = watch_undivided(&w, "2");
+    assert_eq!(holds(&ran), vec!["backoff seconds=30 host=swimcoach"]);
+}
+
+/// A holder the keeper stopped is not found gone either.
+#[test]
+fn a_holder_the_keeper_stopped_gets_no_reason() {
+    let w = saying(&[REFUSED]);
+    *w.lifetimes.borrow_mut() = vec![None];
+    w.expires_at.set("2026-11-18T11:07:10Z");
+    let ran = watch_undivided(&w, "3");
+    assert_eq!(ran.lines[..2], [started(101), stopped(101)]);
+    assert_eq!(holds(&ran), vec!["grace seconds=95 host=swimcoach"]);
 }

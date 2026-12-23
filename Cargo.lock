@@ -149,6 +149,7 @@ dependencies = [
  "agentspace-keeper-files",
  "agentspace-keeper-win",
  "agentspace-launch",
+ "agentspace-operator-api",
  "agentspace-run",
  "agentspace-state",
  "serde_json",

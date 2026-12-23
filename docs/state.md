@@ -526,7 +526,7 @@ section, which this table only summarizes. "Never" under Removed means agentspac
 | `<state folder>\board-holder.<host name>.json.<hex>.tmp` | Its temporary file | The keeper | None | At once |
 | `<state folder>\board-holder.log` | [The keeper's log](#the-keepers-logs), for every host | The keeper | People | Never |
 | `<state folder>\board-holder-ssh.log`, `.log.1` | v0.06's box holder's output, which no program writes, reads or rotates from v1.0-T05; a keeper ignores one left behind (D128) | Nothing, from v1.0-T05 | People | Never by agentspace; a person MAY delete it |
-| `<state folder>\board-holder-ssh.<host name>.log`, `.log.1` | [Another host's holder](#another-hosts-holder)'s output | The holder | People | Replaced by rotation |
+| `<state folder>\board-holder-ssh.<host name>.log`, `.log.1` | [Another host's holder](#another-hosts-holder)'s output | The holder | People, and a keeper once a holder it started is gone ([keeper.md, The holder's log](keeper.md#the-holders-log); D191 F7) | Replaced by rotation |
 | `<state folder>\board-holder.lock`, `board-holder-keeper.lock` | [The keeper's lock files](#the-keepers-lock-files) | The keeper | The keeper | Never |
 | `<state folder>\board-holder-launch.<hex>.json`, `.claim`, `.result.json` | [A holder's launch files](#a-holders-launch-files) | The keeper and its launcher | The same | The keeper, in the same pass; a late launcher's result file never |
 | `<state folder>\board-holder-launch.<hex>.json.<hex>.tmp`, `board-holder-launch.<hex>.result.json.<hex>.tmp` | The launch request's and result's temporary files | The keeper and its launcher | None | At once |
@@ -4088,8 +4088,9 @@ files that nothing removes later ([Q4](#open-questions)):
 ### The keeper's logs
 
 **Each is a text log, appended to and never rewritten in place; the form of every line, and the
-rotation of `board-holder-ssh.log`, are [keeper.md#log-lines](keeper.md#log-lines)'s.** None is
-read by agentspace.
+rotation of `board-holder-ssh.log`, are [keeper.md#log-lines](keeper.md#log-lines)'s.** None of
+these is read by agentspace. From #0514 a keeper reads a host's own `board-holder-ssh.<host name>.log`,
+once a holder it started there is gone ([keeper.md, The holder's log](keeper.md#the-holders-log); D191 F7).
 
 | File | Written by | Its bytes | Lifetime |
 |---|---|---|---|

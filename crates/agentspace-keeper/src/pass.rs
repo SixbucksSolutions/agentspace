@@ -5,7 +5,7 @@ use crate::args::check_ssh_exe;
 use crate::hosts::{
     host_of, list_state_folder, read_registry, record_hosts, ssh_log_hosts, turn_order,
 };
-use crate::log::{Logger, pass_line, pass_line_host, rotate_ssh_log};
+use crate::log::{Logger, pass_line, pass_line_host, rotate_ssh_log, ssh_log_length};
 use crate::{Deps, RecordRead};
 use agentspace_hosts::HostKey;
 use agentspace_keeper_api::{HolderRecord, Query, StartRequest, Started, Stopped, Taken};
@@ -82,6 +82,9 @@ pub(crate) struct Turn {
     pub action: Action,
     /// The turn could not read the host's record, so it held the turn (D138, K2).
     pub unread: bool,
+    /// The length of the host's holder log just before the turn started its holder (D191 F7).
+    /// `None` when the turn started none, or the length could not be read.
+    pub log_from: Option<u64>,
 }
 
 /// From which pass in a row that cannot read a host's record a turn logs its `failed` line
@@ -99,6 +102,8 @@ pub(crate) struct Passed {
     /// before it had worked them out (`skipped`, or failed before or in step 7 of a pass). A pass
     /// that found no hosts has `Some` of an empty list.
     pub hosts: Option<Vec<HostKey>>,
+    /// The hosts whose holder log this pass rotated, however the pass ended (D191 F7).
+    pub rotated: Vec<HostKey>,
     pub exit_code: i32,
 }
 
@@ -118,6 +123,8 @@ struct Outcome {
     action: Action,
     exit_code: i32,
     line: Option<String>,
+    /// [`Turn::log_from`].
+    log_from: Option<u64>,
 }
 
 /// The pass time, fixed when the pass begins: as a Unix time, and as every line writes it.
@@ -180,7 +187,9 @@ pub(crate) fn run_pass_hosts(
             return whole(Action::Failed, 1, &line, &time.text, &mut log);
         }
     };
-    let passed = locked_pass(ctx, keeping, deps, &time, &mut log);
+    let mut rotated = Vec::new();
+    let mut passed = locked_pass(ctx, keeping, deps, &time, &mut log, &mut rotated);
+    passed.rotated = rotated;
     // Step 9: the lock is released once every line of the pass is logged.
     drop(guard);
     passed
@@ -202,6 +211,7 @@ fn whole(action: Action, exit_code: i32, line: &str, time: &str, log: &mut Logge
         action,
         turns: Vec::new(),
         hosts: None,
+        rotated: Vec::new(),
         exit_code,
     }
 }
@@ -218,13 +228,15 @@ fn pass_error(time: &str, error: &str) -> String {
     )
 }
 
-/// Steps 2 to 8.
+/// Steps 2 to 8. `rotated` gets each host whose holder log step 3 rotated, whatever ends the pass
+/// after it.
 fn locked_pass(
     ctx: &PassContext,
     keeping: &Tracking,
     deps: &Deps,
     when: &PassTime,
     log: &mut Logger,
+    rotated: &mut Vec<HostKey>,
 ) -> Passed {
     let time = when.text.as_str();
     let fail = |line: String, log: &mut Logger| whole(Action::Failed, 1, &line, time, log);
@@ -257,6 +269,7 @@ fn locked_pass(
                     Some(&host.host_name()),
                     None,
                 ));
+                rotated.push(host);
             }
         }
     }
@@ -368,6 +381,7 @@ fn locked_pass(
             host: host.clone(),
             action: outcome.action,
             unread,
+            log_from: outcome.log_from,
         });
     }
 
@@ -378,6 +392,7 @@ fn locked_pass(
         action,
         turns,
         hosts: Some(hosts),
+        rotated: Vec::new(),
         exit_code,
     }
 }
@@ -479,6 +494,7 @@ fn held(
         return Outcome {
             action: Action::Failed,
             exit_code: 0,
+            log_from: None,
             line: Some(who.line(
                 time,
                 "failed",
@@ -496,6 +512,7 @@ fn held(
     Outcome {
         action: Action::Idle,
         exit_code: 0,
+        log_from: None,
         line,
     }
 }
@@ -537,6 +554,7 @@ fn decide(
                     return Outcome {
                         action: Action::Failed,
                         exit_code: 1,
+                        log_from: None,
                         line: Some(who.line(
                             time,
                             "failed",
@@ -567,6 +585,7 @@ fn decide(
                 line: Some(who.holder_line(time, "kept", &record, None)),
                 action: Action::Kept(record),
                 exit_code: 0,
+                log_from: None,
             };
         }
         return stop(ctx, deps, time, who, record);
@@ -576,18 +595,21 @@ fn decide(
             line: Some(who.holder_line(time, "lost", t, None)),
             action: Action::Lost(t.clone()),
             exit_code: 0,
+            log_from: None,
         };
     }
     match choose(ready) {
         None => Outcome {
             action: Action::Idle,
             exit_code: 0,
+            log_from: None,
             line: Some(who.line(time, "idle", "", "", "", None)),
         },
         // A host in a keeper's hold-off starts nothing, and its turn logs no line.
         Some(_) if held_off => Outcome {
             action: Action::Idle,
             exit_code: 0,
+            log_from: None,
             line: None,
         },
         Some(lease) => start(ctx, deps, time, who, lease),
@@ -689,11 +711,13 @@ fn stop(ctx: &PassContext, deps: &Deps, time: &str, who: &Who, record: HolderRec
             line: Some(who.holder_line(time, "stopped", &record, None)),
             action: Action::Stopped(record),
             exit_code: 0,
+            log_from: None,
         },
         Some(r) => Outcome {
             line: Some(who.holder_line(time, "failed", &record, Some(&r))),
             action: Action::StopFailed(record),
             exit_code: 0,
+            log_from: None,
         },
     }
 }
@@ -752,6 +776,7 @@ fn start(ctx: &PassContext, deps: &Deps, time: &str, who: &Who, lease: &Ready) -
     let failed = |pid: Option<u32>, reason: &str| Outcome {
         action: Action::StartFailed(pid),
         exit_code: 0,
+        log_from: None,
         line: Some(who.line(
             time,
             "failed",
@@ -777,6 +802,9 @@ fn start(ctx: &PassContext, deps: &Deps, time: &str, who: &Who, lease: &Ready) -
         own_exe: ctx.own_exe,
         log: host_log.as_deref(),
     };
+    // What the log holds already is an earlier holder's, so a keeper that reads it for this one reads
+    // from here (keeper.md, The holder's log; D191 F7).
+    let log_from = ssh_log_length(ctx.state_dir, who.key);
     let holder = match deps.starter.start(&req, deps.matcher) {
         Started::Holder(h) => h,
         // `Started::Failed` is the whole `reason=` text, `The holder could not be started: `
@@ -814,6 +842,7 @@ fn start(ctx: &PassContext, deps: &Deps, time: &str, who: &Who, lease: &Ready) -
         )),
         action: Action::Started(holder),
         exit_code: 0,
+        log_from,
     }
 }
 

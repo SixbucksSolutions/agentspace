@@ -1098,6 +1098,250 @@ fn t9_a_host_kept_by_its_records_writes_no_line_when_status_all_fails() {
     );
 }
 
+// `status -All` that exits 1 is judged host by host (D191 I4, I5).
+
+/// What the operator prints for a host whose part failed: its `Host` line, then its failure's text,
+/// and no `State` line, since it prints those only once every call for the host has succeeded.
+const ALPHA_FAILED: &str = "Host      alpha (agentspace-host-alpha), ready\nagentspace: aws ec2 describe-instances gave no instance.\n";
+/// The operator's last line when one host of two failed.
+const ONE_FAILED: &str = "agentspace: 1 of 2 hosts failed.\n";
+/// The operator's sign-in message as docs/operator.md, AWS failures, gives it, written out here and
+/// never taken from the constant.
+const SIGN_IN: &str = "agentspace: AWS sign-in has expired. Run 'aws login --remote' and open its link in a fresh Incognito window, then retry.";
+const NO_STATE_ALPHA: &str =
+    "idle failed step=host host=alpha reason=The status report gives no state for the host.";
+const BETA_RELEASED: &str =
+    "alive acted project=beta platform=linux/arm64 last=2026-12-01T09:00:00Z released=1 of=1";
+const SIGN_IN_LINE: &str =
+    "idle failed step=status reason=status -All exited 1: the AWS sign-in has expired.";
+
+/// `alpha` and `beta`, a stale lease each, and a `status -All` that ends so.
+fn two_hosts_and(code: i32, text: &str) -> (Place, World) {
+    let (p, w) = two_hosts();
+    *w.script.status_all.borrow_mut() = stderr(code, text);
+    (p, w)
+}
+
+/// One host failed and a silent one beside it: the silent one is released, the failed one is left with
+/// its line, whichever the report gives first.
+#[test]
+fn an_exit_1_releases_the_silent_host_beside_the_failed_one() {
+    let beta = report(&[("beta", None, "stopped")]);
+    for text in [
+        format!("{ALPHA_FAILED}{beta}{ONE_FAILED}"),
+        format!("{beta}{ALPHA_FAILED}{ONE_FAILED}"),
+    ] {
+        let (p, w) = two_hosts_and(1, &text);
+        check(&p, &w);
+        assert_eq!(p.lines(), vec![NO_STATE_ALPHA, BETA_RELEASED], "{text}");
+        assert_eq!(w.script.released(), vec![id(2)], "{text}");
+        assert_eq!(w.script.kinds(), vec!["status-all", "release"], "{text}");
+    }
+}
+
+/// A silent running host beside a failed one is read over ssh as at exit 0, and only it is.
+#[test]
+fn an_exit_1_reads_the_running_host_beside_the_failed_one() {
+    let beta = report(&[("beta", None, "running")]);
+    let (p, w) = two_hosts_and(1, &format!("{ALPHA_FAILED}{beta}{ONE_FAILED}"));
+    check(&p, &w);
+    assert_eq!(
+        w.script.kinds(),
+        vec!["status-all", "status-host", "ssh", "release"]
+    );
+    assert_eq!(p.lines(), vec![NO_STATE_ALPHA, BETA_RELEASED]);
+}
+
+#[test]
+fn an_exit_1_keeps_the_running_host_whose_read_shows_proof() {
+    let beta = report(&[("beta", None, "running")]);
+    let (p, w) = two_hosts_and(1, &format!("{ALPHA_FAILED}{beta}{ONE_FAILED}"));
+    *w.script.ssh.borrow_mut() = read(Some(5 * MINUTE), None);
+    check(&p, &w);
+    assert_eq!(p.lines(), vec![NO_STATE_ALPHA]);
+    assert!(w.script.released().is_empty());
+}
+
+/// A host off `linux/arm64` that failed has its `Platform` line and still no state.
+#[test]
+fn an_exit_1_leaves_a_failed_host_of_another_platform() {
+    let p = place();
+    p.leases(&[lease(1).platform("windows/amd64")]);
+    let w = World::new();
+    *w.script.status_all.borrow_mut() = stderr(
+        1,
+        "Host      demo.windows-amd64 (x), ready\nPlatform  windows/amd64\nagentspace: aws failed.\nagentspace: 1 of 1 hosts failed.\n",
+    );
+    check(&p, &w);
+    assert_eq!(
+        p.lines(),
+        vec![
+            "idle failed step=host host=demo.windows-amd64 reason=The status report gives no state for the host."
+        ]
+    );
+}
+
+/// A `Host` line that is not of its form names no host, and what follows it is not the failed host's
+/// before it, which is left (D122).
+#[test]
+fn a_state_after_a_host_line_not_of_its_form_is_no_hosts() {
+    for line in ["Host      beta", "Host      ", "Host       beta (x), ready"] {
+        let text =
+            format!("{ALPHA_FAILED}{line}\nPlatform  linux/amd64\nState     stopped\n{ONE_FAILED}");
+        let (p, w) = two_hosts_and(1, &text);
+        check(&p, &w);
+        assert_eq!(
+            p.lines(),
+            vec![
+                NO_STATE_ALPHA,
+                "idle failed step=host host=beta reason=The host is not in the status report."
+            ],
+            "{line:?}"
+        );
+        assert!(w.script.released().is_empty(), "{line:?}");
+    }
+}
+
+/// Exit 1 that names some hosts and not one of the stale ones: the named one is judged, and the other
+/// is left with the line of a host not reported, as at exit 0.
+#[test]
+fn an_exit_1_leaves_a_stale_host_it_does_not_name_and_judges_the_other() {
+    let beta = report(&[("beta", None, "stopped")]);
+    let (p, w) = two_hosts_and(1, &format!("{beta}{ONE_FAILED}"));
+    check(&p, &w);
+    assert_eq!(
+        p.lines(),
+        vec![
+            "idle failed step=host host=alpha reason=The host is not in the status report.",
+            BETA_RELEASED
+        ]
+    );
+    assert_eq!(w.script.released(), vec![id(2)]);
+}
+
+/// An expired AWS sign-in: one line, and nothing judged, though a stopped silent host was reported
+/// whole before it. With LF and with CRLF.
+#[test]
+fn an_expired_sign_in_is_one_line_and_judges_no_host() {
+    let lf = format!(
+        "{}Host      alpha (agentspace-host-alpha), ready\n{SIGN_IN}\n",
+        report(&[("beta", None, "stopped")])
+    );
+    for text in [lf.clone(), lf.replace('\n', "\r\n")] {
+        let (p, w) = two_hosts_and(1, &text);
+        check(&p, &w);
+        assert_eq!(p.lines(), vec![SIGN_IN_LINE], "{text:?}");
+        assert_eq!(w.script.kinds(), vec!["status-all"], "{text:?}");
+    }
+}
+
+/// The message with no host before it is the sign-in's line, not the one of a report with no host.
+#[test]
+fn an_expired_sign_in_with_no_host_reported_says_so() {
+    let (p, w) = two_hosts_and(1, &format!("{SIGN_IN}\n"));
+    check(&p, &w);
+    assert_eq!(p.lines(), vec![SIGN_IN_LINE]);
+}
+
+/// A line that only holds the message's words is not the message.
+#[test]
+fn a_line_that_holds_the_sign_in_message_and_more_is_not_it() {
+    for line in [
+        format!("  {SIGN_IN}"),
+        format!("{SIGN_IN} Again."),
+        "agentspace: AWS sign-in has expired.".to_string(),
+    ] {
+        let beta = report(&[("beta", None, "stopped")]);
+        let (p, w) = two_hosts_and(1, &format!("{beta}{ALPHA_FAILED}{line}\n{ONE_FAILED}"));
+        check(&p, &w);
+        assert_eq!(p.lines(), vec![NO_STATE_ALPHA, BETA_RELEASED], "{line}");
+    }
+}
+
+/// The message counts at exit 1 alone: at exit 0 the report is judged, and at another exit the code is
+/// what the line gives.
+#[test]
+fn the_sign_in_message_is_read_at_exit_1_alone() {
+    let text = format!("{}{SIGN_IN}\n", report(&[("beta", None, "stopped")]));
+    let (p, w) = two_hosts_and(0, &text);
+    check(&p, &w);
+    assert!(
+        p.lines().contains(&BETA_RELEASED.to_string()),
+        "{:?}",
+        p.lines()
+    );
+    let (p, w) = two_hosts_and(2, &text);
+    check(&p, &w);
+    assert_eq!(
+        p.lines(),
+        vec!["idle failed step=status reason=status -All exited 2."]
+    );
+}
+
+/// Exit 1 naming no host: today's line, whatever else the report holds.
+#[test]
+fn an_exit_1_that_names_no_host_judges_none() {
+    let (p, w) = two_hosts_and(1, "agentspace: The registry failed.\nState     stopped\n");
+    check(&p, &w);
+    assert_eq!(
+        p.lines(),
+        vec!["idle failed step=status reason=status -All exited 1."]
+    );
+}
+
+/// Any other exit judges no host, however good the report looks.
+#[test]
+fn any_other_exit_with_a_full_report_judges_no_host() {
+    let good = report(&[("alpha", None, "stopped"), ("beta", None, "stopped")]);
+    for code in [2, 3, 101, -1, -1_073_741_510] {
+        let (p, w) = two_hosts_and(code, &good);
+        check(&p, &w);
+        assert_eq!(
+            (p.lines(), w.script.kinds()),
+            (
+                vec![format!(
+                    "idle failed step=status reason=status -All exited {code}."
+                )],
+                vec!["status-all"]
+            )
+        );
+    }
+}
+
+/// Exit 0 with a host that has no state, as one still being created: its own reason, and it is left.
+#[test]
+fn a_host_with_no_state_at_exit_0_is_left_with_its_line() {
+    let (p, w) = two_hosts_and(
+        0,
+        &format!(
+            "Host      alpha (agentspace-host-alpha), creating\nInstance  none recorded\nLeases    1 live\n{}",
+            report(&[("beta", None, "stopped")])
+        ),
+    );
+    check(&p, &w);
+    assert_eq!(p.lines(), vec![NO_STATE_ALPHA, BETA_RELEASED]);
+    assert_eq!(w.script.released(), vec![id(2)]);
+}
+
+/// Another state keeps its own reason at exit 1 too.
+#[test]
+fn another_state_at_exit_1_keeps_its_reason() {
+    let text = format!(
+        "{}{}{ONE_FAILED}",
+        report(&[("alpha", None, "shutting-down")]),
+        report(&[("beta", None, "stopped")])
+    );
+    let (p, w) = two_hosts_and(1, &text);
+    check(&p, &w);
+    assert_eq!(
+        p.lines(),
+        vec![
+            "idle failed step=host host=alpha reason=The host is neither running nor stopped.",
+            BETA_RELEASED
+        ]
+    );
+}
+
 #[test]
 fn status_all_past_its_bound_fails_step_status() {
     let p = stale_place();
@@ -1867,7 +2111,7 @@ fn a_time_without_its_z_or_with_an_empty_fraction_is_not_one() {
     );
 }
 
-/// D156 T10, S3: each host's platform and state, running, stopped or another.
+/// D156 T10, S3; D191 I4: each host's platform and state, running, stopped, another or none.
 #[test]
 fn status_all_gives_each_host_its_platform_and_state() {
     let text = "Host      a (agentspace-host-a), ready\nInstance  i-1\nState     running\nLeases    1 live\nHost      a.linux-amd64 (x), ready\nPlatform  linux/amd64\nState     stopped\nHost      b (agentspace-host-b), creating\nInstance  none recorded\nHost      c (agentspace-host-c), ready\nState     stopping\n";
@@ -1880,7 +2124,7 @@ fn status_all_gives_each_host_its_platform_and_state() {
         vec![
             ("a", None, Reported::Running),
             ("a.linux-amd64", Some("linux/amd64"), Reported::Stopped),
-            ("b", None, Reported::Other),
+            ("b", None, Reported::Missing),
             ("c", None, Reported::Other),
         ]
     );
