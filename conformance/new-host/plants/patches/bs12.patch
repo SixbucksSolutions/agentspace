@@ -1,0 +1,17 @@
+diff --git a/box/bootstrap.sh b/box/bootstrap.sh
+index 6bbe4a6..d7b8e68 100644
+--- a/box/bootstrap.sh
++++ b/box/bootstrap.sh
+@@ -85,6 +85,7 @@ echo "== Clean caches"
+ npm cache clean --force >/dev/null 2>&1 || true
+ sudo apt-get -o DPkg::Lock::Timeout=300 clean
+ 
++sudo install -D -m 0644 /dev/null /var/lib/agentspace/bootstrapped
+ echo "== Versions"
+ # ~/.local/bin is first, so the Rust links above resolve to rustup's proxies and print its default.
+ export PATH="$HOME/.local/bin:$PATH"
+@@ -118,4 +119,3 @@ df -h /
+ # The bootstrap's last act (D132): the marker that it finished, which install.sh's swap step MUST
+ # find before it makes a swap file. Under set -e, a bootstrap that failed never reaches this line,
+ # so it leaves no marker.
+-sudo install -D -m 0644 /dev/null /var/lib/agentspace/bootstrapped
