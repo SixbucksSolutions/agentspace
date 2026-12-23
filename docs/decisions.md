@@ -10136,9 +10136,14 @@ trusted."
   With A3 it takes a stop of about 55 seconds to end one. The cost: a session that streams output through the held ports
   gets one empty connection to the board about every 30 seconds, and a session already dead when the program starts is
   ended about 55 seconds after its first look.
-- **Accepted for S02:** when a file is written and its `daemon-reload` or restart then fails, or the install is killed
-  between the two, the next `sync` finds the files as staged and restarts nothing, so the old program runs until the host
-  boots or the files change again. The first run's warning says so, unless it was killed.
+- **Accepted for S02:** the next `sync` learns from the files alone what is left to do. It reloads systemd only when it
+  writes the unit, and restarts the service only when it writes a file. So after a run whose `daemon-reload`, `enable` or
+  restart failed, or that was killed before its restart, a service still running can keep its old program or unit until
+  the host boots or that file changes again. A service that is not running is started. The first run's warning says that
+  it failed, unless it was killed.
+- **The 95 seconds' margin (S02):** a dead session's ports are free within 95 seconds while one `ss` takes up to about
+  1.25 seconds. A slower `ss`, or one failed look at the worst moment, takes it to 95.1 to 95.8 seconds. That is
+  accepted: no program waits on the figure.
 - **I2's first exception (S03):** a host whose instance is missing from the region's answer reads `agentspace: Instance
   <id> was not found.` A call that names one instance fails with AWS's own text instead, which a filter never gives.
 - **I2's second exception (S03):** a sign-in that expires in the middle of a region's calls ends the report after that
