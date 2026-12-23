@@ -2935,7 +2935,8 @@ release leaves it; how is state.md's).
 `creating` when the project is on the project list and has none, and, when it starts a run, the
 record's `last_attempt_at` set to now, with its `state` set to `creating` unless it is `ready`. Their
 form is [state.md, The host registry](state.md#the-host-registry)'s. It never writes the project
-list, which only the architect writes, with Terry's yes (D54), never a record's `instance_id`, or
+list, to which from v1.13 `agentspace project create` adds a project, and in which agentspace's keeper
+makes any other change on Terry's word (D54, D191 P2, P5), never a record's `instance_id`, or
 `ready` or `failed`, which are the run's ([operator.md, provision](operator.md#provision)), and
 never the `state` of a record that is `ready` (D48). **It never writes a record's `instance_type`**,
 which every `deploy` that names or implies a host writes, `provision`'s deploy step included (D67,
