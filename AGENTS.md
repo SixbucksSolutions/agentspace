@@ -456,8 +456,10 @@ lease API: projects ask for compute and get a way to SSH in, without knowing wha
   #0515 (6d5f3b4c), each in Ready For Review. Its rulings are in D191, and its run record is
   [docs/runs/v1.13-t01.md](docs/runs/v1.13-t01.md). **#0509 keeps v1.13's epic, #0508, in In Progress** until the keeper's
   `status -All` about 8:07am Eastern, 2026-12-24, shows that the 90-day sign-in held for a day. Its found card, #0516, is in
-  Backlog until Terry says which release takes it. **Nothing of v1.13 is installed:** D192 L4's live check on a throwaway
-  `linux/arm64` host, as Terry changed it, comes first, then the install (L5), each on Terry's word.
+  Backlog until Terry says which release takes it. D192 L4's live check passed on a throwaway
+  `linux/arm64` host, and **v1.13's programs were installed on the laptop at 11:11am** that day, a release build of
+  7916fa77 (8 files, 0 mismatched); agentspace's host was synced at 11:12am. **The keeper program is not restarted yet**, so
+  #0514 is not in effect until Terry's word for it. Every other project's host takes the new files at its next full run.
 - **Where v1.0 got to before its layout:** D105 to D121 in [docs/decisions.md](docs/decisions.md), from
   2026-11-28. The real project is ItineraryWatch, on `linux/arm64` (D105, D106, D109, D110). Every
   host moved to us-east-2, and the four us-west-2 hosts were torn down (D107). v1.0-T00 ran ahead of
