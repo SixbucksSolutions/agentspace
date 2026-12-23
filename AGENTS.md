@@ -810,6 +810,9 @@ D127's per-agent figure; Terry left the choice of option (a) to the architect.
     it"). Its six dev leads averaged 6.6 of 16 cores busy from 8:30am to 8:40am, with bursts of 8 to 10.
     So the architect SHOULD recommend `xl` for a turn whose bursts pass 8 cores, and MUST NOT argue for
     `l` from the average alone.
+- **A host SHOULD be `linux/arm64` unless the work needs `linux/amd64`** (Terry, 2026-12-23: "I'm fine with amd64
+  whenever needed, but prefer 20% savings on arm64 when it doesn't matter"). It covers a throwaway host for a live
+  check, too. `linux/amd64` MAY be used without asking him where the work needs it, and the request MUST say why.
 - **A turn's lease MUST ask with `agentspace lease create --plan <file>`**, a plan document holding
   the turn (D74): its stories, each story's subagents with their model, effort and `after`. The CLI
   counts each turn's agents at once as D27 does, the sum of its stories' peaks plus 1 for its dev
