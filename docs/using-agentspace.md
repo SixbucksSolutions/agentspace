@@ -222,7 +222,7 @@ Codex](#claude-code-and-codex) gives it.
   - **A token runs out 366 days after it was stored.** From when it is 351 days old, `up` and
     `sync` on the laptop warn, naming the day; a project whose gh or git stops working asks
     agentspace's keeper, which brings a new token to Terry.
-- **A Windows host keeps gh's hand sign-in** until v1.14 (#0337) brings the token there (D181 G9;
+- **A Windows host keeps gh's hand sign-in** until v1.15 (#0337) brings the token there (D181 G9;
   D185).
 
 ## Renewing
@@ -348,23 +348,23 @@ that was directed has landed.
 
 **Everything in this guide holds for both agents but what this section gives** (D185). Both are
 installed on every Linux host, the newest at each boot; Codex is not on a Windows host (D97).
-v1.13 (#0499) is making Codex a full peer, and each row marked "until v1.13" changes when it lands.
+v1.14 (#0499) is making Codex a full peer, and each row marked "until v1.14" changes when it lands.
 
 | | Claude Code | Codex |
 |---|---|---|
-| **Its work as proof of life** | Read: the newest line of any transcript under `~/.claude/projects` on the host, by the host's idle check and agentspace's keeper alike | **Not read, until v1.13.** A Codex session MUST run under `agentspace-touch --` (below) |
-| **Its sign-in on a host** | None by hand: the desktop app signs each SSH session in itself. A script or hook that runs `claude` on the host needs Claude Code's own sign-in, which a project asks of agentspace's keeper, and Terry makes by hand ([README, Signing in on a new host](../README.md#signing-in-on-a-new-host)) | **Not signed in, and agentspace makes no sign-in for it, until v1.13.** Terry signs it in by hand on each host (below) |
-| **The rules it reads** | `CLAUDE.md`: the project's own, and Terry's global `~/.claude/CLAUDE.md`, which `sync` copies to the host | `AGENTS.md`: the project's own, from the repository's root to the working folder, and `~/.codex/AGENTS.md`. **Terry's global rules do not reach it, until v1.13**: a project that needs them puts them in its own `AGENTS.md` |
-| **Its route to agentspace's keeper** | Cross-session messaging: `SendMessage` to the name `ListAgents` prints, `Agentspace Inception keeper (laptop)` | **None of its own, until v1.13**: it asks Terry, who brings the request to agentspace's keeper |
-| **Its sandbox** | None that stands between it and agentspace's programs | Codex's own sandbox, in its usual mode, refuses writes outside the working folder and network access, which can refuse `agentspace-touch`, `git push` and `gh`. **The settings an agentspace host needs are not yet settled, until v1.13** |
-| **Counted by the sampler** | Yes, as an agent and a session (D177) | **Not yet, until v1.13**: a Codex session is in no record and no sizing fit |
+| **Its work as proof of life** | Read: the newest line of any transcript under `~/.claude/projects` on the host, by the host's idle check and agentspace's keeper alike | **Not read, until v1.14.** A Codex session MUST run under `agentspace-touch --` (below) |
+| **Its sign-in on a host** | None by hand: the desktop app signs each SSH session in itself. A script or hook that runs `claude` on the host needs Claude Code's own sign-in, which a project asks of agentspace's keeper, and Terry makes by hand ([README, Signing in on a new host](../README.md#signing-in-on-a-new-host)) | **Not signed in, and agentspace makes no sign-in for it, until v1.14.** Terry signs it in by hand on each host (below) |
+| **The rules it reads** | `CLAUDE.md`: the project's own, and Terry's global `~/.claude/CLAUDE.md`, which `sync` copies to the host | `AGENTS.md`: the project's own, from the repository's root to the working folder, and `~/.codex/AGENTS.md`. **Terry's global rules do not reach it, until v1.14**: a project that needs them puts them in its own `AGENTS.md` |
+| **Its route to agentspace's keeper** | Cross-session messaging: `SendMessage` to the name `ListAgents` prints, `Agentspace Inception keeper (laptop)` | **None of its own, until v1.14**: it asks Terry, who brings the request to agentspace's keeper |
+| **Its sandbox** | None that stands between it and agentspace's programs | Codex's own sandbox, in its usual mode, refuses writes outside the working folder and network access, which can refuse `agentspace-touch`, `git push` and `gh`. **The settings an agentspace host needs are not yet settled, until v1.14** |
+| **Counted by the sampler** | Yes, as an agent and a session (D177) | **Not yet, until v1.14**: a Codex session is in no record and no sizing fit |
 
-- **A Codex session MUST be run as `agentspace-touch -- codex [args...]` until v1.13**, the
+- **A Codex session MUST be run as `agentspace-touch -- codex [args...]` until v1.14**, the
   interactive program and `codex exec` alike. The touch runs outside Codex's sandbox, stamps the
   proof file every 5 minutes for as long as Codex runs, and returns its exit code. **It holds the
   host for as long as Codex is open, working or not**, so a Codex session SHOULD be ended when its
   work has landed, and the lease released.
-- **Terry signs Codex in on a host by hand until v1.13**, with `codex login --device-auth` there,
+- **Terry signs Codex in on a host by hand until v1.14**, with `codex login --device-auth` there,
   which prints a link and a code for a browser on the laptop. The sign-in is kept on the host's disk,
   in `~/.codex/auth.json`, so it survives the host's stop and goes with a host that is retired. **A
   key or token MUST NOT be passed as an argument**: `codex login --with-api-key` reads one on stdin.
@@ -425,4 +425,4 @@ first.
 | No operator command, no `aws`, no state files, ask the keeper | D153 F9, D155, D158 U9 |
 | A project's first host, and the end of a host | D54, D181 G2 to G4, D184 L5, D162, [README, Signing in on a new host](../README.md#signing-in-on-a-new-host), [operator.md, github-token](operator.md#github-token) |
 | Signing in on a host: the project's GitHub token for gh and git | [README, Signing in on a new host](../README.md#signing-in-on-a-new-host), [operator.md, A Linux host's files](operator.md#a-linux-hosts-files), D181 G1 to G9 |
-| Claude Code and Codex: one guide for both, and where they differ | D185, v1.13 (#0499) |
+| Claude Code and Codex: one guide for both, and where they differ | D185, v1.14 (#0499) |

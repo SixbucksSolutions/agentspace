@@ -9,9 +9,10 @@ prompt to work it with fresh context", 11:58am Eastern). It is the first thing t
 what of it is still in use. [handoff-v1.0-architect.md](handoff-v1.0-architect.md) is the day-one handoff for this
 seat and still holds where this file does not replace it.
 
-**Codex support is v1.13 since 2026-12-22** (D186): v1.12 is now #0501, Fail fast, and the releases after it
-moved down one. This file was `handoff-v1.12.md`; where it says v1.12, v1.13 or v1.14, read v1.13, v1.14 and
-v1.15, and its story names are v1.13's.
+**Codex support is v1.14 since 2026-12-23** (D186, then D190): v1.12 was #0501, Fail fast, and v1.13 is #0508, Fixes
+from real use, so this release moved down two. This file was `handoff-v1.12.md`, then `handoff-v1.13.md`; where it
+says v1.12, v1.13 or v1.14, read v1.14, v1.15 and v1.16, and its story names are v1.14's. **#0500 is v1.13's now**,
+not a story here, and it MUST be done before this release is laid out further.
 
 ## Start here
 

@@ -1148,7 +1148,7 @@ a host's record out of `ready` is seen the same way, at the first pass that read
   ends by itself, whether its ProxyCommand ends too is ssh's and the ProxyCommand's, and the keeper
   never looks for it ([Q20](#open-questions)).
   - **A holder that ends at its connect limit can leave its AWS CLI and session plugin running on
-    the laptop, one pair a round, until #0505 is built** (D189, H5). ssh for Windows ends its
+    the laptop, one pair a round, until #0505 is built (v1.13)** (D189, H5). ssh for Windows ends its
     ProxyCommand alone, and a session plugin still stuck before its handshake runs on, with the AWS
     CLI that started it.
 - **Every handle is held until the stop ends**, so no PID in the tree is reused while it is being

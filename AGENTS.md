@@ -386,11 +386,11 @@ lease API: projects ask for compute and get a way to SSH in, without knowing wha
   gives each. [docs/using-agentspace.md](docs/using-agentspace.md) is written for both agents, with
   what differs in one section (D185 N3), and covers a project's whole life from its first host. v1.12
   MUST NOT be laid out until Terry says so. **The architect who lays out v1.12 reads
-  [docs/handoff-v1.13.md](docs/handoff-v1.13.md) first**; it stands alone.
+  [docs/handoff-v1.14.md](docs/handoff-v1.14.md) first**; it stands alone.
 - **v1.12 (#0499) is being laid out on Terry's word** (12:06pm Eastern, 2026-12-19), with CitiesSpire, his new
   Codex project, as the real case: set up, its host made and Codex signed in there on his word, and a part P8,
   `agentspace project <name> init`, added (12:14pm). Work stopped for the night at 5:06pm with no part's design
-  approved and no story made; [docs/handoff-v1.13.md](docs/handoff-v1.13.md), "Where the layout got to", says where
+  approved and no story made; [docs/handoff-v1.14.md](docs/handoff-v1.14.md), "Where the layout got to", says where
   it picks up. #0500, a new Linux host with no real gh, is in Backlog.
 - **v1.12 is now Fail fast (#0501), and the releases after it moved down one** (Terry, 3:52am Eastern,
   2026-12-22: "Yeah make this its own tiny release"; D186): a lease says at once when the AWS sign-in has
@@ -429,11 +429,16 @@ lease API: projects ask for compute and get a way to SSH in, without knowing wha
 - **v1.12 is in Completed** (Terry, "Reviewed & approved" on the board, 4:53pm Eastern, 2026-12-22): #0501 and its
   two stories, both installed and shown live, `sign_in_expired` with a really expired session at 4:33pm. v1.13
   (#0499), Codex support, is next in order. Its layout was begun on Terry's word and stopped with no part's design
-  approved; it picks up when he says so, from [docs/handoff-v1.13.md](docs/handoff-v1.13.md), "Where the layout got
+  approved; it picks up when he says so, from [docs/handoff-v1.14.md](docs/handoff-v1.14.md), "Where the layout got
   to". Four loose cards wait in Backlog for his word on their release: #0500, #0505, #0506 and #0507.
 - **xpired is a new project on agentspace** (Terry, typed to the keeper, 2026-12-22): `SixbucksSolutions/xpired`, on
   `linux/arm64`, its GitHub token stored by Terry and its first lease an `l`. Its new host came with no real `gh`, as
   CitiesSpire's did (#0500). The keeper installed gh 2.108.0 by hand, and both of its repository checks passed.
+- **v1.13 is now Fixes from real use (#0508), and the releases after it moved down one** (Terry, 6:55am Eastern,
+  2026-12-23: "yeah let's turn those into 1.13 and renumber the rest please"; D190): it folds #0500, #0505, #0506 and
+  #0507, so Backlog is empty. Codex support (#0499) is v1.14, #0337 is v1.15 and #0338 is v1.16; the bullets above name
+  them as they were numbered then. v1.13 MUST NOT be broken into stories until Terry says so. **The architect who lays
+  it out reads #0508 whole, then D189 and D190.** Codex support's layout picks up after it, when Terry says so.
 - **Where v1.0 got to before its layout:** D105 to D121 in [docs/decisions.md](docs/decisions.md), from
   2026-11-28. The real project is ItineraryWatch, on `linux/arm64` (D105, D106, D109, D110). Every
   host moved to us-east-2, and the four us-west-2 hosts were torn down (D107). v1.0-T00 ran ahead of

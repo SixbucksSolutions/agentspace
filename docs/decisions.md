@@ -47,7 +47,7 @@ line's text after `Status:`, without its full stop.
 - [D7. SSH access through short-lived certificates from an agentspace CA](#d7-ssh-access-through-short-lived-certificates-from-an-agentspace-ca): Decided
 - [D8. The MVP control plane is a CLI on the laptop](#d8-the-mvp-control-plane-is-a-cli-on-the-laptop): MVP only; replaced by card #0011
 - [D9. Reachability belongs to the driver](#d9-reachability-belongs-to-the-driver): Decided
-- [D10. Releasing a lease does not revoke its certificate](#d10-releasing-a-lease-does-not-revoke-its-certificate): MVP only; replaced by card #0010, which D181 moved to v1.13, now v1.14 (#0338)
+- [D10. Releasing a lease does not revoke its certificate](#d10-releasing-a-lease-does-not-revoke-its-certificate): MVP only; replaced by card #0010, which D181 moved to v1.13, now v1.16 (#0338)
 - [D11. Today's idle stop stays](#d11-todays-idle-stop-stays): MVP only; replaced by v0.08 (#0048), as D56 and D57 design
 - [D12. Board access is unchanged](#d12-board-access-is-unchanged): MVP only; replaced by card #0008, and its hand-run holder by D30
 - [D13. arm64 is the default platform](#d13-arm64-is-the-default-platform): Decided
@@ -1062,7 +1062,7 @@ alias, the desktop app included. The evidence is in
 
 ### D10. Releasing a lease does not revoke its certificate
 
-**Status: MVP only; replaced by card #0010, which D181 moved to v1.13, v1.14 since D185 (#0338); until it lands, D181 R3 keeps this as it is.**
+**Status: MVP only; replaced by card #0010, which D181 moved to v1.13, v1.16 since D190 (#0338); until it lands, D181 R3 keeps this as it is.**
 
 **MVP only.** Release deletes the lease's key on the laptop, and the certificate stays valid until
 it expires. TTLs are short, so the exposure is bounded. **Replaced by card #0010**, which pushes a
@@ -9895,7 +9895,7 @@ with codex". RFC 2119 keywords; the capitals are load-bearing.
   Codex session MUST run under `agentspace-touch --` and Terry signs Codex in by hand on each host,
   and the section says so; each of v1.12's stories changes its row.
 - **N4, not laid out:** v1.12 MUST NOT be broken into stories until Terry says so. **The architect who
-  lays it out reads [handoff-v1.13.md](handoff-v1.13.md) first.**
+  lays it out reads [handoff-v1.14.md](handoff-v1.14.md) first.**
 
 ### D186. Fail fast on an expired AWS sign-in becomes v1.12, a release of its own, and the releases after it move down one
 
@@ -9990,6 +9990,27 @@ renumbered. The mechanism is the architect's. RFC 2119 keywords; the capitals ar
   H1 needs neither. This replaces the end-to-end check the architect had first described to Terry.
 - **The layout:** one story, E1.12-T02-S01, on agentspace's EC2 host with a Windows check, cap 3 hours, the
   release's 7; its plan is [docs/plans/v1.12.json](plans/v1.12.json).
+
+### D190. The four faults found in v1.12's use become v1.13, a release of its own, and the releases after it move down one
+
+**Terry, 2026-12-23, 6:55am Eastern: "yeah let's turn those into 1.13 and renumber the rest please"**, on the
+architect's recommendation of a small release before Codex support. RFC 2119 keywords; the capitals are
+load-bearing.
+
+- **Why first:** a new Linux host still comes with no real gh (#0500), so agentspace's keeper installs it by hand for
+  every new project, CitiesSpire and xpired so far; and an agent that retries the board every few seconds keeps it
+  down (#0506). #0507, the idle check that gives up on a slow `status -All`, and #0505, the processes a hung
+  connection leaves on the laptop, go with them.
+- **N1, the epics:** a new epic, #0508, is v1.13, Fixes from real use, in Ready For Work, with #0500, #0505, #0506
+  and #0507 folded in whole and archived. #0499, Codex support, is renamed v1.13 to v1.14, #0337 v1.14 to v1.15 and
+  #0338 v1.15 to v1.16, each keeping its card and folded cards. #0501 `blocks` #0508, which `blocks` #0499; #0501's
+  `blocks` of #0499 is removed. **Text written before this decision that names v1.13, v1.14 or v1.15 means the
+  release each card held then.**
+- **N2, the names** are D154 N1's: stories `E1.13-Tnn-Smm`, branches `v1.13/e1.13-tnn-smm`, milestones `v1.13` and
+  `v1.13-Tnn`, plan `docs/plans/v1.13.json`. Codex support's names are v1.14's, and its handoff is
+  [handoff-v1.14.md](handoff-v1.14.md).
+- **N3, v1.13 is not designed**, and MUST NOT be broken into stories until Terry says so. Terry's word to lay out Codex
+  support (2026-12-19) stands, and its layout picks up after v1.13, when he says so.
 
 ## Keys
 

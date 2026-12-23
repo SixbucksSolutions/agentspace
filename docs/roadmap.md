@@ -40,7 +40,7 @@ a lease. Where it stands is [handoff-mvp.md](handoff-mvp.md), and the contract i
 | Size limits | Size classes, v0.09, sized from a plan in v0.10 |
 | A second host and placement | A host per project, v0.07 |
 | A per-lease worktree | After 1.0 (#0005) |
-| Revocation | v1.15 (#0338), moved from v1.10 by D181 (#0010), renamed by D185 and D186 |
+| Revocation | v1.16 (#0338), moved from v1.10 by D181 (#0010), renamed by D185, D186 and D190 |
 | A hosted API | After 1.0 (#0011) |
 
 ## The road to 1.0
@@ -135,7 +135,7 @@ v1.1"); its plan is #0329's plan block and [plans/v1.1.json](plans/v1.1.json).
 epic is in Ready For Review. All four are installed: #0283, #0324 and #0326 ([runs/v1.1-t01.md](runs/v1.1-t01.md), The install);
 #0341 was installed at 9:00am Eastern on 2026-12-03 ([runs/v1.1-t02.md](runs/v1.1-t02.md), The install).
 
-## After v1.1: v1.2 to v1.15
+## After v1.1: v1.2 to v1.16
 
 **Terry, 2026-12-02: the Backlog is release epics, not loose cards** (D136). The architect
 triaged every card into eight releases, most pressing first. Each folds its cards in whole, and
@@ -171,6 +171,9 @@ after it moved down one** (D185; Terry: "let's create a new 1.12 and call it cod
 1.12+ shift up to 1.13+"): #0337 is v1.13 and #0338 is v1.14. It is not laid out.
 **On 2026-12-22 another, v1.12 (#0501), Fail fast, went in ahead of Codex support (D186): #0499 is v1.13,
 #0337 is v1.14 and #0338 is v1.15.**
+**On 2026-12-23 another, v1.13 (#0508), Fixes from real use, went in ahead of Codex support** (D190; Terry: "yeah
+let's turn those into 1.13 and renumber the rest please"): #0499 is v1.14, #0337 is v1.15 and #0338 is v1.16. It is
+not laid out.
 
 | Release | Epic | What | Cards |
 |---|---|---|---|
@@ -185,9 +188,10 @@ after it moved down one** (D185; Terry: "let's create a new 1.12 and call it cod
 | **v1.10** (done) | #0335 | **Credentials and trust**, after v1.1's role (#0283): a GitHub token per project, pushed to its hosts, and the CA's trust on each host. Laid out by D181 and D182: one turn, T01, of five stories, #0487 to #0491; revocation (#0010) moved to v1.13 | #0009, #0032 |
 | **v1.11** (done) | #0336 | **Hosts anywhere**: switching regions as a config change (Terry travels), hosts spread over zones, and a smaller image; laid out by D183 and D184 | #0280, #0315, #0317, #0492 (D176's fold); #0014 moved to v1.13 (D183) |
 | **v1.12** (done) | #0501 | **Fail fast** (D186 to D188): a lease command says at once when the laptop's AWS sign-in has expired, and leaves no lease, in place of one that stays pending. Its run record is [v1.12-t01.md](runs/v1.12-t01.md). And a board connection that never comes up ends itself (D189; [v1.12-t02.md](runs/v1.12-t02.md)) | Laid out as #0502 and #0504 (#0503), in two turns (D188, D189), both merged 2026-12-22 |
-| **v1.13** | #0499 | **Codex support** (D185): Codex's work as proof of life, its sign-in on a host, agentspace's rules where Codex reads them, its route to agentspace's keeper, its sandbox, and the sampler's count; and [using-agentspace.md](using-agentspace.md) for both agents | None folded; its findings are in its description |
-| **v1.14** | #0337 | **Windows hosts, finished**, when a project needs one: the idle check's first boot, the backstop's read of a Windows host, Windows Update, and sync's text; renamed from v1.12 by D185 | #0274, #0313, #0275, #0272; found in v1.11-T01: #0498 |
-| **v1.15** | #0338 | **Beyond one host a project** (D1, D25): a worktree per lease, board access for many leases, a hosted control plane, revoking a released lease's certificate, a container driver, more backends and a placement policy; MAY be split when pulled in | #0005, #0008, #0011, #0015, #0016, #0017, #0010 (D181), #0014 (D183); renamed from v1.13 by D185 |
+| **v1.13** | #0508 | **Fixes from real use** (D190): a real gh on every new Linux host, a board that comes back however often a host asks for it, an idle check that does not give up on a slow listing, and no processes left on the laptop by a hung connection | #0500, #0506, #0507, #0505 |
+| **v1.14** | #0499 | **Codex support** (D185): Codex's work as proof of life, its sign-in on a host, agentspace's rules where Codex reads them, its route to agentspace's keeper, its sandbox, and the sampler's count; and [using-agentspace.md](using-agentspace.md) for both agents | None folded; its findings are in its description |
+| **v1.15** | #0337 | **Windows hosts, finished**, when a project needs one: the idle check's first boot, the backstop's read of a Windows host, Windows Update, and sync's text; renamed from v1.12 by D185 | #0274, #0313, #0275, #0272; found in v1.11-T01: #0498 |
+| **v1.16** | #0338 | **Beyond one host a project** (D1, D25): a worktree per lease, board access for many leases, a hosted control plane, revoking a released lease's certificate, a container driver, more backends and a placement policy; MAY be split when pulled in | #0005, #0008, #0011, #0015, #0016, #0017, #0010 (D181), #0014 (D183); renamed from v1.13 by D185 |
 
 ## Someday, maybe
 
