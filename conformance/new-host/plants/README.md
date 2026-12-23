@@ -97,3 +97,38 @@ Linux alone, so they have no Windows verdict and `tag-results.ps1` does not read
 | ss17-restore-on-no-change | `box/system/install.sh` | A failed `sshd -T -C` check puts the kept set back on a run that changed no sshd file (`kept earlier`) |
 | ss18-tc-exit-silent | `box/system/install.sh` | An `sshd -T -C` that exits non-zero ends the step silently under `set -e`, with no message and no restore |
 | ss19-kept-old-left | `box/system/install.sh` | The old kept set, renamed aside to `sshd-previous.old`, is not removed |
+
+## The plants of E1.13-T01-S01 (#0511)
+
+These are the plants of #0511 (E1.13-T01-S01; D191 B1, B2: a new Linux host gets the real gh, and a tool
+that does not run fails the bootstrap): `bs04` to `bs20`, each one fault in `box/bootstrap.sh`. Their
+cases are in `box/tests/test_agentspace_bootstrap.py`, each tagged in a comment of its body as above.
+They run on Linux alone, so they have no Windows verdict and `tag-results.ps1` does not read them.
+
+- **How one is run:** extract the head with `git archive`, apply the patch with `git apply`, and run
+  `python3 -I -m unittest discover -v -s box/tests -p test_agentspace_bootstrap.py` in the extraction, as
+  the ubuntu user and never as root (the cases that run the script skip as root). **Every tagged case
+  MUST fail for the plant's own reason**, on an assertion, never by an error or a skip, and the unplanted
+  head MUST pass them all. A case that is not tagged with a plant MAY fail under it too.
+- **A plant MUST NOT be run against a host**: the cases run a copy of the script under stand-ins, with its
+  two paths moved into a throwaway tree.
+
+| Plant | File | The fault |
+|---|---|---|
+| bs04-any-gh | `box/bootstrap.sh` | The gh step runs only when no `gh` is on `PATH` again, so the token wrapper skips it |
+| bs05-no-source-check | `box/bootstrap.sh` | An executable real gh skips the step with no apt source |
+| bs06-no-gh-check | `box/bootstrap.sh` | The apt source file skips the step with no real gh |
+| bs07-gh-not-executable | `box/bootstrap.sh` | The real gh is tested with `-e`, so one that cannot run counts |
+| bs08-always-install | `box/bootstrap.sh` | The gh step runs on every run |
+| bs09-gh-through-wrapper | `box/bootstrap.sh` | gh's version is read from the `gh` on `PATH` |
+| bs10-blank-version | `box/bootstrap.sh` | A version is read inside `printf`'s argument, so a failure is lost |
+| bs11-head-pipe | `box/bootstrap.sh` | A version is cut by a pipe to `head`, which can fail a sound tool |
+| bs12-marker-early | `box/bootstrap.sh` | The marker is written before the versions are read |
+| bs13-warn-only | `box/bootstrap.sh` | A tool that does not run is named, and the script goes on |
+| bs14-clippy-by-cargo | `box/bootstrap.sh` | Clippy's line runs `cargo --version` |
+| bs15-message-stdout | `box/bootstrap.sh` | The failure's message goes to stdout |
+| bs16-version-uncut | `box/bootstrap.sh` | A version is printed whole |
+| bs17-wrong-real-path | `box/bootstrap.sh` | The real gh is looked for in `/usr/local/bin`, where the wrapper is |
+| bs18-stdin-read | `box/bootstrap.sh` | Each version line reads a line of stdin, on which the script itself arrives |
+| bs19-stderr-in-version | `box/bootstrap.sh` | A version is read with the tool's stderr, so a warning reads as the version |
+| bs20-stderr-hidden | `box/bootstrap.sh` | A tool's stderr is thrown away, so its own reason for failing is lost |

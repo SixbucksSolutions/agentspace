@@ -1,0 +1,13 @@
+diff --git a/box/bootstrap.sh b/box/bootstrap.sh
+index 6bbe4a6..08395e5 100644
+--- a/box/bootstrap.sh
++++ b/box/bootstrap.sh
+@@ -100,7 +100,7 @@ show_version() {   # <label> <command...>
+     printf 'bootstrap.sh: %s did not run: "%s" exited %d. The bootstrap stops here, and writes no marker.\n' "$label" "$*" "$rc" >&2
+     exit 1
+   }
+-  printf '%-7s %s\n' "$label" "${version%%$'\n'*}"
++  printf '%-7s %s\n' "$label" "$version"
+ }
+ show_version Node node --version
+ show_version Claude claude --version

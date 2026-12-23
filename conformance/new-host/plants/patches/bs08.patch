@@ -1,0 +1,13 @@
+diff --git a/box/bootstrap.sh b/box/bootstrap.sh
+index 6bbe4a6..1d4a287 100644
+--- a/box/bootstrap.sh
++++ b/box/bootstrap.sh
+@@ -20,7 +20,7 @@ echo "== GitHub CLI"
+ # in a copy to point into a throwaway tree; the shipped script has no test seam.
+ real_gh=/usr/bin/gh
+ gh_source=/etc/apt/sources.list.d/github-cli.list
+-if [ ! -x "$real_gh" ] || [ ! -f "$gh_source" ]; then
++if true; then
+   sudo install -d -m 0755 /etc/apt/keyrings
+   curl -fsSL https://cli.github.com/packages/githubcli-archive-keyring.gpg \
+     | sudo tee /etc/apt/keyrings/githubcli-archive-keyring.gpg >/dev/null

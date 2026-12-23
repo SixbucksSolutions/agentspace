@@ -1,0 +1,13 @@
+diff --git a/box/bootstrap.sh b/box/bootstrap.sh
+index 6bbe4a6..6bec5b5 100644
+--- a/box/bootstrap.sh
++++ b/box/bootstrap.sh
+@@ -112,7 +112,7 @@ show_version gcc gcc --version
+ show_version rustc rustc --version
+ show_version cargo cargo --version
+ show_version rustfmt rustfmt --version
+-show_version clippy cargo clippy --version
++show_version clippy cargo --version
+ echo "== Disk"
+ df -h /
+ # The bootstrap's last act (D132): the marker that it finished, which install.sh's swap step MUST
