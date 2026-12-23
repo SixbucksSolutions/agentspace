@@ -1856,8 +1856,8 @@ registry](state.md#the-host-registry)'s.
   (architect, 2026-11-23, for v0.09-T01, pin P12).
 - **It is laptop state, never a lease's output** (D45, D1). The operator's own messages MAY name a
   host's project, stack and instance ID, under [Messages](#messages)' rule.
-- **The project list, `%USERPROFILE%\.agentspace\projects.json`, is read by `provision` alone** of
-  the operator's commands, and written by none of them; from v1.13 `agentspace project create` writes it
+- **The project list, `%USERPROFILE%\.agentspace\projects.json`, is read by `provision`, and from v1.10
+  by `github-token`, alone** of the operator's commands, and written by none of them; from v1.13 `agentspace project create` writes it
   (D54, D191 P2; [state.md, The project list](state.md#the-project-list)). **`provision` reads it only for a
   project with no record** (P14, architect, 2026-11-20, for v0.07-T01), from v0.12 no record on
   the run's platform (D91), so a project list that is
