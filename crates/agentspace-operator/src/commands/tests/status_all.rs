@@ -862,3 +862,34 @@ fn an_expired_sign_in_at_any_call_of_any_region_ends_the_command_at_once() {
         assert_eq!(ran.lines, lines, "call {at}");
     }
 }
+
+#[test]
+fn an_expired_sign_in_ends_the_command_at_a_host_that_did_not_need_the_call() {
+    // The first host's own stack read failed, so it is in no later call; the second is going away
+    // with no volume, and the third is stopped. Each call's sign-in failure ends the command all the
+    // same, before anything more is printed of the first host.
+    let hosts = [without_id(host(1)), host(2), host(3), host(4)];
+    let answers = [
+        failed_call("boom"),
+        instances(vec![
+            element_without(2, "terminated", "BlockDeviceMappings"),
+            element(3, "stopped"),
+            element(4, "running"),
+        ]),
+        volumes(vec![volume_element(3), volume_element(4)]),
+    ];
+    let calls = [
+        describe_stack(DEFAULT_REGION, 1),
+        describe_instances(DEFAULT_REGION, &[2, 3, 4]),
+        describe_volumes(DEFAULT_REGION, &[3, 4]),
+        describe_agents(DEFAULT_REGION, &[4]),
+    ];
+    for at in 1..calls.len() {
+        let mut answers = answers[..at].to_vec();
+        answers.push(Err(AwsError::SignIn));
+        let ran = status_all(&hosts, answers);
+        assert_eq!(ran.calls, calls[..=at], "call {at}");
+        assert_eq!(ran.failure.as_deref(), Some(SIGN_IN_MESSAGE), "call {at}");
+        assert_eq!(ran.lines, opening(&hosts[0]), "call {at}");
+    }
+}
