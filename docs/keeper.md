@@ -2071,9 +2071,9 @@ not.
   A `windows/amd64` host's sshd drops a dead session on its own keepalive settings (D96 gives them
   the same values), and the spike (D100) is where a different bound would show.
 - **The default is unchanged by the `agentspace-forwards` service** (D191 F1 to F6), and still fits it:
-  the service ends a dead session at the first of its looks, 5 seconds apart, that finds 90 seconds of
-  silence, so within about 95 seconds of the session's last packet, and the grace counts from a look
-  of the keeper that comes after the holder ended.
+  the service ends a dead session once it has been silent for 90 seconds, and makes a look when that is
+  due ([What frees the ports](#what-frees-the-ports)), so within about 95 seconds of the session's last
+  packet. The grace counts from a look of the keeper that comes after the holder ended.
 - **It applies to every holder the keeper started or adopted, whether it died or the keeper stopped
   it** (the architect's ruling, 2026-11-17). The stop terminates the holder, which leaves its
   host's session holding the forwards, so the next holder there, for the next lease, waits the
@@ -2149,11 +2149,15 @@ with it free `127.0.0.1:8811` and `:53147`:
 - **From v1.13, on a Linux host, the root service `agentspace-forwards`** (D191 F1 to F6, #0512). It
   finds the sshd session that listens on the board's ports, and reads how long that session's connection
   has received nothing from its client, which no request on the host changes:
-  - **It looks every 5 seconds** (F2).
+  - **It looks every 5 seconds. Once the silence is 70 seconds or more, the next look comes sooner when
+    the end is due sooner** (F2).
   - **From 70 seconds of silence, each look opens and closes one connection to the held port** (F3). A
     live client answers it, and the silence ends. Without it, a live session that only streams output
     would read as silent.
-  - **At 90 seconds of silence it ends that one session** (F4), whoever asks for the board meanwhile.
+  - **At 90 seconds of silence it ends that one session** (F4), whoever asks for the board meanwhile,
+    **but only once a connection of its own to that session has gone unanswered for 15 seconds.** So a
+    live session is never ended for having only streamed output, and a session already dead when the
+    service starts is ended about 15 seconds after the service's first look.
   - **It never acts on a guess** (F5): what it cannot read, or a port held by anything but an sshd
     session with one connection, it leaves. sshd's keepalive is then all that frees the ports there.
 - **A Linux host gets the service at its next full provisioning run or `sync`** after v1.13's install,
