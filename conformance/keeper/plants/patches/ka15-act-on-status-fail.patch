@@ -1,0 +1,13 @@
+diff --git a/crates/agentspace-keeper/src/idle.rs b/crates/agentspace-keeper/src/idle.rs
+index eb867cb..97a8399 100644
+--- a/crates/agentspace-keeper/src/idle.rs
++++ b/crates/agentspace-keeper/src/idle.rs
+@@ -896,7 +896,7 @@ fn judged(run: &IdleRun) -> Result<Vec<ReportedHost>, String> {
+     let hosts = parse_status_all(&run.stderr);
+     match run.exit {
+         0 => Ok(hosts),
+-        1 if !hosts.is_empty() => Ok(hosts),
++        _ if !hosts.is_empty() => Ok(hosts),
+         code => Err(format!("status -All exited {code}.")),
+     }
+ }

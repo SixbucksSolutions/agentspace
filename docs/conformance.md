@@ -5840,7 +5840,7 @@ A keeper from before the story fails A18, A19, A21, A22, R1 and R1b.
 - **No case shows a start that fails, or a holder log that cannot be read or is shorter than at the
   start**, each of which adds nothing. [keeper.md, The holder's log](keeper.md#the-holders-log) leaves
   these, and the bound on what is read, to the keeper crate's own tests.
-- **The plants** are nine, `kf1` to `kf5` and `ka25` to `ka28`, and
+- **The new plants** are nine, `kf1` to `kf5` and `ka25` to `ka28`; `ka15`, redefined, has a patch as well, and
   [conformance/keeper/holder-refused-plants.md](../conformance/keeper/holder-refused-plants.md) has
   each one's patch, run and what it fails.
 
