@@ -439,19 +439,17 @@ class BootstrapVersions(BootstrapBase):
         self.assertEqual(len(lines), len(VERSION_LINES), "The count of version lines")
         self.assertEqual(self.sudo_calls(), [CLEAN, MARKER], "The sudo calls, in order")
 
-    def every_tool_prints(self, after_the_first_line):
-        """Makes each of the ten tools print its line and then the given file's lines."""
-        more = os.path.join(self.root, "more")
-        with open(more, "w", encoding="utf-8") as fh:
-            fh.write(after_the_first_line)
+    def every_tool_prints(self, more, times):
+        """Makes each of the ten tools print its line and then `more`, `times` times over."""
 
         def body(line):
-            # exec, so a reader that stops early kills the program the script started, as it
-            # would the real tool.
-            first = os.path.join(self.root, "first-%d" % len(os.listdir(self.root)))
-            with open(first, "w", encoding="utf-8") as fh:
-                fh.write(line + "\n")
-            return "exec cat %s %s\n" % (sh_quote(first), sh_quote(more))
+            # The stand-in shell writes by itself and ends on its last write's status, so a reader
+            # that stops early kills it, or fails its write, as it would gh or gcc. This host's
+            # cat ends with status 0 on a closed pipe, which would hide the fault.
+            return ("printf '%%s\\n' %s || exit 1\n"
+                    "i=0\n"
+                    "while [ \"$i\" -lt %d ]; do printf '%%s\\n' %s || exit 1; i=$((i + 1)); done\n"
+                    % (sh_quote(line), times, sh_quote(more)))
 
         for name, line in (("node", NODE), ("claude", CLAUDE), ("codex", CODEX), ("uv", UV),
                            ("gcc", GCC), ("rustc", RUSTC), ("rustfmt", RUSTFMT)):
@@ -472,12 +470,12 @@ class BootstrapVersions(BootstrapBase):
 
     def test_of_several_lines_of_a_version_the_first_alone_is_printed(self):
         # (plant bs16-version-uncut)
-        self.every_tool_prints("a second line\na third line\n")
+        self.every_tool_prints("a further line", 2)
         self.check_the_lines()
 
     def test_a_version_far_longer_than_a_pipe_holds_fails_no_tool(self):
         # (plants bs11-head-pipe, bs16-version-uncut)
-        self.every_tool_prints(("x" * 63 + "\n") * 16384)
+        self.every_tool_prints("x" * 63, 16384)
         self.check_the_lines()
 
     def test_the_script_fed_on_stdin_to_bash_runs_to_its_marker(self):
