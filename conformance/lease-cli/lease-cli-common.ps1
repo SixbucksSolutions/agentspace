@@ -7,7 +7,7 @@
 # The program under test is untrusted (docs/conformance.md, "The program under test is untrusted"), so
 # every write below calls Assert-ConformancePath first.
 
-$script:ExitCodeOf = @{ internal = 1; sign_in_expired = 1; usage = 2; invalid_value = 2; out_of_range = 2; not_found = 3; invalid_state = 4 }
+$script:ExitCodeOf = @{ internal = 1; sign_in_expired = 1; usage = 2; invalid_value = 2; out_of_range = 2; not_found = 3; unknown_project = 3; invalid_state = 4 }
 
 # Reports one check: PASS when it has no problems, FAIL with the problems joined otherwise, through the
 # suite's mask, since a problem can quote what a program printed (conformance\mask-common.ps1).
@@ -15,6 +15,39 @@ function Complete-ConformanceCheck {
   param([Parameter(Mandatory)][string]$Name, [AllowEmptyCollection()][System.Collections.Generic.List[string]]$Problems)
   if ($null -eq $Problems -or $Problems.Count -eq 0) { Write-ConformanceResult -Name $Name -Status PASS }
   else { Write-ConformanceResult -Name $Name -Status FAIL -Reason (ConvertTo-ConformanceMasked ($Problems -join '; ')) }
+}
+
+# The message of unknown_project for the project given, in its normalized form (lease-api.md, Messages;
+# v1.13-T01): the name stands in it twice.
+function Get-ConformanceUnknownProjectMessage {
+  param([Parameter(Mandatory)][string]$Project)
+  "Project '$Project' is not known to agentspace. No lease was made. Check the name, or create the project with 'agentspace project create $Project', then run this command again."
+}
+
+# The problems with a run that was meant to be refused as unknown_project for $Project, its normalized form
+# (lease-api.md, "The project check"): exit 3, nothing on stdout, and on stderr the one error document, byte for
+# byte, with code, message and field `project` and no other member, valid against the error schema.
+function Get-ConformanceUnknownProjectProblems {
+  param([Parameter(Mandatory)]$Run, [Parameter(Mandatory)][string]$Project)
+  $p = Get-ConformanceErrorProblems -Run $Run -Code 'unknown_project' -Field 'project'
+  $want = '{"code":"unknown_project","message":"' + (Get-ConformanceUnknownProjectMessage $Project) + '","field":"project"}' + "`n"
+  if ($Run.Stderr -cne $want) { $p.Add('Stderr is not the one unknown_project document, byte for byte') }
+  return , $p
+}
+
+# Writes projects.json listing each of $Name for $Platform alone, all in one write, and replaces any list the
+# home holds. A project is known to agentspace when the list names it, on any platform, or the host registry
+# holds a record of it on the lease's platform (lease-api.md, v1.13-T01). So a project listed for another
+# platform than its lease's is known and not approved: its create still reaches `unsatisfiable` with no host
+# (D54). It throws when the text does not validate against the list's schema.
+function Set-ConformanceListedElsewhere {
+  param([Parameter(Mandatory)]$ConformanceHome, [Parameter(Mandatory)][string[]]$Name, [string]$Platform = 'linux/amd64')
+  $entries = foreach ($n in $Name) { '{"name":"' + $n + '","approved":"2026-11-20","platforms":[{"platform":"' + $Platform + '","approved":"2026-11-20"}]}' }
+  $text = '{"version":0,"projects":[' + (@($entries) -join ',') + ']}'
+  if (-not (Test-ConformanceSchema -Json $text -Schema 'state/projects.state.schema.json')) { throw 'The check wrote a projects.json that does not validate against its schema.' }
+  $dir = Join-Path $ConformanceHome.UserProfile '.agentspace'
+  New-Item -ItemType Directory -Force -Path (Assert-ConformancePath -ConformanceHome $ConformanceHome -Path $dir) | Out-Null
+  [IO.File]::WriteAllText((Assert-ConformancePath -ConformanceHome $ConformanceHome -Path (Join-Path $dir 'projects.json')), $text + "`n", [Text.UTF8Encoding]::new($false))
 }
 
 # True when the text holds no whitespace outside its JSON strings (lease-api.md#output: compact).

@@ -192,12 +192,15 @@ try {
   $notFound = '3f2a9c1e-7b4d-4e6a-8c2f-0a1b2c3d4e5f'
   $boardId = '0a1b2c3d-0a1b-4c2d-8e3f-0a1b2c3d4e5f'
   # v3c-ready has a ready host at m's type; v3c-pend has a ready host whose size is not recorded, which answers pending;
-  # v3c-nocap has no host and is not on the project list, so it answers no_capacity (D54). v3c-res is the resident leases'
-  # own project, with a ready host at m's type, so that a list filtered to another project leaves them out. v3c-win has no
-  # host: xs on windows/amd64 is unsatisfiable with unsupported_size alone, as test-resident.ps1 shows for such a project.
+  # v3c-nocap has no host and is listed for linux/amd64 alone, so it answers no_capacity (D54). v3c-res is the resident
+  # leases' own project, with a ready host at m's type, so that a list filtered to another project leaves them out.
+  # v3c-win has no host: xs on windows/amd64 is unsatisfiable with unsupported_size alone, as test-resident.ps1 shows for
+  # such a project. v3c-win and v3c-ready are listed as v3c-nocap is, so that agentspace knows the project of every line
+  # for a platform it has no host on (v1.13).
   [void](Add-ConformanceReadyHost -ConformanceHome $lab -Project 'v3c-ready')
   [void](Add-ConformanceReadyHost -ConformanceHome $lab -Project 'v3c-pend' -NoInstanceType)
   [void](Add-ConformanceReadyHost -ConformanceHome $lab -Project 'v3c-res')
+  Set-ConformanceListedElsewhere -ConformanceHome $lab -Name 'v3c-nocap', 'v3c-ready', 'v3c-win'
   $okPlan = Write-V3Plan -File 'ok.json' -Text (New-V3PlanText 'v3c-plan' 2)
   $bigPlan = Write-V3Plan -File 'big.json' -Text (New-V3PlanText 'v3c-big' 32)
 
@@ -242,6 +245,25 @@ try {
   [void](Test-V3Line -Why 'a value outside its form' -Arguments @('lease', 'create', '--project', 'a_b') -Kind error -Code invalid_value -Field project -Plant $noLease)
   [void](Test-V3Line -Why 'a TTL out of range' -Arguments @('lease', 'create', '--project', 'v3c-ready', '--ttl', '48h') -Kind error -Code out_of_range -Field ttl -Plant $noLease)
   [void](Test-V3Line -Why 'a lease ID that names no lease' -Arguments @('lease', 'get', $notFound) -Kind error -Code not_found -LeaseId $notFound -Plant $noLease)
+
+  # v1.13 (lease-api.md, "Changes in v1.13, within v3"): a create for a project agentspace does not know is refused
+  # with unknown_project, a code contract v3 alone has, and makes no lease.
+  $name = "lease-api.md#changes-in-v113-within-v3: lease create --project v3c-unlisted is an unknown_project error that validates against v3's error schema and fails v2's, v1's and v0's, and records nothing (plant up2-old-answer)"
+  $p = [System.Collections.Generic.List[string]]::new()
+  try {
+    $stateBefore = Get-CcStateCanonical $lab
+    $run = Invoke-V3Cli -Arguments @('lease', 'create', '--project', 'v3c-unlisted')
+    foreach ($x in (Get-ConformanceUnknownProjectProblems -Run $run -Project 'v3c-unlisted')) { $p.Add($x) }
+    $text = [string]$run.Stderr
+    $pair = Get-V3Schemas 'error'
+    if (-not [string]::IsNullOrWhiteSpace($text)) {
+      foreach ($v in 'V2', 'V1', 'V0') {
+        if (Test-ConformanceSchema -Json $text.TrimEnd("`n") -Schema $pair[$v]) { $p.Add("The document validates against $($pair[$v]), which has no place for the code unknown_project") }
+      }
+    }
+    if ((Get-CcStateCanonical $lab) -cne $stateBefore) { $p.Add('The lease state file was changed') }
+  } catch { $p.Add("It threw: $($_.Exception.Message)") }
+  Complete-V3Check -Name $name -Problems $p
 
   # ===== v3's inputs: resident leases, which v2's schemas MUST refuse =====
   $ids = @{}

@@ -76,6 +76,21 @@ pub struct Reason {
     pub message: String,
 }
 
+/// Whether agentspace knows a project, for a lease on one platform (driver.md, check_project; D191
+/// U1; architect, 2026-12-23, for v1.13-T01, pin N1). There is no failure, and no detail.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum ProjectCheck {
+    /// The project has a host on the platform, or is on the project list, whatever platforms its
+    /// entry approves.
+    Known,
+    /// The project has no host on the platform and is not on the project list. **A driver MUST NOT
+    /// answer it unless it read everything that decides it**, since the CLI fails the command.
+    Unknown,
+    /// The check could not be made, or what decides it could not be read. The CLI goes on as for
+    /// `Known`, and says nothing of it: place decides.
+    Unsure,
+}
+
 /// What a place answers (driver.md, Place a lease, "The result").
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Placed {
@@ -91,6 +106,10 @@ pub enum Placed {
     /// The request cannot be met as asked; nothing was issued. 1 to 4 reasons, each code once, in
     /// lease-api.md's order.
     Unsatisfiable { reasons: Vec<Reason> },
+    /// The project has no host on the platform and is not on the project list (D191 U1; architect,
+    /// 2026-12-23, for v1.13-T01, pin N2). Nothing was issued or written, and the CLI records no
+    /// lease: it fails the `create` as [`ProjectCheck::Unknown`] does.
+    UnknownProject,
 }
 
 /// The lease a renew, a release check or a release is about (driver.md, Renew a lease, Release a
@@ -203,5 +222,21 @@ pub trait Driver {
     fn check_sign_in(&self, home: Option<&Path>, var: &dyn Fn(&str) -> Option<OsString>) -> SignIn {
         let _ = (home, var);
         SignIn::Unknown
+    }
+
+    /// Whether agentspace knows `project`, for a lease on `platform`, both normalized (driver.md,
+    /// check_project; D191 U1; E1.13-T01-S07, #0515). `create` alone asks it, before its sign-in
+    /// check, the lease state lock and the records.
+    ///
+    /// - `home` is the home folder made full, when the CLI has one.
+    /// - It MUST NOT write anything, take a lock or call its backend, so a project agentspace does
+    ///   not know fails at once and leaves nothing.
+    /// - It MUST answer [`ProjectCheck::Unsure`] when it cannot read what decides it.
+    ///
+    /// The default answers [`ProjectCheck::Unsure`], since a driver that makes no check cannot say
+    /// that a project is unknown.
+    fn check_project(&self, home: Option<&Path>, project: &str, platform: &str) -> ProjectCheck {
+        let _ = (home, project, platform);
+        ProjectCheck::Unsure
     }
 }

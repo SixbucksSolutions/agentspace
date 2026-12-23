@@ -1,0 +1,12 @@
+diff --git a/crates/agentspace-driver-ec2/src/host.rs b/crates/agentspace-driver-ec2/src/host.rs
+--- a/crates/agentspace-driver-ec2/src/host.rs
++++ b/crates/agentspace-driver-ec2/src/host.rs
+@@ -287,7 +287,7 @@
+         return ProjectCheck::Known;
+     }
+     match hosts::read_projects(home) {
+-        Ok(list) if hosts::is_listed(&list, project) => ProjectCheck::Known,
++        Ok(list) if hosts::is_approved(&list, project, platform) => ProjectCheck::Known,
+         Ok(_) => ProjectCheck::Unknown,
+         Err(_) => ProjectCheck::Unsure,
+     }

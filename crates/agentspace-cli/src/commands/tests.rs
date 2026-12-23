@@ -8,7 +8,7 @@ use std::path::{Path, PathBuf};
 use std::rc::Rc;
 
 use agentspace_driver_api::{
-    Context, Driver, Failure, LeaseRef, PlaceRequest, Placed, Reason, Renewal, SignIn,
+    Context, Driver, Failure, LeaseRef, PlaceRequest, Placed, ProjectCheck, Reason, Renewal, SignIn,
 };
 use agentspace_state::{Record, Ssh, StateFile, format_time, serialize};
 use serde_json::Value;
@@ -31,6 +31,9 @@ const ID_B: &str = "aaaaaaaa-bbbb-4ccc-8ddd-eeeeeeeeeeee";
 
 type Log = Rc<RefCell<Vec<String>>>;
 
+/// How a [`Fake`] answers the project check: from the home folder, the project and the platform.
+type ProjectAnswer = Box<dyn Fn(Option<&Path>, &str, &str) -> ProjectCheck>;
+
 /// A driver that records every call and answers as it is told.
 struct Fake {
     name: &'static str,
@@ -47,6 +50,9 @@ struct Fake {
     on_place: Box<dyn Fn()>,
     /// Answers `check_sign_in`, which is not logged unless this does it (#0502).
     on_sign_in: Box<dyn Fn() -> SignIn>,
+    /// Answers `check_project` for a project and a platform, which is not logged unless this does it
+    /// (#0515).
+    on_project: ProjectAnswer,
     rollback_fails: bool,
     check_fails: bool,
     check_panics: bool,
@@ -69,6 +75,7 @@ impl Fake {
             on_check: Box::new(|| {}),
             on_place: Box::new(|| {}),
             on_sign_in: Box::new(|| SignIn::Works),
+            on_project: Box::new(|_, _, _| ProjectCheck::Known),
             rollback_fails: false,
             check_fails: false,
             check_panics: false,
@@ -187,6 +194,9 @@ impl Driver for Fake {
         _var: &dyn Fn(&str) -> Option<OsString>,
     ) -> SignIn {
         (self.on_sign_in)()
+    }
+    fn check_project(&self, home: Option<&Path>, project: &str, platform: &str) -> ProjectCheck {
+        (self.on_project)(home, project, platform)
     }
     fn release(&self, _ctx: &Context, lease: &LeaseRef) -> Result<(), Failure> {
         self.log.borrow_mut().push(format!("release {}", lease.id));
@@ -1244,6 +1254,8 @@ fn the_operator_program_is_agentspace_provision_cmd_made_full() {
 mod touch;
 
 mod board;
+/// The project check (E1.13-T01-S07, #0515).
+mod known_project;
 /// The lease CLI's `--plan` (E0.10-T03-S01, #0219).
 mod plan;
 /// `project create` (E1.13-T01-S06, #0510).

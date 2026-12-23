@@ -67,8 +67,8 @@ of the change.
 - [Changes from v0](#changes-from-v0)
 - [Conventions](#conventions): [the program](#the-program), [output](#output),
   [times](#times), [input tolerance](#input-tolerance), [command lines](#command-lines),
-  [concurrency and atomicity](#concurrency-and-atomicity), [the sign-in check](#the-sign-in-check),
-  [the board read](#the-board-read)
+  [concurrency and atomicity](#concurrency-and-atomicity), [the project check](#the-project-check),
+  [the sign-in check](#the-sign-in-check), [the board read](#the-board-read)
 - [The lease](#the-lease): [fields](#fields), [states](#states),
   [a host's life follows its leases](#a-hosts-life-follows-its-leases),
   [the credential](#the-credential)
@@ -91,11 +91,17 @@ of the change.
 
 ## Changes in v1.13, within v3
 
-**agentspace's v1.13 release (#0508) adds `agentspace project create`, within contract v3**
-(E1.13-T01-S06, #0510; D191 P1 to P7). It adds a project to the projects that may have a host made,
-which until v1.13 only a person did, and has the project's GitHub token stored. No lease command, lease
-document, state, error code or exit code changes with it; the contract's version stays v3, and its
+**agentspace's v1.13 release (#0508) adds `agentspace project create`, and makes a `create` for a project
+agentspace does not know fail at once, both within contract v3.** The contract's version stays v3, and its
 schemas keep their `$id`s.
+- **`agentspace project create`** (E1.13-T01-S06, #0510; D191 P1 to P7) adds a project to the projects that
+  may have a host made, which until v1.13 only a person did, and has the project's GitHub token stored. No
+  lease command, lease document, state, error code or exit code changes with it.
+- **The error code `unknown_project`, with exit 3** (E1.13-T01-S07, #0515; D191 U1 to U4), is what a
+  `create` for a project agentspace does not know fails with. Until v1.13 such a `create` exited 0 with an
+  `unsatisfiable` lease, whose reason was `no_capacity`, so a mistyped name looked like a lease that was
+  made. The error's document carries `code`, `message` and `field`, which is always `project` (architect,
+  2026-12-23, for v1.13-T01, pin U1). No lease document, state or reason code changes with it.
 
 | Change | Where | Could fail a v3 schema |
 |---|---|---|
@@ -105,6 +111,16 @@ schemas keep their `$id`s.
 | At a console, and only there, `project create` has the project's token read from the console; every other command still reads no standard input and never prompts | [The program](#the-program), [`project create`](#agentspace-project-create) | No |
 | `project create` MAY write one line to stderr when it succeeds, which says that the token is missing and which command stores it | [Output](#output) | No: stderr is text, and a success MAY already write a warning line |
 | The help of `agentspace` gains a `project` row and a last line, and `agentspace project` and `project create` have their own help | [`agentspace`](#agentspace), [`agentspace project`](#agentspace-project) | No: help is text, not a document |
+| A `create` for a project that is not on the project list, and has no host on the lease's platform, fails with `unknown_project`, exit 3, before the sign-in is checked, and records nothing. It answered an `unsatisfiable` lease with `no_capacity`, exit 0, and that message is gone (D191 U1, U2) | [The project check](#the-project-check), [Exit codes and errors](#exit-codes-and-errors), [Fields](#fields) | Yes: v3's `code` was an enum of seven until v1.13, and the error schema gains `unknown_project` in place, by D191 U4's ruling |
+| Such a `create` is refused before its platform, profile, size and plan are judged: it no longer gets an `unsatisfiable` lease with an `unsupported_*` reason or `plan_too_large` (architect, 2026-12-23, for v1.13-T01, pin N3) | [The project check](#the-project-check) | Yes, as above |
+| The `unknown_project` message, worded exactly, names the command that creates a project | [Messages](#messages) | No: a message is text |
+| The help of `agentspace lease`: exit code 3's line | [`agentspace lease`](#agentspace-lease) | No: help is text, not a document |
+
+- **A project with a host on the lease's platform is served as before, listed or not, and a listed project
+  whose platform is not approved still gets its `unsatisfiable` lease**, with `no_capacity` and its message
+  unchanged (D191 U3).
+- **No other command changes.** `get`, `list`, `renew`, `touch` and `release` make no such check, so a
+  lease of a project that has left the list can still be seen, kept and given up.
 
 ## Changes in v1.12, within v3
 
@@ -744,6 +760,33 @@ P4). These are the order that steps 3 and 4 give them:
   - **The connections a failed `release` already ended stay ended.** They cannot be restored, and
     are a change of a failed command that is not undone (architect, 2026-11-21, for v0.08-T01).
 
+### The project check
+
+**From v1.13, a `create` for a project agentspace does not know fails at once, with `unknown_project`,
+exit 3, and leaves nothing** (#0515; D191 U1, U2).
+- **A project is known when the project list has an entry for it, whatever platforms the entry approves,
+  or when it has a host on the lease's platform**, in any state, listed or not (D191 U3). A host on
+  another platform alone does not make it known.
+- **When:** after the command line and its values are checked, the board read included, and after the
+  no-home failure of the state folder, and before [the sign-in check](#the-sign-in-check), the lease state
+  lock and the lease records ([Exit codes and errors](#exit-codes-and-errors) gives the order). So it holds
+  no other command back, and it needs no sign-in.
+- **It comes before anything else about the request is judged**, so an unknown project is refused alike
+  with a platform, profile or size that agentspace does not support and with a plan that no size holds
+  (architect, 2026-12-23, for v1.13-T01, pin N3).
+- **What it is:** the driver's check ([docs/driver.md](driver.md#check_project)), a read of files on the
+  caller's machine. It MUST NOT write anything, take a lock or call a backend.
+- **An unknown project is `unknown_project`, and nothing is written:** no lease, credential, alias, host
+  record or folder, and no work is started. `--wait` changes nothing of it. **The caller SHOULD check the
+  name first**, and create the project, with `agentspace project create <project>`, only when the name is
+  right.
+- **What cannot be read MUST NOT make a project unknown**: the command goes on, and is answered as it was
+  before v1.13. With an expired sign-in that is `sign_in_expired`. A supported request then fails with
+  `internal` when its lease is placed, and one that is answered without those files, for a value agentspace
+  does not support or a plan that no size holds, is an `unsatisfiable` lease with its reasons. The driver
+  decides again as it places the lease, and a project it finds unknown then is the same error, with nothing
+  recorded (pin N2).
+
 ### The sign-in check
 
 **From v1.12, every `create`, `renew` and `touch`, and every `--wait`, checks that the caller's AWS
@@ -753,7 +796,8 @@ without it: compute cannot be made, and a lease that is `ready` cannot be connec
   `get --wait`, though its lease is no longer `pending`. **`get` without `--wait`, `list`, `release` and
   every help MUST NOT check it.**
 - **When:** after the command line and its values are checked, the board read included, and after the
-  no-home failure of the state folder, and before the lease state lock is taken or the lease records are
+  no-home failure of the state folder, and from v1.13, for `create`, after
+  [the project check](#the-project-check), and before the lease state lock is taken or the lease records are
   read ([Exit codes and errors](#exit-codes-and-errors) gives the order). So a command that fails it holds
   no other command back and has read no lease: a `renew` of an ID that no lease has is `sign_in_expired`,
   not `not_found`, while the sign-in is expired. A command with no driver makes no check.
@@ -1097,7 +1141,7 @@ pins P6 and P7).
 | `unsupported_profile` | No backend can provide the profile asked for, on the platform asked for: from agentspace's v0.12 release, a profile that does not go with the platform is this reason (D93; [Profile](#profile)). |
 | `unsupported_size` | No backend can provide the size asked for, on the platform asked for: from agentspace's v1.0 release, `xs` on `windows/amd64` is this reason (D131; [Size](#size)). |
 | `plan_too_large` | The lease's turn of its plan, from `--plan` or `--epic`, has more agents at once than agentspace sizes: more than 32 agents, agentspace's limit for one turn, or more than `xl` holds at agentspace's footprint ([Plan](#plan); D131). It is always the lease's only reason, and the lease's `size` is `xl` (D75, D81, D84). |
-| `no_capacity` | The request is supported, but no capacity can be found for it: in v3, its project has no host on the lease's platform and cannot have one made (D54, D91), or its project's host on that platform is serving other leases at a smaller size (D66, D68). |
+| `no_capacity` | The request is supported, but no capacity can be found for it: in v3, its project is on the project list but has no host on the lease's platform and is not approved for one there (D91; from v1.13 a project that is not on the list is the error `unknown_project` instead, D191 U1), or its project's host on that platform is serving other leases at a smaller size (D66, D68). |
 
 **Every reason that applies MUST be listed, each code once,** in the order of the table, so a
 request with an unsupported platform and an unsupported size gets two reasons, **with one
@@ -1128,12 +1172,13 @@ alone were, and until agentspace's v0.09 release (#0049), size `m` alone was.
 `no_capacity` is in the contract for backends that can run out. Until agentspace's v0.07 release
 (#0047) it was never reported. agentspace's driver reports it for a supported request only, in
 these cases:
-- **From v0.07, for a project that has no host and is not on the list of projects that may have
-  one made** (D54; [docs/driver.md](driver.md#where-it-places-a-lease)).
+- **From v0.07 until v1.13, for a project that has no host and is not on the list of projects that may
+  have one made** (D54). **From v1.13 (#0515) that is no lease at all: `create` fails with
+  `unknown_project`** ([The project check](#the-project-check); D191 U1).
 - **From v0.12 (#0051), for a lease whose project has an entry on the project list that does not
   approve the lease's platform, and no host on that platform** (D91; architect, 2026-11-26, for
-  v0.12-T01, pin P3). **A project with no entry is always the case above, on every platform**, with
-  its message unchanged byte for byte, whatever platform was asked for. A host that already exists
+  v0.12-T01, pin P3). **A project with no entry is always the case above, on every platform**, and so,
+  from v1.13, always `unknown_project` when it has no host on the lease's platform. A host that already exists
   on the lease's platform serves the lease whatever the list says, as D54 has a project's existing
   host do. Which platforms an entry approves is
   [docs/driver.md](driver.md#where-it-places-a-lease)'s and [docs/state.md](state.md)'s.
@@ -1163,7 +1208,7 @@ supported request. No schema, code or field changes for it, so the contract does
 - **An `unsatisfiable` lease with `no_capacity` stays `unsatisfiable`**, as every `unsatisfiable`
   lease does ([States](#states)): nothing makes it `ready` later. **A later `create` is judged
   afresh**, and MAY be answered `pending` or `ready`, for example once agentspace's operator has
-  approved the project, or once the project's other leases are released, or when the size asked
+  approved the project for the platform, or once the project's other leases are released, or when the size asked
   for is one the host already meets.
 
 **Each reason's message quotes the normalized value**, and SHOULD read as below. **A client MUST
@@ -1209,11 +1254,10 @@ quote the same normalized platform.
   even one that names the busiest turn, where `<turn>` is the turn `--turn` named, as the plan
   writes it, and `<n>` and `<m>` are as above. **agentspace's lease CLI MUST emit it byte for
   byte**, as it does the first (architect, 2026-11-25, for v0.11-T01, pin P20).
-- `No capacity can be found for project '<project>': it has no host and is not on agentspace's project list.`
-  ([docs/driver.md](driver.md#where-it-places-a-lease), whose wording is the architect's, 2026-11-20, for v0.07-T01).
-  From v0.12 it stays the message of every lease of a project with no entry on the list and no
-  host on the lease's platform, whatever platform was asked for, byte for byte as before
-  (architect, 2026-11-26, for v0.12-T01, pin P3).
+- **From v0.07 until v1.13, a project with no entry on the list and no host on the lease's platform had a
+  message of its own here**, which said that it is not on the project list. From v1.13 no lease has it:
+  the error `unknown_project` and [its message](#messages) replace it (D191 U1). A lease recorded before
+  v1.13 keeps the message it was recorded with.
 - `No capacity can be found for project '<project>' on platform '<platform>': it has no host there and is not approved for that platform on agentspace's project list.`
   (D91; from v0.12, #0051), where `<project>` is the normalized project and `<platform>` the
   normalized platform. It is the message of a lease whose project has an entry on the list that
@@ -2412,9 +2456,13 @@ Exit codes:
   0  Success; stdout holds one JSON document
   1  Internal error, or your AWS sign-in has expired or is missing
   2  Usage error, or a value that is malformed or out of range
-  3  No lease has that ID
+  3  No lease has that ID, or the project is not known to agentspace
   4  The lease's state does not allow the subcommand
 ```
+
+**One part of this help changed in v1.13** (#0515; architect, 2026-12-23, for v1.13-T01, pin N5), within
+contract v3: exit code 3's line, which until v1.13 was `  3  No lease has that ID`. **The `lease` help
+MUST be printed exactly as above**, and no other help changed for this story.
 
 ### agentspace lease create
 
@@ -2625,7 +2673,7 @@ v1.2, `resident`.
   plan itself gives `plan`, and a request that names an epic gives `board` and `epic`; no request
   member carries a path or a credential.
 
-**Output:** the lease document. **Exit codes:** 0, 1 and 2.
+**Output:** the lease document. **Exit codes:** 0, 1 and 2, and from v1.13, 3.
 
 **Errors:**
 
@@ -2641,6 +2689,7 @@ v1.2, `resident`.
 | `usage` | None | An unknown option, or any positional argument. |
 | `invalid_value` | `project`, `platform`, `profile`, `plan`, `board`, `epic`, `turn`, `size` or `ttl` | The first bad value, in the order [Exit codes and errors](#exit-codes-and-errors) gives for `create`. For `plan`, a file that cannot be read, or that does not hold a plan as [Plan](#plan) defines it. For `board` and `epic`, a value outside its form, or a board or epic the board read refuses ([Board](#board), [Epic](#epic), [The board read](#the-board-read)). For `turn`, a value outside its form, or one that names no turn of the plan ([Turn](#turn)). |
 | `out_of_range` | `ttl` | A TTL below 1 minute or above 24 hours. |
+| `unknown_project` | `project` | From v1.13: the project is not known to agentspace: it is not on the project list and has no host on the lease's platform ([The project check](#the-project-check)). No lease was made. |
 | `sign_in_expired` | None | From v1.12: the caller's AWS sign-in has expired or is missing ([The sign-in check](#the-sign-in-check)). No lease was made, or with `--wait`, the lease this command made was released, or could not be, as the message says. |
 | `internal` | None | The board could not be read: the receipt or the credential could not be read, or the board did not answer, refused agentspace's credential, or gave an answer that could not be read ([The board read](#the-board-read)). No lease was recorded, and the lease records were not read. |
 | `internal` | None | The credential could not be issued, agentspace's CA is not set up, the alias could not be set up, the lease's host could not be looked up or its making could not be started (from v0.07, [docs/driver.md](driver.md#where-it-places-a-lease)), or the lease records could not be read, written or locked. No lease was recorded. What a failed `create` removes, what it MAY keep in the OpenSSH configuration, and what its message MUST name when a removal fails are in [Concurrency and atomicity](#concurrency-and-atomicity). |
@@ -3455,6 +3504,7 @@ Options:
 | 2 | `invalid_value` | A value outside its [accepted forms](#values), a plan that is not well formed among them ([Plan](#plan)), a board or epic that the board read refuses ([The board read](#the-board-read)), or a turn the plan does not have ([Turn](#turn)), or from v1.13 a `project create` whose platform or repository is not the one its project already has. |
 | 2 | `out_of_range` | A well-formed value outside its allowed range; in v3, only the TTL. |
 | 3 | `not_found` | No kept lease has the ID given. |
+| 3 | `unknown_project` | From v1.13: the project a `create` names is not known to agentspace, and no lease was made ([The project check](#the-project-check)). |
 | 4 | `invalid_state` | The lease's state does not allow the subcommand; in v3, `renew` and, from v1.05, `touch`. |
 
 **An exit code not in the table MUST NOT be used.** Each non-zero exit code MUST come with one of
@@ -3481,16 +3531,20 @@ the error codes beside it, and every failure that fits none of the others is `in
       turn of the plan.
 
    **All of it comes before step 3**, so a bad epic, a board that does not answer and a turn the
-   plan lacks make no sign-in check and never touch the lease records, and `create` reads the board, as it reads a plan
+   plan lacks make no project check and no sign-in check and never touch the lease records, and `create` reads the board, as it reads a plan
    file, before it waits for any other command
    ([Concurrency and atomicity](#concurrency-and-atomicity)). **A command line with none of
    `--board`, `--epic` and `--turn` is checked in v1's order**, project, platform, profile, plan,
    size and TTL, since items 3, 5 and 6 then check nothing (D87).
-3. **From v1.12, `sign_in_expired`**, for a command that makes [the sign-in check](#the-sign-in-check),
+3. **From v1.13, `unknown_project`**, for a `create` whose project agentspace does not know
+   ([The project check](#the-project-check); D191 U2). It comes before everything below but one case, the
+   same as step 4's: a state folder that cannot be found is reported first (architect, 2026-12-23, for
+   v1.13-T01, pin N4).
+4. **From v1.12, `sign_in_expired`**, for a command that makes [the sign-in check](#the-sign-in-check),
    when its sign-in has expired or is missing. It comes before everything below but one case: a
-   state folder that cannot be found, for want of a home or of a working folder, is step 4's `internal`
+   state folder that cannot be found, for want of a home or of a working folder, is step 5's `internal`
    and is reported first (architect, 2026-12-22, for v1.12-T01, pin P4).
-4. **`internal`, when the lease records cannot be read or are busy**, and the no-home `internal`
+5. **`internal`, when the lease records cannot be read or are busy**, and the no-home `internal`
    ([Messages](#messages)), which belongs here when the state folder is the default one under the
    home (architect, 2026-11-19, gap FB-22). **A command fails with no home only when it needs a
    path under the home folder, and at the first point it needs one:** with `AGENTSPACE_STATE_DIR`
@@ -3498,9 +3552,9 @@ the error codes beside it, and every failure that fits none of the others is `in
    their records first, so a `not_found` or `invalid_state` comes before the no-home failure, and
    a `release` of a `pending` or `unsatisfiable` lease, which needs no file, succeeds
    ([docs/state.md](state.md#the-home-folder)).
-5. **`not_found`**, from looking the lease up.
-6. **`invalid_state`**, from the lease's state.
-7. **Any other `internal`.**
+6. **`not_found`**, from looking the lease up.
+7. **`invalid_state`**, from the lease's state.
+8. **Any other `internal`.**
 
 **`project create` looks for its errors in the order of its own table**
 ([`project create`](#agentspace-project-create)).
@@ -3517,7 +3571,7 @@ So `renew <id of an expired lease> --ttl 48h` is `out_of_range` (exit 2),
 |---|---|---|---|
 | `code` | String | Always | One of the error codes above. |
 | `message` | String | Always | One or more sentences for a person: what was wrong, and what to do. Never empty. |
-| `field` | String | `invalid_value` and `out_of_range`; `usage` in the twenty cases below | The flag or request member at fault, without dashes: `id`, `project`, `platform`, `profile`, `plan`, `board`, `epic`, `turn`, `size`, `ttl`, `state`, `resident`, `wait` or `repository`. `plan` is new in v1 ([Changes from v0](#changes-from-v0)), `board`, `epic` and `turn` are new in v2 ([Changes from v1](#changes-from-v1)), `resident` is new in v3 ([Changes from v2](#changes-from-v2)), and `wait` is new in v1.05 within v3 ([Changes in v1.05, within v3](#changes-in-v105-within-v3)), and `repository` in v1.13 ([Changes in v1.13, within v3](#changes-in-v113-within-v3)); `project` is also `project create`'s name; `resident` and `wait` are named by `usage` alone. `out_of_range` names `ttl` alone. |
+| `field` | String | `invalid_value`, `out_of_range` and `unknown_project`; `usage` in the twenty cases below | The flag or request member at fault, without dashes: `id`, `project`, `platform`, `profile`, `plan`, `board`, `epic`, `turn`, `size`, `ttl`, `state`, `resident`, `wait` or `repository`. `plan` is new in v1 ([Changes from v0](#changes-from-v0)), `board`, `epic` and `turn` are new in v2 ([Changes from v1](#changes-from-v1)), `resident` is new in v3 ([Changes from v2](#changes-from-v2)), and `wait` is new in v1.05 within v3 ([Changes in v1.05, within v3](#changes-in-v105-within-v3)), and `repository` in v1.13 ([Changes in v1.13, within v3](#changes-in-v113-within-v3)); `project` is also `project create`'s name; `resident` and `wait` are named by `usage` alone. `out_of_range` names `ttl` alone, and `unknown_project`, from v1.13, `project` alone. |
 | `lease_id` | String, lowercase UUIDv4 | `not_found` and `invalid_state` | The normalized ID asked for. |
 | `state` | String, [state](#states) | `invalid_state` | The state the lease is in. |
 
@@ -3588,6 +3642,9 @@ issued. Nothing was recorded; try again.` is the shape meant.
 
 **A `sign_in_expired` message MUST be worded exactly as below** (D188 L4; for a release that fails,
 architect, 2026-12-22, for v1.12-T01, pin P6).
+
+**An `unknown_project` message MUST be worded exactly as below** (architect, 2026-12-23, for v1.13-T01,
+pin U1), with `<project>` the normalized project, both times.
 
 **Messages are for people.** A caller MUST NOT parse a message; the code, `field`, `lease_id` and
 `state` are what a program reads. An implementation SHOULD word its messages as below, and MAY word
@@ -3667,6 +3724,7 @@ them differently where this page does not say MUST.
 | `not_found` | Any subcommand | `No lease has ID '<id>'.` The prototype's `renew` and `release` say `No lease has the ID '<id>'.` |
 | `invalid_state` | `renew` | `Lease '<id>' is <state>, and only a ready lease can be renewed. <advice>`, where `<advice>` is `Create a new lease.` for `expired`, `Wait for it to be ready.` for `pending`, and `The <state> state is final.` for `released` and `unsatisfiable` |
 | `invalid_state` | `touch`, from v1.05 | `Lease '<id>' is <state>, and only a ready or pending lease can be touched. <advice>`, where `<advice>` is `Create a new lease.` for `expired`, and `The <state> state is final.` for `released` and `unsatisfiable` |
+| `unknown_project` | `create`, from v1.13 | `Project '<project>' is not known to agentspace. No lease was made. Check the name, or create the project with 'agentspace project create <project>', then run this command again.` |
 | `sign_in_expired` | `create`, and `create --wait` before its lease is made | `agentspace lease create failed: your AWS sign-in has expired or is missing, and nothing in agentspace works without it. No lease was made. Run 'aws login --remote', open its link in a fresh Incognito window, then run this command again.` |
 | `sign_in_expired` | `create --wait`, once its lease is made and is released | `agentspace lease create failed: your AWS sign-in has expired or is missing, and nothing in agentspace works without it. Lease <id> was released. Run 'aws login --remote', open its link in a fresh Incognito window, then run this command again.` |
 | `sign_in_expired` | `create --wait`, once its lease is made and its release fails | `agentspace lease create failed: your AWS sign-in has expired or is missing, and nothing in agentspace works without it. Lease <id> could not be released; release it with 'agentspace lease release <id>'. Run 'aws login --remote', open its link in a fresh Incognito window, then run this command again.` |
@@ -4051,6 +4109,10 @@ v2 is listed in [Changes in v0.12, within v2](#changes-in-v012-within-v2) and
   v3](#changes-in-v112-within-v3)): `sign_in_expired` could fail v3's error schema as it stood before
   v1.12, and it is added in place, as `wait` was. A caller that reads the exit code alone sees 1, as for
   `internal`.
+- **v1.13's new error code stays within v3 by ruling too** (D191 U4; [Changes in v1.13, within
+  v3](#changes-in-v113-within-v3)): `unknown_project` could fail v3's error schema as it stood before
+  v1.13, and it refuses a request that was answered with an `unsatisfiable` lease until then. A caller
+  that reads the exit code alone sees 3, where it saw 0 for a lease it could not use.
 - **v1.08's changes stay within v3 as well, and need no ruling to**: no document, field, error or
   exit code changes, and the one new output is a warning line on stderr, which a success MAY already
   write ([Changes in v1.08, within v3](#changes-in-v108-within-v3)).

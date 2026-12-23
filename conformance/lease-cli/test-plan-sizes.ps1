@@ -264,10 +264,11 @@ foreach ($edge in @(
 
 # ---- The sizes, and the cases that need no host --------------------------------------------------------------
 # A platform no backend has makes the lease unsatisfiable with unsupported_platform alone, and it keeps the size
-# the plan picked and its sized_for (lease-api.md, "agentspace lease create"). No host, no project list and no CA
-# is read for it, so each case is one create.
+# the plan picked and its sized_for (lease-api.md, "agentspace lease create"). No host and no CA is read for it, so
+# each case is one create. The project list is read to know the project alone (v1.13): it lists it for linux/amd64.
 Use-PlLab -Name 'lease-api.md#plan: With a platform no backend has, the size a plan picks' -Body {
   param($lab)
+  Set-ConformanceListedElsewhere -ConformanceHome $lab -Name $script:PlProject
   $standIn = New-PvStandIn -Lab $lab -Name 'tripwire'
   $results = [ordered]@{}
   $one = {

@@ -186,10 +186,12 @@ try {
   $script:VcStandIn = New-PvStandIn -Lab $lab -Name 'v1-compatible'
   $notFound = '3f2a9c1e-7b4d-4e6a-8c2f-0a1b2c3d4e5f'
   # vc-ready has a ready host at m's type, so a default create is ready; vc-pend has a ready host whose size is not
-  # recorded, which answers pending (lease-api.md, "A host's life follows its leases"); vc-nocap has no host and is not
-  # on the project list, so it answers no_capacity (D54).
+  # recorded, which answers pending (lease-api.md, "A host's life follows its leases"); vc-nocap has no host and is
+  # listed for linux/amd64 alone, so it answers no_capacity (D54). vc-ready is listed the same way, so that its lines
+  # for a platform it has no host on are for a project agentspace knows (v1.13).
   [void](Add-ConformanceReadyHost -ConformanceHome $lab -Project 'vc-ready')
   [void](Add-ConformanceReadyHost -ConformanceHome $lab -Project 'vc-pend' -NoInstanceType)
+  Set-ConformanceListedElsewhere -ConformanceHome $lab -Name 'vc-nocap', 'vc-ready'
 
   # --- A ready lease, and everything a command does with it ---
   $id1 = ''
@@ -256,8 +258,9 @@ try {
     $d = Test-VcLine -Why $u.Why -Arguments (@('lease', 'create', '--project', 'vc-ready') + $u.A) -Kind lease -State unsatisfiable -Reasons $u.R
     if (-not $idu) { $idu = Get-VcId $d }
   }
-  # no_capacity: a project with no host that is not on the list (D54), and a project whose host serves a smaller lease (D66).
-  $d = Test-VcLine -Why 'no capacity: the project has no host and is not on the project list' -Arguments @('lease', 'create', '--project', 'vc-nocap') -Kind lease -State unsatisfiable -Reasons @('no_capacity')
+  # no_capacity: a project with no host that is not approved for the platform (D54), and a project whose host serves a
+  # smaller lease (D66).
+  $d = Test-VcLine -Why 'no capacity: the project has no host and is listed for another platform alone' -Arguments @('lease', 'create', '--project', 'vc-nocap') -Kind lease -State unsatisfiable -Reasons @('no_capacity')
   $idn = Get-VcId $d
   $d = Test-VcLine -Why 'no capacity: with an unsupported platform it is the platform alone' -Arguments @('lease', 'create', '--project', 'vc-nocap', '--platform', 'windows/arm64') -Kind lease -State unsatisfiable -Reasons @('unsupported_platform')
   if ($lab.CaReady) {
@@ -273,6 +276,25 @@ try {
   }
   if ($idu) { [void](Test-VcLine -Why 'an unsatisfiable lease cannot be renewed' -Arguments @('lease', 'renew', $idu) -Kind error -Code invalid_state -LeaseId $idu -ErrState unsatisfiable) }
   [void](Test-VcLine -Why 'every unsatisfiable lease, in a list' -Arguments @('lease', 'list', '--state', 'unsatisfiable') -Kind list)
+
+  # v1.13 (lease-api.md, "Changes in v1.13, within v3"): a create for a project agentspace does not know is refused
+  # with unknown_project, a code contract v3 alone has, and makes no lease.
+  $name = "lease-api.md#changes-in-v113-within-v3: lease create --project vc-unlisted is an unknown_project error that validates against v3's error schema and fails v1's and v0's, and records nothing (plant up2-old-answer)"
+  $p = [System.Collections.Generic.List[string]]::new()
+  try {
+    $stateBefore = Get-CcStateCanonical $lab
+    $run = Invoke-VcCli -Arguments @('lease', 'create', '--project', 'vc-unlisted')
+    foreach ($x in (Get-ConformanceUnknownProjectProblems -Run $run -Project 'vc-unlisted')) { $p.Add($x) }
+    $text = [string]$run.Stderr
+    $pair = Get-VcSchemas 'error'
+    if (-not [string]::IsNullOrWhiteSpace($text)) {
+      foreach ($v in 'V1', 'V0') {
+        if (Test-ConformanceSchema -Json $text.TrimEnd("`n") -Schema $pair[$v]) { $p.Add("The document validates against $($pair[$v]), which has no place for the code unknown_project") }
+      }
+    }
+    if ((Get-CcStateCanonical $lab) -cne $stateBefore) { $p.Add('The lease state file was changed') }
+  } catch { $p.Add("It threw: $($_.Exception.Message)") }
+  Complete-VcCheck -Name $name -Problems $p
 
   # --- Lists ---
   [void](Test-VcLine -Why 'every lease' -Arguments @('lease', 'list') -Kind list)

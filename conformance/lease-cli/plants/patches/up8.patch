@@ -1,0 +1,12 @@
+diff --git a/crates/agentspace-cli/src/commands/known_project.rs b/crates/agentspace-cli/src/commands/known_project.rs
+--- a/crates/agentspace-cli/src/commands/known_project.rs
++++ b/crates/agentspace-cli/src/commands/known_project.rs
+@@ -50,7 +50,7 @@
+              create the project with 'agentspace project create {project}', then run this command \
+              again."
+         ),
+-        field: Some("project".to_owned()),
++        field: None,
+         lease_id: None,
+         state: None,
+     }

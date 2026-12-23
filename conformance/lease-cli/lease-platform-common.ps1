@@ -37,8 +37,8 @@ function Get-LpPlatformMessage { param([Parameter(Mandatory)][string]$Platform) 
 function Get-LpProfileMessage { param([Parameter(Mandatory)][string]$ProfileName, [Parameter(Mandatory)][string]$Platform) "Profile '$ProfileName' is not supported on platform '$Platform'; agentspace supports agent-linux on linux/arm64 and linux/amd64, and agent-windows on windows/amd64, each with no version only." }
 # One form for every size that cannot be met, `xs` on windows/amd64 among them (docs/lease-api.md, "Fields"; D131).
 function Get-LpSizeMessage { param([Parameter(Mandatory)][string]$Size) "Size '$Size' is not supported; v0 supports sizes s, m, l and xl, and xs on linux/arm64 and linux/amd64." }
-# v0.07's message, for a project that no entry of the project list names, on any platform.
-function Get-LpNoEntryMessage { param([Parameter(Mandatory)][string]$Project) "No capacity can be found for project '$Project': it has no host and is not on agentspace's project list." }
+# A project that no entry of the project list names, with no host on the lease's platform, has no message here: from
+# v1.13 it is the error unknown_project (Get-ConformanceUnknownProjectProblems, lease-cli-common.ps1).
 # v0.12's, for a project that has an entry that does not approve the lease's platform, and no host there.
 function Get-LpNotApprovedMessage { param([Parameter(Mandatory)][string]$Project, [Parameter(Mandatory)][string]$Platform) "No capacity can be found for project '$Project' on platform '$Platform': it has no host there and is not approved for that platform on agentspace's project list." }
 # D66's, for a host serving other leases at a smaller size.

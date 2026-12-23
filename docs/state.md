@@ -694,12 +694,14 @@ point (2026-11-18):
   `driver`, and no file. **`create` checks the CA before it answers `pending`**, by the five checks
   of [Its checks](#its-checks), as before it issues, and a CA that fails them fails `create` as for
   a `ready` lease, writing no record (architect, 2026-11-20, for v0.07-T01). It is answered for a project whose host is not `ready`, and an
-  `unsatisfiable` lease with the one reason `no_capacity` for a project that has no host and is not
-  on [the project list](#the-project-list) (D54); which answer `create` gives is
+  `unsatisfiable` lease with the one reason `no_capacity` for a project that is on [the project
+  list](#the-project-list) but has no host on the lease's platform and is not approved for it (D54,
+  D91); which answer `create` gives is
   [driver.md](driver.md#where-it-places-a-lease)'s. **From v0.12 "its host" is the host of the
-  lease's project on the lease's platform** (D91; architect, 2026-11-26, for v0.12-T01, pin P23),
-  and `no_capacity` also answers a lease whose project has no host on that platform and is not
-  approved for it ([The project list](#the-project-list)).
+  lease's project on the lease's platform** (D91; architect, 2026-11-26, for v0.12-T01, pin P23).
+  **From v1.13 a `create` for a project that has no host there and is not on the list writes
+  nothing**: it fails with `unknown_project`, and no lease is recorded, where until then it was a
+  `no_capacity` lease too ([lease-api.md, The project check](lease-api.md#the-project-check); D191 U1).
 - **A provisioning run, through the EC2 driver's `place_pending`, changes a `pending` record to
   `ready`** (D48; architect, 2026-11-20, for v0.07-T01). **It takes [the lease state
   lock](#the-lease-state-lock) once for each lease it places, and re-reads the file each time**
@@ -1280,7 +1282,7 @@ still not valid when any of these holds, though the schema cannot refuse it:
 - **Checked against the schema, and against the three rules above, on every read and before every
   write.** A change that would not be valid is not written.
 
-**A missing file reads as a registry with no records**, `{"version":0,"hosts":[]}` (D128, which ends D45's seed). Reading never creates the file. A writer that finds no file starts from that empty document, makes its change, and writes the whole document. So a laptop with no `hosts.json` reads no hosts: a lease of a listed project answers `pending` and makes its host, a lease of any other project answers `no_capacity`, every operator command given `-Host` answers that the project has no host, `-All` acts on none, the guard stops nothing and makes no AWS call, and the keeper holds no board.
+**A missing file reads as a registry with no records**, `{"version":0,"hosts":[]}` (D128, which ends D45's seed). Reading never creates the file. A writer that finds no file starts from that empty document, makes its change, and writes the whole document. So a laptop with no `hosts.json` reads no hosts: a lease of a project the list approves for its platform answers `pending` and makes its host, a lease of a listed project on any other platform answers `no_capacity`, a `create` for a project that is not listed fails with `unknown_project` (from v1.13; `no_capacity` until then, D191 U1), every operator command given `-Host` answers that the project has no host, `-All` acts on none, the guard stops nothing and makes no AWS call, and the keeper holds no board.
 
 **Only a missing file reads as no records. A file that is not valid is an error, never a missing
 file** (architect, 2026-11-20, for v0.07-T01). It holds state that a rebuild would lose, such as a
@@ -2063,17 +2065,21 @@ reads it while it holds [the host registry lock](#the-host-registry-lock), so it
 record it adds agree. **From v1.10 `github-token` reads it too**, without that lock, for the
 project's `repository`, before it reads a token from stdin; it writes no record
 ([operator.md, github-token](operator.md#github-token); D181 G4). **From v1.13 `agentspace project
-create` reads it**, under the lock, as above. A reader SHOULD open it sharing read, write and delete.
+create` reads it**, under the lock, as above, **and so does the project check that `create` of a lease
+makes first, without the lock**: it only decides whether the project is known, and the driver reads the
+file again under the lock when it places the lease ([driver.md, check_project](driver.md#check_project);
+D191 U1). A reader SHOULD open it sharing read, write and delete.
 
-**A lease on a platform its project is not approved for, with no host on that platform, is
-`unsatisfiable` with `no_capacity`** (D91, as D54 answers a project with no entry; architect,
-2026-11-26, for v0.12-T01, pin P3): its project has no entry, or has one whose approved platforms
-omit the lease's. **A project with no entry gets v0.11's message, whatever platform the lease
-names, and only a project that has an entry that does not approve the lease's platform gets the
-message that names the platform** (pin P3). Both messages are
-[lease-api.md, Fields](lease-api.md#fields)'s, which lease gets which is
-[driver.md](driver.md#where-it-places-a-lease)'s, and this page restates neither. **A host that already exists on the platform serves the lease
-whatever the list says**, as D54 does for a project with a host.
+**A lease on a platform its project's entry does not approve, with no host on that platform, is
+`unsatisfiable` with `no_capacity`**, and its message names the platform (D91; architect,
+2026-11-26, for v0.12-T01, pin P3). **From v1.13 a `create` for a project with no entry, and no host on
+the lease's platform, fails with the error `unknown_project`, whatever platform it names, and records no
+lease** (D191 U1); until then it was `unsatisfiable` with `no_capacity` too, with a message of its own.
+The first message is [lease-api.md, Fields](lease-api.md#fields)'s, the error's is
+[lease-api.md, Messages](lease-api.md#messages)'s, which answer a `create` gets is
+[driver.md](driver.md#where-it-places-a-lease)'s, and this page restates none of them. **A host that
+already exists on the platform serves the lease whatever the list says**, as D54 does for a project
+with a host.
 
 **Its form, and programs built before v0.12** (D91): **the file's `version` stays `0`**, and
 `platforms` is optional, with `null` never accepted for it or in it. A program built before v0.12
@@ -4699,6 +4705,10 @@ lead's pin P10):
   `status -All` from v0.08, architect, 2026-11-21, for v0.08-T01, pin P18). Each reads
   `hosts.json` without it, seeing the file as it was before or after a change
   ([Replacing a file](#replacing-a-file)).
+- **From v1.13 the project check MUST NOT take it** ([driver.md, check_project](driver.md#check_project);
+  architect, 2026-12-23, for v1.13-T01, pin N1): the first thing a `create` of a lease asks reads
+  `hosts.json`, and the project list, without it, and the same `create` reads them again under it when it
+  places the lease.
 - **`list`, `renew` and `release` never take it.**
 - **Every state folder shares it**: it is not moved by `AGENTSPACE_STATE_DIR`.
 
@@ -4826,7 +4836,7 @@ never waits for the other's lock.
 | A guard run, and `create`, `renew`, `release` or a provisioning run's `place_pending` | The guard reads the lease state file without its lock, so it sees it as it was before a change or as it is after, never part of either ([Replacing a file](#replacing-a-file)), and never makes a change wait. A lease created or released an instant after the guard read the file is seen by the next run, about 5 minutes later, while a keeper runs ([keeper.md, When the keeper starts it](keeper.md#when-the-keeper-starts-it)) |
 | A guard run, and a provisioning run on a host | The guard tries the host's [provisioning run's lock](#the-provisioning-runs-lock) and releases it at once, and what it does when the lock is held is operator.md's ([operator.md, guard](operator.md#guard)). It never waits for the run, and the run never waits for the guard |
 | A guard run, and the keeper | The keeper tries the guard's lock and releases it at once. A guard a person starts during that try finds it held and exits 0, and the next run does the work (the keeper's try is a hint, [The guard's lock](#the-guards-lock)). Neither waits for the other |
-| Two `agentspace project create`s, or one and a `create` of a lease (v1.13) | Each takes [the host registry lock](#the-host-registry-lock) before it reads the project list, so the second sees the first's entry: two of one project add it once, and two of two projects add both. A person's change by hand takes no lock, so it MUST NOT be made while a `project create` runs |
+| Two `agentspace project create`s, or one and a `create` of a lease (v1.13) | Each takes [the host registry lock](#the-host-registry-lock) before it reads the project list to act on it, so the second sees the first's entry: two of one project add it once, and two of two projects add both. A lease's `create` first checks, without the lock, that the project is known, and reads the list as it was before or after the change: beside a `project create` of its own project it MAY fail with `unknown_project`, and works when it is run again. A person's change by hand takes no lock, so it MUST NOT be made while a `project create` runs |
 | `agentspace-operator retire`, and a `create` or `get` of a lease of the same host (v0.12-T06) | They wait for each other at the lease state lock, which `retire` holds while it reads the leases and removes the record's `instance_type` (D104; architect, 2026-11-28, for v0.12-T06, pin P16). **A `create` wholly before** has its lease in the file `retire` reads, which is live, so `retire` is refused and changes nothing. **A `create` wholly after** finds the record with no type and answers `pending` ([driver.md, On a `ready` host](driver.md#on-a-ready-host), row 2), never `ready` on a host whose stack is being deleted; its run, which the driver tries to start, finds `provision.lock` held and is not started. Once `retire` has removed the record and released the lock, that lease's next `create` or `get` finds no record and, for a project the project list approves on the platform, adds one and starts the run that makes a new host |
 | `retire`, and a provisioning run, a person's `deploy` or a second `retire` of the same host (v0.12-T06) | Whichever takes the host's [`provision.lock`](#the-provisioning-runs-lock) first runs, and the second is refused at once, with no wait and before any call to AWS (D104). The guard leaves the host while `retire` holds it, as for a run ([operator.md, guard](operator.md#guard)) |
 | `release` of a project's last live lease, and a `create` of the same project on the same platform (v1.05) | The `create` waits for the lease state lock, which `release` holds while it releases and reads the leases. **A `create` wholly before** has its lease in the file the release reads, so the release is not the last and asks no stop. **A `create` wholly after** finds the lease state file with no live lease, and the stop the release started reads the file under the lease state lock too: a `create` before its read wins, and the stop stops nothing. A `create` after the read, while the stop holds the host's `provision.lock`, is answered `pending` on the host being stopped and never `ready`, and its run is not started while the lock is held; a later `get` or `create` that finds the lock free starts the run that starts the host (D158 U5, D156 T4) |

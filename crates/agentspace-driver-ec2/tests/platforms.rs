@@ -407,12 +407,6 @@ fn a_linux_arm64_lease_still_starts_three_arguments_and_adds_no_platform_member(
 
 // ---- The project list approves each platform on its own ----------------------------------------------------
 
-fn no_host_message(project: &str) -> String {
-    format!(
-        "No capacity can be found for project '{project}': it has no host and is not on agentspace's project list."
-    )
-}
-
 fn not_approved_message(project: &str, platform: &str) -> String {
     format!(
         "No capacity can be found for project '{project}' on platform '{platform}': it has no host there and is not approved for that platform on agentspace's project list."
@@ -430,6 +424,14 @@ fn assert_no_capacity(
     let reasons = unsatisfiable(got);
     assert_eq!(codes(&reasons), ["no_capacity"]);
     assert_eq!(reasons[0].message, message);
+    assert_eq!(detach.count(), 0, "Nothing is started");
+    assert!(!fx.has_files_of(PROJECT, ID), "Nothing is issued");
+}
+
+/// An answer that the project is unknown (D191 U1), and nothing written or started.
+#[track_caller]
+fn assert_unknown(fx: &Fx, detach: &Arc<FakeDetach>, got: Result<Placed, Failure>) {
+    assert_eq!(got, Ok(Placed::UnknownProject));
     assert_eq!(detach.count(), 0, "Nothing is started");
     assert!(!fx.has_files_of(PROJECT, ID), "Nothing is issued");
 }
@@ -458,14 +460,15 @@ fn an_entry_with_no_platforms_approves_linux_arm64_alone() {
 }
 
 #[test]
-fn a_project_with_no_entry_gets_the_v0_07_message_on_every_platform() {
-    // M4 and M5: no entry names the project, so the message is v0.07's, whatever platform was asked.
+fn a_project_with_no_entry_is_unknown_on_every_platform() {
+    // M4 and M5: no entry names the project, so it is unknown, whatever platform was asked (D191 U1;
+    // until v1.13, v0.07's `no_capacity` message).
     for platform in [ARM, AMD, WIN] {
         let (fx, detach) = world();
         fx.write_project_entries(&[PE::plain("someone-else")]);
         let d = fx.driver_with(&detach);
         let got = fx.place_default_on(&d, PROJECT, ID, platform, "m");
-        assert_no_capacity(&fx, &detach, got, &no_host_message(PROJECT));
+        assert_unknown(&fx, &detach, got);
         assert!(fx.hosts_bytes().is_none(), "{platform}");
     }
 }
@@ -473,7 +476,7 @@ fn a_project_with_no_entry_gets_the_v0_07_message_on_every_platform() {
 #[test]
 fn an_entry_that_omits_linux_arm64_does_not_approve_it() {
     // M5: an entry whose `platforms` approves linux/amd64 alone: the default platform is
-    // no_capacity with the v0.12 message for linux/arm64, never v0.07's.
+    // no_capacity with the v0.12 message for linux/arm64, never an unknown project.
     let (fx, detach) = world();
     fx.write_project_entries(&[PE::approving(PROJECT, &[AMD])]);
     let d = fx.driver_with(&detach);
@@ -518,10 +521,10 @@ fn a_host_on_another_platform_does_not_stand_for_an_approval() {
     let got = fx.place_default_on(&d, PROJECT, ID, AMD, "m");
     assert_no_capacity(&fx, &detach, got, &not_approved_message(PROJECT, AMD));
     assert_eq!(fx.hosts_bytes(), hosts_before);
-    // With no entry for the project, the message is v0.07's.
+    // With no entry for the project it is unknown on that platform (D191 U1).
     fx.write_project_entries(&[PE::plain("someone-else")]);
     let got = fx.place_default_on(&d, PROJECT, ID, AMD, "m");
-    assert_no_capacity(&fx, &detach, got, &no_host_message(PROJECT));
+    assert_unknown(&fx, &detach, got);
     // The default platform is placed by its own record.
     let got = fx.place_default_on(&d, PROJECT, ID, ARM, "m");
     assert_ready_on(&fx, got, ID, ARM);
@@ -562,18 +565,15 @@ fn a_project_list_that_cannot_be_read_fails_only_a_lease_on_a_platform_with_no_h
 }
 
 #[test]
-fn swimcoach_on_another_platform_is_no_capacity_with_v0_07s_message_and_no_registry() {
-    // M14: with no hosts.json and no projects.json, linux/amd64 for swimcoach is no_capacity with
-    // v0.07's message; hosts.json stays absent. The default platform is no_capacity too, since a
-    // missing registry reads as no records (D128).
+fn swimcoach_on_another_platform_is_unknown_and_makes_no_registry() {
+    // M14: with no hosts.json and no projects.json, linux/amd64 for swimcoach is unknown (D191 U1;
+    // until v1.13, v0.07's `no_capacity` message); hosts.json stays absent. The default platform is
+    // unknown too, since a missing registry reads as no records (D128).
     let (fx, detach) = world();
     let d = fx.driver_with(&detach);
     let got = fx.place_default_on(&d, "swimcoach", ID, AMD, "m");
-    let reasons = unsatisfiable(got);
-    assert_eq!(codes(&reasons), ["no_capacity"]);
-    assert_eq!(reasons[0].message, no_host_message("swimcoach"));
+    assert_unknown(&fx, &detach, got);
     assert!(fx.hosts_bytes().is_none());
-    assert_eq!(detach.count(), 0);
 }
 
 // ---- The registry by project and platform ------------------------------------------------------------------

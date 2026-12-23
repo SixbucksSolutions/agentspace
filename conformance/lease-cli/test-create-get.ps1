@@ -112,6 +112,10 @@ try {
   # Under D54 a create is ready only for a project with a ready host (E0.07-T04-S01): the one project
   # every ready create below uses, test-create, gets one. The unsupported creates below never place.
   [void](Add-ConformanceReadyHost -ConformanceHome $h -Project 'test-create')
+  # From v1.13 a create for a project agentspace does not know is refused. The host above is on linux/arm64, so the
+  # creates for windows/arm64 need test-create on the list, and the tolerant line's project x has no host at all.
+  # Both are listed for linux/amd64 alone.
+  Set-ConformanceListedElsewhere -ConformanceHome $h -Name 'test-create', 'x'
   $made = 0                       # Records that creates recorded, to compare with the state file's.
   $badSkip = 'No throwaway CA could be made: ' + $h.CaReason
 

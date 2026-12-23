@@ -9,10 +9,13 @@
 #
 # Cases of E0.07-T04-S01 (card #0155), the create side that answers without making a host, each named
 # by its case in docs/driver.md, "Conformance cases for v0.07":
-#   C1   A supported create for a project with no record and not on the list: unsatisfiable, one reason,
-#        no_capacity, a record with a driver, no files, no registry write, no run started.
-#   C2   An unsupported create for such a project: its unsupported_* reasons and no no_capacity, no
-#        registry write, and no reading of the registry, the list or the CA.
+#   C1   A supported create for a project with no record and not on the list: from v1.13 (D191 U1) it fails
+#        with unknown_project, exit 3, and nothing is recorded or written, no run started. The same create for
+#        a project listed for another platform alone: unsatisfiable, one reason, no_capacity, a record with a
+#        driver, no files, no registry write, no run started.
+#   C2   An unsupported create for a project with no record: from v1.13, unknown_project for one not on the
+#        list; for a listed one, its unsupported_* reasons and no no_capacity, and no registry write. An
+#        unsupported size with a registry and a list that cannot be read: unsupported_size, with no CA.
 #   C17  A supported create with a host registry that does not validate, or a project with no record
 #        and a project list that does not validate: internal, nothing recorded.
 #   C21  A project that has a record is placed by it whatever the project list holds.
@@ -78,8 +81,31 @@ function Test-NoCapacity {
     return , $p
   }
 }
-Test-NoCapacity -Label 'A supported create for a project with no record, and no host registry or project list, answers unsatisfiable with one reason, no_capacity' -Seed { param($lab) }
-Test-NoCapacity -Label 'The same with a host registry that holds other hosts and a project list that does not list the project' -Seed {
+Test-NoCapacity -Label 'A supported create for a project listed for another platform alone, with no record and no host registry, answers unsatisfiable with one reason, no_capacity' -Seed {
+  param($lab) Set-ConformanceListedElsewhere -ConformanceHome $lab -Name 'nocap'
+}
+
+# An unsupported or supported create for a project agentspace does not know (from v1.13, D191 U1): the error,
+# and nothing recorded, written or started.
+function Test-UnknownProject {
+  param([string]$Case, [string]$Label, [string[]]$Extra = @(), [scriptblock]$Seed)
+  $sub = @{ Name = "$where $($Case): $Label"; Extra = $Extra; Seed = $Seed }
+  Use-PvLab -Name $sub.Name -Body {
+    param($lab)
+    & $sub.Seed $lab
+    $standIn = New-PvStandIn -Lab $lab -Name 'tripwire'
+    $hostsBefore = Get-PvHostsHash $lab
+    $projectsBefore = Get-CcFileHash (Get-PvProjectsPath $lab)
+    $run = Invoke-PvLease -Lab $lab -Arguments (@('create', '--project', 'nocap') + $sub.Extra) -StandIn $standIn
+    $p = Get-ConformanceUnknownProjectProblems -Run $run -Project 'nocap'
+    if (Test-Path -LiteralPath (Get-CcStatePath $lab)) { $p.Add('A lease state file was made') }
+    foreach ($x in (Get-PvLeaseFilesProblems -Lab $lab)) { $p.Add($x) }
+    foreach ($x in (Get-NoWriteProblems -Lab $lab -StandIn $standIn -HostsBefore $hostsBefore -ProjectsBefore $projectsBefore)) { $p.Add($x) }
+    return , $p
+  }
+}
+Test-UnknownProject -Case 'C1' -Label 'A supported create for a project with no record, and no host registry or project list, fails with unknown_project and records nothing' -Seed { param($lab) }
+Test-UnknownProject -Case 'C1' -Label 'The same with a host registry that holds other hosts and a project list that does not list the project' -Seed {
   param($lab)
   Set-PvHosts -Lab $lab -Records @((New-PvHostRecord -Project 'other' -State 'ready'))
   Set-PvProjects -Lab $lab -Names @('listedone')
@@ -101,10 +127,13 @@ function Test-UnsupportedNoCapacity {
     return , $p
   }
 }
-Test-UnsupportedNoCapacity -Label 'An unsupported platform for a project with no record lists unsupported_platform alone, and writes no host registry' `
-  -Extra @('--platform', 'windows/arm64') -Codes @('unsupported_platform') -Seed { param($lab) }   # v0.12: windows/amd64 is supported (lease-api.md#platform, D98)
+$listed = { param($lab) Set-ConformanceListedElsewhere -ConformanceHome $lab -Name 'nocap' }
+Test-UnsupportedNoCapacity -Label 'An unsupported platform for a listed project with no record lists unsupported_platform alone, and writes no host registry' `
+  -Extra @('--platform', 'windows/arm64') -Codes @('unsupported_platform') -Seed $listed   # v0.12: windows/amd64 is supported (lease-api.md#platform, D98)
 Test-UnsupportedNoCapacity -Label 'An unsupported platform, profile and size list their three reasons in order and no no_capacity' `
-  -Extra @('--platform', 'windows/arm64', '--profile', 'agent-linux@1', '--size', 'xxl') -Codes @('unsupported_platform', 'unsupported_profile', 'unsupported_size') -Seed { param($lab) }
+  -Extra @('--platform', 'windows/arm64', '--profile', 'agent-linux@1', '--size', 'xxl') -Codes @('unsupported_platform', 'unsupported_profile', 'unsupported_size') -Seed $listed
+Test-UnknownProject -Case 'C2' -Label 'An unsupported platform, profile and size for a project with no record and not on the list fail with unknown_project, with no reason listed, and write no host registry' `
+  -Extra @('--platform', 'windows/arm64', '--profile', 'agent-linux@1', '--size', 'xxl') -Seed { param($lab) }
 Test-UnsupportedNoCapacity -Label 'An unsupported size reads neither file: with no CA, a host registry that is not valid and a project list that is not valid, it is still unsatisfiable with unsupported_size alone' `
   -Extra @('--size', 'xxl') -Codes @('unsupported_size') -NoCaAtAll -Seed {
   param($lab)

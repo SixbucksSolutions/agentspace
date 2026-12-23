@@ -21,6 +21,7 @@
 $ErrorActionPreference = 'Stop'
 . (Join-Path $PSScriptRoot 'harness.ps1')
 . (Join-Path $PSScriptRoot 'lease-check-support.ps1')
+. (Join-Path $PSScriptRoot 'lease-cli-common.ps1')
 
 $unsat = 'driver.md#unsatisfiable-requests'
 $none = '00000000-0000-4000-8000-000000000000'
@@ -48,7 +49,9 @@ $lab = New-ConformanceHome
 try {
 
   # ---- Unsatisfiable requests (driver.md#unsatisfiable-requests) -----------------------------------
-  # No credential is needed, so these run whether or not the throwaway CA could be made.
+  # No credential is needed, so these run whether or not the throwaway CA could be made. From v1.13 a create for a
+  # project agentspace does not know is refused: drvtest, with no host yet, is listed for linux/amd64 alone.
+  Set-ConformanceListedElsewhere -ConformanceHome $lab -Name 'drvtest'
   $cases = @(
     # v0.12 (lease-api.md#platform, D98; driver.md#what-it-supports): linux/amd64 and windows/amd64 are supported platforms now, and
     # windows/arm64 and a platform such as darwin/arm64 are not, each unsupported_platform alone with no profile asked for.

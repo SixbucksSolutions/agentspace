@@ -351,11 +351,13 @@ Use-PvLab -Name "X3 ($where, D66, D131): With no live lease and the linux/amd64 
 foreach ($arm in @(
     @{ Label = 'a ready windows/amd64 record at the s type'; Records = @('s'); Plants = '(plants p11-xs-after-s, p14-msg-no-xs, p16-xs-on-windows)' },
     @{ Label = 'a ready windows/amd64 record at the m type'; Records = @('m'); Plants = '(plants p11-xs-after-s, p14-msg-no-xs, p16-xs-on-windows)' },
-    @{ Label = 'no hosts.json at all'; Records = @(); Plants = '(plants p11-xs-after-s, p14-msg-no-xs, p16-xs-on-windows)' })) {
+    @{ Label = 'no hosts.json at all, and the project listed for linux/amd64 alone'; Records = @(); Plants = '(plants p11-xs-after-s, p14-msg-no-xs, p16-xs-on-windows)' })) {
   $sub = $arm
   Use-PvLab -Name "X4 (driver.md#what-it-supports, D131): With $($sub.Label)," -Body {
     param($lab)
     if ($sub.Records.Count -gt 0) { [void](Set-LpHosts -Lab $lab -Records @((New-HsHost $script:HsWin $sub.Records[0]))) }
+    # With no record, the project is known to agentspace by the list alone (v1.13), which names it for linux/amd64.
+    else { Set-ConformanceListedElsewhere -ConformanceHome $lab -Name $script:HsProject }
     $standIn = New-PvStandIn -Lab $lab -Name 'tripwire'
     $before = Get-LpSnapshot $lab
     $run = Invoke-LpCreate -Lab $lab -Project $script:HsProject -Extra @('--platform', $script:HsWin, '--size', 'xs') -StandIn $standIn

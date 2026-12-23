@@ -11,7 +11,7 @@ mod common;
 #[path = "common/pending.rs"]
 mod pending;
 
-use agentspace_driver_api::{Driver, Placed, Reason};
+use agentspace_driver_api::{Driver, Placed};
 use agentspace_hosts::HostState;
 use common::*;
 use pending::*;
@@ -35,12 +35,6 @@ fn world(project: &str) -> (Fx, std::sync::Arc<FakeDetach>) {
 /// `ready` seed this lease, which holds the host, in the lease state file.
 fn hold(fx: &Fx, project: &str) {
     fx.write_leases(&[L::ready(&id_n(5001), project)]);
-}
-
-fn no_capacity_message(project: &str) -> String {
-    format!(
-        "No capacity can be found for project '{project}': it has no host and is not on agentspace's project list."
-    )
 }
 
 const LOOKUP_PREFIX: &str = "The lease's host could not be looked up: ";
@@ -91,18 +85,13 @@ fn a_swimcoach_lease_is_placed_with_the_ordinary_alias_bytes_and_starts_nothing(
 }
 
 #[test]
-fn swimcoach_with_no_registry_and_no_listing_is_no_capacity_and_writes_nothing() {
+fn swimcoach_with_no_registry_and_no_listing_is_unknown_and_writes_nothing() {
     // R3: a missing hosts.json reads as no records (D128), so swimcoach is a project like any
-    // other, with no host and no entry.
+    // other, with no host and no entry, and so unknown (D191 U1).
     let (fx, detach) = world("swimcoach");
     let d = fx.driver_with(&detach);
     let got = fx.place_for(&d, "swimcoach");
-    match got {
-        Ok(Placed::Unsatisfiable { reasons }) => {
-            assert_eq!(reasons[0].message, no_capacity_message("swimcoach"));
-        }
-        other => panic!("Expected no_capacity: {other:?}"),
-    }
+    assert_eq!(got, Ok(Placed::UnknownProject));
     assert_eq!(detach.count(), 0);
     assert!(
         fx.hosts_bytes().is_none(),
@@ -200,23 +189,14 @@ fn a_ready_host_is_placed_while_its_run_lock_is_held_and_whatever_its_last_attem
 // ---- A project with no host that is not listed ------------------------------------------------------------
 
 #[test]
-fn an_unlisted_project_with_no_host_is_no_capacity_and_nothing_is_issued_or_started() {
-    // No CA: a no_capacity answer runs no CA check, as before v0.07.
+fn an_unlisted_project_with_no_host_is_unknown_and_nothing_is_issued_or_started() {
+    // No CA: the answer that a project is unknown runs no CA check (D191 U1).
     let mut fx = Fx::without_ca();
     fx.install_operator();
     let detach = FakeDetach::new();
     let d = fx.driver_with(&detach);
     let got = fx.place_for(&d, "unlisted");
-    match got {
-        Ok(Placed::Unsatisfiable { reasons }) => {
-            assert_eq!(reasons.len(), 1, "Exactly one reason");
-            let Reason { code, message } = &reasons[0];
-            assert_eq!(*code, "no_capacity");
-            assert_eq!(message, &no_capacity_message("unlisted"));
-            fx.assert_plain(message);
-        }
-        other => panic!("Expected unsatisfiable: {other:?}"),
-    }
+    assert_eq!(got, Ok(Placed::UnknownProject));
     assert_eq!(detach.count(), 0);
     assert!(fx.hosts_bytes().is_none(), "The registry is not written");
     assert!(!fx.has_files_of("unlisted", ID), "Nothing is issued");
@@ -225,17 +205,12 @@ fn an_unlisted_project_with_no_host_is_no_capacity_and_nothing_is_issued_or_star
 }
 
 #[test]
-fn a_project_the_list_does_not_name_is_no_capacity_too() {
+fn a_project_the_list_does_not_name_is_unknown_too() {
     let (fx, detach) = world("unlisted");
     fx.write_projects(&["other"]);
     let d = fx.driver_with(&detach);
-    match fx.place_for(&d, "unlisted") {
-        Ok(Placed::Unsatisfiable { reasons }) => {
-            assert_eq!(reasons.len(), 1);
-            assert_eq!(reasons[0].code, "no_capacity");
-        }
-        other => panic!("Expected unsatisfiable: {other:?}"),
-    }
+    let got = fx.place_for(&d, "unlisted");
+    assert_eq!(got, Ok(Placed::UnknownProject));
     assert_eq!(detach.count(), 0);
     assert!(fx.hosts_bytes().is_none());
 }

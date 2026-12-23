@@ -126,6 +126,7 @@
 
 $ErrorActionPreference = 'Stop'
 . (Join-Path $PSScriptRoot 'harness.ps1')
+. (Join-Path $PSScriptRoot 'lease-cli-common.ps1')
 . (Join-Path $PSScriptRoot 'lease-check-support.ps1')
 
 $utf8 = [Text.UTF8Encoding]::new($false)
@@ -1313,7 +1314,9 @@ try {
         foreach ($q in (Get-CeLogProblems -Lab $lab -Id $l.Id -Rel $rel -TextPattern '\AEnded 0 of the lease''s connections\.\z')) { $p.Add($q) }
         Add-CeProblemResult -Name (Get-CeName $aOrder 'R12' 'Release with no client running succeeds as v0.07''s did and logs Ended 0 of the lease''s connections.') -Problems $p
 
-        # A project with no host record and no entry on the project list: create answers unsatisfiable.
+        # A project with no host record, listed for linux/amd64 alone: create answers unsatisfiable. The entry is what
+        # makes the project known to agentspace (v1.13); without it the create would fail with unknown_project.
+        Set-ConformanceListedElsewhere -ConformanceHome $lab -Name 'nocapacity'
         $run = Invoke-CcLease -Lab $lab -Arguments @('create', '--project', 'nocapacity')
         $doc = ConvertFrom-CcJson $run.Stdout
         if (-not (Test-CcSuccess $run) -or $doc -isnot [hashtable] -or $doc['state'] -cne 'unsatisfiable') {

@@ -87,7 +87,7 @@ const RUN_TRIPWIRE: &str = "ssh-tripwire";
 const RUN_AWS: &str = "aws-stand-ins";
 
 /// Swimcoach's one ordinary host, ready at the default size's type, as a registry holds it (a missing
-/// registry reads as no records since D128, so `create --project swimcoach` answers `no_capacity`
+/// registry reads as no records since D128, so `create --project swimcoach` is `unknown_project`
 /// without one): the lines of these tests that need a failure with no CA ask `create` of a project
 /// whose host is ready, since a ready host's lease needs the CA.
 fn seed_swimcoach_host(home: &Path) {
@@ -262,7 +262,7 @@ pub fn exit_for(code: &str) -> i32 {
     match code {
         "internal" | "sign_in_expired" => 1,
         "usage" | "invalid_value" | "out_of_range" => 2,
-        "not_found" => 3,
+        "not_found" | "unknown_project" => 3,
         "invalid_state" => 4,
         other => panic!("No exit code for the error code '{other}'"),
     }
@@ -494,6 +494,16 @@ pub fn shape_problems(doc: &Value, schema: &Value) -> Vec<String> {
         Some("not_found") => {
             if !has("lease_id") || has("field") || has("state") {
                 p.push("not_found needs lease_id, and no field or state".to_string());
+            }
+        }
+        Some("unknown_project") => {
+            if obj.get("field").and_then(Value::as_str) != Some("project")
+                || has("lease_id")
+                || has("state")
+            {
+                p.push(
+                    "unknown_project needs the field project, and no lease_id or state".to_string(),
+                );
             }
         }
         Some("invalid_state") if !has("lease_id") || !has("state") || has("field") => {

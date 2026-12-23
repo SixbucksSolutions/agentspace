@@ -1017,9 +1017,10 @@ Linux procedure:
    step 3's `status` shows the host `ready`. Only a project listed for `windows/amd64` in
    `%USERPROFILE%\.agentspace\projects.json` gets a Windows host (D91): `agentspace project create
    <project> --platform windows/amd64` adds a new project so, and agentspace's keeper adds the platform
-   to a listed one on Terry's word (D191 P1, P5). For a project not approved for it, the lease is
-   `unsatisfiable` with `no_capacity`, and its message names the platform. A lease for the project
-   answers `pending` until its host is ready.
+   to a listed one on Terry's word (D191 P1, P5). For a listed project not approved for it, the
+   lease is `unsatisfiable` with `no_capacity`, and its message names the platform; for one that is
+   not listed, `create` fails with `unknown_project`. A lease for the project answers `pending` until
+   its host is ready.
 3. **Sign the operator's one-hour certificate:**
 
    ```bat

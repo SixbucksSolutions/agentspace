@@ -1,0 +1,16 @@
+diff --git a/crates/agentspace-driver-ec2/src/host.rs b/crates/agentspace-driver-ec2/src/host.rs
+--- a/crates/agentspace-driver-ec2/src/host.rs
++++ b/crates/agentspace-driver-ec2/src/host.rs
+@@ -280,12 +280,6 @@
+     if !hosts::is_normalized_project(project) {
+         return ProjectCheck::Unsure;
+     }
+-    let Ok(registry) = hosts::read(home) else {
+-        return ProjectCheck::Unsure;
+-    };
+-    if hosts::host_for_keyed(&registry, &HostKey::new(project, platform)).is_some() {
+-        return ProjectCheck::Known;
+-    }
+     match hosts::read_projects(home) {
+         Ok(list) if hosts::is_listed(&list, project) => ProjectCheck::Known,
+         Ok(_) => ProjectCheck::Unknown,

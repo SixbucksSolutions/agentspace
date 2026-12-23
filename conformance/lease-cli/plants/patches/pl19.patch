@@ -1,15 +1,15 @@
 diff --git a/crates/agentspace-cli/src/commands/create.rs b/crates/agentspace-cli/src/commands/create.rs
 --- a/crates/agentspace-cli/src/commands/create.rs
 +++ b/crates/agentspace-cli/src/commands/create.rs
-@@ -411,7 +411,6 @@ fn create_once(
-     let req = request(cmd, world, reader)?;
+@@ -422,7 +422,6 @@ fn create_once(
      let paths = paths(world)?;
      let dir = state_dir(&paths, Sub::Create)?;
+     known_project::check(world, &paths, &req.project, &req.platform)?;
 -    sign_in::check(world, &paths, Sub::Create, "No lease was made.")?;
      let checked = flag(cmd, WAIT).map(|_| (world.now)());
      let held = lock(dir).map_err(store_error)?;
      // The clock is read once the lock is held, never before a wait on it.
-@@ -479,6 +478,7 @@ fn create_once(
+@@ -490,6 +489,7 @@ fn create_once(
          keep_stable(Sub::Create, Some(&ctx.ssh_dir), &next.leases, record, now);
      }
      drop(held);

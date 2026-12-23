@@ -648,18 +648,67 @@ fn release_of_a_pending_lease_records_it_released_and_asks_only_the_last_release
 
 // ---- create ------------------------------------------------------------------------------------------------------------
 
+/// A project agentspace does not know is refused, on every platform, one agentspace does not support
+/// included, and nothing is made: no lease record, no registry, no lease folder, no alias and no run
+/// (lease-api.md, The project check; D191 U1; E1.13-T01-S07, #0515). Plant up1.
 #[test]
-fn create_for_a_project_with_no_host_that_is_not_listed_answers_no_capacity() {
-    // Conformance C1 and C2: no CA is needed for an unsatisfiable answer.
+fn create_for_a_project_with_no_host_that_is_not_listed_is_an_unknown_project() {
+    // Conformance C1 and C2: no CA is needed for it.
+    for platform in ["linux/arm64", "windows/amd64", "windows/arm64"] {
+        let t = Throwaway::new();
+        let run = t.run(&[
+            "lease",
+            "create",
+            "--project",
+            "unlisted",
+            "--platform",
+            platform,
+        ]);
+        assert_eq!(run.status, Some(3), "{platform}");
+        assert!(run.stdout.is_empty(), "{platform}");
+        let doc: Value = serde_json::from_slice(&run.stderr).expect("An error document");
+        assert_eq!(
+            doc,
+            json!({
+                "code": "unknown_project",
+                "message": "Project 'unlisted' is not known to agentspace. No lease was made. Check the name, or create the project with 'agentspace project create unlisted', then run this command again.",
+                "field": "project"
+            }),
+            "{platform}"
+        );
+        t.assert_not_started();
+        for file in ["hosts.json", "hosts.lock", "leases.json", "leases.lock"] {
+            assert!(t.read(file).is_none(), "{platform}: {file} was made");
+        }
+        assert!(!t.dot().join("leases").exists(), "No lease folder is made");
+        assert!(!t.home.join(".ssh").exists(), "No alias is written");
+    }
+}
+
+/// The unsatisfiable answers the test above gave before v1.13, for a listed project: `no_capacity` on
+/// a platform its entry does not approve, and the unsupported reasons alone for a platform agentspace
+/// does not support.
+#[test]
+fn create_for_a_listed_project_with_no_host_off_its_platforms_is_unsatisfiable() {
+    // No CA is needed for an unsatisfiable answer.
     let t = Throwaway::new();
-    let run = t.run(&["lease", "create", "--project", "unlisted"]);
+    t.write_projects(&["listed"]);
+    let run = t.run(&[
+        "lease",
+        "create",
+        "--project",
+        "listed",
+        "--platform",
+        "windows/amd64",
+    ]);
     let doc = stdout_doc(&run);
     assert_eq!(doc["state"], "unsatisfiable");
+    assert_eq!(doc["profile"], "agent-windows");
     assert_eq!(
         doc["reasons"],
         json!([{
             "code": "no_capacity",
-            "message": "No capacity can be found for project 'unlisted': it has no host and is not on agentspace's project list."
+            "message": "No capacity can be found for project 'listed' on platform 'windows/amd64': it has no host there and is not approved for that platform on agentspace's project list."
         }])
     );
     t.assert_not_started();
@@ -676,37 +725,14 @@ fn create_for_a_project_with_no_host_that_is_not_listed_answers_no_capacity() {
     );
 
     // An unsupported request lists its unsupported reasons alone, and writes no registry.
-    // windows/arm64 stays unsupported in v0.12 (D98); windows/amd64 is supported, so a project the
-    // list does not name gets no_capacity there, as on linux/arm64 (driver.md, Where it places a
-    // lease).
+    // windows/arm64 stays unsupported in v0.12 (D98).
     let t = Throwaway::new();
+    t.write_projects(&["listed"]);
     let run = t.run(&[
         "lease",
         "create",
         "--project",
-        "unlisted",
-        "--platform",
-        "windows/amd64",
-    ]);
-    let doc = stdout_doc(&run);
-    assert_eq!(doc["state"], "unsatisfiable");
-    assert_eq!(doc["profile"], "agent-windows");
-    assert_eq!(
-        doc["reasons"],
-        json!([{
-            "code": "no_capacity",
-            "message": "No capacity can be found for project 'unlisted': it has no host and is not on agentspace's project list."
-        }])
-    );
-    t.assert_not_started();
-    assert!(t.read("hosts.json").is_none());
-
-    let t = Throwaway::new();
-    let run = t.run(&[
-        "lease",
-        "create",
-        "--project",
-        "unlisted",
+        "listed",
         "--platform",
         "windows/arm64",
     ]);
