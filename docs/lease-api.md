@@ -3339,7 +3339,8 @@ run it: what can run agentspace there is trusted.
 - **The name is [Project](#project)'s**, in its normalized form.
 - **`--platform` takes [Platform](#platform)'s spellings, and only the three supported platforms**:
   `linux/arm64`, `linux/amd64` and `windows/amd64`. It MAY be repeated, and one given twice counts
-  once. With none, the project gets `linux/arm64` (D191 P3).
+  once. A new entry's platforms are written in the order given, each at its first place. With none, the
+  project gets `linux/arm64` (D191 P3).
 - **With no `--repository`, the repository is the project's name under the one owner that every
   repository on the list has** (D191 P4), spelled as the first entry that has a repository spells it.
   Entries with no repository do not count. **With no such owner, because no entry has a repository or
