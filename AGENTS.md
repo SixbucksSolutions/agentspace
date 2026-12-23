@@ -457,7 +457,7 @@ lease API: projects ask for compute and get a way to SSH in, without knowing wha
   [docs/runs/v1.13-t01.md](docs/runs/v1.13-t01.md). **#0509 keeps v1.13's epic, #0508, in In Progress** until the keeper's
   `status -All` about 8:07am Eastern, 2026-12-24, shows that the 90-day sign-in held for a day. Its found card, #0516, is in
   Backlog until Terry says which release takes it. **Nothing of v1.13 is installed:** D192 L4's live check on a throwaway
-  `linux/amd64` host comes first, then the install (L5), each on Terry's word.
+  `linux/arm64` host, as Terry changed it, comes first, then the install (L5), each on Terry's word.
 - **Where v1.0 got to before its layout:** D105 to D121 in [docs/decisions.md](docs/decisions.md), from
   2026-11-28. The real project is ItineraryWatch, on `linux/arm64` (D105, D106, D109, D110). Every
   host moved to us-east-2, and the four us-west-2 hosts were torn down (D107). v1.0-T00 ran ahead of

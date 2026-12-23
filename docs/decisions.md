@@ -10192,6 +10192,12 @@ T01 MUST NOT start until he says so.**
   of `main`: `gh repo view` and `git ls-remote` over https with agentspace's token; then its own holder ended without a
   goodbye while the host asks for the board every second, the ports free within 95 seconds and the next holder up. The
   way back in is tested first, and the host is then retired. So agentspace's real board connection is never touched.
+  - **L4 changed, Terry, 2026-12-23** ("Yes, run the check", then "I prefer arm as it's cheaper"): the host is
+    `linux/arm64`, of a throwaway project, `v113-check`, which `agentspace project create` makes from the build of `main`.
+    It has no GitHub token, so `gh repo view` is not run there: the real `gh`, its apt source and `git ls-remote` are the
+    check, and the token's path is shown on agentspace's own host after the install. The faults of #0500 were on
+    `linux/arm64` hosts, so this is also the closer check. Both hosts being `linux/arm64`, every step MUST name
+    `v113-check`.
 - **L5, after the install**, the keeper program restarted on Terry's typed word: `status -All` timed on a quiet and a busy
   laptop, under 30 seconds with 8 hosts; an idle check with no `failed` line; a made-up project's lease refused; and a
   throwaway project created, created again and taken out of the list. Then agentspace's host is synced.
