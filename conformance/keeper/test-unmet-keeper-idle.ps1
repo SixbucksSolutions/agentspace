@@ -3,13 +3,14 @@
 # RFC 2119 keywords in these comments; the capitals are load-bearing.
 #
 # THE PROOF-OF-LIFE CHECK (v1.05-T01, docs/keeper.md, "The idle backstop": "A host's proof of life", "A running host's read", "When it runs",
-# "A check", "What a check changes", "Its programs", "Its log", "Its arguments" and "Its conformance cases", cases A1 to A17, and "The keeper's
+# "A check", "What a check changes", "Its programs", "Its log", "Its arguments" and "Its conformance cases", cases A1 to A22, and "The keeper's
 # end"; A1 to A14 written by E1.05-T01-S03, card #0432; D153 F10, F11, F13; D156 T10, T11; A15 to A17 by E1.08-T01-S03, card #0470; D171 G2,
-# G5; D172 K3, K8). It replaces the cases I1 to I39 of the idle backstop that read Terry's input,
+# G5; D172 K3, K8; A18 to A22 by E1.13-T01-S04, card #0514; D191 I4, I5). It replaces the cases I1 to I39 of the idle backstop that read Terry's input,
 # which D153 F13 retired. A keeper's check reads <state>\leases.json and groups its live leases by host. A host whose newest recorded proof
 # (each live lease's touched_at, or its created_at where it has none) is under an hour old is kept with no program started. For the others it
 # runs one `status -All`: a stopped host is judged by its records, a running linux/arm64 host is read by `status -Host <name> -Quiet` and one
-# ssh read (the newest transcript time of any origin and the proof file's time), and anything else is left with one line. A host whose newest
+# ssh read (the newest transcript time of any origin and the proof file's time), and anything else is left with one line. A `status -All` that
+# exits 1 is judged host by host like one that exits 0, but for one that reports the AWS sign-in expired or names no host (D191 I4, I5). A host whose newest
 # proof is an hour old or more has every live lease released, a resident one included, then one `alive acted` line. Each result is one line of
 # <state>\idle.log. It checks behavior that a keeper before #0432 does not have, so it is expected to FAIL against such a keeper.
 #
@@ -50,7 +51,8 @@
 #   A8  (T8) A8a: host p stopped, its records stale: its lease released with no status -Host and no ssh, `last=` the record's time. A8b: host
 #       p stopping: `reason=The host is neither running nor stopped.`, no release. A8c: host p not in the report: `reason=The host is not in
 #       the status report.`, no release.
-#   A9  (T9) status -All exits 1: every line `idle failed step=status reason=status -All exited 1.`; nothing released, no status -Host, no ssh.
+#   A9  (T9; D191 I4) status -All exits 1 with a report that names no host: every line `idle failed step=status reason=status -All exited 1.`;
+#       nothing released, no status -Host, no ssh.
 #   A10 (T10) Two stale leases on alpha, one on beta. A10a: the first release exits 1: `idle failed step=release host=alpha reason=lease
 #       release exited 1.`, alpha's second lease not tried, no acted line for alpha, beta released with its line. A10b: the first release exits
 #       3: it counts, released=2 of=2 for alpha.
@@ -75,12 +77,23 @@
 #       started. A17d: two stale leases of one host, the first release hangs: the keeper waits for it, then exits 0; the second release is
 #       never started and no line is written. A17e: one stale lease, its release hangs: the keeper waits, then writes the host's alive acted
 #       line and exits 0.
+#   A18 (D191 I4) status -All exits 1: hosts alpha and beta, a stale lease each; alpha failed, so its part is its Host line and the failure's
+#       text with no State line, and beta is reported stopped, whole: `idle failed step=host host=alpha reason=The status report gives no state
+#       for the host.`, then beta's lease released with its alive acted line; alpha's lease is never released.
+#   A19 (D191 I5) status -All exits 1: a stopped silent host reported whole, then the sign-in message as the last line: every line
+#       `idle failed step=status reason=status -All exited 1: the AWS sign-in has expired.`; nothing released; only status -All runs.
+#   A20 (D191 I4) status -All exits 2 with a whole report of a stopped silent host: every line `idle failed step=status reason=status -All
+#       exited 2.`; nothing released.
+#   A21 (D191 I4) status -All exits 0, a host with `Instance  none recorded` and no State line: `idle failed step=host host=p reason=The
+#       status report gives no state for the host.`; nothing released.
+#   A22 (D191 I4) status -All exits 1: hosts alpha and beta, a stale lease each; the report names beta alone, stopped: `idle failed step=host
+#       host=alpha reason=The host is not in the status report.`, then beta's lease released with its alive acted line; alpha's is not.
 #
 # Controls: a case that shows that nothing happened (A4, A11) is followed by a control, a second keeper over the same fixture changed so that
 # an act is due, which shows the keeper was checking. A control is named (no plant: control) and proves nothing about a plant.
 #
 # Timing: every wait is on what a case checks for, with a deadline, never a fixed sleep. A keeper's end cuts its check short (D172 K8), so a
-# case MUST NOT count on a check that starts a program to end within a number of passes: A2, A3, A7, A8b, A8c, A9 and A13 wait until a third
+# case MUST NOT count on a check that starts a program to end within a number of passes: A2, A3, A7, A8b, A8c, A9, A13 and A19 to A21 wait until a third
 # status -All is recorded, which shows two whole checks, since a check starts only after the one before it ended, take what they read, and
 # stop the keeper; the last group of calls MAY be part of a check. A4, A11 and A14 let their first keeper end by -MaxPasses, at least two
 # checks: their checks start no program, so each ends in milliseconds. A17 needs its keeper to end while a call hangs, so it judges only a
@@ -101,11 +114,13 @@
 #   - "Its log": the five tries of a locked log, and the bytes (no BOM, one LF); the line forms are asserted.
 #
 # THE PLANT TABLE. Each plant is one edit to crates/agentspace-keeper/src/idle.rs (ka21's is two, the second in watch.rs), made in a copy of the
-# tree (a `git archive` of the head), never in a worktree. Each plant's old text MUST be found once in the file. A result line carries the ids of the plants it MUST fail on;
+# tree (a `git archive` of the head), never in a worktree. Each plant's old text MUST be found once in the file. ka25 to ka28 are patch files
+# in conformance\keeper\plants\patches\ (conformance\keeper\holder-refused-plants.md). A result line carries the ids of the plants it MUST fail on;
 # a result no plant of the table can fail says (no plant: <why>). docs/conformance.md, "The edits of ka1 to ka24, exactly", gives each edit.
 #
 #   id                         The edit, and the results that carry it
-#   ka1-stale-kept             check: `if !self.release(host, proof, now) { return; }` becomes `let _ = proof;`. A1, A5, A6 (beta), A8a and A10.
+#   ka1-stale-kept             check: `if !self.release(host, proof, now) { return; }` becomes `let _ = proof;`. A1, A5, A6 (beta), A8a, A10
+#                              A18 and A22 (beta).
 #   ka2-transcript-ignored     check: `[Some(recorded), read.time, read.alive]` drops `read.time` for `None`. A2 and A13.
 #   ka3-alive-ignored          check: the same array drops `read.alive` for `None`. A1 (the line's last=) and A3.
 #   ka4-touch-ignored          recorded_proof: `r.touched_at.as_deref().unwrap_or(&r.created_at)` becomes `r.created_at.as_str()`. A4.
@@ -116,11 +131,11 @@
 #   ka8-no-setenv              SSH_OPTIONS: the `-o SetEnv=AGENTSPACE_NO_PROOF=1` pair is removed. A13.
 #   ka9-release-goes-on        release: a failed release `continue`s to the host's next lease. A10a.
 #   ka10-exit3-fails           release: `r.exit == 0 || r.exit == 3` becomes `r.exit == 0`. A10b.
-#   ka11-stopped-left          check: `Reported::Stopped => HostRead::default(),` becomes `Reported::Stopped => continue,`. A8a.
+#   ka11-stopped-left          check: `Reported::Stopped => HostRead::default(),` becomes `Reported::Stopped => continue,`. A8a, A18 and A22 (beta).
 #   ka12-unreadable-ends-check check: an unreadable host `return`s from the check. A6 (beta).
 #   ka13-hour-inclusive        fresh: `< PROOF_HOUR_MS` becomes `<= PROOF_HOUR_MS`. No case here: the hour's edge is the crate's own test.
 #   ka14-windows-host-read     check: `if host.platform != READABLE_PLATFORM || report.platform.is_some() {` becomes `if false {`. A7.
-#   ka15-act-on-status-fail    check: `Ok(r) if r.exit == 0 => parse_status_all(&r.stderr),` becomes `Ok(r) => parse_status_all(&r.stderr),`. A9.
+#   ka15-act-on-status-fail    check: a report is judged whatever status -All's exit code is. A20.
 #   ka16-remote-percent        remote_command: stat's format is `'alive %Y'` again. No result line: the crate's own tests show it on every
 #                              target; here every read through the batch stand-in then cannot start.
 #   ka17-no-reread             release: the host's first read stands in for the second. No case here: a stand-in cannot write leases.json
@@ -132,6 +147,10 @@
 #   ka22-end-leaves-a-read     is_ending: a program's waits do not see the keeper's end. A17a, A17b and A17c.
 #   ka23-end-cuts-a-release    release: the keeper's end cuts a release short. A17d and A17e.
 #   ka24-end-starts-more       run: a program is started though the keeper is ending. A17d.
+#   ka25-exit1-fails-whole     check: an exit of 1 fails the check whole, as before D191; the sign-in test before it stands. A18 and A22.
+#   ka26-no-state-released     a host with no State line reads as stopped. A18 and A21.
+#   ka27-sign-in-unread        check: the sign-in message is not looked for. A19.
+#   ka28-no-host-judged        check: an exit of 1 whose report names no host is judged host by host. A9.
 #
 # A14 carries a plant of the lease CLI, not of idle.rs: kt1-touch-writes-nothing, one edit to crates/agentspace-cli/src/commands/touch.rs
 # (docs/conformance.md, "The edits of kt1 to kt7, exactly"), under which the touch exits 0 and writes nothing, so the keeper releases both.
@@ -748,7 +767,7 @@ function Write-StaleThree {
     }
   }
 
-  # A9 (T9). status -All exits 1: every stale host is left.
+  # A9 (T9; D191 I4). status -All exits 1 with a report that names no host: every stale host is left.
   if (Test-Selected 'A9') { Invoke-IdleCase 'A9' {
     Write-Leases @(New-IdleRecord 'a')
     Set-StandFile 'status-all.txt' "The operator could not read a host.`n"
@@ -760,8 +779,8 @@ function Write-StaleThree {
     $entries = @($snap.Entries)
     $calls = @($snap.Calls)
     $all = $two -and $entries.Count -ge 2 -and @($entries | Where-Object { (Get-LineText $_) -cne 'idle failed step=status reason=status -All exited 1.' }).Count -eq 0
-    Add-IdleCheck $all 'Every line is idle failed step=status reason=status -All exited 1.' -Plants 'ka15-act-on-status-fail' -Why (Get-IdleLogReason)
-    Add-IdleCheck ($two -and @($calls | Where-Object { (Format-Call $_) -cne 'op status -All' }).Count -eq 0) 'Only status -All runs: nothing is read or released' -NoPlant 'with ka15 the report names no host, so nothing is read either' -Why "Calls: $($calls.Count); releases: $((Get-Releases $calls).Count)."
+    Add-IdleCheck $all 'With a report that names no host, every line is idle failed step=status reason=status -All exited 1.' -Plants 'ka28-no-host-judged' -Why (Get-IdleLogReason)
+    Add-IdleCheck ($two -and @($calls | Where-Object { (Format-Call $_) -cne 'op status -All' }).Count -eq 0) 'Only status -All runs: nothing is read or released' -NoPlant 'with ka28 the report names no host, so nothing is read either' -Why "Calls: $($calls.Count); releases: $((Get-Releases $calls).Count)."
     Add-IdleTripwires
   } }
 
@@ -1019,6 +1038,103 @@ function Write-StaleThree {
       Add-IdleTripwires
     }
   }
+
+  # A18 (D191 I4). status -All exits 1 because one host failed. The operator prints a host's lines only once all its calls have succeeded
+  # (operator.md, status -All), so the failed host has its Host line and its failure's text, and no State line; the other is reported whole,
+  # and the last line counts the failed ones. The failed host is left and the other is judged.
+  if (Test-Selected 'A18') { Invoke-IdleCase 'A18' {
+    Write-Leases @((New-IdleRecord 'a' -Project 'alpha'), (New-IdleRecord 'b' -Project 'beta'))
+    $failed = "Host      alpha (agentspace-host-alpha), ready`nagentspace: An error occurred (UnauthorizedOperation) when calling the DescribeInstances operation: A made-up refusal.`n"
+    Set-StandFile 'status-all.txt' ($failed + (Get-HostReport 'beta' -State 'stopped') + "agentspace: 1 of 2 hosts failed.`n")
+    Set-StandFile 'status-all.exit' "1`n"
+    $p = Start-IdleKeeper 60
+    $null = Wait-ForLines 2 $p
+    $snap = Get-ActSnapshot
+    Stop-Watch $p
+    $texts = @($snap.Entries | Select-Object -First 2 | ForEach-Object { Get-LineText $_ })
+    $want = @('idle failed step=host host=alpha reason=The status report gives no state for the host.', "alive acted project=beta platform=linux/arm64 last=$created released=1 of=1")
+    Add-IdleCheck (($texts -join '|') -ceq ($want -join '|')) 'The lines are idle failed step=host host=alpha reason=The status report gives no state for the host., then beta''s alive acted line' -Plants 'ka1-stale-kept', 'ka11-stopped-left', 'ka25-exit1-fails-whole', 'ka26-no-state-released' -Why (Get-IdleLogReason)
+    $calls = @($snap.Calls)
+    $rel = @(Get-Releases $calls)
+    $ofBeta = "cli lease release $(Get-TestId 'b')"
+    $reads = @($calls | Where-Object { $_.Prog -ceq 'ssh' -or (Format-Call $_) -clike 'op status -Host*' })
+    Add-IdleCheck ($rel.Count -ge 1 -and @($rel | Where-Object { (Format-Call $_) -cne $ofBeta }).Count -eq 0 -and $reads.Count -eq 0) 'Beta''s lease is released and alpha''s never, with no status -Host and no ssh' -Plants 'ka1-stale-kept', 'ka11-stopped-left', 'ka25-exit1-fails-whole', 'ka26-no-state-released' -Why "Releases: $($rel.Count); reads: $($reads.Count)."
+    Add-IdleTripwires
+  } }
+
+  # A19 (D191 I5). status -All exits 1 and its last line is the operator's sign-in message (operator.md, AWS failures), which ends the
+  # command at once: a host reported before it is not judged either. The case names the text itself.
+  if (Test-Selected 'A19') { Invoke-IdleCase 'A19' {
+    Write-Leases @(New-IdleRecord 'a' -Project 'alpha')
+    $signInText = "agentspace: AWS sign-in has expired. Run 'aws login --remote' and open its link in a fresh Incognito window, then retry."
+    Set-StandFile 'status-all.txt' ((Get-HostReport 'alpha' -State 'stopped') + "Host      beta (agentspace-host-beta), ready`n" + $signInText + "`n")
+    Set-StandFile 'status-all.exit' "1`n"
+    $p = Start-IdleKeeper 90
+    $two = Wait-TwoChecks $p
+    $snap = Get-ActSnapshot
+    Stop-Watch $p
+    $entries = @($snap.Entries)
+    $calls = @($snap.Calls)
+    $all = $two -and $entries.Count -ge 2 -and @($entries | Where-Object { (Get-LineText $_) -cne 'idle failed step=status reason=status -All exited 1: the AWS sign-in has expired.' }).Count -eq 0
+    Add-IdleCheck $all 'Every line is idle failed step=status reason=status -All exited 1: the AWS sign-in has expired.' -Plants 'ka27-sign-in-unread' -Why (Get-IdleLogReason)
+    Add-IdleCheck ($two -and @($calls | Where-Object { (Format-Call $_) -cne 'op status -All' }).Count -eq 0) 'Only status -All runs: nothing is read or released, the stopped host reported before the message included' -Plants 'ka27-sign-in-unread' -Why "Calls: $($calls.Count); releases: $((Get-Releases $calls).Count)."
+    Add-IdleTripwires
+  } }
+
+  # A20 (D191 I4). status -All exits 2 with a whole report of a stopped silent host: an exit code other than 0 or 1 fails the check whole,
+  # however good the report looks.
+  if (Test-Selected 'A20') { Invoke-IdleCase 'A20' {
+    Write-Leases @(New-IdleRecord 'a' -Project 'alpha')
+    Set-StandFile 'status-all.txt' (Get-HostReport 'alpha' -State 'stopped')
+    Set-StandFile 'status-all.exit' "2`n"
+    $p = Start-IdleKeeper 90
+    $two = Wait-TwoChecks $p
+    $snap = Get-ActSnapshot
+    Stop-Watch $p
+    $entries = @($snap.Entries)
+    $calls = @($snap.Calls)
+    $all = $two -and $entries.Count -ge 2 -and @($entries | Where-Object { (Get-LineText $_) -cne 'idle failed step=status reason=status -All exited 2.' }).Count -eq 0
+    Add-IdleCheck $all 'Every line is idle failed step=status reason=status -All exited 2.' -Plants 'ka15-act-on-status-fail' -Why (Get-IdleLogReason)
+    Add-IdleCheck ($two -and @($calls | Where-Object { (Format-Call $_) -cne 'op status -All' }).Count -eq 0) 'Only status -All runs: nothing is read or released' -Plants 'ka15-act-on-status-fail' -Why "Calls: $($calls.Count); releases: $((Get-Releases $calls).Count)."
+    Add-IdleTripwires
+  } }
+
+  # A21 (D191 I4). status -All exits 0 and gives a host no State line, as for one still being created, which has no instance recorded
+  # (operator.md, status -All): the host is left with the reason that says so.
+  if (Test-Selected 'A21') { Invoke-IdleCase 'A21' {
+    Write-Leases @(New-IdleRecord 'a')
+    Set-StandFile 'status-all.txt' "Host      p (agentspace-host-p), creating`nInstance  none recorded`nLeases    1 live`n"
+    $p = Start-IdleKeeper 90
+    $two = Wait-TwoChecks $p
+    $snap = Get-ActSnapshot
+    Stop-Watch $p
+    $entries = @($snap.Entries)
+    $calls = @($snap.Calls)
+    $all = $two -and $entries.Count -ge 2 -and @($entries | Where-Object { (Get-LineText $_) -cne 'idle failed step=host host=p reason=The status report gives no state for the host.' }).Count -eq 0
+    Add-IdleCheck $all 'Every line is idle failed step=host host=p reason=The status report gives no state for the host.' -Plants 'ka26-no-state-released' -Why (Get-IdleLogReason)
+    Add-IdleCheck ($two -and @($calls | Where-Object { (Format-Call $_) -cne 'op status -All' }).Count -eq 0) 'Only status -All runs: nothing is read or released' -Plants 'ka26-no-state-released' -Why "Calls: $($calls.Count); releases: $((Get-Releases $calls).Count)."
+    Add-IdleTripwires
+  } }
+
+  # A22 (D191 I4). status -All exits 1 and names one of two stale hosts: the named one is judged, and the other is left as at an exit of 0.
+  if (Test-Selected 'A22') { Invoke-IdleCase 'A22' {
+    Write-Leases @((New-IdleRecord 'a' -Project 'alpha'), (New-IdleRecord 'b' -Project 'beta'))
+    Set-StandFile 'status-all.txt' ((Get-HostReport 'beta' -State 'stopped') + "agentspace: 1 of 2 hosts failed.`n")
+    Set-StandFile 'status-all.exit' "1`n"
+    $p = Start-IdleKeeper 60
+    $null = Wait-ForLines 2 $p
+    $snap = Get-ActSnapshot
+    Stop-Watch $p
+    $texts = @($snap.Entries | Select-Object -First 2 | ForEach-Object { Get-LineText $_ })
+    $want = @('idle failed step=host host=alpha reason=The host is not in the status report.', "alive acted project=beta platform=linux/arm64 last=$created released=1 of=1")
+    Add-IdleCheck (($texts -join '|') -ceq ($want -join '|')) 'The lines are idle failed step=host host=alpha reason=The host is not in the status report., then beta''s alive acted line' -Plants 'ka1-stale-kept', 'ka11-stopped-left', 'ka25-exit1-fails-whole' -Why (Get-IdleLogReason)
+    $calls = @($snap.Calls)
+    $rel = @(Get-Releases $calls)
+    $ofBeta = "cli lease release $(Get-TestId 'b')"
+    $reads = @($calls | Where-Object { $_.Prog -ceq 'ssh' -or (Format-Call $_) -clike 'op status -Host*' })
+    Add-IdleCheck ($rel.Count -ge 1 -and @($rel | Where-Object { (Format-Call $_) -cne $ofBeta }).Count -eq 0 -and $reads.Count -eq 0) 'Beta''s lease is released and alpha''s never, with no status -Host and no ssh' -Plants 'ka1-stale-kept', 'ka11-stopped-left', 'ka25-exit1-fails-whole' -Why "Releases: $($rel.Count); reads: $($reads.Count)."
+    Add-IdleTripwires
+  } }
 } finally {
   try {
     Restore-CaseEnvironment

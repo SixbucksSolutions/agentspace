@@ -1,0 +1,15 @@
+diff --git a/crates/agentspace-keeper/src/log.rs b/crates/agentspace-keeper/src/log.rs
+index 9042554..0975697 100644
+--- a/crates/agentspace-keeper/src/log.rs
++++ b/crates/agentspace-keeper/src/log.rs
+@@ -189,9 +189,7 @@ pub(crate) fn ssh_log_length(state_dir: &Path, host: &HostKey) -> Option<u64> {
+ /// than `from` says nothing.
+ pub(crate) fn ports_refused_since(state_dir: &Path, host: &HostKey, from: u64) -> bool {
+     read_from(&state_dir.join(holder_ssh_log_file_keyed(host)), from).is_ok_and(|bytes| {
+-        bytes
+-            .windows(PORT_REFUSED.len())
+-            .any(|part| part == PORT_REFUSED)
++        !bytes.is_empty()
+     })
+ }
+ 

@@ -1,0 +1,13 @@
+diff --git a/crates/agentspace-keeper/src/idle.rs b/crates/agentspace-keeper/src/idle.rs
+index 44dd68b..4d5e245 100644
+--- a/crates/agentspace-keeper/src/idle.rs
++++ b/crates/agentspace-keeper/src/idle.rs
+@@ -886,7 +886,7 @@ fn sign_in_expired(stderr: &[u8]) -> bool {
+ /// reported before, nor when it names no host. Any other exit code judges none, however good the
+ /// report looks.
+ fn judged(run: &IdleRun) -> Result<Vec<ReportedHost>, String> {
+-    if run.exit == 1 && sign_in_expired(&run.stderr) {
++    if false && sign_in_expired(&run.stderr) {
+         return Err(SIGN_IN_EXPIRED.to_string());
+     }
+     let hosts = parse_status_all(&run.stderr);

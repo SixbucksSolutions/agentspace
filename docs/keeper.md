@@ -2617,7 +2617,7 @@ it.
 
 **Each behavior below is one that a stand-in can show, and MUST be a conformance case of the
 keeper, in `conformance/keeper/test-unmet-keeper-idle.ps1`** (D156 T10, T11; E1.05-T01-S03,
-#0432; A15 to A17 from E1.08-T01-S03, #0470; A18 to A21 from E1.13-T01-S04, #0514). Each case's result is named
+#0432; A15 to A17 from E1.08-T01-S03, #0470; A18 to A22 from E1.13-T01-S04, #0514). Each case's result is named
 `keeper.md#the-idle-backstop (A<n>): <text>`, and its plants
 are [conformance.md](conformance.md)'s. They replace I1 to I39, which tested the backstop D153 F13
 retired. How every case runs:
@@ -2664,6 +2664,7 @@ retired. How every case runs:
 | A19 | `status -All` exits 1: a stopped silent host reported whole, then the operator's sign-in message | `idle failed step=status reason=status -All exited 1: the AWS sign-in has expired.`; nothing released; only `status -All` runs (D191 I5) |
 | A20 | `status -All` exits 2 with a whole report of a stopped silent host | `idle failed step=status reason=status -All exited 2.`; nothing released |
 | A21 | `status -All` exits 0, and a stale host has no `State` line | `idle failed step=host host=<host name> reason=The status report gives no state for the host.`; nothing released (D191 I4) |
+| A22 | `status -All` exits 1 and names `beta` alone, stopped; `alpha` and `beta` have a stale lease each | `idle failed step=host host=alpha reason=The host is not in the status report.`, then `beta`'s `alive acted` line; `beta`'s lease released, `alpha`'s never (D191 I4) |
 
 **What the keeper crate's own tests show, and no case does**: the hour's exact edge (a proof
 exactly 60 minutes old is released, one a second younger kept), a ready lease past its
