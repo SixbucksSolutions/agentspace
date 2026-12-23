@@ -708,6 +708,9 @@ function Use-BdLab {
   $savedCwd = [Environment]::CurrentDirectory
   try {
     $lab = New-ConformanceHome
+    # Both projects of the cases are known to agentspace (v1.13): listed for linux/amd64 alone, so a create for the
+    # one with no host is unsatisfiable and starts nothing.
+    Set-ConformanceListedElsewhere -ConformanceHome $lab -Name $script:BdProject, $script:BdNoHost
     $ctx = New-BdContext -Lab $lab -Name $Name
     & $Body $ctx
     if ($ctx.Cur) { Stop-BdBoard -Ctx $ctx }
@@ -1166,7 +1169,8 @@ Use-BdLab -Name 'the equal leases' -Body {
     return , $p
   }
 
-  # Unsatisfiable, for a project with no host and not on the list: size, sized_for and the TTL asked for need no host.
+  # Unsatisfiable, for a project with no host and not approved for the platform: size, sized_for and the TTL asked for
+  # need no host.
   $unsat = @(
     @{ N = "a plan of 12 agents, size m, for its only turn$(Get-PspTag -Agents 12)"; Ticket = '60'; Plan = 'pb'; Turn = $null; Ttl = $null; Codes = @('no_capacity'); Size = 'm' }
     @{ N = "the same plan with --ttl 3h$(Get-PspTag -Agents 12)"; Ticket = '60'; Plan = 'pb'; Turn = $null; Ttl = '3h'; Codes = @('no_capacity'); Size = 'm' }

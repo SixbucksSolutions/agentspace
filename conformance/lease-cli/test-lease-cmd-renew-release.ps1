@@ -24,6 +24,7 @@
 $ErrorActionPreference = 'Stop'
 . (Join-Path $PSScriptRoot 'harness.ps1')
 . (Join-Path $PSScriptRoot 'lease-check-support.ps1')
+. (Join-Path $PSScriptRoot 'lease-cli-common.ps1')
 
 $none = '00000000-0000-4000-8000-000000000000'
 $unknownId = '3b6c1d2e-5f40-4a8b-9c7d-1e2f3a4b5c6d'
@@ -242,6 +243,9 @@ try {
       $true
     }
 
+    # gamma has no host, and from v1.13 a create for a project agentspace does not know is refused: it is listed, for
+    # linux/amd64 alone.
+    Set-ConformanceListedElsewhere -ConformanceHome $lab -Name 'gamma'
     $unsat = Invoke-CcLease $lab @('create', '--project', 'gamma', '--size', 'xxl')
     $du = ConvertFrom-CcJson $unsat.Stdout
     $uId = if ($du) { [string]$du['id'] } else { $none }

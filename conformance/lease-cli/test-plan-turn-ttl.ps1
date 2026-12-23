@@ -541,12 +541,14 @@ function Set-TtHosts {
 }
 
 # Makes a throwaway home for a group of cases, with no CA unless -KeepCa, a plans folder that is the program's working folder
-# and the recording stand-in every create names.
+# and the recording stand-in every create names. Its project list names ttnocap for linux/amd64 alone, so a lease for that
+# project is one for a project agentspace knows (v1.13) and, with no host, is unsatisfiable.
 function Initialize-TtLab {
   param([Parameter(Mandatory)]$Lab, [string]$Name, [switch]$KeepCa)
   $script:TtLab = $Lab
   $script:TtDir = Join-Path $Lab.Root 'plans'
   Reset-PvState -Lab $Lab
+  Set-ConformanceListedElsewhere -ConformanceHome $Lab -Name 'ttnocap'
   if (-not $KeepCa) { Remove-PvCa -Lab $Lab }
   New-Item -ItemType Directory -Force -Path (Assert-ConformancePath -ConformanceHome $Lab -Path $script:TtDir) | Out-Null
   $script:TtStandIn = New-PvStandIn -Lab $Lab -Name $Name

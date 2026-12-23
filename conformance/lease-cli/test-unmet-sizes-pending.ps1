@@ -25,7 +25,8 @@
 #   Z14  While the project has a pending lease of the EC2 driver at a size in SIZES, every new lease of it
 #        is pending (pin P2), the stand-in started by the 5-minute rule (pin P27); a pending record that
 #        a run would not place holds nothing (pin P20).
-#   Z15  With no hosts.json, swimcoach has no host and no capacity at any size (D128, which ends the implied record).
+#   Z15  With no hosts.json, swimcoach has no host and, with no entry, is unknown to agentspace at any size (D128,
+#        which ends the implied record; from v1.13 a create for it fails with unknown_project, D191 U1).
 #   Z16  A create for a listed project writes a registry with its creating record alone, never a seed (D128).
 # `place_pending`'s placed, refused and left outcomes are not a lease CLI row: driver.md, "What no stand-in
 # for the lease CLI shows", gives them to the driver crate's tests and to the operator's cases of
@@ -564,26 +565,31 @@ Test-SqZ14Other -Label 'A stored pending record of the project at l with no driv
 
 # ---- Z15 ----------------------------------------------------------------------------------------------
 # A missing file reads as a registry with no records (D128, which ends D45's seed and its implied type), so
-# swimcoach has no host and, with no entry in the project list, no capacity, at any size.
+# swimcoach has no host and, with no entry in the project list, is a project agentspace does not know, at any
+# size (v1.13, D191 U1).
 foreach ($sizeCase in @(@('the default size', ''), @('--size l', 'l'))) {
   $sizeWords = $sizeCase[0]
   $sizeArg = $sizeCase[1]
-  Use-PvLab -Name "Z15 ($where, D128): With no hosts.json, a create for swimcoach with $sizeWords answers unsatisfiable with the one reason no_capacity, starts nothing, makes no lease folder and leaves hosts.json absent (plant R3-missing-file-is-empty)" -Body ({
+  Use-PvLab -Name "Z15 ($where, D128): With no hosts.json, a create for swimcoach with $sizeWords fails with unknown_project, records nothing, starts nothing, makes no lease folder and leaves hosts.json absent (plant R3-missing-file-is-empty)" -Body ({
     param($lab)
     $standIn = New-PvStandIn -Lab $lab -Name 'tripwire'
     $run = if ($sizeArg) { Invoke-SqCreate -Lab $lab -Project 'swimcoach' -Size $sizeArg -StandIn $standIn } else { Invoke-SqCreate -Lab $lab -Project 'swimcoach' -StandIn $standIn }
-    $p = Get-PvUnsatisfiableDocProblems -Run $run -Project 'swimcoach' -Codes @('no_capacity')
+    $p = Get-ConformanceUnknownProjectProblems -Run $run -Project 'swimcoach'
     foreach ($x in (Get-PvNoStartProblems -StandIn $standIn)) { $p.Add($x) }
-    foreach ($x in (Get-PvLeaseFilesProblems -Lab $lab)) { $p.Add($x) }
+    foreach ($x in (Get-PvNothingRecordedProblems -Lab $lab)) { $p.Add($x) }
     if (Test-Path -LiteralPath (Get-PvHostsPath $lab)) { $p.Add('hosts.json was made') }
     return , $p
   }.GetNewClosure())
 }
 
 # ---- Z16 ----------------------------------------------------------------------------------------------
-Use-PvLab -Name "Z16 ($where, D128; $starting, step 4): With no hosts.json and a projects.json listing the project, a create with the default size answers pending and starts the stand-in once, leaving a hosts.json that validates and holds the project's new creating record alone, with no other record; then a create for swimcoach with the default size answers unsatisfiable with no_capacity, starts nothing more and leaves hosts.json as it was (plant R3-missing-file-is-empty)" -Body {
+Use-PvLab -Name "Z16 ($where, D128; $starting, step 4): With no hosts.json and a projects.json listing the project, and swimcoach for linux/amd64 alone, a create with the default size answers pending and starts the stand-in once, leaving a hosts.json that validates and holds the project's new creating record alone, with no other record; then a create for swimcoach with the default size answers unsatisfiable with no_capacity, starts nothing more and leaves hosts.json as it was (plant R3-missing-file-is-empty)" -Body {
   param($lab)
-  Set-PvProjects -Lab $lab -Names @($script:SqProject)
+  # One list for both projects, in one write: the case's project, approved for linux/arm64, and swimcoach, listed for
+  # linux/amd64 alone, so it is known to agentspace (v1.13) and, with no record, has no capacity.
+  $list = '{"version":0,"projects":[{"name":"' + $script:SqProject + '","approved":"2026-11-20"},{"name":"swimcoach","approved":"2026-11-20","platforms":[{"platform":"linux/amd64","approved":"2026-11-20"}]}]}'
+  if (-not (Test-ConformanceSchema -Json $list -Schema 'state/projects.state.schema.json')) { throw 'The case wrote a projects.json that does not validate against its schema.' }
+  Write-PvText -Lab $lab -Path (Get-PvProjectsPath $lab) -Text ($list + "`n")
   $first = New-PvStandIn -Lab $lab -Name 'run1'
   $second = New-PvStandIn -Lab $lab -Name 'run2'
   $before = Get-CcNowSecond

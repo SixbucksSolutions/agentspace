@@ -86,6 +86,9 @@ try {
     # that the two creates answer ready; it is removed with the registry, so every record below is a seed of this file's.
     [void](Remove-ConformanceHolderLeases -ConformanceHome $h)
   }
+  # From v1.13 a create for a project agentspace does not know is refused, and no host is left here: alpha and beta are
+  # listed, for linux/amd64 alone, so the pending alpha lease below still has no approval for a host on its platform.
+  Set-ConformanceListedElsewhere -ConformanceHome $h -Name 'alpha', 'beta'
   $u1 = New-Seed 'alpha' @('--size', 'xxl')
   $u2 = New-Seed 'beta' @('--size', 'xxl')
   # v0.12 (lease-api.md#platform, D98): linux/amd64 is supported, so with no host it would be no_capacity from the registry, not an

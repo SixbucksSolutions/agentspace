@@ -60,6 +60,7 @@
 $ErrorActionPreference = 'Stop'
 . (Join-Path $PSScriptRoot 'harness.ps1')
 . (Join-Path $PSScriptRoot 'lease-check-support.ps1')
+. (Join-Path $PSScriptRoot 'lease-cli-common.ps1')
 # The stable alias's helpers (E1.0-T00-S02, D118): a ready create also makes the project's stable alias in agentspace.d.
 . (Join-Path $PSScriptRoot 'lease-stable-common.ps1')
 
@@ -230,8 +231,10 @@ try {
 
     # Under D54 a create is ready only for a project with a ready host (E0.07-T04-S01). Every project
     # a ready create below uses gets one, once, before any process runs. The unsatisfiable creates
-    # (conc1..6, gatec, locked) are unsupported requests, which never reach the host registry.
+    # (conc1..6, gatec, locked) are unsupported requests, which never reach the host registry. From v1.13 a create for
+    # a project agentspace does not know is refused, so those projects are listed, for linux/amd64 alone.
     [void](Add-ConformanceReadyHost -ConformanceHome $lab -Project 'ready1', 'ready2', 'ready3', 'mixa', 'mixb', 'gatea', 'gateb', 'lockedready')
+    Set-ConformanceListedElsewhere -ConformanceHome $lab -Name 'conc1', 'conc2', 'conc3', 'conc4', 'conc5', 'conc6', 'gatec', 'locked'
     # The function returns its array whole (`, @(...)`), so it is taken as returned: an @() around
     # the call would nest it, and -cnotcontains would then exclude no holder.
     $script:CcHolderIds = Get-ConformanceHolderIds -ConformanceHome $lab

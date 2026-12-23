@@ -319,7 +319,9 @@ foreach ($size in 'xs', 's', 'm', 'l', 'xl') {
 # A host registry and a project list that do not validate, and no CA, give the same answers as a good set: an
 # unsupported size is decided before any of them is read. The good set also holds a live ready lease of the
 # project on a host at the type of m, which would refuse a supported request for l with no_capacity: an
-# unsupported request lists its unsupported_* reasons alone, never no_capacity (lease-api.md, "Fields").
+# unsupported request lists its unsupported_* reasons alone, never no_capacity (lease-api.md, "Fields"). The good set's
+# project list names the project for linux/amd64 alone: its host is on linux/arm64, so without the entry a create for
+# windows/arm64 would be for a project agentspace does not know (v1.13).
 function Test-SpUnsupportedSize {
   param([string]$Label, [bool]$Broken)
   $sub = @{ Label = $Label; Broken = $Broken }
@@ -332,6 +334,7 @@ function Test-SpUnsupportedSize {
     } else {
       [void](Set-SpHosts -Lab $lab -Records @((New-SpHostRecord -InstanceType $script:SpType['m'])))
       Set-SpLeases -Lab $lab -Records @((New-SpLeaseRecord -State 'ready' -CreatedAgo 60 -ExpiresAt (Get-SpTime 3540)))
+      Set-ConformanceListedElsewhere -ConformanceHome $lab -Name $script:SpProject
     }
     $standIn = New-PvStandIn -Lab $lab -Name 'tripwire'
     $sizeMessage = "Size 'xxl' is not supported; v0 supports sizes s, m, l and xl, and xs on linux/arm64 and linux/amd64."

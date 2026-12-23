@@ -33,9 +33,10 @@
 # No case needs a CA: the first thing a home's cases do is remove the throwaway CA the harness made, so that a
 # case which passed only because a CA was there cannot pass. No case reaches a provisioning run: every create
 # names the recording stand-in of provision-standin.ps1 as AGENTSPACE_PROVISION_CMD, and a result at the end of
-# each home shows it was never started. A project that has no host and is not on the project list answers
-# `unsatisfiable` with `no_capacity` before any host is made (D54), so a plan a size holds is answered with no
-# run. Every plan file is written inside the throwaway home, through Assert-ConformancePath, and the program is
+# each home shows it was never started. A create for a project agentspace does not know is refused as
+# unknown_project (v1.13), so the home whose plans are accepted lists its projects for linux/amd64 alone: a
+# project with no host and no approval for its lease's platform answers `unsatisfiable` with `no_capacity`
+# before any host is made (D54), so a plan a size holds is answered with no run. Every plan file is written inside the throwaway home, through Assert-ConformancePath, and the program is
 # run with the plans folder as its working folder, so an argument is a bare file name and no message holds a
 # path of the machine's. A failure reason is masked before it is printed.
 #
@@ -341,8 +342,8 @@ function Get-PeTooLargeProblems {
 }
 
 # The problems with an answer to a plan a size holds: a lease that validates, with sized_for, and with no
-# plan_too_large; the project has no host and is not on the list, so its reason is no_capacity (D54), whatever
-# the size.
+# plan_too_large; the project has no host and is not approved for the platform, so its reason is no_capacity
+# (D54), whatever the size.
 function Get-PeFitsProblems {
   param([Parameter(Mandatory)]$Run, [Parameter(Mandatory)][string]$Turn, [Parameter(Mandatory)][int]$Agents, [AllowNull()]$PlanName, [string]$Size)
   $p = [System.Collections.Generic.List[string]]::new()
@@ -714,6 +715,10 @@ try {
   $h2 = New-ConformanceHome
   Initialize-PeLab -Lab $h2
   $planName = 'pe-plan'
+  # Each project this home creates for is known to agentspace and has no host: listed for linux/amd64 alone.
+  # pe-host is known by the ready host added below.
+  Set-ConformanceListedElsewhere -ConformanceHome $h2 -Name 'pe-case', 'pe-kept', 'swimcoach'
+  $listBefore = Get-CcFileHash (Join-Path $h2.UserProfile '.agentspace\projects.json')
 
   # --- Plans that are accepted: the other side of each bound, so a refusal above is not a refusal of everything ---
   function Test-PeAccepted {
@@ -836,7 +841,7 @@ try {
   if ($script:PeLeases -lt 30) { $p.Add("Only $($script:PeLeases) lease documents were read, so nothing shows that a plan_too_large create was answered") }
   if ((Get-CcFileHash (Join-Path $h2.UserProfile '.agentspace\hosts.json')) -cne $hostsBefore) { $p.Add('The host registry changed') }
   if (Test-Path -LiteralPath (Join-Path $h2.UserProfile '.agentspace\hosts')) { $p.Add('The hosts folder was made') }
-  if (Test-Path -LiteralPath (Join-Path $h2.UserProfile '.agentspace\projects.json')) { $p.Add('A project list was made') }
+  if ((Get-CcFileHash (Join-Path $h2.UserProfile '.agentspace\projects.json')) -cne $listBefore) { $p.Add('The project list changed') }
   Complete-PeCheck -Name 'lease-api.md#agentspace-lease-create: A plan_too_large create changes no host: no registry change, no host folder' -Problems $p
 
   # --- What a plan_too_large create leaves: a kept lease, and nothing issued, with no CA ---

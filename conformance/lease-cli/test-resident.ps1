@@ -180,6 +180,9 @@ try {
   Test-RsUsage $lab "$usage`: create --resident --size, with no size, is a size with no value, a usage error on field size (no plant: no plant of this file changes a flag that has no value)" ($W + @('--resident', '--size')) -Field size
 
   # ---- xs on windows/amd64, never met (P4): no CA and no host --------------------------------------------------------------
+  # From v1.13 a create for a project agentspace does not know is refused: rswin, and rsplain below, have no host and are
+  # listed, for linux/amd64 alone, in one write.
+  Set-ConformanceListedElsewhere -ConformanceHome $lab -Name 'rswin', 'rsplain'
   $win = Invoke-CcLease -Lab $lab -Arguments @('create', '--project', 'rswin', '--platform', 'windows/amd64', '--resident')
   $wd = ConvertFrom-CcJson $win.Stdout
   Test-Cc "$create`: create --resident --platform windows/amd64, with no --size, asks for xs, which it has not: unsatisfiable with exactly one reason, unsupported_size, size xs, exit 0, and the document carries resident true (plants rs12-doc-no-resident, rs21-win-resident-size-m)" {

@@ -15,9 +15,10 @@
 #     agentspace-host.<project>, then UserKnownHostsFile with agentspace's known_hosts by its full
 #     path), "The host registry" and "Agentspace's host keys".
 #
-# - C3   A swimcoach lease with no hosts.json is unsatisfiable, with no_capacity: a missing registry
-#        reads as no records, so swimcoach has no host and no entry (D128; plant R3-missing-file-is-empty).
-#        Starting nothing and leaving hosts.json absent hold too. When the registry holds swimcoach's
+# - C3   A swimcoach create with no hosts.json fails with unknown_project (v1.13, D191 U1; until then it
+#        answered unsatisfiable with no_capacity): a missing registry reads as no records, so swimcoach has
+#        no host and no entry (D128; plant R3-missing-file-is-empty).
+#        Starting nothing, recording nothing and leaving hosts.json absent hold too. When the registry holds swimcoach's
 #        record, stack agentspace-host-swimcoach, beside another ready host, the lease has the alias of
 #        state.md, "A lease alias for a host", with HostKeyAlias agentspace-host.swimcoach, as any
 #        project's has (D128).
@@ -54,6 +55,7 @@
 $ErrorActionPreference = 'Stop'
 . (Join-Path $PSScriptRoot 'harness.ps1')
 . (Join-Path $PSScriptRoot 'lease-check-support.ps1')
+. (Join-Path $PSScriptRoot 'lease-cli-common.ps1')
 
 $utf8 = [Text.UTF8Encoding]::new($false)
 $script:PgNegWaitMs = 4000
@@ -232,17 +234,15 @@ try {
     $hostsPath = Join-Path $lab.UserProfile '.agentspace\hosts.json'
     $projectsPath = Join-Path $lab.UserProfile '.agentspace\projects.json'
 
-    # ---- C3: swimcoach, no hosts.json: no host and no entry, so no_capacity (D128) ------------------------
+    # ---- C3: swimcoach, no hosts.json: no host and no entry, so unknown_project (D128, D191 U1) -----------
     Reset-PgCase $lab
     $si = New-PgStandIn $lab
     $run = Invoke-CcLease -Lab $lab -Arguments @('create', '--project', 'swimcoach') -EnvVars @{ AGENTSPACE_PROVISION_CMD = $si.Cmd }
-    $doc = ConvertFrom-CcJson $run.Stdout
     $starts = Wait-PgNoStart $si
-    Test-Cc "C3 ($wherePlaces): A create for swimcoach with no hosts.json answers unsatisfiable with the one reason no_capacity, since a missing registry reads as no records (plant R3-missing-file-is-empty)" {
-      if (-not (Test-CcSuccess $run)) { return "The create gave $(Format-CcRun $run)" }
-      if ($null -eq $doc -or $doc['state'] -cne 'unsatisfiable') { return 'The lease is not unsatisfiable.' }
-      $codes = @($doc['reasons'] | ForEach-Object { $_['code'] })
-      if ($codes.Count -ne 1 -or $codes[0] -cne 'no_capacity') { return 'The reasons are not the one no_capacity.' }
+    Test-Cc "C3 ($wherePlaces): A create for swimcoach with no hosts.json fails with unknown_project and records nothing, since a missing registry reads as no records (plant R3-missing-file-is-empty)" {
+      $p = Get-ConformanceUnknownProjectProblems -Run $run -Project 'swimcoach'
+      if ($p.Count -gt 0) { return ($p -join '; ') + '.' }
+      if (Test-Path -LiteralPath (Join-Path $lab.StateDir 'leases.json')) { return 'A lease state file was made.' }
       $true
     }
     Test-Cc "C3 ($wherePlaces): The same create starts nothing, makes no alias file and leaves hosts.json absent, and no project list is made (plant R3-missing-file-is-empty)" {

@@ -331,3 +331,27 @@ with `scripts\plant-verdict.ps1`. Each conformance result they are meant for, in
 | pc12 (`pc12-refused-but-changed`) | A repeat that differs is refused, but its entry is dated today all the same | `a_repeat_that_differs_is_refused_platform_first_and_changes_nothing` |
 | pc13 (`pc13-sorts-platforms`) | The platforms are written sorted by name, not in the order given | `each_platform_is_written_as_given_once_each_and_linux_arm64_alone_is_left_out` |
 | pc14 (`pc14-operator-stdout`) | What the operator prints goes to stdout, beside the document | `the_installed_operator_reads_our_stdin_and_its_stdout_goes_to_our_stderr`, on Linux |
+
+## The v1.13 unknown project plants
+
+These are the plants of the project check (E1.13-T01-S07, #0515; D191 U1 to U4). The rules of the first
+section apply to them as written: a plant is a test asset, applied only to a `git archive` extraction
+outside every worktree, with a `CARGO_TARGET_DIR` of its own, and a conformance verdict is read with
+`scripts\plant-verdict.ps1`. Each result of `test-unknown-project.ps1` names its plants, or says
+`(no plant: <why>)`; which results each plant MUST fail is in
+[conformance.md](../../../docs/conformance.md), "v1.13-T01-S07's cases and plants".
+
+- **`patches\up1.patch` to `patches\up9.patch` are the nine**, each one fault under `crates/`, as a diff
+  relative to the tree's root. No script makes them: the patch is the one definition of each.
+
+| Plant | The fault, which its patch MUST make | What it MUST leave as it was |
+|---|---|---|
+| up1 (`up1-no-check`) | The CLI never asks the driver whether it knows the project | Place's own `unknown_project` |
+| up2 (`up2-old-answer`) | up1, and place answers `unsatisfiable` with `no_capacity` for a project the list does not name | A listed project's answer |
+| up3 (`up3-check-after-sign-in`) | The project check comes after the sign-in check | The check's answers, and its place before the lock |
+| up4 (`up4-list-alone`) | The host registry is not read, so an unlisted project with a host is unknown | A list that cannot be read is still unsure |
+| up5 (`up5-any-platform`) | A host record on any platform counts as the lease's host | The project list's part |
+| up6 (`up6-unsure-is-unknown`) | A registry or a list that cannot be read answers that the project is unknown | Every answer from files that can be read |
+| up7 (`up7-approved-not-listed`) | The list's approval of the lease's platform is asked, in place of its entry of that name | The registry's part |
+| up8 (`up8-no-field`) | The error carries no `field` | Its code, its message and its exit code |
+| up9 (`up9-check-under-lock`) | The check comes after the sign-in check, the lease state lock and the read of the records | The check's answers |

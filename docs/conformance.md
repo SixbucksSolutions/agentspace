@@ -403,8 +403,11 @@ E0.04-T03-S03's (and, until it retired, `test-interop.ps1`, E0.05-T02-S05, #0103
 **What v0.07 changes for a run of the lease CLI's checks** (D48, D54, D55; [driver.md, Conformance
 cases for v0.07](driver.md#conformance-cases-for-v007)). From v0.07, a `create` or `get` can start a
 provisioning run, through the program `AGENTSPACE_PROVISION_CMD` names
-([lease-api.md, Environment](lease-api.md#environment)), and a throwaway home with no
-`projects.json` answers `unsatisfiable` with `no_capacity` for every project but `swimcoach`.
+([lease-api.md, Environment](lease-api.md#environment)), and in a throwaway home with no
+`projects.json` and no host record, a `create` answered `unsatisfiable` with `no_capacity` until v1.13.
+**From v1.13 such a `create` fails with `unknown_project`, exit 3** (D191 U1; [lease-api.md, The project
+check](lease-api.md#the-project-check)): a project is known only when `projects.json` names it or
+`hosts.json` holds a record of it on the lease's platform.
 - **No lease CLI case starts the real operator.** The harness gives the lease CLI a tripwire as
   `AGENTSPACE_PROVISION_CMD` ([The harness](#the-harness)), and a case that can reach `pending`
   MUST set its own stand-in through `-Environment`, one that records what it is given and makes no
@@ -416,8 +419,12 @@ provisioning run, through the program `AGENTSPACE_PROVISION_CMD` names
   first `create` ([The harness](#the-harness)), and `New-CcReadyLease` does so for the checks that
   use it. The v0.07 files write their own `hosts.json`, `projects.json` and held locks, in the forms
   of [state.md](state.md#the-host-registry), each write through `Assert-ConformancePath`: a listed
-  project for a case that expects `pending`, and nothing for a case that expects `no_capacity`. A
-  case that places a `swimcoach` lease needs neither file.
+  project for a case that expects `pending`; for a case that expects `unsatisfiable` with no host, an
+  entry that names the project for another platform alone, `linux/amd64` for a `linux/arm64` lease
+  (`Set-ConformanceListedElsewhere` in `lease-cli-common.ps1`, from v1.13); and nothing for a case that
+  expects `unknown_project`. A project with a record in `hosts.json` on the lease's platform needs no
+  entry. **The list is written whole**, so a home that several projects share names them all in one
+  write.
 - **A run needs no real `hosts.json` or `projects.json`, and MUST NOT name Terry's**: both are read
   from the throwaway home's `.agentspace` folder, under its `USERPROFILE`.
 - **v0.07's lease CLI files are `test-unmet-*` files** in `conformance/lease-cli/`, listed with
@@ -540,9 +547,10 @@ picks the size from it, prints `sized_for`, and answers `plan_too_large` for a p
   NOT, since the operator, keeper and schemas files load them.
 - **A plan answered `plan_too_large` needs no CA, no host and no run**: it is decided before any driver is
   asked (D81), so `test-plan-errors.ps1` removes the throwaway CA first. **A plan a size holds, made
-  for a project with no host that is not on the project list, is answered `unsatisfiable` with
-  `no_capacity` before any host is made** (D54), which is how a case reads `sized_for` and `size` with no
-  run. **A case that reaches a host, `ready` or `pending`, seeds its own `hosts.json`**, a record ready at
+  for a project with no host that the project list names for another platform alone, is answered
+  `unsatisfiable` with `no_capacity` before any host is made** (D54), which is how a case reads
+  `sized_for` and `size` with no run. From v1.13 the entry is needed for a `plan_too_large` answer too,
+  since the project check comes before the plan's size. **A case that reaches a host, `ready` or `pending`, seeds its own `hosts.json`**, a record ready at
   the size's `instance_type` as v0.09's cases do, and names v0.07's recording stand-in as
   `AGENTSPACE_PROVISION_CMD` (pin P12).
 - **The footprint is not in the contract** (D76): today's 32 agents at once for `xl` is a constant of
@@ -596,7 +604,9 @@ a board, and only reads. **This section says what the suite needs for that, and 
   seam variable names either**: the lease CLI finds the receipt under `LOCALAPPDATA`, which the
   harness already points into the home ([The harness](#the-harness)).
 - **A board case needs no CA, no host and no run when its lease is `unsatisfiable`** (D54, D88): a
-  project that is not on the project list is answered `no_capacity` before any host is made. **A case
+  project that the project list names for another platform alone, and that has no host, is answered
+  `no_capacity` before any host is made. From v1.13 one that the list does not name at all is refused
+  with `unknown_project`, once the board has been read. **A case
   that reaches a host seeds its own `hosts.json` and names v0.07's recording stand-in as
   `AGENTSPACE_PROVISION_CMD`, as v0.09's and v0.10's cases do**, by the rule above for a case whose
   `create` or `get` can start a run. A case about a refusal of
@@ -1647,7 +1657,8 @@ enforces, as every result's does):
 6. **A board lease and the same plan given through `--plan` give the same size, `sized_for` and
    TTL** (D85, D86): the fixture's description holds the block built from the plan file the case
    also gives `--plan`, and the two printed documents are compared member by member. `size` and
-   `sized_for` on an `unsatisfiable` lease for a project not on the list need no host, and the TTL is
+   `sized_for` on an `unsatisfiable` lease for a project listed for another platform alone need no host,
+   and the TTL is
    `expires_at` minus `created_at` of a lease that is `ready` on a seeded host, **for `--turn` given
    and for none given** (D84, D85; pin P10).
 7. **`--board` and `--epic` with `--plan` or `--size`, and the other usage cases of pin P4**,
@@ -2855,9 +2866,9 @@ file's cases.
 
 | Check group | Spec sections it would enforce |
 |---|---|
-| `no_capacity` for a project with no host and not on the list, and the list against the registry (C1, C2, C17, C21, C24, C32) | [driver.md, Where it places a lease](driver.md#where-it-places-a-lease), [Unsatisfiable requests](driver.md#unsatisfiable-requests); [state.md, The project list](state.md#the-project-list), [The host registry](state.md#the-host-registry); [lease-api.md, `create`](lease-api.md#agentspace-lease-create) |
+| `unknown_project` for a project with no host and not on the list (`no_capacity` until v1.13), `no_capacity` for one listed for another platform alone, and the list against the registry (C1, C2, C17, C21, C24, C32) | [driver.md, Where it places a lease](driver.md#where-it-places-a-lease), [Unsatisfiable requests](driver.md#unsatisfiable-requests); [state.md, The project list](state.md#the-project-list), [The host registry](state.md#the-host-registry); [lease-api.md, `create`](lease-api.md#agentspace-lease-create) |
 | `pending` from `create`, and the provisioning run's start (C5 to C10, C16, C18, C22, C23, C27 to C31) | [driver.md, Starting a provisioning run](driver.md#starting-a-provisioning-run); [state.md, The host registry](state.md#the-host-registry), [The provisioning run's start](state.md#the-provisioning-runs-start), [The provisioning run's lock](state.md#the-provisioning-runs-lock), [The host registry lock](state.md#the-host-registry-lock); [lease-api.md, Environment](lease-api.md#environment) |
-| A lease alias for a `ready` host, swimcoach's as any project's, and `no_capacity` for swimcoach with no `hosts.json` (C3, C4, C20) | [driver.md, Where it places a lease](driver.md#where-it-places-a-lease); [state.md, A lease alias for a host](state.md#a-lease-alias-for-a-host), [The alias file](state.md#the-alias-file) |
+| A lease alias for a `ready` host, swimcoach's as any project's, and `unknown_project` for swimcoach with no `hosts.json` and no list, `no_capacity` until v1.13 (C3, C4, C20) | [driver.md, Where it places a lease](driver.md#where-it-places-a-lease); [state.md, A lease alias for a host](state.md#a-lease-alias-for-a-host), [The alias file](state.md#the-alias-file) |
 | A `pending` lease's `get`, `list` and `release` (C11 to C15, C19, C25, C26) | [driver.md, check_pending](driver.md#check_pending), [Release a lease](driver.md#release-a-lease), [The boundary](driver.md#the-boundary), [Starting a provisioning run](driver.md#starting-a-provisioning-run); [state.md, Release, and what it leaves](state.md#release-and-what-it-leaves); [lease-api.md, `get`](lease-api.md#agentspace-lease-get), [`list`](lease-api.md#agentspace-lease-list), [`release`](lease-api.md#agentspace-lease-release) |
 | The operator's `-Host` and `-All`, the registry, `deploy -Host`, the stack's status, `stack-parameters.json`, `-InstanceType`, the operator's folder and its sweep, and signing | [operator.md, Command line](operator.md#command-line), [Which host a command acts on](operator.md#which-host-a-command-acts-on), [The host registry, as the operator uses it](operator.md#the-host-registry-as-the-operator-uses-it), [Every host at once: `-All`](operator.md#every-host-at-once--all), [deploy](operator.md#deploy), [The stack](operator.md#the-stack), [The operator's folder, one per command](operator.md#the-operators-folder-one-per-command), [How the operator reaches a host](operator.md#how-the-operator-reaches-a-host), [up](operator.md#up), [down](operator.md#down), [status](operator.md#status), [grow](operator.md#grow); [state.md, The host registry](state.md#the-host-registry), [The operator's key and certificate](state.md#the-operators-key-and-certificate) |
 | `provision`, `place_pending` and the ready-host rule; `bootstrap`; `sync -Host` and `sync -All` | [operator.md, provision](operator.md#provision), [bootstrap](operator.md#bootstrap), [sync](operator.md#sync), [Every host at once: `-All`](operator.md#every-host-at-once--all), [The test seam](operator.md#the-test-seam); [driver.md, place_pending](driver.md#place_pending); [state.md, The provisioning run's log](state.md#the-provisioning-runs-log), [The provisioning run's lock](state.md#the-provisioning-runs-lock), [The project list](state.md#the-project-list) |
@@ -3256,7 +3267,7 @@ S01 and S03 branches' files with `git show` (E0.12-T04-S05, part 1), which are t
 |---|---|---|---|
 | `conformance/lease-cli/test-unmet-lease-platform-create.ps1` | **M1**, for each of `linux/amd64` and `windows/amd64`: a `create` with no `--profile` for a project whose record on that platform is `ready` at the platform's `m` type answers `ready` with the platform's default profile and its user, and starts nothing; **M15**, a `windows/amd64` lease made `ready` as M1 does, whose `renew` keeps `ssh.user` `agent` and whose `release` removes its alias file and folder with a `hosts.json` that is not valid; **LP1**, each of `s`, `m`, `l` and `xl` answering `ready` on each of the two new platforms for a record at that size's type ([lease-api.md, Size](lease-api.md#size)); **LP2**, a stored unsatisfiable `windows/amd64` lease with `agent-linux`, as v0.11 wrote it, printed by `get` and `list` as it was stored and never re-derived (the architect, 2026-11-26, for v0.12-T01, pin P25; [lease-api.md, Profile](lease-api.md#profile)) | [driver.md, Conformance cases for v0.12](driver.md#conformance-cases-for-v012); [lease-api.md, Platform](lease-api.md#platform), [Profile](lease-api.md#profile), [Size](lease-api.md#size) | #0261 (E0.12-T04-S01) |
 | `conformance/lease-cli/test-unmet-lease-platform-reasons.ps1` | **M2**, an unsupported platform (`windows/arm64`, `linux/amd64/v3`) answering one `unsupported_platform` reason, and **M3**, a profile that is not the platform's own answering one `unsupported_profile` reason, each with v0.12's message byte for byte and each run in two homes that give the same answers, one with every host and one with files that do not validate, so that no case passes by a build having read them | [driver.md, Conformance cases for v0.12](driver.md#conformance-cases-for-v012); [lease-api.md, Fields](lease-api.md#fields) | #0261 |
-| `conformance/lease-cli/test-unmet-lease-platform-place.ps1` | **M4**, **M5** and **M6**, a platform the project list does not approve (`no_capacity`, v0.12's message, or v0.07's with no entry) and one it approves (`pending`, a `creating` record appended at the file's end, the stand-in started once with five arguments); **M12**, the registry by project and platform; **M13**, a project list that cannot be read; **M14**, no `hosts.json` and no `projects.json` | [driver.md, Where it places a lease](driver.md#where-it-places-a-lease) | #0261 |
+| `conformance/lease-cli/test-unmet-lease-platform-place.ps1` | **M4**, **M5** and **M6**, a platform the project list does not approve (`no_capacity`, v0.12's message; with no entry, `unknown_project` from v1.13, and v0.07's `no_capacity` message until then) and one it approves (`pending`, a `creating` record appended at the file's end, the stand-in started once with five arguments); **M12**, the registry by project and platform; **M13**, a project list that cannot be read; **M14**, no `hosts.json` and no `projects.json` | [driver.md, Where it places a lease](driver.md#where-it-places-a-lease) | #0261 |
 | `conformance/lease-cli/test-unmet-lease-platform-hosts.ps1` | **M7** to **M11**: a host's `ready` leases on another platform holding nothing here, the `m8a` column's sizes, a record at another column's type meeting no size, each host's own `provision.lock`, and a `get` of a stored `pending` `windows/amd64` lease starting the run for its own platform | [driver.md, On a ready host](driver.md#on-a-ready-host), [Sizes and instance types](driver.md#sizes-and-instance-types), [Lock order](driver.md#lock-order) | #0261 |
 | `conformance/lease-cli/lease-platform-common.ps1` | **No case:** the common file of the four above, prefix `Lp`, owned by S01 alone (the architect, 2026-11-27, for v0.12-T04, pin P17) | [The shared mask](#the-shared-mask) | #0261 |
 | `conformance/keeper/test-unmet-platform-holders.ps1` | **H19 to H29**, all in this one file (the architect, 2026-11-26, for v0.12-T04, pin P9): **H19**, one holder for each platform's host of a project and never one through both, with the records and logs of each; **H20**, the pass's turns in the registry's file order and no sorted order; **H21** and **H22**, a lease's host found by its project and platform, and a lease on a platform with no host on none; **H23**, the pass stopping a `windows/amd64` holder that no ready lease explains and keeping the `linux/arm64` one; **H24**, **H25** and **H26**, the file names that are no record, a record whose `platform` member disagrees with its name, and two hosts' records never read as each other's; **H27**, a holder log rotated by its host name; **H28**, failures, backoffs and graces that are one host's alone. **H29 is shown by two cases of this file's own, H29a and H29b**: a registry of the box and two projects with no record naming a platform, and the same with every record holding `linux/arm64`, each started, kept and stopped line for line as v0.11 did. It adds no mode to `keeper-common.ps1` | [keeper.md, Conformance cases for a host per project and platform](keeper.md#conformance-cases-for-a-host-per-project-and-platform) | #0263 (E0.12-T04-S03) |
@@ -4324,7 +4335,7 @@ request's body).
 | `conformance/operator/test-unmet-host-deploy.ps1` (U4), `test-unmet-platform-deploy-sync.ps1` (W9), `test-unmet-host-deploy-registry.ps1`, `test-unmet-host-deploy-size.ps1` | A host's new stack is created with `SshPublicKey`, `SubnetId`, `VpcId`, `HostName=<its stack>`, `CaPublicKey` and `ImageId`, in that order, and `InstanceType` last when `-InstanceType` is given; an existing stack is updated with no override but `InstanceType`; a deploy over no registry is the no-host message and writes nothing | R3 |
 | `conformance/operator/test-unmet-host-proxy-lookup.ps1`, `test-unmet-proxy-not-ready.ps1`, `test-unmet-platform-proxy.ps1`, `test-unmet-host-proxy-instance-id.ps1`, `test-unmet-proxy-steps.ps1` | A ProxyCommand given no argument is refused (no host or lease alias was given), over a valid registry and over a missing one, and makes no `hosts.json`; an alias no lease has, a ready lease whose host is not ready and a missing lease state file are refused, never sent to another host; an unreadable lease state file refuses every argument form; a registry with a record whose stack names another project is not valid; swimcoach's ordinary record is reached by `agentspace-host.swimcoach` like any host's | R3 |
 | `conformance/operator/test-unmet-usage-help.ps1`, `test-unmet-platform-flag.ps1`, `test-unmet-host-commands-line.ps1` | The usage lines and help texts, byte for byte from the Help blocks of `docs/operator.md`; the accepted lines are given `-Host swimcoach`, and the system-folder cases are given a host | |
-| `conformance/lease-cli/test-unmet-host-alias-bytes.ps1` (C3), `test-unmet-lease-platform-place.ps1` (M14), `test-unmet-no-capacity.ps1`, `test-unmet-sizes-pending.ps1` (Z15 to Z17) | No `hosts.json` is `no_capacity` for swimcoach at every size; a listed project over no registry is `pending` and writes its own record alone; swimcoach's ordinary record gives `HostKeyAlias agentspace-host.swimcoach`; a record whose stack names another project fails the lookup | R3 |
+| `conformance/lease-cli/test-unmet-host-alias-bytes.ps1` (C3), `test-unmet-lease-platform-place.ps1` (M14), `test-unmet-no-capacity.ps1`, `test-unmet-sizes-pending.ps1` (Z15 to Z17) | No `hosts.json` is `no_capacity` for swimcoach at every size, and from v1.13 `unknown_project` with no entry in the list; a listed project over no registry is `pending` and writes its own record alone; swimcoach's ordinary record gives `HostKeyAlias agentspace-host.swimcoach`; a record whose stack names another project fails the lookup | R3 |
 | `conformance/keeper/test-unmet-hosts-pass.ps1` (H2, H2c, H2d, H2e, H2f, H12, H30), `test-unmet-hosts-watch.ps1` (H15), `test-unmet-platform-holders.ps1` | No registry holds nothing for any lease (H2); swimcoach's ordinary record's holder is recorded in `board-holder.swimcoach.json`, its log is `board-holder-ssh.swimcoach.log` and its line ends in `host=swimcoach` (H2c), and no host's holder is recorded in `board-holder.json`, a leftover v0.06 one being ignored and left as it was (H30); a holder recorded in `board-holder.swimcoach.json` with no lease gets swimcoach's turn and is stopped (H2f); a registry that cannot be read, a record on another platform whose stack has no form of D91's among them, fails the pass (H12) | R3 |
 | `scripts\test-retire-v10-box-record.ps1` | One case for each outcome of pin P7 and ruling R3: the record first, in the middle, last and alone; bytes kept (BOM, CRLF, indentation); the list with entries, empty, with whitespace and with swimcoach already there (the one-line output); every refusal; the 30 s `hosts.lock` wait; the `provision.lock` held and free; `.ssh` untouched; the read-back plant in a copy, the restore, the saved copies kept, and the exit-5 line that names the copies the files were put back to and says a rerun needs them removed (ruling R5), with swimcoach's entry added and already there; the shipped script's marker inert; the output holding no planted value or path. It runs the script as a child in a throwaway home under `target\writer\homes` and refuses a home equal to the starting profile before any child starts | S1 to S9, S2b |
 
@@ -5959,6 +5970,66 @@ the results in the table; each plant's `cargo test -p agentspace-box -p agentspa
 Rust column. Of the other six files, the cases that sign, one that needs a Windows file lock and three of the guard
 file fail on Linux, at the story's base and head alike, and the two that build the `localswim` CLI are one skip.
 
+### v1.13-T01-S07's cases and plants
+
+**RFC 2119 keywords again.** E1.13-T01-S07 (#0515; D191 U1 to U4) makes a `create` for a project agentspace does
+not know fail at once with the error code `unknown_project`, exit 3, leaving nothing behind
+([lease-api.md, The project check](lease-api.md#the-project-check); [driver.md,
+check_project](driver.md#check_project)). A project is known when the project list names it or the host registry
+holds a record of it on the lease's platform. **The installed v1.12 programs fail `test-unknown-project.ps1`'s
+`UK` results**, since they answer an `unsatisfiable` lease; **a v1.13 build MUST pass every result line.**
+
+| File | Cases it holds, or what changed | Spec section | Card |
+|---|---|---|---|
+| `conformance/lease-cli/test-unknown-project.ps1`, new | The cases below, 18 results with a CA, each in a home of its own; SKIPPED when no CA could be made | [lease-api.md, The project check](lease-api.md#the-project-check), [Messages](lease-api.md#messages); [driver.md, check_project](driver.md#check_project) | #0515 |
+| `conformance/lease-cli/lease-cli-common.ps1`, changed | No case of its own: `unknown_project` exits 3; its message, the check of its whole error document, and `Set-ConformanceListedElsewhere` | [lease-api.md, Exit codes and errors](lease-api.md#exit-codes-and-errors) | #0515 |
+| `conformance/lease-cli/lease-platform-common.ps1`, changed | No case of its own: the message for a project with no entry is gone | [lease-api.md, Messages](lease-api.md#messages) | #0515 |
+| `test-unmet-no-capacity.ps1` (C1, C2), `test-unmet-lease-platform-place.ps1` (M4, M5, M14), `test-unmet-host-alias-bytes.ps1` (C3) and `test-unmet-sizes-pending.ps1` (Z15, Z16), changed | A case whose subject was the answer for an unlisted project with no host expects `unknown_project`, and that nothing is recorded or written; C1 and C2 keep `no_capacity` and the unsupported reasons through a project listed for another platform, and have one result more each | [driver.md, Where it places a lease](driver.md#where-it-places-a-lease) | #0515 |
+| `test-v1-compatible.ps1`, `test-v2-compatible.ps1` and `test-v3-compatible.ps1`, changed | Their `no_capacity` and other unlisted projects are listed for `linux/amd64` alone, so each keeps its result; one result more in each: an `unknown_project` error validates against v3's error schema and fails the older ones | [lease-api.md, Changes in v1.13, within v3](lease-api.md#changes-in-v113-within-v3) | #0515 |
+| `test-help.ps1`, changed | One result more: the exit code 3 line of `agentspace lease`'s help (no plant: none of v1.13's plants edits the help) | [lease-api.md, `agentspace lease`](lease-api.md#agentspace-lease) | #0515 |
+| `test-board-plan.ps1`, `test-create-get.ps1`, `test-lease-cmd-renew-release.ps1`, `test-lease-concurrency.ps1`, `test-lease-driver-outcomes.ps1`, `test-list.ps1`, `test-plan-errors.ps1`, `test-plan-sized-for.ps1`, `test-plan-sizes.ps1`, `test-plan-turn-ttl.ps1`, `test-resident.ps1`, `test-unmet-lease-platform-hosts.ps1` (X4), `test-unmet-release-ends-connections.ps1` (R12) and `test-unmet-sizes-place.ps1` (Z2), changed | No result added or dropped: a project with no host on its lease's platform is now listed for another platform, so that each case reads the answer it did before | [The harness](#the-harness) | #0515 |
+
+| Cases | What they show |
+|---|---|
+| `UK1`, `UK2` | A `create` for a project with no record, with no project list and with a list that names others, the project given in capitals: exit 3, empty stdout, the one error document byte for byte and valid; every file under the home's `.agentspace` and `.ssh` byte for byte as it was, so no lease state file is made and a seeded one is kept; no provisioning run and no AWS call |
+| `UK3` | The same with `--wait`, which does not wait |
+| `UK4` | The same with an expired sign-in, which is not asked about |
+| `UK5`, `UK6` | The same with a plan that a size holds, and with one of 33 agents, which none holds |
+| `UK7a` to `UK7c` | The same with an unsupported platform, profile and size |
+| `UK8` | A host on another platform alone does not make the project known |
+| `UK9` | While the case holds the lease state lock, the refusal comes at once and not after the 30-second wait |
+| `KP1` | A listed project with no host answers `pending` and starts one run, as before |
+| `KP2`, `KP3` | An unlisted project with a ready host on the platform is served, with no project list and with one that is not valid |
+| `KP4` | A listed project whose platform is not approved is `unsatisfiable` with `no_capacity` and its message byte for byte |
+| `KP5` to `KP7` | A list or a registry that is not valid, with no host, is `internal` and records nothing; with an expired sign-in it is `sign_in_expired` |
+
+**The plants** (one fault each; a result's tag names the plants it MUST fail under). Their patches are
+`conformance/lease-cli/plants/patches/up1.patch` to `up9.patch`
+([their README](../conformance/lease-cli/plants/README.md#the-v113-unknown-project-plants)).
+
+| Plant | The fault | The results tagged with it |
+|---|---|---|
+| `up1-no-check` | The CLI never asks the driver whether it knows the project; place's own answer is left | `UK1` to `UK9` |
+| `up2-old-answer` | `up1`, and place answers `unsatisfiable` with `no_capacity` for a project the list does not name | `UK1` to `UK9`, and the three compatible files' `unknown_project` results |
+| `up3-check-after-sign-in` | The check comes after the sign-in check | `UK1` to `UK9` |
+| `up4-list-alone` | The host registry is not read | `KP2`, `KP7` |
+| `up5-any-platform` | A record on any platform counts as the lease's host | `UK8` |
+| `up6-unsure-is-unknown` | A file that cannot be read answers that the project is unknown | `KP5` to `KP7` |
+| `up7-approved-not-listed` | The lease's platform must be approved for the project to be known | `KP4` |
+| `up8-no-field` | The error carries no `field` | `UK1` to `UK9` |
+| `up9-check-under-lock` | The check comes after the sign-in check, the lock and the read of the records | `UK1` to `UK9` |
+
+- **`up1-no-check` leaves place's own `unknown_project`**, so a plain refusal keeps its document under it. Each
+  `UK` result fails all the same, since the sign-in is then asked about and the lock is taken.
+- **A plant also fails results of other files, which carry no `up` tag**, so `scripts\plant-verdict.ps1` counts
+  them as untagged: the changed results that expect `unknown_project` fail under `up2-old-answer` and
+  `up8-no-field`, `up4-list-alone` fails every case that rests on a host record with no entry in the list, and
+  `up7-approved-not-listed` every case whose project is listed for another platform alone.
+- **What no case shows:** a `pending` run's `place_pending` for a project that has since left the list, which
+  makes no such check.
+- **The lane runs only on Windows**, so these files were parse-checked and alias-checked on the EC2 host, and
+  not run there. Their runs, plants included, are the turn's Windows runner's.
+
 ## The gaps
 
 **A gap is a spec section that no sorted check covers.** The sorted checks leave these.
@@ -6245,7 +6316,8 @@ names the live check or the crate test that shows it, never "Later".
 **D80's live check, E0.10-T05 (#0224), on Terry's laptop after the install, starts no instance**
 (Q16: Terry declined a plan lease on agentspace's host, "No to both"; no instance hours are asked for).
 It uses a project that is not on the project list, which D54 answers `unsatisfiable` with `no_capacity`
-before any AWS call, so each lease it makes is `unsatisfiable`, nothing is issued and none needs a release:
+before any AWS call, so each lease it makes is `unsatisfiable`, nothing is issued and none needs a release.
+**From v1.13 such a check needs a listed project**, since an unlisted one is refused with `unknown_project`.
 - **Two plans of different peaks** give different `size`s, each with its own `sized_for`.
 - **A plan too large for `xl`** answers `plan_too_large`.
 - **A `create --size m` for the same project** prints a document that validates against v0's schema.
@@ -6289,7 +6361,8 @@ instance hours are asked for, and nothing costs money):
 - **It reads #0052, v0.11's own epic, with one GET as Bot and writes nothing to the board** (Terry, 2026-11-25,
   Q18: the architect's recommendation, (a)). The plan block in #0052's description was written at layout (D83).
 - **Its lease is for a project that is not on the project list**, which D54 answers `unsatisfiable` with
-  `no_capacity` before any AWS call, so nothing is issued and none needs a release (D80).
+  `no_capacity` before any AWS call, so nothing is issued and none needs a release (D80). **From v1.13 such a
+  check needs a listed project**, since an unlisted one is refused with `unknown_project`.
 - **It shows the size, `sized_for` and TTL that the same plan given from a file gives** (D88).
 - **It changes nothing on the laptop beyond the install**: Terry's ssh config, keeper task and `PATH` are as
   they were (D88).

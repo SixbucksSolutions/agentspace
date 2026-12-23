@@ -414,6 +414,9 @@ Use-PlLab -Name 'lease-api.md#fields: A lease made with --plan prints sized_for 
 Use-PlLab -Name 'lease-api.md#fields: A lease made with --plan prints sized_for as unsatisfiable' -Body {
   param($lab)
   Set-PlHost -Lab $lab -InstanceType $script:PlType['m'] -Holder
+  # The host is on linux/arm64, so a create for windows/arm64 is for a project agentspace knows only by the list
+  # (v1.13): it is listed, for linux/amd64 alone.
+  Set-ConformanceListedElsewhere -ConformanceHome $lab -Name $script:PlProject
   $standIn = New-PvStandIn -Lab $lab -Name 'tripwire'
   $results = [ordered]@{}
   $outputs = [System.Collections.Generic.List[string]]::new()
@@ -464,6 +467,8 @@ Use-PlLab -Name 'lease-api.md#fields: A lease made with --plan prints sized_for 
 # platform no backend has makes each lease unsatisfiable, so that no host or CA is needed.
 Use-PlLab -Name 'lease-api.md#fields: sized_for names' -Body {
   param($lab)
+  # No host: the project is known to agentspace by the list alone (v1.13).
+  Set-ConformanceListedElsewhere -ConformanceHome $lab -Name $script:PlProject
   $standIn = New-PvStandIn -Lab $lab -Name 'tripwire'
   $results = [ordered]@{}
   $project = $script:PlProject
