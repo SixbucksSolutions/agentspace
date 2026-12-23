@@ -1,0 +1,12 @@
+diff --git a/crates/agentspace-cli/src/commands/project.rs b/crates/agentspace-cli/src/commands/project.rs
+--- a/crates/agentspace-cli/src/commands/project.rs
++++ b/crates/agentspace-cli/src/commands/project.rs
+@@ -104,6 +104,8 @@
+             platforms.push(platform);
+         }
+     }
++    // PLANT pc13-sorts-platforms.
++    platforms.sort();
+     let given = flag(cmd, "repository");
+     let repository = given
+         .map(|value| check_value(value, "repository", agentspace_values::repository))

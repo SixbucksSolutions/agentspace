@@ -306,9 +306,9 @@ extraction outside every worktree, with a `CARGO_TARGET_DIR` of its own, and a c
 with `scripts\plant-verdict.ps1`. Each conformance result they are meant for, in
 `test-project-create.ps1`, names its plant, or says `(no plant: <why>)`.
 
-- **`patches\pc1.patch` to `patches\pc10.patch` are the ten**, each one fault and one edit, as a diff
-  relative to the tree's root. No script makes them: the patch is the one definition of each. `pc5` and
-  `pc9` edit `crates/agentspace-hosts/src/projects.rs`, and every other one edits
+- **`patches\pc1.patch` to `patches\pc13.patch` are the thirteen**, each one fault and one edit, as a diff
+  relative to the tree's root. No script makes them: the patch is the one definition of each. `pc5`,
+  `pc9` and `pc11` edit `crates/agentspace-hosts/src/projects.rs`, and every other one edits
   `crates/agentspace-cli/src/commands/project.rs`.
 - **Each is also caught by a Rust test of `agentspace-cli`**, in `src/commands/tests/project.rs` (the
   names below) or, where the row says so, elsewhere. A plant MAY break other tests too.
@@ -327,3 +327,6 @@ with `scripts\plant-verdict.ps1`. Each conformance result they are meant for, in
 | pc8 (`pc8-token-on-stderr`) | A stored token is written to stderr | `a_token_that_is_stored_is_left_alone_and_shows_nowhere`; on Windows `a_token_in_the_real_store_is_found_and_shows_nowhere` too |
 | pc9 (`pc9-drops-members`) | Adding an entry drops the other entries' `platforms` and `repository` | `a_second_project_leaves_every_other_entry_as_it_was_member_for_member`; `a_later_entry_goes_last_and_every_other_keeps_its_members_and_their_order` of `agentspace-hosts` |
 | pc10 (`pc10-no-owner-added`) | A project with no owner to take is added, its repository made up as `<name>/<name>` | `the_default_repository_takes_the_lists_one_owner_as_its_first_entry_spells_it` |
+| pc11 (`pc11-writes-in-place`) | The old list is emptied before the replace, so a write that fails loses it | `a_list_that_cannot_be_written_is_internal_and_left_as_it_was`, on Linux; `a_write_that_fails_is_an_error_and_the_write_waits_as_the_registrys_does` of `agentspace-hosts` |
+| pc12 (`pc12-refused-but-changed`) | A repeat that differs is refused, but its entry is dated today all the same | `a_repeat_that_differs_is_refused_platform_first_and_changes_nothing` |
+| pc13 (`pc13-sorts-platforms`) | The platforms are written sorted by name, not in the order given | `each_platform_is_written_as_given_once_each_and_linux_arm64_alone_is_left_out` |

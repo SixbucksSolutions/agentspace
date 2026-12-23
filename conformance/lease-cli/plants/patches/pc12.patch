@@ -1,0 +1,19 @@
+diff --git a/crates/agentspace-cli/src/commands/project.rs b/crates/agentspace-cli/src/commands/project.rs
+--- a/crates/agentspace-cli/src/commands/project.rs
++++ b/crates/agentspace-cli/src/commands/project.rs
+@@ -115,7 +115,14 @@
+     let list = agentspace_hosts::read_projects(home).map_err(list_error)?;
+     let (entry, created) = match list.projects.iter().find(|p| p.name == name) {
+         Some(entry) => {
+-            agrees(entry, &platforms, given.zip(repository.as_deref()))?;
++            // PLANT pc12-refused-but-changed.
++            if let Err(refusal) = agrees(entry, &platforms, given.zip(repository.as_deref())) {
++                let path = agentspace_hosts::projects_path(home);
++                let text = std::fs::read_to_string(&path).unwrap_or_default();
++                let changed = text.replacen(&entry.approved, &format_time((world.now)())[..10], 1);
++                let _ = std::fs::write(&path, changed);
++                return Err(refusal);
++            }
+             (Entry::of(entry), false)
+         }
+         None => {

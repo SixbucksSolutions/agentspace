@@ -1,0 +1,12 @@
+diff --git a/crates/agentspace-hosts/src/projects.rs b/crates/agentspace-hosts/src/projects.rs
+--- a/crates/agentspace-hosts/src/projects.rs
++++ b/crates/agentspace-hosts/src/projects.rs
+@@ -259,6 +259,8 @@
+     bytes.push(b'\n');
+     parse(&bytes).map_err(|why| ProjectsError::Unwritable(Failure::ChangeNotValid(why)))?;
+     folder::ensure(&agentspace_dir(home)).map_err(ProjectsError::Unwritable)?;
++    // PLANT pc11-writes-in-place: the old list is lost before the replace that can fail.
++    let _ = std::fs::write(projects_path(home), b"");
+     writer(&projects_path(home), &bytes, REPLACE_WAIT)
+         .map_err(|_| ProjectsError::Unwritable(Failure::CannotReplace))
+ }

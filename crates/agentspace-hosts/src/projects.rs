@@ -604,6 +604,8 @@ mod tests {
     #[test]
     fn a_write_that_fails_is_an_error_and_the_write_waits_as_the_registrys_does() {
         let t = tempfile::tempdir().unwrap();
+        let before = br#"{"version":0,"projects":[{"name":"one","approved":"2026-11-20"}]}"#;
+        put(t.path(), before);
         let held = crate::registry::lock(t.path()).unwrap();
         let mut seen = Vec::new();
         let mut failing = |path: &Path, _: &[u8], wait: std::time::Duration| {
@@ -620,7 +622,7 @@ mod tests {
             Err(ProjectsError::Unwritable(Failure::CannotReplace))
         );
         assert_eq!(seen, [(projects_path(t.path()), REPLACE_WAIT)]);
-        assert!(!projects_path(t.path()).exists());
+        assert_eq!(bytes(t.path()), before);
     }
 
     #[test]

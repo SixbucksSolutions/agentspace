@@ -122,9 +122,10 @@ a host by hand. The whole life, from nothing to a retired host:
 2. **Take the first lease and wait for it**, as [Taking a lease](#taking-a-lease) gives it. It is
    `pending` while the host is made in the current region, in a zone agentspace chooses, and given
    its tools, both agents included, and its first patch run. That is several minutes: 6.4 minutes
-   to `ready` for a new `linux/amd64` host in us-east-2 on 2026-12-18 (D184 L5). A project not
-   yet added, or one not listed for the platform, answers `unsatisfiable`, with the reason
-   `no_capacity` (D54, D91).
+   to `ready` for a new `linux/amd64` host in us-east-2 on 2026-12-18 (D184 L5). For a
+   project not yet added, the command fails with the error `unknown_project` and exit 3, and its message
+   names `agentspace project create <project>` (D191 U1). One added, but not for the platform, answers
+   `unsatisfiable`, with the reason `no_capacity` (D91).
 3. **Connect, and check gh** ([Connecting](#connecting)). With the project's token stored, `gh repo
    view <owner>/<repo>` at the host's prompt MUST work with no sign-in
    ([Signing in on a host](#signing-in-on-a-host)).
