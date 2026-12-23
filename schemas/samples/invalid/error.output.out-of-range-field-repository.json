@@ -1,0 +1,5 @@
+{
+  "code": "out_of_range",
+  "message": "Repository 'example/demo' is out of range.",
+  "field": "repository"
+}

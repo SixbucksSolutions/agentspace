@@ -1,0 +1,47 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://github.com/SixbucksSolutions/agentspace/schemas/v3/project-create.output.schema.json",
+  "title": "Project (output of project create, contract v3)",
+  "description": "The one document agentspace project create prints, from v1.13 (D191 P1 to P7): a project's entry on the project list, whether this run added it, and whether its GitHub token is stored. Strict: anchored patterns end with $(?!\\n), since $ alone matches before a final line feed in .NET. It never holds a token. See docs/lease-api.md, \"agentspace project create\".",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["name", "created", "platforms", "github_token"],
+  "properties": {
+    "name": {
+      "description": "The project, normalized.",
+      "type": "string",
+      "pattern": "^[a-z0-9]([a-z0-9-]{0,30}[a-z0-9])?$(?!\\n)"
+    },
+    "created": {
+      "description": "true when this run added the project, false when it was on the list already.",
+      "type": "boolean"
+    },
+    "platforms": {
+      "description": "The platforms the entry approves, normalized, in the entry's order: linux/arm64 alone for an entry with no platforms member. The list's own form and not a list of the supported ones, since an entry a person wrote MAY name another.",
+      "type": "array",
+      "minItems": 1,
+      "uniqueItems": true,
+      "items": {
+        "type": "string",
+        "pattern": "^[a-z0-9]+/[a-z0-9]+(/[a-z0-9]+)?$(?!\\n)",
+        "not": { "pattern": "^[a-z0-9]+/(aarch64(/[a-z0-9]+)?|arm64/v8)$(?!\\n)" }
+      }
+    },
+    "repository": {
+      "description": "The entry's one GitHub repository, <owner>/<name>, as the list holds it. Left out when the entry has none, which only an entry that was on the list already can be.",
+      "type": "string",
+      "pattern": "^[A-Za-z0-9]([A-Za-z0-9-]{0,37}[A-Za-z0-9])?/(?!\\.\\.?$)[A-Za-z0-9._-]{1,100}$(?!\\n)"
+    },
+    "github_token": {
+      "description": "stored when the project's GitHub token is stored and can be read, else missing. Never the token.",
+      "type": "string",
+      "enum": ["stored", "missing"]
+    }
+  },
+  "allOf": [
+    {
+      "if": { "required": ["created"], "properties": { "created": { "const": true } } },
+      "then": { "required": ["repository"] }
+    }
+  ]
+}

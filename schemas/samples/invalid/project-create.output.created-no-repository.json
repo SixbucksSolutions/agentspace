@@ -1,0 +1,8 @@
+{
+  "name": "demo",
+  "created": true,
+  "platforms": [
+    "linux/arm64"
+  ],
+  "github_token": "missing"
+}
