@@ -3964,7 +3964,7 @@ changes.
 
 | File | Cases it holds | Spec section | Card |
 |---|---|---|---|
-| `conformance/operator/test-unmet-status-going-away.ps1` | An instance that is `shutting-down` or `terminated` with no root volume (an empty `BlockDeviceMappings`, none at the root device name, or one with no `Ebs.VolumeId`; an answer with no `BlockDeviceMappings` member at all is the operator crate's test alone) reported by `status -All`, `status -Host` and `status` as the five lines with `Disk      -` and `SSM       -`, exit 0, no line saying a host failed, its `Leases` line after them and no `Guard` line; the stand-in's call list exact, with `ec2 describe-instances` the one call for that instance and no `describe-volumes` or `ssm` call for it. Controls: the same answer for a `pending`, `running`, `stopping` or `stopped` instance still fails with the message it had before #0278, and `status -All` exits 1 with `1 of 3 hosts failed.` | [operator.md, status](operator.md#status), [status -All](operator.md#status--all), [Calls by command](operator.md#calls-by-command) | #0295 |
+| `conformance/operator/test-unmet-status-going-away.ps1` | An instance that is `shutting-down` or `terminated` with no root volume (an empty `BlockDeviceMappings`, none at the root device name, or one with no `Ebs.VolumeId`; an answer with no `BlockDeviceMappings` member at all is the operator crate's test alone) reported by `status -All`, `status -Host` and `status` as the five lines with `Disk      -` and `SSM       -`, exit 0, no line saying a host failed, its `Leases` line after them and no `Guard` line; the stand-in's call list exact, with `ec2 describe-instances` the one call for that instance (under `status -All` the region's one call, which names every host's ID) and no `describe-volumes` or `ssm` call for it. Controls: the same answer for a `pending`, `running`, `stopping` or `stopped` instance still fails with the message it had before #0278, and `status -All` exits 1 with `1 of 3 hosts failed.` | [operator.md, status](operator.md#status), [status -All](operator.md#status--all), [Calls by command](operator.md#calls-by-command) | #0295 |
 
 - **Against `main`'s build at f1f3858, the seven going-away cases MUST fail, each by its exit
   code and its lines, and the six controls MUST pass.** The PR carries both lists.
@@ -5902,6 +5902,63 @@ the story MUST pass every result line.**
   nothing of PC15 or PC16, since a token is stored only on Windows, or of PC23, since Linux replaces a
   file that is held open.
 
+### v1.13-T01-S03's cases and plants
+
+**RFC 2119 keywords again.** E1.13-T01-S03 (#0513; D191 I1 to I4) makes `status -All` read each region's hosts in
+three calls: one `ec2 describe-instances`, one `ec2 describe-volumes` and one `ssm describe-instance-information`,
+each naming the region's IDs in one filter ([operator.md, Every host at once](operator.md#every-host-at-once--all)).
+Its report is what it was, but for a host whose instance EC2 does not know. **An older build fails the cases that
+list these calls**; a v1.13 build MUST pass every result line.
+
+| File | Cases it holds, or what changed | Spec section | Card |
+|---|---|---|---|
+| `conformance/operator/test-status-all-regions.ps1`, new | The cases below, 28 results | [operator.md, Every host at once](operator.md#every-host-at-once--all), [Calls by command](operator.md#calls-by-command), [AWS failures](operator.md#aws-failures) | #0513 |
+| `conformance/operator/host-commands-common.ps1`, changed | No case of its own: the `aws` stand-in answers a call by filter from the per-ID answers, the instance document holds `InstanceId`, a record may name its region, and three helpers give the calls | [The harness](#the-harness) | #0513 |
+| `test-unmet-host-commands-all.ps1`, `test-unmet-status-leases.ps1`, `test-unmet-status-going-away.ps1`, `test-unmet-platform-all.ps1` and `test-unmet-windows-hosts.ps1`, changed | Call lists, and, where one host's call alone failed, that host's region; no expected report changed. One case of the going-away file is renamed for its three calls | [operator.md, status -All](operator.md#status--all) | #0513 |
+
+| Cases | What they show |
+|---|---|
+| `1a` to `1d` | One region of 8 hosts takes 3 calls, 2 with none running, 1 with all terminated and no volume, and none when no record has or needs an ID |
+| `2` | Two interleaved regions take 3 calls each, and the report keeps the registry's order |
+| `3` | Answers in another order, with foreign, unnamed and repeated elements, are matched by ID |
+| `4`, `4b`, `4c` | An instance in no element fails alone; an answer with no `Reservations` array, or an empty one, fails each host of the region |
+| `5`, `6a` to `6g` | A missing member fails its host alone, and a running host Session Manager does not name reads `not yet` |
+| `7a` to `7c` | A failed call of each kind costs the hosts of its region that needed it, and the next region is read |
+| `8a` to `8e` | An expired sign-in at any call ends the command where it is read |
+| `9a` to `9c` | A `ready` record with no ID has its stack read first, and a failed read costs that host alone |
+
+**The plants** (one fault each; a result's tag names the plants it MUST fail under) are
+`conformance/operator/plants/patches/rg1.patch` to `rg16.patch`
+([their README](../conformance/operator/plants/README.md#the-v113-region-read-plants)).
+
+| Plant | Results of the new file that fail, each tagged with it | Rust tests that fail |
+|---|---|---|
+| rg1 | 27: 1a, 1b, 1c, 2, 3, 4, 4b, 4c, 5, 6a, 6b, 6c, 6d, 6e, 6f, 6g, 7a, 7b, 7c, 8a, 8b, 8c, 8d, 8e, 9a, 9b, 9c | 26 tests |
+| rg2 | 2: 3, 4 | `a_bad_member_of_an_instance_fails_its_host_alone_the_first_one_named`, `a_volume_that_is_absent_or_has_no_whole_size_fails_its_host_alone`, `an_agent_with_no_ping_status_fails_its_host_alone`, `an_instance_ec2_does_not_know_fails_its_host_alone`, `each_host_gets_the_values_of_its_own_id_whatever_the_answers_order_and_strangers`, `elements_are_kept_by_their_own_id_whatever_the_order_the_first_one_of_an_id_winning` |
+| rg3 | 6: 2, 7a, 7b, 7c, 8e, 9c | `a_failed_call_costs_the_hosts_of_its_region_that_needed_it_and_the_next_region_is_read`, `an_answer_with_no_list_costs_the_hosts_that_needed_it`, `an_expired_sign_in_at_any_call_of_any_region_ends_the_command_at_once`, `each_region_is_read_once_when_the_report_reaches_it_and_the_report_keeps_the_registrys_order`, `status_all_goes_on_past_a_failed_host_and_counts_it` |
+| rg4 | 4: 7a, 7b, 7c, 9b | `a_failed_call_costs_the_hosts_of_its_region_that_needed_it_and_the_next_region_is_read` |
+| rg5 | 1: 8c | `an_expired_sign_in_ends_the_command_at_a_host_that_did_not_need_the_call` |
+| rg6 | 1: 8d | `an_expired_sign_in_ends_the_command_at_a_host_that_did_not_need_the_call` |
+| rg7 | 4: 4b, 7a, 7b, 7c | `a_failed_call_costs_the_hosts_of_its_region_that_needed_it_and_the_next_region_is_read`, `an_answer_with_no_list_costs_the_hosts_that_needed_it` |
+| rg8 | 7: 5, 6a, 6b, 6c, 6d, 6e, 6f | `a_bad_member_of_an_instance_fails_its_host_alone_the_first_one_named`, `a_volume_that_is_absent_or_has_no_whole_size_fails_its_host_alone`, `an_agent_with_no_ping_status_fails_its_host_alone`, `an_answer_with_no_list_costs_the_hosts_that_needed_it` |
+| rg9 | 8: 1a, 1b, 1c, 2, 5, 7b, 7c, 8d | 9 tests |
+| rg10 | 2: 4, 4c | `an_answer_with_no_list_costs_the_hosts_that_needed_it`, `an_instance_ec2_does_not_know_fails_its_host_alone` |
+| rg11 | 1: 9b | `a_failed_stack_read_costs_its_host_alone_at_its_own_place`, `an_expired_sign_in_ends_the_command_at_a_host_that_did_not_need_the_call` |
+| rg12 | 1: 6g | `eight_hosts_of_one_region_are_read_in_three_calls` |
+| rg13 | 1: 3 | `each_host_gets_the_values_of_its_own_id_whatever_the_answers_order_and_strangers`, `elements_are_kept_by_their_own_id_whatever_the_order_the_first_one_of_an_id_winning` |
+| rg14 | 2: 3, 6d | `a_volume_that_is_absent_or_has_no_whole_size_fails_its_host_alone`, `an_agent_with_no_ping_status_fails_its_host_alone`, `each_host_gets_the_values_of_its_own_id_whatever_the_answers_order_and_strangers`, `elements_are_kept_by_their_own_id_whatever_the_order_the_first_one_of_an_id_winning` |
+| rg15 | 1: 4b | `an_answer_with_no_list_costs_the_hosts_that_needed_it`, `an_answer_with_no_list_fails_but_for_volumes_where_it_holds_no_element` |
+| rg16 | 2: 3, 6g | `an_agent_with_no_ping_status_fails_its_host_alone`, `each_host_gets_the_values_of_its_own_id_whatever_the_answers_order_and_strangers`, `eight_hosts_of_one_region_are_read_in_three_calls`, `elements_are_kept_by_their_own_id_whatever_the_order_the_first_one_of_an_id_winning` |
+
+**What was run, and what was not.** The Windows lane runs only on Windows, and these files have not run there. On
+the EC2 host a driver that is not committed ran them against a Linux build, with a stand-in `aws` that names `pwsh`
+by full path, shown first to be what the operator starts. The new file passed all 28 results, and failed exactly
+the results in the table under each plant; each plant's `cargo test -p agentspace-box -p agentspace-operator
+--no-fail-fast` gave the Rust column. Of the changed files and `test-unmet-guard.ps1`, which shares the stand-in,
+the cases that sign, one that needs a Windows file lock and three of the guard file fail on Linux at the story's
+base and head alike; one
+`sync` case is skipped there.
+
 ## The gaps
 
 **A gap is a spec section that no sorted check covers.** The sorted checks leave these.
@@ -6101,6 +6158,7 @@ agentspace's host unless it says one):
 | state.md: live leases, a lease's end and the horizon, as the guard and `status -All` read them | Every guard and `status` case seeds the lease state file, and `agentspace-state`'s own tests (E0.08-T02-S01, #0173) | Nothing: the functions read a file |
 | operator.md: `status -All`'s `Leases` and `Guard` lines (D60) | `conformance/operator/test-unmet-status-leases.ps1`; the 12-hour form at every hour is a crate test (E0.08-T03-S02), since a case cannot choose the hour of its run | `Leases    <n> live` matching the leases held before and after each lifecycle step: E0.08-T06-S01 and E0.08-T06-S02. The `Guard` line for an unexplained host: E0.08-T06-S02 |
 | operator.md: `status` of an instance that is going away, `Disk      -` and no failure (#0278) | `conformance/operator/test-unmet-status-going-away.ps1`; the read itself is the operator crate's test, `status_of_an_instance_going_away_with_no_root_volume_prints_disk_as_a_dash` | A real terminate's answer: none planned, since EC2's answer during a terminate is what #0278 recorded |
+| operator.md: `status -All`'s three calls a region, matched by ID, and what each failure costs (D191 I1 to I4) | `conformance/operator/test-status-all-regions.ps1`; the reads and each failure are also the box and operator crates' tests | A real region's answers: the keeper's live check |
 | operator.md: `grow`'s refusal of `-GiB 0` and a negative `<n>` (D61, #0164) | `conformance/operator/test-unmet-grow-zero.ps1`, beside `test-unmet-commands.ps1`'s two cases; the refusal with `USERPROFILE` unset is the operator crate's test, `grows_gib_refusal_is_a_usage_error_that_needs_neither` | Nothing: the refusal reaches no host |
 | operator.md: `sync`'s patch wait, and `up` not waiting on a failed patch run (D61: #0163; P13, P21, P24) | `conformance/operator/test-unmet-sync-patch-wait.ps1`; the patch check's command text by its builder's own test under bash with a stand-in `systemctl` first on `PATH` (E0.08-T03-S05, #0181) | The install starting the run, #0163 with no 15-minute wait, a `failed` unit with a start queued, the install starting nothing when the marker exists, and a patch reboot if the run asks for one: E0.08-T05-S01 |
 | operator.md: #0166, the tool folders on every session's `PATH` | **`box/tests/test_agentspace_install.py`** (E0.12-T02-S03, #0252), through `install.sh`'s two seam variables ([The idle check's test](#the-idle-checks-test)): the edit's edges, which operator.md leaves to such a test where there is one. It is `box/system`'s install, so no conformance case. **Until then the edges were a gap**, since E0.08-T01-S05's test covered the idle check alone, **carded as #0193** (Backlog; the architect, 2026-11-22, for v0.08-T04) | The `/etc/environment` `PATH` lines as operator.md gives them with its other lines kept, the `Installed:` line's `(added)` at the first `sync` and `(already there)` at the second, and `command -v` finding every tool on both hosts: E0.08-T05-S01 |
