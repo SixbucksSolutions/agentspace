@@ -1,0 +1,11 @@
+[Unit]
+Description=agentspace ends a dead ssh session that holds the board's ports (D191)
+
+[Service]
+Type=simple
+ExecStart=/usr/local/sbin/agentspace-forwards
+Restart=always
+RestartSec=5
+
+[Install]
+WantedBy=multi-user.target
