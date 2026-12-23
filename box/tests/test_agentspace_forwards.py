@@ -186,9 +186,11 @@ while time.monotonic() < end:
 # Runs the program with a record of what it does: the programs it starts, the files it opens to
 # write, changes or removes, the connections it makes and the signals it sends. Given call ordinals,
 # it also raises an error of its own when the program starts its nth program, to reach the loop's
-# catch-all.
+# catch-all. With each connection it gives the last time the program read from its own clock before
+# it, and with each signal the time as it is sent, so a case can hold the 55 seconds exactly under any
+# load: a time taken anywhere else for the probe is late by however long a process waited to run.
 AUDIT = r'''
-import json, os, runpy, signal, sys
+import json, os, runpy, signal, sys, time
 log = os.open(sys.argv[1], os.O_WRONLY | os.O_APPEND | os.O_CREAT, 0o600)
 program, fail = sys.argv[2], json.loads(sys.argv[3])
 sys.argv = [program]
@@ -198,6 +200,11 @@ def put(*row):
     os.write(log, (json.dumps(row) + "\n").encode())
 class Planted(Exception):
     pass
+clock, read = time.monotonic, [None]
+def monotonic():
+    read[0] = clock()
+    return read[0]
+time.monotonic = monotonic
 def hook(event, args):
     global started
     if event == "subprocess.Popen":
@@ -219,7 +226,7 @@ def hook(event, args):
     elif event in ("os.kill", "os.killpg"):
         put("signal", event)
     elif event == "socket.connect":
-        put("connect", str(args[1][0]), args[1][1])
+        put("connect", str(args[1][0]), args[1][1], read[0])
 send = signal.pidfd_send_signal
 def sent(fd, number, *rest):
     pid = None
@@ -227,7 +234,7 @@ def sent(fd, number, *rest):
         for line in fh:
             if line.startswith("Pid:"):
                 pid = int(line.split()[1])
-    put("pidfd_send_signal", pid, int(number))
+    put("pidfd_send_signal", pid, int(number), clock())
     return send(fd, number, *rest)
 signal.pidfd_send_signal = sent
 sys.addaudithook(hook)
@@ -526,6 +533,7 @@ class Run:
         self.calls = self.stand.calls()
         self.signals = {n: s.signals() for n, s in self.sessions.items()}
         self.codes = {n: s.process.poll() for n, s in self.sessions.items()}
+        self.audit = [json.loads(ln) for ln in read_text(os.path.join(self.stand.root, "audit")).split("\n") if ln]
         self.left = [os.listdir(d) for d in (self.stand.home, self.stand.tmp, self.stand.cwd)]
 
     def close(self):
@@ -598,7 +606,7 @@ def first_seen(run):
     t0 = run.begin()
     sshd, board, a, parent, sockets = one_session(run, ["run", 100000, t0])
     run.table(sockets)
-    run.start(sshd, board[:1], look="4.5")
+    run.start(sshd, board[:1], look="4.5", audit=(os.path.join(run.stand.root, "audit"), []))
     run.sleep_until(60)
     run.snapshot()
 
@@ -609,7 +617,7 @@ def failed_look_between(run):
     t0 = run.begin()
     sshd, board, a, parent, sockets = one_session(run, ["run", 100000, t0])
     run.table(sockets, {"at": 20, "mode": "exit", "code": 1, "sockets": sockets}, {"at": 23, "sockets": sockets})
-    run.start(sshd, board)
+    run.start(sshd, board, audit=(os.path.join(run.stand.root, "audit"), []))
     run.sleep_until(60)
     run.snapshot()
 
@@ -1075,7 +1083,6 @@ def audited(run):
     run.start(sshd, board, audit=(log, []))
     run.sleep_until(58)
     run.snapshot()
-    run.audit = [json.loads(ln) for ln in read_text(log).split("\n") if ln]
 
 
 @scenario
@@ -1091,7 +1098,6 @@ def catch_all(run):
     run.wait_calls(6, 25)
     time.sleep(0.2)
     run.snapshot()
-    run.audit = [json.loads(ln) for ln in read_text(log).split("\n") if ln]
 
 
 @scenario
@@ -1235,6 +1241,13 @@ class ProgramCase(unittest.TestCase):
             self.assertEqual(run.signals[name], [], "Signals to session %s" % name)
             self.assertIsNone(run.codes[name], "Session %s MUST still be running" % name)
 
+    def probe_to_signal(self, run):
+        """Seconds from the last time the program read before its first probe to its first signal."""
+        probes = [r[3] for r in run.audit if r[0] == "connect"]
+        signals = [r[3] for r in run.audit if r[0] == "pidfd_send_signal"]
+        self.assertTrue(probes and signals, "A probe and a signal in the program's record")
+        return signals[0] - probes[0]
+
     def assert_no_probe(self, run):
         self.assertEqual([len(p.seen) for p in run.ports], [0] * len(run.ports),
                          "Connections to each port")
@@ -1307,10 +1320,10 @@ class Ending(ProgramCase):
         # Plants: F-NO-PROBE-FIRST (ended at the first look), F-NO-SOONER (ended at 58.5 s), F-ANSWER-15.
         run = self.seen("first_seen")
         at = self.ended_once(run)
-        probes = run.ports[1].of("probe")
-        self.assertGreaterEqual(len(probes), 1, "Probes")
-        self.assertGreaterEqual(at - probes[0], 55.0, "Ended under 55 s after the first probe")
-        self.assertLessEqual(at - probes[0], 56.0, "Ended more than 1 second after it was due")
+        self.assertGreaterEqual(len(run.ports[1].of("probe")), 1, "Probes")
+        waited = self.probe_to_signal(run)
+        self.assertGreaterEqual(waited, 55.0, "Ended under 55 s after the first probe")
+        self.assertLessEqual(waited, 56.0, "Ended more than 1 second after it was due")
         self.assertEqual(run.out, [ended(run.sessions["a"], run.ports[1:2], 100 + int(at - run.t0))])
 
     @needs("failed_look_between")
@@ -1318,9 +1331,9 @@ class Ending(ProgramCase):
         # Plant: F-FAIL-RESTARTS (a failed look forgets the probe).
         run = self.seen("failed_look_between")
         at = self.ended_once(run)
-        probes = run.ports[1].of("probe")
-        self.assertGreaterEqual(at - probes[0], 55.0, "Ended under 55 s after the first probe")
-        self.assertLessEqual(at - probes[0], 57.0, "Ended late")
+        waited = self.probe_to_signal(run)
+        self.assertGreaterEqual(waited, 55.0, "Ended under 55 s after the first probe")
+        self.assertLessEqual(waited, 57.0, "Ended late")
         self.assertEqual(run.out, [every("ss exited 1"),
                                    ended(run.sessions["a"], run.ports[1:2], 100 + int(at - run.t0))])
 
@@ -1725,7 +1738,7 @@ class Doings(ProgramCase):
                          {("-HOtinap", run.filter)})
         self.assertEqual({(r[1], r[2]) for r in rows if r[0] == "connect"},
                          {("127.0.0.1", run.ports[1].number)}, "Where it connected")
-        self.assertEqual([r[1:] for r in rows if r[0] == "pidfd_send_signal"], [[a, 15]])
+        self.assertEqual([r[1:3] for r in rows if r[0] == "pidfd_send_signal"], [[a, 15]])
         self.assertEqual(run.left, [[], [], []], "Files in its home, temp folder and working folder")
 
 
