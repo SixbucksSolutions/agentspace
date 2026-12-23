@@ -10080,7 +10080,11 @@ load-bearing. Each fault was read against the code at bb4159d, and each held.
   --max-signin-session-duration 7776000`. **It is an IAM change, so it is Terry's own or on his typed word.**
 - **K2:** he signs in once more, since a session already open keeps its old end.
 - **K3:** the keeper MUST read the new session's end back before this is called done. AWS's own pages disagree: the
-  CLI's guide still says 12 hours at most.
+  CLI's guide still says 12 hours at most. **Shown on 2026-12-23:** Terry upgraded the CLI to 2.44.7, set the duration
+  and signed in again at 8:02am Eastern, and the keeper read the session's end as 9:02am, 2027-03-23, 90 days on. The one
+  before it, of 6:49am, ends 12 hours after its start. Sessions are listed only in the region signed in to, us-east-2
+  here; a call in another region prints nothing, with no error.
+- **What the upgrade cost:** the board's connection to agentspace's host dropped, and came back by itself at 7:59am.
 - **K4:** the keeper reads that end when its session starts, and tells Terry from 7 days before it.
 - **K5:** no AWS key is stored, and README's rule stands: `aws login`, never long-lived access keys.
 - **What it costs:** whoever can use Terry's Windows account has his AWS rights for up to 90 days, not 12 hours.

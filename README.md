@@ -1308,7 +1308,10 @@ RFC 2119 keywords; the capitals are load-bearing.
   expires, run `aws login --remote` and open the URL it prints in a fresh Incognito window, with
   every other Incognito window closed first; a browser holding another AWS session returns a 400.
   `--remote` prints the URL instead of opening the default browser, and asks for the code the
-  page shows.
+  page shows. **A sign-in lasts 90 days since 2026-12-23** (D191 K1 to K5), by the IAM user's sign-in
+  duration, where it lasted 12 hours. `aws signin list-sessions --region <the region signed in to>`,
+  from AWS CLI 2.41.1, shows when each ends, and `aws signin batch-revoke-sessions` ends one early, in
+  up to an hour.
 - **Account-specific values and secrets MUST NOT be committed:** this repo is public.
   Account-specific parameters go in `%USERPROFILE%\.agentspace\stack-parameters.json`, outside the
   repo; tokens never touch the repo.

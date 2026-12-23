@@ -35,6 +35,10 @@ of ItineraryWatch's measured turns. This file stands alone.
      'C:/Projects/agentspace/scripts/watch-reporter.ps1'`, which notifies when the reporter is not
      running (swimcoach's reporting rules, rule 5) and ends itself after 28 minutes; re-arm each time.
    - A sampler watch, if a sampler runs (below).
+   - **When the AWS sign-in ends**, read once, not watched (D191 K4): `aws signin list-sessions --region us-east-2
+     --status ACTIVE --query "items[].[issuedAt,expiresAt]" --output table`, in Unix seconds, naming the region Terry
+     signed in to. From 7 days before the newest one ends, the keeper MUST tell Terry the date, once a day, and ask him
+     to run `aws login --remote`. The one of 2026-12-23 ends at 9:02am Eastern, 2027-03-23.
 3. **Finish the architect's seat on agentspace's host**, in "The host's sign-ins", one step per
    message to Terry.
 4. **Then start `Architect (EC2)`** (below), and from then on do its laptop half when it asks.
