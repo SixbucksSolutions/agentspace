@@ -460,6 +460,13 @@ lease API: projects ask for compute and get a way to SSH in, without knowing wha
   `linux/arm64` host, and **v1.13's programs were installed on the laptop at 11:11am** that day, a release build of
   7916fa77 (8 files, 0 mismatched); agentspace's host was synced at 11:12am. The keeper program was restarted
   on them at 12:32pm, on Terry's typed word, and kept both running holders. Every other project's host takes the new files at its next full run.
+- **Work stopped for the day on Terry's word** (2026-12-23: "we'll pick up after 0807 tomorrow"), with everything pushed
+  and every lease of agentspace's to be released. **What picks up, in order:** 1, the keeper's `status -All` about 8:07am
+  Eastern, 2026-12-24: exit 0 with no new sign-in moves #0509 from Blocked to Ready For Review, then #0508 with it, and the
+  `v1.13` milestone is ended; any other exit goes to Terry. 2, Terry says which release takes #0516. 3, v1.14 (#0499), Codex
+  support, is next in order; its layout picks up only when he says so, from
+  [docs/handoff-v1.14.md](docs/handoff-v1.14.md), "Where the layout got to". The architect's next lease is `xs`, since
+  T01's `xl` is done (D192 L6).
 - **Where v1.0 got to before its layout:** D105 to D121 in [docs/decisions.md](docs/decisions.md), from
   2026-11-28. The real project is ItineraryWatch, on `linux/arm64` (D105, D106, D109, D110). Every
   host moved to us-east-2, and the four us-west-2 hosts were torn down (D107). v1.0-T00 ran ahead of
