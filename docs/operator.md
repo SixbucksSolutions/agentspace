@@ -668,6 +668,10 @@ some cases
   2026-11-26, for v0.12-T01, pin P58), as the EC2 driver's no-entry message stays
   its own (pin P3), and the message for an entry that does not approve the platform names the
   project and the platform (architect, 2026-11-26, for v0.12-T01, pin P58).
+- **From v1.13 a host that `status -All` asked EC2 about, and whose instance is in no element of the
+  answer, fails with `agentspace: Instance <id> was not found.`** ([What `status -All` reads of a
+  region](#what-status--all-reads-of-a-region); D191). Until then its own call failed, with the AWS
+  CLI's text.
 - **From v1.11 a creation with no zone fails with
   `agentspace: No zone of region '<region>' offers instance type '<type>'; no stack was made.`**
   ([Where a new host goes](#where-a-new-host-goes); D183 Z2), `<region>` the current region and
@@ -2023,9 +2027,11 @@ D51, D55). Except where D49, D50 and D55 say it, everything in this section is c
   unchanged byte for byte; `status -All` also prints the platform on a line of its own
   ([status](#status)).
 - **Each host's part is that command's own steps with that host**, with the same calls, messages,
-  streams and exit rules as the command run with `-Host <project>`, but that **`status -All` and
-  `down -All` MUST NOT sign a certificate or write an alias for any host**, where `status -Host` and
-  `down -Host` do ([How the operator reaches a host](#how-the-operator-reaches-a-host)).
+  streams and exit rules as the command run with `-Host <project>`, but that **from v1.13
+  `status -All` reads its hosts a region at a time** ([below](#what-status--all-reads-of-a-region);
+  D191 I1), and that **`status -All` and `down -All` MUST NOT sign a certificate or write an alias
+  for any host**, where `status -Host` and `down -Host` do ([How the operator reaches a
+  host](#how-the-operator-reaches-a-host)).
 - **`status -All` also reads the lease state file, once, before its first host's part**, and adds
   two lines to each host's report: its count of live leases, and for a running host that no live
   lease explains, the time the guard stops it ([status](#status); D60). **When that file is
@@ -2066,9 +2072,53 @@ D51, D55). Except where D49, D50 and D55 say it, everything in this section is c
   when any host failed, it prints `agentspace: <n> of <m> hosts failed.`, where `<m>` is the number
   of records and `<n>` of those that failed, and exits 1. **The exception is #0034's sign-in
   message, which ends the command at once**, since every later host's AWS call would fail the same
-  way.
+  way. **Under `status -All`, from v1.13, one failed call can be several hosts' failure**: that of
+  each host of its region that needed the call.
 - **`down -All` stops a host whose provisioning run is still working on it**, and that run then
   fails at its next step. A turn's close (D51) comes after its hosts' runs are done.
+
+#### What `status -All` reads of a region
+
+**From v1.13 `status -All` asks AWS once a region, not host by host** (D191 I1 to I3, #0513). Until
+then it made `status`'s two or three calls for each host in turn. `down -All`, `sync -All` and
+`status -Host` are not changed by it.
+
+- **A host needs AWS when its record holds an instance ID, or is `ready` without one.** Any other
+  record is the one that prints `Instance  none recorded`, and it is in no call.
+- **A region is read when the report reaches its first host that needs AWS**, after that host's
+  `Host` and `Platform` lines, and all at once, for every such host of the region. **It MUST be read
+  once**: a later host of the region prints from the same answers, and a failed call MUST NOT be made
+  again. So the report keeps the registry's order, whatever regions its hosts are in.
+- **The calls are, in this order**, each naming the region, its IDs in the registry's order, and each
+  **MUST NOT be made when it would name no ID**:
+  1. `cloudformation describe-stacks`, for each `ready` record that holds no instance ID, one at a
+     time, as every command reads it.
+  2. One `ec2 describe-instances`, naming every host's instance.
+  3. One `ec2 describe-volumes`, naming every root volume that answer gave.
+  4. One `ssm describe-instance-information`, naming every instance that is `running`.
+- **A host that has failed MUST NOT be in a later call.** Its failure prints at its own place in the
+  report.
+- **Each host is matched with its element of an answer by its ID, never by position**, since an
+  answer keeps no order. The first element with an ID is that ID's, and an element whose ID was not
+  asked about, or that has no string ID, is ignored.
+- **Who fails for what:**
+
+  | What went wrong | Whose part fails |
+  |---|---|
+  | A stack's read | That host's alone |
+  | `ec2 describe-instances` | Every host of the region it named |
+  | `ec2 describe-volumes` | Every host whose volume it named. A host with no root volume to ask about, going away, is still reported |
+  | `ssm describe-instance-information` | Every `running` host it named. A host in another state is still reported |
+  | An instance in no element of the answer | That host's alone, with `agentspace: Instance <id> was not found.` |
+  | A volume in no element of the answer, or a member missing or not of its form | That host's alone, with the member's message ([Calls by command](#calls-by-command)) |
+
+  A `running` instance in no element of `ssm describe-instance-information`'s answer is no failure: its
+  `SSM` is `not yet`.
+- **Each host that fails prints the call's failure as its own and is counted once** in the closing
+  count, and the next region is still read.
+- **An expired sign-in at any of these calls ends the command at once** (#0034): no later call is
+  made, no further host is printed, and there is no closing count. So a host whose own part needed no
+  more calls is not printed either, when its region's read met the failure.
 
 ### A host's platform and its names
 
@@ -2302,7 +2352,7 @@ state folder, with times set relative to the real clock, and never reads Terry's
 | `grow -GiB 1` asking EC2 for the size plus 1; the refusal's place in the order (`grow -Alias x -GiB 0`, `grow -All -GiB 0`, `grow -InstanceType m9g.xlarge -GiB 0` each giving its own message, `grow -Host nobody -GiB 0` and `grow -GiB 0` with `USERPROFILE` unset giving the refusal, `grow -GiB 0 -h` grow's help); `status -GiB 0`, `down -GiB -5` and `sync -GiB 0` not refused | Conformance case, E0.08-T04-S01 |
 | `status -All`'s `Leases` line for every host: `pending` and unexpired `ready` leases counted; an expired `ready`, a `released` and an `unsatisfiable` lease not counted; another project's leases not counted, the project compared exactly; the original host counting swimcoach's; a `creating` host with no instance ID showing its count after `Instance  none recorded` | Conformance case, E0.08-T04-S01 |
 | `status -All`'s `Guard` line, its padding and its time in the laptop's zone, read by the case from the same system: from the launch time, from a released lease's `released_at` and from an expired lease's `expires_at`, each when it is the later; an `unsatisfiable` lease adding no end; a past-due host showing the report's minute (the case accepts that minute or the next); no `Guard` line for a host a live lease explains, for a `stopped`, `stopping` or `pending` host, or for `Instance  none recorded` | Conformance case, E0.08-T04-S01, with launch and lease times relative to the run's time so the stop time falls inside the grace |
-| `status -All` over a missing lease state file, one that is not valid, one holding two records with one `id`, a folder at its path, and one that cannot be opened: each with every host's five lines and no `Leases` or `Guard` line, the lease state file's message once, on the stream the host lines go to, after the last host and before any closing count (`the file does not exist` for the missing one, architect, 2026-11-21, for v0.08-T01, pin P24), the exit code the one the host lines alone give, 0 when every host's part passed and 1 when one failed, and the same AWS calls (P18, architect, 2026-11-21, for v0.08-T01; architect, 2026-11-21, for v0.08-T01, pin P25); `AGENTSPACE_STATE_DIR` moving it; a running unexplained host with no `LaunchTime` failing its part alone; the same AWS calls as before v0.08; the file's bytes unchanged; a run finishing while the case holds the lease state lock; the lines, the lease state file's message among them, printed whatever `-Quiet` says; #0034's message ending it with the lease state file's line unprinted | Conformance case, E0.08-T04-S01 |
+| `status -All` over a missing lease state file, one that is not valid, one holding two records with one `id`, a folder at its path, and one that cannot be opened: each with every host's five lines and no `Leases` or `Guard` line, the lease state file's message once, on the stream the host lines go to, after the last host and before any closing count (`the file does not exist` for the missing one, architect, 2026-11-21, for v0.08-T01, pin P24), the exit code the one the host lines alone give, 0 when every host's part passed and 1 when one failed, and the same AWS calls (P18, architect, 2026-11-21, for v0.08-T01; architect, 2026-11-21, for v0.08-T01, pin P25); `AGENTSPACE_STATE_DIR` moving it; a running unexplained host with no `LaunchTime` failing its part alone; the same AWS calls as before v0.08, and from v1.13 the same calls as with a valid file; the file's bytes unchanged; a run finishing while the case holds the lease state lock; the lines, the lease state file's message among them, printed whatever `-Quiet` says; #0034's message ending it with the lease state file's line unprinted | Conformance case, E0.08-T04-S01 |
 | `status` and `status -Host` printing the five lines alone, with a lease state file that is not valid in the home; `status -All`'s `Leases` and `Guard` lines shown by `conformance/operator/test-unmet-status-leases.ps1`; `test-unmet-host-commands-all.ps1`'s `status -All` reports, in homes with no lease state file, gaining that file's one line instead, as E0.08-T03-S02 (#125) left them (row corrected by the architect, 2026-11-22, for v0.08-T04) | Conformance case, E0.08-T04-S01 |
 | `provision`'s step 10 line, `If the project has no GitHub token stored (agentspace-operator github-token), sign gh in on this host once, by hand, under a lease: see "Signing in on a new host" in the agentspace README.`, byte for byte, as the run's last line for a host that was not `ready`, and never for the original host or a `ready` host (P20, architect, 2026-11-21, for v0.08-T01) | Crate test of `agentspace-sync`, E0.08-T03-S05 (#0181), which builds the line and changes the crate's tests that assert v0.07's; conformance case: `conformance/operator/test-unmet-host-provision.ps1`'s expected line, changed by E0.08-T03-S05 itself (#123) so main's suite stayed green at its merge (architect, 2026-11-22, for v0.08-T03), not by E0.08-T04-S01 as first planned |
 | The 12-hour form at every hour: `12:05am` after midnight, `11:59am`, `12:00pm`, `1:07pm`, the minute rounded up, and a date on each side of a daylight saving change | Crate test, E0.08-T03-S02, over the formatting function with fixed times and zones, since a case cannot choose the hour of its run |
@@ -2598,6 +2648,16 @@ host in them was launched less than 20 minutes ago, so that a connection that is
 | The variable given to a started program, replaced, forgotten, removed when inherited, and never given by another thread | Crate tests of `agentspace-run` |
 | `sync`, `bootstrap`, `provision`'s step 5 and a quick start noting their instance, a failed wait leaving none, `sync -All`'s next host never given the last one's, and a stop forgetting it | Crate tests of `agentspace-sync` and `agentspace-operator`. `sync -All` over two hosts whole is a Windows test (`sync_all_gives_each_host_its_own_instance_and_none_when_its_wait_fails`), since no host's access can be prepared off Windows |
 | The seconds a real run saves, and a real install's patch run rebooting the host between the install and the patch wait | Not shown by a check: no stand-in is a real host. A provisioning run after the install shows the first in `provision.log` |
+
+**What E1.13-T01-S03 adds, `status -All`'s one read of a region (#0513), is shown by a conformance case
+against stand-ins and by crate tests** (D191 I1 to I3). No test makes an AWS call.
+
+| Behavior | Shown by |
+|---|---|
+| The calls, exactly and in order: 3 for eight hosts of one region, 2 with none running, 1 with every instance going away and no volume, none when no record needs one; two regions interleaved in the registry, each read once and the report in the registry's order; each host matched by its ID in an answer of another order, with a foreign element, one with no ID and a second one for an ID; an instance in no element, a missing member, a failed call of each kind and a failed stack read, each failing the hosts that needed it and no other; an expired sign-in at each call ending the command | Conformance case, `conformance/operator/test-status-all-regions.ps1`; crate tests of `agentspace-operator`, `crates/agentspace-operator/src/commands/tests/status_all.rs` |
+| Each of the three calls' arguments, no call for no ID, and the elements by their own ID | Crate tests of `agentspace-box`, `crates/agentspace-box/src/region_read.rs` |
+| `status -Host`, `grow`, `down -All` and `sync -All` making the calls they made before | Their existing cases and crate tests |
+| The seconds a real `status -All` saves | Not shown by a check: no stand-in is AWS |
 
 ## Commands
 
@@ -4868,10 +4928,11 @@ prints no `Platform` line, so a `linux/arm64` host's report is byte for byte as 
 
 **`status -All` reports every host in the host registry** (D49, D60), each as `-Host` would, after
 the `Host` line that `-All` prints before each host
-([Every host at once](#every-host-at-once--all)), **but MUST NOT sign or write an alias for any
-host**, so its check never fails on the CA. A host whose record is `creating` or `failed` and
-holds no instance ID gets one line, `Instance  none recorded`, after its `Host` line, and no AWS
-call.
+([Every host at once](#every-host-at-once--all)), from v1.13 by one read of each region
+([What `status -All` reads of a region](#what-status--all-reads-of-a-region)), **but MUST NOT sign
+or write an alias for any host**, so its check never fails on the CA. A host whose record is
+`creating` or `failed` and holds no instance ID gets one line, `Instance  none recorded`, after its
+`Host` line, and no AWS call.
 
 **From v0.12 `status -All` prints the platform of each host off `linux/arm64`** (D60; D91:
 "`status -All` prints each host's platform"; architect, 2026-11-26, for v0.12-T01, pin P57):
@@ -4994,8 +5055,8 @@ Leases    0 live
   `agentspace: Unexpected answer from ec2 describe-instances: no Reservations[0].Instances[0].LaunchTime.`,
   and the report goes on with the next host, as for any failed host (architect, 2026-11-21, for v0.08-T01, S01 batch). Any
   other host never reads it, and is not failed by it.
-- **`status -All` makes no AWS call that it did not make before v0.08**: the launch time comes
-  from the `ec2 describe-instances` answer each host's report already reads.
+- **The two lines add no AWS call**: the launch time comes from the `ec2 describe-instances` answer
+  each host's report already reads.
 
 **When the lease state file is missing, cannot be read, or is not valid** by state.md's checks (no
 file at its path, something at its path that is not a file, a file that cannot be opened, its
@@ -5023,7 +5084,7 @@ reads. #0034's sign-in message still ends the command at once, and this line is 
 it. The message's words are the guard's for the same file ([guard](#guard); architect,
 2026-11-21, for v0.08-T01, S01 batch).
 
-Each host's five lines print only once that host's calls have succeeded; a host whose call failed
+Each host's five lines print only once the calls it needs have succeeded; a host whose call failed
 prints its failure line after its `Host` line, and no `Leases` or `Guard` line, and the report goes
 on with the next host. **D51's check reads it:** until v0.08 is installed (#0186), a turn's close
 is done when every host it used shows `State     stopped`; from then on the guard stops them
@@ -10279,7 +10340,8 @@ place of `us-east-2` ([network](#network)). It adds one call no command made bef
 | `sync` | The above; then, after its install, [the patch wait](#the-patch-wait)'s: every 5 seconds `ssm describe-instance-information --filters Key=InstanceIds,Values=<id>` (JSON), and while that is `Online`, `ssm send-command --instance-ids <id> --document-name AWS-RunShellScript --comment "agentspace sync: patch check" --parameters commands=<question>` (JSON) and up to 20 of `ssm get-command-invocation --command-id <command id> --instance-id <id>` (JSON), until the answer is `patched`, or `failed`, after which no other check is made (P21). No `ec2 describe-instances` of its own: the wait never reads the launch time. The rest goes over SSH, and each ssh or scp makes its own nested `up`'s calls and a tunnel |
 | `down` | `ec2 stop-instances --instance-ids <id>` (JSON) |
 | `status` | `ec2 describe-instances --instance-ids <id>` (JSON); `ec2 describe-volumes --volume-ids <vol>` (JSON), but none for an instance that is `shutting-down` or `terminated` with no root volume ([status](#status); #0278); if running, `ssm describe-instance-information --filters Key=InstanceIds,Values=<id>` (JSON) |
-| `status -All`, `down -All`, `sync -All` | The single command's calls for each host in turn, in the registry's order, none for a host it skips ([Every host at once](#every-host-at-once--all)). One call never names two instances. `status -All` makes no other call: a host's launch time is read from the `ec2 describe-instances` answer its report already reads ([status](#status)). Its calls are the same when the lease state file is missing, cannot be read or is not valid (P18, architect, 2026-11-21, for v0.08-T01) |
+| `down -All`, `sync -All` | The single command's calls for each host in turn, in the registry's order, none for a host it skips ([Every host at once](#every-host-at-once--all)). One call never names two instances |
+| `status -All` (from v1.13; D191 I1) | For each region, when the report reaches its first host that needs AWS, and once: `cloudformation describe-stacks --stack-name <stack>` (JSON) for each `ready` record with no instance ID; then one `ec2 describe-instances --filters Name=instance-id,Values=<id>,<id>,...` (JSON); then one `ec2 describe-volumes --filters Name=volume-id,Values=<vol>,<vol>,...` (JSON), the root volumes that answer gave; then one `ssm describe-instance-information --filters Key=InstanceIds,Values=<id>,<id>,...` (JSON), the `running` instances. The IDs are in the registry's order, joined by commas, each filter one argument; no call is made that would name no ID, and none names a host that has failed ([What `status -All` reads of a region](#what-status--all-reads-of-a-region)). Until v1.13, `status`'s calls for each host in turn. It makes no other call: a host's launch time is read from the `ec2 describe-instances` answer ([status](#status)). Its calls are the same when the lease state file is missing, cannot be read or is not valid (P18, architect, 2026-11-21, for v0.08-T01) |
 | `grow` | `ec2 describe-instances --instance-ids <id>` (JSON); `ec2 describe-volumes --volume-ids <vol>` (JSON); `ec2 modify-volume --volume-id <vol> --size <new>` (JSON). None when `-GiB` is 0 or less, which is refused first ([grow](#grow)) |
 | `guard` | For each `ready` record with no instance ID, in the registry's order, `cloudformation describe-stacks --stack-name <stack>` (JSON); then, when any host has an instance ID, one `ec2 describe-instances --filters Name=instance-id,Values=<id>,<id>,...` (JSON), the IDs in the registry's order joined by commas, `Name=instance-id,Values=...` one argument (architect, 2026-11-21, for v0.08-T01, S01 batch); then, for each due host whose provisioning lock is free, in the registry's order, `ec2 stop-instances --instance-ids <id>` (JSON); then, for each running host the run did not stop, in the registry's order, `ssm send-command --instance-ids <id> --document-name AWS-RunShellScript --comment "agentspace guard: lease horizon" --parameters commands=<command>` (JSON). No `ssm get-command-invocation`. One call never stops or sends to two instances ([guard](#guard)). **No call at all** when `guard.lock` is held or cannot be taken, when the host registry cannot be read or is not valid, or when the lease state file is missing, cannot be read or is not valid (steps 1 to 3; P18, architect, 2026-11-21, for v0.08-T01) |
 | `ca` | None |
@@ -10296,7 +10358,9 @@ exit code is not checked, since the start request after it is the check
 ([The patch wait](#the-patch-wait)); and `guard`'s failed `cloudformation describe-stacks`,
 `ec2 stop-instances` or `ssm send-command` fails that host's part, and the run goes on to the next
 host and exits 1 at its end, unless it is #0034's sign-in failure, which ends it at once
-([guard](#guard)); and `retire`'s `cloudformation describe-stacks` whose error text holds
+([guard](#guard)); and a failed call of `-All` fails the host's part, or from v1.13 under
+`status -All` the part of each host of its region that needed it, by the same rule
+([Every host at once](#every-host-at-once--all)); and `retire`'s `cloudformation describe-stacks` whose error text holds
 `does not exist` is the stack gone, which ends its wait or skips its delete, as `deploy`'s existence
 check reads it ([retire](#retire)), and from v1.11 `network`'s existence check reads it the same
 way, as no stack ([network](#network), step 3). Every other failed call fails the command, under
@@ -10315,12 +10379,15 @@ prints; `[0]` is the first element of an array. Every other member is ignored, a
 | `cloudformation describe-stacks`, as `network`'s existence check (from v1.11) | `Stacks[0].StackStatus`; a failure whose error text holds `does not exist`, without regard to case, is no stack, as for `deploy`'s existence check. On an update, also `Stacks[0].Parameters`: each element's `ParameterKey` and `ParameterValue`, both strings, the value absent or empty being an empty slot, and the values of `Zone1` to `Zone6` read, each a zone of the region given | Whether `network`'s deploy creates the stack, updates it or does not run, by `deploy`'s existence check's paths but for the last: `REVIEW_IN_PROGRESS` creates, `CREATE_COMPLETE`, `UPDATE_COMPLETE`, `UPDATE_ROLLBACK_COMPLETE`, `IMPORT_COMPLETE` and `IMPORT_ROLLBACK_COMPLETE` update, and every other status fails it; and on an update, the slots the stack holds now, which are stable for its life: each zone keeps its slot, and a new zone takes the lowest empty one ([network](#network), step 3). A missing or non-string `StackStatus` fails with the same message as `deploy`'s row. No `Parameters` array fails with `agentspace: Unexpected answer from cloudformation describe-stacks: no Stacks[0].Parameters.`; an element not of that shape, a slot named twice, a slot's value not a zone of the region and a zone in two slots each count once, and any count above 0 fails with a message that gives the count and quotes no value |
 | `cloudformation describe-stacks`, as `retire`'s status read and each check of its wait (from v0.12-T06) | `Stacks[0].StackStatus` alone; a failure whose error text holds `does not exist`, without regard to case, is the stack gone, as for `deploy`'s existence check | Whether `retire` deletes the stack, waits, goes on to the laptop files or fails ([retire](#retire), steps 6 and 8). A missing or non-string `StackStatus` fails with the same message as the row above, and never reads the instance ID or `Parameters` |
 | `ec2 describe-instances` | `Reservations[0].Instances[0]`: `State.Name`, `LaunchTime` (ISO 8601, compared in UTC), `InstanceType`, `RootDeviceName`, and in `BlockDeviceMappings` the element whose `DeviceName` equals `RootDeviceName`, its `Ebs.VolumeId` | The state, the 20-minute rule, `status`'s type, the root volume's ID, and `status -All`'s stop time |
+| `ec2 describe-instances`, as `status -All`'s (from v1.13) | Every element of `Reservations[].Instances[]`: `InstanceId`; and of the element whose `InstanceId` is a host's ID, the row above's members. A missing `Reservations` or `Instances` holds no element, so each host asked about was not found | The same, for each host of the region |
 | `ec2 describe-instances`, as `guard`'s | Every element of `Reservations[].Instances[]`: `InstanceId`; and for the element whose `InstanceId` is a host's ID, `State.Name`, and for every `running` one, explained or not, `LaunchTime` (ISO 8601, compared in UTC) | Which hosts run, each running host's horizon sent (P12), and an unexplained host's since and stop time ([guard](#guard)) |
 | `ec2 describe-instances`, as `deploy`'s count of a creation's zone (from v1.11) | Every element of `Reservations[].Instances[]`: `Placement.AvailabilityZone`, a string | How many agentspace instances each candidate zone holds (D183 Z1; [Where a new host goes](#where-a-new-host-goes)). A missing `Reservations`, a reservation with no `Instances`, or an instance with no string zone fails `deploy` |
 | `ec2 describe-instance-type-offerings`, as `deploy`'s read of a creation's zone (from v1.11) | Every element of `InstanceTypeOfferings[]`: `InstanceType` and `Location`, strings | Which zone offers which type of the ladder and the size asked (D183 Z2). A missing `InstanceTypeOfferings`, or an element with no string `InstanceType` or `Location`, fails `deploy`; a type a zone lacks is absent, which is no failure |
 | `ssm send-command`, as `guard`'s | Nothing: its exit code alone | Whether the horizon was sent |
 | `ec2 describe-volumes` | `Volumes[0].Size` (GiB) | `status`'s size, and `grow`'s `<size>` |
+| `ec2 describe-volumes`, as `status -All`'s (from v1.13) | Every element of `Volumes[]`: `VolumeId`; and of the element whose `VolumeId` is a host's root volume, `Size`. A volume in no element fails its host as a missing `Volumes[0].Size` does | Each host's size |
 | `ssm describe-instance-information` | `InstanceInformationList[0].PingStatus`; online only when it is `Online`, and an empty list is not online | The wait, and `status`'s `<ssm>` |
+| `ssm describe-instance-information`, as `status -All`'s (from v1.13) | Every element of `InstanceInformationList[]`: `InstanceId`; and of the element whose `InstanceId` is a running host's ID, `PingStatus`. An instance in no element is not online, and a missing `InstanceInformationList` fails each running host as a missing `InstanceInformationList[0].PingStatus` | Each running host's `<ssm>` |
 | `ssm send-command` | `Command.CommandId` | The poll |
 | `ssm get-parameter`, as `deploy`'s read of a platform's image (from v0.12) | `Parameter.Value`, a string of the form `^ami-[0-9a-f]{8}([0-9a-f]{9})?\z` | The `ImageId` of a stack `deploy` creates, on every platform (from v1.0-T00, pin L2; [deploy](#deploy), step 3). A missing or non-string value, or one not of that form, fails with `agentspace: Unexpected answer from ssm get-parameter: no Parameter.Value.` (architect, 2026-11-26, for v0.12-T01, pin P59), which holds no part of the answer, the image ID included |
 | `ssm get-command-invocation` | `Status`, and once it is not `Pending`, `InProgress` or `Delayed`, `StandardOutputContent`, trimmed | The patch check's answer ([What up waits for](#what-up-waits-for)) |
@@ -10338,7 +10405,7 @@ missing or of another form:
 | Reader | Members it reads |
 |---|---|
 | The start-and-wait step (`up`, `sync`, `bootstrap`, `provision`, the ProxyCommand's `up`) | `State.Name` in its first call; `LaunchTime` in its second, which runs only for a `running` host (FB-09), and not for the instance a nested `up` was told is ready (D172 K13) |
-| `status` | `State.Name`, `InstanceType`, `RootDeviceName`, and the root volume's `Ebs.VolumeId`; and with `-All`, `LaunchTime`, only for a running host whose project holds no live lease, and never when the lease state file is missing, cannot be read or is not valid ([status](#status); P18) |
+| `status` | `State.Name`, `InstanceType`, `RootDeviceName`, and the root volume's `Ebs.VolumeId`; and with `-All`, from v1.13 `InstanceId` of every element, and `LaunchTime`, only for a running host whose project holds no live lease, and never when the lease state file is missing, cannot be read or is not valid ([status](#status); P18) |
 | `grow` | `State.Name`, `RootDeviceName`, and the root volume's `Ebs.VolumeId` |
 | `guard` | `InstanceId` of every element; `State.Name`; `LaunchTime` for every `running` instance, explained or not, and for no other |
 | `deploy`'s count of a creation's zone (from v1.11) | `Placement.AvailabilityZone` of every element, and nothing else |
@@ -10348,7 +10415,8 @@ A member a command reads that is missing, or not of the form above, fails the co
 path as this table writes it, such as `Reservations[0].Instances[0].LaunchTime`. **For `guard`, and
 for `status -All`, it fails that host's part alone, never the run**: `guard`'s message is
 `Unexpected answer from ec2 describe-instances: no Reservations[].Instances[].<member>.`,
-logged with `step=instance` ([guard](#guard), step 6); a running host's missing `LaunchTime` fails
+logged with `step=instance` ([guard](#guard), step 6); `status -All`'s is `status`'s own, `[0]`s
+included, whichever element of its region's answer the host's is; a running host's missing `LaunchTime` fails
 it whether or not a live lease explains the host. When no element
 of `BlockDeviceMappings` has the `RootDeviceName`, or it has no `Ebs.VolumeId`, `<member>` is
 `Reservations[0].Instances[0].BlockDeviceMappings[].Ebs.VolumeId` (architect, 2026-11-19, for
