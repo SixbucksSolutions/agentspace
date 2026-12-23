@@ -230,6 +230,32 @@ pub fn size(v: &str) -> Result<String, ValueError> {
     }
 }
 
+/// A repository, from v1.13: `<owner>/<name>` (lease-api.md, Repository). The owner is 1 to 39 letters,
+/// digits and `-`, starting and ending with a letter or digit; the name is 1 to 100 letters, digits,
+/// `.`, `_` and `-`, and neither `.` nor `..`. Normal form: trimmed, its case kept. The field is
+/// `repository`.
+pub fn repository(v: &str) -> Result<String, ValueError> {
+    let t = trim(v);
+    let is_name = |s: &str| {
+        (1..=100).contains(&s.len())
+            && s.bytes()
+                .all(|b| b.is_ascii_alphanumeric() || matches!(b, b'.' | b'_' | b'-'))
+            && s != "."
+            && s != ".."
+    };
+    match t.split_once('/') {
+        Some((owner, name)) if is_dashed_name(owner, 39) && is_name(name) => Ok(t.to_owned()),
+        _ => Err(invalid(
+            "repository",
+            format!(
+                "Repository {} is not a GitHub repository. Give it as <owner>/<name>, as in \
+                 'example/demo'.",
+                quote(v)
+            ),
+        )),
+    }
+}
+
 /// The state filter of `list --state`. Each item is one `--state` value, split at commas here,
 /// and each name is trimmed and matched in any ASCII case. The result is the state names in the
 /// order of the States table, without duplicates. No occurrence at all gives an empty result,
@@ -368,6 +394,53 @@ mod tests {
         assert!(profile("agent-linux@0").is_err() && profile("agent-linux@").is_err());
         assert_eq!(size(" M ").as_deref(), Ok("m"));
         assert!(size("toolarge9").is_err());
+    }
+
+    #[test]
+    fn a_repository_keeps_its_case_and_is_refused_outside_its_form() {
+        let longest = format!("{}/{}", "o".repeat(39), "n".repeat(100));
+        for (given, normal) in [
+            (" Example/Demo.x_y-z\n", "Example/Demo.x_y-z"),
+            ("a/...", "a/..."),
+            ("a-1/-", "a-1/-"),
+            (longest.as_str(), longest.as_str()),
+        ] {
+            assert_eq!(repository(given).as_deref(), Ok(normal), "{given:?}");
+        }
+        let owner = format!("{}/n", "o".repeat(40));
+        let name = format!("o/{}", "n".repeat(101));
+        for bad in [
+            "",
+            " ",
+            "demo",
+            "/demo",
+            "example/",
+            "example/.",
+            "example/..",
+            "example/de mo",
+            "example/demo/",
+            "example/demo/x",
+            "-a/demo",
+            "a-/demo",
+            "a.b/demo",
+            "https://github.com/example/demo",
+            "example/d\u{e9}mo",
+            "example/demo\nx",
+            owner.as_str(),
+            name.as_str(),
+        ] {
+            let e = repository(bad).unwrap_err();
+            assert_eq!(e.code, ValueCode::InvalidValue, "{bad:?}");
+            assert_eq!(e.field, "repository");
+            assert_eq!(
+                e.message,
+                format!(
+                    "Repository {} is not a GitHub repository. Give it as <owner>/<name>, as in \
+                     'example/demo'.",
+                    quote(bad)
+                )
+            );
+        }
     }
 
     #[test]

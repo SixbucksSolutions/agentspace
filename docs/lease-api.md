@@ -2,13 +2,14 @@
 
 RFC 2119 keywords; the capitals are load-bearing.
 
-**The reference for `agentspace lease`, written so that it can be built and used without reading any
-of agentspace's code (decision D20).** It names every command, flag, output field, state, error and
+**The reference for `agentspace lease`, and from v1.13 `agentspace project create`, written so that it
+can be built and used without reading any of agentspace's code (decision D20).** It names every command, flag, output field, state, error and
 exit code, and gives the `--help` text at every level word for word. The JSON schemas under
 [`schemas/`](../schemas) are part of this contract, except those under `schemas/v0/`,
 `schemas/v1/` and `schemas/v2/`, which are contract v0's, v1's and v2's ([Schemas](#schemas)).
 Where this page and a schema disagree, both are wrong and MUST be fixed together. What agentspace's
-v1.12 release changes within contract v3 is in
+v1.13 release changes within contract v3 is in
+[Changes in v1.13, within v3](#changes-in-v113-within-v3), what its v1.12 release changed in
 [Changes in v1.12, within v3](#changes-in-v112-within-v3), what its v1.08 release changed in
 [Changes in v1.08, within v3](#changes-in-v108-within-v3), what its v1.05 release changed within
 contract v3 in [Changes in v1.05, within v3](#changes-in-v105-within-v3), what contract v3, agentspace's v1.2
@@ -55,6 +56,7 @@ of the change.
 
 ## Contents
 
+- [Changes in v1.13, within v3](#changes-in-v113-within-v3)
 - [Changes in v1.12, within v3](#changes-in-v112-within-v3)
 - [Changes in v1.08, within v3](#changes-in-v108-within-v3)
 - [Changes in v1.05, within v3](#changes-in-v105-within-v3)
@@ -72,18 +74,37 @@ of the change.
   [the credential](#the-credential)
 - [Values](#values): [lease ID](#lease-id), [project](#project), [platform](#platform),
   [profile](#profile), [plan](#plan) and [the plan block](#the-plan-block), [board](#board),
-  [epic](#epic), [turn](#turn), [size](#size), [TTL](#ttl), [state filter](#state-filter)
+  [epic](#epic), [turn](#turn), [size](#size), [TTL](#ttl), [state filter](#state-filter),
+  [repository](#repository)
 - [Profiles](#profiles): [agent-linux](#agent-linux), [agent-windows](#agent-windows)
 - [Commands](#commands): [`agentspace`](#agentspace), [`agentspace lease`](#agentspace-lease),
   [`create`](#agentspace-lease-create), [`get`](#agentspace-lease-get),
   [`renew`](#agentspace-lease-renew), [`touch`](#agentspace-lease-touch),
-  [`release`](#agentspace-lease-release), [`list`](#agentspace-lease-list)
+  [`release`](#agentspace-lease-release), [`list`](#agentspace-lease-list),
+  [`agentspace project`](#agentspace-project), [`project create`](#agentspace-project-create)
 - [Exit codes and errors](#exit-codes-and-errors)
 - [Environment](#environment)
 - [Schemas](#schemas)
 - [Versioning](#versioning)
 - [Hardening carried in](#hardening-carried-in)
 - [Open questions](#open-questions)
+
+## Changes in v1.13, within v3
+
+**agentspace's v1.13 release (#0508) adds `agentspace project create`, within contract v3**
+(E1.13-T01-S06, #0510; D191 P1 to P7). It adds a project to the projects that may have a host made,
+which until v1.13 only a person did, and has the project's GitHub token stored. No lease command, lease
+document, state, error code or exit code changes with it; the contract's version stays v3, and its
+schemas keep their `$id`s.
+
+| Change | Where | Could fail a v3 schema |
+|---|---|---|
+| `agentspace project create <name>`, a new command, adds a project to [the project list](state.md#the-project-list) and has its GitHub token stored (D191 P1 to P7) | [`project create`](#agentspace-project-create) | No: an input v3 refused, and a document of its own |
+| `project-create.output.schema.json`, the schema of its document | [Schemas](#schemas) | No: a new schema |
+| `repository`, a new value of the error document's `field`, of `usage` and `invalid_value` alone, and three new cases in which `usage` carries `field`, twenty in all | [Exit codes and errors](#exit-codes-and-errors) | Yes: v3's `field` was an enum of thirteen until v1.13, and the error schema gains `repository` in place. Only a caller that runs `project create`, written for v1.13, can receive it |
+| At a console, and only there, `project create` has the project's token read from the console; every other command still reads no standard input and never prompts | [The program](#the-program), [`project create`](#agentspace-project-create) | No |
+| `project create` MAY write one line to stderr when it succeeds, which says that the token is missing and which command stores it | [Output](#output) | No: stderr is text, and a success MAY already write a warning line |
+| The help of `agentspace` gains a `project` row and a last line, and `agentspace project` and `project create` have their own help | [`agentspace`](#agentspace), [`agentspace project`](#agentspace-project) | No: help is text, not a document |
 
 ## Changes in v1.12, within v3
 
@@ -373,8 +394,10 @@ record, and v2's changes to the same places are in [Changes from v1](#changes-fr
 - **Every run that fails MUST still end with one error document and an exit code from
   [the table](#exit-codes-and-errors)**, whatever stage it failed at. The prototype's runtime
   version check is such a stage: a runtime too old for it exits 1 with no error document (#0083).
-- **No command reads standard input, and no command prompts.** Every command MUST run unattended,
-  with no terminal. The one file a command reads that the caller names is the plan of
+- **No command reads standard input, and no command prompts, but `project create` at a console**, from
+  v1.13, which has the project's GitHub token read from it ([`project
+  create`](#agentspace-project-create); D191 P6). Every command MUST run unattended,
+  with no terminal, `project create` among them: with no console it reads nothing and never waits. The one file a command reads that the caller names is the plan of
   `create --plan` ([Plan](#plan)), and `--plan -` names a file called `-`, never standard input.
 - **`create --board <id> --epic <ticket>` also reads files the caller does not name, and makes the
   CLI's only HTTP requests** (D86): localswim's service receipt and its Bot credential, then
@@ -403,6 +426,11 @@ record, and v2's changes to the same places are in [Changes from v1](#changes-fr
     stdout document and the exit code are those the command gives without it, and a caller MUST NOT
     parse it or read it as a failure. **A `renew` that also could not update its project's stable
     alias writes two lines, the stable alias's first.** An ssh that ends with 0 gives no line.
+  - **From agentspace's v1.13 release (#0508; D191 P6), a `project create` that succeeds MAY also write
+    one line to stderr, and only when its document says `github_token` `missing`**: it says why, and
+    which command stores the token ([`project create`](#agentspace-project-create)). At a console the
+    words of the program that reads the token come before it. A caller MUST NOT parse any of it, or
+    read it as a failure.
 - **On failure (any other exit code), a command MUST write nothing to stdout, and exactly one error
   document to stderr**, followed by one line feed ([Exit codes and errors](#exit-codes-and-errors)).
 - **Output JSON MUST be compact:** no whitespace outside strings, UTF-8 with no byte order mark,
@@ -425,6 +453,9 @@ record, and v2's changes to the same places are in [Changes from v1](#changes-fr
     connections a failed `release` ended are. Its message MUST say that the change was made and
     that `get` or `list` shows it, as in `agentspace lease create failed: The lease was
     recorded, but its document could not be written. Run 'agentspace lease list' to see it.`
+    From v1.13 it holds for a `project create` that added its project too, whose message MUST say that
+    running the command again shows it: `agentspace project create failed: The project was added, but its
+    document could not be written. Run the command again to see it.`
 - **Members appear in the order this page lists them**, but a caller MUST NOT depend on the order.
 - **A string MAY use any escape that JSON allows**, and MUST escape what JSON requires. A caller
   MUST compare parsed values, never bytes.
@@ -502,8 +533,12 @@ covers form only:
   `-p`, a bare `-`, a bare `--` (which does not end the options) and `--help=yes`.
 - **`-h` and `--help`, in any case, ask for help.**
 - **Any other argument is positional.** The subcommands `get`, `renew`, `release` and, from v1.05,
-  `touch` take one, the lease ID, anywhere on the line among their flags. An empty argument is a
+  `touch` take one, the lease ID, anywhere on the line among their flags, and from v1.13 `project
+  create` takes one, the project's name. An empty argument is a
   positional argument.
+- **From v1.13 `project` is a second command**, and `create` its one subcommand. Every rule of this
+  section holds for it as for `lease`, with `agentspace project` in place of `agentspace lease` in
+  each message.
 
 **A flag's value:**
 - **It MAY follow the flag after an equals sign (`--ttl=8h`).** This form always gives a value:
@@ -553,7 +588,8 @@ as `--resident` is, with `wait` in place of `resident`:
 - **A flag with an empty value:** `--ttl=` or `--ttl ""`. A value of only whitespace is not empty
   here: it reaches the value's own check, which refuses it with `invalid_value`.
 - **A flag given twice**, because the two values could disagree, whatever case each is spelled in.
-  `list --state` is the one flag that MAY be repeated. A repeated flag whose later occurrence has
+  `list --state` is the one lease flag that MAY be repeated, and from v1.13 `project create
+  --platform` MAY be too. A repeated flag whose later occurrence has
   no value or an empty value is reported as that, "needs a value" or "has an empty value", not as
   given twice.
 - **`--plan` with `--size`**, to `create`, in either order, because the plan picks the size (D75).
@@ -579,10 +615,11 @@ as `--resident` is, with `wait` in place of `resident`:
   (D156 T5).
 - **An unexpected positional argument:** a second ID, or any positional argument to `create` or
   `list`.
-- **`agentspace` with no command, and `agentspace lease` with no subcommand**, so that a script
+- **`agentspace` with no command, and `agentspace lease` or `agentspace project` with no
+  subcommand**, so that a script
   never mistakes help text for JSON.
-- **A missing lease ID** for `get`, `renew`, `release` or `touch`, and a missing `--project` for
-  `create`.
+- **A missing lease ID** for `get`, `renew`, `release` or `touch`, a missing `--project` for
+  `create`, and from v1.13 a missing name for `project create`.
 - **From v2, a missing partner, to `create`** (D84, D86; architect, 2026-11-25, for v0.11-T01, pin
   P4): `--board` without `--epic` and `--epic` without `--board`, because one names the board and
   the other the card on it, and `--turn` without `--plan` or `--epic`, because there is no plan to
@@ -608,7 +645,7 @@ as `--resident` is, with `wait` in place of `resident`:
    `--epic` or a `--size` it does not take; each is placed in line order where its later flag
    stands, as the list below says. From v1.2, `--resident` with a value is one of them too, and
    from v1.05, `--wait` with a value.
-4. **Otherwise, a missing command, subcommand, lease ID or `--project` is reported, and then, for
+4. **Otherwise, a missing command, subcommand, lease ID, `--project` or project name is reported, and then, for
    `create` from v2, a missing partner of `--board`, `--epic` or `--turn`**, in the order of the
    list below.
 5. **Only when the line has no usage error are the values checked**, in the order of
@@ -2177,6 +2214,18 @@ never a clock time.
   ([Command lines](#command-lines)).
 - **Normalized to:** the set of lowercase state names, with duplicates dropped.
 
+### Repository
+
+**From v1.13, `project create` alone takes it:** a project's one GitHub repository (D181 G3).
+- **Accepted:** `<owner>/<name>`, with surrounding whitespace. The owner is 1 to 39 letters, digits
+  and `-`, starting and ending with a letter or digit; the name is 1 to 100 letters, digits, `.`, `_`
+  and `-`, and neither `.` nor `..`.
+- **Normalized to:** whitespace trimmed, and nothing else. Its case is kept as given, and two
+  repositories, or two owners, are the same when they differ only in ASCII case, as on GitHub.
+- **Default:** the project's name, under the one owner that every repository already on the project
+  list has ([`project create`](#agentspace-project-create)).
+- **Nothing asks GitHub whether it exists.** A wrong one is found when its token is made.
+
 ## Profiles
 
 **A profile is the software a lease's host promises, by name (D4).** The [platform](#platform) says
@@ -2281,7 +2330,7 @@ prints at that level, to stdout with exit 0. An implementation MUST print it byt
 line feed after every line, and a change to either MUST change both.
 
 **Each command's errors are listed with it.** Every command can also fail with `usage` for the
-reasons in [Command lines](#command-lines), and with `internal` when its lease records cannot be
+reasons in [Command lines](#command-lines), and each lease command with `internal` when its lease records cannot be
 read, or, for `create`, `renew`, `release` and `touch`, cannot be written or are busy for 30
 seconds ([Messages](#messages)).
 
@@ -2292,8 +2341,8 @@ agentspace [--help]
 agentspace <command> ...
 ```
 
-**The top level.** In v3, `lease` is the only command, and any other is `usage`. A later version
-MAY add operator commands, which are outside this contract.
+**The top level.** In v3, `lease` was the only command until v1.13, which adds `project`; any other is
+`usage`. A later version MAY add operator commands, which are outside this contract.
 
 | Flag | Meaning |
 |---|---|
@@ -2309,12 +2358,14 @@ A lease is compute for one agent for a bounded time, reached over SSH.
 
 Commands:
   lease       Create, show, renew, release and list leases
+  project     Add a project, so that it may lease compute
 
 Options:
   -h, --help  Print this help and exit
 
 Every command prints one JSON document on stdout, or an error document on stderr.
 Run 'agentspace lease --help' for the lease subcommands, states and exit codes.
+Run 'agentspace project --help' for the project subcommands.
 ```
 
 ### agentspace lease
@@ -3243,6 +3294,156 @@ Options:
   -h, --help        Print this help and exit
 ```
 
+### agentspace project
+
+```
+agentspace project [--help]
+agentspace project <subcommand> ...
+```
+
+**The project commands, from v1.13** (D191 P1). The one subcommand is `create`.
+
+| Flag | Meaning |
+|---|---|
+| `-h`, `--help` | Print the help below and exit 0. |
+
+**Help:**
+
+```
+Usage: agentspace project <subcommand> [<args>] [--help]
+
+Manages the projects that may lease compute.
+Adding a project makes no host. Its first lease on a platform does.
+
+Subcommands:
+  create   Add a project, and have its GitHub token stored
+
+Options:
+  -h, --help  Print this help and exit
+
+Exit codes:
+  0  Success; stdout holds one JSON document
+  1  Internal error
+  2  Usage error, or a value that is malformed or refused
+```
+
+### agentspace project create
+
+```
+agentspace project create <name> [--platform <os/arch>]... [--repository <owner>/<name>]
+```
+
+**Adds a project to [the project list](state.md#the-project-list), has its GitHub token stored, and
+prints the project's entry** (from v1.13; #0510, D191 P1 to P7). Any session on the caller's machine MAY
+run it: what can run agentspace there is trusted.
+- **It makes no host, asks no backend anything and needs no sign-in** ([The sign-in
+  check](#the-sign-in-check)). A project's first lease on a platform makes its host. **No `lease`
+  command ever adds a project**, so a mistyped one still makes no host (D191 P2).
+- **The name is [Project](#project)'s**, in its normalized form.
+- **`--platform` takes [Platform](#platform)'s spellings, and only the three supported platforms**:
+  `linux/arm64`, `linux/amd64` and `windows/amd64`. It MAY be repeated, and one given twice counts
+  once. A new entry's platforms are written in the order given, each at its first place. With none, the
+  project gets `linux/arm64` (D191 P3).
+- **With no `--repository`, the repository is the project's name under the one owner that every
+  repository on the list has** (D191 P4), spelled as the first entry that has a repository spells it.
+  Entries with no repository do not count. **With no such owner, because no entry has a repository or
+  because their owners differ, the command fails with `usage` for `repository` and changes nothing.**
+- **It adds one entry, dated today in UTC, and leaves every other entry as it was**
+  ([state.md](state.md#the-project-list) says how it is written), under the host registry's lock, which
+  it waits for up to 30 seconds, and in one atomic write. A failed `project create` MUST leave the list
+  as it was. **The lock MUST be let go before the token's step.**
+- **Run again for a project on the list, it succeeds and changes nothing in the entry** (D191 P5), and
+  goes on to the token. **What it is given MUST agree with the entry:** `--platform`, when given, MUST
+  name exactly the entry's platforms, in any order, and `--repository`, when given, MUST be the entry's.
+  Otherwise it is `invalid_value` for that flag, `platform` first, and nothing changes. Changing an entry
+  is the work of agentspace's keeper.
+
+**The project's GitHub token** (D181 G2 to G4; D191 P6, P7). GitHub gives a program no way to make one,
+so a person makes it, once per project:
+- **A token that is stored and can be read is left as it is**, and nothing is asked. `github_token` is
+  `stored`.
+- **Otherwise, at a console, the installed operator's `github-token` is run**
+  ([operator.md](operator.md#github-token)): it prints the link that makes the token, reads the token
+  with the console's echo off, and stores it encrypted. What it prints goes to stderr. The command waits
+  for it with no bound, since a person is making the token. **A console means that stdin and stderr are
+  both one.**
+- **With no console, which is what an agent's session usually has, nothing is started, stdin is not read,
+  and the command never waits.**
+- **`github_token` is `stored` only when the token can be read once that is done**, and otherwise
+  `missing`. A missing token fails nothing: the exit code is 0, and a lease of the project works. Only
+  `gh` and `git` over https on the project's hosts wait for it. One line on stderr then says so and gives
+  the one command that stores it:
+  `agentspace project create: The GitHub token of <name> is not stored. A lease works without it; gh and git over https on the project's hosts wait for it. To store it, a person runs this at a console: agentspace-operator github-token -Project <name>`
+  A token that is there and cannot be read has `cannot be used` in place of `is not stored`.
+- **An entry with no repository, as one a person wrote MAY have, has no token**: nothing is started, and
+  the line is
+  `agentspace project create: Project <name> has no repository on the project list, so no GitHub token can be stored for it. Agentspace's keeper adds one.`
+- **The token MUST NOT be an argument, and MUST NOT be printed, logged or written anywhere but its
+  encrypted file.** This command never holds it but to check that it can be read.
+
+| Argument or flag | Type | Default | Notes |
+|---|---|---|---|
+| `<name>` | [Project](#project) | None; required | |
+| `--platform` | [Platform](#platform) | `linux/arm64` | One of the three supported; MAY be repeated. |
+| `--repository` | [Repository](#repository) | The name under the list's one owner | Needed when there is no such owner. |
+| `-h`, `--help` | | | Print the help below and exit 0. |
+
+**Output:** one document, by
+[`project-create.output.schema.json`](../schemas/project-create.output.schema.json). **Exit codes:** 0,
+1 and 2.
+
+| Field | Type | Present | Meaning |
+|---|---|---|---|
+| `name` | String | Always | The project, normalized. |
+| `created` | Boolean | Always | `true` when this run added the project, `false` when it was on the list. |
+| `platforms` | Array of strings | Always | The platforms the entry approves, normalized, in the entry's order; at least one. |
+| `repository` | String | Unless the entry has none | The entry's repository. An entry this command makes always has one. |
+| `github_token` | String | Always | `stored` or `missing`. |
+
+```
+{"name":"demo","created":true,"platforms":["linux/arm64"],"repository":"example/demo","github_token":"missing"}
+```
+
+**Errors, in the order they are looked for:**
+
+| Code | Field | When |
+|---|---|---|
+| `usage` | None, or the flag | Anything else in [Command lines](#command-lines): a second positional argument, an unknown option, `--project` among them, a flag with no value or an empty one, or `--repository` given twice. |
+| `usage` | `project` | No name. |
+| `invalid_value` | `project`, then `platform`, then `repository` | A value outside its accepted forms, or a platform that is not one of the three. The first bad `--platform` in line order is named. |
+| `internal` | None | No home folder, or the list could not be locked or read. |
+| `invalid_value` | `platform`, then `repository` | The project is on the list, and what was given differs from its entry. |
+| `usage` | `repository` | The project is not on the list, `--repository` was not given, and the listed repositories have no one owner. The one `usage` error that is found after the command line is read. |
+| `internal` | None | The list could not be written. |
+
+**Help:**
+
+```
+Usage: agentspace project create <name> [--platform <os/arch>]... [--repository <owner>/<name>]
+
+Adds a project to those that may lease compute, and prints it as JSON.
+Makes no host and needs no sign-in. The project's first lease makes its host.
+Run again for a project that is there, it changes nothing in it and exits 0.
+A platform or repository that differs from what is there is refused.
+
+Then it has the project's GitHub token stored, which gh and git use on its hosts.
+Only a person can make one. At a console it prints the link that makes the token, and
+reads the token with the echo off. With no console it reads nothing and never waits:
+the JSON says "missing", and stderr says which command stores it.
+A lease works without the token. The token is never an argument and never printed.
+
+Arguments:
+  <name>                       Letters, digits and '-', up to 32; lowercased.
+
+Options:
+  --platform <os/arch>         Default linux/arm64. One of linux/arm64, linux/amd64
+                               and windows/amd64. Repeat it for more than one.
+  --repository <owner>/<name>  The project's GitHub repository. Default: its name under
+                               the one owner that every listed project's repository has.
+                               Needed when there is no such owner.
+  -h, --help                   Print this help and exit
+```
+
 ## Exit codes and errors
 
 | Exit | Error code | When |
@@ -3250,8 +3451,8 @@ Options:
 | 0 | None | The command did what was asked, or printed help. Stdout holds its document or help. |
 | 1 | `internal` | Anything that is not the caller's fault, such as a credential that could not be issued, lease records that could not be read, or a board that did not answer. |
 | 1 | `sign_in_expired` | From v1.12: the caller's AWS sign-in has expired or is missing, so the command did nothing, or a `--wait` ended ([The sign-in check](#the-sign-in-check)). |
-| 2 | `usage` | An unknown or missing command, subcommand, flag or argument, a flag given twice, a flag with no value or an empty value, `--plan` with `--size`, `--board` or `--epic` with `--plan` or `--size`, `--board` without `--epic` or `--epic` without `--board`, `--turn` without `--plan` or `--epic`, or from v1.2 `--resident` with a value, with `--plan`, `--board` or `--epic`, or with a `--size` other than `xs` or `m`, or from v1.05 `--wait` with a value ([Command lines](#command-lines)). |
-| 2 | `invalid_value` | A value outside its [accepted forms](#values), a plan that is not well formed among them ([Plan](#plan)), a board or epic that the board read refuses ([The board read](#the-board-read)), or a turn the plan does not have ([Turn](#turn)). |
+| 2 | `usage` | An unknown or missing command, subcommand, flag or argument, a flag given twice, a flag with no value or an empty value, `--plan` with `--size`, `--board` or `--epic` with `--plan` or `--size`, `--board` without `--epic` or `--epic` without `--board`, `--turn` without `--plan` or `--epic`, or from v1.2 `--resident` with a value, with `--plan`, `--board` or `--epic`, or with a `--size` other than `xs` or `m`, or from v1.05 `--wait` with a value ([Command lines](#command-lines)), or from v1.13 a `project create` that needs `--repository`. |
+| 2 | `invalid_value` | A value outside its [accepted forms](#values), a plan that is not well formed among them ([Plan](#plan)), a board or epic that the board read refuses ([The board read](#the-board-read)), or a turn the plan does not have ([Turn](#turn)), or from v1.13 a `project create` whose platform or repository is not the one its project already has. |
 | 2 | `out_of_range` | A well-formed value outside its allowed range; in v3, only the TTL. |
 | 3 | `not_found` | No kept lease has the ID given. |
 | 4 | `invalid_state` | The lease's state does not allow the subcommand; in v3, `renew` and, from v1.05, `touch`. |
@@ -3301,6 +3502,9 @@ the error codes beside it, and every failure that fits none of the others is `in
 6. **`invalid_state`**, from the lease's state.
 7. **Any other `internal`.**
 
+**`project create` looks for its errors in the order of its own table**
+([`project create`](#agentspace-project-create)).
+
 So `renew <id of an expired lease> --ttl 48h` is `out_of_range` (exit 2),
 `renew <unknown id> --ttl 8` is `invalid_value` for `ttl`, and `get <bad id> --ttl 8h` is `usage`.
 `create --project x --epic 7 --board 0a1b2c3d-0a1b-4c2d-8e3f-0a1b2c3d4e5f --ttl 8` is
@@ -3313,14 +3517,14 @@ So `renew <id of an expired lease> --ttl 48h` is `out_of_range` (exit 2),
 |---|---|---|---|
 | `code` | String | Always | One of the error codes above. |
 | `message` | String | Always | One or more sentences for a person: what was wrong, and what to do. Never empty. |
-| `field` | String | `invalid_value` and `out_of_range`; `usage` in the seventeen cases below | The flag or request member at fault, without dashes: `id`, `project`, `platform`, `profile`, `plan`, `board`, `epic`, `turn`, `size`, `ttl`, `state`, `resident` or `wait`. `plan` is new in v1 ([Changes from v0](#changes-from-v0)), `board`, `epic` and `turn` are new in v2 ([Changes from v1](#changes-from-v1)), `resident` is new in v3 ([Changes from v2](#changes-from-v2)), and `wait` is new in v1.05 within v3 ([Changes in v1.05, within v3](#changes-in-v105-within-v3)); `resident` and `wait` are named by `usage` alone. `out_of_range` names `ttl` alone. |
+| `field` | String | `invalid_value` and `out_of_range`; `usage` in the twenty cases below | The flag or request member at fault, without dashes: `id`, `project`, `platform`, `profile`, `plan`, `board`, `epic`, `turn`, `size`, `ttl`, `state`, `resident`, `wait` or `repository`. `plan` is new in v1 ([Changes from v0](#changes-from-v0)), `board`, `epic` and `turn` are new in v2 ([Changes from v1](#changes-from-v1)), `resident` is new in v3 ([Changes from v2](#changes-from-v2)), and `wait` is new in v1.05 within v3 ([Changes in v1.05, within v3](#changes-in-v105-within-v3)), and `repository` in v1.13 ([Changes in v1.13, within v3](#changes-in-v113-within-v3)); `project` is also `project create`'s name; `resident` and `wait` are named by `usage` alone. `out_of_range` names `ttl` alone. |
 | `lease_id` | String, lowercase UUIDv4 | `not_found` and `invalid_state` | The normalized ID asked for. |
 | `state` | String, [state](#states) | `invalid_state` | The state the lease is in. |
 
-**A `usage` error MUST carry `field` in exactly these seventeen cases, and MUST NOT otherwise**
+**A `usage` error MUST carry `field` in exactly these twenty cases, and MUST NOT otherwise**
 (the first six as in v1; the next seven from v2, architect, 2026-11-25, for v0.11-T01, pin P4; the
-next three from v3, architect, 2026-12-05, for v1.2-T04, pins P1 to P3; the last from v1.05, D156
-T5):
+next three from v3, architect, 2026-12-05, for v1.2-T04, pins P1 to P3; the next from v1.05, D156
+T5; the last three from v1.13, D191 P1 and P4):
 1. **A flag with no value**, naming that flag, `board`, `epic` and `turn` among them.
 2. **A flag with an empty value**, naming that flag.
 3. **A flag given twice**, naming that flag.
@@ -3345,8 +3549,13 @@ T5):
     order: `resident`.
 17. **`--wait` with a value** (`--wait=<x>`), to `create` or `get`: `wait`. `--wait` given twice is
     case 3, naming `wait`.
+18. **A missing name for `project create`:** `project`.
+19. **`project create` with no `--repository`, when no entry of the project list has a repository:**
+    `repository`.
+20. **`project create` with no `--repository`, when the listed repositories have more than one
+    owner:** `repository`.
 
-The error schema checks none of the seventeen, so conformance does, each by its own case
+The error schema checks none of the twenty, so conformance does, each by its own case
 ([Schemas](#schemas)). It does check that only `usage` names `resident`, and from v1.05 that only
 `usage` names `wait`.
 
@@ -3432,9 +3641,16 @@ them differently where this page does not say MUST.
 | `usage` | `--board` without `--epic` (`create`) | `Option --board needs --epic, the epic's ticket number. Run 'agentspace lease create --help'.` (architect, 2026-11-25, for v0.11-T01, pin P4) |
 | `usage` | `--epic` without `--board` (`create`) | `Option --epic needs --board, the board's ID. Run 'agentspace lease create --help'.` (architect, 2026-11-25, for v0.11-T01, pin P4) |
 | `usage` | `--turn` without `--plan` or `--epic` (`create`) | `Option --turn needs a plan, from --plan or --epic. Run 'agentspace lease create --help'.` (architect, 2026-11-25, for v0.11-T01, pin P4) |
+| `usage` | No project name (`project create`) | `No project name given. Run 'agentspace project create --help'.` |
+| `usage` | `project create` with no `--repository`, no listed repository | `Option --repository is needed, as <owner>/<name>: no listed project has a repository to take the owner from. Nothing was changed. Run 'agentspace project create --help'.` |
+| `usage` | `project create` with no `--repository`, listed owners that differ | `Option --repository is needed, as <owner>/<name>: the listed projects' repositories have more than one owner. Nothing was changed. Run 'agentspace project create --help'.` |
 | `invalid_value` | `id` | `Lease ID '<value>' is not a UUIDv4. Give the id that create printed.` |
 | `invalid_value` | `project` | `Project '<value>' is not a project name. Use 1 to 32 letters, digits and '-', starting and ending with a letter or digit.` |
 | `invalid_value` | `platform` | `Platform '<value>' is not an os/arch pair. Give one as in 'linux/arm64'.` |
+| `invalid_value` | `platform`, well formed and not supported (`project create`) | `Platform '<value>' is not one agentspace has. Use linux/arm64, linux/amd64 or windows/amd64.` |
+| `invalid_value` | `platform`, other than the entry's (`project create`) | `Project '<name>' is already listed, for <platforms>, and --platform differs. Nothing was changed; agentspace's keeper changes an entry.`, where `<platforms>` is the entry's, separated by `, ` |
+| `invalid_value` | `repository` (`project create`) | `Repository '<value>' is not a GitHub repository. Give it as <owner>/<name>, as in 'example/demo'.` |
+| `invalid_value` | `repository`, other than the entry's (`project create`) | `Project '<name>' is already listed, with repository '<repository>', not '<value>'. Nothing was changed; agentspace's keeper changes an entry.` For an entry with none, `with no repository` takes the place of `with repository '<repository>', not '<value>'` |
 | `invalid_value` | `profile` | `Profile '<value>' is not a profile name. Give name or name@version, as in 'agent-linux'; a version is 1 or more.` |
 | `invalid_value` | `plan` | `Plan '<value>' is not a valid plan: <why>.`, where `<value>` is the `--plan` argument as given, never made a full path, and `<why>` is one of those [Plan](#plan) lists, word for word (architect, 2026-11-24, for v0.10-T01, pins P7 and P12) |
 | `invalid_value` | `board`, not a board ID | `Board '<value>' is not a board ID. Give the board's UUID, as in '0a1b2c3d-...'.` (architect, 2026-11-25, for v0.11-T01, pin P5) |
@@ -3467,6 +3683,8 @@ them differently where this page does not say MUST.
 | `internal` | Way to reach the host not found (`create`) | `agentspace lease create failed: The lease's way to reach its host cannot be found: agentspace's ProxyCommand program is not installed beside this program. No lease was recorded.` ([docs/state.md](state.md#the-alias-file)) |
 | `internal` | No home folder | `agentspace lease <sub> failed: The home folder is not set (USERPROFILE is unset or empty), so agentspace cannot find its files. Nothing was changed.`, for unset and empty alike (gap FA-08) ([docs/state.md](state.md#the-home-folder)) |
 | `internal` | A relative home or state or ssh folder, and the working folder cannot be read | `agentspace lease <sub> failed: The working folder cannot be read, so a relative folder in the environment cannot be made a full path. Nothing was changed.`, only when such a folder is relative and the command needs it ([docs/state.md](state.md#the-home-folder)) (architect, 2026-11-19, for E0.05-T03-S02) |
+| `internal` | The project list is busy (`project create`) | `agentspace project create failed: The project list is busy: another agentspace command held it for 30 seconds. Nothing was changed; try again.` |
+| `internal` | The project list cannot be locked, read or written (`project create`) | `agentspace project create failed: The project list could not be <locked, read or written>: <why>. Nothing was changed.`, where `<why>` is, for example, `the file could not be opened` or `it is not JSON` |
 | `internal` | Records cannot be locked | `The lease records could not be locked: <why>. Nothing was changed.`, for a failure to open the lock that is not another command holding it ([docs/state.md](state.md#the-lease-state-lock)) |
 | `internal` | No driver (`create`) | `agentspace lease create failed: No lease driver is available. Nothing was recorded.` |
 | `internal` | The board read (`create`) | As [The board read](#the-board-read)'s table gives each, in agentspace's own words (D86, #0041) |
@@ -3477,7 +3695,7 @@ them differently where this page does not say MUST.
 | `internal` | Records unwritable after a ready place (`create`), its undo leaving files | `agentspace lease create failed: The lease records could not be written: <why>. No lease was recorded, and these could not be removed: <leftover>, <leftover>.`, each leftover named as [Concurrency and atomicity](#concurrency-and-atomicity) says; when the undo failed and named none, the last sentence is `No lease was recorded, but some of the lease's files could not be removed.` (architect, 2026-11-19, for E0.05-T03-S02) |
 | `internal` | Records unwritable (`renew`), and the previous certificate not put back | `agentspace lease renew failed: The lease records could not be written: <why>. Its previous certificate could not be put back; renew the lease again.` (architect, 2026-11-19, for E0.05-T03-S02) |
 | `internal` | `AGENTSPACE_PROXY_COMMAND` not valid text (`create`) | `agentspace lease create failed: AGENTSPACE_PROXY_COMMAND is not valid text. Nothing was recorded.`, before any driver is asked. A `SystemRoot` that is not valid text is read as unset ([docs/state.md](state.md#the-alias-file)) (architect, 2026-11-19, for E0.05-T03-S02) |
-| `internal` | Anything else | `agentspace lease <sub> failed: <what failed>`, where `<what failed>` meets the rules above. Before a subcommand is read, it is `agentspace lease failed: <what failed>`, and a message that would otherwise be empty is `agentspace lease failed.` |
+| `internal` | Anything else | `agentspace lease <sub> failed: <what failed>`, where `<what failed>` meets the rules above. Before a subcommand is read, it is `agentspace lease failed: <what failed>`, and a message that would otherwise be empty is `agentspace lease failed.` **For `project create`, this row, "No home folder" and the working folder's row say `agentspace project create failed:` in place of `agentspace lease <sub> failed:`** |
 
 ## Environment
 
@@ -3530,6 +3748,8 @@ starts, and one that is unset or empty means the default.
   ([docs/driver.md](driver.md#starting-a-provisioning-run)). So a check MUST keep
   `AGENTSPACE_STATE_DIR`, `AGENTSPACE_SSH_DIR` and `AGENTSPACE_PROXY_COMMAND` the same across a
   `pending` lease's `create`, every `get` of it and its `release`.
+- **No variable of agentspace's moves the project list**, `AGENTSPACE_STATE_DIR` included, so a check that
+  runs `project create` MUST point `USERPROFILE` at a throwaway home of its own (from v1.13; D191 P2).
 - **`LOCALAPPDATA` is the caller's system's, not agentspace's, and from v2 `create --board` finds
   localswim's service receipt under it**, at localswim's documented path,
   `<LOCALAPPDATA>\localswim-v2\service.json` ([The board read](#the-board-read); architect,
@@ -3557,6 +3777,7 @@ draft 2020-12, one file per document (D20).** The names follow `<document>.<dire
 | `lease.output.schema.json` | One lease | Output of `create`, `get`, `renew`, `release`, `touch` |
 | `lease-list.output.schema.json` | A list of leases | Output of `list` |
 | `error.output.schema.json` | One error | Stderr of every command that fails |
+| `project-create.output.schema.json` | One project, from v1.13 | Output of `project create` |
 | `lease-create.input.schema.json` | A `create` request | The flags of `create` |
 | `lease-get.input.schema.json` | A `get` request | The argument of `get` |
 | `lease-renew.input.schema.json` | A `renew` request | The argument and flag of `renew` |
@@ -3581,7 +3802,7 @@ draft 2020-12, one file per document (D20).** The names follow `<document>.<dire
     refuse a resident lease with `sized_for` or with a `size` other than `xs` or `m` (D138 R2, D139
     E2; architect, 2026-12-05, for v1.2-T04, pin P6). A lease without the member validates as before.
   - **The error schema does not check which `usage` errors carry `field`.** It allows `field` on
-    any `usage` error and requires it on none, because the seventeen cases that MUST carry it
+    any `usage` error and requires it on none, because the twenty cases that MUST carry it
     ([Exit codes and errors](#exit-codes-and-errors)) differ from the others only in what went
     wrong, which the document does not say in any member a schema can test. A conformance check
     MUST test that rule itself, case by case.
@@ -3650,6 +3871,8 @@ draft 2020-12, one file per document (D20).** The names follow `<document>.<dire
   - Note on where this came from: the prototype's check is `scripts/test-schemas.ps1`, which uses
     PowerShell's `Test-Json`; on 2026-11-18 the samples were also checked with Python's
     `jsonschema` 4.19.
+- **`project create` has no request schema** (v1.13): a request schema is for the hosted API's leases, and
+  a project is added on the caller's machine alone.
 - **A schema's `$id` names it and is not a download address.** Each top-level schema's `$id`
   carries the contract version, `v3`:
   `https://github.com/SixbucksSolutions/agentspace/schemas/v3/<file name>`, and its title says
@@ -3729,10 +3952,11 @@ agentspace's release are two numbers, kept apart (D26). Every change v3 makes is
 [Changes from v2](#changes-from-v2), every change v2 made in [Changes from v1](#changes-from-v1),
 and every change v1 made in [Changes from v0](#changes-from-v0). What v0.12 and v1.0 changed within
 v2 is listed in [Changes in v0.12, within v2](#changes-in-v012-within-v2) and
-[Changes in v1.0, within v2](#changes-in-v10-within-v2), and what v1.05, v1.08 and v1.12 changed within v3 in
+[Changes in v1.0, within v2](#changes-in-v10-within-v2), and what v1.05, v1.08, v1.12 and v1.13 changed within v3 in
 [Changes in v1.05, within v3](#changes-in-v105-within-v3),
-[Changes in v1.08, within v3](#changes-in-v108-within-v3) and
-[Changes in v1.12, within v3](#changes-in-v112-within-v3).
+[Changes in v1.08, within v3](#changes-in-v108-within-v3),
+[Changes in v1.12, within v3](#changes-in-v112-within-v3) and
+[Changes in v1.13, within v3](#changes-in-v113-within-v3).
 
 **What makes a new version:**
 - **Any change after which an output could fail to validate against the schema of the version

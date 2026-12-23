@@ -62,12 +62,13 @@ fn check_dir(dir: &Path, expect_valid: bool) -> Vec<String> {
 }
 
 /// Contract v1 has nine schemas: v0's eight and `plan.input` (D76). From v1.05, within contract v3,
-/// there are ten: `lease-touch.input` (D153 F11; #0432). v0's eight, kept under `schemas/v0/`, are
-/// not among them, since only files directly in `schemas/` are read.
+/// there are ten: `lease-touch.input` (D153 F11; #0432). From v1.13 there are eleven:
+/// `project-create.output` (D191 P1; #0510). v0's eight, kept under `schemas/v0/`, are not among them,
+/// since only files directly in `schemas/` are read.
 #[test]
-fn there_are_ten_contract_schemas() {
+fn there_are_eleven_contract_schemas() {
     let schemas = contract_schemas();
-    assert_eq!(schemas.len(), 10, "{schemas:?}");
+    assert_eq!(schemas.len(), 11, "{schemas:?}");
     assert!(schemas.iter().any(|s| s == "plan.input"), "{schemas:?}");
 }
 

@@ -1,0 +1,5 @@
+{
+  "code": "usage",
+  "message": "Option --repository is needed, as <owner>/<name>: no listed project has a repository to take the owner from. Nothing was changed. Run 'agentspace project create --help'.",
+  "field": "repository"
+}

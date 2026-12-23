@@ -302,6 +302,7 @@ impl Env {
             reach_bound: self.reach_bound,
             new_id: &new_id,
             drivers,
+            token: &crate::commands::NoTokenStep,
         };
         let args: Vec<OsString> = args.iter().map(OsString::from).collect();
         execute_in(&args, &world)
@@ -802,6 +803,7 @@ fn list_decides_every_state_at_one_instant() {
         reach_bound: std::time::Duration::from_secs(60),
         new_id: &new_id,
         drivers: &[],
+        token: &crate::commands::NoTokenStep,
     };
     let out = execute_in(
         &[
@@ -1183,6 +1185,7 @@ fn operator_program_of(
         reach_bound: std::time::Duration::from_secs(60),
         new_id: &new_id,
         drivers: &[],
+        token: &crate::commands::NoTokenStep,
     };
     super::support::context_operator_program(&world)
 }
@@ -1243,6 +1246,8 @@ mod touch;
 mod board;
 /// The lease CLI's `--plan` (E0.10-T03-S01, #0219).
 mod plan;
+/// `project create` (E1.13-T01-S06, #0510).
+pub(crate) mod project;
 /// How `touch` and `renew` reach the lease's host (E1.08-T01-S02, #0469).
 mod reach;
 /// The lease CLI's `--resident` (E1.2-T03-S03, #0352).

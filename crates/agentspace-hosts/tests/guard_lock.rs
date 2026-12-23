@@ -176,14 +176,29 @@ fn the_guard_lock_and_a_hosts_run_lock_are_separate_locks() {
         try_run_lock(t.path(), PROJECT).unwrap().is_some(),
         "A held guard lock does not hold a provisioning run's"
     );
-    assert!(!run_is_running(t.path(), PROJECT).unwrap());
-    drop(guard);
-    let run = try_run_lock(t.path(), PROJECT).unwrap().unwrap();
+    // From here each lock was taken and dropped before. On Linux another test thread's fork can hold
+    // a dropped lock's descriptor until its exec, so each wait allows for that.
     assert!(
-        try_guard_lock(t.path()).unwrap().is_some(),
+        free_within(FREE_WITHIN, || !run_is_running(t.path(), PROJECT).unwrap()),
+        "No run is running once its lock is dropped"
+    );
+    drop(guard);
+    let mut run = None;
+    assert!(
+        free_within(FREE_WITHIN, || {
+            run = try_run_lock(t.path(), PROJECT).unwrap();
+            run.is_some()
+        }),
+        "A dropped run lock is free again"
+    );
+    assert!(
+        free_to_take(t.path()),
         "A held run lock does not hold the guard's"
     );
-    assert!(!guard_is_running(t.path()).unwrap());
+    assert!(
+        free_within(FREE_WITHIN, || !guard_is_running(t.path()).unwrap()),
+        "No guard is running while only a run's lock is held"
+    );
     drop(run);
 }
 
@@ -390,7 +405,11 @@ fn a_run_held_by_another_process_does_not_hold_the_guards_lock() {
     let mut helper = Helper::start(t.path(), PROJECT, 3000);
     assert_eq!(helper.next_line(Duration::from_secs(30)), "held");
     assert!(try_guard_lock(t.path()).unwrap().is_some());
-    assert!(!guard_is_running(t.path()).unwrap());
+    // On Linux, another test thread's fork can hold the dropped lock's descriptor until its exec.
+    assert!(
+        free_within(FREE_WITHIN, || !guard_is_running(t.path()).unwrap()),
+        "No guard is running once its lock is dropped"
+    );
     helper.kill();
 }
 

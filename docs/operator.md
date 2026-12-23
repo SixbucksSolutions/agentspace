@@ -330,8 +330,9 @@ which its ProxyCommand adds `-ExecutionPolicy Bypass`.
   below to stderr, writes nothing to stdout, starts no program and exits 1
   ([Exit codes](#exit-codes)). **The operator MUST NOT prompt for anything**, a missing command
   included, because it runs where nobody can answer (inside a ProxyCommand, and under the lease
-  CLI). **The one exception is `github-token`, from v1.10**, a person's command that no program
-  starts, which asks for its token on stdin ([github-token](#github-token); D181 G4).
+  CLI). **The one exception is `github-token`, from v1.10**, a person's command, which
+  asks for its token on stdin ([github-token](#github-token); D181 G4). From v1.13 `agentspace project
+  create` starts it too, at a console alone, for the person who typed it (D191 P6).
 
   | Problem | Message |
   |---|---|
@@ -591,8 +592,10 @@ Nothing is started before these checks either, and none reads a file.
   `cloudformation deploy` had exited, having passed none of its lines through.
 - **`github-token` is the one exception to both rules above, from v1.10** (D181 G4): it prints its
   link and its result to stdout, and reads one line, the token, from its stdin
-  ([github-token](#github-token)). Its failures go to stderr, as every command's do. No agentspace
-  program starts it, so it never runs inside a ProxyCommand.
+  ([github-token](#github-token)). Its failures go to stderr, as every command's do. From v1.13
+  `agentspace project create` starts it, at a console alone and with its stdout sent to stderr (D191 P6),
+  and no other agentspace program does, so it never runs inside a ProxyCommand, under the keeper or under
+  `agentspace lease`.
 - **Help goes to stdout**, with exit 0. **Help that cannot be written**, to a full or closed
   stdout, fails with `agentspace: Could not write the help to stdout.` on stderr and exit 1
   (architect, 2026-11-19, for E0.06-T01-S01).
@@ -1031,7 +1034,7 @@ names](#a-hosts-platform-and-its-names)).
 |---|---|---|---|
 | `<checkout>\.instance-id`, then `%USERPROFILE%\.agentspace\instance-id.json` (D21, D40), until v0.07 | Nothing, from v0.07 | Nothing, from v0.07 | The instance-ID cache, retired by D45: the host registry's records hold each host's instance ID. No v0.07 program reads, writes or removes the file, and nothing migrates from it; a person MAY delete it |
 | `%USERPROFILE%\.agentspace\hosts.json`, and its lock `hosts.lock` beside it | Every command but `ca`, `guard` without its lock; the ProxyCommand | `deploy`, `provision`, which alone of the operator's commands write a record's `instance_type` (D67, D71); any command that finds a record's instance ID missing, and the ProxyCommand's `up`, which writes that member alone (P13, architect, 2026-11-20, for v0.07-T01); from v0.12-T06 `retire`, which removes a record's `instance_type` and then the record (D104; [retire](#retire), steps 5 and 10); the EC2 driver ([driver.md](driver.md)) | The host registry: one record per host, with its project, from v0.12 its platform, stack, state, instance ID, instance type and last attempt (D45, D67, D91; [state.md, The host registry](state.md#the-host-registry); [below](#the-host-registry-as-the-operator-uses-it)) |
-| `%USERPROFILE%\.agentspace\projects.json` | `provision` (and the EC2 driver); from v1.10 `github-token`, for the project's `repository` | Never: a person, or the architect with Terry's yes (D54); from v1.10 the keeper writes `repository` on Terry's word (D181 G3) | The project list: the projects that MAY have a host made, from v0.12 on which platforms (D91), and from v1.10 each project's GitHub repository ([state.md, The project list](state.md#the-project-list)) |
+| `%USERPROFILE%\.agentspace\projects.json` | `provision` (and the EC2 driver); from v1.10 `github-token`, for the project's `repository` | Never; from v1.13 `agentspace project create` adds a project ([lease-api.md](lease-api.md#agentspace-project-create), D191 P1), and agentspace's keeper changes an entry on Terry's word (D54, D181 G3) | The project list: the projects that MAY have a host made, from v0.12 on which platforms (D91), and from v1.10 each project's GitHub repository ([state.md, The project list](state.md#the-project-list)) |
 | `%USERPROFILE%\.agentspace\github\<project>.json`, its folder and its temporary file | `agentspace-state`'s `github_token`, through which the token push reads it (D181 G5, D182 L4) | `github-token`, which makes the folder owner-only when it is missing; removed by `github-token -Remove` alone | A project's GitHub token, encrypted with DPAPI for the Windows user alone, owner-only, and the time it was stored (D181 G4; [state.md, A project's GitHub token](state.md#a-projects-github-token)) |
 | `%USERPROFILE%\.agentspace\regions.json`, and its temporary file | From v1.11 `region` and `network`; from v1.11 a stack deploy that creates a host, for the current region and its network (D183 R1, R2) | From v1.11 `region -Set`, which writes `current` alone, and `network`, which adds its region's network; `scripts/set-v111-us-east-2-zones.ps1`, once, for `us-east-2`'s network made before v1.11 (D184 L4) | The regions file: the current region, the one a new host is made in, and each region's network, its VPC and one subnet per zone, never printed (D183 R1, R3; [state.md, The regions file](state.md#the-regions-file)) |
 | `%USERPROFILE%\.agentspace\localswim-pushed.sha256` and `localswim-pushed.json` | Nothing, from v1.0-T05 | Nothing, from v1.0-T05 | v0.06's root push stamp, no host's: no program reads or writes either, and one left behind stays as it is (D128; [The stamp](#the-stamp)) |
@@ -1856,9 +1859,9 @@ registry](state.md#the-host-registry)'s.
   (architect, 2026-11-23, for v0.09-T01, pin P12).
 - **It is laptop state, never a lease's output** (D45, D1). The operator's own messages MAY name a
   host's project, stack and instance ID, under [Messages](#messages)' rule.
-- **The project list, `%USERPROFILE%\.agentspace\projects.json`, is read by `provision` alone** of
-  the operator's commands, and never written by agentspace (D54;
-  [state.md, The project list](state.md#the-project-list)). **`provision` reads it only for a
+- **The project list, `%USERPROFILE%\.agentspace\projects.json`, is read by `provision`, and from v1.10
+  by `github-token`, alone** of the operator's commands, and written by none of them; from v1.13 `agentspace project create` writes it
+  (D54, D191 P2; [state.md, The project list](state.md#the-project-list)). **`provision` reads it only for a
   project with no record** (P14, architect, 2026-11-20, for v0.07-T01), from v0.12 no record on
   the run's platform (D91), so a project list that is
   not valid never fails a run on any host that has a record; swimcoach with no record is read for
@@ -5944,8 +5947,10 @@ access token per project, which Terry makes in GitHub's web page for the project
 with Contents, Pull requests, Issues and Workflows read and write, Commit statuses read and Metadata
 read, expiring after 366 days (D181 G2). Where and how it is kept is state.md's ([A project's GitHub
 token](state.md#a-projects-github-token)); the token push carries it to the project's hosts (D181
-G5; [The token push](#the-token-push)). **It is a person's command**: no agentspace program starts
-it, and it is the one command that reads its stdin. It reaches no host, makes no AWS call, starts
+G5; [The token push](#the-token-push)). **It is a person's command**: from v1.13 `agentspace project
+create` starts it at a console alone, for the person who typed it ([lease-api.md, `project
+create`](lease-api.md#agentspace-project-create); D191 P6), and no other agentspace program does. It is
+the one command that reads its stdin. It reaches no host, makes no AWS call, starts
 no program and reads no host's record.
 
 **Help:**

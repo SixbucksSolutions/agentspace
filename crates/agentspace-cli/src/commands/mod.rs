@@ -1,5 +1,5 @@
-//! The six lease commands (lease-api.md, Commands; driver.md, Ordering and concurrency;
-//! docs/state.md, The lease state file and The lease state lock).
+//! The six lease commands, and from v1.13 `project create` (lease-api.md, Commands; driver.md,
+//! Ordering and concurrency; docs/state.md, The lease state file and The lease state lock).
 //!
 //! RFC 2119 keywords; the capitals are load-bearing.
 //!
@@ -15,12 +15,15 @@
 //!   `invalid_state`, then any other `internal`.
 //! - **`create`, `renew`, `touch` and a `--wait` check the caller's sign-in before they take the lock
 //!   or read the records**, and no other command does (`sign_in.rs`; D187, D188).
+//! - **`project create` shares none of the lease records' rules**: it takes the host registry lock and
+//!   not theirs, asks no driver and checks no sign-in (`project.rs`; D191 P1 to P7).
 //! - **Every document is checked against its output schema before it is printed**, and before the
 //!   change it reports is made where the document is known first.
 
 mod board;
 mod create;
 mod plan;
+mod project;
 mod reach;
 mod release;
 mod renew;
@@ -37,7 +40,10 @@ use serde_json::Value;
 
 use crate::{LeaseError, ParsedCommand, Sub, World};
 
+pub use project::{Installed, TokenStep};
 pub(crate) use reach::REACH_BOUND;
+#[cfg(test)]
+pub(crate) use tests::project::NoTokenStep;
 
 /// The drivers this build has: the EC2 driver, the one v0 driver (docs/driver.md, The EC2 driver;
 /// D38). It was empty in E0.05-T03-S02, and E0.05-T04-S01 registers the EC2 driver.
@@ -54,5 +60,6 @@ pub fn run(cmd: ParsedCommand, world: &World<'_>) -> Result<Value, LeaseError> {
         Sub::Release => release::release(&cmd, world),
         Sub::List => show::list(&cmd, world),
         Sub::Touch => touch::touch(&cmd, world),
+        Sub::ProjectCreate => project::create(&cmd, world),
     }
 }

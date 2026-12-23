@@ -20,7 +20,7 @@ const LOCK_WAIT: Duration = Duration::from_secs(30);
 const RETRY_EVERY: Duration = Duration::from_millis(20);
 /// How long a replace of the host registry that finds the file held is tried again: 10 seconds,
 /// and a writer MUST stop within it (docs/state.md, Replacing a file).
-const REPLACE_WAIT: Duration = Duration::from_secs(10);
+pub(crate) const REPLACE_WAIT: Duration = Duration::from_secs(10);
 
 /// The host registry lock, held until this is dropped. The operating system lets the lock go
 /// however the process ends, so a crashed command never leaves it held for good. It is free once
@@ -144,7 +144,7 @@ pub fn write(home: &Path, hosts: &Hosts, held: &HostsLock) -> Result<(), HostsEr
 }
 
 /// The replace `write` makes: agentspace-state's `write_atomically_within`, or a stand-in in a test.
-type Writer<'a> = dyn FnMut(&Path, &[u8], Duration) -> std::io::Result<()> + 'a;
+pub(crate) type Writer<'a> = dyn FnMut(&Path, &[u8], Duration) -> std::io::Result<()> + 'a;
 
 /// `write` over `writer`, which a test passes in place of agentspace-state's, so that the wait
 /// `write` gives it can be seen. `writer` is called with the path, the bytes and the wait.

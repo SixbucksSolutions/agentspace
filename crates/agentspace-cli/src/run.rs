@@ -26,8 +26,9 @@ pub struct Outcome {
     /// What goes to stderr: one error document and a line feed on failure; on success nothing, or
     /// a line and a line feed for each warning (lease-api.md, Output): from v1.0-T00, for a
     /// `create`, `renew` or `release` that could not update its project's stable alias (pin
-    /// S-WARN), and from v1.08, after it, for a `renew` or `touch` that could not reach the lease's
-    /// host (D172 K6).
+    /// S-WARN), from v1.08, after it, for a `renew` or `touch` that could not reach the lease's
+    /// host (D172 K6), and from v1.13, for a `project create` whose project has no usable GitHub token
+    /// (D191 P6).
     pub stderr: Vec<u8>,
     /// The subcommand the run reached, which a failure to write stdout names in its message.
     pub sub: Option<Sub>,
@@ -43,8 +44,9 @@ thread_local! {
     /// Set while a run is under `catch_unwind`, so a panic prints nothing of its own.
     static SILENT: Cell<bool> = const { Cell::new(false) };
     /// The warning lines a run raised, in order and without their line feeds: from v1.0-T00,
-    /// S-WARN's line when a project's stable alias could not be updated, and from v1.08 the line of
-    /// a host that could not be reached. Emptied when a run starts.
+    /// S-WARN's line when a project's stable alias could not be updated, from v1.08 the line of
+    /// a host that could not be reached, and from v1.13 `project create`'s line on a GitHub token that
+    /// is missing. Emptied when a run starts.
     static WARNINGS: RefCell<Vec<String>> = const { RefCell::new(Vec::new()) };
 }
 
@@ -131,6 +133,9 @@ pub struct World<'a> {
     pub new_id: &'a dyn Fn() -> String,
     /// The drivers this run can use, found by `Driver::name()`.
     pub drivers: &'a [Box<dyn Driver>],
+    /// The GitHub token's step of `project create`, which no other command takes: the token's store,
+    /// the console, and the installed operator (D191 P6). A test gives a stand-in.
+    pub token: &'a dyn commands::TokenStep,
 }
 
 type Runner<'a> = &'a dyn Fn(ParsedCommand, &World<'_>) -> Result<Value, LeaseError>;
@@ -193,7 +198,8 @@ fn failure(error: &LeaseError, sub: Option<Sub>) -> Outcome {
 /// it would print. A panic anywhere in the run ends as one `internal` error document and exit 1.
 ///
 /// The world is the real process's: its environment, its working folder, `own_exe`, the system
-/// clock in UTC, a UUIDv4 from the operating system's random source, and `commands::drivers()`.
+/// clock in UTC, a UUIDv4 from the operating system's random source, `commands::drivers()`, and the
+/// stored tokens, the console and the installed operator.
 pub fn execute(args: &[OsString], own_exe: &Path) -> Outcome {
     let var = |name: &str| std::env::var_os(name);
     // A working folder the system cannot name is passed on as `None`, never as an empty path.
@@ -208,6 +214,7 @@ pub fn execute(args: &[OsString], own_exe: &Path) -> Outcome {
         reach_bound: commands::REACH_BOUND,
         new_id: &random_uuid_v4,
         drivers: &drivers,
+        token: &commands::Installed,
     };
     execute_in(args, &world)
 }
@@ -277,7 +284,7 @@ pub(crate) fn execute_with(args: &[OsString], world: &World<'_>, runner: Runner<
         Ok(Err(error)) => failure(&error, sub.get()),
         Err(_) => {
             let place = match sub.get() {
-                Some(sub) => format!("agentspace lease {} failed", sub.name()),
+                Some(sub) => format!("{} failed", sub.line()),
                 None => "agentspace lease failed".to_owned(),
             };
             failure(
@@ -328,25 +335,37 @@ fn stdout_is_missing(_stdout: &std::io::StdoutLock<'_>) -> bool {
     false
 }
 
-/// The change a run made, when it made one and its document is on the way to stdout: a `create`,
-/// `renew`, `release` or `touch` that succeeded has recorded its change, which stays recorded when the
-/// document cannot be written (lease-api.md, Output). A `release` whose lease is not `released`
+/// What to say of the change a run made, when it made one and its document did not reach stdout: a
+/// `create`, `renew`, `release` or `touch` that succeeded has recorded its change, which stays recorded
+/// when the document cannot be written (lease-api.md, Output). A `release` whose lease is not `released`
 /// (an `unsatisfiable` one) changed nothing, and help, which is not a lease document, records
-/// nothing.
-fn recorded_change(outcome: &Outcome) -> Option<&'static str> {
+/// nothing. A `project create` made one when its document says `created`.
+fn recorded_change(outcome: &Outcome) -> Option<String> {
     if outcome.exit_code != 0 {
         return None;
     }
+    let doc: Value = serde_json::from_slice(&outcome.stdout).ok()?;
     let done = match outcome.sub? {
         Sub::Create => "recorded",
         Sub::Renew => "renewed",
         Sub::Release => "released",
         Sub::Touch => "touched",
         Sub::Get | Sub::List => return None,
+        Sub::ProjectCreate => {
+            return doc.get("created")?.as_bool()?.then(|| {
+                "The project was added, but its document could not be written. Run the command \
+                 again to see it."
+                    .to_owned()
+            });
+        }
     };
-    let doc: Value = serde_json::from_slice(&outcome.stdout).ok()?;
     let state = doc.get("state")?.as_str()?;
-    (done != "released" || state == "released").then_some(done)
+    (done != "released" || state == "released").then(|| {
+        format!(
+            "The lease was {done}, but its document could not be written. Run 'agentspace lease \
+             list' to see it."
+        )
+    })
 }
 
 /// Writes `data` and flushes, so a failure at either step is a failed write.
@@ -366,16 +385,11 @@ fn deliver(outcome: Outcome, out: Option<&mut dyn Write>, err: &mut dyn Write) -
         outcome.stdout.is_empty() || out.is_some_and(|out| write_all(out, &outcome.stdout).is_ok());
     if !wrote {
         let place = match outcome.sub {
-            Some(sub) => format!("agentspace lease {} failed", sub.name()),
+            Some(sub) => format!("{} failed", sub.line()),
             None => "agentspace lease failed".to_owned(),
         };
-        let what = match recorded_change(&outcome) {
-            Some(done) => format!(
-                "The lease was {done}, but its document could not be written. Run 'agentspace \
-                 lease list' to see it."
-            ),
-            None => "The document could not be written.".to_owned(),
-        };
+        let what = recorded_change(&outcome)
+            .unwrap_or_else(|| "The document could not be written.".to_owned());
         let failed = failure(
             &LeaseError::internal(format!("{place}: {what}")),
             outcome.sub,
@@ -394,6 +408,8 @@ fn deliver(outcome: Outcome, out: Option<&mut dyn Write>, err: &mut dyn Write) -
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    use crate::commands::NoTokenStep;
 
     fn args(list: &[&str]) -> Vec<OsString> {
         list.iter().map(OsString::from).collect()
@@ -414,6 +430,7 @@ mod tests {
             reach_bound: std::time::Duration::from_secs(60),
             new_id: &new_id,
             drivers: &[],
+            token: &NoTokenStep,
         };
         f(&world)
     }
@@ -432,6 +449,16 @@ mod tests {
         assert_eq!(
             String::from_utf8(out.stderr).unwrap(),
             "{\"code\":\"internal\",\"message\":\"agentspace lease get failed: An unexpected failure stopped the command.\"}\n"
+        );
+    }
+
+    #[test]
+    fn a_panic_in_project_create_names_it_and_no_lease_command() {
+        let out = run_with(&["project", "create", "x"], &|_, _| panic!("unexpected"));
+        assert_eq!(out.exit_code, 1);
+        assert_eq!(
+            String::from_utf8(out.stderr).unwrap(),
+            "{\"code\":\"internal\",\"message\":\"agentspace project create failed: An unexpected failure stopped the command.\"}\n"
         );
     }
 
@@ -562,6 +589,15 @@ mod tests {
         assert_eq!(
             failed(Sub::Get, r#"{"state":"ready"}"#),
             "agentspace lease get failed: The document could not be written."
+        );
+        assert_eq!(
+            failed(Sub::ProjectCreate, r#"{"name":"demo","created":true}"#),
+            "agentspace project create failed: The project was added, but its document could not be \
+             written. Run the command again to see it."
+        );
+        assert_eq!(
+            failed(Sub::ProjectCreate, r#"{"name":"demo","created":false}"#),
+            "agentspace project create failed: The document could not be written."
         );
     }
 

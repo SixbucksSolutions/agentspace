@@ -1,0 +1,5 @@
+{
+  "code": "invalid_value",
+  "message": "Project 'demo' is already listed, with repository 'example/demo', not 'example/other'. Nothing was changed; agentspace's keeper changes an entry.",
+  "field": "repository"
+}

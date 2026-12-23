@@ -15,8 +15,9 @@ together.
 
 ## The one-minute version
 
-0. **A new project is set up once**, by agentspace's keeper on Terry's word: listed, with its
-   repository and its GitHub token ([A project's first host](#a-projects-first-host)).
+0. **A new project is set up once**, on the laptop: `agentspace project create <project>` lists it
+   with its repository, and Terry makes its GitHub token ([A project's first
+   host](#a-projects-first-host)).
 1. **Take a lease and wait for it**: `agentspace lease create --project <project> --wait`.
 2. **Connect** with `ssh agentspace-project.<project>`, or the lease's own alias.
 3. **Renew** the lease before its `expires_at` if the work will outlast it.
@@ -33,9 +34,10 @@ together.
 
 - **The lease CLI is the laptop's.** `agentspace lease` runs on the laptop, where leases are kept
   ([lease-api.md, States](lease-api.md#states)), so a project's keeper on the laptop takes,
-  renews, touches and releases its project's leases. **A project's keeper is whoever holds its
-  leases on the laptop**: a session of the project's own, of either agent, or Terry. A session on the host takes no lease and
-  releases none: it asks its project's keeper.
+  renews, touches and releases its project's leases. **It also adds a new project**, with
+  `agentspace project create`, which any session on the laptop MAY run (D191 P1). **A project's
+  keeper is whoever holds its leases on the laptop**: a session of the project's own, of either agent,
+  or Terry. A session on the host takes no lease and releases none: it asks its project's keeper.
 - **A session on the host works, and proves life by working**, as far as its agent's work is
   read as proof ([Proof of life](#proof-of-life); [Claude Code and
   Codex](#claude-code-and-codex)). It MAY run `agentspace-touch`.
@@ -84,23 +86,47 @@ together.
 **A project's first lease on a platform makes its host**, and nothing else does: no session makes
 a host by hand. The whole life, from nothing to a retired host:
 
-1. **Agentspace's keeper sets the project up, once, on Terry's word** (D54, D181 G2 to G4). The
-   project asks it for this ([What a project asks of agentspace's
-   keeper](#what-a-project-asks-of-agentspaces-keeper)), naming:
-   - **The project's name**, lowercase letters, digits and `-`, up to 32 characters, which is the
-     name every lease and alias uses ([state.md, The project list](state.md#the-project-list)).
-   - **Its platform**, `linux/arm64` unless it needs another. Each platform is a host of its own,
-     and each takes Terry's yes. **A project that runs Codex MUST be on a Linux platform**, since
-     Codex is not on a Windows host (D97).
-   - **Its one GitHub repository**, `<owner>/<name>`. Terry makes the project's fine-grained token
-     in GitHub's web page, from the link agentspace's keeper gives him, and the keeper stores it
-     ([operator.md, github-token](operator.md#github-token)). A project with no token has gh
-     signed in by hand instead ([README, Signing in on a new host](../README.md#signing-in-on-a-new-host)).
+1. **Add the project, once, on the laptop** (from v1.13; D191 P1 to P7). A session of the project's
+   own MAY do it, and so MAY Terry, with no yes to wait for
+   ([lease-api.md, `project create`](lease-api.md#agentspace-project-create)):
+
+   ```bat
+   agentspace project create <project>
+   agentspace project create <project> --platform <os/arch> --repository <owner>/<repo>
+   ```
+
+   - **The project's name** is lowercase letters, digits and `-`, up to 32 characters, and every
+     lease and alias uses it ([state.md, The project list](state.md#the-project-list)).
+   - **Its platform** is `linux/arm64` unless `--platform` names another, and `--platform` MAY be given
+     more than once. Each platform is a host of its own, which costs its disk while it exists, so a
+     project SHOULD name only what it needs. **A project that runs Codex MUST be on a Linux
+     platform**, since Codex is not on a Windows host (D97).
+   - **Its one GitHub repository** is the project's name under the owner that every listed project
+     shares, unless `--repository` names another. When the listed projects have no one owner, the
+     command says that `--repository` is needed.
+   - **It makes no host and needs no AWS sign-in**, and prints the project's entry as JSON. Run again,
+     it changes nothing. **A platform or a repository that differs from the entry is refused**:
+     changing an entry is agentspace's keeper's, on Terry's word ([What a project asks of agentspace's
+     keeper](#what-a-project-asks-of-agentspaces-keeper)).
+   - **Terry makes the project's GitHub token, once**, since GitHub gives a program no way to make one
+     (D191 P6). Run at a console, the command prints the link that makes the token, and reads the token
+     with the echo off. **With no console, as in most agents' sessions, it reads nothing and never
+     waits**: the JSON says
+     `"github_token":"missing"`, and one line on stderr gives the command that stores the token. **The
+     session MUST hand Terry that line, and MUST NOT run the command itself**, since it is an
+     `agentspace-operator` command ([What a project's session MUST NOT
+     do](#what-a-projects-session-must-not-do)). The session MUST NOT ask for the token, nor take it in
+     a message.
+   - **A lease works without the token.** Only gh, and git over HTTPS, wait for it. A project that is to
+     have none has gh signed in by hand instead ([README, Signing in on a new
+     host](../README.md#signing-in-on-a-new-host)).
 2. **Take the first lease and wait for it**, as [Taking a lease](#taking-a-lease) gives it. It is
    `pending` while the host is made in the current region, in a zone agentspace chooses, and given
    its tools, both agents included, and its first patch run. That is several minutes: 6.4 minutes
-   to `ready` for a new `linux/amd64` host in us-east-2 on 2026-12-18 (D184 L5). A project not
-   yet set up answers `unsatisfiable`, with the reason `no_capacity` (D54, D91).
+   to `ready` for a new `linux/amd64` host in us-east-2 on 2026-12-18 (D184 L5). For a
+   project not yet added, the command fails with the error `unknown_project` and exit 3, and its message
+   names `agentspace project create <project>` (D191 U1). One added, but not for the platform, answers
+   `unsatisfiable`, with the reason `no_capacity` (D91).
 3. **Connect, and check gh** ([Connecting](#connecting)). With the project's token stored, `gh repo
    view <owner>/<repo>` at the host's prompt MUST work with no sign-in
    ([Signing in on a host](#signing-in-on-a-host)).
@@ -205,11 +231,12 @@ agentspace lease create --project <project> --plan <file> --turn <turn> --wait
 card #0009). **The agent's own sign-in differs by agent**, and [Claude Code and
 Codex](#claude-code-and-codex) gives it.
 
-- **gh and git use the project's GitHub token**, once agentspace's keeper has stored it on Terry's
-  word: one fine-grained token for the project's one repository, which Terry makes in GitHub's web
-  page (D181 G2 to G4). The token push puts it on the host at each connection that finds it new,
-  in `~/.config/agentspace/github.env`, and the host's `gh` and `git` wrappers use it, git over HTTPS
-  to `github.com` included ([operator.md, A Linux host's files](operator.md#a-linux-hosts-files)).
+- **gh and git use the project's GitHub token**, once it is stored on the laptop: one fine-grained
+  token for the project's one repository, which Terry makes in GitHub's web page, from the link that
+  `agentspace project create` or the operator's `github-token` prints ([A project's first
+  host](#a-projects-first-host); D181 G2 to G4, D191 P6). The token push puts it on the host at each
+  connection that finds it new, in `~/.config/agentspace/github.env`, and the host's `gh` and `git`
+  wrappers use it, git over HTTPS to `github.com` included ([operator.md, A Linux host's files](operator.md#a-linux-hosts-files)).
   A token removed on the laptop leaves the host at the next push.
   - **The token reaches the project's repository and public ones alone**, so a session SHOULD NOT
     expect gh or git to reach another private repository.
@@ -270,8 +297,8 @@ Codex](#claude-code-and-codex) gives it.
 - **A retired host's disk goes with it**: the checkout, every sign-in made on it and every file a
   session left. **A session MUST have pushed everything the project keeps before it asks.**
 - **The project stays set up**: its name, platforms, repository and token stay on the laptop, so
-  its next lease makes a new host, and steps 3 to 5 of [A project's first
-  host](#a-projects-first-host) are done again there.
+  it needs no second `agentspace project create`. Its next lease makes a new host, and steps 3 to 5 of
+  [A project's first host](#a-projects-first-host) are done again there.
 
 ## Proof of life
 
@@ -375,14 +402,16 @@ v1.14 (#0499) is making Codex a full peer, and each row marked "until v1.14" cha
 **Terry, 2026-12-11 (D153 F9; D155, closing Q29):**
 
 - **A project's session MUST NOT run any `agentspace-operator` command.** That includes `status`
-  and `grow`, which look harmless, and every command that starts, stops, resizes, installs on or
-  deletes a host. A lease starts and stops a host, and agentspace's keeper runs the rest.
+  and `grow`, which look harmless, `github-token`, whose line from `agentspace project create` it hands
+  to Terry, and every command that starts, stops, resizes, installs on or deletes a host. A lease
+  starts and stops a host, and agentspace's keeper runs the rest.
 - **A project's session MUST NOT run `aws`**, nor sign in to AWS, nor read an AWS profile. Nothing
   below the lease needs it.
 - **A project's session MUST NOT read agentspace's state files, nor write them:** the lease records
   and their folders, the host registry, agentspace's logs and the CA, all under
   `%USERPROFILE%\.agentspace` on the laptop, and the alias files under `~/.ssh/agentspace.d`.
-  `agentspace lease get <id>` and `agentspace lease list` are the way to read a lease.
+  `agentspace lease get <id>` and `agentspace lease list` are the way to read a lease, and `agentspace
+  project create` is the way to add a project, never an edit of the project list.
 - **A project's session MUST NOT set an `AGENTSPACE_*` environment variable, but for
   `AGENTSPACE_NO_PROOF`, which it SHOULD NOT set** (above). They are for agentspace's own checks
   and reads, and a caller in normal use sets none
@@ -394,7 +423,8 @@ v1.14 (#0499) is making Codex a full peer, and each row marked "until v1.14" cha
 ## What a project asks of agentspace's keeper
 
 **Everything below the lease is agentspace's keeper's** (D155): a host's status, a disk grow, a
-host check, a host that will not take SSH, a host that has not been brought up to date. The keeper
+host check, a host that will not take SSH, a host that has not been brought up to date, and a change to
+a listed project's platforms or repository, which takes Terry's word (D191 P5). The keeper
 runs it under agentspace's own rules, a grow under
 [AGENTS.md, Growing the box's disk](../AGENTS.md#growing-the-boxs-disk), which can need Terry's yes
 first.
@@ -423,6 +453,7 @@ first.
 | What `lease touch` reaches, and `agentspace-touch --` for a long quiet job | D158 U8 |
 | Which rules are SHOULD, and which MUST NOT | D158 U9 |
 | No operator command, no `aws`, no state files, ask the keeper | D153 F9, D155, D158 U9 |
-| A project's first host, and the end of a host | D54, D181 G2 to G4, D184 L5, D162, [README, Signing in on a new host](../README.md#signing-in-on-a-new-host), [operator.md, github-token](operator.md#github-token) |
+| Adding a project, and its GitHub token | [lease-api.md, `project create`](lease-api.md#agentspace-project-create), [state.md, The project list](state.md#the-project-list), D191 P1 to P7 |
+| A project's first host, and the end of a host | D54, D181 G2 to G4, D184 L5, D162, D191, [README, Signing in on a new host](../README.md#signing-in-on-a-new-host), [operator.md, github-token](operator.md#github-token) |
 | Signing in on a host: the project's GitHub token for gh and git | [README, Signing in on a new host](../README.md#signing-in-on-a-new-host), [operator.md, A Linux host's files](operator.md#a-linux-hosts-files), D181 G1 to G9 |
 | Claude Code and Codex: one guide for both, and where they differ | D185, v1.14 (#0499) |

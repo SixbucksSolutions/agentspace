@@ -154,6 +154,40 @@ impl fmt::Display for HostsError {
 
 impl std::error::Error for HostsError {}
 
+/// Why a project could not be added to the project list, by [`crate::add_project`].
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum ProjectsError {
+    /// The list could not be read, or a folder is where it belongs.
+    Unreadable(Failure),
+    /// The list is not valid.
+    NotValid(Invalid),
+    /// The project is on the list already.
+    AlreadyListed,
+    /// The list could not be written, or the change would not be valid.
+    Unwritable(Failure),
+}
+
+impl fmt::Display for ProjectsError {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            ProjectsError::Unreadable(why) => {
+                write!(f, "The project list could not be read: {why}.")
+            }
+            ProjectsError::NotValid(why) => {
+                write!(f, "The project list could not be read: {why}.")
+            }
+            ProjectsError::AlreadyListed => {
+                f.write_str("The project is on the project list already.")
+            }
+            ProjectsError::Unwritable(why) => {
+                write!(f, "The project list could not be written: {why}.")
+            }
+        }
+    }
+}
+
+impl std::error::Error for ProjectsError {}
+
 #[cfg(test)]
 mod tests {
     use super::*;

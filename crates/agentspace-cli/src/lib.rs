@@ -5,6 +5,7 @@
 //! never panics on bad input.
 
 pub mod commands;
+mod console;
 mod disk;
 mod help;
 mod osx;
@@ -14,10 +15,12 @@ mod run;
 
 use std::ffi::OsString;
 
+pub use commands::{Installed, TokenStep};
 pub use quote::quote_os;
 pub use run::{Outcome, World, execute, execute_in, main_with};
 
-/// The six lease subcommands; `touch` is from v1.05 (D153 F11).
+/// The six lease subcommands, of which `touch` is from v1.05 (D153 F11), and `project create`, from
+/// v1.13 (D191 P1).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Sub {
     Create,
@@ -26,6 +29,7 @@ pub enum Sub {
     Release,
     List,
     Touch,
+    ProjectCreate,
 }
 
 impl Sub {
@@ -38,7 +42,21 @@ impl Sub {
             Sub::Release => "release",
             Sub::List => "list",
             Sub::Touch => "touch",
+            Sub::ProjectCreate => "create",
         }
+    }
+
+    /// The command it is a subcommand of, in lowercase.
+    pub fn command(self) -> &'static str {
+        match self {
+            Sub::ProjectCreate => "project",
+            _ => "lease",
+        }
+    }
+
+    /// The words that reach it, as every message spells them: `agentspace lease create`.
+    pub(crate) fn line(self) -> String {
+        format!("agentspace {} {}", self.command(), self.name())
     }
 }
 
@@ -48,6 +66,7 @@ pub struct ParsedCommand {
     pub sub: Sub,
     /// Each flag's lowercase name and its value as given, in line order.
     pub flags: Vec<(String, OsString)>,
+    /// The one positional argument: a lease ID, or `project create`'s name.
     pub id: Option<OsString>,
 }
 

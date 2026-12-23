@@ -262,6 +262,10 @@ pub fn makes_a_check<S: AsRef<OsStr>>(line: &[S]) -> bool {
     if words.iter().any(|w| w == "-h" || w == "--help") {
         return false;
     }
+    // `project create` makes none (D191 P1).
+    if words.first().is_some_and(|w| w == "project") {
+        return false;
+    }
     match words.get(1).map(String::as_str) {
         Some("create" | "renew" | "touch") => true,
         Some("get") => words.iter().any(|w| w == "--wait"),

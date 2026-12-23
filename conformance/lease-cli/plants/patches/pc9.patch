@@ -1,0 +1,17 @@
+diff --git a/crates/agentspace-hosts/src/projects.rs b/crates/agentspace-hosts/src/projects.rs
+--- a/crates/agentspace-hosts/src/projects.rs
++++ b/crates/agentspace-hosts/src/projects.rs
+@@ -251,6 +251,13 @@ fn add_with(
+             json::parse(&bytes).map_err(ProjectsError::NotValid)?
+         }
+     };
++    // PLANT pc9-drops-members.
++    for other in doc["projects"].as_array_mut().into_iter().flatten() {
++        if let Some(entry) = other.as_object_mut() {
++            entry.shift_remove("platforms");
++            entry.shift_remove("repository");
++        }
++    }
+     doc.get_mut("projects")
+         .and_then(Value::as_array_mut)
+         .ok_or(ProjectsError::NotValid(Invalid::Schema))?

@@ -1,0 +1,14 @@
+diff --git a/crates/agentspace-cli/src/commands/project.rs b/crates/agentspace-cli/src/commands/project.rs
+--- a/crates/agentspace-cli/src/commands/project.rs
++++ b/crates/agentspace-cli/src/commands/project.rs
+@@ -53,7 +53,9 @@ impl TokenStep for Installed {
+     }
+ 
+     fn at_console(&self) -> bool {
+-        crate::console::is_present()
++        // PLANT pc7-always-console.
++        let _ = crate::console::is_present();
++        true
+     }
+ 
+     fn run_operator(&self, own_exe: &Path, project: &str) {

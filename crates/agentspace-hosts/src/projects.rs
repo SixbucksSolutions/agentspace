@@ -1,14 +1,16 @@
-//! The project list (docs/state.md, The project list; D54): the projects that may have a host
-//! made. Written by a person, never by agentspace, so this module only reads it.
+//! The project list (docs/state.md, The project list; D54, D191 P1 to P7): the projects that may
+//! have a host made. Its one writer in agentspace is [`add_project`], from v1.13, which adds an entry
+//! and changes none; a person may change it too.
 
-use crate::error::{Failure, HostsError, Invalid};
+use crate::error::{Failure, HostsError, Invalid, ProjectsError};
 use crate::folder;
 use crate::json;
 use crate::key::LINUX_ARM64;
 use crate::paths::{agentspace_dir, projects_path};
+use crate::registry::{HostsLock, REPLACE_WAIT, Writer};
 use crate::sys;
 use agentspace_state::{parse_time, validate_schema};
-use serde_json::Value;
+use serde_json::{Map, Value, json};
 use std::collections::HashSet;
 use std::io::{ErrorKind, Read};
 use std::path::Path;
@@ -21,7 +23,7 @@ const SCHEMA: &str = "projects.state";
 pub struct Project {
     /// The project, in the lease contract's normalized form.
     pub name: String,
-    /// The date Terry approved it, `YYYY-MM-DD`. Nothing compares it with the clock.
+    /// The date it was added, `YYYY-MM-DD`. Nothing compares it with the clock.
     pub approved: String,
     /// From v0.12, the entry's `platforms` (D91, D101; docs/state.md, The project list): `None`
     /// when the member is absent, which approves `linux/arm64` alone, and the approvals in the
@@ -33,13 +35,12 @@ pub struct Project {
     pub repository: Option<String>,
 }
 
-/// One approval of an entry's `platforms`: a platform, and the date Terry approved it for the
-/// project.
+/// One approval of an entry's `platforms`: a platform, and the date it was added to the entry.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct ApprovedPlatform {
     /// The normalized platform approved, as stored. A reader never normalizes it.
     pub platform: String,
-    /// The date Terry approved that platform for the project, `YYYY-MM-DD`.
+    /// The date that platform was added to the entry, `YYYY-MM-DD`.
     pub approved: String,
 }
 
@@ -150,28 +151,116 @@ pub fn parse(bytes: &[u8]) -> Result<Projects, Invalid> {
 /// that is not a file, a file that cannot be opened or read, and a file that is not valid list
 /// nothing either, but are errors (docs/state.md).
 pub fn read_projects(home: &Path) -> Result<Projects, HostsError> {
+    match read_bytes(home).map_err(HostsError::Unreadable)? {
+        Some(bytes) => parse(&bytes).map_err(HostsError::NotValid),
+        None => Ok(Projects {
+            projects: Vec::new(),
+        }),
+    }
+}
+
+/// The project list's bytes, or `None` when there is no file, which only a missing file gives.
+fn read_bytes(home: &Path) -> Result<Option<Vec<u8>>, Failure> {
     if folder::is_blocked(&agentspace_dir(home)) {
-        return Err(HostsError::Unreadable(Failure::FolderIsAFile));
+        return Err(Failure::FolderIsAFile);
     }
     let path = projects_path(home);
-    let unreadable = |why: Failure| HostsError::Unreadable(why);
     let mut file = match sys::open_read(&path) {
         Ok(f) => f,
-        Err(e) if e.kind() == ErrorKind::NotFound => {
-            return Ok(Projects {
-                projects: Vec::new(),
-            });
-        }
-        Err(_) if path.is_dir() => return Err(unreadable(Failure::NotAFile)),
-        Err(_) => return Err(unreadable(Failure::CannotOpen)),
+        Err(e) if e.kind() == ErrorKind::NotFound => return Ok(None),
+        Err(_) if path.is_dir() => return Err(Failure::NotAFile),
+        Err(_) => return Err(Failure::CannotOpen),
     };
     if file.metadata().is_ok_and(|m| m.is_dir()) {
-        return Err(unreadable(Failure::NotAFile));
+        return Err(Failure::NotAFile);
     }
     let mut bytes = Vec::new();
     file.read_to_end(&mut bytes)
-        .map_err(|_| unreadable(Failure::CannotRead))?;
-    parse(&bytes).map_err(HostsError::NotValid)
+        .map_err(|_| Failure::CannotRead)?;
+    Ok(Some(bytes))
+}
+
+/// What [`add_project`] adds: an entry's values, each already in the form the list holds it in.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct NewProject<'a> {
+    /// The project's normalized name.
+    pub name: &'a str,
+    /// The day it is added, `YYYY-MM-DD`, which is each platform's date too.
+    pub approved: &'a str,
+    /// Its normalized platforms, at least one, in the order to write them.
+    pub platforms: &'a [String],
+    /// Its GitHub repository, `<owner>/<name>`.
+    pub repository: &'a str,
+}
+
+impl NewProject<'_> {
+    /// The entry, its members in the order of docs/state.md's table. `platforms` is left out for
+    /// `linux/arm64` alone, which an entry without it approves.
+    fn entry(&self) -> Value {
+        let mut entry = Map::new();
+        entry.insert("name".to_string(), json!(self.name));
+        entry.insert("approved".to_string(), json!(self.approved));
+        if self.platforms != [LINUX_ARM64] {
+            let approvals: Vec<Value> = self
+                .platforms
+                .iter()
+                .map(|platform| json!({"platform": platform, "approved": self.approved}))
+                .collect();
+            entry.insert("platforms".to_string(), Value::Array(approvals));
+        }
+        entry.insert("repository".to_string(), json!(self.repository));
+        Value::Object(entry)
+    }
+}
+
+/// Adds one entry at the end of the project list, and changes no other: each keeps its members,
+/// their order and their values (docs/state.md, The project list, "Who writes it"; D191 P2). `_held`
+/// is the proof that the caller holds the host registry lock; it is not checked against `home`.
+///
+/// The file is read again under the lock. A missing one starts a list; one that cannot be read or is
+/// not valid is an error, and MUST NOT be written over. A project that is listed is
+/// [`ProjectsError::AlreadyListed`]. The new list is checked as a reader checks it before anything is
+/// written, then replaced atomically, as the host registry is: compact JSON and one LF.
+pub fn add_project(
+    home: &Path,
+    project: &NewProject<'_>,
+    held: &HostsLock,
+) -> Result<(), ProjectsError> {
+    add_with(
+        home,
+        project,
+        held,
+        &mut agentspace_state::write_atomically_within,
+    )
+}
+
+/// [`add_project`] over `writer`, which a test passes in place of agentspace-state's.
+fn add_with(
+    home: &Path,
+    project: &NewProject<'_>,
+    _held: &HostsLock,
+    writer: &mut Writer,
+) -> Result<(), ProjectsError> {
+    let mut doc = match read_bytes(home).map_err(ProjectsError::Unreadable)? {
+        None => json!({"version": 0, "projects": []}),
+        Some(bytes) => {
+            let listed = parse(&bytes).map_err(ProjectsError::NotValid)?;
+            if is_listed(&listed, project.name) {
+                return Err(ProjectsError::AlreadyListed);
+            }
+            json::parse(&bytes).map_err(ProjectsError::NotValid)?
+        }
+    };
+    doc.get_mut("projects")
+        .and_then(Value::as_array_mut)
+        .ok_or(ProjectsError::NotValid(Invalid::Schema))?
+        .push(project.entry());
+    let mut bytes = doc.to_string().into_bytes();
+    bytes.push(b'\n');
+    parse(&bytes).map_err(|why| ProjectsError::Unwritable(Failure::ChangeNotValid(why)))?;
+    folder::ensure(&agentspace_dir(home)).map_err(ProjectsError::Unwritable)?;
+    writer(&projects_path(home), &bytes, REPLACE_WAIT)
+        .map_err(|_| ProjectsError::Unwritable(Failure::CannotReplace))
 }
 
 #[cfg(test)]
@@ -377,5 +466,186 @@ mod tests {
             read_projects(t.path()),
             Err(HostsError::Unreadable(Failure::NotAFile))
         );
+    }
+
+    // The list's one writer (docs/state.md, The project list, "Who writes it"; D191 P2).
+
+    fn add(home: &Path, project: &NewProject<'_>) -> Result<(), ProjectsError> {
+        let held = crate::registry::lock(home).unwrap();
+        add_project(home, project, &held)
+    }
+
+    fn bytes(home: &Path) -> Vec<u8> {
+        fs::read(projects_path(home)).unwrap()
+    }
+
+    fn text(home: &Path) -> String {
+        String::from_utf8(bytes(home)).unwrap()
+    }
+
+    fn platforms(list: &[&str]) -> Vec<String> {
+        list.iter().map(|p| p.to_string()).collect()
+    }
+
+    /// `demo`, on `platforms`, in `Example/demo`.
+    fn demo(platforms: &[String]) -> NewProject<'_> {
+        NewProject {
+            name: "demo",
+            approved: "2026-12-23",
+            platforms,
+            repository: "Example/demo",
+        }
+    }
+
+    #[test]
+    fn a_first_entry_starts_the_list_and_platforms_is_written_unless_it_is_linux_arm64_alone() {
+        for (given, member) in [
+            (platforms(&["linux/arm64"]), ""),
+            (
+                platforms(&["linux/amd64"]),
+                r#""platforms":[{"platform":"linux/amd64","approved":"2026-12-23"}],"#,
+            ),
+            (
+                platforms(&["windows/amd64", "linux/arm64"]),
+                r#""platforms":[{"platform":"windows/amd64","approved":"2026-12-23"},{"platform":"linux/arm64","approved":"2026-12-23"}],"#,
+            ),
+        ] {
+            let t = tempfile::tempdir().unwrap();
+            add(t.path(), &demo(&given)).unwrap();
+            assert_eq!(
+                text(t.path()),
+                format!(
+                    "{{\"version\":0,\"projects\":[{{\"name\":\"demo\",\"approved\":\"2026-12-23\",{member}\"repository\":\"Example/demo\"}}]}}\n"
+                )
+            );
+            let list = read_projects(t.path()).unwrap();
+            for platform in ["linux/arm64", "linux/amd64", "windows/amd64"] {
+                assert_eq!(
+                    is_approved(&list, "demo", platform),
+                    given.iter().any(|p| p == platform),
+                    "{platform}"
+                );
+            }
+        }
+    }
+
+    #[test]
+    fn a_later_entry_goes_last_and_every_other_keeps_its_members_and_their_order() {
+        let t = tempfile::tempdir().unwrap();
+        put(
+            t.path(),
+            b"\xEF\xBB\xBF\t{ \"projects\":[ {\"approved\":\"2026-11-20\",\r\n\"platforms\":[{\"approved\":\"2026-11-21\",\"platform\":\"linux/amd64/v3\"}],\"repository\":\"a/B.c\",\"name\":\"one\"}, {\"name\":\"two\",\"approved\":\"2999-12-31\"}],\n\"version\": 0 } \n",
+        );
+        add(t.path(), &demo(&platforms(&["linux/arm64"]))).unwrap();
+        assert_eq!(
+            text(t.path()),
+            "{\"projects\":[{\"approved\":\"2026-11-20\",\"platforms\":[{\"approved\":\"2026-11-21\",\"platform\":\"linux/amd64/v3\"}],\"repository\":\"a/B.c\",\"name\":\"one\"},{\"name\":\"two\",\"approved\":\"2999-12-31\"},{\"name\":\"demo\",\"approved\":\"2026-12-23\",\"repository\":\"Example/demo\"}],\"version\":0}\n"
+        );
+    }
+
+    #[test]
+    fn a_list_that_is_not_valid_or_has_the_project_is_never_written_over() {
+        for (before, why) in [
+            (&b""[..], ProjectsError::NotValid(Invalid::NotJson)),
+            (b"\xFF", ProjectsError::NotValid(Invalid::NotUtf8)),
+            (
+                br#"{"version":1,"projects":[]}"#,
+                ProjectsError::NotValid(Invalid::Schema),
+            ),
+            (
+                br#" {"version":0,"projects":[{"name":"demo","approved":"2026-11-20"}]}"#,
+                ProjectsError::AlreadyListed,
+            ),
+        ] {
+            let t = tempfile::tempdir().unwrap();
+            put(t.path(), before);
+            assert_eq!(add(t.path(), &demo(&platforms(&["linux/arm64"]))), Err(why));
+            assert_eq!(bytes(t.path()), before);
+        }
+        let t = tempfile::tempdir().unwrap();
+        fs::create_dir_all(projects_path(t.path())).unwrap();
+        assert_eq!(
+            add(t.path(), &demo(&platforms(&["linux/arm64"]))),
+            Err(ProjectsError::Unreadable(Failure::NotAFile))
+        );
+    }
+
+    #[test]
+    fn an_entry_that_would_not_be_valid_is_refused_before_anything_is_written() {
+        let arm = platforms(&["linux/arm64"]);
+        let twice = platforms(&["linux/amd64", "linux/amd64"]);
+        for (project, why) in [
+            (
+                NewProject {
+                    repository: "no-owner",
+                    ..demo(&arm)
+                },
+                Invalid::Schema,
+            ),
+            (
+                NewProject {
+                    approved: "2026-02-30",
+                    ..demo(&arm)
+                },
+                Invalid::DateNamesNoDay,
+            ),
+            (demo(&twice), Invalid::Schema),
+            (demo(&[]), Invalid::Schema),
+        ] {
+            let t = tempfile::tempdir().unwrap();
+            assert_eq!(
+                add(t.path(), &project),
+                Err(ProjectsError::Unwritable(Failure::ChangeNotValid(why)))
+            );
+            assert!(!projects_path(t.path()).exists());
+        }
+    }
+
+    #[test]
+    fn a_write_that_fails_is_an_error_and_the_write_waits_as_the_registrys_does() {
+        let t = tempfile::tempdir().unwrap();
+        let before = br#"{"version":0,"projects":[{"name":"one","approved":"2026-11-20"}]}"#;
+        put(t.path(), before);
+        let held = crate::registry::lock(t.path()).unwrap();
+        let mut seen = Vec::new();
+        let mut failing = |path: &Path, _: &[u8], wait: std::time::Duration| {
+            seen.push((path.to_path_buf(), wait));
+            Err(std::io::Error::other("held"))
+        };
+        assert_eq!(
+            add_with(
+                t.path(),
+                &demo(&platforms(&["linux/arm64"])),
+                &held,
+                &mut failing
+            ),
+            Err(ProjectsError::Unwritable(Failure::CannotReplace))
+        );
+        assert_eq!(seen, [(projects_path(t.path()), REPLACE_WAIT)]);
+        assert_eq!(bytes(t.path()), before);
+    }
+
+    #[test]
+    fn no_error_of_the_list_speaks_of_the_host_registry() {
+        for (error, words) in [
+            (
+                ProjectsError::Unreadable(Failure::CannotOpen),
+                "The project list could not be read: the file could not be opened.",
+            ),
+            (
+                ProjectsError::NotValid(Invalid::NotJson),
+                "The project list could not be read: it is not JSON.",
+            ),
+            (
+                ProjectsError::AlreadyListed,
+                "The project is on the project list already.",
+            ),
+            (
+                ProjectsError::Unwritable(Failure::CannotReplace),
+                "The project list could not be written: the file could not be replaced.",
+            ),
+        ] {
+            assert_eq!(error.to_string(), words);
+        }
     }
 }

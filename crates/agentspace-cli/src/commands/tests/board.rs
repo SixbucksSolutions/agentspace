@@ -114,6 +114,7 @@ fn run_in(
         reach_bound: std::time::Duration::from_secs(60),
         new_id: &new_id,
         drivers,
+        token: &crate::commands::NoTokenStep,
     };
     let runner = |cmd: ParsedCommand, w: &World<'_>| -> Result<Value, LeaseError> {
         match cmd.sub {

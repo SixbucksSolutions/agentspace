@@ -160,9 +160,10 @@ pub fn lease_id(cmd: &ParsedCommand) -> Result<String, LeaseError> {
     check_value(id, "id", agentspace_values::lease_id)
 }
 
-/// `agentspace lease <sub> failed: <what failed>` (lease-api.md, Messages, "Anything else").
+/// `agentspace lease <sub> failed: <what failed>`, or `agentspace project create`'s (lease-api.md,
+/// Messages, "Anything else").
 pub fn failed(sub: Sub, what: &str) -> LeaseError {
-    LeaseError::internal(format!("agentspace lease {} failed: {what}", sub.name()))
+    LeaseError::internal(format!("{} failed: {what}", sub.line()))
 }
 
 /// The no-home failure (lease-api.md, Messages, "No home folder").
@@ -289,6 +290,13 @@ pub fn state_dir(paths: &Paths, sub: Sub) -> Result<&Path, LeaseError> {
         .ok_or_else(|| no_home(sub))
 }
 
+/// The home folder, or the no-home failure, or the working-folder failure.
+pub fn home_dir(paths: &Paths, sub: Sub) -> Result<&Path, LeaseError> {
+    paths
+        .usable(&paths.resolved.home, sub)?
+        .ok_or_else(|| no_home(sub))
+}
+
 /// A variable as text: unset or empty is `None`.
 fn text_var(world: &World<'_>, name: &str) -> Option<Result<String, OsString>> {
     (world.var)(name)
@@ -320,10 +328,7 @@ pub fn context(
     sub: Sub,
     purpose: Purpose,
 ) -> Result<Context, LeaseError> {
-    let home: PathBuf = paths
-        .usable(&paths.resolved.home, sub)?
-        .ok_or_else(|| no_home(sub))?
-        .to_path_buf();
+    let home: PathBuf = home_dir(paths, sub)?.to_path_buf();
     let ssh_dir = match purpose {
         Purpose::Renew => home.join(".ssh"),
         Purpose::Place | Purpose::Release => paths

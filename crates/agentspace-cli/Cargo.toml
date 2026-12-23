@@ -21,6 +21,8 @@ agentspace-alias = { path = "../agentspace-alias" }
 agentspace-board = { path = "../agentspace-board" }
 agentspace-driver-api = { path = "../agentspace-driver-api" }
 agentspace-driver-ec2 = { path = "../agentspace-driver-ec2" }
+# The project list, its one writer and the host registry lock, for `project create` (D191 P1, P2).
+agentspace-hosts = { path = "../agentspace-hosts" }
 # quiet_hard_errors, which main calls first (#0225; D81, as changed during v0.10-T02).
 agentspace-launch = { path = "../agentspace-launch" }
 # The plan of `create --plan`: its parse, its busiest turn and the size it gets (D74, D75, D81).
@@ -42,9 +44,10 @@ getrandom = { version = "=0.3.4", default-features = false }
 serde_json = { version = "=1.0.154", default-features = false, features = ["std", "preserve_order"] }
 
 # Whether an open plan file is a file on a disk, never a device or a pipe (lease-api.md, Plan, pin
-# P7). The version and features the other crates already use.
+# P7), and whether the program is at a console (lease-api.md, `agentspace project create`). The version
+# and features the other crates already use.
 [target.'cfg(windows)'.dependencies]
-windows-sys = { version = "=0.61.2", default-features = false, features = ["Win32_Foundation", "Win32_Storage_FileSystem"] }
+windows-sys = { version = "=0.61.2", default-features = false, features = ["Win32_Foundation", "Win32_Storage_FileSystem", "Win32_System_Console"] }
 
 [dev-dependencies]
 # Throwaway folders under the temp folder for the commands' unit tests; the version the other

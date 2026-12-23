@@ -388,6 +388,8 @@ which is platform-neutral.
 | `test-v3-compatible.ps1` | Contract v3's promise (E1.2-T03-S03, #0352; D138 R2 and R3, as the architect ruled R3 for #0352): every document a command line without `--resident` prints, a lease that is not resident in each of 5 states (a plan lease and `plan_too_large` among them), lists and an error of each of 5 codes, validates against v2's schemas in `schemas/v2/` as well as against v3's at the top of `schemas/`, and so does what `get`, `renew`, `release` and a filtered `list` print of a plain lease while the state file holds resident leases; every document of a resident lease (in each of 5 states, from `create --resident`, `get`, `renew`, `release` and `list`) validates against v3's schemas and fails v2's; controls, each error that names the field `resident` (a value given, given twice, with `--plan`, `--board` or `--epic`, in either order, and with a size other than `xs` or `m`), passing v3's error schema and failing v2's, v1's and v0's; and a result that every state, a resident lease in every state and every code was seen, in at least 40 documents ([lease-api.md, Versioning](lease-api.md#versioning), [Changes from v2](lease-api.md#changes-from-v2), [Schemas](lease-api.md#schemas)). It starts no board. Every case names its plant, `c1-v2-schemas-are-v3s` or `c2-plain-doc-has-resident`, or says why it has none; the plant table is the file's header comment, and the lease CLI crate's tests in `commands/tests/resident.rs` carry the same two | For the `ready` cases. SKIPPED for them when no CA could be made |
 | `test-lease-ready-means-running.ps1` | A lease is `ready` only when its host takes SSH, and `--wait` (E1.05-T01-S01, #0429; D153 F1 and F2, D156 T4 to T7): cases K1 to K8 of [driver.md, Conformance cases for v1.05](driver.md#conformance-cases-for-v105). A first lease at exactly a `ready` host's size with no other live `ready` lease of the project on the platform answered `pending`, its run started once and its record changed as a start changes it, on `linux/arm64` and `linux/amd64`; the same lease answered `ready` at once beside a live `ready` lease; an expired, `released` or `unsatisfiable` lease, one on another platform and one of another project not holding the host; D77's spacing kept on a later `get`; `get --wait` returning once the lease is `ready`, and `get --wait` and `create --wait` returning `pending` once an `AGENTSPACE_WAIT_SECONDS` bound of 6 has passed, never before it (D156 T12), and at once on a `ready` or `unsatisfiable` answer; `--wait` twice or with a value `usage` on `field` `wait`, validating against v3's error schema and not v2's, and an unknown option on `renew`, `release` and `list`; and a wait that never takes the lease state lock ([lease-api.md, `create`](lease-api.md#agentspace-lease-create), [`get`](lease-api.md#agentspace-lease-get), [Command lines](lease-api.md#command-lines), [Concurrency and atomicity](lease-api.md#concurrency-and-atomicity), [Environment](lease-api.md#environment)). Each case names its plant, `rr1` to `rr13`, made by `conformance/lease-cli/plants/make-ready-plants.ps1` ([the plants README](../conformance/lease-cli/plants/README.md), "The v1.05 ready plants") | Yes. Every case but K7's is SKIPPED when no CA could be made |
 | `test-exit-codes.ps1` | The harness's exit codes and its cannot-run check (E1.07-T01-S02, #0455; D165 R4 and R4a; the exit-code rule above): eleven committed fixtures in `conformance/lease-cli/exit-fixtures/`, each run in a child `pwsh -NoProfile -NonInteractive -File` of the same pwsh with stdin closed, and each child's own exit code, every stdout line and an empty stderr checked. All PASS exits 0; one FAIL among PASSes, a throw caught by a case's catch that writes a FAIL, no result counted (with the "No check ran" FAIL), and a FAIL beside a SKIPPED each exit 1; a SKIPPED alone exits 2; `Assert-ConformanceCanRun -IsWindowsHost $false` prints exactly one `SKIPPED` line then the summary and exits 2, with or without a `TEMP`; with `-IsWindowsHost $true` and an empty `-Temp` it prints exactly one `FAIL` line then the summary and exits 1, and so it does with no `-Temp`, in a child whose `TEMP` is removed, which checks the parameter's default; and with a `TEMP` it returns, and the run goes on. Platform-neutral: it makes no home and runs no program under test, so it runs, and passes, on `linux/arm64` too. Its last line exits 1 whenever a FAIL was counted, whatever `Exit-ConformanceRun` does. The six cases whose fixture counts a FAIL carry the plant `x1-fail-exits-0`, `conformance/lease-cli/plants/patches/x1.patch`, which makes a FAIL exit 0 ([the plants README](../conformance/lease-cli/plants/README.md), "The exit-code plant") | No |
+| `test-project-create.ps1` | `agentspace project create` (E1.13-T01-S06, #0510; D191 P1 to P7): a project added with its document, its entry, its one stderr line and nothing else written; the owner taken from the list; each platform and alias; every refusal of the command line and the values with its message; a repeat that agrees and one that differs; no one owner; a list that cannot be read; the host registry's lock; no console, with a made-up token waiting on a standard input held open; a token already stored or unusable; no AWS call and no provisioning run; `lease create` adding nothing to the list; the help of the three levels ([lease-api.md, `agentspace project create`](lease-api.md#agentspace-project-create)) | No |
+| `test-project-create-console.ps1` | `project create` at a real console, with a made-up token and no person (E1.13-T01-S06, #0510; D191 P6): a child pwsh with a console of its own and no window starts the program, waits for the screen to ask for the token and types it, or Enter alone ([lease-api.md, `agentspace project create`](lease-api.md#agentspace-project-create), [operator.md, `github-token`](operator.md#github-token)). SKIPPED when the operator is not beside the program | No |
 
 **The first ten rows are the ten checks that this page and the run records mean when they say "the
 ten".** (`test-interop.ps1` was an eleventh until it retired: [Interop retired](#interop-retired).) The five from `test-id-whole-value.ps1` on are
@@ -5843,6 +5845,62 @@ A keeper from before the story fails A18, A19, A21, A22, R1 and R1b.
 - **The new plants** are nine, `kf1` to `kf5` and `ka25` to `ka28`; `ka15`, redefined, has a patch as well, and
   [conformance/keeper/holder-refused-plants.md](../conformance/keeper/holder-refused-plants.md) has
   each one's patch, run and what it fails.
+
+### v1.13-T01-S06's cases and plants
+
+**RFC 2119 keywords again.** E1.13-T01-S06 (#0510; D191) adds `agentspace project create`, which
+puts a project on the list, has its GitHub token stored and prints its entry
+([lease-api.md, `agentspace project create`](lease-api.md#agentspace-project-create)). **A build of
+the story MUST pass every result line.**
+
+| File | Cases it holds | Spec section | Card |
+|---|---|---|---|
+| `conformance/lease-cli/test-project-create.ps1` | 94 results: PC1 to PC20 and PC23, below | [lease-api.md, `agentspace project create`](lease-api.md#agentspace-project-create), [state.md, The project list](state.md#the-project-list) | #0510 |
+| `conformance/lease-cli/test-project-create-console.ps1` | 2 results: PC21 and PC22, at a real console | [lease-api.md, `agentspace project create`](lease-api.md#agentspace-project-create), [operator.md, `github-token`](operator.md#github-token) | #0510 |
+
+| Cases | What they show |
+|---|---|
+| PC1 to PC3 | A first project, a second whose owner comes from the list, and a list a person wrote, each written compact with every other entry as it was |
+| PC4 and PC5 | Each platform and alias, and each refusal of `--platform` |
+| PC6 and PC7 | The accepted forms of the name and the repository, and each refusal of the command line and the values |
+| PC8 and PC9 | A repeat that agrees leaves the list byte for byte, and one that differs is `invalid_value` |
+| PC10, PC11 and PC23 | No one owner is `usage`, and a list that cannot be read, or cannot be replaced, is `internal`, each leaving the list as it was |
+| PC12 and PC13 | The host registry's lock: `internal` after 30 seconds, and a wait that succeeds when the lock is let go |
+| PC14 | With no console, a token waiting on a standard input held open is not read, and the command ends |
+| PC15 and PC16 | A token already stored is `stored` with an empty stderr, and a file that cannot be used is `missing` |
+| PC17 and PC18 | No AWS call and no provisioning run, and a `lease create` that adds nothing to the list |
+| PC19 and PC20 | The help of the three levels, and two creates at once, both listed after |
+| PC21 and PC22 | At a console, a typed token is stored and never shown, and Enter alone stores nothing |
+
+| Plant | Fault | Results tagged |
+|---|---|---|
+| `pc1-ignores-platform` | `--platform` is checked and then ignored, and the project gets `linux/arm64` | Six of PC4 |
+| `pc2-repeat-rewrites` | A repeat rewrites the entry, dated today, and says `created` true | PC8 |
+| `pc3-differs-accepted` | A repeat that differs from its entry is accepted | PC9 |
+| `pc4-first-owner` | With two owners, the first is taken | One of PC10 |
+| `pc5-invalid-list-empty` | A list that is not valid is read as empty and written over | Four of PC11 |
+| `pc6-no-lock` | The host registry's lock is not taken | PC12 and PC13 |
+| `pc7-always-console` | The command takes itself to be at a console always | PC14 |
+| `pc8-token-on-stderr` | A stored token is written to stderr | PC15 |
+| `pc9-drops-members` | Adding an entry drops the other entries' `platforms` and `repository` | PC2, PC3 and PC20 |
+| `pc10-no-owner-added` | A project is added though no owner can be found | Three of PC10 |
+| `pc11-writes-in-place` | The old list is emptied before it is replaced, so a write that fails loses it | PC23 |
+| `pc12-refused-but-changed` | A repeat that differs is refused, but its entry is dated today all the same | PC9 |
+| `pc13-sorts-platforms` | The platforms are written sorted by name, not in the order given | One of PC4 |
+| `pc14-operator-stdout` | What the operator prints goes to stdout, beside the document | PC21 and PC22 |
+
+- **What no case shows:** that the console is the test `project create` makes on both standard input
+  and standard error, since each case has both or neither; that the lock is let go before the
+  token step; that at a console a stored token is left alone, an entry with no repository asks for none,
+  and a token that cannot be used is asked for again; the `internal` errors of no home folder, of a lock
+  that cannot be opened, and of a stdout that cannot be written once the project is added; and the order
+  of an entry's members. **`agentspace-cli`'s own tests hold all of these but the first**, with a
+  stand-in for the console.
+- **PC14, PC21 and PC22 need the operator beside the program under test**, and are SKIPPED without it.
+- **The lane runs only on Windows.** On the EC2 host both files were parsed and alias-checked, and the
+  bodies of PC1 to PC20 ran against a Linux build behind a stand-in for the harness, which shows
+  nothing of PC15 or PC16, since a token is stored only on Windows, or of PC23, since Linux replaces a
+  file that is held open.
 
 ## The gaps
 

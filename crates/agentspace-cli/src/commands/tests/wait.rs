@@ -94,6 +94,7 @@ pub(super) fn run_waiting_stepped(
         reach_bound: std::time::Duration::from_secs(60),
         new_id: &new_id,
         drivers,
+        token: &crate::commands::NoTokenStep,
     };
     let args: Vec<OsString> = args.iter().map(OsString::from).collect();
     let out = execute_in(&args, &world);

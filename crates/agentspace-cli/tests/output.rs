@@ -361,6 +361,10 @@ fn a_failure_to_write_stdout_still_ends_in_one_internal_error_document_and_exit_
             args(&["lease", "create", "--help"]),
             "agentspace lease create failed:",
         ),
+        (
+            args(&["project", "create", "--help"]),
+            "agentspace project create failed:",
+        ),
     ];
     for (line, prefix) in cases {
         let full = full.try_clone().expect("The handle clones");

@@ -1,0 +1,16 @@
+diff --git a/crates/agentspace-cli/src/commands/project.rs b/crates/agentspace-cli/src/commands/project.rs
+--- a/crates/agentspace-cli/src/commands/project.rs
++++ b/crates/agentspace-cli/src/commands/project.rs
+@@ -321,7 +321,11 @@ fn token_step(world: &World<'_>, home: &Path, entry: &Entry) -> bool {
+ /// Why the project has no GitHub token to use, or `None` when it has one.
+ fn why_missing(world: &World<'_>, home: &Path, project: &str) -> Option<&'static str> {
+     match world.token.stored(home, project) {
+-        Ok(Some(_)) => None,
++        Ok(Some(token)) => {
++            // PLANT pc8-token-on-stderr.
++            crate::run::warn(token.token().to_owned());
++            None
++        }
+         Ok(None) => Some("is not stored"),
+         Err(_) => Some("cannot be used"),
+     }

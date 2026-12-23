@@ -1,5 +1,6 @@
-//! The seventeen schemas, embedded at build time, and the validator that checks against them:
-//! the contract's ten (`lease-touch.input` from v1.05, #0432), `schemas/*.schema.json`, v3's from v1.2 (lease-api.md, Schemas; D76, D87;
+//! The eighteen schemas, embedded at build time, and the validator that checks against them:
+//! the contract's eleven (`lease-touch.input` from v1.05, #0432, and `project-create.output` from
+//! v1.13, #0510), `schemas/*.schema.json`, v3's from v1.2 (lease-api.md, Schemas; D76, D87;
 //! D138 R3, ruled for #0352), and seven state schemas, the regions file's from v1.11 (D184 L4). The kept schemas of v0, v1 and v2, under
 //! `schemas/v0/`, `schemas/v1/` and `schemas/v2/`, are not embedded.
 //!
@@ -18,7 +19,7 @@ macro_rules! schema {
 }
 
 /// Each schema's name (its file name without `.schema.json`) and its text.
-const SCHEMAS: [(&str, &str); 17] = [
+const SCHEMAS: [(&str, &str); 18] = [
     ("error.output", schema!("error.output.schema.json")),
     (
         "lease-create.input",
@@ -46,6 +47,11 @@ const SCHEMAS: [(&str, &str); 17] = [
     ("lease.output", schema!("lease.output.schema.json")),
     // The plan document, new in contract v1 (D74, D76).
     ("plan.input", schema!("plan.input.schema.json")),
+    // The document of `project create`, from v1.13 within contract v3 (D191 P1 to P7; #0510).
+    (
+        "project-create.output",
+        schema!("project-create.output.schema.json"),
+    ),
     (
         "board-holder-launch-result.state",
         schema!("state/board-holder-launch-result.state.schema.json"),
@@ -93,11 +99,11 @@ pub fn validate(name: &str, doc: &Value) -> Option<bool> {
 mod tests {
     use super::*;
 
-    /// A schema that failed to build would refuse every document, so each of the seventeen MUST
+    /// A schema that failed to build would refuse every document, so each of the eighteen MUST
     /// build, the three board-holder schemas, the plan's and the regions file's included.
     #[test]
     fn every_embedded_schema_builds_with_the_validator() {
-        assert_eq!(SCHEMAS.len(), 17);
+        assert_eq!(SCHEMAS.len(), 18);
         for (name, text) in SCHEMAS {
             assert!(build(text).is_some(), "Schema {name} must build");
         }
@@ -116,23 +122,23 @@ mod tests {
     }
 
     #[test]
-    fn the_seventeen_names_are_distinct() {
+    fn the_eighteen_names_are_distinct() {
         let mut names: Vec<&str> = SCHEMAS.iter().map(|(n, _)| *n).collect();
         names.sort_unstable();
         names.dedup();
-        assert_eq!(names.len(), 17);
+        assert_eq!(names.len(), 18);
     }
 
     /// The embedded contract schemas are v3's (D138 R3, as the architect ruled it for #0352): every
-    /// one of the ten in `schemas/` is embedded, under its file's name, and each carries a v3
+    /// one of the eleven in `schemas/` is embedded, under its file's name, and each carries a v3
     /// `$id` (lease-api.md, Schemas). None of the kept schemas of v0, v1 and v2 is embedded.
     #[test]
-    fn the_embedded_contract_schemas_are_v3s_ten() {
+    fn the_embedded_contract_schemas_are_v3s_eleven() {
         let contract: Vec<&(&str, &str)> = SCHEMAS
             .iter()
             .filter(|(n, _)| !n.ends_with(".state"))
             .collect();
-        assert_eq!(contract.len(), 10);
+        assert_eq!(contract.len(), 11);
         let dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../schemas");
         let mut on_disk = 0;
         for entry in std::fs::read_dir(&dir).unwrap() {
@@ -150,7 +156,7 @@ mod tests {
                 "{name}"
             );
         }
-        assert_eq!(on_disk, 10);
+        assert_eq!(on_disk, 11);
         for (name, text) in contract {
             let doc: Value = serde_json::from_str(text).unwrap();
             let id = doc["$id"].as_str().unwrap();

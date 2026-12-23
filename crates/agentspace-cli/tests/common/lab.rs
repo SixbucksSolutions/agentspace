@@ -19,7 +19,7 @@
 
 use crate::common::aws_stand_in::{AWS_VAR, AwsTripwire};
 use crate::common::ssh_stand_in::{SSH_VAR, SshStandIn, Tripwire};
-use crate::common::{Run, failure_problems, is_compact, repo_root};
+use crate::common::{NoTokenStep, Run, failure_problems, is_compact, repo_root};
 use agentspace_cli::{World, execute_in};
 use agentspace_driver_api::Driver;
 use serde_json::{Value, json};
@@ -546,6 +546,7 @@ impl Lab {
             reach_bound: self.reach_bound,
             new_id: &new_id,
             drivers: &self.drivers,
+            token: &NoTokenStep,
         };
         let out = execute_in(line, &world);
         Ran {
