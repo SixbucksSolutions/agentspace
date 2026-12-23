@@ -10129,8 +10129,10 @@ trusted."
 - **F2 as changed (S02's A2):** once the silence is 70 seconds or more, the next look comes at the earlier of 5 seconds
   and the moment the end is due, so a dead session's ports are free within 95 seconds. A socket whose line holds no
   `bytes_received` was not read, and F5 leaves it.
-- **I2's one exception (S03):** a host whose instance is missing from the region's answer reads `agentspace: Instance
+- **I2's first exception (S03):** a host whose instance is missing from the region's answer reads `agentspace: Instance
   <id> was not found.` A call that names one instance fails with AWS's own text instead, which a filter never gives.
+- **I2's second exception (S03):** a sign-in that expires in the middle of a region's calls ends the report after that
+  region's first host's `Host` and `Platform` lines. The message, its stream and the exit code are unchanged.
 - **I1, when a region is read (S03):** once, when the report reaches its first host that needs AWS, after that host's
   `Host` and `Platform` lines. Each later call names only the hosts whose part has not already failed.
 - **I4 and I5 (S04):** an exit 1 that names no host keeps today's one line. A host with no state gets I4's line at exit 0
