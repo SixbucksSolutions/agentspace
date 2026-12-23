@@ -1,4 +1,5 @@
-"""Tests for box/bootstrap.sh's apt-get calls waiting for dpkg's lock (E1.11-T01-S04, #0496).
+"""Tests for box/bootstrap.sh: its apt-get calls waiting for dpkg's lock (E1.11-T01-S04, #0496), and
+the real gh and the ten tools that MUST run (E1.13-T01-S01, #0511).
 
 RFC 2119 keywords; the capitals are load-bearing.
 
@@ -13,12 +14,28 @@ never from the script's code: each of the bootstrap's apt-get calls MUST wait up
 dpkg's lock, `-o DPkg::Lock::Timeout=300` right after `apt-get`, as install.sh's do, and MUST NOT
 be wrapped in timeout, since a killed dpkg leaves the package database half-configured.
 
-Each test builds a throwaway tree: a stand-in folder, a folder of links to the real tools the
-script needs that change nothing outside the tree (bash, sh, cat, grep, awk, tail, head, mkdir, ln,
-df, rm, dirname and the like, found in /usr/bin and /bin), a home and a temp folder. PATH is
-exactly `<stand-ins>:<links>`, and each case checks before it runs that none of sudo, apt-get,
-dpkg, curl, npm, gh, claude, uv, rustup, cargo and timeout is found outside the stand-in folder.
-The stand-ins are /bin/sh scripts the test writes. sudo appends one line per call to the stand-in
+The expectations of E1.13-T01-S01 are written from D191 B1 and B2 and the story's tasking: the
+bootstrap MUST install gh unless /usr/bin/gh is executable and
+/etc/apt/sources.list.d/github-cli.list exists, whatever gh is on PATH; and each of the ten tools
+whose version it prints MUST run, or it exits 1 naming the tool on stderr, before it writes its
+marker, gh being run at /usr/bin/gh and never through agentspace's token wrapper. A version is read
+whole and then cut to its first line.
+
+The script that runs is a copy in the throwaway tree. Its two lines `real_gh=/usr/bin/gh` and
+`gh_source=/etc/apt/sources.list.d/github-cli.list` are rewritten to paths inside the tree, each
+checked to be there exactly once, and no line of the copy that is not a comment may hold either
+real path, so no case looks at this host's gh or apt sources.
+
+Each test that runs the script builds a throwaway tree: a stand-in folder, a folder of links to the
+real tools the script needs that change nothing outside the tree (bash, sh, cat, grep, awk, tail,
+head, mkdir, ln, df, rm, dirname and the like, found in /usr/bin and /bin), a home and a temp folder.
+PATH is exactly `<stand-ins>:<links>`, and each case checks before it runs that none of sudo,
+apt-get, dpkg, curl, npm, fnm, node, gh, claude, codex, uv, gcc, rustup, rustc, cargo, rustfmt and
+timeout is found outside the stand-in folder.
+The stand-ins are /bin/sh scripts the test writes. The real gh's stand-in is at the tree's own
+real_gh path, which is not on PATH; the token wrapper's is <stand-ins>/gh, and answers `--version`
+with its own text. On `apt-get ... install ... gh`, sudo also puts the real gh's stand-in there, as
+apt would, unless a case turns that off. sudo appends one line per call to the stand-in
 folder's `calls` file, its arguments joined by a tab, reads its stdin away when its first argument
 is `tee`, and exits 0; it MUST NOT run its arguments, so nothing is installed and nothing outside
 the tree is written. timeout, which the script MUST NOT start, records its call to its own
@@ -26,12 +43,15 @@ the tree is written. timeout, which the script MUST NOT start, records its call 
 case sets. The home holds fnm and rustup stand-ins and a ~/.bashrc that already loads fnm, so the
 script's own installers are not fetched. The cases skip as root, since a planted call that named a
 real apt-get by its path could then change the host. A test MUST NOT print the values of the
-environment it builds; a mismatch is reported by the calls alone, which hold none.
+environment it builds; a mismatch is reported by the calls and the script's own output, which hold
+none.
 
 A case that a plant MUST fail names it in a comment of its body, as `(plant <id>-<name>)`:
 bs01-install-no-wait removes the option from the second `install`; bs02-timeout-wrap runs the
 first `update` as `sudo timeout 300 apt-get -o DPkg::Lock::Timeout=300 update -qq`; and
-bs03-wait-30 puts `DPkg::Lock::Timeout=30` on every call.
+bs03-wait-30 puts `DPkg::Lock::Timeout=30` on every call. bs04 to bs18 are
+conformance/new-host/plants/patches/bs04.patch to bs18.patch, whose table is in that folder's
+README.md.
 """
 
 import os
@@ -57,8 +77,43 @@ SAFE_TOOLS = ("bash", "sh", "cat", "grep", "awk", "tail", "head", "mkdir", "ln",
               "dirname", "env", "tee", "printf", "echo", "test")
 
 # The programs that MUST NOT be reachable for real.
-GUARDED = ("sudo", "apt-get", "dpkg", "curl", "npm", "gh", "claude", "uv", "rustup", "cargo",
-           "timeout")
+GUARDED = ("sudo", "apt-get", "dpkg", "curl", "npm", "fnm", "node", "gh", "claude", "codex", "uv",
+           "gcc", "rustup", "rustc", "cargo", "rustfmt", "timeout")
+
+# The two lines of the shipped script that name the real gh and GitHub's apt source (D191 B1), and
+# the two paths no line of a run's copy may hold.
+REAL_GH_PATH = "/usr/bin/gh"
+GH_SOURCE_PATH = "/etc/apt/sources.list.d/github-cli.list"
+REAL_GH_LINE = "real_gh=" + REAL_GH_PATH
+GH_SOURCE_LINE = "gh_source=" + GH_SOURCE_PATH
+
+# What the stand-ins print, and the ten lines a sound host's bootstrap prints for them, in order.
+NODE = "v24.0.0"
+CLAUDE = "2.0.0 (Claude Code)"
+CODEX = "codex-cli 0.50.0"
+UV = "uv 0.9.0"
+GH = "gh version 2.80.0 (2025-09-01)"
+WRAPPER_GH = "gh version 0.0.0 (the token wrapper's answer)"
+GCC = "gcc (Ubuntu 15.2.0) 15.2.0"
+RUSTC = "rustc 1.92.0"
+CARGO = "cargo 1.92.0"
+RUSTFMT = "rustfmt 1.8.0-stable"
+CLIPPY = "clippy 0.1.92"
+VERSION_LINES = [
+    "Node    " + NODE,
+    "Claude  " + CLAUDE,
+    "Codex   " + CODEX,
+    "uv      " + UV,
+    "gh      " + GH,
+    "gcc     " + GCC,
+    "rustc   " + RUSTC,
+    "cargo   " + CARGO,
+    "rustfmt " + RUSTFMT,
+    "clippy  " + CLIPPY,
+]
+# The status a failing tool exits with, and a missing one's.
+FAILS = 3
+NOT_THERE = 127
 
 WAIT = "-o\tDPkg::Lock::Timeout=300"
 APT_ALL = [
@@ -69,12 +124,14 @@ APT_ALL = [
     "apt-get\t%s\tclean" % WAIT,
 ]
 APT_CLEAN_ONLY = ["apt-get\t%s\tclean" % WAIT]
+CLEAN = "apt-get\t%s\tclean" % WAIT
+MARKER = "install\t-D\t-m\t0644\t/dev/null\t/var/lib/agentspace/bootstrapped"
 
 
 def write_program(path, body):
     with open(path, "w", encoding="utf-8") as fh:
         fh.write("#!/bin/sh\n" + body)
-    os.chmod(path, stat.S_IRWXU | stat.S_IRGRP | stat.S_IXGRP | stat.S_IROTH | stat.S_IXOTH)
+    executable(path)
 
 
 def sh_quote(text):
@@ -83,6 +140,19 @@ def sh_quote(text):
 
 def version_program(line):
     return "printf '%%s\\n' %s\nexit 0\n" % sh_quote(line)
+
+
+def failing_program(line):
+    # A version on stdout and then a failure, so a lost exit status shows in the output too.
+    return "printf '%%s\\n' %s\nexit %d\n" % (sh_quote(line), FAILS)
+
+
+def cargo_program(cargo_body, clippy_body):
+    return 'if [ "$1" = clippy ]; then\n%sfi\n%s' % (clippy_body, cargo_body)
+
+
+def executable(path):
+    os.chmod(path, stat.S_IRWXU | stat.S_IRGRP | stat.S_IXGRP | stat.S_IROTH | stat.S_IXOTH)
 
 
 FNM = ("case \"$1\" in\n"
@@ -96,6 +166,7 @@ class BootstrapBase(unittest.TestCase):
     """A throwaway tree and a run of the script under stand-ins (see the module's docstring)."""
 
     build_essential_installed = False
+    # The real gh, GitHub's apt source file and the token wrapper on PATH, before the run.
     gh_present = False
 
     def setUp(self):
@@ -109,8 +180,18 @@ class BootstrapBase(unittest.TestCase):
         self.safe = os.path.join(self.root, "safe")
         self.home = os.path.join(self.root, "home")
         self.tmp = os.path.join(self.root, "tmp")
-        for d in (self.stand, self.safe, self.home, self.tmp):
+        # Neither is on PATH, and neither name holds the real path it stands in for.
+        self.real_dir = os.path.join(self.root, "real")
+        self.apt_dir = os.path.join(self.root, "apt")
+        for d in (self.stand, self.safe, self.home, self.tmp, self.real_dir, self.apt_dir):
             os.mkdir(d)
+        self.real_gh = os.path.join(self.real_dir, "gh")
+        self.gh_source = os.path.join(self.apt_dir, "github-cli.list")
+        self.wrapper = os.path.join(self.stand, "gh")
+        # What apt's install of gh puts at real_gh, and the switch that stops it.
+        self.packaged_gh = os.path.join(self.root, "packaged-gh")
+        self.no_install = os.path.join(self.root, "no-install")
+        write_program(self.packaged_gh, version_program(GH))
         self.calls = os.path.join(self.stand, "calls")
         self.timeout_calls = os.path.join(self.stand, "timeout-calls")
 
@@ -124,7 +205,13 @@ class BootstrapBase(unittest.TestCase):
                       "{ printf '%%s' \"$1\"; shift; for a in \"$@\"; do printf '\\t%%s' \"$a\"; "
                       "done; printf '\\n'; } >> %s\n"
                       "if [ \"$first\" = tee ]; then cat >/dev/null; fi\n"
-                      "exit 0\n" % sh_quote(self.calls))
+                      "if [ \"$first\" = apt-get ]; then\n"
+                      "  case \" $* \" in\n"
+                      "    *' install '*' gh ') [ -e %s ] || ln -f %s %s ;;\n"
+                      "  esac\n"
+                      "fi\n"
+                      "exit 0\n" % (sh_quote(self.calls), sh_quote(self.no_install),
+                                    sh_quote(self.packaged_gh), sh_quote(self.real_gh)))
         write_program(os.path.join(self.stand, "timeout"),
                       "{ printf '%%s' \"$1\"; shift; for a in \"$@\"; do printf '\\t%%s' \"$a\"; "
                       "done; printf '\\n'; } >> %s\n"
@@ -137,14 +224,15 @@ class BootstrapBase(unittest.TestCase):
                       "esac\n" % (0 if self.build_essential_installed else 1))
         write_program(os.path.join(self.stand, "curl"), "exit 0\n")
         write_program(os.path.join(self.stand, "fnm"), FNM)
-        for name, line in (("npm", "10.0.0"), ("claude", "2.0.0 (Claude Code)"),
-                           ("uv", "uv 0.9.0"), ("node", "v24.0.0"),
-                           ("codex", "codex-cli 0.50.0"), ("gcc", "gcc (Ubuntu) 15.2.0"),
-                           ("rustc", "rustc 1.92.0"), ("cargo", "cargo 1.92.0"),
-                           ("rustfmt", "rustfmt 1.8.0-stable")):
-            write_program(os.path.join(self.stand, name), version_program(line))
+        for name, line in (("npm", "10.0.0"), ("claude", CLAUDE), ("uv", UV), ("node", NODE),
+                           ("codex", CODEX), ("gcc", GCC), ("rustc", RUSTC),
+                           ("rustfmt", RUSTFMT)):
+            self.stand_in(name, version_program(line))
+        self.stand_in("cargo", cargo_program(version_program(CARGO), version_program(CLIPPY)))
         if self.gh_present:
-            write_program(os.path.join(self.stand, "gh"), version_program("gh version 2.80.0"))
+            self.put_real_gh()
+            self.put_gh_source()
+            self.put_wrapper()
 
         fnm_dir = os.path.join(self.home, ".local", "share", "fnm")
         cargo_bin = os.path.join(self.home, ".cargo", "bin")
@@ -157,6 +245,35 @@ class BootstrapBase(unittest.TestCase):
 
         self.path = "%s:%s" % (self.stand, self.safe)
 
+    def stand_in(self, name, body):
+        write_program(os.path.join(self.stand, name), body)
+
+    def put_real_gh(self, body=None):
+        write_program(self.real_gh, version_program(GH) if body is None else body)
+
+    def put_gh_source(self):
+        with open(self.gh_source, "w", encoding="utf-8") as fh:
+            fh.write("deb https://cli.github.com/packages stable main\n")
+
+    def put_wrapper(self):
+        write_program(self.wrapper, version_program(WRAPPER_GH))
+
+    def script_copy(self):
+        """The script with its two paths moved into the tree; returns the copy's path."""
+        with open(SCRIPT, encoding="utf-8", newline="") as fh:
+            lines = fh.read().split("\n")
+        for shipped, name, path in ((REAL_GH_LINE, "real_gh", self.real_gh),
+                                    (GH_SOURCE_LINE, "gh_source", self.gh_source)):
+            self.assertEqual(lines.count(shipped), 1, "Lines that are exactly %s" % shipped)
+            lines[lines.index(shipped)] = "%s=%s" % (name, sh_quote(path))
+        holding = [line for line in lines if not line.lstrip().startswith("#")
+                   and (REAL_GH_PATH in line or GH_SOURCE_PATH in line)]
+        self.assertEqual(holding, [], "Lines of the copy that hold a real path")
+        copy = os.path.join(self.root, "bootstrap.sh")
+        with open(copy, "w", encoding="utf-8", newline="") as fh:
+            fh.write("\n".join(lines))
+        return copy
+
     def check_nothing_real_is_reachable(self):
         # The run's PATH holds the stand-ins and the links alone, and the folders the script puts
         # before it are in the throwaway home.
@@ -168,13 +285,40 @@ class BootstrapBase(unittest.TestCase):
         self.assertEqual(found_outside, [], "Found outside the stand-in folder")
         self.assertIsNotNone(shutil.which("bash", path=self.path), "No bash among the links")
 
-    def run_bootstrap(self):
+    def run_bootstrap(self, on_stdin=False):
+        """Runs the copy; on_stdin feeds it to `bash -s`, as the operator does."""
+        copy = self.script_copy()
         self.check_nothing_real_is_reachable()
         bash = os.path.join(self.safe, "bash")
         env = {"PATH": self.path, "HOME": self.home, "TMPDIR": self.tmp, "LC_ALL": "C"}
-        r = subprocess.run([bash, SCRIPT], env=env, cwd=self.home, stdin=subprocess.DEVNULL,
-                           stdout=subprocess.PIPE, stderr=subprocess.PIPE, timeout=120)
+        if on_stdin:
+            with open(copy, "rb") as fh:
+                feed = {"input": fh.read()}
+            argv = [bash, "-s"]
+        else:
+            feed = {"stdin": subprocess.DEVNULL}
+            argv = [bash, copy]
+        r = subprocess.run(argv, env=env, cwd=self.home, stdout=subprocess.PIPE,
+                           stderr=subprocess.PIPE, timeout=120, **feed)
+        self.out = r.stdout.decode("utf-8", "replace")
+        self.err = r.stderr.decode("utf-8", "replace")
         return r.returncode
+
+    def version_lines(self):
+        """The lines the script printed for the versions: after its heading, to the disk's."""
+        after = self.out.split("== Versions\n", 1)
+        self.assertEqual(len(after), 2, "No == Versions heading on stdout")
+        return after[1].split("== Disk\n", 1)[0].splitlines()
+
+    def gh_step(self):
+        """The sudo calls of the whole GitHub CLI step, in order."""
+        return [
+            "install\t-d\t-m\t0755\t/etc/apt/keyrings",
+            "tee\t/etc/apt/keyrings/githubcli-archive-keyring.gpg",
+            "tee\t%s" % self.gh_source,
+            "apt-get\t%s\tupdate\t-qq" % WAIT,
+            "apt-get\t%s\tinstall\t-y\t-qq\tgh" % WAIT,
+        ]
 
     def sudo_calls(self):
         if not os.path.exists(self.calls):
@@ -221,6 +365,257 @@ class BootstrapOnAToolchainHost(BootstrapBase):
         self.check_no_timeout(calls)
         self.assertEqual([c for c in calls if c.startswith("apt-get")], APT_CLEAN_ONLY)
         self.assertEqual(rc, 0, "The bootstrap exited %d; its sudo calls: %r" % (rc, calls))
+
+
+class BootstrapNamesTheRealGh(unittest.TestCase):
+    """The shipped script's own two lines, which every run's copy rewrites."""
+
+    def test_the_shipped_script_names_the_real_gh_and_githubs_source_each_on_its_own_line(self):
+        # (plant bs17-wrong-real-path)
+        with open(SCRIPT, encoding="utf-8") as fh:
+            lines = fh.read().split("\n")
+        self.assertEqual([line for line in lines if line.startswith(("real_gh=", "gh_source="))],
+                         [REAL_GH_LINE, GH_SOURCE_LINE])
+
+
+class BootstrapGhStep(BootstrapBase):
+    """build-essential there, so the GitHub CLI step's calls stand alone before the clean."""
+
+    build_essential_installed = True
+
+    def check_the_step_ran(self):
+        rc = self.run_bootstrap()
+        calls = self.sudo_calls()
+        self.assertEqual(calls, self.gh_step() + [CLEAN, MARKER], "The sudo calls, in order")
+        self.assertEqual(rc, 0, "The bootstrap exited %d: %s" % (rc, self.err))
+
+    def test_the_wrapper_alone_does_not_skip_the_step(self):
+        # (plant bs04-any-gh)
+        self.put_wrapper()
+        self.check_the_step_ran()
+
+    def test_a_real_gh_with_no_source_file_runs_the_step(self):
+        # (plants bs04-any-gh, bs05-no-source-check)
+        self.put_wrapper()
+        self.put_real_gh()
+        self.check_the_step_ran()
+
+    def test_a_source_file_with_no_real_gh_runs_the_step(self):
+        # (plants bs04-any-gh, bs06-no-gh-check)
+        self.put_wrapper()
+        self.put_gh_source()
+        self.check_the_step_ran()
+
+    def test_a_source_file_with_a_real_gh_that_is_not_executable_runs_the_step(self):
+        # (plants bs04-any-gh, bs06-no-gh-check, bs07-gh-not-executable)
+        self.put_wrapper()
+        self.put_gh_source()
+        self.put_real_gh()
+        os.chmod(self.real_gh, stat.S_IRUSR | stat.S_IWUSR)
+        self.check_the_step_ran()
+
+    def test_a_real_gh_and_its_source_file_skip_the_step(self):
+        # (plant bs08-always-install)
+        self.put_wrapper()
+        self.put_real_gh()
+        self.put_gh_source()
+        rc = self.run_bootstrap()
+        self.assertEqual(self.sudo_calls(), [CLEAN, MARKER], "The sudo calls, in order")
+        self.assertEqual(rc, 0, "The bootstrap exited %d: %s" % (rc, self.err))
+
+
+class BootstrapVersions(BootstrapBase):
+    """A sound toolchain host with the token wrapper: what the version lines print."""
+
+    build_essential_installed = True
+    gh_present = True
+
+    def check_the_lines(self, on_stdin=False):
+        rc = self.run_bootstrap(on_stdin)
+        self.assertEqual(rc, 0, "The bootstrap exited %d: %s" % (rc, self.err[:2000]))
+        lines = self.version_lines()
+        # Cut for the message alone, since a planted fault can print a megabyte.
+        self.assertEqual([line[:200] for line in lines[:12]], VERSION_LINES)
+        self.assertEqual(len(lines), len(VERSION_LINES), "The count of version lines")
+        self.assertEqual(self.sudo_calls(), [CLEAN, MARKER], "The sudo calls, in order")
+
+    def every_tool_prints(self, after_the_first_line):
+        """Makes each of the ten tools print its line and then the given file's lines."""
+        more = os.path.join(self.root, "more")
+        with open(more, "w", encoding="utf-8") as fh:
+            fh.write(after_the_first_line)
+
+        def body(line):
+            # exec, so a reader that stops early kills the program the script started, as it
+            # would the real tool.
+            first = os.path.join(self.root, "first-%d" % len(os.listdir(self.root)))
+            with open(first, "w", encoding="utf-8") as fh:
+                fh.write(line + "\n")
+            return "exec cat %s %s\n" % (sh_quote(first), sh_quote(more))
+
+        for name, line in (("node", NODE), ("claude", CLAUDE), ("codex", CODEX), ("uv", UV),
+                           ("gcc", GCC), ("rustc", RUSTC), ("rustfmt", RUSTFMT)):
+            self.stand_in(name, body(line))
+        self.stand_in("cargo", cargo_program(body(CARGO), body(CLIPPY)))
+        self.put_real_gh(body(GH))
+
+    def test_a_sound_host_prints_the_ten_lines_exactly(self):
+        # (plants bs09-gh-through-wrapper, bs14-clippy-by-cargo)
+        self.check_the_lines()
+
+    def test_the_gh_line_is_the_real_ghs_not_the_wrappers(self):
+        # (plant bs09-gh-through-wrapper)
+        rc = self.run_bootstrap()
+        self.assertEqual([line for line in self.version_lines() if line.startswith("gh ")],
+                         ["gh      " + GH])
+        self.assertEqual(rc, 0, "The bootstrap exited %d: %s" % (rc, self.err))
+
+    def test_of_several_lines_of_a_version_the_first_alone_is_printed(self):
+        # (plant bs16-version-uncut)
+        self.every_tool_prints("a second line\na third line\n")
+        self.check_the_lines()
+
+    def test_a_version_far_longer_than_a_pipe_holds_fails_no_tool(self):
+        # (plants bs11-head-pipe, bs16-version-uncut)
+        self.every_tool_prints(("x" * 63 + "\n") * 16384)
+        self.check_the_lines()
+
+    def test_the_script_fed_on_stdin_to_bash_runs_to_its_marker(self):
+        # (plant bs18-stdin-read)
+        self.check_the_lines(on_stdin=True)
+
+
+class BootstrapToolThatDoesNotRun(BootstrapBase):
+    """Each of the ten tools, failing or not there: the bootstrap stops and writes no marker."""
+
+    build_essential_installed = True
+    gh_present = True
+
+    def check_stops_at(self, index, command, status):
+        label = VERSION_LINES[index].split()[0]
+        message = ('bootstrap.sh: %s did not run: "%s" exited %d. The bootstrap stops here, and '
+                   "writes no marker." % (label, command, status))
+        rc = self.run_bootstrap()
+        self.assertEqual(rc, 1, "The bootstrap's exit status")
+        self.assertEqual([line for line in self.err.splitlines() if "did not run" in line],
+                         [message], "The message on stderr")
+        self.assertEqual(self.version_lines(), VERSION_LINES[:index], "The lines before it")
+        self.assertEqual([c for c in self.sudo_calls() if c == MARKER], [], "The marker's call")
+
+    def remove(self, name):
+        os.remove(os.path.join(self.stand, name))
+
+    def remove_real_gh(self):
+        # Not there, and apt's install leaves none either.
+        os.remove(self.real_gh)
+        with open(self.no_install, "w", encoding="utf-8"):
+            pass
+
+    def test_node_failing_stops_the_bootstrap_naming_it(self):
+        # (plants bs10-blank-version, bs12-marker-early, bs13-warn-only, bs15-message-stdout)
+        self.stand_in("node", failing_program(NODE))
+        self.check_stops_at(0, "node --version", FAILS)
+
+    def test_node_not_there_stops_the_bootstrap_naming_it(self):
+        # (plants bs10-blank-version, bs12-marker-early, bs13-warn-only, bs15-message-stdout)
+        self.remove("node")
+        self.check_stops_at(0, "node --version", NOT_THERE)
+
+    def test_claude_failing_stops_the_bootstrap_naming_it(self):
+        # (plants bs10-blank-version, bs12-marker-early, bs13-warn-only, bs15-message-stdout)
+        self.stand_in("claude", failing_program(CLAUDE))
+        self.check_stops_at(1, "claude --version", FAILS)
+
+    def test_claude_not_there_stops_the_bootstrap_naming_it(self):
+        # (plants bs10-blank-version, bs12-marker-early, bs13-warn-only, bs15-message-stdout)
+        self.remove("claude")
+        self.check_stops_at(1, "claude --version", NOT_THERE)
+
+    def test_codex_failing_stops_the_bootstrap_naming_it(self):
+        # (plants bs10-blank-version, bs12-marker-early, bs13-warn-only, bs15-message-stdout)
+        self.stand_in("codex", failing_program(CODEX))
+        self.check_stops_at(2, "codex --version", FAILS)
+
+    def test_codex_not_there_stops_the_bootstrap_naming_it(self):
+        # (plants bs10-blank-version, bs12-marker-early, bs13-warn-only, bs15-message-stdout)
+        self.remove("codex")
+        self.check_stops_at(2, "codex --version", NOT_THERE)
+
+    def test_uv_failing_stops_the_bootstrap_naming_it(self):
+        # (plants bs10-blank-version, bs12-marker-early, bs13-warn-only, bs15-message-stdout)
+        self.stand_in("uv", failing_program(UV))
+        self.check_stops_at(3, "uv --version", FAILS)
+
+    def test_uv_not_there_stops_the_bootstrap_naming_it(self):
+        # (plants bs10-blank-version, bs12-marker-early, bs13-warn-only, bs15-message-stdout)
+        self.remove("uv")
+        self.check_stops_at(3, "uv --version", NOT_THERE)
+
+    def test_gh_failing_stops_the_bootstrap_naming_it_though_the_wrapper_answers(self):
+        # (plants bs09-gh-through-wrapper, bs10-blank-version, bs12-marker-early)
+        # (plants bs13-warn-only, bs15-message-stdout)
+        self.put_real_gh(failing_program(GH))
+        self.check_stops_at(4, "%s --version" % self.real_gh, FAILS)
+
+    def test_an_install_that_leaves_no_real_gh_stops_the_bootstrap_though_the_wrapper_answers(self):
+        # (plants bs09-gh-through-wrapper, bs10-blank-version, bs12-marker-early)
+        # (plants bs13-warn-only, bs15-message-stdout)
+        self.remove_real_gh()
+        self.check_stops_at(4, "%s --version" % self.real_gh, NOT_THERE)
+
+    def test_gcc_failing_stops_the_bootstrap_naming_it(self):
+        # (plants bs10-blank-version, bs12-marker-early, bs13-warn-only, bs15-message-stdout)
+        self.stand_in("gcc", failing_program(GCC))
+        self.check_stops_at(5, "gcc --version", FAILS)
+
+    def test_gcc_not_there_stops_the_bootstrap_naming_it(self):
+        # (plants bs10-blank-version, bs12-marker-early, bs13-warn-only, bs15-message-stdout)
+        self.remove("gcc")
+        self.check_stops_at(5, "gcc --version", NOT_THERE)
+
+    def test_rustc_failing_stops_the_bootstrap_naming_it(self):
+        # (plants bs10-blank-version, bs12-marker-early, bs13-warn-only, bs15-message-stdout)
+        self.stand_in("rustc", failing_program(RUSTC))
+        self.check_stops_at(6, "rustc --version", FAILS)
+
+    def test_rustc_not_there_stops_the_bootstrap_naming_it(self):
+        # (plants bs10-blank-version, bs12-marker-early, bs13-warn-only, bs15-message-stdout)
+        self.remove("rustc")
+        self.check_stops_at(6, "rustc --version", NOT_THERE)
+
+    def test_cargo_failing_stops_the_bootstrap_naming_cargo(self):
+        # (plants bs10-blank-version, bs12-marker-early, bs13-warn-only, bs15-message-stdout)
+        self.stand_in("cargo", cargo_program(failing_program(CARGO), failing_program(CLIPPY)))
+        self.check_stops_at(7, "cargo --version", FAILS)
+
+    def test_cargo_not_there_stops_the_bootstrap_naming_it(self):
+        # (plants bs10-blank-version, bs12-marker-early, bs13-warn-only, bs15-message-stdout)
+        self.remove("cargo")
+        self.check_stops_at(7, "cargo --version", NOT_THERE)
+
+    def test_rustfmt_failing_stops_the_bootstrap_naming_it(self):
+        # (plants bs10-blank-version, bs12-marker-early, bs13-warn-only, bs15-message-stdout)
+        self.stand_in("rustfmt", failing_program(RUSTFMT))
+        self.check_stops_at(8, "rustfmt --version", FAILS)
+
+    def test_rustfmt_not_there_stops_the_bootstrap_naming_it(self):
+        # (plants bs10-blank-version, bs12-marker-early, bs13-warn-only, bs15-message-stdout)
+        self.remove("rustfmt")
+        self.check_stops_at(8, "rustfmt --version", NOT_THERE)
+
+    def test_cargo_clippy_failing_alone_stops_the_bootstrap_naming_clippy(self):
+        # (plants bs10-blank-version, bs12-marker-early, bs13-warn-only, bs14-clippy-by-cargo)
+        # (plant bs15-message-stdout)
+        self.stand_in("cargo", cargo_program(version_program(CARGO), failing_program(CLIPPY)))
+        self.check_stops_at(9, "cargo clippy --version", FAILS)
+
+    def test_clippy_not_there_stops_the_bootstrap_naming_it(self):
+        # (plants bs10-blank-version, bs12-marker-early, bs13-warn-only, bs14-clippy-by-cargo)
+        # (plant bs15-message-stdout)
+        # Cargo's own answer to a subcommand it does not have.
+        missing = "printf 'error: no such command: clippy\\n' >&2\nexit 101\n"
+        self.stand_in("cargo", cargo_program(version_program(CARGO), missing))
+        self.check_stops_at(9, "cargo clippy --version", 101)
 
 
 if __name__ == "__main__":

@@ -15,12 +15,17 @@ if ! dpkg -s build-essential >/dev/null 2>&1; then
 fi
 
 echo "== GitHub CLI"
-if ! command -v gh >/dev/null; then
+# The real gh and GitHub's apt source, not any gh on PATH: sync puts agentspace's token wrapper in
+# /usr/local/bin first (D191 B1). Each path is named on a line of its own, which box/tests rewrites
+# in a copy to point into a throwaway tree; the shipped script has no test seam.
+real_gh=/usr/bin/gh
+gh_source=/etc/apt/sources.list.d/github-cli.list
+if [ ! -x "$real_gh" ] || [ ! -f "$gh_source" ]; then
   sudo install -d -m 0755 /etc/apt/keyrings
   curl -fsSL https://cli.github.com/packages/githubcli-archive-keyring.gpg \
     | sudo tee /etc/apt/keyrings/githubcli-archive-keyring.gpg >/dev/null
   echo "deb [arch=$(dpkg --print-architecture) signed-by=/etc/apt/keyrings/githubcli-archive-keyring.gpg] https://cli.github.com/packages stable main" \
-    | sudo tee /etc/apt/sources.list.d/github-cli.list >/dev/null
+    | sudo tee "$gh_source" >/dev/null
   sudo apt-get -o DPkg::Lock::Timeout=300 update -qq
   sudo apt-get -o DPkg::Lock::Timeout=300 install -y -qq gh
 fi
@@ -83,16 +88,31 @@ sudo apt-get -o DPkg::Lock::Timeout=300 clean
 echo "== Versions"
 # ~/.local/bin is first, so the Rust links above resolve to rustup's proxies and print its default.
 export PATH="$HOME/.local/bin:$PATH"
-printf 'Node    %s\n' "$(node --version)"
-printf 'Claude  %s\n' "$(claude --version)"
-printf 'Codex   %s\n' "$(codex --version)"
-printf 'uv      %s\n' "$(uv --version)"
-printf 'gh      %s\n' "$(gh --version | head -1)"
-printf 'gcc     %s\n' "$(gcc --version | head -1)"
-printf 'rustc   %s\n' "$(rustc --version)"
-printf 'cargo   %s\n' "$(cargo --version)"
-printf 'rustfmt %s\n' "$(rustfmt --version)"
-printf 'clippy  %s\n' "$(cargo clippy --version)"
+# Each tool MUST run, or the bootstrap fails here, before the marker (D191 B2). A failure inside
+# printf's argument would not end the script, so the version is read into a variable first. It is
+# read whole and then cut to its first line, since a pipe to head under pipefail can fail a sound
+# tool with SIGPIPE.
+show_version() {   # <label> <command...>
+  local label=$1 version rc
+  shift
+  version="$("$@")" || {
+    rc=$?
+    printf 'bootstrap.sh: %s did not run: "%s" exited %d. The bootstrap stops here, and writes no marker.\n' "$label" "$*" "$rc" >&2
+    exit 1
+  }
+  printf '%-7s %s\n' "$label" "${version%%$'\n'*}"
+}
+show_version Node node --version
+show_version Claude claude --version
+show_version Codex codex --version
+show_version uv uv --version
+# The real gh, never the wrapper, which answers to the name on PATH.
+show_version gh "$real_gh" --version
+show_version gcc gcc --version
+show_version rustc rustc --version
+show_version cargo cargo --version
+show_version rustfmt rustfmt --version
+show_version clippy cargo clippy --version
 echo "== Disk"
 df -h /
 # The bootstrap's last act (D132): the marker that it finished, which install.sh's swap step MUST
