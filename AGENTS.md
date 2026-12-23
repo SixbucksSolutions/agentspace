@@ -798,6 +798,11 @@ D127's per-agent figure; Terry left the choice of option (a) to the architect.
   remember my time literally is money."). Between two sizes that both fit, the one that keeps
   agents fast SHOULD be taken over a saving of a few cents an hour, such as `c9g.large` (2 vCPUs,
   4 GiB) over `m9g.medium` (1 vCPU, 4 GiB) for the resident architect.
+  - **Room for bursts counts as speed** (Terry, 2026-12-23, 8:42am Eastern, during v1.13-T01, asked by
+    the architect about `l` against `xl`: "an extra $0.25 an hour for burst capacity > 8 is totes worth
+    it"). Its six dev leads averaged 6.6 of 16 cores busy from 8:30am to 8:40am, with bursts of 8 to 10.
+    So the architect SHOULD recommend `xl` for a turn whose bursts pass 8 cores, and MUST NOT argue for
+    `l` from the average alone.
 - **A turn's lease MUST ask with `agentspace lease create --plan <file>`**, a plan document holding
   the turn (D74): its stories, each story's subagents with their model, effort and `after`. The CLI
   counts each turn's agents at once as D27 does, the sum of its stories' peaks plus 1 for its dev
