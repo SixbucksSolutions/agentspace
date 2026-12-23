@@ -10122,6 +10122,28 @@ trusted."
   sleeps.
 - **It replaces part P8 of Codex support's layout** (`agentspace project <name> init`), which is not designed again.
 
+**Rulings during T01** (the architect, 2026-12-23, each on its dev lead's check of the premise at d091bcf)
+- **F4 as changed (S02's A1):** a session MUST NOT be ended unless the program's own first probe of that same connection
+  is at least 15 seconds old and nothing has been received since. As first written, F4 would have ended a live session
+  that had only streamed output for 90 seconds when the program started, before F3's probe was ever made.
+- **F2 as changed (S02's A2):** once the silence is 70 seconds or more, the next look comes at the earlier of 5 seconds
+  and the moment the end is due, so a dead session's ports are free within 95 seconds. A socket whose line holds no
+  `bytes_received` was not read, and F5 leaves it.
+- **I2's one exception (S03):** a host whose instance is missing from the region's answer reads `agentspace: Instance
+  <id> was not found.` A call that names one instance fails with AWS's own text instead, which a filter never gives.
+- **I1, when a region is read (S03):** once, when the report reaches its first host that needs AWS, after that host's
+  `Host` and `Platform` lines. Each later call names only the hosts whose part has not already failed.
+- **I4 and I5 (S04):** an exit 1 that names no host keeps today's one line. A host with no state gets I4's line at exit 0
+  too. An expired sign-in is known by the operator's own whole message, at exit 1, and writes its one line alone.
+- **F7 (S04):** it is for a holder this keeper started and then found gone. A start that fails at once adds nothing, since
+  ssh has not connected by then.
+- **P2 to P6 (S06):** the entry's date is in UTC. A repeat MAY give the platforms in any order. A difference is
+  `invalid_value`, and a needed `--repository` is `usage`, both exit 2. A token already stored is left alone. A console
+  means that stdin and stderr are both one.
+- **U1 and U2 (S07):** `unknown_project` comes before the platform's support and the plan's size, too, since any later
+  answer would leave a dead lease behind for a mistyped name. Place answers the same, for a list that changes between.
+- **D192 L3, applied:** the whole lease-cli lane runs once, at S07's head on top of S06.
+
 ### D192. v1.13's layout: seven stories in one turn
 
 **Terry, 7:00am Eastern, 2026-12-23: "This is my word to lay out v1.13 (#0508), Fixes from real use"**, with D191's
