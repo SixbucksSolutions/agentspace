@@ -431,6 +431,9 @@ lease API: projects ask for compute and get a way to SSH in, without knowing wha
   (#0499), Codex support, is next in order. Its layout was begun on Terry's word and stopped with no part's design
   approved; it picks up when he says so, from [docs/handoff-v1.13.md](docs/handoff-v1.13.md), "Where the layout got
   to". Four loose cards wait in Backlog for his word on their release: #0500, #0505, #0506 and #0507.
+- **xpired is a new project on agentspace** (Terry, typed to the keeper, 2026-12-22): `SixbucksSolutions/xpired`, on
+  `linux/arm64`, its GitHub token stored by Terry and its first lease an `l`. Its new host came with no real `gh`, as
+  CitiesSpire's did (#0500). The keeper installed gh 2.108.0 by hand, and both of its repository checks passed.
 - **Where v1.0 got to before its layout:** D105 to D121 in [docs/decisions.md](docs/decisions.md), from
   2026-11-28. The real project is ItineraryWatch, on `linux/arm64` (D105, D106, D109, D110). Every
   host moved to us-east-2, and the four us-west-2 hosts were torn down (D107). v1.0-T00 ran ahead of
@@ -750,6 +753,9 @@ as needed, up to 64 GiB, "so it stays a minimum of 60% used".**
   "Lets kick it up to 40, yeah"): the keeper grew it 20 to 40 GiB (`grow -Host citiesspire -GiB 20`,
   checked against `status -Host` first) with the host running, at 6:14am Eastern: from 19G, 13G used
   (69%), to 38G, 12G used (32%), below the floor on his word.
+- **xpired's new host, on Terry's word** (2026-12-22, typed to the keeper: "Go ahead and grow them out to 40GB
+  EBS"): the keeper grew it 20 to 40 GiB (`grow -Host xpired -GiB 20`, checked against `status -Host` first) at
+  8:14pm Eastern: 38G, 6.0G used (16%), below the floor on his word.
 
 ## Sizing a host before it runs agents
 
