@@ -77,12 +77,14 @@ Invoke-HostFile -FileName 'test-unmet-host-commands-all.ps1' -Body {
     (Get-HostLine 'epsilon' 'ready'), (Get-StatusLines $idC).TrimEnd("`n"),
     (Get-HostLine 'zeta' 'creating'), (Get-StatusLines $idB).TrimEnd("`n"),
     $leasesMissing)
+  # One region: its ready host with no ID is read from its stack first, then one call of each kind (D191 I1).
+  $statusIds = @($idBox, $idA, $idC, $idB)
   $statusCalls = @(
-    (Get-CallDescribe $idBox), (Get-CallVolumes $idBox), (Get-CallSsm $idBox),
-    (Get-CallDescribe $idA), (Get-CallVolumes $idA), (Get-CallSsm $idA),
     (Get-CallStack 'agentspace-host-epsilon'),
-    (Get-CallDescribe $idC), (Get-CallVolumes $idC), (Get-CallSsm $idC),
-    (Get-CallDescribe $idB), (Get-CallVolumes $idB), (Get-CallSsm $idB))
+    (Get-CallDescribeAll $statusIds), (Get-CallVolumesAll $statusIds), (Get-CallSsmAll $statusIds))
+  # The same records with agentspace's host in us-east-1, so that a call for it alone can fail alone. The
+  # report names no region, so its expected text is the same.
+  $recordsTwo = @($records[0], (New-HostRecord -Project 'agentspace' -InstanceId $idA -Region 'us-east-1'), $records[2], $records[3], $records[4], $records[5])
   $nothingSigned = { param($run, $started) foreach ($m in (Get-NothingSignedProblems)) { $m } }
 
   # ============ status -All ============
@@ -117,11 +119,11 @@ Invoke-HostFile -FileName 'test-unmet-host-commands-all.ps1' -Body {
         $leasesMissing,
         'agentspace: 1 of 6 hosts failed.'))
     Calls = @(
-      (Get-CallDescribe $idBox), (Get-CallVolumes $idBox), (Get-CallSsm $idBox),
-      (Get-CallDescribe $idA), (Get-CallVolumes $idA),
-      (Get-CallStack 'agentspace-host-epsilon'), (Get-CallDescribe $idC), (Get-CallVolumes $idC), (Get-CallSsm $idC),
-      (Get-CallDescribe $idB), (Get-CallVolumes $idB), (Get-CallSsm $idB)) } -Setup {
+      (Get-CallStack 'agentspace-host-epsilon'),
+      (Get-CallDescribeAll @($idBox, $idC, $idB)), (Get-CallVolumesAll @($idBox, $idC, $idB)), (Get-CallSsmAll @($idBox, $idC, $idB)),
+      (Get-CallDescribeAll @($idA) 'us-east-1'), (Get-CallVolumesAll @($idA) 'us-east-1')) } -Setup {
     & $setupAll
+    Set-HostsRecords $recordsTwo
     Set-AwsScenario (Merge-Scenario (Get-HealthyAnswers -Id $script:IdBox) (Get-HealthyAnswers -Id $script:IdA) (Get-HealthyAnswers -Id $script:IdB) (Get-HealthyAnswers -Id $script:IdC) @{
         'cloudformation describe-stacks agentspace-host-epsilon' = @(New-Step (New-StackDoc -StackName 'agentspace-host-epsilon' -Id $script:IdC))
         "ec2 describe-volumes $(Get-VolumeOf $script:IdA)" = @(New-Step '' $denied 254)
@@ -142,7 +144,9 @@ Invoke-HostFile -FileName 'test-unmet-host-commands-all.ps1' -Body {
   # codes"), so it is the last line of stderr, with no closing count after it.
   Test-HostCase "${e}: #0034's sign-in message ends status -All at once: it is the last line of stderr, with no closing count, no later host is reported, and its calls are not made" @('status', '-All') @{
     Exit = 1
-    Calls = @((Get-CallDescribe $idBox), (Get-CallVolumes $idBox), (Get-CallSsm $idBox), (Get-CallDescribe $idA))
+    Calls = @((Get-CallStack 'agentspace-host-epsilon'),
+      (Get-CallDescribeAll @($idBox, $idC, $idB)), (Get-CallVolumesAll @($idBox, $idC, $idB)), (Get-CallSsmAll @($idBox, $idC, $idB)),
+      (Get-CallDescribeAll @($idA) 'us-east-1'))
     Check = { param($run, $started)
       $lines = @($run.Stderr -split "`n" | Where-Object { $_ -ne '' })
       if ($lines[-1] -cne $signIn) { 'The sign-in message is not the last line of stderr' }
@@ -151,7 +155,9 @@ Invoke-HostFile -FileName 'test-unmet-host-commands-all.ps1' -Body {
       if (-not ($lines -contains (Get-HostLine 'agentspace' 'ready'))) { 'The host whose call failed has no Host line' }
     } } -Setup {
     & $setupAll
-    Set-AwsScenario (Merge-Scenario (Get-HealthyAnswers -Id $script:IdBox) (Get-HealthyAnswers -Id $script:IdA) @{
+    Set-HostsRecords $recordsTwo
+    Set-AwsScenario (Merge-Scenario (Get-HealthyAnswers -Id $script:IdBox) (Get-HealthyAnswers -Id $script:IdA) (Get-HealthyAnswers -Id $script:IdB) (Get-HealthyAnswers -Id $script:IdC) @{
+        'cloudformation describe-stacks agentspace-host-epsilon' = @(New-Step (New-StackDoc -StackName 'agentspace-host-epsilon' -Id $script:IdC))
         "ec2 describe-instances $script:IdA" = @(New-Step '' 'Unable to locate credentials. You can configure credentials by running "aws login".' 255)
       })
   }

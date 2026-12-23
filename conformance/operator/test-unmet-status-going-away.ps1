@@ -68,9 +68,9 @@ $script:LeaseSeq = 0
 
 # An `ec2 describe-instances` answer, as the AWS CLI prints it, whose BlockDeviceMappings are given.
 function New-DescribeDoc {
-  param([Parameter(Mandatory)][string]$State, [AllowEmptyCollection()][object[]]$Mappings = @(), [string]$Type = 'm9g.xlarge', [string]$Root = '/dev/sda1')
+  param([Parameter(Mandatory)][string]$Id, [Parameter(Mandatory)][string]$State, [AllowEmptyCollection()][object[]]$Mappings = @(), [string]$Type = 'm9g.xlarge', [string]$Root = '/dev/sda1')
   ConvertTo-Json -Compress -Depth 10 -InputObject ([ordered]@{ Reservations = @([ordered]@{ Instances = @([ordered]@{
-          State = [ordered]@{ Name = $State }; LaunchTime = '2020-01-01T00:00:00+00:00'; InstanceType = $Type; RootDeviceName = $Root
+          InstanceId = $Id; State = [ordered]@{ Name = $State }; LaunchTime = '2020-01-01T00:00:00+00:00'; InstanceType = $Type; RootDeviceName = $Root
           BlockDeviceMappings = @($Mappings)
         }) }) })
 }
@@ -133,11 +133,12 @@ Invoke-HostFile -FileName 'test-unmet-status-going-away.ps1' -Body {
   $setHosts = {
     param([string]$GoneState, $GoneMappings)
     Set-HostsRecords @((New-BoxRecord), (New-HostRecord -Project 'agentspace' -State 'ready' -InstanceId $iGone), (New-HostRecord -Project 'zeta' -State 'ready' -InstanceId $iNext))
-    Set-AwsScenario (Merge-Scenario (Get-HealthyAnswers -Id $idBox) @{ "ec2 describe-instances $iGone" = @(New-Step (New-DescribeDoc -State $GoneState -Mappings $GoneMappings)) } (Get-HealthyAnswers -Id $iNext))
+    Set-AwsScenario (Merge-Scenario (Get-HealthyAnswers -Id $idBox) @{ "ec2 describe-instances $iGone" = @(New-Step (New-DescribeDoc -Id $iGone -State $GoneState -Mappings $GoneMappings)) } (Get-HealthyAnswers -Id $iNext))
     Set-PendingLeases @('swimcoach', 'agentspace', 'zeta')
   }
-  # The calls of a run over those three hosts: the going-away host is read by one describe-instances alone.
-  $callsAll = @((Get-CallDescribe $idBox), (Get-CallVolumes $idBox), (Get-CallSsm $idBox), (Get-CallDescribe $iGone), (Get-CallDescribe $iNext), (Get-CallVolumes $iNext), (Get-CallSsm $iNext))
+  # The calls of a run over those three hosts, one region: the going-away host is named by the one
+  # describe-instances alone.
+  $callsAll = @((Get-CallDescribeAll @($idBox, $iGone, $iNext)), (Get-CallVolumesAll @($idBox, $iNext)), (Get-CallSsmAll @($idBox, $iNext)))
 
   # ============ status -All: the host whose instance is going away is reported, and no host fails ============
   $goingAway = @(
@@ -170,24 +171,24 @@ Invoke-HostFile -FileName 'test-unmet-status-going-away.ps1' -Body {
     Exit = 0; Calls = @((Get-CallDescribe $iGone))
     Stderr = (Join-Lines (Get-GoingAwayFive $iGone 'terminated')) } -Setup {
     Set-HostsRecords @((New-BoxRecord), (New-HostRecord -Project 'agentspace' -State 'ready' -InstanceId $iGone))
-    Set-AwsScenario @{ "ec2 describe-instances $iGone" = @(New-Step (New-DescribeDoc -State 'terminated' -Mappings @())) }
+    Set-AwsScenario @{ "ec2 describe-instances $iGone" = @(New-Step (New-DescribeDoc -Id $iGone -State 'terminated' -Mappings @())) }
   }
   Test-HostCase "${secP}: status prints the five lines of a shutting-down host whose mapping at the root device has no VolumeId, with Disk - and SSM -, and exit 0, after one ec2 describe-instances and no other AWS call" @('status', '-Host', 'swimcoach') @{
     Exit = 0; Calls = @((Get-CallDescribe $idBox))
     Stderr = (Join-Lines (Get-GoingAwayFive $idBox 'shutting-down')) } -Setup {
     Set-HostsRecords @((New-BoxRecord))
-    Set-AwsScenario @{ "ec2 describe-instances $idBox" = @(New-Step (New-DescribeDoc -State 'shutting-down' -Mappings @((New-NoVolumeMapping '/dev/sda1')))) }
+    Set-AwsScenario @{ "ec2 describe-instances $idBox" = @(New-Step (New-DescribeDoc -Id $idBox -State 'shutting-down' -Mappings @((New-NoVolumeMapping '/dev/sda1')))) }
   }
 
   # ============ The calls made for a host whose instance is going away ============
-  Test-HostCase "${secC}: for a host whose instance is terminated with no root volume, status -All makes one ec2 describe-instances and no other call that names its instance or its volume, no describe-volumes and no Session Manager call for it, and the whole list of calls is exactly the seven the spec gives, exit 0" @('status', '-All') @{
+  Test-HostCase "${secC}: for a host whose instance is terminated with no root volume, status -All names it in one ec2 describe-instances and in no other call, neither its instance nor its volume, no describe-volumes and no Session Manager call for it, and the whole list of calls is exactly the three the spec gives, exit 0" @('status', '-All') @{
     Exit = 0; Calls = $callsAll
     Check = { param($run, $started)
       $digits = $iGone.Substring(2)
       $mine = @(Get-AwsCalls | Where-Object { $_.Text -match [regex]::Escape($digits) })
       if ($mine.Count -ne 1) { "$($mine.Count) AWS calls name the going-away host's instance or volume, not 1" }
-      elseif ($mine[0].Text -cne (Get-CallDescribe $iGone)) { 'The one call that names the going-away host is not its ec2 describe-instances' }
-      if (@(Get-AwsCalls | Where-Object { $_.Text -cmatch '^ec2 describe-volumes .*--volume-ids ' + [regex]::Escape((Get-VolumeOf $iGone)) }).Count -gt 0) { 'A volume was read for the going-away host' }
+      elseif ($mine[0].Text -cne (Get-CallDescribeAll @($idBox, $iGone, $iNext))) { 'The one call that names the going-away host is not the ec2 describe-instances of the three hosts' }
+      if (@(Get-AwsCalls | Where-Object { $_.Text -cmatch '^ec2 describe-volumes .*' + [regex]::Escape((Get-VolumeOf $iGone)) }).Count -gt 0) { 'A volume was read for the going-away host' }
       if (@(Get-AwsCalls | Where-Object { $_.Text -cmatch '^ssm ' -and $_.Text -match [regex]::Escape($digits) }).Count -gt 0) { 'A Session Manager call was made for the going-away host' }
     } } -Setup { & $setHosts 'terminated' @() }
 
@@ -206,14 +207,14 @@ Invoke-HostFile -FileName 'test-unmet-status-going-away.ps1' -Body {
     $cState = $c.State; $cMappings = $c.Mappings
     Test-HostCase "${secS}: [control] a $cState instance with $($c.What) still fails its part alone with the message about BlockDeviceMappings[].Ebs.VolumeId, no five lines for it, the other hosts are reported, and 1 of 3 hosts failed ends the report, exit 1" @('status', '-All') @{
       Exit = 1
-      Calls = @((Get-CallDescribe $idBox), (Get-CallVolumes $idBox), (Get-CallSsm $idBox), (Get-CallDescribe $iGone), (Get-CallDescribe $iNext), (Get-CallVolumes $iNext), (Get-CallSsm $iNext))
+      Calls = $callsAll
       Stderr = $failedAll } -Setup { & $controlSetup $cState $cMappings }
   }
   Test-HostCase "${secP}: [control] status -Host <project> for a running instance with an empty BlockDeviceMappings still fails with the message about BlockDeviceMappings[].Ebs.VolumeId, exit 1" @('status', '-Host', 'agentspace') @{
     Exit = 1; Calls = @((Get-CallDescribe $iGone))
     Stderr = ($script:Unexpected + "`n") } -Setup {
     Set-HostsRecords @((New-BoxRecord), (New-HostRecord -Project 'agentspace' -State 'ready' -InstanceId $iGone))
-    Set-AwsScenario @{ "ec2 describe-instances $iGone" = @(New-Step (New-DescribeDoc -State 'running' -Mappings @())) }
+    Set-AwsScenario @{ "ec2 describe-instances $iGone" = @(New-Step (New-DescribeDoc -Id $iGone -State 'running' -Mappings @())) }
   }
 }
 Exit-ConformanceRun
