@@ -725,10 +725,17 @@ fn a_failed_call_costs_the_hosts_of_its_region_that_needed_it_and_the_next_regio
 
 #[test]
 fn an_answer_with_no_list_costs_the_hosts_that_needed_it() {
+    for list in [json!({}), json!({"Reservations": null})] {
+        assert_costs(
+            vec![ok(list)],
+            &[1, 2, 3].map(|n| (n, unexpected_instance("State.Name"))),
+            "no Reservations",
+        );
+    }
     assert_costs(
-        vec![ok(json!({}))],
+        vec![ok(json!({"Reservations": []}))],
         &[1, 2, 3].map(|n| (n, not_found(n))),
-        "no Reservations",
+        "no reservation",
     );
     assert_costs(
         vec![mixed_instances(), ok(json!({}))],

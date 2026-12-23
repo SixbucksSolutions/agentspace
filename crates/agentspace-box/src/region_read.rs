@@ -18,15 +18,17 @@ use std::collections::BTreeMap;
 use agentspace_operator_api::{Aws, Call, Failure, Output};
 use serde_json::Value;
 
-use crate::answer::{INSTANCE_INFORMATION_LIST, PING_STATUS, unexpected};
+use crate::answer::{INSTANCE_INFORMATION_LIST, PING_STATUS, STATE_NAME, unexpected};
 
 /// An answer's elements, each under its own ID.
 pub type ById = BTreeMap<String, Value>;
 
 /// One `ec2 describe-instances --filters Name=instance-id,Values=<id>,<id>,...` (JSON): every
 /// element of `Reservations[].Instances[]`, by its `InstanceId`. A filter leaves out an instance EC2
-/// does not know, where `--instance-ids` fails the whole call for it. An answer with no
-/// `Reservations` holds no element.
+/// does not know, where `--instance-ids` fails the whole call for it. **An answer with no
+/// `Reservations` array MUST NOT read as an empty one**, which would say that no instance exists: it
+/// is the failure `agentspace: Unexpected answer from ec2 describe-instances: no
+/// Reservations[0].Instances[0].State.Name.`, as for one instance's answer (FB-08).
 pub fn instances_by_id(aws: &dyn Aws, region: &str, ids: &[&str]) -> Result<ById, Failure> {
     let Some(answer) = ask(
         aws,
@@ -39,7 +41,10 @@ pub fn instances_by_id(aws: &dyn Aws, region: &str, ids: &[&str]) -> Result<ById
     else {
         return Ok(ById::new());
     };
-    let instances = elements(&answer, "/Reservations")
+    let instances = answer
+        .pointer("/Reservations")
+        .and_then(Value::as_array)
+        .ok_or_else(|| unexpected("ec2 describe-instances", STATE_NAME))?
         .iter()
         .flat_map(|reservation| elements(reservation, "/Instances"));
     Ok(by_id(instances, "InstanceId"))
@@ -264,23 +269,35 @@ mod tests {
     }
 
     #[test]
-    fn an_answer_with_no_list_holds_no_element_but_fails_for_session_manager() {
+    fn an_answer_with_no_list_fails_but_for_volumes_where_it_holds_no_element() {
         for answer in [
             json!({}),
             json!(null),
             json!({"Reservations": 1, "Volumes": 1, "InstanceInformationList": 1}),
         ] {
             let aws = Recorder::new(Ok(answer));
-            for read in [instances_by_id as Read, volumes_by_id] {
-                assert_eq!(read(&aws, DEFAULT_REGION, &[A]).unwrap(), ById::new());
-            }
             assert_eq!(
-                instance_information_by_id(&aws, DEFAULT_REGION, &[A]).unwrap_err(),
-                Failure {
-                    message: "agentspace: Unexpected answer from ssm describe-instance-information: no InstanceInformationList[0].PingStatus.".to_string(),
-                    caller: CallerFailure::CouldNotReach,
-                }
+                volumes_by_id(&aws, DEFAULT_REGION, &[A]).unwrap(),
+                ById::new()
             );
+            for (read, message) in [
+                (
+                    instances_by_id as Read,
+                    "agentspace: Unexpected answer from ec2 describe-instances: no Reservations[0].Instances[0].State.Name.",
+                ),
+                (
+                    instance_information_by_id,
+                    "agentspace: Unexpected answer from ssm describe-instance-information: no InstanceInformationList[0].PingStatus.",
+                ),
+            ] {
+                assert_eq!(
+                    read(&aws, DEFAULT_REGION, &[A]).unwrap_err(),
+                    Failure {
+                        message: message.to_string(),
+                        caller: CallerFailure::CouldNotReach,
+                    }
+                );
+            }
         }
     }
 
