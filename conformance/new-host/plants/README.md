@@ -101,7 +101,7 @@ Linux alone, so they have no Windows verdict and `tag-results.ps1` does not read
 ## The plants of E1.13-T01-S01 (#0511)
 
 These are the plants of #0511 (E1.13-T01-S01; D191 B1, B2: a new Linux host gets the real gh, and a tool
-that does not run fails the bootstrap): `bs04` to `bs18`, each one fault in `box/bootstrap.sh`. Their
+that does not run fails the bootstrap): `bs04` to `bs20`, each one fault in `box/bootstrap.sh`. Their
 cases are in `box/tests/test_agentspace_bootstrap.py`, each tagged in a comment of its body as above.
 They run on Linux alone, so they have no Windows verdict and `tag-results.ps1` does not read them.
 
@@ -130,3 +130,5 @@ They run on Linux alone, so they have no Windows verdict and `tag-results.ps1` d
 | bs16-version-uncut | `box/bootstrap.sh` | A version is printed whole |
 | bs17-wrong-real-path | `box/bootstrap.sh` | The real gh is looked for in `/usr/local/bin`, where the wrapper is |
 | bs18-stdin-read | `box/bootstrap.sh` | Each version line reads a line of stdin, on which the script itself arrives |
+| bs19-stderr-in-version | `box/bootstrap.sh` | A version is read with the tool's stderr, so a warning reads as the version |
+| bs20-stderr-hidden | `box/bootstrap.sh` | A tool's stderr is thrown away, so its own reason for failing is lost |

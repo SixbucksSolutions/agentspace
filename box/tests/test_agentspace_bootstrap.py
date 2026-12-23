@@ -49,8 +49,8 @@ none.
 A case that a plant MUST fail names it in a comment of its body, as `(plant <id>-<name>)`:
 bs01-install-no-wait removes the option from the second `install`; bs02-timeout-wrap runs the
 first `update` as `sudo timeout 300 apt-get -o DPkg::Lock::Timeout=300 update -qq`; and
-bs03-wait-30 puts `DPkg::Lock::Timeout=30` on every call. bs04 to bs18 are
-conformance/new-host/plants/patches/bs04.patch to bs18.patch, whose table is in that folder's
+bs03-wait-30 puts `DPkg::Lock::Timeout=30` on every call. bs04 to bs20 are
+conformance/new-host/plants/patches/bs04.patch to bs20.patch, whose table is in that folder's
 README.md.
 """
 
@@ -479,6 +479,7 @@ class BootstrapVersions(BootstrapBase):
         self.check_the_lines()
 
     def test_what_a_tool_writes_to_stderr_passes_through_and_stays_off_its_version_line(self):
+        # (plants bs19-stderr-in-version, bs20-stderr-hidden)
         warning = "a warning ahead of the version"
         warns = "printf '%%s\\n' %s >&2\n" % sh_quote(warning)
         self.stand_in("node", warns + version_program(NODE))

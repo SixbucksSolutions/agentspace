@@ -1,0 +1,13 @@
+diff --git a/box/bootstrap.sh b/box/bootstrap.sh
+index 6bbe4a6..d8d6ad1 100644
+--- a/box/bootstrap.sh
++++ b/box/bootstrap.sh
+@@ -95,7 +95,7 @@ export PATH="$HOME/.local/bin:$PATH"
+ show_version() {   # <label> <command...>
+   local label=$1 version rc
+   shift
+-  version="$("$@")" || {
++  version="$("$@" 2>&1)" || {
+     rc=$?
+     printf 'bootstrap.sh: %s did not run: "%s" exited %d. The bootstrap stops here, and writes no marker.\n' "$label" "$*" "$rc" >&2
+     exit 1
