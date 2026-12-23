@@ -600,6 +600,9 @@ deliberately red tests green.** A dev lead's brief carries these.
     target folder its own branch had just built in, passed 2,054 tests that were the branch's. A
     stacked head MUST get an empty target folder, and its output MUST show a new test of each
     branch it holds.
+    **The other direction is the same trap** (v1.13-T01, 2026-12-23): #0514's sound head, built in a folder a
+    plant had built in last, failed two tests, since cargo kept the plant's library. A build of the head MUST NOT
+    use a folder a plant has used, unless every file's time is set to now first.
 - **`Copy-Item -Recurse -Exclude` copies whole build trees**; copy a tree with `robocopy /E /XD
   target debug release`. `cargo fmt --all --check` fails with os error 206 in a deep folder, and a
   check that reads only the exit code cannot tell that from a formatting difference (#0288): a runner
@@ -699,6 +702,10 @@ deliberately red tests green.** A dev lead's brief carries these.
   printing only to stdout hid the ctl's stderr.
 - **A failure under load needs a reason before it is waved through.** Shown on `main`'s archive,
   or 5/5 alone with no file of the diff in its crate, then carded (#0288, #0289).
+- **A lower limit of time is judged by the clock of the program that keeps it** (v1.13-T01, 2026-12-23). A test
+  that took a probe's time when its own thread accepted the connection measured 54.973 seconds against a limit of
+  55 the program had kept, after 14 loaded runs with no failure. The test MUST take the last time the program itself
+  read before the first event, and the time as it does the second. The limit is then exact, and MUST NOT be widened.
 - **A test MUST NOT reach the laptop's real services.** A function that calls `Get-Service` by name
   is run with stand-ins and a service name no machine has, so a missing stand-in fails loudly.
 - **A tool's location is never printed**, and `command -v` is the same as `where` (AGENTS.md):
