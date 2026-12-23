@@ -1,0 +1,12 @@
+diff --git a/crates/agentspace-operator/src/commands/region_status.rs b/crates/agentspace-operator/src/commands/region_status.rs
+--- a/crates/agentspace-operator/src/commands/region_status.rs
++++ b/crates/agentspace-operator/src/commands/region_status.rs
+@@ -69,7 +69,7 @@ fn read(parts: &Parts, hosts: &[HostRef], region: &str) -> Result<Vec<HostResult
+             let reading = id.and_then(|id| {
+                 let element = answered(&instances)?
+                     .get(&id)
+-                    .ok_or_else(|| not_found(&id))?;
++                    .ok_or_else(|| super::unexpected(super::DESCRIBE_INSTANCES, super::STATE_NAME))?;
+                 Ok(Reading {
+                     instance: Described::of(element, true)?,
+                     id,

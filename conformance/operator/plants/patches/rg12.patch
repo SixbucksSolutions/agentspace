@@ -1,0 +1,12 @@
+diff --git a/crates/agentspace-operator/src/commands/region_status.rs b/crates/agentspace-operator/src/commands/region_status.rs
+--- a/crates/agentspace-operator/src/commands/region_status.rs
++++ b/crates/agentspace-operator/src/commands/region_status.rs
+@@ -99,7 +99,7 @@ fn read(parts: &Parts, hosts: &[HostRef], region: &str) -> Result<Vec<HostResult
+             // An instance in no element is one Session Manager does not know yet, not a failure.
+             host.online = Some(match answered(&agents)?.get(&host.id) {
+                 Some(element) => is_online(element)?,
+-                None => false,
++                None => return Err(super::unexpected(super::DESCRIBE_INSTANCE_INFORMATION, super::PING_STATUS)),
+             });
+         }
+         Ok(())

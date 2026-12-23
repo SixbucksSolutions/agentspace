@@ -1,0 +1,12 @@
+diff --git a/crates/agentspace-operator/src/commands/region_status.rs b/crates/agentspace-operator/src/commands/region_status.rs
+--- a/crates/agentspace-operator/src/commands/region_status.rs
++++ b/crates/agentspace-operator/src/commands/region_status.rs
+@@ -93,7 +93,7 @@ fn read(parts: &Parts, hosts: &[HostRef], region: &str) -> Result<Vec<HostResult
+     let asked = asked_about(&readings, |host| {
+         host.instance.is_running().then_some(host.id.as_str())
+     });
+-    let agents = unless_signed_out(instance_information_by_id(parts.aws, region, &asked))?;
++    let agents = instance_information_by_id(parts.aws, region, &asked);
+     go_on(&mut readings, |host| {
+         if host.instance.is_running() {
+             // An instance in no element is one Session Manager does not know yet, not a failure.

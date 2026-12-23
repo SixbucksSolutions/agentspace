@@ -71,6 +71,9 @@ fn host_line(project: &str, state: &str) -> String {
 const BOX: &str = "swimcoach";
 const HOST: &str = "agentspace";
 const MAKING: &str = "example";
+/// A region beside the default one: a call that MUST fail for one host alone is that of a region
+/// of its own (D191 I3).
+const OTHER_REGION: &str = "eu-west-3";
 
 fn leases_path(rig: &Rig) -> PathBuf {
     rig.state_dir().join("leases.json")
@@ -86,11 +89,11 @@ fn write_leases_bytes(rig: &Rig, bytes: &[u8]) {
     fs::write(leases_path(rig), bytes).expect("the lease state file");
 }
 
-/// What `describe-instances` answers for the `n`th host of the run: an instance in `state`,
+/// What `describe-instances` answers for the host whose instance is `id`: an instance in `state`,
 /// launched at the Unix instant `launch` (long ago when `None`).
-fn instance_of(rig: &Rig, n: u32, state: &str, launch: Option<i64>) {
+fn instance_of(rig: &Rig, id: &str, state: &str, launch: Option<i64>) {
     let launch = launch.map_or_else(old_launch, iso_at);
-    rig.ok_nth("ec2-describe-instances", n, &full_instance(state, &launch));
+    rig.host_is(id, &full_instance(state, &launch));
 }
 
 /// swimcoach's host and `agentspace`'s, both with an instance, and a third host being made.
@@ -109,8 +112,8 @@ fn three_hosts() -> Rig {
 fn box_and_a_running_host(launch: i64) -> Rig {
     let rig = Rig::standard();
     rig.write_hosts(&[box_rec(Some(ID)), host_rec(HOST, "ready", Some(OTHER_ID))]);
-    instance_of(&rig, 1, "stopped", None);
-    instance_of(&rig, 2, "running", Some(launch));
+    instance_of(&rig, ID, "stopped", None);
+    instance_of(&rig, OTHER_ID, "running", Some(launch));
     rig
 }
 
@@ -138,8 +141,8 @@ fn the_report_of_a_host_under_a_lease_a_host_with_none_and_a_host_being_made() {
     // with none, and a host still being made under a pending lease.
     let now = now_unix();
     let rig = three_hosts();
-    instance_of(&rig, 1, "running", None);
-    instance_of(&rig, 2, "running", Some(now - 300));
+    instance_of(&rig, ID, "running", None);
+    instance_of(&rig, OTHER_ID, "running", Some(now - 300));
     write_leases(
         &rig,
         &[
@@ -203,8 +206,8 @@ fn the_labels_are_padded_to_ten_characters() {
 fn counts_for(records: &[String]) -> (usize, usize) {
     let rig = Rig::standard();
     rig.write_hosts(&[box_rec(Some(ID)), host_rec(HOST, "ready", Some(OTHER_ID))]);
-    instance_of(&rig, 1, "stopped", None);
-    instance_of(&rig, 2, "stopped", None);
+    instance_of(&rig, ID, "stopped", None);
+    instance_of(&rig, OTHER_ID, "stopped", None);
     write_leases(&rig, records);
     let out = rig.run(&["status", "-All"]);
     assert_eq!(out.code, Some(0), "{:?}", out.err());
@@ -335,8 +338,8 @@ fn swimcoachs_host_counts_its_projects_leases_and_no_lease_of_its_stacks_name() 
 #[test]
 fn a_host_being_made_shows_its_count_after_instance_none_recorded() {
     let rig = three_hosts();
-    instance_of(&rig, 1, "stopped", None);
-    instance_of(&rig, 2, "stopped", None);
+    instance_of(&rig, ID, "stopped", None);
+    instance_of(&rig, OTHER_ID, "stopped", None);
     write_leases(&rig, &[pending_lease(1, MAKING), pending_lease(2, MAKING)]);
     let out = rig.run(&["status", "-All"]);
     assert_eq!(out.code, Some(0), "{:?}", out.err());
@@ -357,8 +360,8 @@ fn a_host_being_made_shows_its_count_after_instance_none_recorded() {
     );
     // The same host with no lease: a count of 0, still after the instance line, and no Guard.
     let rig = three_hosts();
-    instance_of(&rig, 1, "stopped", None);
-    instance_of(&rig, 2, "stopped", None);
+    instance_of(&rig, ID, "stopped", None);
+    instance_of(&rig, OTHER_ID, "stopped", None);
     write_leases(&rig, &[]);
     let out = rig.run(&["status", "-All"]);
     assert!(
@@ -375,6 +378,11 @@ fn a_failed_host_prints_no_leases_line() {
     // Leases or Guard line; the report goes on.
     let now = now_unix();
     let rig = box_and_a_running_host(now - 300);
+    // swimcoach's host is in a region of its own, which is read first and whose call fails.
+    rig.write_hosts(&[
+        region_rec(BOX, "linux/arm64", Some(OTHER_REGION), "ready", Some(ID)),
+        host_rec(HOST, "ready", Some(OTHER_ID)),
+    ]);
     rig.fail_nth(
         "ec2-describe-instances",
         1,
@@ -443,8 +451,8 @@ fn a_host_that_is_not_running_gets_no_guard_line_whatever_its_leases() {
             host_rec(HOST, "ready", Some(OTHER_ID)),
             host_rec(MAKING, "creating", None),
         ]);
-        instance_of(&rig, 1, state, Some(now - 300));
-        instance_of(&rig, 2, state, Some(now - 300));
+        instance_of(&rig, ID, state, Some(now - 300));
+        instance_of(&rig, OTHER_ID, state, Some(now - 300));
         write_leases(&rig, &[]);
         let out = rig.run(&["status", "-All"]);
         assert_eq!(out.code, Some(0), "{state}: {:?}", out.err());
@@ -475,12 +483,12 @@ fn only_a_running_host_with_no_live_lease_gets_the_guard_line_and_each_gets_its_
         box_rec(Some(ID)),
         host_rec("alpha", "ready", Some(OTHER_ID)),
         host_rec("beta", "ready", Some(THIRD_ID)),
-        host_rec("gamma", "ready", Some("i-0123456789abcdef0")),
+        host_rec("gamma", "ready", Some(FOURTH_ID)),
     ]);
-    instance_of(&rig, 1, "running", Some(now - 400)); // swimcoach, explained
-    instance_of(&rig, 2, "running", Some(now - 300)); // alpha, unexplained
-    instance_of(&rig, 3, "stopped", Some(now - 300)); // beta
-    instance_of(&rig, 4, "running", Some(now - 200)); // gamma, unexplained, a later launch
+    instance_of(&rig, ID, "running", Some(now - 400)); // swimcoach, explained
+    instance_of(&rig, OTHER_ID, "running", Some(now - 300)); // alpha, unexplained
+    instance_of(&rig, THIRD_ID, "stopped", Some(now - 300)); // beta
+    instance_of(&rig, FOURTH_ID, "running", Some(now - 200)); // gamma, unexplained, a later launch
     write_leases(&rig, &[ready_lease(1, BOX), pending_lease(2, "beta")]);
     let out = rig.run(&["status", "-All"]);
     assert_eq!(out.code, Some(0), "{:?}", out.err());
@@ -499,7 +507,7 @@ fn only_a_running_host_with_no_live_lease_gets_the_guard_line_and_each_gets_its_
             five(THIRD_ID, "stopped"),
             leases_line(1),
             host_line("gamma", "ready"),
-            five("i-0123456789abcdef0", "running"),
+            five(FOURTH_ID, "running"),
             leases_line(0),
             guard_line(&shown(now - 200 + 900)),
         )
@@ -815,8 +823,8 @@ fn the_guard_line_is_in_the_form_h_mm_with_am_or_pm() {
 fn no_lease_id_or_alias_is_ever_printed() {
     let now = now_unix();
     let rig = three_hosts();
-    instance_of(&rig, 1, "running", None);
-    instance_of(&rig, 2, "running", Some(now - 300));
+    instance_of(&rig, ID, "running", None);
+    instance_of(&rig, OTHER_ID, "running", Some(now - 300));
     write_leases(
         &rig,
         &[
@@ -911,10 +919,26 @@ fn assert_unreadable(what: &str, out: &Out, rig: &Rig, quiet_exit: i32) -> Strin
     reason.to_string()
 }
 
+/// Puts `agentspace`'s host of [`three_hosts`] in a region of its own, so that the run's second
+/// `describe-instances` is about it alone.
+fn move_the_second_host_to_its_own_region(rig: &Rig) {
+    rig.write_hosts(&[
+        box_rec(Some(ID)),
+        region_rec(
+            HOST,
+            "linux/arm64",
+            Some(OTHER_REGION),
+            "ready",
+            Some(OTHER_ID),
+        ),
+        host_rec(MAKING, "creating", None),
+    ]);
+}
+
 fn three_running_hosts_rig() -> Rig {
     let rig = three_hosts();
-    instance_of(&rig, 1, "running", None);
-    instance_of(&rig, 2, "running", None);
+    instance_of(&rig, ID, "running", None);
+    instance_of(&rig, OTHER_ID, "running", None);
     rig
 }
 
@@ -1013,6 +1037,7 @@ fn the_lease_state_file_never_changes_the_exit_code() {
             1 => write_leases_bytes(&rig, b"not json"),
             _ => fs::create_dir_all(leases_path(&rig)).unwrap(),
         }
+        move_the_second_host_to_its_own_region(&rig);
         rig.fail_nth(
             "ec2-describe-instances",
             2,
@@ -1071,8 +1096,8 @@ fn a_missing_file_still_shows_each_hosts_state() {
     // It never prints a count it could not read, and never guesses one, and it still shows each
     // host's State, which a turn's close reads (D51).
     let rig = three_hosts();
-    instance_of(&rig, 1, "stopped", None);
-    instance_of(&rig, 2, "stopped", None);
+    instance_of(&rig, ID, "stopped", None);
+    instance_of(&rig, OTHER_ID, "stopped", None);
     let out = rig.run(&["status", "-All"]);
     let err = out.err();
     assert_eq!(out.code, Some(0));
@@ -1087,6 +1112,7 @@ fn an_expired_sign_in_ends_the_command_at_once_and_the_file_s_line_is_not_printe
         if !missing {
             write_leases_bytes(&rig, b"not json");
         }
+        move_the_second_host_to_its_own_region(&rig);
         rig.fail_nth(
             "ec2-describe-instances",
             2,
@@ -1245,7 +1271,7 @@ fn a_running_unexplained_host_with_no_launch_time_fails_its_part_alone() {
         ("not a time", running_with_launch_text(Some("yesterday"))),
     ] {
         let rig = box_and_a_running_host(now_unix() - 300);
-        rig.ok_nth("ec2-describe-instances", 2, &answer);
+        rig.host_is(OTHER_ID, &answer);
         write_leases(&rig, &[]);
         let out = rig.run(&["status", "-All"]);
         assert_eq!(out.code, Some(1), "{what}: {:?}", out.err());
@@ -1269,16 +1295,15 @@ fn the_launch_time_is_read_only_for_a_host_that_gets_a_guard_line() {
     let no_launch = running_with_launch_text(None);
     // Explained by a live lease: not read, so no failure.
     let rig = box_and_a_running_host(now - 300);
-    rig.ok_nth("ec2-describe-instances", 2, &no_launch);
+    rig.host_is(OTHER_ID, &no_launch);
     write_leases(&rig, &[pending_lease(1, HOST)]);
     let out = rig.run(&["status", "-All"]);
     assert_eq!(out.code, Some(0), "{:?}", out.err());
     assert_eq!(out.err(), report_of_box_and_host(0, 1, None));
     // Not running: not read.
     let rig = box_and_a_running_host(now - 300);
-    rig.ok_nth(
-        "ec2-describe-instances",
-        2,
+    rig.host_is(
+        OTHER_ID,
         &instance_json(
             "stopped",
             None,
@@ -1293,7 +1318,7 @@ fn the_launch_time_is_read_only_for_a_host_that_gets_a_guard_line() {
     // A file that is missing or not valid: never read either.
     for bytes in [None, Some(b"not json".to_vec())] {
         let rig = box_and_a_running_host(now - 300);
-        rig.ok_nth("ec2-describe-instances", 2, &no_launch);
+        rig.host_is(OTHER_ID, &no_launch);
         if let Some(bytes) = bytes {
             write_leases_bytes(&rig, &bytes);
         }
@@ -1304,13 +1329,10 @@ fn the_launch_time_is_read_only_for_a_host_that_gets_a_guard_line() {
 }
 
 #[test]
-fn status_all_makes_the_same_aws_calls_as_before_v0_08() {
-    // One describe-instances, one describe-volumes and, for a running host, one ssm call per host
-    // that has an instance; nothing else, whatever the lease state file holds.
+fn the_lease_state_file_adds_no_aws_call() {
+    // One describe-instances, one describe-volumes and, for the running hosts, one ssm call for the
+    // region of both hosts (D191 I1); nothing else, whatever the lease state file holds.
     let expected = [
-        "ec2-describe-instances",
-        "ec2-describe-volumes",
-        "ssm-describe-instance-information",
         "ec2-describe-instances",
         "ec2-describe-volumes",
         "ssm-describe-instance-information",
@@ -1318,7 +1340,7 @@ fn status_all_makes_the_same_aws_calls_as_before_v0_08() {
     let now = now_unix();
     for setup in 0..4 {
         let rig = box_and_a_running_host(now - 300);
-        instance_of(&rig, 1, "running", None);
+        instance_of(&rig, ID, "running", None);
         match setup {
             0 => write_leases(&rig, &[ready_lease(1, BOX)]),
             1 => write_leases(&rig, &[]),
@@ -1328,14 +1350,18 @@ fn status_all_makes_the_same_aws_calls_as_before_v0_08() {
         let out = rig.run(&["status", "-All"]);
         assert_eq!(out.code, Some(0), "setup {setup}: {:?}", out.err());
         assert_eq!(rig.keys(), expected, "setup {setup}");
-        let calls = rig.calls();
-        for (index, id) in [(0, ID), (3, OTHER_ID)] {
-            assert_eq!(
-                calls[index].args,
-                aws_args("ec2", "describe-instances", &["--instance-ids", id]),
-                "setup {setup}"
-            );
-        }
+        assert_eq!(
+            rig.calls()[0].args,
+            aws_args(
+                "ec2",
+                "describe-instances",
+                &[
+                    "--filters",
+                    &format!("Name=instance-id,Values={ID},{OTHER_ID}")
+                ]
+            ),
+            "setup {setup}"
+        );
     }
 }
 

@@ -1,0 +1,12 @@
+diff --git a/crates/agentspace-operator/src/commands/region_status.rs b/crates/agentspace-operator/src/commands/region_status.rs
+--- a/crates/agentspace-operator/src/commands/region_status.rs
++++ b/crates/agentspace-operator/src/commands/region_status.rs
+@@ -82,7 +82,7 @@ fn read(parts: &Parts, hosts: &[HostRef], region: &str) -> Result<Vec<HostResult
+         .collect();
+ 
+     let asked = asked_about(&readings, |host| host.instance.volume_id.as_deref());
+-    let volumes = unless_signed_out(volumes_by_id(parts.aws, region, &asked))?;
++    let volumes = volumes_by_id(parts.aws, region, &asked);
+     go_on(&mut readings, |host| {
+         if let Some(volume_id) = &host.instance.volume_id {
+             host.volume_size = Some(size_of(answered(&volumes)?.get(volume_id))?);

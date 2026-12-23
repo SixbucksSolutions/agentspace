@@ -239,7 +239,8 @@ Invoke-HostFile -FileName 'test-unmet-windows-hosts.ps1' -Push -Body {
         'Leases    1 live'))
     Calls = 'any'
     Check = { param($run, $started)
-      if (@(Get-AwsCalls | Where-Object { $_.a.Count -ge 2 -and $_.a[1] -ceq 'describe-instances' }).Count -ne 4) { 'There was not one ec2 describe-instances for each of the four hosts' }
+      $described = @(Get-AwsCalls | Where-Object { $_.a.Count -ge 2 -and $_.a[1] -ceq 'describe-instances' })
+      if ($described.Count -ne 1 -or $described[0].Text -cne (Get-CallDescribeAll @($script:IdBox, $idW, $idA, $idL))) { 'There was not one ec2 describe-instances naming the four hosts in the file''s order' }
       # status -All signs nothing and writes no alias (docs/operator.md, How the operator reaches a host).
       if (Test-Path -LiteralPath $fx.AliasDir) { if (@(Get-ChildItem -LiteralPath $fx.AliasDir -Force -ErrorAction SilentlyContinue).Count -gt 0) { 'An alias file was written' } }
       if (Test-Path -LiteralPath (Join-Path $fx.SshDir 'config')) { 'An ssh config was written' }

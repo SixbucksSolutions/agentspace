@@ -1,0 +1,12 @@
+diff --git a/crates/agentspace-operator/src/commands/region_status.rs b/crates/agentspace-operator/src/commands/region_status.rs
+--- a/crates/agentspace-operator/src/commands/region_status.rs
++++ b/crates/agentspace-operator/src/commands/region_status.rs
+@@ -53,7 +53,7 @@ impl Readings {
+ fn read(parts: &Parts, hosts: &[HostRef], region: &str) -> Result<Vec<HostResult>, Failure> {
+     let mut ids = Vec::new();
+     for (at, host) in hosts.iter().enumerate() {
+-        if host.region == region && needs_aws(host) {
++        if needs_aws(host) {
+             ids.push((at, unless_signed_out(instance_id(parts, host))?));
+         }
+     }

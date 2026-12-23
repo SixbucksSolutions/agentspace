@@ -13,6 +13,10 @@ mod rig;
 
 use rig::*;
 
+/// A region beside the default one: a call that MUST fail for one host alone is that of a region
+/// of its own (D191 I3).
+const OTHER_REGION: &str = "eu-west-3";
+
 /// swimcoach's host, a host being made with no instance yet, a ready host and a failed one that
 /// has one.
 fn four_hosts() -> Rig {
@@ -66,39 +70,27 @@ fn status_all_reports_every_host_in_the_registrys_order_after_its_host_line() {
             no_leases_file(&rig)
         )
     );
-    // Nine calls, three per host that has an instance, in the registry's order, and none for
-    // alpha: no stack call either, since a record that is not ready and has no ID is skipped.
-    let keys = rig.keys();
+    // Three calls for the region's three hosts that have an instance, named in the registry's
+    // order (D191 I1), and none for alpha: no stack call either, since a record that is not ready
+    // and has no ID is skipped.
+    let calls: Vec<Vec<String>> = rig.calls().into_iter().map(|c| c.args).collect();
+    let filters = [
+        format!("Name=instance-id,Values={ID},{OTHER_ID},{THIRD_ID}"),
+        format!("Name=volume-id,Values={VOL},{VOL},{VOL}"),
+        format!("Key=InstanceIds,Values={ID},{OTHER_ID},{THIRD_ID}"),
+    ];
     assert_eq!(
-        keys,
+        calls,
         [
-            "ec2-describe-instances",
-            "ec2-describe-volumes",
-            "ssm-describe-instance-information",
-            "ec2-describe-instances",
-            "ec2-describe-volumes",
-            "ssm-describe-instance-information",
-            "ec2-describe-instances",
-            "ec2-describe-volumes",
-            "ssm-describe-instance-information",
-        ]
-    );
-    let calls = rig.calls();
-    for (index, id) in [(0, ID), (3, OTHER_ID), (6, THIRD_ID)] {
-        assert_eq!(
-            calls[index].args,
-            aws_args("ec2", "describe-instances", &["--instance-ids", id])
-        );
-        assert_eq!(
-            calls[index + 2].args,
+            aws_args("ec2", "describe-instances", &["--filters", &filters[0]]),
+            aws_args("ec2", "describe-volumes", &["--filters", &filters[1]]),
             aws_args(
                 "ssm",
                 "describe-instance-information",
-                &["--filters", &format!("Key=InstanceIds,Values={id}")]
+                &["--filters", &filters[2]]
             ),
-            "one call never names two instances"
-        );
-    }
+        ]
+    );
 }
 
 #[test]
@@ -196,10 +188,16 @@ fn a_failure_on_one_host_ends_that_hosts_part_and_the_command_goes_on() {
     let rig = Rig::standard();
     rig.write_hosts(&[
         box_rec(Some(ID)),
-        host_rec("agentspace", "ready", Some(OTHER_ID)),
+        region_rec(
+            "agentspace",
+            "linux/arm64",
+            Some(OTHER_REGION),
+            "ready",
+            Some(OTHER_ID),
+        ),
         host_rec("zeta", "failed", Some(THIRD_ID)),
     ]);
-    // The second describe-instances of the whole run is the second host's first call.
+    // The second describe-instances of the whole run is the second host's region's, its alone.
     rig.fail_nth(
         "ec2-describe-instances",
         2,
@@ -240,9 +238,16 @@ fn an_expired_sign_in_ends_the_whole_command_at_once() {
     let rig = Rig::standard();
     rig.write_hosts(&[
         box_rec(Some(ID)),
-        host_rec("agentspace", "ready", Some(OTHER_ID)),
+        region_rec(
+            "agentspace",
+            "linux/arm64",
+            Some(OTHER_REGION),
+            "ready",
+            Some(OTHER_ID),
+        ),
         host_rec("zeta", "failed", Some(THIRD_ID)),
     ]);
+    // The second describe-instances of the whole run is the second host's region's.
     rig.fail_nth(
         "ec2-describe-instances",
         2,
@@ -259,7 +264,7 @@ fn an_expired_sign_in_ends_the_whole_command_at_once() {
     );
     assert!(
         !err.contains("zeta"),
-        "no later host is reached: every later AWS call would fail the same way: {err:?}"
+        "no later host is printed, though its region was read: {err:?}"
     );
 }
 

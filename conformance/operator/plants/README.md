@@ -1,15 +1,16 @@
-# The plants of E1.0-T04-S01, E1.08-T01-S01, E1.08-T02-S01, E1.08-T02-S02, E1.08-T02-S04, E1.10-T01-S04 and E1.11-T01-S03
+# The plants of E1.0-T04-S01, E1.08-T01-S01, E1.08-T02-S01, E1.08-T02-S02, E1.08-T02-S04, E1.10-T01-S04, E1.11-T01-S03 and E1.13-T01-S03
 
 RFC 2119 keywords; the capitals are load-bearing.
 
-**Seven stories' plants are here.** E1.08-T01-S01's, `sl1` to `sl11`, have their own section,
+**Eight stories' plants are here.** E1.08-T01-S01's, `sl1` to `sl11`, have their own section,
 [The v1.08 start gate plants](#the-v108-start-gate-plants), and so have E1.08-T02-S01's, `st1` to
 `st16`, [The v1.08 start log plants](#the-v108-start-log-plants), E1.08-T02-S04's, `ul1` to
 `ul13`, [The v1.08 stop line plants](#the-v108-stop-line-plants), E1.08-T02-S02's, `ri1` to
 `ri18`, [The v1.08 ready instance plants](#the-v108-ready-instance-plants), and E1.10-T01-S04's,
 `gt1` to `gt12`, [The v1.10 GitHub token plants](#the-v110-github-token-plants), and E1.11-T01-S03's,
-`zn1` to `zn12`, [The v1.11 zone plants](#the-v111-zone-plants). Everything else on
-this page is E1.0-T04-S01's, and its rules for a tag, a patch and a run bind all seven.
+`zn1` to `zn12`, [The v1.11 zone plants](#the-v111-zone-plants), and E1.13-T01-S03's, `rg1` to `rg16`,
+[The v1.13 region read plants](#the-v113-region-read-plants). Everything else on
+this page is E1.0-T04-S01's, and its rules for a tag, a patch and a run bind all eight.
 
 These are the plants of #0306 (E1.0-T04-S01; D128, "the box ends") that #0308 (E1.0-T05-S01) kept: R1,
 R1b, R3, R6 and R7 for the rules that make swimcoach an ordinary project, and S1 to S9 for
@@ -422,6 +423,36 @@ when no zone offers their type. Their tags, `zn1-fewest-most` to
 | zn10-offerings-empty | `agentspace-sync/src/zone.rs` | `read_offerings` takes an answer with no `InstanceTypeOfferings` list as an empty one |
 | zn11-refuse-none | `agentspace-driver-ec2/src/pending.rs` | `refuse_unoffered` refuses no lease: its filter takes a type only when `false` holds besides |
 | zn12-refuse-all | `agentspace-driver-ec2/src/pending.rs` | `refuse_unoffered` refuses every pending lease of the host's project and platform, whatever the zones offer |
+
+## The v1.13 region read plants
+
+**RFC 2119 keywords again.** E1.13-T01-S03 (#0513; D191 I1 to I3) makes `status -All` read each region's hosts
+in three calls. Its plants are `patches/rg1.patch` to `rg16.patch`, each one fault made by one edit. Their cases
+are `test-status-all-regions.ps1`'s, and [conformance.md](../../../docs/conformance.md#v113-t01-s03s-cases-and-plants)
+has each plant's results and the Rust tests it fails.
+
+- **A case's tag names the plants it MUST fail under.** A planted run of the new file MUST show no untagged `FAIL`.
+- **The changed cases of older files carry no `rg` tag**, and many of them fail under these plants, which is
+  expected.
+
+| Plant | File | The fault |
+|---|---|---|
+| rg1 | `agentspace-operator/src/commands/region_status.rs` | A region is read one host at a time, as the report reaches it |
+| rg2 | `agentspace-box/src/region_read.rs` | Instances are matched with the IDs by position |
+| rg3 | `agentspace-operator/src/commands/region_status.rs` | Every host is treated as one region |
+| rg4 | `agentspace-operator/src/commands.rs` | A region's failed call ends the report |
+| rg5 | `agentspace-operator/src/commands/region_status.rs` | An expired sign-in at `describe-volumes` does not end the command where it is read |
+| rg6 | `agentspace-operator/src/commands/region_status.rs` | An expired sign-in at `ssm describe-instance-information` does not end the command where it is read |
+| rg7 | `agentspace-operator/src/commands/region_status.rs` | A failed call's message reaches only the first host that needed it |
+| rg8 | `agentspace-operator/src/commands/region_status.rs` | One host's bad member fails every host of its region |
+| rg9 | `agentspace-operator/src/commands/region_status.rs` | Session Manager is asked about every sound host, not the running ones alone |
+| rg10 | `agentspace-operator/src/commands/region_status.rs` | An instance in no element is given `State.Name`'s message, not "was not found" |
+| rg11 | `agentspace-operator/src/commands/region_status.rs` | A failed stack read fails the region |
+| rg12 | `agentspace-operator/src/commands/region_status.rs` | A running host in no element of Session Manager's answer fails |
+| rg13 | `agentspace-box/src/region_read.rs` | The last element with an ID wins, not the first |
+| rg14 | `agentspace-box/src/region_read.rs` | Volumes are matched with the IDs by position |
+| rg15 | `agentspace-box/src/region_read.rs` | An instances answer with no `Reservations` array is read as an empty one |
+| rg16 | `agentspace-box/src/region_read.rs` | Session Manager's elements are matched with the IDs by position |
 
 ## Retired by #0308
 

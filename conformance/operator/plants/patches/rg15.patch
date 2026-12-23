@@ -1,0 +1,15 @@
+diff --git a/crates/agentspace-box/src/region_read.rs b/crates/agentspace-box/src/region_read.rs
+--- a/crates/agentspace-box/src/region_read.rs
++++ b/crates/agentspace-box/src/region_read.rs
+@@ -41,10 +41,7 @@ pub fn instances_by_id(aws: &dyn Aws, region: &str, ids: &[&str]) -> Result<ById
+     else {
+         return Ok(ById::new());
+     };
+-    let instances = answer
+-        .pointer("/Reservations")
+-        .and_then(Value::as_array)
+-        .ok_or_else(|| unexpected("ec2 describe-instances", STATE_NAME))?
++    let instances = elements(&answer, "/Reservations")
+         .iter()
+         .flat_map(|reservation| elements(reservation, "/Instances"));
+     Ok(by_id(instances, "InstanceId"))

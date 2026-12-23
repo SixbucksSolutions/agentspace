@@ -16,6 +16,9 @@ use rig::*;
 
 const AMD64: &str = "linux/amd64";
 const WINDOWS: &str = "windows/amd64";
+/// A region beside the default one: a call that MUST fail for one host alone is that of a region
+/// of its own (D191 I3).
+const OTHER_REGION: &str = "eu-west-3";
 
 fn five(id: &str, state: &str) -> String {
     let ssm = if state == "running" { "online" } else { "-" };
@@ -40,9 +43,10 @@ fn leases_line(n: usize) -> String {
     format!("Leases    {n} live\n")
 }
 
-fn instance_of(rig: &Rig, n: u32, state: &str, launch: Option<i64>) {
+/// The host whose instance is `id` is in `state`, launched at `launch` (long ago when `None`).
+fn instance_of(rig: &Rig, id: &str, state: &str, launch: Option<i64>) {
     let launch = launch.map_or_else(old_launch, iso_at);
-    rig.ok_nth("ec2-describe-instances", n, &full_instance(state, &launch));
+    rig.host_is(id, &full_instance(state, &launch));
 }
 
 fn write_leases(rig: &Rig, records: &[String]) {
@@ -74,10 +78,10 @@ fn status_all_prints_each_hosts_name_and_platform_and_counts_its_leases_on_its_p
         host_rec_on("agentspace", WINDOWS, "ready", Some(WINDOWS_ID)),
         host_rec_on("agentspace", AMD64, "ready", Some(THIRD_ID)),
     ]);
-    instance_of(&rig, 1, "stopped", None);
-    instance_of(&rig, 2, "running", Some(now - 300));
-    instance_of(&rig, 3, "stopped", None);
-    instance_of(&rig, 4, "running", Some(now - 300));
+    instance_of(&rig, ID, "stopped", None);
+    instance_of(&rig, OTHER_ID, "running", Some(now - 300));
+    instance_of(&rig, WINDOWS_ID, "stopped", None);
+    instance_of(&rig, THIRD_ID, "running", Some(now - 300));
     write_leases(&rig, &[ready_lease(1, "agentspace")]);
     let out = rig.run(&["status", "-All"]);
     assert_eq!(out.code, Some(0), "{:?}", out.err());
@@ -147,9 +151,9 @@ fn a_lease_on_the_hosts_platform_explains_it_and_one_on_another_platform_does_no
         host_rec_on("agentspace", "linux/arm64", "ready", Some(OTHER_ID)),
         host_rec_on("agentspace", AMD64, "ready", Some(THIRD_ID)),
     ]);
-    instance_of(&rig, 1, "stopped", None);
-    instance_of(&rig, 2, "running", Some(now - 300));
-    instance_of(&rig, 3, "running", Some(now - 300));
+    instance_of(&rig, ID, "stopped", None);
+    instance_of(&rig, OTHER_ID, "running", Some(now - 300));
+    instance_of(&rig, THIRD_ID, "running", Some(now - 300));
     // One live lease of the project, on `linux/amd64`: it explains the amd64 host, and leaves the
     // arm64 host, which is running, unexplained.
     write_leases(&rig, &[ready_lease_on(1, "agentspace", AMD64)]);
@@ -199,9 +203,9 @@ fn status_all_lists_the_hosts_in_the_files_order_whatever_their_platforms() {
         host_rec_on("agentspace", AMD64, "ready", Some(THIRD_ID)),
         host_rec_on("agentspace", "linux/arm64", "ready", Some(OTHER_ID)),
     ]);
-    instance_of(&rig, 1, "stopped", None);
-    instance_of(&rig, 2, "stopped", None);
-    instance_of(&rig, 3, "stopped", None);
+    instance_of(&rig, ID, "stopped", None);
+    instance_of(&rig, THIRD_ID, "stopped", None);
+    instance_of(&rig, OTHER_ID, "stopped", None);
     write_leases(&rig, &[]);
     let out = rig.run(&["status", "-All"]);
     assert_eq!(out.code, Some(0), "{:?}", out.err());
@@ -233,13 +237,18 @@ fn status_all_lists_the_hosts_in_the_files_order_whatever_their_platforms() {
         leases_line(0),
     ];
     assert_eq!(out.err(), expected.concat());
-    // Each describe-instances call names its host's instance, in the file's order.
+    // The region's one describe-instances call names every host's instance, in the file's order.
     let described: Vec<String> = rig
         .calls_of("ec2-describe-instances")
         .iter()
         .map(|c| c.args.last().cloned().unwrap_or_default())
         .collect();
-    assert_eq!(described, [ID, THIRD_ID, OTHER_ID]);
+    assert_eq!(
+        described,
+        [format!(
+            "Name=instance-id,Values={ID},{THIRD_ID},{OTHER_ID}"
+        )]
+    );
 }
 
 #[test]
@@ -255,9 +264,9 @@ fn a_linux_arm64_hosts_part_is_v011s_byte_for_byte_with_no_platform_line() {
         host_rec_on("agentspace", AMD64, "ready", Some(THIRD_ID)),
     ]);
     write_leases(&rig, &[]);
-    instance_of(&rig, 1, "stopped", None);
-    instance_of(&rig, 2, "stopped", None);
-    instance_of(&rig, 3, "stopped", None);
+    instance_of(&rig, ID, "stopped", None);
+    instance_of(&rig, OTHER_ID, "stopped", None);
+    instance_of(&rig, THIRD_ID, "stopped", None);
     let out = rig.run(&["status", "-All"]);
     assert_eq!(out.code, Some(0), "{:?}", out.err());
     let expected: Vec<String> = vec![
@@ -298,8 +307,8 @@ fn the_platform_line_is_part_of_the_report_and_quiet_does_not_hide_it() {
         host_rec_on("agentspace", AMD64, "ready", Some(THIRD_ID)),
     ]);
     write_leases(&rig, &[]);
-    instance_of(&rig, 1, "stopped", None);
-    instance_of(&rig, 2, "stopped", None);
+    instance_of(&rig, ID, "stopped", None);
+    instance_of(&rig, THIRD_ID, "stopped", None);
     let loud = rig.run(&["status", "-All"]);
     let rig_quiet = Rig::standard();
     rig_quiet.write_hosts(&[
@@ -307,8 +316,8 @@ fn the_platform_line_is_part_of_the_report_and_quiet_does_not_hide_it() {
         host_rec_on("agentspace", AMD64, "ready", Some(THIRD_ID)),
     ]);
     write_leases(&rig_quiet, &[]);
-    instance_of(&rig_quiet, 1, "stopped", None);
-    instance_of(&rig_quiet, 2, "stopped", None);
+    instance_of(&rig_quiet, ID, "stopped", None);
+    instance_of(&rig_quiet, THIRD_ID, "stopped", None);
     let quiet = rig_quiet.run(&["status", "-All", "-Quiet"]);
     assert_eq!(quiet.code, Some(0), "{:?}", quiet.err());
     assert!(
@@ -324,11 +333,17 @@ fn the_platform_line_comes_right_after_the_host_line_before_a_failure_or_a_missi
     let rig = Rig::standard();
     rig.write_hosts(&[
         box_rec(Some(ID)),
-        host_rec_on("agentspace", AMD64, "ready", Some(THIRD_ID)),
+        region_rec(
+            "agentspace",
+            AMD64,
+            Some(OTHER_REGION),
+            "ready",
+            Some(THIRD_ID),
+        ),
         host_rec_on("example", WINDOWS, "failed", None),
     ]);
-    instance_of(&rig, 1, "stopped", None);
-    // The amd64 host's call fails; the report goes on with the next host.
+    instance_of(&rig, ID, "stopped", None);
+    // The amd64 host's region's call fails; the report goes on with the next host.
     rig.fail_nth(
         "ec2-describe-instances",
         2,
@@ -369,7 +384,7 @@ fn the_platform_line_comes_right_after_the_host_line_before_a_failure_or_a_missi
         lines.last().map(String::as_str),
         Some("agentspace: 1 of 3 hosts failed.")
     );
-    // The platform line needs no AWS call: the host with no instance made none.
+    // One call for each region. The platform line needs none: the host with no instance made none.
     assert_eq!(rig.calls_of("ec2-describe-instances").len(), 2);
 }
 
@@ -383,9 +398,9 @@ fn status_all_reports_leases_as_counts_and_never_names_one() {
         host_rec_on("agentspace", "linux/arm64", "ready", Some(OTHER_ID)),
         host_rec_on("agentspace", AMD64, "ready", Some(THIRD_ID)),
     ]);
-    instance_of(&rig, 1, "stopped", None);
-    instance_of(&rig, 2, "stopped", None);
-    instance_of(&rig, 3, "stopped", None);
+    instance_of(&rig, ID, "stopped", None);
+    instance_of(&rig, OTHER_ID, "stopped", None);
+    instance_of(&rig, THIRD_ID, "stopped", None);
     write_leases(
         &rig,
         &[

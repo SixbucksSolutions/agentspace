@@ -49,33 +49,6 @@ impl Case {
     }
 }
 
-/// A record as state.md writes it: compact, `platform` after `project` when it is not
-/// `linux/arm64`, then `region` when given, then the stack, state and instance.
-fn region_rec(
-    project: &str,
-    platform: &str,
-    region: Option<&str>,
-    state: &str,
-    id: Option<&str>,
-) -> String {
-    let mut r = format!("{{\"project\":\"{project}\"");
-    if platform != "linux/arm64" {
-        r.push_str(&format!(",\"platform\":\"{platform}\""));
-    }
-    if let Some(region) = region {
-        r.push_str(&format!(",\"region\":\"{region}\""));
-    }
-    r.push_str(&format!(
-        ",\"stack\":\"{}\",\"state\":\"{state}\"",
-        stack_of(project, platform)
-    ));
-    if let Some(id) = id {
-        r.push_str(&format!(",\"instance_id\":\"{id}\""));
-    }
-    r.push('}');
-    r
-}
-
 /// A rig whose registry holds swimcoach's record alone, with no instance ID, so that the command
 /// reads the stack first, and `case`'s region.
 fn rig_for(case: Case) -> Rig {
@@ -488,7 +461,7 @@ fn status_all_names_each_hosts_own_region_on_each_of_its_calls() {
     assert_eq!(
         calls.len(),
         9,
-        "Three calls a host; the run said {:?}",
+        "Three calls a region, each of one host; the run said {:?}",
         out.err()
     );
     for (host, region) in [OTHER, DEFAULT, THIRD].into_iter().enumerate() {

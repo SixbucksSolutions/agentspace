@@ -47,6 +47,8 @@ pub const ID: &str = "i-1234567890abcdef0";
 pub const OTHER_ID: &str = "i-fedcba9876543210f";
 /// A third one, for a test with swimcoach's host and two more hosts.
 pub const THIRD_ID: &str = "i-abcdef1234567890a";
+/// A fourth one, for a test with four hosts that have an instance.
+pub const FOURTH_ID: &str = "i-0123456789abcdef0";
 /// A made-up volume ID.
 pub const VOL: &str = "vol-1234567890abcdef0";
 /// The written text of #0034's message (operator.md, AWS failures).
@@ -284,6 +286,9 @@ pub fn host_rec(project: &str, state: &str, id: Option<&str>) -> String {
 /// A made-up instance ID for a project's `windows/amd64` host, in the form the registry accepts.
 pub const WINDOWS_ID: &str = "i-0abcdef1234567890";
 
+/// Every instance ID a rig's hosts have, swimcoach's first.
+const HOST_IDS: [&str; 5] = [ID, OTHER_ID, THIRD_ID, FOURTH_ID, WINDOWS_ID];
+
 /// A host's name (docs/operator.md, A host's platform and its names): `<project>` on
 /// `linux/arm64`, `<project>.<os>-<arch>` on every other platform.
 pub fn host_name(project: &str, platform: &str) -> String {
@@ -319,6 +324,26 @@ pub fn host_rec_on(project: &str, platform: &str, state: &str, id: Option<&str>)
     }
     r.push('}');
     r
+}
+
+/// A record of a host in `region` (docs/state.md, The host registry; D183 R1): [`host_rec_on`] with
+/// the `region` member before `stack`, when one is given.
+pub fn region_rec(
+    project: &str,
+    platform: &str,
+    region: Option<&str>,
+    state: &str,
+    id: Option<&str>,
+) -> String {
+    let record = host_rec_on(project, platform, state, id);
+    match region {
+        Some(region) => record.replacen(
+            "\"stack\":",
+            &format!("\"region\":\"{region}\",\"stack\":"),
+            1,
+        ),
+        None => record,
+    }
 }
 
 /// A live `ready` lease of `project` on `platform`: [`ready_lease`] with its platform changed, and
@@ -398,6 +423,27 @@ pub fn full_instance(state: &str, launch: &str) -> String {
         Some("/dev/sda1"),
         &[("/dev/sda1", VOL)],
     )
+}
+
+/// One answer about several hosts, as `status -All` reads it: each host's own answer about one
+/// instance ([`instance_json`]'s), its element given the host's instance ID, by which it is matched,
+/// in a reservation of its own. A command given one host reads the first element.
+fn instances_json(hosts: &[(String, String)]) -> String {
+    let reservations: Vec<String> = hosts
+        .iter()
+        .map(|(id, answer)| {
+            answer
+                .strip_prefix("{\"Reservations\":[")
+                .and_then(|rest| rest.strip_suffix("]}"))
+                .expect("an answer that instance_json wrote")
+                .replacen(
+                    "\"Instances\":[{",
+                    &format!("\"Instances\":[{{\"InstanceId\":\"{id}\","),
+                    1,
+                )
+        })
+        .collect();
+    format!("{{\"Reservations\":[{}]}}", reservations.join(","))
 }
 
 pub fn ssm_json(ping: &str) -> String {
@@ -512,6 +558,8 @@ pub struct Rig {
     /// The operator copy with its proxy beside it, once [`Rig::signing`] has made the rig's CA:
     /// every run then starts it, so a host's signing succeeds.
     signer: std::cell::RefCell<Option<PathBuf>>,
+    /// What `ec2 describe-instances` says of each host, by its instance ID ([`Rig::host_is`]).
+    instances: std::cell::RefCell<Vec<(String, String)>>,
 }
 
 impl Rig {
@@ -544,6 +592,7 @@ impl Rig {
             ctl: at("ctl"),
             token: dummy_token(),
             signer: std::cell::RefCell::new(None),
+            instances: std::cell::RefCell::default(),
             root,
         };
         fs::create_dir_all(rig.ctl.join("resp")).expect("the answers' folder");
@@ -687,16 +736,22 @@ impl Rig {
 
     pub fn standard_answers(&self) {
         self.ok("cloudformation-describe-stacks", &stack_json(ID));
+        self.instance("running");
         self.ok(
-            "ec2-describe-instances",
-            &full_instance("running", &old_launch()),
+            "ec2-describe-volumes",
+            &format!("{{\"Volumes\":[{{\"VolumeId\":\"{VOL}\",\"Size\":8}}]}}"),
         );
-        self.ok("ec2-describe-volumes", "{\"Volumes\":[{\"Size\":8}]}");
         self.ok("ec2-start-instances", "{}");
         self.ok("ec2-stop-instances", "{}");
         self.ok("ec2-modify-volume", "{}");
         self.ok("ec2-wait", "");
-        self.ok("ssm-describe-instance-information", &ssm_json("Online"));
+        let agents = HOST_IDS
+            .map(|id| format!("{{\"InstanceId\":\"{id}\",\"PingStatus\":\"Online\"}}"))
+            .join(",");
+        self.ok(
+            "ssm-describe-instance-information",
+            &format!("{{\"InstanceInformationList\":[{agents}]}}"),
+        );
         self.ok(
             "ssm-send-command",
             "{\"Command\":{\"CommandId\":\"cmd-1234\"}}",
@@ -707,11 +762,32 @@ impl Rig {
         );
     }
 
-    /// swimcoach's host is in `state`, launched long ago.
+    /// Every host is in `state`, launched long ago.
     pub fn instance(&self, state: &str) {
+        let answer = full_instance(state, &old_launch());
+        *self.instances.borrow_mut() = HOST_IDS.map(|id| (id.to_string(), answer.clone())).to_vec();
+        self.answer_instances();
+    }
+
+    /// The host whose instance is `id` is as `answer`, an answer about one instance, says
+    /// ([`instance_json`], [`full_instance`]). The others stay as they were.
+    ///
+    /// Every `ec2 describe-instances` call gets every host, whatever hosts it named: `status -All`
+    /// takes each host it asked about by its ID, and ignores the rest.
+    pub fn host_is(&self, id: &str, answer: &str) {
+        self.instances
+            .borrow_mut()
+            .iter_mut()
+            .find(|(known, _)| known == id)
+            .expect("an instance ID of the rig's hosts")
+            .1 = answer.to_string();
+        self.answer_instances();
+    }
+
+    fn answer_instances(&self) {
         self.ok(
             "ec2-describe-instances",
-            &full_instance(state, &old_launch()),
+            &instances_json(&self.instances.borrow()),
         );
     }
 

@@ -77,10 +77,9 @@ Invoke-HostFile -FileName 'test-unmet-platform-all.ps1' -Push -Body {
     ('Guard     unexplained; stops at ' + (Format-PfClock $launchAmd.AddMinutes(15))),
     (Get-AllHostLine 'agentspace' 'linux/arm64' 'ready'), (Get-StatusLines $idA).TrimEnd("`n"), 'Leases    1 live',
     (Get-AllHostLine 'example' 'linux/amd64' 'creating'), 'Platform  linux/amd64', 'Instance  none recorded', 'Leases    1 live')
-  $reportCalls = @(
-    (Get-CallDescribe $idBox), (Get-CallVolumes $idBox), (Get-CallSsm $idBox),
-    (Get-CallDescribe $idB), (Get-CallVolumes $idB), (Get-CallSsm $idB),
-    (Get-CallDescribe $idA), (Get-CallVolumes $idA), (Get-CallSsm $idA))
+  # One region: one call of each kind, naming the three hosts with an ID in the file's order (D191 I1).
+  $reportIds = @($idBox, $idB, $idA)
+  $reportCalls = @((Get-CallDescribeAll $reportIds), (Get-CallVolumesAll $reportIds), (Get-CallSsmAll $reportIds))
   $recordsUnchanged = { param($run, $started) if (-not (Test-SameBytes (Get-FileBytesOrNull $fx.HostsFile) (Get-HostsBytes $records))) { 'hosts.json was changed' } }
 
   # ============ W11: status -All prints each host off linux/arm64 with its platform ============

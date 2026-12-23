@@ -44,6 +44,13 @@ function Get-VolumeOf([string]$InstanceId) { 'vol-' + $InstanceId.Substring(2) }
 # (docs/operator.md, deploy, step 3; dev lead, 2026-11-28, for v1.0-T00, pin L2). A case that gives a key
 # of its own for it keeps its answer, and the name of the parameter is asserted by the case's calls, never
 # by this default.
+#
+# A call by filter (`Name=instance-id,Values=a,b`, `Name=volume-id,Values=a,b`, `Key=InstanceIds,Values=a,b`;
+# E1.13-T01-S03, D191 I1) is answered, when no key for the whole call matches, from the per-ID keys of the IDs
+# it names, as AWS would answer it: the answer holds the elements of those documents, in the order the IDs are
+# named, and an ID with no key of its own is absent. A named ID whose step fails fails the whole call with that
+# step's text, since a call has one result. With no key for any ID named, the call is answered as any other
+# call with no key, and the `ssm` default names each ID asked.
 $script:AwsStandInScript = @'
 $dir = $PSScriptRoot
 $a = @($args | ForEach-Object { [string]$_ })
@@ -93,17 +100,58 @@ $scn = $null
 $f = Join-Path $dir 'aws-scenario.json'
 if (Test-Path -LiteralPath $f) { $scn = ConvertFrom-Json -InputObject ([IO.File]::ReadAllText($f)) }
 $cands = [System.Collections.Generic.List[string]]::new()
+$named = @()
 for ($j = 2; $j -lt $a.Count; $j++) {
+  if ($a[$j] -match '^(Name=instance-id|Name=volume-id|Key=InstanceIds),Values=(.+)$') { $named = @($Matches[2] -split ',') }
   if ($a[$j] -match '^Key=InstanceIds,Values=(.+)$') { $cands.Add($k + ' ' + $Matches[1]) } else { $cands.Add($k + ' ' + $a[$j]) }
 }
 $cands.Add($k)
 $match = $null
 if ($null -ne $scn) { foreach ($c in $cands) { if ($null -ne $scn.PSObject.Properties[$c]) { $match = $c; break } } }
+# Takes the next step of a key, the last one repeating. A step MAY replace a file before it answers
+# (E1.08-T01-S01): moveFrom, when it is there, is renamed over moveTo, done before the call ends, so a program
+# that reads moveTo after the call finds the whole file. A case uses it to change the lease state file during
+# `ec2 wait`.
+function Get-NextStep([string]$Key) {
+  $steps = @($scn.PSObject.Properties[$Key].Value)
+  $countFile = Join-Path $dir ('aws-count-' + ($Key -replace '[^A-Za-z0-9]', '_') + '.txt')
+  $n = 0
+  if (Test-Path -LiteralPath $countFile) { $n = [int]([IO.File]::ReadAllText($countFile).Trim()) }
+  [IO.File]::WriteAllText($countFile, [string]($n + 1))
+  $step = $steps[[Math]::Min($n, $steps.Count - 1)]
+  if ($step.moveFrom -and $step.moveTo -and (Test-Path -LiteralPath $step.moveFrom -PathType Leaf)) { [IO.File]::Move([string]$step.moveFrom, [string]$step.moveTo, $true) }
+  $step
+}
+function Write-Step($Step) {
+  if ($Step.err) { [Console]::Error.Write([string]$Step.err); [Console]::Error.Flush() }
+  if ($Step.out) { [Console]::Out.Write([string]$Step.out); [Console]::Out.Flush() }
+  exit ([int]$Step.code)
+}
+if ($null -eq $match -and $null -ne $scn -and $named.Count -gt 0) {
+  $known = @($named | Where-Object { $null -ne $scn.PSObject.Properties["$k $_"] })
+  if ($known.Count -gt 0) {
+    $member = switch ($k) { 'ec2 describe-instances' { 'Reservations' } 'ec2 describe-volumes' { 'Volumes' } default { 'InstanceInformationList' } }
+    $elements = [System.Collections.Generic.List[string]]::new()
+    foreach ($id in $known) {
+      $step = Get-NextStep "$k $id"
+      if ([int]$step.code -ne 0) { Write-Step $step }
+      try { $doc = [System.Text.Json.JsonDocument]::Parse([string]$step.out) } catch { Write-Step $step }
+      $list = [System.Text.Json.JsonElement]::new()
+      if ($doc.RootElement.TryGetProperty($member, [ref]$list)) { foreach ($e in $list.EnumerateArray()) { $elements.Add($e.GetRawText()) } }
+    }
+    [Console]::Out.Write('{"' + $member + '":[' + ($elements -join ',') + ']}'); [Console]::Out.Flush()
+    exit 0
+  }
+}
 if ($null -eq $match) {
   # The defaults of the three Session Manager calls of a patch check that has finished (docs/operator.md,
   # Calls by command; The patch wait): a case that gives a key of its own for one of them keeps its answer.
+  # A call that names IDs is told that each of them is online.
   $default = switch ($k) {
-    'ssm describe-instance-information' { '{"InstanceInformationList":[{"PingStatus":"Online"}]}' }
+    'ssm describe-instance-information' {
+      if ($named.Count -gt 0) { '{"InstanceInformationList":[' + (($named | ForEach-Object { '{"InstanceId":"' + $_ + '","PingStatus":"Online"}' }) -join ',') + ']}' }
+      else { '{"InstanceInformationList":[{"PingStatus":"Online"}]}' }
+    }
     'ssm send-command' { '{"Command":{"CommandId":"00000000-0000-0000-0000-000000000000"}}' }
     'ssm get-command-invocation' { '{"Status":"Success","StandardOutputContent":"patched\n"}' }
     'ssm get-parameter' { '{"Parameter":{"Value":"ami' + '-' + ('0' * 17) + '"}}' }
@@ -112,18 +160,7 @@ if ($null -eq $match) {
   if ($null -ne $default) { [Console]::Out.Write($default); [Console]::Out.Flush() }
   exit 0
 }
-$steps = @($scn.PSObject.Properties[$match].Value)
-$countFile = Join-Path $dir ('aws-count-' + ($match -replace '[^A-Za-z0-9]', '_') + '.txt')
-$n = 0
-if (Test-Path -LiteralPath $countFile) { $n = [int]([IO.File]::ReadAllText($countFile).Trim()) }
-[IO.File]::WriteAllText($countFile, [string]($n + 1))
-$step = $steps[[Math]::Min($n, $steps.Count - 1)]
-# A step MAY replace a file before it answers (E1.08-T01-S01): moveFrom, when it is there, is renamed over moveTo, done before
-# the call ends, so a program that reads moveTo after the call finds the whole file. A case uses it to change the lease state file during `ec2 wait`.
-if ($step.moveFrom -and $step.moveTo -and (Test-Path -LiteralPath $step.moveFrom -PathType Leaf)) { [IO.File]::Move([string]$step.moveFrom, [string]$step.moveTo, $true) }
-if ($step.err) { [Console]::Error.Write([string]$step.err); [Console]::Error.Flush() }
-if ($step.out) { [Console]::Out.Write([string]$step.out); [Console]::Out.Flush() }
-exit ([int]$step.code)
+Write-Step (Get-NextStep $match)
 '@
 
 # The ssh stand-in. It drains its stdin to ssh-stdin-<n>.bin, logs its arguments and what existed when
@@ -291,9 +328,12 @@ function Get-Sha256Hex([string]$Text) {
 
 # One record as text, its members in the order of the schema's table.
 function New-HostRecord {
-  param([Parameter(Mandatory)][string]$Project, [string]$State = 'ready', [string]$InstanceId = '', [string]$LastAttempt = '', [string]$Stack = '', [string]$InstanceType = 'm9g.xlarge', [switch]$NoInstanceType, [switch]$Typed)
+  param([Parameter(Mandatory)][string]$Project, [string]$State = 'ready', [string]$InstanceId = '', [string]$LastAttempt = '', [string]$Stack = '', [string]$InstanceType = 'm9g.xlarge', [switch]$NoInstanceType, [switch]$Typed, [string]$Region = '')
   if (-not $Stack) { $Stack = "agentspace-host-$Project" }
-  $t = '{"project":"' + $Project + '","stack":"' + $Stack + '","state":"' + $State + '"'
+  $t = '{"project":"' + $Project + '"'
+  # A writer omits us-east-2 (schemas/state/hosts.state.schema.json, region, written after platform).
+  if ($Region -and $Region -cne 'us-east-2') { $t += ',"region":"' + $Region + '"' }
+  $t += ',"stack":"' + $Stack + '","state":"' + $State + '"'
   if ($InstanceId) { $t += ',"instance_id":"' + $InstanceId + '"' }
   if (($State -ceq 'ready' -or $Typed) -and -not $NoInstanceType) { $t += ',"instance_type":"' + $InstanceType + '"' }
   if ($LastAttempt) { $t += ',"last_attempt_at":"' + $LastAttempt + '"' }
@@ -390,7 +430,7 @@ function New-Step([string]$Out = '', [string]$Err = '', [int]$Code = 0) { @{ out
 function New-InstanceDoc {
   param([string]$Id = $script:IdBox, [string]$State = 'running', [string]$Type = 'm9g.xlarge', [string]$Launch = '2020-01-01T00:00:00+00:00')
   ConvertTo-Json -Compress -Depth 10 -InputObject ([ordered]@{ Reservations = @([ordered]@{ Instances = @([ordered]@{
-          State = [ordered]@{ Name = $State }; LaunchTime = $Launch; InstanceType = $Type; RootDeviceName = '/dev/sda1'
+          InstanceId = $Id; State = [ordered]@{ Name = $State }; LaunchTime = $Launch; InstanceType = $Type; RootDeviceName = '/dev/sda1'
           BlockDeviceMappings = @([ordered]@{ DeviceName = '/dev/sda1'; Ebs = [ordered]@{ VolumeId = (Get-VolumeOf $Id) } })
         }) }) })
 }
@@ -752,7 +792,7 @@ function Stop-CaseProcesses {
 }
 
 # The AWS calls of Calls by command, as one string each (their arguments separated by one space).
-function Get-CallStack([string]$Stack) { "cloudformation describe-stacks --region us-east-2 --output json --stack-name $Stack" }
+function Get-CallStack([string]$Stack, [string]$Region = 'us-east-2') { "cloudformation describe-stacks --region $Region --output json --stack-name $Stack" }
 # The public parameter of the linux/arm64 image, which every stack deploy creates on that platform reads once
 # (docs/operator.md, deploy, step 3; dev lead, 2026-11-28, for v1.0-T00, pin L2), and the made-up image the
 # stand-in aws answers it with. The parameter's name is passed from PowerShell, never from Git Bash, which
@@ -763,6 +803,11 @@ function Get-CallGetParameter([string]$Name) { "ssm get-parameter --region us-ea
 function Get-CallDescribe([string]$Id) { "ec2 describe-instances --region us-east-2 --output json --instance-ids $Id" }
 function Get-CallVolumes([string]$Id) { "ec2 describe-volumes --region us-east-2 --output json --volume-ids $(Get-VolumeOf $Id)" }
 function Get-CallSsm([string]$Id) { "ssm describe-instance-information --region us-east-2 --output json --filters Key=InstanceIds,Values=$Id" }
+# `status -All`'s three calls by filter, one a region, over the IDs named in the registry's order
+# (docs/operator.md, Calls by command; D191 I1). The volumes are named for their instances' IDs.
+function Get-CallDescribeAll([string[]]$Id, [string]$Region = 'us-east-2') { "ec2 describe-instances --region $Region --output json --filters Name=instance-id,Values=$($Id -join ',')" }
+function Get-CallVolumesAll([string[]]$Id, [string]$Region = 'us-east-2') { "ec2 describe-volumes --region $Region --output json --filters Name=volume-id,Values=$(@($Id | ForEach-Object { Get-VolumeOf $_ }) -join ',')" }
+function Get-CallSsmAll([string[]]$Id, [string]$Region = 'us-east-2') { "ssm describe-instance-information --region $Region --output json --filters Key=InstanceIds,Values=$($Id -join ',')" }
 # The three calls of `sync`'s patch wait (docs/operator.md, Calls by command and The patch wait), in order, for the
 # host whose instance is $Id: the Session Manager read, the send with the comment `agentspace sync: patch check`
 # (its question is the box's own wording, so its value is `commands=` and then anything), and the poll of the

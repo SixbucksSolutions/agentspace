@@ -1,0 +1,12 @@
+diff --git a/crates/agentspace-box/src/region_read.rs b/crates/agentspace-box/src/region_read.rs
+--- a/crates/agentspace-box/src/region_read.rs
++++ b/crates/agentspace-box/src/region_read.rs
+@@ -47,7 +47,7 @@ pub fn instances_by_id(aws: &dyn Aws, region: &str, ids: &[&str]) -> Result<ById
+         .ok_or_else(|| unexpected("ec2 describe-instances", STATE_NAME))?
+         .iter()
+         .flat_map(|reservation| elements(reservation, "/Instances"));
+-    Ok(by_id(instances, "InstanceId"))
++    Ok(ids.iter().map(|id| id.to_string()).zip(instances.cloned()).collect())
+ }
+ 
+ /// One `ec2 describe-volumes --filters Name=volume-id,Values=<vol>,<vol>,...` (JSON): every element

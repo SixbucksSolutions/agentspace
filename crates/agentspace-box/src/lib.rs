@@ -60,6 +60,14 @@
 //!   the lease horizon to `/run/agentspace/lease-horizon` on the host; [`send_horizon_on`], the
 //!   same to a host of any platform, with the platform's horizon command and document.
 //!
+//! `status -All`'s reads of one region's hosts (operator.md, Every host at once: -All), each one call
+//! about every ID it is given, none for no IDs, returning the answer's elements [`ById`]:
+//! - [`instances_by_id`]: one `ec2 describe-instances` with a filter naming every instance ID.
+//! - [`volumes_by_id`]: one `ec2 describe-volumes` with a filter naming every volume ID.
+//! - [`instance_information_by_id`]: one `ssm describe-instance-information` with a filter naming
+//!   every instance ID. An answer with no list is a failure, since an instance in no element is one
+//!   Session Manager does not know yet.
+//!
 //! The seams and helpers:
 //! - [`Clock`], with [`SystemClock`] the real one.
 //! - [`StartGate`]: whether the step may start the host, asked before its wait for `stopped` and
@@ -78,6 +86,7 @@ mod failure;
 mod gate;
 mod guard;
 mod launch_time;
+mod region_read;
 mod run_command;
 mod wait;
 
@@ -92,6 +101,7 @@ pub use guard::{
     Described, DescribedState, HORIZON_COMMENT, describe_hosts, send_horizon, send_horizon_on,
     stop_host,
 };
+pub use region_read::{ById, instance_information_by_id, instances_by_id, volumes_by_id};
 pub use run_command::parameters as run_command_parameters;
 pub use wait::{PATCH_COMMENT, start_and_wait_for, start_and_wait_for_on, would_start};
 

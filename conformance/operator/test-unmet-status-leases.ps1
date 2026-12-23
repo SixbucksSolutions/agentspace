@@ -103,13 +103,14 @@ function Get-GuardPastDue($Run) {
 
 # ---- The hosts: a spec per host, the registry and the AWS answers it gives ----
 # P project, Id the instance ID or $null, S the instance's state, Reg the record's state, L the launch
-# time as the AWS CLI prints it, NoLaunch to leave LaunchTime out of the answer.
-function New-HostSpec([string]$P, [string]$Id, [string]$S = 'running', [string]$Reg = 'ready', [string]$L = '2020-01-01T00:00:00+00:00', [switch]$NoLaunch) {
-  @{ P = $P; Id = $Id; S = $S; Reg = $Reg; L = $L; NoLaunch = [bool]$NoLaunch }
+# time as the AWS CLI prints it, NoLaunch to leave LaunchTime out of the answer, R the record's region
+# (none is us-east-2), which no line of the report names.
+function New-HostSpec([string]$P, [string]$Id, [string]$S = 'running', [string]$Reg = 'ready', [string]$L = '2020-01-01T00:00:00+00:00', [switch]$NoLaunch, [string]$R = 'us-east-2') {
+  @{ P = $P; Id = $Id; S = $S; Reg = $Reg; L = $L; NoLaunch = [bool]$NoLaunch; R = $R }
 }
 function Set-SpecHosts($Specs) {
   $recs = foreach ($s in $Specs) {
-    if ($s.Id) { New-HostRecord -Project $s.P -State $s.Reg -InstanceId $s.Id } else { New-HostRecord -Project $s.P -State $s.Reg -LastAttempt '2026-01-01T00:00:00Z' }
+    if ($s.Id) { New-HostRecord -Project $s.P -State $s.Reg -InstanceId $s.Id -Region $s.R } else { New-HostRecord -Project $s.P -State $s.Reg -LastAttempt '2026-01-01T00:00:00Z' -Region $s.R }
   }
   Set-HostsRecords @($recs)
   $sc = @{}
@@ -122,14 +123,18 @@ function Set-SpecHosts($Specs) {
   }
   Set-AwsScenario $sc
 }
-# The AWS calls status -All makes: no call for a host with no instance ID, and no Session Manager call
-# for a host that is not running.
+# The AWS calls status -All makes: for each region, in the order of its first host with an instance ID, one
+# call of each kind naming its hosts' IDs; none for a host with no instance ID, and no host that is not
+# running in the Session Manager call (D191 I1).
 function Get-SpecCalls($Specs) {
-  foreach ($s in $Specs) {
-    if (-not $s.Id) { continue }
-    Get-CallDescribe $s.Id
-    Get-CallVolumes $s.Id
-    if ($s.S -eq 'running') { Get-CallSsm $s.Id }
+  $withId = @($Specs | Where-Object { $_.Id })
+  foreach ($region in @($withId | ForEach-Object { $_.R } | Select-Object -Unique)) {
+    $hosts = @($withId | Where-Object { $_.R -ceq $region })
+    $ids = @($hosts | ForEach-Object { $_.Id })
+    Get-CallDescribeAll $ids $region
+    Get-CallVolumesAll $ids $region
+    $running = @($hosts | Where-Object { $_.S -eq 'running' } | ForEach-Object { $_.Id })
+    if ($running.Count -gt 0) { Get-CallSsmAll $running $region }
   }
 }
 # One host's lines: its Host line, its five lines or `Instance  none recorded`, then the Leases line when
@@ -532,13 +537,16 @@ Invoke-HostFile -FileName 'test-unmet-status-leases.ps1' -Body {
     }
 
     # The exit code is the one the host lines alone give, and the message comes before the closing count.
-    $sp = @((New-HostSpec 'swimcoach' $idBox 'running'), (New-HostSpec 'agentspace' $i1 'running'), (New-HostSpec 'gamma' $null 'running' 'creating'))
+    # The failed host is in a region of its own, so that its failed call is its own alone.
+    $sp = @((New-HostSpec 'swimcoach' $idBox 'running'), (New-HostSpec 'agentspace' $i1 'running' -R 'us-east-1'), (New-HostSpec 'gamma' $null 'running' 'creating'))
+    $failedVolumeCalls = @((Get-CallDescribeAll @($idBox)), (Get-CallVolumesAll @($idBox)), (Get-CallSsmAll @($idBox)), (Get-CallDescribeAll @($i1) 'us-east-1'), (Get-CallVolumesAll @($i1) 'us-east-1'))
+    $signInCalls = @((Get-CallDescribeAll @($idBox)), (Get-CallVolumesAll @($idBox)), (Get-CallSsmAll @($idBox)), (Get-CallDescribeAll @($i1) 'us-east-1'))
     foreach ($kind in 'missing', 'invalid') {
       $script:KindSetup = if ($kind -eq 'missing') { { } } else { { Set-LeaseBytes ([Text.Encoding]::UTF8.GetBytes('not json')) } }
       $isMissing = ($kind -eq 'missing')
       Test-StatusCase "${secE}: $(if ($kind -eq 'missing') { 'a missing' } else { 'an invalid' }) lease state file and a host whose call failed: the failed host has its Host line and failure line alone, the lease state file's message comes after the last host and before agentspace: 1 of 3 hosts failed., exit 1, and the message is not counted as a failure" @('status', '-All') @{
         Exit = 1
-        Calls = @((Get-CallDescribe $idBox), (Get-CallVolumes $idBox), (Get-CallSsm $idBox), (Get-CallDescribe $i1), (Get-CallVolumes $i1))
+        Calls = $failedVolumeCalls
         Check = { param($run, $started)
           $msg = if ($isMissing) { Get-LeaseMessage -Missing } else { Get-LeaseMessage }
           $want = Join-Report @((Get-SpecLines $sp[0]), (New-Part 'Host      agentspace (agentspace-host-agentspace), ready' "agentspace: $denied"), (Get-SpecLines $sp[2]), (New-Part $msg 'agentspace: 1 of 3 hosts failed.'))
@@ -551,7 +559,7 @@ Invoke-HostFile -FileName 'test-unmet-status-leases.ps1' -Body {
     }
     Test-StatusCase "${secE}: #0034's sign-in message ends status -All at once with the lease state file's line unprinted: a missing file, and the sign-in failing the second host's first call" @('status', '-All') @{
       Exit = 1
-      Calls = @((Get-CallDescribe $idBox), (Get-CallVolumes $idBox), (Get-CallSsm $idBox), (Get-CallDescribe $i1))
+      Calls = $signInCalls
       Check = { param($run, $started)
         Test-StatusReport $run (Join-Report @((Get-SpecLines $sp[0]), (New-Part 'Host      agentspace (agentspace-host-agentspace), ready' $signIn)))
       } } -Prepare {
@@ -560,7 +568,7 @@ Invoke-HostFile -FileName 'test-unmet-status-leases.ps1' -Body {
     }
     Test-StatusCase "${secE}: #0034's sign-in message ends status -All at once over a valid file too: the first host's lines, Leases line included, are printed, and nothing follows the message" @('status', '-All') @{
       Exit = 1
-      Calls = @((Get-CallDescribe $idBox), (Get-CallVolumes $idBox), (Get-CallSsm $idBox), (Get-CallDescribe $i1))
+      Calls = $signInCalls
       Check = { param($run, $started)
         Test-StatusReport $run (Join-Report @((Get-SpecLines $sp[0] 1), (New-Part 'Host      agentspace (agentspace-host-agentspace), ready' $signIn)))
       } } -Prepare {
@@ -572,7 +580,7 @@ Invoke-HostFile -FileName 'test-unmet-status-leases.ps1' -Body {
     # ============ A failed host with a valid file; LaunchTime ============
     Test-StatusCase "${secE}: with a valid file, a host whose call failed has its Host line and its failure line, no Leases or Guard line, and the report goes on: 1 of 3 hosts failed, exit 1" @('status', '-All') @{
       Exit = 1
-      Calls = @((Get-CallDescribe $idBox), (Get-CallVolumes $idBox), (Get-CallSsm $idBox), (Get-CallDescribe $i1), (Get-CallVolumes $i1))
+      Calls = $failedVolumeCalls
       Check = { param($run, $started)
         $want = Join-Report @((Get-SpecLines $sp[0] 1), (New-Part 'Host      agentspace (agentspace-host-agentspace), ready' "agentspace: $denied"), (Get-SpecLines $sp[2] 0), (New-Part 'agentspace: 1 of 3 hosts failed.'))
         Test-StatusReport $run $want
