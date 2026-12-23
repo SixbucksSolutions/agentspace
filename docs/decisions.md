@@ -10125,8 +10125,8 @@ trusted."
 ### D192. v1.13's layout: seven stories in one turn
 
 **Terry, 7:00am Eastern, 2026-12-23: "This is my word to lay out v1.13 (#0508), Fixes from real use"**, with D191's
-words. RFC 2119 keywords; the capitals are load-bearing. **He reviews this breakdown next, so it MAY change before T01,
-and T01 MUST NOT start until he says so.**
+words. RFC 2119 keywords; the capitals are load-bearing. **He reviewed this breakdown the same day ("Breakdown looks good").
+T01 MUST NOT start until he says so.**
 
 | Story | Card | Rulings | Carries | Estimate | Windows check |
 |---|---|---|---|---|---|
@@ -10140,8 +10140,10 @@ and T01 MUST NOT start until he says so.**
 
 - **L1, one turn, T01, cap 7 hours**, on agentspace's EC2 host, with a dev lead for each story but S05,
   `Agentspace Inception v1.13 T01 dev lead <n> (EC2)`, and one Windows runner on the laptop. Its plan is
-  [docs/plans/v1.13.json](plans/v1.13.json): 12 agents at once, the most an `m` lease takes, so a story added to it
-  makes it `l`, which goes to Terry first.
+  [docs/plans/v1.13.json](plans/v1.13.json): 12 agents at once with one dev lead, and 17 with the six it has, more
+  than an `m` lease takes. **So T01 runs under an `xl` lease** (`m9g.4xlarge`, 16 vCPUs, 64 GiB; Terry, 2026-12-23: "xl is
+  16, would you use them -- it isn't a big deal", then his word to the keeper to make it), asked with `--size xl`,
+  not with the plan, which alone would give `m`. The gate still runs at most three heavy runs at once.
 - **L2, S05 has no dev lead and is not in the plan.** The keeper and Terry do it, and the architect its docs. It MAY be
   done before T01.
 - **L3, what stories share:** S03 and S04 meet only at the report's text and exit codes, which S03 MUST NOT change. S07
@@ -10154,8 +10156,8 @@ and T01 MUST NOT start until he says so.**
 - **L5, after the install**, the keeper program restarted on Terry's typed word: `status -All` timed on a quiet and a busy
   laptop, under 30 seconds with 8 hosts; an idle check with no `failed` line; a made-up project's lease refused; and a
   throwaway project created, created again and taken out of the list. Then agentspace's host is synced.
-- **L6, the host's size:** agentspace's host runs at `xs`. Going to `m` restarts it, which ends the architect's session, so
-  it is settled with Terry and the keeper before T01.
+- **L6, the host's size:** the keeper swaps agentspace's `xs` lease for the `xl` before T01, which restarts the host and
+  ends the architect's session. After T01 the host goes back to its small size.
 - **L7, the `v1.13` milestone** is added when T01 starts: #0508 is In Progress, but its breakdown waits on his review.
 
 ## Keys
