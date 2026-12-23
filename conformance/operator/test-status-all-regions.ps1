@@ -316,13 +316,17 @@ Invoke-HostFile -FileName 'test-status-all-regions.ps1' -Body {
     Exit = 1; Stderr = (Get-SignInReport @() $pair[0]); Calls = @(Get-CallDescribeAll $pairIds) } -Setup {
     Set-RegionHosts $pair @{ "ec2 describe-instances $($i[0])" = $unsigned }
   }
-  Test-HostCase "${a}: 8c: an expired sign-in at describe-volumes ends status -All at once, with no Session Manager call (plants rg1-per-host, rg5-vol-signin)" @('status', '-All') @{
-    Exit = 1; Stderr = (Get-SignInReport @() $pair[0]); Calls = @((Get-CallDescribeAll $pairIds), (Get-CallVolumesAll $pairIds)) } -Setup {
-    Set-RegionHosts $pair @{ "ec2 describe-volumes $(Get-VolumeOf $i[0])" = $unsigned }
+  # At the two later calls the region's first host is one the call does not name, so that a sign-in failure
+  # kept for the hosts it names, instead of ending the command where the report is, shows.
+  $goingFirst = @((New-RegionHost 'swimcoach' $i[0] 'terminated' -NoVolume), (New-RegionHost 'agentspace' $i[1]))
+  Test-HostCase "${a}: 8c: an expired sign-in at describe-volumes ends status -All at once, at the first host, which the call does not name, with no Session Manager call (plants rg1-per-host, rg5-vol-signin)" @('status', '-All') @{
+    Exit = 1; Stderr = (Get-SignInReport @() $goingFirst[0]); Calls = @((Get-CallDescribeAll $pairIds), (Get-CallVolumesAll @($i[1]))) } -Setup {
+    Set-RegionHosts $goingFirst @{ "ec2 describe-volumes $(Get-VolumeOf $i[1])" = $unsigned }
   }
-  Test-HostCase "${a}: 8d: an expired sign-in at describe-instance-information ends status -All at once (plants rg1-per-host, rg6-ssm-signin)" @('status', '-All') @{
-    Exit = 1; Stderr = (Get-SignInReport @() $pair[0]); Calls = @((Get-CallDescribeAll $pairIds), (Get-CallVolumesAll $pairIds), (Get-CallSsmAll $pairIds)) } -Setup {
-    Set-RegionHosts $pair @{ "ssm describe-instance-information $($i[0])" = $unsigned }
+  $stoppedFirst = @((New-RegionHost 'swimcoach' $i[0] 'stopped'), (New-RegionHost 'agentspace' $i[1]))
+  Test-HostCase "${a}: 8d: an expired sign-in at describe-instance-information ends status -All at once, at the first host, which the call does not name (plants rg1-per-host, rg6-ssm-signin)" @('status', '-All') @{
+    Exit = 1; Stderr = (Get-SignInReport @() $stoppedFirst[0]); Calls = @((Get-CallDescribeAll $pairIds), (Get-CallVolumesAll $pairIds), (Get-CallSsmAll @($i[1]))) } -Setup {
+    Set-RegionHosts $stoppedFirst @{ "ssm describe-instance-information $($i[1])" = $unsigned }
   }
   $later = @(
     (New-RegionHost 'swimcoach' $i[0]),

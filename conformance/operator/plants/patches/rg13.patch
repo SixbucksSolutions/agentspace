@@ -1,0 +1,14 @@
+diff --git a/crates/agentspace-box/src/region_read.rs b/crates/agentspace-box/src/region_read.rs
+--- a/crates/agentspace-box/src/region_read.rs
++++ b/crates/agentspace-box/src/region_read.rs
+@@ -130,9 +130,7 @@ fn by_id<'v>(elements: impl IntoIterator<Item = &'v Value>, member: &str) -> ByI
+     let mut found = ById::new();
+     for element in elements {
+         if let Some(id) = element.get(member).and_then(Value::as_str) {
+-            found
+-                .entry(id.to_string())
+-                .or_insert_with(|| element.clone());
++            found.insert(id.to_string(), element.clone());
+         }
+     }
+     found

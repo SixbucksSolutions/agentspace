@@ -1,0 +1,24 @@
+diff --git a/crates/agentspace-operator/src/commands/region_status.rs b/crates/agentspace-operator/src/commands/region_status.rs
+--- a/crates/agentspace-operator/src/commands/region_status.rs
++++ b/crates/agentspace-operator/src/commands/region_status.rs
+@@ -118,7 +118,19 @@ fn unless_signed_out<T>(result: Result<T, Failure>) -> Result<Result<T, Failure>
+ 
+ /// A call's answer, or its failure as one host's own.
+ fn answered<T>(answer: &Result<T, Failure>) -> Result<&T, Failure> {
+-    answer.as_ref().map_err(Failure::clone)
++    static TOLD: std::sync::Mutex<Vec<String>> = std::sync::Mutex::new(Vec::new());
++    answer.as_ref().map_err(|failure| {
++        let mut told = TOLD.lock().expect("Not poisoned");
++        if told.contains(&failure.message) {
++            Failure {
++                message: "agentspace: Not read.".to_string(),
++                caller: CallerFailure::CouldNotReach,
++            }
++        } else {
++            told.push(failure.message.clone());
++            failure.clone()
++        }
++    })
+ }
+ 
+ /// The IDs the next call names: `id` of each host still sound, where it has one.

@@ -1,0 +1,18 @@
+diff --git a/crates/agentspace-operator/src/commands/region_status.rs b/crates/agentspace-operator/src/commands/region_status.rs
+--- a/crates/agentspace-operator/src/commands/region_status.rs
++++ b/crates/agentspace-operator/src/commands/region_status.rs
+@@ -104,6 +104,14 @@ fn read(parts: &Parts, hosts: &[HostRef], region: &str) -> Result<Vec<HostResult
+         }
+         Ok(())
+     });
++    let bad = readings.iter().find_map(|(_, reading)| {
++        reading.as_ref().err().filter(|f| f.message.contains("Unexpected answer")).cloned()
++    });
++    if let Some(bad) = bad {
++        for (_, reading) in &mut readings {
++            *reading = Err(bad.clone());
++        }
++    }
+     Ok(readings)
+ }
+ 

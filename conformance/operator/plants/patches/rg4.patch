@@ -1,0 +1,14 @@
+diff --git a/crates/agentspace-operator/src/commands.rs b/crates/agentspace-operator/src/commands.rs
+--- a/crates/agentspace-operator/src/commands.rs
++++ b/crates/agentspace-operator/src/commands.rs
+@@ -556,7 +556,9 @@ fn all(parts: &Parts, command: Command, hosts: &[HostRef]) -> Result<(), Failure
+             }
+         };
+         if let Err(failure) = part {
+-            if failure.message == SIGN_IN_MESSAGE {
++            if failure.message == SIGN_IN_MESSAGE
++                || (matches!(command, Command::Status) && failure.message.contains("An error occurred"))
++            {
+                 return Err(failure);
+             }
+             // Architect's to confirm: a failed host's own message is printed as its failure line,

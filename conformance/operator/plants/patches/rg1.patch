@@ -1,0 +1,12 @@
+diff --git a/crates/agentspace-operator/src/commands/region_status.rs b/crates/agentspace-operator/src/commands/region_status.rs
+--- a/crates/agentspace-operator/src/commands/region_status.rs
++++ b/crates/agentspace-operator/src/commands/region_status.rs
+@@ -38,7 +38,7 @@ impl Readings {
+         at: usize,
+     ) -> Result<Reading, Failure> {
+         if !self.0.contains_key(&at) {
+-            self.0.extend(read(parts, hosts, &hosts[at].region)?);
++            self.0.extend(read(parts, &hosts[at..=at], &hosts[at].region)?.into_iter().map(|(_, r)| (at, r)));
+         }
+         self.0
+             .remove(&at)
