@@ -293,7 +293,7 @@ function Get-PccSeen {
   $screen = ((ConvertTo-ConformanceMasked (Get-PccRedacted $Found['screen'])) -replace '\s+', ' ').Trim()
   if ($screen.Length -gt 900) { $screen = '...' + $screen.Substring($screen.Length - 900) }
   $why = ConvertTo-ConformanceMasked (Get-PccRedacted $Found['error'])
-  return "The child's stage was '$($Found['stage'])', the exit code '$($Found['exit_code'])', the error '$why', and the screen: '$screen'"
+  return "The child's stage was '$($Found['stage'])', the exit code '$($Found['exit_code'])', prompt seen '$($Found['prompt_seen'])', echo off '$($Found['echo_off'])', the error '$why', and the screen: '$screen'"
 }
 
 # The problems with what every run at a console MUST show: it ended with exit 0, it asked for the token, the link was

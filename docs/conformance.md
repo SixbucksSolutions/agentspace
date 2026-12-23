@@ -5890,8 +5890,12 @@ the story MUST pass every result line.**
 | `pc14-operator-stdout` | What the operator prints goes to stdout, beside the document | PC21 and PC22 |
 
 - **What no case shows:** that the console is the test `project create` makes on both standard input
-  and standard error, since each case has both or neither; and that the lock is let go before the
-  token step.
+  and standard error, since each case has both or neither; that the lock is let go before the
+  token step; that at a console a stored token is left alone, an entry with no repository asks for none,
+  and a token that cannot be used is asked for again; the `internal` errors of no home folder, of a lock
+  that cannot be opened, and of a stdout that cannot be written once the project is added; and the order
+  of an entry's members. **`agentspace-cli`'s own tests hold all of these but the first**, with a
+  stand-in for the console.
 - **PC14, PC21 and PC22 need the operator beside the program under test**, and are SKIPPED without it.
 - **The lane runs only on Windows.** On the EC2 host both files were parsed and alias-checked, and the
   bodies of PC1 to PC20 ran against a Linux build behind a stand-in for the harness, which shows

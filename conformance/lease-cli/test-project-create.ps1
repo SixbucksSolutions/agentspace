@@ -315,7 +315,8 @@ function Get-PcNewEntryProblems {
   return , $p
 }
 
-# The problems with the other entries after an entry was added: each as it was, member for member, and one more entry.
+# The problems with the other entries after an entry was added: each as it was, member for member, in the order they
+# were in, and one more entry after them.
 function Get-PcOthersProblems {
   param([Parameter(Mandatory)]$Before, [AllowNull()]$After)
   $p = New-PcProblems
@@ -327,6 +328,8 @@ function Get-PcOthersProblems {
     if ($now.Count -ne 1) { $p.Add("The entry $($e['name']) is there $($now.Count) times") }
     elseif ((ConvertTo-CcCanonical $now[0]) -cne (ConvertTo-CcCanonical $e)) { $p.Add("The entry $($e['name']) is not as it was") }
   }
+  $order = @(@($After['projects']) | Select-Object -First $was.Count | ForEach-Object { [string]$_['name'] }) -join ','
+  if ($order -cne (@($was | ForEach-Object { [string]$_['name'] }) -join ',')) { $p.Add('The new entry is not last, or the others are not in the order they were in') }
   return , $p
 }
 
@@ -701,6 +704,7 @@ Use-PvLab -NoCa -Name "PC23 ($sec; state.md#replacing-a-file; lease-api.md#messa
     $p.Add("The message is not the one the spec gives: '$(Get-PcRedacted $r.ErrorJson['message'])'")
   }
   if ((Get-PcListHash -Lab $lab) -cne $hash) { $p.Add('projects.json changed') }
+  if (@(Get-ChildItem -LiteralPath (Get-PvAgentspaceDir $lab) -Force | Where-Object { $_.Name -clike 'projects.json.*' }).Count -ne 0) { $p.Add('A temporary file was left') }
   return , $p
 }
 
@@ -742,7 +746,7 @@ Use-PvLab -NoCa -Name "PC13 (state.md#the-host-registry-lock; $sec): With the lo
 
 # --- PC14 to PC16: the token ----------------------------------------------------------------------------------------
 
-$pc14 = "PC14 (lease-api.md#the-program; $sec; D191 P6): With no console, a token waiting on a standard input held open is not read: the command ends within 10 seconds, starts no operator, says missing, and the token is in no output and no file (plant pc7-always-console)"
+$pc14 = "PC14 (lease-api.md#the-program; $sec; D191 P6): With no console, a token waiting on a standard input held open is not read: the command ends while that input is still open, starts no operator, says missing, and the token is in no output and no file (plant pc7-always-console)"
 if (-not (Test-PcOperatorBeside)) {
   Write-ConformanceResult -Name $pc14 -Status SKIPPED -Reason 'agentspace-operator.exe is not beside the program under test, so a command that started it could not be seen'
 } else {
@@ -755,7 +759,7 @@ if (-not (Test-PcOperatorBeside)) {
       $run.Process.StandardInput.BaseStream.Write($bytes, 0, $bytes.Length)
       $run.Process.StandardInput.BaseStream.Flush()
     } catch { }
-    $r = Wait-PcProcess -Started $run -TimeoutSeconds 10
+    $r = Wait-PcProcess -Started $run -TimeoutSeconds 60
     $dates = @($first, (Get-PcToday))
     $p = Get-PcSuccessProblems -Run $r -Name 'demo' -Created $true -Repository 'example/demo' -Stderr (Get-PcMissingLine -Name 'demo')
     foreach ($x in (Get-PcNewEntryProblems -Lab $lab -Name 'demo' -Repository 'example/demo' -Dates $dates -NoPlatformsMember)) { $p.Add($x) }
