@@ -123,7 +123,8 @@ impl Home {
         run_command(cmd)
     }
 
-    /// Every file and folder under the home, with each file's bytes.
+    /// Every file and folder under the home, with each file's bytes. A file that cannot be read has
+    /// words in their place, the same before and after: on Windows a lock that is held is one.
     fn tree(&self) -> BTreeMap<PathBuf, Option<Vec<u8>>> {
         let mut found = BTreeMap::new();
         let mut folders = vec![self.home()];
@@ -134,8 +135,11 @@ impl Home {
                     found.insert(path.clone(), None);
                     folders.push(path);
                 } else {
-                    let bytes = fs::read(&path).expect("A file can be read");
-                    found.insert(path, Some(bytes));
+                    let bytes = fs::read(&path);
+                    found.insert(
+                        path,
+                        Some(bytes.unwrap_or_else(|_| b"(unreadable)".to_vec())),
+                    );
                 }
             }
         }

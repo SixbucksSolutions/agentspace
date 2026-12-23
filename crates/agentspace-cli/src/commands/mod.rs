@@ -11,8 +11,8 @@
 //!   once, under a bound, and whose failure is a warning and fails neither (`reach.rs`).
 //! - **Each command checks its values in its table's order, after the parser's usage errors, and
 //!   reports errors in lease-api.md's order** (Exit codes and errors): the values, then the no-home
-//!   failure of the state folder, then `unknown_project`, then `sign_in_expired`, then the records, then `not_found`, then
-//!   `invalid_state`, then any other `internal`.
+//!   failure of the state folder, then `unknown_project`, then `sign_in_expired`, then the records,
+//!   then `not_found`, then `invalid_state`, then any other `internal`.
 //! - **`create` checks that its project is known before it checks the sign-in**, and no other command
 //!   does (`known_project.rs`; D191 U1).
 //! - **`create`, `renew`, `touch` and a `--wait` check the caller's sign-in before they take the lock

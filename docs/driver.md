@@ -894,7 +894,8 @@ no record of the project on the lease's platform, [the project list](state.md#th
 - **Both files read, and neither naming the project, is `unknown`.** A missing file reads as one that holds
   nothing, as for place.
 - **No home folder, or a file it needs that cannot be read or does not validate, is `unsure`.** Place then
-  fails with `internal`, as below.
+  fails a supported request with `internal`, and answers an unsupported one with its reasons, since it
+  reads neither file for that one ([Where it places a lease](#where-it-places-a-lease)).
 - **It takes no `hosts.lock`**: agentspace replaces each file whole, and place reads both again under its
   lock.
 

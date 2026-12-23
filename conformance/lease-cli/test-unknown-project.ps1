@@ -201,14 +201,16 @@ Use-PvLab -Name "UK9 ($check; before the lease state lock, pin N4): While the ca
   param($lab)
   Set-UkSeededRecord -Lab $lab
   $held = Open-PvLock -Lab $lab -Path (Join-Path $lab.StateDir 'leases.lock')
-  $made = Invoke-UkCommand -Lab $lab -Arguments @('create', '--project', $script:UkProject)
-  $p = Get-ConformanceUnknownProjectProblems -Run $made.Run -Project $script:UkProject
-  if ($made.Run.Seconds -ge 25) { $p.Add("The command took $([int]$made.Run.Seconds) seconds, not under 25, beside a lock that is waited for 30") }
-  foreach ($x in (Get-UkCallProblems -Lab $lab -Count 0)) { $p.Add($x) }
-  foreach ($x in (Get-PvNoStartProblems -StandIn $made.StandIn)) { $p.Add($x) }
-  # The map is taken while the lock is still held, as it was for the one before the command.
-  foreach ($x in (Get-UkMapProblems -Before $made.Before -After (Get-UkMap -Lab $lab))) { $p.Add($x) }
-  $held.Dispose()
+  # The lock is let go whatever happens, since a file held open keeps the home from being removed.
+  try {
+    $made = Invoke-UkCommand -Lab $lab -Arguments @('create', '--project', $script:UkProject)
+    $p = Get-ConformanceUnknownProjectProblems -Run $made.Run -Project $script:UkProject
+    if ($made.Run.Seconds -ge 25) { $p.Add("The command took $([int]$made.Run.Seconds) seconds, not under 25, beside a lock that is waited for 30") }
+    foreach ($x in (Get-UkCallProblems -Lab $lab -Count 0)) { $p.Add($x) }
+    foreach ($x in (Get-PvNoStartProblems -StandIn $made.StandIn)) { $p.Add($x) }
+    # The map is taken while the lock is still held, as it was for the one before the command.
+    foreach ($x in (Get-UkMapProblems -Before $made.Before -After (Get-UkMap -Lab $lab))) { $p.Add($x) }
+  } finally { $held.Dispose() }
   return , $p
 }
 

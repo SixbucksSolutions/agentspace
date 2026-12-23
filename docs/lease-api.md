@@ -780,9 +780,12 @@ exit 3, and leaves nothing** (#0515; D191 U1, U2).
   record or folder, and no work is started. `--wait` changes nothing of it. **The caller SHOULD check the
   name first**, and create the project, with `agentspace project create <project>`, only when the name is
   right.
-- **What cannot be read MUST NOT make a project unknown**: the command goes on as it did before v1.13, and
-  fails with `sign_in_expired`, or with `internal` when the lease is placed. The driver decides again as it
-  places the lease, and a project it finds unknown then is the same error, with nothing recorded (pin N2).
+- **What cannot be read MUST NOT make a project unknown**: the command goes on, and is answered as it was
+  before v1.13. With an expired sign-in that is `sign_in_expired`. A supported request then fails with
+  `internal` when its lease is placed, and one that is answered without those files, for a value agentspace
+  does not support or a plan that no size holds, is an `unsatisfiable` lease with its reasons. The driver
+  decides again as it places the lease, and a project it finds unknown then is the same error, with nothing
+  recorded (pin N2).
 
 ### The sign-in check
 
