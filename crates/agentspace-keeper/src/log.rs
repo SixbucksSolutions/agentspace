@@ -4,7 +4,7 @@ use agentspace_hosts::HostKey;
 use agentspace_keeper_api::Clock;
 use agentspace_keeper_files::{holder_ssh_log_file_keyed, holder_ssh_log_rotated_file_keyed};
 use std::fs::{self, OpenOptions};
-use std::io::{self, Write};
+use std::io::{self, Read, Seek, SeekFrom, Write};
 use std::path::{Path, PathBuf};
 use std::time::Duration;
 
@@ -12,6 +12,16 @@ use std::time::Duration;
 pub(crate) const LOG: &str = "board-holder.log";
 /// A holder's log larger than this is rotated (keeper.md, The holder's log).
 pub(crate) const ROTATE_ABOVE: u64 = 1_048_576;
+/// What OpenSSH's ssh writes when the host does not give it a port it asked for: `Error: remote port
+/// forwarding failed for listen port 8811` under `ExitOnForwardFailure=yes`, and `Warning: ` with the
+/// same words without it (D191 F7).
+const PORT_REFUSED: &[u8] = b"remote port forwarding failed for listen port";
+/// The reason of a `grace` or `backoff` line for a holder whose log holds [`PORT_REFUSED`]
+/// (keeper.md, Reasons).
+pub(crate) const PORTS_REFUSED_REASON: &str = "The host refused the board's ports.";
+/// The most a keeper reads of a holder's log for one holder. A log past it is rotated at the next
+/// pass, and a holder whose log was rotated is not read for.
+const READ_AT_MOST: u64 = ROTATE_ABOVE;
 /// An open of the log that fails is tried up to 5 times, 50 ms apart.
 const OPEN_TRIES: u32 = 5;
 const OPEN_GAP: Duration = Duration::from_millis(50);
@@ -164,6 +174,43 @@ pub(crate) fn rotate_ssh_log(state_dir: &Path, host: &HostKey) -> bool {
     .is_ok()
 }
 
+/// The length of a host's holder log now: 0 when there is none, and `None` when it is no regular file
+/// or cannot be asked.
+pub(crate) fn ssh_log_length(state_dir: &Path, host: &HostKey) -> Option<u64> {
+    match fs::metadata(state_dir.join(holder_ssh_log_file_keyed(host))) {
+        Ok(m) => m.is_file().then_some(m.len()),
+        Err(e) if e.kind() == io::ErrorKind::NotFound => Some(0),
+        Err(_) => None,
+    }
+}
+
+/// Whether a host's holder log says, from byte `from` on, that the host refused a port (keeper.md, The
+/// holder's log; D191 F7). A log that cannot be read, that is no regular file or that is now shorter
+/// than `from` says nothing.
+pub(crate) fn ports_refused_since(state_dir: &Path, host: &HostKey, from: u64) -> bool {
+    read_from(&state_dir.join(holder_ssh_log_file_keyed(host)), from).is_ok_and(|bytes| {
+        bytes
+            .windows(PORT_REFUSED.len())
+            .any(|part| part == PORT_REFUSED)
+    })
+}
+
+/// A regular file's bytes from `from` on, at most [`READ_AT_MOST`] of them. They need not be UTF-8.
+fn read_from(path: &Path, from: u64) -> io::Result<Vec<u8>> {
+    // Asked before the open, since opening a pipe would wait for its other end.
+    if !fs::metadata(path)?.is_file() {
+        return Err(io::ErrorKind::InvalidInput.into());
+    }
+    // The standard library's open shares reading, writing and deleting, so it holds up no holder and
+    // no rotation.
+    let mut file = fs::File::open(path)?;
+    // From past the end of a log that is now shorter, a read gives nothing.
+    file.seek(SeekFrom::Start(from))?;
+    let mut bytes = Vec::new();
+    file.take(READ_AT_MOST).read_to_end(&mut bytes)?;
+    Ok(bytes)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -259,6 +306,95 @@ mod tests {
             .collect();
         want.sort_unstable();
         assert_eq!(seen, want);
+    }
+
+    /// ssh's own line for a refused port, as OpenSSH writes it under `ExitOnForwardFailure=yes`. It is
+    /// written out here, never taken from the constant, so an edit of either is seen (D191 F7).
+    const REFUSED: &str = "Error: remote port forwarding failed for listen port 8811\r\n";
+
+    fn demo() -> HostKey {
+        HostKey::linux_arm64("demo")
+    }
+
+    /// A throwaway state folder whose `demo` holder log holds these bytes.
+    fn logged(bytes: &[u8]) -> tempfile::TempDir {
+        let dir = tempfile::Builder::new()
+            .prefix("agentspace-keeper-unit-refused-")
+            .tempdir()
+            .expect("A throwaway folder can be made");
+        fs::write(dir.path().join("board-holder-ssh.demo.log"), bytes).unwrap();
+        dir
+    }
+
+    #[test]
+    fn sshs_words_for_a_refused_port_are_found_and_no_others() {
+        let said = |text: &str| ports_refused_since(logged(text.as_bytes()).path(), &demo(), 0);
+        assert!(said(REFUSED));
+        assert!(said(
+            "Warning: remote port forwarding failed for listen port 53147\n"
+        ));
+        for other in [
+            "",
+            "Connection reset by 192.0.2.1 port 22\r\n",
+            "Error: remote port forwarding failed for listen path /tmp/x\n",
+            "Error: remote port forwarding failed\n",
+            "channel_setup_fwd_listener_tcpip: cannot listen to port: 8811\n",
+        ] {
+            assert!(!said(other), "{other:?} is not a refused port");
+        }
+    }
+
+    #[test]
+    fn a_refusal_is_read_from_the_byte_given_and_among_any_bytes() {
+        let mut bytes = b"\xff\xfe\x00".to_vec();
+        bytes.extend_from_slice(REFUSED.as_bytes());
+        bytes.extend_from_slice(b"\xc3\x28 later text");
+        let dir = logged(&bytes);
+        let said = |from| ports_refused_since(dir.path(), &demo(), from);
+        // "Error: " is 7 bytes, so the words begin at byte 10.
+        assert_eq!([said(0), said(3), said(10)], [true, true, true]);
+        assert_eq!([said(11), said(bytes.len() as u64)], [false, false]);
+        assert!(!said(bytes.len() as u64 + 1), "Past the end is nothing");
+    }
+
+    #[test]
+    fn a_refusal_past_one_mib_from_the_start_is_not_read() {
+        let words = REFUSED.trim_end().strip_suffix(" 8811").unwrap();
+        let mut bytes = vec![b'x'; 1_048_576 - words.len()];
+        bytes.extend_from_slice(words.as_bytes());
+        assert_eq!(bytes.len(), 1_048_576);
+        assert!(ports_refused_since(logged(&bytes).path(), &demo(), 0));
+        bytes.insert(0, b'x');
+        assert!(!ports_refused_since(logged(&bytes).path(), &demo(), 0));
+        assert!(ports_refused_since(logged(&bytes).path(), &demo(), 1));
+    }
+
+    #[test]
+    fn a_logs_length_is_0_when_missing_and_unknown_when_it_is_no_file() {
+        let dir = logged(b"four");
+        assert_eq!(ssh_log_length(dir.path(), &demo()), Some(4));
+        let log = dir.path().join("board-holder-ssh.demo.log");
+        fs::remove_file(&log).unwrap();
+        assert_eq!(ssh_log_length(dir.path(), &demo()), Some(0));
+        fs::create_dir(&log).unwrap();
+        assert_eq!(ssh_log_length(dir.path(), &demo()), None);
+        assert!(!ports_refused_since(dir.path(), &demo(), 0));
+    }
+
+    /// Opening a pipe waits for its other end, so a log that is one MUST be passed over before the
+    /// open.
+    #[cfg(unix)]
+    #[test]
+    fn a_log_that_is_a_pipe_is_not_opened() {
+        let dir = logged(b"");
+        let log = dir.path().join("board-holder-ssh.demo.log");
+        fs::remove_file(&log).unwrap();
+        let made = std::process::Command::new("mkfifo").arg(&log).status();
+        assert!(made.is_ok_and(|s| s.success()), "The pipe is made");
+        let (tell, told) = std::sync::mpsc::channel();
+        let state = dir.path().to_path_buf();
+        std::thread::spawn(move || tell.send(ports_refused_since(&state, &demo(), 0)));
+        assert_eq!(told.recv_timeout(Duration::from_secs(10)), Ok(false));
     }
 
     #[test]

@@ -26,12 +26,14 @@
 //! 3. The hosts, in the file's order of first appearance, each with its recorded proof: the newest
 //!    `touched_at`, or `created_at` where it is absent, of its live leases (D156 T10). A host whose
 //!    recorded proof is under an hour old is kept, with no program started.
-//! 4. Only when a host is stale by its records: one `status -All`. Failed: one `step=status` line,
-//!    and every stale host is left.
+//! 4. Only when a host is stale by its records: one `status -All`. **One that exits 1 is judged like
+//!    one that exits 0**, since one failed host is enough for it (D191 I4). An expired AWS sign-in,
+//!    an exit 1 that names no host, any other exit, or no exit at all: one `step=status` line, and
+//!    every stale host is left (D191 I5).
 //! 5. Each stale host, in order: reported `stopped`, its proof is its records; reported `running`
 //!    on `linux/arm64`, `status -Host` and one ssh read, which sends `AGENTSPACE_NO_PROOF=1` so that
 //!    it proves no life (D156 T11), give the newest transcript time and the proof file's time; any
-//!    other state, a host not reported, a host off `linux/arm64` or a read that fails: one
+//!    other state, no state, a host not reported, a host off `linux/arm64` or a read that fails: one
 //!    `step=host` line, and the host is left. The other hosts are still checked.
 //! 6. A host whose newest proof is an hour old or more has `leases.json` read again, just before
 //!    its first release, and its live leases and recorded proof worked out again against the
@@ -63,6 +65,7 @@ use crate::args::is_batch;
 use crate::guard::{NO_INTERPRETER, full, non_empty};
 use crate::log::reason_text;
 use agentspace_keeper_api::Clock;
+use agentspace_operator_api::SIGN_IN_MESSAGE;
 use std::any::Any;
 use std::ffi::OsString;
 use std::fs::{self, OpenOptions};
@@ -813,8 +816,11 @@ pub(crate) enum Reported {
     Running,
     /// A line that is exactly `State     stopped`.
     Stopped,
-    /// Any other state line, or none.
+    /// Any other state line.
     Other,
+    /// No state line. The operator prints a host's state only once every call for that host has
+    /// succeeded, so a host whose part failed has none, as one still being created does (D191 I4).
+    Missing,
 }
 
 /// One host of `status -All`'s report.
@@ -828,7 +834,8 @@ pub(crate) struct ReportedHost {
 
 /// `status -All`'s hosts, in its order: a host begins at `^Host {6}(\S+) \(`, its platform is an
 /// optional `^Platform  (\S+)`, and its state is a line that is exactly `State     running` or
-/// `State     stopped`, any other being [`Reported::Other`] (P7.1; D156 T10, S3).
+/// `State     stopped`, any other being [`Reported::Other`] and none [`Reported::Missing`] (P7.1;
+/// D156 T10, S3; D191 I4).
 pub(crate) fn parse_status_all(stderr: &[u8]) -> Vec<ReportedHost> {
     let text = String::from_utf8_lossy(stderr);
     let mut hosts: Vec<ReportedHost> = Vec::new();
@@ -840,7 +847,7 @@ pub(crate) fn parse_status_all(stderr: &[u8]) -> Vec<ReportedHost> {
                 hosts.push(ReportedHost {
                     name,
                     platform: None,
-                    state: Reported::Other,
+                    state: Reported::Missing,
                 });
             }
             continue;
@@ -862,6 +869,32 @@ pub(crate) fn parse_status_all(stderr: &[u8]) -> Vec<ReportedHost> {
         }
     }
     hosts
+}
+
+/// Whether a line of `status -All`'s stderr is the operator's sign-in message, whole: with it the
+/// operator ends at the first call an expired AWS sign-in fails (D191 I5).
+fn sign_in_expired(stderr: &[u8]) -> bool {
+    stderr
+        .split(|b| *b == b'\n')
+        .map(|line| line.strip_suffix(b"\r").unwrap_or(line))
+        .any(|line| line == SIGN_IN_MESSAGE.as_bytes())
+}
+
+/// The hosts a `status -All` that ended lets the check judge, or the reason of the check's one
+/// `step=status` line (D191 I4, I5). **Exit 1 is judged like exit 0**, host by host, since one failed
+/// host makes the whole command exit 1; but not when its AWS sign-in has expired, whatever it
+/// reported before, nor when it names no host. Any other exit code judges none, however good the
+/// report looks.
+fn judged(run: &IdleRun) -> Result<Vec<ReportedHost>, String> {
+    if run.exit == 1 && sign_in_expired(&run.stderr) {
+        return Err(SIGN_IN_EXPIRED.to_string());
+    }
+    let hosts = parse_status_all(&run.stderr);
+    match run.exit {
+        0 => Ok(hosts),
+        1 if !hosts.is_empty() => Ok(hosts),
+        code => Err(format!("status -All exited {code}.")),
+    }
 }
 
 // ---------------------------------------------------------------------------------------------
@@ -961,6 +994,10 @@ fn no_answer(what: &str, bound: Duration, e: &IdleRunError) -> NoAnswer {
 const RECORD_TIME: &str = "A lease record's time could not be read.";
 /// The reason of a host `status -All` did not report.
 const NOT_REPORTED: &str = "The host is not in the status report.";
+/// The reason of a host `status -All` reported with no state (D191 I4).
+const NO_STATE: &str = "The status report gives no state for the host.";
+/// The reason of a `status -All` whose AWS sign-in has expired (D191 I5).
+const SIGN_IN_EXPIRED: &str = "status -All exited 1: the AWS sign-in has expired.";
 /// The reason of a host reported in a state other than running or stopped.
 const NOT_RUNNING_OR_STOPPED: &str = "The host is neither running nor stopped.";
 /// The reason of a host off `linux/arm64` (D130).
@@ -1176,7 +1213,8 @@ impl Check<'_> {
             return;
         }
 
-        // 4. One status -All for every stale host. Failed: every stale host is left.
+        // 4. One status -All for every stale host. One that gives no report to judge: every stale host
+        // is left.
         let operator = match self.setup.program(&self.setup.operator) {
             Ok(p) => p,
             Err(why) => {
@@ -1185,16 +1223,13 @@ impl Check<'_> {
             }
         };
         let reported = match self.read(&operator, &["status", "-All"], &[], STATUS_ALL_BOUND) {
-            Ok(r) if r.exit == 0 => parse_status_all(&r.stderr),
-            // An expired AWS sign-in included.
-            Ok(r) => {
-                self.failed(
-                    Step::Status,
-                    None,
-                    &format!("status -All exited {}.", r.exit),
-                );
-                return;
-            }
+            Ok(r) => match judged(&r) {
+                Ok(hosts) => hosts,
+                Err(why) => {
+                    self.failed(Step::Status, None, &why);
+                    return;
+                }
+            },
             Err(e) => {
                 if let NoAnswer::Failed(why) = no_answer("status -All", STATUS_ALL_BOUND, &e) {
                     self.failed(Step::Status, None, &why);
@@ -1217,6 +1252,10 @@ impl Check<'_> {
             let read = match report.state {
                 // A stopped host has no proof beyond its records (D153 F14's catch-up).
                 Reported::Stopped => HostRead::default(),
+                Reported::Missing => {
+                    self.failed(Step::Host, Some(&host.name), NO_STATE);
+                    continue;
+                }
                 Reported::Other => {
                     self.failed(Step::Host, Some(&host.name), NOT_RUNNING_OR_STOPPED);
                     continue;

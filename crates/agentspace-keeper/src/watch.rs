@@ -40,8 +40,8 @@ use crate::Deps;
 use crate::args::WatchOptions;
 use crate::guard::{self, GuardSetup, Outcome};
 use crate::idle::{self, IdleSetup, IdleState, guarded};
-use crate::log::{Logger, pass_line};
-use crate::pass::{Action, PassContext, Tracking, run_pass_hosts};
+use crate::log::{Logger, PORTS_REFUSED_REASON, pass_line, ports_refused_since};
+use crate::pass::{Action, PassContext, Tracking, Turn, run_pass_hosts};
 use agentspace_hosts::HostKey;
 use agentspace_keeper_api::{HolderRecord, Query, Taken};
 use std::collections::HashMap;
@@ -70,6 +70,20 @@ struct Tracked {
     since: Duration,
     /// Seen alive a look at least `-FastFailureSeconds` after `since`, or adopted.
     proven: bool,
+    /// Where this holder's own text begins in its host's holder log: the log's length just before
+    /// this keeper started it (D191 F7). `None` for an adopted holder, for a log whose length could
+    /// not be read, and once a pass of this keeper has rotated the log: its log is then not read.
+    log_from: Option<u64>,
+}
+
+impl Tracked {
+    /// Why this holder, just found gone, ended, when its own part of its host's log shows it
+    /// (keeper.md, The holder's log; D191 F7).
+    fn end_reason(&self, state_dir: &Path, host: &HostKey) -> Option<&'static str> {
+        self.log_from
+            .is_some_and(|from| ports_refused_since(state_dir, host, from))
+            .then_some(PORTS_REFUSED_REASON)
+    }
 }
 
 /// One host's state, which lives only in the keeper's process (keeper.md, Watching).
@@ -165,6 +179,9 @@ struct Wait {
     seconds: u64,
 }
 
+/// A hold-off a turn calls for: its wait, and the reason its line gives, if any.
+type Hold = (Wait, Option<&'static str>);
+
 /// The keeper's own line, for the current second.
 fn log_own(deps: &Deps, state_dir: &Path, stdout: &mut dyn Write, text: &str) {
     let mut log = Logger::new(state_dir, deps.clock, stdout);
@@ -247,11 +264,11 @@ fn ended_wait(options: &WatchOptions, unproven: bool, failures: u32) -> Wait {
 }
 
 /// Sets a host's hold-off and logs its line: `grace seconds=<n>` or `backoff seconds=<n>`, with
-/// ` host=<host name>` (keeper.md, A keeper's own lines). The hold-off
-/// replaces any running there, and is counted from when its line has been written, so the line's
-/// `<n>` is the whole seconds it has left then. A line that cannot be logged changes nothing; a
-/// panic while it is logged is the wait's error (keeper.md, Reasons), and the hold-off is set all
-/// the same.
+/// ` host=<host name>` and, when `reason` is given, ` reason=<reason>` (keeper.md, A keeper's own
+/// lines). The reason changes nothing but the line. The hold-off replaces any running there, and is
+/// counted from when its line has been written, so the line's `<n>` is the whole seconds it has left
+/// then. A line that cannot be logged changes nothing; a panic while it is logged is the wait's error
+/// (keeper.md, Reasons), and the hold-off is set all the same.
 fn hold_off(
     deps: &Deps,
     state_dir: &Path,
@@ -259,14 +276,19 @@ fn hold_off(
     state: &mut State,
     key: &HostKey,
     w: Wait,
+    reason: Option<&str>,
 ) {
     let word = match w.word {
         Word::Grace => "grace",
         Word::Backoff => "backoff",
     };
-    let host = format!(" host={}", key.host_name());
+    let mut fields = format!(" host={}", key.host_name());
+    if let Some(reason) = reason {
+        fields.push_str(" reason=");
+        fields.push_str(reason);
+    }
     let logged = guarded(|| {
-        let line = own_line(deps, &format!("{word} seconds={}{host}", w.seconds));
+        let line = own_line(deps, &format!("{word} seconds={}{fields}", w.seconds));
         log_own(deps, state_dir, stdout, &line);
     });
     if let Err(message) = logged {
@@ -416,7 +438,7 @@ pub(crate) fn watch(keeping: &Keeping, deps: &Deps, stdout: &mut dyn Write) -> i
         // Architect's to confirm: a panic is caught for the whole pass, as in v0.06, so a panic
         // in one host's turn ends the turns after it in that pass too; the code panics on no
         // input, so only a fake can raise one.
-        let mut holds: Vec<(HostKey, Wait)> = Vec::new();
+        let mut holds: Vec<(HostKey, Hold)> = Vec::new();
         match ran {
             Ok((passed, ended)) => {
                 // Architect's to confirm: a pass that stopped before it had worked out its hosts
@@ -438,15 +460,24 @@ pub(crate) fn watch(keeping: &Keeping, deps: &Deps, stdout: &mut dyn Write) -> i
                         }
                     }
                 }
+                // A log rotated under a holder is no longer the file that holder began in, so its
+                // start there is forgotten before any turn's own result, which may be a new start
+                // (D191 F7).
+                for key in &passed.rotated {
+                    if let Some(t) = state.hosts.get_mut(key).and_then(|h| h.tracked.as_mut()) {
+                        t.log_from = None;
+                    }
+                }
                 for turn in passed.turns {
-                    let host = state.host(&turn.host);
+                    let key = turn.host.clone();
+                    let host = state.host(&key);
                     host.unread = if turn.unread {
                         host.unread.saturating_add(1)
                     } else {
                         0
                     };
-                    if let Some(w) = track(host, turn.action, ended, &options) {
-                        holds.push((turn.host, w));
+                    if let Some(hold) = track(host, turn, ended, &options, state_dir) {
+                        holds.push((key, hold));
                     }
                 }
             }
@@ -468,8 +499,8 @@ pub(crate) fn watch(keeping: &Keeping, deps: &Deps, stdout: &mut dyn Write) -> i
         }
 
         // 6. The hold-offs the pass set, in the order of the turns.
-        for (key, w) in holds {
-            hold_off(deps, state_dir, stdout, &mut state, &key, w);
+        for (key, (w, reason)) in holds {
+            hold_off(deps, state_dir, stdout, &mut state, &key, w, reason);
         }
 
         // 7. The wait. Every iteration waits at least `-IntervalSeconds`, on every path.
@@ -813,12 +844,14 @@ fn look(keeping: &Keeping, deps: &Deps, stdout: &mut dyn Write, state: &mut Stat
             Seen::Ended => {
                 // No longer tracked. Never proven is a fast failure on this host; proven leaves
                 // the count as it is.
-                let proven = host.tracked.take().is_some_and(|t| t.proven);
+                let gone = host.tracked.take();
+                let proven = gone.as_ref().is_some_and(|t| t.proven);
                 if !proven {
                     host.failures = host.failures.saturating_add(1);
                 }
                 let w = ended_wait(options, !proven, host.failures);
-                hold_off(deps, keeping.state_dir, stdout, state, &key, w);
+                let reason = gone.and_then(|t| t.end_reason(keeping.state_dir, &key));
+                hold_off(deps, keeping.state_dir, stdout, state, &key, w, reason);
                 set_any = true;
             }
         }
@@ -831,17 +864,19 @@ fn look(keeping: &Keeping, deps: &Deps, stdout: &mut dyn Write, state: &mut Stat
 /// `None` sets no hold-off; one running there runs on.
 fn track(
     host: &mut HostState,
-    action: Action,
+    turn: Turn,
     ended: Duration,
     options: &WatchOptions,
-) -> Option<Wait> {
-    match action {
+    state_dir: &Path,
+) -> Option<Hold> {
+    match turn.action {
         // Tracked, unproven, from the end of this pass.
         Action::Started(holder) => {
             host.tracked = Some(Tracked {
                 record: holder,
                 since: ended,
                 proven: false,
+                log_from: turn.log_from,
             });
             None
         }
@@ -858,6 +893,7 @@ fn track(
                     record: holder,
                     since: ended,
                     proven: true,
+                    log_from: None,
                 });
             }
             None
@@ -865,24 +901,26 @@ fn track(
         // The pass found no trusted holder there, and started nothing: the grace, or the longer
         // backoff if the holder was never proven (card #0068).
         Action::Lost(_) => {
-            let proven = host.tracked.take().is_some_and(|t| t.proven);
+            let gone = host.tracked.take();
+            let proven = gone.as_ref().is_some_and(|t| t.proven);
             if !proven {
                 host.failures = host.failures.saturating_add(1);
             }
-            Some(ended_wait(options, !proven, host.failures))
+            let reason = gone.and_then(|t| t.end_reason(state_dir, &turn.host));
+            Some((ended_wait(options, !proven, host.failures), reason))
         }
         // A start that did not give a live holder: a fast failure, and the backoff alone. A
         // holder stopped because its record could not be written gets no grace either.
         Action::StartFailed(_) => {
             host.tracked = None;
             host.failures = host.failures.saturating_add(1);
-            Some(backoff_wait(options, host.failures))
+            Some((backoff_wait(options, host.failures), None))
         }
         // A holder stopped, or a stop tried: the count goes to 0, and the release grace follows.
         Action::Stopped(_) | Action::StopFailed(_) => {
             host.tracked = None;
             host.failures = 0;
-            Some(grace_wait(options))
+            Some((grace_wait(options), None))
         }
         // Nothing changes.
         Action::Idle | Action::Skipped | Action::Failed => None,
