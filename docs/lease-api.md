@@ -3369,7 +3369,7 @@ so a person makes it, once per project:
   `missing`. A missing token fails nothing: the exit code is 0, and a lease of the project works. Only
   `gh` and `git` over https on the project's hosts wait for it. One line on stderr then says so and gives
   the one command that stores it:
-  `agentspace project create: The GitHub token of <name> is not stored. A lease works without it; gh and git over https on the project's hosts wait for it. To store it, run this at a console: agentspace-operator github-token -Project <name>`
+  `agentspace project create: The GitHub token of <name> is not stored. A lease works without it; gh and git over https on the project's hosts wait for it. To store it, a person runs this at a console: agentspace-operator github-token -Project <name>`
   A token that is there and cannot be read has `cannot be used` in place of `is not stored`.
 - **An entry with no repository, as one a person wrote MAY have, has no token**: nothing is started, and
   the line is
