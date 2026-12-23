@@ -1,4 +1,4 @@
-//! The eight help texts, byte for byte as docs/lease-api.md prints them, each line ending in LF.
+//! The ten help texts, byte for byte as docs/lease-api.md prints them, each line ending in LF.
 //! A change to either MUST change both; the tests read the doc and compare.
 
 pub const TOP: &str = r##"Usage: agentspace <command> [<subcommand>] [<args>] [--help]
@@ -8,12 +8,14 @@ A lease is compute for one agent for a bounded time, reached over SSH.
 
 Commands:
   lease       Create, show, renew, release and list leases
+  project     Add a project, so that it may lease compute
 
 Options:
   -h, --help  Print this help and exit
 
 Every command prints one JSON document on stdout, or an error document on stderr.
 Run 'agentspace lease --help' for the lease subcommands, states and exit codes.
+Run 'agentspace project --help' for the project subcommands.
 "##;
 
 pub const LEASE: &str = r##"Usage: agentspace lease <subcommand> [<args>] [--help]
@@ -179,4 +181,46 @@ Options:
   --state <state>   Only leases in these states. Repeat it, or separate states with commas.
                     States: pending, ready, expired, released, unsatisfiable.
   -h, --help        Print this help and exit
+"##;
+
+pub const PROJECT: &str = r##"Usage: agentspace project <subcommand> [<args>] [--help]
+
+Manages the projects that may lease compute.
+Adding a project makes no host. Its first lease on a platform does.
+
+Subcommands:
+  create   Add a project, and have its GitHub token stored
+
+Options:
+  -h, --help  Print this help and exit
+
+Exit codes:
+  0  Success; stdout holds one JSON document
+  1  Internal error
+  2  Usage error, or a value that is malformed or refused
+"##;
+
+pub const PROJECT_CREATE: &str = r##"Usage: agentspace project create <name> [--platform <os/arch>]... [--repository <owner>/<name>]
+
+Adds a project to those that may lease compute, and prints it as JSON.
+Makes no host and needs no sign-in. The project's first lease makes its host.
+Run again for a project that is there, it changes nothing in it and exits 0.
+A platform or repository that differs from what is there is refused.
+
+Then it has the project's GitHub token stored, which gh and git use on its hosts.
+Only a person can make one. At a console it prints the link that makes the token, and
+reads the token with the echo off. With no console it reads nothing and never waits:
+the JSON says "missing", and stderr says which command stores it.
+A lease works without the token. The token is never an argument and never printed.
+
+Arguments:
+  <name>                       Letters, digits and '-', up to 32; lowercased.
+
+Options:
+  --platform <os/arch>         Default linux/arm64. One of linux/arm64, linux/amd64
+                               and windows/amd64. Repeat it for more than one.
+  --repository <owner>/<name>  The project's GitHub repository. Default: its name under
+                               the one owner that every listed project's repository has.
+                               Needed when there is no such owner.
+  -h, --help                   Print this help and exit
 "##;

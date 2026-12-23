@@ -44,7 +44,7 @@ mod runlock;
 mod startlog;
 mod sys;
 
-pub use error::{Failure, HostsError, Invalid};
+pub use error::{Failure, HostsError, Invalid, ProjectsError};
 pub use guardlock::{GuardLock, guard_is_running, try_guard_lock};
 pub use key::{HostKey, LINUX_ARM64, is_host_platform, platform_in_name};
 pub use model::{
@@ -58,7 +58,10 @@ pub use paths::{
     host_stamp_path_keyed, hosts_dir, hosts_lock_path, hosts_path, known_hosts_path, projects_path,
     start_log_path,
 };
-pub use projects::{ApprovedPlatform, Project, Projects, is_approved, is_listed, read_projects};
+pub use projects::{
+    ApprovedPlatform, NewProject, Project, Projects, add_project, is_approved, is_listed,
+    read_projects,
+};
 pub use registry::{
     HostsLock, lock, read, remove_full_run_keyed, set_full_run_keyed, set_instance,
     set_instance_keyed, set_instance_type, set_instance_type_keyed, set_last_success_at,

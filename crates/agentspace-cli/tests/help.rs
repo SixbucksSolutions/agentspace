@@ -1,4 +1,4 @@
-//! The eight help blocks, byte for byte, and where help is asked for (lease-api.md, Commands and
+//! The ten help blocks, byte for byte, and where help is asked for (lease-api.md, Commands and
 //! Command lines, "Which error is reported", rule 1).
 //!
 //! RFC 2119 keywords in these comments; the capitals are load-bearing. The blocks are read from
@@ -9,7 +9,7 @@ mod common;
 use common::*;
 
 #[test]
-fn the_doc_holds_eight_help_blocks_and_they_are_read_whole() {
+fn the_doc_holds_ten_help_blocks_and_they_are_read_whole() {
     let blocks = help_blocks();
     let names: Vec<&str> = blocks.keys().map(String::as_str).collect();
     let mut want: Vec<&str> = LEVELS.iter().map(|(name, _)| *name).collect();
@@ -86,6 +86,8 @@ fn help_is_found_whatever_case_the_command_and_subcommand_are_in() {
         check_help(&["lease", "RELEASE", "--help"], "agentspace lease release"),
         check_help(&["lease", "Touch", "-h"], "agentspace lease touch"),
         check_help(&["lease", "List", "--help"], "agentspace lease list"),
+        check_help(&["PROJECT", "-H"], "agentspace project"),
+        check_help(&["Project", "Create", "-h"], "agentspace project create"),
     ]);
 }
 
@@ -123,6 +125,10 @@ fn help_in_a_flags_value_position_is_a_request_for_help() {
         check_help(
             &["lease", "list", "--project", "-h"],
             "agentspace lease list",
+        ),
+        check_help(
+            &["project", "create", "demo", "--platform", "-h"],
+            "agentspace project create",
         ),
     ]);
 }
@@ -184,6 +190,7 @@ fn help_prints_the_level_reached_so_far() {
         check_help(&["--help", "lease"], "agentspace"),
         check_help(&["-h", "lease", "create"], "agentspace"),
         check_help(&["lease", "--help", "create"], "agentspace lease"),
+        check_help(&["project", "--help", "create"], "agentspace project"),
         check_help(
             &["lease", "-H", "create", "--ttl", "99d"],
             "agentspace lease",

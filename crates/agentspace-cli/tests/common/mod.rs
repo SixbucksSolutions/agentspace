@@ -12,6 +12,8 @@
 pub mod aws_stand_in;
 pub mod ssh_stand_in;
 
+use agentspace_cli::TokenStep;
+use agentspace_state::{GithubToken, StateFailure};
 use aws_stand_in::{AWS_VAR, AwsForRuns};
 use serde_json::Value;
 use ssh_stand_in::{SSH_VAR, Tripwire};
@@ -224,6 +226,7 @@ pub fn in_process_outcome(line: &[OsString]) -> agentspace_cli::Outcome {
         reach_bound: std::time::Duration::from_secs(60),
         new_id: &new_id,
         drivers: &drivers,
+        token: &NoTokenStep,
     };
     let out = agentspace_cli::execute_in(line, &world);
     tripwire.check();
@@ -231,6 +234,22 @@ pub fn in_process_outcome(line: &[OsString]) -> agentspace_cli::Outcome {
     drop(aws);
     let _ = std::fs::remove_dir_all(&home);
     out
+}
+
+/// The GitHub token's step of a World in these tests: a tripwire, since no lease command takes the
+/// step. `project create` is run in process by the crate's unit tests, which give a stand-in.
+pub struct NoTokenStep;
+
+impl TokenStep for NoTokenStep {
+    fn stored(&self, _: &Path, _: &str) -> Result<Option<GithubToken>, StateFailure> {
+        panic!("A command took the GitHub token's step")
+    }
+    fn at_console(&self) -> bool {
+        panic!("A command asked whether there is a console")
+    }
+    fn run_operator(&self, _: &Path, _: &str) {
+        panic!("A command ran the operator")
+    }
 }
 
 /// The exit code of `in_process_outcome`.
@@ -276,8 +295,8 @@ pub fn is_compact(text: &str) -> bool {
 fn is_level(name: &str) -> bool {
     let parts: Vec<&str> = name.split(' ').collect();
     match parts.as_slice() {
-        ["agentspace"] | ["agentspace", "lease"] => true,
-        ["agentspace", "lease", sub] => {
+        ["agentspace"] | ["agentspace", "lease" | "project"] => true,
+        ["agentspace", "lease" | "project", sub] => {
             !sub.is_empty() && sub.chars().all(|c| c.is_ascii_lowercase())
         }
         _ => false,
@@ -323,9 +342,9 @@ pub fn help_blocks() -> BTreeMap<String, String> {
     blocks
 }
 
-/// The eight levels, as the help blocks name them, and the words that reach each; `touch` is from
-/// v1.05 (E1.05-T01-S03, #0432).
-pub const LEVELS: [(&str, &[&str]); 8] = [
+/// The ten levels, as the help blocks name them, and the words that reach each; `touch` is from
+/// v1.05 (E1.05-T01-S03, #0432), and `project`'s two from v1.13 (E1.13-T01-S06, #0510).
+pub const LEVELS: [(&str, &[&str]); 10] = [
     ("agentspace", &[]),
     ("agentspace lease", &["lease"]),
     ("agentspace lease create", &["lease", "create"]),
@@ -334,6 +353,8 @@ pub const LEVELS: [(&str, &[&str]); 8] = [
     ("agentspace lease touch", &["lease", "touch"]),
     ("agentspace lease release", &["lease", "release"]),
     ("agentspace lease list", &["lease", "list"]),
+    ("agentspace project", &["project"]),
+    ("agentspace project create", &["project", "create"]),
 ];
 
 /// The problems with a run that was meant to print one level's help: exit 0, nothing on stderr, and

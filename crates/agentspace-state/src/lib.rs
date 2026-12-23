@@ -132,6 +132,8 @@ pub enum OutputKind {
     Lease,
     LeaseList,
     Error,
+    /// `project create`'s document, from v1.13 (D191 P1 to P7).
+    ProjectCreate,
 }
 
 /// The `<why>` of a file that does not validate (lease-api.md, "Records unreadable").
@@ -668,6 +670,7 @@ pub fn validate_output(kind: OutputKind, doc: &Value) -> bool {
         OutputKind::Lease => "lease.output",
         OutputKind::LeaseList => "lease-list.output",
         OutputKind::Error => "error.output",
+        OutputKind::ProjectCreate => "project-create.output",
     };
     schemas::validate(name, doc) == Some(true)
 }

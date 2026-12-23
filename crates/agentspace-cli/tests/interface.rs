@@ -23,6 +23,7 @@ fn name(sub: &Sub) -> &'static str {
         Sub::Release => "release",
         Sub::List => "list",
         Sub::Touch => "touch",
+        Sub::ProjectCreate => "create",
     }
 }
 
@@ -41,6 +42,7 @@ fn code_name(code: &ErrorCode) -> &'static str {
 fn command_for(sub: Sub) -> ParsedCommand {
     let (flags, id): (Vec<(String, OsString)>, Option<OsString>) = match sub {
         Sub::Create => (vec![("project".to_string(), os("x"))], None),
+        Sub::ProjectCreate => (vec![], Some(os("x"))),
         Sub::Get | Sub::Release | Sub::Touch => (vec![], Some(os(ID))),
         Sub::Renew => (vec![("ttl".to_string(), os("8h"))], Some(os(ID))),
         Sub::List => (
@@ -73,6 +75,7 @@ fn with_empty_world<T>(own_exe: &Path, f: impl FnOnce(&agentspace_cli::World) ->
         reach_bound: std::time::Duration::from_secs(60),
         new_id: &new_id,
         drivers: &[],
+        token: &NoTokenStep,
     };
     f(&world)
 }
@@ -88,9 +91,11 @@ fn run_answers_every_subcommand_with_internal_when_no_home_is_set() {
         Sub::Release,
         Sub::List,
         Sub::Touch,
+        Sub::ProjectCreate,
     ] {
         let expected = format!(
-            "agentspace lease {} failed: The home folder is not set (USERPROFILE is unset or empty), so agentspace cannot find its files. Nothing was changed.",
+            "agentspace {} {} failed: The home folder is not set (USERPROFILE is unset or empty), so agentspace cannot find its files. Nothing was changed.",
+            sub.command(),
             name(&sub)
         );
         let result = with_empty_world(own_exe, |w| commands::run(command_for(sub), w));

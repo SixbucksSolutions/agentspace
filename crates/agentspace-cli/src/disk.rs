@@ -1,6 +1,7 @@
-//! The one Windows call the lease CLI makes itself: whether an open file is a file on a disk, and
+//! One of the two Windows calls the lease CLI makes itself: whether an open file is a file on a disk, and
 //! so never a device such as `CON` or `NUL`, or a pipe (lease-api.md, Plan; architect, 2026-11-24,
-//! for v0.10-T01, pin P7). The only module of this crate with `unsafe`.
+//! for v0.10-T01, pin P7). Only this module and `console`
+//! use `unsafe`.
 
 use std::fs::File;
 

@@ -312,6 +312,7 @@ mod tests {
             reach_bound: std::time::Duration::from_secs(60),
             new_id: &new_id,
             drivers: &[],
+            token: &crate::commands::NoTokenStep,
         };
         f(&world)
     }

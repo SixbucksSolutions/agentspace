@@ -25,6 +25,7 @@ pub enum Parsed {
 enum Level {
     Top,
     Lease,
+    Project,
     Sub(Sub),
 }
 
@@ -80,6 +81,7 @@ fn flags_of(sub: Sub) -> &'static [&'static str] {
         Sub::Renew => &["ttl"],
         Sub::List => &["project", "state"],
         Sub::Touch => &[],
+        Sub::ProjectCreate => &["platform", "repository"],
     }
 }
 
@@ -152,9 +154,12 @@ fn unknown_option(arg: &Arg<'_>, level: Level) -> LeaseError {
             Level::Lease => {
                 format!("Unknown option {value}. Run 'agentspace lease --help' for its options.")
             }
+            Level::Project => {
+                format!("Unknown option {value}. Run 'agentspace project --help' for its options.")
+            }
             Level::Sub(sub) => format!(
-                "Unknown option {value} for agentspace lease {n}. Run 'agentspace lease {n} --help'.",
-                n = sub.name()
+                "Unknown option {value} for {line}. Run '{line} --help'.",
+                line = sub.line()
             ),
         },
         None,
@@ -164,9 +169,9 @@ fn unknown_option(arg: &Arg<'_>, level: Level) -> LeaseError {
 fn unexpected_argument(arg: &Arg<'_>, sub: Sub) -> LeaseError {
     usage(
         format!(
-            "Unexpected argument {} for agentspace lease {n}. Run 'agentspace lease {n} --help'.",
+            "Unexpected argument {} for {line}. Run '{line} --help'.",
             quote_os(arg.os),
-            n = sub.name()
+            line = sub.line()
         ),
         None,
     )
@@ -310,7 +315,7 @@ fn missing_partner(flags: &[(String, OsString)]) -> Option<LeaseError> {
     None
 }
 
-fn sub_from(arg: &Arg<'_>) -> Option<Sub> {
+fn lease_sub_from(arg: &Arg<'_>) -> Option<Sub> {
     [
         Sub::Create,
         Sub::Get,
@@ -321,6 +326,23 @@ fn sub_from(arg: &Arg<'_>) -> Option<Sub> {
     ]
     .into_iter()
     .find(|s| arg.eq_ignore_case(s.name()))
+}
+
+/// Whether a subcommand takes one positional argument: a lease ID, or `project create`'s name.
+fn takes_id(sub: Sub) -> bool {
+    matches!(
+        sub,
+        Sub::Get | Sub::Renew | Sub::Release | Sub::Touch | Sub::ProjectCreate
+    )
+}
+
+/// Whether a flag MAY be given more than once: `list --state`, and from v1.13 `project create
+/// --platform`.
+fn may_repeat(sub: Sub, name: &str) -> bool {
+    matches!(
+        (sub, name),
+        (Sub::List, "state") | (Sub::ProjectCreate, "platform")
+    )
 }
 
 /// Reads the command line, which is the arguments after the program's name.
@@ -362,7 +384,7 @@ pub fn parse(args: &[OsString]) -> Parsed {
                 board_on_line = true;
             }
 
-            let sub_name = sub.name();
+            let line = sub.line();
             // The flag's value: after an equals sign always, else the next argument unless it
             // starts with `--` or asks for help (which is not consumed, and is read next). A switch
             // takes no value: in the `=` form it is a usage error, and the next argument is never
@@ -373,8 +395,7 @@ pub fn parse(args: &[OsString]) -> Parsed {
                     first_error.get_or_insert_with(|| {
                         usage(
                             format!(
-                                "Option --{} takes no value. Run 'agentspace lease {sub_name} \
-                                 --help'.",
+                                "Option --{} takes no value. Run '{line} --help'.",
                                 flag.name
                             ),
                             Some(flag.name),
@@ -398,10 +419,7 @@ pub fn parse(args: &[OsString]) -> Parsed {
             let Some(value) = value else {
                 first_error.get_or_insert_with(|| {
                     usage(
-                        format!(
-                            "Option --{} needs a value. Run 'agentspace lease {sub_name} --help'.",
-                            flag.name
-                        ),
+                        format!("Option --{} needs a value. Run '{line} --help'.", flag.name),
                         Some(flag.name),
                     )
                 });
@@ -411,7 +429,7 @@ pub fn parse(args: &[OsString]) -> Parsed {
                 first_error.get_or_insert_with(|| {
                     usage(
                         format!(
-                            "Option --{} has an empty value. Run 'agentspace lease {sub_name} --help'.",
+                            "Option --{} has an empty value. Run '{line} --help'.",
                             flag.name
                         ),
                         Some(flag.name),
@@ -419,7 +437,7 @@ pub fn parse(args: &[OsString]) -> Parsed {
                 });
                 continue;
             }
-            if flag.name != "state" && flags.iter().any(|(n, _)| n == flag.name) {
+            if !may_repeat(sub, flag.name) && flags.iter().any(|(n, _)| n == flag.name) {
                 first_error.get_or_insert_with(|| {
                     usage(
                         format!("Option --{} is given twice. Give it once.", flag.name),
@@ -447,6 +465,8 @@ pub fn parse(args: &[OsString]) -> Parsed {
             Level::Top => {
                 if arg.eq_ignore_case("lease") {
                     level = Level::Lease;
+                } else if arg.eq_ignore_case("project") {
+                    level = Level::Project;
                 } else {
                     unknown_word = Some(usage(
                         format!(
@@ -458,22 +478,30 @@ pub fn parse(args: &[OsString]) -> Parsed {
                     break;
                 }
             }
-            Level::Lease => match sub_from(arg) {
-                Some(sub) => level = Level::Sub(sub),
-                None => {
-                    unknown_word = Some(usage(
-                        format!(
-                            "Unknown subcommand {}. Run 'agentspace lease --help' for the subcommands.",
-                            quote_os(arg.os)
-                        ),
-                        None,
-                    ));
-                    break;
+            Level::Lease | Level::Project => {
+                let (command, found) = if level == Level::Project {
+                    let create = arg.eq_ignore_case(Sub::ProjectCreate.name());
+                    ("project", create.then_some(Sub::ProjectCreate))
+                } else {
+                    ("lease", lease_sub_from(arg))
+                };
+                match found {
+                    Some(sub) => level = Level::Sub(sub),
+                    None => {
+                        unknown_word = Some(usage(
+                            format!(
+                                "Unknown subcommand {}. Run 'agentspace {command} --help' for the \
+                                 subcommands.",
+                                quote_os(arg.os)
+                            ),
+                            None,
+                        ));
+                        break;
+                    }
                 }
-            },
+            }
             Level::Sub(sub) => {
-                let takes_id = matches!(sub, Sub::Get | Sub::Renew | Sub::Release | Sub::Touch);
-                if takes_id && id.is_none() {
+                if takes_id(sub) && id.is_none() {
                     id = Some(arg.os.clone());
                 } else {
                     first_error.get_or_insert_with(|| unexpected_argument(arg, sub));
@@ -487,6 +515,7 @@ pub fn parse(args: &[OsString]) -> Parsed {
         return match at {
             Level::Top => Parsed::Help(help::TOP, None),
             Level::Lease => Parsed::Help(help::LEASE, None),
+            Level::Project => Parsed::Help(help::PROJECT, None),
             Level::Sub(sub) => Parsed::Help(
                 match sub {
                     Sub::Create => help::CREATE,
@@ -495,6 +524,7 @@ pub fn parse(args: &[OsString]) -> Parsed {
                     Sub::Release => help::RELEASE,
                     Sub::List => help::LIST,
                     Sub::Touch => help::TOUCH,
+                    Sub::ProjectCreate => help::PROJECT_CREATE,
                 },
                 Some(sub),
             ),
@@ -512,7 +542,7 @@ pub fn parse(args: &[OsString]) -> Parsed {
         }
         return Parsed::Error(error);
     }
-    // 4. A missing command, subcommand, lease ID or `--project`.
+    // 4. A missing command, subcommand, lease ID, `--project` or project name.
     match level {
         Level::Top => Parsed::Error(usage(
             "No command given. Run 'agentspace --help' for the commands.".to_owned(),
@@ -522,15 +552,19 @@ pub fn parse(args: &[OsString]) -> Parsed {
             "No subcommand given. Run 'agentspace lease --help' for the subcommands.".to_owned(),
             None,
         )),
+        Level::Project => Parsed::Error(usage(
+            "No subcommand given. Run 'agentspace project --help' for the subcommands.".to_owned(),
+            None,
+        )),
         Level::Sub(sub) => {
-            let takes_id = matches!(sub, Sub::Get | Sub::Renew | Sub::Release | Sub::Touch);
-            if takes_id && id.is_none() {
+            if takes_id(sub) && id.is_none() {
+                let (what, field) = match sub {
+                    Sub::ProjectCreate => ("project name", "project"),
+                    _ => ("lease ID", "id"),
+                };
                 return Parsed::Error(usage(
-                    format!(
-                        "No lease ID given. Run 'agentspace lease {} --help'.",
-                        sub.name()
-                    ),
-                    Some("id"),
+                    format!("No {what} given. Run '{} --help'.", sub.line()),
+                    Some(field),
                 ));
             }
             if sub == Sub::Create && !flags.iter().any(|(n, _)| n == "project") {

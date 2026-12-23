@@ -50,6 +50,7 @@ dependencies = [
  "agentspace-ca",
  "agentspace-driver-api",
  "agentspace-driver-ec2",
+ "agentspace-hosts",
  "agentspace-launch",
  "agentspace-operator-api",
  "agentspace-plan",
