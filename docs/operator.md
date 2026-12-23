@@ -7629,11 +7629,13 @@ and runs its `install.sh` as root from that folder. The install:
   ([The board's ports](#the-boards-ports) says what it does). It prints one line, `Installed:
   agentspace-forwards ends a dead session that holds the board's ports (<state>)`.
   - **In this order**: the unit, written only when it is not byte for byte the staged one, then
-    `systemctl daemon-reload`; the program, written only when it differs from the staged one or its
-    mode is not 755, to `<path>.agentspace-new` beside it, then renamed over the old; `systemctl
-    enable --quiet` when the service is not enabled; `systemctl restart` when either file was
-    written, and otherwise `systemctl start` only when the service is not active; and last a check
-    that `systemctl is-enabled` prints `enabled` and `systemctl is-active` prints `active`.
+    `systemctl daemon-reload`; `systemctl enable --quiet` when the service is not enabled; the
+    program, written only when it differs from the staged one or its mode is not 755, to
+    `<path>.agentspace-new` beside it, then renamed over the old; `systemctl restart` when either
+    file was written, and otherwise `systemctl start` only when the service is not active; and last
+    a check that `systemctl is-enabled` prints `enabled` and `systemctl is-active` prints `active`.
+    The enable comes before the program, so a run it failed has left the old program in place, and
+    the next `sync` writes the new one and restarts the service.
   - **`<state>`** is `installed` when it wrote a file, `started` when it wrote none and the service
     was not active, and `already there` otherwise, when it restarts nothing.
   - **Its failure MUST NOT fail the install** (P4): the step stops at its first failure, leaves no
@@ -8779,7 +8781,8 @@ A session that holds both ports is judged once.
 
 - **A session MUST NOT be ended before a probe of it has gone unanswered for 15 seconds** (F3). A live
   session that only streams output receives nothing for minutes, so its silence alone proves
-  nothing. A session first seen at 90 seconds or more, as when the service starts, is probed first.
+  nothing. A session first seen at 90 seconds or more, as when the service starts, is probed first, so a
+  dead one is ended about 15 seconds after the first look.
 - **The end** (F4): it opens a pidfd for the process, runs `ss` once more, and sends SIGTERM through
   the pidfd only when that second read shows the same process, still named `sshd-session`, still
   listening on a board port over the same one connection, still silent for 90 seconds or more. Otherwise it
@@ -8819,7 +8822,7 @@ the reason changes. The next look comes as usual:
 
 **What it MUST NOT do** (F6): write a file, make an ssh connection, stamp the proof of life, change a
 setting, or signal any process but that one `sshd-session`, its own `ss` excepted, which it kills
-at the 10-second limit. A session that holds neither board port is never its business: sshd's own limit alone ends it.
+at the 10-second limit. It leaves a session that holds neither board port to sshd's own limit.
 
 **It takes no arguments**: any argument exits 2 with one line on stderr. **Its seams, for `box/tests`
 and a trial on a private sshd alone** (D63), are read at its start:

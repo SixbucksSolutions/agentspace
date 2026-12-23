@@ -1053,6 +1053,8 @@ gh_step() { install_gh || true; }
 # - The unit is written, and daemon-reload run, only when it is not as staged. The program is
 #   written only when it differs from the staged one or its mode is not 755: to
 #   <path>.agentspace-new beside it, then renamed over it, so systemd never starts half a program.
+# - The service is enabled before the program is written, so a run whose daemon-reload or enable
+#   failed has left the old program in place, and the next sync writes the new one and restarts.
 # - A run that wrote either restarts the service, so the program that runs is the one installed.
 #   One that wrote neither starts it only when it is not active, and changes nothing else.
 # - It prints one Installed: line, installed when it wrote a file, started when it wrote none and
@@ -1089,6 +1091,13 @@ install_forwards() {
       return 1
     fi
   fi
+  if ! systemctl is-enabled --quiet "$forwards_unit" </dev/null >/dev/null 2>&1; then
+    systemctl enable --quiet "$forwards_unit" </dev/null >/dev/null 2>&1 || rc=$?
+    if [ "$rc" -ne 0 ]; then
+      forwards_warn "systemctl enable $forwards_unit exited $rc"
+      return 1
+    fi
+  fi
   mode=$(stat -c '%a' -- "$forwards_bin" 2>/dev/null) || mode=""
   if [ "$mode" != 755 ] || [ ! -f "$forwards_bin" ] || [ -L "$forwards_bin" ] || ! cmp -s "$staged_bin" "$forwards_bin"; then
     install -D -m 0755 "$staged_bin" "$new" </dev/null >/dev/null 2>&1 || rc=$?
@@ -1105,13 +1114,6 @@ install_forwards() {
       return 1
     fi
     state=installed
-  fi
-  if ! systemctl is-enabled --quiet "$forwards_unit" </dev/null >/dev/null 2>&1; then
-    systemctl enable --quiet "$forwards_unit" </dev/null >/dev/null 2>&1 || rc=$?
-    if [ "$rc" -ne 0 ]; then
-      forwards_warn "systemctl enable $forwards_unit exited $rc"
-      return 1
-    fi
   fi
   if [ "$state" = installed ]; then
     systemctl restart "$forwards_unit" </dev/null >/dev/null 2>&1 || rc=$?

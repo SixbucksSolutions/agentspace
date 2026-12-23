@@ -1973,19 +1973,38 @@ class StepFailures(StepBase):
     def test_a_program_that_cannot_be_written(self):
         self.locked(self.program)
         self.fails(re.escape("/usr/local/sbin/agentspace-forwards could not be written (install exited ")
-                   + r"[1-9][0-9]*\)", [RELOAD])
+                   + r"[1-9][0-9]*\)", [RELOAD, ENABLED_Q, ENABLE])
 
     def test_a_program_that_cannot_be_replaced(self):
         # Plant: S-LEAVES-NEW.
         os.makedirs(self.program)
         self.fails(re.escape("/usr/local/sbin/agentspace-forwards could not be replaced (mv exited ")
-                   + r"[1-9][0-9]*\)", [RELOAD])
+                   + r"[1-9][0-9]*\)", [RELOAD, ENABLED_Q, ENABLE])
         self.assertEqual(os.listdir(self.program), [], "Nothing moved into the folder there")
 
     def test_an_enable_that_fails(self):
         # Plant: S-FAILS-SCRIPT.
         self.flag("fail-enable", "4")
         self.fails(re.escape("systemctl enable %s exited 4" % UNIT), [RELOAD, ENABLED_Q, ENABLE])
+        self.assertFalse(os.path.exists(self.program), "The step stops at its first failure")
+
+    def test_after_an_enable_that_failed_the_next_run_does_the_rest_and_restarts(self):
+        # Plant: S-ENABLE-LATE (the program written before the enable, so the next run finds it as
+        # staged and leaves the old one running).
+        self.step("installed")
+        with open(self.program, "ab") as fh:
+            fh.write(b"# An older one\n")
+        old = self.mark(self.program)
+        self.flag("enabled", on=False)
+        self.flag("fail-enable", "4")
+        self.forget()
+        self.fails(re.escape("systemctl enable %s exited 4" % UNIT), [ENABLED_Q, ENABLE])
+        self.assertTrue(self.marked(self.program) == old, "The old program MUST stay until the enable works")
+        self.flag("fail-enable", on=False)
+        self.forget()
+        self.step("installed")
+        self.assertEqual(self.calls(), [ENABLED_Q, ENABLE, RESTART] + CHECK)
+        self.assert_as_staged()
 
     def test_a_restart_that_fails(self):
         self.flag("fail-restart", "5")
