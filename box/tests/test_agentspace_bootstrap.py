@@ -478,6 +478,14 @@ class BootstrapVersions(BootstrapBase):
         self.every_tool_prints("x" * 63, 16384)
         self.check_the_lines()
 
+    def test_what_a_tool_writes_to_stderr_passes_through_and_stays_off_its_version_line(self):
+        warning = "a warning ahead of the version"
+        warns = "printf '%%s\\n' %s >&2\n" % sh_quote(warning)
+        self.stand_in("node", warns + version_program(NODE))
+        self.put_real_gh(warns + version_program(GH))
+        self.check_the_lines()
+        self.assertEqual(self.err.splitlines(), [warning, warning], "The bootstrap's stderr")
+
     def test_the_script_fed_on_stdin_to_bash_runs_to_its_marker(self):
         # (plant bs18-stdin-read)
         self.check_the_lines(on_stdin=True)
