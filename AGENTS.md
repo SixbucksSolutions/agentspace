@@ -437,9 +437,17 @@ lease API: projects ask for compute and get a way to SSH in, without knowing wha
 - **v1.13 is now Fixes from real use (#0508), and the releases after it moved down one** (Terry, 6:55am Eastern,
   2026-12-23: "yeah let's turn those into 1.13 and renumber the rest please"; D190): it folds #0500, #0505, #0506 and
   #0507, so Backlog is empty. Codex support (#0499) is v1.14, #0337 is v1.15 and #0338 is v1.16; the bullets above name
-  them as they were numbered then. v1.13 MUST NOT be broken into stories until Terry says so. **The architect who lays
-  it out reads [docs/handoff-v1.13.md](docs/handoff-v1.13.md) first**; it stands alone. Codex support's layout
-  picks up after it, when Terry says so.
+  them as they were numbered then. Codex support's layout picks up after it, when Terry says so.
+- **v1.13 (#0508) is laid out on Terry's word** (7:00am Eastern, 2026-12-23: "This is my word to lay out v1.13
+  (#0508), Fixes from real use"), its design D191 and its layout D192, for his review: he takes the designs as approved
+  and decides which stories change before any starts (7:19am). He dropped #0505 and added his own #0509, an AWS sign-in
+  that lasts 90 days, and #0510, `agentspace project create`. Seven stories, #0511 to #0515, #0509 and #0510, in Ready
+  For Work, as one turn, T01, cap 7 hours, on agentspace's EC2 host with a dev lead each; #0509 has no code and is the
+  keeper's and Terry's. Its plan is [docs/plans/v1.13.json](docs/plans/v1.13.json). **T01 MUST NOT start until Terry says
+  so**, and no install MAY come before the keeper's live check on a throwaway host (D192 L4). Its `v1.13` milestone waits
+  for T01's start. Terry moved the epic to In Progress and #0499, #0337 and #0338 to Backlog that morning. **The
+  architect who runs it reads [docs/handoff-v1.13.md](docs/handoff-v1.13.md) first, then D191 and D192**; where they
+  differ, D191 and D192 are right.
 - **Where v1.0 got to before its layout:** D105 to D121 in [docs/decisions.md](docs/decisions.md), from
   2026-11-28. The real project is ItineraryWatch, on `linux/arm64` (D105, D106, D109, D110). Every
   host moved to us-east-2, and the four us-west-2 hosts were torn down (D107). v1.0-T00 ran ahead of

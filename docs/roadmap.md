@@ -172,8 +172,8 @@ after it moved down one** (D185; Terry: "let's create a new 1.12 and call it cod
 **On 2026-12-22 another, v1.12 (#0501), Fail fast, went in ahead of Codex support (D186): #0499 is v1.13,
 #0337 is v1.14 and #0338 is v1.15.**
 **On 2026-12-23 another, v1.13 (#0508), Fixes from real use, went in ahead of Codex support** (D190; Terry: "yeah
-let's turn those into 1.13 and renumber the rest please"): #0499 is v1.14, #0337 is v1.15 and #0338 is v1.16. It is
-not laid out.
+let's turn those into 1.13 and renumber the rest please"): #0499 is v1.14, #0337 is v1.15 and #0338 is v1.16.
+It was laid out the same day, in one turn (D191, D192), with Terry's #0509 and #0510 added and #0505 dropped.
 
 | Release | Epic | What | Cards |
 |---|---|---|---|
@@ -188,7 +188,7 @@ not laid out.
 | **v1.10** (done) | #0335 | **Credentials and trust**, after v1.1's role (#0283): a GitHub token per project, pushed to its hosts, and the CA's trust on each host. Laid out by D181 and D182: one turn, T01, of five stories, #0487 to #0491; revocation (#0010) moved to v1.13 | #0009, #0032 |
 | **v1.11** (done) | #0336 | **Hosts anywhere**: switching regions as a config change (Terry travels), hosts spread over zones, and a smaller image; laid out by D183 and D184 | #0280, #0315, #0317, #0492 (D176's fold); #0014 moved to v1.13 (D183) |
 | **v1.12** (done) | #0501 | **Fail fast** (D186 to D188): a lease command says at once when the laptop's AWS sign-in has expired, and leaves no lease, in place of one that stays pending. Its run record is [v1.12-t01.md](runs/v1.12-t01.md). And a board connection that never comes up ends itself (D189; [v1.12-t02.md](runs/v1.12-t02.md)) | Laid out as #0502 and #0504 (#0503), in two turns (D188, D189), both merged 2026-12-22 |
-| **v1.13** | #0508 | **Fixes from real use** (D190): a real gh on every new Linux host, a board that comes back however often a host asks for it, an idle check that does not give up on a slow listing, and no processes left on the laptop by a hung connection | #0500, #0506, #0507, #0505 |
+| **v1.13** | #0508 | **Fixes from real use** (D190 to D192): a real gh on every new Linux host, a board that comes back however often a host asks for it, an idle check that does not give up on a slow listing, an AWS sign-in that lasts 90 days, and projects created with one command | #0500, #0506, #0507; Terry's #0509 and #0510; #0505, dropped by Terry (D191); laid out as #0511 to #0515, #0509 and #0510, in one turn (D192) |
 | **v1.14** | #0499 | **Codex support** (D185): Codex's work as proof of life, its sign-in on a host, agentspace's rules where Codex reads them, its route to agentspace's keeper, its sandbox, and the sampler's count; and [using-agentspace.md](using-agentspace.md) for both agents | None folded; its findings are in its description |
 | **v1.15** | #0337 | **Windows hosts, finished**, when a project needs one: the idle check's first boot, the backstop's read of a Windows host, Windows Update, and sync's text; renamed from v1.12 by D185 | #0274, #0313, #0275, #0272; found in v1.11-T01: #0498 |
 | **v1.16** | #0338 | **Beyond one host a project** (D1, D25): a worktree per lease, board access for many leases, a hosted control plane, revoking a released lease's certificate, a container driver, more backends and a placement policy; MAY be split when pulled in | #0005, #0008, #0011, #0015, #0016, #0017, #0010 (D181), #0014 (D183); renamed from v1.13 by D185 |

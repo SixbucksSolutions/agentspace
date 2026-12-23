@@ -8,6 +8,9 @@ give me your post-/clear prompt to work it", 6:57am Eastern). It is the first th
 [handoff-v1.14.md](handoff-v1.14.md). [handoff-v1.0-architect.md](handoff-v1.0-architect.md) is the day-one handoff for
 this seat and still holds where this file does not replace it.
 
+**v1.13 was laid out the same day** (D191, D192): the design and the plan are there, and where this file differs, they are
+right. #0505 is dropped, and Terry added #0509 and #0510.
+
 ## Start here
 
 1. **Read [AGENTS.md](../AGENTS.md) whole, then this file.** Then, in [decisions.md](decisions.md): D190 (this release),

@@ -9984,7 +9984,7 @@ renumbered. The mechanism is the architect's. RFC 2119 keywords; the capitals ar
   disconnect and at once terminates the proxy, and the tunnel's outliving it is what can deliver that message. A
   lost one would leave the host holding the board's forwards for about 90 seconds. **So T02 leaves the proxy as it
   is, and #0505 carries the leftovers**, with a design that waits for the message. Until then, a holder that ends at
-  its connect limit can leave one pair a round, which keeper.md MUST say.
+  its connect limit can leave one pair a round, which keeper.md MUST say. **#0505 was dropped on 2026-12-23** (D191).
 - **H6, no check through the forward.** A request made on the host through the forward would need a Session Manager
   connection of its own every time, and would restart a sound connection when only localswim on the laptop is down.
   H1 needs neither. This replaces the end-to-end check the architect had first described to Terry.
@@ -10009,8 +10009,148 @@ load-bearing.
 - **N2, the names** are D154 N1's: stories `E1.13-Tnn-Smm`, branches `v1.13/e1.13-tnn-smm`, milestones `v1.13` and
   `v1.13-Tnn`, plan `docs/plans/v1.13.json`. Codex support's names are v1.14's, and its handoff is
   [handoff-v1.14.md](handoff-v1.14.md).
-- **N3, v1.13 is not designed**, and MUST NOT be broken into stories until Terry says so. Terry's word to lay out Codex
+- **N3, v1.13 is not designed** (it is since D191 and D192, the same day), and MUST NOT be broken into stories until Terry says so. Terry's word to lay out Codex
   support (2026-12-19) stands, and its layout picks up after v1.13, when he says so.
+
+### D191. v1.13's design: a real gh, a board that comes back, one read a region, a 90-day sign-in and `project create`
+
+**Terry, 2026-12-23, Eastern: "Drop it" on #0505 (7:10am), "Approve #0500" (7:17am), "Approve #0507" (7:18am), and
+"let's assume your plans are good. When you have them, take them as approved and card them in RFW. I will then review
+your proposed decompose of the work" (7:19am), which covers what follows. At 7:21am he added his own #0509 and #0510:
+"include 0509 and 0510 in v1.13 plz".** The mechanisms are the architect's. RFC 2119 keywords; the capitals are
+load-bearing. Each fault was read against the code at bb4159d, and each held.
+
+- **#0505 is dropped, not built.** The six leftover pairs of 2026-12-22 were gone by 7:01am the next day, with no
+  restart and no stop by the keeper session; how they ended is not known. #0504 bounds how a new one is made. A fix
+  would sit in every connection from the laptop, Terry's own included. A pair seen again is reported, not carded.
+
+**#0500, the real gh:**
+- **B1:** `box/bootstrap.sh` MUST install gh unless `/usr/bin/gh` is executable and GitHub's apt source file is there.
+  It looked for any `gh` on `PATH`, and `sync` puts the token wrapper there first.
+- **B2:** each of the ten tools whose version it prints MUST run, or the bootstrap fails there, naming the tool, before
+  it writes its marker. A version is read whole, then cut to its first line, since `| head -1` under `pipefail` can
+  fail a sound tool.
+- **B3:** nothing is changed on a host by hand. Each takes the new script at its next full run (D162).
+
+**#0506, the dead board connection:**
+- **F1:** a root program on each Linux host, `/usr/local/sbin/agentspace-forwards`, run by a systemd service of its
+  name, ends a dead session that holds the board's ports.
+- **F2:** every 5 seconds it finds the sshd session that listens on `127.0.0.1:8811` or `:53147`, and reads how long
+  its connection has received nothing (`lastrcv` in `ss -ti`). `ss` leaves that out when it is 0, so its absence
+  MUST read as just received.
+- **F3:** from 70 seconds of silence it opens and closes one connection to the held port at each look. A live client
+  answers, and the silence ends. Without it, a live session that only streams output reads as silent.
+- **F4:** at 90 seconds it sends that one process SIGTERM, through a pidfd, after checking it again.
+- **F5:** it MUST NOT act on a guess: anything it cannot read, or a port held by anything but an sshd session with one
+  connection, is left, with one journal line.
+- **F6:** it makes no ssh connection, stamps no proof of life and changes no sshd setting.
+- **F7:** the keeper program's `grace` or `backoff` line says `The host refused the board's ports.` when a holder's
+  own log shows it.
+- **Tried first on a private sshd on agentspace's host**, never the real one, at the real settings (15 seconds, 5
+  times), with the board asked for every second:
+
+  | Case | Result |
+  |---|---|
+  | Dead client, with the check | Ports free 89.6 s after its last packet; the next connection up |
+  | Dead client, without the check | Still held at 201 s |
+  | Live client that only streams output, 5 minutes | Never ended; its longest silence was 70.2 s |
+  | Live, quiet client, 5 minutes | Never ended; its longest silence was 15.0 s |
+
+- **One case it gets wrong, accepted:** a live client whose own end neither accepts nor refuses the port's connection
+  is ended. The board's forwards go to the laptop's own `127.0.0.1`, which always does one or the other.
+
+**#0507, the idle check:**
+- **I1:** `status -All` MUST make at most three AWS calls a region, however many hosts it holds. It started the AWS CLI
+  17 times for 8 hosts, one of them running: 14.5 seconds on a quiet laptop.
+- **I2:** its report MUST stay the same to the byte, exit codes included.
+- **I3:** a host missing from an answer fails its own part alone. A region's failed call fails that region's parts
+  that need it, and the next region is still read. An expired sign-in ends the command at once.
+- **I4:** the keeper program judges a report that exits 1 like one that exits 0, for each host it gives a state for. A
+  host with none is left, with a line of its own (D122 holds).
+- **I5:** an expired sign-in gets a line that says so. Of 206 `status -All exited 1.` lines since 2026-12-11, only the
+  54 of 2026-12-22 could be tied to one.
+
+**#0509, the AWS sign-in:** AWS lets one IAM user's `aws login` last up to 90 days, where it lasted 12 hours
+([AWS's page](https://docs.aws.amazon.com/IAM/latest/UserGuide/id_users_signin-duration.html)).
+- **K0:** the laptop's AWS CLI, 2.40.2, is upgraded to the latest on Terry's word, since the list of sessions came with
+  2.41.1. The board and every ssh connection run through `aws.exe`, so it MUST be done while none is connected.
+- **K1:** Terry's IAM user's sign-in duration is set to 90 days, in the console or with `aws iam update-login-profile
+  --max-signin-session-duration 7776000`. **It is an IAM change, so it is Terry's own or on his typed word.**
+- **K2:** he signs in once more, since a session already open keeps its old end.
+- **K3:** the keeper MUST read the new session's end back before this is called done. AWS's own pages disagree: the
+  CLI's guide still says 12 hours at most.
+- **K4:** the keeper reads that end when its session starts, and tells Terry from 7 days before it.
+- **K5:** no AWS key is stored, and README's rule stands: `aws login`, never long-lived access keys.
+- **What it costs:** whoever can use Terry's Windows account has his AWS rights for up to 90 days, not 12 hours.
+  `aws signin batch-revoke-sessions` ends a session early, in up to an hour.
+- **Not taken:** GitHub secrets, whose values GitHub's API does not give back; an access key that never ends, which works
+  from anywhere if stolen and is the next choice if K3 fails; and IAM Roles Anywhere, which needs a certificate
+  authority of our own.
+
+**#0510, projects made without the keeper:** Terry: "Assume anything that can run agentspace on the laptop is fully
+trusted."
+- **P1:** `agentspace project create <name> [--platform <platform>]... [--repository <owner>/<name>]` adds a project. It
+  makes no host and no AWS call, and any session on the laptop MAY run it.
+- **P2, replacing D54's and D91's yes from Terry for each entry and platform, once built:** it writes `projects.json`
+  itself, dated that day, under the host registry's lock and in one atomic write. `lease create` still never adds a
+  project, so a mistyped one still makes no host.
+- **P3:** with no `--platform`, `linux/arm64`.
+- **P4:** with no `--repository`, the project's name under the one owner that every listed repository shares. With none,
+  or more than one, it says `--repository` is needed.
+- **P5:** a repeat changes nothing and succeeds. One that differs from the entry is refused: changing an entry stays the
+  keeper's.
+- **P6, the GitHub token keeps one step by hand:** GitHub documents no way for a program to make a fine-grained token. At
+  a console the command prints the link and reads the token, through `agentspace-operator github-token` (D181 G4). With
+  no console it reads nothing, succeeds, and says the token is missing and which command stores it. A lease works
+  without one.
+- **P7:** the token MUST NOT be an argument, printed or logged.
+- **U1:** `lease create` for a project that is not listed and has no host on the platform MUST fail with a new code,
+  `unknown_project`, exit 3, naming `agentspace project create <project>`. It answered an `unsatisfiable` lease and
+  exit 0 (D54).
+- **U2:** it is checked before the AWS sign-in and before any lease is recorded.
+- **U3:** a project with a host is served, listed or not; a listed project without the platform still answers
+  `no_capacity`; a list that cannot be read is still `internal`.
+- **U4:** the contract stays v3, as for `sign_in_expired` (D188 L4).
+- **Not taken:** one GitHub token for every project, which ends D181 G2's one repository a token; and a GitHub App,
+  which needs no step by hand but whose tokens last an hour, so a host would lose GitHub an hour after the laptop
+  sleeps.
+- **It replaces part P8 of Codex support's layout** (`agentspace project <name> init`), which is not designed again.
+
+### D192. v1.13's layout: seven stories in one turn
+
+**Terry, 7:00am Eastern, 2026-12-23: "This is my word to lay out v1.13 (#0508), Fixes from real use"**, with D191's
+words. RFC 2119 keywords; the capitals are load-bearing. **He reviews this breakdown next, so it MAY change before T01,
+and T01 MUST NOT start until he says so.**
+
+| Story | Card | Rulings | Carries | Estimate | Windows check |
+|---|---|---|---|---|---|
+| E1.13-T01-S01 | #0511 | B1 to B3 | #0500 | 1.5 h | `agentspace-platforms` and `agentspace-sync` tests |
+| E1.13-T01-S02 | #0512 | F1 to F6 | #0506, the host's half | 2.75 h | The same two |
+| E1.13-T01-S03 | #0513 | I1 to I3 | #0507, the operator's half | 2.75 h | The operator lane, whole |
+| E1.13-T01-S04 | #0514 | I4, I5, F7 | #0507 and #0506, the keeper program's halves | 2.5 h | The keeper lane, whole |
+| E1.13-T01-S05 | #0509 | K0 to K5 | Itself | 0.5 h | None: no program changes |
+| E1.13-T01-S06 | #0510 | P1 to P7 | Itself | 2.75 h | The lease CLI's lane, whole, and one run at a console |
+| E1.13-T01-S07 | #0515 | U1 to U4 | #0510's first half | 2 h | The lease CLI's and operator's named cases |
+
+- **L1, one turn, T01, cap 7 hours**, on agentspace's EC2 host, with a dev lead for each story but S05,
+  `Agentspace Inception v1.13 T01 dev lead <n> (EC2)`, and one Windows runner on the laptop. Its plan is
+  [docs/plans/v1.13.json](plans/v1.13.json): 12 agents at once, the most an `m` lease takes, so a story added to it
+  makes it `l`, which goes to Terry first.
+- **L2, S05 has no dev lead and is not in the plan.** The keeper and Terry do it, and the architect its docs. It MAY be
+  done before T01.
+- **L3, what stories share:** S03 and S04 meet only at the report's text and exit codes, which S03 MUST NOT change. S07
+  merges after S06, since its message names S06's command. Any other shared file is merged in story order, with a
+  rebase. The Windows lanes run once each, at the last head that touches them.
+- **L4, no install before a live check on Terry's word**, on a throwaway `linux/amd64` host of agentspace's, from a build
+  of `main`: `gh repo view` and `git ls-remote` over https with agentspace's token; then its own holder ended without a
+  goodbye while the host asks for the board every second, the ports free within 95 seconds and the next holder up. The
+  way back in is tested first, and the host is then retired. So agentspace's real board connection is never touched.
+- **L5, after the install**, the keeper program restarted on Terry's typed word: `status -All` timed on a quiet and a busy
+  laptop, under 30 seconds with 8 hosts; an idle check with no `failed` line; a made-up project's lease refused; and a
+  throwaway project created, created again and taken out of the list. Then agentspace's host is synced.
+- **L6, the host's size:** agentspace's host runs at `xs`. Going to `m` restarts it, which ends the architect's session, so
+  it is settled with Terry and the keeper before T01.
+- **L7, the `v1.13` milestone** is added when T01 starts: #0508 is In Progress, but its breakdown waits on his review.
 
 ## Keys
 

@@ -13,7 +13,8 @@ seat and still holds where this file does not replace it.
 from real use, so this release moved down two. This file was `handoff-v1.12.md`, then
 `handoff-v1.13.md`, a name [v1.13's own handoff](handoff-v1.13.md) now has; where it
 says v1.12, v1.13 or v1.14, read v1.14, v1.15 and v1.16, and its story names are v1.14's. **#0500 is v1.13's now**,
-not a story here, and it MUST be done before this release is laid out further.
+not a story here, and it MUST be done before this release is laid out further. **Part P8 below, `agentspace project
+<name> init`, is v1.13's too**, as `agentspace project create <name>` (#0510, D191), and MUST NOT be designed again here.
 
 ## Start here
 
