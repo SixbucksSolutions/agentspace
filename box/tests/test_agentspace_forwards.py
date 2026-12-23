@@ -9,7 +9,8 @@ python3 -I -m unittest discover -v -s box/tests -p test_agentspace_forwards.py
 Every expectation is written from the story's pins P1 to P7, never from the program's or the
 script's code. AGENTSPACE_FORWARDS_PROGRAM and AGENTSPACE_INSTALL_SH name a copy to test in place of
 ../system/agentspace-forwards and ../system/install.sh, which is how a planted copy is tried. Each
-"Plants:" comment names the planted copies its case catches.
+"Plants:" comment names the planted copies its case catches. AGENTSPACE_FORWARDS_SYSTEM names a copy
+of ../system for the text checks of the unit and the seams.
 
 The safety rules, which the harness holds and no case may step around: the host's real sshd carries
 the board and every session on it, so nothing here connects to, filters on or signals anything at
@@ -49,6 +50,8 @@ SYSTEM = os.path.normpath(os.path.join(HERE, os.pardir, "system"))
 PROGRAM = os.path.abspath(os.environ.get("AGENTSPACE_FORWARDS_PROGRAM",
                                          os.path.join(SYSTEM, "agentspace-forwards")))
 SCRIPT = os.path.abspath(os.environ.get("AGENTSPACE_INSTALL_SH", os.path.join(SYSTEM, "install.sh")))
+# The folder the text checks of the unit and the seams read; a planted copy of it is tried this way.
+UNIT_SYSTEM = os.path.abspath(os.environ.get("AGENTSPACE_FORWARDS_SYSTEM", SYSTEM))
 UNIT = "agentspace-forwards.service"
 
 SSHD = "AGENTSPACE_FORWARDS_SSHD_PORT"
@@ -300,8 +303,9 @@ def launch(stand, seams, args=(), audit=None):
     else:
         log, fail = audit
         command = ["/usr/bin/python3", "-I", "-B", "-c", AUDIT, log, PROGRAM, json.dumps(fail)]
+    # The program's own stdin is a pipe, so an ss that inherited it, not /dev/null, shows.
     with open(os.path.join(stand.root, "out"), "ab") as out, open(os.path.join(stand.root, "err"), "ab") as err:
-        return subprocess.Popen(command, env=env, cwd=stand.cwd, stdin=subprocess.DEVNULL,
+        return subprocess.Popen(command, env=env, cwd=stand.cwd, stdin=subprocess.PIPE,
                                 stdout=out, stderr=err)
 
 
@@ -314,6 +318,8 @@ def stop(process):
         except subprocess.TimeoutExpired:
             process.kill()
             process.wait(5)
+    if process.stdin:
+        process.stdin.close()
 
 
 class Port:
@@ -1167,11 +1173,11 @@ class Ending(ProgramCase):
         # Plants: F-END-60 (ends before 90 s), F-END-105 (ends late or not at all), F-SIGKILL (the
         # session dies without recording), F-TWO-CONN-ANY-PORT (the forwarded connections counted).
         run = self.seen("dead")
+        self.assert_untouched(run, "parent")
         at = self.ended_once(run)
         silence = 74 + (at - run.t0)
         self.assertGreaterEqual(silence, 90.0, "Ended before 90 s of silence")
         self.assertLessEqual(silence, 91.0, "Ended more than 1 second after it was due")
-        self.assert_untouched(run, "parent")
         self.assertGreaterEqual(len(run.ports[1].of("client")), 14, "The client's connections")
 
     @needs("dead")
@@ -1202,7 +1208,7 @@ class Ending(ProgramCase):
 
     @needs("dead")
     def test_ss_is_run_with_exactly_the_pinned_arguments_and_no_input(self):
-        # Plant: F-ARGS.
+        # Plants: F-ARGS, F-STDIN.
         run = self.seen("dead")
         self.assertEqual({tuple(c["argv"]) for c in run.calls}, {("-HOtinap", run.filter)})
         self.assertEqual({c["stdin"] for c in run.calls}, {"/dev/null"})
@@ -1256,8 +1262,8 @@ class Ending(ProgramCase):
         # Plants: F-TWO-ENDS (each port judged on its own), F-ROUND-UP (96 for 95.999 s),
         # F-PARENT-PID.
         run = self.seen("both_ended")
-        self.ended_once(run)
         self.assert_untouched(run, "parent")
+        self.ended_once(run)
         self.assertEqual(run.out, [ended(run.sessions["a"], run.ports[1:3], 95)])
         self.assertEqual(len(run.ports[2].seen), 0, "Connections to the second held port")
 
@@ -1273,8 +1279,8 @@ class Ending(ProgramCase):
     def test_of_two_sessions_only_the_dead_one_is_ended(self):
         # Plant: F-PARENT-PID.
         run = self.seen("one_of_two")
-        at = self.ended_once(run)
         self.assert_untouched(run, "b", "parent")
+        at = self.ended_once(run)
         self.assertEqual(run.out, [ended(run.sessions["a"], run.ports[1:2], 100 + int(at - run.t0))])
         self.assertEqual(len(run.ports[2].seen), 0, "Connections to the live session's port")
 
@@ -1377,8 +1383,8 @@ class SecondRead(ProgramCase):
 
     def no_end(self, name, lines=()):
         run = self.seen(name)
-        self.assertTrue(any(c["after"] for c in run.calls), "The program read ss a second time")
         self.assert_untouched(run)
+        self.assertTrue(any(c["after"] for c in run.calls), "The program read ss a second time")
         self.assertEqual(run.out, list(lines))
 
     @needs("second_other_pid")
@@ -1400,8 +1406,8 @@ class SecondRead(ProgramCase):
     def test_a_holder_no_longer_named_sshd_session_is_not_signalled(self):
         # The next look finds the other name, so the port's own line follows.
         run = self.seen("second_other_name")
-        self.assertTrue(any(c["after"] for c in run.calls), "The program read ss a second time")
         self.assert_untouched(run)
+        self.assertTrue(any(c["after"] for c in run.calls), "The program read ss a second time")
         self.assertEqual(run.out, ["Left 127.0.0.1:%d: it is held by nginx, not by one sshd-session."
                                    % run.ports[1].number])
 
@@ -1413,8 +1419,8 @@ class SecondRead(ProgramCase):
     @needs("second_two_connections")
     def test_two_connections_at_the_second_read_are_not_signalled(self):
         run = self.seen("second_two_connections")
-        self.assertTrue(any(c["after"] for c in run.calls), "The program read ss a second time")
         self.assert_untouched(run)
+        self.assertTrue(any(c["after"] for c in run.calls), "The program read ss a second time")
         self.assertEqual(run.out, ["Left 127.0.0.1:%d: its sshd-session has 2 connections at the sshd "
                                    "port, not one." % run.ports[1].number])
 
@@ -1430,6 +1436,7 @@ class SecondRead(ProgramCase):
 
     @needs("pid_gone")
     def test_a_pid_that_is_gone_gives_no_line(self):
+        # Plant: F-GONE-RAISES.
         run = self.seen("pid_gone")
         self.assertGreaterEqual(run.calls[-1]["t"] - run.t0, 17.0, "Still looking after the end fell due")
         self.assertEqual(run.out, [])
@@ -1457,10 +1464,12 @@ class NotActedOn(ProgramCase):
 
     @needs("two_pids")
     def test_two_pids_on_one_listener(self):
+        # Plant: F-TWO-PIDS-FIRST.
         self.left("two_pids", "it is held by sshd-session, not by one sshd-session.")
 
     @needs("no_users")
     def test_a_listener_with_no_users(self):
+        # Plant: F-NO-USERS-SILENT.
         self.left("no_users", "who holds it could not be read.")
 
     @needs("two_connections")
@@ -1519,7 +1528,7 @@ class FailedLooks(ProgramCase):
 
     @needs("ss_exits")
     def test_ss_exiting_nonzero_is_one_line_until_a_look_works_or_the_reason_changes(self):
-        # Plants: F-SS-FAIL-NOBODY (no line), F-REPEAT, F-ONCE-EVER.
+        # Plants: F-SS-FAIL-NOBODY (no line), F-REPEAT-WHOLE, F-ONCE-EVER-WHOLE.
         run = self.seen("ss_exits")
         self.assertGreaterEqual(len(run.calls), 15, "Looks")
         self.assertEqual(run.out, [every("ss exited 1"), every("ss exited 2"), every("ss exited 2")])
@@ -1682,7 +1691,7 @@ class Seams(ProgramCase):
 
     @needs("seams_unset")
     def test_with_every_seam_unset_the_real_ports_and_5_seconds_are_used(self):
-        # Plant: F-DEFAULTS.
+        # Plants: F-DEFAULTS, F-LOOK-4.
         self.defaults("seams_unset")
 
     @needs("seams_empty")
@@ -1700,7 +1709,7 @@ class Files(unittest.TestCase):
     def test_the_unit_is_as_pinned(self):
         # Plant: U-UNIT.
         sections = {}
-        with open(os.path.join(SYSTEM, UNIT)) as fh:
+        with open(os.path.join(UNIT_SYSTEM, UNIT)) as fh:
             for line in (ln.strip() for ln in fh):
                 if line.startswith("["):
                     current = sections.setdefault(line, [])
@@ -1717,8 +1726,8 @@ class Files(unittest.TestCase):
     def test_no_other_file_of_box_system_names_a_seam(self):
         # Plant: U-SEAM (a unit setting a seam).
         found, read = [], []
-        for name in sorted(os.listdir(SYSTEM)):
-            path = os.path.join(SYSTEM, name)
+        for name in sorted(os.listdir(UNIT_SYSTEM)):
+            path = os.path.join(UNIT_SYSTEM, name)
             if name in ("install.sh", "agentspace-forwards") or not os.path.isfile(path):
                 continue
             read.append(name)
@@ -1796,9 +1805,9 @@ class StepBase(unittest.TestCase):
         env = {"PATH": self.stubs + ":/usr/bin:/bin", "HOME": self.home, "TMPDIR": self.tmp, "LC_ALL": "C",
                "AGENTSPACE_INSTALL_ONLY": "forwards", "AGENTSPACE_FORWARDS_ROOT": self.froot,
                "AGENTSPACE_INSTALL_WARNINGS": self.warnings}
+        # The script's own stdin is a pipe, so a systemctl that inherited it, not /dev/null, shows.
         r = subprocess.run(["bash", "-c", 'umask 077; exec bash "$0"', self.script], env=env, cwd=self.cwd,
-                           stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.PIPE,
-                           timeout=60)
+                           input=b"", stdout=subprocess.PIPE, stderr=subprocess.PIPE, timeout=60)
         return r.returncode, r.stdout.decode("utf-8", "replace"), r.stderr.decode("utf-8", "replace")
 
     def step(self, state):
@@ -1846,7 +1855,7 @@ class StepBase(unittest.TestCase):
 class StepRuns(StepBase):
 
     def test_a_fresh_root_gets_both_files_and_every_call_in_order(self):
-        # Plants: S-NO-RELOAD, S-NO-ENABLE, S-MODE.
+        # Plants: S-NO-RELOAD, S-NO-ENABLE, S-MODE, S-STDIN.
         self.step("installed")
         self.assertEqual(self.calls(), FRESH)
         self.assert_as_staged()
@@ -1949,13 +1958,14 @@ class StepFailures(StepBase):
         self.addCleanup(os.chmod, folder, 0o755)
 
     def test_a_unit_that_cannot_be_written(self):
-        # Plant: S-FAILS-SCRIPT.
+        # Plants: S-FAILS-SCRIPT, S-NO-WARNINGS-FILE.
         self.locked(self.unit)
         self.fails(re.escape("/etc/systemd/system/%s could not be written (install exited " % UNIT)
                    + r"[1-9][0-9]*\)", [])
         self.assertFalse(os.path.exists(self.program), "The step stops at its first failure")
 
     def test_a_reload_that_fails(self):
+        # Plant: S-NO-STOP.
         self.flag("fail-daemon-reload", "7")
         self.fails(re.escape("systemctl daemon-reload exited 7"), [RELOAD])
         self.assertFalse(os.path.exists(self.program), "The step stops at its first failure")
@@ -1966,6 +1976,7 @@ class StepFailures(StepBase):
                    + r"[1-9][0-9]*\)", [RELOAD])
 
     def test_a_program_that_cannot_be_replaced(self):
+        # Plant: S-LEAVES-NEW.
         os.makedirs(self.program)
         self.fails(re.escape("/usr/local/sbin/agentspace-forwards could not be replaced (mv exited ")
                    + r"[1-9][0-9]*\)", [RELOAD])
