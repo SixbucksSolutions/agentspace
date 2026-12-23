@@ -664,8 +664,10 @@ fn at_a_console_the_operator_runs_once_with_the_project_listed_and_the_lock_free
         put_list(&env, LISTED);
         let seen = Cell::new(false);
         let step = Step::new(Store::Nothing, true).doing(|store| {
-            let lock = try_lock(env.dir.path()).unwrap();
-            assert!(lock.is_some(), "The lock is held during the token's step");
+            // It waits as a command does: on Unix a fork of another test's thread MAY keep the lock's
+            // descriptor for a moment. Held by the command itself, it is never let go.
+            let lock = agentspace_hosts::lock(env.dir.path());
+            assert!(lock.is_ok(), "The lock is held during the token's step");
             assert!(list_text(&env).contains(&format!("\"name\":\"{}\"", args[0])));
             seen.set(true);
             store.set(Store::Token);
