@@ -7623,6 +7623,40 @@ and runs its `install.sh` as root from that folder. The install:
   MUST NOT fail the install** (P4): the step stops at its first failure, leaves no
   `.agentspace-new` file, and prints one `install.sh: warning: the gh and git wrappers are not as
   pinned: ...` line on stderr and in the warnings file, the exit status unchanged.
+- **Then installs the check on the board's ports** (D191 F1; #0512): the program
+  `/usr/local/sbin/agentspace-forwards`, mode 0755, and the service that runs it,
+  `/etc/systemd/system/agentspace-forwards.service`, mode 0644, enabled and active
+  ([The board's ports](#the-boards-ports) says what it does). It prints one line, `Installed:
+  agentspace-forwards ends a dead session that holds the board's ports (<state>)`.
+  - **In this order**: the unit, written only when it is not byte for byte the staged one, then
+    `systemctl daemon-reload`; the program, written only when it differs from the staged one or its
+    mode is not 755, to `<path>.agentspace-new` beside it, then renamed over the old; `systemctl
+    enable --quiet` when the service is not enabled; `systemctl restart` when either file was
+    written, and otherwise `systemctl start` only when the service is not active; and last a check
+    that `systemctl is-enabled` prints `enabled` and `systemctl is-active` prints `active`.
+  - **`<state>`** is `installed` when it wrote a file, `started` when it wrote none and the service
+    was not active, and `already there` otherwise, when it restarts nothing.
+  - **Its failure MUST NOT fail the install** (P4): the step stops at its first failure, leaves no
+    `.agentspace-new` file, prints no `Installed:` line, and prints one line on stderr and in the
+    warnings file, the exit status unchanged: `install.sh: warning: the check that frees a dead
+    session's board ports is not as pinned: <reason>; the host is usable, and the next sync tries
+    again`. `<reason>` is one of:
+
+    | `<reason>` | When |
+    |---|---|
+    | `/etc/systemd/system/agentspace-forwards.service could not be written (install exited <n>)` | The unit could not be written |
+    | `systemctl daemon-reload exited <n>` | systemd did not read the units again |
+    | `/usr/local/sbin/agentspace-forwards could not be written (install exited <n>)` | The new program could not be written beside the old |
+    | `/usr/local/sbin/agentspace-forwards could not be replaced (mv exited <n>)` | The rename failed, a folder at the path included |
+    | `systemctl enable agentspace-forwards.service exited <n>` | The service could not be enabled |
+    | `systemctl restart agentspace-forwards.service exited <n>` | The restart after a write failed |
+    | `systemctl start agentspace-forwards.service exited <n>` | The start of a service that was not active failed |
+    | `after the step, agentspace-forwards.service is '<enabled> <active>' where 'enabled active' was expected` | The last check read anything else |
+
+  - **Its seam is for `box/tests` alone (D63)**: `AGENTSPACE_INSTALL_ONLY=forwards` runs the step
+    alone, its line or its warning included, and exits 0 whatever the step did, and
+    `AGENTSPACE_FORWARDS_ROOT` is a folder put before the step's two paths. The messages name the
+    real paths. No unit, script or file that `sync` installs or runs sets either.
 - **Puts the login user's tool folders on every session's `PATH`** (D61's change, #0166; P5,
   architect, 2026-11-21, for v0.08-T01), in `/etc/environment`, which PAM reads at the start of
   every ssh session, a non-login, non-interactive one included, and reads without expanding
@@ -8133,11 +8167,13 @@ stdout; the `install.sh:` lines go to stderr.** Exit 0 means everything above to
 patch run's start queued when it was due, and `sync` fails on any other exit, **with these
 exceptions: the CloudWatch agent's step, the swap step and the Instance Connect purge, whose
 failures are their `install.sh: warning:` lines and leave the exit 0** (P4; D121; D127; D181 H4),
-and the proof of life's step, whose warning does the same. **Those warnings are the only
+and the proof of life's step, the gh and git wrappers' step and the step for the check on the
+board's ports, whose warnings do the same. **Those warnings are the only
 `install.sh:` lines that do not mean exit 1.** The install's lines are as E0.08-T01-S05 builds
 `box/system/install.sh`, the agent's step as E1.0-T00-S03 (#0287) adds it, the swap step as
-E1.0-T01-S03 (#0302) adds it, and the sshd step's restore program, kept set, `AllowUsers` check,
-purge and running sshd's check as E1.10-T01-S02 (#0488) adds them.
+E1.0-T01-S03 (#0302) adds it, the sshd step's restore program, kept set, `AllowUsers` check,
+purge and running sshd's check as E1.10-T01-S02 (#0488) adds them, and the step for the check on
+the board's ports as E1.13-T01-S02 (#0512) adds it.
 
 <a id="the-boxs-files"></a>
 
@@ -8156,6 +8192,7 @@ purge and running sshd's check as E1.10-T01-S02 (#0488) adds them.
 | `/usr/local/sbin/agentspace-idle-check`, `/etc/systemd/system/agentspace-idle.service`, `agentspace-idle.timer` (enabled, started) | `sync` | Powers the host off when idle (D11), or once its lease horizon and the grace have passed with no session and no patch run (D57) ([The idle check and the lease horizon](#the-idle-check-and-the-lease-horizon)) |
 | `/etc/agentspace/idle.conf` | `sync` | The horizon's grace, `HORIZON_GRACE_MINUTES=15` (D56, D63), alone (D156 T8: the proof stop's 60 minutes has no setting, and `IDLE_MINUTES` and `BUSY_CPU_SECONDS` are not read) |
 | `/usr/local/bin/agentspace-touch`, `/etc/systemd/system/agentspace-alive.service` (enabled), `/etc/ssh/sshrc` | `sync` | The proof of life's stamp, its boot stamp and its per-connection stamp (D153 F11, F12; D156 T9, T11); a foreign `/etc/ssh/sshrc` is left as it is ([The proof of life](#the-proof-of-life)) |
+| `/usr/local/sbin/agentspace-forwards` (root's, mode 0755), `/etc/systemd/system/agentspace-forwards.service` (enabled, started) | `sync` | Ends a dead ssh session that still holds the board's forwarded ports, `127.0.0.1:8811` and `127.0.0.1:53147` (D191 F1 to F6; [The board's ports](#the-boards-ports)) |
 | `/usr/local/bin/localswim` | `sync` | The wrapper agents run as `localswim`; it reads the credential file |
 | `/usr/local/lib/localswim/localswim` | `sync`, built on the laptop | The real localswim CLI |
 | `/usr/local/bin/gh` (root's, mode 0755) | `sync` | The gh wrapper (D181 G6): when neither `GH_TOKEN` nor `GITHUB_TOKEN` is set, an empty value included, and `~/.config/agentspace/github.env` is a readable file, it sets `GH_TOKEN` from that file's first `GITHUB_TOKEN=` line, when the value is not empty, for the one run of `/usr/bin/gh` it starts, its arguments unchanged |
@@ -8163,7 +8200,7 @@ purge and running sshd's check as E1.10-T01-S02 (#0488) adds them.
 | `/usr/local/bin/agentspace-sample`, `/usr/local/bin/agentspace-footprint` | `sync` | Measure a turn (D33) |
 | `/etc/ssh/agentspace_ca.pub` | `sync` | The CA sshd trusts for user certificates |
 | `/etc/ssh/sshd_config.d/50-agentspace-ca.conf` | `sync` | Trusts the CA, and closes root login (D7) |
-| `/etc/ssh/sshd_config.d/51-agentspace-logins.conf` | `sync` | Exempts 127.0.0.1 from login penalties, a 30-second login grace time, a dead client dropped after about 90 seconds (D7, D12), `AcceptEnv AGENTSPACE_NO_PROOF` (D156 T11), and `AllowUsers ubuntu`, so only `ubuntu` logs in (D181 H3) |
+| `/etc/ssh/sshd_config.d/51-agentspace-logins.conf` | `sync` | Exempts 127.0.0.1 from login penalties, a 30-second login grace time, a dead client dropped after about 90 seconds (D7, D12), but not while requests keep reaching the ports it forwards, which `agentspace-forwards` covers for the board's ([The board's ports](#the-boards-ports)), `AcceptEnv AGENTSPACE_NO_PROOF` (D156 T11), and `AllowUsers ubuntu`, so only `ubuntu` logs in (D181 H3) |
 | `/usr/local/sbin/agentspace-sshd-restore` (mode 0755) | `sync`, before any sshd file changes | Puts the kept sshd files back, checks them with `sshd -t` and reloads `ssh.service`; run as root through Run Command when sshd refuses every login (D181 H7; [When sshd refuses every login](#when-sshd-refuses-every-login)) |
 | `/var/lib/agentspace/sshd-previous/` (root's, mode 0700) | `sync`, only when it changed one of the three sshd files and `sshd -t` passed | The kept set: the CA key and drop-ins as they were before the last install that changed them, and `absent`, naming each that was missing; read by `agentspace-sshd-restore` alone, and never written by it ([What sync installs](#what-sync-installs)) |
 | `/etc/environment`, its `PATH` lines | `sync` | Puts the login user's tool folders on every ssh session's `PATH` (#0166); the file's other lines are left as they are ([What sync installs](#what-sync-installs)) |
@@ -8705,6 +8742,98 @@ is not 1 to 6 digits, or is 0, is 300), both read by `agentspace-touch`; `AGENTS
 `install.sh` reads `AGENTSPACE_ALIVE_ROOT`, a folder put before the step's four paths, with
 `AGENTSPACE_INSTALL_ONLY=alive` running the step alone. **No unit, script or file that `sync`
 installs sets any of them.**
+
+### The board's ports
+
+**RFC 2119 keywords in this section; the capitals are load-bearing.** The laptop's board connection
+forwards `127.0.0.1:8811` (the board) and `127.0.0.1:53147` (its watcher's queue) to a Linux host.
+**`/usr/local/sbin/agentspace-forwards` ends that connection's `sshd-session` on the host when its
+client is gone**, so both ports are free for the next connection (D191 F1 to F6; #0506). It runs as
+root under `agentspace-forwards.service`, which starts it at every boot and again 5 seconds after
+it ends.
+
+**Why sshd's own limit is not enough.** sshd drops a dead client about 90 seconds after it goes quiet
+(`ClientAliveInterval 15`, `ClientAliveCountMax 5`), but it counts only a whole interval with nothing
+to do on any of the session's sockets. Requests to the board through the dead forward are such work:
+one every 3 seconds held a dead session for 6 minutes on 2026-12-22.
+
+**What it reads.** Every 5 seconds, one run of `ss -HOtinap` over the sshd port, 22, and the two
+board ports. For each board port:
+
+- **Its holder** is the one process that listens on exactly `127.0.0.1:<port>`, which MUST be named
+  `sshd-session`. A port nothing listens on is held by nothing, and prints nothing.
+- **Its connection** is that process's one established connection at port 22.
+- **Its silence** is that connection's `lastrcv`, the time since the host last received anything
+  from the client. `ss` leaves `lastrcv` out when it is 0, so its absence beside `bytes_received`
+  MUST read as just received (F2).
+
+A session that holds both ports is judged once.
+
+**What it does with the silence:**
+
+| Silence | What it does |
+|---|---|
+| Under 70 seconds | Nothing, and forgets any probe it made |
+| From 70 seconds | Probes at each look: opens one connection to the session's first held port, sends nothing and closes it. A live client answers, and the silence ends |
+| From 90 seconds, once its first probe is 15 seconds old and nothing has come since | Ends the session |
+
+- **A session MUST NOT be ended before a probe of it has gone unanswered for 15 seconds** (F3). A live
+  session that only streams output receives nothing for minutes, so its silence alone proves
+  nothing. A session first seen at 90 seconds or more, as when the service starts, is probed first.
+- **The end** (F4): it opens a pidfd for the process, runs `ss` once more, and sends SIGTERM through
+  the pidfd only when that second read shows the same process, still named `sshd-session`, still
+  listening on a board port over the same one connection, still silent for 90 seconds or more. Otherwise it
+  sends nothing and prints nothing. A session still there at a later look is judged the same way
+  again, and signalled again.
+- **It looks sooner than 5 seconds when an end falls due sooner**, so a dead session ends as it
+  reaches 90 seconds.
+
+**Its journal**, read with `journalctl -u agentspace-forwards`. An end prints one line, with the
+ports the session held:
+
+```
+Ended sshd-session <pid>: it held 127.0.0.1:8811 and 127.0.0.1:53147, and nothing had come from its client for <n> seconds.
+```
+
+**It MUST NOT act on a guess** (F5). A port it leaves prints one of these lines, and the same line for
+that port again only after a look at the port has given something else:
+
+| Line | When |
+|---|---|
+| `Left 127.0.0.1:<port>: it is held by <name>, not by one sshd-session.` | Another program listens there, or more than one process does. In `<name>`, a character other than a letter, a digit, `.`, `_` or `-` is shown as `?` |
+| `Left 127.0.0.1:<port>: who holds it could not be read.` | `ss` named no process for the listener |
+| `Left 127.0.0.1:<port>: its sshd-session has <n> connections at the sshd port, not one.` | It has none, or more than one |
+| `Left 127.0.0.1:<port>: how long its client has been silent could not be read.` | `ss` gave no `bytes_received`, or a `lastrcv` that is not digits |
+| `Left 127.0.0.1:<port>: sshd-session <pid> still holds it after SIGTERM, which is sent again.` | A second signal went to the same session; printed once for the session, naming its first held port |
+
+**A look that cannot be read whole acts on nothing**, and prints one line, once until a look works or
+the reason changes. The next look comes as usual:
+
+| Line | When |
+|---|---|
+| `Left every port: ss exited <n>.` | `ss` failed |
+| `Left every port: ss did not finish within 10 seconds.` | `ss` was ended at its limit |
+| `Left every port: ss could not be started.` | `ss` is missing or cannot be run |
+| `Left every port: ss printed a line that could not be read.` | A line is not in the form it knows |
+| `Left every port: the look failed (<ExceptionType>).` | Anything else went wrong |
+
+**What it MUST NOT do** (F6): write a file, make an ssh connection, stamp the proof of life, change a
+setting, or signal any process but that one `sshd-session`, its own `ss` excepted, which it kills
+at the 10-second limit. A session that holds neither board port is never its business: sshd's own limit alone ends it.
+
+**It takes no arguments**: any argument exits 2 with one line on stderr. **Its seams, for `box/tests`
+and a trial on a private sshd alone** (D63), are read at its start:
+
+| Variable | Replaces | Form |
+|---|---|---|
+| `AGENTSPACE_FORWARDS_SSHD_PORT` | 22 | One port, 1 to 65535 |
+| `AGENTSPACE_FORWARDS_PORTS` | `8811 53147` | 1 to 4 distinct ports, one space between |
+| `AGENTSPACE_FORWARDS_LOOK_SECONDS` | The 5 seconds between looks | Digits with an optional decimal part, over 0 and at most 5 |
+
+- **When any is set, both port variables MUST be set**, so that no test reaches a host's real ports.
+  Any other mix, or a value not of its form, exits 2 with one line on stderr before any `ss` runs.
+  Unset or empty, each is its real value. The 70, 90 and 15 seconds have no seam.
+- **No unit, script or file that `sync` installs sets any of them.**
 
 ### The idle check and the lease horizon
 
