@@ -10073,7 +10073,9 @@ load-bearing. Each fault was read against the code at bb4159d, and each held.
 **#0509, the AWS sign-in:** AWS lets one IAM user's `aws login` last up to 90 days, where it lasted 12 hours
 ([AWS's page](https://docs.aws.amazon.com/IAM/latest/UserGuide/id_users_signin-duration.html)).
 - **K0:** the laptop's AWS CLI, 2.40.2, is upgraded to the latest on Terry's word, since the list of sessions came with
-  2.41.1. The board and every ssh connection run through `aws.exe`, so it MUST be done while none is connected.
+  2.41.1. The board and every ssh connection run through `aws.exe`, so an upgrade can drop them for a few minutes.
+  Terry chose to do it at once ("rip the bandaid off", 2026-12-23), with the work here pushed first. The way back is
+  AWS's own installer for 2.40.2.
 - **K1:** Terry's IAM user's sign-in duration is set to 90 days, in the console or with `aws iam update-login-profile
   --max-signin-session-duration 7776000`. **It is an IAM change, so it is Terry's own or on his typed word.**
 - **K2:** he signs in once more, since a session already open keeps its old end.
