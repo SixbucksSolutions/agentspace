@@ -10129,6 +10129,16 @@ trusted."
 - **F2 as changed (S02's A2):** once the silence is 70 seconds or more, the next look comes at the earlier of 5 seconds
   and the moment the end is due, so a dead session's ports are free within 95 seconds. A socket whose line holds no
   `bytes_received` was not read, and F5 leaves it.
+- **F3, and F2 and F4 above, changed again (S02's A3):** it probes from 30 seconds of silence, not 70, and a session MUST
+  NOT be ended unless its first probe is at least 55 seconds old, not 15. The end still MUST NOT come before 90 seconds of
+  silence, and a dead session's ports are still free within 95. S02's review showed why, on a private sshd: a live
+  session that only streams output, whose client stopped for 22 seconds from its 69th second of silence, was ended at 90.
+  With A3 it takes a stop of about 55 seconds to end one. The cost: a session that streams output through the held ports
+  gets one empty connection to the board about every 30 seconds, and a session already dead when the program starts is
+  ended about 55 seconds after its first look.
+- **Accepted for S02:** when a file is written and its `daemon-reload` or restart then fails, or the install is killed
+  between the two, the next `sync` finds the files as staged and restarts nothing, so the old program runs until the host
+  boots or the files change again. The first run's warning says so, unless it was killed.
 - **I2's first exception (S03):** a host whose instance is missing from the region's answer reads `agentspace: Instance
   <id> was not found.` A call that names one instance fails with AWS's own text instead, which a filter never gives.
 - **I2's second exception (S03):** a sign-in that expires in the middle of a region's calls ends the report after that
