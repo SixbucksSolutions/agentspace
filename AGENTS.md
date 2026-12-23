@@ -451,6 +451,13 @@ lease API: projects ask for compute and get a way to SSH in, without knowing wha
   #0510 to #0515, a dev lead each, on agentspace's EC2 host under an `xl` lease of his choice (D192 L1, L6). The app
   starts at most five sessions working at once without a card, so dev lead 6 (#0515) went up as a card for Terry to
   start.
+- **v1.13-T01's six coding stories were merged by 10:38am Eastern, 2026-12-23,** six dev leads on agentspace's EC2
+  host and one Windows runner: #0511 (0a00e5e), #0514 (1e0cbb1), #0510 (3acac5c), #0512 (c18f7d5), #0513 (572eb56) and
+  #0515 (6d5f3b4c), each in Ready For Review. Its rulings are in D191, and its run record is
+  [docs/runs/v1.13-t01.md](docs/runs/v1.13-t01.md). **#0509 keeps v1.13's epic, #0508, in In Progress** until the keeper's
+  `status -All` about 8:07am Eastern, 2026-12-24, shows that the 90-day sign-in held for a day. Its found card, #0516, is in
+  Backlog until Terry says which release takes it. **Nothing of v1.13 is installed:** D192 L4's live check on a throwaway
+  `linux/amd64` host comes first, then the install (L5), each on Terry's word.
 - **Where v1.0 got to before its layout:** D105 to D121 in [docs/decisions.md](docs/decisions.md), from
   2026-11-28. The real project is ItineraryWatch, on `linux/arm64` (D105, D106, D109, D110). Every
   host moved to us-east-2, and the four us-west-2 hosts were torn down (D107). v1.0-T00 ran ahead of
