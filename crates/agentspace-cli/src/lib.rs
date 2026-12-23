@@ -81,6 +81,9 @@ pub enum ErrorCode {
     InvalidState,
     /// From v1.12: the caller's AWS sign-in has expired or is missing (D187, D188 L4).
     SignInExpired,
+    /// From v1.13: the project has no host on the lease's platform and is not on the project list
+    /// (D191 U1).
+    UnknownProject,
 }
 
 impl ErrorCode {
@@ -88,7 +91,7 @@ impl ErrorCode {
         match self {
             ErrorCode::Internal | ErrorCode::SignInExpired => 1,
             ErrorCode::Usage | ErrorCode::InvalidValue | ErrorCode::OutOfRange => 2,
-            ErrorCode::NotFound => 3,
+            ErrorCode::NotFound | ErrorCode::UnknownProject => 3,
             ErrorCode::InvalidState => 4,
         }
     }
@@ -102,6 +105,7 @@ impl ErrorCode {
             ErrorCode::NotFound => "not_found",
             ErrorCode::InvalidState => "invalid_state",
             ErrorCode::SignInExpired => "sign_in_expired",
+            ErrorCode::UnknownProject => "unknown_project",
         }
     }
 }

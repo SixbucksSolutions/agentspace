@@ -1,0 +1,31 @@
+diff --git a/crates/agentspace-cli/src/commands/create.rs b/crates/agentspace-cli/src/commands/create.rs
+--- a/crates/agentspace-cli/src/commands/create.rs
++++ b/crates/agentspace-cli/src/commands/create.rs
+@@ -421,7 +421,6 @@
+     let req = request(cmd, world, reader)?;
+     let paths = paths(world)?;
+     let dir = state_dir(&paths, Sub::Create)?;
+-    known_project::check(world, &paths, &req.project, &req.platform)?;
+     sign_in::check(world, &paths, Sub::Create, "No lease was made.")?;
+     let checked = flag(cmd, WAIT).map(|_| (world.now)());
+     let held = lock(dir).map_err(store_error)?;
+diff --git a/crates/agentspace-driver-ec2/src/host.rs b/crates/agentspace-driver-ec2/src/host.rs
+--- a/crates/agentspace-driver-ec2/src/host.rs
++++ b/crates/agentspace-driver-ec2/src/host.rs
+@@ -254,7 +254,15 @@
+ /// `UnknownProject` when no entry names it, on any platform (D191 U1; pin N2).
+ fn not_approved(list: &hosts::Projects, req: &PlaceRequest) -> Placed {
+     if !hosts::is_listed(list, req.project) {
+-        return Placed::UnknownProject;
++        return Placed::Unsatisfiable {
++            reasons: vec![Reason {
++                code: "no_capacity",
++                message: format!(
++                    "No capacity can be found for project '{}': it has no host and is not on agentspace's project list.",
++                    req.project
++                ),
++            }],
++        };
+     }
+     Placed::Unsatisfiable {
+         reasons: vec![Reason {

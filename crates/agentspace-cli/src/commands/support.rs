@@ -283,7 +283,7 @@ pub fn paths(world: &World<'_>) -> Result<Paths, LeaseError> {
 }
 
 /// The state folder, or the no-home failure when it is the default one under a home that is not
-/// set (lease-api.md, Exit codes and errors, step 4, gap FB-22), or the working-folder failure.
+/// set (lease-api.md, Exit codes and errors, step 5, gap FB-22), or the working-folder failure.
 pub fn state_dir(paths: &Paths, sub: Sub) -> Result<&Path, LeaseError> {
     paths
         .usable(&paths.resolved.state_dir, sub)?

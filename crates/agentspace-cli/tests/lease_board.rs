@@ -1773,6 +1773,18 @@ impl Bin {
         }
     }
 
+    /// A home whose project list names `swim` for windows/amd64 alone, so that a `create` for it on
+    /// linux/arm64 is `unsatisfiable` with `no_capacity`, which needs no CA, no host and no run. A
+    /// project the list does not name is refused instead (lease-api.md, The project check; D191 U1).
+    fn listing_swim() -> Bin {
+        let bin = Bin::new();
+        write_text(
+            &bin.home.join(".agentspace").join("projects.json"),
+            r#"{"version":0,"projects":[{"name":"swim","approved":"2026-11-20","platforms":[{"platform":"windows/amd64","approved":"2026-11-26"}]}]}"#,
+        );
+        bin
+    }
+
     fn appdata(&self) -> PathBuf {
         self.home.join("AppData").join("Local")
     }
@@ -5595,12 +5607,12 @@ fn run_doc(run: &Run) -> Value {
 fn the_built_program_decrypts_the_credential_in_a_moved_home_and_makes_a_board_lease() {
     // The program under test reads bot.json with the real DPAPI, as the process it is. Its
     // USERPROFILE, HOME, LOCALAPPDATA and APPDATA are all in the throwaway home (`Command::env`),
-    // TMP and TEMP are kept, and the project is not on the project list, so that the lease is
-    // `unsatisfiable` with `no_capacity` and needs no CA, no host and no run (conformance.md, What
+    // TMP and TEMP are kept, and the project is listed for another platform alone, so that the lease
+    // is `unsatisfiable` with `no_capacity` and needs no CA, no host and no run (conformance.md, What
     // v0.11 changes). If DPAPI could not decrypt under the moved home, the run would fail with the
     // credential's message, and that is the report (N-something), never worked around here.
     let standin = standard_standin();
-    let bin = Bin::new();
+    let bin = Bin::listing_swim();
     bin.credential_for(&standin);
     let run = bin.run(&[
         "lease",
@@ -5687,7 +5699,7 @@ fn the_built_program_never_goes_through_a_proxy_whatever_the_environment_says() 
     let board = standard_standin();
     let proxy = standard_standin();
     let url = format!("http://127.0.0.1:{}", proxy.port);
-    let bin = Bin::new();
+    let bin = Bin::listing_swim();
     bin.credential_for(&board);
     let mut cmd = bin.command(&[
         "lease",
@@ -5724,7 +5736,7 @@ fn the_built_program_reads_no_variable_of_localswims_and_none_of_its_own_for_the
     // where nothing listens, and LOCALSWIM_TOKEN to another value, and the read still reaches the
     // stand-in with the credential's token", and no AGENTSPACE_* variable names the receipt.
     let board = standard_standin();
-    let bin = Bin::new();
+    let bin = Bin::listing_swim();
     bin.credential_for(&board);
     let dead = {
         let l = TcpListener::bind(("127.0.0.1", 0)).unwrap();

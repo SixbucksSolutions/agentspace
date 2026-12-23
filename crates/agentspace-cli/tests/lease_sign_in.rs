@@ -62,6 +62,20 @@ impl Home {
         self.0.path().join("home")
     }
 
+    /// Lists `demo` for windows/amd64 alone, so that a `create` for it on linux/arm64 passes the
+    /// project check, which comes before the sign-in's (D191 U2), and is `unsatisfiable`.
+    fn listing_demo() -> Home {
+        let home = Home::new();
+        let dot = home.home().join(".agentspace");
+        fs::create_dir_all(&dot).expect("The folder can be made");
+        fs::write(
+            dot.join("projects.json"),
+            r#"{"version":0,"projects":[{"name":"demo","approved":"2026-11-20","platforms":[{"platform":"windows/amd64","approved":"2026-11-26"}]}]}"#,
+        )
+        .expect("The project list can be written");
+        home
+    }
+
     fn stand_in(&self, name: &str) -> PathBuf {
         self.0.path().join(name)
     }
@@ -100,11 +114,18 @@ impl Home {
 }
 
 /// Each command that checks fails with its exact document, exit 1 and an empty stdout, makes the one
-/// call, and leaves an empty home empty: no folder either.
+/// call, and leaves an empty home empty: no folder either. A `create`'s home holds the project list
+/// alone, and holds it alone after.
 #[test]
 fn an_expired_sign_in_is_one_error_document_and_leaves_an_empty_home_empty() {
     for (line, sub, outcome) in CHECKING {
-        let home = Home::new();
+        let creates = sub == "create";
+        let home = if creates {
+            Home::listing_demo()
+        } else {
+            Home::new()
+        };
+        let before = home.files();
         let aws = AwsStandIn::expired(&home.stand_in("aws"));
         let run = home.run(line, &aws.path());
         assert_eq!(
@@ -121,8 +142,17 @@ fn an_expired_sign_in_is_one_error_document_and_leaves_an_empty_home_empty() {
         assert!(run.stdout.is_empty(), "{line:?}");
         assert_eq!(aws.starts(), 1, "{line:?}");
         assert_eq!(aws.args(), ARGUMENTS, "{line:?}");
+        assert!(home.files() == before, "{line:?}: a file was changed");
         let made = fs::read_dir(home.home()).unwrap().count();
-        assert_eq!(made, 0, "{line:?}: something was made in the home");
+        assert_eq!(
+            made,
+            usize::from(creates),
+            "{line:?}: something was made in the home"
+        );
+        if creates {
+            let made = fs::read_dir(home.home().join(".agentspace")).unwrap();
+            assert_eq!(made.count(), 1, "{line:?}: the project list alone");
+        }
     }
 }
 
@@ -162,7 +192,7 @@ fn nothing_the_call_writes_reaches_an_output_or_a_file() {
             (255, format!("{secret} {}", EXPIRED.trim_start())),
             (254, format!("{secret} AccessDenied\n")),
         ] {
-            let home = Home::new();
+            let home = Home::listing_demo();
             let aws = AwsStandIn::failing(&home.stand_in("aws"), code, &say);
             let run = home.run(line, &aws.path());
             assert!(aws.starts() >= 1, "{line:?}: the call was made");

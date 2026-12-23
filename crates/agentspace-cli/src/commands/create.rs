@@ -14,6 +14,7 @@ use agentspace_state::{
 use serde_json::Value;
 
 use super::board::{self, BoardRead, EpicReader, Localswim};
+use super::known_project;
 use super::plan::read_plan;
 use super::release::release_id;
 use super::show::{Wait, show, wait_bound};
@@ -281,8 +282,16 @@ fn draw_id(world: &World<'_>, file: &StateFile, project: &str) -> Result<String,
     ))
 }
 
-/// The record of a placed lease, with the driver's name (docs/state.md, The lease state file).
-fn record_of(req: &Request, id: &str, now: i64, placed: Placed, driver: &str) -> Record {
+/// The record of a placed lease, with the driver's name (docs/state.md, The lease state file), or
+/// the `unknown_project` failure when place did not know the project, of which no record is ever made
+/// (driver.md, Place a lease; D191 U1; pin N2).
+fn record_of(
+    req: &Request,
+    id: &str,
+    now: i64,
+    placed: Placed,
+    driver: &str,
+) -> Result<Record, LeaseError> {
     let mut record = Record {
         // Only `create` writes these two, once, in the record it appends (docs/state.md, What a
         // plan lease adds; pin P17).
@@ -331,13 +340,14 @@ fn record_of(req: &Request, id: &str, now: i64, placed: Placed, driver: &str) ->
                     .collect(),
             );
         }
+        Placed::UnknownProject => return Err(known_project::failure(&req.project)),
     }
-    record
+    Ok(record)
 }
 
-/// `create`: the values, then the sign-in (or no home), then the records under the lock, then a
-/// driver, then the context (or no home), then an ID, the place, the record, its document, and the
-/// write.
+/// `create`: the values, then the state folder (or no home), then whether the project is known, then
+/// the sign-in, then the records under the lock, then a driver, then the context (or no home), then
+/// an ID, the place, the record, its document, and the write.
 ///
 /// A plan that no size holds goes the same way up to the place, which it never reaches: in its
 /// stead the CLI checks that the lease's way to reach its host is installed, as the place would,
@@ -411,6 +421,7 @@ fn create_once(
     let req = request(cmd, world, reader)?;
     let paths = paths(world)?;
     let dir = state_dir(&paths, Sub::Create)?;
+    known_project::check(world, &paths, &req.project, &req.platform)?;
     sign_in::check(world, &paths, Sub::Create, "No lease was made.")?;
     let checked = flag(cmd, WAIT).map(|_| (world.now)());
     let held = lock(dir).map_err(store_error)?;
@@ -451,7 +462,7 @@ fn create_once(
             .map_err(|f| driver_failure(Sub::Create, &f))?,
     };
     let ready = matches!(placed, Placed::Ready { .. });
-    let record = record_of(&req, &id, now, placed, driver.name());
+    let record = record_of(&req, &id, now, placed, driver.name())?;
     let doc = lease_document(&record, now);
     let undo = Undo {
         driver,

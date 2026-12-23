@@ -1,0 +1,13 @@
+diff --git a/crates/agentspace-cli/src/commands/create.rs b/crates/agentspace-cli/src/commands/create.rs
+--- a/crates/agentspace-cli/src/commands/create.rs
++++ b/crates/agentspace-cli/src/commands/create.rs
+@@ -421,8 +421,8 @@
+     let req = request(cmd, world, reader)?;
+     let paths = paths(world)?;
+     let dir = state_dir(&paths, Sub::Create)?;
++    sign_in::check(world, &paths, Sub::Create, "No lease was made.")?;
+     known_project::check(world, &paths, &req.project, &req.platform)?;
+-    sign_in::check(world, &paths, Sub::Create, "No lease was made.")?;
+     let checked = flag(cmd, WAIT).map(|_| (world.now)());
+     let held = lock(dir).map_err(store_error)?;
+     // The clock is read once the lock is held, never before a wait on it.

@@ -433,22 +433,43 @@ mod reasons {
         assert_eq!(detach.count(), 0);
     }
 
+    /// The project list with one project, `elsewhere`, approved for windows/amd64 alone, so that its
+    /// lease on a linux platform is `no_capacity`. An unlisted one would be unknown (D191 U1).
+    fn list_elsewhere(fx: &Fx) {
+        fx.write_project_entries(&[PE::approving("elsewhere", &["windows/amd64"])]);
+    }
+
     #[test]
     fn xs_on_linux_amd64_is_supported_so_it_gives_no_unsupported_size() {
         let (fx, detach) = world();
-        let reasons = unsatisfiable(&fx, &detach, "unlisted", "linux/amd64", "agent-linux", "xs");
+        list_elsewhere(&fx);
+        let reasons = unsatisfiable(
+            &fx,
+            &detach,
+            "elsewhere",
+            "linux/amd64",
+            "agent-linux",
+            "xs",
+        );
         let codes: Vec<&str> = reasons.iter().map(|(c, _)| c.as_str()).collect();
         assert_eq!(codes, ["no_capacity"]);
     }
 
     #[test]
     fn xs_s_m_l_and_xl_are_each_supported_so_none_gives_unsupported_size() {
-        // A project that is not listed has no host: the one reason is `no_capacity`, which reads no
-        // file and starts nothing, and `unsupported_size` is in no answer.
+        // A project listed for another platform has no host here: the one reason is `no_capacity`,
+        // which starts nothing, and `unsupported_size` is in no answer.
         let (fx, detach) = world();
+        list_elsewhere(&fx);
         for size in SIZES {
-            let reasons =
-                unsatisfiable(&fx, &detach, "unlisted", "linux/arm64", "agent-linux", size);
+            let reasons = unsatisfiable(
+                &fx,
+                &detach,
+                "elsewhere",
+                "linux/arm64",
+                "agent-linux",
+                size,
+            );
             let codes: Vec<&str> = reasons.iter().map(|(c, _)| c.as_str()).collect();
             assert_eq!(codes, ["no_capacity"], "{size}");
         }

@@ -1,0 +1,1 @@
+{"code":"unknown_project","message":"Project 'swimcaoch' is not known to agentspace. No lease was made. Check the name, or create the project with 'agentspace project create swimcaoch', then run this command again.","field":"project","state":"unsatisfiable"}

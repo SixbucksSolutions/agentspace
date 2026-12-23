@@ -107,7 +107,7 @@ fn the_error_document_is_valid_against_the_error_schema_for_every_usage_error_sh
         schema["properties"]["code"]["enum"]
             .as_array()
             .map(Vec::len),
-        Some(7)
+        Some(8)
     );
     let lines = [
         args(&[]),
@@ -199,7 +199,7 @@ fn a_usage_error_carries_a_code_and_a_message_and_a_field_only_in_the_five_cases
 #[test]
 fn an_internal_error_carries_only_a_code_and_a_message() {
     // A create for the box's project with no CA, in the throwaway home of `command`, fails `internal`:
-    // a project with no host and not on the project list is answered `no_capacity` before any CA check.
+    // a project with no host and not on the project list is `unknown_project` before any CA check.
     let run = run_str(&["lease", "create", "--project", "swimcoach"]);
     let doc = doc_of(&run);
     assert_eq!(doc.as_object().map(|o| o.len()), Some(2));

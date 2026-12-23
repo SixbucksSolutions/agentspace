@@ -189,6 +189,38 @@ fn a_board_lease_is_the_plan_lease_and_records_where_its_plan_came_from() {
     assert_eq!(r.plan, Some(serde_json::from_str::<Value>(PLAN_3).unwrap()));
 }
 
+/// The board read is one of the values, so it comes before the project check (D191 U2; architect,
+/// 2026-12-23, for v1.13-T01, pin N4): one that fails is reported, and no check is made; and a board
+/// lease of a project agentspace does not know fails after its one read, and records nothing. The
+/// first half has no plant; the second is plant up1's.
+#[test]
+fn the_board_is_read_before_the_project_check() {
+    let unknown = |log: &Log| -> Vec<Box<dyn Driver>> {
+        let mut fake = Fake::new("fake", log);
+        let log = log.clone();
+        fake.on_project = Box::new(move |_, project, _| {
+            log.borrow_mut().push(format!("check_project {project}"));
+            ProjectCheck::Unknown
+        });
+        vec![Box::new(fake)]
+    };
+    let (env, log) = (Env::new(), Log::default());
+    let reader = Scripted::new(Err(BoardError::UnknownBoard));
+    let out = run(&env, &board_line(&[]), &unknown(&log), &reader);
+    assert_eq!(err(&out)["field"], "board");
+    assert_eq!(reader.calls(), 1);
+    assert!(log_of(&log).is_empty(), "No check is made");
+
+    let (env, log) = (Env::new(), Log::default());
+    let reader = Scripted::plan(PLAN_3);
+    let out = run(&env, &board_line(&[]), &unknown(&log), &reader);
+    assert_eq!(err(&out)["code"], "unknown_project");
+    assert_eq!(out.exit_code, 3);
+    assert_eq!(reader.calls(), 1);
+    assert_eq!(log_of(&log), ["check_project demo"]);
+    assert!(!env.state_dir().exists(), "Nothing is made");
+}
+
 #[test]
 fn the_same_plan_and_turn_give_the_same_lease_from_a_file_and_from_an_epic() {
     for turn in [None, Some("T01"), Some("T02"), Some("T03")] {

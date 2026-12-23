@@ -36,6 +36,7 @@ fn code_name(code: &ErrorCode) -> &'static str {
         ErrorCode::NotFound => "not_found",
         ErrorCode::InvalidState => "invalid_state",
         ErrorCode::SignInExpired => "sign_in_expired",
+        ErrorCode::UnknownProject => "unknown_project",
     }
 }
 
@@ -149,8 +150,8 @@ fn a_lease_error_carries_its_code_message_field_lease_id_and_state() {
 }
 
 #[test]
-fn error_codes_are_the_seven_of_the_table() {
-    // An exhaustive match: an eighth code, or a missing one, stops this from compiling.
+fn error_codes_are_the_eight_of_the_table() {
+    // An exhaustive match: a ninth code, or a missing one, stops this from compiling.
     let all = [
         ErrorCode::Internal,
         ErrorCode::Usage,
@@ -159,6 +160,7 @@ fn error_codes_are_the_seven_of_the_table() {
         ErrorCode::NotFound,
         ErrorCode::InvalidState,
         ErrorCode::SignInExpired,
+        ErrorCode::UnknownProject,
     ];
     let names: Vec<&str> = all.iter().map(code_name).collect();
     assert_eq!(
@@ -170,17 +172,19 @@ fn error_codes_are_the_seven_of_the_table() {
             "out_of_range",
             "not_found",
             "invalid_state",
-            "sign_in_expired"
+            "sign_in_expired",
+            "unknown_project"
         ]
     );
 }
 
 #[test]
 fn execute_in_returns_the_exit_code_of_the_error_code_for_each_line() {
-    let cases: [(&[&str], i32); 9] = [
-        // The box's project with no CA fails `internal`: any other project has no host and is
-        // answered `no_capacity`, which needs no CA (driver.md, Where it places a lease).
+    let cases: [(&[&str], i32); 10] = [
+        // The box's project with no CA fails `internal`: any other project has no host and is not
+        // listed, so it is unknown, which needs no CA (driver.md, Where it places a lease).
         (&["lease", "create", "--project", "swimcoach"], 1),
+        (&["lease", "create", "--project", "other"], 3),
         (&["lease", "list"], 0),
         (&["lease", "get", ID], 3),
         (&[], 2),

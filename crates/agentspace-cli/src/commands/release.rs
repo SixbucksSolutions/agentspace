@@ -85,7 +85,7 @@ pub fn release_id(id: &str, world: &World<'_>) -> Result<Value, LeaseError> {
     };
     // A `pending` lease needs no file, so with no home folder its driver's cleanup is skipped and
     // the release still succeeds (driver.md, Release a lease, pin P16; lease-api.md, Exit codes
-    // and errors, step 4). A later release of the `released` lease, with the home set, removes
+    // and errors, step 5). A later release of the `released` lease, with the home set, removes
     // what is left.
     let driver = driver.filter(|_| record.state != "pending" || paths.has_home());
     if let Some(driver) = driver {

@@ -15,7 +15,7 @@
   "reasons": [
     {
       "code": "no_capacity",
-      "message": "No capacity can be found for project 'newproject': it has no host and is not on agentspace's project list."
+      "message": "No capacity can be found for project 'newproject' on platform 'linux/arm64': it has no host there and is not approved for that platform on agentspace's project list."
     }
   ]
 }

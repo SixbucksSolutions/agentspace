@@ -66,7 +66,8 @@ prototype stay as the record of the change.
   [the driver's name](#the-drivers-name)
 - [The operations](#the-operations): [place a lease](#place-a-lease),
   [renew a lease](#renew-a-lease), [release a lease](#release-a-lease),
-  [check a pending lease](#check_pending)
+  [check a pending lease](#check_pending), [check the project](#check_project),
+  [check the sign-in](#check_sign_in)
 - [Unsatisfiable requests](#unsatisfiable-requests)
 - [Reachability](#reachability)
 - [The EC2 driver](#the-ec2-driver): [what it supports](#what-it-supports),
@@ -88,9 +89,10 @@ prototype stay as the record of the change.
 
 ### The boundary
 
-**The boundary is five operations: place a lease, renew a lease, release a lease, check a
-pending lease ([`check_pending`](#check_pending), from v0.07, D48), and check the sign-in
-([`check_sign_in`](#check_sign_in), from v1.12, D187).** The CLI asks nothing else of
+**The boundary is six operations: place a lease, renew a lease, release a lease, check a
+pending lease ([`check_pending`](#check_pending), from v0.07, D48), check the sign-in
+([`check_sign_in`](#check_sign_in), from v1.12, D187), and check the project
+([`check_project`](#check_project), from v1.13, D191).** The CLI asks nothing else of
 a driver. `list` never calls one, `get` calls only `check_pending`, and only for a lease whose
 stored state is `pending`, and with `--wait` `check_sign_in`, and no command calls one of the first four
 for a lease that is `unsatisfiable`. Which
@@ -161,7 +163,8 @@ operations are unchanged ([Q10](#open-questions), closed).
 ([lease-api.md](lease-api.md#exit-codes-and-errors)). A driver MUST NOT produce another code:
 `not_found`, `invalid_state`, `usage`, `invalid_value` and `out_of_range` are the CLI's, and are
 decided before any driver is asked to do anything. `sign_in_expired` is the CLI's too, from what
-[`check_sign_in`](#check_sign_in) answers, which is a result and never a failure.
+[`check_sign_in`](#check_sign_in) answers, which is a result and never a failure, and so, from v1.13, is
+`unknown_project`, from what [`check_project`](#check_project) or [place](#place-a-lease) answers.
 - **The CLI MUST print every driver failure as `internal`, whatever the failure holds, and MUST
   NOT look inside the cause for an error of its own** (architect, 2026-11-19, gap FA-22). A driver
   MUST NOT produce a lease error, so a conforming driver never puts this rule to the test.
@@ -226,7 +229,8 @@ MUST NOT read it as a contract. `ssh -G <alias>` prints it all the same, which i
 ### Ordering and concurrency
 
 **The CLI takes the lease state file's lock before it asks a driver anything but
-[`check_sign_in`](#check_sign_in), which it asks before it takes the lock, and holds it until
+[`check_project`](#check_project) and [`check_sign_in`](#check_sign_in), which it asks, in that order,
+before it takes the lock, and holds it until
 the operation is over**: until it has recorded the outcome, or, for a release, until the driver's
 release step has returned, since a release's record is written between its two steps
 ([Release a lease](#release-a-lease); [state.md](state.md#the-lease-state-file) owns the file, and
@@ -336,6 +340,7 @@ under.
 | [Place a lease](#place-a-lease) | `create` | A lease ID, project, platform, profile, size and TTL | The CLI has chosen an ID whose alias no kept lease uses |
 | [Renew a lease](#renew-a-lease) | `renew` | A lease's new certificate | The lease is `ready` |
 | [Release a lease](#release-a-lease) | `release`, and `create` when it fails after a `ready` place | In two steps: a check that the alias's place holds no other lease's file, then the lease's connections on the caller's machine ended and its local credential and alias gone | The lease's stored state is `ready` or `released`, or `pending` with a `driver`, or it has just been placed |
+| [Check the project](#check_project) | `create` | Whether agentspace knows the project | Before the sign-in is checked and the lease records are read; from v1.13 |
 | [Check the sign-in](#check_sign_in) | `create`, `renew`, `touch`, and `get` with `--wait` | Whether the caller's sign-in to the backend works | Before the lease records are read, and again during a `--wait`; from v1.12 |
 | [Check a pending lease](#check_pending) | `get` | Nothing it returns: the driver carries on with the lease's placement, if it needs to | The lease's stored state is `pending` |
 
@@ -382,6 +387,11 @@ driver's release step also appends one line to `release.log` in it
 | `unsatisfiable` | Reasons, 1 to 4 | The request cannot be met as asked ([Unsatisfiable requests](#unsatisfiable-requests)). Nothing was issued |
 | `pending` | None | Accepted, not yet ready. No credential has been issued. The prototype's driver never answers it; the EC2 driver answers it from v0.07 for a project whose host is not `ready`, and from v0.09 for one whose `ready` host is to be resized for it, or has no recorded type the map holds, or that has a `pending` lease already, and from v1.05 for a lease exactly its `ready` host's size while no other live `ready` lease of the project on the platform holds the host (D153 F1, D156 T4; [Where it places a lease](#where-it-places-a-lease)) |
 
+- **From v1.13, place MAY also answer that the project is unknown** (D191 U1; architect, 2026-12-23, for
+  v1.13-T01, pin N2), which is no state, since no lease is made: agentspace does not know the project, as
+  [`check_project`](#check_project) defines it. It MUST have issued, written and started nothing. The CLI
+  asks `check_project` first, so this is the answer only when that check could not decide, or what it read
+  changed since.
 - **A result's members that do not belong to its state MUST be left out.** A driver MUST NOT
   answer any other state.
 - **Host alias:** the lease's alias, as [lease-api.md](lease-api.md#fields) says for
@@ -448,6 +458,7 @@ third point). The check MUST NOT change anything on the caller's machine.
 | `ready` | Records the lease `ready` with its expiry, host alias and user, and the driver's name; prints it; exits 0 |
 | `unsatisfiable` | Records the lease `unsatisfiable` with its reasons and the driver's name; prints it; exits 0; asks no more of any driver for it |
 | `pending` | Records the lease `pending` with the driver's name, and no `expires_at`, `ssh` or `reasons` ([state.md](state.md#the-lease-state-file)); prints it; exits 0. The lease leaves `pending` by the driver's own work, never by the CLI's: for the EC2 driver, a finished provisioning run calls [`place_pending`](#place_pending), which makes it `ready` or, from v0.09, `unsatisfiable` with `no_capacity` (D68), and `get` asks [`check_pending`](#check_pending) in the meantime ([Q3](#open-questions), closed for the EC2 driver) |
+| The project is unknown, from v1.13 | Records nothing, and ends the command with `unknown_project`, exit 3, the same error [`check_project`](#check_project) leads to |
 | A failure | Records nothing, and ends the command with `internal`, exit 1 |
 
 **A failed place MUST remove every file and folder it made, and MUST NOT disturb anything that
@@ -838,6 +849,55 @@ or the one `AGENTSPACE_AWS_CMD` names:
   this check is for. A program that is
   missing or cannot be started is `unknown` too.
 
+### check_project
+
+**Says whether agentspace knows a project, before a `create` does anything for it** (from v1.13; #0515,
+D191 U1, U2). It changes nothing. The code's boundary has it with a default that answers `unsure`, since a
+driver that makes no check cannot say that a project is unknown (architect, 2026-12-23, for v1.13-T01, pin
+N1). That is all a driver that keeps no list of projects needs.
+
+**The request:**
+
+| Input | Value | Notes |
+|---|---|---|
+| Home folder | A full path, or none when the CLI has none | Where the driver reads what decides it. |
+| Project | A normalized [project](lease-api.md#project) name | The lease's project. |
+| Platform | A normalized [platform](lease-api.md#platform) | Any well-formed one, supported or not. |
+
+**The result is one of three, and there is no failure:**
+- **`known`**: agentspace knows the project. The CLI goes on.
+- **`unknown`**: it does not. The CLI fails the command with `unknown_project`
+  ([lease-api.md, The project check](lease-api.md#the-project-check)).
+- **`unsure`**: what decides it could not be read. The CLI goes on as it does for `known`, says nothing of
+  it, and place decides.
+
+**What a driver MUST and MUST NOT do in it:**
+- **It MUST NOT write anything, take any lock, call its backend or start a program**, so that the error
+  comes at once and leaves nothing.
+- **It MUST NOT answer `unknown` when something it needs could not be read**, since that fails the
+  caller's command.
+- **It MUST judge the project alone**: a platform, profile or size that the driver does not support is
+  place's to answer, once the project is known (pin N3).
+
+**When the CLI asks:** once for each `create`, before [`check_sign_in`](#check_sign_in), and before it takes
+the lease state lock or reads the records. No other command asks. It asks the driver that it would ask to
+place a lease ([The driver's name](#the-drivers-name)).
+
+**The EC2 driver's check** reads [the host registry](state.md#the-host-registry), then, only when that holds
+no record of the project on the lease's platform, [the project list](state.md#the-project-list):
+- **A record of the project on the platform is `known`**, in state `ready`, `creating` or `failed`, and the
+  project list is not read, so one that is not valid never matters to a project that has a host. A record on
+  another platform alone does not make it `known`.
+- **With no such record, an entry on the project list is `known`, whatever platforms it approves.** Whether
+  the entry approves the lease's platform is place's to decide
+  ([Where it places a lease](#where-it-places-a-lease)).
+- **Both files read, and neither naming the project, is `unknown`.** A missing file reads as one that holds
+  nothing, as for place.
+- **No home folder, or a file it needs that cannot be read or does not validate, is `unsure`.** Place then
+  fails with `internal`, as below.
+- **It takes no `hosts.lock`**: agentspace replaces each file whole, and place reads both again under its
+  lock.
+
 ## Unsatisfiable requests
 
 **A request the driver cannot meet MUST end `unsatisfiable`, with a reason for every value it
@@ -850,10 +910,11 @@ cannot meet, and never be met by something else (D5).**
   rules of [lease-api.md](lease-api.md#fields).** A reason's message quotes the normalized value
   that cannot be met, and names no backend (D1).
 - **`no_capacity`** is for a request that is supported, but for which no capacity can be found.
-  The prototype's driver never has a reason to answer it. The EC2 driver answers it from v0.07 for
-  a project that has no host and is not on the project list (D54;
-  [Where it places a lease](#where-it-places-a-lease)), and from v0.12 for a project that has no
-  host on the lease's platform and that the project list does not approve for it (D91). From v0.09 it also answers it for a size
+  The prototype's driver never has a reason to answer it. The EC2 driver answers it from v0.12 for a
+  project that has no host on the lease's platform and whose entry on the project list does not approve it
+  (D91; [Where it places a lease](#where-it-places-a-lease)). From v0.07 until v1.13 it also answered it
+  for a project that has no host and no entry (D54), which is now unknown, and no lease
+  (D191 U1; [`check_project`](#check_project)). From v0.09 it also answers it for a size
   larger than the recorded type of the project's `ready` host while another live `ready` lease of
   the project holds that host, from place at once ([On a `ready` host](#on-a-ready-host), row 5),
   and from [`place_pending`](#place_pending) after a run (D66, D68; architect, 2026-11-23, for
@@ -1311,7 +1372,8 @@ another platform: a lease of the project counts only when its record's `platform
 lease's (D91). **A missing `hosts.json` reads as a registry with no records** (D128, which ends
 D45's seed; [state.md, The host registry](state.md#the-host-registry)): every project, swimcoach's
 included, has no record, so a lease of a project the list approves for its platform answers
-`pending` and makes its host, and a lease of any other project answers `no_capacity`. Nothing is implied of
+`pending` and makes its host, one of a project it lists for other platforms alone answers `no_capacity`, and a project it does
+not list is unknown (D191 U1). Nothing is implied of
 a missing file: no record and no type. The project list is
 [state.md, The project list](state.md#the-project-list), and a missing `projects.json` lists
 nothing (D54).
@@ -1331,42 +1393,37 @@ sections that follow, means that the list approves the lease's platform for the 
 | A record in state `ready` | By the size asked for, the host's `instance_type` and the project's other live `ready` leases on the platform, as [On a `ready` host](#on-a-ready-host) says: `ready`, `pending` or `unsatisfiable`. A `ready` answer carries the host's key lines in the alias (D47): every host's, swimcoach's since v1.0-T04 included (D128), are [state.md, A lease alias for a host](state.md#a-lease-alias-for-a-host)'s, whose host-key name is the host's own from D91's table: `agentspace-host.<project>` on `linux/arm64`, and `agentspace-host.<project>.<os>-<arch>` on any other platform, `agentspace-host.<host name>` in both cases, which `HostKeyAlias` and `UserKnownHostsFile` name, while the lease alias itself is unchanged (architect, 2026-11-26, for v0.12-T01, pins P7 and P12) | For `ready`, the credential and the alias, by [How it places a lease](#how-it-places-a-lease); otherwise nothing | For `pending`, a run when one is due ([Starting a provisioning run](#starting-a-provisioning-run)): a resizing run for a lease the host is to be resized for, and from v1.05 the provisioning run that starts the host for a lease exactly its size that no other live `ready` lease holds (D153 F1, D156 T4); otherwise nothing |
 | A record in state `creating` or `failed` | `pending` | Nothing | A provisioning run, when one is due ([Starting a provisioning run](#starting-a-provisioning-run)) |
 | No record, and the project list approves the lease's platform for the project | `pending` | Nothing | It adds the host's record, state `creating`, and starts a provisioning run when one is due |
-| No record, and the project list does not approve the lease's platform for the project | `unsatisfiable`, with one reason, `no_capacity` (D54, D91), and one of the two messages below | Nothing | Nothing, and writes nothing to the host registry |
+| No record, and the project's entry on the project list does not approve the lease's platform | `unsatisfiable`, with one reason, `no_capacity` (D91), and the message below | Nothing | Nothing, and writes nothing to the host registry |
+| No record, and no entry of the project list names the project | From v1.13, that the project is unknown (D191 U1; architect, 2026-12-23, for v1.13-T01, pin N2), which the CLI turns into `unknown_project` | Nothing | Nothing, and writes nothing to the host registry |
 
 - **A project that has a record on the lease's platform is placed by it, whatever the list says
   of that platform** (D54; architect, 2026-11-26, for v0.12-T01, pin P3). The list governs only
   making a host. A record of the project on another platform neither places the lease nor stands
   for an approval.
 - **The `no_capacity` reason's message names the project and no backend (D1), and the EC2 driver
-  MUST emit it byte for byte as one of these two** (architect, 2026-11-20, for v0.07-T01, for the
-  first's wording; from v0.12, D91 and architect, 2026-11-26, for v0.12-T01, pin P3), with
-  `<project>` the normalized project and `<platform>` the normalized platform:
-  - **A lease of a project that no entry of the project list names, on any platform**, which keeps
-    v0.07's message byte for byte, whatever platform was asked for:
+  MUST emit it byte for byte as below** (from v0.12, D91 and architect, 2026-11-26, for v0.12-T01, pin
+  P3), with `<project>` the normalized project and `<platform>` the normalized platform. It is the message
+  of a lease of a project that has an entry on the project list, when that entry does not approve the
+  lease's platform, and of no other lease:
 
-    ```
-    No capacity can be found for project '<project>': it has no host and is not on agentspace's project list.
-    ```
+  ```
+  No capacity can be found for project '<project>' on platform '<platform>': it has no host there and is not approved for that platform on agentspace's project list.
+  ```
 
-  - **A lease of a project that has an entry on the project list, when that entry does not approve
-    the lease's platform**, and only then:
-
-    ```
-    No capacity can be found for project '<project>' on platform '<platform>': it has no host there and is not approved for that platform on agentspace's project list.
-    ```
-
-  So an entry that names the project and approves another platform only gives the second, on
-  `linux/arm64` too, and a project with no entry gets the first on `linux/amd64` and
-  `windows/amd64` as on `linux/arm64`. For a command line that names no platform, or `linux/arm64`,
-  only an entry with `platforms` can give the second, and v2 could not read such an entry; on
+  So an entry that names the project and approves another platform only gives it, on
+  `linux/arm64` too. For a command line that names no platform, or `linux/arm64`,
+  only an entry with `platforms` can give it, and v2 could not read such an entry; on
   `linux/amd64` and `windows/amd64` an entry without `platforms` gives it too (M4) (architect,
-  2026-11-26, for v0.12-T01, pin P22). Neither is D66's
+  2026-11-26, for v0.12-T01, pin P22). **Until v1.13 a project with no entry had a `no_capacity` message of
+  its own, v0.07's**, on every platform; it is unknown now, and that message is gone (D191 U1). The message above is not D66's
   message for a host serving smaller leases ([On a `ready` host](#on-a-ready-host)), which stays as
   it is, its "its host" being the lease's platform's host (architect, 2026-11-26, for v0.12-T01,
   pin P23).
 - **The host is looked up only for a supported request.** An unsupported one is `unsatisfiable`
-  with its `unsupported_*` reasons alone, and place reads neither file; so a laptop with no CA,
-  no host registry and no project list still gets that answer, as before v0.07.
+  with its `unsupported_*` reasons alone, and place reads neither file; so place gives that answer on a
+  laptop with no CA, no host registry and no project list, as before v0.07. **From v1.13 a `create` gets it
+  only for a project that is known**, since the CLI asks [`check_project`](#check_project) first (pin N3)
+  and that reads both files; one that cannot be read there changes nothing of the answer.
 - **The registry is read under its lock, `hosts.lock`** ([state.md, The host registry](state.md#the-host-registry)),
   taken as state.md says, for as long as the decision and any write of it take, and released before
   any run is started. It follows the lease state lock's rules, a lock held for longer being waited
@@ -1408,7 +1465,8 @@ sections that follow, means that the list approves the lease's platform for the 
   holds for a `pending` answer as for a `ready` one. An `unsatisfiable` answer runs no CA check,
   as before v0.07. [`place_pending`](#place_pending) checks the CA again when it places the lease.
 - **Place still makes no call to AWS and never waits for a host** (D48; from v1.12 the CLI asks
-  [`check_sign_in`](#check_sign_in) before it, outside the lock;
+  [`check_sign_in`](#check_sign_in) before it, outside the lock, and from v1.13
+  [`check_project`](#check_project) before that, which makes no call either;
   [Reachability](#reachability)). A provisioning run does both, in a process of its own. From
   v0.09 that holds for a resize too: place never changes a host's type itself, and never learns it
   from AWS (D66, D67).
@@ -1688,7 +1746,8 @@ v0.07-T01). Steps 1 to 4 are made holding `hosts.lock`, in one hold
 decide, then the program, then the one write. So a `create` that fails at any step before the
 write leaves the registry as it was.
 1. **It reads the project's record, and, only when there is none, the project list** (pin P14.3, architect, 2026-11-20,
-   for v0.07-T01). From place, no record and not on the list is `unsatisfiable`, as
+   for v0.07-T01). From place, no record and not on the list is `unsatisfiable`, or from v1.13 an unknown
+   project when no entry names it, as
    [Where it places a lease](#where-it-places-a-lease) says, and nothing below happens; from
    `check_pending` it is nothing at all (below). From place, a `pending` answer's CA check comes
    here, after this read ([Where it places a lease](#where-it-places-a-lease)), and reads only.
@@ -3089,14 +3148,15 @@ start a run MUST set `AGENTSPACE_PROVISION_CMD` to such a stand-in** (pin P12, a
 2026-11-20, for v0.07-T01), so that no check ever starts a real provisioning run. In a throwaway
 home with no `projects.json`, a supported `create` for any project but `swimcoach` now answers
 `unsatisfiable` with `no_capacity`, and from v1.0-T04 one for `swimcoach` too, unless the case's
-`hosts.json` holds a record of it (D128), so an existing lease CLI case that uses another project changes
+`hosts.json` holds a record of it (D128), and **from v1.13 every such `create`, supported or not, fails
+with `unknown_project`** (D191 U1), so an existing lease CLI case that uses another project changes
 with this release; the harness's change for it is E0.07-T04-S01's (pin P12).
 
 | Case | What it shows | Where the rule is |
 |---|---|---|
-| C1 | A supported `create` for a project with no record and not on the list answers `unsatisfiable` with exactly one reason, `no_capacity`, whose message quotes the project; the record carries `driver`; no lease folder or alias file is made; the host registry is not written; the stand-in is not started | [Where it places a lease](#where-it-places-a-lease) |
-| C2 | An unsupported `create` for such a project lists its `unsupported_*` reasons and no `no_capacity`, and writes no host registry | [Where it places a lease](#where-it-places-a-lease) |
-| C3 | A `create` for `swimcoach` with no `hosts.json` answers `unsatisfiable` with the one reason `no_capacity`, since a missing registry holds no record and no entry names `swimcoach` (D128), starts nothing, makes no alias file, and leaves `hosts.json` absent; until v1.0-T04 it answered `ready` with v0.06's alias bytes. With swimcoach's record, `agentspace-host-swimcoach`, `ready` beside another `ready` host, a `swimcoach` lease has the alias of [state.md, A lease alias for a host](state.md#a-lease-alias-for-a-host), `HostKeyAlias agentspace-host.swimcoach` and then `UserKnownHostsFile`, as any project's has, and starts nothing | [Where it places a lease](#where-it-places-a-lease) |
+| C1 | A supported `create` for a project with no record and not on the list fails with `unknown_project`, exit 3, whose message quotes the project; no lease is recorded; no lease folder or alias file is made; the host registry is not written; the stand-in is not started (D191 U1; until v1.13 it answered `unsatisfiable` with `no_capacity`) | [`check_project`](#check_project) |
+| C2 | An unsupported `create` for such a project fails with `unknown_project` too, and for a listed project with no record it lists its `unsupported_*` reasons and no `no_capacity`; neither writes a host registry (D191 U1, pin N3; until v1.13 the first answered as the second) | [`check_project`](#check_project); [Where it places a lease](#where-it-places-a-lease) |
+| C3 | A `create` for `swimcoach` with no `hosts.json` fails with `unknown_project`, since a missing registry holds no record and no entry names `swimcoach` (D128, D191 U1; until v1.13 it answered `unsatisfiable` with `no_capacity`), starts nothing, makes no alias file, and leaves `hosts.json` absent; until v1.0-T04 it answered `ready` with v0.06's alias bytes. With swimcoach's record, `agentspace-host-swimcoach`, `ready` beside another `ready` host, a `swimcoach` lease has the alias of [state.md, A lease alias for a host](state.md#a-lease-alias-for-a-host), `HostKeyAlias agentspace-host.swimcoach` and then `UserKnownHostsFile`, as any project's has, and starts nothing | [Where it places a lease](#where-it-places-a-lease) |
 | C4 | A `create` for a project whose record is `ready` answers `ready`, with the alias of [state.md, A lease alias for a host](state.md#a-lease-alias-for-a-host), and starts nothing | [Where it places a lease](#where-it-places-a-lease) |
 | C5 | A `create` for a listed project with no record answers `pending`, exit 0, a document that validates, with no `expires_at`, `ssh` or `reasons`; makes no lease folder or alias file; adds the record `creating` with `last_attempt_at` within the command's run; and starts the stand-in once, with exactly `provision -Host <project>` | [Starting a provisioning run](#starting-a-provisioning-run) |
 | C6 | The `create` does not wait for the run: a stand-in that runs for a minute is still running after the `create` has exited, and goes on to finish | [Starting a provisioning run](#starting-a-provisioning-run), the detached start |
@@ -3223,7 +3283,7 @@ past or to come), into `leases.json`, as C26 writes its records.
 | Case | What it shows | Where the rule is |
 |---|---|---|
 | Z1 | For each of `s`, `m`, `l` and `xl`, with no other lease of the project: a `create --size <size>` for a record `ready` at that size's type answers `ready`, exit 0, a document that validates, whose `size` is the size asked for and that names no type; it starts nothing and leaves the registry as it was | [On a `ready` host](#on-a-ready-host), row 3 |
-| Z2 | `create --size xxl`, and `create --size XXL`, answer `unsatisfiable` with exactly one reason, `unsupported_size`, whose message is byte for byte `Size 'xxl' is not supported; v0 supports sizes s, m, l and xl, and xs on linux/arm64 and linux/amd64.` (from v1.0, D131; before it, the message ended `sizes s, m, l and xl.`); neither needs a CA, reads `hosts.json` (one that does not validate gives the same answer), writes the registry or starts anything. With `--platform windows/arm64` as well, the reasons are `unsupported_platform` then `unsupported_size`, in the contract's order; with `--platform windows/arm64 --size l`, the one reason is `unsupported_platform` (pin P9; from v0.12 the unsupported platform is `windows/arm64`, since `windows/amd64` is supported: architect, 2026-11-26, for v0.12-T01, pin P20) | [What it supports](#what-it-supports) |
+| Z2 | For a known project (from v1.13, D191 U1), `create --size xxl`, and `create --size XXL`, answer `unsatisfiable` with exactly one reason, `unsupported_size`, whose message is byte for byte `Size 'xxl' is not supported; v0 supports sizes s, m, l and xl, and xs on linux/arm64 and linux/amd64.` (from v1.0, D131; before it, the message ended `sizes s, m, l and xl.`); neither needs a CA, depends on `hosts.json` (one that does not validate gives the same answer), writes the registry or starts anything. With `--platform windows/arm64` as well, the reasons are `unsupported_platform` then `unsupported_size`, in the contract's order; with `--platform windows/arm64 --size l`, the one reason is `unsupported_platform` (pin P9; from v0.12 the unsupported platform is `windows/arm64`, since `windows/amd64` is supported: architect, 2026-11-26, for v0.12-T01, pin P20) | [What it supports](#what-it-supports) |
 | Z3 | With a live `ready` lease of the project, a record `ready` at `<t:l>`: `create --size m` and `create --size s` each answer `ready`, with the alias of the project's host and the document's `size` the size asked for; each starts nothing and leaves the registry as it was. With a record at `<t:m>`, `create` with the default size answers `ready` the same way | [On a `ready` host](#on-a-ready-host), rows 3 and 4 |
 | Z4 | With a live `ready` lease of the project, a record `ready` at `<t:m>`: `create --size l` and `create --size xl` each answer `unsatisfiable`, exit 0, with exactly one reason, `no_capacity`, whose message is byte for byte D66's with the project and the size asked for; each makes no lease folder and no alias file, starts nothing, leaves the registry as it was, and leaves every other record of `leases.json` as it was | [On a `ready` host](#on-a-ready-host), row 5 and the message |
 | Z5 | With no live `ready` lease of the project and a record `ready` at `<t:m>` whose `last_attempt_at` is absent: `create --size l` answers `pending`, exit 0, a document that validates with no `expires_at`, `ssh` or `reasons`, and no lease folder or alias file; the stand-in is started once, with exactly `provision -Host <project>`, three arguments and no `-InstanceType`; the record keeps `state` `ready`, its `instance_type` and its `instance_id`, and gains `last_attempt_at` within the command's run. The same for a record at `<t:xl>` and `create --size m`, the host to be made smaller | [On a `ready` host](#on-a-ready-host), row 6; [Starting a provisioning run](#starting-a-provisioning-run), the program |
@@ -3236,7 +3296,7 @@ past or to come), into `leases.json`, as C26 writes its records.
 | Z12 | Swimcoach's host: with `hosts.json` holding swimcoach's record `ready` at `<t:m>`, a `create` for `swimcoach` with the default size and no other lease answers `ready` with its host's alias bytes, those of [state.md, A lease alias for a host](state.md#a-lease-alias-for-a-host), and starts nothing; with `--size l` it answers `pending` and starts the stand-in once, with exactly `provision -Host swimcoach` | [On a `ready` host](#on-a-ready-host); [What is true of today's hosts](#what-is-true-of-todays-hosts) |
 | Z13 | A live `ready` lease recorded under another `AGENTSPACE_STATE_DIR` does not hold the host: with one in a second state folder, and none in the case's own, a `create --size xl` in the case's own state folder, for a record `ready` at `<t:m>`, answers `pending` | [On a `ready` host](#on-a-ready-host), the state folder |
 | Z14 | While the project has a `pending` lease of the EC2 driver at a size in `SIZES`, every new lease of it is `pending` (pin P2): with a record `ready` at `<t:m>`, a stored `pending` lease of the project at `l`, and with and without a live `ready` lease of the project, `create` with the default size and `create --size s` each answer `pending`, never `ready` or `unsatisfiable`, and leave the `pending` record as it was. The stand-in is started once when the record's `last_attempt_at` is absent or 5 minutes or more before now, and not at all when it is under 5 minutes before now (architect, 2026-11-23, for v0.09-T01, pin P27). A stored `pending` record of the project with a size outside `SIZES`, or with another `driver`, does not hold the project's leases: with it alone, `create` with the default size answers `ready` (pin P20) | [On a `ready` host](#on-a-ready-host), row 1 |
-| Z15 | With no `hosts.json`, no record is implied (D128, which ends pin P2c's implied `instance_type` `m9g.xlarge` for the box): a `create` for `swimcoach` with no `projects.json` answers `unsatisfiable` with `no_capacity`, with the default size and with `--size l`, starts nothing and leaves `hosts.json` absent. Until v1.0-T04 the default size answered `ready` with v0.06's alias bytes, and `--size l` `pending` with one start of `provision -Host swimcoach` | [Where it places a lease](#where-it-places-a-lease) |
+| Z15 | With no `hosts.json`, no record is implied (D128, which ends pin P2c's implied `instance_type` `m9g.xlarge` for the box): a `create` for `swimcoach` with no `projects.json` fails with `unknown_project` (D191 U1; until v1.13 it answered `unsatisfiable` with `no_capacity`), with the default size and with `--size l`, starts nothing and leaves `hosts.json` absent. Until v1.0-T04 the default size answered `ready` with v0.06's alias bytes, and `--size l` `pending` with one start of `provision -Host swimcoach` | [Where it places a lease](#where-it-places-a-lease) |
 | Z16 | No type is written that a stack did not report (architect, 2026-11-23, for v0.09-T01, pin P31): with no `hosts.json` and a `projects.json` listing `<project>`, a `create` for `<project>` with the default size answers `pending`, starts the stand-in once, with exactly `provision -Host <project>`, as C5, and leaves a `hosts.json` that validates and holds `<project>`'s new `creating` record alone, with no `instance_type` (D128). Until v1.0-T04 the file's first record was the seed's box record, `ready` with no `instance_type`, on which a later `create` for `swimcoach` answered `pending` by row 2 | [Where it places a lease](#where-it-places-a-lease); [Starting a provisioning run](#starting-a-provisioning-run), step 4; [On a `ready` host](#on-a-ready-host), row 2 |
 
 **Cases of earlier releases that change with v0.09** (architect, 2026-11-23, for v0.09-T01, pin
@@ -3249,7 +3309,8 @@ build, or depends on a rule that row 1 changes:
   project is `pending`. Row 1 answers it `pending` whatever the record's `instance_type`, so C20
   changes by the rule, not only by its seeding, and its new form is Z14's.
 - **C3's first case and C21's `swimcoach` case** have no `hosts.json`, so with pin P2c they are
-  unchanged. From v1.0-T04 both change: C3's first case answers `no_capacity`, and C21's
+  unchanged. From v1.0-T04 both change: C3's first case answers `no_capacity`, and from v1.13
+  `unknown_project` (D191 U1), and C21's
   `swimcoach` case plants swimcoach's record in its `hosts.json` (D128). Every other case of C1 to C32 either writes no `ready` record, or reaches one only
   through `get`, `list` or `release`, which v0.09 does not change, or expects an answer that comes
   before the record's type is read (`no_capacity` for a project with no record, `internal` for a
@@ -3369,17 +3430,17 @@ lease record it needs, and sets `AGENTSPACE_PROVISION_CMD` to v0.07's recording 
 - **"Starts nothing" and "the registry as it was"** mean what the v0.09 section says. **"Five
   arguments"** means that the stand-in received exactly `provision`, `-Host`, `<project>`,
   `-Platform` and the platform, and **"three arguments"** exactly the first three.
-- **The two `no_capacity` messages and the reasons' messages are checked byte for byte**, with
-  the values the case gives quoted in them ([What it supports](#what-it-supports);
+- **The `no_capacity` messages, the reasons' messages and, from v1.13, the `unknown_project` message are
+  checked byte for byte**, with the values the case gives quoted in them ([What it supports](#what-it-supports);
   [Where it places a lease](#where-it-places-a-lease)).
 
 | Case | What it shows | Where the rule is |
 |---|---|---|
 | M1 | For each of `linux/amd64` and `windows/amd64`, with no `--profile`, a `create` for a project whose record on that platform is `ready` at `<u:m>`, with no other lease, answers `ready`, exit 0, a document that validates, whose `platform` is the one asked for, whose `profile` is `agent-linux` and `agent-windows` respectively, and whose `ssh.user` is `ubuntu` and `agent` respectively; its alias file logs in as that user and names the host-key name `agentspace-host.<project>.linux-amd64` or `agentspace-host.<project>.windows-amd64`; it starts nothing and leaves the registry as it was | [What it supports](#what-it-supports); [Where it places a lease](#where-it-places-a-lease) |
-| M2 | An unsupported platform: `create --platform windows/arm64` answers `unsatisfiable` with exactly one reason, `unsupported_platform`, with the v0.12 message for `windows/arm64`, and prints `profile` `agent-linux`; with `--profile agent-linux` and with `--profile agent-windows` the one reason is the same; with `--profile agent-linux@1 --size xxl` the reasons are `unsupported_platform`, `unsupported_profile` (whose message names `windows/arm64`) and `unsupported_size`, in that order; `--platform linux/amd64/v3` is `unsupported_platform`. None needs a CA, reads `hosts.json` (one that does not validate gives the same answers), writes the registry or starts anything (architect, 2026-11-26, for v0.12-T01, pins P2, P21 and P26; D98) | [What it supports](#what-it-supports) |
-| M3 | A profile that is not the platform's own: `--platform windows/amd64 --profile agent-linux`, `--platform linux/amd64 --profile agent-windows` and `--profile agent-windows` with the default platform each answer `unsatisfiable` with exactly one reason, `unsupported_profile`, whose message names the request's profile and platform byte for byte; none reads `hosts.json` or starts anything (D93; architect, 2026-11-26, for v0.12-T01, pin P2) | [What it supports](#what-it-supports) |
-| M4 | A platform the list does not approve, with a host on another: for a project whose `linux/arm64` record is `ready` at `<t:m>` and whose entry has no `platforms`, `create --platform linux/amd64` answers `unsatisfiable` with exactly one reason, `no_capacity`, whose message is the v0.12 one for `<project>` and `linux/amd64`; it makes no lease folder or alias file, starts nothing and leaves the registry as it was. The same `create` with no entry for the project answers v0.07's message, byte for byte, never the v0.12 one. A `create` with the default platform for the same project answers `ready` (architect, 2026-11-26, for v0.12-T01, pin P3) | [Where it places a lease](#where-it-places-a-lease) |
-| M5 | An entry whose `platforms` omits `linux/arm64`: for a project with no record, whose entry approves `linux/amd64` alone, a `create` with the default platform answers `no_capacity` with the v0.12 message for `linux/arm64`, never v0.07's, and writes nothing to the registry. With no entry for the project, the same `create` answers v0.07's message, byte for byte, as C1 does, and so does `create --platform windows/amd64` (architect, 2026-11-26, for v0.12-T01, pins P3 and P4) | [Where it places a lease](#where-it-places-a-lease) |
+| M2 | An unsupported platform, for a known project (from v1.13, D191 U1): `create --platform windows/arm64` answers `unsatisfiable` with exactly one reason, `unsupported_platform`, with the v0.12 message for `windows/arm64`, and prints `profile` `agent-linux`; with `--profile agent-linux` and with `--profile agent-windows` the one reason is the same; with `--profile agent-linux@1 --size xxl` the reasons are `unsupported_platform`, `unsupported_profile` (whose message names `windows/arm64`) and `unsupported_size`, in that order; `--platform linux/amd64/v3` is `unsupported_platform`. None needs a CA, depends on `hosts.json` (one that does not validate gives the same answers), writes the registry or starts anything (architect, 2026-11-26, for v0.12-T01, pins P2, P21 and P26; D98) | [What it supports](#what-it-supports) |
+| M3 | A profile that is not the platform's own, for a known project (from v1.13, D191 U1): `--platform windows/amd64 --profile agent-linux`, `--platform linux/amd64 --profile agent-windows` and `--profile agent-windows` with the default platform each answer `unsatisfiable` with exactly one reason, `unsupported_profile`, whose message names the request's profile and platform byte for byte; none depends on `hosts.json` or starts anything (D93; architect, 2026-11-26, for v0.12-T01, pin P2) | [What it supports](#what-it-supports) |
+| M4 | A platform the list does not approve, with a host on another: for a project whose `linux/arm64` record is `ready` at `<t:m>` and whose entry has no `platforms`, `create --platform linux/amd64` answers `unsatisfiable` with exactly one reason, `no_capacity`, whose message is the v0.12 one for `<project>` and `linux/amd64`; it makes no lease folder or alias file, starts nothing and leaves the registry as it was. The same `create` with no entry for the project fails with `unknown_project`, since a host on another platform does not make it known (D191 U3; until v1.13 it answered `no_capacity` with v0.07's message), and records nothing. A `create` with the default platform for the same project answers `ready` (architect, 2026-11-26, for v0.12-T01, pin P3) | [Where it places a lease](#where-it-places-a-lease) |
+| M5 | An entry whose `platforms` omits `linux/arm64`: for a project with no record, whose entry approves `linux/amd64` alone, a `create` with the default platform answers `no_capacity` with the v0.12 message for `linux/arm64`, never `unknown_project`, and writes nothing to the registry. With no entry for the project, the same `create` fails with `unknown_project`, as C1 does, and so does `create --platform windows/amd64` (D191 U1; until v1.13 each answered `no_capacity` with v0.07's message; architect, 2026-11-26, for v0.12-T01, pins P3 and P4) | [Where it places a lease](#where-it-places-a-lease) |
 | M6 | A platform the list approves: for a project whose `linux/arm64` record is `ready` and whose entry approves `windows/amd64`, `create --platform windows/amd64` answers `pending`, exit 0, with no `expires_at`, `ssh` or `reasons`; appends at the end of `hosts.json` a record with `platform` `windows/amd64`, stack `agentspace-windows-amd64-host-<project>`, state `creating` and `last_attempt_at` within the command's run, after the `linux/arm64` record, which stays byte for byte as it was, and with every record before it in its order (architect, 2026-11-26, for v0.12-T01, pin P46); makes `hosts\<project>.windows-amd64\` and not `hosts\<project>\`; and starts the stand-in once, with five arguments | [Starting a provisioning run](#starting-a-provisioning-run), steps 2 and 4, the operator program and the detached start |
 | M7 | A host's `ready` leases on another platform hold nothing here: for a project with `ready` records on `linux/arm64` at `<t:m>` and on `linux/amd64` at `<u:m>`, and a live `ready` lease on `linux/arm64` only, `create --platform linux/amd64 --size l` answers `pending` and starts the stand-in once, with five arguments, while `create --size l` answers `unsatisfiable` with D66's message. With a stored `pending` lease of the project on `linux/arm64` at `l`, and none on `linux/amd64`, `create --platform linux/amd64` with the default size answers `ready` and starts nothing (D91) | [On a `ready` host](#on-a-ready-host), rows 1, 3, 5 and 6 |
 | M8 | The `m8a` column: with a live `ready` lease of the project on `linux/amd64`, and its record there `ready` at `<u:l>`, `create --platform linux/amd64 --size m` answers `ready` and `--size xl` answers `unsatisfiable` with D66's message, each starting nothing; with no live lease and the record at `<u:xl>`, `create --platform linux/amd64` with the default size answers `pending` and starts the stand-in once, with five arguments (D94) | [On a `ready` host](#on-a-ready-host), rows 4, 5 and 6; [Sizes and instance types](#sizes-and-instance-types) |
@@ -3388,7 +3449,7 @@ lease record it needs, and sets `AGENTSPACE_PROVISION_CMD` to v0.07's recording 
 | M11 | `get` of a stored `pending` `windows/amd64` lease whose host's record is `ready` at `<u:m>`, with `last_attempt_at` absent, starts the stand-in once, with five arguments, the fifth `windows/amd64`, the platform stored at place; sets that record's `last_attempt_at` and no other record's; and leaves the lease state file byte for byte as it was (architect, 2026-11-26, for v0.12-T01, pin P32) | [Starting a provisioning run](#starting-a-provisioning-run), from `check_pending` |
 | M12 | The registry by project and platform: a `hosts.json` holding two records of one project on one platform, among them one with `"platform":"linux/arm64"` beside one with no `platform`, fails a supported `create` of that project with `internal`, records nothing and starts nothing (architect, 2026-11-26, for v0.12-T01, pin P16); one holding the project's records on `linux/arm64` and on `linux/amd64` is valid, and a `create` on each platform is placed by its own record | [Where it places a lease](#where-it-places-a-lease) |
 | M13 | A project list that cannot be read, with a host on one platform: for a project whose `linux/arm64` record is `ready` at `<t:m>`, with a `projects.json` that does not validate, a `create` with the default platform answers `ready`, while `create --platform linux/amd64` fails with `internal`, records no lease and leaves the registry as it was | [Where it places a lease](#where-it-places-a-lease) |
-| M14 | With no `hosts.json` and no `projects.json`, `create --platform linux/amd64` for `swimcoach` answers `unsatisfiable` with v0.07's `no_capacity` message for `swimcoach`, byte for byte, since no entry names it (architect, 2026-11-26, for v0.12-T01, pin P3), and leaves `hosts.json` absent, while a `create` for `swimcoach` with the default platform and no `hosts.json` answers `unsatisfiable` with `no_capacity` too, since a missing registry reads as no records, and leaves `hosts.json` absent (D128; until v1.0-T04 it answered `ready` with v0.06's alias bytes and left `hosts.json` as it was, as Z15 did) | [Where it places a lease](#where-it-places-a-lease) |
+| M14 | With no `hosts.json` and no `projects.json`, `create --platform linux/amd64` for `swimcoach` fails with `unknown_project`, since no entry names it (D191 U1; until v1.13 it answered `no_capacity` with v0.07's message: architect, 2026-11-26, for v0.12-T01, pin P3), and leaves `hosts.json` absent, while a `create` for `swimcoach` with the default platform and no `hosts.json` fails with `unknown_project` too, since a missing registry reads as no records, and leaves `hosts.json` absent (D128; until v1.0-T04 it answered `ready` with v0.06's alias bytes and left `hosts.json` as it was, as Z15 did) | [Where it places a lease](#where-it-places-a-lease) |
 | M15 | A `windows/amd64` lease made `ready` by M1's seeding: `renew` answers with a new `expires_at` and `ssh.user` still `agent`; `release` succeeds with exit 0 and its usual document, removes the alias file and the lease folder, and appends one `release.log` line, with a `hosts.json` that the check made not valid after the `create`, since neither reads it (D95; architect, 2026-11-26, for v0.12-T01, pins P19 and P25) | [Renew and release](#renew-and-release) |
 
 **Cases of earlier releases that change with v0.12:**

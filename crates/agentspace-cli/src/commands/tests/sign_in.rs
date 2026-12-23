@@ -15,7 +15,7 @@ use super::wait::{Waited, lock_is_free, run_waiting_on, run_waiting_stepped};
 use super::*;
 
 /// The log's line for one check.
-const CHECK: &str = "check_sign_in";
+pub(super) const CHECK: &str = "check_sign_in";
 
 /// The one error document of a failed check, byte for byte, with `outcome` as the lease's sentence.
 fn refusal(sub: &str, outcome: &str) -> String {
@@ -48,7 +48,7 @@ const CHECKING: [(&[&str], &str, &str); 5] = [
 ];
 
 /// A fake whose checks are logged as [`CHECK`] and answered in order, the last answer again after it.
-fn answering(log: &Log, answers: &[SignIn]) -> Fake {
+pub(super) fn answering(log: &Log, answers: &[SignIn]) -> Fake {
     let mut fake = Fake::new("fake", log);
     let (log, answers, next) = (log.clone(), answers.to_vec(), Cell::new(0));
     fake.on_sign_in = Box::new(move || {
@@ -64,12 +64,12 @@ fn checks_in(log: &Log) -> usize {
     log.borrow().iter().filter(|l| *l == CHECK).count()
 }
 
-fn boxed(fake: Fake) -> Vec<Box<dyn Driver>> {
+pub(super) fn boxed(fake: Fake) -> Vec<Box<dyn Driver>> {
     vec![Box::new(fake)]
 }
 
 /// Every file and folder under `dir`, by its path, with each file's bytes.
-fn tree(dir: &Path) -> BTreeMap<PathBuf, Option<Vec<u8>>> {
+pub(super) fn tree(dir: &Path) -> BTreeMap<PathBuf, Option<Vec<u8>>> {
     let mut found = BTreeMap::new();
     let mut folders = vec![dir.to_path_buf()];
     while let Some(folder) = folders.pop() {
@@ -87,7 +87,7 @@ fn tree(dir: &Path) -> BTreeMap<PathBuf, Option<Vec<u8>>> {
 }
 
 /// A world with these records, and an OpenSSH folder of the person's own.
-fn seeded(records: Vec<Record>) -> Env {
+pub(super) fn seeded(records: Vec<Record>) -> Env {
     let env = Env::new();
     if !records.is_empty() {
         env.put(records);
@@ -219,7 +219,7 @@ fn a_lease_in_a_state_the_command_refuses_is_refused_for_the_sign_in() {
     assert_refused(&TOUCH, vec![expired(ID_A)], "touch", NOT_TOUCHED);
 }
 
-/// Records that cannot be read are step 4's failure, and the sign-in step 3's.
+/// Records that cannot be read are step 5's failure, and the sign-in step 4's.
 #[test]
 fn unreadable_records_are_not_reported_while_the_sign_in_has_expired() {
     for (line, sub, outcome) in CHECKING {

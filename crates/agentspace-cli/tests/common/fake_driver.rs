@@ -5,7 +5,8 @@
 //! every call in order, so a test can assert what the CLI asked of a driver and in what order. A
 //! `Renewal` it hands out records whether it was committed, rolled back or dropped with neither. Its
 //! sign-in check answers that the sign-in works, and is logged nowhere: src/commands/tests/sign_in.rs
-//! checks when it is asked (#0502).
+//! checks when it is asked (#0502). Its project check answers that every project is known, and is
+//! logged nowhere either: src/commands/tests/known_project.rs checks when it is asked (#0515).
 //!
 //! A test file includes this module with `#[path = "common/fake_driver.rs"] mod fake_driver;`, so
 //! the tests of the front (E0.05-T01-S01), which share `common/mod.rs`, need none of its
@@ -14,7 +15,7 @@
 #![allow(dead_code)]
 
 use agentspace_driver_api::{
-    Context, Driver, Failure, LeaseRef, PlaceRequest, Placed, Reason, Renewal, SignIn,
+    Context, Driver, Failure, LeaseRef, PlaceRequest, Placed, ProjectCheck, Reason, Renewal, SignIn,
 };
 use std::collections::VecDeque;
 use std::ffi::OsString;
@@ -369,6 +370,10 @@ impl Driver for FakeDriver {
 
     fn check_sign_in(&self, _: Option<&Path>, _: &dyn Fn(&str) -> Option<OsString>) -> SignIn {
         SignIn::Works
+    }
+
+    fn check_project(&self, _: Option<&Path>, _: &str, _: &str) -> ProjectCheck {
+        ProjectCheck::Known
     }
 }
 

@@ -850,8 +850,8 @@ fn assert_answer(line: &[&str], sub: &str, id: &str) {
 
 #[test]
 fn every_subcommand_with_a_valid_line_gets_its_commands_answer() {
-    // The box's project: any other has no host and is answered `no_capacity` (driver.md, Where it
-    // places a lease), which needs no CA.
+    // The box's project: any other is not known to agentspace and is refused (lease-api.md, The
+    // project check), before a CA is needed.
     assert_answer(&["lease", "create", "--project", "swimcoach"], "create", ID);
     assert_answer(&["lease", "get", ID], "get", ID);
     assert_answer(&["lease", "renew", ID], "renew", ID);
@@ -1026,8 +1026,8 @@ fn a_help_like_value_after_an_equals_is_a_value_and_does_not_end_the_line() {
 
 #[test]
 fn a_valid_line_never_prints_help_and_a_failed_one_prints_nothing_on_stdout() {
-    // The box's project with no CA fails: any other project has no host and is answered
-    // `no_capacity`, a success (driver.md, Where it places a lease).
+    // The box's project with no CA fails `internal`: any other project is not known to agentspace and
+    // fails before a CA is needed (lease-api.md, The project check).
     for line in [
         args(&["lease", "create", "--project", "swimcoach"]),
         args(&["lease", "get", ID]),

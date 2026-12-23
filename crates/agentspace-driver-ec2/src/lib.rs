@@ -6,7 +6,9 @@
 //! through agentspace-detach, and places the `pending` leases once a run has made the host
 //! ([`place_pending`]). From v0.12 it supports three platforms, `linux/arm64`, `linux/amd64` and
 //! `windows/amd64`, each with its own profile, login user and column of the size map, and keys a
-//! host by its project and its platform (D91, D93, D94, D95).
+//! host by its project and its platform (D91, D93, D94, D95). From v1.13 it says when it does not
+//! know a project, one with neither a host on the lease's platform nor an entry on the project list
+//! (D191 U1).
 //!
 //! RFC 2119 keywords, and the capitals are load-bearing.
 //!
@@ -44,7 +46,7 @@ use std::time::Duration;
 
 use agentspace_detach::Detach;
 use agentspace_driver_api::{
-    Context, Driver, Failure, LeaseRef, PlaceRequest, Placed, Renewal, SignIn,
+    Context, Driver, Failure, LeaseRef, PlaceRequest, Placed, ProjectCheck, Renewal, SignIn,
 };
 
 use crate::walk::Walker;
@@ -177,6 +179,10 @@ impl Driver for Ec2Driver {
 
     fn check_sign_in(&self, home: Option<&Path>, var: &dyn Fn(&str) -> Option<OsString>) -> SignIn {
         sign_in::check(home, var, self.sign_in_bound)
+    }
+
+    fn check_project(&self, home: Option<&Path>, project: &str, platform: &str) -> ProjectCheck {
+        host::check_project(home, project, platform)
     }
 }
 

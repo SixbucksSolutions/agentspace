@@ -1152,7 +1152,15 @@ fn a_too_large_plan_makes_the_proxy_commands_check_before_any_driver_is_asked() 
 fn a_too_large_plan_with_the_built_program_needs_no_ca_and_starts_no_run() {
     // The built program's own driver, in a throwaway home with no CA and no hosts file: asked to
     // place the lease at any size, it would fail for want of a CA or start a run. Neither happens.
+    // The project is listed, since one agentspace does not know is refused before the plan's size is
+    // looked at (lease-api.md, The project check; D191 U2).
     let t = Throwaway::new();
+    std::fs::create_dir_all(t.home.join(".agentspace")).unwrap();
+    std::fs::write(
+        t.home.join(".agentspace").join("projects.json"),
+        r#"{"version":0,"projects":[{"name":"swimcoach","approved":"2026-11-20"}]}"#,
+    )
+    .unwrap();
     t.write_in_cwd(
         "big.json",
         &bytes_of(&named(
@@ -1191,8 +1199,8 @@ fn a_too_large_plan_with_the_built_program_needs_no_ca_and_starts_no_run() {
     made.sort();
     assert_eq!(
         made,
-        ["leases.json", "leases.lock"],
-        "The record and its lock are all that is made: no host, no CA, no lease folder"
+        ["leases.json", "leases.lock", "projects.json"],
+        "The record and its lock are all that is made beside the list: no host, no CA, no lease folder"
     );
     assert!(!t.exists(".ssh"), "No alias is made");
 }

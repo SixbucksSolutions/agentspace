@@ -1,12 +1,18 @@
 //! Where a lease is placed, by its project's host on its platform, and the start of a provisioning
-//! run (docs/driver.md, "Where it places a lease", "Starting a provisioning run" and
-//! "check_pending"; docs/state.md, "The host registry", "The project list" and "The provisioning
-//! run's start"; D48, D54, D55, D91).
+//! run (docs/driver.md, "Where it places a lease", "Starting a provisioning run", "check_pending"
+//! and "check_project"; docs/state.md, "The host registry", "The project list" and "The provisioning
+//! run's start"; D48, D54, D55, D91, D191 U1).
 //!
 //! RFC 2119 keywords, and the capitals are load-bearing.
 //!
 //! - **Place MUST decide support before it reads any file**, and an unsupported request reads
-//!   neither the host registry nor the project list.
+//!   neither the host registry nor the project list. The CLI asks [`check_project`] before it, and
+//!   that check looks at no platform's support (architect, 2026-12-23, for v1.13-T01, pin N3).
+//! - **From v1.13, a project with no record on the lease's platform and no entry in the project list
+//!   is unknown** (D191 U1): place MUST answer [`Placed::UnknownProject`] for it and write nothing.
+//! - **[`check_project`] MUST read the registry, then the project list, and nothing else.** It takes
+//!   no lock, writes nothing and makes no AWS call, and it MUST NOT answer `Unknown` when a file it
+//!   needed could not be read or was not valid (pin N1).
 //! - **From v0.12 a lease's host MUST be the record of its project on its platform** (D91): a
 //!   record of the project on another platform is another host, whatever its state, and the
 //!   project's leases that count are its leases on the lease's platform alone.
@@ -15,9 +21,9 @@
 //!   and P46).
 //! - **A run for a host off `linux/arm64` MUST add exactly `-Platform <platform>` to the three
 //!   arguments, and one for a `linux/arm64` host MUST NOT** (pins P9, P30 and P38).
-//! - **The registry MUST be read under `hosts.lock`, and the lock MUST be released before a run is
-//!   started.** The reads that decide come first, then the program, then the one write, so a
-//!   failure before the write leaves the registry as it was.
+//! - **Place and `check_pending` MUST read the registry under `hosts.lock`, and the lock MUST be
+//!   released before a run is started.** The reads that decide come first, then the program, then
+//!   the one write, so a failure before the write leaves the registry as it was.
 //! - **The project list MUST be read only for a project with no record on the lease's platform**,
 //!   and it approves that platform alone (pins P3 and P4).
 //! - **A `pending` answer from place MUST check the CA first**, and `check_pending` runs no CA check.
@@ -43,8 +49,10 @@
 //!   table changes.
 //! - **Place MUST decide from `agentspace_hosts::read` under `hosts.lock`, and MUST start every
 //!   write of `hosts.json` from what that read gave, under the same hold** (pins P31 and P38). A
-//!   missing file reads as no records (D128): a listed project's lease answers `pending`, and any
-//!   other `no_capacity`, swimcoach's included until its entry is in the project list.
+//!   missing file reads as no records (D128): a lease on a platform the project list approves for
+//!   its project answers `pending`, one of a listed project on any other platform `no_capacity`,
+//!   and one of a project that is not listed `UnknownProject`, swimcoach's included until its entry
+//!   is in the project list.
 
 use std::ffi::{OsStr, OsString};
 use std::fs;
@@ -54,7 +62,9 @@ use std::time::{Duration, Instant};
 
 use agentspace_credential::{ca_failure_message, check_ca};
 use agentspace_detach::Detach;
-use agentspace_driver_api::{Context, Failure, LeaseRef, PlaceRequest, Placed, Reason};
+use agentspace_driver_api::{
+    Context, Failure, LeaseRef, PlaceRequest, Placed, ProjectCheck, Reason,
+};
 use agentspace_hosts::{self as hosts, Host, HostKey, HostState, Hosts, HostsError, HostsLock};
 use agentspace_state::{Record as Lease, format_time, is_live, now, parse_time};
 
@@ -63,7 +73,7 @@ use crate::reasons::{reasons, supported};
 use crate::sizes::{instance_type_on, is_mapped_on, meets_on, resize_target_keyed};
 use crate::text::{
     OPERATOR_NAMED_MISSING, OPERATOR_NO_INTERPRETER, OPERATOR_NOT_BESIDE, failure,
-    host_lookup_failed, no_capacity, no_capacity_at_size, no_capacity_on_platform,
+    host_lookup_failed, no_capacity_at_size, no_capacity_on_platform,
 };
 
 /// The detached start the driver holds, shared with the thread that bounds a start.
@@ -238,21 +248,48 @@ fn refused(req: &PlaceRequest) -> Placed {
     }
 }
 
-/// The `no_capacity` answer for a project with no host on the lease's platform that the project
-/// list does not approve for it (driver.md, "Where it places a lease"; D54, D91; pin P3): v0.07's
-/// message when no entry names the project, on any platform, and v0.12's, naming the platform,
-/// when an entry names it and does not approve the platform.
+/// The answer for a project with no host on the lease's platform that the project list does not
+/// approve for it (driver.md, "Where it places a lease"; D54, D91; pin P3): `no_capacity`, naming
+/// the platform, when an entry names the project and does not approve the platform, and from v1.13
+/// `UnknownProject` when no entry names it, on any platform (D191 U1; pin N2).
 fn not_approved(list: &hosts::Projects, req: &PlaceRequest) -> Placed {
-    let message = if hosts::is_listed(list, req.project) {
-        no_capacity_on_platform(req.project, req.platform)
-    } else {
-        no_capacity(req.project)
-    };
+    if !hosts::is_listed(list, req.project) {
+        return Placed::UnknownProject;
+    }
     Placed::Unsatisfiable {
         reasons: vec![Reason {
             code: "no_capacity",
-            message,
+            message: no_capacity_on_platform(req.project, req.platform),
         }],
+    }
+}
+
+/// Whether agentspace knows `project`, for a lease on `platform` (driver.md, check_project; D191 U1;
+/// architect, 2026-12-23, for v1.13-T01, pin N1): `Known` when the registry has its record there, in
+/// any state, or the project list has its entry, whatever platforms that approves; `Unknown` when
+/// both files were read and neither names it; and `Unsure` with no home, or when a file it needs
+/// cannot be read or is not valid. The project list is read only for a project with no record
+/// there, so a project with a host is known whatever that file holds.
+///
+/// It takes no lock: each file is replaced whole when agentspace writes it, and place reads both
+/// again, the registry under `hosts.lock`.
+pub fn check_project(home: Option<&Path>, project: &str, platform: &str) -> ProjectCheck {
+    let Some(home) = home else {
+        return ProjectCheck::Unsure;
+    };
+    if !hosts::is_normalized_project(project) {
+        return ProjectCheck::Unsure;
+    }
+    let Ok(registry) = hosts::read(home) else {
+        return ProjectCheck::Unsure;
+    };
+    if hosts::host_for_keyed(&registry, &HostKey::new(project, platform)).is_some() {
+        return ProjectCheck::Known;
+    }
+    match hosts::read_projects(home) {
+        Ok(list) if hosts::is_listed(&list, project) => ProjectCheck::Known,
+        Ok(_) => ProjectCheck::Unknown,
+        Err(_) => ProjectCheck::Unsure,
     }
 }
 
@@ -830,17 +867,9 @@ mod tests {
     }
 
     #[test]
-    fn a_project_with_no_host_and_not_listed_is_no_capacity_and_writes_nothing() {
+    fn a_project_with_no_host_and_not_listed_is_unknown_and_writes_nothing() {
         let f = fx();
-        let Placed::Unsatisfiable { reasons } = f.place("other").unwrap() else {
-            panic!("Not unsatisfiable");
-        };
-        assert_eq!(reasons.len(), 1);
-        assert_eq!(reasons[0].code, "no_capacity");
-        assert_eq!(
-            reasons[0].message,
-            "No capacity can be found for project 'other': it has no host and is not on agentspace's project list."
-        );
+        assert_eq!(f.place("other").unwrap(), Placed::UnknownProject);
         assert_eq!(f.registry(), None);
         assert!(f.starts().is_empty());
         assert!(!f.ctx.home.join(".agentspace").join("leases").exists());
@@ -871,15 +900,11 @@ mod tests {
     }
 
     /// D128: with no registry, swimcoach has no host, and until its entry is in the project list
-    /// its lease is `no_capacity`, as any unlisted project's is; nothing is written or started.
+    /// it is unknown, as any unlisted project is (D191 U1); nothing is written or started.
     #[test]
-    fn a_swimcoach_lease_with_no_registry_and_no_entry_is_no_capacity() {
+    fn a_swimcoach_lease_with_no_registry_and_no_entry_is_an_unknown_projects() {
         let f = fx();
-        let Placed::Unsatisfiable { reasons } = f.place("swimcoach").unwrap() else {
-            panic!("Not unsatisfiable");
-        };
-        assert_eq!(reasons[0].code, "no_capacity");
-        assert_eq!(reasons[0].message, no_capacity("swimcoach"));
+        assert_eq!(f.place("swimcoach").unwrap(), Placed::UnknownProject);
         assert_eq!(f.registry(), None);
         assert!(f.starts().is_empty());
     }
@@ -1947,12 +1972,9 @@ mod tests {
         assert_eq!(f.registry(), before);
         assert!(f.starts().is_empty());
         assert!(!f.ctx.home.join(".agentspace").join("leases").exists());
-        // With no entry for the project, v0.07's message, byte for byte.
+        // With no entry for the project it is unknown there, whatever its other host (D191 U1).
         fs::remove_file(f.ctx.home.join(".agentspace").join("projects.json")).unwrap();
-        assert_eq!(
-            no_capacity_message(f.place_on(AMD, "m").unwrap()),
-            no_capacity("other")
-        );
+        assert_eq!(f.place_on(AMD, "m").unwrap(), Placed::UnknownProject);
         assert_eq!(f.registry(), before);
     }
 
@@ -1965,16 +1987,10 @@ mod tests {
             "No capacity can be found for project 'other' on platform 'linux/arm64': it has no host there and is not approved for that platform on agentspace's project list."
         );
         assert_eq!(f.registry(), None);
-        // No entry: v0.07's message on every platform.
+        // No entry: unknown on every platform (D191 U1).
         fs::remove_file(f.ctx.home.join(".agentspace").join("projects.json")).unwrap();
-        assert_eq!(
-            no_capacity_message(f.place("other").unwrap()),
-            no_capacity("other")
-        );
-        assert_eq!(
-            no_capacity_message(f.place_on(WIN, "m").unwrap()),
-            no_capacity("other")
-        );
+        assert_eq!(f.place("other").unwrap(), Placed::UnknownProject);
+        assert_eq!(f.place_on(WIN, "m").unwrap(), Placed::UnknownProject);
         assert_eq!(f.registry(), None);
         assert!(f.starts().is_empty());
     }
@@ -2183,12 +2199,12 @@ mod tests {
     }
 
     #[test]
-    fn m14_swimcoach_off_linux_arm64_with_no_files_is_v007s_no_capacity() {
+    fn m14_swimcoach_off_linux_arm64_with_no_files_is_unknown() {
         let f = fx();
         let mut r = request("swimcoach");
         r.platform = AMD;
-        let message = no_capacity_message(place(&f.ctx, &r, &f.detach).unwrap());
-        assert_eq!(message, no_capacity("swimcoach"));
+        let placed = place(&f.ctx, &r, &f.detach).unwrap();
+        assert_eq!(placed, Placed::UnknownProject);
         assert_eq!(f.registry(), None);
         assert!(f.starts().is_empty());
     }
@@ -2599,5 +2615,178 @@ mod tests {
             no_capacity_at_size("other", "l")
         );
         assert!(f.starts().is_empty());
+    }
+
+    // ---- v1.13: whether a project is known (D191 U1; #0515) ------------------------------------
+
+    const ARM: &str = "linux/arm64";
+
+    /// Every file and folder under the home, with each file's bytes.
+    fn tree(f: &Fx) -> Vec<(PathBuf, Option<Vec<u8>>)> {
+        let mut found = Vec::new();
+        let mut folders = vec![f.ctx.home.clone()];
+        while let Some(folder) = folders.pop() {
+            for entry in fs::read_dir(&folder).unwrap() {
+                let path = entry.unwrap().path();
+                if path.is_dir() {
+                    found.push((path.clone(), None));
+                    folders.push(path);
+                } else {
+                    let bytes = fs::read(&path).unwrap();
+                    found.push((path, Some(bytes)));
+                }
+            }
+        }
+        found.sort();
+        found
+    }
+
+    /// The driver's own answer for `other` on `platform`, which starts nothing and leaves every file
+    /// under the home as it was, and makes none.
+    #[track_caller]
+    fn known(f: &Fx, platform: &str) -> ProjectCheck {
+        use agentspace_driver_api::Driver;
+        let before = tree(f);
+        let driver = crate::Ec2Driver::with_detach(f.detach.clone());
+        let answer = driver.check_project(Some(&f.ctx.home), "other", platform);
+        assert!(tree(f) == before, "The check made or changed a file");
+        assert!(f.starts().is_empty(), "The check started a run");
+        answer
+    }
+
+    /// A missing file names nothing, and is not one that cannot be read. (no plant: no fault of the
+    /// table reads a missing file otherwise.)
+    #[test]
+    fn a_project_with_no_files_at_all_is_unknown() {
+        for platform in [ARM, AMD, WIN] {
+            assert_eq!(known(&fx(), platform), ProjectCheck::Unknown, "{platform}");
+        }
+    }
+
+    /// (no plant: the plain case, which none of the table's faults in the driver changes.)
+    #[test]
+    fn a_project_the_list_does_not_name_is_unknown_and_one_it_names_is_known() {
+        let f = fx();
+        f.list("another");
+        assert_eq!(known(&f, ARM), ProjectCheck::Unknown);
+        f.list("other");
+        assert_eq!(known(&f, ARM), ProjectCheck::Known);
+    }
+
+    /// Plant up7: a listed project is known on a platform its entry does not approve, one agentspace
+    /// does not support included.
+    #[test]
+    fn a_listed_project_is_known_whatever_platforms_its_entry_approves() {
+        let f = fx();
+        f.list("other");
+        for platform in [AMD, WIN, "windows/arm64", "linux/amd64/v3"] {
+            assert_eq!(known(&f, platform), ProjectCheck::Known, "{platform}");
+        }
+        f.list_platforms(&[AMD]);
+        assert_eq!(known(&f, ARM), ProjectCheck::Known);
+    }
+
+    /// Plant up4: a host on the platform makes its project known, in any state, with no list and
+    /// with one that is not valid, which is then not read.
+    #[test]
+    fn a_project_with_a_host_on_the_platform_is_known_whatever_the_list_holds() {
+        for list in [None, Some("{}")] {
+            for state in ["ready", "creating", "failed"] {
+                let f = fx();
+                f.hosts_with(&[&rec(AMD, state, "")]);
+                if let Some(text) = list {
+                    f.write("projects.json", text);
+                }
+                assert_eq!(known(&f, AMD), ProjectCheck::Known, "{state} {list:?}");
+            }
+        }
+    }
+
+    /// Plant up5: a host on another platform does not make its project known on this one.
+    #[test]
+    fn a_host_on_another_platform_alone_does_not_make_a_project_known() {
+        let f = fx();
+        f.hosts_with(&[ARM_READY_XLARGE]);
+        assert_eq!(known(&f, ARM), ProjectCheck::Known);
+        assert_eq!(known(&f, AMD), ProjectCheck::Unknown);
+        assert_eq!(known(&f, WIN), ProjectCheck::Unknown);
+    }
+
+    /// Plant up6: a file the answer needs and cannot read, or that is not valid, is `Unsure`, and so
+    /// is no home at all and a name that is not normalized.
+    #[test]
+    fn what_cannot_be_read_is_unsure_and_never_unknown() {
+        for name in ["hosts.json", "projects.json"] {
+            for text in ["not json", "{}", ""] {
+                let f = fx();
+                f.write(name, text);
+                assert_eq!(known(&f, ARM), ProjectCheck::Unsure, "{name} {text:?}");
+            }
+            // A folder at the file's path cannot be read, whatever the system.
+            let f = fx();
+            fs::create_dir_all(f.ctx.home.join(".agentspace").join(name)).unwrap();
+            assert_eq!(known(&f, ARM), ProjectCheck::Unsure, "{name}, a folder");
+        }
+        // A registry that is not valid is `Unsure` even for a listed project: place answers it.
+        let f = fx();
+        f.list("other");
+        f.write("hosts.json", "{}");
+        assert_eq!(known(&f, ARM), ProjectCheck::Unsure);
+        // `.agentspace` is a file.
+        let f = fx();
+        fs::write(f.ctx.home.join(".agentspace"), b"").unwrap();
+        assert_eq!(known(&f, ARM), ProjectCheck::Unsure);
+
+        assert_eq!(check_project(None, "other", ARM), ProjectCheck::Unsure);
+        let f = fx();
+        assert_eq!(
+            check_project(Some(&f.ctx.home), "Not Normalized", ARM),
+            ProjectCheck::Unsure
+        );
+    }
+
+    /// The check takes neither lock: with another command holding `hosts.lock` it answers at once.
+    /// (no plant: up9 is the CLI's order.)
+    #[test]
+    fn the_check_does_not_wait_for_hosts_lock() {
+        let f = fx();
+        f.list("another");
+        let held = hosts::lock(&f.ctx.home).unwrap();
+        let begun = Instant::now();
+        assert_eq!(
+            check_project(Some(&f.ctx.home), "other", ARM),
+            ProjectCheck::Unknown
+        );
+        assert!(begun.elapsed() < Duration::from_secs(10));
+        drop(held);
+    }
+
+    /// The check and place read the same rule: whenever the check says `Unknown`, place does too, and
+    /// whenever it says `Known`, place does not. Plant up2 breaks place's half, and up4, up5 and up7
+    /// the check's.
+    #[test]
+    fn the_check_and_place_agree() {
+        let worlds: [fn(&Fx); 6] = [
+            |_| {},
+            |f| f.list("another"),
+            |f| f.list("other"),
+            |f| f.list_platforms(&[WIN]),
+            |f| f.hosts_with(&[ARM_READY_XLARGE]),
+            |f| f.hosts_with(&[&rec(AMD, "creating", "")]),
+        ];
+        for (n, seed) in worlds.iter().enumerate() {
+            for platform in [ARM, AMD, WIN] {
+                let f = fx();
+                seed(&f);
+                let checked = known(&f, platform);
+                let placed = f.place_on(platform, "m");
+                assert_eq!(
+                    checked == ProjectCheck::Unknown,
+                    placed == Ok(Placed::UnknownProject),
+                    "World {n}, {platform}: {checked:?} and {placed:?}"
+                );
+                assert_ne!(checked, ProjectCheck::Unsure, "World {n}, {platform}");
+            }
+        }
     }
 }

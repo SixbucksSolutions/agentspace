@@ -224,25 +224,11 @@ impl Run {
 }
 
 impl Run {
-    /// The lease is `unsatisfiable` with the one reason `no_capacity` and the message of a project
-    /// with no host that the project list does not name (D54, D128), and nothing was written.
+    /// The project is unknown, one with no host that the project list does not name (D54, D128, D191
+    /// U1), and nothing was written.
     #[track_caller]
-    fn assert_no_host(&self, fx: &Fx, why: &str) {
-        match &self.got {
-            Ok(Placed::Unsatisfiable { reasons }) => {
-                assert_eq!(reasons.len(), 1, "{why}: Exactly one reason");
-                assert_eq!(reasons[0].code, "no_capacity", "{why}");
-                assert_eq!(
-                    reasons[0].message,
-                    format!(
-                        "No capacity can be found for project '{}': it has no host and is not on agentspace's project list.",
-                        self.project
-                    ),
-                    "{why}"
-                );
-            }
-            other => panic!("{why}: expected unsatisfiable, got {other:?}"),
-        }
+    fn assert_unknown(&self, fx: &Fx, why: &str) {
+        assert_eq!(self.got, Ok(Placed::UnknownProject), "{why}");
         assert_eq!(self.detach.count(), 0, "{why}: A refusal starts no run");
         fx.assert_unchanged(
             &self.snapshot_before,
@@ -685,21 +671,21 @@ fn a_ready_record_with_a_type_the_map_does_not_hold_is_pending_and_starts_a_run(
 // ---- No hosts.json: no records (D128) ------------------------------------------------------------------
 
 #[test]
-fn with_no_registry_swimcoach_has_no_host_and_is_no_capacity_and_nothing_is_written() {
+fn with_no_registry_swimcoach_has_no_host_and_is_unknown_and_nothing_is_written() {
     // R3: a missing hosts.json reads as no records (D128). swimcoach, with no host and no entry,
     // is a project like any other, and the registry stays missing.
     let (fx, _) = world_for("swimcoach");
     assert!(fx.hosts_bytes().is_none());
     fx.write_leases(&[]);
     let run = attempt(&fx, 1, "swimcoach", "m");
-    run.assert_no_host(&fx, "default size, no registry");
+    run.assert_unknown(&fx, "default size, no registry");
     assert!(
         fx.hosts_bytes().is_none(),
         "A missing hosts.json stays missing"
     );
     for (n, size) in ["s", "l", "xl"].iter().enumerate() {
         let run = attempt(&fx, 2 + n as u32, "swimcoach", size);
-        run.assert_no_host(&fx, &format!("{size}, no registry"));
+        run.assert_unknown(&fx, &format!("{size}, no registry"));
         assert!(fx.hosts_bytes().is_none());
     }
 }
@@ -776,7 +762,7 @@ fn with_a_swimcoach_record_a_pending_lease_a_run_would_place_holds_new_leases_pe
 #[test]
 fn a_write_from_a_missing_registry_holds_the_new_record_alone_and_swimcoach_gets_none() {
     // The first create of a listed project with no record writes the registry from no records
-    // (D128): the new record is all it holds, and swimcoach, not listed, is no_capacity.
+    // (D128): the new record is all it holds, and swimcoach, not listed, is unknown.
     let (fx, detach) = world_for(PROJECT);
     fx.write_projects(&[PROJECT]);
     fx.write_leases(&[]);
@@ -792,7 +778,7 @@ fn a_write_from_a_missing_registry_holds_the_new_record_alone_and_swimcoach_gets
     assert!(fx.host("swimcoach").is_none());
 
     let attempt_swimcoach = attempt(&fx, 2, "swimcoach", "m");
-    attempt_swimcoach.assert_no_host(&fx, "swimcoach is not listed and has no record");
+    attempt_swimcoach.assert_unknown(&fx, "swimcoach is not listed and has no record");
     assert!(!fx.has_files_of("swimcoach", &id_n(2)));
 }
 
@@ -841,7 +827,7 @@ fn a_creating_record_does_not_read_the_lease_state_file() {
 }
 
 #[test]
-fn a_project_with_no_record_is_pending_when_listed_and_no_capacity_when_not_for_every_size() {
+fn a_project_with_no_record_is_pending_when_listed_and_unknown_when_not_for_every_size() {
     for (i, size) in SIZES.iter().enumerate() {
         let (fx, detach) = world();
         fx.write_projects(&[PROJECT]);
@@ -853,18 +839,8 @@ fn a_project_with_no_record_is_pending_when_listed_and_no_capacity_when_not_for_
 
         let (fx, detach) = world_for("unlisted");
         let d = fx.driver_with(&detach);
-        match fx.place_sized(&d, "unlisted", &id_n(900 + i as u32), size) {
-            Ok(Placed::Unsatisfiable { reasons }) => {
-                assert_eq!(reasons.len(), 1);
-                assert_eq!(reasons[0].code, "no_capacity");
-                assert_eq!(
-                    reasons[0].message,
-                    "No capacity can be found for project 'unlisted': it has no host and is not on agentspace's project list.",
-                    "{size}: v0.07's message, not D66's"
-                );
-            }
-            other => panic!("{size}: expected unsatisfiable: {other:?}"),
-        }
+        let got = fx.place_sized(&d, "unlisted", &id_n(900 + i as u32), size);
+        assert_eq!(got, Ok(Placed::UnknownProject), "{size}");
         assert_eq!(detach.count(), 0);
         assert!(fx.hosts_bytes().is_none());
     }
