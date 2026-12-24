@@ -10234,7 +10234,8 @@ AWS setting and docs, and no code of this story's. It extends D65 and D131. RFC 
   12 in use. **Ruled the same day:** a start already logs AWS's words, but a stack's create or resize logs none. So when a
   provisioning run's deploy fails, it reads the stack's latest events once, bounded, and logs the current operation's
   first failure as `deploy aws reason=<AWS's reason>`, before `deploy failed`. A read that fails, or that does not reach
-  the operation's start, logs nothing and changes nothing.
+  the operation's start, logs nothing and changes nothing. Nor does one whose newest operation began more than 60 seconds
+  before the run's deploy, since a deploy refused early adds no event and the reason would be an older one's.
 - **X7, texts:** the help, the `unsupported_size` message, lease-api.md, driver.md, using-agentspace.md, README and the
   conformance cases that pin the list of sizes all name it.
 - **The layout:** one story of T01, E1.13-T01-S08, on agentspace's EC2 host with one dev lead, cap 3 hours, 3 agents at once (`m`),
