@@ -111,6 +111,7 @@ impl Aws for FakeAws {
             "ssm send-command" => {
                 json!({"Command": {"CommandId": "00000000-0000-0000-0000-000000000000"}})
             }
+            "ssm get-command-invocation" => json!({"Status": "Success"}),
             _ => json!({}),
         };
         self.calls.borrow_mut().push(rec);

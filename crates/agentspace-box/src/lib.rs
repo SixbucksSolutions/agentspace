@@ -58,7 +58,8 @@
 //! - [`stop_host`]: one `ec2 stop-instances`, asking EC2 to stop the instance and not waiting.
 //! - [`send_horizon`]: one `ssm send-command`, with the comment [`HORIZON_COMMENT`], that writes
 //!   the lease horizon to `/run/agentspace/lease-horizon` on the host; [`send_horizon_on`], the
-//!   same to a host of any platform, with the platform's horizon command and document.
+//!   same to a host of any platform, with the platform's horizon command and document;
+//!   [`read_horizon`], one reading of the command it sent.
 //!
 //! `status -All`'s reads of one region's hosts (operator.md, Every host at once: -All), each one call
 //! about every ID it is given, none for no IDs, returning the answer's elements [`ById`]:
@@ -70,7 +71,7 @@
 //!
 //! A command AWS refuses (operator.md, AWS failures; D195 R4): [`refused_in_result`] and
 //! [`refused_at_send`] decide it for every program, and [`refused_check`], [`unsent_check`],
-//! [`refused_cause`] and [`through`] word it; [`is_refused_check`] knows the first two again.
+//! [`refused_horizon`], [`refused_cause`] and [`through`] word it; [`is_refused_check`] knows the first two again.
 //!
 //! The seams and helpers:
 //! - [`Clock`], with [`SystemClock`] the real one.
@@ -103,13 +104,13 @@ pub use clock::{Clock, SystemClock};
 pub use failure::failure_line;
 pub use gate::{AlwaysStart, StartGate};
 pub use guard::{
-    Described, DescribedState, HORIZON_COMMENT, describe_hosts, send_horizon, send_horizon_on,
-    stop_host,
+    Described, DescribedState, HORIZON_COMMENT, Horizon, HorizonRead, describe_hosts, read_horizon,
+    send_horizon, send_horizon_on, stop_host,
 };
 pub use launch_time::{nanos_since_epoch, parse as parse_aws_time};
 pub use refused::{
-    is_refused_check, refused_at_send, refused_cause, refused_check, refused_in_result, through,
-    unsent_check,
+    is_refused_check, refused_at_send, refused_cause, refused_check, refused_horizon,
+    refused_in_result, through, unsent_check,
 };
 pub use region_read::{ById, instance_information_by_id, instances_by_id, volumes_by_id};
 pub use run_command::parameters as run_command_parameters;

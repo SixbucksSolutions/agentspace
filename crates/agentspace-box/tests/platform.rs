@@ -321,7 +321,11 @@ fn a_row_that_fails_ends_the_step_before_any_call_or_line() {
 
 const HORIZON: i64 = 1_795_089_600;
 
-fn send_horizon(sim: &Sim, platform: &dyn HostPlatform, horizon: i64) -> Result<(), Failure> {
+fn send_horizon(
+    sim: &Sim,
+    platform: &dyn HostPlatform,
+    horizon: i64,
+) -> Result<agentspace_box::Horizon, Failure> {
     sim.script(SEND, vec![sent("cmd-0")]);
     agentspace_box::send_horizon_on(
         &sim.aws,

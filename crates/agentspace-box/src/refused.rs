@@ -81,6 +81,20 @@ pub fn unsent_check(id: &str, through_profile: bool, error: &AwsError) -> String
     format!("{UNSENT_CHECK}{id}{}: {words}", through(through_profile))
 }
 
+/// The guard's message about the horizon of `id` that AWS refused, at its send or in its result,
+/// with no `agentspace: ` before it, as the guard's failure lines take theirs. It holds none of the
+/// CLI's words: the guard runs unwatched, and its log is not where a person first meets them.
+pub fn refused_horizon(id: &str, through_profile: bool) -> String {
+    let cause = if through_profile {
+        format!(
+            "It was sent through the {RUN_COMMAND_PROFILE} profile. Check that its role can be taken and covers this host (README, Rules)."
+        )
+    } else {
+        refused_cause(false)
+    };
+    format!("Could not send the lease horizon to {id}: AWS refused it (AccessDenied). {cause}")
+}
+
 /// Whether a failure's message is [`refused_check`]'s or [`unsent_check`]'s, so that a provisioning
 /// run that ends on one can leave its note (D195 R4).
 pub fn is_refused_check(message: &str) -> bool {
@@ -217,6 +231,8 @@ mod tests {
             unsent_check(ID, true, &failed(ROLE_WORDS[0])),
             refused_cause(false),
             refused_cause(true),
+            refused_horizon(ID, false),
+            refused_horizon(ID, true),
         ] {
             assert!(!message.contains(bare), "{message}");
             assert!(!message.contains('\n'), "{message}");
