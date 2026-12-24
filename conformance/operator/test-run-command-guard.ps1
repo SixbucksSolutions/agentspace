@@ -74,7 +74,7 @@ Invoke-HostFile -FileName 'test-run-command-guard.ps1' -Body {
   $sendRole = { param([string]$Id) , @('ssm', 'send-command', '--region', 'us-east-2', '--output', 'json', '--profile', $profileName, '--instance-ids', $Id, '--document-name', 'AWS-RunShellScript', '--comment', 'agentspace guard: lease horizon', '--parameters', 're:^commands=') }
   $describe = Get-GdCallDescribe @($idBox, $i1)
 
-  Test-GuardCase -Name "${g}: a horizon refused in its result fails that host's part, after a due host has been stopped and every horizon sent: AWS refused it (AccessDenied) with the cause, logged failed step=horizon, exit 1 (plants rc4-result-not-refused, rc20-guard-reads-nothing)" -Expect @{
+  Test-GuardCase -Name "${g}: a horizon refused in its result fails that host's part, after a due host has been stopped and every horizon sent: AWS refused it (AccessDenied) with the cause, logged failed step=horizon, exit 1 (plants rc4-result-not-refused, rc20-guard-reads-nothing, rc39-reads-before-stop)" -Expect @{
     Exit = 1
     StderrLines = @((Get-GdProgressStopping 'alpha' $i1), (& $failLine 'swimcoach' $idBox), 'agentspace: 1 of 2 hosts failed.')
     Calls = @($describe, (Get-CallStop $i1), (Get-GdCallSend $idBox), (& $read $idBox))
@@ -84,7 +84,7 @@ Invoke-HostFile -FileName 'test-run-command-guard.ps1' -Body {
       Get-GdLogProblems -Run $run -Started $started -Body @("re:^host=alpha stopped since=", "re:^host=swimcoach failed step=horizon reason=Could not send the lease horizon to ${idBox}: AWS refused it \(AccessDenied\)\.") } } -Setup {
     & $seed -DueAlpha -More @{ "ssm get-command-invocation $idBox" = @(& $refused) } }
 
-  Test-GuardCase -Name "${gCalls}: through the profile the horizon's send carries it and the reading of its result does not, and a refusal names the role (plants rc1-no-profile, rc4-result-not-refused, rc20-guard-reads-nothing, rc21-guard-reads-per-send)" -Expect @{
+  Test-GuardCase -Name "${gCalls}: through the profile the horizon's send carries it and the reading of its result does not, and a refusal names the role (plants rc1-no-profile, rc4-result-not-refused, rc20-guard-reads-nothing, rc21-guard-reads-per-send, rc37-read-carries-role)" -Expect @{
     Exit = 1
     Calls = @($describe, (& $sendRole $idBox), (& $sendRole $i1), (& $read $idBox), (& $read $i1))
     Check = { param($run, $started)

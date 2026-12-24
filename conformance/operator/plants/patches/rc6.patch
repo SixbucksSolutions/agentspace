@@ -1,0 +1,13 @@
+diff --git a/crates/agentspace-box/src/refused.rs b/crates/agentspace-box/src/refused.rs
+index cad1c16..53a606c 100644
+--- a/crates/agentspace-box/src/refused.rs
++++ b/crates/agentspace-box/src/refused.rs
+@@ -54,7 +54,7 @@ pub fn refused_cause(through_profile: bool) -> String {
+         "Check that its role covers this host (README, Rules), then retry.".to_string()
+     } else {
+         format!(
+-            "This machine's AWS settings hold no {RUN_COMMAND_PROFILE} profile, and making it is the lasting fix (README, Rules). Without it, AWS refuses commands from 12 hours after a sign-in, and `aws login --remote` ends that for now."
++            "AWS refuses commands from 12 hours after a sign-in, and `aws login --remote` ends that for now. This machine's AWS settings hold no {RUN_COMMAND_PROFILE} profile, and making it is the lasting fix (README, Rules)."
+         )
+     }
+ }

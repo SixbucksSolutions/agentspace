@@ -1,0 +1,13 @@
+diff --git a/crates/agentspace-box/src/refused.rs b/crates/agentspace-box/src/refused.rs
+index cad1c16..17597e2 100644
+--- a/crates/agentspace-box/src/refused.rs
++++ b/crates/agentspace-box/src/refused.rs
+@@ -23,7 +23,7 @@ const UNSENT_CHECK: &str = "agentspace: The patch check could not be sent to ";
+ /// detail.
+ pub fn refused_in_result(invocation: &Value) -> bool {
+     let member = |name: &str| invocation.get(name).and_then(Value::as_str);
+-    member("Status") == Some("Failed") && member("StatusDetails") == Some("AccessDenied")
++    member("Status") == Some("Failed")
+ }
+ 
+ /// Whether a failed `send-command` is AWS refusing it, or its role that could not be taken:

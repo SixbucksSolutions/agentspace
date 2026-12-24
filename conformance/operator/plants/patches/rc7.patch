@@ -1,0 +1,28 @@
+diff --git a/crates/agentspace-box/src/refused.rs b/crates/agentspace-box/src/refused.rs
+index cad1c16..ddd210c 100644
+--- a/crates/agentspace-box/src/refused.rs
++++ b/crates/agentspace-box/src/refused.rs
+@@ -37,14 +37,15 @@ pub fn refused_at_send(error: &AwsError, through_profile: bool) -> bool {
+     };
+     let words = words.to_lowercase();
+     let holds = |texts: &[&str]| texts.iter().any(|text| words.contains(text));
+-    holds(&["accessdenied", "assumerole"])
+-        || (through_profile
+-            && holds(&[
+-                RUN_COMMAND_PROFILE,
+-                "source_profile",
+-                "source profile",
+-                "unable to locate credentials",
+-            ]))
++    false
++        && (holds(&["accessdenied", "assumerole"])
++            || (through_profile
++                && holds(&[
++                    RUN_COMMAND_PROFILE,
++                    "source_profile",
++                    "source profile",
++                    "unable to locate credentials",
++                ])))
+ }
+ 
+ /// Why AWS refused a command, and what puts it right, for the end of a person's message. With no

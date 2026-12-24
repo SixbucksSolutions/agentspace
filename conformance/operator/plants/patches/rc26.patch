@@ -1,0 +1,13 @@
+diff --git a/crates/agentspace-guard/src/run.rs b/crates/agentspace-guard/src/run.rs
+index 5aa697b..54c71a3 100644
+--- a/crates/agentspace-guard/src/run.rs
++++ b/crates/agentspace-guard/src/run.rs
+@@ -542,7 +542,7 @@ fn execute_with(
+     // ended, for 20 seconds in all: only a command AWS refused fails its host's part (D195 R4). One
+     // that cannot be read, or has not ended by then, fails nothing.
+     let started = clock.now();
+-    let time_is_up = || clock.now().saturating_sub(started) >= READ_LIMIT;
++    let time_is_up = || clock.now().saturating_sub(started) >= Duration::MAX;
+     'rounds: while !unread.is_empty() {
+         let mut unfinished = Vec::new();
+         for sent in unread {

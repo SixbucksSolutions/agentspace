@@ -1,0 +1,14 @@
+diff --git a/crates/agentspace-box/src/wait.rs b/crates/agentspace-box/src/wait.rs
+index d86183e..951c59f 100644
+--- a/crates/agentspace-box/src/wait.rs
++++ b/crates/agentspace-box/src/wait.rs
+@@ -394,6 +394,9 @@ fn patch_pending(
+         Err(error) => return Err(error.into()),
+     };
+     let command_id = answer::string(&sent, SEND_COMMAND, COMMAND_ID)?;
++    if say.mode() == Mode::Caller {
++        say.warning(CALLER_UNCHECKED);
++    }
+ 
+     for poll in 0..POLL_LIMIT {
+         // The first poll is at once, and each pause of a second is between two polls: 20 polls

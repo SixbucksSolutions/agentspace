@@ -1,8 +1,8 @@
-# The plants of E1.0-T04-S01, E1.08-T01-S01, E1.08-T02-S01, E1.08-T02-S02, E1.08-T02-S04, E1.10-T01-S04, E1.11-T01-S03, E1.13-T01-S03 and E1.13-T01-S08
+# The plants of E1.0-T04-S01, E1.08-T01-S01, E1.08-T02-S01, E1.08-T02-S02, E1.08-T02-S04, E1.10-T01-S04, E1.11-T01-S03, E1.13-T01-S03, E1.13-T01-S05 and E1.13-T01-S08
 
 RFC 2119 keywords; the capitals are load-bearing.
 
-**Nine stories' plants are here.** E1.08-T01-S01's, `sl1` to `sl11`, have their own section,
+**Ten stories' plants are here.** E1.08-T01-S01's, `sl1` to `sl11`, have their own section,
 [The v1.08 start gate plants](#the-v108-start-gate-plants), and so have E1.08-T02-S01's, `st1` to
 `st16`, [The v1.08 start log plants](#the-v108-start-log-plants), E1.08-T02-S04's, `ul1` to
 `ul13`, [The v1.08 stop line plants](#the-v108-stop-line-plants), E1.08-T02-S02's, `ri1` to
@@ -10,8 +10,9 @@ RFC 2119 keywords; the capitals are load-bearing.
 `gt1` to `gt12`, [The v1.10 GitHub token plants](#the-v110-github-token-plants), and E1.11-T01-S03's,
 `zn1` to `zn12`, [The v1.11 zone plants](#the-v111-zone-plants), E1.13-T01-S03's, `rg1` to `rg16`,
 [The v1.13 region read plants](#the-v113-region-read-plants), and E1.13-T01-S08's, `vl1` to `vl3`,
-[The v1.13 failed deploy reason plants](#the-v113-failed-deploy-reason-plants). Everything else on
-this page is E1.0-T04-S01's, and its rules for a tag, a patch and a run bind all nine.
+[The v1.13 failed deploy reason plants](#the-v113-failed-deploy-reason-plants), and E1.13-T01-S05's,
+`rc1` to `rc26` and `rc36` to `rc39`, [The v1.13 Run Command plants](#the-v113-run-command-plants).
+Everything else on this page is E1.0-T04-S01's, and its rules for a tag, a patch and a run bind all ten.
 
 These are the plants of #0306 (E1.0-T04-S01; D128, "the box ends") that #0308 (E1.0-T05-S01) kept: R1,
 R1b, R3, R6 and R7 for the rules that make swimcoach an ordinary project, and S1 to S9 for
@@ -479,6 +480,59 @@ cases, and each plant's results, are in
 | vl3-before-deploy | `agentspace-sync/src/deploy_events.rs` | The time rule is ignored: the event that began the operation counts whatever its `Timestamp` | `deploy_events`' `an_operation_begun_over_60_seconds_before_the_deploy_gives_no_reason` and `a_beginning_event_with_no_timestamp_of_its_form_gives_no_reason`; `a_runs_deploy_refused_over_an_older_operations_events_logs_no_reason` |
 
 A test named with no module is one of `agentspace-sync/src/tests.rs`.
+
+## The v1.13 Run Command plants
+
+**RFC 2119 keywords again.** E1.13-T01-S05 (#0509; D195) sends `ssm send-command` through the
+`agentspace-run-command` profile and names a command AWS refused. Its plants in this lane are `patches/rc1.patch`
+to `rc26.patch` and `rc36.patch` to `rc39.patch`; `rc27` to `rc35` are the lease-cli lane's
+([its README](../../lease-cli/plants/README.md#the-v113-run-refused-note-plants)). Their tags and the results each
+one MUST fail are in [conformance.md](../../../docs/conformance.md), "E1.13-T01-S05's cases and plants".
+
+- **Each is one fault in one file under `crates/`**, so its patch is applied with a plain `git apply`. `rc39` is
+  one move of the guard's stops, in three hunks.
+- **The Rust tests named below were run on `linux/arm64`** over a `git archive` extraction, one plant at a time,
+  with the tests of the crates that hold it and of those that call it.
+- **`rc13` and `rc36` fail no Rust test on `linux/arm64`.** No Rust test refuses a resync's patch check and then
+  looks for the note; the retire crate's test of the note, `a_run_refused_note_is_removed_and_its_folder_with_it`,
+  is Windows only.
+- **Under `rc26` the guard's test of the whole pass never ends**, and its list of calls grows until memory runs
+  out. It MUST be run with a time limit and a memory limit (`ulimit -v`).
+- **Many of these patches leave code that is never used.** The build warns of it and MUST NOT be given
+  `-D warnings`.
+
+| Plant | File | The fault | Rust tests that fail under it on `linux/arm64` |
+|---|---|---|---|
+| rc1 | `agentspace-run/src/lib.rs` | No call carries `--profile` | `only_send_command_carries_the_profile_and_only_when_it_is_there` and 1 more |
+| rc2 | `agentspace-run/src/lib.rs` | `send-command` carries `--profile` whether or not the profile is there | `only_send_command_carries_the_profile_and_only_when_it_is_there` and 1 more |
+| rc3 | `agentspace-run/src/lib.rs` | Only the file `AWS_CONFIG_FILE` names is read | `the_settings_file_is_the_variables_else_the_homes` and 4 more |
+| rc4 | `agentspace-box/src/refused.rs` | A result `Failed` with `AccessDenied` is not taken as refused | `only_a_failed_result_whose_detail_is_access_denied_is_refused` and 7 more |
+| rc5 | `agentspace-sync/src/provision.rs` | A refused provisioning run writes no note | `only_a_refused_check_leaves_the_hosts_note` and 1 more |
+| rc6 | `agentspace-box/src/refused.rs` | Without the profile, the cause names the sign-in first | `the_messages_are_the_designs_and_name_the_profile_before_the_sign_in` |
+| rc7 | `agentspace-box/src/refused.rs` | A send AWS refused is taken as any failed send | `a_send_aws_refuses_counts_with_and_without_the_profile` and 7 more |
+| rc8 | `agentspace-box/src/refused.rs` | `source_profile`, `source profile` and the profile's name are no refusal | `every_wording_of_a_role_that_cannot_be_taken_is_a_refusal` and 2 more |
+| rc9 | `agentspace-box/src/refused.rs` | `Failed` with any `StatusDetails` is taken as refused | `only_a_failed_result_whose_detail_is_access_denied_is_refused` and 5 more |
+| rc10 | `agentspace-box/src/refused.rs` | The profile's words are a refusal with no profile too | `every_wording_of_a_role_that_cannot_be_taken_is_a_refusal` |
+| rc11 | `agentspace-sync/src/provision.rs` | No run removes the note | `the_next_run_removes_the_note_and_another_failure_writes_none` and 1 more |
+| rc12 | `agentspace-sync/src/provision.rs` | Every failed run writes the note | `only_a_refused_check_leaves_the_hosts_note` and 2 more |
+| rc13 | `agentspace-sync/src/provision.rs` | A refused resync writes the note | None |
+| rc14 | `agentspace-box/src/wait.rs` | A person's `up` fails on a refused check | `a_refused_check_goes_on_and_says_so_once_in_each_mode` |
+| rc15 | `agentspace-box/src/wait.rs` | A person's `up` goes on past any failed send | `a_question_that_fails_to_send_fails_the_step_at_once` |
+| rc16 | `agentspace-box/src/wait.rs` | The ProxyCommand fails on a refused check | `a_refused_patch_check_goes_on_and_is_told_in_one_line` and 1 more |
+| rc17 | `agentspace-box/src/wait.rs` | The ProxyCommand prints the refusal's message without `AGENTSPACE_DIAGNOSTIC` | `a_refused_patch_check_goes_on_and_is_told_in_one_line` and 1 more |
+| rc18 | `agentspace-box/src/wait.rs` | The message is not printed with `AGENTSPACE_DIAGNOSTIC` | `a_refused_patch_check_goes_on_and_is_told_in_one_line` and 1 more |
+| rc19 | `agentspace-box/src/wait.rs` | The ProxyCommand prints its line whatever the check answers | `the_step_prints_no_warning_and_no_detail_of_its_own` and 10 more |
+| rc20 | `agentspace-guard/src/run.rs` | The guard reads no result | `a_horizon_refused_in_its_result_fails_its_hosts_part_alone` and 4 more |
+| rc21 | `agentspace-guard/src/run.rs` | Each result is read as soon as its horizon is sent | `a_horizon_refused_in_its_result_fails_its_hosts_part_alone` and 3 more |
+| rc22 | `agentspace-box/src/guard.rs` | A horizon's send AWS refused fails as any other send does | `a_send_keeps_the_commands_id_and_a_refused_one_is_told_from_a_failed_one` and 1 more |
+| rc23 | `agentspace-box/src/guard.rs` | A result that cannot be read fails its host's part | `a_reading_tells_a_refused_command_from_an_ended_and_an_unfinished_one` and 2 more |
+| rc24 | `agentspace-guard/src/run.rs` | A send with no `CommandId` fails its host's part | `a_send_with_no_command_id_is_not_read` and 4 more |
+| rc25 | `agentspace-guard/src/run.rs` | Each result is read once | `an_unfinished_result_is_read_again_in_the_next_round` and 1 more |
+| rc26 | `agentspace-guard/src/run.rs` | The rounds have no time limit | `a_slow_reading_ends_the_pass_within_its_round`; the test of the whole pass never ends |
+| rc36 | `agentspace-operator/src/retire.rs` | `retire` leaves the note | None (Windows only) |
+| rc37 | `agentspace-run/src/lib.rs` | `get-command-invocation` goes through the profile too | `only_send_command_is_a_run_command` and 2 more |
+| rc38 | `agentspace-run/src/lib.rs` | A failed send through the profile is sent again with the plain sign-in | `a_role_that_cannot_be_taken_fails_with_no_second_call` |
+| rc39 | `agentspace-guard/src/run.rs` | Every send and reading comes before the stops | `a_horizon_refused_in_its_result_fails_its_hosts_part_alone` and 5 more |
 
 ## Retired by #0308
 

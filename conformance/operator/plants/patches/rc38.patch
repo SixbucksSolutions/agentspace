@@ -1,0 +1,17 @@
+diff --git a/crates/agentspace-run/src/lib.rs b/crates/agentspace-run/src/lib.rs
+index f6f5ca2..ea87bb8 100644
+--- a/crates/agentspace-run/src/lib.rs
++++ b/crates/agentspace-run/src/lib.rs
+@@ -751,7 +751,11 @@ impl Aws for Runner {
+     /// and the call's arguments are one decision (D195 R3).
+     fn call_routed(&self, call: &Call) -> (Result<Value, AwsError>, bool) {
+         let through_profile = is_run_command(call) && has_run_command_profile(&*self.lookup);
+-        (self.call_with(call, through_profile), through_profile)
++        let sent = self.call_with(call, through_profile);
++        if through_profile && sent.is_err() {
++            return (self.call_with(call, false), false);
++        }
++        (sent, through_profile)
+     }
+ }
+ 

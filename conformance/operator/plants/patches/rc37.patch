@@ -1,0 +1,13 @@
+diff --git a/crates/agentspace-run/src/lib.rs b/crates/agentspace-run/src/lib.rs
+index f6f5ca2..465fab0 100644
+--- a/crates/agentspace-run/src/lib.rs
++++ b/crates/agentspace-run/src/lib.rs
+@@ -629,7 +629,7 @@ fn passes_output_json(call: &Call) -> bool {
+ /// (D195 R3). Reading a command's result, `ssm get-command-invocation`, MUST NOT: the role may send
+ /// and nothing else, and the plain sign-in reads at any age (D195 R1).
+ fn is_run_command(call: &Call) -> bool {
+-    call.service == "ssm" && call.operation == "send-command"
++    call.service == "ssm" && matches!(call.operation, "send-command" | "get-command-invocation")
+ }
+ 
+ /// The AWS CLI's settings file: `AWS_CONFIG_FILE` when it is set, else `.aws/config` in the home

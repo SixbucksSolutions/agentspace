@@ -1,0 +1,13 @@
+diff --git a/crates/agentspace-box/src/wait.rs b/crates/agentspace-box/src/wait.rs
+index d86183e..d73b7a0 100644
+--- a/crates/agentspace-box/src/wait.rs
++++ b/crates/agentspace-box/src/wait.rs
+@@ -441,7 +441,7 @@ fn say_refused(say: &dyn Say, message: &str) {
+         Mode::Person => say.warning(message),
+         Mode::Caller => {
+             say.warning(CALLER_UNCHECKED);
+-            say.detail(message);
++            say.warning(message);
+         }
+     }
+ }

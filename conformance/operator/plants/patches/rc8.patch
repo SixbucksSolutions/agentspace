@@ -1,0 +1,14 @@
+diff --git a/crates/agentspace-box/src/refused.rs b/crates/agentspace-box/src/refused.rs
+index cad1c16..1a1a8a1 100644
+--- a/crates/agentspace-box/src/refused.rs
++++ b/crates/agentspace-box/src/refused.rs
+@@ -40,9 +40,6 @@ pub fn refused_at_send(error: &AwsError, through_profile: bool) -> bool {
+     holds(&["accessdenied", "assumerole"])
+         || (through_profile
+             && holds(&[
+-                RUN_COMMAND_PROFILE,
+-                "source_profile",
+-                "source profile",
+                 "unable to locate credentials",
+             ]))
+ }

@@ -6151,8 +6151,10 @@ has, and a build with it MUST pass every result line.**
 The stand-in `aws` of the operator lane already records every call with all its arguments, so it is unchanged. The lease
 CLI makes no `send-command`, so its stand-in is unchanged.
 
-**The plants** (one fault each; a result's tag names the plants it MUST fail under). Their patches are written once the
-code is final.
+**The plants** (one fault each; a result's tag names the plants it MUST fail under). Their patches are
+`rc1` to `rc26` and `rc36` to `rc39` in `conformance/operator/plants/patches`, and `rc27` to `rc35` in
+`conformance/lease-cli/plants/patches`; each folder's README gives the file each one edits and the Rust tests it
+fails.
 
 | Plant | The fault | The results tagged with it |
 |---|---|---|
@@ -6192,6 +6194,9 @@ code is final.
 | `rc34-wait-goes-on` | A `--wait` does not end on a note | The notes that appear during a wait |
 | `rc35-create-warns` | A plain `create` writes the line | The plain `create` |
 | `rc36-retire-keeps-note` | `retire` leaves the note, so the host's folder stays | The whole retire's removals |
+| `rc37-read-carries-role` | `ssm get-command-invocation` goes through the profile too | The profile found in the settings file, the guard's horizon sent through it, and the refusals in a result through the profile of a provisioning run and of `up` |
+| `rc38-plain-retry` | A send through the profile that fails is sent again with the plain sign-in, in silence | The CLI's six wordings, and the refusals at the send through the profile of a provisioning run, `up` and the ProxyCommand |
+| `rc39-reads-before-stop` | The guard sends its horizons and reads their results before it stops any host | The horizon refused in its result beside a due host |
 
 - **A plant MAY fail results that carry no tag of it**, where another case shows the same behavior;
   `scripts\plant-verdict.ps1` counts them as untagged.

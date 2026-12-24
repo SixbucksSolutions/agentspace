@@ -377,3 +377,28 @@ outside every worktree, with a `CARGO_TARGET_DIR` of its own, and a conformance 
 | up7 (`up7-approved-not-listed`) | The list's approval of the lease's platform is asked, in place of its entry of that name | The registry's part |
 | up8 (`up8-no-field`) | The error carries no `field` | Its code, its message and its exit code |
 | up9 (`up9-check-under-lock`) | The check comes after the sign-in check, the lease state lock and the read of the records | The check's answers |
+
+## The v1.13 run-refused note plants
+
+These are the plants of `conformance/lease-cli/test-run-refused-note.ps1` (E1.13-T01-S05, #0509; D195):
+`patches\rc27.patch` to `rc35.patch`. The story's other plants are the operator lane's
+([its README](../../operator/plants/README.md#the-v113-run-command-plants)). The rules above apply to them as
+written, and a plant's results are in [conformance.md](../../../docs/conformance.md), "E1.13-T01-S05's cases and
+plants".
+
+- **Each is one fault in one file under `crates/`**, so its patch is applied with a plain `git apply`.
+- **The Rust tests named below were run on `linux/arm64`** over a `git archive` extraction, one plant at a time.
+  Under each plant of `agentspace-cli`, `the_whole_suite_creates_nothing_in_a_home_that_does_not_exist` fails too,
+  since it runs the suite.
+
+| Plant | File | The fault | Rust tests that fail under it on `linux/arm64` |
+|---|---|---|---|
+| rc27 | `agentspace-cli/src/commands/show.rs` | A plain `get` writes no line | `a_get_asks_about_the_refusal_before_its_check_and_a_waits_first_read_after_it` |
+| rc28 | `agentspace-driver-ec2/src/host.rs` | Any note counts, whatever its time | `a_note_counts_unless_a_later_run_has_started` |
+| rc29 | `agentspace-driver-ec2/src/host.rs` | A note of the same second as `last_attempt_at` does not count | `a_note_counts_unless_a_later_run_has_started` |
+| rc30 | `agentspace-driver-ec2/src/host.rs` | A missing time counts | `a_missing_note_is_no_refusal_and_a_time_that_cannot_be_read_is_unsure` |
+| rc31 | `agentspace-cli/src/commands/show.rs` | The line is written for a lease in any state | `the_refusal_is_told_for_a_pending_lease_of_get_or_a_wait_alone` |
+| rc32 | `agentspace-cli/src/commands/show.rs` | A plain `get` reads the note after the driver's check | `a_get_asks_about_the_refusal_before_its_check_and_a_waits_first_read_after_it` |
+| rc33 | `agentspace-cli/src/commands/show.rs` | A `--wait` reads the note before the driver's check at its first poll | `a_wait_whose_first_check_starts_a_new_run_does_not_end_on_the_old_note` and 2 more |
+| rc34 | `agentspace-cli/src/commands/show.rs` | A `--wait` does not end on a note | `a_refused_setup_ends_a_wait_with_the_lease_pending_and_one_line` and 2 more |
+| rc35 | `agentspace-cli/src/commands/create.rs` | A plain `create` of a pending lease writes the line | `the_refusal_is_told_for_a_pending_lease_of_get_or_a_wait_alone` and 13 more that expect no line from a `create` |

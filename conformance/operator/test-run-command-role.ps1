@@ -20,7 +20,7 @@
 # A command refused in its result is `Status` Failed with `StatusDetails` AccessDenied; one refused at the send is a
 # `send-command` that exits non-zero with the AWS CLI's words.
 #
-# The plants each result names, `rc1` to `rc19`, are in docs/conformance.md, "E1.13-T01-S05's cases and plants".
+# The plants each result names, `rc1` to `rc19`, `rc37` and `rc38`, are in docs/conformance.md, "E1.13-T01-S05's cases and plants".
 #
 # SAFETY. The harness points USERPROFILE, HOME, LOCALAPPDATA and APPDATA into the throwaway home and removes every
 # AWS credential. Before any program that can reach AWS starts, the check confirms under the same environment that
@@ -174,7 +174,7 @@ function Invoke-Sync($H, $S, [string[]]$Arguments = @('sync', '-Host', 'agentspa
 
 # ---- 1 to 3. The profile ---------------------------------------------------------------------------------------------
 if (Get-Selected 'profile-used') {
-  $name = "${af}: with the agentspace-run-command profile in the AWS CLI's settings, ssm send-command alone carries --profile agentspace-run-command, right after --output json, with AWS_PROFILE naming another; reading the result and every other call carry no --profile (plant rc1-no-profile)"
+  $name = "${af}: with the agentspace-run-command profile in the AWS CLI's settings, ssm send-command alone carries --profile agentspace-run-command, right after --output json, with AWS_PROFILE naming another; reading the result and every other call carry no --profile (plants rc1-no-profile, rc37-read-carries-role)"
   Invoke-HpInHome -Name $name -Body {
     param($h, $s)
     Initialize-RcHome $h $s
@@ -229,9 +229,9 @@ if (Get-Selected 'profile-home') {
 # ---- 4 to 7. A refusal in a provisioning run ----------------------------------------------------------------------------
 $forms = @(
   @{ Key = 'provision-result'; Kind = 'result'; Role = $false; Send = $false; Say = 'in its result, without the profile'; Tag = '(plants rc4-result-not-refused, rc5-no-note, rc6-signin-first)' }
-  @{ Key = 'provision-result-role'; Kind = 'result-role'; Role = $true; Send = $false; Say = 'in its result, through the profile'; Tag = '(plants rc4-result-not-refused, rc5-no-note)' }
+  @{ Key = 'provision-result-role'; Kind = 'result-role'; Role = $true; Send = $false; Say = 'in its result, through the profile'; Tag = '(plants rc4-result-not-refused, rc5-no-note, rc37-read-carries-role)' }
   @{ Key = 'provision-send'; Kind = 'send'; Role = $false; Send = $true; Say = 'at the send, without the profile'; Tag = '(plants rc5-no-note, rc7-send-not-refused)' }
-  @{ Key = 'provision-send-role'; Kind = 'send-role'; Role = $true; Send = $true; Say = 'at the send, through the profile'; Tag = '(plants rc5-no-note, rc7-send-not-refused)' }
+  @{ Key = 'provision-send-role'; Kind = 'send-role'; Role = $true; Send = $true; Say = 'at the send, through the profile'; Tag = '(plants rc5-no-note, rc7-send-not-refused, rc38-plain-retry)' }
 )
 foreach ($f in $forms) {
   if (-not (Get-Selected $f.Key)) { continue }
@@ -288,7 +288,7 @@ if (Get-Selected 'sync-all') {
 
 # ---- 9. Every wording of a role that cannot be taken ------------------------------------------------------------------------
 if (Get-Selected 'role-words') {
-  $name = "${af}: through the profile, each of the AWS CLI's ways to say the role cannot be taken fails sync at its first send with the CLI's words, and nothing is sent with the plain sign-in in its place (plant rc8-profile-words-missed)"
+  $name = "${af}: through the profile, each of the AWS CLI's ways to say the role cannot be taken fails sync at its first send with the CLI's words, and nothing is sent with the plain sign-in in its place (plants rc8-profile-words-missed, rc38-plain-retry)"
   Invoke-HpInHome -Name $name -Body {
     param($h, $s)
     $words = @(
@@ -403,9 +403,9 @@ if (Get-Selected 'note-resync') {
 # ---- 14 to 18. A person's up ------------------------------------------------------------------------------------------------
 $upForms = @(
   @{ Key = 'up-result'; Kind = 'result'; Role = $false; Send = $false; Say = 'in its result, without the profile'; Tag = '(plants rc6-signin-first, rc14-up-fails)' }
-  @{ Key = 'up-result-role'; Kind = 'result-role'; Role = $true; Send = $false; Say = 'in its result, through the profile'; Tag = '(plant rc14-up-fails)' }
+  @{ Key = 'up-result-role'; Kind = 'result-role'; Role = $true; Send = $false; Say = 'in its result, through the profile'; Tag = '(plants rc14-up-fails, rc37-read-carries-role)' }
   @{ Key = 'up-send'; Kind = 'send'; Role = $false; Send = $true; Say = 'at the send, without the profile'; Tag = '(plant rc14-up-fails)' }
-  @{ Key = 'up-send-role'; Kind = 'send-role'; Role = $true; Send = $true; Say = 'at the send, through the profile'; Tag = '(plant rc14-up-fails)' }
+  @{ Key = 'up-send-role'; Kind = 'send-role'; Role = $true; Send = $true; Say = 'at the send, through the profile'; Tag = '(plants rc14-up-fails, rc38-plain-retry)' }
 )
 foreach ($f in $upForms) {
   if (-not (Get-Selected $f.Key)) { continue }
@@ -484,7 +484,7 @@ if (Get-Selected 'proxy-result') {
   }
 }
 if (Get-Selected 'proxy-send-role') {
-  $name = "${cd}: the ProxyCommand whose send through the profile is refused connects anyway, with the one line and none of the CLI's words (plants rc16-proxy-stops, rc17-proxy-leaks)"
+  $name = "${cd}: the ProxyCommand whose send through the profile is refused connects anyway, with the one line and none of the CLI's words (plants rc16-proxy-stops, rc17-proxy-leaks, rc38-plain-retry)"
   Invoke-HpInHome -Name $name -Body {
     param($h, $s)
     Initialize-RcHome $h $s
