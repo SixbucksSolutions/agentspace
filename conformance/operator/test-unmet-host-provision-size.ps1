@@ -27,6 +27,9 @@
 #   - The lease state file not valid: the `leasefile:` results.
 #   - The log lines `deploy done type=<type>`, `deploy failed type=<type> reason=...`, `deploy done` with no type, a
 #     resize on a `ready` host running every step, and a failed deploy on it: the `log:` and `resize:` results.
+#   - AWS's reason for a failed `cloudformation deploy`, read from the stack's events and logged as
+#     `deploy aws reason=<reason>`, or not (D193 X6): the `reason:` results, each naming the plant it MUST fail
+#     under, or `(no plant: <why>)`. `vl1-old-operation` reads the events of earlier operations too.
 #   - Step 9's lines (pin P37): the `place:` results.
 #   - The removal before the read under both locks (the row of operator.md that maps to this page's part): the
 #     `type: locks` results.
@@ -331,6 +334,10 @@ Test-SzType @{
   Leases = { @((New-SzLease 1 -Size 'm')) }
 }
 Test-SzType @{
+  N = 'a pending 2xl alone gives m9g.8xlarge'; Seed = 'ready'; Want = 'm9g.8xlarge'
+  Leases = { @((New-SzLease 1 -Size '2xl')) }
+}
+Test-SzType @{
   N = 'a pending xxl alone gives no type'; Seed = 'ready'; Want = ''; Locks = $true
   Leases = { @((New-SzLease 1 -Size 'xxl')) }
 }
@@ -409,7 +416,7 @@ foreach ($fc in @(@{ N = 'with a type found'; Want = 'm9g.2xlarge'; Leases = { @
     $p = New-HpProblems
     Add-HpRunProblems $p $r 1
     if ($lines.Count -eq 0 -or $lines[-1] -cne "agentspace: $deployFailed") { $p.Add('The last line of stderr is not the deploy''s failure message') }
-    if ((Get-HpSequence $calls) -join ',' -cne 'aws cloudformation describe-stacks,aws cloudformation deploy') { $p.Add('The calls are not the existence check and the deploy') }
+    if ((Get-HpSequence $calls) -join ',' -cne 'aws cloudformation describe-stacks,aws cloudformation deploy,aws cloudformation describe-stack-events') { $p.Add('The calls are not the existence check, the deploy and the read of the stack''s events') }
     foreach ($m in (Get-SzDeployProblems $calls 'exists' $fc.Want $h)) { $p.Add($m) }
     Write-HpProblems "failed: a failed cloudformation deploy, $($fc.N): exit 1 with the deploy's message last, and the deploy was passed $(if ($fc.Want) { "InstanceType=$($fc.Want)" } else { 'no InstanceType' })" $p
 
@@ -428,6 +435,102 @@ foreach ($fc in @(@{ N = 'with a type found'; Want = 'm9g.2xlarge'; Leases = { @
     if (-not (Test-HpFreeLock (Get-HpLockFile $h 'agentspace'))) { $p.Add('provision.lock is still held after the run ended') }
     Write-HpProblems "failed: a failed cloudformation deploy, $($fc.N): the record is still ready, without instance_type, and the leases are pending" $p
   }
+}
+
+# ---- AWS's reason for a failed deploy (D193 X6; operator.md, provision, step 4) -----------------------------------
+# A resize, or a creation, past the account's vCPU limit says so in the stack's events alone. The events are newest
+# first, as describe-stack-events answers them. The stack's own events are of type AWS::CloudFormation::Stack with a
+# PhysicalResourceId equal to their StackId; every ID is made up, and built from parts so that no line holds one whole.
+$szStackId = 'arn:aws:cloudformation:us-east-2:' + ('0' * 12) + ':stack/' + $stack + '/00000000-0000-0000-0000-000000000000'
+$szVcpu = 'You have requested more vCPU capacity than your current vCPU limit of 32 allows for the instance bucket that the specified instance type belongs to. (Service: Ec2, Status Code: 400, Request ID: 00000000-0000-0000-0000-000000000000)'
+function New-SzEvent([string]$Logical, [string]$Status, [string]$Reason = '') {
+  $isStack = $Logical -ceq $stack
+  $e = [ordered]@{
+    StackId = $szStackId; LogicalResourceId = $Logical
+    PhysicalResourceId = $(if ($isStack) { $szStackId } else { "made-up-$Logical" })
+    ResourceType = $(if ($isStack) { 'AWS::CloudFormation::Stack' } else { 'AWS::EC2::Instance' })
+    ResourceStatus = $Status
+  }
+  if ($Reason) { $e['ResourceStatusReason'] = $Reason }
+  $e
+}
+function New-SzEventsStep([object[]]$Events) { New-HpStep (ConvertTo-Json -Compress -Depth 8 -InputObject @{ StackEvents = @($Events) }) }
+
+# $C: N, Kind (exists, a resize of a ready host, or new, a creation), Step (the stand-in's answer to
+# describe-stack-events), Reason (the text of the `deploy aws` line, or $null for no such line) and Tag. A pending
+# 2xl lease makes the run pass m9g.8xlarge, and cloudformation deploy fails.
+function Test-SzReason($C) {
+  Invoke-HpInHome -Name "reason: $($C.N)" -Body {
+    param($h, $s)
+    $new = $C.Kind -ceq 'new'
+    $records = @(if (-not $new) { New-SzSeedRecord 'ready' })
+    Initialize-HpHome -H $h -HostsText (Get-HpHostsText -BoxId $script:HpBoxId -Records $records)
+    Set-SzLeasesAt $h $h.StateDir @((New-SzLease 1 -Size '2xl'))
+    $aws = Get-SzAws $C.Kind 'm9g.xlarge' @{ 'cloudformation deploy' = @((New-HpStep '' '' 255)); 'cloudformation describe-stack-events' = @($C.Step) }
+    Set-HpScenario -H $h -S $s -LockProject 'agentspace' -Scenario @{ aws = $aws; rules = @(); locks = (Get-SzLocks $h $h.StateDir) }
+    $r = Invoke-HpOperator -H $h -S $s -Arguments @('provision', '-Host', 'agentspace')
+    $calls = @(Get-HpCalls $s)
+    $log = Read-HpLog $h 'agentspace'
+    $lines = Get-HpLines $r.Stderr
+
+    $p = New-HpProblems
+    Add-HpRunProblems $p $r 1
+    if ($lines.Count -eq 0 -or $lines[-1] -cne "agentspace: $deployFailed") { $p.Add('The last line of stderr is not the deploy''s failure message') }
+    $wantSeq = @('aws cloudformation describe-stacks') + @(if ($new) { 'aws ssm get-parameter' }) + @('aws cloudformation deploy', 'aws cloudformation describe-stack-events')
+    if (((Get-HpSequence $calls) -join ',') -cne ($wantSeq -join ',')) { $p.Add("The calls are not the existence check$(if ($new) { ', the image read' }), the deploy and one read of the stack's events ($($calls.Count) calls)") }
+    else {
+      $wantArgs = "cloudformation describe-stack-events --region us-east-2 --output json --stack-name $stack --max-items 100 --cli-connect-timeout 5 --cli-read-timeout 10"
+      if ((@($calls[-1]['a']) -join ' ') -cne $wantArgs) { $p.Add('The read of the stack''s events does not have the arguments operator.md gives it, in their order') }
+      $dc = @($calls | Where-Object { (Get-HpCallName $_) -eq 'aws cloudformation deploy' }) | Select-Object -First 1
+      if (@($dc['a'])[-1] -cne 'InstanceType=m9g.8xlarge') { $p.Add('The deploy was not passed InstanceType=m9g.8xlarge last') }
+    }
+    Write-HpProblems "reason: $($C.N): exit 1 with the deploy's message last, and one read of the stack's events after the failed deploy, with its limits (no plant: neither plant changes this run's calls)" $p
+
+    $p = New-HpProblems
+    $wantShape = if ($null -ne $C.Reason) { 'run begun,deploy aws,deploy failed' } else { 'run begun,deploy failed' }
+    if ((Get-HpLogShape $log) -cne $wantShape) { $p.Add("The log's lines are not: $wantShape") }
+    else {
+      if ($null -ne $C.Reason -and $log.Lines[1].Rest -cne " reason=$($C.Reason)") { $p.Add('The deploy aws line''s reason is not the one the events give') }
+      if ($log.Lines[-1].Rest -cne " type=m9g.8xlarge reason=$deployFailed") { $p.Add('The deploy failed line is not as it is with no read') }
+    }
+    $rec = Get-HpRecord $h 'agentspace'
+    $wantState = if ($new) { 'failed' } else { 'ready' }
+    if ($null -eq $rec -or $rec['state'] -cne $wantState -or $rec.ContainsKey('instance_type')) { $p.Add("The record is not left $wantState with no instance_type") }
+    Write-HpProblems "reason: $($C.N): $(if ($null -ne $C.Reason) { 'deploy aws reason=<reason> just before the deploy failed line, which is unchanged' } else { 'no deploy aws line, and the same failure' }) $($C.Tag)" $p
+  }
+}
+# The newest failure of the operation is a cancellation that the refusal caused, the oldest with a reason is the
+# refusal, and one older still has none. Below the event that began the operation, the operation before failed too.
+$szResize = @(
+  (New-SzEvent $stack 'UPDATE_ROLLBACK_COMPLETE'),
+  (New-SzEvent $stack 'UPDATE_ROLLBACK_IN_PROGRESS' 'The following resource(s) failed to update: [Instance].'),
+  (New-SzEvent 'Alarm' 'UPDATE_FAILED' 'Resource update cancelled'),
+  (New-SzEvent 'Instance' 'UPDATE_FAILED' $szVcpu),
+  (New-SzEvent 'Instance' 'UPDATE_FAILED'),
+  (New-SzEvent 'Instance' 'UPDATE_IN_PROGRESS'),
+  (New-SzEvent $stack 'UPDATE_IN_PROGRESS' 'User Initiated'),
+  (New-SzEvent $stack 'UPDATE_ROLLBACK_COMPLETE'),
+  (New-SzEvent 'Instance' 'UPDATE_FAILED' 'A reason of an older operation.'),
+  (New-SzEvent $stack 'UPDATE_IN_PROGRESS' 'User Initiated'))
+Test-SzReason @{ N = 'a resize refused past the vCPU limit logs AWS''s reason, the oldest failure of this operation'; Kind = 'exists'; Step = (New-SzEventsStep $szResize); Reason = $szVcpu; Tag = '(plant vl1-old-operation)' }
+# A creation begins with CREATE_IN_PROGRESS, its rollback's ROLLBACK_IN_PROGRESS begins nothing, and a control
+# character of the reason is written `?`.
+$szCreate = @(
+  (New-SzEvent $stack 'ROLLBACK_IN_PROGRESS' 'The following resource(s) failed to create: [Instance].'),
+  (New-SzEvent 'Instance' 'CREATE_FAILED' "Made up:`n`ttwo controls."),
+  (New-SzEvent $stack 'CREATE_IN_PROGRESS' 'User Initiated'),
+  (New-SzEvent $stack 'REVIEW_IN_PROGRESS' 'User Initiated'))
+Test-SzReason @{ N = 'a creation''s reason is read back to CREATE_IN_PROGRESS, past its rollback''s event, with each control character written ?'; Kind = 'new'; Step = (New-SzEventsStep $szCreate); Reason = 'Made up:??two controls.'; Tag = '(no plant: the events hold no older operation)' }
+# The read stops short of the event that began the operation: what it holds could be an older operation's.
+Test-SzReason @{ N = 'with the event that began the operation not within what was read, there is no line'; Kind = 'exists'; Step = (New-SzEventsStep @($szResize[0..5])); Reason = $null; Tag = '(plant vl1-old-operation)' }
+$szNone = @((New-SzEvent 'Instance' 'UPDATE_FAILED'), (New-SzEvent $stack 'UPDATE_IN_PROGRESS' 'User Initiated'))
+foreach ($case in @(
+    @('a read that AWS refuses', (New-HpStep '' 'An error occurred (AccessDenied) when calling the DescribeStackEvents operation: not allowed' 254), '(no plant: the call fails, so there are no events)'),
+    @('a read that finds the sign-in expired, whose message does not replace the deploy''s', (New-HpStep '' 'Unable to locate credentials. You can configure credentials by running "aws login".' 255), '(no plant: the call fails, so there are no events)'),
+    @('an answer that is not JSON', (New-HpStep 'not json'), '(no plant: there are no events to read)'),
+    @('events of the operation with no failure that has a reason', (New-SzEventsStep $szNone), '(no plant: the events hold no older operation)')
+  )) {
+  Test-SzReason @{ N = "$($case[0]) gives no line and the same failure"; Kind = 'exists'; Step = $case[1]; Reason = $null; Tag = $case[2] }
 }
 
 # ---- Step 9's lines (pin P37) ---------------------------------------------------------------------------------

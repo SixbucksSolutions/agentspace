@@ -138,7 +138,7 @@ Invoke-HostFile -FileName 'test-unmet-host-deploy-registry.ps1' -Body {
 
   # ============ A failed cloudformation deploy ============
   $f = 'operator.md#deploy'
-  Test-HostCase "${f}: a non-zero exit of cloudformation deploy fails with Stack deploy failed, exit 1, passes the CLI's stderr through, and goes no further" @('deploy', '-Host', 'agentspace') @{
+  Test-HostCase "${f}: a non-zero exit of cloudformation deploy fails with Stack deploy failed, exit 1, passes the CLI's stderr through, and goes no further: no read of the stack's events (plant vl2-person-deploy)" @('deploy', '-Host', 'agentspace') @{
     Exit = 1; StderrLines = @($deploying, 'An error occurred (ValidationError) when calling the CreateChangeSet operation: no', $deployFailed)
     Calls = @((Get-CallStack $stack), (Get-CallGetParameter $armParameter), (Get-DeployCall $stack $createOverrides))
     Check = { param($run, $started) & $registryIs $recNone 'the two records as they were' } } -Setup {

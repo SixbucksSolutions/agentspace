@@ -88,11 +88,11 @@ $zoneSubnets = @{
   'us-east-1c' = (New-FakeId 'subnet' '0b0b0b0b0b0b0b0c1')
 }
 
-# ---- The platforms' size ladders, in crates/agentspace-driver-ec2/src/sizes.rs's order (xs, s, m, l, xl) ----
+# ---- The platforms' size ladders, in crates/agentspace-driver-ec2/src/sizes.rs's order (xs, s, m, l, xl, 2xl; D193) ----
 # The one place this file restates them; only the two Linux platforms are used here.
 $ladders = @{
-  'linux/arm64' = @('c9g.large', 'm9g.large', 'm9g.xlarge', 'm9g.2xlarge', 'm9g.4xlarge')
-  'linux/amd64' = @('c8a.large', 'm8a.large', 'm8a.xlarge', 'm8a.2xlarge', 'm8a.4xlarge')
+  'linux/arm64' = @('c9g.large', 'm9g.large', 'm9g.xlarge', 'm9g.2xlarge', 'm9g.4xlarge', 'm9g.8xlarge')
+  'linux/amd64' = @('c8a.large', 'm8a.large', 'm8a.xlarge', 'm8a.2xlarge', 'm8a.4xlarge', 'm8a.8xlarge')
 }
 # The types the offerings read asks for: the platform's ladder, then the size asked when it is not in it.
 function Get-LadderTypes([string]$Platform = 'linux/arm64', [string]$Passed = '') {
@@ -280,11 +280,11 @@ Invoke-HostFile -FileName 'test-unmet-host-deploy-zone.ps1' -Body {
     Set-RegionsFile -Current 'us-east-2' -Networks @($netCba)
   }
   # Case 3: a zone that lacks one ladder type is passed over though it holds the fewest hosts (Z2).
-  $lacksXl = @($arm | Where-Object { $_ -cne 'm9g.4xlarge' })
+  $lacks2xl = @($arm | Where-Object { $_ -cne 'm9g.8xlarge' })
   $zRun = Get-ZoneRun -Zone 'us-east-2b'
-  Test-ZoneCase "${d}: D183 Z2: us-east-2a, which has no host but lacks m9g.4xlarge, is passed over for us-east-2b, which has one host and the whole ladder (plants zn1-fewest-most, zn3-no-ladder)" @('deploy', '-Host', 'agentspace') @{
+  Test-ZoneCase "${d}: D183 Z2: us-east-2a, which has no host but lacks only m9g.8xlarge, the type of 2xl (D193 X5), is passed over for us-east-2b, which has one host and the whole ladder (plants zn1-fewest-most, zn3-no-ladder)" @('deploy', '-Host', 'agentspace') @{
     Exit = 1; StdoutAny = $true; StderrLines = $createdOk; Calls = $zRun } -ZSetup {
-    Set-ZoneStack @($absent, $noOutput) (Get-ZoneAnswers ([ordered]@{ 'us-east-2a' = $lacksXl; 'us-east-2b' = $arm; 'us-east-2c' = $arm }) ([ordered]@{ 'us-east-2b' = 1; 'us-east-2c' = 2 }))
+    Set-ZoneStack @($absent, $noOutput) (Get-ZoneAnswers ([ordered]@{ 'us-east-2a' = $lacks2xl; 'us-east-2b' = $arm; 'us-east-2c' = $arm }) ([ordered]@{ 'us-east-2b' = 1; 'us-east-2c' = 2 }))
     Set-RegionsFile -Current 'us-east-2' -Networks @($net2)
   }
   # A zone that offers the whole ladder but has no subnet in the region's network is not a candidate (Z3). The network
@@ -465,12 +465,12 @@ Invoke-HostFile -FileName 'test-unmet-host-deploy-zone.ps1' -Body {
   }
 
   # ============ Case 12: a linux/amd64 host's ladder ============
-  # The offerings read asks for linux/amd64's five types, and the new stack takes the platform's image and type last.
+  # The offerings read asks for linux/amd64's six types, and the new stack takes the platform's image and type last.
   $ampStack = 'agentspace-linux-amd64-host-agentspace'
   $ampRecord = '{"project":"agentspace","platform":"linux/amd64","stack":"' + $ampStack + '","state":"creating","last_attempt_at":"2026-01-01T00:00:00Z"}'
   $amd = Get-LadderTypes 'linux/amd64'
   $zRun = Get-ZoneRun -ForStack $ampStack -Types $amd -Zone 'us-east-2b' -Tail @('InstanceType=m8a.xlarge') -Parameter $amdParameter
-  Test-ZoneCase "${d}: D183 Z2: a linux/amd64 host's creation asks the offerings read for linux/amd64's five types, and the new stack takes us-east-2b's subnet, the platform's image and its type last (plants zn1-fewest-most, zn2-tie-last)" @('deploy', '-Host', 'agentspace', '-Platform', 'linux/amd64') @{
+  Test-ZoneCase "${d}: D183 Z2: a linux/amd64 host's creation asks the offerings read for linux/amd64's six types, and the new stack takes us-east-2b's subnet, the platform's image and its type last (plants zn1-fewest-most, zn2-tie-last)" @('deploy', '-Host', 'agentspace', '-Platform', 'linux/amd64') @{
     Exit = 1; StdoutAny = $true; StderrLines = @("agentspace: Stack '$ampStack' has no InstanceId output."); Calls = $zRun } -ZSetup {
     $zOffered = [ordered]@{ 'us-east-2a' = $amd; 'us-east-2b' = $amd; 'us-east-2c' = $amd }
     Set-ZoneStack @($absent, (New-Step (New-StackDoc -StackName $ampStack))) (Get-ZoneAnswers $zOffered ([ordered]@{ 'us-east-2a' = 2 })) -ForStack $ampStack -Records @((New-BoxRecord), $ampRecord)
@@ -478,10 +478,10 @@ Invoke-HostFile -FileName 'test-unmet-host-deploy-zone.ps1' -Body {
   }
 
   # ============ Case 13: a size asked that is not in the ladder ============
-  # The offerings read asks for the ladder's five types and then that type.
+  # The offerings read asks for the ladder's six types and then that type.
   $metal = 'm9g.metal-24xl'
   $zRun = Get-ZoneRun -Zone 'us-east-2b' -Types (Get-LadderTypes 'linux/arm64' $metal) -Tail @("InstanceType=$metal")
-  Test-ZoneCase "${d}: D183 Z2: -InstanceType $metal, which is not in the ladder, is the sixth type of the offerings read, after the ladder's five (plants zn1-fewest-most, zn2-tie-last)" @('deploy', '-Host', 'agentspace', '-InstanceType', $metal) @{
+  Test-ZoneCase "${d}: D183 Z2: -InstanceType $metal, which is not in the ladder, is the seventh type of the offerings read, after the ladder's six (plants zn1-fewest-most, zn2-tie-last)" @('deploy', '-Host', 'agentspace', '-InstanceType', $metal) @{
     Exit = 1; StdoutAny = $true; StderrLines = $createdOk; Calls = $zRun } -ZSetup {
     $zOffered = [ordered]@{ 'us-east-2a' = ($arm + $metal); 'us-east-2b' = ($arm + $metal); 'us-east-2c' = ($arm + $metal) }
     Set-ZoneStack @($absent, $noOutput) (Get-ZoneAnswers $zOffered ([ordered]@{ 'us-east-2a' = 1 }))

@@ -136,7 +136,7 @@ pub fn plan_unsatisfiable(id: &str) -> Value {
 }
 
 pub const TOO_LARGE_MESSAGE: &str =
-    "Plan's busiest turn 'T02' has 33 agents at once; the largest size, xl, holds 32.";
+    "Plan's busiest turn 'T02' has 33 agents at once; the largest size a plan takes, xl, holds 32.";
 
 /// A `plan_too_large` record: unsatisfiable, `xl`, its one reason `plan_too_large`.
 pub fn plan_too_large(id: &str) -> Value {

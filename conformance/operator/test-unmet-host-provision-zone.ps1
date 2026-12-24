@@ -68,7 +68,7 @@ $idS = '22222222-2222-4222-8222-222222222222'
 $idOther = '33333333-3333-4333-8333-333333333333'
 # linux/arm64's ladder, smallest first (crates/agentspace-driver-ec2/src/sizes.rs), and the types of the sizes the
 # leases ask: `l` is m9g.2xlarge, `s` m9g.large. The one place this file restates them.
-$ladder = @('c9g.large', 'm9g.large', 'm9g.xlarge', 'm9g.2xlarge', 'm9g.4xlarge')
+$ladder = @('c9g.large', 'm9g.large', 'm9g.xlarge', 'm9g.2xlarge', 'm9g.4xlarge', 'm9g.8xlarge')
 $typeL = 'm9g.2xlarge'
 $typeS = 'm9g.large'
 

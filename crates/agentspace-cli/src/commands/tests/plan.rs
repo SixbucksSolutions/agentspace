@@ -31,7 +31,7 @@ fn fake(log: &Log) -> Vec<Box<dyn Driver>> {
 }
 
 const TOO_LARGE_33: &str =
-    "Plan's busiest turn 'T01' has 33 agents at once; the largest size, xl, holds 32.";
+    "Plan's busiest turn 'T01' has 33 agents at once; the largest size a plan takes, xl, holds 32.";
 
 #[test]
 fn create_with_a_plan_places_the_size_picked_and_prints_and_records_sized_for() {

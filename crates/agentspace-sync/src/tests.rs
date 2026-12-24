@@ -244,6 +244,10 @@ struct FakeAws {
     answer: RefCell<&'static str>,
     /// `ssm get-parameter`'s answer, a platform's image (a made-up ID).
     image: RefCell<Result<Value, AwsError>>,
+    /// `ec2 start-instances`' answer.
+    start: RefCell<Result<Value, AwsError>>,
+    /// `cloudformation describe-stack-events`' answer.
+    events: RefCell<Result<Value, AwsError>>,
 }
 
 impl Default for FakeAws {
@@ -269,6 +273,8 @@ impl Default for FakeAws {
             send: RefCell::new(Ok(json!({"Command": {"CommandId": "c-0123"}}))),
             answer: RefCell::new("patched"),
             image: RefCell::new(Ok(json!({"Parameter": {"Value": "ami-0a0a0a0a"}}))),
+            start: RefCell::new(Err(AwsError::Failed("unexpected call".into()))),
+            events: RefCell::new(Err(AwsError::Failed("unexpected call".into()))),
         }
     }
 }
@@ -296,6 +302,8 @@ impl Aws for FakeAws {
             }
             ("ssm", "send-command") => self.send.borrow().clone(),
             ("ssm", "get-parameter") => self.image.borrow().clone(),
+            ("ec2", "start-instances") => self.start.borrow().clone(),
+            ("cloudformation", "describe-stack-events") => self.events.borrow().clone(),
             ("ssm", "get-command-invocation") => Ok(json!({
                 "Status": "Success",
                 "StandardOutputContent": format!("{}\n", self.answer.borrow())
@@ -1773,6 +1781,11 @@ fn pending_instance() -> Result<Value, AwsError> {
     Ok(json!({"Reservations": [{"Instances": [{"State": {"Name": "pending"}}]}]}))
 }
 
+/// `ec2 describe-instances`' answer for an instance that is stopped.
+fn stopped_instance() -> Result<Value, AwsError> {
+    Ok(json!({"Reservations": [{"Instances": [{"State": {"Name": "stopped"}}]}]}))
+}
+
 /// The start-and-wait deadline's message for the instance [`ID`], naming `alias` and `log`.
 fn start_deadline(alias: &str, log: &str) -> String {
     format!("agentspace: {ID} was not ready within 15 minutes; check: ssh {alias} {log}")
@@ -2341,7 +2354,7 @@ mod host_deploy_and_provision {
     fn a_creation_with_no_network_takes_the_files_pair_and_makes_no_zone_read() {
         let w = with_ca(World::new("zone-create").with_deploy_files());
         w.seed_registry(None, &[(PROJECT, HostState::Creating)]);
-        for instance_type in [None, Some("m9g.4xlarge")] {
+        for instance_type in [None, Some("m9g.4xlarge"), Some("m9g.8xlarge")] {
             let aws = ScriptedAws::new(vec![missing(), outputs()]);
             host_stack(&w, &aws, instance_type).unwrap();
             let calls = aws.calls();
@@ -2372,12 +2385,13 @@ mod host_deploy_and_provision {
         const SUBNET_2C: &str = "subnet-0b0b0b0b0b0b0b0c2";
 
         /// `linux/arm64`'s ladder (driver.md, Sizes and instance types).
-        const LADDER: [&str; 5] = [
+        const LADDER: [&str; 6] = [
             "c9g.large",
             "m9g.large",
             "m9g.xlarge",
             "m9g.2xlarge",
             "m9g.4xlarge",
+            "m9g.8xlarge",
         ];
 
         fn network(region: &str, vpc: &str, subnets: &[(&str, &str)]) -> Network {
@@ -2814,6 +2828,26 @@ mod host_deploy_and_provision {
             );
         }
 
+        /// X6 (D193): a creation in us-east-1 whose `cloudformation deploy` AWS refuses reads the
+        /// events in us-east-1, the region the deploy acted in.
+        #[test]
+        fn a_refused_creation_reads_its_events_in_the_region_it_deployed_in() {
+            let w = with_ca(World::new("region-run-refused").with_deploy_files());
+            w.seed_registry(None, &[(PROJECT, HostState::Creating)]);
+            set_regions(&w, "us-east-1", vec![east_1()]);
+            let mut aws = Zoned::new(&w, vec![missing()], offerings(&LADDER, &["us-east-1a"]));
+            aws.inner.deploy = Err(AwsError::Failed("boom".into()));
+            assert_eq!(run_of(&w, &aws).unwrap_err().message, DEPLOY_FAILED);
+            let regions = aws.regions();
+            assert_eq!(
+                regions[regions.len() - 2..],
+                [
+                    "cloudformation deploy us-east-1",
+                    "cloudformation describe-stack-events us-east-1",
+                ]
+            );
+        }
+
         /// Z2 through the product path, a provisioning run with a network listed: its type,
         /// `l`'s, is offered in no zone, so the `pending` `l` lease is answered `unsatisfiable`
         /// with the architect's message, the `s` lease stays `pending`, no stack is made, and the
@@ -3065,6 +3099,150 @@ mod host_deploy_and_provision {
         log_lines_of(w, &agentspace_hosts::HostKey::linux_arm64(PROJECT))
     }
 
+    /// AWS's refusal of a resize past the vCPU limit, as the stack's event gives it, and of a
+    /// start past it, as `ec2 start-instances` does (made-up request ID; D193 X6).
+    const VCPU_EVENT: &str = "You have requested more vCPU capacity than your current vCPU limit of 32 allows for the instance bucket that the specified instance type belongs to. (Service: Ec2, Status Code: 400, Request ID: 00000000-0000-0000-0000-000000000000)";
+    const VCPU_START: &str = "An error occurred (VcpuLimitExceeded) when calling the StartInstances operation: You have requested more vCPU capacity than your current vCPU limit of 32 allows for the instance bucket that the specified instance type belongs to. Please visit http://aws.amazon.com/contact-us/ec2-request to request an adjustment to this limit.";
+
+    const DEPLOY_FAILED: &str =
+        "agentspace: Stack deploy failed; see the stack events in the console.";
+
+    const EVENTS_CALL: &str = "cloudformation describe-stack-events [json] --stack-name | agentspace-host-example | --max-items | 100 | --cli-connect-timeout | 5 | --cli-read-timeout | 10";
+
+    /// The events of an update the vCPU limit stopped, newest first.
+    fn vcpu_events() -> Result<Value, AwsError> {
+        let stack = |status: &str| {
+            json!({"ResourceType": "AWS::CloudFormation::Stack", "StackId": "made-up-stack-id",
+                   "PhysicalResourceId": "made-up-stack-id", "ResourceStatus": status})
+        };
+        Ok(json!({"StackEvents": [
+            stack("UPDATE_ROLLBACK_COMPLETE"),
+            stack("UPDATE_ROLLBACK_IN_PROGRESS"),
+            {"ResourceType": "AWS::EC2::Instance", "ResourceStatus": "UPDATE_FAILED",
+             "ResourceStatusReason": VCPU_EVENT},
+            stack("UPDATE_IN_PROGRESS"),
+        ]}))
+    }
+
+    /// A `ready` host of `PROJECT`, and a stand-in whose `cloudformation deploy` answers
+    /// `deploy` and whose events are `events`.
+    fn refused_world(
+        name: &str,
+        deploy: AwsError,
+        events: Result<Value, AwsError>,
+    ) -> (World, ScriptedAws) {
+        let w = World::new(name);
+        w.seed_registry(None, &[(PROJECT, HostState::Ready)]);
+        let mut aws = ScriptedAws::new(vec![status("UPDATE_COMPLETE")]);
+        aws.deploy = Err(deploy);
+        *aws.inner.events.borrow_mut() = events;
+        (w, aws)
+    }
+
+    /// X6 (D193): a run whose `cloudformation deploy` AWS refuses reads the stack's events once and
+    /// logs AWS's reason just before `deploy failed`; the failure, its line and the record are as
+    /// before. A read that fails, or answers no reason, writes no line.
+    #[test]
+    fn a_runs_refused_deploy_logs_awss_reason_before_deploy_failed() {
+        let failed =
+            "deploy failed reason=Stack deploy failed; see the stack events in the console.";
+        let cases = [
+            (
+                vcpu_events(),
+                Some(format!("deploy aws reason={VCPU_EVENT}")),
+            ),
+            (
+                Err(AwsError::Failed("Read timeout on endpoint URL".into())),
+                None,
+            ),
+            (Err(AwsError::SignIn), None),
+            (Ok(json!({"StackEvents": []})), None),
+            (Ok(Value::Null), None),
+        ];
+        for (events, reason) in cases {
+            let what = format!("{events:?}");
+            let (w, aws) = refused_world("vcpu-deploy", AwsError::Failed("boom".into()), events);
+            let f = provision(&w, &aws, &FakeSay::default()).unwrap_err();
+            assert_eq!(f.message, DEPLOY_FAILED, "{what}");
+            assert_eq!(f.caller, crate::step_failed(DEPLOY_FAILED).caller, "{what}");
+            let mut want = vec!["run begun".to_string()];
+            want.extend(reason);
+            want.push(failed.to_string());
+            // The quick start's skip line, for a record with no fingerprint to compare, is not this
+            // test's.
+            let mut got = log_lines(&w);
+            got.retain(|l| !l.starts_with("quick skipped "));
+            assert_eq!(got, want, "{what}");
+            let calls = aws.calls();
+            assert!(
+                calls[calls.len() - 2].starts_with("cloudformation deploy "),
+                "{what}: {calls:?}"
+            );
+            assert_eq!(
+                calls.last().map(String::as_str),
+                Some(EVENTS_CALL),
+                "{what}"
+            );
+            let r = record(&w, PROJECT);
+            assert_eq!(
+                (r.state, r.instance_type),
+                (HostState::Ready, None),
+                "{what}"
+            );
+        }
+    }
+
+    /// A sign-in that expired, and an `aws` that cannot be run, make no read; a person's `deploy`
+    /// makes none either, and fails as before (D193 X6).
+    #[test]
+    fn only_a_runs_refused_deploy_reads_the_stacks_events() {
+        for deploy in [
+            AwsError::SignIn,
+            AwsError::CannotRun("agentspace: Could not run x.".into()),
+        ] {
+            let (w, aws) = refused_world("vcpu-no-read", deploy.clone(), vcpu_events());
+            let f = provision(&w, &aws, &FakeSay::default()).unwrap_err();
+            assert_eq!(f, Failure::from(deploy.clone()), "{deploy:?}");
+            let calls = aws.calls();
+            assert!(
+                !calls.iter().any(|c| c.contains("describe-stack-events")),
+                "{deploy:?}: {calls:?}"
+            );
+            assert!(
+                !log_lines(&w).iter().any(|l| l.starts_with("deploy aws ")),
+                "{deploy:?}"
+            );
+        }
+        let (w, aws) = refused_world(
+            "vcpu-person",
+            AwsError::Failed("boom".into()),
+            vcpu_events(),
+        );
+        let w = with_ca(w);
+        let f = host_stack(&w, &aws, Some("m9g.8xlarge")).unwrap_err();
+        assert_eq!(f.message, DEPLOY_FAILED);
+        let calls = aws.calls();
+        assert_eq!(calls.len(), 2, "{calls:?}");
+        assert!(calls[1].starts_with("cloudformation deploy "), "{calls:?}");
+    }
+
+    /// X6 (D193): a start AWS refuses past the vCPU limit reaches the run's log with AWS's text, as
+    /// every failed start does, in a full run.
+    #[test]
+    fn a_runs_refused_start_logs_awss_text() {
+        let w = World::new("vcpu-start");
+        w.seed_registry(None, &[(PROJECT, HostState::Ready)]);
+        let aws = ScriptedAws::new(vec![status("UPDATE_COMPLETE"), outputs()]);
+        *aws.inner.describe.borrow_mut() = stopped_instance();
+        *aws.inner.start.borrow_mut() = Err(AwsError::Failed(VCPU_START.into()));
+        let f = provision(&w, &aws, &FakeSay::default()).unwrap_err();
+        assert_eq!(f.message, format!("agentspace: {VCPU_START}"));
+        assert_eq!(
+            log_lines(&w).last(),
+            Some(&format!("start failed reason={VCPU_START}"))
+        );
+    }
+
     /// The lines of the host `key`'s `provision.log`, each without its time.
     fn log_lines_of(w: &World, key: &agentspace_hosts::HostKey) -> Vec<String> {
         let path = agentspace_hosts::host_log_path_keyed(&home(w), key);
@@ -3296,6 +3474,29 @@ mod host_deploy_and_provision {
                     "{instance_type:?}"
                 );
             }
+        }
+
+        /// X6 (D193): a quick start AWS refuses past the vCPU limit logs AWS's text as `quick
+        /// failed`, and the full run after it logs its own refused start.
+        #[test]
+        fn a_quick_start_aws_refuses_logs_awss_text() {
+            let w = World::new("quick-vcpu").printable();
+            seed(&w, HostState::Ready, |_| {});
+            let aws = ScriptedAws::new(vec![status("UPDATE_COMPLETE"), outputs()]);
+            *aws.inner.describe.borrow_mut() = stopped_instance();
+            *aws.inner.start.borrow_mut() = Err(AwsError::Failed(VCPU_START.into()));
+            let f = run(&w, &aws, &FakeSay::default(), &FakeRemote::default()).unwrap_err();
+            assert_eq!(f.message, format!("agentspace: {VCPU_START}"));
+            assert_eq!(
+                log_lines(&w),
+                [
+                    "run begun".to_string(),
+                    "quick begun".to_string(),
+                    format!("quick failed reason={VCPU_START}"),
+                    "deploy done".to_string(),
+                    format!("start failed reason={VCPU_START}"),
+                ]
+            );
         }
 
         #[test]
@@ -4841,6 +5042,11 @@ mod host_deploy_and_provision {
                     Some("m9g.2xlarge"),
                 ),
                 (vec![pending(1, PROJECT, "m")], Some("m9g.xlarge")),
+                (vec![pending(1, PROJECT, "2xl")], Some("m9g.8xlarge")),
+                (
+                    vec![pending(1, PROJECT, "xl"), pending(2, PROJECT, "2xl")],
+                    Some("m9g.8xlarge"),
+                ),
                 (vec![pending(1, PROJECT, "xxl")], None),
                 (
                     vec![

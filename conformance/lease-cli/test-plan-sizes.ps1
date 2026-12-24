@@ -58,7 +58,8 @@ $ErrorActionPreference = 'Stop'
 
 # A project of the cases' own, with a record, that is not swimcoach.
 $script:PlProject = 'plansizes'
-# The four sizes' types (driver.md, "Sizes and instance types"), the cases' own data for a host record.
+# The types of the four sizes a plan picks (driver.md, "Sizes and instance types"), the cases' own data for a host record.
+# 2xl is asked with --size and no plan picks it (D193 X3), so no table here holds it.
 $script:PlType = @{ s = 'm9g.large'; m = 'm9g.xlarge'; l = 'm9g.2xlarge'; xl = 'm9g.4xlarge' }
 # swimcoach's record, an ordinary host's (D128), first in every registry written (state.md, "The host registry").
 $script:PlSwimcoach = '{"project":"swimcoach","stack":"agentspace-host-swimcoach","state":"ready","instance_type":"m9g.xlarge"}'

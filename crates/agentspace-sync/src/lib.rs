@@ -67,6 +67,7 @@
 
 mod bootstrap;
 mod deploy;
+mod deploy_events;
 mod embedded;
 mod files;
 mod fingerprint;

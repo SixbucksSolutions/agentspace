@@ -26,7 +26,8 @@
 #
 # The most agents at once a plan's turn may have is 32 (lease-api.md, Plan: agentspace's limit for one turn, which D131 keeps
 # as an explicit cap though xl holds 60 at today's footprint). The limit is agentspace's and MAY change without a new
-# contract version; if it does, the figure 32 below changes with it (the cases' own constant, $script:PeMost). Each case that
+# contract version; if it does, the figure 32 below changes with it (the cases' own constant, $script:PeMost). From v1.13 the
+# message calls xl the largest size a plan takes: 2xl is larger and asked by name, never for a plan (D193 X3). Each case that
 # is plan_too_large carries the tag of plant p4-no-agent-cap, the cap removed (docs/conformance.md, "v1.0-T03-S02's cases and
 # plants").
 #
@@ -334,7 +335,7 @@ function Get-PeTooLargeProblems {
   if ($reasons.Count -ne 1) { $p.Add("There are $($reasons.Count) reasons, not the one plan_too_large: [$((@($reasons | ForEach-Object { [string]$_['code'] })) -join ', ')]") }
   elseif ($reasons[0]['code'] -cne 'plan_too_large') { $p.Add("The one reason is '$($reasons[0]['code'])', not plan_too_large") }
   else {
-    $want = "Plan's busiest turn '$Turn' has $Agents agents at once; the largest size, xl, holds $script:PeMost."
+    $want = "Plan's busiest turn '$Turn' has $Agents agents at once; the largest size a plan takes, xl, holds $script:PeMost."
     if ($reasons[0]['message'] -cne $want) { $p.Add("The message is '$($reasons[0]['message'])', not '$want'") }
   }
   foreach ($x in (Get-PeSizedForProblems -Doc $doc -Turn $Turn -Agents $Agents -PlanName $PlanName)) { $p.Add($x) }

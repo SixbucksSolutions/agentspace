@@ -1626,8 +1626,8 @@ fn ttl_wins_over_the_budget_and_over_the_default() {
 
 #[test]
 fn a_too_large_turn_is_plan_too_large_with_the_message_of_how_it_was_asked_for() {
-    // lease-api.md, Fields: `Plan's busiest turn '<turn>' has <n> agents at once; the largest size,
-    // xl, holds <m>.` without --turn, and `Plan's turn '<turn>' ...` with it, even for the busiest;
+    // lease-api.md, Fields: `Plan's busiest turn '<turn>' has <n> agents at once; the largest size
+    // a plan takes, xl, holds <m>.` without --turn, and `Plan's turn '<turn>' ...` with it, even for the busiest;
     // the lease is unsatisfiable, its size xl, and plan_too_large is its only reason. Its TTL is the
     // turn's: 60 minutes and half again, 5400 s.
     let plan = json!({"name": "big", "turns": [
@@ -1636,8 +1636,9 @@ fn a_too_large_turn_is_plan_too_large_with_the_message_of_how_it_was_asked_for()
     ]});
     let rig = Rig::with_plan(&plan);
     let file = rig.plan_file(&plan);
-    let busiest = "Plan's busiest turn 'T2' has 42 agents at once; the largest size, xl, holds 32.";
-    let named = "Plan's turn 'T2' has 42 agents at once; the largest size, xl, holds 32.";
+    let busiest = "Plan's busiest turn 'T2' has 42 agents at once; the largest size a plan takes, xl, holds 32.";
+    let named =
+        "Plan's turn 'T2' has 42 agents at once; the largest size a plan takes, xl, holds 32.";
     let cases: [(&[&str], &str); 2] = [(&[], busiest), (&["--turn", "T2"], named)];
     for (more, message) in cases {
         let mut line = vec!["--plan", file.as_str()];
@@ -5357,7 +5358,7 @@ fn every_document_of_a_line_with_none_of_the_new_flags_validates_against_v2_v1_a
             .script_place(Ok(agentspace_driver_api::Placed::Unsatisfiable {
                 reasons: vec![fake_driver::reason(
                     "unsupported_size",
-                    "Size 'xxl' is not supported; v0 supports sizes s, m, l and xl, and xs on linux/arm64 and linux/amd64.",
+                    "Size 'xxl' is not supported; v0 supports sizes s, m, l, xl and 2xl, and xs on linux/arm64 and linux/amd64.",
                 )],
             }));
         lab.run(&["lease", "create", "--project", "swim", "--size", "xxl"])

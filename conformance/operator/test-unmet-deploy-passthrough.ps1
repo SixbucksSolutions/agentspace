@@ -175,7 +175,7 @@ try {
         Set-Answer 'cloudformation-describe-stacks' -Out $noOutputs -Code 0
       } @{ Exit = 1; Stdout = $cliStdout; Last = $noInstanceId; Has = $cliStderr.TrimEnd("`n"); Keys = $stepFive }
 
-      Test-Case "${sec}: a failed deploy whose CLI wrote to stdout passes it through and ends with step 4's failure (#0139)" {
+      Test-Case "${sec}: a failed deploy whose CLI wrote to stdout passes it through and ends with step 4's failure, with no read of the stack's events (#0139) (plant vl2-person-deploy)" {
         Set-Answer 'cloudformation-deploy' -Out "`nWaiting for changeset to be created..`n" -Err "An error occurred (ValidationError) when calling the CreateChangeSet operation`n" -Code 255
         # The existence check's answer: a stack an update can start from.
         Set-Answer 'cloudformation-describe-stacks' -Out $noOutputs -Code 0

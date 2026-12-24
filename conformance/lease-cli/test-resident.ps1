@@ -162,7 +162,7 @@ try {
   Test-RsUsage $lab "$usage`: create --resident --plan missing.json --ttl 8 is the pair, on field resident, before the plan file or the TTL is read (plants rs4-pair-plan-allowed, rs6-pair-field-not-resident)" ($W + @('--resident', '--plan', 'missing.json', '--ttl', '8')) -Field resident -Before @('--plan')
 
   # P3: with a size other than xs or m, an unknown size included, in either order, on field resident.
-  foreach ($size in @('s', 'l', 'xl', 'xxl')) {
+  foreach ($size in @('s', 'l', 'xl', '2xl', 'xxl')) {
     Test-RsUsage $lab "$usage`: create --resident --size $size is a usage error on field resident, exit 2, the message naming --resident first (plants rs5-pair-size-allowed, rs6-pair-field-not-resident)" ($W + @('--resident', '--size', $size)) -Field resident -Before @('--size')
     Test-RsUsage $lab "$usage`: create --size $size --resident is a usage error on field resident, exit 2, the message naming --resident first (plants rs5-pair-size-allowed, rs6-pair-field-not-resident)" ($W + @('--size', $size, '--resident')) -Field resident -Before @('--size')
   }

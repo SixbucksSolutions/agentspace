@@ -22,7 +22,7 @@ pub fn host_rig(beside: bool) -> Rig {
     rig.with_deploy_inputs();
     rig.write_home(
         ".agentspace/stack-parameters.json",
-        br#"{"version":0,"parameters":{"SubnetId":"SUBNET_VALUE","VpcId":"VPC_VALUE","InstanceType":"m9g.8xlarge","RootVolumeGiB":"40"}}"#,
+        br#"{"version":0,"parameters":{"SubnetId":"SUBNET_VALUE","VpcId":"VPC_VALUE","InstanceType":"m9g.16xlarge","RootVolumeGiB":"40"}}"#,
     );
     if beside {
         rig.beside_operator(true);
@@ -77,7 +77,7 @@ pub fn prov_rig_with(kind: Kind, inject: impl FnOnce(&Rig)) -> Rig {
     rig.with_deploy_inputs();
     rig.write_home(
         ".agentspace/stack-parameters.json",
-        br#"{"version":0,"parameters":{"SubnetId":"SUBNET_VALUE","VpcId":"VPC_VALUE","InstanceType":"m9g.8xlarge"}}"#,
+        br#"{"version":0,"parameters":{"SubnetId":"SUBNET_VALUE","VpcId":"VPC_VALUE","InstanceType":"m9g.16xlarge"}}"#,
     );
     rig.beside_operator(true);
     rig.list_projects(&[PROJECT]);

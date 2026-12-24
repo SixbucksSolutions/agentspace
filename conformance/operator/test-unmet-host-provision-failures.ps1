@@ -54,6 +54,11 @@ $signInReason = $script:HpSignIn.Substring('agentspace: '.Length)
 $stackNew = @('aws cloudformation describe-stacks', 'aws ssm get-parameter', 'aws cloudformation deploy', 'aws cloudformation describe-stacks')
 $stackOld = @('aws cloudformation describe-stacks', 'aws cloudformation deploy', 'aws cloudformation describe-stacks')
 $dsc = 'aws ec2 describe-instances'
+# The one read a provisioning run makes after its cloudformation deploy failed with AWS's refusal (D193 X6). The
+# stand-in answers it with nothing unless a case answers it, so no `deploy aws` line is written here; the line is
+# test-unmet-host-provision-size.ps1's.
+$dse = 'aws cloudformation describe-stack-events'
+$vcpuStart = 'An error occurred (VcpuLimitExceeded) when calling the StartInstances operation: You have requested more vCPU capacity than your current vCPU limit of 32 allows for the instance bucket that the specified instance type belongs to. Please visit http://aws.amazon.com/contact-us/ec2-request to request an adjustment to this limit.'
 # A sync that runs to its end with no CLAUDE.md, no go and no receipt: rows 1 to 4, then the patch wait's three
 # Session Manager calls (operator.md, The patch wait: after row 4, before row 5), and nothing more.
 $syncCalls = @('ssh:sync', 'scp', 'scp', 'ssh:sync') + $script:HpPatchWaitSequence
@@ -154,7 +159,7 @@ function Test-FailedStep($C) {
 Test-FailedStep @{
   N = 'a failed deploy, for a host that was never ready'; Seed = 'none'
   Aws = @{ 'cloudformation deploy' = @((New-HpStep '' "A line the AWS CLI wrote to stderr`n" 255)) }
-  Rules = @(); Seq = @('aws cloudformation describe-stacks', 'aws ssm get-parameter', 'aws cloudformation deploy'); Shape = 'run begun,deploy failed'
+  Rules = @(); Seq = @('aws cloudformation describe-stacks', 'aws ssm get-parameter', 'aws cloudformation deploy', $dse); Shape = 'run begun,deploy failed'
   Msg = $deployFailed; Id = ''; Has = 'A line the AWS CLI wrote to stderr'
 }
 Test-FailedStep @{
@@ -186,7 +191,7 @@ Test-FailedStep @{
 Test-FailedStep @{
   N = 'a failed deploy, for a ready host'; Seed = 'ready'
   Aws = @{ 'cloudformation deploy' = @((New-HpStep '' '' 255)) }
-  Rules = @(); Seq = @('aws cloudformation describe-stacks', 'aws cloudformation deploy'); Shape = 'run begun,deploy failed'
+  Rules = @(); Seq = @('aws cloudformation describe-stacks', 'aws cloudformation deploy', $dse); Shape = 'run begun,deploy failed'
   Msg = $deployFailed; Id = $script:HpHostId
 }
 # A ready record that holds an instance_type: step 4.2 removes it before any call to AWS, and a deploy that then
@@ -194,7 +199,7 @@ Test-FailedStep @{
 Test-FailedStep @{
   N = 'a failed deploy, for a ready host whose record held an instance_type, which step 4.2 removed'; Seed = 'ready-typed'
   Aws = @{ 'cloudformation deploy' = @((New-HpStep '' '' 255)) }
-  Rules = @(); Seq = @('aws cloudformation describe-stacks', 'aws cloudformation deploy'); Shape = 'run begun,deploy failed'
+  Rules = @(); Seq = @('aws cloudformation describe-stacks', 'aws cloudformation deploy', $dse); Shape = 'run begun,deploy failed'
   Msg = $deployFailed; Id = $script:HpHostId
   Extra = {
     param($calls, $h, $p)
@@ -208,6 +213,20 @@ Test-FailedStep @{
   Aws = @{}; Rules = @(@{ kind = 'ssh'; class = 'bootstrap'; code = 255 })
   Seq = $stackOld + @($dsc, $dsc, $dsc, $dsc) + $syncCalls + @($dsc, $dsc, 'ssh:bootstrap'); Shape = 'run begun,deploy done,start done,sync done,bootstrap failed'
   Msg = 'The toolchain bootstrap failed on the instance.'; Id = $script:HpHostId
+}
+
+# ---- A deploy refused for an expired sign-in makes no read, and a start refused past the vCPU limit (D193 X6) -----
+Test-FailedStep @{
+  N = 'an expired sign-in at cloudformation deploy, after which the stack''s events are not read'; Seed = 'ready'
+  Aws = @{ 'cloudformation deploy' = @((New-HpStep '' 'Unable to locate credentials. You can configure credentials by running "aws login".' 255)) }
+  Rules = @(); Seq = @('aws cloudformation describe-stacks', 'aws cloudformation deploy'); Shape = 'run begun,deploy failed'
+  Msg = $signInReason; Id = $script:HpHostId
+}
+Test-FailedStep @{
+  N = 'a start refused with VcpuLimitExceeded, whose AWS text is the log line''s reason'; Seed = 'ready'
+  Aws = @{ 'ec2 describe-instances' = @((New-HpDescribe 'stopped')); 'ec2 start-instances' = @((New-HpStep '' $vcpuStart 254)) }
+  Rules = @(); Seq = $stackOld + @($dsc, 'aws ec2 start-instances'); Shape = 'run begun,deploy done,start failed'
+  Msg = $vcpuStart; Id = $script:HpHostId
 }
 
 # ---- The existence check's StackStatus, through provision -------------------------------------------------
@@ -249,7 +268,7 @@ Test-FailedStep @{
 Test-FailedStep @{
   N = 'a stack in REVIEW_IN_PROGRESS takes the create path: the existence check, then cloudformation deploy with the creation parameters'; Seed = 'none'
   Aws = @{ 'cloudformation describe-stacks' = @((New-HpStack $stack 'REVIEW_IN_PROGRESS')); 'cloudformation deploy' = @((New-HpStep '' '' 255)) }
-  Rules = @(); Seq = @('aws cloudformation describe-stacks', 'aws ssm get-parameter', 'aws cloudformation deploy'); Shape = 'run begun,deploy failed'; Msg = $deployFailed; Id = ''
+  Rules = @(); Seq = @('aws cloudformation describe-stacks', 'aws ssm get-parameter', 'aws cloudformation deploy', $dse); Shape = 'run begun,deploy failed'; Msg = $deployFailed; Id = ''
   Extra = {
     param($calls, $h, $p)
     $d = @($calls | Where-Object { (Get-HpCallName $_) -eq 'aws cloudformation deploy' }) | Select-Object -First 1

@@ -694,8 +694,7 @@ mod tests {
     const CREATED: &str = "2026-11-24T18:00:00Z";
     const EXPIRES: &str = "2026-11-24T19:00:00Z";
     const RELEASED: &str = "2026-11-24T18:30:00Z";
-    const TOO_LARGE: &str =
-        "Plan's busiest turn 'T02' has 33 agents at once; the largest size, xl, holds 32.";
+    const TOO_LARGE: &str = "Plan's busiest turn 'T02' has 33 agents at once; the largest size a plan takes, xl, holds 32.";
 
     fn at(t: &str) -> i64 {
         parse_time(t).unwrap()
@@ -1462,7 +1461,7 @@ mod tests {
             ..planned()
         };
         assert_eq!(serialize(&one(with_plan)).unwrap_err(), not_valid);
-        for size in ["s", "l", "xl"] {
+        for size in ["s", "l", "xl", "2xl"] {
             let r = Record {
                 size: size.to_string(),
                 ..resident()

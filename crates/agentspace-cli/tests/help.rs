@@ -338,8 +338,9 @@ const CREATE_HELP_PARTS: [&[&str]; 5] = [
         "                        Accepts name or name@version.",
     ],
     &[
-        "  --size <size>         Default m. One of xs, s, m, l or xl: at least 2, 2, 4, 8 or 16",
-        "                        vCPUs and 4, 8, 16, 32 or 64 GiB. xs is for linux only.",
+        "  --size <size>         Default m. One of xs, s, m, l, xl or 2xl: at least 2, 2, 4, 8, 16",
+        "                        or 32 vCPUs and 4, 8, 16, 32, 64 or 128 GiB. xs is for linux",
+        "                        only.",
     ],
     // The `--plan` row of the architect's ruling R7 (D131's floor of `m` for 3 or more agents).
     &[
@@ -349,7 +350,7 @@ const CREATE_HELP_PARTS: [&[&str]; 5] = [
     ],
     &[
         "In v3 only these can be met: linux/arm64 and linux/amd64 with agent-linux,",
-        "windows/amd64 with agent-windows, the sizes s, m, l and xl on each, and xs",
+        "windows/amd64 with agent-windows, the sizes s, m, l, xl and 2xl on each, and xs",
         "on linux/arm64 and linux/amd64.",
         "Any other well-formed value gives an unsatisfiable lease, never a substitute.",
         "So does a plan whose busiest turn, or the turn --turn names, no size holds.",
@@ -357,7 +358,7 @@ const CREATE_HELP_PARTS: [&[&str]; 5] = [
 ];
 
 #[test]
-fn create_help_holds_the_v0_12_and_v1_0_parts_byte_for_byte() {
+fn create_help_holds_the_v0_12_v1_0_and_v1_13_parts_byte_for_byte() {
     let run = run_str(&["lease", "create", "--help"]);
     assert_eq!(run.status, Some(0));
     let text = String::from_utf8(run.stdout).expect("Help is UTF-8");
@@ -377,6 +378,9 @@ fn create_help_holds_the_v0_12_and_v1_0_parts_byte_for_byte() {
         "One of s, m, l or xl: at least 2, 4, 8 or 16 vCPUs,",
         "with 4 GiB of memory for each.",
         "windows/amd64 with agent-windows, and the sizes s, m, l and xl on each.\n",
+        // v1.0's to v1.12's, replaced in v1.13 (D193).
+        "One of xs, s, m, l or xl:",
+        "the sizes s, m, l and xl on each",
         // The `--plan` row's second line before R7.
         "                        subagents. Picks the smallest size that holds its busiest turn.\n",
         // v1.0's, replaced in v1.2 by contract v3 (D138 R3, ruled for #0352).

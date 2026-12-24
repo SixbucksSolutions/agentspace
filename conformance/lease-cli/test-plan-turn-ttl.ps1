@@ -298,7 +298,7 @@ function Get-TtLeaseProblems {
     if (($got -join ',') -cne ($Reasons -join ',')) { $p.Add("The reasons are [$($got -join ', ')], not [$($Reasons -join ', ')]") }
     if ($TooLarge) {
       $word = if ($TooLarge -ceq 'busiest') { "Plan's busiest turn" } else { "Plan's turn" }
-      $want = "$word '$Turn' has $Agents agents at once; the largest size, xl, holds $script:TtMost."
+      $want = "$word '$Turn' has $Agents agents at once; the largest size a plan takes, xl, holds $script:TtMost."
       $msgs = @($doc['reasons'] | Where-Object { $null -ne $_ } | ForEach-Object { [string]$_['message'] })
       if ($msgs.Count -ne 1 -or $msgs[0] -cne $want) { $p.Add("The plan_too_large message is not the one the spec gives for a lease made $(if ($TooLarge -ceq 'busiest') { 'without' } else { 'with' }) --turn") }
     }

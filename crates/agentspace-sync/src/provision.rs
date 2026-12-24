@@ -641,19 +641,23 @@ fn refuse_unoffered_for(ctx: &Context, env: Env<'_>, key: &HostKey, log: &Log, o
 }
 
 /// Where a run's step fails: its host, the home its registry is in, whether the record was `ready`
-/// as the run began, and its log.
+/// as the run began, its log, and the AWS CLI a failed deploy's reason is read with.
 struct Failing<'a> {
     key: &'a HostKey,
     home: &'a Path,
     was_ready: bool,
     log: &'a Log,
+    aws: &'a dyn Aws,
 }
 
 /// Step 4's end for a deploy that failed (operator.md, provision, step 4): **a creation with no
 /// zone for the host (D183 Z2) first answers `unsatisfiable` each `pending` lease whose type no
 /// zone offers** ([`refuse_unoffered_for`], one `place` line each), and no stack was made; then,
 /// for every failure, `deploy failed[ type=<type>] reason=<message>` and the record's failure, as
-/// before v1.11. Returns the failure the run ends with: a no zone's is
+/// before v1.11. **A failed `cloudformation deploy` call first reads AWS's reason from the stack's
+/// events** ([`deploy_events::read_reason`](crate::deploy_events::read_reason); D193 X6), and when
+/// there is one writes `deploy aws reason=<the reason>` just before the `deploy failed` line.
+/// Returns the failure the run ends with: a no zone's is
 /// [`NoZone::failure`](crate::zone::NoZone::failure)'s.
 fn deploy_failed(
     ctx: &Context,
@@ -664,6 +668,11 @@ fn deploy_failed(
 ) -> Failure {
     if let Creation::NoZone(no_zone) = &failed {
         refuse_unoffered_for(ctx, env, at.key, at.log, &no_zone.offered);
+    }
+    if let Creation::Deploy { region, stack, .. } = &failed
+        && let Some(reason) = crate::deploy_events::read_reason(at.aws, region, stack)
+    {
+        at.log.line("deploy", "aws", Some(&reason));
     }
     let f = failed.into_failure();
     at.log
@@ -915,6 +924,7 @@ pub(crate) fn run_keyed(
                 home: &home,
                 was_ready,
                 log: &log,
+                aws,
             };
             return Err(deploy_failed(ctx, env, &at, type_field.as_deref(), failed));
         }
@@ -2295,6 +2305,7 @@ mod tests {
             home: &home,
             was_ready: false,
             log: &log,
+            aws: &Events::none(),
         };
         let f = deploy_failed(
             &ctx,
@@ -2338,6 +2349,112 @@ mod tests {
         );
     }
 
+    /// An `aws` that answers every call with `answer` and records each.
+    struct Events {
+        answer: Result<serde_json::Value, agentspace_operator_api::AwsError>,
+        calls: std::cell::RefCell<Vec<String>>,
+    }
+
+    impl Events {
+        /// One whose every call fails, so no reason is read.
+        fn none() -> Events {
+            Events::answering(Err(agentspace_operator_api::AwsError::Failed(
+                "No events".to_string(),
+            )))
+        }
+
+        fn answering(
+            answer: Result<serde_json::Value, agentspace_operator_api::AwsError>,
+        ) -> Events {
+            Events {
+                answer,
+                calls: Default::default(),
+            }
+        }
+    }
+
+    impl Aws for Events {
+        fn call(
+            &self,
+            call: &agentspace_operator_api::Call,
+        ) -> Result<serde_json::Value, agentspace_operator_api::AwsError> {
+            self.calls.borrow_mut().push(format!(
+                "{} {} {}",
+                call.service, call.operation, call.region
+            ));
+            self.answer.clone()
+        }
+    }
+
+    /// Step 4's end for a refused `cloudformation deploy` call (D193 X6): AWS's reason is read in
+    /// the region the deploy acted in and written just before `deploy failed`, whose line, and the
+    /// failure the run ends with, are as before. No reason writes no line, and a failure that was
+    /// not the call's own makes no read.
+    #[test]
+    fn a_refused_deploy_logs_awss_reason_just_before_the_failure() {
+        let dir = Scratch::new("deploy-reason");
+        let ctx = crate::tests::ctx_in(dir.path());
+        let home = full_home(&ctx);
+        legacy(&home);
+        let key = HostKey::linux_arm64(BOX_PROJECT);
+        let failed =
+            step_failed("agentspace: Stack deploy failed; see the stack events in the console.");
+        let refused = || Creation::Deploy {
+            failure: failed.clone(),
+            region: "us-east-1".to_string(),
+            stack: "agentspace-host-example".to_string(),
+        };
+        let events = |reason: &str| {
+            serde_json::json!({"StackEvents": [
+                {"ResourceStatus": "UPDATE_FAILED", "ResourceStatusReason": reason},
+                {"ResourceStatus": "UPDATE_IN_PROGRESS", "ResourceType": "AWS::CloudFormation::Stack",
+                 "StackId": "made-up", "PhysicalResourceId": "made-up"},
+            ]})
+        };
+        let run = |name: &str, aws: &Events, failed: Creation| -> (Failure, Vec<String>) {
+            let path = dir.path().join(format!("{name}.log"));
+            let log = open_log(&path).unwrap();
+            let at = Failing {
+                key: &key,
+                home: &home,
+                was_ready: true,
+                log: &log,
+                aws,
+            };
+            let f = deploy_failed(&ctx, &no_env, &at, Some("type=m9g.8xlarge"), failed);
+            drop(log);
+            let lines = std::fs::read_to_string(&path)
+                .unwrap()
+                .lines()
+                .map(|l| l.split_once(' ').unwrap().1.to_string())
+                .collect();
+            (f, lines)
+        };
+        let failed_line = "deploy failed type=m9g.8xlarge reason=Stack deploy failed; see the stack events in the console.";
+
+        let aws = Events::answering(Ok(events("Too many\r\nvCPUs.")));
+        let (f, lines) = run("read", &aws, refused());
+        assert_eq!(f, failed);
+        assert_eq!(lines, ["deploy aws reason=Too many??vCPUs.", failed_line]);
+        assert_eq!(
+            *aws.calls.borrow(),
+            ["cloudformation describe-stack-events us-east-1"]
+        );
+
+        // The read fails: the failure's line alone.
+        let aws = Events::none();
+        let (f, lines) = run("unread", &aws, refused());
+        assert_eq!(f, failed);
+        assert_eq!(lines, [failed_line]);
+        assert_eq!(aws.calls.borrow().len(), 1);
+
+        // A failure that is not the deploy call's own refusal reads nothing.
+        let aws = Events::answering(Ok(events("Not read")));
+        let (_, lines) = run("other", &aws, Creation::Failed(failed.clone()));
+        assert_eq!(lines, [failed_line]);
+        assert!(aws.calls.borrow().is_empty());
+    }
+
     /// Any other deploy failure refuses nothing and logs as before v1.11; a whole refusal call that
     /// fails is one `place failed` line before the deploy's.
     #[test]
@@ -2358,6 +2475,7 @@ mod tests {
             home: &home,
             was_ready: true,
             log: &log,
+            aws: &Events::none(),
         };
         let failed =
             step_failed("agentspace: Stack deploy failed; see the stack events in the console.");

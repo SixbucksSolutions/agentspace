@@ -60,7 +60,7 @@ fn msg_plan(value: &str, why: &str) -> String {
 /// lease-api.md, Fields: the message of `plan_too_large`, with 32 the most `xl` holds today.
 fn msg_too_large(turn: &str, agents: usize) -> String {
     format!(
-        "Plan's busiest turn '{turn}' has {agents} agents at once; the largest size, xl, holds 32."
+        "Plan's busiest turn '{turn}' has {agents} agents at once; the largest size a plan takes, xl, holds 32."
     )
 }
 
@@ -936,7 +936,7 @@ fn a_plan_that_fits_is_judged_by_the_driver_as_a_size_lease_of_the_size_picked()
     h.script_place(Ok(Placed::Unsatisfiable {
         reasons: vec![reason(
             "unsupported_size",
-            "Size 'l' is not supported; v0 supports sizes s, m, l and xl, and xs on linux/arm64 and linux/amd64.",
+            "Size 'l' is not supported; v0 supports sizes s, m, l, xl and 2xl, and xs on linux/arm64 and linux/amd64.",
         )],
     }));
     let doc = create_plan(&lab, &plan_with_agents(13), &[]).lease_doc();
@@ -961,7 +961,10 @@ fn a_plan_over_32_agents_is_unsatisfiable_with_plan_too_large_as_its_only_reason
     let doc = ran.lease_doc();
     assert_eq!(ran.code, 0, "An unsatisfiable lease is a successful create");
     assert_eq!(doc["state"], "unsatisfiable");
-    assert_eq!(doc["size"], "xl", "The size is xl, the largest");
+    assert_eq!(
+        doc["size"], "xl",
+        "The size is xl, the largest a plan takes"
+    );
     assert_eq!(
         doc["sized_for"],
         json!({"plan": "big", "turn": "Huge turn", "agents": 35})
@@ -2636,7 +2639,7 @@ fn a_command_line_with_no_plan_prints_documents_that_validate_against_v0_and_v1(
             ),
             reason(
                 "unsupported_size",
-                "Size 'xxl' is not supported; v0 supports sizes s, m, l and xl, and xs on linux/arm64 and linux/amd64.",
+                "Size 'xxl' is not supported; v0 supports sizes s, m, l, xl and 2xl, and xs on linux/arm64 and linux/amd64.",
             ),
         ],
     }));

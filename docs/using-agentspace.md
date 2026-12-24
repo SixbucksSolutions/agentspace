@@ -160,8 +160,9 @@ agentspace lease create --project <project> --plan <file> --turn <turn> --wait
 
 - **`--project` is required.** The platform defaults to `linux/arm64`, and `--platform` names
   another one agentspace supports (`linux/amd64`, `windows/amd64`).
-- **A size is `--size` or a plan, never both.** `--size` is `s`, `m`, `l` or `xl`, and `m`
-  (4 vCPUs, 16 GiB) by default. `--plan <file>` sizes the lease for a plan's turn, which `--turn`
+- **A size is `--size` or a plan, never both.** `--size` is `s`, `m`, `l`, `xl` or `2xl`, and `m`
+  (4 vCPUs, 16 GiB) by default. `2xl` (32 vCPUs, 128 GiB; D193) is asked for by name, and no plan
+  picks it. `--plan <file>` sizes the lease for a plan's turn, which `--turn`
   names, and `--size` with `--plan` is a usage error
   ([lease-api.md, Size](lease-api.md#size) and [Plan](lease-api.md#plan)).
 - **A lease's TTL is 8 hours by default**, or the turn's budget and half again with a plan, and

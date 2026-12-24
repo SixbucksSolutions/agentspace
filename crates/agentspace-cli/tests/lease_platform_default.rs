@@ -160,7 +160,7 @@ fn a_profile_named_with_no_platform_is_judged_on_linux_arm64() {
 
 #[test]
 fn a_size_does_not_change_the_default() {
-    for size in ["s", "m", "l", "xl", "xxl"] {
+    for size in ["s", "m", "l", "xl", "2xl", "xxl"] {
         let (doc, _, (_, profile, asked_size)) =
             create(&["--platform", "windows/amd64", "--size", size]);
         assert_eq!(profile, "agent-windows", "{size}");
@@ -177,7 +177,7 @@ fn an_unsatisfiable_windows_amd64_lease_with_no_profile_prints_agent_windows() {
     h.script_place(Ok(Placed::Unsatisfiable {
         reasons: vec![fake_driver::reason(
             "unsupported_size",
-            "Size 'xxl' is not supported; v0 supports sizes s, m, l and xl, and xs on linux/arm64 and linux/amd64.",
+            "Size 'xxl' is not supported; v0 supports sizes s, m, l, xl and 2xl, and xs on linux/arm64 and linux/amd64.",
         )],
     }));
     let doc = lab

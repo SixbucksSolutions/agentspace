@@ -106,7 +106,7 @@ fn a_new_hosts_stack_gets_the_instance_type_with_the_creation_parameters() {
         rig.check(
             !call
                 .iter()
-                .any(|a| a.contains("m9g.8xlarge") || a.contains("RootVolumeGiB")),
+                .any(|a| a.contains("m9g.16xlarge") || a.contains("RootVolumeGiB")),
             "The parameters file's own InstanceType and RootVolumeGiB MUST NOT reach a new host's stack",
         );
     });

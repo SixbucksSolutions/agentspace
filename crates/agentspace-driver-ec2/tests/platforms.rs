@@ -133,7 +133,7 @@ fn an_unsupported_platform_with_an_unsupported_profile_and_size_lists_all_three_
     );
     assert_eq!(
         reasons[2].message,
-        "Size 'xxl' is not supported; v0 supports sizes s, m, l and xl, and xs on linux/arm64 and linux/amd64."
+        "Size 'xxl' is not supported; v0 supports sizes s, m, l, xl and 2xl, and xs on linux/arm64 and linux/amd64."
     );
 }
 
@@ -193,7 +193,7 @@ fn the_size_is_judged_on_its_own_on_every_platform() {
         assert_eq!(codes(&reasons), ["unsupported_size"], "{platform}");
         assert_eq!(
             reasons[0].message,
-            "Size 'xxl' is not supported; v0 supports sizes s, m, l and xl, and xs on linux/arm64 and linux/amd64.",
+            "Size 'xxl' is not supported; v0 supports sizes s, m, l, xl and 2xl, and xs on linux/arm64 and linux/amd64.",
             "{platform}"
         );
     }
@@ -208,7 +208,7 @@ fn xs_on_windows_amd64_is_unsupported_size_alone() {
     assert_eq!(codes(&reasons), ["unsupported_size"]);
     assert_eq!(
         reasons[0].message,
-        "Size 'xs' is not supported; v0 supports sizes s, m, l and xl, and xs on linux/arm64 and linux/amd64."
+        "Size 'xs' is not supported; v0 supports sizes s, m, l, xl and 2xl, and xs on linux/arm64 and linux/amd64."
     );
     assert_eq!(detach.count(), 0);
 }
@@ -693,6 +693,7 @@ fn each_size_is_exact_at_its_own_type_in_the_platforms_column() {
                 ("m", "m9g.xlarge"),
                 ("l", "m9g.2xlarge"),
                 ("xl", "m9g.4xlarge"),
+                ("2xl", "m9g.8xlarge"),
             ],
         ),
         (
@@ -703,9 +704,19 @@ fn each_size_is_exact_at_its_own_type_in_the_platforms_column() {
                 ("m", U_M),
                 ("l", U_L),
                 ("xl", U_XL),
+                ("2xl", U_2XL),
             ],
         ),
-        (WIN, &[("s", U_S), ("m", U_M), ("l", U_L), ("xl", U_XL)]),
+        (
+            WIN,
+            &[
+                ("s", U_S),
+                ("m", U_M),
+                ("l", U_L),
+                ("xl", U_XL),
+                ("2xl", U_2XL),
+            ],
+        ),
     ];
     for (platform, pairs) in columns {
         for &(size, instance_type) in pairs {

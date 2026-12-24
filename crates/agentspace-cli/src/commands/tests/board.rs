@@ -344,15 +344,15 @@ fn plan_too_large_has_its_turn_message_with_turn_and_the_busiest_message_without
     let cases: [(Vec<&str>, &str); 3] = [
         (
             board_line(&["--turn", "T02"]),
-            "Plan's turn 'T02' has 33 agents at once; the largest size, xl, holds 32.",
+            "Plan's turn 'T02' has 33 agents at once; the largest size a plan takes, xl, holds 32.",
         ),
         (
             create(&["--plan", "big.json", "--turn", "T02"]),
-            "Plan's turn 'T02' has 33 agents at once; the largest size, xl, holds 32.",
+            "Plan's turn 'T02' has 33 agents at once; the largest size a plan takes, xl, holds 32.",
         ),
         (
             board_line(&[]),
-            "Plan's busiest turn 'T02' has 33 agents at once; the largest size, xl, holds 32.",
+            "Plan's busiest turn 'T02' has 33 agents at once; the largest size a plan takes, xl, holds 32.",
         ),
     ];
     for (line, message) in cases {

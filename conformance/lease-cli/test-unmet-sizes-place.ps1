@@ -7,7 +7,7 @@
 #
 # Cases of E0.09-T04-S01 (card #0205), the size classes as place decides them for a project whose host is
 # `ready`, each named by its row in docs/driver.md, "Conformance cases for v0.09" (D66, D67, D70, D71):
-#   Z1   For each of s, m, l and xl, with no other lease of the project (from v1.05, the harness's holder lease
+#   Z1   For each of s, m, l, xl and 2xl (D193), with no other lease of the project (from v1.05, the harness's holder lease
 #        alone; D153 F1): a create for a record ready at that size's type answers ready, with the size asked for and no
 #        type, starts nothing, and leaves the registry.
 #   Z2   create --size xxl and --size XXL: unsatisfiable with exactly unsupported_size, its message byte for
@@ -17,8 +17,8 @@
 #        "Fields").
 #   Z3  With a live ready lease and a larger host, create --size m and --size s answer ready, with the size
 #        asked for and the project's host's alias; so does a default create on a host at m.
-#   Z4   With a live ready lease and a smaller host, create --size l and --size xl answer unsatisfiable with one
-#        reason, no_capacity, D66's message byte for byte, and change nothing else.
+#   Z4   With a live ready lease and a smaller host, create --size l, --size xl and --size 2xl answer unsatisfiable
+#        with one reason, no_capacity, D66's message byte for byte, and change nothing else.
 #   Z6   A stored ready lease whose expires_at is past, a released one, an unsatisfiable one and a live ready one
 #        of another project hold no host's size: create --size xl answers pending and starts the stand-in.
 #   Z7   Expiry is decided by the reading's time: a lease made with --ttl 1m holds the host, and once its
@@ -30,6 +30,8 @@
 #        is judged afresh (not a row of driver.md).
 #   L2   lease-api.md, "Size": a size is normalized, in any case and with surrounding whitespace, before it is
 #        judged (not a row of driver.md for the four sizes).
+# Case of E1.13-T01-S08 (card #0518), the size 2xl (D193), on linux/arm64, where its type is m9g.8xlarge: Z1, Z2's
+# message and Z4 widened to it, and Z3's arm of a 2xl host, which meets every smaller size.
 # Cases of E1.0-T03-S02 (card #0301), the resident size xs (D131), on linux/arm64, where its type is c9g.large:
 #   Z1   widened to xs: a record ready at c9g.large answers a create --size xs ready.
 #   Z2   widened: the message of unsupported_size names xs and the platforms that take it, one form for every size
@@ -75,8 +77,8 @@ $ErrorActionPreference = 'Stop'
 $script:SpDriver = 'ec2'
 # A project of the cases' own, with a record, that is not swimcoach (driver.md, "Conformance cases for v0.09").
 $script:SpProject = 'sizecase'
-# The five sizes' types on linux/arm64 (driver.md, "Sizes and instance types"), written here as the cases' own data.
-$script:SpType = @{ xs = 'c9g.large'; s = 'm9g.large'; m = 'm9g.xlarge'; l = 'm9g.2xlarge'; xl = 'm9g.4xlarge' }
+# The six sizes' types on linux/arm64 (driver.md, "Sizes and instance types"), written here as the cases' own data.
+$script:SpType = @{ xs = 'c9g.large'; s = 'm9g.large'; m = 'm9g.xlarge'; l = 'm9g.2xlarge'; xl = 'm9g.4xlarge'; '2xl' = 'm9g.8xlarge' }
 # A made-up instance ID of the form the schema accepts, for a record that must keep its instance_id.
 $script:SpInstanceId = 'i-1234567890abcdef0'
 # swimcoach's record, an ordinary host's (D128; state.md, "The host registry"), first in every registry written.
@@ -299,7 +301,7 @@ $script:SpZ1Plants = @{
   xs = ' (plants p6-t-class, p8-not-latest-gen, p10-xs-not-c9g, p11-xs-after-s, p12-xs-unsupported)'
   s = ' (plant p11-xs-after-s)'
 }
-foreach ($size in 'xs', 's', 'm', 'l', 'xl') {
+foreach ($size in 'xs', 's', 'm', 'l', 'xl', '2xl') {
   $sub = @{ Size = $size; Type = $script:SpType[$size] }
   Use-PvLab -Name "Z1: Beside the harness's holder lease alone and a record ready at the type of size $size, create --size $size answers ready with size $size and no type, starts nothing and leaves the registry as it was$($script:SpZ1Plants[$size])" -Body {
     param($lab)
@@ -337,7 +339,7 @@ function Test-SpUnsupportedSize {
       Set-ConformanceListedElsewhere -ConformanceHome $lab -Name $script:SpProject
     }
     $standIn = New-PvStandIn -Lab $lab -Name 'tripwire'
-    $sizeMessage = "Size 'xxl' is not supported; v0 supports sizes s, m, l and xl, and xs on linux/arm64 and linux/amd64."
+    $sizeMessage = "Size 'xxl' is not supported; v0 supports sizes s, m, l, xl and 2xl, and xs on linux/arm64 and linux/amd64."
     $cases = @(
       @{ Key = 'create --size xxl answers unsatisfiable with exactly one reason, unsupported_size, its message byte for byte (D131: it names xs and the platforms that take it), and writes nothing (plant p14-msg-no-xs)'; Extra = @('--size', 'xxl'); Codes = @('unsupported_size'); Size = 'xxl' }
       @{ Key = 'create --size XXL answers the same, quoting the size normalized (plant p14-msg-no-xs)'; Extra = @('--size', 'XXL'); Codes = @('unsupported_size'); Size = 'xxl' }
@@ -372,6 +374,7 @@ Test-SpUnsupportedSize -Label 'With no CA, and a host registry and a project lis
 # ---- Z3 -----------------------------------------------------------------------------------------------
 # A live ready lease is made with create at the host's exact size, and the creates after it are judged by it.
 foreach ($arm in @(
+    @{ Host = '2xl'; First = '2xl'; Then = @('xl', 'l', 'm', 's', 'xs'); Label = 'a record ready at the type of 2xl' },
     @{ Host = 'l'; First = 'l'; Then = @('m', 's', 'xs'); Label = 'a record ready at the type of l' },
     @{ Host = 'm'; First = 'm'; Then = @('default', 'xs'); Label = 'a record ready at the type of m' },
     @{ Host = 's'; First = 's'; Then = @('xs'); Label = 'a record ready at the type of s' })) {
@@ -407,7 +410,7 @@ Use-PvLab -Name 'Z4: With a live ready lease of the project and a record ready a
   $results = [ordered]@{}
   $first = Invoke-SpCreate -Lab $lab -StandIn $standIn
   $results['a create with the default size makes the live ready lease'] = Get-SpReadyProblems -Lab $lab -Run $first -Size 'm'
-  foreach ($ask in 'l', 'xl') {
+  foreach ($ask in 'l', 'xl', '2xl') {
     $before = Get-SpSnapshot $lab
     $run = Invoke-SpCreate -Lab $lab -Extra @('--size', $ask) -StandIn $standIn
     $p = Get-SpNoCapacityProblems -Run $run -Size $ask

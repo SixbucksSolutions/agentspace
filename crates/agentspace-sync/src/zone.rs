@@ -33,11 +33,20 @@ use crate::{params, step_failed};
 /// names no new stack type. A test reads it from the embedded template.
 pub(crate) const TEMPLATE_INSTANCE_TYPE: &str = "m9g.xlarge";
 
-/// Why a creating deploy stopped: a failure as every step has, or no zone to put the host in.
+/// Why a creating deploy stopped: a failure as every step has, the deploy call's own refusal, or
+/// no zone to put the host in.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) enum Creation {
-    /// Any failure but no zone, its message and exit unchanged.
+    /// Any failure but the two below, its message and exit unchanged.
     Failed(Failure),
+    /// `cloudformation deploy` itself failed, for a stack it creates or updates: the step's
+    /// failure, and the region and the stack it acted on, where a provisioning run reads AWS's
+    /// reason (D193 X6). A person's `deploy` gives the failure alone.
+    Deploy {
+        failure: Failure,
+        region: String,
+        stack: String,
+    },
     /// No zone of the region with a subnet in its network offers the size asked (Z2).
     NoZone(NoZone),
 }
@@ -52,7 +61,7 @@ impl Creation {
     /// The failure a person's `deploy` gives: the failure itself, or [`NoZone::failure`].
     pub(crate) fn into_failure(self) -> Failure {
         match self {
-            Creation::Failed(f) => f,
+            Creation::Failed(f) | Creation::Deploy { failure: f, .. } => f,
             Creation::NoZone(no_zone) => no_zone.failure(),
         }
     }
@@ -428,7 +437,8 @@ mod tests {
                 "m9g.large",
                 "m9g.xlarge",
                 "m9g.2xlarge",
-                "m9g.4xlarge"
+                "m9g.4xlarge",
+                "m9g.8xlarge"
             ]
         );
         assert_eq!(
@@ -438,13 +448,20 @@ mod tests {
                 "m8a.large",
                 "m8a.xlarge",
                 "m8a.2xlarge",
-                "m8a.4xlarge"
+                "m8a.4xlarge",
+                "m8a.8xlarge"
             ]
         );
-        // windows/amd64 has no type for xs (D131), so its ladder has four types and no c8a.
+        // windows/amd64 has no type for xs (D131), so its ladder has five types and no c8a.
         assert_eq!(
             ladder("windows/amd64"),
-            ["m8a.large", "m8a.xlarge", "m8a.2xlarge", "m8a.4xlarge"]
+            [
+                "m8a.large",
+                "m8a.xlarge",
+                "m8a.2xlarge",
+                "m8a.4xlarge",
+                "m8a.8xlarge"
+            ]
         );
         assert!(ladder("windows/arm64").is_empty());
     }
@@ -523,8 +540,9 @@ mod tests {
     fn a_zone_lacking_one_ladder_type_is_passed_over_however_empty() {
         let l = ladder(ARM);
         let mut offerings = offered(&l, &["us-east-2a", "us-east-2b"]);
-        // 2c offers every type but the largest.
-        offerings.extend(offered(&l[..4], &["us-east-2c"]));
+        // 2c offers every type but the largest, the 8xlarge one, `2xl`'s (D183 Z2, D193).
+        assert_eq!(l.last(), Some(&"m9g.8xlarge"));
+        offerings.extend(offered(&l[..l.len() - 1], &["us-east-2c"]));
         assert_eq!(
             choose(
                 &l,
@@ -540,7 +558,7 @@ mod tests {
     #[test]
     fn with_no_full_ladder_zone_the_zones_offering_the_size_asked_are_the_candidates() {
         let l = ladder(ARM);
-        // No zone offers m9g.4xlarge; 2a and 2c offer m9g.xlarge, 2b does not.
+        // No zone offers m9g.4xlarge or m9g.8xlarge; 2a and 2c offer m9g.xlarge, 2b does not.
         let mut offerings = offered(
             &["c9g.large", "m9g.large", "m9g.xlarge"],
             &["us-east-2a", "us-east-2c"],
@@ -741,7 +759,7 @@ mod tests {
         ]}))
     }
 
-    const OFFERINGS_CALL: &str = "ec2 describe-instance-type-offerings [json] --location-type | availability-zone | --filters | Name=instance-type,Values=c9g.large,m9g.large,m9g.xlarge,m9g.2xlarge,m9g.4xlarge";
+    const OFFERINGS_CALL: &str = "ec2 describe-instance-type-offerings [json] --location-type | availability-zone | --filters | Name=instance-type,Values=c9g.large,m9g.large,m9g.xlarge,m9g.2xlarge,m9g.4xlarge,m9g.8xlarge";
     const COUNT_CALL: &str = "ec2 describe-instances [json] --filters | Name=tag:project,Values=agentspace-host-*,agentspace-*-host-* | Name=instance-state-name,Values=pending,running,shutting-down,stopping,stopped";
 
     #[test]
@@ -755,7 +773,7 @@ mod tests {
             .push(instances_answer(&["us-east-2a"]));
         let pairs =
             read_offerings(&aws, "us-east-1", &asked_types(&ladder(ARM), "m9g.xlarge")).unwrap();
-        assert_eq!(pairs.len(), 5);
+        assert_eq!(pairs.len(), 6);
         assert_eq!(read_counted(&aws, "us-east-1").unwrap(), ["us-east-2a"]);
         assert_eq!(*aws.calls.borrow(), [OFFERINGS_CALL, COUNT_CALL]);
         // Each names the region it is given, the current region (R7).
@@ -775,7 +793,7 @@ mod tests {
             *aws.calls.borrow(),
             [
                 format!("{OFFERINGS_CALL},r9g.large"),
-                "ec2 describe-instance-type-offerings [json] --location-type | availability-zone | --filters | Name=instance-type,Values=m8a.large,m8a.xlarge,m8a.2xlarge,m8a.4xlarge".to_string(),
+                "ec2 describe-instance-type-offerings [json] --location-type | availability-zone | --filters | Name=instance-type,Values=m8a.large,m8a.xlarge,m8a.2xlarge,m8a.4xlarge,m8a.8xlarge".to_string(),
             ]
         );
     }
