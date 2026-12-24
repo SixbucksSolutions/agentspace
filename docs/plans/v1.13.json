@@ -142,6 +142,30 @@
        ]
       }
      ]
+    },
+    {
+     "name": "E1.13-T01-S08",
+     "subagents": [
+      {
+       "name": "implementer",
+       "model": "Sonnet",
+       "effort": "high"
+      },
+      {
+       "name": "case-writer",
+       "model": "Sonnet",
+       "effort": "high"
+      },
+      {
+       "name": "reviewer",
+       "model": "Opus",
+       "effort": "high",
+       "after": [
+        "implementer",
+        "case-writer"
+       ]
+      }
+     ]
     }
    ]
   }

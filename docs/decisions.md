@@ -10213,6 +10213,28 @@ T01 MUST NOT start until he says so.**
   ends the architect's session. After T01 the host goes back to its small size.
 - **L7, the `v1.13` milestone** is added when T01 starts: #0508 is In Progress, but its breakdown waits on his review.
 
+### D193. v1.13 gains a `2xl` size, 32 vCPUs and 128 GiB, asked by name
+
+**Terry, 2026-12-24, added #0518 to v1.13: "add 2XL size", "AWS 8xlarge instances".** He had it as T02, then: "if it's
+safe to run alongside 0509 change it to T01", "and if so bring it to in progress and work it". It is safe: #0509 changes an
+AWS setting and docs, and no code of this story's. It extends D65 and D131. RFC 2119 keywords; the capitals are load-bearing.
+- **X1, the size:** `2xl` is at least 32 vCPUs and 128 GiB, after `xl`, on all three platforms. The contract stays v3,
+  since its size pattern already takes the name.
+- **X2, the types:** `m9g.8xlarge` on `linux/arm64` and `m8a.8xlarge` on the other two, by D131's option (a). The price
+  table's derived 8xlarge rows are replaced by prices the keeper read.
+- **X3, a plan never picks it.** A turn's limit stays 32 agents (D75), which `xl` holds at F1, so the ladder a plan is
+  sized on is unchanged and `2xl` is asked with `--size`. A `plan_too_large` lease's size stays `xl`, so no schema
+  changes; its message MUST NOT call `xl` the largest size.
+- **X4, a resident lease** still takes only `xs` or `m` (D139 E2).
+- **X5, a new host's zone** MUST offer the 8xlarge type too, since D183 Z2 asks for the whole ladder. A host that exists
+  keeps its zone.
+- **X6, the account's vCPU limit:** AWS refuses a start past it. That refusal MUST reach the run's log with AWS's reason,
+  shown with a stand-in. Raising the limit is Terry's.
+- **X7, texts:** the help, the `unsupported_size` message, lease-api.md, driver.md, using-agentspace.md, README and the
+  conformance cases that pin the list of sizes all name it.
+- **The layout:** one story of T01, E1.13-T01-S08, on agentspace's EC2 host with one dev lead, cap 3 hours, 3 agents at once (`m`),
+  and a Windows check of the named size, help and zone cases. Its live check, a real `2xl` host, needs Terry's word.
+
 ## Keys
 
 ### D17. The CA key lives on the laptop, owner-only and without a passphrase
