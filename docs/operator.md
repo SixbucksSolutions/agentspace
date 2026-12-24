@@ -4099,7 +4099,7 @@ failure logged in `provision.log` and the leases `pending` for the next run. The
       `cloudformation describe-stack-events --stack-name <stack> --max-items 100
       --cli-connect-timeout 5 --cli-read-timeout 10` (JSON; [Calls by command](#calls-by-command))
       in the region the deploy acted in. The two timeouts are the AWS CLI's own, since the run
-      gives no AWS call a time limit.
+      gives no AWS call a time limit, and they bound each of its tries, not the call.
       - The events, newest first, are read back to the stack's own `CREATE_IN_PROGRESS` or
         `UPDATE_IN_PROGRESS` event, which began this operation: `ResourceType`
         `AWS::CloudFormation::Stack`, its `PhysicalResourceId` the event's `StackId`. An
@@ -4109,9 +4109,10 @@ failure logged in `provision.log` and the leases `pending` for the next run. The
         the call. A deploy refused before its change set runs adds no event, so the newest beginning
         event is then an older operation's. The 60 seconds allow for the difference between the two
         clocks. An older event, or a `Timestamp` that is missing or not of the AWS CLI's form, gives
-        no reason, and the reading MUST NOT go on past it. What is left: with a laptop clock minutes
-        slow, a very recent older operation could pass. The line only explains, and nothing acts
-        on it.
+        no reason, and the reading MUST NOT go on past it. What is left: when a deploy is refused
+        before its change set, an older operation that began within those 60 seconds, or, with a
+        laptop clock minutes slow, within those minutes more, could pass, and its reason be logged.
+        The line only explains, and nothing acts on it.
       - Among the events newer than that one, the reason is the `ResourceStatusReason` of the
         oldest whose `ResourceStatus` ends `_FAILED` and that has a non-empty one. The run
         writes `deploy aws reason=<the reason>` just before the `deploy failed` line.
@@ -4355,20 +4356,23 @@ never rotated. **A line is** (architect, 2026-11-20, for v0.07-T01):
   write that succeeds has no line, so no log line says that a run recorded its success.
 - **`<outcome>`** is `begun` (for `run` and, from v1.06, `quick`), `done`, `failed`, or, from v0.09,
   `refused` or `left` (for `place` alone; architect, 2026-11-23, for v0.09-T01, pin P37), or, from
-  v1.06, `skipped` (for `quick` alone; D162 Q5), or, from v1.2,
+  v1.06, `skipped` (for `quick` alone; D162 Q5), or, from v1.13, `aws` (for `deploy` alone; D193
+  X6; below), which is no step's closing line, or, from v1.2,
   `warning` (for `resync` alone; D138 S1), which is no step's closing line and takes the same
   `reason=` as `failed` does, with no other field. Its reason is the rest of an `install.sh:
   warning: ` line of the install warnings file the resync copied back, `The install's warnings
   could not be read back from the host.` when the copy failed, or a warning `sync` gave. A
-  run's lines are `run begun`, then `done` or `failed` for each step it reached, in order, step 9's
+  run's lines are `run begun`, then `done` or `failed` for each step it reached, in order, with a
+  `deploy aws` line, when it has one, just before its `deploy failed`, and step 9's
   lines for each lease after its `place done` (below), then `success failed` when it could not write
   its success, then `run done` when it succeeded.
   A run whose step 2 found the lock held, or could not take it, writes one line, `run failed`,
   with no `run begun` before it. **The one line with more after `done`** is step 6's when its
   patch wait ended on `failed`: `<time> sync done; the patch run failed, see the host's journal`,
   exactly, with no other field (architect, 2026-11-21, for v0.08-T01, pin P27).
-- **`reason`** is written for `failed`, and from v1.06 for the `quick` step's `skipped` as well
-  (D162 Q5), is the last field and runs to the end of the line: the
+- **`reason`** is written for `failed`, from v1.06 for the `quick` step's `skipped` as well
+  (D162 Q5), and from v1.13 for `deploy aws`, whose reason is AWS's (below). It is the last field
+  and runs to the end of the line: the
   failure message without its `agentspace: ` prefix, with each control character in it written as
   `?`. It MUST NOT hold the token or any text of the Bot credential ([Secrecy](#secrecy)), which no
   failure message holds.
@@ -4410,12 +4414,14 @@ never rotated. **A line is** (architect, 2026-11-20, for v0.07-T01):
     or `resync` line. **A `success failed` line comes after step 9's lines**, as in a full
     run.
   - **`quick skipped reason=<reason>`**, when the run makes a full run and the choice has a
-    reason to give. It comes after `run begun` and before the full run's first line, `deploy done`
-    or `deploy failed`. `<reason>` is one of the nine below, each written exactly.
+    reason to give. It comes after `run begun` and before the full run's first line, `deploy done`,
+    `deploy failed` or, from v1.13, the `deploy aws` before it. `<reason>` is one of the nine below,
+    each written exactly.
   - **`quick failed reason=<message>`**, when a quick start's start and wait failed, the message
     being the failure's, without its `agentspace: ` prefix. It comes after `quick begun` and
-    before the full run's first line, which follows from step 4: `deploy done` or `deploy failed`.
-    The start's own `start done` is not written for a quick start that failed.
+    before the full run's first line, which follows from step 4: `deploy done`, `deploy failed`
+    or, from v1.13, the `deploy aws` before it. The start's own `start done` is not written for a
+    quick start that failed.
   - **The nine `skipped` reasons**, in the order the choice tries them, the first that holds being
     the one logged:
 

@@ -378,8 +378,8 @@ record, and v2's changes to the same places are in [Changes from v1](#changes-fr
 | Every schema's `$id` carries `v1`, and every schema's title says contract v1 (D76; architect, 2026-11-24, for v0.10-T01, pin P9) | [Schemas](#schemas) | No: no document carries an `$id` |
 | v0's schemas and samples are kept unchanged, under `schemas/v0/` and `schemas/v0/samples/` (D76; architect, 2026-11-24, for v0.10-T01, pin P9) | [Schemas](#schemas) | No |
 
-- **No lease lacks `size`.** A `plan_too_large` lease's is `xl`, the largest size (D81), so `size`
-  is in every lease, as in v0.
+- **No lease lacks `size`.** A `plan_too_large` lease's is `xl`, the largest size a plan takes
+  (D81), so `size` is in every lease, as in v0.
 - **Nothing else changed in v1.** No command, state, exit code or error code was added or removed,
   and no member of v0's documents changed its meaning for a lease made without `--plan`.
 - **agentspace's per-agent footprint is not part of the contract** (D76). Its figure is given in

@@ -3176,8 +3176,8 @@ mod host_deploy_and_provision {
             let mut want = vec!["run begun".to_string()];
             want.extend(reason);
             want.push(failed.to_string());
-            // The quick start's skip line, for a record with no fingerprint to compare, is not this
-            // test's.
+            // The quick start's skip line, for a run whose own fingerprint could not be made, is not
+            // this test's.
             let mut got = log_lines(&w);
             got.retain(|l| !l.starts_with("quick skipped "));
             assert_eq!(got, want, "{what}");
