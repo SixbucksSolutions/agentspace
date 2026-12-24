@@ -115,8 +115,11 @@ pub fn show(
     sub: Sub,
 ) -> Result<Value, LeaseError> {
     let mut checked = wait.map_or(now, |w| w.checked);
+    // A wait's first poll alone asks about a refusal after its check ([`read_once`]).
+    let mut check_first = wait.is_some();
     loop {
-        let (doc, stands) = read_once(world, paths, dir, id, now, wait.is_some(), sub)?;
+        let (doc, stands) = read_once(world, paths, dir, id, now, check_first, sub)?;
+        check_first = false;
         if stands == Stands::Refused {
             crate::run::warn(refused_line(sub));
             return Ok(doc);
@@ -163,17 +166,22 @@ fn refused_line(sub: Sub) -> String {
 
 /// One read of lease `id`, as `get` makes it: its document as of `now`, and how it stands. A lease
 /// stored `pending` has its driver asked to check it once the document is made, which MAY start a
-/// new try at its host's setup, and asked whether the last try was refused. **A read with no wait
-/// asks that before the check, and one of a `waiting` command after it** (D195 R4): an agent that asks
-/// with `get` now and then would otherwise start a try each time and never be told, and a wait would
-/// otherwise end on the try before the one it has just started.
+/// new try at its host's setup, and asked whether the last try was refused. **With `check_first`,
+/// which a wait's first poll alone gives, that is asked after the check, and otherwise before it**
+/// (D195 R4; driver.md, check_setup):
+/// - The first poll of a wait would otherwise end it on the try before the one it has just started.
+/// - A later poll would otherwise miss a try that was refused 5 minutes or more after it began: the
+///   check then starts a new one, and the refusal no longer counts. One that counts before a later
+///   poll's check came after the first poll, so it is never the one from before the wait.
+/// - An agent that asks with `get` now and then would otherwise start a try each time and never be
+///   told.
 fn read_once(
     world: &World<'_>,
     paths: &Paths,
     dir: &Path,
     id: &str,
     now: i64,
-    waiting: bool,
+    check_first: bool,
     sub: Sub,
 ) -> Result<(Value, Stands), LeaseError> {
     let file = read(dir).map_err(store_error)?;
@@ -187,7 +195,7 @@ fn read_once(
     if record.state != "pending" {
         return Ok((doc, Stands::Settled));
     }
-    let refused = if waiting {
+    let refused = if check_first {
         check_pending(world, paths, record);
         setup_refused(world, paths, record)
     } else {

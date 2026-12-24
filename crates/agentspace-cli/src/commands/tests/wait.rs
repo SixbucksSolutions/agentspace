@@ -7,7 +7,14 @@
 //! though a plant aimed at another rule MAY break it too.
 
 use std::fs::OpenOptions;
-use std::time::Duration;
+use std::sync::Arc;
+use std::sync::atomic::{AtomicU32, Ordering};
+use std::time::{Duration, SystemTime, UNIX_EPOCH};
+
+use agentspace_driver_ec2::Ec2Driver;
+use agentspace_hosts::{
+    HostKey, RunLock, host_dir_keyed, remove_run_refused, try_run_lock_keyed, write_run_refused,
+};
 
 use super::*;
 
@@ -580,11 +587,13 @@ fn refusing(
 
 /// A refusal seen at the first read, or appearing while the command waits, ends `get --wait` and
 /// `create --wait` at that read: the lease as it stands, `pending`, exit 0, one line on stderr, the
-/// check still made at every read, and the lease not released.
+/// check still made at every read, and the lease not released. The first read asks after its check,
+/// so a refusal there after 1 check is seen at once; one there after 3 is seen by the fourth read,
+/// which asks before its own.
 #[test]
 fn a_refused_setup_ends_a_wait_with_the_lease_pending_and_one_line() {
     for create in [false, true] {
-        for after in [1, 3] {
+        for (after, reads) in [(1, 1), (3, 4)] {
             let env = Env::new();
             let log = Log::default();
             let (args, sub): (&[&str], _) = if create {
@@ -605,18 +614,18 @@ fn a_refused_setup_ends_a_wait_with_the_lease_pending_and_one_line() {
                 refused_text(sub),
                 "{sub} {after}"
             );
-            assert_eq!((w.sleeps, checks.checks.get()), (after - 1, after), "{sub}");
+            assert_eq!((w.sleeps, checks.checks.get()), (reads - 1, reads), "{sub}");
             assert!(!log_of(&log).iter().any(|l| l.contains("release")));
             assert_eq!(env.records()[0].state, "pending");
         }
     }
 }
 
-/// A plain `get` asks about the refusal before its check, which MAY start a new try, and a wait
-/// asks after it: with a driver whose refusal ends with the check, `get` warns and `get --wait`
-/// does not.
+/// A plain `get` asks about the refusal before its check, which MAY start a new try, and a wait's
+/// first read asks after it: with a driver whose refusal ends with the check, `get` warns and
+/// `get --wait` does not.
 #[test]
-fn a_get_asks_about_the_refusal_before_its_check_and_a_wait_after_it() {
+fn a_get_asks_about_the_refusal_before_its_check_and_a_waits_first_read_after_it() {
     for wait in [false, true] {
         let env = Env::new();
         pending_a(&env);
@@ -646,6 +655,223 @@ fn a_get_asks_about_the_refusal_before_its_check_and_a_wait_after_it() {
             assert_eq!((w.sleeps, checks.checks.get()), (0, 1));
         }
     }
+}
+
+/// A wait's later reads ask before their check: a refusal that appears while the command sleeps, and
+/// that the next check would end by starting a new try, ends `get --wait` and `create --wait` at the
+/// read after that sleep.
+#[test]
+fn a_refusal_that_the_next_check_would_end_still_ends_a_wait() {
+    for create in [false, true] {
+        let env = Env::new();
+        let log = Log::default();
+        let (args, sub): (&[&str], _) = if create {
+            (
+                &["lease", "create", "--project", "demo", "--wait"],
+                "create",
+            )
+        } else {
+            pending_a(&env);
+            (&["lease", "get", ID_A, "--wait"], "get")
+        };
+        let placed = create.then_some(Placed::Pending);
+        let (mut fake, checks) = checking_fake(&env, &log, placed, None, None, Box::new(|| {}));
+        let refused = Rc::new(Cell::new(false));
+        let check = std::mem::replace(&mut fake.on_check, Box::new(|| {}));
+        let ended = refused.clone();
+        fake.on_check = Box::new(move || {
+            check();
+            ended.set(false);
+        });
+        let asked = refused.clone();
+        fake.on_setup = Box::new(move || {
+            if asked.get() {
+                SetupCheck::Refused
+            } else {
+                SetupCheck::NotRefused
+            }
+        });
+        let slept = Cell::new(0u32);
+        let step = |now: i64, d: Duration| {
+            slept.set(slept.get() + 1);
+            if slept.get() == 2 {
+                refused.set(true);
+            }
+            now + i64::try_from(d.as_secs()).unwrap()
+        };
+        let clock = Rc::new(Cell::new(NOW));
+        let w = run_waiting_stepped(&clock, &env, args, &[Box::new(fake)], &[ID_A], &[], &step);
+        assert_eq!(doc(&w.out)["state"], "pending");
+        assert_eq!(String::from_utf8_lossy(&w.out.stderr), refused_text(sub));
+        assert_eq!((w.sleeps, checks.checks.get()), (2, 3), "{sub}");
+    }
+}
+
+/// A start of a provisioning run that is only counted.
+#[derive(Default)]
+struct Starts(AtomicU32);
+
+impl agentspace_detach::Detach for Starts {
+    fn start(
+        &self,
+        _program: &Path,
+        _args: &[&str],
+        _cwd: &Path,
+        _env: &[(&str, &std::ffi::OsStr)],
+    ) -> Result<(), String> {
+        self.0.fetch_add(1, Ordering::SeqCst);
+        Ok(())
+    }
+}
+
+/// The EC2 driver for what a `get --wait` asks of a pending lease, its sign-in aside, which it would
+/// ask of the AWS CLI. Any other operation is not this test's.
+struct Ec2Pending(Ec2Driver);
+
+impl Driver for Ec2Pending {
+    fn name(&self) -> &'static str {
+        self.0.name()
+    }
+    fn place(&self, _: &Context, _: &PlaceRequest) -> Result<Placed, Failure> {
+        unreachable!("A get places nothing")
+    }
+    fn renew(&self, _: &Context, _: &LeaseRef, _: u32) -> Result<Box<dyn Renewal>, Failure> {
+        unreachable!("A get renews nothing")
+    }
+    fn check_release(&self, _: &Context, _: &LeaseRef) -> Result<(), Failure> {
+        unreachable!("A get releases nothing")
+    }
+    fn release(&self, _: &Context, _: &LeaseRef) -> Result<(), Failure> {
+        unreachable!("A get releases nothing")
+    }
+    fn check_pending(&self, ctx: &Context, lease: &LeaseRef) -> Result<(), Failure> {
+        self.0.check_pending(ctx, lease)
+    }
+    fn check_sign_in(&self, _: Option<&Path>, _: &dyn Fn(&str) -> Option<OsString>) -> SignIn {
+        SignIn::Works
+    }
+    fn check_setup(&self, home: Option<&Path>, project: &str, platform: &str) -> SetupCheck {
+        self.0.check_setup(home, project, platform)
+    }
+}
+
+/// `get --wait` through the EC2 driver, for a lease of a host whose last run began 6 minutes ago, so
+/// that the driver's own rule makes a new run due as soon as that one has ended.
+struct Ec2Wait {
+    env: Env,
+    starts: Arc<Starts>,
+    key: HostKey,
+    /// The driver's clock, which is the machine's.
+    real: i64,
+}
+
+impl Ec2Wait {
+    fn new() -> Ec2Wait {
+        let mut env = Env::new();
+        env.put(vec![record(ID_A, "pending", Some("ec2"))]);
+        let operator = env.dir.path().join("operator.exe");
+        std::fs::write(&operator, b"").unwrap();
+        env.vars.insert(
+            "AGENTSPACE_PROVISION_CMD".to_owned(),
+            operator.into_os_string(),
+        );
+        let since = SystemTime::now().duration_since(UNIX_EPOCH).unwrap();
+        let real = i64::try_from(since.as_secs()).unwrap();
+        let registry = format!(
+            r#"{{"version":0,"hosts":[{{"project":"demo","stack":"agentspace-host-demo","state":"creating","last_attempt_at":"{}"}}]}}"#,
+            format_time(real - 360)
+        );
+        std::fs::write(env.state_dir().join("hosts.json"), registry).unwrap();
+        let key = HostKey::linux_arm64("demo");
+        std::fs::create_dir_all(host_dir_keyed(env.dir.path(), &key)).unwrap();
+        Ec2Wait {
+            env,
+            starts: Arc::new(Starts::default()),
+            key,
+            real,
+        }
+    }
+
+    fn home(&self) -> &Path {
+        self.env.dir.path()
+    }
+
+    fn driver(&self) -> Ec2Driver {
+        Ec2Driver::with_detach(self.starts.clone())
+    }
+
+    /// The driver's own answer now.
+    fn setup(&self) -> SetupCheck {
+        self.driver()
+            .check_setup(Some(self.home()), "demo", "linux/arm64")
+    }
+
+    /// Runs the wait for a minute at most, with `on_sleep` run in each sleep, by its number.
+    fn run(&self, on_sleep: &dyn Fn(u32)) -> Waited {
+        let slept = Cell::new(0u32);
+        let step = |now: i64, d: Duration| {
+            slept.set(slept.get() + 1);
+            on_sleep(slept.get());
+            now + i64::try_from(d.as_secs()).unwrap()
+        };
+        run_waiting_stepped(
+            &Rc::new(Cell::new(NOW)),
+            &self.env,
+            &["lease", "get", ID_A, "--wait"],
+            &[Box::new(Ec2Pending(self.driver()))],
+            &[],
+            &[("AGENTSPACE_WAIT_SECONDS", "60")],
+            &step,
+        )
+    }
+}
+
+/// D195 R4, with the EC2 driver's own 5-minute rule: a run that took more than 5 minutes and was
+/// then refused, while the command waited, ends the wait, though the next check starts a new run,
+/// which makes the note old.
+#[test]
+fn a_run_refused_after_more_than_five_minutes_ends_the_wait() {
+    let w = Ec2Wait::new();
+    // The run is still going when the wait begins, so its first check starts none.
+    let run: RefCell<Option<RunLock>> = RefCell::new(try_run_lock_keyed(w.home(), &w.key).unwrap());
+    assert!(run.borrow().is_some());
+    let waited = w.run(&|sleep| {
+        if sleep == 2 {
+            assert_eq!(w.starts.0.load(Ordering::SeqCst), 0);
+            write_run_refused(w.home(), &w.key, w.real - 2).unwrap();
+            run.borrow_mut().take();
+        }
+    });
+    assert_eq!(doc(&waited.out)["state"], "pending");
+    assert_eq!(
+        String::from_utf8_lossy(&waited.out.stderr),
+        refused_text("get")
+    );
+    assert_eq!(waited.sleeps, 2);
+    // The check of that same read started a new run, and the note no longer counts.
+    assert_eq!(w.starts.0.load(Ordering::SeqCst), 1);
+    assert_eq!(w.setup(), SetupCheck::NotRefused);
+}
+
+/// D195 R4, with the same rule: a wait asked once the cause was put right, with the refused run's
+/// note still there, starts a new run at its first check and does not end on the old note, then or
+/// at a later read, before the new run has removed it or after.
+#[test]
+fn a_wait_whose_first_check_starts_a_new_run_does_not_end_on_the_old_note() {
+    let w = Ec2Wait::new();
+    write_run_refused(w.home(), &w.key, w.real - 30).unwrap();
+    assert_eq!(w.setup(), SetupCheck::Refused);
+    let waited = w.run(&|sleep| {
+        assert_eq!(w.starts.0.load(Ordering::SeqCst), 1);
+        match sleep {
+            3 => remove_run_refused(w.home(), &w.key).unwrap(),
+            5 => w.env.put(vec![record(ID_A, "ready", Some("ec2"))]),
+            _ => {}
+        }
+    });
+    assert_eq!(doc(&waited.out)["state"], "ready");
+    assert!(waited.out.stderr.is_empty());
+    assert_eq!(waited.sleeps, 5);
 }
 
 /// A plain `create` never says it, a lease that is not `pending` is never asked about, and a
