@@ -86,6 +86,13 @@
 #                                 operands), `ssh "agentspace'` and `ssh 'agentspace"` (a quote of the other
 #                                 kind does not close it), `ssh agentspace-host-x` and `ssh - agentspace` (a
 #                                 dash alone is no option).
+#   not a hit (the new name)      Each exits 0 with 0 hits (D194; a project's stable alias also answers to
+#                                 `host-<nnn>.<project>.project.agentspace`): `ssh
+#                                 host-001.x.project.agentspace`, in double quotes, in single quotes and with a
+#                                 command after it, `scp x host-001.y.project.agentspace:/tmp`, `sftp
+#                                 host-001.x.project.agentspace`, a `Host host-001.x.project.agentspace
+#                                 agentspace-project.x` line in a .md code block, and the same `ssh` and `Host`
+#                                 forms for a project named agentspace.
 #   not caught                    Nine cases of lines the check does not catch, each named `not caught` so that its
 #                                 name says it is a limit and not a wanted answer, and each in the check's
 #                                 header: Rust's `Command::new("ssh").arg("agentspace")` (.rs); `Host
@@ -547,6 +554,26 @@ $cases = @(
       '# A plant', '', '    ssh ''agentspace"') }
   @{ Name = 'not a hit: ssh agentspace-host-x'; File = 'plant.md'; Hit = 0; Lines = @(
       '# A plant', '', '    ssh agentspace-host-x') }
+
+  # The new name of a project's stable alias, which ends in `.agentspace` (D194), is not the bare alias.
+  @{ Name = 'not a hit: ssh host-001.x.project.agentspace'; File = 'plant.md'; Hit = 0; Lines = @(
+      '# A plant', '', '    ssh host-001.x.project.agentspace') }
+  @{ Name = 'not a hit: ssh "host-001.x.project.agentspace"'; File = 'plant.md'; Hit = 0; Lines = @(
+      '# A plant', '', '    ssh "host-001.x.project.agentspace"') }
+  @{ Name = 'not a hit: ssh ''host-001.x.project.agentspace'''; File = 'plant.md'; Hit = 0; Lines = @(
+      '# A plant', '', '    ssh ''host-001.x.project.agentspace''') }
+  @{ Name = 'not a hit: ssh host-001.x.project.agentspace with a command after it'; File = 'plant.md'; Hit = 0; Lines = @(
+      '# A plant', '', '    ssh host-001.x.project.agentspace true') }
+  @{ Name = 'not a hit: scp x host-001.y.project.agentspace:/tmp'; File = 'plant.md'; Hit = 0; Lines = @(
+      '# A plant', '', '    scp x host-001.y.project.agentspace:/tmp') }
+  @{ Name = 'not a hit: sftp host-001.x.project.agentspace'; File = 'plant.md'; Hit = 0; Lines = @(
+      '# A plant', '', '    sftp host-001.x.project.agentspace') }
+  @{ Name = 'not a hit: Host host-001.x.project.agentspace agentspace-project.x in a .md code block'; File = 'plant.md'; Hit = 0; Lines = @(
+      '# A plant', '', '```', 'Host host-001.x.project.agentspace agentspace-project.x', '  HostName 10.0.0.1', '```') }
+  @{ Name = 'not a hit: ssh host-001.agentspace.project.agentspace, the project named agentspace'; File = 'plant.md'; Hit = 0; Lines = @(
+      '# A plant', '', '    ssh host-001.agentspace.project.agentspace') }
+  @{ Name = 'not a hit: Host host-001.agentspace.project.agentspace agentspace-project.agentspace in a .md code block'; File = 'plant.md'; Hit = 0; Lines = @(
+      '# A plant', '', '```', 'Host host-001.agentspace.project.agentspace agentspace-project.agentspace', '  HostName 10.0.0.1', '```') }
 
   # Known limits, each a line the check does not catch; the header says so (D169 X3).
   @{ Name = 'not caught: Rust Command::new("ssh") with .arg("agentspace") (a limit, not a wanted answer)'; File = 'plant.rs'; Hit = 0; Lines = @(
