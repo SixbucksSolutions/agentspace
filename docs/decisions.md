@@ -10224,12 +10224,17 @@ AWS setting and docs, and no code of this story's. It extends D65 and D131. RFC 
   table's derived 8xlarge rows are replaced by prices the keeper read.
 - **X3, a plan never picks it.** A turn's limit stays 32 agents (D75), which `xl` holds at F1, so the ladder a plan is
   sized on is unchanged and `2xl` is asked with `--size`. A `plan_too_large` lease's size stays `xl`, so no schema
-  changes; its message MUST NOT call `xl` the largest size.
+  changes; its message MUST NOT call `xl` the largest size. **Ruled 2026-12-24:** it says "the largest size a plan takes,
+  xl, holds <m>", and records already stored keep the old words.
 - **X4, a resident lease** still takes only `xs` or `m` (D139 E2).
 - **X5, a new host's zone** MUST offer the 8xlarge type too, since D183 Z2 asks for the whole ladder. A host that exists
   keeps its zone.
 - **X6, the account's vCPU limit:** AWS refuses a start past it. That refusal MUST reach the run's log with AWS's reason,
-  shown with a stand-in. Raising the limit is Terry's.
+  shown with a stand-in. Raising the limit is Terry's. It was 1,920 vCPUs in us-east-2 and in us-east-1 on 2026-12-24,
+  12 in use. **Ruled the same day:** a start already logs AWS's words, but a stack's create or resize logs none. So when a
+  provisioning run's deploy fails, it reads the stack's latest events once, bounded, and logs the current operation's
+  first failure as `deploy aws reason=<AWS's reason>`, before `deploy failed`. A read that fails, or that does not reach
+  the operation's start, logs nothing and changes nothing.
 - **X7, texts:** the help, the `unsupported_size` message, lease-api.md, driver.md, using-agentspace.md, README and the
   conformance cases that pin the list of sizes all name it.
 - **The layout:** one story of T01, E1.13-T01-S08, on agentspace's EC2 host with one dev lead, cap 3 hours, 3 agents at once (`m`),
