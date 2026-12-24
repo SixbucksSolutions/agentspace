@@ -794,6 +794,20 @@ requirement.**
   caller's message in place of the CLI's text**, which only `AGENTSPACE_DIAGNOSTIC` lets through
   ([What a caller sees](#what-a-caller-sees-d1-card-0087)). The rule above, `agentspace: ` and the
   CLI's own text, binds a person's commands alone.
+- **A command AWS refuses to run on a host is not a sign-in failure** (from v1.13; #0509, D195 R4), and
+  MUST NOT print the message above. Every caller MUST test for the sign-in failure first. **Two answers are
+  a refusal:**
+  - **In the result:** an `ssm get-command-invocation` answer whose `Status` is `Failed` and whose
+    `StatusDetails` is exactly `AccessDenied`. That is what AWS answers a sign-in older than 12 hours,
+    whose `ssm send-command` still succeeds. A command that ran and failed has another detail.
+  - **At the send:** an `ssm send-command` that fails with an error text that holds `AccessDenied` or
+    `AssumeRole`, or, when it was sent through [the Run Command profile](#the-run-command-profile), that
+    names that profile or its source profile, each without regard to case. A role that cannot be taken is
+    met here.
+
+  What each command does with one is its own: `sync` and a provisioning run fail ([The patch
+  wait](#the-patch-wait)), `up` and the ProxyCommand go on ([What up waits for](#what-up-waits-for)), and
+  the guard fails that host's part ([guard](#guard), step 7).
 - **It MUST hold for every AWS call whose failure fails the command**, `cloudformation deploy`
   included. The calls whose failure is retried or ignored are listed in
   [Calls by command](#calls-by-command).
@@ -831,10 +845,32 @@ accepted).
 `ec2 describe-availability-zones --region us-east-1 --output json --filters ...` for
 `network -Region us-east-1` ([network](#network)).
 
+#### The Run Command profile
+
+**From v1.13 each `ssm send-command` MUST pass `--profile agentspace-run-command` when the AWS CLI's settings
+file holds a profile of that name, and no other call MUST pass it** (#0509, D195 R3): a command sent through
+that profile's role is not refused at 12 hours ([README, The Run Command
+role](../README.md#the-run-command-role)). It comes right after `--output json`. With no such profile the call
+is exactly the one of v1.12.
+- **The settings file is looked at right before each send**, so a profile made or removed takes effect at
+  once, in a program that is already running too.
+- **It is the file `AWS_CONFIG_FILE` names when that is set, else `.aws\config` in the home folder**,
+  `USERPROFILE` on Windows and `HOME` elsewhere. A file that is missing or cannot be read, and an
+  `AWS_CONFIG_FILE` that is set and empty, hold no profile. **An `AWS_CONFIG_FILE` that begins with `~`, or
+  holds a variable, is no profile for these programs, though the AWS CLI would expand it and read the
+  file**: name the file by its full path.
+- **Only the profile's header line is looked for**, `[profile agentspace-run-command]`, starting in the
+  line's first column, its name in quotes or in none. Nothing else in the file is read into anything, and
+  nothing of it is printed.
+- **A profile whose role cannot be taken fails its send**, and the operator MUST NOT send again without it.
+- **Reading a command's result, `ssm get-command-invocation`, MUST NOT go through the profile**: the role
+  may send and nothing else, and the sign-in reads at any age.
+
 ### Environment variables
 
 | Variable | Read or set | Meaning |
 |---|---|---|
+| `AWS_CONFIG_FILE`, `HOME` | Read before each `ssm send-command`, with `USERPROFILE`, from v1.13 | Where the AWS CLI's settings file is, in which the operator, the ProxyCommand and the guard look for the Run Command profile ([The Run Command profile](#the-run-command-profile)). `HOME` is read off Windows alone. The AWS CLI reads both itself, as it always did. |
 | `AGENTSPACE_NESTED` | Read at start; set to `1` for everything the operator starts | When it is set to a non-empty value as the operator starts, `up` does not push the token. Every ssh the operator starts runs the ProxyCommand and so `up` again ([below](#every-ssh-runs-the-proxycommand)), and this keeps that nested `up` from pushing a second time. **From v1.08 the ProxyCommand's start gate allows a start when it is set and `AGENTSPACE_NO_START` is not, and reads no lease** ([A host starts only for a live lease](#a-host-starts-only-for-a-live-lease)). |
 | `AGENTSPACE_NO_START` | Read by the ProxyCommand; set to `1` for the ssh of its token push | When it is set to a non-empty value as the ProxyCommand starts, nothing that ProxyCommand does starts a stopped host or waits for a `stopping` one, whatever `AGENTSPACE_NESTED` and the leases say, and it prints `agentspace: The host is not running, and this connection may not start it; no connection was opened.` and exits 1 instead ([A host starts only for a live lease](#a-host-starts-only-for-a-live-lease); D171 G2; D172 K3). A host that is `running` is still reached. It is read as `AGENTSPACE_NESTED` is, so unset and empty are the same. The ProxyCommand sets it to `1` for its token push's ssh ([What the laptop sends](#what-the-laptop-sends), step 2), and the keeper for its proof read's ssh (D171 G2; D172 K3); `up`, `sync`, `bootstrap` and `provision` never read it and never set it. |
 | `AGENTSPACE_READY_INSTANCE` | Read by a nested `up`; set for, or removed from, everything the operator and the ProxyCommand start | The ID of the instance that the operator's own start and wait has found ready in this command, so that the nested `up` of each connection it makes does not wait for that instance again ([Starting a host and waiting for it](#starting-a-host-and-waiting-for-it), step 2; D171 G7; D172 K13; E1.08-T02-S02). **A nested `up`, the ProxyCommand's and the operator's, MUST read it only when `AGENTSPACE_NESTED` is set**, and an empty value is an unset one. **The operator MUST set it only for the programs it starts after that wait, and MUST remove it from the environment of every program it starts while it has found no instance ready**, an inherited value included. The ProxyCommand MUST NOT set it: it removes it from everything it starts. **Its value is an instance ID, so it MUST NOT be printed or logged.** |
@@ -2366,7 +2402,8 @@ state folder, with times set relative to the real clock, and never reads Terry's
 | One `ec2 describe-instances` per run, its filter naming every ID in the registry's order; none when no host has an ID; its failure, and an answer that is not JSON, giving `failed step=describe`, no stop, no send, exit 1; a host missing from the answer giving its `failed step=instance` line while the others are guarded; a running host with no `LaunchTime`, explained by a live lease or not, giving its `failed step=instance` line at its place in the registry's order, no stop and no send | Conformance case, E0.08-T04-S01 |
 | The decision, against seeded leases and launch times: a `ready` lease explains its host (no line, no stop); so does a `pending` one; a released lease's end, an expired lease's `expires_at` and a lease released after it expired (its `expires_at`) as the last lease end (P11); an `unsatisfiable` lease ignored; a project with no lease counted from `LaunchTime`; the later of `LaunchTime` and the last lease end as `since=`; before the stop time an `unexplained ... stops=` line and no stop; at or after it one `ec2 stop-instances` and a `stopped since=` line; a host not `running` getting no line, no stop and no send; the original host decided like any host | Conformance case, E0.08-T04-S01 |
 | A due host whose `provision.lock` the case holds: not stopped, its `unexplained ... provisioning=running` line, its horizon still sent; a missing `hosts\<project>\` folder or lock file read as free, and not created; a folder at the lock's path giving `failed step=lock` and no stop | Conformance case, E0.08-T04-S01 |
-| The horizon: one `ssm send-command` per running host the run did not stop, every run, with the comment `agentspace guard: lease horizon`, the document `AWS-RunShellScript`, and the expected Unix seconds as one word of the command: the latest live `expires_at`; the run's time for a project whose only live leases are `pending` (P10); else the last lease end; else `LaunchTime`; never earlier than `LaunchTime` (P12); no comma, bracket or equals sign in the command; no `ssm get-command-invocation`; a send that fails giving `failed step=horizon` and exit 1, and the next run sending again; a sent horizon logging nothing | Conformance case, E0.08-T04-S01 |
+| The horizon: one `ssm send-command` per running host the run did not stop, every run, with the comment `agentspace guard: lease horizon`, the document `AWS-RunShellScript`, and the expected Unix seconds as one word of the command: the latest live `expires_at`; the run's time for a project whose only live leases are `pending` (P10); else the last lease end; else `LaunchTime`; never earlier than `LaunchTime` (P12); no comma, bracket or equals sign in the command; from v1.13, after the last send, `ssm get-command-invocation` for each command sent, once a second until it ends and for at most 20 seconds in all; a send that fails giving `failed step=horizon` and exit 1, and the next run sending again; a sent horizon logging nothing | Conformance case, E0.08-T04-S01 |
+| Run Command through the small role, and what a refusal does (from v1.13; #0509, D195): `--profile agentspace-run-command` on each `ssm send-command` alone, when the settings file holds the profile, looked for right before each; a patch check refused at its send or in its result failing `sync` and a provisioning run at once with its message, and going on in `up` and the ProxyCommand with one warning; a refused horizon failing its host's part, any other result failing nothing, every send made before the first reading, and 20 seconds bounding them all; the `run-refused` note written, removed and taken away by `retire`; and the role's policy against every platform's stack names | Unit tests of `agentspace-run`, `agentspace-box`, `agentspace-sync`, `agentspace-guard`, `agentspace-ssh-proxy` and `agentspace-hosts`, `crates/agentspace-hosts/tests/run_command_role.rs`, and the conformance cases `conformance/operator/test-run-command-role.ps1` and `test-run-command-guard.ps1`, E1.13-T01-S05 |
 | A stop that fails: `failed step=stop`, the run going on, the host sent its horizon, exit 1, and `agentspace: <n> of <m> hosts failed.` last; #0034's sign-in text from the stand-in at each call in turn (stack read, `describe-instances`, a stop, a send): its message, one `failed step=<step>` line with no `host=`, no later call, exit 1, a stop already requested left standing | Conformance case, E0.08-T04-S01 |
 | `guard.log`'s bytes: UTF-8 without a byte order mark, LF endings, each line's exact form and field order, `host=` on host lines alone, `<time>`, `since=` and `stops=` in UTC whole seconds, `reason=` last with control characters as `?`; nothing for an explained host or a sent horizon; `guard.log` that cannot be written (a folder at its path): the run's stops and sends made as without it, the "Cannot write the guard's log" message once, exit 1 | Conformance case, E0.08-T04-S01 |
 | `guard`'s stdout always empty; its progress lines and closing line on stderr without `-Quiet`, `<h:mm><am\|pm>` in the laptop's zone; none of them with `-Quiet`, the failures and the count line still printed, the log the same either way | Conformance case, E0.08-T04-S01 |
@@ -3682,7 +3719,7 @@ below).
      on to step 4, at its first answer, without another check. Every other outcome is a check that
      was not ready and gives the message `Patching Ubuntu (dist-upgrade, reboot if the kernel
      changed)...`: `pending`, `unknown`, an empty or unexpected answer, an invocation that ended in
-     a status other than `Success`, and 20 polls without an end. **So the wait has none of the four
+     a status other than `Success`, and 20 polls without an end. **So the wait has none of the
      exceptions of [Starting a host](#starting-a-host-and-waiting-for-it)'s rule**: it asks a
      host whatever its launch time, and counts neither `unknown`, nor a failed check, nor `failed`
      as finished. A `failed` answer ends it, and is never read as `patched`. So a host that
@@ -3691,7 +3728,20 @@ below).
      for Session Manager...`, since a host rebooting for its patch run refuses commands while
      Session Manager can still read it `Online`. **The one exception is #0034's sign-in failure**,
      which fails `sync` at once with #0034's message ([AWS failures](#aws-failures)), and ends
-     `-All` too ([Exit codes](#exit-codes)).
+     `-All` too ([Exit codes](#exit-codes)). **From v1.13 a check AWS refused is another** (below).
+   - **From v1.13 a check that AWS refused fails `sync` at once** (#0509, D195 R4; [AWS
+     failures](#aws-failures)), where until then the wait asked again for its 30 minutes and then named the
+     patch run, which was never the cause. With `-All` it fails that host's part, and the next host is
+     tried. The message is one of these, `<cause>` the last sentences, and ` through the
+     agentspace-run-command profile` there only when the check was sent through it:
+
+     ```
+     agentspace: AWS refused the patch check sent to <id>[ through the agentspace-run-command profile] (AccessDenied). <cause>
+     agentspace: The patch check could not be sent to <id>[ through the agentspace-run-command profile]: <the AWS CLI's error text>
+     ```
+
+     The first is a refusal in the result. Its `<cause>` with the profile is `Check that its role covers this host (README, Rules), then retry.`, and without it
+     `` This machine's AWS settings hold no agentspace-run-command profile, and making it is the lasting fix (README, Rules). Without it, AWS refuses commands from 12 hours after a sign-in, and `aws login --remote` ends that for now. `` The second is a refusal at the send.
    - **A failed `ssm describe-instance-information` fails `sync`**, under
      [AWS failures](#aws-failures), as it fails `up`.
    - **A message is printed only when it differs from the last one this wait printed**, so a wait
@@ -3998,6 +4048,9 @@ failure logged in `provision.log` and the leases `pending` for the next run. The
      (P3, architect, 2026-11-20, for v0.07-T01).
 
    Then it logs `run begun` and prints `Provisioning the host of '<project>'...`.
+   **From v1.13 the run then removes the host's [`run-refused`
+   note](state.md#the-provisioning-runs-refused-note)**, which the run before may have left (#0509, D195 R4),
+   right after its `run begun` line; one that is not there is no failure.
 4. **Finds its instance type, then deploys the host's stack, in five steps** (D68, as D71 and its
    change notes changed it; architect, 2026-11-23, for v0.09-T01, pin P26, which replaces pin
    P13's read of the lease state file without a lock). **The run holds `provision.lock`
@@ -4342,7 +4395,8 @@ never rotated. **A line is** (architect, 2026-11-20, for v0.07-T01):
 
 - **`<time>`** is the time the line is written, in UTC, as `YYYY-MM-DDTHH:MM:SSZ`, the form of the
   keeper's lines.
-- **`<step>`** is one of `run`, `deploy`, `start`, `sync`, `bootstrap`, `record` and `place`, and,
+- **`<step>`** is one of `run`, `deploy`, `start`, `sync`, `bootstrap`, `record` and `place`, from
+  v1.13 `note` (D195 R4; below), and,
   from v0.10, `success` (architect, 2026-11-24, for v0.10-T01, pin P23), and, from v1.06, `quick`
   (D162 Q5; below), and, from v1.0-T05,
   `resync`, whose line comes after `bootstrap done` and before step 8's: `resync done`, or
@@ -4406,6 +4460,13 @@ never rotated. **A line is** (architect, 2026-11-20, for v0.07-T01):
   neither places nor answers (pin P20), has no line. When the call fails as a whole, one
   `place failed reason=<message>`, with the warning above. `placed` and `lease` appear on `place`
   lines alone, `lease` on every `failed` line for a lease and on every `refused` and `left` line.
+- **The `note` step, from v1.13, has one line, `note failed reason=<why>`** (#0509, D195 R4), written when
+  the run could not remove the host's [`run-refused`
+  note](state.md#the-provisioning-runs-refused-note) right after `run begun`, or could not write it after
+  the `failed` line of the step that ended the run. It is no step's closing line and changes nothing of the
+  run. **A run that ends because AWS refused the patch check of its `sync` leaves that note**, so that a
+  lease command can say why its lease stays `pending`; its `sync failed` line holds [the patch
+  wait](#the-patch-wait)'s message.
 - **The `quick` step, from v1.06, logs the quick start's choice and its end** (D162 Q5, R3; [The
   quick start](#the-quick-start)), its lines coming after `run begun` and before the run's first
   `deploy` line:
@@ -5476,10 +5537,25 @@ checks ([Command line](#command-line)):
      (D34). On a Linux host `/run` is cleared at every boot, so a host that has just started holds
      no horizon until the next run (D57), and its idle check keeps the proof stop alone until then
      ([The idle check and the lease horizon](#the-idle-check-and-the-lease-horizon)).
-   - **The send is the call alone:** it succeeds when `ssm send-command` exits 0, and the guard
-     never polls the command's invocation (architect, 2026-11-21, for v0.08-T01, S01 batch). Whether the host ran it is
-     shown by the next run's send, 5 minutes later, and by the host's own file. **A send that fails
-     fails the host's part** with `Could not send the lease horizon to <id>: <error>`, `<error>`
+   - **From v1.13 the guard reads what became of each send** (#0509, D195 R4), since AWS can answer a send
+     and then refuse the command. Until then the send was the call alone, and the guard never polled the
+     command's invocation (architect, 2026-11-21, for v0.08-T01, S01 batch), so a refused horizon was never
+     seen. **After the last send, and never between two**, it reads each command's `ssm
+     get-command-invocation` at once and then each second, until each has ended, for at most 20 seconds in
+     all, however many hosts there are. **Only a refusal fails the host's part**, at the send or in the
+     result ([AWS failures](#aws-failures)), with this message, which holds none of the AWS CLI's words:
+
+     ```
+     Could not send the lease horizon to <id>: AWS refused it (AccessDenied). <cause>
+     ```
+
+     `<cause>` without [the Run Command profile](#the-run-command-profile) is [the patch
+     wait](#the-patch-wait)'s, and with it `It was sent through the agentspace-run-command profile. Check
+     that its role can be taken and covers this host (README, Rules).` **Every other result fails nothing**:
+     a command that ended in any other way, one that has not ended in the 20 seconds, an answer to the send
+     with no command ID, and a reading that fails for any reason, the lost sign-in among them. Whether the
+     host's script worked is shown by the host's own file.
+   - **A send that fails in any other way fails the host's part** with `Could not send the lease horizon to <id>: <error>`, `<error>`
      as for a stop, and is tried again at the next run (D57's change). A host whose Session Manager
      agent is not online yet, such as one started within the last minute, fails this way, and the
      next run sends it.
@@ -5506,7 +5582,9 @@ but in step 6's two cases that say otherwise: a provisioning lock not tried, and
 failed, after which the host is still running and is sent its horizon. **#0034's sign-in message
 is the exception, as for `-All`**: whichever call meets it, the run prints it, logs it, makes no
 further call, and exits 1. A stop already requested stands, and a horizon already sent stays on its
-host.
+host. **From v1.13 a horizon AWS refused is such a part, never the sign-in message** (D195 R4), so the run
+goes on to the other hosts; and the sign-in message met while a result is read ends nothing, since every
+send is made by then ([guard](#guard), step 7).
 
 #### What the guard can race
 
@@ -5603,7 +5681,9 @@ created at its first line, and never rotated or removed by agentspace (P2).
     ([provision](#provision), its log). It MUST NOT hold the token or any text of the Bot
     credential, which no failure message holds ([Secrecy](#secrecy)).
   - **A run's lines come in the order of its steps**: a host's `instance` failure in step 4, then
-    each host's step 6 line in the registry's order, then each `horizon` failure in step 7's.
+    each host's step 6 line in the registry's order, then each `horizon` failure in step 7's, a failed
+    send's first, and then, from v1.13, one for each refusal found in a result, as it is read. A host has
+    one `horizon` line a run at most.
     **Step 5's failures for one host**, an instance not in the answer, are written at that host's
     place in step 6's order, as is a member missing from its instance.
 - **What a line says about a host is the same decision `status -All` reports** (D60): a host
@@ -5638,7 +5718,7 @@ v0.08-T01, for the lease state file; the rest architect, 2026-11-21, for v0.08-T
 | Exit | When |
 |---|---|
 | 0 | **The run did all it decided to do:** every due host whose lock was free was asked to stop, every running host was sent its horizon, every line was logged, and nothing failed. A run that finds every host explained, or no host running, exits 0. **So does a run that finds `guard.lock` held** (D63, P3), which reads, decides and logs nothing because the guard holding the lock does this run's work. A run that finds no lease state file never exits 0 (P18). |
-| 1 | **Anything failed:** a usage error; `guard.lock` not taken for a reason other than its being held; the host registry not read; the lease state file missing, not read or not valid, a duplicate `id` included (P18), with nothing stopped and no horizon sent; the `describe-instances` call; any host's part (its instance ID, its instance, its provisioning lock, its stop or its horizon's send); a log line dropped; #0034's sign-in message. A host's part that failed never turns another host's stop back, and a run that exits 1 has still done every stop and every send it could. |
+| 1 | **Anything failed:** a usage error; `guard.lock` not taken for a reason other than its being held; the host registry not read; the lease state file missing, not read or not valid, a duplicate `id` included (P18), with nothing stopped and no horizon sent; the `describe-instances` call; any host's part (its instance ID, its instance, its provisioning lock, its stop or its horizon, not sent or refused by AWS); a log line dropped; #0034's sign-in message. A host's part that failed never turns another host's stop back, and a run that exits 1 has still done every stop and every send it could. |
 
 **Its environment** (P4, architect, 2026-11-21, for v0.08-T01). The guard reads, of the variables
 [Environment variables](#environment-variables) lists:
@@ -5916,7 +5996,7 @@ is the host's record's `stack`, and `<host alias>` its operator alias and host-k
       `provision.lock`**: exactly the files [state.md, A host's folder](state.md#a-hosts-folder)
       names, `id_ed25519`, `id_ed25519.pub`, `id_ed25519-cert.pub`, `provision.log`,
       `localswim-pushed.json`, `install-warnings` (a copy a provisioning run's resync left, D138
-      S1, ruled a third time for #0350), and the temporary files state.md names beside them
+      S1, ruled a third time for #0350), `run-refused` (the note a run AWS refused left, D195 R4), and the temporary files state.md names beside them
       (`sign-<hex>.pub`, `sign-<hex>-cert.pub`, `localswim-pushed.json.<hex>.tmp`). **Any other
       file there is a person's, and is left** (pin P20).
 
@@ -6500,6 +6580,8 @@ that failure: nothing is started, and the step prints no line for the start it w
      `failed` included, with no message of its own ([What up waits for](#what-up-waits-for) says
      why). A `pending` answer gives the message `Patching Ubuntu (dist-upgrade, reboot if the
      kernel changed)...`, which is a Linux host's wording.
+   - **From v1.13 a check that AWS refused ends the wait too, with one warning** (#0509, D195 R4, R5;
+     [What up waits for](#what-up-waits-for)), and the step goes on to step 4.
    - **A message is printed only when it differs from the last one printed**, so a long wait shows
      each phase once.
    - **At the deadline** it fails with `agentspace: <id> was not ready within 15 minutes; check:
@@ -6515,12 +6597,12 @@ step 1's start, with the refusal's own line.
 
 **`up` MUST NOT print `Ready` before the host's patch run has finished**, because the host MUST be
 fully patched at every start before it is used ([What up waits for](#what-up-waits-for)), within
-five exceptions: a host running for 20 minutes is not asked, a nested `up` does not ask the instance
+six exceptions: a host running for 20 minutes is not asked, a nested `up` does not ask the instance
 that the command it belongs to has already waited for (step 2), an answer of `unknown` counts as
 finished, so does an empty or unexpected answer from a failed check
-([What up waits for](#what-up-waits-for); [Q6](#open-questions)), and so does `failed`, a patch
+([What up waits for](#what-up-waits-for); [Q6](#open-questions)), so does `failed`, a patch
 run that ended this boot without the marker (P21; architect, 2026-11-21, for v0.08-T01, pin
-P24). This is the one
+P24), and so, from v1.13, does a check that AWS refused, which is said in one warning (D195 R5). This is the one
 statement of them. **`sync`'s patch wait has none of them** ([The patch wait](#the-patch-wait)), so a host that
 `sync` has finished with has had this boot's patch run, finished or failed and reported, whatever
 its launch time (D61's change, #0163).
@@ -6888,6 +6970,7 @@ stderr, the row after the push's `Sending` line, is passed on line by line as it
 | `Ready: <id>` | `The host is ready.` |
 | The push's `Sending the localswim Bot token to the instance...` | Nothing |
 | The push's ssh's stderr: its nested ProxyCommand's lines, `The host is ready.` among them, and ssh's own messages | Every line as it arrives, but a line that is exactly `The host is ready.`, which is dropped; with `AGENTSPACE_DIAGNOSTIC` set, every line ([What the laptop sends](#what-the-laptop-sends), step 2; #0167, P14, architect, 2026-11-21, for v0.08-T01) |
+| A warning that AWS refused the patch check, from v1.13 ([What up waits for](#what-up-waits-for); D195 R4) | `agentspace: Could not check that the host has finished its updates; connecting anyway. Set AGENTSPACE_DIAGNOSTIC=1 and connect again to see why.`, once, in its place before `The host is ready.`; with `AGENTSPACE_DIAGNOSTIC` set, the person's warning follows it as detail |
 | A push warning ([What the laptop checks](#what-the-laptop-checks), [What the laptop reads](#what-the-laptop-reads)) | The same warning, with `the instance` written `the host` and `The instance` written `The host`. A warning names no backend otherwise |
 
 **The caller's failure messages.** Each is one line on stderr, the last the ProxyCommand prints
@@ -8454,6 +8537,14 @@ failed login, and MUST NOT run it for any other host.
    the command's ID:
 
    ```
+   aws ssm send-command --profile agentspace-run-command --region <region> --instance-ids <instance-id> --document-name AWS-RunShellScript --comment "agentspace: sshd restore" --parameters commands=/usr/local/sbin/agentspace-sshd-restore --query Command.CommandId --output text
+   ```
+
+   **On a laptop with no `agentspace-run-command` profile** ([README, The Run Command
+   role](../README.md#the-run-command-role)), it is the same command without `--profile`, which AWS refuses
+   from 12 hours after the sign-in (D195):
+
+   ```
    aws ssm send-command --region <region> --instance-ids <instance-id> --document-name AWS-RunShellScript --comment "agentspace: sshd restore" --parameters commands=/usr/local/sbin/agentspace-sshd-restore --query Command.CommandId --output text
    ```
 
@@ -8469,6 +8560,11 @@ failed login, and MUST NOT run it for any other host.
    ```
    aws ssm get-command-invocation --region <region> --command-id <command-id> --instance-id <instance-id> --query "[Status,StandardOutputContent,StandardErrorContent]"
    ```
+
+   **It takes no `--profile`**: the role can send a command and not read its result. **A status of `Failed`
+   with nothing on stdout or stderr can be AWS's refusal**, which `--query StatusDetails` then shows as
+   `AccessDenied`: the restore never ran, and step 2 is run again through the profile, or after a new
+   sign-in.
 
    An expired AWS sign-in fails either call; it is renewed with `aws login --remote`, its link
    opened in a fresh Incognito window with every other Incognito window closed first ([README,
@@ -8713,6 +8809,12 @@ SSH is what it is getting ready:
   seconds. While its status is `Pending`, `InProgress` or `Delayed`, or the invocation cannot be
   read yet, it polls again. Any other status ends the poll, and the answer is the invocation's
   stdout, trimmed. **20 polls without an end count as `pending`.**
+- **A question AWS refused, from v1.13** (#0509, D195 R4, R5), at its send or in its result ([AWS
+  failures](#aws-failures)), **ends the wait as ready**: `up` prints one warning, the message that `sync`
+  fails with ([The patch wait](#the-patch-wait)), and goes on to `Ready: <id>`. Until v1.13 a refusal in
+  the result was an empty answer, which ended the wait with nothing said, and one at the send failed `up`.
+  A host is reached either way, and is not known to have had this boot's patch run. **Every other failed
+  `ssm send-command` still fails `up`**, #0034's sign-in failure first.
 - **What counts as ready:** every answer but `pending`
   ([Starting a host](#starting-a-host-and-waiting-for-it) lists what that lets through).
   **`up` reads `failed` as ready, as it reads `unknown`: its wait ends, it prints `Ready: <id>`, and
@@ -10514,7 +10616,10 @@ it creates a stack on `linux/arm64` too. **Every call passes `--region us-east-2
 D111; pin L1), **until v1.11, from which every call about a host passes its region**, and a
 stack's creation the current region (D183 R1, R2, R7). A command line without `-Platform`, or with
 `-Platform linux/arm64`, makes exactly the calls it made before v0.12, but for that addition, and a
-host's `<stack>` is its platform's name. **The `ssm send-command` document below,
+host's `<stack>` is its platform's name. **From v1.13 each `ssm send-command` below also passes
+`--profile agentspace-run-command`, right after `--output json`, when the AWS CLI's settings file holds that
+profile** ([The Run Command profile](#the-run-command-profile); D195 R3), and no other call does. **The `ssm
+send-command` document below,
 `AWS-RunShellScript`, is the host's platform's Session Manager document** ([The platform
 seam](#the-platform-seam); architect,
 2026-11-26, for v0.12-T01, pin P42),
@@ -10542,7 +10647,7 @@ place of `us-east-2` ([network](#network)). It adds one call no command made bef
 | `down -All`, `sync -All` | The single command's calls for each host in turn, in the registry's order, none for a host it skips ([Every host at once](#every-host-at-once--all)). One call never names two instances |
 | `status -All` (from v1.13; D191 I1) | For each region, when the report reaches its first host that needs AWS, and once: `cloudformation describe-stacks --stack-name <stack>` (JSON) for each `ready` record with no instance ID; then one `ec2 describe-instances --filters Name=instance-id,Values=<id>,<id>,...` (JSON); then one `ec2 describe-volumes --filters Name=volume-id,Values=<vol>,<vol>,...` (JSON), the root volumes that answer gave; then one `ssm describe-instance-information --filters Key=InstanceIds,Values=<id>,<id>,...` (JSON), the `running` instances. The IDs are in the registry's order, joined by commas, each filter one argument; no call is made that would name no ID, and none names a host that has failed ([What `status -All` reads of a region](#what-status--all-reads-of-a-region)). Until v1.13, `status`'s calls for each host in turn. It makes no other call: a host's launch time is read from the `ec2 describe-instances` answer ([status](#status)). Its calls are the same when the lease state file is missing, cannot be read or is not valid (P18, architect, 2026-11-21, for v0.08-T01) |
 | `grow` | `ec2 describe-instances --instance-ids <id>` (JSON); `ec2 describe-volumes --volume-ids <vol>` (JSON); `ec2 modify-volume --volume-id <vol> --size <new>` (JSON). None when `-GiB` is 0 or less, which is refused first ([grow](#grow)) |
-| `guard` | For each `ready` record with no instance ID, in the registry's order, `cloudformation describe-stacks --stack-name <stack>` (JSON); then, when any host has an instance ID, one `ec2 describe-instances --filters Name=instance-id,Values=<id>,<id>,...` (JSON), the IDs in the registry's order joined by commas, `Name=instance-id,Values=...` one argument (architect, 2026-11-21, for v0.08-T01, S01 batch); then, for each due host whose provisioning lock is free, in the registry's order, `ec2 stop-instances --instance-ids <id>` (JSON); then, for each running host the run did not stop, in the registry's order, `ssm send-command --instance-ids <id> --document-name AWS-RunShellScript --comment "agentspace guard: lease horizon" --parameters commands=<command>` (JSON). No `ssm get-command-invocation`. One call never stops or sends to two instances ([guard](#guard)). **No call at all** when `guard.lock` is held or cannot be taken, when the host registry cannot be read or is not valid, or when the lease state file is missing, cannot be read or is not valid (steps 1 to 3; P18, architect, 2026-11-21, for v0.08-T01) |
+| `guard` | For each `ready` record with no instance ID, in the registry's order, `cloudformation describe-stacks --stack-name <stack>` (JSON); then, when any host has an instance ID, one `ec2 describe-instances --filters Name=instance-id,Values=<id>,<id>,...` (JSON), the IDs in the registry's order joined by commas, `Name=instance-id,Values=...` one argument (architect, 2026-11-21, for v0.08-T01, S01 batch); then, for each due host whose provisioning lock is free, in the registry's order, `ec2 stop-instances --instance-ids <id>` (JSON); then, for each running host the run did not stop, in the registry's order, `ssm send-command --instance-ids <id> --document-name AWS-RunShellScript --comment "agentspace guard: lease horizon" --parameters commands=<command>` (JSON); then, from v1.13, for each command those sends named, `ssm get-command-invocation --command-id <command id> --instance-id <id>` (JSON), in rounds a second apart until each has ended, for at most 20 seconds in all (D195 R4). One call never stops or sends to two instances ([guard](#guard)). **No call at all** when `guard.lock` is held or cannot be taken, when the host registry cannot be read or is not valid, or when the lease state file is missing, cannot be read or is not valid (steps 1 to 3; P18, architect, 2026-11-21, for v0.08-T01) |
 | `ca` | None |
 | `retire` (from v0.12-T06) | `cloudformation describe-stacks --stack-name <stack>` (JSON), read for `Stacks[0].StackStatus`, and nothing more when the stack does not exist, is `DELETE_COMPLETE`, or is in another operation; then, unless it is `DELETE_IN_PROGRESS`, `cloudformation delete-stack --stack-name <stack>` (JSON); then `cloudformation describe-stacks --stack-name <stack>` (JSON), read the same way, after each 10-second pause, until the stack is gone, is `DELETE_FAILED` or any status but `DELETE_IN_PROGRESS`, or 30 minutes have passed ([retire](#retire), steps 6 to 8; architect, 2026-11-28, for v0.12-T06, pins P4 and P15). No `ec2` or `ssm` call, and no read of the instance ID. **None at all** when the command line refuses it, the host has no record, its `provision.lock` is held or cannot be taken, the lease state lock is not taken, the lease state file cannot be read, a live lease of the project on the platform exists, or step 5's write fails |
 | `region` (from v1.11) | None |
@@ -10553,8 +10658,10 @@ place of `us-east-2` ([network](#network)). It adds one call no command made bef
 invocation is often not readable for a moment after `send-command`; `ec2 wait instance-stopped`'s
 exit code is not checked, since the start request after it is the check
 ([Starting a host](#starting-a-host-and-waiting-for-it)); in `sync`'s patch wait alone, a failed
-`ssm send-command` is a check that was not ready, unless it is #0034's sign-in failure
-([The patch wait](#the-patch-wait)); and `guard`'s failed `cloudformation describe-stacks`,
+`ssm send-command` is a check that was not ready, unless it is #0034's sign-in failure or, from v1.13,
+a refusal ([The patch wait](#the-patch-wait)); from v1.13 `up`'s and the ProxyCommand's wait goes on past a
+patch check that AWS refused ([What up waits for](#what-up-waits-for); D195 R5), and `guard`'s failed `ssm
+get-command-invocation` fails nothing ([guard](#guard), step 7); and `guard`'s failed `cloudformation describe-stacks`,
 `ec2 stop-instances` or `ssm send-command` fails that host's part, and the run goes on to the next
 host and exits 1 at its end, unless it is #0034's sign-in failure, which ends it at once
 ([guard](#guard)); and a failed call of `-All` fails the host's part, or from v1.13 under
@@ -10585,14 +10692,15 @@ prints; `[0]` is the first element of an array. Every other member is ignored, a
 | `ec2 describe-instances`, as `guard`'s | Every element of `Reservations[].Instances[]`: `InstanceId`; and for the element whose `InstanceId` is a host's ID, `State.Name`, and for every `running` one, explained or not, `LaunchTime` (ISO 8601, compared in UTC) | Which hosts run, each running host's horizon sent (P12), and an unexplained host's since and stop time ([guard](#guard)) |
 | `ec2 describe-instances`, as `deploy`'s count of a creation's zone (from v1.11) | Every element of `Reservations[].Instances[]`: `Placement.AvailabilityZone`, a string | How many agentspace instances each candidate zone holds (D183 Z1; [Where a new host goes](#where-a-new-host-goes)). A missing `Reservations`, a reservation with no `Instances`, or an instance with no string zone fails `deploy` |
 | `ec2 describe-instance-type-offerings`, as `deploy`'s read of a creation's zone (from v1.11) | Every element of `InstanceTypeOfferings[]`: `InstanceType` and `Location`, strings | Which zone offers which type of the ladder and the size asked (D183 Z2). A missing `InstanceTypeOfferings`, or an element with no string `InstanceType` or `Location`, fails `deploy`; a type a zone lacks is absent, which is no failure |
-| `ssm send-command`, as `guard`'s | Nothing: its exit code alone | Whether the horizon was sent |
+| `ssm send-command`, as `guard`'s | Its exit code, and from v1.13 `Command.CommandId`, whose absence fails nothing | Whether the horizon was sent, and the reading of its result |
+| `ssm get-command-invocation`, as `guard`'s (from v1.13) | `Status` and `StatusDetails` | Whether AWS refused the horizon ([guard](#guard), step 7) |
 | `ec2 describe-volumes` | `Volumes[0].Size` (GiB) | `status`'s size, and `grow`'s `<size>` |
 | `ec2 describe-volumes`, as `status -All`'s (from v1.13) | Every element of `Volumes[]`: `VolumeId`; and of the element whose `VolumeId` is a host's root volume, `Size`. A volume in no element fails its host as a missing `Volumes[0].Size` does | Each host's size |
 | `ssm describe-instance-information` | `InstanceInformationList[0].PingStatus`; online only when it is `Online`, and an empty list is not online | The wait, and `status`'s `<ssm>` |
 | `ssm describe-instance-information`, as `status -All`'s (from v1.13) | Every element of `InstanceInformationList[]`: `InstanceId`; and of the element whose `InstanceId` is a running host's ID, `PingStatus`. An instance in no element is not online, and a missing `InstanceInformationList` fails each running host as a missing `InstanceInformationList[0].PingStatus` | Each running host's `<ssm>` |
 | `ssm send-command` | `Command.CommandId` | The poll |
 | `ssm get-parameter`, as `deploy`'s read of a platform's image (from v0.12) | `Parameter.Value`, a string of the form `^ami-[0-9a-f]{8}([0-9a-f]{9})?\z` | The `ImageId` of a stack `deploy` creates, on every platform (from v1.0-T00, pin L2; [deploy](#deploy), step 3). A missing or non-string value, or one not of that form, fails with `agentspace: Unexpected answer from ssm get-parameter: no Parameter.Value.` (architect, 2026-11-26, for v0.12-T01, pin P59), which holds no part of the answer, the image ID included |
-| `ssm get-command-invocation` | `Status`, and once it is not `Pending`, `InProgress` or `Delayed`, `StandardOutputContent`, trimmed | The patch check's answer ([What up waits for](#what-up-waits-for)) |
+| `ssm get-command-invocation` | `Status`, and once it is not `Pending`, `InProgress` or `Delayed`, `StandardOutputContent`, trimmed; from v1.13 `StatusDetails` too, of a `Status` of `Failed` | The patch check's answer ([What up waits for](#what-up-waits-for)), and whether AWS refused it ([AWS failures](#aws-failures)) |
 | `ec2 describe-availability-zones`, as `network`'s (from v1.11) | `AvailabilityZones[].ZoneName`, every element's, each a zone of the region given: its name and one lowercase letter | The zones the network's subnets go in, in the order of their names ([network](#network), step 2). No `AvailabilityZones` array, an element with no string `ZoneName`, a name not of the region and a name given twice each fail with `agentspace: Unexpected answer from ec2 describe-availability-zones: <what>.` |
 | `cloudformation describe-stacks`, as `network`'s read of `agentspace-network` (from v1.11) | `Stacks[0].Outputs`: the `OutputValue` of the elements whose `OutputKey` is `VpcId`, and for each slot `N` deployed with a zone, `ZoneN` and `SubnetN` | The network's record: its VPC and each zone's subnet, a zone the region no longer offers included ([network](#network), step 5). Each of the `1 + 2n` outputs that is missing or not of its form (a VPC ID's, the zone passed as `ZoneN`, a subnet ID's) counts once, and any count above 0 fails with a message that gives the count and quotes no value |
 
@@ -10641,7 +10749,8 @@ for E0.06-T01-S03):
   answer could mean two things (architect, 2026-11-23, for v0.09-T01, pin P22).
 - **`ssm get-command-invocation`:** an answer with no string `Status` is not readable yet, and is
   polled again; one that has ended with no `StandardOutputContent` is the empty answer, which
-  counts as ready ([Q6](#open-questions)).
+  counts as ready ([Q6](#open-questions)). **From v1.13 a `Status` of `Failed` whose `StatusDetails` is
+  `AccessDenied` is AWS's refusal, and never the empty answer** ([AWS failures](#aws-failures); D195 R4).
 - **`LaunchTime` with no UTC offset** is a member not of its form. A launch time in the future is
   less than 20 minutes ago, so the host is waited for.
 - **The waits' timing:** the 5 seconds are a pause after each check; the 15-minute deadline is

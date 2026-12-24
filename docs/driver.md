@@ -66,7 +66,8 @@ prototype stay as the record of the change.
   [the driver's name](#the-drivers-name)
 - [The operations](#the-operations): [place a lease](#place-a-lease),
   [renew a lease](#renew-a-lease), [release a lease](#release-a-lease),
-  [check a pending lease](#check_pending), [check the project](#check_project),
+  [check a pending lease](#check_pending), [check a refused setup](#check_setup),
+  [check the project](#check_project),
   [check the sign-in](#check_sign_in)
 - [Unsatisfiable requests](#unsatisfiable-requests)
 - [Reachability](#reachability)
@@ -89,13 +90,14 @@ prototype stay as the record of the change.
 
 ### The boundary
 
-**The boundary is six operations: place a lease, renew a lease, release a lease, check a
+**The boundary is seven operations: place a lease, renew a lease, release a lease, check a
 pending lease ([`check_pending`](#check_pending), from v0.07, D48), check the sign-in
-([`check_sign_in`](#check_sign_in), from v1.12, D187), and check the project
-([`check_project`](#check_project), from v1.13, D191).** The CLI asks nothing else of
-a driver. `list` never calls one, `get` calls only `check_pending`, and only for a lease whose
-stored state is `pending`, and with `--wait` `check_sign_in`, and no command calls one of the first four
-for a lease that is `unsatisfiable`. Which
+([`check_sign_in`](#check_sign_in), from v1.12, D187), check the project
+([`check_project`](#check_project), from v1.13, D191), and check whether a pending lease's host's setup was
+refused ([`check_setup`](#check_setup), from v1.13, D195).** The CLI asks nothing else of
+a driver. `list` never calls one, `get` calls only `check_pending` and `check_setup`, and only for a lease
+whose stored state is `pending`, and with `--wait` `check_sign_in`, and no command calls one of the first
+four, or `check_setup`, for a lease that is `unsatisfiable`. Which
 commands ask a driver for a lease in each state is in [Release a lease](#release-a-lease) and
 [`check_pending`](#check_pending).
 - **A driver that never answers `pending` needs no `check_pending` of its own:** the CLI calls
@@ -343,6 +345,7 @@ under.
 | [Check the project](#check_project) | `create` | Whether agentspace knows the project | Before the sign-in is checked and the lease records are read; from v1.13 |
 | [Check the sign-in](#check_sign_in) | `create`, `renew`, `touch`, and `get` with `--wait` | Whether the caller's sign-in to the backend works | Before the lease records are read, and again during a `--wait`; from v1.12 |
 | [Check a pending lease](#check_pending) | `get` | Nothing it returns: the driver carries on with the lease's placement, if it needs to | The lease's stored state is `pending` |
+| [Check a refused setup](#check_setup) | `get`, and `create` with `--wait` | Whether the last try at setting up the lease's host ended because the backend refused a command | The lease's stored state is `pending`; from v1.13 |
 
 ### Place a lease
 
@@ -797,6 +800,53 @@ step 2 still bounds how often a run starts. `list` never asks, and neither do `c
 not have, is asked of no driver**, and `get` prints it as always (architect, 2026-11-20, for v0.07-T01). Every
 record a v0.07 `create` writes carries `driver` ([state.md](state.md#the-lease-state-file)). So
 `get` of such a record starts nothing.
+
+### check_setup
+
+**Says whether the last try at setting up a pending lease's host ended because the driver's backend refused
+a command** (from v1.13; #0509, D195 R4), so that the CLI can tell the caller why the lease stays `pending`.
+It changes nothing. The code's boundary has it with a default that answers `unsure`, which is all a driver
+that keeps no such record needs.
+
+**The request:**
+
+| Input | Value | Notes |
+|---|---|---|
+| Home folder | A full path, or none when the CLI has none | Where the driver reads what decides it. |
+| Project | The project stored at place | |
+| Platform | The platform stored at place | |
+
+**The result is one of three, and there is no failure:**
+- **`refused`**: the last try ended on a refusal, and no later one has begun. The CLI writes its one warning
+  line, and a `--wait` ends ([lease-api.md, `get`](lease-api.md#agentspace-lease-get)).
+- **`not_refused`**: it did not, or a later try has begun since.
+- **`unsure`**: what decides it is missing or could not be read. The CLI goes on as for `not_refused`, and
+  says nothing of it.
+
+**What a driver MUST and MUST NOT do in it:**
+- **It MUST NOT write anything, take any lock, call its backend or start a program.**
+- **It MUST NOT answer `refused` of a try that a later one has followed**, since a `--wait` ends on that
+  answer.
+- **The answer carries no detail.** The backend's words, and any ID, stay in the driver's own log.
+
+**When the CLI asks:** at each read of a lease whose stored state is `pending`, by `get`, `get --wait` and
+`create --wait`, outside the lease state lock. **A `get` without `--wait` MUST ask it before
+[`check_pending`](#check_pending), and a `--wait` MUST ask it after, at every poll, the first included**: a
+caller that asks with `get` now and then would otherwise start a new try each time and never be told, and a
+wait would otherwise end on the try before the one it has just started. A `create` without `--wait` never
+asks. A record with no `driver`, or one the CLI does not have, is asked of no driver, as for `check_pending`,
+and a driver that panics is `unsure`.
+
+**The EC2 driver's check** reads the host's [`run-refused`
+note](state.md#the-provisioning-runs-refused-note), then the host's record:
+- **No note is `not_refused`.**
+- **A note as new as the record's `last_attempt_at`, or newer, is `refused`.** A note of the same second
+  counts, since a run can be refused in the second it was recorded.
+- **An older note is `not_refused`**: it is of an earlier run. The record's `last_attempt_at` is written
+  before a run starts, and the run removes the note only once it has begun.
+- **`unsure`** when there is no home folder, when the project or platform is not one a host can have, when
+  the note cannot be read or is not whole, or when the registry cannot be read or holds no such record, or
+  the record no `last_attempt_at`.
 
 ### check_sign_in
 

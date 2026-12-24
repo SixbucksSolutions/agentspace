@@ -1327,14 +1327,61 @@ RFC 2119 keywords; the capitals are load-bearing.
   page shows. **A sign-in lasts 90 days since 2026-12-23** (D191 K1 to K5), by the IAM user's sign-in
   duration, where it lasted 12 hours. `aws signin list-sessions --region <the region signed in to>`,
   from AWS CLI 2.41.1, shows when each ends, and `aws signin batch-revoke-sessions` ends one early, in
-  up to an hour. **Until #0509 is done, commands AWS runs on a host (Run Command) are refused from 12
-  hours after the sign-in** (D191), with `AccessDenied` and no other sign: a new host then never becomes
-  ready, and a `sync` fails after 30 minutes, naming the patch run. A new `aws login --remote` ends it.
+  up to an hour.
+- **The commands agentspace runs on a host through AWS (Run Command) MUST go through the small role**
+  (D195; [The Run Command role](#the-run-command-role)). AWS refuses such a command from 12 hours after a
+  sign-in, with `AccessDenied`, though the sign-in itself lasts 90 days, and does not refuse one sent
+  through a role. Where the role's profile is missing, agentspace sends the command as the sign-in itself,
+  and a new `aws login --remote` ends the refusals for 12 hours.
 - **Account-specific values and secrets MUST NOT be committed:** this repo is public.
   Account-specific parameters go in `%USERPROFILE%\.agentspace\stack-parameters.json`, outside the
   repo; tokens never touch the repo.
 - **Unix-relevant files MUST use LF line endings**; only Windows-specific files (`.cmd`, `.ps1`)
   use CRLF. `.gitattributes` enforces it (Terry, 2026-11-16).
+
+### The Run Command role
+
+**One IAM role, `agentspace-run-command`, that can send the two Run Command documents to agentspace's own
+hosts and do nothing else, and one profile of the same name in the AWS CLI's settings file on the laptop**
+(D195; #0509). A person makes both once, signed in with `aws login`. agentspace's programs look for the
+profile right before each `ssm send-command` and add `--profile agentspace-run-command` to that call alone;
+every other call is made as the sign-in, the reading of the command's result included
+([docs/operator.md, AWS failures](docs/operator.md#aws-failures)).
+
+**To make them:**
+1. Copy [`infra/run-command-role-trust.json`](infra/run-command-role-trust.json) and
+   [`infra/run-command-role-policy.json`](infra/run-command-role-policy.json) to a folder outside the
+   repository, and put the account's ID and the IAM user's name in place of `<account-id>` and
+   `<user-name>` in the copies. The filled-in copies MUST NOT be committed.
+2. Make the role, whose sessions last an hour, and give it its one policy:
+
+   ```
+   aws iam create-role --role-name agentspace-run-command --max-session-duration 3600 --assume-role-policy-document file://run-command-role-trust.json
+   aws iam put-role-policy --role-name agentspace-run-command --policy-name agentspace-run-command --policy-document file://run-command-role-policy.json
+   ```
+
+3. Add the profile to the settings file, `%USERPROFILE%\.aws\config`, `<signed-in profile>` being the
+   profile `aws login` signs in to, `default` when none was named:
+
+   ```
+   [profile agentspace-run-command]
+   role_arn = arn:aws:iam::<account-id>:role/agentspace-run-command
+   source_profile = <signed-in profile>
+   ```
+
+**To remove them:** delete the profile's lines from the settings file first, after which agentspace sends as
+the sign-in again; then `aws iam delete-role-policy --role-name agentspace-run-command --policy-name
+agentspace-run-command` and `aws iam delete-role --role-name agentspace-run-command`.
+
+**What to know of them:**
+- **The policy tells agentspace's hosts by the instance's `project` tag**, which `deploy` gives each host as
+  its stack's name. **A new platform's stack name MUST be added to the policy, in the file and in the role,
+  before that platform's first host is made**; `crates/agentspace-hosts/tests/run_command_role.rs` checks
+  the file against every platform's names.
+- **The AWS CLI keeps the role's credentials, which last an hour, in `%USERPROFILE%\.aws\cli\cache`.** They
+  can send those two documents to those hosts and nothing else. Nothing of agentspace's reads that folder.
+- **A profile whose role cannot be taken is an error, never a reason to send as the sign-in**: the command
+  that meets it says so.
 
 ## Toolchain
 

@@ -121,11 +121,13 @@ schemas keep their `$id`s.
 | `2xl`, at least 32 vCPUs and 128 GiB, is a supported size on all three platforms, asked with `--size`; a plan never picks it (D193 X1, X3) | [Size](#size), [Plan](#plan) | No: supporting a size the contract answered `unsatisfiable` |
 | The messages of `unsupported_size` and of `plan_too_large` name `2xl` and no longer call `xl` the largest size (D193 X3, X7) | [Fields](#fields) | No: a message is text, and no caller parses one |
 | `lease create`'s help: the `--size` row, now three lines, and the closing paragraph (D193 X7) | [`create`](#agentspace-lease-create) | No: help is text, not a document |
+| `get`, `get --wait` and `create --wait` MAY write one warning line to stderr when they succeed, which says that the lease stays `pending` because AWS refused a command that sets its host up (E1.13-T01-S05, #0509; D195 R4) | [Output](#output) | No: stderr is text, and a success MAY already write a warning line |
+| A `--wait` ends at once, before its bound, when it finds that refusal, and prints the lease `pending`, exit 0: the one exception to the rule that a wait never ends before its bound (D195 R4) | [`create`](#agentspace-lease-create), [`get`](#agentspace-lease-get) | No: a document and an exit code v3 already gives |
 
 - **A project with a host on the lease's platform is served as before, listed or not, and a listed project
   whose platform is not approved still gets its `unsatisfiable` lease**, with `no_capacity` and its message
   unchanged (D191 U3).
-- **No other command changes.** `get`, `list`, `renew`, `touch` and `release` make no such check, so a
+- **No other command makes the project check.** `get`, `list`, `renew`, `touch` and `release` make none, so a
   lease of a project that has left the list can still be seen, kept and given up.
 
 ## Changes in v1.12, within v3
@@ -453,6 +455,19 @@ record, and v2's changes to the same places are in [Changes from v1](#changes-fr
     which command stores the token ([`project create`](#agentspace-project-create)). At a console the
     words of the program that reads the token come before it. A caller MUST NOT parse any of it, or
     read it as a failure.
+  - **From agentspace's v1.13 release (#0508; #0509, D195 R4), a `get`, a `get --wait` or a
+    `create --wait` that succeeds MAY also write one warning line to stderr, and only when the lease it
+    prints is stored `pending` and the last try at setting up its host ended because AWS refused a
+    command.** It is this line, exactly, `<get or create>` being the command's own name, and it ends in
+    one line feed:
+
+    ```
+    agentspace lease <get or create>: warning: The lease's host is not ready: AWS refused a command that sets it up. agentspace's keeper can say why. The lease stays pending; ask again once that is put right.
+    ```
+
+    It is written at most once a command, holds none of AWS's words and no ID, and changes neither the
+    stdout document nor the exit code. The caller SHOULD bring it to agentspace's keeper rather than poll
+    on. A `create` without `--wait` never writes it. A caller MUST NOT parse it, or read it as a failure.
 - **On failure (any other exit code), a command MUST write nothing to stdout, and exactly one error
   document to stderr**, followed by one line feed ([Exit codes and errors](#exit-codes-and-errors)).
 - **Output JSON MUST be compact:** no whitespace outside strings, UTF-8 with no byte order mark,
@@ -2545,12 +2560,16 @@ to check either, and goes with every other flag.
   would without `--wait`.
 - **The bound counts from the command's start**: 30 minutes, or the seconds that
   [`AGENTSPACE_WAIT_SECONDS`](#environment) gives in a check. **The wait MUST NOT end before its
-  bound** (D156 T12): it ends at the first poll once more than the bound has passed, so it MAY
+  bound** (D156 T12), but in the one case below: it ends at the first poll once more than the bound has passed, so it MAY
   end up to a second and a poll after the bound, never before it.
 - **From v1.12 the sign-in is checked again during the wait** ([The sign-in check](#the-sign-in-check)).
   When it has expired, `create` releases the lease it made and fails with `sign_in_expired`, where
   `get --wait` leaves its lease as it is. A check takes up to 20 seconds, so a wait MAY end that much
   later still after its bound.
+- **From v1.13 the wait ends before its bound in one case alone** (D195 R4): when it finds that the last try
+  at setting up the lease's host ended because AWS refused a command. It then ends as
+  [`get --wait`](#agentspace-lease-get) does, with the lease printed `pending`, exit 0, and one warning line
+  ([Output](#output)). **The lease is not released**, and a later `get` still carries on placing it.
 - **The polls MUST NOT take the lease state lock**: `create` lets the lock go once the lease is
   recorded and placed, before its first poll ([Concurrency and atomicity](#concurrency-and-atomicity)).
 - **A lease still `pending` at the bound is printed `pending`, with exit 0**, as any `pending`
@@ -2845,7 +2864,7 @@ passed is printed as `expired`.
   that is not `pending`, or at the first read once more than its bound has passed since the
   command started, the bound being 30 minutes, or the seconds that
   [`AGENTSPACE_WAIT_SECONDS`](#environment) gives in a check, and prints the lease as that read
-  found it. **The wait MUST NOT end before its bound** (D156 T12): the CLI's clock is whole
+  found it. **The wait MUST NOT end before its bound** (D156 T12), but in the one case below: the CLI's clock is whole
   seconds, and a read at exactly the bound polls again, so a wait MAY end up to a second and a poll
   after its bound, never before it.
   - **It MUST NOT take the lease state lock**, as `get` never does
@@ -2861,6 +2880,14 @@ passed is printed as `expired`.
     since the last check**, and a wait whose sign-in has expired ends at once with `sign_in_expired`
     ([The sign-in check](#the-sign-in-check)). A check takes up to 20 seconds, so a wait MAY end that much
     later still after its bound.
+  - **From v1.13 a wait ends before its bound in one case alone** (#0509, D195 R4): when the last try at
+    setting up the lease's host ended because AWS refused a command, and no later try has begun. Waiting on
+    would not help until a person has put it right. The wait then prints the lease as it stands, `pending`,
+    exits 0 and writes one warning line ([Output](#output)); the lease is unchanged. **Each poll looks for
+    it after its check of the lease**, which MAY start a new try, so a wait never ends on a refusal that a
+    newer try is about to answer.
+- **From v1.13 a `get` without `--wait` writes the same line** for such a lease. It looks before its check,
+  so a caller that asks with `get` now and then is told, though each of its checks MAY start a new try.
 
 | Argument or flag | Type | Notes |
 |---|---|---|
