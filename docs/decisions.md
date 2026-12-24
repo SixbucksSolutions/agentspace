@@ -10098,7 +10098,9 @@ load-bearing. Each fault was read against the code at bb4159d, and each held.
   at 2:50:28pm and 3:00:33pm. The same command through a test IAM role, taken with that same sign-in, ran at 2:50:23pm and
   at 3:00:37pm, while `sts get-caller-identity` still answered the plain sign-in. So it is the sign-in's age that is
   refused, and a role's session, an hour long at most and renewed by the AWS CLI, starts a new one. No key is stored, as
-  K5 asks. **Not shown:** the role past 12 hours 11 minutes, and a stack deploy past 12 hours either way. The fix is
+  K5 asks. **Not shown:** the role past 12 hours 11 minutes. **Stacks are not affected:** a host's resize through
+  CloudFormation at 2:36am that day, on a sign-in over 18 hours old, was `deploy done`, and no agentspace stack had a failed
+  event in either time past 12 hours. So of the calls agentspace makes, only Run Command is known to be refused. The fix is
   designed next, and nothing on the laptop uses the test role.
 - **What it costs:** whoever can use Terry's Windows account has his AWS rights for up to 90 days, not 12 hours.
   `aws signin batch-revoke-sessions` ends a session early, in up to an hour.
