@@ -383,7 +383,7 @@ if (Get-Selected 'note-early') {
   }
 }
 if (Get-Selected 'note-resync') {
-  $name = "${pv}: a refusal in the resync after bootstrap is logged as a warning, ends nothing and writes no note: the run exits 0 with the host recorded ready (plant rc13-resync-writes-note)"
+  $name = "${pv}: a refusal in the resync after bootstrap is logged as the resync's failure, ends nothing and writes no note: the run exits 0 with the host recorded ready (plant rc13-resync-writes-note)"
   Invoke-HpInHome -Name $name -Body {
     param($h, $s)
     Initialize-RcProvisionHome $h $s
@@ -392,7 +392,7 @@ if (Get-Selected 'note-resync') {
     $p = New-HpProblems
     Add-HpRunProblems $p $r 0
     $log = Read-HpLog $h 'agentspace'
-    if ((Get-HpLogShape $log) -cne 'run begun,deploy done,start done,sync done,bootstrap done,resync warning,resync done,record done,place done placed=0,run done') { $p.Add('The log does not hold the resync warning between bootstrap done and resync done') }
+    if ((Get-HpLogShape $log) -cne 'run begun,deploy done,start done,sync done,bootstrap done,resync failed,record done,place done placed=0,run done') { $p.Add('The log does not hold resync failed between bootstrap done and record done') }
     $rec = Get-HpRecord $h 'agentspace'
     if ($null -eq $rec -or $rec['state'] -cne 'ready') { $p.Add('The host is not recorded ready') }
     if (Test-Path -LiteralPath (Get-NotePath $h)) { $p.Add('A run-refused note was written') }
