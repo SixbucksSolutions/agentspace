@@ -10236,6 +10236,8 @@ AWS setting and docs, and no code of this story's. It extends D65 and D131. RFC 
   first failure as `deploy aws reason=<AWS's reason>`, before `deploy failed`. A read that fails, or that does not reach
   the operation's start, logs nothing and changes nothing. Nor does one whose newest operation began more than 60 seconds
   before the run's deploy, since a deploy refused early adds no event and the reason would be an older one's.
+  What is left: after a deploy refused early, an older operation begun within those 60 seconds can still pass, or one
+  begun earlier when the laptop's clock is slow. The line only explains; nothing acts on it.
 - **X7, texts:** the help, the `unsupported_size` message, lease-api.md, driver.md, using-agentspace.md, README and the
   conformance cases that pin the list of sizes all name it.
 - **The layout:** one story of T01, E1.13-T01-S08, on agentspace's EC2 host with one dev lead, cap 3 hours, 3 agents at once (`m`),
