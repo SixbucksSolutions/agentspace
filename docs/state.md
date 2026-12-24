@@ -2339,8 +2339,8 @@ holds a dot, as an operator alias's does, and starts `agentspace-project.`, so i
 lease alias nor an operator alias, and its owner mark, `# agentspace project alias <project>
 <platform>; <comment>`, is neither kind's (P1). The name a session connects to,
 `host-<nnn>.<project>.project.agentspace`, is on that file's `Host` line and is no file's name (D194).
-**Every reader of `agentspace.d` MUST tell the three kinds apart by their owner marks, and MUST leave a stable alias alone unless it is that reader's to
-write** (P2): today every program of agentspace's opens one name there and lists nothing, so each
+**Every reader of `agentspace.d` MUST tell the three kinds apart by their owner marks, and MUST leave a
+stable alias alone unless it is that reader's to write** (P2): today every program of agentspace's opens one name there and lists nothing, so each
 meets a stable alias only at its own name, which it alone writes.
 
 **Its bytes, exactly:** UTF-8 without a byte order mark, each line ending in one LF, the last

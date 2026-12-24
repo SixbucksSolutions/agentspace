@@ -157,7 +157,8 @@ fn a_list_that_cannot_be_read_keeps_the_files_number() {
         fs::create_dir_all(path).unwrap();
     };
     let nothing = |_: &World| ();
-    let cases: [(&str, bool, &dyn Fn(&World)); 4] = [
+    type Spoil<'a> = &'a dyn Fn(&World);
+    let cases: [(&str, bool, Spoil<'_>); 4] = [
         ("Not JSON", true, &not_json),
         ("Not valid", true, &not_valid),
         ("A folder", true, &a_folder),
