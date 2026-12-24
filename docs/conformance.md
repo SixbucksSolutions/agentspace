@@ -6190,7 +6190,7 @@ fails.
 | `rc30-missing-time-counts` | A note with no time, or a record with no `last_attempt_at`, counts | The two missing times |
 | `rc31-line-for-any-state` | The line is written for a lease in any state | The ready lease |
 | `rc32-get-reads-after-check` | A plain `get` reads the note after the driver's check | The plain `get` with a run due |
-| `rc33-wait-reads-before-check` | A `--wait` reads the note before the driver's check | The `get --wait` with a run due |
+| `rc33-wait-reads-before-check` | A `--wait` reads the note before the driver's check at its first poll | The `get --wait` with a run due |
 | `rc34-wait-goes-on` | A `--wait` does not end on a note | The notes that appear during a wait |
 | `rc35-create-warns` | A plain `create` writes the line | The plain `create` |
 | `rc36-retire-keeps-note` | `retire` leaves the note, so the host's folder stays | The whole retire's removals |

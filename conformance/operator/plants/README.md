@@ -504,9 +504,9 @@ one MUST fail are in [conformance.md](../../../docs/conformance.md), "E1.13-T01-
 | Plant | File | The fault | Rust tests that fail under it on `linux/arm64` |
 |---|---|---|---|
 | rc1 | `agentspace-run/src/lib.rs` | No call carries `--profile` | `only_send_command_carries_the_profile_and_only_when_it_is_there` and 1 more |
-| rc2 | `agentspace-run/src/lib.rs` | `send-command` carries `--profile` whether or not the profile is there | `only_send_command_carries_the_profile_and_only_when_it_is_there` and 1 more |
-| rc3 | `agentspace-run/src/lib.rs` | Only the file `AWS_CONFIG_FILE` names is read | `the_settings_file_is_the_variables_else_the_homes` and 4 more |
-| rc4 | `agentspace-box/src/refused.rs` | A result `Failed` with `AccessDenied` is not taken as refused | `only_a_failed_result_whose_detail_is_access_denied_is_refused` and 7 more |
+| rc2 | `agentspace-run/src/lib.rs` | `send-command` carries `--profile` whether or not the profile is there | `only_send_command_carries_the_profile_and_only_when_it_is_there` and 2 more |
+| rc3 | `agentspace-run/src/lib.rs` | Only the file `AWS_CONFIG_FILE` names is read | `the_settings_file_is_the_variables_else_the_homes` and 5 more |
+| rc4 | `agentspace-box/src/refused.rs` | A result `Failed` with `AccessDenied` is not taken as refused | `only_a_failed_result_whose_detail_is_access_denied_is_refused` and 8 more |
 | rc5 | `agentspace-sync/src/provision.rs` | A refused provisioning run writes no note | `only_a_refused_check_leaves_the_hosts_note` and 1 more |
 | rc6 | `agentspace-box/src/refused.rs` | Without the profile, the cause names the sign-in first | `the_messages_are_the_designs_and_name_the_profile_before_the_sign_in` |
 | rc7 | `agentspace-box/src/refused.rs` | A send AWS refused is taken as any failed send | `a_send_aws_refuses_counts_with_and_without_the_profile` and 7 more |
@@ -516,7 +516,7 @@ one MUST fail are in [conformance.md](../../../docs/conformance.md), "E1.13-T01-
 | rc11 | `agentspace-sync/src/provision.rs` | No run removes the note | `the_next_run_removes_the_note_and_another_failure_writes_none` and 1 more |
 | rc12 | `agentspace-sync/src/provision.rs` | Every failed run writes the note | `only_a_refused_check_leaves_the_hosts_note` and 2 more |
 | rc13 | `agentspace-sync/src/provision.rs` | A refused resync writes the note | None |
-| rc14 | `agentspace-box/src/wait.rs` | A person's `up` fails on a refused check | `a_refused_check_goes_on_and_says_so_once_in_each_mode` |
+| rc14 | `agentspace-box/src/wait.rs` | A person's `up` fails on a refused check | `a_refused_check_goes_on_and_says_so_once_in_each_mode` and 1 more |
 | rc15 | `agentspace-box/src/wait.rs` | A person's `up` goes on past any failed send | `a_question_that_fails_to_send_fails_the_step_at_once` |
 | rc16 | `agentspace-box/src/wait.rs` | The ProxyCommand fails on a refused check | `a_refused_patch_check_goes_on_and_is_told_in_one_line` and 1 more |
 | rc17 | `agentspace-box/src/wait.rs` | The ProxyCommand prints the refusal's message without `AGENTSPACE_DIAGNOSTIC` | `a_refused_patch_check_goes_on_and_is_told_in_one_line` and 1 more |
@@ -530,8 +530,8 @@ one MUST fail are in [conformance.md](../../../docs/conformance.md), "E1.13-T01-
 | rc25 | `agentspace-guard/src/run.rs` | Each result is read once | `an_unfinished_result_is_read_again_in_the_next_round` and 1 more |
 | rc26 | `agentspace-guard/src/run.rs` | The rounds have no time limit | `a_slow_reading_ends_the_pass_within_its_round`; the test of the whole pass never ends |
 | rc36 | `agentspace-operator/src/retire.rs` | `retire` leaves the note | None (Windows only) |
-| rc37 | `agentspace-run/src/lib.rs` | `get-command-invocation` goes through the profile too | `only_send_command_is_a_run_command` and 2 more |
-| rc38 | `agentspace-run/src/lib.rs` | A failed send through the profile is sent again with the plain sign-in | `a_role_that_cannot_be_taken_fails_with_no_second_call` |
+| rc37 | `agentspace-run/src/lib.rs` | `get-command-invocation` goes through the profile too | `only_send_command_is_a_run_command` and 3 more |
+| rc38 | `agentspace-run/src/lib.rs` | A failed send through the profile is sent again with the plain sign-in | `a_role_that_cannot_be_taken_fails_with_no_second_call` and 1 more |
 | rc39 | `agentspace-guard/src/run.rs` | Every send and reading comes before the stops | `a_horizon_refused_in_its_result_fails_its_hosts_part_alone` and 5 more |
 
 ## Retired by #0308
