@@ -1441,9 +1441,9 @@ mod tests {
     }
 
     /// A running, online instance, launched as the test's clock starts, whose patch check AWS
-    /// refuses: in its result, or at its send.
+    /// refuses: in its result, or at its send with the CLI's text and through the profile.
     struct Refuses {
-        at_send: bool,
+        at_send: Option<&'static str>,
         sends: Cell<u32>,
     }
 
@@ -1461,10 +1461,9 @@ mod tests {
                 })),
                 ("ssm", "send-command") => {
                     self.sends.set(self.sends.get() + 1);
-                    if self.at_send {
-                        Err(AwsError::Failed("(AccessDeniedException)".to_string()))
-                    } else {
-                        Ok(serde_json::json!({"Command": {"CommandId": "c-0123"}}))
+                    match self.at_send {
+                        Some(words) => Err(AwsError::Failed(words.to_string())),
+                        None => Ok(serde_json::json!({"Command": {"CommandId": "c-0123"}})),
                     }
                 }
                 ("ssm", "get-command-invocation") => Ok(serde_json::json!({
@@ -1473,6 +1472,10 @@ mod tests {
                 _ => Err(AwsError::Failed("refused by the test".to_string())),
             }
         }
+        fn call_routed(&self, call: &Call) -> (Result<serde_json::Value, AwsError>, bool) {
+            let routed = self.at_send.is_some() && call.operation == "send-command";
+            (self.call(call), routed)
+        }
     }
 
     /// D195 R4: a patch check AWS refused does not hold the connection up. The caller is told once,
@@ -1480,13 +1483,21 @@ mod tests {
     /// as detail under `AGENTSPACE_DIAGNOSTIC` alone.
     #[test]
     fn a_refused_patch_check_goes_on_and_is_told_in_one_line() {
-        for at_send in [false, true] {
+        // The last is a profile with no role: AWS CLI v2 names `aws login`, and it is no lost sign-in.
+        let sends = [
+            None,
+            Some("(AccessDeniedException)"),
+            Some(
+                "Unable to locate credentials. You can configure credentials by running \"aws login\".",
+            ),
+        ];
+        for (n, at_send) in sends.into_iter().enumerate() {
             for diagnostic in [false, true] {
                 let aws = Refuses {
                     at_send,
                     sends: Cell::new(0),
                 };
-                let name = format!("refused-{at_send}-{diagnostic}");
+                let name = format!("refused-{n}-{diagnostic}");
                 let (result, lines) = up_lines(&name, "linux/arm64", diagnostic, &aws);
                 assert!(result.is_ok(), "{lines:?}");
                 assert_eq!(aws.sends.get(), 1);
@@ -1498,6 +1509,17 @@ mod tests {
                 assert_eq!(
                     told[0],
                     "agentspace: Could not check that the host has finished its updates; connecting anyway. Set AGENTSPACE_DIAGNOSTIC=1 and connect again to see why."
+                );
+                assert!(
+                    !lines
+                        .iter()
+                        .any(|l| l == agentspace_operator_api::SIGN_IN_MESSAGE),
+                    "{lines:?}"
+                );
+                assert_eq!(
+                    lines.iter().any(|l| l.contains("aws login")),
+                    diagnostic && at_send.is_none_or(|w| w.contains("aws login")),
+                    "{lines:?}"
                 );
                 let detail = lines
                     .iter()

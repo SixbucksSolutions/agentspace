@@ -69,7 +69,9 @@
 //!   plain sign-in**. Nothing read from the settings file reaches a message.
 //! - **Standard input** is closed (`/dev/null` or `NUL`) for every program started here.
 //! - **Sign-in test** (#0034): `expired`, `aws login` or `Unable to locate credentials` in the
-//!   CLI's error text, whatever the case, is [`AwsError::SignIn`].
+//!   CLI's error text, whatever the case, is [`AwsError::SignIn`]. **For a call sent through the Run
+//!   Command profile, a text that holds `Unable to locate credentials` is [`AwsError::Failed`]
+//!   instead**, whatever else it holds: its role could not be taken (D195 R4).
 //! - **The remote command** is one argument, the last, and is refused when it holds a `%`, a
 //!   double quote or a control character, or ends in a backslash (gap FA-15).
 //!
@@ -656,15 +658,16 @@ fn has_run_command_profile(lookup: &dyn Fn(&str) -> Option<OsString>) -> bool {
 
 /// Whether a line of the settings file is [`RUN_COMMAND_PROFILE`]'s header, as the AWS CLI's own
 /// parser takes one: `[` in column one, then the text up to the line's last `]`, which holds
-/// `profile` and the name alone, with any spaces and tabs around and between them, the name in one
-/// pair of single or double quotes or in none. What follows that `]` is not looked at. An indented
-/// header is a value's next line to that parser, so it is none here.
+/// `profile` and the name alone, `profile` right after the `[`, with any spaces and tabs between them
+/// and after the name, the name in one pair of single or double quotes or in none. What follows that
+/// `]` is not looked at. An indented header is a value's next line to that parser, and a section
+/// whose text starts with a blank is no profile to it, so neither is one here.
 fn is_profile_header(line: &str) -> bool {
     const BLANK: [char; 2] = [' ', '\t'];
     let header = line
         .strip_prefix('[')
         .and_then(|rest| rest.rfind(']').map(|end| &rest[..end]));
-    let Some(rest) = header.and_then(|h| h.trim_matches(BLANK).strip_prefix("profile")) else {
+    let Some(rest) = header.and_then(|h| h.trim_end_matches(BLANK).strip_prefix("profile")) else {
         return false;
     };
     let name = rest.trim_start_matches(BLANK);
@@ -704,11 +707,31 @@ pub fn is_sign_in_failure(error_text: &str) -> bool {
         .any(|phrase| text.contains(phrase))
 }
 
-/// The failure for an AWS CLI's error text and exit status.
-fn aws_failure(stderr: &[u8], stdout: &[u8], status: ExitStatus) -> AwsError {
+/// Whether an AWS CLI's error text, of a call sent through [`RUN_COMMAND_PROFILE`], says that it found
+/// no credentials (D195 R4). The profile is then there and names no role, or none it can use: that is
+/// a role that cannot be taken, and never the lost sign-in, though AWS CLI v2 goes on to name
+/// `aws login` in the same text.
+fn is_profile_without_credentials(error_text: &str) -> bool {
+    error_text
+        .to_lowercase()
+        .contains("unable to locate credentials")
+}
+
+/// The failure for an AWS CLI's error text and exit status, `through_profile` when the call was sent
+/// through [`RUN_COMMAND_PROFILE`].
+fn aws_failure(
+    stderr: &[u8],
+    stdout: &[u8],
+    status: ExitStatus,
+    through_profile: bool,
+) -> AwsError {
     let mut text = String::from_utf8_lossy(stderr).trim().to_string();
     if text.is_empty() {
         text = String::from_utf8_lossy(stdout).trim().to_string();
+    }
+    // Tested before the sign-in test, which the same text would pass.
+    if through_profile && is_profile_without_credentials(&text) {
+        return AwsError::Failed(text);
     }
     if is_sign_in_failure(&text) {
         return AwsError::SignIn;
@@ -746,7 +769,12 @@ impl Runner {
                     .and_then(Child::wait_with_output)
                     .map_err(|_| cannot_run())?;
                 if !out.status.success() {
-                    return Err(aws_failure(&out.stderr, &out.stdout, out.status));
+                    return Err(aws_failure(
+                        &out.stderr,
+                        &out.stdout,
+                        out.status,
+                        through_profile,
+                    ));
                 }
                 if call.output == Output::Checked {
                     // The answer is not read beyond the exit code (operator.md, The AWS side).
@@ -775,7 +803,7 @@ impl Runner {
                 if status.success() {
                     return Ok(Value::Null);
                 }
-                Err(aws_failure(&err, &out, status))
+                Err(aws_failure(&err, &out, status, through_profile))
             }
             Output::Ignore => {
                 // The exit code is not checked: the call after it is the check. The stdout is
@@ -1196,6 +1224,49 @@ mod tests {
         assert_eq!(r.call(&send), Err(AwsError::Failed(words.into())));
     }
 
+    /// A profile with no `role_arn` under its header: AWS CLI v2 says that it found no credentials and
+    /// names `aws login`. Through the profile that is a role that cannot be taken, with the CLI's own
+    /// words; with no profile it is the lost sign-in, as every other sign-in text is either way.
+    #[test]
+    fn no_credentials_through_the_profile_is_no_lost_sign_in() {
+        let _serial = serial();
+        const NONE: &str =
+            "Unable to locate credentials. You can configure credentials by running \"aws login\".";
+        const LOST: &str = "Your session has expired. Please reauthenticate using 'aws login'.";
+        let coded = format!("An error occurred (NoCredentials): {NONE}");
+        let upper = NONE.to_uppercase();
+        let both = format!("{NONE} {LOST}");
+        let with = Some("[profile agentspace-run-command]\nregion = us-east-2\n");
+        let answer = |config: Option<&str>, text: &str, operation: &str| {
+            let dir = temp_dir();
+            let (r, _) = profiled(&dir, config);
+            std::fs::write(dir.join("words"), format!("\n{text}\n")).unwrap();
+            script(&dir, "aws", "cat \"${0%/*}/words\" >&2; exit 253");
+            r.call(&Call {
+                region: agentspace_operator_api::DEFAULT_REGION,
+                service: "ssm",
+                operation,
+                args: &[],
+                output: Output::Json,
+            })
+        };
+        for text in [NONE, &coded, &upper, &both] {
+            assert_eq!(
+                answer(with, text, "send-command"),
+                Err(AwsError::Failed(text.to_string()))
+            );
+            assert_eq!(answer(None, text, "send-command"), Err(AwsError::SignIn));
+            // A call that is never sent through the profile keeps the sign-in test beside one.
+            assert_eq!(
+                answer(with, text, "get-command-invocation"),
+                Err(AwsError::SignIn)
+            );
+        }
+        for config in [with, None] {
+            assert_eq!(answer(config, LOST, "send-command"), Err(AwsError::SignIn));
+        }
+    }
+
     #[test]
     fn sign_in_phrases_in_any_case() {
         for phrase in [
@@ -1555,8 +1626,8 @@ mod profile_tests {
             "[profile agentspace-run-command]",
             "[profile   agentspace-run-command]",
             "[profile\tagentspace-run-command]",
-            "[ profile agentspace-run-command ]",
-            "[\tprofile \t agentspace-run-command\t]",
+            "[profile agentspace-run-command ]",
+            "[profile \t agentspace-run-command\t]",
             "[profile \"agentspace-run-command\"]",
             "[profile 'agentspace-run-command']",
             "[profile 'agentspace-run-command' ]",
@@ -1582,6 +1653,9 @@ mod profile_tests {
             "profile agentspace-run-command]",
             " [profile agentspace-run-command]",
             "\t[profile agentspace-run-command]",
+            "[ profile agentspace-run-command]",
+            "[\tprofile agentspace-run-command]",
+            "[ profile agentspace-run-command ]",
             "#[profile agentspace-run-command]",
             "; [profile agentspace-run-command]",
             "\u{feff}[profile agentspace-run-command]",

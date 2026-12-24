@@ -485,27 +485,42 @@ fn a_refused_check_goes_on_and_says_so_once_in_each_mode() {
     let words =
         "An error occurred (AccessDeniedException) when calling the SendCommand operation: no";
     let error = AwsError::Failed(words.to_string());
+    // A profile with no role: AWS CLI v2 names `aws login`, and it is no lost sign-in.
+    let no_role = AwsError::Failed(
+        "Unable to locate credentials. You can configure credentials by running \"aws login\"."
+            .to_string(),
+    );
     let cases = [
         (
+            false,
             vec![refused()],
             None,
             agentspace_box::refused_check(ID, false),
             vec![DESCRIBE, INFO, SEND, POLL],
         ),
         (
+            false,
             vec![],
             Some(Err(error.clone())),
             agentspace_box::unsent_check(ID, false, &error),
             vec![DESCRIBE, INFO, SEND],
         ),
+        (
+            true,
+            vec![],
+            Some(Err(no_role.clone())),
+            agentspace_box::unsent_check(ID, true, &no_role),
+            vec![DESCRIBE, INFO, SEND],
+        ),
     ];
-    for (polls, send, message, keys) in cases {
+    for (through_profile, polls, send, message, keys) in cases {
         for (mode, diagnostic) in [
             (Mode::Person, false),
             (Mode::Caller, false),
             (Mode::Caller, true),
         ] {
             let sim = Sim::with_diagnostic(mode, diagnostic);
+            sim.aws.through_profile.set(through_profile);
             sim.script(DESCRIBE, vec![state("pending")]);
             sim.script(INFO, vec![online()]);
             sim.script(SEND, vec![send.clone().unwrap_or_else(|| sent("cmd-0"))]);

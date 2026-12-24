@@ -28,7 +28,9 @@ pub fn refused_in_result(invocation: &Value) -> bool {
 
 /// Whether a failed `send-command` is AWS refusing it, or its role that could not be taken:
 /// `through_profile` is what `Aws::call_routed` said of that very call. The CLI's words are tested
-/// whatever the case of their letters. The lost sign-in is never a refusal.
+/// whatever the case of their letters. The lost sign-in is never a refusal; but a call that went
+/// through the profile and found no credentials is one, since the profile then names no role it can
+/// take, and the runner answers it as [`AwsError::Failed`].
 pub fn refused_at_send(error: &AwsError, through_profile: bool) -> bool {
     let AwsError::Failed(words) = error else {
         return false;
@@ -36,7 +38,13 @@ pub fn refused_at_send(error: &AwsError, through_profile: bool) -> bool {
     let words = words.to_lowercase();
     let holds = |texts: &[&str]| texts.iter().any(|text| words.contains(text));
     holds(&["accessdenied", "assumerole"])
-        || (through_profile && holds(&[RUN_COMMAND_PROFILE, "source_profile", "source profile"]))
+        || (through_profile
+            && holds(&[
+                RUN_COMMAND_PROFILE,
+                "source_profile",
+                "source profile",
+                "unable to locate credentials",
+            ]))
 }
 
 /// Why AWS refused a command, and what puts it right, for the end of a person's message. With no
@@ -73,26 +81,50 @@ pub fn refused_check(id: &str, through_profile: bool) -> String {
 /// A person's message about the patch check of `id` that was refused at its send, with the CLI's
 /// own words.
 pub fn unsent_check(id: &str, through_profile: bool, error: &AwsError) -> String {
-    let words = match error {
-        AwsError::Failed(words) => words.as_str(),
-        AwsError::CannotRun(message) => message.as_str(),
-        AwsError::SignIn => "",
-    };
-    format!("{UNSENT_CHECK}{id}{}: {words}", through(through_profile))
+    format!(
+        "{UNSENT_CHECK}{id}{}: {}",
+        through(through_profile),
+        words_of(error)
+    )
 }
 
-/// The guard's message about the horizon of `id` that AWS refused, at its send or in its result,
-/// with no `agentspace: ` before it, as the guard's failure lines take theirs. It holds none of the
-/// CLI's words: the guard runs unwatched, and its log is not where a person first meets them.
+/// The CLI's own words of a refused send.
+fn words_of(error: &AwsError) -> &str {
+    match error {
+        AwsError::Failed(words) => words,
+        AwsError::CannotRun(message) => message,
+        AwsError::SignIn => "",
+    }
+}
+
+/// What to check of the profile's role, for the guard, which tries again by itself.
+const CHECK_THE_ROLE: &str =
+    "Check that its role can be taken and covers this host (README, Rules).";
+
+/// The guard's message about the horizon of `id` that AWS refused in its result, with no
+/// `agentspace: ` before it, as the guard's failure lines take theirs. The CLI gave no words for it.
 pub fn refused_horizon(id: &str, through_profile: bool) -> String {
     let cause = if through_profile {
-        format!(
-            "It was sent through the {RUN_COMMAND_PROFILE} profile. Check that its role can be taken and covers this host (README, Rules)."
-        )
+        format!("It was sent through the {RUN_COMMAND_PROFILE} profile. {CHECK_THE_ROLE}")
     } else {
         refused_cause(false)
     };
     format!("Could not send the lease horizon to {id}: AWS refused it (AccessDenied). {cause}")
+}
+
+/// The guard's message about the horizon of `id` that was refused at its send, with the CLI's own
+/// words and then the cause, and no `agentspace: ` before it.
+pub fn unsent_horizon(id: &str, through_profile: bool, error: &AwsError) -> String {
+    let cause = if through_profile {
+        CHECK_THE_ROLE.to_string()
+    } else {
+        refused_cause(false)
+    };
+    format!(
+        "Could not send the lease horizon to {id}{}: {} {cause}",
+        through(through_profile),
+        words_of(error)
+    )
 }
 
 /// Whether a failure's message is [`refused_check`]'s or [`unsent_check`]'s, so that a provisioning
@@ -133,13 +165,16 @@ mod tests {
     }
 
     /// The AWS CLI's own wordings for a role that cannot be taken (botocore's).
-    const ROLE_WORDS: [&str; 6] = [
+    const ROLE_WORDS: [&str; 8] = [
         "The config profile (agentspace-run-command) could not be found",
         "The source_profile \"x\" referenced in the profile \"agentspace-run-command\" does not exist.",
         "The profile \"agentspace-run-command\" contains both source_profile and credential_source.",
         "Partial credentials found in assume-role, missing: source_profile or credential_source",
         "The source profile \"x\" must have credentials.",
         "An error occurred (AccessDenied) when calling the AssumeRole operation: not authorized",
+        // A profile with no `role_arn` under its header, in AWS CLI v2's two forms.
+        "Unable to locate credentials. You can configure credentials by running \"aws login\".",
+        "An error occurred (NoCredentials): Unable to locate credentials. You can configure credentials by running \"aws login\".",
     ];
 
     fn failed(words: &str) -> AwsError {
@@ -159,7 +194,10 @@ mod tests {
         }
         // Without the profile only the words AWS itself refuses with count.
         let plain = ROLE_WORDS.map(|words| refused_at_send(&failed(words), false));
-        assert_eq!(plain, [false, false, false, false, false, true]);
+        assert_eq!(
+            plain,
+            [false, false, false, false, false, true, false, false]
+        );
     }
 
     #[test]
@@ -216,6 +254,23 @@ mod tests {
         );
     }
 
+    #[test]
+    fn a_horizon_refused_at_its_send_holds_the_clis_words_and_then_the_cause() {
+        assert_eq!(
+            unsent_horizon(ID, false, &failed("Some words.")),
+            format!(
+                "Could not send the lease horizon to {ID}: Some words. {}",
+                refused_cause(false)
+            )
+        );
+        assert_eq!(
+            unsent_horizon(ID, true, &failed("Some words.")),
+            format!(
+                "Could not send the lease horizon to {ID} through the agentspace-run-command profile: Some words. Check that its role can be taken and covers this host (README, Rules)."
+            )
+        );
+    }
+
     /// The first message holds `aws login`, as the lost sign-in's does. No reader of that line,
     /// which compares whole lines, can take one for the other, and neither can one that looks for
     /// the sign-in's words inside a longer line.
@@ -229,12 +284,18 @@ mod tests {
             refused_check(ID, true),
             unsent_check(ID, false, &failed(ROLE_WORDS[5])),
             unsent_check(ID, true, &failed(ROLE_WORDS[0])),
+            unsent_check(ID, true, &failed(ROLE_WORDS[6])),
+            unsent_check(ID, true, &failed(ROLE_WORDS[7])),
+            unsent_horizon(ID, false, &failed(ROLE_WORDS[5])),
+            unsent_horizon(ID, true, &failed(ROLE_WORDS[6])),
+            unsent_horizon(ID, true, &failed(ROLE_WORDS[7])),
             refused_cause(false),
             refused_cause(true),
             refused_horizon(ID, false),
             refused_horizon(ID, true),
         ] {
             assert!(!message.contains(bare), "{message}");
+            assert!(!message.contains("sign-in has expired"), "{message}");
             assert!(!message.contains('\n'), "{message}");
         }
     }

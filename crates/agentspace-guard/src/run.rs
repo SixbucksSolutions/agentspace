@@ -24,7 +24,7 @@ use std::time::Duration;
 
 use agentspace_box::{
     Clock, Described, Horizon, HorizonRead, SystemClock, describe_hosts, instance_id_from_stack,
-    read_horizon, refused_horizon, send_horizon_on, stop_host,
+    read_horizon, refused_horizon, send_horizon_on, stop_host, unsent_horizon,
 };
 use agentspace_hosts::{
     HostKey, HostState, Hosts, HostsError, guard_lock_path, host_run_lock_path_keyed, hosts_path,
@@ -520,8 +520,11 @@ fn execute_with(
             Ok(Horizon::Sent {
                 command_id: None, ..
             }) => {}
-            Ok(Horizon::Refused { through_profile }) => {
-                let message = refused_horizon(&instance_id, through_profile);
+            Ok(Horizon::Refused {
+                through_profile,
+                error,
+            }) => {
+                let message = unsent_horizon(&instance_id, through_profile, &error);
                 run.host_failed(index, &names[index], "horizon", &message);
             }
             Err(f) if is_sign_in(&f) => return Err(run.sign_in("horizon", f)),
@@ -950,7 +953,8 @@ mod flow_tests {
         }
     }
 
-    /// A refusal at the send has the same line, its result is not read, and the other host's is.
+    /// A refusal at the send fails its host's part with the CLI's own words and then the cause; its
+    /// result is not read, and the other host's is.
     #[test]
     fn a_horizon_refused_at_its_send_fails_its_hosts_part_and_is_not_read() {
         for (through, words) in [
@@ -958,6 +962,16 @@ mod flow_tests {
             (
                 true,
                 "The config profile (agentspace-run-command) could not be found",
+            ),
+            // A profile with no role: the text names `aws login` and is no lost sign-in, so the
+            // run goes on to the other host.
+            (
+                true,
+                "Unable to locate credentials. You can configure credentials by running \"aws login\".",
+            ),
+            (
+                true,
+                "An error occurred (NoCredentials): Unable to locate credentials. You can configure credentials by running \"aws login\".",
             ),
         ] {
             let (w, mut aws) = fleet(|_| status("Success"));
@@ -972,13 +986,16 @@ mod flow_tests {
             let say = FakeSay::default();
             let report = w.run_on(&say, &aws, &FakeClock::default());
             assert_eq!(report.failed, 1);
+            let error = AwsError::Failed(words.to_string());
+            let message = unsent_horizon(IDS[0], through, &error);
+            assert!(message.contains(words) && !message.contains("AWS refused it"));
             assert_eq!(
                 *say.warnings.borrow(),
-                [format!(
-                    "agentspace: Host 'alpha': {}",
-                    refused_horizon(IDS[0], through)
-                )]
+                [format!("agentspace: Host 'alpha': {message}")]
             );
+            assert!(w.log().last().unwrap().ends_with(&format!(
+                "Z host=alpha failed step=horizon reason={message}"
+            )));
             let calls = aws.calls.borrow();
             assert_eq!(calls.last().unwrap(), &format!("read {}", IDS[1]));
             assert!(!calls.contains(&format!("read {}", IDS[0])));

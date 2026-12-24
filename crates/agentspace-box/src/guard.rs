@@ -228,7 +228,10 @@ pub fn send_horizon_on(
             .and_then(Value::as_str)
             .map(str::to_string),
         Err(error) if refused::refused_at_send(&error, through_profile) => {
-            return Ok(Horizon::Refused { through_profile });
+            return Ok(Horizon::Refused {
+                through_profile,
+                error,
+            });
         }
         // The CLI ended well and only its answer could not be read: the horizon was sent.
         Err(AwsError::Failed(words)) if words == ANSWER_NOT_JSON => None,
@@ -256,8 +259,12 @@ pub enum Horizon {
         command_id: Option<String>,
         through_profile: bool,
     },
-    /// AWS refused the send, or its role could not be taken ([`crate::refused_at_send`]).
-    Refused { through_profile: bool },
+    /// AWS refused the send, or its role could not be taken ([`crate::refused_at_send`]). `error` is
+    /// the CLI's own, for [`crate::unsent_horizon`].
+    Refused {
+        through_profile: bool,
+        error: AwsError,
+    },
 }
 
 /// How a sent horizon's command stands at one reading.
@@ -737,9 +744,10 @@ mod tests {
         }
         let refused = AwsError::Failed("An error occurred (AccessDeniedException)".to_string());
         assert_eq!(
-            sent(Err(refused)),
+            sent(Err(refused.clone())),
             Horizon::Refused {
-                through_profile: false
+                through_profile: false,
+                error: refused
             }
         );
     }

@@ -724,6 +724,21 @@ mod tests {
         );
         assert_eq!(*f.lines.borrow(), vec![checking()]);
         assert!(f.sleeps.borrow().is_empty());
+        // A profile with no role: AWS CLI v2 names `aws login`, and it is no lost sign-in.
+        for no_role in [
+            "Unable to locate credentials. You can configure credentials by running \"aws login\".",
+            "An error occurred (NoCredentials): Unable to locate credentials. You can configure credentials by running \"aws login\".",
+        ] {
+            let f = fake();
+            let failure = wait(&Through(script(no_role)), &f, &f, ID, "agentspace").unwrap_err();
+            assert_eq!(
+                failure.message,
+                format!(
+                    "agentspace: The patch check could not be sent to {ID} through the agentspace-run-command profile: {no_role}"
+                )
+            );
+            assert!(f.sleeps.borrow().is_empty());
+        }
         // The lost sign-in stays the lost sign-in with the profile in use.
         let aws = Through(Script::new(vec![
             ping(Some("Online")),

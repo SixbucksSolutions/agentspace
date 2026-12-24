@@ -71,7 +71,8 @@
 //!
 //! A command AWS refuses (operator.md, AWS failures; D195 R4): [`refused_in_result`] and
 //! [`refused_at_send`] decide it for every program, and [`refused_check`], [`unsent_check`],
-//! [`refused_horizon`], [`refused_cause`] and [`through`] word it; [`is_refused_check`] knows the first two again.
+//! [`refused_horizon`], [`unsent_horizon`], [`refused_cause`] and [`through`] word it;
+//! [`is_refused_check`] knows the first two again.
 //!
 //! The seams and helpers:
 //! - [`Clock`], with [`SystemClock`] the real one.
@@ -110,7 +111,7 @@ pub use guard::{
 pub use launch_time::{nanos_since_epoch, parse as parse_aws_time};
 pub use refused::{
     is_refused_check, refused_at_send, refused_cause, refused_check, refused_horizon,
-    refused_in_result, through, unsent_check,
+    refused_in_result, through, unsent_check, unsent_horizon,
 };
 pub use region_read::{ById, instance_information_by_id, instances_by_id, volumes_by_id};
 pub use run_command::parameters as run_command_parameters;
