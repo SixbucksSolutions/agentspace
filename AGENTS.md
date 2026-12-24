@@ -481,7 +481,8 @@ lease API: projects ask for compute and get a way to SSH in, without knowing wha
   laptop at 3:29pm** that day on Terry's word ("yes on install"), a release build of 4b05ef0c (8 files, 0 mismatched; the keeper
   program not restarted), after a new AWS sign-in, since each host's next start is then a full run. agentspace's own connection
   answers by both names. agentspace's own connection is moved first, then each project's on Terry's word ("would like to slow roll the
-  cutover"). xpired is pre-approved for the first `2xl`, which is #0518's live check. v1.13's epic stays In Progress until
+  cutover"). **#0518's live check passed** at 3:42pm: xpired's first `2xl` lease was
+  `ready` on an `m9g.8xlarge` in 3 minutes 45 seconds, a full run included, with 32 vCPUs. v1.13's epic stays In Progress until
   #0509 is done. #0520, found that day, is in Backlog until Terry says which release takes it, like #0516.
 - **Where v1.0 got to before its layout:** D105 to D121 in [docs/decisions.md](docs/decisions.md), from
   2026-11-28. The real project is ItineraryWatch, on `linux/arm64` (D105, D106, D109, D110). Every
