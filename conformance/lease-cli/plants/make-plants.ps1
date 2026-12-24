@@ -12,7 +12,7 @@
 #            <Out>\planted-<plNN>, the plant's one edit is made in it, and its patch is written to
 #            <Out>\patches\<plNN>.patch.
 #   -Ref     The commit whose tree is planted; HEAD by default. The patches beside this script were
-#            made against f1f3858.
+#            made against f1f3858, and those of the lines #0519 changed were made again for it.
 #   -Plants  The plants to make; pl01 to pl15 and p17 by default.
 #
 # Each plant is one exact edit: its text MUST be found exactly once in its file, and the file's hash
@@ -33,7 +33,7 @@ $renew = 'crates/agentspace-cli/src/commands/renew.rs'
 $defs = @{
   pl01 = @{ File = 'crates/agentspace-cli/src/commands/create.rs'; Old = "    if ready && let Some(record) = next.leases.last() {`n        keep_stable("; New = "    if false && ready && let Some(record) = next.leases.last() {`n        keep_stable(" }
   pl02 = @{ File = 'crates/agentspace-driver-ec2/src/pending.rs'; Old = "                            &file.leases,`n                            project,`n                            &lease_platform,"; New = "                            &[],`n                            project,`n                            &lease_platform," }
-  pl03 = @{ File = $renew; Old = "            keep_stable(`n                Sub::Renew,`n                ssh_dir.as_deref(),`n                &next.leases,`n                &next.leases[index],`n                now,`n            );`n"; New = "            let _ = (&ssh_dir, &next.leases, index, now);`n" }
+  pl03 = @{ File = $renew; Old = "            keep_stable(`n                Sub::Renew,`n                paths.home(),`n                ssh_dir.as_deref(),`n                &next.leases,`n                &next.leases[index],`n                now,`n            );`n"; New = "            let _ = (&ssh_dir, &next.leases, index, now);`n" }
   pl04 = @{ File = 'crates/agentspace-cli/src/commands/release.rs'; Old = "                Some(&ctx.ssh_dir),`n                &next.leases,"; New = "                Some(&ctx.ssh_dir),`n                &file.leases," }
   pl05 = @{ File = $stable; Old = "At::Mine(_) => match fs::remove_file(&path) {"; New = "At::Mine(_) => match Ok::<(), io::Error>(()) {" }
   pl06 = @{ File = $stable; Old = "    if platform == NAMELESS_PLATFORM {`n        format!(`"agentspace-project.{project}`")"; New = "    if platform == NAMELESS_PLATFORM || true {`n        format!(`"agentspace-project.{project}`")" }

@@ -9,8 +9,8 @@ diff --git a/crates/agentspace-cli/src/commands/create.rs b/crates/agentspace-cl
      let checked = flag(cmd, WAIT).map(|_| (world.now)());
      let held = lock(dir).map_err(store_error)?;
      // The clock is read once the lock is held, never before a wait on it.
-@@ -490,6 +489,7 @@ fn create_once(
-         keep_stable(Sub::Create, Some(&ctx.ssh_dir), &next.leases, record, now);
+@@ -497,6 +496,7 @@ fn create_once(
+         );
      }
      drop(held);
 +    sign_in::check(world, &paths, Sub::Create, "No lease was made.")?;
@@ -28,7 +28,7 @@ diff --git a/crates/agentspace-cli/src/commands/renew.rs b/crates/agentspace-cli
      let held = lock(dir).map_err(store_error)?;
      // The clock is read once the lock is held, so a renew that waited on it decides expiry with
      // the time it reads the lease at (lease-api.md, States; driver.md, Renew a lease).
-@@ -133,6 +132,9 @@ pub fn renew(cmd: &ParsedCommand, world: &World<'_>) -> Result<Value, LeaseError
+@@ -134,6 +133,9 @@ pub fn renew(cmd: &ParsedCommand, world: &World<'_>) -> Result<Value, LeaseError
              Err(error)
          }
      };

@@ -1,10 +1,10 @@
 diff --git a/crates/agentspace-alias/src/stable.rs b/crates/agentspace-alias/src/stable.rs
-index 42e3794..75faaa3 100644
+index c1682e8d..b8c82993 100644
 --- a/crates/agentspace-alias/src/stable.rs
 +++ b/crates/agentspace-alias/src/stable.rs
-@@ -47,7 +47,7 @@ const NAMELESS_PLATFORM: &str = "linux/arm64";
- /// stable alias", Its name; D118, D91). `project` and `platform` are the normalized values a lease
- /// record stores, and are used as given.
+@@ -52,7 +52,7 @@ const NAMELESS_PLATFORM: &str = "linux/arm64";
+ /// `Host` line (D194). `project` and `platform` are the normalized values a lease record stores, and
+ /// are used as given.
  pub fn stable_alias_name(project: &str, platform: &str) -> String {
 -    if platform == NAMELESS_PLATFORM {
 +    if platform == "no-such-platform" {

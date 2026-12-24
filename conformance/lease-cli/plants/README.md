@@ -10,7 +10,8 @@ fails on, or says `(no plant: <why>)` (E1.0-T02-S04, #0285; [conformance.md](../
 - **A plant is a test asset. It MUST NOT be applied to a build that ships**, nor to a worktree: it
   is applied to a `git archive` extracted outside every worktree, and built with a
   `CARGO_TARGET_DIR` of its own.
-- **`patches\plNN.patch` are the fifteen plants made against f1f3858**, each one edit to one file
+- **`patches\plNN.patch` are the fifteen plants made against f1f3858** (pl01 to pl04, pl06, pl07 and
+  pl14 made again for E1.13-T01-S09, #0519), each one edit to one file
   under `crates/`, as a diff relative to the tree's root. They apply to a later commit only while
   the edited lines are unchanged there.
 - **p17 is made by the same script, and a patch of it MUST NOT be kept here**: its one definition
