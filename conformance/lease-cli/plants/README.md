@@ -402,4 +402,4 @@ plants".
 | rc33 | `agentspace-cli/src/commands/show.rs` | A `--wait` reads the note before the driver's check at its first poll | `a_wait_whose_first_check_starts_a_new_run_does_not_end_on_the_old_note` and 2 more |
 | rc34 | `agentspace-cli/src/commands/show.rs` | A `--wait` does not end on a note | `a_refused_setup_ends_a_wait_with_the_lease_pending_and_one_line` and 2 more |
 | rc35 | `agentspace-cli/src/commands/create.rs` | A plain `create` of a pending lease writes the line | `the_refusal_is_told_for_a_pending_lease_of_get_or_a_wait_alone` and 13 more that expect no line from a `create` |
-| rc40 | `agentspace-cli/src/commands/show.rs` | A `--wait` reads the note after the driver's check at its later polls too | RC40TESTS |
+| rc40 | `agentspace-cli/src/commands/show.rs` | A `--wait` reads the note after the driver's check at its later polls too | `a_run_refused_after_more_than_five_minutes_ends_the_wait` and 2 more |
