@@ -20,7 +20,7 @@
 # A command refused in its result is `Status` Failed with `StatusDetails` AccessDenied; one refused at the send is a
 # `send-command` that exits non-zero with the AWS CLI's words.
 #
-# The plants each result names, `rc1` to `rc19`, `rc37` and `rc38`, are in docs/conformance.md, "E1.13-T01-S05's cases and plants".
+# The plants each result names, `rc1` to `rc19`, `rc37`, `rc38`, `rc41` and `rc42`, are in docs/conformance.md, "E1.13-T01-S05's cases and plants".
 #
 # SAFETY. The harness points USERPROFILE, HOME, LOCALAPPDATA and APPDATA into the throwaway home and removes every
 # AWS credential. Before any program that can reach AWS starts, the check confirms under the same environment that
@@ -253,7 +253,7 @@ $forms = @(
   @{ Key = 'provision-result-role'; Kind = 'result-role'; Role = $true; Send = $false; Say = 'in its result, through the profile'; Tag = '(plants rc4-result-not-refused, rc5-no-note, rc37-read-carries-role)' }
   @{ Key = 'provision-send'; Kind = 'send'; Role = $false; Send = $true; Say = 'at the send, without the profile'; Tag = '(plants rc5-no-note, rc7-send-not-refused)' }
   @{ Key = 'provision-send-role'; Kind = 'send-role'; Role = $true; Send = $true; Say = 'at the send, through the profile'; Tag = '(plants rc5-no-note, rc7-send-not-refused, rc38-plain-retry)' }
-  @{ Key = 'provision-half-made'; Kind = 'send-role'; Role = $true; Send = $true; Half = $true; Say = "at the send, through a half-made profile, in AWS CLI v2's words that it found no credentials, which the log names the profile for and not a lost sign-in"; Tag = '(plants rc1-no-profile, rc5-no-note, rc7-send-not-refused, rc38-plain-retry)' }
+  @{ Key = 'provision-half-made'; Kind = 'send-role'; Role = $true; Send = $true; Half = $true; Say = "at the send, through a half-made profile, in AWS CLI v2's words that it found no credentials, which the log names the profile for and not a lost sign-in"; Tag = '(plants rc1-no-profile, rc5-no-note, rc7-send-not-refused, rc38-plain-retry, rc41-half-made-is-sign-in)' }
 )
 foreach ($f in $forms) {
   if (-not (Get-Selected $f.Key)) { continue }
@@ -431,7 +431,7 @@ if (Get-Selected 'note-resync') {
 
 # ---- A quick start -------------------------------------------------------------------------------------------------------
 if (Get-Selected 'quick-refused') {
-  $name = "${pv}: a quick start whose patch check is refused in its result, through the profile, goes on: it records the host ready, leaves no note, and its warning is one quick warning reason= line of the log (plants rc1-no-profile, rc4-result-not-refused, rc14-up-fails, rc37-read-carries-role)"
+  $name = "${pv}: a quick start whose patch check is refused in its result, through the profile, goes on: it records the host ready, leaves no note, and its warning is one quick warning reason= line of the log (plants rc1-no-profile, rc4-result-not-refused, rc14-up-fails, rc37-read-carries-role, rc42-quick-warning-unlogged)"
   Invoke-HpInHome -Name $name -Body {
     param($h, $s)
     Initialize-RcProvisionHome $h $s -Ready
@@ -569,7 +569,7 @@ if (Get-Selected 'proxy-send-role') {
   }
 }
 if (Get-Selected 'proxy-half-made') {
-  $name = "${cd}: the ProxyCommand whose send through a half-made profile answers that it found no credentials takes it as a refusal and no lost sign-in: it connects anyway, with the one line and none of the CLI's words (plants rc1-no-profile, rc7-send-not-refused, rc16-proxy-stops, rc17-proxy-leaks, rc38-plain-retry)"
+  $name = "${cd}: the ProxyCommand whose send through a half-made profile answers that it found no credentials takes it as a refusal and no lost sign-in: it connects anyway, with the one line and none of the CLI's words (plants rc1-no-profile, rc7-send-not-refused, rc16-proxy-stops, rc17-proxy-leaks, rc38-plain-retry, rc41-half-made-is-sign-in)"
   Invoke-HpInHome -Name $name -Body {
     param($h, $s)
     Initialize-RcHome $h $s

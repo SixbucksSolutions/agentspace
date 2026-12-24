@@ -1,0 +1,15 @@
+diff --git a/crates/agentspace-run/src/lib.rs b/crates/agentspace-run/src/lib.rs
+index f6f5ca2c..dfbb9892 100644
+--- a/crates/agentspace-run/src/lib.rs
++++ b/crates/agentspace-run/src/lib.rs
+@@ -729,10 +729,6 @@ fn aws_failure(
+     if text.is_empty() {
+         text = String::from_utf8_lossy(stdout).trim().to_string();
+     }
+-    // Tested before the sign-in test, which the same text would pass.
+-    if through_profile && is_profile_without_credentials(&text) {
+-        return AwsError::Failed(text);
+-    }
+     if is_sign_in_failure(&text) {
+         return AwsError::SignIn;
+     }

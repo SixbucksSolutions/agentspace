@@ -6152,7 +6152,7 @@ The stand-in `aws` of the operator lane already records every call with all its 
 CLI makes no `send-command`, so its stand-in is unchanged.
 
 **The plants** (one fault each; a result's tag names the plants it MUST fail under). Their patches are
-`rc1` to `rc26` and `rc36` to `rc39` in `conformance/operator/plants/patches`, and `rc27` to `rc35` and `rc40` in
+`rc1` to `rc26`, `rc36` to `rc39`, `rc41` and `rc42` in `conformance/operator/plants/patches`, and `rc27` to `rc35` and `rc40` in
 `conformance/lease-cli/plants/patches`; each folder's README gives the file each one edits and the Rust tests it
 fails.
 
@@ -6198,6 +6198,8 @@ fails.
 | `rc38-plain-retry` | A send through the profile that fails is sent again with the plain sign-in, in silence | The CLI's six wordings, and the refusals at the send through the profile of a provisioning run, `up` and the ProxyCommand, the half-made profile's included |
 | `rc39-reads-before-stop` | The guard sends its horizons and reads their results before it stops any host | The horizon refused in its result beside a due host |
 | `rc40-wait-reads-after-check` | A `--wait` reads the note after the driver's check at its later polls too | The `get --wait` for a run begun over 5 minutes before and then refused |
+| `rc41-half-made-is-sign-in` | A send through the profile that finds no credentials is taken as the lost sign-in | The half-made profile's refusals, of a provisioning run and of the ProxyCommand |
+| `rc42-quick-warning-unlogged` | A quick start's refused patch check is not in the run's log | The refused quick start |
 
 - **A plant MAY fail results that carry no tag of it**, where another case shows the same behavior;
   `scripts\plant-verdict.ps1` counts them as untagged.

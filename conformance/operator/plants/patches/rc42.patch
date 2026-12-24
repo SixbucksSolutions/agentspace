@@ -1,0 +1,12 @@
+diff --git a/crates/agentspace-sync/src/provision.rs b/crates/agentspace-sync/src/provision.rs
+index 793c0fd9..1a20c189 100644
+--- a/crates/agentspace-sync/src/provision.rs
++++ b/crates/agentspace-sync/src/provision.rs
+@@ -106,7 +106,6 @@ impl Say for QuickLogged<'_> {
+     }
+ 
+     fn warning(&self, person: &str) {
+-        self.log.line("quick", "warning", Some(person));
+         self.say.warning(person);
+     }
+ 

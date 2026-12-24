@@ -11,7 +11,7 @@ RFC 2119 keywords; the capitals are load-bearing.
 `zn1` to `zn12`, [The v1.11 zone plants](#the-v111-zone-plants), E1.13-T01-S03's, `rg1` to `rg16`,
 [The v1.13 region read plants](#the-v113-region-read-plants), and E1.13-T01-S08's, `vl1` to `vl3`,
 [The v1.13 failed deploy reason plants](#the-v113-failed-deploy-reason-plants), and E1.13-T01-S05's,
-`rc1` to `rc26` and `rc36` to `rc39`, [The v1.13 Run Command plants](#the-v113-run-command-plants).
+`rc1` to `rc26`, `rc36` to `rc39`, `rc41` and `rc42`, [The v1.13 Run Command plants](#the-v113-run-command-plants).
 Everything else on this page is E1.0-T04-S01's, and its rules for a tag, a patch and a run bind all ten.
 
 These are the plants of #0306 (E1.0-T04-S01; D128, "the box ends") that #0308 (E1.0-T05-S01) kept: R1,
@@ -485,7 +485,7 @@ A test named with no module is one of `agentspace-sync/src/tests.rs`.
 
 **RFC 2119 keywords again.** E1.13-T01-S05 (#0509; D195) sends `ssm send-command` through the
 `agentspace-run-command` profile and names a command AWS refused. Its plants in this lane are `patches/rc1.patch`
-to `rc26.patch` and `rc36.patch` to `rc39.patch`; `rc27` to `rc35` and `rc40` are the lease-cli lane's
+to `rc26.patch`, `rc36.patch` to `rc39.patch`, `rc41.patch` and `rc42.patch`; `rc27` to `rc35` and `rc40` are the lease-cli lane's
 ([its README](../../lease-cli/plants/README.md#the-v113-run-refused-note-plants)). Their tags and the results each
 one MUST fail are in [conformance.md](../../../docs/conformance.md), "E1.13-T01-S05's cases and plants".
 
@@ -533,6 +533,8 @@ one MUST fail are in [conformance.md](../../../docs/conformance.md), "E1.13-T01-
 | rc37 | `agentspace-run/src/lib.rs` | `get-command-invocation` goes through the profile too | `only_send_command_is_a_run_command` and 3 more |
 | rc38 | `agentspace-run/src/lib.rs` | A failed send through the profile is sent again with the plain sign-in | `a_role_that_cannot_be_taken_fails_with_no_second_call` and 1 more |
 | rc39 | `agentspace-guard/src/run.rs` | Every send and reading comes before the stops | `a_horizon_refused_in_its_result_fails_its_hosts_part_alone` and 5 more |
+| rc41 | `agentspace-run/src/lib.rs` | A send through the profile that finds no credentials is taken as the lost sign-in | `no_credentials_through_the_profile_is_no_lost_sign_in` |
+| rc42 | `agentspace-sync/src/provision.rs` | A quick start's refused patch check is not in the run's log | `a_quick_start_whose_check_is_refused_goes_on_and_logs_its_warning` |
 
 ## Retired by #0308
 
