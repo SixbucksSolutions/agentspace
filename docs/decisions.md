@@ -10264,6 +10264,11 @@ the names every session is reached by.
 - **N4, only this name changes.** A lease's own alias stays, and so does the operator's `agentspace-host.<project>`, which is
   also the name a host's key is known by.
 - **N5, texts:** README, using-agentspace.md, state.md, the keeper's handoff and bootstrap's comment give the new name.
+- **The Claude app takes a `Host` line of two names, shown by 2:30pm Eastern, 2026-12-24.** The keeper added a temporary
+  copy of agentspace's own entry under two made-up names, on Terry's word, and Terry's "Test connection" in the app's
+  "Add SSH connection" connected by each. The app runs Windows' own `ssh.exe`. So one `Host` line stands, and the
+  fallback of two `Host` blocks is dropped. **Terry wants a slow cutover** ("would like to slow roll the cutover"): each
+  project's saved connection is moved to its new name on Terry's word, agentspace's first, and MAY stay on the old one.
 - **N6, the way back is tried before the install:** the build before it writes the old name again at the next lease command.
 - **The layout:** one story, E1.13-T01-S09, on agentspace's EC2 host with one dev lead, cap 3 hours, merged after #0518, with
   a Windows check. It is shown live on agentspace's own host before any other project's is touched.
