@@ -168,7 +168,7 @@ fn the_specs_own_examples_of_meets() {
 
 #[test]
 fn a_type_the_map_does_not_hold_meets_no_size() {
-    // driver.md: "A type the map does not hold meets no size", `m9g.12xlarge` and the empty text
+    // driver.md: "A type the map does not hold meets no size", `m9g.16xlarge` and the empty text
     // among them; the type is compared exactly, with its case.
     for ty in [
         "m9g.12xlarge",

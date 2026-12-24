@@ -12,9 +12,21 @@
 //!   events newer than the stack's own `CREATE_IN_PROGRESS` or `UPDATE_IN_PROGRESS`, which began it.
 //! - **With that beginning event not within what was read, there MUST be no reason**, since the
 //!   events read could then be an older operation's too.
+//! - **The beginning event MUST be no older than 60 seconds before the run started its deploy**, by
+//!   the run's own wall clock: a deploy refused before its change set runs adds no event, so the
+//!   newest beginning event is then an older operation's. The 60 seconds allow for the difference
+//!   between the two clocks. A `Timestamp` that is older, missing or not of its form gives no
+//!   reason.
 
+use std::time::{Duration, SystemTime};
+
+use agentspace_box::{nanos_since_epoch, parse_aws_time};
 use agentspace_operator_api::{Aws, Call, Output};
 use serde_json::Value;
+
+/// How long before the run started its deploy the event that began the operation MAY be stamped,
+/// for the difference between the run's clock and AWS's.
+const CLOCK_DIFFERENCE: Duration = Duration::from_secs(60);
 
 /// The call's arguments after the stack's name. **agentspace-run gives no AWS call a time limit**,
 /// so this one passes the AWS CLI's own, and the newest 100 events are all it reads.
@@ -28,9 +40,14 @@ const LIMITS: [&str; 6] = [
 ];
 
 /// One `cloudformation describe-stack-events --stack-name <stack>` (JSON) in `region`, the region
-/// the failed deploy acted in, read by [`reason`]. `None` when the call fails, its answer has no
-/// reason, or it is not of its form.
-pub(crate) fn read_reason(aws: &dyn Aws, region: &str, stack: &str) -> Option<String> {
+/// the failed deploy acted in, read by [`reason`] with `started`, the time the run started that
+/// deploy. `None` when the call fails, its answer has no reason, or it is not of its form.
+pub(crate) fn read_reason(
+    aws: &dyn Aws,
+    region: &str,
+    stack: &str,
+    started: SystemTime,
+) -> Option<String> {
     let mut args = vec!["--stack-name", stack];
     args.extend(LIMITS);
     let answer = aws
@@ -42,20 +59,22 @@ pub(crate) fn read_reason(aws: &dyn Aws, region: &str, stack: &str) -> Option<St
             output: Output::Json,
         })
         .ok()?;
-    reason(&answer).map(str::to_string)
+    reason(&answer, started).map(str::to_string)
 }
 
-/// Why the stack's newest operation failed, from `describe-stack-events`' answer, whose
-/// `StackEvents` are newest first: the `ResourceStatusReason` of the oldest event of the operation
-/// whose `ResourceStatus` ends `_FAILED` and that has a non-empty one. `None` when no event
-/// qualifies, when the event that began the operation is not in the answer, and when `StackEvents`
-/// is no list or an event up to that one has no `ResourceStatus`.
-pub(crate) fn reason(answer: &Value) -> Option<&str> {
+/// Why the operation of the deploy started at `started` failed, from `describe-stack-events`'
+/// answer, whose `StackEvents` are newest first: the `ResourceStatusReason` of the oldest event of
+/// the operation whose `ResourceStatus` ends `_FAILED` and that has a non-empty one. `None` when no
+/// event qualifies, when the event that began the operation is not in the answer or is not of this
+/// deploy ([`is_since`]), and when `StackEvents` is no list or an event up to that one has no
+/// `ResourceStatus`. The reading stops at the first beginning event and never goes on to an older
+/// one.
+pub(crate) fn reason(answer: &Value, started: SystemTime) -> Option<&str> {
     let mut oldest = None;
     for event in answer.get("StackEvents")?.as_array()? {
         let status = member(event, "ResourceStatus")?;
         if begins_the_operation(event, status) {
-            return oldest;
+            return oldest.filter(|_| is_since(event, started));
         }
         if status.ends_with("_FAILED")
             && let Some(reason) = member(event, "ResourceStatusReason")
@@ -76,6 +95,15 @@ fn begins_the_operation(event: &Value, status: &str) -> bool {
         && member(event, "ResourceType") == Some("AWS::CloudFormation::Stack")
         && member(event, "StackId").is_some()
         && member(event, "PhysicalResourceId") == member(event, "StackId")
+}
+
+/// Whether `event`'s `Timestamp` is no earlier than [`CLOCK_DIFFERENCE`] before `started`. One that
+/// is missing, no string or not of the AWS CLI's form is not.
+fn is_since(event: &Value, started: SystemTime) -> bool {
+    let earliest = nanos_since_epoch(started) - CLOCK_DIFFERENCE.as_nanos() as i128;
+    member(event, "Timestamp")
+        .and_then(parse_aws_time)
+        .is_some_and(|at| at >= earliest)
 }
 
 /// The string member `name` of `event`, or `None`.
@@ -106,8 +134,18 @@ mod tests {
         event("AWS::EC2::Instance", "i-0a0a0a0a0a0a0a0a0", status, reason)
     }
 
+    /// When the run of these tests started its deploy, and the time of its operation's events.
+    const STARTED: &str = "2026-12-24T17:12:34+00:00";
+    const AFTER: &str = "2026-12-24T17:12:35.123000+00:00";
+
+    fn started() -> SystemTime {
+        let nanos = parse_aws_time(STARTED).unwrap();
+        SystemTime::UNIX_EPOCH + Duration::from_nanos(u64::try_from(nanos).unwrap())
+    }
+
     fn event(kind: &str, physical: &str, status: &str, reason: Option<&str>) -> Value {
         let mut event = json!({
+            "Timestamp": AFTER,
             "StackId": STACK_ID,
             "ResourceType": kind,
             "PhysicalResourceId": physical,
@@ -121,7 +159,26 @@ mod tests {
 
     /// The reason in an answer of `events`, newest first.
     fn of(events: &[Value]) -> Option<String> {
-        reason(&json!({ "StackEvents": events })).map(str::to_string)
+        reason(&json!({ "StackEvents": events }), started()).map(str::to_string)
+    }
+
+    /// The events of a failed update whose beginning event's `Timestamp` is `timestamp`, `None` for
+    /// an event with none, and an older operation's failure after it.
+    fn begun_at(timestamp: Option<Value>) -> Vec<Value> {
+        let mut begun = stack("UPDATE_IN_PROGRESS", None);
+        match timestamp {
+            Some(timestamp) => begun["Timestamp"] = timestamp,
+            None => {
+                begun.as_object_mut().unwrap().remove("Timestamp");
+            }
+        }
+        vec![
+            instance("UPDATE_FAILED", Some(VCPU)),
+            begun,
+            stack("UPDATE_ROLLBACK_COMPLETE", None),
+            instance("UPDATE_FAILED", Some("An older operation's reason")),
+            stack("UPDATE_IN_PROGRESS", None),
+        ]
     }
 
     #[test]
@@ -261,10 +318,53 @@ mod tests {
             // An event with no `StackId` is not the stack's own.
             json!({"StackEvents": [
                 instance("UPDATE_FAILED", Some(VCPU)),
-                {"ResourceStatus": "UPDATE_IN_PROGRESS", "ResourceType": "AWS::CloudFormation::Stack"},
+                {"ResourceStatus": "UPDATE_IN_PROGRESS", "ResourceType": "AWS::CloudFormation::Stack",
+                 "Timestamp": AFTER},
             ]}),
         ] {
-            assert_eq!(reason(&answer), None, "{answer}");
+            assert_eq!(reason(&answer, started()), None, "{answer}");
+        }
+    }
+
+    #[test]
+    fn an_operation_begun_over_60_seconds_before_the_deploy_gives_no_reason() {
+        // 61 seconds before the start, and the operation after it has a failure with a reason. The
+        // reading stops there: the older operation's beginning, stamped as this one's, is not used.
+        for at in [
+            "2026-12-24T17:11:33+00:00",
+            "2026-12-24T17:11:33.999999+00:00",
+            "2026-12-24T11:12:34.123000+00:00",
+        ] {
+            assert_eq!(of(&begun_at(Some(json!(at)))), None, "{at}");
+        }
+        // Exactly 60 seconds before still counts, in each form the AWS CLI prints.
+        for at in [
+            "2026-12-24T17:11:34+00:00",
+            "2026-12-24T17:11:34.000000+00:00",
+            "2026-12-24T17:11:34.000Z",
+            "2026-12-24T09:11:34-08:00",
+            AFTER,
+        ] {
+            assert_eq!(
+                of(&begun_at(Some(json!(at)))).as_deref(),
+                Some(VCPU),
+                "{at}"
+            );
+        }
+    }
+
+    #[test]
+    fn a_beginning_event_with_no_timestamp_of_its_form_gives_no_reason() {
+        for at in [
+            None,
+            Some(Value::Null),
+            Some(json!(1_798_132_355)),
+            Some(json!("")),
+            Some(json!("2026-12-24T17:12:35")),
+            Some(json!("yesterday")),
+        ] {
+            let what = format!("{at:?}");
+            assert_eq!(of(&begun_at(at)), None, "{what}");
         }
     }
 
@@ -315,7 +415,7 @@ mod tests {
             (Err(agentspace_operator_api::AwsError::SignIn), None),
         ] {
             let aws = Answers(Default::default(), answer);
-            let got = read_reason(&aws, "us-east-1", "agentspace-host-example");
+            let got = read_reason(&aws, "us-east-1", "agentspace-host-example", started());
             assert_eq!(got.as_deref(), reason);
             assert_eq!(*aws.0.borrow(), [want]);
         }

@@ -6048,21 +6048,27 @@ MUST pass every result line. The schema samples hold the new texts of `plan_too_
 | `conformance/lease-cli/test-help.ps1` | The `--size` row, now three lines, and the closing paragraph, with the old lines asserted gone | [lease-api.md, `create`](lease-api.md#agentspace-lease-create) |
 | `conformance/lease-cli/test-plan-errors.ps1`, `test-plan-turn-ttl.ps1` | `plan_too_large`'s two messages, which call `xl` the largest size a plan takes | [lease-api.md, Fields](lease-api.md#fields) |
 | `conformance/lease-cli/test-resident.ps1` | `--resident --size 2xl` refused as `--size xl` is | [lease-api.md, Command lines](lease-api.md#command-lines) |
-| `conformance/operator/test-unmet-host-provision-size.ps1` | A pending `2xl` lease alone giving `m9g.8xlarge`; the `reason:` results: the vCPU-limit reason on a resize and on a creation, no line when the beginning event was not read, when the read fails or the answer gives none, and the call's arguments | [operator.md, provision](operator.md#provision), step 4.4 |
+| `conformance/operator/test-unmet-host-provision-size.ps1` | A pending `2xl` lease alone giving `m9g.8xlarge`; the `reason:` results: the vCPU-limit reason on a resize and on a creation, no line when the beginning event was not read or has no `Timestamp`, when a deploy refused before its change set leaves an older failed operation newest, when the read fails or the answer gives none, and the call's arguments | [operator.md, provision](operator.md#provision), step 4.4 |
 | `conformance/operator/test-unmet-host-provision-failures.ps1` | The read's place among the calls of a failed deploy; no read for an expired sign-in; a start refused with `VcpuLimitExceeded` logged with AWS's text | The same |
 | `conformance/operator/test-unmet-host-deploy-zone.ps1`, `test-unmet-host-provision-zone.ps1` | The ladder with the `8xlarge` type, and a zone lacking only it passed over | [operator.md, deploy](operator.md#deploy) |
 | `conformance/operator/test-unmet-host-deploy-registry.ps1`, `test-unmet-host-deploy-size.ps1`, `test-unmet-deploy-passthrough.ps1` | A person's `deploy` with a failed `cloudformation deploy` makes no read of the events | The same |
 
 **The plants** (one fault each; a result's tag names the plants it MUST fail under) are operator plants
-for the Windows lane, their patches `conformance/operator/plants/patches/vl1.patch` and `vl2.patch`.
+for the Windows lane, their patches `conformance/operator/plants/patches/vl1.patch` to `vl3.patch`; [their
+README](../conformance/operator/plants/README.md#the-v113-failed-deploy-reason-plants) names the Rust tests
+each one fails.
 
 | Plant | The fault | The results tagged with it |
 |---|---|---|
-| `vl1-old-operation` | The rule of the event that began the operation is ignored, so an older operation's reason can be logged | The log results of the resize refused past the vCPU limit and of the beginning event not read, in `test-unmet-host-provision-size.ps1` |
+| `vl1-old-operation` | The rule of the event that began the operation is ignored, so an older operation's reason can be logged | The log results of the resize refused past the vCPU limit, of the beginning event not read, of the deploy refused before its change set and of the beginning event with no `Timestamp`, in `test-unmet-host-provision-size.ps1` |
 | `vl2-person-deploy` | A person's `deploy` makes the read too | The person's failed deploys in the three files of the table's last row |
+| `vl3-before-deploy` | The time rule is ignored, so an operation begun before the run's deploy is taken for the run's own | The log results of the deploy refused before its change set and of the beginning event with no `Timestamp`, in `test-unmet-host-provision-size.ps1` |
 
 - **What no case shows:** that a real CloudFormation writes the vCPU refusal in the events this way, and
-  that the two timeouts bound a slow call: no stand-in is AWS.
+  that the two timeouts bound a slow call: no stand-in is AWS. The 60 seconds' two sides are
+  `agentspace-sync`'s tests', since no case can set the run's clock.
+- **The `reason:` results stamp their events as each case runs**, the run's own operation after that time
+  and an older one hours before, since the operator under test reads the real clock.
 - **The operator and lease CLI lanes run only on Windows**, so these files were parse-checked and
   alias-checked on the EC2 host, and not run there. Their runs, plants included, are the turn's Windows
   runner's.

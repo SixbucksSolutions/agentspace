@@ -1,5 +1,6 @@
 //! `LaunchTime`, an ISO 8601 date and time with its offset, compared in UTC (operator.md, Calls by
-//! command, What is read from each answer).
+//! command, What is read from each answer). From v1.13 a stack event's `Timestamp`, which the AWS
+//! CLI prints in the same form, is read by the same parser (D193 X6), so the crate exports it.
 
 use std::time::{SystemTime, UNIX_EPOCH};
 
@@ -15,7 +16,7 @@ const NANOS_PER_SECOND: i128 = 1_000_000_000;
 /// A time with no UTC offset is refused: it is a member not of its form (the architect's ruling
 /// of 2026-11-19 for E0.06-T01-S03, in Calls by command), so the step fails with the "Unexpected
 /// answer" message. The AWS CLI always prints one.
-pub(crate) fn parse(text: &str) -> Option<i128> {
+pub fn parse(text: &str) -> Option<i128> {
     let b = text.as_bytes();
     if b.len() < 20 {
         return None;
@@ -85,7 +86,7 @@ pub(crate) fn parse(text: &str) -> Option<i128> {
 }
 
 /// `time` as nanoseconds since the Unix epoch, negative before it.
-pub(crate) fn nanos_since_epoch(time: SystemTime) -> i128 {
+pub fn nanos_since_epoch(time: SystemTime) -> i128 {
     match time.duration_since(UNIX_EPOCH) {
         Ok(after) => after.as_nanos() as i128,
         Err(before) => -(before.duration().as_nanos() as i128),

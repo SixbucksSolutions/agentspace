@@ -669,8 +669,13 @@ fn deploy_failed(
     if let Creation::NoZone(no_zone) = &failed {
         refuse_unoffered_for(ctx, env, at.key, at.log, &no_zone.offered);
     }
-    if let Creation::Deploy { region, stack, .. } = &failed
-        && let Some(reason) = crate::deploy_events::read_reason(at.aws, region, stack)
+    if let Creation::Deploy {
+        region,
+        stack,
+        started,
+        ..
+    } = &failed
+        && let Some(reason) = crate::deploy_events::read_reason(at.aws, region, stack, *started)
     {
         at.log.line("deploy", "aws", Some(&reason));
     }
@@ -2403,12 +2408,14 @@ mod tests {
             failure: failed.clone(),
             region: "us-east-1".to_string(),
             stack: "agentspace-host-example".to_string(),
+            started: std::time::SystemTime::now(),
         };
         let events = |reason: &str| {
+            let after = agentspace_state::format_time(agentspace_state::now() + 600);
             serde_json::json!({"StackEvents": [
                 {"ResourceStatus": "UPDATE_FAILED", "ResourceStatusReason": reason},
                 {"ResourceStatus": "UPDATE_IN_PROGRESS", "ResourceType": "AWS::CloudFormation::Stack",
-                 "StackId": "made-up", "PhysicalResourceId": "made-up"},
+                 "StackId": "made-up", "PhysicalResourceId": "made-up", "Timestamp": after},
             ]})
         };
         let run = |name: &str, aws: &Events, failed: Creation| -> (Failure, Vec<String>) {

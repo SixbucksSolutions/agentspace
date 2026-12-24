@@ -491,6 +491,8 @@ fn run_deploy(
         args.push("--parameter-overrides");
         args.extend(overrides.iter().map(String::as_str));
     }
+    // Taken right before the call: a stack event begun well before it is an older operation's.
+    let started = seams.clock.utc_now();
     aws.call(&Call {
         region,
         service: "cloudformation",
@@ -506,6 +508,7 @@ fn run_deploy(
             ),
             region: region.to_string(),
             stack: stack.to_string(),
+            started,
         },
         // #0034's message, or the whole message for a program that cannot be run.
         other => Creation::Failed(Failure::from(other)),

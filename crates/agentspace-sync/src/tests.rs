@@ -3109,11 +3109,19 @@ mod host_deploy_and_provision {
 
     const EVENTS_CALL: &str = "cloudformation describe-stack-events [json] --stack-name | agentspace-host-example | --max-items | 100 | --cli-connect-timeout | 5 | --cli-read-timeout | 10";
 
-    /// The events of an update the vCPU limit stopped, newest first.
+    /// The events of an update the vCPU limit stopped, newest first, its own after now: the run
+    /// reads an operation's events only from 60 seconds before it started its deploy.
     fn vcpu_events() -> Result<Value, AwsError> {
+        vcpu_events_at(600)
+    }
+
+    /// [`vcpu_events`], stamped `from_now` seconds from the real clock's now.
+    fn vcpu_events_at(from_now: i64) -> Result<Value, AwsError> {
+        let at = agentspace_state::format_time(agentspace_state::now() + from_now);
         let stack = |status: &str| {
             json!({"ResourceType": "AWS::CloudFormation::Stack", "StackId": "made-up-stack-id",
-                   "PhysicalResourceId": "made-up-stack-id", "ResourceStatus": status})
+                   "PhysicalResourceId": "made-up-stack-id", "ResourceStatus": status,
+                   "Timestamp": at})
         };
         Ok(json!({"StackEvents": [
             stack("UPDATE_ROLLBACK_COMPLETE"),
@@ -3190,6 +3198,26 @@ mod host_deploy_and_provision {
                 "{what}"
             );
         }
+    }
+
+    /// X6 (D193): a deploy refused before its change set adds no event, so the newest operation in
+    /// the stack's events is an older one, whose reason the run MUST NOT log. The events are read,
+    /// and no `deploy aws` line is written.
+    #[test]
+    fn a_runs_deploy_refused_over_an_older_operations_events_logs_no_reason() {
+        let (w, aws) = refused_world(
+            "vcpu-older",
+            AwsError::Failed("boom".into()),
+            vcpu_events_at(-6 * 3600),
+        );
+        let f = provision(&w, &aws, &FakeSay::default()).unwrap_err();
+        assert_eq!(f.message, DEPLOY_FAILED);
+        assert_eq!(aws.calls().last().map(String::as_str), Some(EVENTS_CALL));
+        let lines = log_lines(&w);
+        assert!(
+            !lines.iter().any(|l| l.starts_with("deploy aws ")),
+            "{lines:?}"
+        );
     }
 
     /// A sign-in that expired, and an `aws` that cannot be run, make no read; a person's `deploy`

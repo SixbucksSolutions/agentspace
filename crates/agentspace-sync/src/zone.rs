@@ -21,6 +21,7 @@
 //!   alone.
 
 use std::path::Path;
+use std::time::SystemTime;
 
 use agentspace_driver_ec2::{SIZES, instance_type_on};
 use agentspace_operator_api::{Aws, Call, Failure, Output};
@@ -40,12 +41,14 @@ pub(crate) enum Creation {
     /// Any failure but the two below, its message and exit unchanged.
     Failed(Failure),
     /// `cloudformation deploy` itself failed, for a stack it creates or updates: the step's
-    /// failure, and the region and the stack it acted on, where a provisioning run reads AWS's
-    /// reason (D193 X6). A person's `deploy` gives the failure alone.
+    /// failure, the region and the stack it acted on, where a provisioning run reads AWS's
+    /// reason (D193 X6), and the wall clock's time right before the call, which tells this
+    /// operation's events from an older one's. A person's `deploy` gives the failure alone.
     Deploy {
         failure: Failure,
         region: String,
         stack: String,
+        started: SystemTime,
     },
     /// No zone of the region with a subnet in its network offers the size asked (Z2).
     NoZone(NoZone),

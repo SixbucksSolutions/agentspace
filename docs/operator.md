@@ -2670,7 +2670,8 @@ test makes an AWS call.
 | Behavior | Shown by |
 |---|---|
 | A pending `2xl` lease giving `InstanceType=m9g.8xlarge`; a new host's zone lacking only the `8xlarge` type passed over | `conformance/operator/test-unmet-host-provision-size.ps1`, `test-unmet-host-deploy-zone.ps1` and `test-unmet-host-provision-zone.ps1` |
-| `deploy aws reason=<reason>` from the oldest failed event of this operation, none when its beginning event was not read, the read failed or the answer has no reason, and the call's exact arguments | `conformance/operator/test-unmet-host-provision-size.ps1` |
+| `deploy aws reason=<reason>` from the oldest failed event of this operation, none when its beginning event was not read or has no `Timestamp`, the deploy added no event, the read failed or the answer has no reason, and the call's exact arguments | `conformance/operator/test-unmet-host-provision-size.ps1` |
+| The beginning event counted at exactly 60 seconds before the run's deploy and not at 61, and each form of its `Timestamp` | `agentspace-sync`'s tests, since no case can set the run's clock |
 | No read after a deploy refused for an expired sign-in; a start refused past the vCPU limit logged with AWS's text | `conformance/operator/test-unmet-host-provision-failures.ps1` |
 | A person's `deploy` making no read after a failed `cloudformation deploy` | `conformance/operator/test-unmet-host-deploy-registry.ps1`, `test-unmet-host-deploy-size.ps1` and `test-unmet-deploy-passthrough.ps1` |
 | A real account's vCPU limit, and the events a real CloudFormation writes for it | Not shown by a check: no stand-in is AWS |
@@ -4103,13 +4104,21 @@ failure logged in `provision.log` and the leases `pending` for the next run. The
         `UPDATE_IN_PROGRESS` event, which began this operation: `ResourceType`
         `AWS::CloudFormation::Stack`, its `PhysicalResourceId` the event's `StackId`. An
         `UPDATE_ROLLBACK_IN_PROGRESS` or `ROLLBACK_IN_PROGRESS` event begins none.
+      - **That event MUST count only when its `Timestamp` is no earlier than 60 seconds before the
+        run started its `cloudformation deploy`**, by the run's own wall clock, read right before
+        the call. A deploy refused before its change set runs adds no event, so the newest beginning
+        event is then an older operation's. The 60 seconds allow for the difference between the two
+        clocks. An older event, or a `Timestamp` that is missing or not of the AWS CLI's form, gives
+        no reason, and the reading MUST NOT go on past it. What is left: with a laptop clock minutes
+        slow, a very recent older operation could pass. The line only explains, and nothing acts
+        on it.
       - Among the events newer than that one, the reason is the `ResourceStatusReason` of the
         oldest whose `ResourceStatus` ends `_FAILED` and that has a non-empty one. The run
         writes `deploy aws reason=<the reason>` just before the `deploy failed` line.
-      - **It MUST write no `aws` line when the beginning event is not within what was read**, so
-        that an older operation's reason is never logged, and none when no event qualifies, the
-        answer is not of its form or the call fails. A failed or slow read MUST NOT change the
-        failure.
+      - **It MUST write no `aws` line when the beginning event is not within what was read or does
+        not count**, so that an older operation's reason is not logged, and none when no event
+        qualifies, the answer is not of its form or the call fails. A failed or slow read MUST NOT
+        change the failure.
       - The `deploy failed` line, the printed message, the exit code and the record are as with
         no read. A deploy that failed for an expired sign-in, or an AWS CLI that cannot be run,
         makes none, and a person's `deploy` MUST NOT make the call.
@@ -10564,7 +10573,7 @@ prints; `[0]` is the first element of an array. Every other member is ignored, a
 | `cloudformation describe-stacks`, as `deploy`'s existence check | `Stacks[0].StackStatus` alone | Whether `deploy` creates the stack, updates it or fails ([deploy](#deploy); P17, architect, 2026-11-20, for v0.07-T01). A missing or non-string `StackStatus` fails with `agentspace: Unexpected answer from cloudformation describe-stacks: no Stacks[0].StackStatus.` |
 | `cloudformation describe-stacks`, as `network`'s existence check (from v1.11) | `Stacks[0].StackStatus`; a failure whose error text holds `does not exist`, without regard to case, is no stack, as for `deploy`'s existence check. On an update, also `Stacks[0].Parameters`: each element's `ParameterKey` and `ParameterValue`, both strings, the value absent or empty being an empty slot, and the values of `Zone1` to `Zone6` read, each a zone of the region given | Whether `network`'s deploy creates the stack, updates it or does not run, by `deploy`'s existence check's paths but for the last: `REVIEW_IN_PROGRESS` creates, `CREATE_COMPLETE`, `UPDATE_COMPLETE`, `UPDATE_ROLLBACK_COMPLETE`, `IMPORT_COMPLETE` and `IMPORT_ROLLBACK_COMPLETE` update, and every other status fails it; and on an update, the slots the stack holds now, which are stable for its life: each zone keeps its slot, and a new zone takes the lowest empty one ([network](#network), step 3). A missing or non-string `StackStatus` fails with the same message as `deploy`'s row. No `Parameters` array fails with `agentspace: Unexpected answer from cloudformation describe-stacks: no Stacks[0].Parameters.`; an element not of that shape, a slot named twice, a slot's value not a zone of the region and a zone in two slots each count once, and any count above 0 fails with a message that gives the count and quotes no value |
 | `cloudformation describe-stacks`, as `retire`'s status read and each check of its wait (from v0.12-T06) | `Stacks[0].StackStatus` alone; a failure whose error text holds `does not exist`, without regard to case, is the stack gone, as for `deploy`'s existence check | Whether `retire` deletes the stack, waits, goes on to the laptop files or fails ([retire](#retire), steps 6 and 8). A missing or non-string `StackStatus` fails with the same message as the row above, and never reads the instance ID or `Parameters` |
-| `cloudformation describe-stack-events`, as a provisioning run's read after its `cloudformation deploy` failed (from v1.13) | Every element of `StackEvents[]`, newest first, up to the one that began the operation: `StackId`, `ResourceType`, `PhysicalResourceId`, `ResourceStatus` and `ResourceStatusReason` | The reason of the log's `deploy aws` line ([provision](#provision), step 4.4; D193 X6). A `StackEvents` that is no array, or an event with no string `ResourceStatus` up to that one, gives no reason, and fails nothing |
+| `cloudformation describe-stack-events`, as a provisioning run's read after its `cloudformation deploy` failed (from v1.13) | Every element of `StackEvents[]`, newest first, up to the one that began the operation: `StackId`, `ResourceType`, `PhysicalResourceId`, `ResourceStatus` and `ResourceStatusReason`, and of the one that began the operation `Timestamp` (ISO 8601, compared in UTC) | The reason of the log's `deploy aws` line ([provision](#provision), step 4.4; D193 X6). A `StackEvents` that is no array, an event with no string `ResourceStatus` up to that one, or a beginning event whose `Timestamp` is missing, not of its form or over 60 seconds before the run's deploy, gives no reason, and fails nothing |
 | `ec2 describe-instances` | `Reservations[0].Instances[0]`: `State.Name`, `LaunchTime` (ISO 8601, compared in UTC), `InstanceType`, `RootDeviceName`, and in `BlockDeviceMappings` the element whose `DeviceName` equals `RootDeviceName`, its `Ebs.VolumeId` | The state, the 20-minute rule, `status`'s type, the root volume's ID, and `status -All`'s stop time |
 | `ec2 describe-instances`, as `status -All`'s (from v1.13) | Every element of `Reservations[].Instances[]`: `InstanceId`; and of the element whose `InstanceId` is a host's ID, the row above's members. A missing `Reservations` fails each host asked about as a missing `Reservations[0].Instances[0].State.Name` does. A `Reservations` with no element, and a reservation with no `Instances`, hold no element, so a host asked about was not found | The same, for each host of the region |
 | `ec2 describe-instances`, as `guard`'s | Every element of `Reservations[].Instances[]`: `InstanceId`; and for the element whose `InstanceId` is a host's ID, `State.Name`, and for every `running` one, explained or not, `LaunchTime` (ISO 8601, compared in UTC) | Which hosts run, each running host's horizon sent (P12), and an unexplained host's since and stop time ([guard](#guard)) |

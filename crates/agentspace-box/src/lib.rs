@@ -101,6 +101,7 @@ pub use guard::{
     Described, DescribedState, HORIZON_COMMENT, describe_hosts, send_horizon, send_horizon_on,
     stop_host,
 };
+pub use launch_time::{nanos_since_epoch, parse as parse_aws_time};
 pub use region_read::{ById, instance_information_by_id, instances_by_id, volumes_by_id};
 pub use run_command::parameters as run_command_parameters;
 pub use wait::{PATCH_COMMENT, start_and_wait_for, start_and_wait_for_on, would_start};

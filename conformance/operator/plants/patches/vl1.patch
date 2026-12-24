@@ -1,0 +1,23 @@
+diff --git a/crates/agentspace-sync/src/deploy_events.rs b/crates/agentspace-sync/src/deploy_events.rs
+index 3daa531..986bfeb 100644
+--- a/crates/agentspace-sync/src/deploy_events.rs
++++ b/crates/agentspace-sync/src/deploy_events.rs
+@@ -73,9 +73,6 @@ pub(crate) fn reason(answer: &Value, started: SystemTime) -> Option<&str> {
+     let mut oldest = None;
+     for event in answer.get("StackEvents")?.as_array()? {
+         let status = member(event, "ResourceStatus")?;
+-        if begins_the_operation(event, status) {
+-            return oldest.filter(|_| is_since(event, started));
+-        }
+         if status.ends_with("_FAILED")
+             && let Some(reason) = member(event, "ResourceStatusReason")
+             && !reason.is_empty()
+@@ -83,7 +80,7 @@ pub(crate) fn reason(answer: &Value, started: SystemTime) -> Option<&str> {
+             oldest = Some(reason);
+         }
+     }
+-    None
++    oldest
+ }
+ 
+ /// Whether `event` is the stack's own `CREATE_IN_PROGRESS` or `UPDATE_IN_PROGRESS`, which begins an

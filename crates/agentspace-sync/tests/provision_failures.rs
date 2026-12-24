@@ -14,7 +14,7 @@ mod hostcalls;
 
 use agentspace_operator_api::SIGN_IN_MESSAGE;
 use common::hosts::*;
-use common::times::{now_secs, parse_utc};
+use common::times::{now_secs, parse_utc, utc_text};
 use common::*;
 use hostcalls::setup::*;
 
@@ -257,10 +257,12 @@ fn events_case(stderr: &'static str, code: i32, events: String, want: &'static [
 }
 
 /// The answer for an update the vCPU limit stopped, newest first, on one line as a rule takes it.
+/// Its events are stamped after the real clock's now, which the run reads an operation's events by.
 fn vcpu_events() -> String {
+    let at = utc_text(now_secs() + 600);
     let stack = |status: &str| {
         format!(
-            r#"{{"ResourceType":"AWS::CloudFormation::Stack","StackId":"made-up","PhysicalResourceId":"made-up","ResourceStatus":"{status}"}}"#
+            r#"{{"ResourceType":"AWS::CloudFormation::Stack","StackId":"made-up","PhysicalResourceId":"made-up","ResourceStatus":"{status}","Timestamp":"{at}"}}"#
         )
     };
     format!(
