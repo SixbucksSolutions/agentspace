@@ -548,6 +548,22 @@ fn a_list_that_is_not_json_fails_no_release_and_keeps_the_number() {
     assert_eq!(fs::read(&stable).unwrap(), numbered_copy_of(&b_file, "002"));
 }
 
+/// D194 Y3: the same for a `create`.
+#[test]
+fn a_list_that_is_not_json_fails_no_create_and_keeps_the_number() {
+    let (lab, _h) = ec2_lab();
+    put_list(&lab, "{not json");
+    let a = ec2_ready(ID1, NOW + 60);
+    lab.seed(std::slice::from_ref(&a));
+    let a_file = lab.seed_alias(&a);
+    let stable = lab.stable_file("swim", "linux/arm64");
+    fs::write(&stable, numbered_copy_of(&a_file, "002")).unwrap();
+    let ran = lab.run(&["lease", "create", "--project", "swim"]);
+    assert_eq!((ran.code, ran.stderr_text().as_str()), (0, ""));
+    let lease = fs::read(lab.alias_dir().join(alias_in(&ran.lease_doc()))).unwrap();
+    assert_eq!(fs::read(&stable).unwrap(), numbered_copy_of(&lease, "002"));
+}
+
 /// D194 Y4: for a listed project too, S-WARN's line names the old name, which is the file a person
 /// has to move.
 #[test]

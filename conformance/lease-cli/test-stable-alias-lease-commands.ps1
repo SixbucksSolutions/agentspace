@@ -68,7 +68,7 @@
 # - The checker functions are proven first on planted values ("The checker" cases), so that no pass below is believed
 #   from a checker that cannot fail.
 # - Every write and delete a check makes calls Assert-ConformancePath at the call. The throwaway home holds all of it.
-#   Nothing connects anywhere, no AWS call is made and no host is started.
+#   Nothing connects to another machine, no AWS call is made and no host is started.
 #
 # Run: pwsh -NoProfile -File conformance/lease-cli/test-stable-alias-lease-commands.ps1
 # Exit: 0 when every check passed, 1 when any failed, 2 when none failed and any was skipped.
@@ -181,12 +181,14 @@ function Get-SaStartLines([string]$Path) {
 }
 
 # One connection by a name, with the real ssh client given only the config file, in a child with the home's
-# environment. TimedOut, and New: the lines the stand-in wrote during the run.
+# environment. TimedOut, and New: the lines the stand-in wrote during the run. A name the file does not match, as under
+# a plant, has no ProxyCommand: HostName and Port then send ssh to a closed port of this machine, never to a name server
+# or the network. The stand-in's ProxyCommand uses neither.
 function Invoke-SaSsh {
   param([Parameter(Mandatory)]$Lab, [Parameter(Mandatory)][string]$Config, [Parameter(Mandatory)][string]$Name, [Parameter(Mandatory)][string]$Starts)
   $before = @(Get-SaStartLines $Starts).Count
   $childEnv = Get-ConformanceChildEnvironment -ConformanceHome $Lab -Override @{ SHELL = $null }
-  $r = Start-ConformanceProcess -FilePath (Get-CcTool 'ssh') -Arguments @('-F', $Config, '-o', 'BatchMode=yes', '-o', 'ConnectTimeout=20', $Name, 'true') -ChildEnvironment $childEnv -TimeoutSeconds 60
+  $r = Start-ConformanceProcess -FilePath (Get-CcTool 'ssh') -Arguments @('-F', $Config, '-o', 'BatchMode=yes', '-o', 'ConnectTimeout=20', '-o', 'HostName=127.0.0.1', '-o', 'Port=1', $Name, 'true') -ChildEnvironment $childEnv -TimeoutSeconds 60
   [pscustomobject]@{ TimedOut = $r.TimedOut; New = @(Get-SaStartLines $Starts | Select-Object -Skip $before) }
 }
 
@@ -1266,7 +1268,7 @@ try {
       @{ Name = 'host-1000 in the writer''s form keeps 1000'; Number = 1000; Tags = $exact; Line = 'Host host-1000.bad.project.agentspace agentspace-project.bad' },
       @{ Name = 'host-7, not padded, gives no number'; Number = 0; Tags = $loose; Line = 'Host host-7.bad.project.agentspace agentspace-project.bad' },
       @{ Name = 'host-0007, padded too far, gives no number'; Number = 0; Tags = $loose; Line = 'Host host-0007.bad.project.agentspace agentspace-project.bad' },
-      @{ Name = 'the new name alone gives no number'; Number = 0; Tags = $loose; Line = 'Host host-007.bad.project.agentspace' },
+      @{ Name = 'the new name alone gives no number'; Number = 0; Tags = 'plants nn5-old-name-dropped, nn6-loose-number'; Line = 'Host host-007.bad.project.agentspace' },
       @{ Name = 'the two names swapped give no number'; Number = 0; Tags = $loose; Line = 'Host agentspace-project.bad host-007.bad.project.agentspace' },
       @{ Name = 'another project''s new name gives no number'; Number = 0; Tags = $loose; Line = 'Host host-007.other.project.agentspace agentspace-project.bad' },
       @{ Name = 'two spaces between the names give no number'; Number = 0; Tags = $loose; Line = 'Host host-007.bad.project.agentspace  agentspace-project.bad' },

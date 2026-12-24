@@ -6110,7 +6110,7 @@ alone, and a list that cannot be used keeps the number the file carries. The fil
 | `nn2-number-from-zero` | Every number is one too low, so the first platform of the list is 000 | As `nn1-no-new-name`, without the two hand-written lines in the writer's form, which fail with no tag of it |
 | `nn3-unlisted-is-001` | A platform with no place in the list gets 001 | The cases of a project with no list or a platform with no place in it, the first real lease's `Host` line, and four seeded choices of the lease-commands file that no other plant fails |
 | `nn4-unreadable-drops` | A list that cannot be used writes the stable name alone, though the file carries a number | The cases that keep a number while the list is not valid or cannot be read |
-| `nn5-old-name-dropped` | The `Host` line is the new name alone | Every case that expects a number, in both files, the `ssh -G` case and the connection by the stable name |
+| `nn5-old-name-dropped` | The `Host` line is the new name alone | Every case that expects a number, in both files, the `ssh -G` case and the connection by the stable name; and the hand-written line of the new name alone, which is what this plant's own writer writes |
 | `nn6-loose-number` | A list that cannot be used takes a number from a `Host` line of another form | The eight hand-written lines of another form |
 
 - **`nn3-unlisted-is-001` also fails results that carry no tag of it**: every case of the lease-commands file that
@@ -6121,8 +6121,10 @@ alone, and a list that cannot be used keeps the number the file carries. The fil
   `test-lease-alias-file.ps1` read the stable aliases' names and owner marks alone; `test-lease-concurrency.ps1`
   compares the bytes for projects that no list names; and `test-lease-reach.ps1` and
   `test-unmet-release-ends-connections.ps1` read the warning, which is unchanged.
-- **What no case shows:** that the list is read without the host registry lock; a provisioning run for a platform other
-  than `linux/arm64`, or for a project the list does not name; and a `Host` line with `host-000` read back.
+- **What no case shows:** that the list is read without the host registry lock; a `create` with a list that is not
+  valid, which `agentspace-cli`'s test `a_list_that_is_not_json_fails_no_create_and_keeps_the_number` shows; a
+  provisioning run with such a list; a provisioning run for a platform other than `linux/arm64`, or for a project the
+  list does not name; and a `Host` line with `host-000` read back.
 - **The lane runs only on Windows**, so these files were parse-checked and alias-checked on the EC2 host, their helpers
   proven there on planted values, and the cases not run there. Their runs, plants included, are the turn's Windows
   runner's.

@@ -207,7 +207,8 @@ agentspace lease create --project <project> --plan <file> --turn <turn> --wait
 - **`ssh host-001.<project>.project.agentspace`** is the project's stable alias for its first
   platform, which is `linux/arm64` unless the project was set up otherwise. A second platform is
   `host-002`, a third `host-003`: the number is the platform's place in the project's own list, and it
-  does not change (D194). It points at the project's `ready` lease on that
+  does not change (D194). A platform that is not on the project's list has only the old name, below.
+  The name points at the project's `ready` lease on that
   platform that expires last ([README, Use a lease from a project](../README.md#use-a-lease-from-a-project),
   step 3; [state.md, A project's stable alias](state.md#a-projects-stable-alias)). **A desktop
   session or a person SHOULD use it.** Its old name keeps working:

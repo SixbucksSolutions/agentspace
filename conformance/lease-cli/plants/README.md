@@ -290,7 +290,8 @@ outside every worktree, with a `CARGO_TARGET_DIR` of its own, and a conformance 
 `test-sign-in-expired.ps1` and in the keeper's A14, names its plant, or says `(no plant: <why>)`.
 
 - **`patches\pl18.patch` to `patches\pl21.patch` are the four**, each one fault under `crates/`, as a
-  diff relative to the tree's root. No script makes them: the patch is the one definition of each.
+  diff relative to the tree's root (pl19 made again for E1.13-T01-S09, #0519). No script makes them: the
+  patch is the one definition of each.
 
 | Plant | The fault, which its patch MUST make | What it MUST leave as it was |
 |---|---|---|
