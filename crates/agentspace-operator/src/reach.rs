@@ -306,6 +306,16 @@ mod tests {
         }
     }
 
+    /// The two variables that find the AWS CLI's settings file, with `USERPROFILE`, reach the
+    /// runner (D195 R3).
+    #[test]
+    fn the_variables_that_find_the_aws_settings_file_are_read() {
+        let env = Env::snapshot(&|name| Some(OsString::from(name)));
+        for name in ["AWS_CONFIG_FILE", "HOME", "USERPROFILE"] {
+            assert!(env.get(name).is_some(), "{name}");
+        }
+    }
+
     #[test]
     fn the_snapshot_holds_the_variables_the_program_reads_and_no_others() {
         let env = Env::snapshot(&lookup);

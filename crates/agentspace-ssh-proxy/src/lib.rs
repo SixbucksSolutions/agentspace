@@ -1385,6 +1385,19 @@ mod tests {
     /// [`LEASE_ALIAS`], runs out its wait: every line printed, with `diagnostic` as
     /// `AGENTSPACE_DIAGNOSTIC`. Nested, so no push is tried, in a throwaway home with no registry.
     fn deadline_lines(name: &str, platform: &str, diagnostic: bool) -> Vec<String> {
+        let (result, lines) = up_lines(name, platform, diagnostic, &NeverReady);
+        assert!(result.is_err());
+        lines
+    }
+
+    /// [`deadline_lines`]' run with the AWS CLI given: whether `up` succeeded, and every line
+    /// printed, a failure's own report included.
+    fn up_lines(
+        name: &str,
+        platform: &str,
+        diagnostic: bool,
+        aws: &dyn Aws,
+    ) -> (Result<(), ()>, Vec<String>) {
         /// The throwaway home, removed when it drops, so a run that panics removes it too.
         struct ThrowawayHome(std::path::PathBuf);
         impl Drop for ThrowawayHome {
@@ -1410,10 +1423,10 @@ mod tests {
         let seam = platform_of(&host).unwrap();
         let cap = Capture::default();
         let say = Printer::new(Mode::Caller, false, diagnostic, Box::new(cap.clone()));
-        let failure = up_over(
+        let result = up_over(
             &ctx,
             &say,
-            &NeverReady,
+            aws,
             &NoWait::default(),
             &FixedClock,
             LEASE_ALIAS,
@@ -1422,9 +1435,91 @@ mod tests {
             &Arc::new(Env::default()),
             &SshStderr::Inherit,
         )
-        .unwrap_err();
-        report(&say, &failure);
-        cap.text().lines().map(str::to_string).collect()
+        .map(|_| ())
+        .map_err(|failure| report(&say, &failure));
+        (result, cap.text().lines().map(str::to_string).collect())
+    }
+
+    /// A running, online instance, launched as the test's clock starts, whose patch check AWS
+    /// refuses: in its result, or at its send.
+    struct Refuses {
+        at_send: bool,
+        sends: Cell<u32>,
+    }
+
+    impl Aws for Refuses {
+        fn call(&self, call: &Call) -> Result<serde_json::Value, AwsError> {
+            match (call.service, call.operation) {
+                ("ec2", "describe-instances") => Ok(serde_json::json!({
+                    "Reservations": [{"Instances": [{
+                        "State": {"Name": "running"},
+                        "LaunchTime": "1970-01-01T00:00:00+00:00"
+                    }]}]
+                })),
+                ("ssm", "describe-instance-information") => Ok(serde_json::json!({
+                    "InstanceInformationList": [{"PingStatus": "Online"}]
+                })),
+                ("ssm", "send-command") => {
+                    self.sends.set(self.sends.get() + 1);
+                    if self.at_send {
+                        Err(AwsError::Failed("(AccessDeniedException)".to_string()))
+                    } else {
+                        Ok(serde_json::json!({"Command": {"CommandId": "c-0123"}}))
+                    }
+                }
+                ("ssm", "get-command-invocation") => Ok(serde_json::json!({
+                    "Status": "Failed", "StatusDetails": "AccessDenied"
+                })),
+                _ => Err(AwsError::Failed("refused by the test".to_string())),
+            }
+        }
+    }
+
+    /// D195 R4: a patch check AWS refused does not hold the connection up. The caller is told once,
+    /// in one line that names neither AWS's words nor the instance, and the refusal itself follows
+    /// as detail under `AGENTSPACE_DIAGNOSTIC` alone.
+    #[test]
+    fn a_refused_patch_check_goes_on_and_is_told_in_one_line() {
+        for at_send in [false, true] {
+            for diagnostic in [false, true] {
+                let aws = Refuses {
+                    at_send,
+                    sends: Cell::new(0),
+                };
+                let name = format!("refused-{at_send}-{diagnostic}");
+                let (result, lines) = up_lines(&name, "linux/arm64", diagnostic, &aws);
+                assert!(result.is_ok(), "{lines:?}");
+                assert_eq!(aws.sends.get(), 1);
+                let told: Vec<&String> = lines
+                    .iter()
+                    .filter(|l| l.contains("connecting anyway"))
+                    .collect();
+                assert_eq!(told.len(), 1, "{lines:?}");
+                assert_eq!(
+                    told[0],
+                    "agentspace: Could not check that the host has finished its updates; connecting anyway. Set AGENTSPACE_DIAGNOSTIC=1 and connect again to see why."
+                );
+                let detail = lines
+                    .iter()
+                    .filter(|l| agentspace_box::is_refused_check(l))
+                    .count();
+                assert_eq!(detail, usize::from(diagnostic), "{lines:?}");
+                assert_eq!(
+                    lines.iter().any(|l| l.contains(DEADLINE_ID)),
+                    diagnostic,
+                    "{lines:?}"
+                );
+            }
+        }
+    }
+
+    /// The two variables that find the AWS CLI's settings file, with `USERPROFILE`, are read
+    /// (D195 R3).
+    #[test]
+    fn the_variables_that_find_the_aws_settings_file_are_read() {
+        for name in ["AWS_CONFIG_FILE", "HOME", "USERPROFILE"] {
+            assert!(NAMES.contains(&name), "{name}");
+        }
     }
 
     /// Under `AGENTSPACE_DIAGNOSTIC`, the deadline's detail line names the host's own operator

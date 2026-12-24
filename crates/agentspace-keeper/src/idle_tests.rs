@@ -1243,13 +1243,15 @@ fn an_expired_sign_in_with_no_host_reported_says_so() {
     assert_eq!(p.lines(), vec![SIGN_IN_LINE]);
 }
 
-/// A line that only holds the message's words is not the message.
+/// A line that only holds the message's words is not the message, and neither is the line of a patch
+/// check AWS refused, which names a new sign-in as a way out (D195 R4).
 #[test]
 fn a_line_that_holds_the_sign_in_message_and_more_is_not_it() {
     for line in [
         format!("  {SIGN_IN}"),
         format!("{SIGN_IN} Again."),
         "agentspace: AWS sign-in has expired.".to_string(),
+        "agentspace: AWS refused the patch check sent to i-0123456789abcdef0 (AccessDenied). This machine's AWS settings hold no agentspace-run-command profile, and making it is the lasting fix (README, Rules). Without it, AWS refuses commands from 12 hours after a sign-in, and `aws login --remote` ends that for now.".to_string(),
     ] {
         let beta = report(&[("beta", None, "stopped")]);
         let (p, w) = two_hosts_and(1, &format!("{beta}{ALPHA_FAILED}{line}\n{ONE_FAILED}"));
