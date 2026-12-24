@@ -10240,6 +10240,26 @@ AWS setting and docs, and no code of this story's. It extends D65 and D131. RFC 
 - **The layout:** one story of T01, E1.13-T01-S08, on agentspace's EC2 host with one dev lead, cap 3 hours, 3 agents at once (`m`),
   and a Windows check of the named size, help and zone cases. Its live check, a real `2xl` host, needs Terry's word.
 
+### D194. The name a session connects to becomes `host-<nnn>.<project>.project.agentspace`
+
+**Terry, 2026-12-24, #0519: "let's go for host-nnn.[project name].project.agentspace. nnn is zero padded int starting at
+one".** He put it in v1.13's T01, in In Progress and as a blocker of its epic. The design is the architect's. It renames
+D118's stable alias. RFC 2119 keywords; the capitals are load-bearing. **The install needs Terry's word**, since it changes
+the names every session is reached by.
+- **N1, the number** is the host's place in the project's own list of platforms (projects.json), from 001, since a project
+  has one host a platform. A project on `linux/arm64` alone has `host-001`. A host retired and made again keeps its
+  number, so a saved connection goes on working. A new platform MUST be added at the end of the list.
+- **N2, the old names keep working:** each alias file answers to both names. They go only on Terry's word, once his saved
+  connections use the new ones.
+- **N3, at no moment does neither name work.** The change is made under the lease state lock, and an old name's file is
+  removed only after the new one is in place.
+- **N4, only this name changes.** A lease's own alias stays, and so does the operator's `agentspace-host.<project>`, which is
+  also the name a host's key is known by.
+- **N5, texts:** README, using-agentspace.md, state.md, the keeper's handoff and bootstrap's comment give the new name.
+- **N6, the way back is tried before the install:** the build before it writes the old name again at the next lease command.
+- **The layout:** one story, E1.13-T01-S09, on agentspace's EC2 host with one dev lead, cap 3 hours, merged after #0518, with
+  a Windows check. It is shown live on agentspace's own host before any other project's is touched.
+
 ## Keys
 
 ### D17. The CA key lives on the laptop, owner-only and without a passphrase
