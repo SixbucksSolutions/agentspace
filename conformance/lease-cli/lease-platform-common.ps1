@@ -23,12 +23,12 @@
 $script:LpDriver = 'ec2'
 
 # The three platforms (docs/driver.md, "What it supports"): the profile with no version, the login user, and
-# the five sizes' types ("Sizes and instance types"). windows/amd64 has no type for xs (D131), so its table has no
+# the six sizes' types ("Sizes and instance types"; 2xl is D193's). windows/amd64 has no type for xs (D131), so its table has no
 # xs key, and a case that asks for it there finds none.
 $script:LpPlatform = @{
-  'linux/arm64'   = @{ Profile = 'agent-linux'; User = 'ubuntu'; Type = @{ xs = 'c9g.large'; s = 'm9g.large'; m = 'm9g.xlarge'; l = 'm9g.2xlarge'; xl = 'm9g.4xlarge' } }
-  'linux/amd64'   = @{ Profile = 'agent-linux'; User = 'ubuntu'; Type = @{ xs = 'c8a.large'; s = 'm8a.large'; m = 'm8a.xlarge'; l = 'm8a.2xlarge'; xl = 'm8a.4xlarge' } }
-  'windows/amd64' = @{ Profile = 'agent-windows'; User = 'agent'; Type = @{ s = 'm8a.large'; m = 'm8a.xlarge'; l = 'm8a.2xlarge'; xl = 'm8a.4xlarge' } }
+  'linux/arm64'   = @{ Profile = 'agent-linux'; User = 'ubuntu'; Type = @{ xs = 'c9g.large'; s = 'm9g.large'; m = 'm9g.xlarge'; l = 'm9g.2xlarge'; xl = 'm9g.4xlarge'; '2xl' = 'm9g.8xlarge' } }
+  'linux/amd64'   = @{ Profile = 'agent-linux'; User = 'ubuntu'; Type = @{ xs = 'c8a.large'; s = 'm8a.large'; m = 'm8a.xlarge'; l = 'm8a.2xlarge'; xl = 'm8a.4xlarge'; '2xl' = 'm8a.8xlarge' } }
+  'windows/amd64' = @{ Profile = 'agent-windows'; User = 'agent'; Type = @{ s = 'm8a.large'; m = 'm8a.xlarge'; l = 'm8a.2xlarge'; xl = 'm8a.4xlarge'; '2xl' = 'm8a.8xlarge' } }
 }
 
 # --- The messages, byte for byte (docs/lease-api.md, "Fields"; docs/driver.md, "What it supports" and "Where it places a lease")
@@ -36,7 +36,7 @@ $script:LpPlatform = @{
 function Get-LpPlatformMessage { param([Parameter(Mandatory)][string]$Platform) "Platform '$Platform' is not supported; agentspace supports linux/arm64, linux/amd64 and windows/amd64." }
 function Get-LpProfileMessage { param([Parameter(Mandatory)][string]$ProfileName, [Parameter(Mandatory)][string]$Platform) "Profile '$ProfileName' is not supported on platform '$Platform'; agentspace supports agent-linux on linux/arm64 and linux/amd64, and agent-windows on windows/amd64, each with no version only." }
 # One form for every size that cannot be met, `xs` on windows/amd64 among them (docs/lease-api.md, "Fields"; D131).
-function Get-LpSizeMessage { param([Parameter(Mandatory)][string]$Size) "Size '$Size' is not supported; v0 supports sizes s, m, l and xl, and xs on linux/arm64 and linux/amd64." }
+function Get-LpSizeMessage { param([Parameter(Mandatory)][string]$Size) "Size '$Size' is not supported; v0 supports sizes s, m, l, xl and 2xl, and xs on linux/arm64 and linux/amd64." }
 # A project that no entry of the project list names, with no host on the lease's platform, has no message here: from
 # v1.13 it is the error unknown_project (Get-ConformanceUnknownProjectProblems, lease-cli-common.ps1).
 # v0.12's, for a project that has an entry that does not approve the lease's platform, and no host there.

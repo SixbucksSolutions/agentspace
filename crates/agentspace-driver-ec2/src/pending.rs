@@ -777,7 +777,7 @@ mod tests {
         // Pin P40 (architect, 2026-11-23, for v0.09-T03): such a record meets nothing, so nothing
         // is tried, and it is not known to be smaller than any lease, so nothing is answered, even
         // while a live `ready` lease of the project holds the host.
-        for instance_type in [None, Some("m9g.8xlarge"), Some("c7g.large")] {
+        for instance_type in [None, Some("m9g.16xlarge"), Some("c7g.large")] {
             for held in [false, true] {
                 let dir = tempfile::tempdir().unwrap();
                 let c = ctx(dir.path());
@@ -1025,9 +1025,15 @@ mod tests {
 
     /// Every `linux/arm64` type but `m9g.2xlarge`, `l`'s.
     fn all_but_l() -> Vec<String> {
-        ["c9g.large", "m9g.large", "m9g.xlarge", "m9g.4xlarge"]
-            .map(str::to_string)
-            .to_vec()
+        [
+            "c9g.large",
+            "m9g.large",
+            "m9g.xlarge",
+            "m9g.4xlarge",
+            "m9g.8xlarge",
+        ]
+        .map(str::to_string)
+        .to_vec()
     }
 
     #[test]

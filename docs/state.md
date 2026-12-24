@@ -873,7 +873,7 @@ writes carries it and only `create` of v0.10 or later writes these two. The sche
 v0.10-T01, pin P26 as amended):
 - **Its `state` is `unsatisfiable`, and its `reasons` hold `plan_too_large` alone**, never beside
   another reason and never twice. The reason's message is [lease-api.md](lease-api.md#fields)'s.
-- **Its `size` is `xl`**, the largest size, and it keeps `sized_for` and `plan`, as every plan
+- **Its `size` is `xl`**, the largest size a plan takes (D193), and it keeps `sized_for` and `plan`, as every plan
   lease's record does.
 - **It carries `driver`, which is optional on a record in general and required on every record
   that holds `sized_for` or `plan`, and so on this one** (architect, 2026-11-24, for v0.10-T01, pin

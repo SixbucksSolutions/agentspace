@@ -1,0 +1,13 @@
+diff --git a/crates/agentspace-sync/src/deploy_events.rs b/crates/agentspace-sync/src/deploy_events.rs
+index 3daa531..99f29d1 100644
+--- a/crates/agentspace-sync/src/deploy_events.rs
++++ b/crates/agentspace-sync/src/deploy_events.rs
+@@ -74,7 +74,7 @@ pub(crate) fn reason(answer: &Value, started: SystemTime) -> Option<&str> {
+     for event in answer.get("StackEvents")?.as_array()? {
+         let status = member(event, "ResourceStatus")?;
+         if begins_the_operation(event, status) {
+-            return oldest.filter(|_| is_since(event, started));
++            return oldest;
+         }
+         if status.ends_with("_FAILED")
+             && let Some(reason) = member(event, "ResourceStatusReason")

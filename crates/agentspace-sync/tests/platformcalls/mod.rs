@@ -326,7 +326,7 @@ pub fn plat_rig(go: bool, recs: &[PRec]) -> Rig {
     rig.with_deploy_inputs();
     rig.write_home(
         ".agentspace/stack-parameters.json",
-        br#"{"version":0,"parameters":{"SubnetId":"SUBNET_VALUE","VpcId":"VPC_VALUE","InstanceType":"m9g.8xlarge","RootVolumeGiB":"40"}}"#,
+        br#"{"version":0,"parameters":{"SubnetId":"SUBNET_VALUE","VpcId":"VPC_VALUE","InstanceType":"m9g.16xlarge","RootVolumeGiB":"40"}}"#,
     );
     rig.beside_operator(true);
     rig.seed_recs(recs);

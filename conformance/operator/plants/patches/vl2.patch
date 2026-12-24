@@ -1,0 +1,19 @@
+diff --git a/crates/agentspace-sync/src/deploy.rs b/crates/agentspace-sync/src/deploy.rs
+index 571a0aa..222609f 100644
+--- a/crates/agentspace-sync/src/deploy.rs
++++ b/crates/agentspace-sync/src/deploy.rs
+@@ -182,8 +182,12 @@ pub(crate) fn host_stack_keyed(
+     aws: &dyn Aws,
+     seams: &Seams,
+ ) -> Result<String, Failure> {
+-    host_stack_creating(ctx, ca_env, key, platform, instance_type, say, aws, seams)
+-        .map_err(Creation::into_failure)
++    host_stack_creating(ctx, ca_env, key, platform, instance_type, say, aws, seams).map_err(|failed| {
++        if let Creation::Deploy { region, stack, started, .. } = &failed {
++            crate::deploy_events::read_reason(aws, region, stack, *started);
++        }
++        failed.into_failure()
++    })
+ }
+ 
+ /// [`host_stack_keyed`], whose creation that finds no zone of the region to put the host in (D183

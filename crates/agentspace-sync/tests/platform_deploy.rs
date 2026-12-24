@@ -190,7 +190,7 @@ fn a_new_linux_arm64_stack_given_a_type_passes_it_last_after_the_image() {
     creates(ARM64, Some("m9g.2xlarge"));
 }
 
-/// The file names InstanceType (m9g.8xlarge) and RootVolumeGiB (40); a new host takes only
+/// The file names InstanceType (m9g.16xlarge) and RootVolumeGiB (40); a new host takes only
 /// SubnetId and VpcId from it, so neither reaches the stack, and windows' volume is 30.
 fn the_file_sets_neither_volume_nor_type(platform: &'static str) {
     let rig = new_stack_rig(platform, "m8a.xlarge");
@@ -208,7 +208,7 @@ fn the_file_sets_neither_volume_nor_type(platform: &'static str) {
             rig.check(
                 !c.args
                     .iter()
-                    .any(|a| a.contains("m9g.8xlarge") || a == "RootVolumeGiB=40"),
+                    .any(|a| a.contains("m9g.16xlarge") || a == "RootVolumeGiB=40"),
                 &format!(
                     "{platform}: the file's InstanceType and RootVolumeGiB MUST NOT reach AWS"
                 ),

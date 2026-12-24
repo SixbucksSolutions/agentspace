@@ -14,7 +14,7 @@ mod hostcalls;
 
 use agentspace_operator_api::SIGN_IN_MESSAGE;
 use common::hosts::*;
-use common::times::{now_secs, parse_utc};
+use common::times::{now_secs, parse_utc, utc_text};
 use common::*;
 use hostcalls::setup::*;
 
@@ -80,6 +80,27 @@ impl Step {
     fn learned(self) -> bool {
         self != Step::Deploy
     }
+}
+
+/// The stack events' one read after a run's refused deploy (operator.md, Calls by command; D193 X6).
+fn events_call_args() -> Vec<String> {
+    let stack = stack_of(PROJECT);
+    svec(&[
+        "cloudformation",
+        "describe-stack-events",
+        "--region",
+        "us-east-2",
+        "--output",
+        "json",
+        "--stack-name",
+        &stack,
+        "--max-items",
+        "100",
+        "--cli-connect-timeout",
+        "5",
+        "--cli-read-timeout",
+        "10",
+    ])
 }
 
 /// Runs a provisioning run with `step` failing, for a host as `kind` says, and checks everything the
@@ -156,6 +177,18 @@ fn failure_case(step: Step, kind: Kind) {
             Step::Sync => rig.same_list("The ssh calls", &ssh, &svec(&["ssh#1"])),
             Step::Bootstrap => rig.same_list("The ssh calls", &ssh, &svec(&["ssh#1", "ssh#2", "ssh#3"])),
         }
+        // A refused stack deploy, and no other failure, is followed by one read of its events
+        // (D193 X6); with no reason in the answer, the log's lines are as above.
+        let events: Vec<Vec<String>> = log
+            .calls("aws")
+            .iter()
+            .filter(|c| c.args.get(1).map(String::as_str) == Some("describe-stack-events"))
+            .map(|c| c.args.clone())
+            .collect();
+        rig.check(
+            events == if step == Step::Deploy { vec![events_call_args()] } else { Vec::new() },
+            &format!("The stack events MUST be read once, after a refused deploy alone: {events:?}"),
+        );
         let progress = say.progress_lines();
         rig.check(
             !progress.iter().any(|l| l.starts_with("Recorded the host") || l.contains("gh in on this host once")),
@@ -180,6 +213,93 @@ fn a_failed_deploy_records_a_new_host_failed() {
 #[test]
 fn a_failed_deploy_leaves_a_ready_host_ready() {
     failure_case(Step::Deploy, Kind::Ready);
+}
+
+/// AWS's reason for a resize past the vCPU limit, as the stack's event gives it (made-up request
+/// ID).
+const VCPU: &str = "You have requested more vCPU capacity than your current vCPU limit of 32 allows for the instance bucket that the specified instance type belongs to. (Service: Ec2, Status Code: 400, Request ID: 00000000-0000-0000-0000-000000000000)";
+
+/// A provisioning run whose `cloudformation deploy` fails with `stderr`, and whose stack events
+/// are what `events` answers: the run's lines, their reasons, and the events reads made.
+fn events_case(stderr: &'static str, code: i32, events: String, want: &'static [&'static str]) {
+    let rig = prov_rig_with(Kind::Ready, |rig| {
+        rig.rule("aws", 0, "cloudformation deploy", 255, "", stderr);
+        rig.rule("aws", 0, "describe-stack-events", code, &events, "");
+    });
+    rig.run(move |rig| {
+        let say = rig.say();
+        let f = rig.failure(rig.do_provision(&say, PROJECT), "provision");
+        let lines = rig.own_log_lines(PROJECT);
+        let names: Vec<String> = lines.iter().map(|l| l.name()).collect();
+        rig.same_list("The run's own lines", &names, &svec(want));
+        let reason = f.message.strip_prefix("agentspace: ").unwrap_or(&f.message);
+        rig.check(
+            lines.last().and_then(|l| l.reason.as_deref()) == Some(reason),
+            "The failed line's reason MUST be the step's failure message, as before",
+        );
+        if let Some(line) = lines.iter().find(|l| l.name() == "deploy aws") {
+            rig.check(
+                line.reason.as_deref() == Some(VCPU),
+                &format!("The line MUST give AWS's reason: {line:?}"),
+            );
+        }
+        let reads = rig
+            .log()
+            .calls("aws")
+            .iter()
+            .filter(|c| c.args.get(1).map(String::as_str) == Some("describe-stack-events"))
+            .count();
+        rig.check(
+            reads == usize::from(f.message != SIGN_IN_MESSAGE),
+            &format!("The events MUST be read once, and not after an expired sign-in: {reads}"),
+        );
+    });
+}
+
+/// The answer for an update the vCPU limit stopped, newest first, on one line as a rule takes it.
+/// Its events are stamped after the real clock's now, which the run reads an operation's events by.
+fn vcpu_events() -> String {
+    let at = utc_text(now_secs() + 600);
+    let stack = |status: &str| {
+        format!(
+            r#"{{"ResourceType":"AWS::CloudFormation::Stack","StackId":"made-up","PhysicalResourceId":"made-up","ResourceStatus":"{status}","Timestamp":"{at}"}}"#
+        )
+    };
+    format!(
+        r#"{{"StackEvents":[{},{{"ResourceType":"AWS::EC2::Instance","ResourceStatus":"UPDATE_FAILED","ResourceStatusReason":"{VCPU}"}},{}]}}"#,
+        stack("UPDATE_ROLLBACK_COMPLETE"),
+        stack("UPDATE_IN_PROGRESS"),
+    )
+}
+
+#[test]
+fn a_refused_deploy_logs_awss_reason_just_before_deploy_failed() {
+    events_case(
+        "boom\n",
+        0,
+        vcpu_events(),
+        &["run begun", "deploy aws", "deploy failed"],
+    );
+}
+
+#[test]
+fn a_refused_deploy_whose_events_cannot_be_read_logs_no_reason() {
+    events_case(
+        "boom\n",
+        255,
+        String::new(),
+        &["run begun", "deploy failed"],
+    );
+}
+
+#[test]
+fn a_deploy_with_an_expired_sign_in_reads_no_events() {
+    events_case(
+        "Unable to locate credentials\n",
+        0,
+        vcpu_events(),
+        &["run begun", "deploy failed"],
+    );
 }
 
 #[test]

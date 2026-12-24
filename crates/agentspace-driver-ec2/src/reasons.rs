@@ -113,7 +113,7 @@ pub fn reasons(platform: &str, profile: &str, size: &str) -> Vec<Reason> {
 /// `windows/amd64` among them (driver.md, What it supports; lease-api.md, Fields; D131).
 fn unsupported_size(size: &str) -> String {
     format!(
-        "Size '{}' is not supported; v0 supports sizes s, m, l and xl, and xs on linux/arm64 and linux/amd64.",
+        "Size '{}' is not supported; v0 supports sizes s, m, l, xl and 2xl, and xs on linux/arm64 and linux/amd64.",
         quote(size)
     )
 }
@@ -128,16 +128,16 @@ mod tests {
 
     /// `unsupported_size`'s message, written out here rather than taken from the code.
     const XS_ON_LINUX: &str =
-        "v0 supports sizes s, m, l and xl, and xs on linux/arm64 and linux/amd64.";
+        "v0 supports sizes s, m, l, xl and 2xl, and xs on linux/arm64 and linux/amd64.";
 
     #[test]
-    fn each_platform_with_its_own_profile_has_no_reason_at_s_m_l_or_xl() {
+    fn each_platform_with_its_own_profile_has_no_reason_at_s_m_l_xl_or_2xl() {
         for (platform, profile) in [
             ("linux/arm64", "agent-linux"),
             ("linux/amd64", "agent-linux"),
             ("windows/amd64", "agent-windows"),
         ] {
-            for size in ["s", "m", "l", "xl"] {
+            for size in ["s", "m", "l", "xl", "2xl"] {
                 assert!(
                     reasons(platform, profile, size).is_empty(),
                     "{platform} {profile} {size}"
@@ -163,7 +163,7 @@ mod tests {
         assert_eq!(codes(&r), ["unsupported_size"]);
         assert_eq!(
             r[0].message,
-            "Size 'xs' is not supported; v0 supports sizes s, m, l and xl, and xs on linux/arm64 and linux/amd64."
+            "Size 'xs' is not supported; v0 supports sizes s, m, l, xl and 2xl, and xs on linux/arm64 and linux/amd64."
         );
     }
 
@@ -287,7 +287,7 @@ mod tests {
         );
         assert_eq!(
             r[2].message,
-            "Size 'xxl' is not supported; v0 supports sizes s, m, l and xl, and xs on linux/arm64 and linux/amd64."
+            "Size 'xxl' is not supported; v0 supports sizes s, m, l, xl and 2xl, and xs on linux/arm64 and linux/amd64."
         );
         // The profile's message names the request's platform when it is supported too.
         let r = reasons("windows/amd64", "agent-linux", "m");
@@ -302,7 +302,7 @@ mod tests {
         let r = reasons("linux/arm64", "agent-linux", "a\nb");
         assert_eq!(
             r[0].message,
-            "Size 'a\\u000ab' is not supported; v0 supports sizes s, m, l and xl, and xs on linux/arm64 and linux/amd64."
+            "Size 'a\\u000ab' is not supported; v0 supports sizes s, m, l, xl and 2xl, and xs on linux/arm64 and linux/amd64."
         );
         let r = reasons("a\u{1}b", "agent-linux", "m");
         assert_eq!(

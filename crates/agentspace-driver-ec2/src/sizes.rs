@@ -1,5 +1,5 @@
 //! The map from a size to an instance type on each platform, and what follows from it
-//! (docs/driver.md, "Sizes and instance types"; docs/decisions.md, D65, D67, D71, D94, D131).
+//! (docs/driver.md, "Sizes and instance types"; docs/decisions.md, D65, D67, D71, D94, D131, D193).
 //!
 //! RFC 2119 keywords, and the capitals are load-bearing.
 //!
@@ -20,7 +20,7 @@
 //!   agents"). This module's tests prove it from a table of each candidate type's vCPUs, memory
 //!   and price.
 //! - **The four items before v0.12 MUST keep their names and mean `linux/arm64`** (D101). `SIZES`
-//!   is `[&str; 5]` from v1.0 (D131).
+//!   is `[&str; 6]` from v1.13, `xs` first (D131) and `2xl` last (D193).
 //! - **A function MUST NOT panic on any input.**
 
 use agentspace_hosts::{HostKey, LINUX_ARM64};
@@ -30,11 +30,11 @@ use crate::NAME;
 
 /// The sizes the driver supports, smallest first. A size's place is its index in it. `xs` is a
 /// resident lease's size, on `linux/arm64` and `linux/amd64` only (D131).
-pub const SIZES: [&str; 5] = ["xs", "s", "m", "l", "xl"];
+pub const SIZES: [&str; 6] = ["xs", "s", "m", "l", "xl", "2xl"];
 
 /// One platform's column: its type for each size, in [`SIZES`]'s order, or `None` where the
 /// platform takes no lease of that size.
-type Column = [Option<&'static str>; 5];
+type Column = [Option<&'static str>; 6];
 
 /// The table: each platform's column (driver.md, "Sizes and instance types", a column per platform
 /// from v0.12; D65, D94, D131). The one place the map is written.
@@ -47,6 +47,7 @@ const COLUMNS: [(&str, Column); 3] = [
             Some("m9g.xlarge"),
             Some("m9g.2xlarge"),
             Some("m9g.4xlarge"),
+            Some("m9g.8xlarge"),
         ],
     ),
     (
@@ -57,6 +58,7 @@ const COLUMNS: [(&str, Column); 3] = [
             Some("m8a.xlarge"),
             Some("m8a.2xlarge"),
             Some("m8a.4xlarge"),
+            Some("m8a.8xlarge"),
         ],
     ),
     (
@@ -67,6 +69,7 @@ const COLUMNS: [(&str, Column); 3] = [
             Some("m8a.xlarge"),
             Some("m8a.2xlarge"),
             Some("m8a.4xlarge"),
+            Some("m8a.8xlarge"),
         ],
     ),
 ];
@@ -204,12 +207,13 @@ mod tests {
     use crate::reasons::PLATFORMS;
 
     /// Each size's floors, vCPUs and GiB, as lease-api.md's Size table gives them (D65, D131).
-    const FLOORS: [(&str, u32, u32); 5] = [
+    const FLOORS: [(&str, u32, u32); 6] = [
         ("xs", 2, 4),
         ("s", 2, 8),
         ("m", 4, 16),
         ("l", 8, 32),
         ("xl", 16, 64),
+        ("2xl", 32, 128),
     ];
 
     /// The spec table: every latest-generation C, M and R type from `large` to `8xlarge`, the
@@ -217,42 +221,43 @@ mod tests {
     /// hundred-thousandths of a dollar an hour, on Linux and on Windows (none for an arm64 type).
     /// The latest generations in us-east-2 are Graviton's 9th and AMD's 8th (the keeper's Pricing
     /// API read of 2026-12-01). Prices read: `m9g` (D65), `m8a` (D92, Q20), `c9g.large`,
-    /// `c8a.large`, `r8a.large` to `r8a.2xlarge` and `r9g.2xlarge` (the keeper's read, D131). Every
-    /// other price is derived from its family's read one by AWS's in-family rule, each step up
-    /// twice the price, and is marked so.
+    /// `c8a.large`, `r8a.large` to `r8a.2xlarge` and `r9g.2xlarge` (the keeper's read, D131), and
+    /// every family's `8xlarge`: on Linux all six, on Windows `m8a`'s alone (the keeper's read of
+    /// 2026-12-24, on demand, shared tenancy; D193). Every other price is derived from its family's
+    /// read one by AWS's in-family rule, each step up twice the price, and is marked so.
     const SPECS: [(&str, u32, u32, u32, Option<u32>); 30] = [
         // Graviton, 9th generation: c 2 GiB a vCPU, m 4, r 8.
         ("c9g.large", 2, 4, 8_660, None),
-        ("c9g.xlarge", 4, 8, 17_320, None),     // Derived.
-        ("c9g.2xlarge", 8, 16, 34_640, None),   // Derived.
-        ("c9g.4xlarge", 16, 32, 69_280, None),  // Derived.
-        ("c9g.8xlarge", 32, 64, 138_560, None), // Derived.
+        ("c9g.xlarge", 4, 8, 17_320, None),    // Derived.
+        ("c9g.2xlarge", 8, 16, 34_640, None),  // Derived.
+        ("c9g.4xlarge", 16, 32, 69_280, None), // Derived.
+        ("c9g.8xlarge", 32, 64, 138_624, None),
         ("m9g.large", 2, 8, 9_780, None),
         ("m9g.xlarge", 4, 16, 19_570, None),
         ("m9g.2xlarge", 8, 32, 39_140, None),
         ("m9g.4xlarge", 16, 64, 78_270, None),
-        ("m9g.8xlarge", 32, 128, 156_540, None), // Derived.
-        ("r9g.large", 2, 16, 12_842, None),      // Derived.
-        ("r9g.xlarge", 4, 32, 25_684, None),     // Derived.
+        ("m9g.8xlarge", 32, 128, 156_544, None),
+        ("r9g.large", 2, 16, 12_842, None),  // Derived.
+        ("r9g.xlarge", 4, 32, 25_684, None), // Derived.
         ("r9g.2xlarge", 8, 64, 51_368, None),
         ("r9g.4xlarge", 16, 128, 102_736, None), // Derived.
-        ("r9g.8xlarge", 32, 256, 205_472, None), // Derived.
+        ("r9g.8xlarge", 32, 256, 205_472, None),
         // AMD, 8th generation.
         ("c8a.large", 2, 4, 10_777, Some(19_977)),
         ("c8a.xlarge", 4, 8, 21_554, Some(39_954)), // Derived.
         ("c8a.2xlarge", 8, 16, 43_108, Some(79_908)), // Derived.
         ("c8a.4xlarge", 16, 32, 86_216, Some(159_816)), // Derived.
-        ("c8a.8xlarge", 32, 64, 172_432, Some(319_632)), // Derived.
+        ("c8a.8xlarge", 32, 64, 172_432, Some(319_632)), // Windows derived.
         ("m8a.large", 2, 8, 12_170, Some(21_370)),
         ("m8a.xlarge", 4, 16, 24_340, Some(42_740)),
         ("m8a.2xlarge", 8, 32, 48_690, Some(85_490)),
         ("m8a.4xlarge", 16, 64, 97_380, Some(170_980)),
-        ("m8a.8xlarge", 32, 128, 194_760, Some(341_960)), // Derived.
+        ("m8a.8xlarge", 32, 128, 194_752, Some(341_952)),
         ("r8a.large", 2, 16, 15_976, Some(25_176)),
         ("r8a.xlarge", 4, 32, 31_952, Some(50_352)),
         ("r8a.2xlarge", 8, 64, 63_904, Some(100_704)),
         ("r8a.4xlarge", 16, 128, 127_808, Some(201_408)), // Derived.
-        ("r8a.8xlarge", 32, 256, 255_616, Some(402_816)), // Derived.
+        ("r8a.8xlarge", 32, 256, 255_616, Some(402_816)), // Windows derived.
     ];
 
     /// The latest-generation C, M and R families for an architecture: Graviton's 9th on arm64 and
@@ -315,12 +320,13 @@ mod tests {
 
     #[test]
     fn the_map_is_the_tables() {
-        assert_eq!(SIZES, ["xs", "s", "m", "l", "xl"]);
+        assert_eq!(SIZES, ["xs", "s", "m", "l", "xl", "2xl"]);
         assert_eq!(instance_type_for("xs"), Some("c9g.large"));
         assert_eq!(instance_type_for("s"), Some("m9g.large"));
         assert_eq!(instance_type_for("m"), Some("m9g.xlarge"));
         assert_eq!(instance_type_for("l"), Some("m9g.2xlarge"));
         assert_eq!(instance_type_for("xl"), Some("m9g.4xlarge"));
+        assert_eq!(instance_type_for("2xl"), Some("m9g.8xlarge"));
         for odd in ["XL", " m", "xxl", "", "XS", " xs"] {
             assert_eq!(instance_type_for(odd), None, "{odd:?}");
         }
@@ -345,7 +351,8 @@ mod tests {
                     Some("m8a.large"),
                     Some("m8a.xlarge"),
                     Some("m8a.2xlarge"),
-                    Some("m8a.4xlarge")
+                    Some("m8a.4xlarge"),
+                    Some("m8a.8xlarge")
                 ],
                 "{platform}"
             );
@@ -455,7 +462,7 @@ mod tests {
     #[test]
     fn a_c9g_large_host_meets_xs_and_no_larger_size() {
         assert!(meets("c9g.large", "xs"));
-        for size in ["s", "m", "l", "xl"] {
+        for size in ["s", "m", "l", "xl", "2xl"] {
             assert!(!meets("c9g.large", size), "{size}");
         }
         assert!(meets_on("linux/amd64", "c8a.large", "xs"));
@@ -493,10 +500,48 @@ mod tests {
         assert!(meets("m9g.2xlarge", "m"));
         assert!(meets("m9g.xlarge", "m"));
         assert!(!meets("m9g.xlarge", "l"));
-        assert!(!meets("m9g.8xlarge", "s"));
+        assert!(!meets("m9g.16xlarge", "s"));
         assert!(!meets("", "s"));
         assert!(!meets("M9G.xlarge", "m"));
         assert!(!meets("m9g.4xlarge", "xxl"));
+    }
+
+    #[test]
+    fn an_8xlarge_host_meets_every_smaller_size_and_a_4xlarge_one_does_not_meet_2xl() {
+        for (platform, have_8x, have_4x, smaller) in [
+            ("linux/arm64", "m9g.8xlarge", "m9g.4xlarge", &SIZES[..5]),
+            ("linux/amd64", "m8a.8xlarge", "m8a.4xlarge", &SIZES[..5]),
+            // windows/amd64 takes no xs (D131).
+            ("windows/amd64", "m8a.8xlarge", "m8a.4xlarge", &SIZES[1..5]),
+        ] {
+            assert_eq!(instance_type_on(platform, "2xl"), Some(have_8x));
+            for size in smaller.iter().chain(&["2xl"]) {
+                assert!(meets_on(platform, have_8x, size), "{platform} {size}");
+            }
+            assert!(meets_on(platform, have_4x, "xl"), "{platform}");
+            assert!(!meets_on(platform, have_4x, "2xl"), "{platform}");
+            // A size is compared exactly, with its case (D193 keeps pins P17 and P33).
+            for odd in ["2XL", " 2xl", "2 xl"] {
+                assert_eq!(instance_type_on(platform, odd), None, "{platform} {odd:?}");
+                assert!(!meets_on(platform, have_8x, odd), "{platform} {odd:?}");
+            }
+        }
+    }
+
+    #[test]
+    fn a_pending_2xl_lease_sets_the_8xlarge_type_of_its_platforms_column() {
+        for (platform, ty) in [
+            ("linux/arm64", "m9g.8xlarge"),
+            ("linux/amd64", "m8a.8xlarge"),
+            ("windows/amd64", "m8a.8xlarge"),
+        ] {
+            let leases = [
+                on(platform, "pending", "p", Some(NAME), "xl"),
+                on(platform, "pending", "p", Some(NAME), "2xl"),
+            ];
+            let key = HostKey::new("p", platform);
+            assert_eq!(resize_target_keyed(&leases, &key), Some(ty), "{platform}");
+        }
     }
 
     #[test]
@@ -516,6 +561,7 @@ mod tests {
             "m9g.xlarge",
             "m9g.2xlarge",
             "m9g.4xlarge",
+            "m9g.8xlarge",
         ] {
             for s in SIZES {
                 assert_eq!(meets(t, s), meets_on("linux/arm64", t, s), "{t} {s}");

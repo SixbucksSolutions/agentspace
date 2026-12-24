@@ -188,8 +188,10 @@ pub(crate) fn host_stack_keyed(
 
 /// [`host_stack_keyed`], whose creation that finds no zone of the region to put the host in (D183
 /// Z2) is told apart from every other failure, as [`Creation::NoZone`], before any call that
-/// changes anything, so a provisioning run can answer its leases `unsatisfiable`. Every other
-/// failure is [`Creation::Failed`], its message and exit unchanged.
+/// changes anything, so a provisioning run can answer its leases `unsatisfiable`. **A failed
+/// `cloudformation deploy` call is [`Creation::Deploy`]**, with where it acted, so the run can read
+/// AWS's reason (D193 X6). Every other failure is [`Creation::Failed`]. Neither changes a message
+/// or an exit.
 ///
 /// **A stack it creates takes its subnet and VPC from [`zone::creation_placement`]** (step 2; D183
 /// Z1 to Z3): with no network listed for the current region, `stack-parameters.json`'s, read and
@@ -461,7 +463,8 @@ fn ca_key_from_text(text: &str) -> Option<String> {
 
 /// Step 4's `cloudformation deploy`: the template written into the command's folder just before
 /// the call, its output passed through, and its error text scanned for the sign-in test.
-/// `overrides` is `None` for no `--parameter-overrides` at all. `region` is the stack's.
+/// `overrides` is `None` for no `--parameter-overrides` at all. `region` is the stack's. A call
+/// AWS refused is [`Creation::Deploy`]; every other failure is [`Creation::Failed`].
 fn run_deploy(
     places: &Places,
     region: &str,
@@ -469,7 +472,7 @@ fn run_deploy(
     overrides: Option<&[String]>,
     aws: &dyn Aws,
     seams: &Seams,
-) -> Result<(), Failure> {
+) -> Result<(), Creation> {
     let folder = seams.folder.path(places)?;
     let template = text(&files::write_template(places, &folder)?);
     let tag = format!("project={stack}");
@@ -488,6 +491,8 @@ fn run_deploy(
         args.push("--parameter-overrides");
         args.extend(overrides.iter().map(String::as_str));
     }
+    // Taken right before the call: a stack event begun well before it is an older operation's.
+    let started = seams.clock.utc_now();
     aws.call(&Call {
         region,
         service: "cloudformation",
@@ -497,11 +502,16 @@ fn run_deploy(
     })
     .map(|_| ())
     .map_err(|e| match e {
-        AwsError::Failed(_) => {
-            step_failed("agentspace: Stack deploy failed; see the stack events in the console.")
-        }
+        AwsError::Failed(_) => Creation::Deploy {
+            failure: step_failed(
+                "agentspace: Stack deploy failed; see the stack events in the console.",
+            ),
+            region: region.to_string(),
+            stack: stack.to_string(),
+            started,
+        },
         // #0034's message, or the whole message for a program that cannot be run.
-        other => Failure::from(other),
+        other => Creation::Failed(Failure::from(other)),
     })
 }
 

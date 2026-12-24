@@ -15,7 +15,7 @@
   "reasons": [
     {
       "code": "plan_too_large",
-      "message": "Plan's busiest turn 'T02' has 33 agents at once; the largest size, xl, holds 32."
+      "message": "Plan's busiest turn 'T02' has 33 agents at once; the largest size a plan takes, xl, holds 32."
     }
   ]
 }

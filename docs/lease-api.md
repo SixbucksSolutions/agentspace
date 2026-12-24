@@ -91,8 +91,8 @@ of the change.
 
 ## Changes in v1.13, within v3
 
-**agentspace's v1.13 release (#0508) adds `agentspace project create`, and makes a `create` for a project
-agentspace does not know fail at once, both within contract v3.** The contract's version stays v3, and its
+**agentspace's v1.13 release (#0508) adds `agentspace project create`, makes a `create` for a project
+agentspace does not know fail at once, and supports a sixth size, `2xl`, all within contract v3.** The contract's version stays v3, and its
 schemas keep their `$id`s.
 - **`agentspace project create`** (E1.13-T01-S06, #0510; D191 P1 to P7) adds a project to the projects that
   may have a host made, which until v1.13 only a person did, and has the project's GitHub token stored. No
@@ -102,6 +102,9 @@ schemas keep their `$id`s.
   `unsatisfiable` lease, whose reason was `no_capacity`, so a mistyped name looked like a lease that was
   made. The error's document carries `code`, `message` and `field`, which is always `project` (architect,
   2026-12-23, for v1.13-T01, pin U1). No lease document, state or reason code changes with it.
+- **The size `2xl`, at least 32 vCPUs and 128 GiB** (E1.13-T01-S08, #0518; D193), is supported on all
+  three platforms and asked for by name, with `--size`; no plan picks it. `size` is a pattern in every
+  schema, so no schema changes.
 
 | Change | Where | Could fail a v3 schema |
 |---|---|---|
@@ -115,6 +118,9 @@ schemas keep their `$id`s.
 | Such a `create` is refused before its platform, profile, size and plan are judged: it no longer gets an `unsatisfiable` lease with an `unsupported_*` reason or `plan_too_large` (architect, 2026-12-23, for v1.13-T01, pin N3) | [The project check](#the-project-check) | Yes, as above |
 | The `unknown_project` message, worded exactly, names the command that creates a project | [Messages](#messages) | No: a message is text |
 | The help of `agentspace lease`: exit code 3's line | [`agentspace lease`](#agentspace-lease) | No: help is text, not a document |
+| `2xl`, at least 32 vCPUs and 128 GiB, is a supported size on all three platforms, asked with `--size`; a plan never picks it (D193 X1, X3) | [Size](#size), [Plan](#plan) | No: supporting a size the contract answered `unsatisfiable` |
+| The messages of `unsupported_size` and of `plan_too_large` name `2xl` and no longer call `xl` the largest size (D193 X3, X7) | [Fields](#fields) | No: a message is text, and no caller parses one |
+| `lease create`'s help: the `--size` row, now three lines, and the closing paragraph (D193 X7) | [`create`](#agentspace-lease-create) | No: help is text, not a document |
 
 - **A project with a host on the lease's platform is served as before, listed or not, and a listed project
   whose platform is not approved still gets its `unsatisfiable` lease**, with `no_capacity` and its message
@@ -372,8 +378,8 @@ record, and v2's changes to the same places are in [Changes from v1](#changes-fr
 | Every schema's `$id` carries `v1`, and every schema's title says contract v1 (D76; architect, 2026-11-24, for v0.10-T01, pin P9) | [Schemas](#schemas) | No: no document carries an `$id` |
 | v0's schemas and samples are kept unchanged, under `schemas/v0/` and `schemas/v0/samples/` (D76; architect, 2026-11-24, for v0.10-T01, pin P9) | [Schemas](#schemas) | No |
 
-- **No lease lacks `size`.** A `plan_too_large` lease's is `xl`, the largest size (D81), so `size`
-  is in every lease, as in v0.
+- **No lease lacks `size`.** A `plan_too_large` lease's is `xl`, the largest size a plan takes
+  (D81), so `size` is in every lease, as in v0.
 - **Nothing else changed in v1.** No command, state, exit code or error code was added or removed,
   and no member of v0's documents changed its meaning for a lease made without `--plan`.
 - **agentspace's per-agent footprint is not part of the contract** (D76). Its figure is given in
@@ -1103,8 +1109,8 @@ every state (architect, 2026-11-24, for v0.10-T01, pin P10).
 - **The lease's `size` is the size picked for those agents**, the smallest that holds them at
   agentspace's footprint, never below `m` for 3 or more ([Plan](#plan); D131). **When no size
   holds them, the lease is
-  `unsatisfiable` with the one reason `plan_too_large`, and its `size` is `xl`**, the largest
-  (D81): `sized_for` says which turn needed more, and nothing is issued at any size (D5).
+  `unsatisfiable` with the one reason `plan_too_large`, and its `size` is `xl`**, the largest size a
+  plan takes (D81, D193): `sized_for` says which turn needed more, and nothing is issued at any size (D5).
 - **A lease created without a plan has no `sized_for`**, since a field that does not apply is
   left out ([Output](#output)), and prints as it did in contract v0 (D76).
 - **`sized_for.plan` is there so that a plan read from elsewhere changes no output** (D75), and
@@ -1140,7 +1146,7 @@ pins P6 and P7).
 | `unsupported_platform` | No backend can provide the platform asked for. |
 | `unsupported_profile` | No backend can provide the profile asked for, on the platform asked for: from agentspace's v0.12 release, a profile that does not go with the platform is this reason (D93; [Profile](#profile)). |
 | `unsupported_size` | No backend can provide the size asked for, on the platform asked for: from agentspace's v1.0 release, `xs` on `windows/amd64` is this reason (D131; [Size](#size)). |
-| `plan_too_large` | The lease's turn of its plan, from `--plan` or `--epic`, has more agents at once than agentspace sizes: more than 32 agents, agentspace's limit for one turn, or more than `xl` holds at agentspace's footprint ([Plan](#plan); D131). It is always the lease's only reason, and the lease's `size` is `xl` (D75, D81, D84). |
+| `plan_too_large` | The lease's turn of its plan, from `--plan` or `--epic`, has more agents at once than agentspace sizes: more than 32 agents, agentspace's limit for one turn, or more than `xl`, the largest size a plan takes, holds at agentspace's footprint ([Plan](#plan); D131, D193). It is always the lease's only reason, and the lease's `size` is `xl` (D75, D81, D84). |
 | `no_capacity` | The request is supported, but no capacity can be found for it: in v3, its project is on the project list but has no host on the lease's platform and is not approved for one there (D91; from v1.13 a project that is not on the list is the error `unknown_project` instead, D191 U1), or its project's host on that platform is serving other leases at a smaller size (D66, D68). |
 
 **Every reason that applies MUST be listed, each code once,** in the order of the table, so a
@@ -1160,14 +1166,15 @@ v0.10-T01, pins P15 and P16).
 - **A plan that a size holds is judged by the driver as a `--size` lease is**, and gets the
   reasons a `--size` lease of the size picked would get when its platform or profile cannot be met
   (architect, 2026-11-24, for v0.10-T01, pin P16). Its size is always one of `s`, `m`, `l` and
-  `xl`, never `xs` ([Plan](#plan); D131), so `unsupported_size` comes only from a driver that lacks
+  `xl`, never `xs` or `2xl` ([Plan](#plan); D131, D193), so `unsupported_size` comes only from a driver that lacks
   that size.
 
 From agentspace's v0.12 release (#0051), what is supported is `linux/arm64` and `linux/amd64`
 with `agent-linux`, and `windows/amd64` with `agent-windows`, each profile with no version, and
 the sizes `s`, `m`, `l` and `xl` on each of the three platforms ([Platform](#platform),
 [Profile](#profile), [Size](#size); D5, D65, D93), and from its v1.0 release (#0053) the size `xs`
-on `linux/arm64` and `linux/amd64` alone (D131). Until v0.12, `linux/arm64` and `agent-linux`
+on `linux/arm64` and `linux/amd64` alone (D131), and from its v1.13 release the size `2xl` on all
+three (D193). Until v0.12, `linux/arm64` and `agent-linux`
 alone were, and until agentspace's v0.09 release (#0049), size `m` alone was.
 `no_capacity` is in the contract for backends that can run out. Until agentspace's v0.07 release
 (#0047) it was never reported. agentspace's driver reports it for a supported request only, in
@@ -1234,23 +1241,25 @@ quote the same normalized platform.
   (D93, D97; from v0.12, #0051, in place of v0's `Profile '<profile>' is not supported; v0 supports agent-linux with no version only.`),
   where `<profile>` is the normalized profile and `<platform>` the normalized platform, whether or
   not that platform is supported (architect, 2026-11-26, for v0.12-T01, pin P2).
-- `Size '<size>' is not supported; v0 supports sizes s, m, l and xl, and xs on linux/arm64 and linux/amd64.`
-  (D131; from v1.0, #0053, in place of v0.09's `Size '<size>' is not supported; v0 supports sizes s, m, l and xl.`;
+- `Size '<size>' is not supported; v0 supports sizes s, m, l, xl and 2xl, and xs on linux/arm64 and linux/amd64.`
+  (D193; from v1.13, #0518, in place of v1.0's `Size '<size>' is not supported; v0 supports sizes s, m, l and xl, and xs on linux/arm64 and linux/amd64.`
+  (D131), which was from v1.0, #0053, in place of v0.09's `Size '<size>' is not supported; v0 supports sizes s, m, l and xl.`;
   architect, 2026-12-01, for v1.0-T03, ruling R3), the one form of every `unsupported_size`
   reason: of a size no platform supports, and of `xs` on `windows/amd64`. `<size>` is the
   normalized size. v0.09's form replaced v0.08's
   `Size '<size>' is not supported; v0 supports size m only.` (D65, D71), and was unchanged in
   v0.12, since D93 rewords only the two above (architect, 2026-11-26, for v0.12-T01, pin P2).
-- `Plan's busiest turn '<turn>' has <n> agents at once; the largest size, xl, holds <m>.`
-  (D75; from v0.10, #0050), where `<turn>` is `sized_for.turn`, written as the plan writes it,
+- `Plan's busiest turn '<turn>' has <n> agents at once; the largest size a plan takes, xl, holds <m>.`
+  (D75; from v0.10, #0050; from v1.13, #0518, in place of `...; the largest size, xl, holds <m>.`,
+  since `2xl` is larger and no plan takes it, D193), where `<turn>` is `sized_for.turn`, written as the plan writes it,
   `<n>` is `sized_for.agents`, and `<m>` is the most agents at once a turn can be sized for: the
   lesser of 32, agentspace's limit for one turn, and what `xl` holds at agentspace's footprint,
   so 32 today ([Plan](#plan); D131). It quotes a name from the plan, not
   a normalized value, since the plan is the value that cannot be met. **agentspace's lease CLI
   MUST emit it byte for byte** (architect, 2026-11-24, for v0.10-T01, pin P5). It is the message
   of every `plan_too_large` lease created without `--turn`, unchanged in v2.
-- `Plan's turn '<turn>' has <n> agents at once; the largest size, xl, holds <m>.`
-  (D84; from v0.11, #0052), the message of every `plan_too_large` lease created with `--turn`,
+- `Plan's turn '<turn>' has <n> agents at once; the largest size a plan takes, xl, holds <m>.`
+  (D84; from v0.11, #0052, reworded from v1.13 as the message above was, D193), the message of every `plan_too_large` lease created with `--turn`,
   even one that names the busiest turn, where `<turn>` is the turn `--turn` named, as the plan
   writes it, and `<n>` and `<m>` are as above. **agentspace's lease CLI MUST emit it byte for
   byte**, as it does the first (architect, 2026-11-25, for v0.11-T01, pin P20).
@@ -1794,7 +1803,7 @@ turns, 32 stories in a turn, 32 subagents in a story, and 31 names in an `after`
 most 262144 bytes. They hold every plan agentspace has laid out, of which v0.06's, twenty-six
 stories in six turns, is the largest (D74). A turn within them can have up to 1025 agents at once,
 and any turn of more than 32 agents at once, agentspace's limit for one turn, or more than the
-largest size holds, is answered `plan_too_large` (below; D131).
+largest size a plan takes holds, is answered `plan_too_large` (below; D131).
 
 **A story's peak is counted from its starts, never stated (D74):** the most of its subagents in a
 set of which none starts after another, directly or through others. A subagent starts after
@@ -1822,6 +1831,8 @@ never below `m` for a turn of 3 or more agents at once (D75, D84, D131).** The s
 TTL are given and judged as they are without a plan ([`create`](#agentspace-lease-create)).
 - **A plan is never sized `xs`, nor below `s`** (D131). `xs` is a size for a lease whose sessions
   build nothing ([Size](#size)), and every plan's turn has a dev lead and at least one subagent.
+- **A plan is never sized `2xl`** (D193): `xl` already holds more agents than a turn can have, so
+  `2xl` is asked for by name, with `--size`, and by no plan.
 - **The footprint is agentspace's, not this contract's**, and MAY change without a new contract
   version (D76; [Versioning](#versioning)). A new footprint changes which size a plan gets, never
   what a field means. The floor of `m` for 3 or more agents at once, and the limit of 32, are
@@ -1853,7 +1864,7 @@ TTL are given and judged as they are without a plan ([`create`](#agentspace-leas
 - **A turn of more agents at once than agentspace sizes is never given less (D5, D75, D84):**
   more than 32 agents, agentspace's limit for one turn, or more than `xl` holds (D131). Its lease
   is `unsatisfiable` with the one reason `plan_too_large`, its `size` is `xl`,
-  the largest, and its `sized_for` says which turn needed more ([Fields](#fields); D81), though
+  the largest size a plan takes (D193), and its `sized_for` says which turn needed more ([Fields](#fields); D81), though
   another turn of the plan would fit. Such a plan is met by splitting that turn into turns that
   fit.
 
@@ -2128,6 +2139,7 @@ busiest turn, as in v1 ([Plan](#plan)). `--turn` needs a plan, from `--plan` or 
   | `m` | 4 | 16 GiB |
   | `l` | 8 | 32 GiB |
   | `xl` | 16 | 64 GiB |
+  | `2xl` | 32 | 128 GiB |
 
   Each size has at least the vCPUs and the memory of the one before it, so compute of a size
   meets a lease of any size before it. `xs` to `s` keeps the vCPUs and doubles the memory; every
@@ -2137,17 +2149,19 @@ busiest turn, as in v1 ([Plan](#plan)). `--turn` needs a plan, from `--plan` or 
   and `windows/amd64` too (D93, D94). Before v0.09, `m` alone was. **From agentspace's v1.0
   release (#0053), `xs` on `linux/arm64` and `linux/amd64` alone** (D131; architect, 2026-12-01,
   for v1.0-T03, ruling R3): on `windows/amd64` it is `unsatisfiable` with `unsupported_size`,
-  since Windows Server needs about 2 GiB of its own. Any other well-formed size, such as `xxl`, is
-  accepted, and the lease is `unsatisfiable` with `unsupported_size`.
+  since Windows Server needs about 2 GiB of its own. **From agentspace's v1.13 release (#0518),
+  `2xl` on every supported platform** (D193), asked with `--size` alone: no plan picks it
+  ([Plan](#plan)). Any other well-formed size, such as `xxl`, is accepted, and the lease is
+  `unsatisfiable` with `unsupported_size`.
 - **`xs` is for a long-lived lease whose sessions build nothing**, such as a resident architect's
   between turns (D127, D131). A turn's agents are sized by its plan, which never picks `xs`
   ([Plan](#plan)).
 - **A size is judged on its own, whatever the profile asked for, and, but for `xs`, whatever the
-  platform** (architect, 2026-11-23, for v0.09-T01, pin P9; D93, D131). `s`, `m`, `l` and `xl`
-  are judged alike on all three supported platforms; `xs` is `unsupported_size` on
+  platform** (architect, 2026-11-23, for v0.09-T01, pin P9; D93, D131, D193). `s`, `m`, `l`, `xl`
+  and `2xl` are judged alike on all three supported platforms; `xs` is `unsupported_size` on
   `windows/amd64` alone of them. A request for a platform agentspace does not support is
   `unsatisfiable` with `unsupported_platform`, and gets `unsupported_size` beside it only when no
-  supported platform supports its size, that is when its size is none of the five, as a request
+  supported platform supports its size, that is when its size is none of the six, as a request
   with size `m` was answered before v0.09. So `windows/arm64` with size `l` or `xs` lists
   `unsupported_platform` alone, `windows/amd64` with no profile and size `xs` lists
   `unsupported_size` alone, and `linux/amd64` or `windows/amd64` with no profile and size `xxl`
@@ -2492,7 +2506,7 @@ be checked.
 them cannot be met, the lease is `unsatisfiable`, whatever the others are. Whether a request can be
 met is decided before anything is issued. A lease that larger compute serves is met, not swapped,
 and its `size` stays the size asked for ([Size](#size), D66). **A plan whose lease's turn, the one `--turn`
-names or else the busiest, no size holds is never given the largest size instead:** its lease is
+names or else the busiest, no size holds is never given the largest size a plan takes instead:** its lease is
 `unsatisfiable` with `plan_too_large`, as below (D75, D84).
 
 | Flag | Type | Default | Notes |
@@ -2504,7 +2518,7 @@ names or else the busiest, no size holds is never given the largest size instead
 | `--board <id>` | [Board](#board) | None | The localswim board that holds the epic. With `--epic`, and not with `--plan` or `--size`. From v0.11 (#0052; D86). |
 | `--epic <ticket>` | [Epic](#epic) | None | The epic's ticket number on that board; the lease's plan is the epic's ([The plan block](#the-plan-block)). With `--board`, and not with `--plan` or `--size`. From v0.11 (#0052; D83, D86). |
 | `--turn <name>` | [Turn](#turn) | The plan's busiest turn | The turn of the plan the lease is for. Only with `--plan` or `--epic`. From v0.11 (#0052; D84). |
-| `--size <size>` | [Size](#size) | `m`, without a plan, or `xs` with `--resident` | `s`, `m`, `l` and `xl` are supported in v3, as from v0.09 (#0049), and `xs` on `linux/arm64` and `linux/amd64`, from v1.0 (#0053; D131). Not with `--plan`, `--board` or `--epic`; with `--resident`, only `xs` or `m` (architect, 2026-12-05, for v1.2-T04, pins P3 and P4). |
+| `--size <size>` | [Size](#size) | `m`, without a plan, or `xs` with `--resident` | `s`, `m`, `l` and `xl` are supported in v3, as from v0.09 (#0049), `2xl` from v1.13 (#0518; D193), and `xs` on `linux/arm64` and `linux/amd64`, from v1.0 (#0053; D131). Not with `--plan`, `--board` or `--epic`; with `--resident`, only `xs` or `m` (architect, 2026-12-05, for v1.2-T04, pins P3 and P4). |
 | `--ttl <duration>` | [TTL](#ttl) | `8h`, or with a plan the TTL its turn gives, or `24h` with `--resident` ([TTL](#ttl)) | From 1 minute to 24 hours. |
 | `--resident` | A switch; takes no value | Not resident | Makes a resident lease: `"resident": true`, size `xs` or `m`, `xs` by default, and a TTL of 24 hours by default. Not with `--plan`, `--board` or `--epic`, nor with a `--size` other than `xs` or `m`. From v1.2 (#0331; D138 R1 to R3, D139 E2; architect, 2026-12-05, for v1.2-T04, pins P1 to P5). |
 | `--wait` | A switch; takes no value | No wait | While the lease is `pending`, poll it as `get` does, up to 30 minutes, then print it as it stands. From v1.05 (#0434; D153 F2, D156 T5). |
@@ -2622,7 +2636,8 @@ whose lease's turn has more than 32 agents at once, agentspace's limit for one t
 - **`plan_too_large` is the lease's only reason**, whatever its platform and profile (D81;
   architect, 2026-11-24, for v0.10-T01, pin P16). `create` decides it before any driver is asked
   to place the lease, and that asking is what judges the platform and the profile.
-- **Its `size` is `xl`, the largest size, and it keeps `sized_for`**, which says why (D81). Since
+- **Its `size` is `xl`, the largest size a plan takes, and it keeps `sized_for`**, which says why
+  (D81, D193). Since
   it is `unsatisfiable`, nothing is issued for it at that size or any other (D5).
 - **What `create` still does for it** (architect, 2026-11-24, for v0.10-T01, pin P26): it still
   needs a driver, so with none it fails with `internal` first, as every `create` does
@@ -2716,8 +2731,9 @@ Options:
                         and x86_64 for amd64.
   --profile <name>      Default agent-linux, or agent-windows on windows/amd64.
                         Accepts name or name@version.
-  --size <size>         Default m. One of xs, s, m, l or xl: at least 2, 2, 4, 8 or 16
-                        vCPUs and 4, 8, 16, 32 or 64 GiB. xs is for linux only.
+  --size <size>         Default m. One of xs, s, m, l, xl or 2xl: at least 2, 2, 4, 8, 16
+                        or 32 vCPUs and 4, 8, 16, 32, 64 or 128 GiB. xs is for linux
+                        only.
   --plan <file>         Size the lease for a plan: a JSON file of turns, stories and
                         subagents. Picks the smallest size that holds its busiest turn,
                         and at least m from 3 agents. Not with --size.
@@ -2739,7 +2755,7 @@ Options:
   -h, --help            Print this help and exit
 
 In v3 only these can be met: linux/arm64 and linux/amd64 with agent-linux,
-windows/amd64 with agent-windows, the sizes s, m, l and xl on each, and xs
+windows/amd64 with agent-windows, the sizes s, m, l, xl and 2xl on each, and xs
 on linux/arm64 and linux/amd64.
 Any other well-formed value gives an unsatisfiable lease, never a substitute.
 So does a plan whose busiest turn, or the turn --turn names, no size holds.
@@ -2799,6 +2815,12 @@ that begins `A pending lease`, which read
 `A pending lease becomes ready or unsatisfiable; poll it with get.`; and the `--wait` row, of two
 lines, which is new and stands after the `--resident` row. Every other byte of this help is as in
 v1.2.
+
+**Two parts of this help changed in v1.13** (#0518; D193), within contract v3: the `--size` row, which
+read `Default m. One of xs, s, m, l or xl: at least 2, 2, 4, 8 or 16` and
+`vCPUs and 4, 8, 16, 32 or 64 GiB. xs is for linux only.` and is now three lines; and the closing
+paragraph's second line, which read `windows/amd64 with agent-windows, the sizes s, m, l and xl on each, and xs`.
+Every other byte of this help is as in v1.05.
 
 ### agentspace lease get
 

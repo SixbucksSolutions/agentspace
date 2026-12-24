@@ -1,16 +1,17 @@
-# The plants of E1.0-T04-S01, E1.08-T01-S01, E1.08-T02-S01, E1.08-T02-S02, E1.08-T02-S04, E1.10-T01-S04, E1.11-T01-S03 and E1.13-T01-S03
+# The plants of E1.0-T04-S01, E1.08-T01-S01, E1.08-T02-S01, E1.08-T02-S02, E1.08-T02-S04, E1.10-T01-S04, E1.11-T01-S03, E1.13-T01-S03 and E1.13-T01-S08
 
 RFC 2119 keywords; the capitals are load-bearing.
 
-**Eight stories' plants are here.** E1.08-T01-S01's, `sl1` to `sl11`, have their own section,
+**Nine stories' plants are here.** E1.08-T01-S01's, `sl1` to `sl11`, have their own section,
 [The v1.08 start gate plants](#the-v108-start-gate-plants), and so have E1.08-T02-S01's, `st1` to
 `st16`, [The v1.08 start log plants](#the-v108-start-log-plants), E1.08-T02-S04's, `ul1` to
 `ul13`, [The v1.08 stop line plants](#the-v108-stop-line-plants), E1.08-T02-S02's, `ri1` to
 `ri18`, [The v1.08 ready instance plants](#the-v108-ready-instance-plants), and E1.10-T01-S04's,
 `gt1` to `gt12`, [The v1.10 GitHub token plants](#the-v110-github-token-plants), and E1.11-T01-S03's,
-`zn1` to `zn12`, [The v1.11 zone plants](#the-v111-zone-plants), and E1.13-T01-S03's, `rg1` to `rg16`,
-[The v1.13 region read plants](#the-v113-region-read-plants). Everything else on
-this page is E1.0-T04-S01's, and its rules for a tag, a patch and a run bind all eight.
+`zn1` to `zn12`, [The v1.11 zone plants](#the-v111-zone-plants), E1.13-T01-S03's, `rg1` to `rg16`,
+[The v1.13 region read plants](#the-v113-region-read-plants), and E1.13-T01-S08's, `vl1` to `vl3`,
+[The v1.13 failed deploy reason plants](#the-v113-failed-deploy-reason-plants). Everything else on
+this page is E1.0-T04-S01's, and its rules for a tag, a patch and a run bind all nine.
 
 These are the plants of #0306 (E1.0-T04-S01; D128, "the box ends") that #0308 (E1.0-T05-S01) kept: R1,
 R1b, R3, R6 and R7 for the rules that make swimcoach an ordinary project, and S1 to S9 for
@@ -453,6 +454,31 @@ has each plant's results and the Rust tests it fails.
 | rg14 | `agentspace-box/src/region_read.rs` | Volumes are matched with the IDs by position |
 | rg15 | `agentspace-box/src/region_read.rs` | An instances answer with no `Reservations` array is read as an empty one |
 | rg16 | `agentspace-box/src/region_read.rs` | Session Manager's elements are matched with the IDs by position |
+
+## The v1.13 failed deploy reason plants
+
+**RFC 2119 keywords again.** E1.13-T01-S08 (#0518; D193 X6) makes a provisioning run whose `cloudformation
+deploy` fails log AWS's reason from the stack's events. Its plants are `patches/vl1.patch` to `vl3.patch`. Their
+cases, and each plant's results, are in
+[conformance.md](../../../docs/conformance.md#v113-t01-s08s-cases-and-plants).
+
+- **Each is one fault in one file under `crates/agentspace-sync/`**, so its patch is applied with a plain
+  `git apply`. The program under test is `agentspace-operator`, built from the planted tree.
+- **A case's tag names the plants it MUST fail under.** A planted run of a file MUST show no untagged `FAIL`, so
+  these plants have no collateral list.
+- **`vl1` and `vl3` leave code that is never used.** The build warns of it and MUST NOT be given `-D warnings`.
+- **The Rust tests that MUST fail are listed by plant**, and a test of `agentspace-sync` not named for a plant's
+  row MUST pass under it. Each plant was made in a copy of the story's tree outside every repository, built with a
+  target folder of its own, compiled for this host and for `x86_64-pc-windows-msvc` (`cargo check -p agentspace-operator`), and
+  run (`cargo test -p agentspace-sync --no-fail-fast`) on `linux/arm64`.
+
+| Plant | File | The fault | The Rust tests that MUST fail under it |
+|---|---|---|---|
+| vl1-old-operation | `agentspace-sync/src/deploy_events.rs` | The event that began the operation is ignored: every `_FAILED` event read counts, and a list with none that began it still gives a reason | `deploy_events`' `an_older_operations_failure_is_never_taken`, `with_no_beginning_event_within_what_was_read_there_is_no_reason`, `a_nested_or_another_resources_beginning_is_not_the_stacks`, `an_empty_list_or_a_malformed_answer_gives_no_reason`, `an_operation_begun_over_60_seconds_before_the_deploy_gives_no_reason` and `a_beginning_event_with_no_timestamp_of_its_form_gives_no_reason`; `a_runs_deploy_refused_over_an_older_operations_events_logs_no_reason` |
+| vl2-person-deploy | `agentspace-sync/src/deploy.rs` | A person's `deploy` makes the read too | `only_a_runs_refused_deploy_reads_the_stacks_events` and `deploys_aws_failures` |
+| vl3-before-deploy | `agentspace-sync/src/deploy_events.rs` | The time rule is ignored: the event that began the operation counts whatever its `Timestamp` | `deploy_events`' `an_operation_begun_over_60_seconds_before_the_deploy_gives_no_reason` and `a_beginning_event_with_no_timestamp_of_its_form_gives_no_reason`; `a_runs_deploy_refused_over_an_older_operations_events_logs_no_reason` |
+
+A test named with no module is one of `agentspace-sync/src/tests.rs`.
 
 ## Retired by #0308
 

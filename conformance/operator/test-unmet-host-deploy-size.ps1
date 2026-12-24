@@ -576,7 +576,7 @@ Invoke-HostFile -FileName 'test-unmet-host-deploy-size.ps1' -Body {
       Set-HostsFile $script:LooseBytes
     }
     # No write without -InstanceType: the bytes at the deploy call are the case's own, even loosely written.
-    Test-HostCase "${r6}: a deploy with no -InstanceType writes nothing before cloudformation deploy, and a cloudformation deploy that fails leaves the registry byte for byte, its type kept ($tg)" (Get-ArgsOf $tg '') @{
+    Test-HostCase "${r6}: a deploy with no -InstanceType writes nothing before cloudformation deploy, and a cloudformation deploy that fails leaves the registry byte for byte, its type kept, and reads no stack events ($tg) (plant vl2-person-deploy)" (Get-ArgsOf $tg '') @{
       Exit = 1; StderrLines = @($(Get-DepLine $tg), 'An error occurred (ValidationError) when calling the CreateChangeSet operation: no', $deployFailed); Calls = 'any'
       Check = { param($run, $started)
         Test-Kinds @('cloudformation describe-stacks', 'cloudformation deploy')
@@ -587,7 +587,7 @@ Invoke-HostFile -FileName 'test-unmet-host-deploy-size.ps1' -Body {
       Set-Target $initial (Get-Scn $tg @() (New-Step '' "An error occurred (ValidationError) when calling the CreateChangeSet operation: no`n" 255))
       Set-HostsFile $script:LooseBytes
     }
-    Test-HostCase "${r6}: a cloudformation deploy that fails with -InstanceType leaves the record without instance_type, and its instance_id and everything else as they were ($tg)" (Get-ArgsOf $tg $type2) @{
+    Test-HostCase "${r6}: a cloudformation deploy that fails with -InstanceType leaves the record without instance_type, and its instance_id and everything else as they were, and reads no stack events ($tg) (plant vl2-person-deploy)" (Get-ArgsOf $tg $type2) @{
       Exit = 1; StderrLines = @($(Get-DepLine $tg), 'An error occurred (ValidationError) when calling the CreateChangeSet operation: no', $deployFailed); Calls = 'any'
       Check = { param($run, $started)
         Test-Kinds @('cloudformation describe-stacks', 'cloudformation deploy')

@@ -1448,7 +1448,10 @@ mod tests {
         let leases = [holding("p")];
         assert_eq!(decide("xl", None, &leases), OnReady::Pending);
         assert_eq!(decide("m", None, &[]), OnReady::Pending);
-        assert_eq!(decide("xl", Some("m9g.8xlarge"), &leases), OnReady::Pending);
+        assert_eq!(
+            decide("xl", Some("m9g.16xlarge"), &leases),
+            OnReady::Pending
+        );
         assert_eq!(decide("s", Some("M9G.large"), &leases), OnReady::Pending);
     }
 
@@ -1509,6 +1512,22 @@ mod tests {
         assert_eq!(decide("xl", Some("m9g.large"), &leases), OnReady::Refused);
     }
 
+    /// D193: `2xl` is above `xl`, so beside a live `ready` lease it is refused on any smaller host,
+    /// as `xl` is on a smaller one, and an 8xlarge host takes every size.
+    #[test]
+    fn a_2xl_lease_is_placed_on_an_8xlarge_host_and_refused_beside_a_lease_on_a_smaller_one() {
+        let leases = [holding("p")];
+        assert_eq!(decide("2xl", Some("m9g.8xlarge"), &leases), OnReady::Ready);
+        assert_eq!(decide("xl", Some("m9g.8xlarge"), &leases), OnReady::Ready);
+        assert_eq!(decide("s", Some("m9g.8xlarge"), &leases), OnReady::Ready);
+        assert_eq!(
+            decide("2xl", Some("m9g.4xlarge"), &leases),
+            OnReady::Refused
+        );
+        assert_eq!(decide("2xl", Some("m9g.4xlarge"), &[]), OnReady::Pending);
+        assert_eq!(decide("2xl", Some("m9g.8xlarge"), &[]), OnReady::Pending);
+    }
+
     #[test]
     fn row_6_with_nothing_holding_the_host_a_resize_either_way_is_pending() {
         assert_eq!(decide("m", Some("m9g.4xlarge"), &[]), OnReady::Pending);
@@ -1561,7 +1580,13 @@ mod tests {
     fn xs_on_a_held_s_or_larger_host_is_placed_at_once() {
         // Row 4: a resize between classes is a resize like any other (D66, D68), so a larger M type
         // meets xs, and a host another live lease holds takes it at once.
-        for have in ["m9g.large", "m9g.xlarge", "m9g.2xlarge", "m9g.4xlarge"] {
+        for have in [
+            "m9g.large",
+            "m9g.xlarge",
+            "m9g.2xlarge",
+            "m9g.4xlarge",
+            "m9g.8xlarge",
+        ] {
             assert_eq!(
                 decide("xs", Some(have), &[holding("p")]),
                 OnReady::Ready,

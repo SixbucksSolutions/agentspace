@@ -41,7 +41,7 @@ use hostcalls::setup::*;
 const BEFORE: &str = "m9g.large";
 const AFTER: &str = "m9g.2xlarge";
 /// What the parameters file of `prov_rig_with` names for `InstanceType`: no call may carry it.
-const FILE_TYPE: &str = "m9g.8xlarge";
+const FILE_TYPE: &str = "m9g.16xlarge";
 
 const DEPLOY_FAILED: &str = "Stack deploy failed; see the stack events in the console.";
 
@@ -117,7 +117,7 @@ fn deploy_line(rig: &Rig) -> LogLine {
     match rig
         .own_log_lines(PROJECT)
         .into_iter()
-        .find(|l| l.step == "deploy")
+        .find(|l| l.step == "deploy" && l.outcome != "aws")
     {
         Some(l) => l,
         None => panic!("The run's log MUST hold a deploy line"),
@@ -315,6 +315,11 @@ fn a_pending_lease_of_size_xl_makes_the_deploy_pass_m9g_4xlarge_for_a_host_with_
 }
 
 #[test]
+fn a_pending_lease_of_size_2xl_makes_the_deploy_pass_m9g_8xlarge() {
+    one_pending_lease_case(Kind::Ready, "2xl", "m9g.8xlarge");
+}
+
+#[test]
 fn several_pending_leases_of_mixed_sizes_make_the_deploy_pass_the_largest_ones_type() {
     // The pending leases a run would place: the project's, of the EC2 driver, of a size in
     // `SIZES`. Every other record is ignored, though some of them name a larger size (pins P18
@@ -507,6 +512,10 @@ fn failed_deploy_case(records: Vec<String>, passed: Option<&'static str>) {
         rig.check(
             rig.log().remote_calls().is_empty(),
             "Nothing MUST follow a failed deploy step",
+        );
+        rig.check(
+            aws_calls(&rig.log(), "describe-stack-events").len() == 1,
+            "A run's refused deploy MUST read the stack's events once (D193 X6)",
         );
     });
 }

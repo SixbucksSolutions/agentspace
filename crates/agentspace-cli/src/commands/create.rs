@@ -89,7 +89,7 @@ impl Planned {
         };
         let size = agentspace_plan::size_for(agents);
         let gives = PlanGives {
-            size: size.unwrap_or(LARGEST_SIZE),
+            size: size.unwrap_or(PLAN_LARGEST_SIZE),
             ttl_seconds: plan
                 .budget_minutes(turn)
                 .map(agentspace_plan::ttl_seconds_for),
@@ -116,8 +116,8 @@ impl Planned {
         DriverReason {
             code: "plan_too_large",
             message: format!(
-                "Plan's {which} '{}' has {} agents at once; the largest size, {LARGEST_SIZE}, \
-                 holds {}.",
+                "Plan's {which} '{}' has {} agents at once; the largest size a plan takes, \
+                 {PLAN_LARGEST_SIZE}, holds {}.",
                 self.sized_for.turn,
                 self.sized_for.agents,
                 agentspace_plan::most_agents()
@@ -126,8 +126,9 @@ impl Planned {
     }
 }
 
-/// The largest size, which a `plan_too_large` lease's `size` is (lease-api.md, Size; D81).
-const LARGEST_SIZE: &str = "xl";
+/// The largest size a plan takes, which a `plan_too_large` lease's `size` is (lease-api.md, Size;
+/// D81). `2xl` is larger, and is asked by name alone (D193).
+const PLAN_LARGEST_SIZE: &str = "xl";
 
 /// The values in lease-api.md's order for `create` (Exit codes and errors, "When several errors
 /// apply", step 2; pins P13 and P20): the forms of project, platform and profile; the `--plan` file

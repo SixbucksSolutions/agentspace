@@ -390,7 +390,7 @@ fn a_record_with_no_type_or_a_type_the_map_does_not_hold_meets_no_size() {
     // Such a record meets no size, so nothing is placed, and it is not known to be smaller than any
     // lease, so every lease is left pending, written nothing, whatever leases hold the host
     // (architect, 2026-11-23, for v0.09-T03, pin P40).
-    for ty in [None, Some("m9g.8xlarge"), Some("c7g.large")] {
+    for ty in [None, Some("m9g.16xlarge"), Some("c7g.large")] {
         for held in [false, true] {
             let fx = world(ty);
             let a = L::pending(A, PROJECT).size("s");

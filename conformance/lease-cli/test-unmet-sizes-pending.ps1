@@ -334,6 +334,7 @@ function Test-SqZ5 {
 }
 Test-SqZ5 -Label 'With no live ready lease and a record ready at m9g.xlarge whose last_attempt_at is absent, create --size l answers pending with no expires_at, ssh or reasons and no lease folder or alias file, starts the stand-in once with exactly provision -Host <project>, and leaves the record ready with its instance_type and instance_id, gaining last_attempt_at within the run' -Type $typeMid -Size 'l'
 Test-SqZ5 -Label 'The same for a record at m9g.4xlarge and create --size m, the host to be made smaller' -Type $typeXl -Size 'm'
+Test-SqZ5 -Label 'With no live ready lease and a record ready at m9g.4xlarge, which does not meet 2xl, create --size 2xl answers pending and starts the stand-in once (D193 X1) (no plant: no plant of D193''s moves the order of the sizes)' -Type $typeXl -Size '2xl'
 Test-SqZ5 -Label 'With no live ready lease and a record ready at c9g.large, which does not meet s, create --size s answers pending and starts the stand-in once, as for any size the host does not meet (plant p11-xs-after-s)' -Type $typeXs -Size 's'
 Test-SqZ5 -Label 'With no live ready lease and a record ready at m9g.large, a larger host than xs, create --size xs answers pending and starts the stand-in once, the host to be made smaller (plants p10-xs-not-c9g, p11-xs-after-s, p12-xs-unsupported)' -Type $typeSmall -Size 'xs'
 
@@ -374,7 +375,7 @@ function Test-SqZ8 {
     return , $p
   }
 }
-foreach ($t in @(@{ Type = ''; Text = 'with no instance_type' }, @{ Type = 'm9g.8xlarge'; Text = 'at m9g.8xlarge, a type the map does not hold' })) {
+foreach ($t in @(@{ Type = ''; Text = 'with no instance_type' }, @{ Type = 'm9g.16xlarge'; Text = 'at m9g.16xlarge, a type the map does not hold' })) {
   Test-SqZ8 -Label "A record ready $($t.Text), no live ready lease: create with the default size answers pending, never ready or unsatisfiable, starts the stand-in once, and the record stays ready, keeping its type or none" -Type $t.Type -Live $false -Size ''
   Test-SqZ8 -Label "A record ready $($t.Text), with a live ready lease of the project: create with the default size answers pending, never unsatisfiable, starts the stand-in once, and leaves the live lease as it was" -Type $t.Type -Live $true -Size ''
   Test-SqZ8 -Label "A record ready $($t.Text), with a live ready lease of the project: create --size s answers pending, never unsatisfiable, starts the stand-in once, and leaves the live lease as it was" -Type $t.Type -Live $true -Size 's'
@@ -382,7 +383,7 @@ foreach ($t in @(@{ Type = ''; Text = 'with no instance_type' }, @{ Type = 'm9g.
 
 # The type xs has on linux/amd64 is not in linux/arm64's column, so on a linux/arm64 host it meets no size (pin P28).
 Test-SqZ8 -Label 'A record ready at c8a.large, the type xs has on linux/amd64 and a type linux/arm64''s column does not hold, with a live ready lease of the project: create --size xs answers pending, never unsatisfiable or ready, starts the stand-in once, and leaves the live lease as it was (plant p12-xs-unsupported)' -Type 'c8a.large' -Live $true -Size 'xs'
-Test-SqZ8 -Label 'A record ready at m9g.8xlarge, a type the map does not hold, with a live ready lease of the project: create --size xs answers pending, never unsatisfiable or ready, starts the stand-in once, and leaves the live lease as it was (plant p12-xs-unsupported)' -Type 'm9g.8xlarge' -Live $true -Size 'xs'
+Test-SqZ8 -Label 'A record ready at m9g.16xlarge, a type the map does not hold, with a live ready lease of the project: create --size xs answers pending, never unsatisfiable or ready, starts the stand-in once, and leaves the live lease as it was (plant p12-xs-unsupported)' -Type 'm9g.16xlarge' -Live $true -Size 'xs'
 Test-SqZ8 -Label 'A record ready with no instance_type and a live ready lease of the project: create --size xs answers pending, never unsatisfiable or ready, starts the stand-in once, and leaves the live lease as it was (plant p12-xs-unsupported)' -Type '' -Live $true -Size 'xs'
 
 # ---- Z9 -----------------------------------------------------------------------------------------------

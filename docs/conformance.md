@@ -4801,8 +4801,8 @@ block for `lease create`, and driver.md's [What it supports](driver.md#what-it-s
   table, never taken from a build.
 - **`xs` is `c9g.large` on `linux/arm64` and `c8a.large` on `linux/amd64`, and `windows/amd64` has none**: a
   `create --size xs` there is `unsatisfiable` with `unsupported_size` whatever its registry holds. **One message
-  serves every `unsupported_size`**, `Size '<size>' is not supported; v0 supports sizes s, m, l and xl, and xs
-  on linux/arm64 and linux/amd64.`, and the help's `--size` row and closing paragraph say the same of `xs`.
+  serves every `unsupported_size`**, `Size '<size>' is not supported; v0 supports sizes s, m, l, xl and 2xl, and xs
+  on linux/arm64 and linux/amd64.` (from v1.13, D193; `s, m, l and xl` until then), and the help's `--size` row and closing paragraph say the same of `xs`.
 - **A case that a plant is meant to fail on names it, in the form `scripts\plant-verdict.ps1` reads**:
   `(plant <id>-<name>)` or `(plants <id>-<name>, <id>-<name>)`, opening its own parentheses, each tag shorter than
   32 characters (the live mask hides a longer one). **A plant's verdict MUST be read with that script**: every case
@@ -5673,7 +5673,7 @@ result line.**
 |---|---|
 | 1 | With three zones that offer the whole ladder and six hosts in us-east-2a, the new stack takes us-east-2b's subnet and the network's VPC, after the existence check, one offerings read and one hosts read, the image read, `cloudformation deploy` and step 5's read, in that order |
 | 2 | A tie goes to the first zone by name, whatever order the network and the answers list the zones in: one host in each of three zones, the tie of two zones with one host each against a third with two, and no host in the region at all |
-| 3a, 3b | A zone that lacks one type of the ladder is passed over for a zone with a host, however empty it is; a zone with the whole ladder and no subnet in the network is never chosen |
+| 3a, 3b | A zone that lacks one type of the ladder, in 3a from v1.13 the `8xlarge` type of `2xl` alone (D193 X5), is passed over for a zone with a host, however empty it is; a zone with the whole ladder and no subnet in the network is never chosen |
 | 4 | With no zone offering the whole ladder, the candidates are the zones that offer the size asked, and the fewest hosts wins among them |
 | 5a, 5b | With no zone offering the size asked, nothing is made and the message is the spec's, with the existence check and the offerings read the only calls, and `hosts.json` as it was: once with every zone offering the ladder but not the type, once with an offerings answer of no zones |
 | 6a, 6b | With no `regions.json`, or one that names us-east-2 and lists no network, the stack takes `stack-parameters.json`'s `SubnetId` and `VpcId`, and neither the offerings nor the hosts are read |
@@ -5682,8 +5682,8 @@ result line.**
 | 9a, 9b | A stack that exists is updated with no `--parameter-overrides`, and with `InstanceType=<type>` alone under `-InstanceType`: no `SubnetId`, no `VpcId`, no zone read |
 | 10 | Each malformed or failed answer of the two new reads: no member, a member that is not a list, an element with no `InstanceType` or `Location` (or `Instances`, `Placement` or `AvailabilityZone` for the hosts), a failed read and an expired sign-in, each with its own line exactly as `zone.rs` words it, and no call after it |
 | 11a, 11b | With us-east-1 current and a network listed, the offerings read, the hosts read, the image read, `cloudformation deploy` and step 5's read each carry `--region us-east-1` once, the existence check carries the record's us-east-2, and the progress line names us-east-1; with us-east-2 current and both networks listed every call carries us-east-2 |
-| 12 | A `linux/amd64` host's offerings read names that platform's five types, and its image and type are passed last |
-| 13 | A size asked that is not in the ladder is the sixth type of the offerings read |
+| 12 | A `linux/amd64` host's offerings read names that platform's six types (five until v1.13; D193), and its image and type are passed last |
+| 13 | A size asked that is not in the ladder is the seventh type of the offerings read, after the ladder's six (D193) |
 | 14 | A stack that exists, whose record names us-east-1, is updated with every call naming us-east-1, though the current region is another and `regions.json` is not valid, and the record keeps its region |
 | 15a to 15c | A `regions.json` that is not JSON, one that is JSON of another form with no `networks`, and one that is a folder each fail a creation with exit 1 and the spec's line (`is not valid` or `Cannot read`), after the existence check and no other call |
 
@@ -6029,6 +6029,49 @@ holds a record of it on the lease's platform. **The installed v1.12 programs fai
   makes no such check.
 - **The lane runs only on Windows**, so these files were parse-checked and alias-checked on the EC2 host, and
   not run there. Their runs, plants included, are the turn's Windows runner's.
+
+### v1.13-T01-S08's cases and plants
+
+**RFC 2119 keywords again.** E1.13-T01-S08 (#0518; D193) adds the size `2xl`, at least 32 vCPUs and 128
+GiB, `m9g.8xlarge` on `linux/arm64` and `m8a.8xlarge` on the other two platforms, asked by name and never
+picked by a plan; a new host's zone must offer that type too; and a provisioning run whose
+`cloudformation deploy` fails logs AWS's reason from the stack's events. **A build older than this story's
+fails the cases that expect `2xl`, its messages, its help lines or the read of the events**; a v1.13 build
+MUST pass every result line. The schema samples hold the new texts of `plan_too_large` and
+`unsupported_size`; no schema changes.
+
+| File | What it holds for this story | Spec section |
+|---|---|---|
+| `conformance/lease-cli/test-unmet-sizes-place.ps1` | Z1 to Z4 with `2xl`: ready at `m9g.8xlarge`, the message, a host of `2xl` serving every smaller size, `no_capacity` beside a live lease | [driver.md, Conformance cases for v0.09](driver.md#conformance-cases-for-v009) |
+| `conformance/lease-cli/test-unmet-sizes-pending.ps1` | Z5 for `create --size 2xl` on a host at `m9g.4xlarge`; the type outside the map is `m9g.16xlarge`, since `m9g.8xlarge` is in it now | The same |
+| `conformance/lease-cli/test-unmet-lease-platform-create.ps1`, `lease-platform-common.ps1` | LP1 for `2xl` on `linux/amd64` and `windows/amd64` (`m8a.8xlarge`), and the message | [driver.md, Sizes and instance types](driver.md#sizes-and-instance-types) |
+| `conformance/lease-cli/test-help.ps1` | The `--size` row, now three lines, and the closing paragraph, with the old lines asserted gone | [lease-api.md, `create`](lease-api.md#agentspace-lease-create) |
+| `conformance/lease-cli/test-plan-errors.ps1`, `test-plan-turn-ttl.ps1` | `plan_too_large`'s two messages, which call `xl` the largest size a plan takes | [lease-api.md, Fields](lease-api.md#fields) |
+| `conformance/lease-cli/test-resident.ps1` | `--resident --size 2xl` refused as `--size xl` is | [lease-api.md, Command lines](lease-api.md#command-lines) |
+| `conformance/operator/test-unmet-host-provision-size.ps1` | A pending `2xl` lease alone giving `m9g.8xlarge`; the `reason:` results: the vCPU-limit reason on a resize and on a creation, no line when the beginning event was not read or has no `Timestamp`, when a deploy refused before its change set leaves an older failed operation newest, when the read fails or the answer gives none, and the call's arguments | [operator.md, provision](operator.md#provision), step 4.4 |
+| `conformance/operator/test-unmet-host-provision-failures.ps1` | The read's place among the calls of a failed deploy; no read for an expired sign-in; a start refused with `VcpuLimitExceeded` logged with AWS's text | The same |
+| `conformance/operator/test-unmet-host-deploy-zone.ps1`, `test-unmet-host-provision-zone.ps1` | The ladder with the `8xlarge` type, and a zone lacking only it passed over | [operator.md, deploy](operator.md#deploy) |
+| `conformance/operator/test-unmet-host-deploy-registry.ps1`, `test-unmet-host-deploy-size.ps1`, `test-unmet-deploy-passthrough.ps1` | A person's `deploy` with a failed `cloudformation deploy` makes no read of the events | The same |
+
+**The plants** (one fault each; a result's tag names the plants it MUST fail under) are operator plants
+for the Windows lane, their patches `conformance/operator/plants/patches/vl1.patch` to `vl3.patch`; [their
+README](../conformance/operator/plants/README.md#the-v113-failed-deploy-reason-plants) names the Rust tests
+each one fails.
+
+| Plant | The fault | The results tagged with it |
+|---|---|---|
+| `vl1-old-operation` | The rule of the event that began the operation is ignored, so an older operation's reason can be logged | The log results of the resize refused past the vCPU limit, of the beginning event not read, of the deploy refused before its change set and of the beginning event with no `Timestamp`, in `test-unmet-host-provision-size.ps1` |
+| `vl2-person-deploy` | A person's `deploy` makes the read too | The person's failed deploys in the three files of the table's last row |
+| `vl3-before-deploy` | The time rule is ignored, so an operation begun before the run's deploy is taken for the run's own | The log results of the deploy refused before its change set and of the beginning event with no `Timestamp`, in `test-unmet-host-provision-size.ps1` |
+
+- **What no case shows:** that a real CloudFormation writes the vCPU refusal in the events this way, and
+  that the two timeouts bound a slow call: no stand-in is AWS. The 60 seconds' two sides are
+  `agentspace-sync`'s tests', since no case can set the run's clock.
+- **The `reason:` results stamp their events as each case runs**, the run's own operation after that time
+  and an older one hours before, since the operator under test reads the real clock.
+- **The operator and lease CLI lanes run only on Windows**, so these files were parse-checked and
+  alias-checked on the EC2 host, and not run there. Their runs, plants included, are the turn's Windows
+  runner's.
 
 ## The gaps
 

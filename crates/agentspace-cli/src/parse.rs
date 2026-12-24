@@ -1195,6 +1195,28 @@ mod tests {
         assert_eq!(message_and_field(&e), (TOGETHER, Some("plan")));
     }
 
+    /// `--size 2xl` in any case and with spaces around it is kept as given, and normalizes to
+    /// `2xl` (D193); it is not a size a resident lease takes, so `--resident` beside it is refused
+    /// as beside `xl`.
+    #[test]
+    fn size_2xl_normalizes_to_2xl_and_is_no_resident_size() {
+        for given in ["2xl", " 2XL ", "2Xl"] {
+            let c = command_of_line(&create(&["--size", given]));
+            assert!(
+                c.flags
+                    .contains(&("size".to_owned(), OsString::from(given))),
+                "{given:?}: {:?}",
+                c.flags
+            );
+            assert_eq!(
+                agentspace_values::size(given).ok().as_deref(),
+                Some("2xl"),
+                "{given:?}"
+            );
+            assert!(!resident_takes(&OsString::from(given)), "{given:?}");
+        }
+    }
+
     /// `--resident` with a `--size` that is not `xs` or `m` once normalized, a value that is no size
     /// at all included, is usage on `resident` in either order, placed as a pair, its message
     /// quoting the size as given (pin P3). (plant p23-resident-pairs)
@@ -1203,6 +1225,8 @@ mod tests {
         for (size, quoted) in [
             ("l", "'l'"),
             ("xl", "'xl'"),
+            ("2xl", "'2xl'"),
+            (" 2XL ", "' 2XL '"),
             ("s", "'s'"),
             ("S", "'S'"),
             (" L ", "' L '"),

@@ -88,8 +88,8 @@ pub fn size_for(agents: u32) -> Option<&'static str> {
 }
 
 /// The most agents at once a plan's turn may have: the fewer of [`MOST_AGENTS`] and what the
-/// largest size holds at the footprint, 32 at D131's figure. A plan whose busiest turn has more is
-/// answered `plan_too_large`.
+/// largest size a plan takes holds at the footprint, 32 at D131's figure. A plan whose busiest turn
+/// has more is answered `plan_too_large`.
 pub fn most_agents() -> u32 {
     SIZES
         .iter()

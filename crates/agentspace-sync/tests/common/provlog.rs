@@ -82,12 +82,21 @@ pub fn parse_log_line(line: &str) -> Option<LogLine> {
         Some((o, f)) => (o, Some(f.to_string())),
         None => (outcome, None),
     };
-    if !["begun", "done", "failed", "refused", "left", "warning"].contains(&outcome) {
+    if ![
+        "begun", "done", "failed", "refused", "left", "warning", "aws",
+    ]
+    .contains(&outcome)
+    {
         return None;
     }
     // `warning` is `resync`'s alone, from v1.2 (D138 S1): one line for each warning the resync's
     // sync gave, before its `done` or `failed`.
     if outcome == "warning" && step != "resync" {
+        return None;
+    }
+    // `aws` is `deploy`'s alone, from v1.13: AWS's reason for a failed stack deploy, just before the
+    // step's `failed` line (D193 X6).
+    if outcome == "aws" && (step != "deploy" || reason.is_none()) {
         return None;
     }
     // `refused` and `left` are `place`'s alone, from v0.09 (operator.md, provision, Its log; pin

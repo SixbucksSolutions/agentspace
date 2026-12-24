@@ -979,8 +979,10 @@ pub fn run_args(project: &str, platform: &str) -> Vec<String> {
     args
 }
 
-/// `<u:s>` to `<u:xl>` of driver.md's v0.12 cases, `m8a.large` to `m8a.4xlarge`.
+/// `<u:s>` to `<u:xl>` of driver.md's v0.12 cases, `m8a.large` to `m8a.4xlarge`, and `2xl`'s
+/// `m8a.8xlarge` (D193).
 pub const U_S: &str = "m8a.large";
 pub const U_M: &str = "m8a.xlarge";
 pub const U_L: &str = "m8a.2xlarge";
 pub const U_XL: &str = "m8a.4xlarge";
+pub const U_2XL: &str = "m8a.8xlarge";
