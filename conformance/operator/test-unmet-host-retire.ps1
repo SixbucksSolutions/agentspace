@@ -274,6 +274,7 @@ function Add-RtHostFolder($Pf, [string]$Mode = 'full') {
   & $add $Pf.Cert "not a certificate, a case's file`n"
   & $add $Pf.Log "a provisioning run's line`n"
   & $add $Pf.Stamp '{"stamp":"made up"}'
+  & $add (Join-Path $Pf.Dir 'run-refused') "a refused run's note, a case's file`n"
   & $add $Pf.Lock ''
   & $add (Join-Path $Pf.Dir "sign-$($script:RtTmpHex).pub") "a killed signing's file`n"
   & $add (Join-Path $Pf.Dir "sign-$($script:RtTmpHex)-cert.pub") "a killed signing's file`n"
@@ -831,7 +832,7 @@ Invoke-HostFile -FileName 'test-unmet-host-retire.ps1' -Body {
           if ($c.Run.ExitCode -ne 0) { return 'The run failed' }
           if (-not (Test-SameBytes (Get-FileBytesOrNull $c.W.KnownHosts) (Get-RtUtf8 $c.W.OthersText))) { 'known_hosts is not the other hosts'' lines alone, as they were' }
           if (Test-Path -LiteralPath $c.W.KnownHostsOld) { 'known_hosts.old is still there' } }
-        'removes the host''s folder, its key, certificate, log, stamp, temporary files and lock' = { param($c)
+        'removes the host''s folder, its key, certificate, log, stamp, run-refused note, temporary files and lock (plant rc37-retire-keeps-note)' = { param($c)
           if ($c.Run.ExitCode -ne 0) { return 'The run failed' }
           if (Test-Path -LiteralPath $c.W.Dir) { 'The host''s folder is still there' } }
         'removes the host''s record from the registry, and every other record is as it was, in the same order' = { param($c)
