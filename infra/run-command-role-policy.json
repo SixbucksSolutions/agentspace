@@ -1,0 +1,29 @@
+{
+  "Version": "2012-10-17",
+  "Statement": [
+    {
+      "Sid": "TheTwoDocuments",
+      "Effect": "Allow",
+      "Action": "ssm:SendCommand",
+      "Resource": [
+        "arn:aws:ssm:*::document/AWS-RunShellScript",
+        "arn:aws:ssm:*::document/AWS-RunPowerShellScript"
+      ]
+    },
+    {
+      "Sid": "AgentspacesHosts",
+      "Effect": "Allow",
+      "Action": "ssm:SendCommand",
+      "Resource": "arn:aws:ec2:*:<account-id>:instance/*",
+      "Condition": {
+        "StringLike": {
+          "ssm:resourceTag/project": [
+            "agentspace-host-*",
+            "agentspace-linux-amd64-host-*",
+            "agentspace-windows-amd64-host-*"
+          ]
+        }
+      }
+    }
+  ]
+}
