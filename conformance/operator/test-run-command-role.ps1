@@ -320,7 +320,7 @@ if (Get-Selected 'role-words') {
 
 # ---- 10. What is not a refusal -----------------------------------------------------------------------------------------------
 if (Get-Selected 'not-refused') {
-  $name = "${pw}: a send that fails for another reason, and a command that ends Failed with StatusDetails Failed, are asked again as before, and sync exits 0 once the host answers patched (plant rc9-any-failure-refused)"
+  $name = "${pw}: a send that fails for another reason, and a command that ends Failed with StatusDetails Failed, are asked again as before, and sync exits 0 once the host answers patched (plant rc9-any-failed-refused)"
   Invoke-HpInHome -Name $name -Body {
     param($h, $s)
     Initialize-RcHome $h $s -Send @((New-SendFailure $ordinary), (New-Sent)) -Get @((New-Invocation 'Failed' 'Failed'), (New-Patched))

@@ -832,7 +832,7 @@ Invoke-HostFile -FileName 'test-unmet-host-retire.ps1' -Body {
           if ($c.Run.ExitCode -ne 0) { return 'The run failed' }
           if (-not (Test-SameBytes (Get-FileBytesOrNull $c.W.KnownHosts) (Get-RtUtf8 $c.W.OthersText))) { 'known_hosts is not the other hosts'' lines alone, as they were' }
           if (Test-Path -LiteralPath $c.W.KnownHostsOld) { 'known_hosts.old is still there' } }
-        'removes the host''s folder, its key, certificate, log, stamp, run-refused note, temporary files and lock (plant rc37-retire-keeps-note)' = { param($c)
+        'removes the host''s folder, its key, certificate, log, stamp, run-refused note, temporary files and lock (plant rc36-retire-keeps-note)' = { param($c)
           if ($c.Run.ExitCode -ne 0) { return 'The run failed' }
           if (Test-Path -LiteralPath $c.W.Dir) { 'The host''s folder is still there' } }
         'removes the host''s record from the registry, and every other record is as it was, in the same order' = { param($c)
