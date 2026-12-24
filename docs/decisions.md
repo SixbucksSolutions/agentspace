@@ -10296,7 +10296,8 @@ keywords; the capitals are load-bearing. It is the rest of #0509.
 - **R4, a refused command MUST NOT be silent.** One that ends `AccessDenied` stops a run's patch wait at once, with a message that
   names the cause, in place of 30 minutes and blame on patching. The guard logs a lease end that a host was refused, from a
   read of at most 20 seconds a pass that MUST come after every stop. While a lease stays `pending` on such a run, `get` and
-  `--wait` write one warning line to stderr; the document and the exit code do not change. The run leaves a note for it in the
+  `create` with `--wait` write one warning line to stderr, and a `--wait` ends there, with the lease `pending` and exit 0 as at
+  its bound, since an agent reads a command's output only once it has ended. The run leaves a note for it in the
   host's folder, never a new field in `hosts.json`, which an older build would refuse.
 - **R5, a refusal MUST NOT take away an ssh that works today.** `up`'s and the ProxyCommand's patch check still goes on to the
   host; it says that the check could not be made. A role that cannot be
