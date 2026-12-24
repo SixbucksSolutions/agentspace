@@ -22,8 +22,9 @@ pub use disk::{
     find_proxy_program, remove_alias, remove_host_alias, write_alias, write_host_alias,
 };
 pub use stable::{
-    STABLE_ALIAS_COMMENT, StableDone, StableLease, StableWhy, choose_stable, keep_stable_alias,
-    stable_alias_name, stable_owner_mark, stable_owner_mark_line, stable_warning,
+    STABLE_ALIAS_COMMENT, StableDone, StableLease, StableNumber, StableWhy, choose_stable,
+    keep_stable_alias, stable_alias_name, stable_owner_mark, stable_owner_mark_line,
+    stable_warning,
 };
 
 use std::fmt;

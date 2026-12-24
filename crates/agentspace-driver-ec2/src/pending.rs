@@ -218,6 +218,7 @@ pub fn place_pending(ctx: &Context, key: &HostKey) -> Result<PendingPlaced, Fail
                         // "A project's stable alias", Its writers, 2; driver.md, place_pending,
                         // step 2.6). A failure leaves the lease placed, and is named in the result.
                         result.stable_alias = crate::stable::keep_stable_alias(
+                            Some(&ctx.home),
                             &ctx.ssh_dir,
                             &file.leases,
                             project,

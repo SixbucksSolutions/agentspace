@@ -61,6 +61,24 @@ fn place_pending_writes_the_projects_stable_alias() {
     assert_eq!(fs::read(stable_file(&fx)).ok(), Some(copy_of(&lease)));
 }
 
+/// D194 N1 and Y1: for a listed project, `place_pending` writes both names, the new one first.
+#[test]
+fn place_pending_of_a_listed_project_writes_the_new_name_and_the_old() {
+    let fx = world();
+    fx.write_projects(&[PROJECT]);
+    fx.write_leases(&[L::pending(A, PROJECT)]);
+    place_pending(&fx.ctx, PROJECT).expect("The call succeeds");
+    let lease = fs::read(fx.alias_file_of(PROJECT, A)).unwrap();
+    let old = String::from_utf8(copy_of(&lease)).unwrap();
+    let want = old.replacen(
+        "\nHost agentspace-project.agentspace\n",
+        "\nHost host-001.agentspace.project.agentspace agentspace-project.agentspace\n",
+        1,
+    );
+    assert_ne!(want, old);
+    assert_eq!(fs::read_to_string(stable_file(&fx)).ok(), Some(want));
+}
+
 /// Pin S-RUNLOG, which no plant of the 15 breaks: a stable alias that cannot be written leaves the
 /// lease placed, and the call names the failure in its result.
 #[test]

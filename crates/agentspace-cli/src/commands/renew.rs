@@ -107,6 +107,7 @@ pub fn renew(cmd: &ParsedCommand, world: &World<'_>) -> Result<Value, LeaseError
             let ssh_dir = stable_ssh_dir(&paths, Sub::Renew);
             keep_stable(
                 Sub::Renew,
+                paths.home(),
                 ssh_dir.as_deref(),
                 &next.leases,
                 &next.leases[index],

@@ -10,10 +10,14 @@
 //!   S-DRIVER): a record whose `driver` is `ec2`, or a stored `ready` or `released` record with no
 //!   `driver`, which the v0 default driver renews and releases. The alias files it copies are this
 //!   driver's.
+//! - **The number of the name a session connects to is read from the project list here** (D194),
+//!   which the alias crate never reads. It is read without the host registry lock, which a caller
+//!   that holds the lease state lock MUST NOT take for it.
 
 use std::path::Path;
 
-use agentspace_alias::{StableDone, StableLease, StableWhy};
+use agentspace_alias::{StableDone, StableLease, StableNumber, StableWhy};
+use agentspace_hosts::{platform_place, read_projects};
 use agentspace_state::{Record, parse_time};
 
 use crate::NAME;
@@ -37,10 +41,24 @@ fn view(record: &Record) -> StableLease<'_> {
     }
 }
 
+/// The number of `project`'s stable alias on `platform`, as the project list under `home` gives it. A
+/// list that cannot be read or is not valid is [`StableNumber::Unreadable`], and so is one with no
+/// `home` to read it under. A missing list lists nothing.
+fn number_in_list(home: Option<&Path>, project: &str, platform: &str) -> StableNumber {
+    match home.map(read_projects) {
+        Some(Ok(list)) => platform_place(&list, project, platform)
+            .map_or(StableNumber::NotListed, StableNumber::Listed),
+        Some(Err(_)) | None => StableNumber::Unreadable,
+    }
+}
+
 /// Writes, leaves alone or removes `project`'s stable alias on `platform` in `ssh_dir`, choosing
 /// from `leases`, the records as the caller has just written them, as of `now`, the caller's
-/// reading's time under the lock it holds ([`agentspace_alias::keep_stable_alias`]).
+/// reading's time under the lock it holds ([`agentspace_alias::keep_stable_alias`]). The project
+/// list under `home` is read once, for the number of the name a session connects to, and a list that
+/// cannot be read fails nothing (D194). `home` `None` is a home folder that cannot be used.
 pub fn keep_stable_alias(
+    home: Option<&Path>,
     ssh_dir: &Path,
     leases: &[Record],
     project: &str,
@@ -48,5 +66,6 @@ pub fn keep_stable_alias(
     now: i64,
 ) -> Result<StableDone, StableWhy> {
     let views: Vec<StableLease<'_>> = leases.iter().map(view).collect();
-    agentspace_alias::keep_stable_alias(ssh_dir, &views, project, platform, now)
+    let number = number_in_list(home, project, platform);
+    agentspace_alias::keep_stable_alias(ssh_dir, &views, project, platform, number, now)
 }

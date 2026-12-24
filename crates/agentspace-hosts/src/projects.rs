@@ -73,6 +73,22 @@ pub fn is_approved(projects: &Projects, project: &str, platform: &str) -> bool {
         })
 }
 
+/// A platform's place, from 1, in `project`'s entry: the number of the name a session connects to
+/// (docs/state.md, "A project's stable alias", Its number; D194). It is the platform's place in the
+/// entry's `platforms`, in the order they are stored, and 1 for `linux/arm64` when the entry has no
+/// `platforms`. `None` when the project has no entry, or its entry does not list the platform.
+/// Neither value is normalized here.
+pub fn platform_place(projects: &Projects, project: &str, platform: &str) -> Option<usize> {
+    let entry = projects.projects.iter().find(|p| p.name == project)?;
+    match &entry.platforms {
+        None => (platform == LINUX_ARM64).then_some(1),
+        Some(approvals) => approvals
+            .iter()
+            .position(|a| a.platform == platform)
+            .map(|i| i + 1),
+    }
+}
+
 /// Reads the project list's bytes: a leading byte order mark and any JSON whitespace are accepted.
 /// Bytes that are not UTF-8, a document that fails its schema, an object naming a member twice, two
 /// entries of one `name`, two approvals of one entry naming one `platform`, and a date that names

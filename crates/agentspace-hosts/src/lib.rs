@@ -60,7 +60,7 @@ pub use paths::{
 };
 pub use projects::{
     ApprovedPlatform, NewProject, Project, Projects, add_project, is_approved, is_listed,
-    read_projects,
+    platform_place, read_projects,
 };
 pub use registry::{
     HostsLock, lock, read, remove_full_run_keyed, set_full_run_keyed, set_instance,

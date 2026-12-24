@@ -239,8 +239,9 @@ impl Paths {
         self.resolved.home.is_some()
     }
 
-    /// The home folder, for the sign-in check: `None` when there is none, or when it is relative and
-    /// cannot be made full, which fails no check.
+    /// The home folder, for the sign-in check and for the project list a stable alias's number comes
+    /// from: `None` when there is none, or when it is relative and cannot be made full, which fails
+    /// neither.
     pub fn home(&self) -> Option<&Path> {
         let home = self.resolved.home.as_deref()?;
         (self.cwd_known || home.is_absolute()).then_some(home)
@@ -481,13 +482,23 @@ pub fn stable_ssh_dir(paths: &Paths, sub: Sub) -> Option<PathBuf> {
 /// reading of the clock under the lock it holds (docs/state.md, "A project's stable alias"; D118).
 /// Only a lease of the EC2 driver makes a write (pin S-DRIVER). A failure fails no command: it
 /// raises S-WARN's one line, and the command's exit code, document and records stay as they are.
-/// `ssh_dir` `None` is a folder that cannot be used, and fails the write.
-pub fn keep_stable(sub: Sub, ssh_dir: Option<&Path>, leases: &[Record], lease: &Record, now: i64) {
+/// `ssh_dir` `None` is a folder that cannot be used, and fails the write. `home` is where the project
+/// list is, for the number of the name a session connects to; `None` is one that cannot be used,
+/// which is a list that cannot be read and fails nothing (D194).
+pub fn keep_stable(
+    sub: Sub,
+    home: Option<&Path>,
+    ssh_dir: Option<&Path>,
+    leases: &[Record],
+    lease: &Record,
+    now: i64,
+) {
     if !agentspace_driver_ec2::is_ec2_lease(lease) {
         return;
     }
     let done = match ssh_dir {
         Some(dir) => agentspace_driver_ec2::keep_stable_alias(
+            home,
             dir,
             leases,
             &lease.project,

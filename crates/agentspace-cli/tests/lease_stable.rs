@@ -431,3 +431,136 @@ fn a_stable_write_that_succeeds_prints_nothing_on_stderr() {
     let (clear, _blocked) = create_twins();
     assert_eq!(clear.3, "");
 }
+
+// ---- The name a session connects to (D194; #0519) -------------------------------------------------
+
+/// Writes the lab's `projects.json` with these bytes.
+fn put_list(lab: &Lab, bytes: &str) {
+    let dir = lab.home.join(".agentspace");
+    fs::create_dir_all(&dir).unwrap();
+    fs::write(dir.join("projects.json"), bytes).unwrap();
+}
+
+/// A list whose `swim` is on `linux/amd64` first and `linux/arm64` second.
+const SWIM_ARM_SECOND: &str = r#"{"version":0,"projects":[{"name":"swim","approved":"2026-11-20","platforms":[{"platform":"linux/amd64","approved":"2026-11-20"},{"platform":"linux/arm64","approved":"2026-11-26"}]}]}"#;
+
+/// [`copy_of`] for `swim` on `linux/arm64` with `host-<number>.swim.project.agentspace` named before
+/// the old name, which D194's Y1 gives.
+fn numbered_copy_of(lease: &[u8], number: &str) -> Vec<u8> {
+    let old = String::from_utf8(copy_of(lease, "swim", "linux/arm64")).unwrap();
+    old.replacen(
+        "\nHost agentspace-project.swim\n",
+        &format!("\nHost host-{number}.swim.project.agentspace agentspace-project.swim\n"),
+        1,
+    )
+    .into_bytes()
+}
+
+/// D194 N1 and Y1: a `create` of a listed project writes both names, the new one first, its number
+/// the platform's place in the entry; with no `platforms`, `linux/arm64` is 001.
+#[test]
+fn create_of_a_listed_project_writes_the_new_name_and_the_old() {
+    for (list, number) in [
+        (
+            r#"{"version":0,"projects":[{"name":"swim","approved":"2026-11-20"}]}"#,
+            "001",
+        ),
+        (SWIM_ARM_SECOND, "002"),
+    ] {
+        let (lab, _h) = ec2_lab();
+        put_list(&lab, list);
+        let doc = lab
+            .run(&["lease", "create", "--project", "swim"])
+            .lease_doc();
+        let lease = fs::read(lab.alias_dir().join(alias_in(&doc))).unwrap();
+        assert_eq!(
+            fs::read(lab.stable_file("swim", "linux/arm64")).unwrap(),
+            numbered_copy_of(&lease, number),
+            "{number}"
+        );
+    }
+}
+
+/// D194 N1 and Y1: a `renew` rewrites a stable alias of the old form with both names.
+#[test]
+fn renew_of_a_listed_project_writes_the_new_name_over_the_old_form() {
+    let (mut lab, _h) = ec2_lab();
+    lab.quiet_ssh();
+    put_list(&lab, SWIM_ARM_SECOND);
+    let a = ec2_ready(ID1, NOW + 1800);
+    lab.seed(std::slice::from_ref(&a));
+    let a_file = lab.seed_alias(&a);
+    let stable = lab.stable_file("swim", "linux/arm64");
+    fs::write(&stable, copy_of(&a_file, "swim", "linux/arm64")).unwrap();
+    lab.run(&["lease", "renew", ID1]).lease_doc();
+    assert_eq!(fs::read(&stable).unwrap(), numbered_copy_of(&a_file, "002"));
+}
+
+/// D194 N1 and Y1: a `release` that points the stable alias at another lease writes both names.
+#[test]
+fn release_of_a_listed_project_points_both_names_at_the_other_lease() {
+    let (lab, _h) = ec2_lab();
+    put_list(&lab, SWIM_ARM_SECOND);
+    let a = ec2_ready(ID1, NOW + 1800);
+    let b = ec2_ready(ID2, NOW + 600);
+    lab.seed(&[a.clone(), b.clone()]);
+    let a_file = lab.seed_alias(&a);
+    let b_file = lab.seed_alias(&b);
+    let stable = lab.stable_file("swim", "linux/arm64");
+    fs::write(&stable, numbered_copy_of(&a_file, "002")).unwrap();
+    lab.run(&["lease", "release", ID1]).lease_doc();
+    assert_eq!(fs::read(&stable).unwrap(), numbered_copy_of(&b_file, "002"));
+}
+
+/// D194 Y3: a project list that is not JSON fails no `renew`, prints nothing on stderr, and keeps
+/// the number the stable alias carries.
+#[test]
+fn a_list_that_is_not_json_fails_no_renew_and_keeps_the_number() {
+    let (mut lab, _h) = ec2_lab();
+    lab.quiet_ssh();
+    put_list(&lab, "{not json");
+    let a = ec2_ready(ID1, NOW + 1800);
+    let b = ec2_ready(ID2, NOW + 600);
+    lab.seed(&[a.clone(), b.clone()]);
+    let a_file = lab.seed_alias(&a);
+    let b_file = lab.seed_alias(&b);
+    let stable = lab.stable_file("swim", "linux/arm64");
+    fs::write(&stable, numbered_copy_of(&a_file, "002")).unwrap();
+    let ran = lab.run(&["lease", "renew", ID2, "--ttl", "8h"]);
+    assert_eq!((ran.code, ran.stderr_text().as_str()), (0, ""));
+    assert_eq!(fs::read(&stable).unwrap(), numbered_copy_of(&b_file, "002"));
+}
+
+/// D194 Y3: the same for a `release`.
+#[test]
+fn a_list_that_is_not_json_fails_no_release_and_keeps_the_number() {
+    let (lab, _h) = ec2_lab();
+    put_list(&lab, "{not json");
+    let a = ec2_ready(ID1, NOW + 1800);
+    let b = ec2_ready(ID2, NOW + 600);
+    lab.seed(&[a.clone(), b.clone()]);
+    let a_file = lab.seed_alias(&a);
+    let b_file = lab.seed_alias(&b);
+    let stable = lab.stable_file("swim", "linux/arm64");
+    fs::write(&stable, numbered_copy_of(&a_file, "002")).unwrap();
+    let ran = lab.run(&["lease", "release", ID1]);
+    assert_eq!((ran.code, ran.stderr_text().as_str()), (0, ""));
+    assert_eq!(fs::read(&stable).unwrap(), numbered_copy_of(&b_file, "002"));
+}
+
+/// D194 Y4: for a listed project too, S-WARN's line names the old name, which is the file a person
+/// has to move.
+#[test]
+fn the_warning_of_a_listed_project_names_the_old_name() {
+    let (lab, _h) = ec2_lab();
+    put_list(&lab, SWIM_ARM_SECOND);
+    fs::create_dir_all(lab.stable_file("swim", "linux/arm64")).unwrap();
+    let ran = lab.run(&["lease", "create", "--project", "swim"]);
+    assert_eq!(
+        ran.stderr_text(),
+        warning(
+            "create",
+            "something at its place is not a file, so a person has to move it"
+        )
+    );
+}
