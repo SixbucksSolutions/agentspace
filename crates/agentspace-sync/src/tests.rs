@@ -3527,6 +3527,73 @@ mod host_deploy_and_provision {
             );
         }
 
+        /// D195 R5: a quick start whose patch check AWS refused, at its send or in its result, goes on,
+        /// records the host `ready` and leaves no note; its warning is printed, and is one line of the
+        /// log, the CLI's own words of a profile with no role included.
+        #[test]
+        fn a_quick_start_whose_check_is_refused_goes_on_and_logs_its_warning() {
+            /// [`FakeAws`] with a host that has just started, whose sends go through the profile.
+            struct Refusing {
+                inner: FakeAws,
+                in_result: bool,
+            }
+            impl Aws for Refusing {
+                fn call(&self, call: &Call) -> Result<Value, AwsError> {
+                    let answer = self.inner.call(call);
+                    if self.in_result && call.operation == "get-command-invocation" {
+                        return Ok(json!({"Status": "Failed", "StatusDetails": "AccessDenied"}));
+                    }
+                    answer
+                }
+                fn call_routed(&self, call: &Call) -> (Result<Value, AwsError>, bool) {
+                    (self.call(call), call.operation == "send-command")
+                }
+            }
+            let no_role = AwsError::Failed(
+                "Unable to locate credentials. You can configure credentials by running \"aws login\"."
+                    .into(),
+            );
+            for (send, message) in [
+                (None, agentspace_box::refused_check(ID, true)),
+                (
+                    Some(no_role.clone()),
+                    agentspace_box::unsent_check(ID, true, &no_role),
+                ),
+            ] {
+                let w = World::new("quick-refused").printable();
+                seed(&w, HostState::Ready, |_| {});
+                let inner = FakeAws::default();
+                *inner.describe.borrow_mut() = Ok(json!({"Reservations": [{"Instances": [{
+                    "State": {"Name": "running"}, "LaunchTime": time(0)
+                }]}]}));
+                let in_result = send.is_none();
+                if let Some(error) = send {
+                    *inner.send.borrow_mut() = Err(error);
+                }
+                let aws = Refusing { inner, in_result };
+                let say = FakeSay::default();
+                run(&w, &aws, &say, &FakeRemote::default()).unwrap();
+                let bare = message.strip_prefix("agentspace: ").unwrap();
+                assert_eq!(
+                    log_lines(&w),
+                    lines(&[
+                        "run begun",
+                        "quick begun",
+                        &format!("quick warning reason={bare}"),
+                        "start done",
+                        "record done",
+                        "place done placed=0",
+                        "run done",
+                    ])
+                );
+                let warned = format!("warning: {message}");
+                assert_eq!(say.lines().iter().filter(|l| **l == warned).count(), 1);
+                assert_eq!(record(&w, PROJECT).state, HostState::Ready);
+                let key = agentspace_hosts::HostKey::linux_arm64(PROJECT);
+                assert!(!agentspace_hosts::host_run_refused_path_keyed(&home(&w), &key).exists());
+            }
+        }
+
         /// The next run removes the note as it begins, and one that ends any other way than on a
         /// refused check writes none (D195 R4).
         #[test]

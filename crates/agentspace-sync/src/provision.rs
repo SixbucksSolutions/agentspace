@@ -87,6 +87,34 @@ impl Say for Quieted<'_> {
     }
 }
 
+/// The quick start's [`Say`]: the run's own, with each warning also written to the run's log as `quick
+/// warning reason=<message>` the moment it is given, so it comes before the start's `start done`
+/// (D195 R5). The one warning its wait gives is of a patch check AWS refused, which the quick start
+/// goes on from, so nothing else in the log would say it.
+struct QuickLogged<'a> {
+    say: &'a dyn Say,
+    log: &'a Log,
+}
+
+impl Say for QuickLogged<'_> {
+    fn mode(&self) -> Mode {
+        self.say.mode()
+    }
+
+    fn progress(&self, person: &str, caller: Option<CallerLine>) {
+        self.say.progress(person, caller);
+    }
+
+    fn warning(&self, person: &str) {
+        self.log.line("quick", "warning", Some(person));
+        self.say.warning(person);
+    }
+
+    fn detail(&self, text: &str) {
+        self.say.detail(text);
+    }
+}
+
 /// Step 10's line, the run's last, exactly (operator.md, provision, step 10; pin P20). From v1.10
 /// it names gh alone, since Claude Code and Codex need no sign-in on a host, and gh needs one only
 /// when the project has no GitHub token stored on the laptop (D181 G1, G5, G6).
@@ -1042,7 +1070,9 @@ fn host_region(home: &Path, key: &HostKey) -> Result<String, Failure> {
 /// ended the run**, its steps logged `quick begun`, `start done`, `record done`, step 9's lines and
 /// `run done`, with no deploy, no ssh, no sign-in line, and the fingerprint and its time kept as
 /// read. `Ok(false)` when the run goes on in full: no choice to make, `quick skipped` with its
-/// reason, or `quick failed` with the start-and-wait's message. A record that was not `ready` gets
+/// reason, or `quick failed` with the start-and-wait's message. A patch check AWS refused fails
+/// nothing here: the host is taken as ready, no note is left, and its warning is one `quick warning`
+/// line after `quick begun` (D195 R5). A record that was not `ready` gets
 /// no `quick` line; one that was `ready` and holds no fingerprint gets `quick skipped` only when
 /// the fingerprint could not be made, and takes no lock for it (D162 R3); a registry that cannot be
 /// read at that first look counts as holding none, so it too gets `quick skipped` when the
@@ -1107,7 +1137,7 @@ fn quick_start(
     let started = agentspace_box::start_and_wait_on(
         aws,
         record.region(),
-        say,
+        &QuickLogged { say, log },
         seams.clock,
         &cache,
         &record.stack,
