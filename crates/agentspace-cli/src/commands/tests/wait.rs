@@ -148,6 +148,19 @@ fn checking_placing(
     gone_at: Option<u32>,
     on_place: Box<dyn Fn()>,
 ) -> (Vec<Box<dyn Driver>>, Checks) {
+    let (fake, checks) = checking_fake(env, log, placed, ready_at, gone_at, on_place);
+    (vec![Box::new(fake)], checks)
+}
+
+/// [`checking_placing`]'s driver, for a test to change before it is boxed.
+fn checking_fake(
+    env: &Env,
+    log: &Log,
+    placed: Option<Placed>,
+    ready_at: Option<u32>,
+    gone_at: Option<u32>,
+    on_place: Box<dyn Fn()>,
+) -> (Fake, Checks) {
     let checks = Rc::new(Cell::new(0u32));
     let locked = Rc::new(Cell::new(0u32));
     let state_dir = env.state_dir();
@@ -184,8 +197,7 @@ fn checking_placing(
         let bytes = serialize(&StateFile { leases }).unwrap();
         std::fs::write(state_dir.join("leases.json"), bytes).unwrap();
     });
-    let drivers: Vec<Box<dyn Driver>> = vec![Box::new(fake)];
-    (drivers, Checks { checks, locked })
+    (fake, Checks { checks, locked })
 }
 
 fn pending_a(env: &Env) {
@@ -535,6 +547,167 @@ fn create_wait_of_an_answer_that_is_not_pending_does_not_poll() {
     );
     assert_eq!(w.out.exit_code, 2);
     assert_eq!((w.sleeps, checks.checks.get()), (0, 0));
+}
+
+// ---- A setup AWS refused (D195 R4; #0509) -------------------------------------------------------
+
+/// The line for a refused setup, as stderr holds it.
+fn refused_text(sub: &str) -> String {
+    format!(
+        "agentspace lease {sub}: warning: The lease's host is not ready: AWS refused a command that sets it up. agentspace's keeper can say why. The lease stays pending; ask again once that is put right.\n"
+    )
+}
+
+/// A driver whose `check_setup` answers `Refused` once `check_pending` has been called `after`
+/// times.
+fn refusing(
+    env: &Env,
+    log: &Log,
+    placed: Option<Placed>,
+    after: u32,
+) -> (Vec<Box<dyn Driver>>, Checks) {
+    let (mut fake, checks) = checking_fake(env, log, placed, None, None, Box::new(|| {}));
+    let made = checks.checks.clone();
+    fake.on_setup = Box::new(move || {
+        if made.get() >= after {
+            SetupCheck::Refused
+        } else {
+            SetupCheck::NotRefused
+        }
+    });
+    (vec![Box::new(fake)], checks)
+}
+
+/// A refusal seen at the first read, or appearing while the command waits, ends `get --wait` and
+/// `create --wait` at that read: the lease as it stands, `pending`, exit 0, one line on stderr, the
+/// check still made at every read, and the lease not released.
+#[test]
+fn a_refused_setup_ends_a_wait_with_the_lease_pending_and_one_line() {
+    for create in [false, true] {
+        for after in [1, 3] {
+            let env = Env::new();
+            let log = Log::default();
+            let (args, sub): (&[&str], _) = if create {
+                (
+                    &["lease", "create", "--project", "demo", "--wait"],
+                    "create",
+                )
+            } else {
+                pending_a(&env);
+                (&["lease", "get", ID_A, "--wait"], "get")
+            };
+            let (drivers, checks) = refusing(&env, &log, create.then_some(Placed::Pending), after);
+            let w = run_waiting(&env, args, &drivers, &[ID_A], &[]);
+            let d = doc(&w.out);
+            assert_eq!((&d["state"], &d["id"]), (&"pending".into(), &ID_A.into()));
+            assert_eq!(
+                String::from_utf8_lossy(&w.out.stderr),
+                refused_text(sub),
+                "{sub} {after}"
+            );
+            assert_eq!((w.sleeps, checks.checks.get()), (after - 1, after), "{sub}");
+            assert!(!log_of(&log).iter().any(|l| l.contains("release")));
+            assert_eq!(env.records()[0].state, "pending");
+        }
+    }
+}
+
+/// A plain `get` asks about the refusal before its check, which MAY start a new try, and a wait
+/// asks after it: with a driver whose refusal ends with the check, `get` warns and `get --wait`
+/// does not.
+#[test]
+fn a_get_asks_about_the_refusal_before_its_check_and_a_wait_after_it() {
+    for wait in [false, true] {
+        let env = Env::new();
+        pending_a(&env);
+        let log = Log::default();
+        let (mut fake, checks) = checking_fake(&env, &log, None, Some(3), None, Box::new(|| {}));
+        let made = checks.checks.clone();
+        fake.on_setup = Box::new(move || {
+            if made.get() == 0 {
+                SetupCheck::Refused
+            } else {
+                SetupCheck::NotRefused
+            }
+        });
+        let mut args = vec!["lease", "get", ID_A];
+        if wait {
+            args.push("--wait");
+        }
+        let w = run_waiting(&env, &args, &[Box::new(fake)], &[], &[]);
+        let d = doc(&w.out);
+        if wait {
+            assert_eq!(d["state"], "ready");
+            assert!(w.out.stderr.is_empty());
+            assert_eq!(checks.checks.get(), 3);
+        } else {
+            assert_eq!(d["state"], "pending");
+            assert_eq!(String::from_utf8_lossy(&w.out.stderr), refused_text("get"));
+            assert_eq!((w.sleeps, checks.checks.get()), (0, 1));
+        }
+    }
+}
+
+/// A plain `create` never says it, a lease that is not `pending` is never asked about, and a
+/// driver that cannot tell, or panics, is no refusal.
+#[test]
+fn the_refusal_is_told_for_a_pending_lease_of_get_or_a_wait_alone() {
+    let env = Env::new();
+    let log = Log::default();
+    let (drivers, _) = refusing(&env, &log, Some(Placed::Pending), 0);
+    let w = run_waiting(
+        &env,
+        &["lease", "create", "--project", "demo"],
+        &drivers,
+        &[ID_A],
+        &[],
+    );
+    assert_eq!(doc(&w.out)["state"], "pending");
+    assert!(w.out.stderr.is_empty());
+
+    for state in ["ready", "released", "unsatisfiable"] {
+        for args in [
+            &["lease", "get", ID_A][..],
+            &["lease", "get", ID_A, "--wait"],
+        ] {
+            env.put(vec![record(ID_A, state, Some("fake"))]);
+            let w = run_waiting(&env, args, &drivers, &[], &[]);
+            assert_eq!(doc(&w.out)["state"], state);
+            assert!(w.out.stderr.is_empty(), "{state}");
+        }
+    }
+
+    pending_a(&env);
+    for answer in [(|| SetupCheck::Unsure) as fn() -> SetupCheck, || {
+        panic!("check_setup panics")
+    }] {
+        let mut fake = Fake::new("fake", &log);
+        fake.on_setup = Box::new(answer);
+        let w = run_waiting(
+            &env,
+            &["lease", "get", ID_A, "--wait"],
+            &[Box::new(fake)],
+            &[],
+            &[("AGENTSPACE_WAIT_SECONDS", "10")],
+        );
+        assert_eq!(doc(&w.out)["state"], "pending");
+        assert!(w.out.stderr.is_empty());
+        assert_eq!(w.sleeps, 3);
+    }
+}
+
+/// A command that fails still writes its one error document and nothing before it, though the
+/// refusal is there to tell.
+#[test]
+fn a_failed_command_writes_its_error_document_alone_beside_a_refusal() {
+    let env = Env::new();
+    pending_a(&env);
+    let log = Log::default();
+    let (drivers, _) = refusing(&env, &log, None, 0);
+    let w = run_waiting(&env, &["lease", "get", ID_B, "--wait"], &drivers, &[], &[]);
+    assert_eq!(w.out.exit_code, 3);
+    // `err` parses the whole of stderr as one document.
+    assert_eq!(err(&w.out)["code"], "not_found");
 }
 
 // ---- The command line ----------------------------------------------------------------------------

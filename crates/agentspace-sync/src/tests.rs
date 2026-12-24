@@ -3527,6 +3527,53 @@ mod host_deploy_and_provision {
             );
         }
 
+        /// The next run removes the note as it begins, and one that ends any other way than on a
+        /// refused check writes none (D195 R4).
+        #[test]
+        fn the_next_run_removes_the_note_and_another_failure_writes_none() {
+            let w = World::new("refused-note-gone").printable();
+            seed(&w, HostState::Ready, |r| r.fingerprint = None);
+            let key = agentspace_hosts::HostKey::linux_arm64(PROJECT);
+            let path = agentspace_hosts::host_run_refused_path_keyed(&home(&w), &key);
+            std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+            agentspace_hosts::write_run_refused(&home(&w), &key, 1_795_075_954).unwrap();
+            run(
+                &w,
+                &full_until_start(),
+                &FakeSay::default(),
+                &FakeRemote::default(),
+            )
+            .unwrap_err();
+            assert!(!path.exists());
+            assert!(!log_lines(&w).iter().any(|l| l.starts_with("note ")));
+        }
+
+        /// A note that cannot be removed, here for a folder in its place, is a line of the log and
+        /// changes nothing else about the run.
+        #[test]
+        fn a_note_that_cannot_be_removed_is_a_line_of_the_log_and_no_more() {
+            let w = World::new("refused-note-stuck").printable();
+            seed(&w, HostState::Ready, |r| r.fingerprint = None);
+            let key = agentspace_hosts::HostKey::linux_arm64(PROJECT);
+            let path = agentspace_hosts::host_run_refused_path_keyed(&home(&w), &key);
+            std::fs::create_dir_all(&path).unwrap();
+            run(
+                &w,
+                &full_until_start(),
+                &FakeSay::default(),
+                &FakeRemote::default(),
+            )
+            .unwrap_err();
+            let log = log_lines(&w);
+            assert_eq!(log.len(), 4, "{log:?}");
+            assert_eq!(log[0], "run begun");
+            assert!(log[1].starts_with("note failed reason="), "{log:?}");
+            assert_eq!(
+                log[2..],
+                ["deploy done", "start failed reason=no such instance"]
+            );
+        }
+
         #[test]
         fn a_record_not_ready_or_with_no_fingerprint_gets_no_quick_line() {
             let w = World::new("quick-none").printable();

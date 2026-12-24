@@ -30,6 +30,9 @@
 //! - **The log's lines are the run's own**, one per step, each landing whole at the end of the
 //!   file; a line that cannot be written after 5 tries 50 ms apart is dropped and changes nothing.
 //!   A reason MUST NOT hold a secret, which no failure message holds.
+//! - **A run that ends on a patch check AWS refused leaves the host's `run-refused` note**, and the
+//!   next run removes it right after step 3's write (D195 R4). A failed `resync` ends nothing, so it
+//!   leaves none.
 //! - **A run MUST NOT read its stdin**, and nothing it writes to its stdout or stderr can fail it.
 //! - **From v1.06 a run computes its fingerprint once, after its lock and before step 4, and on a
 //!   record that was `ready` and holds one MAY make a quick start** (D162; `quick.rs`): start and
@@ -894,6 +897,10 @@ pub(crate) fn run_keyed(
     let now = agentspace_state::format_time(agentspace_state::now());
     let was_ready = record_start_for(&home, key, &now).inspect_err(|f| log.failed("run", f))?;
     log.line("run", "begun", None);
+    // What the run before was refused is this run's to find again, or not (D195 R4).
+    if let Err(e) = agentspace_hosts::remove_run_refused(&home, key) {
+        log_note_failed(&log, &e);
+    }
     say.progress(
         &format!("Provisioning the host of '{}'...", shown_host(key)),
         None,
@@ -902,6 +909,7 @@ pub(crate) fn run_keyed(
     let fail = |step: &str, f: Failure| -> Failure {
         log.failed(step, &f);
         record_failure_for(&home, key, was_ready, &log);
+        note_refusal(&home, key, &f, &log);
         f
     };
 
@@ -1125,6 +1133,23 @@ fn quick_start(
     place_and_record_for(ctx, env, home, key, say, log, None);
     log.line("run", "done", None);
     Ok(true)
+}
+
+/// Leaves the host's `run-refused` note when `failure`, which ends the run, is a patch check AWS
+/// refused, at its send or in its result, so that a lease command can say why its lease stays
+/// `pending` (D195 R4; `agentspace_hosts::write_run_refused`). A run that ends any other way leaves
+/// none, and a note that cannot be written changes nothing but the run's log.
+fn note_refusal(home: &Path, key: &HostKey, failure: &Failure, log: &Log) {
+    if agentspace_box::is_refused_check(&failure.message)
+        && let Err(e) = agentspace_hosts::write_run_refused(home, key, agentspace_state::now())
+    {
+        log_note_failed(log, &e);
+    }
+}
+
+/// The one line of a `run-refused` note that could not be written or removed.
+fn log_note_failed(log: &Log, error: &std::io::Error) {
+    log.line("note", "failed", Some(&error_text(error)));
 }
 
 /// What `install.sh` starts a warning's line with, on its stderr and in its warnings file (D138 S1,
@@ -1574,6 +1599,57 @@ mod tests {
                 "place alias failed reason=something at its place is not a file, so a person has to move it",
             ]
         );
+    }
+
+    /// D195 R4: a failure that is a refused patch check, at its send or in its result, leaves the
+    /// host's note, as new as the failure; any other leaves none, and logs nothing.
+    #[test]
+    fn only_a_refused_check_leaves_the_hosts_note() {
+        const ID: &str = "i-1234567890abcdef0";
+        let denied = agentspace_operator_api::AwsError::Failed("(AccessDenied)".to_string());
+        let refused = [
+            agentspace_box::refused_check(ID, false),
+            agentspace_box::refused_check(ID, true),
+            agentspace_box::unsent_check(ID, false, &denied),
+            agentspace_box::unsent_check(ID, true, &denied),
+        ];
+        let other = [
+            "agentspace: AccessDenied".to_string(),
+            "agentspace: The toolchain bootstrap failed on the instance.".to_string(),
+            agentspace_operator_api::SIGN_IN_MESSAGE.to_string(),
+        ];
+        for (messages, noted) in [(&refused[..], true), (&other[..], false)] {
+            for message in messages {
+                let dir = Scratch::new("provision-note");
+                let home = dir.path().to_path_buf();
+                let key = HostKey::linux_arm64("example");
+                let path = agentspace_hosts::host_log_path_keyed(&home, &key);
+                let log = open_log(&path).unwrap();
+                let before = agentspace_state::now();
+                note_refusal(&home, &key, &step_failed(message), &log);
+                let note = agentspace_hosts::read_run_refused(&home, &key);
+                assert_eq!(note.is_some_and(|at| at >= before), noted, "{message}");
+                drop(log);
+                assert_eq!(std::fs::read_to_string(&path).unwrap(), "", "{message}");
+            }
+        }
+    }
+
+    /// A note that cannot be written is one line of the log.
+    #[test]
+    fn a_note_that_cannot_be_written_is_one_line_of_the_log() {
+        let dir = Scratch::new("provision-note-stuck");
+        let home = dir.path().to_path_buf();
+        let key = HostKey::linux_arm64("example");
+        let path = agentspace_hosts::host_log_path_keyed(&home, &key);
+        let log = open_log(&path).unwrap();
+        std::fs::create_dir(agentspace_hosts::host_run_refused_path_keyed(&home, &key)).unwrap();
+        let message = agentspace_box::refused_check("i-1234567890abcdef0", false);
+        note_refusal(&home, &key, &step_failed(&message), &log);
+        drop(log);
+        let text = std::fs::read_to_string(&path).unwrap();
+        assert_eq!(text.lines().count(), 1, "{text}");
+        assert!(text.contains(" note failed reason="), "{text}");
     }
 
     /// Pin S-RUNLOG: a failed stable alias write leaves every lease placed, so it is no failure of

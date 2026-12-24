@@ -9,6 +9,9 @@
 //!   `get` or `create` gave it (D153 F2): each poll reads the lease state file as `get` does.
 //! - **`--wait`'s bound MUST be read through the world's `var` only when `--wait` is given**, and
 //!   the clock MUST be read after each sleep to keep it (D156 T6).
+//! - **`--wait` ends before its bound in one case alone**: the driver says that the lease's host is
+//!   not ready because a command that sets it up was refused (driver.md, check_setup; D195 R4). It
+//!   then prints the lease as it stands, `pending`, exit 0, with [`refused_line`] on stderr.
 //! - **`--wait` MUST check the sign-in before its first read, and again as `sign_in.rs` says**
 //!   (lease-api.md, The sign-in check; #0502).
 
@@ -16,7 +19,7 @@ use std::panic::{AssertUnwindSafe, catch_unwind};
 use std::path::Path;
 use std::time::Duration;
 
-use agentspace_driver_api::LeaseRef;
+use agentspace_driver_api::{LeaseRef, SetupCheck};
 use agentspace_state::{OutputKind, Record, lease_document, list_document, read};
 use serde_json::Value;
 
@@ -96,7 +99,9 @@ pub struct Wait<'a> {
 /// the command's start, it sleeps the poll interval, reads the clock, checks the sign-in when
 /// [`sign_in::AGAIN`] or more have passed since the last check ended, and reads the lease again; it
 /// then prints the lease as it stands, a lease still `pending` at the bound included, which is not an
-/// error (lease-api.md, `get`; D153 F2). The clock is whole seconds, so a read at exactly the bound's
+/// error (lease-api.md, `get`; D153 F2). **A lease stored `pending` whose host's setup was refused
+/// ends it at once**, with [`refused_line`] as a warning, and a `get` with no wait warns the same
+/// (D195 R4). The clock is whole seconds, so a read at exactly the bound's
 /// seconds polls again: the wait MUST NOT end before its bound, and MAY end up to a second and a poll
 /// after it (D156 T12), and later by a sign-in check just before its last read. It never takes the
 /// lease state lock. `create --wait` polls its new lease through it.
@@ -111,11 +116,15 @@ pub fn show(
 ) -> Result<Value, LeaseError> {
     let mut checked = wait.map_or(now, |w| w.checked);
     loop {
-        let (doc, pending) = read_once(world, paths, dir, id, now, sub)?;
+        let (doc, stands) = read_once(world, paths, dir, id, now, wait.is_some(), sub)?;
+        if stands == Stands::Refused {
+            crate::run::warn(refused_line(sub));
+            return Ok(doc);
+        }
         let Some(wait) = wait else {
             return Ok(doc);
         };
-        if !pending || now.saturating_sub(wait.begun) > wait.bound {
+        if stands == Stands::Settled || now.saturating_sub(wait.begun) > wait.bound {
             return Ok(doc);
         }
         (world.sleep)(POLL);
@@ -131,16 +140,42 @@ pub fn show(
     }
 }
 
-/// One read of lease `id`, as `get` makes it: its document as of `now`, and whether it is stored
-/// `pending`, in which case its driver is asked to check it once the document is made.
+/// How a lease stands at one read.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Stands {
+    /// Not stored `pending`.
+    Settled,
+    /// Stored `pending`.
+    Pending,
+    /// Stored `pending`, and its driver says that a command that sets its host up was refused.
+    Refused,
+}
+
+/// The warning for a lease that stays `pending` because its host's setup was refused, worded as
+/// lease-api.md's Output gives it (D195 R4): no word of the backend's, and what it means for the
+/// lease.
+fn refused_line(sub: Sub) -> String {
+    format!(
+        "{}: warning: The lease's host is not ready: AWS refused a command that sets it up. agentspace's keeper can say why. The lease stays pending; ask again once that is put right.",
+        sub.line()
+    )
+}
+
+/// One read of lease `id`, as `get` makes it: its document as of `now`, and how it stands. A lease
+/// stored `pending` has its driver asked to check it once the document is made, which MAY start a
+/// new try at its host's setup, and asked whether the last try was refused. **A read with no wait
+/// asks that before the check, and one of a `waiting` command after it** (D195 R4): an agent that asks
+/// with `get` now and then would otherwise start a try each time and never be told, and a wait would
+/// otherwise end on the try before the one it has just started.
 fn read_once(
     world: &World<'_>,
     paths: &Paths,
     dir: &Path,
     id: &str,
     now: i64,
+    waiting: bool,
     sub: Sub,
-) -> Result<(Value, bool), LeaseError> {
+) -> Result<(Value, Stands), LeaseError> {
     let file = read(dir).map_err(store_error)?;
     let record = file
         .leases
@@ -149,11 +184,39 @@ fn read_once(
         .ok_or_else(|| not_found(id))?;
     // The document is made from the record as read, before the check, whatever the check does.
     let doc = checked(lease_document(record, now), OutputKind::Lease, sub)?;
-    let pending = record.state == "pending";
-    if pending {
-        check_pending(world, paths, record);
+    if record.state != "pending" {
+        return Ok((doc, Stands::Settled));
     }
-    Ok((doc, pending))
+    let refused = if waiting {
+        check_pending(world, paths, record);
+        setup_refused(world, paths, record)
+    } else {
+        let refused = setup_refused(world, paths, record);
+        check_pending(world, paths, record);
+        refused
+    };
+    let stands = if refused {
+        Stands::Refused
+    } else {
+        Stands::Pending
+    };
+    Ok((doc, stands))
+}
+
+/// Whether the stored driver says that the last try at setting up a pending lease's host was refused
+/// (driver.md, check_setup). As for [`check_pending`], a record with no driver, or with one this
+/// program does not have, and a panic in the driver, are an answer that is not sure.
+fn setup_refused(world: &World<'_>, paths: &Paths, record: &Record) -> bool {
+    if record.driver.is_none() {
+        return false;
+    }
+    let Ok(driver) = stored_driver(world, record, Sub::Get) else {
+        return false;
+    };
+    let answer = catch_unwind(AssertUnwindSafe(|| {
+        driver.check_setup(paths.home(), &record.project, &record.platform)
+    }));
+    matches!(answer, Ok(SetupCheck::Refused))
 }
 
 /// Asks the stored driver to check a pending lease (driver.md, check_pending). The check changes

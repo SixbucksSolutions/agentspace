@@ -1,11 +1,13 @@
 //! The boundary's default checks: of the sign-in (docs/driver.md, check_sign_in; E1.12-T01-S01, #0502)
-//! and of the project (check_project; E1.13-T01-S07, #0515).
+//! of the project (check_project; E1.13-T01-S07, #0515) and of a refused setup (check_setup;
+//! E1.13-T01-S05, #0509).
 
 use agentspace_driver_api::{
-    Context, Driver, Failure, LeaseRef, PlaceRequest, Placed, ProjectCheck, Renewal, SignIn,
+    Context, Driver, Failure, LeaseRef, PlaceRequest, Placed, ProjectCheck, Renewal, SetupCheck,
+    SignIn,
 };
 
-/// A driver that makes neither check.
+/// A driver that makes none of the checks.
 struct Plain;
 
 impl Driver for Plain {
@@ -40,5 +42,14 @@ fn a_driver_with_no_project_check_of_its_own_answers_unsure() {
     assert_eq!(
         Plain.check_project(None, "demo", "linux/arm64"),
         ProjectCheck::Unsure
+    );
+}
+
+/// Nor whether a host's setup was refused (D195 R4).
+#[test]
+fn a_driver_with_no_setup_check_of_its_own_answers_unsure() {
+    assert_eq!(
+        Plain.check_setup(None, "demo", "linux/arm64"),
+        SetupCheck::Unsure
     );
 }

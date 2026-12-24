@@ -91,6 +91,18 @@ pub enum ProjectCheck {
     Unsure,
 }
 
+/// Whether the last try at setting up a `pending` lease's host ended because the driver's backend
+/// refused a command (driver.md, check_setup; D195 R4). There is no failure, and no detail.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum SetupCheck {
+    /// It did, and no later try has begun. The CLI says so in one warning line, and a `--wait` ends.
+    Refused,
+    /// It did not, or a later try has begun since.
+    NotRefused,
+    /// The driver cannot tell. The CLI goes on as for `NotRefused`.
+    Unsure,
+}
+
 /// What a place answers (driver.md, Place a lease, "The result").
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Placed {
@@ -238,5 +250,21 @@ pub trait Driver {
     fn check_project(&self, home: Option<&Path>, project: &str, platform: &str) -> ProjectCheck {
         let _ = (home, project, platform);
         ProjectCheck::Unsure
+    }
+
+    /// Whether the last try at setting up the host of a lease of `project` on `platform` ended
+    /// because the backend refused a command (driver.md, check_setup; D195 R4; E1.13-T01-S05, #0509).
+    /// `get`, and `create` with `--wait`, ask it for a lease stored `pending` alone.
+    ///
+    /// - `home` is the home folder made full, when the CLI has one.
+    /// - It MUST NOT write anything, take a lock or call its backend.
+    /// - It MUST NOT answer [`SetupCheck::Refused`] of a try that a later one has followed, since a
+    ///   `--wait` ends on that answer.
+    ///
+    /// The default answers [`SetupCheck::Unsure`], since a driver that keeps no such record cannot
+    /// tell.
+    fn check_setup(&self, home: Option<&Path>, project: &str, platform: &str) -> SetupCheck {
+        let _ = (home, project, platform);
+        SetupCheck::Unsure
     }
 }
