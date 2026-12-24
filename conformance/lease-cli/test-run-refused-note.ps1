@@ -5,8 +5,9 @@
 # the note `run-refused` in the host's folder (test-run-command-role.ps1 shows the writing). `get`, `get --wait` and
 # `create --wait` then write one warning line for a lease that is still `pending`, and a `--wait` ends, when the note
 # is not older than the host record's `last_attempt_at`. A tie counts. The note is ignored when either time is
-# missing or cannot be read. A plain `get` reads the note before the driver checks the lease, and a `--wait` after
-# it, at every poll. The document, the state and the exit code do not change.
+# missing or cannot be read. A plain `get` reads the note before the driver checks the lease. A `--wait` reads it
+# after that check at its first poll, and before it at every later one. The document, the state and the exit code do
+# not change.
 #
 # A build before #0509 fails every result that expects the line. A build of the story MUST pass every result line.
 #
@@ -61,18 +62,20 @@ function Get-RrNotePath($Lab) { Join-Path (Get-PvHostFolder $Lab $script:RrProje
 # and a fixed sentence.
 function Get-RrNoteText([string]$Time) { "$Time AWS refused a command that sets this host up.`n" }
 function Set-RrNote($Lab, [AllowEmptyString()][string]$Time) { Write-PvText -Lab $Lab -Path (Get-RrNotePath $Lab) -Text (Get-RrNoteText $Time) }
-# Writes the note after $DelaySeconds, timed as it is written. Its path is checked at this call.
+# Writes the note after $DelaySeconds, timed $AgoSeconds before it is written, and then lets go of -Release, a held
+# lock. Its path is checked at this call.
 function Start-RrNoteWrite {
-  param([Parameter(Mandatory)]$Lab, [Parameter(Mandatory)][int]$DelaySeconds)
+  param([Parameter(Mandatory)]$Lab, [Parameter(Mandatory)][int]$DelaySeconds, [int]$AgoSeconds = 0, [IO.FileStream]$Release = $null)
   $folder = Assert-ConformancePath -ConformanceHome $Lab -Path (Get-PvHostFolder $Lab $script:RrProject)
   $path = Assert-ConformancePath -ConformanceHome $Lab -Path (Get-RrNotePath $Lab)
   $template = Get-RrNoteText '{0}'
-  Start-ThreadJob -ArgumentList $folder, $path, $template, $DelaySeconds -ScriptBlock {
-    param($folder, $path, $template, $delay)
+  Start-ThreadJob -ArgumentList $folder, $path, $template, $DelaySeconds, $AgoSeconds, $Release -ScriptBlock {
+    param($folder, $path, $template, $delay, $ago, $held)
     Start-Sleep -Seconds $delay
     New-Item -ItemType Directory -Force -Path $folder | Out-Null
-    $now = [DateTime]::UtcNow.ToString("yyyy-MM-dd'T'HH:mm:ss'Z'", [Globalization.CultureInfo]::InvariantCulture)
+    $now = [DateTime]::UtcNow.AddSeconds(-$ago).ToString("yyyy-MM-dd'T'HH:mm:ss'Z'", [Globalization.CultureInfo]::InvariantCulture)
     [IO.File]::WriteAllBytes($path, [Text.UTF8Encoding]::new($false).GetBytes(($template -f $now)))
+    if ($held) { $held.Dispose() }
     'written'
   }
 }
@@ -202,6 +205,22 @@ Use-PvLab -Name "get --wait ($getSec; D195): A note that appears 3 seconds into 
   foreach ($x in (Get-RrJobProblems $job)) { $p.Add($x) }
   Add-RrSeconds $p $run 3 25
   foreach ($x in (Get-LpChangeProblems -Before $before -After (Get-LpSnapshot $lab) -NewRecords 0 -NewFiles 0)) { $p.Add($x) }
+  return , $p
+}
+# The run holds provision.lock at the first poll, so that poll starts none. The note is written and the lock let go
+# during the wait: a run is then due, and the next check starts one, which makes the note old. The note is timed a
+# few seconds before it is written, so that it is never of the same second as that new run.
+Use-PvLab -Name "get --wait ($getSec; D195): A run begun 6 minutes ago, still going at the wait's first poll and then refused, ends the wait when its note appears, though that same poll's check starts a new run (plants rc34-wait-goes-on, rc40-wait-reads-after-check)" -Body {
+  param($lab)
+  $lease = Initialize-RrHome -Lab $lab -LastAttemptAt (Get-PvAgo 360)
+  $held = Open-PvLock -Lab $lab -Path (Get-LpProvisionLock -Lab $lab -Project $script:RrProject -Platform $script:RrArm)
+  $standIn = New-PvStandIn -Lab $lab -Name 'run'
+  $job = Start-RrNoteWrite -Lab $lab -DelaySeconds 8 -AgoSeconds 3 -Release $held
+  $run = Invoke-RrGet $lab $lease['id'] $standIn -Wait -Bound $script:RrLong
+  $p = Get-RrProblems -Run $run -Id $lease['id'] -Line 'get'
+  foreach ($x in (Get-RrJobProblems $job)) { $p.Add($x) }
+  Add-RrSeconds $p $run 8 30
+  foreach ($x in (Get-LpStartedOnceProblems -StandIn $standIn -Project $script:RrProject -Platform $script:RrArm)) { $p.Add($x) }
   return , $p
 }
 Use-PvLab -Name "get --wait ($getSec; D195): A note whose time equals last_attempt_at ends the wait at once (plant rc29-tie-is-older)" -Body {

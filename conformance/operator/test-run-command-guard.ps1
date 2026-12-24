@@ -92,13 +92,16 @@ Invoke-HostFile -FileName 'test-run-command-guard.ps1' -Body {
       & $profileProblems -Through } } -Setup {
     & $seed -Role -More @{ "ssm get-command-invocation $idBox" = @(& $refused) } }
 
-  Test-GuardCase -Name "${gPart}: a horizon refused at its send fails that host's part with the same words, and its result is not read; the other host's is (plants rc7-send-not-refused, rc22-guard-send-as-before)" -Expect @{
+  # A send's refusal says the CLI's own words and then the cause (D195 R4), not the words of a refusal read in a
+  # result. The cause is compared whole, since a send not taken as refused prints the CLI's words with no cause.
+  $cause = "This machine's AWS settings hold no $profileName profile, and making it is the lasting fix (README, Rules). Without it, AWS refuses commands from 12 hours after a sign-in, and ``aws login --remote`` ends that for now."
+  $unsent = "Could not send the lease horizon to ${idBox}: $denied $cause"
+  Test-GuardCase -Name "${gPart}: a horizon refused at its send fails that host's part with the CLI's words and then the cause, and its result is not read; the other host's is (plants rc7-send-not-refused, rc22-guard-send-as-before)" -Expect @{
     Exit = 1
-    StderrLines = @((& $failLine 'swimcoach' $idBox), 'agentspace: 1 of 2 hosts failed.')
+    StderrLines = @((Get-GdHostFailure 'swimcoach' $unsent), 'agentspace: 1 of 2 hosts failed.')
     Calls = @($describe, (Get-GdCallSend $idBox), (Get-GdCallSend $i1), (& $read $i1))
     Check = { param($run, $started)
-      & $causeProblems $run $idBox
-      Get-GdLogProblems -Run $run -Started $started -Body @("re:^host=swimcoach failed step=horizon reason=Could not send the lease horizon to ${idBox}: AWS refused it \(AccessDenied\)\.") } } -Setup {
+      Get-GdLogProblems -Run $run -Started $started -Body @('re:^host=swimcoach failed step=horizon reason=' + [regex]::Escape($unsent) + '$') } } -Setup {
     & $seed -More @{ "ssm send-command $idBox" = @(New-Step '' $denied 254) } }
 
   Test-GuardCase -Name "${gPart}: a result that cannot be read is no failure: nothing is printed or logged for it, and the run exits 0 (plant rc23-guard-failed-read-fails)" -Expect @{

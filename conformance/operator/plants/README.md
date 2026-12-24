@@ -485,7 +485,7 @@ A test named with no module is one of `agentspace-sync/src/tests.rs`.
 
 **RFC 2119 keywords again.** E1.13-T01-S05 (#0509; D195) sends `ssm send-command` through the
 `agentspace-run-command` profile and names a command AWS refused. Its plants in this lane are `patches/rc1.patch`
-to `rc26.patch` and `rc36.patch` to `rc39.patch`; `rc27` to `rc35` are the lease-cli lane's
+to `rc26.patch` and `rc36.patch` to `rc39.patch`; `rc27` to `rc35` and `rc40` are the lease-cli lane's
 ([its README](../../lease-cli/plants/README.md#the-v113-run-refused-note-plants)). Their tags and the results each
 one MUST fail are in [conformance.md](../../../docs/conformance.md), "E1.13-T01-S05's cases and plants".
 

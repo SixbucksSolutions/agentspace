@@ -53,6 +53,11 @@ function Get-Selected([string]$Name) { $Name -like $Case }
 $profileText = "[default]`nregion = us-east-2`n`n[profile $profileName]`nrole_arn = arn:aws:iam::000000000000:role/$marker-role`nsource_profile = $marker-source`n"
 # Other profiles, and the profile's header indented, which the AWS CLI reads as more of the value above it.
 $otherText = "[default]`nregion = us-east-2`n[profile someone-else]`nregion = us-east-2`n  [profile $profileName]`n# [profile $profileName]`n[profile $profileName-2]`n[$profileName]`n"
+# The header with a blank after `[`, which is a section named ` profile ...` to the AWS CLI and so no profile.
+$blankText = "[default]`nregion = us-east-2`n`n[ profile $profileName]`nrole_arn = arn:aws:iam::000000000000:role/$marker-role`nsource_profile = $marker-source`n"
+# A half-made profile, its header with no role_arn under it, and AWS CLI v2's words for a call through it.
+$halfText = "[default]`nregion = us-east-2`n`n[profile $profileName]`nregion = us-east-2`n"
+$halfWords = 'Unable to locate credentials. You can configure credentials by running "aws login".'
 function Set-RcSettings($H, [string]$Text = $profileText, [string]$Relative = 'no-aws\config') {
   Write-HpFile -H $H -Path (Join-Path $H.UserProfile $Relative) -Text $Text
 }
@@ -155,8 +160,9 @@ function Set-RcScenario($H, $S, [object[]]$Send, [object[]]$Get, [string]$Launch
 }
 # The scenario of a provisioning run for the host `agentspace`, which is new unless -Ready.
 function Set-RcProvisionScenario {
-  param($H, $S, [object[]]$Send = @((New-Sent)), [object[]]$Get = @((New-Patched)), [switch]$Ready, [object[]]$Rules = @((Get-HpBootstrapRule)))
+  param($H, $S, [object[]]$Send = @((New-Sent)), [object[]]$Get = @((New-Patched)), [switch]$Ready, [object[]]$Rules = @((Get-HpBootstrapRule)), [string]$Launch = '')
   $aws = Get-HpHostAws -Project 'agentspace' -Id $hostId -Exists:$Ready
+  if ($Launch) { $aws['ec2 describe-instances'] = @((New-HpDescribe 'running' $Launch)) }
   $aws['ssm describe-instance-information'] = @((New-HpStep '{"InstanceInformationList":[{"PingStatus":"Online"}]}'))
   $aws['ssm send-command'] = $Send
   $aws['ssm get-command-invocation'] = $Get
@@ -226,12 +232,28 @@ if (Get-Selected 'profile-home') {
   }
 }
 
-# ---- 4 to 7. A refusal in a provisioning run ----------------------------------------------------------------------------
+if (Get-Selected 'profile-blank') {
+  $name = "${af}: a header with a blank after its [ is no profile: no call carries --profile (plant rc2-profile-unasked)"
+  Invoke-HpInHome -Name $name -Body {
+    param($h, $s)
+    Initialize-RcHome $h $s
+    Set-RcSettings $h $blankText
+    $r = Invoke-Sync $h $s
+    $calls = @(Get-HpCalls $s)
+    $p = New-HpProblems
+    Add-HpRunProblems $p $r 0
+    Add-ProfileProblems $p $calls
+    Write-HpProblems $name $p
+  }
+}
+
+# ---- A refusal in a provisioning run ----------------------------------------------------------------------------------
 $forms = @(
   @{ Key = 'provision-result'; Kind = 'result'; Role = $false; Send = $false; Say = 'in its result, without the profile'; Tag = '(plants rc4-result-not-refused, rc5-no-note, rc6-signin-first)' }
   @{ Key = 'provision-result-role'; Kind = 'result-role'; Role = $true; Send = $false; Say = 'in its result, through the profile'; Tag = '(plants rc4-result-not-refused, rc5-no-note, rc37-read-carries-role)' }
   @{ Key = 'provision-send'; Kind = 'send'; Role = $false; Send = $true; Say = 'at the send, without the profile'; Tag = '(plants rc5-no-note, rc7-send-not-refused)' }
   @{ Key = 'provision-send-role'; Kind = 'send-role'; Role = $true; Send = $true; Say = 'at the send, through the profile'; Tag = '(plants rc5-no-note, rc7-send-not-refused, rc38-plain-retry)' }
+  @{ Key = 'provision-half-made'; Kind = 'send-role'; Role = $true; Send = $true; Half = $true; Say = "at the send, through a half-made profile, in AWS CLI v2's words that it found no credentials, which the log names the profile for and not a lost sign-in"; Tag = '(plants rc1-no-profile, rc5-no-note, rc7-send-not-refused, rc38-plain-retry)' }
 )
 foreach ($f in $forms) {
   if (-not (Get-Selected $f.Key)) { continue }
@@ -239,8 +261,10 @@ foreach ($f in $forms) {
   Invoke-HpInHome -Name $name -Body {
     param($h, $s)
     Initialize-RcProvisionHome $h $s
-    if ($f.Role) { Set-RcSettings $h }
-    if ($f.Send) { Set-RcProvisionScenario $h $s -Send @((New-SendFailure $denied), (New-Sent)) }
+    $words = if ($f.Half) { $halfWords } else { $denied }
+    if ($f.Half) { Set-RcSettings $h $halfText }
+    elseif ($f.Role) { Set-RcSettings $h }
+    if ($f.Send) { Set-RcProvisionScenario $h $s -Send @((New-SendFailure $words), (New-Sent)) }
     else { Set-RcProvisionScenario $h $s -Get @((New-Refused), (New-Patched)) }
     $t0 = [DateTime]::UtcNow
     $r = Invoke-HpOperator -H $h -S $s -Arguments @('provision', '-Host', 'agentspace') -Timeout 180
@@ -249,7 +273,7 @@ foreach ($f in $forms) {
     $lines = Get-HpLines $r.Stderr
     $p = New-HpProblems
     Add-HpRunProblems $p $r 1
-    Add-RefusalLineProblems $p $lines $hostId $f.Kind
+    Add-RefusalLineProblems $p $lines $hostId $f.Kind $words
     Add-ProfileProblems $p $calls -Through:$f.Role
     $sends = @(Get-AwsOf $calls 'send-command').Count
     $reads = @(Get-AwsOf $calls 'get-command-invocation').Count
@@ -263,6 +287,11 @@ foreach ($f in $forms) {
     $rec = Get-HpRecord $h 'agentspace'
     if ($null -eq $rec -or $rec['state'] -cne 'failed') { $p.Add('The host is not recorded failed') }
     Add-NoteProblems $p $h $t0 $t1
+    if ($f.Half) {
+      if (@($log.Lines | Where-Object { $_.Step -ceq 'sync' -and $_.Outcome -ceq 'failed' -and $_.Rest.Contains("through the $profileName profile") }).Count -ne 1) { $p.Add('The log''s sync failed line does not name the profile') }
+      if (@($log.Lines | Where-Object { $_.Rest.Contains('sign-in has expired') }).Count -ne 0) { $p.Add('The log holds the lost sign-in message') }
+      if ($r.Stderr.Contains('sign-in has expired')) { $p.Add('Stderr holds the lost sign-in message') }
+    }
     Add-MarkerProblems $p $r.Stderr 'Stderr'
     if ($null -ne $log.Bytes) { Add-MarkerProblems $p ([Text.Encoding]::UTF8.GetString($log.Bytes)) 'provision.log' }
     Write-HpProblems $name $p
@@ -400,7 +429,44 @@ if (Get-Selected 'note-resync') {
   }
 }
 
-# ---- 14 to 18. A person's up ------------------------------------------------------------------------------------------------
+# ---- A quick start -------------------------------------------------------------------------------------------------------
+if (Get-Selected 'quick-refused') {
+  $name = "${pv}: a quick start whose patch check is refused in its result, through the profile, goes on: it records the host ready, leaves no note, and its warning is one quick warning reason= line of the log (plants rc1-no-profile, rc4-result-not-refused, rc14-up-fails, rc37-read-carries-role)"
+  Invoke-HpInHome -Name $name -Body {
+    param($h, $s)
+    Initialize-RcProvisionHome $h $s -Ready
+    Set-RcSettings $h
+    Set-RcProvisionScenario $h $s -Ready
+    $first = Invoke-HpOperator -H $h -S $s -Arguments @('provision', '-Host', 'agentspace') -Timeout 180
+    $p = New-HpProblems
+    $hostsText = if (Test-Path -LiteralPath (Get-HpHostsFile $h)) { [IO.File]::ReadAllText((Get-HpHostsFile $h)) } else { '' }
+    if ($first.TimedOut -or $first.ExitCode -ne 0) { $p.Add('The first run, a full run, did not exit 0, so the case cannot make a quick start') }
+    elseif ($hostsText -cnotmatch '"full_run_at":"[^"]*","fingerprint":\{') { $p.Add('The first run recorded no full_run_at and fingerprint, so the case cannot make a quick start') }
+    else {
+      $before = @((Read-HpLog $h 'agentspace').Lines).Count
+      # A host launched 2 minutes ago, so that the quick start asks its patch check.
+      Set-RcProvisionScenario $h $s -Ready -Get @((New-Refused), (New-Patched)) -Launch (Get-LaunchTime 2)
+      $r = Invoke-HpOperator -H $h -S $s -Arguments @('provision', '-Host', 'agentspace') -Timeout 180
+      $calls = @(Get-HpCalls $s)
+      Add-HpRunProblems $p $r 0
+      Add-RefusalLineProblems $p (Get-HpLines $r.Stderr) $hostId 'result-role'
+      Add-ProfileProblems $p $calls -Through
+      $log = Read-HpLog $h 'agentspace'
+      $new = @($log.Lines | Select-Object -Skip $before)
+      $shape = (@($new | ForEach-Object { "$($_.Step) $($_.Outcome)" })) -join ','
+      if ($shape -cne 'run begun,quick begun,quick warning,start done,record done,place done,run done') { $p.Add('The second run''s log lines are not those of a quick start with one quick warning after quick begun') }
+      $want = " reason=$((Get-RefusedByRole $hostId).Substring('agentspace: '.Length))"
+      if (@($new | Where-Object { $_.Step -ceq 'quick' -and $_.Outcome -ceq 'warning' -and $_.Rest -ceq $want }).Count -ne 1) { $p.Add('The quick warning line does not hold the refusal''s message as its reason') }
+      $rec = Get-HpRecord $h 'agentspace'
+      if ($null -eq $rec -or $rec['state'] -cne 'ready') { $p.Add('The host is not recorded ready') }
+      if (Test-Path -LiteralPath (Get-NotePath $h)) { $p.Add('A run-refused note was written') }
+      Add-MarkerProblems $p $r.Stderr 'Stderr'
+    }
+    Write-HpProblems $name $p
+  }
+}
+
+# ---- A person's up ------------------------------------------------------------------------------------------------
 $upForms = @(
   @{ Key = 'up-result'; Kind = 'result'; Role = $false; Send = $false; Say = 'in its result, without the profile'; Tag = '(plants rc6-signin-first, rc14-up-fails)' }
   @{ Key = 'up-result-role'; Kind = 'result-role'; Role = $true; Send = $false; Say = 'in its result, through the profile'; Tag = '(plants rc14-up-fails, rc37-read-carries-role)' }
@@ -447,7 +513,7 @@ if (Get-Selected 'up-other-failure') {
   }
 }
 
-# ---- 19 to 22. The ProxyCommand ------------------------------------------------------------------------------------------------
+# ---- The ProxyCommand ------------------------------------------------------------------------------------------------
 $couldNotCheck = 'agentspace: Could not check that the host has finished its updates; connecting anyway. Set AGENTSPACE_DIAGNOSTIC=1 and connect again to see why.'
 function Invoke-RcProxy($H, $S, [hashtable]$Extra = @{}) {
   $e = @{ AGENTSPACE_NESTED = '1' }
@@ -498,6 +564,26 @@ if (Get-Selected 'proxy-send-role') {
     Add-TunnelProblems $p $calls
     Add-ProfileProblems $p $calls -Through
     if (@($lines | Where-Object { $_ -ceq $couldNotCheck }).Count -ne 1) { $p.Add('The line that the updates could not be checked is not printed exactly once') }
+    Add-LeakProblems $p $lines
+    Write-HpProblems $name $p
+  }
+}
+if (Get-Selected 'proxy-half-made') {
+  $name = "${cd}: the ProxyCommand whose send through a half-made profile answers that it found no credentials takes it as a refusal and no lost sign-in: it connects anyway, with the one line and none of the CLI's words (plants rc1-no-profile, rc7-send-not-refused, rc16-proxy-stops, rc17-proxy-leaks, rc38-plain-retry)"
+  Invoke-HpInHome -Name $name -Body {
+    param($h, $s)
+    Initialize-RcHome $h $s
+    Set-RcSettings $h $halfText
+    Set-RcScenario $h $s @((New-SendFailure $halfWords), (New-Sent)) @((New-Patched)) (Get-LaunchTime 2)
+    $r = Invoke-RcProxy $h $s
+    $calls = @(Get-HpCalls $s)
+    $lines = Get-HpLines $r.Stderr
+    $p = New-HpProblems
+    Add-HpRunProblems $p $r 0
+    Add-TunnelProblems $p $calls
+    Add-ProfileProblems $p $calls -Through
+    if (@($lines | Where-Object { $_ -ceq $couldNotCheck }).Count -ne 1) { $p.Add('The line that the updates could not be checked is not printed exactly once') }
+    if (@($lines | Where-Object { $_ -match 'aws login|Unable to locate|sign-in has expired' }).Count -ne 0) { $p.Add('Stderr holds the CLI''s words or the lost sign-in message') }
     Add-LeakProblems $p $lines
     Write-HpProblems $name $p
   }

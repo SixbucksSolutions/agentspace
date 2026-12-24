@@ -6141,9 +6141,9 @@ has, and a build with it MUST pass every result line.**
 
 | File | Cases it holds, or what changed | Spec section | Card |
 |---|---|---|---|
-| `conformance/operator/test-run-command-role.ps1`, new | 23 results: the profile (3), a refusal in a provisioning run (4), `sync -All` (1), the CLI's wordings and what is not a refusal (3), the note's life (3), a person's `up` (5) and the ProxyCommand (4) | [operator.md, AWS failures](operator.md#aws-failures), [provision](operator.md#provision) and [What a caller sees](operator.md#what-a-caller-sees-d1-card-0087) | #0509 |
+| `conformance/operator/test-run-command-role.ps1`, new | 27 results: the profile (4), a refusal in a provisioning run (5), `sync -All` (1), the CLI's wordings and what is not a refusal (3), the note's life (3), a quick start (1), a person's `up` (5) and the ProxyCommand (5) | [operator.md, AWS failures](operator.md#aws-failures), [provision](operator.md#provision) and [What a caller sees](operator.md#what-a-caller-sees-d1-card-0087) | #0509 |
 | `conformance/operator/test-run-command-guard.ps1`, new | 8 results: a horizon refused in its result, through the profile and at its send; what is no failure; and the reading's rounds and 20 seconds | [operator.md, guard](operator.md#guard) | #0509 |
-| `conformance/lease-cli/test-run-refused-note.ps1`, new | 14 results: the line of `get`, `get --wait` and `create --wait` for a pending lease, which note counts, and when the note is read | [lease-api.md, agentspace lease get](lease-api.md#agentspace-lease-get) | #0509 |
+| `conformance/lease-cli/test-run-refused-note.ps1`, new | 15 results: the line of `get`, `get --wait` and `create --wait` for a pending lease, which note counts, and when the note is read | [lease-api.md, agentspace lease get](lease-api.md#agentspace-lease-get) | #0509 |
 | `conformance/operator/test-unmet-host-retire.ps1`, changed | No result added or dropped: the whole retire's host folder holds a `run-refused` note, and the result that it removes the folder names it | [operator.md, retire](operator.md#retire) | #0509 |
 | `conformance/operator/host-guard-common.ps1`, changed | No case of its own: `Get-GdCallRead`, the reading of one horizon's result | [operator.md, guard](operator.md#guard) | #0509 |
 | `test-unmet-guard.ps1`, `test-unmet-platform-guard.ps1` and `test-unmet-windows-guard.ps1` of `conformance/operator`, changed | No result added or dropped: each expected list of calls holds, after the sends, one `ssm get-command-invocation` for each horizon that was sent | [operator.md, guard](operator.md#guard) | #0509 |
@@ -6152,29 +6152,29 @@ The stand-in `aws` of the operator lane already records every call with all its 
 CLI makes no `send-command`, so its stand-in is unchanged.
 
 **The plants** (one fault each; a result's tag names the plants it MUST fail under). Their patches are
-`rc1` to `rc26` and `rc36` to `rc39` in `conformance/operator/plants/patches`, and `rc27` to `rc35` in
+`rc1` to `rc26` and `rc36` to `rc39` in `conformance/operator/plants/patches`, and `rc27` to `rc35` and `rc40` in
 `conformance/lease-cli/plants/patches`; each folder's README gives the file each one edits and the Rust tests it
 fails.
 
 | Plant | The fault | The results tagged with it |
 |---|---|---|
-| `rc1-no-profile` | No call carries `--profile` | The profile found in the settings file, and the guard's horizon sent through it |
-| `rc2-profile-unasked` | `send-command` carries `--profile` whether or not the profile is there | The settings file that holds no such profile |
+| `rc1-no-profile` | No call carries `--profile` | The profile found in the settings file, the guard's horizon sent through it, the half-made profile's refusals and the refused quick start |
+| `rc2-profile-unasked` | `send-command` carries `--profile` whether or not the profile is there | The settings file that holds no such profile, and the header with a blank after `[` |
 | `rc3-env-file-only` | Only the file `AWS_CONFIG_FILE` names is read | The profile in `.aws\config` under `USERPROFILE` |
-| `rc4-result-not-refused` | A result `Failed` with `AccessDenied` is not taken as refused | Every case of a refusal found in a result |
-| `rc5-no-note` | A provisioning run that is refused writes no note | The four refused provisioning runs |
+| `rc4-result-not-refused` | A result `Failed` with `AccessDenied` is not taken as refused | Every case of a refusal found in a result, the quick start's included |
+| `rc5-no-note` | A provisioning run that is refused writes no note | The five refused provisioning runs |
 | `rc6-signin-first` | Without the profile, the cause names the sign-in before the profile | The refusal in a result without the profile, of a provisioning run and of `up` |
-| `rc7-send-not-refused` | A send AWS refused is taken as any failed send | The refusals at the send |
+| `rc7-send-not-refused` | A send AWS refused is taken as any failed send | The refusals at the send, the half-made profile's included |
 | `rc8-profile-words-missed` | The words `source_profile`, `source profile` and the profile's name are no refusal | The CLI's six wordings |
 | `rc9-any-failed-refused` | `Failed` with any `StatusDetails` is taken as refused | The command that ends `Failed` with `Failed`, in `sync` and in the guard |
 | `rc10-words-without-profile` | Those words are a refusal with no profile too | The send that names them without the profile |
 | `rc11-note-kept` | No run removes the note | The note of the run before |
 | `rc12-note-any-failure` | Every failed run writes the note | The run that fails for another reason |
 | `rc13-resync-writes-note` | A refused resync writes the note | The refusal after bootstrap |
-| `rc14-up-fails` | A person's `up` fails on a refused check | The four refusals a person's `up` meets |
+| `rc14-up-fails` | A person's `up` fails on a refused check | The four refusals a person's `up` meets, and the refused quick start |
 | `rc15-up-ignores-every-failure` | A person's `up` goes on past any failed send | The send that fails for another reason |
-| `rc16-proxy-stops` | The ProxyCommand fails on a refused check | The ProxyCommand's refusals |
-| `rc17-proxy-leaks` | The ProxyCommand prints the refusal's message without `AGENTSPACE_DIAGNOSTIC` | The ProxyCommand's refusals |
+| `rc16-proxy-stops` | The ProxyCommand fails on a refused check | The ProxyCommand's refusals, the half-made profile's included |
+| `rc17-proxy-leaks` | The ProxyCommand prints the refusal's message without `AGENTSPACE_DIAGNOSTIC` | The ProxyCommand's refusals, the half-made profile's included |
 | `rc18-proxy-no-detail` | The message is not printed with `AGENTSPACE_DIAGNOSTIC` | The ProxyCommand with it set |
 | `rc19-proxy-always-warns` | The ProxyCommand prints its line whatever the check answers | The answered check |
 | `rc20-guard-reads-nothing` | The guard reads no result | The refusals the guard finds in a result at the first round |
@@ -6191,12 +6191,13 @@ fails.
 | `rc31-line-for-any-state` | The line is written for a lease in any state | The ready lease |
 | `rc32-get-reads-after-check` | A plain `get` reads the note after the driver's check | The plain `get` with a run due |
 | `rc33-wait-reads-before-check` | A `--wait` reads the note before the driver's check at its first poll | The `get --wait` with a run due |
-| `rc34-wait-goes-on` | A `--wait` does not end on a note | The notes that appear during a wait |
+| `rc34-wait-goes-on` | A `--wait` does not end on a note | The notes that appear during a wait, the one of a run begun over 5 minutes before among them |
 | `rc35-create-warns` | A plain `create` writes the line | The plain `create` |
 | `rc36-retire-keeps-note` | `retire` leaves the note, so the host's folder stays | The whole retire's removals |
-| `rc37-read-carries-role` | `ssm get-command-invocation` goes through the profile too | The profile found in the settings file, the guard's horizon sent through it, and the refusals in a result through the profile of a provisioning run and of `up` |
-| `rc38-plain-retry` | A send through the profile that fails is sent again with the plain sign-in, in silence | The CLI's six wordings, and the refusals at the send through the profile of a provisioning run, `up` and the ProxyCommand |
+| `rc37-read-carries-role` | `ssm get-command-invocation` goes through the profile too | The profile found in the settings file, the guard's horizon sent through it, and the refusals in a result through the profile of a provisioning run, a quick start and `up` |
+| `rc38-plain-retry` | A send through the profile that fails is sent again with the plain sign-in, in silence | The CLI's six wordings, and the refusals at the send through the profile of a provisioning run, `up` and the ProxyCommand, the half-made profile's included |
 | `rc39-reads-before-stop` | The guard sends its horizons and reads their results before it stops any host | The horizon refused in its result beside a due host |
+| `rc40-wait-reads-after-check` | A `--wait` reads the note after the driver's check at its later polls too | The `get --wait` for a run begun over 5 minutes before and then refused |
 
 - **A plant MAY fail results that carry no tag of it**, where another case shows the same behavior;
   `scripts\plant-verdict.ps1` counts them as untagged.
