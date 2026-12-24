@@ -853,6 +853,10 @@ reads before it prints it").
      planted `compile_error!` under `#[cfg(windows)]` in `agentspace-keeper-win` failed the check,
      so it sees Windows-only code. A compile error found there costs minutes; found by the runner,
      it costs a round. The runner stays the only run of the Windows tests.
+   - **When a story makes a value valid that was not, its dev lead MUST search every test for that value,
+     the unchanged and the Windows-only ones included, before the runner starts** (v1.13-T01, 2026-12-24). #0518
+     made `2xl` a size. A Windows-only test the story had not changed still used `2xl` as its example of an
+     unsupported one, and only the runner found it, which cost a round.
    - **The runner builds a conformance lane with `cargo xtask dist`, never from a list of
      packages** (D147 E7, R3). Runs 391, 392 and 394 of v1.4-T02 built only the operator and the
      lease CLI, so no `agentspace-ssh-proxy.exe` stood beside the operator, and

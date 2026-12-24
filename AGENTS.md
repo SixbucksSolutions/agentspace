@@ -472,12 +472,13 @@ lease API: projects ask for compute and get a way to SSH in, without knowing wha
   what finishes it: #0509's card does. Terry put the fix in v1.13's T01, in #0509. **Until it is done, a lease that stays
   `pending`, or a `sync` that fails after 30 minutes naming the patch run, MUST be checked against the sign-in's age
   first**; a new `aws login --remote` ends it.
-- **#0518, a `2xl` lease size (32 vCPUs, 128 GiB), is in v1.13's T01 on Terry's word** (2026-12-24: "if it's safe to run
-  alongside 0509 change it to T01", "and if so bring it to in progress and work it"; D193). One dev lead, 7, on
-  agentspace's EC2 host, cap 3 hours, the release's 10. v1.13's epic stays In Progress until #0509, #0518 and #0519 are done.
-- **#0519, the name a session connects to, is in v1.13's T01 on Terry's word** (2026-12-24; D194): it becomes
-  `host-001.<project>.project.agentspace`, and the old names keep working. One dev lead, 8, beside #0518 and merged after it.
-  **Its install needs Terry's word.**
+- **#0518, a `2xl` lease size (32 vCPUs, 128 GiB), and #0519, the name a session connects to, are merged into v1.13's T01**
+  (2026-12-24; Terry put both there that day; D193, D194): #0518 as 82f5766d at 2:32pm Eastern and #0519 as 4b05ef0c at 2:35pm,
+  each after its Windows check. `2xl` is asked by name, and no plan picks it. A session connects to
+  `host-001.<project>.project.agentspace`, and the old names keep working. **Terry approved the install** ("yes on
+  install", by 2:36pm that day); it waits for #0509's test and a new sign-in, since each host's next start is then a full run. agentspace's own connection is moved first, then each project's on Terry's word ("would like to slow roll the
+  cutover"). xpired is pre-approved for the first `2xl`, which is #0518's live check. v1.13's epic stays In Progress until
+  #0509 is done. #0520, found that day, is in Backlog until Terry says which release takes it, like #0516.
 - **Where v1.0 got to before its layout:** D105 to D121 in [docs/decisions.md](docs/decisions.md), from
   2026-11-28. The real project is ItineraryWatch, on `linux/arm64` (D105, D106, D109, D110). Every
   host moved to us-east-2, and the four us-west-2 hosts were torn down (D107). v1.0-T00 ran ahead of
