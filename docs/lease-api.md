@@ -1540,8 +1540,9 @@ how they are made and removed, are [docs/state.md](state.md)'s.
   failed, and still logs in. A caller MUST NOT rely on these forwards.
 - **From agentspace's v1.0-T00 (#0281), the CLI also keeps one stable alias per project and
   platform** in the same OpenSSH client configuration, for a person to connect by a name that does
-  not change as leases come and go (D118). It points at one of the project's `ready` leases on that
-  platform, and goes when none is left. Its name, bytes and writers are
+  not change as leases come and go (D118), from v1.13 `host-<nnn>.<project>.project.agentspace` (D194). It
+  points at one of the project's `ready` leases on that platform, and goes when none is left. Its names,
+  bytes and writers are
   [docs/state.md, A project's stable alias](state.md#a-projects-stable-alias)'s. **It changes no
   output, field, error or exit code**: no document names it, `ssh.host_alias` stays the lease's own
   alias, and a failure to keep it fails no command, which then MAY write one warning line to

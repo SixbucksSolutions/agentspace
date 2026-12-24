@@ -1444,8 +1444,8 @@ sections that follow, means that the list approves the lease's platform for the 
   hold (pins P31 and P38). An answer for a `ready` record needs only the record's
   `state`, from v0.09 its `instance_type`, and from v0.12 its platform: place MUST NOT read, check
   for or depend on the record's `instance_id` ([How it is reached](#how-it-is-reached)).
-- **The project list is read only for a project that has no record in the host registry on the
-  lease's platform** (pin P14.3, architect, 2026-11-20, for v0.07-T01; D91). A project that has a
+- **To place a lease, the project list is read only for a project that has no record in the host
+  registry on the lease's platform** (pin P14.3, architect, 2026-11-20, for v0.07-T01; D91). A project that has a
   record on that platform is placed by it whatever the list holds, so a project list that is
   missing, unreadable or not valid never fails a lease of a project that has a host on the lease's
   platform (D43, D128). It is read for a lease on a platform
@@ -2218,7 +2218,9 @@ from its own folder, by a `create` or `get` that names that folder.
       that a failure costs only that lease. **From v1.0-T00, once that write succeeded, it writes
       the project's stable alias for the platform in the same hold**, by
       [state.md, A project's stable alias](state.md#a-projects-stable-alias) (D118), and names a
-      failed write in its result; that failure leaves the lease placed.
+      failed write in its result; that failure leaves the lease placed. **From v1.13 that write reads
+      the project list once**, without the host registry lock, for the number of the name a session
+      connects to, and a list it cannot read fails nothing (D194).
    7. **A failure at step 4, 5 or 6 leaves that lease `pending`**, with every file this call made
       for it removed as a failed place removes them ([Place a lease](#place-a-lease)), and is
       named in the call's result for the run's log. When the write fails, the driver removes the
@@ -2381,7 +2383,9 @@ OpenSSH client configuration, and it tells the lease's host nothing (D59): the s
 operator's `down -Unleased`, started on the laptop.
 
 **Both are the same for a lease on any host** (D48), **and from v0.12 on any platform**: neither
-reads the project list, neither starts a provisioning run, and a lease that
+reads the project list (the lease CLI's write of the project's stable alias beside them does, and is not
+the driver's: [state.md, A project's stable alias](state.md#a-projects-stable-alias), D194), neither
+starts a provisioning run, and a lease that
 [`place_pending`](#place_pending) placed is renewed and released as one place made `ready`.
 Release needs no platform: the alias is built from the project and the lease ID alone, on every
 platform (architect, 2026-11-26, for v0.12-T01, pin P7). Renew signs the new certificate for the
