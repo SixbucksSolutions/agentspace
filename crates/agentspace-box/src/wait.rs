@@ -5,7 +5,7 @@
 use std::time::Duration;
 
 use agentspace_operator_api::{
-    Aws, Call, CallerFailure, CallerLine, Failure, HostPlatform, Output, PatchMessages, Say,
+    Aws, Call, CallerFailure, CallerLine, Failure, HostPlatform, Mode, Output, PatchMessages, Say,
 };
 use serde_json::Value;
 
@@ -15,6 +15,7 @@ use crate::answer::{
 use crate::clock::Clock;
 use crate::gate::StartGate;
 use crate::launch_time;
+use crate::refused;
 use crate::run_command;
 
 /// The comment the patch question is sent with (operator.md, What up waits for).
@@ -292,7 +293,7 @@ fn wait(
     loop {
         let message = if !session_manager_online(aws, region, id)? {
             WAITING_FOR_SESSION_MANAGER
-        } else if patch_pending(aws, region, clock, id, check)? {
+        } else if patch_pending(aws, region, say, clock, id, check)? {
             messages.phase.as_str()
         } else {
             return Ok(());
@@ -354,16 +355,21 @@ fn session_manager_online(aws: &dyn Aws, region: &str, id: &str) -> Result<bool,
 /// readable yet, and is polled again; one that has ended with no `StandardOutputContent` is the
 /// empty answer, which counts as ready (Q6).
 ///
+/// **A check AWS refused, at its send or in its result, counts as ready too** (D195 R5), said once
+/// ([`say_refused`]): the host may well be ready, and a wait would end no differently. Every other
+/// failed send, the lost sign-in first, fails the step.
+///
 /// The question is the platform's, as [`PatchCheck::of`] read it: on Linux,
 /// `commands=<question>` through `AWS-RunShellScript`, as before v0.12.
 fn patch_pending(
     aws: &dyn Aws,
     region: &str,
+    say: &dyn Say,
     clock: &dyn Clock,
     id: &str,
     check: &PatchCheck,
 ) -> Result<bool, Failure> {
-    let sent = aws.call(&Call {
+    let (sent, through_profile) = aws.call_routed(&Call {
         region,
         service: "ssm",
         operation: "send-command",
@@ -378,7 +384,15 @@ fn patch_pending(
             &check.parameters,
         ],
         output: Output::Json,
-    })?;
+    });
+    let sent = match sent {
+        Ok(sent) => sent,
+        Err(error) if refused::refused_at_send(&error, through_profile) => {
+            say_refused(say, &refused::unsent_check(id, through_profile, &error));
+            return Ok(false);
+        }
+        Err(error) => return Err(error.into()),
+    };
     let command_id = answer::string(&sent, SEND_COMMAND, COMMAND_ID)?;
 
     for poll in 0..POLL_LIMIT {
@@ -402,6 +416,10 @@ fn patch_pending(
         if matches!(status, None | Some("Pending" | "InProgress" | "Delayed")) {
             continue;
         }
+        if refused::refused_in_result(&invocation) {
+            say_refused(say, &refused::refused_check(id, through_profile));
+            return Ok(false);
+        }
         let stdout = invocation
             .get("StandardOutputContent")
             .and_then(Value::as_str)
@@ -409,6 +427,23 @@ fn patch_pending(
         return Ok(stdout.trim() == "pending");
     }
     Ok(true)
+}
+
+/// What a caller is told of a refused patch check: no backend word (operator.md, What a caller
+/// sees).
+const CALLER_UNCHECKED: &str = "agentspace: Could not check that the host has finished its updates; connecting anyway. Set AGENTSPACE_DIAGNOSTIC=1 and connect again to see why.";
+
+/// Says that a patch check was refused: `message` as a warning to a person, and to a caller
+/// [`CALLER_UNCHECKED`], with `message` as detail. A refused check ends the wait, so it is said once
+/// a wait.
+fn say_refused(say: &dyn Say, message: &str) {
+    match say.mode() {
+        Mode::Person => say.warning(message),
+        Mode::Caller => {
+            say.warning(CALLER_UNCHECKED);
+            say.detail(message);
+        }
+    }
 }
 
 #[cfg(test)]

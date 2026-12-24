@@ -68,6 +68,10 @@
 //!   every instance ID. An answer with no list is a failure, since an instance in no element is one
 //!   Session Manager does not know yet.
 //!
+//! A command AWS refuses (operator.md, AWS failures; D195 R4): [`refused_in_result`] and
+//! [`refused_at_send`] decide it for every program, and [`refused_check`], [`unsent_check`],
+//! [`refused_cause`] and [`through`] word it; [`is_refused_check`] knows the first two again.
+//!
 //! The seams and helpers:
 //! - [`Clock`], with [`SystemClock`] the real one.
 //! - [`StartGate`]: whether the step may start the host, asked before its wait for `stopped` and
@@ -86,6 +90,7 @@ mod failure;
 mod gate;
 mod guard;
 mod launch_time;
+mod refused;
 mod region_read;
 mod run_command;
 mod wait;
@@ -102,6 +107,10 @@ pub use guard::{
     stop_host,
 };
 pub use launch_time::{nanos_since_epoch, parse as parse_aws_time};
+pub use refused::{
+    is_refused_check, refused_at_send, refused_cause, refused_check, refused_in_result, through,
+    unsent_check,
+};
 pub use region_read::{ById, instance_information_by_id, instances_by_id, volumes_by_id};
 pub use run_command::parameters as run_command_parameters;
 pub use wait::{PATCH_COMMENT, start_and_wait_for, start_and_wait_for_on, would_start};
