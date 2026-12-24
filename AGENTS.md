@@ -472,6 +472,9 @@ lease API: projects ask for compute and get a way to SSH in, without knowing wha
   what finishes it: #0509's card does. Terry put the fix in v1.13's T01, in #0509. **Until it is done, a lease that stays
   `pending`, or a `sync` that fails after 30 minutes naming the patch run, MUST be checked against the sign-in's age
   first**; a new `aws login --remote` ends it.
+- **#0518, a `2xl` lease size (32 vCPUs, 128 GiB), is in v1.13's T01 on Terry's word** (2026-12-24: "if it's safe to run
+  alongside 0509 change it to T01", "and if so bring it to in progress and work it"; D193). One dev lead, 7, on
+  agentspace's EC2 host, cap 3 hours, the release's 10. v1.13's epic stays In Progress until #0509 and #0518 are both done.
 - **Where v1.0 got to before its layout:** D105 to D121 in [docs/decisions.md](docs/decisions.md), from
   2026-11-28. The real project is ItineraryWatch, on `linux/arm64` (D105, D106, D109, D110). Every
   host moved to us-east-2, and the four us-west-2 hosts were torn down (D107). v1.0-T00 ran ahead of
