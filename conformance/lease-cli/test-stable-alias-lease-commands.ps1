@@ -861,7 +861,7 @@ try {
     $B = New-SaRecord -Id (New-SaId 0x202) -Project 'tie' -CreatedAt (New-SaTime -900) -ExpiresAt $exp
     $trig = Initialize-SaSeed -Lab $lab2 -Records @($B, $A) -Project 'tie'
     $run = Invoke-SaTrigger $lab2 $trig
-    Test-Cc "$sec`: Of two ready leases that expire at the same second, the one with the newest created_at is chosen, whatever their order in the state file (plant pl18-unlisted-is-001; D118's second tie-break has no plant of its own)" {
+    Test-Cc "$sec`: Of two ready leases that expire at the same second, the one with the newest created_at is chosen, whatever their order in the state file (plant pl18-unlisted-is-001) (D118's second tie-break has no plant of its own)" {
       if (-not (Test-CcSuccess $run)) { return "The release gave $(Format-CcRun $run)" }
       $q = Get-SaCopyProblems -Lab $lab2 -Project 'tie' -Platform $arm -LeaseId $A.id
       if ($q.Count -gt 0) { return ($q -join '; ') + '.' }
@@ -905,7 +905,7 @@ try {
     $L3 = New-SaRecord -Id (New-SaId 0x404) -Project 'exp' -CreatedAt (New-SaTime -8000) -ExpiresAt (New-SaTime 600)
     $trig = Initialize-SaSeed -Lab $lab2 -Records @($E3, $L3) -Project 'exp'
     $run = Invoke-SaTrigger $lab2 $trig
-    Test-Cc "$sec`: A lease past its expires_at is passed over for one that has not expired (plant pl18-unlisted-is-001; the choice itself has no plant here, since a live lease always expires after an expired one, so a build that chooses expired leases still picks the live one; pl10 is caught by the case above)" {
+    Test-Cc "$sec`: A lease past its expires_at is passed over for one that has not expired (plant pl18-unlisted-is-001) (the choice itself has no plant here, since a live lease always expires after an expired one, so a build that chooses expired leases still picks the live one; pl10 is caught by the case above)" {
       if (-not (Test-CcSuccess $run)) { return "The release gave $(Format-CcRun $run)" }
       $q = Get-SaCopyProblems -Lab $lab2 -Project 'exp' -Platform $arm -LeaseId $L3.id
       if ($q.Count -gt 0) { return ($q -join '; ') + '.' }
@@ -918,7 +918,7 @@ try {
     $YA = New-SaRecord -Id (New-SaId 0x503) -Project 'other' -Platform $arm -CreatedAt (New-SaTime -400) -ExpiresAt (New-SaTime 9000)
     $trig = Initialize-SaSeed -Lab $lab2 -Records @($XA, $XW, $YA) -Project 'iso'
     $run = Invoke-SaTrigger $lab2 $trig
-    Test-Cc "$sec`: The choice is among the project's leases on the platform alone: a later-expiring lease of another platform or of another project is not chosen (plant pl18-unlisted-is-001; no plant of the table makes the choice ignore the platform, and pl06 changes the name alone, which the arm64 name here does not use)" {
+    Test-Cc "$sec`: The choice is among the project's leases on the platform alone: a later-expiring lease of another platform or of another project is not chosen (plant pl18-unlisted-is-001) (no plant of the table makes the choice ignore the platform, and pl06 changes the name alone, which the arm64 name here does not use)" {
       if (-not (Test-CcSuccess $run)) { return "The release gave $(Format-CcRun $run)" }
       $q = Get-SaCopyProblems -Lab $lab2 -Project 'iso' -Platform $arm -LeaseId $XA.id
       if ($q.Count -gt 0) { return ($q -join '; ') + '.' }
@@ -944,7 +944,7 @@ try {
     $WD = New-SaRecord -Id (New-SaId 0x602) -Project 'nodrv' -CreatedAt (New-SaTime -500) -ExpiresAt (New-SaTime 3600)
     $trig = Initialize-SaSeed -Lab $lab2 -Records @($ND, $WD) -Project 'nodrv'
     $run = Invoke-SaTrigger $lab2 $trig
-    Test-Cc "$sec`: A lease stored ready with no driver counts as a lease of the EC2 driver, and is chosen when it expires last (plant pl18-unlisted-is-001; S-DRIVER has no plant of its own)" {
+    Test-Cc "$sec`: A lease stored ready with no driver counts as a lease of the EC2 driver, and is chosen when it expires last (plant pl18-unlisted-is-001) (S-DRIVER has no plant of its own)" {
       if (-not (Test-CcSuccess $run)) { return "The release gave $(Format-CcRun $run)" }
       $q = Get-SaCopyProblems -Lab $lab2 -Project 'nodrv' -Platform $arm -LeaseId $ND.id
       if ($q.Count -gt 0) { return ($q -join '; ') + '.' }
