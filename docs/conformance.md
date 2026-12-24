@@ -6101,21 +6101,21 @@ alone, and a list that cannot be used keeps the number the file carries. The fil
 | Ten `Host` lines written by hand, the list not valid | A number is read only from the writer's exact form: 012 and 1000 are kept, and eight other forms give none |
 | One connection by each name | The real ssh client, given the stable alias alone with `-F`, starts a batch file of the case's own as the ProxyCommand once, with the lease's own alias |
 
-**The plants** (one fault each; a result's tag names the plants it MUST fail under). The dev lead makes their patches
-from the built code.
+**The plants** (one fault each; a result's tag names the plants it MUST fail under) are
+`conformance/lease-cli/plants/patches/nn1.patch` to `nn6.patch`.
 
 | Plant | The fault | The results tagged with it |
 |---|---|---|
-| `pl16-no-new-name` | The `Host` line is the stable name alone, always | Every case that expects a number, in both files, the `ssh -G` case and the connection by the new name |
-| `pl17-number-from-zero` | The first platform of the list is 000 | As `pl16-no-new-name`, without the two hand-written lines in the writer's form, whose numbers come from the file |
-| `pl18-unlisted-is-001` | A platform with no place in the list gets 001 | The cases of a project with no list or a platform with no place in it, the first real lease's `Host` line, and four seeded choices of the lease-commands file that no other plant fails |
-| `pl19-unreadable-drops` | A list that cannot be used writes the stable name alone, though the file carries a number | The cases that keep a number while the list is not valid or cannot be read |
-| `pl20-old-name-dropped` | The `Host` line is the new name alone | Every case that expects a number, in both files, the `ssh -G` case and the connection by the stable name |
-| `pl21-loose-number` | A list that cannot be used takes a number from a `Host` line of another form | The eight hand-written lines of another form |
+| `nn1-no-new-name` | The `Host` line is the stable name alone, always | Every case that expects a number, in both files, the `ssh -G` case and the connection by the new name |
+| `nn2-number-from-zero` | Every number is one too low, so the first platform of the list is 000 | As `nn1-no-new-name`, without the two hand-written lines in the writer's form, which fail with no tag of it |
+| `nn3-unlisted-is-001` | A platform with no place in the list gets 001 | The cases of a project with no list or a platform with no place in it, the first real lease's `Host` line, and four seeded choices of the lease-commands file that no other plant fails |
+| `nn4-unreadable-drops` | A list that cannot be used writes the stable name alone, though the file carries a number | The cases that keep a number while the list is not valid or cannot be read |
+| `nn5-old-name-dropped` | The `Host` line is the new name alone | Every case that expects a number, in both files, the `ssh -G` case and the connection by the stable name |
+| `nn6-loose-number` | A list that cannot be used takes a number from a `Host` line of another form | The eight hand-written lines of another form |
 
-- **`pl18-unlisted-is-001` also fails results that carry no tag of it**: every case of the lease-commands file that
+- **`nn3-unlisted-is-001` also fails results that carry no tag of it**: every case of the lease-commands file that
   compares a stable alias's bytes in a home with no project list. `scripts\plant-verdict.ps1` counts them as untagged.
-- **`pl21-loose-number`'s patch SHOULD take the digits after the first `host-` on the `Host` line**, whatever else the
+- **`nn6-loose-number`'s patch SHOULD take the digits after the first `host-` on the `Host` line**, whatever else the
   line holds: a reader that is loose in one way alone passes some of the tagged cases.
 - **No other conformance file's expectation changes.** `lease-platform-common.ps1`, `test-unmet-sizes-place.ps1` and
   `test-lease-alias-file.ps1` read the stable aliases' names and owner marks alone; `test-lease-concurrency.ps1`

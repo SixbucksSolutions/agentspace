@@ -13,9 +13,9 @@
 #   pl13-mark    the owner mark is written in another form than S-MARK's
 #   pl14-copy    the copy changes another line than the first two
 #   pl06-platform / pl07-arm64-name  the name is wrong for the project and platform
-#   pl16-no-new-name       the Host line is the stable name alone, always
-#   pl17-number-from-zero  the first platform of the project list is 000
-#   pl20-old-name-dropped  the Host line is the new name alone
+#   nn1-no-new-name       the Host line is the stable name alone, always
+#   nn2-number-from-zero  the first platform of the project list is 000
+#   nn5-old-name-dropped  the Host line is the new name alone
 #
 # Every case's home lists agentspace with no platforms (Initialize-HpHome's project list), so linux/arm64 has the number
 # 001 and the Host line is `Host host-001.agentspace.project.agentspace agentspace-project.agentspace` (D194). The
@@ -160,7 +160,7 @@ Invoke-HpInHome -Name "${drv}: a stable alias is written for the placed leases" 
   if (-not $runOk) { $p.Add('Setup: the run did not place both leases and finish') }
   elseif (-not $chosen) { $p.Add('Setup: no lease is chosen from the records the run left') }
   else { foreach ($x in (Get-SaCopyProblems -Lab $h -Project 'agentspace' -Platform $arm -LeaseId $chosen -Number 1)) { $p.Add($x) } }
-  Write-HpProblems "${sec}: The stable alias is a copy of the alias file of the placed lease that expires last (ties by the newest created_at, then the greatest ID), with its first two lines replaced, the Host line with host-001, and every other byte kept (plants pl02-place, pl13-mark, pl14-copy, pl16-no-new-name, pl17-number-from-zero, pl20-old-name-dropped)" $p
+  Write-HpProblems "${sec}: The stable alias is a copy of the alias file of the placed lease that expires last (ties by the newest created_at, then the greatest ID), with its first two lines replaced, the Host line with host-001, and every other byte kept (plants pl02-place, pl13-mark, pl14-copy, nn1-no-new-name, nn2-number-from-zero, nn5-old-name-dropped)" $p
 
   $p = New-HpProblems
   $bytes = Get-SaBytes (Get-StablePath $h)
@@ -176,7 +176,7 @@ Invoke-HpInHome -Name "${drv}: a stable alias is written for the placed leases" 
     $pc = @(([Text.UTF8Encoding]::new($false).GetString($bytes) -split "`n") | Where-Object { $_ -like '  ProxyCommand *' })
     if ($pc.Count -ne 1 -or -not ($pc[0].EndsWith(' ' + (Get-LeaseAliasOf $chosen)))) { $p.Add('The ProxyCommand line does not end with the chosen lease''s own alias') }
   }
-  Write-HpProblems "${sec}: The stable alias's Host line names host-001.agentspace.project.agentspace and then the stable name, and its one ProxyCommand line still names the chosen lease's own alias (plants pl02-place, pl14-copy, pl16-no-new-name, pl17-number-from-zero, pl20-old-name-dropped)" $p
+  Write-HpProblems "${sec}: The stable alias's Host line names host-001.agentspace.project.agentspace and then the stable name, and its one ProxyCommand line still names the chosen lease's own alias (plants pl02-place, pl14-copy, nn1-no-new-name, nn2-number-from-zero, nn5-old-name-dropped)" $p
 }
 
 # ---- 2. One lease placed, one left pending ---------------------------------------------------------------------------
@@ -191,7 +191,7 @@ Invoke-HpInHome -Name "${drv}: a stable alias when one lease cannot be placed" -
   $p = New-HpProblems
   if (-not $placed) { $p.Add('Setup: the run did not place exactly the one lease and finish') }
   else { foreach ($x in (Get-SaCopyProblems -Lab $h -Project 'agentspace' -Platform $arm -LeaseId $id1 -Number 1)) { $p.Add($x) } }
-  Write-HpProblems "${sec}: When one lease cannot be placed, the stable alias is still written from the lease that was, with host-001 on its Host line, and no lease that stayed pending is pointed at (plants pl02-place, pl14-copy, pl16-no-new-name, pl17-number-from-zero, pl20-old-name-dropped)" $p
+  Write-HpProblems "${sec}: When one lease cannot be placed, the stable alias is still written from the lease that was, with host-001 on its Host line, and no lease that stayed pending is pointed at (plants pl02-place, pl14-copy, nn1-no-new-name, nn2-number-from-zero, nn5-old-name-dropped)" $p
 
   $p = New-HpProblems
   if (-not $placed) { $p.Add('Setup: the run did not place exactly the one lease and finish') }

@@ -28,13 +28,13 @@
 #   pl14-copy       the copy changes another line than the first two
 #   pl15-file-first a file where <ssh folder> or agentspace.d has to be does not fail the write at step 2 first (P12): it is
 #                   met only later, under another reason (the copy's, say), or not reported at all
-#   pl16-no-new-name       the Host line is the stable name alone, always
-#   pl17-number-from-zero  the first platform of the list is 000
-#   pl18-unlisted-is-001   a platform that has no place in the project list gets 001
-#   pl19-unreadable-drops  a list that cannot be read writes the stable name alone, though the file carries a number
-#   pl20-old-name-dropped  the Host line is the new name alone
-#   pl21-loose-number      a list that cannot be read takes a number from a Host line of another form than the writer's
-# pl18 also fails other cases that compare a stable alias's bytes in a home with no project list. Its tag is on the cases
+#   nn1-no-new-name       the Host line is the stable name alone, always
+#   nn2-number-from-zero  every number is one too low, so the first platform is 000
+#   nn3-unlisted-is-001   a platform that has no place in the project list gets 001
+#   nn4-unreadable-drops  a list that cannot be read writes the stable name alone, though the file carries a number
+#   nn5-old-name-dropped  the Host line is the new name alone
+#   nn6-loose-number      a list that cannot be read takes a number from a Host line of another form than the writer's
+# nn3 also fails other cases that compare a stable alias's bytes in a home with no project list. Its tag is on the cases
 # written for a platform with no number, on the Host line of the first real lease, and on the cases that no other plant
 # fails.
 # A case MUST carry a plant's tag only when it fails on that plant, and a run of each plant MUST show every case tagged with it failing and none
@@ -446,7 +446,7 @@ try {
       if (-not (Test-SaMarkLine -Line (Split-SaBytes $c1bytes).First -Project 'stab' -Platform $arm)) { return 'The first line is not this stable alias''s owner mark.' }
       $true
     }
-    Test-Cc "$sec`: Its Host line is Host and the stable name alone, agentspace-project.<project> for linux/arm64, for a project that no project list names (plants pl07-arm64-name, pl18-unlisted-is-001)" {
+    Test-Cc "$sec`: Its Host line is Host and the stable name alone, agentspace-project.<project> for linux/arm64, for a project that no project list names (plants pl07-arm64-name, nn3-unlisted-is-001)" {
       if ($null -eq $c1bytes) { return 'There is no stable alias file.' }
       if ((Split-SaBytes $c1bytes).Second -cne 'Host agentspace-project.stab') { return 'The second line is not Host agentspace-project.<project> alone.' }
       $true
@@ -861,7 +861,7 @@ try {
     $B = New-SaRecord -Id (New-SaId 0x202) -Project 'tie' -CreatedAt (New-SaTime -900) -ExpiresAt $exp
     $trig = Initialize-SaSeed -Lab $lab2 -Records @($B, $A) -Project 'tie'
     $run = Invoke-SaTrigger $lab2 $trig
-    Test-Cc "$sec`: Of two ready leases that expire at the same second, the one with the newest created_at is chosen, whatever their order in the state file (plant pl18-unlisted-is-001) (D118's second tie-break has no plant of its own)" {
+    Test-Cc "$sec`: Of two ready leases that expire at the same second, the one with the newest created_at is chosen, whatever their order in the state file (plant nn3-unlisted-is-001) (D118's second tie-break has no plant of its own)" {
       if (-not (Test-CcSuccess $run)) { return "The release gave $(Format-CcRun $run)" }
       $q = Get-SaCopyProblems -Lab $lab2 -Project 'tie' -Platform $arm -LeaseId $A.id
       if ($q.Count -gt 0) { return ($q -join '; ') + '.' }
@@ -905,7 +905,7 @@ try {
     $L3 = New-SaRecord -Id (New-SaId 0x404) -Project 'exp' -CreatedAt (New-SaTime -8000) -ExpiresAt (New-SaTime 600)
     $trig = Initialize-SaSeed -Lab $lab2 -Records @($E3, $L3) -Project 'exp'
     $run = Invoke-SaTrigger $lab2 $trig
-    Test-Cc "$sec`: A lease past its expires_at is passed over for one that has not expired (plant pl18-unlisted-is-001) (the choice itself has no plant here, since a live lease always expires after an expired one, so a build that chooses expired leases still picks the live one; pl10 is caught by the case above)" {
+    Test-Cc "$sec`: A lease past its expires_at is passed over for one that has not expired (plant nn3-unlisted-is-001) (the choice itself has no plant here, since a live lease always expires after an expired one, so a build that chooses expired leases still picks the live one; pl10 is caught by the case above)" {
       if (-not (Test-CcSuccess $run)) { return "The release gave $(Format-CcRun $run)" }
       $q = Get-SaCopyProblems -Lab $lab2 -Project 'exp' -Platform $arm -LeaseId $L3.id
       if ($q.Count -gt 0) { return ($q -join '; ') + '.' }
@@ -918,7 +918,7 @@ try {
     $YA = New-SaRecord -Id (New-SaId 0x503) -Project 'other' -Platform $arm -CreatedAt (New-SaTime -400) -ExpiresAt (New-SaTime 9000)
     $trig = Initialize-SaSeed -Lab $lab2 -Records @($XA, $XW, $YA) -Project 'iso'
     $run = Invoke-SaTrigger $lab2 $trig
-    Test-Cc "$sec`: The choice is among the project's leases on the platform alone: a later-expiring lease of another platform or of another project is not chosen (plant pl18-unlisted-is-001) (no plant of the table makes the choice ignore the platform, and pl06 changes the name alone, which the arm64 name here does not use)" {
+    Test-Cc "$sec`: The choice is among the project's leases on the platform alone: a later-expiring lease of another platform or of another project is not chosen (plant nn3-unlisted-is-001) (no plant of the table makes the choice ignore the platform, and pl06 changes the name alone, which the arm64 name here does not use)" {
       if (-not (Test-CcSuccess $run)) { return "The release gave $(Format-CcRun $run)" }
       $q = Get-SaCopyProblems -Lab $lab2 -Project 'iso' -Platform $arm -LeaseId $XA.id
       if ($q.Count -gt 0) { return ($q -join '; ') + '.' }
@@ -944,7 +944,7 @@ try {
     $WD = New-SaRecord -Id (New-SaId 0x602) -Project 'nodrv' -CreatedAt (New-SaTime -500) -ExpiresAt (New-SaTime 3600)
     $trig = Initialize-SaSeed -Lab $lab2 -Records @($ND, $WD) -Project 'nodrv'
     $run = Invoke-SaTrigger $lab2 $trig
-    Test-Cc "$sec`: A lease stored ready with no driver counts as a lease of the EC2 driver, and is chosen when it expires last (plant pl18-unlisted-is-001) (S-DRIVER has no plant of its own)" {
+    Test-Cc "$sec`: A lease stored ready with no driver counts as a lease of the EC2 driver, and is chosen when it expires last (plant nn3-unlisted-is-001) (S-DRIVER has no plant of its own)" {
       if (-not (Test-CcSuccess $run)) { return "The release gave $(Format-CcRun $run)" }
       $q = Get-SaCopyProblems -Lab $lab2 -Project 'nodrv' -Platform $arm -LeaseId $ND.id
       if ($q.Count -gt 0) { return ($q -join '; ') + '.' }
@@ -1061,7 +1061,7 @@ try {
 
     # No project list at all.
     $m1 = New-SaReady $lab3 'nol' $arm '60m'
-    Test-Cc "$sec`: With no projects.json, a ready create writes the stable name alone on the Host line, every other byte as the lease's alias file has it (plant pl18-unlisted-is-001)" {
+    Test-Cc "$sec`: With no projects.json, a ready create writes the stable name alone on the Host line, every other byte as the lease's alias file has it (plant nn3-unlisted-is-001)" {
       if (Test-Path -LiteralPath $listPath) { return 'Setup: there is a projects.json.' }
       if (-not $m1.Ok) { return 'The lease was not made.' }
       $q = Get-SaCopyProblems -Lab $lab3 -Project 'nol' -Platform $arm -LeaseId $m1.Id
@@ -1077,7 +1077,7 @@ try {
     Set-LpProjects -Lab $lab3 -Entries $listed
     Reset-CcSshDir $lab3
     $u1 = New-SaReady $lab3 'unl' $arm '60m'
-    Test-Cc "$sec`: A project that the list does not name has no number: its Host line is the stable name alone, though it has a host and a lease (plant pl18-unlisted-is-001)" {
+    Test-Cc "$sec`: A project that the list does not name has no number: its Host line is the stable name alone, though it has a host and a lease (plant nn3-unlisted-is-001)" {
       if (-not $u1.Ok) { return 'The lease was not made.' }
       $q = Get-SaCopyProblems -Lab $lab3 -Project 'unl' -Platform $arm -LeaseId $u1.Id
       if ($q.Count -gt 0) { return ($q -join '; ') + '.' }
@@ -1088,7 +1088,7 @@ try {
     Reset-CcSshDir $lab3
     $numPath = Get-SaStablePath -Lab $lab3 -Project 'num' -Platform $arm
     $n1 = New-SaReady $lab3 'num' $arm '60m'
-    Test-Cc "$sec`: For a listed project with no platforms, a ready create writes Host host-001.<project>.project.agentspace agentspace-project.<project>, every other byte as the lease's alias file has it (plants pl16-no-new-name, pl17-number-from-zero, pl20-old-name-dropped)" {
+    Test-Cc "$sec`: For a listed project with no platforms, a ready create writes Host host-001.<project>.project.agentspace agentspace-project.<project>, every other byte as the lease's alias file has it (plants nn1-no-new-name, nn2-number-from-zero, nn5-old-name-dropped)" {
       if (-not $n1.Ok) { return 'The lease was not made.' }
       $q = Get-SaCopyProblems -Lab $lab3 -Project 'num' -Platform $arm -LeaseId $n1.Id -Number 1
       if ($q.Count -gt 0) { return ($q -join '; ') + '.' }
@@ -1096,20 +1096,20 @@ try {
     }
     $n2 = New-SaReady $lab3 'num' $arm '120m'
     $n1r = if ($n1.Ok) { Invoke-SaLease $lab3 @('renew', $n1.Id, '--ttl', '240m') } else { $null }
-    Test-Cc "$sec`: A renew that moves the stable alias to the renewed lease keeps host-001 and the stable name (plants pl03-renew, pl16-no-new-name, pl17-number-from-zero, pl20-old-name-dropped)" {
+    Test-Cc "$sec`: A renew that moves the stable alias to the renewed lease keeps host-001 and the stable name (plants pl03-renew, nn1-no-new-name, nn2-number-from-zero, nn5-old-name-dropped)" {
       if (-not $n2.Ok -or $null -eq $n1r -or -not (Test-CcSuccess $n1r)) { return 'Setup: the second lease or the renew did not succeed.' }
       $q = Get-SaCopyProblems -Lab $lab3 -Project 'num' -Platform $arm -LeaseId $n1.Id -Number 1
       if ($q.Count -gt 0) { return ($q -join '; ') + '.' }
       $true
     }
     $n1rel = if ($n1.Ok) { Invoke-SaLease $lab3 @('release', $n1.Id) } else { $null }
-    Test-Cc "$sec`: A release of the lease the stable alias points at repoints it to the other ready lease, keeping host-001 and the stable name (plants pl04-repoint, pl16-no-new-name, pl17-number-from-zero, pl20-old-name-dropped)" {
+    Test-Cc "$sec`: A release of the lease the stable alias points at repoints it to the other ready lease, keeping host-001 and the stable name (plants pl04-repoint, nn1-no-new-name, nn2-number-from-zero, nn5-old-name-dropped)" {
       if (-not $n2.Ok -or $null -eq $n1rel -or -not (Test-CcSuccess $n1rel)) { return 'Setup: the second lease or the release did not succeed.' }
       $q = Get-SaCopyProblems -Lab $lab3 -Project 'num' -Platform $arm -LeaseId $n2.Id -Number 1
       if ($q.Count -gt 0) { return ($q -join '; ') + '.' }
       $true
     }
-    Test-Cc "$sec`: ssh -G reads the new name and the stable name alike: the same user, identity file, HostKeyAlias, ProxyCommand and two RemoteForward lines, the lease's own (plants pl16-no-new-name, pl17-number-from-zero, pl20-old-name-dropped)" {
+    Test-Cc "$sec`: ssh -G reads the new name and the stable name alike: the same user, identity file, HostKeyAlias, ProxyCommand and two RemoteForward lines, the lease's own (plants nn1-no-new-name, nn2-number-from-zero, nn5-old-name-dropped)" {
       if (-not $n2.Ok -or -not (Test-Path -LiteralPath $numPath -PathType Leaf)) { return 'There is no stable alias to read.' }
       $key = (Join-Path (Get-CcLeaseDir $lab3 $n2.Id) 'id_ed25519').Replace('\', '/').Replace('%', '%%')
       $byNew = Get-SaSshGLines $numPath (Get-SaNewName -Project 'num' -Number 1)
@@ -1137,7 +1137,7 @@ try {
       }
     }
     $n2r = if ($n2.Ok) { Invoke-SaLease $lab3 @('renew', $n2.Id) } else { $null }
-    Test-Cc "$sec`: A stable alias in the earlier form, the stable name alone, is written in the new form by the next renew (plants pl03-renew, pl16-no-new-name, pl17-number-from-zero, pl20-old-name-dropped)" {
+    Test-Cc "$sec`: A stable alias in the earlier form, the stable name alone, is written in the new form by the next renew (plants pl03-renew, nn1-no-new-name, nn2-number-from-zero, nn5-old-name-dropped)" {
       if (-not $oldSetup) { return 'Setup: the earlier form was not written.' }
       if ($null -eq $n2r -or -not (Test-CcSuccess $n2r)) { return 'The renew did not succeed.' }
       $q = Get-SaCopyProblems -Lab $lab3 -Project 'num' -Platform $arm -LeaseId $n2.Id -Number 1
@@ -1169,13 +1169,13 @@ try {
     Reset-CcSshDir $lab3
     $t1 = New-SaReady $lab3 'two' $arm '60m'
     $t2 = New-SaReady $lab3 'two' $win '60m'
-    Test-Cc "$sec`: Of a list of linux/arm64 then windows/amd64, the linux/arm64 stable alias has host-001 (plants pl16-no-new-name, pl17-number-from-zero, pl20-old-name-dropped)" {
+    Test-Cc "$sec`: Of a list of linux/arm64 then windows/amd64, the linux/arm64 stable alias has host-001 (plants nn1-no-new-name, nn2-number-from-zero, nn5-old-name-dropped)" {
       if (-not ($t1.Ok -and $t2.Ok)) { return 'The leases were not made.' }
       $q = Get-SaCopyProblems -Lab $lab3 -Project 'two' -Platform $arm -LeaseId $t1.Id -Number 1
       if ($q.Count -gt 0) { return ($q -join '; ') + '.' }
       $true
     }
-    Test-Cc "$sec`: Of a list of linux/arm64 then windows/amd64, the windows/amd64 stable alias, its own file, has host-002 before its stable name (plants pl16-no-new-name, pl17-number-from-zero, pl20-old-name-dropped)" {
+    Test-Cc "$sec`: Of a list of linux/arm64 then windows/amd64, the windows/amd64 stable alias, its own file, has host-002 before its stable name (plants nn1-no-new-name, nn2-number-from-zero, nn5-old-name-dropped)" {
       if (-not ($t1.Ok -and $t2.Ok)) { return 'The leases were not made.' }
       $q = Get-SaCopyProblems -Lab $lab3 -Project 'two' -Platform $win -LeaseId $t2.Id -Number 2
       if ($q.Count -gt 0) { return ($q -join '; ') + '.' }
@@ -1186,13 +1186,13 @@ try {
     Reset-CcSshDir $lab3
     $w1 = New-SaReady $lab3 'wino' $win '60m'
     $w2 = New-SaReady $lab3 'wino' $arm '60m'
-    Test-Cc "$sec`: Of a list of windows/amd64 alone, windows/amd64 is the first and has host-001 (plants pl16-no-new-name, pl17-number-from-zero, pl20-old-name-dropped)" {
+    Test-Cc "$sec`: Of a list of windows/amd64 alone, windows/amd64 is the first and has host-001 (plants nn1-no-new-name, nn2-number-from-zero, nn5-old-name-dropped)" {
       if (-not $w1.Ok) { return 'The lease was not made.' }
       $q = Get-SaCopyProblems -Lab $lab3 -Project 'wino' -Platform $win -LeaseId $w1.Id -Number 1
       if ($q.Count -gt 0) { return ($q -join '; ') + '.' }
       $true
     }
-    Test-Cc "$sec`: A ready linux/arm64 lease of a project whose list leaves linux/arm64 out has no number: the stable name alone (plant pl18-unlisted-is-001)" {
+    Test-Cc "$sec`: A ready linux/arm64 lease of a project whose list leaves linux/arm64 out has no number: the stable name alone (plant nn3-unlisted-is-001)" {
       if (-not $w2.Ok) { return 'The lease was not made.' }
       $q = Get-SaCopyProblems -Lab $lab3 -Project 'wino' -Platform $arm -LeaseId $w2.Id
       if ($q.Count -gt 0) { return ($q -join '; ') + '.' }
@@ -1204,7 +1204,7 @@ try {
     Reset-CcSshDir $lab3
     $b1 = New-SaReady $lab3 'bad' $arm '60m'
     $b2 = New-SaReady $lab3 'bad' $arm '120m'
-    Test-Cc "$sec`: A platform listed second has host-002, linux/arm64 included (plants pl16-no-new-name, pl17-number-from-zero, pl20-old-name-dropped)" {
+    Test-Cc "$sec`: A platform listed second has host-002, linux/arm64 included (plants nn1-no-new-name, nn2-number-from-zero, nn5-old-name-dropped)" {
       if (-not ($b1.Ok -and $b2.Ok)) { return 'The leases were not made.' }
       $q = Get-SaCopyProblems -Lab $lab3 -Project 'bad' -Platform $arm -LeaseId $b2.Id -Number 2
       if ($q.Count -gt 0) { return ($q -join '; ') + '.' }
@@ -1215,7 +1215,7 @@ try {
     $notValidProven = -not (Test-ConformanceSchema -Json $notValid.TrimEnd("`n") -Schema 'state/projects.state.schema.json')
     Write-PvText -Lab $lab3 -Path $listPath -Text $notValid
     $br = if ($b1.Ok) { Invoke-SaLease $lab3 @('renew', $b1.Id, '--ttl', '240m') } else { $null }
-    Test-Cc "$sec`: With a projects.json that is not valid, a renew exits 0 with nothing on stderr and keeps the number its own file carries (plants pl03-renew, pl16-no-new-name, pl17-number-from-zero, pl19-unreadable-drops, pl20-old-name-dropped)" {
+    Test-Cc "$sec`: With a projects.json that is not valid, a renew exits 0 with nothing on stderr and keeps the number its own file carries (plants pl03-renew, nn1-no-new-name, nn2-number-from-zero, nn4-unreadable-drops, nn5-old-name-dropped)" {
       if (-not $notValidProven) { return 'Setup: the list written validates against its schema.' }
       if (-not $b2.Ok -or $null -eq $br) { return 'The leases were not made.' }
       if (-not (Test-CcSuccess $br)) { return "The renew gave $(Format-CcRun $br)" }
@@ -1224,7 +1224,7 @@ try {
       $true
     }
     $brel = if ($b1.Ok) { Invoke-SaLease $lab3 @('release', $b1.Id) } else { $null }
-    Test-Cc "$sec`: With a projects.json that is not valid, a release that repoints the stable alias exits 0 with nothing on stderr and keeps the number (plants pl04-repoint, pl16-no-new-name, pl17-number-from-zero, pl19-unreadable-drops, pl20-old-name-dropped)" {
+    Test-Cc "$sec`: With a projects.json that is not valid, a release that repoints the stable alias exits 0 with nothing on stderr and keeps the number (plants pl04-repoint, nn1-no-new-name, nn2-number-from-zero, nn4-unreadable-drops, nn5-old-name-dropped)" {
       if (-not $notValidProven) { return 'Setup: the list written validates against its schema.' }
       if (-not $b2.Ok -or $null -eq $brel) { return 'The leases were not made.' }
       if (-not (Test-CcSuccess $brel)) { return "The release gave $(Format-CcRun $brel)" }
@@ -1239,7 +1239,7 @@ try {
       $held = [IO.File]::Open((Assert-ConformancePath -ConformanceHome $lab3 -Path $listPath), [IO.FileMode]::Open, [IO.FileAccess]::Read, [IO.FileShare]::None)
       try { $bl = Invoke-SaLease $lab3 @('renew', $b2.Id) } finally { $held.Dispose() }
     }
-    Test-Cc "$sec`: With a projects.json that cannot be read, a renew exits 0 with nothing on stderr and keeps the number its own file carries (plants pl16-no-new-name, pl17-number-from-zero, pl19-unreadable-drops, pl20-old-name-dropped)" {
+    Test-Cc "$sec`: With a projects.json that cannot be read, a renew exits 0 with nothing on stderr and keeps the number its own file carries (plants nn1-no-new-name, nn2-number-from-zero, nn4-unreadable-drops, nn5-old-name-dropped)" {
       if ($null -eq $bl) { return 'There was no lease.' }
       if (-not (Test-CcSuccess $bl)) { return "The renew gave $(Format-CcRun $bl)" }
       $q = Get-SaCopyProblems -Lab $lab3 -Project 'bad' -Platform $arm -LeaseId $b2.Id -Number 2
@@ -1259,8 +1259,8 @@ try {
 
     # The number is read only from a Host line of exactly the writer's form, in a file with this alias's owner mark.
     # Each file is written by hand, the list is not valid, and a release of a released record writes the stable alias.
-    $exact = 'plants pl16-no-new-name, pl19-unreadable-drops, pl20-old-name-dropped'
-    $loose = 'plant pl21-loose-number'
+    $exact = 'plants nn1-no-new-name, nn4-unreadable-drops, nn5-old-name-dropped'
+    $loose = 'plant nn6-loose-number'
     $forms = @(
       @{ Name = 'host-012 in the writer''s form keeps 12'; Number = 12; Tags = $exact; Line = 'Host host-012.bad.project.agentspace agentspace-project.bad' },
       @{ Name = 'host-1000 in the writer''s form keeps 1000'; Number = 1000; Tags = $exact; Line = 'Host host-1000.bad.project.agentspace agentspace-project.bad' },
@@ -1306,12 +1306,12 @@ try {
     $cnPath = Get-SaStablePath -Lab $lab3 -Project 'num' -Platform $arm
     $cnSetup = [bool]((Test-CcSuccess $cnRun) -and (Test-Path -LiteralPath $cnPath -PathType Leaf))
     $byNewRun = if ($cnSetup) { Invoke-SaSsh -Lab $lab3 -Config $cnPath -Name (Get-SaNewName -Project 'num' -Number 1) -Starts $starts } else { $null }
-    Test-Cc "$sec`: The real ssh client, given only the stable alias, run by the new name host-001.<project>.project.agentspace starts the ProxyCommand once, with the lease's own alias (plants pl16-no-new-name, pl17-number-from-zero)" {
+    Test-Cc "$sec`: The real ssh client, given only the stable alias, run by the new name host-001.<project>.project.agentspace starts the ProxyCommand once, with the lease's own alias (plants nn1-no-new-name, nn2-number-from-zero)" {
       if ($null -eq $byNewRun) { return 'Setup: the release did not write the stable alias.' }
       Get-SaSshVerdict $byNewRun $cnAlias
     }
     $byOldRun = if ($cnSetup) { Invoke-SaSsh -Lab $lab3 -Config $cnPath -Name 'agentspace-project.num' -Starts $starts } else { $null }
-    Test-Cc "$sec`: The real ssh client, given only the stable alias, run by the stable name agentspace-project.<project> starts the ProxyCommand once, with the lease's own alias (plant pl20-old-name-dropped)" {
+    Test-Cc "$sec`: The real ssh client, given only the stable alias, run by the stable name agentspace-project.<project> starts the ProxyCommand once, with the lease's own alias (plant nn5-old-name-dropped)" {
       if ($null -eq $byOldRun) { return 'Setup: the release did not write the stable alias.' }
       Get-SaSshVerdict $byOldRun $cnAlias
     }

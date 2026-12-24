@@ -1,0 +1,13 @@
+diff --git a/crates/agentspace-alias/src/stable.rs b/crates/agentspace-alias/src/stable.rs
+index c1682e8..0a723cd 100644
+--- a/crates/agentspace-alias/src/stable.rs
++++ b/crates/agentspace-alias/src/stable.rs
+@@ -84,7 +84,7 @@
+ /// [`stable_alias_name`]'s.
+ fn host_line(project: &str, name: &str, number: Option<usize>) -> String {
+     match number {
+-        Some(n) if n > 0 => format!("Host host-{n:03}.{project}.project.agentspace {name}\n"),
++        Some(n) if n > 0 => format!("Host host-{n:03}.{project}.project.agentspace\n"),
+         _ => format!("Host {name}\n"),
+     }
+ }

@@ -1,0 +1,15 @@
+diff --git a/crates/agentspace-alias/src/stable.rs b/crates/agentspace-alias/src/stable.rs
+index c1682e8..a138cf7 100644
+--- a/crates/agentspace-alias/src/stable.rs
++++ b/crates/agentspace-alias/src/stable.rs
+@@ -416,7 +416,9 @@
+     };
+     let number = match (number, &at) {
+         (StableNumber::Listed(n), _) => Some(n),
+-        (StableNumber::Unreadable, At::Mine(old)) => carried_number(old, project, &name),
++        (StableNumber::Unreadable, At::Mine(old)) => {
++            carried_number(old, project, &name).filter(|_| false)
++        }
+         (StableNumber::NotListed, _) | (StableNumber::Unreadable, At::Missing) => None,
+     };
+     let bytes = stable_bytes(ssh_dir, lease, project, platform, &name, number)?;
