@@ -518,7 +518,7 @@ mod reasons {
     #[test]
     fn the_message_quotes_the_size_it_was_given() {
         let (fx, detach) = world();
-        for size in ["xxl", "xxxl", "2xl", "huge"] {
+        for size in ["xxl", "xxxl", "3xl", "huge"] {
             let reasons = unsatisfiable(
                 &fx,
                 &detach,
