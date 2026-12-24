@@ -1361,6 +1361,9 @@ every other call is made as the sign-in, the reading of the command's result inc
    aws iam put-role-policy --role-name agentspace-run-command --policy-name agentspace-run-command --policy-document file://run-command-role-policy.json
    ```
 
+   **A new role can take a short while to work everywhere in AWS.** A command refused within a minute of
+   making the role SHOULD be tried again before anything is changed.
+
 3. Check the hosts there are before the role is relied on: **every host's `project` tag MUST match one of
    the policy's patterns**, since an old host's stack can have been named before the rule, and the role is
    refused on a host whose tag matches none. For each region a host is in, this prints the tags, and each
@@ -1381,6 +1384,22 @@ every other call is made as the sign-in, the reading of the command's result inc
 
    `[profile` MUST start the line, with no blank before or after its `[`. A profile without its `role_arn`
    line fails every such command.
+5. Check the role with one harmless command. Send it through the profile to one running agentspace Linux
+   host, which prints the command's ID:
+
+   ```
+   aws ssm send-command --profile agentspace-run-command --region <region> --instance-ids <instance-id> --document-name AWS-RunShellScript --comment "agentspace: role check" --parameters commands=uptime --query Command.CommandId --output text
+   ```
+
+   Then read its result without the profile, a few seconds later. **It MUST end `Success`**; `Pending` and
+   `InProgress` mean that it has not ended yet:
+
+   ```
+   aws ssm get-command-invocation --region <region> --command-id <command-id> --instance-id <instance-id> --query "[Status, StatusDetails]" --output text
+   ```
+
+   This also shows that the plain sign-in can read the result of a command the role sent, as agentspace's
+   programs do. The test of 2026-12-24 did not show that, since it read each result the way it was sent.
 
 **To remove them:** delete the profile's lines from the settings file first, after which agentspace sends as
 the sign-in again; then `aws iam delete-role-policy --role-name agentspace-run-command --policy-name
