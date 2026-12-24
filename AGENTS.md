@@ -789,6 +789,10 @@ as needed, up to 64 GiB, "so it stays a minimum of 60% used".**
 - **xpired's new host, on Terry's word** (2026-12-22, typed to the keeper: "Go ahead and grow them out to 40GB
   EBS"): the keeper grew it 20 to 40 GiB (`grow -Host xpired -GiB 20`, checked against `status -Host` first) at
   8:14pm Eastern: 38G, 6.0G used (16%), below the floor on his word.
+- **xpired's host, ahead of an `xl` turn, on Terry's word** (2026-12-24, "Yes, grow to 60", typed to the
+  keeper after xpired's keeper asked for room for 8 builds at once): the keeper grew it 40 to 60 GiB
+  (`grow -Host xpired -GiB 20`, checked against `status -Host` first) at 2:43am Eastern: 58G, 11G used
+  (19%), below the floor on his word.
 
 ## Sizing a host before it runs agents
 
