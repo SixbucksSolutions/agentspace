@@ -155,13 +155,12 @@ function Set-RcScenario($H, $S, [object[]]$Send, [object[]]$Get, [string]$Launch
 }
 # The scenario of a provisioning run for the host `agentspace`, which is new unless -Ready.
 function Set-RcProvisionScenario {
-  param($H, $S, [object[]]$Send = @((New-Sent)), [object[]]$Get = @((New-Patched)), [switch]$Ready, [object[]]$Deploy = $null)
+  param($H, $S, [object[]]$Send = @((New-Sent)), [object[]]$Get = @((New-Patched)), [switch]$Ready, [object[]]$Rules = @((Get-HpBootstrapRule)))
   $aws = Get-HpHostAws -Project 'agentspace' -Id $hostId -Exists:$Ready
-  if ($Deploy) { $aws['cloudformation deploy'] = $Deploy }
   $aws['ssm describe-instance-information'] = @((New-HpStep '{"InstanceInformationList":[{"PingStatus":"Online"}]}'))
   $aws['ssm send-command'] = $Send
   $aws['ssm get-command-invocation'] = $Get
-  Set-HpScenario -H $H -S $S -LockProject 'agentspace' -Scenario @{ aws = $aws; rules = @((Get-HpBootstrapRule)) }
+  Set-HpScenario -H $H -S $S -LockProject 'agentspace' -Scenario @{ aws = $aws; rules = $Rules }
 }
 function Initialize-RcProvisionHome {
   param($H, $S, [switch]$Ready)
@@ -370,12 +369,12 @@ if (Get-Selected 'note-removed') {
   }
 }
 if (Get-Selected 'note-early') {
-  $name = "${pv}: a provisioning run that fails for another reason removes an older run-refused note as it begins, and writes none (plants rc11-note-kept, rc12-note-any-failure)"
+  $name = "${pv}: a provisioning run that fails for another reason, its bootstrap, removes an older run-refused note as it begins, and writes none (plants rc11-note-kept, rc12-note-any-failure)"
   Invoke-HpInHome -Name $name -Body {
     param($h, $s)
     Initialize-RcProvisionHome $h $s
     Write-HpFile -H $h -Path (Get-NotePath $h) -Text "2026-01-01T00:00:00Z AWS refused a command that sets this host up.`n"
-    Set-RcProvisionScenario $h $s -Deploy @((New-HpStep '' "An error occurred (InternalFailure) when calling the CreateChangeSet operation: $marker-deploy" 254))
+    Set-RcProvisionScenario $h $s -Rules @(@{ kind = 'ssh'; class = 'bootstrap'; code = 7 })
     $r = Invoke-HpOperator -H $h -S $s -Arguments @('provision', '-Host', 'agentspace') -Timeout 180
     $p = New-HpProblems
     Add-HpRunProblems $p $r 1

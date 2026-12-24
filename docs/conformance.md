@@ -6176,7 +6176,7 @@ code is final.
 | `rc18-proxy-no-detail` | The message is not printed with `AGENTSPACE_DIAGNOSTIC` | The ProxyCommand with it set |
 | `rc19-proxy-always-warns` | The ProxyCommand prints its line whatever the check answers | The answered check |
 | `rc20-guard-reads-nothing` | The guard reads no result | The refusals the guard finds in a result at the first round |
-| `rc21-guard-read-before-stop` | The guard reads each result as soon as it is sent, before the stops | The refused horizon beside a host that is due |
+| `rc21-guard-reads-per-send` | The guard reads each result as soon as its horizon is sent, before the next is sent | The two horizons sent through the profile |
 | `rc22-guard-send-as-before` | A send AWS refused fails as any other send does | The horizon refused at its send |
 | `rc23-guard-failed-read-fails` | A result that cannot be read fails its host's part | The result that cannot be read |
 | `rc24-guard-no-id-fails` | A send that answers no `CommandId` fails its host's part | The send with none |
