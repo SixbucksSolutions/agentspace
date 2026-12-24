@@ -10276,6 +10276,8 @@ the names every session is reached by.
   "Add SSH connection" connected by each. The app runs Windows' own `ssh.exe`. So one `Host` line stands, and the
   fallback of two `Host` blocks is dropped. **Terry wants a slow cutover** ("would like to slow roll the cutover"): each
   project's saved connection is moved to its new name on Terry's word, agentspace's first, and MAY stay on the old one.
+- **Shown live, 2026-12-24:** installed at 3:29pm Eastern, agentspace's own connection took the new name at its next renew, and
+  Terry then saved a connection by it in the app. The other projects' saved connections move at his pace.
 - **N6, the way back is tried before the install:** the build before it writes the old name again at the next lease command.
 - **The layout:** one story, E1.13-T01-S09, on agentspace's EC2 host with one dev lead, cap 3 hours, merged after #0518, with
   a Windows check. It is shown live on agentspace's own host before any other project's is touched.
