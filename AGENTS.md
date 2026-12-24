@@ -472,6 +472,8 @@ lease API: projects ask for compute and get a way to SSH in, without knowing wha
   what finishes it: #0509's card does. Terry put the fix in v1.13's T01, in #0509. **Until it is done, a lease that stays
   `pending`, or a `sync` that fails after 30 minutes naming the patch run, MUST be checked against the sign-in's age
   first**; a new `aws login --remote` ends it.
+  **Its fix is approved and being built** (Terry, 2026-12-24: "yes, approved, start the dev lead"; D195): Run Command alone goes
+  through a small AWS role. One dev lead, 9, on agentspace's EC2 host. The role is made at the install, on Terry's word.
 - **#0518, a `2xl` lease size (32 vCPUs, 128 GiB), and #0519, the name a session connects to, are merged into v1.13's T01**
   (2026-12-24; Terry put both there that day; D193, D194): #0518 as 82f5766d at 2:32pm Eastern and #0519 as 4b05ef0c at 2:35pm,
   each after its Windows check. `2xl` is asked by name, and no plan picks it. A session connects to

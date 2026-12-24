@@ -10282,6 +10282,30 @@ the names every session is reached by.
 - **The layout:** one story, E1.13-T01-S09, on agentspace's EC2 host with one dev lead, cap 3 hours, merged after #0518, with
   a Windows check. It is shown live on agentspace's own host before any other project's is touched.
 
+### D195. Commands sent to a host go through a small AWS role, so a sign-in past 12 hours still works
+
+**Terry approved it by 3:34pm Eastern, 2026-12-24** ("yes, approved, start the dev lead"), on the test D191 records. RFC 2119
+keywords; the capitals are load-bearing. It is the rest of #0509.
+- **R1, the role** may send Run Command to agentspace's hosts, through the two shell documents its programs use, and read a
+  command's result, and nothing else. Only Terry's IAM user may take it. Its session lasts an hour at most and the AWS CLI renews
+  it. No key is stored (D191 K5).
+- **R2, the profile** `agentspace-run-command` in Terry's AWS settings names that role, with the plain sign-in as its source.
+  `aws login --remote` and every other profile stay as they are.
+- **R3, the programs** MUST send `ssm send-command` with that profile when the settings hold it, and MUST NOT use it for any
+  other call. Without it, every call is as before v1.13. **So removing the profile is the whole way back.**
+- **R4, a refused command MUST NOT be silent.** One that ends `AccessDenied` stops a run's patch wait at once, with a message that
+  names the cause, in place of 30 minutes and blame on patching. The guard logs a lease end that a host was refused.
+- **R5, a refusal MUST NOT take away an ssh that works today.** `up`'s and the ProxyCommand's patch check still goes on to the
+  host; it says that the check was refused.
+- **R6, no install or IAM change before the build is merged and checked on Windows.** The keeper then makes the role and the
+  profile, on Terry's word to it, and shows one command each way before the programs are installed.
+- **R7, done** is shown only more than 12 hours after a sign-in, with no newer one: a full `sync` passes and the guard's lease end
+  reaches a host. The test role goes once the real one works.
+- **Not taken:** the role for every call, since stacks and every other call work past 12 hours, and it would need every right
+  Terry has; signing in every 12 hours; a stored key.
+- **The layout:** #0509's own story, E1.13-T01-S05, gains one dev lead on agentspace's EC2 host, cap 3 hours, 4 agents at once
+  (`m`), and a Windows check.
+
 ## Keys
 
 ### D17. The CA key lives on the laptop, owner-only and without a passphrase
