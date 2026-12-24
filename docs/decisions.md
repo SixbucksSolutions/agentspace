@@ -10242,6 +10242,8 @@ AWS setting and docs, and no code of this story's. It extends D65 and D131. RFC 
   conformance cases that pin the list of sizes all name it.
 - **The layout:** one story of T01, E1.13-T01-S08, on agentspace's EC2 host with one dev lead, cap 3 hours, 3 agents at once (`m`),
   and a Windows check of the named size, help and zone cases. Its live check, a real `2xl` host, needs Terry's word.
+  **Terry gave it by 1:38pm Eastern, 2026-12-24:** "pre-approving xpired for a 2XL as it'll be first customer that needs it". So
+  xpired's first `2xl` lease, once #0518 is installed, is the live check, and no throwaway host is made for it.
 
 ### D194. The name a session connects to becomes `host-<nnn>.<project>.project.agentspace`
 
