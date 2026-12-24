@@ -1316,7 +1316,9 @@ RFC 2119 keywords; the capitals are load-bearing.
   page shows. **A sign-in lasts 90 days since 2026-12-23** (D191 K1 to K5), by the IAM user's sign-in
   duration, where it lasted 12 hours. `aws signin list-sessions --region <the region signed in to>`,
   from AWS CLI 2.41.1, shows when each ends, and `aws signin batch-revoke-sessions` ends one early, in
-  up to an hour.
+  up to an hour. **Until #0509 is done, commands AWS runs on a host (Run Command) are refused from 12
+  hours after the sign-in** (D191), with `AccessDenied` and no other sign: a new host then never becomes
+  ready, and a `sync` fails after 30 minutes, naming the patch run. A new `aws login --remote` ends it.
 - **Account-specific values and secrets MUST NOT be committed:** this repo is public.
   Account-specific parameters go in `%USERPROFILE%\.agentspace\stack-parameters.json`, outside the
   repo; tokens never touch the repo.

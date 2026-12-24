@@ -10087,6 +10087,14 @@ load-bearing. Each fault was read against the code at bb4159d, and each held.
 - **What the upgrade cost:** the board's connection to agentspace's host dropped, and came back by itself at 7:59am.
 - **K4:** the keeper reads that end when its session starts, and tells Terry from 7 days before it.
 - **K5:** no AWS key is stored, and README's rule stands: `aws login`, never long-lived access keys.
+- **Found on 2026-12-24: Run Command stops 12 hours after the sign-in**, so #0509 is not done, and Terry kept the fix in
+  it ("maybe it's part of 0509?"). AWS accepts `ssm send-command` and then ends the command `Failed`, `AccessDenied`,
+  while every other call works. The last success was at 8:02pm, 12 hours after the 8:02am sign-in, and every command was
+  refused from 8:07pm, until a new sign-in at about 2:49am. `status -All` passes throughout, so it is not the check. Two
+  public reports match ([aws/agent-toolkit-for-aws#1014](https://github.com/aws/agent-toolkit-for-aws/issues/1014) and
+  [#946](https://github.com/aws/agent-toolkit-for-aws/issues/946)); AWS's pages say nothing of it. **The likely cause,
+  not yet shown here:** a service that acts for the caller later refuses a sign-in older than 12 hours, however often its
+  credentials were refreshed. #0509's card says what it breaks and the test that decides the fix.
 - **What it costs:** whoever can use Terry's Windows account has his AWS rights for up to 90 days, not 12 hours.
   `aws signin batch-revoke-sessions` ends a session early, in up to an hour.
 - **Not taken:** GitHub secrets, whose values GitHub's API does not give back; an access key that never ends, which works

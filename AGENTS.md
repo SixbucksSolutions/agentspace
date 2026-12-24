@@ -467,6 +467,11 @@ lease API: projects ask for compute and get a way to SSH in, without knowing wha
   support, is next in order; its layout picks up only when he says so, from
   [docs/handoff-v1.14.md](docs/handoff-v1.14.md), "Where the layout got to". The architect's next lease is `xs`, since
   T01's `xl` is done (D192 L6).
+- **#0509 is not done, and is back in In Progress** (2026-12-24): commands AWS runs on a host are refused from 12 hours after
+  a sign-in, though the sign-in lasts 90 days (D191). `status -All` passes throughout, so the bullet above no longer says
+  what finishes it: #0509's card does. Terry put the fix in v1.13's T01, in #0509. **Until it is done, a lease that stays
+  `pending`, or a `sync` that fails after 30 minutes naming the patch run, MUST be checked against the sign-in's age
+  first**; a new `aws login --remote` ends it.
 - **Where v1.0 got to before its layout:** D105 to D121 in [docs/decisions.md](docs/decisions.md), from
   2026-11-28. The real project is ItineraryWatch, on `linux/arm64` (D105, D106, D109, D110). Every
   host moved to us-east-2, and the four us-west-2 hosts were torn down (D107). v1.0-T00 ran ahead of
