@@ -2570,6 +2570,9 @@ to check either, and goes with every other flag.
   at setting up the lease's host ended because AWS refused a command. It then ends as
   [`get --wait`](#agentspace-lease-get) does, with the lease printed `pending`, exit 0, and one warning line
   ([Output](#output)). **The lease is not released**, and a later `get` still carries on placing it.
+  **No new try starts until 5 minutes after the last one began**, so a `--wait` asked within them ends at
+  once on that refusal, even when its cause has been put right by then. The caller asks again once they have
+  passed.
 - **The polls MUST NOT take the lease state lock**: `create` lets the lock go once the lease is
   recorded and placed, before its first poll ([Concurrency and atomicity](#concurrency-and-atomicity)).
 - **A lease still `pending` at the bound is printed `pending`, with exit 0**, as any `pending`
@@ -2885,7 +2888,9 @@ passed is printed as `expired`.
     would not help until a person has put it right. The wait then prints the lease as it stands, `pending`,
     exits 0 and writes one warning line ([Output](#output)); the lease is unchanged. **Each poll looks for
     it after its check of the lease**, which MAY start a new try, so a wait never ends on a refusal that a
-    newer try is about to answer.
+    newer try is about to answer. **No new try starts until 5 minutes after the last one began**, so a wait
+    asked within them ends at once on that refusal, even when its cause has been put right by then. The
+    caller asks again once they have passed.
 - **From v1.13 a `get` without `--wait` writes the same line** for such a lease. It looks before its check,
   so a caller that asks with `get` now and then is told, though each of its checks MAY start a new try.
 

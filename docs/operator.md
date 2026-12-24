@@ -795,15 +795,20 @@ requirement.**
   ([What a caller sees](#what-a-caller-sees-d1-card-0087)). The rule above, `agentspace: ` and the
   CLI's own text, binds a person's commands alone.
 - **A command AWS refuses to run on a host is not a sign-in failure** (from v1.13; #0509, D195 R4), and
-  MUST NOT print the message above. Every caller MUST test for the sign-in failure first. **Two answers are
-  a refusal:**
+  MUST NOT print the message above. Every caller MUST test for the sign-in failure first, but for the one
+  text below. **Two answers are a refusal:**
   - **In the result:** an `ssm get-command-invocation` answer whose `Status` is `Failed` and whose
     `StatusDetails` is exactly `AccessDenied`. That is what AWS answers a sign-in older than 12 hours,
     whose `ssm send-command` still succeeds. A command that ran and failed has another detail.
   - **At the send:** an `ssm send-command` that fails with an error text that holds `AccessDenied` or
     `AssumeRole`, or, when it was sent through [the Run Command profile](#the-run-command-profile), that
-    names that profile or its source profile, each without regard to case. A role that cannot be taken is
-    met here.
+    names that profile or its source profile, or holds `Unable to locate credentials`, each without regard
+    to case. A role that cannot be taken is met here.
+  - **For a send through the profile, a text that holds `Unable to locate credentials` MUST be tested for
+    before the sign-in failure, whatever else it holds.** A profile with no `role_arn` gives it, and AWS CLI
+    v2 goes on `You can configure credentials by running "aws login".`, which the sign-in test would take for
+    a lost sign-in, though a new one would not help. Every other text of such a send keeps the sign-in test,
+    and so does this one when the call was not sent through the profile.
 
   What each command does with one is its own: `sync` and a provisioning run fail ([The patch
   wait](#the-patch-wait)), `up` and the ProxyCommand go on ([What up waits for](#what-up-waits-for)), and
@@ -860,9 +865,13 @@ is exactly the one of v1.12.
   holds a variable, is no profile for these programs, though the AWS CLI would expand it and read the
   file**: name the file by its full path.
 - **Only the profile's header line is looked for**, `[profile agentspace-run-command]`, starting in the
-  line's first column, its name in quotes or in none. Nothing else in the file is read into anything, and
-  nothing of it is printed.
+  line's first column, with `profile` right after the `[`, its name in quotes or in none. Spaces and tabs
+  MAY stand between the two words and after the name. **A header with a blank after its `[` is no profile**,
+  since the AWS CLI finds none there either. Nothing else in the file is read into anything, and nothing of
+  it is printed.
 - **A profile whose role cannot be taken fails its send**, and the operator MUST NOT send again without it.
+  **A header with no `role_arn` under it is such a profile**: the call is sent through it and fails, with the
+  AWS CLI's `Unable to locate credentials` ([AWS failures](#aws-failures)).
 - **Reading a command's result, `ssm get-command-invocation`, MUST NOT go through the profile**: the role
   may send and nothing else, and the sign-in reads at any age.
 
@@ -4425,7 +4434,7 @@ never rotated. **A line is** (architect, 2026-11-20, for v0.07-T01):
   patch wait ended on `failed`: `<time> sync done; the patch run failed, see the host's journal`,
   exactly, with no other field (architect, 2026-11-21, for v0.08-T01, pin P27).
 - **`reason`** is written for `failed`, from v1.06 for the `quick` step's `skipped` as well
-  (D162 Q5), and from v1.13 for `deploy aws`, whose reason is AWS's (below). It is the last field
+  (D162 Q5), from v1.13 for its `warning` (D195 R5), as for `resync`'s, and from v1.13 for `deploy aws`, whose reason is AWS's (below). It is the last field
   and runs to the end of the line: the
   failure message without its `agentspace: ` prefix, with each control character in it written as
   `?`. It MUST NOT hold the token or any text of the Bot credential ([Secrecy](#secrecy)), which no
@@ -4472,7 +4481,9 @@ never rotated. **A line is** (architect, 2026-11-20, for v0.07-T01):
   `deploy` line:
   - **`quick begun`**, when the run makes a quick start. Its lines then are `quick begun`, `start
     done`, `record done`, step 9's lines and `run done`, with no `deploy`, `sync`, `bootstrap`
-    or `resync` line. **A `success failed` line comes after step 9's lines**, as in a full
+    or `resync` line. **From v1.13 `quick warning reason=<message>` comes between `quick begun` and `start
+    done` when AWS refused the wait's patch check** (#0509, D195 R5), `<message>` being the warning `up`
+    prints for it, without its `agentspace: ` prefix ([What up waits for](#what-up-waits-for)). **A `success failed` line comes after step 9's lines**, as in a full
     run.
   - **`quick skipped reason=<reason>`**, when the run makes a full run and the choice has a
     reason to give. It comes after `run begun` and before the full run's first line, `deploy done`,
@@ -4657,7 +4668,11 @@ made as follows, and a run MUST NOT build the localswim CLI to make one:
 **What a quick start does, in order, holding `provision.lock` as a run does:**
 1. **Logs `quick begun`.**
 2. **Starts the host and waits for it**, as `sync`'s start step does, with no push ([Starting a
-   host](#starting-a-host-and-waiting-for-it)), and logs `start done`. The first lease connection's
+   host](#starting-a-host-and-waiting-for-it)), and logs `start done`. **From v1.13 a patch check that AWS
+   refused does not fail it** (#0509, D195 R5): the wait ends as `up`'s does, its warning is printed and is
+   one `quick warning` line of the log, the host is recorded `ready`, and no
+   [`run-refused` note](state.md#the-provisioning-runs-refused-note) is left. A full run needs no such line,
+   since its `sync` step fails on its own refused check. The first lease connection's
    `up` pushes the token when its stamp is due, so a quick start loses nothing by not pushing (D162
    Q7).
 3. **Records the host `ready`** as step 8 does, and logs `record done` and prints `Recorded the host
@@ -5541,20 +5556,33 @@ checks ([Command line](#command-line)):
      and then refuse the command. Until then the send was the call alone, and the guard never polled the
      command's invocation (architect, 2026-11-21, for v0.08-T01, S01 batch), so a refused horizon was never
      seen. **After the last send, and never between two**, it reads each command's `ssm
-     get-command-invocation` at once and then each second, until each has ended, for at most 20 seconds in
-     all, however many hosts there are. **Only a refusal fails the host's part**, at the send or in the
-     result ([AWS failures](#aws-failures)), with this message, which holds none of the AWS CLI's words:
+     get-command-invocation` at once and then each second, until each has ended, and starts no reading once
+     20 seconds have passed since the first, however many hosts there are. **Only a refusal fails the host's
+     part**, in the result or at the send ([AWS failures](#aws-failures)), with one of these messages:
 
      ```
      Could not send the lease horizon to <id>: AWS refused it (AccessDenied). <cause>
+     Could not send the lease horizon to <id>[ through the agentspace-run-command profile]: <the AWS CLI's error text> <cause>
      ```
 
-     `<cause>` without [the Run Command profile](#the-run-command-profile) is [the patch
-     wait](#the-patch-wait)'s, and with it `It was sent through the agentspace-run-command profile. Check
-     that its role can be taken and covers this host (README, Rules).` **Every other result fails nothing**:
-     a command that ended in any other way, one that has not ended in the 20 seconds, an answer to the send
-     with no command ID, and a reading that fails for any reason, the lost sign-in among them. Whether the
-     host's script worked is shown by the host's own file.
+     The first is a refusal in the result, for which the AWS CLI has no words; the second is one at the
+     send. `<cause>` without [the Run Command profile](#the-run-command-profile) is [the patch
+     wait](#the-patch-wait)'s, and with it `Check that its role can be taken and covers this host (README,
+     Rules).`, after `It was sent through the agentspace-run-command profile. ` in the first message, which
+     does not name the profile before. **Every other result fails nothing**: a command that ended in any
+     other way, one that has not ended in the 20 seconds, an answer to the send with no command ID, and a
+     reading that fails for any reason, the lost sign-in among them. Whether the host's script worked is
+     shown by the host's own file.
+   - **The 20 seconds are checked before each reading, never during one**, so the last reading MAY run past
+     them. The guard sets no limit of its own on a call: the reading ends when the AWS CLI does, whose
+     defaults are 60 seconds to connect, 60 seconds to wait for bytes, and 3 tries with pauses of up to 20
+     seconds between them. So the readings end within a few seconds of the 20 when AWS answers, and **at worst
+     after the 20 seconds and one whole call, about 4 minutes when AWS cannot be connected to and up to
+     about 7 when each try also stalls after connecting**. Every stop and every send is made by then.
+   - **The next run does not start beside a long one.** The run holds `guard.lock` until it ends, the keeper
+     starts no guard while the lock is held and tries again before its next pass
+     ([keeper.md, When the keeper starts it](keeper.md#when-the-keeper-starts-it)), and a guard started by
+     hand meanwhile finds the lock held and exits 0 with nothing done (step 1).
    - **A send that fails in any other way fails the host's part** with `Could not send the lease horizon to <id>: <error>`, `<error>`
      as for a stop, and is tried again at the next run (D57's change). A host whose Session Manager
      agent is not online yet, such as one started within the last minute, fails this way, and the

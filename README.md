@@ -1360,7 +1360,16 @@ every other call is made as the sign-in, the reading of the command's result inc
    aws iam put-role-policy --role-name agentspace-run-command --policy-name agentspace-run-command --policy-document file://run-command-role-policy.json
    ```
 
-3. Add the profile to the settings file, `%USERPROFILE%\.aws\config`, `<signed-in profile>` being the
+3. Check the hosts there are before the role is relied on: **every host's `project` tag MUST match one of
+   the policy's patterns**, since an old host's stack can have been named before the rule, and the role is
+   refused on a host whose tag matches none. For each region a host is in, this prints the tags, and each
+   MUST start with `agentspace-host-`, `agentspace-linux-amd64-host-` or `agentspace-windows-amd64-host-`:
+
+   ```
+   aws ec2 describe-instances --region <region> --filters Name=tag-key,Values=project --query "Reservations[].Instances[].Tags[?Key=='project'].Value[]" --output text
+   ```
+
+4. Add the profile to the settings file, `%USERPROFILE%\.aws\config`, `<signed-in profile>` being the
    profile `aws login` signs in to, `default` when none was named:
 
    ```
@@ -1368,6 +1377,9 @@ every other call is made as the sign-in, the reading of the command's result inc
    role_arn = arn:aws:iam::<account-id>:role/agentspace-run-command
    source_profile = <signed-in profile>
    ```
+
+   `[profile` MUST start the line, with no blank before or after its `[`. A profile without its `role_arn`
+   line fails every such command.
 
 **To remove them:** delete the profile's lines from the settings file first, after which agentspace sends as
 the sign-in again; then `aws iam delete-role-policy --role-name agentspace-run-command --policy-name
