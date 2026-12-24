@@ -57,8 +57,9 @@ function Initialize-RrHome {
   return $r
 }
 function Get-RrNotePath($Lab) { Join-Path (Get-PvHostFolder $Lab $script:RrProject) 'run-refused' }
-# The note as the provisioning run writes it: a fixed line and the UTC time it was written.
-function Get-RrNoteText([string]$Time) { "AWS refused a command that sets this host up.`n$Time`n" }
+# The note as the provisioning run writes it (docs/state.md, A host's folder): one line, the UTC time it was written
+# and a fixed sentence.
+function Get-RrNoteText([string]$Time) { "$Time AWS refused a command that sets this host up.`n" }
 function Set-RrNote($Lab, [AllowEmptyString()][string]$Time) { Write-PvText -Lab $Lab -Path (Get-RrNotePath $Lab) -Text (Get-RrNoteText $Time) }
 # Writes the note after $DelaySeconds, timed as it is written. Its path is checked at this call.
 function Start-RrNoteWrite {

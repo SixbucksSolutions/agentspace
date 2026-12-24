@@ -374,7 +374,7 @@ if (Get-Selected 'note-early') {
   Invoke-HpInHome -Name $name -Body {
     param($h, $s)
     Initialize-RcProvisionHome $h $s
-    Write-HpFile -H $h -Path (Get-NotePath $h) -Text "A made-up note.`n2026-01-01T00:00:00Z`n"
+    Write-HpFile -H $h -Path (Get-NotePath $h) -Text "2026-01-01T00:00:00Z AWS refused a command that sets this host up.`n"
     Set-RcProvisionScenario $h $s -Deploy @((New-HpStep '' "An error occurred (InternalFailure) when calling the CreateChangeSet operation: $marker-deploy" 254))
     $r = Invoke-HpOperator -H $h -S $s -Arguments @('provision', '-Host', 'agentspace') -Timeout 180
     $p = New-HpProblems
