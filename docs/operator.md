@@ -4421,8 +4421,8 @@ never rotated. **A line is** (architect, 2026-11-20, for v0.07-T01):
   `refused` or `left` (for `place` alone; architect, 2026-11-23, for v0.09-T01, pin P37), or, from
   v1.06, `skipped` (for `quick` alone; D162 Q5), or, from v1.13, `aws` (for `deploy` alone; D193
   X6; below), which is no step's closing line, or, from v1.2,
-  `warning` (for `resync` alone; D138 S1), which is no step's closing line and takes the same
-  `reason=` as `failed` does, with no other field. Its reason is the rest of an `install.sh:
+  `warning` (for `resync`, D138 S1, and, from v1.13, for `quick`, D195 R5, below), which is no step's
+  closing line and takes the same `reason=` as `failed` does, with no other field. For `resync` its reason is the rest of an `install.sh:
   warning: ` line of the install warnings file the resync copied back, `The install's warnings
   could not be read back from the host.` when the copy failed, or a warning `sync` gave. A
   run's lines are `run begun`, then `done` or `failed` for each step it reached, in order, with a

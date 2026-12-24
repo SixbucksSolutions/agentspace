@@ -838,7 +838,8 @@ start a new try and so end what this answers, is:
   it has just started.
 - **Every later poll of a `--wait` MUST ask it before**: a try that was refused 5 minutes or more after it
   began would otherwise be missed, since `check_pending` then starts a new one. A refusal that a later poll
-  finds there came after the first poll, so it is never the one from before the wait.
+  finds there came after the first poll, unless the first poll's answer was `unsure`. A new try that
+  another command starts between two polls still hides the refusal before it.
 
 **`check_pending` is asked at every read all the same**, the one that ends a wait included. A `create`
 without `--wait` never asks for this. A record with no `driver`, or one the CLI does not have, is asked of

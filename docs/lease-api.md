@@ -2887,14 +2887,16 @@ passed is printed as `expired`.
     setting up the lease's host ended because AWS refused a command, and no later try has begun. Waiting on
     would not help until a person has put it right. The wait then prints the lease as it stands, `pending`,
     exits 0 and writes one warning line ([Output](#output)); the lease is unchanged. **A refusal that comes
-    while the wait goes on ends it at its next poll, however long that try took. A refusal from before the
-    wait ends it only when the wait starts no new try itself**, so a wait asked once the cause was put right
-    waits for its own try. **No new try starts until 5 minutes after the last one began**, so a wait
-    asked within them ends at once on that refusal, even when its cause has been put right by then. The
-    caller asks again once they have passed.
+    while the wait goes on ends it at its next poll, however long that try took, unless a new try has begun by
+    then**, as another command that watches the same host can start one. The wait then goes on, and
+    ends on the new try's refusal if that is refused too. **A refusal from before the wait ends it only when
+    the wait starts no new try itself**, so a wait asked once the cause was put right waits for its own try.
+    **No new try starts until 5 minutes after the last one began**, nor, rarely, while another program holds
+    the host registry's lock, so a wait asked then ends at once on that refusal, even when its cause has been
+    put right by then. The caller asks again once the 5 minutes have passed.
 - **From v1.13 a `get` without `--wait` writes the same line** for such a lease. It tells of
-  the last try's refusal even when it starts a new try itself, so a caller that asks with `get` now and then
-  is always told.
+  the last try's refusal even when it starts a new try itself, but not once a later try has begun before it
+  looks: a `get` asked while that try goes on says nothing of the one before.
 
 | Argument or flag | Type | Notes |
 |---|---|---|

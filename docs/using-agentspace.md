@@ -185,7 +185,7 @@ agentspace lease create --project <project> --plan <file> --turn <turn> --wait
 |---|---|
 | `ready` | Connect ([Connecting](#connecting)). Keep the `id`: renew, touch and release need it |
 | `pending`, after the wait, with no warning line | **This is not an error.** The lease was not placed within 30 minutes, and it is still being placed. Run `agentspace lease get <id> --wait` to wait again, or release the lease. A session MUST NOT start the host itself |
-| `pending`, with a warning line that says AWS refused a command that sets the host up (from v1.13) | **Go to agentspace's keeper** ([What a project asks of agentspace's keeper](#what-a-project-asks-of-agentspaces-keeper)), which can say why. Waiting on does not help until that is put right. The lease stays `pending`: once the keeper says that it is put right, run `agentspace lease get <id> --wait` again. A session MUST NOT start the host itself |
+| `pending`, with a warning line that says AWS refused a command that sets the host up (from v1.13) | **Go to agentspace's keeper** ([What a project asks of agentspace's keeper](#what-a-project-asks-of-agentspaces-keeper)), which can say why. Waiting on does not help until that is put right. The lease stays `pending`: once the keeper says that it is put right, run `agentspace lease get <id> --wait` again. If it ends at once with the same line, wait 5 minutes and run it once more, since the host's setup is tried at most once every 5 minutes. A session MUST NOT start the host itself |
 | `unsatisfiable` | Read `reasons`, and ask again with a request that can be met. Nothing was issued, and no release is needed |
 
 - **An exit of 0 does not mean `ready`.** An unsatisfiable lease and a lease still `pending` are

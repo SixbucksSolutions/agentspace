@@ -280,7 +280,9 @@ run never takes it out of `ready` (D48), and the keeper reads the two new member
 never writes them. What a person reads is the host's `provision.log` ([operator.md, provision, Its
 log](operator.md#provision)):
 - **`quick begun`, then `start done`, `record done`, step 9's lines and `run done`, with no
-  `deploy` line,** is a quick start. A lease on a host it serves is meant to be `ready` in under
+  `deploy` line,** is a quick start. **From v1.13 a `quick warning reason=<message>` line after `quick begun`
+  says that AWS refused its patch check** (D195 R5): the host was still recorded `ready`, without knowing that
+  its boot patch run had finished. A lease on a host it serves is meant to be `ready` in under
   2 minutes (D160 L2's done-when), and a full run takes several.
 - **`quick skipped reason=<reason>`, then the full run's lines,** is a full run and says why. The
   nine reasons are [operator.md's](operator.md#provision): a size, a last full run 7 days old or

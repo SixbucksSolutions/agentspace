@@ -172,7 +172,7 @@ fn refused_line(sub: Sub) -> String {
 /// - The first poll of a wait would otherwise end it on the try before the one it has just started.
 /// - A later poll would otherwise miss a try that was refused 5 minutes or more after it began: the
 ///   check then starts a new one, and the refusal no longer counts. One that counts before a later
-///   poll's check came after the first poll, so it is never the one from before the wait.
+///   poll's check came after the first poll, unless the driver could not tell at the first.
 /// - An agent that asks with `get` now and then would otherwise start a try each time and never be
 ///   told.
 fn read_once(
