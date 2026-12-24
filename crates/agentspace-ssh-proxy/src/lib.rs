@@ -94,7 +94,9 @@ pub const PLUGIN_FOLDER: &str = r"C:\Program Files\Amazon\SessionManagerPlugin\b
 pub const AWS_FOLDER: &str = r"C:\Program Files\Amazon\AWSCLIV2";
 
 /// The variables the program reads, once, as it starts (operator.md, Environment variables).
-const NAMES: [&str; 12] = [
+/// `AWS_CONFIG_FILE` and `HOME`, with `USERPROFILE`, find the AWS CLI's settings file, which the
+/// runner looks in for the Run Command profile (D195 R3).
+const NAMES: [&str; 14] = [
     "USERPROFILE",
     "LOCALAPPDATA",
     "SystemRoot",
@@ -107,6 +109,8 @@ const NAMES: [&str; 12] = [
     "AGENTSPACE_SSH_CMD",
     "AGENTSPACE_SCP_CMD",
     "AGENTSPACE_TIMEZONE",
+    "AWS_CONFIG_FILE",
+    "HOME",
 ];
 
 /// The environment the program reads once, as it starts. A library below it reads none but through

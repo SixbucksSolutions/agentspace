@@ -17,9 +17,10 @@ use crate::access::Access;
 /// Every variable the program reads, by name. The context's, `ca`'s, the seam's four, `PATH`
 /// (the AWS CLI's fallback), `AGENTSPACE_DIAGNOSTIC`, `AGENTSPACE_SSH_DIR` (the ssh folder, where
 /// a host's operator alias and a placed lease's alias file are written), `AGENTSPACE_STATE_DIR` (the lease state
-/// file's folder, which `status -All` and `guard` read) and `AGENTSPACE_READY_INSTANCE` (the instance
-/// a nested `up` does not wait for again).
-const VARIABLES: [&str; 17] = [
+/// file's folder, which `status -All` and `guard` read), `AGENTSPACE_READY_INSTANCE` (the instance
+/// a nested `up` does not wait for again), and `AWS_CONFIG_FILE` and `HOME`, which with `USERPROFILE`
+/// find the AWS CLI's settings file, looked in for the Run Command profile (D195 R3).
+const VARIABLES: [&str; 19] = [
     "USERPROFILE",
     "LOCALAPPDATA",
     "SystemRoot",
@@ -37,6 +38,8 @@ const VARIABLES: [&str; 17] = [
     "AGENTSPACE_SSH_DIR",
     "AGENTSPACE_STATE_DIR",
     agentspace_run::READY_INSTANCE_VAR,
+    "AWS_CONFIG_FILE",
+    "HOME",
 ];
 
 /// The program's environment as it started: the variables it reads, copied once from a lookup
