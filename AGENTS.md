@@ -475,8 +475,10 @@ lease API: projects ask for compute and get a way to SSH in, without knowing wha
 - **#0518, a `2xl` lease size (32 vCPUs, 128 GiB), and #0519, the name a session connects to, are merged into v1.13's T01**
   (2026-12-24; Terry put both there that day; D193, D194): #0518 as 82f5766d at 2:32pm Eastern and #0519 as 4b05ef0c at 2:35pm,
   each after its Windows check. `2xl` is asked by name, and no plan picks it. A session connects to
-  `host-001.<project>.project.agentspace`, and the old names keep working. **Terry approved the install** ("yes on
-  install", by 2:36pm that day); it waits for #0509's test and a new sign-in, since each host's next start is then a full run. agentspace's own connection is moved first, then each project's on Terry's word ("would like to slow roll the
+  `host-001.<project>.project.agentspace`, and the old names keep working. **Both were installed on the
+  laptop at 3:29pm** that day on Terry's word ("yes on install"), a release build of 4b05ef0c (8 files, 0 mismatched; the keeper
+  program not restarted), after a new AWS sign-in, since each host's next start is then a full run. agentspace's own connection
+  answers by both names. agentspace's own connection is moved first, then each project's on Terry's word ("would like to slow roll the
   cutover"). xpired is pre-approved for the first `2xl`, which is #0518's live check. v1.13's epic stays In Progress until
   #0509 is done. #0520, found that day, is in Backlog until Terry says which release takes it, like #0516.
 - **Where v1.0 got to before its layout:** D105 to D121 in [docs/decisions.md](docs/decisions.md), from
