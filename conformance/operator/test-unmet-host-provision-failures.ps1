@@ -218,7 +218,7 @@ Test-FailedStep @{
 # ---- A deploy refused for an expired sign-in makes no read, and a start refused past the vCPU limit (D193 X6) -----
 Test-FailedStep @{
   N = 'an expired sign-in at cloudformation deploy, after which the stack''s events are not read'; Seed = 'ready'
-  Aws = @{ 'cloudformation deploy' = @((New-HpStep '' 'Unable to locate credentials. You can configure credentials by running "aws login".' 255)) }
+  Aws = @{ 'cloudformation deploy' = @((New-HpStep '' "Unable to locate credentials. You can configure credentials by running `"aws login`".`r`n" 255)) }
   Rules = @(); Seq = @('aws cloudformation describe-stacks', 'aws cloudformation deploy'); Shape = 'run begun,deploy failed'
   Msg = $signInReason; Id = $script:HpHostId
 }
