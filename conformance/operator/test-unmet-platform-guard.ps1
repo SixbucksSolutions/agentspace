@@ -74,7 +74,7 @@ Invoke-HostFile -FileName 'test-unmet-platform-guard.ps1' -Body {
   Test-GuardCase -Name "${g}: W13: a project whose only live lease is on linux/arm64 leaves its linux/amd64 host unexplained, logged and stopped, and its arm64 host untouched" -Expect @{
     Exit = 0
     Stderr = (Join-Lines @((Get-GdProgressStopping $ampName $i2), (Get-GdClosing 3 2 1 0)))
-    Calls = @((Get-GdCallDescribe $filter), (Get-CallStop $i2), (Get-GdCallSend $i1))
+    Calls = @((Get-GdCallDescribe $filter), (Get-CallStop $i2), (Get-GdCallSend $i1), (Get-GdCallRead $i1))
     Check = { param($run, $started)
       Get-GdLogProblems -Run $run -Started $started -Body @((Get-GdLineStopped $ampName $launch))
       Get-GdSendProblems -Expected @{ $i1 = $exp } -Run $run -Started $started } } -Setup { & $fleetSetup @((New-PfLease agentspace ready -Expires $exp)) }
@@ -83,7 +83,7 @@ Invoke-HostFile -FileName 'test-unmet-platform-guard.ps1' -Body {
   Test-GuardCase -Name "${g}: W13: a project whose only live lease is on linux/amd64 leaves its linux/arm64 host unexplained, logged and stopped, and its amd64 host untouched" -Expect @{
     Exit = 0
     Stderr = (Join-Lines @((Get-GdProgressStopping $armName $i1), (Get-GdClosing 3 2 1 0)))
-    Calls = @((Get-GdCallDescribe $filter), (Get-CallStop $i1), (Get-GdCallSend $i2))
+    Calls = @((Get-GdCallDescribe $filter), (Get-CallStop $i1), (Get-GdCallSend $i2), (Get-GdCallRead $i2))
     Check = { param($run, $started)
       Get-GdLogProblems -Run $run -Started $started -Body @((Get-GdLineStopped $armName $launch))
       Get-GdSendProblems -Expected @{ $i2 = $expAmd } -Run $run -Started $started } } -Setup { & $fleetSetup @((New-PfLease agentspace ready -Platform 'linux/amd64' -Expires $expAmd)) }
@@ -93,7 +93,7 @@ Invoke-HostFile -FileName 'test-unmet-platform-guard.ps1' -Body {
   Test-GuardCase -Name "${g}: W13: a live lease on each platform explains each host: no stop, no log line, and each host is sent the horizon of its own platform's lease, an arm64 host's never lifted by the amd64 lease of its project, nor the reverse (W14)" -Expect @{
     Exit = 0
     Stderr = (Join-Lines @((Get-GdClosing 3 2 0 0)))
-    Calls = @((Get-GdCallDescribe $filter), (Get-GdCallSend $i2), (Get-GdCallSend $i1))
+    Calls = @((Get-GdCallDescribe $filter), (Get-GdCallSend $i2), (Get-GdCallSend $i1), (Get-GdCallRead $i2), (Get-GdCallRead $i1))
     Check = { param($run, $started)
       Get-GdLogProblems -Run $run -Started $started -None
       Get-GdSendProblems -Expected @{ $i1 = $expArmBoth; $i2 = $expAmdBoth } -Run $run -Started $started } } -Setup {
@@ -103,7 +103,7 @@ Invoke-HostFile -FileName 'test-unmet-platform-guard.ps1' -Body {
   Test-GuardCase -Name "${sLive}: W13: a pending lease on linux/amd64 explains the amd64 host alone, whose horizon is the run's time, and the arm64 host with no lease is stopped" -Expect @{
     Exit = 0
     Stderr = (Join-Lines @((Get-GdProgressStopping $armName $i1), (Get-GdClosing 3 2 1 0)))
-    Calls = @((Get-GdCallDescribe $filter), (Get-CallStop $i1), (Get-GdCallSend $i2))
+    Calls = @((Get-GdCallDescribe $filter), (Get-CallStop $i1), (Get-GdCallSend $i2), (Get-GdCallRead $i2))
     Check = { param($run, $started)
       Get-GdLogProblems -Run $run -Started $started -Body @((Get-GdLineStopped $armName $launch))
       Get-GdSendProblems -Expected @{ $i2 = 'run' } -Run $run -Started $started } } -Setup { & $fleetSetup @((New-PfLease agentspace pending -Platform 'linux/amd64')) }
@@ -113,7 +113,7 @@ Invoke-HostFile -FileName 'test-unmet-platform-guard.ps1' -Body {
   Test-GuardCase -Name "${sLive}: W13: a released and an unsatisfiable lease on linux/amd64 explain nothing: the amd64 host is stopped, counted from the later of its launch and the amd64 leases' last end, while the arm64 host's live lease explains it" -Expect @{
     Exit = 0
     Stderr = (Join-Lines @((Get-GdProgressStopping $ampName $i2), (Get-GdClosing 3 2 1 0)))
-    Calls = @((Get-GdCallDescribe $filter), (Get-CallStop $i2), (Get-GdCallSend $i1))
+    Calls = @((Get-GdCallDescribe $filter), (Get-CallStop $i2), (Get-GdCallSend $i1), (Get-GdCallRead $i1))
     Check = { param($run, $started)
       Get-GdLogProblems -Run $run -Started $started -Body @((Get-GdLineStopped $ampName $relAmd))
       Get-GdSendProblems -Expected @{ $i1 = $exp } -Run $run -Started $started } } -Setup {
@@ -124,7 +124,7 @@ Invoke-HostFile -FileName 'test-unmet-platform-guard.ps1' -Body {
   Test-GuardCase -Name "${sLive}: W13: a ready lease on linux/amd64 that has expired explains nothing, and counts from its expires_at: the amd64 host is stopped" -Expect @{
     Exit = 0
     Stderr = (Join-Lines @((Get-GdProgressStopping $ampName $i2), (Get-GdClosing 3 2 1 0)))
-    Calls = @((Get-GdCallDescribe $filter), (Get-CallStop $i2), (Get-GdCallSend $i1))
+    Calls = @((Get-GdCallDescribe $filter), (Get-CallStop $i2), (Get-GdCallSend $i1), (Get-GdCallRead $i1))
     Check = { param($run, $started)
       Get-GdLogProblems -Run $run -Started $started -Body @((Get-GdLineStopped $ampName $expiredAmd))
       Get-GdSendProblems -Expected @{ $i1 = $exp } -Run $run -Started $started } } -Setup {
@@ -147,7 +147,7 @@ Invoke-HostFile -FileName 'test-unmet-platform-guard.ps1' -Body {
   Test-GuardCase -Name "${g}: W14: a host off linux/arm64 that fails its part is named host=<project>.linux-amd64 in the log and '<project>.linux-amd64' on stderr, and every linux/arm64 host's line is unchanged: the amd64 instance missing from the answer, the arm64 host sent its horizon" -Expect @{
     Exit = 1
     Stderr = (Join-Lines @((Get-GdHostFailure $ampName "Instance $i2 was not found."), (Get-GdClosing 3 1 0 0), (Get-GdFailedCount 1 3)))
-    Calls = @((Get-GdCallDescribe $filter), (Get-GdCallSend $i1))
+    Calls = @((Get-GdCallDescribe $filter), (Get-GdCallSend $i1), (Get-GdCallRead $i1))
     Check = { param($run, $started)
       Get-GdLogProblems -Run $run -Started $started -Body @((Get-GdLineFailed $ampName 'instance' "Instance $i2 was not found."))
       Get-GdSendProblems -Expected @{ $i1 = $exp } -Run $run -Started $started } } -Setup {
@@ -159,7 +159,7 @@ Invoke-HostFile -FileName 'test-unmet-platform-guard.ps1' -Body {
   Test-GuardCase -Name "${g}: W14: an unexplained amd64 host inside the grace is logged host=<project>.linux-amd64 unexplained with its stop time and not stopped, sent its launch time as its horizon" -Expect @{
     Exit = 0
     Stderr = (Join-Lines @((Get-GdProgressUnexplained $ampName $i2 $inside), (Get-GdClosing 3 2 0 1)))
-    Calls = @((Get-GdCallDescribe $filter), (Get-GdCallSend $i2), (Get-GdCallSend $i1))
+    Calls = @((Get-GdCallDescribe $filter), (Get-GdCallSend $i2), (Get-GdCallSend $i1), (Get-GdCallRead $i2), (Get-GdCallRead $i1))
     Check = { param($run, $started)
       Get-GdLogProblems -Run $run -Started $started -Body @((Get-GdLineUnexplained $ampName $inside))
       Get-GdSendProblems -Expected @{ $i2 = $inside; $i1 = $exp } -Run $run -Started $started } } -Setup {
@@ -174,7 +174,7 @@ Invoke-HostFile -FileName 'test-unmet-platform-guard.ps1' -Body {
   Test-GuardCase -Name "${g}: W15: the provision.lock of hosts\<project>.linux-amd64\ held leaves the amd64 host unstopped and logged with provisioning=running, still sent its horizon, and the project's arm64 host is stopped" -Expect @{
     Exit = 0
     Stderr = (Join-Lines @((Get-GdProgressProvisioning $ampName $i2), (Get-GdProgressStopping $armName $i1), (Get-GdClosing 3 2 1 1)))
-    Calls = @((Get-GdCallDescribe $filter), (Get-CallStop $i1), (Get-GdCallSend $i2))
+    Calls = @((Get-GdCallDescribe $filter), (Get-CallStop $i1), (Get-GdCallSend $i2), (Get-GdCallRead $i2))
     Check = { param($run, $started)
       Get-GdLogProblems -Run $run -Started $started -Body @((Get-GdLineUnexplained $ampName $launch -Provisioning), (Get-GdLineStopped $armName $launch))
       Get-GdSendProblems -Expected @{ $i2 = $launch } -Run $run -Started $started } } -Setup {
@@ -184,7 +184,7 @@ Invoke-HostFile -FileName 'test-unmet-platform-guard.ps1' -Body {
   Test-GuardCase -Name "${g}: W15: the provision.lock of hosts\<project>\ held leaves the arm64 host unstopped and logged with provisioning=running, and the project's amd64 host, whose folder does not exist and reads as free, is stopped, and its folder is not made" -Expect @{
     Exit = 0
     Stderr = (Join-Lines @((Get-GdProgressStopping $ampName $i2), (Get-GdProgressProvisioning $armName $i1), (Get-GdClosing 3 2 1 1)))
-    Calls = @((Get-GdCallDescribe $filter), (Get-CallStop $i2), (Get-GdCallSend $i1))
+    Calls = @((Get-GdCallDescribe $filter), (Get-CallStop $i2), (Get-GdCallSend $i1), (Get-GdCallRead $i1))
     Check = { param($run, $started)
       Get-GdLogProblems -Run $run -Started $started -Body @((Get-GdLineStopped $ampName $launch), (Get-GdLineUnexplained $armName $launch -Provisioning))
       Get-GdSendProblems -Expected @{ $i1 = $launch } -Run $run -Started $started

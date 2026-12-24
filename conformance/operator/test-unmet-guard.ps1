@@ -93,7 +93,7 @@ Invoke-HostFile -FileName 'test-unmet-guard.ps1' -Body {
   Test-GuardCase -Name "${g}: a host a live lease explains is untouched: no stop, no log line, and its horizon is the latest live expires_at (swimcoach's host by swimcoach's lease, agentspace's host by the later of its two ready leases with a pending one beside them)" -Expect @{
     Exit = 0
     Stderr = (Join-Lines @((Get-GdClosing 3 2 0 0)))
-    Calls = @((Get-GdCallDescribe @($idBox, $i1, $i2)), (Get-GdCallSend $idBox), (Get-GdCallSend $i1))
+    Calls = @((Get-GdCallDescribe @($idBox, $i1, $i2)), (Get-GdCallSend $idBox), (Get-GdCallSend $i1), (Get-GdCallRead $idBox), (Get-GdCallRead $i1))
     Check = { param($run, $started)
       Get-GdLogProblems -Run $run -Started $started -None
       Get-GdSendProblems -Expected @{ $idBox = $cA.Box; $i1 = $cA.High } -Run $run -Started $started } } -Setup {
@@ -106,7 +106,7 @@ Invoke-HostFile -FileName 'test-unmet-guard.ps1' -Body {
   Test-GuardCase -Name "${sLive}: a project whose only live lease is pending explains its host, and its horizon is the run's time (P10)" -Expect @{
     Exit = 0
     Stderr = (Join-Lines @((Get-GdClosing 2 1 0 0)))
-    Calls = @((Get-GdCallDescribe @($idBox, $i1)), (Get-GdCallSend $i1))
+    Calls = @((Get-GdCallDescribe @($idBox, $i1)), (Get-GdCallSend $i1), (Get-GdCallRead $i1))
     Check = { param($run, $started)
       Get-GdLogProblems -Run $run -Started $started -None
       Get-GdSendProblems -Expected @{ $i1 = 'run' } -Run $run -Started $started } } -Setup {
@@ -120,7 +120,7 @@ Invoke-HostFile -FileName 'test-unmet-guard.ps1' -Body {
   Test-GuardCase -Name "${g}: an unexplained host inside the grace is logged unexplained with its stop time and not stopped; a project that never had a lease is sent its launch time; another project's lease, one named alike, explains nothing" -Expect @{
     Exit = 0
     Stderr = (Join-Lines @((Get-GdProgressUnexplained 'gamma' $i2 $cC.Launch), (Get-GdClosing 2 1 0 1)))
-    Calls = @((Get-GdCallDescribe @($idBox, $i2)), (Get-GdCallSend $i2))
+    Calls = @((Get-GdCallDescribe @($idBox, $i2)), (Get-GdCallSend $i2), (Get-GdCallRead $i2))
     Check = { param($run, $started)
       Get-GdLogProblems -Run $run -Started $started -Body @((Get-GdLineUnexplained 'gamma' $cC.Launch))
       Get-GdSendProblems -Expected @{ $i2 = $cC.Launch } -Run $run -Started $started } } -Setup {
@@ -155,7 +155,7 @@ Invoke-HostFile -FileName 'test-unmet-guard.ps1' -Body {
   $dCalls = @(
     (Get-GdCallDescribe $dIds),
     (Get-CallStop $idBox), (Get-CallStop $i3), (Get-CallStop $i2), (Get-CallStop $i4),
-    (Get-GdCallSend $i5), (Get-GdCallSend $i1), (Get-GdCallSend $i6))
+    (Get-GdCallSend $i5), (Get-GdCallSend $i1), (Get-GdCallSend $i6), (Get-GdCallRead $i5), (Get-GdCallRead $i1), (Get-GdCallRead $i6))
   $dLog = @(
     (Get-GdLineStopped 'swimcoach' $cD.Box), (Get-GdLineUnexplained 'zeta' $cD.Zeta), (Get-GdLineStopped 'delta' $cD.Delta),
     (Get-GdLineStopped 'gamma' $cD.Gamma), (Get-GdLineStopped 'epsilon' $cD.EpsExpired), (Get-GdLineUnexplained 'eta' $cD.Eta))
@@ -196,7 +196,7 @@ Invoke-HostFile -FileName 'test-unmet-guard.ps1' -Body {
         (Get-GdLineFailed 'alpha' 'instance' $launchMissing), (Get-GdLineFailed 'bravo' 'instance' $launchMissing),
         (Get-GdLineFailed 'charlie' 'instance' $launchMissing), (Get-GdLineStopped 'delta' $cG.Launch))
       Get-GdSendProblems -Expected @{ $i5 = $cG.Exp } -Run $run -Started $started }
-    Calls = @((Get-GdCallDescribe @($idBox, $i1, $i2, $i3, $i4, $i5)), (Get-CallStop $i4), (Get-GdCallSend $i5)) } -Setup {
+    Calls = @((Get-GdCallDescribe @($idBox, $i1, $i2, $i3, $i4, $i5)), (Get-CallStop $i4), (Get-GdCallSend $i5), (Get-GdCallRead $i5)) } -Setup {
     Set-HostsRecords @((New-BoxRecord $idBox), (& $rec 'alpha' $i1), (& $rec 'bravo' $i2), (& $rec 'charlie' $i3), (& $rec 'delta' $i4), (& $rec 'echo' $i5))
     Set-GdLeases @((New-GdLease alpha ready -Expires (Get-GdAhead 120)), (New-GdLease echo ready -Expires $cG.Exp))
     Set-GdAws -Instance @($boxStopped, (New-GdInstance -Id $i1 -NoLaunch), (New-GdInstance -Id $i2 -NoLaunch), (New-GdInstance -Id $i3 -LaunchText '2026-11-22T10:00:00'), (New-GdInstance -Id $i4 -Launch $cG.Launch), (New-GdInstance -Id $i5 -Launch (Get-GdAgo 240)))
@@ -223,7 +223,7 @@ Invoke-HostFile -FileName 'test-unmet-guard.ps1' -Body {
     Stderr = (Join-Lines @((Get-GdHostFailure 'delta' $noOutput), (Get-GdHostFailure 'echo' $noStack), (Get-GdProgressStopping 'foxtrot' $i6), (Get-GdClosing 7 2 1 0), (Get-GdFailedCount 2 7)))
     Calls = @(
       (Get-CallStack 'agentspace-host-alpha'), (Get-CallStack 'agentspace-host-delta'), (Get-CallStack 'agentspace-host-echo'),
-      (Get-GdCallDescribe @($idBox, $i1, $i6)), (Get-CallStop $i6), (Get-GdCallSend $i1))
+      (Get-GdCallDescribe @($idBox, $i1, $i6)), (Get-CallStop $i6), (Get-GdCallSend $i1), (Get-GdCallRead $i1))
     Check = { param($run, $started)
       Get-GdLogProblems -Run $run -Started $started -Body @((Get-GdLineFailed 'delta' 'instance' $noOutput), (Get-GdLineFailed 'echo' 'instance' $noStack), (Get-GdLineStopped 'foxtrot' $cI.Launch))
       Get-GdSendProblems -Expected @{ $i1 = $cI.Ag } -Run $run -Started $started } } -Setup {
@@ -274,7 +274,7 @@ Invoke-HostFile -FileName 'test-unmet-guard.ps1' -Body {
   $lockDelta = Get-GdProvisionLockPath 'delta'
   Test-GuardCase -Name "${g}: a due host whose provision.lock is held is not stopped and is logged unexplained with provisioning=running, and still sent its horizon; a missing hosts\<project>\ folder and a missing lock file are free, and neither is made; a folder at the lock's path fails the host's part with Cannot try <path>: <error>. and the host is not stopped" -Expect @{
     Exit = 1
-    Calls = @((Get-GdCallDescribe @($idBox, $i1, $i2, $i3, $i4)), (Get-CallStop $i2), (Get-CallStop $i3), (Get-GdCallSend $i1), (Get-GdCallSend $i4))
+    Calls = @((Get-GdCallDescribe @($idBox, $i1, $i2, $i3, $i4)), (Get-CallStop $i2), (Get-CallStop $i3), (Get-GdCallSend $i1), (Get-GdCallSend $i4), (Get-GdCallRead $i1), (Get-GdCallRead $i4))
     Check = { param($run, $started)
       Get-GdStderrProblems -Stderr $run.Stderr -Want @(
         (Get-GdProgressProvisioning 'alpha' $i1), (Get-GdProgressStopping 'bravo' $i2), (Get-GdProgressStopping 'charlie' $i3),
@@ -418,7 +418,7 @@ Invoke-HostFile -FileName 'test-unmet-guard.ps1' -Body {
   Test-GuardCase -Name "${gRace}: AGENTSPACE_STATE_DIR moves the lease state file the guard reads, and nothing else: the host that the other folder's lease explains is not stopped, and guard.log, guard.lock and hosts.json stay under the home's .agentspace" -Environment @{ AGENTSPACE_STATE_DIR = $otherState } -Expect @{
     Exit = 0
     Stderr = (Join-Lines @((Get-GdProgressStopping 'beta' $i2), (Get-GdClosing 3 2 1 0)))
-    Calls = @((Get-GdCallDescribe @($idBox, $i1, $i2)), (Get-CallStop $i2), (Get-GdCallSend $i1))
+    Calls = @((Get-GdCallDescribe @($idBox, $i1, $i2)), (Get-CallStop $i2), (Get-GdCallSend $i1), (Get-GdCallRead $i1))
     Check = { param($run, $started)
       Get-GdLogProblems -Run $run -Started $started -Body @((Get-GdLineStopped 'beta' $cY.Launch))
       Get-GdSendProblems -Expected @{ $i1 = $cY.Exp } -Run $run -Started $started
@@ -440,7 +440,7 @@ Invoke-HostFile -FileName 'test-unmet-guard.ps1' -Body {
       "ec2 stop-instances $i1" = @(New-Step '' $stopDenied 254)
     }
   }
-  $sCalls = @((Get-GdCallDescribe @($idBox, $i1, $i2, $i3)), (Get-CallStop $i1), (Get-CallStop $i2), (Get-GdCallSend $i1), (Get-GdCallSend $i3))
+  $sCalls = @((Get-GdCallDescribe @($idBox, $i1, $i2, $i3)), (Get-CallStop $i1), (Get-CallStop $i2), (Get-GdCallSend $i1), (Get-GdCallSend $i3), (Get-GdCallRead $i1), (Get-GdCallRead $i3))
   $sCheck = { param($run, $started)
     Get-GdLogProblems -Run $run -Started $started -Body @((Get-GdLineFailed 'alpha' 'stop' "Could not stop ${i1}: $stopDenied"), (Get-GdLineStopped 'bravo' $cS.Launch))
     Get-GdSendProblems -Expected @{ $i1 = $cS.Launch; $i3 = $cS.Exp } -Run $run -Started $started }
@@ -458,7 +458,7 @@ Invoke-HostFile -FileName 'test-unmet-guard.ps1' -Body {
   Test-GuardCase -Name "${g}: a horizon send that fails fails that host's part with Could not send the lease horizon to <id>: <error> and logs failed step=horizon; every other host is still sent its horizon, exit 1; the next run sends to every running host again, whether or not the last send reached it, and a horizon that was sent logs nothing" -Expect @{
     Exit = 1
     Stderr = (Join-Lines @((Get-GdHostFailure 'alpha' "Could not send the lease horizon to ${i1}: $sendDenied"), (Get-GdClosing 3 2 0 0), (Get-GdFailedCount 1 3)))
-    Calls = @((Get-GdCallDescribe @($idBox, $i1, $i2)), (Get-GdCallSend $i1), (Get-GdCallSend $i2))
+    Calls = @((Get-GdCallDescribe @($idBox, $i1, $i2)), (Get-GdCallSend $i1), (Get-GdCallSend $i2), (Get-GdCallRead $i2))
     Check = { param($run, $started)
       Get-GdLogProblems -Run $run -Started $started -Body @((Get-GdLineFailed 'alpha' 'horizon' "Could not send the lease horizon to ${i1}: $sendDenied"))
       Get-GdSendProblems -Expected @{ $i1 = $cT.Ag; $i2 = $cT.Br } -Run $run -Started $started
@@ -514,7 +514,7 @@ Invoke-HostFile -FileName 'test-unmet-guard.ps1' -Body {
   $reasonLogged = 'Denied?by policy?second line?end'
   Test-GuardCase -Name "${sLog}: every control character of a failure's reason is written as ? in guard.log, the reason runs to the end of the line, the lines are UTF-8 with no byte order mark, each ends in one LF and holds no carriage return, host= comes right after the time on a host's line alone, and every line is in the form of operator.md" -Expect @{
     Exit = 1
-    Calls = @((Get-GdCallDescribe @($idBox, $i1, $i2)), (Get-CallStop $i1), (Get-GdCallSend $i1), (Get-GdCallSend $i2))
+    Calls = @((Get-GdCallDescribe @($idBox, $i1, $i2)), (Get-CallStop $i1), (Get-GdCallSend $i1), (Get-GdCallSend $i2), (Get-GdCallRead $i1), (Get-GdCallRead $i2))
     Check = { param($run, $started)
       Get-GdLogProblems -Run $run -Started $started -Body @((Get-GdLineFailed 'alpha' 'stop' "Could not stop ${i1}: $reasonLogged"), (Get-GdLineUnexplained 'bravo' $cW.Recent)) } } -Setup {
     Set-HostsRecords @((New-BoxRecord $idBox), (& $rec 'alpha' $i1), (& $rec 'bravo' $i2))
@@ -524,7 +524,7 @@ Invoke-HostFile -FileName 'test-unmet-guard.ps1' -Body {
   $logPath = Get-GdLogPath
   Test-GuardCase -Name "${gLog}: a guard.log that cannot be written (a folder at its path) changes nothing the run decides or does, the stops and the sends are made as without it, agentspace: Cannot write the guard's log <path>: <error>. is printed once, exit 1" -Expect @{
     Exit = 1
-    Calls = @((Get-GdCallDescribe @($idBox, $i1, $i2, $i3)), (Get-CallStop $i1), (Get-GdCallSend $i2), (Get-GdCallSend $i3))
+    Calls = @((Get-GdCallDescribe @($idBox, $i1, $i2, $i3)), (Get-CallStop $i1), (Get-GdCallSend $i2), (Get-GdCallSend $i3), (Get-GdCallRead $i2), (Get-GdCallRead $i3))
     Check = { param($run, $started)
       $lines = @($run.Stderr -split "`n" | Where-Object { $_ -ne '' })
       $written = @($lines | Where-Object { $_ -cmatch ('^agentspace: Cannot write the guard''s log ' + [regex]::Escape($logPath) + ': .+\.$') })
@@ -544,7 +544,7 @@ Invoke-HostFile -FileName 'test-unmet-guard.ps1' -Body {
   Test-GuardCase -Name "${g}: the guard starts no ssh and no scp, makes no operator folder, writes no key, certificate or alias with no CA in the home, takes neither hosts.lock nor leases.lock, and leaves hosts.json and leases.json as they were, over a run that stops a host and sends a horizon" -Expect @{
     Exit = 0
     Stderr = (Join-Lines @((Get-GdProgressStopping 'alpha' $i1), (Get-GdClosing 3 2 1 0)))
-    Calls = @((Get-GdCallDescribe @($idBox, $i1, $i2)), (Get-CallStop $i1), (Get-GdCallSend $i2))
+    Calls = @((Get-GdCallDescribe @($idBox, $i1, $i2)), (Get-CallStop $i1), (Get-GdCallSend $i2), (Get-GdCallRead $i2))
     SshCalls = @(); ScpCalls = @()
     Check = { param($run, $started)
       if (Test-Path -LiteralPath $fx.CaDir) { 'The home still has its CA, so the run was not made with none' } } } -Setup {

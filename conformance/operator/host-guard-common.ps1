@@ -143,6 +143,11 @@ function Get-GdCallDescribe([string[]]$Id) { , @('ec2', 'describe-instances', '-
 # One horizon send. The command's own text is checked apart from the call, by Get-GdSendProblems.
 function Get-GdCallSend([string]$Id) { , @('ssm', 'send-command', '--region', 'us-east-2', '--output', 'json', '--instance-ids', $Id, '--document-name', 'AWS-RunShellScript', '--comment', 'agentspace guard: lease horizon', '--parameters', 're:^commands=') }
 
+# The read of a sent horizon's result (docs/operator.md, guard, step 7; D195 R5): one for each command still
+# unfinished, each round, after every send. The stand-in's default send answers the command ID of zeros, and its
+# default read a finished command.
+function Get-GdCallRead([string]$Id) { Get-CallPatchPoll $Id }
+
 function Get-GdSendCalls { @(Get-AwsCalls | Where-Object { $_.a.Count -ge 2 -and $_.a[0] -ceq 'ssm' -and $_.a[1] -ceq 'send-command' }) }
 # The text of the remote command a send carries, after `commands=`, or $null when it has no such argument.
 function Get-GdSendCommand($Call) {

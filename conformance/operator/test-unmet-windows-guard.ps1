@@ -202,7 +202,7 @@ Invoke-HostFile -FileName 'test-unmet-windows-guard.ps1' -Body {
   Test-GuardCase -Name "${g}: W28 a running Windows host a live windows/amd64 lease explains is untouched, and is sent its own platform's horizon alone by the PowerShell document as one JSON argument, while the Linux hosts, whose leases end later, get the shell document and their own horizons, in the file's order" -Expect @{
     Exit = 0
     Stderr = (Join-Lines @((Get-GdClosing 4 3 0 0)))
-    Calls = @((Get-GdCallDescribe @($idBox, $idW, $idA, $idL)), (Get-WnCallSendWin $idW), (Get-GdCallSend $idA), (Get-GdCallSend $idL))
+    Calls = @((Get-GdCallDescribe @($idBox, $idW, $idA, $idL)), (Get-WnCallSendWin $idW), (Get-GdCallSend $idA), (Get-GdCallSend $idL), (Get-GdCallRead $idW), (Get-GdCallRead $idA), (Get-GdCallRead $idL))
     Check = { param($run, $started)
       Get-GdLogProblems -Run $run -Started $started -None
       Get-WnHorizonProblems @{ $idW = @{ Platform = $wn; Time = $cA.Win }; $idA = @{ Platform = 'linux/arm64'; Time = $cA.Arm }; $idL = @{ Platform = 'linux/amd64'; Time = $cA.Amd } } } } -Setup {
@@ -220,7 +220,7 @@ Invoke-HostFile -FileName 'test-unmet-windows-guard.ps1' -Body {
   Test-GuardCase -Name "${g}: W28 a running Windows host with no live windows/amd64 lease, inside the grace, is logged unexplained under <project>.windows-amd64, not stopped, and is sent its launch time as its horizon whatever its project's Linux leases hold" -Expect @{
     Exit = 0
     Stderr = (Join-Lines @((Get-GdProgressUnexplained $hostW $idW $launchW), (Get-GdClosing 3 2 0 1)))
-    Calls = @((Get-GdCallDescribe @($idBox, $idW, $idA)), (Get-WnCallSendWin $idW), (Get-GdCallSend $idA))
+    Calls = @((Get-GdCallDescribe @($idBox, $idW, $idA)), (Get-WnCallSendWin $idW), (Get-GdCallSend $idA), (Get-GdCallRead $idW), (Get-GdCallRead $idA))
     Check = { param($run, $started)
       Get-GdLogProblems -Run $run -Started $started -Body @((Get-GdLineUnexplained $hostW $launchW))
       Get-WnHorizonProblems @{ $idW = @{ Platform = $wn; Time = $launchW }; $idA = @{ Platform = 'linux/arm64'; Time = $cA.Arm } } } } -Setup {
@@ -233,7 +233,7 @@ Invoke-HostFile -FileName 'test-unmet-windows-guard.ps1' -Body {
   Test-GuardCase -Name "${g}: W28 a running Windows host that only a Linux lease of its project covers is stopped after the grace, and its progress line and log name <project>.windows-amd64, while the arm64 host the lease explains is sent its horizon" -Expect @{
     Exit = 0
     Stderr = (Join-Lines @((Get-GdProgressStopping $hostW $idW), (Get-GdClosing 3 2 1 0)))
-    Calls = @((Get-GdCallDescribe @($idBox, $idW, $idA)), (Get-CallStop $idW), (Get-GdCallSend $idA))
+    Calls = @((Get-GdCallDescribe @($idBox, $idW, $idA)), (Get-CallStop $idW), (Get-GdCallSend $idA), (Get-GdCallRead $idA))
     Check = { param($run, $started)
       Get-GdLogProblems -Run $run -Started $started -Body @((Get-GdLineStopped $hostW $launchOld))
       Get-WnHorizonProblems @{ $idA = @{ Platform = 'linux/arm64'; Time = $cA.Arm } } } } -Setup {
