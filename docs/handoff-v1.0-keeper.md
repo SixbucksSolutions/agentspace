@@ -103,7 +103,8 @@ move a card. Those are the architect's (D126). Until it runs, they wait for it, 
 3. Then you, over the operator's alias: `gh repo clone SixbucksSolutions/agentspace ~/agentspace`,
    and git's identity in that checkout set to `main`'s, piped in, never printed (AGENTS.md, "Git").
 4. Terry adds an SSH connection in the Claude app for agentspace's host, as he has one for
-   ItineraryWatch's: host `agentspace-project.agentspace` (the stable alias, D118), folder
+   ItineraryWatch's: host `host-001.agentspace.project.agentspace` (the stable alias, D118, by its name
+   from v1.13, D194; its old name, `agentspace-project.agentspace`, keeps working), folder
    `/home/ubuntu/agentspace`.
 5. You start the architect: `start_session`, `target` `ssh`, `host` the connection's name as
    `list_start_targets` reports it, `cwd` `/home/ubuntu/agentspace`, title `Architect (EC2)`,

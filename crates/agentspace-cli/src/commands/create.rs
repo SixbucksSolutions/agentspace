@@ -488,7 +488,14 @@ fn create_once(
     // project's stable alias for the lease's platform, whose failure fails no `create`
     // (docs/state.md, Creation, in order, and "A project's stable alias", Its writers, 1; D118).
     if ready && let Some(record) = next.leases.last() {
-        keep_stable(Sub::Create, Some(&ctx.ssh_dir), &next.leases, record, now);
+        keep_stable(
+            Sub::Create,
+            paths.home(),
+            Some(&ctx.ssh_dir),
+            &next.leases,
+            record,
+            now,
+        );
     }
     drop(held);
     Ok((doc, checked))

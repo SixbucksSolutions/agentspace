@@ -49,12 +49,14 @@ state files, and ask agentspace's keeper for anything below the lease. The rest 
 agentspace's own: how the box works, and what its keeper and Terry run.
 
 ```bat
-ssh agentspace-project.<project>
+ssh host-001.<project>.project.agentspace
 ```
 
-A project's stable alias, `agentspace-project.<project>`, reaches that project's host under its
+A project's stable alias, `host-001.<project>.project.agentspace`, reaches that project's host under its
 `ready` lease that expires last ([state.md, A project's stable alias](docs/state.md#a-projects-stable-alias);
-D118): swimcoach's is `agentspace-project.swimcoach`. Its ProxyCommand, `agentspace-ssh-proxy.exe`,
+D118, D194): swimcoach's is `host-001.swimcoach.project.agentspace`. The number is the platform's place in
+the project's own list, so a second platform's host is `host-002` ([Use a lease from a
+project](#use-a-lease-from-a-project), step 3). Its ProxyCommand, `agentspace-ssh-proxy.exe`,
 starts the instance if it is stopped and a lease of the project is live (from v1.08; [operator.md, A
 host starts only for a live lease](docs/operator.md#a-host-starts-only-for-a-live-lease)), waits
 until its boot-time patch run has finished, and tunnels SSH through Session Manager. **From v1.05 a
@@ -243,9 +245,10 @@ Include agentspace.d/*
   any ssh ([operator.md, The ProxyCommand](docs/operator.md#the-proxycommand)). Nothing in a
   checkout is read at run time, so no checkout needs to exist for a connection (D37).
 - **Once v1.0-T00 is installed, `agentspace.d` also holds one stable alias per project and
-  platform**, `agentspace-project.<project>` for `linux/arm64` and
+  platform**, in the file `agentspace-project.<project>` for `linux/arm64` and
   `agentspace-project.<project>.<os>-<arch>` for another, which the lease CLI keeps as a copy of one
-  ready lease's alias file under a name that does not change
+  ready lease's alias file. From v1.13 a session connects to it as
+  `host-<nnn>.<project>.project.agentspace`, which its `Host` line names before the file's name (D194)
   ([D118](docs/decisions.md#d118-a-stable-ssh-alias-per-project-and-platform-pointing-at-one-live-lease-as-v10s-t00-s02-0281);
   [state.md, A project's stable alias](docs/state.md#a-projects-stable-alias)). Its first line,
   `# agentspace project alias <project> <platform>; ...`, tells it apart from a lease's alias and
@@ -324,10 +327,15 @@ in "The localswim board on the box" below. Story E3.03 ran these steps
    Claude desktop SSH environment per project and platform**
    ([D118](docs/decisions.md#d118-a-stable-ssh-alias-per-project-and-platform-pointing-at-one-live-lease-as-v10s-t00-s02-0281);
    [state.md, A project's stable alias](docs/state.md#a-projects-stable-alias)):
-   - **The stable alias is `agentspace-project.<project>`** for a `linux/arm64` lease, and
-     `agentspace-project.<project>.<os>-<arch>` for another platform, as in
-     `agentspace-project.agentspace.windows-amd64`. swimcoach's is `agentspace-project.swimcoach`.
-     `ssh agentspace-project.<project>` works as `ssh <alias>` does, from a terminal too.
+   - **The stable alias is `host-<nnn>.<project>.project.agentspace`** (D194), `<nnn>` being the
+     platform's place in the project's own list of platforms, from 001: `host-001` for a project on
+     `linux/arm64` alone, and `host-002` for the second platform a project gains. swimcoach's is
+     `host-001.swimcoach.project.agentspace`. `ssh host-001.<project>.project.agentspace` works as
+     `ssh <alias>` does, from a terminal too.
+   - **Its old name keeps working**, so a saved connection needs no change: `agentspace-project.<project>`
+     for `linux/arm64`, and `agentspace-project.<project>.<os>-<arch>` for another platform, as in
+     `agentspace-project.agentspace.windows-amd64`. It is also the file's name in `agentspace.d`, and
+     the only name of a platform that is not in the project's list.
    - **It points at the project's ready lease on that platform that expires last**, the newest of
      them on a tie, and the lease CLI moves it whenever that can change: when a lease is created
      ready or placed, renewed, or released. So a long-lived lease, such as an architect's, holds
@@ -1017,8 +1025,11 @@ Linux procedure:
    step 3's `status` shows the host `ready`. Only a project listed for `windows/amd64` in
    `%USERPROFILE%\.agentspace\projects.json` gets a Windows host (D91): `agentspace project create
    <project> --platform windows/amd64` adds a new project so, and agentspace's keeper adds the platform
-   to a listed one on Terry's word (D191 P1, P5). For a listed project not approved for it, the
-   lease is `unsatisfiable` with `no_capacity`, and its message names the platform; for one that is
+   to a listed one on Terry's word (D191 P1, P5). The keeper MUST add it at the end of the entry's
+   `platforms`, and MUST list `linux/arm64` before it when the entry had no `platforms`, since a
+   platform's place is the number in the name a session connects to
+   ([state.md, The project list](docs/state.md#the-project-list); D194). For a listed project
+   not approved for it, the lease is `unsatisfiable` with `no_capacity`, and its message names the platform; for one that is
    not listed, `create` fails with `unknown_project`. A lease for the project answers `pending` until
    its host is ready.
 3. **Sign the operator's one-hour certificate:**
@@ -1090,7 +1101,7 @@ Linux procedure:
 
 Terry's localswim board (`127.0.0.1:8811`) and the localpost queue behind its watcher
 (`127.0.0.1:53147`) run on the laptop. The two `RemoteForward` lines lend them to the box: while
-an `ssh agentspace-project.<project>` connection is open, both answer at the same addresses on the host's loopback,
+an `ssh host-001.<project>.project.agentspace` connection is open, both answer at the same addresses on the host's loopback,
 so agents there use the board exactly as they would on the laptop. The board stays on the laptop
 because the box is stopped most of the time, and a tunnel held open to a board on the box would
 keep it from ever stopping (Terry, 2026-11-16).
@@ -1332,7 +1343,7 @@ RFC 2119 keywords; the capitals are load-bearing.
 `agentspace-tools` keeps them current at every boot. Run the bootstrap again at any time:
 
 ```bat
-ssh agentspace-project.<project> "bash -s" < box\bootstrap.sh
+ssh host-001.<project>.project.agentspace "bash -s" < box\bootstrap.sh
 ```
 
 ### Signing the tools in
@@ -1360,8 +1371,8 @@ done once per host, by Terry, at the host's shell prompt, under the steps of
 ## Logs
 
 ```bat
-ssh agentspace-project.<project> journalctl -u agentspace-idle --since -1h
-ssh agentspace-project.<project> journalctl -u agentspace-patch -b
+ssh host-001.<project>.project.agentspace journalctl -u agentspace-idle --since -1h
+ssh host-001.<project>.project.agentspace journalctl -u agentspace-patch -b
 ```
 
 The guard's log is on the laptop, `%USERPROFILE%\.agentspace\guard.log`
@@ -1378,8 +1389,8 @@ sshd logs the key ID of every certificate login, and a lease's key ID is its lea
 list the last hour's logins and refusals, or those of one lease:
 
 ```bat
-ssh agentspace-project.<project> "journalctl -u ssh --since -1h --no-pager -o short-iso | grep -E 'Accepted|Refusing'"
-ssh agentspace-project.<project> "journalctl -u ssh --since -1h --no-pager -o short-iso | grep 'ID.*<lease id>'"
+ssh host-001.<project>.project.agentspace "journalctl -u ssh --since -1h --no-pager -o short-iso | grep -E 'Accepted|Refusing'"
+ssh host-001.<project>.project.agentspace "journalctl -u ssh --since -1h --no-pager -o short-iso | grep 'ID.*<lease id>'"
 ```
 
 - A lease login reads `Accepted publickey for ubuntu from 127.0.0.1 port ... ssh2: ED25519-CERT

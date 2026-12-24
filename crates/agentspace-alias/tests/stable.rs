@@ -12,9 +12,9 @@ use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU32, Ordering};
 
 use agentspace_alias::{
-    AliasFailureKind, AliasFile, StableDone, StableLease, StableWhy, alias_file_bytes,
-    check_alias_owner, keep_stable_alias, remove_alias, remove_host_alias, stable_alias_name,
-    stable_warning, write_alias, write_host_alias,
+    AliasFailureKind, AliasFile, StableDone, StableLease, StableNumber, StableWhy,
+    alias_file_bytes, check_alias_owner, keep_stable_alias, remove_alias, remove_host_alias,
+    stable_alias_name, stable_warning, write_alias, write_host_alias,
 };
 
 /// The reading's time of every write here.
@@ -85,7 +85,8 @@ impl Home {
         project: &str,
         platform: &str,
     ) -> Result<StableDone, StableWhy> {
-        keep_stable_alias(&self.ssh(), leases, project, platform, NOW)
+        let number = StableNumber::NotListed;
+        keep_stable_alias(&self.ssh(), leases, project, platform, number, NOW)
     }
 }
 

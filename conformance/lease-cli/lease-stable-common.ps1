@@ -9,7 +9,9 @@
 # - Every expectation below is taken from docs/state.md, "A project's stable alias", never from a build:
 #   the name, the owner mark of the architect's rulings P1 and S-MARK, the choice of the lease it copies
 #   (D118; S-TIE, S-EXPIRED, S-DRIVER) and the bytes (a copy of that lease's alias file with its first two
-#   lines replaced).
+#   lines replaced). From D194 the Host line names two hosts, the new name and then the stable name, when the
+#   platform has a number in the project's entry of the project list, and the stable name alone when it has
+#   none. The file keeps its name, which is the stable name, and its owner mark.
 # - It starts no program and writes nothing. Where a check writes a file, the check calls
 #   Assert-ConformancePath at the call.
 # - A reader never quotes a file's bytes in a problem: a problem names the rule it saw broken.
@@ -22,12 +24,33 @@ $script:SaProjectShape = '[a-z0-9](?:[a-z0-9-]{0,30}[a-z0-9])?'
 $script:SaPlatformShape = '[a-z0-9]+/[a-z0-9]+'
 $script:SaStablePrefix = 'agentspace-project.'
 
-# The stable alias's name: agentspace-project.<project> for linux/arm64, and
-# agentspace-project.<project>.<os>-<arch> for any other platform (state.md, "A project's stable alias").
+# The stable alias's name, which is its file's name and the last name of its Host line:
+# agentspace-project.<project> for linux/arm64, and agentspace-project.<project>.<os>-<arch> for any other platform
+# (state.md, "A project's stable alias").
 function Get-SaStableName {
   param([Parameter(Mandatory)][string]$Project, [Parameter(Mandatory)][string]$Platform)
   if ($Platform -ceq 'linux/arm64') { return "agentspace-project.$Project" }
   return "agentspace-project.$Project.$($Platform -replace '/', '-')"
+}
+
+# The new name (D194): host-<nnn>.<project>.project.agentspace, <nnn> the platform's place in the project's entry of
+# the project list, from 1, in at least three digits, zero padded. A file of this alias is not named by it.
+function Get-SaNewName {
+  param([Parameter(Mandatory)][string]$Project, [Parameter(Mandatory)][ValidateRange(1, 99999)][int]$Number)
+  return ('host-{0:D3}.{1}.project.agentspace' -f $Number, $Project)
+}
+
+# The Host line of a stable alias, exactly, without its line feed (D194). $Number is the platform's number, or 0 for a
+# platform that has none, since numbers start at 1: with a number, `Host`, the new name, one space and the stable
+# name; with none, `Host` and the stable name alone.
+function Get-SaHostLine {
+  param(
+    [Parameter(Mandatory)][string]$Project, [Parameter(Mandatory)][string]$Platform,
+    [ValidateRange(0, 99999)][int]$Number = 0
+  )
+  $stable = Get-SaStableName -Project $Project -Platform $Platform
+  if ($Number -eq 0) { return "Host $stable" }
+  return "Host $(Get-SaNewName -Project $Project -Number $Number) $stable"
 }
 
 # The owner mark, exactly (P1, S-MARK): the platform as the record stores it, with its slash, for every platform.
@@ -92,13 +115,14 @@ function Test-SaBytesEqual([byte[]]$A, [byte[]]$B) {
 }
 
 # The problems with a stable alias's bytes against the bytes of the lease alias file it copies (state.md, "A
-# project's stable alias", "Its bytes, exactly"): its first line is the owner mark, its second line is
-# `Host <stable name>`, and every byte after the second line is the source's. $Source is the lease's alias file.
+# project's stable alias", "Its bytes, exactly"; D194): its first line is the owner mark, its second line is the
+# Host line of Get-SaHostLine for $Number (0, the default, for a platform with no number), compared byte for byte,
+# and every byte after the second line is the source's. $Source is the lease's alias file.
 # A source that does not have a `Host ` second line is the check's own setup mistake, so it is reported first.
 function Get-SaBytesProblems {
   param(
     [Parameter(Mandatory)][byte[]]$Source, [AllowNull()][byte[]]$Actual,
-    [Parameter(Mandatory)][string]$Project, [Parameter(Mandatory)][string]$Platform
+    [Parameter(Mandatory)][string]$Project, [Parameter(Mandatory)][string]$Platform, [int]$Number = 0
   )
   $p = [System.Collections.Generic.List[string]]::new()
   $src = Split-SaBytes $Source
@@ -107,7 +131,10 @@ function Get-SaBytesProblems {
   $act = Split-SaBytes $Actual
   if ($act.Lines -lt 2) { $p.Add('The stable alias has fewer than two lines'); return , $p }
   if ($act.First -cne (Get-SaMarkLine -Project $Project -Platform $Platform)) { $p.Add('The first line is not the owner mark') }
-  if ($act.Second -cne "Host $(Get-SaStableName -Project $Project -Platform $Platform)") { $p.Add('The second line is not Host and the stable name') }
+  if (-not [string]::Equals($act.Second, (Get-SaHostLine -Project $Project -Platform $Platform -Number $Number), [StringComparison]::Ordinal)) {
+    if ($Number -eq 0) { $p.Add('The second line is not Host and the stable name alone') }
+    else { $p.Add("The second line is not Host, the new name with the number $Number, one space and the stable name") }
+  }
   if (-not (Test-SaBytesEqual $act.Rest $src.Rest)) { $p.Add('The bytes after the second line are not the lease alias file''s') }
   return , $p
 }
@@ -154,9 +181,10 @@ function Get-SaChosenId {
 }
 
 # The problems with the stable alias of a project on a platform, which MUST be a copy of the alias file of the lease
-# $LeaseId (by Get-SaBytesProblems). When $LeaseId is empty, the stable alias MUST NOT exist.
+# $LeaseId (by Get-SaBytesProblems, with the platform's number $Number, 0 for none). When $LeaseId is empty, the stable
+# alias MUST NOT exist.
 function Get-SaCopyProblems {
-  param([Parameter(Mandatory)]$Lab, [Parameter(Mandatory)][string]$Project, [Parameter(Mandatory)][string]$Platform, [string]$LeaseId)
+  param([Parameter(Mandatory)]$Lab, [Parameter(Mandatory)][string]$Project, [Parameter(Mandatory)][string]$Platform, [string]$LeaseId, [int]$Number = 0)
   $path = Get-SaStablePath -Lab $Lab -Project $Project -Platform $Platform
   $actual = Get-SaBytes $path
   $p = [System.Collections.Generic.List[string]]::new()
@@ -168,7 +196,7 @@ function Get-SaCopyProblems {
   if ($null -eq $rec) { $p.Add('Setup: the lease to point at has no record'); return , $p }
   $src = Get-SaLeaseAliasBytes -Lab $Lab -Record $rec
   if ($null -eq $src) { $p.Add('Setup: the lease to point at has no alias file'); return , $p }
-  foreach ($x in (Get-SaBytesProblems -Source $src -Actual $actual -Project $Project -Platform $Platform)) { $p.Add($x) }
+  foreach ($x in (Get-SaBytesProblems -Source $src -Actual $actual -Project $Project -Platform $Platform -Number $Number)) { $p.Add($x) }
   return , $p
 }
 

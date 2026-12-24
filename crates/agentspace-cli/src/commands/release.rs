@@ -109,6 +109,7 @@ pub fn release_id(id: &str, world: &World<'_>) -> Result<Value, LeaseError> {
         if matches!(record.state.as_str(), "ready" | "released") {
             keep_stable(
                 Sub::Release,
+                paths.home(),
                 Some(&ctx.ssh_dir),
                 &next.leases,
                 &next.leases[index],

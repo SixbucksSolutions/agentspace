@@ -789,8 +789,8 @@ requirement.**
   `agentspace: Unexpected answer from <service> <operation>: not JSON.`**, the form of FB-08's
   message.
 - **Inside the ProxyCommand the sign-in message MUST print exactly as above**, so that
-  `ssh <lease alias>`, `ssh agentspace-project.<project>` and the Claude desktop app show it, not a raw error, before
-  ssh's own `Connection closed by UNKNOWN port 65535`. **Every other AWS failure there prints the
+  `ssh <lease alias>`, `ssh host-001.<project>.project.agentspace` and the Claude desktop app show it, not
+  a raw error, before ssh's own `Connection closed by UNKNOWN port 65535`. **Every other AWS failure there prints the
   caller's message in place of the CLI's text**, which only `AGENTSPACE_DIAGNOSTIC` lets through
   ([What a caller sees](#what-a-caller-sees-d1-card-0087)). The rule above, `agentspace: ` and the
   CLI's own text, binds a person's commands alone.
@@ -1086,8 +1086,8 @@ with `agentspace: Cannot write <path>.`
 
 **From v1.0-T05 no program uses the user's `agentspace` entry** (D128): every host is reached over
 its own operator alias, swimcoach's over `agentspace-host.swimcoach`, and a person reaches a
-project's host over its stable alias, `agentspace-project.swimcoach` for swimcoach (D118). An
-`agentspace` entry the user wrote, and its `known_hosts` line, stay the user's: agentspace never
+project's host over its stable alias, `host-001.swimcoach.project.agentspace` for swimcoach (D118,
+D194). An `agentspace` entry the user wrote, and its `known_hosts` line, stay the user's: agentspace never
 reads, writes or removes either, and the user MAY remove both (D128). Every host is reached through
 an alias agentspace writes itself, `agentspace-host.<project>`, or from v0.12
 `agentspace-host.<project>.<os>-<arch>` for a host not on `linux/arm64` (D91)
@@ -1308,7 +1308,7 @@ the place this table gives** (D37; [Laptop files](#laptop-files), [deploy](#depl
 | `<checkout>\infra\local.parameters`, `KEY=VALUE` lines | `deploy` | `%USERPROFILE%\.agentspace\stack-parameters.json`, JSON written by a person (D40) |
 | `<checkout>\.build\localswim-linux-arm64` | `sync` | `%USERPROFILE%\.agentspace\operator\<hex>\localswim-<os>-<arch>`, in its own folder ([below](#the-operators-folder-one-per-command)), one build per platform present among the hosts the command syncs, so `localswim-linux-arm64` for a `linux/arm64` host as before v0.12 (architect, 2026-11-26, for v0.12-T01, pin P40) |
 | `<checkout>\.instance-id` | Every command but `ca`; the ProxyCommand | `%USERPROFILE%\.agentspace\instance-id.json` (D21, D40) in v0.06; from v0.07, a member of each host's record in `%USERPROFILE%\.agentspace\hosts.json` (D45) |
-| A person's run of the checkout's `box\bootstrap.sh` over `ssh agentspace-project.<project>` | No operator command | Carried inside the operator program, built from the repository's `box\bootstrap.sh`, and sent to the host on an ssh's stdin by `bootstrap` (D46); it is never written to a file on the laptop |
+| A person's run of the checkout's `box\bootstrap.sh` over `ssh host-001.<project>.project.agentspace` | No operator command | Carried inside the operator program, built from the repository's `box\bootstrap.sh`, and sent to the host on an ssh's stdin by `bootstrap` (D46); it is never written to a file on the laptop |
 | `%USERPROFILE%\.agentspace\localswim-pushed.sha256`, not in the checkout | `up`, `sync` | `%USERPROFILE%\.agentspace\hosts\<host folder>\localswim-pushed.json`, one per host (D40, D50, D128) |
 | `<checkout>`, the folder the CA MUST NOT be inside | `ca`, step 2 | Any git working tree: `ca` fails when the CA's folder, or any folder above it, holds an entry named `.git`, a folder or the file a git worktree has (D37). `<folder>` in that step's message is the working tree's folder. So a home folder that is itself a git working tree, as a repository of the user's own settings files makes it, refuses every CA under it |
 | `<checkout>\scripts\ssh-proxy.cmd`, beside the CLI's code | The lease CLI's default ProxyCommand line | `agentspace-ssh-proxy.exe`, beside `agentspace.exe` (D8) |
@@ -6527,7 +6527,7 @@ its launch time (D61's change, #0163).
 
 ## The ProxyCommand
 
-**The ProxyCommand is what makes `ssh <lease alias>`, `ssh agentspace-project.<project>` and
+**The ProxyCommand is what makes `ssh <lease alias>`, `ssh host-001.<project>.project.agentspace` and
 `ssh agentspace-host.<project>` start a host and reach it with no inbound port.** ssh runs it in
 place of a TCP connection, and talks SSH over its stdin and stdout. D9 makes this path the EC2
 driver's. **Which host it reaches is decided by its argument**, as [From the

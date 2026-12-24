@@ -19,7 +19,7 @@ together.
    with its repository, and Terry makes its GitHub token ([A project's first
    host](#a-projects-first-host)).
 1. **Take a lease and wait for it**: `agentspace lease create --project <project> --wait`.
-2. **Connect** with `ssh agentspace-project.<project>`, or the lease's own alias.
+2. **Connect** with `ssh host-001.<project>.project.agentspace`, or the lease's own alias.
 3. **Renew** the lease before its `expires_at` if the work will outlast it.
 4. **Release it when the work is done**: `agentspace lease release <id>`. The last release stops
    the host.
@@ -204,12 +204,17 @@ agentspace lease create --project <project> --plan <file> --turn <turn> --wait
 
 ## Connecting
 
-- **`ssh agentspace-project.<project>`** is the project's stable alias for its `linux/arm64`
-  lease, and `agentspace-project.<project>.<os>-<arch>` for another platform, such as
-  `agentspace-project.<project>.windows-amd64`. It points at the project's `ready` lease on that
+- **`ssh host-001.<project>.project.agentspace`** is the project's stable alias for its first
+  platform, which is `linux/arm64` unless the project was set up otherwise. A second platform is
+  `host-002`, a third `host-003`: the number is the platform's place in the project's own list, and it
+  does not change (D194). A platform that is not on the project's list has only the old name, below.
+  The name points at the project's `ready` lease on that
   platform that expires last ([README, Use a lease from a project](../README.md#use-a-lease-from-a-project),
   step 3; [state.md, A project's stable alias](state.md#a-projects-stable-alias)). **A desktop
-  session or a person SHOULD use it.**
+  session or a person SHOULD use it.** Its old name keeps working:
+  `ssh agentspace-project.<project>` for `linux/arm64`, and `agentspace-project.<project>.<os>-<arch>`
+  for another platform, such as `agentspace-project.<project>.windows-amd64`. The old name is also the
+  name of its file in `agentspace.d`.
 - **A lease's own alias is `ssh.host_alias`** in the lease's JSON, and it names that lease alone
   ([README, Lease host aliases](../README.md#lease-host-aliases)). **A script or an agent that
   needs one lease SHOULD use it**, and MUST read it from the lease, never build it. The login user
@@ -447,7 +452,7 @@ first.
 |---|---|
 | `ready` means the host takes SSH; a first lease is `pending` | [lease-api.md, Changes in v1.05, within v3](lease-api.md#changes-in-v105-within-v3), D153 F1, D156 T4 |
 | `--wait`, its bound and its error | [lease-api.md, `create`](lease-api.md#agentspace-lease-create) and [`get`](lease-api.md#agentspace-lease-get), D153 F2, D156 T5, T6, T12 |
-| Connecting, the stable alias | [README, Use a lease from a project](../README.md#use-a-lease-from-a-project), [state.md](state.md#a-projects-stable-alias), D118 |
+| Connecting, the stable alias | [README, Use a lease from a project](../README.md#use-a-lease-from-a-project), [state.md](state.md#a-projects-stable-alias), D118, D194 |
 | Renewing | [lease-api.md, `renew`](lease-api.md#agentspace-lease-renew), D24, D56 |
 | The last release stops the host | [lease-api.md, `release`](lease-api.md#agentspace-lease-release), [driver.md, The last release's stop](driver.md#the-last-releases-stop), D153 F3, D158 |
 | Proof of life | [operator.md](operator.md#the-proof-of-life), [keeper.md](keeper.md#a-hosts-proof-of-life), [lease-api.md, `touch`](lease-api.md#agentspace-lease-touch), D153 F10 to F15 |

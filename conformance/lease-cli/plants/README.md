@@ -10,7 +10,8 @@ fails on, or says `(no plant: <why>)` (E1.0-T02-S04, #0285; [conformance.md](../
 - **A plant is a test asset. It MUST NOT be applied to a build that ships**, nor to a worktree: it
   is applied to a `git archive` extracted outside every worktree, and built with a
   `CARGO_TARGET_DIR` of its own.
-- **`patches\plNN.patch` are the fifteen plants made against f1f3858**, each one edit to one file
+- **`patches\plNN.patch` are the fifteen plants made against f1f3858** (pl01 to pl04, pl06, pl07 and
+  pl14 made again for E1.13-T01-S09, #0519), each one edit to one file
   under `crates/`, as a diff relative to the tree's root. They apply to a later commit only while
   the edited lines are unchanged there.
 - **p17 is made by the same script, and a patch of it MUST NOT be kept here**: its one definition
@@ -289,7 +290,8 @@ outside every worktree, with a `CARGO_TARGET_DIR` of its own, and a conformance 
 `test-sign-in-expired.ps1` and in the keeper's A14, names its plant, or says `(no plant: <why>)`.
 
 - **`patches\pl18.patch` to `patches\pl21.patch` are the four**, each one fault under `crates/`, as a
-  diff relative to the tree's root. No script makes them: the patch is the one definition of each.
+  diff relative to the tree's root (pl19 made again for E1.13-T01-S09, #0519). No script makes them: the
+  patch is the one definition of each.
 
 | Plant | The fault, which its patch MUST make | What it MUST leave as it was |
 |---|---|---|
@@ -297,6 +299,26 @@ outside every worktree, with a `CARGO_TARGET_DIR` of its own, and a conformance 
 | pl19 (`pl19-check-late`) | `create`, `renew` and `touch` check the sign-in after their records are written, not before the lock, and fail with the same code and message | `get --wait`'s check, and the order of every other failure: a `renew` of an unknown ID answers `not_found`, and of a released lease `invalid_state` |
 | pl20 (`pl20-no-wait-check`) | A wait, `create --wait` and `get --wait` alike, never checks again after its start | The check at the start |
 | pl21 (`pl21-all-expired`) | Every outcome of the check but success is `expired`: any non-zero exit, a certificate's and `Signature expired` among them, a program that cannot be started, and a call that did not end within its bound | Success, and the bound |
+
+## The v1.13 new name plants
+
+These are the plants of the name a session connects to (E1.13-T01-S09, #0519; D194). The rules of the
+first section apply to them as written: a plant is a test asset, applied only to a `git archive`
+extraction outside every worktree, with a `CARGO_TARGET_DIR` of its own, and a conformance verdict is read
+with `scripts\plant-verdict.ps1`. Each conformance result they are meant for, in
+`test-stable-alias-lease-commands.ps1` or `conformance\operator\test-stable-alias-place.ps1`, names its plant.
+
+- **`patches\nn1.patch` to `patches\nn6.patch` are the six**, each one fault and one edit, as a diff
+  relative to the tree's root. No script makes them: the patch is the one definition of each.
+
+| Plant | The fault, which its patch MUST make | What it MUST leave as it was |
+|---|---|---|
+| nn1 (`nn1-no-new-name`) | The `Host` line is the old name alone, whatever the list says | The old name, the file's name and every other line |
+| nn2 (`nn2-number-from-zero`) | Every number is one too low, so the first platform of the list is 000 | The old name |
+| nn3 (`nn3-unlisted-is-001`) | A platform with no place in the list gets 001 | The number of a listed platform |
+| nn4 (`nn4-unreadable-drops`) | A list that cannot be used writes the old name alone, though the file carries a number | Every write with a list that can be used |
+| nn5 (`nn5-old-name-dropped`) | The `Host` line is the new name alone | The new name, and the old name of a platform with no number |
+| nn6 (`nn6-loose-number`) | A list that cannot be used takes the digits after the first `host-` on the `Host` line, whatever else the line holds | A line in the writer's own form |
 
 ## The v1.13 project create plants
 
