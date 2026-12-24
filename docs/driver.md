@@ -830,12 +830,19 @@ that keeps no such record needs.
 - **The answer carries no detail.** The backend's words, and any ID, stay in the driver's own log.
 
 **When the CLI asks:** at each read of a lease whose stored state is `pending`, by `get`, `get --wait` and
-`create --wait`, outside the lease state lock. **A `get` without `--wait` MUST ask it before
-[`check_pending`](#check_pending), and a `--wait` MUST ask it after, at every poll, the first included**: a
-caller that asks with `get` now and then would otherwise start a new try each time and never be told, and a
-wait would otherwise end on the try before the one it has just started. A `create` without `--wait` never
-asks. A record with no `driver`, or one the CLI does not have, is asked of no driver, as for `check_pending`,
-and a driver that panics is `unsure`.
+`create --wait`, outside the lease state lock. Its place beside [`check_pending`](#check_pending), which MAY
+start a new try and so end what this answers, is:
+- **A `get` without `--wait` MUST ask it before**: a caller that asks with `get` now and then would otherwise
+  start a new try each time and never be told.
+- **The first poll of a `--wait` MUST ask it after**: the wait would otherwise end on the try before the one
+  it has just started.
+- **Every later poll of a `--wait` MUST ask it before**: a try that was refused 5 minutes or more after it
+  began would otherwise be missed, since `check_pending` then starts a new one. A refusal that a later poll
+  finds there came after the first poll, so it is never the one from before the wait.
+
+**`check_pending` is asked at every read all the same**, the one that ends a wait included. A `create`
+without `--wait` never asks for this. A record with no `driver`, or one the CLI does not have, is asked of
+no driver, as for `check_pending`, and a driver that panics is `unsure`.
 
 **The EC2 driver's check** reads the host's [`run-refused`
 note](state.md#the-provisioning-runs-refused-note), then the host's record:

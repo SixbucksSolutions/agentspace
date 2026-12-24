@@ -1353,7 +1353,8 @@ every other call is made as the sign-in, the reading of the command's result inc
    [`infra/run-command-role-policy.json`](infra/run-command-role-policy.json) to a folder outside the
    repository, and put the account's ID and the IAM user's name in place of `<account-id>` and
    `<user-name>` in the copies. The filled-in copies MUST NOT be committed.
-2. Make the role, whose sessions last an hour, and give it its one policy:
+2. Make the role, whose sessions last an hour, and give it its one policy. Run both commands from the folder
+   that holds the filled-in copies, since each `file://` name is read from the folder the command runs in:
 
    ```
    aws iam create-role --role-name agentspace-run-command --max-session-duration 3600 --assume-role-policy-document file://run-command-role-trust.json

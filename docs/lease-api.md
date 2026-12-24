@@ -2886,13 +2886,15 @@ passed is printed as `expired`.
   - **From v1.13 a wait ends before its bound in one case alone** (#0509, D195 R4): when the last try at
     setting up the lease's host ended because AWS refused a command, and no later try has begun. Waiting on
     would not help until a person has put it right. The wait then prints the lease as it stands, `pending`,
-    exits 0 and writes one warning line ([Output](#output)); the lease is unchanged. **Each poll looks for
-    it after its check of the lease**, which MAY start a new try, so a wait never ends on a refusal that a
-    newer try is about to answer. **No new try starts until 5 minutes after the last one began**, so a wait
+    exits 0 and writes one warning line ([Output](#output)); the lease is unchanged. **A refusal that comes
+    while the wait goes on ends it at its next poll, however long that try took. A refusal from before the
+    wait ends it only when the wait starts no new try itself**, so a wait asked once the cause was put right
+    waits for its own try. **No new try starts until 5 minutes after the last one began**, so a wait
     asked within them ends at once on that refusal, even when its cause has been put right by then. The
     caller asks again once they have passed.
-- **From v1.13 a `get` without `--wait` writes the same line** for such a lease. It looks before its check,
-  so a caller that asks with `get` now and then is told, though each of its checks MAY start a new try.
+- **From v1.13 a `get` without `--wait` writes the same line** for such a lease. It tells of
+  the last try's refusal even when it starts a new try itself, so a caller that asks with `get` now and then
+  is always told.
 
 | Argument or flag | Type | Notes |
 |---|---|---|

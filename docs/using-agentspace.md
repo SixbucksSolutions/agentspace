@@ -174,7 +174,9 @@ agentspace lease create --project <project> --plan <file> --turn <turn> --wait
   ([Proof of life](#proof-of-life); D153 F10).
 - **`--wait` polls a `pending` lease as `get` does, until it is no longer `pending` or more than
   30 minutes have passed**, then prints the lease as it stands, with exit 0. A lease that is
-  `ready` or `unsatisfiable` at once is printed at once.
+  `ready` or `unsatisfiable` at once is printed at once. **From v1.13 it can end early**, with the lease
+  `pending`, exit 0 and one warning line on stderr, when AWS refused a command that sets the lease's host up
+  (D195; [lease-api.md, Output](lease-api.md#output)).
 
 **The command prints the lease as JSON, and the caller MUST read its `state` before it connects**
 (`id`, `state`, `expires_at`, `ssh.host_alias`, `ssh.user`, and for `unsatisfiable` `reasons`):
@@ -182,7 +184,8 @@ agentspace lease create --project <project> --plan <file> --turn <turn> --wait
 | State printed | What to do |
 |---|---|
 | `ready` | Connect ([Connecting](#connecting)). Keep the `id`: renew, touch and release need it |
-| `pending`, after the wait | **This is not an error.** The lease was not placed within 30 minutes, and it is still being placed. Run `agentspace lease get <id> --wait` to wait again, or release the lease. A session MUST NOT start the host itself |
+| `pending`, after the wait, with no warning line | **This is not an error.** The lease was not placed within 30 minutes, and it is still being placed. Run `agentspace lease get <id> --wait` to wait again, or release the lease. A session MUST NOT start the host itself |
+| `pending`, with a warning line that says AWS refused a command that sets the host up (from v1.13) | **Go to agentspace's keeper** ([What a project asks of agentspace's keeper](#what-a-project-asks-of-agentspaces-keeper)), which can say why. Waiting on does not help until that is put right. The lease stays `pending`: once the keeper says that it is put right, run `agentspace lease get <id> --wait` again. A session MUST NOT start the host itself |
 | `unsatisfiable` | Read `reasons`, and ask again with a request that can be met. Nothing was issued, and no release is needed |
 
 - **An exit of 0 does not mean `ready`.** An unsatisfiable lease and a lease still `pending` are
