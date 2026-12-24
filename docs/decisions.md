@@ -10286,17 +10286,21 @@ the names every session is reached by.
 
 **Terry approved it by 3:34pm Eastern, 2026-12-24** ("yes, approved, start the dev lead"), on the test D191 records. RFC 2119
 keywords; the capitals are load-bearing. It is the rest of #0509.
-- **R1, the role** may send Run Command to agentspace's hosts, through the two shell documents its programs use, and read a
-  command's result, and nothing else. Only Terry's IAM user may take it. Its session lasts an hour at most and the AWS CLI renews
+- **R1, the role** may send Run Command to agentspace's hosts, by their `project` tag and through the two shell documents its
+  programs use, and nothing else. A command's result is read with the plain sign-in, which works at any age. Only Terry's IAM user may take it. Its session lasts an hour at most and the AWS CLI renews
   it. No key is stored (D191 K5).
 - **R2, the profile** `agentspace-run-command` in Terry's AWS settings names that role, with the plain sign-in as its source.
   `aws login --remote` and every other profile stay as they are.
 - **R3, the programs** MUST send `ssm send-command` with that profile when the settings hold it, and MUST NOT use it for any
   other call. Without it, every call is as before v1.13. **So removing the profile is the whole way back.**
 - **R4, a refused command MUST NOT be silent.** One that ends `AccessDenied` stops a run's patch wait at once, with a message that
-  names the cause, in place of 30 minutes and blame on patching. The guard logs a lease end that a host was refused.
+  names the cause, in place of 30 minutes and blame on patching. The guard logs a lease end that a host was refused, from a
+  read of at most 20 seconds a pass that MUST come after every stop. While a lease stays `pending` on such a run, `get` and
+  `--wait` write one warning line to stderr; the document and the exit code do not change. The run leaves a note for it in the
+  host's folder, never a new field in `hosts.json`, which an older build would refuse.
 - **R5, a refusal MUST NOT take away an ssh that works today.** `up`'s and the ProxyCommand's patch check still goes on to the
-  host; it says that the check was refused.
+  host; it says that the check could not be made. A role that cannot be
+  taken is the same case. The ProxyCommand's line names no AWS text, as for every caller.
 - **R6, no install or IAM change before the build is merged and checked on Windows.** The keeper then makes the role and the
   profile, on Terry's word to it, and shows one command each way before the programs are installed.
 - **R7, done** is shown only more than 12 hours after a sign-in, with no newer one: a full `sync` passes and the guard's lease end
