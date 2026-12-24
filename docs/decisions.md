@@ -10092,9 +10092,14 @@ load-bearing. Each fault was read against the code at bb4159d, and each held.
   while every other call works. The last success was at 8:02pm, 12 hours after the 8:02am sign-in, and every command was
   refused from 8:07pm, until a new sign-in at about 2:49am. `status -All` passes throughout, so it is not the check. Two
   public reports match ([aws/agent-toolkit-for-aws#1014](https://github.com/aws/agent-toolkit-for-aws/issues/1014) and
-  [#946](https://github.com/aws/agent-toolkit-for-aws/issues/946)); AWS's pages say nothing of it. **The likely cause,
-  not yet shown here:** a service that acts for the caller later refuses a sign-in older than 12 hours, however often its
-  credentials were refreshed. #0509's card says what it breaks and the test that decides the fix.
+  [#946](https://github.com/aws/agent-toolkit-for-aws/issues/946)); AWS's pages say nothing of it. #0509's card says what it breaks.
+- **Shown the same day: a role taken on top of the sign-in is not refused.** The sign-in in use was made at 2:49:42am
+  Eastern. A plain command ran at 2:45:14pm, and one at 2:50:18pm, the first try past 12 hours, was refused, as were those
+  at 2:50:28pm and 3:00:33pm. The same command through a test IAM role, taken with that same sign-in, ran at 2:50:23pm and
+  at 3:00:37pm, while `sts get-caller-identity` still answered the plain sign-in. So it is the sign-in's age that is
+  refused, and a role's session, an hour long at most and renewed by the AWS CLI, starts a new one. No key is stored, as
+  K5 asks. **Not shown:** the role past 12 hours 11 minutes, and a stack deploy past 12 hours either way. The fix is
+  designed next, and nothing on the laptop uses the test role.
 - **What it costs:** whoever can use Terry's Windows account has his AWS rights for up to 90 days, not 12 hours.
   `aws signin batch-revoke-sessions` ends a session early, in up to an hour.
 - **Not taken:** GitHub secrets, whose values GitHub's API does not give back; an access key that never ends, which works
