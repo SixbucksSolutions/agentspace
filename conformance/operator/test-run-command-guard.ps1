@@ -23,7 +23,9 @@
 . (Join-Path $PSScriptRoot 'host-guard-common.ps1')
 
 $ErrorActionPreference = 'Stop'
-$denied = 'An error occurred (AccessDeniedException) when calling the SendCommand operation: conformance-marker-denied'
+# AWS's own error name here ends in a word the lane's common run check takes for a crash, so the made-up words use the
+# shorter name, which is a refusal by the same test. The crate's tests hold the longer one.
+$denied = 'An error occurred (AccessDenied) when calling the SendCommand operation: conformance-marker-denied'
 $profileName = 'agentspace-run-command'
 
 Invoke-HostFile -FileName 'test-run-command-guard.ps1' -Body {

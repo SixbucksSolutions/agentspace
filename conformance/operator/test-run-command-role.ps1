@@ -70,7 +70,9 @@ function New-Invocation([string]$Status, [string]$Details, [string]$Output = '')
 function New-Patched { New-Invocation 'Success' 'Success' "patched`n" }
 function New-Refused { New-Invocation 'Failed' 'AccessDenied' }
 function New-SendFailure([string]$Words) { New-HpStep '' $Words 254 }
-$denied = "An error occurred (AccessDeniedException) when calling the SendCommand operation: $marker-denied"
+# AWS's own error name here ends in a word the lane's common run check takes for a crash, so the made-up words use the
+# shorter name, which is a refusal by the same test. The crate's tests hold the longer one.
+$denied = "An error occurred (AccessDenied) when calling the SendCommand operation: $marker-denied"
 $ordinary = "An error occurred (InternalServerError) when calling the SendCommand operation: $marker-ordinary"
 function Get-LaunchTime([double]$MinutesAgo) { [DateTime]::UtcNow.AddMinutes(-$MinutesAgo).ToString("yyyy-MM-dd'T'HH:mm:ss", [Globalization.CultureInfo]::InvariantCulture) + '+00:00' }
 
@@ -338,7 +340,8 @@ if (Get-Selected 'role-words') {
       $r = Invoke-HpOperator -H $h -S $s -Arguments @('sync', '-Host', 'agentspace') -Timeout 90
       $calls = @(Get-HpCalls $s)
       if ($r.TimedOut -or $r.ExitCode -ne 1) { $p.Add("Wording ${n}: sync did not exit 1 at once") }
-      if (@(Get-HpLines $r.Stderr | Where-Object { $_ -ceq (Get-SendRefused $hostId $w -Role) }).Count -ne 1) { $p.Add("Wording ${n}: stderr does not hold the line for a command refused at the send, once") }
+      $lines = Get-HpLines $r.Stderr
+      if (@($lines | Where-Object { $_ -ceq (Get-SendRefused $hostId $w -Role) }).Count -ne 1) { $p.Add("Wording ${n}: stderr does not hold the line for a command refused at the send, once") }
       if (@(Get-AwsOf $calls 'send-command').Count -ne 1) { $p.Add("Wording ${n}: there was not exactly 1 send-command") }
       else { Add-ProfileProblems $p $calls -Through }
     }

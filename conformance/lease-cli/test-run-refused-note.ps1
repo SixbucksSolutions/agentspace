@@ -245,7 +245,7 @@ Use-PvLab -Name "create --wait ($createSec; D195): With the note of an earlier r
   Add-RrSeconds $p $run $script:RrShort 40
   return , $p
 }
-Use-PvLab -Name "create --wait ($createSec; D195): A note that the new run leaves while create waits ends the wait, with the create command's own line, and the lease pending (plant rc34-wait-goes-on)" -Body {
+Use-PvLab -Name "create --wait ($createSec; D195): A note that appears while create waits ends the wait, with the create command's own line, and the lease pending (plant rc34-wait-goes-on)" -Body {
   param($lab)
   [void](Initialize-RrHome -Lab $lab -State 'none')
   $standIn = New-PvStandIn -Lab $lab -Name 'run'
