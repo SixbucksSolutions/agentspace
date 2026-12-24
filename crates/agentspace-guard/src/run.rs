@@ -830,12 +830,15 @@ mod flow_tests {
         "i-0123456789abcdef3",
     ];
 
+    /// What a call answers for the instance it names.
+    type Answers = Box<dyn Fn(&str) -> Result<Value, AwsError>>;
+
     /// `alpha` and `beta`, not due, and `gamma`, due to be stopped, in that order, each with an
     /// instance of [`IDS`]; and an AWS on which every command sent to a host is `c-<its ID>`, whose
     /// results `read` gives by the host's ID. `through` is whether a send goes through the profile.
     struct Fleet<F: Fn(&str) -> Result<Value, AwsError>> {
         calls: RefCell<Vec<String>>,
-        send: Box<dyn Fn(&str) -> Result<Value, AwsError>>,
+        send: Answers,
         read: F,
         through: bool,
     }
