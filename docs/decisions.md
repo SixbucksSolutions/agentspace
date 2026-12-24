@@ -10248,11 +10248,14 @@ D118's stable alias. RFC 2119 keywords; the capitals are load-bearing. **The ins
 the names every session is reached by.
 - **N1, the number** is the host's place in the project's own list of platforms (projects.json), from 001, since a project
   has one host a platform. A project on `linux/arm64` alone has `host-001`. A host retired and made again keeps its
-  number, so a saved connection goes on working. A new platform MUST be added at the end of the list.
+  number, so a saved connection goes on working. A new platform MUST be added at the end of the list, and a listed one MUST
+  NOT be moved or removed. **A platform not in the list has no number** and keeps the old name alone. When the list cannot be
+  read, the file keeps the number it has, and no lease command fails for it.
 - **N2, the old names keep working:** each alias file answers to both names. They go only on Terry's word, once his saved
   connections use the new ones.
-- **N3, at no moment does neither name work.** The change is made under the lease state lock, and an old name's file is
-  removed only after the new one is in place.
+- **N3, at no moment does neither name work.** The alias file keeps its name, `agentspace-project.<project>`, and its owner
+  mark; only its `Host` line changes, to the new name and then the old one. So the change is one atomic replace, under the
+  lease state lock, with no second file (ruled 2026-12-24).
 - **N4, only this name changes.** A lease's own alias stays, and so does the operator's `agentspace-host.<project>`, which is
   also the name a host's key is known by.
 - **N5, texts:** README, using-agentspace.md, state.md, the keeper's handoff and bootstrap's comment give the new name.
