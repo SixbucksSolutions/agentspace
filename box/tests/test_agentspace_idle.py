@@ -1354,6 +1354,7 @@ class CodexBase(IdleCheckBase):
 
     def setUp(self):
         super().setUp()
+        self.locked = []
         self.stale()
         self.set_alive(2 * HOUR)
 
@@ -1373,7 +1374,11 @@ class CodexBase(IdleCheckBase):
         self.assertEqual((out, got), ([POWERED_OFF % minutes], list(err)))
 
     def no_codex(self):
-        """Remove the Codex folder, or whatever stands at its path, for the next tree of a case."""
+        """Remove the Codex folder, or whatever stands at its path, for the next tree of a case. A path
+        an earlier tree locked and a failed assertion left locked is unlocked first."""
+        for path in self.locked:
+            self.unlock(path)
+        self.locked = []
         if os.path.islink(self.codex) or os.path.isfile(self.codex):
             os.remove(self.codex)
         elif os.path.isdir(self.codex):
@@ -1382,6 +1387,7 @@ class CodexBase(IdleCheckBase):
     def lock(self, path, mode=0):
         """Take a path's permissions away, and give them back before the tree is removed."""
         os.chmod(path, mode)
+        self.locked.append(path)
         self.addCleanup(self.unlock, path)
 
     def unlock(self, path):
@@ -1402,7 +1408,9 @@ class CodexRolloutsHoldTheHost(CodexBase):
         # Pin P1. The script is read, not run: a run with the seam unset would read the real folder.
         # Plant: C-DEFAULT.
         with open(SCRIPT, encoding="utf-8") as fh:
-            self.assertIn("${AGENTSPACE_IDLE_CODEX:-/home/ubuntu/.codex}", fh.read())
+            text = fh.read()
+        self.assertTrue("${AGENTSPACE_IDLE_CODEX:-/home/ubuntu/.codex}" in text,
+                        "The Codex folder MUST default to /home/ubuntu/.codex")
 
     def test_a_sessions_rollout_file_alone_holds_the_host(self):
         # Plant: C-NOREAD.
