@@ -33,10 +33,19 @@ fails on, or says `(no plant: <why>)` (E1.0-T02-S04, #0285; [conformance.md](../
   an extraction: it runs `git apply --check` of each patch against LF copies of the files the patch
   names, in a temporary folder outside every repository, so it makes every CRLF in a target file LF and
   loosens nothing else (it never uses `--ignore-whitespace`). It prints `APPLIES <patch>` for each patch
-  that applies, `STALE <patch>: <git's first error line>` for each that does not, and
-  `Plants: <n> checked, <a> apply, <s> stale.`; it exits 0 when every patch under
-  `conformance/*/plants/patches` applies, 1 when one or more is stale, and 2 when it could not run (a
-  missing Root, no patch found, no git, or its temporary folder inside a repository).
+  that applies and `STALE <patch>: <git's first error line>` for each that does not. **It covers the
+  plants a script makes too** (#0523; D197 F2): it runs each maker with `-Check` and prints
+  `FOUND <maker> <id>` or `STALE <maker> <id>: <why>` for each definition. Its closing line is
+  `Plants: <n> patches checked, <a> apply, <s> stale; <m> made by <k> scripts checked, <f> apply, <t> stale.`
+  It exits 0 when no plant of either kind is stale, 1 when one or more is, and 2 when it could not run (a
+  missing Root, no patch or no maker found, a maker it cannot check, no git, or its temporary folder
+  inside a repository).
+- **One maker says it alone:** `pwsh -NoProfile -File <maker> -Check` makes nothing, runs neither git
+  nor tar, and reads the tree the script stands in. It prints `FOUND <id> <file>` or
+  `STALE <id> <file>: <why>` for every definition and then `Checked: <n> plants, <f> found, <s> stale.`,
+  and exits 0, 1 when one is stale, or 2 when it could not check. A plant is stale when an edit's text
+  is found no times or more than once, an edit changes nothing, its file is missing, or the maker's
+  default list and its definitions do not name the same plants.
 - **In an extraction, a patch on a `.ps1` file (x1, sc1 and sc2) MUST be applied with
   `git apply --ignore-whitespace`**: the extraction holds the file with CRLF line endings, and the
   patch, like the repository, LF ones, so a plain `git apply` refuses it at its first context line

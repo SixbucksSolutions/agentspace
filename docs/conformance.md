@@ -758,6 +758,26 @@ a board, and only reads. **This section says what the suite needs for that, and 
   round F waits out the lock's 30 seconds. Against a program that prints nothing, all ten take
   about a minute.
 
+### Whether a plant still finds its code
+
+**RFC 2119 keywords again** (E1.14-T01-S02, #0523; D197 F1 and F2). A plant is a committed patch
+under `conformance/*/plants/patches`, or a definition in a maker, a script under `conformance/*/plants`
+that holds the plant's file, its exact text and its replacement.
+
+- **`pwsh -NoProfile -File scripts/check-plants-apply.ps1 [-Root <tree>]` checks both kinds**: each
+  patch with `git apply --check`, and each maker by running it with `-Check`. Its header gives its
+  lines and exit codes, and [architect.md](architect.md) says when it MUST pass.
+- **Every `.ps1` file directly under `conformance/*/plants` MUST be a maker that takes `-Check`**, but
+  those the check names as making no plant (`new-host/plants/tag-results.ps1`). The check reads each
+  script with PowerShell's parser before it runs it, and MUST NOT run one that declares no `Check`
+  switch.
+- **A maker MUST edit and judge through `scripts/plant-maker-check.ps1`**, so that its `-Check` says of
+  a plant what making it would.
+- **Its test is `scripts/test-check-plants-apply.ps1`**, which also runs each maker's `-Check` on a
+  copy of the tree with one plant's text changed. A new maker MUST be added to that test's list.
+- **A stale plant MUST be written again against the code, or retired with its reason**; it MUST NOT be
+  left.
+
 ### Running the suite against a build's output folder
 
 **RFC 2119 keywords again.** This is how v0.05's Rust build is run (E0.05-T04-S01, #0107, D38), and
