@@ -1,5 +1,6 @@
-"""Tests for box/bootstrap.sh: its apt-get calls waiting for dpkg's lock (E1.11-T01-S04, #0496), and
-the real gh and the ten tools that MUST run (E1.13-T01-S01, #0511).
+"""Tests for box/bootstrap.sh: its apt-get calls waiting for dpkg's lock (E1.11-T01-S04, #0496), the
+real gh and the tools that MUST run (E1.13-T01-S01, #0511), and bubblewrap for Codex's sandbox
+(E1.14-T01-S04, #0525).
 
 RFC 2119 keywords; the capitals are load-bearing.
 
@@ -21,17 +22,23 @@ whose version it prints MUST run, or it exits 1 naming the tool on stderr, befor
 marker, gh being run at /usr/bin/gh and never through agentspace's token wrapper. A version is read
 whole and then cut to its first line.
 
-The script that runs is a copy in the throwaway tree. Its two lines `real_gh=/usr/bin/gh` and
-`gh_source=/etc/apt/sources.list.d/github-cli.list` are rewritten to paths inside the tree, each
-checked to be there exactly once, and no line of the copy that is not a comment may hold either
-real path, so no case looks at this host's gh or apt sources.
+The expectations of E1.14-T01-S04 are written from its contract: the first step MUST install
+build-essential and bubblewrap in one apt-get install unless dpkg -s answers for both, so a host
+with build-essential alone gets the step; and bwrap, run at /usr/bin/bwrap, is the eleventh tool
+that MUST run, its version line right after gh's.
+
+The script that runs is a copy in the throwaway tree. Its three lines `real_gh=/usr/bin/gh`,
+`gh_source=/etc/apt/sources.list.d/github-cli.list` and `real_bwrap=/usr/bin/bwrap` are rewritten
+to paths inside the tree, each checked to be there exactly once, and no line of the copy that is not
+a comment may hold any of the real paths, so no case looks at this host's gh, apt sources or bwrap.
 
 Each test that runs the script builds a throwaway tree: a stand-in folder, a folder of links to the
 real tools the script needs that change nothing outside the tree (bash, sh, cat, grep, awk, tail,
 head, mkdir, ln, df, rm, dirname and the like, found in /usr/bin and /bin), a home and a temp folder.
 PATH is exactly `<stand-ins>:<links>`, and each case checks before it runs that none of sudo,
-apt-get, dpkg, curl, npm, fnm, node, gh, claude, codex, uv, gcc, rustup, rustc, cargo, rustfmt and
-timeout is found outside the stand-in folder.
+apt-get, dpkg, curl, npm, fnm, node, gh, claude, codex, uv, gcc, rustup, rustc, cargo, rustfmt,
+bwrap and timeout is found outside the stand-in folder. The real bwrap's stand-in is at the tree's
+own real_bwrap path, which is not on PATH; <stand-ins>/bwrap answers with its own text.
 The stand-ins are /bin/sh scripts the test writes. The real gh's stand-in is at the tree's own
 real_gh path, which is not on PATH; the token wrapper's is <stand-ins>/gh, and answers `--version`
 with its own text. On `apt-get ... install ... gh`, sudo also puts the real gh's stand-in there, as
@@ -51,7 +58,8 @@ bs01-install-no-wait removes the option from the second `install`; bs02-timeout-
 first `update` as `sudo timeout 300 apt-get -o DPkg::Lock::Timeout=300 update -qq`; and
 bs03-wait-30 puts `DPkg::Lock::Timeout=30` on every call. bs04 to bs20 are
 conformance/new-host/plants/patches/bs04.patch to bs20.patch, whose table is in that folder's
-README.md.
+README.md. cx15-no-bubblewrap leaves bubblewrap out of the first step; its patch is kept with the
+story's run, not in the repository, as are cx16-dpkg-build-essential-alone and cx19-bwrap-from-path.
 """
 
 import os
@@ -78,16 +86,18 @@ SAFE_TOOLS = ("bash", "sh", "cat", "grep", "awk", "tail", "head", "mkdir", "ln",
 
 # The programs that MUST NOT be reachable for real.
 GUARDED = ("sudo", "apt-get", "dpkg", "curl", "npm", "fnm", "node", "gh", "claude", "codex", "uv",
-           "gcc", "rustup", "rustc", "cargo", "rustfmt", "timeout")
+           "gcc", "rustup", "rustc", "cargo", "rustfmt", "bwrap", "timeout")
 
-# The two lines of the shipped script that name the real gh and GitHub's apt source (D191 B1), and
-# the two paths no line of a run's copy may hold.
+# The lines of the shipped script that name the real gh, GitHub's apt source (D191 B1) and the real
+# bwrap, and the paths no line of a run's copy may hold.
+REAL_BWRAP_PATH = "/usr/bin/bwrap"
+REAL_BWRAP_LINE = "real_bwrap=" + REAL_BWRAP_PATH
 REAL_GH_PATH = "/usr/bin/gh"
 GH_SOURCE_PATH = "/etc/apt/sources.list.d/github-cli.list"
 REAL_GH_LINE = "real_gh=" + REAL_GH_PATH
 GH_SOURCE_LINE = "gh_source=" + GH_SOURCE_PATH
 
-# What the stand-ins print, and the ten lines a sound host's bootstrap prints for them, in order.
+# What the stand-ins print, and the eleven lines a sound host's bootstrap prints for them, in order.
 NODE = "v24.0.0"
 CLAUDE = "2.0.0 (Claude Code)"
 CODEX = "codex-cli 0.50.0"
@@ -99,12 +109,15 @@ RUSTC = "rustc 1.92.0"
 CARGO = "cargo 1.92.0"
 RUSTFMT = "rustfmt 1.8.0-stable"
 CLIPPY = "clippy 0.1.92"
+BWRAP = "bubblewrap 0.11.1"
+PATH_BWRAP = "bubblewrap 0.0.0 (a bwrap on PATH)"
 VERSION_LINES = [
     "Node    " + NODE,
     "Claude  " + CLAUDE,
     "Codex   " + CODEX,
     "uv      " + UV,
     "gh      " + GH,
+    "bwrap   " + BWRAP,
     "gcc     " + GCC,
     "rustc   " + RUSTC,
     "cargo   " + CARGO,
@@ -116,9 +129,10 @@ FAILS = 3
 NOT_THERE = 127
 
 WAIT = "-o\tDPkg::Lock::Timeout=300"
-APT_ALL = [
-    "apt-get\t%s\tupdate\t-qq" % WAIT,
-    "apt-get\t%s\tinstall\t-y\t-qq\tbuild-essential" % WAIT,
+# The first step's two calls: build-essential and bubblewrap in one install.
+BUILD_INSTALL = "apt-get\t%s\tinstall\t-y\t-qq\tbuild-essential\tbubblewrap" % WAIT
+BUILD_STEP = ["apt-get\t%s\tupdate\t-qq" % WAIT, BUILD_INSTALL]
+APT_ALL = BUILD_STEP + [
     "apt-get\t%s\tupdate\t-qq" % WAIT,
     "apt-get\t%s\tinstall\t-y\t-qq\tgh" % WAIT,
     "apt-get\t%s\tclean" % WAIT,
@@ -166,6 +180,8 @@ class BootstrapBase(unittest.TestCase):
     """A throwaway tree and a run of the script under stand-ins (see the module's docstring)."""
 
     build_essential_installed = False
+    # None: bubblewrap is there when build-essential is, as on a host either both or neither got.
+    bubblewrap_installed = None
     # The real gh, GitHub's apt source file and the token wrapper on PATH, before the run.
     gh_present = False
 
@@ -186,6 +202,7 @@ class BootstrapBase(unittest.TestCase):
         for d in (self.stand, self.safe, self.home, self.tmp, self.real_dir, self.apt_dir):
             os.mkdir(d)
         self.real_gh = os.path.join(self.real_dir, "gh")
+        self.real_bwrap = os.path.join(self.real_dir, "bwrap")
         self.gh_source = os.path.join(self.apt_dir, "github-cli.list")
         self.wrapper = os.path.join(self.stand, "gh")
         # What apt's install of gh puts at real_gh, and the switch that stops it.
@@ -216,12 +233,19 @@ class BootstrapBase(unittest.TestCase):
                       "{ printf '%%s' \"$1\"; shift; for a in \"$@\"; do printf '\\t%%s' \"$a\"; "
                       "done; printf '\\n'; } >> %s\n"
                       "exit 0\n" % sh_quote(self.timeout_calls))
+        installed = ["build-essential"] if self.build_essential_installed else []
+        bubblewrap = self.bubblewrap_installed
+        if bubblewrap if bubblewrap is not None else self.build_essential_installed:
+            installed.append("bubblewrap")
+        # As the real dpkg -s does: 0 only when every package named is installed.
         write_program(os.path.join(self.stand, "dpkg"),
                       "case \"$1\" in\n"
-                      "  -s) exit %d ;;\n"
+                      "  -s) shift; [ $# -gt 0 ] || exit 1\n"
+                      "      for p in \"$@\"; do case \" %s \" in *\" $p \"*) ;; *) exit 1 ;; esac; done\n"
+                      "      exit 0 ;;\n"
                       "  --print-architecture) printf '%%s\\n' arm64; exit 0 ;;\n"
                       "  *) exit 1 ;;\n"
-                      "esac\n" % (0 if self.build_essential_installed else 1))
+                      "esac\n" % " ".join(installed))
         write_program(os.path.join(self.stand, "curl"), "exit 0\n")
         write_program(os.path.join(self.stand, "fnm"), FNM)
         for name, line in (("npm", "10.0.0"), ("claude", CLAUDE), ("uv", UV), ("node", NODE),
@@ -229,6 +253,8 @@ class BootstrapBase(unittest.TestCase):
                            ("rustfmt", RUSTFMT)):
             self.stand_in(name, version_program(line))
         self.stand_in("cargo", cargo_program(version_program(CARGO), version_program(CLIPPY)))
+        self.stand_in("bwrap", version_program(PATH_BWRAP))
+        write_program(self.real_bwrap, version_program(BWRAP))
         if self.gh_present:
             self.put_real_gh()
             self.put_gh_source()
@@ -259,15 +285,17 @@ class BootstrapBase(unittest.TestCase):
         write_program(self.wrapper, version_program(WRAPPER_GH))
 
     def script_copy(self):
-        """The script with its two paths moved into the tree; returns the copy's path."""
+        """The script with its three paths moved into the tree; returns the copy's path."""
         with open(SCRIPT, encoding="utf-8", newline="") as fh:
             lines = fh.read().split("\n")
         for shipped, name, path in ((REAL_GH_LINE, "real_gh", self.real_gh),
-                                    (GH_SOURCE_LINE, "gh_source", self.gh_source)):
+                                    (GH_SOURCE_LINE, "gh_source", self.gh_source),
+                                    (REAL_BWRAP_LINE, "real_bwrap", self.real_bwrap)):
             self.assertEqual(lines.count(shipped), 1, "Lines that are exactly %s" % shipped)
             lines[lines.index(shipped)] = "%s=%s" % (name, sh_quote(path))
         holding = [line for line in lines if not line.lstrip().startswith("#")
-                   and (REAL_GH_PATH in line or GH_SOURCE_PATH in line)]
+                   and (REAL_GH_PATH in line or GH_SOURCE_PATH in line
+                        or REAL_BWRAP_PATH in line)]
         self.assertEqual(holding, [], "Lines of the copy that hold a real path")
         copy = os.path.join(self.root, "bootstrap.sh")
         with open(copy, "w", encoding="utf-8", newline="") as fh:
@@ -339,10 +367,11 @@ class BootstrapBase(unittest.TestCase):
 
 
 class BootstrapOnANewHost(BootstrapBase):
-    """No build-essential and no gh: every apt-get call of the script runs."""
+    """No build-essential, no bubblewrap and no gh: every apt-get call of the script runs."""
 
     def test_every_apt_get_waits_for_dpkgs_lock_and_none_is_wrapped_in_timeout(self):
         # (plant bs01-install-no-wait) (plant bs02-timeout-wrap) (plant bs03-wait-30)
+        # (plant cx15-no-bubblewrap)
         rc = self.run_bootstrap()
         calls = self.sudo_calls()
         # The timeout check first, so a wrapped call fails for that reason by name.
@@ -351,8 +380,40 @@ class BootstrapOnANewHost(BootstrapBase):
         self.assertEqual(rc, 0, "The bootstrap exited %d; its sudo calls: %r" % (rc, calls))
 
 
+class BootstrapOnAHostWithoutBubblewrap(BootstrapBase):
+    """build-essential there from an earlier bootstrap, bubblewrap not: the first step runs."""
+
+    build_essential_installed = True
+    bubblewrap_installed = False
+    gh_present = True
+
+    def test_the_first_step_runs_and_installs_both(self):
+        # (plants cx15-no-bubblewrap, cx16-dpkg-build-essential-alone)
+        rc = self.run_bootstrap()
+        calls = self.sudo_calls()
+        self.check_no_timeout(calls)
+        self.assertEqual(calls, BUILD_STEP + [CLEAN, MARKER], "The sudo calls, in order")
+        self.assertEqual(rc, 0, "The bootstrap exited %d: %s" % (rc, self.err))
+
+
+class BootstrapOnAHostWithBubblewrapAlone(BootstrapBase):
+    """bubblewrap there and build-essential not: the first step runs."""
+
+    build_essential_installed = False
+    bubblewrap_installed = True
+    gh_present = True
+
+    def test_the_first_step_runs_and_installs_both(self):
+        # (plant cx34-dpkg-bubblewrap-alone)
+        rc = self.run_bootstrap()
+        calls = self.sudo_calls()
+        self.check_no_timeout(calls)
+        self.assertEqual(calls, BUILD_STEP + [CLEAN, MARKER], "The sudo calls, in order")
+        self.assertEqual(rc, 0, "The bootstrap exited %d: %s" % (rc, self.err))
+
+
 class BootstrapOnAToolchainHost(BootstrapBase):
-    """build-essential and gh already there: only the cache's clean reaches apt-get."""
+    """build-essential, bubblewrap and gh already there: only the cache's clean reaches apt-get."""
 
     build_essential_installed = True
     gh_present = True
@@ -365,6 +426,15 @@ class BootstrapOnAToolchainHost(BootstrapBase):
         self.check_no_timeout(calls)
         self.assertEqual([c for c in calls if c.startswith("apt-get")], APT_CLEAN_ONLY)
         self.assertEqual(rc, 0, "The bootstrap exited %d; its sudo calls: %r" % (rc, calls))
+
+
+class BootstrapNamesTheRealBwrap(unittest.TestCase):
+
+    def test_the_shipped_script_names_the_real_bwrap_on_its_own_line(self):
+        with open(SCRIPT, encoding="utf-8") as fh:
+            lines = fh.read().split("\n")
+        self.assertEqual([line for line in lines if line.startswith("real_bwrap=")],
+                         [REAL_BWRAP_LINE])
 
 
 class BootstrapNamesTheRealGh(unittest.TestCase):
@@ -435,12 +505,12 @@ class BootstrapVersions(BootstrapBase):
         self.assertEqual(rc, 0, "The bootstrap exited %d: %s" % (rc, self.err[:2000]))
         lines = self.version_lines()
         # Cut for the message alone, since a planted fault can print a megabyte.
-        self.assertEqual([line[:200] for line in lines[:12]], VERSION_LINES)
+        self.assertEqual([line[:200] for line in lines[:13]], VERSION_LINES)
         self.assertEqual(len(lines), len(VERSION_LINES), "The count of version lines")
         self.assertEqual(self.sudo_calls(), [CLEAN, MARKER], "The sudo calls, in order")
 
     def every_tool_prints(self, more, times):
-        """Makes each of the ten tools print its line and then `more`, `times` times over."""
+        """Makes each of the eleven tools print its line and then `more`, `times` times over."""
 
         def body(line):
             # The stand-in shell writes by itself and ends on its last write's status, so a reader
@@ -456,8 +526,9 @@ class BootstrapVersions(BootstrapBase):
             self.stand_in(name, body(line))
         self.stand_in("cargo", cargo_program(body(CARGO), body(CLIPPY)))
         self.put_real_gh(body(GH))
+        write_program(self.real_bwrap, body(BWRAP))
 
-    def test_a_sound_host_prints_the_ten_lines_exactly(self):
+    def test_a_sound_host_prints_the_eleven_lines_exactly(self):
         # (plants bs09-gh-through-wrapper, bs14-clippy-by-cargo)
         self.check_the_lines()
 
@@ -493,7 +564,7 @@ class BootstrapVersions(BootstrapBase):
 
 
 class BootstrapToolThatDoesNotRun(BootstrapBase):
-    """Each of the ten tools, failing or not there: the bootstrap stops and writes no marker."""
+    """Each of the eleven tools, failing or not there: the bootstrap stops and writes no marker."""
 
     build_essential_installed = True
     gh_present = True
@@ -570,51 +641,60 @@ class BootstrapToolThatDoesNotRun(BootstrapBase):
         self.remove_real_gh()
         self.check_stops_at(4, "%s --version" % self.real_gh, NOT_THERE)
 
+    def test_bwrap_failing_stops_the_bootstrap_naming_it(self):
+        write_program(self.real_bwrap, failing_program(BWRAP))
+        self.check_stops_at(5, "%s --version" % self.real_bwrap, FAILS)
+
+    def test_bwrap_not_there_stops_the_bootstrap_though_one_on_path_answers(self):
+        # (plant cx19-bwrap-from-path)
+        os.remove(self.real_bwrap)
+        self.check_stops_at(5, "%s --version" % self.real_bwrap, NOT_THERE)
+
     def test_gcc_failing_stops_the_bootstrap_naming_it(self):
         # (plants bs10-blank-version, bs12-marker-early, bs13-warn-only, bs15-message-stdout)
         self.stand_in("gcc", failing_program(GCC))
-        self.check_stops_at(5, "gcc --version", FAILS)
+        self.check_stops_at(6, "gcc --version", FAILS)
 
     def test_gcc_not_there_stops_the_bootstrap_naming_it(self):
         # (plants bs10-blank-version, bs12-marker-early, bs13-warn-only, bs15-message-stdout)
         self.remove("gcc")
-        self.check_stops_at(5, "gcc --version", NOT_THERE)
+        self.check_stops_at(6, "gcc --version", NOT_THERE)
 
     def test_rustc_failing_stops_the_bootstrap_naming_it(self):
         # (plants bs10-blank-version, bs12-marker-early, bs13-warn-only, bs15-message-stdout)
         self.stand_in("rustc", failing_program(RUSTC))
-        self.check_stops_at(6, "rustc --version", FAILS)
+        self.check_stops_at(7, "rustc --version", FAILS)
 
     def test_rustc_not_there_stops_the_bootstrap_naming_it(self):
         # (plants bs10-blank-version, bs12-marker-early, bs13-warn-only, bs15-message-stdout)
         self.remove("rustc")
-        self.check_stops_at(6, "rustc --version", NOT_THERE)
+        self.check_stops_at(7, "rustc --version", NOT_THERE)
 
     def test_cargo_failing_stops_the_bootstrap_naming_cargo(self):
         # (plants bs10-blank-version, bs12-marker-early, bs13-warn-only, bs15-message-stdout)
         self.stand_in("cargo", cargo_program(failing_program(CARGO), failing_program(CLIPPY)))
-        self.check_stops_at(7, "cargo --version", FAILS)
+        self.check_stops_at(8, "cargo --version", FAILS)
 
     def test_cargo_not_there_stops_the_bootstrap_naming_it(self):
         # (plants bs10-blank-version, bs12-marker-early, bs13-warn-only, bs15-message-stdout)
         self.remove("cargo")
-        self.check_stops_at(7, "cargo --version", NOT_THERE)
+        self.check_stops_at(8, "cargo --version", NOT_THERE)
 
     def test_rustfmt_failing_stops_the_bootstrap_naming_it(self):
         # (plants bs10-blank-version, bs12-marker-early, bs13-warn-only, bs15-message-stdout)
         self.stand_in("rustfmt", failing_program(RUSTFMT))
-        self.check_stops_at(8, "rustfmt --version", FAILS)
+        self.check_stops_at(9, "rustfmt --version", FAILS)
 
     def test_rustfmt_not_there_stops_the_bootstrap_naming_it(self):
         # (plants bs10-blank-version, bs12-marker-early, bs13-warn-only, bs15-message-stdout)
         self.remove("rustfmt")
-        self.check_stops_at(8, "rustfmt --version", NOT_THERE)
+        self.check_stops_at(9, "rustfmt --version", NOT_THERE)
 
     def test_cargo_clippy_failing_alone_stops_the_bootstrap_naming_clippy(self):
         # (plants bs10-blank-version, bs12-marker-early, bs13-warn-only, bs14-clippy-by-cargo)
         # (plant bs15-message-stdout)
         self.stand_in("cargo", cargo_program(version_program(CARGO), failing_program(CLIPPY)))
-        self.check_stops_at(9, "cargo clippy --version", FAILS)
+        self.check_stops_at(10, "cargo clippy --version", FAILS)
 
     def test_clippy_not_there_stops_the_bootstrap_naming_it(self):
         # (plants bs10-blank-version, bs12-marker-early, bs13-warn-only, bs14-clippy-by-cargo)
@@ -622,7 +702,7 @@ class BootstrapToolThatDoesNotRun(BootstrapBase):
         # Cargo's own answer to a subcommand it does not have.
         missing = "printf 'error: no such command: clippy\\n' >&2\nexit 101\n"
         self.stand_in("cargo", cargo_program(version_program(CARGO), missing))
-        self.check_stops_at(9, "cargo clippy --version", 101)
+        self.check_stops_at(10, "cargo clippy --version", 101)
 
 
 if __name__ == "__main__":

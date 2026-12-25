@@ -4,14 +4,18 @@
 # From v0.07 the operator's `agentspace-operator bootstrap` runs it (D46).
 set -euo pipefail
 
-echo "== build-essential (gcc, for linking)"
+echo "== build-essential (gcc, for linking) and bubblewrap (for Codex's sandbox)"
 # Every apt-get here waits up to 300 seconds for dpkg's lock, as install.sh's do: on a new host,
 # cloud-init's first-boot packages or the boot's patch run can still hold it, above all on the
 # minimal image. It is never wrapped in timeout, since a killed dpkg leaves the package database
 # half-configured (D183 M3, D121).
-if ! dpkg -s build-essential >/dev/null 2>&1; then
+# Codex's sandbox needs Ubuntu's bubblewrap: the copy Codex carries cannot start on Ubuntu 26.04,
+# whose kernel restricts unprivileged user namespaces. That setting MUST NOT be loosened (D197 S1).
+# The program is named on a line of its own, for box/tests, as real_gh is below.
+real_bwrap=/usr/bin/bwrap
+if ! dpkg -s build-essential bubblewrap >/dev/null 2>&1; then
   sudo apt-get -o DPkg::Lock::Timeout=300 update -qq
-  sudo apt-get -o DPkg::Lock::Timeout=300 install -y -qq build-essential
+  sudo apt-get -o DPkg::Lock::Timeout=300 install -y -qq build-essential bubblewrap
 fi
 
 echo "== GitHub CLI"
@@ -108,6 +112,8 @@ show_version Codex codex --version
 show_version uv uv --version
 # The real gh, never the wrapper, which answers to the name on PATH.
 show_version gh "$real_gh" --version
+# Ubuntu's own, which Codex finds on PATH.
+show_version bwrap "$real_bwrap" --version
 show_version gcc gcc --version
 show_version rustc rustc --version
 show_version cargo cargo --version

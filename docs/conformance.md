@@ -2657,7 +2657,7 @@ host, never a program of the laptop that the harness starts, so the harness, the
     `AGENTSPACE_CLOUDWATCH_RECORD`, the file the step writes in place of
     `/etc/agentspace/cloudwatch-agent.json`. Messages name the real path whatever the seam names.
     **Any other value of `AGENTSPACE_INSTALL_ONLY` is refused** with
-    `install.sh: AGENTSPACE_INSTALL_ONLY names no step it can run alone; the ones it takes are environment, cloudwatch, swap, alive, ca, sshd, gh and forwards`
+    `install.sh: AGENTSPACE_INSTALL_ONLY names no step it can run alone; the ones it takes are environment, cloudwatch, swap, alive, ca, sshd, gh, forwards and codex`
     on stderr and exit 1, and a case MUST assert that text (`swap` added by E1.0-T01-S03, #0302). No unit, script or file that `sync`
     installs or runs sets either, and `install.sh`'s header comment names both.
   - **A case runs a copy of `install.sh` and `cloudwatch-agent.json` from a throwaway folder that

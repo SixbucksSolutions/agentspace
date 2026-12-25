@@ -1560,7 +1560,8 @@ class CloudWatchSeam(CloudWatchBase):
         self.assertEqual(
             (code, out, err.splitlines(), self.calls()),
             (1, "", ["install.sh: AGENTSPACE_INSTALL_ONLY names no step it can run alone; the "
-                     "ones it takes are environment, cloudwatch, swap, alive, ca, sshd, gh and forwards"], []))
+                     "ones it takes are environment, cloudwatch, swap, alive, ca, sshd, gh, forwards "
+                     "and codex"], []))
 
 
 def script_text():
@@ -1823,12 +1824,14 @@ class CloudWatchScript(unittest.TestCase):
         # Plants: L-D63, S-D63 (a file that sync installs naming AGENTSPACE_SWAP_ROOT). D63: no
         # unit, script or file that sync installs or runs sets a seam.
         names = ("AGENTSPACE_INSTALL_ONLY", "AGENTSPACE_CLOUDWATCH_RECORD", "AGENTSPACE_SWAP_ROOT",
-                 "AGENTSPACE_INSTALL_WARNINGS", "AGENTSPACE_ALIVE_ROOT")
+                 "AGENTSPACE_INSTALL_WARNINGS", "AGENTSPACE_ALIVE_ROOT", "AGENTSPACE_CODEX_ROOT")
         found = []
         for path in seam_scan_files():
             with open(path, encoding="utf-8", errors="replace") as fh:
                 text = fh.read()
-            found += [(os.path.relpath(path, REPO), n) for n in names if n in text]
+            found += [(os.path.relpath(path, REPO).replace(os.sep, "/"), n) for n in names if n in text]
+        # The one program that reads its own seam, which it MUST NOT set for anything it runs.
+        found = [f for f in found if f != ("box/system/agentspace-codex-settings", "AGENTSPACE_CODEX_ROOT")]
         self.assertEqual(found, [])
 
     def test_the_seam_scan_reads_the_units_bootstrap_and_the_operator(self):
@@ -3977,7 +3980,7 @@ SSHD_TC_HEALTHY = ["permitrootlogin no", "trustedusercakeys /etc/ssh/agentspace_
 SSHD_REFUSED = ("install.sh: sshd -t rejected the new SSH config; put the old files back and did not "
                 "reload ssh.service")
 SSHD_ONLY_REFUSED = ("install.sh: AGENTSPACE_INSTALL_ONLY names no step it can run alone; the ones "
-                     "it takes are environment, cloudwatch, swap, alive, ca, sshd, gh and forwards")
+                     "it takes are environment, cloudwatch, swap, alive, ca, sshd, gh, forwards and codex")
 SSHD_L_CA = "Installed: 127.0.0.1 exempt from sshd penalties, login grace time 30 seconds"
 SSHD_L_ALIVE = ("Installed: a session whose client has gone is dropped about 90 seconds after it goes "
                 "quiet (probe every 15 seconds, 5 unanswered)")
