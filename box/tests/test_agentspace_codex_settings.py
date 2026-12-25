@@ -22,7 +22,8 @@ are bash scripts the test writes:
   config.toml is in place under the throwaway root, its working folder, HOME, PATH, stdin and the
   names (never the values) of its environment. It prints a marker on both streams and exits with
   what the case set for that form and place; a case can have it hold there instead, for a run that is
-  killed, or write a file at config.toml first, for somebody's file that arrives during a run. By default it behaves as the real one was tried: with
+  killed, or write a file at config.toml or config.toml.refused first, for somebody's file that
+  arrives during a run. By default it behaves as the real one was tried: with
   the settings both forms exit 0; without them `-P agentspace` exits 1 and the other form 0.
 - `mv` runs the real mv unless a case makes one rename fail.
 - `codex`, `sudo`, `npm` and `systemctl` on PATH are tripwires that record a call and exit 99.
@@ -97,6 +98,8 @@ SET_ASIDE = ("Codex does not start with them, so they are set aside as "
              "/etc/codex/config.toml.refused and Codex works in its usual mode")
 FOREIGN_REFUSED = ("Codex does not start with them, and /etc/codex/config.toml.refused is not "
                    "agentspace's, so they were not set aside")
+REFUSED_NOT_OURS = ("/etc/codex/config.toml.refused is not agentspace's, so it was not put back as "
+                    "/etc/codex/config.toml")
 NO_CODEX = "not checked: Codex is not on this host"
 NEITHER = "not checked: Codex's sandbox does not start with or without them"
 STILL_NO_CODEX = "still set aside: Codex is not on this host"
@@ -245,13 +248,15 @@ class Stands(unittest.TestCase):
                '} >> %(seen)s\n'
                'echo %(says)s; echo %(says)s >&2\n'
                'if [ -e %(writes)s-$form-$where ]; then /usr/bin/cp %(writes)s-$form-$where %(config)s; fi\n'
+               'if [ -e %(refuses)s-$form-$where ]; then /usr/bin/cp %(refuses)s-$form-$where %(config)s.refused; fi\n'
                'if [ -e %(hold)s-$form-$where ]; then : > %(held)s; exec /usr/bin/sleep 60; fi\n'
                'exit "$(< %(exits)s-$form-$where)"\n'
                % {"config": s(self.config), "seen": s(self.seen_file), "says": CODEX_SAYS,
                   "registry": s(j(self.login, ".cargo", "registry")),
                   "git": s(j(self.login, ".cargo", "git")),
                   "hold": s(j(self.state, "hold")), "held": s(j(self.state, "held")),
-                  "exits": s(j(self.state, "exit")), "writes": s(j(self.state, "writes"))}, self.calls_file)
+                  "exits": s(j(self.state, "exit")), "writes": s(j(self.state, "writes")),
+                  "refuses": s(j(self.state, "refuses"))}, self.calls_file)
         script(j(self.stubs, "mv"),
                'from=${@: -2:1}; to=${@: -1}\n'
                'flag=%s-${from##*/}-to-${to##*/}\n'
@@ -796,7 +801,8 @@ class Check(ProgramBase):
 
 
 class ArrivesDuringARun(ProgramBase):
-    """Somebody writes a config.toml of their own while Codex is being started: it MUST be left."""
+    """Somebody writes a config.toml or a config.toml.refused of their own during a run: it MUST be
+    left where it is."""
 
     RUNS = (("install", 1, NOT_OURS), ("check", 0, LEFT_ALONE))
 
@@ -825,14 +831,44 @@ class ArrivesDuringARun(ProgramBase):
 
     def test_one_written_before_a_check_puts_ours_back_is_not_overwritten(self):
         # (plant cx37-foreign-overwritten-by-retry)
-        theirs = os.path.join(self.state, "theirs")
-        write(theirs, FOREIGN)
         write(self.refused, OLDER, 0o644)
-        script(os.path.join(self.stubs, "mktemp"), "/usr/bin/cp %s %s\nexec /usr/bin/mktemp \"$@\"\n"
-               % (shlex.quote(theirs), shlex.quote(self.config)))
+        self.write_at("mktemp", self.config)
         self.check(0, LEFT_ALONE, [])
         self.assertEqual({n: e[1] for n, e in self.etc_now().items()},
                          {"config.toml": FOREIGN, "config.toml.refused": OLDER})
+
+
+    def write_at(self, tool, path):
+        """The stand-in for `tool` writes somebody's file at `path`, then runs the real one."""
+        theirs = os.path.join(self.state, "theirs")
+        write(theirs, FOREIGN)
+        script(os.path.join(self.stubs, tool), "/usr/bin/cp %s %s\nexec /usr/bin/%s \"$@\"\n"
+               % (shlex.quote(theirs), shlex.quote(path), tool))
+
+    def test_a_refused_file_written_while_ours_is_aside_is_not_put_in_place(self):
+        # (plant cx42-foreign-refused-put-in-place)
+        write(os.path.join(self.state, "refuses-noP-out"), FOREIGN)
+        self.answers(p_in=1, nop_in=1, nop_out=1)
+        for act in ("install", "check"):
+            self.run_over(act, 1, REFUSED_NOT_OURS, [P_IN, NOP_OUT])
+            self.assertEqual({n: e[1] for n, e in self.etc_now().items()},
+                             {"config.toml.refused": FOREIGN}, act)
+            os.remove(self.refused)
+
+    def test_a_refused_file_written_before_a_retry_is_not_put_in_place(self):
+        # (plant cx43-foreign-refused-retried)
+        write(self.refused, OLDER, 0o644)
+        self.write_at("mktemp", self.refused)
+        self.check(0, NOT_INSTALLED, [])
+        self.assertEqual({n: e[1] for n, e in self.etc_now().items()},
+                         {"config.toml.refused": FOREIGN})
+
+    def test_one_written_while_an_install_writes_is_not_overwritten(self):
+        # (plant cx44-foreign-overwritten-by-install)
+        write(self.config, OLDER, 0o644)
+        self.write_at("install", self.config)
+        self.install(1, NOT_OURS, [])
+        self.assertEqual({n: e[1] for n, e in self.etc_now().items()}, {"config.toml": FOREIGN})
 
 
 class OnceABoot(ProgramBase):

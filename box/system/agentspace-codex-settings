@@ -142,6 +142,9 @@ judge() {
     state "still set aside: $no_start"
   fi
   if there "$config"; then not_ours; fi
+  if there "$refused" && ! ours "$refused"; then
+    reason "$refused_name is not agentspace's, so it was not put back as $config_name"
+  fi
   mv -fT -- "$refused" "$config" || rc=$?
   if [ "$rc" -ne 0 ]; then reason "$config_name could not be put back (mv exited $rc)"; fi
   state "$verb, not checked: $no_start"
@@ -165,6 +168,10 @@ install_settings() {
       rm -f -- "$new"
       there "$config" || stamp_tried
       reason "$config_name could not be written (install exited $rc)"
+    fi
+    if there "$config" && ! ours "$config"; then
+      rm -f -- "$new"
+      not_ours
     fi
     mv -fT -- "$new" "$config" || rc=$?
     if [ "$rc" -ne 0 ]; then
@@ -194,6 +201,7 @@ check_settings() {
   if [ -e "$tried" ]; then state "still set aside: tried once since this boot"; fi
   make_work
   if there "$config"; then not_ours; fi
+  ours "$refused" || state "not installed"
   mv -fT -- "$refused" "$config" || rc=$?
   if [ "$rc" -ne 0 ]; then reason "$config_name could not be put back (mv exited $rc)"; fi
   judge "put back"

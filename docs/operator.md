@@ -7918,7 +7918,9 @@ and runs its `install.sh` as root from that folder. The install:
     under them (D197 S5) is for [using-agentspace.md](using-agentspace.md) to say.
   - **A file at `/etc/codex/config.toml` without agentspace's mark,
     `agentspace-codex-settings-marker`, on its first line MUST be left alone**, and so MUST one at
-    `/etc/codex/config.toml.refused`. A symlink or a folder there counts as one without the mark.
+    `/etc/codex/config.toml.refused`. A symlink or a folder there counts as one without the mark. The
+    mark is read again just before each rename, so a known limit is left: a file somebody writes in
+    the instant between that look and its rename can still be moved or overwritten.
     **The program MUST NOT write `~/.codex/config.toml` or `~/.codex/rules`**, which are Codex's
     and the user's, and win over the host's file (D197 S4).
   - **In this order**: an exclusive lock, `/run/agentspace/codex-settings.lock`, waited for at most
@@ -7944,10 +7946,10 @@ and runs its `install.sh` as root from that folder. The install:
     starts with it. **It tries that once a boot**: a check that ends with the file set aside leaves
     `/run/agentspace/codex-settings-refused`, and while that is there a later check moves nothing. So
     settings that stay set aside are warned of once a boot, however often its patch run is started;
-    any other reason is warned of at each run it holds for. An install, and a check of settings in place, take that file away while they
-    work, and it is made again only when they end with the settings set aside. So a run killed while
-    they are set aside leaves none, and the next check puts them back and checks them, or the next
-    install writes them anew.
+    any other reason is warned of at each run it holds for. An install, and a check of settings in
+    place, take that file away while they work, and it is made again only when they end with the
+    settings set aside. So a run killed while they are set aside leaves none, and the next check puts
+    them back and checks them, or the next install writes them anew.
     - **A check's `<state>`** is one of these: `in place` or `put back`, then `, checked`; `in place`,
       then either of the two `, not checked` texts above; `left alone: /etc/codex/config.toml is not
       agentspace's`; `not installed`; or `still set aside: ` and then `Codex is not on this host`,
@@ -7975,6 +7977,7 @@ and runs its `install.sh` as root from that folder. The install:
     | `Codex does not start with them, so they are set aside as /etc/codex/config.toml.refused and Codex works in its usual mode` | A form failed with the file, and the second passed without it |
     | `Codex does not start with them, and /etc/codex/config.toml.refused is not agentspace's, so they were not set aside` | A form failed, and the name to set the file aside under is taken; nothing is moved |
     | `/etc/codex/config.toml could not be set aside (mv exited <n>)` | The rename to `config.toml.refused` failed |
+    | `/etc/codex/config.toml.refused is not agentspace's, so it was not put back as /etc/codex/config.toml` | A file without the mark was written there while the settings were set aside; it is left, and the next `sync` installs the settings again |
     | `/etc/codex/config.toml could not be put back (mv exited <n>)` | The rename back failed, so the file stays set aside |
 
   - **Its seam is for `box/tests` alone (D63)**: `AGENTSPACE_INSTALL_ONLY=codex` runs the step
