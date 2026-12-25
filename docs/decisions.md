@@ -10555,6 +10555,16 @@ are A1, R1 and K1. The mechanisms are the architect's. RFC 2119 keywords; the ca
     MUST NOT end a sound wait of 30 minutes. A note that names one of them warns and never ends a wait.
 - **W4 (#0532):** a run that could not be started warns, and the wait goes on. It is told only to the command that tried to start it, and `create` is not told of
   its own first try, which is a known limit.
+- **M2 (#0531), the record readers.** `main`'s readers did not refuse a version 4 record, as T02's brief said: they read a Codex session as a Claude
+  Code one, without a word.
+  - **A turn ends at `task_complete` or `turn_aborted`,** and is counted once by its `turn_id`, since a fork's file holds copies of its parent's turns.
+  - **`agentspace-agents` takes Codex's session folders from `--codex <folder>`,** which MAY be given more than once, and a note says so when the record has
+    Codex and none was given. Members for Codex are added for version 4 records alone, so an older record reads as it did.
+  - **A Codex session's tool calls are divided by its threads at work, main included.** An interval with none at work is left out of the per-agent figures and
+    is counted.
+  - **A rollout file's `source` MAY be read and MUST NOT be printed.** A word the readers do not know makes the file a thread of its own, with a note.
+  - **Compressed files (`*.jsonl.zst`) are counted as unread.** L1's two proof readers take `*.jsonl` alone too, which is a known limit of small risk: a turn's
+    `-wal` counts by itself, and L3's line says when the files fall behind.
 
 ### D198. v1.14's layout: twelve stories in two turns
 
@@ -10846,7 +10856,7 @@ standard topic and queue.
   and not deleted comes back.
 - **F4:** an id in UUIDv4's form is still taken.
 - **F5, ruled during T02 (#0538):** a message that the watch leaves in the queue unprinted or unmarked holds back the rest of its project's in the same read,
-  and no other project's. One that was printed and could not be deleted holds back nothing.
+  and no other project's. One that was printed and could not be deleted holds back nothing. The watch's first line names the new queue.
 - **Why now:** AWS does not turn a standard queue into a FIFO one, and this one is not made before v1.14's install, so today it is a code change alone.
 - **The story is E1.14-T02-S05, #0538,** with a dev lead of its own, and it `blocks` #0533, the guide. T02's cap stays 5 hours and the release's 12.
   T02 then peaks at 14 agents, 9 subagents and five dev leads, which the `2xl` lease holds.
