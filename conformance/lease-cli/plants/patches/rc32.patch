@@ -1,13 +1,13 @@
 diff --git a/crates/agentspace-cli/src/commands/show.rs b/crates/agentspace-cli/src/commands/show.rs
-index d81ed19..437b7ac 100644
+index 462aff9..16bd2ab 100644
 --- a/crates/agentspace-cli/src/commands/show.rs
 +++ b/crates/agentspace-cli/src/commands/show.rs
-@@ -116,7 +116,7 @@ pub fn show(
- ) -> Result<Value, LeaseError> {
+@@ -122,7 +122,7 @@ pub fn show(
      let mut checked = wait.map_or(now, |w| w.checked);
-     // A wait's first poll alone asks about a refusal after its check ([`read_once`]).
+     let mut heard = Heard::default();
+     // A wait's first poll alone asks about the last try after its check ([`read_once`]).
 -    let mut check_first = wait.is_some();
 +    let mut check_first = true;
      loop {
-         let (doc, stands) = read_once(world, paths, dir, id, now, check_first, sub)?;
+         let (doc, answers) = read_once(world, paths, dir, id, now, check_first, sub)?;
          check_first = false;

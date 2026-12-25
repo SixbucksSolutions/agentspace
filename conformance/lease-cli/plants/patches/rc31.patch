@@ -1,18 +1,20 @@
 diff --git a/crates/agentspace-cli/src/commands/show.rs b/crates/agentspace-cli/src/commands/show.rs
-index d81ed19..6b5e2e4 100644
+index 462aff9..d44654f 100644
 --- a/crates/agentspace-cli/src/commands/show.rs
 +++ b/crates/agentspace-cli/src/commands/show.rs
-@@ -193,7 +193,12 @@ fn read_once(
+@@ -329,6 +329,15 @@ fn read_once(
      // The document is made from the record as read, before the check, whatever the check does.
      let doc = checked(lease_document(record, now), OutputKind::Lease, sub)?;
      if record.state != "pending" {
--        return Ok((doc, Stands::Settled));
-+        let stands = if setup_refused(world, paths, record) {
-+            Stands::Refused
-+        } else {
-+            Stands::Settled
-+        };
-+        return Ok((doc, stands));
++        let mut heard = Heard::default();
++        let setup = check_setup(world, paths, record);
++        heard.poll(Answers {
++            setup,
++            pending: PendingCheck::Nothing,
++        });
++        if let Some(line) = heard.line(sub) {
++            crate::run::warn(line);
++        }
+         return Ok((doc, None));
      }
-     let refused = if check_first {
-         check_pending(world, paths, record);
+     let answers = if check_first {

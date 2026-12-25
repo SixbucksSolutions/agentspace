@@ -1,15 +1,14 @@
 diff --git a/crates/agentspace-cli/src/commands/show.rs b/crates/agentspace-cli/src/commands/show.rs
-index d81ed19..acad651 100644
+index 462aff9..b2a7156 100644
 --- a/crates/agentspace-cli/src/commands/show.rs
 +++ b/crates/agentspace-cli/src/commands/show.rs
-@@ -196,8 +196,9 @@ fn read_once(
-         return Ok((doc, Stands::Settled));
+@@ -332,8 +332,8 @@ fn read_once(
+         return Ok((doc, None));
      }
-     let refused = if check_first {
-+        let refused = setup_refused(world, paths, record);
-         check_pending(world, paths, record);
--        setup_refused(world, paths, record)
-+        refused
+     let answers = if check_first {
+-        let pending = check_pending(world, paths, record);
+         let setup = check_setup(world, paths, record);
++        let pending = check_pending(world, paths, record);
+         Answers { setup, pending }
      } else {
-         let refused = setup_refused(world, paths, record);
-         check_pending(world, paths, record);
+         let setup = check_setup(world, paths, record);

@@ -40,8 +40,8 @@ $utf8 = [Text.UTF8Encoding]::new($false)
 # dropped from both before the edit), and the fault it makes, as the README's table gives it. Written against
 # E1.05-T01-S01's commits 633bb26 (the EC2 driver) and 57df72c (the lease CLI); rr13's Rust test came in f7f5532;
 # rr6's, rr8's and rr13's were written again against 304187f's code (E1.14-T01-S02, #0523; D197 F1), after later
-# changes left their texts found no times, and make the same faults; rr14's is the operator's retire as f173fed
-# left it.
+# changes left their texts found no times, and make the same faults; rr5's and rr6's were written again against
+# 56c7b754's (E1.14-T02-S03, #0532), for the same reason; rr14's is the operator's retire as f173fed left it.
 $defs = [ordered]@{
   rr1 = @{
     File = 'crates/agentspace-driver-ec2/src/host.rs'
@@ -101,12 +101,12 @@ $defs = [ordered]@{
     File = 'crates/agentspace-driver-ec2/src/host.rs'
     Old = @'
     if !spacing_allows(attempt, success, now) {
-        return false;
+        return Due::No;
     }
 '@
     New = @'
     if !spacing_allows(attempt, success, now) && success == Some("") {
-        return false;
+        return Due::No;
     }
 '@
     Fault = 'F1''s pending starts a run on every read, D77''s 5 minutes ignored'
@@ -114,10 +114,10 @@ $defs = [ordered]@{
   rr6 = @{
     File = 'crates/agentspace-cli/src/commands/show.rs'
     Old = @'
-        if stands == Stands::Settled || now.saturating_sub(wait.begun) > wait.bound {
+        let Some(wait) = wait.filter(|w| !ends && now.saturating_sub(w.begun) <= w.bound) else {
 '@
     New = @'
-        if stands == Stands::Settled || now.saturating_sub(wait.begun) > wait.bound || wait.bound > 0 {
+        let Some(wait) = wait.filter(|w| !ends && now.saturating_sub(w.begun) <= w.bound && w.bound < 0) else {
 '@
     Fault = '--wait is read and ignored: the command answers at once'
   }

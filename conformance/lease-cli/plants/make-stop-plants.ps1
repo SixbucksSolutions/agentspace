@@ -40,6 +40,7 @@ $utf8 = [Text.UTF8Encoding]::new($false)
 # dropped from both before the edit), and the fault it makes, as the README's table gives it. Written against the
 # commit that builds the behavior, E1.05-T02-S01's own; su1, su2, su6, su7 and su14 were written again against
 # E1.08-T02-S04's (#0478), which moved `down -Unleased` out of dispatch_command, and make the same faults.
+# sp12 and sp16 were written again against 56c7b754's code (E1.14-T02-S03, #0532), and make the same faults.
 $defs = [ordered]@{
   sp1 = @{
     File = 'crates/agentspace-driver-ec2/src/stop.rs'
@@ -154,7 +155,7 @@ $defs = [ordered]@{
   sp12 = @{
     File = 'crates/agentspace-driver-ec2/src/stop.rs'
     Old = @'
-    if !start_run(ctx, &key, run, detach, STOP_START_BOUND) {
+    if !start_run(ctx, &key, run, detach, STOP_START_BOUND).begun() {
         return false;
     }
 '@
@@ -201,10 +202,11 @@ $defs = [ordered]@{
   sp16 = @{
     File = 'crates/agentspace-driver-ec2/src/host.rs'
     Old = @'
-    matches!(hosts::run_is_running_keyed(home, key), Ok(false))
+        Ok(false) => Due::Yes,
+        Ok(true) => Due::No,
 '@
     New = @'
-    matches!(hosts::run_is_running_keyed(home, key), Ok(false) | Ok(true))
+        Ok(false) | Ok(true) => Due::Yes,
 '@
     Fault = 'A run is started while the host''s provision.lock is held'
   }
