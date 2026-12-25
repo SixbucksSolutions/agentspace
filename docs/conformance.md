@@ -2617,9 +2617,12 @@ host, never a program of the laptop that the harness starts, so the harness, the
   file and `-shm` are no proof), `UnreadableCodex` (a folder or file that cannot be read counts as
   proof now), `CodexUnknownForms` (a form the check does not know proves nothing and ends no check),
   `NoCodexFolder` (both streams as before), `ThreadHistoryIsProof` (the non-empty
-  `thread_history*.sqlite-wal` alone) and `BehindTheThreadHistory` (the line on stderr when that
-  history is over 10 minutes newer than the newest rollout line). **Each case names the plant it
-  fails on** (the `C-` names of the class's docstring) in a comment of its body or its class.
+  `thread_history*.sqlite-wal` alone), `BehindTheThreadHistory` (the line on stderr when that
+  history is over 10 minutes newer than the newest rollout line) and `CodexAndClaudeReads` (on a
+  Claude Code transcript and on rollout files alike: a NUL byte hides no time, 51 times more than 5
+  minutes ahead hide no valid one, and a starting folder that is itself a symlink is read, with no
+  symlink below it followed). **Each case names the plant it fails on** (the `C-` names of the
+  class's docstring) in a comment of its body or its class.
 - **What it covers (before E1.05-T01-S02).** D11's rule, in 7 cases of its `D11Rule` class: power-off after 60 or more
   minutes with no session and no CPU work, none under 60, and each of an SSH session, a Session
   Manager session, a patch run and CPU work keeping the host up. D57's horizon rule, in 15 cases
