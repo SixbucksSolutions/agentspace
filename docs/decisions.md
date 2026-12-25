@@ -10732,6 +10732,7 @@ capitals are load-bearing.
   already:** the keeper read it at 1:08pm that day in us-east-2 and us-east-1, and it holds the largest size of either family with room to spare,
   so nothing has to be asked of AWS. Every size of both is offered in us-east-2a, b and c. In us-east-1 g6 is in a, b, c, d and f, and g6e in a, b,
   c and d.
-- **N5, open until layout:** the platform Unreal is worked on, which decides whether faults of v1.16's Windows hosts have to move into v1.15; whether
-  a GPU host is the project's one host or one of its own; the disk; NVIDIA's driver through the monthly patches; and how Unreal's window is seen.
+- **N5, the Unreal hosts are Windows** (Terry, the same day: "these will be windows so maybe we pull some of" v1.16's Windows work). So v1.15 builds the
+  GPU for `windows/amd64`. Which of v1.16's cards move into v1.15 waits on his word.
+- **N6, open until layout:** whether a GPU host is the project's one host or one of its own; the disk; NVIDIA's driver through the monthly patches; and how Unreal's window is seen.
 - **It is not laid out**, and MUST NOT be broken into stories until Terry says so.
