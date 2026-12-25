@@ -11,7 +11,7 @@ mod common;
 #[path = "common/pending.rs"]
 mod pending;
 
-use agentspace_driver_api::{Driver, Failure, LeaseRef};
+use agentspace_driver_api::{Driver, LeaseRef, PendingCheck};
 use agentspace_hosts::HostState;
 use common::*;
 use pending::*;
@@ -27,7 +27,7 @@ fn world(project: &str) -> (Fx, Arc<FakeDetach>) {
     (fx, detach)
 }
 
-fn check(fx: &Fx, d: &impl Driver, project: &str) -> Result<(), Failure> {
+fn check(fx: &Fx, d: &impl Driver, project: &str) -> PendingCheck {
     d.check_pending(
         &fx.ctx,
         &LeaseRef {
@@ -56,7 +56,7 @@ fn a_ready_host_gets_its_run_started_and_only_last_attempt_is_written() {
     fx.write_hosts(&[H::ready(PROJECT).instance(INSTANCE)]);
     let d = fx.driver_with(&detach);
     let t0 = now();
-    check(&fx, &d, PROJECT).expect("check_pending succeeds");
+    assert_eq!(check(&fx, &d, PROJECT), PendingCheck::Started);
     let t1 = now();
     let got = fx.host(PROJECT).unwrap();
     assert_eq!(
@@ -109,7 +109,7 @@ fn a_ready_host_with_a_recent_attempt_or_a_held_run_lock_starts_nothing() {
         });
         let before = fx.hosts_bytes();
         let d = fx.driver_with(&detach);
-        check(&fx, &d, PROJECT).expect("check_pending succeeds");
+        assert_eq!(check(&fx, &d, PROJECT), PendingCheck::Nothing);
         assert_eq!(detach.count(), 0, "held {held}");
         assert_eq!(fx.hosts_bytes(), before, "held {held}");
     }
@@ -127,7 +127,7 @@ fn a_creating_or_failed_host_gets_state_creating_and_its_run_when_due() {
             fx.write_hosts(&[h]);
             let d = fx.driver_with(&detach);
             let t0 = now();
-            check(&fx, &d, PROJECT).expect("check_pending succeeds");
+            assert_eq!(check(&fx, &d, PROJECT), PendingCheck::Started);
             let t1 = now();
             let got = fx.host(PROJECT).unwrap();
             assert_eq!(got.state, HostState::Creating, "{state} {attempt:?}");
@@ -153,7 +153,7 @@ fn a_creating_or_failed_host_with_a_recent_attempt_or_a_held_lock_is_left_alone(
             });
             let before = fx.hosts_bytes();
             let d = fx.driver_with(&detach);
-            check(&fx, &d, PROJECT).expect("check_pending succeeds");
+            assert_eq!(check(&fx, &d, PROJECT), PendingCheck::Nothing);
             assert_eq!(detach.count(), 0, "{state} held {held}");
             assert_eq!(fx.hosts_bytes(), before, "{state} held {held}");
         }
@@ -165,10 +165,10 @@ fn a_second_check_within_five_minutes_starts_nothing() {
     let (fx, detach) = world(PROJECT);
     fx.write_hosts(&[H::ready(PROJECT)]);
     let d = fx.driver_with(&detach);
-    check(&fx, &d, PROJECT).unwrap();
+    assert_eq!(check(&fx, &d, PROJECT), PendingCheck::Started);
     let after_first = fx.hosts_bytes();
-    check(&fx, &d, PROJECT).unwrap();
-    check(&fx, &d, PROJECT).unwrap();
+    assert_eq!(check(&fx, &d, PROJECT), PendingCheck::Nothing);
+    assert_eq!(check(&fx, &d, PROJECT), PendingCheck::Nothing);
     assert_eq!(detach.count(), 1, "At most one run in any 5 minutes");
     assert_eq!(fx.hosts_bytes(), after_first);
 }
@@ -180,7 +180,7 @@ fn a_place_and_a_check_share_the_five_minute_rule() {
     fx.write_projects(&[PROJECT]);
     let d = fx.driver_with(&detach);
     fx.place_for(&d, PROJECT).expect("Pending");
-    check(&fx, &d, PROJECT).unwrap();
+    assert_eq!(check(&fx, &d, PROJECT), PendingCheck::Nothing);
     assert_eq!(detach.count(), 1);
 }
 
@@ -193,7 +193,7 @@ fn a_listed_project_with_no_record_gets_its_record_and_its_run() {
     fx.write_projects(&[PROJECT]);
     let d = fx.driver_with(&detach);
     let t0 = now();
-    check(&fx, &d, PROJECT).unwrap();
+    assert_eq!(check(&fx, &d, PROJECT), PendingCheck::Started);
     let t1 = now();
     let got = fx.host(PROJECT).expect("The record was added");
     assert_eq!(got.state, HostState::Creating);
@@ -208,7 +208,7 @@ fn a_listed_project_with_no_record_gets_its_record_and_its_run() {
 }
 
 #[test]
-fn an_unlisted_project_with_no_record_is_left_alone_and_succeeds() {
+fn an_unlisted_project_with_no_record_is_not_listed_and_is_left_alone() {
     // `get` never makes a lease unsatisfiable, and the driver writes nothing.
     for list in [None, Some(&b"{\"version\":0,\"projects\":[]}\n"[..])] {
         let (fx, detach) = world("unlisted");
@@ -216,7 +216,7 @@ fn an_unlisted_project_with_no_record_is_left_alone_and_succeeds() {
             fx.write_projects_raw(bytes);
         }
         let d = fx.driver_with(&detach);
-        check(&fx, &d, "unlisted").expect("check_pending succeeds");
+        assert_eq!(check(&fx, &d, "unlisted"), PendingCheck::NotListed);
         assert_eq!(detach.count(), 0);
         assert!(fx.hosts_bytes().is_none(), "The registry is not written");
         assert!(!agentspace_hosts::hosts_dir(&fx.home).exists());
@@ -230,7 +230,7 @@ fn a_project_with_a_record_needs_no_list() {
     fx.write_projects_raw(b"{");
     fx.write_hosts(&[H::creating(PROJECT)]);
     let d = fx.driver_with(&detach);
-    check(&fx, &d, PROJECT).expect("A list that is not valid does not matter here");
+    assert_eq!(check(&fx, &d, PROJECT), PendingCheck::Started);
     assert_eq!(detach.count(), 1);
 }
 
@@ -244,7 +244,7 @@ fn it_never_writes_the_lease_state_file_and_never_makes_a_credential_or_an_alias
     // The state folder does not exist: it is not made.
     let ssh_before = fx.ssh_names();
     let d = fx.driver_with(&detach);
-    check(&fx, &d, PROJECT).unwrap();
+    assert_eq!(check(&fx, &d, PROJECT), PendingCheck::Started);
     assert_eq!(detach.count(), 1);
     assert!(!state.exists(), "The state folder is not made");
     assert!(!fx.has_files_of(PROJECT, ID), "No credential and no alias");
@@ -262,7 +262,7 @@ fn it_never_writes_the_lease_state_file_and_never_makes_a_credential_or_an_alias
     fx.write_leases(&[L::pending(ID, PROJECT), L::pending(OTHER_ID, PROJECT)]);
     let before = fx.leases_bytes();
     let d = fx.driver_with(&detach);
-    check(&fx, &d, PROJECT).unwrap();
+    assert_eq!(check(&fx, &d, PROJECT), PendingCheck::Started);
     assert_eq!(detach.count(), 1);
     assert_eq!(
         fx.leases_bytes(),
@@ -282,7 +282,7 @@ fn it_never_takes_the_lease_state_lock_and_never_waits_for_it() {
     let held = hold_lease_lock(&state);
     let d = fx.driver_with(&detach);
     let begun = Instant::now();
-    check(&fx, &d, PROJECT).expect("check_pending succeeds");
+    assert_eq!(check(&fx, &d, PROJECT), PendingCheck::Started);
     let took = begun.elapsed();
     assert!(
         took < Duration::from_secs(5),
@@ -293,7 +293,7 @@ fn it_never_takes_the_lease_state_lock_and_never_waits_for_it() {
 }
 
 #[test]
-fn a_held_registry_lock_starts_nothing_and_succeeds_without_waiting() {
+fn a_held_registry_lock_starts_nothing_and_says_nothing_without_waiting() {
     // Conformance C13: it tries hosts.lock once.
     for state in ["ready", "creating", "failed"] {
         let (fx, detach) = world(PROJECT);
@@ -305,7 +305,7 @@ fn a_held_registry_lock_starts_nothing_and_succeeds_without_waiting() {
         let got = check(&fx, &d, PROJECT);
         let took = begun.elapsed();
         drop(held);
-        assert!(got.is_ok(), "{state}: it succeeds");
+        assert_eq!(got, PendingCheck::Nothing, "{state}");
         assert!(
             took < Duration::from_secs(5),
             "{state}: it waited for hosts.lock: {took:?}"
@@ -323,15 +323,15 @@ fn it_runs_no_ca_check() {
     fx.write_hosts(&[H::ready(PROJECT)]);
     let detach = FakeDetach::new();
     let d = fx.driver_with(&detach);
-    check(&fx, &d, PROJECT).expect("check_pending succeeds with no CA");
+    assert_eq!(check(&fx, &d, PROJECT), PendingCheck::Started);
     assert_eq!(detach.count(), 1);
     assert!(!fx.ca_dir().exists(), "No CA is made");
 }
 
-// ---- Failures the CLI drops -----------------------------------------------------------------------------------
+// ---- What keeps a run from starting, told by its answer alone (D197 W3, W4) -----------------------------------------------------------------------------------
 
 #[test]
-fn a_registry_that_cannot_be_read_is_a_failure_and_starts_nothing() {
+fn a_registry_that_cannot_be_read_is_unreadable_and_starts_nothing() {
     for bytes in [
         &b"{"[..],
         &b"{\"version\":0,\"hosts\":[{\"project\":\"other\",\"stack\":\"agentspace-host-swimcoach\",\"state\":\"ready\"}]}\n"[..],
@@ -340,26 +340,24 @@ fn a_registry_that_cannot_be_read_is_a_failure_and_starts_nothing() {
         fx.write_projects(&[PROJECT]);
         fx.write_hosts_raw(bytes);
         let d = fx.driver_with(&detach);
-        let f = check(&fx, &d, PROJECT).expect_err("A registry that is not valid fails it");
-        fx.assert_failure_plain(&f);
+        assert_eq!(check(&fx, &d, PROJECT), PendingCheck::Unreadable);
         assert_eq!(detach.count(), 0);
         assert_eq!(fx.hosts_bytes().as_deref(), Some(bytes));
     }
 }
 
 #[test]
-fn a_project_list_that_cannot_be_read_is_a_failure_for_a_project_with_no_record() {
+fn a_project_list_that_cannot_be_read_is_unreadable_for_a_project_with_no_record() {
     let (fx, detach) = world(PROJECT);
     fx.write_projects_raw(b"{");
     let d = fx.driver_with(&detach);
-    let f = check(&fx, &d, PROJECT).expect_err("A list that is not valid fails it");
-    fx.assert_failure_plain(&f);
+    assert_eq!(check(&fx, &d, PROJECT), PendingCheck::Unreadable);
     assert_eq!(detach.count(), 0);
     assert!(fx.hosts_bytes().is_none());
 }
 
 #[test]
-fn a_missing_operator_program_is_a_failure_when_a_run_is_due_and_writes_nothing() {
+fn a_missing_operator_program_is_not_started_when_a_run_is_due_and_writes_nothing() {
     // Conformance C19's second half and C31: nothing is written, not even last_attempt_at.
     for programs in [0, 1] {
         let (mut fx, detach) = world(PROJECT);
@@ -371,9 +369,8 @@ fn a_missing_operator_program_is_a_failure_when_a_run_is_due_and_writes_nothing(
         };
         let before = fx.hosts_bytes();
         let d = fx.driver_with(&detach);
-        let f = check(&fx, &d, PROJECT).expect_err("A run is due and has no program");
-        assert!(f.message.contains("Nothing was recorded."), "{}", f.message);
-        fx.assert_failure_plain(&f);
+        // A run is due and has no program.
+        assert_eq!(check(&fx, &d, PROJECT), PendingCheck::NotStarted);
         assert_eq!(detach.count(), 0);
         assert_eq!(
             fx.hosts_bytes(),
@@ -386,24 +383,24 @@ fn a_missing_operator_program_is_a_failure_when_a_run_is_due_and_writes_nothing(
     fx.write_projects(&[PROJECT]);
     fx.ctx.operator_program = None;
     let d = fx.driver_with(&detach);
-    assert!(check(&fx, &d, PROJECT).is_err());
+    assert_eq!(check(&fx, &d, PROJECT), PendingCheck::NotStarted);
     assert!(fx.hosts_bytes().is_none());
     // And with no run due, the missing program is not looked for.
     let (mut fx, detach) = world(PROJECT);
     fx.write_hosts(&[H::ready(PROJECT).attempted_ago(60)]);
     fx.ctx.operator_program = None;
     let d = fx.driver_with(&detach);
-    check(&fx, &d, PROJECT).expect("No run is due");
+    assert_eq!(check(&fx, &d, PROJECT), PendingCheck::Nothing);
 }
 
 #[test]
-fn a_start_that_fails_fails_nothing_and_leaves_a_ready_host_ready() {
+fn a_start_that_fails_is_not_started_and_leaves_a_ready_host_ready() {
     for state in ["ready", "creating"] {
         let (fx, _) = world(PROJECT);
         fx.write_hosts(&[record(state)]);
         let detach = FakeDetach::failing("The start could not be made.");
         let d = fx.driver_with(&detach);
-        check(&fx, &d, PROJECT).expect("A start that fails fails nothing");
+        assert_eq!(check(&fx, &d, PROJECT), PendingCheck::NotStarted);
         assert_eq!(detach.count(), 1, "{state}");
         let got = fx.host(PROJECT).unwrap();
         let want = if state == "ready" {
@@ -414,7 +411,7 @@ fn a_start_that_fails_fails_nothing_and_leaves_a_ready_host_ready() {
         assert_eq!(got.state, want, "{state}");
         assert!(got.last_attempt_at.is_some(), "The attempt is recorded");
         // So the next check is not due for 5 minutes.
-        check(&fx, &d, PROJECT).unwrap();
+        assert_eq!(check(&fx, &d, PROJECT), PendingCheck::Nothing);
         assert_eq!(detach.count(), 1);
     }
 }
@@ -425,7 +422,7 @@ fn a_cmd_program_is_started_through_the_command_interpreter_here_too() {
     fx.write_hosts(&[H::ready(PROJECT)]);
     let program = fx.install_stand_in("cmd");
     let d = fx.driver_with(&detach);
-    check(&fx, &d, PROJECT).unwrap();
+    assert_eq!(check(&fx, &d, PROJECT), PendingCheck::Started);
     let start = detach.only();
     assert_eq!(
         start.program,
@@ -457,7 +454,7 @@ fn the_run_gets_the_same_four_variables_as_from_place() {
     fx.ctx.ssh_dir_env = Some(fx.ctx.ssh_dir.clone());
     fx.ctx.proxy_override = Some("my-transport --stdio".to_string());
     let d = fx.driver_with(&detach);
-    check(&fx, &d, PROJECT).unwrap();
+    assert_eq!(check(&fx, &d, PROJECT), PendingCheck::Started);
     let start = detach.only();
     assert_run_env(&start, &fx.ctx);
     assert!(start.effective("AGENTSPACE_STATE_DIR").is_some());
@@ -472,7 +469,7 @@ fn a_folder_the_cli_did_not_have_set_is_absent_from_the_run() {
     fx.state_elsewhere();
     fx.ctx.ssh_dir = fx.root.join("ssh elsewhere");
     let d = fx.driver_with(&detach);
-    check(&fx, &d, PROJECT).unwrap();
+    assert_eq!(check(&fx, &d, PROJECT), PendingCheck::Started);
     let start = detach.only();
     assert_run_env(&start, &fx.ctx);
     assert!(start.effective("AGENTSPACE_STATE_DIR").is_none());
@@ -494,7 +491,7 @@ fn it_ends_within_twenty_seconds_even_when_the_start_does_not_return() {
     let begun = Instant::now();
     let got = check(&fx, &d, PROJECT);
     let took = begun.elapsed();
-    assert!(got.is_ok(), "check_pending succeeds at the bound");
+    assert_eq!(got, PendingCheck::Started, "It is started at the bound");
     assert!(
         took < Duration::from_secs(24),
         "It waited for the start: {took:?}"
@@ -506,6 +503,6 @@ fn it_ends_within_twenty_seconds_even_when_the_start_does_not_return() {
         "last_attempt_at was written before the start"
     );
     // A second check within 5 minutes starts no second run.
-    check(&fx, &d, PROJECT).unwrap();
+    assert_eq!(check(&fx, &d, PROJECT), PendingCheck::Nothing);
     assert_eq!(detach.count(), 1);
 }

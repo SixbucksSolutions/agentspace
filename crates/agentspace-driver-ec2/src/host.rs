@@ -935,11 +935,11 @@ mod tests {
                 ),
             );
         }
-        fn check(&self, project: &str) -> Result<(), Failure> {
+        fn check(&self, project: &str) -> PendingCheck {
             self.check_on(project, "linux/arm64")
         }
         /// `check_pending` for a lease whose stored platform, which the CLI passes, is `platform`.
-        fn check_on(&self, project: &str, platform: &str) -> Result<(), Failure> {
+        fn check_on(&self, project: &str, platform: &str) -> PendingCheck {
             let lease = LeaseRef {
                 id: "3f2a9c1e-5b7d-4a60-8c11-0d2e4f6a8b90",
                 project,
@@ -1068,7 +1068,7 @@ mod tests {
         let f = fx();
         f.list("other");
         let t0 = now();
-        f.check("other").unwrap();
+        assert_eq!(f.check("other"), PendingCheck::Started);
         let t1 = now();
         let host = f.host("other").unwrap();
         assert_eq!(host.state, HostState::Creating);
@@ -1104,7 +1104,7 @@ mod tests {
         );
         // Within 5 minutes, nothing more.
         let before = f.registry();
-        f.check("other").unwrap();
+        assert_eq!(f.check("other"), PendingCheck::Nothing);
         assert_eq!(f.starts().len(), 1);
         assert_eq!(f.registry(), before);
         // Nothing of the lease state file.
@@ -1116,7 +1116,7 @@ mod tests {
     fn the_run_gets_the_four_variables_and_only_those_the_cli_set() {
         let f = fx();
         f.list("other");
-        f.check("other").unwrap();
+        assert_eq!(f.check("other"), PendingCheck::Started);
         let env = &f.starts()[0].env;
         let get = |name: &str| env.iter().find(|(n, _)| n == name).map(|(_, v)| v.clone());
         assert_eq!(
@@ -1137,7 +1137,7 @@ mod tests {
         f.ctx.ssh_dir_env = Some(ssh.clone());
         f.ctx.proxy_override = Some("relative\\proxy.cmd %h".to_string());
         f.list("other");
-        f.check("other").unwrap();
+        assert_eq!(f.check("other"), PendingCheck::Started);
         let env = &f.starts()[0].env;
         let get = |name: &str| env.iter().find(|(n, _)| n == name).map(|(_, v)| v.clone());
         assert_eq!(
@@ -1157,7 +1157,7 @@ mod tests {
         f.seed_with(
             r#"{"project":"other","stack":"agentspace-host-other","state":"ready","instance_id":"i-1234567890abcdef0"}"#,
         );
-        f.check("other").unwrap();
+        assert_eq!(f.check("other"), PendingCheck::Started);
         let host = f.host("other").unwrap();
         assert_eq!(host.state, HostState::Ready);
         assert_eq!(host.instance_id.as_deref(), Some("i-1234567890abcdef0"));
@@ -1184,7 +1184,7 @@ mod tests {
             ago(240)
         ));
         let before = f.registry();
-        f.check("other").unwrap();
+        assert_eq!(f.check("other"), PendingCheck::Nothing);
         assert!(f.starts().is_empty());
         assert_eq!(f.registry(), before);
 
@@ -1193,7 +1193,7 @@ mod tests {
             r#"{{"project":"other","stack":"agentspace-host-other","state":"failed","last_attempt_at":"{}"}}"#,
             ago(360)
         ));
-        f.check("other").unwrap();
+        assert_eq!(f.check("other"), PendingCheck::Started);
         assert_eq!(f.starts().len(), 1);
         let host = f.host("other").unwrap();
         assert_eq!(host.state, HostState::Creating);
@@ -1246,7 +1246,7 @@ mod tests {
         let f = fx();
         f.seed_with(&ran("ready", 30, Some(20)));
         let t0 = now();
-        f.check("other").unwrap();
+        assert_eq!(f.check("other"), PendingCheck::Started);
         let t1 = now();
         assert_eq!(f.starts().len(), 1, "A run that succeeded is not a retry");
         let host = f.host("other").unwrap();
@@ -1263,7 +1263,7 @@ mod tests {
         assert_eq!(host.instance_id.as_deref(), Some("i-1234567890abcdef0"));
         // The start after that one waits its 5 minutes, unless that run succeeds in turn.
         let before = f.registry();
-        f.check("other").unwrap();
+        assert_eq!(f.check("other"), PendingCheck::Nothing);
         assert_eq!(f.starts().len(), 1);
         assert_eq!(f.registry(), before);
     }
@@ -1272,7 +1272,7 @@ mod tests {
     fn a_success_in_the_same_second_as_its_attempt_is_a_success() {
         let f = fx();
         f.seed_with(&ran("ready", 30, Some(30)));
-        f.check("other").unwrap();
+        assert_eq!(f.check("other"), PendingCheck::Started);
         assert_eq!(f.starts().len(), 1);
     }
 
@@ -1288,7 +1288,7 @@ mod tests {
             let f = fx();
             f.seed_with(&record);
             let before = f.registry();
-            f.check("other").unwrap();
+            assert_eq!(f.check("other"), PendingCheck::Nothing);
             assert!(f.starts().is_empty(), "{record}");
             assert_eq!(f.registry(), before, "{record}");
         }
@@ -1300,11 +1300,11 @@ mod tests {
         f.seed_with(&ran("ready", 30, Some(20)));
         let held = hosts::try_run_lock(&f.ctx.home, "other").unwrap().unwrap();
         let before = f.registry();
-        f.check("other").unwrap();
+        assert_eq!(f.check("other"), PendingCheck::Nothing);
         assert!(f.starts().is_empty());
         assert_eq!(f.registry(), before, "Nothing is written, the success kept");
         drop(held);
-        f.check("other").unwrap();
+        assert_eq!(f.check("other"), PendingCheck::Started);
         assert_eq!(f.starts().len(), 1);
         assert_eq!(f.host("other").unwrap().last_success_at, None);
     }
@@ -1337,11 +1337,11 @@ mod tests {
         f.seed_with(r#"{"project":"other","stack":"agentspace-host-other","state":"creating"}"#);
         let held = hosts::try_run_lock(&f.ctx.home, "other").unwrap().unwrap();
         let before = f.registry();
-        f.check("other").unwrap();
+        assert_eq!(f.check("other"), PendingCheck::Nothing);
         assert!(f.starts().is_empty());
         assert_eq!(f.registry(), before);
         drop(held);
-        f.check("other").unwrap();
+        assert_eq!(f.check("other"), PendingCheck::Started);
         assert_eq!(f.starts().len(), 1);
     }
 
@@ -1351,7 +1351,7 @@ mod tests {
         f.list("other");
         let held = hosts::lock(&f.ctx.home).unwrap();
         let begun = Instant::now();
-        f.check("other").unwrap();
+        assert_eq!(f.check("other"), PendingCheck::Nothing);
         // Well under the lock's 30-second wait, which is what a wait would take, and wide enough
         // that a parallel build does not reach it.
         assert!(begun.elapsed() < Duration::from_secs(10));
@@ -1363,42 +1363,43 @@ mod tests {
     #[test]
     fn check_pending_for_a_project_not_listed_and_without_a_record_does_nothing() {
         let f = fx();
-        f.check("other").unwrap();
+        assert_eq!(f.check("other"), PendingCheck::NotListed);
         assert_eq!(f.registry(), None);
         assert!(f.starts().is_empty());
         let f = fx();
         f.write("hosts.json", "{}");
-        assert!(f.check("other").is_err());
+        assert_eq!(f.check("other"), PendingCheck::Unreadable);
         assert!(f.starts().is_empty());
     }
 
+    /// `check_pending` says that the run could not be started, and the message, which place prints, is
+    /// the program's own.
     #[test]
     fn a_program_that_cannot_be_found_fails_and_writes_nothing() {
+        let why = |f: &Fx| {
+            assert_eq!(f.check("other"), PendingCheck::NotStarted);
+            let run = operator_run(&f.ctx, &HostKey::linux_arm64("other"));
+            run.unwrap_err().message
+        };
         let mut f = fx();
         f.list("other");
         f.ctx.operator_program = Some(f.ctx.own_exe.with_file_name(OPERATOR_FILE));
         fs::remove_file(f.ctx.operator_program.as_ref().unwrap()).unwrap();
-        assert_eq!(f.check("other").unwrap_err().message, OPERATOR_NOT_BESIDE);
+        assert_eq!(why(&f), OPERATOR_NOT_BESIDE);
         f.ctx.operator_program = Some(f.ctx.home.join("stand-in.exe"));
-        assert_eq!(
-            f.check("other").unwrap_err().message,
-            OPERATOR_NAMED_MISSING
-        );
+        assert_eq!(why(&f), OPERATOR_NAMED_MISSING);
         f.ctx.operator_program = None;
-        assert_eq!(f.check("other").unwrap_err().message, OPERATOR_NOT_BESIDE);
+        assert_eq!(why(&f), OPERATOR_NOT_BESIDE);
         let cmd = f.ctx.home.join("stand-in.CMD");
         fs::write(&cmd, b"").unwrap();
         f.ctx.operator_program = Some(cmd.clone());
         f.ctx.system_root = Some(String::new());
-        assert_eq!(
-            f.check("other").unwrap_err().message,
-            OPERATOR_NO_INTERPRETER
-        );
+        assert_eq!(why(&f), OPERATOR_NO_INTERPRETER);
         assert_eq!(f.registry(), None);
         assert!(f.starts().is_empty());
 
         f.ctx.system_root = Some("C:\\Windows\\".to_string());
-        f.check("other").unwrap();
+        assert_eq!(f.check("other"), PendingCheck::Started);
         let start = &f.starts()[0];
         assert_eq!(
             start.program,
@@ -1425,7 +1426,7 @@ mod tests {
             ago(10)
         ));
         f.ctx.operator_program = None;
-        f.check("other").unwrap();
+        assert_eq!(f.check("other"), PendingCheck::Nothing);
         assert!(f.starts().is_empty());
     }
 
@@ -1436,7 +1437,7 @@ mod tests {
             ..Fake::default()
         });
         f.list("other");
-        f.check("other").unwrap();
+        assert_eq!(f.check("other"), PendingCheck::NotStarted);
         assert_eq!(f.host("other").unwrap().state, HostState::Creating);
         assert_eq!(f.starts().len(), 1);
 
@@ -1446,7 +1447,7 @@ mod tests {
         });
         f.list("other");
         let begun = Instant::now();
-        f.check("other").unwrap();
+        assert_eq!(f.check("other"), PendingCheck::Started);
         assert!(begun.elapsed() < Duration::from_secs(20));
         assert!(f.host("other").unwrap().last_attempt_at.is_some());
     }
@@ -1458,7 +1459,7 @@ mod tests {
         let f = fx();
         f.list("other");
         f.write("hosts", "a file");
-        f.check("other").unwrap();
+        assert_eq!(f.check("other"), PendingCheck::NotStarted);
         assert!(f.starts().is_empty());
         let host = f.host("other").unwrap();
         assert_eq!(host.state, HostState::Creating);
@@ -1475,14 +1476,57 @@ mod tests {
         // The host's folder's place holds a file: the start makes nothing and starts nothing.
         fs::create_dir_all(hosts::hosts_dir(&home)).unwrap();
         fs::write(hosts::host_dir(&home, "other"), b"x").unwrap();
-        start_run(
+        let start = start_run(
             &f.ctx,
             &HostKey::linux_arm64("other"),
             run,
             &detach,
             Duration::from_secs(5),
         );
+        assert_eq!(start, StartOutcome::NotBegun);
+        assert!(!start.begun());
         assert!(f.starts().is_empty());
+    }
+
+    /// What `stop.rs` is told is as before #0532: a start that was begun counts as begun, one that then
+    /// failed, panicked or has not returned included.
+    #[test]
+    fn a_start_that_was_begun_and_then_failed_still_counts_as_begun() {
+        struct Panics;
+        impl Detach for Panics {
+            fn start(
+                &self,
+                _: &Path,
+                _: &[&str],
+                _: &Path,
+                _: &[(&str, &OsStr)],
+            ) -> Result<(), String> {
+                panic!("The start panics")
+            }
+        }
+        let refuse = Fake {
+            refuse: true,
+            ..Fake::default()
+        };
+        let hang = Fake {
+            hang: Some(Duration::from_secs(5)),
+            ..Fake::default()
+        };
+        let detaches: [(SharedDetach, StartOutcome); 4] = [
+            (Arc::new(Fake::default()), StartOutcome::Started),
+            (Arc::new(hang), StartOutcome::Started),
+            (Arc::new(refuse), StartOutcome::Failed),
+            (Arc::new(Panics), StartOutcome::Failed),
+        ];
+        for (n, (detach, want)) in detaches.into_iter().enumerate() {
+            let f = fx();
+            let key = HostKey::linux_arm64("other");
+            let run = operator_run(&f.ctx, &key).unwrap();
+            let bound = Duration::from_secs(if n == 1 { 1 } else { 60 });
+            let start = start_run(&f.ctx, &key, run, &detach, bound);
+            assert_eq!(start, want, "Start {n}");
+            assert!(start.begun(), "Start {n}");
+        }
     }
 
     /// A bound already used up still begins the start, since step 4 has written
@@ -1506,9 +1550,153 @@ mod tests {
     #[test]
     fn a_project_that_is_not_normalized_makes_no_path() {
         let f = fx();
-        assert!(f.check("..").is_err());
+        assert_eq!(f.check(".."), PendingCheck::Nothing);
         assert!(f.place("..").is_err());
         assert!(f.starts().is_empty());
+    }
+
+    // ---- v1.14: what `check_pending` answers (D197 W3, W4; #0532) ------------------------------
+
+    /// A registry or a list that is not valid, or is a folder, is `Unreadable`; the list is read, and
+    /// so can be `Unreadable`, only for a project with no record.
+    #[test]
+    fn check_pending_answers_unreadable_for_a_registry_or_a_list_it_needs() {
+        for name in ["hosts.json", "projects.json"] {
+            for text in [Some("not json"), Some("{}"), Some(""), None] {
+                let f = fx();
+                f.list("other");
+                let path = f.ctx.home.join(".agentspace").join(name);
+                match text {
+                    Some(text) => fs::write(&path, text).unwrap(),
+                    None => {
+                        let _ = fs::remove_file(&path);
+                        fs::create_dir(&path).unwrap();
+                    }
+                }
+                assert_eq!(
+                    f.check("other"),
+                    PendingCheck::Unreadable,
+                    "{name} {text:?}"
+                );
+                assert!(f.starts().is_empty(), "{name} {text:?}");
+            }
+        }
+        let f = fx();
+        f.seed_with(r#"{"project":"other","stack":"agentspace-host-other","state":"creating"}"#);
+        f.write("projects.json", "not json");
+        assert_eq!(f.check("other"), PendingCheck::Started);
+    }
+
+    /// With no record on the platform, a project the list does not name is `NotListed`, and one whose
+    /// entry does not approve the platform `NotApproved`; one with a record is neither. Neither writes
+    /// or starts anything.
+    #[test]
+    fn check_pending_answers_not_listed_and_not_approved_and_writes_nothing() {
+        for platform in [ARM, AMD, WIN] {
+            for listed in [false, true] {
+                let f = fx();
+                let other = if platform == ARM { AMD } else { ARM };
+                if listed {
+                    f.list_platforms(&[other]);
+                } else {
+                    f.list("another");
+                }
+                // A host on another platform is another host.
+                f.hosts_with(&[&rec(other, "ready", "")]);
+                let before = f.registry();
+                let want = if listed {
+                    PendingCheck::NotApproved
+                } else {
+                    PendingCheck::NotListed
+                };
+                assert_eq!(f.check_on("other", platform), want, "{platform}");
+                assert!(f.starts().is_empty(), "{platform}");
+                assert_eq!(f.registry(), before, "{platform}");
+                f.hosts_with(&[&rec(platform, "creating", "")]);
+                comes_free(&f.ctx.home);
+                let with_record = f.check_on("other", platform);
+                assert_eq!(with_record, PendingCheck::Started, "{platform}");
+            }
+        }
+    }
+
+    /// Each thing that keeps a due run from starting is `NotStarted`: the registry's lock, which is a
+    /// folder here, the registry's own write, the operator program, the run lock, the host's folder and
+    /// a start that answers an error. (The thread that cannot be spawned has no test: nothing here can
+    /// make it fail.)
+    #[test]
+    fn check_pending_answers_not_started_for_a_due_run_it_cannot_start() {
+        const DUE: &str =
+            r#"{"project":"other","stack":"agentspace-host-other","state":"creating"}"#;
+        let at = |f: &Fx, name: &str| f.ctx.home.join(".agentspace").join(name);
+
+        let f = fx();
+        f.seed_with(DUE);
+        fs::create_dir(at(&f, "hosts.lock")).unwrap();
+        assert_eq!(f.check("other"), PendingCheck::NotStarted, "The lock");
+        assert!(f.starts().is_empty());
+
+        let mut f = fx();
+        f.seed_with(DUE);
+        f.ctx.operator_program = None;
+        assert_eq!(f.check("other"), PendingCheck::NotStarted, "The program");
+
+        // The host's folder is a file, so its run lock cannot be tried.
+        let f = fx();
+        f.seed_with(DUE);
+        fs::create_dir(at(&f, "hosts")).unwrap();
+        fs::write(at(&f, "hosts").join("other"), b"").unwrap();
+        let before = f.registry();
+        assert_eq!(f.check("other"), PendingCheck::NotStarted, "The run lock");
+        assert_eq!(f.registry(), before);
+        assert!(f.starts().is_empty());
+        // With a run too recent to be due there is nothing to say of the same lock.
+        f.seed_with(&ran("creating", 30, None));
+        comes_free(&f.ctx.home);
+        assert_eq!(f.check("other"), PendingCheck::Nothing, "Not due");
+
+        let f = fx_with(Fake {
+            refuse: true,
+            ..Fake::default()
+        });
+        f.seed_with(DUE);
+        assert_eq!(f.check("other"), PendingCheck::NotStarted, "The start");
+        assert_eq!(f.starts().len(), 1);
+        // Its attempt is recorded all the same, so the next is not due.
+        assert_eq!(f.check("other"), PendingCheck::Nothing);
+    }
+
+    /// A registry that can be read and not written.
+    #[cfg(unix)]
+    #[test]
+    fn check_pending_answers_not_started_for_a_registry_it_cannot_write() {
+        use std::os::unix::fs::PermissionsExt;
+        let f = fx();
+        f.list("other");
+        // The lock's file is there already, so that the folder's mode stops the write alone.
+        drop(hosts::lock(&f.ctx.home).unwrap());
+        comes_free(&f.ctx.home);
+        let dir = f.ctx.home.join(".agentspace");
+        fs::set_permissions(&dir, fs::Permissions::from_mode(0o500)).unwrap();
+        // Another user's rules, such as root's, MAY let the write through; then there is nothing to show.
+        let writable = fs::write(dir.join("probe"), b"").is_ok();
+        let answer = f.check("other");
+        fs::set_permissions(&dir, fs::Permissions::from_mode(0o700)).unwrap();
+        if !writable {
+            assert_eq!(answer, PendingCheck::NotStarted);
+            assert!(f.starts().is_empty());
+            assert_eq!(f.registry(), None);
+        }
+    }
+
+    /// Waits up to 2 seconds for a `hosts.lock` that was let go to be free: on Unix another test's
+    /// child MAY hold a dropped lock from its fork until its exec.
+    fn comes_free(home: &Path) {
+        let begun = Instant::now();
+        while hosts::try_lock(home).unwrap().is_none() {
+            assert!(begun.elapsed() < Duration::from_secs(2), "Still held");
+            std::thread::sleep(Duration::from_millis(20));
+        }
     }
 
     // ---- v0.09: D66's table (driver.md, "On a `ready` host") ----------------------------------
@@ -2310,7 +2498,7 @@ mod tests {
         stored.id = "3f2a9c1e-5b7d-4a60-8c11-0d2e4f6a8b90".to_string();
         f.leases(&[live(stored)]);
         let leases_before = fs::read(f.ctx.state_dir.join("leases.json")).unwrap();
-        f.check_on("other", WIN).unwrap();
+        assert_eq!(f.check_on("other", WIN), PendingCheck::Started);
         let starts = f.starts();
         assert_eq!(starts.len(), 1);
         assert_eq!(starts[0].args, five(WIN));
@@ -2335,7 +2523,7 @@ mod tests {
         for platform in ["windows/arm64", "linux/amd64/v3"] {
             let f = fx();
             f.list_platforms(&[platform]);
-            f.check_on("other", platform).unwrap();
+            assert_eq!(f.check_on("other", platform), PendingCheck::Nothing);
             assert!(f.starts().is_empty(), "{platform}");
             assert_eq!(f.registry(), None, "{platform}");
             assert!(!hosts::hosts_dir(&f.ctx.home).exists(), "{platform}");
@@ -2640,7 +2828,10 @@ mod tests {
                 project: "other",
                 platform,
             };
-            check_pending(&f.ctx, &lease, &f.detach).unwrap();
+            assert_eq!(
+                check_pending(&f.ctx, &lease, &f.detach),
+                PendingCheck::Started
+            );
             let starts = f.starts();
             assert_eq!(
                 starts.len(),
@@ -2911,7 +3102,7 @@ mod tests {
         );
     }
 
-    // ---- v1.13: whether a host's setup was refused (D195 R4; #0509) ----------------------------
+    // ---- v1.13: why a host's setup failed (D195 R4, #0509; every cause from D197 W3, #0532) -----
 
     /// The driver's own answer for `other` on `platform`, which starts nothing and leaves every
     /// file under the home as it was.
@@ -2957,16 +3148,16 @@ mod tests {
         f
     }
 
-    /// A note as new as the record's last start counts, a tie included, and an older one, which is
-    /// of the run before, does not.
+    /// A note as new as the record's last start counts, a tie included, and an older one is of the run
+    /// before.
     #[test]
     fn a_note_counts_unless_a_later_run_has_started() {
         const ATTEMPT: &str = "2026-12-24T09:00:00Z";
         for platform in [ARM, AMD, WIN] {
             for (noted, want) in [
-                ("2026-12-24T09:12:00Z", SetupCheck::Refused),
-                (ATTEMPT, SetupCheck::Refused),
-                ("2026-12-24T08:59:59Z", SetupCheck::NotRefused),
+                ("2026-12-24T09:12:00Z", SetupCheck::Failed(Cause::Refused)),
+                (ATTEMPT, SetupCheck::Failed(Cause::Refused)),
+                ("2026-12-24T08:59:59Z", SetupCheck::Retrying(Cause::Refused)),
             ] {
                 let f = tried(platform, ATTEMPT, noted);
                 assert_eq!(setup(&f, platform), want, "{platform} {noted}");
@@ -2974,23 +3165,38 @@ mod tests {
             // Another platform's host has a note of its own, or none.
             let f = tried(platform, ATTEMPT, ATTEMPT);
             let other = if platform == ARM { AMD } else { ARM };
-            assert_eq!(setup(&f, other), SetupCheck::NotRefused);
+            assert_eq!(setup(&f, other), SetupCheck::NotFailed);
         }
     }
 
-    /// D197 W1: `refused` alone is a refusal. A note of any other cause that counts, or an older one
-    /// of any cause, is none, so `get` and `create` answer as they did before v1.14.
+    /// Every cause of a note, with the boundary's own beside it, written out.
+    const CAUSES: [(SetupCause, Cause); 11] = [
+        (SetupCause::Refused, Cause::Refused),
+        (SetupCause::NotListed, Cause::NotListed),
+        (SetupCause::NotApproved, Cause::NotApproved),
+        (SetupCause::Unreadable, Cause::Unreadable),
+        (SetupCause::Log, Cause::Log),
+        (SetupCause::Record, Cause::Record),
+        (SetupCause::Deploy, Cause::Deploy),
+        (SetupCause::Start, Cause::Start),
+        (SetupCause::Sync, Cause::Sync),
+        (SetupCause::Bootstrap, Cause::Bootstrap),
+        (SetupCause::Place, Cause::Place),
+    ];
+
+    /// D197 W1 to W3: a note of every cause is that cause's own at the boundary, `Failed` when it is as
+    /// new as the record's last start and `Retrying` when it is older.
     #[test]
-    fn a_note_of_any_other_cause_is_no_refusal() {
+    fn a_note_of_every_cause_is_that_causes_own_answer() {
         const ATTEMPT: &str = "2026-12-24T09:00:00Z";
-        for cause in SetupCause::ALL {
+        assert_eq!(CAUSES.map(|(noted, _)| noted), SetupCause::ALL);
+        for (cause, at_the_boundary) in CAUSES {
             for noted in ["2026-12-24T09:12:00Z", ATTEMPT, "2026-12-24T08:59:59Z"] {
                 let f = tried_for(ARM, ATTEMPT, noted, cause);
-                let refused = cause == SetupCause::Refused && noted >= ATTEMPT;
-                let want = if refused {
-                    SetupCheck::Refused
+                let want = if noted >= ATTEMPT {
+                    SetupCheck::Failed(at_the_boundary)
                 } else {
-                    SetupCheck::NotRefused
+                    SetupCheck::Retrying(at_the_boundary)
                 };
                 assert_eq!(setup(&f, ARM), want, "{} {noted}", cause.word());
             }
@@ -3016,15 +3222,15 @@ mod tests {
         }
     }
 
-    /// With no note there was no refusal, whatever else is there; a time that is missing or cannot
+    /// With no note no run failed, whatever else is there; a time that is missing or cannot
     /// be read, on either side, is `Unsure`, and so are no home and a name that is not normalized.
     #[test]
-    fn a_missing_note_is_no_refusal_and_a_time_that_cannot_be_read_is_unsure() {
+    fn a_missing_note_is_no_failure_and_a_time_that_cannot_be_read_is_unsure() {
         const AT: &str = "2026-12-24T09:00:00Z";
-        assert_eq!(setup(&fx(), ARM), SetupCheck::NotRefused);
+        assert_eq!(setup(&fx(), ARM), SetupCheck::NotFailed);
         let f = fx();
         f.hosts_with(&[ARM_READY_XLARGE]);
-        assert_eq!(setup(&f, ARM), SetupCheck::NotRefused);
+        assert_eq!(setup(&f, ARM), SetupCheck::NotFailed);
 
         // The note is not whole, or holds a word that is not on the list.
         for text in [

@@ -14,7 +14,7 @@ mod common;
 #[path = "common/pending.rs"]
 mod pending;
 
-use agentspace_driver_api::{Driver, Failure, LeaseRef, Placed, Reason};
+use agentspace_driver_api::{Driver, Failure, LeaseRef, PendingCheck, Placed, Reason};
 use agentspace_hosts::{HostKey, HostState};
 use common::*;
 use pending::*;
@@ -1014,8 +1014,7 @@ fn renew_and_check_pending_take_the_platform_from_the_lease_ref_and_not_the_stat
         ["agent"],
         "The renewed certificate names the reference's platform's user"
     );
-    d.check_pending(&fx.ctx, &lease)
-        .expect("The check succeeds");
+    assert_eq!(d.check_pending(&fx.ctx, &lease), PendingCheck::Started);
     assert_eq!(
         detach.only().args,
         run_args(PROJECT, WIN),

@@ -15,7 +15,8 @@
 #![allow(dead_code)]
 
 use agentspace_driver_api::{
-    Context, Driver, Failure, LeaseRef, PlaceRequest, Placed, ProjectCheck, Reason, Renewal, SignIn,
+    Context, Driver, Failure, LeaseRef, PendingCheck, PlaceRequest, Placed, ProjectCheck, Reason,
+    Renewal, SignIn,
 };
 use std::collections::VecDeque;
 use std::ffi::OsString;
@@ -77,7 +78,7 @@ struct Shared {
     rollback: VecDeque<Result<(), Failure>>,
     check_release: VecDeque<Result<(), Failure>>,
     release: VecDeque<Result<(), Failure>>,
-    check_pending: VecDeque<Result<(), Failure>>,
+    check_pending: VecDeque<PendingCheck>,
     probe: Option<Probe>,
     issue_time: i64,
     /// From v1.0-T00: whether a `ready` place writes the lease's alias file, and a release deletes
@@ -178,8 +179,8 @@ impl Handle {
         lock(&self.0).release.push_back(answer);
     }
 
-    /// The next `check_pending` answers this; with none scripted, `Ok`.
-    pub fn script_check_pending(&self, answer: Result<(), Failure>) {
+    /// The next `check_pending` answers this; with none scripted, `Nothing`.
+    pub fn script_check_pending(&self, answer: PendingCheck) {
         lock(&self.0).check_pending.push_back(answer);
     }
 
@@ -353,7 +354,7 @@ impl Driver for FakeDriver {
         answer
     }
 
-    fn check_pending(&self, ctx: &Context, lease: &LeaseRef) -> Result<(), Failure> {
+    fn check_pending(&self, ctx: &Context, lease: &LeaseRef) -> PendingCheck {
         self.see(ctx);
         log(
             &self.shared,
@@ -365,7 +366,7 @@ impl Driver for FakeDriver {
         lock(&self.shared)
             .check_pending
             .pop_front()
-            .unwrap_or(Ok(()))
+            .unwrap_or(PendingCheck::Nothing)
     }
 
     fn check_sign_in(&self, _: Option<&Path>, _: &dyn Fn(&str) -> Option<OsString>) -> SignIn {

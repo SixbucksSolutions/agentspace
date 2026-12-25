@@ -20,7 +20,7 @@ mod common;
 #[path = "common/pending.rs"]
 mod pending;
 
-use agentspace_driver_api::{Driver, LeaseRef, Placed};
+use agentspace_driver_api::{Driver, LeaseRef, PendingCheck, Placed};
 use agentspace_driver_ec2::Ec2Driver;
 use common::*;
 use pending::*;
@@ -77,20 +77,26 @@ fn seed(fx: &Fx, state: &str, age: i64, delta: Option<i64>) -> i64 {
     at
 }
 
-/// One `get` or one `create`, which must succeed and answer `pending`.
+/// One `get`, whose check can read the records, or one `create`, which must answer `pending`.
 #[track_caller]
 fn enter(fx: &Fx, d: &Ec2Driver, via: Via) {
     match via {
-        Via::Get => d
-            .check_pending(
-                &fx.ctx,
-                &LeaseRef {
-                    id: ID,
-                    project: PROJECT,
-                    platform: "linux/arm64",
-                },
-            )
-            .expect("check_pending succeeds"),
+        Via::Get => {
+            let lease = LeaseRef {
+                id: ID,
+                project: PROJECT,
+                platform: "linux/arm64",
+            };
+            // Whether a run was started is each test's own to show, by its fake.
+            let answer = d.check_pending(&fx.ctx, &lease);
+            assert!(
+                matches!(
+                    answer,
+                    PendingCheck::Nothing | PendingCheck::Started | PendingCheck::NotStarted
+                ),
+                "The records decide it: {answer:?}"
+            );
+        }
         Via::Create => match fx.place_sized(d, PROJECT, &id_n(1), "l") {
             Ok(Placed::Pending) => {}
             other => panic!("Expected pending: {other:?}"),

@@ -8,9 +8,10 @@
 
 use std::fs::OpenOptions;
 use std::sync::Arc;
-use std::sync::atomic::{AtomicU32, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU32, Ordering};
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
+use agentspace_driver_api::SetupCause as Cause;
 use agentspace_driver_ec2::Ec2Driver;
 use agentspace_hosts::{
     HostKey, RunLock, SetupCause, host_dir_keyed, remove_run_note, run_is_running_keyed,
@@ -570,12 +571,18 @@ fn create_wait_of_an_answer_that_is_not_pending_does_not_poll() {
 
 /// The line for a refused setup, as stderr holds it.
 fn refused_text(sub: &str) -> String {
-    format!(
-        "agentspace lease {sub}: warning: The lease's host is not ready: AWS refused a command that sets it up. agentspace's keeper can say why. The lease stays pending; ask again once that is put right.\n"
-    )
+    told(sub, REFUSED)
 }
 
-/// A driver whose `check_setup` answers `Refused` once `check_pending` has been called `after`
+/// The one warning line whose end is `rest`, as stderr holds it.
+fn told(sub: &str, rest: &str) -> String {
+    format!("agentspace lease {sub}: warning: The lease's host is not ready: {rest}\n")
+}
+
+/// The end of a refusal's line, byte for byte as v1.13 wrote it.
+const REFUSED: &str = "AWS refused a command that sets it up. agentspace's keeper can say why. The lease stays pending; ask again once that is put right.";
+
+/// A driver whose `check_setup` answers a refusal once `check_pending` has been called `after`
 /// times.
 fn refusing(
     env: &Env,
@@ -587,9 +594,9 @@ fn refusing(
     let made = checks.checks.clone();
     fake.on_setup = Box::new(move || {
         if made.get() >= after {
-            SetupCheck::Refused
+            SetupCheck::Failed(Cause::Refused)
         } else {
-            SetupCheck::NotRefused
+            SetupCheck::NotFailed
         }
     });
     (vec![Box::new(fake)], checks)
@@ -644,9 +651,9 @@ fn a_get_asks_about_the_refusal_before_its_check_and_a_waits_first_read_after_it
         let made = checks.checks.clone();
         fake.on_setup = Box::new(move || {
             if made.get() == 0 {
-                SetupCheck::Refused
+                SetupCheck::Failed(Cause::Refused)
             } else {
-                SetupCheck::NotRefused
+                SetupCheck::NotFailed
             }
         });
         let mut args = vec!["lease", "get", ID_A];
@@ -696,9 +703,9 @@ fn a_refusal_that_the_next_check_would_end_still_ends_a_wait() {
         let asked = refused.clone();
         fake.on_setup = Box::new(move || {
             if asked.get() {
-                SetupCheck::Refused
+                SetupCheck::Failed(Cause::Refused)
             } else {
-                SetupCheck::NotRefused
+                SetupCheck::NotFailed
             }
         });
         let slept = Cell::new(0u32);
@@ -717,9 +724,9 @@ fn a_refusal_that_the_next_check_would_end_still_ends_a_wait() {
     }
 }
 
-/// A start of a provisioning run that is only counted.
+/// A start of a provisioning run that is only counted, and that answers an error once `refuse` is set.
 #[derive(Default)]
-struct Starts(AtomicU32);
+struct Starts(AtomicU32, AtomicBool);
 
 impl agentspace_detach::Detach for Starts {
     fn start(
@@ -730,6 +737,9 @@ impl agentspace_detach::Detach for Starts {
         _env: &[(&str, &std::ffi::OsStr)],
     ) -> Result<(), String> {
         self.0.fetch_add(1, Ordering::SeqCst);
+        if self.1.load(Ordering::SeqCst) {
+            return Err("Refused.".to_owned());
+        }
         Ok(())
     }
 }
@@ -754,7 +764,7 @@ impl Driver for Ec2Pending {
     fn release(&self, _: &Context, _: &LeaseRef) -> Result<(), Failure> {
         unreachable!("A get releases nothing")
     }
-    fn check_pending(&self, ctx: &Context, lease: &LeaseRef) -> Result<(), Failure> {
+    fn check_pending(&self, ctx: &Context, lease: &LeaseRef) -> PendingCheck {
         self.0.check_pending(ctx, lease)
     }
     fn check_sign_in(&self, _: Option<&Path>, _: &dyn Fn(&str) -> Option<OsString>) -> SignIn {
@@ -881,7 +891,7 @@ fn a_run_refused_after_more_than_five_minutes_ends_the_wait() {
     assert_eq!(waited.sleeps, 2);
     // The check of that same read started a new run, and the note no longer counts.
     assert_eq!(w.starts.0.load(Ordering::SeqCst), 1);
-    assert_eq!(w.setup(), SetupCheck::NotRefused);
+    assert_eq!(w.setup(), SetupCheck::Retrying(Cause::Refused));
 }
 
 /// D195 R4, with the same rule: a wait asked once the cause was put right, with the refused run's
@@ -891,7 +901,7 @@ fn a_run_refused_after_more_than_five_minutes_ends_the_wait() {
 fn a_wait_whose_first_check_starts_a_new_run_does_not_end_on_the_old_note() {
     let w = Ec2Wait::new();
     write_run_note(w.home(), &w.key, SetupCause::Refused, w.real - 30).unwrap();
-    assert_eq!(w.setup(), SetupCheck::Refused);
+    assert_eq!(w.setup(), SetupCheck::Failed(Cause::Refused));
     let waited = w.run(&|sleep| {
         assert_eq!(w.starts.0.load(Ordering::SeqCst), 1);
         match sleep {
@@ -965,6 +975,516 @@ fn a_failed_command_writes_its_error_document_alone_beside_a_refusal() {
     assert_eq!(w.out.exit_code, 3);
     // `err` parses the whole of stderr as one document.
     assert_eq!(err(&w.out)["code"], "not_found");
+}
+
+// ---- Why a lease stays pending (D197 W3 to W5; #0532) --------------------------------------------
+
+/// Every cause of a failed try, with the end of its line when the last try failed for it, and when a
+/// later one has begun since, each written out from lease-api.md's Output.
+const CAUSES: [(Cause, &str, &str); 11] = [
+    (
+        Cause::Refused,
+        REFUSED,
+        "AWS refused a command in an earlier try at setting it up, and a new try has begun since. The lease stays pending.",
+    ),
+    (
+        Cause::NotListed,
+        "the last try at setting it up found that its project is not on agentspace's project list. The lease stays pending.",
+        "an earlier try at setting it up found that its project is not on agentspace's project list, and a new try has begun since. The lease stays pending.",
+    ),
+    (
+        Cause::NotApproved,
+        "the last try at setting it up found that its project is not approved for the lease's platform. The lease stays pending.",
+        "an earlier try at setting it up found that its project is not approved for the lease's platform, and a new try has begun since. The lease stays pending.",
+    ),
+    (
+        Cause::Unreadable,
+        "the last try at setting it up could not read agentspace's host records or project list. The lease stays pending.",
+        "an earlier try at setting it up could not read agentspace's host records or project list, and a new try has begun since. The lease stays pending.",
+    ),
+    (
+        Cause::Log,
+        "the last try at setting it up failed at its log step. agentspace's keeper can say why. The lease stays pending, and a later try can still place it.",
+        "an earlier try at setting it up failed at its log step, and a new try has begun since. The lease stays pending.",
+    ),
+    (
+        Cause::Record,
+        "the last try at setting it up failed at its record step. agentspace's keeper can say why. The lease stays pending, and a later try can still place it.",
+        "an earlier try at setting it up failed at its record step, and a new try has begun since. The lease stays pending.",
+    ),
+    (
+        Cause::Deploy,
+        "the last try at setting it up failed at its deploy step. agentspace's keeper can say why. The lease stays pending, and a later try can still place it.",
+        "an earlier try at setting it up failed at its deploy step, and a new try has begun since. The lease stays pending.",
+    ),
+    (
+        Cause::Start,
+        "the last try at setting it up failed at its start step. agentspace's keeper can say why. The lease stays pending, and a later try can still place it.",
+        "an earlier try at setting it up failed at its start step, and a new try has begun since. The lease stays pending.",
+    ),
+    (
+        Cause::Sync,
+        SYNC,
+        "an earlier try at setting it up failed at its sync step, and a new try has begun since. The lease stays pending.",
+    ),
+    (
+        Cause::Bootstrap,
+        "the last try at setting it up failed at its bootstrap step. agentspace's keeper can say why. The lease stays pending, and a later try can still place it.",
+        "an earlier try at setting it up failed at its bootstrap step, and a new try has begun since. The lease stays pending.",
+    ),
+    (
+        Cause::Place,
+        "the last try at setting it up failed at its place step. agentspace's keeper can say why. The lease stays pending, and a later try can still place it.",
+        "an earlier try at setting it up failed at its place step, and a new try has begun since. The lease stays pending.",
+    ),
+];
+
+const SYNC: &str = "the last try at setting it up failed at its sync step. agentspace's keeper can say why. The lease stays pending, and a later try can still place it.";
+const SYNC_RETRIED: &str = "an earlier try at setting it up failed at its sync step, and a new try has begun since. The lease stays pending.";
+const NOT_STARTED: &str = "a try at setting it up could not be started. agentspace's keeper can say why. The lease stays pending, and a later try can still place it.";
+const NOT_LISTED: &str = "its project is not on agentspace's project list. agentspace's keeper can put that right. The lease stays pending; ask again once that is put right.";
+const NOT_APPROVED: &str = "its project is not approved for the lease's platform. agentspace's keeper can put that right. The lease stays pending; ask again once that is put right.";
+const UNREADABLE: &str = "agentspace's host records or project list could not be read. agentspace's keeper can put that right. The lease stays pending; ask again once that is put right.";
+
+/// The three answers of a check that end a wait when two polls in a row give the same one.
+const FOUND: [(PendingCheck, &str); 3] = [
+    (PendingCheck::NotListed, NOT_LISTED),
+    (PendingCheck::NotApproved, NOT_APPROVED),
+    (PendingCheck::Unreadable, UNREADABLE),
+];
+
+/// The driver's two answers at one poll.
+type Poll = (SetupCheck, PendingCheck);
+
+const QUIET: Poll = (SetupCheck::NotFailed, PendingCheck::Nothing);
+
+/// `answer` from a check whose host's last try did not fail.
+fn check_says(answer: PendingCheck) -> Poll {
+    (SetupCheck::NotFailed, answer)
+}
+
+/// A last try that failed, and a check with nothing to say.
+fn failed_for(cause: Cause) -> Poll {
+    (SetupCheck::Failed(cause), PendingCheck::Nothing)
+}
+
+/// The commands that say why: a plain `get`, `get --wait` and `create --wait`, by name.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum By {
+    Get,
+    GetWait,
+    CreateWait,
+}
+
+const WAITS: [By; 2] = [By::GetWait, By::CreateWait];
+
+impl By {
+    fn sub(self) -> &'static str {
+        match self {
+            By::Get | By::GetWait => "get",
+            By::CreateWait => "create",
+        }
+    }
+}
+
+/// Runs `by` for a `pending` lease whose driver gives `polls`, one at each read and the last again
+/// after it, and whose check at the read numbered `ready_at` makes it `ready`. A wait's bound is 10
+/// seconds, so one that nothing ends reads 4 times and sleeps 3.
+fn polled(by: By, polls: &[Poll], ready_at: Option<u32>) -> Waited {
+    let env = Env::new();
+    let args: &[&str] = match by {
+        By::Get => &["lease", "get", ID_A],
+        By::GetWait => &["lease", "get", ID_A, "--wait"],
+        By::CreateWait => &["lease", "create", "--project", "demo", "--wait"],
+    };
+    if by != By::CreateWait {
+        pending_a(&env);
+    }
+    let log = Log::default();
+    let placed = (by == By::CreateWait).then_some(Placed::Pending);
+    let (mut fake, _) = checking_fake(&env, &log, placed, ready_at, None, Box::new(|| {}));
+    let at = |polls: &[Poll], n: usize| polls[n.min(polls.len() - 1)];
+    let (setups, checks) = (Cell::new(0), Cell::new(0));
+    let (first, second) = (polls.to_vec(), polls.to_vec());
+    fake.on_setup = Box::new(move || at(&first, setups.replace(setups.get() + 1)).0);
+    fake.on_pending = Box::new(move || at(&second, checks.replace(checks.get() + 1)).1);
+    let bound = [("AGENTSPACE_WAIT_SECONDS", "10")];
+    let w = run_waiting(&env, args, &[Box::new(fake)], &[ID_A], &bound);
+    assert!(!log_of(&log).iter().any(|l| l.contains("release")));
+    w
+}
+
+/// The lease is printed `pending`, exit 0, exactly as with a driver that has nothing to say, after
+/// `sleeps` sleeps, and stderr is exactly the one line that ends with `rest`, or nothing.
+#[track_caller]
+fn assert_told(by: By, polls: &[Poll], sleeps: u32, rest: Option<&str>) {
+    let w = polled(by, polls, None);
+    assert_eq!(doc(&w.out)["state"], "pending", "{by:?} {polls:?}");
+    let quiet = polled(by, &[QUIET], None);
+    assert!(quiet.out.stderr.is_empty(), "{by:?}");
+    assert_eq!(w.out.stdout, quiet.out.stdout, "{by:?} {polls:?}");
+    let want = rest.map(|r| told(by.sub(), r)).unwrap_or_default();
+    let stderr = String::from_utf8_lossy(&w.out.stderr);
+    assert_eq!(stderr, want, "{by:?} {polls:?}");
+    assert_eq!(w.sleeps, sleeps, "{by:?} {polls:?}");
+}
+
+/// How many times a wait of [`polled`] sleeps when nothing ends it before its bound.
+const TO_THE_BOUND: u32 = 3;
+
+/// Every cause of a note, in each of its two forms, is told in its own words, once: by a `get` at once,
+/// and by a wait as it ends, however many reads found it. The last try's refusal alone ends a wait, at
+/// its first read here: a note of a step, of a try before the present one, and of a project not
+/// listed, not approved or records not read, does not.
+#[test]
+fn every_cause_of_a_failed_try_is_told_once_and_a_refusal_alone_ends_a_wait() {
+    for (cause, failed, retried) in CAUSES {
+        for (setup, rest) in [
+            (SetupCheck::Failed(cause), failed),
+            (SetupCheck::Retrying(cause), retried),
+        ] {
+            let polls = [(setup, PendingCheck::Nothing)];
+            assert_told(By::Get, &polls, 0, Some(rest));
+            let sleeps = if setup == SetupCheck::Failed(Cause::Refused) {
+                0
+            } else {
+                TO_THE_BOUND
+            };
+            for by in WAITS {
+                assert_told(by, &polls, sleeps, Some(rest));
+            }
+        }
+    }
+}
+
+/// Every answer of the check: a start that failed is told, and the wait goes on; the three that only a
+/// person can put right are told, and end a wait at its second read, the first poll counted; and there
+/// is nothing to say of a run that was started, or was not due.
+#[test]
+fn every_answer_of_the_check_is_told_once_and_three_of_them_end_a_wait_when_found_twice() {
+    let not_started = [check_says(PendingCheck::NotStarted)];
+    assert_told(By::Get, &not_started, 0, Some(NOT_STARTED));
+    for by in WAITS {
+        assert_told(by, &not_started, TO_THE_BOUND, Some(NOT_STARTED));
+    }
+    for (answer, rest) in FOUND {
+        let polls = [check_says(answer)];
+        assert_told(By::Get, &polls, 0, Some(rest));
+        for by in WAITS {
+            assert_told(by, &polls, 1, Some(rest));
+        }
+    }
+    for answer in [PendingCheck::Nothing, PendingCheck::Started] {
+        for setup in [SetupCheck::NotFailed, SetupCheck::Unsure] {
+            assert_told(By::Get, &[(setup, answer)], 0, None);
+            for by in WAITS {
+                assert_told(by, &[(setup, answer)], TO_THE_BOUND, None);
+            }
+        }
+    }
+}
+
+/// One bad read alone, at any poll, does not end a wait: a lease that is `ready` later is printed
+/// `ready`, exit 0, with nothing on stderr. One at the last read is told, as how things stand then, and
+/// does not end the wait before its bound.
+#[test]
+fn one_bad_read_alone_does_not_end_a_wait() {
+    for by in WAITS {
+        for (answer, rest) in FOUND {
+            for bad in 0..3 {
+                let mut polls = [QUIET; 4];
+                polls[bad] = check_says(answer);
+                let w = polled(by, &polls, Some(3));
+                assert_eq!(doc(&w.out)["state"], "ready", "{by:?} {answer:?} {bad}");
+                assert!(w.out.stderr.is_empty(), "{by:?} {answer:?} {bad}");
+                assert_eq!(w.sleeps, 3, "{by:?} {answer:?} {bad}");
+                assert_told(by, &polls, TO_THE_BOUND, None);
+            }
+            let last = [QUIET, QUIET, QUIET, check_says(answer)];
+            assert_told(by, &last, TO_THE_BOUND, Some(rest));
+        }
+    }
+}
+
+/// Two polls in a row that find the same one end a wait, wherever they fall, and any other answer
+/// between two starts the count again: a good read, a start, a start that failed, or another of the
+/// three.
+#[test]
+fn two_bad_reads_in_a_row_end_a_wait_and_another_answer_between_starts_the_count_again() {
+    for by in WAITS {
+        for (answer, rest) in FOUND {
+            let bad = check_says(answer);
+            assert_told(by, &[bad, bad, QUIET], 1, Some(rest));
+            assert_told(by, &[QUIET, bad, bad, QUIET], 2, Some(rest));
+            let others = [
+                PendingCheck::Nothing,
+                PendingCheck::Started,
+                PendingCheck::NotStarted,
+                PendingCheck::NotListed,
+                PendingCheck::NotApproved,
+                PendingCheck::Unreadable,
+            ];
+            for other in others.into_iter().filter(|o| *o != answer) {
+                let between = [bad, check_says(other), bad, QUIET];
+                let last = (other == PendingCheck::NotStarted).then_some(NOT_STARTED);
+                assert_told(by, &between, TO_THE_BOUND, last);
+                let again = [bad, check_says(other), bad, bad];
+                assert_told(by, &again, TO_THE_BOUND, Some(rest));
+            }
+        }
+        // Three polls, each another of the three, end nothing, and the last is told.
+        let polls = [
+            check_says(PendingCheck::NotListed),
+            check_says(PendingCheck::NotApproved),
+            check_says(PendingCheck::Unreadable),
+            check_says(PendingCheck::NotListed),
+        ];
+        assert_told(by, &polls, TO_THE_BOUND, Some(NOT_LISTED));
+    }
+}
+
+/// What a wait remembers from one poll to the next, and what makes it forget: the line is for how things
+/// stand as the command ends, and is one however many things were heard.
+#[test]
+fn a_wait_tells_how_things_stand_as_it_ends() {
+    let failed = failed_for(Cause::Sync);
+    let retried = (SetupCheck::Retrying(Cause::Sync), PendingCheck::Nothing);
+    let unsure = (SetupCheck::Unsure, PendingCheck::Nothing);
+    let no_start = check_says(PendingCheck::NotStarted);
+    let started = check_says(PendingCheck::Started);
+    let failed_no_start = (failed.0, PendingCheck::NotStarted);
+    let failed_and_started = (failed.0, PendingCheck::Started);
+    let retried_no_start = (retried.0, PendingCheck::NotStarted);
+    let cases: [(&[Poll], Option<&str>); 13] = [
+        // The note: the last answer that could tell.
+        (&[failed, unsure], Some(SYNC)),
+        (&[failed, QUIET], None),
+        (&[failed, retried], Some(SYNC_RETRIED)),
+        (&[failed_for(Cause::Deploy), failed], Some(SYNC)),
+        (&[failed_and_started, retried], Some(SYNC_RETRIED)),
+        // The start: kept through a poll with nothing to say, cleared by one that was made, or by a try
+        // that has failed since.
+        (&[no_start, QUIET], Some(NOT_STARTED)),
+        (&[no_start, retried], Some(NOT_STARTED)),
+        (&[no_start, unsure], Some(NOT_STARTED)),
+        (&[no_start, started, QUIET], None),
+        (&[no_start, failed], Some(SYNC)),
+        (&[no_start, failed_and_started, retried], Some(SYNC_RETRIED)),
+        // A start that failed in the very poll that read the note is still a start that failed.
+        (&[failed_no_start], Some(NOT_STARTED)),
+        (&[failed, retried_no_start, retried], Some(NOT_STARTED)),
+    ];
+    for by in WAITS {
+        for (polls, rest) in cases {
+            assert_told(by, polls, TO_THE_BOUND, rest);
+        }
+    }
+}
+
+/// A wait that saw a failure, and then a refusal, ends there and names the refusal alone.
+#[test]
+fn a_wait_that_saw_a_failure_and_then_a_refusal_names_the_refusal() {
+    let refused = failed_for(Cause::Refused);
+    let no_start = check_says(PendingCheck::NotStarted);
+    for by in WAITS {
+        let polls = [failed_for(Cause::Sync), no_start, refused];
+        assert_told(by, &polls, 2, Some(REFUSED));
+    }
+}
+
+/// When more than one thing applies at one read, one is told: a refusal, then what the check found, then
+/// a start that failed, then the note.
+#[test]
+fn one_line_is_told_when_more_than_one_thing_applies() {
+    for (answer, rest) in FOUND {
+        let refused = [(SetupCheck::Failed(Cause::Refused), answer)];
+        assert_told(By::Get, &refused, 0, Some(REFUSED));
+        for setup in [
+            SetupCheck::Failed(Cause::Sync),
+            SetupCheck::Retrying(Cause::Refused),
+        ] {
+            assert_told(By::Get, &[(setup, answer)], 0, Some(rest));
+            for by in WAITS {
+                assert_told(by, &[(setup, answer)], 1, Some(rest));
+            }
+        }
+        // A start that failed at the poll before is not told over what this one found.
+        let polls = [check_says(PendingCheck::NotStarted), check_says(answer)];
+        assert_told(By::GetWait, &polls, 2, Some(rest));
+    }
+    let both = (SetupCheck::Failed(Cause::Refused), PendingCheck::NotStarted);
+    assert_told(By::Get, &[both], 0, Some(REFUSED));
+    let both = (SetupCheck::Retrying(Cause::Sync), PendingCheck::NotStarted);
+    assert_told(By::Get, &[both], 0, Some(NOT_STARTED));
+}
+
+/// A lease that is no longer `pending` as the command ends gets no line, whatever the reads before it
+/// heard.
+#[test]
+fn a_lease_that_is_ready_at_the_end_says_nothing() {
+    for by in WAITS {
+        for polls in [
+            [failed_for(Cause::Sync), failed_for(Cause::Sync)],
+            [(SetupCheck::Retrying(Cause::Refused), PendingCheck::Nothing); 2],
+            [check_says(PendingCheck::NotStarted); 2],
+            [check_says(PendingCheck::Unreadable), QUIET],
+        ] {
+            let w = polled(by, &polls, Some(2));
+            assert_eq!(doc(&w.out)["state"], "ready", "{by:?} {polls:?}");
+            assert!(w.out.stderr.is_empty(), "{by:?} {polls:?}");
+            assert_eq!(w.sleeps, 2, "{by:?} {polls:?}");
+        }
+    }
+}
+
+/// A command that fails after it has heard something writes its error document alone: here the lease is
+/// gone at the wait's third read.
+#[test]
+fn a_wait_that_fails_writes_its_error_document_alone_whatever_it_heard() {
+    for poll in [
+        failed_for(Cause::Sync),
+        check_says(PendingCheck::NotStarted),
+    ] {
+        let env = Env::new();
+        pending_a(&env);
+        let log = Log::default();
+        let (mut fake, _) = checking_fake(&env, &log, None, None, Some(2), Box::new(|| {}));
+        fake.on_setup = Box::new(move || poll.0);
+        fake.on_pending = Box::new(move || poll.1);
+        let args = ["lease", "get", ID_A, "--wait"];
+        let w = run_waiting(&env, &args, &[Box::new(fake)], &[], &[]);
+        assert_eq!(w.out.exit_code, 3);
+        assert_eq!(w.sleeps, 2);
+        // `err` parses the whole of stderr as one document.
+        assert_eq!(err(&w.out)["code"], "not_found");
+    }
+}
+
+/// A plain `create` and a `list` say nothing of any of it.
+#[test]
+fn a_plain_create_and_a_list_say_nothing_of_a_hosts_setup() {
+    for args in [
+        &["lease", "create", "--project", "demo"][..],
+        &["lease", "list"],
+    ] {
+        let env = Env::new();
+        pending_a(&env);
+        let mut fake = Fake::new("fake", &Log::default());
+        fake.placed = Placed::Pending;
+        fake.on_setup = Box::new(|| SetupCheck::Failed(Cause::Refused));
+        fake.on_pending = Box::new(|| PendingCheck::NotListed);
+        let w = run_waiting(&env, args, &[Box::new(fake)], &[ID_B], &[]);
+        assert_eq!(w.out.exit_code, 0, "{args:?}");
+        assert!(w.out.stderr.is_empty(), "{args:?}");
+        assert_eq!(w.sleeps, 0, "{args:?}");
+    }
+}
+
+// ---- The same, through the EC2 driver ------------------------------------------------------------
+
+/// Ends a run that the host's lock says is running: it fails for `cause`, 2 seconds ago, and lets the
+/// lock go.
+fn run_fails(w: &Ec2Wait, run: &RefCell<Option<RunLock>>, cause: SetupCause) {
+    write_run_note(w.home(), &w.key, cause, w.real - 2).unwrap();
+    run.borrow_mut().take();
+    comes_free("The run's lock", || {
+        !run_is_running_keyed(w.home(), &w.key).unwrap()
+    });
+    registry_comes_free(w);
+}
+
+/// Waits for `hosts.lock`, which each check takes and lets go, so that the next check gets it.
+fn registry_comes_free(w: &Ec2Wait) {
+    comes_free("hosts.lock", || {
+        agentspace_hosts::try_lock(w.home()).unwrap().is_some()
+    });
+}
+
+/// D197 W2 and W3: two waits watch one host, both begun before its run fails. The one that polls first
+/// reads the failure, and its check starts a new run; the other is a run late, and is told of the same
+/// failure as an earlier try's. A refusal ends the first at once, and the second waits on.
+#[test]
+fn two_watchers_of_one_host_both_learn_of_one_failure() {
+    for (cause, first_line, first_sleeps, second_line) in [
+        (SetupCause::Sync, SYNC_RETRIED, 13, SYNC_RETRIED),
+        (SetupCause::Refused, REFUSED, 2, CAUSES[0].2),
+    ] {
+        let w = Ec2Wait::new();
+        let run = RefCell::new(try_run_lock_keyed(w.home(), &w.key).unwrap());
+        assert!(run.borrow().is_some());
+        let first: RefCell<Option<Waited>> = RefCell::new(None);
+        let second = w.run(&|sleep| {
+            registry_comes_free(&w);
+            if sleep == 1 {
+                // The other watcher's whole wait, during this one's first sleep.
+                let waited = w.run(&|sleep| {
+                    registry_comes_free(&w);
+                    if sleep == 2 {
+                        assert_eq!(w.starts.0.load(Ordering::SeqCst), 0);
+                        run_fails(&w, &run, cause);
+                    }
+                });
+                *first.borrow_mut() = Some(waited);
+            }
+        });
+        let first = first.into_inner().unwrap();
+        assert_eq!(doc(&first.out)["state"], "pending");
+        assert_eq!(
+            String::from_utf8_lossy(&first.out.stderr),
+            told("get", first_line)
+        );
+        assert_eq!(first.sleeps, first_sleeps);
+        assert_eq!(doc(&second.out)["state"], "pending");
+        assert_eq!(
+            String::from_utf8_lossy(&second.out.stderr),
+            told("get", second_line)
+        );
+        assert_eq!(second.sleeps, 13, "The second waits to its bound");
+        // The failure led to one new run, which both waited on.
+        assert_eq!(w.starts.0.load(Ordering::SeqCst), 1);
+    }
+}
+
+/// D197 W3 and W4: what the EC2 driver finds as it checks. A project taken off the list, with its host's
+/// record gone, ends the wait at its second read; a start that answers an error does not, and is told
+/// at the end though no later read of this command tries again.
+#[test]
+fn what_the_ec2_drivers_check_finds_is_told() {
+    let w = Ec2Wait::new();
+    let registry = w.env.state_dir().join("hosts.json");
+    std::fs::write(&registry, r#"{"version":0,"hosts":[]}"#).unwrap();
+    let waited = w.run(&|_| registry_comes_free(&w));
+    assert_eq!(doc(&waited.out)["state"], "pending");
+    let stderr = String::from_utf8_lossy(&waited.out.stderr);
+    assert_eq!(stderr, told("get", NOT_LISTED));
+    assert_eq!(waited.sleeps, 1);
+    assert_eq!(w.starts.0.load(Ordering::SeqCst), 0);
+
+    // The same registry unreadable at one read, and whole again by the next, ends nothing.
+    let w = Ec2Wait::new();
+    let registry = w.env.state_dir().join("hosts.json");
+    let whole = std::fs::read(&registry).unwrap();
+    std::fs::write(&registry, "{").unwrap();
+    let waited = w.run(&|sleep| {
+        registry_comes_free(&w);
+        match sleep {
+            1 => std::fs::write(&registry, &whole).unwrap(),
+            3 => w.env.put(vec![record(ID_A, "ready", Some("ec2"))]),
+            _ => {}
+        }
+    });
+    assert_eq!(doc(&waited.out)["state"], "ready");
+    assert!(waited.out.stderr.is_empty());
+    assert_eq!(waited.sleeps, 3);
+
+    let w = Ec2Wait::new();
+    w.starts.1.store(true, Ordering::SeqCst);
+    let waited = w.run(&|_| registry_comes_free(&w));
+    assert_eq!(doc(&waited.out)["state"], "pending");
+    let stderr = String::from_utf8_lossy(&waited.out.stderr);
+    assert_eq!(stderr, told("get", NOT_STARTED));
+    assert_eq!(waited.sleeps, 13);
+    assert_eq!(w.starts.0.load(Ordering::SeqCst), 1);
 }
 
 // ---- The command line ----------------------------------------------------------------------------
