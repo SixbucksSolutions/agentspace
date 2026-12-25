@@ -355,7 +355,7 @@ if (Get-Selected 'place-call') {
   $name = "${pv}: a placement that fails as a whole, the lease state lock being held, warns and exits 0 as before and leaves the note of place (plants rc12-note-any-failure, sn1-only-refused, sn8-place-none)"
   Invoke-HpInHome -Name $name -Body {
     param($h, $s)
-    Initialize-SnHome $h $s -Rules @((Get-SnHeldRule))
+    Initialize-SnHome $h $s -State 'ready' -Rules @((Get-SnHeldRule))
     $p = New-HpProblems
     $held = $null
     $t0 = [DateTime]::UtcNow
