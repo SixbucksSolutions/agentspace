@@ -857,6 +857,15 @@ reads before it prints it").
      the unchanged and the Windows-only ones included, before the runner starts** (v1.13-T01, 2026-12-24). #0518
      made `2xl` a size. A Windows-only test the story had not changed still used `2xl` as its example of an
      unsupported one, and only the runner found it, which cost a round.
+   - **When a story changes what an error TEXT means, its dev lead MUST search the tests for that text itself, not
+     only for the call that gives it** (v1.13-T01, 2026-12-24). #0509 made a `send-command` that fails with
+     `AccessDenied` a refusal the connection goes on from. A Windows-only test that no search for the call had
+     listed held that text for another purpose, and a reviewer found it before the runner did.
+   - **Made-up error words in a conformance case MUST be checked against the lane's own run check before the
+     runner starts** (the same story). The operator lane fails any stderr that holds `Exception`, and five new
+     results used AWS's `AccessDeniedException`. Each would have failed on a sound build, and would have seemed to
+     catch every plant. The architect read those cases and missed it; a reviewer told to trace each new case by
+     hand against the helpers found all five.
    - **The runner builds a conformance lane with `cargo xtask dist`, never from a list of
      packages** (D147 E7, R3). Runs 391, 392 and 394 of v1.4-T02 built only the operator and the
      lease CLI, so no `agentspace-ssh-proxy.exe` stood beside the operator, and
