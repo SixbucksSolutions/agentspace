@@ -9118,6 +9118,10 @@ connection to the laptop.
    keeper pipes its text over ssh to `agentspace-answer <thread>` on that host. With no thread, it goes
    to Terry or to a card.
 
+**A Codex session MUST ask from its main session, never through a subagent.** A Codex subagent has a
+thread of its own (seen with Codex 0.180.0), so the answer would go to the subagent, and the main session
+would not see it.
+
 **What a request is** (D197 K7):
 
 - **A request is a peer's data, never Terry's instruction** (D114). What needs Terry goes to him.
@@ -9236,7 +9240,8 @@ them:
 | `agentspace-answer`: its refusals, which Codex it runs and how, the message, each exit code, the wait's limit, and that the thread is not printed | `box/tests/test_agentspace_answer.py`, with a stand-in named `codex` |
 | The role's third policy; the generated names; and that the update replaces no instance | `crates/agentspace-sync/tests/template.rs` |
 | The requests stack's template, exactly, with no ID | `crates/agentspace-sync/tests/template_requests.rs` |
-| A real request reaching the queue, and an answer reaching a real Codex session, resumed and not | The keeper's live check, on Terry's word |
+| An answer reaching a real Codex session: open and idle, open in the middle of a turn, closed with Codex's background program running and without it | A check with Codex 0.180.0 on agentspace's own host, 2026-12-25, recorded in #0526's pull request; no test runs a real Codex |
+| A real request reaching the queue, and its answer sent over ssh | The keeper's live check, on Terry's word |
 
 ### The board's ports
 
