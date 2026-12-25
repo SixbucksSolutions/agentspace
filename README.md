@@ -872,8 +872,9 @@ no sign-in** (D181 G1 to G8, closing card #0009):
 - **Claude Code needs none**: the desktop app signs each SSH session in itself. **A host needs Claude
   Code's own sign-in only for a script or hook that runs `claude` there**, and then step 5 signs it
   in.
-- **Codex is not signed in**, and nothing of agentspace's uses it. The bootstrap still installs both
-  tools, as the profile promises.
+- **Codex needs Terry's sign-in by hand, once per new host, for a project that runs it** (D197 A1): step 5
+  signs it in. A project that runs Claude Code alone leaves it signed out. The bootstrap installs both
+  tools either way, as the profile promises.
 - **gh and git use the project's GitHub token on a Linux host**, once it is stored on
   the laptop, by `agentspace project create` at a console or by `agentspace-operator github-token
   -Project <project>` (D181 G4, D191 P6): the token push puts it on the host at the next connection,
@@ -949,7 +950,10 @@ the alias `agentspace-host.<project>.linux-amd64`. A Windows host's is
    - **With no token stored**, sign gh in by hand: `gh auth login`, HTTPS and the web browser, as
      [Signing the tools in](#signing-the-tools-in) gives it.
    - **Claude Code**, only for a script or hook that runs `claude` on the host: `claude`, then its
-     URL-and-code option. Codex is not signed in.
+     URL-and-code option.
+   - **Codex**, only for a project that runs it: `codex login --device-auth`, which prints a link and a
+     one-time code for the laptop's browser, then `codex login status` to check it
+     ([using-agentspace.md, Signing Codex in](docs/using-agentspace.md#signing-codex-in)).
 6. **Clone the project's checkout once gh works**, with the project's token or its sign-in, never
    before, since a private repository needs gh's credential (D52):
 
@@ -996,7 +1000,7 @@ Linux procedure:
   Windows PowerShell 5.1 is the fallback if the desktop app's session fails under Git Bash, and the
   change then goes back to D97. Every command below that runs at the host's prompt is typed in Git
   Bash.
-- **Codex is not on a Windows host** (D97), where a Linux host has it installed and not signed in.
+- **Codex is not on a Windows host** (D97), where a Linux host has it installed.
 - **Sign-ins are kept as files in `agent`'s profile, readable by `agent` and Administrators
   alone** (Q23, in [decisions.md](docs/decisions.md), closed by Terry on 2026-11-26): gh's token in
   its config file, `hosts.yml` in `%APPDATA%\GitHub CLI`, and, on a host whose scripts run
@@ -1302,7 +1306,8 @@ RFC 2119 keywords; the capitals are load-bearing.
   The template's user data runs only at first boot, so editing it changes nothing on a live box.
 - **The laptop's `~/.claude/CLAUDE.md` is the source; the box's copy MUST NOT be edited.**
   `sync` replaces it. After changing the laptop copy, run `sync`; a Claude session already
-  running on the box picks it up only when a new session starts.
+  running on the box picks it up only when a new session starts. The same `sync` makes Codex's
+  `~/.codex/AGENTS.md` from it (D197 R3), which MUST NOT be edited there either.
 - **The box MUST run in the laptop's time zone**
   ([D32](docs/decisions.md#d32-a-leases-box-runs-in-the-laptops-time-zone)), so agents there
   report times in Terry's local time and offset under his rule, unchanged. The token push sets it.
@@ -1448,7 +1453,9 @@ done once per host, by Terry, at the host's shell prompt, under the steps of
 - **Claude Code needs no sign-in on a host**: the desktop app signs each SSH session in itself. It
   is signed in on a host only for a script or hook that runs `claude` there: run `claude` and
   choose the option that shows a URL and a code.
-- **Codex is not signed in**, and nothing of agentspace's uses it.
+- **Codex on a Linux host, for a project that runs it:** `codex login --device-auth`, by Terry, once per new
+  host, then `codex login status` to check it (D197 A1; [using-agentspace.md, Signing Codex
+  in](docs/using-agentspace.md#signing-codex-in)). It is not on a Windows host (D97).
 
 ## Logs
 
