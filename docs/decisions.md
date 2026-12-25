@@ -10733,6 +10733,18 @@ capitals are load-bearing.
   so nothing has to be asked of AWS. Every size of both is offered in us-east-2a, b and c. In us-east-1 g6 is in a, b, c, d and f, and g6e in a, b,
   c and d.
 - **N5, the Unreal hosts are Windows** (Terry, the same day: "these will be windows so maybe we pull some of" v1.16's Windows work). So v1.15 builds the
-  GPU for `windows/amd64`. Which of v1.16's cards move into v1.15 waits on his word.
+  GPU for `windows/amd64`. v1.16's Windows work moves into v1.15 by D202.
 - **N6, open until layout:** whether a GPU host is the project's one host or one of its own; the disk; NVIDIA's driver through the monthly patches; and how Unreal's window is seen.
 - **It is not laid out**, and MUST NOT be broken into stories until Terry says so.
+
+### D202. v1.16's Windows work moves into v1.15, and v1.16 keeps what holds on every host
+
+**Terry, 2026-12-25: "1.16 (wiindows hosts) into 1.15", then "Or merge if all of 1.16 is windows?".** RFC 2119 keywords; the capitals are
+load-bearing.
+- **It is not all Windows, so the two releases are not merged.** #0535 (D200) and #0498, a region with no network that leaves its leases pending, hold
+  on every platform, and stay.
+- **Moved whole from #0337 to v1.15's epic, #0536:** #0274, the idle check that does not run on a new Windows host's first boot; #0313, the keeper's
+  check, which cannot read a Windows host's proof of life and so never releases its lease; #0275, Windows Update during the first boot; #0272, two
+  faults of `sync`'s output; and the notes of a Windows host's GitHub token (D182 L7) and of a `touch` that reaches a Windows host (D171 G4).
+- **#0337 stays v1.16 under a new title**, "Hosts nobody can reach, and a region with no network that says so". v1.17 (#0338) does not move.
+- **Neither is laid out**, and neither MAY be broken into stories until Terry says so.

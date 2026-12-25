@@ -167,7 +167,7 @@ is one warning line on stderr, which a caller MUST NOT read as a failure.
 |---|---|---|
 | `touch` of a `ready` lease whose platform starts with `linux/`, and `renew`, once the record is written and the lease state lock is free, make one ssh connection to the lease's `ssh.host_alias`, for up to 90 seconds, which stamps the host's proof file and starts the host if it is stopped (D171 G4, D172 K6) | [`touch`](#agentspace-lease-touch), [`renew`](#agentspace-lease-renew), [Concurrency and atomicity](#concurrency-and-atomicity) | No: no document changes |
 | A host that cannot be reached is one warning line on stderr, `agentspace lease <touch or renew>: warning: The lease's host could not be reached: <why>. Its proof of life is recorded on this machine only.`, with the exit code and the document unchanged (D172 K6) | [Output](#output), [`touch`](#agentspace-lease-touch), [`renew`](#agentspace-lease-renew) | No: stderr is text, and a success MAY already write a warning line |
-| A `pending` lease, which has no host alias yet, and, until v1.16, a `windows/amd64` lease start no connection, so a `touch` of either still records proof on the caller's machine only, which holds off the keeper's release and not the host's own stop (D171 G4, D172 K6) | [`touch`](#agentspace-lease-touch) | No |
+| A `pending` lease, which has no host alias yet, and, until v1.15, a `windows/amd64` lease start no connection, so a `touch` of either still records proof on the caller's machine only, which holds off the keeper's release and not the host's own stop (D171 G4, D172 K6) | [`touch`](#agentspace-lease-touch) | No |
 | `AGENTSPACE_SSH_CMD`, a check's variable that names the ssh a `touch` or a `renew` starts in place of Windows OpenSSH's; a caller in normal use MUST NOT set it (D172 K7) | [Environment](#environment) | No |
 | The help of `renew` gains two lines, and the help of `touch` replaces two lines with four | [`renew`](#agentspace-lease-renew), [`touch`](#agentspace-lease-touch) | No: help is text, not a document |
 
@@ -3092,7 +3092,7 @@ of one lease is proof for every lease of its host
     started`, `ssh exited <n>` or `ssh did not end within 90 seconds`.
 - **A `pending` lease and a `windows/amd64` lease start no connection, and keep the gap D158 U8
   described** (D171 G4): a `pending` lease because it has no host alias yet, and a `windows/amd64`
-  lease until v1.16, because a Windows host has no `sshrc` to stamp. For them the proof is recorded
+  lease until v1.15, because a Windows host has no `sshrc` to stamp. For them the proof is recorded
   in the lease's record on the caller's machine alone, and it holds off the keeper's release of the host's leases (D153 F13), not the
   host's own stop, which reads only proof on the host: its proof file, its transcripts and its boot.
   - **A host whose only proof for an hour is such a `touch`, or one whose connection failed, stops
