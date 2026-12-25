@@ -10529,6 +10529,21 @@ are A1, R1 and K1. The mechanisms are the architect's. RFC 2119 keywords; the ca
   runs failed before the change and none after it. The driver tries once by design, since its next check tries again.
 - **W3 (for #0532):** for a lease, `not-listed`, `not-approved` and `unreadable` come from the driver's `check_pending`, not from the note.
 
+**Rulings during T02** (architect, 2026-12-25). Where one differs from the text above, it is right.
+- **S5 (#0533):** a Codex session opened in the checkout commits there, and in a worktree inside it, with no approval. One opened in a worktree itself
+  cannot. So the guide says to open Codex in the checkout.
+- **K8 (#0533):** `codex queue` fails inside the sandbox, where `~/.codex` cannot be written. It works from a terminal, or as a command that Codex runs
+  outside its sandbox on approval.
+- **The guide (#0533)** says how things are from v1.14, and keeps one line for a host that does not have it yet, where `command -v agentspace-ask` finds
+  nothing: Codex there still runs under `agentspace-touch --`.
+- **R3 (#0530):** the program exits 1 when it could not write and 3 for a file that is not agentspace's, and `sync` gives one warning, whatever failed, with
+  its own exit code unchanged. Where `AGENTS.override.md` is there, Codex reads it in place of agentspace's file, and `sync` says so.
+- **W3 (#0532):** the one line is written as the command ends, for what stands then; a lease that is `ready` gets none.
+  - **A project or platform not approved, and records that cannot be read, end a `--wait` only when two polls in a row find the same one,** since one bad read
+    MUST NOT end a sound wait of 30 minutes. A note that names one of them warns and never ends a wait.
+- **W4 (#0532):** a run that could not be started warns, and the wait goes on. It is told only to the command that tried to start it, and `create` is not told of
+  its own first try, which is a known limit.
+
 ### D198. v1.14's layout: twelve stories in two turns
 
 **On D197's words of Terry's.** RFC 2119 keywords; the capitals are load-bearing. **T01 MUST NOT start until he has reviewed this
@@ -10584,6 +10599,11 @@ breakdown and says so**, and T02 takes a word of its own.
   install, and the keeper program's restart. Each host's role changes at its next full run after the install.
 - **N7, after the install:** agentspace's own host is synced, then CitiesSpire's, on Terry's word, since it is the real case; its stopgap
   `agentspace-touch -- codex` ends there.
+  **Changed 2026-12-25 (T02, #0533), the order of the install:**
+  - **The keeper program is restarted on the new build before any host's Codex sessions stop running under `agentspace-touch --`.** Until then the
+    laptop reads Claude Code's work alone, and releases the host's leases after an hour.
+  - **A `sync` alone is not enough for a host that Codex works on.** bubblewrap comes with the bootstrap, and the right to publish a request with the
+    host's own stack, so CitiesSpire's host takes v1.14 by a full provisioning run, which its next lease makes once the host has stopped.
 - **N8, if it is too full**, T01-S08 and T02-S03 (#0521) are the ones to move to v1.15 (#0337), on Terry's word (D196).
 - **N9, the `v1.14` milestone** is added when #0499 enters In Progress on his approval.
 
@@ -10813,6 +10833,8 @@ standard topic and queue.
 - **F3:** the watch keeps its list of requests it has seen, `requests.log`. FIFO drops a repeated send within 5 minutes alone, and a message that was read
   and not deleted comes back.
 - **F4:** an id in UUIDv4's form is still taken.
+- **F5, ruled during T02 (#0538):** a message that the watch leaves in the queue unprinted or unmarked holds back the rest of its project's in the same read,
+  and no other project's. One that was printed and could not be deleted holds back nothing.
 - **Why now:** AWS does not turn a standard queue into a FIFO one, and this one is not made before v1.14's install, so today it is a code change alone.
 - **The story is E1.14-T02-S05, #0538,** with a dev lead of its own, and it `blocks` #0533, the guide. T02's cap stays 5 hours and the release's 12.
   T02 then peaks at 14 agents, 9 subagents and five dev leads, which the `2xl` lease holds.
