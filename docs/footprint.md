@@ -476,8 +476,8 @@ it says otherwise.
 - **`procs`, `pss_kib` and `rss_kib` cover the whole attributed set**, orphans included, not the
   session's live tree alone.
 - **`agentspace-footprint` reads a record from before this story unchanged**, and the new members
-  change none of its figures. Its JSON has the same shape for every format: a record from 2 holds
-  no swap, so its swap figures are `null`.
+  change none of its figures. Its JSON has the same shape for a record from 1, 2 or 3: one from 2
+  holds no swap, so its swap figures are `null`.
 
 ### How orphans are attributed
 
@@ -686,13 +686,16 @@ From E1.09-T02-S01 (#0483; D177, M7):
   one, as "last seen" then, since the work MAY go on past the window or the record; then, for swap,
   either "No swap figures", when no sample read holds it, or a count of the samples left out of the
   swap figures. A window that keeps no sample gets neither swap note.
-- **The JSON has one shape for every record**, from 1, 2 or 3: the same keys, `null` where a record
-  has nothing to say.
+- **The JSON has one shape for every record from 1, 2 or 3:** the same keys, `null` where a record
+  has nothing to say. A record from 4 adds members to it, and changes none
+  (["What both readers do with a record from 4"](#what-both-readers-do-with-a-record-from-4)).
 
 ### How `agentspace-agents` reads the record
 
 Story E1.09-T02-S02 (#0484) made it use `transcript_id` and `ended` (D177, M8). It reads a record
-from 1, 2 or 3, and its figures for a record from 1 or 2 are what they were.
+from 1, 2 or 3, and its figures for a record from 1 or 2 are what they were. In a record from 4 this
+section holds for Claude Code's sessions, and Codex's are read as
+["What both readers do with a record from 4"](#what-both-readers-do-with-a-record-from-4) says.
 
 - **A session joins the transcript its live lines name**, by its file name, whatever the
   transcript's working directories and times.
@@ -765,8 +768,9 @@ than the 128 KiB that is read and that bound cuts its `CLAUDE_PID`: version 3 to
 | session | `agent` | `"claude"` or `"codex"`, on every session line, live or ended. A line with no `agent` is from an earlier version, and is Claude Code's |
 | session | `shared` | `true` on the lines of Codex's shared session. Every other session line has no such member |
 
-- **A record from 4 is read with T02-S02's readers** (E1.14-T02-S02, #0531). The readers of
-  v1.09-T02 take it too, and ignore both members, so they read a Codex session as a Claude Code one.
+- **A record from 4 MUST be read with the readers of E1.14-T02-S02 (#0531) or later**, which take both
+  members as ["What both readers do with a record from 4"](#what-both-readers-do-with-a-record-from-4)
+  says. Readers from before that story read a Codex session as a Claude Code one, and say nothing of it.
 - **Codex MUST NOT enter the sizing fit of D131** before turns of it are measured (D197, M4).
 
 ### Which Codex process is which
@@ -886,6 +890,150 @@ from 3 or 4 has a fifth, with Claude Code alone as well:
 - **The size:** all that the reaped process had used, and had itself reaped, once. It happened in 2 of
   40,000 made-up trees with Codex, for 2 and 0.4 CPU seconds.
 
+### What both readers do with a record from 4
+
+Story E1.14-T02-S02 (#0531; D197, M3 and M4). A record is from 4 or later when its start line's
+`sampler` is `agentspace-sample` and a number of 4 or more. **A record from 1, 2 or 3 reads to the byte
+as it did, in both programs.** A session is Codex's when its first live line in the window has the
+`agent` `"codex"`, and Claude Code's otherwise.
+
+**`agentspace-footprint` says whose each session is, and changes no figure:**
+
+- **In the JSON, each session has `agent`,** `"claude"` or `"codex"`, **and `shared`,** `true` or `false`,
+  right after `cwd`.
+- **In the Markdown, the Sessions table has an Agent column:** `Claude Code`, `Codex` or `Codex, shared`.
+- **The shared session's label is `Codex shared <first 8 characters of its ID>`,** in both formats and both
+  programs, since it has no folder.
+
+**`agentspace-agents` divides a Codex session's tool calls among its threads.** A Codex conversation is a
+thread, and so is each of its subagents. Each thread has a rollout file, which says when it worked:
+
+```
+agentspace-agents <record.jsonl> <transcripts folder> [--codex <folder>]... [--from <ISO 8601>] [--to <ISO 8601>] [--json]
+```
+
+- **`--codex` names a folder of rollout files, and MAY be given more than once:** Codex keeps them under
+  `~/.codex/sessions`, and moves the archived ones to `~/.codex/archived_sessions`. Every `*.jsonl` file at
+  any depth is read, each once, and no symlink is followed.
+- **A folder that is not there, or no `--codex` at all, is a note and never a failure.** When no folder is read,
+  Codex's agents are not counted. The note names the Codex sessions, which then have self figures only, and
+  says which two figures of the host leave Codex out: its Codex agents peak, which is `null`, and its subagents
+  peak, which counts Claude Code's alone.
+- **With a record from before 4, no Codex folder is read**, and one line on stderr says so.
+- **No text of a rollout file is printed,** in an error either: only a thread's ID, checked to be a UUID, times
+  and counts. No path, file name or working folder of one is.
+
+**When a thread is at work.** It is at work while one of its turns runs, and counts once however many do.
+
+- **A turn runs from its `task_started` line to the `task_complete` or `turn_aborted` line** with the same
+  `turn_id`, by the lines' own times.
+- **A turn with no such end runs to the latest line before the file's next turn,** or to the file's latest
+  line. A note counts those in the window.
+- **Turns are cut to the window**, from its first host sample to its last. One that touches none of it is in
+  no figure.
+- **A repeated turn is counted once.** A fork copies its first thread's turns into its own file, and an archived
+  copy holds the same ones again. Of several turns with one `turn_id`, the one that started first is kept, then
+  the one that ends last.
+- **A turn that started before its file's thread was made is a copy, and is never counted,** since a thread
+  cannot have worked before it was made. Its `started_at` is compared with the time in the file's first
+  `session_meta` line. That is how a copy is known when its original is gone, as when the first thread's
+  file was deleted or is in a folder that was not given.
+- **Two counts say what was left out, each with its note,** in every file read and not in the window alone:
+  - **Repeated:** the same `turn_id` is counted from another place, so no work is missing.
+  - **Dropped:** the turn started before its file's thread was made, and its `turn_id` is counted nowhere. Each
+    `turn_id` counts once. The first thread's work is then missing from every figure.
+- **A wrong drop would be a thread's own turn, left out,** if a clock set back had put its start before the
+  making of its thread. It would look like this: a dropped turn is counted though every folder was given and
+  no file was deleted, and a session has intervals with none at work while its tool calls use CPU, or a
+  thread too few and so per-agent figures too high. Such a figure MUST be reported with the note.
+
+**Which session a thread belongs to.** The record names no thread, so this is worked out. A thread and its
+subagents are one family, named by its main thread, and go by how the main thread was started, its
+`source`:
+
+- **`exec`, `cli` or a `source` these programs do not know: it ran alone, in a process of its own.** The
+  family's turns go to a Codex session that is not shared.
+  - **The two MUST have a working folder's checkout in common, and a turn of the main thread MUST fit the
+    session's life,** from its first live line to its last, give or take three intervals.
+  - **The best pairs are taken first:** an exact working folder in common before a checkout alone; then the
+    least difference in seconds between the main thread's first start and last end and the session's; then
+    the session's place in the record.
+  - **A `codex exec` runs one thread, so it is never in a session beside another family.** A terminal that runs
+    alone MAY hold several.
+  - **Two sessions live at the same time never hold one family.** Two that are not MAY, as when
+    `codex exec resume` goes on with a thread.
+  - **A turn goes to one session alone.** One that fits two sessions holding its family goes to the one whose
+    life it overlaps most, or lies nearest to when it touches neither, and to the earlier in the record on
+    a tie. A session whose family's turns all go to another is joined to none.
+  - **A turn that fits no such session belongs to none,** and never to the shared session.
+  - **An unknown `source` is any but `exec`, `cli` and `vscode`,** a word, an object or none at all, on a main
+    thread. It goes by a terminal's rules, its work counts in the host's Codex agents, and a note names the
+    thread and never prints the `source`.
+- **`vscode`, or a main thread whose file is missing: it ran under the background program.** Each turn goes to the
+  shared session whose life it overlaps most. Only one that overlaps none is looked for among the sessions of
+  their own, by the rules above.
+
+Claude Code's sessions are joined to their transcripts among themselves, as before. A Codex session bars no
+transcript, ties with none and is never given one.
+
+**The divisor.** A Codex session's tool calls are divided by its threads at work at that moment, main and
+subagent. **A moment with none at work gives no per-agent and no main-alone figure,** where a Claude Code
+session's main agent always counts. **An interval with none at work stays in every total of the session:** its self
+figures and its count of intervals hold it, and Intervals none at work says how many there were. "Main agent
+alone" is one thread at work that is a main thread.
+
+**The JSON's new members,** for a record from 4 alone. Every other member keeps its name and its place:
+
+| Where | Member | What it holds |
+| --- | --- | --- |
+| `host` | `codex_agents_peak`, `codex_agents_peak_at` | The most Codex threads at work at one sample, whether or not they belong to a session, and the first such sample's time. `null` when no Codex folder was read, and the time also when the peak is 0 |
+| Session | `agent`, `shared` | As in `agentspace-footprint` |
+| Session | `agents_peak` | The largest divisor at one sample. For Claude Code, its subagents and 1; `null` when the session is joined to nothing |
+| Session | `threads` | The sorted IDs of the threads with a turn in a Codex session, and `null` for Claude Code |
+| Session, `intervals` | `several_mains`, `none_working` | The intervals with two or more main threads at work and no subagent, and with nothing at work. Both 0 for Claude Code. With the two there were, they add up to the session's intervals |
+| `notes` | `codex_folders_missing`, `codex_folder_given` | How many `--codex` folders are not there, and whether any was given |
+| `notes` | `codex_sessions_unjoined`, `codex_sessions_guessed` | The Codex sessions joined to no thread, and those joined by working folder and time |
+| `notes` | `codex_threads_unjoined` | The threads with a turn in the window that belongs to no session |
+| `notes` | `codex_files_unread` | How many files could not be read, or name no thread. A folder inside that could not be listed counts as one |
+| `notes` | `codex_parent_missing` | The subagents with a turn in the window whose main thread's file is not there |
+| `notes` | `codex_source_unknown` | The main threads with a turn in the window whose `source` is not a known one |
+| `notes` | `codex_turns_repeated`, `codex_turns_dropped` | How many turns were left out in every file read: as repeats of one that is counted, and as copies whose original is not there |
+| `notes` | `codex_turns_open` | How many turns in the window have no end |
+| `notes` | `codex_lines_malformed` | How many lines were skipped: each is no JSON object, or is of a kind that is used and lacks what is needed from it |
+
+- **A Codex session's `transcript` is `null`, and `subagents` counts its threads that are subagents.** One joined to
+  no thread has `[]` for `threads`, and `null` for every figure but its own process's.
+- **`subagents_peak` of `host` counts Codex's subagents too,** those of the sessions joined.
+- **`sessions_unjoined` and `sessions_naming_none` name Claude Code's sessions alone.**
+
+**The Markdown** has a count of the Codex threads read, the two host figures as columns, and in its
+Sessions table the columns Agent, Agents peak, Intervals several mains and Intervals none at work. A Codex
+session's Transcript column gives how many threads it has. Each member of `notes` with something to say has
+one line in the Notes, after the ones there were. When no folder was read and a Codex session is in the
+window, one line says so for the folders and the sessions together.
+
+**The known limits:**
+
+- **A thread is joined to a session of its own by a guess, by folder and time,** and it can be wrong. A note names
+  each such session.
+- **Two terminals that run alone in one folder can be told apart by time alone.**
+- **A `codex exec` that Claude Code ran has no row,** since its processes are that Claude Code session's tools.
+  Its thread is counted in the host's Codex agents alone, and that session's tool calls are not divided by
+  it. When a `codex exec` with a row of its own ran in the same checkout at the same time, the better match in
+  folder and time gets that row.
+- **A thread keeps the `source` it was made with.** One made by `codex exec` and later resumed in a terminal is in
+  no session's row, unless a session of its own fits it. The other way round, a shared terminal's thread
+  resumed by `codex exec` goes to the shared session while one is live.
+- **A terminal started with `--enable` or `--disable` that changes no feature has a row with its own process
+  alone.** Its commands and its threads are in the shared session's row.
+- **A turn that waits on a person, for an approval say, is at work.** The files do not say when it waited.
+
+### Codex and the sizing fit
+
+**No figure of Codex enters D131's fit yet** (D197, M4). That fit comes from turns of Claude Code alone, so a
+plan with Codex agents is sized by it unchanged. A figure of Codex from these readers MUST NOT be used to size
+a host before turns of Codex are measured.
+
 ## Measure a new project
 
 **A project's agent measures its own turn by README's
@@ -908,14 +1056,20 @@ runs this analysis, which needs the turn's transcripts as well as its record.
      `--claude-worktrees-<name>`, so the measurer MUST fetch every folder whose name starts with the
      checkout's folder name, not the checkout's folder alone. That is what ItineraryWatch
      v0.1-T01's run showed (#0282), not a documented rule.
-   - **They MUST NOT be copied into the repo,** quoted at length in a repo file, or used as test
-     fixtures. They hold prompts and tool output.
+   - **When Codex worked in the turn, fetch its rollout files too:** `~/.codex/sessions/`, and
+     `~/.codex/archived_sessions/` when it is there, each to a folder of its own beside the transcripts.
+     Codex keeps them in folders by date, `<yyyy>/<mm>/<dd>`, and a thread that worked in the turn can have
+     been started on an earlier day, so the measurer SHOULD fetch the whole of each folder.
+   - **None of these files, Claude Code's or Codex's, MAY be copied into the repo,** quoted at length in a
+     repo file, or used as test fixtures. They are conversations, and hold prompts and tool output.
 4. **Run the analysis,** on the laptop, from the folder holding the record:
 
    ```
-   py -3 C:/Projects/agentspace/box/system/agentspace-agents <run>.jsonl <transcripts folder> [--from <ISO 8601>] [--to <ISO 8601>] [--json]
+   py -3 C:/Projects/agentspace/box/system/agentspace-agents <run>.jsonl <transcripts folder> [--codex <folder>]... [--from <ISO 8601>] [--to <ISO 8601>] [--json]
    ```
 
+   - **`--codex`** names a folder of Codex's rollout files, once for each folder fetched in step 3. Without
+     it, Codex's agents are not counted, and its sessions have self figures only.
    - **`--from` and `--to`** keep the samples inside the window, both ends included, and each MUST
      carry a UTC offset, such as `2026-11-18T06:16:28-08:00`.
    - **`--json`** prints one object, with the keys `run`, `host`, `sessions` and `notes`.
@@ -928,7 +1082,9 @@ runs this analysis, which needs the turn's transcripts as well as its record.
    say which sessions were looked for by working directory and time, which is a guess, which were
    left with no transcript because another session named it, and which named and joined the same one
    while both were live, so that a subagent can be counted in both ("How `agentspace-agents` reads
-   the record", above). A figure with a note against it MUST be reported with the note.
+   the record", above). For Codex they say which sessions were joined to a thread by a guess or to
+   none, and which threads belong to no session ("What both readers do with a record from 4", above).
+   A figure with a note against it MUST be reported with the note.
 6. **Report the measurement's own load apart** from the agents', as this document does: the
    sampler, the connection and any observer.
    - **An observer SHOULD sleep to its next snapshot in one call** (D33), never poll each second.

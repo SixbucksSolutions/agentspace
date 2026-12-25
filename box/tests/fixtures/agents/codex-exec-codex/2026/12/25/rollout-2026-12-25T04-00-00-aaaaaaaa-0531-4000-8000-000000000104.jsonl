@@ -1,0 +1,3 @@
+{"timestamp":"2026-12-25T09:01:51.000Z","type":"session_meta","payload":{"id":"aaaaaaaa-0531-4000-8000-000000000104","session_id":"aaaaaaaa-0531-4000-8000-000000000104","source":"exec","cwd":"/home/ubuntu/proj/.claude/worktrees/w1","timestamp":"2026-12-25T09:01:51.000Z"}}
+{"timestamp":"2026-12-25T09:01:52.000Z","type":"event_msg","payload":{"type":"task_started","turn_id":"turn-104","started_at":1798189312}}
+{"timestamp":"2026-12-25T09:02:02.000Z","type":"event_msg","payload":{"type":"task_complete","turn_id":"turn-104"}}

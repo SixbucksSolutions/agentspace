@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Divide each session's tool calls among its working agents: an agentspace-sample record joined to transcripts.
 
-Usage: agentspace-agents <record.jsonl> <transcripts folder> [--from <ISO 8601>] [--to <ISO 8601>] [--json]
+Usage: agentspace-agents <record.jsonl> <transcripts folder> [--codex <folder>]... [--from <ISO 8601>] [--to <ISO 8601>] [--json]
 
 It reads the record that agentspace-sample writes (its format is pinned on card #0069) the way
 agentspace-footprint does, joins each recorded session to its Claude Code transcript, and reads
@@ -12,9 +12,17 @@ another session live at the same time names. A session's tool calls are then div
 its working agents: its subagents running at that moment plus its main agent. After a session ends
 no agent of it is working, so every session figure comes from its live lines alone, and the notes
 count the ended lines ("ended": true) left out. It prints Markdown, or with --json one JSON object
-holding the same numbers. Decisions D33 and D177 (M8). Python 3, standard library only, so it runs
-on the box and on the laptop alike. Exit 0, or 2 with a message on stderr for a missing file or
-folder, a record with no valid start line, or bad arguments.
+holding the same numbers. Decisions D33, D177 (M8) and D197 (M3). Python 3, standard library only,
+so it runs on the box and on the laptop alike. Exit 0, or 2 with a message on stderr for a missing
+file or folder, a record with no valid start line, or bad arguments.
+
+A record from agentspace-sample 4 on holds Codex's sessions too. Their threads are read from the
+rollout files under each --codex folder, and a Codex session's tool calls are divided by its threads
+at work at that moment, main and subagent. The sampler names no thread, so the session that every
+Codex terminal shares takes the threads of the background program by time, and a session of its own
+takes a thread by working directory and time, which is a guess. A --codex folder that is not there
+is a note, never a failure. No text of a rollout file is printed: only threads' IDs, times and
+counts. A record from before 4 reads to the byte as it did, and no --codex folder is read for it.
 """
 
 import argparse
@@ -30,6 +38,10 @@ GAP_FACTOR = 3
 PROG = "agentspace-agents"
 DIVISOR = ("the session's tool calls divided by its working agents: "
            "its subagents running at that moment plus its main agent")
+CODEX_DIVISOR = ("For Codex it is the session's threads at work at that moment, main and subagent, "
+                 "and a moment with none at work gives no figure.")
+CODEX_ALONE = "For Codex these are the moments when one main thread was at work alone."
+SAMPLER = re.compile(r"agentspace-sample 0*([0-9]*)")
 
 
 def die(message):
@@ -162,6 +174,19 @@ def read_record(path):
         except OSError as err:
             die("cannot read %s: %s" % (path, err.strerror or err))
     return lines, skipped
+
+
+def first_start(lines):
+    """The record's first valid start line, or None."""
+    return next((obj for kind, obj, _when in lines if kind == "start"), None)
+
+
+def names_agents(start):
+    """Whether the record is from "agentspace-sample 4" or later, whose lines say whose a session is."""
+    sampler = start.get("sampler")
+    found = SAMPLER.fullmatch(sampler) if is_str(sampler) else None
+    # Told from the digits, since int() refuses a very long run of them.
+    return found is not None and (len(found.group(1)) > 1 or found.group(1) >= "4")
 
 
 # ---------------------------------------------------------------------------------------------
@@ -544,6 +569,337 @@ def join(record_sessions, transcripts):
 
 
 # ---------------------------------------------------------------------------------------------
+# Codex's rollout files, for a record from agentspace-sample 4 on (D197, M3).
+#
+# A thread writes one *.jsonl file, and a subagent is a thread with a parent. A rollout file is a
+# conversation: only the values named below are taken from it, and only a thread's ID, checked to be
+# a UUID, its times and counts MAY be printed. No path, file name or folder of one MAY be, in an
+# error either.
+# ---------------------------------------------------------------------------------------------
+
+UUID = re.compile(r"[0-9a-fA-F]{8}(-[0-9a-fA-F]{4}){3}-[0-9a-fA-F]{12}")
+TURN_ENDS = ("task_complete", "turn_aborted")
+SOURCES = ("exec", "cli", "vscode")
+
+
+def _text(value):
+    """A string that is not empty, else None."""
+    return value if is_str(value) and value else None
+
+
+def _rollout_line(raw):
+    """A rollout line's (time or None, what it says, its payload).
+
+    What it says is "session_meta", "turn_context", "task_started", "task_complete" or
+    "turn_aborted"; None for a line that is not used; and "malformed" for one that is no JSON
+    object, or that is used and lacks what is needed from it.
+    """
+    try:
+        obj = json.loads(raw)
+    except (ValueError, RecursionError):
+        obj = None
+    if not isinstance(obj, dict):
+        return None, "malformed", None
+    when = parse_time(obj.get("timestamp"))
+    kind = obj.get("type")
+    payload = obj.get("payload")
+    if kind == "session_meta":
+        # Never passed over: a later one names the thread this one was forked from.
+        return when, kind, payload if isinstance(payload, dict) else {}
+    if kind not in ("turn_context", "event_msg"):
+        return when, None, None
+    if not isinstance(payload, dict):
+        return when, "malformed", None
+    if kind == "event_msg":
+        kind = payload.get("type")
+        if kind != "task_started" and kind not in TURN_ENDS:
+            return when, None, None
+        if when is None or _text(payload.get("turn_id")) is None:
+            return when, "malformed", None
+    return when, kind, payload
+
+
+def _made_before(payload, made):
+    """Whether a turn started before its file's thread was made, so is a copy from another thread."""
+    started = payload.get("started_at")
+    if made is None or not (is_int(started) or isinstance(started, float)):
+        return False
+    return started < math.floor(made.timestamp())
+
+
+def _scan_rollout(path, tally):
+    """Read one rollout file: its thread, or None when it names none. OSError escapes.
+
+    The thread is {"id", "parent": the parent thread's id or None, "main": the main thread's id or
+    None, "source": one of SOURCES or None for any other, "cwds": its working folders, "turns":
+    [{"turn": its id, "thread": the thread's id, "start", "end", "open": whether the file has no
+    end for it, "early": whether it started before the thread was made}, ...]}. Malformed lines are
+    counted in tally["malformed"].
+    """
+    meta = None
+    cwds = set()
+    started = []  # [the turn's payload, its start, the latest time before the next turn's start]
+    ends = {}
+    latest = None
+    with open(path, "r", encoding="utf-8-sig", errors="replace", newline=None) as handle:
+        for raw in handle:
+            when, kind, payload = _rollout_line(raw)
+            if kind == "malformed":
+                tally["malformed"] += 1
+            elif kind == "session_meta" and meta is None:
+                meta = payload
+                cwds.add(_text(payload.get("cwd")))
+            elif kind == "turn_context":
+                cwds.add(_text(payload.get("cwd")))
+            elif kind == "task_started":
+                if started:
+                    started[-1][2] = latest
+                started.append([payload, when, None])
+            elif kind in TURN_ENDS:
+                ends.setdefault(payload["turn_id"], []).append(when)
+            if when is not None and (latest is None or when > latest):
+                latest = when
+    if started:
+        started[-1][2] = latest
+    if meta is None or not is_str(meta.get("id")) or not UUID.fullmatch(meta["id"]):
+        return None
+    made = parse_time(meta.get("timestamp"))
+    turns = []
+    for payload, start, last in started:
+        own = ends.get(payload["turn_id"])
+        # A copied turn can have more than one end: its own is the first one after its start.
+        end = min((when for when in own if when >= start), default=start) if own else max(start, last)
+        turns.append({"turn": payload["turn_id"], "thread": meta["id"],
+                      "start": start, "end": end, "open": not own,
+                      "early": _made_before(payload, made)})
+    source = meta.get("source")
+    return {
+        "id": meta["id"],
+        "parent": _text(meta.get("parent_thread_id")),
+        "main": _text(meta.get("session_id")),
+        "source": source if source in SOURCES else None,
+        "cwds": cwds - {None},
+        "turns": turns,
+    }
+
+
+def _rollout_files(folders, tally):
+    """Every *.jsonl file under the folders, each once, in order, with no symlink followed."""
+    def unlisted(_err):
+        tally["unread"] += 1
+
+    seen = set()
+    for folder in folders:
+        for directory, subdirs, files in os.walk(folder, onerror=unlisted):
+            subdirs.sort()
+            for file_name in sorted(files):
+                path = os.path.join(directory, file_name)
+                if not file_name.endswith(".jsonl") or os.path.islink(path):
+                    continue
+                real = os.path.normcase(os.path.realpath(path))
+                if real not in seen:
+                    seen.add(real)
+                    yield path
+
+
+def _once(turns, tally):
+    """Each turn id's turn once: the one that started first, then the one that ends last.
+
+    An early turn is a copy, and is never kept. tally["repeated"] counts every turn left out whose
+    id is kept from another place, and tally["dropped"] the ids that only early turns have.
+    """
+    kept = {}
+    dropped = set()
+    # The early ones come last, when every id that is kept is known.
+    for turn in sorted(turns, key=lambda t: (
+            t["early"], t["start"], (t["start"] - t["end"]).total_seconds(), t["open"])):
+        if turn["turn"] in kept:
+            tally["repeated"] += 1
+        elif turn["early"]:
+            dropped.add(turn["turn"])
+        else:
+            kept[turn["turn"]] = turn
+    tally["dropped"] = len(dropped)
+    return list(kept.values())
+
+
+def _family(thread_id, threads):
+    """A thread's (family id, main thread or None when its file is not there).
+
+    A family's id is its main thread's. Where a parent's file is missing, or parents name each
+    other in a circle, it is the main thread that a file on the way names, else the topmost parent.
+    """
+    way = {thread_id: None}  # A dict for its order.
+    here = thread_id
+    while threads[here]["parent"] is not None:
+        here = threads[here]["parent"]
+        if here in way:
+            circle = list(way)
+            here = min(circle[circle.index(here):])
+            break
+        if here not in threads:
+            break
+        way[here] = None
+    else:
+        return here, threads[here]
+    named = next((threads[one]["main"] for one in way if threads[one]["main"] is not None), here)
+    main = threads.get(named)
+    return named, main if main is not None and main["parent"] is None else None
+
+
+def read_rollouts(folders):
+    """Read Codex's threads and their turns from the rollout files under the folders.
+
+    Contract: returns {
+        "threads": {thread id: {"sub": whether it is a subagent, "family": {"id", "source": the main
+            thread's, one of SOURCES or None, "cwds": every working folder of its threads,
+            "missing": whether the main thread's file is not there, "alone": whether it ran in a
+            process of its own, so not under the background program}}, ...},
+        "turns": [_scan_rollout()'s turns, each turn id once],
+        "read": whether any folder is there, "missing": the folders that are not,
+        "unread": files that could not be read or name no thread, and folders that could not be listed,
+        "repeated", "dropped": _once()'s counts of turns left out, "malformed": lines skipped,
+    }
+    """
+    there = [folder for folder in folders if os.path.isdir(folder)]
+    tally = {"unread": 0, "repeated": 0, "malformed": 0}
+    found = {}
+    turns = []
+    for path in _rollout_files(there, tally):
+        thread = None
+        try:
+            # Only a regular file is opened: a pipe would wait for ever.
+            thread = _scan_rollout(path, tally) if os.path.isfile(path) else None
+        except OSError:
+            pass
+        if thread is None:
+            tally["unread"] += 1
+            continue
+        turns += thread["turns"]
+        found.setdefault(thread["id"], thread)["cwds"].update(thread["cwds"])
+
+    families = {}
+    threads = {}
+    for thread_id, thread in found.items():
+        family_id, main = _family(thread_id, found)
+        family = families.setdefault(family_id, {
+            "id": family_id, "source": main["source"] if main else None,
+            "cwds": set(), "missing": main is None,
+            "alone": main is not None and main["source"] != "vscode"})
+        family["cwds"] |= thread["cwds"]
+        threads[thread_id] = {"sub": thread["parent"] is not None, "family": family}
+    kept = _once(turns, tally)
+    return {"threads": threads, "turns": kept, "read": bool(there),
+            "missing": len(folders) - len(there), **tally}
+
+
+def cut_turns(codex, first, last):
+    """The turns that touch [first, last], cut to it, each with its thread's "sub" and "family"."""
+    return [dict(turn, start=max(turn["start"], first), end=min(turn["end"], last),
+                 **codex["threads"][turn["thread"]])
+            for turn in codex["turns"] if turn["start"] <= last and turn["end"] >= first]
+
+
+def _fits(turn, session, limit):
+    """Whether a turn lies in a session's life, give or take limit seconds at each end."""
+    return ((session["first"] - turn["start"]).total_seconds() <= limit
+            and (turn["end"] - session["last"]).total_seconds() <= limit)
+
+
+def _most(turn, sessions, least=-math.inf):
+    """The session whose life a turn overlaps most, by least seconds or more, or None.
+
+    The first on a tie. A turn that touches none of them overlaps the nearest one most.
+    """
+    best, most = None, None
+    for session in sessions:
+        overlap = _overlap(session, {"first": turn["start"], "last": turn["end"]})
+        if overlap >= least and (most is None or overlap > most):
+            best, most = session, overlap
+    return best
+
+
+def _pairs(sessions, turns, limit):
+    """Every (session, family) that can be joined, the best first.
+
+    A pair needs a working folder's checkout in common and a turn of the family's main thread that
+    fits. An exact folder in common comes first, then the least mismatch of the main thread's
+    first start and last end with the session's life, then the session's place in the record.
+    """
+    by_family = {}
+    for turn in turns:
+        by_family.setdefault(turn["family"]["id"], []).append(turn)
+    pairs = []
+    for place, session in enumerate(sessions):
+        folders = {cwd.rstrip("/") for cwd in session["cwds"]}
+        for family_id, every in by_family.items():
+            family = every[0]["family"]
+            if not {_checkout(c) for c in session["cwds"]} & {_checkout(c) for c in family["cwds"]}:
+                continue
+            mains = [turn for turn in every if not turn["sub"] and _fits(turn, session, limit)]
+            if not mains:
+                continue
+            exact = bool(folders & {cwd.rstrip("/") for cwd in family["cwds"]})
+            mismatch = (
+                abs((min(turn["start"] for turn in mains) - session["first"]).total_seconds())
+                + abs((max(turn["end"] for turn in mains) - session["last"]).total_seconds()))
+            pairs.append(((not exact, mismatch, place, family_id), session, family))
+    pairs.sort(key=lambda pair: pair[0])
+    return [pair[1:] for pair in pairs]
+
+
+def join_codex(sessions, turns, limit):
+    """Pick the session each Codex turn belongs to.
+
+    Contract: sessions is a list of join()'s record sessions, Codex's alone, each with "shared";
+    turns is cut_turns()'s value. Returns (joined, left): joined = {session id: its turns}, without
+    the sessions joined to none, and left = the turns that belong to no session.
+
+    A family is a main thread and its subagents. One whose main thread's source is "vscode", or
+    whose main thread's file is missing, ran under the background program, so its turns are the
+    shared session's that they overlap most, and only one that overlaps none is looked for among the
+    sessions of their own. Any other ran alone, in a process of its own, and one of an unknown
+    source is taken for a terminal. A session of its own names no thread, so it is matched by
+    working folder and time, which is a guess. It holds one family when a `codex exec` is in it,
+    since that runs one thread, and MAY hold several when it is a terminal. Two sessions live at the
+    same time never hold the same family, and of two that hold it one after the other, a turn that
+    fits both goes to the one it overlaps most, so no turn is in two. A turn of a family that ran
+    alone is never given to the shared session: it is most often a `codex exec` that Claude Code
+    ran, as a tool of that session.
+    """
+    joined = {}
+    loose = []
+    shared = [session for session in sessions if session["shared"]]
+    for turn in turns:
+        session = None if turn["family"]["alone"] else _most(turn, shared, least=0)
+        if session is None:
+            loose.append(turn)
+        else:
+            joined.setdefault(session["session"], []).append(turn)
+    single = [session for session in sessions if not session["shared"]]
+    held = {}  # session id: the families it holds
+    holders = {}  # family id: the sessions that hold it
+    for session, family in _pairs(single, loose, limit):
+        own = held.setdefault(session["session"], [])
+        others = holders.setdefault(family["id"], [])
+        if any(_together(session, other) for other in others):
+            continue
+        if own and "exec" in [family["source"]] + [other["source"] for other in own]:
+            continue
+        own.append(family)
+        others.append(session)
+    left = []
+    for turn in loose:
+        others = holders.get(turn["family"]["id"], [])
+        session = _most(turn, [s for s in single if s in others and _fits(turn, s, limit)])
+        if session is None:
+            left.append(turn)
+        else:
+            joined.setdefault(session["session"], []).append(turn)
+    return joined, left
+
+
+# ---------------------------------------------------------------------------------------------
 # The figures.
 # ---------------------------------------------------------------------------------------------
 
@@ -602,13 +958,85 @@ def running_over(spans, t0, t1):
     return sum(1 for _a, start, end in spans if start <= t1 and end > t0)
 
 
-def summarize(lines, skipped, window_from, window_to, transcripts, read_notes):
+class ClaudeWork:
+    """A Claude Code session's working agents: its main agent always, and its subagents running."""
+
+    def __init__(self, spans):
+        self.spans = spans
+        self.subagents = len(spans)
+        self.threads = None
+
+    def at(self, when):
+        """(main agents, subagents) at work at an instant."""
+        return 1, running_at(self.spans, when)
+
+    def over(self, t0, t1):
+        """(main agents, subagents) at work over the interval (t0, t1]."""
+        return 1, running_over(self.spans, t0, t1)
+
+
+class CodexWork:
+    """A Codex session's working agents: its threads with a turn running, each counted once."""
+
+    def __init__(self, turns):
+        self.main = self._spans(turns, False)
+        self.sub = self._spans(turns, True)
+        self.subagents = len(self.sub)
+        self.threads = sorted(list(self.main) + list(self.sub))
+
+    @staticmethod
+    def _spans(turns, sub):
+        spans = {}
+        for turn in turns:
+            if turn["sub"] is sub:
+                spans.setdefault(turn["thread"], []).append((turn["turn"], turn["start"], turn["end"]))
+        return spans
+
+    def at(self, when):
+        """(main threads, subagents) at work at an instant."""
+        return tuple(sum(1 for spans in threads.values() if running_at(spans, when))
+                     for threads in (self.main, self.sub))
+
+    def over(self, t0, t1):
+        """(main threads, subagents) at work over the interval (t0, t1]."""
+        return tuple(sum(1 for spans in threads.values() if running_over(spans, t0, t1))
+                     for threads in (self.main, self.sub))
+
+
+def interval_kind(mains, subagents):
+    """Which of the row's "intervals" counts an interval with these at work."""
+    if subagents:
+        return "with_subagents"
+    return "main_alone" if mains == 1 else "several_mains" if mains else "none_working"
+
+
+def codex_notes(codex, given, sessions, joined, turns, left):
+    """The notes' Codex members. codex is read_rollouts()'s value, given whether --codex was."""
+    return {
+        "codex_folders_missing": codex["missing"],
+        "codex_folder_given": given,
+        "codex_sessions_unjoined": [s["session"] for s in sessions if s["session"] not in joined],
+        "codex_sessions_guessed": [s["session"] for s in sessions
+                                   if s["session"] in joined and not s["shared"]],
+        "codex_threads_unjoined": sorted({turn["thread"] for turn in left}),
+        "codex_files_unread": codex["unread"],
+        "codex_parent_missing": sorted({
+            turn["thread"] for turn in turns
+            if turn["sub"] and turn["family"]["missing"]}),
+        "codex_source_unknown": sorted({
+            turn["thread"] for turn in turns
+            if not turn["sub"] and turn["family"]["source"] is None}),
+        "codex_turns_repeated": codex["repeated"],
+        "codex_turns_dropped": codex["dropped"],
+        "codex_turns_open": sum(1 for turn in turns if turn["open"]),
+        "codex_lines_malformed": codex["malformed"],
+    }
+
+
+def summarize(lines, skipped, window_from, window_to, transcripts, read_notes, codex_folders=()):
     notes = Notes()
     notes.skipped = skipped
-    start = None
-    for kind, obj, _when in lines:
-        if kind == "start" and start is None:
-            start = obj
+    start = first_start(lines)
     if start is None:
         die("the record has no valid start line")
     # The end line belongs to the record, not to the window.
@@ -619,6 +1047,7 @@ def summarize(lines, skipped, window_from, window_to, transcripts, read_notes):
     start_time = parse_time(start["t"])
     tz = start_time.tzinfo
     limit = GAP_FACTOR * interval
+    named = names_agents(start)
 
     # A sample's time is its host line's "t". A session line is kept or dropped with its sample;
     # only one whose seq has no host line is judged by its own "t".
@@ -677,12 +1106,14 @@ def summarize(lines, skipped, window_from, window_to, transcripts, read_notes):
             used = hosts[-1][0]["sampler_cpu_s"] - hosts[0][0]["sampler_cpu_s"]
             sampler_cores = max(used, 0.0) / span
 
-    # Join each session to its transcript: one its live lines name, else by cwd and time.
+    # Join each Claude Code session to its transcript: one its live lines name, else by cwd and time.
     record_sessions = []
     for sid in order:
         rows = sessions[sid]
         record_sessions.append({
             "session": sid,
+            "codex": named and rows[0][0].get("agent") == "codex",
+            "shared": named and rows[0][0].get("agent") == "codex" and rows[0][0].get("shared") is True,
             "cwd": rows[0][0].get("cwd"),
             "cwds": {o["cwd"] for o, _w in rows if is_str(o.get("cwd")) and o["cwd"]},
             "first": rows[0][1],
@@ -690,11 +1121,12 @@ def summarize(lines, skipped, window_from, window_to, transcripts, read_notes):
             "named": rank_named([o["transcript_id"] for o, _w in rows
                                  if is_str(o.get("transcript_id")) and o["transcript_id"]]),
         })
-    joined, ties, join_notes = join(record_sessions, transcripts)
-    spans_of = {}
+    claude_sessions = [info for info in record_sessions if not info["codex"]]
+    joined, ties, join_notes = join(claude_sessions, transcripts)
+    work_of = {}  # session: its working agents, for each session joined to something
     joined_names = set()
     subagents_outside = 0
-    for info in record_sessions:
+    for info in claude_sessions:
         sid = info["session"]
         name = joined.get(sid)
         if name is None or name not in transcripts:
@@ -703,18 +1135,27 @@ def summarize(lines, skipped, window_from, window_to, transcripts, read_notes):
         every = transcripts[name]["subagents"]
         inside = [s for s in every if s[1] <= info["last"] and s[2] >= info["first"]]
         subagents_outside += len(every) - len(inside)
-        spans_of[sid] = inside
+        work_of[sid] = ClaudeWork(inside)
+
+    # Join each Codex turn in the window to its session.
+    if named:
+        codex = read_rollouts(codex_folders)
+        turns = cut_turns(codex, min(w for _o, w in hosts), max(w for _o, w in hosts)) if hosts else []
+        codex_sessions = [info for info in record_sessions if info["codex"]]
+        codex_joined, codex_left = join_codex(codex_sessions, turns, limit)
+        work_of.update((sid, CodexWork(own)) for sid, own in codex_joined.items())
 
     # Sessions: each one from its own live lines only.
     session_rows = []
     for sid, info in zip(order, record_sessions):
         rows = sessions[sid]
-        spans = spans_of.get(sid)
+        work = work_of.get(sid)
         self_cpu = []
         agent_cpu = []
         alone_cpu = []
-        with_subagents = 0
-        main_alone = 0
+        intervals = {"with_subagents": 0, "main_alone": 0}
+        if named:
+            intervals.update(several_mains=0, none_working=0)
         for place, ((prev, t0), (cur, t1)) in enumerate(zip(rows, rows[1:]), 1):
             if place in cut.get(sid, ()):
                 continue  # The session had ended in between.
@@ -727,33 +1168,41 @@ def summarize(lines, skipped, window_from, window_to, transcripts, read_notes):
             own = notes.diff(cur["self"]["cpu_s"], prev["self"]["cpu_s"])
             tool = notes.diff(cur["tools"]["cpu_s"], prev["tools"]["cpu_s"])
             self_cpu.append(own / dt)
-            if spans is not None:
-                n_cpu = 1 + running_over(spans, t0, t1)
-                agent_cpu.append(tool / dt / n_cpu)
-                if n_cpu == 1:
+            if work is not None:
+                mains, subagents = work.over(t0, t1)
+                if mains + subagents:
+                    agent_cpu.append(tool / dt / (mains + subagents))
+                kind = interval_kind(mains, subagents)
+                intervals[kind] += 1
+                if kind == "main_alone":
                     alone_cpu.append(tool / dt)
-                    main_alone += 1
-                else:
-                    with_subagents += 1
         agent_pss = []
         alone_pss = []
         running = []
-        if spans is not None:
+        if work is not None:
             for obj, when in rows:
-                count = running_at(spans, when)
-                running.append(count)
+                mains, subagents = work.at(when)
+                running.append((mains, subagents))
                 pss = obj["tools"]["pss_kib"] / 1024
-                agent_pss.append(pss / (1 + count))
-                if count == 0:
+                if mains + subagents:
+                    agent_pss.append(pss / (mains + subagents))
+                if interval_kind(mains, subagents) == "main_alone":
                     alone_pss.append(pss)
         cwd = info["cwd"]
         folder = (cwd.rstrip("/").rsplit("/", 1)[-1] or cwd) if cwd else "?"
-        row = {
-            "session": sid,
-            "cwd": cwd,
-            "transcript": joined.get(sid) if spans is not None else None,
-            "subagents": len(spans) if spans is not None else None,
-            "subagents_peak": max(running) if spans is not None else None,
+        if info["shared"]:
+            folder = "Codex shared"  # It serves every folder, so it has none of its own.
+        row = {"session": sid, "cwd": cwd}
+        if named:
+            row["agent"] = "codex" if info["codex"] else "claude"
+            row["shared"] = info["shared"]
+        row["transcript"] = joined.get(sid) if work is not None else None
+        row["subagents"] = work.subagents if work is not None else None
+        row["subagents_peak"] = max(subs for _m, subs in running) if work is not None else None
+        if named:
+            row["agents_peak"] = max(map(sum, running)) if work is not None else None
+            row["threads"] = (work.threads if work is not None else []) if info["codex"] else None
+        row.update({
             "self": {
                 "cpu_cores": stats(self_cpu),
                 "pss_mib": stats([o["self"]["pss_kib"] / 1024 for o, _w in rows]),
@@ -761,24 +1210,36 @@ def summarize(lines, skipped, window_from, window_to, transcripts, read_notes):
             "per_agent": None,
             "main_alone": None,
             "intervals": None,
-        }
-        if spans is not None:
+        })
+        if work is not None:
             row["per_agent"] = {"cpu_cores": stats(agent_cpu), "pss_mib": stats(agent_pss)}
             row["main_alone"] = {"cpu_cores": stats(alone_cpu), "pss_mib": stats(alone_pss)}
-            row["intervals"] = {"with_subagents": with_subagents, "main_alone": main_alone}
+            row["intervals"] = intervals
         session_rows.append((row, "%s %s" % (folder, sid[:8]), (rows[0][1], rows[-1][1])))
 
     # Subagents across every joined session, at each kept host sample.
     subagents_peak = None
     subagents_peak_at = None
     peak_when = None
-    if spans_of:
+    if work_of:
         subagents_peak = 0
         for obj, when in hosts:
-            count = sum(running_at(spans_of[sid], when)
-                        for sid in by_seq.get(obj["seq"], []) if sid in spans_of)
+            count = sum(work_of[sid].at(when)[1]
+                        for sid in by_seq.get(obj["seq"], []) if sid in work_of)
             if count > subagents_peak:
                 subagents_peak, subagents_peak_at, peak_when = count, obj["t"], when
+
+    # Codex's threads at work at each kept host sample, whether or not they belong to a session.
+    codex_peak = None
+    codex_peak_at = None
+    codex_peak_when = None
+    if named and codex["read"]:
+        codex_peak = 0
+        everyone = CodexWork(turns)
+        for obj, when in hosts:
+            count = sum(everyone.at(when))
+            if count > codex_peak:
+                codex_peak, codex_peak_at, codex_peak_when = count, obj["t"], when
     sessions_peak = max((len(group) for group in by_seq.values()), default=0)
 
     result = {
@@ -805,7 +1266,7 @@ def summarize(lines, skipped, window_from, window_to, transcripts, read_notes):
             "gaps": notes.gaps,
             "missing_end": notes.missing_end,
             "sessions_unjoined": [row["session"] for row, _l, _t in session_rows
-                                  if row["transcript"] is None],
+                                  if row["transcript"] is None and row.get("agent") != "codex"],
             "sessions_naming_none": join_notes["none"],
             "sessions_named_missing": join_notes["missing"],
             "sessions_named_several": join_notes["several"],
@@ -832,7 +1293,15 @@ def summarize(lines, skipped, window_from, window_to, transcripts, read_notes):
         "peak_when": peak_when,
         "transcripts": sum(1 for info in transcripts.values() if not info["missing"]),
         "missing": {name for name, info in transcripts.items() if info["missing"]},
+        "named": named,
     }
+    if named:
+        result["host"]["codex_agents_peak"] = codex_peak
+        result["host"]["codex_agents_peak_at"] = codex_peak_at
+        result["notes"].update(codex_notes(
+            codex, bool(codex_folders), codex_sessions, codex_joined, turns, codex_left))
+        view["codex_peak_when"] = codex_peak_when
+        view["codex_threads"] = len(codex["threads"]) if codex["read"] else None
     return result, view
 
 
@@ -895,6 +1364,62 @@ def figure_table(result, view, key):
     return table(head, rows)
 
 
+def agent_name(row):
+    if row["agent"] == "claude":
+        return "Claude Code"
+    return "Codex, shared" if row["shared"] else "Codex"
+
+
+def codex_note_lines(notes, read):
+    """The Markdown's lines on Codex, for a record that names agents. read is whether a folder was."""
+    lines = []
+    if not read and notes["codex_sessions_unjoined"]:
+        lines.append("No Codex folder %s, so Codex's agents are not counted: self figures only for %s, "
+                     "and the host's Codex agents peak and its subagents peak leave Codex out."
+                     % ("given is there" if notes["codex_folder_given"] else "was given",
+                        ", ".join(notes["codex_sessions_unjoined"])))
+    elif notes["codex_folders_missing"]:
+        lines.append("Left out %s that %s not there."
+                     % (plural(notes["codex_folders_missing"], "Codex folder"),
+                        "is" if notes["codex_folders_missing"] == 1 else "are"))
+    if read and notes["codex_sessions_unjoined"]:
+        lines.append("Joined to no Codex thread, so given self figures only: %s. A terminal started with "
+                     "--enable or --disable can be one: its commands are then in the shared session's row."
+                     % ", ".join(notes["codex_sessions_unjoined"]))
+    if notes["codex_sessions_guessed"]:
+        lines.append("Joined to a Codex thread by working directory and time, which is a guess: %s."
+                     % ", ".join(notes["codex_sessions_guessed"]))
+    if notes["codex_threads_unjoined"]:
+        lines.append("Belongs to no session, so counted in the host's Codex agents alone: %s: %s."
+                     % (plural(len(notes["codex_threads_unjoined"]), "Codex thread"),
+                        ", ".join(notes["codex_threads_unjoined"])))
+    if notes["codex_files_unread"]:
+        lines.append("Could not read, or found no thread in, %s."
+                     % plural(notes["codex_files_unread"], "Codex file"))
+    if notes["codex_parent_missing"]:
+        lines.append("Main thread's file missing, so its kind is not known: %s: %s."
+                     % (plural(len(notes["codex_parent_missing"]), "Codex subagent"),
+                        ", ".join(notes["codex_parent_missing"])))
+    if notes["codex_source_unknown"]:
+        lines.append("Of a source this program does not know, so never put in the shared session: %s: %s."
+                     % (plural(len(notes["codex_source_unknown"]), "Codex thread"),
+                        ", ".join(notes["codex_source_unknown"])))
+    if notes["codex_turns_repeated"]:
+        lines.append("Counted once, and left out where repeated: %s."
+                     % plural(notes["codex_turns_repeated"], "Codex turn"))
+    if notes["codex_turns_dropped"]:
+        lines.append("Left out as a copy whose original is not there, since it started before its file's thread was "
+                     "made: %s."
+                     % plural(notes["codex_turns_dropped"], "Codex turn"))
+    if notes["codex_turns_open"]:
+        lines.append("With no end, so taken to work until the last line: %s."
+                     % plural(notes["codex_turns_open"], "Codex turn"))
+    if notes["codex_lines_malformed"]:
+        lines.append("Skipped %s in the Codex files."
+                     % plural(notes["codex_lines_malformed"], "malformed line"))
+    return lines
+
+
 def markdown(result, view):
     info = result["run"]
     tz = view["tz"]
@@ -915,6 +1440,8 @@ def markdown(result, view):
         out.append("- Sampler overhead: %s cores (%s%% of one core)"
                    % (half_up(cores, 4), half_up(cores * 100, 2)))
     out.append("- Transcripts read: %d" % view["transcripts"])
+    if view["named"]:
+        out.append("- Codex threads read: %s" % fmt(view["codex_threads"], integer=True))
     out.append("")
 
     out.append("## Host")
@@ -924,8 +1451,13 @@ def markdown(result, view):
             "Memory GiB peak", "Memory GiB p95", "Memory GiB p50",
             "Sessions peak", "Subagents peak", "Subagents peak at"]
     peak_at = clock(view["peak_when"], tz) if view["peak_when"] is not None else "-"
-    out += table(head, [three(host["cpu_cores"]) + three(host["mem_gib"])
-                        + [str(host["sessions_peak"]), fmt(host["subagents_peak"], integer=True), peak_at]])
+    cells = (three(host["cpu_cores"]) + three(host["mem_gib"])
+             + [str(host["sessions_peak"]), fmt(host["subagents_peak"], integer=True), peak_at])
+    if view["named"]:
+        when = view["codex_peak_when"]
+        head += ["Codex agents peak", "Codex agents peak at"]
+        cells += [fmt(host["codex_agents_peak"], integer=True), clock(when, tz) if when is not None else "-"]
+    out += table(head, [cells])
     out.append("")
 
     out.append("## Sessions")
@@ -936,17 +1468,23 @@ def markdown(result, view):
     else:
         head = ["Session", "Seen", "Transcript", "Subagents", "Subagents peak",
                 "Intervals with subagents", "Intervals main alone"]
+        if view["named"]:
+            head.insert(1, "Agent")
+            head.insert(4, "Agents peak")
+            head += ["Intervals several mains", "Intervals none at work"]
         rows = []
         for row, label, (t0, t1) in zip(result["sessions"], view["labels"], view["times"]):
             counts = row["intervals"]
             name = row["transcript"]
-            if name is None:
+            if row.get("threads"):
+                shown = plural(len(row["threads"]), "thread")
+            elif name is None:
                 shown = "Not joined"
             elif name in view["missing"]:
                 shown = cell(name) + " (missing; its subagents only)"
             else:
                 shown = cell(name)
-            rows.append([
+            cells = [
                 cell(label),
                 "%s to %s" % (clock(t0, tz), clock(t1, tz)),
                 shown,
@@ -954,7 +1492,13 @@ def markdown(result, view):
                 fmt(row["subagents_peak"], integer=True),
                 fmt(counts["with_subagents"] if counts else None, integer=True),
                 fmt(counts["main_alone"] if counts else None, integer=True),
-            ])
+            ]
+            if view["named"]:
+                cells.insert(1, agent_name(row))
+                cells.insert(4, fmt(row["agents_peak"], integer=True))
+                cells += [fmt(counts[key] if counts else None, integer=True)
+                          for key in ("several_mains", "none_working")]
+            rows.append(cells)
         out += table(head, rows)
         out.append("")
 
@@ -967,7 +1511,7 @@ def markdown(result, view):
 
         out.append("### Per working agent")
         out.append("")
-        out.append("Each figure is %s." % DIVISOR)
+        out.append("Each figure is %s." % DIVISOR + (" " + CODEX_DIVISOR if view["named"] else ""))
         out.append("")
         out += figure_table(result, view, "per_agent")
         out.append("")
@@ -975,7 +1519,7 @@ def markdown(result, view):
         out.append("### Main agent alone")
         out.append("")
         out.append("The session's tool calls, undivided, over the intervals and at the samples when "
-                   "none of its subagents was running.")
+                   "none of its subagents was running." + (" " + CODEX_ALONE if view["named"] else ""))
         out.append("")
         out += figure_table(result, view, "main_alone")
         out.append("")
@@ -1062,6 +1606,8 @@ def markdown(result, view):
     if notes["ended_lines"]:
         lines.append("Left out %s: no agent of a session works after it ends."
                      % plural(notes["ended_lines"], "ended session line"))
+    if view["named"]:
+        lines += codex_note_lines(notes, view["codex_threads"] is not None)
     out += ["- " + text for text in lines] if lines else ["None."]
     return "\n".join(out) + "\n"
 
@@ -1070,9 +1616,10 @@ def main(argv):
     extra = {"color": False} if sys.version_info >= (3, 14) else {}
     parser = Parser(
         prog=PROG,
-        usage="%(prog)s <record.jsonl> <transcripts folder> [--from <ISO 8601>] [--to <ISO 8601>] [--json]",
+        usage="%(prog)s <record.jsonl> <transcripts folder> [--codex <folder>]... "
+              "[--from <ISO 8601>] [--to <ISO 8601>] [--json]",
         description="Divide each session's tool calls among its working agents, from an "
-                    "agentspace-sample record and the sessions' transcripts.",
+                    "agentspace-sample record, the sessions' transcripts and Codex's rollout files.",
         formatter_class=Formatter,
         add_help=False,
         **extra,
@@ -1081,6 +1628,8 @@ def main(argv):
     options = parser.add_argument_group("Options")
     arguments.add_argument("record", help="The record, ~/agentspace-samples/<run>.jsonl")
     arguments.add_argument("transcripts", help="The folder holding the sessions' transcripts, such as ~/.claude/projects")
+    options.add_argument("--codex", action="append", default=[], metavar="FOLDER",
+                         help="A folder of Codex's rollout files, such as ~/.codex/sessions (may be repeated)")
     options.add_argument("--from", dest="start", metavar="ISO8601",
                          help="Keep only samples at or after this time (with a UTC offset)")
     options.add_argument("--to", dest="end", metavar="ISO8601",
@@ -1107,7 +1656,9 @@ def main(argv):
 
     lines, skipped = read_record(args.record)
     transcripts, read_notes = read_spans(args.transcripts)
-    result, view = summarize(lines, skipped, window[0], window[1], transcripts, read_notes)
+    result, view = summarize(lines, skipped, window[0], window[1], transcripts, read_notes, args.codex)
+    if args.codex and not view["named"]:
+        sys.stderr.write("%s: the record is from before agentspace-sample 4, so no Codex folder was read\n" % PROG)
     try:
         sys.stdout.reconfigure(encoding="utf-8", newline="\n")
     except (AttributeError, ValueError):

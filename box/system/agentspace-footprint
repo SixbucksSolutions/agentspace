@@ -19,7 +19,7 @@ session's when the session ends, and the session's lines stop with it; in a reco
 the session's after that, in the session's ended lines. Records from "agentspace-sample 1" counted
 every live descendant of the session alone.
 
-A record MUST read the same whichever sampler wrote it: the JSON's shape is the same for all three,
+A record MUST read the same whichever sampler wrote it: the JSON's shape is the same for 1, 2 and 3,
 and a record from 1 or 2, which has no swap and no ended line, reads as it did, with null swap
 figures. "agentspace-sample 3" adds two things (D177, M7). The host line's swap_total_kib and
 swap_used_kib give the host's swap figures. A session line whose "ended" member is exactly true is
@@ -27,6 +27,11 @@ written after its session ended, while its work goes on; every other line is liv
 samples, the times seen and the peak of sessions come from live lines alone; tools figures, the
 session's and the concurrency's, come from every line. A session with only ended lines in the window
 keeps its row.
+
+"agentspace-sample 4" counts Codex beside Claude Code (D197, M1), so each session's row then says
+whose it is: "agent" ("claude" or "codex") and "shared" in the JSON, and an Agent column in the
+Markdown. "shared" is true for the one session that every Codex terminal on the host shares. No
+figure is taken in another way, and a record from 1, 2 or 3 reads to the byte as it did.
 
 A record whose sampler ended early (end reason disk-floor or write-failed) gains a Markdown note
 saying so. A write-failed record MAY end with a partial line, which is counted as malformed, and its
@@ -36,6 +41,7 @@ figures stop at the last whole sample, the end line's "samples".
 import argparse
 import json
 import math
+import re
 import sys
 from datetime import datetime
 from decimal import ROUND_HALF_UP, Context, Decimal
@@ -44,6 +50,8 @@ GAP_FACTOR = 3
 
 # End reasons that leave the record partial: the sampler ended before its run was done.
 EARLY_REASONS = ("disk-floor", "write-failed")
+
+SAMPLER = re.compile(r"agentspace-sample 0*([0-9]*)")
 
 
 def die(message):
@@ -193,6 +201,20 @@ def is_ended(obj):
     return obj.get("ended") is True
 
 
+def names_agents(start):
+    """Whether the record is from "agentspace-sample 4" or later, whose lines say whose a session is."""
+    sampler = start.get("sampler")
+    found = SAMPLER.fullmatch(sampler) if is_str(sampler) else None
+    # Told from the digits, since int() refuses a very long run of them.
+    return found is not None and (len(found.group(1)) > 1 or found.group(1) >= "4")
+
+
+def whose(obj):
+    """A session line's (agent, shared), in a record that names agents (D197, M1)."""
+    codex = obj.get("agent") == "codex"
+    return "codex" if codex else "claude", codex and obj.get("shared") is True
+
+
 def swap_kib(obj):
     """A host line's (total, used) swap in KiB, or None when either member is absent or not a number."""
     total, used = obj.get("swap_total_kib"), obj.get("swap_used_kib")
@@ -259,6 +281,7 @@ def summarize(lines, skipped, window_from, window_to):
     start_time = parse_time(start["t"])
     tz = start_time.tzinfo
     limit = GAP_FACTOR * interval
+    named = names_agents(start)
 
     # A sample's time is its host line's "t". A session line is kept or dropped with its sample;
     # only one whose seq has no host line is judged by its own "t".
@@ -342,11 +365,17 @@ def summarize(lines, skipped, window_from, window_to):
         first = rows[0][0]
         cwd = first.get("cwd")
         folder = (cwd.rstrip("/").rsplit("/", 1)[-1] or cwd) if cwd else "?"
+        members = {}
+        if named:
+            members["agent"], members["shared"] = whose(live[0][0] if live else first)
+            if members["shared"]:
+                folder = "Codex shared"  # It serves every folder, so it has none of its own.
         session_rows.append(
             {
                 "label": "%s %s" % (folder, sid[:8]),
                 "session": sid,
                 "cwd": cwd,
+                **members,
                 "first_seen": live[0][0]["t"] if live else None,
                 "last_seen": live[-1][0]["t"] if live else None,
                 "samples": len(live),
@@ -445,6 +474,12 @@ def three(group):
     return [fmt(group["peak"]), fmt(group["p95"]), fmt(group["p50"])]
 
 
+def agent_name(row):
+    if row["agent"] == "claude":
+        return "Claude Code"
+    return "Codex, shared" if row["shared"] else "Codex"
+
+
 def markdown(result, tz, hosts, times, early=None):
     info = result["run"]
     out = ["# Footprint of run %s" % info["run"], ""]
@@ -477,7 +512,8 @@ def markdown(result, tz, hosts, times, early=None):
     out.append("## Sessions")
     out.append("")
     if result["sessions"]:
-        head = ["Session", "Seen", "Samples"]
+        named = "agent" in result["sessions"][0]
+        head = ["Session"] + (["Agent"] if named else []) + ["Seen", "Samples"]
         for who, what, unit in (("Self", "CPU", "cores"), ("Self", "PSS", "MiB"),
                                 ("Tools", "CPU", "cores"), ("Tools", "PSS", "MiB")):
             for stat in ("peak", "p95", "p50"):
@@ -486,7 +522,8 @@ def markdown(result, tz, hosts, times, early=None):
         rows = []
         for row, (t0, t1, _last_ended) in zip(result["sessions"], times):
             seen = "%s to %s" % (clock(t0, tz), clock(t1, tz)) if t0 is not None else "-"
-            cells = [row["label"].replace("|", "\\|"), seen, str(row["samples"])]
+            cells = [row["label"].replace("|", "\\|")] + ([agent_name(row)] if named else [])
+            cells += [seen, str(row["samples"])]
             cells += three(row["self"]["cpu_cores"]) + three(row["self"]["pss_mib"])
             cells += three(row["tools"]["cpu_cores"]) + three(row["tools"]["pss_mib"])
             cells.append(fmt(row["tools"]["procs"]["peak"], integer=True))

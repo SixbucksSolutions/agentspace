@@ -1,0 +1,3 @@
+{"timestamp":"2026-12-25T09:00:00.000Z","type":"session_meta","payload":{"id":"aaaaaaaa-0531-4000-8000-000000000002","session_id":"aaaaaaaa-0531-4000-8000-000000000002","source":"exec","cwd":"/home/ubuntu/proj","timestamp":"2026-12-25T09:00:00.000Z"}}
+{"timestamp":"2026-12-25T09:00:22.000Z","type":"event_msg","payload":{"type":"task_started","turn_id":"turn-2","started_at":1798189222}}
+{"timestamp":"2026-12-25T09:00:34.000Z","type":"event_msg","payload":{"type":"task_complete","turn_id":"turn-2"}}
