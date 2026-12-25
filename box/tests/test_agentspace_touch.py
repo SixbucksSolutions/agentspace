@@ -499,7 +499,8 @@ class SshrcStamp(SshrcBase):
 
 
 def seam_names():
-    return ("AGENTSPACE_ALIVE_FILE", "AGENTSPACE_TOUCH_SECONDS", "AGENTSPACE_IDLE_PROJECTS")
+    return ("AGENTSPACE_ALIVE_FILE", "AGENTSPACE_TOUCH_SECONDS", "AGENTSPACE_IDLE_PROJECTS",
+            "AGENTSPACE_IDLE_CODEX")
 
 
 def seam_scan_files():
@@ -520,9 +521,9 @@ def seam_scan_files():
 
 
 class TouchSeams(unittest.TestCase):
-    """D63: AGENTSPACE_ALIVE_FILE, AGENTSPACE_TOUCH_SECONDS and AGENTSPACE_IDLE_PROJECTS are for
-    box/tests alone, so no unit, script or file that sync installs sets one. The two programs that
-    read them name them; nothing else names one, and neither sets one."""
+    """D63: AGENTSPACE_ALIVE_FILE, AGENTSPACE_TOUCH_SECONDS, AGENTSPACE_IDLE_PROJECTS and
+    AGENTSPACE_IDLE_CODEX are for box/tests alone, so no unit, script or file that sync installs sets
+    one. The two programs that read them name them; nothing else names one, and neither sets one."""
 
     READERS = ("agentspace-touch", "agentspace-idle-check")
 
