@@ -2607,10 +2607,11 @@ host, never a program of the laptop that the harness starts, so the harness, the
   as a module and sending it to a TLS server on 127.0.0.1, with certificates `openssl` makes for the
   run; where there is no `openssl`, the cases that need one say so and are skipped.
 - **From E1.14-T01-S03 (#0524; D197 L1 to L4, as the architect changed L2 after its idle watch)
-  Codex's work is proof of life too.** The file has a fifth seam, `AGENTSPACE_IDLE_CODEX` (the
-  host user's `.codex` folder), which every run of the script sets to a throwaway folder, **so no case
-  MAY read the real `~/.codex`**, and the D63 scan of `test_agentspace_touch.py` holds that name too.
-  Every rollout line in a case is made up: **a test MUST NOT hold a line of a real rollout file.**
+  Codex's work is proof of life too.** `test_agentspace_idle.py` has a fifth seam,
+  `AGENTSPACE_IDLE_CODEX` (the host user's `.codex` folder), which every run of the script sets to a
+  throwaway folder, **so no case MAY read the real `~/.codex`**, and the D63 scan of
+  `test_agentspace_touch.py` holds that name too. Every rollout line in a case is made up: **a test
+  MUST NOT hold a line of a real rollout file.**
   Its classes are `CodexRolloutsHoldTheHost` (`sessions` and `archived_sessions`, a subagent's file,
   the 60-minute edge, the 65-minute window, times ahead, symlinks, the folder's default, read from
   the script's text), `AnIdleCodexDoesNotHold` (its log, model list, databases and the history's main
