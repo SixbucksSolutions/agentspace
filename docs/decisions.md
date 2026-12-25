@@ -10322,6 +10322,8 @@ keywords; the capitals are load-bearing. It is the rest of #0509.
     weighs the second.
   - **The guard's 20 seconds are checked between reads, never during one**, so a stuck AWS call can hold a pass for up to about 7
     minutes. Every stop and send is made by then, and the next pass does not start beside it.
+- **R7 passed on 2026-12-25**, from 3:37am Eastern, more than 12 hours after the sign-in of 3:29:15pm the day before, with none
+  newer. The table is in [runs/v1.13-t01.md](runs/v1.13-t01.md). The test role is deleted.
 
 ## Keys
 

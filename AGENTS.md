@@ -467,24 +467,19 @@ lease API: projects ask for compute and get a way to SSH in, without knowing wha
   support, is next in order; its layout picks up only when he says so, from
   [docs/handoff-v1.14.md](docs/handoff-v1.14.md), "Where the layout got to". The architect's next lease is `xs`, since
   T01's `xl` is done (D192 L6).
-- **#0509 is not done, and is back in In Progress** (2026-12-24): commands AWS runs on a host are refused from 12 hours after
-  a sign-in, though the sign-in lasts 90 days (D191). `status -All` passes throughout, so the bullet above no longer says
-  what finishes it: #0509's card does. **Its fix is merged as aa9f7230** (8:40pm Eastern, 2026-12-24, PR #321, on Terry's "yes,
-  approved, start the dev lead"; D195): Run Command alone goes through a small AWS role, `agentspace-run-command`, and a command
-  AWS refuses says so at once. **It is installed** (8:42pm that day, on his "proactive yes from me on all installs", typed to the
-  keeper; a release build of aa9f7230, 8 files, 0 mismatched, the keeper program not restarted), with the role and its profile
-  made first and shown with one command each way.
-  **It is done only once shown more than 12 hours after a sign-in with no newer one** (D195 R7): a full `sync` passes and the
-  guard's lease end reaches a host. Until then nobody SHOULD run a new `aws login --remote` unless something is stuck. **A lease
-  that stays `pending`, or a `sync` that fails saying AWS refused the patch check, MUST be checked against that profile and its
-  role first** (README, "The Run Command role"); a new sign-in ends it for 12 hours only where the profile is gone.
-  **What picks up, on 2026-12-25 after 3:30am Eastern**, agentspace's host being stopped for the night on his word: 1, the keeper
-  sends one harmless command without the profile, which AWS is expected to refuse, so that the rest shows something. 2, it takes
-  agentspace's lease, which starts the host and asks its patch check through the role. 3, a full `sync -Host agentspace`, exit 0.
-  4, a guard pass whose lease end is in the host's `/run/agentspace/lease-horizon`, with no `failed step=horizon`. If all pass,
-  #0509 and then #0508 move to Ready For Review, the `v1.13` milestone is ended, and the keeper deletes the test role
-  `agentspace-laptop-test` and its folder, as he has approved. If 2 or 3 is refused, a new `aws login --remote` does not help
-  while the profile is there: take the profile's lines out first (README), then sign in.
+- **#0509 is done, shown on 2026-12-25** (D195 R7): commands AWS runs on a host are refused from 12 hours after a sign-in,
+  though the sign-in lasts 90 days (D191), so Run Command alone goes through a small AWS role, `agentspace-run-command`, and a
+  command AWS refuses says so at once. Its fix is merged as aa9f7230 (8:40pm Eastern, 2026-12-24, PR #321; D195) and was
+  installed at 8:42pm that day. More than 12 hours after the sign-in, with none newer, a plain command was refused, while a
+  lease, a full `sync` and the guard's lease end all went through the role.
+  **A lease that stays `pending`, or a `sync` that fails saying AWS refused the patch check, MUST be checked against that
+  profile and its role first** (README, "The Run Command role"). A new `aws login --remote` does not help while the profile is
+  there: take the profile's lines out first, then sign in.
+- **v1.13's epic, #0508, is in Ready For Review** (by 10:23am Eastern, 2026-12-25), all nine of its stories merged and installed,
+  and its milestone is ended, so `milestones.json` holds none. Its run record is
+  [docs/runs/v1.13-t01.md](docs/runs/v1.13-t01.md). Three cards it found, #0516, #0520 and #0521, are in Backlog until Terry
+  says which release takes them. v1.14 (#0499), Codex support, is next in order; its layout picks up only when he says so,
+  from [docs/handoff-v1.14.md](docs/handoff-v1.14.md), "Where the layout got to".
 - **#0518, a `2xl` lease size (32 vCPUs, 128 GiB), and #0519, the name a session connects to, are merged into v1.13's T01**
   (2026-12-24; Terry put both there that day; D193, D194): #0518 as 82f5766d at 2:32pm Eastern and #0519 as 4b05ef0c at 2:35pm,
   each after its Windows check. `2xl` is asked by name, and no plan picks it. A session connects to
@@ -493,8 +488,7 @@ lease API: projects ask for compute and get a way to SSH in, without knowing wha
   program not restarted), after a new AWS sign-in, since each host's next start is then a full run. agentspace's own connection
   answers by both names. agentspace's own connection is moved first, then each project's on Terry's word ("would like to slow roll the
   cutover"). **#0518's live check passed** at 3:42pm: xpired's first `2xl` lease was
-  `ready` on an `m9g.8xlarge` in 3 minutes 45 seconds, a full run included, with 32 vCPUs. v1.13's epic stays In Progress until
-  #0509 is done. #0520, found that day, is in Backlog until Terry says which release takes it, like #0516.
+  `ready` on an `m9g.8xlarge` in 3 minutes 45 seconds, a full run included, with 32 vCPUs.
 - **Where v1.0 got to before its layout:** D105 to D121 in [docs/decisions.md](docs/decisions.md), from
   2026-11-28. The real project is ItineraryWatch, on `linux/arm64` (D105, D106, D109, D110). Every
   host moved to us-east-2, and the four us-west-2 hosts were torn down (D107). v1.0-T00 ran ahead of
