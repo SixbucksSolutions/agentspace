@@ -30,7 +30,7 @@ installed programs ([Build](#build), [Install it](#install-it)).
 | Access | Session Manager only: no inbound ports, no key pair, no Elastic IP |
 | Patching | Every boot: `apt-get dist-upgrade` (phased updates included) and `snap refresh`, then one reboot if the kernel or another package needs it; then the newest Node LTS, Codex and uv |
 | Lease guard | Once v0.08 is installed: on the laptop, `agentspace-operator guard`, started by the keeper every 5 minutes, stops a host within 25 minutes of its project's last live lease's end ([D56](docs/decisions.md#d56-a-host-runs-only-while-its-project-holds-a-live-lease-the-laptops-guard-stops-it-otherwise); [A host's life](#a-hosts-life)) |
-| Idle stop | On-host timer: powers off 60 minutes after the host's newest proof of life, a stamp of `agentspace-touch`, a line of a Claude Code transcript or the boot (D153 F10 to F15, D156 T8; the 480-minute rule of D137 and the CPU reading are gone, and an SSH session no longer holds it off); and, once v0.08 is installed, once the host's lease horizon plus the 15-minute grace has passed, at the first check with no session and no patch run, whatever its CPU is doing ([D57](docs/decisions.md#d57-a-host-bounds-itself-by-its-lease-horizon-while-the-laptop-is-away)) |
+| Idle stop | On-host timer: powers off 60 minutes after the host's newest proof of life, a stamp of `agentspace-touch`, a line of a Claude Code transcript, from v1.14 Codex's work (D197), or the boot (D153 F10 to F15, D156 T8; the 480-minute rule of D137 and the CPU reading are gone, and an SSH session no longer holds it off); and, once v0.08 is installed, once the host's lease horizon plus the 15-minute grace has passed, at the first check with no session and no patch run, whatever its CPU is doing ([D57](docs/decisions.md#d57-a-host-bounds-itself-by-its-lease-horizon-while-the-laptop-is-away)) |
 | Backstop | CloudWatch alarm: stops it after 24 hours averaging under 1% CPU once v0.08 is installed, 3 hours until then ([D58](docs/decisions.md#d58-the-cloudwatch-backstop-stays-lengthened-from-3-hours-to-24)) |
 | Memory | Once E1.0-T00-S03 is installed and a host synced: the Amazon CloudWatch agent, one pinned version, sends memory to CloudWatch every 60 seconds, so the EC2 console's Monitoring tab shows it beside CPU, network and disk, which the hypervisor alone cannot see. A Linux host sends memory used, swap used and the root filesystem's use; a Windows host its committed memory in use and `C:`'s free space. About $0.30 a month per metric per host: about $0.90 for a Linux host and $0.60 for a Windows host ([D120](docs/decisions.md#d120-memory-in-the-ec2-console-the-cloudwatch-agent-on-every-host-as-v10s-t00-s03-0286); [Memory in the console](#memory-in-the-console)) |
 | Defined in | [`infra/agentspace.yaml`](infra/agentspace.yaml), deployed as one CloudFormation stack per host: `agentspace-host-<project>` on `linux/arm64`, swimcoach's included |
@@ -461,8 +461,9 @@ in "The localswim board on the box" below. Story E3.03 ran these steps
   renewed.
 - **A lease needs proof of life.** A host with no proof for an hour has every live lease on it
   released by the keeper, and powers itself off ([A host's life](#a-hosts-life)). The host's own
-  proof is any session's work on it, a stamp of `agentspace-touch` (`agentspace-touch -- <command>`
-  for a long quiet job), a Linux host's SSH connection, and its boot; the keeper also counts a
+  proof is any session's work on it, Claude Code's or, from v1.14, Codex's (D197), a stamp of
+  `agentspace-touch` (`agentspace-touch -- <command>` for a long quiet job), a Linux host's SSH
+  connection, and its boot; the keeper also counts a
   `lease touch`, a `create` or a `renew` of the host's leases. **From v1.08 a `lease touch` or a
   `renew` of a `ready` lease on a Linux host also makes one ssh connection to it** (D171 G4), which
   the host reads as proof and which starts a stopped host; a host it cannot reach is one warning
@@ -734,7 +735,7 @@ Four things stop a host:
 |---|---|---|
 | The last release | The laptop, the lease CLI | At the release of a project's last live lease on the platform, asked at once and not waited for (D153 F3; D158) |
 | The guard | The laptop, while the keeper runs | Within 25 minutes of the project's last live lease's end, by release or by expiry |
-| The idle check | The host | 60 minutes after the host's newest proof of life, a stamp of `agentspace-touch`, a transcript line or the boot, with no patch run (D153 F14; it was 480 minutes with no session and no CPU work from D137); and, past the host's lease horizon plus the grace, at the first check with no session and no patch run, whatever its CPU is doing |
+| The idle check | The host | 60 minutes after the host's newest proof of life, a stamp of `agentspace-touch`, a transcript line, from v1.14 Codex's work (D197), or the boot, with no patch run (D153 F14; it was 480 minutes with no session and no CPU work from D137); and, past the host's lease horizon plus the grace, at the first check with no session and no patch run, whatever its CPU is doing |
 | The backstop | CloudWatch | After 24 hours averaging under 1% CPU, for a host whose idle check has died |
 
 - **The guard is `agentspace-operator guard`**
@@ -1309,10 +1310,11 @@ RFC 2119 keywords; the capitals are load-bearing.
   `CLAUDE.md`. Machine-readable timestamps keep their own form.
 - **The disk SHOULD stay above about 70% used**, by Terry's preference: grow it in small steps
   when it passes 85%. EBS volumes cannot shrink, and allow one change every 6 hours.
-- **Long agent runs SHOULD run under `agentspace-touch --` or a Claude Code session, and MUST run
-  under a live lease that covers them.** The idle check counts a stamp of `agentspace-touch`, a
-  transcript line of a Claude Code session or the boot as proof of life; a host with none for 60
-  minutes gets powered off (D153 F14), and an SSH or Session Manager session, or CPU work, no longer
+- **Long agent runs SHOULD run under `agentspace-touch --` or a Claude Code session, or from v1.14
+  a Codex one, and MUST run under a live lease that covers them.** The idle check counts a stamp of
+  `agentspace-touch`, a transcript line of a Claude Code session, from v1.14 a Codex session's work
+  (D197), or the boot as proof of life; a host with none for 60 minutes gets powered off (D153 F14),
+  and an SSH or Session Manager session, or CPU work, no longer
   holds it up (D156 T8). An agent run left on a host with the laptop away keeps the host up
   only until its lease horizon, plus the 15-minute grace and one 5-minute check, whatever its CPU
   is doing

@@ -12,18 +12,37 @@
 #   2. The newest transcript line of any Claude Code session on the host: the latest
 #      "timestamp":"<t>" in any *.jsonl under the host user's Claude projects folder, subagents'
 #      included, of any origin, in a file modified in the last 65 minutes (keeper.md, Terry's
-#      input, gives the form of <t>, truncated to the second). A time more than 5 minutes after now
-#      is not proof, and one up to 5 minutes after now counts as now. A symlink under the folder is
-#      not followed, since this check runs as root and the folder is the user's, so a transcript
-#      reached only through one is no proof. A missing folder is no
-#      transcript proof. A folder that exists but cannot be read, or a read that fails, counts as
-#      proof now and, on every check that counts it, prints "Proof unreadable: <what>" on stderr,
-#      which agentspace-idle.service sends to the unit's journal, the check's log (the unit sets no
-#      StandardError), so a folder that stays unreadable cannot hold the host up unseen until the
-#      horizon stop or CloudWatch's 24 hours: the host MUST NOT stop on a guess (D122).
-#   3. This boot's start: the time of this boot's first check, kept in <state>/last-active, which
+#      input, gives the form of <t>, truncated to the second). A NUL byte in the file hides none of
+#      its times. A time more than 5 minutes after now is not proof, however many there are, and
+#      hides no other; one up to 5 minutes after now counts as now. The projects folder MAY itself be
+#      a symlink to a folder, as the keeper's read takes it. A symlink under it is not followed, since
+#      this check runs as root and the folder is the user's, so a transcript reached only through one
+#      is no proof. A missing folder is no transcript proof. A folder that exists but cannot be read,
+#      or a read that fails, counts as proof now and, on every check that counts it, prints
+#      "Proof unreadable: <what>" on stderr, which agentspace-idle.service sends to the unit's
+#      journal, the check's log (the unit sets no StandardError), so a folder that stays unreadable
+#      cannot hold the host up unseen until the horizon stop or CloudWatch's 24 hours: the host MUST
+#      NOT stop on a guess (D122). Something other than a folder at the projects folder's path, a
+#      symlink that leads to none included, counts the same way.
+#   3. The newest line of any Codex session on the host (D197 L1), by the same rule, in every *.jsonl
+#      under the sessions and archived_sessions folders of the host user's Codex folder, where a
+#      subagent has a file of its own. Codex is updated at every boot, so a form this check does not
+#      know is no proof, prints nothing and MUST NOT end the check: a line, a time, a file name, or
+#      something other than a folder where one of these folders belongs, a symlink that leads to none
+#      included. The Codex folder and each of the two MAY itself be a symlink to a folder. A folder that
+#      exists but cannot be read, the Codex folder included, counts as proof now with the same line.
+#   4. The time of Codex's thread history (D197 L2): the newest modification time of a
+#      thread_history*.sqlite-wal directly in the Codex folder, a regular file that is not empty and no
+#      symlink, with the same 5 minutes for a time ahead. A turn writes it. It covers a release of Codex
+#      whose rollout files this check no longer reads. The main file, thread_history*.sqlite, MUST NOT
+#      be read: a Codex idle for 20 minutes was seen to write it and to delete the -wal (2026-12-25).
+#      An empty -wal is no proof, since SQLite makes one when a program opens the database and only
+#      reads it. The -shm file is not read.
+#   5. This boot's start: the time of this boot's first check, kept in <state>/last-active, which
 #      /run clears at each boot, so a host just started is never stopped for want of proof (F11),
 #      even where the boot unit failed.
+# Nothing else under the Codex folder is proof (D197 L4): its background program writes its log and
+# its model list with no session open.
 # An SSH or Session Manager session and CPU work no longer hold the proof stop off (T8); a patch run
 # under way does.
 #
@@ -38,13 +57,16 @@
 # whose sshd end is gone, as sshd drops a dead client, is not a session.
 #
 # Each run prints one line: "Active: Patching", the horizon's line, "No proof of life for <n> min
-# (limit 60); powering off" or "Proof of life <n> min ago (limit 60)".
+# (limit 60); powering off" or "Proof of life <n> min ago (limit 60)". On stderr, a check that reads
+# the proof also prints "Codex's rollout files are behind its thread history" when the history is more
+# than 10 minutes newer than the newest rollout line (D197 L3): the sign that a release of Codex
+# writes a form this check does not read. It changes no proof and no exit code.
 #
-# AGENTSPACE_IDLE_STATE, AGENTSPACE_IDLE_CONF, AGENTSPACE_ALIVE_FILE and AGENTSPACE_IDLE_PROJECTS are
-# the only test-only variables; they are for box/tests alone (D63), and unset or empty, they name the
-# box's own files: /run/agentspace, /etc/agentspace/idle.conf, /var/lib/agentspace/alive and
-# /home/ubuntu/.claude/projects. The tests put stand-ins for the programs this starts (ss, pgrep,
-# systemctl and the rest) first on PATH.
+# AGENTSPACE_IDLE_STATE, AGENTSPACE_IDLE_CONF, AGENTSPACE_ALIVE_FILE, AGENTSPACE_IDLE_PROJECTS and
+# AGENTSPACE_IDLE_CODEX are the only test-only variables; they are for box/tests alone (D63), and unset
+# or empty, they name the box's own files: /run/agentspace, /etc/agentspace/idle.conf,
+# /var/lib/agentspace/alive, /home/ubuntu/.claude/projects and /home/ubuntu/.codex. The tests put
+# stand-ins for the programs this starts (ss, pgrep, systemctl and the rest) first on PATH.
 set -euo pipefail
 # The defaults of a missing or malformed conf. idle.conf holds only this since D156 T8; a host not
 # synced since then may still hold IDLE_MINUTES and BUSY_CPU_SECONDS there, and they are not read.
@@ -53,10 +75,14 @@ HORIZON_GRACE_MINUTES=15
 proof_window=3600
 # A transcript file is read only when it was modified within the window and 5 minutes more.
 transcript_window=3900
+# How far Codex's thread history may be ahead of its newest rollout line, in seconds, before the check
+# says so (D197 L3).
+history_lead=600
 conf=${AGENTSPACE_IDLE_CONF:-/etc/agentspace/idle.conf}
 state=${AGENTSPACE_IDLE_STATE:-/run/agentspace}
 alive_file=${AGENTSPACE_ALIVE_FILE:-/var/lib/agentspace/alive}
 projects=${AGENTSPACE_IDLE_PROJECTS:-/home/ubuntu/.claude/projects}
+codex=${AGENTSPACE_IDLE_CODEX:-/home/ubuntu/.codex}
 # shellcheck source=/dev/null
 [ -r "$conf" ] && . "$conf"
 mkdir -p "$state"
@@ -120,67 +146,137 @@ if [ -z "$session" ]; then
   fi
 fi
 
-# The proof of life (F11): the newest of this boot's start, the proof file and the transcripts.
+# The proof of life (F11): the newest of this boot's start, the proof file, the transcripts, and
+# Codex's rollout files and thread history (D197 L1, L2).
 proof=$boot_start
 
-# The proof file's time. A time more than 5 minutes after now is not proof; one up to 5 minutes after
-# counts as now.
+# The latest time that is proof, 5 minutes after now, and its text in a transcript's own form, in UTC.
+ahead_limit=$((now + 300))
+ahead_text=$(date -u -d "@$ahead_limit" +%Y-%m-%dT%H:%M:%S)
+
+# Takes a time as proof when it is newer than the proof so far.
+take_proof() {
+  if [ "$1" -gt "$proof" ]; then proof=$1; fi
+}
+
+# Sets file_time to a file's modification time, or to 0 when it gives no proof. A time more than 5
+# minutes after now is not proof; one up to 5 minutes after counts as now.
+read_file_time() {
+  file_time=$(stat -c %Y -- "$1" 2>/dev/null || true)
+  if ! [[ "$file_time" =~ ^[0-9]{1,15}$ ]]; then file_time=0; fi
+  file_time=$((10#$file_time))
+  if [ "$file_time" -gt "$ahead_limit" ]; then file_time=0; fi
+  if [ "$file_time" -gt "$now" ]; then file_time=$now; fi
+}
+
+# The proof file's time.
 if [ -f "$alive_file" ]; then
-  alive_time=$(stat -c %Y -- "$alive_file" 2>/dev/null || true)
-  if [[ "$alive_time" =~ ^[0-9]{1,15}$ ]]; then
-    alive_time=$((10#$alive_time))
-    if [ "$alive_time" -le $((now + 300)) ]; then
-      if [ "$alive_time" -gt "$now" ]; then alive_time=$now; fi
-      if [ "$alive_time" -gt "$proof" ]; then proof=$alive_time; fi
-    fi
-  fi
+  read_file_time "$alive_file"
+  take_proof "$file_time"
 fi
 
-# Prints the reason on stderr and counts as proof now, for a read that cannot be trusted.
+# Prints the reason on stderr and counts as proof now, for a read that cannot be trusted. unreadable
+# counts them.
+unreadable=0
 proof_unreadable() {
   echo "Proof unreadable: $1" >&2
   proof=$now
+  unreadable=$((unreadable + 1))
 }
 
-# The newest transcript line. Sets proof when it is newer; sets it to now, with the stderr line, when
-# the folder or a file in the window cannot be read.
+# Reads the newest transcript line under a folder: Claude Code's transcripts and Codex's rollout files
+# are both *.jsonl with the same "timestamp" form. Sets newest_line to its time, or to 0 with none.
+# Calls proof_unreadable when the folder or a file in the window cannot be read. The caller has settled
+# what a missing folder, and something other than a folder, means. The folder's own path MAY be a
+# symlink, which find -H follows; it follows none below.
 read_transcripts() {
-  local list files=() stamps rc=0 candidate secs shown=0
-  [ -e "$projects" ] || [ -L "$projects" ] || return 0
-  if [ ! -d "$projects" ] || [ ! -r "$projects" ] || [ ! -x "$projects" ]; then
-    proof_unreadable "$projects cannot be read as a folder"
+  local folder=$1 list files=() stamps rc=0 candidate secs shown=0
+  newest_line=0
+  if [ ! -d "$folder" ] || [ ! -r "$folder" ] || [ ! -x "$folder" ]; then
+    proof_unreadable "$folder cannot be read as a folder"
     return 0
   fi
   list=$(mktemp "$state/transcripts.XXXXXX") || { proof_unreadable "a list of the transcripts could not be made in the state folder"; return 0; }
-  find "$projects" -type f -name '*.jsonl' -newermt "@$((now - transcript_window))" -print0 >"$list" 2>/dev/null || rc=$?
+  find -H "$folder" -type f -name '*.jsonl' -newermt "@$((now - transcript_window))" -print0 >"$list" 2>/dev/null || rc=$?
   if [ "$rc" -eq 0 ]; then mapfile -d '' -t files <"$list" || rc=$?; fi
   rm -f -- "$list"
   if [ "$rc" -ne 0 ]; then
-    proof_unreadable "the transcripts under $projects could not be listed (find exited $rc)"
+    proof_unreadable "the transcripts under $folder could not be listed (find exited $rc)"
     return 0
   fi
   [ "${#files[@]}" -gt 0 ] || return 0
   # Each occurrence of "timestamp":"<t>", <t> being YYYY-MM-DDTHH:MM:SS, optionally "." and 1 to 9
-  # digits, then Z. Its 19 characters after the 13 of "timestamp":" are the time to the second.
-  stamps=$(grep -ohE '"timestamp":"[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}(\.[0-9]{1,9})?Z"' -- "${files[@]}" 2>/dev/null) || rc=$?
+  # digits, then Z. Its 19 characters after the 13 of "timestamp":" are the time to the second. With
+  # -a, a NUL byte does not make grep take the file for a binary one, whose lines it does not print.
+  stamps=$(grep -aohE '"timestamp":"[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}(\.[0-9]{1,9})?Z"' -- "${files[@]}" 2>/dev/null) || rc=$?
   if [ "$rc" -gt 1 ]; then
-    proof_unreadable "a transcript under $projects could not be read (grep exited $rc)"
+    proof_unreadable "a transcript under $folder could not be read (grep exited $rc)"
     return 0
   fi
   [ -n "$stamps" ] || return 0
-  # Newest first; a time that is not a real one, or is more than 5 minutes ahead, is skipped.
+  # Newest first, 50 at most. A time more than 5 minutes ahead is skipped before the count, so that no
+  # number of them hides a valid one; in this one form the text sorts as the time does. A time that is
+  # not a real one is skipped too. The loop stops reading at the first good time, and systemd starts this
+  # check with SIGPIPE ignored, so sort's message about the closed pipe is dropped.
   while IFS= read -r candidate; do
+    if [[ "$candidate" > "$ahead_text" ]]; then continue; fi
     shown=$((shown + 1))
     [ "$shown" -le 50 ] || break
     secs=$(date -u -d "${candidate:0:10} ${candidate:11:8}" +%s 2>/dev/null) || continue
     [[ "$secs" =~ ^[0-9]+$ ]] || continue
-    [ "$secs" -le $((now + 300)) ] || continue
     if [ "$secs" -gt "$now" ]; then secs=$now; fi
-    if [ "$secs" -gt "$proof" ]; then proof=$secs; fi
+    newest_line=$secs
     break
-  done < <(printf '%s\n' "$stamps" | cut -c14-32 | sort -ru)
+  done < <(printf '%s\n' "$stamps" | cut -c14-32 | sort -ru 2>/dev/null)
 }
-read_transcripts
+
+# Claude Code's transcripts. A missing folder is no proof; anything else at its path that cannot be
+# read as a folder is proof now.
+if [ -e "$projects" ] || [ -L "$projects" ]; then
+  read_transcripts "$projects"
+  take_proof "$newest_line"
+fi
+
+# Sets history to the newest modification time of a thread history's -wal that is not empty, or to 0
+# with none. The main file is not read, since an idle Codex writes it too.
+read_history_time() {
+  local file
+  history=0
+  for file in "$codex"/thread_history*.sqlite-wal; do
+    if [ -f "$file" ] && [ ! -L "$file" ] && [ -s "$file" ]; then
+      read_file_time "$file"
+      if [ "$file_time" -gt "$history" ]; then history=$file_time; fi
+    fi
+  done
+}
+
+# Codex's work (D197 L1 to L3). Anything but a folder, or a symlink to one, at one of its folders' paths
+# is no proof.
+read_codex() {
+  local folder rollout=0 unreadable_before=$unreadable
+  [ -d "$codex" ] || return 0
+  if [ ! -r "$codex" ] || [ ! -x "$codex" ]; then
+    proof_unreadable "$codex cannot be read as a folder"
+    return 0
+  fi
+  for folder in "$codex/sessions" "$codex/archived_sessions"; do
+    [ -d "$folder" ] || continue
+    read_transcripts "$folder"
+    take_proof "$newest_line"
+    if [ "$newest_line" -gt "$rollout" ]; then rollout=$newest_line; fi
+  done
+  read_history_time
+  # The thread history as proof (D197 L2), in this one line; the line below on stderr (L3) stands
+  # without it.
+  take_proof "$history"
+  # With no rollout line read, the newest one is taken to be at the window's edge, since a file older
+  # than that is not read. A rollout file that could not be read says nothing about its form.
+  if [ "$rollout" -eq 0 ]; then rollout=$((now - transcript_window)); fi
+  if [ "$unreadable" -eq "$unreadable_before" ] && [ $((history - rollout)) -gt "$history_lead" ]; then
+    echo "Codex's rollout files are behind its thread history" >&2
+  fi
+}
+read_codex
 
 age=$((now - proof))
 if [ "$age" -lt 0 ]; then age=0; fi

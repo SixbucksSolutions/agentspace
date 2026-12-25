@@ -114,7 +114,7 @@
 #   - "Its log": the five tries of a locked log, and the bytes (no BOM, one LF); the line forms are asserted.
 #
 # THE PLANT TABLE. Each plant is one edit to crates/agentspace-keeper/src/idle.rs (ka21's is two, the second in watch.rs), made in a copy of the
-# tree (a `git archive` of the head), never in a worktree. Each plant's old text MUST be found once in the file. ka25 to ka28 are patch files
+# tree (a `git archive` of the head), never in a worktree. Each plant's old text MUST be found once in the file. ka25 to ka29 are patch files
 # in conformance\keeper\plants\patches\ (conformance\keeper\holder-refused-plants.md). A result line carries the ids of the plants it MUST fail on;
 # a result no plant of the table can fail says (no plant: <why>). docs/conformance.md, "The edits of ka1 to ka24, exactly", gives each edit.
 #
@@ -151,6 +151,7 @@
 #   ka26-no-state-released     a host with no State line reads as stopped. A18 and A21.
 #   ka27-sign-in-unread        check: the sign-in message is not looked for. A19.
 #   ka28-no-host-judged        check: an exit of 1 whose report names no host is judged host by host. A9.
+#   ka29-codex-unread          remote_command: reads ~/.claude/projects and the proof file alone, as before D197 (#0524). A13.
 #
 # A14 carries a plant of the lease CLI, not of idle.rs: kt1-touch-writes-nothing, one edit to crates/agentspace-cli/src/commands/touch.rs
 # (docs/conformance.md, "The edits of kt1 to kt7, exactly"), under which the touch exits 0 and writes nothing, so the keeper releases both.
@@ -507,9 +508,10 @@ function Get-Downs($Calls) { @($Calls | Where-Object { $_.Prog -ceq 'op' -and $_
 function Get-CallCount([string]$File = 'order.txt', [string]$Prog = '') { @(Read-IdleCalls $File $Prog).Count }
 function Test-NoCalls { (Get-CallCount) -eq 0 }
 
-# What the remote command of the ssh read is (keeper.md, A running host's read), exactly: a window of 120 minutes.
+# What the remote command of the ssh read is (keeper.md, A running host's read), exactly: a window of 120 minutes,
+# Claude Code's transcripts, Codex's rollout files and Codex's thread history (D197 L1, L2; #0524).
 $remoteText = @'
-find ~/.claude/projects -name '*.jsonl' -mmin -120 -print0 2>/dev/null | xargs -0 -r grep -h -o '"timestamp":"[^"]*Z"' | sort | tail -1; stat -c "alive $(printf '\045')Y" /var/lib/agentspace/alive 2>/dev/null; echo read-ok
+{ find -H ~/.claude/projects -name '*.jsonl' -mmin -120 -print0 2>/dev/null | xargs -0 -r grep -a -h -o '"timestamp":"[^"]*Z"'; find -H ~/.codex/sessions ~/.codex/archived_sessions -type f -name '*.jsonl' -mmin -120 -print0 2>/dev/null | xargs -0 -r grep -a -h -o -E '"timestamp":"[0-9]{4}-(0[1-9]|1[0-2])-(0[1-9]|[12][0-9]|3[01])T([01][0-9]|2[0-3])(:[0-5][0-9]){2}(\.[0-9]{1,9})?Z"'; } | sort | tail -1; { stat -c "alive $(printf '\045')Y" /var/lib/agentspace/alive; find -H ~/.codex -maxdepth 1 -type f -name 'thread_history*.sqlite-wal' -size +0c -exec stat -c "alive $(printf '\045')Y" {} +; } 2>/dev/null | sort -n -k 2 | tail -1; echo read-ok
 '@.TrimEnd()
 
 # The usage lines of keeper.md, Usage errors.
@@ -869,7 +871,7 @@ function Write-StaleThree {
     $want = @('-o', 'BatchMode=yes', '-o', 'ClearAllForwardings=yes', '-o', 'ConnectTimeout=30', '-o', 'SetEnv=AGENTSPACE_NO_PROOF=1', 'agentspace-host.p', $remoteText)
     $same = $sshCalls.Count -ge 1
     foreach ($sshCall in $sshCalls) { if ($sshCall.Args.Count -ne $want.Count) { $same = $false } else { for ($i = 0; $i -lt $want.Count; $i++) { if ($sshCall.Args[$i] -cne $want[$i]) { $same = $false } } } }
-    Add-IdleCheck $same 'ssh receives exactly ten arguments: -o BatchMode=yes -o ClearAllForwardings=yes -o ConnectTimeout=30 -o SetEnv=AGENTSPACE_NO_PROOF=1, the alias agentspace-host.p and the remote command' -Plants 'ka8-no-setenv' -Why "ssh calls: $($sshCalls.Count); arguments of the first: $(if ($sshCalls.Count -ge 1) { $sshCalls[0].Args.Count } else { 0 })."
+    Add-IdleCheck $same 'ssh receives exactly ten arguments: -o BatchMode=yes -o ClearAllForwardings=yes -o ConnectTimeout=30 -o SetEnv=AGENTSPACE_NO_PROOF=1, the alias agentspace-host.p and the remote command' -Plants 'ka8-no-setenv', 'ka29-codex-unread' -Why "ssh calls: $($sshCalls.Count); arguments of the first: $(if ($sshCalls.Count -ge 1) { $sshCalls[0].Args.Count } else { 0 })."
     Add-IdleCheck (Test-NoStart $noStartSsh '1') 'ssh is given AGENTSPACE_NO_START=1 in its environment, so its ProxyCommand starts no host' -Plants 'ka18-no-start-missing' -Why "ssh calls recorded: $($noStartSsh.Count); with it 1: $(@($noStartSsh | Where-Object { $_ -ceq '1' }).Count)."
     Add-IdleCheck (Test-NoStart $noStartOp 'unset') 'status -All and status -Host are not given AGENTSPACE_NO_START' -Plants 'ka19-no-start-everywhere' -Why "Operator calls recorded: $($noStartOp.Count); with it unset: $(@($noStartOp | Where-Object { $_ -ceq 'unset' }).Count)."
     Add-IdleTripwires

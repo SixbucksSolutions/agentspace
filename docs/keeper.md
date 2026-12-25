@@ -171,7 +171,7 @@ in [decisions.md](decisions.md), cited as `D<n>`.
 | Attempt | Of the guard's start: one that the keeper made or tried and failed. A time the keeper found `guard.lock` held is not an attempt ([When the keeper starts it](#when-the-keeper-starts-it)). |
 | The idle backstop | From #0432 the proof-of-life check (D153 F10, F11, F13; D156 T10): a host none of whose proof is under an hour old has every live lease on it released ([The idle backstop](#the-idle-backstop)). Until #0432 it was D122's rule, carried into the keeper by D130, which D153 F13 retired. |
 | A check | Of the idle backstop: one run of its steps, due at a keeper's first iteration and then `-IdleIntervalSeconds` (300) after the end of the last one ([A check](#a-check)). It runs on a thread of its own, at most one at a time (D171 G5). It is not a pass, and a pass is not one. |
-| A host's proof | The newest of a running host's latest transcript time, its proof file's time and its live leases' recorded proof, `touched_at` or `created_at` ([A host's proof of life](#a-hosts-proof-of-life)). Terry's input, a line with the human-origin mark, is no longer read from #0432 ([Terry's input](#terrys-input)). |
+| A host's proof | The newest of a running host's latest time a Claude Code or Codex session wrote, the newer of its proof file's time and its Codex thread history's (D197 L1, L2), and its live leases' recorded proof, `touched_at` or `created_at` ([A host's proof of life](#a-hosts-proof-of-life)). Terry's input, a line with the human-origin mark, is no longer read from #0432 ([Terry's input](#terrys-input)). |
 
 ### What the keeper does with its files
 
@@ -2213,8 +2213,9 @@ writer's pins of D130 that still hold, as "D130, pin Pn".
 - **A host is alive while its newest proof is under an hour old** (D153 F10): `now - proof` less
   than 3600 seconds, a constant, not an argument. A proof exactly an hour old is stale.
 - **The proof of a host is the newest of three times** (D156 T10, S1;
-  [A host's proof of life](#a-hosts-proof-of-life)): any session's newest transcript line on the
-  host, the host's proof file, and the recorded proof of its live leases.
+  [A host's proof of life](#a-hosts-proof-of-life)): the newest line of any session on the host,
+  Claude Code's or Codex's (D197 L1), the host's proof file or Codex's thread history, whichever is
+  newer (D197 L2), and the recorded proof of its live leases.
 - **A stale host's live leases are released, each with `lease release <id>`, and nothing else is
   done** (D156 T10, S6): no host is stopped by the check. The lease CLI's last release stops the
   host by D153 F3, from E1.05-T02-S01's install (#0430, 2026-12-12), and the guard still stops a
@@ -2245,18 +2246,24 @@ The warning, the gate, the resident cap and `down` went with it (D156 T10, S6).
 
 **The proof of a host is the newest of these three times** (D156 T10, S1), each truncated to the
 whole second:
-1. **Its transcript time**: the latest `"timestamp":"<t>"` in any transcript under the host user's
-   `~/.claude/projects`, whatever the line's origin, among the transcripts written in the last 120
-   minutes ([A running host's read](#a-running-hosts-read)). Any session's work on the host is
-   proof (D153 F11).
+1. **Its transcript time**: the latest `"timestamp":"<t>"` in any Claude Code transcript under the
+   host user's `~/.claude/projects`, or, from v1.14, in any of Codex's rollout files under
+   `~/.codex/sessions` and `~/.codex/archived_sessions` (D197 L1), whatever the line's origin, among
+   the files written in the last 120 minutes ([A running host's read](#a-running-hosts-read)). Any
+   session's work on the host is proof (D153 F11).
 2. **Its proof file's time**: the last modification time of `/var/lib/agentspace/alive`, which
-   `agentspace-touch` and the host's own proof write (D153 F11).
+   `agentspace-touch` and the host's own proof write (D153 F11), **or of Codex's thread history when
+   that is newer** (D197 L2): each `~/.codex/thread_history*.sqlite-wal` that is not empty. Codex
+   keeps its turns there too, so its work is still proof after a release of Codex that moves or
+   changes its rollout files. Nothing else under `~/.codex` is proof (D197 L4), the thread history's
+   main file among it, and an empty `-wal` is none, for the reasons [operator.md, The proof of
+   life](operator.md#the-proof-of-life), gives.
 3. **Its recorded proof**: the newest, over the host's live leases, of each lease's `touched_at`,
    or its `created_at` where it has none ([state.md, What a recorded touch adds](state.md#what-a-recorded-touch-adds)).
    `agentspace lease touch` and a renew write `touched_at`; a lease's creation is its first proof,
    so a host just started is not released before it has been used (D153 F10).
-   **The host never reads it**: the host's own proof stop reads only the proof file, its transcripts
-   and its boot ([operator.md, The proof of life](operator.md#the-proof-of-life)). From v1.08 a
+   **The host never reads it**: the host's own proof stop reads only the proof file, its sessions'
+   files and its boot ([operator.md, The proof of life](operator.md#the-proof-of-life)). From v1.08 a
    `lease touch` or a renew of a `ready` lease on a Linux host also makes one ssh connection through
    the lease's alias, and that connection stamps the host's proof file, so it is proof there too
    (D171 G4, D172 K6, which replace D158 U8 for them). **Recorded proof alone still holds off only
@@ -2283,8 +2290,31 @@ ssh** (D156 T10, S4 and S5; D156 T11):
    its stdout read and its stderr discarded, where `<remote>` is one argument, exactly this text:
 
    ```
-   find ~/.claude/projects -name '*.jsonl' -mmin -120 -print0 2>/dev/null | xargs -0 -r grep -h -o '"timestamp":"[^"]*Z"' | sort | tail -1; stat -c "alive $(printf '\045')Y" /var/lib/agentspace/alive 2>/dev/null; echo read-ok
+   { find -H ~/.claude/projects -name '*.jsonl' -mmin -120 -print0 2>/dev/null | xargs -0 -r grep -a -h -o '"timestamp":"[^"]*Z"'; find -H ~/.codex/sessions ~/.codex/archived_sessions -type f -name '*.jsonl' -mmin -120 -print0 2>/dev/null | xargs -0 -r grep -a -h -o -E '"timestamp":"[0-9]{4}-(0[1-9]|1[0-2])-(0[1-9]|[12][0-9]|3[01])T([01][0-9]|2[0-3])(:[0-5][0-9]){2}(\.[0-9]{1,9})?Z"'; } | sort | tail -1; { stat -c "alive $(printf '\045')Y" /var/lib/agentspace/alive; find -H ~/.codex -maxdepth 1 -type f -name 'thread_history*.sqlite-wal' -size +0c -exec stat -c "alive $(printf '\045')Y" {} +; } 2>/dev/null | sort -n -k 2 | tail -1; echo read-ok
    ```
+
+   **The two agents' patterns differ on purpose** (D197 L1). Codex is updated at every host's boot,
+   so a time in one of its files that is not in the form below MUST count as no proof, and its
+   pattern takes only that form. A Claude Code transcript's is looser, so that a time in another
+   form makes the host unreadable, as it did before. A day that its month does not have, such as 31
+   February, passes Codex's pattern too, and makes the host unreadable (step 3). **The answer keeps
+   the form it had** (step 3), and a host with no `~/.codex` answers as before.
+
+   **`-a` reads a file with a NUL byte in it as text**: `grep` takes one for a binary file, and
+   prints a message in place of its times. **`-H` follows a starting folder that is itself a symlink
+   to a folder**: `~/.claude/projects`, `~/.codex` and Codex's two folders MAY each be one, and the
+   host's own check reads them the same way ([operator.md, The proof of
+   life](operator.md#the-proof-of-life)). No symlinked folder below them is followed, and no rollout
+   file or `-wal` that is a symlink is read. A Claude Code transcript that is itself a symlink made
+   within the window is read here, where the host's own check reads none.
+
+   **A time ahead of now is taken as it stands, and is proof**, whichever of the two lines gives it.
+   The host's own check drops one more than 5 minutes ahead, so such a time holds a host here and not
+   there. **A folder or a file that cannot be read is proof now for the host's own check, and no proof
+   for this read**, which runs as the host user, so the keeper can release the leases of a host that
+   holds itself up. This is true of both agents, and was of Claude Code before v1.14. No code answers
+   it: the proof file and every other file still speak for the host here, and the host's own check
+   holds the host up by itself.
 
    These are the program's arguments, not its command line's bytes: **what ssh MUST receive is
    exactly these ten arguments** (four `-o` pairs, the alias and the remote), the last one this
@@ -2306,8 +2336,10 @@ ssh** (D156 T10, S4 and S5; D156 T11):
    line `"timestamp":"<t>"`, where `<t>` is a UTC time `YYYY-MM-DDTHH:MM:SS`, optionally a `.` and
    one to nine digits, then `Z`, naming a real time; then at most one line `alive <seconds>`, its
    seconds one to eighteen digits from the Unix epoch; then a last line `read-ok`. The time line,
-   if any, is the host's transcript time, and the alive line, if any, its proof file's time. A
-   host with no transcript in the window and no proof file reads as neither, not as unreadable.
+   if any, is the host's transcript time, the newest of either agent, and the alive line, if any,
+   the newer of its proof file's time and its Codex thread history's. A host with no transcript or
+   rollout file in the window, no proof file and no thread history reads as neither, not as
+   unreadable.
 
 **A host is unreadable** when step 1 fails; when ssh cannot be found or started, passes its bound,
 or exits other than 0; when its stdout has no `read-ok` as its last line; when an `alive` line is

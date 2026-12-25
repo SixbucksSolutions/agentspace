@@ -21,9 +21,18 @@ The horizon's classes stay, with the proof stop where D11's rule was: a session 
 horizon stop off, and a patch run holds both.
 
 Each test builds a throwaway tree: a state folder, an idle.conf, a proof file path, a projects
-folder path and a folder of stub commands (ss, pgrep, systemctl, date) put first on PATH. The
-real /run, /etc, /var/lib and /home are never read, and `systemctl poweroff` is only ever a stub that
-records its arguments. A test MUST NOT print the values of the environment it builds.
+folder path, a Codex folder path and a folder of stub commands (ss, pgrep, systemctl, date) put first
+on PATH. The real /run, /etc, /var/lib and /home are never read, and `systemctl poweroff` is only
+ever a stub that records its arguments. A test MUST NOT print the values of the environment it
+builds. Every run of the script sets AGENTSPACE_IDLE_CODEX to the throwaway Codex folder, so no case
+MAY ever read the real ~/.codex.
+
+**Codex's work is proof of life too (E1.14-T01-S03, card #0524; D197 L1 to L4).** The classes from
+CodexRolloutsHoldTheHost on hold that rule: the rollout files under sessions and archived_sessions
+(L1), the thread history (L2, its cases in ThreadHistoryIsProof alone), the line about rollout files
+behind the thread history (L3) and nothing else (L4). CodexAndClaudeReads holds what the reads of both
+agents share: a NUL byte, many times ahead and a starting folder that is a symlink (the architect's
+second change to the story's rules, 2026-12-25). Every rollout line in them is made up.
 
 The clock is fixed: setUp makes `date +%s` answer self.now, so every file time a case sets is exact
 to the second and the 60-minute boundary can be shown at 3599 and 3600 seconds.
@@ -155,6 +164,12 @@ def iso(unix_seconds, fraction=".123"):
     return time.strftime("%Y-%m-%dT%H:%M:%S", time.gmtime(unix_seconds)) + fraction + "Z"
 
 
+def not_a_real_time(unix_seconds):
+    """A time stamp in the form the check reads that is no real time: its seconds are 99. It sorts as text
+    beside the times of its own minute, so it is not ahead of now when `unix_seconds` is not."""
+    return iso(unix_seconds)[:17] + "99Z"
+
+
 class IdleCheckBase(unittest.TestCase):
     tz = "America/New_York"
 
@@ -166,6 +181,7 @@ class IdleCheckBase(unittest.TestCase):
         self.conf = os.path.join(self.root, "idle.conf")
         self.alive = os.path.join(self.root, "alive")
         self.projects = os.path.join(self.root, "projects")
+        self.codex = os.path.join(self.root, "codex")
         os.mkdir(self.state)
         os.mkdir(self.stubs)
         for name, body in (("ss", SS_STUB), ("pgrep", PGREP_STUB),
@@ -270,6 +286,40 @@ class IdleCheckBase(unittest.TestCase):
         os.utime(path, (t, t))
         return path
 
+    def add_rollout(self, relative, line_seconds_ago=None, file_seconds_ago=0, folder="sessions",
+                    text=None):
+        """A made-up rollout file under the Codex folder's sessions (or `folder`): one line holding a
+        time stamp `line_seconds_ago` seconds before now (no time when it is None), or `text` as
+        given, whose file was last modified `file_seconds_ago` seconds before now."""
+        path = os.path.join(self.codex, folder, relative)
+        os.makedirs(os.path.dirname(path), exist_ok=True)
+        if text is None:
+            text = '{"type":"made_up_start","id":"made-up-thread"}\n'
+            if line_seconds_ago is not None:
+                text += ('{"timestamp":"%s","type":"made_up_item","payload":{"id":"made-up-item"}}\n'
+                         % iso(self.now - line_seconds_ago))
+        with open(path, "w") as fh:
+            fh.write(text)
+        t = self.now - file_seconds_ago
+        os.utime(path, (t, t))
+        return path
+
+    def add_codex_file(self, relative, seconds_ago=0, text="made up\n"):
+        """A file under the Codex folder, last modified `seconds_ago` seconds before now (negative:
+        after)."""
+        path = os.path.join(self.codex, relative)
+        os.makedirs(os.path.dirname(path), exist_ok=True)
+        with open(path, "w") as fh:
+            fh.write(text)
+        t = self.now - seconds_ago
+        os.utime(path, (t, t))
+        return path
+
+    def add_history(self, seconds_ago=0, name="thread_history_1.sqlite-wal"):
+        """A thread history's write-ahead file directly in the Codex folder, not empty. Its content is
+        never a time."""
+        return self.add_codex_file(name, seconds_ago)
+
     def set_horizon(self, minutes_from_now):
         """Write lease-horizon, in Unix seconds and a line feed; return the seconds."""
         h = self.now + int(minutes_from_now * 60)
@@ -306,6 +356,7 @@ class IdleCheckBase(unittest.TestCase):
             "AGENTSPACE_IDLE_CONF": self.conf,
             "AGENTSPACE_ALIVE_FILE": self.alive,
             "AGENTSPACE_IDLE_PROJECTS": self.projects,
+            "AGENTSPACE_IDLE_CODEX": self.codex,
         }
         env.update(extra_env or {})
         argv = [SCRIPT]
@@ -317,8 +368,10 @@ class IdleCheckBase(unittest.TestCase):
         self.assertEqual(r.returncode, 0, "The script MUST exit 0: " + r.stdout)
         return r.returncode, r.stdout
 
-    def run_split(self):
-        """One run, stdout and stderr apart, for the cases that count lines."""
+    def run_split(self, sigpipe_ignored=False):
+        """One run, stdout and stderr apart, for the cases that count lines. With `sigpipe_ignored` the
+        script starts with SIGPIPE ignored, as systemd starts it; a shell sets that and becomes the
+        script, so this process keeps its own setting."""
         env = {
             "PATH": self.stubs + ":" + SAFE_PATH,
             "HOME": self.root,
@@ -328,10 +381,13 @@ class IdleCheckBase(unittest.TestCase):
             "AGENTSPACE_IDLE_CONF": self.conf,
             "AGENTSPACE_ALIVE_FILE": self.alive,
             "AGENTSPACE_IDLE_PROJECTS": self.projects,
+            "AGENTSPACE_IDLE_CODEX": self.codex,
         }
         argv = [SCRIPT]
         if not os.access(SCRIPT, os.X_OK):
             argv = ["bash", SCRIPT]
+        if sigpipe_ignored:
+            argv = ["/bin/bash", "-c", "trap '' PIPE; exec \"$@\"", "bash"] + argv
         r = subprocess.run(argv, env=env, stdin=subprocess.DEVNULL,
                            stdout=subprocess.PIPE, stderr=subprocess.PIPE,
                            text=True, timeout=60, cwd=self.root)
@@ -905,8 +961,9 @@ class ProofHeldByATranscript(IdleCheckBase):
                 '{"timestamp":"2026-12-11 07:00:00Z"}\n'
                 '{"timestamp":"2026-12-11T07:00:00+00:00"}\n'
                 '{"timestamp": "%s"}\n'
-                '{"timestamp":"2026-13-45T25:61:61Z"}\n'
-                % (iso(self.now - 5 * MINUTE).replace("T", "t"), iso(self.now - 5 * MINUTE)))
+                '{"timestamp":"%s"}\n'
+                % (iso(self.now - 5 * MINUTE).replace("T", "t"), iso(self.now - 5 * MINUTE),
+                   not_a_real_time(self.now - 5 * MINUTE)))
         self.add_transcript("p/s.jsonl", text=text)
         self.off()
 
@@ -1291,6 +1348,946 @@ class SessionsStillHoldTheHorizon(IdleCheckBase):
         code, out = self.run_check()
         self.assertEqual(len(self.poweroffs()), 1, out)
         self.assertEqual(out.splitlines(), [POWERED_OFF % 120])
+
+
+# D197 L3 (pin P5): the line a check prints on stderr when Codex's rollout files are behind its thread
+# history.
+BEHIND = "Codex's rollout files are behind its thread history"
+
+# The two folders of rollout files (L1).
+ROLLOUT_FOLDERS = ("sessions", "archived_sessions")
+
+# Where Codex 0.180.0 keeps a day's rollout files, under sessions.
+DAY = os.path.join("2026", "12", "25")
+
+
+class CodexBase(IdleCheckBase):
+    """A host with no proof but what a case adds: this boot started 3 hours ago and the proof file is
+    2 hours old. held() and off() assert both streams apart, so a case also shows what was not
+    printed."""
+
+    def setUp(self):
+        super().setUp()
+        self.locked = []
+        self.stale()
+        self.set_alive(2 * HOUR)
+
+    def check(self):
+        self.clear_calls()
+        out, err = self.run_split()
+        return out.splitlines(), err.splitlines()
+
+    def held(self, minutes, err=()):
+        out, got = self.check()
+        self.assertEqual(self.poweroffs(), [], (out, got))
+        self.assertEqual((out, got), ([PROOF_OF % minutes], list(err)))
+
+    def off(self, minutes=120, err=()):
+        out, got = self.check()
+        self.assertEqual(len(self.poweroffs()), 1, (out, got))
+        self.assertEqual((out, got), ([POWERED_OFF % minutes], list(err)))
+
+    def no_codex(self):
+        """Remove the Codex folder, or whatever stands at its path, for the next tree of a case. A path
+        an earlier tree locked and a failed assertion left locked is unlocked first."""
+        for path in self.locked:
+            self.unlock(path)
+        self.locked = []
+        if os.path.islink(self.codex) or os.path.isfile(self.codex):
+            os.remove(self.codex)
+        elif os.path.isdir(self.codex):
+            shutil.rmtree(self.codex)
+
+    def lock(self, path, mode=0):
+        """Take a path's permissions away, and give them back before the tree is removed."""
+        os.chmod(path, mode)
+        self.locked.append(path)
+        self.addCleanup(self.unlock, path)
+
+    def unlock(self, path):
+        """Give a locked path its permissions back, when it is still there."""
+        if os.path.exists(path):
+            os.chmod(path, 0o755)
+
+
+class CodexRolloutsHoldTheHost(CodexBase):
+    """L1 (pin P2): the rollout files under sessions and archived_sessions are read by the
+    transcripts' rule. Plants: C-DEFAULT (the folder's default named wrong), C-NOREAD (the rollout
+    files not read), C-NOARCHIVE (archived_sessions not read), C-DEPTH (only files directly in a
+    folder read), C-WINDOW (files of any age read), C-NARROW (a window under 64 minutes), C-AHEAD (a
+    time far ahead taken as proof), C-REFUSE (a time a little ahead refused), C-FOLLOW (a symlink
+    below a starting folder followed)."""
+
+    def test_the_default_codex_folder_is_the_host_users(self):
+        # Pin P1. The script is read, not run: a run with the seam unset would read the real folder.
+        # Plant: C-DEFAULT.
+        with open(SCRIPT, encoding="utf-8") as fh:
+            text = fh.read()
+        self.assertTrue("${AGENTSPACE_IDLE_CODEX:-/home/ubuntu/.codex}" in text,
+                        "The Codex folder MUST default to /home/ubuntu/.codex")
+
+    def test_a_sessions_rollout_file_alone_holds_the_host(self):
+        # Plant: C-NOREAD.
+        self.add_rollout(os.path.join(DAY, "rollout-made-up-1.jsonl"), line_seconds_ago=10 * MINUTE)
+        self.held(10)
+
+    def test_a_subagents_rollout_file_in_the_same_day_folder_holds_the_host(self):
+        # A subagent has a file of its own beside its session's. Plants: C-NOREAD, C-DEPTH.
+        self.add_rollout(os.path.join(DAY, "rollout-made-up-1.jsonl"), line_seconds_ago=70 * MINUTE)
+        self.add_rollout(os.path.join(DAY, "rollout-made-up-2.jsonl"), line_seconds_ago=7 * MINUTE)
+        self.held(7)
+
+    def test_an_archived_rollout_file_alone_holds_the_host(self):
+        # Plant: C-NOARCHIVE.
+        self.add_rollout("rollout-made-up-3.jsonl", line_seconds_ago=8 * MINUTE,
+                         folder="archived_sessions")
+        self.held(8)
+
+    def test_the_newest_line_of_both_folders_and_claude_code_counts(self):
+        # Plants: C-NOREAD, C-NOARCHIVE.
+        self.add_transcript("p/s.jsonl", line_seconds_ago=40 * MINUTE)
+        self.add_rollout(os.path.join(DAY, "rollout-made-up-1.jsonl"), line_seconds_ago=20 * MINUTE)
+        self.add_rollout("rollout-made-up-3.jsonl", line_seconds_ago=6 * MINUTE,
+                         folder="archived_sessions")
+        self.held(6)
+        self.add_transcript("p/s.jsonl", line_seconds_ago=2 * MINUTE)
+        self.held(2)
+
+    def test_a_line_3599_seconds_old_holds_and_one_3600_old_does_not(self):
+        # Plants: C-NOREAD, C-NOARCHIVE.
+        for folder in ROLLOUT_FOLDERS:
+            with self.subTest(folder=folder):
+                self.no_codex()
+                self.add_rollout("rollout-made-up-1.jsonl", line_seconds_ago=3599, folder=folder)
+                self.held(59)
+                self.add_rollout("rollout-made-up-1.jsonl", line_seconds_ago=3600, folder=folder)
+                self.off(60)
+
+    def test_a_file_not_modified_within_65_minutes_is_not_read(self):
+        # Plant: C-WINDOW.
+        for folder in ROLLOUT_FOLDERS:
+            with self.subTest(folder=folder):
+                self.no_codex()
+                self.add_rollout("rollout-made-up-1.jsonl", line_seconds_ago=30 * MINUTE,
+                                 file_seconds_ago=66 * MINUTE, folder=folder)
+                self.off()
+
+    def test_a_file_modified_64_minutes_ago_is_read(self):
+        # The control for the case above. Plants: C-NARROW, C-NOARCHIVE.
+        for folder in ROLLOUT_FOLDERS:
+            with self.subTest(folder=folder):
+                self.no_codex()
+                self.add_rollout("rollout-made-up-1.jsonl", line_seconds_ago=30 * MINUTE,
+                                 file_seconds_ago=64 * MINUTE, folder=folder)
+                self.held(30)
+
+    def test_a_time_2_minutes_in_the_future_counts_as_now(self):
+        # Plant: C-REFUSE.
+        self.add_rollout("rollout-made-up-1.jsonl", line_seconds_ago=-(2 * MINUTE))
+        self.held(0)
+
+    def test_a_time_300_seconds_in_the_future_counts_and_one_301_does_not(self):
+        # Plant: C-AHEAD.
+        self.add_rollout("rollout-made-up-1.jsonl", line_seconds_ago=-300)
+        self.held(0)
+        self.add_rollout("rollout-made-up-1.jsonl", line_seconds_ago=-301)
+        self.off()
+
+    def test_a_future_time_does_not_hide_an_older_valid_one(self):
+        # Plant: C-AHEAD.
+        text = ('{"timestamp":"%s"}\n{"timestamp":"%s"}\n'
+                % (iso(self.now + 2 * HOUR), iso(self.now - 8 * MINUTE)))
+        self.add_rollout("rollout-made-up-1.jsonl", text=text)
+        self.held(8)
+
+    def outside_rollout(self):
+        """A folder outside the Codex folder holding a rollout file, its line 5 minutes old and its
+        file written now: proof, were it in a rollout folder. Returns the folder and the file."""
+        folder = os.path.join(self.root, "elsewhere")
+        os.makedirs(folder, exist_ok=True)
+        path = os.path.join(folder, "rollout-made-up-9.jsonl")
+        with open(path, "w") as fh:
+            fh.write('{"timestamp":"%s","type":"made_up_item"}\n' % iso(self.now - 5 * MINUTE))
+        os.utime(path, (self.now, self.now))
+        return folder, path
+
+    def test_a_symlink_to_a_rollout_file_is_not_followed(self):
+        # The check runs as root, and the folder is the host user's. Plant: C-FOLLOW.
+        outside, path = self.outside_rollout()
+        for folder in ROLLOUT_FOLDERS:
+            with self.subTest(folder=folder):
+                self.no_codex()
+                os.makedirs(os.path.join(self.codex, folder, DAY))
+                os.symlink(path, os.path.join(self.codex, folder, DAY, "rollout-link.jsonl"))
+                self.off()
+
+    def test_a_symlinked_folder_under_a_rollout_folder_is_not_followed(self):
+        # Plant: C-FOLLOW.
+        outside, path = self.outside_rollout()
+        for folder in ROLLOUT_FOLDERS:
+            with self.subTest(folder=folder):
+                self.no_codex()
+                os.makedirs(os.path.join(self.codex, folder))
+                os.symlink(outside, os.path.join(self.codex, folder, "linked"))
+                self.off()
+
+    def test_the_same_rollout_file_in_the_folder_holds_the_host(self):
+        # The control for the symlink cases above. Plant: C-NOREAD.
+        outside, path = self.outside_rollout()
+        os.makedirs(os.path.join(self.codex, "sessions", DAY))
+        shutil.copy2(path, os.path.join(self.codex, "sessions", DAY, "rollout-made-up-9.jsonl"))
+        self.held(5)
+
+    def test_a_folder_named_like_a_rollout_file_is_not_read_as_one(self):
+        # Only a regular file is read, so a folder named *.jsonl is neither proof nor unreadable.
+        # Plant: C-FOLLOW (-type f dropped).
+        os.makedirs(os.path.join(self.codex, "sessions", "a-folder.jsonl"))
+        self.off()
+
+
+class AnIdleCodexDoesNotHold(CodexBase):
+    """L4 (pin P6): an idle Codex writes its log, its model list and more for ever, and none of it is
+    proof. Each file is in a tree of its own, written now, and holds a fresh time, so a check that
+    reads it is caught by the file's name. The thread history's main file is one of them: Codex was
+    seen to write it while idle (the idle watch of 2026-12-25). Plants: C-LOGS (logs_2.sqlite*
+    counted), C-ANYSQLITE (any *.sqlite* counted), C-SHM (the thread history's -shm counted), C-HMAIN
+    (the thread history's main file counted), C-ROOTJSONL (a *.jsonl directly in the Codex folder
+    read), C-ALLFILES (any file under the rollout folders read)."""
+
+    NOT_PROOF = (
+        "logs_2.sqlite",
+        "logs_2.sqlite-wal",
+        "logs_2.sqlite-shm",
+        "models_cache.json",
+        "state_5.sqlite",
+        "state_5.sqlite-wal",
+        "history.jsonl",
+        "rollout-outside-its-folders.jsonl",
+        "thread_history_1.sqlite-shm",
+        os.path.join("log", "codex-tui.log"),
+        os.path.join("log", "codex-app-server.jsonl"),
+        os.path.join("sessions", DAY, "rollout-made-up-1.json"),
+        os.path.join("sessions", DAY, "rollout-made-up-1.jsonl.zst"),
+        os.path.join("archived_sessions", "rollout-made-up-1.jsonl.bak"),
+        "thread_history_1.sqlite",
+        "thread_history_1.sqlite-journal",
+    )
+
+    def test_nothing_else_under_the_codex_folder_is_proof(self):
+        # Plants: C-LOGS, C-ANYSQLITE, C-SHM, C-HMAIN, C-ROOTJSONL, C-ALLFILES, each caught by the
+        # file's name.
+        for relative in self.NOT_PROOF:
+            with self.subTest(file=relative):
+                self.no_codex()
+                self.add_codex_file(relative, text='{"timestamp":"%s"}\n' % iso(self.now - 5 * MINUTE))
+                self.off()
+
+    def test_all_of_them_at_once_are_not_proof(self):
+        # An idle Codex as it lies on a host, with its rollout folders and an old session. Plants:
+        # C-LOGS, C-ANYSQLITE, C-SHM, C-HMAIN, C-ROOTJSONL, C-ALLFILES.
+        for relative in self.NOT_PROOF:
+            self.add_codex_file(relative, text='{"timestamp":"%s"}\n' % iso(self.now - 5 * MINUTE))
+        self.add_rollout(os.path.join(DAY, "rollout-made-up-old.jsonl"), line_seconds_ago=2 * HOUR,
+                         file_seconds_ago=2 * HOUR)
+        self.off()
+
+
+class UnreadableCodex(CodexBase):
+    """D122 (pin P2 and P4): a Codex folder or file that exists and cannot be read counts as proof
+    now, with a `Proof unreadable:` line that names the folder and no file in it. Plants: C-UNREAD (an
+    unreadable rollout folder or file read as no proof), C-UNREADCODEX (an unreadable Codex folder
+    read as no proof), C-UPATH (a rollout file's name in the line)."""
+
+    def setUp(self):
+        super().setUp()
+        if os.geteuid() == 0:
+            self.skipTest("Root reads any folder and any file")
+
+    def assertUnreadable(self, folder):
+        out, err = self.check()
+        self.assertEqual(self.poweroffs(), [], (out, err))
+        self.assertEqual(out, [PROOF_OF % 0], err)
+        self.assertEqual(len(err), 1, err)
+        self.assertTrue(err[0].startswith("Proof unreadable: "), err)
+        self.assertIn(folder, err[0])
+        self.assertNotIn("rollout-secret", err[0])
+
+    def test_a_rollout_folder_with_no_access_counts_as_proof_now(self):
+        # Plant: C-UNREAD.
+        for name in ROLLOUT_FOLDERS:
+            with self.subTest(folder=name):
+                self.no_codex()
+                folder = os.path.join(self.codex, name)
+                os.makedirs(folder)
+                self.lock(folder)
+                self.assertUnreadable(folder)
+                os.chmod(folder, 0o755)
+
+    def test_a_day_folder_that_cannot_be_listed_counts_as_proof_now(self):
+        # Plant: C-UNREAD.
+        for name in ROLLOUT_FOLDERS:
+            with self.subTest(folder=name):
+                self.no_codex()
+                day = os.path.join(self.codex, name, DAY)
+                os.makedirs(day)
+                self.lock(day)
+                self.assertUnreadable(os.path.join(self.codex, name))
+                os.chmod(day, 0o755)
+
+    def test_a_rollout_file_that_cannot_be_read_counts_as_proof_now(self):
+        # Plants: C-UNREAD, C-UPATH.
+        for name in ROLLOUT_FOLDERS:
+            with self.subTest(folder=name):
+                self.no_codex()
+                path = self.add_rollout("rollout-secret.jsonl", line_seconds_ago=None, folder=name)
+                self.lock(path)
+                self.assertUnreadable(os.path.join(self.codex, name))
+
+    def test_an_unreadable_file_too_old_to_be_read_is_not_a_read_that_failed(self):
+        # The control: a file outside the window is not opened. Plant: C-WINDOW.
+        path = self.add_rollout("rollout-secret.jsonl", line_seconds_ago=None,
+                                file_seconds_ago=66 * MINUTE)
+        self.lock(path)
+        self.off()
+
+    def test_a_codex_folder_that_cannot_be_read_counts_as_proof_now(self):
+        # No access at all, listing alone refused, and entering alone refused. Plant: C-UNREADCODEX.
+        for mode in (0, 0o111, 0o444):
+            with self.subTest(mode=oct(mode)):
+                self.no_codex()
+                os.makedirs(os.path.join(self.codex, "sessions"))
+                self.lock(self.codex, mode)
+                out, err = self.check()
+                self.assertEqual(self.poweroffs(), [], (out, err))
+                self.assertEqual(out, [PROOF_OF % 0], err)
+                self.assertTrue(err, "A `Proof unreadable:` line MUST be printed")
+                for line in err:
+                    self.assertTrue(line.startswith("Proof unreadable: "), err)
+                    self.assertIn(self.codex, line)
+                os.chmod(self.codex, 0o755)
+
+    def test_the_line_is_printed_on_every_check_that_counts_it(self):
+        # Plant: C-UNREAD.
+        folder = os.path.join(self.codex, "sessions")
+        os.makedirs(folder)
+        self.lock(folder)
+        for check in (1, 2, 3):
+            with self.subTest(check=check):
+                self.assertUnreadable(folder)
+
+
+class CodexUnknownForms(CodexBase):
+    """A4 (pin P3): Codex is updated at every boot, so a form the check does not know proves nothing,
+    prints nothing and never ends the check. Claude Code's transcript, 45 minutes old, still holds the
+    host in each case, which shows the check ran to its end. Plants: C-NONFOLDER (something other than
+    a folder counted as proof now), C-LOOSE (a time with a space or an offset read)."""
+
+    def setUp(self):
+        super().setUp()
+        self.add_transcript("p/s.jsonl", line_seconds_ago=45 * MINUTE)
+
+    def test_a_rollout_file_holding_only_unknown_forms_proves_nothing(self):
+        # Each form is 5 minutes old, so a check that reads one of them says 5. Plant: C-LOOSE.
+        t = self.now - 5 * MINUTE
+        stamp = iso(t)
+        forms = {
+            "a space in place of T": '{"timestamp":"%s"}\n' % stamp.replace("T", " "),
+            "an offset in place of Z": '{"timestamp":"%s"}\n' % (stamp[:-1] + "+00:00"),
+            "an epoch number": '{"timestamp":%d}\n' % t,
+            "an epoch in quotes": '{"timestamp":"%d"}\n' % t,
+            "words": '{"timestamp":"five minutes ago"}\n',
+            "a time that is none": '{"timestamp":"%s"}\n' % not_a_real_time(t),
+            "another key": '{"time_stamp":"%s","ts":"%s"}\n' % (stamp, stamp),
+            "no JSON at all": "\x00\x01 made up bytes \xff\n",
+        }
+        for label, text in forms.items():
+            with self.subTest(form=label):
+                self.no_codex()
+                self.add_rollout(os.path.join(DAY, "rollout-made-up-1.jsonl"), text=text)
+                self.held(45)
+
+    def test_something_other_than_a_folder_at_a_rollout_folders_path_is_no_proof(self):
+        # Plant: C-NONFOLDER.
+        for name in ROLLOUT_FOLDERS:
+            with self.subTest(folder=name):
+                self.no_codex()
+                self.add_codex_file(name, text='{"timestamp":"%s"}\n' % iso(self.now - 5 * MINUTE))
+                self.held(45)
+
+    def test_something_other_than_a_folder_at_the_codex_folders_path_is_no_proof(self):
+        # Plant: C-NONFOLDER. Claude Code's own path keeps its rule: UnreadableProof.
+        with open(self.codex, "w") as fh:
+            fh.write('{"timestamp":"%s"}\n' % iso(self.now - 5 * MINUTE))
+        self.held(45)
+
+    def test_a_link_to_other_than_a_folder_at_a_codex_path_is_no_proof(self):
+        # A dangling symlink, or one to a file, is what a non-folder is. Plant: C-NONFOLDER.
+        file = os.path.join(self.root, "a-file")
+        with open(file, "w") as fh:
+            fh.write("made up\n")
+        for label, target in (("dangling", os.path.join(self.root, "nothing-there")), ("a file", file)):
+            for name in ("", "sessions", "archived_sessions"):
+                with self.subTest(target=label, path=name or "the codex folder"):
+                    self.no_codex()
+                    path = os.path.join(self.codex, name) if name else self.codex
+                    if name:
+                        os.mkdir(self.codex)
+                    os.symlink(target, path)
+                    self.held(45)
+
+    def test_a_history_time_before_1970_proves_nothing(self):
+        # A time the check does not know as a number of seconds proves nothing and ends no check.
+        # Plant: C-BADTIME (a file's time used before it is seen to be digits).
+        path = self.add_history()
+        os.utime(path, (-100, -100))
+        self.held(45)
+
+
+class NoCodexFolder(CodexBase):
+    """Pin P7: with no Codex folder, both streams are what they were. Plant: C-MISSING (a missing
+    folder counted as unreadable)."""
+
+    def test_with_no_codex_folder_an_old_host_powers_off_as_before(self):
+        # Plant: C-MISSING.
+        self.assertFalse(os.path.lexists(self.codex))
+        self.off()
+
+    def test_with_no_codex_folder_claude_codes_work_holds_as_before(self):
+        # Plant: C-MISSING.
+        self.add_transcript("p/s.jsonl", line_seconds_ago=3 * MINUTE)
+        self.held(3)
+
+    def test_an_empty_codex_folder_says_nothing(self):
+        # Plant: C-MISSING (its missing rollout folders counted).
+        os.mkdir(self.codex)
+        self.off()
+
+    def test_empty_rollout_folders_say_nothing(self):
+        # Plant: C-EMPTY (a folder with no rollout file counted as unreadable).
+        for name in ROLLOUT_FOLDERS:
+            os.makedirs(os.path.join(self.codex, name, DAY))
+        self.off()
+
+
+class CodexAndClaudeReads(CodexBase):
+    """What the reads of Claude Code's transcripts and of Codex's rollout files share (the architect's
+    second change to the story's rules, R1 to R3). A NUL byte does not hide a file's times; times more
+    than 5 minutes ahead are dropped before the newest 50 are counted; and a starting folder
+    (~/.claude/projects, ~/.codex, ~/.codex/sessions, ~/.codex/archived_sessions) may itself be a
+    symlink to a folder, while no symlink below it is followed. Plants: C-TEXT (grep without -a),
+    C-COUNT (the times ahead dropped after they are counted), C-NOH (find without -H), C-STARTCODEX,
+    C-STARTFOLDER and C-STARTPROJECTS (a starting folder that is a symlink refused), C-FOLLOW (a
+    symlink below one followed), C-NOTREAL (a time that is not a real one ends the check), C-BREAK (it
+    ends the reading), C-ONE (the newest time alone looked at, not the newest 50), C-SORTERR (sort's
+    stderr kept)."""
+
+    SOURCES = ("projects",) + ROLLOUT_FOLDERS
+
+    def folder_of(self, source):
+        return self.projects if source == "projects" else os.path.join(self.codex, source)
+
+    def put(self, source, name, text):
+        """A file of `source` (Claude Code's projects folder or a rollout folder), written now."""
+        if source == "projects":
+            return self.add_transcript(os.path.join("p", name), text=text)
+        return self.add_rollout(name, folder=source, text=text)
+
+    def fresh_tree(self):
+        self.no_codex()
+        if os.path.islink(self.projects):
+            os.remove(self.projects)
+        else:
+            shutil.rmtree(self.projects, ignore_errors=True)
+
+    def line(self, seconds_ago):
+        return '{"timestamp":"%s","type":"made_up_item"}\n' % iso(self.now - seconds_ago)
+
+    def test_a_nul_byte_in_the_line_of_the_only_fresh_time_does_not_hide_it(self):
+        # Plant: C-TEXT.
+        stamp = iso(self.now - 5 * MINUTE)
+        for source in self.SOURCES:
+            for label, text in (("before", '{"text":"a\x00b","timestamp":"%s"}\n' % stamp),
+                                ("after", '{"timestamp":"%s","text":"a\x00b"}\n' % stamp)):
+                with self.subTest(source=source, nul=label):
+                    self.fresh_tree()
+                    self.put(source, "made-up.jsonl", text)
+                    self.held(5)
+
+    def test_a_nul_byte_in_another_line_does_not_hide_the_fresh_time(self):
+        # Plant: C-TEXT.
+        for source in self.SOURCES:
+            with self.subTest(source=source):
+                self.fresh_tree()
+                self.put(source, "made-up.jsonl",
+                         self.line(70 * MINUTE) + '{"text":"\x00\x00"}\n' + self.line(5 * MINUTE))
+                self.held(5)
+
+    def times_ahead(self):
+        """51 different times, each more than 5 minutes ahead, so each sorts before a valid one."""
+        return "".join(self.line(-(10 * MINUTE + i)) for i in range(51))
+
+    def test_51_times_ahead_in_the_same_file_do_not_hide_a_valid_one(self):
+        # Plant: C-COUNT.
+        for source in self.SOURCES:
+            with self.subTest(source=source):
+                self.fresh_tree()
+                self.put(source, "made-up.jsonl", self.line(8 * MINUTE) + self.times_ahead())
+                self.held(8)
+
+    def test_51_times_ahead_in_another_file_do_not_hide_a_valid_one(self):
+        # Plant: C-COUNT.
+        for source in self.SOURCES:
+            with self.subTest(source=source):
+                self.fresh_tree()
+                self.put(source, "made-up-ahead.jsonl", self.times_ahead())
+                self.put(source, "made-up.jsonl", self.line(8 * MINUTE))
+                self.held(8)
+
+    def test_a_time_that_is_not_real_does_not_hide_an_older_valid_one(self):
+        # It is newer than the valid one, so it is looked at first. Plants: C-NOTREAL, C-BREAK, C-ONE.
+        bad = '{"timestamp":"%s"}\n' % not_a_real_time(self.now - 5 * MINUTE)
+        for source in self.SOURCES:
+            with self.subTest(source=source):
+                self.fresh_tree()
+                self.put(source, "made-up.jsonl", self.line(8 * MINUTE) + bad)
+                self.held(8)
+
+    def test_many_different_seconds_print_nothing_on_stderr(self):
+        # The loop stops reading at the first good time, far before the 400,000 bytes sort has to write,
+        # which is more than a pipe holds. Plant: C-SORTERR.
+        text = "".join(self.line(5 * MINUTE + i) for i in range(20000))
+        for source in self.SOURCES:
+            with self.subTest(source=source):
+                self.fresh_tree()
+                self.put(source, "made-up.jsonl", text)
+                self.clear_calls()
+                out, err = self.run_split(sigpipe_ignored=True)
+                self.assertEqual(self.poweroffs(), [], (out, err))
+                self.assertEqual((out, err), (PROOF_OF % 5 + "\n", ""))
+
+    def link_in_place_of(self, path):
+        """Move a starting folder away and put a symlink to it at its path."""
+        real = os.path.join(self.root, "real-" + os.path.basename(path))
+        shutil.rmtree(real, ignore_errors=True)
+        os.rename(path, real)
+        os.symlink(real, path)
+        return real
+
+    def test_a_starting_folder_that_is_a_symlink_is_read(self):
+        # Plants: C-NOH, C-STARTFOLDER, C-STARTPROJECTS.
+        for source in self.SOURCES:
+            with self.subTest(source=source):
+                self.fresh_tree()
+                self.put(source, "made-up.jsonl", self.line(5 * MINUTE))
+                self.link_in_place_of(self.folder_of(source))
+                self.held(5)
+
+    def test_a_codex_folder_that_is_a_symlink_is_read(self):
+        # Plant: C-STARTCODEX.
+        for source in ROLLOUT_FOLDERS:
+            with self.subTest(source=source):
+                self.fresh_tree()
+                self.put(source, "made-up.jsonl", self.line(5 * MINUTE))
+                self.link_in_place_of(self.codex)
+                self.held(5)
+
+    def test_a_symlink_below_a_starting_folder_that_is_one_is_not_followed(self):
+        # The starting folder is followed and nothing under it: the file's link and the folder's link
+        # both lead to a fresh time. Plant: C-FOLLOW.
+        elsewhere = os.path.join(self.root, "elsewhere")
+        os.makedirs(elsewhere)
+        with open(os.path.join(elsewhere, "made-up.jsonl"), "w") as fh:
+            fh.write(self.line(5 * MINUTE))
+        for source in self.SOURCES:
+            with self.subTest(source=source):
+                self.fresh_tree()
+                folder = self.folder_of(source)
+                os.makedirs(folder)
+                os.symlink(os.path.join(elsewhere, "made-up.jsonl"), os.path.join(folder, "link.jsonl"))
+                os.symlink(elsewhere, os.path.join(folder, "linked"))
+                self.link_in_place_of(folder)
+                self.off()
+
+    def test_a_starting_folder_linked_to_one_that_cannot_be_read_counts_as_proof_now(self):
+        # Plant: C-STARTFOLDER (the link refused, so nothing is said).
+        if os.geteuid() == 0:
+            self.skipTest("Root reads any folder")
+        for source in self.SOURCES:
+            with self.subTest(source=source):
+                self.fresh_tree()
+                folder = self.folder_of(source)
+                os.makedirs(folder)
+                self.lock(self.link_in_place_of(folder))
+                self.held(0, err=["Proof unreadable: %s cannot be read as a folder" % folder])
+
+    def test_claude_codes_link_to_other_than_a_folder_keeps_its_rule(self):
+        # Claude Code's path, unlike Codex's, counts a dangling link or a link to a file as proof now.
+        # Plant: C-CLAUDERULE (such a link taken for a missing folder).
+        file = os.path.join(self.root, "a-file")
+        with open(file, "w") as fh:
+            fh.write("made up\n")
+        for label, target in (("dangling", os.path.join(self.root, "nothing-there")), ("a file", file)):
+            with self.subTest(target=label):
+                self.fresh_tree()
+                os.symlink(target, self.projects)
+                self.held(0, err=["Proof unreadable: %s cannot be read as a folder" % self.projects])
+
+
+class ThreadHistoryIsProof(CodexBase):
+    """L2 (pin P4, as the architect changed it after the idle watch of 2026-12-25): the newest
+    modification time of a non-empty thread_history*.sqlite-wal, a regular file directly in the Codex
+    folder, is proof, so a working session still proves life if Codex's rollout files move. The main
+    file and the -shm are not read, and an empty -wal, which a program that only reads the database
+    makes, is no proof. These cases are L2's alone: they read stdout, and take or leave L3's line on
+    stderr, which BehindTheThreadHistory holds. Plants: C-NOHISTORY (the history not proof), C-HMAIN
+    (the main file counted), C-HEMPTY (an empty -wal counted), C-ONENAME (thread_history_1 alone),
+    C-HAHEAD (a time far ahead taken as proof), C-HREFUSE (a time a little ahead refused), C-HFOLLOW
+    (a symlink read), C-HDEPTH (a subfolder searched)."""
+
+    def proof(self, minutes):
+        out, err = self.check()
+        self.assertEqual(self.poweroffs(), [], (out, err))
+        self.assertEqual(out, [PROOF_OF % minutes], err)
+        self.assertEqual([ln for ln in err if ln != BEHIND], [])
+
+    def no_proof(self, minutes=120):
+        out, err = self.check()
+        self.assertEqual(len(self.poweroffs()), 1, (out, err))
+        self.assertEqual(out, [POWERED_OFF % minutes], err)
+        self.assertEqual([ln for ln in err if ln != BEHIND], [])
+
+    def test_a_wal_of_any_number_holds_the_host(self):
+        # Plants: C-NOHISTORY, C-ONENAME.
+        for name in ("thread_history_1.sqlite-wal", "thread_history_2.sqlite-wal",
+                     "thread_history_12.sqlite-wal"):
+            with self.subTest(file=name):
+                self.no_codex()
+                self.add_history(10 * MINUTE, name)
+                self.proof(10)
+
+    def test_a_wal_of_one_byte_holds_the_host(self):
+        # Not empty is enough. Plant: C-NOHISTORY.
+        self.add_codex_file("thread_history_1.sqlite-wal", 10 * MINUTE, text="x")
+        self.proof(10)
+
+    def test_an_empty_wal_is_no_proof(self):
+        # SQLite makes one when a program opens the database and only reads it. Plant: C-HEMPTY.
+        self.add_codex_file("thread_history_1.sqlite-wal", 0, text="")
+        self.no_proof()
+
+    def test_the_main_file_and_the_shm_are_no_proof(self):
+        # Codex was seen to write the main file while idle. Plant: C-HMAIN.
+        for name in ("thread_history_1.sqlite", "thread_history_2.sqlite",
+                     "thread_history_1.sqlite-shm"):
+            with self.subTest(file=name):
+                self.no_codex()
+                self.add_history(0, name)
+                self.no_proof()
+
+    def test_a_newer_main_file_does_not_move_an_older_wals_time(self):
+        # Plant: C-HMAIN.
+        self.add_history(40 * MINUTE)
+        self.add_history(0, "thread_history_1.sqlite")
+        self.proof(40)
+
+    def test_3599_seconds_holds_and_3600_does_not(self):
+        # Plant: C-NOHISTORY.
+        self.add_history(3599)
+        self.proof(59)
+        self.add_history(3600)
+        self.no_proof(60)
+
+    def test_the_newest_history_file_counts(self):
+        # Plants: C-NOHISTORY, C-ONENAME.
+        self.add_history(50 * MINUTE, "thread_history_1.sqlite-wal")
+        self.add_history(4 * MINUTE, "thread_history_2.sqlite-wal")
+        self.proof(4)
+
+    def test_a_history_300_seconds_ahead_counts_as_now_and_301_does_not(self):
+        # Plants: C-HAHEAD, C-HREFUSE.
+        self.add_history(-(2 * MINUTE))
+        self.proof(0)
+        self.add_history(-300)
+        self.proof(0)
+        self.add_history(-301)
+        self.no_proof()
+
+    def test_a_history_far_ahead_does_not_hide_an_older_valid_one(self):
+        # Plant: C-HAHEAD.
+        self.add_history(-2 * HOUR, "thread_history_1.sqlite-wal")
+        self.add_history(8 * MINUTE, "thread_history_2.sqlite-wal")
+        self.proof(8)
+
+    def test_a_history_in_a_subfolder_is_no_proof(self):
+        # Plant: C-HDEPTH.
+        for folder in ("old", "sessions", "log"):
+            with self.subTest(folder=folder):
+                self.no_codex()
+                self.add_history(name=os.path.join(folder, "thread_history_1.sqlite-wal"))
+                self.no_proof()
+
+    def test_a_symlink_is_no_proof_by_its_own_time_or_its_targets(self):
+        # The link and the file it names are both written now. Plant: C-HFOLLOW.
+        target = os.path.join(self.root, "elsewhere.sqlite-wal")
+        with open(target, "w") as fh:
+            fh.write("made up\n")
+        os.utime(target, (self.now, self.now))
+        os.mkdir(self.codex)
+        link = os.path.join(self.codex, "thread_history_1.sqlite-wal")
+        os.symlink(target, link)
+        os.utime(link, (self.now, self.now), follow_symlinks=False)
+        self.no_proof()
+
+    def test_the_history_of_a_codex_folder_that_is_a_symlink_is_read(self):
+        # The Codex folder's own path may be a symlink (R3). Plant: C-STARTCODEX (refused).
+        real = os.path.join(self.root, "real-codex")
+        os.makedirs(real)
+        with open(os.path.join(real, "thread_history_1.sqlite-wal"), "w") as fh:
+            fh.write("made up\n")
+        t = self.now - 10 * MINUTE
+        os.utime(os.path.join(real, "thread_history_1.sqlite-wal"), (t, t))
+        os.symlink(real, self.codex)
+        self.proof(10)
+
+    def test_a_folder_named_like_the_history_is_no_proof(self):
+        # Only a regular file is proof. Plant: C-HFOLLOW (the file type no longer asked).
+        folder = os.path.join(self.codex, "thread_history_1.sqlite-wal")
+        os.makedirs(folder)
+        os.utime(folder, (self.now, self.now))
+        self.no_proof()
+
+
+class BehindTheThreadHistory(CodexBase):
+    """L3 (pin P5): when the thread history, the time ThreadHistoryIsProof reads, is more than 600
+    seconds newer than the newest rollout line, the check prints BEHIND once on stderr. It changes no
+    proof and no exit code. The proof file is written now here, so the line on stdout is the same
+    whether or not the history is proof; the one case that needs the history to be proof says so.
+    Plants: C-NOLINE (the line never printed), C-599 and C-601 (600 moved by a second), C-NOFLOOR
+    (with no rollout line in the window, the history compared with nothing), C-STDOUT (the line on
+    stdout), C-TWICE (the line printed twice), C-ONCEBOOT (printed on one check a boot), C-LINEUNREAD
+    (printed when a rollout folder or file could not be read), C-LSESSIONS (archived lines left out
+    of the comparison), C-LPROOF (compared with the newest proof of any kind), C-LAHEAD (a history
+    far ahead compared too), C-HCLAMP (a history a little ahead not brought back to now), C-LMAIN
+    (the main file compared, so Codex's idle close of its database prints the line), C-LEMPTY (an
+    empty -wal compared)."""
+
+    def setUp(self):
+        super().setUp()
+        self.set_alive(0)
+
+    def says(self):
+        self.held(0, err=[BEHIND])
+
+    def silent(self):
+        self.held(0)
+
+    def rollout(self, seconds_ago, folder="sessions", name="rollout-made-up-1.jsonl"):
+        return self.add_rollout(name, line_seconds_ago=seconds_ago, folder=folder)
+
+    def test_600_seconds_newer_says_nothing_and_601_says_it(self):
+        # Plants: C-NOLINE, C-599, C-601.
+        for folder in ROLLOUT_FOLDERS:
+            with self.subTest(folder=folder):
+                self.no_codex()
+                self.rollout(1200, folder)
+                self.add_history(600)
+                self.silent()
+                self.add_history(599)
+                self.says()
+
+    def test_each_history_file_is_compared(self):
+        # Plant: C-NOLINE.
+        for name in ("thread_history_1.sqlite-wal", "thread_history_2.sqlite-wal",
+                     "thread_history_12.sqlite-wal"):
+            with self.subTest(file=name):
+                self.no_codex()
+                self.rollout(20 * MINUTE)
+                self.add_history(MINUTE, name)
+                self.says()
+
+    def test_the_newest_history_file_is_the_one_compared(self):
+        # Plant: C-NOLINE.
+        self.rollout(20 * MINUTE)
+        self.add_history(40 * MINUTE, "thread_history_1.sqlite-wal")
+        self.add_history(MINUTE, "thread_history_2.sqlite-wal")
+        self.says()
+
+    def test_the_newest_rollout_line_of_both_folders_is_the_one_compared(self):
+        # Plant: C-LSESSIONS (and its mirror, the sessions' lines left out).
+        for new, old in (ROLLOUT_FOLDERS, ROLLOUT_FOLDERS[::-1]):
+            with self.subTest(newer=new):
+                self.no_codex()
+                self.rollout(40 * MINUTE, old)
+                self.rollout(5 * MINUTE, new, name="rollout-made-up-2.jsonl")
+                self.add_history(0)
+                self.silent()
+
+    def test_claude_codes_work_and_the_proof_file_do_not_quiet_it(self):
+        # The rollout files are compared, and nothing else that proves life. Plant: C-LPROOF.
+        self.add_transcript("p/s.jsonl", line_seconds_ago=30)
+        self.rollout(20 * MINUTE)
+        self.add_history(MINUTE)
+        self.says()
+
+    def test_an_ordinary_working_session_says_nothing(self):
+        # A session writes both as it works, the history a little later. Plant: C-NOMARGIN (the line
+        # printed whenever the history is newer at all).
+        self.rollout(30)
+        self.add_history(0, "thread_history_1.sqlite-wal")
+        self.add_history(5 * MINUTE, "thread_history_2.sqlite-wal")
+        self.silent()
+
+    def test_with_no_rollout_file_a_working_history_says_it(self):
+        # Plant: C-NOLINE.
+        self.add_history(0)
+        self.says()
+
+    def test_with_no_rollout_line_the_windows_edge_is_compared(self):
+        # With no line in the window, the newest rollout line counts as 3900 seconds ago. Plants:
+        # C-NOFLOOR, C-NOLINE.
+        def none():
+            pass
+
+        def empty_folders():
+            for name in ROLLOUT_FOLDERS:
+                os.makedirs(os.path.join(self.codex, name, DAY))
+
+        def old_files():
+            for name in ROLLOUT_FOLDERS:
+                self.add_rollout("rollout-made-up-1.jsonl", line_seconds_ago=66 * MINUTE,
+                                 file_seconds_ago=66 * MINUTE, folder=name)
+
+        for label, make in (("no rollout folder", none), ("empty folders", empty_folders),
+                            ("files older than the window", old_files)):
+            with self.subTest(tree=label):
+                self.no_codex()
+                make()
+                self.add_history(3300)
+                self.silent()
+                self.add_history(3299)
+                self.says()
+
+    def test_a_history_more_than_5_minutes_ahead_is_ignored(self):
+        # Plant: C-LAHEAD.
+        self.rollout(20 * MINUTE)
+        self.add_history(-301)
+        self.silent()
+        self.add_history(-300)
+        self.says()
+
+    def test_a_history_a_little_ahead_is_compared_as_now(self):
+        # 300 seconds ahead of now is 400 seconds newer than the line, not 700. Plant: C-HCLAMP.
+        self.rollout(400)
+        self.add_history(-300)
+        self.silent()
+        self.rollout(601)
+        self.says()
+
+    def test_a_history_far_ahead_does_not_hide_an_older_valid_one(self):
+        # Plant: C-LAHEAD (the far time taken as the newest, then dropped with all the rest).
+        self.rollout(20 * MINUTE)
+        self.add_history(-2 * HOUR, "thread_history_1.sqlite-wal")
+        self.add_history(MINUTE, "thread_history_2.sqlite-wal")
+        self.says()
+
+    def test_no_history_says_nothing(self):
+        # A symlink, a subfolder's file, the main file, the -shm, an empty -wal and Codex's other
+        # databases are no history. Plants: C-SHM, C-LOGS, C-ANYSQLITE, C-LMAIN, C-LEMPTY.
+        self.rollout(20 * MINUTE)
+        self.add_codex_file("thread_history_1.sqlite")
+        self.add_codex_file("thread_history_1.sqlite-shm")
+        self.add_codex_file("thread_history_2.sqlite-wal", text="")
+        self.add_codex_file("logs_2.sqlite")
+        self.add_codex_file("state_5.sqlite-wal")
+        self.add_codex_file(os.path.join("old", "thread_history_1.sqlite-wal"))
+        target = os.path.join(self.root, "elsewhere.sqlite-wal")
+        with open(target, "w") as fh:
+            fh.write("made up\n")
+        os.utime(target, (self.now, self.now))
+        os.symlink(target, os.path.join(self.codex, "thread_history_1.sqlite-wal"))
+        self.silent()
+
+    def test_codexs_idle_close_of_its_database_says_nothing(self):
+        # Seen in the idle watch: some 20 minutes after the last turn the main file is written and the
+        # -wal is gone. The main file is then 19 minutes newer than the newest rollout line, and it is
+        # not the history. Plant: C-LMAIN.
+        self.rollout(20 * MINUTE)
+        self.add_history(MINUTE, "thread_history_1.sqlite")
+        self.silent()
+
+    def test_an_empty_wal_is_not_compared(self):
+        # Plant: C-LEMPTY.
+        self.rollout(20 * MINUTE)
+        self.add_codex_file("thread_history_1.sqlite-wal", MINUTE, text="")
+        self.silent()
+
+    def test_it_is_printed_once_on_every_check_and_on_stderr_alone(self):
+        # Two files in each folder and two history files, and still one line. Plants: C-TWICE,
+        # C-ONCEBOOT, C-STDOUT.
+        for name in ROLLOUT_FOLDERS:
+            self.rollout(20 * MINUTE, name)
+            self.rollout(30 * MINUTE, name, name="rollout-made-up-2.jsonl")
+        self.add_history(MINUTE, "thread_history_1.sqlite-wal")
+        self.add_history(MINUTE, "thread_history_2.sqlite-wal")
+        for check in (1, 2, 3):
+            with self.subTest(check=check):
+                self.says()
+
+    def test_an_unreadable_rollout_folder_or_file_prints_no_such_line(self):
+        # What could not be read may hold the newer line. Plant: C-LINEUNREAD.
+        if os.geteuid() == 0:
+            self.skipTest("Root reads any folder and any file")
+        for name in ROLLOUT_FOLDERS:
+            other = ROLLOUT_FOLDERS[1 - ROLLOUT_FOLDERS.index(name)]
+            for what in ("folder", "day folder", "file"):
+                with self.subTest(folder=name, unreadable=what):
+                    self.no_codex()
+                    self.rollout(20 * MINUTE, other)
+                    path = self.rollout(20 * MINUTE, name, name=os.path.join(DAY, "r.jsonl"))
+                    if what == "folder":
+                        path = os.path.join(self.codex, name)
+                    elif what == "day folder":
+                        path = os.path.dirname(path)
+                    self.add_history(MINUTE)
+                    self.lock(path)
+                    out, err = self.check()
+                    self.assertEqual(self.poweroffs(), [], (out, err))
+                    self.assertEqual(out, [PROOF_OF % 0], err)
+                    self.assertEqual(len(err), 1, err)
+                    self.assertTrue(err[0].startswith("Proof unreadable: "), err)
+                    os.chmod(path, 0o755)
+
+    def test_unreadable_claude_code_folders_do_not_quiet_it(self):
+        # Only the rollout files' own reads do. Plant: C-LINEUNREAD (any unreadable proof quiets it).
+        with open(self.projects, "w") as fh:
+            fh.write("not a folder\n")
+        self.rollout(20 * MINUTE)
+        self.add_history(MINUTE)
+        out, err = self.check()
+        self.assertEqual(out, [PROOF_OF % 0], err)
+        self.assertEqual(sorted(err), sorted(
+            [BEHIND, "Proof unreadable: %s cannot be read as a folder" % self.projects]))
+
+    def test_it_is_printed_on_a_check_that_powers_the_host_off(self):
+        # A rollout file written lately whose newest line is 3 hours old, and a history 90 minutes
+        # old: newer by far than the line, and too old to prove life. The proof file, 61 minutes old,
+        # is the newest proof whether or not the history is one. Plant: C-LHELD (the line printed only
+        # on a check that holds the host).
+        self.set_alive(61 * MINUTE)
+        self.add_rollout("rollout-made-up-1.jsonl", line_seconds_ago=3 * HOUR, file_seconds_ago=MINUTE)
+        self.add_history(90 * MINUTE)
+        self.off(61, err=[BEHIND])
+
+    def test_unknown_forms_alone_beside_a_fresh_history_hold_the_host_and_say_it(self):
+        # The day Codex's storage moves: its rollout files say nothing the check knows, and its
+        # history is written as it works. This case alone needs the history to be proof (L2).
+        # Plants: C-NOLINE, C-NOHISTORY.
+        self.set_alive(2 * HOUR)
+        self.add_transcript("p/s.jsonl", line_seconds_ago=45 * MINUTE)
+        self.add_rollout(os.path.join(DAY, "rollout-made-up-1.jsonl"),
+                         text='{"timestamp":%d}\n{"timestamp":"a new form"}\n' % self.now)
+        self.add_history(MINUTE, "thread_history_1.sqlite-wal")
+        self.held(1, err=[BEHIND])
 
 
 REPO_IDLE_CONF = os.path.join(HERE, os.pardir, "system", "idle.conf")

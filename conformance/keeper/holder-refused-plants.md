@@ -6,8 +6,10 @@ These are the plants of E1.13-T01-S04's cases (#0514; D191 I4, I5, F7): five of 
 fails to say, that a host refused a holder the board's ports
 ([keeper.md, The holder's log](../../docs/keeper.md#the-holders-log)), and four of a keeper's
 proof-of-life check that judges a `status -All` wrongly
-([keeper.md, The idle backstop](../../docs/keeper.md#the-idle-backstop)). The first five are of
-`conformance/keeper/test-unmet-holder-refused.ps1`, and the four of
+([keeper.md, The idle backstop](../../docs/keeper.md#the-idle-backstop)). E1.14-T01-S03 (#0524;
+D197 L1, L2) adds a tenth, of a check whose ssh read does not read Codex's work
+([keeper.md, A running host's read](../../docs/keeper.md#a-running-hosts-read)). The first five are
+of `conformance/keeper/test-unmet-holder-refused.ps1`, and the other five of
 `conformance/keeper/test-unmet-keeper-idle.ps1`. Each check that a plant MUST fail names it, in the
 form `(plant <tag>)` or `(plants <tag>, <tag>)`.
 
@@ -30,6 +32,7 @@ form `(plant <tag>)` or `(plants <tag>, <tag>)`.
 | `ka26-no-state-released` | `ka26-no-state-released.patch` | A host whose part of the report has no `State` line reads as stopped | `test-unmet-keeper-idle.ps1 -Case 'A18'`, then `-Case 'A21'` | The two checks of A18 and the two of A21 |
 | `ka27-sign-in-unread` | `ka27-sign-in-unread.patch` | The operator's sign-in message is not looked for | `test-unmet-keeper-idle.ps1 -Case 'A19'` | The two checks of A19 |
 | `ka28-no-host-judged` | `ka28-no-host-judged.patch` | A `status -All` that exits 1 and names no host is judged host by host | `test-unmet-keeper-idle.ps1 -Case 'A9'` | The check of A9's lines |
+| `ka29-codex-unread` | `ka29-codex-unread.patch` | The ssh read's remote command reads Claude Code's transcripts and the proof file alone, as before #0524 | `test-unmet-keeper-idle.ps1 -Case 'A13'` | The check of A13's ten arguments |
 
 ## What the cases do not show
 
