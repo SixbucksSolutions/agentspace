@@ -1807,14 +1807,14 @@ fn t13_the_remote_command_is_exact() {
     assert_eq!(
         idle::remote_command(),
         concat!(
-            "{ find ~/.claude/projects -name '*.jsonl' -mmin -120 -print0 2>/dev/null | ",
-            r#"xargs -0 -r grep -h -o '"timestamp":"[^"]*Z"'; "#,
-            "find ~/.codex/sessions ~/.codex/archived_sessions -type f -name '*.jsonl' -mmin -120 ",
-            "-print0 2>/dev/null | xargs -0 -r grep -h -o -E ",
+            "{ find -H ~/.claude/projects -name '*.jsonl' -mmin -120 -print0 2>/dev/null | ",
+            r#"xargs -0 -r grep -a -h -o '"timestamp":"[^"]*Z"'; "#,
+            "find -H ~/.codex/sessions ~/.codex/archived_sessions -type f -name '*.jsonl' ",
+            "-mmin -120 -print0 2>/dev/null | xargs -0 -r grep -a -h -o -E ",
             r#"'"timestamp":"[0-9]{4}-(0[1-9]|1[0-2])-(0[1-9]|[12][0-9]|3[01])"#,
             r#"T([01][0-9]|2[0-3])(:[0-5][0-9]){2}(\.[0-9]{1,9})?Z"'; } | sort | tail -1; "#,
             r#"{ stat -c "alive $(printf '\045')Y" /var/lib/agentspace/alive; "#,
-            "find ~/.codex -maxdepth 1 -type f -name 'thread_history*.sqlite-wal' -size +0c ",
+            "find -H ~/.codex -maxdepth 1 -type f -name 'thread_history*.sqlite-wal' -size +0c ",
             r#"-exec stat -c "alive $(printf '\045')Y" {} +; } 2>/dev/null "#,
             "| sort -n -k 2 | tail -1; echo read-ok"
         )
@@ -3246,20 +3246,129 @@ mod remote {
         assert_eq!(p.read(), found(Some(TEN), None));
     }
 
-    /// No symlink is followed: a rollout file, or either of Codex's folders.
-    // Plant: Codex's `-type f` is taken out of the command.
+    /// Two texts of a file whose one time is `TEN`, with a NUL byte in that time's line and in
+    /// another line.
+    fn with_a_nul(line: fn(&str) -> String) -> [(&'static str, String); 2] {
+        [
+            ("The same line", line(TEN).replace("made", "ma\0de")),
+            ("Another line", format!("{{\"n\":\"\0\"}}\n{}", line(TEN))),
+        ]
+    }
+
+    /// A NUL byte hides no time of a transcript, in the time's own line or in another.
+    // Plant: `-a` is taken out of the transcripts' `grep`.
     #[test]
-    fn a_symlinked_rollout_file_is_not_followed() {
+    fn a_nul_byte_in_a_transcript_hides_no_time() {
+        for (place_of_nul, text) in with_a_nul(claude) {
+            assert!(text.contains('\0'), "{place_of_nul}");
+            let p = place();
+            p.put_now(CLAUDE, &text);
+            assert_eq!(p.read(), found(Some(TEN), None), "{place_of_nul}");
+        }
+    }
+
+    /// A NUL byte hides no time of a rollout file, in the time's own line or in another.
+    // Plant: `-a` is taken out of the rollout files' `grep`.
+    #[test]
+    fn a_nul_byte_in_a_rollout_file_hides_no_time() {
+        for (place_of_nul, text) in with_a_nul(codex) {
+            assert!(text.contains('\0'), "{place_of_nul}");
+            let p = place();
+            p.put_now(ROLLOUT, &text);
+            assert_eq!(p.read(), found(Some(TEN), None), "{place_of_nul}");
+        }
+    }
+
+    /// Moves a folder of the home to another place in it, and leaves a symlink to it at its path.
+    fn move_behind_a_symlink(p: &Place, folder: &str) {
+        let (path, real) = (p.home.join(folder), p.home.join("elsewhere"));
+        std::fs::rename(&path, &real).unwrap();
+        symlink(&real, &path).unwrap();
+    }
+
+    /// `~/.claude/projects` MAY itself be a symlink to a folder.
+    // Plant: `-H` is taken out of the transcripts' `find`.
+    #[test]
+    fn a_symlinked_projects_folder_is_read() {
+        let p = place();
+        p.put_now(CLAUDE, &claude(TEN));
+        move_behind_a_symlink(&p, ".claude/projects");
+        assert_eq!(p.read(), found(Some(TEN), None));
+    }
+
+    /// Each of Codex's two folders MAY itself be a symlink to a folder.
+    // Plant: `-H` is taken out of the rollout files' `find`.
+    #[test]
+    fn a_symlinked_sessions_folder_is_read() {
+        for (folder, file) in [
+            (".codex/sessions", ROLLOUT),
+            (".codex/archived_sessions", ARCHIVED),
+        ] {
+            let p = place();
+            p.put_now(file, &codex(TEN));
+            move_behind_a_symlink(&p, folder);
+            assert_eq!(p.read(), found(Some(TEN), None), "{folder}");
+        }
+    }
+
+    /// `~/.codex` MAY itself be a symlink to a folder, for the rollout files and the thread history.
+    // Plant: `-H` is taken out of the thread history's `find`.
+    #[test]
+    fn a_symlinked_codex_folder_is_read() {
+        let now = real_now();
+        let p = place();
+        p.put_now(ROLLOUT, &codex(TEN));
+        p.put(WAL, "made up", now - 60);
+        move_behind_a_symlink(&p, ".codex");
+        assert_eq!(p.read(), found(Some(TEN), Some(now - 60)));
+    }
+
+    /// A symlink to nothing, or to a file, in place of a starting folder is no proof and no error.
+    #[test]
+    fn a_starting_symlink_to_no_folder_is_no_proof() {
+        for folder in [
+            ".claude/projects",
+            ".codex",
+            ".codex/sessions",
+            ".codex/archived_sessions",
+        ] {
+            let p = place();
+            let path = p.home.join(folder);
+            std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+            symlink(p.home.join("nothing"), &path).unwrap();
+            assert_eq!(p.read(), Ok(HostRead::default()), "{folder} to nothing");
+            p.put_now("nothing", &(claude(TEN) + &codex(TEN)));
+            assert_eq!(p.read(), Ok(HostRead::default()), "{folder} to a file");
+        }
+    }
+
+    /// No symlink below one of Codex's folders is followed: a rollout file, or a folder of them.
+    // Plants: Codex's `-type f` is taken out of the command; its `-H` becomes `-L`.
+    #[test]
+    fn a_symlink_below_codexs_folders_is_not_followed() {
         let p = place();
         let real = p.put_now("elsewhere/rollout-d.jsonl", &codex(TEN));
         p.put_now(ROLLOUT, &codex(NINE));
+        p.put_now(ARCHIVED, &codex(NINE));
         symlink(&real, p.home.join(SUBAGENT)).unwrap();
-        symlink(
-            real.parent().unwrap(),
-            p.home.join(".codex/archived_sessions"),
-        )
-        .unwrap();
+        for folder in [".codex/sessions/2027", ".codex/archived_sessions/2027"] {
+            symlink(real.parent().unwrap(), p.home.join(folder)).unwrap();
+        }
         assert_eq!(p.read(), found(Some(NINE), None));
+    }
+
+    /// No symlinked folder below `~/.claude/projects` is followed. A transcript that is itself a
+    /// symlink is read.
+    // Plant: the transcripts' `-H` becomes `-L`.
+    #[test]
+    fn a_symlinked_folder_below_the_projects_folder_is_not_followed() {
+        let p = place();
+        let real = p.put_now("elsewhere/s2.jsonl", &claude(TEN));
+        p.put_now(CLAUDE, &claude(NINE));
+        symlink(real.parent().unwrap(), p.home.join(".claude/projects/p2")).unwrap();
+        assert_eq!(p.read(), found(Some(NINE), None));
+        symlink(&real, p.home.join(".claude/projects/p1/s2.jsonl")).unwrap();
+        assert_eq!(p.read(), found(Some(TEN), None));
     }
 
     /// D197 L2: a thread history's `-wal` is proof when it is newer than the proof file, and the

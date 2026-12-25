@@ -744,8 +744,17 @@ pub(crate) fn panic_reason(message: &str) -> String {
 ///
 /// **Codex's pattern is the stricter one**: Codex is updated at every host's boot, so a time in a
 /// form the keeper does not know MUST count as no proof, where a transcript's makes the host
-/// unreadable. Nothing else under `~/.codex` is read (D197 L4). An older host, or one with no
+/// unreadable. A day that its month does not have, such as 31 February, passes the pattern, and
+/// makes the host unreadable too. Nothing else under `~/.codex` is read (D197 L4). An older host, or one with no
 /// `~/.codex`, answers as it did before.
+///
+/// **Each `grep` has `-a`**: a file with a NUL byte in it is one `grep` takes for a binary file, and
+/// it then prints a message in place of the times.
+///
+/// **Each `find` has `-H`**: `~/.claude/projects`, `~/.codex` and Codex's two folders MAY each be a
+/// symlink to a folder, as the host's own check reads them. No symlinked folder below them is
+/// followed, and of Codex's no symlinked file either. A transcript that is itself a symlink, made
+/// within the window, is read, where the host's own check reads none.
 ///
 /// **It MUST hold no `%`** (#0432's review): a batch stand-in for ssh is given its arguments
 /// through cmd.exe, which expands a `%` even in quotes, so [`cmd_line`] refuses one and the read
@@ -753,14 +762,14 @@ pub(crate) fn panic_reason(message: &str) -> String {
 /// `%Y` before `stat` sees it.
 pub(crate) fn remote_command() -> String {
     format!(
-        "{{ find ~/.claude/projects -name '*.jsonl' -mmin -{TRANSCRIPT_WINDOW_MINUTES} -print0 \
-         2>/dev/null | xargs -0 -r grep -h -o '\"timestamp\":\"[^\"]*Z\"'; \
-         find ~/.codex/sessions ~/.codex/archived_sessions -type f -name '*.jsonl' \
-         -mmin -{TRANSCRIPT_WINDOW_MINUTES} -print0 2>/dev/null | xargs -0 -r grep -h -o -E \
+        "{{ find -H ~/.claude/projects -name '*.jsonl' -mmin -{TRANSCRIPT_WINDOW_MINUTES} -print0 \
+         2>/dev/null | xargs -0 -r grep -a -h -o '\"timestamp\":\"[^\"]*Z\"'; \
+         find -H ~/.codex/sessions ~/.codex/archived_sessions -type f -name '*.jsonl' \
+         -mmin -{TRANSCRIPT_WINDOW_MINUTES} -print0 2>/dev/null | xargs -0 -r grep -a -h -o -E \
          '\"timestamp\":\"[0-9]{{4}}-(0[1-9]|1[0-2])-(0[1-9]|[12][0-9]|3[01])\
          T([01][0-9]|2[0-3])(:[0-5][0-9]){{2}}(\\.[0-9]{{1,9}})?Z\"'; }} | sort | tail -1; \
          {{ stat -c \"alive $(printf '\\045')Y\" /var/lib/agentspace/alive; \
-         find ~/.codex -maxdepth 1 -type f -name 'thread_history*.sqlite-wal' -size +0c \
+         find -H ~/.codex -maxdepth 1 -type f -name 'thread_history*.sqlite-wal' -size +0c \
          -exec stat -c \"alive $(printf '\\045')Y\" {{}} +; }} 2>/dev/null \
          | sort -n -k 2 | tail -1; echo read-ok"
     )
