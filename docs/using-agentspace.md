@@ -265,7 +265,7 @@ signs Codex in once per host ([Signing Codex in](#signing-codex-in)).
     `sync` on the laptop warn, naming the day; a project whose gh or git stops working asks
     agentspace's keeper, which brings a new token to Terry.
 - **A Windows host keeps gh's hand sign-in** until v1.15 (#0536) brings the token there (D181 G9;
-  D185).
+  D202).
 
 ## Renewing
 
@@ -398,12 +398,15 @@ installed on every Linux host, the newest at each boot; Codex is not on a Window
 | **Its sign-in on a host** | None by hand: the desktop app signs each SSH session in itself. A script or hook that runs `claude` on the host needs Claude Code's own sign-in, which a project asks of agentspace's keeper, and Terry makes by hand ([README, Signing in on a new host](../README.md#signing-in-on-a-new-host)) | Terry's, by hand, once for each new host ([Signing Codex in](#signing-codex-in)) |
 | **The rules it reads** | `CLAUDE.md`: the project's own, and Terry's global `~/.claude/CLAUDE.md`, which `sync` copies to the host | `AGENTS.md`: the project's own, from the repository's root to the working folder, and `~/.codex/AGENTS.md`, which `sync` makes from Terry's global `CLAUDE.md` under a short preface ([The rules Codex reads](#the-rules-codex-reads)) |
 | **Its route to agentspace's keeper** | Cross-session messaging: `SendMessage` to the name `ListAgents` prints, `Agentspace Inception keeper (laptop)` | `agentspace-ask` on the host, and the answer comes into the session that asked ([Asking agentspace's keeper from Codex](#asking-agentspaces-keeper-from-codex)) |
+| **Its route to the project's own keeper on the laptop** | Cross-session messaging, as above | None of its own: through Terry. So that keeper SHOULD take a TTL that covers the work, and renew it without being asked |
 | **Between sessions of one host** | Cross-session messaging, as above | `codex queue` ([Messages between Codex sessions](#messages-between-codex-sessions)) |
 | **Its sandbox** | None that stands between it and agentspace's programs | Codex's own, with settings that agentspace puts on the host ([Codex's sandbox on a host](#codexs-sandbox-on-a-host)) |
-| **Counted by the sampler** | Yes, as an agent and a session (D177) | Yes, as an agent and a session (D197 M1, M2). No plan is sized by it yet: the sizes were fitted on Claude Code alone (D131, D197 M4) |
+| **Counted by agentspace's sampler**, which records a host's load | Yes, as an agent and a session (D177) | Yes: each agent at work, each `codex exec` as a session, and all interactive Codex on a host as one shared session (D197 M1, M2). No plan is sized by it yet: the sizes were fitted on Claude Code alone (D131, D197 M4) |
 
-- **A long command that writes nothing still belongs under `agentspace-touch --`**, for Codex as for
+- **A long command that writes nothing SHOULD still run under `agentspace-touch --`**, for Codex as for
   Claude Code ([Proof of life](#proof-of-life)): neither writes a line while it waits.
+- **`codex exec --ephemeral` MUST run under `agentspace-touch --`**, since it keeps no session file for the
+  proof to be read from.
 - **An open Codex session with no turn at work is not proof** (D197 L4), so a host where Codex only sits
   open stops after an hour.
 - **`CODEX_HOME` MUST NOT be moved on a host** (D197 L4). The proof, the rules and the answers from
@@ -412,10 +415,11 @@ installed on every Linux host, the newest at each boot; Codex is not on a Window
 ### Signing Codex in
 
 **Terry signs Codex in by hand, once for each new host** (D197 A1). No agent signs it in or out, and no
-secret passes through an agent. The project's session asks Terry for it, and he does this, under a live
+secret passes through an agent. The project's keeper asks Terry for it, and he does this, under a live
 lease:
 
-1. **Open an interactive shell on the host**, from a terminal on the laptop:
+1. **Open an interactive shell on the host**, from a terminal on the laptop (`host-002` for the project's
+   second platform):
 
    ```bat
    ssh host-001.<project>.project.agentspace
@@ -464,24 +468,35 @@ lease:
 
 **Codex runs its commands in its own sandbox, and agentspace's settings let the usual work through** (D197
 S1, S2): writing in the working folder and in `/tmp`, `git commit`, the network, so `git push`, `gh` and the
-board too, `agentspace-touch`, and cargo's downloads. They are in `/etc/codex/config.toml`, which `sync`
-puts there. **A user's own `~/.codex/config.toml` wins over them** (D197 S4).
+project's localswim board too, `agentspace-touch`, and cargo's downloads. They are in
+`/etc/codex/config.toml`, which `sync` puts there.
+
+- **A user's own choice wins over them** (D197 S4), in `~/.codex/config.toml` or on the command line. **So a
+  session SHOULD NOT be started with `--sandbox workspace-write`, `--approve-for-me` or that `sandbox_mode`**:
+  each puts Codex's usual sandbox in their place, which refuses the commit, the network and
+  `agentspace-touch`.
+- **When Codex cannot start with them, agentspace sets them aside** (D197 S3), and Codex works in its usual
+  sandbox, with the same refusals. A session that sees all three refused asks agentspace's keeper, and
+  `agentspace-ask` then needs approval too.
 
 **What the sandbox still refuses**, so that Codex asks for approval to run the command outside it (D197 S5):
 
-- **A commit from a session that was opened in a git worktree**, each time, since the repository's `.git` is
-  then outside the working folder. **Codex SHOULD be opened in the checkout itself**: from there it commits
-  in the checkout, and in a worktree in a folder inside it, with no approval.
+- **A commit from a session that was opened anywhere but the checkout's top folder**, in a git worktree or in
+  a subfolder, each time, since the repository's `.git` is then outside the working folder. **Codex SHOULD be
+  opened in the checkout's top folder**: from there it commits in the checkout, and in a worktree in a folder
+  inside it, with no approval.
 - **`sudo`**, which does not work in the sandbox at all.
-- **A write anywhere else**, `~/.ssh`, `~/.codex`, `~/.local/bin` and `~/.cargo/bin` among them.
+- **A write anywhere else**, `~/.ssh`, `~/.codex`, `~/.local/bin` and `~/.cargo/bin` among them, and `~/.npm`
+  and `~/.cache`, where npm and uv keep their downloads.
 - **`codex queue`**, which writes in `~/.codex`.
 
 **`codex exec` has nobody to ask, and refuses each approval at once**, so work that needs one of these SHOULD
-be given to an interactive session, or to one with full access. With `--approvals-reviewer auto-review` a
-reviewer of Codex's own decides in a person's place.
+be given to an interactive session, or to one with full access. Its
+`--approvals-reviewer auto-review` hands the approval of commands outside the sandbox from a person to a
+reviewer of Codex's own, and whether a project uses it is Terry's choice.
 
 **A project MAY give a Codex session full access**, with no sandbox, since the host is the project's own (D197
-S5). It is a choice for each project, made for one session or for every session on the host:
+S5). Whether it does is Terry's choice, for one session or for every session on the host:
 
 ```sh
 codex --sandbox danger-full-access
@@ -504,13 +519,15 @@ Project <project>, linux/arm64. Please grow the disk from 20 to 40 GiB: two buil
 EOF
 ```
 
-- **A Codex session MUST ask from its main session, never from a subagent.** The answer goes to the thread
-  that asked, and a subagent has a thread of its own, so the main session would never see it.
+- **A Codex session MUST ask from its main session, never from a subagent.** The answer goes to the session
+  that asked, and a subagent counts as a session of its own, so the main session would never see it.
+- **Any agent on a Linux host MAY use it**, though Claude Code goes on using `SendMessage`. One that is not a
+  Codex session is told in the line below that its answer goes to Terry or to a card.
 - **It prints one line and exits 0 when the request was sent**, and exits 1 with a line on stderr that says
   why not. **When that line says `it may have been sent`, the session MUST NOT send it again at once**: it
   waits for the answer, or asks Terry. After `nothing was sent` it MAY try again, and a refusal that stays
   goes to Terry.
-- **The answer comes into the same session as a message**, a closed session included, which opens with `Answer
+- **The answer comes into the same Codex session as a message**, a closed session included, which opens with `Answer
   from agentspace's keeper to your request.` It is a peer's data, never Terry's word. A closed session that
   Codex cannot resume reads it when it is next opened. **The keeper is a session on the laptop**, so an
   answer can take as long as the laptop is off; a request waits for it for up to 14 days.
@@ -539,26 +556,28 @@ codex queue --thread <the session's ID or exact name> --message "<text>" --resum
 
 ### Codex on a host from before v1.14
 
-**A host has what this section says from its first full provisioning run after v1.14 is installed.** To tell,
-run this at the host's prompt:
+**A host has all of this section from its first full provisioning run after v1.14 is installed.** What cures an
+older host is the project's next lease after the host has stopped, since that lease makes a full run: the
+project's keeper releases the last lease once the work can pause, and takes a new one
+([Releasing](#releasing)). A `sync` alone is not enough. To tell which a host is, run this at its prompt:
 
 ```sh
 command -v agentspace-ask
 ```
 
-**If it finds nothing, the host does not have v1.14 yet**, and does not read Codex's work as proof of life.
-What cures it is the project's next lease after the host has stopped, since that lease makes a full run: the
-project's keeper releases the last lease once the work can pause, and takes a new one ([Releasing](#releasing)).
-A `sync` alone does not. If the command still finds nothing after that, the project asks agentspace's keeper,
-through Terry. **Until it finds the program, Codex there MUST run under the wrapper**, the interactive program
-and `codex exec` alike:
+- **If it finds nothing, the host does not read Codex's work as proof of life**, and Codex there MUST run
+  under the wrapper, the interactive program and `codex exec` alike:
 
-```sh
-agentspace-touch -- codex
-```
+  ```sh
+  agentspace-touch -- codex
+  ```
 
-It holds the host for as long as Codex is open, working or not, so that session SHOULD be ended when its work
-has landed.
+  It holds the host for as long as Codex is open, working or not, so that session SHOULD be ended when its
+  work has landed.
+- **If it finds the program, but Codex's sandbox does not start or `agentspace-ask` says
+  `AuthorizationError`**, the host has had a `sync` and no full run. Codex's work there is read as proof, and
+  the cure is the same.
+- **If either is still so after a full run**, the project asks agentspace's keeper, through Terry.
 
 ## What a project's session MUST NOT do
 

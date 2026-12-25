@@ -375,6 +375,9 @@ RFC 2119 keywords; the capitals are load-bearing. From v1.14 (D197 A1, A2;
   proxy"), and you MUST NOT ask for the code, or run `codex login` or `codex logout` yourself.
 - **It is needed again on a host made after a retired one**, never after a stop, since the sign-in is on the
   host's disk.
+- **You MUST restart the keeper program on v1.14's build before any host's Codex sessions stop running under
+  `agentspace-touch --`** (D198 N7). Until then the laptop reads Claude Code's work alone, and releases the
+  host's leases after an hour.
 - **A host made before v1.14 needs a full provisioning run, not a `sync` alone:** Ubuntu's `bubblewrap` comes
   with the bootstrap, and the right to send a request with the stack's update. Without them Codex's sandbox
   does not start, and `agentspace-ask` is refused with `AuthorizationError`. The project's next lease after

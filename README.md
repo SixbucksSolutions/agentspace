@@ -1425,9 +1425,9 @@ agentspace-run-command` and `aws iam delete-role --role-name agentspace-run-comm
 
 ## Toolchain
 
-`box/bootstrap.sh` installs gh, Node through fnm (the newest LTS by default; a project's
-`.node-version` picks its own), Claude Code, Codex and uv, once per new instance. After that,
-`agentspace-tools` keeps them current at every boot. Run the bootstrap again at any time:
+`box/bootstrap.sh` installs Ubuntu's `build-essential` and `bubblewrap` (Codex's sandbox needs it), gh,
+Node through fnm (the newest LTS by default; a project's `.node-version` picks its own), Claude Code,
+Codex and uv, once per new instance. After that, `agentspace-tools` keeps them current at every boot. Run the bootstrap again at any time:
 
 ```bat
 ssh host-001.<project>.project.agentspace "bash -s" < box\bootstrap.sh
