@@ -328,7 +328,7 @@ fn it_runs_no_ca_check() {
     assert!(!fx.ca_dir().exists(), "No CA is made");
 }
 
-// ---- What keeps a run from starting, told by its answer alone (D197 W3, W4) -----------------------------------------------------------------------------------
+// ---- What keeps a run from starting, told by its answer alone (D197 W4) ----------------------------
 
 #[test]
 fn a_registry_that_cannot_be_read_is_unreadable_and_starts_nothing() {
