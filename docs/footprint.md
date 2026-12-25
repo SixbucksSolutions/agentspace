@@ -915,6 +915,10 @@ agentspace-agents <record.jsonl> <transcripts folder> [--codex <folder>]... [--f
 - **`--codex` names a folder of rollout files, and MAY be given more than once:** Codex keeps them under
   `~/.codex/sessions`, and moves the archived ones to `~/.codex/archived_sessions`. Every `*.jsonl` file at
   any depth is read, each once, and no symlink is followed.
+- **Codex may compress old files, to `*.jsonl.zst`, and `agentspace-agents` does not read those.** Each counts in
+  `codex_files_unread`, unopened, so the note "Could not read, or found no thread in, ..." is the sign that one
+  was passed over. A thread with a compressed file alone is in no figure. Python 3.14 has a reader for them in its
+  standard library, so a later version of the program could read them.
 - **A folder that is not there, or no `--codex` at all, is a note and never a failure.** When no folder is read,
   Codex's agents are not counted. The note names the Codex sessions, which then have self figures only, and
   says which two figures of the host leave Codex out: its Codex agents peak, which is `null`, and its subagents
@@ -926,9 +930,14 @@ agentspace-agents <record.jsonl> <transcripts folder> [--codex <folder>]... [--f
 **When a thread is at work.** It is at work while one of its turns runs, and counts once however many do.
 
 - **A turn runs from its `task_started` line to the `task_complete` or `turn_aborted` line** with the same
-  `turn_id`, by the lines' own times.
-- **A turn with no such end runs to the latest line before the file's next turn,** or to the file's latest
-  line. A note counts those in the window.
+  `turn_id`, by the lines' own times. Of several such lines it is the first that is not earlier than its start, and an
+  earlier one is no end.
+- **A turn with no such end runs to the file's latest line.** When the file has a next turn, it runs to the latest
+  line at least 1 second before that turn's start, and never ends before its own. Codex writes the next turn's
+  settings line in the same instant as its start (seen with 0.180.0 on 2026-12-25), so without that second a turn
+  that was killed would run on until the thread was resumed. A note counts the turns with no end in the window.
+- **A second `task_started` with the `turn_id` of the file's last turn,** while that turn has no end, is no new
+  turn. The first start stands.
 - **Turns are cut to the window**, from its first host sample to its last. One that touches none of it is in
   no figure.
 - **A repeated turn is counted once.** A fork copies its first thread's turns into its own file, and an archived
@@ -942,10 +951,8 @@ agentspace-agents <record.jsonl> <transcripts folder> [--codex <folder>]... [--f
   - **Repeated:** the same `turn_id` is counted from another place, so no work is missing.
   - **Dropped:** the turn started before its file's thread was made, and its `turn_id` is counted nowhere. Each
     `turn_id` counts once. The first thread's work is then missing from every figure.
-- **A wrong drop would be a thread's own turn, left out,** if a clock set back had put its start before the
-  making of its thread. It would look like this: a dropped turn is counted though every folder was given and
-  no file was deleted, and a session has intervals with none at work while its tool calls use CPU, or a
-  thread too few and so per-agent figures too high. Such a figure MUST be reported with the note.
+- **If the clock was set back, a thread's own turn can be dropped by mistake.** It then shows in the count of
+  dropped turns and its note, and a figure with that note MUST be reported with it.
 
 **Which session a thread belongs to.** The record names no thread, so this is worked out. A thread and its
 subagents are one family, named by its main thread, and go by how the main thread was started, its
@@ -958,6 +965,7 @@ subagents are one family, named by its main thread, and go by how the main threa
   - **The best pairs are taken first:** an exact working folder in common before a checkout alone; then the
     least difference in seconds between the main thread's first start and last end and the session's; then
     the session's place in the record.
+  - **Each session takes one family before any takes a second.**
   - **A `codex exec` runs one thread, so it is never in a session beside another family.** A terminal that runs
     alone MAY hold several.
   - **Two sessions live at the same time never hold one family.** Two that are not MAY, as when
@@ -969,9 +977,9 @@ subagents are one family, named by its main thread, and go by how the main threa
   - **An unknown `source` is any but `exec`, `cli` and `vscode`,** a word, an object or none at all, on a main
     thread. It goes by a terminal's rules, its work counts in the host's Codex agents, and a note names the
     thread and never prints the `source`.
-- **`vscode`, or a main thread whose file is missing: it ran under the background program.** Each turn goes to the
-  shared session whose life it overlaps most. Only one that overlaps none is looked for among the sessions of
-  their own, by the rules above.
+- **`vscode`, or a main thread whose file is missing: it is taken to have run under the background
+  program.** Each turn goes to the shared session whose life it overlaps most. Only one that overlaps none is
+  looked for among the sessions of their own, by the rules above.
 
 Claude Code's sessions are joined to their transcripts among themselves, as before. A Codex session bars no
 transcript, ties with none and is never given one.
@@ -994,7 +1002,7 @@ alone" is one thread at work that is a main thread.
 | `notes` | `codex_folders_missing`, `codex_folder_given` | How many `--codex` folders are not there, and whether any was given |
 | `notes` | `codex_sessions_unjoined`, `codex_sessions_guessed` | The Codex sessions joined to no thread, and those joined by working folder and time |
 | `notes` | `codex_threads_unjoined` | The threads with a turn in the window that belongs to no session |
-| `notes` | `codex_files_unread` | How many files could not be read, or name no thread. A folder inside that could not be listed counts as one |
+| `notes` | `codex_files_unread` | How many files could not be read, name no thread or are compressed (`*.jsonl.zst`). A folder inside that could not be listed counts as one |
 | `notes` | `codex_parent_missing` | The subagents with a turn in the window whose main thread's file is not there |
 | `notes` | `codex_source_unknown` | The main threads with a turn in the window whose `source` is not a known one |
 | `notes` | `codex_turns_repeated`, `codex_turns_dropped` | How many turns were left out in every file read: as repeats of one that is counted, and as copies whose original is not there |
@@ -1019,8 +1027,12 @@ window, one line says so for the folders and the sessions together.
 - **Two terminals that run alone in one folder can be told apart by time alone.**
 - **A `codex exec` that Claude Code ran has no row,** since its processes are that Claude Code session's tools.
   Its thread is counted in the host's Codex agents alone, and that session's tool calls are not divided by
-  it. When a `codex exec` with a row of its own ran in the same checkout at the same time, the better match in
-  folder and time gets that row.
+  it. That thread can take the row of any session of its own in the same folder, a terminal's too, when it matches the
+  row's folder and time better than the thread that ran there.
+- **A session started in another folder than its thread's never joins it,** unless both are in one checkout.
+- **A stdio `codex app-server` with a row of its own loses its threads to the shared session** while one is live,
+  since their `source` is the same word, `vscode`. That is taken from the reader's rule, and was not seen on a
+  real one.
 - **A thread keeps the `source` it was made with.** One made by `codex exec` and later resumed in a terminal is in
   no session's row, unless a session of its own fits it. The other way round, a shared terminal's thread
   resumed by `codex exec` goes to the shared session while one is live.

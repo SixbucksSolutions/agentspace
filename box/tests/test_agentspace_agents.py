@@ -2955,6 +2955,348 @@ class CodexMarkdown(Base4):
             self.assertEqual(lowercase_starts(md4(name)), [], name + ", no folder")
 
 
+# ---- #0531 after its review (spec-3.md)
+
+
+def zf(s):
+    """z4() with a part of a second."""
+    return "2026-12-25T09:%02d:%06.3fZ" % (int(s) // 60, s - 60 * (int(s) // 60))
+
+
+def start4(turn_id, at):
+    return {"timestamp": zf(at), "type": "event_msg",
+            "payload": {"type": "task_started", "turn_id": turn_id, "started_at": EPOCH + int(at)}}
+
+
+def done4(turn_id, at):
+    return {"timestamp": zf(at), "type": "event_msg", "payload": {"type": "task_complete", "turn_id": turn_id}}
+
+
+def said4(at):
+    """A line of which only the time is used."""
+    return {"timestamp": zf(at), "type": "event_msg", "payload": {"type": "agent_message"}}
+
+
+def settings4(at, cwd="/home/ubuntu/proj"):
+    return {"timestamp": zf(at), "type": "turn_context", "payload": {"cwd": cwd}}
+
+
+class Built4(Base4):
+    """For records and rollout files built in a temporary folder."""
+
+    def lay(self, sessions, files):
+        """(record, Codex folder) of files (label: lines)."""
+        d = self.temp()
+        path, folder = os.path.join(d, "built4.jsonl"), os.path.join(d, "built4-codex")
+        os.makedirs(folder)
+        record4(path, sessions)
+        for label, lines in files.items():
+            rollout4(folder, label, lines)
+        return path, folder
+
+    def read_at(self, path, *folders):
+        return read4("codex-one", *folders, record=path, transcripts=trans("codex-none"))
+
+    def shared(self, *lines):
+        """The shared session, 0 to 120 s, over one file of thread 1."""
+        return self.built([sess4(SHARED, shared=True)], {"a": [meta4(1)] + list(lines)})
+
+
+class CodexOneFamilyFirst(Built4):
+    """spec-3, 1: each session takes one family before any takes a second."""
+
+    def test_two_sessions_at_once_take_one_terminal_thread_each(self):
+        # Mismatches: thread 1, [12, 108], is 12 + 12 = 24 s with either session; thread 2, [22, 98], 22 + 22 = 44.
+        # Taking every pair in order at once would give the first session both.
+        sessions = [sess4("9901-900001", cwd="/w"), sess4("9902-900002", cwd="/w")]
+        files = {"a": [meta4(1, source="cli", cwd="/w")] + turn4("x", 12, 108),
+                 "b": [meta4(2, source="cli", cwd="/w")] + turn4("y", 22, 98)}
+        by = by_session(self.built(sessions, files))
+        self.threads(by["9901-900001"], 1)
+        self.threads(by["9902-900002"], 2)
+        # A third, [32, 88], 32 + 32 = 64 s, is left for the second pass, where the earlier session has it.
+        files["c"] = [meta4(3, source="cli", cwd="/w")] + turn4("z", 32, 88)
+        by = by_session(self.built(sessions, files))
+        self.threads(by["9901-900001"], 1, 3)
+        self.threads(by["9902-900002"], 2)
+
+
+class CodexCompressed(Built4):
+    """spec-3, 2: a compressed rollout file counts as unread, and is not opened."""
+
+    def test_each_compressed_file_is_counted_unread_and_not_read(self):
+        # The two .zst files hold plain text of threads 2 and 3, so a reader that opened them would find both. A
+        # file of another name is not counted. The folder is given twice, and each file is counted once.
+        path, folder = self.lay([sess4(SHARED, shared=True)], {"a": [meta4(1)] + turn4("x", 12, 38)})
+        for n in (2, 3):
+            made = rollout4(folder if n == 2 else os.path.join(folder, "older"), "z%d" % n,
+                            [meta4(n)] + turn4("turn%d" % n, 12, 38))
+            os.rename(made, made + ".zst")
+        with open(os.path.join(folder, "other.json.zst"), "w") as f:
+            f.write("Not a rollout file\n")
+        j = self.read_at(path, folder, folder)
+        self.assertEqual(j["notes"]["codex_files_unread"], 2)
+        self.threads(j["sessions"][0], 1)
+        self.peak(j, "codex_agents", 1, 20)
+        self.notes4(j, codex_files_unread=2)
+        out = md4("codex-one", folder, record=path, transcripts=trans("codex-none"))
+        self.assertEqual(codex_notes(out), ["- Could not read, or found no thread in, 2 Codex files."])
+
+
+class CodexOpenBeforeNext(Built4):
+    """spec-3, 3: a turn with no end ends at the latest line at least 1 second before the next task_started."""
+
+    def alone(self, j, main_alone):
+        self.counts(j["sessions"][0], 0, main_alone, 0, 12 - main_alone)
+
+    def test_the_next_turns_own_lines_do_not_stretch_a_killed_one(self):
+        # The next turn starts at 70.9 s, with its settings line in that instant and a line 0.9 s before. So the
+        # turn from 12 s ends at 30: (10,20] and (20,30], then the next one's (70,80].
+        j = self.shared(start4("x", 12), said4(30), said4(70), settings4(70.9), start4("y", 70.9), done4("y", 78))
+        self.alone(j, 3)
+        self.notes4(j, codex_turns_open=1)
+
+    def test_a_line_exactly_1_second_before_the_next_start_counts(self):
+        # The line at 60 s is 1 s before the start at 61: (10,20] to (50,60], then (60,70].
+        j = self.shared(start4("x", 12), said4(30), said4(60), settings4(61), start4("y", 61), done4("y", 68))
+        self.alone(j, 6)
+
+    def test_it_never_ends_before_its_own_start(self):
+        # No line from its start, 39.6 s, is 1 s before the next one, at 40.4. So it is the one instant, in
+        # (30,40], and the next one is in (40,50].
+        j = self.shared(start4("x", 39.6), settings4(40.4), start4("y", 40.4), done4("y", 48))
+        self.alone(j, 2)
+
+    def test_next_is_by_the_files_order(self):
+        # The next one in the file starts at 62 s, so the killed one ends at 50: (10,20] to (40,50], which holds the
+        # turn written last, [32, 38]; then (60,70]. Taken by time, the next one would be that at 32.
+        j = self.shared(start4("x", 12), said4(50), start4("y", 62), done4("y", 68), start4("z", 32), done4("z", 38))
+        self.alone(j, 5)
+
+    def test_with_no_next_turn_it_ends_at_the_files_latest_line(self):
+        # [12, 70.5]: (10,20] to (70,80].
+        j = self.shared(start4("x", 12), said4(30), said4(70.5))
+        self.alone(j, 7)
+
+
+class CodexStartedTwice(Built4):
+    """spec-3, 4: a second task_started of the file's last turn, while it has no end yet, is no new turn."""
+
+    def test_with_no_end_the_first_start_stands(self):
+        # One turn, [12, 70]: (10,20] to (60,70].
+        j = self.shared(start4("x", 12), said4(30), start4("x", 52), said4(70))
+        self.counts(j["sessions"][0], 0, 6, 0, 6)
+        self.notes4(j, codex_turns_open=1)
+
+    def test_an_end_after_the_second_start_ends_the_one_turn(self):
+        # One turn, [12, 58], and nothing is repeated.
+        j = self.shared(start4("x", 12), start4("x", 52), done4("x", 58))
+        self.counts(j["sessions"][0], 0, 5, 0, 7)
+        self.notes4(j)
+
+    def test_after_its_end_a_second_start_is_a_repeat(self):
+        j = self.shared(start4("x", 12), done4("x", 28), start4("x", 52), done4("x", 58))
+        self.assertEqual(j["notes"]["codex_turns_repeated"], 1)
+        self.counts(j["sessions"][0], 0, 2, 0, 10)
+
+    def test_with_another_turn_between_a_second_start_is_a_repeat(self):
+        j = self.shared(start4("x", 12), start4("y", 32), done4("y", 38), start4("x", 52), done4("x", 58))
+        self.assertEqual(j["notes"]["codex_turns_repeated"], 1)
+
+
+class CodexWhereItGoes(Built4):
+    """spec-3, the tests to add on families, folders and sessions."""
+
+    def test_a_vscode_turn_that_overlaps_no_shared_session_goes_to_one_of_its_own(self):
+        # The shared session is in the record from 0 to 30 s only. The turn, [72, 108], fits the one of 60 to 120.
+        sessions = [sess4(SHARED, 0, 30, shared=True), sess4("9901-900001", 60, 120, "/w")]
+        j = self.built(sessions, {"a": [meta4(1, cwd="/w")] + turn4("x", 72, 108)})
+        by = by_session(j)
+        self.nothing_joined(by[SHARED])
+        self.threads(by["9901-900001"], 1)
+        self.notes4(j, codex_sessions_unjoined=[SHARED], codex_sessions_guessed=["9901-900001"])
+        # With no session of its own that fits, it is in none.
+        j = self.built(sessions, {"a": [meta4(1, cwd="/elsewhere")] + turn4("x", 72, 108)})
+        for s in j["sessions"]:
+            self.nothing_joined(s)
+        self.notes4(j, codex_sessions_unjoined=[SHARED, "9901-900001"], codex_threads_unjoined=[cx(1)])
+
+    def test_the_mismatch_counts_main_turns_alone(self):
+        # Life 0 to 100 s. Thread 1, [20, 80]: 20 + 20 = 40 s. Thread 2's own turn, [30, 70]: 60 s; with its
+        # subagent's, [2, 98], counted it would be 4 s, or 32 s with one end of it alone.
+        files = {"a": [meta4(1, source="exec", cwd="/w")] + turn4("x", 20, 80),
+                 "b": [meta4(2, source="exec", cwd="/w")] + turn4("y", 30, 70),
+                 "c": [meta4(3, parent=2, cwd="/w")] + turn4("z", 2, 98)}
+        j = self.built([sess4("9901-900001", 0, 100, "/w")], files)
+        self.threads(j["sessions"][0], 1)
+        self.assertEqual(j["notes"]["codex_threads_unjoined"], [cx(2), cx(3)])
+
+    def test_a_trailing_slash_on_a_sessions_folder_is_still_an_exact_folder(self):
+        # Thread 2, in a worktree, has the smaller mismatch (4 s against 24), but thread 1 has the folder itself.
+        files = {"a": [meta4(1, source="exec", cwd="/w")] + turn4("x", 12, 88),
+                 "b": [meta4(2, source="exec", cwd="/w/.claude/worktrees/one")] + turn4("y", 2, 98)}
+        j = self.built([sess4("9901-900001", 0, 100, "/w/")], files)
+        self.threads(j["sessions"][0], 1)
+
+    def test_shared_on_a_line_that_is_not_codexs_marks_nothing(self):
+        sessions = [sess4("9901-900001", cwd="/w", agent="claude", shared=True),
+                    sess4("9902-900002", cwd="/w", agent=None, shared=True)]
+        j = self.built(sessions, {"a": [meta4(1, cwd="/w")] + turn4("x", 12, 48)})
+        self.assertEqual([(s["agent"], s["shared"]) for s in j["sessions"]], [("claude", False), ("claude", False)])
+        self.assertEqual(j["notes"]["codex_threads_unjoined"], [cx(1)])
+
+    def test_a_parent_circle_has_a_missing_main(self):
+        # Threads 1 and 2 each name the other as parent. Both are subagents whose main thread is not there, so their
+        # work is the shared session's. That the two are one family does not show in any output.
+        j = self.built([sess4(SHARED, shared=True), sess4("9901-900001", cwd="/w")],
+                       {"a": [meta4(1, parent=2, cwd="/w")] + turn4("x", 12, 48),
+                        "b": [meta4(2, parent=1, cwd="/w")] + turn4("y", 22, 38)})
+        by = by_session(j)
+        self.threads(by[SHARED], 1, 2)
+        self.assertEqual(by[SHARED]["subagents"], 2)
+        self.notes4(j, codex_sessions_unjoined=["9901-900001"], codex_parent_missing=[cx(1), cx(2)])
+
+    def test_with_no_session_id_a_missing_parent_still_makes_no_main_thread(self):
+        # Two subagents of thread 99, which has no file, and no session_id to name a main thread.
+        files = {}
+        for n, label in ((2, "a"), (3, "b")):
+            made = meta4(n, parent=99, cwd="/w")
+            del made["payload"]["session_id"]
+            files[label] = [made] + turn4("turn%d" % n, 12, 48)
+        j = self.built([sess4(SHARED, shared=True), sess4("9901-900001", cwd="/w")], files)
+        by = by_session(j)
+        self.threads(by[SHARED], 2, 3)
+        self.notes4(j, codex_sessions_unjoined=["9901-900001"], codex_parent_missing=[cx(2), cx(3)])
+
+    def test_a_subagents_folder_counts_for_its_family(self):
+        # The main thread ran in another folder; its subagent worked in the session's.
+        files = {"a": [meta4(1, source="exec", cwd="/elsewhere")] + turn4("x", 12, 48),
+                 "b": [meta4(2, parent=1, cwd="/w")] + turn4("y", 22, 38)}
+        j = self.built([sess4("9901-900001", 0, 60, "/w")], files)
+        self.threads(j["sessions"][0], 1, 2)
+
+    def test_two_files_of_one_thread_keep_both_folders(self):
+        files = {"a": [meta4(1, source="exec", cwd="/w")] + turn4("x", 12, 48),
+                 "b": [meta4(1, source="exec", cwd="/v")] + turn4("y", 62, 88)}
+        for cwd in ("/w", "/v"):
+            j = self.built([sess4("9901-900001", cwd=cwd)], files)
+            self.assertEqual(j["sessions"][0]["threads"], [cx(1)], "the session in " + cwd)
+
+    def test_codex_parent_missing_holds_no_main_thread(self):
+        # Thread 2's parent has no file, but the main thread its session_id names has one. Thread 3 is a main thread
+        # whose session_id names one that has none.
+        files = {"a": [meta4(1)] + turn4("x", 12, 48),
+                 "b": [meta4(2, parent=99, main=1)] + turn4("y", 22, 38),
+                 "c": [meta4(3, main=98)] + turn4("z", 22, 38)}
+        j = self.built([sess4(SHARED, shared=True)], files)
+        self.threads(j["sessions"][0], 1, 2, 3)
+        self.notes4(j)
+
+
+class CodexWhichEnd(Built4):
+    """spec-3, the tests to add on a turn's end and start."""
+
+    def test_an_end_line_earlier_than_its_start_is_not_the_turns_end(self):
+        # From 42 s, with ends at 20 and at 58: [42, 58] is (40,50] and (50,60].
+        j = self.shared(start4("x", 42), done4("x", 20), done4("x", 58))
+        self.counts(j["sessions"][0], 0, 2, 0, 10)
+
+    def test_with_an_earlier_end_line_alone_the_turn_has_no_end(self):
+        # From 42 s, with an end at 20 only: it runs to the file's latest line, at 68. (40,50] to (60,70].
+        j = self.shared(start4("x", 42), done4("x", 20), said4(68))
+        self.counts(j["sessions"][0], 0, 3, 0, 9)
+        self.notes4(j, codex_turns_open=1)
+
+    def test_of_several_ends_the_first_after_the_start_is_used(self):
+        # Ends at 58 and then, lower in the file, at 28: [12, 28] is (10,20] and (20,30].
+        j = self.shared(start4("x", 12), done4("x", 58), done4("x", 28))
+        self.counts(j["sessions"][0], 0, 2, 0, 10)
+
+    def test_a_task_started_with_no_readable_time_is_malformed(self):
+        unreadable = start4("y", 42)
+        unreadable["timestamp"] = "No time"
+        absent = start4("z", 52)
+        del absent["timestamp"]
+        j = self.shared(start4("x", 12), done4("x", 38), unreadable, absent)
+        self.counts(j["sessions"][0], 0, 3, 0, 9)
+        self.notes4(j, codex_lines_malformed=2)
+
+    def test_a_started_at_that_is_a_float_is_compared_too(self):
+        # The thread was made at 11.7 s; 10.5 is before that second, so the turn is a copy.
+        made = meta4(1, 11, timestamp=zf(11.7))
+        j = self.built([sess4(SHARED, shared=True)], {"a": [made] + copy4("x", 12, 38, 10.5)})
+        self.nothing_joined(j["sessions"][0])
+        self.notes4(j, codex_turns_dropped=1, codex_sessions_unjoined=[SHARED])
+
+
+class CodexFilesOnDisk(Built4):
+    """spec-3, the tests to add on the folders and files themselves. Each has thread 1's [12, 38] to read."""
+
+    def one_thread(self):
+        return self.lay([sess4(SHARED, shared=True)], {"a": [meta4(1)] + turn4("x", 12, 38)})
+
+    def test_one_folder_given_by_two_spellings_is_read_once(self):
+        path, folder = self.one_thread()
+        rollout4(folder, "junk", [said4(12)])  # A file with no thread.
+        j = self.read_at(path, folder, folder + "/.", os.path.join(folder, "2026", ".."))
+        self.threads(j["sessions"][0], 1)
+        self.notes4(j, codex_files_unread=1)
+
+    def test_a_folder_that_cannot_be_listed_counts_as_unread(self):
+        path, folder = self.one_thread()
+        locked = os.path.join(folder, "locked")
+        os.mkdir(locked)
+        mode = os.stat(locked).st_mode
+        os.chmod(locked, 0)
+        self.addCleanup(os.chmod, locked, mode)
+        try:
+            os.listdir(locked)
+        except PermissionError:
+            pass
+        else:
+            self.skipTest("chmod takes no right to list a folder here")
+        j = self.read_at(path, folder)
+        self.threads(j["sessions"][0], 1)
+        self.notes4(j, codex_files_unread=1)
+
+    @unittest.skipUnless(hasattr(os, "mkfifo"), "No mkfifo here, so no named pipe to make")
+    def test_a_named_pipe_is_unread_and_does_not_hang(self):
+        path, folder = self.one_thread()
+        os.mkfifo(os.path.join(folder, "rollout-pipe.jsonl"))
+        try:
+            p = subprocess.run([sys.executable, SCRIPT, path, trans("codex-none"), "--codex", folder, "--json"],
+                               capture_output=True, text=True, timeout=20)
+        except subprocess.TimeoutExpired:
+            self.fail("No end after 20 s: the pipe was opened")
+        self.assertEqual(p.returncode, 0, p.stderr[-2000:])
+        j = json.loads(p.stdout)
+        self.threads(j["sessions"][0], 1)
+        self.notes4(j, codex_files_unread=1)
+
+    def test_a_file_with_a_byte_order_mark_is_read(self):
+        path, folder = self.lay([sess4(SHARED, shared=True)], {})
+        made = rollout4(folder, "a", [meta4(1)] + turn4("x", 12, 38))
+        with open(made, "rb") as f:
+            text = f.read()
+        with open(made, "wb") as f:
+            f.write(b"\xef\xbb\xbf" + text)
+        j = self.read_at(path, folder)
+        self.threads(j["sessions"][0], 1)
+        self.notes4(j)
+
+
+class CodexSamplerNumber(Base4):
+    """spec-3: the sampler's number is a number, whatever zeros lead it."""
+
+    def test_04_is_version_4_and_03_is_not(self):
+        path = os.path.join(self.temp(), "built4.jsonl")
+        for sampler, four in (("agentspace-sample 04", True), ("agentspace-sample 03", False),
+                              ("agentspace-sample 003", False)):
+            record4(path, [sess4(SHARED, shared=True)], sampler=sampler)
+            row = read4("codex-one", record=path)["sessions"][0]
+            self.assertEqual("agent" in row, four, sampler)
+
+
 class BeforeVersion4(unittest.TestCase):
     """Versions 1 to 3 to the byte: fixtures/readers-before-4.sha256 holds what main's readers printed for every
     fixture record of those versions, before either read version 4. It was made once, at main's 74453c5a, and MUST

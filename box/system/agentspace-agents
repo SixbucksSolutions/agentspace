@@ -21,11 +21,13 @@ rollout files under each --codex folder, and a Codex session's tool calls are di
 at work at that moment, main and subagent. The sampler names no thread, so the session that every
 Codex terminal shares takes the threads of the background program by time, and a session of its own
 takes a thread by working directory and time, which is a guess. A --codex folder that is not there
-is a note, never a failure. No text of a rollout file is printed: only threads' IDs, times and
-counts. A record from before 4 reads to the byte as it did, and no --codex folder is read for it.
+is a note, never a failure. A compressed rollout file (*.jsonl.zst) is not read, and is counted in a
+note. No text of a rollout file is printed: only threads' IDs, times and counts. A record from
+before 4 reads to the byte as it did, and no --codex folder is read for it.
 """
 
 import argparse
+import bisect
 import json
 import math
 import os
@@ -580,6 +582,8 @@ def join(record_sessions, transcripts):
 UUID = re.compile(r"[0-9a-fA-F]{8}(-[0-9a-fA-F]{4}){3}-[0-9a-fA-F]{12}")
 TURN_ENDS = ("task_complete", "turn_aborted")
 SOURCES = ("exec", "cli", "vscode")
+NEXT_TURN_S = 1  # Lines less than this before a turn's start can be that turn's own.
+OUT_OF_ORDER_S = 10  # How far out of order in time a file's lines are allowed for.
 
 
 def _text(value):
@@ -627,6 +631,28 @@ def _made_before(payload, made):
     return started < math.floor(made.timestamp())
 
 
+def _add_time(times, when):
+    """Add a line's time to times: in order, each once, and few of them however long the file is.
+
+    Kept are those within OUT_OF_ORDER_S of the latest, and the last one before them.
+    """
+    place = bisect.bisect_left(times, when)
+    if place == len(times) or times[place] != when:
+        times.insert(place, when)
+    while len(times) > 1 and (times[-1] - times[1]).total_seconds() > OUT_OF_ORDER_S:
+        del times[0]
+
+
+def _last_before(times, start):
+    """The latest of times that is NEXT_TURN_S or more before start, or None."""
+    return next((when for when in reversed(times) if (start - when).total_seconds() >= NEXT_TURN_S), None)
+
+
+def _own_ends(ends, start):
+    """The times of a turn's end lines that are its own: none is earlier than its start."""
+    return [when for when in ends if when >= start]
+
+
 def _scan_rollout(path, tally):
     """Read one rollout file: its thread, or None when it names none. OSError escapes.
 
@@ -635,12 +661,17 @@ def _scan_rollout(path, tally):
     [{"turn": its id, "thread": the thread's id, "start", "end", "open": whether the file has no
     end for it, "early": whether it started before the thread was made}, ...]}. Malformed lines are
     counted in tally["malformed"].
+
+    A turn with no end runs to the file's latest line. With a next turn in the file it runs to the
+    latest one at least NEXT_TURN_S before that turn's start, since Codex writes the next turn's
+    settings line in the same instant as its start. A second start of the last turn, while it has no
+    end, is no new turn.
     """
     meta = None
     cwds = set()
-    started = []  # [the turn's payload, its start, the latest time before the next turn's start]
+    started = []  # [the turn's payload, its start, the latest line time it can run to, or None]
     ends = {}
-    latest = None
+    times = []  # _add_time()'s
     with open(path, "r", encoding="utf-8-sig", errors="replace", newline=None) as handle:
         for raw in handle:
             when, kind, payload = _rollout_line(raw)
@@ -652,23 +683,27 @@ def _scan_rollout(path, tally):
             elif kind == "turn_context":
                 cwds.add(_text(payload.get("cwd")))
             elif kind == "task_started":
-                if started:
-                    started[-1][2] = latest
-                started.append([payload, when, None])
+                turn_id = payload["turn_id"]
+                again = (started and started[-1][0]["turn_id"] == turn_id
+                         and not _own_ends(ends.get(turn_id, []), started[-1][1]))
+                if not again:
+                    if started:
+                        started[-1][2] = _last_before(times, when)
+                    started.append([payload, when, None])
             elif kind in TURN_ENDS:
                 ends.setdefault(payload["turn_id"], []).append(when)
-            if when is not None and (latest is None or when > latest):
-                latest = when
+            if when is not None:
+                _add_time(times, when)
     if started:
-        started[-1][2] = latest
+        started[-1][2] = times[-1]
     if meta is None or not is_str(meta.get("id")) or not UUID.fullmatch(meta["id"]):
         return None
     made = parse_time(meta.get("timestamp"))
     turns = []
     for payload, start, last in started:
-        own = ends.get(payload["turn_id"])
+        own = _own_ends(ends.get(payload["turn_id"], []), start)
         # A copied turn can have more than one end: its own is the first one after its start.
-        end = min((when for when in own if when >= start), default=start) if own else max(start, last)
+        end = min(own) if own else max(start, last or start)
         turns.append({"turn": payload["turn_id"], "thread": meta["id"],
                       "start": start, "end": end, "open": not own,
                       "early": _made_before(payload, made)})
@@ -684,7 +719,7 @@ def _scan_rollout(path, tally):
 
 
 def _rollout_files(folders, tally):
-    """Every *.jsonl file under the folders, each once, in order, with no symlink followed."""
+    """Every *.jsonl and *.jsonl.zst file under the folders, each once, in order, with no symlink followed."""
     def unlisted(_err):
         tally["unread"] += 1
 
@@ -694,7 +729,7 @@ def _rollout_files(folders, tally):
             subdirs.sort()
             for file_name in sorted(files):
                 path = os.path.join(directory, file_name)
-                if not file_name.endswith(".jsonl") or os.path.islink(path):
+                if not file_name.endswith((".jsonl", ".jsonl.zst")) or os.path.islink(path):
                     continue
                 real = os.path.normcase(os.path.realpath(path))
                 if real not in seen:
@@ -757,7 +792,8 @@ def read_rollouts(folders):
             process of its own, so not under the background program}}, ...},
         "turns": [_scan_rollout()'s turns, each turn id once],
         "read": whether any folder is there, "missing": the folders that are not,
-        "unread": files that could not be read or name no thread, and folders that could not be listed,
+        "unread": files that could not be read or name no thread, compressed ones (*.jsonl.zst), which are
+            never opened, and folders that could not be listed,
         "repeated", "dropped": _once()'s counts of turns left out, "malformed": lines skipped,
     }
     """
@@ -768,8 +804,9 @@ def read_rollouts(folders):
     for path in _rollout_files(there, tally):
         thread = None
         try:
-            # Only a regular file is opened: a pipe would wait for ever.
-            thread = _scan_rollout(path, tally) if os.path.isfile(path) else None
+            # Only a regular file is opened, since a pipe would wait for ever, and no compressed one.
+            if path.endswith(".jsonl") and os.path.isfile(path):
+                thread = _scan_rollout(path, tally)
         except OSError:
             pass
         if thread is None:
@@ -861,11 +898,11 @@ def join_codex(sessions, turns, limit):
     sessions of their own. Any other ran alone, in a process of its own, and one of an unknown
     source is taken for a terminal. A session of its own names no thread, so it is matched by
     working folder and time, which is a guess. It holds one family when a `codex exec` is in it,
-    since that runs one thread, and MAY hold several when it is a terminal. Two sessions live at the
-    same time never hold the same family, and of two that hold it one after the other, a turn that
-    fits both goes to the one it overlaps most, so no turn is in two. A turn of a family that ran
-    alone is never given to the shared session: it is most often a `codex exec` that Claude Code
-    ran, as a tool of that session.
+    since that runs one thread, and MAY hold several when it is a terminal. Each session takes its
+    best family before any takes a second one. Two sessions live at the same time never hold the
+    same family, and of two that hold it one after the other, a turn that fits both goes to the one
+    it overlaps most, so no turn is in two. A turn of a family that ran alone is never given to the
+    shared session: it is most often a `codex exec` that Claude Code ran, as a tool of that session.
     """
     joined = {}
     loose = []
@@ -879,8 +916,12 @@ def join_codex(sessions, turns, limit):
     single = [session for session in sessions if not session["shared"]]
     held = {}  # session id: the families it holds
     holders = {}  # family id: the sessions that hold it
-    for session, family in _pairs(single, loose, limit):
+    pairs = _pairs(single, loose, limit)
+    # Twice in the same order: each session's first family, then the others.
+    for first, (session, family) in [(True, pair) for pair in pairs] + [(False, pair) for pair in pairs]:
         own = held.setdefault(session["session"], [])
+        if first and own:
+            continue
         others = holders.setdefault(family["id"], [])
         if any(_together(session, other) for other in others):
             continue

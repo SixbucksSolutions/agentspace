@@ -1877,6 +1877,20 @@ class Version4(Base):
         j, md = built(four("agentspace-sample 3"))
         self.assertEqual((j, md), (self.old_j, self.old_md))
 
+    def test_shared_on_a_line_that_is_not_codexs_marks_nothing(self):
+        lines = [dict(b_start(), sampler="agentspace-sample 4"), b_host(1),
+                 b_session(1, "6100-600001", 1.0, 2.0, agent="claude", shared=True, cwd=""),
+                 b_session(1, "6200-600002", 1.0, 2.0, shared=True, cwd="")]
+        j, md = built(lines)
+        self.assertEqual([(s.get("agent"), s.get("shared"), s["label"]) for s in j["sessions"]],
+                         [("claude", False, "? 6100-600"), ("claude", False, "? 6200-600")])
+        self.assertEqual([r["Agent"] for r in table_dicts(sections(md)["sessions"])], ["Claude Code", "Claude Code"])
+
+    def test_04_is_version_4_and_03_is_not(self):
+        for sampler, keys in (("agentspace-sample 04", SESSION_KEYS_4), ("agentspace-sample 03", SESSION_KEYS),
+                              ("agentspace-sample 003", SESSION_KEYS)):
+            j, _md = built(four(sampler))
+            self.assertEqual(list(j["sessions"][0]), keys, repr(sampler))
 
 class Version4EndedLinesOnly(Base):
     """--from seq 3 keeps of each session below ended lines alone, at seq 3 and 4: Codex's shared one and a session
