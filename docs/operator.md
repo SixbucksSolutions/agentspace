@@ -9056,11 +9056,14 @@ minutes newer than the newest rollout line, the Linux check prints this on stder
 Codex's rollout files are behind its thread history
 ```
 
-- **It means that Codex worked and the check did not find that work in the rollout files**: a release
-  of Codex may write them in another place or another form. The thread history still holds the host
-  up, so nothing stops for it, and the line changes no proof and no exit code. **A line at every
-  check while a Codex session works SHOULD be taken as that, and the check's reads brought up to
-  date**; one alone can be a history written with no turn, as a program opens or closes it.
+- **It means that the check found the thread history written and no rollout line near it**: a release
+  of Codex may write its rollout files in another place or another form. The thread history still
+  holds the host up, so nothing stops for it, and the line changes no proof and no exit code. **A
+  line that goes on at every check while a Codex session works SHOULD be taken as that, and the
+  check's reads brought up to date.**
+- **One write of the history with no turn beside it gives the line too**, as a program that opens or
+  closes it can make, and at every check for up to about an hour after it, so lines with no Codex
+  session at work MAY be passed over.
 - **The keeper's live check of each install looks for it** (D197 L3).
 - **With no rollout line read, the newest one is taken to be 65 minutes old**, the edge of what the
   check reads. No line is printed when a rollout file or folder could not be read, since `Proof
