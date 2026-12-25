@@ -1495,8 +1495,8 @@ the guide a project follows:
   proof is the newest of any session's work on the host, the host's proof file, which
   `agentspace-touch` stamps, and the proof recorded in its live leases, which
   [`touch`](#agentspace-lease-touch), `create` and `renew` write
-  ([docs/keeper.md, A host's proof of life](keeper.md#a-hosts-proof-of-life)). A long job that goes
-  quiet SHOULD run under `agentspace-touch --` on the host
+  ([docs/keeper.md, A host's proof of life](keeper.md#a-hosts-proof-of-life)). A long
+  command during which no session writes MUST run under `agentspace-touch --` on the host
   ([docs/using-agentspace.md, Proof of life](using-agentspace.md#proof-of-life)).
 - **The host stops itself 60 minutes after its newest proof of life** (D153 F14), with the laptop
   on or off, whatever its leases' `expires_at` is, when no patch run is under way. That proof is
@@ -3184,8 +3184,8 @@ of one lease is proof for every lease of its host
     again, since the alias's ProxyCommand runs `up` before each connection for a live lease (D156 T9, D172 K6), and that
     connection MAY take a few minutes ([A host's life follows its
     leases](#a-hosts-life-follows-its-leases)).
-  - **A long job on the host that goes quiet SHOULD run under `agentspace-touch --`** on the host,
-    which stamps the host's own proof file until the job ends, as one `touch` does only once
+  - **A long command on the host during which no session writes MUST run under `agentspace-touch --`**,
+    which stamps the host's own proof file until the command ends, as one `touch` does only once
     ([docs/using-agentspace.md, Proof of life](using-agentspace.md#proof-of-life)).
 
 **Only a live lease can be touched: a `ready` lease not past its `expires_at`, or a `pending`
