@@ -2310,7 +2310,9 @@ ssh** (D156 T10, S4 and S5; D156 T11):
 
    **A time ahead of now is taken as it stands, and is proof**, whichever of the two lines gives it.
    The host's own check drops one more than 5 minutes ahead, so such a time holds a host here and not
-   there.
+   there. **A folder or a file that cannot be read is proof now for the host's own check, and no proof
+   for this read**, which runs as the host user, so the keeper MAY release the leases of a host that
+   holds itself up; this is true of both agents, and was of Claude Code before v1.14.
 
    These are the program's arguments, not its command line's bytes: **what ssh MUST receive is
    exactly these ten arguments** (four `-o` pairs, the alias and the remote), the last one this
