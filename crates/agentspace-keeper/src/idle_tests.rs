@@ -1813,8 +1813,9 @@ fn t13_the_remote_command_is_exact() {
             "-print0 2>/dev/null | xargs -0 -r grep -h -o -E ",
             r#"'"timestamp":"[0-9]{4}-(0[1-9]|1[0-2])-(0[1-9]|[12][0-9]|3[01])"#,
             r#"T([01][0-9]|2[0-3])(:[0-5][0-9]){2}(\.[0-9]{1,9})?Z"'; } | sort | tail -1; "#,
-            r#"stat -c "alive $(printf '\045')Y" /var/lib/agentspace/alive "#,
-            "~/.codex/thread_history*.sqlite ~/.codex/thread_history*.sqlite-wal 2>/dev/null ",
+            r#"{ stat -c "alive $(printf '\045')Y" /var/lib/agentspace/alive; "#,
+            "find ~/.codex -maxdepth 1 -type f -name 'thread_history*.sqlite-wal' -size +0c ",
+            r#"-exec stat -c "alive $(printf '\045')Y" {} +; } 2>/dev/null "#,
             "| sort -n -k 2 | tail -1; echo read-ok"
         )
     );
@@ -3018,7 +3019,8 @@ mod remote {
     const ROLLOUT: &str = ".codex/sessions/2026/12/01/rollout-a.jsonl";
     const SUBAGENT: &str = ".codex/sessions/2026/12/01/rollout-b.jsonl";
     const ARCHIVED: &str = ".codex/archived_sessions/rollout-c.jsonl";
-    const HISTORY: &str = ".codex/thread_history_1.sqlite";
+    /// The thread history's main file, which is no proof, and its `-wal`, which is.
+    const MAIN: &str = ".codex/thread_history_1.sqlite";
     const WAL: &str = ".codex/thread_history_1.sqlite-wal";
 
     const NINE: &str = "2026-12-01T09:00:00Z";
@@ -3260,20 +3262,67 @@ mod remote {
         assert_eq!(p.read(), found(Some(NINE), None));
     }
 
-    /// D197 L2: the thread history's file and its `-wal` are proof when they are newer than the
-    /// proof file, and the proof file is when it is newer.
+    /// D197 L2: a thread history's `-wal` is proof when it is newer than the proof file, and the
+    /// proof file is when it is newer.
     // Plant: ka29-codex-unread.
     #[test]
     fn the_newest_of_the_proof_file_and_the_thread_history_wins() {
         let now = real_now();
-        for history in [HISTORY, WAL, ".codex/thread_history_2.sqlite-wal"] {
+        for history in [WAL, ".codex/thread_history_2.sqlite-wal"] {
             let p = place();
             p.put(ALIVE, "", now - 3000);
-            p.put(history, "", now - 60);
+            p.put(history, "made up", now - 60);
             assert_eq!(p.read(), found(None, Some(now - 60)), "{history}");
             p.put(ALIVE, "", now - 30);
             assert_eq!(p.read(), found(None, Some(now - 30)), "{history}");
         }
+    }
+
+    /// The newest of two thread histories is the one that counts.
+    #[test]
+    fn the_newest_of_two_thread_histories_counts() {
+        let now = real_now();
+        let p = place();
+        p.put(WAL, "made up", now - 60);
+        p.put(".codex/thread_history_2.sqlite-wal", "made up", now - 600);
+        assert_eq!(p.read(), found(None, Some(now - 60)));
+    }
+
+    /// The thread history's main file is no proof: a Codex idle for 20 minutes was seen to
+    /// write it and to delete the `-wal`.
+    // Plant: the main file is read beside the `-wal`.
+    #[test]
+    fn the_historys_main_file_is_no_proof() {
+        let now = real_now();
+        let p = place();
+        p.put_now(ROLLOUT, &codex(NINE));
+        p.put(MAIN, "made up", now);
+        assert_eq!(p.read(), found(Some(NINE), None));
+        p.put(ALIVE, "", now - 3000);
+        assert_eq!(p.read(), found(Some(NINE), Some(now - 3000)));
+    }
+
+    /// An empty `-wal` is no proof: a program that opens the database and only reads it makes one.
+    // Plant: `-size +0c` is taken out of the command.
+    #[test]
+    fn an_empty_wal_is_no_proof() {
+        let now = real_now();
+        let p = place();
+        p.put(WAL, "", now);
+        assert_eq!(p.read(), Ok(HostRead::default()));
+        p.put(ALIVE, "", now - 3000);
+        assert_eq!(p.read(), found(None, Some(now - 3000)));
+    }
+
+    /// A `-wal` that is a symlink, or is not directly in `~/.codex`, is not read.
+    // Plants: the history's `-type f`, or its `-maxdepth 1`, is taken out of the command.
+    #[test]
+    fn a_wal_that_is_a_symlink_or_deeper_is_no_proof() {
+        let p = place();
+        p.put_now(".codex/other/thread_history_1.sqlite-wal", "made up");
+        let real = p.put_now("elsewhere/wal", "made up");
+        symlink(&real, p.home.join(WAL)).unwrap();
+        assert_eq!(p.read(), Ok(HostRead::default()));
     }
 
     /// The times are compared as numbers: a nine-digit one sorts after these as text.
@@ -3283,12 +3332,12 @@ mod remote {
         let now = real_now();
         let p = place();
         p.put(ALIVE, "", 999_999_999);
-        p.put(WAL, "", now - 60);
+        p.put(WAL, "made up", now - 60);
         assert_eq!(p.read(), found(None, Some(now - 60)));
     }
 
     /// D197 L4: nothing else Codex writes is proof. The history's `-shm` is not read either.
-    // Plant: the history's file name becomes `thread_history*`, or `*.sqlite`.
+    // Plants: the history's file name becomes `thread_history*`, or `*.sqlite-wal`.
     #[test]
     fn nothing_else_of_codexs_is_proof() {
         let now = real_now();
@@ -3302,7 +3351,7 @@ mod remote {
             ".codex/models_cache.json",
             ".codex/log/made-up.log",
         ] {
-            p.put(other, "", now);
+            p.put(other, "made up", now);
         }
         for other in [".codex/history.jsonl", ".codex/log/made-up.jsonl"] {
             p.put(other, &codex(TEN), now);
@@ -3318,7 +3367,7 @@ mod remote {
         let now = real_now();
         let p = place();
         p.put_now(ROLLOUT, &codex(UNKNOWN[0]));
-        p.put(WAL, "", now - 60);
+        p.put(WAL, "made up", now - 60);
         assert_eq!(p.read(), found(None, Some(now - 60)));
     }
 
@@ -3331,7 +3380,7 @@ mod remote {
         let ahead = now + 7200;
         for name in [ALIVE, WAL] {
             let p = place();
-            p.put(name, "", ahead);
+            p.put(name, "made up", ahead);
             assert_eq!(p.read(), found(None, Some(ahead)), "{name}");
         }
         let ms = |secs: u64| i64::try_from(secs).unwrap() * 1000;

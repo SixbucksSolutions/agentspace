@@ -28,10 +28,13 @@
 #      something other than a folder where one of these folders belongs. A symlink in place of one of
 #      them is no proof either. A folder that exists but cannot be read, the Codex folder included,
 #      counts as proof now with the same line.
-#   4. The newest modification time of Codex's thread history (D197 L2): the regular files
-#      thread_history*.sqlite and thread_history*.sqlite-wal directly in the Codex folder, with the
-#      same 5 minutes for a time ahead. It covers a release of Codex whose rollout files this check
-#      no longer reads. The -shm file is not read.
+#   4. The time of Codex's thread history (D197 L2): the newest modification time of a
+#      thread_history*.sqlite-wal directly in the Codex folder, a regular file that is not empty, with
+#      the same 5 minutes for a time ahead. A turn writes it. It covers a release of Codex whose
+#      rollout files this check no longer reads. The main file, thread_history*.sqlite, MUST NOT be
+#      read: a Codex idle for 20 minutes was seen to write it and to delete the -wal (2026-12-25). An
+#      empty -wal is no proof, since SQLite makes one when a program opens the
+#      database and only reads it. The -shm file is not read.
 #   5. This boot's start: the time of this boot's first check, kept in <state>/last-active, which
 #      /run clears at each boot, so a host just started is never stopped for want of proof (F11),
 #      even where the boot unit failed.
@@ -228,12 +231,13 @@ own_folder() {
   [ -d "$1" ] && [ ! -L "$1" ]
 }
 
-# Sets history to the newest modification time of Codex's thread history, or to 0 with none.
+# Sets history to the newest modification time of a thread history's -wal that is not empty, or to 0
+# with none. The main file is not read, since an idle Codex writes it too.
 read_history_time() {
   local file
   history=0
-  for file in "$codex"/thread_history*.sqlite "$codex"/thread_history*.sqlite-wal; do
-    if [ -f "$file" ] && [ ! -L "$file" ]; then
+  for file in "$codex"/thread_history*.sqlite-wal; do
+    if [ -f "$file" ] && [ ! -L "$file" ] && [ -s "$file" ]; then
       read_file_time "$file"
       if [ "$file_time" -gt "$history" ]; then history=$file_time; fi
     fi

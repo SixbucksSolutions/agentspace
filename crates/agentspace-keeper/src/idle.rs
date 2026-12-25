@@ -738,7 +738,9 @@ pub(crate) fn panic_reason(message: &str) -> String {
 ///   `~/.claude/projects`, any origin, a subagent's included, and any line of any of Codex's rollout
 ///   files under `~/.codex/sessions` and `~/.codex/archived_sessions`, a subagent's included.
 /// - **The `alive <seconds>` line** is the latest modification time of the proof file and of Codex's
-///   thread history, `~/.codex/thread_history*.sqlite` and its `-wal`, of those that exist.
+///   thread history, each `~/.codex/thread_history*.sqlite-wal` that is not empty, of those that
+///   exist. The main file, `thread_history*.sqlite`, MUST NOT be read: an idle Codex was seen to
+///   write it. An empty `-wal` is no proof, since SQLite makes one for a program that only reads.
 ///
 /// **Codex's pattern is the stricter one**: Codex is updated at every host's boot, so a time in a
 /// form the keeper does not know MUST count as no proof, where a transcript's makes the host
@@ -757,8 +759,9 @@ pub(crate) fn remote_command() -> String {
          -mmin -{TRANSCRIPT_WINDOW_MINUTES} -print0 2>/dev/null | xargs -0 -r grep -h -o -E \
          '\"timestamp\":\"[0-9]{{4}}-(0[1-9]|1[0-2])-(0[1-9]|[12][0-9]|3[01])\
          T([01][0-9]|2[0-3])(:[0-5][0-9]){{2}}(\\.[0-9]{{1,9}})?Z\"'; }} | sort | tail -1; \
-         stat -c \"alive $(printf '\\045')Y\" /var/lib/agentspace/alive \
-         ~/.codex/thread_history*.sqlite ~/.codex/thread_history*.sqlite-wal 2>/dev/null \
+         {{ stat -c \"alive $(printf '\\045')Y\" /var/lib/agentspace/alive; \
+         find ~/.codex -maxdepth 1 -type f -name 'thread_history*.sqlite-wal' -size +0c \
+         -exec stat -c \"alive $(printf '\\045')Y\" {{}} +; }} 2>/dev/null \
          | sort -n -k 2 | tail -1; echo read-ok"
     )
 }
@@ -768,7 +771,8 @@ pub(crate) fn remote_command() -> String {
 pub(crate) struct HostRead {
     /// The newest time a Claude Code or Codex session wrote, truncated to the second.
     pub time: Option<i64>,
-    /// The newest modification time of the proof file and of Codex's thread history (D197 L2).
+    /// The newest modification time of the proof file and of Codex's thread history, its `-wal`
+    /// alone (D197 L2).
     pub alive: Option<i64>,
 }
 

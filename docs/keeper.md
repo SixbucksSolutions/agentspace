@@ -2253,9 +2253,11 @@ whole second:
    session's work on the host is proof (D153 F11).
 2. **Its proof file's time**: the last modification time of `/var/lib/agentspace/alive`, which
    `agentspace-touch` and the host's own proof write (D153 F11), **or of Codex's thread history when
-   that is newer** (D197 L2): `~/.codex/thread_history*.sqlite` and its `-wal`. Codex keeps its turns
-   there too, so its work is still proof after a release of Codex that moves or changes its rollout
-   files. Nothing else under `~/.codex` is proof (D197 L4).
+   that is newer** (D197 L2): each `~/.codex/thread_history*.sqlite-wal` that is not empty. Codex
+   keeps its turns there too, so its work is still proof after a release of Codex that moves or
+   changes its rollout files. Nothing else under `~/.codex` is proof (D197 L4), the thread history's
+   main file among it, and an empty `-wal` is none, for the reasons [operator.md, The proof of
+   life](operator.md#the-proof-of-life), gives.
 3. **Its recorded proof**: the newest, over the host's live leases, of each lease's `touched_at`,
    or its `created_at` where it has none ([state.md, What a recorded touch adds](state.md#what-a-recorded-touch-adds)).
    `agentspace lease touch` and a renew write `touched_at`; a lease's creation is its first proof,
@@ -2288,7 +2290,7 @@ ssh** (D156 T10, S4 and S5; D156 T11):
    its stdout read and its stderr discarded, where `<remote>` is one argument, exactly this text:
 
    ```
-   { find ~/.claude/projects -name '*.jsonl' -mmin -120 -print0 2>/dev/null | xargs -0 -r grep -h -o '"timestamp":"[^"]*Z"'; find ~/.codex/sessions ~/.codex/archived_sessions -type f -name '*.jsonl' -mmin -120 -print0 2>/dev/null | xargs -0 -r grep -h -o -E '"timestamp":"[0-9]{4}-(0[1-9]|1[0-2])-(0[1-9]|[12][0-9]|3[01])T([01][0-9]|2[0-3])(:[0-5][0-9]){2}(\.[0-9]{1,9})?Z"'; } | sort | tail -1; stat -c "alive $(printf '\045')Y" /var/lib/agentspace/alive ~/.codex/thread_history*.sqlite ~/.codex/thread_history*.sqlite-wal 2>/dev/null | sort -n -k 2 | tail -1; echo read-ok
+   { find ~/.claude/projects -name '*.jsonl' -mmin -120 -print0 2>/dev/null | xargs -0 -r grep -h -o '"timestamp":"[^"]*Z"'; find ~/.codex/sessions ~/.codex/archived_sessions -type f -name '*.jsonl' -mmin -120 -print0 2>/dev/null | xargs -0 -r grep -h -o -E '"timestamp":"[0-9]{4}-(0[1-9]|1[0-2])-(0[1-9]|[12][0-9]|3[01])T([01][0-9]|2[0-3])(:[0-5][0-9]){2}(\.[0-9]{1,9})?Z"'; } | sort | tail -1; { stat -c "alive $(printf '\045')Y" /var/lib/agentspace/alive; find ~/.codex -maxdepth 1 -type f -name 'thread_history*.sqlite-wal' -size +0c -exec stat -c "alive $(printf '\045')Y" {} +; } 2>/dev/null | sort -n -k 2 | tail -1; echo read-ok
    ```
 
    **The two agents' patterns differ on purpose** (D197 L1). Codex is updated at every host's boot,

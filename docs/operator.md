@@ -9035,11 +9035,21 @@ T2, T8, T9, T11). The proof is the newest of four things, which the idle check r
    check**, since Codex is updated at every boot: a line, a time, a file name, or something other
    than a folder, a symlink included, at `.codex` or at either of its two folders. A `.codex` folder
    that exists and cannot be read is proof now, with the same line.
-3. **Codex's thread history, on a Linux host** (D197 L2): the newest modification time of the regular
-   files `thread_history*.sqlite` and `thread_history*.sqlite-wal` directly in the host user's
-   `.codex` folder, with item 2's 5 minutes for a time ahead of now, and no symlink followed. Codex
-   keeps its turns there too, so a working session still proves life after a release of Codex that
-   moves or changes its rollout files. The `-shm` file is not read.
+3. **Codex's thread history, on a Linux host** (D197 L2): the newest modification time of a
+   `thread_history*.sqlite-wal` directly in the host user's `.codex` folder, a regular file that is
+   not empty, with item 2's 5 minutes for a time ahead of now, and no symlink followed. Codex keeps
+   its turns there too, and a turn writes the `-wal`, so a working session still proves life after a
+   release of Codex that moves or changes its rollout files.
+   - **The main file, `thread_history*.sqlite`, MUST NOT be read as proof**, nor the `-shm`. Two idle
+     sessions were watched on 2026-12-25: 20 minutes after they went idle, with both still open, the
+     main file was written, and the `-wal` and `-shm` were deleted. That Codex closes a database it
+     has not used for about 20 minutes, and that SQLite then folds the `-wal` into the main file, is
+     a reading of that and is not shown.
+   - **An empty `-wal` is no proof**: SQLite makes one when a program opens the database and only
+     reads it.
+   - **If a release of Codex stops using a `-wal`, this proof and the line below (D197 L3) both go
+     quiet**, and the rollout files alone are proof. The keeper's live check of each install, Codex
+     alone at work, is what would then show it.
 4. **This boot's start**: the time of this boot's first check, kept in `last-active`, so a host
    just started is never stopped for want of proof (F11).
 
@@ -9061,9 +9071,9 @@ Codex's rollout files are behind its thread history
   holds the host up, so nothing stops for it, and the line changes no proof and no exit code. **A
   line that goes on at every check while a Codex session works SHOULD be taken as that, and the
   check's reads brought up to date.**
-- **One write of the history with no turn beside it gives the line too**, as a program that opens or
-  closes it can make, and at every check for up to about an hour after it, so lines with no Codex
-  session at work MAY be passed over.
+- **One write of the `-wal` with no rollout line beside it gives the line at every check** for up to
+  about an hour after it, while that `-wal` is there, so lines with no Codex session at work MAY be
+  passed over. A `-wal` that is deleted, as the idle sessions' were, gives none.
 - **The keeper's live check of each install looks for it** (D197 L3).
 - **With no rollout line read, the newest one is taken to be 65 minutes old**, the edge of what the
   check reads. No line is printed when a rollout file or folder could not be read, since `Proof
