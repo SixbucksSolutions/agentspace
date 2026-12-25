@@ -493,6 +493,8 @@ lease API: projects ask for compute and get a way to SSH in, without knowing wha
   sixth (#0529) from a card on Terry's click. Its milestones are `v1.14`, cap 12 hours, and `v1.14-T01`, cap 7.
 - **T02 starts as soon as T01's stories are in Ready For Review** (Terry, 2026-12-25: "start T02 as soon as T01 is in RFR"), and has a fifth story on his
   word, #0538: the queue that carries requests to the keeper is FIFO, and a request's ID is a UUIDv7 (D204).
+- **v1.14-T01 ran 12:12pm to 3:54pm Eastern, 2026-12-25:** it merged all eight of its stories, #0522 to #0529, the last as f86e774d. **T02 started at 3:56pm**
+  that day, five dev leads on agentspace's EC2 host, its milestone `v1.14-T02`, cap 5 hours. Nothing of v1.14 is installed.
 - **v1.15 is now Support GPU instance types (#0536), and the releases after it moved down one** (Terry, 1:06pm Eastern, 2026-12-25: "push 1.15
   and 1.16 up a version. The new 1.15 is 'support GPU instance types'"; D201): a lease MAY ask for a g6 or g6e host, for Unreal Engine work, on Windows.
   #0337 is v1.16 and #0338 is v1.17; the bullets above name them as they were numbered then. **#0337's Windows work moved into v1.15** (Terry, the
