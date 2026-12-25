@@ -510,7 +510,8 @@ fn check_role(t: &str) -> Result<(), String> {
     Ok(())
 }
 
-/// The role's plants are in `the_role_check_refuses_each_planted_fault_of_the_statement`.
+/// The role's plants are in `the_role_check_refuses_each_planted_fault_of_the_statement` and
+/// `the_role_check_refuses_each_planted_fault_of_the_requests_policy`.
 #[test]
 fn role_holds_the_three_inline_policies_and_no_managed_policy() {
     assert_eq!(check_role(&template()), Ok(()));
@@ -617,6 +618,21 @@ fn the_role_check_refuses_each_planted_fault_of_the_statement() {
                 "                  - ec2messages:SendReply\n                Resource: arn:aws:ec2:::x",
             ),
         ),
+    ];
+    for (what, planted) in plants {
+        // Not `assert_ne!`, which would print the whole template, `MetadataOptions` included.
+        assert!(planted != t, "The plant {what} MUST change the template");
+        assert!(
+            check_role(&planted).is_err(),
+            "The role check MUST refuse {what}"
+        );
+    }
+}
+
+#[test]
+fn the_role_check_refuses_each_planted_fault_of_the_requests_policy() {
+    let t = template();
+    let plants = [
         (
             "sns:* as an action",
             t.replace("Action: sns:Publish", "Action: \"sns:*\""),
@@ -649,11 +665,12 @@ fn the_role_check_refuses_each_planted_fault_of_the_statement() {
         ),
     ];
     for (what, planted) in plants {
-        // Not `assert_ne!`, which would print the whole template, `MetadataOptions` included.
         assert!(planted != t, "The plant {what} MUST change the template");
         assert!(
-            check_role(&planted).is_err(),
-            "The role check MUST refuse {what}"
+            check_role(&planted).is_err_and(
+                |e| e.starts_with("The role's Policies MUST be exactly the two of D134")
+            ),
+            "The role check MUST refuse {what}, for its policies"
         );
     }
 }
@@ -832,6 +849,7 @@ fn the_names_check_refuses_each_planted_name() {
     let plants = [
         (
             "an InstanceProfileName",
+            "InstanceProfile MUST be exactly",
             t.replace(
                 "      Roles: [!Ref Role]\n",
                 "      InstanceProfileName: !Ref HostName\n      Roles: [!Ref Role]\n",
@@ -839,21 +857,23 @@ fn the_names_check_refuses_each_planted_name() {
         ),
         (
             "another logical ID",
+            "The template MUST hold one resource InstanceProfile",
             t.replace("  InstanceProfile:\n", "  HostProfile:\n"),
         ),
         (
             "a RoleName",
+            "Role MUST NOT have a RoleName",
             t.replace(
                 "    Type: AWS::IAM::Role\n    Properties:\n",
                 "    Type: AWS::IAM::Role\n    Properties:\n      RoleName: !Ref HostName\n",
             ),
         ),
     ];
-    for (what, planted) in plants {
+    for (what, why, planted) in plants {
         assert!(planted != t, "The plant {what} MUST change the template");
         assert!(
-            check_generated_names(&planted).is_err(),
-            "The names check MUST refuse {what}"
+            check_generated_names(&planted).is_err_and(|e| e.starts_with(why)),
+            "The names check MUST refuse {what}, for its own reason"
         );
     }
 }
@@ -913,6 +933,7 @@ fn the_replacement_check_refuses_each_planted_change() {
     let plants = [
         (
             "a comment in the instance",
+            "Instance is not what it was",
             t.replace(
                 "      # Runs at first boot only.",
                 "      # Runs at the first boot only.",
@@ -920,6 +941,7 @@ fn the_replacement_check_refuses_each_planted_change() {
         ),
         (
             "a changed user data line",
+            "Instance is not what it was",
             t.replace(
                 "                  package_update: true\n",
                 "                  package_update: false\n",
@@ -927,6 +949,7 @@ fn the_replacement_check_refuses_each_planted_change() {
         ),
         (
             "a second security group",
+            "Instance is not what it was",
             t.replace(
                 "SecurityGroupIds: [!Ref SecurityGroup]",
                 "SecurityGroupIds: [!Ref SecurityGroup, !Ref Other]",
@@ -934,6 +957,7 @@ fn the_replacement_check_refuses_each_planted_change() {
         ),
         (
             "another principal of the role",
+            "Role but its Policies is not what it was",
             t.replace(
                 "Principal: { Service: ec2.amazonaws.com }",
                 "Principal: { Service: [ec2.amazonaws.com, sns.amazonaws.com] }",
@@ -941,17 +965,18 @@ fn the_replacement_check_refuses_each_planted_change() {
         ),
         (
             "a RoleName",
+            "Role but its Policies is not what it was",
             t.replace(
                 "    Type: AWS::IAM::Role\n    Properties:\n",
                 "    Type: AWS::IAM::Role\n    Properties:\n      RoleName: !Ref HostName\n",
             ),
         ),
     ];
-    for (what, planted) in plants {
+    for (what, why, planted) in plants {
         assert!(planted != t, "The plant {what} MUST change the template");
         assert!(
-            check_replaces_nothing(&planted).is_err(),
-            "The replacement check MUST refuse {what}"
+            check_replaces_nothing(&planted).is_err_and(|e| e.starts_with(why)),
+            "The replacement check MUST refuse {what}, for its own reason"
         );
     }
 }

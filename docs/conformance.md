@@ -2602,8 +2602,10 @@ host, never a program of the laptop that the harness starts, so the harness, the
   (`AGENTSPACE_ASK_METADATA_URL`, `AGENTSPACE_ASK_SNS_URL` and `AGENTSPACE_ASK_SECONDS`), with made-up
   credentials, and its signer against AWS's published vectors. **`test_agentspace_answer.py`** holds
   `agentspace-answer` with a stand-in named `codex` in a throwaway home, through
-  `AGENTSPACE_ANSWER_SECONDS`. **Neither MUST reach AWS, the host's own metadata service or the real
-  Codex.**
+  `AGENTSPACE_ANSWER_SECONDS`. **They MUST NOT reach AWS, the host's own metadata service or the real
+  Codex.** The way to the real Amazon SNS, its name lookup and TLS, is held by loading `agentspace-ask`
+  as a module and sending it to a TLS server on 127.0.0.1, with certificates `openssl` makes for the
+  run; where there is no `openssl`, the cases that need one say so and are skipped.
 - **What it covers (before E1.05-T01-S02).** D11's rule, in 7 cases of its `D11Rule` class: power-off after 60 or more
   minutes with no session and no CPU work, none under 60, and each of an SSH session, a Session
   Manager session, a patch run and CPU work keeping the host up. D57's horizon rule, in 15 cases

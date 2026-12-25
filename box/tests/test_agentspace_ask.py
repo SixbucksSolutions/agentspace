@@ -13,12 +13,15 @@ names a copy to test in place of ../system/agentspace-ask, which is how a plante
 
 The safety rules, which the harness holds and no case may step around: nothing here reaches AWS or
 this host's metadata service.
-- `launch` is the one place the program is started. It builds the program's environment from nothing
+- `start` is the one place the program is started. It builds the program's environment from nothing
   and refuses a run unless both seams name stand-ins of this file. The cases of P10, which set one
   seam or a bad value, are the only exception; they run with AGENTSPACE_ASK_SECONDS at 0.01.
 - Every run goes through a guard in the program's own process, an audit hook that refuses, and
   records, any name lookup or connection that is not 127.0.0.1, and any child process. A case shows
   that the guard does refuse.
+- A case of the real SNS path (`LookUp`, `Tls`) or of the whole run's deadline has the guard load the program as a
+  module and change three things in it: which servers it goes to, all of them on 127.0.0.1, which
+  certificate it trusts, and DEADLINE_S. The guard's hook holds there too.
 - Every credential, token, account and ID here is AWS's documented example or an obviously made-up
   value. A failing assertion reports a name or a count, never a value.
 
@@ -39,6 +42,7 @@ import re
 import shutil
 import signal
 import socket
+import ssl
 import subprocess
 import sys
 import tempfile
@@ -84,7 +88,9 @@ TOKEN_PATH = "/latest/api/token"
 # Runs the program with the safety guard. Its arguments are the log, a JSON object of options and the
 # program. See the safety rules at the top.
 GUARD = r'''
-import json, os, runpy, signal, sys
+import json, os, runpy, signal, socket, ssl, sys, time
+from importlib.machinery import SourceFileLoader
+from importlib.util import module_from_spec, spec_from_loader
 # A shell's background job, as under scripts/heavy-gate.sh, starts with SIGINT ignored, and the
 # program would inherit that. It gets what a terminal or ssh gives it.
 signal.signal(signal.SIGINT, signal.default_int_handler)
@@ -124,10 +130,44 @@ def hook(event, args):
 sys.addaudithook(hook)
 if options.get("remove_cwd"):
     os.rmdir(os.getcwd())
-if options.get("close_stdout"):
-    os.close(1)
-    sys.stdout = sys.__stdout__ = None
-runpy.run_path(program, run_name="__main__")
+for closed in options.get("close", []):
+    os.close(closed)
+    name = ("stdin", "stdout", "stderr")[closed]
+    setattr(sys, name, None)
+    setattr(sys, "__%s__" % name, None)
+changes = options.get("changes")
+if changes is None:
+    runpy.run_path(program, run_name="__main__")
+    sys.exit(0)
+loader = SourceFileLoader("agentspace_ask_changed", program)
+module = module_from_spec(spec_from_loader(loader.name, loader))
+loader.exec_module(module)
+def change(name, value):
+    if not hasattr(module, name):
+        raise SystemExit("The program has no %s to change" % name)
+    setattr(module, name, value)
+if "deadline" in changes:
+    change("DEADLINE_S", changes["deadline"])
+if "tls" in changes:
+    # The real path to SNS: the name lookup, port 443's connection and TLS, but to 127.0.0.1.
+    to = changes["tls"]
+    change("read_settings", lambda environ: module.Settings(to["metadata"], None, to["scale"]))
+    def getaddrinfo(host, port, *args, **kwargs):
+        put("lookup", host, port)
+        if to["lookup"] == "hangs":
+            time.sleep(60)
+        if to["lookup"] == "fails":
+            raise socket.gaierror(-2, "EXCEPTIONMARKER")
+        return [(socket.AF_INET, socket.SOCK_STREAM, 6, "", ("127.0.0.1", to["port"]))]
+    socket.getaddrinfo = getaddrinfo
+    if to["trust"]:
+        change("tls_context", lambda: ssl.create_default_context(cafile=to["trust"]))
+if "context" in changes:
+    context = module.tls_context()
+    put("context", context.verify_mode == ssl.CERT_REQUIRED, context.check_hostname,
+        context.keylog_filename is None)
+    sys.exit(0)
+sys.exit(module.main(sys.argv[1:]))
 '''
 
 # Loads the program as a module, records what the loading did, and calls its signer (P11).
@@ -447,6 +487,34 @@ class Sns(Server):
             self.reply(conn, *action)
 
 
+class TlsSns(Sns):
+    """SNS behind TLS, with the certificate and key given. `stall` leaves every handshake unanswered,
+    "silent" or with a byte now and then."""
+
+    def __init__(self, certificate, key, stall=None):
+        self.context = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
+        self.context.load_cert_chain(certificate, key)
+        self.stall = stall
+        super().__init__()
+
+    def serve(self, conn):
+        try:
+            if self.stall == "silent":
+                self.hang()
+            elif self.stall == "drip":
+                self.drip(conn, b"\x16\x03\x03\x3f\xff\x02\x00\x3f\xfb")  # A long ServerHello's start.
+            if self.stall is None:
+                conn.settimeout(10)
+                conn = self.context.wrap_socket(conn, server_side=True)
+        except OSError:
+            conn.close()
+            return
+        if self.stall is None:
+            super().serve(conn)
+        else:
+            conn.close()
+
+
 class Refusing:
     """A port that is bound and not listening, or, when `full`, one whose queue is full, so that a
     connection to it never completes."""
@@ -481,9 +549,10 @@ class Result:
 
 
 class Base(unittest.TestCase):
-    """One case's folders and stand-ins, and `launch`."""
+    """One case's folders and stand-ins, and `start`."""
 
     profile = PROFILE
+    environment_events = []  # What a run does to its own environment. None: not checked, in one case.
 
     def setUp(self):
         self.root = os.path.realpath(tempfile.mkdtemp(prefix="ask-test-"))
@@ -498,7 +567,7 @@ class Base(unittest.TestCase):
                 fh.write("#!/bin/sh\nexit 99\n")
             os.chmod(path, 0o755)
         self.runs = 0
-        self.urls = set()  # The seam values `launch` takes: this case's own ports on 127.0.0.1.
+        self.urls = set()  # The seam values `start` takes: this case's own ports on 127.0.0.1.
         self.metadata = self.standin(Metadata(profile=self.profile))
         self.sns = self.standin(Sns())
 
@@ -581,7 +650,8 @@ class Base(unittest.TestCase):
         self.assertEqual(result.named("blocked"), [], "A name or an address that is not 127.0.0.1")
         self.assertEqual(result.named("child"), [], "The program MUST start no other process")
         self.assertEqual(result.named("write"), [], "The program MUST write no file")
-        self.assertEqual(result.named("environment"), [], "The program MUST NOT change its environment")
+        if self.environment_events is not None:
+            self.assertEqual(result.named("environment"), self.environment_events, "Changes of its environment")
         for folder in (self.home, self.tmp):
             self.assertEqual(os.listdir(folder), [], "A file left behind")
 
@@ -636,7 +706,7 @@ class Harness(Base):
         with open(log) as fh:
             self.assertEqual([json.loads(line)[0] for line in fh], ["blocked", "blocked", "child"])
 
-    def test_launch_refuses_a_run_without_both_seams(self):
+    def test_start_refuses_a_run_without_both_seams(self):
         for gone in ({METADATA: None}, {SNS: None}, {METADATA: None, SNS: None},
                      {SNS: "http://127.0.0.1:1"}):
             with self.assertRaises(AssertionError):
@@ -1430,6 +1500,148 @@ class Deadline(Base):
                 self.assertLess(r.elapsed, 12, "The whole run, whose deadline is 6 s, in seconds")
 
 
+class WholeRun(Base):
+    """P7's one deadline for the whole run. Each call's own time-out is left as it is, and DEADLINE_S is
+    lowered below it, so nothing but the deadline can end these runs in time."""
+
+    def within(self, seconds, **kwargs):
+        return self.ask(options={"changes": {"deadline": seconds}}, **kwargs)
+
+    def test_it_ends_a_metadata_call(self):
+        # Plants: a metadata call held by its own 3 seconds alone.
+        self.metadata.replies[TOKEN_PATH] = "hang"
+        r = self.within(1)
+        self.assert_failure(r)
+        self.assertFalse(MAY in r.err, "Nothing was sent")
+        self.assertLess(r.elapsed, 2.5, "The whole run, whose deadline is 1 s, in seconds")
+
+    def test_it_ends_a_try(self):
+        # Plants: a try held by its own 10 seconds alone.
+        self.sns.plan = ["hang"]
+        r = self.within(2)
+        self.assert_failure(r)
+        self.assertTrue(MAY in r.err, "The line says it may have been sent")
+        self.assertEqual(len(self.sns.requests), 1)
+        self.assertLess(r.elapsed, 5, "The whole run, whose deadline is 2 s, in seconds")
+
+    def test_no_wait_runs_past_it(self):
+        # Plants: a wait taken whatever is left. The second wait, 3 s, would end after the deadline.
+        self.sns.plan = [(503, b"")]
+        r = self.within(3)
+        self.assert_failure(r)
+        self.assertTrue(MAY in r.err, "The line says it may have been sent")
+        self.assertEqual(len(self.sns.requests), 2)
+        self.assertLess(r.elapsed, 2.9, "The whole run, whose deadline is 3 s, in seconds")
+
+
+class RealPath(Base):
+    """P6 and P7 on the way to the real SNS, which a run with the seams set never takes. It holds no case."""
+
+    def by_name(self, trust=None, lookup=None, scale=1.0, **kwargs):
+        to = {"metadata": self.metadata.port, "port": self.sns.port, "trust": trust, "lookup": lookup,
+              "scale": scale}
+        r = self.ask(options={"changes": {"tls": to}}, **kwargs)
+        for host, port in {tuple(e[1:]) for e in r.events if e[0] == "lookup"}:
+            self.assertEqual((host, port), (SNS_HOST, 443), "The name looked up")
+        return r
+
+    def assert_not_reached(self, r, reason):
+        self.assert_failure(r)
+        self.assertEqual(r.err, "agentspace-ask: The host could not reach Amazon SNS (%s); nothing was sent.\n"
+                         % reason)
+        self.assertEqual(len(self.sns.requests), 0, "Requests the server read")
+
+
+class LookUp(RealPath):
+    def test_a_name_lookup_that_hangs_is_bounded(self):
+        # Plants: the lookup waited for, which no time-out of Python's ends, and waited for at exit.
+        r = self.by_name(lookup="hangs", scale=0.1)
+        self.assert_not_reached(r, "the name lookup timed out")
+        self.assertLess(r.elapsed, 9, "Three tries of 1 s and their waits, in seconds")
+
+    def test_a_name_lookup_that_fails(self):
+        r = self.by_name(lookup="fails", scale=0.1)
+        self.assert_not_reached(r, "the name lookup failed")
+        self.assertEqual(len([e for e in r.events if e[0] == "lookup"]), 3, "Tries")
+
+    def test_the_program_s_own_context_checks_the_certificate_and_the_name(self):
+        # Plants: verification or the host name check turned off, and a file for TLS's keys. The guard
+        # runs Python isolated, as the program's first line does.
+        r = self.ask(options={"changes": {"context": True}},
+                     extra={"SSLKEYLOGFILE": os.path.join(self.tmp, "keys")})
+        self.assertEqual([e[1:] for e in r.events if e[0] == "context"], [[True, True, True]])
+
+
+class Tls(RealPath):
+    """TLS and the certificate, against a server on 127.0.0.1. The certificates are made here, for one
+    run, by openssl."""
+
+    @classmethod
+    def setUpClass(cls):
+        openssl = shutil.which("openssl", path="/usr/bin:/bin")
+        if openssl is None:
+            raise unittest.SkipTest("There is no openssl here to make a certificate with")
+        cls.folder = tempfile.mkdtemp(prefix="ask-tls-")
+        cls.addClassCleanup(shutil.rmtree, cls.folder, ignore_errors=True)
+        cls.pairs = {}
+        for name in (SNS_HOST, "sns.us-east-2.example.invalid"):
+            pair = [os.path.join(cls.folder, name + end) for end in (".crt", ".key")]
+            subprocess.run([openssl, "req", "-x509", "-newkey", "ec", "-pkeyopt", "ec_paramgen_curve:prime256v1",
+                            "-nodes", "-days", "2", "-subj", "/CN=" + name, "-addext",
+                            "subjectAltName=DNS:" + name, "-out", pair[0], "-keyout", pair[1]],
+                           env={"HOME": cls.folder}, stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL,
+                           stderr=subprocess.DEVNULL, check=True, timeout=60)
+            cls.pairs[name] = pair
+
+    def serve(self, name=SNS_HOST, stall=None):
+        self.sns.close()
+        self.sns = self.standin(TlsSns(*self.pairs[name], stall))
+
+    def test_a_trusted_certificate_with_the_right_name_is_accepted(self):
+        self.serve()
+        r = self.by_name(self.pairs[SNS_HOST][0])
+        self.assert_success(r)
+        self.assertEqual(len(self.sns.requests), 1)
+
+    def test_an_untrusted_certificate_is_refused_and_nothing_is_sent(self):
+        # Plants: verification off, and such a failure told as "may have been sent".
+        self.serve()
+        r = self.by_name(scale=0.1)
+        self.assert_not_reached(r, "the server's TLS certificate was not accepted")
+        self.assertEqual(self.sns.connections, 3, "Tries")
+
+    def test_the_environment_cannot_add_a_certificate(self):
+        # Plants: SSL_CERT_FILE or SSL_CERT_DIR left to OpenSSL (P6: the system's certificates).
+        self.serve()
+        env = {"SSL_CERT_FILE": self.pairs[SNS_HOST][0], "SSL_CERT_DIR": self.folder}
+        self.environment_events = None  # It takes both out of its own environment.
+        r = self.by_name(scale=0.1, extra=env)
+        self.assert_not_reached(r, "the server's TLS certificate was not accepted")
+
+    def test_a_trusted_certificate_with_another_name_is_refused(self):
+        # Plants: the host name check off, or the name left out of the call.
+        name = "sns.us-east-2.example.invalid"
+        self.serve(name)
+        r = self.by_name(self.pairs[name][0], scale=0.1)
+        self.assert_not_reached(r, "the server's TLS certificate was not accepted")
+
+    def test_a_handshake_that_never_ends_is_bounded(self):
+        # Plants: no time-out on the handshake. At a tenth, a try is 1 s.
+        for stall in ("silent", "drip"):
+            with self.subTest(stall=stall):
+                self.serve(stall=stall)
+                r = self.by_name(self.pairs[SNS_HOST][0], scale=0.1)
+                self.assert_not_reached(r, "the TLS connection timed out")
+                self.assertEqual(self.sns.connections, 3, "Tries")
+                self.assertLess(r.elapsed, 9, "Three tries of 1 s and their waits, in seconds")
+
+    def test_a_server_that_speaks_no_tls(self):
+        # The stand-in without TLS, which reads the handshake as a request that never ends.
+        self.sns.serve = lambda conn: (conn.sendall(b"HTTP/1.1 400 No\r\n\r\n"), conn.close())
+        r = self.by_name(self.pairs[SNS_HOST][0], scale=0.1)
+        self.assert_not_reached(r, "the TLS connection failed")
+
+
 class Secrets(Base):
     """P9. `clean` holds its printing rules after every run of every case."""
 
@@ -1495,6 +1707,39 @@ class Secrets(Base):
         self.assertTrue(MAY in r.err, "The request had gone out, so it may have been sent")
         self.assertLess(r.elapsed, 5)
 
+    def test_sigint_after_it_was_sent_is_no_traceback(self):
+        # Plants: the success line written where a KeyboardInterrupt is not caught. A full pipe holds
+        # the program at that line until the signal has come.
+        read, write = os.pipe()
+        try:
+            os.set_blocking(write, False)
+            filled = 0
+            try:
+                while True:
+                    filled += os.write(write, b"x" * 4096)
+            except BlockingIOError:
+                pass
+            os.set_blocking(write, True)
+            process = self.start(self.environment(), stdout=write)
+        finally:
+            os.close(write)
+        self.addCleanup(os.close, read)
+        process.stdin.write(b"hello\n")
+        process.stdin.close()
+        process.stdin = None
+        end = time.monotonic() + 15
+        while not self.sns.requests and time.monotonic() < end:
+            time.sleep(0.02)
+        time.sleep(1)  # The answer is read, and the program waits to write its line.
+        process.send_signal(signal.SIGINT)
+        time.sleep(0.3)
+        out = b""
+        while len(out) < filled:
+            out += os.read(read, 65536)
+        r = self.finish(process, None)
+        self.assertEqual((r.code, r.err), (0, ""), "It was sent")
+        self.assertTrue((out + os.read(read, 65536))[filled:] == SENT_NONE.encode(), "The one line")
+
     def test_a_reader_that_is_gone_prints_no_traceback(self):
         # Plants: a BrokenPipeError left to the interpreter.
         for args, text in (((), b"hello\n"), (("--help",), b"")):
@@ -1510,10 +1755,15 @@ class Secrets(Base):
                 self.assertIn(r.code, (0, 1, -signal.SIGPIPE))
                 self.assertLessEqual(r.err.count("\n"), 1)
 
-    def test_a_closed_stdout_prints_no_traceback(self):
-        r = self.ask(options={"close_stdout": True})
-        self.assertIn(r.code, (0, 1))
-        self.assertLessEqual(r.err.count("\n"), 1)
+    def test_closed_streams_print_no_traceback(self):
+        # Plants: a sys.stdout of None written to, and stdin's error left to the interpreter.
+        for closed, code in (([1], 0), ([2], 0), ([1, 2], 0), ([0], 1), ([0, 1, 2], 1)):
+            with self.subTest(closed=closed):
+                self.fresh()
+                r = self.ask(options={"close": closed})
+                self.assertEqual(r.code, code)
+                self.assertEqual(r.err.count("\n"), 1 if closed == [0] else 0, "Lines on stderr")
+                self.assertEqual(len(self.sns.requests), 1 - code)
 
 
 class Seams(Base):
@@ -1559,7 +1809,7 @@ class Seams(Base):
         for port in (1, 65535):
             with self.subTest(port=port):
                 env = self.environment({SNS: "http://127.0.0.1:%d" % port}, scale=0.2)
-                self.urls.add(env[SNS])  # A port of 127.0.0.1, which `launch` may then take.
+                self.urls.add(env[SNS])  # A port of 127.0.0.1, which `start` may then take.
                 r = self.finish(self.start(env), b"hello\n")
                 self.assert_failure(r)
                 self.assertTrue("could not reach Amazon SNS" in r.err, "The value was taken")

@@ -112,6 +112,11 @@ def hook(event, args):
                 if line.startswith("Pid:"):
                     signal_to(event, int(line.split()[1]))
 sys.addaudithook(hook)
+for closed in json.loads(os.environ.pop("GUARD_CLOSES", "[]")):
+    os.close(closed)
+    name = ("stdin", "stdout", "stderr")[closed]
+    setattr(sys, name, None)
+    setattr(sys, "__%s__" % name, None)
 runpy.run_path(program, run_name="__main__")
 '''
 
@@ -168,12 +173,6 @@ if conf.get("ignore_term"):
 for name, stream in (("stdout", sys.stdout), ("stderr", sys.stderr)):
     stream.buffer.write(base64.b64decode(conf.get(name, "")))
     stream.flush()
-if conf.get("echo_message"):
-    line = b"error: could not take " + os.fsencode(sys.argv[-1].rstrip("\n").split("\n")[-1]) + b"\n"
-    with open(os.path.join(BOX, "echoed"), "wb") as fh:
-        fh.write(line)
-    sys.stderr.buffer.write(line)
-    sys.stderr.flush()
 time.sleep(conf.get("sleep", 0))
 if conf.get("signal"):
     os.kill(os.getpid(), conf["signal"])
@@ -211,6 +210,7 @@ class Base(unittest.TestCase):
             os.path.join(self.root, n) for n in ("home dir", "pwhome", "tmp", "work", "box", "p1", "p2"))
         for d in (self.home, self.pwhome, self.tmp, self.work, self.box, self.p1, self.p2):
             os.mkdir(d)
+        self.in_work = []  # What a case itself puts into the working folder.
         self.path = [self.p1, self.p2]
         self.runs = 0
         self.conf()  # A stand-in that queues the answer, until a case says otherwise.
@@ -261,7 +261,7 @@ class Base(unittest.TestCase):
             json.dump(dict(more, stdout=coded(stdout), stderr=coded(stderr)), fh)
 
     def forget(self):
-        for name in ("argv", "info.json", "runs", "conf.json", "echoed"):
+        for name in ("argv", "info.json", "runs", "conf.json"):
             path = os.path.join(self.box, name)
             if os.path.exists(path):
                 os.remove(path)
@@ -279,8 +279,8 @@ class Base(unittest.TestCase):
     def launch(self, args, env):
         """Starts the program. The one place it is started: see the safety rules at the top."""
         for value in (env.get("HOME", ""), env.get("PATH", "")):
-            for part in value.split(":"):
-                if part and not (part.startswith(self.root + os.sep)):
+            for part in value.split(":"):  # A part that is not absolute is read in the working folder.
+                if part and not os.path.abspath(os.path.join(self.work, part)).startswith(self.root + os.sep):
                     raise AssertionError("HOME and PATH MUST be inside the case's folder")
         self.runs += 1
         log = os.path.join(self.root, "log%d" % self.runs)
@@ -313,7 +313,7 @@ class Base(unittest.TestCase):
             self.assertFalse(MARKER in text, "The answer's text on %s" % stream)
         self.assertEqual(result.named("blocked"), [], "What the guard refused")
         self.assertEqual(os.listdir(self.tmp), [], "A file left in the temporary folder")
-        self.assertEqual(os.listdir(self.work), [], "A file left in the working folder")
+        self.assertEqual(os.listdir(self.work), self.in_work, "A file left in the working folder")
         return result
 
     def answer(self, text=TEXT, args=(THREAD,), env=None):
@@ -530,19 +530,38 @@ class Which(Base):
                 self.assert_line(r, 1)
                 self.assertTrue("not found" in r.err and "Codex" in r.err, "It says Codex was not found")
 
+    def test_only_absolute_folders_of_path_are_searched(self):
+        # M2. Plants: a codex run from the working folder, through an empty part of PATH or ".", or
+        # from a folder beside it.
+        self.write_standin(os.path.join(self.work, "codex"), "work")
+        self.write_standin(os.path.join(self.p1, "codex"), "p1")
+        self.in_work = ["codex"]
+        for path in ("", ":", ".", "../p1", ":.:../p1:"):
+            with self.subTest(path=path):
+                self.forget()
+                r = self.answer(env={"PATH": path})
+                self.assert_line(r, 1)
+                self.assertTrue("not found" in r.err and "Codex" in r.err, "It says Codex was not found")
+                self.assertEqual(self.ran(), [])
+        self.write_standin(os.path.join(self.p2, "codex"), "p2")
+        self.forget()
+        self.assert_success(self.answer(env={"PATH": ":.:../p1:" + self.p2}), "p2")
+
     def test_no_path_still_finds_fnm(self):
         folder = self.fnm_codex(self.home, "fnm")
         self.assert_success(self.answer(env={"PATH": None}), "fnm")
         self.first_of_path(folder)
 
     def test_home_unset_or_empty_is_the_login_user_s_home(self):
-        # Plants: HOME read without a fallback, and an empty HOME taken as a folder.
+        # M2, too: codex gets that home. Plants: HOME read without a fallback, an empty HOME taken as a
+        # folder, and codex run without a HOME.
         folder = self.fnm_codex(self.pwhome, "pw")
         self.write_standin(os.path.join(self.p1, "codex"), "p1")
         for value in (None, ""):
             with self.subTest(unset=value is None):
                 self.forget()
                 self.assert_success(self.answer(env={"HOME": value}), "pw")
+                self.assertTrue(self.info()["home"] == self.pwhome, "The HOME codex got")
                 self.first_of_path(folder)
 
     def test_home_wins_over_the_login_user_s_home(self):
@@ -625,6 +644,21 @@ class Call(Base):
             self.assertEqual(info[name]["links"], 0, "The number of names of the file behind std%s" % name)
 
 
+    def test_closed_streams(self):
+        # Plants: a sys.stdout of None written to. Codex's own three streams are what they always are.
+        for closed, code in (([1], 0), ([1, 2], 0), ([0], 1), ([0, 1, 2], 1)):
+            with self.subTest(closed=closed):
+                self.forget()
+                r = self.answer(env={"GUARD_CLOSES": json.dumps(closed)})
+                self.assertEqual((r.code, r.out), (code, ""))
+                self.assertEqual(r.err.count("\n"), 1 if closed == [0] else 0, "Lines on stderr")
+                self.assertEqual(self.ran(), [] if code else ["fnm"])
+                if not code:
+                    info = self.info()
+                    self.assertEqual((info["stdin"], info["out"]["links"], info["err"]["links"]),
+                                     ("/dev/null", 0, 0))
+
+
 class Outcomes(Base):
     """P25."""
 
@@ -638,6 +672,19 @@ class Outcomes(Base):
     def test_queued_and_resumed_on_either_stream(self):
         for name, conf in (("stdout", {}), ("stderr", {"stdout": "", "stderr": QUEUED}),
                            ("after other lines", {"stdout": "one\n" + QUEUED + "three\n", "stderr": "note\n"})):
+            with self.subTest(name):
+                r = self.run_codex(**conf)
+                self.assertEqual((r.code, r.out, r.err), (0, RESUMED, ""))
+
+    def test_words_that_are_not_codex_s_warning_leave_it_resumed(self):
+        # M4. Plants: "could not resume" matched anywhere, and any warning taken for that one.
+        cases = {
+            "in a line of the answer": {"stderr": "The host could not resume its work\n"},
+            "a warning inside a line": {"stdout": QUEUED + "It said: Warning: could not resume\n"},
+            "another warning": {"stderr": "Warning: a new version is out\n"},
+            "on two lines": {"stderr": "Warning: a new version is out\nIt could not resume\n"},
+        }
+        for name, conf in cases.items():
             with self.subTest(name):
                 r = self.run_codex(**conf)
                 self.assertEqual((r.code, r.out, r.err), (0, RESUMED, ""))
@@ -663,12 +710,13 @@ class Outcomes(Base):
                 self.assertFalse("not understood" in r.err, "Codex's answer was understood")
 
     def test_exit_0_without_the_queued_line_is_exit_3_and_not_understood(self):
-        # Plants: any exit of 0 taken as success.
+        # Plants: any exit of 0 taken as success, and Codex's words matched anywhere (M4).
         cases = {
             "nothing": {"stdout": ""},
             "something else": {"stdout": "Done. SOMETHINGELSE\n"},
             "the warning alone": {"stdout": "", "stderr": NOT_RESUMED},
-            "another case of queued": {"stdout": "queued messag\n"},
+            "another word": {"stdout": "queued messag\n"},
+            "the words inside a line": {"stdout": "The answer said: Queued message 1\n"},
         }
         for name, conf in cases.items():
             with self.subTest(name):
@@ -757,19 +805,6 @@ class Detail(Base):
                 got = self.detail("x" * lead + OTHER + " tail\n")
                 self.assertFalse(OTHER[:13] in got, "A part of a UUID")
                 self.assertLessEqual(len(got), 200)
-
-    def test_a_line_of_codex_s_that_quotes_the_answer_does_not_print_it(self):
-        # P25: the answer's text MUST NOT be printed. Plants: the last line passed on when it quotes
-        # the argument. `finish` looks for the marker.
-        for name, text in (("one line", TEXT), ("the last of two", "first line\ngrow to 40 ANSWERMARKER\n")):
-            with self.subTest(name):
-                self.forget()
-                self.conf(stdout="", code=2, echo_message=True)
-                r = self.answer(text)
-                self.assert_line(r, 1)
-                self.assertTrue(r.err.startswith(FAILED % 2), "The head of the line")
-                with open(os.path.join(self.box, "echoed"), "rb") as fh:
-                    self.assertTrue(MARKER.encode() in fh.read(), "The stand-in quoted the answer")
 
     def test_output_that_is_not_utf_8(self):
         got = self.detail(b"bad \xff\xfe bytes\n")

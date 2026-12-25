@@ -123,6 +123,7 @@ fn the_requests_check_refuses_each_planted_fault() {
     let plants = [
         (
             "a message kept 4 days",
+            "MessageRetentionPeriod: 1209600",
             t.replace(
                 "MessageRetentionPeriod: 1209600",
                 "MessageRetentionPeriod: 345600",
@@ -130,38 +131,50 @@ fn the_requests_check_refuses_each_planted_fault() {
         ),
         (
             "no long poll",
+            "ReceiveMessageWaitTimeSeconds: 20",
             t.replace("      ReceiveMessageWaitTimeSeconds: 20\n", ""),
         ),
         (
             "a queue with no encryption",
+            "SqsManagedSseEnabled: true",
             t.replace("SqsManagedSseEnabled: true", "SqsManagedSseEnabled: false"),
         ),
         (
             "SNS's envelope around the message",
+            "RawMessageDelivery: true",
             t.replace("RawMessageDelivery: true", "RawMessageDelivery: false"),
         ),
         (
             "raw delivery left out",
+            "RawMessageDelivery: true",
             t.replace("      RawMessageDelivery: true\n", ""),
         ),
         (
             "any principal",
+            "Principal: { Service: sns.amazonaws.com }",
             t.replace("Principal: { Service: sns.amazonaws.com }", "Principal: \"*\""),
         ),
         (
             "the hosts' service as a second principal",
+            "Principal: { Service: sns.amazonaws.com }",
             t.replace(
                 "Service: sns.amazonaws.com",
                 "Service: [sns.amazonaws.com, ec2.amazonaws.com]",
             ),
         ),
-        ("no condition", t.replace(condition, "")),
+        (
+            "no condition",
+            "Condition:",
+            t.replace(condition, ""),
+        ),
         (
             "a condition any topic meets",
+            "aws:SourceArn: !Ref Topic",
             t.replace("aws:SourceArn: !Ref Topic", "aws:SourceArn: \"*\""),
         ),
         (
             "a second action",
+            "Action: sqs:SendMessage",
             t.replace(
                 "Action: sqs:SendMessage",
                 "Action: [sqs:SendMessage, sqs:ReceiveMessage]",
@@ -169,6 +182,7 @@ fn the_requests_check_refuses_each_planted_fault() {
         ),
         (
             "a second statement",
+            "Principal: { Service: sns.amazonaws.com }",
             t.replace(
                 statement,
                 &format!(
@@ -178,6 +192,7 @@ fn the_requests_check_refuses_each_planted_fault() {
         ),
         (
             "another topic name",
+            "TopicName: agentspace-requests",
             t.replace(
                 "TopicName: agentspace-requests",
                 "TopicName: agentspace-requests-2",
@@ -185,6 +200,7 @@ fn the_requests_check_refuses_each_planted_fault() {
         ),
         (
             "a tag dropped",
+            "Tags:",
             t.replacen(
                 "      Tags:\n        - { Key: project, Value: agentspace }\n",
                 "",
@@ -193,10 +209,12 @@ fn the_requests_check_refuses_each_planted_fault() {
         ),
         (
             "an output",
+            "sections",
             format!("{t}\nOutputs:\n  QueueUrl:\n    Value: !Ref Queue\n"),
         ),
         (
             "a parameter",
+            "sections",
             t.replace(
                 "\nResources:\n",
                 "\nParameters:\n  Account:\n    Type: String\n\nResources:\n",
@@ -204,15 +222,22 @@ fn the_requests_check_refuses_each_planted_fault() {
         ),
         (
             "an account ID in a comment",
+            "12 digits",
             // AWS's documented example account, never a real one.
             t.replacen("# - ", "# - 123456789012 ", 1),
         ),
     ];
-    for (what, planted) in plants {
+    for (what, why, planted) in plants {
         assert!(planted != t, "The plant {what} MUST change the template");
+        // A plant in the resources is refused at the line that MUST be there, `why`.
+        let at = format!(" {why}\") MUST be");
         assert!(
-            check_requests(&planted).is_err(),
-            "The requests check MUST refuse {what}"
+            check_requests(&planted).is_err_and(|e| match why {
+                "sections" => e.starts_with("The template's sections are"),
+                "12 digits" => e.starts_with("The template holds a run of 12 digits"),
+                _ => e.starts_with("The resources differ") && e.ends_with(&at),
+            }),
+            "The requests check MUST refuse {what}, for its own reason"
         );
     }
 }

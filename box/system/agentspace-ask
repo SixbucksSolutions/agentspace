@@ -307,8 +307,8 @@ def exchange(sock, method, data, end, sending=None):
         raise NoAnswer("the answer was cut off") from None
 
 
-def metadata_call(settings, method, path, headers, deadline):
-    """One call to the instance metadata service: its status and its body as text."""
+def metadata_call(settings, method, path, headers, deadline, no_role_on_404=False):
+    """One call to the instance metadata service: its answer's body as text."""
     end = min(deadline, time.monotonic() + METADATA_S * settings.scale)
     if settings.metadata_port is None:
         host, address = METADATA_HOST, (METADATA_HOST, 80)
@@ -323,14 +323,14 @@ def metadata_call(settings, method, path, headers, deadline):
             status, body = exchange(sock, method, request_bytes(method, path, headers, b""), end)
     except NoAnswer:
         raise Refused("On this host, the instance metadata service did not answer; nothing was sent.") from None
-    if status == 404:
-        return status, ""
+    if status == 404 and no_role_on_404:
+        raise Refused("This host has no role, so it cannot send a request; nothing was sent.")
     if status != 200:
         raise Refused(f"On this host, the instance metadata service answered HTTP {status}; nothing was sent.")
     if len(body) > MAX_BODY:
         raise not_understood()
     try:
-        return status, body.decode("utf-8")
+        return body.decode("utf-8")
     except UnicodeDecodeError:
         raise not_understood() from None
 
@@ -374,20 +374,12 @@ def read_metadata(settings, deadline):
     """The account, the project, the host's name and the role's credentials."""
 
     def get(path, no_role_on_404):
-        status, body = metadata_call(
-            settings, "GET", path, [("X-aws-ec2-metadata-token", token)], deadline
-        )
-        if status == 404 and no_role_on_404:
-            raise Refused("This host has no role, so it cannot send a request; nothing was sent.")
-        if status == 404:
-            raise Refused("On this host, the instance metadata service answered HTTP 404; nothing was sent.")
-        return body
+        headers = [("X-aws-ec2-metadata-token", token)]
+        return metadata_call(settings, "GET", path, headers, deadline, no_role_on_404)
 
-    status, token = metadata_call(
+    token = metadata_call(
         settings, "PUT", "/latest/api/token", [("X-aws-ec2-metadata-token-ttl-seconds", "60")], deadline
     )
-    if status == 404:
-        raise Refused("On this host, the instance metadata service answered HTTP 404; nothing was sent.")
     if OPAQUE_RE.fullmatch(token) is None:
         raise not_understood()
 
@@ -615,19 +607,16 @@ def main(arguments):
     threading.excepthook = lambda _: None
     sending = Sending()
     try:
-        sent = ask(sending)
+        code, line = 0, ask(sending)
     except Refused as refusal:
-        line = refusal.args[0]
+        code, line = 1, refusal.args[0]
     except KeyboardInterrupt:
-        line = f"It was interrupted; {sending.ending()}."
+        code, line = 1, f"It was interrupted; {sending.ending()}."
     except Exception:  # Nothing of it is shown, since its text could hold a secret.
-        line = f"It failed in a way it does not know; {sending.ending()}."
-    else:
-        say(1, f"{NAME}: {sent}")
-        return 0
+        code, line = 1, f"It failed in a way it does not know; {sending.ending()}."
     signal.signal(signal.SIGINT, signal.SIG_IGN)
-    say(2, f"{NAME}: {line}")
-    return 1
+    say(1 if code == 0 else 2, f"{NAME}: {line}")
+    return code
 
 
 if __name__ == "__main__":

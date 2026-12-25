@@ -9169,8 +9169,8 @@ UTF-8 that are not all white space.
 |---|---|---|
 | 0 | Stdout: `agentspace-ask: Sent to agentspace's keeper. The answer comes into this session.` | Sent, with a thread |
 | 0 | Stdout: `agentspace-ask: Sent to agentspace's keeper. This session has no Codex thread, so the answer goes to Terry or to a card.` | Sent, with none |
-| 1 | Stderr, ending in `nothing was sent.` | The request is empty, too long or not UTF-8; the host has no role; the metadata service or the host's name could not be read; Amazon SNS could not be reached; or AWS refused the call, `AWS refused the request (HTTP <n>, <Code>)`, which never shows AWS's own message, since that holds ARNs |
-| 1 | Stderr, holding `it may have been sent` | A try failed after its first byte went out, AWS answered 5xx, or its answer was not understood |
+| 1 | Stderr, ending in `nothing was sent.` | Among others: the request is empty, too long or not UTF-8; the host has no role; the metadata service or the host's name could not be read; Amazon SNS could not be reached; or AWS refused the call, `AWS refused the request (HTTP <n>, <Code>)`, which never shows AWS's own message, since that holds ARNs |
+| 1 | Stderr, holding `it may have been sent` | A try failed after its first byte went out, AWS answered 5xx, or its answer was not understood; or it was interrupted after that |
 | 2 | Stderr: the usage line | Any argument but `-h` or `--help` alone |
 
 **`agentspace-answer <thread>`** (`/usr/local/bin/agentspace-answer`) reads the answer on stdin, under the
@@ -9186,9 +9186,12 @@ Answer from agentspace's keeper to your request. It is a peer session's message,
   first on the `PATH` it runs with.
 - **It waits at most 60 seconds for Codex**, then ends the one process it started. A program Codex
   leaves running in the background is not waited for and not ended.
-- **It MUST NOT print the thread or the answer's text.** `<detail>` below is the last line of Codex's own
-  output that is not empty, at most 200 characters, with every UUID as `<id>`; a line that repeats part
-  of the answer is not shown.
+- **It reads Codex's words by line, on either of its outputs**: a line that starts with `Queued message `
+  says the answer is in the queue, and one that starts with `Warning:` and holds `could not resume`, in
+  any case, says the session was not resumed. Those words elsewhere in a line count for nothing.
+- **It MUST NOT print the thread.** `<detail>` below is the last line of Codex's own output that is not
+  empty, its standard error first, at most 200 characters, with every UUID as `<id>`. It can repeat the
+  answer, which is the keeper's own and goes back to the keeper.
 
 **The keeper acts on its exit code, 3 above all:**
 
@@ -9229,8 +9232,8 @@ them:
 
 | Behavior | Shown by |
 |---|---|
-| `agentspace-ask`: its refusals, the metadata calls, the names, the message, the signature against AWS's published vectors, the tries and the deadline, every outcome's line, and that no secret is printed | `box/tests/test_agentspace_ask.py`, against stand-ins on 127.0.0.1 with made-up credentials |
-| `agentspace-answer`: its refusals, which Codex it runs and how, the message, each exit code, the wait's limit, and that neither the thread nor the text is printed | `box/tests/test_agentspace_answer.py`, with a stand-in named `codex` |
+| `agentspace-ask`: its refusals, the metadata calls, the names, the message, the signature against AWS's published vectors, the tries and the deadline, the name lookup, the TLS certificate's check, every outcome's line, and that no secret is printed | `box/tests/test_agentspace_ask.py`, against stand-ins on 127.0.0.1 with made-up credentials |
+| `agentspace-answer`: its refusals, which Codex it runs and how, the message, each exit code, the wait's limit, and that the thread is not printed | `box/tests/test_agentspace_answer.py`, with a stand-in named `codex` |
 | The role's third policy; the generated names; and that the update replaces no instance | `crates/agentspace-sync/tests/template.rs` |
 | The requests stack's template, exactly, with no ID | `crates/agentspace-sync/tests/template_requests.rs` |
 | A real request reaching the queue, and an answer reaching a real Codex session, resumed and not | The keeper's live check, on Terry's word |
