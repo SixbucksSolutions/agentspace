@@ -32,8 +32,9 @@
 //!    every stale host is left (D191 I5).
 //! 5. Each stale host, in order: reported `stopped`, its proof is its records; reported `running`
 //!    on `linux/arm64`, `status -Host` and one ssh read, which sends `AGENTSPACE_NO_PROOF=1` so that
-//!    it proves no life (D156 T11), give the newest transcript time and the proof file's time; any
-//!    other state, no state, a host not reported, a host off `linux/arm64` or a read that fails: one
+//!    it proves no life (D156 T11), give the newest time a Claude Code or Codex session wrote, and
+//!    the newer of the proof file's time and Codex's thread history's (D197 L1, L2); any other
+//!    state, no state, a host not reported, a host off `linux/arm64` or a read that fails: one
 //!    `step=host` line, and the host is left. The other hosts are still checked.
 //! 6. A host whose newest proof is an hour old or more has `leases.json` read again, just before
 //!    its first release, and its live leases and recorded proof worked out again against the
@@ -113,9 +114,9 @@ pub const RELEASE_BOUND: Duration = Duration::from_secs(120);
 /// T8, T10).
 pub const PROOF_HOUR_MS: i64 = 3_600_000;
 
-/// How far back, in minutes, the ssh read looks for a transcript written (D156 T10, S5): a
-/// transcript last written longer ago holds no line under an hour old, so twice the hour misses
-/// none.
+/// How far back, in minutes, the ssh read looks for a transcript or a Codex rollout file written
+/// (D156 T10, S5; D197 L1): one last written longer ago holds no line under an hour old, so twice
+/// the hour misses none.
 pub const TRANSCRIPT_WINDOW_MINUTES: u32 = 120;
 
 /// The only platform whose hosts the keeper can read (D130): any other reads as unreadable.
@@ -730,10 +731,19 @@ pub(crate) fn panic_reason(message: &str) -> String {
 // ---------------------------------------------------------------------------------------------
 // The host's proof (D153 F11, F12; D156 T10, T11).
 
-/// The remote command of the ssh read (D156 T10, S5): the latest `"timestamp":"<t>"` of any line
-/// of any transcript under the host user's `~/.claude/projects` written in the last
-/// [`TRANSCRIPT_WINDOW_MINUTES`], any origin, a subagent's included; then the proof file's
-/// modification time as `alive <seconds>`, when the file exists; then `read-ok`.
+/// The remote command of the ssh read (D156 T10, S5; D197 L1, L2), whose answer is at most one time
+/// line, at most one `alive` line, then `read-ok`:
+/// - **The time line** is the latest `"timestamp":"<t>"` of either agent, in the files written in
+///   the last [`TRANSCRIPT_WINDOW_MINUTES`]: any line of any transcript under the host user's
+///   `~/.claude/projects`, any origin, a subagent's included, and any line of any of Codex's rollout
+///   files under `~/.codex/sessions` and `~/.codex/archived_sessions`, a subagent's included.
+/// - **The `alive <seconds>` line** is the latest modification time of the proof file and of Codex's
+///   thread history, `~/.codex/thread_history*.sqlite` and its `-wal`, of those that exist.
+///
+/// **Codex's pattern is the stricter one**: Codex is updated at every host's boot, so a time in a
+/// form the keeper does not know MUST count as no proof, where a transcript's makes the host
+/// unreadable. Nothing else under `~/.codex` is read (D197 L4). An older host, or one with no
+/// `~/.codex`, answers as it did before.
 ///
 /// **It MUST hold no `%`** (#0432's review): a batch stand-in for ssh is given its arguments
 /// through cmd.exe, which expands a `%` even in quotes, so [`cmd_line`] refuses one and the read
@@ -741,17 +751,24 @@ pub(crate) fn panic_reason(message: &str) -> String {
 /// `%Y` before `stat` sees it.
 pub(crate) fn remote_command() -> String {
     format!(
-        "find ~/.claude/projects -name '*.jsonl' -mmin -{TRANSCRIPT_WINDOW_MINUTES} -print0 \
-         2>/dev/null | xargs -0 -r grep -h -o '\"timestamp\":\"[^\"]*Z\"' | sort | tail -1; \
-         stat -c \"alive $(printf '\\045')Y\" /var/lib/agentspace/alive 2>/dev/null; echo read-ok"
+        "{{ find ~/.claude/projects -name '*.jsonl' -mmin -{TRANSCRIPT_WINDOW_MINUTES} -print0 \
+         2>/dev/null | xargs -0 -r grep -h -o '\"timestamp\":\"[^\"]*Z\"'; \
+         find ~/.codex/sessions ~/.codex/archived_sessions -type f -name '*.jsonl' \
+         -mmin -{TRANSCRIPT_WINDOW_MINUTES} -print0 2>/dev/null | xargs -0 -r grep -h -o -E \
+         '\"timestamp\":\"[0-9]{{4}}-(0[1-9]|1[0-2])-(0[1-9]|[12][0-9]|3[01])\
+         T([01][0-9]|2[0-3])(:[0-5][0-9]){{2}}(\\.[0-9]{{1,9}})?Z\"'; }} | sort | tail -1; \
+         stat -c \"alive $(printf '\\045')Y\" /var/lib/agentspace/alive \
+         ~/.codex/thread_history*.sqlite ~/.codex/thread_history*.sqlite-wal 2>/dev/null \
+         | sort -n -k 2 | tail -1; echo read-ok"
     )
 }
 
-/// What a host's ssh read found: its newest transcript time, truncated to the second, and its proof
-/// file's modification time, each in milliseconds, or `None` for none.
+/// What a host's ssh read found, each in milliseconds, or `None` for none.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
 pub(crate) struct HostRead {
+    /// The newest time a Claude Code or Codex session wrote, truncated to the second.
     pub time: Option<i64>,
+    /// The newest modification time of the proof file and of Codex's thread history (D197 L2).
     pub alive: Option<i64>,
 }
 

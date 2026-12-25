@@ -1800,16 +1800,21 @@ fn t12_crlf_reads_as_lf() {
     );
 }
 
-/// T13: the remote command, exactly (D156 T10, S5).
+/// T13: the remote command, exactly (D156 T10, S5; D197 L1, L2).
 #[test]
 fn t13_the_remote_command_is_exact() {
     assert_eq!(
         idle::remote_command(),
         concat!(
-            "find ~/.claude/projects -name '*.jsonl' -mmin -120 -print0 2>/dev/null | ",
-            r#"xargs -0 -r grep -h -o '"timestamp":"[^"]*Z"' | sort | tail -1; "#,
-            r#"stat -c "alive $(printf '\045')Y" /var/lib/agentspace/alive 2>/dev/null; "#,
-            "echo read-ok"
+            "{ find ~/.claude/projects -name '*.jsonl' -mmin -120 -print0 2>/dev/null | ",
+            r#"xargs -0 -r grep -h -o '"timestamp":"[^"]*Z"'; "#,
+            "find ~/.codex/sessions ~/.codex/archived_sessions -type f -name '*.jsonl' -mmin -120 ",
+            "-print0 2>/dev/null | xargs -0 -r grep -h -o -E ",
+            r#"'"timestamp":"[0-9]{4}-(0[1-9]|1[0-2])-(0[1-9]|[12][0-9]|3[01])"#,
+            r#"T([01][0-9]|2[0-3])(:[0-5][0-9]){2}(\.[0-9]{1,9})?Z"'; } | sort | tail -1; "#,
+            r#"stat -c "alive $(printf '\045')Y" /var/lib/agentspace/alive "#,
+            "~/.codex/thread_history*.sqlite ~/.codex/thread_history*.sqlite-wal 2>/dev/null ",
+            "| sort -n -k 2 | tail -1; echo read-ok"
         )
     );
 }
