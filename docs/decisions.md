@@ -10794,6 +10794,8 @@ into the best release for it".** RFC 2119 keywords; the capitals are load-bearin
 - **The topic and the queue are FIFO** (Terry, the same day: "ordering and single delivery makes our lives easier, and the costs are zero on such low
   volume channels"), since a board's events have an order. A reader still MUST take a repeat in its stride: FIFO drops a repeated send within 5 minutes,
   and a message that was read and not deleted comes back.
+- **Each message has a UUIDv7 as its ID, and a reader keeps a list of those it has seen** (Terry, the same day: "prolly want UUIDv7 msg ID's and we can
+  keep a list of messages we have seen"). v1.14's watch keeps such a list already, `requests.log` (D197 K5).
 - **To settle at layout:** how a project that is not on agentspace gets the right to read and to send, and what happens on the laptop while its AWS
   sign-in is expired, since the old queue needs none.
 - **It does not change how agents talk to each other.** That stays Claude Code's cross-session messaging (D114).
