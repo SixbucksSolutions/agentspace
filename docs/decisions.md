@@ -10728,8 +10728,10 @@ capitals are load-bearing.
   g6 and `l40s` for g6e. A named member is checked and refused like the size is, where a free list of options would take a misspelled key without
   a word. A GPU generation's name cannot tell the two families apart, since both are NVIDIA's Ada Lovelace. The exact form is settled at layout.
 - **N4, what AWS sets, from its own pages read that day:** both families are x86_64 only, so a GPU lease is `linux/amd64` or `windows/amd64`, never
-  `linux/arm64`; and the default quota for running on-demand G and VT instances is 0 vCPUs, counted per region, so no GPU host can start until AWS
-  has raised it. Raising it is asked for on Terry's word.
+  `linux/arm64`; and the default quota for running on-demand G and VT instances is 0 vCPUs, counted per region. **This account's was raised
+  already:** the keeper read it at 1:08pm that day in us-east-2 and us-east-1, and it holds the largest size of either family with room to spare,
+  so nothing has to be asked of AWS. Every size of both is offered in us-east-2a, b and c. In us-east-1 g6 is in a, b, c, d and f, and g6e in a, b,
+  c and d.
 - **N5, open until layout:** the platform Unreal is worked on, which decides whether faults of v1.16's Windows hosts have to move into v1.15; whether
   a GPU host is the project's one host or one of its own; the disk; NVIDIA's driver through the monthly patches; and how Unreal's window is seen.
 - **It is not laid out**, and MUST NOT be broken into stories until Terry says so.
