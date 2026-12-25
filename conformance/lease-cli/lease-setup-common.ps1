@@ -2,8 +2,9 @@
 #
 # What the checks of a pending lease's warning line share. Get-ScWarning gives the exact lines, and needs nothing
 # else; test-unmet-pending-get-list-release.ps1 takes its expected lines from it. The seeding, note writing and
-# comparing below it are of test-run-refused-note.ps1, test-setup-cause.ps1 and test-setup-cause-notes.ps1, which MUST first dot-source
-# harness.ps1, lease-cli-common.ps1, lease-check-support.ps1, provision-standin.ps1 and lease-platform-common.ps1.
+# comparing below it are of test-run-refused-note.ps1, test-setup-cause.ps1 and test-setup-cause-notes.ps1, which MUST
+# first dot-source harness.ps1, lease-cli-common.ps1, lease-check-support.ps1, provision-standin.ps1 and
+# lease-platform-common.ps1.
 
 $script:RrProject = 'rrcase'
 $script:RrArm = 'linux/arm64'
