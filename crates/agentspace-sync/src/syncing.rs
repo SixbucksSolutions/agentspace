@@ -5,12 +5,13 @@
 //!
 //! - **`sync`'s order decides what reaches the host, and MUST be operator.md's steps 1 to 8**: the
 //!   CA check before the host is touched, the operator's key, certificate and alias for the host,
-//!   the start-and-wait, then the nine calls of its table in that order, each with
-//!   its step's message, the first failure ending the command with nothing after it run.
+//!   the start-and-wait, then the ten calls of its table in that order, each with
+//!   its step's message, the first failure ending the command with nothing after it run. Row 6a,
+//!   Codex's rules, is the exception: it only warns, and the calls after it still run.
 //! - **Every step a platform supplies is its seam's** (operator.md, The platform seam, the sync
 //!   row): the host's files and staging folder, the clear, install and folder commands, `CLAUDE.md`'s
-//!   path, the localswim CLI's target, staging path and install, and the patch wait's document,
-//!   question and messages. On both Linux platforms those are today's, byte for byte. A platform
+//!   path, the command for Codex's rules, the localswim CLI's target, staging path and install, and
+//!   the patch wait's document, question and messages. On both Linux platforms those are today's, byte for byte. A platform
 //!   whose sync row fails ends the host's part with that failure before the CA check.
 //! - **Every connection goes through the host's alias**: `agentspace-host.<host name>`, with that
 //!   host's push stamp, in the host's folder named by its host name (D91; pin P3 of v0.12-T03;
@@ -45,7 +46,7 @@ use agentspace_operator_api::{
 use crate::files::{self, Places};
 use crate::patch_wait::{self, PatchOutcome};
 use crate::registry::{self, RegistryCache};
-use crate::{Seams, check, go, host, scp, ssh_to, step_failed, text};
+use crate::{Seams, check, go, host, scp, ssh_to, step_failed, steps, text};
 
 /// The message of a localswim build that failed.
 const BUILD_FAILED: &str = "agentspace: Building the localswim CLI failed.";
@@ -431,6 +432,10 @@ pub(crate) fn run_from_start(
         )?;
     }
 
+    // Then Codex's rules, with or without a CLAUDE.md on the laptop: the host's file is joined again
+    // from what is there now (D197 R3).
+    codex_rules(remote, alias, rows, say);
+
     // Step 7: the localswim CLI, when the laptop can build it, for the host's platform.
     localswim(places, plan, platform, rows, say, remote, seams, shared)?;
 
@@ -439,6 +444,30 @@ pub(crate) fn run_from_start(
     let push_host = plan.push_host();
     (seams.push)(ctx, say, &instance_id, alias, &push_host);
     Ok(outcome)
+}
+
+/// The exit code with which the host's program says that `~/.codex/AGENTS.md` is not agentspace's.
+const RULES_NOT_OURS: i32 = 3;
+
+/// Step 6's second part, row 6a: the host's program joins agentspace's preface and the copied
+/// `CLAUDE.md` into the file Codex reads. It never fails `sync`: any exit but 0, ssh's own 255
+/// included, and an ssh that cannot be started are one warning, and what follows still runs. A
+/// platform with no command runs nothing.
+pub(crate) fn codex_rules(remote: &dyn Remote, alias: &str, rows: &SyncPlan, say: &dyn Say) {
+    let Some(command) = &rows.codex_rules_command else {
+        return;
+    };
+    match remote.ssh(&["-o", steps::CLEAR_FORWARDS, alias], Some(command)) {
+        Ok(0) => {}
+        Ok(RULES_NOT_OURS) => say.warning(
+            "agentspace: ~/.codex/AGENTS.md on the instance is not agentspace's, so it was left \
+             alone and Codex does not get the global rules there.",
+        ),
+        Ok(_) | Err(_) => say.warning(&format!(
+            "agentspace: Codex's rules on the instance could not be brought up to date; sync goes \
+             on without them. Check: ssh {alias} agentspace-codex-rules"
+        )),
+    }
 }
 
 /// Step 2 of one host's part: start the host and wait for it, ending with `Ready: <id>`, and return

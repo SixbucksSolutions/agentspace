@@ -66,6 +66,13 @@ fn sync_plan_names_no_install_warnings_file() {
     assert_eq!(WINDOWS.sync_plan().unwrap().install_warnings_path, None);
 }
 
+/// D97, D197 R3: agentspace gives Codex no rules on Windows, so `sync` runs nothing for them there.
+/// (plant cr5-rules-on-windows)
+#[test]
+fn sync_plan_has_no_command_for_codexs_rules() {
+    assert_eq!(WINDOWS.sync_plan().unwrap().codex_rules_command, None);
+}
+
 #[test]
 fn the_push_carries_its_zone_inside_the_script_and_no_zone_as_empty() {
     assert!(scripts::push(SAMPLE_ZONE).contains(&format!("AddArgument('{SAMPLE_ZONE}')")));

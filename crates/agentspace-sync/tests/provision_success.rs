@@ -398,7 +398,7 @@ fn a_run_whose_placing_failed_as_a_whole_exits_ok_and_records_no_success() {
     let rig = prov_rig_with(Kind::Ready, |rig| {
         rig.overwrite_at(
             "ssh",
-            3,
+            4,
             "",
             &rig.home_path(".agentspace/leases.json"),
             "this is not a lease state file\\n",
@@ -486,7 +486,7 @@ impl Step {
                 "Unable to locate credentials\\n",
             ),
             Step::Sync => rig.rule("ssh", 1, "", 1, "", ""),
-            Step::Bootstrap => rig.rule("ssh", 3, "", 1, "", ""),
+            Step::Bootstrap => rig.rule("ssh", 4, "", 1, "", ""),
         }
     }
 }

@@ -29,11 +29,11 @@
 //! # Rules
 //!
 //! - **`sync`'s order decides what reaches the host, and MUST be operator.md's steps 1 to 8**: the
-//!   CA check before the host is touched, the start-and-wait, then the nine calls of its table in
+//!   CA check before the host is touched, the start-and-wait, then the ten calls of its table in
 //!   that order, each with its step's message, the first failure ending the command with nothing
-//!   after it run. **Between rows 4 and 5 it waits for the host's patch run** (`patch_wait.rs`;
-//!   The patch wait): `patched` goes on, `failed` warns and goes on, and the 30-minute deadline
-//!   fails the command.
+//!   after it run, but for row 6a, Codex's rules, which only warns (D197 R3). **Between rows 4 and 5
+//!   it waits for the host's patch run** (`patch_wait.rs`; The patch wait): `patched` goes on,
+//!   `failed` warns and goes on, and the 30-minute deadline fails the command.
 //! - **The template is the repository's own, embedded at build time byte for byte** (D37's
 //!   addendum), and a host's files (`box\system`, or `box\windows`) are its platform's, from the
 //!   seam's sync row; each is written out under `%USERPROFILE%\.agentspace\operator` just before

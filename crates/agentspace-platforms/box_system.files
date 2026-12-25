@@ -9,6 +9,7 @@ agentspace-agents
 agentspace-alive.service
 agentspace-answer
 agentspace-ask
+agentspace-codex-rules
 agentspace-codex-settings
 agentspace-footprint
 agentspace-forwards
@@ -24,6 +25,7 @@ agentspace-tools
 agentspace-touch
 cloudwatch-agent.json
 codex-config.toml
+codex-rules.md
 gh
 git
 idle.conf

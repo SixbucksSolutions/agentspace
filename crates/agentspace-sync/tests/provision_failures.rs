@@ -43,10 +43,11 @@ impl Step {
                 "",
                 "Unable to locate credentials\\n",
             ),
-            // The first ssh is sync's removal of the staging folder, and the third, with sync's
-            // install between, is the bootstrap's: no CLAUDE.md, no go and no push here.
+            // The first ssh is sync's removal of the staging folder, and the fourth, with sync's
+            // install and Codex's rules between, is the bootstrap's: no CLAUDE.md, no go and no
+            // push here.
             Step::Sync => rig.rule("ssh", 1, "", 1, "", ""),
-            Step::Bootstrap => rig.rule("ssh", 3, "", 1, "", ""),
+            Step::Bootstrap => rig.rule("ssh", 4, "", 1, "", ""),
         }
     }
 
@@ -255,7 +256,7 @@ fn failure_case(step: Step, kind: Kind) {
                 "No ssh or scp MUST follow a failed deploy or start",
             ),
             Step::Sync => rig.same_list("The ssh calls", &ssh, &svec(&["ssh#1"])),
-            Step::Bootstrap => rig.same_list("The ssh calls", &ssh, &svec(&["ssh#1", "ssh#2", "ssh#3"])),
+            Step::Bootstrap => rig.same_list("The ssh calls", &ssh, &svec(&["ssh#1", "ssh#2", "ssh#3", "ssh#4"])),
         }
         // A refused stack deploy, and no other failure, is followed by one read of its events
         // (D193 X6); with no reason in the answer, the log's lines are as above.
@@ -643,7 +644,7 @@ fn a_registry_write_that_fails_at_step_8_logs_record_failed_and_leaves_the_recor
     // of it fails (operator.md, provision, "When step 3 or step 8 cannot change the registry").
     let rig = prov_rig_with(Kind::NoRecord, |rig| {
         old_note(rig);
-        rig.readonly_at("ssh", 3, "", &rig.hosts_json_path());
+        rig.readonly_at("ssh", 4, "", &rig.hosts_json_path());
     });
     rig.run(|rig| {
         let _writable = Writable(rig.hosts_json_path());
@@ -706,7 +707,7 @@ fn removes_the_note(kind: Kind, resync: bool) {
     let rig = prov_rig_with(kind, |rig| {
         old_note(rig);
         if !resync {
-            rig.rule("ssh", 5, "install.sh", 1, "", "resync-install-failed\\n");
+            rig.rule("ssh", 6, "install.sh", 1, "", "resync-install-failed\\n");
         }
     });
     let key = agentspace_hosts::HostKey::linux_arm64(PROJECT);
@@ -718,7 +719,7 @@ fn removes_the_note(kind: Kind, resync: bool) {
         rig.succeeded(rig.do_provision(&say, PROJECT), "provision");
         let seen = rig.log().watched_calls("run-refused");
         rig.check(
-            seen.iter().any(|(prog, n, _)| prog == "ssh" && *n >= 5),
+            seen.iter().any(|(prog, n, _)| prog == "ssh" && *n >= 6),
             "The note MUST have been looked at up to the resync's calls",
         );
         rig.check(
@@ -769,7 +770,7 @@ fn a_full_run_whose_placing_failed_leaves_place() {
         // The file is valid until the bootstrap's ssh, as `provision.rs` does it.
         rig.overwrite_at(
             "ssh",
-            3,
+            4,
             "",
             &rig.home_path(".agentspace/leases.json"),
             "this is not a lease state file\\n",

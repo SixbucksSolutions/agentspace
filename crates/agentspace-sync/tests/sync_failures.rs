@@ -159,7 +159,7 @@ fn step_7_a_failed_build_of_the_localswim_cli() {
         1,
         1,
         "agentspace: Building the localswim CLI failed.",
-        &["ssh#1", "scp#1", "scp#2", "ssh#2", "go#1"],
+        &["ssh#1", "scp#1", "scp#2", "ssh#2", "ssh#3", "go#1"],
     );
 }
 
@@ -172,7 +172,7 @@ fn step_7_a_failed_copy_of_the_localswim_cli() {
         3,
         1,
         "agentspace: Copying the localswim CLI failed.",
-        &["ssh#1", "scp#1", "scp#2", "ssh#2", "go#1", "scp#3"],
+        &["ssh#1", "scp#1", "scp#2", "ssh#2", "ssh#3", "go#1", "scp#3"],
     );
 }
 
@@ -182,10 +182,12 @@ fn step_7_a_failed_install_of_the_localswim_cli() {
         true,
         false,
         "ssh",
-        3,
+        4,
         1,
         "agentspace: Installing the localswim CLI failed.",
-        &["ssh#1", "scp#1", "scp#2", "ssh#2", "go#1", "scp#3", "ssh#3"],
+        &[
+            "ssh#1", "scp#1", "scp#2", "ssh#2", "ssh#3", "go#1", "scp#3", "ssh#4",
+        ],
     );
 }
 

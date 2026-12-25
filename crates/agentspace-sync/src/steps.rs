@@ -30,6 +30,7 @@ mod tests {
             plan.clear_command.as_deref().unwrap(),
             plan.install_command.as_str(),
             plan.claude_folder_command.as_str(),
+            plan.codex_rules_command.as_deref().unwrap(),
             plan.localswim_install_command.as_str(),
         ] {
             assert!(!command.contains('%'), "{command}");

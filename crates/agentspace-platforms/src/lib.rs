@@ -149,6 +149,11 @@ const MAKE_CLAUDE_FOLDER: &str = "mkdir -p -- ~/.claude";
 /// home. Today's `agentspace-sync` `syncing.rs`, step 6's target, `{alias}:.claude/CLAUDE.md`.
 const CLAUDE_MD_PATH: &str = ".claude/CLAUDE.md";
 
+/// Sync's row 6a: as the login user, the program that joins the preface and `CLAUDE.md` into
+/// `~/.codex/AGENTS.md` (D197 R3; #0530). Its own line on stderr is dropped, since `sync` gives one
+/// warning in its place, by the exit code.
+const CODEX_RULES: &str = "/usr/local/bin/agentspace-codex-rules 2>/dev/null";
+
 /// Where scp puts the built localswim CLI, after `<alias>:`, before row 8 installs it: a file in
 /// the login user's home, relative to it with no tilde (D181 H8; #0489). Row 8 names it
 /// `~/.agentspace-localswim`. It MUST NOT be under `/tmp`.
@@ -304,6 +309,7 @@ impl HostPlatform for Linux {
             clear_command: Some(self.remote_command(REMOVE_STAGING)?),
             claude_folder_command: self.remote_command(MAKE_CLAUDE_FOLDER)?,
             claude_md_path: CLAUDE_MD_PATH.to_string(),
+            codex_rules_command: Some(self.remote_command(CODEX_RULES)?),
             localswim: self.localswim,
             localswim_staging: LOCALSWIM_STAGING.to_string(),
             localswim_install_command: self.remote_command(INSTALL_LOCALSWIM)?,

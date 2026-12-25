@@ -166,7 +166,7 @@ function Test-SyncCalls([string]$Name, [string[]]$Arguments, [string]$Alias, [st
     $claude = Join-Path $h.UserProfile '.claude\CLAUDE.md'
 
     # The patch wait's three calls follow the install, row 4, and come before row 5 (operator.md, sync, step 5; The patch wait).
-    $want = @('aws ec2 describe-instances', 'aws ec2 describe-instances', 'ssh:sync', 'scp', 'scp', 'ssh:sync') + $script:HpPatchWaitSequence + @('ssh:sync', 'scp', 'go', 'scp', 'ssh:sync', 'ssh:push')
+    $want = @('aws ec2 describe-instances', 'aws ec2 describe-instances', 'ssh:sync', 'scp', 'scp', 'ssh:sync') + $script:HpPatchWaitSequence + @('ssh:sync', 'scp', 'ssh:sync', 'go', 'scp', 'ssh:sync', 'ssh:push')
     $got = Get-HpSequence $calls
     $p = New-HpProblems
     Add-HpRunProblems $p $r 0
@@ -176,21 +176,23 @@ function Test-SyncCalls([string]$Name, [string[]]$Arguments, [string]$Alias, [st
       $p.Add("The calls differ from the order of operator.md's table at call $($i + 1) of $($want.Count) (expected $(if ($i -lt $want.Count) { ConvertTo-ConformanceMasked $want[$i] } else { 'no more' }), got $(if ($i -lt $got.Count) { ConvertTo-ConformanceMasked $got[$i] } else { 'none' }); $($got.Count) calls)")
     }
     foreach ($m in (Get-HpPatchWaitProblems $calls $Id -Deploy None)) { $p.Add($m) }
-    Write-HpProblems "${sy}: $($Arguments -join ' ') starts the host, then makes the table's calls in order: the staging folder removed, box/system and the CA key copied, the install, the patch wait's three Session Manager calls, the CLAUDE.md folder and copy, the build, its copy and install, and the push (steps 2 to 8; The patch wait)" $p
+    Write-HpProblems "${sy}: $($Arguments -join ' ') starts the host, then makes the table's calls in order: the staging folder removed, box/system and the CA key copied, the install, the patch wait's three Session Manager calls, the CLAUDE.md folder and copy, the step that brings Codex's rules up to date, the build, its copy and install, and the push (steps 2 to 8; The patch wait)" $p
 
     $ssh = @($calls | Where-Object { $_['kind'] -eq 'ssh' })
     $scp = @($calls | Where-Object { $_['kind'] -eq 'scp' })
     $p = New-HpProblems
-    if ($scp.Count -ne 4 -or $ssh.Count -ne 5) { $p.Add("There are $($scp.Count) scp and $($ssh.Count) ssh calls, not 4 and 5") }
+    if ($scp.Count -ne 4 -or $ssh.Count -ne 6) { $p.Add("There are $($scp.Count) scp and $($ssh.Count) ssh calls, not 4 and 6") }
     else {
       foreach ($i in 0, 1, 2) {
         $a = @($ssh[$i]['a'])
         if ($ssh[$i]['class'] -ne 'sync' -or $a.Count -ne 4 -or $a[0] -cne '-o' -or $a[1] -cne $caf -or $a[2] -cne $Alias) { $p.Add("ssh call $($i + 1) is not -o ClearAllForwardings=yes $Alias <remote command>") } else { Add-RemoteCommandProblems $p $a "ssh call $($i + 1)" }
       }
       $a = @($ssh[3]['a'])
-      if ($ssh[3]['class'] -ne 'sync' -or $a.Count -ne 4 -or $a[2] -cne $Alias) { $p.Add('The ssh that installs the localswim CLI is not through the host''s alias') } else { Add-RemoteCommandProblems $p $a 'the localswim install' }
+      if ($ssh[3]['class'] -ne 'sync' -or -not (Test-Same $a @('-o', $caf, $Alias, '/usr/local/bin/agentspace-codex-rules 2>/dev/null'))) { $p.Add("ssh call 4 is not -o ClearAllForwardings=yes $Alias /usr/local/bin/agentspace-codex-rules 2>/dev/null, row 6a") }
       $a = @($ssh[4]['a'])
-      if ($ssh[4]['class'] -ne 'push' -or -not (Test-Same $a[0..4] @('-o', $caf, '-o', 'BatchMode=yes', $Alias)) -or $a.Count -ne 6) { $p.Add('The push''s ssh is not -o ClearAllForwardings=yes -o BatchMode=yes <alias> <remote command>') }
+      if ($ssh[4]['class'] -ne 'sync' -or $a.Count -ne 4 -or $a[2] -cne $Alias) { $p.Add('The ssh that installs the localswim CLI is not through the host''s alias') } else { Add-RemoteCommandProblems $p $a 'the localswim install' }
+      $a = @($ssh[5]['a'])
+      if ($ssh[5]['class'] -ne 'push' -or -not (Test-Same $a[0..4] @('-o', $caf, '-o', 'BatchMode=yes', $Alias)) -or $a.Count -ne 6) { $p.Add('The push''s ssh is not -o ClearAllForwardings=yes -o BatchMode=yes <alias> <remote command>') }
       $a = @($scp[0]['a'])
       if ($a.Count -ne 6 -or -not (Test-Same $a[0..3] @('-o', $caf, '-q', '-r')) -or $a[5] -cne "${Alias}:$staging") { $p.Add("scp of box/system is not -o ClearAllForwardings=yes -q -r <folder> ${Alias}:$staging") }
       $a = @($scp[1]['a'])

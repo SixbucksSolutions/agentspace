@@ -753,11 +753,8 @@ fn a_windows_sync_makes_operator_mds_rows_in_order_each_remote_command_encoded()
         rig.succeeded(rig.do_sync_keyed(&say, &key(WINDOWS)), "sync windows/amd64");
         let log = rig.log();
 
-        // The order: the same nine rows, with the same messages, but for the build's platform.
-        let want: Vec<String> = expected_timeline(&fp, true, true)
-            .into_iter()
-            .map(|l| l.replace("for linux/arm64", "for windows/amd64"))
-            .collect();
+        // The order: Linux's rows but 6a, with the same messages, but for the build's platform.
+        let want = expected_windows_timeline(&fp, true, true);
         rig.same_list(
             "The order of sync's messages and calls",
             &timeline_of(&log, |_| true),

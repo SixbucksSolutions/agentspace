@@ -98,6 +98,8 @@ impl HostPlatform for Windows {
             // Row 5: make sure `<home>\.claude` exists (pin P9 of v0.12-T03).
             claude_folder_command: encoded::remote_command(scripts::MAKE_CLAUDE_FOLDER)?,
             claude_md_path: CLAUDE_MD.to_string(),
+            // No Codex rules on Windows, so `sync` runs nothing for them there (D97; D197 R3).
+            codex_rules_command: None,
             localswim: LocalswimTarget {
                 goos: "windows",
                 goarch: "amd64",

@@ -60,8 +60,9 @@ $dsc = 'aws ec2 describe-instances'
 $dse = 'aws cloudformation describe-stack-events'
 $vcpuStart = 'An error occurred (VcpuLimitExceeded) when calling the StartInstances operation: You have requested more vCPU capacity than your current vCPU limit of 32 allows for the instance bucket that the specified instance type belongs to. Please visit http://aws.amazon.com/contact-us/ec2-request to request an adjustment to this limit.'
 # A sync that runs to its end with no CLAUDE.md, no go and no receipt: rows 1 to 4, then the patch wait's three
-# Session Manager calls (operator.md, The patch wait: after row 4, before row 5), and nothing more.
-$syncCalls = @('ssh:sync', 'scp', 'scp', 'ssh:sync') + $script:HpPatchWaitSequence
+# Session Manager calls (operator.md, The patch wait: after row 4, before row 5), then row 6a, Codex's rules, which runs
+# with no CLAUDE.md too, and nothing more.
+$syncCalls = @('ssh:sync', 'scp', 'scp', 'ssh:sync') + $script:HpPatchWaitSequence + @('ssh:sync')
 
 # One case: $C holds N (the name), Seed (none, creating or ready), Aws (overrides of the AWS answers),
 # Rules (ssh and scp rules), Seq (the calls, in order), Shape (the log's lines), Msg (the step's failure

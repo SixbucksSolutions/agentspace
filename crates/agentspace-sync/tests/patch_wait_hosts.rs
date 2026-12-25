@@ -66,8 +66,8 @@ fn a_failed_answer_names_the_hosts_alias_in_its_warning_and_sync_goes_on() {
             );
         }
         rig.check(
-            log.calls("ssh").len() == 3 && log.calls("scp").len() == 3,
-            "Rows 5 to 9 MUST run after the failed answer: three ssh and three scp",
+            log.calls("ssh").len() == 4 && log.calls("scp").len() == 3,
+            "Rows 5 to 9 MUST run after the failed answer: four ssh and three scp",
         );
     });
 }
@@ -246,8 +246,8 @@ fn sync_all_counts_a_host_whose_describe_failed_and_goes_on_to_the_next() {
 
 // ---------------------------------------------------------------- provision
 
-/// The ssh, scp and `ssm` calls of a run up to its third ssh, as `ssh#1` and `aws ssm send-command`.
-fn calls_through_third_ssh(log: &Log) -> Vec<String> {
+/// The ssh, scp and `ssm` calls of a run up to its fourth ssh, as `ssh#1` and `aws ssm send-command`.
+fn calls_through_fourth_ssh(log: &Log) -> Vec<String> {
     let mut out = Vec::new();
     let mut ssh = 0;
     for i in &log.items {
@@ -266,7 +266,7 @@ fn calls_through_third_ssh(log: &Log) -> Vec<String> {
                 out.push(format!("{}#{}", r.name, r.n));
                 if r.name == "ssh" {
                     ssh += 1;
-                    if ssh == 3 {
+                    if ssh == 4 {
                         break;
                     }
                 }
@@ -295,9 +295,10 @@ fn provisions_step_6_makes_the_waits_calls_after_the_install_and_before_the_boot
         rig.succeeded(rig.do_provision(&say, PROJECT), "provision");
         let log = rig.log();
         rig.same_list(
-            "sync's install, then the wait's calls, then the bootstrap's ssh",
-            &calls_through_third_ssh(&log),
-            &["ssh#1", "scp#1", "scp#2", "ssh#2", DESCRIBE, SEND, GET, "ssh#3"].map(String::from),
+            "sync's install, then the wait's calls, then row 6a's ssh and the bootstrap's",
+            &calls_through_fourth_ssh(&log),
+            &["ssh#1", "scp#1", "scp#2", "ssh#2", DESCRIBE, SEND, GET, "ssh#3", "ssh#4"]
+                .map(String::from),
         );
         rig.check_ssm_args(&log, ID2);
         // The messages of the wait come within step 6: after sync's copy, before the bootstrap's.

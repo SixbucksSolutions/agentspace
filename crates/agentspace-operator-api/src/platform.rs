@@ -77,6 +77,11 @@ pub struct SyncPlan {
     pub claude_folder_command: String,
     /// Where `CLAUDE.md` is copied to, as `scp` names it.
     pub claude_md_path: String,
+    /// The remote command, in the platform's remote form, that joins agentspace's preface and the
+    /// copied `CLAUDE.md` into the file Codex reads, `~/.codex/AGENTS.md` (D197 R3). `sync` runs it
+    /// at every run, after the copy or in its absence. Exit 3 MUST mean that the file there is not
+    /// agentspace's and was left alone. `None` on `windows/amd64`, where nothing runs (D97).
+    pub codex_rules_command: Option<String>,
     /// The localswim CLI's build and install.
     pub localswim: LocalswimTarget,
     /// Where `scp` puts the built CLI before `localswim_install_command` runs, relative to the

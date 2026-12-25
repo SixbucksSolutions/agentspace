@@ -111,15 +111,16 @@ fn no_embedded_file_is_a_cache_a_tool_left() {
 }
 
 #[test]
-fn the_list_holds_the_twenty_nine_files_of_box_system_at_v1_14() {
+fn the_list_holds_the_thirty_one_files_of_box_system_at_v1_14() {
     // D138's 17 files, the 3 that E1.05-T01-S02 adds (D153 F11, F12; D156 T9): agentspace-touch,
     // agentspace-alive.service and sshrc, the 1 that E1.10-T01-S02 adds (D181 H7):
     // agentspace-sshd-restore, the 2 that E1.10-T01-S05 adds (D181 G6): gh and git, the 2 that
     // E1.13-T01-S02 adds (D191 F1): agentspace-forwards and agentspace-forwards.service, the 2
-    // that E1.14-T01-S04 adds (D197 S2, S3): agentspace-codex-settings and codex-config.toml, and
-    // the 2 that E1.14-T01-S05 adds (D197 K4, K6): agentspace-ask and agentspace-answer.
+    // that E1.14-T01-S04 adds (D197 S2, S3): agentspace-codex-settings and codex-config.toml, the 2
+    // that E1.14-T01-S05 adds (D197 K4, K6): agentspace-ask and agentspace-answer, and the 2 that
+    // E1.14-T02-S01 adds (D197 R2, R3): agentspace-codex-rules and codex-rules.md.
     let names: Vec<String> = listed_files().into_iter().map(|(name, _)| name).collect();
-    assert_eq!(names.len(), 29);
+    assert_eq!(names.len(), 31);
     for name in [
         "install.sh",
         "idle.conf",
@@ -137,6 +138,8 @@ fn the_list_holds_the_twenty_nine_files_of_box_system_at_v1_14() {
         "codex-config.toml",
         "agentspace-ask",
         "agentspace-answer",
+        "agentspace-codex-rules",
+        "codex-rules.md",
     ] {
         assert!(names.iter().any(|n| n == name), "{name} MUST be listed");
     }
@@ -157,6 +160,10 @@ fn the_sync_plans_steps_are_todays() {
             remote(platform, fixtures::MAKE_CLAUDE_FOLDER)
         );
         assert_eq!(plan.claude_md_path, fixtures::CLAUDE_MD_PATH);
+        assert_eq!(
+            plan.codex_rules_command.as_deref(),
+            Some(remote(platform, fixtures::CODEX_RULES).as_str())
+        );
         assert_eq!(plan.localswim_staging, fixtures::LOCALSWIM_STAGING);
         assert_eq!(
             plan.localswim_install_command,
@@ -273,6 +280,7 @@ fn every_linux_remote_command_keeps_fa15s_rule() {
             plan.install_command,
             plan.clear_command.unwrap(),
             plan.claude_folder_command,
+            plan.codex_rules_command.unwrap(),
             plan.localswim_install_command,
             platform.grow_script().unwrap(),
             platform.push_script("").unwrap(),

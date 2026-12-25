@@ -1,9 +1,9 @@
 //! `sync`'s calls, in order, with their arguments and messages (docs/operator.md, sync, steps 1 to
-//! 8 and the table of its nine calls; The test seam; Environment variables; What sync installs).
+//! 8 and the table of its ten calls; The test seam; Environment variables; What sync installs).
 //!
 //! RFC 2119 keywords, and the capitals are load-bearing. Every test runs `sync` in a child of the
 //! test binary under a throwaway home, with stand-ins for the AWS CLI, ssh, scp and go (see
-//! `common`). The push (call 9) is off unless a test turns it on, since `LOCALAPPDATA` is then
+//! `common`). The push (row 9) is off unless a test turns it on, since `LOCALAPPDATA` is then
 //! unset and so there is no receipt.
 //!
 //! No test here reaches the real `go` or `C:\Projects\localswim` (operator.md, The test seam, "Not
@@ -37,7 +37,7 @@ fn sync_makes_its_calls_in_order_with_their_arguments() {
             say.warnings().is_empty(),
             "sync, with the push off, MUST print no warning",
         );
-        // The push is call 9, and `LOCALAPPDATA` is unset: no receipt, no push, no failure.
+        // The push is row 9, and `LOCALAPPDATA` is unset: no receipt, no push, no failure.
         rig.check(
             !log.calls("ssh")
                 .iter()
@@ -251,7 +251,7 @@ fn the_pinned_sync_is_that_sync_and_skips_the_cli_when_no_go_is_on_path() {
         rig.succeeded(rig.do_pinned_sync(&say), "The pinned sync");
         let log = rig.log();
         let mut want = expected_timeline(&fp, true, false);
-        want.push("ssh#4".to_string());
+        want.push("ssh#5".to_string());
         rig.same_list(
             "The order of the pinned sync's messages and calls, the push's ssh last",
             &timeline_of(&log, |_| true),
@@ -461,7 +461,7 @@ fn sync_pushes_the_token_forced_as_its_last_call() {
         let last = log.remote_calls().into_iter().last().unwrap();
         rig.check(
             last.name == "ssh" && last.args.len() == 6,
-            "Call 9, the push's ssh, MUST be the last call, with six arguments",
+            "Row 9, the push's ssh, MUST be the last call, with six arguments",
         );
         rig.check(
             last.args[0] == "-o"

@@ -2265,7 +2265,7 @@ Windows spec's choice it rests on (N3 to N23; architect, 2026-11-26, for v0.12-T
 | **A new stack's other creation parameters**, after `ImageId=<image>` and before `InstanceType` (N3) | None | None | `RootVolumeGiB=30`, the Windows image's own minimum (D97), then `HostOs=windows`, which picks the template's Windows first boot ([The template's Windows first boot](#the-templates-windows-first-boot)); each one argument. No failure of its own: a template that lacks `HostOs` fails `cloudformation deploy`, as any parameter it does not know does |
 | **Its first-boot user data** | The template's, unchanged: it updates and upgrades packages, installs `git`, `tmux`, `jq`, `ripgrep` and `unzip`, adds `SshPublicKey` for `ubuntu`, and installs `CaPublicKey` with its sshd drop-in when it is not empty ([The stack](#the-stack)) | The same, since it names no architecture (D94) | The template's Windows branch, which `HostOs=windows` picks, run once by EC2Launch under Windows PowerShell 5.1 as SYSTEM ([The template's Windows first boot](#the-templates-windows-first-boot)). The operator passes nothing else for it |
 | **Its bootstrap** | `box/bootstrap.sh`, carried in the operator, sent on one ssh's stdin and run by bash as `ubuntu` ([bootstrap](#bootstrap)) | The same (D94) | `box/windows/bootstrap.ps1`, carried in the operator: copied with one `scp` into the login user's home as `.agentspace-bootstrap.ps1`, then run under Windows PowerShell 5.1 with `-File` by one ssh, which removes the copy and exits with the script's status, never sent on stdin (finding 5 of the spike). A failed copy or a non-zero exit fails with `bootstrap`'s own message ([bootstrap on a Windows host](#bootstrap-on-a-windows-host)) |
-| **Its sync** | `box/system` and the CA's public key staged at `.agentspace-system` in the login user's home (D181 H8) and installed by its `install.sh` as root, the patch wait, `CLAUDE.md` copied to `~/.claude/CLAUDE.md`, the localswim CLI built with `GOOS=linux` and `GOARCH=arm64` into `localswim-linux-arm64` and installed at `/usr/local/lib/localswim/localswim`, then the push ([sync](#sync)); the install warnings file a provisioning run's `resync` copies back, `/var/lib/agentspace/install-warnings` (D138 S1; [provision](#provision), step 7) | The same, but the localswim CLI is built with `GOARCH=amd64` into `localswim-linux-amd64` (D94) | `box/windows` and the CA's public key staged at `.agentspace-system` in the login user's home and installed by its `install.ps1`, the patch wait, `CLAUDE.md` copied to `.claude/CLAUDE.md` in that home, the localswim CLI built with `GOOS=windows` and `GOARCH=amd64` into `localswim-windows-amd64.exe` and installed at `C:\ProgramData\agentspace\localswim\localswim.exe`, then the push: the same nine rows, each with the same message and failure as Linux's ([sync on a Windows host](#sync-on-a-windows-host)); no install warnings file, so a `resync` copies nothing back (D138 S1) |
+| **Its sync** | `box/system` and the CA's public key staged at `.agentspace-system` in the login user's home (D181 H8) and installed by its `install.sh` as root, the patch wait, `CLAUDE.md` copied to `~/.claude/CLAUDE.md`, Codex's rules joined into `~/.codex/AGENTS.md` by `/usr/local/bin/agentspace-codex-rules 2>/dev/null` (D197 R3), the localswim CLI built with `GOOS=linux` and `GOARCH=arm64` into `localswim-linux-arm64` and installed at `/usr/local/lib/localswim/localswim`, then the push ([sync](#sync)); the install warnings file a provisioning run's `resync` copies back, `/var/lib/agentspace/install-warnings` (D138 S1; [provision](#provision), step 7) | The same, but the localswim CLI is built with `GOARCH=amd64` into `localswim-linux-amd64` (D94) | `box/windows` and the CA's public key staged at `.agentspace-system` in the login user's home and installed by its `install.ps1`, the patch wait, `CLAUDE.md` copied to `.claude/CLAUDE.md` in that home, the localswim CLI built with `GOOS=windows` and `GOARCH=amd64` into `localswim-windows-amd64.exe` and installed at `C:\ProgramData\agentspace\localswim\localswim.exe`, then the push: Linux's rows but 6a, each with the same message and failure as Linux's ([sync on a Windows host](#sync-on-a-windows-host)); no command for Codex's rules (D97); no install warnings file, so a `resync` copies nothing back (D138 S1) |
 | **Its Session Manager document**, for `up`'s patch check, `sync`'s patch wait and the guard's horizon (architect, 2026-11-26, for v0.12-T01, pin P42) | `AWS-RunShellScript`, which runs as root ([Calls by command](#calls-by-command)) | The same | `AWS-RunPowerShellScript`, which runs its commands under Windows PowerShell 5.1 as SYSTEM (D96). **Every Run Command a Windows host gets MUST be sent as a JSON value of `--parameters`, `{"commands":["<command>"]}`, never the shorthand `commands=`**, the patch check and the horizon command included, so its quotes, brackets and commas reach the host whole (architect, 2026-11-26, for v0.12-T02, pins P17 and P18) |
 | **Its login user**: the operator alias's `User` and the operator certificate's principal, from the host's platform and never stored in the registry or the alias (D95; architect, 2026-11-26, for v0.12-T01, pin P17) | `ubuntu` | `ubuntu` | `agent` (D95) |
 | **Its remote command form**: how every remote command of `sync`, `bootstrap`, `grow` and the push reaches the host's login shell (N4) | The operator's own POSIX shell text, run by `bash` ([What the laptop sends](#what-the-laptop-sends)) | The same | `powershell -NoProfile -NonInteractive -ExecutionPolicy Bypass -EncodedCommand <b64>`, the one form, whatever shell `DefaultShell` names at that moment ([The remote command on Windows](#the-remote-command-on-windows)). A command that would pass 8,191 characters is never sent: its script goes by `scp` and runs with `-File` |
@@ -2621,6 +2621,8 @@ comment (Rust) or in a comment of its body (Python), and a plant's verdict is
 | `box/system/codex-config.toml`'s text: its first line, `project_doc_max_bytes`, `default_permissions` and the profile `agentspace` as D197 S2 and R4 give them | `box/tests/test_agentspace_codex_settings.py`, E1.14-T01-S04 |
 | `agentspace-codex-settings` run by bash over a throwaway root, with stand-ins for `runuser` and Codex: each state and each reason of `install` and `check`, one line on stdout and nothing on stderr; both forms of `codex sandbox` run, as the login user, with their exact arguments and environment; the file set aside, put back and left alone; a foreign `config.toml` or `config.toml.refused` never written; and the lock (D197 S2 to S4) | `box/tests/test_agentspace_codex_settings.py`, E1.14-T01-S04 |
 | `install.sh`'s step for Codex's settings: its line, its one warning for each reason, the exit status unchanged, the program written only when it is not as staged, and `AGENTSPACE_INSTALL_ONLY=codex` running the step alone; and `agentspace-tools` running the check after its update of Codex, its line and its warning | `box/tests/test_agentspace_codex_settings.py`, E1.14-T01-S04; the refusal text naming `codex`, `box/tests/test_agentspace_install.py` |
+| `box/system/codex-rules.md`'s text: the mark on its first line, under 60 lines, no link, the tools and the programs it names, in order; `agentspace-codex-rules` run by bash over a throwaway home: the join and its bytes, whatever `CLAUDE.md` holds, the preface alone, each kind of file that is not agentspace's left as it is, one that arrives during the run included, every failure, a real write that fails part way and a signal included, leaving the old file and no temporary one, the same bytes not written again, no other file of `~/.codex` opened or changed, and each line, stream and exit code; and `install.sh`'s two lines for them (D197 R1 to R3) | `box/tests/test_agentspace_codex_rules.py`, E1.14-T02-S01 |
+| `sync`'s row 6a on both Linux platforms: its exact call, right after the copy of `CLAUDE.md` or in its absence; each failure one warning with every later row still run, exit 3 with its own; and nothing on `windows/amd64` (D97; D197 R3) | `crates/agentspace-sync/src/tests.rs` (`codexs_rules_are_joined_right_after_claude_md_is_copied` and the cases after it), `crates/agentspace-platforms/src/tests.rs`, `crates/agentspace-windows/src/tests.rs`, and `conformance/operator/test-codex-rules.ps1`, E1.14-T02-S01 |
 | A real Codex starting its sandbox with the settings on a new host, and at its next boot | The keeper's live check on a throwaway host (D198 N5); no test runs a real Codex |
 | `provision`'s `resync`: a second install after the bootstrap and before step 8, while a new host's record is still `creating`, printing none of the first sync's lines; `resync done` in the step order of every run; a failed `resync` logged with its reason, no warning, the host recorded `ready` and the run's exit 0; each warning the resync's `sync` gives logged as `resync warning reason=<message>` before `resync done` or `resync failed`, in the order given, masked as every reason is, a control character written `?`, and printed nowhere (D138 S1; #0325) | `crates/agentspace-sync/tests/provision.rs` (`a_run_resyncs_after_its_bootstrap_and_before_its_record`, `a_failed_resync_is_logged_and_the_host_is_still_recorded_ready`, the step-order cases), `crates/agentspace-sync/tests/patch_wait_hosts.rs` (`a_resyncs_warning_reaches_the_log_before_resync_done_and_is_not_printed`), `crates/agentspace-sync/src/provision.rs`'s unit tests (`a_resyncs_warnings_are_logged_before_resync_done_in_order`, `a_resyncs_warning_is_logged_before_resync_failed`, `a_resync_warning_with_control_characters_is_masked_as_every_reason_is`, `a_resyncs_warnings_are_not_printed`), and every test of a run's own lines |
 | The resync's read-back of the install's warnings (D138 S1, ruled a third time for #0350): after an install that exited 0, one `scp -o ClearAllForwardings=yes -q <alias>:/var/lib/agentspace/install-warnings <the host's folder>\install-warnings` and nothing else, each `install.sh: warning: ` line of the copy logged as `resync warning reason=<the rest>` in file order before `resync done`, any other line (one holding the prefix further along, another `install.sh:` prefix, the prefix with no space after it) not logged, a CRLF line, non-UTF-8 bytes and an unterminated last line read, a control character written `?`; the copy split as pinned; a stale local copy removed before the scp and never read, and the copy gone after; an scp that exits 1, cannot start, or leaves no copy logging exactly the one unread line, the resync still `done`; a failed install, a call with no hook, and `windows/amd64`'s rows copying nothing back; and in whole runs, the two warnings of the copied file logged in order between `bootstrap done` and `resync done`, the one copy back right after the resync's install and none after step 6's, its local copy removed, nothing of it printed and both installs' stderr inherited, a failed copy's one unread line with the run's exit 0, a failed install making no copy, `linux/amd64` copying back once and `windows/amd64` never, and the read-back's line before the resync's patch wait's warning | `crates/agentspace-sync/src/provision.rs`'s unit tests (`the_copied_warnings_are_logged_in_file_order_and_other_lines_are_not`, `the_read_back_is_one_scp_with_exactly_its_arguments_after_the_install`, `a_failed_copy_logs_the_one_unread_line_and_the_resync_is_done`, `an_scp_that_cannot_start_logs_the_one_unread_line`, `a_copy_that_cannot_be_read_logs_the_one_unread_line`, `a_stale_local_copy_is_removed_before_the_copy_and_never_read`, `a_failed_install_copies_nothing_back`, `windows_amd64s_resync_copies_nothing_back`, `an_install_without_the_resyncs_hook_copies_nothing_back`, `the_copied_file_is_split_into_lines_as_pinned`, `non_utf8_bytes_crlf_and_an_unterminated_last_warning_are_read`, `an_install_warning_with_control_characters_is_masked_as_every_reason_is`); `crates/agentspace-sync/tests/provision.rs` (`the_resyncs_install_warnings_are_read_back_and_logged_in_order_before_resync_done`, `only_the_resyncs_install_is_followed_by_one_scp_back_and_its_copy_is_removed`, `a_failed_read_back_logs_the_one_unread_line_and_the_run_goes_on`, `a_failed_resync_is_logged_and_the_host_is_still_recorded_ready`), `tests/platform_provision.rs` (`a_windows_runs_resync_copies_nothing_back`, `a_linux_amd64_runs_resync_copies_its_warnings_back_once`) and `tests/patch_wait_hosts.rs` (`the_read_backs_warning_comes_before_the_resyncs_patch_wait_warning`), the last three files Windows; each tagged with the plants that fail it (conformance.md, [E1.2-T03-S01's cases and plants](conformance.md#e12-t03-s01s-cases-and-plants)) |
@@ -3500,6 +3502,18 @@ D94).
    Copying CLAUDE.md to the instance failed.` A folder step that fails on a host that already has
    the folder is therefore not reported, and the copy succeeds. The laptop's copy is the source: the host's copy MUST NOT be edited,
    because the next `sync` replaces it.
+   **Then, on a Linux host, it brings Codex's rules up to date** (D197 R1 to R3; #0530), with or
+   without a `CLAUDE.md` on the laptop: the host's `agentspace-codex-rules` joins agentspace's
+   preface and the host's `~/.claude/CLAUDE.md` into `~/.codex/AGENTS.md`, which Codex reads
+   ([Codex's rules](#codexs-rules)). `sync` prints no line of its own for it, and the program's own
+   line passes through. **It never fails `sync`**: it gives exactly one warning, `sync`'s exit status
+   is unchanged, and every step after it still runs. A file there that is not agentspace's, exit 3,
+   gives `agentspace: ~/.codex/AGENTS.md on the instance is not agentspace's, so it was left alone and
+   Codex does not get the global rules there.` Any other non-zero exit, 255 for an ssh that could not
+   connect included, and an ssh that cannot be started give `agentspace: Codex's rules on the instance
+   could not be brought up to date; sync goes on without them. Check: ssh <alias>
+   agentspace-codex-rules`. Each is one line. A copy of `CLAUDE.md` that failed has ended `sync`
+   before it. On a `windows/amd64` host nothing runs (D97).
 7. **Builds and installs the localswim CLI**, when the laptop can:
    - **When `go` is not on `PATH`, or `C:\Projects\localswim` is missing**, it prints `Skipping
      the localswim CLI: Go or C:\Projects\localswim is missing on the laptop.` and goes on to
@@ -3673,6 +3687,7 @@ both Linux platforms' ([The platform seam](#the-platform-seam)).
 | 4 | Always | `ssh -o ClearAllForwardings=yes <alias> <remote command>` | As root, never prompting: run the staged install, which MUST NOT need an execute bit, since a copy from Windows carries none (on a Linux host, the staged `install.sh` run by bash); then, only if it exited 0, remove `<staging>`. Exit with the install's status, or the removal's. The install finds its files beside itself, whatever the remote working folder |
 | 5 | `CLAUDE.md` exists | `ssh -o ClearAllForwardings=yes <alias> <remote command>` | As the login user, make sure the login user's `~/.claude` folder exists, creating its parents. A folder already there is not an error, and its mode is left as it is. A new folder gets the login user's default mode (its umask); no mode is required |
 | 6 | `CLAUDE.md` exists | `scp -o ClearAllForwardings=yes -q %USERPROFILE%\.claude\CLAUDE.md <alias>:.claude/CLAUDE.md` | Nothing: a copy, relative to the login user's home |
+| 6a | Always, on a Linux host | `ssh -o ClearAllForwardings=yes <alias> <remote command>` | As the login user, run `/usr/local/bin/agentspace-codex-rules`, its stderr dropped, and exit with its status ([Codex's rules](#codexs-rules)) |
 | 7 | The CLI was built | `scp -o ClearAllForwardings=yes -q <checkout>\.build\localswim-linux-arm64 <alias>:.agentspace-localswim` | Nothing: a copy to a Linux host's staging path, a file in the login user's home (D181 H8) |
 | 8 | The CLI was built | `ssh -o ClearAllForwardings=yes <alias> <remote command>` | As root, never prompting: install the staged binary at `/usr/local/lib/localswim/localswim`, owned by root, mode 0755, creating its folders, each owned by root and readable and searchable by every user (0755); then, only if that succeeded, remove the staged copy. Exit non-zero if either failed |
 | 9 | Always | The push's ssh ([What the laptop sends](#what-the-laptop-sends)) | [What the host does](#what-the-host-does) |
@@ -3680,12 +3695,13 @@ both Linux platforms' ([The platform seam](#the-platform-seam)).
 - **`<remote command>` is one argument, the last**, quoted as [What the laptop
   sends](#what-the-laptop-sends) says for Windows. Its text is the operator's own, and this page
   gives only what it MUST do (D34). Every path in this table on the host's side is a Linux host's.
-- **Each of rows 1 to 8 but 5 is checked by its process's exit code**, as steps 3 to 7 above
-  say; row 5's failure is reported by row 6's copy, as step 6 above says, and row 9 is
+- **Each of rows 1 to 8 but 5 and 6a is checked by its process's exit code**, as steps 3 to 7 above
+  say; row 5's failure is reported by row 6's copy, and row 6a's is a warning alone, as step 6 above
+  says, and row 9 is
   checked as [What the laptop checks](#what-the-laptop-checks) says, never failing `sync`. An ssh that fails to connect exits
   255, which fails its row the same way.
-- **So a `sync` starts at least five ssh and scp processes** (1, 2, 3, 4 and 9) and at most nine,
-  ten for a provisioning run's resync (below), and makes as many Session Manager sessions.
+- **So a `sync` starts at least six ssh and scp processes** (1, 2, 3, 4, 6a and 9) and at most ten,
+  eleven for a provisioning run's resync (below), and makes as many Session Manager sessions.
 - **The patch wait runs between rows 4 and 5, and only when row 4 exited 0.** It starts no ssh or
   scp and opens no Session Manager session: its calls are the AWS CLI's, through Run Command
   ([The patch wait](#the-patch-wait); [Calls by command](#calls-by-command)).
@@ -7879,7 +7895,10 @@ and runs its `install.sh` as root from that folder. The install:
   timer, and enables the patch service. It prints `Installed: idle check (timer <active state>),
   patch at boot (<enabled state>)`. From E1.14-T01-S05 (#0526) `agentspace-ask` and
   `agentspace-answer` are among them, with no line of their own ([Requests to the
-  keeper](#requests-to-the-keeper)).
+  keeper](#requests-to-the-keeper)). From E1.14-T02-S01 (#0530) so are `agentspace-codex-rules` and
+  agentspace's preface for Codex, `codex-rules.md`. **The install MUST NOT run
+  `agentspace-codex-rules`**: `sync` runs it later, once `CLAUDE.md` is copied (its row 6a;
+  [Codex's rules](#codexs-rules)).
 - **Then puts the proof of life in place** (E1.05-T01-S02; D153 F11, F12; D156 T9, T11): the
   program `agentspace-touch`, `/var/lib/agentspace/alive`, the boot unit and `/etc/ssh/sshrc`, as
   [The proof of life](#the-proof-of-life) gives them, printing `Installed: proof of life,
@@ -8566,6 +8585,8 @@ E1.14-T01-S04 (#0525) adds it.
 | `/usr/local/bin/agentspace-sample`, `/usr/local/bin/agentspace-footprint` | `sync` | Measure a turn (D33) |
 | `/usr/local/bin/agentspace-ask` (root's, mode 0755) | `sync` | Sends an agent's request to agentspace's keeper, through Amazon SNS (D197 K4; [Requests to the keeper](#requests-to-the-keeper)) |
 | `/usr/local/bin/agentspace-answer` (root's, mode 0755) | `sync` | Run by the keeper over ssh: puts its answer in a Codex session's queue (D197 K6; [Requests to the keeper](#requests-to-the-keeper)) |
+| `/usr/local/bin/agentspace-codex-rules` (root's, mode 0755) | `sync` | Run by `sync` as the login user: joins the preface and `~/.claude/CLAUDE.md` into `~/.codex/AGENTS.md` (D197 R3; [Codex's rules](#codexs-rules)) |
+| `/usr/local/share/agentspace/codex-rules.md` (root's, mode 0644) | `sync` | agentspace's preface for Codex: a copy of `box/system/codex-rules.md` (D197 R2) |
 | `/etc/ssh/agentspace_ca.pub` | `sync` | The CA sshd trusts for user certificates |
 | `/etc/ssh/sshd_config.d/50-agentspace-ca.conf` | `sync` | Trusts the CA, and closes root login (D7) |
 | `/etc/ssh/sshd_config.d/51-agentspace-logins.conf` | `sync` | Exempts 127.0.0.1 from login penalties, a 30-second login grace time, a dead client dropped after about 90 seconds (D7, D12), but not while requests keep reaching the ports it forwards, which `agentspace-forwards` covers for the board's ([The board's ports](#the-boards-ports)), `AcceptEnv AGENTSPACE_NO_PROOF` (D156 T11), and `AllowUsers ubuntu`, so only `ubuntu` logs in (D181 H3) |
@@ -8582,6 +8603,7 @@ E1.14-T01-S04 (#0525) adds it.
 | `~/.config/localswim/bot.env` (login user's, mode 0600, folder 0700 when created) | The token push | The board's URL and Bot token, for the wrapper |
 | `~/.config/agentspace/github.env` (login user's, mode 0600, folder 0700 when created) | The token push, when the laptop holds the project's GitHub token; removed by a push that sends none | One line, `GITHUB_TOKEN=<token>`, for the `gh` and `git` wrappers (D181 G5, G6) |
 | `~/.claude/CLAUDE.md` (login user's) | `sync` | A copy of the laptop's; MUST NOT be edited on the host |
+| `~/.codex/AGENTS.md` (login user's) | `agentspace-codex-rules`, which `sync` runs, unless a file without agentspace's mark is there | What Codex reads as the user's global rules: the preface, then `~/.claude/CLAUDE.md` whole (D197 R1). agentspace's own MUST NOT be edited on the host |
 | The system time zone | The token push | The laptop's zone (D32) |
 | `~/.agentspace-system/`, `~/.agentspace-localswim` (login user's) | `sync`, briefly | Staging, in the login user's home (D181 H8); removed once installed |
 | A folder `mktemp -d` makes, holding `amazon-cloudwatch-agent.deb` | `sync`'s install, briefly | The agent's download, 70 to 78 MB; removed when the install exits, however the step ended |
@@ -8654,6 +8676,48 @@ starts at 20 GiB, its provisioning run's first `sync` prints the step's warning 
 bootstrap's reason and makes nothing, and the run's `resync` after the bootstrap makes the file.
 A host made at 8 GiB before D132 usually had no room until it was grown, and each `sync` until
 then prints the step's warning ([What sync installs](#what-sync-installs)).
+
+### Codex's rules
+
+**`agentspace-codex-rules` gives Codex, on a Linux host, the global rules Claude Code reads** (D197
+R1 to R3; #0530). It joins agentspace's preface, `/usr/local/share/agentspace/codex-rules.md`, and
+`~/.claude/CLAUDE.md`, byte for byte and in that order, into `~/.codex/AGENTS.md`. The preface says
+that the rules bind Codex too, what to do where a rule names a tool Codex does not have, how to ask
+agentspace's keeper, and how to keep the host up. With no `~/.claude/CLAUDE.md` the file is the
+preface alone. `sync` runs it (its row 6a), and the login user MAY run it by hand, with no arguments.
+
+- **The mark is `agentspace-codex-rules-marker`, on the file's first line.** Anything at
+  `~/.codex/AGENTS.md` without it MUST be left as it is: a file that does not have it there, an empty
+  or unreadable one, a folder, and a symlink, whatever it leads to. The program looks again just
+  before it replaces the file; one written in the instant between the two can still be replaced.
+- **The file is written whole or not at all**: a temporary file in `~/.codex`, every write checked,
+  then a rename. A failure, or HUP, INT or TERM, leaves the old file, or none, and no temporary file.
+  SIGKILL or a host that stops part way can leave a `~/.codex/.AGENTS.md.agentspace.*`, which Codex
+  does not read. The same bytes are not written again.
+- **`~/.codex/AGENTS.override.md`, which Codex reads in place of `AGENTS.md`, MUST NOT be
+  changed**, nor any other file of `~/.codex`. When it holds more than white space, the program's
+  line says so.
+- **A `~/.codex` it makes, and the file, get their modes from the login user's umask**, as Codex's own
+  do. A folder already there keeps its mode.
+- **It prints one line, starting `agentspace-codex-rules: `**: on stdout with exit 0, and on stderr
+  otherwise. No line holds a file's text or the home folder's path.
+
+  | Exit | The line, after its start |
+  |---|---|
+  | 0 | `~/.codex/AGENTS.md is written: the preface and ~/.claude/CLAUDE.md`; `~/.codex/AGENTS.md is written: the preface alone, since there is no ~/.claude/CLAUDE.md`; or `~/.codex/AGENTS.md is already up to date`. Each goes on with `; Codex reads ~/.codex/AGENTS.override.md in its place, and so none of these rules` when that is so |
+  | 1 | `HOME is not set, so ~ is not known` |
+  | 1 | `/usr/local/share/agentspace/codex-rules.md could not be read`, or `... does not have agentspace's mark on its first line` |
+  | 1 | `~/.claude/CLAUDE.md could not be read`: something is there and it is no readable file. It is never taken for a missing one |
+  | 1 | `~/.claude/CLAUDE.md could not be looked for in ~/.claude`: that is no folder, or one that cannot be searched |
+  | 1 | `~/.codex could not be made (mkdir exited <n>)`, or `no temporary file could be made in ~/.codex (mktemp exited <n>)` |
+  | 1 | `~/.codex/AGENTS.md could not be written (<program> exited <n>)`, `cat`, `chmod` or `sync`, or `~/.codex/AGENTS.md could not be replaced (mv exited <n>)` |
+  | 1 | `a signal ended the run, so ~/.codex/AGENTS.md was not written`, for HUP, INT and TERM before the rename |
+  | 2 | `Usage: agentspace-codex-rules, with no arguments` |
+  | 3 | `~/.codex/AGENTS.md is not agentspace's, so it was left as it is` |
+
+- **Its seam is for `box/tests` alone (D63)**: `AGENTSPACE_CODEX_RULES_ROOT` is a folder put before
+  the preface's path. The messages name the real path. No unit, script or file that `sync` installs or
+  runs sets it.
 
 ### When sshd refuses every login
 
@@ -9814,7 +9878,8 @@ host:
 | 8 | The CLI was built | `ssh -o ClearAllForwardings=yes <alias> <remote command>` | Install `<home>\.agentspace-localswim.exe` as `C:\ProgramData\agentspace\localswim\localswim.exe`, creating the folder; **a copy that is running is moved aside first**, to `localswim.exe.old` in the same folder, since Windows refuses to replace a running program but lets it be renamed, and `localswim.exe.old` is removed when it can be, its failure ignored. Then, only if the install succeeded, remove the staged copy. Exit non-zero if either failed |
 | 9 | Always | The push's ssh ([The token push to a Windows host](#the-token-push-to-a-windows-host)) | That section's remote half |
 
-**So a Windows `sync` starts as many ssh and scp processes as a Linux one**, five to nine, and the
+**So a Windows `sync` starts one fewer ssh or scp process than a Linux one**, five to nine, since it
+has no row 6a: nothing gives Codex agentspace's rules on Windows (D97). The
 rules under [sync](#sync)'s table on exit codes, row 5's unchecked folder step and the patch wait's
 place bind each row here as they bind Linux's.
 

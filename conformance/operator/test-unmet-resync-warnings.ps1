@@ -22,7 +22,7 @@
 # long ago and patched), and an `ssh` and an `scp` that record their arguments. The stand-in `scp` creates the
 # local file of a download, empty by default, or holding the text a rule's `file` member gives, written as
 # given; a rule's non-zero `code` makes the download fail with no file. The home holds a CLAUDE.md and a fake
-# localswim receipt, so that `sync`'s rows 5, 6 and 9 run, and no `go` is on PATH, so that its step 7 builds
+# localswim receipt, so that `sync`'s rows 5, 6, 6a and 9 run, and no `go` is on PATH, so that its step 7 builds
 # nothing. `ssh-keygen` has no seam (operator.md, Q30): the operator runs the real one against the throwaway CA.
 #
 # Cases (-Case takes a wildcard on these names; the default runs every case):
@@ -73,9 +73,9 @@ function Get-RwShape([int]$Warnings) { $stepsHead + (',resync warning' * $Warnin
 # install fails.
 function Get-RwWant([bool]$Ready, [switch]$UpToInstall) {
   $stack = if ($Ready) { @('aws cloudformation describe-stacks', 'aws cloudformation deploy', 'aws cloudformation describe-stacks') } else { @('aws cloudformation describe-stacks', 'aws ssm get-parameter', 'aws cloudformation deploy', 'aws cloudformation describe-stacks') }
-  $want = $stack + @(1..4 | ForEach-Object { $dsc }) + @('ssh:sync', 'scp', 'scp', 'ssh:sync') + $script:HpPatchWaitSequence + @('ssh:sync', 'scp', 'ssh:push') + @(1..2 | ForEach-Object { $dsc }) + @('ssh:bootstrap') + @(1..2 | ForEach-Object { $dsc })
+  $want = $stack + @(1..4 | ForEach-Object { $dsc }) + @('ssh:sync', 'scp', 'scp', 'ssh:sync') + $script:HpPatchWaitSequence + @('ssh:sync', 'scp', 'ssh:sync', 'ssh:push') + @(1..2 | ForEach-Object { $dsc }) + @('ssh:bootstrap') + @(1..2 | ForEach-Object { $dsc })
   if ($UpToInstall) { return @($want + @('ssh:sync', 'scp', 'scp', 'ssh:sync')) }
-  @($want + @('ssh:sync', 'scp', 'scp', 'ssh:sync', 'scp') + $script:HpPatchWaitSequence + @('ssh:sync', 'scp', 'ssh:push'))
+  @($want + @('ssh:sync', 'scp', 'scp', 'ssh:sync', 'scp') + $script:HpPatchWaitSequence + @('ssh:sync', 'scp', 'ssh:sync', 'ssh:push'))
 }
 function Add-RwSequenceProblems($P, $Calls, [string[]]$Want, [string]$What) {
   $got = @(Get-HpSequence $Calls)
@@ -93,7 +93,7 @@ function Get-RwLocalCopy($H) { Join-Path (Get-HpHostFolder $H 'agentspace') 'ins
 
 # Makes the home and runs `provision -Host agentspace` once. $CopyText is what the stand-in's download writes
 # (left $null, the stand-in's default, an empty file); $CopyCode makes the download exit with that code and write
-# nothing; $InstallFails makes the resync's install, the fifth `sync` ssh of the run, exit 1; $Stale puts a file
+# nothing; $InstallFails makes the resync's install, the sixth `sync` ssh of the run, exit 1; $Stale puts a file
 # named install-warnings in the host's folder before the run, holding a warning line the run MUST NOT log.
 function Invoke-RwRun {
   param($H, $S, [bool]$Ready = $false, $CopyText = $null, [int]$CopyCode = 0, [switch]$InstallFails, [switch]$Stale)
@@ -104,7 +104,7 @@ function Invoke-RwRun {
   New-HpFakeLocalswim -H $H | Out-Null
   $aws = Get-HpHostAws -Project 'agentspace' -Id $hostId -Exists:$Ready
   $rules = @((Get-HpBootstrapRule))
-  if ($InstallFails) { $rules += @{ kind = 'ssh'; class = 'sync'; nth = 5; code = 1; err = "install wrote this`n" } }
+  if ($InstallFails) { $rules += @{ kind = 'ssh'; class = 'sync'; nth = 6; code = 1; err = "install wrote this`n" } }
   if ($CopyCode -ne 0) { $rules += @{ kind = 'scp'; class = 'download'; nth = 1; code = $CopyCode; err = "scp wrote this`n" } }
   elseif ($null -ne $CopyText) { $rules += @{ kind = 'scp'; class = 'download'; nth = 1; file = $CopyText } }
   Set-HpScenario -H $H -S $S -LockProject 'agentspace' -Scenario @{ aws = $aws; rules = $rules }
