@@ -71,5 +71,5 @@ pub use registry::{
 pub use runlock::{
     RunLock, run_is_running, run_is_running_keyed, try_run_lock, try_run_lock_keyed,
 };
-pub use runrefused::{read_run_refused, remove_run_refused, write_run_refused};
+pub use runrefused::{RunNote, SetupCause, read_run_note, remove_run_note, write_run_note};
 pub use startlog::{StartAlias, StartAsked, StartProgram, log_start};

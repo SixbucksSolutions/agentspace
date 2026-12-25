@@ -1,13 +1,15 @@
 diff --git a/crates/agentspace-sync/src/provision.rs b/crates/agentspace-sync/src/provision.rs
-index 793c0fd..1343b88 100644
+index c9d4537..eab001e 100644
 --- a/crates/agentspace-sync/src/provision.rs
 +++ b/crates/agentspace-sync/src/provision.rs
-@@ -1170,7 +1170,7 @@ fn quick_start(
- /// `pending` (D195 R4; `agentspace_hosts::write_run_refused`). A run that ends any other way leaves
- /// none, and a note that cannot be written changes nothing but the run's log.
- fn note_refusal(home: &Path, key: &HostKey, failure: &Failure, log: &Log) {
--    if agentspace_box::is_refused_check(&failure.message)
-+    if false
-         && let Err(e) = agentspace_hosts::write_run_refused(home, key, agentspace_state::now())
-     {
+@@ -1228,7 +1228,9 @@ fn cause_of(step: SetupCause, failure: &Failure) -> SetupCause {
+ /// command can say why its lease stays `pending` (D197 W1; `agentspace_hosts::write_run_note`). A
+ /// note that cannot be written changes nothing but the run's log.
+ fn leave_note(home: &Path, key: &HostKey, cause: SetupCause, log: &Log) {
+-    if let Err(e) = agentspace_hosts::write_run_note(home, key, cause, agentspace_state::now()) {
++    if cause != SetupCause::Refused
++        && let Err(e) = agentspace_hosts::write_run_note(home, key, cause, agentspace_state::now())
++    {
          log_note_failed(log, &e);
+     }
+ }

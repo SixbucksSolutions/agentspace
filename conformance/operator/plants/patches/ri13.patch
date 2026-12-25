@@ -1,11 +1,11 @@
 diff --git a/crates/agentspace-sync/src/provision.rs b/crates/agentspace-sync/src/provision.rs
-index 5a4bf58..a7f07bc 100644
+index c9d4537..445715e 100644
 --- a/crates/agentspace-sync/src/provision.rs
 +++ b/crates/agentspace-sync/src/provision.rs
-@@ -865,8 +865,6 @@ pub(crate) fn run_keyed(
+@@ -1031,8 +1031,6 @@ pub(crate) fn run_keyed(
          &crate::LoggedStart::operator(ctx, key),
      )
-     .map_err(|f| fail("start", f))?;
+     .map_err(|f| fail(SetupCause::Start, f))?;
 -    // The programs from here on do not wait for the instance again (D172 K13).
 -    agentspace_run::note_ready_instance(&instance_id);
      log.line("start", "done", None);

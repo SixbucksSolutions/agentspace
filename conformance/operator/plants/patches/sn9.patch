@@ -1,0 +1,13 @@
+diff --git a/crates/agentspace-sync/src/provision.rs b/crates/agentspace-sync/src/provision.rs
+index c9d4537..2594a1c 100644
+--- a/crates/agentspace-sync/src/provision.rs
++++ b/crates/agentspace-sync/src/provision.rs
+@@ -816,7 +816,7 @@ fn finish_full_run(
+ /// failure**, though the latter keeps the run from having [`succeeded`].
+ fn placement_failed(placed: &Result<PendingPlaced, Failure>) -> bool {
+     placed.as_ref().map_or(true, |p| {
+-        p.unplaced.iter().any(|u| matches!(u, Unplaced::Failed(_)))
++        p.unplaced.iter().any(|u| matches!(u, Unplaced::Failed(_) | Unplaced::Left { .. }))
+     })
+ }
+ 

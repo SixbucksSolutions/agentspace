@@ -1,0 +1,14 @@
+diff --git a/crates/agentspace-hosts/src/runrefused.rs b/crates/agentspace-hosts/src/runrefused.rs
+index c266530..f580aa0 100644
+--- a/crates/agentspace-hosts/src/runrefused.rs
++++ b/crates/agentspace-hosts/src/runrefused.rs
+@@ -126,7 +126,8 @@ pub fn read_run_note(home: &Path, key: &HostKey) -> Option<RunNote> {
+     let (time, sentence) = text.strip_suffix('\n')?.split_once(' ')?;
+     let cause = SetupCause::ALL
+         .into_iter()
+-        .find(|cause| cause.sentence() == sentence)?;
++        .find(|cause| cause.sentence() == sentence)
++        .unwrap_or(SetupCause::Refused);
+     Some(RunNote {
+         at: parse_time(time)?,
+         cause,

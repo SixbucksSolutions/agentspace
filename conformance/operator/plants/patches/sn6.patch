@@ -1,0 +1,13 @@
+diff --git a/crates/agentspace-sync/src/provision.rs b/crates/agentspace-sync/src/provision.rs
+index c9d4537..8359dc3 100644
+--- a/crates/agentspace-sync/src/provision.rs
++++ b/crates/agentspace-sync/src/provision.rs
+@@ -281,7 +281,7 @@ fn take_run_lock_for(home: &Path, key: &HostKey, log: &Log) -> Result<RunLock, F
+                 "agentspace: A provisioning run for '{}' is already running.",
+                 shown_host(key)
+             )),
+-            false,
++            true,
+         ),
+         Err(e) => (
+             step_failed(&format!(

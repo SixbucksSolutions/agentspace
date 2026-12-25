@@ -5,13 +5,16 @@
 //! RFC 2119 keywords, and the capitals are load-bearing. Each case runs the crate's hidden
 //! `provision_using` in a child of the test binary, under a throwaway home, with one stand-in call
 //! made to fail. The first line of the log's `reason` is the failure's message without its
-//! `agentspace: ` prefix. The refusals before a step, the locks and the log are in
+//! `agentspace: ` prefix. Each case starts with an older run's `run-refused` note in the host's
+//! folder, and checks the one its own run leaves (D197 W1, W2; #0529), and the last cases run to the
+//! run's end, which removes it. The refusals before a step, the locks and the log are in
 //! `provision_refusals`.
 #![cfg(windows)]
 
 mod common;
 mod hostcalls;
 
+use agentspace_hosts::SetupCause;
 use agentspace_operator_api::SIGN_IN_MESSAGE;
 use common::hosts::*;
 use common::times::{now_secs, parse_utc, utc_text};
@@ -56,6 +59,16 @@ impl Step {
         }
     }
 
+    /// The cause the step's failure leaves in the host's note.
+    fn cause(self) -> SetupCause {
+        match self {
+            Step::Deploy => SetupCause::Deploy,
+            Step::Start => SetupCause::Start,
+            Step::Sync => SetupCause::Sync,
+            Step::Bootstrap => SetupCause::Bootstrap,
+        }
+    }
+
     fn name(self) -> &'static str {
         match self {
             Step::Deploy => "deploy",
@@ -82,6 +95,38 @@ impl Step {
     }
 }
 
+/// The note of an older run than any here.
+const OLD_NOTE: &str = "2026-11-19T08:12:34Z This host's setup failed: place.\n";
+
+/// Leaves [`OLD_NOTE`] in the host's folder.
+fn old_note(rig: &Rig) {
+    let rel = format!(".agentspace/hosts/{PROJECT}/run-refused");
+    rig.write_home(&rel, OLD_NOTE.as_bytes());
+}
+
+/// The run left the host's note of `want`, no older than the attempt its record holds, and said
+/// nothing of it in its log.
+fn noted(rig: &Rig, want: SetupCause) {
+    let key = agentspace_hosts::HostKey::linux_arm64(PROJECT);
+    let note = agentspace_hosts::read_run_note(&rig.home, &key);
+    let attempt = rig
+        .record(PROJECT)
+        .last_attempt_at
+        .and_then(|t| agentspace_state::parse_time(&t));
+    rig.check(
+        note.is_some_and(|n| n.cause == want && attempt.is_some_and(|a| n.at >= a)),
+        &format!(
+            "The note MUST be `{}` and no older than the attempt, and its cause is {:?}",
+            want.word(),
+            note.map(|n| n.cause.word())
+        ),
+    );
+    rig.check(
+        !rig.own_log_lines(PROJECT).iter().any(|l| l.step == "note"),
+        "A note that was written MUST NOT be in the log",
+    );
+}
+
 /// The stack events' one read after a run's refused deploy (operator.md, Calls by command; D193 X6).
 fn events_call_args() -> Vec<String> {
     let stack = stack_of(PROJECT);
@@ -104,10 +149,12 @@ fn events_call_args() -> Vec<String> {
 }
 
 /// D195 R4: a run whose `sync` meets a patch check AWS refused, at its send, fails at `sync` at once
-/// and leaves the host's `run-refused` note, as new as the attempt its record holds.
+/// and leaves the host's `run-refused` note, as new as the attempt its record holds: `refused`, which
+/// wins over the step (D197 W1).
 #[test]
 fn a_refused_patch_check_fails_the_sync_and_leaves_the_hosts_note() {
     let rig = prov_rig_with(Kind::NoRecord, |rig| {
+        old_note(rig);
         rig.rule(
             "aws",
             0,
@@ -129,23 +176,17 @@ fn a_refused_patch_check_fails_the_sync_and_leaves_the_hosts_note() {
             lines.last().is_some_and(|l| l.name() == "sync failed"),
             "The run MUST end at its sync",
         );
-        let key = agentspace_hosts::HostKey::linux_arm64(PROJECT);
-        let noted = agentspace_hosts::read_run_refused(&rig.home, &key);
-        let attempt = rig
-            .record(PROJECT)
-            .last_attempt_at
-            .and_then(|t| agentspace_state::parse_time(&t));
-        rig.check(
-            noted.is_some() && attempt.is_some() && noted >= attempt,
-            "The note MUST be there, and no older than the attempt",
-        );
+        noted(rig, SetupCause::Refused);
     });
 }
 
 /// Runs a provisioning run with `step` failing, for a host as `kind` says, and checks everything the
 /// failure leaves.
 fn failure_case(step: Step, kind: Kind) {
-    let rig = prov_rig_with(kind, |rig| step.inject(rig));
+    let rig = prov_rig_with(kind, |rig| {
+        old_note(rig);
+        step.inject(rig);
+    });
     rig.run(move |rig| {
         let box_before = rig.record("swimcoach");
         let say = rig.say();
@@ -241,6 +282,7 @@ fn failure_case(step: Step, kind: Kind) {
             rig.command_folders().is_empty(),
             "The run's folder MUST be removed as the run ends, after a failure too",
         );
+        noted(rig, step.cause());
     });
 }
 
@@ -292,6 +334,7 @@ fn events_case(stderr: &'static str, code: i32, events: String, want: &'static [
             reads == usize::from(f.message != SIGN_IN_MESSAGE),
             &format!("The events MUST be read once, and not after an expired sign-in: {reads}"),
         );
+        noted(rig, SetupCause::Deploy);
     });
 }
 
@@ -434,6 +477,7 @@ fn status_case(kind: Kind, status: &'static str, message: String) {
             rig.record(PROJECT).state.as_str() == want,
             &format!("The host MUST be recorded `{want}`"),
         );
+        noted(rig, SetupCause::Deploy);
     });
 }
 
@@ -509,12 +553,7 @@ fn a_control_character_in_a_failure_is_written_as_a_question_mark_in_the_log() {
 /// the step's failure message is `agentspace: ` and the CLI's own text, and the run's log line for
 /// the step carries that whole message as its reason (operator.md, provision, Its log; AWS
 /// failures; architect, 2026-11-21, for v0.07-T03).
-fn aws_error_text_case(
-    step: &'static str,
-    call: &'static str,
-    error: &'static str,
-    on_stdout: bool,
-) {
+fn aws_error_text_case(step: Step, call: &'static str, error: &'static str, on_stdout: bool) {
     let rig = prov_rig_with(Kind::NoRecord, |rig| {
         let (out, err) = if on_stdout {
             (format!("{error}\\n"), String::new())
@@ -534,8 +573,8 @@ fn aws_error_text_case(
         let lines = rig.own_log_lines(PROJECT);
         let last = lines.last();
         rig.check(
-            last.is_some_and(|l| l.name() == format!("{step} failed")),
-            &format!("The run's last line MUST be `{step} failed`"),
+            last.is_some_and(|l| l.name() == format!("{} failed", step.name())),
+            &format!("The run's last line MUST be `{} failed`", step.name()),
         );
         rig.same(
             "The failed step's log reason",
@@ -546,13 +585,16 @@ fn aws_error_text_case(
             rig.record(PROJECT).state.as_str() == "failed",
             "The new host MUST be recorded failed",
         );
+        // An access denial of a step's own call is that step's cause: `refused` is the patch
+        // check's alone (D197 W1).
+        noted(rig, step.cause());
     });
 }
 
 #[test]
 fn a_failed_existence_checks_log_line_holds_the_aws_clis_error_text() {
     aws_error_text_case(
-        "deploy",
+        Step::Deploy,
         "describe-stacks",
         "An error occurred (AccessDenied) when calling the DescribeStacks operation: STANDIN-STACKS-ERROR-TEXT",
         false,
@@ -562,7 +604,7 @@ fn a_failed_existence_checks_log_line_holds_the_aws_clis_error_text() {
 #[test]
 fn a_failed_starts_log_line_holds_the_aws_clis_error_text() {
     aws_error_text_case(
-        "start",
+        Step::Start,
         "describe-instances",
         "An error occurred (UnauthorizedOperation) when calling the DescribeInstances operation: STANDIN-INSTANCES-ERROR-TEXT",
         false,
@@ -572,7 +614,7 @@ fn a_failed_starts_log_line_holds_the_aws_clis_error_text() {
 #[test]
 fn an_aws_cli_error_written_on_stdout_alone_reaches_the_log_line_too() {
     aws_error_text_case(
-        "deploy",
+        Step::Deploy,
         "describe-stacks",
         "STANDIN-STDOUT-ERROR-TEXT: the service refused the call",
         true,
@@ -600,6 +642,7 @@ fn a_registry_write_that_fails_at_step_8_logs_record_failed_and_leaves_the_recor
     // The bootstrap's ssh, the run's last program, makes hosts.json read-only, so step 8's replace
     // of it fails (operator.md, provision, "When step 3 or step 8 cannot change the registry").
     let rig = prov_rig_with(Kind::NoRecord, |rig| {
+        old_note(rig);
         rig.readonly_at("ssh", 3, "", &rig.hosts_json_path());
     });
     rig.run(|rig| {
@@ -650,5 +693,100 @@ fn a_registry_write_that_fails_at_step_8_logs_record_failed_and_leaves_the_recor
             rig.command_folders().is_empty(),
             "The run's folder MUST be removed as the run ends",
         );
+        noted(rig, SetupCause::Record);
+    });
+}
+
+// ---------------------------------------------------------------- The note at a full run's end
+
+/// A full run that ends well, its host as `kind` says: every program it starts, its last one
+/// included, still finds the older run's note, and the run's end removes it (D197 W2). With
+/// `resync` false the second `sync` fails, which ends nothing and leaves no note.
+fn removes_the_note(kind: Kind, resync: bool) {
+    let rig = prov_rig_with(kind, |rig| {
+        old_note(rig);
+        if !resync {
+            rig.rule("ssh", 5, "install.sh", 1, "", "resync-install-failed\\n");
+        }
+    });
+    let key = agentspace_hosts::HostKey::linux_arm64(PROJECT);
+    rig.watch_file(agentspace_hosts::host_run_refused_path_keyed(
+        &rig.home, &key,
+    ));
+    rig.run(move |rig| {
+        let say = rig.say();
+        rig.succeeded(rig.do_provision(&say, PROJECT), "provision");
+        let seen = rig.log().watched_calls("run-refused");
+        rig.check(
+            seen.iter().any(|(prog, n, _)| prog == "ssh" && *n >= 5),
+            "The note MUST have been looked at up to the resync's calls",
+        );
+        rig.check(
+            seen.iter()
+                .all(|(_, _, text)| *text == OLD_NOTE.replace('\n', "\\n")),
+            "The older run's note MUST stay as it was while the run works",
+        );
+        rig.check(
+            !agentspace_hosts::host_run_refused_path_keyed(&rig.home, &key).exists(),
+            "A run that ended with no failure MUST remove the note",
+        );
+        let names = rig.own_log_names(PROJECT);
+        rig.check(
+            names.last().is_some_and(|n| n == "run done")
+                && names.iter().any(|n| {
+                    n == if resync {
+                        "resync done"
+                    } else {
+                        "resync failed"
+                    }
+                })
+                && !names.iter().any(|n| n.starts_with("note ")),
+            &format!("`run done` MUST stay the last line, with none of the note: {names:?}"),
+        );
+    });
+}
+
+#[test]
+fn a_new_hosts_run_that_ends_well_removes_the_note_as_its_last_act() {
+    removes_the_note(Kind::NoRecord, true);
+}
+
+#[test]
+fn a_ready_hosts_full_run_that_ends_well_removes_the_note() {
+    removes_the_note(Kind::Ready, true);
+}
+
+#[test]
+fn a_failed_resync_leaves_no_note_and_the_run_still_removes_the_one_before() {
+    removes_the_note(Kind::Failed, false);
+}
+
+/// A full run whose placing failed as a whole still succeeds, and leaves `place`.
+#[test]
+fn a_full_run_whose_placing_failed_leaves_place() {
+    let rig = prov_rig_with(Kind::Ready, |rig| {
+        old_note(rig);
+        // The file is valid until the bootstrap's ssh, as `provision.rs` does it.
+        rig.overwrite_at(
+            "ssh",
+            3,
+            "",
+            &rig.home_path(".agentspace/leases.json"),
+            "this is not a lease state file\\n",
+        );
+    });
+    rig.write_home(
+        ".agentspace/leases.json",
+        b"{\"version\":0,\"leases\":[]}\n",
+    );
+    rig.run(|rig| {
+        let say = rig.say();
+        rig.succeeded(rig.do_provision(&say, PROJECT), "provision");
+        let names = rig.own_log_names(PROJECT);
+        rig.check(
+            names.iter().any(|n| n == "place failed"),
+            &format!("The placing MUST have failed as a whole: {names:?}"),
+        );
+        noted(rig, SetupCause::Place);
     });
 }

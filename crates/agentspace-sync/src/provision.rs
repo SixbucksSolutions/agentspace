@@ -25,14 +25,22 @@
 //!   a type itself: the EC2 driver's `resize_target` does (D67).
 //! - **Every change to the registry is made under `hosts.lock`**, never held across an AWS call
 //!   or an ssh.
-//! - **Nothing is written for a project that has no record and is not listed**: no log, no host's
-//!   folder, no record.
+//! - **Nothing is made for a project that has no record and is not listed**: no log, no host's
+//!   folder, no record. Where the host's folder is there already, the run leaves its note in it.
 //! - **The log's lines are the run's own**, one per step, each landing whole at the end of the
 //!   file; a line that cannot be written after 5 tries 50 ms apart is dropped and changes nothing.
 //!   A reason MUST NOT hold a secret, which no failure message holds.
-//! - **A run that ends on a patch check AWS refused leaves the host's `run-refused` note**, and the
-//!   next run removes it right after step 3's write (D195 R4). A failed `resync` ends nothing, so it
-//!   leaves none.
+//! - **A run that fails leaves the host's `run-refused` note, with its cause** (D195 R4; from v1.14 for
+//!   every cause, D197 W1): `refused` for a step that ended on a patch check AWS refused, and
+//!   otherwise the step's own word. A run whose pending leases could not all be placed leaves `place`
+//!   and still exits 0. **A run that finds its lock held MUST leave none**, and a failed `resync`,
+//!   `quick failed` and `success failed`, which end nothing, leave none.
+//! - **The note MUST stay until a run ends with no failure, which removes it as its last act before
+//!   `run done`, or until one fails anew, which writes over it** (D197 W2). A run MUST NOT remove it as
+//!   it begins, but for a note that is not older than its own start, which no reader could tell from
+//!   its own. A run that is killed leaves the one before.
+//! - **A failure before the log is open MUST NOT make the host's folder, or write over a running
+//!   run's note**: it leaves its note only where the folder is there and no other run holds the lock.
 //! - **A run MUST NOT read its stdin**, and nothing it writes to its stdout or stderr can fail it.
 //! - **From v1.06 a run computes its fingerprint once, after its lock and before step 4, and on a
 //!   record that was `ready` and holds one MAY make a quick start** (D162; `quick.rs`): start and
@@ -51,7 +59,7 @@ use std::time::Duration;
 
 use agentspace_ca::CaEnv;
 use agentspace_driver_ec2::{PendingPlaced, Unplaced};
-use agentspace_hosts::{Fingerprint, Host, HostKey, HostState, RunLock};
+use agentspace_hosts::{Fingerprint, Host, HostKey, HostState, RunLock, SetupCause};
 use agentspace_operator_api::{Aws, CallerLine, Context, Failure, Mode, Remote, Say};
 
 use crate::deploy::{self, full_home, read_hosts};
@@ -263,21 +271,31 @@ fn take_run_lock(home: &Path, project: &str, log: &Log) -> Result<RunLock, Failu
 
 /// Step 2's lock for the host `key`, its own folder's `provision.lock`, taken without waiting; a
 /// held lock and any other failure are each logged as `run failed`, and the held lock's message
-/// names the host by its host name.
+/// names the host by its host name. **A lock that cannot be opened leaves the note `log`, and a held
+/// one leaves none**, since the note is then the running run's (D197 W1).
 fn take_run_lock_for(home: &Path, key: &HostKey, log: &Log) -> Result<RunLock, Failure> {
-    let failure = match agentspace_hosts::try_run_lock_keyed(home, key) {
+    let (failure, noted) = match agentspace_hosts::try_run_lock_keyed(home, key) {
         Ok(Some(lock)) => return Ok(lock),
-        Ok(None) => step_failed(&format!(
-            "agentspace: A provisioning run for '{}' is already running.",
-            shown_host(key)
-        )),
-        Err(e) => step_failed(&format!(
-            "agentspace: Cannot take {}: {}.",
-            agentspace_hosts::host_run_lock_path_keyed(home, key).display(),
-            error_text(&e)
-        )),
+        Ok(None) => (
+            step_failed(&format!(
+                "agentspace: A provisioning run for '{}' is already running.",
+                shown_host(key)
+            )),
+            false,
+        ),
+        Err(e) => (
+            step_failed(&format!(
+                "agentspace: Cannot take {}: {}.",
+                agentspace_hosts::host_run_lock_path_keyed(home, key).display(),
+                error_text(&e)
+            )),
+            true,
+        ),
     };
     log.failed("run", &failure);
+    if noted {
+        leave_note(home, key, SetupCause::Log, log);
+    }
     Err(failure)
 }
 
@@ -744,7 +762,8 @@ fn place_and_record(
 /// leaves the host ready and the leases pending, warns, and the run still exits 0. Then, when the
 /// run succeeded, it records the success (D77; pins P22, P23 and P24), and otherwise writes
 /// nothing. `full` is the fingerprint of a full run whose resync logged `resync done`, which the
-/// success records with it (D162 Q2), and `None` for a quick start or any other run.
+/// success records with it (D162 Q2), and `None` for a quick start or any other run. Whether the
+/// placement failed ([`placement_failed`]), for the run's note.
 fn place_and_record_for(
     ctx: &Context,
     env: Env<'_>,
@@ -753,7 +772,7 @@ fn place_and_record_for(
     say: &dyn Say,
     log: &Log,
     full: Option<&Fingerprint>,
-) {
+) -> bool {
     let placed = driver_context(ctx, env).and_then(|d| place_pending(&d, key));
     match &placed {
         Ok(placed) => log_placed(log, placed),
@@ -769,12 +788,14 @@ fn place_and_record_for(
     if succeeded(&placed) {
         record_success_for(home, key, log, full);
     }
+    placement_failed(&placed)
 }
 
 /// Step 9 of a full run and its end (D162 Q2): [`place_and_record_for`], whose success records
 /// `full_run_at` and the fingerprint computed at the run's start, `now_print`, with
 /// `last_success_at` in one write, only when there is one and the run's resync logged `resync
-/// done` (`resynced`). Otherwise a success records `last_success_at` alone.
+/// done` (`resynced`). Otherwise a success records `last_success_at` alone. Whether the placement
+/// failed, as [`place_and_record_for`] answers it.
 #[allow(clippy::too_many_arguments)]
 fn finish_full_run(
     ctx: &Context,
@@ -785,9 +806,18 @@ fn finish_full_run(
     log: &Log,
     now_print: &Result<Fingerprint, NoFingerprint>,
     resynced: bool,
-) {
+) -> bool {
     let full = now_print.as_ref().ok().filter(|_| resynced);
-    place_and_record_for(ctx, env, home, key, say, log, full);
+    place_and_record_for(ctx, env, home, key, say, log, full)
+}
+
+/// Whether step 9 failed, by its result, for the run's note (D197 W1): the call as a whole, or the
+/// placing of one lease. **A lease answered `unsatisfiable` or left for the next run is not a
+/// failure**, though the latter keeps the run from having [`succeeded`].
+fn placement_failed(placed: &Result<PendingPlaced, Failure>) -> bool {
+    placed.as_ref().map_or(true, |p| {
+        p.unplaced.iter().any(|u| matches!(u, Unplaced::Failed(_)))
+    })
 }
 
 /// Whether the run succeeded, by step 9's result (D77's change note, pin P22): the call returned
@@ -889,11 +919,14 @@ pub(crate) fn run_keyed(
     let platform = crate::seam_for(&key.platform)?;
 
     // Step 1: the record, and the project list only for a host with no record, which the list
-    // MUST approve on the host's platform (D54, D91).
-    let hosts = read_hosts(&home)?;
+    // MUST approve on the host's platform (D54, D91). Each failure here leaves its note only where
+    // the host's folder is there already (D197 W1).
+    let early = |cause: SetupCause| leave_early_note(&home, key, cause);
+    let hosts = read_hosts(&home).inspect_err(|_| early(SetupCause::Unreadable))?;
     if agentspace_hosts::host_for_keyed(&hosts, key).is_none() {
         let list_path = agentspace_hosts::projects_path(&home);
         let projects = agentspace_hosts::read_projects(&home).map_err(|e| {
+            early(SetupCause::Unreadable);
             step_failed(&format!(
                 "agentspace: The project list {} cannot be read: {}.",
                 list_path.display(),
@@ -903,12 +936,14 @@ pub(crate) fn run_keyed(
             ))
         })?;
         if !agentspace_hosts::is_listed(&projects, project) {
+            early(SetupCause::NotListed);
             return Err(step_failed(&format!(
                 "agentspace: Project '{project}' has no host and is not in {}, so no host is made for it.",
                 list_path.display()
             )));
         }
         if !agentspace_hosts::is_approved(&projects, project, &key.platform) {
+            early(SetupCause::NotApproved);
             return Err(step_failed(&format!(
                 "agentspace: Project '{project}' has no host on {}, and {} does not approve that platform for it, so no host is made for it.",
                 key.platform,
@@ -918,26 +953,29 @@ pub(crate) fn run_keyed(
     }
 
     // Step 2: the log, then the lock, both in the host's own folder.
-    let log = open_log(&agentspace_hosts::host_log_path_keyed(&home, key))?;
+    let log = open_log(&agentspace_hosts::host_log_path_keyed(&home, key))
+        .inspect_err(|_| early(SetupCause::Log))?;
     let _run_lock = take_run_lock_for(&home, key, &log)?;
 
     // Step 3.
-    let now = agentspace_state::format_time(agentspace_state::now());
-    let was_ready = record_start_for(&home, key, &now).inspect_err(|f| log.failed("run", f))?;
+    let started = agentspace_state::now();
+    let now = agentspace_state::format_time(started);
+    let was_ready = record_start_for(&home, key, &now).inspect_err(|f| {
+        log.failed("run", f);
+        leave_note(&home, key, SetupCause::Record, &log);
+    })?;
     log.line("run", "begun", None);
-    // What the run before was refused is this run's to find again, or not (D195 R4).
-    if let Err(e) = agentspace_hosts::remove_run_refused(&home, key) {
-        log_note_failed(&log, &e);
-    }
+    drop_note_as_new(&home, key, started, &log);
     say.progress(
         &format!("Provisioning the host of '{}'...", shown_host(key)),
         None,
     );
 
-    let fail = |step: &str, f: Failure| -> Failure {
-        log.failed(step, &f);
+    // Each step's name in the log is its cause's word.
+    let fail = |step: SetupCause, f: Failure| -> Failure {
+        log.failed(step.word(), &f);
         record_failure_for(&home, key, was_ready, &log);
-        note_refusal(&home, key, &f, &log);
+        leave_note(&home, key, cause_of(step, &f), &log);
         f
     };
 
@@ -954,7 +992,7 @@ pub(crate) fn run_keyed(
     // Step 4: its type found in steps 4.1 to 4.4, then deploy's existence check and steps 1 to 5
     // (never its `sync`) with `-InstanceType` when a type was found, and none otherwise (D68, D71;
     // pin P26). A step 4 that failed before it found a type logs no `type` field (pin P24).
-    let found = find_type_for(ctx, env, &home, key).map_err(|f| fail("deploy", f))?;
+    let found = find_type_for(ctx, env, &home, key).map_err(|f| fail(SetupCause::Deploy, f))?;
     let type_field = found.map(|t| format!("type={}", log_field(t)));
     let deployed = deploy::host_stack_creating(ctx, ca_env, key, platform, found, say, aws, seams);
     let instance_id = match deployed {
@@ -967,7 +1005,10 @@ pub(crate) fn run_keyed(
                 log: &log,
                 aws,
             };
-            return Err(deploy_failed(ctx, env, &at, type_field.as_deref(), failed));
+            let f = deploy_failed(ctx, env, &at, type_field.as_deref(), failed);
+            // Never `refused`, which is the patch check's alone: a deploy AWS denies is `deploy`.
+            leave_note(&home, key, SetupCause::Deploy, &log);
+            return Err(f);
         }
     };
     log.line_with("deploy", "done", type_field.as_deref(), None);
@@ -977,7 +1018,7 @@ pub(crate) fn run_keyed(
     // command takes from its host"; D144 C1).
     let alias = key.operator_alias();
     // In the host's region, its record's as the deploy left it (D183 R2).
-    let region = host_region(&home, key).map_err(|f| fail("start", f))?;
+    let region = host_region(&home, key).map_err(|f| fail(SetupCause::Start, f))?;
     agentspace_run::forget_ready_instance();
     agentspace_box::start_and_wait_for_on(
         aws,
@@ -989,7 +1030,7 @@ pub(crate) fn run_keyed(
         platform,
         &crate::LoggedStart::operator(ctx, key),
     )
-    .map_err(|f| fail("start", f))?;
+    .map_err(|f| fail(SetupCause::Start, f))?;
     // The programs from here on do not wait for the instance again (D172 K13).
     agentspace_run::note_ready_instance(&instance_id);
     log.line("start", "done", None);
@@ -997,12 +1038,12 @@ pub(crate) fn run_keyed(
     // Step 6: sync, its patch wait and its forced push included. A wait that ended on `failed` is
     // recorded in the step's line, since a detached run's warning reaches no one (pin P27).
     let outcome = crate::syncing::sync_key(ctx, ca_env, key, say, aws, remote, seams)
-        .map_err(|f| fail("sync", f))?;
+        .map_err(|f| fail(SetupCause::Sync, f))?;
     log_sync_done(&log, outcome);
 
     // Step 7: bootstrap.
     crate::bootstrap_keyed_using(ctx, ca_env, key, say, aws, remote, seams)
-        .map_err(|f| fail("bootstrap", f))?;
+        .map_err(|f| fail(SetupCause::Bootstrap, f))?;
     log.line("bootstrap", "done", None);
 
     // Step 7's resync (D132; Q1's ruling): a second `sync`, after the bootstrap and before the
@@ -1036,7 +1077,10 @@ pub(crate) fn run_keyed(
     );
 
     // Step 8.
-    record_ready_for(&home, key, &instance_id).inspect_err(|f| log.failed("record", f))?;
+    record_ready_for(&home, key, &instance_id).inspect_err(|f| {
+        log.failed("record", f);
+        leave_note(&home, key, SetupCause::Record, &log);
+    })?;
     log.line("record", "done", None);
     say.progress(
         &format!("Recorded the host of '{}' as ready.", shown_host(key)),
@@ -1044,7 +1088,7 @@ pub(crate) fn run_keyed(
     );
 
     // Step 9, and the run's success when it succeeded, with its fingerprint (D162 Q2).
-    finish_full_run(ctx, env, &home, key, say, &log, &now_print, resynced);
+    let unplaced = finish_full_run(ctx, env, &home, key, say, &log, &now_print, resynced);
 
     // Step 10: the sign-in line, only for a host that was not ready. From v0.08 a host runs only
     // while its project holds a live lease (D56), so the sign-ins are made under one (pin P20). A
@@ -1052,6 +1096,7 @@ pub(crate) fn run_keyed(
     if !was_ready {
         say.progress(sign_in_line(&key.platform), None);
     }
+    settle_note(&home, key, unplaced, &log);
     log.line("run", "done", None);
     Ok(())
 }
@@ -1154,25 +1199,73 @@ fn quick_start(
     };
     agentspace_run::note_ready_instance(&instance_id);
     log.line("start", "done", None);
-    record_ready_for(home, key, &instance_id).inspect_err(|f| log.failed("record", f))?;
+    record_ready_for(home, key, &instance_id).inspect_err(|f| {
+        log.failed("record", f);
+        leave_note(home, key, SetupCause::Record, log);
+    })?;
     log.line("record", "done", None);
     say.progress(
         &format!("Recorded the host of '{}' as ready.", shown_host(key)),
         None,
     );
-    place_and_record_for(ctx, env, home, key, say, log, None);
+    let unplaced = place_and_record_for(ctx, env, home, key, say, log, None);
+    settle_note(home, key, unplaced, log);
     log.line("run", "done", None);
     Ok(true)
 }
 
-/// Leaves the host's `run-refused` note when `failure`, which ends the run, is a patch check AWS
-/// refused, at its send or in its result, so that a lease command can say why its lease stays
-/// `pending` (D195 R4; `agentspace_hosts::write_run_refused`). A run that ends any other way leaves
-/// none, and a note that cannot be written changes nothing but the run's log.
-fn note_refusal(home: &Path, key: &HostKey, failure: &Failure, log: &Log) {
-    if agentspace_box::is_refused_check(&failure.message)
-        && let Err(e) = agentspace_hosts::write_run_refused(home, key, agentspace_state::now())
-    {
+/// The cause of a run that `failure` ended at `step` (D195 R4, D197 W1): `refused` when it is a patch
+/// check AWS refused, at its send or in its result, whatever the step, and the step itself otherwise.
+fn cause_of(step: SetupCause, failure: &Failure) -> SetupCause {
+    if agentspace_box::is_refused_check(&failure.message) {
+        SetupCause::Refused
+    } else {
+        step
+    }
+}
+
+/// Leaves the host's `run-refused` note of `cause`, as of now, over the one before, so that a lease
+/// command can say why its lease stays `pending` (D197 W1; `agentspace_hosts::write_run_note`). A
+/// note that cannot be written changes nothing but the run's log.
+fn leave_note(home: &Path, key: &HostKey, cause: SetupCause, log: &Log) {
+    if let Err(e) = agentspace_hosts::write_run_note(home, key, cause, agentspace_state::now()) {
+        log_note_failed(log, &e);
+    }
+}
+
+/// [`leave_note`] for a run that fails before it has its log and its lock, so nothing says it when
+/// the note cannot be written. **It MUST leave one only where the host's folder is there already,
+/// and MUST NOT make the folder**, and MUST write nothing while another run holds the host's
+/// `provision.lock`, which it tries once, without waiting, and holds as it writes.
+fn leave_early_note(home: &Path, key: &HostKey, cause: SetupCause) {
+    if !agentspace_hosts::host_dir_keyed(home, key).is_dir() {
+        return;
+    }
+    let lock = agentspace_hosts::try_run_lock_keyed(home, key);
+    if matches!(lock, Ok(None)) {
+        return;
+    }
+    let _ = agentspace_hosts::write_run_note(home, key, cause, agentspace_state::now());
+}
+
+/// As a run begins, removes a note that is not older than the run's own start, `started`, the
+/// second step 3 recorded: one of the same second, or one from after it when the clock has stepped
+/// back. A reader takes such a note as this run's own (driver.md, check_setup). **Every other note
+/// MUST stay until the run ends** (D197 W2).
+fn drop_note_as_new(home: &Path, key: &HostKey, started: i64, log: &Log) {
+    let as_new = agentspace_hosts::read_run_note(home, key).is_some_and(|n| n.at >= started);
+    if as_new && let Err(e) = agentspace_hosts::remove_run_note(home, key) {
+        log_note_failed(log, &e);
+    }
+}
+
+/// The note as a run that reached its end leaves it, the last thing before its `run done` line
+/// (D197 W1, W2): `place` when a pending lease could not be placed (`unplaced`), and none, whatever
+/// run left it, when nothing failed.
+fn settle_note(home: &Path, key: &HostKey, unplaced: bool, log: &Log) {
+    if unplaced {
+        leave_note(home, key, SetupCause::Place, log);
+    } else if let Err(e) = agentspace_hosts::remove_run_note(home, key) {
         log_note_failed(log, &e);
     }
 }
@@ -1631,10 +1724,28 @@ mod tests {
         );
     }
 
-    /// D195 R4: a failure that is a refused patch check, at its send or in its result, leaves the
-    /// host's note, as new as the failure; any other leaves none, and logs nothing.
+    /// A throwaway home with the folder of `example`'s `linux/arm64` host in it, and its log open.
+    fn noting(name: &str) -> (Scratch, PathBuf, HostKey, Log) {
+        let dir = Scratch::new(name);
+        let home = dir.path().to_path_buf();
+        let key = HostKey::linux_arm64("example");
+        let log = open_log(&agentspace_hosts::host_log_path_keyed(&home, &key)).unwrap();
+        (dir, home, key, log)
+    }
+
+    fn note_cause(home: &Path, key: &HostKey) -> Option<SetupCause> {
+        agentspace_hosts::read_run_note(home, key).map(|n| n.cause)
+    }
+
+    fn log_text(home: &Path, key: &HostKey) -> String {
+        std::fs::read_to_string(agentspace_hosts::host_log_path_keyed(home, key)).unwrap()
+    }
+
+    /// D195 R4, D197 W1: a failure that is a refused patch check, at its send or in its result, is
+    /// `refused` whatever the step it ended; any other failure is its step's own cause, one that
+    /// only names an access denial included.
     #[test]
-    fn only_a_refused_check_leaves_the_hosts_note() {
+    fn a_refused_check_is_the_cause_whatever_the_step_and_nothing_else_is() {
         const ID: &str = "i-1234567890abcdef0";
         let denied = agentspace_operator_api::AwsError::Failed("(AccessDenied)".to_string());
         let refused = [
@@ -1648,38 +1759,182 @@ mod tests {
             "agentspace: The toolchain bootstrap failed on the instance.".to_string(),
             agentspace_operator_api::SIGN_IN_MESSAGE.to_string(),
         ];
-        for (messages, noted) in [(&refused[..], true), (&other[..], false)] {
-            for message in messages {
-                let dir = Scratch::new("provision-note");
-                let home = dir.path().to_path_buf();
-                let key = HostKey::linux_arm64("example");
-                let path = agentspace_hosts::host_log_path_keyed(&home, &key);
-                let log = open_log(&path).unwrap();
-                let before = agentspace_state::now();
-                note_refusal(&home, &key, &step_failed(message), &log);
-                let note = agentspace_hosts::read_run_refused(&home, &key);
-                assert_eq!(note.is_some_and(|at| at >= before), noted, "{message}");
-                drop(log);
-                assert_eq!(std::fs::read_to_string(&path).unwrap(), "", "{message}");
+        for step in [
+            SetupCause::Deploy,
+            SetupCause::Start,
+            SetupCause::Sync,
+            SetupCause::Bootstrap,
+        ] {
+            for message in &refused {
+                assert_eq!(cause_of(step, &step_failed(message)), SetupCause::Refused);
+            }
+            for message in &other {
+                assert_eq!(cause_of(step, &step_failed(message)), step, "{message}");
             }
         }
     }
 
-    /// A note that cannot be written is one line of the log.
+    /// Every cause is left as itself, as of now, over the note before, with no line in the log.
     #[test]
-    fn a_note_that_cannot_be_written_is_one_line_of_the_log() {
-        let dir = Scratch::new("provision-note-stuck");
-        let home = dir.path().to_path_buf();
-        let key = HostKey::linux_arm64("example");
-        let path = agentspace_hosts::host_log_path_keyed(&home, &key);
-        let log = open_log(&path).unwrap();
-        std::fs::create_dir(agentspace_hosts::host_run_refused_path_keyed(&home, &key)).unwrap();
-        let message = agentspace_box::refused_check("i-1234567890abcdef0", false);
-        note_refusal(&home, &key, &step_failed(&message), &log);
+    fn a_note_is_left_over_the_one_before_and_logs_nothing() {
+        let (_dir, home, key, log) = noting("provision-note");
+        for cause in SetupCause::ALL {
+            let before = agentspace_state::now();
+            leave_note(&home, &key, cause, &log);
+            let note = agentspace_hosts::read_run_note(&home, &key).unwrap();
+            assert_eq!(note.cause, cause);
+            assert!(note.at >= before && note.at <= agentspace_state::now());
+        }
         drop(log);
-        let text = std::fs::read_to_string(&path).unwrap();
-        assert_eq!(text.lines().count(), 1, "{text}");
-        assert!(text.contains(" note failed reason="), "{text}");
+        assert_eq!(log_text(&home, &key), "");
+    }
+
+    /// A note that cannot be written, or removed at a run's end, here for a folder in its place, is
+    /// one line of the log each.
+    #[test]
+    fn a_note_that_cannot_be_written_or_removed_is_one_line_of_the_log() {
+        let (_dir, home, key, log) = noting("provision-note-stuck");
+        std::fs::create_dir(agentspace_hosts::host_run_refused_path_keyed(&home, &key)).unwrap();
+        leave_note(&home, &key, SetupCause::Sync, &log);
+        settle_note(&home, &key, true, &log);
+        settle_note(&home, &key, false, &log);
+        // Before the log is open there is none to say it in.
+        leave_early_note(&home, &key, SetupCause::Log);
+        drop(log);
+        let text = log_text(&home, &key);
+        assert_eq!(text.lines().count(), 3, "{text}");
+        assert!(
+            text.lines().all(|l| l.contains(" note failed reason=")),
+            "{text}"
+        );
+    }
+
+    /// As a run begins, a note of its own second or of a later one goes, and an older one stays,
+    /// whatever its cause; one that cannot be read stays too, since it has no time (D197 W2).
+    #[test]
+    fn a_run_drops_a_note_not_older_than_its_start_and_no_other() {
+        const START: i64 = 1_795_075_954;
+        let (_dir, home, key, log) = noting("provision-note-as-new");
+        for cause in SetupCause::ALL {
+            for (at, stays) in [
+                (START - 3600, true),
+                (START - 1, true),
+                (START, false),
+                (START + 1, false),
+                (START + 86_400, false),
+            ] {
+                agentspace_hosts::write_run_note(&home, &key, cause, at).unwrap();
+                drop_note_as_new(&home, &key, START, &log);
+                let left = agentspace_hosts::read_run_note(&home, &key).map(|n| n.at);
+                assert_eq!(left, stays.then_some(at), "{} {at}", cause.word());
+            }
+        }
+        let path = agentspace_hosts::host_run_refused_path_keyed(&home, &key);
+        std::fs::write(&path, "half a no").unwrap();
+        drop_note_as_new(&home, &key, START, &log);
+        assert!(path.exists());
+        drop(log);
+        assert_eq!(log_text(&home, &key), "");
+    }
+
+    /// Which placement results are a failure for the note: the whole call's, or one lease's. One
+    /// answered or left is none, though a lease left keeps the run from having succeeded.
+    #[test]
+    fn a_lease_answered_or_left_is_no_failed_placement() {
+        let id = "8d41b6a2-0c3e-4f57-a1d9-2e6b7c8f9a01".to_string();
+        let refused = || Unplaced::Refused {
+            lease_id: id.clone(),
+        };
+        let left = || Unplaced::Left {
+            lease_id: id.clone(),
+        };
+        let failed = || {
+            Unplaced::Failed(agentspace_driver_ec2::PendingFailure {
+                lease_id: id.clone(),
+                message: "The alias file is not agentspace's.".to_string(),
+            })
+        };
+        for (unplaced, want) in [
+            (vec![], false),
+            (vec![refused()], false),
+            (vec![left()], false),
+            (vec![left(), refused()], false),
+            (vec![failed()], true),
+            (vec![left(), refused(), failed()], true),
+        ] {
+            let count = unplaced.len();
+            let placed = Ok(PendingPlaced {
+                placed: 1,
+                unplaced,
+                stable_alias: Some("It could not be written".to_string()),
+            });
+            assert_eq!(placement_failed(&placed), want, "{count} not placed");
+        }
+        assert!(placement_failed(&Err(step_failed("agentspace: Not read."))));
+    }
+
+    /// A full run's step 9 and its end, as `run_keyed` puts them together: a run whose leases were
+    /// placed, answered or left removes the note of the run before, its resync failed or not, and
+    /// one that could not place a lease leaves `place`. A whole full run ends only on Windows
+    /// (`tests/platform_provision.rs`, `tests/provision_failures.rs`).
+    #[test]
+    fn a_full_runs_end_removes_the_note_unless_a_placement_failed() {
+        let cases: [(&str, Vec<agentspace_state::Record>, Option<&str>, bool); 5] = [
+            ("none", vec![], Some("m9g.xlarge"), false),
+            (
+                "answered",
+                vec![box_lease(1, "ready", "m"), box_lease(2, "pending", "l")],
+                Some("m9g.xlarge"),
+                false,
+            ),
+            ("left", vec![box_lease(1, "pending", "m")], None, false),
+            (
+                "failed",
+                vec![box_lease(1, "pending", "m")],
+                Some("m9g.xlarge"),
+                true,
+            ),
+            (
+                "both",
+                vec![box_lease(1, "pending", "l"), box_lease(2, "pending", "m")],
+                Some("m9g.xlarge"),
+                true,
+            ),
+        ];
+        for (name, leases, instance_type, fails) in cases {
+            for resynced in [true, false] {
+                let dir = Scratch::new(&format!("note-full-end-{name}"));
+                let ctx = crate::tests::ctx_in(dir.path());
+                let home = full_home(&ctx);
+                legacy(&home);
+                let key = HostKey::linux_arm64(BOX_PROJECT);
+                agentspace_hosts::set_instance_type(&home, BOX_PROJECT, instance_type).unwrap();
+                let bytes = agentspace_state::serialize(&agentspace_state::StateFile {
+                    leases: leases.clone(),
+                })
+                .unwrap();
+                std::fs::write(home.join(".agentspace").join("leases.json"), bytes).unwrap();
+                let log = open_log(&agentspace_hosts::host_log_path_keyed(&home, &key)).unwrap();
+                agentspace_hosts::write_run_note(&home, &key, SetupCause::Sync, 1_795_075_954)
+                    .unwrap();
+                let unplaced = finish_full_run(
+                    &ctx,
+                    &no_env,
+                    &home,
+                    &key,
+                    &Warnings::default(),
+                    &log,
+                    &Ok(full_print()),
+                    resynced,
+                );
+                // Still the run before's while anything of this run is left to do.
+                assert_eq!(note_cause(&home, &key), Some(SetupCause::Sync), "{name}");
+                settle_note(&home, &key, unplaced, &log);
+                let want = fails.then_some(SetupCause::Place);
+                assert_eq!(note_cause(&home, &key), want, "{name}, resync {resynced}");
+                assert!(!log_text(&home, &key).contains(" note "), "{name}");
+            }
+        }
     }
 
     /// Pin S-RUNLOG: a failed stable alias write leaves every lease placed, so it is no failure of
@@ -2884,5 +3139,6 @@ mod tests {
             " run failed reason=A provisioning run for 'example' is already running.\n"
         ));
         assert!(!agentspace_hosts::hosts_path(&home).exists());
+        assert_eq!(note_cause(&home, &HostKey::linux_arm64("example")), None);
     }
 }

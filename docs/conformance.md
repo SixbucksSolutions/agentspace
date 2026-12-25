@@ -6213,14 +6213,14 @@ fails.
 | `rc2-profile-unasked` | `send-command` carries `--profile` whether or not the profile is there | The settings file that holds no such profile, and the header with a blank after `[` |
 | `rc3-env-file-only` | Only the file `AWS_CONFIG_FILE` names is read | The profile in `.aws\config` under `USERPROFILE` |
 | `rc4-result-not-refused` | A result `Failed` with `AccessDenied` is not taken as refused | Every case of a refusal found in a result, the quick start's included |
-| `rc5-no-note` | A provisioning run that is refused writes no note | The five refused provisioning runs |
+| `rc5-no-note` | A provisioning run that is refused writes no note; the other causes do (re-made by #0529) | The five refused provisioning runs, and the note of the run before, whose refused run writes none |
 | `rc6-signin-first` | Without the profile, the cause names the sign-in before the profile | The refusal in a result without the profile, of a provisioning run and of `up` |
 | `rc7-send-not-refused` | A send AWS refused is taken as any failed send | The refusals at the send, the half-made profile's included |
 | `rc8-profile-words-missed` | The words `source_profile`, `source profile` and the profile's name are no refusal | The CLI's six wordings |
 | `rc9-any-failed-refused` | `Failed` with any `StatusDetails` is taken as refused | The command that ends `Failed` with `Failed`, in `sync` and in the guard |
 | `rc10-words-without-profile` | Those words are a refusal with no profile too | The send that names them without the profile |
-| `rc11-note-kept` | No run removes the note | The note of the run before |
-| `rc12-note-any-failure` | Every failed run writes the note | The run that fails for another reason |
+| `rc11-note-kept` | A run that ends well does not remove the note (re-made by #0529) | The note of the run before, and [E1.14-T01-S08's](#e114-t01-s08s-cases-and-plants) results of a run that ends with no failure |
+| `rc12-note-any-failure` | Every failed run writes `refused` (re-made by #0529) | The run that fails at its bootstrap, and [E1.14-T01-S08's](#e114-t01-s08s-cases-and-plants) results of a run that fails for another cause |
 | `rc13-resync-writes-note` | A refused resync writes the note | The refusal after bootstrap |
 | `rc14-up-fails` | A person's `up` fails on a refused check | The four refusals a person's `up` meets, and the refused quick start |
 | `rc15-up-ignores-every-failure` | A person's `up` goes on past any failed send | The send that fails for another reason |
@@ -6255,10 +6255,71 @@ fails.
 - **A plant MAY fail results that carry no tag of it**, where another case shows the same behavior;
   `scripts\plant-verdict.ps1` counts them as untagged.
 - **What no case shows:** a real refusal by AWS, which the keeper's live check at the install shows; the role and its
-  policy; a note that cannot be written or removed; a note whose removal and a new run race a `--wait`; and a settings
-  file that cannot be read.
+  policy; a note that cannot be written or removed (shown from #0529 by `unwritable` of
+  `test-setup-note.ps1`); a note whose removal and a new run race a `--wait`; and a settings file that cannot be
+  read.
 - **The lanes run only on Windows**, so these files were parse-checked and alias-checked on the EC2 host and the cases
   not run there. Their runs, plants included, are the turn's Windows runner's.
+
+### E1.14-T01-S08's cases and plants
+
+**RFC 2119 keywords again.** E1.14-T01-S08 (#0529) has a provisioning run leave the note `run-refused` for every cause
+it fails for, not for a refused command alone: one line, the time and `This host's setup failed: <word>.`, with the
+word `not-listed`, `not-approved`, `unreadable`, `log`, `record`, `deploy`, `start`, `sync`, `bootstrap` or `place`,
+and for a refusal the sentence of v1.13 unchanged. A run no longer removes the note as it begins, but for one that is
+not older than its own start; a run that ends with no failure removes it, as its last act before `run done`. What a
+lease command says does not change. **A build before #0529 fails every result that expects a note of another cause,
+and a build with it MUST pass every result line.** A case reads a note as its whole bytes, and no failure reason quotes
+them.
+
+| File | Cases it holds, or what changed | Spec section | Card |
+|---|---|---|---|
+| `conformance/operator/test-setup-note.ps1`, new | 28 results: step 1's failures with the host's folder, without it and under a held lock (6), the log and the lock (2), each step that ends a run (6), the registry at the start, the end and a quick start (3), a placement that fails (2), a run that ends with no failure (4), and the note's life (5) | [operator.md, provision](operator.md#provision) and [state.md, The provisioning run's refused note](state.md#the-provisioning-runs-refused-note) | #0529 |
+| `conformance/operator/test-run-command-role.ps1`, changed | 27 results, as before: `note-early` now shows that a run failing at its bootstrap replaces an older refused note with one of `bootstrap`, new in time, where it showed the note removed; the five refused runs read the note's whole bytes | [operator.md, provision](operator.md#provision) | #0529 |
+| `conformance/lease-cli/test-run-refused-note.ps1`, changed | 24 results, 9 of them new: `get`, `get --wait` and `create --wait` for a counting note of another cause, one of an unknown word, and a `refused` one without its line feed | [lease-api.md, agentspace lease get](lease-api.md#agentspace-lease-get) | #0529 |
+| `conformance/operator/test-unmet-host-provision-start.ps1`, changed | No result added or dropped: a run that cannot open its log, and an unlisted project whose host's folder is there, now try `provision.lock`, so those two results ask that no lock is left held, where they asked that no lock file was made | [operator.md, provision](operator.md#provision) | #0529 |
+
+**The plants** (one fault each; a result's tag names the plants it MUST fail under). Every patch is in
+`conformance/operator/plants/patches`, those of `sn10` to `sn12` too, whose results are the lease CLI's; that folder's
+README gives the file each one edits and the Rust tests it fails. The names below are each result's `-Case` key, and a
+role result is named as `role:<key>`.
+
+| Plant | The fault | The results tagged with it |
+|---|---|---|
+| `rc5-no-note` | A refused run writes no note; the other causes do | `role:provision-result`, `-result-role`, `-send`, `-send-role`, `-half-made` and `role:note-removed` |
+| `rc11-note-kept` | A run that ends well does not remove the note | `removed`, `removed-quick`, `left`, `refused-lease`, `kept-while-running`, `unwritable` and `role:note-removed` |
+| `rc12-note-any-failure` | Every failed run writes `refused` | `not-listed`, `not-approved`, `unreadable-list`, `unreadable-registry`, `log-folder`, `log-lock`, `deploy`, `deploy-signin`, `deploy-leases`, `start`, `sync`, `bootstrap`, `record-start`, `record-end`, `record-quick`, `place-call`, `place-lease`, `replaced` and `role:note-early` |
+| `sn1-only-refused` | A failure other than a refusal writes no note | The results `rc12` tags, and `unwritable` |
+| `sn2-step-before-refused` | A refusal is noted under its step's name | The five refused provisioning runs of the role file |
+| `sn3-removed-as-it-begins` | The run removes any note as it records its start | `kept-while-running` |
+| `sn4-early-makes-folder` | A step 1 failure makes the host's folder and notes there | `early-no-folder` |
+| `sn5-early-none` | Step 1's failures and an unopened log leave no note | `not-listed`, `not-approved`, `unreadable-list`, `unreadable-registry` and `log-folder` |
+| `sn6-held-lock-notes` | A run that finds the lock held leaves a note | `held-run` |
+| `sn7-same-second-kept` | A note no older than the run's start is left as the run begins | `future` |
+| `sn8-place-none` | A failed placement leaves no note | `place-call` and `place-lease` |
+| `sn9-left-is-failure` | A lease left counts as a failed placement | `left` |
+| `sn10-any-cause-refused` | The driver answers `Refused` for any cause | The lease CLI's three results for a note of another cause |
+| `sn11-unknown-cause-read` | A note of an unknown word is read as `refused` | The lease CLI's three results for a note of an unknown word |
+| `sn12-half-note-read` | A note without its line feed is read | The lease CLI's three results for the half-written note |
+| `sn13-early-ignores-lock` | An early failure writes its note though another run holds the lock | `early-held` |
+
+- **A plant MAY fail results that carry no tag of it.** `sn4-early-makes-folder` also fails the results of
+  `test-unmet-host-provision-start.ps1` that ask for no `hosts\` folder after a step 1 refusal.
+- **What the lane cannot show, and the subject of the Rust test that does:**
+  - A note of the very second a run starts in: a case cannot choose that second, so `future` seeds a later one. The
+    crate test of what a run drops as it begins holds the same second, a later one and an older one.
+  - An early failure's note that cannot be written, which nothing says: the crate test of a note that cannot be
+    written or removed.
+  - A `start` cause from the host's region, which the run reads from the registry between its deploy and its start,
+    where no stand-in is called: the crate tests of each cause's note.
+  - A failed `success` write, which needs the registry to fail between the placement and the run's end, where no
+    stand-in is called; and `quick failed`, after which the run goes on and its own end decides the note: no case shows
+    that either leaves none of its own.
+  - A run that is killed, which leaves the note of the run before: `kept-while-running` shows only that the note is
+    there while a run works.
+- **The lanes run only on Windows**, so these files were parse-checked and alias-checked on the EC2 host, their new
+  note checks proven there on planted values, and the cases not run there. Their runs, plants included, are the turn's
+  Windows runner's.
 
 ## The gaps
 
@@ -6403,7 +6464,7 @@ check that shows it, never "Later".
 | driver.md: place_pending, and a run's records | `test-unmet-host-provision-place.ps1`, with a seeded lease state file: a failure costing one lease while the others are placed, a killed placement's leftovers removed first, a lease released meanwhile never placed, a missing ProxyCommand program leaving every lease `pending`, and the ready-host rule. That `place_pending` takes the lock once per lease is the driver crate's own test, `tests\pending_place_pending.rs` ([operator.md, Which checks show it](operator.md#which-checks-show-it); architect, 2026-11-21) | A real run placing a real lease: D53's check of a first agentspace lease |
 | operator.md: the command line, `-Host` and `-All`, the host registry, signing, the operator's folder and its sweep | `test-unmet-host-commands-line.ps1`, `test-unmet-host-commands.ps1`, `test-unmet-host-commands-all.ps1`, `test-unmet-host-commands-up.ps1`, `test-unmet-host-deploy.ps1` (the registry's write, with `test-unmet-host-deploy-registry.ps1`) and `test-unmet-host-deploy-folders.ps1` (the operator's folder and its sweep) | Every command with `-Host` started from Git Bash (#0027, carried by D55): E0.07-T05-S01's live check. The laptop's AWS sign-in needing no new permission (D44): E0.07-T05-S01's live check, by its run with today's sign-in |
 | operator.md: `deploy -Host`, its arguments, the stack's status, `stack-parameters.json` and `-InstanceType` | `test-unmet-host-deploy.ps1` and `test-unmet-host-deploy-registry.ps1`, through the stand-in `aws` | `deploy -Host` creating a stack, and the host coming up from it: E0.07-T05-S01's live check. The box's stack's change set: D53's check, shown by E0.07-T01-S05 (#0145) and checked again by E0.07-T05-S01 (#0159) as its step 5 |
-| operator.md: `provision`, its steps, records, log lines and locks | `test-unmet-host-provision.ps1` (the steps, records, log and ready-host rule), `test-unmet-host-provision-failures.ps1` (each step failing), `test-unmet-host-provision-start.ps1` (the first steps, the locks and steps 3 and 8 on the registry), `test-unmet-host-provision-place.ps1` (step 9) and `test-unmet-host-provision-zone.ps1` (step 4.4's refusal of the leases when no zone offers their type, from v1.11), run as `provision -Host <project>` with the seam set | `provision` making a real host: E0.07-T05-S01's live check |
+| operator.md: `provision`, its steps, records, log lines and locks | `test-unmet-host-provision.ps1` (the steps, records, log and ready-host rule), `test-unmet-host-provision-failures.ps1` (each step failing), `test-unmet-host-provision-start.ps1` (the first steps, the locks and steps 3 and 8 on the registry), `test-unmet-host-provision-place.ps1` (step 9), `test-unmet-host-provision-zone.ps1` (step 4.4's refusal of the leases when no zone offers their type, from v1.11) and `test-setup-note.ps1` (the note a run leaves of why it failed, from v1.14), run as `provision -Host <project>` with the seam set | `provision` making a real host: E0.07-T05-S01's live check |
 | operator.md: `bootstrap` | `test-unmet-host-bootstrap-sync.ps1`: its ssh's arguments, the script's bytes on its stdin, and its failure message | `bootstrap` installing the toolchain, and a second run changing nothing that matters: E0.07-T05-S01's live check |
 | operator.md: `sync -Host` and `sync -All` | `test-unmet-host-bootstrap-sync.ps1`: the host's alias in every ssh and scp, and the calls in order for `sync`, `sync -Host` and `sync -Host swimcoach`; `test-unmet-host-bootstrap-sync-all.ps1`: `sync -All`'s `system\` and one build, its `Host` lines, a skipped host, the closing count and its exit code | `sync` on a new host, its copies, the install and the CA it trusts, and `sync -All`'s copies to real hosts: E0.07-T05-S01's live check. `go` and `ssh-keygen` have no seam ([operator.md Q30](operator.md#open-questions)) |
 | operator.md: the operator's alias file and certificate | `test-unmet-host-alias-file.ps1`: the alias file's bytes, the `Include` line, a foreign file refused, a lease's `create` and `release` leaving it, and that the operator never writes agentspace's known-hosts file; `test-unmet-host-alias-no-proxy-program.ps1`: the refusal without `agentspace-ssh-proxy.exe` beside the operator; `test-unmet-host-alias-certificate.ps1`: the certificate's fields against a throwaway CA | A new host accepting the operator's certificate, and its key accepted on first use into agentspace's known-hosts file: E0.07-T05-S01's live check |

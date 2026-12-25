@@ -1,0 +1,14 @@
+diff --git a/crates/agentspace-sync/src/provision.rs b/crates/agentspace-sync/src/provision.rs
+index c9d4537..607799a 100644
+--- a/crates/agentspace-sync/src/provision.rs
++++ b/crates/agentspace-sync/src/provision.rs
+@@ -1238,9 +1238,6 @@ fn leave_note(home: &Path, key: &HostKey, cause: SetupCause, log: &Log) {
+ /// and MUST NOT make the folder**, and MUST write nothing while another run holds the host's
+ /// `provision.lock`, which it tries once, without waiting, and holds as it writes.
+ fn leave_early_note(home: &Path, key: &HostKey, cause: SetupCause) {
+-    if !agentspace_hosts::host_dir_keyed(home, key).is_dir() {
+-        return;
+-    }
+     let lock = agentspace_hosts::try_run_lock_keyed(home, key);
+     if matches!(lock, Ok(None)) {
+         return;

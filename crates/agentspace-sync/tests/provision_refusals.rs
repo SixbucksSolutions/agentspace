@@ -6,15 +6,57 @@
 //!
 //! RFC 2119 keywords, and the capitals are load-bearing. Each case runs the crate's hidden
 //! `provision_using` in a child of the test binary, under a throwaway home, and checks the message,
-//! the log, that the registry was left as it was, and that no program was started.
+//! the log, that the registry was left as it was, that no program was started, and what is in the
+//! host's `run-refused` note: a refusal at step 1 leaves one only where the host's folder is there
+//! already, and a held lock leaves none (D197 W1; #0529).
 #![cfg(windows)]
 
 mod common;
 mod hostcalls;
 
+use agentspace_hosts::SetupCause;
 use common::hosts::*;
 use common::*;
 use hostcalls::setup::*;
+
+/// The note of an older run than any here.
+const OLD_NOTE: &str = "2026-11-19T08:12:34Z This host's setup failed: place.\n";
+
+/// Leaves [`OLD_NOTE`] in the host's folder, which it makes.
+fn old_note(rig: &Rig) {
+    let rel = format!(".agentspace/hosts/{PROJECT}/run-refused");
+    rig.write_home(&rel, OLD_NOTE.as_bytes());
+}
+
+/// The cause and the time of the host's note.
+fn note(rig: &Rig) -> Option<agentspace_hosts::RunNote> {
+    let key = agentspace_hosts::HostKey::linux_arm64(PROJECT);
+    agentspace_hosts::read_run_note(&rig.home, &key)
+}
+
+/// The run wrote the host's note of `want` over the older one.
+fn noted(rig: &Rig, want: SetupCause) {
+    let old = agentspace_state::parse_time(&OLD_NOTE[..20]);
+    let note = note(rig);
+    rig.check(
+        note.is_some_and(|n| n.cause == want && Some(n.at) > old),
+        &format!(
+            "The note MUST be this run's `{}`, and its cause is {:?}",
+            want.word(),
+            note.map(|n| n.cause.word())
+        ),
+    );
+}
+
+/// The older run's note is as it was.
+fn note_kept(rig: &Rig) {
+    let key = agentspace_hosts::HostKey::linux_arm64(PROJECT);
+    let path = agentspace_hosts::host_run_refused_path_keyed(&rig.home, &key);
+    rig.check(
+        std::fs::read(path).is_ok_and(|b| b == OLD_NOTE.as_bytes()),
+        "The older run's note MUST be left as it was",
+    );
+}
 
 /// Nothing was started, nothing was made for the host, and the registry is what it was.
 fn changed_nothing(rig: &Rig, before: &Option<Vec<u8>>, what: &str) {
@@ -131,12 +173,69 @@ fn a_project_with_a_record_is_provisioned_whatever_the_list_holds() {
     });
 }
 
+/// Step 1's refusals where the host's folder is there: the note, and still no log and no record.
+fn refused_in_a_folder(spoil: fn(&Rig), want: SetupCause) {
+    let rig = prov_rig(Kind::NoRecord);
+    old_note(&rig);
+    spoil(&rig);
+    rig.run(move |rig| {
+        let before = rig.hosts_bytes();
+        let say = rig.say();
+        rig.failure(rig.do_provision(&say, PROJECT), "provision");
+        changed_nothing(rig, &before, "A refusal at step 1");
+        rig.check(
+            rig.provision_log(PROJECT).is_none(),
+            "A refusal at step 1 MUST make no log",
+        );
+        noted(rig, want);
+    });
+}
+
+#[test]
+fn an_unlisted_project_whose_host_folder_is_there_leaves_not_listed() {
+    refused_in_a_folder(|rig| rig.list_projects(&["other"]), SetupCause::NotListed);
+}
+
+#[test]
+fn an_unreadable_project_list_leaves_unreadable_where_the_folder_is_there() {
+    refused_in_a_folder(
+        |rig| rig.write_home(".agentspace/projects.json", b"{ not json"),
+        SetupCause::Unreadable,
+    );
+}
+
+#[test]
+fn an_unreadable_registry_leaves_unreadable_where_the_folder_is_there() {
+    refused_in_a_folder(
+        |rig| rig.write_home(".agentspace/hosts.json", b"{ not json"),
+        SetupCause::Unreadable,
+    );
+}
+
+#[test]
+fn a_refusal_at_step_1_writes_no_note_while_another_run_holds_the_lock() {
+    let rig = prov_rig(Kind::NoRecord);
+    old_note(&rig);
+    rig.list_projects(&["other"]);
+    rig.run(|rig| {
+        let held = match agentspace_hosts::try_run_lock(&rig.home, PROJECT) {
+            Ok(Some(lock)) => lock,
+            _ => panic!("The throwaway run lock could not be taken"),
+        };
+        let say = rig.say();
+        rig.failure(rig.do_provision(&say, PROJECT), "provision");
+        drop(held);
+        note_kept(rig);
+    });
+}
+
 // ---------------------------------------------------------------- Step 2: the log, then the lock
 
 /// A run that finds `provision.lock` held fails with one `run failed` line, writes no record and
-/// starts nothing.
+/// starts nothing, and leaves the note, which is the running run's to write, as it was.
 fn held_lock_case(kind: Kind) {
     let rig = prov_rig(kind);
+    old_note(&rig);
     rig.run(|rig| {
         let before = rig.hosts_bytes();
         let held = match agentspace_hosts::try_run_lock(&rig.home, PROJECT) {
@@ -164,6 +263,7 @@ fn held_lock_case(kind: Kind) {
             "A run that did not begin prints nothing of its steps",
         );
         drop(held);
+        note_kept(rig);
     });
 }
 
@@ -177,8 +277,10 @@ fn a_run_already_running_for_a_new_host_makes_no_record_either() {
     held_lock_case(Kind::NoRecord);
 }
 
+/// The run of a log that cannot be opened makes no record, and leaves `log`, under the lock, which it
+/// does not keep (D197 W1).
 #[test]
-fn a_log_that_cannot_be_opened_fails_the_run_with_no_record_and_no_lock() {
+fn a_log_that_cannot_be_opened_fails_the_run_with_no_record_and_leaves_log() {
     let rig = prov_rig(Kind::NoRecord);
     // A folder where the log has to be.
     rig.mkdir_home(".agentspace/hosts/demo/provision.log");
@@ -196,15 +298,38 @@ fn a_log_that_cannot_be_opened_fails_the_run_with_no_record_and_no_lock() {
         );
         changed_nothing(rig, &before, "A log that cannot be opened");
         rig.check(
-            !agentspace_hosts::host_run_lock_path(&rig.home, PROJECT).exists(),
-            "A run that cannot open its log MUST NOT take the lock",
+            matches!(
+                agentspace_hosts::try_run_lock(&rig.home, PROJECT),
+                Ok(Some(_))
+            ),
+            "A run that cannot open its log MUST NOT keep the lock",
         );
+        noted(rig, SetupCause::Log);
+    });
+}
+
+/// A lock that cannot be opened, for a reason other than another run's, leaves `log`.
+#[test]
+fn a_lock_that_cannot_be_opened_fails_the_run_and_leaves_log() {
+    let rig = prov_rig(Kind::Ready);
+    old_note(&rig);
+    // A folder where the lock has to be.
+    rig.mkdir_home(&format!(".agentspace/hosts/{PROJECT}/provision.lock"));
+    rig.run(|rig| {
+        let before = rig.hosts_bytes();
+        let say = rig.say();
+        rig.failure(rig.do_provision(&say, PROJECT), "provision");
+        let names = rig.own_log_names(PROJECT);
+        rig.same_list("The run's own lines", &names, &svec(&["run failed"]));
+        changed_nothing(rig, &before, "A lock that cannot be opened");
+        noted(rig, SetupCause::Log);
     });
 }
 
 #[test]
 fn a_registry_whose_lock_is_held_fails_the_run_at_step_3_after_the_locks_30_seconds() {
     let rig = prov_rig(Kind::Ready);
+    old_note(&rig);
     rig.run(|rig| {
         let before = rig.hosts_bytes();
         // Held here, in the run's own process, for the whole call: the lock is a file opened with
@@ -235,5 +360,6 @@ fn a_registry_whose_lock_is_held_fails_the_run_at_step_3_after_the_locks_30_seco
             matches!(agentspace_hosts::try_run_lock(&rig.home, PROJECT), Ok(Some(_))),
             "provision.lock MUST be released when the run fails",
         );
+        noted(rig, SetupCause::Record);
     });
 }

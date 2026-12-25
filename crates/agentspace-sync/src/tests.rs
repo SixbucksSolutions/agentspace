@@ -3594,53 +3594,6 @@ mod host_deploy_and_provision {
             }
         }
 
-        /// The next run removes the note as it begins, and one that ends any other way than on a
-        /// refused check writes none (D195 R4).
-        #[test]
-        fn the_next_run_removes_the_note_and_another_failure_writes_none() {
-            let w = World::new("refused-note-gone").printable();
-            seed(&w, HostState::Ready, |r| r.fingerprint = None);
-            let key = agentspace_hosts::HostKey::linux_arm64(PROJECT);
-            let path = agentspace_hosts::host_run_refused_path_keyed(&home(&w), &key);
-            std::fs::create_dir_all(path.parent().unwrap()).unwrap();
-            agentspace_hosts::write_run_refused(&home(&w), &key, 1_795_075_954).unwrap();
-            run(
-                &w,
-                &full_until_start(),
-                &FakeSay::default(),
-                &FakeRemote::default(),
-            )
-            .unwrap_err();
-            assert!(!path.exists());
-            assert!(!log_lines(&w).iter().any(|l| l.starts_with("note ")));
-        }
-
-        /// A note that cannot be removed, here for a folder in its place, is a line of the log and
-        /// changes nothing else about the run.
-        #[test]
-        fn a_note_that_cannot_be_removed_is_a_line_of_the_log_and_no_more() {
-            let w = World::new("refused-note-stuck").printable();
-            seed(&w, HostState::Ready, |r| r.fingerprint = None);
-            let key = agentspace_hosts::HostKey::linux_arm64(PROJECT);
-            let path = agentspace_hosts::host_run_refused_path_keyed(&home(&w), &key);
-            std::fs::create_dir_all(&path).unwrap();
-            run(
-                &w,
-                &full_until_start(),
-                &FakeSay::default(),
-                &FakeRemote::default(),
-            )
-            .unwrap_err();
-            let log = log_lines(&w);
-            assert_eq!(log.len(), 4, "{log:?}");
-            assert_eq!(log[0], "run begun");
-            assert!(log[1].starts_with("note failed reason="), "{log:?}");
-            assert_eq!(
-                log[2..],
-                ["deploy done", "start failed reason=no such instance"]
-            );
-        }
-
         #[test]
         fn a_record_not_ready_or_with_no_fingerprint_gets_no_quick_line() {
             let w = World::new("quick-none").printable();
@@ -4506,6 +4459,781 @@ mod host_deploy_and_provision {
         assert!(aws.calls().is_empty());
     }
 
+    /// The host's note through whole runs (D195 R4, D197 W1, W2; E1.14-T01-S08, #0529): each cause
+    /// a run can end on, what stays while a run works, and what an ended one removes. A whole full
+    /// run past `sync` ends only on Windows, so `bootstrap`, a full run's step 8 and its end are in
+    /// `tests/provision_failures.rs` and `tests/platform_provision.rs`, and their parts are in
+    /// provision.rs's own tests.
+    mod setup_note {
+        use super::quick_start::seed;
+        use super::*;
+        use agentspace_hosts::{HostKey, RunNote, SetupCause};
+        use std::panic::{AssertUnwindSafe, catch_unwind};
+
+        /// Long before any run here.
+        const LONG_AGO: i64 = 1_795_075_954;
+
+        fn key() -> HostKey {
+            HostKey::linux_arm64(PROJECT)
+        }
+
+        fn folder(w: &World, key: &HostKey) -> PathBuf {
+            agentspace_hosts::host_dir_keyed(&home(w), key)
+        }
+
+        fn note(w: &World) -> Option<RunNote> {
+            agentspace_hosts::read_run_note(&home(w), &key())
+        }
+
+        fn cause(w: &World) -> Option<SetupCause> {
+            note(w).map(|n| n.cause)
+        }
+
+        /// Leaves the host's folder with a note in it, as an earlier run would.
+        fn leave(w: &World, key: &HostKey, cause: SetupCause, at: i64) {
+            std::fs::create_dir_all(folder(w, key)).unwrap();
+            agentspace_hosts::write_run_note(&home(w), key, cause, at).unwrap();
+        }
+
+        fn attempt(w: &World) -> i64 {
+            let at = record(w, PROJECT).last_attempt_at.unwrap();
+            agentspace_state::parse_time(&at).unwrap()
+        }
+
+        /// Replaces the file at `path`, there or not, with a folder, so it cannot be opened.
+        fn block(path: &Path) {
+            let _ = std::fs::remove_file(path);
+            std::fs::create_dir_all(path).unwrap();
+        }
+
+        /// An AWS CLI that calls `hook` with each call's operation, then answers as `inner` does.
+        struct Hooked<'a> {
+            inner: ScriptedAws,
+            hook: &'a dyn Fn(&str),
+        }
+
+        impl Aws for Hooked<'_> {
+            fn call(&self, call: &Call) -> Result<Value, AwsError> {
+                (self.hook)(call.operation);
+                self.inner.call(call)
+            }
+        }
+
+        /// A `Say` that calls the hook with each progress line.
+        struct HookedSay<'a>(&'a dyn Fn(&str));
+
+        impl Say for HookedSay<'_> {
+            fn mode(&self) -> Mode {
+                Mode::Person
+            }
+            fn progress(&self, person: &str, _: Option<CallerLine>) {
+                (self.0)(person);
+            }
+            fn warning(&self, _: &str) {}
+            fn detail(&self, _: &str) {}
+        }
+
+        fn run_saying(
+            w: &World,
+            key: &HostKey,
+            aws: &dyn Aws,
+            say: &dyn Say,
+        ) -> Result<(), Failure> {
+            w.run(|seams| {
+                crate::provision_keyed_using(
+                    &w.ctx,
+                    &CaEnv::default(),
+                    key,
+                    say,
+                    aws,
+                    &FakeRemote::default(),
+                    seams,
+                )
+            })
+        }
+
+        fn run(w: &World, aws: &dyn Aws) -> Result<(), Failure> {
+            run_saying(w, &key(), aws, &FakeSay::default())
+        }
+
+        /// A stack that is there and an instance that runs, as far as `sync`.
+        fn sound() -> ScriptedAws {
+            ScriptedAws::new(vec![status("UPDATE_COMPLETE"), outputs()])
+        }
+
+        /// [`sound`], whose start fails.
+        fn no_start() -> ScriptedAws {
+            let aws = sound();
+            *aws.inner.describe.borrow_mut() = Err(AwsError::Failed("no such instance".into()));
+            aws
+        }
+
+        /// A host whose next run is a full one, in `state`, with the note of an earlier refused run.
+        fn full_host(name: &str, state: HostState) -> World {
+            let w = World::new(name);
+            w.seed_registry(None, &[(PROJECT, state)]);
+            leave(&w, &key(), SetupCause::Refused, LONG_AGO);
+            w
+        }
+
+        /// A host whose next run is a quick start, with the note of an earlier refused run.
+        fn quick_host(name: &str) -> World {
+            let w = World::new(name).printable();
+            seed(&w, HostState::Ready, |_| {});
+            leave(&w, &key(), SetupCause::Refused, LONG_AGO);
+            w
+        }
+
+        /// A `pending` lease of `PROJECT` at `size`, as the EC2 driver places one.
+        fn pending(size: &str) -> agentspace_state::Record {
+            agentspace_state::Record {
+                sized_for: None,
+                plan: None,
+                plan_source: None,
+                resident: false,
+                touched_at: None,
+                id: "8d41b6a2-0c3e-4f57-a1d9-2e6b7c8f9001".to_string(),
+                project: PROJECT.to_string(),
+                state: "pending".to_string(),
+                platform: "linux/arm64".to_string(),
+                profile: "agent-linux".to_string(),
+                size: size.to_string(),
+                ttl_seconds: 3600,
+                created_at: "2026-11-23T10:00:00Z".to_string(),
+                expires_at: None,
+                released_at: None,
+                ssh: None,
+                reasons: None,
+                driver: Some("ec2".to_string()),
+            }
+        }
+
+        /// A run that failed for `want` left that note, as new as its own start, and said nothing of
+        /// it in its log.
+        #[track_caller]
+        fn failed_for(w: &World, want: SetupCause, what: &str) {
+            let note = note(w).unwrap_or_else(|| panic!("{what}: no note"));
+            assert_eq!(note.cause, want, "{what}");
+            assert!(
+                note.at >= attempt(w),
+                "{what}: the note is older than its run"
+            );
+            assert!(
+                !log_lines(w).iter().any(|l| l.starts_with("note ")),
+                "{what}"
+            );
+        }
+
+        /// What fails a step: a change to the world, the AWS CLI, and a call on each progress line.
+        type Spoil = fn(&mut World);
+        type MakeAws = fn() -> ScriptedAws;
+        type OnSay = fn(&World, &str);
+
+        /// Each step of a full run that can fail here leaves its own cause over the note before, on
+        /// a host that was `ready` and on one that was not.
+        #[test]
+        fn a_run_that_fails_at_a_step_leaves_that_steps_cause() {
+            let nothing: OnSay = |_, _| {};
+            let sign_in: MakeAws = || ScriptedAws::new(vec![Err(AwsError::SignIn)]);
+            let cases: [(&str, SetupCause, Spoil, MakeAws, OnSay); 8] = [
+                (
+                    "deploy: the leases cannot be read",
+                    SetupCause::Deploy,
+                    |w| {
+                        let dir = home(w).join(".agentspace");
+                        std::fs::write(dir.join("leases.json"), "not json").unwrap();
+                    },
+                    sound,
+                    nothing,
+                ),
+                (
+                    "deploy: the stack is in progress",
+                    SetupCause::Deploy,
+                    |_| {},
+                    || ScriptedAws::new(vec![status("UPDATE_IN_PROGRESS")]),
+                    nothing,
+                ),
+                (
+                    "deploy: the sign-in has expired",
+                    SetupCause::Deploy,
+                    |_| {},
+                    sign_in,
+                    nothing,
+                ),
+                (
+                    "deploy: AWS denies it",
+                    SetupCause::Deploy,
+                    |_| {},
+                    || {
+                        let mut aws = sound();
+                        aws.deploy = Err(AwsError::Failed(
+                            "An error occurred (AccessDenied) when calling the CreateChangeSet operation"
+                                .into(),
+                        ));
+                        aws
+                    },
+                    nothing,
+                ),
+                (
+                    "start: the host's region cannot be read",
+                    SetupCause::Start,
+                    |_| {},
+                    sound,
+                    // The deploy's last line, between its last write of the record and the read.
+                    |w, line| {
+                        if line.starts_with("Instance: ") {
+                            let hosts = agentspace_hosts::read(&home(w)).unwrap();
+                            let left = agentspace_hosts::Hosts {
+                                hosts: hosts
+                                    .hosts
+                                    .into_iter()
+                                    .filter(|h| h.project != PROJECT)
+                                    .collect(),
+                            };
+                            let held = agentspace_hosts::lock(&home(w)).unwrap();
+                            agentspace_hosts::write(&home(w), &left, &held).unwrap();
+                        }
+                    },
+                ),
+                (
+                    "start: the instance is gone",
+                    SetupCause::Start,
+                    |_| {},
+                    no_start,
+                    nothing,
+                ),
+                (
+                    "sync: the CA check fails",
+                    SetupCause::Sync,
+                    |w| w.ca = Err(crate::step_failed("agentspace: The CA failed its check.")),
+                    sound,
+                    nothing,
+                ),
+                // `sync`'s own patch check cannot be reached off Windows, so the CA check stands in
+                // for it, with the message a refused one fails `sync` with.
+                (
+                    "refused: AWS refuses the patch check",
+                    SetupCause::Refused,
+                    |w| w.ca = Err(crate::step_failed(&agentspace_box::refused_check(ID, true))),
+                    sound,
+                    nothing,
+                ),
+            ];
+            for (what, want, spoil, aws, on_say) in cases {
+                for state in [HostState::Ready, HostState::Creating] {
+                    let mut w = full_host("note-step", state);
+                    // Another cause than the one this run ends on.
+                    let old = if want == SetupCause::Refused {
+                        SetupCause::Deploy
+                    } else {
+                        SetupCause::Refused
+                    };
+                    leave(&w, &key(), old, LONG_AGO);
+                    spoil(&mut w);
+                    let begun = agentspace_state::now();
+                    let hook = |line: &str| on_say(&w, line);
+                    run_saying(&w, &key(), &aws(), &HookedSay(&hook)).unwrap_err();
+                    let note = note(&w).unwrap_or_else(|| panic!("{what}: no note"));
+                    assert_eq!(note.cause, want, "{what}, {state:?}");
+                    assert!(note.at >= begun, "{what}, {state:?}");
+                    let lines = log_lines(&w);
+                    let step = if want == SetupCause::Refused {
+                        "sync"
+                    } else {
+                        want.word()
+                    };
+                    let failed = format!("{step} failed");
+                    assert!(
+                        lines.iter().any(|l| l.starts_with(&failed)),
+                        "{what}: {lines:?}"
+                    );
+                    assert!(!lines.iter().any(|l| l.starts_with("note ")), "{what}");
+                }
+            }
+        }
+
+        /// A run that cannot record its start leaves `record`.
+        #[test]
+        fn a_run_that_cannot_record_its_start_leaves_record() {
+            let w = full_host("note-record-start", HostState::Ready);
+            block(&agentspace_hosts::hosts_lock_path(&home(&w)));
+            let aws = sound();
+            run(&w, &aws).unwrap_err();
+            assert!(aws.calls().is_empty());
+            assert_eq!(cause(&w), Some(SetupCause::Record));
+            let lines = log_lines(&w);
+            assert_eq!(lines.len(), 1, "{lines:?}");
+            assert!(lines[0].starts_with("run failed reason="), "{lines:?}");
+        }
+
+        /// Nor can a quick start record its host `ready`: `record` too.
+        #[test]
+        fn a_quick_start_that_cannot_record_its_host_leaves_record() {
+            let w = quick_host("note-record-ready");
+            let hook = |operation: &str| {
+                if operation == "describe-instances" {
+                    block(&agentspace_hosts::hosts_lock_path(&home(&w)));
+                }
+            };
+            let aws = Hooked {
+                inner: ScriptedAws::new(vec![]),
+                hook: &hook,
+            };
+            run(&w, &aws).unwrap_err();
+            let lines = log_lines(&w);
+            assert!(
+                lines.last().unwrap().starts_with("record failed reason="),
+                "{lines:?}"
+            );
+            failed_for(&w, SetupCause::Record, "A quick start's record");
+        }
+
+        /// A quick start that fails leaves no note itself: the full run after it still finds the one
+        /// from before, and leaves its own.
+        #[test]
+        fn a_failed_quick_start_leaves_none_and_the_full_run_after_it_its_own() {
+            let w = quick_host("note-quick-failed");
+            let seen = RefCell::new(Vec::new());
+            let hook = |operation: &str| {
+                if operation == "describe-stacks" {
+                    seen.borrow_mut().push(note(&w));
+                }
+            };
+            let aws = Hooked {
+                inner: no_start(),
+                hook: &hook,
+            };
+            run(&w, &aws).unwrap_err();
+            let old = Some(RunNote {
+                at: LONG_AGO,
+                cause: SetupCause::Refused,
+            });
+            assert_eq!(seen.into_inner(), [old, old]);
+            assert!(log_lines(&w).iter().any(|l| l.starts_with("quick failed")));
+            failed_for(&w, SetupCause::Start, "The full run");
+        }
+
+        /// The note stays while the next run works, seen from inside each of its AWS calls, and goes
+        /// once a quick start has ended with no failure, just before its last line.
+        #[test]
+        fn the_note_stays_while_a_run_works_and_a_run_that_ends_well_removes_it() {
+            for old in SetupCause::ALL {
+                let w = quick_host("note-success");
+                leave(&w, &key(), old, LONG_AGO);
+                let seen = Cell::new(0);
+                let hook = |_: &str| {
+                    assert_eq!(
+                        note(&w),
+                        Some(RunNote {
+                            at: LONG_AGO,
+                            cause: old
+                        })
+                    );
+                    seen.set(seen.get() + 1);
+                };
+                let aws = Hooked {
+                    inner: ScriptedAws::new(vec![]),
+                    hook: &hook,
+                };
+                // Its last printed line comes after its last AWS call, and before its placing.
+                let recorded = Cell::new(false);
+                let say = |line: &str| {
+                    if line.starts_with("Recorded the host") {
+                        recorded.set(true);
+                        assert_eq!(cause(&w), Some(old));
+                    }
+                };
+                run_saying(&w, &key(), &aws, &HookedSay(&say)).unwrap();
+                assert!(seen.get() > 0 && recorded.get());
+                assert!(!agentspace_hosts::host_run_refused_path_keyed(&home(&w), &key()).exists());
+                assert_eq!(
+                    log_lines(&w),
+                    [
+                        "run begun",
+                        "quick begun",
+                        "start done",
+                        "record done",
+                        "place done placed=0",
+                        "run done"
+                    ]
+                );
+            }
+        }
+
+        /// A run whose success cannot be recorded, `success failed`, ended with no failure all the
+        /// same: it leaves no note, and removes the one before. From its last write of the record on,
+        /// no file can be made beside the registry, which only its placing, with no lease to place,
+        /// does without.
+        #[cfg(unix)]
+        #[test]
+        fn a_success_that_cannot_be_recorded_leaves_no_note() {
+            use std::os::unix::fs::PermissionsExt;
+            let w = quick_host("note-success-failed");
+            let dir = home(&w).join(".agentspace");
+            std::fs::write(dir.join("leases.lock"), "").unwrap();
+            let mode = |mode| {
+                std::fs::set_permissions(&dir, std::fs::Permissions::from_mode(mode)).unwrap();
+            };
+            let say = |line: &str| {
+                if line.starts_with("Recorded the host") {
+                    mode(0o500);
+                }
+            };
+            let ran = run_saying(&w, &key(), &ScriptedAws::new(vec![]), &HookedSay(&say));
+            mode(0o700);
+            ran.unwrap();
+            let lines = log_lines(&w);
+            assert_eq!(lines.len(), 7, "{lines:?}");
+            assert_eq!(lines[4], "place done placed=0");
+            assert!(lines[5].starts_with("success failed reason="), "{lines:?}");
+            assert_eq!(lines[6], "run done");
+            assert_eq!(note(&w), None);
+        }
+
+        /// The leases a quick start finds once its host is ready, and the note it ends with: a
+        /// placement that failed, for one lease or as a whole, leaves `place` and the run still
+        /// succeeds; a lease left for the next run, or answered, alone removes the note before.
+        #[test]
+        fn a_failed_placement_leaves_place_and_a_lease_left_or_answered_none() {
+            let valid = |leases| {
+                agentspace_state::serialize(&agentspace_state::StateFile { leases }).unwrap()
+            };
+            let mut holding = pending("m");
+            holding.id = "8d41b6a2-0c3e-4f57-a1d9-2e6b7c8f9002".to_string();
+            holding.state = "ready".to_string();
+            holding.expires_at = Some("2099-01-01T00:00:00Z".to_string());
+            holding.ssh = Some(agentspace_state::Ssh {
+                host_alias: "agentspace-example-8d41b6a2".to_string(),
+                user: "ubuntu".to_string(),
+            });
+            let cases = [
+                // The host is an `m`, and the throwaway home has nothing to issue a lease with.
+                ("place failed lease=", valid(vec![pending("m")]), true),
+                ("place failed reason=", b"{".to_vec(), true),
+                ("place left lease=", valid(vec![pending("l")]), false),
+                (
+                    "place refused lease=",
+                    valid(vec![holding, pending("l")]),
+                    false,
+                ),
+            ];
+            for (line, leases, fails) in cases {
+                let w = quick_host("note-place");
+                let path = home(&w).join(".agentspace").join("leases.json");
+                let hook = |operation: &str| {
+                    if operation == "describe-instances" {
+                        std::fs::write(&path, &leases).unwrap();
+                    }
+                };
+                let aws = Hooked {
+                    inner: ScriptedAws::new(vec![]),
+                    hook: &hook,
+                };
+                run(&w, &aws).unwrap();
+                let lines = log_lines(&w);
+                assert!(lines.iter().any(|l| l.starts_with(line)), "{lines:?}");
+                assert_eq!(lines.last().unwrap(), "run done");
+                if fails {
+                    failed_for(&w, SetupCause::Place, line);
+                } else {
+                    assert_eq!(note(&w), None, "{line}");
+                }
+            }
+        }
+
+        /// A run that is killed leaves the note of the run before. The kill is a panic in the AWS
+        /// stand-in, in the middle of the start step, which drops the run's lock as its end would.
+        #[test]
+        fn a_run_that_is_killed_leaves_the_note_before() {
+            for quick in [true, false] {
+                let w = if quick {
+                    quick_host("note-killed")
+                } else {
+                    full_host("note-killed", HostState::Ready)
+                };
+                let hook = |operation: &str| {
+                    if operation == "describe-instances" {
+                        panic!("The run is killed here");
+                    }
+                };
+                let aws = Hooked {
+                    inner: sound(),
+                    hook: &hook,
+                };
+                assert!(catch_unwind(AssertUnwindSafe(|| run(&w, &aws))).is_err());
+                assert_eq!(
+                    note(&w),
+                    Some(RunNote {
+                        at: LONG_AGO,
+                        cause: SetupCause::Refused
+                    })
+                );
+                assert!(attempt(&w) > LONG_AGO, "The run had begun");
+            }
+        }
+
+        /// A note that is not older than the run's own start goes as the run begins, before its
+        /// first AWS call, so that no reader takes it for this run's: one of the very second, and one
+        /// from after it, once the clock has stepped back.
+        #[test]
+        fn a_note_not_older_than_the_runs_start_goes_as_the_run_begins() {
+            /// What the first AWS call of a run found, for a note left at `now` plus `offset`; and
+            /// the note's time less the run's start.
+            fn first_look(offset: i64) -> (Option<RunNote>, i64) {
+                let w = full_host("note-as-new", HostState::Ready);
+                let at = agentspace_state::now() + offset;
+                leave(&w, &key(), SetupCause::Refused, at);
+                let seen = RefCell::new(Vec::new());
+                let hook = |_: &str| seen.borrow_mut().push(note(&w));
+                let aws = Hooked {
+                    inner: no_start(),
+                    hook: &hook,
+                };
+                run(&w, &aws).unwrap_err();
+                failed_for(&w, SetupCause::Start, "The run's own");
+                (seen.into_inner()[0], at - attempt(&w))
+            }
+            let (seen, ahead) = first_look(86_400);
+            assert!(ahead > 0);
+            assert_eq!(seen, None, "A note from the future");
+            // The second MAY tick over between the note and the start, so a try whose note is older
+            // than its run's start says nothing and is made again.
+            for _ in 0..200 {
+                let (seen, ahead) = first_look(0);
+                if ahead == 0 {
+                    assert_eq!(seen, None, "A note of the start's own second");
+                    return;
+                }
+                assert!(seen.is_some(), "An older note stays");
+            }
+            panic!("No try began in the second its note was left");
+        }
+
+        /// A run that finds the lock held leaves no note, and leaves the one there as it was.
+        #[test]
+        fn a_held_lock_leaves_no_note() {
+            for old in [None, Some(SetupCause::Deploy)] {
+                let w = World::new("note-held");
+                w.seed_registry(None, &[(PROJECT, HostState::Ready)]);
+                if let Some(old) = old {
+                    leave(&w, &key(), old, LONG_AGO);
+                }
+                let held = agentspace_hosts::try_run_lock(&home(&w), PROJECT)
+                    .unwrap()
+                    .unwrap();
+                run(&w, &sound()).unwrap_err();
+                drop(held);
+                assert_eq!(
+                    note(&w),
+                    old.map(|cause| RunNote {
+                        at: LONG_AGO,
+                        cause
+                    })
+                );
+                assert_eq!(
+                    log_lines(&w),
+                    ["run failed reason=A provisioning run for 'example' is already running."]
+                );
+            }
+        }
+
+        /// A lock that cannot be opened, here for a folder in its place, leaves `log`.
+        #[test]
+        fn a_lock_that_cannot_be_opened_leaves_log() {
+            let w = full_host("note-lock", HostState::Ready);
+            block(&agentspace_hosts::host_run_lock_path(&home(&w), PROJECT));
+            let aws = sound();
+            run(&w, &aws).unwrap_err();
+            assert!(aws.calls().is_empty());
+            assert_eq!(cause(&w), Some(SetupCause::Log));
+            let lines = log_lines(&w);
+            assert_eq!(lines.len(), 1, "{lines:?}");
+            assert!(lines[0].starts_with("run failed reason=Cannot take "));
+        }
+
+        /// The failures before the log is open: how the home is spoiled, the host, and the cause.
+        fn early_cases() -> [(&'static str, Spoil, HostKey, SetupCause); 4] {
+            const OTHERS: &str =
+                r#"{"version":0,"projects":[{"name":"another","approved":"2026-11-20"}]}"#;
+            const ARM_ALONE: &str =
+                r#"{"version":0,"projects":[{"name":"example","approved":"2026-11-20"}]}"#;
+            fn list(w: &World, text: &str) {
+                std::fs::write(agentspace_hosts::projects_path(&home(w)), text).unwrap();
+            }
+            [
+                (
+                    "The registry cannot be read",
+                    |w| std::fs::write(agentspace_hosts::hosts_path(&home(w)), "not json").unwrap(),
+                    key(),
+                    SetupCause::Unreadable,
+                ),
+                (
+                    "The project list cannot be read",
+                    |w| list(w, "not json"),
+                    key(),
+                    SetupCause::Unreadable,
+                ),
+                (
+                    "The project is not listed",
+                    |w| list(w, OTHERS),
+                    key(),
+                    SetupCause::NotListed,
+                ),
+                (
+                    "The platform is not approved",
+                    |w| list(w, ARM_ALONE),
+                    HostKey::new(PROJECT, "linux/amd64"),
+                    SetupCause::NotApproved,
+                ),
+            ]
+        }
+
+        /// A failure at step 1 leaves its cause where the host's folder is there, makes no folder
+        /// and no log where it is not, and writes nothing while another run holds the lock.
+        #[test]
+        fn a_step_1_failure_notes_only_in_a_folder_that_is_there_and_not_held() {
+            for (what, spoil, key, want) in early_cases() {
+                let world = || {
+                    let mut w = World::new("note-early");
+                    w.seed_registry(None, &[]);
+                    spoil(&mut w);
+                    w
+                };
+                let fails = |w: &World| {
+                    let aws = ScriptedAws::new(vec![]);
+                    run_saying(w, &key, &aws, &FakeSay::default()).unwrap_err();
+                    assert!(aws.calls().is_empty(), "{what}");
+                    let log = agentspace_hosts::host_log_path_keyed(&home(w), &key);
+                    assert!(!log.exists(), "{what}: a log was made");
+                };
+                let read = |w: &World| agentspace_hosts::read_run_note(&home(w), &key);
+
+                let w = world();
+                fails(&w);
+                assert!(
+                    !agentspace_hosts::hosts_dir(&home(&w)).exists(),
+                    "{what}: a folder was made"
+                );
+
+                // The folder is there, with no note, and then with an older run's.
+                let w = world();
+                std::fs::create_dir_all(folder(&w, &key)).unwrap();
+                let begun = agentspace_state::now();
+                fails(&w);
+                let note = read(&w).unwrap_or_else(|| panic!("{what}: no note"));
+                assert_eq!(note.cause, want, "{what}");
+                assert!(note.at >= begun, "{what}");
+                // In a home of its own: on Unix another test's child MAY hold a dropped lock until
+                // it execs, and this failure tries the lock once.
+                let w = world();
+                leave(&w, &key, SetupCause::Place, LONG_AGO);
+                fails(&w);
+                assert_eq!(read(&w).map(|n| n.cause), Some(want), "{what}");
+
+                // Another run holds the lock.
+                let w = world();
+                leave(&w, &key, SetupCause::Place, LONG_AGO);
+                let held = agentspace_hosts::try_run_lock_keyed(&home(&w), &key)
+                    .unwrap()
+                    .unwrap();
+                fails(&w);
+                drop(held);
+                let old = RunNote {
+                    at: LONG_AGO,
+                    cause: SetupCause::Place,
+                };
+                assert_eq!(read(&w), Some(old), "{what}, held");
+            }
+        }
+
+        /// A log that cannot be opened, here for a folder in its place, leaves `log`, and nothing
+        /// while another run holds the lock. Where the host's folder cannot be there at all, nothing
+        /// is written.
+        #[test]
+        fn a_log_that_cannot_be_opened_leaves_log_unless_the_lock_is_held() {
+            let spoiled = |name: &str| {
+                let w = full_host(name, HostState::Ready);
+                block(&agentspace_hosts::host_log_path(&home(&w), PROJECT));
+                w
+            };
+            let w = spoiled("note-log");
+            let f = run(&w, &sound()).unwrap_err();
+            assert!(
+                f.message
+                    .starts_with("agentspace: Cannot open the provisioning log ")
+            );
+            assert_eq!(cause(&w), Some(SetupCause::Log));
+
+            let w = spoiled("note-log-held");
+            let held = agentspace_hosts::try_run_lock(&home(&w), PROJECT)
+                .unwrap()
+                .unwrap();
+            run(&w, &sound()).unwrap_err();
+            drop(held);
+            assert_eq!(cause(&w), Some(SetupCause::Refused));
+
+            let w = World::new("note-no-folder");
+            w.seed_registry(None, &[(PROJECT, HostState::Ready)]);
+            let hosts = agentspace_hosts::hosts_dir(&home(&w));
+            std::fs::write(&hosts, "A file where the hosts' folders go").unwrap();
+            run(&w, &sound()).unwrap_err();
+            assert!(hosts.is_file());
+        }
+
+        /// No path is made from a name that is not normalized or a platform there is none of, so
+        /// neither leaves a note, though the project's own host has a folder.
+        #[test]
+        fn a_name_or_a_platform_no_host_can_have_leaves_no_note() {
+            let w = full_host("note-no-path", HostState::Ready);
+            for bad in [
+                HostKey::linux_arm64("../example"),
+                HostKey::new(PROJECT, "plan9/amd64"),
+            ] {
+                run_saying(&w, &bad, &sound(), &FakeSay::default()).unwrap_err();
+            }
+            let dirs = std::fs::read_dir(agentspace_hosts::hosts_dir(&home(&w))).unwrap();
+            assert_eq!(dirs.count(), 1);
+            let files = std::fs::read_dir(folder(&w, &key())).unwrap();
+            assert_eq!(files.count(), 1, "The old note alone");
+            assert_eq!(cause(&w), Some(SetupCause::Refused));
+        }
+
+        /// A note that cannot be written, or removed, here for a folder in its place, is one line of
+        /// the log where the note would have been and changes nothing else of the run.
+        #[test]
+        fn a_note_that_cannot_be_written_or_removed_is_a_line_of_the_log_and_no_more() {
+            let blocked = |w: &World| {
+                let path = agentspace_hosts::host_run_refused_path_keyed(&home(w), &key());
+                block(&path);
+            };
+            let w = full_host("note-stuck", HostState::Ready);
+            blocked(&w);
+            let f = run(&w, &no_start()).unwrap_err();
+            assert_eq!(f.message, "agentspace: no such instance");
+            let mut lines = log_lines(&w);
+            lines.retain(|l| !l.starts_with("quick skipped "));
+            assert_eq!(
+                lines[..3],
+                [
+                    "run begun",
+                    "deploy done",
+                    "start failed reason=no such instance"
+                ]
+            );
+            assert!(lines[3].starts_with("note failed reason="), "{lines:?}");
+            assert_eq!(lines.len(), 4, "{lines:?}");
+
+            let w = quick_host("note-stuck-quick");
+            blocked(&w);
+            run(&w, &ScriptedAws::new(vec![])).unwrap();
+            let lines = log_lines(&w);
+            assert_eq!(lines.len(), 7, "{lines:?}");
+            assert_eq!(lines[4], "place done placed=0");
+            assert!(lines[5].starts_with("note failed reason="), "{lines:?}");
+            assert_eq!(lines[6], "run done");
+        }
+    }
+
     /// The tests of v0.09-T03-S02: the type a deploy records and the one a provisioning run finds,
     /// a host's sizing, and `deploy`'s lock (operator.md, deploy and provision step 4; D67, D68,
     /// D71; pins P5, P11, P22, P23, P24, P26, P30, P32, P34, P35 and P36).
@@ -4559,13 +5287,29 @@ mod host_deploy_and_provision {
             }
         }
 
+        /// Whether `hosts.lock` is free, tried again for up to 2 seconds before it says held: on
+        /// Unix another test's child MAY hold a dropped lock from its fork until its exec. The
+        /// run's own lock, which MUST be held, is tried once.
+        fn hosts_lock_comes_free(home: &Path) -> bool {
+            let begun = std::time::Instant::now();
+            loop {
+                if agentspace_hosts::try_lock(home).is_ok_and(|l| l.is_some()) {
+                    return true;
+                }
+                if begun.elapsed() >= std::time::Duration::from_secs(2) {
+                    return false;
+                }
+                std::thread::sleep(std::time::Duration::from_millis(20));
+            }
+        }
+
         impl Aws for Probe {
             fn call(&self, call: &Call) -> Result<Value, AwsError> {
                 let hosts = std::fs::read_to_string(agentspace_hosts::hosts_path(&self.home)).ok();
                 let run_lock_free = agentspace_hosts::try_run_lock(&self.home, &self.project)
                     .is_ok_and(|l| l.is_some());
-                let hosts_lock_free =
-                    agentspace_hosts::try_lock(&self.home).is_ok_and(|l| l.is_some());
+                let hosts_lock_free = hosts_lock_comes_free(&self.home);
+                // This waits too, for up to its own 30 seconds, before it says held.
                 let leases_lock_free = agentspace_state::lock(&self.state_dir).is_ok();
                 self.seen.borrow_mut().push(Seen {
                     call: format!("{} {}", call.service, call.operation),

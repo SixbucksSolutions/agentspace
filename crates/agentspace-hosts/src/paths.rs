@@ -100,8 +100,8 @@ pub fn host_log_path_keyed(home: &Path, key: &HostKey) -> PathBuf {
     host_dir_keyed(home, key).join("provision.log")
 }
 
-/// The host `key`'s `run-refused` note, beside its provisioning run log: the last run ended because
-/// AWS refused a command that sets the host up (D195 R4).
+/// The host `key`'s `run-refused` note, beside its provisioning run log: why the last run failed
+/// (D195 R4, D197 W1). It is named for the one cause v1.13 wrote.
 pub fn host_run_refused_path_keyed(home: &Path, key: &HostKey) -> PathBuf {
     host_dir_keyed(home, key).join("run-refused")
 }

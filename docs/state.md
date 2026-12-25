@@ -507,7 +507,7 @@ section, which this table only summarizes. "Never" under Removed means agentspac
 | `...\hosts\<host name>\localswim-pushed.json` | [A host's push stamp](#a-hosts-push-stamp), for every host (D128) | `up -Host`, `sync -Host`, `sync -All`, `provision` | `up -Host` | `retire` |
 | `...\hosts\<host name>\localswim-pushed.json.<hex>.tmp` | Its temporary file | The same | None | At once; one a killed command left, by `retire` |
 | `...\hosts\<host name>\install-warnings` | A provisioning run's local copy of the host's `/var/lib/agentspace/install-warnings` (D138 S1, ruled a third time for #0350; [operator.md, provision](operator.md#provision), step 7) | A provisioning run's resync, by one `scp` after its install exits 0, and only on a platform with a warnings file (`linux/arm64`, `linux/amd64`); never step 6's sync or any other command | The same resync, which logs its `install.sh: warning: ` lines | By the resync before the `scp` and after the read, a failure ignored; one a killed run or a failed removal left, by `retire` (architect, 2026-12-05, for #0350) |
-| `...\hosts\<host name>\run-refused` | [The provisioning run's refused note](#the-provisioning-runs-refused-note), from v1.13 (D195 R4) | A provisioning run that ends on a patch check AWS refused, as it ends | The driver, for `get` and `create --wait` | The next run, as it begins; `retire` |
+| `...\hosts\<host name>\run-refused` | [The provisioning run's refused note](#the-provisioning-runs-refused-note), from v1.13 (D195 R4) | A provisioning run that ends on a patch check AWS refused, as it ends; from v1.14 one that fails for any cause (#0529, D197 W1) | The driver, for `get` and `create --wait` | From v1.14 a run that ends with no failure, as its last act (D197 W2), where until then the next run removed it as it began; `retire` |
 | `%USERPROFILE%\.agentspace\leases\` | The folder of lease folders | The first `create` that issues a credential | `renew`, `release` | Never |
 | `%USERPROFILE%\.agentspace\leases\<id>\` | [The lease folder](#the-lease-folder) | `create` | `renew`, `release`, ssh | `release` |
 | `...\leases\<id>\id_ed25519`, `id_ed25519.pub` | [The key](#the-key) | `create` | `ssh`; `renew` | `release` |
@@ -3060,7 +3060,7 @@ own folder, and every rule of this section binds each. It holds:
 | `provision.lock` | The provisioning run's lock: held while a run is running, and from v0.09 while a person's `deploy` of the host is (pin P34) | [The provisioning run's lock](#the-provisioning-runs-lock) |
 | `localswim-pushed.json` | The host's push stamp, for every host (D128) | [A host's push stamp](#a-hosts-push-stamp) |
 | `install-warnings` | A provisioning run's local copy of the host's `/var/lib/agentspace/install-warnings`, written by its resync by one `scp` after its install exits 0 and read by it; removed by it before the `scp` and after the read, a failure of either removal ignored, so a copy a killed run or a failed removal left can be there; `retire` removes such a copy like the folder's other files (D138 S1, ruled a third time for #0350; architect, 2026-12-05) | [operator.md, provision](operator.md#provision), step 7 |
-| `run-refused` | The note a provisioning run leaves when it ends because AWS refused a command that sets the host up, from v1.13 (D195 R4) | [The provisioning run's refused note](#the-provisioning-runs-refused-note) |
+| `run-refused` | The note a provisioning run leaves when it fails: from v1.13 when AWS refused a command that sets the host up (D195 R4), and from v1.14 for every cause (#0529, D197 W1) | [The provisioning run's refused note](#the-provisioning-runs-refused-note) |
 
 - **The folder is created by the first writer of a file in it**, `%USERPROFILE%\.agentspace\hosts\`
   with it, as [The home folder](#the-home-folder) says. **The driver also creates the folder, if it
@@ -3536,7 +3536,8 @@ D48's `<state folder>\hosts\<project>.log` is not used.
   ending in one LF. What each line says is [operator.md](operator.md#provision)'s.
 - **The run opens `provision.log` for append itself, as its first step, creating it if it is
   missing, and writes every line there** (architect, 2026-11-20, for v0.07-T01). **A run that
-  cannot open its log exits 1 and writes nothing else.** The driver never opens the log or passes
+  cannot open its log exits 1 and writes nothing else**, but, from v1.14, for its [`run-refused`
+  note](#the-provisioning-runs-refused-note) (#0529, D197 W1). The driver never opens the log or passes
   the run a handle to it: a process created through WMI's `Win32_Process.Create` cannot be handed
   one, and the starting program gives the run no stdout and no stderr
   ([The provisioning run's start](#the-provisioning-runs-start)). **The log holds the run's own
@@ -3557,26 +3558,57 @@ D48's `<state folder>\hosts\<project>.log` is not used.
 
 ### The provisioning run's refused note
 
-**`%USERPROFILE%\.agentspace\hosts\<host name>\run-refused` says that the host's last provisioning run
-ended because AWS refused a command that sets the host up** (from v1.13; #0509, D195 R4), so that a lease
-command can tell its caller why the lease stays `pending`
-([driver.md, check_setup](driver.md#check_setup)).
-- **It is one line, `<time> AWS refused a command that sets this host up.`**, `<time>` the UTC time it was
-  written, `YYYY-MM-DDTHH:MM:SSZ`, and one LF. **It MUST NOT hold AWS's words or an ID**: those are in the
-  run's [`provision.log`](#the-provisioning-runs-log).
-- **Written by a provisioning run alone, as it ends on a refused patch check, at the check's send or in its
-  result**, whether the run leaves the host `failed` or `ready`, and under the `provision.lock` it holds. A
-  run that ends for any other reason writes none, and neither does a failed `resync`, which ends no run
-  ([operator.md, provision](operator.md#provision)). It is written straight to its path, with no temporary
-  file.
-- **Removed by the next run right after it records its start**, under the same lock, a quick start
-  included, and by `retire` with the host's folder.
+**`%USERPROFILE%\.agentspace\hosts\<host name>\run-refused` says why the host's last failed provisioning
+run failed, from v1.14 for every cause** (#0529, D197 W1, W2), so that a lease command can tell its caller why
+the lease stays `pending` ([driver.md, check_setup](driver.md#check_setup)). From v1.13 until then it was left
+only when AWS refused a command that sets the host up (#0509, D195 R4), and it keeps the name it had.
+- **It is one line and one LF, `<time> <sentence>`**, `<time>` the UTC time it was written,
+  `YYYY-MM-DDTHH:MM:SSZ`. **The sentence MUST be `AWS refused a command that sets this host up.` for the cause
+  `refused`, and `This host's setup failed: <word>.` for every other**, `<word>` one of the fixed words below.
+  **It MUST NOT hold AWS's words or an ID**: those are in the run's
+  [`provision.log`](#the-provisioning-runs-log).
+- **`refused`'s sentence MUST stay byte for byte as v1.13 wrote it** (D197 W5). A program of v1.13 reads that
+  note alone, and takes one of any other cause as a note it cannot read.
+
+| Word | The run failed at |
+|---|---|
+| `refused` | A patch check AWS refused, at its send or in its result, which wins over the step it ended |
+| `not-listed`, `not-approved` | [operator.md, provision](operator.md#provision), step 1: the project has no host on the platform, and is not in the project list, or is there with no approval of the platform |
+| `unreadable` | Step 1: the host registry or the project list cannot be read |
+| `log` | Step 2: the run's log cannot be opened, or its lock cannot be for a reason other than another holder |
+| `record` | Step 3, or step 8, a quick start's included: the host registry cannot be changed |
+| `deploy` | Step 4, finding the host's type included, and a deploy AWS denies |
+| `start` | Step 5 |
+| `sync` | Step 6 |
+| `bootstrap` | Step 7 |
+| `place` | Step 9: the call failed as a whole, or for one lease or more. The run itself still exits 0 |
+
+- **Written by a provisioning run alone, as it fails**, over the note that is there, whether the run leaves the
+  host `failed` or `ready`, and under the `provision.lock` it holds, but for a lock that cannot be opened. It is
+  written straight to its path, with no temporary file.
+- **A run that finds the lock held MUST NOT write one**: the note is then the running run's. A failed `resync`,
+  a `quick failed` and a `success failed` leave none, since they end no run
+  ([operator.md, provision](operator.md#provision)), and neither does a platform or a project name no host can
+  have, from which no path is made.
+- **A run that fails before its log is open, at step 1 or on the log itself, MUST write one only where the
+  host's folder is there already, and MUST NOT make that folder.** It first tries the `provision.lock` once,
+  without waiting, MUST write nothing while another run holds it, and holds it while it writes.
+- **It stays until a run ends with no failure, which removes it, or until one fails anew, which writes over
+  it** (from v1.14, D197 W2; until then the next run removed it right after it recorded its start). The run
+  removes it as its last act before its log's `run done`, a quick start's included. A lease `place_pending`
+  answered `unsatisfiable`, or left for the next run, is no failure. `retire` removes it with the host's folder.
+- **As a run begins, it MUST remove a note that is not older than its own start**, the second it recorded as
+  `last_attempt_at`, and no other: one of that very second, or one from after it when the clock has stepped
+  back. No reader could tell such a note from the run's own.
 - **A note that cannot be written or removed changes nothing of the run** but a `note failed` line in its
-  log.
+  log, where the log is open.
 - **It MUST count only when it is as new as the host's record's `last_attempt_at`, or newer.** An older one
   is of an earlier run, and one whose time, or the record's, is missing or cannot be read says nothing. A
-  text that is not the whole line is one that cannot be read, so a reader that meets a half-written note
-  reads it again later.
+  text that is not the whole line, or whose word is not in the table, is one that cannot be read, so a reader
+  that meets a half-written note reads it again later.
+- **A known limit: a run that is killed, and a run whose process never starts, leave no cause of their own.**
+  The note, if there is one, is of the run before, and is older than the record's `last_attempt_at` once a run
+  has recorded its start.
 
 ### The provisioning run's lock
 
@@ -3601,6 +3633,10 @@ host of a project has its own, so a run on one platform's host never holds anoth
     pin P23). A `provision` that finds it held
     writes one line to its log saying that a run is already running, writes no record and nothing
     else, and exits 1 ([operator.md](operator.md#provision); architect, 2026-11-20, for v0.07-T01).
+    **From v1.14 a `provision` that fails before it has its log tries it once too**, only where the host's
+    folder is there, holds it while it writes [its note](#the-provisioning-runs-refused-note), and writes
+    none when it finds it held (#0529, D197 W1). **So an empty `provision.lock` MAY be made in a host's folder
+    that is already there by a run that opened no log**; where the folder is not there, neither is made.
   - **From v0.09 every `deploy` that is not a provisioning run's own deploy step takes it**,
     with `-InstanceType` or without, after its command line's checks and its
     host's lookup and before any call to AWS or any file write, **and holds it for its whole life,

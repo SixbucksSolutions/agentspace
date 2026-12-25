@@ -11,7 +11,12 @@
 #
 # A build before #0509 fails every result that expects the line. A build of the story MUST pass every result line.
 #
-# The plants each result names are in docs/conformance.md, "E1.13-T01-S05's cases and plants".
+# From #0529 the run leaves a note of every cause it fails for, each with its own sentence. The CLI's line is of a
+# refusal alone: `get`, `get --wait` and `create --wait` say nothing and go on as before for a note of another cause,
+# one of an unknown word and a `refused` one without its line feed, though its time counts.
+#
+# The plants each result names are in docs/conformance.md, "E1.13-T01-S05's cases and plants", and `sn10` to `sn12`
+# in "E1.14-T01-S08's cases and plants". The `sn` patches are in conformance/operator/plants/patches.
 #
 # SAFETY. The harness points USERPROFILE, HOME, LOCALAPPDATA and APPDATA into a throwaway home. No check starts a real
 # run: every command here is given AGENTSPACE_PROVISION_CMD naming a stand-in under the home that records what it is
@@ -20,7 +25,7 @@
 #
 # Run: pwsh -NoProfile -File conformance/lease-cli/test-run-refused-note.ps1
 # Exit: 0 when every check passed, 1 when any failed, 2 when none failed and any was skipped.
-# Time: about 2 minutes (each wait that runs to its bound of 6 seconds returns at its first poll past it).
+# Time: about 3 minutes (each wait that runs to its bound of 6 seconds returns at its first poll past it).
 
 $ErrorActionPreference = 'Stop'
 . (Join-Path $PSScriptRoot 'harness.ps1')
@@ -262,6 +267,42 @@ Use-PvLab -Name "create ($createSec; D195): A plain create never writes the line
   Set-RrNote $lab (Get-PvAgo 30)
   $run = Invoke-LpCreate -Lab $lab -Project $script:RrProject -StandIn (New-PvStandIn -Lab $lab -Name 'tripwire')
   return , (Get-RrProblems -Run $run)
+}
+
+# ---- A note that says no refusal (#0529) ---------------------------------------------------------------------------
+# Each note is timed after the record's last_attempt_at, so that a refusal's would count, as the cases above show.
+$others = @(
+  @{ Say = 'a note of another cause, bootstrap'; Plant = 'sn10-any-cause-refused'; Text = "{0} This host's setup failed: bootstrap.`n" }
+  @{ Say = 'a note of a word that is no cause''s'; Plant = 'sn11-unknown-cause-read'; Text = "{0} This host's setup failed: gremlins.`n" }
+  @{ Say = 'a refusal''s note without its line feed'; Plant = 'sn12-half-note-read'; Text = '{0} AWS refused a command that sets this host up.' }
+)
+foreach ($o in $others) {
+  Use-PvLab -Name "get ($getSec; #0529): With a pending lease, no run due and $($o.Say), written since last_attempt_at, get prints the lease pending, exit 0, with no line (plant $($o.Plant))" -Body {
+    param($lab)
+    $lease = Initialize-RrHome -Lab $lab
+    Write-PvText -Lab $lab -Path (Get-RrNotePath $lab) -Text ($o.Text -f (Get-PvAgo 30))
+    $run = Invoke-RrGet $lab $lease['id'] (New-PvStandIn -Lab $lab -Name 'tripwire')
+    return , (Get-RrProblems -Run $run -Id $lease['id'])
+  }
+  Use-PvLab -Name "get --wait ($getSec; #0529): With $($o.Say), written since last_attempt_at, the wait runs to its bound and prints no line (plant $($o.Plant))" -Body {
+    param($lab)
+    $lease = Initialize-RrHome -Lab $lab
+    Write-PvText -Lab $lab -Path (Get-RrNotePath $lab) -Text ($o.Text -f (Get-PvAgo 30))
+    $run = Invoke-RrGet $lab $lease['id'] (New-PvStandIn -Lab $lab -Name 'tripwire') -Wait
+    $p = Get-RrProblems -Run $run -Id $lease['id']
+    Add-RrSeconds $p $run $script:RrShort 40
+    return , $p
+  }
+  Use-PvLab -Name "create --wait ($createSec; #0529): With $($o.Say), written since last_attempt_at, the wait runs to its bound and prints no line (plant $($o.Plant))" -Body {
+    param($lab)
+    [void](Initialize-RrHome -Lab $lab -State 'none')
+    Write-PvText -Lab $lab -Path (Get-RrNotePath $lab) -Text ($o.Text -f (Get-PvAgo 30))
+    $standIn = New-PvStandIn -Lab $lab -Name 'run'
+    $run = Invoke-LpCreate -Lab $lab -Project $script:RrProject -Extra @('--wait') -StandIn $standIn -EnvVars @{ AGENTSPACE_WAIT_SECONDS = [string]$script:RrShort }
+    $p = Get-RrProblems -Run $run
+    Add-RrSeconds $p $run $script:RrShort 40
+    return , $p
+  }
 }
 
 Exit-ConformanceRun

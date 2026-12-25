@@ -4,8 +4,9 @@
 # Conformance check of Run Command through the small role (E1.13-T01-S05, #0509; D195), run through the test seam
 # (docs/operator.md, "The test seam"): which call carries `--profile agentspace-run-command`, what `sync`, a
 # provisioning run, a person's `up` and the ProxyCommand make of a command AWS refused, and the note a provisioning
-# run leaves in the host's folder. The guard's part is test-run-command-guard.ps1; the lease CLI's reading of the
-# note is ..\lease-cli\test-run-refused-note.ps1; retire's removal of it is in test-unmet-host-retire.ps1.
+# run refused that way leaves in the host's folder. The notes of the other causes are test-setup-note.ps1's (#0529);
+# the guard's part is test-run-command-guard.ps1; the lease CLI's reading of the note is
+# ..\lease-cli\test-run-refused-note.ps1; retire's removal of it is in test-unmet-host-retire.ps1.
 #
 # A build before #0509 reports a FAIL for every result but those that show behavior it already has. A build of the
 # story MUST pass every result line.
@@ -20,7 +21,8 @@
 # A command refused in its result is `Status` Failed with `StatusDetails` AccessDenied; one refused at the send is a
 # `send-command` that exits non-zero with the AWS CLI's words.
 #
-# The plants each result names, `rc1` to `rc19`, `rc37`, `rc38`, `rc41` and `rc42`, are in docs/conformance.md, "E1.13-T01-S05's cases and plants".
+# The plants each result names, `rc1` to `rc19`, `rc37`, `rc38`, `rc41` and `rc42`, are in docs/conformance.md, "E1.13-T01-S05's cases and plants";
+# `sn1` and `sn2`, and what `rc5`, `rc11` and `rc12` now do, are in "E1.14-T01-S08's cases and plants".
 #
 # SAFETY. The harness points USERPROFILE, HOME, LOCALAPPDATA and APPDATA into the throwaway home and removes every
 # AWS credential. Before any program that can reach AWS starts, the check confirms under the same environment that
@@ -46,7 +48,6 @@ $cmdId = $script:HpPatchWaitCommandId
 $alias = 'agentspace-host.agentspace'
 $profileName = 'agentspace-run-command'
 $marker = 'conformance-marker'
-$timeForm = '\d{4}-\d\d-\d\dT\d\d:\d\d:\d\dZ'
 function Get-Selected([string]$Name) { $Name -like $Case }
 
 # ---- The made-up settings files -----------------------------------------------------------------------------------
@@ -130,16 +131,18 @@ function Add-MarkerProblems($P, [string]$Text, [string]$What) {
   if ($Text.Contains("$marker-role") -or $Text.Contains("$marker-source")) { $P.Add("$What holds text of the settings file") }
 }
 function Get-NotePath($H) { Join-Path (Get-HpHostFolder $H 'agentspace') 'run-refused' }
-# The note: there, holding one UTC time of the run, and no AWS text and no ID.
-function Add-NoteProblems($P, $H, [DateTime]$From, [DateTime]$To) {
+$refusedSentence = 'AWS refused a command that sets this host up.'
+# The note: there, and byte for byte one line of a UTC time of the run, a space, $Sentence and one line feed, so that
+# it holds no AWS text and no ID.
+function Add-NoteProblems($P, $H, [DateTime]$From, [DateTime]$To, [string]$Sentence = $refusedSentence) {
   $f = Get-NotePath $H
   if (-not (Test-Path -LiteralPath $f -PathType Leaf)) { $P.Add('No run-refused note is in the host''s folder'); return }
-  $text = [IO.File]::ReadAllText($f)
-  $times = @([regex]::Matches($text, $timeForm) | ForEach-Object { $_.Value })
-  if ($times.Count -ne 1) { $P.Add("The note holds $($times.Count) UTC times, not 1") }
-  elseif (-not (Test-HpTimeBetween $times[0] $From $To)) { $P.Add('The note''s time is not the run''s') }
-  if ($text -cmatch '\bi-[0-9a-f]{8,17}\b') { $P.Add('The note holds an instance ID') }
-  if ($text -match 'AccessDenied|arn:|us-east|send-command|SendCommand' -or $text.Contains($marker)) { $P.Add('The note holds AWS text') }
+  $bytes = [IO.File]::ReadAllBytes($f)
+  $text = [Text.Encoding]::UTF8.GetString($bytes)
+  $time = if ($text.Length -ge 20) { $text.Substring(0, 20) } else { '' }
+  if ($time -cnotmatch $script:HpTimeForm) { $P.Add('The note does not start with a UTC time'); return }
+  if (-not (Test-HpSameBytes $bytes ([Text.UTF8Encoding]::new($false).GetBytes("$time $Sentence`n")))) { $P.Add('The note is not, byte for byte, the time, a space, the cause''s sentence and one line feed') }
+  if (-not (Test-HpTimeBetween $time $From $To)) { $P.Add('The note''s time is not the run''s') }
 }
 
 # ---- The homes -----------------------------------------------------------------------------------------------------
@@ -251,11 +254,11 @@ if (Get-Selected 'profile-blank') {
 
 # ---- A refusal in a provisioning run ----------------------------------------------------------------------------------
 $forms = @(
-  @{ Key = 'provision-result'; Kind = 'result'; Role = $false; Send = $false; Say = 'in its result, without the profile'; Tag = '(plants rc4-result-not-refused, rc5-no-note, rc6-signin-first)' }
-  @{ Key = 'provision-result-role'; Kind = 'result-role'; Role = $true; Send = $false; Say = 'in its result, through the profile'; Tag = '(plants rc4-result-not-refused, rc5-no-note, rc37-read-carries-role)' }
-  @{ Key = 'provision-send'; Kind = 'send'; Role = $false; Send = $true; Say = 'at the send, without the profile'; Tag = '(plants rc5-no-note, rc7-send-not-refused)' }
-  @{ Key = 'provision-send-role'; Kind = 'send-role'; Role = $true; Send = $true; Say = 'at the send, through the profile'; Tag = '(plants rc5-no-note, rc7-send-not-refused, rc38-plain-retry)' }
-  @{ Key = 'provision-half-made'; Kind = 'send-role'; Role = $true; Send = $true; Half = $true; Say = "at the send, through a half-made profile, in AWS CLI v2's words that it found no credentials, which the log names the profile for and not a lost sign-in"; Tag = '(plants rc1-no-profile, rc5-no-note, rc7-send-not-refused, rc38-plain-retry, rc41-half-made-is-sign-in)' }
+  @{ Key = 'provision-result'; Kind = 'result'; Role = $false; Send = $false; Say = 'in its result, without the profile'; Tag = '(plants rc4-result-not-refused, rc5-no-note, rc6-signin-first, sn2-step-before-refused)' }
+  @{ Key = 'provision-result-role'; Kind = 'result-role'; Role = $true; Send = $false; Say = 'in its result, through the profile'; Tag = '(plants rc4-result-not-refused, rc5-no-note, rc37-read-carries-role, sn2-step-before-refused)' }
+  @{ Key = 'provision-send'; Kind = 'send'; Role = $false; Send = $true; Say = 'at the send, without the profile'; Tag = '(plants rc5-no-note, rc7-send-not-refused, sn2-step-before-refused)' }
+  @{ Key = 'provision-send-role'; Kind = 'send-role'; Role = $true; Send = $true; Say = 'at the send, through the profile'; Tag = '(plants rc5-no-note, rc7-send-not-refused, rc38-plain-retry, sn2-step-before-refused)' }
+  @{ Key = 'provision-half-made'; Kind = 'send-role'; Role = $true; Send = $true; Half = $true; Say = "at the send, through a half-made profile, in AWS CLI v2's words that it found no credentials, which the log names the profile for and not a lost sign-in"; Tag = '(plants rc1-no-profile, rc5-no-note, rc7-send-not-refused, rc38-plain-retry, rc41-half-made-is-sign-in, sn2-step-before-refused)' }
 )
 foreach ($f in $forms) {
   if (-not (Get-Selected $f.Key)) { continue }
@@ -384,7 +387,7 @@ if (Get-Selected 'words-without-profile') {
 
 # ---- 11 to 13. The note's life ------------------------------------------------------------------------------------------------
 if (Get-Selected 'note-removed') {
-  $name = "${pv}: the next provisioning run of a host removes the run-refused note of the run before it (plant rc11-note-kept)"
+  $name = "${pv}: the next provisioning run of a host removes the run-refused note of the run before it (plants rc11-note-kept, rc5-no-note)"
   Invoke-HpInHome -Name $name -Body {
     param($h, $s)
     Initialize-RcProvisionHome $h $s
@@ -401,16 +404,18 @@ if (Get-Selected 'note-removed') {
   }
 }
 if (Get-Selected 'note-early') {
-  $name = "${pv}: a provisioning run that fails for another reason, its bootstrap, removes an older run-refused note as it begins, and writes none (plants rc11-note-kept, rc12-note-any-failure)"
+  $name = "${pv}: a provisioning run that fails for another reason, its bootstrap, replaces an older run-refused note with one of the bootstrap cause, new in time (plants rc12-note-any-failure, sn1-only-refused)"
   Invoke-HpInHome -Name $name -Body {
     param($h, $s)
     Initialize-RcProvisionHome $h $s
     Write-HpFile -H $h -Path (Get-NotePath $h) -Text "2026-01-01T00:00:00Z AWS refused a command that sets this host up.`n"
     Set-RcProvisionScenario $h $s -Rules @(@{ kind = 'ssh'; class = 'bootstrap'; code = 7 })
+    $t0 = [DateTime]::UtcNow
     $r = Invoke-HpOperator -H $h -S $s -Arguments @('provision', '-Host', 'agentspace') -Timeout 180
+    $t1 = [DateTime]::UtcNow
     $p = New-HpProblems
     Add-HpRunProblems $p $r 1
-    if (Test-Path -LiteralPath (Get-NotePath $h)) { $p.Add('A run-refused note is there after a run that was not refused') }
+    Add-NoteProblems $p $h $t0 $t1 "This host's setup failed: bootstrap."
     Write-HpProblems $name $p
   }
 }

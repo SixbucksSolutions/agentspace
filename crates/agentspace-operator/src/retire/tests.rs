@@ -1481,7 +1481,13 @@ fn a_leftover_install_warnings_copy_is_removed_and_its_folder_with_it() {
 fn a_run_refused_note_is_removed_and_its_folder_with_it() {
     let w = World::new("retire-run-refused", LINUX_ARM64);
     w.make_laptop_files();
-    agentspace_hosts::write_run_refused(&w.ctx.home, &w.key, 1_795_075_954).unwrap();
+    agentspace_hosts::write_run_note(
+        &w.ctx.home,
+        &w.key,
+        agentspace_hosts::SetupCause::Refused,
+        1_795_075_954,
+    )
+    .unwrap();
     let note = agentspace_hosts::host_run_refused_path_keyed(&w.ctx.home, &w.key);
     assert!(note.exists());
     let aws = HookAws::new(vec![gone()]);
@@ -1587,6 +1593,27 @@ fn a_host_with_no_record_has_its_leftover_files_removed() {
     assert_eq!(aws.calls(), Vec::<String>::new());
     assert_eq!(w.left(), Vec::<PathBuf>::new());
     assert_eq!(w.hosts_bytes(), hosts, "The registry is not written");
+}
+
+/// A run that failed before its log was open leaves only its note and the empty `provision.lock` it
+/// held to write it (#0529, D197 W1). `retire` removes both, and the folder, which is then empty,
+/// whether the host has a record or none.
+#[test]
+fn a_folder_of_only_the_lock_file_and_a_note_goes_whole() {
+    for recorded in [true, false] {
+        let w = World::new("retire-lock-and-note", LINUX_ARM64);
+        if !recorded {
+            w.write_hosts(&legacy_hosts());
+        }
+        drop(agentspace_hosts::try_run_lock_keyed(&w.ctx.home, &w.key).unwrap());
+        let cause = agentspace_hosts::SetupCause::Unreadable;
+        agentspace_hosts::write_run_note(&w.ctx.home, &w.key, cause, 1_795_075_954).unwrap();
+        assert_eq!(fs::read_dir(w.folder()).unwrap().count(), 2);
+        let aws = HookAws::new(if recorded { vec![gone()] } else { vec![] });
+        let (result, _) = w.retire(&aws, &TestClock::default(), false);
+        result.unwrap();
+        assert!(!w.folder().exists(), "Recorded: {recorded}");
+    }
 }
 
 #[test]

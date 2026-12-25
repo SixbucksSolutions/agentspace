@@ -13,7 +13,8 @@ use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 use agentspace_driver_ec2::Ec2Driver;
 use agentspace_hosts::{
-    HostKey, RunLock, host_dir_keyed, remove_run_refused, try_run_lock_keyed, write_run_refused,
+    HostKey, RunLock, SetupCause, host_dir_keyed, remove_run_note, run_is_running_keyed,
+    try_run_lock_keyed, write_run_note,
 };
 
 use super::*;
@@ -113,24 +114,33 @@ pub(super) fn run_waiting_stepped(
     }
 }
 
-/// Whether the lease state lock is free now: `leases.lock` opened and locked, then let go.
+/// Whether the lease state lock is free: `leases.lock` opened and locked, then let go. It is tried
+/// again for up to 2 seconds before it says held, since on Unix another test's child MAY hold a
+/// dropped lock from its fork until its exec.
 pub(super) fn lock_is_free(state_dir: &Path) -> bool {
-    let Ok(file) = OpenOptions::new()
-        .read(true)
-        .write(true)
-        .create(true)
-        .truncate(false)
-        .open(state_dir.join("leases.lock"))
-    else {
-        return false;
-    };
-    file.try_lock().is_ok()
+    let begun = std::time::Instant::now();
+    loop {
+        let file = OpenOptions::new()
+            .read(true)
+            .write(true)
+            .create(true)
+            .truncate(false)
+            .open(state_dir.join("leases.lock"));
+        if file.is_ok_and(|f| f.try_lock().is_ok()) {
+            return true;
+        }
+        if begun.elapsed() >= std::time::Duration::from_secs(2) {
+            return false;
+        }
+        std::thread::sleep(std::time::Duration::from_millis(20));
+    }
 }
 
-/// A fake driver named `fake`, whose `check_pending` counts its calls in `checks`, notes whether
-/// the lease state lock was free at each in `locked` (a count of calls that found it held), and on
-/// the call numbered `ready_at`, when given, rewrites lease `id`'s record to `ready`, as a run's
-/// place_pending would; on the call numbered `gone_at` it removes every record.
+/// A fake driver named `fake`, whose `check_pending` counts its calls in `checks`, sets `locked` to
+/// 1 at the first call that finds the lease state lock held, and on the call numbered `ready_at`,
+/// when given, rewrites lease `id`'s record to `ready`, as a run's place_pending would; on the call
+/// numbered `gone_at` it removes every record. Once the lock was found held, no later call tries
+/// it, so a wait that keeps the lock fails its test soon.
 struct Checks {
     checks: Rc<Cell<u32>>,
     locked: Rc<Cell<u32>>,
@@ -179,8 +189,8 @@ fn checking_fake(
     fake.on_place = on_place;
     fake.on_check = Box::new(move || {
         c.set(c.get() + 1);
-        if !lock_is_free(&state_dir) {
-            l.set(l.get() + 1);
+        if l.get() == 0 && !lock_is_free(&state_dir) {
+            l.set(1);
         }
         let file = agentspace_state::read(&state_dir).unwrap();
         let mut leases = file.leases;
@@ -826,6 +836,19 @@ impl Ec2Wait {
     }
 }
 
+/// Waits up to 2 seconds for a lock that was let go to read as free, and fails by its name if it
+/// does not.
+fn comes_free(lock: &str, free: impl Fn() -> bool) {
+    let begun = std::time::Instant::now();
+    while !free() {
+        assert!(
+            begun.elapsed() < Duration::from_secs(2),
+            "{lock} is still held 2 seconds after it was let go"
+        );
+        std::thread::sleep(Duration::from_millis(20));
+    }
+}
+
 /// D195 R4, with the EC2 driver's own 5-minute rule: a run that took more than 5 minutes and was
 /// then refused, while the command waited, ends the wait, though the next check starts a new run,
 /// which makes the note old.
@@ -838,8 +861,16 @@ fn a_run_refused_after_more_than_five_minutes_ends_the_wait() {
     let waited = w.run(&|sleep| {
         if sleep == 2 {
             assert_eq!(w.starts.0.load(Ordering::SeqCst), 0);
-            write_run_refused(w.home(), &w.key, w.real - 2).unwrap();
+            write_run_note(w.home(), &w.key, SetupCause::Refused, w.real - 2).unwrap();
             run.borrow_mut().take();
+            // The next check tries each of these once, and on Unix another test's child MAY hold a
+            // dropped lock from its fork until its exec.
+            comes_free("The run's lock", || {
+                !run_is_running_keyed(w.home(), &w.key).unwrap()
+            });
+            comes_free("hosts.lock", || {
+                agentspace_hosts::try_lock(w.home()).unwrap().is_some()
+            });
         }
     });
     assert_eq!(doc(&waited.out)["state"], "pending");
@@ -859,12 +890,12 @@ fn a_run_refused_after_more_than_five_minutes_ends_the_wait() {
 #[test]
 fn a_wait_whose_first_check_starts_a_new_run_does_not_end_on_the_old_note() {
     let w = Ec2Wait::new();
-    write_run_refused(w.home(), &w.key, w.real - 30).unwrap();
+    write_run_note(w.home(), &w.key, SetupCause::Refused, w.real - 30).unwrap();
     assert_eq!(w.setup(), SetupCheck::Refused);
     let waited = w.run(&|sleep| {
         assert_eq!(w.starts.0.load(Ordering::SeqCst), 1);
         match sleep {
-            3 => remove_run_refused(w.home(), &w.key).unwrap(),
+            3 => remove_run_note(w.home(), &w.key).unwrap(),
             5 => w.env.put(vec![record(ID_A, "ready", Some("ec2"))]),
             _ => {}
         }

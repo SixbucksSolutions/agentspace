@@ -1,13 +1,19 @@
-//! A host's `run-refused` note: its last provisioning run ended because AWS refused a command that
-//! sets the host up (docs/state.md, A host's folder; D195 R4).
+//! A host's `run-refused` note: why its last provisioning run failed, in one fixed word
+//! (docs/state.md, A host's folder; D195 R4; from v1.14 for every cause, D197 W1, W2, W5).
 //!
 //! RFC 2119 keywords, and the capitals are load-bearing.
 //!
 //! - **The note holds one fixed sentence and the time it was written, and MUST NOT hold AWS's words
-//!   or an ID.** Why AWS refused is in the run's `provision.log`.
-//! - **Only a provisioning run writes or removes it, under its host's `provision.lock`**: the run
-//!   that ends on a refusal writes it, and the next run removes it as it begins. `retire` removes it
-//!   with the rest of the folder.
+//!   or an ID.** Why the run failed is in its `provision.log`, when it could open one.
+//! - **The sentence of [`SetupCause::Refused`] MUST stay the one v1.13 wrote, byte for byte**, and a
+//!   build of v1.13 MUST read no other cause's: it knows that one sentence alone, so it takes every
+//!   other note as one it cannot read (D197 W5). The file keeps its name, `run-refused`, for the same
+//!   reason.
+//! - **Only a provisioning run writes or removes it, under its host's `provision.lock`** (one whose
+//!   lock cannot be opened writes it without): a run that fails writes it, over the one that is
+//!   there, and a run that ends with no failure removes it, as its last act (D197 W2). **A run MUST
+//!   NOT remove it as it begins**, but for a note that is not older than the run's own start. `retire`
+//!   removes it with the rest of the folder.
 //! - **It is written straight to its path, not through a temporary file.** A reader that meets half
 //!   of it finds no note it can read, and reads again at its next poll.
 
@@ -19,31 +25,112 @@ use agentspace_state::{format_time, parse_time};
 use crate::key::HostKey;
 use crate::paths::host_run_refused_path_keyed;
 
-/// What follows the time and a space on the note's one line.
-const SENTENCE: &str = "AWS refused a command that sets this host up.\n";
+/// Why a host's provisioning run failed: the fixed list a note's word is from (D197 W1).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum SetupCause {
+    /// AWS refused a command that sets the host up (D195 R4).
+    Refused,
+    /// The project has no host and is not in the project list.
+    NotListed,
+    /// The project has no host on the platform, and the project list does not approve it there.
+    NotApproved,
+    /// The host registry or the project list could not be read.
+    Unreadable,
+    /// The run's log or its lock could not be opened.
+    Log,
+    /// The host registry could not be changed, at the run's start or once the host was ready.
+    Record,
+    /// The deploy step.
+    Deploy,
+    /// The start and its wait.
+    Start,
+    /// The `sync` step.
+    Sync,
+    /// The `bootstrap` step.
+    Bootstrap,
+    /// The host is ready, and a pending lease could not be placed on it.
+    Place,
+}
 
-/// Writes the host `key`'s note, as of the Unix second `now`, over one that is there. The host's
-/// folder is there already: the caller holds its `provision.lock`.
-pub fn write_run_refused(home: &Path, key: &HostKey, now: i64) -> io::Result<()> {
+impl SetupCause {
+    /// Every cause, in the order a run can meet them, after `Refused`.
+    pub const ALL: [SetupCause; 11] = [
+        SetupCause::Refused,
+        SetupCause::NotListed,
+        SetupCause::NotApproved,
+        SetupCause::Unreadable,
+        SetupCause::Log,
+        SetupCause::Record,
+        SetupCause::Deploy,
+        SetupCause::Start,
+        SetupCause::Sync,
+        SetupCause::Bootstrap,
+        SetupCause::Place,
+    ];
+
+    /// The cause's fixed word.
+    pub fn word(self) -> &'static str {
+        match self {
+            SetupCause::Refused => "refused",
+            SetupCause::NotListed => "not-listed",
+            SetupCause::NotApproved => "not-approved",
+            SetupCause::Unreadable => "unreadable",
+            SetupCause::Log => "log",
+            SetupCause::Record => "record",
+            SetupCause::Deploy => "deploy",
+            SetupCause::Start => "start",
+            SetupCause::Sync => "sync",
+            SetupCause::Bootstrap => "bootstrap",
+            SetupCause::Place => "place",
+        }
+    }
+
+    /// What follows the time and a space on the note's one line, without its line feed.
+    fn sentence(self) -> String {
+        match self {
+            SetupCause::Refused => "AWS refused a command that sets this host up.".to_string(),
+            other => format!("This host's setup failed: {}.", other.word()),
+        }
+    }
+}
+
+/// A host's note: why its last failed run failed, and the Unix second the note was written.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct RunNote {
+    pub at: i64,
+    pub cause: SetupCause,
+}
+
+/// Writes the host `key`'s note of `cause`, as of the Unix second `now`, over one that is there. The
+/// host's folder is there already: this makes none.
+pub fn write_run_note(home: &Path, key: &HostKey, cause: SetupCause, now: i64) -> io::Result<()> {
     std::fs::write(
         host_run_refused_path_keyed(home, key),
-        format!("{} {SENTENCE}", format_time(now)),
+        format!("{} {}\n", format_time(now), cause.sentence()),
     )
 }
 
 /// Removes the host `key`'s note. One that is not there is no error.
-pub fn remove_run_refused(home: &Path, key: &HostKey) -> io::Result<()> {
+pub fn remove_run_note(home: &Path, key: &HostKey) -> io::Result<()> {
     match std::fs::remove_file(host_run_refused_path_keyed(home, key)) {
         Err(e) if e.kind() != io::ErrorKind::NotFound => Err(e),
         _ => Ok(()),
     }
 }
 
-/// The Unix second the host `key`'s note was written, or `None` when there is no note, or it cannot
-/// be read or is not a whole note as [`write_run_refused`] writes it.
-pub fn read_run_refused(home: &Path, key: &HostKey) -> Option<i64> {
+/// The host `key`'s note, or `None` when there is none, or it cannot be read or is not a whole note
+/// as [`write_run_note`] writes it: its line feed missing, a word that is not on the list, or a time
+/// that is none.
+pub fn read_run_note(home: &Path, key: &HostKey) -> Option<RunNote> {
     let text = std::fs::read_to_string(host_run_refused_path_keyed(home, key)).ok()?;
-    parse_time(text.strip_suffix(SENTENCE)?.strip_suffix(' ')?)
+    let (time, sentence) = text.strip_suffix('\n')?.split_once(' ')?;
+    let cause = SetupCause::ALL
+        .into_iter()
+        .find(|cause| cause.sentence() == sentence)?;
+    Some(RunNote {
+        at: parse_time(time)?,
+        cause,
+    })
 }
 
 #[cfg(test)]
@@ -51,6 +138,54 @@ mod tests {
     use super::*;
 
     const T0: i64 = 1_795_075_954;
+
+    /// Each cause's whole note as of [`T0`], written out, so that a changed word fails here.
+    const LINES: [(SetupCause, &str); 11] = [
+        (
+            SetupCause::Refused,
+            "2026-11-19T08:12:34Z AWS refused a command that sets this host up.\n",
+        ),
+        (
+            SetupCause::NotListed,
+            "2026-11-19T08:12:34Z This host's setup failed: not-listed.\n",
+        ),
+        (
+            SetupCause::NotApproved,
+            "2026-11-19T08:12:34Z This host's setup failed: not-approved.\n",
+        ),
+        (
+            SetupCause::Unreadable,
+            "2026-11-19T08:12:34Z This host's setup failed: unreadable.\n",
+        ),
+        (
+            SetupCause::Log,
+            "2026-11-19T08:12:34Z This host's setup failed: log.\n",
+        ),
+        (
+            SetupCause::Record,
+            "2026-11-19T08:12:34Z This host's setup failed: record.\n",
+        ),
+        (
+            SetupCause::Deploy,
+            "2026-11-19T08:12:34Z This host's setup failed: deploy.\n",
+        ),
+        (
+            SetupCause::Start,
+            "2026-11-19T08:12:34Z This host's setup failed: start.\n",
+        ),
+        (
+            SetupCause::Sync,
+            "2026-11-19T08:12:34Z This host's setup failed: sync.\n",
+        ),
+        (
+            SetupCause::Bootstrap,
+            "2026-11-19T08:12:34Z This host's setup failed: bootstrap.\n",
+        ),
+        (
+            SetupCause::Place,
+            "2026-11-19T08:12:34Z This host's setup failed: place.\n",
+        ),
+    ];
 
     fn host() -> (tempfile::TempDir, HostKey, std::path::PathBuf) {
         let home = tempfile::tempdir().unwrap();
@@ -60,53 +195,130 @@ mod tests {
         (home, key, path)
     }
 
+    /// Every cause's note is one fixed line with its time, and is read back as itself.
     #[test]
-    fn a_note_is_one_line_with_its_time_and_is_read_back() {
+    fn each_causes_note_is_its_one_fixed_line_and_is_read_back() {
+        assert_eq!(LINES.map(|(cause, _)| cause), SetupCause::ALL);
         let (home, key, path) = host();
-        assert_eq!(read_run_refused(home.path(), &key), None);
-        write_run_refused(home.path(), &key, T0).unwrap();
+        assert_eq!(read_run_note(home.path(), &key), None);
+        for (cause, line) in LINES {
+            write_run_note(home.path(), &key, cause, T0).unwrap();
+            assert_eq!(std::fs::read_to_string(&path).unwrap(), line);
+            let want = Some(RunNote { at: T0, cause });
+            assert_eq!(read_run_note(home.path(), &key), want, "{}", cause.word());
+        }
+        // Written again, it holds the later time and cause alone.
+        write_run_note(home.path(), &key, SetupCause::Sync, T0 + 60).unwrap();
         assert_eq!(
-            std::fs::read_to_string(&path).unwrap(),
-            "2026-11-19T08:12:34Z AWS refused a command that sets this host up.\n"
+            read_run_note(home.path(), &key),
+            Some(RunNote {
+                at: T0 + 60,
+                cause: SetupCause::Sync
+            })
         );
-        assert_eq!(read_run_refused(home.path(), &key), Some(T0));
-        // Written again, it holds the later time alone.
-        write_run_refused(home.path(), &key, T0 + 60).unwrap();
-        assert_eq!(read_run_refused(home.path(), &key), Some(T0 + 60));
         // Another platform's host has its own.
         let arm = HostKey::linux_arm64("orchard");
-        assert_eq!(read_run_refused(home.path(), &arm), None);
+        assert_eq!(read_run_note(home.path(), &arm), None);
     }
 
     #[test]
     fn a_note_is_removed_and_one_that_is_not_there_is_no_error() {
         let (home, key, path) = host();
-        remove_run_refused(home.path(), &key).unwrap();
-        write_run_refused(home.path(), &key, T0).unwrap();
-        remove_run_refused(home.path(), &key).unwrap();
+        remove_run_note(home.path(), &key).unwrap();
+        write_run_note(home.path(), &key, SetupCause::Deploy, T0).unwrap();
+        remove_run_note(home.path(), &key).unwrap();
         assert!(!path.exists());
         // A folder in its place is neither removed nor written over.
         std::fs::create_dir(&path).unwrap();
-        assert!(remove_run_refused(home.path(), &key).is_err());
-        assert!(write_run_refused(home.path(), &key, T0).is_err());
-        assert_eq!(read_run_refused(home.path(), &key), None);
+        assert!(remove_run_note(home.path(), &key).is_err());
+        assert!(write_run_note(home.path(), &key, SetupCause::Deploy, T0).is_err());
+        assert_eq!(read_run_note(home.path(), &key), None);
+    }
+
+    /// A host with no folder gets none from its note.
+    #[test]
+    fn a_note_makes_no_folder() {
+        let home = tempfile::tempdir().unwrap();
+        let key = HostKey::linux_arm64("orchard");
+        assert!(write_run_note(home.path(), &key, SetupCause::Log, T0).is_err());
+        remove_run_note(home.path(), &key).unwrap();
+        assert_eq!(std::fs::read_dir(home.path()).unwrap().count(), 0);
+    }
+
+    /// Every beginning of a note short of its line feed, as a reader meets one half written.
+    #[test]
+    fn a_half_written_note_is_none() {
+        let (home, key, path) = host();
+        for (cause, line) in LINES {
+            for end in 0..line.len() {
+                std::fs::write(&path, &line[..end]).unwrap();
+                assert_eq!(
+                    read_run_note(home.path(), &key),
+                    None,
+                    "{} cut at {end}",
+                    cause.word()
+                );
+            }
+        }
     }
 
     #[test]
-    fn anything_but_a_whole_note_is_none() {
+    fn anything_but_a_whole_note_of_a_known_word_is_none() {
         let (home, key, path) = host();
         for text in [
-            "",
-            "2026-11-19T08:12:34Z",
-            "2026-11-19T08:12:34Z AWS refused a comm",
-            "2026-11-19T08:12:34Z AWS refused a command that sets this host up.",
+            // A word that is not on the list, `refused` in the others' sentence included.
+            "2026-11-19T08:12:34Z This host's setup failed: resync.\n",
+            "2026-11-19T08:12:34Z This host's setup failed: refused.\n",
+            "2026-11-19T08:12:34Z This host's setup failed: Deploy.\n",
+            "2026-11-19T08:12:34Z This host's setup failed: .\n",
+            "2026-11-19T08:12:34Z This host's setup failed.\n",
+            "2026-11-19T08:12:34Z Another sentence.\n",
+            // A time that is none, or is missing.
             "yesterday AWS refused a command that sets this host up.\n",
+            "2026-13-19T08:12:34Z This host's setup failed: deploy.\n",
+            "2026-11-19 08:12:34 This host's setup failed: deploy.\n",
             " AWS refused a command that sets this host up.\n",
+            "This host's setup failed: deploy.\n",
+            // More than the one line, or another line end.
+            "2026-11-19T08:12:34Z This host's setup failed: deploy.\r\n",
+            "2026-11-19T08:12:34Z This host's setup failed: deploy.\n\n",
+            "2026-11-19T08:12:34Z  This host's setup failed: deploy.\n",
         ] {
             std::fs::write(&path, text).unwrap();
-            assert_eq!(read_run_refused(home.path(), &key), None, "{text:?}");
+            assert_eq!(read_run_note(home.path(), &key), None, "{text:?}");
         }
         std::fs::write(&path, [0xff, 0xfe]).unwrap();
-        assert_eq!(read_run_refused(home.path(), &key), None);
+        assert_eq!(read_run_note(home.path(), &key), None);
+    }
+
+    /// v1.13's reader, copied from it as it was built: what an older build makes of a note.
+    fn v1_13_reads(text: &str) -> Option<i64> {
+        const SENTENCE: &str = "AWS refused a command that sets this host up.\n";
+        parse_time(text.strip_suffix(SENTENCE)?.strip_suffix(' ')?)
+    }
+
+    /// D197 W5: v1.13's reader still reads a `refused` note, and reads no other cause's, which it
+    /// takes as a note it cannot read. A note v1.13 wrote is read here as `refused`.
+    #[test]
+    fn the_build_before_reads_refused_alone_and_its_own_note_is_read() {
+        let (home, key, path) = host();
+        for cause in SetupCause::ALL {
+            write_run_note(home.path(), &key, cause, T0).unwrap();
+            let read = v1_13_reads(&std::fs::read_to_string(&path).unwrap());
+            let want = (cause == SetupCause::Refused).then_some(T0);
+            assert_eq!(read, want, "{}", cause.word());
+        }
+        std::fs::write(
+            &path,
+            "2026-11-19T08:12:34Z AWS refused a command that sets this host up.\n",
+        )
+        .unwrap();
+        assert_eq!(
+            read_run_note(home.path(), &key),
+            Some(RunNote {
+                at: T0,
+                cause: SetupCause::Refused
+            })
+        );
     }
 }

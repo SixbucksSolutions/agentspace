@@ -1,0 +1,13 @@
+diff --git a/crates/agentspace-sync/src/provision.rs b/crates/agentspace-sync/src/provision.rs
+index c9d4537..bf431b0 100644
+--- a/crates/agentspace-sync/src/provision.rs
++++ b/crates/agentspace-sync/src/provision.rs
+@@ -1253,7 +1253,7 @@ fn leave_early_note(home: &Path, key: &HostKey, cause: SetupCause) {
+ /// back. A reader takes such a note as this run's own (driver.md, check_setup). **Every other note
+ /// MUST stay until the run ends** (D197 W2).
+ fn drop_note_as_new(home: &Path, key: &HostKey, started: i64, log: &Log) {
+-    let as_new = agentspace_hosts::read_run_note(home, key).is_some_and(|n| n.at >= started);
++    let as_new = agentspace_hosts::read_run_note(home, key).is_some();
+     if as_new && let Err(e) = agentspace_hosts::remove_run_note(home, key) {
+         log_note_failed(log, &e);
+     }
