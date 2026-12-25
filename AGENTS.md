@@ -495,7 +495,12 @@ lease API: projects ask for compute and get a way to SSH in, without knowing wha
   word, #0538: the queue that carries requests to the keeper is FIFO, and a request's ID is a UUIDv7 (D204).
 - **v1.14-T01 ran 12:12pm to 3:54pm Eastern, 2026-12-25:** it merged all eight of its stories, #0522 to #0529, the last as f86e774d. Its run record is
   [docs/runs/v1.14-t01.md](docs/runs/v1.14-t01.md). **T02 started at 3:56pm**
-  that day, five dev leads on agentspace's EC2 host, its milestone `v1.14-T02`, cap 5 hours. Nothing of v1.14 is installed.
+  that day, five dev leads on agentspace's EC2 host, its milestone `v1.14-T02`, cap 5 hours.
+- **v1.14-T02 ran 3:56pm to 6:57pm Eastern, 2026-12-25:** it merged #0531 (7636dc48), #0530 (8e3ad19a), #0538 (b4e5ca85), #0532 (6a9f184a) and #0533
+  (f23689ad), each program's after its Windows check. Its run record is [docs/runs/v1.14-t02.md](docs/runs/v1.14-t02.md). **v1.14's epic, #0499, is in Ready
+  For Review**, all 13 of its stories merged, and its milestones are ended, so `milestones.json` holds none. **Nothing of v1.14 is installed:** the
+  keeper's live check on a throwaway `linux/arm64` host (D198 N5) comes first, on Terry's word, then the install in N7's order. Its found card, #0539, is in
+  Backlog until Terry says which release takes it.
 - **v1.15 is now Support GPU instance types (#0536), and the releases after it moved down one** (Terry, 1:06pm Eastern, 2026-12-25: "push 1.15
   and 1.16 up a version. The new 1.15 is 'support GPU instance types'"; D201): a lease MAY ask for a g6 or g6e host, for Unreal Engine work, on Windows.
   #0337 is v1.16 and #0338 is v1.17; the bullets above name them as they were numbered then. **#0337's Windows work moved into v1.15** (Terry, the

@@ -10617,6 +10617,13 @@ breakdown and says so**, and T02 takes a word of its own.
   5. A request reaches the keeper's watch, and the answer reaches the session, open and closed.
   6. The sampler's record of a turn with one subagent counts two agents.
   The host is then retired, on his word.
+  **Changed 2026-12-25 (T02), what the check looks for as well:**
+  - **The `agentspace-requests` stack is made first,** from a `main` that holds #0538 (b4e5ca85), and then the keeper arms its watch.
+  - **Step 3 runs Codex with no `agentspace-touch --`,** and nothing else at work. Afterwards the host's journal MUST NOT hold "Codex's rollout files are behind
+    its thread history" for a session that worked.
+  - **Step 5 looks for the group and the deduplication ID on a delivered message, by name,** since no page of AWS's says in one sentence that raw delivery passes them.
+  - **An old Codex session is opened again and works,** and its session file is a `.jsonl`, since the proof's readers take no `.jsonl.zst`.
+  - **A second `sync` leaves `~/.codex/AGENTS.md` as it was,** and a lease on a host whose setup failed says so in one line.
 - **N6, what needs Terry's typed word to the keeper:** the `agentspace-requests` stack, the throwaway host made and retired, the
   install, and the keeper program's restart. Each host's role changes at its next full run after the install.
 - **N7, after the install:** agentspace's own host is synced, then CitiesSpire's, on Terry's word, since it is the real case; its stopgap
