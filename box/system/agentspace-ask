@@ -1,31 +1,37 @@
 #!/usr/bin/python3 -I
-"""Sends a request from an agent on this host to agentspace's keeper (D197, K1 to K4; #0526).
+"""Sends a request from an agent on this host to agentspace's keeper (D197, K1 to K4; D204, F2; #0526,
+#0538).
 
 Installed at /usr/local/bin/agentspace-ask, mode 0755, by install.sh. docs/operator.md, "Requests to
-the keeper", describes the route, the message and every outcome. Python 3, standard library only.
+the keeper", describes the route, the message and every outcome. Python 3.14 or later, for uuid.uuid7,
+standard library only.
 
 RFC 2119 keywords; the capitals are load-bearing.
 
   agentspace-ask < request.txt
 
 - It reads the request on stdin, up to 16384 bytes of UTF-8, and publishes it once to the SNS topic
-  agentspace-requests in us-east-2, which feeds the keeper's queue. Every host sends there, whatever
-  region it is in (ruling A1).
+  agentspace-requests.fifo in us-east-2, which feeds the keeper's queue. Every host sends there,
+  whatever region it is in (ruling A1).
+- The topic and the queue are FIFO. The message's id, a UUIDv7 made once a run, is its deduplication
+  ID too, and its group is the project's name, never the host's, so a project's requests keep their
+  order and hold up no other project's.
 - The account, the project, the host's name and the credentials come from the instance metadata
   service (IMDSv2). It signs the call itself, so no AWS tool or key is on the host. It ignores
   AWS_EC2_METADATA_DISABLED, which is for AWS's own tools.
 - Exit 0: sent, one line on stdout. Exit 1: one line on stderr that says why not, and either
   "nothing was sent" or "it may have been sent". Exit 2: a usage line on stderr.
 - It tries at most 3 times, with the same message, and only when no answer came or AWS answered 5xx.
-  A second copy is possible after a lost answer, and carries the same id, so the reader drops it.
+  Each try carries the same id and group. After a lost answer Amazon SNS drops a second copy sent
+  within 5 minutes, and the reader drops any copy by its id.
 - It MUST end within 60 seconds of reading the request, whatever the servers do. Every socket
   operation gets what is left of one monotonic deadline, so a server that sends a byte a second
   gains nothing. Python cannot put a time limit on a name lookup, and a signal's handler does not
   run until the lookup returns, so the lookup runs in a thread of its own that is left behind when
   its time is up. That thread only looks up: it can never send.
 - It MUST NOT print, log or write to a file a credential, the metadata token, the role's name, the
-  account, the topic's ARN or the message's id, nor put one in an argument or an environment. No
-  exception's text reaches its output: each reason is a fixed phrase of its own.
+  account, the topic's ARN, the message's id or its group, nor put one in an argument or an
+  environment. No exception's text reaches its output: each reason is a fixed phrase of its own.
 - It starts no other process, uses no proxy and follows no redirect.
 
 The test seams, for box/tests alone (D63); a unit, script or file that sync installs MUST NOT set any
@@ -61,7 +67,7 @@ MAX_BODY = 64 * 1024
 METADATA_HOST = "169.254.169.254"
 REGION = "us-east-2"
 SNS_HOST = "sns.us-east-2.amazonaws.com"
-TOPIC = "agentspace-requests"
+TOPIC = "agentspace-requests.fifo"
 
 METADATA_S = 3.0
 TRY_S = 10.0
@@ -423,12 +429,12 @@ def working_folder():
         return ""
 
 
-def build_message(project, host, agent, thread, cwd, text):
+def build_message(request_id, project, host, agent, thread, cwd, text):
     """The message, in the form docs/operator.md gives, its members in that order."""
     return json.dumps(
         {
             "v": 1,
-            "id": str(uuid.uuid4()),
+            "id": request_id,
             "project": project,
             "host": host,
             "agent": agent,
@@ -476,12 +482,14 @@ def authorization(method, path, query, headers, body, access_key, secret_key, re
     return f"AWS4-HMAC-SHA256 Credential={access_key}/{scope}, SignedHeaders={signed}, Signature={signature}"
 
 
-def publish_request(account, message, credentials):
-    """One Publish call's bytes, signed now."""
+def publish_request(account, project, request_id, message, credentials):
+    """One Publish call's bytes, signed now. The project is the message's group."""
     body = urllib.parse.urlencode(
         [
             ("Action", "Publish"),
             ("Message", message),
+            ("MessageDeduplicationId", request_id),
+            ("MessageGroupId", project),
             ("TopicArn", f"arn:aws:sns:{REGION}:{account}:{TOPIC}"),
             ("Version", "2010-03-31"),
         ],
@@ -526,7 +534,7 @@ def aws_code(body):
     return match.group(1)
 
 
-def send(settings, account, message, credentials, deadline, sending):
+def send(settings, account, project, request_id, message, credentials, deadline, sending):
     """Publishes the message, or raises Refused with the line that says why not."""
     reason = "no time was left"
     for wait in (0.0, *WAITS_S):
@@ -537,7 +545,8 @@ def send(settings, account, message, credentials, deadline, sending):
         end = min(deadline, time.monotonic() + TRY_S * settings.scale)
         before = sending.may_have_arrived
         try:
-            status, body = try_once(settings, publish_request(account, message, credentials), end, sending)
+            data = publish_request(account, project, request_id, message, credentials)
+            status, body = try_once(settings, data, end, sending)
         except TimeoutError:
             reason = "the time ran out"
             continue
@@ -569,8 +578,9 @@ def ask(sending):
     deadline = time.monotonic() + DEADLINE_S * settings.scale
     agent, thread = agent_and_thread(os.environ)
     account, project, host, credentials = read_metadata(settings, deadline)
-    message = build_message(project, host, agent, thread, working_folder(), text)
-    send(settings, account, message, credentials, deadline, sending)
+    request_id = str(uuid.uuid7())
+    message = build_message(request_id, project, host, agent, thread, working_folder(), text)
+    send(settings, account, project, request_id, message, credentials, deadline, sending)
     if thread is not None:
         return "Sent to agentspace's keeper. The answer comes into this session."
     return (

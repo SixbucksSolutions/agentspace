@@ -1,11 +1,13 @@
-//! The requests stack's template, `infra/agentspace-requests.yaml` (D197, K1 to K3; docs/operator.md,
-//! Requests to the keeper; E1.14-T01-S05, #0526).
+//! The requests stack's template, `infra/agentspace-requests.yaml` (D197, K1 to K3; D204, F1;
+//! docs/operator.md, Requests to the keeper; E1.14-T01-S05, #0526; E1.14-T02-S05, #0538).
 //!
 //! RFC 2119 keywords, and the capitals are load-bearing. Every check is a text check of the template
 //! as it is in the repository: no CloudFormation, no AWS and no program is run.
 //!
 //! - **Its resources MUST be exactly the four below**: the topic, the queue, the queue's policy and
 //!   the subscription. Comments and blank lines are free.
+//! - **The topic and the queue MUST be FIFO**, with content-based deduplication off and names that
+//!   end in `.fifo`. The four resources hold it so.
 //! - **It MUST hold no ID**: no run of 12 digits, no parameter and no output.
 //! - **The names in it MUST be the ones the hosts use**: the role's topic in `infra/agentspace.yaml`.
 
@@ -30,13 +32,17 @@ const RESOURCES: &str = "Resources:
   Topic:
     Type: AWS::SNS::Topic
     Properties:
-      TopicName: agentspace-requests
+      TopicName: agentspace-requests.fifo
+      FifoTopic: true
+      ContentBasedDeduplication: false
       Tags:
         - { Key: project, Value: agentspace }
   Queue:
     Type: AWS::SQS::Queue
     Properties:
-      QueueName: agentspace-requests
+      QueueName: agentspace-requests.fifo
+      FifoQueue: true
+      ContentBasedDeduplication: false
       MessageRetentionPeriod: 1209600
       ReceiveMessageWaitTimeSeconds: 20
       SqsManagedSseEnabled: true
@@ -192,10 +198,62 @@ fn the_requests_check_refuses_each_planted_fault() {
         ),
         (
             "another topic name",
-            "TopicName: agentspace-requests",
+            "TopicName: agentspace-requests.fifo",
             t.replace(
+                "TopicName: agentspace-requests.fifo",
+                "TopicName: agentspace-requests-2.fifo",
+            ),
+        ),
+        (
+            "the topic's name without .fifo",
+            "TopicName: agentspace-requests.fifo",
+            t.replace(
+                "TopicName: agentspace-requests.fifo",
                 "TopicName: agentspace-requests",
-                "TopicName: agentspace-requests-2",
+            ),
+        ),
+        (
+            "the queue's name without .fifo",
+            "QueueName: agentspace-requests.fifo",
+            t.replace(
+                "QueueName: agentspace-requests.fifo",
+                "QueueName: agentspace-requests",
+            ),
+        ),
+        (
+            "a standard topic",
+            "FifoTopic: true",
+            t.replace("FifoTopic: true", "FifoTopic: false"),
+        ),
+        (
+            "a topic that does not say it is FIFO",
+            "FifoTopic: true",
+            t.replace("      FifoTopic: true\n", ""),
+        ),
+        (
+            "a standard queue",
+            "FifoQueue: true",
+            t.replace("FifoQueue: true", "FifoQueue: false"),
+        ),
+        (
+            "a queue that does not say it is FIFO",
+            "FifoQueue: true",
+            t.replace("      FifoQueue: true\n", ""),
+        ),
+        (
+            "a topic that drops by content",
+            "ContentBasedDeduplication: false",
+            t.replace(
+                "FifoTopic: true\n      ContentBasedDeduplication: false",
+                "FifoTopic: true\n      ContentBasedDeduplication: true",
+            ),
+        ),
+        (
+            "a queue that drops by content",
+            "ContentBasedDeduplication: false",
+            t.replace(
+                "FifoQueue: true\n      ContentBasedDeduplication: false",
+                "FifoQueue: true\n      ContentBasedDeduplication: true",
             ),
         ),
         (
@@ -242,18 +300,54 @@ fn the_requests_check_refuses_each_planted_fault() {
     }
 }
 
-/// The topic a host's role may publish to is the one this stack makes: the same name, in us-east-2.
-#[test]
-fn the_hosts_role_names_this_stacks_topic() {
-    let requests = requests();
+/// The role's topic check: the topic a host's role may publish to is the one this stack makes, the
+/// same name, in us-east-2. `host` is the host template's text and `requests` this stack's.
+fn check_role_topic(host: &str, requests: &str) -> Result<(), String> {
     let name = requests
         .lines()
         .find_map(|l| l.trim().strip_prefix("TopicName: "))
-        .expect("The topic has a name");
+        .ok_or("The topic has no name")?;
     let want = format!("Resource: !Sub arn:aws:sns:us-east-2:${{AWS::AccountId}}:{name}");
-    assert_eq!(
-        template().lines().filter(|l| l.trim() == want).count(),
-        1,
-        "The host template's role MUST name the topic {name} once"
-    );
+    match host.lines().filter(|l| l.trim() == want).count() {
+        1 => Ok(()),
+        n => Err(format!(
+            "The host template's role names the topic {name} {n} times, not once"
+        )),
+    }
+}
+
+#[test]
+fn the_hosts_role_names_this_stacks_topic() {
+    assert_eq!(check_role_topic(&template(), &requests()), Ok(()));
+}
+
+#[test]
+fn the_role_topic_check_refuses_each_planted_name() {
+    let (host, stack) = (template(), requests());
+    let plants = [
+        (
+            "a role that names the old topic",
+            host.replace(":agentspace-requests.fifo", ":agentspace-requests"),
+            stack.clone(),
+        ),
+        (
+            "a stack whose topic has another name",
+            host.clone(),
+            stack.replace(
+                "TopicName: agentspace-requests.fifo",
+                "TopicName: agentspace-requests-2.fifo",
+            ),
+        ),
+    ];
+    for (what, planted_host, planted_stack) in plants {
+        assert!(
+            planted_host != host || planted_stack != stack,
+            "The plant {what} MUST change a template"
+        );
+        assert!(
+            check_role_topic(&planted_host, &planted_stack)
+                .is_err_and(|e| e.ends_with(" 0 times, not once")),
+            "The role's topic check MUST refuse {what}"
+        );
+    }
 }

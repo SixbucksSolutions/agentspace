@@ -117,7 +117,7 @@ Resources:
             Statement:
               - Effect: Allow
                 Action: sns:Publish
-                Resource: !Sub arn:aws:sns:us-east-2:${AWS::AccountId}:agentspace-requests
+                Resource: !Sub arn:aws:sns:us-east-2:${AWS::AccountId}:agentspace-requests.fifo
       Tags:
         - { Key: project, Value: !Ref HostName }
 

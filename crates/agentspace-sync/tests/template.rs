@@ -25,7 +25,8 @@
 //!     `instance_metadata_options_require_imdsv2_with_a_hop_limit_of_1` holds so.
 //! - **One more change, D197's K3** (E1.14-T01-S05, #0526), in place with no replacement: a third
 //!   inline policy, `agentspace-requests`, one statement that allows `sns:Publish` on the one topic
-//!   `agentspace-requests` in us-east-2, whatever region the host is in, and nothing on the queue.
+//!   `agentspace-requests.fifo` in us-east-2, whatever region the host is in, and nothing on the
+//!   queue. The topic is FIFO from E1.14-T02-S05 (D204, F1; #0538), so its name ends in `.fifo`.
 //!   - **`InstanceProfile` MUST keep its logical ID and MUST NOT be given a name**, and the role MUST
 //!     NOT have a `RoleName`: `agentspace-ask` reads the project and the host's name from the
 //!     instance profile's generated name.
@@ -446,18 +447,18 @@ const ROLE_POLICIES: &str = "      Policies:
             Statement:
               - Effect: Allow
                 Action: sns:Publish
-                Resource: !Sub arn:aws:sns:us-east-2:${AWS::AccountId}:agentspace-requests";
+                Resource: !Sub arn:aws:sns:us-east-2:${AWS::AccountId}:agentspace-requests.fifo";
 
 /// The one `Resource` of `agentspace-requests`, and the policy whole, for the plants.
 const REQUESTS_TOPIC: &str =
-    "Resource: !Sub arn:aws:sns:us-east-2:${AWS::AccountId}:agentspace-requests";
+    "Resource: !Sub arn:aws:sns:us-east-2:${AWS::AccountId}:agentspace-requests.fifo";
 const REQUESTS_POLICY: &str = "        - PolicyName: agentspace-requests
           PolicyDocument:
             Version: \"2012-10-17\"
             Statement:
               - Effect: Allow
                 Action: sns:Publish
-                Resource: !Sub arn:aws:sns:us-east-2:${AWS::AccountId}:agentspace-requests
+                Resource: !Sub arn:aws:sns:us-east-2:${AWS::AccountId}:agentspace-requests.fifo
 ";
 
 /// The role's check: its `Policies` exactly `ROLE_POLICIES`, once, no managed policy, and its
@@ -644,6 +645,10 @@ fn the_role_check_refuses_each_planted_fault_of_the_requests_policy() {
         (
             "a publish to another topic",
             t.replace(REQUESTS_TOPIC, &format!("{REQUESTS_TOPIC}-2")),
+        ),
+        (
+            "the topic's name without .fifo",
+            t.replace(REQUESTS_TOPIC, REQUESTS_TOPIC.trim_end_matches(".fifo")),
         ),
         (
             "the topic in the host's own region",

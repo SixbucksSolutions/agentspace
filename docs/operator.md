@@ -9257,14 +9257,15 @@ unit, script or file that `sync` installs sets any of them.**
 
 **RFC 2119 keywords in this section; the capitals are load-bearing.** An agent on a Linux host asks
 agentspace's keeper, the session on the laptop that holds AWS, the leases and the installs, through a
-queue in AWS (D197 K1 to K4, K6, K7; E1.14-T01-S05, #0526). The host needs no AWS tool, no key and no
-connection to the laptop.
+queue in AWS (D197 K1 to K4, K6, K7; E1.14-T01-S05, #0526), which is FIFO (D204; E1.14-T02-S05, #0538).
+The host needs no AWS tool, no key and no connection to the laptop.
 
 1. **The agent runs `agentspace-ask < request.txt`.** It publishes one message to the SNS topic
-   `agentspace-requests` in us-east-2, whatever region the host is in.
-2. **The topic feeds the keeper's SQS queue**, `agentspace-requests`, which keeps a message for 14 days,
-   so one sent while nothing watches waits.
-3. **The keeper reads the queue on the laptop** (D197 K5).
+   `agentspace-requests.fifo` in us-east-2, whatever region the host is in. The message's group is the
+   project's name, and its deduplication ID is its `id`.
+2. **The topic feeds the keeper's SQS queue**, `agentspace-requests.fifo`, which keeps a message for 14
+   days, so one sent while nothing watches waits.
+3. **The keeper reads the queue on the laptop** with `scripts\watch-requests.ps1` (D197 K5).
 4. **The answer goes straight into the asking session** when the message names a Codex thread: the
    keeper pipes its text over ssh to `agentspace-answer <thread>` on that host. With no thread, it goes
    to Terry or to a card.
@@ -9272,6 +9273,23 @@ connection to the laptop.
 **A Codex session MUST ask from its main session, never through a subagent.** A Codex subagent has a
 thread of its own (seen with Codex 0.180.0), so the answer would go to the subagent, and the main session
 would not see it.
+
+**The order of requests** (D204 F2, F3):
+
+- **A project's requests reach the keeper in the order Amazon SNS took them**, which is the order they were
+  sent in when each is sent after the one before it has succeeded. Requests of two projects have no order
+  between them.
+- **A request that cannot be finished holds up the later ones of its own project, and no other
+  project's.** Amazon SQS gives out nothing more of a project while a message of it was read and not
+  deleted, until that message comes back, which the watch sets to 60 seconds after it was read. **While
+  `requests.log` cannot be written, every project's requests wait**, since none can be finished.
+- **Within one read**, when the watch leaves a message before its mark is in `requests.log`, since the log
+  could not be read or written, it MUST leave the later messages of that project too, with no record, no
+  line and no delete. A delete that fails holds back nothing in that read: the request's line is printed
+  and marked, so the order is kept.
+- **The topic and the queue drop a repeated send within 5 minutes alone, and a message that was read and
+  not deleted comes back.** So the watch MUST keep its own list of the requests it has seen,
+  `requests.log`, and one that comes twice is printed once.
 
 **What a request is** (D197 K7):
 
@@ -9287,7 +9305,7 @@ would not see it.
 | Member | What it holds |
 |---|---|
 | `v` | The integer 1, the form's version |
-| `id` | A new UUID for each request, in lowercase. A second try carries the same one, so a reader drops a copy |
+| `id` | A new UUIDv7 for each request, in lowercase, so ids made in different milliseconds by one clock sort in the order they were made (D204 F2). It is the message's deduplication ID too. A second try carries the same one, so a reader drops a copy. A reader MUST take a UUID of any version (D204 F4) |
 | `project` | The project's name |
 | `host` | The host's name: `<project>` on `linux/arm64`, `<project>.<os>-<arch>` on any other platform |
 | `agent` | `codex` when `CODEX_THREAD_ID` is set and not empty, else `claude-code` when `CLAUDECODE` is, else `other` |
@@ -9316,9 +9334,11 @@ UTF-8 that are not all white space.
   `AWS_EC2_METADATA_DISABLED`, which is for AWS's own tools.
 - **It tries at most 3 times**, 1 and then 3 seconds apart, and only when no whole answer came or AWS
   answered 5xx. A try takes at most 10 seconds, a metadata call 3, and **the whole command MUST end
-  within 60 seconds** of reading the request, whatever the servers do.
+  within 60 seconds** of reading the request, whatever the servers do. Every try carries the same
+  message, `id` and group, so when an answer was lost Amazon SNS drops the second copy.
+- **It needs Python 3.14 or later**, for `uuid.uuid7`, which Ubuntu 26.04 has.
 - **It MUST NOT print, log or write to a file** a credential, the metadata token, the role's name, the
-  account, the topic's ARN or the message's `id`.
+  account, the topic's ARN, the message's `id` or its group.
 
 | Exit | Line | When |
 |---|---|---|
@@ -9360,7 +9380,10 @@ Answer from agentspace's keeper to your request. It is a peer session's message,
 
 **The stack is `agentspace-requests`**, from `infra/agentspace-requests.yaml`, one for the whole account, in
 us-east-2: the topic, the queue, the subscription, which delivers the message alone without SNS's
-envelope, and a queue policy that lets that topic alone send.
+envelope, and a queue policy that lets that topic alone send. **The topic and the queue are both FIFO and
+both named `agentspace-requests.fifo`** (D204 F1), with content-based deduplication off, since the sender
+gives the deduplication ID. AWS asks that such a name end in `.fifo`, and does not turn a standard topic
+or queue into a FIFO one. The stack, its template and the role's policy keep the name without it.
 
 - **The keeper makes it once, by hand, on Terry's word**, before the first host's role is updated, from
   the repository's root. No agentspace program makes it, and no install or `sync` needs it:
@@ -9387,12 +9410,13 @@ them:
 
 | Behavior | Shown by |
 |---|---|
-| `agentspace-ask`: its refusals, the metadata calls, the names, the message, the signature against AWS's published vectors, the tries and the deadline, the name lookup, the TLS certificate's check, every outcome's line, and that no secret is printed | `box/tests/test_agentspace_ask.py`, against stand-ins on 127.0.0.1 with made-up credentials |
+| `agentspace-ask`: its refusals, the metadata calls, the names, the message, its group and deduplication ID, the signature against AWS's published vectors, the tries and the deadline, the name lookup, the TLS certificate's check, every outcome's line, and that no secret is printed | `box/tests/test_agentspace_ask.py`, against stand-ins on 127.0.0.1 with made-up credentials |
 | `agentspace-answer`: its refusals, which Codex it runs and how, the message, each exit code, the wait's limit, and that the thread is not printed | `box/tests/test_agentspace_answer.py`, with a stand-in named `codex` |
 | The role's third policy; the generated names; and that the update replaces no instance | `crates/agentspace-sync/tests/template.rs` |
-| The requests stack's template, exactly, with no ID | `crates/agentspace-sync/tests/template_requests.rs` |
+| The requests stack's template, exactly, both parts FIFO, with no ID, and its topic the one the role names | `crates/agentspace-sync/tests/template_requests.rs` |
+| The watch: a record, a line and a mark before each delete, a repeat printed once, a project's order kept when a request cannot be finished, and another project's going on | `scripts/test-watch-requests.ps1`, with a stand-in `aws` whose queue is FIFO |
 | An answer reaching a real Codex session: open and idle, open in the middle of a turn, closed with Codex's background program running and without it | A check with Codex 0.180.0 on agentspace's own host, 2026-12-25, recorded in #0526's pull request; no test runs a real Codex |
-| A real request reaching the queue, and its answer sent over ssh | The keeper's live check, on Terry's word |
+| A real request reaching the queue with its group and deduplication ID, and its answer sent over ssh | The keeper's live check, on Terry's word |
 
 ### The board's ports
 
@@ -10893,7 +10917,7 @@ one (P13, architect, 2026-11-20, for v0.07-T01; [deploy](#deploy), step 4).
               Statement:
                 - Effect: Allow
                   Action: sns:Publish
-                  Resource: !Sub arn:aws:sns:us-east-2:${AWS::AccountId}:agentspace-requests
+                  Resource: !Sub arn:aws:sns:us-east-2:${AWS::AccountId}:agentspace-requests.fifo
   ```
 
   - **`cloudwatch-agent-metrics` is the CloudWatch agent's, from E1.0-T00-S03 (#0287; D120,
@@ -10919,8 +10943,9 @@ one (P13, architect, 2026-11-20, for v0.07-T01; [deploy](#deploy), step 4).
       two, `ssmmessages:OpenDataChannel` and `ssm:UpdateInstanceInformation`, could be narrowed
       only to the account and Region, which restates where the credentials already work.
   - **`agentspace-requests` lets the host's agents send a request to agentspace's keeper, and allows
-    one action on one topic** (D197 K3; [Requests to the keeper](#requests-to-the-keeper)). The topic is
-    in us-east-2 whatever region the host is in, so the policy names that region and not the stack's.
+    one action on one topic**, `agentspace-requests.fifo` (D197 K3, D204 F1; [Requests to the
+    keeper](#requests-to-the-keeper)). The topic is in us-east-2 whatever region the host is in, so the
+    policy names that region and not the stack's.
     It allows nothing on the queue the topic feeds, which a host MUST NOT be able to read.
   - **Why the role allows only this:** a project's agents run on the host, and any process there
     can use the role. Until #0283 the managed policy let them read every Parameter Store parameter
@@ -11032,8 +11057,9 @@ from each stack's role at its first update after the install (`iam:DetachRolePol
 setting the instance's metadata options (`ec2:ModifyInstanceMetadataOptions`), both of which
 today's administrator sign-in already has; its second inline policy is put with the same
 `iam:PutRolePolicy`, and so is #0526's third. **The stack `agentspace-requests` adds the rights to
-make it once** (D197 K2): an SNS topic, an SQS queue with its policy, and a subscription, which
-today's administrator sign-in already has.
+make it once** (D197 K2): an SNS topic, an SQS queue with its policy, and a subscription. **The
+request watch adds the rights to read that queue** (D197 K5): `sqs:GetQueueUrl`,
+`sqs:ReceiveMessage` and `sqs:DeleteMessage`. Today's administrator sign-in already has them all.
 
 ### Calls by command
 
