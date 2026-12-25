@@ -974,6 +974,9 @@ through `scripts\heavy-gate.ps1` like any other.
 5. **If the turn used the box:** fetch what it left, release the lease, `down`, then `status`.
 6. **Refresh the handoff's live state** with the turn's close: its time, its PRs, and what is now
    true.
+7. **Once the turn's run record is pushed, list what the turn left in `/home/ubuntu`** (`runs`, `review`
+   and any folder of its own) and its local branches, and ask Terry to have them deleted. Until
+   2026-12-25 nothing did this, and ten folders (2.1 GB) and 14 merged branches had gathered.
 
 ## Closing a release
 

@@ -270,8 +270,10 @@ Run them on the head merged with `main`, in an extraction under `/home/ubuntu/re
   Windows. The next new project shows both.
 - **CitiesSpire's host held test leftovers of this release's** on 2026-12-19: `~/cs-try`, `~/codex-watch.sh` and
   `~/codex-watch.log`. Removing them is the keeper's, on Terry's word.
-- **`/home/ubuntu/runs`** (2 GB) holds finished turns' output, which MAY be deleted on Terry's word. It holds copies of real
-  sampler records, so nothing of it MAY be posted or committed.
+- **The host's leftovers are deleted**, by 12:03pm Eastern, 2026-12-25, on Terry's word ("Delete them"): `runs`, `review` and
+  eight smaller folders of finished turns' output in `/home/ubuntu` (2.1 GB), and 14 local branches of merged pull requests. So a path
+  there that an older run record names is gone. `~/briefs` and `~/agentspace-samples` stay. A turn makes `runs` and `review` again;
+  they can hold copies of real sampler records, so nothing of them MAY be posted or committed.
 
 ## Rules you will meet first
 
