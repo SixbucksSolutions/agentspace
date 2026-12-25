@@ -10474,14 +10474,24 @@ are A1, R1 and K1. The mechanisms are the architect's. RFC 2119 keywords; the ca
   silence and the script would do its real work.
 - **L1 (#0524):** a time in a rollout file counts only in the exact form Codex writes today. A form the reader does not know is no proof from
   that file, never an unreadable host.
+  - **For both agents, two faults of the reads are fixed:** a NUL byte made `grep` take a transcript for a binary file, and more than 50
+    times ahead of the clock hid a valid one from the host's check.
+  - **A starting folder MAY be a symlink to a folder in both reads** (`~/.claude/projects`, `~/.codex` and Codex's two folders). A symlink
+    below one MUST NOT be followed by the host's check, which runs as root.
 - **L2 and L3 (#0524) read `~/.codex/thread_history*.sqlite-wal` alone, and only when it is not empty.** Seen that day: 20 minutes after
   the last turn, with two sessions open and idle, Codex wrote the main file once and deleted the `-wal` and `-shm`. By L2's first words that is
   proof with nobody at work, and L3 would print its line for every session left idle. A turn writes the `-wal` in the same instant as the rollout
-  line. An empty `-wal` is none: that day the background program made one of 0 bytes by itself, with every session closed. If the rest of the idle watch shows a non-empty `-wal` made with nobody at work, L2 is dropped, and L3 keeps this rule. If Codex ever
-  stops using a `-wal`, both go quiet, and the rollout files alone are proof.
+  line. An empty `-wal` is none: that day the background program made one of 0 bytes by itself, with every session closed, and so did a
+  session that was resumed with no turn. The watch ran from 12:12pm to 1:21pm Eastern and saw no `-wal` that was not empty with nobody at
+  work, so L2 stands. **It does not show** the hours after that, nor a session quit within 20 minutes of its last turn. If Codex ever stops
+  using a `-wal`, both go quiet, and the rollout files alone are proof.
 - **S3 (#0525):** the settings are good only when both `codex sandbox -P agentspace -- /bin/true` and `codex sandbox -- /bin/true` exit 0. The
   first alone passes on a file with the profile and no `default_permissions`, the very fault S3 is for. The second alone decides whether a file
   set aside stays there. A file set aside is tried again once a boot, after Codex's update.
+  - **An install takes this boot's mark away while it works**, and makes it again only when it ends with the file set aside; so does a check
+    of a file in place. A run killed between the two is then put right by the next one.
+  - **agentspace's mark in the file is read again just before each rename**, the set-aside name's included. A file written in the instant
+    between that look and its rename can still be moved or overwritten, which is a known limit.
 - **S2 (#0525):** the settings program makes `~/.cargo/registry` and `~/.cargo/git` when they are missing, since the sandbox cannot.
 - **K2 to K4 (#0526):** the topic is in us-east-2 whatever region the host is in. A host learns its project and its name from its instance
   profile's name in its own metadata, and a name in another form is refused, never guessed. AWS's refusals are not tried again. The
@@ -10496,7 +10506,7 @@ are A1, R1 and K1. The mechanisms are the architect's. RFC 2119 keywords; the ca
   one whose environment could not be read makes it nobody's, never a "no".
 - **W1 (#0529):** the causes are `refused`, `not-listed`, `not-approved`, `unreadable`, `log`, `record`, `deploy`, `start`, `sync`, `bootstrap` and
   `place`. The file is still `run-refused`, and `refused` keeps its sentence, so an older build reads that one as before and the rest as no note.
-  A note is written only where the host's folder is there already (D54 stands), and never over a run that holds the lock.
+  A note is written only where the host's folder is there already (D54 stands), and never over a run that holds the lock. An empty `provision.lock` MAY be made there.
 - **W3 (for #0532):** for a lease, `not-listed`, `not-approved` and `unreadable` come from the driver's `check_pending`, not from the note.
 
 ### D198. v1.14's layout: twelve stories in two turns
