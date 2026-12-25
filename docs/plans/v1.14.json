@@ -274,6 +274,24 @@
                             ]
                         }
                     ]
+                },
+                {
+                    "name": "E1.14-T02-S05",
+                    "subagents": [
+                        {
+                            "name": "implementer",
+                            "model": "Opus",
+                            "effort": "high"
+                        },
+                        {
+                            "name": "reviewer",
+                            "model": "Opus",
+                            "effort": "high",
+                            "after": [
+                                "implementer"
+                            ]
+                        }
+                    ]
                 }
             ]
         }

@@ -10548,6 +10548,7 @@ breakdown and says so**, and T02 takes a word of its own.
 | E1.14-T02-S02, the record readers count Codex's agents | #0531 | M2, M3 | | 2.75 h | 2 | `agentspace-sync`'s tests |
 | E1.14-T02-S03, a waiting lease says the cause | #0532 | W3 to W5 | #0521 | 2.5 h | 3 | The lease CLI's lane, whole |
 | E1.14-T02-S04, the guide says all of it | #0533 | A1, A2, K7, K8, S5 | | 2 h | 4 | None: docs alone |
+| E1.14-T02-S05, the request queue is FIFO (added by D204) | #0538 | D204's F1 to F4 | | 2 h | 5 | The watch's test script, and `agentspace-sync`'s tests |
 
 - **N1, T01 is eight stories at once, cap 7 hours**, on agentspace's EC2 host with six dev leads, `Agentspace Inception v1.14 T01 dev
   lead <n> (EC2)`, and one Windows runner. Leads 1 and 4 take their two stories one after the other. The app starts five at once
@@ -10799,3 +10800,19 @@ into the best release for it".** RFC 2119 keywords; the capitals are load-bearin
 - **To settle at layout:** how a project that is not on agentspace gets the right to read and to send, and what happens on the laptop while its AWS
   sign-in is expired, since the old queue needs none.
 - **It does not change how agents talk to each other.** That stays Claude Code's cross-session messaging (D114).
+
+### D204. v1.14's request queue is FIFO, its message IDs are UUIDv7, and T02 has a fifth story for it
+
+**Terry, 2026-12-25: "start T02 as soon as T01 is in RFR"; then, of the queue that carries requests to agentspace's keeper: "ordering and single
+delivery makes our lives easier, and the costs are zero on such low volume channels", "prolly want UUIDv7 msg ID's and we can keep a list of messages
+we have seen", and "yes plz" to a fifth story in T02.** RFC 2119 keywords; the capitals are load-bearing. This changes D197's K1 and K2, which made a
+standard topic and queue.
+- **F1:** the topic and the queue are FIFO, both named `agentspace-requests.fifo`, with content-based deduplication off. The stack keeps its name.
+- **F2:** each request's id is a UUIDv7 and is the message's deduplication ID too. Its group is the project's name, so a project's requests keep their
+  order and one that waits never holds up another project's.
+- **F3:** the watch keeps its list of requests it has seen, `requests.log`. FIFO drops a repeated send within 5 minutes alone, and a message that was read
+  and not deleted comes back.
+- **F4:** an id in UUIDv4's form is still taken.
+- **Why now:** AWS does not turn a standard queue into a FIFO one, and this one is not made before v1.14's install, so today it is a code change alone.
+- **The story is E1.14-T02-S05, #0538,** with a dev lead of its own, and it `blocks` #0533, the guide. T02's cap stays 5 hours and the release's 12.
+  T02 then peaks at 14 agents, 9 subagents and five dev leads, which the `2xl` lease holds.
