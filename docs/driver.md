@@ -848,12 +848,15 @@ no driver, as for `check_pending`, and a driver that panics is `unsure`.
 **The EC2 driver's check** reads the host's [`run-refused`
 note](state.md#the-provisioning-runs-refused-note), then the host's record:
 - **No note is `not_refused`.**
-- **A note as new as the record's `last_attempt_at`, or newer, is `refused`.** A note of the same second
-  counts, since a run can be refused in the second it was recorded.
-- **An older note is `not_refused`**: it is of an earlier run. The record's `last_attempt_at` is written
-  before a run starts, and the run removes the note only once it has begun.
+- **A note as new as the record's `last_attempt_at`, or newer, counts, and is `refused` when its cause is
+  `refused`.** A note of the same second counts, since a run can be refused in the second it was recorded.
+- **A note that counts and has any other cause is `not_refused`** (from v1.14; #0529, D197 W1): AWS refused
+  nothing, and a caller sees what it saw before v1.14.
+- **An older note is `not_refused`**, whatever its cause: it is of an earlier run. The record's
+  `last_attempt_at` is written before a run starts, and from v1.14 an older run's note stays until a run ends
+  with no failure, or fails and writes over it (D197 W2).
 - **`unsure`** when there is no home folder, when the project or platform is not one a host can have, when
-  the note cannot be read or is not whole, or when the registry cannot be read or holds no such record, or
+  the note cannot be read, is not whole or holds a word the driver does not know, or when the registry cannot be read or holds no such record, or
   the record no `last_attempt_at`.
 
 ### check_sign_in

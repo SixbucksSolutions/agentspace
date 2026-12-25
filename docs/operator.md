@@ -2412,7 +2412,8 @@ state folder, with times set relative to the real clock, and never reads Terry's
 | The decision, against seeded leases and launch times: a `ready` lease explains its host (no line, no stop); so does a `pending` one; a released lease's end, an expired lease's `expires_at` and a lease released after it expired (its `expires_at`) as the last lease end (P11); an `unsatisfiable` lease ignored; a project with no lease counted from `LaunchTime`; the later of `LaunchTime` and the last lease end as `since=`; before the stop time an `unexplained ... stops=` line and no stop; at or after it one `ec2 stop-instances` and a `stopped since=` line; a host not `running` getting no line, no stop and no send; the original host decided like any host | Conformance case, E0.08-T04-S01 |
 | A due host whose `provision.lock` the case holds: not stopped, its `unexplained ... provisioning=running` line, its horizon still sent; a missing `hosts\<project>\` folder or lock file read as free, and not created; a folder at the lock's path giving `failed step=lock` and no stop | Conformance case, E0.08-T04-S01 |
 | The horizon: one `ssm send-command` per running host the run did not stop, every run, with the comment `agentspace guard: lease horizon`, the document `AWS-RunShellScript`, and the expected Unix seconds as one word of the command: the latest live `expires_at`; the run's time for a project whose only live leases are `pending` (P10); else the last lease end; else `LaunchTime`; never earlier than `LaunchTime` (P12); no comma, bracket or equals sign in the command; from v1.13, after the last send, `ssm get-command-invocation` for each command sent, once a second until it ends and for at most 20 seconds in all; a send that fails giving `failed step=horizon` and exit 1, and the next run sending again; a sent horizon logging nothing | Conformance case, E0.08-T04-S01 |
-| Run Command through the small role, and what a refusal does (from v1.13; #0509, D195): `--profile agentspace-run-command` on each `ssm send-command` alone, when the settings file holds the profile, looked for right before each; a patch check refused at its send or in its result failing `sync` and a provisioning run at once with its message, and going on in `up` and the ProxyCommand with one warning; a refused horizon failing its host's part, any other result failing nothing, every send made before the first reading, and 20 seconds bounding them all; the `run-refused` note written, removed and taken away by `retire`; and the role's policy against every platform's stack names | Unit tests of `agentspace-run`, `agentspace-box`, `agentspace-sync`, `agentspace-guard`, `agentspace-ssh-proxy` and `agentspace-hosts`, `crates/agentspace-hosts/tests/run_command_role.rs`, and the conformance cases `conformance/operator/test-run-command-role.ps1` and `test-run-command-guard.ps1`, E1.13-T01-S05 |
+| Run Command through the small role, and what a refusal does (from v1.13; #0509, D195): `--profile agentspace-run-command` on each `ssm send-command` alone, when the settings file holds the profile, looked for right before each; a patch check refused at its send or in its result failing `sync` and a provisioning run at once with its message, and going on in `up` and the ProxyCommand with one warning; a refused horizon failing its host's part, any other result failing nothing, every send made before the first reading, and 20 seconds bounding them all; the `run-refused` note written and taken away by `retire` (its other causes and its removal, from v1.14, are #0529's); and the role's policy against every platform's stack names | Unit tests of `agentspace-run`, `agentspace-box`, `agentspace-sync`, `agentspace-guard`, `agentspace-ssh-proxy` and `agentspace-hosts`, `crates/agentspace-hosts/tests/run_command_role.rs`, and the conformance cases `conformance/operator/test-run-command-role.ps1` and `test-run-command-guard.ps1`, E1.13-T01-S05 |
+| The `run-refused` note of every failed run (from v1.14; #0529, D197 W1, W2): each cause's own word, `refused` over the step, step 1's failures and an unopened log noted only in a folder that is there and not while another run holds the lock, none for a held lock, `place` with exit 0, the note before kept while a run works and when it is killed, removed as a run ends with no failure, a quick start included, and one no older than the run's start removed as it begins | Unit tests of `agentspace-hosts` (`runrefused`), `agentspace-driver-ec2` and `agentspace-sync` (`provision.rs`, and `host_deploy_and_provision::setup_note` in `src/tests.rs`), its Windows tests `provision_failures`, `provision_refusals` and `platform_provision`, which alone reach `bootstrap`, a full run's step 8 and its end, and the conformance case `conformance/operator/test-setup-note.ps1`, E1.14-T01-S08 |
 | A stop that fails: `failed step=stop`, the run going on, the host sent its horizon, exit 1, and `agentspace: <n> of <m> hosts failed.` last; #0034's sign-in text from the stand-in at each call in turn (stack read, `describe-instances`, a stop, a send): its message, one `failed step=<step>` line with no `host=`, no later call, exit 1, a stop already requested left standing | Conformance case, E0.08-T04-S01 |
 | `guard.log`'s bytes: UTF-8 without a byte order mark, LF endings, each line's exact form and field order, `host=` on host lines alone, `<time>`, `since=` and `stops=` in UTC whole seconds, `reason=` last with control characters as `?`; nothing for an explained host or a sent horizon; `guard.log` that cannot be written (a folder at its path): the run's stops and sends made as without it, the "Cannot write the guard's log" message once, exit 1 | Conformance case, E0.08-T04-S01 |
 | `guard`'s stdout always empty; its progress lines and closing line on stderr without `-Quiet`, `<h:mm><am\|pm>` in the laptop's zone; none of them with `-Quiet`, the failures and the count line still printed, the log the same either way | Conformance case, E0.08-T04-S01 |
@@ -4013,6 +4014,12 @@ failure logged in `provision.log` and the leases `pending` for the next run. The
      [Messages](#messages)' host-name rule does not rewrite:
      `agentspace: Project '<project>' has no host on <platform>, and <path> does not approve that platform for it, so no host is made for it.`
      (architect, 2026-11-26, for v0.12-T01, pin P58)
+
+   **From v1.14 a run that fails here leaves the host's [`run-refused`
+   note](state.md#the-provisioning-runs-refused-note) where the host's folder is there already** (#0529,
+   D197 W1), and that is all it writes: `not-listed`, `not-approved`, or `unreadable` for a registry or a
+   project list that cannot be read. **It MUST NOT make the folder for it, and MUST write nothing while
+   another run holds the host's `provision.lock`**, which it tries once, without waiting.
 2. **Opens its log, then takes the run's lock** (P14, P18 and P19, architect, 2026-11-20, for
    v0.07-T01):
    - **It opens `%USERPROFILE%\.agentspace\hosts\<project>\provision.log` for append itself**,
@@ -4023,6 +4030,8 @@ failure logged in `provision.log` and the leases `pending` for the next run. The
      else**: no record, no lock, no file. It prints
      `agentspace: Cannot open the provisioning log <path>: <error>.` to its stderr, which for a
      detached run goes nowhere (the message is confirmed by the architect, 2026-11-20, for v0.07-T01).
+     **From v1.14 it leaves the note `log`**, as step 1's failures leave theirs and only where the
+     host's folder is there (#0529, D197 W1), and takes the lock for no longer than that.
    - **Then it takes the run's lock, `%USERPROFILE%\.agentspace\hosts\<project>\provision.lock`,
      without waiting**, and holds it until the run ends (D55; P10, architect, 2026-11-20, for
      v0.07-T01). **A lock another run holds fails the run**: it writes one line to its log,
@@ -4031,7 +4040,9 @@ failure logged in `provision.log` and the leases `pending` for the next run. The
      writes no record and nothing else (P18, architect, 2026-11-20, for v0.07-T01). A lock that
      cannot be taken for any other reason fails the same way, with
      `agentspace: Cannot take <path>: <error>.` as the message and the line's reason. Both
-     messages are confirmed by the architect, 2026-11-20, for v0.07-T01. **From v0.09 a person's
+     messages are confirmed by the architect, 2026-11-20, for v0.07-T01. **From v1.14 that other
+     failure leaves the note `log`, and a held lock leaves none**, since the note is then the
+     running run's (#0529, D197 W1). **From v0.09 a person's
      `deploy` of the host holds the lock for its life too** ([deploy](#deploy); architect,
      2026-11-23, for v0.09-T01, pin P34), and a run that finds it held then fails the same way,
      with the same line and message, since the lock does not say who holds it. The lock file's rules are [state.md, The provisioning
@@ -4057,9 +4068,11 @@ failure logged in `provision.log` and the leases `pending` for the next run. The
      (P3, architect, 2026-11-20, for v0.07-T01).
 
    Then it logs `run begun` and prints `Provisioning the host of '<project>'...`.
-   **From v1.13 the run then removes the host's [`run-refused`
-   note](state.md#the-provisioning-runs-refused-note)**, which the run before may have left (#0509, D195 R4),
-   right after its `run begun` line; one that is not there is no failure.
+   **From v1.14 the run leaves the host's [`run-refused`
+   note](state.md#the-provisioning-runs-refused-note) where it is** (#0529, D197 W2), so that a caller can
+   still be told why the run before failed; until v1.14 the run removed it here (#0509, D195 R4). **It
+   removes only a note that is not older than the `last_attempt_at` it has just written**, right after its
+   `run begun` line, since no reader could tell that one from its own.
 4. **Finds its instance type, then deploys the host's stack, in five steps** (D68, as D71 and its
    change notes changed it; architect, 2026-11-23, for v0.09-T01, pin P26, which replaces pin
    P13's read of the lease state file without a lock). **The run holds `provision.lock`
@@ -4331,6 +4344,9 @@ failure logged in `provision.log` and the leases `pending` for the next run. The
      the registry's message as the reason, no warning, no change to the record and no change to the
      run's exit, which is as it would have been, so the next start waits 5 minutes. A write that
      succeeds adds no line of its own.
+
+   **From v1.14 a run whose call failed, as a whole or for any lease, leaves the note `place`** (#0529, D197
+   W1), and still exits 0. A lease answered `unsatisfiable`, or left for the next run, is no failure here.
 10. **Prints where the sign-in procedure is** (D52), as the run's last line, **only for a host
     that was not `ready` when the run began**, since a host that was
     already `ready` has had its sign-ins (the condition is confirmed by the architect, 2026-11-20, for v0.07-T01):
@@ -4341,6 +4357,9 @@ failure logged in `provision.log` and the leases `pending` for the next run. The
     lease (D56), so the sign-ins are made under a lease, as the README's procedure says. The procedure is written in the README (D52); the heading named here is
     confirmed by the architect, 2026-11-20, for v0.07-T01. E0.08-T03-S05 (#0181) builds the new
     line in `agentspace-sync`. It logs `run done`, releases `provision.lock`, and exits 0.
+    **From v1.14 the run removes the host's `run-refused` note just before that `run done` line, unless step 9
+    failed** (#0529, D197 W2): it is the run's last act, a quick start's too, and a `success failed` does
+    not stop it.
     **For a `windows/amd64` host the line names the README's Windows procedure, and is exactly**
     `Sign gh in on this host once, by hand, under a lease: see "Signing in on a new Windows host" in the agentspace README.`
     (architect, 2026-11-26, for v0.12-T02, pin P14, worded for v0.12-T03). Both Linux platforms keep
@@ -4369,12 +4388,17 @@ to succeed (lease-api.md, States), not that an agent can work there yet.
 - **Leaves the project's leases `pending`, never `unsatisfiable`** (D48): a later `create` or `get`
   for the project starts another run, at most once every 5 minutes (P2; driver.md).
 - An expired AWS sign-in is such a failure, with #0034's message, logged like any other.
+- **Leaves the step's name in the host's [`run-refused`
+  note](state.md#the-provisioning-runs-refused-note), from v1.14** (#0529, D197 W1): `deploy`, `start`, `sync`
+  or `bootstrap`, or `refused` when the step ended on a patch check AWS refused, as from v1.13 (D195 R4). An
+  access denial of any other call is the step's own.
 
 **When step 3 or step 8 cannot change the registry** (its lock not taken, or a write that fails),
 the run logs `run failed` or `record failed` with the registry's message, prints that message,
 records nothing more, releases `provision.lock` and exits 1. A run that stopped at step 8 leaves
 the record as step 3 and step 4 left it: `creating` with the instance ID step 4 wrote, or `ready`
-for a host that was `ready`, so the next run P2 allows starts again from step 1.
+for a host that was `ready`, so the next run P2 allows starts again from step 1. **From v1.14 either leaves the
+note `record`** (#0529, D197 W1).
 
 **A run that is killed**, at any step, ends with no line of its own. **Its lock goes with its
 process**, since the operating system releases it however the run ends ([state.md, The
@@ -4385,7 +4409,9 @@ it. **That run starts at step 1, and every step is safe to run again**: the depl
 stack in whatever state the killed run left it (the existence check, [deploy](#deploy)), `sync`
 and `bootstrap` repeat safely, and `place_pending` removes a killed placement's leftover files
 before it places a lease. The killed run's folder under `operator\` is removed by the 24-hour
-sweep ([The operator's folder, one per command](#the-operators-folder-one-per-command)).
+sweep ([The operator's folder, one per command](#the-operators-folder-one-per-command)). **It leaves no cause of
+its own, a known limit, and neither does a run whose process never starts**: the host's `run-refused` note, if
+there is one, stays that of the run before (from v1.14; #0529, D197 W2).
 
 **Its log, `%USERPROFILE%\.agentspace\hosts\<project>\provision.log`** (P4, architect, 2026-11-20,
 for v0.07-T01: D55's path wins over D48's `<state folder>\hosts\<project>.log`), and from v0.12
@@ -4470,12 +4496,15 @@ never rotated. **A line is** (architect, 2026-11-20, for v0.07-T01):
   `place failed reason=<message>`, with the warning above. `placed` and `lease` appear on `place`
   lines alone, `lease` on every `failed` line for a lease and on every `refused` and `left` line.
 - **The `note` step, from v1.13, has one line, `note failed reason=<why>`** (#0509, D195 R4), written when
-  the run could not remove the host's [`run-refused`
-  note](state.md#the-provisioning-runs-refused-note) right after `run begun`, or could not write it after
-  the `failed` line of the step that ended the run. It is no step's closing line and changes nothing of the
-  run. **A run that ends because AWS refused the patch check of its `sync` leaves that note**, so that a
-  lease command can say why its lease stays `pending`; its `sync failed` line holds [the patch
-  wait](#the-patch-wait)'s message.
+  the run could not write the host's [`run-refused`
+  note](state.md#the-provisioning-runs-refused-note) after the `failed` line of the step that ended the run,
+  or, from v1.14, after step 9's lines, or could not remove it: from v1.14 just before `run done`, or right
+  after `run begun` for a note no older than the run's start (#0529, D197 W2), and until then always right
+  after `run begun`. It is no step's closing line and changes nothing of the run. **From v1.14 every run that
+  fails leaves that note, with its cause** (D197 W1), so that a lease command can say why its lease stays
+  `pending`; from v1.13 until then only one that AWS refused the patch check of its `sync` did, whose `sync
+  failed` line holds [the patch wait](#the-patch-wait)'s message. **A note that is written or removed has no
+  line**, and a run that fails before its log is open has nowhere to say that it could not write one.
 - **The `quick` step, from v1.06, logs the quick start's choice and its end** (D162 Q5, R3; [The
   quick start](#the-quick-start)), its lines coming after `run begun` and before the run's first
   `deploy` line:
@@ -4671,14 +4700,15 @@ made as follows, and a run MUST NOT build the localswim CLI to make one:
    host](#starting-a-host-and-waiting-for-it)), and logs `start done`. **From v1.13 a patch check that AWS
    refused does not fail it** (#0509, D195 R5): the wait ends as `up`'s does, its warning is printed and is
    one `quick warning` line of the log, the host is recorded `ready`, and no
-   [`run-refused` note](state.md#the-provisioning-runs-refused-note) is left. A full run needs no such line,
+   [`run-refused` note](state.md#the-provisioning-runs-refused-note) is left for it. A full run needs no such line,
    since its `sync` step fails on its own refused check. The first lease connection's
    `up` pushes the token when its stamp is due, so a quick start loses nothing by not pushing (D162
    Q7).
 3. **Records the host `ready`** as step 8 does, and logs `record done` and prints `Recorded the host
    of '<project>' as ready.`
 4. **Places the project's pending leases** and records the run's success as step 9 does, with the
-   same log lines, and then logs `run done`. It prints no sign-in line, which step 10 prints for a
+   same log lines, and then logs `run done`, having removed the host's `run-refused` note unless the placing
+   failed, as step 10 does (from v1.14; #0529, D197 W2). It prints no sign-in line, which step 10 prints for a
    host that was not `ready` alone.
 
 **It skips** step 4's deploy (its stack and its type are untouched), `sync`, `bootstrap` and
@@ -6024,7 +6054,7 @@ is the host's record's `stack`, and `<host alias>` its operator alias and host-k
       `provision.lock`**: exactly the files [state.md, A host's folder](state.md#a-hosts-folder)
       names, `id_ed25519`, `id_ed25519.pub`, `id_ed25519-cert.pub`, `provision.log`,
       `localswim-pushed.json`, `install-warnings` (a copy a provisioning run's resync left, D138
-      S1, ruled a third time for #0350), `run-refused` (the note a run AWS refused left, D195 R4), and the temporary files state.md names beside them
+      S1, ruled a third time for #0350), `run-refused` (the note a run that failed left, D195 R4, D197 W1), and the temporary files state.md names beside them
       (`sign-<hex>.pub`, `sign-<hex>-cert.pub`, `localswim-pushed.json.<hex>.tmp`). **Any other
       file there is a person's, and is left** (pin P20).
 
