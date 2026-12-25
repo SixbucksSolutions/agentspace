@@ -216,7 +216,8 @@ read_transcripts() {
   [ -n "$stamps" ] || return 0
   # Newest first, 50 at most. A time more than 5 minutes ahead is skipped before the count, so that no
   # number of them hides a valid one; in this one form the text sorts as the time does. A time that is
-  # not a real one is skipped too.
+  # not a real one is skipped too. The loop stops reading at the first good time, and systemd starts this
+  # check with SIGPIPE ignored, so sort's message about the closed pipe is dropped.
   while IFS= read -r candidate; do
     if [[ "$candidate" > "$ahead_text" ]]; then continue; fi
     shown=$((shown + 1))
@@ -226,7 +227,7 @@ read_transcripts() {
     if [ "$secs" -gt "$now" ]; then secs=$now; fi
     newest_line=$secs
     break
-  done < <(printf '%s\n' "$stamps" | cut -c14-32 | sort -ru)
+  done < <(printf '%s\n' "$stamps" | cut -c14-32 | sort -ru 2>/dev/null)
 }
 
 # Claude Code's transcripts. A missing folder is no proof; anything else at its path that cannot be
