@@ -30,7 +30,9 @@ MAY ever read the real ~/.codex.
 **Codex's work is proof of life too (E1.14-T01-S03, card #0524; D197 L1 to L4).** The classes from
 CodexRolloutsHoldTheHost on hold that rule: the rollout files under sessions and archived_sessions
 (L1), the thread history (L2, its cases in ThreadHistoryIsProof alone), the line about rollout files
-behind the thread history (L3) and nothing else (L4). Every rollout line in them is made up.
+behind the thread history (L3) and nothing else (L4). CodexAndClaudeReads holds what the reads of both
+agents share: a NUL byte, many times ahead and a starting folder that is a symlink (the architect's
+second change to the story's rules, 2026-12-25). Every rollout line in them is made up.
 
 The clock is fixed: setUp makes `date +%s` answer self.now, so every file time a case sets is exact
 to the second and the 60-minute boundary can be shown at 3599 and 3600 seconds.
@@ -1403,7 +1405,7 @@ class CodexRolloutsHoldTheHost(CodexBase):
     files not read), C-NOARCHIVE (archived_sessions not read), C-DEPTH (only files directly in a
     folder read), C-WINDOW (files of any age read), C-NARROW (a window under 64 minutes), C-AHEAD (a
     time far ahead taken as proof), C-REFUSE (a time a little ahead refused), C-FOLLOW (a symlink
-    followed)."""
+    below a starting folder followed)."""
 
     def test_the_default_codex_folder_is_the_host_users(self):
         # Pin P1. The script is read, not run: a run with the seam unset would read the real folder.
@@ -1517,30 +1519,6 @@ class CodexRolloutsHoldTheHost(CodexBase):
                 os.makedirs(os.path.join(self.codex, folder))
                 os.symlink(outside, os.path.join(self.codex, folder, "linked"))
                 self.off()
-
-    def test_a_symlink_in_place_of_a_rollout_folder_is_not_followed(self):
-        # Plant: C-FOLLOW.
-        outside, path = self.outside_rollout()
-        for folder in ROLLOUT_FOLDERS:
-            with self.subTest(folder=folder):
-                self.no_codex()
-                os.mkdir(self.codex)
-                os.symlink(outside, os.path.join(self.codex, folder))
-                self.off()
-
-    def test_a_symlink_in_place_of_the_codex_folder_is_not_followed(self):
-        # Pin P3: a symlink is something other than a folder. Plant: C-FOLLOW.
-        real = os.path.join(self.root, "real-codex")
-        os.makedirs(os.path.join(real, "sessions"))
-        with open(os.path.join(real, "sessions", "rollout-made-up-9.jsonl"), "w") as fh:
-            fh.write('{"timestamp":"%s"}\n' % iso(self.now - 5 * MINUTE))
-        with open(os.path.join(real, "thread_history_1.sqlite-wal"), "w") as fh:
-            fh.write("made up\n")
-        for path in (os.path.join(real, "sessions", "rollout-made-up-9.jsonl"),
-                     os.path.join(real, "thread_history_1.sqlite-wal")):
-            os.utime(path, (self.now, self.now))
-        os.symlink(real, self.codex)
-        self.off()
 
     def test_the_same_rollout_file_in_the_folder_holds_the_host(self):
         # The control for the symlink cases above. Plant: C-NOREAD.
@@ -1731,6 +1709,21 @@ class CodexUnknownForms(CodexBase):
             fh.write('{"timestamp":"%s"}\n' % iso(self.now - 5 * MINUTE))
         self.held(45)
 
+    def test_a_link_to_other_than_a_folder_at_a_codex_path_is_no_proof(self):
+        # A dangling symlink, or one to a file, is what a non-folder is. Plant: C-NONFOLDER.
+        file = os.path.join(self.root, "a-file")
+        with open(file, "w") as fh:
+            fh.write("made up\n")
+        for label, target in (("dangling", os.path.join(self.root, "nothing-there")), ("a file", file)):
+            for name in ("", "sessions", "archived_sessions"):
+                with self.subTest(target=label, path=name or "the codex folder"):
+                    self.no_codex()
+                    path = os.path.join(self.codex, name) if name else self.codex
+                    if name:
+                        os.mkdir(self.codex)
+                    os.symlink(target, path)
+                    self.held(45)
+
     def test_a_history_time_before_1970_proves_nothing(self):
         # A time the check does not know as a number of seconds proves nothing and ends no check.
         # Plant: C-BADTIME (a file's time used before it is seen to be digits).
@@ -1763,6 +1756,146 @@ class NoCodexFolder(CodexBase):
         for name in ROLLOUT_FOLDERS:
             os.makedirs(os.path.join(self.codex, name, DAY))
         self.off()
+
+
+class CodexAndClaudeReads(CodexBase):
+    """What the reads of Claude Code's transcripts and of Codex's rollout files share (the architect's
+    second change to the story's rules, R1 to R3). A NUL byte does not hide a file's times; times more
+    than 5 minutes ahead are dropped before the newest 50 are counted; and a starting folder
+    (~/.claude/projects, ~/.codex, ~/.codex/sessions, ~/.codex/archived_sessions) may itself be a
+    symlink to a folder, while no symlink below it is followed. Plants: C-TEXT (grep without -a),
+    C-COUNT (the times ahead dropped after they are counted), C-NOH (find without -H), C-STARTCODEX,
+    C-STARTFOLDER and C-STARTPROJECTS (a starting folder that is a symlink refused), C-FOLLOW (a
+    symlink below one followed)."""
+
+    SOURCES = ("projects",) + ROLLOUT_FOLDERS
+
+    def folder_of(self, source):
+        return self.projects if source == "projects" else os.path.join(self.codex, source)
+
+    def put(self, source, name, text):
+        """A file of `source` (Claude Code's projects folder or a rollout folder), written now."""
+        if source == "projects":
+            return self.add_transcript(os.path.join("p", name), text=text)
+        return self.add_rollout(name, folder=source, text=text)
+
+    def fresh_tree(self):
+        self.no_codex()
+        if os.path.islink(self.projects):
+            os.remove(self.projects)
+        else:
+            shutil.rmtree(self.projects, ignore_errors=True)
+
+    def line(self, seconds_ago):
+        return '{"timestamp":"%s","type":"made_up_item"}\n' % iso(self.now - seconds_ago)
+
+    def test_a_nul_byte_in_the_line_of_the_only_fresh_time_does_not_hide_it(self):
+        # Plant: C-TEXT.
+        stamp = iso(self.now - 5 * MINUTE)
+        for source in self.SOURCES:
+            for label, text in (("before", '{"text":"a\x00b","timestamp":"%s"}\n' % stamp),
+                                ("after", '{"timestamp":"%s","text":"a\x00b"}\n' % stamp)):
+                with self.subTest(source=source, nul=label):
+                    self.fresh_tree()
+                    self.put(source, "made-up.jsonl", text)
+                    self.held(5)
+
+    def test_a_nul_byte_in_another_line_does_not_hide_the_fresh_time(self):
+        # Plant: C-TEXT.
+        for source in self.SOURCES:
+            with self.subTest(source=source):
+                self.fresh_tree()
+                self.put(source, "made-up.jsonl",
+                         self.line(70 * MINUTE) + '{"text":"\x00\x00"}\n' + self.line(5 * MINUTE))
+                self.held(5)
+
+    def times_ahead(self):
+        """51 different times, each more than 5 minutes ahead, so each sorts before a valid one."""
+        return "".join(self.line(-(10 * MINUTE + i)) for i in range(51))
+
+    def test_51_times_ahead_in_the_same_file_do_not_hide_a_valid_one(self):
+        # Plant: C-COUNT.
+        for source in self.SOURCES:
+            with self.subTest(source=source):
+                self.fresh_tree()
+                self.put(source, "made-up.jsonl", self.line(8 * MINUTE) + self.times_ahead())
+                self.held(8)
+
+    def test_51_times_ahead_in_another_file_do_not_hide_a_valid_one(self):
+        # Plant: C-COUNT.
+        for source in self.SOURCES:
+            with self.subTest(source=source):
+                self.fresh_tree()
+                self.put(source, "made-up-ahead.jsonl", self.times_ahead())
+                self.put(source, "made-up.jsonl", self.line(8 * MINUTE))
+                self.held(8)
+
+    def link_in_place_of(self, path):
+        """Move a starting folder away and put a symlink to it at its path."""
+        real = os.path.join(self.root, "real-" + os.path.basename(path))
+        shutil.rmtree(real, ignore_errors=True)
+        os.rename(path, real)
+        os.symlink(real, path)
+        return real
+
+    def test_a_starting_folder_that_is_a_symlink_is_read(self):
+        # Plants: C-NOH, C-STARTFOLDER, C-STARTPROJECTS.
+        for source in self.SOURCES:
+            with self.subTest(source=source):
+                self.fresh_tree()
+                self.put(source, "made-up.jsonl", self.line(5 * MINUTE))
+                self.link_in_place_of(self.folder_of(source))
+                self.held(5)
+
+    def test_a_codex_folder_that_is_a_symlink_is_read(self):
+        # Plant: C-STARTCODEX.
+        for source in ROLLOUT_FOLDERS:
+            with self.subTest(source=source):
+                self.fresh_tree()
+                self.put(source, "made-up.jsonl", self.line(5 * MINUTE))
+                self.link_in_place_of(self.codex)
+                self.held(5)
+
+    def test_a_symlink_below_a_starting_folder_that_is_one_is_not_followed(self):
+        # The starting folder is followed and nothing under it: the file's link and the folder's link
+        # both lead to a fresh time. Plant: C-FOLLOW.
+        elsewhere = os.path.join(self.root, "elsewhere")
+        os.makedirs(elsewhere)
+        with open(os.path.join(elsewhere, "made-up.jsonl"), "w") as fh:
+            fh.write(self.line(5 * MINUTE))
+        for source in self.SOURCES:
+            with self.subTest(source=source):
+                self.fresh_tree()
+                folder = self.folder_of(source)
+                os.makedirs(folder)
+                os.symlink(os.path.join(elsewhere, "made-up.jsonl"), os.path.join(folder, "link.jsonl"))
+                os.symlink(elsewhere, os.path.join(folder, "linked"))
+                self.link_in_place_of(folder)
+                self.off()
+
+    def test_a_starting_folder_linked_to_one_that_cannot_be_read_counts_as_proof_now(self):
+        # Plant: C-STARTFOLDER (the link refused, so nothing is said).
+        if os.geteuid() == 0:
+            self.skipTest("Root reads any folder")
+        for source in self.SOURCES:
+            with self.subTest(source=source):
+                self.fresh_tree()
+                folder = self.folder_of(source)
+                os.makedirs(folder)
+                self.lock(self.link_in_place_of(folder))
+                self.held(0, err=["Proof unreadable: %s cannot be read as a folder" % folder])
+
+    def test_claude_codes_link_to_other_than_a_folder_keeps_its_rule(self):
+        # Claude Code's path, unlike Codex's, counts a dangling link or a link to a file as proof now.
+        # Plant: C-CLAUDERULE (such a link taken for a missing folder).
+        file = os.path.join(self.root, "a-file")
+        with open(file, "w") as fh:
+            fh.write("made up\n")
+        for label, target in (("dangling", os.path.join(self.root, "nothing-there")), ("a file", file)):
+            with self.subTest(target=label):
+                self.fresh_tree()
+                os.symlink(target, self.projects)
+                self.held(0, err=["Proof unreadable: %s cannot be read as a folder" % self.projects])
 
 
 class ThreadHistoryIsProof(CodexBase):
@@ -1869,6 +2002,17 @@ class ThreadHistoryIsProof(CodexBase):
         os.symlink(target, link)
         os.utime(link, (self.now, self.now), follow_symlinks=False)
         self.no_proof()
+
+    def test_the_history_of_a_codex_folder_that_is_a_symlink_is_read(self):
+        # The Codex folder's own path may be a symlink (R3). Plant: C-STARTCODEX (refused).
+        real = os.path.join(self.root, "real-codex")
+        os.makedirs(real)
+        with open(os.path.join(real, "thread_history_1.sqlite-wal"), "w") as fh:
+            fh.write("made up\n")
+        t = self.now - 10 * MINUTE
+        os.utime(os.path.join(real, "thread_history_1.sqlite-wal"), (t, t))
+        os.symlink(real, self.codex)
+        self.proof(10)
 
     def test_a_folder_named_like_the_history_is_no_proof(self):
         # Only a regular file is proof. Plant: C-HFOLLOW (the file type no longer asked).
