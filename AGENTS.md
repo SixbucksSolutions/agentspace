@@ -469,11 +469,13 @@ lease API: projects ask for compute and get a way to SSH in, without knowing wha
   T01's `xl` is done (D192 L6).
 - **#0509 is not done, and is back in In Progress** (2026-12-24): commands AWS runs on a host are refused from 12 hours after
   a sign-in, though the sign-in lasts 90 days (D191). `status -All` passes throughout, so the bullet above no longer says
-  what finishes it: #0509's card does. Terry put the fix in v1.13's T01, in #0509. **Until it is done, a lease that stays
-  `pending`, or a `sync` that fails after 30 minutes naming the patch run, MUST be checked against the sign-in's age
-  first**; a new `aws login --remote` ends it.
-  **Its fix is approved and being built** (Terry, 2026-12-24: "yes, approved, start the dev lead"; D195): Run Command alone goes
-  through a small AWS role. One dev lead, 9, on agentspace's EC2 host. The role is made at the install, on Terry's word.
+  what finishes it: #0509's card does. **Its fix is merged as aa9f7230** (8:40pm Eastern, 2026-12-24, PR #321, on Terry's "yes,
+  approved, start the dev lead"; D195): Run Command alone goes through a small AWS role, `agentspace-run-command`, and a command
+  AWS refuses says so at once. The role and its profile are made at the install, on his word to the keeper.
+  **It is done only once shown more than 12 hours after a sign-in with no newer one** (D195 R7): a full `sync` passes and the
+  guard's lease end reaches a host. Until then nobody SHOULD run a new `aws login --remote` unless something is stuck. **A lease
+  that stays `pending`, or a `sync` that fails saying AWS refused the patch check, MUST be checked against that profile and its
+  role first** (README, "The Run Command role"); a new sign-in ends it for 12 hours only where the profile is gone.
 - **#0518, a `2xl` lease size (32 vCPUs, 128 GiB), and #0519, the name a session connects to, are merged into v1.13's T01**
   (2026-12-24; Terry put both there that day; D193, D194): #0518 as 82f5766d at 2:32pm Eastern and #0519 as 4b05ef0c at 2:35pm,
   each after its Windows check. `2xl` is asked by name, and no plan picks it. A session connects to

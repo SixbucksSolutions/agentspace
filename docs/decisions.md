@@ -10310,6 +10310,18 @@ keywords; the capitals are load-bearing. It is the rest of #0509.
   Terry has; signing in every 12 hours; a stored key.
 - **The layout:** #0509's own story, E1.13-T01-S05, gains one dev lead on agentspace's EC2 host, cap 3 hours, 4 agents at once
   (`m`), and a Windows check.
+- **As built** (#0509, merged as aa9f7230 at 8:40pm Eastern, 2026-12-24), under the architect's rulings that day:
+  - **A half-made profile is a role that cannot be taken, never a lost sign-in.** With no `role_arn` under its header, AWS CLI v2
+    answers `Unable to locate credentials` and names `aws login`, so that text MUST be tested before the sign-in's, for a call
+    through the profile alone.
+  - **When a lease command reads the note:** a plain `get` before the driver's check, the first poll of a `--wait` after it, and
+    every later poll before it. A wait would otherwise end on the try before its own, or miss one refused 5 minutes or more after
+    it began.
+  - **Two limits are accepted and written in docs/lease-api.md:** no new run starts within 5 minutes of the last one, so a `--wait`
+    asked then ends at once on the old refusal; and when two commands watch one host, the second can be told a run late. #0521
+    weighs the second.
+  - **The guard's 20 seconds are checked between reads, never during one**, so a stuck AWS call can hold a pass for up to about 7
+    minutes. Every stop and send is made by then, and the next pass does not start beside it.
 
 ## Keys
 
