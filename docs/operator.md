@@ -9022,24 +9022,30 @@ T2, T8, T9, T11). The proof is the newest of four things, which the idle check r
      alone**, since Codex is not on a Windows host (D97).
 
    A time more than 5 minutes after now is not proof, and one up to 5 minutes after now counts as
-   now. **A symlink under the folder MUST NOT be followed** on Linux, since the check
-   runs as root and the folder is the user's, so a transcript reached only through one is no
-   proof. **A missing folder is no transcript proof; a folder that exists and cannot be
-   read, or a file that cannot, is proof now**, with `Proof unreadable: <what>` written on every
-   check that counts it: to stderr, which `agentspace-idle.service` sends to the unit's journal (the
-   Linux check's log; the unit sets no `StandardError`), and on Windows also to `idle.log`, since
-   stderr does not reach it. A folder that stays unreadable MUST NOT hold a host up unseen until the
-   horizon stop or CloudWatch's 24 hours (architect, D156 T-rulings, 7:51am Eastern, 2026-12-11). A
-   host MUST NOT stop on a guess (D122). Under the Windows check's test seam no log is written.
+   now. On Linux, times too far ahead hide no valid one, however many there are, and a NUL byte in a
+   file hides none of its times. **On Linux each of these folders, `.codex` itself included, MAY be
+   a symlink to a folder, which is followed, as the keeper's own read follows it ([keeper.md, A
+   running host's read](keeper.md#a-running-hosts-read)); a symlink below one MUST NOT be
+   followed**, since the check runs as root and the folder is the user's, so a transcript or a
+   rollout file reached only through one is no proof. **A missing folder is no transcript proof; a
+   folder that exists and cannot be read, or a file that cannot, is proof now**, with `Proof
+   unreadable: <what>` written on every check that counts it: to stderr, which
+   `agentspace-idle.service` sends to the unit's journal (the Linux check's log; the unit sets no
+   `StandardError`), and on Windows also to `idle.log`, since stderr does not reach it. A folder
+   that stays unreadable MUST NOT hold a host up unseen until the horizon stop or CloudWatch's 24
+   hours (architect, D156 T-rulings, 7:51am Eastern, 2026-12-11). A host MUST NOT stop on a guess
+   (D122). Under the Windows check's test seam no log is written.
    **Under `.codex` a form the check does not know is no proof, prints nothing and MUST NOT end the
    check**, since Codex is updated at every boot: a line, a time, a file name, or something other
-   than a folder, a symlink included, at `.codex` or at either of its two folders. A `.codex` folder
-   that exists and cannot be read is proof now, with the same line.
+   than a folder, a symlink that leads to none included, at `.codex` or at either of its two
+   folders. The same at `.claude/projects` is a folder that cannot be read, and so proof now. A
+   `.codex` folder that exists and cannot be read is proof now, with the same line.
 3. **Codex's thread history, on a Linux host** (D197 L2): the newest modification time of a
    `thread_history*.sqlite-wal` directly in the host user's `.codex` folder, a regular file that is
-   not empty, with item 2's 5 minutes for a time ahead of now, and no symlink followed. Codex keeps
-   its turns there too, and a turn writes the `-wal`, so a working session still proves life after a
-   release of Codex that moves or changes its rollout files.
+   not empty, with item 2's 5 minutes for a time ahead of now. A `-wal` that is itself a symlink is
+   not read, and `.codex` MAY be one, as in item 2. Codex keeps its turns there too, and a turn
+   writes the `-wal`, so a working session still proves life after a release of Codex that moves or
+   changes its rollout files.
    - **The main file, `thread_history*.sqlite`, MUST NOT be read as proof**, nor the `-shm`. Two idle
      sessions were watched on 2026-12-25: 20 minutes after they went idle, with both still open, the
      main file was written, and the `-wal` and `-shm` were deleted. That Codex closes a database it

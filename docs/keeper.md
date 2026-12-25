@@ -2290,14 +2290,27 @@ ssh** (D156 T10, S4 and S5; D156 T11):
    its stdout read and its stderr discarded, where `<remote>` is one argument, exactly this text:
 
    ```
-   { find ~/.claude/projects -name '*.jsonl' -mmin -120 -print0 2>/dev/null | xargs -0 -r grep -h -o '"timestamp":"[^"]*Z"'; find ~/.codex/sessions ~/.codex/archived_sessions -type f -name '*.jsonl' -mmin -120 -print0 2>/dev/null | xargs -0 -r grep -h -o -E '"timestamp":"[0-9]{4}-(0[1-9]|1[0-2])-(0[1-9]|[12][0-9]|3[01])T([01][0-9]|2[0-3])(:[0-5][0-9]){2}(\.[0-9]{1,9})?Z"'; } | sort | tail -1; { stat -c "alive $(printf '\045')Y" /var/lib/agentspace/alive; find ~/.codex -maxdepth 1 -type f -name 'thread_history*.sqlite-wal' -size +0c -exec stat -c "alive $(printf '\045')Y" {} +; } 2>/dev/null | sort -n -k 2 | tail -1; echo read-ok
+   { find -H ~/.claude/projects -name '*.jsonl' -mmin -120 -print0 2>/dev/null | xargs -0 -r grep -a -h -o '"timestamp":"[^"]*Z"'; find -H ~/.codex/sessions ~/.codex/archived_sessions -type f -name '*.jsonl' -mmin -120 -print0 2>/dev/null | xargs -0 -r grep -a -h -o -E '"timestamp":"[0-9]{4}-(0[1-9]|1[0-2])-(0[1-9]|[12][0-9]|3[01])T([01][0-9]|2[0-3])(:[0-5][0-9]){2}(\.[0-9]{1,9})?Z"'; } | sort | tail -1; { stat -c "alive $(printf '\045')Y" /var/lib/agentspace/alive; find -H ~/.codex -maxdepth 1 -type f -name 'thread_history*.sqlite-wal' -size +0c -exec stat -c "alive $(printf '\045')Y" {} +; } 2>/dev/null | sort -n -k 2 | tail -1; echo read-ok
    ```
 
    **The two agents' patterns differ on purpose** (D197 L1). Codex is updated at every host's boot,
    so a time in one of its files that is not in the form below MUST count as no proof, and its
    pattern takes only that form. A Claude Code transcript's is looser, so that a time in another
-   form makes the host unreadable, as it did before. **The answer keeps the form it had** (step 3),
-   and a host with no `~/.codex` answers as before.
+   form makes the host unreadable, as it did before. A day that its month does not have, such as 31
+   February, passes Codex's pattern too, and makes the host unreadable (step 3). **The answer keeps
+   the form it had** (step 3), and a host with no `~/.codex` answers as before.
+
+   **`-a` reads a file with a NUL byte in it as text**: `grep` takes one for a binary file, and
+   prints a message in place of its times. **`-H` follows a starting folder that is itself a symlink
+   to a folder**: `~/.claude/projects`, `~/.codex` and Codex's two folders MAY each be one, and the
+   host's own check reads them the same way ([operator.md, The proof of
+   life](operator.md#the-proof-of-life)). No symlinked folder below them is followed, and no rollout
+   file or `-wal` that is a symlink is read. A Claude Code transcript that is itself a symlink made
+   within the window is read here, where the host's own check reads none.
+
+   **A time ahead of now is taken as it stands, and is proof**, whichever of the two lines gives it.
+   The host's own check drops one more than 5 minutes ahead, so such a time holds a host here and not
+   there.
 
    These are the program's arguments, not its command line's bytes: **what ssh MUST receive is
    exactly these ten arguments** (four `-o` pairs, the alias and the remote), the last one this
