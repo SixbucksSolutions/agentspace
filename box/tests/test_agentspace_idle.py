@@ -307,8 +307,9 @@ class IdleCheckBase(unittest.TestCase):
         os.utime(path, (t, t))
         return path
 
-    def add_history(self, seconds_ago=0, name="thread_history_1.sqlite"):
-        """A thread history file directly in the Codex folder. Its content is never a time."""
+    def add_history(self, seconds_ago=0, name="thread_history_1.sqlite-wal"):
+        """A thread history's write-ahead file directly in the Codex folder, not empty. Its content is
+        never a time."""
         return self.add_codex_file(name, seconds_ago)
 
     def set_horizon(self, minutes_from_now):
@@ -1533,10 +1534,10 @@ class CodexRolloutsHoldTheHost(CodexBase):
         os.makedirs(os.path.join(real, "sessions"))
         with open(os.path.join(real, "sessions", "rollout-made-up-9.jsonl"), "w") as fh:
             fh.write('{"timestamp":"%s"}\n' % iso(self.now - 5 * MINUTE))
-        with open(os.path.join(real, "thread_history_1.sqlite"), "w"):
-            pass
+        with open(os.path.join(real, "thread_history_1.sqlite-wal"), "w") as fh:
+            fh.write("made up\n")
         for path in (os.path.join(real, "sessions", "rollout-made-up-9.jsonl"),
-                     os.path.join(real, "thread_history_1.sqlite")):
+                     os.path.join(real, "thread_history_1.sqlite-wal")):
             os.utime(path, (self.now, self.now))
         os.symlink(real, self.codex)
         self.off()
@@ -1558,9 +1559,11 @@ class CodexRolloutsHoldTheHost(CodexBase):
 class AnIdleCodexDoesNotHold(CodexBase):
     """L4 (pin P6): an idle Codex writes its log, its model list and more for ever, and none of it is
     proof. Each file is in a tree of its own, written now, and holds a fresh time, so a check that
-    reads it is caught by the file's name. Plants: C-LOGS (logs_2.sqlite* counted), C-ANYSQLITE (any
-    *.sqlite* counted), C-SHM (the thread history's -shm counted), C-ROOTJSONL (a *.jsonl directly in
-    the Codex folder read), C-ALLFILES (any file under the rollout folders read)."""
+    reads it is caught by the file's name. The thread history's main file is one of them: Codex was
+    seen to write it while idle (the idle watch of 2026-12-25). Plants: C-LOGS (logs_2.sqlite*
+    counted), C-ANYSQLITE (any *.sqlite* counted), C-SHM (the thread history's -shm counted), C-HMAIN
+    (the thread history's main file counted), C-ROOTJSONL (a *.jsonl directly in the Codex folder
+    read), C-ALLFILES (any file under the rollout folders read)."""
 
     NOT_PROOF = (
         "logs_2.sqlite",
@@ -1577,10 +1580,13 @@ class AnIdleCodexDoesNotHold(CodexBase):
         os.path.join("sessions", DAY, "rollout-made-up-1.json"),
         os.path.join("sessions", DAY, "rollout-made-up-1.jsonl.zst"),
         os.path.join("archived_sessions", "rollout-made-up-1.jsonl.bak"),
+        "thread_history_1.sqlite",
+        "thread_history_1.sqlite-journal",
     )
 
     def test_nothing_else_under_the_codex_folder_is_proof(self):
-        # Plants: C-LOGS, C-ANYSQLITE, C-SHM, C-ROOTJSONL, C-ALLFILES, each caught by the file's name.
+        # Plants: C-LOGS, C-ANYSQLITE, C-SHM, C-HMAIN, C-ROOTJSONL, C-ALLFILES, each caught by the
+        # file's name.
         for relative in self.NOT_PROOF:
             with self.subTest(file=relative):
                 self.no_codex()
@@ -1589,7 +1595,7 @@ class AnIdleCodexDoesNotHold(CodexBase):
 
     def test_all_of_them_at_once_are_not_proof(self):
         # An idle Codex as it lies on a host, with its rollout folders and an old session. Plants:
-        # C-LOGS, C-ANYSQLITE, C-SHM, C-ROOTJSONL, C-ALLFILES.
+        # C-LOGS, C-ANYSQLITE, C-SHM, C-HMAIN, C-ROOTJSONL, C-ALLFILES.
         for relative in self.NOT_PROOF:
             self.add_codex_file(relative, text='{"timestamp":"%s"}\n' % iso(self.now - 5 * MINUTE))
         self.add_rollout(os.path.join(DAY, "rollout-made-up-old.jsonl"), line_seconds_ago=2 * HOUR,
@@ -1760,12 +1766,15 @@ class NoCodexFolder(CodexBase):
 
 
 class ThreadHistoryIsProof(CodexBase):
-    """L2 (pin P4): the modification time of thread_history*.sqlite and of its -wal, directly in the
-    Codex folder, is proof, so a working session still proves life if Codex's rollout files move.
-    These cases are L2's alone: they read stdout, and take or leave L3's line on stderr, which
-    BehindTheThreadHistory holds. Plants: C-NOHISTORY (the history not proof), C-NOWAL (the -wal not
-    read), C-ONENAME (thread_history_1 alone), C-HAHEAD (a time far ahead taken as proof), C-HREFUSE
-    (a time a little ahead refused), C-HFOLLOW (a symlink read), C-HDEPTH (a subfolder searched)."""
+    """L2 (pin P4, as the architect changed it after the idle watch of 2026-12-25): the newest
+    modification time of a non-empty thread_history*.sqlite-wal, a regular file directly in the Codex
+    folder, is proof, so a working session still proves life if Codex's rollout files move. The main
+    file and the -shm are not read, and an empty -wal, which a program that only reads the database
+    makes, is no proof. These cases are L2's alone: they read stdout, and take or leave L3's line on
+    stderr, which BehindTheThreadHistory holds. Plants: C-NOHISTORY (the history not proof), C-HMAIN
+    (the main file counted), C-HEMPTY (an empty -wal counted), C-ONENAME (thread_history_1 alone),
+    C-HAHEAD (a time far ahead taken as proof), C-HREFUSE (a time a little ahead refused), C-HFOLLOW
+    (a symlink read), C-HDEPTH (a subfolder searched)."""
 
     def proof(self, minutes):
         out, err = self.check()
@@ -1779,29 +1788,51 @@ class ThreadHistoryIsProof(CodexBase):
         self.assertEqual(out, [POWERED_OFF % minutes], err)
         self.assertEqual([ln for ln in err if ln != BEHIND], [])
 
-    def test_the_database_alone_and_its_wal_alone_hold_the_host(self):
-        # Plants: C-NOHISTORY, C-NOWAL, C-ONENAME.
-        for name in ("thread_history_1.sqlite", "thread_history_1.sqlite-wal",
-                     "thread_history_2.sqlite", "thread_history_2.sqlite-wal"):
+    def test_a_wal_of_any_number_holds_the_host(self):
+        # Plants: C-NOHISTORY, C-ONENAME.
+        for name in ("thread_history_1.sqlite-wal", "thread_history_2.sqlite-wal",
+                     "thread_history_12.sqlite-wal"):
             with self.subTest(file=name):
                 self.no_codex()
                 self.add_history(10 * MINUTE, name)
                 self.proof(10)
 
-    def test_3599_seconds_holds_and_3600_does_not(self):
-        # Plant: C-NOHISTORY.
-        for name in ("thread_history_1.sqlite", "thread_history_1.sqlite-wal"):
+    def test_a_wal_of_one_byte_holds_the_host(self):
+        # Not empty is enough. Plant: C-NOHISTORY.
+        self.add_codex_file("thread_history_1.sqlite-wal", 10 * MINUTE, text="x")
+        self.proof(10)
+
+    def test_an_empty_wal_is_no_proof(self):
+        # SQLite makes one when a program opens the database and only reads it. Plant: C-HEMPTY.
+        self.add_codex_file("thread_history_1.sqlite-wal", 0, text="")
+        self.no_proof()
+
+    def test_the_main_file_and_the_shm_are_no_proof(self):
+        # Codex was seen to write the main file while idle. Plant: C-HMAIN.
+        for name in ("thread_history_1.sqlite", "thread_history_2.sqlite",
+                     "thread_history_1.sqlite-shm"):
             with self.subTest(file=name):
                 self.no_codex()
-                self.add_history(3599, name)
-                self.proof(59)
-                self.add_history(3600, name)
-                self.no_proof(60)
+                self.add_history(0, name)
+                self.no_proof()
+
+    def test_a_newer_main_file_does_not_move_an_older_wals_time(self):
+        # Plant: C-HMAIN.
+        self.add_history(40 * MINUTE)
+        self.add_history(0, "thread_history_1.sqlite")
+        self.proof(40)
+
+    def test_3599_seconds_holds_and_3600_does_not(self):
+        # Plant: C-NOHISTORY.
+        self.add_history(3599)
+        self.proof(59)
+        self.add_history(3600)
+        self.no_proof(60)
 
     def test_the_newest_history_file_counts(self):
-        # Plants: C-NOHISTORY, C-NOWAL.
-        self.add_history(50 * MINUTE, "thread_history_1.sqlite")
-        self.add_history(4 * MINUTE, "thread_history_1.sqlite-wal")
+        # Plants: C-NOHISTORY, C-ONENAME.
+        self.add_history(50 * MINUTE, "thread_history_1.sqlite-wal")
+        self.add_history(4 * MINUTE, "thread_history_2.sqlite-wal")
         self.proof(4)
 
     def test_a_history_300_seconds_ahead_counts_as_now_and_301_does_not(self):
@@ -1815,8 +1846,8 @@ class ThreadHistoryIsProof(CodexBase):
 
     def test_a_history_far_ahead_does_not_hide_an_older_valid_one(self):
         # Plant: C-HAHEAD.
-        self.add_history(-2 * HOUR, "thread_history_1.sqlite")
-        self.add_history(8 * MINUTE, "thread_history_1.sqlite-wal")
+        self.add_history(-2 * HOUR, "thread_history_1.sqlite-wal")
+        self.add_history(8 * MINUTE, "thread_history_2.sqlite-wal")
         self.proof(8)
 
     def test_a_history_in_a_subfolder_is_no_proof(self):
@@ -1824,36 +1855,32 @@ class ThreadHistoryIsProof(CodexBase):
         for folder in ("old", "sessions", "log"):
             with self.subTest(folder=folder):
                 self.no_codex()
-                self.add_history(name=os.path.join(folder, "thread_history_1.sqlite"))
                 self.add_history(name=os.path.join(folder, "thread_history_1.sqlite-wal"))
                 self.no_proof()
 
     def test_a_symlink_is_no_proof_by_its_own_time_or_its_targets(self):
         # The link and the file it names are both written now. Plant: C-HFOLLOW.
-        target = os.path.join(self.root, "elsewhere.sqlite")
-        with open(target, "w"):
-            pass
+        target = os.path.join(self.root, "elsewhere.sqlite-wal")
+        with open(target, "w") as fh:
+            fh.write("made up\n")
         os.utime(target, (self.now, self.now))
-        for name in ("thread_history_1.sqlite", "thread_history_1.sqlite-wal"):
-            with self.subTest(file=name):
-                self.no_codex()
-                os.mkdir(self.codex)
-                link = os.path.join(self.codex, name)
-                os.symlink(target, link)
-                os.utime(link, (self.now, self.now), follow_symlinks=False)
-                self.no_proof()
+        os.mkdir(self.codex)
+        link = os.path.join(self.codex, "thread_history_1.sqlite-wal")
+        os.symlink(target, link)
+        os.utime(link, (self.now, self.now), follow_symlinks=False)
+        self.no_proof()
 
     def test_a_folder_named_like_the_history_is_no_proof(self):
         # Only a regular file is proof. Plant: C-HFOLLOW (the file type no longer asked).
-        folder = os.path.join(self.codex, "thread_history_1.sqlite")
+        folder = os.path.join(self.codex, "thread_history_1.sqlite-wal")
         os.makedirs(folder)
         os.utime(folder, (self.now, self.now))
         self.no_proof()
 
 
 class BehindTheThreadHistory(CodexBase):
-    """L3 (pin P5): when the thread history is more than 600 seconds newer than the newest rollout
-    line, the check prints BEHIND once on stderr. It changes no proof and no exit code. The proof file
+    """L3 (pin P5): when the thread history, the time ThreadHistoryIsProof reads, is more than 600
+    seconds newer than the newest rollout line, the check prints BEHIND once on stderr. It changes no proof and no exit code. The proof file
     is written now here, so the line on stdout is the same whether or not the history is proof; the
     one case that needs the history to be proof says so. Plants: C-NOLINE (the line never printed),
     C-599 and C-601 (600 moved by a second), C-NOFLOOR (with no rollout line in the window, the
@@ -1861,7 +1888,8 @@ class BehindTheThreadHistory(CodexBase):
     C-ONCEBOOT (printed on one check a boot), C-LINEUNREAD (printed when a rollout folder or file
     could not be read), C-LSESSIONS (archived lines left out of the comparison), C-LPROOF (compared
     with the newest proof of any kind), C-LAHEAD (a history far ahead compared too), C-HCLAMP (a
-    history a little ahead not brought back to now)."""
+    history a little ahead not brought back to now), C-LMAIN (the main file compared, so Codex's idle
+    close of its database prints the line), C-LEMPTY (an empty -wal compared)."""
 
     def setUp(self):
         super().setUp()
@@ -1889,8 +1917,8 @@ class BehindTheThreadHistory(CodexBase):
 
     def test_each_history_file_is_compared(self):
         # Plant: C-NOLINE.
-        for name in ("thread_history_1.sqlite", "thread_history_1.sqlite-wal",
-                     "thread_history_2.sqlite"):
+        for name in ("thread_history_1.sqlite-wal", "thread_history_2.sqlite-wal",
+                     "thread_history_12.sqlite-wal"):
             with self.subTest(file=name):
                 self.no_codex()
                 self.rollout(20 * MINUTE)
@@ -1900,8 +1928,8 @@ class BehindTheThreadHistory(CodexBase):
     def test_the_newest_history_file_is_the_one_compared(self):
         # Plant: C-NOLINE.
         self.rollout(20 * MINUTE)
-        self.add_history(40 * MINUTE, "thread_history_1.sqlite")
-        self.add_history(MINUTE, "thread_history_1.sqlite-wal")
+        self.add_history(40 * MINUTE, "thread_history_1.sqlite-wal")
+        self.add_history(MINUTE, "thread_history_2.sqlite-wal")
         self.says()
 
     def test_the_newest_rollout_line_of_both_folders_is_the_one_compared(self):
@@ -1926,7 +1954,7 @@ class BehindTheThreadHistory(CodexBase):
         # printed whenever the history is newer at all).
         self.rollout(30)
         self.add_history(0, "thread_history_1.sqlite-wal")
-        self.add_history(5 * MINUTE, "thread_history_1.sqlite")
+        self.add_history(5 * MINUTE, "thread_history_2.sqlite-wal")
         self.silent()
 
     def test_with_no_rollout_file_a_working_history_says_it(self):
@@ -1978,23 +2006,39 @@ class BehindTheThreadHistory(CodexBase):
     def test_a_history_far_ahead_does_not_hide_an_older_valid_one(self):
         # Plant: C-LAHEAD (the far time taken as the newest, then dropped with all the rest).
         self.rollout(20 * MINUTE)
-        self.add_history(-2 * HOUR, "thread_history_1.sqlite")
-        self.add_history(MINUTE, "thread_history_1.sqlite-wal")
+        self.add_history(-2 * HOUR, "thread_history_1.sqlite-wal")
+        self.add_history(MINUTE, "thread_history_2.sqlite-wal")
         self.says()
 
     def test_no_history_says_nothing(self):
-        # A symlink, a subfolder's file, the -shm and Codex's other databases are no history.
-        # Plants: C-SHM, C-LOGS, C-ANYSQLITE.
+        # A symlink, a subfolder's file, the main file, the -shm, an empty -wal and Codex's other
+        # databases are no history. Plants: C-SHM, C-LOGS, C-ANYSQLITE, C-LMAIN, C-LEMPTY.
         self.rollout(20 * MINUTE)
+        self.add_codex_file("thread_history_1.sqlite")
         self.add_codex_file("thread_history_1.sqlite-shm")
+        self.add_codex_file("thread_history_2.sqlite-wal", text="")
         self.add_codex_file("logs_2.sqlite")
         self.add_codex_file("state_5.sqlite-wal")
-        self.add_codex_file(os.path.join("old", "thread_history_1.sqlite"))
-        target = os.path.join(self.root, "elsewhere.sqlite")
-        with open(target, "w"):
-            pass
+        self.add_codex_file(os.path.join("old", "thread_history_1.sqlite-wal"))
+        target = os.path.join(self.root, "elsewhere.sqlite-wal")
+        with open(target, "w") as fh:
+            fh.write("made up\n")
         os.utime(target, (self.now, self.now))
-        os.symlink(target, os.path.join(self.codex, "thread_history_1.sqlite"))
+        os.symlink(target, os.path.join(self.codex, "thread_history_1.sqlite-wal"))
+        self.silent()
+
+    def test_codexs_idle_close_of_its_database_says_nothing(self):
+        # Seen in the idle watch: some 20 minutes after the last turn the main file is written and the
+        # -wal is gone. The main file is then 19 minutes newer than the newest rollout line, and it is
+        # not the history. Plant: C-LMAIN.
+        self.rollout(20 * MINUTE)
+        self.add_history(MINUTE, "thread_history_1.sqlite")
+        self.silent()
+
+    def test_an_empty_wal_is_not_compared(self):
+        # Plant: C-LEMPTY.
+        self.rollout(20 * MINUTE)
+        self.add_codex_file("thread_history_1.sqlite-wal", MINUTE, text="")
         self.silent()
 
     def test_it_is_printed_once_on_every_check_and_on_stderr_alone(self):
@@ -2003,8 +2047,8 @@ class BehindTheThreadHistory(CodexBase):
         for name in ROLLOUT_FOLDERS:
             self.rollout(20 * MINUTE, name)
             self.rollout(30 * MINUTE, name, name="rollout-made-up-2.jsonl")
-        self.add_history(MINUTE, "thread_history_1.sqlite")
         self.add_history(MINUTE, "thread_history_1.sqlite-wal")
+        self.add_history(MINUTE, "thread_history_2.sqlite-wal")
         for check in (1, 2, 3):
             with self.subTest(check=check):
                 self.says()
