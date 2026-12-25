@@ -10530,8 +10530,16 @@ are A1, R1 and K1. The mechanisms are the architect's. RFC 2119 keywords; the ca
 - **W3 (for #0532):** for a lease, `not-listed`, `not-approved` and `unreadable` come from the driver's `check_pending`, not from the note.
 
 **Rulings during T02** (architect, 2026-12-25). Where one differs from the text above, it is right.
-- **S5 (#0533):** a Codex session opened in the checkout commits there, and in a worktree inside it, with no approval. One opened in a worktree itself
-  cannot. So the guide says to open Codex in the checkout.
+- **S5 (#0533):** a Codex session opened in the checkout's top folder commits there, and in a worktree inside it, with no approval. One opened in a
+  worktree itself, or in a folder below the top one, cannot. So the guide says to open Codex in the checkout's top folder.
+- **L1 (#0533):** `codex exec --ephemeral` writes no session file and leaves no `-wal`, so it is proof of nothing, and it MUST run under
+  `agentspace-touch --`.
+- **What the guide tells a Codex session (#0533):**
+  - It MUST NOT make `~/.codex/AGENTS.override.md` of its own accord, since that hides Terry's rules, and MUST NOT run `codex login` or `codex logout`.
+  - It MUST NOT send a request again at once after `agentspace-ask` says that it may have been sent.
+  - It SHOULD NOT start with `--sandbox workspace-write` or `--approve-for-me`, since Codex's usual sandbox then replaces agentspace's settings.
+  - **It has no way to its own project's keeper on the laptop but through Terry,** since `agentspace-ask` reaches agentspace's keeper alone. So that keeper
+    SHOULD take a lease long enough for the work, and renew it without being asked.
 - **K8 (#0533):** `codex queue` fails inside the sandbox, where `~/.codex` cannot be written. It works from a terminal, or as a command that Codex runs
   outside its sandbox on approval.
 - **The guide (#0533)** says how things are from v1.14, and keeps one line for a host that does not have it yet, where `command -v agentspace-ask` finds
