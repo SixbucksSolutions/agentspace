@@ -62,17 +62,21 @@
 #                                 name and confirmed outside every repository (the case FAILS if it is not), holds
 #                                 nothing after a normal run, and the test removes it at its end.
 #   made: stale plants            A made plant's text found no times and found twice (each in the checkout and in the
-#                                 extraction), a second edit that is stale, an edit that changes nothing, a missing file,
+#                                 extraction), a second edit that is stale, an edit that changes nothing (one with CRLF
+#                                 in its texts too), two edits that undo each other, a missing file,
 #                                 an empty text, a file outside the tree or outside the maker's folder, a default list
 #                                 that names no definition and a definition the list leaves out: each exit 1, with STALE
 #                                 lines naming the plants and why.
 #   made: exit 2                  A second maker, or the first, that the check MUST NOT believe: one that does not parse,
-#                                 throws, prints nothing, has no closing line, disagrees with its closing line, ends 0
+#                                 throws, prints nothing, has no closing line, disagrees with any one count of its
+#                                 closing line, ends 0
 #                                 with a stale plant or 1 with none, exits 3, prints another line, checks no plant, names
 #                                 a plant twice, cannot be read (held open with no sharing), cannot read its plant's file,
-#                                 declares no Check switch or a Check that is no switch (never run: no marker), a
+#                                 declares no Check switch, one inside a function only or a Check that is no switch
+#                                 (never run: no marker), a .PS1 with none, a
 #                                 tag-results.ps1 outside its one path, one that outlasts the time limit (ended: its
-#                                 process is gone and it never woke), and no maker at all.
+#                                 process and its child's are gone and it never woke), one beside a stale plant (2, not
+#                                 1), and no maker at all.
 #   made: the order               A second maker that prints its ids out of order: the check's lines are sorted.
 #   the real tree                 The check at the tree this test sits in (`Split-Path -Parent $PSScriptRoot`): exit
 #                                 0, every plant the test counts itself under `conformance/*/plants/patches` applies, and
@@ -540,6 +544,8 @@ try {
   Test-Outcome 'made: a second edit that is stale' $run 1 @("^STALE $m fm2: the text to plant was found 0 times, not once$", $closing) $oneMade
   foreach ($c in @(
       @('an edit that changes nothing', "  fm3 = @{ File = 'o.rs'; Old = 'fn alpha() {}'; New = 'fn alpha() {}' }", 'the file did not change'),
+      @('an edit whose CRLF texts are the same', '  fm3 = @{ File = ''o.rs''; Old = "fn alpha() {}`r`nfn beta() {}"; New = "fn alpha() {}`r`nfn beta() {}" }', 'the file did not change'),
+      @('a pair of edits that undo each other', "  fm3 = @{ File = 'o.rs'; Edits = @(@{ Old = 'fn alpha() {}'; New = 'fn gamma() {}' }, @{ Old = 'fn gamma() {}'; New = 'fn alpha() {}' }) }", 'the file did not change'),
       @('an empty text', "  fm3 = @{ File = 'o.rs'; Old = ''; New = 'fn gamma() {}' }", 'its exact text is empty'),
       @('a file outside the tree', "  fm3 = @{ File = '../o.rs'; Old = 'fn alpha() {}'; New = 'fn gamma() {}' }", 'its file is not a path inside the tree'))) {
     $run = Invoke-Check (New-MakerCopy "made-$($c[0] -replace ' ', '-')" (Get-FxMakerText ($fm1, $fm2, $c[1] -join "`n")))
@@ -566,7 +572,9 @@ try {
       @('a maker that throws', "${head}throw 'no'`n", 'it did not end with its closing line'),
       @('a maker that ends 0 and prints nothing', "${head}exit 0`n", 'it did not end with its closing line'),
       @('a maker with no closing line', "$head$found", 'it did not end with its closing line'),
-      @('a closing count that disagrees', "$head$found'Checked: 2 plants, 2 found, 0 stale.'`n", 'its closing line does not agree'),
+      @('a closing count of plants that disagrees', "$head$found'Checked: 9 plants, 1 found, 0 stale.'`n", 'its closing line does not agree'),
+      @('a closing count of found plants that disagrees', "$head$found'Checked: 1 plants, 2 found, 0 stale.'`n", 'its closing line does not agree'),
+      @('a closing count of stale plants that disagrees', "$head$found'Checked: 1 plants, 1 found, 5 stale.'`n", 'its closing line does not agree'),
       @('exit 0 with a stale plant', "$head'STALE x f: gone'`n'Checked: 1 plants, 0 found, 1 stale.'`nexit 0`n", 'its exit code does not agree'),
       @('exit 1 with no stale plant', "$head$found${one}exit 1`n", 'its exit code does not agree'),
       @('exit 3', "$head$found${one}exit 3`n", 'it exited 3\.'),
@@ -577,12 +585,23 @@ try {
     Test-Refused "made, exit 2: $($c[0])" $run $more $c[2]
   }
   # A script with no Check switch takes -Check in silence and does its real work: it MUST NOT be run.
-  foreach ($c in @(@('no Check switch', ''), @('a Check that is no switch', "param([string]`$Check)`n"))) {
+  foreach ($c in @(@('no Check switch', ''), @('a Check that is no switch', "param([string]`$Check)`n"),
+      @('a Check switch in a function only', "param([string]`$Other)`nfunction Get-It { param([switch]`$Check) }`n"))) {
     $tree = New-SecondCopy "made-$($c[0] -replace ' ', '-')" "$($c[1])$marker$found$one"
     $run = Invoke-Check $tree
     Test-Refused "made, exit 2: $($c[0])" $run $more 'it declares no Check switch, so it was not run\.$'
     Write-Report "made: a script with $($c[0]) was never run" (-not (Test-Path -LiteralPath (Join-Path $tree 'conformance/fx/plants/ran.marker'))) 'its marker is there'
   }
+  $upper = 'conformance/fx/plants/make-upper.PS1'
+  $tree = New-Copy $ex 'made-upper'
+  [IO.File]::WriteAllText((Join-Path $tree $upper), $marker, $utf8)
+  $run = Invoke-Check $tree
+  Test-Refused 'made, exit 2: a .PS1 script is looked at too' $run $upper 'it declares no Check switch'
+  # A maker that cannot be believed beside a plant that is stale: 2, never 1.
+  $tree = New-SecondCopy 'made-refused-and-stale' "${head}exit 3`n"
+  Edit-FileText (Join-Path $tree 'm.ps1') "'two'" "'deux'"
+  $run = Invoke-Check $tree
+  Test-Outcome 'made, exit 2: a refused maker beside a stale plant' $run 2 @("^FAIL $([regex]::Escape($more)): it exited 3\.$", "^STALE $m fm1: ") @{ '^FAIL ' = 1; '^STALE ' = 1; '^Plants: ' = 0 }
   $tree = New-Copy $ex 'made-other-tag-results'
   [IO.File]::WriteAllText((Join-Path $tree 'conformance/fx/plants/tag-results.ps1'), $marker, $utf8)
   $run = Invoke-Check $tree
@@ -596,15 +615,30 @@ try {
     Test-Refused "made, exit 2: $($c[0])" $run $(if ($c[1] -ceq $more) { $more } else { $maker }) $c[2]
   }
 
-  # A maker that outlasts the time limit: ended, so its process is gone and it never wakes.
-  $slow = "$head[IO.File]::WriteAllText((Join-Path `$PSScriptRoot 'pid.txt'), [string]`$PID)`nStart-Sleep -Seconds 60`n[IO.File]::WriteAllText((Join-Path `$PSScriptRoot 'woke.marker'), 'woke')`n$found$one"
+  # A maker that outlasts the time limit, with a child of its own: both are ended, so neither process is left and it
+  # never wakes. The limit leaves two starts of pwsh their time on a loaded host.
+  $slow = @"
+$head[IO.File]::WriteAllText((Join-Path `$PSScriptRoot 'pid.txt'), [string]`$PID)
+`$env:FX_CHILD_PID = Join-Path `$PSScriptRoot 'child-pid.txt'
+& ([Environment]::ProcessPath) -NoProfile -NonInteractive -Command '[IO.File]::WriteAllText(`$env:FX_CHILD_PID, [string]`$PID); Start-Sleep -Seconds 120'
+[IO.File]::WriteAllText((Join-Path `$PSScriptRoot 'woke.marker'), 'woke')
+$found$one
+"@
   $tree = New-SecondCopy 'made-slow' $slow
-  $run = Invoke-Check $tree @{ CHECK_PLANTS_APPLY_MAKER_SECONDS = '15' }
-  Test-Refused 'made, exit 2: a maker that outlasts the time limit' $run $more 'it did not end within 15 seconds\.$'
-  $pidFile = Join-Path $tree 'conformance/fx/plants/pid.txt'
-  $alive = -not (Test-Path -LiteralPath $pidFile) -or [bool](Get-Process -Id ([int][IO.File]::ReadAllText($pidFile)) -ErrorAction SilentlyContinue)
-  $woke = Test-Path -LiteralPath (Join-Path $tree 'conformance/fx/plants/woke.marker')
-  Write-Report 'made: the maker that outlasted the time limit was ended' (-not $alive -and -not $woke) "alive: $alive, woke: $woke"
+  $run = Invoke-Check $tree @{ CHECK_PLANTS_APPLY_MAKER_SECONDS = '30' }
+  Test-Refused 'made, exit 2: a maker that outlasts the time limit' $run $more 'it did not end within 30 seconds\.$'
+  $plants = Join-Path $tree 'conformance/fx/plants'
+  foreach ($c in @(@('the maker that outlasted the time limit', 'pid.txt'), @('its child', 'child-pid.txt'))) {
+    $pidFile = Join-Path $plants $c[1]
+    $alive = $true
+    # An ended process can be listed for a moment.
+    for ($i = 0; $alive -and $i -lt 20; $i++) {
+      if ($i -gt 0) { Start-Sleep -Milliseconds 500 }
+      $alive = -not (Test-Path -LiteralPath $pidFile) -or [bool](Get-Process -Id ([int][IO.File]::ReadAllText($pidFile)) -ErrorAction SilentlyContinue)
+    }
+    Write-Report "made: $($c[0]) was ended" (-not $alive) 'it is still there, or it never wrote its process id'
+  }
+  Write-Report 'made: the maker that outlasted the time limit never woke' (-not (Test-Path -LiteralPath (Join-Path $plants 'woke.marker'))) 'its marker is there'
 
   $none = New-Copy $ex 'made-none'
   Remove-Item -LiteralPath (Join-Path $none $maker) -Force -ErrorAction Stop

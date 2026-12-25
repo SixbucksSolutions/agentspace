@@ -46,7 +46,8 @@
 #     FOUND and STALE lines and then the closing line, counts that are a plain count of those lines, at least
 #     one plant, and exit 0 with no stale plant or exit 1 with some (scripts/plant-maker-check.ps1 gives the
 #     lines).
-#   - A maker that has not ended within 120 seconds is ended, with its children.
+#   - A maker that has not ended within 120 seconds is ended, with its children. One that has ended and left a
+#     program holding its output is not believed, and that program is not ended.
 # Anything else, a maker that cannot be read, parsed or run included, is exit 2, with a FAIL line naming the
 # maker by its path in the tree. A maker's -Check writes nothing in the tree it reads.
 #
@@ -126,7 +127,8 @@ function Hide-Path([string]$Text) {
   return $Text
 }
 
-# Runs a maker with -Check and returns how it ended: TimedOut, or its exit code and the lines of its stdout.
+# Runs a maker with -Check and returns how it ended: TimedOut, Held (it ended, and its output was still held open
+# 10 seconds later), or its exit code and the lines of its stdout.
 function Invoke-Maker([string]$Path) {
   $start = [Diagnostics.ProcessStartInfo]::new([Environment]::ProcessPath)
   foreach ($a in @('-NoProfile', '-NonInteractive', '-File', $Path, '-Check')) { $start.ArgumentList.Add($a) }
@@ -141,8 +143,8 @@ function Invoke-Maker([string]$Path) {
     $stdout = $child.StandardOutput.ReadToEndAsync()
     $stderr = $child.StandardError.ReadToEndAsync()
     if (-not $child.WaitForExit($makerSeconds * 1000)) { return @{ TimedOut = $true } }
-    # A child of the maker's can hold its pipes open after it has ended.
-    if (-not [Threading.Tasks.Task]::WaitAll([Threading.Tasks.Task[]]@($stdout, $stderr), 10000)) { return @{ TimedOut = $true } }
+    # A program the maker started can hold its pipes open after it has ended.
+    if (-not [Threading.Tasks.Task]::WaitAll([Threading.Tasks.Task[]]@($stdout, $stderr), 10000)) { return @{ TimedOut = $false; Held = $true } }
     return @{ TimedOut = $false; Code = $child.ExitCode; Lines = @($stdout.Result -split "`r?`n" | Where-Object { $_.Length -gt 0 }) }
   } finally {
     if (-not $child.HasExited) {
@@ -172,6 +174,7 @@ function Test-Maker([string]$Rel) {
 
   $ran = Invoke-Maker $full
   if ($ran.TimedOut) { return @{ Why = "it did not end within $makerSeconds seconds." } }
+  if ($ran.Held) { return @{ Why = 'it ended and left a program running that holds its output.' } }
   if ($ran.Code -ne 0 -and $ran.Code -ne 1) { return @{ Why = "it exited $($ran.Code)." } }
   $all = @($ran.Lines)
   if ($all.Count -eq 0 -or $all[-1] -cnotmatch '^Checked: ([0-9]{1,6}) plants, ([0-9]{1,6}) found, ([0-9]{1,6}) stale\.$') {

@@ -16,16 +16,17 @@
 #   STALE <id> <file>: <why>    It does not. <file> is `-` when there is none to name.
 #   Checked: <n> plants, <f> found, <s> stale.
 # A plant is stale when: an edit's text is found no times or more than once, or is empty; an edit changes
-# nothing; its file is missing, or is not a path inside the tree, or is outside the folder its maker keeps
-# to; the maker's default list names it and no definition does; or a definition names it and the default
-# list does not. No absolute path is printed.
+# nothing, or the edits together leave the file as it was; its file is missing, or is not a path inside the
+# tree, or is outside the folder its maker keeps to; the maker's default list names it and no definition
+# does; or a definition names it and the default list does not. No absolute path is printed.
 # Exit codes, which the maker ends with: 0 none is stale, 1 one or more is, 2 anything else.
 
 # Makes one plant's edits in a text, in order, each on the text the edit before it left. Returns Text, the
 # text with every edit made, when Why is $null, and otherwise Why, the reason the first failing edit gives.
 function Edit-PlantText {
   param([Parameter(Mandatory)][AllowEmptyString()][string]$Text, [Parameter(Mandatory)]$Def)
-  $after = $Text.Replace("`r`n", "`n")
+  $before = $Text.Replace("`r`n", "`n")
+  $after = $before
   $edits = if ($Def.Edits) { @($Def.Edits) } else { @(@{ Old = $Def.Old; New = $Def.New }) }
   foreach ($e in $edits) {
     $old = ([string]$e.Old).Replace("`r`n", "`n")
@@ -37,6 +38,8 @@ function Edit-PlantText {
     if ($changed -ceq $after) { return @{ Text = $null; Why = 'the file did not change' } }
     $after = $changed
   }
+  # Edits that undo each other plant nothing.
+  if ($after -ceq $before) { return @{ Text = $null; Why = 'the file did not change' } }
   return @{ Text = $after; Why = $null }
 }
 

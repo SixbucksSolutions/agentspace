@@ -901,10 +901,10 @@ reads before it prints it").
      **From #0523 (E1.14-T01-S02; D197 F2) it covers the plants the scripts under
      `conformance/*/plants` make too**, by running each with `-Check`: a made plant whose text the
      code no longer holds is a `STALE` line, and the head MUST NOT be merged with one. It answers
-     the same in a checkout and an extraction. A plant MUST be called stale only on this check's word, never
-     on a plain `git apply --check` in an extraction, which refuses every plant on a `.ps1` file
-     for its line endings alone (#0449 was that misreading). To run a plant in an extraction,
-     apply it with `git apply --ignore-whitespace`.
+     the same in a checkout and an extraction. A plant MUST be called stale only on this check's
+     word, never on a plain `git apply --check` in an extraction, which refuses every plant on a
+     `.ps1` file for its line endings alone (#0449 was that misreading). To run a plant in an
+     extraction, apply it with `git apply --ignore-whitespace`.
 4. **Prove a harness before calling a defect.** In v0.05 a no-stdout run first "showed" exit 0,
    because the harness gave the child a hidden console; with no console the build was right.
    **Before a conformance run against a build, check that every `AGENTSPACE_*_CMD` names a file
