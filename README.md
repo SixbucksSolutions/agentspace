@@ -470,8 +470,8 @@ in "The localswim board on the box" below. Story E3.03 ran these steps
   on stderr. **The host still never reads a `create`'s record**, nor a `touch` of a `pending` or a
   `windows/amd64` lease, which reach no host (D158 U8; a Windows host's waits for v1.15): a host
   whose only proof for an hour is one of those stops itself while its lease stays live, and the next connection through
-  the lease's alias starts it again, so a long quiet job SHOULD run under `agentspace-touch --` on
-  the host.
+  the lease's alias starts it again, so a long command during which no session writes MUST run
+  under `agentspace-touch --` on the host.
 - **A project's session runs no `agentspace-operator` command and no `aws`, and reads no
   agentspace state file** (D153 F9, D155): it asks agentspace's keeper for a host's status, a disk
   grow or a host check.
@@ -1322,7 +1322,8 @@ RFC 2119 keywords; the capitals are load-bearing.
 - **The disk SHOULD stay above about 70% used**, by Terry's preference: grow it in small steps
   when it passes 85%. EBS volumes cannot shrink, and allow one change every 6 hours.
 - **Long agent runs SHOULD run under `agentspace-touch --` or a Claude Code session, or from v1.14
-  a Codex one, and MUST run under a live lease that covers them.** The idle check counts a stamp of
+  a Codex one, and MUST run under a live lease that covers them. A long command during which no session
+  writes MUST run under `agentspace-touch --`** (D197). The idle check counts a stamp of
   `agentspace-touch`, a transcript line of a Claude Code session, from v1.14 a Codex session's work
   (D197), or the boot as proof of life; a host with none for 60 minutes gets powered off (D153 F14),
   and an SSH or Session Manager session, or CPU work, no longer

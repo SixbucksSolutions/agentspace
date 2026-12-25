@@ -334,8 +334,8 @@ that was directed has landed.
 | A `create` or a `renew` of a lease | The project's keeper. A new lease has an hour to be used. **A `create` holds off the keeper's release, and the host never reads it** (D158 U8). **From v1.08 a `renew` of a `ready` lease on a Linux host also makes one ssh connection, as a `lease touch` does** (D171 G4) |
 | The host's boot, and each SSH connection to a Linux host | The host itself: once at each boot, and once at each connection, when it is made |
 
-- **`agentspace-touch -- <command> [args...]` SHOULD wrap a long job that goes quiet**, such as a
-  build or a test run whose session writes nothing while it waits. It stamps the host's proof file
+- **A long command during which no session writes MUST be run as `agentspace-touch -- <command>
+  [args...]`**, such as a build or a test run whose session writes nothing while it waits. It stamps the host's proof file
   now and every 5 minutes until the command exits, and returns the command's exit code. Plain
   `agentspace-touch` stamps once and prints nothing.
 - **An open SSH session is not proof.** A connection stamps once, when it is made, and a session
@@ -364,8 +364,8 @@ that was directed has landed.
      alias**, since the alias's ProxyCommand runs `up` before each connection (D156 T9; D153 F6).
      That connection can take a few minutes, and a caller SHOULD allow for that in its SSH
      timeouts.
-  3. **A long quiet job belongs under `agentspace-touch --` on the host**, which is what keeps
-     the host from stopping itself, and a job that goes quiet SHOULD be run that way.
+  3. **`agentspace-touch --` on the host is what keeps the host from stopping itself** during a long
+     quiet job, so such a job MUST be run that way, as above.
 - **On a Windows host the program is `agentspace-touch.ps1`**, with a Git Bash shim named
   `agentspace-touch` beside it, on the machine's `PATH`. A Windows host's proof file is stamped at its boot
   and by the program, never by an SSH connection ([operator.md, The proof of
@@ -403,8 +403,8 @@ installed on every Linux host, the newest at each boot; Codex is not on a Window
 | **Its sandbox** | None that stands between it and agentspace's programs | Codex's own, with settings that agentspace puts on the host ([Codex's sandbox on a host](#codexs-sandbox-on-a-host)) |
 | **Counted by agentspace's sampler**, which records a host's load | Yes, as an agent and a session (D177) | Yes: each agent at work, each `codex exec` as a session, and interactive Codex as one session that the whole host shares (D197 M1, M2). No plan is sized by it yet: the sizes were fitted on Claude Code alone (D131, D197 M4) |
 
-- **A long command that writes nothing SHOULD still run under `agentspace-touch --`**, for Codex as for
-  Claude Code ([Proof of life](#proof-of-life)): neither writes a line while it waits.
+- **A long command during which no session writes MUST still run under `agentspace-touch --`**, for Codex as
+  for Claude Code ([Proof of life](#proof-of-life)): neither writes a line while it waits.
 - **`codex exec --ephemeral` MUST run under `agentspace-touch --`**, since it keeps no session file for the
   proof to be read from.
 - **An open Codex session with no turn at work is not proof** (D197 L4), so a host where Codex only sits
@@ -638,7 +638,8 @@ first.
 | Renewing | [lease-api.md, `renew`](lease-api.md#agentspace-lease-renew), D24, D56 |
 | The last release stops the host | [lease-api.md, `release`](lease-api.md#agentspace-lease-release), [driver.md, The last release's stop](driver.md#the-last-releases-stop), D153 F3, D158 |
 | Proof of life | [operator.md](operator.md#the-proof-of-life), [keeper.md](keeper.md#a-hosts-proof-of-life), [lease-api.md, `touch`](lease-api.md#agentspace-lease-touch), D153 F10 to F15 |
-| What `lease touch` reaches, and `agentspace-touch --` for a long quiet job | D158 U8 |
+| What `lease touch` reaches | D158 U8 |
+| `agentspace-touch --` for a long command during which no session writes | D197, "Rulings during T02" |
 | Which rules are SHOULD, and which MUST NOT | D158 U9 |
 | No operator command, no `aws`, no state files, ask the keeper | D153 F9, D155, D158 U9 |
 | Adding a project, and its GitHub token | [lease-api.md, `project create`](lease-api.md#agentspace-project-create), [state.md, The project list](state.md#the-project-list), D191 P1 to P7 |
