@@ -16,7 +16,7 @@ says v1.12, v1.13 or v1.14, read v1.14, v1.15 and v1.16, and its story names are
 not a story here, and it MUST be done before this release is laid out further. **Part P8 below, `agentspace project
 <name> init`, is v1.13's too**, as `agentspace project create <name>` (#0510, D191), and MUST NOT be designed again here.
 **Three cards were folded into this release on 2026-12-25** (D196): #0516, #0520 and #0521, whole in #0499's description.
-Each needs a design and a story here, #0516 in the first turn. v1.13 is done but for Terry's approval of it.
+Each needs a design and a story here, #0516 in the first turn. v1.13 is in Completed since that day.
 
 ## Start here
 
