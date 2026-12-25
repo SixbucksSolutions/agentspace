@@ -13,8 +13,8 @@ use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 use agentspace_driver_ec2::Ec2Driver;
 use agentspace_hosts::{
-    HostKey, RunLock, SetupCause, host_dir_keyed, remove_run_note, try_run_lock_keyed,
-    write_run_note,
+    HostKey, RunLock, SetupCause, host_dir_keyed, remove_run_note, run_is_running_keyed,
+    try_run_lock_keyed, write_run_note,
 };
 
 use super::*;
@@ -836,6 +836,19 @@ impl Ec2Wait {
     }
 }
 
+/// Waits up to 2 seconds for a lock that was let go to read as free, and fails by its name if it
+/// does not.
+fn comes_free(lock: &str, free: impl Fn() -> bool) {
+    let begun = std::time::Instant::now();
+    while !free() {
+        assert!(
+            begun.elapsed() < Duration::from_secs(2),
+            "{lock} is still held 2 seconds after it was let go"
+        );
+        std::thread::sleep(Duration::from_millis(20));
+    }
+}
+
 /// D195 R4, with the EC2 driver's own 5-minute rule: a run that took more than 5 minutes and was
 /// then refused, while the command waited, ends the wait, though the next check starts a new run,
 /// which makes the note old.
@@ -850,6 +863,14 @@ fn a_run_refused_after_more_than_five_minutes_ends_the_wait() {
             assert_eq!(w.starts.0.load(Ordering::SeqCst), 0);
             write_run_note(w.home(), &w.key, SetupCause::Refused, w.real - 2).unwrap();
             run.borrow_mut().take();
+            // The next check tries each of these once, and on Unix another test's child MAY hold a
+            // dropped lock from its fork until its exec.
+            comes_free("The run's lock", || {
+                !run_is_running_keyed(w.home(), &w.key).unwrap()
+            });
+            comes_free("hosts.lock", || {
+                agentspace_hosts::try_lock(w.home()).unwrap().is_some()
+            });
         }
     });
     assert_eq!(doc(&waited.out)["state"], "pending");
