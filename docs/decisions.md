@@ -10494,10 +10494,12 @@ breakdown and says so**, and T02 takes a word of its own.
   The release's cap is 12 hours.
 - **N3, the size:** [docs/plans/v1.14.json](plans/v1.14.json) counts 14 agents at once in T01 and 8 in T02, its one dev lead a turn
   included and every story at once. As run, T01 peaks at 17, 11 subagents and six dev leads, since leads 1 and 4 take their stories in
-  turn, and T02 at 11, 7 and four. **The architect recommends a `2xl` lease for both turns**, asked by `--size`, and the host's disk at
-  128 GiB, both before T01. Terry, 11:12am Eastern, 2026-12-25: "I am more time sensitive than money", and "prices are a non factor".
+  turn, and T02 at 11, 7 and four. **The architect recommends a `2xl` lease for both turns**, asked by `--size`, and Terry set the
+  host's disk at 180 GiB ("Let's go 180 GB disk -- safety margin", 2026-12-25), both before T01. He said that day: "I am more time
+  sensitive than money" (11:11am Eastern), and "prices are a non factor" (11:12am).
   - v1.13-T01 reached 15.9 of 16 cores with three heavy runs at once, and H1 gives `2xl` twelve.
   - One full build of the workspace takes 9.3 GB, so twelve could need about 112. The disk is 50 GiB, and 33 GB of it was free that day.
+    So the grow is `-GiB 130`, checked against `status -Host` first.
   - The lease restarts the host and ends the architect's session, and the disk goes past 64 GiB and under the 60% floor, so **each
     waits on Terry's word to the keeper**. A volume never shrinks.
 - **N4, shared files:** S04, S05 and S07 of T01 each add to `box/system` and to the operator's list of what it carries, and S03 changes
