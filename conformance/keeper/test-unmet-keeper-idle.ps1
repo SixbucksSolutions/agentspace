@@ -511,7 +511,7 @@ function Test-NoCalls { (Get-CallCount) -eq 0 }
 # What the remote command of the ssh read is (keeper.md, A running host's read), exactly: a window of 120 minutes,
 # Claude Code's transcripts, Codex's rollout files and Codex's thread history (D197 L1, L2; #0524).
 $remoteText = @'
-{ find ~/.claude/projects -name '*.jsonl' -mmin -120 -print0 2>/dev/null | xargs -0 -r grep -h -o '"timestamp":"[^"]*Z"'; find ~/.codex/sessions ~/.codex/archived_sessions -type f -name '*.jsonl' -mmin -120 -print0 2>/dev/null | xargs -0 -r grep -h -o -E '"timestamp":"[0-9]{4}-(0[1-9]|1[0-2])-(0[1-9]|[12][0-9]|3[01])T([01][0-9]|2[0-3])(:[0-5][0-9]){2}(\.[0-9]{1,9})?Z"'; } | sort | tail -1; { stat -c "alive $(printf '\045')Y" /var/lib/agentspace/alive; find ~/.codex -maxdepth 1 -type f -name 'thread_history*.sqlite-wal' -size +0c -exec stat -c "alive $(printf '\045')Y" {} +; } 2>/dev/null | sort -n -k 2 | tail -1; echo read-ok
+{ find -H ~/.claude/projects -name '*.jsonl' -mmin -120 -print0 2>/dev/null | xargs -0 -r grep -a -h -o '"timestamp":"[^"]*Z"'; find -H ~/.codex/sessions ~/.codex/archived_sessions -type f -name '*.jsonl' -mmin -120 -print0 2>/dev/null | xargs -0 -r grep -a -h -o -E '"timestamp":"[0-9]{4}-(0[1-9]|1[0-2])-(0[1-9]|[12][0-9]|3[01])T([01][0-9]|2[0-3])(:[0-5][0-9]){2}(\.[0-9]{1,9})?Z"'; } | sort | tail -1; { stat -c "alive $(printf '\045')Y" /var/lib/agentspace/alive; find -H ~/.codex -maxdepth 1 -type f -name 'thread_history*.sqlite-wal' -size +0c -exec stat -c "alive $(printf '\045')Y" {} +; } 2>/dev/null | sort -n -k 2 | tail -1; echo read-ok
 '@.TrimEnd()
 
 # The usage lines of keeper.md, Usage errors.
