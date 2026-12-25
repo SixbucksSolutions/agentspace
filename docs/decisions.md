@@ -10791,6 +10791,9 @@ into the best release for it".** RFC 2119 keywords; the capitals are load-bearin
 - **Every project's board watcher reads from the old queue today,** through its relay (`claude-localswim-watcher`). The watchers MUST be moved, and
   shown to work, before the old folder is emptied.
 - **The pattern is v1.14's:** an SNS topic that delivers raw messages to an SQS queue (D197 K1 to K7).
+- **The topic and the queue are FIFO** (Terry, the same day: "ordering and single delivery makes our lives easier, and the costs are zero on such low
+  volume channels"), since a board's events have an order. A reader still MUST take a repeat in its stride: FIFO drops a repeated send within 5 minutes,
+  and a message that was read and not deleted comes back.
 - **To settle at layout:** how a project that is not on agentspace gets the right to read and to send, and what happens on the laptop while its AWS
   sign-in is expired, since the old queue needs none.
 - **It does not change how agents talk to each other.** That stays Claude Code's cross-session messaging (D114).
