@@ -1621,9 +1621,9 @@ mod tests {
     }
 
     /// Each thing that keeps a due run from starting is `NotStarted`: the registry's lock, which is a
-    /// folder here, the registry's own write, the operator program, the run lock, the host's folder and
-    /// a start that answers an error. (The thread that cannot be spawned has no test: nothing here can
-    /// make it fail.)
+    /// folder here, the operator program, the run lock and a start that answers an error. The registry's
+    /// own write and the host's folder are the next two tests'. (The thread that cannot be spawned has no
+    /// test: nothing here can make it fail.)
     #[test]
     fn check_pending_answers_not_started_for_a_due_run_it_cannot_start() {
         const DUE: &str =
@@ -1686,6 +1686,28 @@ mod tests {
             assert_eq!(answer, PendingCheck::NotStarted);
             assert!(f.starts().is_empty());
             assert_eq!(f.registry(), None);
+        }
+    }
+
+    /// A host's folder that cannot be made, though its run lock is free: the registry already says that a
+    /// run began, and none did.
+    #[cfg(unix)]
+    #[test]
+    fn check_pending_answers_not_started_for_a_folder_it_cannot_make() {
+        use std::os::unix::fs::PermissionsExt;
+        let f = fx();
+        f.list("other");
+        let dir = hosts::hosts_dir(&f.ctx.home);
+        fs::create_dir_all(&dir).unwrap();
+        fs::set_permissions(&dir, fs::Permissions::from_mode(0o500)).unwrap();
+        // As above, another user's rules MAY let the folder be made.
+        let writable = fs::write(dir.join("probe"), b"").is_ok();
+        let answer = f.check("other");
+        fs::set_permissions(&dir, fs::Permissions::from_mode(0o700)).unwrap();
+        if !writable {
+            assert_eq!(answer, PendingCheck::NotStarted);
+            assert!(f.starts().is_empty());
+            assert!(f.host("other").unwrap().last_attempt_at.is_some());
         }
     }
 
