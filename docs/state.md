@@ -3635,7 +3635,8 @@ host of a project has its own, so a run on one platform's host never holds anoth
     else, and exits 1 ([operator.md](operator.md#provision); architect, 2026-11-20, for v0.07-T01).
     **From v1.14 a `provision` that fails before it has its log tries it once too**, only where the host's
     folder is there, holds it while it writes [its note](#the-provisioning-runs-refused-note), and writes
-    none when it finds it held (#0529, D197 W1).
+    none when it finds it held (#0529, D197 W1). **So an empty `provision.lock` MAY be made in a host's folder
+    that is already there by a run that opened no log**; where the folder is not there, neither is made.
   - **From v0.09 every `deploy` that is not a provisioning run's own deploy step takes it**,
     with `-InstanceType` or without, after its command line's checks and its
     host's lookup and before any call to AWS or any file write, **and holds it for its whole life,

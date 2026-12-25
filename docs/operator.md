@@ -4031,7 +4031,8 @@ failure logged in `provision.log` and the leases `pending` for the next run. The
      `agentspace: Cannot open the provisioning log <path>: <error>.` to its stderr, which for a
      detached run goes nowhere (the message is confirmed by the architect, 2026-11-20, for v0.07-T01).
      **From v1.14 it leaves the note `log`**, as step 1's failures leave theirs and only where the
-     host's folder is there (#0529, D197 W1), and takes the lock for no longer than that.
+     host's folder is there (#0529, D197 W1). **It takes the lock while it writes that note, so an empty
+     `provision.lock` MAY be made there too**, by step 1's failures as well, and is not held once the run ends.
    - **Then it takes the run's lock, `%USERPROFILE%\.agentspace\hosts\<project>\provision.lock`,
      without waiting**, and holds it until the run ends (D55; P10, architect, 2026-11-20, for
      v0.07-T01). **A lock another run holds fails the run**: it writes one line to its log,
