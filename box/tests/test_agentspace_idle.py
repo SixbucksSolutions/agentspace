@@ -1395,8 +1395,8 @@ class CodexRolloutsHoldTheHost(CodexBase):
     transcripts' rule. Plants: C-DEFAULT (the folder's default named wrong), C-NOREAD (the rollout
     files not read), C-NOARCHIVE (archived_sessions not read), C-DEPTH (only files directly in a
     folder read), C-WINDOW (files of any age read), C-NARROW (a window under 64 minutes), C-AHEAD (a
-    time far ahead taken as proof), C-CLAMP (a time ahead not brought back to now), C-FOLLOW (a
-    symlink followed)."""
+    time far ahead taken as proof), C-REFUSE (a time a little ahead refused), C-FOLLOW (a symlink
+    followed)."""
 
     def test_the_default_codex_folder_is_the_host_users(self):
         # Pin P1. The script is read, not run: a run with the seam unset would read the real folder.
@@ -1460,7 +1460,7 @@ class CodexRolloutsHoldTheHost(CodexBase):
                 self.held(30)
 
     def test_a_time_2_minutes_in_the_future_counts_as_now(self):
-        # Plant: C-CLAMP (the age would be negative, or the time refused).
+        # Plant: C-REFUSE.
         self.add_rollout("rollout-made-up-1.jsonl", line_seconds_ago=-(2 * MINUTE))
         self.held(0)
 
@@ -1756,9 +1756,8 @@ class ThreadHistoryIsProof(CodexBase):
     Codex folder, is proof, so a working session still proves life if Codex's rollout files move.
     These cases are L2's alone: they read stdout, and take or leave L3's line on stderr, which
     BehindTheThreadHistory holds. Plants: C-NOHISTORY (the history not proof), C-NOWAL (the -wal not
-    read), C-ONENAME (thread_history_1 alone), C-HAHEAD (a time far ahead taken as proof), C-HCLAMP (a
-    time ahead not brought back to now), C-HFOLLOW (a symlink read), C-HDEPTH (a subfolder
-    searched)."""
+    read), C-ONENAME (thread_history_1 alone), C-HAHEAD (a time far ahead taken as proof), C-HREFUSE
+    (a time a little ahead refused), C-HFOLLOW (a symlink read), C-HDEPTH (a subfolder searched)."""
 
     def proof(self, minutes):
         out, err = self.check()
@@ -1798,7 +1797,7 @@ class ThreadHistoryIsProof(CodexBase):
         self.proof(4)
 
     def test_a_history_300_seconds_ahead_counts_as_now_and_301_does_not(self):
-        # Plants: C-HAHEAD, C-HCLAMP.
+        # Plants: C-HAHEAD, C-HREFUSE.
         self.add_history(-(2 * MINUTE))
         self.proof(0)
         self.add_history(-300)
@@ -1853,7 +1852,8 @@ class BehindTheThreadHistory(CodexBase):
     history compared with nothing), C-STDOUT (the line on stdout), C-TWICE (the line printed twice),
     C-ONCEBOOT (printed on one check a boot), C-LINEUNREAD (printed when a rollout folder or file
     could not be read), C-LSESSIONS (archived lines left out of the comparison), C-LPROOF (compared
-    with the newest proof of any kind), C-LAHEAD (a history far ahead compared too)."""
+    with the newest proof of any kind), C-LAHEAD (a history far ahead compared too), C-HCLAMP (a
+    history a little ahead not brought back to now)."""
 
     def setUp(self):
         super().setUp()
@@ -1957,6 +1957,14 @@ class BehindTheThreadHistory(CodexBase):
         self.add_history(-301)
         self.silent()
         self.add_history(-300)
+        self.says()
+
+    def test_a_history_a_little_ahead_is_compared_as_now(self):
+        # 300 seconds ahead of now is 400 seconds newer than the line, not 700. Plant: C-HCLAMP.
+        self.rollout(400)
+        self.add_history(-300)
+        self.silent()
+        self.rollout(601)
         self.says()
 
     def test_a_history_far_ahead_does_not_hide_an_older_valid_one(self):
