@@ -477,8 +477,8 @@ lease API: projects ask for compute and get a way to SSH in, without knowing wha
   there: take the profile's lines out first, then sign in.
 - **v1.13's epic, #0508, is in Ready For Review** (by 10:23am Eastern, 2026-12-25), all nine of its stories merged and installed,
   and its milestone is ended, so `milestones.json` holds none. Its run record is
-  [docs/runs/v1.13-t01.md](docs/runs/v1.13-t01.md). Three cards it found, #0516, #0520 and #0521, are in Backlog until Terry
-  says which release takes them. v1.14 (#0499), Codex support, is next in order; its layout picks up only when he says so,
+  [docs/runs/v1.13-t01.md](docs/runs/v1.13-t01.md). Three cards it found, #0516, #0520 and #0521, are folded into v1.14 (#0499) on
+  Terry's word ("yeah, 1.14 please"; D196) and not laid out. v1.14 (#0499), Codex support, is next in order; its layout picks up only when he says so,
   from [docs/handoff-v1.14.md](docs/handoff-v1.14.md), "Where the layout got to".
 - **#0518, a `2xl` lease size (32 vCPUs, 128 GiB), and #0519, the name a session connects to, are merged into v1.13's T01**
   (2026-12-24; Terry put both there that day; D193, D194): #0518 as 82f5766d at 2:32pm Eastern and #0519 as 4b05ef0c at 2:35pm,

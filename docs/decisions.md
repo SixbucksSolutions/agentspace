@@ -10325,6 +10325,17 @@ keywords; the capitals are load-bearing. It is the rest of #0509.
 - **R7 passed on 2026-12-25**, from 3:37am Eastern, more than 12 hours after the sign-in of 3:29:15pm the day before, with none
   newer. The table is in [runs/v1.13-t01.md](runs/v1.13-t01.md). The test role is deleted.
 
+### D196. The three cards found in v1.13-T01 are folded into v1.14
+
+**Terry, 2026-12-25: "yeah, 1.14 please"**, on the architect's recommendation. RFC 2119 keywords; the capitals are load-bearing.
+- **#0516, #0520 and #0521 are folded into v1.14's epic, #0499, whole with their comments, and archived.** None is laid out,
+  and the fold is not Terry's word to lay out v1.14.
+- **#0516** (the heavy gate has three slots whatever the host's size) SHOULD be laid out in v1.14's first turn, so that the
+  release's later turns gain from it.
+- **#0520** (three planted faults a script makes no longer apply) changes tests alone.
+- **#0521** (a lease that stays `pending` says why, for every cause) is the one that SHOULD move to v1.15 (#0337) if v1.14 is
+  too full when it is laid out.
+
 ## Keys
 
 ### D17. The CA key lives on the laptop, owner-only and without a passphrase

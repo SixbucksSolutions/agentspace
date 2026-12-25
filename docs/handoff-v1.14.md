@@ -15,14 +15,16 @@ from real use, so this release moved down two. This file was `handoff-v1.12.md`,
 says v1.12, v1.13 or v1.14, read v1.14, v1.15 and v1.16, and its story names are v1.14's. **#0500 is v1.13's now**,
 not a story here, and it MUST be done before this release is laid out further. **Part P8 below, `agentspace project
 <name> init`, is v1.13's too**, as `agentspace project create <name>` (#0510, D191), and MUST NOT be designed again here.
+**Three cards were folded into this release on 2026-12-25** (D196): #0516, #0520 and #0521, whole in #0499's description.
+Each needs a design and a story here, #0516 in the first turn. v1.13 is done but for Terry's approval of it.
 
 ## Start here
 
 1. **Read [AGENTS.md](../AGENTS.md) whole, then this file.** Then, in [decisions.md](decisions.md): D153 and D156
    (proof of life, T8 to T11 above all), D158 U8 and U9, D177 (what the sampler counts), D181 (a sign-in-free host,
    G1 to G9), D162 (the quick start and its fingerprint) and D185 (this release).
-2. **Read the epic, #0499, whole:** `localswim card get c74ddc68-9c3a-4434-8435-563c596d3229 499`. It folds no card;
-   its description lists seven findings, each with its file. Never print a token.
+2. **Read the epic, #0499, whole:** `localswim card get c74ddc68-9c3a-4434-8435-563c596d3229 499`. It folds three
+   cards (D196), and its description lists seven findings, each with its file. Never print a token.
 3. **Read [using-agentspace.md](using-agentspace.md) whole.** Its section "Claude Code and Codex" is the release's
    scope seen from a project: every row marked "until v1.12" is a part to design, and each story that lands one
    changes its row.
@@ -68,7 +70,7 @@ not a story here, and it MUST be done before this release is laid out further. *
   it with its stories, once Terry's approval puts #0499 In Progress, then tells the keeper.
 - **Releases are worked in version order** (Terry, 2026-12-15), so which comes next is not a question for him.
 - **Backlog holds no loose card.**
-- **The next free numbers, 2026-12-19:** decision D186, question Q32, card #0501. Check each before using it.
+- **The next free numbers, 2026-12-25:** decision D197, question Q32, card #0522. Check each before using it.
 - **The host:** agentspace's `linux/arm64` host, its 48 GB disk 29% used; it ran at `xs` (2 vCPUs) under the
   resident lease on 2026-12-19. Ask the keeper which lease holds it and when that lease ends; **an hour with no
   proof of life releases every lease on it and stops the host** (D153 F10). A turn of builds wants `m`.
