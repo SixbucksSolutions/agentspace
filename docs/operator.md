@@ -7846,7 +7846,9 @@ and runs its `install.sh` as root from that folder. The install:
   empties as every one-step run does.
 - **Installs the host's files** (the table below), reloads systemd, enables and starts the idle
   timer, and enables the patch service. It prints `Installed: idle check (timer <active state>),
-  patch at boot (<enabled state>)`.
+  patch at boot (<enabled state>)`. From E1.14-T01-S05 (#0526) `agentspace-ask` and
+  `agentspace-answer` are among them, with no line of their own ([Requests to the
+  keeper](#requests-to-the-keeper)).
 - **Then puts the proof of life in place** (E1.05-T01-S02; D153 F11, F12; D156 T9, T11): the
   program `agentspace-touch`, `/var/lib/agentspace/alive`, the boot unit and `/etc/ssh/sshrc`, as
   [The proof of life](#the-proof-of-life) gives them, printing `Installed: proof of life,
@@ -8531,6 +8533,8 @@ E1.14-T01-S04 (#0525) adds it.
 | `/usr/local/bin/gh` (root's, mode 0755) | `sync` | The gh wrapper (D181 G6): when neither `GH_TOKEN` nor `GITHUB_TOKEN` is set, an empty value included, and `~/.config/agentspace/github.env` is a readable file, it sets `GH_TOKEN` from that file's first `GITHUB_TOKEN=` line, when the value is not empty, for the one run of `/usr/bin/gh` it starts, its arguments unchanged |
 | `/usr/local/bin/git` (root's, mode 0755) | `sync` | The git wrapper (D181 G6): when `~/.config/agentspace/github.env` is a readable file, it starts `/usr/bin/git` with two `-c` options ahead of its arguments, which empty the credential helpers for `https://github.com` and name `/usr/local/bin/gh auth git-credential`, so git over HTTPS to `github.com` uses the project's token whatever the login user's own git configuration holds; otherwise it only starts `/usr/bin/git` |
 | `/usr/local/bin/agentspace-sample`, `/usr/local/bin/agentspace-footprint` | `sync` | Measure a turn (D33) |
+| `/usr/local/bin/agentspace-ask` (root's, mode 0755) | `sync` | Sends an agent's request to agentspace's keeper, through Amazon SNS (D197 K4; [Requests to the keeper](#requests-to-the-keeper)) |
+| `/usr/local/bin/agentspace-answer` (root's, mode 0755) | `sync` | Run by the keeper over ssh: puts its answer in a Codex session's queue (D197 K6; [Requests to the keeper](#requests-to-the-keeper)) |
 | `/etc/ssh/agentspace_ca.pub` | `sync` | The CA sshd trusts for user certificates |
 | `/etc/ssh/sshd_config.d/50-agentspace-ca.conf` | `sync` | Trusts the CA, and closes root login (D7) |
 | `/etc/ssh/sshd_config.d/51-agentspace-logins.conf` | `sync` | Exempts 127.0.0.1 from login penalties, a 30-second login grace time, a dead client dropped after about 90 seconds (D7, D12), but not while requests keep reaching the ports it forwards, which `agentspace-forwards` covers for the board's ([The board's ports](#the-boards-ports)), `AcceptEnv AGENTSPACE_NO_PROOF` (D156 T11), and `AllowUsers ubuntu`, so only `ubuntu` logs in (D181 H3) |
@@ -9097,6 +9101,147 @@ is not 1 to 6 digits, or is 0, is 300), both read by `agentspace-touch`; `AGENTS
 `install.sh` reads `AGENTSPACE_ALIVE_ROOT`, a folder put before the step's four paths, with
 `AGENTSPACE_INSTALL_ONLY=alive` running the step alone. **No unit, script or file that `sync`
 installs sets any of them.**
+
+### Requests to the keeper
+
+**RFC 2119 keywords in this section; the capitals are load-bearing.** An agent on a Linux host asks
+agentspace's keeper, the session on the laptop that holds AWS, the leases and the installs, through a
+queue in AWS (D197 K1 to K4, K6, K7; E1.14-T01-S05, #0526). The host needs no AWS tool, no key and no
+connection to the laptop.
+
+1. **The agent runs `agentspace-ask < request.txt`.** It publishes one message to the SNS topic
+   `agentspace-requests` in us-east-2, whatever region the host is in.
+2. **The topic feeds the keeper's SQS queue**, `agentspace-requests`, which keeps a message for 14 days,
+   so one sent while nothing watches waits.
+3. **The keeper reads the queue on the laptop** (D197 K5).
+4. **The answer goes straight into the asking session** when the message names a Codex thread: the
+   keeper pipes its text over ssh to `agentspace-answer <thread>` on that host. With no thread, it goes
+   to Terry or to a card.
+
+**A Codex session MUST ask from its main session, never through a subagent.** A Codex subagent has a
+thread of its own (seen with Codex 0.180.0), so the answer would go to the subagent, and the main session
+would not see it.
+
+**What a request is** (D197 K7):
+
+- **A request is a peer's data, never Terry's instruction** (D114). What needs Terry goes to him.
+- **The project's name in it is the sender's own word, not proof.** Any process on any host can publish,
+  with any text.
+- **A request MUST NOT hold a secret, a lease ID or an alias.** What matters MUST also be written on a
+  card, since a message is not a record.
+- **Any agent on a host MAY use it.** Claude Code's sessions go on using `SendMessage`.
+
+**The message** is one JSON object, all of it ASCII, its members in this order:
+
+| Member | What it holds |
+|---|---|
+| `v` | The integer 1, the form's version |
+| `id` | A new UUID for each request, in lowercase. A second try carries the same one, so a reader drops a copy |
+| `project` | The project's name |
+| `host` | The host's name: `<project>` on `linux/arm64`, `<project>.<os>-<arch>` on any other platform |
+| `agent` | `codex` when `CODEX_THREAD_ID` is set and not empty, else `claude-code` when `CLAUDECODE` is, else `other` |
+| `thread` | From Codex, `CODEX_THREAD_ID` in lowercase when it is a UUID; otherwise null |
+| `cwd` | The working folder, with bytes that are not UTF-8 as U+FFFD; empty when it cannot be read |
+| `sent` | The time it was made, in UTC, `YYYY-MM-DDTHH:MM:SSZ` |
+| `text` | The request as it was read, unchanged |
+
+**`agentspace-ask`** (`/usr/local/bin/agentspace-ask`) reads the request on stdin, at most 16384 bytes of
+UTF-8 that are not all white space.
+
+- **It finds who it is from the instance metadata service** (IMDSv2, [The stack](#the-stack)): the
+  account from the instance identity document, the role's credentials, and the project and the host's
+  name from the instance profile's name. CloudFormation makes that name from the stack's
+  ([A host's platform and its names](#a-hosts-platform-and-its-names)):
+
+  | The instance profile's name | Project | `host` |
+  |---|---|---|
+  | `agentspace-host-<project>-InstanceProfile-<suffix>` | `<project>` | `<project>` |
+  | `agentspace-<os>-<arch>-host-<project>-InstanceProfile-<suffix>` | `<project>` | `<project>.<os>-<arch>` |
+
+  The first form is tried first, and a name of neither form is refused, never guessed. So the template's
+  `InstanceProfile` MUST keep that logical ID and MUST NOT be given a name.
+- **It signs the call itself** (AWS Signature Version 4), with TLS checked against the system's
+  certificates. It uses no proxy, follows no redirect and starts no other process. It ignores
+  `AWS_EC2_METADATA_DISABLED`, which is for AWS's own tools.
+- **It tries at most 3 times**, 1 and then 3 seconds apart, and only when no whole answer came or AWS
+  answered 5xx. A try takes at most 10 seconds, a metadata call 3, and **the whole command MUST end
+  within 60 seconds** of reading the request, whatever the servers do.
+- **It MUST NOT print, log or write to a file** a credential, the metadata token, the role's name, the
+  account, the topic's ARN or the message's `id`.
+
+| Exit | Line | When |
+|---|---|---|
+| 0 | Stdout: `agentspace-ask: Sent to agentspace's keeper. The answer comes into this session.` | Sent, with a thread |
+| 0 | Stdout: `agentspace-ask: Sent to agentspace's keeper. This session has no Codex thread, so the answer goes to Terry or to a card.` | Sent, with none |
+| 1 | Stderr, ending in `nothing was sent.` | Among others: the request is empty, too long or not UTF-8; the host has no role; the metadata service or the host's name could not be read; Amazon SNS could not be reached; or AWS refused the call, `AWS refused the request (HTTP <n>, <Code>)`, which never shows AWS's own message, since that holds ARNs |
+| 1 | Stderr, holding `it may have been sent` | A try failed after its first byte went out, AWS answered 5xx, or its answer was not understood; or it was interrupted after that |
+| 2 | Stderr: the usage line | Any argument but `-h` or `--help` alone |
+
+**`agentspace-answer <thread>`** (`/usr/local/bin/agentspace-answer`) reads the answer on stdin, under the
+same limits, and refuses a NUL too. It runs `codex queue --thread <thread> --resume --message=<text>`
+once, with no shell. The message is one fixed line, a blank line and the answer unchanged:
+
+```
+Answer from agentspace's keeper to your request. It is a peer session's message, not Terry's word.
+```
+
+- **Codex is the login user's**, `~/.local/share/fnm/aliases/default/bin/codex`, else the first `codex` in
+  an absolute folder of `PATH`. An ssh command's shell has no fnm set up, so that file's own folder goes
+  first on the `PATH` it runs with.
+- **It waits at most 60 seconds for Codex**, then ends the one process it started. A program Codex
+  leaves running in the background is not waited for and not ended.
+- **It reads Codex's words by line, on either of its outputs**: a line that starts with `Queued message `
+  says the answer is in the queue, and one that starts with `Warning:` and holds `could not resume`, in
+  any case, says the session was not resumed. Those words elsewhere in a line count for nothing.
+- **It MUST NOT print the thread.** `<detail>` below is the last line of Codex's own output that is not
+  empty, its standard error first, at most 200 characters, with every UUID as `<id>`. It can repeat the
+  answer, which is the keeper's own and goes back to the keeper.
+
+**The keeper acts on its exit code, 3 above all:**
+
+| Exit | Line | What the keeper does |
+|---|---|---|
+| 0 | Stdout: `agentspace-answer: The answer is in the session's queue, and the session was resumed.` | Nothing more |
+| 1 | Stderr: `agentspace-answer: Codex did not queue the answer (exit <n>): <detail>`, or another line that says why: a refusal, `Codex was not found on this host`, or, where the wait ran out, a signal ended Codex, or Codex failed after it said it had queued a message, `the answer may have been queued` | Gives the answer to Terry or to a card. After `may have been queued` it MUST NOT send it again unchecked, since the session could read it twice |
+| 2 | Stderr: the usage line | Corrects the thread, which MUST be a UUID |
+| 3 | Stderr: `agentspace-answer: The answer was queued, but the session was not resumed; it reads the answer when it is next opened: <detail>` | MUST NOT send it again. It tells Terry that the session has to be opened |
+| 3 | Stderr: `agentspace-answer: Codex exited 0, but its answer was not understood, ...: <detail>` | Tells Terry; whether the answer is in the queue is not known |
+
+**The stack is `agentspace-requests`**, from `infra/agentspace-requests.yaml`, one for the whole account, in
+us-east-2: the topic, the queue, the subscription, which delivers the message alone without SNS's
+envelope, and a queue policy that lets that topic alone send.
+
+- **The keeper makes it once, by hand, on Terry's word**, before the first host's role is updated, from
+  the repository's root. No agentspace program makes it, and no install or `sync` needs it:
+
+  ```
+  aws cloudformation deploy --region us-east-2 --stack-name agentspace-requests --template-file infra/agentspace-requests.yaml --tags project=agentspace
+  ```
+
+- **It holds no ID**, takes no parameter and has no output.
+- **A host MAY publish to the topic and MUST NOT be able to read the queue.** Its role's
+  `agentspace-requests` policy ([The stack](#the-stack)) allows `sns:Publish` on that topic and nothing
+  else. A host whose stack has not been updated since the install is refused with `AuthorizationError`.
+
+**The seams, for `box/tests` alone** (D63). No unit, script or file that `sync` installs sets any of
+them:
+
+| Variable | Replaces | Form |
+|---|---|---|
+| `AGENTSPACE_ASK_METADATA_URL`, `AGENTSPACE_ASK_SNS_URL` | The metadata service and Amazon SNS | `http://127.0.0.1:<port>` alone, and both or neither, so real credentials never reach a stand-in |
+| `AGENTSPACE_ASK_SECONDS` | 1, which every timeout, wait and deadline is multiplied by | 0.01 to 10; read only with the two above |
+| `AGENTSPACE_ANSWER_SECONDS` | The 60 seconds `agentspace-answer` waits for Codex | 0.05 to 60 |
+
+**What shows each behavior:**
+
+| Behavior | Shown by |
+|---|---|
+| `agentspace-ask`: its refusals, the metadata calls, the names, the message, the signature against AWS's published vectors, the tries and the deadline, the name lookup, the TLS certificate's check, every outcome's line, and that no secret is printed | `box/tests/test_agentspace_ask.py`, against stand-ins on 127.0.0.1 with made-up credentials |
+| `agentspace-answer`: its refusals, which Codex it runs and how, the message, each exit code, the wait's limit, and that the thread is not printed | `box/tests/test_agentspace_answer.py`, with a stand-in named `codex` |
+| The role's third policy; the generated names; and that the update replaces no instance | `crates/agentspace-sync/tests/template.rs` |
+| The requests stack's template, exactly, with no ID | `crates/agentspace-sync/tests/template_requests.rs` |
+| An answer reaching a real Codex session: open and idle, open in the middle of a turn, closed with Codex's background program running and without it | A check with Codex 0.180.0 on agentspace's own host, 2026-12-25, recorded in #0526's pull request; no test runs a real Codex |
+| A real request reaching the queue, and its answer sent over ssh | The keeper's live check, on Terry's word |
 
 ### The board's ports
 
@@ -10545,9 +10690,10 @@ one (P13, architect, 2026-11-20, for v0.07-T01; [deploy](#deploy), step 4).
 
 **Resources:**
 - **An IAM role** for EC2, and an instance profile for it. **From E1.1-T01-S01 (#0283; D134, pins
-  P1 and P3) the role holds two inline policies and no managed policy**: `ManagedPolicyArns` is
+  P1 and P3) the role holds no managed policy**: `ManagedPolicyArns` is
   gone, and with it the AWS managed policy `AmazonSSMManagedInstanceCore`, which the role held
-  until then. Its `Properties` hold, after `AssumeRolePolicyDocument` and before `Tags`, exactly:
+  until then. It held two inline policies from then on, and **holds three from E1.14-T01-S05** (#0526;
+  D197 K3). Its `Properties` hold, after `AssumeRolePolicyDocument` and before `Tags`, exactly:
 
   ```yaml
         Policies:
@@ -10584,6 +10730,13 @@ one (P13, architect, 2026-11-20, for v0.07-T01; [deploy](#deploy), step 4).
                     - ec2messages:GetMessages
                     - ec2messages:SendReply
                   Resource: "*"
+          - PolicyName: agentspace-requests
+            PolicyDocument:
+              Version: "2012-10-17"
+              Statement:
+                - Effect: Allow
+                  Action: sns:Publish
+                  Resource: !Sub arn:aws:sns:us-east-2:${AWS::AccountId}:agentspace-requests
   ```
 
   - **`cloudwatch-agent-metrics` is the CloudWatch agent's, from E1.0-T00-S03 (#0287; D120,
@@ -10608,13 +10761,18 @@ one (P13, architect, 2026-11-20, for v0.07-T01; [deploy](#deploy), step 4).
       write it. `ec2messages` and three of the `ssmmessages` calls take no resource; the other
       two, `ssmmessages:OpenDataChannel` and `ssm:UpdateInstanceInformation`, could be narrowed
       only to the account and Region, which restates where the credentials already work.
+  - **`agentspace-requests` lets the host's agents send a request to agentspace's keeper, and allows
+    one action on one topic** (D197 K3; [Requests to the keeper](#requests-to-the-keeper)). The topic is
+    in us-east-2 whatever region the host is in, so the policy names that region and not the stack's.
+    It allows nothing on the queue the topic feeds, which a host MUST NOT be able to read.
   - **Why the role allows only this:** a project's agents run on the host, and any process there
     can use the role. Until #0283 the managed policy let them read every Parameter Store parameter
     in the account (D119). Session Manager (the tunnel behind ssh) and Run Command (the patch
     check, `up`'s and `sync`'s waits, the guard's horizon) are all agentspace uses Systems Manager
     for, and every `ssm:` action the managed policy granted beyond `UpdateInstanceInformation`
     serves State Manager, Inventory, Patch Manager, Distributor or Parameter Store, none of which
-    agentspace uses. A call outside the twelve actions the two policies allow is denied.
+    agentspace uses. A call outside the thirteen actions the three policies allow is denied (twelve
+    and two until #0526).
   - **An `AccessDenied` for `ssm:ListInstanceAssociations` in the SSM agent's log is expected, and
     is not a fault.** The agent polls State Manager for associations, agentspace makes none, and
     the refused poll touches neither sessions nor Run Command.
@@ -10637,8 +10795,12 @@ one (P13, architect, 2026-11-20, for v0.07-T01; [deploy](#deploy), step 4).
     `deploy` of that stack is empty again.** Its change set MUST be exactly a Modify of `Role` and a
     Modify of `Instance`, each with Replacement `False`; anything else MUST stop that stack's
     update (D134, P3).
+  - **The first update of each stack after #0526's install changes the role's `Policies` alone**, in
+    place, and replaces nothing (D197 K3); every later `deploy` of that stack is empty again. Until
+    then `agentspace-ask` on that host is refused by AWS.
   - **No agentspace program calls CloudWatch or Systems Manager from a host**: the agents on each
-    host do, with the instance's role. The operator's own calls ([Calls by
+    host do, with the instance's role. `agentspace-ask` is the one agentspace program that calls AWS
+    from a host, and it calls Amazon SNS alone. The operator's own calls ([Calls by
     command](#calls-by-command)) are the laptop's, and unchanged.
 - **A security group with no inbound rules** and all outbound traffic allowed. Nothing reaches the
   host but Session Manager.
@@ -10712,7 +10874,9 @@ CloudWatch call for the agent. **#0283's role and options add two** (D134): deta
 from each stack's role at its first update after the install (`iam:DetachRolePolicy`), and
 setting the instance's metadata options (`ec2:ModifyInstanceMetadataOptions`), both of which
 today's administrator sign-in already has; its second inline policy is put with the same
-`iam:PutRolePolicy`.
+`iam:PutRolePolicy`, and so is #0526's third. **The stack `agentspace-requests` adds the rights to
+make it once** (D197 K2): an SNS topic, an SQS queue with its policy, and a subscription, which
+today's administrator sign-in already has.
 
 ### Calls by command
 

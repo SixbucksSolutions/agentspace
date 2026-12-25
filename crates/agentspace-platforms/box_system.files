@@ -7,6 +7,8 @@
 60-agentspace-swap.conf
 agentspace-agents
 agentspace-alive.service
+agentspace-answer
+agentspace-ask
 agentspace-codex-settings
 agentspace-footprint
 agentspace-forwards
