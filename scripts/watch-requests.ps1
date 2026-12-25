@@ -1,8 +1,8 @@
 #Requires -Version 7.5
-# watch-requests.ps1: the keeper reads what agents on hosts ask (E1.14-T01-S06, #0527; D197 K5, K7).
-# The keeper session runs it on the laptop under a Monitor. It waits on the queue agentspace-requests,
-# writes each message to requests.log, prints one line for it, and only then deletes it from the queue.
-# Process tool, not product (D28).
+# watch-requests.ps1: the keeper reads what agents on hosts ask (E1.14-T01-S06, #0527; D197 K5, K7;
+# E1.14-T02-S05, #0538; D204 F3, F4). The keeper session runs it on the laptop under a Monitor. It waits
+# on the queue agentspace-requests.fifo, writes each message to requests.log, prints one line for it, and
+# only then deletes it from the queue. Process tool, not product (D28).
 #
 #   pwsh -NoProfile -File scripts\watch-requests.ps1 [-Aws <path>] [-WindowMinutes <n>]
 #     [-PauseSeconds <n>] [-WaitSeconds <n>]
@@ -13,6 +13,12 @@
 # - The order for each message is: a record in requests.log, flushed to the disk; the line; the mark
 #   that the line was printed; the delete. A message MUST NOT be deleted before its record and its mark
 #   are written.
+# - The queue is FIFO, and a message's group is its sender's project. When a message is left in the queue
+#   before its mark is written, the messages after it of the same group in that read MUST be left too,
+#   with no record, no line and no delete, so a project's requests keep their order. Other groups go on.
+#   A delete that fails holds nothing back here: its line is out and its mark is written.
+# - requests.log is the list of the requests seen. The queue drops a repeat within 5 minutes alone, and a
+#   message that was read and not deleted comes back.
 # - One message is one line. A sender's text MUST NOT add a line, move the cursor, or pass for a part of
 #   the line that is this script's own.
 # - A line that nobody can read, since stdout is closed, ends the watch: its message has a record and no
@@ -38,7 +44,7 @@ Set-StrictMode -Version 3.0
 
 $utf8 = [Text.UTF8Encoding]::new($false)
 $invariant = [Globalization.CultureInfo]::InvariantCulture
-$queueName = 'agentspace-requests'
+$queueName = 'agentspace-requests.fifo'
 $callSeconds = 90
 $uuidForm = '\A[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}\z'
 $timeForm = "yyyy-MM-dd'T'HH:mm:ss'Z'"
@@ -182,7 +188,16 @@ function ConvertFrom-ReceiveAnswer([string]$Text) {
   return , $messages
 }
 
-# A body in the request's known form (#0526's P5): the object, with SentUtc added, else $null.
+# A message's group, or '' when the answer has none that is text.
+function Get-MessageGroup([Collections.IDictionary]$Message) {
+  if (-not $Message.Contains('Attributes') -or $Message['Attributes'] -isnot [Collections.IDictionary]) { return '' }
+  $attributes = $Message['Attributes']
+  if (-not $attributes.Contains('MessageGroupId') -or $attributes['MessageGroupId'] -isnot [string]) { return '' }
+  return $attributes['MessageGroupId']
+}
+
+# A body in the request's known form (#0526's P5): the object, with SentUtc added, else $null. Its id is a
+# UUID of any version.
 function ConvertFrom-RequestBody([string]$Body) {
   $request = ConvertFrom-JsonObject $Body
   if ($null -eq $request) { return $null }
@@ -256,7 +271,8 @@ function Write-CannotWrite {
 }
 
 # One message: the record, the line, the mark, the delete, in that order. It stops, deleting nothing,
-# when the log cannot be read or written.
+# when the log cannot be read or written, and returns $false: the message was left before its mark.
+# Once the mark is written it returns $true, whether or not the delete worked.
 function Complete-Message([Collections.IDictionary]$Message, [string]$QueueUrl) {
   $body = [string]$Message['Body']
   $request = ConvertFrom-RequestBody $body
@@ -268,12 +284,12 @@ function Complete-Message([Collections.IDictionary]$Message, [string]$QueueUrl) 
     $key = "other:$($Message['MessageId'])"
     $form = 'other'
   }
-  try { $logged = Read-RequestLog $key } catch { Write-CannotWrite; return }
+  try { $logged = Read-RequestLog $key } catch { Write-CannotWrite; return $false }
   if (-not $logged.Marked) {
     $lineNumber = $logged.RecordLine
     if ($lineNumber -eq 0) {
       $record = [ordered]@{ v = 1; received = [datetime]::UtcNow.ToString($timeForm, $invariant); key = $key; form = $form; body = $body }
-      try { $lineNumber = Add-RequestLogLine $record } catch { Write-CannotWrite; return }
+      try { $lineNumber = Add-RequestLogLine $record } catch { Write-CannotWrite; return $false }
       $script:saidCannotWrite = $false
     }
     if (-not $script:printed.Contains($key)) {
@@ -290,13 +306,14 @@ function Complete-Message([Collections.IDictionary]$Message, [string]$QueueUrl) 
       }
       [void]$script:printed.Add($key)
     }
-    try { [void](Add-RequestLogLine ([ordered]@{ v = 1; printed = $key })) } catch { Write-CannotWrite; return }
+    try { [void](Add-RequestLogLine ([ordered]@{ v = 1; printed = $key })) } catch { Write-CannotWrite; return $false }
     $script:saidCannotWrite = $false
   }
   $deleted = Invoke-Aws @('sqs', 'delete-message', '--queue-url', $QueueUrl, "--receipt-handle=$($Message['ReceiptHandle'])")
-  if ($deleted.Ok) { $script:saidCannotDelete = $false; return }
+  if ($deleted.Ok) { $script:saidCannotDelete = $false; return $true }
   if (-not $script:saidCannotDelete) { Write-WatchLine 'REQUEST WATCH cannot delete from the queue; a message comes back and is deleted then' }
   $script:saidCannotDelete = $true
+  return $true
 }
 
 # The third failed read in a row is said, a sign-in failure at the first, and a changed reason once more.
@@ -330,13 +347,19 @@ function Watch-Queue([datetime]$End) {
     }
     if ($reason -ceq '') {
       if ([datetime]::UtcNow -ge $End) { break }
-      $read = Invoke-Aws @('sqs', 'receive-message', '--queue-url', $queueUrl, '--max-number-of-messages', '10', '--wait-time-seconds', "$WaitSeconds", '--visibility-timeout', '60')
+      $read = Invoke-Aws @('sqs', 'receive-message', '--queue-url', $queueUrl, '--max-number-of-messages', '10', '--wait-time-seconds', "$WaitSeconds", '--visibility-timeout', '60', '--message-system-attribute-names', 'MessageGroupId')
       if ($read.Ok) {
         $messages = ConvertFrom-ReceiveAnswer $read.Out
         if ($null -eq $messages) { $reason = 'the answer could not be read' }
         else {
           Add-GoodRead
-          foreach ($m in $messages) { Complete-Message $m $queueUrl }
+          # The groups with a message left before its mark in this read: the rest of each waits with it.
+          $held = [Collections.Generic.HashSet[string]]::new([StringComparer]::Ordinal)
+          foreach ($m in $messages) {
+            $group = Get-MessageGroup $m
+            if ($held.Contains($group)) { continue }
+            if (-not (Complete-Message $m $queueUrl)) { [void]$held.Add($group) }
+          }
         }
       } else { $reason = $read.Reason }
     }
@@ -367,7 +390,7 @@ try {
   $script:logPath = Join-Path $script:logDir 'requests.log'
   $end = [datetime]::UtcNow.AddMinutes($WindowMinutes)
   $minutes = $WindowMinutes.ToString($invariant)
-  Write-WatchLine "Armed: waiting on the queue agentspace-requests; this window ends after $minutes minutes"
+  Write-WatchLine "Armed: waiting on the queue $queueName; this window ends after $minutes minutes"
   Watch-Queue $end
   Write-WatchLine "REQUEST WATCH window ended after $minutes minutes; re-arm it"
   exit 0

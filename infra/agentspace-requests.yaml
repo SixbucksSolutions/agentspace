@@ -1,12 +1,17 @@
 # RFC 2119 keywords; the capitals are load-bearing.
 #
-# The route from a host's agents to agentspace's keeper (D197, K1 to K3; docs/operator.md, Requests
-# to the keeper): one SNS topic that every host's role may publish to, and the keeper's SQS queue,
-# which the topic feeds.
+# The route from a host's agents to agentspace's keeper (D197, K1 to K3; D204, F1; docs/operator.md,
+# Requests to the keeper): one SNS topic that every host's role may publish to, and the keeper's SQS
+# queue, which the topic feeds.
+# - Both are FIFO, so a project's requests reach the keeper in the order they were sent, and a request
+#   sent again within 5 minutes comes once. The sender gives each message its group, the project's
+#   name, and its deduplication ID, the request's id, so content-based deduplication is off.
+# - AWS does not turn a standard topic or queue into a FIFO one: such a change replaces it.
 # - It is one stack for the whole account, agentspace-requests, in us-east-2 whatever region a host is
 #   in. The keeper makes it once, by hand, on Terry's word. No agentspace program deploys it.
 # - Both names are fixed, since each host's role (infra/agentspace.yaml) and agentspace-ask name the
-#   topic, and the keeper's watcher names the queue. They MUST NOT be changed here alone.
+#   topic, and the keeper's watcher names the queue. They MUST NOT be changed here alone. They MUST
+#   end in .fifo, which AWS asks of every FIFO topic and queue.
 # - It MUST hold no ID: no account, ARN or address, no parameter, and no output that would show one.
 # - A host MUST NOT be able to read the queue. The queue's policy lets this topic alone send to it,
 #   and nothing in it lets anything read. The keeper reads with its own sign-in.
@@ -14,20 +19,24 @@
 AWSTemplateFormatVersion: "2010-09-09"
 Description: >-
   agentspace: requests from the agents on its hosts to its keeper. One SNS topic that feeds one SQS
-  queue, which keeps a message for 14 days.
+  queue, which keeps a message for 14 days. Both are FIFO.
 
 Resources:
   Topic:
     Type: AWS::SNS::Topic
     Properties:
-      TopicName: agentspace-requests
+      TopicName: agentspace-requests.fifo
+      FifoTopic: true
+      ContentBasedDeduplication: false
       Tags:
         - { Key: project, Value: agentspace }
 
   Queue:
     Type: AWS::SQS::Queue
     Properties:
-      QueueName: agentspace-requests
+      QueueName: agentspace-requests.fifo
+      FifoQueue: true
+      ContentBasedDeduplication: false
       MessageRetentionPeriod: 1209600
       ReceiveMessageWaitTimeSeconds: 20
       SqsManagedSseEnabled: true

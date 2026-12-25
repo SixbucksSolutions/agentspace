@@ -1,6 +1,6 @@
 """Tests for box/system/agentspace-ask, the program that sends an agent's request from a Linux host to
 agentspace's keeper through an SNS topic (E1.14-T01-S05, card #0526; D197 K1 to K4; the story's pins
-P1 to P11).
+P1 to P11). The topic is FIFO from E1.14-T02-S05 (card #0538; D204 F2).
 
 RFC 2119 keywords; the capitals are load-bearing.
 
@@ -27,15 +27,17 @@ this host's metadata service.
 
 The two stand-ins, for the metadata service and for SNS, run in this process on ports the kernel
 chose. The metadata stand-in serves AWS's documented shapes and answers 401 to a GET without the
-token its PUT gave. The SNS stand-in records each request whole, and this file works out its
-Signature Version 4 signature again with its own code, which the case of AWS's vectors holds to
-AWS's published results.
+token its PUT gave. The SNS stand-in records each request whole, refuses a Publish that has no group
+or no deduplication ID, as AWS does for a FIFO topic. This file works out each request's Signature
+Version 4 signature again with its own code, which the case of AWS's vectors holds to AWS's published
+results.
 """
 
 import ast
 import datetime
 import hashlib
 import hmac
+import http.client
 import json
 import os
 import re
@@ -67,12 +69,15 @@ SESSION_TOKEN = "EXAMPLESESSIONTOKEN//////+abc/def+ghi=="
 METADATA_TOKEN = "EXAMPLEMETADATATOKEN_AQAAAF_tripmarker=="
 ROLE = "agentspace-host-demo-Role-EXAMPLEROLE1"
 PROFILE = "agentspace-host-demo-InstanceProfile-AbC123xyz789"
+# A host whose name, demo.linux-amd64, is not its project's.
+OTHER_PROFILE = "agentspace-linux-amd64-host-demo-InstanceProfile-AbC123xyz789"
 SNS_MESSAGE_ID = "00000000-aaaa-bbbb-cccc-000000000001"
 SNS_REQUEST_ID = "00000000-aaaa-bbbb-cccc-000000000002"
+SNS_SEQUENCE = "10000000000000000001"
 INSTANCE_ID = "i-0123456789abcdef0"
 THREAD = "0189abcd-0000-7000-8000-00000000000a"
 
-TOPIC = "arn:aws:sns:us-east-2:%s:agentspace-requests" % ACCOUNT
+TOPIC = "arn:aws:sns:us-east-2:%s:agentspace-requests.fifo" % ACCOUNT
 SNS_HOST = "sns.us-east-2.amazonaws.com"
 FORM_TYPE = "application/x-www-form-urlencoded; charset=utf-8"
 SENT_THREAD = "agentspace-ask: Sent to agentspace's keeper. The answer comes into this session.\n"
@@ -448,9 +453,9 @@ class Metadata(Server):
 
 def published(message_id=SNS_MESSAGE_ID):
     return ('<PublishResponse xmlns="http://sns.amazonaws.com/doc/2010-03-31/">\n  <PublishResult>\n'
-            "    <MessageId>%s</MessageId>\n  </PublishResult>\n  <ResponseMetadata>\n"
-            "    <RequestId>%s</RequestId>\n  </ResponseMetadata>\n</PublishResponse>\n"
-            % (message_id, SNS_REQUEST_ID)).encode()
+            "    <MessageId>%s</MessageId>\n    <SequenceNumber>%s</SequenceNumber>\n  </PublishResult>\n"
+            "  <ResponseMetadata>\n    <RequestId>%s</RequestId>\n  </ResponseMetadata>\n"
+            "</PublishResponse>\n" % (message_id, SNS_SEQUENCE, SNS_REQUEST_ID)).encode()
 
 
 def refused(code, message="User: arn:aws:sts::%s:assumed-role/%s/%s is not authorized MESSAGEMARKER"
@@ -461,7 +466,8 @@ def refused(code, message="User: arn:aws:sts::%s:assumed-role/%s/%s is not autho
 
 
 class Sns(Server):
-    """SNS. `plan` holds one action for each try, and its last one repeats."""
+    """SNS. `plan` holds one action for each try, and its last one repeats. "ok" is AWS's answer for a
+    FIFO topic with content-based deduplication off: a refusal without a group or a deduplication ID."""
 
     def __init__(self):
         self.plan = ["ok"]
@@ -469,7 +475,10 @@ class Sns(Server):
 
     def answer(self, conn, request, number):
         action = self.plan[min(number, len(self.plan)) - 1]
-        if action == "ok":
+        form = dict(request.form()) if action == "ok" else {}
+        if action == "ok" and not (form.get("MessageGroupId") and form.get("MessageDeduplicationId")):
+            self.reply(conn, 400, refused("InvalidParameter"), [("Content-Type", "text/xml")])
+        elif action == "ok":
             self.reply(conn, 200, published(), [("Content-Type", "text/xml")])
         elif action == "close":
             return
@@ -635,6 +644,7 @@ class Base(unittest.TestCase):
                    ("the session token", SESSION_TOKEN), ("the metadata token", METADATA_TOKEN),
                    ("the role's name", ROLE), ("the account", ACCOUNT), ("an ARN", "arn:aws"),
                    ("SNS's message id", SNS_MESSAGE_ID), ("SNS's request id", SNS_REQUEST_ID),
+                   ("SNS's sequence number", SNS_SEQUENCE),
                    ("the instance", INSTANCE_ID), ("AWS's message", "MESSAGEMARKER"),
                    ("an exception's text", "EXCEPTIONMARKER")] + list(extra)
         for request in self.sns.requests:
@@ -668,6 +678,13 @@ class Base(unittest.TestCase):
         """The message of a request SNS got, as an object whose members keep their order."""
         self.assertGreater(len(self.sns.requests), 0, "SNS got no request (exit %s)" % result.code)
         return json.loads(self.sns.requests[index].message())
+
+    def assert_group_and_deduplication(self, request, project):
+        """D204 F2: the group is the project, never the host, and the deduplication ID the message's id."""
+        values = dict(request.form())
+        self.assertEqual(values["MessageGroupId"], project, "The group is the project's name")
+        self.assertTrue(values["MessageDeduplicationId"] == json.loads(values["Message"])["id"],
+                        "The deduplication ID is the message's id")
 
     def assert_success(self, result, line=SENT_NONE):
         self.assertEqual((result.code, result.err), (0, ""), "Exit 0 and nothing on stderr")
@@ -714,6 +731,19 @@ class Harness(Base):
         with self.assertRaises(AssertionError):
             self.start(self.environment({METADATA: None}), bad_seams=True)
         self.assertEqual(self.runs, 0)
+
+    def test_the_sns_stand_in_refuses_what_a_fifo_topic_refuses(self):
+        # Proves the stand-in: without a group or a deduplication ID it answers as AWS does.
+        whole = {"Action": "Publish", "Message": "m", "MessageDeduplicationId": "d", "MessageGroupId": "g"}
+        for gone, status, word in ((None, 200, b"<SequenceNumber>"),
+                                   ("MessageGroupId", 400, b"<Code>InvalidParameter</Code>"),
+                                   ("MessageDeduplicationId", 400, b"<Code>InvalidParameter</Code>")):
+            with self.subTest(gone=gone):
+                client = http.client.HTTPConnection("127.0.0.1", self.sns.port, timeout=10)
+                self.addCleanup(client.close)
+                client.request("POST", "/", urllib.parse.urlencode({k: v for k, v in whole.items() if k != gone}))
+                answer = client.getresponse()
+                self.assertEqual((answer.status, word in answer.read()), (status, True))
 
 
 class Source(unittest.TestCase):
@@ -886,7 +916,7 @@ class Message(Base):
     MEMBERS = ["v", "id", "project", "host", "agent", "thread", "cwd", "sent", "text"]
 
     def test_the_members_their_order_and_their_types(self):
-        # Plants: members reordered, one added or dropped, v as text, and a local time.
+        # Plants: members reordered, one added or dropped, v as text, a local time, and a UUIDv4 id.
         before = int(time.time())
         r = self.ask(b"Please grow my host.\n", extra={"TZ": "Pacific/Auckland"})
         after = time.time()
@@ -900,7 +930,8 @@ class Message(Base):
         for name in ("id", "project", "host", "agent", "cwd", "sent", "text"):
             self.assertIs(type(m[name]), str, name)
         self.assertIsNone(m["thread"])
-        self.assertRegex(m["id"], r"\A[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}\Z")
+        self.assertTrue(re.fullmatch(r"[0-9a-f]{8}-[0-9a-f]{4}-7[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}", m["id"]),
+                        "The id is a UUIDv7 in lowercase")
         self.assertRegex(m["sent"], r"\A\d{4}-\d\d-\d\dT\d\d:\d\d:\d\dZ\Z")
         stamp = datetime.datetime.strptime(m["sent"], "%Y-%m-%dT%H:%M:%SZ")
         stamp = stamp.replace(tzinfo=datetime.timezone.utc).timestamp()
@@ -917,14 +948,20 @@ class Message(Base):
         self.assertTrue(raw == json.dumps(json.loads(raw), separators=(",", ":")),
                         "The message is not json's ensure_ascii with compact separators")
 
-    def test_each_run_has_a_new_id(self):
+    def test_each_run_has_a_new_id_that_sorts_after_the_last(self):
+        # Plants: a UUIDv4 id, whose order is chance and whose first 48 bits are no time.
         ids = []
-        for _ in range(3):
+        for run in range(6):
             self.fresh()
+            before = time.time_ns() // 1_000_000
             r = self.ask()
+            after = time.time_ns() // 1_000_000
             self.assert_success(r)
             ids.append(self.sent(r)["id"])
-        self.assertEqual(len(set(ids)), 3)
+            made = int(ids[-1].replace("-", "")[:12], 16)
+            self.assertTrue(before <= made <= after, "Run %d's id holds the time it was made, in ms" % run)
+        self.assertEqual(len(set(ids)), 6)
+        self.assertTrue(ids == sorted(ids), "The ids of runs made one after the other sort in that order")
 
     def test_agent_and_thread_come_from_the_environment(self):
         # Plants: CLAUDECODE taken before CODEX_THREAD_ID, an empty variable counted as set, a thread
@@ -981,7 +1018,7 @@ class HostName(Base):
 
     def test_both_forms_give_the_project_and_the_host(self):
         # Plants: the two forms' host names swapped, a greedy or an unanchored match that cuts a
-        # project such as a-host-b, and the second form tried first.
+        # project such as a-host-b, the second form tried first, and the host's name as the group.
         cases = []
         for project in ("demo", "a-host-b", "host", "instanceprofile", "x-instanceprofile-y", self.LONG, "a",
                         "p2"):
@@ -999,6 +1036,7 @@ class HostName(Base):
                 self.assert_success(r)
                 m = self.sent(r)
                 self.assertEqual((m["project"], m["host"]), (project, host))
+                self.assert_group_and_deduplication(self.sns.requests[0], project)
 
     def test_any_other_name_is_refused_and_nothing_is_sent(self):
         # Plants: a match not anchored at either end, `$` that lets a newline through, an upper case
@@ -1238,9 +1276,10 @@ class Publish(Base):
     """P6, P8 and A1."""
 
     def test_the_request_is_the_pinned_one(self):
-        # Plants: another path, host, content type, parameter or topic, a header left unsigned or
-        # the token unsent, and another scope.
-        r = self.ask()
+        # Plants: another path, host, content type, parameter or topic, the old topic's name, the group
+        # or the deduplication ID left out, a header left unsigned or the token unsent, and another
+        # scope.
+        r = self.ask(secrets=[("the message's group", "demo")])
         self.assert_success(r)
         self.assertEqual(len(self.sns.requests), 1)
         q = self.sns.requests[0]
@@ -1261,10 +1300,12 @@ class Publish(Base):
         self.assertEqual(int(q.one("content-length")), len(q.body))
         self.assertRegex(q.body.decode("ascii"), r"\A[A-Za-z0-9_.~%+&=*-]+\Z", "Percent-encoded")
         form = q.form()
-        self.assertEqual(sorted(k for k, _ in form), ["Action", "Message", "TopicArn", "Version"])
+        self.assertEqual(sorted(k for k, _ in form), ["Action", "Message", "MessageDeduplicationId",
+                                                      "MessageGroupId", "TopicArn", "Version"])
         values = dict(form)
         self.assertEqual((values["Action"], values["Version"]), ("Publish", "2010-03-31"))
-        self.assertTrue(values["TopicArn"] == TOPIC, "The topic is us-east-2's agentspace-requests")
+        self.assertTrue(values["TopicArn"] == TOPIC, "The topic is us-east-2's agentspace-requests.fifo")
+        self.assert_group_and_deduplication(q, "demo")
 
     def test_the_signature_check_sees_one_changed_byte(self):
         # Proves this file's verifier: it holds for the request, and not for a changed one.
@@ -1370,6 +1411,19 @@ class Tries(Base):
         self.assertTrue(first.body == second.body, "The same message and id on each try")
         self.assertNotEqual(first.one("x-amz-date"), second.one("x-amz-date"), "Signed anew")
         self.assertGreater(second.at - first.at, 0.95, "The wait before the second try, in seconds")
+
+    def test_every_try_carries_the_same_id_deduplication_id_and_group(self):
+        # D204 F2, on a host whose name is not its project's. Plants: a new deduplication ID for each
+        # try, and the host's name as the group.
+        self.fresh(profile=OTHER_PROFILE)
+        self.sns.plan = [(500, refused("InternalError")), "close", "ok"]
+        r = self.ask(scale=0.2)
+        self.assert_success(r)
+        self.assertEqual(len(self.sns.requests), 3)
+        self.assertEqual(self.sent(r)["host"], "demo.linux-amd64")
+        for request in self.sns.requests:
+            self.assert_group_and_deduplication(request, "demo")
+        self.assertEqual(len({json.loads(q.message())["id"] for q in self.sns.requests}), 1, "Ids")
 
     def test_three_tries_with_1_then_3_seconds_between_them(self):
         # Plants: more or fewer tries, one wait for both, and the waits not scaled.

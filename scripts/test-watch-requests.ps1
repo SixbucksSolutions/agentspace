@@ -1,5 +1,6 @@
 #Requires -Version 7.5
-# Test of scripts/watch-requests.ps1 (E1.14-T01-S06, #0527; D197 K5, K7). Process tool, not product (D28).
+# Test of scripts/watch-requests.ps1 (E1.14-T01-S06, #0527; D197 K5, K7; E1.14-T02-S05, #0538; D204 F3,
+# F4). Process tool, not product (D28).
 # RFC 2119 keywords; the capitals are load-bearing.
 #
 # Run: pwsh -NoProfile -File scripts/test-watch-requests.ps1 [-Script <path>]
@@ -9,13 +10,15 @@
 #      pointed at a throwaway home under target/test-watch-requests/homes/<case>/ in this checkout, and
 #      -Aws naming a stand-in.
 #   2. The stand-in `aws` is a small pwsh script this test writes into the throwaway home. It keeps the
-#      queue in files: a message received and not deleted is given again. A case plans a failure, a hang
-#      or another answer for a call by writing a file. It records every call, and the log as it was at
-#      each delete.
+#      queue in files, and it is FIFO: each message has a group, and its group is in the answer only when
+#      the call asks for it. A message received and not deleted is given again at the next receive, or,
+#      when the case holds it, stays out of sight with every later message of its group until the case
+#      lets it go. A case plans a failure, a hang or another answer for a call by writing a file. The
+#      stand-in records every call, and the log as it was at each delete.
 #   3. Prints one line for each check, `PASS <name>` or `FAIL <name>: <why>`, then a count line, and
 #      exits 0 when every check passed and 1 otherwise. A name ends in `(plant <id>-<name>)` where
 #      scripts/plant-verdict.ps1 is to read it.
-# It takes about two minutes: two cases wait on the watch's own 90 and 20 seconds, beside the others.
+# It takes about two and a half minutes: two cases wait on the watch's own 90 and 20 seconds, beside the others.
 #
 # Rules this test keeps:
 #   - It MUST NOT run the real aws. Every child also gets AWS settings under which a real aws could
@@ -38,7 +41,7 @@ $utf8 = [Text.UTF8Encoding]::new($false)
 $strictUtf8 = [Text.UTF8Encoding]::new($false, $true)
 $invariant = [Globalization.CultureInfo]::InvariantCulture
 $pwshPath = [Environment]::ProcessPath
-$queueUrl = 'https://sqs.us-east-2.amazonaws.com/123456789012/agentspace-requests'
+$queueUrl = 'https://sqs.us-east-2.amazonaws.com/123456789012/agentspace-requests.fifo'
 $defaultAws = 'C:\Program Files\Amazon\AWSCLIV2\aws.exe'
 
 $script:passed = 0
@@ -123,6 +126,7 @@ if ($do) {
     'hang' { Write-Call 'hang'; Start-Sleep -Seconds 600; exit 1 }
     'stdout' { Write-Call 'stdout'; Write-Answer ([string]$do['text']); exit 0 }
     'sleep' { Start-Sleep -Seconds ([int]$do['seconds']) }
+    'log-writable' { (Get-Item -LiteralPath (ConvertFrom-Json -InputObject ([IO.File]::ReadAllText((Join-Path $dir 'config.json'))) -AsHashtable)['log']).IsReadOnly = $false }
   }
 }
 $queue = Join-Path $dir 'queue'
@@ -132,12 +136,23 @@ if ($op -ceq 'get-queue-url') {
   exit 0
 }
 if ($op -ceq 'receive-message') {
-  $files = @([IO.Directory]::GetFiles($queue, '*.json') | Sort-Object | Select-Object -First 10)
-  if ($files.Count -eq 0) { Write-Call 'empty'; Start-Sleep -Milliseconds 200; exit 0 }
-  $messages = @(foreach ($f in $files) {
+  $at = [Array]::IndexOf($a, '--message-system-attribute-names')
+  $groupAsked = $at -ge 0 -and $at + 1 -lt $a.Count -and $a[$at + 1] -ceq 'MessageGroupId'
+  $outOfSight = [Collections.Generic.HashSet[string]]::new([StringComparer]::Ordinal)
+  $messages = [Collections.Generic.List[object]]::new()
+  foreach ($f in @([IO.Directory]::GetFiles($queue, '*.json') | Sort-Object)) {
+    if ($messages.Count -eq 10) { break }
     $m = ConvertFrom-Json -InputObject ([IO.File]::ReadAllText($f)) -AsHashtable -DateKind String
-    [ordered]@{ MessageId = $m['MessageId']; ReceiptHandle = $m['ReceiptHandle']; MD5OfBody = '0' * 32; Body = $m['Body'] }
-  })
+    $servedBefore = Join-Path (Join-Path $dir 'served') $m['ReceiptHandle']
+    if ([IO.File]::Exists($servedBefore) -and [IO.File]::Exists((Join-Path (Join-Path $dir 'hold') $m['ReceiptHandle']))) { [void]$outOfSight.Add($m['Group']) }
+    if ($outOfSight.Contains($m['Group'])) { continue }
+    [IO.File]::WriteAllText($servedBefore, '')
+    $one = [ordered]@{ MessageId = $m['MessageId']; ReceiptHandle = $m['ReceiptHandle']; MD5OfBody = '0' * 32; Body = $m['Body'] }
+    if ($m.Contains('AttributesAs')) { foreach ($x in $m['AttributesAs']) { $one['Attributes'] = $x } }
+    elseif ($groupAsked) { $one['Attributes'] = [ordered]@{ MessageGroupId = $m['Group'] } }
+    $messages.Add($one)
+  }
+  if ($messages.Count -eq 0) { Write-Call 'empty'; Start-Sleep -Milliseconds 200; exit 0 }
   Write-Call 'served'
   Write-Answer (ConvertTo-Json -InputObject ([ordered]@{ Messages = $messages }) -Depth 5)
   exit 0
@@ -185,7 +200,7 @@ function New-Case([string]$Name) {
     Remove-Item -LiteralPath $h -Recurse -Force
   }
   $s = Join-Path $h 'standin'
-  foreach ($d in @('.agentspace', 'tmp', 'standin/queue', 'standin/snapshots', 'standin/plan')) { [void](New-Item -ItemType Directory -Force -Path (Join-Path $h $d)) }
+  foreach ($d in @('.agentspace', 'tmp', 'standin/queue', 'standin/snapshots', 'standin/plan', 'standin/served', 'standin/hold')) { [void](New-Item -ItemType Directory -Force -Path (Join-Path $h $d)) }
   [IO.File]::WriteAllText((Join-Path $s 'standin.ps1'), $standInScript.Replace('@URL@', $queueUrl))
   if ($IsWindows) {
     $wrapper = Join-Path $s 'aws.cmd'
@@ -218,7 +233,7 @@ function Write-Whole([string]$Path, [string]$Text) {
 
 function New-MadeUpId {
   $script:serial++
-  return ('aaaaaaaa-bbbb-4ccc-8ddd-{0:d12}' -f $script:serial)
+  return ('aaaaaaaa-bbbb-7ccc-8ddd-{0:d12}' -f $script:serial)
 }
 
 # A request body in #0526's form. $Set replaces or adds members; $Drop removes them.
@@ -241,18 +256,31 @@ function New-Body {
   return (ConvertTo-Json -InputObject $o -Compress -Depth 5)
 }
 
-# Puts a message on the case's queue. Returns its handle and MessageId.
+# The project a body names, which is its message's group, or a group for a body that names none.
+function Get-BodyProject([string]$Body) {
+  try { $o = ConvertFrom-Json -InputObject $Body -AsHashtable -DateKind String -NoEnumerate } catch { $o = $null }
+  if ($o -is [Collections.IDictionary] -and $o.Contains('project') -and $o['project'] -is [string]) { return $o['project'] }
+  return 'no-project'
+}
+
+# Puts a message on the case's queue. Returns its handle and MessageId. -Hold keeps it out of sight, with
+# its group, from its first receive until Remove-Hold. -AttributesAs puts one value in the answer's
+# Attributes, or none at all for an empty list, whatever the call asks for.
 function Add-Message {
-  param($Case, [string]$Body, [string]$MessageId = '')
+  param($Case, [string]$Body, [string]$MessageId = '', [string]$Group = (Get-BodyProject $Body), [switch]$Hold, [object[]]$AttributesAs = $null)
   $script:serial++
   if ($MessageId -eq '') { $MessageId = New-MadeUpId }
   $handle = 'made-up-handle-{0:d4}' -f $script:serial
-  $m = [ordered]@{ MessageId = $MessageId; ReceiptHandle = $handle; Body = $Body }
-  Write-Whole (Join-Path $Case.StandIn ('queue/{0:d6}.json' -f $script:serial)) (ConvertTo-Json -InputObject $m -Compress)
+  $m = [ordered]@{ MessageId = $MessageId; ReceiptHandle = $handle; Body = $Body; Group = $Group }
+  if ($PSBoundParameters.ContainsKey('AttributesAs')) { $m['AttributesAs'] = $AttributesAs }
+  if ($Hold) { [IO.File]::WriteAllText((Join-Path $Case.StandIn "hold/$handle"), '') }
+  Write-Whole (Join-Path $Case.StandIn ('queue/{0:d6}.json' -f $script:serial)) (ConvertTo-Json -InputObject $m -Compress -Depth 5)
   $Case.Forbidden.Add($handle)
   $Case.Forbidden.Add($MessageId)
   return [pscustomobject]@{ Handle = $handle; MessageId = $MessageId; Body = $Body }
 }
+
+function Remove-Hold($Case, $Message) { [IO.File]::Delete((Join-Path $Case.StandIn "hold/$($Message.Handle)")) }
 
 function Add-Plan {
   param($Case, [string]$Op, [hashtable]$What, [int]$Times = 1)
@@ -300,10 +328,11 @@ function Get-RequestKey([string]$Body) {
   $id = (ConvertFrom-Json -InputObject $Body -AsHashtable -DateKind String)['id']
   "${id}:$([Convert]::ToHexString([Security.Cryptography.SHA256]::HashData($utf8.GetBytes($Body))).ToLowerInvariant())"
 }
-# Seeds the log with a record that has no mark, as a crash between the two leaves it.
-function Add-SeedRecord($Case, [string]$Body) {
+# Seeds the log with a record that has no mark, as a crash between the two leaves it, or with both.
+function Add-SeedRecord($Case, [string]$Body, [switch]$Marked) {
   $o = [ordered]@{ v = 1; received = '2026-12-25T00:00:00Z'; key = (Get-RequestKey $Body); form = 'request'; body = $Body }
   [IO.File]::AppendAllText($Case.Log, (ConvertTo-Json -InputObject $o -Compress) + "`n", $utf8)
+  if ($Marked) { [IO.File]::AppendAllText($Case.Log, (ConvertTo-Json -InputObject ([ordered]@{ v = 1; printed = (Get-RequestKey $Body) }) -Compress) + "`n", $utf8) }
 }
 
 # ---- Running the watch -----------------------------------------------------------------------------
@@ -437,7 +466,7 @@ $reasons = @(
 )
 $reasonForm = (@($reasons | ForEach-Object { [regex]::Escape($_) }) + 'aws exited [0-9]+') -join '|'
 $lineForms = @(
-  '^Armed: waiting on the queue agentspace-requests; this window ends after [0-9.E+]+ minutes$',
+  '^Armed: waiting on the queue agentspace-requests\.fifo; this window ends after [0-9.E+]+ minutes$',
   '^REQUEST WATCH window ended after [0-9.E+]+ minutes; re-arm it$',
   "^REQUEST WATCH cannot read the queue: ($reasonForm)`$",
   '^REQUEST WATCH reads the queue again$',
@@ -532,7 +561,7 @@ $r = Start-Watch $c @()
 Wait-Idle $r $c
 Stop-Watch $r
 $lines = Get-Lines $r
-Write-Check 'one-armed-line-first (plant pl34-no-armed)' ($lines.Count -gt 0 -and $lines[0] -ceq 'Armed: waiting on the queue agentspace-requests; this window ends after 28 minutes') 'the first line is not the Armed line with the 28-minute window'
+Write-Check 'one-armed-line-first (plants pl34-no-armed, pl88-old-queue)' ($lines.Count -gt 0 -and $lines[0] -ceq 'Armed: waiting on the queue agentspace-requests.fifo; this window ends after 28 minutes') 'the first line is not the Armed line with the 28-minute window'
 Write-Check 'one-request-line-is-exact (plant pl26-thread-printed)' (Test-Same (Get-After $r) @(Get-RequestLine $body 1)) "the $((Get-After $r).Count) lines after Armed are not the one expected"
 $entries = Get-LogEntries $c.Log
 $key = Get-RequestKey $body
@@ -545,12 +574,12 @@ $snap = Get-LogEntries (Join-Path $c.StandIn "snapshots/$($m.Handle)")
 Write-Check 'one-logged-and-marked-before-the-delete (plants pl01-delete-first, pl72-delete-before-mark)' (@($snap | Where-Object { $_['key'] -ceq $key }).Count -eq 1 -and @($snap | Where-Object { $_['printed'] -ceq $key }).Count -eq 1) 'at the delete, the log did not hold both the record and the mark'
 Write-Check 'one-deleted-once' ((Get-Calls $c 'delete-message').Count -eq 1 -and (Get-QueueCount $c) -eq 0) "$((Get-Calls $c 'delete-message').Count) delete calls, $(Get-QueueCount $c) messages left"
 $tail = @('--region', 'us-east-2', '--no-cli-pager', '--output', 'json')
-$wantUrl = @('sqs', 'get-queue-url', '--queue-name', 'agentspace-requests') + $tail
-$wantReceive = @('sqs', 'receive-message', '--queue-url', $queueUrl, '--max-number-of-messages', '10', '--wait-time-seconds', '20', '--visibility-timeout', '60') + $tail
+$wantUrl = @('sqs', 'get-queue-url', '--queue-name', 'agentspace-requests.fifo') + $tail
+$wantReceive = @('sqs', 'receive-message', '--queue-url', $queueUrl, '--max-number-of-messages', '10', '--wait-time-seconds', '20', '--visibility-timeout', '60', '--message-system-attribute-names', 'MessageGroupId') + $tail
 $wantDelete = @('sqs', 'delete-message', '--queue-url', $queueUrl, "--receipt-handle=$($m.Handle)") + $tail
 $urls = Get-Calls $c 'get-queue-url'; $receives = Get-Calls $c 'receive-message'; $deletes = Get-Calls $c 'delete-message'
 $argsOk = $urls.Count -ge 1 -and (Test-Same $urls[0]['args'] $wantUrl) -and $receives.Count -ge 1 -and @($receives | Where-Object { -not (Test-Same $_['args'] $wantReceive) }).Count -eq 0 -and $deletes.Count -ge 1 -and (Test-Same $deletes[0]['args'] $wantDelete)
-Write-Check 'one-argument-lists-are-exact (plant pl19-visibility)' $argsOk 'a call did not have the pinned argument list'
+Write-Check 'one-argument-lists-are-exact (plants pl19-visibility, pl82-group-not-asked, pl88-old-queue)' $argsOk 'a call did not have the pinned argument list'
 Write-Check 'one-queue-url-is-asked-once (plant pl40-url-each-time)' ($urls.Count -eq 1) "get-queue-url was called $($urls.Count) times"
 $open = @((Get-Calls $c) | Where-Object { $_['stdin'] -cne 'closed' }).Count
 Write-Check 'one-nothing-it-starts-reads-stdin (plant pl20-stdin)' ((Get-Calls $c).Count -ge 3 -and $open -eq 0) "$open calls found stdin open"
@@ -617,7 +646,7 @@ Write-Check 'crash-is-marked-and-deleted-with-no-second-record (plant pl71-secon
 Test-Clean $c $r
 
 $c = New-Case 'same-id-other-body'
-$first = New-Body $c -Set @{ id = 'bbbbbbbb-1111-4222-8333-444444444444' }
+$first = New-Body $c -Set @{ id = 'bbbbbbbb-1111-7222-8333-444444444444' }
 $other = ConvertFrom-Json -InputObject $first -AsHashtable -DateKind String
 $other['text'] = 'Another text under the same id'
 $second = ConvertTo-Json -InputObject $other -Compress
@@ -628,6 +657,18 @@ Wait-Idle $r $c
 Stop-Watch $r
 $want = @((Get-RequestLine $first 1), (Get-RequestLine $second 3 'can be answered' 'Another text under the same id'))
 Write-Check 'same-id-other-body-both-are-printed (plant pl23-id-alone)' (Test-Same (Get-After $r) $want) "$((Get-After $r).Count) lines after Armed, not the two"
+Test-Clean $c $r
+
+# ---- Ids of two versions ---------------------------------------------------------------------------
+$c = New-Case 'id-versions'
+$four = New-Body $c -Set @{ id = 'dddddddd-1111-4222-8333-444444444444' }
+$seven = New-Body $c -Set @{ id = 'dddddddd-1111-7222-8333-444444444444' }
+[void](Add-Message $c $four)
+[void](Add-Message $c $seven)
+$r = Start-Watch $c
+Wait-Idle $r $c
+Stop-Watch $r
+Write-Check 'id-of-version-4-and-of-version-7-are-both-requests (plant pl84-version-7-only)' (Test-Same (Get-After $r) @((Get-RequestLine $four 1), (Get-RequestLine $seven 3))) "$((Get-After $r).Count) lines after Armed, not the two requests"
 Test-Clean $c $r
 
 # ---- Bodies that are not requests ------------------------------------------------------------------
@@ -653,7 +694,7 @@ $bad['thread-a-number'] = New-Body $c -Set @{ thread = 7 }
 $bad['thread-not-a-uuid'] = New-Body $c -Set @{ thread = 'not-a-thread' }
 $bad['id-not-a-uuid'] = New-Body $c -Set @{ id = 'not-an-id-at-all' }
 $bad['id-null'] = New-Body $c -Set @{ id = $null }
-$bad['id-with-a-line-feed'] = New-Body $c -Set @{ id = "cccccccc-1111-4222-8333-444444444444$lf" }
+$bad['id-with-a-line-feed'] = New-Body $c -Set @{ id = "cccccccc-1111-7222-8333-444444444444$lf" }
 $bad['sent-with-fraction'] = New-Body $c -Set @{ sent = '2026-12-25T10:00:00.5Z' }
 $bad['sent-with-offset'] = New-Body $c -Set @{ sent = '2026-12-25T10:00:00+00:00' }
 $bad['sent-lower-z'] = New-Body $c -Set @{ sent = '2026-12-25T10:00:00z' }
@@ -750,6 +791,67 @@ if ($writable) {
   Test-Clean $c $r
 }
 
+# ---- A message left before its mark holds the rest of its group in that read -----------------------
+# The log is read-only when the read's messages come: A1, then C, whose record and mark are in the log, so
+# it goes straight to its delete, where the stand-in makes the log writable, then A2 of A1's group and B1 of
+# another. So A1 alone fails, with no race: A2 could be written, and MUST wait for A1. In the second case the
+# groups are not the bodies' projects. In the third A1's record is in the log, so it is its mark that fails.
+$holds = @(
+  @{ name = 'hold-no-record'; projects = @('alpha', 'alpha', 'beta'); groups = @('alpha', 'alpha', 'beta'); seeded = $false
+    tag = '(plants pl80-no-hold, pl81-holds-the-batch, pl82-group-not-asked, pl92-record-not-held)' }
+  @{ name = 'hold-by-group'; projects = @('alpha', 'beta', 'alpha'); groups = @('one', 'one', 'two'); seeded = $false
+    tag = '(plants pl80-no-hold, pl81-holds-the-batch, pl82-group-not-asked, pl83-group-from-body, pl92-record-not-held)' }
+  @{ name = 'hold-no-mark'; projects = @('alpha', 'alpha', 'beta'); groups = @('alpha', 'alpha', 'beta'); seeded = $true
+    tag = '(plants pl80-no-hold, pl81-holds-the-batch, pl82-group-not-asked, pl91-mark-not-held)' }
+)
+foreach ($h in $holds) {
+  $c = New-Case $h.name
+  $a1 = New-Body $c -Set @{ project = $h.projects[0]; text = 'The first of a project' }
+  $a2 = New-Body $c -Set @{ project = $h.projects[1]; text = 'The second of that project' }
+  $b1 = New-Body $c -Set @{ project = $h.projects[2]; text = 'One of another project' }
+  $old = New-Body $c -Set @{ project = 'gamma' }
+  if ($h.seeded) { Add-SeedRecord $c $a1 }
+  Add-SeedRecord $c $old -Marked
+  (Get-Item -LiteralPath $c.Log).IsReadOnly = $true
+  $writable = $true
+  try { [IO.File]::Open($c.Log, [IO.FileMode]::Open, [IO.FileAccess]::ReadWrite).Dispose() } catch { $writable = $false }
+  if ($writable) {
+    Write-Host "SKIPPED $($h.name): a read-only file can be written by this user"
+    continue
+  }
+  [void](Add-Message $c $a1 -Group $h.groups[0])
+  [void](Add-Message $c $old)
+  [void](Add-Message $c $a2 -Group $h.groups[1])
+  [void](Add-Message $c $b1 -Group $h.groups[2])
+  Add-Plan $c 'delete-message' @{ do = 'log-writable' }
+  $r = Start-Watch $c
+  Wait-Idle $r $c
+  Stop-Watch $r
+  $a1Line = { param($n) Get-RequestLine $a1 $n 'can be answered' 'The first of a project' $h.projects[0] }
+  $a2Line = { param($n) Get-RequestLine $a2 $n 'can be answered' 'The second of that project' $h.projects[1] }
+  $b1Line = { param($n) Get-RequestLine $b1 $n 'can be answered' 'One of another project' $h.projects[2] }
+  $want = if ($h.seeded) { @((& $a1Line 1), $said.cannotWrite, (& $b1Line 4), (& $a2Line 7)) } else { @($said.cannotWrite, (& $b1Line 3), (& $a1Line 5), (& $a2Line 7)) }
+  Write-Check "$($h.name)-the-rest-of-the-group-waits-and-another-goes-on $($h.tag)" (Test-Same (Get-After $r) $want) "$((Get-After $r).Count) lines after Armed, not the four expected in their order"
+  Write-Check "$($h.name)-then-all-are-marked-and-deleted-once" ((Get-QueueCount $c) -eq 0 -and (Get-Records $c).Count -eq 4 -and (Get-Marks $c).Count -eq 4) "$(Get-QueueCount $c) queued, $((Get-Records $c).Count) records, $((Get-Marks $c).Count) marks"
+  Test-Clean $c $r
+}
+
+# ---- A message with no group in the answer ---------------------------------------------------------
+$c = New-Case 'no-group'
+$odd = @(@(), @($null), @('a text'), @(@{}), @(@{ MessageGroupId = 5 }), @(@{ MessageGroupId = $null }))
+$want = @()
+foreach ($x in $odd) {
+  $body = New-Body $c
+  [void](Add-Message $c $body -AttributesAs $x)
+  $want += Get-RequestLine $body (2 * $want.Count + 1)
+}
+$r = Start-Watch $c
+Wait-Idle $r $c
+Stop-Watch $r
+Write-Check 'no-group-is-printed-and-the-watch-goes-on (plants pl89-attributes-required, pl90-group-unchecked)' (Test-Same (Get-After $r) $want) "$((Get-After $r).Count) lines after Armed, not the $($want.Count) requests"
+Write-Check 'no-group-is-marked-and-deleted (plants pl89-attributes-required, pl90-group-unchecked)' ((Get-QueueCount $c) -eq 0 -and (Get-Marks $c).Count -eq $want.Count) "$(Get-QueueCount $c) queued, $((Get-Marks $c).Count) marks"
+Test-Clean $c $r
+
 # ---- Stdout closed by its reader -------------------------------------------------------------------
 $c = New-Case 'closed-output'
 $r = Start-Watch $c @('-WindowMinutes', '0.6', '-PauseSeconds', '0') -CloseOutput
@@ -780,6 +882,49 @@ Add-Plan $c 'delete-message' $deleteFailure
 Wait-Idle $r $c
 Stop-Watch $r
 Write-Check 'failed-delete-is-said-again-after-a-delete-worked (plant pl55-delete-forever)' ((Get-Count $r $said.cannotDelete) -eq 2) "it was said $(Get-Count $r $said.cannotDelete) times, not 2"
+Test-Clean $c $r
+
+# A project whose message could not be deleted waits until that message comes back; another does not.
+$c = New-Case 'failed-delete-out-of-sight'
+$a1 = New-Body $c -Set @{ project = 'alpha' }
+$a2 = New-Body $c -Set @{ project = 'alpha'; text = 'The second of that project' }
+$b1 = New-Body $c -Set @{ project = 'beta' }
+$a1Message = Add-Message $c $a1 -Hold
+Add-Plan $c 'delete-message' $deleteFailure
+$r = Start-Watch $c
+[void](Wait-Run $r { (Get-Count $r $said.cannotDelete) -ge 1 })
+[void](Add-Message $c $a2)
+[void](Add-Message $c $b1)
+[void](Wait-Run $r { (Get-QueueCount $c) -le 2 })
+Wait-Receives $r $c 2
+$want = @((Get-RequestLine $a1 1 'can be answered' 'Please grow the disk' 'alpha'), $said.cannotDelete, (Get-RequestLine $b1 3 'can be answered' 'Please grow the disk' 'beta'))
+Write-Check 'failed-delete-another-project-goes-on (plant pl85-delete-ends-reading)' ((Test-Same (Get-After $r) $want) -and (Get-QueueCount $c) -eq 2) "$((Get-After $r).Count) lines after Armed, not the first request, the failed delete and the other project's; $(Get-QueueCount $c) queued"
+Remove-Hold $c $a1Message
+Wait-Idle $r $c
+Stop-Watch $r
+$want += Get-RequestLine $a2 5 'can be answered' 'The second of that project' 'alpha'
+Write-Check 'failed-delete-comes-back-and-its-project-goes-on (plant pl85-delete-ends-reading)' ((Test-Same (Get-After $r) $want) -and (Get-QueueCount $c) -eq 0) "$((Get-After $r).Count) lines after Armed, not the four expected; $(Get-QueueCount $c) queued"
+Test-Clean $c $r
+
+# In one read, a failed delete holds nothing back: the line is out and the mark is written.
+$c = New-Case 'failed-delete-in-a-batch'
+$a1 = New-Body $c -Set @{ project = 'alpha' }
+$a2 = New-Body $c -Set @{ project = 'alpha'; text = 'The second of that project' }
+$b1 = New-Body $c -Set @{ project = 'beta' }
+$a1Message = Add-Message $c $a1
+$a2Message = Add-Message $c $a2
+$b1Message = Add-Message $c $b1
+Add-Plan $c 'delete-message' $deleteFailure
+$r = Start-Watch $c
+Wait-Idle $r $c
+Stop-Watch $r
+$want = @((Get-RequestLine $a1 1 'can be answered' 'Please grow the disk' 'alpha'), $said.cannotDelete, (Get-RequestLine $a2 3 'can be answered' 'The second of that project' 'alpha'), (Get-RequestLine $b1 5 'can be answered' 'Please grow the disk' 'beta'))
+Write-Check 'failed-delete-in-a-batch-each-is-printed-once-in-order' (Test-Same (Get-After $r) $want) "$((Get-After $r).Count) lines after Armed, not the four expected"
+$steps = @((Get-Calls $c) | Where-Object { $_['op'] -cne 'get-queue-url' } | ForEach-Object {
+  if ($_['op'] -ceq 'delete-message') { "$($_['result']) $(@($_['args'] | Where-Object { $_.StartsWith('--receipt-handle=') })[0].Substring(17))" } else { $_['result'] }
+})
+$wantSteps = @('served', "failed $($a1Message.Handle)", "deleted $($a2Message.Handle)", "deleted $($b1Message.Handle)", 'served', "deleted $($a1Message.Handle)")
+Write-Check 'failed-delete-in-a-batch-the-rest-is-done-in-that-read (plants pl86-delete-holds-the-group, pl87-delete-holds-the-batch)' ($steps.Count -ge 6 -and (Test-Same $steps[0..5] $wantSteps)) 'the calls are not one read, a failed delete, two deletes, a second read and the first message''s delete'
 Test-Clean $c $r
 
 # ---- Failed reads ----------------------------------------------------------------------------------
@@ -1059,11 +1204,13 @@ if ($IsWindows -and (Test-Path -LiteralPath $defaultAws -PathType Leaf)) {
 
 # ---- What the source alone can show -----------------------------------------------------------------
 # No run here can tell these apart: off Windows a pipe is read as UTF-8 by default and two writers of one
-# file do not shut each other out, and a flush to the disk leaves no trace.
+# file do not shut each other out, a flush to the disk leaves no trace, and a log that cannot be read for
+# one message cannot be read for the next.
 $source = [IO.File]::ReadAllText($scriptPath)
 Write-Check 'source-reads-both-streams-of-aws-as-utf8 (plant pl15-code-page)' ($source -match '(?m)^\s*\$\w+\.StandardOutputEncoding\s*=\s*\$utf8\s*$' -and $source -match '(?m)^\s*\$\w+\.StandardErrorEncoding\s*=\s*\$utf8\s*$') 'StandardOutputEncoding or StandardErrorEncoding is not set to UTF-8'
 Write-Check 'source-flushes-the-log-to-the-disk (plant pl21-no-disk-flush)' ($source -match '(?m)^\s*\$\w+\.Flush\(\$true\)\s*$') 'no Flush($true) is there'
 Write-Check 'source-lets-one-process-write-the-log (plant pl77-two-writers)' ($source -match '\[IO\.FileAccess\]::ReadWrite, \[IO\.FileShare\]::Read\)') 'the log is not opened to write with other writers shut out'
+Write-Check 'source-a-log-that-cannot-be-read-holds-the-group (plant pl93-read-not-held)' ($source -match '(?m)^\s*try \{ \$\w+ = Read-RequestLog \$key \} catch \{ Write-CannotWrite; return \$false \}\s*$') 'a failed read of the log does not return $false'
 
 # ---- The two slow cases ----------------------------------------------------------------------------
 [void](Wait-Run $pauseRun { Test-Idle $pause } 60)

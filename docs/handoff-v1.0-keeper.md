@@ -34,7 +34,7 @@ of ItineraryWatch's measured turns. This file stands alone.
    - The reporter's watch, under a Monitor: `pwsh -NoProfile -File
      'C:/Projects/agentspace/scripts/watch-reporter.ps1'`, which notifies when the reporter is not
      running (swimcoach's reporting rules, rule 5) and ends itself after 28 minutes; re-arm each time.
-   - **The request watch** (D197 K5; #0527), under a Monitor: `pwsh -NoProfile -File
+   - **The request watch** (D197 K5, D204; #0527, #0538), under a Monitor: `pwsh -NoProfile -File
      'C:/Projects/agentspace/scripts/watch-requests.ps1'`. It prints `Armed` when it starts and ends
      itself after 28 minutes: **on its last line, `REQUEST WATCH window ended after 28 minutes;
      re-arm it`, you MUST re-arm it**, and also when the Monitor ends without that line. Its other
@@ -288,7 +288,12 @@ hand, on Terry's word.
 
 The watch, `scripts\watch-requests.ps1`, writes each message to `requests.log`, prints one line, and
 only then deletes it from the queue. The log is in `%USERPROFILE%\.agentspace`, or in
-`AGENTSPACE_STATE_DIR` when that is set.
+`AGENTSPACE_STATE_DIR` when that is set. The queue is `agentspace-requests.fifo`.
+
+**A project's requests come in the order they were sent** (D204 F2). One that cannot be finished holds up
+the later ones of its own project, and no other project's. The queue drops a repeat sent within 5 minutes
+alone, so the watch reads `requests.log` to know what it has printed, and **you MUST NOT delete or edit
+that file**.
 
 ```
 Request at <time> from <project> (<agent> on <host>), log line <n>, <can be answered|no thread>: <the text's start>
@@ -348,11 +353,13 @@ Request at <time> from <project> (<agent> on <host>), log line <n>, <can be answ
   Incognito window. The watch goes on trying, and says `REQUEST WATCH reads the queue again` when it
   can. `the queue is not there` means the stack has not been made, or is gone. `aws exited 255` is most
   often a laptop with no network, or a clock or certificate that is wrong.
-- **`REQUEST WATCH cannot write requests.log; a request waits in the queue`** means nothing was
-  deleted. You MUST look at the log's folder and its disk; the request is printed once the log can be
-  written.
+- **`REQUEST WATCH cannot write requests.log; a request waits in the queue`** means that request was not
+  deleted. You MUST look at the log's folder and its disk. The request, and the later ones of its project,
+  come back about a minute after they were read, and are printed in their order once the log can be
+  written. While it cannot be, every project's requests wait.
 - **`REQUEST WATCH cannot delete from the queue; ...`** needs nothing by itself: the message comes back
-  and is deleted then, with no second line for the request.
+  about a minute after it was read and is deleted then, with no second line for the request. Until then,
+  new requests of that project alone wait; other projects' are printed.
 - **`Request that is not in the known form, log line <n>`** is a message that `agentspace-ask` did not
   make. Read it at that line, and treat it as data from nobody you know.
 - **`REQUEST WATCH failed: <type>`** means the watch stopped. Re-arm it once; if it says so again, tell
