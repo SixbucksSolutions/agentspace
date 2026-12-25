@@ -10,6 +10,8 @@ architect's ruling R5) calls Sampler.attribute over synthetic readings, with rea
 claude_pid_of replaced and no /proc read; class InProcessLoop calls Sampler.loop on a clock of
 its own; class InProcessLoad checks that loading the script writes nothing; and class
 TestStartAfterTheEnd calls cmd_start, whose detached sampler it starts, and holds, itself. The
+cases of #0528 load it too, to call codex_kind, codex_thread_of, scan and, over synthetic readings,
+Sampler.sample. The
 script's path comes from the AGENTSPACE_SAMPLE environment variable, defaulting to
 ../system/agentspace-sample relative to this file. Every test sets HOME to its own temp
 directory, so the sampler's state (~/agentspace-samples/) never touches another sampler on the
@@ -296,9 +298,9 @@ class Stub:
         os.makedirs(self.cmd_dir)
         os.makedirs(self.cwd)
         self.n = 0
-        # A test run inside a Claude Code session inherits that session's CLAUDE_PID, which MUST NOT
-        # reach the stub tree: only a case that plants it sets it.
-        env = {k: v for k, v in os.environ.items() if k != "CLAUDE_PID"}
+        # A test run inside an agent's session inherits that session's CLAUDE_PID or CODEX_THREAD_ID,
+        # which MUST NOT reach the stub tree: only a case that plants one sets it.
+        env = {k: v for k, v in os.environ.items() if k not in ("CLAUDE_PID", "CODEX_THREAD_ID")}
         self.root = subprocess.Popen(
             [sys.executable, "-c", ROOT_CODE, self.token, self.cmd_dir],
             cwd=self.cwd, start_new_session=True, env=env,
@@ -2100,14 +2102,14 @@ class TestSeamsAndNewMembers(SampleTestBase):
             self.assertGreater(h["disk_free_bytes"], 0)
             self.assertLessEqual(h["disk_free_bytes"], total)
 
-    def test_sampler_names_the_third_format(self):
-        # Plant: S-VERSION (the version left at agentspace-sample 2).
+    def test_sampler_names_the_fourth_format(self):
+        # Plant: S-VERSION (the version left at agentspace-sample 3).
         stub = self.make_stub()
         self.start("version", "--interval", "1", "--match", stub.match)
         self.wait_session("version")
-        self.assertEqual(self.records("version")[0]["sampler"], "agentspace-sample 3")
+        self.assertEqual(self.records("version")[0]["sampler"], "agentspace-sample 4")
         rc, so, se = self.sample("--version")
-        self.assertEqual((rc, so, se), (0, "agentspace-sample 3\n", ""))
+        self.assertEqual((rc, so, se), (0, "agentspace-sample 4\n", ""))
 
 
 class Harness(SampleTestBase):
@@ -3703,6 +3705,1963 @@ class TranscriptScenario(ScenarioBase):
         self.assertEqual(self.leaks, [], "The marker reached: %s" % ", ".join(self.leaks))
         # The file was read, so that nothing reaching an output is a result and not a file unread.
         self.assertEqual([s.get("transcript_id") for s in self.lines[self.names[0]][:1]], [ID_ONE])
+
+
+# ---------------------------------------------------------------------------------------------
+# E1.14-T01-S07 (#0528): the sampler counts Codex beside Claude Code (D197, M1, M3 and M4;
+# docs/footprint.md, "The record from agentspace-sample 4"). The cases of this block follow the
+# document and the story's pins, never what the sampler happens to do.
+
+# Where a case's stand-in agents and their burners run from: the interpreter by its full path, never
+# sys.executable, which a process started under the name codex or claude would take from that name.
+STANDIN_PYTHON = "/usr/bin/python3"
+
+# DEFAULT_MATCH as agentspace-sample 3 had it, byte for byte.
+VERSION_3_MATCH = r"^(?:\S*/)?(?:claude|ccd-cli/[^/\s]+)(?:\s|$)"
+
+# The options of codex that take the next argument as their value.
+CODEX_VALUE_OPTIONS = (
+    "-c", "--config", "--enable", "--disable", "--remote", "--remote-auth-token-env", "--env", "-i",
+    "--image", "-m", "--model", "--local-provider", "-p", "--profile", "-s", "--sandbox", "-C",
+    "--cd", "--add-dir", "-a", "--ask-for-approval", "--listen")
+# The ones that make an interactive codex run with no background program.
+CODEX_ALONE_OPTIONS = ("-c", "--config", "--enable", "--disable", "-p", "--profile")
+
+CODEX_SHORT_WORDS = (
+    "login", "logout", "mcp", "plugin", "remote-control", "completion", "update", "doctor",
+    "sandbox", "debug", "queue", "archive", "delete", "unarchive", "migrate-rollouts",
+    "migrate-nfs-db", "features", "help")
+
+
+class CodexKind(unittest.TestCase):
+    """codex_kind over the NUL-separated strings of a command line: which Codex process is which."""
+
+    def setUp(self):
+        self.module = load_sampler_module()
+
+    def assert_kind(self, kind, *command_lines):
+        """Each command line, given without its program name, is of this kind."""
+        for args in command_lines:
+            with self.subTest(args=args):
+                self.assertEqual(self.module.codex_kind(["codex"] + list(args)), kind)
+
+    def test_exec_review_and_exec_server_are_sessions_of_their_own(self):
+        # Plant: S-KINDEXEC (exec, e, review and exec-server read as prompts, so as terminals).
+        self.assert_kind("own", ["exec", "do the thing"], ["e", "do it"], ["exec", "--json", "x"],
+                         ["exec", "resume", "--last"], ["review"], ["exec-server"])
+
+    def test_an_app_server_on_stdio_or_listening_on_nothing_is_own(self):
+        # Plant: S-KINDSTDIO (every app-server is the background program).
+        self.assert_kind("own", ["app-server"], ["app-server", "--listen", "stdio://"],
+                         ["app-server", "--listen=stdio://"], ["app-server", "--listen", "off"],
+                         ["app-server", "--listen=off"], ["-c", "a=1", "app-server"])
+
+    def test_an_app_server_with_any_other_listen_is_the_background_program(self):
+        # Plant: S-KINDLISTENEQ (--listen=<address> not read, so that app-server is a session of its
+        # own).
+        self.assert_kind("background", ["app-server", "--listen", "unix://"],
+                         ["app-server", "--listen=unix://"],
+                         ["app-server", "--listen", "unix:///made/up.sock"],
+                         ["app-server", "--listen=ws://127.0.0.1:1"],
+                         ["app-server", "--listen", "ws://127.0.0.1:1"],
+                         ["-c", "a=1", "app-server", "--listen", "unix://"])
+
+    def test_the_updater_is_the_background_program(self):
+        # Plant: S-KINDUPDATER (the updater read as a short command, as other daemon words are).
+        self.assert_kind("background", ["app-server", "daemon", "pid-update-loop"])
+
+    def test_every_other_app_server_command_is_short(self):
+        # Plant: S-KINDSERVERWORD (a word after app-server read as no word, so app-server daemon
+        # start is a session of its own).
+        self.assert_kind("short", ["app-server", "daemon", "start"], ["app-server", "daemon", "stop"],
+                         ["app-server", "daemon", "version"], ["app-server", "daemon"],
+                         ["app-server", "proxy"], ["app-server", "generate-json-schema"])
+
+    def test_the_short_command_words(self):
+        # Plant: S-KINDSHORT (the short command words read as prompts, so as terminals).
+        self.assert_kind("short", *[[word] for word in CODEX_SHORT_WORDS])
+        self.assert_kind("short", ["sandbox", "-P", "agentspace", "--", "ls"], ["-c", "a=1", "login"],
+                         ["features", "list", "--enable", "x"], ["queue", "add something"])
+
+    def test_help_and_version_are_short_whatever_the_command_word(self):
+        # Plant: S-KINDHELP (--help and --version looked at only when there is no command word).
+        self.assert_kind("short", ["-h"], ["--help"], ["-V"], ["--version"], ["exec", "--help"],
+                         ["exec", "-h"], ["resume", "--help"], ["fork", "-V"],
+                         ["app-server", "--help"],
+                         ["app-server", "--listen", "unix://", "--version"],
+                         ["a prompt", "--help"], ["-c", "a=1", "--version"])
+
+    def test_every_other_interactive_one_is_a_terminal(self):
+        # Plant: S-KINDANYWORD (any argument that is a command word decides, not the first one).
+        self.assert_kind("terminal", [], ["resume"], ["resume", "--last"], ["fork"], ["agents"],
+                         ["fix the bug"], ["resume", "exec"], ["fork", "login"],
+                         ["--search", "a prompt"], ["a prompt", "review"])
+
+    def test_a_prompt_that_reads_exec_the_plan_is_one_argument(self):
+        # Plant: S-KINDSPLIT (the arguments split on spaces, so a prompt's first word is the command
+        # word).
+        self.assert_kind("terminal", ["exec the plan"], ["login to the site and check"])
+
+    def test_what_follows_a_double_dash_is_a_prompt(self):
+        # Plant: S-KINDDASHDASH (-- does not end the options).
+        self.assert_kind("terminal", ["--", "exec"], ["--", "login"], ["--", "--help"],
+                         ["--", "--version"], ["--", "-c"], ["--", "--no-daemon"],
+                         ["resume", "--", "-c", "a=1"], ["-m", "x", "--", "sandbox"])
+
+    def test_the_value_of_an_option_is_not_the_command_word(self):
+        # Plant: S-KINDVALUES (an option's value taken for the command word).
+        for option in CODEX_VALUE_OPTIONS:
+            usual = "own" if option in CODEX_ALONE_OPTIONS else "terminal"
+            with self.subTest(option=option):
+                self.assertEqual(self.module.codex_kind(["codex", option, "login"]), usual)
+                self.assertEqual(self.module.codex_kind(["codex", option, "v", "login"]), "short")
+                self.assertEqual(self.module.codex_kind(["codex", option, "v", "exec", "x"]), "own")
+
+    def test_a_name_and_value_in_one_argument_takes_no_other(self):
+        # Plant: S-KINDEQSKIP (--name=value takes the next argument as a value too).
+        self.assert_kind("short", ["--model=gpt", "login"], ["--cd=/made-up", "sandbox"])
+        self.assert_kind("own", ["--model=gpt", "exec", "x"], ["--sandbox=read-only", "review"])
+        self.assert_kind("background", ["app-server", "--listen=unix://", "--model=gpt"])
+
+    def test_c_with_its_value_joined_on_is_c(self):
+        # Plant: S-KINDGLUE (-cX not read as -c).
+        self.assert_kind("own", ["-cmodel=x"], ["-cmodel=x", "resume"], ["resume", "-cfoo=1"])
+        self.assert_kind("short", ["-cmodel=x", "login"])
+
+    def test_a_terminal_with_an_option_that_runs_alone_is_own(self):
+        # Plant: S-KINDALONE (those options looked for only before the command word).
+        self.assert_kind("own", ["-c", "a=1"], ["--config", "a=1"], ["--config=a=1"],
+                         ["--enable", "x"], ["--enable=x"], ["--disable", "x"], ["--disable=x"],
+                         ["--no-daemon"], ["resume", "--last", "-c", "a=1"],
+                         ["fix it", "--no-daemon"], ["fork", "--enable", "x"],
+                         ["--no-daemon", "resume"], ["agents", "--config", "a=1"])
+
+    def test_a_terminal_with_usual_options_is_not_alone(self):
+        # Plant: S-KINDALLOPTS (any option makes a terminal run alone).
+        self.assert_kind("terminal", ["-m", "gpt"], ["--sandbox", "workspace-write"],
+                         ["-m", "fast", "resume"], ["--search"], ["resume", "--last"],
+                         ["-C", "/made-up", "-a", "never", "a prompt"],
+                         ["--remote", "unix://", "fork"])
+
+    def test_a_profile_or_a_strict_config_makes_a_terminal_run_alone(self):
+        # Plant: S-KINDPROFILE (-p and --profile taken for options of an ordinary terminal).
+        # Plant: S-KINDSTRICT (--strict-config taken for one too).
+        self.assert_kind("own", ["-p", "fast"], ["-pfast"], ["--profile", "fast", "resume"],
+                         ["--profile=fast"])
+        self.assert_kind("own", ["--strict-config"], ["resume", "--strict-config"])
+
+    def test_remote_control_is_own_only_in_the_foreground(self):
+        # Plant: S-KINDREMOTE (remote-control is a short command whatever its options).
+        self.assert_kind("own", ["remote-control", "--no-daemon"], ["--no-daemon", "remote-control"])
+        self.assert_kind("short", ["remote-control"], ["remote-control", "start"],
+                         ["remote-control", "--no-daemon", "--help"],
+                         ["remote-control", "--no-daemon", "-h"])
+
+    def test_exec_server_is_own_wherever_it_listens(self):
+        # Plant: S-KINDEXECSERVER (an exec-server with a --listen is a background program).
+        self.assert_kind("own", ["exec-server"], ["exec-server", "--listen", "ws://127.0.0.1:1"],
+                         ["exec-server", "--listen=unix://"])
+
+    def test_the_value_of_an_app_servers_own_option_is_no_word_of_it(self):
+        # Plant: S-KINDSERVERVALUES (those values taken for words, so a server for a short command).
+        for option in self.module.CODEX_SERVER_VALUE_OPTIONS:
+            with self.subTest(option=option):
+                self.assertEqual(self.module.codex_kind(
+                    ["codex", "app-server", option, "v", "--listen", "unix://"]), "background")
+                self.assertEqual(self.module.codex_kind(["codex", "app-server", option, "v"]), "own")
+
+    def test_the_hidden_commands_are_short(self):
+        # Plant: S-KINDHIDDEN (a command --help does not list taken for a prompt).
+        self.assert_kind("short", ["execpolicy", "check"], ["responses-api-proxy"])
+
+    def test_the_program_name_is_the_last_part_of_the_first_argument(self):
+        # Plant: S-KINDPATH (only a first argument of exactly "codex" is Codex).
+        for program in ("codex", "/usr/local/bin/codex",
+                        "/made-up/.codex/packages/standalone/current/codex", "./codex"):
+            with self.subTest(program=program):
+                self.assertEqual(self.module.codex_kind([program, "exec", "x"]), "own")
+                self.assertEqual(self.module.codex_kind([program]), "terminal")
+
+    def test_other_programs_are_not_codex(self):
+        # Plant: S-KINDPREFIX (a program whose name only starts with codex, or a shell or node line
+        # that names it, taken for Codex).
+        for argv in (["codex-linux-sandbox", "exec"], ["/made-up/codex-code-mode-host"],
+                     ["/made-up/codex-linux-sandbox", "--sandbox-policy-cwd", "/made-up"],
+                     ["node", "/made-up/codex.js", "exec"], ["bash", "-c", "codex exec"],
+                     ["claude"], ["/made-up/codex/bin"], ["mycodex", "exec"], ["codex.js"]):
+            with self.subTest(argv=argv):
+                self.assertIsNone(self.module.codex_kind(argv))
+
+
+class CodexBase(EndedBase):
+    """As EndedBase, with Codex processes among the readings.
+
+    RFC 2119 keywords; the capitals are load-bearing. play() also takes the Codex kinds, which its
+    stand-in for scan sets as Sampler.codex, as scan() does. The sampler's own readers of an
+    environment run, over a made-up /proc/<pid>/environ for every PID: CLAUDE_PID from self.named,
+    CODEX_THREAD_ID for the PIDs of self.threads, nothing at all for those of self.empty, and no read
+    for those of self.unreadable. Every open of one, and every call of codex_thread_of and of
+    transcript_id_of, is noted. A case MUST NOT start a process or read this host's /proc.
+    """
+
+    THREAD = "11111111-2222-4333-8444-555555555555"
+
+    def setUp(self):
+        real_load, loaded = load_sampler_module, {}
+
+        def load(*args):
+            module = real_load(*args)
+            for name in ("claude_pid_of", "codex_thread_of"):
+                loaded[name] = getattr(module, name, None)
+            return module
+        with mock.patch.dict(globals(), {"load_sampler_module": load}):
+            super().setUp()
+        self.threads, self.empty, self.unreadable = set(), set(), set()
+        self.environ_opens = []
+        self.thread_reads = []
+        self.transcript_reads = []
+        folder = tempfile.mkdtemp(prefix="asample-environ-")
+        self.addCleanup(shutil.rmtree, folder, True)
+        real_open, real_os_open = builtins.open, os.open
+        environ = re.compile(r"/proc/(\d+)/environ")
+
+        def moved(path):
+            m = environ.fullmatch(path) if isinstance(path, str) else None
+            if m is None:
+                return path
+            pid = int(m.group(1))
+            self.environ_opens.append(pid)
+            if pid in self.unreadable:
+                raise PermissionError(errno.EACCES, "Permission denied")
+            data = b""
+            if pid not in self.empty:
+                data = b"OTHER=x\0"
+                if pid in self.named:
+                    data += b"CLAUDE_PID=%d\0" % self.named[pid]
+                if pid in self.threads:
+                    data += b"CODEX_THREAD_ID=%s\0" % self.THREAD.encode()
+            made = os.path.join(folder, "%d" % pid)
+            with real_open(made, "wb") as f:
+                f.write(data)
+            return made
+
+        def codex_thread_of(pid):
+            self.thread_reads.append(pid)
+            return loaded["codex_thread_of"](pid)
+
+        def transcript_id_of(pid, start):
+            self.transcript_reads.append(pid)
+            return self.transcripts.get(pid)
+
+        for target, name, stand_in in (
+                (self.module, "claude_pid_of", loaded["claude_pid_of"]),
+                (self.module, "codex_thread_of", codex_thread_of),
+                (self.module, "transcript_id_of", transcript_id_of),
+                (builtins, "open", lambda p, *a, **k: real_open(moved(p), *a, **k)),
+                (io, "open", lambda p, *a, **k: real_open(moved(p), *a, **k)),
+                (os, "open", lambda p, *a, **k: real_os_open(moved(p), *a, **k))):
+            patcher = mock.patch.object(target, name, stand_in, create=True)
+            patcher.start()
+            self.addCleanup(patcher.stop)
+
+    def play(self, procs, matching=(), codex=None, reaped=()):
+        """One sample over procs ({pid: stat}). `matching` holds Claude Code's matching processes and
+        `codex` ({pid: kind}) Codex's, which match too; a zombie is neither. Returns the sample's
+        session lines, in the order written."""
+        self.seq += 1
+        children = {}
+        for pid in sorted(procs):
+            children.setdefault(procs[pid][0], []).append(pid)
+        alive = {pid for pid in procs if procs[pid][6] != b"Z"}
+        kinds = {pid: kind for pid, kind in (codex or {}).items() if pid in alive}
+        match = (set(matching) & alive) | set(kinds)
+        self.present = procs
+        self.after_scan = {pid: st for pid, st in procs.items() if pid not in reaped}
+
+        def scan():
+            self.sampler.codex = dict(kinds)
+            return procs, children, set(match)
+        self.sampler.scan = scan
+        del self.written[:]
+        self.sampler.sample(self.seq, 10 ** 12)
+        lines = [json.loads(text) for data in self.written for text in data.decode().splitlines()]
+        return [line for line in lines if line["kind"] == "session"]
+
+    def self_ticks(self, line):
+        return round(line["self"]["cpu_s"] * self.module.CLK_TCK)
+
+    def departed(self, line):
+        return round(line["tools"]["departed_cpu_s"] * self.module.CLK_TCK)
+
+    def shared(self, lines):
+        """The one line of the shared session."""
+        found = [line for line in lines if line.get("shared") is True]
+        self.assertEqual(len(found), 1, "Sessions, agents and shared: %r" % (self.summary(lines),))
+        return found[0]
+
+    def summary(self, lines):
+        return [(line["session"], line.get("agent"), line.get("shared")) for line in lines]
+
+    def names(self, lines):
+        return [line["session"] for line in lines]
+
+    def total(self, line):
+        """A line's self and tools together, in ticks."""
+        return self.self_ticks(line) + self.ticks(line)
+
+
+class CodexOwnSession(CodexBase):
+    """A codex that is a session of its own, as a claude process is."""
+
+    def procs(self, tool=300):
+        return {100: self.session(utime=50), 200: self.tool(tool)}
+
+    def test_it_is_a_session_of_its_own_with_agent_codex_and_no_shared(self):
+        # Plant: S-AGENTCLAUDE (every line's agent is "claude").
+        # Plant: S-OWNSHARED (a codex exec counted in the shared session).
+        line = self.only(self.play(self.procs(), codex={100: "own"}))
+        self.assertEqual((line["session"], line.get("agent")), (self.KEY, "codex"))
+        self.assertNotIn("shared", line)
+        self.assertEqual(line["cwd"], "/made-up/cwd")
+        self.assertEqual((self.self_ticks(line), self.ticks(line), line["tools"]["procs"]),
+                         (50, 300, 1))
+
+    def test_agent_is_written_right_after_session(self):
+        # Plant: S-AGENTLAST (agent written at the end of the line).
+        line = self.only(self.play(self.procs(), codex={100: "own"}))
+        keys = list(line)
+        self.assertEqual(keys[keys.index("session"):][:2], ["session", "agent"])
+
+    def test_a_claude_line_says_claude_and_has_no_shared(self):
+        # Plant: S-AGENTCODEXONLY (agent written on Codex's lines alone).
+        line = self.only(self.play(self.procs(), matching=(100,)))
+        self.assertEqual(line.get("agent"), "claude")
+        self.assertNotIn("shared", line)
+
+    def test_its_ended_lines_go_on_while_an_orphan_does(self):
+        # Plant: S-AGENTENDED (an ended line carries no agent).
+        self.play(self.procs(), codex={100: "own"})
+        for utime in (310, 320):
+            line = self.only(self.play({200: self.tool(utime, ppid=1)}))
+            self.assertEqual((line["session"], line.get("agent"), line.get("ended")),
+                             (self.KEY, "codex", True))
+            self.assertNotIn("shared", line)
+            self.assertEqual(line["cwd"], "/made-up/cwd")
+            self.assertEqual((self.self_ticks(line), self.ticks(line)), (50, utime))
+        self.assertEqual(self.play({}), [])
+
+    def test_no_transcript_is_read_for_a_codex_session(self):
+        # Plant: S-CODEXTRANSCRIPT (transcript_id_of called, and its answer written, for a Codex
+        # session).
+        self.transcripts = {100: ID_ONE}
+        line = self.only(self.play(self.procs(), codex={100: "own"}))
+        self.assertNotIn("transcript_id", line)
+        self.assertEqual(self.transcript_reads, [])
+
+
+class CodexSharedSession(CodexBase):
+    """The terminals, the background program and its updater are one session for the whole host.
+
+    A terminal is PID 100 (started at 1000), the background program PID 300 (at 1100) and the updater
+    PID 400 (at 1200), each in a session ID of its own, unless a case says otherwise.
+    """
+
+    KINDS = {100: "terminal", 300: "background", 400: "background"}
+
+    def term(self, **kw):
+        return stat(1, 1000, 100, **kw)
+
+    def bg(self, **kw):
+        return stat(1, 1100, 300, **kw)
+
+    def upd(self, **kw):
+        return stat(1, 1200, 400, **kw)
+
+    def command(self, utime, ppid=300, start=2000, sid=500, **kw):
+        return stat(ppid, start, sid, utime=utime, **kw)
+
+    def test_terminal_background_and_updater_are_one_line(self):
+        # Plant: S-SHAREDSPLIT (each terminal and background program a session of its own).
+        line = self.only(self.play({100: self.term(), 300: self.bg(), 400: self.upd()},
+                                   codex=self.KINDS))
+        self.assertEqual((line["session"], line.get("agent")), (self.KEY, "codex"))
+        self.assertIs(line.get("shared"), True)
+        self.assertEqual(line["tools"]["procs"], 0)
+        keys = list(line)
+        self.assertEqual(keys[keys.index("session"):][:3], ["session", "agent", "shared"])
+
+    def test_two_terminals_are_one_session(self):
+        # Plant: S-TERMSPLIT (each terminal a session of its own, the background program one more).
+        line = self.only(self.play({100: self.term(utime=5), 150: stat(1, 1050, 150, utime=7)},
+                                   codex={100: "terminal", 150: "terminal"}))
+        self.assertIs(line.get("shared"), True)
+        self.assertEqual((line["session"], self.self_ticks(line)), (self.KEY, 12))
+
+    def test_its_working_folder_is_empty_and_it_has_no_transcript(self):
+        # Plant: S-SHAREDCWD (the working folder of the first process written).
+        self.cwds = {100: "/made-up/a", 300: "/made-up/b", 400: "/made-up/c"}
+        self.transcripts = {100: ID_ONE, 300: ID_TWO}
+        line = self.only(self.play({100: self.term(), 300: self.bg(), 400: self.upd()},
+                                   codex=self.KINDS))
+        self.assertEqual(line["cwd"], "")
+        self.assertNotIn("transcript_id", line)
+        self.assertEqual(self.transcript_reads, [])
+
+    def test_the_session_is_named_for_the_process_that_started_first(self):
+        # Plant: S-SHAREDKEYPID (named for the lowest PID, not the earliest start).
+        line = self.only(self.play({100: stat(1, 1500, 100), 300: stat(1, 900, 300)},
+                                   codex={100: "terminal", 300: "background"}))
+        self.assertEqual(line["session"], "300-900")
+
+    def test_of_two_that_started_together_the_lower_pid_names_it(self):
+        # Plant: S-SHAREDTIE (the higher PID of two that started together).
+        line = self.only(self.play({300: stat(1, 1000, 300), 100: self.term()},
+                                   codex={100: "terminal", 300: "background"}))
+        self.assertEqual(line["session"], self.KEY)
+
+    def test_self_is_their_sum_and_tools_is_the_rest(self):
+        # Plant: S-SHAREDSELFONE (self is the first process's alone, and the others are tools).
+        # Plant: S-SHAREDTREE (the live tree taken from the first process alone, so a command under
+        # the background program is counted as an orphan).
+        # Plant: S-SHAREDCLAIM (live descendants claimed under the first process alone).
+        procs = {
+            100: self.term(utime=200, stime=10, cutime=3),
+            300: self.bg(utime=30, cstime=5),
+            400: self.upd(stime=7),
+            500: self.command(40),
+            # A helper program under the terminal, which does not match.
+            600: stat(100, 2100, 100, utime=11),
+        }
+        line = self.only(self.play(procs, codex=self.KINDS))
+        self.assertEqual(self.self_ticks(line), 210 + 30 + 7)
+        self.assertEqual(self.ticks(line), 3 + 5 + 40 + 11)
+        self.assertEqual((line["tools"]["procs"], line["tools"]["orphan_procs"]), (2, 0))
+        # The stand-in for a process's memory answers PID * 3 and PID * 2.
+        self.assertEqual((line["self"]["pss_kib"], line["self"]["rss_kib"]), (800 * 3, 800 * 2))
+        self.assertEqual((line["tools"]["pss_kib"], line["tools"]["rss_kib"]),
+                         (1100 * 3, 1100 * 2))
+
+    def quit_of(self, first):
+        """A terminal and the background program it started, then the terminal gone and the program
+        under PID 1. `first` says which of the two started first. Returns the two lines."""
+        start = {100: 1000, 300: 1100} if first == 100 else {100: 1100, 300: 1000}
+        term = stat(1, start[100], 100, utime=200, cutime=40)
+        bg = lambda ppid, utime: stat(ppid, start[300], 300, utime=utime, cutime=5)
+        before = self.only(self.play(
+            {100: term, 300: bg(100, 30), 500: self.command(300)},
+            codex={100: "terminal", 300: "background"}))
+        after = self.only(self.play(
+            {300: bg(1, 35), 500: self.command(310)}, codex={300: "background"}))
+        return before, after
+
+    def assert_quit(self, first):
+        before, after = self.quit_of(first)
+        self.assertEqual(before["session"], "%d-1000" % first)
+        self.assertEqual(after["session"], before["session"])
+        self.assertIs(after.get("shared"), True)
+        self.assertNotIn("ended", after)
+        self.assertEqual((self.self_ticks(before), self.ticks(before)), (230, 345))
+        self.assertEqual((self.self_ticks(after), self.ticks(after)), (235, 355))
+
+    def test_the_terminal_that_named_the_session_quits_and_it_is_still_live(self):
+        # Plant: S-SHAREDKEYLIVE (the session is live only while the process that names it is).
+        # Plant: S-SELFFALLS (the CPU of a process of the session that ends is not kept in self).
+        # Plant: S-ROOTSELFTOOLS (the own CPU of one that ends moved into tools).
+        # Plant: S-ROOTCUTLOST (what one that ends had reaped is dropped).
+        self.assert_quit(100)
+
+    def test_a_terminal_that_did_not_name_the_session_quits(self):
+        # Plant: S-SELFFALLS (as above).
+        self.assert_quit(300)
+
+    def test_a_process_of_the_session_that_no_longer_matches_stays_in_self(self):
+        # Plant: S-ROOTUNMATCHED (one that no longer matches is counted in tools).
+        term = self.term(utime=200)
+        self.play({100: term, 300: self.bg(utime=30)},
+                  codex={100: "terminal", 300: "background"})
+        line = self.only(self.play({100: term, 300: self.bg(utime=30)},
+                                   codex={300: "background"}))
+        self.assertNotIn("ended", line)
+        self.assertEqual((self.self_ticks(line), self.ticks(line), line["tools"]["procs"]),
+                         (230, 0, 0))
+
+    def test_a_process_of_the_session_that_is_a_zombie_stays_in_self(self):
+        # Plant: S-ROOTZOMBIE (a zombie process of the session is counted in tools).
+        self.play({100: self.term(utime=200), 300: self.bg(utime=30)},
+                  codex={100: "terminal", 300: "background"})
+        line = self.only(self.play({100: self.term(utime=200, state=b"Z"), 300: self.bg(utime=30)},
+                                   codex={300: "background"}))
+        self.assertNotIn("ended", line)
+        self.assertEqual((self.self_ticks(line), self.ticks(line), line["tools"]["procs"]),
+                         (230, 0, 0))
+
+    def test_the_background_program_alone_with_nothing_running_is_live(self):
+        # Plant: S-NEEDSTERMINAL (the session is live only while a terminal is).
+        self.play({100: self.term(), 300: self.bg()}, codex={100: "terminal", 300: "background"})
+        for _ in range(3):
+            line = self.only(self.play({300: self.bg()}, codex={300: "background"}))
+            self.assertEqual((line["session"], line.get("ended"), line["tools"]["procs"]),
+                             (self.KEY, None, 0))
+            self.assertIs(line.get("shared"), True)
+
+    def left_with_a_command(self):
+        """The session with a terminal and the background program, then the program alone with a
+        command, then only the command. Returns the last live line and the first ended one."""
+        self.play({100: self.term(utime=200), 300: self.bg(utime=30), 500: self.command(40)},
+                  codex={100: "terminal", 300: "background"})
+        live = self.only(self.play({300: self.bg(utime=32), 500: self.command(45)},
+                                   codex={300: "background"}))
+        ended = self.only(self.play({500: self.command(50, ppid=1)}))
+        return live, ended
+
+    def test_it_has_ended_when_none_is_left_and_its_lines_go_on_with_its_work(self):
+        # Plant: S-SHAREDENDEDMEMBERS (an ended line of the shared session lacks shared).
+        live, ended = self.left_with_a_command()
+        self.assertEqual((ended["session"], ended.get("agent"), ended.get("ended")),
+                         (self.KEY, "codex", True))
+        self.assertIs(ended.get("shared"), True)
+        self.assertEqual(ended["cwd"], "")
+        self.assertEqual((self.self_ticks(live), self.self_ticks(ended)), (232, 232))
+        self.assertEqual((self.ticks(live), self.ticks(ended)), (45, 50))
+        self.assertEqual(self.play({}), [])
+
+    def test_a_new_terminal_while_it_has_ended_makes_it_live_again(self):
+        # Plant: S-NOREFIND (a new terminal while the session is ended starts another one).
+        self.left_with_a_command()
+        lines = self.play({500: self.command(55, ppid=1), 700: stat(1, 5000, 700, utime=9)},
+                          codex={700: "terminal"})
+        line = self.only(lines)
+        self.assertEqual((line["session"], line.get("ended")), (self.KEY, None))
+        self.assertIs(line.get("shared"), True)
+        self.assertEqual((self.self_ticks(line), self.ticks(line)), (241, 55))
+
+    def test_a_new_terminal_after_it_is_gone_starts_another_session(self):
+        # Plant: S-SHAREDFOREVER (the shared session's name is kept after the session is gone).
+        self.left_with_a_command()
+        self.assertEqual(self.play({}), [])
+        line = self.only(self.play({700: stat(1, 5000, 700, utime=9)}, codex={700: "terminal"}))
+        self.assertEqual(line["session"], "700-5000")
+        self.assertIs(line.get("shared"), True)
+        self.assertEqual((self.self_ticks(line), self.ticks(line)), (9, 0))
+
+    def test_it_is_ended_when_no_process_of_it_both_lives_and_matches(self):
+        # Plant: S-UNMATCHEDLIVE (live while any process of the session exists, matching or not).
+        self.play({100: self.term(), 500: stat(100, 2000, 100, utime=5)},
+                  codex={100: "terminal"})
+        line = self.only(self.play({100: self.term(), 500: stat(100, 2000, 100, utime=5)}))
+        self.assertEqual((line["session"], line.get("ended")), (self.KEY, True))
+
+    # --- one of the session's own processes reaped by another -------------------
+
+    def test_the_updater_reaped_by_the_background_program_is_not_counted_twice(self):
+        # Plant: S-REAPEDROOTTOOLS (what a process of the session reaps of another stays in tools,
+        # though self holds it).
+        codex = {300: "background", 400: "background"}
+        self.play({300: self.bg(utime=100), 400: stat(300, 1200, 300, utime=50, cutime=7)},
+                  codex=codex)
+        for _ in range(3):
+            # The updater had used 57 ticks at the last sample, and 10 more that no sample saw.
+            line = self.only(self.play({300: self.bg(utime=100, cutime=67)},
+                                       codex={300: "background"}))
+            self.assertEqual((self.self_ticks(line), self.ticks(line)), (150, 17))
+
+    def test_the_background_program_reaped_by_a_terminal_is_not_counted_twice(self):
+        # Plant: S-REAPEDROOTTOOLS (as above).
+        self.play({100: self.term(utime=200), 300: stat(100, 1100, 300, utime=30, cutime=5),
+                   500: self.command(40)}, codex={100: "terminal", 300: "background"})
+        for _ in range(3):
+            line = self.only(self.play(
+                {100: self.term(utime=200, cutime=35), 500: self.command(40, ppid=1)},
+                codex={100: "terminal"}))
+            self.assertEqual((self.self_ticks(line), self.ticks(line)), (230, 45))
+
+    def test_a_command_reaped_by_a_process_that_does_not_name_the_session_is_counted_once(self):
+        # Plant: S-NOTKEYROOT (only the process that names the session counts its own times in
+        # self, so another's are in no figure).
+        codex = {100: "terminal", 300: "background"}
+        self.play({100: self.term(utime=200), 300: self.bg(utime=30), 500: self.command(40)},
+                  codex=codex)
+        for _ in range(3):
+            line = self.only(self.play({100: self.term(utime=200), 300: self.bg(utime=30, cutime=45)},
+                                       codex=codex))
+            self.assertEqual((self.self_ticks(line), self.ticks(line)), (230, 45))
+
+    def reaped_during_the_scan(self, background_start):
+        """The background program is read by the scan and reaped by the terminal before the terminal
+        is read. Returns (self, tools) at the three samples."""
+        bg = stat(400, background_start, 300, utime=30)
+        term = lambda cutime=0: stat(1, 1000, 100, utime=200, cutime=cutime)
+        codex = {400: "terminal", 300: "background"}
+        series = [
+            self.only(self.play({300: bg, 400: term()}, codex=codex)),
+            self.only(self.play({300: bg, 400: term(30)}, codex=codex, reaped=(300,))),
+            self.only(self.play({400: term(30)}, codex={400: "terminal"})),
+        ]
+        return [(self.self_ticks(line), self.ticks(line)) for line in series]
+
+    def test_one_reaped_during_the_scan_is_counted_once(self):
+        # Plant: S-ROOTRECHECK (a process of the session that the re-check finds gone is counted in
+        # its own times and in its reaper's too).
+        self.assertEqual([sum(pair) for pair in self.reaped_during_the_scan(1100)], [230] * 3)
+
+    def test_the_one_that_names_it_reaped_during_the_scan_is_counted_once(self):
+        # Plant: S-ROOTRECHECK (as above).
+        self.assertEqual([sum(pair) for pair in self.reaped_during_the_scan(900)], [230] * 3)
+
+
+class CodexBesideClaude(CodexBase):
+    """Claude Code and Codex at once, and one inside the other."""
+
+    def test_each_process_is_counted_in_one_session_alone(self):
+        # Plant: S-SHAREDGREEDY (the shared session's tools count every counted process).
+        # Plant: S-SHAREDLAST (the shared session's line written after the others).
+        procs = {
+            100: self.session(utime=10), 200: self.tool(100),
+            300: stat(1, 1100, 300, utime=20), 310: stat(300, 2100, 310, utime=200),
+            400: stat(1, 1200, 400, utime=30), 410: stat(400, 2200, 400, utime=400),
+            500: stat(1, 1300, 500, utime=40), 510: stat(500, 2300, 500, utime=800),
+        }
+        codex = {300: "background", 400: "terminal", 500: "own"}
+        for _ in range(2):
+            lines = self.play(procs, matching=(100,), codex=codex)
+            self.assertEqual(self.summary(lines), [
+                (self.KEY, "claude", None), ("300-1100", "codex", True),
+                ("500-1300", "codex", None)])
+            self.assertEqual([(self.self_ticks(l), self.ticks(l), l["tools"]["procs"])
+                              for l in lines],
+                             [(10, 100, 1), (50, 600, 2), (40, 800, 1)])
+
+    def test_a_codex_exec_that_claude_runs_is_claudes_tool(self):
+        # Plant: S-NESTEDCODEX (a codex exec is a session of its own whatever runs it).
+        procs = {100: self.session(), 200: self.tool(1), 300: stat(200, 3000, 100, utime=20),
+                 400: stat(300, 4000, 100, utime=300)}
+        for _ in range(2):
+            line = self.only(self.play(procs, matching=(100,), codex={300: "own"}))
+            self.assertEqual((line["session"], line.get("agent")), (self.KEY, "claude"))
+            self.assertEqual((line["tools"]["procs"], self.ticks(line)), (3, 321))
+
+    def test_a_claude_that_a_codex_command_runs_is_codexs_tool(self):
+        # Plant: S-CLAUDEUNDERCODEX (a claude under a Codex session is a session of its own).
+        procs = {100: self.session(), 200: self.tool(1), 300: stat(200, 3000, 100, utime=20),
+                 400: stat(300, 4000, 100, utime=300)}
+        for _ in range(2):
+            line = self.only(self.play(procs, matching=(300,), codex={100: "own"}))
+            self.assertEqual((line["session"], line.get("agent")), (self.KEY, "codex"))
+            self.assertEqual((line["tools"]["procs"], self.ticks(line)), (3, 321))
+
+    def test_a_claude_that_a_command_of_the_background_program_runs_is_the_shared_sessions(self):
+        # Plant: S-CLAUDEUNDERCODEX (as above).
+        procs = {100: self.session(), 300: stat(1, 1100, 300), 500: stat(300, 2000, 500, utime=1),
+                 600: stat(500, 3000, 500, utime=20)}
+        for _ in range(2):
+            line = self.only(self.play(procs, matching=(600,),
+                                       codex={100: "terminal", 300: "background"}))
+            self.assertIs(line.get("shared"), True)
+            self.assertEqual((line["tools"]["procs"], self.ticks(line)), (2, 21))
+
+    def test_one_that_a_command_already_counted_runs_is_the_shared_sessions_too(self):
+        # Plant: S-UNDERHELD (whatever a command that the shared session holds starts is a session of
+        # its own).
+        program, command = stat(1, 1100, 300), stat(300, 2000, 500, utime=1)
+        inner = stat(500, 3000, 500, utime=20)
+        for matching, codex in (((600,), {}), ((), {600: "own"})):
+            with self.subTest(codex=bool(codex)):
+                self.setUp()
+                self.play({300: program}, codex={300: "background"})
+                self.play({300: program, 500: command}, codex={300: "background"})
+                for _ in range(2):
+                    line = self.only(self.play({300: program, 500: command, 600: inner},
+                                               matching=matching, codex={300: "background", **codex}))
+                    self.assertIs(line.get("shared"), True)
+                    self.assertEqual((line["tools"]["procs"], self.ticks(line)), (2, 21))
+
+    def test_a_codex_terminal_under_claude_has_no_line_of_its_own(self):
+        # Plant: S-TERMINALROOT (a terminal is the shared session's own wherever it runs).
+        procs = {100: self.session(), 200: self.tool(1), 300: stat(200, 3000, 100, utime=20)}
+        for _ in range(2):
+            line = self.only(self.play(procs, matching=(100,), codex={300: "terminal"}))
+            self.assertEqual((line["session"], line.get("agent")), (self.KEY, "claude"))
+            self.assertEqual((line["tools"]["procs"], self.ticks(line)), (2, 21))
+
+    def test_the_background_program_that_such_a_terminal_starts_is_the_shared_sessions(self):
+        # Plant: S-BGOUTERMOST (the background program follows the outermost rule, so under Claude
+        # it is Claude's tool).
+        procs = {100: self.session(), 200: self.tool(1), 300: stat(200, 3000, 100, utime=20),
+                 500: stat(300, 3100, 500, utime=70), 600: stat(500, 4000, 500, utime=8)}
+        for _ in range(2):
+            lines = self.play(procs, matching=(100,),
+                              codex={300: "terminal", 500: "background"})
+            self.assertEqual(self.summary(lines),
+                             [(self.KEY, "claude", None), ("500-3100", "codex", True)])
+            self.assertEqual([(self.self_ticks(l), self.ticks(l), l["tools"]["procs"])
+                              for l in lines], [(0, 21, 2), (70, 8, 1)])
+
+    def first_counted_as_claudes(self):
+        """Claude runs a shell, whose child (PID 500) is not yet the background program, and has a
+        command of its own. Returns Claude's line."""
+        return self.only(self.play(
+            {100: self.session(utime=10), 200: self.tool(1),
+             500: stat(200, 3100, 500, utime=70), 600: stat(500, 4000, 500, utime=20)},
+            matching=(100,)))
+
+    def test_a_background_program_an_earlier_sample_counted_in_claude_is_taken_from_it(self):
+        # Plant: S-BGKEPT (a background program that a session holds stays that session's).
+        self.assertEqual(self.ticks(self.first_counted_as_claudes()), 91)
+        for _ in range(2):
+            lines = self.play(
+                {100: self.session(utime=10), 200: self.tool(1),
+                 500: stat(1, 3100, 500, utime=80), 600: stat(500, 4000, 500, utime=25)},
+                matching=(100,), codex={500: "background"})
+            self.assertEqual(self.summary(lines),
+                             [(self.KEY, "claude", None), ("500-3100", "codex", True)])
+            claude, shared = lines
+            # What the two had used when last counted as Claude's stays in its departed sum.
+            self.assertEqual((self.ticks(claude), self.departed(claude), claude["tools"]["procs"]),
+                             (91, 90, 1))
+            self.assertEqual((self.self_ticks(shared), self.ticks(shared),
+                              shared["tools"]["procs"]), (80, 25, 1))
+
+    def test_it_is_taken_from_an_ended_session_too(self):
+        # Plant: S-BGKEPT (as above).
+        self.first_counted_as_claudes()
+        lines = self.play(
+            {200: self.tool(1, ppid=1), 500: stat(1, 3100, 500, utime=80),
+             600: stat(500, 4000, 500, utime=25)}, codex={500: "background"})
+        self.assertEqual(self.summary(lines),
+                         [("500-3100", "codex", True), (self.KEY, "claude", None)])
+        shared, claude = lines
+        self.assertIs(claude.get("ended"), True)
+        self.assertEqual((self.ticks(claude), claude["tools"]["procs"]), (91, 1))
+        self.assertEqual((self.self_ticks(shared), self.ticks(shared)), (80, 25))
+
+    def test_one_the_shared_session_held_as_a_tool_becomes_its_own_process(self):
+        # Plant: S-BGSTAYSTOOL (a background program first seen as the session's tool stays one).
+        # A sample between the program's fork and its exec sees a child that does not match.
+        first = self.only(self.play({100: stat(1, 1000, 100, utime=5),
+                                     500: stat(100, 1100, 100, utime=40)},
+                                    codex={100: "terminal"}))
+        self.assertEqual((self.self_ticks(first), self.ticks(first)), (5, 40))
+        line = self.only(self.play({100: stat(1, 1000, 100, utime=5),
+                                    500: stat(100, 1100, 100, utime=50)},
+                                   codex={100: "terminal", 500: "background"}))
+        self.assertEqual(line["tools"]["procs"], 0)
+        # What it had used as a tool stays in the departed sum, and its own times are self's from
+        # here on.
+        self.assertEqual((self.ticks(line), self.departed(line)), (40, 40))
+        self.assertEqual(self.self_ticks(line), 5 + 10)
+
+    # --- into a shared session that has lines already ----------------------------
+
+    def taken_while_held(self, cut=0):
+        """The shared session has a terminal (PID 900). Claude's shell holds what is not yet the
+        background program (PID 500, 70 ticks) and its child (PID 600, 20 ticks); then it is, with 10
+        and 5 ticks more. Returns Claude's line and the shared session's at that sample."""
+        term = stat(1, 1100, 900, utime=5)
+        claude, shell = self.session(utime=10), self.tool(1)
+        first = self.play({100: claude, 200: shell, 500: stat(200, 3100, 500, utime=70, cutime=cut),
+                           600: stat(500, 4000, 500, utime=20), 900: term},
+                          matching=(100,), codex={900: "terminal"})
+        self.assertEqual([self.total(line) for line in first], [101 + cut, 5])
+        return self.play({100: claude, 200: shell, 500: stat(1, 3100, 500, utime=80, cutime=cut),
+                          600: stat(500, 4000, 500, utime=25), 900: term},
+                         matching=(100,), codex={500: "background", 900: "terminal"})
+
+    def test_a_process_taken_into_it_counts_there_from_then_on(self):
+        # Plant: S-TAKENROOTWHOLE (the time of its own that one had used before is in self too).
+        # Plant: S-TAKENTOOLWHOLE (what its child had used before is in tools too).
+        # Plant: S-TAKENWHOLE (all that was taken is counted from its start).
+        claude, shared = self.taken_while_held()
+        self.assertEqual((claude["session"], self.total(claude), self.departed(claude)),
+                         (self.KEY, 101, 90))
+        self.assertIs(shared.get("shared"), True)
+        self.assertEqual((self.self_ticks(shared), self.ticks(shared)), (5 + 10, 5))
+
+    def test_what_such_a_process_had_reaped_before_stays_where_it_was(self):
+        # Plant: S-TAKENWHOLE (as above).
+        claude, shared = self.taken_while_held(cut=30)
+        self.assertEqual((self.total(claude), self.self_ticks(shared), self.ticks(shared)),
+                         (131, 15, 5))
+
+    def test_what_such_a_process_still_owed_is_not_taken_from_the_shared_sessions_work(self):
+        # Plant: S-TAKENDEBT (a child that ended before the program was taken, and that it reaps
+        # after, is subtracted from what the shared session's ended processes used).
+        term, shell = stat(1, 1100, 900), self.tool(0)
+        program = lambda ppid, **kw: stat(ppid, 3100, 500, **kw)
+        done = stat(900, 1500, 900, utime=60)
+        self.play({100: self.session(), 200: shell, 500: program(200), 600: stat(500, 4000, 500, utime=40),
+                   900: term, 910: done}, matching=(100,), codex={900: "terminal"})
+        self.play({100: self.session(), 200: shell, 500: program(200), 900: term, 910: done},
+                  matching=(100,), codex={900: "terminal"})
+        for _ in range(2):
+            claude, shared = self.play(
+                {100: self.session(), 200: shell, 500: program(1, cutime=40), 900: term},
+                matching=(100,), codex={500: "background", 900: "terminal"})
+            self.assertEqual((self.total(claude), self.total(shared)), (40, 60))
+            self.assertEqual((self.departed(claude), self.departed(shared)), (40, 60))
+
+    def test_one_reaped_by_a_process_first_counted_then_is_counted_once(self):
+        # Plant: S-NEWREAPER (a process at its first sample here takes nothing off what it reaped).
+        # The shell a terminal ran under reaps it and becomes a terminal itself.
+        self.play({300: stat(1, 1100, 300), 600: stat(1, 900, 600), 700: stat(600, 1200, 600, utime=200)},
+                  codex={300: "background", 700: "terminal"})
+        for _ in range(2):
+            line = self.only(self.play(
+                {300: stat(1, 1100, 300), 600: stat(1, 900, 600, cutime=200)},
+                codex={300: "background", 600: "terminal"}))
+            self.assertEqual((self.self_ticks(line), self.ticks(line)), (200, 0))
+
+    # --- a session's process that runs something else ----------------------------
+
+    def test_a_session_whose_process_becomes_a_terminal_is_the_shared_one_under_the_same_name(self):
+        # Plant: S-BECOMESHARED (it keeps the agent and the working folder that it had).
+        self.play({100: self.session(utime=50), 200: self.tool(30)}, matching=(100,))
+        line = self.only(self.play({100: self.session(utime=60), 200: self.tool(35)},
+                                   codex={100: "terminal"}))
+        self.assertEqual((line["session"], line.get("agent"), line.get("shared"), line["cwd"]),
+                         (self.KEY, "codex", True, ""))
+        self.assertEqual((self.self_ticks(line), self.ticks(line)), (60, 35))
+
+    def test_a_session_whose_process_runs_the_other_agent_says_so(self):
+        # Plant: S-AGENTKEPT (a session keeps the agent that it started with).
+        procs = {100: self.session()}
+        self.assertEqual(self.only(self.play(procs, matching=(100,))).get("agent"), "claude")
+        self.assertEqual(self.only(self.play(procs, codex={100: "own"})).get("agent"), "codex")
+        self.assertEqual(self.only(self.play(procs, matching=(100,))).get("agent"), "claude")
+
+    # --- a session under what the shared session left ----------------------------
+
+    def test_a_session_under_what_the_shared_session_left_stays_one_when_that_is_live_again(self):
+        # Plant: S-BACKUNDERSHARED (it goes back into the shared session, which then counts all of
+        # its work a second time).
+        command = lambda ppid: stat(ppid, 1200, 500)
+        inner = lambda utime: stat(500, 1300, 500, utime=utime)
+        program = stat(1, 1100, 300)
+        self.play({300: program, 500: command(300), 600: inner(0)},
+                  codex={300: "background", 600: "own"})
+        for utime in (100, 900):
+            lines = self.play({500: command(1), 600: inner(utime)}, codex={600: "own"})
+            self.assertEqual({line["session"]: self.total(line) for line in lines},
+                             {"300-1100": 0, "600-1300": utime})
+        for _ in range(2):
+            lines = self.play({500: command(1), 600: inner(900), 700: stat(1, 5000, 700)},
+                              codex={600: "own", 700: "terminal"})
+            self.assertEqual({line["session"]: self.total(line) for line in lines},
+                             {"300-1100": 0, "600-1300": 900})
+
+
+class OrphanReadings(CodexBase):
+    """The processes of the orphan cases, with no case of its own.
+
+    In these cases E is a codex exec (PID 100, started at 1000), F another (PID 800, at 1200), C a
+    claude (PID 700, at 900), B the background program (PID 300, at 1100), and O an orphan under PID 1
+    (PID 500, at 2000, 40 ticks).
+    """
+
+    E, F, C, B = "100-1000", "800-1200", "700-900", "300-1100"
+
+    def e(self, **kw):
+        return stat(1, 1000, 100, **kw)
+
+    def f(self, **kw):
+        return stat(1, 1200, 800, **kw)
+
+    def c(self, **kw):
+        return stat(1, 900, 700, **kw)
+
+    def b(self, **kw):
+        return stat(1, 1100, 300, **kw)
+
+    def o(self, start=2000, utime=40):
+        return stat(1, start, 500, utime=utime)
+
+    def tools_by(self, lines):
+        return {line["session"]: self.ticks(line) for line in lines}
+
+    def inner(self, ppid=710):
+        """Claude's shell (PID 710) and the codex it runs (PID 720)."""
+        return {710: stat(700, 1500, 700), 720: stat(ppid, 1600, 700)}
+
+
+class CodexOrphans(OrphanReadings):
+    """Tier D: an orphan is given to a session by its CLAUDE_PID and by whether it has a
+    CODEX_THREAD_ID."""
+
+    # --- CODEX_THREAD_ID alone --------------------------------------------------
+
+    def test_a_thread_id_alone_with_one_codex_session_is_that_sessions(self):
+        # Plant: S-THREADOFF (a CODEX_THREAD_ID gives an orphan to nobody).
+        self.threads = {500}
+        codex = {100: "own"}
+        for _ in range(2):
+            lines = self.play({100: self.e(), 500: self.o(), 700: self.c()}, matching=(700,),
+                              codex=codex)
+            self.assertEqual(self.tools_by(lines), {self.E: 40, self.C: 0})
+
+    def test_the_one_codex_session_may_have_ended(self):
+        # Plant: S-THREADLIVEONLY (only a live Codex session takes an orphan by its thread).
+        self.play({100: self.e(), 200: self.tool(10)}, codex={100: "own"})
+        self.threads = {500}
+        line = self.only(self.play({200: self.tool(10, ppid=1), 500: self.o()}))
+        self.assertEqual((line["session"], line.get("ended"), self.ticks(line)), (self.E, True, 50))
+
+    def test_it_may_be_the_shared_session(self):
+        # Plant: S-THREADOWNONLY (only an exec takes an orphan by its thread).
+        self.threads = {500}
+        line = self.only(self.play({300: self.b(), 500: self.o()}, codex={300: "background"}))
+        self.assertEqual((line["session"], self.ticks(line)), (self.B, 40))
+
+    def test_with_two_codex_sessions_it_is_nobodys(self):
+        # Plant: S-GUESS (of several Codex sessions, one is taken to own the orphan).
+        self.threads = {500}
+        codex = {100: "own", 800: "own"}
+        for _ in range(3):
+            lines = self.play({100: self.e(), 500: self.o(), 800: self.f()}, codex=codex)
+            self.assertEqual(self.tools_by(lines), {self.E: 0, self.F: 0})
+
+    def test_it_stays_nobodys_once_only_one_is_left(self):
+        # Plant: S-REFUSEFORGET (a refused orphan is looked at again at the next sample).
+        self.threads = {500}
+        self.play({100: self.e(), 500: self.o(), 800: self.f()}, codex={100: "own", 800: "own"})
+        for _ in range(3):
+            line = self.only(self.play({100: self.e(), 500: self.o()}, codex={100: "own"}))
+            self.assertEqual((line["session"], self.ticks(line)), (self.E, 0))
+
+    def test_the_refusal_is_the_processs_not_its_pids(self):
+        # Plant: S-REFUSEDPID (the refusal kept by PID, so a later process of that PID has it).
+        self.threads = {500}
+        self.play({100: self.e(), 500: self.o(), 800: self.f()}, codex={100: "own", 800: "own"})
+        self.play({100: self.e()}, codex={100: "own"})
+        line = self.only(self.play({100: self.e(), 500: self.o(start=3000)}, codex={100: "own"}))
+        self.assertEqual(self.ticks(line), 40)
+
+    def test_a_refused_orphan_is_still_taken_by_the_process_tree(self):
+        # Plant: S-REFUSEDNEVER (a refused process is never claimed, also as a live descendant).
+        self.threads = {500}
+        codex = {100: "own", 800: "own"}
+        lines = self.play({100: self.e(), 200: self.tool(1), 500: self.o(), 800: self.f()},
+                          codex=codex)
+        self.assertEqual(self.tools_by(lines), {self.E: 1, self.F: 0})
+        # Its new parent is E's tool, as under a subreaper.
+        lines = self.play({100: self.e(), 200: self.tool(1),
+                           500: stat(200, 2000, 500, utime=40), 800: self.f()}, codex=codex)
+        self.assertEqual(self.tools_by(lines), {self.E: 41, self.F: 0})
+
+    def test_a_session_that_started_after_it_is_no_candidate(self):
+        # Plant: S-THREADNOSTART (a Codex session that started after the orphan counted as one it
+        # could be).
+        self.threads = {500}
+        codex = {100: "own", 800: "own"}
+        lines = self.play({100: self.e(), 500: self.o(start=1100), 800: self.f()}, codex=codex)
+        self.assertEqual(self.tools_by(lines), {self.E: 40, self.F: 0})
+
+    def test_an_orphan_older_than_the_only_codex_session_is_nobodys(self):
+        # Plant: S-THREADNOSTART (as above).
+        self.threads = {500}
+        lines = self.play({100: self.e(), 500: self.o(start=950), 700: self.c()},
+                          matching=(700,), codex={100: "own"})
+        self.assertEqual(self.tools_by(lines), {self.E: 0, self.C: 0})
+
+    def test_with_no_candidate_it_is_looked_at_again(self):
+        # Plant: S-NONEREFUSED (an orphan that no session could own is refused for good).
+        self.threads = {500}
+        orphan = self.o(start=1100)
+        lines = self.play({500: orphan, 700: self.c(), 800: self.f()}, matching=(700,),
+                          codex={800: "own"})
+        self.assertEqual(self.tools_by(lines), {self.C: 0, self.F: 0})
+        # E, which started before the orphan, matches from this sample on.
+        lines = self.play({100: self.e(), 500: orphan, 700: self.c(), 800: self.f()},
+                          matching=(700,), codex={100: "own", 800: "own"})
+        self.assertEqual(self.tools_by(lines), {self.C: 0, self.E: 40, self.F: 0})
+
+    def test_a_claude_pid_that_names_nobody_leaves_it_to_the_thread(self):
+        # Plant: S-NOBODYNOTHREAD (an orphan with any CLAUDE_PID is never given by its thread).
+        self.threads = {500}
+        self.named = {500: 999}
+        line = self.only(self.play({100: self.e(), 500: self.o()}, codex={100: "own"}))
+        self.assertEqual(self.ticks(line), 40)
+
+    # --- CLAUDE_PID that names a Codex session ----------------------------------
+
+    def test_a_claude_pid_that_names_a_codex_sessions_process_decides_as_before(self):
+        # Plant: S-NAMEDCODEX (a CLAUDE_PID that names a process a Codex session holds is passed
+        # over, so with two Codex sessions the orphan is refused).
+        self.threads = {500}
+        self.named = {500: 200}
+        lines = self.play({100: self.e(), 200: self.tool(10, pid_start=1500), 500: self.o(),
+                           800: self.f()}, codex={100: "own", 800: "own"})
+        self.assertEqual(self.tools_by(lines), {self.E: 50, self.F: 0})
+
+    def test_a_claude_pid_never_names_a_codex_session_that_ended(self):
+        # Plant: S-ENDEDCODEXNAMED (an ended Codex session named by a CLAUDE_PID).
+        self.play({100: self.e(), 200: self.tool(10)}, codex={100: "own"})
+        self.named = {500: 100}
+        line = self.only(self.play({200: self.tool(10, ppid=1), 500: self.o()}))
+        self.assertEqual((line.get("ended"), self.ticks(line)), (True, 10))
+
+    # --- both, and CLAUDE_PID names a Claude Code session -----------------------
+
+    def both(self, carried=True, thread=True, extra=None, extra_codex=None, orphan=2000):
+        """C, B and the orphan O, which names C. With `carried`, B's CLAUDE_PID is C's too."""
+        self.named = {500: 700}
+        if carried:
+            self.named[300] = 700
+        self.threads = {500} if thread else set()
+        procs = {300: self.b(), 500: self.o(start=orphan), 700: self.c()}
+        procs.update(extra or {})
+        codex = {300: "background"}
+        codex.update(extra_codex or {})
+        return self.tools_by(self.play(procs, matching=(700,), codex=codex))
+
+    def test_it_is_claudes_when_no_background_program_has_that_claude_pid(self):
+        # Plant: S-BOTHTOCODEX (an orphan with a CODEX_THREAD_ID is Codex's whatever the background
+        # program carries).
+        self.assertEqual(self.both(carried=False), {self.C: 40, self.B: 0})
+
+    def test_it_is_the_shared_sessions_when_the_background_program_has_that_claude_pid(self):
+        # Plant: S-BOTHTOCLAUDE (CLAUDE_PID decides alone, as in version 3).
+        self.assertEqual(self.both(), {self.C: 0, self.B: 40})
+
+    def test_with_no_thread_id_it_is_claudes(self):
+        # Plant: S-NOTHREADNEEDED (the background program's CLAUDE_PID decides without a thread).
+        self.assertEqual(self.both(thread=False), {self.C: 40, self.B: 0})
+
+    def test_one_older_than_the_shared_session_is_claudes(self):
+        # Plant: S-CARRIERNOSTART (the shared session takes an orphan that started before it).
+        self.assertEqual(self.both(orphan=1050), {self.C: 40, self.B: 0})
+
+    def test_a_terminals_claude_pid_is_not_a_background_programs(self):
+        # Plant: S-TERMINALPIDS (a terminal's CLAUDE_PID kept beside the background programs').
+        self.named = {500: 700, 300: 700}
+        self.threads = {500}
+        lines = self.play({300: self.b(), 500: self.o(), 700: self.c()}, matching=(700,),
+                          codex={300: "terminal"})
+        self.assertEqual(self.tools_by(lines), {self.C: 40, self.B: 0})
+
+    def test_the_claude_pid_is_kept_when_the_background_program_ends(self):
+        # Plant: S-PIDSDROPPED (the CLAUDE_PID of a background program forgotten when it ends).
+        self.named = {300: 700}
+        codex = {100: "terminal", 300: "background"}
+        term = stat(1, 1000, 100)
+        self.play({100: term, 300: self.b(), 700: self.c()}, matching=(700,), codex=codex)
+        self.play({100: term, 700: self.c()}, matching=(700,), codex={100: "terminal"})
+        self.named[500] = 700
+        self.threads = {500}
+        lines = self.play({100: term, 500: self.o(), 700: self.c()}, matching=(700,),
+                          codex={100: "terminal"})
+        self.assertEqual(self.tools_by(lines), {self.C: 0, self.E: 40})
+
+    def test_the_shared_session_takes_it_when_it_has_ended(self):
+        # Plant: S-BOTHLIVEONLY (only a live shared session takes it).
+        command = stat(300, 1500, 600, utime=5)
+        self.named = {300: 700}
+        self.play({300: self.b(), 600: command, 700: self.c()}, matching=(700,),
+                  codex={300: "background"})
+        self.named[500] = 700
+        self.threads = {500}
+        lines = self.play({500: self.o(), 600: stat(1, 1500, 600, utime=5), 700: self.c()},
+                          matching=(700,))
+        self.assertEqual(self.tools_by(lines), {self.C: 0, self.B: 45})
+
+    def test_a_claude_session_that_has_ended_is_named_as_a_live_one_is(self):
+        # Plant: S-BOTHENDEDCLAUDE (the thread is not looked at for an ended Claude Code session).
+        self.named = {300: 700}
+        self.play({300: self.b(), 700: self.c(), 710: stat(700, 1500, 700, utime=3)},
+                  matching=(700,), codex={300: "background"})
+        self.named[500] = 700
+        self.threads = {500}
+        lines = self.play({300: self.b(), 500: self.o(), 710: stat(1, 1500, 700, utime=3)},
+                          codex={300: "background"})
+        self.assertEqual(self.tools_by(lines), {self.C: 3, self.B: 40})
+
+    # --- another Codex inside that Claude Code session ----------------------------
+
+    def test_it_is_nobodys_while_another_codex_runs_inside_that_claude_session(self):
+        # Plant: S-NOOWNCHECK (a codex exec inside the Claude Code session not looked at).
+        self.assertEqual(self.both(extra=self.inner(), extra_codex={720: "own"}),
+                         {self.C: 0, self.B: 0})
+        for _ in range(3):
+            self.assertEqual(self.both(), {self.C: 0, self.B: 0})
+
+    def test_it_is_nobodys_when_one_ran_there_at_the_sample_before(self):
+        # Plant: S-OWNNOWONLY (only the Codex processes of this sample are looked at).
+        self.named = {300: 700}
+        procs = {300: self.b(), 700: self.c()}
+        procs.update(self.inner())
+        self.play(procs, matching=(700,), codex={300: "background", 720: "own"})
+        self.assertEqual(self.both(), {self.C: 0, self.B: 0})
+
+    def test_one_that_ran_there_two_samples_before_does_not_count(self):
+        # Plant: S-OWNEVER (a codex exec that ever ran inside the Claude Code session counts).
+        self.named = {300: 700}
+        procs = {300: self.b(), 700: self.c()}
+        procs.update(self.inner())
+        self.play(procs, matching=(700,), codex={300: "background", 720: "own"})
+        self.play({300: self.b(), 700: self.c()}, matching=(700,), codex={300: "background"})
+        self.assertEqual(self.both(), {self.C: 0, self.B: 40})
+
+    def test_a_terminal_inside_that_claude_session_is_not_another_codex(self):
+        # Plant: S-TERMINALCOUNTS (a terminal inside the Claude Code session counts as another
+        # Codex).
+        self.assertEqual(self.both(extra=self.inner(), extra_codex={720: "terminal"}),
+                         {self.C: 0, self.B: 40})
+
+    def test_a_codex_that_claude_did_not_run_is_not_inside_it(self):
+        # Plant: S-ANYOWN (any codex exec on the host counts as one inside the session).
+        by = self.both(extra={800: self.f()}, extra_codex={800: "own"})
+        self.assertEqual(by, {self.C: 0, self.B: 40, self.F: 0})
+
+    # --- what is under a refused orphan -------------------------------------------
+
+    def test_what_a_refused_orphan_starts_is_nobodys_too(self):
+        # Plant: S-REFUSEDCHILD (a child of a refused orphan judged by its own environment alone).
+        # Plant: S-REFUSEDPARENTONLY (only the child itself, and not what is further below).
+        self.threads = {450, 500, 600}
+        self.play({100: self.e(), 500: self.o(), 800: self.f()}, codex={100: "own", 800: "own"})
+        self.play({100: self.e(), 500: self.o()}, codex={100: "own"})
+        for _ in range(2):
+            line = self.only(self.play(
+                {100: self.e(), 500: self.o(), 600: stat(500, 3000, 600, utime=7),
+                 450: stat(600, 3100, 450, utime=9)}, codex={100: "own"}))
+            self.assertEqual((line["session"], self.ticks(line)), (self.E, 0))
+        # Also once the orphan and its child are gone.
+        line = self.only(self.play({100: self.e(), 450: stat(1, 3100, 450, utime=9)},
+                                   codex={100: "own"}))
+        self.assertEqual(self.ticks(line), 0)
+
+    # --- what is read of an environment -----------------------------------------
+
+    def test_an_orphan_whose_claude_pid_could_not_be_read_is_nobodys(self):
+        # Plant: S-ORPHANUNREAD (a CLAUDE_PID that could not be read counts as none, so the thread
+        # alone decides).
+        # Plant: S-UNREADASKED (it is read again at the next sample, when the Codex sessions that count
+        # can be others).
+        self.named, self.threads = {500: 700}, {500}
+        procs = {100: self.e(), 500: self.o(), 700: self.c()}
+        for unread in ({500}, set(), set()):
+            self.unreadable = unread
+            lines = self.play(procs, matching=(700,), codex={100: "own"})
+            self.assertEqual(self.tools_by(lines), {self.E: 0, self.C: 0})
+        self.assertEqual(self.environ_opens.count(500), 1)
+
+    def test_nor_is_it_given_to_a_codex_seen_only_after_that(self):
+        # Plant: S-ORPHANUNREAD (as above).
+        # The process that becomes the codex exec is older than the orphan.
+        self.named, self.threads = {500: 700}, {500}
+        procs = {100: self.e(), 500: self.o(), 700: self.c()}
+        self.unreadable = {500}
+        self.play(procs, matching=(700,))
+        self.unreadable = set()
+        for _ in range(2):
+            lines = self.play(procs, matching=(700,), codex={100: "own"})
+            self.assertEqual(self.tools_by(lines), {self.E: 0, self.C: 0})
+
+    def test_an_orphan_whose_thread_could_not_be_read_is_nobodys(self):
+        # Plant: S-THREADUNREAD (a thread that could not be read counts as none).
+        # Plant: S-THREADASKED (it is read again at the next sample).
+        self.named = {300: 700, 500: 700}
+        self.threads = {500}
+        with mock.patch.object(self.module, "codex_thread_of", lambda pid: self.module.UNREAD):
+            self.play({300: self.b(), 500: self.o(), 700: self.c()}, matching=(700,),
+                      codex={300: "background"})
+        for _ in range(2):
+            lines = self.play({300: self.b(), 500: self.o(), 700: self.c()}, matching=(700,),
+                              codex={300: "background"})
+            self.assertEqual(self.tools_by(lines), {self.B: 0, self.C: 0})
+
+    def test_no_thread_is_read_while_no_codex_session_is_held(self):
+        # Plant: S-THREADALWAYS (the thread read of every process whose CLAUDE_PID is read).
+        self.named = {600: 700}
+        for _ in range(2):
+            self.play({500: self.o(), 600: stat(1, 2000, 600), 700: self.c()}, matching=(700,))
+        self.assertEqual(self.thread_reads, [])
+
+    def test_no_thread_is_read_where_claude_pid_alone_decides(self):
+        # Plant: S-THREADALWAYS (as above).
+        # O names C, which no background program carries; P names a process of E's.
+        self.named = {500: 700, 600: 200}
+        lines = self.play({100: self.e(), 200: self.tool(1, pid_start=1500), 500: self.o(),
+                           600: stat(1, 2000, 600), 700: self.c()},
+                          matching=(700,), codex={100: "own"})
+        self.assertEqual(self.tools_by(lines), {self.E: 1, self.C: 40})
+        self.assertEqual(self.thread_reads, [])
+
+    def test_a_thread_is_read_once_a_process_and_only_of_one_tier_d_may_read(self):
+        # Plant: S-THREADTWICE (the thread read again at each sample).
+        # Plant: S-THREADOWNED (the thread read of a process tier D does not read).
+        self.threads = set()
+        for _ in range(3):
+            self.play({100: self.e(), 200: self.tool(1), 500: self.o(),
+                       600: self.o(start=500), 610: stat(1, 2000, 610, state=b"Z")},
+                      codex={100: "own"})
+        self.assertEqual(self.thread_reads, [500])
+
+class CodexCarriers(OrphanReadings):
+    """Tier D, an orphan with a CODEX_THREAD_ID whose CLAUDE_PID names a Claude Code session: the Codex
+    sessions that carry that CLAUDE_PID, and those whose own could not be read (the pins' change of
+    step 1).
+
+    Here O names C. E, where a case says it carries, is an own session outside C.
+    """
+
+    def judged(self, carriers=(), procs=None, codex=None):
+        """One sample of C, O, E and `procs`, with those of `carriers` carrying C's PID."""
+        self.named[500] = 700
+        for pid in carriers:
+            self.named[pid] = 700
+        self.threads = {500}
+        readings = {100: self.e(), 500: self.o(), 700: self.c()}
+        readings.update(procs or {})
+        kinds = {100: "own"}
+        kinds.update(codex or {})
+        return self.tools_by(self.play(readings, matching=(700,), codex=kinds))
+
+    def test_an_own_session_that_carries_it_takes_the_orphan(self):
+        # Plant: S-OWNNOTCARRIER (the CLAUDE_PID of a session that runs alone not read).
+        for _ in range(2):
+            self.assertEqual(self.judged(carriers=(100,)), {self.E: 40, self.C: 0})
+
+    def test_with_two_carriers_it_is_nobodys_also_once_one_is_left(self):
+        # Plant: S-TWOCARRIERS (of several sessions that carry it, one is taken).
+        both = self.judged(carriers=(100, 300), procs={300: self.b()}, codex={300: "background"})
+        self.assertEqual(both, {self.E: 0, self.B: 0, self.C: 0})
+        for _ in range(3):
+            self.assertEqual(self.judged(), {self.E: 0, self.C: 0})
+
+    def test_a_carrier_and_a_codex_inside_that_claude_session_leave_it_nobodys(self):
+        # Plant: S-NOOWNCHECK (a codex exec inside the Claude Code session not looked at).
+        got = self.judged(carriers=(100,), procs=self.inner(), codex={720: "own"})
+        self.assertEqual(got, {self.E: 0, self.C: 0})
+
+    def test_an_environment_that_cannot_be_read_leaves_it_nobodys(self):
+        # Plant: S-UNKNOWNASNONE (an environment that cannot be read counts as holding no
+        # CLAUDE_PID).
+        self.unreadable = {100}
+        for _ in range(3):
+            self.assertEqual(self.judged(), {self.E: 0, self.C: 0})
+
+    def test_an_environment_that_comes_back_empty_is_unknown_too(self):
+        # Plant: S-EMPTYASNONE (an empty environment counts as holding no CLAUDE_PID).
+        self.empty = {100}
+        for _ in range(3):
+            self.assertEqual(self.judged(), {self.E: 0, self.C: 0})
+
+    def test_a_carrier_beside_an_unknown_takes_nothing(self):
+        # Plant: S-UNKNOWNPASSED (one carrier takes it whatever could not be read).
+        self.unreadable = {800}
+        got = self.judged(carriers=(100,), procs={800: self.f()}, codex={800: "own"})
+        self.assertEqual(got, {self.E: 0, self.F: 0, self.C: 0})
+
+    def test_an_unknown_stays_one_once_its_process_is_gone(self):
+        # Plant: S-UNKNOWNDROPPED (what could not be read is forgotten when the process ends).
+        self.unreadable = {300}
+        term = stat(1, 1000, 100)
+        self.play({100: term, 300: self.b(), 700: self.c()}, matching=(700,),
+                  codex={100: "terminal", 300: "background"})
+        self.play({100: term, 700: self.c()}, matching=(700,), codex={100: "terminal"})
+        self.named = {500: 700}
+        self.threads = {500}
+        lines = self.play({100: term, 500: self.o(), 700: self.c()}, matching=(700,),
+                          codex={100: "terminal"})
+        self.assertEqual(self.tools_by(lines), {self.E: 0, self.C: 0})
+
+    def test_a_read_that_failed_is_tried_again(self):
+        # Plant: S-NORETRY (a CLAUDE_PID that could not be read is not asked for again).
+        self.unreadable = {100}
+        self.play({100: self.e(), 700: self.c()}, matching=(700,), codex={100: "own"})
+        self.unreadable = set()
+        self.assertEqual(self.judged(carriers=(100,)), {self.E: 40, self.C: 0})
+
+    def test_a_read_that_found_none_is_not_made_again(self):
+        # Plant: S-REREAD (the CLAUDE_PID of a session's own process read at every sample).
+        reads = []
+        for _ in range(3):
+            self.play({100: self.e(), 700: self.c()}, matching=(700,), codex={100: "own"})
+            reads.append(self.environ_opens.count(100))
+        self.assertGreater(reads[0], 0, "It was not read")
+        self.assertEqual(reads, [reads[0]] * 3)
+
+    def test_a_terminals_environment_is_not_read(self):
+        # Plant: S-TERMINALPIDS (a terminal's CLAUDE_PID kept beside the background programs').
+        self.unreadable = {300}
+        self.named = {500: 700}
+        self.threads = {500}
+        lines = self.play({300: self.b(), 500: self.o(), 700: self.c()}, matching=(700,),
+                          codex={300: "terminal"})
+        self.assertEqual(self.tools_by(lines), {self.C: 40, self.B: 0})
+        self.assertNotIn(300, self.environ_opens)
+
+    def later(self, carriers=(), unreadable=()):
+        """A codex exec that started after the orphan, beside E."""
+        self.unreadable = set(unreadable)
+        return self.judged(carriers=carriers, procs={800: stat(1, 2500, 800)}, codex={800: "own"})
+
+    def test_a_session_that_started_after_the_orphan_is_no_carrier(self):
+        # Plant: S-CARRIERNOSTART (a session that started after the orphan counted as a carrier, or
+        # as an unknown).
+        self.assertEqual(self.later(carriers=(800,)), {self.E: 0, "800-2500": 0, self.C: 40})
+
+    def test_a_session_that_started_after_the_orphan_is_no_unknown(self):
+        # Plant: S-CARRIERNOSTART (as above).
+        self.assertEqual(self.later(unreadable=(800,)), {self.E: 0, "800-2500": 0, self.C: 40})
+
+    def test_a_process_of_it_that_started_after_the_orphan_carries_nothing(self):
+        # Plant: S-CARRIERSESSIONSTART (the start of the session looked at, and not of the process that
+        # carries it).
+        self.named = {300: 700, 500: 700}
+        self.threads = {500}
+        lines = self.play({100: stat(1, 950, 100), 300: stat(1, 2500, 300), 500: self.o(),
+                           700: self.c()}, matching=(700,),
+                          codex={100: "terminal", 300: "background"})
+        self.assertEqual(self.tools_by(lines), {"100-950": 0, self.C: 40})
+
+    def test_nor_is_such_a_process_an_unknown(self):
+        # Plant: S-CARRIERSESSIONSTART (as above).
+        self.named, self.unreadable = {500: 700}, {300}
+        self.threads = {500}
+        lines = self.play({100: stat(1, 950, 100), 300: stat(1, 2500, 300), 500: self.o(),
+                           700: self.c()}, matching=(700,),
+                          codex={100: "terminal", 300: "background"})
+        self.assertEqual(self.tools_by(lines), {"100-950": 0, self.C: 40})
+
+    def test_beside_a_carrier_such_a_process_is_no_unknown_either(self):
+        # Plant: S-UNKNOWNANYSTART (a process of the carrier's that started after the orphan, and whose
+        # own could not be read, makes the orphan nobody's).
+        self.named, self.unreadable = {300: 700, 500: 700}, {400}
+        self.threads = {500}
+        lines = self.play({300: self.b(), 400: stat(1, 2500, 400), 500: self.o(), 700: self.c()},
+                          matching=(700,), codex={300: "background", 400: "background"})
+        self.assertEqual(self.tools_by(lines), {self.B: 40, self.C: 0})
+
+    def test_an_ended_session_that_carries_it_and_has_work_left_takes_it(self):
+        # Plant: S-CARRIERLIVEONLY (only a live Codex session takes an orphan it carries).
+        self.named = {100: 700}
+        self.play({100: self.e(), 200: self.tool(10), 700: self.c()}, matching=(700,),
+                  codex={100: "own"})
+        self.named[500] = 700
+        self.threads = {500}
+        lines = self.play({200: self.tool(10, ppid=1), 500: self.o(), 700: self.c()},
+                          matching=(700,))
+        self.assertEqual(self.tools_by(lines), {self.E: 50, self.C: 0})
+
+    def test_what_a_session_leaves_is_judged_at_the_sample_that_finds_it_ended(self):
+        # Plant: S-CARRIERDROPPED (an ended Codex session with nothing left forgotten before the
+        # orphans are looked at).
+        self.named = {100: 700}
+        self.play({100: self.e(), 700: self.c()}, matching=(700,), codex={100: "own"})
+        self.named[500] = 700
+        self.threads = {500}
+        lines = self.play({500: self.o(), 700: self.c()}, matching=(700,))
+        self.assertEqual(self.tools_by(lines), {self.E: 40, self.C: 0})
+
+
+NO_CODEX_V3 = r"""[
+[{"kind": "session", "seq": 1, "session": "100-1000", "cwd": "/made-up/a", "self": {"cpu_s": 0.7,
+    "pss_kib": 300, "rss_kib": 200}, "tools": {"cpu_s": 6.9, "pss_kib": 2130, "rss_kib": 1420,
+    "procs": 3, "departed_cpu_s": 0.0, "orphan_procs": 0},
+    "transcript_id": "11111111-2222-4333-8444-555555555555"},
+ {"kind": "session", "seq": 1, "session": "500-1200", "cwd": "/made-up/b", "self": {"cpu_s": 0.11,
+    "pss_kib": 1500, "rss_kib": 1000}, "tools": {"cpu_s": 0.05, "pss_kib": 1530, "rss_kib": 1020,
+    "procs": 1, "departed_cpu_s": 0.0, "orphan_procs": 0}}],
+[{"kind": "session", "seq": 2, "session": "100-1000", "cwd": "/made-up/a", "self": {"cpu_s": 0.7,
+    "pss_kib": 300, "rss_kib": 200}, "tools": {"cpu_s": 7.75, "pss_kib": 3900, "rss_kib": 2600,
+    "procs": 3, "departed_cpu_s": 0.0, "orphan_procs": 1},
+    "transcript_id": "11111111-2222-4333-8444-555555555555"},
+ {"kind": "session", "seq": 2, "session": "500-1200", "cwd": "/made-up/b", "self": {"cpu_s": 0.13,
+    "pss_kib": 1500, "rss_kib": 1000}, "tools": {"cpu_s": 0.09, "pss_kib": 1530, "rss_kib": 1020,
+    "procs": 1, "departed_cpu_s": 0.0, "orphan_procs": 0}}],
+[{"kind": "session", "seq": 3, "session": "300-3000", "cwd": "/made-up/n", "self": {"cpu_s": 0.9,
+    "pss_kib": 900, "rss_kib": 600}, "tools": {"cpu_s": 0.0, "pss_kib": 0, "rss_kib": 0,
+    "procs": 0, "departed_cpu_s": 0.0, "orphan_procs": 0}},
+ {"kind": "session", "seq": 3, "session": "500-1200", "cwd": "/made-up/b", "self": {"cpu_s": 0.15,
+    "pss_kib": 1500, "rss_kib": 1000}, "tools": {"cpu_s": 0.09, "pss_kib": 0, "rss_kib": 0,
+    "procs": 0, "departed_cpu_s": 0.09, "orphan_procs": 0}},
+ {"kind": "session", "seq": 3, "session": "100-1000", "cwd": "/made-up/a", "ended": true,
+    "self": {"cpu_s": 0.7, "pss_kib": 0, "rss_kib": 0}, "tools": {"cpu_s": 8.0, "pss_kib": 3000,
+    "rss_kib": 2000, "procs": 2, "departed_cpu_s": 4.25, "orphan_procs": 2},
+    "transcript_id": "11111111-2222-4333-8444-555555555555"}],
+[{"kind": "session", "seq": 4, "session": "300-3000", "cwd": "/made-up/n", "self": {"cpu_s": 0.95,
+    "pss_kib": 900, "rss_kib": 600}, "tools": {"cpu_s": 0.0, "pss_kib": 0, "rss_kib": 0,
+    "procs": 0, "departed_cpu_s": 0.0, "orphan_procs": 0}},
+ {"kind": "session", "seq": 4, "session": "500-1200", "cwd": "/made-up/b", "self": {"cpu_s": 0.17,
+    "pss_kib": 1500, "rss_kib": 1000}, "tools": {"cpu_s": 0.09, "pss_kib": 0, "rss_kib": 0,
+    "procs": 0, "departed_cpu_s": 0.09, "orphan_procs": 0}},
+ {"kind": "session", "seq": 4, "session": "100-1000", "cwd": "/made-up/a", "ended": true,
+    "self": {"cpu_s": 0.7, "pss_kib": 0, "rss_kib": 0}, "tools": {"cpu_s": 8.15, "pss_kib": 3000,
+    "rss_kib": 2000, "procs": 2, "departed_cpu_s": 4.25, "orphan_procs": 2},
+    "transcript_id": "11111111-2222-4333-8444-555555555555"}],
+[{"kind": "session", "seq": 5, "session": "300-3000", "cwd": "/made-up/n", "self": {"cpu_s": 0.99,
+    "pss_kib": 900, "rss_kib": 600}, "tools": {"cpu_s": 0.0, "pss_kib": 0, "rss_kib": 0,
+    "procs": 0, "departed_cpu_s": 0.0, "orphan_procs": 0}},
+ {"kind": "session", "seq": 5, "session": "500-1200", "cwd": "/made-up/b", "self": {"cpu_s": 0.19,
+    "pss_kib": 1500, "rss_kib": 1000}, "tools": {"cpu_s": 0.09, "pss_kib": 0, "rss_kib": 0,
+    "procs": 0, "departed_cpu_s": 0.09, "orphan_procs": 0}}],
+[{"kind": "session", "seq": 6, "session": "500-1200", "cwd": "/made-up/b", "self": {"cpu_s": 0.21,
+    "pss_kib": 1500, "rss_kib": 1000}, "tools": {"cpu_s": 0.09, "pss_kib": 0, "rss_kib": 0,
+    "procs": 0, "departed_cpu_s": 0.09, "orphan_procs": 0}}]
+]"""
+
+
+class NoCodexHost(CodexBase):
+    """A host with no Codex: its session lines are version 3's, plus "agent" alone.
+
+    The expected lines were made by agentspace-sample 3 itself over these samples, "t" left out.
+    """
+
+    def samples(self):
+        """(procs, matching, {pid: CLAUDE_PID}, {pid: transcript}) a sample: a session with a tool and
+        a claude under it, a second session, a reaped child, an orphan that names the first, its end,
+        the nested claude as a session, and its end."""
+        s = lambda cutime=100: stat(1, 1000, 100, utime=50, stime=20, cutime=cutime, cstime=30)
+        other = lambda utime: stat(1, 1200, 500, utime=utime, stime=1)
+        child = lambda utime: stat(500, 1250, 500, utime=utime)
+        nested = lambda ppid, utime: stat(ppid, 3000, 300, utime=utime)
+        orphan = lambda utime: stat(1, 2500, 800, utime=utime)
+        ids = {100: ID_ONE}
+        return [
+            ({100: s(), 200: stat(100, 2000, 100, utime=300), 210: stat(100, 2100, 100, utime=200),
+              300: nested(200, 60), 500: other(10), 510: child(5)}, (100, 300, 500), {}, ids),
+            ({100: s(315), 200: stat(100, 2000, 100, utime=310), 300: nested(200, 80),
+              500: other(12), 510: child(9), 800: orphan(40)}, (100, 300, 500), {800: 100}, ids),
+            ({200: stat(1, 2000, 100, utime=320), 300: nested(200, 90), 500: other(14),
+              800: orphan(55)}, (300, 500), {800: 100}, ids),
+            ({200: stat(1, 2000, 100, utime=330), 300: nested(200, 95), 500: other(16),
+              800: orphan(60)}, (300, 500), {800: 100}, ids),
+            ({300: nested(1, 99), 500: other(18)}, (300, 500), {}, ids),
+            ({500: other(20)}, (500,), {}, ids),
+        ]
+
+    def test_its_session_lines_are_version_3s_with_agent_alone_added(self):
+        # Plant: S-SHAREDFALSE (every line carries "shared": false).
+        # Plant: S-CLAUDECHANGED (a Claude Code session's tools no longer hold what its own process
+        # had reaped).
+        got = []
+        for procs, matching, named, transcripts in self.samples():
+            self.named, self.transcripts = named, transcripts
+            self.cwds = {100: "/made-up/a", 300: "/made-up/n", 500: "/made-up/b"}
+            lines = self.play(procs, matching=matching)
+            for line in lines:
+                self.assertEqual(line.pop("agent", None), "claude")
+                del line["t"]
+            got.append(lines)
+        expected = json.loads(NO_CODEX_V3)
+        self.assertEqual(got, expected)
+        self.assertEqual([[list(line) for line in lines] for lines in got],
+                         [[list(line) for line in lines] for lines in expected])
+        self.assertEqual(self.thread_reads, [])
+
+    def test_the_default_match_is_version_3s(self):
+        # Plant: S-MATCHCHANGED (codex added to the default --match).
+        self.assertEqual(self.module.DEFAULT_MATCH, VERSION_3_MATCH)
+        self.assertEqual(self.module.parse_start(["run"])["match"], VERSION_3_MATCH)
+
+
+class CodexScan(unittest.TestCase):
+    """What scan() matches and calls Codex's, over a stand-in for the process readings.
+
+    RFC 2119 keywords; the capitals are load-bearing. No process of this host is read: the listing of
+    /proc and every file under a /proc/<pid> are the case's own.
+    """
+
+    CLAUDE, EXEC, SERVER, TERMINAL, SANDBOX, VERSION_ONE = 4001, 4002, 4003, 4004, 4005, 4006
+    RESUME, HELPER, SHELL, NODE, PROMPT = 4007, 4008, 4009, 4010, 4011
+    TABLE = {
+        CLAUDE: ["/made-up/bin/claude"],
+        EXEC: ["/made-up/bin/codex", "exec", "do it"],
+        SERVER: ["/made-up/bin/codex", "app-server", "--listen", "unix://"],
+        TERMINAL: ["codex"],
+        SANDBOX: ["codex", "sandbox", "-P", "agentspace", "--", "ls"],
+        VERSION_ONE: ["codex", "--version"],
+        RESUME: ["codex", "resume", "--last"],
+        HELPER: ["/made-up/bin/codex-code-mode-host"],
+        SHELL: ["bash", "-c", "codex exec x"],
+        NODE: ["node", "/made-up/codex.js", "exec"],
+        PROMPT: ["codex", "exec the plan"],
+    }
+
+    def setUp(self):
+        self.module = load_sampler_module()
+        self.folder = tempfile.mkdtemp(prefix="asample-scan-")
+        self.addCleanup(shutil.rmtree, self.folder, True)
+        self.table = {}
+        self.opened = []
+        real_open, real_os_open = builtins.open, os.open
+        real_listdir = os.listdir
+        stand_in = re.compile(r"/proc/(\d+)(/.*)?")
+
+        def moved(path):
+            m = stand_in.fullmatch(path) if isinstance(path, str) else None
+            if m is None:
+                return path
+            if m.group(2) == "/cmdline":
+                self.opened.append(int(m.group(1)))
+            return self.folder + path
+
+        def listdir(path="."):
+            if path == "/proc":
+                return [str(pid) for pid in self.table] + ["meminfo", "self"]
+            return real_listdir(moved(path))
+
+        for target, name, stand in (
+                (builtins, "open", lambda p, *a, **k: real_open(moved(p), *a, **k)),
+                (io, "open", lambda p, *a, **k: real_open(moved(p), *a, **k)),
+                (os, "open", lambda p, *a, **k: real_os_open(moved(p), *a, **k)),
+                (os, "listdir", listdir)):
+            patcher = mock.patch.object(target, name, stand)
+            patcher.start()
+            self.addCleanup(patcher.stop)
+
+    def put(self, table):
+        """Writes the readings of these processes, each a child of PID 1."""
+        self.table = dict(table)
+        shutil.rmtree(os.path.join(self.folder, "proc"), ignore_errors=True)
+        for pid, argv in table.items():
+            folder = "%s/proc/%d" % (self.folder, pid)
+            os.makedirs(folder)
+            fields = ["S", "1", str(pid), str(pid)] + ["0"] * 15 + [str(1000 + pid)] + ["0"] * 25
+            with open(folder + "/stat", "w") as f:
+                f.write("%d (made up) %s\n" % (pid, " ".join(fields)))
+            with open(folder + "/cmdline", "wb") as f:
+                f.write(b"".join(arg.encode() + b"\0" for arg in argv))
+
+    def scan(self, match=VERSION_3_MATCH):
+        """scan() of a sampler with this --match: the matching PIDs, and Sampler.codex."""
+        sampler = self.module.Sampler({
+            "run": "scan", "interval_s": 1, "for_s": 60, "match": match,
+            "folder": "/nonexistent-in-process", "starter_pid": 0, "starter_ticks": 0,
+        })
+        sampler.pid = 0
+        del self.opened[:]
+        procs, _, matching = sampler.scan()
+        self.assertEqual(sorted(procs), sorted(self.table))
+        return matching, sampler.codex, sampler
+
+    def test_the_default_match_takes_the_three_kinds_and_claude(self):
+        # Plant: S-SCANNOCODEX (under the default --match no Codex process matches).
+        # Plant: S-SCANSHORT (a short command matches under the default --match).
+        self.put(self.TABLE)
+        matching, codex, _ = self.scan()
+        kinds = {self.EXEC: "own", self.SERVER: "background", self.TERMINAL: "terminal",
+                 self.RESUME: "terminal", self.PROMPT: "terminal"}
+        self.assertEqual(matching, set(kinds) | {self.CLAUDE})
+        self.assertEqual(codex, kinds)
+
+    def test_a_short_command_alone_matches_nothing(self):
+        # Plant: S-SCANSHORT (as above).
+        self.put({self.SANDBOX: self.TABLE[self.SANDBOX],
+                  self.VERSION_ONE: self.TABLE[self.VERSION_ONE]})
+        matching, codex, _ = self.scan()
+        self.assertEqual((matching, codex), (set(), {}))
+
+    def test_a_match_of_the_users_own_takes_only_what_it_matches(self):
+        # Plant: S-SCANBESIDE (Codex matched beside a --match of the user's own).
+        self.put(self.TABLE)
+        matching, codex, _ = self.scan(r"claude|resume --last")
+        self.assertEqual(matching, {self.CLAUDE, self.RESUME})
+        self.assertEqual(codex, {self.RESUME: "terminal"})
+
+    def test_a_short_command_that_the_users_match_takes_is_a_session_of_its_own(self):
+        # Plant: S-SCANSHORTCLAUDE (a short command the user's --match takes is Claude Code's).
+        self.put(self.TABLE)
+        matching, codex, _ = self.scan(r"codex (sandbox|--version)")
+        self.assertEqual(matching, {self.SANDBOX, self.VERSION_ONE})
+        self.assertEqual(codex, {self.SANDBOX: "own", self.VERSION_ONE: "own"})
+
+    def test_a_command_line_is_read_once(self):
+        # Plant: S-CMDLINETWICE (the command line read again for its arguments).
+        self.put(self.TABLE)
+        self.scan()
+        self.assertEqual(sorted(self.opened), sorted(self.table))
+
+    def test_the_codex_processes_are_those_of_the_last_scan(self):
+        # Plant: S-CODEXSTALE (Sampler.codex not emptied between scans, so a PID that another
+        # process now has stays Codex's).
+        self.put({self.EXEC: self.TABLE[self.EXEC]})
+        matching, codex, sampler = self.scan()
+        self.assertEqual(codex, {self.EXEC: "own"})
+        self.put({self.EXEC: self.TABLE[self.CLAUDE]})
+        matching = sampler.scan()[2]
+        self.assertEqual((matching, sampler.codex), ({self.EXEC}, {}))
+
+
+class CodexThreadOf(unittest.TestCase):
+    """codex_thread_of over the environment of a real child of the case's own, made up whole.
+
+    RFC 2119 keywords; the capitals are load-bearing. A case reports by name, and never prints a value.
+    """
+
+    def setUp(self):
+        self.module = load_sampler_module()
+        self.made_up = str(uuid.uuid4())
+
+    def ask(self, env):
+        """What codex_thread_of says of a process started with exactly this environment."""
+        child = subprocess.Popen(
+            [STANDIN_PYTHON, "-c", "import sys; print(1, flush=True); sys.stdin.read()"], env=env,
+            stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL)
+        try:
+            # Popen can return before the child's environment is there to read, and a read of none
+            # would pass every case that expects no thread.
+            self.assertEqual(child.stdout.readline(), b"1\n", "The child did not run")
+            return self.module.codex_thread_of(child.pid)
+        finally:
+            child.stdin.close()
+            child.stdout.close()
+            child.kill()
+            child.wait()
+
+    def test_a_uuid_is_a_thread_wherever_the_variable_is(self):
+        # Plant: S-THREADFIRSTONLY (the variable found only at the start of the environment).
+        # Plant: S-THREADNOTFIRST (the variable found only after another).
+        with self.subTest(place="first"):
+            self.assertIs(self.ask({"CODEX_THREAD_ID": self.made_up, "OTHER": "x"}), True)
+        with self.subTest(place="later"):
+            self.assertIs(self.ask({"OTHER": "x", "CODEX_THREAD_ID": self.made_up}), True)
+
+    def test_a_value_that_is_not_a_whole_uuid_is_no_thread(self):
+        # Plant: S-THREADANY (any value of the variable counts).
+        # Plant: S-THREADPREFIX (the value matched from its start alone).
+        for name, value in (
+                ("Not a UUID", "not-a-uuid"), ("Empty", ""), ("Short", self.made_up[:-1]),
+                ("Text after", self.made_up + "x"), ("Newline after", self.made_up + "\n"),
+                ("Text before", "x" + self.made_up), ("No dashes", self.made_up.replace("-", ""))):
+            with self.subTest(value=name):
+                self.assertIs(self.ask({"CODEX_THREAD_ID": value}), False)
+
+    def test_a_name_that_only_ends_in_codex_thread_id_is_no_thread(self):
+        # Plant: S-THREADSUBSTR (the name found anywhere, not at a variable's start).
+        self.assertIs(self.ask({"OTHER": "x", "NOT_CODEX_THREAD_ID": self.made_up}), False)
+
+    def test_no_variable_is_no_thread(self):
+        # Plant: S-THREADTRUE (every process has a thread).
+        self.assertIs(self.ask({"OTHER": self.made_up}), False)
+
+    def test_a_process_that_is_gone_is_not_known(self):
+        # Plant: S-THREADRAISES (an environment that cannot be read raises).
+        child = subprocess.Popen([STANDIN_PYTHON, "-c", "pass"], env={})
+        child.wait()
+        try:
+            said = self.module.codex_thread_of(child.pid)
+        except BaseException as exc:
+            self.fail("It raised %s, and MUST give UNREAD" % type(exc).__name__)
+        self.assertTrue(said is self.module.UNREAD, "An environment that is gone was given an answer")
+
+    def long(self, before, name, value):
+        """An environment with `name` after this many bytes, which no one variable may hold."""
+        env = {}
+        while before > 0:
+            size = min(before, 50000)
+            if 0 < before - size < 10:
+                size -= 10
+            key = "F%d" % len(env)
+            env[key] = "x" * (size - len(key) - 2)
+            before -= size
+        env[name] = value
+        return env
+
+    def test_what_lies_past_the_part_that_is_read_is_not_known(self):
+        # Plant: S-PASTBOUND (a variable past the bound counts as not there).
+        most = self.module.ENVIRON_MAX
+        self.assertIs(self.ask(self.long(most - 200, "CODEX_THREAD_ID", self.made_up)), True)
+        for past in (0, 5000):
+            said = self.ask(self.long(most + past, "CODEX_THREAD_ID", self.made_up))
+            self.assertTrue(said is self.module.UNREAD, "%d bytes past the bound" % past)
+
+    def test_a_value_the_bound_cuts_is_not_known(self):
+        # Plant: S-CUTVALUE (a CLAUDE_PID cut short by the bound taken for a whole one).
+        ask, self.module.codex_thread_of = self.ask, self.module.claude_pid_of
+        most, name = self.module.ENVIRON_MAX, len("CLAUDE_PID=")
+        self.assertEqual(ask(self.long(most - name - 5, "CLAUDE_PID", "1234")), 1234)
+        for digits in (1, 3):
+            said = ask(self.long(most - name - digits, "CLAUDE_PID", "1234"))
+            self.assertTrue(said is self.module.UNREAD, "%d digits read" % digits)
+
+
+# A stand-in for an agent's process, whose program name is set by the case. It runs what its orders
+# folder says, reaps what ends, and ends when told. STANDIN_NAME names its files, and STANDIN_OWN_CPU
+# is what it first burns itself.
+STANDIN_AGENT_CODE = r'''
+import json, os, subprocess, time
+orders = os.environ["STANDIN_ORDERS"]
+name = os.environ["STANDIN_NAME"]
+own = float(os.environ.pop("STANDIN_OWN_CPU", "0"))
+while time.process_time() < own:
+    pass
+with open(os.path.join(orders, name + ".new"), "w") as f:
+    f.write(str(os.getpid()))
+os.replace(os.path.join(orders, name + ".new"), os.path.join(orders, name + ".pid"))
+seen = set()
+kids = []
+while os.path.isdir(orders) and not os.path.exists(os.path.join(orders, name + ".quit")):
+    for entry in sorted(os.listdir(orders)):
+        if entry.startswith(name + ".order.") and entry not in seen:
+            seen.add(entry)
+            with open(os.path.join(orders, entry)) as f:
+                spec = json.load(f)
+            env = dict(os.environ, **spec["env"])
+            kids.append(subprocess.Popen(
+                spec["argv"], executable=spec.get("executable"), cwd=spec.get("cwd"), env=env,
+                start_new_session=spec.get("new_session", False)))
+    kids = [k for k in kids if k.poll() is None]
+    time.sleep(0.05)
+os._exit(0)
+'''
+
+
+class Agents:
+    """The stand-ins of one scenario. Each runs STANDIN_PYTHON under a program name in a folder of the
+    case's own that carries a token, which the sampler's --match takes."""
+
+    def __init__(self, h):
+        self.h = h
+        self.token = "standin-%s" % uuid.uuid4().hex[:12]
+        self.match = re.escape(self.token)
+        self.folder = os.path.join(h.tmp, self.token)
+        self.orders = os.path.join(h.tmp, "orders-" + uuid.uuid4().hex[:8])
+        os.makedirs(self.folder)
+        os.makedirs(self.orders)
+        # The command word is argv[1], so the script of that name is what the interpreter runs.
+        for word in ("exec", "resume", "app-server", "run"):
+            with open(os.path.join(self.folder, word), "w") as f:
+                f.write(STANDIN_AGENT_CODE)
+        self.procs = {}  # The test's own children, by name.
+        self.exes = {}
+        self.pids = {}
+        self.count = 0
+        # A test run inside an agent's session inherits its variables, which MUST NOT reach a
+        # stand-in: only a case that plants one sets it.
+        self.env = {k: v for k, v in os.environ.items()
+                    if k not in ("CLAUDE_PID", "CODEX_THREAD_ID")}
+
+    def spec(self, name, program, args, own_cpu=0.0):
+        """What starts a stand-in: its command line, its interpreter and its environment."""
+        return {
+            "argv": [os.path.join(self.folder, program)] + list(args),
+            "executable": STANDIN_PYTHON, "cwd": self.folder,
+            "env": {"STANDIN_ORDERS": self.orders, "STANDIN_NAME": name,
+                    "STANDIN_OWN_CPU": str(own_cpu)},
+        }
+
+    def start(self, name, program, args, own_cpu=0.0):
+        """Starts a stand-in as the test's own child, leading its own session."""
+        spec = self.spec(name, program, args, own_cpu)
+        proc = subprocess.Popen(
+            spec["argv"], executable=spec["executable"], cwd=spec["cwd"],
+            env=dict(self.env, **spec["env"]), start_new_session=True,
+            stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+        self.h.addCleanup(proc.wait)
+        self.h.pids.append(proc.pid)
+        self.procs[name] = proc
+        return self.started(name)
+
+    def started(self, name):
+        """Waits for a stand-in's PID, notes its interpreter, and has tearDown kill it."""
+        path = os.path.join(self.orders, name + ".pid")
+
+        def read():
+            try:
+                with open(path) as f:
+                    return int(f.read())
+            except (OSError, ValueError):
+                return None
+        pid = wait_for(read, HANG_S)
+        self.h.assertIsNotNone(pid, "The stand-in %s did not start" % name)
+        self.h.pids.append(pid)
+        self.pids[name] = pid
+        self.exes[name] = os.path.basename(os.readlink("/proc/%d/exe" % pid))
+        return pid
+
+    def order(self, name, spec):
+        """Asks a stand-in to start a process."""
+        self.count += 1
+        path = os.path.join(self.orders, "%s.order.%03d" % (name, self.count))
+        with open(path + ".new", "w") as f:
+            json.dump(dict(spec, env=spec.get("env", {})), f)
+        os.replace(path + ".new", os.path.join(self.orders, "%s.order.%03d" % (name, self.count)))
+
+    def burner(self, name, tag):
+        """Has a stand-in start a metered burner as its own child."""
+        script, base = self.h.burner_base(tag)
+        self.order(name, {"argv": [STANDIN_PYTHON, script, base, "plain"]})
+        return self.h.burner_started(Burner(base))
+
+    def spawn_env(self, name, code, env, *args):
+        """As Stub.spawn_env: has a stand-in run code, and returns the marker path it writes."""
+        marker = os.path.join(self.orders, "marker-%d" % (self.count + 1))
+        self.order(name, {"argv": [STANDIN_PYTHON, "-c", code, marker] + [str(a) for a in args],
+                          "env": env})
+        return marker
+
+    def quit(self, name):
+        with open(os.path.join(self.orders, name + ".quit"), "w"):
+            pass
+
+    def left(self):
+        """The names of the stand-ins still running."""
+        return sorted(name for name, pid in self.pids.items() if not self.h.gone(pid))
+
+
+class CodexScenario(ScenarioBase):
+    """A codex exec stand-in, and a terminal, the background program it starts and a claude stand-in at
+    once, under a running sampler, with a burner under each. The burners then hold, and the terminal
+    quits while its burner lives on."""
+
+    run_name = "codex"
+    TERMINAL_CPU = 0.6
+
+    @classmethod
+    def play(cls, h):
+        run = cls.run_name
+        agents = Agents(h)
+        agents.start("exec", "codex", ["exec"])
+        agents.start("terminal", "codex", ["resume"], own_cpu=cls.TERMINAL_CPU)
+        server = agents.spec("server", "codex", ["app-server", "--listen", "unix://"])
+        agents.order("terminal", dict(server, new_session=True))
+        agents.started("server")
+        agents.start("claude", "claude", ["run"])
+        burners = {name: agents.burner(name, name)
+                   for name in ("exec", "terminal", "server", "claude")}
+        cls.exes = dict(agents.exes)
+        cls.pids = dict(agents.pids)
+        cls.ticks = {name: start_ticks_of(pid) for name, pid in agents.pids.items()}
+        h.start(run, "--interval", "1", "--for", "10m", "--match", agents.match)
+        for burner in burners.values():
+            h.assertTrue(wait_for(lambda: burner.used() >= 1.0, HANG_S), "A burner did not burn")
+        cls.used = {name: burner.hold() for name, burner in burners.items()}
+        cls.before = cls.sample_of(h, run)
+        agents.quit("terminal")
+        agents.procs["terminal"].wait(timeout=HANG_S)
+        cls.after = cls.sample_of(h, run)
+        for name in ("exec", "server", "claude"):
+            agents.quit(name)
+        for burner in burners.values():
+            burner.end()
+        cls.all_gone = wait_for(
+            lambda: not agents.left() and all(h.gone(b.pid()) for b in burners.values()), HANG_S)
+
+    @classmethod
+    def sample_of(cls, h, run):
+        """The session lines of one sample whose scan began after this call."""
+        seq = h.wait_fresh_session(run)["seq"]
+        h.wait_session(run, lambda s: s["seq"] > seq)  # So the sample before is written whole.
+        return [s for s in h.sessions(run) if s["seq"] == seq]
+
+    def setUp(self):
+        super().setUp()
+        self.assertEqual({name: exe.startswith("python3") for name, exe in self.exes.items()},
+                         {name: True for name in ("exec", "terminal", "server", "claude")})
+
+    def lines_of(self, lines):
+        """The sample's lines as (exec, shared, claude)."""
+        kinds = [(s.get("agent"), s.get("shared")) for s in lines]
+        self.assertEqual(sorted(kinds, key=str),
+                         sorted([("codex", None), ("codex", True), ("claude", None)], key=str))
+        by = dict(zip(kinds, lines))
+        return by[("codex", None)], by[("codex", True)], by[("claude", None)]
+
+    def name_of(self, name):
+        return "%d-%d" % (self.pids[name], self.ticks[name])
+
+    def test_there_are_three_sessions_each_with_its_own_burner(self):
+        # Plant: S-AGENTCLAUDE (every line's agent is "claude").
+        # Plant: S-SHAREDSPLIT (the terminal and the background program two sessions).
+        exec_line, shared, claude = self.lines_of(self.before)
+        self.assertEqual(exec_line["session"], self.name_of("exec"))
+        self.assertEqual(shared["session"], self.name_of("terminal"))
+        self.assertEqual(claude["session"], self.name_of("claude"))
+        self.assertEqual((shared["cwd"], exec_line["cwd"] != ""), ("", True))
+        for line, used in ((exec_line, self.used["exec"]), (claude, self.used["claude"]),
+                           (shared, self.used["terminal"] + self.used["server"])):
+            self.h.assert_cpu_counted(line["tools"]["cpu_s"], used, used)
+        self.assertGreaterEqual(shared["self"]["cpu_s"], self.TERMINAL_CPU - CPU_UNDER_S)
+        self.assertTrue(self.all_gone, "A stand-in or a burner was still running")
+
+    def test_the_terminal_quits_and_the_shared_session_goes_on(self):
+        # Plant: S-SHAREDKEYLIVE (the session is live only while the process that names it is).
+        # Plant: S-SELFFALLS (the CPU of a process of the session that ends is not kept in self).
+        _, before, _ = self.lines_of(self.before)
+        exec_line, after, claude = self.lines_of(self.after)
+        self.assertEqual(after["session"], before["session"])
+        self.assertNotIn("ended", after)
+        self.assertGreaterEqual(after["self"]["cpu_s"], before["self"]["cpu_s"])
+        self.assertGreaterEqual(after["tools"]["cpu_s"], before["tools"]["cpu_s"])
+        used = self.used["terminal"] + self.used["server"]
+        self.h.assert_cpu_counted(after["tools"]["cpu_s"], used, used)
+        self.assertGreaterEqual(after["tools"]["orphan_procs"], 1)
+        self.h.assert_cpu_counted(exec_line["tools"]["cpu_s"], self.used["exec"], self.used["exec"])
+        self.h.assert_cpu_counted(claude["tools"]["cpu_s"], self.used["claude"], self.used["claude"])
+
+
+class CodexThreadScenario(ScenarioBase):
+    """A codex exec stand-in runs a shell that leads a new session and ends at once, leaving a burning
+    orphan whose environment holds a made-up CODEX_THREAD_ID and a canary. As ClaudePidScenario, the
+    sampler runs on past the orphan's end with its journal socket bound, so every place a byte of that
+    environment could go is read."""
+
+    run_name = "codexthread"
+    canary_name = "AGENTSPACE_TEST_CANARY"
+
+    @classmethod
+    def play(cls, h):
+        run = cls.run_name
+        journal = h.open_journal()
+        h.seam_env(**{SEAM_LOG: journal.path, SEAM_FREE: h.free_file(ROOM_BYTES)})
+        agents = Agents(h)
+        agents.start("exec", "codex", ["exec"])
+        cls.exe = agents.exes["exec"]
+        h.runs.append(run)
+        rc, start_out, start_err = h.sample("start", run, "--interval", "1", "--for", "10m",
+                                            "--match", agents.match)
+        h.assertEqual(rc, 0, "start: rc=%s" % rc)
+        pid = h.pid_from(start_out, run)
+        h.pids.append(pid)
+        cls.base = h.wait_session(run)
+        thread, canary = str(uuid.uuid4()), uuid.uuid4().hex
+        env = {"CODEX_THREAD_ID": thread, cls.canary_name: canary}
+        stub = types.SimpleNamespace(
+            spawn_env=lambda code, extra, *args: agents.spawn_env("exec", code, extra, *args))
+        cls.play_fast_orphan(h, stub, True, env)
+        h.wait_session(run, lambda s: s["seq"] >= 10)
+        rc, stop_out, stop_err = h.sample("stop", run)
+        h.wait_gone(pid)
+        cls.lines = h.sessions(run)
+        cls.counted = any(s["tools"].get("orphan_procs", 0) >= 1 for s in cls.lines)
+        surfaces = {
+            "start stdout": start_out.encode(), "start stderr": start_err.encode(),
+            "stop stdout": stop_out.encode(), "stop stderr": stop_err.encode(),
+            "journal": journal.joined(),
+        }
+        folder = os.path.join(h.home, "agentspace-samples")
+        for name in sorted(os.listdir(folder)):
+            kind = ("record" if name.endswith(".jsonl") else "error file" if name.endswith(".error")
+                    else "marker" if name == "sampler.json" else "other file")
+            with open(os.path.join(folder, name), "rb") as f:
+                surfaces[kind] = surfaces.get(kind, b"") + f.read()
+        cls.leaks = sorted("%s in %s" % (what, place)
+                           for what, needle in (("the thread ID", thread), ("the canary", canary))
+                           for place, data in surfaces.items() if needle.encode() in data)
+        cls.surface_count = len(surfaces)
+        agents.quit("exec")
+        cls.all_gone = wait_for(lambda: not agents.left(), HANG_S)
+
+    def setUp(self):
+        super().setUp()
+        self.assertTrue(self.exe.startswith("python3"), "The stand-in's interpreter is not python3")
+
+    def test_fast_orphan_carrying_a_thread_id_is_counted_in_the_codex_session(self):
+        # Plant: S-THREADOFF (a CODEX_THREAD_ID gives an orphan to nobody).
+        # No upper bound: with this --match the stand-in is the only Codex session the sampler sees, so
+        # another Codex's orphan on the host is given to it too. That it is counted once is shown in
+        # process.
+        self.assertEqual(self.lines[-1].get("agent"), "codex")
+        self.h.assert_cpu_counted(self.rise(self.lines[-1]), self.used, float("inf"))
+
+    def test_neither_value_of_the_orphans_environment_reaches_any_output(self):
+        # Plant: S-THREADLEAK (the orphan's environment written into the record).
+        # Plant: S-THREADOFF (the orphan is never counted, and the case proves nothing).
+        self.assertTrue(self.counted, "The orphan was never counted, so its environment was not read")
+        self.assertGreaterEqual(self.surface_count, 6)
+        self.assertEqual(self.leaks, [], "Reached an output: %s" % ", ".join(self.leaks))
+        self.assertTrue(self.all_gone, "A stand-in was still running")
 
 
 if __name__ == "__main__":
