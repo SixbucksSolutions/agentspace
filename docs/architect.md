@@ -1043,7 +1043,9 @@ through `scripts\heavy-gate.ps1` like any other.
     frees its slot while its command may still run.
   - **A run, not a hold, is refused with exit 125** when the disk of its `--out`, or of
     `CARGO_TARGET_DIR` when set, has under 5 GiB free or its free space cannot be read (D197 H3). It
-    is checked before the wait and again once the slots are held, and no run file is written.
+    is checked before the wait and again once the slots are held, and no run file is written. So a
+    waiter on `.exit` alone never hears of it: it MUST also read the gate's own exit code, or keep
+    its bound (D147 E4).
   - **Its tests are `scripts/test-heavy-gate.sh`**: sixteen cases on throwaway gate folders, about 70
     seconds. `HEAVY_GATE_TEST_ROOT` MAY name the folder they work in (default
     `~/.agentspace-gate-tests`), and it MUST NOT be under `/tmp`. `HEAVY_GATE_OLD_SCRIPT` MAY name a

@@ -577,8 +577,19 @@ case11() {
   [ ! -e "$m/114.started" ] || why="$why a run started during a hold with --alone;"
   wait_for "$m/114.started" 20 || why="$why the run did not start after the hold ended;"
   wait_gone "$h" 10 || why="$why the hold did not end;"
+  touch "$m/114.release"
+  # A process that a command leaves behind holds none of the slots: the next --alone starts though it
+  # still runs.
+  # shellcheck disable=SC2016  # The command's script is meant to expand in its own shell.
+  gate_now --out "$CASE_DIR/out" --name 115-leaves --alone -- bash -c 'sleep 60 & echo $! >"$1"' _ "$m/left.cmdpid" >/dev/null 2>&1 ||
+    why="$why the --alone run that leaves a process behind failed;"
+  gate_now --out "$CASE_DIR/out" --name 116-after --alone -- true >/dev/null 2>&1 ||
+    why="$why a process that an --alone command left behind kept a slot;"
+  kill -0 "$(cat -- "$m/left.cmdpid")" 2>/dev/null || why="$why the process left behind had ended, so nothing was shown;"
+  kill -KILL "$(cat -- "$m/left.cmdpid")" 2>/dev/null
+  rm -f -- "$m/left.cmdpid"
   if [ -z "$why" ]; then
-    pass "$c" '--alone waited for the one slot in use, then held all three until it ended, as a run and as a hold.'
+    pass "$c" '--alone waited for the one slot in use, then held all three until it ended, as a run and as a hold, and a process its command left behind kept none.'
   else
     why=${why# }
     fail "$c" "${why^}"
@@ -769,6 +780,21 @@ STANDIN
   grep -q '^Heavy-gate: 1 slot freed at ' "$CASE_DIR/143.gate.out" || why="$why the refusal after the wait has no freed line;"
   [ -z "$(compgen -G "$o/143-run.*")" ] || why="$why the refusal after the wait left a file;"
   flock -n -x "$HEAVY_GATE_DIR/slot-1.lock" true || why="$why the slot was not freed;"
+  # The same for the disk of CARGO_TARGET_DIR alone, --out's having room throughout.
+  echo "$big" >"$DF_STATE/out"
+  echo "$big" >"$DF_STATE/target"
+  start_run 144 1 hold
+  wait_for "$m/144.started" 15 || { fail "$c" 'The second holder did not start.'; return; }
+  : >"$DF_STATE/asked"
+  CARGO_TARGET_DIR=$t start_run 145 1 run
+  waiter=$LAST_PID n=100
+  while ! grep -Fxq -- "$t" "$DF_STATE/asked" && [ "$n" -gt 0 ]; do sleep 0.1; n=$((n - 1)); done
+  sleep 1
+  echo "$short" >"$DF_STATE/target"
+  touch "$m/144.release"
+  wait_gone "$waiter" 20 || why="$why the run waiting with a CARGO_TARGET_DIR never ended;"
+  [ ! -e "$m/145.started" ] || why="$why a CARGO_TARGET_DIR disk that filled during the wait did not stop the command;"
+  grep -Fxq -- "$low_target" "$CASE_DIR/145.gate.out" || why="$why the refusal of CARGO_TARGET_DIR after the wait did not give the message;"
   unset -f refused allowed
   if [ -z "$why" ]; then
     pass "$c" 'Under 5 GiB, or a df that fails, on either folder was refused with the figure before and after the wait; 5 GiB passed, and a hold was not checked.'
