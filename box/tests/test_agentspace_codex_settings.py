@@ -837,7 +837,6 @@ class ArrivesDuringARun(ProgramBase):
         self.assertEqual({n: e[1] for n, e in self.etc_now().items()},
                          {"config.toml": FOREIGN, "config.toml.refused": OLDER})
 
-
     def write_at(self, tool, path):
         """The stand-in for `tool` writes somebody's file at `path`, then runs the real one."""
         theirs = os.path.join(self.state, "theirs")

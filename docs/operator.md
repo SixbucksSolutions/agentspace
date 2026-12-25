@@ -7970,7 +7970,7 @@ and runs its `install.sh` as root from that folder. The install:
     | `/run/agentspace/codex-settings.lock could not be opened` | The lock file could not be made |
     | `another run held /run/agentspace/codex-settings.lock for 200 seconds` | The lock was not free in time |
     | `the settings file sent with this install has no mark` | The staged file is not agentspace's; nothing is written |
-    | `/etc/codex/config.toml is not agentspace's, so it was left as it is` | A file without the mark is there; nothing is written, and Codex is not run. Or one was written there while the settings were being checked, and it is left the same way |
+    | `/etc/codex/config.toml is not agentspace's, so it was left as it is` | A file without the mark is there; nothing is written, and Codex is not run. Or one was written there while the install was running, and it is left the same way |
     | `/etc/codex/config.toml could not be written (install exited <n>)` | The new file could not be written beside the old |
     | `/etc/codex/config.toml could not be replaced (mv exited <n>)` | The rename of the new file failed |
     | `Codex could not be checked: no working folder could be made (mktemp exited <n>)` | A full disk, for one; the file stays in place, not checked |
