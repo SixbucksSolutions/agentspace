@@ -6321,6 +6321,25 @@ role result is named as `role:<key>`.
   note checks proven there on planted values, and the cases not run there. Their runs, plants included, are the turn's
   Windows runner's.
 
+### E1.14-T02-S03's cases and plants
+
+**RFC 2119 keywords again.** E1.14-T02-S03 (#0532) has `get`, `get --wait` and `create --wait` say why a pending
+lease's host is not ready: at most one warning line, as the command ends, for every cause the refused note names, for
+what the driver's check of a pending lease finds, and for a try that could not be started. A wait ends early for a
+refusal of the current try, and when two polls in a row find the same one of not listed, not approved and unreadable.
+Stdout, the exit code and the schemas do not change. **A build before #0532 fails every result that expects a line
+other than a refusal's, and a build with it MUST pass every result line.** A case compares stderr with the exact line,
+byte for byte but for the line ending, and MUST NOT accept any other. A case that changes the home during a wait does so
+a fixed time after the home's AWS stand-in answers the sign-in check, or after the create's lease appears, halfway
+between two polls.
+
+| File | Cases it holds, or what changed | Spec section | Card |
+|---|---|---|---|
+| `conformance/lease-cli/test-setup-cause.ps1`, new | 101 results, in about 15 minutes: a note of each of the eleven words, older than the record's `last_attempt_at` and written since, for `get`, `get --wait` and `create --wait`, and a plain `create` (67); not listed, not approved, an unreadable registry and an unreadable project list, for the three commands (12); no operator program, for the three commands, and a `hosts.lock` that cannot be opened (5); two waits on one host (1); one bad read, two, and two that are not in a row or not of one cause (5); a lease that becomes ready, a note that goes and one that changes (3); which line wins (7); and a wait that fails (1) | [lease-api.md, agentspace lease get](lease-api.md#agentspace-lease-get), [driver.md, check_setup](driver.md#check_setup) and [check_pending](driver.md#check_pending) | #0532 |
+| `conformance/lease-cli/lease-setup-common.ps1`, new | No results of its own: the exact warning lines, and the helpers that `test-run-refused-note.ps1` held, moved here for both files | [lease-api.md, agentspace lease get](lease-api.md#agentspace-lease-get) | #0532 |
+| `conformance/lease-cli/test-run-refused-note.ps1`, changed | 24 results, as before. Seven expect a line where they expected an empty stderr: the four of a refusal's note older than `last_attempt_at`, and the three of a note of `bootstrap` | [lease-api.md, agentspace lease get](lease-api.md#agentspace-lease-get) | #0532 |
+| `conformance/lease-cli/test-unmet-pending-get-list-release.ps1`, changed | No result added or dropped. Six expect a line where they expected an empty stderr: C13's `hosts.json` and `projects.json` that cannot be read and its missing program, C19's missing program, and C25's two of a project that is not listed | [lease-api.md, agentspace lease get](lease-api.md#agentspace-lease-get) | #0532 |
+
 ## The gaps
 
 **A gap is a spec section that no sorted check covers.** The sorted checks leave these.
