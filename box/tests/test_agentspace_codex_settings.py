@@ -488,6 +488,11 @@ class Install(ProgramBase):
         write(self.config, b"", 0o644)
         self.refused_outright(NOT_OURS)
 
+    def test_a_first_line_that_only_names_agentspace_is_foreign(self):
+        # (plant cx28-any-agentspace-is-the-mark)
+        write(self.config, b"# My own settings for the agentspace-codex-settings host.\n", 0o644)
+        self.refused_outright(NOT_OURS)
+
     def test_a_file_with_the_mark_on_line_2_only_is_foreign(self):
         # (plant cx02-mark-any-line)
         write(self.config, LINE_TWO, 0o644)
@@ -765,6 +770,14 @@ class Check(ProgramBase):
         self.check(1, SET_ASIDE, [P_IN, NOP_IN, NOP_OUT])
         self.assertEqual(self.etc_now(), {"config.toml.refused": file_of(OLDER)})
 
+    def test_with_no_working_folder_a_set_aside_file_is_not_moved(self):
+        # (plant cx27-work-folder-after-put-back)
+        script(os.path.join(self.stubs, "mktemp"), "exit 3\n")
+        write(self.refused, OLDER, 0o644)
+        self.check(1, NO_WORK % 3, [])
+        self.assertEqual(self.etc_now(), {"config.toml.refused": file_of(OLDER)})
+        self.assertFalse(os.path.exists(self.tried), "A run that tried nothing made the stamp")
+
     def test_a_put_back_that_cannot_be_renamed_says_so(self):
         write(self.refused, OLDER, 0o644)
         self.fail_mv("config.toml.refused", "config.toml")
@@ -828,6 +841,22 @@ class OnceABoot(ProgramBase):
         self.forget()
         self.install(0, "installed, checked", [P_IN, NOP_IN])
 
+    def test_an_install_that_ends_with_the_file_set_aside_keeps_this_boots_stamp(self):
+        # (plant cx31-install-loses-the-stamp)
+        write(self.tried, b"")
+        self.answers(nop_in=1)
+        self.install(1, SET_ASIDE, [P_IN, NOP_IN, NOP_OUT])
+        self.assertTrue(os.path.isfile(self.tried), "The install lost this boot's stamp")
+        self.forget()
+        self.check(0, STILL_TRIED, [])
+
+    def test_a_file_left_in_place_makes_no_stamp(self):
+        # (plant cx32-stamp-when-left-in-place)
+        write(self.config, OLDER, 0o644)
+        self.answers(p_in=1, nop_in=1, nop_out=1)
+        self.check(0, "in place, " + NEITHER, [P_IN, NOP_OUT])
+        self.assertFalse(os.path.exists(self.tried), "A file left in place made the stamp")
+
     def test_a_file_in_place_is_checked_whatever_the_stamp(self):
         write(self.tried, b"")
         write(self.config, OLDER, 0o644)
@@ -865,7 +894,7 @@ class Killed(ProgramBase):
         for name in os.listdir(self.tmp):
             shutil.rmtree(os.path.join(self.tmp, name))
         self.forget()
-        self.assertFalse(os.path.exists(self.tried), "A killed run made the stamp")
+        self.assertFalse(os.path.exists(self.tried), "A killed run made or left the stamp")
 
     def end_group(self, group):
         try:
@@ -881,6 +910,13 @@ class Killed(ProgramBase):
 
     def test_the_next_check_puts_back_a_file_a_killed_run_left_aside(self):
         # (plants cx23-lock-kept-by-codex, cx24-check-never-retries)
+        self.killed_while_aside()
+        self.check(0, "put back, checked", [P_IN, NOP_IN])
+        self.assertEqual(self.etc_now(), {"config.toml": file_of(STAGED)})
+
+    def test_an_earlier_stamp_does_not_hide_a_file_a_killed_install_left_aside(self):
+        # (plant cx30-stamp-outlives-a-kill)
+        write(self.tried, b"")
         self.killed_while_aside()
         self.check(0, "put back, checked", [P_IN, NOP_IN])
         self.assertEqual(self.etc_now(), {"config.toml": file_of(STAGED)})
@@ -951,6 +987,44 @@ class Lock(ProgramBase):
                     run.kill()
                     run.communicate()
         self.assertEqual((run.returncode, out, err), (0, b"installed, checked\n", b""))
+
+    def test_two_runs_of_the_program_do_not_overlap(self):
+        # The first is held in Codex with the lock its own, so a lock both could share would show.
+        # (plants cx18-no-lock, cx26-lock-shared)
+        hold = os.path.join(self.state, "hold-P-in")
+        write(hold, b"")
+        self.check_nothing_real_is_reachable()
+
+        def start(*args):
+            return subprocess.Popen(["/bin/bash", PROGRAM] + list(args), env=self.environment(),
+                                    cwd=self.cwd, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE,
+                                    stderr=subprocess.PIPE, start_new_session=True)
+
+        # Each session is this case's own, so its group holds only what that run started.
+        def end(run):
+            try:
+                os.killpg(run.pid, signal.SIGKILL)
+            except ProcessLookupError:
+                pass
+            run.communicate()
+
+        first = start("install", self.staged)
+        self.addCleanup(end, first)
+        limit = time.monotonic() + 30
+        while not os.path.exists(os.path.join(self.state, "held")):
+            self.assertIsNone(first.poll(), "The run ended before the stand-in held")
+            self.assertLess(time.monotonic(), limit, "The stand-in never held")
+            time.sleep(0.02)
+        os.remove(hold)
+        self.forget()
+        second = start("check")
+        self.addCleanup(end, second)
+        time.sleep(1.5)
+        self.assertIsNone(second.poll(), "The second run did not wait for the first")
+        self.assertEqual(self.calls(), [], "The second run acted beside the first")
+        os.killpg(first.pid, signal.SIGKILL)
+        out, err = second.communicate(timeout=60)
+        self.assertEqual((second.returncode, out, err), (0, b"in place, checked\n", b""))
 
 
 # install.sh's step.
@@ -1036,6 +1110,17 @@ class Step(StepBase):
             self.installs("already there, checked")
             self.assert_program_as_staged()
             self.assertNotEqual(os.stat(self.installed).st_ino, inode, "Mode %o" % mode)
+
+    def test_a_link_at_the_programs_path_is_replaced_by_the_program(self):
+        # (plant cx33-program-link-kept)
+        elsewhere = os.path.join(self.root, "linked-program")
+        shutil.copyfile(PROGRAM, elsewhere)
+        os.chmod(elsewhere, 0o755)
+        os.makedirs(os.path.dirname(self.installed))
+        os.symlink(elsewhere, self.installed)
+        self.installs("installed, checked")
+        self.assertFalse(os.path.islink(self.installed), "The link is still there")
+        self.assert_program_as_staged()
 
     def test_the_programs_reason_is_the_one_warning(self):
         # (plants cx12-warning-not-in-file, cx13-step-fails-install)
@@ -1186,6 +1271,13 @@ class Tools(unittest.TestCase):
     def test_a_reason_is_a_warning_and_the_script_goes_on(self):
         self.sudo(1, SET_ASIDE)
         self.settings_line("Tools: warning: Codex's settings are not as pinned: " + SET_ASIDE)
+
+    def test_the_check_runs_when_npms_update_failed(self):
+        # (plant cx29-npm-failure-skips-check)
+        script(os.path.join(self.stubs, "npm"),
+               'record npm "$@"\n[ "$1" != install ] || exit 1\n'
+               '[ "$1" != --version ] || echo 10.0.0\nexit 0\n', self.calls_file)
+        self.settings_line("Tools: Codex's settings: in place, checked")
 
     def test_an_empty_reason_reads_the_exit_status(self):
         self.sudo(3, "")

@@ -16,7 +16,8 @@
 # - A check tries a file that was set aside again, once a boot: one that ends with the file set aside leaves
 #   /run/agentspace/codex-settings-refused, which is gone at every boot, and a later check moves nothing
 #   while it is there. It is made only once the file is judged, so the next run after one killed in between
-#   puts the file back and judges it. An install neither reads nor makes it.
+#   puts the file back and judges it. An install makes none of its own: it takes away one that is there
+#   while it works, and puts it back only when it ends with the file set aside.
 # - A file without agentspace's mark on its first line MUST be left alone, config.toml and
 #   config.toml.refused alike.
 # - It MUST NOT write ~/.codex/config.toml or ~/.codex/rules, which are Codex's and the user's (S4).
@@ -106,7 +107,8 @@ codex_starts() {
 }
 
 # Keeps this boot's later checks from trying the set-aside file again. A failure is not reported.
-stamp_tried() { if [ "$act" = check ]; then : >"$tried"; fi; }
+stamped=no
+stamp_tried() { if [ "$act" = check ] || [ "$stamped" = yes ]; then : >"$tried"; fi; }
 
 # Judges the settings in place, $1 being what this run did with them, and ends the run. Codex is there and
 # the working folder is made.
@@ -140,6 +142,10 @@ install_settings() {
   ours "$staged" || reason "the settings file sent with this install has no mark"
   if there "$config" && ! ours "$config"; then
     reason "$config_name is not agentspace's, so it was left as it is"
+  fi
+  if [ -e "$tried" ]; then
+    stamped=yes
+    rm -f -- "$tried"
   fi
   mode=$(stat -c '%a' -- "$config") || mode=""
   if [ "$mode" = 644 ] && cmp -s -- "$staged" "$config"; then

@@ -396,6 +396,22 @@ class BootstrapOnAHostWithoutBubblewrap(BootstrapBase):
         self.assertEqual(rc, 0, "The bootstrap exited %d: %s" % (rc, self.err))
 
 
+class BootstrapOnAHostWithBubblewrapAlone(BootstrapBase):
+    """bubblewrap there and build-essential not: the first step runs."""
+
+    build_essential_installed = False
+    bubblewrap_installed = True
+    gh_present = True
+
+    def test_the_first_step_runs_and_installs_both(self):
+        # (plant cx34-dpkg-bubblewrap-alone)
+        rc = self.run_bootstrap()
+        calls = self.sudo_calls()
+        self.check_no_timeout(calls)
+        self.assertEqual(calls, BUILD_STEP + [CLEAN, MARKER], "The sudo calls, in order")
+        self.assertEqual(rc, 0, "The bootstrap exited %d: %s" % (rc, self.err))
+
+
 class BootstrapOnAToolchainHost(BootstrapBase):
     """build-essential, bubblewrap and gh already there: only the cache's clean reaches apt-get."""
 
