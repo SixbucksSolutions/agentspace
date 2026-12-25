@@ -883,8 +883,8 @@ from 3 or 4 has a fifth, with Claude Code alone as well:
 
 - **The shape:** an orphan that no session holds reaps a process that one does hold, and is given to a
   session at a later sample.
-- **The size:** all that the reaped process had used, and had itself reaped, once. It happened in 1 of
-  40,000 made-up trees with Codex, for 2 CPU seconds.
+- **The size:** all that the reaped process had used, and had itself reaped, once. It happened in 2 of
+  40,000 made-up trees with Codex, for 2 and 0.4 CPU seconds.
 
 ## Measure a new project
 
