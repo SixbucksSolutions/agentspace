@@ -46,8 +46,8 @@ use std::time::Duration;
 
 use agentspace_detach::Detach;
 use agentspace_driver_api::{
-    Context, Driver, Failure, LeaseRef, PlaceRequest, Placed, ProjectCheck, Renewal, SetupCheck,
-    SignIn,
+    Context, Driver, Failure, LeaseRef, PendingCheck, PlaceRequest, Placed, ProjectCheck, Renewal,
+    SetupCheck, SignIn,
 };
 
 use crate::walk::Walker;
@@ -174,7 +174,7 @@ impl Driver for Ec2Driver {
         Ok(())
     }
 
-    fn check_pending(&self, ctx: &Context, lease: &LeaseRef) -> Result<(), Failure> {
+    fn check_pending(&self, ctx: &Context, lease: &LeaseRef) -> PendingCheck {
         host::check_pending(ctx, lease, &self.detach)
     }
 

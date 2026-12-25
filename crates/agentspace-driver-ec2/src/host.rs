@@ -57,13 +57,15 @@
 use std::ffi::{OsStr, OsString};
 use std::fs;
 use std::path::{Path, PathBuf};
+use std::sync::mpsc::RecvTimeoutError;
 use std::sync::{Arc, mpsc};
 use std::time::{Duration, Instant};
 
 use agentspace_credential::{ca_failure_message, check_ca};
 use agentspace_detach::Detach;
 use agentspace_driver_api::{
-    Context, Failure, LeaseRef, PlaceRequest, Placed, ProjectCheck, Reason, SetupCheck,
+    Context, Failure, LeaseRef, PendingCheck, PlaceRequest, Placed, ProjectCheck, Reason,
+    SetupCause as Cause, SetupCheck,
 };
 use agentspace_hosts::{
     self as hosts, Host, HostKey, HostState, Hosts, HostsError, HostsLock, RunNote, SetupCause,
@@ -107,6 +109,45 @@ enum Record {
 pub(crate) struct Run {
     program: PathBuf,
     args: Vec<String>,
+}
+
+/// Whether a run is due ([`run_is_due`]).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Due {
+    Yes,
+    /// The last one is too recent, or one holds the run lock.
+    No,
+    /// The last one is old enough, and the run lock cannot be tried for a reason other than its being
+    /// held. No run is started.
+    NoLock,
+}
+
+/// What [`record_run`] decided, once it has written what applies.
+#[derive(Debug, Clone, PartialEq, Eq)]
+enum Recorded {
+    /// A run is due: start it once `hosts.lock` is released.
+    Start(Run),
+    NotDue,
+    /// As [`Due::NoLock`].
+    NoLock,
+}
+
+/// What became of a start ([`start_run`]).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum StartOutcome {
+    /// It was never begun: the host's folder could not be made, or the thread could not be spawned.
+    NotBegun,
+    /// It was begun, and answered an error.
+    Failed,
+    /// It was begun, and answered no error within its bound.
+    Started,
+}
+
+impl StartOutcome {
+    /// Whether the start was begun, one that then failed included (D158 U6).
+    pub(crate) fn begun(self) -> bool {
+        self != StartOutcome::NotBegun
+    }
 }
 
 fn lookup(why: &str) -> Failure {
@@ -299,7 +340,9 @@ pub fn check_project(home: Option<&Path>, project: &str, platform: &str) -> Proj
 enum SetupNote {
     /// The note counts: that run failed, for its cause, at its time.
     Counts(RunNote),
-    /// There is none that counts.
+    /// The note is of an earlier run, and a later one has begun since.
+    Older(RunNote),
+    /// There is none.
     None,
     /// It cannot be told.
     Unsure,
@@ -324,15 +367,33 @@ fn setup_note(home: &Path, key: &HostKey) -> SetupNote {
     });
     match (noted, attempt) {
         (Some(note), Some(attempt)) if note.at >= attempt => SetupNote::Counts(note),
-        (Some(_), Some(_)) => SetupNote::None,
+        (Some(note), Some(_)) => SetupNote::Older(note),
         _ => SetupNote::Unsure,
     }
 }
 
-/// Whether the last provisioning run of `project`'s host on `platform` ended because AWS refused a
-/// command (driver.md, check_setup; D195 R4): its note counts ([`setup_note`]) and its cause is
-/// `refused`. **A note of any other cause is no refusal** (D197 W1). With no home, or for a host no
-/// path is made for, it cannot tell.
+/// The boundary's cause for a note's. **The match MUST NOT hold a wildcard**, so that a cause added to
+/// agentspace-hosts' list does not build until it has one here.
+fn boundary_cause(cause: SetupCause) -> Cause {
+    match cause {
+        SetupCause::Refused => Cause::Refused,
+        SetupCause::NotListed => Cause::NotListed,
+        SetupCause::NotApproved => Cause::NotApproved,
+        SetupCause::Unreadable => Cause::Unreadable,
+        SetupCause::Log => Cause::Log,
+        SetupCause::Record => Cause::Record,
+        SetupCause::Deploy => Cause::Deploy,
+        SetupCause::Start => Cause::Start,
+        SetupCause::Sync => Cause::Sync,
+        SetupCause::Bootstrap => Cause::Bootstrap,
+        SetupCause::Place => Cause::Place,
+    }
+}
+
+/// Why the last failed provisioning run of `project`'s host on `platform` failed (driver.md,
+/// check_setup; D195 R4, D197 W1 to W3): `Failed` when its note counts ([`setup_note`]), `Retrying` when
+/// a later run has begun since, and `NotFailed` with no note. With no home, or for a host no path is made
+/// for, it cannot tell.
 ///
 /// It takes no lock, as [`check_project`] takes none.
 pub fn check_setup(home: Option<&Path>, project: &str, platform: &str) -> SetupCheck {
@@ -343,8 +404,9 @@ pub fn check_setup(home: Option<&Path>, project: &str, platform: &str) -> SetupC
         return SetupCheck::Unsure;
     }
     match setup_note(home, &HostKey::new(project, platform)) {
-        SetupNote::Counts(note) if note.cause == SetupCause::Refused => SetupCheck::Refused,
-        SetupNote::Counts(_) | SetupNote::None => SetupCheck::NotRefused,
+        SetupNote::Counts(note) => SetupCheck::Failed(boundary_cause(note.cause)),
+        SetupNote::Older(note) => SetupCheck::Retrying(boundary_cause(note.cause)),
+        SetupNote::None => SetupCheck::NotFailed,
         SetupNote::Unsure => SetupCheck::Unsure,
     }
 }
@@ -412,23 +474,23 @@ fn place_checked(
     // Steps 2 to 4, then step 5: the lock is released before any run is started. The write starts
     // from the read that decided, under the same hold (pins P31 and P38).
     let mut registry = placing;
-    let run = record_run(ctx, &key, &mut registry, record, &held)?;
+    let recorded = record_run(ctx, &key, &mut registry, record, &held)?;
     drop(held);
-    if let Some(run) = run {
+    if let Recorded::Start(run) = recorded {
+        // The lease is `pending` whatever the start answers.
         start_run(ctx, &key, run, detach, PLACE_START_BOUND);
     }
     Ok(Placed::Pending)
 }
 
-/// `check_pending` (driver.md, check_pending; Starting a provisioning run, "From `check_pending`").
-pub fn check_pending(
-    ctx: &Context,
-    lease: &LeaseRef,
-    detach: &SharedDetach,
-) -> Result<(), Failure> {
+/// `check_pending` (driver.md, check_pending; Starting a provisioning run, "From `check_pending`"). What
+/// stopped it is in its answer alone, with no detail (D197 W3, W4).
+pub fn check_pending(ctx: &Context, lease: &LeaseRef, detach: &SharedDetach) -> PendingCheck {
     let begun = Instant::now();
+    // No host's path is made from such a name, so no run is due for it. The lease state file holds
+    // none, since a record's project is checked as it is read.
     if !hosts::is_normalized_project(lease.project) {
-        return Err(lookup(registry_why(HostsError::BadProject)));
+        return PendingCheck::Nothing;
     }
     // The host of the lease's project on the platform stored in its record at place, which the CLI
     // passes in `lease.platform` and which is never read again from the lease state file (pins
@@ -438,50 +500,63 @@ pub fn check_pending(
     // has no host a run could make or size, so it starts nothing. For the dev lead: driver.md does
     // not name this case; this reading starts no run, as for any lease no run would place.
     if supported(platform).is_none() {
-        return Ok(());
+        return PendingCheck::Nothing;
     }
     let key = HostKey::new(lease.project, platform);
     // One try, never a wait: a held lock starts nothing, and the next `get` checks again.
-    let Some(held) = hosts::try_lock(&ctx.home).map_err(|e| lookup(registry_why(e)))? else {
-        return Ok(());
+    let held = match hosts::try_lock(&ctx.home) {
+        Ok(Some(held)) => held,
+        Ok(None) => return PendingCheck::Nothing,
+        Err(_) => return PendingCheck::NotStarted,
     };
-    let mut registry = hosts::read(&ctx.home).map_err(|e| lookup(registry_why(e)))?;
+    let Ok(mut registry) = hosts::read(&ctx.home) else {
+        return PendingCheck::Unreadable;
+    };
     // A record in any state is treated by steps 2 to 5; a `ready` one keeps its `state` (pin P3).
     let record = if hosts::host_for_keyed(&registry, &key).is_some() {
         Record::Existing
     } else {
-        let list = hosts::read_projects(&ctx.home).map_err(|e| lookup(projects_why(e)))?;
+        let Ok(list) = hosts::read_projects(&ctx.home) else {
+            return PendingCheck::Unreadable;
+        };
+        // A registry or list changed by hand since the `create`: nothing is written or started, and
+        // `get` never makes a lease `unsatisfiable`.
+        if !hosts::is_listed(&list, &key.project) {
+            return PendingCheck::NotListed;
+        }
         if !hosts::is_approved(&list, &key.project, &key.platform) {
-            // A registry or list changed by hand since the `create`: nothing at all, and `get`
-            // never makes a lease `unsatisfiable`.
-            return Ok(());
+            return PendingCheck::NotApproved;
         }
         Record::New
     };
-    let run = record_run(ctx, &key, &mut registry, record, &held)?;
+    // It fails for an operator program that cannot be found or a registry that cannot be written.
+    let Ok(recorded) = record_run(ctx, &key, &mut registry, record, &held) else {
+        return PendingCheck::NotStarted;
+    };
     drop(held);
-    if let Some(run) = run {
-        start_run(
-            ctx,
-            &key,
-            run,
-            detach,
-            CHECK_BOUND.saturating_sub(begun.elapsed()),
-        );
+    match recorded {
+        Recorded::NotDue => PendingCheck::Nothing,
+        Recorded::NoLock => PendingCheck::NotStarted,
+        Recorded::Start(run) => {
+            let bound = CHECK_BOUND.saturating_sub(begun.elapsed());
+            match start_run(ctx, &key, run, detach, bound) {
+                StartOutcome::Started => PendingCheck::Started,
+                StartOutcome::NotBegun | StartOutcome::Failed => PendingCheck::NotStarted,
+            }
+        }
     }
-    Ok(())
 }
 
 /// Steps 2 to 4 of "When the driver starts a run": decides whether a run is due, by reads alone,
 /// finds the program only when one is, and writes the registry once, and only what applies.
-/// Returns the run to start once `hosts.lock` is released.
+/// Returns the run to start once `hosts.lock` is released, or why there is none.
 fn record_run(
     ctx: &Context,
     key: &HostKey,
     registry: &mut Hosts,
     record: Record,
     held: &HostsLock,
-) -> Result<Option<Run>, Failure> {
+) -> Result<Recorded, Failure> {
     let now = now();
     // A record that step 4 is about to add has neither time.
     let (attempt, success) = match record {
@@ -490,13 +565,13 @@ fn record_run(
             (h.last_attempt_at.clone(), h.last_success_at.clone())
         }),
     };
-    let due = run_is_due(&ctx.home, key, attempt.as_deref(), success.as_deref(), now);
     // Step 3: a program that cannot be found fails before anything is written.
-    let run = if due {
-        Some(operator_run(ctx, key)?)
-    } else {
-        None
+    let recorded = match run_is_due(&ctx.home, key, attempt.as_deref(), success.as_deref(), now) {
+        Due::Yes => Recorded::Start(operator_run(ctx, key)?),
+        Due::No => Recorded::NotDue,
+        Due::NoLock => Recorded::NoLock,
     };
+    let due = matches!(recorded, Recorded::Start(_));
 
     // Step 4.
     let stamp = format_time(now);
@@ -528,7 +603,7 @@ fn record_run(
     if changed {
         hosts::write(&ctx.home, registry, held).map_err(|e| lookup(registry_why(e)))?;
     }
-    Ok(run)
+    Ok(recorded)
 }
 
 /// Step 2 (D77): a run is due when no run holds the host's `provision.lock`, and the record's
@@ -542,14 +617,19 @@ fn run_is_due(
     attempt: Option<&str>,
     success: Option<&str>,
     now: i64,
-) -> bool {
+) -> Due {
     if !spacing_allows(attempt, success, now) {
-        return false;
+        return Due::No;
     }
     // QUESTION: driver.md does not say what place does when the run lock cannot be opened for a
     // reason other than its being held (state.md: "not a free lock ... starts or runs nothing").
-    // Interim: no run is due, so nothing is started and the lease is `pending`.
-    matches!(hosts::run_is_running_keyed(home, key), Ok(false))
+    // Interim: nothing is started and the lease is `pending`. From #0532 `check_pending` answers that a
+    // run could not be started.
+    match hosts::run_is_running_keyed(home, key) {
+        Ok(false) => Due::Yes,
+        Ok(true) => Due::No,
+        Err(_) => Due::NoLock,
+    }
 }
 
 /// Step 2's reads of the record alone, by reads and `now` and nothing else (D77): `last_attempt_at`
@@ -687,9 +767,11 @@ fn run_environment(ctx: &Context, home: &Path) -> Vec<(&'static str, OsString)> 
 
 /// Step 5: makes the host's folder when it is missing, then starts the run detached, in the home
 /// folder, and waits for the start, never for the run, at most `bound`. A start that fails, or
-/// does not return within `bound`, changes nothing more and fails nothing. **It answers whether the
-/// start was begun**: `false` only when the host's folder could not be made or the start's thread
-/// could not be spawned (D158 U6 writes its log line only for a start begun).
+/// does not return within `bound`, changes nothing more and fails nothing. **It answers what became of
+/// the start**: `NotBegun` only when the host's folder could not be made or the start's thread could
+/// not be spawned (D158 U6 writes its log line only for a start begun), `Failed` when the start
+/// answered an error or panicked, and `Started` otherwise, one that has not returned within `bound`
+/// included.
 ///
 /// The start MUST always be begun once step 4 has written `last_attempt_at`, or the record would
 /// say a run was started when none was, and none would start for 5 minutes (driver.md, a start
@@ -701,13 +783,13 @@ pub(crate) fn start_run(
     run: Run,
     detach: &SharedDetach,
     bound: Duration,
-) -> bool {
+) -> StartOutcome {
     let bound = bound.max(Duration::from_secs(1));
     let home = full(&ctx.home);
     // The host's own folder, `hosts\<host name>\` (D91; pin P12). A failure to make it is a start
     // that fails.
     if fs::create_dir_all(hosts::host_dir_keyed(&home, key)).is_err() {
-        return false;
+        return StartOutcome::NotBegun;
     }
     let env = run_environment(ctx, &home);
     let detach = Arc::clone(detach);
@@ -720,11 +802,14 @@ pub(crate) fn start_run(
             // Nobody reads the answer of a start that outlived its bound.
             let _ = answer.send(detach.start(&run.program, &args, &home, &env));
         });
-    if spawned.is_ok() {
-        // The lease is `pending` whatever the start answers.
-        let _ = receive.recv_timeout(bound);
+    if spawned.is_err() {
+        return StartOutcome::NotBegun;
     }
-    spawned.is_ok()
+    match receive.recv_timeout(bound) {
+        Ok(Ok(())) | Err(RecvTimeoutError::Timeout) => StartOutcome::Started,
+        // The thread ended with no answer: the start panicked.
+        Ok(Err(_)) | Err(RecvTimeoutError::Disconnected) => StartOutcome::Failed,
+    }
 }
 
 #[cfg(test)]
