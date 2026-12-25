@@ -1,0 +1,14 @@
+diff --git a/crates/agentspace-cli/src/commands/show.rs b/crates/agentspace-cli/src/commands/show.rs
+index 462aff9..1b5b146 100644
+--- a/crates/agentspace-cli/src/commands/show.rs
++++ b/crates/agentspace-cli/src/commands/show.rs
+@@ -127,6 +127,9 @@ pub fn show(
+         let (doc, answers) = read_once(world, paths, dir, id, now, check_first, sub)?;
+         check_first = false;
+         let Some(answers) = answers else {
++            if let Some(line) = heard.line(sub) {
++                crate::run::warn(line);
++            }
+             return Ok(doc);
+         };
+         let ends = heard.poll(answers);

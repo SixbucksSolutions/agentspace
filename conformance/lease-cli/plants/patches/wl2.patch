@@ -1,0 +1,13 @@
+diff --git a/crates/agentspace-cli/src/commands/show.rs b/crates/agentspace-cli/src/commands/show.rs
+index 462aff9..0fb735b 100644
+--- a/crates/agentspace-cli/src/commands/show.rs
++++ b/crates/agentspace-cli/src/commands/show.rs
+@@ -199,7 +199,7 @@ impl Heard {
+             _ if matches!(setup, SetupCheck::Failed(_)) => self.not_started = false,
+             _ => {}
+         }
+-        let twice = only_a_person_cures(pending) && pending == self.pending;
++        let twice = only_a_person_cures(pending);
+         self.pending = pending;
+         twice || setup == SetupCheck::Failed(SetupCause::Refused)
+     }

@@ -9,9 +9,14 @@
 //!   `get` or `create` gave it (D153 F2): each poll reads the lease state file as `get` does.
 //! - **`--wait`'s bound MUST be read through the world's `var` only when `--wait` is given**, and
 //!   the clock MUST be read after each sleep to keep it (D156 T6).
-//! - **`--wait` ends before its bound in one case alone**: the driver says that the lease's host is
-//!   not ready because a command that sets it up was refused (driver.md, check_setup; D195 R4). It
-//!   then prints the lease as it stands, `pending`, exit 0, with [`refused_line`] on stderr.
+//! - **`--wait` ends before its bound in two cases alone** (D195 R4, D197 W3; #0532): at once when the
+//!   driver says that the last try at setting up the lease's host ended because a command was refused
+//!   (driver.md, check_setup), and when two polls in a row find the same one of a project that is not
+//!   listed, a project that is not approved for the platform, and records that cannot be read
+//!   (driver.md, check_pending). It then prints the lease as it stands, `pending`, exit 0.
+//! - **A `get`, and a `create` with `--wait`, whose lease is still `pending` as the command ends MUST
+//!   write one warning line at most, for how things stand then** ([`Heard`]). A lease printed in any
+//!   other state gets none, and a command that fails writes its error document alone.
 //! - **`--wait` MUST check the sign-in before its first read, and again as `sign_in.rs` says**
 //!   (lease-api.md, The sign-in check; #0502).
 
@@ -19,7 +24,7 @@ use std::panic::{AssertUnwindSafe, catch_unwind};
 use std::path::Path;
 use std::time::Duration;
 
-use agentspace_driver_api::{LeaseRef, SetupCheck};
+use agentspace_driver_api::{LeaseRef, PendingCheck, SetupCause, SetupCheck};
 use agentspace_state::{OutputKind, Record, lease_document, list_document, read};
 use serde_json::Value;
 
@@ -99,9 +104,9 @@ pub struct Wait<'a> {
 /// the command's start, it sleeps the poll interval, reads the clock, checks the sign-in when
 /// [`sign_in::AGAIN`] or more have passed since the last check ended, and reads the lease again; it
 /// then prints the lease as it stands, a lease still `pending` at the bound included, which is not an
-/// error (lease-api.md, `get`; D153 F2). **A lease stored `pending` whose host's setup was refused
-/// ends it at once**, with [`refused_line`] as a warning, and a `get` with no wait warns the same
-/// (D195 R4). The clock is whole seconds, so a read at exactly the bound's
+/// error (lease-api.md, `get`; D153 F2). **What it hears of the host of a lease stored `pending` MAY end
+/// it before that** ([`Heard::poll`]), and is told in one warning line as the command ends with the
+/// lease still `pending`, by a `get` with no wait too ([`Heard::line`]). The clock is whole seconds, so a read at exactly the bound's
 /// seconds polls again: the wait MUST NOT end before its bound, and MAY end up to a second and a poll
 /// after it (D156 T12), and later by a sign-in check just before its last read. It never takes the
 /// lease state lock. `create --wait` polls its new lease through it.
@@ -115,21 +120,23 @@ pub fn show(
     sub: Sub,
 ) -> Result<Value, LeaseError> {
     let mut checked = wait.map_or(now, |w| w.checked);
-    // A wait's first poll alone asks about a refusal after its check ([`read_once`]).
+    let mut heard = Heard::default();
+    // A wait's first poll alone asks about the last try after its check ([`read_once`]).
     let mut check_first = wait.is_some();
     loop {
-        let (doc, stands) = read_once(world, paths, dir, id, now, check_first, sub)?;
+        let (doc, answers) = read_once(world, paths, dir, id, now, check_first, sub)?;
         check_first = false;
-        if stands == Stands::Refused {
-            crate::run::warn(refused_line(sub));
-            return Ok(doc);
-        }
-        let Some(wait) = wait else {
+        let Some(answers) = answers else {
             return Ok(doc);
         };
-        if stands == Stands::Settled || now.saturating_sub(wait.begun) > wait.bound {
+        let ends = heard.poll(answers);
+        // The wait goes on, or the command ends here with the lease still `pending`.
+        let Some(wait) = wait.filter(|w| !ends && now.saturating_sub(w.begun) <= w.bound) else {
+            if let Some(line) = heard.line(sub) {
+                crate::run::warn(line);
+            }
             return Ok(doc);
-        }
+        };
         (world.sleep)(POLL);
         now = (world.now)();
         if now.saturating_sub(checked) >= sign_in::AGAIN {
@@ -143,38 +150,167 @@ pub fn show(
     }
 }
 
-/// How a lease stands at one read.
+/// What a lease's driver answered at one read that found it stored `pending`.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-enum Stands {
-    /// Not stored `pending`.
-    Settled,
-    /// Stored `pending`.
-    Pending,
-    /// Stored `pending`, and its driver says that a command that sets its host up was refused.
-    Refused,
+struct Answers {
+    /// What the last failed try at its host's setup says (driver.md, check_setup).
+    setup: SetupCheck,
+    /// What the check did or found (driver.md, check_pending).
+    pending: PendingCheck,
 }
 
-/// The warning for a lease that stays `pending` because its host's setup was refused, worded as
-/// lease-api.md's Output gives it (D195 R4): no word of the backend's, and what it means for the
-/// lease.
-fn refused_line(sub: Sub) -> String {
-    format!(
-        "{}: warning: The lease's host is not ready: AWS refused a command that sets it up. agentspace's keeper can say why. The lease stays pending; ask again once that is put right.",
-        sub.line()
-    )
+/// What a command has heard of a `pending` lease's host, from its first read to its last.
+struct Heard {
+    /// The last answer that a try failed, `Failed` or `Retrying`, until one that none did.
+    note: Option<SetupCheck>,
+    /// Whether the last start of a try failed, as far as this command knows.
+    not_started: bool,
+    /// The last read's check.
+    pending: PendingCheck,
 }
 
-/// One read of lease `id`, as `get` makes it: its document as of `now`, and how it stands. A lease
-/// stored `pending` has its driver asked to check it once the document is made, which MAY start a
-/// new try at its host's setup, and asked whether the last try was refused. **With `check_first`,
-/// which a wait's first poll alone gives, that is asked after the check, and otherwise before it**
-/// (D195 R4; driver.md, check_setup):
-/// - The first poll of a wait would otherwise end it on the try before the one it has just started.
+impl Default for Heard {
+    fn default() -> Heard {
+        Heard {
+            note: None,
+            not_started: false,
+            pending: PendingCheck::Nothing,
+        }
+    }
+}
+
+impl Heard {
+    /// Takes one read's answers, and says whether they end a `--wait` before its bound (D195 R4, D197
+    /// W3). **Two cases alone do:** the last try was refused; and this read and the one before it found
+    /// the same one of the three things only a person can put right ([`only_a_person_cures`]). One such
+    /// read alone MUST NOT end a wait, and any other answer between two starts the count again. **A
+    /// note that names one of the three MUST NOT end one either.**
+    fn poll(&mut self, answers: Answers) -> bool {
+        let Answers { setup, pending } = answers;
+        match setup {
+            SetupCheck::Failed(_) | SetupCheck::Retrying(_) => self.note = Some(setup),
+            SetupCheck::NotFailed => self.note = None,
+            SetupCheck::Unsure => {}
+        }
+        match pending {
+            PendingCheck::NotStarted => self.not_started = true,
+            PendingCheck::Started => self.not_started = false,
+            // A try has begun and failed since the start that did not.
+            _ if matches!(setup, SetupCheck::Failed(_)) => self.not_started = false,
+            _ => {}
+        }
+        let twice = only_a_person_cures(pending) && pending == self.pending;
+        self.pending = pending;
+        twice || setup == SetupCheck::Failed(SetupCause::Refused)
+    }
+
+    /// The one warning line for a lease that is still `pending` as the command ends, worded as
+    /// lease-api.md's Output gives it, or `None` when there is nothing to say. When more than one thing
+    /// applies, the first of these is told: a refusal, what the last read's check found, a start that
+    /// failed, and what the last failed try says.
+    fn line(&self, sub: Sub) -> Option<String> {
+        const AGAIN: &str = "The lease stays pending; ask again once that is put right.";
+        const LATER: &str = "agentspace's keeper can say why. The lease stays pending, and a later try can still place it.";
+        let found = match self.pending {
+            PendingCheck::NotListed => Some("its project is not on agentspace's project list"),
+            PendingCheck::NotApproved => {
+                Some("its project is not approved for the lease's platform")
+            }
+            PendingCheck::Unreadable => {
+                Some("agentspace's host records or project list could not be read")
+            }
+            PendingCheck::Nothing | PendingCheck::Started | PendingCheck::NotStarted => None,
+        };
+        let rest = if self.note == Some(SetupCheck::Failed(SetupCause::Refused)) {
+            format!(
+                "AWS refused a command that sets it up. agentspace's keeper can say why. {AGAIN}"
+            )
+        } else if let Some(found) = found {
+            format!("{found}. agentspace's keeper can put that right. {AGAIN}")
+        } else if self.not_started {
+            format!("a try at setting it up could not be started. {LATER}")
+        } else {
+            match self.note? {
+                SetupCheck::Failed(cause) if is_step(cause) => {
+                    format!("the last try at setting it up {}. {LATER}", how(cause))
+                }
+                SetupCheck::Failed(cause) => format!(
+                    "the last try at setting it up {}. The lease stays pending.",
+                    how(cause)
+                ),
+                SetupCheck::Retrying(SetupCause::Refused) => "AWS refused a command in an earlier try at setting it up, and a new try has begun since. The lease stays pending.".to_owned(),
+                SetupCheck::Retrying(cause) => format!(
+                    "an earlier try at setting it up {}, and a new try has begun since. The lease stays pending.",
+                    how(cause)
+                ),
+                SetupCheck::NotFailed | SetupCheck::Unsure => return None,
+            }
+        };
+        Some(format!(
+            "{}: warning: The lease's host is not ready: {rest}",
+            sub.line()
+        ))
+    }
+}
+
+/// Whether the check found one of the three things that no later try cures by itself (D197 W3).
+fn only_a_person_cures(pending: PendingCheck) -> bool {
+    match pending {
+        PendingCheck::NotListed | PendingCheck::NotApproved | PendingCheck::Unreadable => true,
+        PendingCheck::Nothing | PendingCheck::Started | PendingCheck::NotStarted => false,
+    }
+}
+
+/// Whether a cause is one of a try's own steps, and not a refusal or something the try read before its
+/// first step. The others MUST NOT be told as a step.
+fn is_step(cause: SetupCause) -> bool {
+    match cause {
+        SetupCause::Refused
+        | SetupCause::NotListed
+        | SetupCause::NotApproved
+        | SetupCause::Unreadable => false,
+        SetupCause::Log
+        | SetupCause::Record
+        | SetupCause::Deploy
+        | SetupCause::Start
+        | SetupCause::Sync
+        | SetupCause::Bootstrap
+        | SetupCause::Place => true,
+    }
+}
+
+/// What became of a try that failed for `cause`, as the end of a sentence about it (lease-api.md,
+/// Output). [`Heard::line`] words a refusal itself.
+fn how(cause: SetupCause) -> &'static str {
+    match cause {
+        SetupCause::Refused => "was refused by AWS",
+        SetupCause::NotListed => "found that its project is not on agentspace's project list",
+        SetupCause::NotApproved => {
+            "found that its project is not approved for the lease's platform"
+        }
+        SetupCause::Unreadable => "could not read agentspace's host records or project list",
+        SetupCause::Log => "failed at its log step",
+        SetupCause::Record => "failed at its record step",
+        SetupCause::Deploy => "failed at its deploy step",
+        SetupCause::Start => "failed at its start step",
+        SetupCause::Sync => "failed at its sync step",
+        SetupCause::Bootstrap => "failed at its bootstrap step",
+        SetupCause::Place => "failed at its place step",
+    }
+}
+
+/// One read of lease `id`, as `get` makes it: its document as of `now`, and, for a lease stored
+/// `pending` alone, its driver's two answers. The driver is asked to check the lease once the document
+/// is made, which MAY start a new try at its host's setup, and asked why the last failed try failed.
+/// **With `check_first`, which a wait's first poll alone gives, that is asked after the check, and
+/// otherwise before it** (D195 R4; driver.md, check_setup):
+/// - The first poll of a wait would otherwise end it on a refusal of the try before the one it has just
+///   started.
 /// - A later poll would otherwise miss a try that was refused 5 minutes or more after it began: the
-///   check then starts a new one, and the refusal no longer counts. One that counts before a later
+///   check then starts a new one, and the refusal is an earlier try's. One that counts before a later
 ///   poll's check came after the first poll, unless the driver could not tell at the first.
 /// - An agent that asks with `get` now and then would otherwise start a try each time and never be
-///   told.
+///   told of a refusal.
 fn read_once(
     world: &World<'_>,
     paths: &Paths,
@@ -183,7 +319,7 @@ fn read_once(
     now: i64,
     check_first: bool,
     sub: Sub,
-) -> Result<(Value, Stands), LeaseError> {
+) -> Result<(Value, Option<Answers>), LeaseError> {
     let file = read(dir).map_err(store_error)?;
     let record = file
         .leases
@@ -193,64 +329,61 @@ fn read_once(
     // The document is made from the record as read, before the check, whatever the check does.
     let doc = checked(lease_document(record, now), OutputKind::Lease, sub)?;
     if record.state != "pending" {
-        return Ok((doc, Stands::Settled));
+        return Ok((doc, None));
     }
-    let refused = if check_first {
-        check_pending(world, paths, record);
-        setup_refused(world, paths, record)
+    let answers = if check_first {
+        let pending = check_pending(world, paths, record);
+        let setup = check_setup(world, paths, record);
+        Answers { setup, pending }
     } else {
-        let refused = setup_refused(world, paths, record);
-        check_pending(world, paths, record);
-        refused
+        let setup = check_setup(world, paths, record);
+        let pending = check_pending(world, paths, record);
+        Answers { setup, pending }
     };
-    let stands = if refused {
-        Stands::Refused
-    } else {
-        Stands::Pending
-    };
-    Ok((doc, stands))
+    Ok((doc, Some(answers)))
 }
 
-/// Whether the stored driver says that the last try at setting up a pending lease's host was refused
-/// (driver.md, check_setup). As for [`check_pending`], a record with no driver, or with one this
-/// program does not have, and a panic in the driver, are an answer that is not sure.
-fn setup_refused(world: &World<'_>, paths: &Paths, record: &Record) -> bool {
+/// What the stored driver says of the last failed try at setting up a pending lease's host (driver.md,
+/// check_setup). As for [`check_pending`], a record with no driver, or with one this program does not
+/// have, and a panic in the driver, are an answer that is not sure.
+fn check_setup(world: &World<'_>, paths: &Paths, record: &Record) -> SetupCheck {
     if record.driver.is_none() {
-        return false;
+        return SetupCheck::Unsure;
     }
     let Ok(driver) = stored_driver(world, record, Sub::Get) else {
-        return false;
+        return SetupCheck::Unsure;
     };
-    let answer = catch_unwind(AssertUnwindSafe(|| {
+    catch_unwind(AssertUnwindSafe(|| {
         driver.check_setup(paths.home(), &record.project, &record.platform)
-    }));
-    matches!(answer, Ok(SetupCheck::Refused))
+    }))
+    .unwrap_or(SetupCheck::Unsure)
 }
 
 /// Asks the stored driver to check a pending lease (driver.md, check_pending). The check changes
-/// nothing `get` prints, so a failure of it, of its context, or of finding its driver is dropped:
-/// `get` MUST NOT fail, print or write because of it. A pending record with no driver, or with one
-/// this program does not have, starts nothing.
+/// nothing `get` prints on stdout, and `get` MUST NOT fail or write a file because of it. A pending
+/// record with no driver, or with one this program does not have, starts nothing. That, a context that
+/// cannot be made and a panic in the driver are each [`PendingCheck::Nothing`]: nothing to say.
 ///
 /// Architect's to confirm: the CLI does not bound the call itself, since a `Driver` is not `Send`
 /// and cannot be moved to a thread; the 20 seconds of driver.md's check_pending is the driver's own
 /// to keep, and a panic in it is caught and dropped.
-fn check_pending(world: &World<'_>, paths: &Paths, record: &Record) {
+fn check_pending(world: &World<'_>, paths: &Paths, record: &Record) -> PendingCheck {
     if record.driver.is_none() {
-        return;
+        return PendingCheck::Nothing;
     }
     let Ok(driver) = stored_driver(world, record, Sub::Get) else {
-        return;
+        return PendingCheck::Nothing;
     };
     let Ok(ctx) = context(world, paths, Sub::Get, Purpose::Place) else {
-        return;
+        return PendingCheck::Nothing;
     };
     let lease = LeaseRef {
         id: &record.id,
         project: &record.project,
         platform: &record.platform,
     };
-    let _ = catch_unwind(AssertUnwindSafe(|| driver.check_pending(&ctx, &lease)));
+    catch_unwind(AssertUnwindSafe(|| driver.check_pending(&ctx, &lease)))
+        .unwrap_or(PendingCheck::Nothing)
 }
 
 /// `list [--project <name>] [--state <state>]...`: the project, then the states, then the

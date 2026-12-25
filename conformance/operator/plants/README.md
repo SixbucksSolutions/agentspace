@@ -566,6 +566,8 @@ plants".
   `agentspace-driver-ec2` and `agentspace-sync` too.
 - **Some of these patches leave code that is never used.** The build warns of it and MUST NOT be given
   `-D warnings`.
+- **sn10 was made again** against 56c7b754's code (E1.14-T02-S03, #0532), with the same fault, and its tests run
+  again.
 
 | Plant | File | The fault | Rust tests that fail under it on `linux/arm64` |
 |---|---|---|---|
@@ -578,7 +580,7 @@ plants".
 | sn7 | `agentspace-sync/src/provision.rs` | A note no older than the run's start is left as the run begins | `a_note_not_older_than_the_runs_start_goes_as_the_run_begins` and 1 more |
 | sn8 | `agentspace-sync/src/provision.rs` | A failed placement leaves no note | `a_failed_placement_leaves_place_and_a_lease_left_or_answered_none` and 2 more |
 | sn9 | `agentspace-sync/src/provision.rs` | A lease left counts as a failed placement | `a_lease_answered_or_left_is_no_failed_placement` and 2 more |
-| sn10 | `agentspace-driver-ec2/src/host.rs` | The driver answers `Refused` for any cause | `a_note_of_any_other_cause_is_no_refusal` |
+| sn10 | `agentspace-driver-ec2/src/host.rs` | The driver answers `Refused` for any cause | `a_note_of_every_cause_is_that_causes_own_answer` and 1 more |
 | sn11 | `agentspace-hosts/src/runrefused.rs` | A note of an unknown word is read as `refused` | `anything_but_a_whole_note_of_a_known_word_is_none` and 1 more |
 | sn12 | `agentspace-hosts/src/runrefused.rs` | A note without its line feed is read | `a_half_written_note_is_none` and 1 more |
 | sn13 | `agentspace-sync/src/provision.rs` | An early failure writes its note though another run holds the lock | `a_step_1_failure_notes_only_in_a_folder_that_is_there_and_not_held` and 1 more |

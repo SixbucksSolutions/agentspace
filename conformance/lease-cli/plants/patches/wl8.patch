@@ -1,0 +1,31 @@
+diff --git a/crates/agentspace-driver-ec2/src/host.rs b/crates/agentspace-driver-ec2/src/host.rs
+index 55f1de6..f936919 100644
+--- a/crates/agentspace-driver-ec2/src/host.rs
++++ b/crates/agentspace-driver-ec2/src/host.rs
+@@ -510,22 +510,22 @@ pub fn check_pending(ctx: &Context, lease: &LeaseRef, detach: &SharedDetach) ->
+         Err(_) => return PendingCheck::NotStarted,
+     };
+     let Ok(mut registry) = hosts::read(&ctx.home) else {
+-        return PendingCheck::Unreadable;
++        return PendingCheck::Nothing;
+     };
+     // A record in any state is treated by steps 2 to 5; a `ready` one keeps its `state` (pin P3).
+     let record = if hosts::host_for_keyed(&registry, &key).is_some() {
+         Record::Existing
+     } else {
+         let Ok(list) = hosts::read_projects(&ctx.home) else {
+-            return PendingCheck::Unreadable;
++            return PendingCheck::Nothing;
+         };
+         // A registry or list changed by hand since the `create`: nothing is written or started, and
+         // `get` never makes a lease `unsatisfiable`.
+         if !hosts::is_listed(&list, &key.project) {
+-            return PendingCheck::NotListed;
++            return PendingCheck::Nothing;
+         }
+         if !hosts::is_approved(&list, &key.project, &key.platform) {
+-            return PendingCheck::NotApproved;
++            return PendingCheck::Nothing;
+         }
+         Record::New
+     };

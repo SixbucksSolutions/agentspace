@@ -1,0 +1,107 @@
+# RFC 2119 keywords in these comments; the capitals are load-bearing.
+#
+# Conformance check of what the lease CLI says of a pending lease whose host's refused note names why its setup failed
+# (E1.14-T02-S03, #0532; D197 W1 to W5 and its rulings; docs/lease-api.md, Output; docs/driver.md, check_setup;
+# docs/state.md, A host's folder). `get`, `get --wait` and `create --wait` write at most one warning line, as the
+# command ends, for how things stand then. The document, the state and the exit code do not change.
+#
+# What it shows: a note of every word, older than the host record's last_attempt_at and written since it, with its
+# exact line, and that only a refusal of the current try ends a wait. A note of `not-listed`, `not-approved` or
+# `unreadable` warns and ends none. `get` and `get --wait` are run for every word. `create --wait` is run for
+# `refused`, `bootstrap` and `not-listed` alone, a refusal, a step and a thing only a person can put right, since
+# `create --wait` waits through the same code. A plain `create` says nothing.
+#
+# The exact lines are Get-ScWarning's (lease-setup-common.ps1). test-setup-cause.ps1 holds the other cases of the
+# story, and test-run-refused-note.ps1 those of a refusal. A build before #0532 fails every result that expects a line
+# other than a refusal's. A build of the story MUST pass every result line. The plants are in docs/conformance.md,
+# "E1.14-T02-S03's cases and plants".
+#
+# Timing. A wait polls every 5 seconds and ends at its first poll past its bound, so a bound of 3 seconds lets it run to
+# its second poll, and one of 6 seconds to its third.
+#
+# SAFETY. The harness points USERPROFILE, HOME, LOCALAPPDATA and APPDATA into a throwaway home. No check starts a real
+# run: every command here is given AGENTSPACE_PROVISION_CMD naming a stand-in under the home that records what it is
+# given and makes no host. Every write calls Assert-ConformancePath. A failure reason never quotes a value a stand-in
+# captured, and every printed path is masked.
+#
+# Run: pwsh -NoProfile -File conformance/lease-cli/test-setup-cause-notes.ps1
+# Exit: 0 when every check passed, 1 when any failed, 2 when none failed and any was skipped.
+# Time: about 5 minutes.
+
+$ErrorActionPreference = 'Stop'
+. (Join-Path $PSScriptRoot 'harness.ps1')
+. (Join-Path $PSScriptRoot 'lease-cli-common.ps1')
+. (Join-Path $PSScriptRoot 'lease-check-support.ps1')
+. (Join-Path $PSScriptRoot 'provision-standin.ps1')
+. (Join-Path $PSScriptRoot 'lease-platform-common.ps1')
+. (Join-Path $PSScriptRoot 'lease-setup-common.ps1')
+
+$script:ScCreateWords = 'refused', 'bootstrap', 'not-listed'
+$getSec = 'lease-api.md#agentspace-lease-get'
+$createSec = 'lease-api.md#agentspace-lease-create'
+
+# The plants a result MUST fail under, as the end of its name, or nothing. wl6 fails every result that expects a
+# line, and the plain gets alone carry its tag.
+function Get-ScNoteTag([string]$Word, [string]$Kind, [string]$Command) {
+  $plants = @()
+  if ($Kind -ceq 'old') { $plants += 'wl4-old-note-silent' }
+  elseif ($Command -cne 'get' -and $Word -cin 'log', 'record', 'deploy', 'start', 'sync', 'bootstrap', 'place') { $plants += 'wl1-step-note-ends-wait' }
+  elseif ($Command -cne 'get' -and $Word -cin 'not-listed', 'not-approved', 'unreadable') { $plants += 'wl7-listed-note-ends-wait' }
+  if ($Command -ceq 'get') { $plants += 'wl6-line-written-twice' }
+  if (-not $plants) { return '' }
+  " (plant$(if ($plants.Count -gt 1) { 's' }) $($plants -join ', '))"
+}
+
+# ---- A note of each word -------------------------------------------------------------------------------------------
+# One home a word. No run is due for the 4 minutes a home's cases take, so nothing starts and the note stands as it was
+# written. A wait that MUST NOT end is let run to a second poll, and one whose note names what a check also finds to a
+# third, since two polls in a row of the check's own answer end a wait.
+foreach ($word in 'refused', 'not-listed', 'not-approved', 'unreadable', 'log', 'record', 'deploy', 'start', 'sync', 'bootstrap', 'place') {
+  Use-PvLab -Name "A note of '$word' ($getSec; D197 W1 to W5): With a pending lease on a ready host and no run due," -Body {
+    param($lab)
+    $lease = Initialize-RrHome -Lab $lab
+    $standIn = New-PvStandIn -Lab $lab -Name 'tripwire'
+    $results = [ordered]@{}
+    $base = Invoke-RrGet $lab $lease['id'] $standIn
+    $noNote = Get-RrProblems -Run $base -Id $lease['id']
+    foreach ($age in @(@{ Say = 'older than last_attempt_at'; Ago = 600; Kind = 'old' }, @{ Say = 'written since last_attempt_at'; Ago = 30; Kind = 'note' })) {
+      Set-ScNote $lab $word $age.Ago
+      $key = "$($age.Kind):$word"
+      $ends = $key -ceq 'note:refused'
+      $bound = if ($ends) { $script:RrLong } elseif ($age.Kind -ceq 'note' -and $word -cin 'not-listed', 'not-approved', 'unreadable') { $script:RrShort } else { 3 }
+      $atLeast = if ($ends) { 0 } elseif ($bound -eq 3) { 4 } else { $bound }
+      $under = if ($ends) { 25 } else { 40 }
+      $how = if ($ends) { "ends at once, far before its bound of $bound seconds," } else { "runs to its bound of $bound seconds" }
+
+      foreach ($wait in $false, $true) {
+        $before = Get-LpSnapshot $lab
+        $run = Invoke-RrGet $lab $lease['id'] $standIn -Wait:$wait -Bound $bound
+        $p = Get-RrProblems -Run $run -Id $lease['id'] -Line 'get' -Key $key
+        if ($run.Stdout -cne $base.Stdout) { $p.Add('Stdout is not that of the get with no note') }
+        if ($wait) { Add-RrSeconds $p $run $atLeast $under }
+        foreach ($x in (Get-LpChangeProblems -Before $before -After (Get-LpSnapshot $lab) -NewRecords 0 -NewFiles 0)) { $p.Add($x) }
+        if (-not $wait -and $age.Kind -ceq 'old') { foreach ($x in $noNote) { $p.Add("The get with no note: $x") } }
+        $command = if ($wait) { "get --wait $how and prints" } else { 'get prints' }
+        $tag = Get-ScNoteTag $word $age.Kind $(if ($wait) { 'get --wait' } else { 'get' })
+        $results["with the note $($age.Say), $command the lease pending, exit 0, with the one line of '$key'$tag"] = $p
+      }
+
+      if ($word -cin $script:ScCreateWords) {
+        $before = Get-LpSnapshot $lab
+        $run = Invoke-LpCreate -Lab $lab -Project $script:RrProject -Extra @('--wait') -StandIn $standIn -EnvVars @{ AGENTSPACE_WAIT_SECONDS = [string]$bound }
+        $p = Get-RrProblems -Run $run -Line 'create' -Key $key
+        Add-RrSeconds $p $run $atLeast $under
+        foreach ($x in (Get-LpChangeProblems -Before $before -After (Get-LpSnapshot $lab) -NewRecords 1 -NewFiles 0 -RegistryChanges)) { $p.Add($x) }
+        $tag = Get-ScNoteTag $word $age.Kind 'create --wait'
+        $results["with the note $($age.Say), create --wait $how and prints its new lease pending, exit 0, with create's one line of '$key'$tag"] = $p
+      }
+    }
+    if ($word -ceq 'bootstrap') {
+      $run = Invoke-LpCreate -Lab $lab -Project $script:RrProject -StandIn $standIn
+      $results['with the note written since last_attempt_at, a plain create says nothing'] = Get-RrProblems -Run $run
+    }
+    return $results
+  }
+}
+
+Exit-ConformanceRun

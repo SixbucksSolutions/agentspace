@@ -8,8 +8,8 @@ use std::path::{Path, PathBuf};
 use std::rc::Rc;
 
 use agentspace_driver_api::{
-    Context, Driver, Failure, LeaseRef, PlaceRequest, Placed, ProjectCheck, Reason, Renewal,
-    SetupCheck, SignIn,
+    Context, Driver, Failure, LeaseRef, PendingCheck, PlaceRequest, Placed, ProjectCheck, Reason,
+    Renewal, SetupCheck, SignIn,
 };
 use agentspace_state::{Record, Ssh, StateFile, format_time, serialize};
 use serde_json::Value;
@@ -56,8 +56,9 @@ struct Fake {
     on_project: ProjectAnswer,
     /// Answers `check_setup`, which is not logged unless this does it (#0509).
     on_setup: Box<dyn Fn() -> SetupCheck>,
+    /// What `check_pending` answers, asked once `on_check` has run (#0532).
+    on_pending: Box<dyn Fn() -> PendingCheck>,
     rollback_fails: bool,
-    check_fails: bool,
     check_panics: bool,
 }
 
@@ -80,8 +81,8 @@ impl Fake {
             on_sign_in: Box::new(|| SignIn::Works),
             on_project: Box::new(|_, _, _| ProjectCheck::Known),
             on_setup: Box::new(|| SetupCheck::Unsure),
+            on_pending: Box::new(|| PendingCheck::Nothing),
             rollback_fails: false,
-            check_fails: false,
             check_panics: false,
         }
     }
@@ -171,7 +172,7 @@ impl Driver for Fake {
             .push(format!("check_release {}", lease.id));
         Ok(())
     }
-    fn check_pending(&self, ctx: &Context, lease: &LeaseRef) -> Result<(), Failure> {
+    fn check_pending(&self, ctx: &Context, lease: &LeaseRef) -> PendingCheck {
         self.log.borrow_mut().push(format!(
             "check_pending {} {} operator={:?} proxy={:?} ssh={:?}",
             lease.id,
@@ -181,16 +182,10 @@ impl Driver for Fake {
             ctx.ssh_dir.file_name()
         ));
         (self.on_check)();
-        if self.check_fails {
-            return Err(Failure {
-                message: "The lease's host cannot be made.".to_owned(),
-                leftovers: Vec::new(),
-            });
-        }
         if self.check_panics {
             panic!("check_pending panics");
         }
-        Ok(())
+        (self.on_pending)()
     }
     fn check_sign_in(
         &self,
@@ -1091,22 +1086,21 @@ fn get_of_a_pending_lease_passes_the_transport_override_and_ssh_folder() {
     assert!(line.contains("ssh=Some(\"sshdir\")"), "{line}");
 }
 
+/// A check that panics is dropped: nothing is said of it. What a check answers is told on stderr alone
+/// (wait.rs, #0532).
 #[test]
-fn get_drops_a_check_that_fails_or_panics() {
-    for (fails, panics) in [(true, false), (false, true)] {
-        let env = Env::new();
-        env.put(vec![record(ID_A, "pending", Some("fake"))]);
-        let log = Log::default();
-        let mut fake = Fake::new("fake", &log);
-        fake.check_fails = fails;
-        fake.check_panics = panics;
-        let drivers: Vec<Box<dyn Driver>> = vec![Box::new(fake)];
-        let out = env.run(&["lease", "get", ID_A], &drivers, &[]);
-        assert_eq!(out.exit_code, 0);
-        assert!(out.stderr.is_empty());
-        assert_eq!(doc(&out)["state"], "pending");
-        assert_eq!(checks(&log).len(), 1);
-    }
+fn get_drops_a_check_that_panics() {
+    let env = Env::new();
+    env.put(vec![record(ID_A, "pending", Some("fake"))]);
+    let log = Log::default();
+    let mut fake = Fake::new("fake", &log);
+    fake.check_panics = true;
+    let drivers: Vec<Box<dyn Driver>> = vec![Box::new(fake)];
+    let out = env.run(&["lease", "get", ID_A], &drivers, &[]);
+    assert_eq!(out.exit_code, 0);
+    assert!(out.stderr.is_empty());
+    assert_eq!(doc(&out)["state"], "pending");
+    assert_eq!(checks(&log).len(), 1);
 }
 
 #[test]

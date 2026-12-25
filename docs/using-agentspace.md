@@ -174,9 +174,13 @@ agentspace lease create --project <project> --plan <file> --turn <turn> --wait
   ([Proof of life](#proof-of-life); D153 F10).
 - **`--wait` polls a `pending` lease as `get` does, until it is no longer `pending` or more than
   30 minutes have passed**, then prints the lease as it stands, with exit 0. A lease that is
-  `ready` or `unsatisfiable` at once is printed at once. **From v1.13 it can end early**, with the lease
-  `pending`, exit 0 and one warning line on stderr, when AWS refused a command that sets the lease's host up
-  (D195; [lease-api.md, Output](lease-api.md#output)).
+  `ready` or `unsatisfiable` at once is printed at once. **It can end early**, with the lease
+  `pending`, exit 0 and one warning line on stderr, when only a person can put right what holds the lease up: from
+  v1.13 when AWS refused a command that sets the lease's host up (D195), and from v1.14 when the project is not on
+  agentspace's project list or not approved for the platform, or agentspace's records could not be read (D197).
+- **From v1.14 a lease printed `pending` can come with one warning line on stderr that says why**, from
+  `--wait` and from a plain `agentspace lease get <id>` alike. Every line it can be is in
+  [lease-api.md, Why a lease stays pending](lease-api.md#why-a-lease-stays-pending). A plain `create` never writes it.
 
 **The command prints the lease as JSON, and the caller MUST read its `state` before it connects**
 (`id`, `state`, `expires_at`, `ssh.host_alias`, `ssh.user`, and for `unsatisfiable` `reasons`):
@@ -185,7 +189,9 @@ agentspace lease create --project <project> --plan <file> --turn <turn> --wait
 |---|---|
 | `ready` | Connect ([Connecting](#connecting)). Keep the `id`: renew, touch and release need it |
 | `pending`, after the wait, with no warning line | **This is not an error.** The lease was not placed within 30 minutes, and it is still being placed. Run `agentspace lease get <id> --wait` to wait again, or release the lease. A session MUST NOT start the host itself |
-| `pending`, with a warning line that says AWS refused a command that sets the host up (from v1.13) | **Go to agentspace's keeper** ([What a project asks of agentspace's keeper](#what-a-project-asks-of-agentspaces-keeper)), which can say why. Waiting on does not help until that is put right. The lease stays `pending`: once the keeper says that it is put right, run `agentspace lease get <id> --wait` again. If it ends at once with the same line, wait 5 minutes and run it once more, since the host's setup is tried at most once every 5 minutes. A session MUST NOT start the host itself |
+| `pending`, with a warning line that ends `ask again once that is put right`: AWS refused a command that sets the host up, or the project is not on the project list or not approved for the platform, or agentspace's records could not be read | **Go to agentspace's keeper** ([What a project asks of agentspace's keeper](#what-a-project-asks-of-agentspaces-keeper)), with the line. Waiting on does not help until that is put right. The lease stays `pending`: once the keeper says that it is put right, run `agentspace lease get <id> --wait` again. If it ends at once with the same line about AWS, wait 5 minutes and run it once more, since the host's setup is tried at most once every 5 minutes. A session MUST NOT start the host itself |
+| `pending`, with a warning line that says a try at setting it up failed at a step, or could not be started, and that `a later try can still place it` | Run `agentspace lease get <id> --wait` again: agentspace tries again, at most once every 5 minutes. **If the line comes back after that wait, go to agentspace's keeper** with it, which can say why. A session MUST NOT start the host itself |
+| `pending`, with a warning line that ends `The lease stays pending.` | Run `agentspace lease get <id> --wait` again. When the line says that a new try has begun since, that try is most likely under way; otherwise agentspace tries again, at most once every 5 minutes. A line that ends another way after that wait says what to do then, and one that comes back unchanged goes to agentspace's keeper |
 | `unsatisfiable` | Read `reasons`, and ask again with a request that can be met. Nothing was issued, and no release is needed |
 
 - **An exit of 0 does not mean `ready`.** An unsatisfiable lease and a lease still `pending` are
@@ -456,6 +462,7 @@ first.
 |---|---|
 | `ready` means the host takes SSH; a first lease is `pending` | [lease-api.md, Changes in v1.05, within v3](lease-api.md#changes-in-v105-within-v3), D153 F1, D156 T4 |
 | `--wait`, its bound and its error | [lease-api.md, `create`](lease-api.md#agentspace-lease-create) and [`get`](lease-api.md#agentspace-lease-get), D153 F2, D156 T5, T6, T12 |
+| The warning line of a `pending` lease, and what ends a wait early | [lease-api.md, Why a lease stays pending](lease-api.md#why-a-lease-stays-pending), D195 R4, D197 W3 to W5 |
 | Connecting, the stable alias | [README, Use a lease from a project](../README.md#use-a-lease-from-a-project), [state.md](state.md#a-projects-stable-alias), D118, D194 |
 | Renewing | [lease-api.md, `renew`](lease-api.md#agentspace-lease-renew), D24, D56 |
 | The last release stops the host | [lease-api.md, `release`](lease-api.md#agentspace-lease-release), [driver.md, The last release's stop](driver.md#the-last-releases-stop), D153 F3, D158 |

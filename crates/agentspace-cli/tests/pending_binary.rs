@@ -299,6 +299,24 @@ fn stdout_doc(run: &Run) -> Value {
         String::from_utf8_lossy(&run.stderr)
     );
     assert!(run.stderr.is_empty(), "Nothing on stderr");
+    one_document(run)
+}
+
+/// The document of a `get` that also wrote exactly one warning line, whose end is `rest` (lease-api.md,
+/// Output; D197 W3, W4).
+#[track_caller]
+fn stdout_doc_beside(run: &Run, rest: &str) -> Value {
+    let stderr = String::from_utf8_lossy(&run.stderr);
+    assert_eq!(run.status, Some(0), "stderr: {stderr}");
+    assert_eq!(
+        stderr,
+        format!("agentspace lease get: warning: The lease's host is not ready: {rest}\n")
+    );
+    one_document(run)
+}
+
+#[track_caller]
+fn one_document(run: &Run) -> Value {
     let text = std::str::from_utf8(&run.stdout).expect("Stdout is UTF-8");
     assert!(
         text.ends_with('\n') && text.matches('\n').count() == 1,
@@ -488,7 +506,13 @@ fn get_of_a_pending_lease_with_no_host_record_starts_the_run_for_a_listed_projec
     let t = Throwaway::new();
     t.write_pending(ID, "unlisted", Some("ec2"));
     let run = t.run(&["lease", "get", ID]);
-    assert_eq!(stdout_doc(&run), Throwaway::pending_doc(ID, "unlisted"));
+    assert_eq!(
+        stdout_doc_beside(
+            &run,
+            "its project is not on agentspace's project list. agentspace's keeper can put that right. The lease stays pending; ask again once that is put right."
+        ),
+        Throwaway::pending_doc(ID, "unlisted")
+    );
     t.assert_not_started();
     assert!(
         t.read("hosts.json").is_none(),
@@ -505,7 +529,13 @@ fn get_succeeds_and_starts_nothing_when_the_registry_is_not_valid() {
     let started = Instant::now();
     let run = t.run(&["lease", "get", ID]);
     assert!(started.elapsed() < Duration::from_secs(20));
-    assert_eq!(stdout_doc(&run), Throwaway::pending_doc(ID, "agentspace"));
+    assert_eq!(
+        stdout_doc_beside(
+            &run,
+            "agentspace's host records or project list could not be read. agentspace's keeper can put that right. The lease stays pending; ask again once that is put right."
+        ),
+        Throwaway::pending_doc(ID, "agentspace")
+    );
     t.assert_not_started();
     assert_eq!(
         t.read("hosts.json").as_deref(),
@@ -531,7 +561,13 @@ fn get_succeeds_and_changes_nothing_when_the_program_named_does_not_exist() {
             t.root.join("no such program.cmd").into_os_string(),
         )],
     ));
-    assert_eq!(stdout_doc(&run), Throwaway::pending_doc(ID, "agentspace"));
+    assert_eq!(
+        stdout_doc_beside(
+            &run,
+            "a try at setting it up could not be started. agentspace's keeper can say why. The lease stays pending, and a later try can still place it."
+        ),
+        Throwaway::pending_doc(ID, "agentspace")
+    );
     t.assert_not_started();
     assert_eq!(t.read("hosts.json"), hosts, "The registry is as it was");
     assert_eq!(t.read("leases.json"), leases);

@@ -14,8 +14,8 @@ mod fake_driver;
 #[path = "common/lab.rs"]
 mod lab;
 
-use agentspace_driver_api::Context;
-use fake_driver::{Call, Handle, fail, fail_with};
+use agentspace_driver_api::{Context, PendingCheck};
+use fake_driver::{Call, Handle};
 use lab::{ID1, ID2, ID3, ID4, Lab, NOW, Rec};
 use serde_json::json;
 use std::path::PathBuf;
@@ -123,19 +123,31 @@ fn create_renew_and_release_never_ask_check_pending() {
 }
 
 #[test]
-fn a_failure_of_check_pending_changes_neither_the_output_nor_the_exit_code() {
-    for failure in [
-        fail("The lease's host cannot be made: nothing was recorded."),
-        fail_with("A message.", &["~/leftover"]),
+fn what_check_pending_answers_changes_neither_stdout_nor_the_exit_code_and_is_one_line_at_most() {
+    // lease-api.md, Output (D197 W3 to W5): stderr alone says what the check found.
+    for (answer, lines) in [
+        (PendingCheck::Nothing, 0),
+        (PendingCheck::Started, 0),
+        (PendingCheck::NotStarted, 1),
+        (PendingCheck::NotListed, 1),
+        (PendingCheck::NotApproved, 1),
+        (PendingCheck::Unreadable, 1),
     ] {
         let (lab, h) = Lab::with_fake();
         let pending = Rec::pending(ID1, "swim");
         lab.seed(std::slice::from_ref(&pending));
         let before = lab.state_bytes();
-        h.script_check_pending(Err(failure));
+        h.script_check_pending(answer);
         let ran = lab.run(&["lease", "get", ID1]);
-        assert_eq!(ran.lease_doc(), pending.doc(NOW));
-        assert!(ran.stderr.is_empty(), "Nothing of the failure is printed");
+        assert_eq!(ran.code, 0, "{answer:?}");
+        let doc: serde_json::Value = serde_json::from_slice(&ran.stdout).expect("One document");
+        assert_eq!(doc, pending.doc(NOW), "{answer:?}");
+        let text = String::from_utf8(ran.stderr.clone()).expect("stderr is UTF-8");
+        assert_eq!(text.lines().count(), lines, "{answer:?}: {text}");
+        for line in text.lines() {
+            let start = "agentspace lease get: warning: The lease's host is not ready: ";
+            assert!(line.starts_with(start), "{answer:?}: {line}");
+        }
         assert_eq!(h.calls(), [check_pending(ID1, "swim")]);
         assert_eq!(lab.state_bytes(), before);
     }

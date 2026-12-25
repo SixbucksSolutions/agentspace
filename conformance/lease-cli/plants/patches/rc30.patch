@@ -1,13 +1,13 @@
 diff --git a/crates/agentspace-driver-ec2/src/host.rs b/crates/agentspace-driver-ec2/src/host.rs
-index 73879cd..e2dbbb9 100644
+index 55f1de6..6d801c9 100644
 --- a/crates/agentspace-driver-ec2/src/host.rs
 +++ b/crates/agentspace-driver-ec2/src/host.rs
-@@ -345,7 +345,7 @@ pub fn check_setup(home: Option<&Path>, project: &str, platform: &str) -> SetupC
-     match setup_note(home, &HostKey::new(project, platform)) {
-         SetupNote::Counts(note) if note.cause == SetupCause::Refused => SetupCheck::Refused,
-         SetupNote::Counts(_) | SetupNote::None => SetupCheck::NotRefused,
+@@ -407,7 +407,7 @@ pub fn check_setup(home: Option<&Path>, project: &str, platform: &str) -> SetupC
+         SetupNote::Counts(note) => SetupCheck::Failed(boundary_cause(note.cause)),
+         SetupNote::Older(note) => SetupCheck::Retrying(boundary_cause(note.cause)),
+         SetupNote::None => SetupCheck::NotFailed,
 -        SetupNote::Unsure => SetupCheck::Unsure,
-+        SetupNote::Unsure => SetupCheck::Refused,
++        SetupNote::Unsure => SetupCheck::Failed(Cause::Refused),
      }
  }
  

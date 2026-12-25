@@ -8,7 +8,8 @@ exit code, and gives the `--help` text at every level word for word. The JSON sc
 [`schemas/`](../schemas) are part of this contract, except those under `schemas/v0/`,
 `schemas/v1/` and `schemas/v2/`, which are contract v0's, v1's and v2's ([Schemas](#schemas)).
 Where this page and a schema disagree, both are wrong and MUST be fixed together. What agentspace's
-v1.13 release changes within contract v3 is in
+v1.14 release changes within contract v3 is in
+[Changes in v1.14, within v3](#changes-in-v114-within-v3), what its v1.13 release changed in
 [Changes in v1.13, within v3](#changes-in-v113-within-v3), what its v1.12 release changed in
 [Changes in v1.12, within v3](#changes-in-v112-within-v3), what its v1.08 release changed in
 [Changes in v1.08, within v3](#changes-in-v108-within-v3), what its v1.05 release changed within
@@ -56,6 +57,7 @@ of the change.
 
 ## Contents
 
+- [Changes in v1.14, within v3](#changes-in-v114-within-v3)
 - [Changes in v1.13, within v3](#changes-in-v113-within-v3)
 - [Changes in v1.12, within v3](#changes-in-v112-within-v3)
 - [Changes in v1.08, within v3](#changes-in-v108-within-v3)
@@ -66,6 +68,7 @@ of the change.
 - [Changes from v1](#changes-from-v1)
 - [Changes from v0](#changes-from-v0)
 - [Conventions](#conventions): [the program](#the-program), [output](#output),
+  [why a lease stays pending](#why-a-lease-stays-pending),
   [times](#times), [input tolerance](#input-tolerance), [command lines](#command-lines),
   [concurrency and atomicity](#concurrency-and-atomicity), [the project check](#the-project-check),
   [the sign-in check](#the-sign-in-check), [the board read](#the-board-read)
@@ -88,6 +91,18 @@ of the change.
 - [Versioning](#versioning)
 - [Hardening carried in](#hardening-carried-in)
 - [Open questions](#open-questions)
+
+## Changes in v1.14, within v3
+
+**agentspace's v1.14 release (#0499) says why a lease stays `pending`, whatever the reason, all within contract
+v3** (E1.14-T02-S03, #0532; D197 W3 to W5). The contract's version stays v3. No document, schema, state, error
+or exit code changes.
+
+| Change | Where | Could fail a v3 schema |
+|---|---|---|
+| The one warning line that `get`, `get --wait` and `create --wait` MAY write when they succeed now tells every cause that agentspace knows of, not a refusal alone: a try that failed, one that failed before the present one, one that could not be started, and a project or a record that only a person can put right. The refusal's own line is byte for byte v1.13's | [Output](#output) | No: stderr is text, and a success MAY already write a warning line |
+| Such a command writes that line as it ends, for how things stand then, and at most once | [Output](#output) | No, as above |
+| A `--wait` also ends before its bound when two polls in a row find the same one of three things: a project that is not on the project list, a project that is not approved for the lease's platform, or host records or a project list that could not be read. It prints the lease `pending`, exit 0, as a refusal's does | [`create`](#agentspace-lease-create), [`get`](#agentspace-lease-get) | No: a document and an exit code v3 already gives |
 
 ## Changes in v1.13, within v3
 
@@ -457,17 +472,11 @@ record, and v2's changes to the same places are in [Changes from v1](#changes-fr
     read it as a failure.
   - **From agentspace's v1.13 release (#0508; #0509, D195 R4), a `get`, a `get --wait` or a
     `create --wait` that succeeds MAY also write one warning line to stderr, and only when the lease it
-    prints is stored `pending` and the last try at setting up its host ended because AWS refused a
-    command.** It is this line, exactly, `<get or create>` being the command's own name, and it ends in
-    one line feed:
-
-    ```
-    agentspace lease <get or create>: warning: The lease's host is not ready: AWS refused a command that sets it up. agentspace's keeper can say why. The lease stays pending; ask again once that is put right.
-    ```
-
-    It is written at most once a command, holds none of AWS's words and no ID, and changes neither the
-    stdout document nor the exit code. The caller SHOULD bring it to agentspace's keeper rather than poll
-    on. A `create` without `--wait` never writes it. A caller MUST NOT parse it, or read it as a failure.
+    prints is stored `pending`.** Until v1.14 it told of a refusal alone, and from v1.14 of every cause
+    in [Why a lease stays pending](#why-a-lease-stays-pending), which gives its words. It is written at
+    most once a command, as the command ends, holds no ID and none of another program's words, and changes
+    neither the stdout document nor the exit code. A `create` without `--wait` never writes it. A caller
+    MUST NOT parse it, or read it as a failure.
 - **On failure (any other exit code), a command MUST write nothing to stdout, and exactly one error
   document to stderr**, followed by one line feed ([Exit codes and errors](#exit-codes-and-errors)).
 - **Output JSON MUST be compact:** no whitespace outside strings, UTF-8 with no byte order mark,
@@ -500,6 +509,68 @@ record, and v2's changes to the same places are in [Changes from v1](#changes-fr
   empty object. Which fields apply in which state is in [Fields](#fields).
 - **Every output document MUST validate against its schema** (D20). An implementation's own checks
   MUST validate what it prints, not only what it means to print.
+
+### Why a lease stays pending
+
+**From agentspace's v1.14 release (#0499; #0532, D197 W3 to W5), the one warning line of a `get`, a
+`get --wait` or a `create --wait` says why the lease it prints is still `pending`.** It is this line, exactly,
+`<get or create>` being the command's own name, and it ends in one line feed:
+
+```
+agentspace lease <get or create>: warning: The lease's host is not ready: <why>
+```
+
+`<why>` is one of these, exactly. **When more than one applies, the first in this table is written, alone:**
+
+| When | `<why>` | Ends a `--wait` |
+|---|---|---|
+| The last try at setting up the lease's host ended because AWS refused a command, and no later try has begun | `AWS refused a command that sets it up. agentspace's keeper can say why. The lease stays pending; ask again once that is put right.` | At once |
+| The command's last read found that the project has no host on the lease's platform and is not on the project list | `its project is not on agentspace's project list. agentspace's keeper can put that right. The lease stays pending; ask again once that is put right.` | When two polls in a row find it |
+| That read found the project on the list, with no host on the platform and no approval of it | `its project is not approved for the lease's platform. agentspace's keeper can put that right. The lease stays pending; ask again once that is put right.` | When two polls in a row find it |
+| That read could not read the host registry, or the project list when it needed it | `agentspace's host records or project list could not be read. agentspace's keeper can put that right. The lease stays pending; ask again once that is put right.` | When two polls in a row find it |
+| The command found a try due and could not start it, and has not started one, or read of one that failed, since | `a try at setting it up could not be started. agentspace's keeper can say why. The lease stays pending, and a later try can still place it.` | No |
+| The last try failed at one of its steps, and no later try has begun | `the last try at setting it up failed at its <step> step. agentspace's keeper can say why. The lease stays pending, and a later try can still place it.` | No |
+| The last try found one of the three things above, and no later try has begun | `the last try at setting it up <found>. The lease stays pending.` | No |
+| An earlier try ended because AWS refused a command, and a new one has begun since | `AWS refused a command in an earlier try at setting it up, and a new try has begun since. The lease stays pending.` | No |
+| An earlier try failed at one of its steps, or found one of the three things, and a new one has begun since | `an earlier try at setting it up <failed at its <step> step, or found>, and a new try has begun since. The lease stays pending.` | No |
+
+`<found>` is one of three: `found that its project is not on agentspace's project list`, `found that its project
+is not approved for the lease's platform` or `could not read agentspace's host records or project list`, each on
+one line.
+
+`<step>` is one of seven words, each a step of the run that sets the host up
+([operator.md, provision](operator.md#provision)):
+
+| `<step>` | The try failed |
+|---|---|
+| `log` | Opening its log, or the lock that keeps two tries for one host apart |
+| `record` | Writing down the host's state |
+| `deploy` | Making the host, or giving it its size |
+| `start` | Starting the host, or waiting for it to be reached |
+| `sync` | Putting agentspace's files and settings on the host |
+| `bootstrap` | Putting the host's programs and tools on it |
+| `place` | Giving the lease its credential and alias on a host that is ready |
+
+- **The line tells how things stand as the command ends**, never all that a wait saw on the way. A wait
+  remembers the last try's failure, and a try it could not start, until a later read shows otherwise. A read
+  that could not tell leaves what the reads before it found.
+- **A lease that is not `pending` as the command ends gets no line**, so a wait that met a failure and then saw
+  the lease `ready` writes nothing to stderr. **A command that fails writes its error document alone.**
+- **One bad read alone ends no wait.** A poll that finds one of the three things of the table's second to
+  fourth rows ends the wait only when the poll just before it, in the same wait, found the same one. Any
+  other answer between the two, a good read among them, starts the count again.
+- **A try that failed does not end a wait**, since the next one can place the lease; a try starts at most once
+  every 5 minutes for a host. A refusal does, since AWS goes on refusing until a person puts it right.
+- **When the line names agentspace's keeper, the caller SHOULD bring it to the keeper**, and when the line ends
+  with `ask again once that is put right`, it SHOULD NOT poll on before that.
+- **What it cannot tell, by design:**
+  - **A try that could not be started leaves no note.** Only the command that tried to start it is told; another
+    command that watches the same host is not. Such a start can be recorded before it fails, so that other
+    command, or a later one, can say of an earlier try that a new one has begun since when none is under way.
+  - **A try that another command starts is not told to a wait that could not start its own.** That wait still
+    says that a try could not be started, unless it later starts one itself or reads of one that failed.
+  - **`create`'s own first start is not told.** A `create --wait` whose first start failed learns of it from
+    the next one, due 5 minutes later, and a caller of `create` without `--wait` from a later `get`.
 
 ### Times
 
@@ -2560,18 +2631,20 @@ to check either, and goes with every other flag.
   would without `--wait`.
 - **The bound counts from the command's start**: 30 minutes, or the seconds that
   [`AGENTSPACE_WAIT_SECONDS`](#environment) gives in a check. **The wait MUST NOT end before its
-  bound** (D156 T12), but in the one case below: it ends at the first poll once more than the bound has passed, so it MAY
+  bound** (D156 T12), but in the two cases below: it ends at the first poll once more than the bound has passed, so it MAY
   end up to a second and a poll after the bound, never before it.
 - **From v1.12 the sign-in is checked again during the wait** ([The sign-in check](#the-sign-in-check)).
   When it has expired, `create` releases the lease it made and fails with `sign_in_expired`, where
   `get --wait` leaves its lease as it is. A check takes up to 20 seconds, so a wait MAY end that much
   later still after its bound.
-- **From v1.13 the wait ends before its bound in one case alone** (D195 R4): when it finds that the last try
-  at setting up the lease's host ended because AWS refused a command. It then ends as
-  [`get --wait`](#agentspace-lease-get) does, with the lease printed `pending`, exit 0, and one warning line
-  ([Output](#output)). **The lease is not released**, and a later `get` still carries on placing it.
+- **The wait ends before its bound in two cases alone**, exactly as [`get --wait`](#agentspace-lease-get)
+  does, with the lease printed `pending`, exit 0, and one warning line
+  ([Why a lease stays pending](#why-a-lease-stays-pending)): from v1.13, when it finds that the last try at
+  setting up the lease's host ended because AWS refused a command (D195 R4), and from v1.14, when two polls in
+  a row find the same one of the three things that only a person can put right (D197 W3). **The lease is
+  not released**, and a later `get` still carries on placing it.
   **No new try starts until 5 minutes after the last one began**, so a `--wait` asked within them ends at
-  once on that refusal, even when its cause has been put right by then. The caller asks again once they have
+  once on a refusal, even when its cause has been put right by then. The caller asks again once they have
   passed.
 - **The polls MUST NOT take the lease state lock**: `create` lets the lock go once the lease is
   recorded and placed, before its first poll ([Concurrency and atomicity](#concurrency-and-atomicity)).
@@ -2858,7 +2931,8 @@ passed is printed as `expired`.
   ([docs/driver.md](driver.md#check_pending)), which can start the work that makes its compute,
   or from v0.09 (#0049) changes its compute's size, and places it. That changes no lease and
   nothing `get` prints: the lease is printed as stored, `get` without `--wait` never waits for
-  the work, and a check that fails changes neither the output nor the exit code. The
+  the work, and what the check finds changes neither the document nor the exit code. From v1.14 it can
+  give the one warning line on stderr ([Why a lease stays pending](#why-a-lease-stays-pending)). The
   lease becomes `ready` later, by agentspace, as [States](#states) says.
 - **With `--wait`, `get` polls a `pending` lease until it is not, from v1.05 (#0434; D153 F2).**
   Each poll is one read of the lease, and its check when it is still `pending`, exactly as one
@@ -2867,7 +2941,7 @@ passed is printed as `expired`.
   that is not `pending`, or at the first read once more than its bound has passed since the
   command started, the bound being 30 minutes, or the seconds that
   [`AGENTSPACE_WAIT_SECONDS`](#environment) gives in a check, and prints the lease as that read
-  found it. **The wait MUST NOT end before its bound** (D156 T12), but in the one case below: the CLI's clock is whole
+  found it. **The wait MUST NOT end before its bound** (D156 T12), but in the two cases below: the CLI's clock is whole
   seconds, and a read at exactly the bound polls again, so a wait MAY end up to a second and a poll
   after its bound, never before it.
   - **It MUST NOT take the lease state lock**, as `get` never does
@@ -2883,10 +2957,11 @@ passed is printed as `expired`.
     since the last check**, and a wait whose sign-in has expired ends at once with `sign_in_expired`
     ([The sign-in check](#the-sign-in-check)). A check takes up to 20 seconds, so a wait MAY end that much
     later still after its bound.
-  - **From v1.13 a wait ends before its bound in one case alone** (#0509, D195 R4): when the last try at
-    setting up the lease's host ended because AWS refused a command, and no later try has begun. Waiting on
+  - **A wait ends before its bound in two cases alone. The first, from v1.13** (#0509, D195 R4), is when the last
+    try at setting up the lease's host ended because AWS refused a command, and no later try has begun. Waiting on
     would not help until a person has put it right. The wait then prints the lease as it stands, `pending`,
-    exits 0 and writes one warning line ([Output](#output)); the lease is unchanged. **A refusal that comes
+    exits 0 and writes one warning line ([Why a lease stays
+    pending](#why-a-lease-stays-pending)); the lease is unchanged. **A refusal that comes
     while the wait goes on ends it at its next poll, however long that try took, unless a new try has begun by
     then**, as another command that watches the same host can start one. The wait then goes on, and
     ends on the new try's refusal if that is refused too. **A refusal from before the wait ends it only when
@@ -2894,9 +2969,18 @@ passed is printed as `expired`.
     **No new try starts until 5 minutes after the last one began**, nor, rarely, while another program holds
     the host registry's lock, so a wait asked then ends at once on that refusal, even when its cause has been
     put right by then. The caller asks again once the 5 minutes have passed.
-- **From v1.13 a `get` without `--wait` writes the same line** for such a lease. It tells of
-  the last try's refusal even when it starts a new try itself, but not once a later try has begun before it
-  looks: a `get` asked while that try goes on says nothing of the one before.
+  - **The second, from v1.14** (#0532, D197 W3), is when two polls in a row, the first of the wait counted, find
+    the same one of three things that only a person can put right: the project is not on the project list, or
+    is not approved for the lease's platform, or the host records or the project list could not be read. It
+    then ends as in the first case. **One such poll alone does not end it**, and any other answer between two
+    starts the count again.
+  - **Nothing else ends it early**: a try that failed at one of its steps, and one that could not be started, are
+    told only as the wait ends, if they still stand.
+- **A `get` without `--wait` writes the same line at once**, for what its one read found, from v1.13 for a refusal
+  and from v1.14 for every cause ([Why a lease stays pending](#why-a-lease-stays-pending)). It tells of
+  the last try's failure as the last try's even when it starts a new try itself. **Once a later try has begun
+  before it looks, it says that an earlier try failed and a new one has begun**; until v1.14 it said nothing
+  of the one before.
 
 | Argument or flag | Type | Notes |
 |---|---|---|
@@ -4071,11 +4155,12 @@ agentspace's release are two numbers, kept apart (D26). Every change v3 makes is
 [Changes from v2](#changes-from-v2), every change v2 made in [Changes from v1](#changes-from-v1),
 and every change v1 made in [Changes from v0](#changes-from-v0). What v0.12 and v1.0 changed within
 v2 is listed in [Changes in v0.12, within v2](#changes-in-v012-within-v2) and
-[Changes in v1.0, within v2](#changes-in-v10-within-v2), and what v1.05, v1.08, v1.12 and v1.13 changed within v3 in
+[Changes in v1.0, within v2](#changes-in-v10-within-v2), and what v1.05, v1.08, v1.12, v1.13 and v1.14 changed within v3 in
 [Changes in v1.05, within v3](#changes-in-v105-within-v3),
 [Changes in v1.08, within v3](#changes-in-v108-within-v3),
-[Changes in v1.12, within v3](#changes-in-v112-within-v3) and
-[Changes in v1.13, within v3](#changes-in-v113-within-v3).
+[Changes in v1.12, within v3](#changes-in-v112-within-v3),
+[Changes in v1.13, within v3](#changes-in-v113-within-v3) and
+[Changes in v1.14, within v3](#changes-in-v114-within-v3).
 
 **What makes a new version:**
 - **Any change after which an output could fail to validate against the schema of the version
@@ -4177,6 +4262,9 @@ v2 is listed in [Changes in v0.12, within v2](#changes-in-v012-within-v2) and
 - **v1.08's changes stay within v3 as well, and need no ruling to**: no document, field, error or
   exit code changes, and the one new output is a warning line on stderr, which a success MAY already
   write ([Changes in v1.08, within v3](#changes-in-v108-within-v3)).
+- **v1.14's changes stay within v3 for the same reason**: they are words on that stderr line, and a wait that
+  ends sooner with a document and an exit code v3 already gives
+  ([Changes in v1.14, within v3](#changes-in-v114-within-v3)).
 
 **v2's history, kept as v2's:** "What made v2", its "What is not a change" and "What v2 keeps of
 v1", word for word as they stood in contract v2 at agentspace's v1.0 release.

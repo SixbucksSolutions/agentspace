@@ -11,9 +11,11 @@
 #
 # A build before #0509 fails every result that expects the line. A build of the story MUST pass every result line.
 #
-# From #0529 the run leaves a note of every cause it fails for, each with its own sentence. The CLI's line is of a
-# refusal alone: `get`, `get --wait` and `create --wait` say nothing and go on as before for a note of another cause,
-# one of an unknown word and a `refused` one without its line feed, though its time counts.
+# From #0529 the run leaves a note of every cause it fails for, each with its own sentence, and from #0532 the CLI
+# says each one (docs/lease-api.md, Output; test-setup-cause-notes.ps1 holds the cases of every cause). A refusal's note
+# older than `last_attempt_at` then has its own line and ends no wait, and so has a note of another cause, which ends
+# none either. A note of an unknown word and a `refused` one without its line feed say nothing, though their time
+# counts.
 #
 # The plants each result names are in docs/conformance.md, "E1.13-T01-S05's cases and plants", and `sn10` to `sn12`
 # in "E1.14-T01-S08's cases and plants". The `sn` patches are in conformance/operator/plants/patches.
@@ -33,92 +35,10 @@ $ErrorActionPreference = 'Stop'
 . (Join-Path $PSScriptRoot 'lease-check-support.ps1')
 . (Join-Path $PSScriptRoot 'provision-standin.ps1')
 . (Join-Path $PSScriptRoot 'lease-platform-common.ps1')
+. (Join-Path $PSScriptRoot 'lease-setup-common.ps1')
 
-$script:RrProject = 'rrcase'
-$script:RrArm = 'linux/arm64'
-$script:RrShort = 6
-$script:RrLong = 40
 $getSec = 'lease-api.md#agentspace-lease-get'
 $createSec = 'lease-api.md#agentspace-lease-create'
-
-function Get-RrLine([string]$Command) { "agentspace lease ${Command}: warning: The lease's host is not ready: AWS refused a command that sets it up. agentspace's keeper can say why. The lease stays pending; ask again once that is put right." }
-
-# ---- What the cases write ------------------------------------------------------------------------------------------
-
-# The project's linux/arm64 record, ready at the m type, with last_attempt_at as given (none when empty), and no
-# lease but those -Leases gives: by default one stored pending lease, which is returned. With last_attempt_at a
-# minute ago no run is due for 4 minutes (D77), and one ten minutes ago makes a get start one.
-function Initialize-RrHome {
-  param([Parameter(Mandatory)]$Lab, [AllowEmptyString()][string]$LastAttemptAt = (Get-PvAgo 60), [ValidateSet('pending', 'ready', 'none')][string]$State = 'pending')
-  $record = '{"project":"' + $script:RrProject + '","stack":"' + (Get-LpStack -Project $script:RrProject -Platform $script:RrArm) + '","state":"ready","instance_type":"' + $script:LpPlatform[$script:RrArm].Type['m'] + '"'
-  if ($LastAttemptAt) { $record += ',"last_attempt_at":"' + $LastAttemptAt + '"' }
-  $record += '}'
-  [void](Set-LpHosts -Lab $Lab -Records @($record))
-  if ($State -ceq 'none') { return $null }
-  $id = [guid]::NewGuid().ToString('D').ToLowerInvariant()
-  $r = [ordered]@{ id = $id; project = $script:RrProject; state = $State; platform = $script:RrArm; profile = $script:LpPlatform[$script:RrArm].Profile; size = 'm'; ttl_seconds = 3600; created_at = (Get-LpTime -60) }
-  if ($State -ceq 'ready') { $r['expires_at'] = (Get-LpTime 3540); $r['ssh'] = [ordered]@{ host_alias = "agentspace-$($script:RrProject)-$($id.Substring(0, 8))"; user = $script:LpPlatform[$script:RrArm].User } }
-  $r['driver'] = $script:LpDriver
-  Set-LpLeases -Lab $Lab -Records @($r)
-  return $r
-}
-function Get-RrNotePath($Lab) { Join-Path (Get-PvHostFolder $Lab $script:RrProject) 'run-refused' }
-# The note as the provisioning run writes it (docs/state.md, A host's folder): one line, the UTC time it was written
-# and a fixed sentence.
-function Get-RrNoteText([string]$Time) { "$Time AWS refused a command that sets this host up.`n" }
-function Set-RrNote($Lab, [AllowEmptyString()][string]$Time) { Write-PvText -Lab $Lab -Path (Get-RrNotePath $Lab) -Text (Get-RrNoteText $Time) }
-# Writes the note after $DelaySeconds, timed $AgoSeconds before it is written, and then lets go of -Release, a held
-# lock. Its path is checked at this call.
-function Start-RrNoteWrite {
-  param([Parameter(Mandatory)]$Lab, [Parameter(Mandatory)][int]$DelaySeconds, [int]$AgoSeconds = 0, [IO.FileStream]$Release = $null)
-  $folder = Assert-ConformancePath -ConformanceHome $Lab -Path (Get-PvHostFolder $Lab $script:RrProject)
-  $path = Assert-ConformancePath -ConformanceHome $Lab -Path (Get-RrNotePath $Lab)
-  $template = Get-RrNoteText '{0}'
-  Start-ThreadJob -ArgumentList $folder, $path, $template, $DelaySeconds, $AgoSeconds, $Release -ScriptBlock {
-    param($folder, $path, $template, $delay, $ago, $held)
-    Start-Sleep -Seconds $delay
-    New-Item -ItemType Directory -Force -Path $folder | Out-Null
-    $now = [DateTime]::UtcNow.AddSeconds(-$ago).ToString("yyyy-MM-dd'T'HH:mm:ss'Z'", [Globalization.CultureInfo]::InvariantCulture)
-    [IO.File]::WriteAllBytes($path, [Text.UTF8Encoding]::new($false).GetBytes(($template -f $now)))
-    if ($held) { $held.Dispose() }
-    'written'
-  }
-}
-function Get-RrJobProblems($Job) {
-  $done = $null
-  if (Wait-Job -Job $Job -Timeout 60) { $done = @(Receive-Job -Job $Job) | Select-Object -Last 1 }
-  Remove-Job -Job $Job -Force -ErrorAction SilentlyContinue
-  if ($done -cne 'written') { "Setup: the case's write of the note did not happen" }
-}
-
-# ---- What a case compares ------------------------------------------------------------------------------------------
-
-# A run that printed the lease $Id in $State with exit 0, and on stderr exactly the warning of -Line's command, or
-# nothing when -Line is empty.
-function Get-RrProblems {
-  param([Parameter(Mandatory)]$Run, [string]$Id = '', [string]$State = 'pending', [AllowEmptyString()][string]$Line = '')
-  $p = [System.Collections.Generic.List[string]]::new()
-  if ($Run.ExitCode -ne 0) { $p.Add("Exit $($Run.ExitCode), not 0") }
-  if ($Run.Json -isnot [hashtable]) { $p.Add('Stdout is not a lease document') }
-  else {
-    if ($Id -and $Run.Json['id'] -cne $Id) { $p.Add('Another lease was printed') }
-    if ($Run.Json['state'] -cne $State) { $p.Add("The lease's state is not $State") }
-    if ($State -ceq 'pending') { foreach ($k in 'reasons', 'expires_at', 'ssh') { if ($Run.Json.ContainsKey($k)) { $p.Add("The pending lease's document holds $k") } } }
-  }
-  $want = if ($Line) { (Get-RrLine $Line) + "`n" } else { '' }
-  if (($Run.Stderr -replace "`r`n", "`n") -cne $want) { $p.Add($(if ($Line) { "Stderr is not exactly the one warning line of lease $Line" } else { 'Stderr is not empty' })) }
-  return , $p
-}
-function Add-RrSeconds($P, $Run, [double]$AtLeast, [double]$Under) {
-  if ($Run.Seconds -lt $AtLeast) { $P.Add("The command returned after $([Math]::Round($Run.Seconds, 1)) seconds, before $AtLeast") }
-  if ($Run.Seconds -ge $Under) { $P.Add("The command returned after $([Math]::Round($Run.Seconds, 1)) seconds, not under $Under") }
-}
-function Invoke-RrGet($Lab, [string]$Id, $StandIn, [switch]$Wait, [int]$Bound = $script:RrShort) {
-  $a = @('get', $Id)
-  $e = @{}
-  if ($Wait) { $a += '--wait'; $e['AGENTSPACE_WAIT_SECONDS'] = [string]$Bound }
-  Invoke-PvLease -Lab $Lab -Arguments $a -StandIn $StandIn -EnvVars $e
-}
 
 # ---- A plain get ---------------------------------------------------------------------------------------------------
 Use-PvLab -Name "get ($getSec; D195): With a pending lease on a ready host, no run due and a run-refused note written since last_attempt_at, get prints the lease pending, exit 0, with the one warning line, and changes no lease record (plant rc27-get-says-nothing)" -Body {
@@ -131,12 +51,12 @@ Use-PvLab -Name "get ($getSec; D195): With a pending lease on a ready host, no r
   foreach ($x in (Get-LpChangeProblems -Before $before -After (Get-LpSnapshot $lab) -NewRecords 0 -NewFiles 0)) { $p.Add($x) }
   return , $p
 }
-Use-PvLab -Name "get ($getSec; D195): A note older than the record's last_attempt_at, left by a run before the one now under way, gives no line (plant rc28-note-time-ignored)" -Body {
+Use-PvLab -Name "get ($getSec; D195): A note older than the record's last_attempt_at, left by a run before the one now under way, gives the line of an earlier try, not a refusal's of this one (plant rc28-note-time-ignored)" -Body {
   param($lab)
   $lease = Initialize-RrHome -Lab $lab
   Set-RrNote $lab (Get-PvAgo 600)
   $run = Invoke-RrGet $lab $lease['id'] (New-PvStandIn -Lab $lab -Name 'tripwire')
-  return , (Get-RrProblems -Run $run -Id $lease['id'])
+  return , (Get-RrProblems -Run $run -Id $lease['id'] -Line 'get' -Key 'old:refused')
 }
 Use-PvLab -Name "get ($getSec; D195): A note whose time equals last_attempt_at counts (plant rc29-tie-is-older)" -Body {
   param($lab)
@@ -179,22 +99,22 @@ Use-PvLab -Name "get ($getSec; D195): With a run due, a plain get reads the note
 }
 
 # ---- get --wait ----------------------------------------------------------------------------------------------------
-Use-PvLab -Name "get --wait ($getSec; D195): With no run due and only a note older than last_attempt_at, the wait runs to its bound and prints no line (plant rc28-note-time-ignored)" -Body {
+Use-PvLab -Name "get --wait ($getSec; D195): With no run due and only a note older than last_attempt_at, the wait runs to its bound and prints the line of an earlier try (plant rc28-note-time-ignored)" -Body {
   param($lab)
   $lease = Initialize-RrHome -Lab $lab
   Set-RrNote $lab (Get-PvAgo 600)
   $run = Invoke-RrGet $lab $lease['id'] (New-PvStandIn -Lab $lab -Name 'tripwire') -Wait
-  $p = Get-RrProblems -Run $run -Id $lease['id']
+  $p = Get-RrProblems -Run $run -Id $lease['id'] -Line 'get' -Key 'old:refused'
   Add-RrSeconds $p $run $script:RrShort 40
   return , $p
 }
-Use-PvLab -Name "get --wait ($getSec; D195): With a run due and the note of the last run beside it, the wait reads the note after the driver has started the new run, so the old note ends nothing: it runs to its bound with no line (plants rc28-note-time-ignored, rc33-wait-reads-before-check)" -Body {
+Use-PvLab -Name "get --wait ($getSec; D195): With a run due and the note of the last run beside it, the wait reads the note after the driver has started the new run, so the old note ends nothing: it runs to its bound and prints the line of an earlier try (plants rc28-note-time-ignored, rc33-wait-reads-before-check)" -Body {
   param($lab)
   $lease = Initialize-RrHome -Lab $lab -LastAttemptAt (Get-PvAgo 600)
   Set-RrNote $lab (Get-PvAgo 300)
   $standIn = New-PvStandIn -Lab $lab -Name 'run'
   $run = Invoke-RrGet $lab $lease['id'] $standIn -Wait
-  $p = Get-RrProblems -Run $run -Id $lease['id']
+  $p = Get-RrProblems -Run $run -Id $lease['id'] -Line 'get' -Key 'old:refused'
   Add-RrSeconds $p $run $script:RrShort 40
   foreach ($x in (Get-LpStartedOnceProblems -StandIn $standIn -Project $script:RrProject -Platform $script:RrArm)) { $p.Add($x) }
   return , $p
@@ -240,13 +160,13 @@ Use-PvLab -Name "get --wait ($getSec; D195): A note whose time equals last_attem
 }
 
 # ---- create --------------------------------------------------------------------------------------------------------
-Use-PvLab -Name "create --wait ($createSec; D195): With the note of an earlier run in the folder, the create starts a new run and reads the note after it: the wait runs to its bound with no line (plant rc28-note-time-ignored)" -Body {
+Use-PvLab -Name "create --wait ($createSec; D195): With the note of an earlier run in the folder, the create starts a new run and reads the note after it: the wait runs to its bound and prints the line of an earlier try (plant rc28-note-time-ignored)" -Body {
   param($lab)
   [void](Initialize-RrHome -Lab $lab -LastAttemptAt (Get-PvAgo 600) -State 'none')
   Set-RrNote $lab (Get-PvAgo 300)
   $standIn = New-PvStandIn -Lab $lab -Name 'run'
   $run = Invoke-LpCreate -Lab $lab -Project $script:RrProject -Extra @('--wait') -StandIn $standIn -EnvVars @{ AGENTSPACE_WAIT_SECONDS = [string]$script:RrShort }
-  $p = Get-RrProblems -Run $run
+  $p = Get-RrProblems -Run $run -Line 'create' -Key 'old:refused'
   Add-RrSeconds $p $run $script:RrShort 40
   return , $p
 }
@@ -269,37 +189,41 @@ Use-PvLab -Name "create ($createSec; D195): A plain create never writes the line
   return , (Get-RrProblems -Run $run)
 }
 
-# ---- A note that says no refusal (#0529) ---------------------------------------------------------------------------
+# ---- A note that says no refusal (#0529, #0532) ------------------------------------------------------------------
 # Each note is timed after the record's last_attempt_at, so that a refusal's would count, as the cases above show.
+# A note of another cause gets its own line and ends no wait; the other two say nothing (Key is empty).
 $others = @(
-  @{ Say = 'a note of another cause, bootstrap'; Plant = 'sn10-any-cause-refused'; Text = "{0} This host's setup failed: bootstrap.`n" }
-  @{ Say = 'a note of a word that is no cause''s'; Plant = 'sn11-unknown-cause-read'; Text = "{0} This host's setup failed: gremlins.`n" }
-  @{ Say = 'a refusal''s note without its line feed'; Plant = 'sn12-half-note-read'; Text = '{0} AWS refused a command that sets this host up.' }
+  @{ Say = 'a note of another cause, bootstrap'; Plant = 'sn10-any-cause-refused'; Key = 'note:bootstrap'; Line = 'the line of its own cause'; Text = "{0} This host's setup failed: bootstrap.`n" }
+  @{ Say = 'a note of a word that is no cause''s'; Plant = 'sn11-unknown-cause-read'; Key = ''; Line = 'no line'; Text = "{0} This host's setup failed: gremlins.`n" }
+  @{ Say = 'a refusal''s note without its line feed'; Plant = 'sn12-half-note-read'; Key = ''; Line = 'no line'; Text = '{0} AWS refused a command that sets this host up.' }
 )
 foreach ($o in $others) {
-  Use-PvLab -Name "get ($getSec; #0529): With a pending lease, no run due and $($o.Say), written since last_attempt_at, get prints the lease pending, exit 0, with no line (plant $($o.Plant))" -Body {
+  Use-PvLab -Name "get ($getSec; #0529): With a pending lease, no run due and $($o.Say), written since last_attempt_at, get prints the lease pending, exit 0, with $($o.Line) (plant $($o.Plant))" -Body {
     param($lab)
     $lease = Initialize-RrHome -Lab $lab
     Write-PvText -Lab $lab -Path (Get-RrNotePath $lab) -Text ($o.Text -f (Get-PvAgo 30))
     $run = Invoke-RrGet $lab $lease['id'] (New-PvStandIn -Lab $lab -Name 'tripwire')
-    return , (Get-RrProblems -Run $run -Id $lease['id'])
+    $want = if ($o.Key) { @{ Line = 'get'; Key = $o.Key } } else { @{} }
+    return , (Get-RrProblems -Run $run -Id $lease['id'] @want)
   }
-  Use-PvLab -Name "get --wait ($getSec; #0529): With $($o.Say), written since last_attempt_at, the wait runs to its bound and prints no line (plant $($o.Plant))" -Body {
+  Use-PvLab -Name "get --wait ($getSec; #0529): With $($o.Say), written since last_attempt_at, the wait runs to its bound and prints $($o.Line) (plant $($o.Plant))" -Body {
     param($lab)
     $lease = Initialize-RrHome -Lab $lab
     Write-PvText -Lab $lab -Path (Get-RrNotePath $lab) -Text ($o.Text -f (Get-PvAgo 30))
     $run = Invoke-RrGet $lab $lease['id'] (New-PvStandIn -Lab $lab -Name 'tripwire') -Wait
-    $p = Get-RrProblems -Run $run -Id $lease['id']
+    $want = if ($o.Key) { @{ Line = 'get'; Key = $o.Key } } else { @{} }
+    $p = Get-RrProblems -Run $run -Id $lease['id'] @want
     Add-RrSeconds $p $run $script:RrShort 40
     return , $p
   }
-  Use-PvLab -Name "create --wait ($createSec; #0529): With $($o.Say), written since last_attempt_at, the wait runs to its bound and prints no line (plant $($o.Plant))" -Body {
+  Use-PvLab -Name "create --wait ($createSec; #0529): With $($o.Say), written since last_attempt_at, the wait runs to its bound and prints $($o.Line) (plant $($o.Plant))" -Body {
     param($lab)
     [void](Initialize-RrHome -Lab $lab -State 'none')
     Write-PvText -Lab $lab -Path (Get-RrNotePath $lab) -Text ($o.Text -f (Get-PvAgo 30))
     $standIn = New-PvStandIn -Lab $lab -Name 'run'
     $run = Invoke-LpCreate -Lab $lab -Project $script:RrProject -Extra @('--wait') -StandIn $standIn -EnvVars @{ AGENTSPACE_WAIT_SECONDS = [string]$script:RrShort }
-    $p = Get-RrProblems -Run $run
+    $want = if ($o.Key) { @{ Line = 'create'; Key = $o.Key } } else { @{} }
+    $p = Get-RrProblems -Run $run @want
     Add-RrSeconds $p $run $script:RrShort 40
     return , $p
   }

@@ -4,7 +4,8 @@
 //!
 //! The architect committed this crate before v0.05-T03 from the pin on cards #0105 and #0106, so
 //! that E0.05-T03-S01 implements it and E0.05-T03-S02 calls it at the same time. A change to it is
-//! the architect's. It holds no logic.
+//! the architect's. It holds no logic. Last changed 2026-12-25, by the architect's rulings for
+//! E1.14-T02-S03 (#0532).
 //!
 //! - **A driver MUST NOT read an environment variable, write to stdout or stderr, or prompt**
 //!   (driver.md, The boundary). The CLI builds the [`Context`].
@@ -91,16 +92,68 @@ pub enum ProjectCheck {
     Unsure,
 }
 
-/// Whether the last try at setting up a `pending` lease's host ended because the driver's backend
-/// refused a command (driver.md, check_setup; D195 R4). There is no failure, and no detail.
+/// Why a try at setting up a `pending` lease's host failed (driver.md, check_setup; D197 W1, W3;
+/// #0532). It is the boundary's own list, since this crate depends on nothing: a driver maps its own
+/// causes onto it. It names no backend, host or path.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum SetupCause {
+    /// The driver's backend refused a command that sets the host up.
+    Refused,
+    /// The lease's project has no host and is not on the project list.
+    NotListed,
+    /// The lease's project has no host on the platform, and is not approved for it.
+    NotApproved,
+    /// The host records or the project list could not be read.
+    Unreadable,
+    /// The try's log or its lock could not be opened.
+    Log,
+    /// The host records could not be changed.
+    Record,
+    /// The deploy step.
+    Deploy,
+    /// The start and its wait.
+    Start,
+    /// The sync step.
+    Sync,
+    /// The bootstrap step.
+    Bootstrap,
+    /// The host is ready, and a lease could not be placed on it.
+    Place,
+}
+
+/// What the last failed try at setting up a `pending` lease's host says (driver.md, check_setup;
+/// D195 R4, D197 W3). There is no failure, and no detail.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum SetupCheck {
-    /// It did, and no later try has begun. The CLI says so in one warning line, and a `--wait` ends.
-    Refused,
-    /// It did not, or a later try has begun since.
-    NotRefused,
-    /// The driver cannot tell. The CLI goes on as for `NotRefused`.
+    /// The last try failed, for this cause, and no later one has begun. The CLI says so in one warning
+    /// line, and a `--wait` ends on [`SetupCause::Refused`] alone.
+    Failed(SetupCause),
+    /// An earlier try failed, for this cause, and a later one has begun since. The CLI says so in one
+    /// warning line, and no `--wait` ends on it.
+    Retrying(SetupCause),
+    /// No try has failed since one last succeeded.
+    NotFailed,
+    /// The driver cannot tell. The CLI keeps what an earlier answer of the same command said.
     Unsure,
+}
+
+/// What [`Driver::check_pending`] did or found (driver.md, check_pending; D197 W3, W4; #0532). There
+/// is no failure, no detail and no message: none of it fails a command, and the CLI words each itself.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum PendingCheck {
+    /// Nothing to say: no try is due, one is under way, the host records are in use by another
+    /// command, or the driver does not support the platform.
+    Nothing,
+    /// This call started a try. A start that has not returned within its bound counts as this.
+    Started,
+    /// A try was due, and this call could not start it.
+    NotStarted,
+    /// The project has no host on the platform, and is not on the project list.
+    NotListed,
+    /// The project has no host on the platform, and is on the project list without the platform.
+    NotApproved,
+    /// The host records, or the project list when it is needed, cannot be read or are not valid.
+    Unreadable,
 }
 
 /// What a place answers (driver.md, Place a lease, "The result").
@@ -209,12 +262,17 @@ pub trait Driver {
 
     /// Asked by `get` for a lease whose stored state is `pending` (driver.md, check_pending). It
     /// MUST NOT write the lease state file or take its lock, MUST end within 20 seconds, and MAY
-    /// start work that outlives `get`. The CLI drops its failure. The default does nothing, for a
-    /// driver that never answers `pending`. Added by the architect, 2026-11-20, before v0.07-T03
-    /// (D55); E0.07-T03-S01 builds the EC2 driver's.
-    fn check_pending(&self, ctx: &Context, lease: &LeaseRef) -> Result<(), Failure> {
+    /// start work that outlives `get`. Nothing it answers fails the command. The default does nothing
+    /// and answers [`PendingCheck::Nothing`], for a driver that never answers `pending`. Added by the
+    /// architect, 2026-11-20, before v0.07-T03 (D55); E0.07-T03-S01 builds the EC2 driver's. Its answer
+    /// is [`PendingCheck`] from E1.14-T02-S03 (#0532).
+    ///
+    /// - **It MUST answer [`PendingCheck::NotListed`], [`PendingCheck::NotApproved`] or
+    ///   [`PendingCheck::Unreadable`] only from what it read in this call**, since a `--wait` ends when
+    ///   two polls in a row find the same one.
+    fn check_pending(&self, ctx: &Context, lease: &LeaseRef) -> PendingCheck {
         let _ = (ctx, lease);
-        Ok(())
+        PendingCheck::Nothing
     }
 
     /// Whether the caller's sign-in to the driver's backend works (driver.md, check_sign_in; D187,
@@ -252,14 +310,14 @@ pub trait Driver {
         ProjectCheck::Unsure
     }
 
-    /// Whether the last try at setting up the host of a lease of `project` on `platform` ended
-    /// because the backend refused a command (driver.md, check_setup; D195 R4; E1.13-T01-S05, #0509).
-    /// `get`, and `create` with `--wait`, ask it for a lease stored `pending` alone.
+    /// Why the last failed try at setting up the host of a lease of `project` on `platform` failed, and
+    /// whether a later one has begun (driver.md, check_setup; D195 R4; E1.13-T01-S05, #0509; for every
+    /// cause from E1.14-T02-S03, #0532). `get`, and `create` with `--wait`, ask it for a lease stored `pending` alone.
     ///
     /// - `home` is the home folder made full, when the CLI has one.
     /// - It MUST NOT write anything, take a lock or call its backend.
-    /// - It MUST NOT answer [`SetupCheck::Refused`] of a try that a later one has followed, since a
-    ///   `--wait` ends on that answer.
+    /// - It MUST NOT answer [`SetupCheck::Failed`] of a try that a later one has followed, since a
+    ///   `--wait` ends on that answer for [`SetupCause::Refused`]: that is [`SetupCheck::Retrying`].
     ///
     /// The default answers [`SetupCheck::Unsure`], since a driver that keeps no such record cannot
     /// tell.

@@ -14,7 +14,7 @@ mod common;
 #[path = "common/pending.rs"]
 mod pending;
 
-use agentspace_driver_api::{Driver, Failure, LeaseRef};
+use agentspace_driver_api::{Driver, Failure, LeaseRef, PendingCheck};
 use agentspace_driver_ec2::{PendingPlaced, Unplaced, place_pending, place_pending_keyed};
 use agentspace_hosts::HostKey;
 use common::*;
@@ -343,15 +343,15 @@ fn a_get_of_a_pending_windows_lease_starts_the_run_with_five_arguments_and_the_s
     let leases_before = fx.leases_bytes();
     let d = fx.driver_with(&detach);
     let t0 = now();
-    d.check_pending(
+    let checked = d.check_pending(
         &fx.ctx,
         &LeaseRef {
             id: A,
             project: PROJECT,
             platform: WIN,
         },
-    )
-    .expect("The check succeeds");
+    );
+    assert_eq!(checked, PendingCheck::Started);
     let t1 = now();
     assert_eq!(detach.only().args, run_args(PROJECT, WIN));
     let win = fx.host_on(PROJECT, WIN).expect("The windows record");
@@ -386,15 +386,15 @@ fn a_get_of_a_pending_lease_on_each_platform_starts_that_platforms_run() {
         fx.write_leases(&[L::pending(A, PROJECT).on(platform)]);
         let detach = FakeDetach::new();
         let d = fx.driver_with(&detach);
-        d.check_pending(
+        let checked = d.check_pending(
             &fx.ctx,
             &LeaseRef {
                 id: A,
                 project: PROJECT,
                 platform,
             },
-        )
-        .expect("The check succeeds");
+        );
+        assert_eq!(checked, PendingCheck::Started);
         let start = detach.only();
         assert_eq!(start.args, run_args(PROJECT, platform), "{platform}");
         assert_eq!(
@@ -418,15 +418,15 @@ fn another_platforms_recent_attempt_does_not_hold_this_platforms_run() {
     fx.write_leases(&[L::pending(A, PROJECT).on(WIN)]);
     let detach = FakeDetach::new();
     let d = fx.driver_with(&detach);
-    d.check_pending(
+    let checked = d.check_pending(
         &fx.ctx,
         &LeaseRef {
             id: A,
             project: PROJECT,
             platform: WIN,
         },
-    )
-    .expect("The check succeeds");
+    );
+    assert_eq!(checked, PendingCheck::Started);
     assert_eq!(detach.only().args, run_args(PROJECT, WIN));
 }
 
@@ -440,15 +440,15 @@ fn this_platforms_recent_attempt_holds_its_own_run() {
     let hosts_before = fx.hosts_bytes();
     let detach = FakeDetach::new();
     let d = fx.driver_with(&detach);
-    d.check_pending(
+    let checked = d.check_pending(
         &fx.ctx,
         &LeaseRef {
             id: A,
             project: PROJECT,
             platform: WIN,
         },
-    )
-    .expect("The check succeeds");
+    );
+    assert_eq!(checked, PendingCheck::Nothing);
     assert_eq!(detach.count(), 0);
     assert_eq!(fx.hosts_bytes(), hosts_before);
 }
@@ -463,15 +463,15 @@ fn a_get_of_a_pending_lease_on_a_platform_with_no_record_and_no_approval_starts_
     fx.write_leases(&[L::pending(A, PROJECT).on(WIN)]);
     let detach = FakeDetach::new();
     let d = fx.driver_with(&detach);
-    d.check_pending(
+    let checked = d.check_pending(
         &fx.ctx,
         &LeaseRef {
             id: A,
             project: PROJECT,
             platform: WIN,
         },
-    )
-    .expect("The check succeeds");
+    );
+    assert_eq!(checked, PendingCheck::NotApproved);
     assert_eq!(detach.count(), 0);
     assert!(
         fx.hosts_bytes().is_none(),
@@ -488,15 +488,15 @@ fn a_get_of_a_pending_lease_on_an_approved_platform_with_no_record_adds_its_reco
     fx.write_leases(&[L::pending(A, PROJECT).on(WIN)]);
     let detach = FakeDetach::new();
     let d = fx.driver_with(&detach);
-    d.check_pending(
+    let checked = d.check_pending(
         &fx.ctx,
         &LeaseRef {
             id: A,
             project: PROJECT,
             platform: WIN,
         },
-    )
-    .expect("The check succeeds");
+    );
+    assert_eq!(checked, PendingCheck::Started);
     assert_eq!(detach.only().args, run_args(PROJECT, WIN));
     let record = fx.host_on(PROJECT, WIN).expect("The record was added");
     assert_eq!(record.stack, "agentspace-windows-amd64-host-agentspace");

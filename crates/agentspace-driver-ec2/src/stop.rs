@@ -82,7 +82,7 @@ pub(crate) fn ask_after_release(ctx: &Context, lease: &LeaseRef, detach: &Shared
     let Ok(run) = operator_command(ctx, stop_args(&key)) else {
         return false;
     };
-    if !start_run(ctx, &key, run, detach, STOP_START_BOUND) {
+    if !start_run(ctx, &key, run, detach, STOP_START_BOUND).begun() {
         return false;
     }
     append_release_line(

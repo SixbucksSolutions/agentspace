@@ -1,8 +1,9 @@
 diff --git a/crates/agentspace-cli/src/commands/show.rs b/crates/agentspace-cli/src/commands/show.rs
+index 462aff9..27d0d0d 100644
 --- a/crates/agentspace-cli/src/commands/show.rs
 +++ b/crates/agentspace-cli/src/commands/show.rs
-@@ -120,7 +120,7 @@ pub fn show(
-         }
+@@ -139,7 +139,7 @@ pub fn show(
+         };
          (world.sleep)(POLL);
          now = (world.now)();
 -        if now.saturating_sub(checked) >= sign_in::AGAIN {

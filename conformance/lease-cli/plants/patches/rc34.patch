@@ -1,13 +1,13 @@
 diff --git a/crates/agentspace-cli/src/commands/show.rs b/crates/agentspace-cli/src/commands/show.rs
-index d81ed19..5355c31 100644
+index 462aff9..f162fa8 100644
 --- a/crates/agentspace-cli/src/commands/show.rs
 +++ b/crates/agentspace-cli/src/commands/show.rs
-@@ -120,7 +120,7 @@ pub fn show(
-     loop {
-         let (doc, stands) = read_once(world, paths, dir, id, now, check_first, sub)?;
-         check_first = false;
--        if stands == Stands::Refused {
-+        if stands == Stands::Refused && wait.is_none() {
-             crate::run::warn(refused_line(sub));
-             return Ok(doc);
+@@ -201,7 +201,7 @@ impl Heard {
          }
+         let twice = only_a_person_cures(pending) && pending == self.pending;
+         self.pending = pending;
+-        twice || setup == SetupCheck::Failed(SetupCause::Refused)
++        twice
+     }
+ 
+     /// The one warning line for a lease that is still `pending` as the command ends, worded as
