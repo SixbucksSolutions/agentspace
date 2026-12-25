@@ -10264,7 +10264,7 @@ the names every session is reached by.
   NOT be moved or removed. **A platform not in the list has no number** and keeps the old name alone. When the list cannot be
   read, the file keeps the number it has, and no lease command fails for it.
 - **N2, the old names keep working:** each alias file answers to both names. They go only on Terry's word, once his saved
-  connections use the new ones.
+  connections use the new ones. **agentspace's own goes by D199** (his word, 2026-12-25); every other project's stays.
 - **N3, at no moment does neither name work.** The alias file keeps its name, `agentspace-project.<project>`, and its owner
   mark; only its `Host` line changes, to the new name and then the old one. So the change is one atomic replace, under the
   lease state lock, with no second file (ruled 2026-12-24).
@@ -10468,6 +10468,8 @@ are A1, R1 and K1. The mechanisms are the architect's. RFC 2119 keywords; the ca
 
 ### D198. v1.14's layout: twelve stories in two turns
 
+**T01 has a ninth story from D199, E1.14-T01-S09 (#0534), under a dev lead 7.** The table and the counts below are those before it.
+
 **On D197's words of Terry's.** RFC 2119 keywords; the capitals are load-bearing. **T01 MUST NOT start until he has reviewed this
 breakdown and says so**, and T02 takes a word of its own.
 
@@ -10522,6 +10524,38 @@ breakdown and says so**, and T02 takes a word of its own.
   `agentspace-touch -- codex` ends there.
 - **N8, if it is too full**, T01-S08 and T02-S03 (#0521) are the ones to move to v1.15 (#0337), on Terry's word (D196).
 - **N9, the `v1.14` milestone** is added when #0499 enters In Progress on his approval.
+
+### D199. agentspace's own old connection name goes, and other projects keep theirs
+
+**Terry, about 11:28am Eastern, 2026-12-25, typed to the keeper, which relayed it: "once lease is created, let's scuttle the ships on
+DNS naming for agentspace. Make sure we have deleted ability to connect via old naming system and have proper *.project.agentspace
+connectivity".** It is D194 N2's word for agentspace alone. The design is the architect's. RFC 2119 keywords; the capitals are
+load-bearing.
+- **O1, which projects:** `%USERPROFILE%\.agentspace\new-names-only.json`, `{"version":0,"projects":["agentspace"]}`, lists the projects
+  whose old name is off. The keeper writes it, on Terry's word for each project. No file, or a project not in it, means both names, as
+  today. It is not a member of `projects.json`, whose strict readers in the build before would refuse the whole list and so every new host.
+- **O2, what a listed project gets:** its stable alias's `Host` line has `host-<nnn>.<project>.project.agentspace` alone, on every
+  platform that has a number. **A platform with no number keeps its old name**, since a file with no name reaches nothing.
+- **O3, a file that cannot be read** or is not valid keeps the names the alias file already has, fails no lease command and prints no
+  warning, as D194 Y3 does for the number.
+- **O4, the alias file keeps its own name**, `agentspace-project.<project>`, and its owner mark. ssh reads the `Host` line, never the file's
+  name, so nothing connects by it.
+- **O5, it takes effect** at the project's next `create`, `renew` or `release`, in one atomic replace.
+- **O6, the ways back in,** each shown before the old name goes: the new name; the lease's own alias; and the operator's name. Taking the
+  project out of the file, then one `renew`, brings the old name back, and so does the build before, which does not know the file.
+- **O7, the order. The architect's own session is connected by the old name** (seen that day), and a session started from it is too. So:
+  1. The architect moves to a session on the connection `host-001.agentspace.project.agentspace`, before T01 starts, so that T01's dev
+     leads start there too. The old session is archived once the new one is confirmed running.
+  2. The app's preset `Agentspace Inception` is pointed at that connection by Terry.
+  3. The story merges, and is installed with the rest of v1.14 or before it, on Terry's word.
+  4. The keeper sees that no session is on the old connection, writes the file, and renews agentspace's lease.
+  5. It shows that ssh by the old name fails and by the new one works, that O6's other two work, and that another project's old name
+     still does. Terry then deletes the old saved connection.
+- **O8, `agentspace-host.agentspace` stays unless Terry says otherwise (Q32).** It is the operator's name for the host, not a session's: the
+  operator, the keeper and the guard reach every host by it, with no lease, and it is the name a host's key is known by (D194 N4).
+- **O9, it ends:** once every project is in the file, a later story writes the new name alone for all of them, and the file goes.
+- **The layout:** E1.14-T01-S09, #0534, a ninth story of v1.14's T01, on agentspace's EC2 host under a dev lead of its own, dev lead 7,
+  2.5 hours, with a Windows check. T01 then peaks at 20 agents, 13 subagents and seven dev leads. Its cap stays 7 hours.
 
 ## Keys
 
@@ -10621,3 +10655,4 @@ the key from `%LOCALAPPDATA%\agentspace\ca` (in fact the Claude app's package ca
 | **Q29** | **Closed (Terry, 2026-12-11, 7:44am Eastern: "Q29: I accept you rrecommendation"; D155).** ~~May a project's sessions run any operator command, such as `status` or `grow`, or does everything below the lease go to agentspace's keeper, which runs it for the project? The architect recommends the second: with D153, a project needs no operator command to take, reach or give back a host, and a disk grow or a host check is agentspace's to do.~~ Everything below the lease goes to agentspace's keeper. | D153, D155 |
 | **Q30** | **Closed (Terry, 2026-12-13, 5:52pm Eastern: "Accept Q30", the architect's recommendation).** ~~Does the quick start skip `sync`, `bootstrap` and `resync` on a provisioned host only while a fingerprint of what they send (the hash of `box/system`, the CA's fingerprint, the hash of `CLAUDE.md`, the localswim CLI's version and the operator's version) matches the one recorded at its last full run, making a full run when any differs, when none is recorded, or when the last full run is 7 days old or more? The architect recommends yes.~~ Yes: the fingerprint of those five, recorded at each full run, and a full run when any differs, when none is recorded, or when the last is 7 days old or more (D160 L2). | Closed, D160 |
 | **Q31** | **Closed (Terry, 2026-12-17, 8:48am Eastern: "drop it", the architect's recommendation).** ~~Is a cgroup for each agent session (#0299) built, or dropped? It would credit every process to its session exactly. It sizes nothing: F1 reads the whole host's figures (D177). The one turn it was worked out for left 1.1 to 4.7 CPU-seconds of 36 minutes to no session ([footprint.md](footprint.md)), before the sampler counted orphans at all, and D177's M1 and M2 count most of what is left. It would need a root service on every host that moves each running agent into a scope of its own. The architect recommends dropping it, and carding it again if a measured turn leaves a share worth finding.~~ Dropped, not done: it changes no lease's size, and what it would add is small beside a root service on every host. A measured turn whose share of CPU that no session accounts for is worth finding is carded anew, with its figures. | Closed, D178 |
+| **Q32** | Does `agentspace-host.agentspace`, the operator's name for agentspace's host, go with the old connection name (D199 O8)? The architect recommends keeping it: the operator, the keeper and the guard use it, and it is a way back in that needs no lease. | It stays |

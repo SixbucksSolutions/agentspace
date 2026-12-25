@@ -488,6 +488,9 @@ lease API: projects ask for compute and get a way to SSH in, without knowing wha
   putting #0499 In Progress. **No install MAY come before the keeper's live check on a throwaway host** (D198 N5). Codex is signed in on
   agentspace's own host since that day. **The architect who runs it reads [docs/handoff-v1.14.md](docs/handoff-v1.14.md) first, then
   D197 and D198**; where they differ, D197 and D198 are right.
+- **agentspace's own old connection name, `agentspace-project.agentspace`, is to go** (D199, on Terry's word to the keeper, 2026-12-25):
+  #0534, a ninth story of v1.14's T01. Until it is merged, installed and switched on by D199 O7's order, both names work. Sessions
+  MUST be started on `host-001.agentspace.project.agentspace`. No other project's old name is touched.
 - **#0518, a `2xl` lease size (32 vCPUs, 128 GiB), and #0519, the name a session connects to, are merged into v1.13's T01**
   (2026-12-24; Terry put both there that day; D193, D194): #0518 as 82f5766d at 2:32pm Eastern and #0519 as 4b05ef0c at 2:35pm,
   each after its Windows check. `2xl` is asked by name, and no plan picks it. A session connects to
