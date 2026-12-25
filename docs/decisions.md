@@ -47,7 +47,7 @@ line's text after `Status:`, without its full stop.
 - [D7. SSH access through short-lived certificates from an agentspace CA](#d7-ssh-access-through-short-lived-certificates-from-an-agentspace-ca): Decided
 - [D8. The MVP control plane is a CLI on the laptop](#d8-the-mvp-control-plane-is-a-cli-on-the-laptop): MVP only; replaced by card #0011
 - [D9. Reachability belongs to the driver](#d9-reachability-belongs-to-the-driver): Decided
-- [D10. Releasing a lease does not revoke its certificate](#d10-releasing-a-lease-does-not-revoke-its-certificate): MVP only; replaced by card #0010, which D181 moved to v1.13, now v1.16 (#0338)
+- [D10. Releasing a lease does not revoke its certificate](#d10-releasing-a-lease-does-not-revoke-its-certificate): MVP only; replaced by card #0010, which D181 moved to v1.13, now v1.17 (#0338)
 - [D11. Today's idle stop stays](#d11-todays-idle-stop-stays): MVP only; replaced by v0.08 (#0048), as D56 and D57 design
 - [D12. Board access is unchanged](#d12-board-access-is-unchanged): MVP only; replaced by card #0008, and its hand-run holder by D30
 - [D13. arm64 is the default platform](#d13-arm64-is-the-default-platform): Decided
@@ -1062,7 +1062,7 @@ alias, the desktop app included. The evidence is in
 
 ### D10. Releasing a lease does not revoke its certificate
 
-**Status: MVP only; replaced by card #0010, which D181 moved to v1.13, v1.16 since D190 (#0338); until it lands, D181 R3 keeps this as it is.**
+**Status: MVP only; replaced by card #0010, which D181 moved to v1.13, v1.17 since D201 (#0338); until it lands, D181 R3 keeps this as it is.**
 
 **MVP only.** Release deletes the lease's key on the laptop, and the certificate stays valid until
 it expires. TTLs are short, so the exposure is bounded. **Replaced by card #0010**, which pushes a
@@ -10705,9 +10705,31 @@ the key from `%LOCALAPPDATA%\agentspace\ca` (in fact the Claude app's package ca
 **Terry, 2026-12-25: "can agentspace ensure that no public internet connections TO the box are allowed?", then "like every lease that starts a
 box, recheck security group rules?", and "v1.15" for its release.** RFC 2119 keywords; the capitals are load-bearing.
 - **#0535 is folded into v1.15's epic, #0337, whole, and archived.** It is not laid out, and the fold is not his word to lay out v1.15.
+  **That epic is v1.16 since D201, the same day,** and #0535 moved with it.
 - **Hosts keep their public IPv4.** He asked first whether it could go. The way out of the hosts' subnets is an internet gateway, which passes
   IPv4 only for an instance that has a public address, and Session Manager dials out too. A NAT gateway would do it instead, and is not taken.
 - **What holds today:** the template's security group has no inbound rule, and nothing reads that back.
 - **What v1.15 builds:** every security group on the instance is read before each start and by each lease on a running host, and an inbound rule
   stops the start and is said by the lease; and a firewall on the host refuses new connections but for loopback. SSH through Session Manager
   reaches sshd from 127.0.0.1. Whether agentspace removes such a rule itself, and Windows hosts' form, are settled at layout.
+
+### D201. v1.15 is GPU instance types, and the releases after it move down one
+
+**Terry, 2026-12-25, 1:06pm Eastern: "push 1.15 and 1.16 up a version. The new 1.15 is 'support GPU instance types'", and "WE are doing Unreal
+engine dev so lease types need to optionally include GPU family (we are going to support g6 and g6e instances in 1.15)".** RFC 2119 keywords; the
+capitals are load-bearing.
+- **N1, the epics:** a new epic, #0536, is v1.15, Support GPU instance types, in Backlog. #0337 is renamed v1.15 to v1.16, #0535 (D200) with it,
+  and #0338 v1.16 to v1.17, each keeping its card and folded cards. #0499 `blocks` #0536, which `blocks` #0337; #0499's `blocks` of #0337 is
+  removed. **Text written before this decision that names v1.15 or v1.16 means the release each card held then.**
+- **N2, the instances are g6 and g6e**, for a lease that asks for a GPU. A lease that asks for none MUST get what it gets today. They are the one
+  exception to the rule that a host MUST be C, M or R class (D127, D131), and that rule's text changes with the story that builds this.
+- **N3, how a lease asks is the architect's to choose** (Terry, the same day: "It's up to you how to do that", with a lease string, a details string
+  or a list of options as his examples). The direction: one named, optional member of the request, `gpu`, whose value is the GPU's model, `l4` for
+  g6 and `l40s` for g6e. A named member is checked and refused like the size is, where a free list of options would take a misspelled key without
+  a word. A GPU generation's name cannot tell the two families apart, since both are NVIDIA's Ada Lovelace. The exact form is settled at layout.
+- **N4, what AWS sets, from its own pages read that day:** both families are x86_64 only, so a GPU lease is `linux/amd64` or `windows/amd64`, never
+  `linux/arm64`; and the default quota for running on-demand G and VT instances is 0 vCPUs, counted per region, so no GPU host can start until AWS
+  has raised it. Raising it is asked for on Terry's word.
+- **N5, open until layout:** the platform Unreal is worked on, which decides whether faults of v1.16's Windows hosts have to move into v1.15; whether
+  a GPU host is the project's one host or one of its own; the disk; NVIDIA's driver through the monthly patches; and how Unreal's window is seen.
+- **It is not laid out**, and MUST NOT be broken into stories until Terry says so.
