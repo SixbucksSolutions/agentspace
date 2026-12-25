@@ -10466,6 +10466,37 @@ are A1, R1 and K1. The mechanisms are the architect's. RFC 2119 keywords; the ca
 - **W5:** the contract stays v3: warnings go to stderr, and the lease printed is unchanged. An older build MUST read the host's folder
   as before.
 
+**Rulings during T01** (architect, 2026-12-25). Where one differs from the text above, it is right.
+- **H2 (#0522):** `--alone` takes the host's count or three slots, whichever is more, so a copy of the gate from before, which always runs three,
+  is kept out on a small host too. A run under it starts its own load, since a load in another gated run would wait for ever.
+- **H3 (#0522):** the disks of `--out` and of `CARGO_TARGET_DIR` are checked before the wait for slots and again once they are held.
+- **F2 (#0523):** the check reads each maker script for a `Check` switch before it runs it, since PowerShell takes an undeclared switch in
+  silence and the script would do its real work.
+- **L1 (#0524):** a time in a rollout file counts only in the exact form Codex writes today. A form the reader does not know is no proof from
+  that file, never an unreadable host.
+- **L2 and L3 (#0524) read `~/.codex/thread_history*.sqlite-wal` alone, and only when it is not empty.** Seen that day: 20 minutes after
+  the last turn, with two sessions open and idle, Codex wrote the main file once and deleted the `-wal` and `-shm`. By L2's first words that is
+  proof with nobody at work, and L3 would print its line for every session left idle. A turn writes the `-wal` in the same instant as the rollout
+  line. If the rest of the idle watch shows a non-empty `-wal` made with nobody at work, L2 is dropped, and L3 keeps this rule. If Codex ever
+  stops using a `-wal`, both go quiet, and the rollout files alone are proof.
+- **S3 (#0525):** the settings are good only when both `codex sandbox -P agentspace -- /bin/true` and `codex sandbox -- /bin/true` exit 0. The
+  first alone passes on a file with the profile and no `default_permissions`, the very fault S3 is for. The second alone decides whether a file
+  set aside stays there. A file set aside is tried again once a boot, after Codex's update.
+- **S2 (#0525):** the settings program makes `~/.cargo/registry` and `~/.cargo/git` when they are missing, since the sandbox cannot.
+- **K2 to K4 (#0526):** the topic is in us-east-2 whatever region the host is in. A host learns its project and its name from its instance
+  profile's name in its own metadata, and a name in another form is refused, never guessed. AWS's refusals are not tried again. The
+  subscription delivers the message alone, with nothing of AWS's around it.
+- **K6 (#0526):** `agentspace-answer` exits 3 when Codex could not take the answer into a closed session. The answer opens with a line saying
+  that it is from agentspace's keeper, a peer, and not Terry's word.
+- **M1 (#0528):** the shared session's lines hold `"shared": true` too. A Codex terminal that runs alone, as one started with `-c` does, and an
+  app-server on standard input are sessions of their own, and the short commands, such as `codex sandbox`, are none. An orphan whose
+  environment names both a Claude session and a Codex thread is Codex's when the background program carries that same Claude session's PID
+  and no other Codex runs in that session, and nobody's when one does.
+- **W1 (#0529):** the causes are `refused`, `not-listed`, `not-approved`, `unreadable`, `log`, `record`, `deploy`, `start`, `sync`, `bootstrap` and
+  `place`. The file is still `run-refused`, and `refused` keeps its sentence, so an older build reads that one as before and the rest as no note.
+  A note is written only where the host's folder is there already (D54 stands), and never over a run that holds the lock.
+- **W3 (for #0532):** for a lease, `not-listed`, `not-approved` and `unreadable` come from the driver's `check_pending`, not from the note.
+
 ### D198. v1.14's layout: twelve stories in two turns
 
 **On D197's words of Terry's.** RFC 2119 keywords; the capitals are load-bearing. **T01 MUST NOT start until he has reviewed this
