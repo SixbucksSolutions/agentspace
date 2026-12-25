@@ -62,9 +62,16 @@
 //!   environment with every variable whose name ends `_POSIX_FD_STATE` removed (#0026),
 //!   `AGENTSPACE_NESTED` set to `1`, and [`READY_INSTANCE_VAR`] set to the noted ready instance, or
 //!   removed when none is noted, so that an inherited value never reaches a program.
+//! - **Run Command goes through its own profile** (D195 R3): `ssm send-command`, and no other call,
+//!   is given `--profile agentspace-run-command` when the AWS CLI's settings file holds that profile,
+//!   looked for once at each such call ([`Aws::call_routed`] says whether it was). A role that cannot
+//!   be taken fails the call with the CLI's own words, and **there MUST NOT be a fallback to the
+//!   plain sign-in**. Nothing read from the settings file reaches a message.
 //! - **Standard input** is closed (`/dev/null` or `NUL`) for every program started here.
 //! - **Sign-in test** (#0034): `expired`, `aws login` or `Unable to locate credentials` in the
-//!   CLI's error text, whatever the case, is [`AwsError::SignIn`].
+//!   CLI's error text, whatever the case, is [`AwsError::SignIn`]. **For a call sent through the Run
+//!   Command profile, a text that holds `Unable to locate credentials` is [`AwsError::Failed`]
+//!   instead**, whatever else it holds: its role could not be taken (D195 R4).
 //! - **The remote command** is one argument, the last, and is refused when it holds a `%`, a
 //!   double quote or a control character, or ends in a backslash (gap FA-15).
 //!
@@ -93,7 +100,7 @@ use std::process::{Child, Command, ExitStatus, Stdio};
 use std::sync::Arc;
 
 use agentspace_operator_api::{
-    Aws, AwsError, Call, CallerFailure, Context, Failure, Output, Remote,
+    Aws, AwsError, Call, CallerFailure, Context, Failure, Output, RUN_COMMAND_PROFILE, Remote,
 };
 use serde_json::Value;
 
@@ -618,12 +625,73 @@ fn passes_output_json(call: &Call) -> bool {
     !(deploy || wait_stopped)
 }
 
-/// The AWS CLI's arguments, in gap FB-07's order.
-fn aws_args(call: &Call) -> Vec<OsString> {
+/// Whether `call` is `ssm send-command`, the one call that goes through [`RUN_COMMAND_PROFILE`]
+/// (D195 R3). Reading a command's result, `ssm get-command-invocation`, MUST NOT: the role may send
+/// and nothing else, and the plain sign-in reads at any age (D195 R1).
+fn is_run_command(call: &Call) -> bool {
+    call.service == "ssm" && call.operation == "send-command"
+}
+
+/// The AWS CLI's settings file: `AWS_CONFIG_FILE` when it is set, else `.aws/config` in the home
+/// folder, `USERPROFILE` on Windows and `HOME` elsewhere. `None` when `AWS_CONFIG_FILE` is set and
+/// empty, or no home is set. A leading `~` and variables are not expanded, so a value that holds
+/// one names no file here.
+fn settings_file(lookup: &dyn Fn(&str) -> Option<OsString>) -> Option<PathBuf> {
+    if let Some(named) = lookup("AWS_CONFIG_FILE") {
+        return (!named.is_empty()).then(|| PathBuf::from(named));
+    }
+    let home = lookup(if cfg!(windows) { "USERPROFILE" } else { "HOME" })?;
+    (!home.is_empty()).then(|| Path::new(&home).join(".aws").join("config"))
+}
+
+/// Whether the AWS CLI's settings file holds [`RUN_COMMAND_PROFILE`] now. A file that is missing or
+/// cannot be read holds none, and nothing read from it leaves this function.
+fn has_run_command_profile(lookup: &dyn Fn(&str) -> Option<OsString>) -> bool {
+    settings_file(lookup)
+        .and_then(|path| std::fs::read(path).ok())
+        .is_some_and(|bytes| {
+            String::from_utf8_lossy(&bytes)
+                .split(['\n', '\r'])
+                .any(is_profile_header)
+        })
+}
+
+/// Whether a line of the settings file is [`RUN_COMMAND_PROFILE`]'s header, as the AWS CLI's own
+/// parser takes one: `[` in column one, then the text up to the line's last `]`, which holds
+/// `profile` and the name alone, `profile` right after the `[`, with any spaces and tabs between them
+/// and after the name, the name in one pair of single or double quotes or in none. What follows that
+/// `]` is not looked at. An indented header is a value's next line to that parser, and a section
+/// whose text starts with a blank is no profile to it, so neither is one here.
+fn is_profile_header(line: &str) -> bool {
+    const BLANK: [char; 2] = [' ', '\t'];
+    let header = line
+        .strip_prefix('[')
+        .and_then(|rest| rest.rfind(']').map(|end| &rest[..end]));
+    let Some(rest) = header.and_then(|h| h.trim_end_matches(BLANK).strip_prefix("profile")) else {
+        return false;
+    };
+    let name = rest.trim_start_matches(BLANK);
+    if name.len() == rest.len() {
+        // Nothing parts the two words.
+        return false;
+    }
+    let unquoted = ['"', '\'']
+        .iter()
+        .find_map(|&quote| name.strip_prefix(quote)?.strip_suffix(quote));
+    unquoted.unwrap_or(name) == RUN_COMMAND_PROFILE
+}
+
+/// The AWS CLI's arguments, in gap FB-07's order, with `--profile agentspace-run-command` right
+/// after `--output json` when `through_profile`, which only an `ssm send-command` is ever given. On
+/// the command line it wins over an `AWS_PROFILE` of the environment.
+fn aws_args(call: &Call, through_profile: bool) -> Vec<OsString> {
     let mut args: Vec<OsString> = vec![call.service.into(), call.operation.into()];
     args.extend(["--region", call.region].map(OsString::from));
     if passes_output_json(call) {
         args.extend(["--output", "json"].map(OsString::from));
+    }
+    if through_profile {
+        args.extend(["--profile", RUN_COMMAND_PROFILE].map(OsString::from));
     }
     args.extend(call.args.iter().map(OsString::from));
     args
@@ -639,11 +707,31 @@ pub fn is_sign_in_failure(error_text: &str) -> bool {
         .any(|phrase| text.contains(phrase))
 }
 
-/// The failure for an AWS CLI's error text and exit status.
-fn aws_failure(stderr: &[u8], stdout: &[u8], status: ExitStatus) -> AwsError {
+/// Whether an AWS CLI's error text, of a call sent through [`RUN_COMMAND_PROFILE`], says that it found
+/// no credentials (D195 R4). The profile is then there and names no role, or none it can use: that is
+/// a role that cannot be taken, and never the lost sign-in, though AWS CLI v2 goes on to name
+/// `aws login` in the same text.
+fn is_profile_without_credentials(error_text: &str) -> bool {
+    error_text
+        .to_lowercase()
+        .contains("unable to locate credentials")
+}
+
+/// The failure for an AWS CLI's error text and exit status, `through_profile` when the call was sent
+/// through [`RUN_COMMAND_PROFILE`].
+fn aws_failure(
+    stderr: &[u8],
+    stdout: &[u8],
+    status: ExitStatus,
+    through_profile: bool,
+) -> AwsError {
     let mut text = String::from_utf8_lossy(stderr).trim().to_string();
     if text.is_empty() {
         text = String::from_utf8_lossy(stdout).trim().to_string();
+    }
+    // Tested before the sign-in test, which the same text would pass.
+    if through_profile && is_profile_without_credentials(&text) {
+        return AwsError::Failed(text);
     }
     if is_sign_in_failure(&text) {
         return AwsError::SignIn;
@@ -656,17 +744,37 @@ fn aws_failure(stderr: &[u8], stdout: &[u8], status: ExitStatus) -> AwsError {
 
 impl Aws for Runner {
     fn call(&self, call: &Call) -> Result<Value, AwsError> {
+        self.call_routed(call).0
+    }
+
+    /// The settings file is read here, once a call and only for `ssm send-command`, so the answer
+    /// and the call's arguments are one decision (D195 R3).
+    fn call_routed(&self, call: &Call) -> (Result<Value, AwsError>, bool) {
+        let through_profile = is_run_command(call) && has_run_command_profile(&*self.lookup);
+        (self.call_with(call, through_profile), through_profile)
+    }
+}
+
+impl Runner {
+    /// One call of the AWS CLI, through [`RUN_COMMAND_PROFILE`] when `through_profile`.
+    fn call_with(&self, call: &Call, through_profile: bool) -> Result<Value, AwsError> {
         let program = self.aws_program()?;
         let cannot_run = || AwsError::CannotRun(program.cannot_start.clone());
         let mut cmd = command(&program.path);
-        cmd.args(aws_args(call)).stdin(Stdio::null());
+        cmd.args(aws_args(call, through_profile))
+            .stdin(Stdio::null());
         match call.output {
             Output::Json | Output::Checked => {
                 let out = start(cmd.stdout(Stdio::piped()).stderr(Stdio::piped()))
                     .and_then(Child::wait_with_output)
                     .map_err(|_| cannot_run())?;
                 if !out.status.success() {
-                    return Err(aws_failure(&out.stderr, &out.stdout, out.status));
+                    return Err(aws_failure(
+                        &out.stderr,
+                        &out.stdout,
+                        out.status,
+                        through_profile,
+                    ));
                 }
                 if call.output == Output::Checked {
                     // The answer is not read beyond the exit code (operator.md, The AWS side).
@@ -695,7 +803,7 @@ impl Aws for Runner {
                 if status.success() {
                     return Ok(Value::Null);
                 }
-                Err(aws_failure(&err, &out, status))
+                Err(aws_failure(&err, &out, status, through_profile))
             }
             Output::Ignore => {
                 // The exit code is not checked: the call after it is the check. The stdout is
@@ -1000,6 +1108,165 @@ mod tests {
         assert_eq!(got, want);
     }
 
+    /// A stand-in `aws` that keeps each call's arguments, one line a call, and whether it was given
+    /// `AWS_PROFILE`; a runner whose home holds `config` as its settings file, when given.
+    fn profiled(dir: &Path, config: Option<&str>) -> (Runner, PathBuf) {
+        let aws = script(dir, "aws", "echo \"$*\" >> \"$0.args\"; echo '{}'");
+        let home = dir.join("home");
+        std::fs::create_dir_all(home.join(".aws")).unwrap();
+        if let Some(text) = config {
+            std::fs::write(home.join(".aws").join("config"), text).unwrap();
+        }
+        let other = Path::new("other-profile");
+        let r = runner(
+            dir,
+            &[(AWS_VAR, &aws), ("HOME", &home), ("AWS_PROFILE", other)],
+        );
+        (r, dir.join("aws.args"))
+    }
+
+    /// The four calls of a patch check and the guard's stop, through `r`, and whether each says it
+    /// was sent through the profile.
+    fn routed(r: &Runner) -> Vec<bool> {
+        [
+            ("ssm", "describe-instance-information"),
+            ("ssm", "send-command"),
+            ("ssm", "get-command-invocation"),
+            ("ec2", "stop-instances"),
+        ]
+        .iter()
+        .map(|(service, operation)| {
+            let (answer, through) = r.call_routed(&Call {
+                region: agentspace_operator_api::DEFAULT_REGION,
+                service,
+                operation,
+                args: &["--x", "y"],
+                output: Output::Json,
+            });
+            assert!(answer.is_ok());
+            through
+        })
+        .collect()
+    }
+
+    /// D195 R3: with the profile there, `ssm send-command` alone carries it, whatever `AWS_PROFILE`
+    /// names. **This fails if `get-command-invocation` ever carries the profile.**
+    #[test]
+    fn only_send_command_carries_the_profile_and_only_when_it_is_there() {
+        let _serial = serial();
+        let line = |operation: &str, profile: &str| {
+            format!("{operation} --region us-east-2 --output json{profile} --x y\n")
+        };
+        let all = |profile: &str| {
+            [
+                line("ssm describe-instance-information", ""),
+                line("ssm send-command", profile),
+                line("ssm get-command-invocation", ""),
+                line("ec2 stop-instances", ""),
+            ]
+            .concat()
+        };
+        let dir = temp_dir();
+        let (r, log) = profiled(&dir, Some("[profile agentspace-run-command]\n"));
+        assert_eq!(routed(&r), [false, true, false, false]);
+        assert_eq!(
+            std::fs::read_to_string(&log).unwrap(),
+            all(" --profile agentspace-run-command")
+        );
+        for config in [None, Some("[profile other]\n")] {
+            let dir = temp_dir();
+            let (r, log) = profiled(&dir, config);
+            assert_eq!(routed(&r), [false; 4]);
+            assert_eq!(std::fs::read_to_string(&log).unwrap(), all(""));
+        }
+    }
+
+    /// The file is read at each send, so a profile made or removed while a program runs counts from
+    /// the next one.
+    #[test]
+    fn the_settings_file_is_read_again_at_each_send() {
+        let _serial = serial();
+        let dir = temp_dir();
+        let (r, _) = profiled(&dir, None);
+        let config = dir.join("home").join(".aws").join("config");
+        assert_eq!(routed(&r), [false; 4]);
+        std::fs::write(&config, "[profile agentspace-run-command]\n").unwrap();
+        assert_eq!(routed(&r), [false, true, false, false]);
+        std::fs::remove_file(&config).unwrap();
+        assert_eq!(routed(&r), [false; 4]);
+    }
+
+    /// A role that cannot be taken fails the one call, with the CLI's own words, and nothing is
+    /// sent with the plain sign-in in its place.
+    #[test]
+    fn a_role_that_cannot_be_taken_fails_with_no_second_call() {
+        let _serial = serial();
+        let dir = temp_dir();
+        let (r, log) = profiled(&dir, Some("[profile agentspace-run-command]\n"));
+        script(
+            &dir,
+            "aws",
+            "echo \"$*\" >> \"$0.args\"; echo 'The source profile \"x\" must have credentials.' >&2; exit 253",
+        );
+        let send = Call {
+            region: agentspace_operator_api::DEFAULT_REGION,
+            service: "ssm",
+            operation: "send-command",
+            args: &[],
+            output: Output::Json,
+        };
+        let words = "The source profile \"x\" must have credentials.";
+        assert_eq!(
+            r.call_routed(&send),
+            (Err(AwsError::Failed(words.into())), true)
+        );
+        assert_eq!(std::fs::read_to_string(&log).unwrap().lines().count(), 1);
+        assert_eq!(r.call(&send), Err(AwsError::Failed(words.into())));
+    }
+
+    /// A profile with no `role_arn` under its header: AWS CLI v2 says that it found no credentials and
+    /// names `aws login`. Through the profile that is a role that cannot be taken, with the CLI's own
+    /// words; with no profile it is the lost sign-in, as every other sign-in text is either way.
+    #[test]
+    fn no_credentials_through_the_profile_is_no_lost_sign_in() {
+        let _serial = serial();
+        const NONE: &str =
+            "Unable to locate credentials. You can configure credentials by running \"aws login\".";
+        const LOST: &str = "Your session has expired. Please reauthenticate using 'aws login'.";
+        let coded = format!("An error occurred (NoCredentials): {NONE}");
+        let upper = NONE.to_uppercase();
+        let both = format!("{NONE} {LOST}");
+        let with = Some("[profile agentspace-run-command]\nregion = us-east-2\n");
+        let answer = |config: Option<&str>, text: &str, operation: &str| {
+            let dir = temp_dir();
+            let (r, _) = profiled(&dir, config);
+            std::fs::write(dir.join("words"), format!("\n{text}\n")).unwrap();
+            script(&dir, "aws", "cat \"${0%/*}/words\" >&2; exit 253");
+            r.call(&Call {
+                region: agentspace_operator_api::DEFAULT_REGION,
+                service: "ssm",
+                operation,
+                args: &[],
+                output: Output::Json,
+            })
+        };
+        for text in [NONE, &coded, &upper, &both] {
+            assert_eq!(
+                answer(with, text, "send-command"),
+                Err(AwsError::Failed(text.to_string()))
+            );
+            assert_eq!(answer(None, text, "send-command"), Err(AwsError::SignIn));
+            // A call that is never sent through the profile keeps the sign-in test beside one.
+            assert_eq!(
+                answer(with, text, "get-command-invocation"),
+                Err(AwsError::SignIn)
+            );
+        }
+        for config in [with, None] {
+            assert_eq!(answer(config, LOST, "send-command"), Err(AwsError::SignIn));
+        }
+    }
+
     #[test]
     fn sign_in_phrases_in_any_case() {
         for phrase in [
@@ -1282,7 +1549,7 @@ mod region_tests {
             args: &["--instance-ids", "i-0123456789abcdef0"],
             output: Output::Json,
         };
-        aws_args(&call)
+        aws_args(&call, false)
             .iter()
             .map(|a| a.to_string_lossy().into_owned())
             .collect()
@@ -1307,6 +1574,204 @@ mod region_tests {
                     "--instance-ids",
                     "i-0123456789abcdef0",
                 ]
+            );
+        }
+    }
+}
+
+/// The profile `ssm send-command` goes through (D195 R2, R3), on every platform: the header forms,
+/// which file is read, and the arguments. Every settings file is a made-up one in a throwaway
+/// folder.
+#[cfg(test)]
+mod profile_tests {
+    use super::*;
+    use std::collections::HashMap;
+
+    /// The home variable the settings file is found under on this system, and the other one.
+    const HOME: (&str, &str) = if cfg!(windows) {
+        ("USERPROFILE", "HOME")
+    } else {
+        ("HOME", "USERPROFILE")
+    };
+
+    fn temp() -> tempfile::TempDir {
+        tempfile::Builder::new()
+            .prefix("agentspace-run-profile-")
+            .tempdir()
+            .unwrap()
+    }
+
+    /// Whether the profile is found with exactly these variables set.
+    fn found(vars: &[(&str, &Path)]) -> bool {
+        let map: HashMap<String, OsString> = vars
+            .iter()
+            .map(|(name, value)| (name.to_string(), value.as_os_str().to_os_string()))
+            .collect();
+        has_run_command_profile(&|name| map.get(name).cloned())
+    }
+
+    /// A home whose `.aws/config` holds `text`.
+    fn home_with(text: &[u8]) -> tempfile::TempDir {
+        let home = temp();
+        std::fs::create_dir(home.path().join(".aws")).unwrap();
+        std::fs::write(home.path().join(".aws").join("config"), text).unwrap();
+        home
+    }
+
+    const HEADER: &[u8] = b"[profile agentspace-run-command]\n";
+
+    #[test]
+    fn each_header_form_of_the_aws_cli_is_found() {
+        for line in [
+            "[profile agentspace-run-command]",
+            "[profile   agentspace-run-command]",
+            "[profile\tagentspace-run-command]",
+            "[profile agentspace-run-command ]",
+            "[profile \t agentspace-run-command\t]",
+            "[profile \"agentspace-run-command\"]",
+            "[profile 'agentspace-run-command']",
+            "[profile 'agentspace-run-command' ]",
+            "[profile agentspace-run-command] # Made up",
+            "[profile agentspace-run-command]; text",
+            "[profile agentspace-run-command]text",
+        ] {
+            assert!(is_profile_header(line), "{line:?}");
+        }
+    }
+
+    #[test]
+    fn every_other_line_is_a_miss() {
+        for line in [
+            "",
+            "[",
+            "]",
+            "[]",
+            "[profile]",
+            "[profile ]",
+            "[agentspace-run-command]",
+            "[profile agentspace-run-command",
+            "profile agentspace-run-command]",
+            " [profile agentspace-run-command]",
+            "\t[profile agentspace-run-command]",
+            "[ profile agentspace-run-command]",
+            "[\tprofile agentspace-run-command]",
+            "[ profile agentspace-run-command ]",
+            "#[profile agentspace-run-command]",
+            "; [profile agentspace-run-command]",
+            "\u{feff}[profile agentspace-run-command]",
+            "[profileagentspace-run-command]",
+            "[profile\"agentspace-run-command\"]",
+            "[Profile agentspace-run-command]",
+            "[profile Agentspace-Run-Command]",
+            "[profile agentspace-run-command-2]",
+            "[profile my-agentspace-run-command]",
+            "[profile agentspace-run-command more]",
+            "[profile agentspace-run-command] [x]",
+            "[profile agentspace-run-command]]",
+            "[profile \"agentspace-run-command]",
+            "[profile agentspace-run-command\"]",
+            "[profile \"agentspace-run-command']",
+            "[profile \"\"agentspace-run-command\"\"]",
+            "[profile \" agentspace-run-command\"]",
+            "[profiles agentspace-run-command]",
+            "[sso-session agentspace-run-command]",
+            "role_arn = [profile agentspace-run-command]",
+        ] {
+            assert!(!is_profile_header(line), "{line:?}");
+        }
+    }
+
+    #[test]
+    fn the_header_is_found_among_other_lines_whatever_ends_them() {
+        for text in [
+            "[default]\nregion = us-east-2\n\n[profile agentspace-run-command]\nregion = x\n",
+            "[default]\r\nregion = us-east-2\r\n[profile agentspace-run-command]\r\n",
+            "[default]\n[profile agentspace-run-command]",
+        ] {
+            let home = home_with(text.as_bytes());
+            assert!(found(&[(HOME.0, home.path())]), "{text:?}");
+        }
+        // Bytes that are not UTF-8 elsewhere in the file change nothing.
+        let mut bytes = b"[default]\nx = \xff\xfe\n".to_vec();
+        bytes.extend_from_slice(HEADER);
+        assert!(found(&[(HOME.0, home_with(&bytes).path())]));
+        let without = home_with(b"[default]\nregion = us-east-2\n[profile other]\n");
+        assert!(!found(&[(HOME.0, without.path())]));
+    }
+
+    #[test]
+    fn the_settings_file_is_the_variables_else_the_homes() {
+        let home = home_with(HEADER);
+        assert!(found(&[(HOME.0, home.path())]));
+        // The other system's home variable is not read.
+        assert!(!found(&[(HOME.1, home.path())]));
+        assert!(!found(&[]));
+        assert!(!found(&[(HOME.0, Path::new(""))]));
+        // The variable wins, whether or not its file holds the profile or is there at all.
+        let (with, without) = (home.path().join("with"), home.path().join("without"));
+        std::fs::write(&with, HEADER).unwrap();
+        std::fs::write(&without, "[default]\n").unwrap();
+        let empty = temp();
+        assert!(found(&[("AWS_CONFIG_FILE", &with), (HOME.0, empty.path())]));
+        for named in [
+            without.as_path(),
+            &home.path().join("missing"),
+            // A folder cannot be read as a file.
+            home.path(),
+            // Set and empty is no profile, and nothing is expanded.
+            Path::new(""),
+            Path::new("~/.aws/config"),
+        ] {
+            let vars = [("AWS_CONFIG_FILE", named), (HOME.0, home.path())];
+            assert!(!found(&vars), "{named:?}");
+        }
+    }
+
+    fn call<'a>(service: &'a str, operation: &'a str, args: &'a [&'a str]) -> Call<'a> {
+        Call {
+            region: agentspace_operator_api::DEFAULT_REGION,
+            service,
+            operation,
+            args,
+            output: Output::Json,
+        }
+    }
+
+    #[test]
+    fn the_profile_follows_output_json() {
+        let send = call("ssm", "send-command", &["--instance-ids", "x"]);
+        let shown = |through: bool| -> Vec<String> {
+            aws_args(&send, through)
+                .iter()
+                .map(|a| a.to_string_lossy().into_owned())
+                .collect()
+        };
+        let plain = "ssm send-command --region us-east-2 --output json --instance-ids x";
+        assert_eq!(shown(false).join(" "), plain);
+        assert_eq!(
+            shown(true).join(" "),
+            "ssm send-command --region us-east-2 --output json --profile agentspace-run-command \
+             --instance-ids x"
+        );
+    }
+
+    /// The profile is `ssm send-command`'s alone (D195 R3), the reading of a command's result
+    /// above all.
+    #[test]
+    fn only_send_command_is_a_run_command() {
+        assert!(is_run_command(&call("ssm", "send-command", &[])));
+        for (service, operation) in [
+            ("ssm", "get-command-invocation"),
+            ("ssm", "describe-instance-information"),
+            ("ssm", "start-session"),
+            ("ec2", "describe-instances"),
+            ("ec2", "stop-instances"),
+            ("cloudformation", "deploy"),
+            ("other", "send-command"),
+        ] {
+            assert!(
+                !is_run_command(&call(service, operation, &[])),
+                "{service} {operation}"
             );
         }
     }

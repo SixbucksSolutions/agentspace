@@ -1,0 +1,13 @@
+diff --git a/crates/agentspace-cli/src/commands/show.rs b/crates/agentspace-cli/src/commands/show.rs
+index d81ed19..7659272 100644
+--- a/crates/agentspace-cli/src/commands/show.rs
++++ b/crates/agentspace-cli/src/commands/show.rs
+@@ -119,7 +119,7 @@ pub fn show(
+     let mut check_first = wait.is_some();
+     loop {
+         let (doc, stands) = read_once(world, paths, dir, id, now, check_first, sub)?;
+-        check_first = false;
++        check_first = wait.is_some();
+         if stands == Stands::Refused {
+             crate::run::warn(refused_line(sub));
+             return Ok(doc);

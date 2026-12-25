@@ -8,10 +8,11 @@
 //! [`stop_host`] asks it to stop one, and [`send_horizon`] sends one running host its lease
 //! horizon. **None of them prints or logs**: the guard does, with the failure text each returns.
 
-use agentspace_operator_api::{Aws, Call, CallerFailure, Failure, HostPlatform, Output};
+use agentspace_operator_api::{Aws, AwsError, Call, CallerFailure, Failure, HostPlatform, Output};
 use serde_json::Value;
 
 use crate::launch_time;
+use crate::refused;
 use crate::run_command;
 
 /// The comment the lease horizon is sent with (operator.md, guard, step 7; D63).
@@ -163,16 +164,22 @@ pub fn stop_host(aws: &dyn Aws, region: &str, id: &str) -> Result<(), Failure> {
 /// One `ssm send-command --instance-ids <id> --document-name AWS-RunShellScript --comment
 /// "agentspace guard: lease horizon" --parameters commands=<command>`, which runs `<command>` as
 /// root on the host and writes `/run/agentspace/lease-horizon` (operator.md, guard, step 7; D63).
-/// It reads nothing of the answer but its exit code, never polls the invocation and does not wait.
-/// A failure is returned as the crate's calls return one, and the guard words it `Could not send
-/// the lease horizon to <id>: <error>`.
+/// Of the answer it reads the command's ID alone, for [`read_horizon`]: an answer with none, or one
+/// that is not JSON, is still a horizon sent. It never polls the invocation and does not wait. A
+/// send AWS refused is [`Horizon::Refused`] (D195 R4); any other failure is returned as the crate's
+/// calls return one, and the guard words it `Could not send the lease horizon to <id>: <error>`.
 ///
 /// `horizon` is Unix seconds and MUST NOT be negative: a negative one makes no call and returns a
 /// failure, since the file holds a decimal integer with no sign.
 ///
 /// It is `linux/arm64`'s: [`send_horizon_on`] with `agentspace_platforms::LINUX_ARM64`. The call is
 /// made in `region`, the host's (D183 R2).
-pub fn send_horizon(aws: &dyn Aws, region: &str, id: &str, horizon: i64) -> Result<(), Failure> {
+pub fn send_horizon(
+    aws: &dyn Aws,
+    region: &str,
+    id: &str,
+    horizon: i64,
+) -> Result<Horizon, Failure> {
     send_horizon_on(aws, region, id, &agentspace_platforms::LINUX_ARM64, horizon)
 }
 
@@ -190,7 +197,7 @@ pub fn send_horizon_on(
     id: &str,
     platform: &dyn HostPlatform,
     horizon: i64,
-) -> Result<(), Failure> {
+) -> Result<Horizon, Failure> {
     let Ok(horizon) = u64::try_from(horizon) else {
         return Err(Failure {
             message: "agentspace: The lease horizon cannot be negative.".to_string(),
@@ -199,7 +206,7 @@ pub fn send_horizon_on(
     };
     let command = platform.horizon_command(horizon)?;
     let parameters = run_command::parameters(platform, &command);
-    aws.call(&Call {
+    let (sent, through_profile) = aws.call_routed(&Call {
         region,
         service: "ssm",
         operation: "send-command",
@@ -213,15 +220,92 @@ pub fn send_horizon_on(
             "--parameters",
             &parameters,
         ],
-        output: Output::Checked,
-    })?;
-    Ok(())
+        output: Output::Json,
+    });
+    let command_id = match sent {
+        Ok(answer) => answer
+            .pointer("/Command/CommandId")
+            .and_then(Value::as_str)
+            .map(str::to_string),
+        Err(error) if refused::refused_at_send(&error, through_profile) => {
+            return Ok(Horizon::Refused {
+                through_profile,
+                error,
+            });
+        }
+        // The CLI ended well and only its answer could not be read: the horizon was sent.
+        Err(AwsError::Failed(words)) if words == ANSWER_NOT_JSON => None,
+        Err(error) => return Err(error.into()),
+    };
+    Ok(Horizon::Sent {
+        command_id,
+        through_profile,
+    })
+}
+
+/// The runner's error for a `send-command` that ended well with an answer that is not JSON
+/// (operator.md, AWS failures).
+const ANSWER_NOT_JSON: &str = "Unexpected answer from ssm send-command: not JSON.";
+
+/// What came of sending one host its horizon, when the send did not fail another way.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Horizon {
+    /// The command was sent. `command_id` is what [`read_horizon`] reads it by, `None` when the
+    /// answer named none, and `through_profile` is whether it went through the
+    /// `agentspace-run-command` profile, for [`refused_horizon`].
+    ///
+    /// [`refused_horizon`]: crate::refused_horizon
+    Sent {
+        command_id: Option<String>,
+        through_profile: bool,
+    },
+    /// AWS refused the send, or its role could not be taken ([`crate::refused_at_send`]). `error` is
+    /// the CLI's own, for [`crate::unsent_horizon`].
+    Refused {
+        through_profile: bool,
+        error: AwsError,
+    },
+}
+
+/// How a sent horizon's command stands at one reading.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum HorizonRead {
+    /// It has not ended, or could not be read: a command is often not readable for a moment after
+    /// its send.
+    Unfinished,
+    /// It ended, and AWS did not refuse it. Whether its script worked is not told apart: a host
+    /// with no horizon stops itself no sooner than its own checks say.
+    Ended,
+    /// AWS refused to run it ([`crate::refused_in_result`]).
+    Refused,
+}
+
+/// One `ssm get-command-invocation --command-id <command id> --instance-id <id>` in `region`, the
+/// host's, for a horizon [`send_horizon_on`] sent (operator.md, guard, step 7; D195 R4). A call that
+/// fails, for any reason, is [`HorizonRead::Unfinished`]: reading a result fails nothing.
+pub fn read_horizon(aws: &dyn Aws, region: &str, id: &str, command_id: &str) -> HorizonRead {
+    let Ok(invocation) = aws.call(&Call {
+        region,
+        service: "ssm",
+        operation: "get-command-invocation",
+        args: &["--command-id", command_id, "--instance-id", id],
+        output: Output::Json,
+    }) else {
+        return HorizonRead::Unfinished;
+    };
+    if refused::refused_in_result(&invocation) {
+        return HorizonRead::Refused;
+    }
+    match invocation.get("Status").and_then(Value::as_str) {
+        None | Some("Pending" | "InProgress" | "Delayed") => HorizonRead::Unfinished,
+        Some(_) => HorizonRead::Ended,
+    }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
-    use agentspace_operator_api::{AwsError, DEFAULT_REGION};
+    use agentspace_operator_api::DEFAULT_REGION;
     use serde_json::json;
     use std::cell::RefCell;
 
@@ -580,7 +664,7 @@ mod tests {
                 "ssm send-command --instance-ids {A} --document-name AWS-RunShellScript --comment agentspace guard: lease horizon --parameters commands={COMMAND}"
             )]
         );
-        assert_eq!(aws.calls.borrow()[0].1, Output::Checked);
+        assert_eq!(aws.calls.borrow()[0].1, Output::Json);
         assert_eq!(HORIZON_COMMENT, "agentspace guard: lease horizon");
     }
 
@@ -637,6 +721,71 @@ mod tests {
     }
 
     #[test]
+    fn a_send_keeps_the_commands_id_and_a_refused_one_is_told_from_a_failed_one() {
+        let sent = |answer| send_horizon(&Recorder::new(answer), DEFAULT_REGION, A, 5).unwrap();
+        let with = |command_id: Option<&str>| Horizon::Sent {
+            command_id: command_id.map(str::to_string),
+            through_profile: false,
+        };
+        assert_eq!(
+            sent(Ok(json!({"Command": {"CommandId": "c-1"}}))),
+            with(Some("c-1"))
+        );
+        // Sent all the same, and not to be read.
+        for answer in [
+            Ok(Value::Null),
+            Ok(json!({})),
+            Ok(json!({"Command": {"CommandId": 7}})),
+            Err(AwsError::Failed(
+                "Unexpected answer from ssm send-command: not JSON.".to_string(),
+            )),
+        ] {
+            assert_eq!(sent(answer), with(None));
+        }
+        let refused = AwsError::Failed("An error occurred (AccessDeniedException)".to_string());
+        assert_eq!(
+            sent(Err(refused.clone())),
+            Horizon::Refused {
+                through_profile: false,
+                error: refused
+            }
+        );
+    }
+
+    #[test]
+    fn a_reading_tells_a_refused_command_from_an_ended_and_an_unfinished_one() {
+        let status = |status: &str| Ok(json!({"Status": status, "StatusDetails": status}));
+        for (answer, want) in [
+            (
+                Ok(json!({"Status": "Failed", "StatusDetails": "AccessDenied"})),
+                HorizonRead::Refused,
+            ),
+            (status("Failed"), HorizonRead::Ended),
+            (status("Success"), HorizonRead::Ended),
+            (status("TimedOut"), HorizonRead::Ended),
+            (status("Pending"), HorizonRead::Unfinished),
+            (status("InProgress"), HorizonRead::Unfinished),
+            (status("Delayed"), HorizonRead::Unfinished),
+            (Ok(json!({})), HorizonRead::Unfinished),
+            (Err(AwsError::SignIn), HorizonRead::Unfinished),
+            (
+                Err(AwsError::Failed("AccessDenied".to_string())),
+                HorizonRead::Unfinished,
+            ),
+        ] {
+            let aws = Recorder::new(answer);
+            assert_eq!(read_horizon(&aws, "eu-west-3", A, "c-1"), want);
+            assert_eq!(
+                aws.lines(),
+                [format!(
+                    "ssm get-command-invocation --command-id c-1 --instance-id {A}"
+                )]
+            );
+            assert_eq!(*aws.regions.borrow(), ["eu-west-3"]);
+        }
+    }
+
+    #[test]
     fn a_negative_horizon_makes_no_call() {
         let aws = Recorder::new(Ok(Value::Null));
         assert!(send_horizon(&aws, DEFAULT_REGION, A, -1).is_err());
@@ -684,7 +833,7 @@ mod tests {
                     "ssm send-command --instance-ids {A} --document-name AWS-RunShellScript --comment agentspace guard: lease horizon --parameters commands={COMMAND}"
                 )]
             );
-            assert_eq!(aws.calls.borrow()[0].1, Output::Checked);
+            assert_eq!(aws.calls.borrow()[0].1, Output::Json);
         }
     }
 

@@ -325,9 +325,16 @@ pub struct FakeAws {
     clock: Arc<FakeClock>,
     script: std::cell::RefCell<HashMap<String, VecDeque<Answer>>>,
     total: std::cell::Cell<usize>,
+    /// Whether each `ssm send-command` goes through the `agentspace-run-command` profile.
+    pub through_profile: std::cell::Cell<bool>,
 }
 
 impl Aws for FakeAws {
+    fn call_routed(&self, call: &Call) -> (Result<Value, AwsError>, bool) {
+        let routed = self.through_profile.get() && call.operation == "send-command";
+        (self.call(call), routed)
+    }
+
     fn call(&self, call: &Call) -> Result<Value, AwsError> {
         let rec = Rec::from_call(call);
         self.log.lock().unwrap().push(Event::Call(rec.clone()));
@@ -438,6 +445,7 @@ impl Sim {
                 clock: clock.clone(),
                 script: Default::default(),
                 total: Default::default(),
+                through_profile: Default::default(),
             },
             say: FakeSay {
                 mode,

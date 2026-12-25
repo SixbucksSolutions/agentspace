@@ -1,0 +1,14 @@
+diff --git a/crates/agentspace-run/src/lib.rs b/crates/agentspace-run/src/lib.rs
+index f6f5ca2..7ba2792 100644
+--- a/crates/agentspace-run/src/lib.rs
++++ b/crates/agentspace-run/src/lib.rs
+@@ -690,9 +690,6 @@ fn aws_args(call: &Call, through_profile: bool) -> Vec<OsString> {
+     if passes_output_json(call) {
+         args.extend(["--output", "json"].map(OsString::from));
+     }
+-    if through_profile {
+-        args.extend(["--profile", RUN_COMMAND_PROFILE].map(OsString::from));
+-    }
+     args.extend(call.args.iter().map(OsString::from));
+     args
+ }

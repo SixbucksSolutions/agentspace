@@ -39,6 +39,20 @@ of ItineraryWatch's measured turns. This file stands alone.
      --status ACTIVE --query "items[].[issuedAt,expiresAt]" --output table`, in Unix seconds, naming the region Terry
      signed in to. From 7 days before the newest one ends, the keeper MUST tell Terry the date, once a day, and ask him
      to run `aws login --remote`. The one of 2026-12-23 ends at 9:02am Eastern, 2027-03-23.
+   - **How the laptop signs in, since #0509** (D195): Terry's sign-in lasts 90 days and makes every call but one.
+     The commands agentspace runs on a host (`ssm send-command`) go through the profile `agentspace-run-command`,
+     a small role on top of the sign-in, because AWS refuses them to the sign-in itself from 12 hours after
+     it ([README, The Run Command role](../README.md#the-run-command-role)).
+   - **What stops at 12 hours when that profile is missing or its role cannot be taken:** a `sync` and a
+     provisioning run fail at their patch check, so a new host never becomes ready and its lease stays
+     `pending`; and the guard's lease horizon reaches no host. `status`, the start and stop of a host,
+     and the connection to a running host go on working. Each says so: `sync` and `provision.log` with
+     `AWS refused the patch check`, or `The patch check could not be sent`, `guard.log` with `failed step=horizon`, and the project's own
+     `get` with its warning line.
+   - **The way back:** the lasting one is the profile, made or mended as the README says; until then a new `aws
+     login --remote`, which you MUST ask Terry for, ends the refusals for 12 hours. Then run the `sync` again, or
+     let the project's next `get` start a new provisioning run, at most once every 5 minutes.
+     You MUST NOT make, change or remove the role or the profile without Terry's word.
 3. **Finish the architect's seat on agentspace's host**, in "The host's sign-ins", one step per
    message to Terry.
 4. **Then start `Architect (EC2)`** (below), and from then on do its laptop half when it asks.

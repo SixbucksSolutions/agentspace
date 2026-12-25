@@ -139,7 +139,20 @@ pub enum AwsError {
 pub trait Aws {
     /// The parsed answer for [`Output::Json`], `Value::Null` otherwise.
     fn call(&self, call: &Call) -> Result<serde_json::Value, AwsError>;
+
+    /// [`Aws::call`], and whether that very call was sent through [`RUN_COMMAND_PROFILE`] (D195
+    /// R3), so that what a caller says of a refused command cannot disagree with the call's own
+    /// arguments. The default answers `false`, since an implementation that does not say so sends
+    /// every call with the plain sign-in.
+    fn call_routed(&self, call: &Call) -> (Result<serde_json::Value, AwsError>, bool) {
+        (self.call(call), false)
+    }
 }
+
+/// The profile of the AWS CLI's settings that `ssm send-command`, and no other call, is sent through
+/// when the settings hold it (D195 R2, R3): it names a small role taken on top of the sign-in, which
+/// AWS does not refuse once the sign-in is 12 hours old.
+pub const RUN_COMMAND_PROFILE: &str = "agentspace-run-command";
 
 /// ssh and scp: Windows OpenSSH by full path, or the programs the test seam names
 /// (operator.md, Programs it starts).

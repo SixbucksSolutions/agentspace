@@ -1,0 +1,13 @@
+diff --git a/crates/agentspace-box/src/wait.rs b/crates/agentspace-box/src/wait.rs
+index d86183e..1d1ed8b 100644
+--- a/crates/agentspace-box/src/wait.rs
++++ b/crates/agentspace-box/src/wait.rs
+@@ -438,7 +438,7 @@ const CALLER_UNCHECKED: &str = "agentspace: Could not check that the host has fi
+ /// a wait.
+ fn say_refused(say: &dyn Say, message: &str) {
+     match say.mode() {
+-        Mode::Person => say.warning(message),
++        Mode::Person => panic!("{message}"),
+         Mode::Caller => {
+             say.warning(CALLER_UNCHECKED);
+             say.detail(message);

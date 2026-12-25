@@ -100,6 +100,12 @@ pub fn host_log_path_keyed(home: &Path, key: &HostKey) -> PathBuf {
     host_dir_keyed(home, key).join("provision.log")
 }
 
+/// The host `key`'s `run-refused` note, beside its provisioning run log: the last run ended because
+/// AWS refused a command that sets the host up (D195 R4).
+pub fn host_run_refused_path_keyed(home: &Path, key: &HostKey) -> PathBuf {
+    host_dir_keyed(home, key).join("run-refused")
+}
+
 /// The `linux/arm64` host's provisioning run lock, `provision.lock` in its folder.
 pub fn host_run_lock_path(home: &Path, project: &str) -> PathBuf {
     host_run_lock_path_keyed(home, &HostKey::linux_arm64(project))

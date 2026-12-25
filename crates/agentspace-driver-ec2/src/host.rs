@@ -1,6 +1,6 @@
 //! Where a lease is placed, by its project's host on its platform, and the start of a provisioning
-//! run (docs/driver.md, "Where it places a lease", "Starting a provisioning run", "check_pending"
-//! and "check_project"; docs/state.md, "The host registry", "The project list" and "The provisioning
+//! run (docs/driver.md, "Where it places a lease", "Starting a provisioning run", "check_pending",
+//! "check_project" and "check_setup"; docs/state.md, "The host registry", "The project list" and "The provisioning
 //! run's start"; D48, D54, D55, D91, D191 U1).
 //!
 //! RFC 2119 keywords, and the capitals are load-bearing.
@@ -63,7 +63,7 @@ use std::time::{Duration, Instant};
 use agentspace_credential::{ca_failure_message, check_ca};
 use agentspace_detach::Detach;
 use agentspace_driver_api::{
-    Context, Failure, LeaseRef, PlaceRequest, Placed, ProjectCheck, Reason,
+    Context, Failure, LeaseRef, PlaceRequest, Placed, ProjectCheck, Reason, SetupCheck,
 };
 use agentspace_hosts::{self as hosts, Host, HostKey, HostState, Hosts, HostsError, HostsLock};
 use agentspace_state::{Record as Lease, format_time, is_live, now, parse_time};
@@ -290,6 +290,39 @@ pub fn check_project(home: Option<&Path>, project: &str, platform: &str) -> Proj
         Ok(list) if hosts::is_listed(&list, project) => ProjectCheck::Known,
         Ok(_) => ProjectCheck::Unknown,
         Err(_) => ProjectCheck::Unsure,
+    }
+}
+
+/// Whether the last provisioning run of `project`'s host on `platform` ended because AWS refused a
+/// command (driver.md, check_setup; D195 R4): the host's `run-refused` note, which that run left,
+/// against its record's `last_attempt_at`. **A note older than that time is of an earlier run and
+/// MUST NOT count**: a run is recorded before it starts, and removes the note only once it has
+/// begun. One of the same second counts, since a run can be refused in the second it started, and
+/// both times are one machine's clock. With no home, no record or a time that is missing or cannot
+/// be read, it cannot tell.
+///
+/// It takes no lock, as [`check_project`] takes none.
+pub fn check_setup(home: Option<&Path>, project: &str, platform: &str) -> SetupCheck {
+    let Some(home) = home else {
+        return SetupCheck::Unsure;
+    };
+    if !hosts::is_normalized_project(project) || supported(platform).is_none() {
+        return SetupCheck::Unsure;
+    }
+    let key = HostKey::new(project, platform);
+    if !hosts::host_run_refused_path_keyed(home, &key).exists() {
+        return SetupCheck::NotRefused;
+    }
+    // The note first, then the record: a run that begins between the two reads makes it old.
+    let noted = hosts::read_run_refused(home, &key);
+    let attempt = hosts::read(home).ok().and_then(|registry| {
+        let record = hosts::host_for_keyed(&registry, &key)?;
+        parse_time(record.last_attempt_at.as_deref()?)
+    });
+    match (noted, attempt) {
+        (Some(noted), Some(attempt)) if noted >= attempt => SetupCheck::Refused,
+        (Some(_), Some(_)) => SetupCheck::NotRefused,
+        _ => SetupCheck::Unsure,
     }
 }
 
@@ -2767,6 +2800,100 @@ mod tests {
         assert_eq!(
             check_project(Some(&f.ctx.home), "Not Normalized", ARM),
             ProjectCheck::Unsure
+        );
+    }
+
+    // ---- v1.13: whether a host's setup was refused (D195 R4; #0509) ----------------------------
+
+    /// The driver's own answer for `other` on `platform`, which starts nothing and leaves every
+    /// file under the home as it was.
+    #[track_caller]
+    fn setup(f: &Fx, platform: &str) -> SetupCheck {
+        use agentspace_driver_api::Driver;
+        let before = tree(f);
+        let driver = crate::Ec2Driver::with_detach(f.detach.clone());
+        let answer = driver.check_setup(Some(&f.ctx.home), "other", platform);
+        assert!(tree(f) == before, "The check made or changed a file");
+        assert!(f.starts().is_empty(), "The check started a run");
+        answer
+    }
+
+    /// A `failed` record of `other` on `platform`, with `extra` members.
+    fn failed_on(platform: &str, extra: &str) -> String {
+        if platform == ARM {
+            format!(
+                r#"{{"project":"other","stack":"agentspace-host-other","state":"failed"{extra}}}"#
+            )
+        } else {
+            rec(platform, "failed", extra)
+        }
+    }
+
+    /// A `failed` host of `other` on `platform` last tried at `attempt`, and its note of `noted`.
+    fn tried(platform: &str, attempt: &str, noted: &str) -> Fx {
+        let f = fx();
+        f.hosts_with(&[&failed_on(
+            platform,
+            &format!(r#","last_attempt_at":"{attempt}""#),
+        )]);
+        let key = HostKey::new("other", platform);
+        let path = hosts::host_run_refused_path_keyed(&f.ctx.home, &key);
+        fs::create_dir_all(path.parent().unwrap()).unwrap();
+        hosts::write_run_refused(&f.ctx.home, &key, parse_time(noted).unwrap()).unwrap();
+        f
+    }
+
+    /// A note as new as the record's last start counts, a tie included, and an older one, which is
+    /// of the run before, does not.
+    #[test]
+    fn a_note_counts_unless_a_later_run_has_started() {
+        const ATTEMPT: &str = "2026-12-24T09:00:00Z";
+        for platform in [ARM, AMD, WIN] {
+            for (noted, want) in [
+                ("2026-12-24T09:12:00Z", SetupCheck::Refused),
+                (ATTEMPT, SetupCheck::Refused),
+                ("2026-12-24T08:59:59Z", SetupCheck::NotRefused),
+            ] {
+                let f = tried(platform, ATTEMPT, noted);
+                assert_eq!(setup(&f, platform), want, "{platform} {noted}");
+            }
+            // Another platform's host has a note of its own, or none.
+            let f = tried(platform, ATTEMPT, ATTEMPT);
+            let other = if platform == ARM { AMD } else { ARM };
+            assert_eq!(setup(&f, other), SetupCheck::NotRefused);
+        }
+    }
+
+    /// With no note there was no refusal, whatever else is there; a time that is missing or cannot
+    /// be read, on either side, is `Unsure`, and so are no home and a name that is not normalized.
+    #[test]
+    fn a_missing_note_is_no_refusal_and_a_time_that_cannot_be_read_is_unsure() {
+        const AT: &str = "2026-12-24T09:00:00Z";
+        assert_eq!(setup(&fx(), ARM), SetupCheck::NotRefused);
+        let f = fx();
+        f.hosts_with(&[ARM_READY_XLARGE]);
+        assert_eq!(setup(&f, ARM), SetupCheck::NotRefused);
+
+        // The note is not whole.
+        let f = tried(ARM, AT, AT);
+        let key = HostKey::linux_arm64("other");
+        fs::write(hosts::host_run_refused_path_keyed(&f.ctx.home, &key), "x").unwrap();
+        assert_eq!(setup(&f, ARM), SetupCheck::Unsure);
+        // The record has no start.
+        let f = tried(ARM, AT, AT);
+        f.hosts_with(&[&failed_on(ARM, "")]);
+        assert_eq!(setup(&f, ARM), SetupCheck::Unsure);
+        // There is no record, or no registry that can be read.
+        for text in [r#"{"version":0,"hosts":[]}"#, "not json"] {
+            let f = tried(ARM, AT, AT);
+            f.write("hosts.json", text);
+            assert_eq!(setup(&f, ARM), SetupCheck::Unsure, "{text}");
+        }
+        assert_eq!(check_setup(None, "other", ARM), SetupCheck::Unsure);
+        let f = fx();
+        assert_eq!(
+            check_setup(Some(&f.ctx.home), "Not Normalized", ARM),
+            SetupCheck::Unsure
         );
     }
 

@@ -20,9 +20,11 @@
 use std::cell::Cell;
 use std::collections::BTreeSet;
 use std::path::Path;
+use std::time::Duration;
 
 use agentspace_box::{
-    Described, describe_hosts, instance_id_from_stack, send_horizon_on, stop_host,
+    Clock, Described, Horizon, HorizonRead, SystemClock, describe_hosts, instance_id_from_stack,
+    read_horizon, refused_horizon, send_horizon_on, stop_host, unsent_horizon,
 };
 use agentspace_hosts::{
     HostKey, HostState, Hosts, HostsError, guard_lock_path, host_run_lock_path_keyed, hosts_path,
@@ -121,11 +123,25 @@ fn send_horizon_for(
     record_platform: &str,
     instance_id: &str,
     horizon: i64,
-) -> Result<(), Failure> {
+) -> Result<Horizon, Failure> {
     match platform {
         Some(platform) => send_horizon_on(aws, region, instance_id, platform, horizon),
         None => Err(no_seam(record_platform)),
     }
+}
+
+/// How long the whole pass over the sent horizons' results may take (operator.md, guard, step 7).
+const READ_LIMIT: Duration = Duration::from_secs(20);
+/// The pause between two rounds of it.
+const READ_INTERVAL: Duration = Duration::from_secs(1);
+
+/// A horizon that was sent, whose result is still to be read.
+struct SentHorizon {
+    /// The registry's index of its host.
+    index: usize,
+    instance_id: String,
+    command_id: String,
+    through_profile: bool,
 }
 
 /// How a run picks a host's rows of the seam from its record's platform: in a release build,
@@ -193,15 +209,18 @@ impl Run<'_> {
 
 /// One run of the guard (operator.md, guard, steps 1 to 8). See [`fn@crate::run`].
 pub(crate) fn execute(input: &Input, say: &dyn Say, aws: &dyn Aws) -> Result<Report, Failure> {
-    execute_with(input, say, aws, &agentspace_platforms::for_platform)
+    let clock = SystemClock::new();
+    execute_with(input, say, aws, &agentspace_platforms::for_platform, &clock)
 }
 
-/// [`execute`], with each host's rows of the seam picked by `pick`.
+/// [`execute`], with each host's rows of the seam picked by `pick`, and the results of the sent
+/// horizons read on `clock`. No other step reads `clock`: the run's time is [`Input::now`].
 fn execute_with(
     input: &Input,
     say: &dyn Say,
     aws: &dyn Aws,
     pick: Pick<'_>,
+    clock: &dyn Clock,
 ) -> Result<Report, Failure> {
     let home = &input.ctx.home;
     let mut run = Run {
@@ -475,7 +494,9 @@ fn execute_with(
     }
 
     // Step 7: every running host the run did not stop is sent its horizon, in the registry's
-    // order, through its own platform's rows. A horizon sent is not logged and prints nothing.
+    // order, through its own platform's rows. A horizon sent is not logged and prints nothing. The
+    // results are read only once every horizon is sent, and so after every stop.
+    let mut unread: Vec<SentHorizon> = Vec::new();
     for (index, instance_id, horizon) in sends {
         let record_platform = hosts.hosts[index].platform();
         match send_horizon_for(
@@ -486,7 +507,26 @@ fn execute_with(
             &instance_id,
             horizon,
         ) {
-            Ok(()) => {}
+            Ok(Horizon::Sent {
+                command_id: Some(command_id),
+                through_profile,
+            }) => unread.push(SentHorizon {
+                index,
+                instance_id,
+                command_id,
+                through_profile,
+            }),
+            // Sent, with no ID to read its result by.
+            Ok(Horizon::Sent {
+                command_id: None, ..
+            }) => {}
+            Ok(Horizon::Refused {
+                through_profile,
+                error,
+            }) => {
+                let message = unsent_horizon(&instance_id, through_profile, &error);
+                run.host_failed(index, &names[index], "horizon", &message);
+            }
             Err(f) if is_sign_in(&f) => return Err(run.sign_in("horizon", f)),
             Err(f) => {
                 let message = format!(
@@ -495,6 +535,33 @@ fn execute_with(
                 );
                 run.host_failed(index, &names[index], "horizon", &message);
             }
+        }
+    }
+
+    // Then what became of each, in rounds a second apart, one reading a round for each that has not
+    // ended, for 20 seconds in all: only a command AWS refused fails its host's part (D195 R4). One
+    // that cannot be read, or has not ended by then, fails nothing.
+    let started = clock.now();
+    let time_is_up = || clock.now().saturating_sub(started) >= READ_LIMIT;
+    'rounds: while !unread.is_empty() {
+        let mut unfinished = Vec::new();
+        for sent in unread {
+            if time_is_up() {
+                break 'rounds;
+            }
+            let region = hosts.hosts[sent.index].region();
+            match read_horizon(aws, region, &sent.instance_id, &sent.command_id) {
+                HorizonRead::Unfinished => unfinished.push(sent),
+                HorizonRead::Ended => {}
+                HorizonRead::Refused => {
+                    let message = refused_horizon(&sent.instance_id, sent.through_profile);
+                    run.host_failed(sent.index, &names[sent.index], "horizon", &message);
+                }
+            }
+        }
+        unread = unfinished;
+        if !unread.is_empty() {
+            clock.sleep(READ_INTERVAL);
         }
     }
 
@@ -711,8 +778,309 @@ mod flow_tests {
                 say,
                 aws,
                 pick,
+                &FakeClock::default(),
             )
         }
+
+        /// A run on `clock`, for the readings of the sent horizons.
+        fn run_on(&self, say: &FakeSay, aws: &dyn Aws, clock: &FakeClock) -> Report {
+            let input = Input {
+                ctx: &self.ctx,
+                state_dir: &self.state_dir(),
+                now: NOW,
+            };
+            execute_with(&input, say, aws, &stand_in_pick, clock).unwrap()
+        }
+
+        /// The registry holds these hosts, `(project, instance ID)`, each `ready` on `linux/arm64`.
+        fn write_hosts(&self, hosts: &[(&str, &str)]) {
+            let hosts: Vec<Value> = hosts
+                .iter()
+                .map(|(project, id)| {
+                    json!({"project": project, "stack": format!("agentspace-host-{project}"),
+                        "state": "ready", "instance_id": id})
+                })
+                .collect();
+            let text = json!({"version": 0, "hosts": hosts}).to_string();
+            std::fs::write(self.state_dir().join("hosts.json"), text).unwrap();
+        }
+    }
+
+    /// A clock that waits for nothing: a pause moves it on, and is counted.
+    #[derive(Default)]
+    struct FakeClock {
+        now: std::cell::Cell<Duration>,
+        sleeps: std::cell::Cell<usize>,
+    }
+
+    impl Clock for FakeClock {
+        fn now(&self) -> Duration {
+            self.now.get()
+        }
+        fn utc_now(&self) -> std::time::SystemTime {
+            panic!("The guard's run reads no wall clock of its own")
+        }
+        fn sleep(&self, duration: Duration) {
+            assert_eq!(duration, READ_INTERVAL);
+            self.sleeps.set(self.sleeps.get() + 1);
+            self.now.set(self.now.get() + duration);
+        }
+    }
+
+    const IDS: [&str; 3] = [
+        "i-0123456789abcdef1",
+        "i-0123456789abcdef2",
+        "i-0123456789abcdef3",
+    ];
+
+    /// What a call answers for the instance it names.
+    type Answers = Box<dyn Fn(&str) -> Result<Value, AwsError>>;
+
+    /// `alpha` and `beta`, not due, and `gamma`, due to be stopped, in that order, each with an
+    /// instance of [`IDS`]; and an AWS on which every command sent to a host is `c-<its ID>`, whose
+    /// results `read` gives by the host's ID. `through` is whether a send goes through the profile.
+    struct Fleet<F: Fn(&str) -> Result<Value, AwsError>> {
+        calls: RefCell<Vec<String>>,
+        send: Answers,
+        read: F,
+        through: bool,
+    }
+
+    impl<F: Fn(&str) -> Result<Value, AwsError>> Aws for Fleet<F> {
+        fn call(&self, call: &Call) -> Result<Value, AwsError> {
+            let id = call.args.last().unwrap_or(&"").to_string();
+            match call.operation {
+                "describe-instances" => {
+                    let launched = |id: &str| if id == IDS[2] { NOW - 3600 } else { NOW - 60 };
+                    let instances: Vec<Value> = IDS
+                        .iter()
+                        .map(|id| {
+                            json!({"InstanceId": id, "State": {"Name": "running"},
+                                "LaunchTime": format_time(launched(id))})
+                        })
+                        .collect();
+                    self.calls.borrow_mut().push("describe".to_string());
+                    Ok(json!({"Reservations": [{"Instances": instances}]}))
+                }
+                "stop-instances" => {
+                    self.calls.borrow_mut().push(format!("stop {id}"));
+                    Ok(Value::Null)
+                }
+                "send-command" => {
+                    let id = call.args[1];
+                    self.calls.borrow_mut().push(format!("send {id}"));
+                    (self.send)(id)
+                }
+                "get-command-invocation" => {
+                    assert_eq!(call.args[..2], ["--command-id", &format!("c-{id}")]);
+                    self.calls.borrow_mut().push(format!("read {id}"));
+                    (self.read)(&id)
+                }
+                other => panic!("Unexpected call {other}"),
+            }
+        }
+        fn call_routed(&self, call: &Call) -> (Result<Value, AwsError>, bool) {
+            let routed = self.through && call.operation == "send-command";
+            (self.call(call), routed)
+        }
+    }
+
+    fn fleet<F: Fn(&str) -> Result<Value, AwsError>>(read: F) -> (World, Fleet<F>) {
+        let w = World::new();
+        w.write_hosts(&[("alpha", IDS[0]), ("beta", IDS[1]), ("gamma", IDS[2])]);
+        let aws = Fleet {
+            calls: RefCell::default(),
+            send: Box::new(|id| Ok(json!({"Command": {"CommandId": format!("c-{id}")}}))),
+            read,
+            through: false,
+        };
+        (w, aws)
+    }
+
+    fn denied() -> Result<Value, AwsError> {
+        Ok(json!({"Status": "Failed", "StatusDetails": "AccessDenied"}))
+    }
+
+    fn status(status: &str) -> Result<Value, AwsError> {
+        Ok(json!({"Status": status, "StatusDetails": status}))
+    }
+
+    /// D195 R4: a horizon AWS refused in its result fails that host's part alone, in the form every
+    /// failed part has, with the profile named before the sign-in; through the profile it names the
+    /// role.
+    #[test]
+    fn a_horizon_refused_in_its_result_fails_its_hosts_part_alone() {
+        for through in [false, true] {
+            let (w, mut aws) = fleet(|id| {
+                if id == IDS[1] {
+                    denied()
+                } else {
+                    status("Success")
+                }
+            });
+            aws.through = through;
+            let (say, clock) = (FakeSay::default(), FakeClock::default());
+            let report = w.run_on(&say, &aws, &clock);
+            assert_eq!((report.failed, report.stopped, report.running), (1, 1, 3));
+            // Every stop, then every send, then one reading each.
+            assert_eq!(
+                *aws.calls.borrow(),
+                [
+                    "describe".to_string(),
+                    format!("stop {}", IDS[2]),
+                    format!("send {}", IDS[0]),
+                    format!("send {}", IDS[1]),
+                    format!("read {}", IDS[0]),
+                    format!("read {}", IDS[1]),
+                ]
+            );
+            assert_eq!(clock.sleeps.get(), 0);
+            let message = refused_horizon(IDS[1], through);
+            assert!(message.starts_with(&format!(
+                "Could not send the lease horizon to {}: AWS refused it (AccessDenied). ",
+                IDS[1]
+            )));
+            assert_eq!(
+                *say.warnings.borrow(),
+                [format!("agentspace: Host 'beta': {message}")]
+            );
+            assert!(
+                w.log()
+                    .last()
+                    .unwrap()
+                    .ends_with(&format!("Z host=beta failed step=horizon reason={message}"))
+            );
+        }
+    }
+
+    /// A refusal at the send fails its host's part with the CLI's own words and then the cause; its
+    /// result is not read, and the other host's is.
+    #[test]
+    fn a_horizon_refused_at_its_send_fails_its_hosts_part_and_is_not_read() {
+        for (through, words) in [
+            (false, "An error occurred (AccessDeniedException)"),
+            (
+                true,
+                "The config profile (agentspace-run-command) could not be found",
+            ),
+            // A profile with no role: the text names `aws login` and is no lost sign-in, so the
+            // run goes on to the other host.
+            (
+                true,
+                "Unable to locate credentials. You can configure credentials by running \"aws login\".",
+            ),
+            (
+                true,
+                "An error occurred (NoCredentials): Unable to locate credentials. You can configure credentials by running \"aws login\".",
+            ),
+        ] {
+            let (w, mut aws) = fleet(|_| status("Success"));
+            aws.through = through;
+            aws.send = Box::new(move |id| {
+                if id == IDS[0] {
+                    Err(AwsError::Failed(words.to_string()))
+                } else {
+                    Ok(json!({"Command": {"CommandId": format!("c-{id}")}}))
+                }
+            });
+            let say = FakeSay::default();
+            let report = w.run_on(&say, &aws, &FakeClock::default());
+            assert_eq!(report.failed, 1);
+            let error = AwsError::Failed(words.to_string());
+            let message = unsent_horizon(IDS[0], through, &error);
+            assert!(message.contains(words) && !message.contains("AWS refused it"));
+            assert_eq!(
+                *say.warnings.borrow(),
+                [format!("agentspace: Host 'alpha': {message}")]
+            );
+            assert!(w.log().last().unwrap().ends_with(&format!(
+                "Z host=alpha failed step=horizon reason={message}"
+            )));
+            let calls = aws.calls.borrow();
+            assert_eq!(calls.last().unwrap(), &format!("read {}", IDS[1]));
+            assert!(!calls.contains(&format!("read {}", IDS[0])));
+        }
+    }
+
+    /// A result not yet there is read again a second later, and only it.
+    #[test]
+    fn an_unfinished_result_is_read_again_in_the_next_round() {
+        let readings = std::cell::Cell::new(0);
+        let (w, aws) = fleet(|id| {
+            if id == IDS[1] {
+                return status("Success");
+            }
+            readings.set(readings.get() + 1);
+            match readings.get() {
+                1 => Err(AwsError::Failed("InvocationDoesNotExist".to_string())),
+                2 => status("InProgress"),
+                _ => denied(),
+            }
+        });
+        let (say, clock) = (FakeSay::default(), FakeClock::default());
+        assert_eq!(w.run_on(&say, &aws, &clock).failed, 1);
+        let read = |id: &str| format!("read {id}");
+        assert_eq!(
+            aws.calls.borrow()[4..],
+            [read(IDS[0]), read(IDS[1]), read(IDS[0]), read(IDS[0])]
+        );
+        assert_eq!(clock.sleeps.get(), 2);
+    }
+
+    /// Results that never come end the pass at 20 seconds, for every host together, and fail
+    /// nothing, a failed reading and a lost sign-in at one included.
+    #[test]
+    fn the_whole_pass_ends_at_20_seconds_and_an_unread_result_fails_nothing() {
+        type Reading = fn() -> Result<Value, AwsError>;
+        let readings: [Reading; 3] = [
+            || status("InProgress"),
+            || Err(AwsError::Failed("AccessDenied".to_string())),
+            || Err(AwsError::SignIn),
+        ];
+        for reading in readings {
+            let (w, aws) = fleet(|_| reading());
+            let (say, clock) = (FakeSay::default(), FakeClock::default());
+            assert_eq!(w.run_on(&say, &aws, &clock).failed, 0);
+            assert_eq!(clock.now.get(), READ_LIMIT);
+            assert!(say.warnings.borrow().is_empty());
+            // 20 rounds of two readings, at 0 to 19 seconds.
+            assert_eq!(aws.calls.borrow().len(), 4 + 40);
+        }
+    }
+
+    /// The limit is tested before each reading, not only between rounds: a slow one ends the pass
+    /// in the middle of a round.
+    #[test]
+    fn a_slow_reading_ends_the_pass_within_its_round() {
+        let clock = FakeClock::default();
+        let (w, aws) = fleet(|_| {
+            clock.now.set(clock.now.get() + Duration::from_secs(20));
+            denied()
+        });
+        let say = FakeSay::default();
+        let report = w.run_on(&say, &aws, &clock);
+        // The first host's refusal counts; the second host is not asked about, and not failed.
+        assert_eq!((report.failed, report.stopped), (1, 1));
+        assert_eq!(aws.calls.borrow().len(), 5);
+        assert_eq!(aws.calls.borrow()[1], format!("stop {}", IDS[2]));
+    }
+
+    /// A send whose answer names no command was still sent: nothing is read, and nothing fails.
+    #[test]
+    fn a_send_with_no_command_id_is_not_read() {
+        let (w, mut aws) = fleet(|_| panic!("Nothing is read"));
+        aws.send = Box::new(|id| {
+            if id == IDS[0] {
+                Ok(json!({}))
+            } else {
+                Err(AwsError::Failed(
+                    "Unexpected answer from ssm send-command: not JSON.".to_string(),
+                ))
+            }
+        });
+        let say = FakeSay::default();
+        assert_eq!(w.run_on(&say, &aws, &FakeClock::default()).failed, 0);
+        assert_eq!(aws.calls.borrow().len(), 4);
     }
 
     fn stack_answer() -> Value {
@@ -1815,6 +2183,7 @@ mod flow_tests {
             &say,
             &aws,
             &stand_in_pick,
+            &FakeClock::default(),
         )
         .unwrap();
         assert_eq!((report.running, report.stopped), (4, 3));

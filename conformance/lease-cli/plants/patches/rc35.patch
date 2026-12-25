@@ -1,0 +1,14 @@
+diff --git a/crates/agentspace-cli/src/commands/create.rs b/crates/agentspace-cli/src/commands/create.rs
+index 4e5e35c..b4a3b91 100644
+--- a/crates/agentspace-cli/src/commands/create.rs
++++ b/crates/agentspace-cli/src/commands/create.rs
+@@ -375,6 +375,9 @@ pub(crate) fn create_with(
+     let begun = flag(cmd, WAIT).map(|_| (world.now)());
+     let (doc, checked) = create_once(cmd, world, reader)?;
+     let (Some(begun), Some(checked)) = (begun, checked) else {
++        if doc.get("state").and_then(Value::as_str) == Some("pending") {
++            crate::run::warn("agentspace lease create: warning: The lease's host is not ready: AWS refused a command that sets it up. agentspace's keeper can say why. The lease stays pending; ask again once that is put right.".to_string());
++        }
+         return Ok(doc);
+     };
+     let pending = doc.get("state").and_then(Value::as_str) == Some("pending");

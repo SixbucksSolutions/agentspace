@@ -590,7 +590,7 @@ fn a_stop_reads_nothing_of_the_answer() {
     ] {
         let sim = sim_stopping(answer);
         stop_host(&sim.aws, agentspace_operator_api::DEFAULT_REGION, A)
-            .expect("An answer is not read, only the exit code");
+            .expect("The exit code alone says whether it was sent");
         assert_eq!(sim.calls().len(), 1);
     }
 }
@@ -759,9 +759,9 @@ fn the_horizon_comment_is_the_pinned_one_and_is_what_is_sent() {
 }
 
 #[test]
-fn a_send_is_json_and_checked_by_its_exit_code_alone() {
+fn a_send_is_json_whose_command_id_is_kept() {
     let (_sim, call) = send(T0);
-    assert_eq!(call.output, Output::Checked);
+    assert_eq!(call.output, Output::Json);
 }
 
 #[test]
@@ -784,8 +784,8 @@ fn a_send_never_polls_the_invocation_or_asks_after_the_agent() {
 }
 
 #[test]
-fn a_send_reads_nothing_of_the_answer() {
-    // No Command.CommandId, and answers of every shape: only the exit code counts.
+fn a_send_whose_answer_names_no_command_is_still_sent() {
+    // No Command.CommandId, and answers of every shape: only the exit code says whether it was sent.
     for answer in [
         Ok(Value::Null),
         Ok(json!({})),
@@ -796,7 +796,7 @@ fn a_send_reads_nothing_of_the_answer() {
     ] {
         let sim = sim_sending(answer);
         send_horizon(&sim.aws, agentspace_operator_api::DEFAULT_REGION, A, T0)
-            .expect("An answer is not read, only the exit code");
+            .expect("The exit code alone says whether it was sent");
         assert_eq!(sim.keys(), vec![SEND.to_string()]);
     }
 }

@@ -46,7 +46,8 @@ use std::time::Duration;
 
 use agentspace_detach::Detach;
 use agentspace_driver_api::{
-    Context, Driver, Failure, LeaseRef, PlaceRequest, Placed, ProjectCheck, Renewal, SignIn,
+    Context, Driver, Failure, LeaseRef, PlaceRequest, Placed, ProjectCheck, Renewal, SetupCheck,
+    SignIn,
 };
 
 use crate::walk::Walker;
@@ -183,6 +184,10 @@ impl Driver for Ec2Driver {
 
     fn check_project(&self, home: Option<&Path>, project: &str, platform: &str) -> ProjectCheck {
         host::check_project(home, project, platform)
+    }
+
+    fn check_setup(&self, home: Option<&Path>, project: &str, platform: &str) -> SetupCheck {
+        host::check_setup(home, project, platform)
     }
 }
 

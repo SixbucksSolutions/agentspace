@@ -1,0 +1,13 @@
+diff --git a/crates/agentspace-run/src/lib.rs b/crates/agentspace-run/src/lib.rs
+index f6f5ca2..b23631a 100644
+--- a/crates/agentspace-run/src/lib.rs
++++ b/crates/agentspace-run/src/lib.rs
+@@ -750,7 +750,7 @@ impl Aws for Runner {
+     /// The settings file is read here, once a call and only for `ssm send-command`, so the answer
+     /// and the call's arguments are one decision (D195 R3).
+     fn call_routed(&self, call: &Call) -> (Result<Value, AwsError>, bool) {
+-        let through_profile = is_run_command(call) && has_run_command_profile(&*self.lookup);
++        let through_profile = is_run_command(call);
+         (self.call_with(call, through_profile), through_profile)
+     }
+ }

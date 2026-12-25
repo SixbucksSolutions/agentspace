@@ -1,0 +1,13 @@
+diff --git a/crates/agentspace-guard/src/run.rs b/crates/agentspace-guard/src/run.rs
+index 5aa697b..8671608 100644
+--- a/crates/agentspace-guard/src/run.rs
++++ b/crates/agentspace-guard/src/run.rs
+@@ -519,7 +519,7 @@ fn execute_with(
+             // Sent, with no ID to read its result by.
+             Ok(Horizon::Sent {
+                 command_id: None, ..
+-            }) => {}
++            }) => run.host_failed(index, &names[index], "horizon", "The send named no command."),
+             Ok(Horizon::Refused {
+                 through_profile,
+                 error,

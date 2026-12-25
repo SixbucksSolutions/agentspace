@@ -451,7 +451,7 @@ fn a_new_question_gets_its_own_command_id() {
 fn a_question_that_fails_to_send_fails_the_step_at_once() {
     for error in [
         AwsError::SignIn,
-        AwsError::Failed("AccessDenied".to_string()),
+        AwsError::Failed("An error occurred (InvalidInstanceId)".to_string()),
         AwsError::CannotRun(
             "agentspace: AGENTSPACE_AWS_CMD names x, which cannot be run.".to_string(),
         ),
@@ -463,6 +463,95 @@ fn a_question_that_fails_to_send_fails_the_step_at_once() {
         let failure = sim.run().unwrap_err();
         assert_eq!(failure, Failure::from(error));
         assert_eq!(sim.keys(), vec![DESCRIBE, INFO, SEND]);
+    }
+}
+
+/// AWS's answer for a command it refused to run.
+fn refused() -> Result<Value, AwsError> {
+    Ok(
+        json!({"Status": "Failed", "StatusDetails": "AccessDenied", "ResponseCode": -1,
+        "StandardOutputContent": "", "StandardErrorContent": ""}),
+    )
+}
+
+/// The line a caller is given for a refused check, whichever way it was refused.
+const UNCHECKED: &str = "agentspace: Could not check that the host has finished its updates; connecting anyway. Set AGENTSPACE_DIAGNOSTIC=1 and connect again to see why.";
+
+/// D195 R5: a check AWS refused, in its result or at its send, counts as ready. A person gets the
+/// whole message as a warning before `Ready`; a caller gets one line with no backend word, and the
+/// message only under `AGENTSPACE_DIAGNOSTIC`.
+#[test]
+fn a_refused_check_goes_on_and_says_so_once_in_each_mode() {
+    let words =
+        "An error occurred (AccessDeniedException) when calling the SendCommand operation: no";
+    let error = AwsError::Failed(words.to_string());
+    // A profile with no role: AWS CLI v2 names `aws login`, and it is no lost sign-in.
+    let no_role = AwsError::Failed(
+        "Unable to locate credentials. You can configure credentials by running \"aws login\"."
+            .to_string(),
+    );
+    let cases = [
+        (
+            false,
+            vec![refused()],
+            None,
+            agentspace_box::refused_check(ID, false),
+            vec![DESCRIBE, INFO, SEND, POLL],
+        ),
+        (
+            false,
+            vec![],
+            Some(Err(error.clone())),
+            agentspace_box::unsent_check(ID, false, &error),
+            vec![DESCRIBE, INFO, SEND],
+        ),
+        (
+            true,
+            vec![],
+            Some(Err(no_role.clone())),
+            agentspace_box::unsent_check(ID, true, &no_role),
+            vec![DESCRIBE, INFO, SEND],
+        ),
+    ];
+    for (through_profile, polls, send, message, keys) in cases {
+        for (mode, diagnostic) in [
+            (Mode::Person, false),
+            (Mode::Caller, false),
+            (Mode::Caller, true),
+        ] {
+            let sim = Sim::with_diagnostic(mode, diagnostic);
+            sim.aws.through_profile.set(through_profile);
+            sim.script(DESCRIBE, vec![state("pending")]);
+            sim.script(INFO, vec![online()]);
+            sim.script(SEND, vec![send.clone().unwrap_or_else(|| sent("cmd-0"))]);
+            sim.script(POLL, polls.clone());
+            sim.run().unwrap();
+            assert_eq!(sim.keys(), keys);
+            assert_eq!(sim.elapsed(), Duration::ZERO);
+            let want: Vec<String> = match (mode, diagnostic) {
+                (Mode::Person, _) => vec![message.clone(), format!("Ready: {ID}")],
+                (Mode::Caller, false) => vec![UNCHECKED.into(), "The host is ready.".into()],
+                (Mode::Caller, true) => vec![
+                    UNCHECKED.into(),
+                    message.clone(),
+                    "The host is ready.".into(),
+                ],
+            };
+            assert_eq!(sim.rendered(), want);
+        }
+    }
+    assert_no_backend_text(UNCHECKED);
+}
+
+/// A command that ran and failed, for any other reason, is the empty answer it always was, and
+/// nothing is said of it.
+#[test]
+fn a_failed_check_that_was_not_refused_says_nothing() {
+    for details in [json!("Failed"), json!("Undeliverable"), Value::Null] {
+        let poll = Ok(json!({"Status": "Failed", "StatusDetails": details}));
+        let sim = sim_with_polls(Mode::Person, vec![poll]);
+        sim.run().unwrap();
+        assert_eq!(sim.rendered(), vec![format!("Ready: {ID}")]);
     }
 }
 

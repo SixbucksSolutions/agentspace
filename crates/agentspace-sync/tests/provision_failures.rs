@@ -103,6 +103,45 @@ fn events_call_args() -> Vec<String> {
     ])
 }
 
+/// D195 R4: a run whose `sync` meets a patch check AWS refused, at its send, fails at `sync` at once
+/// and leaves the host's `run-refused` note, as new as the attempt its record holds.
+#[test]
+fn a_refused_patch_check_fails_the_sync_and_leaves_the_hosts_note() {
+    let rig = prov_rig_with(Kind::NoRecord, |rig| {
+        rig.rule(
+            "aws",
+            0,
+            "send-command",
+            254,
+            "",
+            "An error occurred (AccessDeniedException) when calling the SendCommand operation\\n",
+        )
+    });
+    rig.run(|rig| {
+        let say = rig.say();
+        let f = rig.failure(rig.do_provision(&say, PROJECT), "provision");
+        rig.check(
+            agentspace_box::is_refused_check(&f.message),
+            "The failure MUST be the refused patch check",
+        );
+        let lines = rig.own_log_lines(PROJECT);
+        rig.check(
+            lines.last().is_some_and(|l| l.name() == "sync failed"),
+            "The run MUST end at its sync",
+        );
+        let key = agentspace_hosts::HostKey::linux_arm64(PROJECT);
+        let noted = agentspace_hosts::read_run_refused(&rig.home, &key);
+        let attempt = rig
+            .record(PROJECT)
+            .last_attempt_at
+            .and_then(|t| agentspace_state::parse_time(&t));
+        rig.check(
+            noted.is_some() && attempt.is_some() && noted >= attempt,
+            "The note MUST be there, and no older than the attempt",
+        );
+    });
+}
+
 /// Runs a provisioning run with `step` failing, for a host as `kind` says, and checks everything the
 /// failure leaves.
 fn failure_case(step: Step, kind: Kind) {

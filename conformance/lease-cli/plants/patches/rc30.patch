@@ -1,0 +1,13 @@
+diff --git a/crates/agentspace-driver-ec2/src/host.rs b/crates/agentspace-driver-ec2/src/host.rs
+index f2a0afc..793f39b 100644
+--- a/crates/agentspace-driver-ec2/src/host.rs
++++ b/crates/agentspace-driver-ec2/src/host.rs
+@@ -322,7 +322,7 @@ pub fn check_setup(home: Option<&Path>, project: &str, platform: &str) -> SetupC
+     match (noted, attempt) {
+         (Some(noted), Some(attempt)) if noted >= attempt => SetupCheck::Refused,
+         (Some(_), Some(_)) => SetupCheck::NotRefused,
+-        _ => SetupCheck::Unsure,
++        _ => SetupCheck::Refused,
+     }
+ }
+ 

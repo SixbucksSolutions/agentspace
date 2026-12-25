@@ -1,0 +1,13 @@
+diff --git a/crates/agentspace-box/src/guard.rs b/crates/agentspace-box/src/guard.rs
+index 85de4c0..b6feeb7 100644
+--- a/crates/agentspace-box/src/guard.rs
++++ b/crates/agentspace-box/src/guard.rs
+@@ -291,7 +291,7 @@ pub fn read_horizon(aws: &dyn Aws, region: &str, id: &str, command_id: &str) ->
+         args: &["--command-id", command_id, "--instance-id", id],
+         output: Output::Json,
+     }) else {
+-        return HorizonRead::Unfinished;
++        return HorizonRead::Refused;
+     };
+     if refused::refused_in_result(&invocation) {
+         return HorizonRead::Refused;

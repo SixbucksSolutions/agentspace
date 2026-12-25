@@ -200,6 +200,9 @@ impl Default for Aws {
 }
 
 const ERR_TEXT: &str = "An error occurred (AccessDenied) when calling the DescribeInstances operation: User is not authorized in us-east-2 for EC2 Session Manager CloudFormation agentspace-host-swimcoach i-1234567890abcdef0";
+/// A failed `ssm send-command` that is no refusal (operator.md, AWS failures; D195 R4): one that
+/// holds `AccessDenied`, as [`ERR_TEXT`] does, is a patch check the ProxyCommand goes on from.
+const SEND_ERR_TEXT: &str = "An error occurred (InvalidInstanceId) when calling the SendCommand operation: Instances [[i-1234567890abcdef0]] not in a valid state for account 000000000000";
 
 fn fail(service: &'static str, op: &'static str, code: i32, stderr: &'static str) -> Option<Fail> {
     Some(Fail {
@@ -1592,7 +1595,7 @@ fn any_other_failed_call_is_the_could_not_reach_line_with_no_backend_text() {
             "send",
             Aws {
                 launch: FUTURE,
-                fail: fail("ssm", "send-command", 254, ERR_TEXT),
+                fail: fail("ssm", "send-command", 254, SEND_ERR_TEXT),
                 noise: true,
                 ..Aws::default()
             },
@@ -1609,10 +1612,13 @@ fn any_other_failed_call_is_the_could_not_reach_line_with_no_backend_text() {
             Some(COULD_NOT_REACH)
         );
         assert_eq!(o.tunnel_calls().len(), 0, "{name}: no tunnel");
-        assert!(
-            !o.err_text().contains("authorized"),
-            "{name}: the CLI's text MUST NOT reach the caller"
-        );
+        // A word of each of the two texts.
+        for word in ["authorized", "InvalidInstanceId"] {
+            assert!(
+                !o.err_text().contains(word),
+                "{name}: the CLI's text MUST NOT reach the caller"
+            );
+        }
     }
 }
 

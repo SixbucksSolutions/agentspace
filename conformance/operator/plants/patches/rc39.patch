@@ -1,0 +1,72 @@
+diff --git a/crates/agentspace-guard/src/run.rs b/crates/agentspace-guard/src/run.rs
+index 5aa697b..f0713a3 100644
+--- a/crates/agentspace-guard/src/run.rs
++++ b/crates/agentspace-guard/src/run.rs
+@@ -373,6 +373,7 @@ fn execute_with(
+     let (mut running, mut stopped, mut unexplained) = (0usize, 0usize, 0usize);
+     // Each running host the run did not stop, for step 7: its registry index, ID, horizon.
+     let mut sends: Vec<(usize, String, i64)> = Vec::new();
++    let mut stops: Vec<(usize, String, i64)> = Vec::new();
+     for (&index, action) in decided.iter().zip(actions) {
+         // The host's name in every message and log line of its part.
+         let host = names[index].as_str();
+@@ -468,27 +469,7 @@ fn execute_with(
+                 ..
+             } => {
+                 running += 1;
+-                match stop_host(aws, hosts.hosts[index].region(), &instance_id) {
+-                    Ok(()) => {
+-                        stopped += 1;
+-                        run.log_host(
+-                            host,
+-                            &format!("stopped since={}", format_time(stop_at - GRACE_SECONDS)),
+-                        );
+-                        say.progress(
+-                            &format!(
+-                                "Stopping the host of '{host}' ({instance_id}): no live lease explains it."
+-                            ),
+-                            None,
+-                        );
+-                    }
+-                    Err(f) if is_sign_in(&f) => return Err(run.sign_in("stop", f)),
+-                    Err(f) => {
+-                        let message = format!("Could not stop {instance_id}: {}", bare(&f.message));
+-                        run.host_failed(index, host, "stop", &message);
+-                        sends.push((index, instance_id, horizon));
+-                    }
+-                }
++                stops.push((index, instance_id, stop_at));
+             }
+         }
+     }
+@@ -565,6 +546,30 @@ fn execute_with(
+         }
+     }
+ 
++    for (index, instance_id, stop_at) in stops {
++        let host = names[index].as_str();
++        match stop_host(aws, hosts.hosts[index].region(), &instance_id) {
++            Ok(()) => {
++                stopped += 1;
++                run.log_host(
++                    host,
++                    &format!("stopped since={}", format_time(stop_at - GRACE_SECONDS)),
++                );
++                say.progress(
++                    &format!(
++                        "Stopping the host of '{host}' ({instance_id}): no live lease explains it."
++                    ),
++                    None,
++                );
++            }
++            Err(f) if is_sign_in(&f) => return Err(run.sign_in("stop", f)),
++            Err(f) => {
++                let message = format!("Could not stop {instance_id}: {}", bare(&f.message));
++                run.host_failed(index, host, "stop", &message);
++            }
++        }
++    }
++
+     // Step 8: the closing line. A line the log dropped was said once, at the first drop, and the
+     // report carries it: the operator exits 1 on it (D36; architect, 2026-11-22, for v0.08-T03).
+     say.progress(

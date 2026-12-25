@@ -1,0 +1,13 @@
+diff --git a/crates/agentspace-guard/src/run.rs b/crates/agentspace-guard/src/run.rs
+index 5aa697b..6ee3c30 100644
+--- a/crates/agentspace-guard/src/run.rs
++++ b/crates/agentspace-guard/src/run.rs
+@@ -559,7 +559,7 @@ fn execute_with(
+                 }
+             }
+         }
+-        unread = unfinished;
++        unread = Vec::new();
+         if !unread.is_empty() {
+             clock.sleep(READ_INTERVAL);
+         }

@@ -60,6 +60,9 @@ jsonschema = { version = "=0.60.2", default-features = false }
 # process to make a throwaway CA, as the EC2 driver's integration tests do. The operator API it
 # also uses is a dependency above.
 agentspace-ca = { path = "../agentspace-ca" }
+# For the `--wait` tests: the EC2 driver's own rule for when a run is due, with a start that is only
+# counted (#0509).
+agentspace-detach = { path = "../agentspace-detach" }
 
 # For tests/lease_board.rs (E0.11-T03-S01, the test author's): a stand-in `bot.json`'s DPAPI blob,
 # made with `CryptProtectData`. The version and features the other crates already use.

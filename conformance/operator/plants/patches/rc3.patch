@@ -1,0 +1,14 @@
+diff --git a/crates/agentspace-run/src/lib.rs b/crates/agentspace-run/src/lib.rs
+index f6f5ca2..daf4a93 100644
+--- a/crates/agentspace-run/src/lib.rs
++++ b/crates/agentspace-run/src/lib.rs
+@@ -640,8 +640,7 @@ fn settings_file(lookup: &dyn Fn(&str) -> Option<OsString>) -> Option<PathBuf> {
+     if let Some(named) = lookup("AWS_CONFIG_FILE") {
+         return (!named.is_empty()).then(|| PathBuf::from(named));
+     }
+-    let home = lookup(if cfg!(windows) { "USERPROFILE" } else { "HOME" })?;
+-    (!home.is_empty()).then(|| Path::new(&home).join(".aws").join("config"))
++    None
+ }
+ 
+ /// Whether the AWS CLI's settings file holds [`RUN_COMMAND_PROFILE`] now. A file that is missing or

@@ -1476,6 +1476,22 @@ fn a_leftover_install_warnings_copy_is_removed_and_its_folder_with_it() {
     assert_eq!(w.record(), None);
 }
 
+/// The note a run AWS refused left (D195 R4) is agentspace's file too, and goes with the folder.
+#[test]
+fn a_run_refused_note_is_removed_and_its_folder_with_it() {
+    let w = World::new("retire-run-refused", LINUX_ARM64);
+    w.make_laptop_files();
+    agentspace_hosts::write_run_refused(&w.ctx.home, &w.key, 1_795_075_954).unwrap();
+    let note = agentspace_hosts::host_run_refused_path_keyed(&w.ctx.home, &w.key);
+    assert!(note.exists());
+    let aws = HookAws::new(vec![gone()]);
+    let (result, lines) = w.retire(&aws, &TestClock::default(), false);
+    result.unwrap();
+    assert_eq!(lines.len(), 2, "No line of files that are not agentspace's");
+    assert!(!note.exists() && !w.folder().exists());
+    assert_eq!(w.record(), None);
+}
+
 #[test]
 fn a_folder_at_the_alias_is_left_and_never_followed() {
     let w = World::new("retire-left-folder", LINUX_ARM64);

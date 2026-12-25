@@ -43,13 +43,14 @@ const SHARING_VIOLATION: i32 = 32;
 
 /// The files of a host's folder that `retire` removes, but its `provision.lock` (operator.md,
 /// retire, step 9.3; state.md, A host's folder). Every other file there is a person's (pin P20).
-const FOLDER_FILES: [&str; 6] = [
+const FOLDER_FILES: [&str; 7] = [
     "id_ed25519",
     "id_ed25519.pub",
     "id_ed25519-cert.pub",
     "provision.log",
     "localswim-pushed.json",
     "install-warnings",
+    "run-refused",
 ];
 
 pub(crate) fn fail(message: String) -> Failure {

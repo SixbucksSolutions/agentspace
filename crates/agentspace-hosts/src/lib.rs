@@ -41,6 +41,7 @@ mod process_table;
 mod projects;
 mod registry;
 mod runlock;
+mod runrefused;
 mod startlog;
 mod sys;
 
@@ -54,9 +55,9 @@ pub use model::{
 pub use paths::{
     agentspace_dir, guard_lock_path, guard_log_path, host_cert_path, host_cert_path_keyed,
     host_dir, host_dir_keyed, host_key_path, host_key_path_keyed, host_log_path,
-    host_log_path_keyed, host_run_lock_path, host_run_lock_path_keyed, host_stamp_path,
-    host_stamp_path_keyed, hosts_dir, hosts_lock_path, hosts_path, known_hosts_path, projects_path,
-    start_log_path,
+    host_log_path_keyed, host_run_lock_path, host_run_lock_path_keyed, host_run_refused_path_keyed,
+    host_stamp_path, host_stamp_path_keyed, hosts_dir, hosts_lock_path, hosts_path,
+    known_hosts_path, projects_path, start_log_path,
 };
 pub use projects::{
     ApprovedPlatform, NewProject, Project, Projects, add_project, is_approved, is_listed,
@@ -70,4 +71,5 @@ pub use registry::{
 pub use runlock::{
     RunLock, run_is_running, run_is_running_keyed, try_run_lock, try_run_lock_keyed,
 };
+pub use runrefused::{read_run_refused, remove_run_refused, write_run_refused};
 pub use startlog::{StartAlias, StartAsked, StartProgram, log_start};

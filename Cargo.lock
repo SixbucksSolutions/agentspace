@@ -48,6 +48,7 @@ dependencies = [
  "agentspace-alias",
  "agentspace-board",
  "agentspace-ca",
+ "agentspace-detach",
  "agentspace-driver-api",
  "agentspace-driver-ec2",
  "agentspace-hosts",

@@ -1,0 +1,13 @@
+diff --git a/crates/agentspace-operator/src/retire.rs b/crates/agentspace-operator/src/retire.rs
+index 5688f11..a80084c 100644
+--- a/crates/agentspace-operator/src/retire.rs
++++ b/crates/agentspace-operator/src/retire.rs
+@@ -50,7 +50,7 @@ const FOLDER_FILES: [&str; 7] = [
+     "provision.log",
+     "localswim-pushed.json",
+     "install-warnings",
+-    "run-refused",
++    "run-refused-note",
+ ];
+ 
+ pub(crate) fn fail(message: String) -> Failure {

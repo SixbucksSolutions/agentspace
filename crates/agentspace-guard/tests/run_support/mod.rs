@@ -379,6 +379,8 @@ impl Aws for FakeAws {
                     Ok(json!({"Command": {"CommandId": "00000000-0000-0000-0000-000000000000"}}))
                 }
             },
+            // Each sent command has ended by its first reading, so no run waits.
+            "ssm get-command-invocation" => Ok(json!({"Status": "Success"})),
             other => Err(AwsError::Failed(format!(
                 "The stand-in has no answer for {other}."
             ))),

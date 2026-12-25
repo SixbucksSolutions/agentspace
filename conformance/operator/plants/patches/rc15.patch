@@ -1,0 +1,13 @@
+diff --git a/crates/agentspace-box/src/wait.rs b/crates/agentspace-box/src/wait.rs
+index d86183e..f5d512d 100644
+--- a/crates/agentspace-box/src/wait.rs
++++ b/crates/agentspace-box/src/wait.rs
+@@ -391,7 +391,7 @@ fn patch_pending(
+             say_refused(say, &refused::unsent_check(id, through_profile, &error));
+             return Ok(false);
+         }
+-        Err(error) => return Err(error.into()),
++        Err(_) => return Ok(false),
+     };
+     let command_id = answer::string(&sent, SEND_COMMAND, COMMAND_ID)?;
+ 

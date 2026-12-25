@@ -8,7 +8,8 @@ use std::path::{Path, PathBuf};
 use std::rc::Rc;
 
 use agentspace_driver_api::{
-    Context, Driver, Failure, LeaseRef, PlaceRequest, Placed, ProjectCheck, Reason, Renewal, SignIn,
+    Context, Driver, Failure, LeaseRef, PlaceRequest, Placed, ProjectCheck, Reason, Renewal,
+    SetupCheck, SignIn,
 };
 use agentspace_state::{Record, Ssh, StateFile, format_time, serialize};
 use serde_json::Value;
@@ -53,6 +54,8 @@ struct Fake {
     /// Answers `check_project` for a project and a platform, which is not logged unless this does it
     /// (#0515).
     on_project: ProjectAnswer,
+    /// Answers `check_setup`, which is not logged unless this does it (#0509).
+    on_setup: Box<dyn Fn() -> SetupCheck>,
     rollback_fails: bool,
     check_fails: bool,
     check_panics: bool,
@@ -76,6 +79,7 @@ impl Fake {
             on_place: Box::new(|| {}),
             on_sign_in: Box::new(|| SignIn::Works),
             on_project: Box::new(|_, _, _| ProjectCheck::Known),
+            on_setup: Box::new(|| SetupCheck::Unsure),
             rollback_fails: false,
             check_fails: false,
             check_panics: false,
@@ -197,6 +201,10 @@ impl Driver for Fake {
     }
     fn check_project(&self, home: Option<&Path>, project: &str, platform: &str) -> ProjectCheck {
         (self.on_project)(home, project, platform)
+    }
+    fn check_setup(&self, _home: Option<&Path>, project: &str, platform: &str) -> SetupCheck {
+        assert_eq!((project, platform), ("demo", "linux/arm64"));
+        (self.on_setup)()
     }
     fn release(&self, _ctx: &Context, lease: &LeaseRef) -> Result<(), Failure> {
         self.log.borrow_mut().push(format!("release {}", lease.id));

@@ -1,0 +1,33 @@
+diff --git a/crates/agentspace-guard/src/run.rs b/crates/agentspace-guard/src/run.rs
+index 5aa697b..fbbd626 100644
+--- a/crates/agentspace-guard/src/run.rs
++++ b/crates/agentspace-guard/src/run.rs
+@@ -510,12 +510,22 @@ fn execute_with(
+             Ok(Horizon::Sent {
+                 command_id: Some(command_id),
+                 through_profile,
+-            }) => unread.push(SentHorizon {
+-                index,
+-                instance_id,
+-                command_id,
+-                through_profile,
+-            }),
++            }) => {
++                let region = hosts.hosts[index].region();
++                match read_horizon(aws, region, &instance_id, &command_id) {
++                    HorizonRead::Unfinished => unread.push(SentHorizon {
++                        index,
++                        instance_id,
++                        command_id,
++                        through_profile,
++                    }),
++                    HorizonRead::Ended => {}
++                    HorizonRead::Refused => {
++                        let message = refused_horizon(&instance_id, through_profile);
++                        run.host_failed(index, &names[index], "horizon", &message);
++                    }
++                }
++            }
+             // Sent, with no ID to read its result by.
+             Ok(Horizon::Sent {
+                 command_id: None, ..

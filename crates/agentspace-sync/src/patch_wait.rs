@@ -15,13 +15,16 @@
 //! - **Only `patched` and `failed` end it**, each from an invocation that ended in `Success`.
 //!   Every other outcome is a check that was not ready: `pending`, `unknown`, an empty or
 //!   unexpected answer, an invocation that ended in another status, 20 polls without an end, a
-//!   failed `ssm send-command` other than #0034's sign-in failure, and a `send-command` answer that
+//!   failed `ssm send-command` other than #0034's sign-in failure and one AWS refused, and a `send-command` answer that
 //!   is empty, is not JSON or has no `Command.CommandId`. It has none of the exceptions of
 //!   `up`'s wait.
 //! - **A `failed` answer MUST NOT fail `sync`**: it ends the wait at once with one warning, and
 //!   `sync` goes on (P21).
 //! - **It fails at its 30-minute deadline**, with the host's alias in its log hint, and
 //!   on #0034's sign-in failure or a failed `ssm describe-instance-information` at once.
+//! - **It fails at its first check that AWS refused** (D195 R4), at the send or in the result, since
+//!   no later check would be answered either: the failure is `agentspace-box`'s message for it, and
+//!   `-All` goes on with the other hosts.
 //! - **Its timing is `up`'s wait's**: the first check at once, a pause of 5 seconds after each
 //!   check that was not ready, the deadline tested after each such check, and the last pause cut
 //!   short to end on it; the invocation polled at once and then each second, at most 20 times.
@@ -165,7 +168,7 @@ fn check(
     if !session_manager_online(aws, region, id)? {
         return Ok(Check::NotOnline);
     }
-    let sent = aws.call(&Call {
+    let (sent, through_profile) = aws.call_routed(&Call {
         region,
         service: "ssm",
         operation: "send-command",
@@ -185,13 +188,21 @@ fn check(
         Ok(sent) => sent,
         // #0034's sign-in failure fails `sync` at once, and ends `-All` too.
         Err(AwsError::SignIn) => return Err(AwsError::SignIn.into()),
+        // So does a command AWS refused, or whose role could not be taken (D195 R4).
+        Err(error) if agentspace_box::refused_at_send(&error, through_profile) => {
+            return Err(step_failed(&agentspace_box::unsent_check(
+                id,
+                through_profile,
+                &error,
+            )));
+        }
         // A host rebooting for its patch run refuses commands while Session Manager can still
         // read it `Online`.
         Err(_) => return Ok(Check::NotOnline),
     };
     // An empty answer, or one with no string `Command.CommandId`, is a check that was not ready,
     // as a failed send is, with the same message (architect, 2026-11-22, for v0.08-T03): only
-    // #0034's sign-in failure ends this wait early. An answer that is not JSON reaches here as a
+    // #0034's sign-in failure and a refused command end this wait early. An answer that is not JSON reaches here as a
     // failed call, handled above.
     let Some(command_id) = sent.pointer("/Command/CommandId").and_then(Value::as_str) else {
         return Ok(Check::NotOnline);
@@ -228,6 +239,12 @@ fn check(
                     "failed" => Check::Failed,
                     _ => Check::NotReady,
                 });
+            }
+            Some(_) if agentspace_box::refused_in_result(&invocation) => {
+                return Err(step_failed(&agentspace_box::refused_check(
+                    id,
+                    through_profile,
+                )));
             }
             Some(_) => return Ok(Check::NotReady),
         }
@@ -621,6 +638,117 @@ mod tests {
         assert!(f.sleeps.borrow().is_empty());
     }
 
+    /// [`Script`] whose `send-command` goes through the `agentspace-run-command` profile.
+    struct Through(Script);
+
+    impl Aws for Through {
+        fn call(&self, call: &Call) -> Result<Value, AwsError> {
+            self.0.call(call)
+        }
+        fn call_routed(&self, call: &Call) -> (Result<Value, AwsError>, bool) {
+            (self.0.call(call), call.operation == "send-command")
+        }
+    }
+
+    /// AWS's answer for a command it refused to run.
+    fn refused() -> Answer {
+        (
+            "get-command-invocation",
+            Ok(
+                json!({"Status": "Failed", "StatusDetails": "AccessDenied", "ResponseCode": -1,
+                "StandardOutputContent": "", "StandardErrorContent": ""}),
+            ),
+        )
+    }
+
+    /// D195 R4: the wait ends at its first refused check, with the message that names the refusal,
+    /// where it asked again for 30 minutes and blamed the patch run.
+    #[test]
+    fn a_check_refused_in_its_result_fails_at_the_first_one() {
+        for pending_first in [false, true] {
+            let mut answers = Vec::new();
+            if pending_first {
+                answers.extend(asked(invocation("Success", "pending")));
+            }
+            answers.extend(asked(refused()));
+            let paused = if pending_first {
+                CHECK_INTERVAL
+            } else {
+                Duration::ZERO
+            };
+            let aws = Script::new(answers.clone());
+            let f = fake();
+            let failure = wait(&aws, &f, &f, ID, "agentspace").unwrap_err();
+            assert_eq!(
+                failure,
+                step_failed(&agentspace_box::refused_check(ID, false))
+            );
+            assert!(aws.answers.borrow().is_empty());
+            assert_eq!(f.now.get(), paused);
+
+            let aws = Through(Script::new(answers));
+            let f = fake();
+            let failure = wait(&aws, &f, &f, ID, "agentspace").unwrap_err();
+            assert_eq!(
+                failure,
+                step_failed(&agentspace_box::refused_check(ID, true))
+            );
+            assert_eq!(f.now.get(), paused);
+        }
+    }
+
+    #[test]
+    fn a_check_refused_at_its_send_fails_at_once_with_the_clis_words() {
+        let denied =
+            "An error occurred (AccessDeniedException) when calling the SendCommand operation: no";
+        let missing = "The config profile (agentspace-run-command) could not be found";
+        let script = |words: &str| {
+            Script::new(vec![
+                ping(Some("Online")),
+                ("send-command", Err(AwsError::Failed(words.into()))),
+            ])
+        };
+        let f = fake();
+        let failure = wait(&script(denied), &f, &f, ID, "agentspace").unwrap_err();
+        assert_eq!(
+            failure.message,
+            format!("agentspace: The patch check could not be sent to {ID}: {denied}")
+        );
+        let f = fake();
+        let failure = wait(&Through(script(missing)), &f, &f, ID, "agentspace").unwrap_err();
+        assert_eq!(
+            failure.message,
+            format!(
+                "agentspace: The patch check could not be sent to {ID} through the agentspace-run-command profile: {missing}"
+            )
+        );
+        assert_eq!(*f.lines.borrow(), vec![checking()]);
+        assert!(f.sleeps.borrow().is_empty());
+        // A profile with no role: AWS CLI v2 names `aws login`, and it is no lost sign-in.
+        for no_role in [
+            "Unable to locate credentials. You can configure credentials by running \"aws login\".",
+            "An error occurred (NoCredentials): Unable to locate credentials. You can configure credentials by running \"aws login\".",
+        ] {
+            let f = fake();
+            let failure = wait(&Through(script(no_role)), &f, &f, ID, "agentspace").unwrap_err();
+            assert_eq!(
+                failure.message,
+                format!(
+                    "agentspace: The patch check could not be sent to {ID} through the agentspace-run-command profile: {no_role}"
+                )
+            );
+            assert!(f.sleeps.borrow().is_empty());
+        }
+        // The lost sign-in stays the lost sign-in with the profile in use.
+        let aws = Through(Script::new(vec![
+            ping(Some("Online")),
+            ("send-command", Err(AwsError::SignIn)),
+        ]));
+        let f = fake();
+        let failure = wait(&aws, &f, &f, ID, "agentspace").unwrap_err();
+        assert_eq!(failure.message, SIGN_IN_MESSAGE);
+    }
+
     #[test]
     fn a_failed_describe_instance_information_fails_at_once() {
         for (error, message) in [
@@ -723,7 +851,7 @@ mod tests {
     }
 
     #[test]
-    fn only_the_sign_in_failure_ends_the_wait_early_at_send_command() {
+    fn only_the_sign_in_failure_and_a_refusal_end_the_wait_early_at_send_command() {
         // Every other failed send, whatever its text, is a check that was not ready.
         for error in [
             AwsError::Failed("InvalidInstanceId: not in a valid state".into()),

@@ -117,7 +117,8 @@ fn two_due(name: &str) -> World {
 // ---------------------------------------------------------------------------------------------
 
 /// Steps 4 to 7: the stack read for the one record with no ID, then one describe, one stop for
-/// the due host, and one send for each running host that was not stopped, in the registry's order.
+/// the due host, one send for each running host that was not stopped, in the registry's order, and
+/// then one reading of each sent command's result (D195 R4).
 #[test]
 fn the_calls_come_in_the_order_of_the_steps() {
     let w = mixed("calls-order");
@@ -130,6 +131,8 @@ fn the_calls_come_in_the_order_of_the_steps() {
             "ec2 stop-instances",
             "ssm send-command",
             "ssm send-command",
+            "ssm get-command-invocation",
+            "ssm get-command-invocation",
         ])
     );
     assert_eq!(w.stopped_ids(), vec![id(1)]);
@@ -191,7 +194,8 @@ fn one_stop_for_the_due_host_and_none_for_the_others() {
 /// Step 7: one `ssm send-command` per running host not stopped, `--instance-ids <id>
 /// --document-name AWS-RunShellScript --comment "agentspace guard: lease horizon" --parameters
 /// commands=<command>`, in the registry's order, and none for the host that was stopped, the
-/// stopped one and the pending one. Nothing is polled.
+/// stopped one and the pending one. Each result is read once here, since each has ended, with the
+/// ID its send answered.
 #[test]
 fn one_send_per_running_host_not_stopped_with_the_horizon_comment() {
     let w = mixed("sends");
@@ -213,14 +217,21 @@ fn one_send_per_running_host_not_stopped_with_the_horizon_comment() {
             ]
         );
         assert!(send.args[7].starts_with("commands="));
-        assert!(matches!(send.output, Output::Checked | Output::Json));
+        assert_eq!(send.output, Output::Json);
     }
-    assert!(
-        !w.call_keys()
-            .iter()
-            .any(|k| k == "ssm get-command-invocation"),
-        "The guard never polls an invocation"
-    );
+    let reads = w.calls_of("ssm get-command-invocation");
+    assert_eq!(reads.len(), 2);
+    for (read, host_id) in reads.iter().zip([id(0), ZEROS.to_string()]) {
+        assert_eq!(
+            read.args,
+            vec![
+                "--command-id".to_string(),
+                "00000000-0000-0000-0000-000000000000".to_string(),
+                "--instance-id".to_string(),
+                host_id,
+            ]
+        );
+    }
 }
 
 /// Step 7: the command holds the horizon's decimal digits as one word of its own and no comma,
@@ -967,7 +978,7 @@ fn the_guard_lock_is_held_at_every_call_and_the_provisioning_lock_is_not() {
         .probe_locks(vec![w.guard_lock(), w.provision_lock("alpha")]);
     w.run_ok(now());
     let probed = w.aws.probed();
-    assert_eq!(probed.len(), 5);
+    assert_eq!(probed.len(), 7);
     for (key, _, held) in &probed {
         assert!(held[0], "guard.lock is held at {key}");
         assert!(
