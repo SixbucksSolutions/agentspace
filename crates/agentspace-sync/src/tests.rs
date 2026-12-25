@@ -5123,6 +5123,9 @@ mod host_deploy_and_provision {
                 let note = read(&w).unwrap_or_else(|| panic!("{what}: no note"));
                 assert_eq!(note.cause, want, "{what}");
                 assert!(note.at >= begun, "{what}");
+                // In a home of its own: on Unix another test's child MAY hold a dropped lock until
+                // it execs, and this failure tries the lock once.
+                let w = world();
                 leave(&w, &key, SetupCause::Place, LONG_AGO);
                 fails(&w);
                 assert_eq!(read(&w).map(|n| n.cause), Some(want), "{what}");
