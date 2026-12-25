@@ -1,5 +1,6 @@
-//! The proof-of-life check (D153 F10, F11, F13; D156 T10, T11), against a fake runner and a fake
-//! clock, and the real runner's bound, kill and batch form on Windows (D130; D138, J1 and J2).
+//! The proof-of-life check (D153 F10, F11, F13; D156 T10, T11; D197 L1, L2), against a fake runner and
+//! a fake clock, the remote command run for real on Linux, and the real runner's bound, kill and batch
+//! form on Windows (D130; D138, J1 and J2).
 //!
 //! RFC 2119 keywords in these comments; the capitals are load-bearing. Every file is in a
 //! throwaway folder under the test's temp folder, and the environment is the test's own map: no
@@ -2994,6 +2995,347 @@ mod sh {
             Duration::from_secs(30),
         ));
         assert!(got == stdout(0, "unset"), "the child was given one");
+    }
+}
+
+// ---------------------------------------------------------------------------------------------
+// The remote command, run for real, on Linux.
+
+/// The ssh read's remote command, run whole under bash with a throwaway home, and its output read by
+/// `parse_remote` (D156 T10, S5; D197 L1, L2). Every line of every fixture is made up.
+///
+/// The files' ages count from the real clock, which `find` uses. The times inside them are fixed,
+/// since the command compares them as text and never with now.
+#[cfg(target_os = "linux")]
+mod remote {
+    use super::*;
+    use std::os::unix::fs::symlink;
+    use std::time::SystemTime;
+
+    /// The proof file's path, as the remote command names it.
+    const ALIVE: &str = "/var/lib/agentspace/alive";
+    const CLAUDE: &str = ".claude/projects/p1/s1.jsonl";
+    const ROLLOUT: &str = ".codex/sessions/2026/12/01/rollout-a.jsonl";
+    const SUBAGENT: &str = ".codex/sessions/2026/12/01/rollout-b.jsonl";
+    const ARCHIVED: &str = ".codex/archived_sessions/rollout-c.jsonl";
+    const HISTORY: &str = ".codex/thread_history_1.sqlite";
+    const WAL: &str = ".codex/thread_history_1.sqlite-wal";
+
+    const NINE: &str = "2026-12-01T09:00:00Z";
+    const TEN: &str = "2026-12-01T10:00:00Z";
+    const ELEVEN: &str = "2026-12-01T11:00:00Z";
+
+    /// Seconds from the Unix epoch, by the real clock.
+    fn real_now() -> u64 {
+        SystemTime::now()
+            .duration_since(SystemTime::UNIX_EPOCH)
+            .unwrap()
+            .as_secs()
+    }
+
+    fn at(secs: u64) -> SystemTime {
+        SystemTime::UNIX_EPOCH + Duration::from_secs(secs)
+    }
+
+    /// A transcript's line, in Claude Code's order of names.
+    fn claude(time: &str) -> String {
+        format!("{{\"type\":\"user\",\"text\":\"made up\",\"timestamp\":\"{time}\"}}\n")
+    }
+
+    /// A rollout file's line, in Codex's order of names.
+    fn codex(time: &str) -> String {
+        format!("{{\"timestamp\":\"{time}\",\"type\":\"made_up\",\"payload\":{{\"n\":1}}}}\n")
+    }
+
+    impl Place {
+        /// A file under the home, or under the place for `ALIVE`, last written at `secs`.
+        fn put(&self, name: &str, text: &str, secs: u64) -> PathBuf {
+            let path = if name == ALIVE {
+                self.root.join("alive")
+            } else {
+                self.home.join(name)
+            };
+            std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+            std::fs::write(&path, text).unwrap();
+            std::fs::File::options()
+                .write(true)
+                .open(&path)
+                .unwrap()
+                .set_modified(at(secs))
+                .unwrap();
+            path
+        }
+
+        /// A file written just now.
+        fn put_now(&self, name: &str, text: &str) -> PathBuf {
+            self.put(name, text, real_now())
+        }
+
+        /// What the remote command prints, with the proof file's path put in this place.
+        fn remote_stdout(&self) -> Vec<u8> {
+            let text = idle::remote_command();
+            assert_eq!(text.matches(ALIVE).count(), 1, "The proof file, once");
+            let alive = self.root.join("alive");
+            let text = text.replace(ALIVE, &format!("'{}'", alive.to_str().unwrap()));
+            let out = std::process::Command::new("/bin/bash")
+                .arg("-c")
+                .arg(text)
+                .env_clear()
+                .env("HOME", &self.home)
+                .env("PATH", "/usr/bin:/bin")
+                .current_dir(&self.root)
+                .stdin(std::process::Stdio::null())
+                .output()
+                .unwrap();
+            assert!(out.status.success(), "The remote command exited 0");
+            out.stdout
+        }
+
+        fn read(&self) -> Result<HostRead, String> {
+            idle::parse_remote(&self.remote_stdout())
+        }
+    }
+
+    /// A read that found these: a time, and the seconds of an `alive` line.
+    fn found(time: Option<&str>, alive: Option<u64>) -> Result<HostRead, String> {
+        Ok(HostRead {
+            time: time.map(|t| idle::parse_ms(t).unwrap()),
+            alive: alive.map(|s| i64::try_from(s).unwrap() * 1000),
+        })
+    }
+
+    /// Nothing on the host at all: `read-ok` alone.
+    #[test]
+    fn nothing_at_all_is_read_ok_alone() {
+        let p = place();
+        assert_eq!(p.remote_stdout(), b"read-ok\n");
+        assert_eq!(p.read(), Ok(HostRead::default()));
+    }
+
+    /// With no `~/.codex` the answer is what it was before Codex was read, byte for byte.
+    #[test]
+    fn no_codex_folder_is_as_before() {
+        let p = place();
+        let secs = real_now() - 60;
+        p.put_now(CLAUDE, &(claude(NINE) + &claude(TEN)));
+        p.put(ALIVE, "", secs);
+        assert_eq!(
+            String::from_utf8(p.remote_stdout()).unwrap(),
+            format!("\"timestamp\":\"{TEN}\"\nalive {secs}\nread-ok\n")
+        );
+    }
+
+    /// D197 L1: a host where Codex alone works, with no `~/.codex/archived_sessions`.
+    // Plant: ka29-codex-unread.
+    #[test]
+    fn codex_alone_at_work_is_read() {
+        let p = place();
+        p.put_now(ROLLOUT, &(codex(NINE) + &codex(TEN)));
+        assert_eq!(p.read(), found(Some(TEN), None));
+    }
+
+    /// D197 L1: a subagent has a rollout file of its own beside its session's.
+    // Plant: ka29-codex-unread.
+    #[test]
+    fn a_codex_subagents_file_is_read() {
+        let p = place();
+        p.put_now(ROLLOUT, &codex(NINE));
+        p.put_now(SUBAGENT, &codex(TEN));
+        assert_eq!(p.read(), found(Some(TEN), None));
+    }
+
+    /// D197 L1: an archived session, with no `~/.codex/sessions` and then beside one.
+    // Plants: ka29-codex-unread; `~/.codex/archived_sessions` is taken out of the command.
+    #[test]
+    fn an_archived_codex_session_is_read() {
+        let p = place();
+        p.put_now(ARCHIVED, &codex(TEN));
+        assert_eq!(p.read(), found(Some(TEN), None));
+        p.put_now(ROLLOUT, &codex(NINE));
+        assert_eq!(p.read(), found(Some(TEN), None));
+    }
+
+    /// The time line is the newer agent's, whichever it is.
+    // Plant: ka29-codex-unread, by the second direction.
+    #[test]
+    fn the_newer_of_the_two_agents_wins() {
+        for (claudes, codexs) in [(TEN, NINE), (NINE, TEN)] {
+            let p = place();
+            p.put_now(CLAUDE, &claude(claudes));
+            p.put_now(ROLLOUT, &codex(codexs));
+            assert_eq!(
+                p.read(),
+                found(Some(TEN), None),
+                "Claude Code at {claudes}, Codex at {codexs}"
+            );
+        }
+    }
+
+    /// Times that are not in the form, each ending as a transcript's pattern asks.
+    const UNKNOWN: [&str; 6] = [
+        "2026-13-01T09:00:00Z",
+        "2026-12-32T09:00:00Z",
+        "2026-12-01T24:00:00Z",
+        "2026-12-01 09:00:00Z",
+        "2026-12-01T09:00:00.1234567890Z",
+        "1796115600Z",
+    ];
+
+    /// D197 L1: Codex is updated at every host's boot, so a form the keeper does not know, alone in
+    /// a rollout file, is no time line and no error.
+    // Plant: Codex's pattern becomes Claude Code's.
+    #[test]
+    fn an_unknown_form_in_a_rollout_file_is_no_proof() {
+        for form in UNKNOWN {
+            let p = place();
+            p.put_now(ROLLOUT, &codex(form));
+            assert_eq!(p.read(), Ok(HostRead::default()), "{form}");
+            // Beside a time that is in the form, that one is the answer.
+            p.put_now(SUBAGENT, &codex(NINE));
+            assert_eq!(p.read(), found(Some(NINE), None), "{form}");
+        }
+        for line in [
+            "{\"timestamp\":\"2026-12-01T09:00:00+00:00\"}\n",
+            "{\"timestamp\":1796115600}\n",
+            "{\"timestamp\": \"2026-12-01T09:00:00Z\"}\n",
+            "not JSON at all\n",
+        ] {
+            let p = place();
+            p.put_now(ROLLOUT, line);
+            assert_eq!(p.read(), Ok(HostRead::default()), "{line}");
+        }
+    }
+
+    /// The control: the same forms in a transcript still make the host unreadable.
+    #[test]
+    fn an_unknown_form_in_a_transcript_is_still_unreadable() {
+        for form in UNKNOWN {
+            let p = place();
+            p.put_now(CLAUDE, &claude(form));
+            assert_eq!(
+                p.read(),
+                Err("The read gave a line that is not a time.".to_string()),
+                "{form}"
+            );
+        }
+    }
+
+    /// A `timestamp` inside a JSON string is what a session read or wrote, not when: its quotes are
+    /// escaped, so it does not count.
+    #[test]
+    fn an_escaped_timestamp_in_a_string_does_not_count() {
+        let p = place();
+        let quoted = format!(
+            "{{\"timestamp\":\"{NINE}\",\"text\":\"{{\\\"timestamp\\\":\\\"{ELEVEN}\\\"}}\"}}\n"
+        );
+        p.put_now(ROLLOUT, &quoted);
+        assert_eq!(p.read(), found(Some(NINE), None));
+    }
+
+    /// A rollout file last written more than [`idle::TRANSCRIPT_WINDOW_MINUTES`] ago is not read.
+    // Plant: Codex's `-mmin` is taken out of the command.
+    #[test]
+    fn an_old_rollout_file_is_not_read() {
+        let window = u64::from(idle::TRANSCRIPT_WINDOW_MINUTES) * 60;
+        let p = place();
+        p.put(ROLLOUT, &codex(TEN), real_now() - window - 60);
+        assert_eq!(p.read(), Ok(HostRead::default()));
+        p.put(ROLLOUT, &codex(TEN), real_now() - window + 120);
+        assert_eq!(p.read(), found(Some(TEN), None));
+    }
+
+    /// No symlink is followed: a rollout file, or either of Codex's folders.
+    // Plant: Codex's `-type f` is taken out of the command.
+    #[test]
+    fn a_symlinked_rollout_file_is_not_followed() {
+        let p = place();
+        let real = p.put_now("elsewhere/rollout-d.jsonl", &codex(TEN));
+        p.put_now(ROLLOUT, &codex(NINE));
+        symlink(&real, p.home.join(SUBAGENT)).unwrap();
+        symlink(
+            real.parent().unwrap(),
+            p.home.join(".codex/archived_sessions"),
+        )
+        .unwrap();
+        assert_eq!(p.read(), found(Some(NINE), None));
+    }
+
+    /// D197 L2: the thread history's file and its `-wal` are proof when they are newer than the
+    /// proof file, and the proof file is when it is newer.
+    // Plant: ka29-codex-unread.
+    #[test]
+    fn the_newest_of_the_proof_file_and_the_thread_history_wins() {
+        let now = real_now();
+        for history in [HISTORY, WAL, ".codex/thread_history_2.sqlite-wal"] {
+            let p = place();
+            p.put(ALIVE, "", now - 3000);
+            p.put(history, "", now - 60);
+            assert_eq!(p.read(), found(None, Some(now - 60)), "{history}");
+            p.put(ALIVE, "", now - 30);
+            assert_eq!(p.read(), found(None, Some(now - 30)), "{history}");
+        }
+    }
+
+    /// The times are compared as numbers: a nine-digit one sorts after these as text.
+    // Plant: the `alive` lines' `sort` loses its `-n`.
+    #[test]
+    fn the_alive_times_are_compared_as_numbers() {
+        let now = real_now();
+        let p = place();
+        p.put(ALIVE, "", 999_999_999);
+        p.put(WAL, "", now - 60);
+        assert_eq!(p.read(), found(None, Some(now - 60)));
+    }
+
+    /// D197 L4: nothing else Codex writes is proof. The history's `-shm` is not read either.
+    // Plant: the history's file name becomes `thread_history*`, or `*.sqlite`.
+    #[test]
+    fn nothing_else_of_codexs_is_proof() {
+        let now = real_now();
+        let p = place();
+        p.put(ALIVE, "", now - 3000);
+        for other in [
+            ".codex/thread_history_1.sqlite-shm",
+            ".codex/logs_2.sqlite",
+            ".codex/logs_2.sqlite-wal",
+            ".codex/state_5.sqlite-wal",
+            ".codex/models_cache.json",
+            ".codex/log/made-up.log",
+        ] {
+            p.put(other, "", now);
+        }
+        for other in [".codex/history.jsonl", ".codex/log/made-up.jsonl"] {
+            p.put(other, &codex(TEN), now);
+        }
+        assert_eq!(p.read(), found(None, Some(now - 3000)));
+    }
+
+    /// The day D197 L2 is for: Codex works, and its rollout files hold a form the keeper does not
+    /// know. The thread history alone is the host's proof.
+    // Plant: ka29-codex-unread.
+    #[test]
+    fn an_unknown_form_with_a_fresh_history_is_an_alive_line() {
+        let now = real_now();
+        let p = place();
+        p.put_now(ROLLOUT, &codex(UNKNOWN[0]));
+        p.put(WAL, "", now - 60);
+        assert_eq!(p.read(), found(None, Some(now - 60)));
+    }
+
+    /// A thread history ahead of now is read as a proof file ahead of now is: as it stands, and
+    /// fresh.
+    // Plant: ka29-codex-unread.
+    #[test]
+    fn a_thread_history_ahead_of_now_is_read_as_the_proof_file_is() {
+        let now = real_now();
+        let ahead = now + 7200;
+        for name in [ALIVE, WAL] {
+            let p = place();
+            p.put(name, "", ahead);
+            assert_eq!(p.read(), found(None, Some(ahead)), "{name}");
+        }
+        let ms = |secs: u64| i64::try_from(secs).unwrap() * 1000;
+        assert!(idle::fresh(ms(now), ms(ahead)));
     }
 }
 
