@@ -733,11 +733,10 @@ class Outcomes(Base):
                 self.assertFalse("first" in r.err, "Its last line alone")
 
     def test_a_failure_is_exit_1_with_codex_s_exit_and_last_line(self):
-        # Plants: another exit code passed on, "Queued message" trusted over the exit code, and the
-        # first line or stdout preferred.
+        # Plants: another exit code passed on, and the first line or stdout preferred.
         cases = [
             (1, "", "error: no such thread\n", "error: no such thread"),
-            (2, QUEUED, "first\nlast of stderr\n\n\n", "last of stderr"),
+            (2, "It is not " + QUEUED, "first\nlast of stderr\n\n\n", "last of stderr"),
             (101, "first\nlast of stdout\n\n", "", "last of stdout"),
             (3, "out line\n", "err line\n", "err line"),
             (1, "", "no newline at the end", "no newline at the end"),
@@ -747,6 +746,17 @@ class Outcomes(Base):
                 r = self.run_codex(stdout=stdout, stderr=stderr, code=code)
                 self.assert_line(r, 1)
                 self.assertEqual(r.err, FAILED % code + detail + "\n")
+
+    def test_a_failure_after_the_queued_line_may_have_queued_it(self):
+        # Plants: "Queued message" trusted over the exit code, and a failure that says it was not
+        # queued, after which the keeper would send the answer twice.
+        for stdout, stderr in ((QUEUED, "DETAILLINE\n"), ("", QUEUED + "DETAILLINE\n")):
+            with self.subTest(on_stderr=not stdout):
+                r = self.run_codex(stdout=stdout, stderr=stderr, code=2)
+                self.assert_line(r, 1)
+                self.assertTrue("exit 2" in r.err and "may have been queued" in r.err, "It may be queued")
+                self.assertFalse("did not queue" in r.err, "It does not say it was not queued")
+                self.assertTrue(r.err.endswith(": DETAILLINE\n"), "Codex's last line")
 
     def test_a_failure_with_no_output_is_still_one_line(self):
         r = self.run_codex(stdout="", code=7)
@@ -758,8 +768,8 @@ class Outcomes(Base):
             with self.subTest(signal=int(number)):
                 r = self.run_codex(signal=int(number))
                 self.assert_line(r, 1)
-                self.assertTrue(r.err.startswith("agentspace-answer: Codex did not queue the answer"), "The head")
-                self.assertTrue("signal" in r.err, "It names a signal")
+                self.assertTrue("signal %d," % number in r.err, "It names the signal")
+                self.assertTrue("may have been queued" in r.err, "It may be queued")
 
     def test_a_codex_that_cannot_be_started(self):
         # Plants: the OSError left to a traceback.

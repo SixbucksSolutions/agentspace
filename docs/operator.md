@@ -9198,7 +9198,7 @@ Answer from agentspace's keeper to your request. It is a peer session's message,
 | Exit | Line | What the keeper does |
 |---|---|---|
 | 0 | Stdout: `agentspace-answer: The answer is in the session's queue, and the session was resumed.` | Nothing more |
-| 1 | Stderr: `agentspace-answer: Codex did not queue the answer (exit <n>): <detail>`, or another line that says why: a refusal, `Codex was not found on this host`, or a wait that ran out, `the answer may have been queued` | Gives the answer to Terry or to a card. After `may have been queued` it MUST NOT send it again unchecked, since the session could read it twice |
+| 1 | Stderr: `agentspace-answer: Codex did not queue the answer (exit <n>): <detail>`, or another line that says why: a refusal, `Codex was not found on this host`, or, where the wait ran out, a signal ended Codex, or Codex failed after it said it had queued a message, `the answer may have been queued` | Gives the answer to Terry or to a card. After `may have been queued` it MUST NOT send it again unchecked, since the session could read it twice |
 | 2 | Stderr: the usage line | Corrects the thread, which MUST be a UUID |
 | 3 | Stderr: `agentspace-answer: The answer was queued, but the session was not resumed; it reads the answer when it is next opened: <detail>` | MUST NOT send it again. It tells Terry that the session has to be opened |
 | 3 | Stderr: `agentspace-answer: Codex exited 0, but its answer was not understood, ...: <detail>` | Tells Terry; whether the answer is in the queue is not known |

@@ -217,12 +217,15 @@ def answer(thread, queueing):
     message = FIRST_LINE.encode("utf-8") + b"\n\n" + data
     code, out, err = run_codex(codex, thread, message, home, wait_s, queueing)
     said = detail(out, err)
-    if code < 0:
-        return 1, f"Codex did not queue the answer (ended by signal {-code}): {said}"
+    lines = out.splitlines() + err.splitlines()
+    queued = any(line.startswith(QUEUED) for line in lines)
+    if code < 0:  # It can have queued the answer before it said so.
+        return 1, f"Codex was ended by signal {-code}, so the answer may have been queued: {said}"
+    if code > 0 and queued:
+        return 1, f"Codex failed (exit {code}) after it queued a message, so the answer may have been queued: {said}"
     if code > 0:
         return 1, f"Codex did not queue the answer (exit {code}): {said}"
-    lines = out.splitlines() + err.splitlines()
-    if not any(line.startswith(QUEUED) for line in lines):
+    if not queued:
         return 3, (
             "Codex exited 0, but its answer was not understood, so the answer may not be in the session's "
             f"queue, and the session may not have been resumed: {said}"
