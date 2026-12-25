@@ -10745,6 +10745,7 @@ load-bearing.
   on every platform, and stay.
 - **Moved whole from #0337 to v1.15's epic, #0536:** #0274, the idle check that does not run on a new Windows host's first boot; #0313, the keeper's
   check, which cannot read a Windows host's proof of life and so never releases its lease; #0275, Windows Update during the first boot; #0272, two
-  faults of `sync`'s output; and the notes of a Windows host's GitHub token (D182 L7) and of a `touch` that reaches a Windows host (D171 G4).
+  faults of `sync`'s output; and the notes of a Windows host's GitHub token (D182 L7), of a `touch` that reaches a Windows host (D171 G4), and of a
+  dead board connection's ports, which only a Linux host frees by itself (D191 F1 to F6).
 - **#0337 stays v1.16 under a new title**, "Hosts nobody can reach, and a region with no network that says so". v1.17 (#0338) does not move.
 - **Neither is laid out**, and neither MAY be broken into stories until Terry says so.
