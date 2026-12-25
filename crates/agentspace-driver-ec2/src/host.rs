@@ -65,7 +65,9 @@ use agentspace_detach::Detach;
 use agentspace_driver_api::{
     Context, Failure, LeaseRef, PlaceRequest, Placed, ProjectCheck, Reason, SetupCheck,
 };
-use agentspace_hosts::{self as hosts, Host, HostKey, HostState, Hosts, HostsError, HostsLock};
+use agentspace_hosts::{
+    self as hosts, Host, HostKey, HostState, Hosts, HostsError, HostsLock, RunNote, SetupCause,
+};
 use agentspace_state::{Record as Lease, format_time, is_live, now, parse_time};
 
 use crate::ops::{self, HostLines};
@@ -293,13 +295,44 @@ pub fn check_project(home: Option<&Path>, project: &str, platform: &str) -> Proj
     }
 }
 
+/// What a host's `run-refused` note says of its last provisioning run ([`setup_note`]).
+enum SetupNote {
+    /// The note counts: that run failed, for its cause, at its time.
+    Counts(RunNote),
+    /// There is none that counts.
+    None,
+    /// It cannot be told.
+    Unsure,
+}
+
+/// The host `key`'s `run-refused` note, which its last failed run left (D195 R4, D197 W1), against its
+/// record's `last_attempt_at`. **A note older than that time is of an earlier run and MUST NOT
+/// count**: a run is recorded before it starts, and leaves an older run's note where it is until it
+/// ends (D197 W2). One of the same second counts, since a run can fail in the second it started, and
+/// both times are one machine's clock; a run removes one that is not older than its own start as it
+/// begins. A note that is not whole or holds an unknown word, no record, or a time that is missing or
+/// cannot be read, cannot be told.
+fn setup_note(home: &Path, key: &HostKey) -> SetupNote {
+    if !hosts::host_run_refused_path_keyed(home, key).exists() {
+        return SetupNote::None;
+    }
+    // The note first, then the record: a run that begins between the two reads makes it old.
+    let noted = hosts::read_run_note(home, key);
+    let attempt = hosts::read(home).ok().and_then(|registry| {
+        let record = hosts::host_for_keyed(&registry, key)?;
+        parse_time(record.last_attempt_at.as_deref()?)
+    });
+    match (noted, attempt) {
+        (Some(note), Some(attempt)) if note.at >= attempt => SetupNote::Counts(note),
+        (Some(_), Some(_)) => SetupNote::None,
+        _ => SetupNote::Unsure,
+    }
+}
+
 /// Whether the last provisioning run of `project`'s host on `platform` ended because AWS refused a
-/// command (driver.md, check_setup; D195 R4): the host's `run-refused` note, which that run left,
-/// against its record's `last_attempt_at`. **A note older than that time is of an earlier run and
-/// MUST NOT count**: a run is recorded before it starts, and removes the note only once it has
-/// begun. One of the same second counts, since a run can be refused in the second it started, and
-/// both times are one machine's clock. With no home, no record or a time that is missing or cannot
-/// be read, it cannot tell.
+/// command (driver.md, check_setup; D195 R4): its note counts ([`setup_note`]) and its cause is
+/// `refused`. **A note of any other cause is no refusal** (D197 W1). With no home, or for a host no
+/// path is made for, it cannot tell.
 ///
 /// It takes no lock, as [`check_project`] takes none.
 pub fn check_setup(home: Option<&Path>, project: &str, platform: &str) -> SetupCheck {
@@ -309,20 +342,10 @@ pub fn check_setup(home: Option<&Path>, project: &str, platform: &str) -> SetupC
     if !hosts::is_normalized_project(project) || supported(platform).is_none() {
         return SetupCheck::Unsure;
     }
-    let key = HostKey::new(project, platform);
-    if !hosts::host_run_refused_path_keyed(home, &key).exists() {
-        return SetupCheck::NotRefused;
-    }
-    // The note first, then the record: a run that begins between the two reads makes it old.
-    let noted = hosts::read_run_refused(home, &key);
-    let attempt = hosts::read(home).ok().and_then(|registry| {
-        let record = hosts::host_for_keyed(&registry, &key)?;
-        parse_time(record.last_attempt_at.as_deref()?)
-    });
-    match (noted, attempt) {
-        (Some(noted), Some(attempt)) if noted >= attempt => SetupCheck::Refused,
-        (Some(_), Some(_)) => SetupCheck::NotRefused,
-        _ => SetupCheck::Unsure,
+    match setup_note(home, &HostKey::new(project, platform)) {
+        SetupNote::Counts(note) if note.cause == SetupCause::Refused => SetupCheck::Refused,
+        SetupNote::Counts(_) | SetupNote::None => SetupCheck::NotRefused,
+        SetupNote::Unsure => SetupCheck::Unsure,
     }
 }
 
@@ -2829,8 +2852,14 @@ mod tests {
         }
     }
 
-    /// A `failed` host of `other` on `platform` last tried at `attempt`, and its note of `noted`.
+    /// A `failed` host of `other` on `platform` last tried at `attempt`, and its note of `noted`, of a
+    /// refused run.
     fn tried(platform: &str, attempt: &str, noted: &str) -> Fx {
+        tried_for(platform, attempt, noted, SetupCause::Refused)
+    }
+
+    /// [`tried`], its note of `cause`.
+    fn tried_for(platform: &str, attempt: &str, noted: &str, cause: SetupCause) -> Fx {
         let f = fx();
         f.hosts_with(&[&failed_on(
             platform,
@@ -2839,7 +2868,7 @@ mod tests {
         let key = HostKey::new("other", platform);
         let path = hosts::host_run_refused_path_keyed(&f.ctx.home, &key);
         fs::create_dir_all(path.parent().unwrap()).unwrap();
-        hosts::write_run_refused(&f.ctx.home, &key, parse_time(noted).unwrap()).unwrap();
+        hosts::write_run_note(&f.ctx.home, &key, cause, parse_time(noted).unwrap()).unwrap();
         f
     }
 
@@ -2864,6 +2893,44 @@ mod tests {
         }
     }
 
+    /// D197 W1: `refused` alone is a refusal. A note of any other cause that counts, or an older one
+    /// of any cause, is none, so `get` and `create` answer as they did before v1.14.
+    #[test]
+    fn a_note_of_any_other_cause_is_no_refusal() {
+        const ATTEMPT: &str = "2026-12-24T09:00:00Z";
+        for cause in SetupCause::ALL {
+            for noted in ["2026-12-24T09:12:00Z", ATTEMPT, "2026-12-24T08:59:59Z"] {
+                let f = tried_for(ARM, ATTEMPT, noted, cause);
+                let refused = cause == SetupCause::Refused && noted >= ATTEMPT;
+                let want = if refused {
+                    SetupCheck::Refused
+                } else {
+                    SetupCheck::NotRefused
+                };
+                assert_eq!(setup(&f, ARM), want, "{} {noted}", cause.word());
+            }
+        }
+    }
+
+    /// The note's cause and time are what [`setup_note`] gives of one that counts.
+    #[test]
+    fn a_counting_note_gives_its_cause_and_its_time() {
+        const ATTEMPT: &str = "2026-12-24T09:00:00Z";
+        const NOTED: &str = "2026-12-24T09:12:00Z";
+        for cause in SetupCause::ALL {
+            let f = tried_for(ARM, ATTEMPT, NOTED, cause);
+            let at = parse_time(NOTED).unwrap();
+            assert!(
+                matches!(
+                    setup_note(&f.ctx.home, &HostKey::linux_arm64("other")),
+                    SetupNote::Counts(note) if note == RunNote { at, cause }
+                ),
+                "{}",
+                cause.word()
+            );
+        }
+    }
+
     /// With no note there was no refusal, whatever else is there; a time that is missing or cannot
     /// be read, on either side, is `Unsure`, and so are no home and a name that is not normalized.
     #[test]
@@ -2874,11 +2941,17 @@ mod tests {
         f.hosts_with(&[ARM_READY_XLARGE]);
         assert_eq!(setup(&f, ARM), SetupCheck::NotRefused);
 
-        // The note is not whole.
-        let f = tried(ARM, AT, AT);
-        let key = HostKey::linux_arm64("other");
-        fs::write(hosts::host_run_refused_path_keyed(&f.ctx.home, &key), "x").unwrap();
-        assert_eq!(setup(&f, ARM), SetupCheck::Unsure);
+        // The note is not whole, or holds a word that is not on the list.
+        for text in [
+            "x".to_string(),
+            format!("{AT} AWS refused a command that sets this host up."),
+            format!("{AT} This host's setup failed: another.\n"),
+        ] {
+            let f = tried(ARM, AT, AT);
+            let key = HostKey::linux_arm64("other");
+            fs::write(hosts::host_run_refused_path_keyed(&f.ctx.home, &key), &text).unwrap();
+            assert_eq!(setup(&f, ARM), SetupCheck::Unsure, "{text:?}");
+        }
         // The record has no start.
         let f = tried(ARM, AT, AT);
         f.hosts_with(&[&failed_on(ARM, "")]);

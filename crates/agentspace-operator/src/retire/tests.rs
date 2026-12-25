@@ -1481,7 +1481,13 @@ fn a_leftover_install_warnings_copy_is_removed_and_its_folder_with_it() {
 fn a_run_refused_note_is_removed_and_its_folder_with_it() {
     let w = World::new("retire-run-refused", LINUX_ARM64);
     w.make_laptop_files();
-    agentspace_hosts::write_run_refused(&w.ctx.home, &w.key, 1_795_075_954).unwrap();
+    agentspace_hosts::write_run_note(
+        &w.ctx.home,
+        &w.key,
+        agentspace_hosts::SetupCause::Refused,
+        1_795_075_954,
+    )
+    .unwrap();
     let note = agentspace_hosts::host_run_refused_path_keyed(&w.ctx.home, &w.key);
     assert!(note.exists());
     let aws = HookAws::new(vec![gone()]);

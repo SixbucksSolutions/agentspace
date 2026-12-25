@@ -13,7 +13,8 @@ use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 use agentspace_driver_ec2::Ec2Driver;
 use agentspace_hosts::{
-    HostKey, RunLock, host_dir_keyed, remove_run_refused, try_run_lock_keyed, write_run_refused,
+    HostKey, RunLock, SetupCause, host_dir_keyed, remove_run_note, try_run_lock_keyed,
+    write_run_note,
 };
 
 use super::*;
@@ -838,7 +839,7 @@ fn a_run_refused_after_more_than_five_minutes_ends_the_wait() {
     let waited = w.run(&|sleep| {
         if sleep == 2 {
             assert_eq!(w.starts.0.load(Ordering::SeqCst), 0);
-            write_run_refused(w.home(), &w.key, w.real - 2).unwrap();
+            write_run_note(w.home(), &w.key, SetupCause::Refused, w.real - 2).unwrap();
             run.borrow_mut().take();
         }
     });
@@ -859,12 +860,12 @@ fn a_run_refused_after_more_than_five_minutes_ends_the_wait() {
 #[test]
 fn a_wait_whose_first_check_starts_a_new_run_does_not_end_on_the_old_note() {
     let w = Ec2Wait::new();
-    write_run_refused(w.home(), &w.key, w.real - 30).unwrap();
+    write_run_note(w.home(), &w.key, SetupCause::Refused, w.real - 30).unwrap();
     assert_eq!(w.setup(), SetupCheck::Refused);
     let waited = w.run(&|sleep| {
         assert_eq!(w.starts.0.load(Ordering::SeqCst), 1);
         match sleep {
-            3 => remove_run_refused(w.home(), &w.key).unwrap(),
+            3 => remove_run_note(w.home(), &w.key).unwrap(),
             5 => w.env.put(vec![record(ID_A, "ready", Some("ec2"))]),
             _ => {}
         }
