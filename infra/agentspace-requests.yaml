@@ -1,0 +1,59 @@
+# RFC 2119 keywords; the capitals are load-bearing.
+#
+# The route from a host's agents to agentspace's keeper (D197, K1 to K3; docs/operator.md, Requests
+# to the keeper): one SNS topic that every host's role may publish to, and the keeper's SQS queue,
+# which the topic feeds.
+# - It is one stack for the whole account, agentspace-requests, in us-east-2 whatever region a host is
+#   in. The keeper makes it once, by hand, on Terry's word. No agentspace program deploys it.
+# - Both names are fixed, since each host's role (infra/agentspace.yaml) and agentspace-ask name the
+#   topic, and the keeper's watcher names the queue. They MUST NOT be changed here alone.
+# - It MUST hold no ID: no account, ARN or address, no parameter, and no output that would show one.
+# - A host MUST NOT be able to read the queue. The queue's policy lets this topic alone send to it,
+#   and nothing in it lets anything read. The keeper reads with its own sign-in.
+# - Another reader is one more subscription to the topic, and changes no host.
+AWSTemplateFormatVersion: "2010-09-09"
+Description: >-
+  agentspace: requests from the agents on its hosts to its keeper. One SNS topic that feeds one SQS
+  queue, which keeps a message for 14 days.
+
+Resources:
+  Topic:
+    Type: AWS::SNS::Topic
+    Properties:
+      TopicName: agentspace-requests
+      Tags:
+        - { Key: project, Value: agentspace }
+
+  Queue:
+    Type: AWS::SQS::Queue
+    Properties:
+      QueueName: agentspace-requests
+      MessageRetentionPeriod: 1209600
+      ReceiveMessageWaitTimeSeconds: 20
+      SqsManagedSseEnabled: true
+      Tags:
+        - { Key: project, Value: agentspace }
+
+  QueuePolicy:
+    Type: AWS::SQS::QueuePolicy
+    Properties:
+      Queues: [!Ref Queue]
+      PolicyDocument:
+        Version: "2012-10-17"
+        Statement:
+          - Effect: Allow
+            Principal: { Service: sns.amazonaws.com }
+            Action: sqs:SendMessage
+            Resource: !GetAtt Queue.Arn
+            Condition:
+              ArnEquals:
+                aws:SourceArn: !Ref Topic
+
+  # Raw delivery, so the queue holds the message alone, without SNS's envelope and the ARN in it.
+  Subscription:
+    Type: AWS::SNS::Subscription
+    Properties:
+      TopicArn: !Ref Topic
+      Protocol: sqs
+      Endpoint: !GetAtt Queue.Arn
+      RawMessageDelivery: true

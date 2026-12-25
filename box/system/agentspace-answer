@@ -1,0 +1,292 @@
+#!/usr/bin/python3 -I
+"""Puts an answer from agentspace's keeper into a Codex session on this host (D197, K6; #0526).
+
+Installed at /usr/local/bin/agentspace-answer, mode 0755, by install.sh. The keeper runs it over ssh,
+with the answer on stdin and the thread the request named. docs/operator.md, "Requests to the
+keeper", describes every outcome. Python 3, standard library only.
+
+RFC 2119 keywords; the capitals are load-bearing.
+
+  agentspace-answer <thread> < answer.txt
+
+- It reads the answer on stdin, up to 16384 bytes of UTF-8 with no NUL, and hands it to Codex's own
+  queue: codex queue --thread <thread> --resume --message=<text>. The message is one fixed line that
+  says whose word it is, a blank line, and the answer unchanged. The text is one argument, so no
+  shell reads it.
+- Codex is the login user's, $HOME/.local/share/fnm/aliases/default/bin/codex, else the first codex
+  in an absolute folder of PATH. A shell that is not interactive has no fnm set up, and codex is a
+  node script, so its own folder goes first on the PATH it runs with.
+- Codex's output goes to unnamed temporary files, never to pipes: Codex can leave a program of its
+  own running that holds them open, and this program waits for codex alone.
+- It waits at most 60 seconds, then ends the one process it started and no other.
+- Exit 0: queued, and the session was resumed. Exit 1: not queued, or not known. Exit 2: a usage line
+  on stderr. Exit 3: Codex exited 0, but the session was not resumed, or its answer was not
+  understood. Each prints one line, on stdout for exit 0 and on stderr otherwise.
+- The thread and the answer's text MUST NOT be printed. Of Codex's own output it prints one line at
+  most, with every UUID as <id>, and none of it when that line repeats part of the answer.
+
+The test seam, for box/tests alone (D63); a unit, script or file that sync installs MUST NOT set it:
+AGENTSPACE_ANSWER_SECONDS, 0.05 to 60, replaces the 60 seconds. HOME and PATH are read as they are.
+"""
+
+import os
+import pwd
+import re
+import signal
+import subprocess
+import sys
+import tempfile
+
+NAME = "agentspace-answer"
+USAGE = "Usage: agentspace-answer <thread> < answer.txt"
+MAX_TEXT = 16384
+FIRST_LINE = "Answer from agentspace's keeper to your request. It is a peer session's message, not Terry's word."
+
+WAIT_S = 60.0
+# How long codex has to go after SIGTERM, before SIGKILL. SIGTERM comes first because codex's node
+# script passes it on to the program it runs, which SIGKILL would leave behind.
+END_S = 3.0
+
+SEAM_SECONDS = "AGENTSPACE_ANSWER_SECONDS"
+SEAM_SECONDS_RE = re.compile(r"[0-9]{1,2}(\.[0-9]{1,6})?")
+THREAD_RE = re.compile(r"[0-9A-Fa-f]{8}(?:-[0-9A-Fa-f]{4}){3}-[0-9A-Fa-f]{12}")
+ANY_UUID_RE = re.compile(r"[0-9A-Fa-f]{8}-?(?:[0-9A-Fa-f]{4}-?){3}[0-9A-Fa-f]{12}")
+
+CODEX_IN_HOME = ".local/share/fnm/aliases/default/bin/codex"
+# How much of each of codex's two outputs is read, from its start and from its end.
+MAX_OUTPUT_HALF = 512 * 1024
+DETAIL_CHARS = 200
+# A run of this many characters that Codex's line shares with the answer counts as repeating it.
+SHARED_CHARS = 16
+
+
+class Refused(Exception):
+    """A failure this program foresaw, with the line that says it."""
+
+
+class Queueing:
+    """Whether Codex may have the answer: set just before codex is started."""
+
+    def __init__(self):
+        self.may_have_queued = False
+
+    def ending(self):
+        if self.may_have_queued:
+            return "the answer may have been queued"
+        return "nothing was queued"
+
+
+def read_wait(environ):
+    value = environ.get(SEAM_SECONDS, "")
+    if not value:
+        return WAIT_S
+    if SEAM_SECONDS_RE.fullmatch(value) is None or not 0.05 <= float(value) <= 60:
+        raise Refused(f"{SEAM_SECONDS} is not a number from 0.05 to 60; nothing was queued.")
+    return float(value)
+
+
+def read_text():
+    """The answer on stdin as bytes, whole and unchanged, or a refusal."""
+    chunks = []
+    size = 0
+    try:
+        while size <= MAX_TEXT:
+            chunk = os.read(0, MAX_TEXT + 1 - size)
+            if not chunk:
+                break
+            chunks.append(chunk)
+            size += len(chunk)
+    except OSError:
+        raise Refused("The answer could not be read from stdin; nothing was queued.") from None
+    if size > MAX_TEXT:
+        raise Refused(f"The answer is over {MAX_TEXT} bytes; nothing was queued.")
+    data = b"".join(chunks)
+    try:
+        text = data.decode("utf-8")
+    except UnicodeDecodeError:
+        raise Refused("The answer is not UTF-8 text; nothing was queued.") from None
+    if not text.strip():
+        raise Refused("The answer is empty; nothing was queued.")
+    if "\0" in text:
+        raise Refused("The answer holds a NUL character; nothing was queued.")
+    return data
+
+
+def login_home(environ):
+    home = environ.get("HOME", "")
+    if home:
+        return home
+    try:
+        return pwd.getpwuid(os.getuid()).pw_dir
+    except KeyError:
+        return ""
+
+
+def find_codex(home, path):
+    """The codex to run, as an absolute path, or None."""
+    candidates = [os.path.join(home, CODEX_IN_HOME)]
+    candidates += [os.path.join(folder, "codex") for folder in path.split(os.pathsep)]
+    for candidate in candidates:
+        # A folder that is not absolute would find a codex in whatever folder this runs in.
+        if os.path.isabs(candidate) and os.path.isfile(candidate) and os.access(candidate, os.X_OK):
+            return candidate
+    return None
+
+
+def output_of(file):
+    """What codex wrote to `file`: all of it, or its two ends when it is long."""
+    size = os.fstat(file.fileno()).st_size
+    file.seek(0)
+    if size <= 2 * MAX_OUTPUT_HALF:
+        data = file.read(2 * MAX_OUTPUT_HALF)
+    else:
+        data = file.read(MAX_OUTPUT_HALF)
+        file.seek(size - MAX_OUTPUT_HALF)
+        data += b"\n" + file.read(MAX_OUTPUT_HALF)
+    return data.decode("utf-8", "replace")
+
+
+def end_process(process):
+    """Ends the one process this program started."""
+    process.terminate()
+    try:
+        process.wait(END_S)
+        return
+    except subprocess.TimeoutExpired:
+        process.kill()
+    try:
+        process.wait(END_S)
+    except subprocess.TimeoutExpired:
+        pass
+
+
+def run_codex(codex, thread, message, home, wait_s, queueing):
+    """Runs codex once. Returns its return code, its stdout and its stderr."""
+    environment = dict(os.environ)
+    environment["HOME"] = home
+    path = environment.get("PATH", "")
+    folder = os.path.dirname(codex)
+    environment["PATH"] = f"{folder}{os.pathsep}{path}" if path else folder
+    arguments = [codex, "queue", "--thread", thread, "--resume", b"--message=" + message]
+    with tempfile.TemporaryFile() as out, tempfile.TemporaryFile() as err:
+        queueing.may_have_queued = True
+        try:
+            process = subprocess.Popen(
+                arguments, stdin=subprocess.DEVNULL, stdout=out, stderr=err, env=environment
+            )
+        except OSError:
+            queueing.may_have_queued = False
+            raise Refused("Codex did not queue the answer (it could not be started).") from None
+        try:
+            code = process.wait(wait_s)
+        except subprocess.TimeoutExpired:
+            end_process(process)
+            raise Refused(
+                f"Codex did not finish within {wait_s:g} seconds and was ended; the answer may have been queued."
+            ) from None
+        except KeyboardInterrupt:
+            end_process(process)
+            raise
+        return code, output_of(out), output_of(err)
+
+
+def repeats(line, text):
+    """Whether `line` holds part of `text`: one of its lines as whole words, or a run of characters.
+
+    A program that quotes its argument writes a line break as a backslash and a letter, so those count
+    as white space here.
+    """
+    line = " ".join(re.sub(r"\\[nrt]", " ", line).replace("\\", "").split())
+    for part in text.splitlines():
+        part = " ".join(part.split())
+        if part and re.search(rf"(?<!\w){re.escape(part)}(?!\w)", line):
+            return True
+    text = " ".join(text.split())
+    runs = {text[n:n + SHARED_CHARS] for n in range(len(text) - SHARED_CHARS + 1)}
+    return any(line[n:n + SHARED_CHARS] in runs for n in range(len(line) - SHARED_CHARS + 1))
+
+
+def detail(out, err, message):
+    """The last line of codex's stderr that is not empty, else of its stdout, made fit to print."""
+    lines = [line for output in (out, err) for line in output.splitlines() if line.strip()]
+    errors = [line for line in err.splitlines() if line.strip()]
+    if not lines:
+        return "it printed nothing"
+    # More than the characters shown can come from, a UUID each, and little enough to search.
+    line = (errors or lines)[-1].lstrip()[:4096]
+    if repeats(line, message):
+        return "its last line repeats the answer, so it is not shown"
+    line = "".join(ch if ch.isprintable() else " " for ch in ANY_UUID_RE.sub("<id>", line))
+    return line.strip()[:DETAIL_CHARS]
+
+
+def answer(thread, queueing):
+    """Hands the answer to Codex. Returns the exit code and the line that says what came of it."""
+    wait_s = read_wait(os.environ)
+    data = read_text()
+    home = login_home(os.environ)
+    codex = find_codex(home, os.environ.get("PATH", ""))
+    if codex is None:
+        raise Refused("Codex was not found on this host; nothing was queued.")
+    message = FIRST_LINE.encode("utf-8") + b"\n\n" + data
+    code, out, err = run_codex(codex, thread, message, home, wait_s, queueing)
+    said = detail(out, err, message.decode("utf-8"))
+    if code < 0:
+        return 1, f"Codex did not queue the answer (ended by signal {-code}): {said}"
+    if code > 0:
+        return 1, f"Codex did not queue the answer (exit {code}): {said}"
+    both = f"{out}\n{err}"
+    if "Queued message" not in both:
+        return 3, (
+            "Codex exited 0, but its answer was not understood, so the answer may not be in the session's "
+            f"queue, and the session was not resumed: {said}"
+        )
+    if "could not resume" in both.lower():
+        return 3, (
+            "The answer was queued, but the session was not resumed; it reads the answer when it is next "
+            f"opened: {said}"
+        )
+    return 0, "The answer is in the session's queue, and the session was resumed."
+
+
+def say(descriptor, line):
+    """One line, written past Python's buffers, so a reader that has gone away is no traceback."""
+    try:
+        os.write(descriptor, (line + "\n").encode("utf-8", "replace"))
+    except OSError:
+        pass
+
+
+def open_standard_streams():
+    """Opens /dev/null for each of 0, 1 and 2 that is closed, so no file of codex's takes its number."""
+    for descriptor in (0, 1, 2):
+        try:
+            os.fstat(descriptor)
+        except OSError:
+            os.open(os.devnull, os.O_RDWR)
+
+
+def main(arguments):
+    open_standard_streams()
+    if len(arguments) == 1 and arguments[0] in ("-h", "--help"):
+        say(1, USAGE)
+        return 0
+    if len(arguments) != 1 or THREAD_RE.fullmatch(arguments[0]) is None:
+        say(2, USAGE)
+        return 2
+    queueing = Queueing()
+    try:
+        code, line = answer(arguments[0].lower(), queueing)
+    except Refused as refusal:
+        code, line = 1, refusal.args[0]
+    except KeyboardInterrupt:
+        code, line = 1, f"It was interrupted; {queueing.ending()}."
+    except Exception:  # Nothing of it is shown, since its text could hold the answer.
+        code, line = 1, f"It failed in a way it does not know; {queueing.ending()}."
+    signal.signal(signal.SIGINT, signal.SIG_IGN)
+    say(1 if code == 0 else 2, f"{NAME}: {line}")
+    return code
+
+
+if __name__ == "__main__":
+    sys.exit(main(sys.argv[1:]))

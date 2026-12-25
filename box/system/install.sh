@@ -1250,6 +1250,8 @@ install -D -m 0755 localswim                  /usr/local/bin/localswim
 install -D -m 0755 agentspace-footprint       /usr/local/bin/agentspace-footprint
 install -D -m 0755 agentspace-agents          /usr/local/bin/agentspace-agents
 install -D -m 0755 agentspace-sample          /usr/local/bin/agentspace-sample
+install -D -m 0755 agentspace-ask             /usr/local/bin/agentspace-ask
+install -D -m 0755 agentspace-answer          /usr/local/bin/agentspace-answer
 install -D -m 0644 agentspace-idle.service    /etc/systemd/system/agentspace-idle.service
 install -D -m 0644 agentspace-idle.timer      /etc/systemd/system/agentspace-idle.timer
 install -D -m 0644 agentspace-patch.service   /etc/systemd/system/agentspace-patch.service

@@ -1,0 +1,634 @@
+#!/usr/bin/python3 -I
+"""Sends a request from an agent on this host to agentspace's keeper (D197, K1 to K4; #0526).
+
+Installed at /usr/local/bin/agentspace-ask, mode 0755, by install.sh. docs/operator.md, "Requests to
+the keeper", describes the route, the message and every outcome. Python 3, standard library only.
+
+RFC 2119 keywords; the capitals are load-bearing.
+
+  agentspace-ask < request.txt
+
+- It reads the request on stdin, up to 16384 bytes of UTF-8, and publishes it once to the SNS topic
+  agentspace-requests in us-east-2, which feeds the keeper's queue. Every host sends there, whatever
+  region it is in (ruling A1).
+- The account, the project, the host's name and the credentials come from the instance metadata
+  service (IMDSv2). It signs the call itself, so no AWS tool or key is on the host. It ignores
+  AWS_EC2_METADATA_DISABLED, which is for AWS's own tools.
+- Exit 0: sent, one line on stdout. Exit 1: one line on stderr that says why not, and either
+  "nothing was sent" or "it may have been sent". Exit 2: a usage line on stderr.
+- It tries at most 3 times, with the same message, and only when no answer came or AWS answered 5xx.
+  A second copy is possible after a lost answer, and carries the same id, so the reader drops it.
+- It MUST end within 60 seconds of reading the request, whatever the servers do. Every socket
+  operation gets what is left of one monotonic deadline, so a server that sends a byte a second
+  gains nothing. Python cannot put a time limit on a name lookup, and a signal's handler does not
+  run until the lookup returns, so the lookup runs in a thread of its own that is left behind when
+  its time is up. That thread only looks up: it can never send.
+- It MUST NOT print, log or write to a file a credential, the metadata token, the role's name, the
+  account, the topic's ARN or the message's id, nor put one in an argument or an environment. No
+  exception's text reaches its output: each reason is a fixed phrase of its own.
+- It starts no other process, uses no proxy and follows no redirect.
+
+The test seams, for box/tests alone (D63); a unit, script or file that sync installs MUST NOT set any
+of them:
+- AGENTSPACE_ASK_METADATA_URL and AGENTSPACE_ASK_SNS_URL replace the two servers. Each is
+  http://127.0.0.1:<port> and nothing else, and both MUST be set together, so real credentials never
+  go to a stand-in and made-up ones never go to AWS. The signed Host header stays SNS's own.
+- AGENTSPACE_ASK_SECONDS, 0.01 to 10, multiplies every timeout, every wait and the deadline. It is
+  read only when both of the others are set.
+"""
+
+import hashlib
+import hmac
+import http.client
+import io
+import json
+import os
+import re
+import signal
+import socket
+import ssl
+import sys
+import threading
+import time
+import urllib.parse
+import uuid
+
+NAME = "agentspace-ask"
+USAGE = "Usage: agentspace-ask < request.txt"
+MAX_TEXT = 16384
+MAX_BODY = 64 * 1024
+
+METADATA_HOST = "169.254.169.254"
+REGION = "us-east-2"
+SNS_HOST = "sns.us-east-2.amazonaws.com"
+TOPIC = "agentspace-requests"
+
+METADATA_S = 3.0
+TRY_S = 10.0
+WAITS_S = (1.0, 3.0)
+DEADLINE_S = 60.0
+
+SEAM_METADATA = "AGENTSPACE_ASK_METADATA_URL"
+SEAM_SNS = "AGENTSPACE_ASK_SNS_URL"
+SEAM_SECONDS = "AGENTSPACE_ASK_SECONDS"
+SEAM_URL_RE = re.compile(r"http://127\.0\.0\.1:([1-9][0-9]{0,4})")
+SEAM_SECONDS_RE = re.compile(r"[0-9]{1,2}(\.[0-9]{1,6})?")
+
+PROJECT = r"([a-z0-9](?:[a-z0-9-]{0,30}[a-z0-9])?)"
+# The generated name of the stack's InstanceProfile: the stack's name, the logical ID, a suffix. The
+# first form is tried first, since the second also fits a linux/arm64 project named like "a-host-b".
+ARM64_PROFILE_RE = re.compile(rf"agentspace-host-{PROJECT}-InstanceProfile-[A-Za-z0-9]+")
+OTHER_PROFILE_RE = re.compile(
+    rf"agentspace-([a-z0-9]+)-([a-z0-9]+)-host-{PROJECT}-InstanceProfile-[A-Za-z0-9]+"
+)
+ACCOUNT_RE = re.compile(r"[0-9]{12}")
+ROLE_RE = re.compile(r"[A-Za-z0-9_+=,.@-]{1,64}")
+ACCESS_KEY_RE = re.compile(r"[A-Za-z0-9_]{1,128}")
+# Printable ASCII with no space, so no CR or LF can reach a header.
+OPAQUE_RE = re.compile(r"[!-~]+")
+UUID_RE = re.compile(r"[0-9A-Fa-f]{8}(?:-[0-9A-Fa-f]{4}){3}-[0-9A-Fa-f]{12}")
+AWS_CODE_RE = re.compile(r"[A-Za-z0-9.]{1,64}")
+
+
+class Refused(Exception):
+    """A failure this program foresaw, with the line that says it."""
+
+
+class NoAnswer(Exception):
+    """A call that got no whole answer. Its one argument is a fixed phrase."""
+
+
+class Sending:
+    """Whether AWS may have the request: set as the first byte of a try goes out."""
+
+    def __init__(self):
+        self.may_have_arrived = False
+
+    def ending(self):
+        if self.may_have_arrived:
+            return "it may have been sent"
+        return "nothing was sent"
+
+
+class Credentials:
+    """The role's credentials, with a repr that shows none of them."""
+
+    __slots__ = ("access_key", "secret_key", "token")
+
+    def __init__(self, access_key, secret_key, token):
+        self.access_key = access_key
+        self.secret_key = secret_key
+        self.token = token
+
+    def __repr__(self):
+        return "Credentials(not shown)"
+
+
+class Settings:
+    """The two servers, None for the real ones, and what every time is multiplied by."""
+
+    def __init__(self, metadata_port, sns_port, scale):
+        self.metadata_port = metadata_port
+        self.sns_port = sns_port
+        self.scale = scale
+
+
+def seam_port(name, value):
+    match = SEAM_URL_RE.fullmatch(value)
+    if match is None or int(match.group(1)) > 65535:
+        raise Refused(f"{name} is not http://127.0.0.1:<port>; nothing was sent.")
+    return int(match.group(1))
+
+
+def read_settings(environ):
+    metadata = environ.get(SEAM_METADATA, "")
+    sns = environ.get(SEAM_SNS, "")
+    metadata_port = seam_port(SEAM_METADATA, metadata) if metadata else None
+    sns_port = seam_port(SEAM_SNS, sns) if sns else None
+    if (metadata_port is None) != (sns_port is None):
+        raise Refused(f"{SEAM_METADATA} and {SEAM_SNS} MUST be set together; nothing was sent.")
+    seconds = environ.get(SEAM_SECONDS, "")
+    scale = 1.0
+    if metadata_port is not None and seconds:
+        if SEAM_SECONDS_RE.fullmatch(seconds) is None or not 0.01 <= float(seconds) <= 10:
+            raise Refused(f"{SEAM_SECONDS} is not a number from 0.01 to 10; nothing was sent.")
+        scale = float(seconds)
+    return Settings(metadata_port, sns_port, scale)
+
+
+def read_text():
+    """The request on stdin, whole and unchanged, or a refusal."""
+    chunks = []
+    size = 0
+    try:
+        while size <= MAX_TEXT:
+            chunk = os.read(0, MAX_TEXT + 1 - size)
+            if not chunk:
+                break
+            chunks.append(chunk)
+            size += len(chunk)
+    except OSError:
+        raise Refused("The request could not be read from stdin; nothing was sent.") from None
+    if size > MAX_TEXT:
+        raise Refused(f"The request is over {MAX_TEXT} bytes; nothing was sent.")
+    try:
+        text = b"".join(chunks).decode("utf-8")
+    except UnicodeDecodeError:
+        raise Refused("The request is not UTF-8 text; nothing was sent.") from None
+    if not text.strip():
+        raise Refused("The request is empty; nothing was sent.")
+    return text
+
+
+def left(end):
+    """The seconds until `end`. Raises TimeoutError when there are none, never returning 0."""
+    seconds = end - time.monotonic()
+    if seconds <= 0:
+        raise TimeoutError
+    return seconds
+
+
+class TimedReader(io.RawIOBase):
+    """A socket's incoming bytes, each read given only what is left until `end`."""
+
+    def __init__(self, sock, end):
+        super().__init__()
+        self._sock = sock
+        self._end = end
+
+    def readable(self):
+        return True
+
+    def readinto(self, buffer):
+        self._sock.settimeout(left(self._end))
+        return self._sock.recv_into(buffer)
+
+
+class TimedSocket:
+    """What http.client's response needs of a socket."""
+
+    def __init__(self, sock, end):
+        self._sock = sock
+        self._end = end
+
+    def makefile(self, _mode):
+        return io.BufferedReader(TimedReader(self._sock, self._end))
+
+
+def look_up(host, port, end):
+    """The host's addresses, from a thread that is left behind when the time is up."""
+    found = []
+
+    def work():
+        try:
+            found.append(socket.getaddrinfo(host, port, type=socket.SOCK_STREAM))
+        except Exception:  # Whatever it was, no address was found.
+            found.append([])
+
+    thread = threading.Thread(target=work, daemon=True)
+    thread.start()
+    thread.join(left(end))
+    if not found:
+        raise NoAnswer("the name lookup timed out")
+    if not found[0]:
+        raise NoAnswer("the name lookup failed")
+    return [(entry[0], entry[4]) for entry in found[0]]
+
+
+def connect(addresses, end):
+    """A connection to the first address that answers. Each gets an equal share of what is left."""
+    reason = "the connection failed"
+    for n, (family, address) in enumerate(addresses):
+        sock = None
+        try:
+            sock = socket.socket(family, socket.SOCK_STREAM)
+            sock.settimeout(left(end) / (len(addresses) - n))
+            sock.connect(address)
+            return sock
+        except TimeoutError:
+            reason = "the connection timed out"
+        except ConnectionRefusedError:
+            reason = "the connection was refused"
+        except OSError:
+            reason = "the connection failed"
+        if sock is not None:
+            sock.close()
+    raise NoAnswer(reason)
+
+
+def tls_context():
+    # The system's certificates alone: OpenSSL would read others from these two.
+    os.environ.pop("SSL_CERT_FILE", None)
+    os.environ.pop("SSL_CERT_DIR", None)
+    return ssl.create_default_context()
+
+
+def start_tls(sock, host, end):
+    try:
+        sock.settimeout(left(end))
+        return tls_context().wrap_socket(sock, server_hostname=host)
+    except TimeoutError:
+        raise NoAnswer("the TLS connection timed out") from None
+    except ssl.SSLCertVerificationError:
+        raise NoAnswer("the server's TLS certificate was not accepted") from None
+    except OSError:  # ssl.SSLError among them.
+        raise NoAnswer("the TLS connection failed") from None
+
+
+def request_bytes(method, path, headers, body):
+    lines = [f"{method} {path} HTTP/1.1"]
+    lines += [f"{name}: {value}" for name, value in headers]
+    if any("\r" in line or "\n" in line for line in lines):
+        raise ValueError("A line of the request holds a line break")
+    return ("\r\n".join(lines) + "\r\n\r\n").encode("ascii") + body
+
+
+def exchange(sock, method, data, end, sending=None):
+    """Sends `data` and returns the answer's status and at most MAX_BODY + 1 bytes of its body."""
+    try:
+        if sending is not None:
+            sending.may_have_arrived = True
+        view = memoryview(data)
+        while view:
+            sock.settimeout(left(end))
+            view = view[sock.send(view):]
+        response = http.client.HTTPResponse(TimedSocket(sock, end), method=method)
+        response.begin()
+        body = response.read(MAX_BODY + 1)
+        # http.client says nothing of a body shorter than its Content-Length, or of an answer that
+        # ends inside its headers.
+        no_end = response.length is None and not response.chunked
+        if len(body) <= MAX_BODY and (response.length or (no_end and response.status == 200 and not body)):
+            raise NoAnswer("the answer was cut off")
+        return response.status, body
+    except TimeoutError:
+        raise NoAnswer("no answer came in time") from None
+    except (OSError, http.client.HTTPException):
+        raise NoAnswer("the answer was cut off") from None
+
+
+def metadata_call(settings, method, path, headers, deadline):
+    """One call to the instance metadata service: its status and its body as text."""
+    end = min(deadline, time.monotonic() + METADATA_S * settings.scale)
+    if settings.metadata_port is None:
+        host, address = METADATA_HOST, (METADATA_HOST, 80)
+    else:
+        host, address = f"127.0.0.1:{settings.metadata_port}", ("127.0.0.1", settings.metadata_port)
+    headers = [("Host", host), *headers, ("Connection", "close")]
+    if method == "PUT":
+        headers.append(("Content-Length", "0"))
+    try:
+        sock = connect([(socket.AF_INET, address)], end)
+        with sock:
+            status, body = exchange(sock, method, request_bytes(method, path, headers, b""), end)
+    except NoAnswer:
+        raise Refused("On this host, the instance metadata service did not answer; nothing was sent.") from None
+    if status == 404:
+        return status, ""
+    if status != 200:
+        raise Refused(f"On this host, the instance metadata service answered HTTP {status}; nothing was sent.")
+    if len(body) > MAX_BODY:
+        raise not_understood()
+    try:
+        return status, body.decode("utf-8")
+    except UnicodeDecodeError:
+        raise not_understood() from None
+
+
+def not_understood():
+    return Refused("On this host, the instance metadata service gave an answer that was not understood; nothing was sent.")
+
+
+def document(body):
+    """The body as a JSON object."""
+    try:
+        value = json.loads(body)
+    except (ValueError, RecursionError):
+        raise not_understood() from None
+    if not isinstance(value, dict):
+        raise not_understood()
+    return value
+
+
+def member(value, name, pattern=OPAQUE_RE):
+    """The member `name`, a string that matches `pattern` whole."""
+    found = value.get(name)
+    if not isinstance(found, str) or pattern.fullmatch(found) is None:
+        raise not_understood()
+    return found
+
+
+def project_and_host(profile):
+    """The project and the host's name, from the instance profile's name."""
+    match = ARM64_PROFILE_RE.fullmatch(profile)
+    if match is not None:
+        return match.group(1), match.group(1)
+    match = OTHER_PROFILE_RE.fullmatch(profile)
+    if match is not None:
+        system, architecture, project = match.groups()
+        return project, f"{project}.{system}-{architecture}"
+    raise Refused("The host's name could not be read from its instance profile; nothing was sent.")
+
+
+def read_metadata(settings, deadline):
+    """The account, the project, the host's name and the role's credentials."""
+
+    def get(path, no_role_on_404):
+        status, body = metadata_call(
+            settings, "GET", path, [("X-aws-ec2-metadata-token", token)], deadline
+        )
+        if status == 404 and no_role_on_404:
+            raise Refused("This host has no role, so it cannot send a request; nothing was sent.")
+        if status == 404:
+            raise Refused("On this host, the instance metadata service answered HTTP 404; nothing was sent.")
+        return body
+
+    status, token = metadata_call(
+        settings, "PUT", "/latest/api/token", [("X-aws-ec2-metadata-token-ttl-seconds", "60")], deadline
+    )
+    if status == 404:
+        raise Refused("On this host, the instance metadata service answered HTTP 404; nothing was sent.")
+    if OPAQUE_RE.fullmatch(token) is None:
+        raise not_understood()
+
+    arn = member(document(get("/latest/meta-data/iam/info", True)), "InstanceProfileArn")
+    _, marker, profile = arn.partition(":instance-profile/")
+    if not marker:
+        raise not_understood()
+    project, host = project_and_host(profile)
+    identity = document(get("/latest/dynamic/instance-identity/document", False))
+    account = member(identity, "accountId", ACCOUNT_RE)
+
+    roles = "/latest/meta-data/iam/security-credentials/"
+    role = get(roles, True)
+    if ROLE_RE.fullmatch(role) is None:
+        raise not_understood()
+    found = document(get(roles + role, True))
+    if found.get("Code") != "Success":
+        raise Refused("On this host, the instance metadata service gave no credentials; nothing was sent.")
+    member(found, "Expiration")
+    credentials = Credentials(
+        member(found, "AccessKeyId", ACCESS_KEY_RE),
+        member(found, "SecretAccessKey"),
+        member(found, "Token"),
+    )
+    return account, project, host, credentials
+
+
+def agent_and_thread(environ):
+    thread = environ.get("CODEX_THREAD_ID", "")
+    if thread:
+        return "codex", thread.lower() if UUID_RE.fullmatch(thread) else None
+    if environ.get("CLAUDECODE", ""):
+        return "claude-code", None
+    return "other", None
+
+
+def working_folder():
+    try:
+        return os.getcwdb().decode("utf-8", "replace")
+    except OSError:
+        return ""
+
+
+def build_message(project, host, agent, thread, cwd, text):
+    """The message, in the form docs/operator.md gives, its members in that order."""
+    return json.dumps(
+        {
+            "v": 1,
+            "id": str(uuid.uuid4()),
+            "project": project,
+            "host": host,
+            "agent": agent,
+            "thread": thread,
+            "cwd": cwd,
+            "sent": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()),
+            "text": text,
+        },
+        ensure_ascii=True,
+        separators=(",", ":"),
+    )
+
+
+def authorization(method, path, query, headers, body, access_key, secret_key, region, service):
+    """The Authorization header's value, by AWS's Signature Version 4.
+
+    `path` and `query` are already canonical. `headers` is a list of (name, value) that holds host and
+    x-amz-date, and every header in it is signed. `body` is bytes.
+    """
+    values = {}
+    for name, value in headers:
+        values.setdefault(name.strip().lower(), []).append(re.sub(" +", " ", value.strip()))
+    names = sorted(values)
+    signed = ";".join(names)
+    canonical = "\n".join(
+        [
+            method,
+            path,
+            query,
+            *(f"{name}:{','.join(values[name])}" for name in names),
+            "",
+            signed,
+            hashlib.sha256(body).hexdigest(),
+        ]
+    )
+    stamp = values["x-amz-date"][0]
+    scope = f"{stamp[:8]}/{region}/{service}/aws4_request"
+    to_sign = "\n".join(
+        ["AWS4-HMAC-SHA256", stamp, scope, hashlib.sha256(canonical.encode("utf-8")).hexdigest()]
+    )
+    key = ("AWS4" + secret_key).encode("utf-8")
+    for part in (stamp[:8], region, service, "aws4_request"):
+        key = hmac.new(key, part.encode("utf-8"), hashlib.sha256).digest()
+    signature = hmac.new(key, to_sign.encode("utf-8"), hashlib.sha256).hexdigest()
+    return f"AWS4-HMAC-SHA256 Credential={access_key}/{scope}, SignedHeaders={signed}, Signature={signature}"
+
+
+def publish_request(account, message, credentials):
+    """One Publish call's bytes, signed now."""
+    body = urllib.parse.urlencode(
+        [
+            ("Action", "Publish"),
+            ("Message", message),
+            ("TopicArn", f"arn:aws:sns:{REGION}:{account}:{TOPIC}"),
+            ("Version", "2010-03-31"),
+        ],
+        quote_via=urllib.parse.quote,
+        safe="",
+    ).encode("ascii")
+    headers = [
+        ("Content-Type", "application/x-www-form-urlencoded; charset=utf-8"),
+        ("Host", SNS_HOST),
+        ("X-Amz-Date", time.strftime("%Y%m%dT%H%M%SZ", time.gmtime())),
+        ("X-Amz-Security-Token", credentials.token),
+    ]
+    value = authorization(
+        "POST", "/", "", headers, body, credentials.access_key, credentials.secret_key, REGION, "sns"
+    )
+    headers += [
+        ("Authorization", value),
+        ("Content-Length", str(len(body))),
+        ("Connection", "close"),
+    ]
+    return request_bytes("POST", "/", headers, body)
+
+
+def try_once(settings, data, end, sending):
+    """One try: the answer's status and body."""
+    if settings.sns_port is None:
+        sock = connect(look_up(SNS_HOST, 443, end), end)
+    else:
+        sock = connect([(socket.AF_INET, ("127.0.0.1", settings.sns_port))], end)
+    try:
+        if settings.sns_port is None:
+            sock = start_tls(sock, SNS_HOST, end)
+        return exchange(sock, "POST", data, end, sending)
+    finally:
+        sock.close()
+
+
+def aws_code(body):
+    match = re.search(r"<Code>([^<]*)</Code>", body.decode("utf-8", "replace"))
+    if match is None or AWS_CODE_RE.fullmatch(match.group(1)) is None:
+        return "no code"
+    return match.group(1)
+
+
+def send(settings, account, message, credentials, deadline, sending):
+    """Publishes the message, or raises Refused with the line that says why not."""
+    reason = "no time was left"
+    for wait in (0.0, *WAITS_S):
+        wait *= settings.scale
+        if time.monotonic() + wait >= deadline:
+            break
+        time.sleep(wait)
+        end = min(deadline, time.monotonic() + TRY_S * settings.scale)
+        before = sending.may_have_arrived
+        try:
+            status, body = try_once(settings, publish_request(account, message, credentials), end, sending)
+        except TimeoutError:
+            reason = "the time ran out"
+            continue
+        except NoAnswer as failure:
+            reason = failure.args[0]
+            continue
+        if status == 200 and re.search(rb"<MessageId>\s*[^<\s][^<]*</MessageId>", body):
+            return
+        if 300 <= status < 500:
+            # A clear refusal, so this try did not arrive, whatever an earlier one did.
+            sending.may_have_arrived = before
+            if not before:
+                raise Refused(f"AWS refused the request (HTTP {status}, {aws_code(body)}); nothing was sent.")
+            reason = f"HTTP {status}, {aws_code(body)}"
+            break
+        if not 500 <= status < 600:
+            reason = f"HTTP {status}, an answer that was not understood"
+            break
+        reason = f"HTTP {status}, {aws_code(body)}"
+    if sending.may_have_arrived:
+        raise Refused(f"Amazon SNS did not confirm the request ({reason}); it may have been sent.")
+    raise Refused(f"The host could not reach Amazon SNS ({reason}); nothing was sent.")
+
+
+def ask(sending):
+    """Reads the request and sends it. Returns the line that says it was sent."""
+    settings = read_settings(os.environ)
+    text = read_text()
+    deadline = time.monotonic() + DEADLINE_S * settings.scale
+    agent, thread = agent_and_thread(os.environ)
+    account, project, host, credentials = read_metadata(settings, deadline)
+    message = build_message(project, host, agent, thread, working_folder(), text)
+    send(settings, account, message, credentials, deadline, sending)
+    if thread is not None:
+        return "Sent to agentspace's keeper. The answer comes into this session."
+    return (
+        "Sent to agentspace's keeper. This session has no Codex thread, so the answer goes to Terry or to a card."
+    )
+
+
+def say(descriptor, line):
+    """One line, written past Python's buffers, so a reader that has gone away is no traceback."""
+    try:
+        os.write(descriptor, (line + "\n").encode("utf-8"))
+    except OSError:
+        pass
+
+
+def open_standard_streams():
+    """Opens /dev/null for each of 0, 1 and 2 that is closed, so no socket takes its number."""
+    for descriptor in (0, 1, 2):
+        try:
+            os.fstat(descriptor)
+        except OSError:
+            os.open(os.devnull, os.O_RDWR)
+
+
+def main(arguments):
+    open_standard_streams()
+    if len(arguments) == 1 and arguments[0] in ("-h", "--help"):
+        say(1, USAGE)
+        return 0
+    if arguments:
+        say(2, USAGE)
+        return 2
+    sys.unraisablehook = lambda _: None
+    threading.excepthook = lambda _: None
+    sending = Sending()
+    try:
+        sent = ask(sending)
+    except Refused as refusal:
+        line = refusal.args[0]
+    except KeyboardInterrupt:
+        line = f"It was interrupted; {sending.ending()}."
+    except Exception:  # Nothing of it is shown, since its text could hold a secret.
+        line = f"It failed in a way it does not know; {sending.ending()}."
+    else:
+        say(1, f"{NAME}: {sent}")
+        return 0
+    signal.signal(signal.SIGINT, signal.SIG_IGN)
+    say(2, f"{NAME}: {line}")
+    return 1
+
+
+if __name__ == "__main__":
+    sys.exit(main(sys.argv[1:]))

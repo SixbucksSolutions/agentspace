@@ -19,10 +19,19 @@
 //!     `systems-manager-agent`, holds three statements and eleven named actions, every `Resource`
 //!     `"*"`: `ssm:UpdateInstanceInformation`, four `ssmmessages:` channel calls and six
 //!     `ec2messages:` calls, with no wildcard `Action` and no `ssm:Get*`. D120's policy stays byte
-//!     for byte. `role_holds_the_two_inline_policies_and_no_managed_policy` holds it so.
+//!     for byte. `role_holds_the_three_inline_policies_and_no_managed_policy` holds it so.
 //!   - **The instance requires IMDSv2.** Its `MetadataOptions` hold `HttpEndpoint: enabled`,
 //!     `HttpTokens: required` and `HttpPutResponseHopLimit: 1`, and no other member, which
 //!     `instance_metadata_options_require_imdsv2_with_a_hop_limit_of_1` holds so.
+//! - **One more change, D197's K3** (E1.14-T01-S05, #0526), in place with no replacement: a third
+//!   inline policy, `agentspace-requests`, one statement that allows `sns:Publish` on the one topic
+//!   `agentspace-requests` in us-east-2, whatever region the host is in, and nothing on the queue.
+//!   - **`InstanceProfile` MUST keep its logical ID and MUST NOT be given a name**, and the role MUST
+//!     NOT have a `RoleName`: `agentspace-ask` reads the project and the host's name from the
+//!     instance profile's generated name.
+//!   - **The instance and the role's other properties are line for line what they were** at
+//!     `e1ea4190`, the template before the story, whose copy is `fixtures/template-e1ea4190.yaml`, so
+//!     the update replaces nothing. `template_requests.rs` holds the topic's and queue's own stack.
 //! - **The Windows `UserData` branch is chosen by `HostOs`.**
 //! - **The two Linux branches are byte for byte what they were** at `5d88698`, the commit that
 //!   started v0.12-T03, whose template is `fixtures/template-5d88698.yaml`.
@@ -31,6 +40,9 @@
 //! as a clean template.
 
 mod template_support;
+
+use std::fs;
+use std::path::PathBuf;
 
 use template_support::*;
 
@@ -243,7 +255,7 @@ fn nothing_of_the_template_but_user_data_was_taken_away_or_changed() {
     let old_host_name = member(&parameter(&baseline(), "HostName"), "Default")
         .expect("The baseline's HostName had a default");
     // And for the role's `ManagedPolicyArns` and its one entry, which D134 removes
-    // (`role_holds_the_two_inline_policies_and_no_managed_policy`).
+    // (`role_holds_the_three_inline_policies_and_no_managed_policy`).
     let removed = [
         "    Default: ami-0f53b75f24b254b9d".to_string(),
         format!("    Default: {old_host_name}"),
@@ -390,9 +402,10 @@ fn property(resource: &[String], name: &str) -> Option<Vec<String>> {
     )
 }
 
-/// The `Policies` property the role holds (C-ROLE, D121; D134): D120's `cloudwatch-agent-metrics`
-/// byte for byte, then `systems-manager-agent`, three statements and eleven named actions, every
-/// `Resource` `"*"`, and nothing more.
+/// The `Policies` property the role holds (C-ROLE, D121; D134; D197, K3): D120's
+/// `cloudwatch-agent-metrics` byte for byte, then `systems-manager-agent`, three statements and
+/// eleven named actions, every `Resource` `"*"`, then `agentspace-requests`, one action on one
+/// topic, and nothing more.
 const ROLE_POLICIES: &str = "      Policies:
         - PolicyName: cloudwatch-agent-metrics
           PolicyDocument:
@@ -426,7 +439,26 @@ const ROLE_POLICIES: &str = "      Policies:
                   - ec2messages:GetEndpoint
                   - ec2messages:GetMessages
                   - ec2messages:SendReply
-                Resource: \"*\"";
+                Resource: \"*\"
+        - PolicyName: agentspace-requests
+          PolicyDocument:
+            Version: \"2012-10-17\"
+            Statement:
+              - Effect: Allow
+                Action: sns:Publish
+                Resource: !Sub arn:aws:sns:us-east-2:${AWS::AccountId}:agentspace-requests";
+
+/// The one `Resource` of `agentspace-requests`, and the policy whole, for the plants.
+const REQUESTS_TOPIC: &str =
+    "Resource: !Sub arn:aws:sns:us-east-2:${AWS::AccountId}:agentspace-requests";
+const REQUESTS_POLICY: &str = "        - PolicyName: agentspace-requests
+          PolicyDocument:
+            Version: \"2012-10-17\"
+            Statement:
+              - Effect: Allow
+                Action: sns:Publish
+                Resource: !Sub arn:aws:sns:us-east-2:${AWS::AccountId}:agentspace-requests
+";
 
 /// The role's check: its `Policies` exactly `ROLE_POLICIES`, once, no managed policy, and its
 /// properties these three and no other.
@@ -447,12 +479,12 @@ fn check_role(t: &str) -> Result<(), String> {
     let want: Vec<String> = ROLE_POLICIES.lines().map(str::to_string).collect();
     if policies != want {
         return Err(format!(
-            "The role's Policies MUST be exactly the two of D134: {policies:#?}"
+            "The role's Policies MUST be exactly the two of D134 and D197's one: {policies:#?}"
         ));
     }
     // No managed policy: the key's absence is the check, which `want_keys` made above.
     // Outside its trust policy, whose own statement lets EC2 assume it, the role holds the words
-    // of a policy statement only as often as the two policies do.
+    // of a policy statement only as often as the three policies do.
     let assume = property(&role, "AssumeRolePolicyDocument").unwrap_or_default();
     let text = role
         .iter()
@@ -471,7 +503,7 @@ fn check_role(t: &str) -> Result<(), String> {
         let want_n = ROLE_POLICIES.matches(word).count();
         if n != want_n {
             return Err(format!(
-                "The role holds {word} {n} times where the two policies hold it {want_n}"
+                "The role holds {word} {n} times where the three policies hold it {want_n}"
             ));
         }
     }
@@ -480,7 +512,7 @@ fn check_role(t: &str) -> Result<(), String> {
 
 /// The role's plants are in `the_role_check_refuses_each_planted_fault_of_the_statement`.
 #[test]
-fn role_holds_the_two_inline_policies_and_no_managed_policy() {
+fn role_holds_the_three_inline_policies_and_no_managed_policy() {
     assert_eq!(check_role(&template()), Ok(()));
 }
 
@@ -584,6 +616,36 @@ fn the_role_check_refuses_each_planted_fault_of_the_statement() {
                 "                  - ec2messages:SendReply\n                Resource: \"*\"",
                 "                  - ec2messages:SendReply\n                Resource: arn:aws:ec2:::x",
             ),
+        ),
+        (
+            "sns:* as an action",
+            t.replace("Action: sns:Publish", "Action: \"sns:*\""),
+        ),
+        (
+            "a publish to any topic",
+            t.replace(REQUESTS_TOPIC, "Resource: \"*\""),
+        ),
+        (
+            "a publish to another topic",
+            t.replace(REQUESTS_TOPIC, &format!("{REQUESTS_TOPIC}-2")),
+        ),
+        (
+            "the topic in the host's own region",
+            t.replace(
+                REQUESTS_TOPIC,
+                &REQUESTS_TOPIC.replace("us-east-2", "${AWS::Region}"),
+            ),
+        ),
+        (
+            "an action on the queue",
+            t.replace(
+                "Action: sns:Publish",
+                "Action: [sns:Publish, sqs:ReceiveMessage]",
+            ),
+        ),
+        (
+            "the requests policy dropped",
+            t.replace(REQUESTS_POLICY, ""),
         ),
     ];
     for (what, planted) in plants {
@@ -719,6 +781,177 @@ fn the_instance_check_refuses_each_planted_fault_of_the_options() {
         assert!(
             check_instance(&planted).is_err(),
             "The instance check MUST refuse {what}"
+        );
+    }
+}
+
+/// The template at `e1ea4190`, before E1.14-T01-S05 changed it: the fixture, copied with `git show`.
+fn before_requests() -> String {
+    let path = PathBuf::from(env!("CARGO_MANIFEST_DIR"))
+        .join("tests")
+        .join("fixtures")
+        .join("template-e1ea4190.yaml");
+    normalized(&fs::read_to_string(path).expect("The fixture of e1ea4190 is there"))
+}
+
+/// The names' check (#0526): `InstanceProfile` keeps its logical ID, its type and its one property,
+/// so CloudFormation generates its name as `<stack>-InstanceProfile-<suffix>`, which
+/// `agentspace-ask` reads; and `Role` has no `RoleName`, so its name is generated too.
+fn check_generated_names(t: &str) -> Result<(), String> {
+    if t.lines().filter(|l| *l == "  InstanceProfile:").count() != 1 {
+        return Err("The template MUST hold one resource InstanceProfile".to_string());
+    }
+    let profile = resource(t, "InstanceProfile");
+    let want = [
+        "    Type: AWS::IAM::InstanceProfile",
+        "    Properties:",
+        "      Roles: [!Ref Role]",
+    ];
+    if profile != want {
+        return Err(format!(
+            "InstanceProfile MUST be exactly {want:?}, with no name of its own: {profile:?}"
+        ));
+    }
+    if resource(t, "Role")
+        .iter()
+        .any(|l| l.trim_start().starts_with("RoleName"))
+    {
+        return Err("Role MUST NOT have a RoleName".to_string());
+    }
+    Ok(())
+}
+
+#[test]
+fn the_instance_profile_and_the_role_have_generated_names() {
+    assert_eq!(check_generated_names(&template()), Ok(()));
+}
+
+#[test]
+fn the_names_check_refuses_each_planted_name() {
+    let t = template();
+    let plants = [
+        (
+            "an InstanceProfileName",
+            t.replace(
+                "      Roles: [!Ref Role]\n",
+                "      InstanceProfileName: !Ref HostName\n      Roles: [!Ref Role]\n",
+            ),
+        ),
+        (
+            "another logical ID",
+            t.replace("  InstanceProfile:\n", "  HostProfile:\n"),
+        ),
+        (
+            "a RoleName",
+            t.replace(
+                "    Type: AWS::IAM::Role\n    Properties:\n",
+                "    Type: AWS::IAM::Role\n    Properties:\n      RoleName: !Ref HostName\n",
+            ),
+        ),
+    ];
+    for (what, planted) in plants {
+        assert!(planted != t, "The plant {what} MUST change the template");
+        assert!(
+            check_generated_names(&planted).is_err(),
+            "The names check MUST refuse {what}"
+        );
+    }
+}
+
+/// The check that an update replaces no instance (D197, K3): the `Instance` resource, every line of
+/// it, and every property of `Role` but `Policies` are what they were at `e1ea4190`. A failure names
+/// the first line's number and never prints it, since a live mask turns a `HttpTokens` line into a
+/// secret.
+fn check_replaces_nothing(t: &str) -> Result<(), String> {
+    let before = before_requests();
+    let same = |what: &str, now: Vec<String>, was: Vec<String>| {
+        if now == was {
+            return Ok(());
+        }
+        let at = now.iter().zip(&was).take_while(|(a, b)| a == b).count();
+        Err(format!(
+            "{what} is not what it was at e1ea4190, from its line {} on",
+            at + 1
+        ))
+    };
+    same(
+        "Instance",
+        resource(t, "Instance"),
+        resource(&before, "Instance"),
+    )?;
+    let but_policies = |text: &str| -> Vec<String> {
+        let role = resource(text, "Role");
+        let policies = property(&role, "Policies").unwrap_or_default();
+        let at = role
+            .iter()
+            .position(|l| l == "      Policies:")
+            .unwrap_or(role.len());
+        [&role[..at], &role[at + policies.len()..]].concat()
+    };
+    same(
+        "Role but its Policies",
+        but_policies(t),
+        but_policies(&before),
+    )
+}
+
+#[test]
+fn the_requests_policy_replaces_no_instance() {
+    let before = before_requests();
+    assert!(
+        resource(&before, "Instance").len() > 100
+            && property(&resource(&before, "Role"), "Policies").is_some()
+            && !before.contains("sns:Publish"),
+        "The fixture is the template before the story, and the extractor finds its parts"
+    );
+    assert_eq!(check_replaces_nothing(&template()), Ok(()));
+}
+
+#[test]
+fn the_replacement_check_refuses_each_planted_change() {
+    let t = template();
+    let plants = [
+        (
+            "a comment in the instance",
+            t.replace(
+                "      # Runs at first boot only.",
+                "      # Runs at the first boot only.",
+            ),
+        ),
+        (
+            "a changed user data line",
+            t.replace(
+                "                  package_update: true\n",
+                "                  package_update: false\n",
+            ),
+        ),
+        (
+            "a second security group",
+            t.replace(
+                "SecurityGroupIds: [!Ref SecurityGroup]",
+                "SecurityGroupIds: [!Ref SecurityGroup, !Ref Other]",
+            ),
+        ),
+        (
+            "another principal of the role",
+            t.replace(
+                "Principal: { Service: ec2.amazonaws.com }",
+                "Principal: { Service: [ec2.amazonaws.com, sns.amazonaws.com] }",
+            ),
+        ),
+        (
+            "a RoleName",
+            t.replace(
+                "    Type: AWS::IAM::Role\n    Properties:\n",
+                "    Type: AWS::IAM::Role\n    Properties:\n      RoleName: !Ref HostName\n",
+            ),
+        ),
+    ];
+    for (what, planted) in plants {
+        assert!(planted != t, "The plant {what} MUST change the template");
+        assert!(
+            check_replaces_nothing(&planted).is_err(),
+            "The replacement check MUST refuse {what}"
         );
     }
 }

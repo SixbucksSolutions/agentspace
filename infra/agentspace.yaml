@@ -111,6 +111,13 @@ Resources:
                   - ec2messages:GetMessages
                   - ec2messages:SendReply
                 Resource: "*"
+        - PolicyName: agentspace-requests
+          PolicyDocument:
+            Version: "2012-10-17"
+            Statement:
+              - Effect: Allow
+                Action: sns:Publish
+                Resource: !Sub arn:aws:sns:us-east-2:${AWS::AccountId}:agentspace-requests
       Tags:
         - { Key: project, Value: !Ref HostName }
 
