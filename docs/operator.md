@@ -4386,8 +4386,10 @@ failure logged in `provision.log` and the leases `pending` for the next run. The
     `Sign gh in on this host once, by hand, under a lease: see "Signing in on a new Windows host" in the agentspace README.`
     (architect, 2026-11-26, for v0.12-T02, pin P14, worded for v0.12-T03). Both Linux platforms keep
     the line above, byte for byte. **From v1.10 both lines name gh alone** (D181 G1, worded by the
-    architect for #0491): Claude Code and Codex need no sign-in on a host, a Linux host needs gh's
-    only when its project has no GitHub token stored on the laptop, and a Windows host keeps its hand
+    architect for #0491): Claude Code needs no sign-in on a host, and Codex needs Terry's, once
+    per new host, only for a project that runs it (D197 A1), which
+    [using-agentspace.md](using-agentspace.md#signing-codex-in) gives and the lines do not name; a Linux
+    host needs gh's only when its project has no GitHub token stored on the laptop, and a Windows host keeps its hand
     sign-in of gh (D181 G9).
 
 **A host is `ready` for leases before the sign-ins** (D52): `ready` means a connection is expected

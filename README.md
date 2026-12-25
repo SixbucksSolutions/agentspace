@@ -470,8 +470,8 @@ in "The localswim board on the box" below. Story E3.03 ran these steps
   on stderr. **The host still never reads a `create`'s record**, nor a `touch` of a `pending` or a
   `windows/amd64` lease, which reach no host (D158 U8; a Windows host's waits for v1.15): a host
   whose only proof for an hour is one of those stops itself while its lease stays live, and the next connection through
-  the lease's alias starts it again, so a long quiet job SHOULD run under `agentspace-touch --` on
-  the host.
+  the lease's alias starts it again, so a long command during which no session writes MUST run
+  under `agentspace-touch --` on the host.
 - **A project's session runs no `agentspace-operator` command and no `aws`, and reads no
   agentspace state file** (D153 F9, D155): it asks agentspace's keeper for a host's status, a disk
   grow or a host check.
@@ -483,18 +483,22 @@ RFC 2119 keywords; the capitals are load-bearing.
 How a project's agent measures the CPU and memory of a turn on its lease
 ([D33](docs/decisions.md#d33-v003-measures-each-agent-sessions-process-tree-split-into-the-session-and-its-tool-calls)).
 It is written for any project; agentspace is only the first to use it. Two tools do it:
-`agentspace-sample` records every Claude Code session on the box, and `agentspace-footprint`
-summarizes the record.
+`agentspace-sample` records every Claude Code session on the box and, from v1.14, every Codex one, and
+`agentspace-footprint` summarizes the record.
 
-- **A turn is the work between `start` and `stop`.** It MUST run in Claude Code sessions on the
+- **A turn is the work between `start` and `stop`.** It MUST run in Claude Code or Codex sessions on the
   box, over `ssh <alias>` or the desktop app's SSH environment (lease step 3). A session on the
   laptop is not recorded, so the agent that runs the steps below from the laptop is not part of
   the measurement.
-- **The record covers every Claude Code session on the box, every project's.** Each session row
+- **The record covers every such session on the box, every project's.** Each session row
   is labelled with the last folder of its cwd and the first 8 characters of its `session` id,
   such as `myproject 41872-35`. A session whose working directory cannot be read is recorded
-  with cwd "", and agentspace-footprint labels it `?`. The project's own rows are the ones whose
-  folder is its checkout, and `--json` lists each session's cwd in full.
+  with cwd "", and agentspace-footprint labels it `?`. The project's own rows are the ones
+  whose folder is its checkout, and `--json` lists each session's cwd in full.
+- **Interactive Codex on the box shares one session**, whose row is `Codex shared <the first 8 characters
+  of its ID>` and names no folder, so one project's part of it cannot be told from another's. A `codex
+  exec`, and a terminal started so that it runs alone, have rows of their own (D197 M1;
+  [docs/footprint.md, "Which Codex process is which"](docs/footprint.md#which-codex-process-is-which)).
 - **The host and concurrency figures are box-wide.** They include other projects' sessions, the
   sampler, and work outside any session. A project MUST read its turn from its own session rows,
   or make sure no other project's session runs during the turn.
@@ -504,7 +508,9 @@ summarizes the record.
 - **A third tool, `agentspace-agents`, divides each session's tool calls among its agents**, from
   the same record and the sessions' transcripts. It joins each session to a transcript its lines
   name. When they name none it can use, it looks for one by working directory and time, and a note
-  says so. It leaves out the lines of a session that has ended
+  says so. **When Codex worked in the turn, it MUST be given Codex's session files too**, on the box as
+  `--codex ~/.codex/sessions --codex ~/.codex/archived_sessions`; without them it counts none of
+  Codex's agents, and a note says so. It leaves out the lines of a session that has ended
   ([docs/footprint.md, "Measure a new project"](docs/footprint.md#measure-a-new-project)).
 
 Before step 1:
@@ -715,9 +721,9 @@ asks of it:
 - **Holding a lease costs a running host** (F8), so a lease that is no longer needed SHOULD be
   released at once.
 - **A host with no proof of life for 60 minutes has every live lease on it released, and powers
-  itself off** (F10, F13, F14). Proof is any Claude Code session's work on the host, a stamp of
-  `agentspace-touch`, a Linux host's SSH connection and its boot, and the keeper also counts the
-  time a `lease touch`, a `create` or a `renew` recorded
+  itself off** (F10, F13, F14). Proof is any Claude Code or, from v1.14, Codex session's work on
+  the host, a stamp of `agentspace-touch`, a Linux host's SSH connection and its boot, and the keeper
+  also counts the time a `lease touch`, a `create` or a `renew` recorded
   ([operator.md, The proof of life](docs/operator.md#the-proof-of-life); [keeper.md, The idle
   backstop](docs/keeper.md#the-idle-backstop)). **The keeper releases; it stops no host.** A
   resident lease is no exception, and an open session and CPU work are not proof: a connection
@@ -872,8 +878,9 @@ no sign-in** (D181 G1 to G8, closing card #0009):
 - **Claude Code needs none**: the desktop app signs each SSH session in itself. **A host needs Claude
   Code's own sign-in only for a script or hook that runs `claude` there**, and then step 5 signs it
   in.
-- **Codex is not signed in**, and nothing of agentspace's uses it. The bootstrap still installs both
-  tools, as the profile promises.
+- **Codex needs Terry's sign-in by hand, once per new host, for a project that runs it** (D197 A1): step 5
+  signs it in. A project that runs Claude Code alone leaves it signed out. The bootstrap installs both
+  tools either way, as the profile promises.
 - **gh and git use the project's GitHub token on a Linux host**, once it is stored on
   the laptop, by `agentspace project create` at a console or by `agentspace-operator github-token
   -Project <project>` (D181 G4, D191 P6): the token push puts it on the host at the next connection,
@@ -949,7 +956,10 @@ the alias `agentspace-host.<project>.linux-amd64`. A Windows host's is
    - **With no token stored**, sign gh in by hand: `gh auth login`, HTTPS and the web browser, as
      [Signing the tools in](#signing-the-tools-in) gives it.
    - **Claude Code**, only for a script or hook that runs `claude` on the host: `claude`, then its
-     URL-and-code option. Codex is not signed in.
+     URL-and-code option.
+   - **Codex**, only for a project that runs it: `codex login --device-auth`, which prints a link and a
+     one-time code for the laptop's browser, then `codex login status` to check it
+     ([using-agentspace.md, Signing Codex in](docs/using-agentspace.md#signing-codex-in)).
 6. **Clone the project's checkout once gh works**, with the project's token or its sign-in, never
    before, since a private repository needs gh's credential (D52):
 
@@ -996,7 +1006,7 @@ Linux procedure:
   Windows PowerShell 5.1 is the fallback if the desktop app's session fails under Git Bash, and the
   change then goes back to D97. Every command below that runs at the host's prompt is typed in Git
   Bash.
-- **Codex is not on a Windows host** (D97), where a Linux host has it installed and not signed in.
+- **Codex is not on a Windows host** (D97), where a Linux host has it installed.
 - **Sign-ins are kept as files in `agent`'s profile, readable by `agent` and Administrators
   alone** (Q23, in [decisions.md](docs/decisions.md), closed by Terry on 2026-11-26): gh's token in
   its config file, `hosts.yml` in `%APPDATA%\GitHub CLI`, and, on a host whose scripts run
@@ -1302,7 +1312,8 @@ RFC 2119 keywords; the capitals are load-bearing.
   The template's user data runs only at first boot, so editing it changes nothing on a live box.
 - **The laptop's `~/.claude/CLAUDE.md` is the source; the box's copy MUST NOT be edited.**
   `sync` replaces it. After changing the laptop copy, run `sync`; a Claude session already
-  running on the box picks it up only when a new session starts.
+  running on the box picks it up only when a new session starts. The same `sync` makes Codex's
+  `~/.codex/AGENTS.md` from it (D197 R3), which MUST NOT be edited there either.
 - **The box MUST run in the laptop's time zone**
   ([D32](docs/decisions.md#d32-a-leases-box-runs-in-the-laptops-time-zone)), so agents there
   report times in Terry's local time and offset under his rule, unchanged. The token push sets it.
@@ -1311,7 +1322,8 @@ RFC 2119 keywords; the capitals are load-bearing.
 - **The disk SHOULD stay above about 70% used**, by Terry's preference: grow it in small steps
   when it passes 85%. EBS volumes cannot shrink, and allow one change every 6 hours.
 - **Long agent runs SHOULD run under `agentspace-touch --` or a Claude Code session, or from v1.14
-  a Codex one, and MUST run under a live lease that covers them.** The idle check counts a stamp of
+  a Codex one, and MUST run under a live lease that covers them. A long command during which no session
+  writes MUST run under `agentspace-touch --`** (D197). The idle check counts a stamp of
   `agentspace-touch`, a transcript line of a Claude Code session, from v1.14 a Codex session's work
   (D197), or the boot as proof of life; a host with none for 60 minutes gets powered off (D153 F14),
   and an SSH or Session Manager session, or CPU work, no longer
@@ -1420,9 +1432,9 @@ agentspace-run-command` and `aws iam delete-role --role-name agentspace-run-comm
 
 ## Toolchain
 
-`box/bootstrap.sh` installs gh, Node through fnm (the newest LTS by default; a project's
-`.node-version` picks its own), Claude Code, Codex and uv, once per new instance. After that,
-`agentspace-tools` keeps them current at every boot. Run the bootstrap again at any time:
+`box/bootstrap.sh` installs Ubuntu's `build-essential` and `bubblewrap` (Codex's sandbox needs it), gh,
+Node through fnm (the newest LTS by default; a project's `.node-version` picks its own), Claude Code,
+Codex and uv, once per new instance. After that, `agentspace-tools` keeps them current at every boot. Run the bootstrap again at any time:
 
 ```bat
 ssh host-001.<project>.project.agentspace "bash -s" < box\bootstrap.sh
@@ -1448,7 +1460,9 @@ done once per host, by Terry, at the host's shell prompt, under the steps of
 - **Claude Code needs no sign-in on a host**: the desktop app signs each SSH session in itself. It
   is signed in on a host only for a script or hook that runs `claude` there: run `claude` and
   choose the option that shows a URL and a code.
-- **Codex is not signed in**, and nothing of agentspace's uses it.
+- **Codex on a Linux host, for a project that runs it:** `codex login --device-auth`, by Terry, once per new
+  host, then `codex login status` to check it (D197 A1; [using-agentspace.md, Signing Codex
+  in](docs/using-agentspace.md#signing-codex-in)). It is not on a Windows host (D97).
 
 ## Logs
 
