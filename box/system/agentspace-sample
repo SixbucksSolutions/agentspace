@@ -66,10 +66,12 @@ CODEX_OWN_COMMANDS = ("exec", "e", "review", "exec-server")
 CODEX_SHORT_COMMANDS = (
     "login", "logout", "mcp", "plugin", "remote-control", "completion", "update", "doctor",
     "sandbox", "debug", "queue", "archive", "delete", "unarchive", "migrate-rollouts",
-    "migrate-nfs-db", "features", "help")
+    "migrate-nfs-db", "features", "help", "execpolicy", "responses-api-proxy")
 CODEX_SHORT_OPTIONS = ("-h", "--help", "-V", "--version")
-# An interactive Codex with one of these runs alone, without the shared background program.
-CODEX_ALONE_OPTIONS = ("-c", "--config", "--enable", "--disable", "--no-daemon")
+# An interactive Codex with one of these runs alone, without the shared background program. --enable
+# and --disable make it do so only when they change a feature, which the command line does not tell.
+CODEX_ALONE_OPTIONS = (
+    "-c", "--config", "--enable", "--disable", "--no-daemon", "--strict-config", "-p", "--profile")
 # The options whose value is the next argument, which is then no command word. The second list is
 # app-server's own, read only after that word.
 CODEX_VALUE_OPTIONS = (
@@ -311,7 +313,8 @@ def read_stat(pid):
 
 def environ_value(pid, name, shape):
     """The value of name (b"KEY=") in /proc/<pid>/environ when the whole of it has the shape, or None;
-    UNREAD when the environment could not be read, or came back empty.
+    UNREAD when the environment could not be read, came back empty, or is longer than what is read and
+    the answer is not whole in that part.
 
     It reads at most ENVIRON_MAX bytes and keeps nothing else of them. It MUST catch every
     exception and return UNREAD, so that no exception, traceback, .error file or journal text can
@@ -338,9 +341,11 @@ def environ_value(pid, name, shape):
         else:
             found = data.find(b"\0" + name)
             if found < 0:
-                return None
+                return UNREAD if len(data) >= ENVIRON_MAX else None
             begin = found + 1 + len(name)
         end = data.find(b"\0", begin)
+        if end < 0 and len(data) >= ENVIRON_MAX:
+            return UNREAD
         value = data[begin:] if end < 0 else data[begin:end]
         data = None
         return value if shape.fullmatch(value) is not None else None
@@ -349,23 +354,25 @@ def environ_value(pid, name, shape):
 
 
 def carried_pid_of(pid):
-    """The CLAUDE_PID a Codex process carries, as an int; None when it carries none, and UNREAD when
-    that is not known (D197, M1)."""
+    """The CLAUDE_PID in /proc/<pid>/environ as an int; None when it holds none, and UNREAD when that is
+    not known (D197, M1)."""
     # Digits only, checked before int(), never a bare int() of the value.
     digits = environ_value(pid, ENVIRON_KEY, ENVIRON_DIGITS_RE)
     return digits if digits is None or digits is UNREAD else int(digits)
 
 
 def claude_pid_of(pid):
-    """The CLAUDE_PID in /proc/<pid>/environ as an int, or None (tier D: pin 5, ruling R2)."""
+    """As carried_pid_of, with None also for what is not known (tier D: pin 5, ruling R2)."""
     carried = carried_pid_of(pid)
     return None if carried is UNREAD else carried
 
 
 def codex_thread_of(pid):
-    """True when /proc/<pid>/environ has a CODEX_THREAD_ID that is a UUID (tier D: D197, M1). The ID
-    itself is not kept: it names a conversation and no process."""
-    return environ_value(pid, THREAD_KEY, THREAD_RE) not in (None, UNREAD)
+    """True when /proc/<pid>/environ has a CODEX_THREAD_ID that is a UUID, False when it has none, and
+    UNREAD when that is not known (tier D: D197, M1). The ID itself is not kept: it names a
+    conversation and no process."""
+    thread = environ_value(pid, THREAD_KEY, THREAD_RE)
+    return UNREAD if thread is UNREAD else thread is not None
 
 
 def transcript_id_of(pid, start_ticks):
@@ -443,6 +450,9 @@ def codex_kind(argv):
             i += 1
         options[name] = value
     command = words[0] if words else None
+    if command == "remote-control" and "--no-daemon" in options and "--help" not in options and (
+            "-h" not in options):
+        return "own"  # An app server of its own, in the foreground.
     if any(name in options for name in CODEX_SHORT_OPTIONS) or command in CODEX_SHORT_COMMANDS:
         return "short"
     if command in CODEX_OWN_COMMANDS:
@@ -1389,7 +1399,8 @@ class Sampler:
 
         Two kinds of Codex process are among them whatever is above them (D197, M1): its background
         program and that program's updater, which serve every terminal on the host, and one that is
-        the shared session's own already.
+        the shared session's own already. A session under what the shared session left when it ended
+        stays one when a new terminal makes that session live again: its lines have counted its work.
 
         It also sets self.nested: the sessions still alive and matching that are not among this
         sample's, since each is now under another live session's work.
@@ -1416,7 +1427,9 @@ class Sampler:
             outermost = True
             while ancestor > 1 and ancestor in procs and seen < 4096:
                 if ancestor in matching or held(ancestor):
-                    outermost = False
+                    above = self.keys.get(pid_key[ancestor])
+                    outermost = (ks is not None and ks.root
+                                 and above is not None and above.session == shared)
                     break
                 ancestor = procs[ancestor][0]
                 seen += 1
@@ -1495,6 +1508,11 @@ class Sampler:
         """Reads the CLAUDE_PID that a Codex session's own process carries, once it can be read."""
         if state.carried.get(key, UNREAD) is UNREAD:
             state.carried[key] = carried_pid_of(key[0])
+
+    def carried_by(self, session, start):
+        """What the own processes of a Codex session that started no later than this carry: the set of
+        their CLAUDE_PIDs, with None and UNREAD as carried_pid_of gives them."""
+        return {said for key, said in self.sessions_state[session].carried.items() if key[1] <= start}
 
     def settle_shared(self, shared, roots, children, pid_key):
         """Makes the shared session, or finds the one held, and gives it its own processes, `roots`
@@ -1683,7 +1701,9 @@ class Sampler:
         # digits do not settle it (D197, M1): they name no session, or they name a Claude Code
         # session while a Codex session's own process carries the same ones, as each of its commands
         # then does, or may carry them, since its environment could not be read. One that could be
-        # two sessions' is refused for as long as it lives: no guess is made.
+        # two sessions' is refused for as long as it lives, and so is all that is found under it: no
+        # guess is made. While a Codex session is held, a read that failed is made again at the next
+        # sample, and decides nothing.
         codex = [key for key in holders if self.sessions_state[key].agent == "codex"]
         for pid, kind in self.codex.items():
             ks = self.keys.get(pid_key.get(pid))
@@ -1699,10 +1719,18 @@ class Sampler:
                 if (pid in (1, 2) or st[0] == 2 or st[6] == b"Z" or pid == self.pid
                         or st[5] < earliest):
                     continue
+                above, seen = st[0] if self.refused else 0, 0
+                while above in procs and seen < 4096 and pid_key[above] not in self.refused:
+                    above, seen = procs[above][0], seen + 1
+                if above in procs and pid_key[above] in self.refused:
+                    self.refused.add(key)
+                    continue
                 if key in self.env_cache:
                     named = self.env_cache[key]
                 else:
-                    named = claude_pid_of(pid)
+                    named = carried_pid_of(pid) if codex else claude_pid_of(pid)
+                    if named is UNREAD:
+                        continue
                     self.env_cache[key] = named
                 session = None
                 if named is None:
@@ -1718,15 +1746,17 @@ class Sampler:
                     # A process of a Codex session is that session's, whatever it carries itself.
                     claude = self.sessions_state[session].agent == "claude"
                     choices = [c for c in choices if claude and not {named, UNREAD}.isdisjoint(
-                        self.sessions_state[c].carried.values())]
+                        self.carried_by(c, st[5]))]
                 if choices:
                     if key not in self.threads:
-                        self.threads[key] = codex_thread_of(pid)
+                        thread = codex_thread_of(pid)
+                        if thread is UNREAD:
+                            continue
+                        self.threads[key] = thread
                     if self.threads[key]:
                         if session is not None and (
                                 self.sessions_state[session].codex_seq >= seq - 1 or any(
-                                    UNREAD in self.sessions_state[c].carried.values()
-                                    for c in choices)):
+                                    UNREAD in self.carried_by(c, st[5]) for c in choices)):
                             choices.append(session)
                         if len(choices) > 1:
                             self.refused.add(key)
