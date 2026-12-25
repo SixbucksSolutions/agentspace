@@ -9,7 +9,11 @@ to this file. Standard library only, so it runs on the laptop and on the box ali
 Every expected figure is worked by hand from a small fixture in fixtures/ (or a record the case builds
 and writes to a temporary folder), and the hand calculation sits in a comment beside it. Nearest rank:
 value[ceil(p * N) - 1] over the sorted values. Intervals are 2 s unless a fixture says otherwise.
+
+The version 4 cases (E1.14-T02-S02, card #0531) build their records, and hold versions 1 to 3 to the byte
+against fixtures/readers-before-4.sha256.
 """
+import hashlib
 import json
 import os
 import re
@@ -1749,6 +1753,190 @@ class OneShape(Base):
         self.assertIn(".host.swap_total_gib", shapes["clean"])
         self.assertIn(".sessions[].ended_samples", shapes["clean"])
         self.assertIn(".host.swap_used_gib.peak", shapes["clean"])
+
+
+# ---- E1.14-T02-S02 (#0531): a record of agentspace-sample 4
+
+MANIFEST = os.path.join(HERE, "fixtures", "readers-before-4.sha256")
+SESSION_KEYS_4 = ["label", "session", "cwd", "agent", "shared", "first_seen", "last_seen", "samples",
+                  "ended_samples", "self", "tools"]
+CLAUDE_4, CODEX_4, SHARED_4 = "4100-100001", "4200-200002", "4300-300003"
+LABELS_4 = ["built 4100-100", "built 4200-200", "Codex shared 4300-300"]
+
+
+def four(sampler="agentspace-sample 4"):
+    """Four samples 2 s apart: a Claude Code session, a `codex exec` and Codex's shared session, whose cwd is ""
+    and whose last line is an ended one. Each session's tools use 1, 2 and 3 cores."""
+    lines = [dict(b_start(), sampler=sampler)]
+    for seq in range(1, 5):
+        lines.append(b_host(seq, swap=(1048576, 0)))
+        lines.append(b_session(seq, CLAUDE_4, 1.0 + seq, 10.0 + 2 * seq, agent="claude"))
+        lines.append(b_session(seq, CODEX_4, 1.0 + seq, 10.0 + 4 * seq, agent="codex"))
+        more = {"ended": True} if seq == 4 else {}
+        lines.append(b_session(seq, SHARED_4, 1.0 + seq, 10.0 + 6 * seq, agent="codex", shared=True, cwd="", **more))
+    return lines
+
+
+def unmarked(lines):
+    """The same lines with no agent and no shared member."""
+    return [{k: v for k, v in line.items() if k not in ("agent", "shared")} for line in lines]
+
+
+class Version4(Base):
+    """What a record from 4 adds: each row's agent and shared, the shared session's label and the Agent column."""
+
+    @classmethod
+    def setUpClass(cls):
+        cls.j, cls.md = built(four())
+        cls.old_j, cls.old_md = built(unmarked(four("agentspace-sample 3")))
+
+    def test_the_new_members_and_their_place(self):
+        for s in self.j["sessions"]:
+            self.assertEqual(list(s), SESSION_KEYS_4, s["session"])
+        self.assertEqual([(s.get("agent"), s.get("shared")) for s in self.j["sessions"]],
+                         [("claude", False), ("codex", False), ("codex", True)])
+
+    def test_the_shared_sessions_label(self):
+        self.assertEqual([s["label"] for s in self.j["sessions"]], LABELS_4)
+        # The same lines from 3: the empty cwd still reads as "?".
+        self.assertEqual([s["label"] for s in self.old_j["sessions"]],
+                         ["built 4100-100", "built 4200-200", "? 4300-300"])
+
+    def test_the_agent_column(self):
+        rows = table_dicts(sections(self.md)["sessions"])
+        self.assertEqual(list(rows[0])[:4], ["Session", "Agent", "Seen", "Samples"])
+        self.assertEqual([(r["Session"], r.get("Agent")) for r in rows],
+                         list(zip(LABELS_4, ["Claude Code", "Codex", "Codex, shared"])))
+
+    def test_the_label_is_the_one_in_the_notes_too(self):
+        # One ended line, at seq 4, 12:00:06.
+        self.assertIn("Work went on after its session ended: Codex shared 4300-300 (1 sample, last seen at "
+                      "12:00pm).", note_lines(self.md))
+
+    def test_nothing_else_changes_in_the_json(self):
+        j = json.loads(json.dumps(self.j))
+        for s, label in zip(j["sessions"], [s["label"] for s in self.old_j["sessions"]]):
+            s.pop("agent", None)
+            s.pop("shared", None)
+            s["label"] = label
+        self.assertEqual(j, self.old_j)
+        # 2 s of tools CPU over each 2 s interval is 1 core, and so on: 1, 2 and 3.
+        for s, cores in zip(self.j["sessions"], (1.0, 2.0, 3.0)):
+            self.stat(s["tools"]["cpu_cores"], cores, cores, cores, s["session"])
+
+    def test_nothing_else_changes_in_the_markdown(self):
+        out = []
+        in_sessions = False
+        for line in self.md.split("\n"):
+            if line.startswith("## "):
+                in_sessions = line == "## Sessions"
+            if in_sessions and line.startswith("|"):
+                cells = line.split(" | ")
+                del cells[1]
+                line = " | ".join(cells)
+            out.append(line.replace("Codex shared 4300-300", "? 4300-300"))
+        self.assertEqual("\n".join(out), self.old_md)
+
+    def test_a_record_from_4_with_no_codex(self):
+        lines = [dict(b_start(), sampler="agentspace-sample 4"), b_host(1), b_session(1, CLAUDE_4, 1.0, 2.0,
+                                                                                    agent="claude")]
+        j, md = built(lines)
+        self.assertEqual(list(j["sessions"][0]), SESSION_KEYS_4)
+        self.assertEqual((j["sessions"][0]["agent"], j["sessions"][0]["shared"], j["sessions"][0]["label"]),
+                         ("claude", False, "built 4100-100"))
+        self.assertEqual(table_dicts(sections(md)["sessions"])[0]["Agent"], "Claude Code")
+
+    def test_only_the_exact_values_mark_a_session(self):
+        lines = [dict(b_start(), sampler="agentspace-sample 4"), b_host(1),
+                 b_session(1, "5100-100001", 1.0, 2.0, agent="Codex"),
+                 b_session(1, "5200-200002", 1.0, 2.0),
+                 b_session(1, "5300-300003", 1.0, 2.0, agent="codex", shared="true", cwd=""),
+                 b_session(1, "5400-400004", 1.0, 2.0, agent="codex", shared=1, cwd="")]
+        j, _md = built(lines)
+        self.assertEqual([(s.get("agent"), s.get("shared")) for s in j["sessions"]],
+                         [("claude", False), ("claude", False), ("codex", False), ("codex", False)])
+        self.assertEqual([s["label"] for s in j["sessions"]][2:], ["? 5300-300", "? 5400-400"])
+
+    def test_the_first_live_line_decides(self):
+        lines = [dict(b_start(), sampler="agentspace-sample 4"),
+                 b_host(1), b_session(1, SHARED_4, 1.0, 2.0, cwd="", ended=True),
+                 b_host(2), b_session(2, SHARED_4, 1.0, 4.0, cwd="", agent="codex", shared=True),
+                 b_host(3), b_session(3, SHARED_4, 1.0, 6.0, cwd="", agent="claude")]
+        j, _md = built(lines)
+        s = j["sessions"][0]
+        self.assertEqual((s.get("agent"), s.get("shared"), s["label"]), ("codex", True, "Codex shared 4300-300"))
+
+    def test_a_later_sampler_is_read_as_4_and_another_string_is_not(self):
+        for sampler, keys in (("agentspace-sample 5", SESSION_KEYS_4), ("agentspace-sample 10", SESSION_KEYS_4),
+                              ("agentspace-sample 4x", SESSION_KEYS), ("agentspace-sample", SESSION_KEYS),
+                              (4, SESSION_KEYS), (None, SESSION_KEYS)):
+            j, _md = built(four(sampler))
+            self.assertEqual(list(j["sessions"][0]), keys, repr(sampler))
+
+    def test_the_members_of_an_older_record_are_not_read(self):
+        j, md = built(four("agentspace-sample 3"))
+        self.assertEqual((j, md), (self.old_j, self.old_md))
+
+    def test_shared_on_a_line_that_is_not_codexs_marks_nothing(self):
+        lines = [dict(b_start(), sampler="agentspace-sample 4"), b_host(1),
+                 b_session(1, "6100-600001", 1.0, 2.0, agent="claude", shared=True, cwd=""),
+                 b_session(1, "6200-600002", 1.0, 2.0, shared=True, cwd="")]
+        j, md = built(lines)
+        self.assertEqual([(s.get("agent"), s.get("shared"), s["label"]) for s in j["sessions"]],
+                         [("claude", False, "? 6100-600"), ("claude", False, "? 6200-600")])
+        self.assertEqual([r["Agent"] for r in table_dicts(sections(md)["sessions"])], ["Claude Code", "Claude Code"])
+
+    def test_04_is_version_4_and_03_is_not(self):
+        for sampler, keys in (("agentspace-sample 04", SESSION_KEYS_4), ("agentspace-sample 03", SESSION_KEYS),
+                              ("agentspace-sample 003", SESSION_KEYS)):
+            j, _md = built(four(sampler))
+            self.assertEqual(list(j["sessions"][0]), keys, repr(sampler))
+
+class Version4EndedLinesOnly(Base):
+    """--from seq 3 keeps of each session below ended lines alone, at seq 3 and 4: Codex's shared one and a session
+    of its own. Their live lines, at seq 1 and 2, are before the window. A Claude Code session is live throughout."""
+
+    def test_the_rows_are_still_marked_and_the_shared_one_labeled(self):
+        lines = [dict(b_start(), sampler="agentspace-sample 4")]
+        for seq in range(1, 5):
+            more = {"ended": True} if seq >= 3 else {}
+            lines.append(b_host(seq))
+            lines.append(b_session(seq, CLAUDE_4, 1.0 + seq, 10.0 + 2 * seq, agent="claude"))
+            lines.append(b_session(seq, CODEX_4, 1.0 + seq, 10.0 + 4 * seq, agent="codex", **more))
+            lines.append(b_session(seq, SHARED_4, 1.0 + seq, 10.0 + 6 * seq, agent="codex", shared=True, cwd="",
+                                   **more))
+        j, md = built(lines, "--from", tm(3))
+        rows = j["sessions"]
+        self.assertEqual([(s["label"], s.get("agent"), s.get("shared")) for s in rows],
+                         [("built 4100-100", "claude", False), ("built 4200-200", "codex", False),
+                          ("Codex shared 4300-300", "codex", True)])
+        self.assertEqual([(s["samples"], s["ended_samples"]) for s in rows], [(2, 0), (0, 2), (0, 2)])
+        self.assertIsNone(rows[2]["first_seen"])
+        self.assertEqual(row_cell(md, "Codex shared 4300-300", "Agent"), "Codex, shared")
+        self.assertEqual(row_cell(md, "built 4200-200", "Agent"), "Codex")
+
+
+class BeforeVersion4(unittest.TestCase):
+    """Versions 1 to 3 to the byte: fixtures/readers-before-4.sha256 holds what main's readers printed for every
+    fixture record of those versions, before either read version 4. It was made once, at main's 74453c5a, and MUST
+    NOT be made again from a later program."""
+
+    def test_every_older_record_reads_to_the_byte(self):
+        with open(MANIFEST, encoding="utf-8") as f:
+            runs = [line.split() for line in f if line.startswith("agentspace-footprint ")]
+        self.assertEqual(len(runs), 90)  # 45 records, two formats
+        differ = []
+        for _program, form, record, _folder, code, out, err in runs:
+            p = subprocess.run([sys.executable, os.path.abspath(SCRIPT), record]
+                               + (["--json"] if form == "json" else []),
+                               capture_output=True, timeout=60, cwd=os.path.dirname(MANIFEST))
+            # Windows ends a line of stderr with \r\n.
+            got = (str(p.returncode),) + tuple(hashlib.sha256(out_bytes.replace(b"\r\n", b"\n")).hexdigest()
+                                               for out_bytes in (p.stdout, p.stderr))
+            what = [name for name, a, b in zip(("exit", "stdout", "stderr"), got, (code, out, err)) if a != b]
+            if what:
+                differ.append("%s (%s): %s" % (record, form, ", ".join(what)))
+        self.assertEqual(differ, [])
 
 
 # ---- helpers for the Markdown, read loosely: sections by "## " heading, tables by "|" rows

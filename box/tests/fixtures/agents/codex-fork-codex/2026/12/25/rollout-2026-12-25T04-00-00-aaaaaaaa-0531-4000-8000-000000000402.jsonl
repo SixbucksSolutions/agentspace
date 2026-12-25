@@ -1,0 +1,6 @@
+{"timestamp":"2026-12-25T09:00:52.000Z","type":"session_meta","payload":{"id":"aaaaaaaa-0531-4000-8000-000000000402","session_id":"aaaaaaaa-0531-4000-8000-000000000401","source":{"subagent":{"thread_spawn":{"depth":1}}},"cwd":"/home/ubuntu/proj","timestamp":"2026-12-25T09:00:52.000Z","parent_thread_id":"aaaaaaaa-0531-4000-8000-000000000401"}}
+{"timestamp":"2026-12-25T09:00:11.000Z","type":"session_meta","payload":{"id":"aaaaaaaa-0531-4000-8000-000000000401","session_id":"aaaaaaaa-0531-4000-8000-000000000401","source":"vscode","cwd":"/home/ubuntu/proj","timestamp":"2026-12-25T09:00:11.700Z"}}
+{"timestamp":"2026-12-25T09:00:52.000Z","type":"event_msg","payload":{"type":"task_started","turn_id":"turn-401","started_at":1798189211}}
+{"timestamp":"2026-12-25T09:00:58.000Z","type":"event_msg","payload":{"type":"task_complete","turn_id":"turn-401"}}
+{"timestamp":"2026-12-25T09:01:02.000Z","type":"event_msg","payload":{"type":"task_started","turn_id":"turn-402","started_at":1798189262}}
+{"timestamp":"2026-12-25T09:01:18.000Z","type":"event_msg","payload":{"type":"task_complete","turn_id":"turn-402"}}
