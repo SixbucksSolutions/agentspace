@@ -2,13 +2,14 @@
 # RFC 2119 keywords; the capitals are load-bearing.
 #
 # The plant apply check of E1.07-T02-S01 (#0459; carries #0449): every committed plant patch applies at a
-# tree, and the answer is the same in a git checkout and in a `git archive` extraction. Process tool, not
-# product (D28).
+# tree, and, from E1.14-T01-S02 (#0523; D197 F2), every plant a script makes still finds its text. The answer
+# is the same in a git checkout and in a `git archive` extraction. Process tool, not product (D28).
 #
 #   pwsh -NoProfile -File scripts/check-plants-apply.ps1 [-Root <tree>]
 #
 #   -Root   The tree to check: a checkout or an extraction with no .git. The parent of this script's
-#           folder by default. Every `<Root>/conformance/*/plants/patches/*.patch` is checked.
+#           folder by default. Every `<Root>/conformance/*/plants/patches/*.patch` is checked, and every
+#           `.ps1` file directly under a `<Root>/conformance/*/plants` folder is run with -Check.
 #
 # Why it exists: the repository stores every file with LF, and `.gitattributes` checks `*.ps1` out as CRLF
 # (`*.ps1 text eol=crlf`), and `git archive` writes a .ps1 file as CRLF as well. In a checkout, `git apply
@@ -32,6 +33,23 @@
 # patch's `diff --git a/X b/X` line makes step 2 copy it, git refuses the patch (the file already exists), and
 # the patch is reported STALE.
 #
+# The plant makers: every `.ps1` file directly under `<Root>/conformance/*/plants` is a maker, one that makes
+# plants from definitions it holds, but those this script's $makesNoPlant names. So a script added later that
+# cannot answer -Check fails the check instead of being missed. Each is run as a child `pwsh -NoProfile
+# -NonInteractive -File <maker> -Check`, its working folder the temporary folder, and lines it writes to
+# stderr are dropped.
+#   - **Before it is run, a script is read with PowerShell's parser, without running it, and MUST declare a
+#     [switch] named Check in its param block.** A script that declares no such switch takes a -Check it is
+#     given into $args in silence and does its real work, so one that does not declare it, or does not parse,
+#     MUST NOT be started.
+#   - A maker is believed only when its lines agree with its closing line and its exit code: nothing but
+#     FOUND and STALE lines and then the closing line, counts that are a plain count of those lines, at least
+#     one plant, and exit 0 with no stale plant or exit 1 with some (scripts/plant-maker-check.ps1 gives the
+#     lines).
+#   - A maker that has not ended within 120 seconds is ended, with its children.
+# Anything else, a maker that cannot be read, parsed or run included, is exit 2, with a FAIL line naming the
+# maker by its path in the tree. A maker's -Check writes nothing in the tree it reads.
+#
 # The environment: no user or system git setting may change the answer (`apply.whitespace=fix` makes a stale
 # patch apply, and `apply.whitespace=error` makes a good patch that adds trailing whitespace stale). At its
 # top the script removes from its own process environment GIT_DIR, GIT_WORK_TREE, GIT_INDEX_FILE,
@@ -49,17 +67,24 @@
 #   APPLIES <patch path>             One line for each patch that applies.
 #   STALE <patch path>: <git's first line starting with `error:`, else its first line>
 #                                    One line for each patch that does not.
-#   Plants: <n> checked, <a> apply, <s> stale.
+#   FOUND <maker path> <id>          One line for each made plant that still finds its text.
+#   STALE <maker path> <id>: <why>   One line for each made plant that does not.
+#   Plants: <n> patches checked, <a> apply, <s> stale; <m> made by <k> scripts checked, <f> apply, <t> stale.
 #   FAIL <what could not be done>    The line for an exit 2.
+# The patches' lines come first, sorted by path, then the makers', sorted by maker path and then by id, each
+# by ordinal. The closing line is printed only when every patch and every maker was checked.
 #
 # Exit codes:
-#   0  Every patch applies.
-#   1  One or more does not: each has a STALE line.
-#   2  It could not run: Root is missing or is not a folder, git was not found, no patch was found (an empty
-#      set MUST NOT read as a pass), the temporary folder is inside a repository, or any other failure.
+#   0  Every patch applies, and every made plant finds its text.
+#   1  One or more patches or made plants are stale: each has a STALE line.
+#   2  It could not run: Root is missing or is not a folder, git was not found, no patch or no maker was found
+#      (an empty set MUST NOT read as a pass), a maker could not be checked (above), the temporary folder is
+#      inside a repository, or any other failure.
 #
-# Test seam, for scripts/test-check-plants-apply.ps1 only: CHECK_PLANTS_APPLY_TEMP_PARENT names the folder
-# the temporary folder is made under, instead of the system's temp folder. A person MUST NOT set it.
+# Test seams, for scripts/test-check-plants-apply.ps1 only. A person MUST NOT set them.
+#   CHECK_PLANTS_APPLY_TEMP_PARENT   Names the folder the temporary folder is made under, instead of the
+#                                    system's temp folder.
+#   CHECK_PLANTS_APPLY_MAKER_SECONDS A shorter time limit for a maker, in whole seconds from 1 to 120.
 param(
   [string]$Root = (Split-Path -Parent $PSScriptRoot)
 )
@@ -75,6 +100,10 @@ foreach ($v in @('GIT_DIR', 'GIT_WORK_TREE', 'GIT_INDEX_FILE', 'GIT_OBJECT_DIREC
 [Environment]::SetEnvironmentVariable('GIT_CONFIG_GLOBAL', $(if ($IsWindows) { 'NUL' } else { '/dev/null' }))
 
 $latin1 = [Text.Encoding]::Latin1
+# The scripts directly under conformance/*/plants that make no plant, by their paths in the tree.
+$makesNoPlant = @('conformance/new-host/plants/tag-results.ps1')
+$makerSeconds = 120
+if ("$env:CHECK_PLANTS_APPLY_MAKER_SECONDS" -match '^[1-9][0-9]{0,2}$') { $makerSeconds = [Math]::Min(120, [int]$env:CHECK_PLANTS_APPLY_MAKER_SECONDS) }
 $code = 2
 $tmp = $null
 $rootFull = $null
@@ -95,6 +124,84 @@ function Hide-Path([string]$Text) {
     }
   }
   return $Text
+}
+
+# Runs a maker with -Check and returns how it ended: TimedOut, or its exit code and the lines of its stdout.
+function Invoke-Maker([string]$Path) {
+  $start = [Diagnostics.ProcessStartInfo]::new([Environment]::ProcessPath)
+  foreach ($a in @('-NoProfile', '-NonInteractive', '-File', $Path, '-Check')) { $start.ArgumentList.Add($a) }
+  $start.UseShellExecute = $false
+  $start.RedirectStandardInput = $true
+  $start.RedirectStandardOutput = $true
+  $start.RedirectStandardError = $true
+  $start.WorkingDirectory = $tmp
+  $child = [Diagnostics.Process]::Start($start)
+  try {
+    $child.StandardInput.Close()
+    $stdout = $child.StandardOutput.ReadToEndAsync()
+    $stderr = $child.StandardError.ReadToEndAsync()
+    if (-not $child.WaitForExit($makerSeconds * 1000)) { return @{ TimedOut = $true } }
+    # A child of the maker's can hold its pipes open after it has ended.
+    if (-not [Threading.Tasks.Task]::WaitAll([Threading.Tasks.Task[]]@($stdout, $stderr), 10000)) { return @{ TimedOut = $true } }
+    return @{ TimedOut = $false; Code = $child.ExitCode; Lines = @($stdout.Result -split "`r?`n" | Where-Object { $_.Length -gt 0 }) }
+  } finally {
+    if (-not $child.HasExited) {
+      $child.Kill($true)
+      [void]$child.WaitForExit(10000)
+    }
+    $child.Dispose()
+  }
+}
+
+# Checks one maker. Returns Why, the reason it could not be checked, or else Lines, its plants' lines for the
+# output, sorted by id, with the counts Found and Stale.
+function Test-Maker([string]$Rel) {
+  $full = Join-Path $rootFull $Rel
+  try {
+    $tokens = $null
+    $errors = $null
+    $ast = [System.Management.Automation.Language.Parser]::ParseFile($full, [ref]$tokens, [ref]$errors)
+  } catch {
+    return @{ Why = 'it could not be read.' }
+  }
+  if (@($errors).Count -gt 0) { return @{ Why = 'it could not be read, or does not parse, so it was not run.' } }
+  $declared = @(if ($ast.ParamBlock) {
+      $ast.ParamBlock.Parameters | Where-Object { $_.Name.VariablePath.UserPath -eq 'Check' -and $_.StaticType -eq [System.Management.Automation.SwitchParameter] }
+    })
+  if ($declared.Count -ne 1) { return @{ Why = 'it declares no Check switch, so it was not run.' } }
+
+  $ran = Invoke-Maker $full
+  if ($ran.TimedOut) { return @{ Why = "it did not end within $makerSeconds seconds." } }
+  if ($ran.Code -ne 0 -and $ran.Code -ne 1) { return @{ Why = "it exited $($ran.Code)." } }
+  $all = @($ran.Lines)
+  if ($all.Count -eq 0 -or $all[-1] -cnotmatch '^Checked: ([0-9]{1,6}) plants, ([0-9]{1,6}) found, ([0-9]{1,6}) stale\.$') {
+    return @{ Why = 'it did not end with its closing line.' }
+  }
+  $n = [int]$Matches[1]
+  $f = [int]$Matches[2]
+  $s = [int]$Matches[3]
+  $byId = [System.Collections.Generic.SortedDictionary[string, string]]::new([StringComparer]::Ordinal)
+  $found = 0
+  $stale = 0
+  foreach ($line in @($all | Select-Object -SkipLast 1)) {
+    if ($line -cmatch '^FOUND (\S+) \S+$') {
+      $found++
+      $id = $Matches[1]
+      $said = "FOUND $Rel $id"
+    } elseif ($line -cmatch '^STALE (\S+) \S+: (.+)$') {
+      $stale++
+      $id = $Matches[1]
+      $said = "STALE $Rel ${id}: $(Hide-Path $Matches[2])"
+    } else {
+      return @{ Why = 'it printed a line that is not a FOUND or a STALE line.' }
+    }
+    if ($byId.ContainsKey($id)) { return @{ Why = 'it named a plant twice.' } }
+    $byId.Add($id, $said)
+  }
+  if ($n -ne ($found + $stale) -or $f -ne $found -or $s -ne $stale) { return @{ Why = 'its closing line does not agree with its lines.' } }
+  if ($n -lt 1) { return @{ Why = 'it checked no plant.' } }
+  if (($ran.Code -eq 0) -ne ($stale -eq 0)) { return @{ Why = 'its exit code does not agree with its lines.' } }
+  return @{ Why = $null; Lines = @($byId.Values); Found = $found; Stale = $stale }
 }
 
 try {
@@ -182,8 +289,37 @@ try {
       $lines.Add("STALE ${rel}: $(Hide-Path $first)")
     }
   }
-  $lines.Add("Plants: $($rels.Count) checked, $applies apply, $stale stale.")
-  $code = if ($stale -eq 0) { 0 } else { 1 }
+  # The plants that scripts make.
+  $makers = @()
+  foreach ($dir in Get-ChildItem -LiteralPath $conf -Directory -Force) {
+    $mdir = Join-Path $dir.FullName 'plants'
+    if (Test-Path -LiteralPath $mdir -PathType Container) {
+      $makers += @(Get-ChildItem -LiteralPath $mdir -File -Force | Where-Object { $_.Extension -ieq '.ps1' })
+    }
+  }
+  [string[]]$makerRels = @($makers | ForEach-Object { [IO.Path]::GetRelativePath($rootFull, $_.FullName).Replace('\', '/') } | Where-Object { $makesNoPlant -cnotcontains $_ })
+  if ($makerRels.Count -eq 0) {
+    $lines.Add('FAIL No plant maker script was found under conformance/*/plants in Root.')
+    throw [InvalidOperationException]::new('handled')
+  }
+  [Array]::Sort($makerRels, [StringComparer]::Ordinal)
+  $madeFound = 0
+  $madeStale = 0
+  $unchecked = 0
+  foreach ($rel in $makerRels) {
+    try { $maker = Test-Maker $rel } catch { $maker = @{ Why = 'it could not be run.' } }
+    if ($maker.Why) {
+      $unchecked++
+      $lines.Add("FAIL ${rel}: $($maker.Why)")
+      continue
+    }
+    foreach ($l in $maker.Lines) { $lines.Add($l) }
+    $madeFound += $maker.Found
+    $madeStale += $maker.Stale
+  }
+  if ($unchecked -gt 0) { throw [InvalidOperationException]::new('handled') }
+  $lines.Add("Plants: $($rels.Count) patches checked, $applies apply, $stale stale; $($madeFound + $madeStale) made by $($makerRels.Count) scripts checked, $madeFound apply, $madeStale stale.")
+  $code = if ($stale -eq 0 -and $madeStale -eq 0) { 0 } else { 1 }
 } catch {
   if ($_.Exception.Message -ne 'handled') {
     # No message is printed: its text can hold a path.

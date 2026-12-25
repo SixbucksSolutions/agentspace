@@ -19,26 +19,34 @@
 #   -FromWorktree  Read each plant's file from the checkout's working tree instead of a commit, for the
 #                  writer's own check before the work is committed. Nothing in the checkout is written.
 #   -Plants        The plants to make; all of them by default.
+#   -Check         Make nothing: say for every definition whether its text is still found, reading the tree
+#                  this script stands in (scripts/plant-maker-check.ps1, which gives the lines and the exit
+#                  codes). It takes no other parameter, needs no -Out and runs neither git nor tar.
 #
 # Each plant is one fault in one file, made by one exact edit, or by the few its Edits list when the
 # behavior it restores lived in more than one place of that file: each edit's text MUST be found
 # exactly once in its file, and each MUST change it, or the script stops (a plant that changes nothing
 # would read as a pass). It prints one line per plant, naming it and its file relative to the tree, and
 # no other path.
+[CmdletBinding(DefaultParameterSetName = 'Make')]
 param(
-  [Parameter(Mandatory)][string]$Out,
-  [string]$Ref = 'HEAD',
-  [switch]$FromWorktree,
-  [string[]]$Plants = @('R1', 'R1b', 'R3', 'R6', 'R7', 'S1', 'S2', 'S2b', 'S3', 'S4', 'S5', 'S6', 'S7', 'S8', 'S9',
+  [Parameter(Mandatory, ParameterSetName = 'Make')][string]$Out,
+  [Parameter(ParameterSetName = 'Make')][string]$Ref = 'HEAD',
+  [Parameter(ParameterSetName = 'Make')][switch]$FromWorktree,
+  [Parameter(ParameterSetName = 'Make')][string[]]$Plants = @('R1', 'R1b', 'R3', 'R6', 'R7', 'S1', 'S2', 'S2b', 'S3', 'S4', 'S5', 'S6', 'S7', 'S8', 'S9',
     'sl1', 'sl2', 'sl3', 'sl4', 'sl5', 'sl6', 'sl7', 'sl8', 'sl9', 'sl10', 'sl11',
     'ul1', 'ul2', 'ul3', 'ul4', 'ul5', 'ul6', 'ul7', 'ul8', 'ul9', 'ul10', 'ul11', 'ul12', 'ul13',
     'ri1', 'ri2', 'ri3', 'ri4', 'ri5', 'ri6', 'ri7', 'ri8', 'ri9', 'ri10', 'ri11', 'ri12', 'ri13', 'ri14', 'ri15',
     'ri16', 'ri17', 'ri18',
-    'st1', 'st2', 'st3', 'st4', 'st5', 'st6', 'st7', 'st8', 'st9', 'st10', 'st11', 'st12', 'st13', 'st14', 'st15', 'st16')
+    'st1', 'st2', 'st3', 'st4', 'st5', 'st6', 'st7', 'st8', 'st9', 'st10', 'st11', 'st12', 'st13', 'st14', 'st15', 'st16'),
+  [Parameter(Mandatory, ParameterSetName = 'Check')][switch]$Check
 )
 $ErrorActionPreference = 'Stop'
+# Under -Check, a failure of the script is exit 2, with no path (its text can hold one).
+trap { if ($Check) { Write-Output 'FAIL The plants could not be checked.'; exit 2 } else { break } }
 $repo = (Resolve-Path (Join-Path $PSScriptRoot '..\..\..')).Path
 $utf8 = [Text.UTF8Encoding]::new($false)
+. (Join-Path $repo 'scripts/plant-maker-check.ps1')
 $cli = 'crates/agentspace-operator/src/cli.rs'
 $script = 'scripts/retire-v10-box-record.ps1'
 $gate = 'crates/agentspace-ssh-proxy/src/gate.rs'
@@ -203,6 +211,13 @@ if (Test-Path -LiteralPath $sFile) {
   foreach ($k in $s.Keys) { $defs[$k] = @{ File = $script; Old = $s[$k].Old; New = $s[$k].New } }
 }
 
+if ($Check) {
+  # $Plants is the default list here: -Plants cannot be given with -Check.
+  $result = Invoke-PlantMakerCheck -Root $repo -Defs $defs -Listed $Plants
+  $result.Lines
+  exit $result.Code
+}
+
 New-Item -ItemType Directory -Force (Join-Path $Out 'patches') | Out-Null
 foreach ($pl in @($Plants | ForEach-Object { $_ -split ',' })) {
   $d = $defs[$pl]
@@ -218,15 +233,9 @@ foreach ($pl in @($Plants | ForEach-Object { $_ -split ',' })) {
     [IO.File]::WriteAllText($path, ($raw -join "`n") + "`n", $utf8)
   }
   $before = [IO.File]::ReadAllText($path, $utf8) -replace "`r`n", "`n"
-  $edits = if ($d.Edits) { @($d.Edits) } else { @(@{ Old = $d.Old; New = $d.New }) }
-  $after = $before
-  foreach ($e in $edits) {
-    $count = ([regex]::Matches($after, [regex]::Escape($e.Old))).Count
-    if ($count -ne 1) { throw "$pl`: the text to plant was found $count times, not once." }
-    $changed = $after.Replace($e.Old, $e.New)
-    if ($changed -ceq $after) { throw "$pl`: the file did not change." }
-    $after = $changed
-  }
+  $edit = Edit-PlantText -Text $before -Def $d
+  if ($edit.Why) { throw "$pl`: $($edit.Why)." }
+  $after = $edit.Text
   $orig = Join-Path $Out "original-$pl"
   [IO.File]::WriteAllText($orig, $before, $utf8)
   [IO.File]::WriteAllText($path, $after, $utf8)

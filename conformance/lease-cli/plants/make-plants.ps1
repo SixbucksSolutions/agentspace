@@ -14,18 +14,26 @@
 #   -Ref     The commit whose tree is planted; HEAD by default. The patches beside this script were
 #            made against f1f3858, and those of the lines #0519 changed were made again for it.
 #   -Plants  The plants to make; pl01 to pl15 and p17 by default.
+#   -Check   Make nothing: say for every definition whether its text is still found, reading the tree this
+#            script stands in (scripts/plant-maker-check.ps1, which gives the lines and the exit codes). It
+#            takes no other parameter, needs no -Out and runs neither git nor tar.
 #
 # Each plant is one exact edit: its text MUST be found exactly once in its file, and the file's hash
 # MUST change, or the script stops (a plant that changes nothing would read as a pass). It prints one
 # line per plant, naming the plant and its file relative to the tree, and no other path.
+[CmdletBinding(DefaultParameterSetName = 'Make')]
 param(
-  [Parameter(Mandatory)][string]$Out,
-  [string]$Ref = 'HEAD',
-  [string[]]$Plants = @('pl01', 'pl02', 'pl03', 'pl04', 'pl05', 'pl06', 'pl07', 'pl08', 'pl09', 'pl10', 'pl11', 'pl12', 'pl13', 'pl14', 'pl15', 'p17')
+  [Parameter(Mandatory, ParameterSetName = 'Make')][string]$Out,
+  [Parameter(ParameterSetName = 'Make')][string]$Ref = 'HEAD',
+  [Parameter(ParameterSetName = 'Make')][string[]]$Plants = @('pl01', 'pl02', 'pl03', 'pl04', 'pl05', 'pl06', 'pl07', 'pl08', 'pl09', 'pl10', 'pl11', 'pl12', 'pl13', 'pl14', 'pl15', 'p17'),
+  [Parameter(Mandatory, ParameterSetName = 'Check')][switch]$Check
 )
 $ErrorActionPreference = 'Stop'
+# Under -Check, a failure of the script is exit 2, with no path (its text can hold one).
+trap { if ($Check) { Write-Output 'FAIL The plants could not be checked.'; exit 2 } else { break } }
 $repo = (Resolve-Path (Join-Path $PSScriptRoot '..\..\..')).Path
 $utf8 = [Text.UTF8Encoding]::new($false)
+. (Join-Path $repo 'scripts/plant-maker-check.ps1')
 $stable = 'crates/agentspace-alias/src/stable.rs'
 $renew = 'crates/agentspace-cli/src/commands/renew.rs'
 
@@ -49,6 +57,13 @@ $defs = @{
   p17 = @{ File = 'crates/agentspace-driver-ec2/src/reasons.rs'; Old = "        None => !PLATFORMS`n            .iter()`n            .any(|p| instance_type_on(p.name, size).is_some()),"; New = "        None => !PLATFORMS`n            .iter()`n            .all(|p| instance_type_on(p.name, size).is_some())," }
 }
 
+if ($Check) {
+  # $Plants is the default list here: -Plants cannot be given with -Check.
+  $result = Invoke-PlantMakerCheck -Root $repo -Defs $defs -Listed $Plants
+  $result.Lines
+  exit $result.Code
+}
+
 New-Item -ItemType Directory -Force (Join-Path $Out 'patches') | Out-Null
 foreach ($pl in @($Plants | ForEach-Object { $_ -split ',' })) {
   $d = $defs[$pl]
@@ -61,9 +76,9 @@ foreach ($pl in @($Plants | ForEach-Object { $_ -split ',' })) {
   $path = Join-Path $tree $d.File
   $before = [IO.File]::ReadAllText($path, $utf8) -replace "`r`n", "`n"
   $hashBefore = (Get-FileHash $path).Hash
-  $count = ([regex]::Matches($before, [regex]::Escape($d.Old))).Count
-  if ($count -ne 1) { throw "$pl`: the text to plant was found $count times, not once." }
-  $after = $before.Replace($d.Old, $d.New)
+  $edit = Edit-PlantText -Text $before -Def $d
+  if ($edit.Why) { throw "$pl`: $($edit.Why)." }
+  $after = $edit.Text
   [IO.File]::WriteAllText($path, $after, $utf8)
   if ((Get-FileHash $path).Hash -eq $hashBefore) { throw "$pl`: the file did not change." }
   # The patch, relative to the tree root, from the unplanted text and the planted file.
