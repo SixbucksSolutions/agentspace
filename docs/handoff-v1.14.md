@@ -17,7 +17,7 @@ does not replace it.
 - **Codex is signed in on agentspace's host**, and what it did there is D197's table. The trial's settings file, probe scripts and idle
   log are in `~/briefs/v114-codex-trial` on that host, and the cards' texts in `~/briefs/v114cards`. `bubblewrap` is installed there.
 - **The host's disk is 180 GiB** since 11:22am Eastern that day. Its lease is `2xl` since about 11:25am (32 cores; D198 N3), with both turns to run on it.
-- **agentspace's old connection name is being switched off** by ssh configuration on the laptop (D199), with no story. The architect who runs
+- **agentspace's old connection name is switched off** by ssh configuration on the laptop, every step of D199 O6 done, with no story. The architect who runs
   T01 MUST be on the connection `host-001.agentspace.project.agentspace`, and so MUST its dev leads: `list_start_targets` gives it as
   `parentHost`.
 - **T01 starts only on Terry's "Start T01", typed to the architect.** On that turn:

@@ -10556,6 +10556,12 @@ agentspace alone. RFC 2119 keywords; the capitals are load-bearing.
      and another project's old name work, and that `agentspace lease renew` of agentspace's lease still succeeds. If any fails, it takes the line out.
   4. Terry deletes the app's saved connection `agentspace-project.agentspace`. Whether the app can then open an archived session that was on
      it is not known.
+- **O6 is done, by 12:07pm Eastern, 2026-12-25.** The new architect session's host is the new name, as the app reports it, and the old
+  session is archived. The keeper reported step 3 passed at 12:05pm: the old name fails with "Could not resolve hostname", exit 255, before
+  and after a `renew`; the new name and the operator's name connect; the `renew` exits 0; and xpired's old name reads as before in `ssh -G`,
+  with no connection made to its host. The preset points at the new connection, and the app no longer lists the old one. The copy of
+  `config` is `config.before-old-names-off-2026-12-25` in the laptop's ssh folder. Whether the app can still open an archived session that
+  was on the old connection was not tried.
 - **O7, the docs send nobody to the old name.** Dated records, the code, its tests and the alias file's own name keep it.
 - **O8, `agentspace-host.agentspace` stays unless Terry says otherwise (Q32).** It is the operator's name for the host, not a session's: the
   operator, the keeper and the guard reach every host by it, with no lease, and it is the name a host's key is known by (D194 N4).
