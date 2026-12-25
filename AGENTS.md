@@ -853,6 +853,8 @@ D127's per-agent figure; Terry left the choice of option (a) to the architect.
     it"). Its six dev leads averaged 6.6 of 16 cores busy from 8:30am to 8:40am, with bursts of 8 to 10.
     So the architect SHOULD recommend `xl` for a turn whose bursts pass 8 cores, and MUST NOT argue for
     `l` from the average alone.
+  - **Price MUST NOT decide a turn's size** (Terry, 11:12am Eastern, 2026-12-25, on v1.14's lease: "I am more time sensitive than money",
+    then "prices are a non factor"). The architect recommends the size that finishes soonest, and says what else limits the turn.
 - **A host SHOULD be `linux/arm64` unless the work needs `linux/amd64`** (Terry, 2026-12-23: "I'm fine with amd64
   whenever needed, but prefer 20% savings on arm64 when it doesn't matter"). It covers a throwaway host for a live
   check, too. `linux/amd64` MAY be used without asking him where the work needs it, and the request MUST say why.

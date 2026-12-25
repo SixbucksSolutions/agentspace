@@ -10492,11 +10492,17 @@ breakdown and says so**, and T02 takes a word of its own.
 - **N2, T02 is four stories, cap 5 hours**, and starts only once every T01 PR is merged. S01 waits on T01-S04's settings step and
   T01-S05's command, which the preface names; S02 on T01-S07's record; S03 on T01-S08's note; and S04 on them all, so it merges last.
   The release's cap is 12 hours.
-- **N3, the size:** [docs/plans/v1.14.json](plans/v1.14.json) holds 14 agents at once in T01 and 8 in T02, its one dev lead a turn
-  included, and T01 has 19 with the six it has. **The architect recommends an `xl` lease** asked by `--size`, as in v1.13-T01
-  (D192 L1, L6), kept for T02. It restarts the host and ends the architect's session, so it is Terry's word to the keeper.
+- **N3, the size:** [docs/plans/v1.14.json](plans/v1.14.json) counts 14 agents at once in T01 and 8 in T02, its one dev lead a turn
+  included and every story at once. As run, T01 peaks at 17, 11 subagents and six dev leads, since leads 1 and 4 take their stories in
+  turn, and T02 at 11, 7 and four. **The architect recommends a `2xl` lease for both turns**, asked by `--size`, and the host's disk at
+  128 GiB, both before T01. Terry, 11:12am Eastern, 2026-12-25: "I am more time sensitive than money", and "prices are a non factor".
+  - v1.13-T01 reached 15.9 of 16 cores with three heavy runs at once, and H1 gives `2xl` twelve.
+  - One full build of the workspace takes 9.3 GB, so twelve could need about 112. The disk is 50 GiB, and 33 GB of it was free that day.
+  - The lease restarts the host and ends the architect's session, and the disk goes past 64 GiB and under the 60% floor, so **each
+    waits on Terry's word to the keeper**. A volume never shrinks.
 - **N4, shared files:** S04, S05 and S07 of T01 each add to `box/system` and to the operator's list of what it carries, and S03 changes
-  the idle check there. They merge in story order, each with a rebase. T01-S01 SHOULD merge first, so the rest gain its slots. A
+  the idle check there. They merge in story order, each with a rebase. **T01-S01 MUST merge first**, so
+  the rest gain its slots: until it does, any size runs three. Each Windows check starts as soon as its PR is ready. A
   Windows lane that two stories need runs once, at the last head that touches it.
 - **N5, before any install, a live check on a throwaway `linux/arm64` host**, of a throwaway project, `v114-check`, on Terry's word,
   from a release build of `main`, with the way back in tested first:
