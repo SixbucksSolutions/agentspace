@@ -10477,7 +10477,7 @@ are A1, R1 and K1. The mechanisms are the architect's. RFC 2119 keywords; the ca
 - **L2 and L3 (#0524) read `~/.codex/thread_history*.sqlite-wal` alone, and only when it is not empty.** Seen that day: 20 minutes after
   the last turn, with two sessions open and idle, Codex wrote the main file once and deleted the `-wal` and `-shm`. By L2's first words that is
   proof with nobody at work, and L3 would print its line for every session left idle. A turn writes the `-wal` in the same instant as the rollout
-  line. If the rest of the idle watch shows a non-empty `-wal` made with nobody at work, L2 is dropped, and L3 keeps this rule. If Codex ever
+  line. An empty `-wal` is none: that day the background program made one of 0 bytes by itself, with every session closed. If the rest of the idle watch shows a non-empty `-wal` made with nobody at work, L2 is dropped, and L3 keeps this rule. If Codex ever
   stops using a `-wal`, both go quiet, and the rollout files alone are proof.
 - **S3 (#0525):** the settings are good only when both `codex sandbox -P agentspace -- /bin/true` and `codex sandbox -- /bin/true` exit 0. The
   first alone passes on a file with the profile and no `default_permissions`, the very fault S3 is for. The second alone decides whether a file
@@ -10490,8 +10490,10 @@ are A1, R1 and K1. The mechanisms are the architect's. RFC 2119 keywords; the ca
   that it is from agentspace's keeper, a peer, and not Terry's word.
 - **M1 (#0528):** the shared session's lines hold `"shared": true` too. A Codex terminal that runs alone, as one started with `-c` does, and an
   app-server on standard input are sessions of their own, and the short commands, such as `codex sandbox`, are none. An orphan whose
-  environment names both a Claude session and a Codex thread is Codex's when the background program carries that same Claude session's PID
-  and no other Codex runs in that session, and nobody's when one does.
+  environment names both a Claude session and a Codex thread is Codex's or Claude's by the
+  `CLAUDE_PID` that each Codex session's own process carries, read once: Claude's when none carries that PID; that Codex session's when
+  exactly one does and no other Codex ran inside the Claude session; and nobody's otherwise. A Codex session that has ended still counts, and
+  one whose environment could not be read makes it nobody's, never a "no".
 - **W1 (#0529):** the causes are `refused`, `not-listed`, `not-approved`, `unreadable`, `log`, `record`, `deploy`, `start`, `sync`, `bootstrap` and
   `place`. The file is still `run-refused`, and `refused` keeps its sentence, so an older build reads that one as before and the rest as no note.
   A note is written only where the host's folder is there already (D54 stands), and never over a run that holds the lock.
@@ -10697,3 +10699,15 @@ the key from `%LOCALAPPDATA%\agentspace\ca` (in fact the Claude app's package ca
 | **Q30** | **Closed (Terry, 2026-12-13, 5:52pm Eastern: "Accept Q30", the architect's recommendation).** ~~Does the quick start skip `sync`, `bootstrap` and `resync` on a provisioned host only while a fingerprint of what they send (the hash of `box/system`, the CA's fingerprint, the hash of `CLAUDE.md`, the localswim CLI's version and the operator's version) matches the one recorded at its last full run, making a full run when any differs, when none is recorded, or when the last full run is 7 days old or more? The architect recommends yes.~~ Yes: the fingerprint of those five, recorded at each full run, and a full run when any differs, when none is recorded, or when the last is 7 days old or more (D160 L2). | Closed, D160 |
 | **Q31** | **Closed (Terry, 2026-12-17, 8:48am Eastern: "drop it", the architect's recommendation).** ~~Is a cgroup for each agent session (#0299) built, or dropped? It would credit every process to its session exactly. It sizes nothing: F1 reads the whole host's figures (D177). The one turn it was worked out for left 1.1 to 4.7 CPU-seconds of 36 minutes to no session ([footprint.md](footprint.md)), before the sampler counted orphans at all, and D177's M1 and M2 count most of what is left. It would need a root service on every host that moves each running agent into a scope of its own. The architect recommends dropping it, and carding it again if a measured turn leaves a share worth finding.~~ Dropped, not done: it changes no lease's size, and what it would add is small beside a root service on every host. A measured turn whose share of CPU that no session accounts for is worth finding is carded anew, with its figures. | Closed, D178 |
 | **Q32** | Does `agentspace-host.agentspace`, the operator's name for agentspace's host, go with the old connection name (D199 O8)? The architect recommends keeping it: the operator, the keeper and the guard use it, and it is a way back in that needs no lease. | It stays |
+
+### D200. No connection from the internet reaches a host: checked at every start, and refused by the host itself
+
+**Terry, 2026-12-25: "can agentspace ensure that no public internet connections TO the box are allowed?", then "like every lease that starts a
+box, recheck security group rules?", and "v1.15" for its release.** RFC 2119 keywords; the capitals are load-bearing.
+- **#0535 is folded into v1.15's epic, #0337, whole, and archived.** It is not laid out, and the fold is not his word to lay out v1.15.
+- **Hosts keep their public IPv4.** He asked first whether it could go. The way out of the hosts' subnets is an internet gateway, which passes
+  IPv4 only for an instance that has a public address, and Session Manager dials out too. A NAT gateway would do it instead, and is not taken.
+- **What holds today:** the template's security group has no inbound rule, and nothing reads that back.
+- **What v1.15 builds:** every security group on the instance is read before each start and by each lease on a running host, and an inbound rule
+  stops the start and is said by the lease; and a firewall on the host refuses new connections but for loopback. SSH through Session Manager
+  reaches sshd from 127.0.0.1. Whether agentspace removes such a rule itself, and Windows hosts' form, are settled at layout.
