@@ -10774,3 +10774,18 @@ load-bearing.
   dead board connection's ports, which only a Linux host frees by itself (D191 F1 to F6).
 - **#0337 stays v1.16 under a new title**, "Hosts nobody can reach, and a region with no network that says so". v1.17 (#0338) does not move.
 - **Neither is laid out**, and neither MAY be broken into stories until Terry says so.
+
+### D203. The laptop's message queue is retired for Amazon SNS and SQS, in v1.16
+
+**Terry, 2026-12-25, on his own card #0537: "Let's not reverse port forward to webdis when SNS and SQS are running in the same region & zone", and
+"localhost AND EC2 can use AWS queues, localhost queues make it harder to play from agentspace". Then, typed to the architect that day: "fold 0537
+into the best release for it".** RFC 2119 keywords; the capitals are load-bearing.
+- **#0537 is folded whole into v1.16's epic, #0337, and archived.** The release was the architect's choice: v1.14 is laid out, v1.15 (#0536) holds
+  Windows and the GPU types, and v1.17 (#0338) is the far end of the roadmap, while v1.16 held two cards. It is not laid out.
+- **The old folder on the laptop is kept with a README alone,** which says that the queue is retired and points to agentspace's docs of the new way.
+- **Every project's board watcher reads from the old queue today,** through its relay (`claude-localswim-watcher`). The watchers MUST be moved, and
+  shown to work, before the old folder is emptied.
+- **The pattern is v1.14's:** an SNS topic that delivers raw messages to an SQS queue (D197 K1 to K7).
+- **To settle at layout:** how a project that is not on agentspace gets the right to read and to send, and what happens on the laptop while its AWS
+  sign-in is expired, since the old queue needs none.
+- **It does not change how agents talk to each other.** That stays Claude Code's cross-session messaging (D114).

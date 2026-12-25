@@ -494,7 +494,8 @@ lease API: projects ask for compute and get a way to SSH in, without knowing wha
 - **v1.15 is now Support GPU instance types (#0536), and the releases after it moved down one** (Terry, 1:06pm Eastern, 2026-12-25: "push 1.15
   and 1.16 up a version. The new 1.15 is 'support GPU instance types'"; D201): a lease MAY ask for a g6 or g6e host, for Unreal Engine work, on Windows.
   #0337 is v1.16 and #0338 is v1.17; the bullets above name them as they were numbered then. **#0337's Windows work moved into v1.15** (Terry, the
-  same day: "1.16 (wiindows hosts) into 1.15"; D202): #0274, #0313, #0275, #0272 and a Windows host's GitHub token. v1.16 keeps #0535 and #0498.
+  same day: "1.16 (wiindows hosts) into 1.15"; D202): #0274, #0313, #0275, #0272 and a Windows host's GitHub token. v1.16 keeps #0535 and #0498,
+  and takes #0537, the laptop's message queue retired for Amazon SNS and SQS (Terry, the same day: "fold 0537 into the best release for it"; D203).
   None of the three MAY be broken into stories until Terry says so.
 - **agentspace's own old connection name, `agentspace-project.agentspace`, is switched off** on Terry's word (done by 12:07pm Eastern, 2026-12-25; D199), by ssh
   configuration on the laptop alone, with no code change. Sessions MUST be started on `host-001.agentspace.project.agentspace`. No
