@@ -896,11 +896,15 @@ reads before it prints it").
        808 and 809).
    - **From #0459's merge (76a7841, 2026-12-14; D165 R10, R10a), every pull request's head MUST
      also pass `pwsh -NoProfile -File scripts/check-plants-apply.ps1`**, in an extraction of the
-     head: exit 0 with `Plants: <n> checked, <n> apply, 0 stale.` It answers the same in a
-     checkout and an extraction. A plant MUST be called stale only on this check's word, never
-     on a plain `git apply --check` in an extraction, which refuses every plant on a `.ps1` file
-     for its line endings alone (#0449 was that misreading). To run a plant in an extraction,
-     apply it with `git apply --ignore-whitespace`.
+     head: exit 0 with
+     `Plants: <n> patches checked, <n> apply, 0 stale; <m> made by <k> scripts checked, <m> apply, 0 stale.`
+     **From #0523 (E1.14-T01-S02; D197 F2) it covers the plants the scripts under
+     `conformance/*/plants` make too**, by running each with `-Check`: a made plant whose text the
+     code no longer holds is a `STALE` line, and the head MUST NOT be merged with one. It answers
+     the same in a checkout and an extraction. A plant MUST be called stale only on this check's
+     word, never on a plain `git apply --check` in an extraction, which refuses every plant on a
+     `.ps1` file for its line endings alone (#0449 was that misreading). To run a plant in an
+     extraction, apply it with `git apply --ignore-whitespace`.
 4. **Prove a harness before calling a defect.** In v0.05 a no-stdout run first "showed" exit 0,
    because the harness gave the child a hidden console; with no console the build was right.
    **Before a conformance run against a build, check that every `AGENTSPACE_*_CMD` names a file

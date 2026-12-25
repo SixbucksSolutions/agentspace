@@ -13,26 +13,35 @@
 #            <Out>\patches\<rrN>.patch.
 #   -Ref     The commit whose tree is planted; HEAD by default.
 #   -Plants  The plants to make; rr1 to rr14 by default.
+#   -Check   Make nothing: say for every definition whether its text is still found, reading the tree this
+#            script stands in (scripts/plant-maker-check.ps1, which gives the lines and the exit codes). It
+#            takes no other parameter, needs no -Out and runs neither git nor tar.
 #
 # Each plant is one exact edit under crates\: its text MUST be found exactly once in its file, and the file's hash
 # MUST change, or the script stops (a plant that changes nothing would read as a pass). A plant whose exact text is
 # empty stops the script before any tree is extracted, naming the plant. It prints one line per plant, naming the
 # plant and its file relative to the tree, and no other path. It runs under pwsh 7 on Windows or Linux, with git and
 # tar on PATH.
+[CmdletBinding(DefaultParameterSetName = 'Make')]
 param(
-  [Parameter(Mandatory)][string]$Out,
-  [string]$Ref = 'HEAD',
-  [string[]]$Plants = @('rr1', 'rr2', 'rr3', 'rr4', 'rr5', 'rr6', 'rr7', 'rr8', 'rr9', 'rr10', 'rr11', 'rr12', 'rr13', 'rr14')
+  [Parameter(Mandatory, ParameterSetName = 'Make')][string]$Out,
+  [Parameter(ParameterSetName = 'Make')][string]$Ref = 'HEAD',
+  [Parameter(ParameterSetName = 'Make')][string[]]$Plants = @('rr1', 'rr2', 'rr3', 'rr4', 'rr5', 'rr6', 'rr7', 'rr8', 'rr9', 'rr10', 'rr11', 'rr12', 'rr13', 'rr14'),
+  [Parameter(Mandatory, ParameterSetName = 'Check')][switch]$Check
 )
 $ErrorActionPreference = 'Stop'
+# Under -Check, a failure of the script is exit 2, with no path (its text can hold one).
+trap { if ($Check) { Write-Output 'FAIL The plants could not be checked.'; exit 2 } else { break } }
 $repo = (Resolve-Path (Join-Path (Join-Path (Join-Path $PSScriptRoot '..') '..') '..')).Path
 $utf8 = [Text.UTF8Encoding]::new($false)
+. (Join-Path $repo 'scripts/plant-maker-check.ps1')
 
 # Each plant: the file, its exact text and its replacement (line feeds only; a checkout's carriage returns are
 # dropped from both before the edit), and the fault it makes, as the README's table gives it. Written against
-# E1.05-T01-S01's commits 633bb26 (the EC2 driver) and 57df72c (the lease CLI); rr13's text is 57df72c's too, and its
-# Rust test came in f7f5532; rr6's is rewritten against show's strict `>` of D156 T12; rr14's is the operator's
-# retire as f173fed left it.
+# E1.05-T01-S01's commits 633bb26 (the EC2 driver) and 57df72c (the lease CLI); rr13's Rust test came in f7f5532;
+# rr6's, rr8's and rr13's were written again against 304187f's code (E1.14-T01-S02, #0523; D197 F1), after later
+# changes left their texts found no times, and make the same faults; rr14's is the operator's retire as f173fed
+# left it.
 $defs = [ordered]@{
   rr1 = @{
     File = 'crates/agentspace-driver-ec2/src/host.rs'
@@ -105,10 +114,10 @@ $defs = [ordered]@{
   rr6 = @{
     File = 'crates/agentspace-cli/src/commands/show.rs'
     Old = @'
-        if !pending || now.saturating_sub(begun) > bound {
+        if stands == Stands::Settled || now.saturating_sub(wait.begun) > wait.bound {
 '@
     New = @'
-        if !pending || now.saturating_sub(begun) > bound || bound > 0 {
+        if stands == Stands::Settled || now.saturating_sub(wait.begun) > wait.bound || wait.bound > 0 {
 '@
     Fault = '--wait is read and ignored: the command answers at once'
   }
@@ -125,10 +134,10 @@ $defs = [ordered]@{
   rr8 = @{
     File = 'crates/agentspace-cli/src/parse.rs'
     Old = @'
-            if flag.name != "state" && flags.iter().any(|(n, _)| n == flag.name) {
+            if !may_repeat(sub, flag.name) && flags.iter().any(|(n, _)| n == flag.name) {
 '@
     New = @'
-            if flag.name != "state" && flag.name != WAIT && flags.iter().any(|(n, _)| n == flag.name) {
+            if !may_repeat(sub, flag.name) && flag.name != WAIT && flags.iter().any(|(n, _)| n == flag.name) {
 '@
     Fault = 'A second --wait is accepted'
   }
@@ -186,10 +195,10 @@ $defs = [ordered]@{
     File = 'crates/agentspace-cli/src/commands/create.rs'
     Old = @'
     let begun = flag(cmd, WAIT).map(|_| (world.now)());
-    let doc = create_once(cmd, world, reader)?;
+    let (doc, checked) = create_once(cmd, world, reader)?;
 '@
     New = @'
-    let doc = create_once(cmd, world, reader)?;
+    let (doc, checked) = create_once(cmd, world, reader)?;
     let begun = flag(cmd, WAIT).map(|_| (world.now)());
 '@
     Fault = 'create --wait counts its bound from the end of its create, not from the command''s start'
@@ -207,11 +216,18 @@ $defs = [ordered]@{
   }
 }
 
+if ($Check) {
+  # $Plants is the default list here: -Plants cannot be given with -Check.
+  $result = Invoke-PlantMakerCheck -Root $repo -Defs $defs -Listed $Plants -Under 'crates/'
+  $result.Lines
+  exit $result.Code
+}
+
 $asked = @($Plants | ForEach-Object { $_ -split ',' } | Where-Object { $_ })
 foreach ($pl in $asked) {
   if (-not $defs.Contains($pl)) { throw "No plant is named $pl." }
   $d = $defs[$pl]
-  if ([string]::IsNullOrEmpty($d.Old) -or [string]::IsNullOrEmpty($d.File)) { throw "$pl`: its exact text is empty ($($d.Fault))." }
+  if ((-not $d.Edits -and [string]::IsNullOrEmpty($d.Old)) -or [string]::IsNullOrEmpty($d.File)) { throw "$pl`: its exact text is empty ($($d.Fault))." }
   if (-not $d.File.StartsWith('crates/', [StringComparison]::Ordinal)) { throw "$pl`: its file is not under crates/." }
 }
 
@@ -230,11 +246,9 @@ foreach ($pl in $asked) {
   $path = Join-Path $tree $d.File
   $before = [IO.File]::ReadAllText($path, $utf8) -replace "`r`n", "`n"
   $hashBefore = (Get-FileHash $path).Hash
-  $old = $d.Old -replace "`r`n", "`n"
-  $new = $d.New -replace "`r`n", "`n"
-  $count = ([regex]::Matches($before, [regex]::Escape($old))).Count
-  if ($count -ne 1) { throw "$pl`: the text to plant was found $count times, not once." }
-  $after = $before.Replace($old, $new)
+  $edit = Edit-PlantText -Text $before -Def $d
+  if ($edit.Why) { throw "$pl`: $($edit.Why)." }
+  $after = $edit.Text
   [IO.File]::WriteAllText($path, $after, $utf8)
   if ((Get-FileHash $path).Hash -eq $hashBefore) { throw "$pl`: the file did not change." }
   # The patch, relative to the tree root, from the unplanted text and the planted file.
