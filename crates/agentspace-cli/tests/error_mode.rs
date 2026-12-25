@@ -250,6 +250,12 @@ fn success_doc(ended: &Ended) -> Value {
         String::from_utf8_lossy(&ended.stderr)
     );
     assert!(ended.stderr.is_empty(), "Nothing is written to stderr");
+    one_document(ended)
+}
+
+/// The document on stdout, whatever stderr holds.
+#[track_caller]
+fn one_document(ended: &Ended) -> Value {
     let text = std::str::from_utf8(&ended.stdout).expect("Stdout is UTF-8");
     assert!(
         text.ends_with('\n') && text.matches('\n').count() == 1,
@@ -362,7 +368,17 @@ fn a_get_that_starts_a_run_from_error_mode_0_shows_no_dialog_and_prints_the_leas
     );
     let before = t.read("leases.json");
     let ended = run_bounded(t.command(&["lease", "get", ID]), "get");
-    let doc = success_doc(&ended);
+    assert_eq!(
+        ended.status,
+        Some(0),
+        "The answer is the lease, not an error"
+    );
+    // From v1.14 the one warning line says that the start failed (D197 W4), so the start was reached.
+    assert_eq!(
+        String::from_utf8_lossy(&ended.stderr),
+        "agentspace lease get: warning: The lease's host is not ready: a try at setting it up could not be started. agentspace's keeper can say why. The lease stays pending, and a later try can still place it.\n"
+    );
+    let doc = one_document(&ended);
     assert_eq!(doc["state"], "pending");
     assert_eq!(doc["id"], ID);
     assert_eq!(

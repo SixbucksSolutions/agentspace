@@ -1602,7 +1602,7 @@ mod tests {
                     f.list("another");
                 }
                 // A host on another platform is another host.
-                f.hosts_with(&[&rec(other, "ready", "")]);
+                f.hosts_with(&[&failed_on(other, "")]);
                 let before = f.registry();
                 let want = if listed {
                     PendingCheck::NotApproved
@@ -1612,7 +1612,7 @@ mod tests {
                 assert_eq!(f.check_on("other", platform), want, "{platform}");
                 assert!(f.starts().is_empty(), "{platform}");
                 assert_eq!(f.registry(), before, "{platform}");
-                f.hosts_with(&[&rec(platform, "creating", "")]);
+                f.hosts_with(&[&failed_on(platform, "")]);
                 comes_free(&f.ctx.home);
                 let with_record = f.check_on("other", platform);
                 assert_eq!(with_record, PendingCheck::Started, "{platform}");
