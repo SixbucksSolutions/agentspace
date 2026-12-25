@@ -3025,6 +3025,8 @@ mod remote {
 
     const NINE: &str = "2026-12-01T09:00:00Z";
     const TEN: &str = "2026-12-01T10:00:00Z";
+    /// `TEN` with a fraction, as Codex writes its times.
+    const TEN_AND_A_FRACTION: &str = "2026-12-01T10:00:00.123Z";
     const ELEVEN: &str = "2026-12-01T11:00:00Z";
 
     /// Seconds from the Unix epoch, by the real clock.
@@ -3127,13 +3129,14 @@ mod remote {
         );
     }
 
-    /// D197 L1: a host where Codex alone works, with no `~/.codex/archived_sessions`.
-    // Plant: ka29-codex-unread.
+    /// D197 L1: a host where Codex alone works, with no `~/.codex/archived_sessions`. Its newest time
+    /// has a fraction.
+    // Plants: ka29-codex-unread; the fraction is taken out of Codex's pattern.
     #[test]
     fn codex_alone_at_work_is_read() {
         let p = place();
-        p.put_now(ROLLOUT, &(codex(NINE) + &codex(TEN)));
-        assert_eq!(p.read(), found(Some(TEN), None));
+        p.put_now(ROLLOUT, &(codex(NINE) + &codex(TEN_AND_A_FRACTION)));
+        assert_eq!(p.read(), found(Some(TEN_AND_A_FRACTION), None));
     }
 
     /// D197 L1: a subagent has a rollout file of its own beside its session's.

@@ -745,8 +745,8 @@ pub(crate) fn panic_reason(message: &str) -> String {
 /// **Codex's pattern is the stricter one**: Codex is updated at every host's boot, so a time in a
 /// form the keeper does not know MUST count as no proof, where a transcript's makes the host
 /// unreadable. A day that its month does not have, such as 31 February, passes the pattern, and
-/// makes the host unreadable too. Nothing else under `~/.codex` is read (D197 L4). An older host, or one with no
-/// `~/.codex`, answers as it did before.
+/// makes the host unreadable too. Nothing else under `~/.codex` is read (D197 L4). A host with no
+/// `~/.codex` answers as it did before.
 ///
 /// **Each `grep` has `-a`**: a file with a NUL byte in it is one `grep` takes for a binary file, and
 /// it then prints a message in place of the times.
