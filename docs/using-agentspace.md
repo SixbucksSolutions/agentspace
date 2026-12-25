@@ -401,7 +401,7 @@ installed on every Linux host, the newest at each boot; Codex is not on a Window
 | **Its route to the project's own keeper on the laptop** | Cross-session messaging, as above | None of its own: through Terry. So that keeper SHOULD take a TTL that covers the work, and renew it without being asked |
 | **Between sessions of one host** | Cross-session messaging, as above | `codex queue` ([Messages between Codex sessions](#messages-between-codex-sessions)) |
 | **Its sandbox** | None that stands between it and agentspace's programs | Codex's own, with settings that agentspace puts on the host ([Codex's sandbox on a host](#codexs-sandbox-on-a-host)) |
-| **Counted by agentspace's sampler**, which records a host's load | Yes, as an agent and a session (D177) | Yes: each agent at work, each `codex exec` as a session, and all interactive Codex on a host as one shared session (D197 M1, M2). No plan is sized by it yet: the sizes were fitted on Claude Code alone (D131, D197 M4) |
+| **Counted by agentspace's sampler**, which records a host's load | Yes, as an agent and a session (D177) | Yes: each agent at work, each `codex exec` as a session, and interactive Codex as one session that the whole host shares (D197 M1, M2). No plan is sized by it yet: the sizes were fitted on Claude Code alone (D131, D197 M4) |
 
 - **A long command that writes nothing SHOULD still run under `agentspace-touch --`**, for Codex as for
   Claude Code ([Proof of life](#proof-of-life)): neither writes a line while it waits.

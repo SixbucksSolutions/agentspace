@@ -483,18 +483,22 @@ RFC 2119 keywords; the capitals are load-bearing.
 How a project's agent measures the CPU and memory of a turn on its lease
 ([D33](docs/decisions.md#d33-v003-measures-each-agent-sessions-process-tree-split-into-the-session-and-its-tool-calls)).
 It is written for any project; agentspace is only the first to use it. Two tools do it:
-`agentspace-sample` records every Claude Code session on the box, and `agentspace-footprint`
-summarizes the record.
+`agentspace-sample` records every Claude Code session on the box and, from v1.14, every Codex one, and
+`agentspace-footprint` summarizes the record.
 
-- **A turn is the work between `start` and `stop`.** It MUST run in Claude Code sessions on the
+- **A turn is the work between `start` and `stop`.** It MUST run in Claude Code or Codex sessions on the
   box, over `ssh <alias>` or the desktop app's SSH environment (lease step 3). A session on the
   laptop is not recorded, so the agent that runs the steps below from the laptop is not part of
   the measurement.
-- **The record covers every Claude Code session on the box, every project's.** Each session row
+- **The record covers every such session on the box, every project's.** Each session row
   is labelled with the last folder of its cwd and the first 8 characters of its `session` id,
   such as `myproject 41872-35`. A session whose working directory cannot be read is recorded
-  with cwd "", and agentspace-footprint labels it `?`. The project's own rows are the ones whose
-  folder is its checkout, and `--json` lists each session's cwd in full.
+  with cwd "", and agentspace-footprint labels it `?`. The project's own rows are the ones
+  whose folder is its checkout, and `--json` lists each session's cwd in full.
+- **Interactive Codex on the box shares one session**, whose row is `Codex shared <the first 8 characters
+  of its ID>` and names no folder, so one project's part of it cannot be told from another's. A `codex
+  exec`, and a terminal started so that it runs alone, have rows of their own (D197 M1;
+  [docs/footprint.md, "Which Codex process is which"](docs/footprint.md#which-codex-process-is-which)).
 - **The host and concurrency figures are box-wide.** They include other projects' sessions, the
   sampler, and work outside any session. A project MUST read its turn from its own session rows,
   or make sure no other project's session runs during the turn.
@@ -504,7 +508,9 @@ summarizes the record.
 - **A third tool, `agentspace-agents`, divides each session's tool calls among its agents**, from
   the same record and the sessions' transcripts. It joins each session to a transcript its lines
   name. When they name none it can use, it looks for one by working directory and time, and a note
-  says so. It leaves out the lines of a session that has ended
+  says so. **When Codex worked in the turn, it MUST be given Codex's session files too**, on the box as
+  `--codex ~/.codex/sessions --codex ~/.codex/archived_sessions`; without them it counts none of
+  Codex's agents, and a note says so. It leaves out the lines of a session that has ended
   ([docs/footprint.md, "Measure a new project"](docs/footprint.md#measure-a-new-project)).
 
 Before step 1:
@@ -715,9 +721,9 @@ asks of it:
 - **Holding a lease costs a running host** (F8), so a lease that is no longer needed SHOULD be
   released at once.
 - **A host with no proof of life for 60 minutes has every live lease on it released, and powers
-  itself off** (F10, F13, F14). Proof is any Claude Code session's work on the host, a stamp of
-  `agentspace-touch`, a Linux host's SSH connection and its boot, and the keeper also counts the
-  time a `lease touch`, a `create` or a `renew` recorded
+  itself off** (F10, F13, F14). Proof is any Claude Code or, from v1.14, Codex session's work on
+  the host, a stamp of `agentspace-touch`, a Linux host's SSH connection and its boot, and the keeper
+  also counts the time a `lease touch`, a `create` or a `renew` recorded
   ([operator.md, The proof of life](docs/operator.md#the-proof-of-life); [keeper.md, The idle
   backstop](docs/keeper.md#the-idle-backstop)). **The keeper releases; it stops no host.** A
   resident lease is no exception, and an open session and CPU work are not proof: a connection
