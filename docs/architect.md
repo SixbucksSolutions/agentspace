@@ -355,7 +355,9 @@ deliberately red tests green.** A dev lead's brief carries these.
   running, which load made rarer. Once a cause is known, the done-when is rewritten to reach it, as
   #0210's was.
 - **A loaded run records its load**, by the sibling run's log times beside it, never by assuming
-  one ran.
+  one ran. That is the laptop's way. On agentspace's EC2 host a loaded run MUST use the gate's
+  `--alone`, start its own load inside its command, and record that load with its start and end times
+  (D197 H2, from #0522's merge).
 - **Before every launch the dev lead counts the tasking's heavy runs against the laptop's three**,
   the isolation guard's own child suite included.
 - **The operator conformance suite takes about 30 minutes in two lanes**, and a story that changes
@@ -1022,25 +1024,36 @@ through `scripts\heavy-gate.ps1` like any other.
   check in another checkout goes through it too, or holds a slot with `-HoldMinutes`, so the dev
   lead's runs count it.
 - **On agentspace's EC2 host, every heavy run goes through `scripts/heavy-gate.sh`** (D139 E5, from
-  #0358's merge): three slots held with `flock`, the same `<Out>/<Name>.exit` form, each run in its
+  #0358's merge): slots held with `flock`, the same `<Out>/<Name>.exit` form, each run in its
   own build folder on the root filesystem from its own extraction, debug information off. `/tmp` is
   a 1.9 GB tmpfs, and one debug build of the workspace's tests took 9.3 GB.
-  - **Its forms:** `scripts/heavy-gate.sh --out <folder> --name <nnn-what> [--slots 1|2] -- <command...>`
-    for a run, and `scripts/heavy-gate.sh --hold-minutes <n> [--slots 1|2]` for a hold of a run made
-    elsewhere. The slots are lock files in `~/.agentspace-gate` (`HEAVY_GATE_DIR` names another
-    folder, and it MUST NOT be set outside the tests). The gate refuses an `--out` or a `CARGO_TARGET_DIR` under `/tmp` or on a
-    tmpfs, and sets `CARGO_PROFILE_DEV_DEBUG=0` and `CARGO_PROFILE_TEST_DEBUG=0` unless the caller
-    set them. It exits with the command's exit code, 2 for a usage error and 125 when the gate
-    itself fails. The command runs without the lock descriptors, so a gate killed with SIGKILL frees
-    its slot while its command may still run.
-  - **Its tests are `scripts/test-heavy-gate.sh`**: seven cases on a throwaway gate folder, about 20
+  - **The slots follow the host's size** (D197 H1, from #0522's merge): the smaller of cores / 2 + 1
+    and MemTotal in KiB / (5 * 1048576), in whole numbers, at least 1 and at most 12. That is 1 on
+    `xs` and `s`, 3 on `m`, 5 on `l`, 9 on `xl` and 12 on `2xl`.
+  - **Its forms:** `scripts/heavy-gate.sh --out <folder> --name <nnn-what> [--slots 1|2 | --alone] -- <command...>`
+    for a run, and `scripts/heavy-gate.sh --hold-minutes <n> [--slots 1|2 | --alone]` for a hold of a
+    run made elsewhere. On a host with one slot, `--slots 2` takes that one and says so. `--alone`
+    takes every slot, 3 at least, since an older copy of the gate runs three whatever the size, and
+    MUST NOT be given with `--slots` (D197 H2).
+    The slots are lock files in `~/.agentspace-gate` (`HEAVY_GATE_DIR` names another folder, and it
+    MUST NOT be set outside the tests). The gate refuses an `--out` or a `CARGO_TARGET_DIR` under
+    `/tmp` or on a tmpfs, and sets `CARGO_PROFILE_DEV_DEBUG=0` and `CARGO_PROFILE_TEST_DEBUG=0` unless
+    the caller set them. It exits with the command's exit code, 2 for a usage error and 125 when the
+    gate itself fails. The command runs without the lock descriptors, so a gate killed with SIGKILL
+    frees its slot while its command may still run.
+  - **A run, not a hold, is refused with exit 125** when the disk of its `--out`, or of
+    `CARGO_TARGET_DIR` when set, has under 5 GiB free or its free space cannot be read (D197 H3). It
+    is checked before the wait and again once the slots are held, and no run file is written.
+  - **Its tests are `scripts/test-heavy-gate.sh`**: sixteen cases on throwaway gate folders, about 70
     seconds. `HEAVY_GATE_TEST_ROOT` MAY name the folder they work in (default
-    `~/.agentspace-gate-tests`), and it MUST NOT be under `/tmp`.
+    `~/.agentspace-gate-tests`), and it MUST NOT be under `/tmp`. `HEAVY_GATE_OLD_SCRIPT` MAY name a
+    real older copy of the gate, run beside the new one. `HEAVY_GATE_TEST_CORES` and
+    `HEAVY_GATE_TEST_MEM_KIB` stand for the host's size, and MUST NOT be set outside the tests.
   - **The host's toolchain has the `x86_64-pc-windows-msvc` target** (installed by the architect,
     2026-12-05), for the compile check of Windows code that review step 3 names. A host rebuilt
     from scratch needs `rustup target add x86_64-pc-windows-msvc` again.
-  - **A gated command MUST NOT itself call the gate:** three such runs can hold every slot while
-    their inner calls wait, and none ends.
+  - **A gated command MUST NOT itself call the gate:** such runs can hold every slot while their
+    inner calls wait, and none ends. Under `--alone`, one is enough.
 - **Learned in v1.08-T01, 2026-12-15, one Windows runner for four stories:**
   - **The runner MUST end its turn after each step, and while a run goes on in the background.** A
     message to a laptop session in mid-turn waits until the turn ends. One turn held open over the
