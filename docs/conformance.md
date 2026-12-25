@@ -6237,8 +6237,8 @@ role result is named as `role:<key>`.
 |---|---|---|
 | `rc5-no-note` | A refused run writes no note; the other causes do | `role:provision-result`, `-result-role`, `-send`, `-send-role`, `-half-made` and `role:note-removed` |
 | `rc11-note-kept` | A run that ends well does not remove the note | `removed`, `removed-quick`, `left`, `refused-lease`, `kept-while-running`, `unwritable` and `role:note-removed` |
-| `rc12-note-any-failure` | Every failed run writes `refused` | `not-listed`, `not-approved`, `unreadable-list`, `unreadable-registry`, `log-folder`, `log-lock`, `deploy`, `deploy-signin`, `deploy-leases`, `start`, `sync`, `bootstrap`, `record-start`, `record-end`, `record-quick`, `replaced` and `role:note-early` |
-| `sn1-only-refused` | A failure other than a refusal writes no note | The results `rc12` tags, and `place-call`, `place-lease` and `unwritable` |
+| `rc12-note-any-failure` | Every failed run writes `refused` | `not-listed`, `not-approved`, `unreadable-list`, `unreadable-registry`, `log-folder`, `log-lock`, `deploy`, `deploy-signin`, `deploy-leases`, `start`, `sync`, `bootstrap`, `record-start`, `record-end`, `record-quick`, `place-call`, `place-lease`, `replaced` and `role:note-early` |
+| `sn1-only-refused` | A failure other than a refusal writes no note | The results `rc12` tags, and `unwritable` |
 | `sn2-step-before-refused` | A refusal is noted under its step's name | The five refused provisioning runs of the role file |
 | `sn3-removed-as-it-begins` | The run removes any note as it records its start | `kept-while-running` |
 | `sn4-early-makes-folder` | A step 1 failure makes the host's folder and notes there | `early-no-folder` |

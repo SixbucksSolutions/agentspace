@@ -352,7 +352,7 @@ if (Get-Selected 'record-quick') {
 
 # ---- A placement that fails ----------------------------------------------------------------------------------------
 if (Get-Selected 'place-call') {
-  $name = "${pv}: a placement that fails as a whole, the lease state lock being held, warns and exits 0 as before and leaves the note of place (plants sn1-only-refused, sn8-place-none)"
+  $name = "${pv}: a placement that fails as a whole, the lease state lock being held, warns and exits 0 as before and leaves the note of place (plants rc12-note-any-failure, sn1-only-refused, sn8-place-none)"
   Invoke-HpInHome -Name $name -Body {
     param($h, $s)
     Initialize-SnHome $h $s -Rules @((Get-SnHeldRule))
@@ -377,7 +377,7 @@ if (Get-Selected 'place-call') {
   }
 }
 if (Get-Selected 'place-lease') {
-  $name = "${pv}: a lease that cannot be placed, a person's file being at its alias, exits 0 as before and leaves the note of place (plants sn1-only-refused, sn8-place-none)"
+  $name = "${pv}: a lease that cannot be placed, a person's file being at its alias, exits 0 as before and leaves the note of place (plants rc12-note-any-failure, sn1-only-refused, sn8-place-none)"
   Invoke-HpInHome -Name $name -Body {
     param($h, $s)
     Initialize-SnHome $h $s -State 'ready'
