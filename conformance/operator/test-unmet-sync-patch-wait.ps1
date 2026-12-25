@@ -175,9 +175,10 @@ function Initialize-WaitHome {
 function Invoke-Sync($H, $S, [string[]]$Arguments = @('sync', '-Host', 'agentspace')) { Invoke-HpOperator -H $H -S $S -Arguments $Arguments }
 
 # What a run of `sync` makes before the patch wait (the start and wait of a host launched long ago, rows 1 to 4) and after
-# it (rows 5, 6 and 9: the folder, the CLAUDE.md copy and the push; rows 7 and 8 are skipped, with no go on PATH).
+# it (rows 5, 6, 6a and 9: the folder, the CLAUDE.md copy, Codex's rules and the push; rows 7 and 8 are skipped, with no
+# go on PATH).
 $pre = @('aws ec2 describe-instances', 'aws ec2 describe-instances', 'ssh:sync', 'scp', 'scp', 'ssh:sync')
-$post = @('ssh:sync', 'scp', 'ssh:push')
+$post = @('ssh:sync', 'scp', 'ssh:sync', 'ssh:push')
 $get1 = 'aws ssm get-command-invocation'
 $round = @('aws ssm describe-instance-information', 'aws ssm send-command', 'aws ssm get-command-invocation')
 $diiOnly = @('aws ssm describe-instance-information')
@@ -689,11 +690,11 @@ if (Get-Selected 'failed-later-row') {
 # for v1.0-T00, pin L2), the deploy, the instance ID read, the two start and waits' describe-instances, the sync, and bootstrap.
 function Get-ProvisionWant([string[]]$Wait, [switch]$Create) {
   @('aws cloudformation describe-stacks') + $(if ($Create) { @('aws ssm get-parameter') } else { @() }) + @('aws cloudformation deploy', 'aws cloudformation describe-stacks') + @(1..4 | ForEach-Object { 'aws ec2 describe-instances' }) +
-  @('ssh:sync', 'scp', 'scp', 'ssh:sync') + $Wait + @('ssh:sync', 'scp', 'ssh:push') + @(1..2 | ForEach-Object { 'aws ec2 describe-instances' }) + @('ssh:bootstrap') +
+  @('ssh:sync', 'scp', 'scp', 'ssh:sync') + $Wait + @('ssh:sync', 'scp', 'ssh:sync', 'ssh:push') + @(1..2 | ForEach-Object { 'aws ec2 describe-instances' }) + @('ssh:bootstrap') +
   # The resync after the bootstrap (D132): the start and wait, then sync again, whose wait finds the stand-in's last
   # answer at once, one round. Its install is followed by the one scp that reads back the install's warnings
   # (D138 S1, ruled a third time for #0350), before the wait's calls.
-  @(1..2 | ForEach-Object { 'aws ec2 describe-instances' }) + @('ssh:sync', 'scp', 'scp', 'ssh:sync', 'scp') + $round + @('ssh:sync', 'scp', 'ssh:push')
+  @(1..2 | ForEach-Object { 'aws ec2 describe-instances' }) + @('ssh:sync', 'scp', 'scp', 'ssh:sync', 'scp') + $round + @('ssh:sync', 'scp', 'ssh:sync', 'ssh:push')
 }
 $pv = 'operator.md#provision'
 $provisionSteps = 'run begun,deploy done,start done,sync done,bootstrap done,resync done,record done,place done placed=0,run done'
@@ -781,7 +782,7 @@ if (Get-Selected 'deploy-wait') {
     param($h, $s)
     # deploy -Host on a host whose stack exists: the seam covers every program the run starts but go and ssh-keygen
     # (operator.md, Q30), PATH holds no go, and the real ssh-keygen makes the host's key against the throwaway CA, as for sync.
-    $post = @('ssh:sync', 'scp', 'ssh:push')
+    $post = @('ssh:sync', 'scp', 'ssh:sync', 'ssh:push')
     $want = @('aws cloudformation describe-stacks', 'aws cloudformation deploy', 'aws cloudformation describe-stacks', 'aws ec2 describe-instances', 'aws ec2 describe-instances', 'ssh:sync', 'scp', 'scp', 'ssh:sync')
     foreach ($form in @(@{ Answers = @((New-Answer 'pending'), (New-Answer 'patched')); Wait = ($round + $round); Failed = $false }, @{ Answers = @((New-Answer 'failed')); Wait = $round; Failed = $true })) {
       Initialize-ProvisionHome $h $s -Get $form.Answers -Ready

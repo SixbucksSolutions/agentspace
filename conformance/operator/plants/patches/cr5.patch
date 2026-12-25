@@ -1,0 +1,15 @@
+diff --git a/crates/agentspace-windows/src/lib.rs b/crates/agentspace-windows/src/lib.rs
+index e9bf655..c4ad8a3 100644
+--- a/crates/agentspace-windows/src/lib.rs
++++ b/crates/agentspace-windows/src/lib.rs
+@@ -99,7 +99,9 @@ impl HostPlatform for Windows {
+             claude_folder_command: encoded::remote_command(scripts::MAKE_CLAUDE_FOLDER)?,
+             claude_md_path: CLAUDE_MD.to_string(),
+             // No Codex rules on Windows, so `sync` runs nothing for them there (D97; D197 R3).
+-            codex_rules_command: None,
++            codex_rules_command: Some(
++                "/usr/local/bin/agentspace-codex-rules 2>/dev/null".to_string(),
++            ),
+             localswim: LocalswimTarget {
+                 goos: "windows",
+                 goarch: "amd64",

@@ -1,0 +1,18 @@
+diff --git a/crates/agentspace-sync/src/syncing.rs b/crates/agentspace-sync/src/syncing.rs
+index 1732cfe..1dc0b01 100644
+--- a/crates/agentspace-sync/src/syncing.rs
++++ b/crates/agentspace-sync/src/syncing.rs
+@@ -434,7 +434,12 @@ pub(crate) fn run_from_start(
+ 
+     // Then Codex's rules, with or without a CLAUDE.md on the laptop: the host's file is joined again
+     // from what is there now (D197 R3).
+-    codex_rules(remote, alias, rows, say);
++    if let Some(command) = &rows.codex_rules_command {
++        check(
++            ssh_to(remote, alias, command)?,
++            "agentspace: Codex's rules on the instance could not be brought up to date.",
++        )?;
++    }
+ 
+     // Step 7: the localswim CLI, when the laptop can build it, for the host's platform.
+     localswim(places, plan, platform, rows, say, remote, seams, shared)?;

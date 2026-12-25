@@ -40,7 +40,9 @@ fn expected(rig: &Rig, wait: Want) -> Vec<String> {
 }
 
 /// The ssh and scp calls of a sync that ran every row: the install is `ssh#2`.
-const ALL_ROWS: [&str; 6] = ["ssh#1", "scp#1", "scp#2", "ssh#2", "ssh#3", "scp#3"];
+const ALL_ROWS: [&str; 7] = [
+    "ssh#1", "scp#1", "scp#2", "ssh#2", "ssh#3", "scp#3", "ssh#4",
+];
 /// The ssh and scp calls of a sync that stopped at the wait, after row 4.
 const THROUGH_ROW_4: [&str; 4] = ["ssh#1", "scp#1", "scp#2", "ssh#2"];
 

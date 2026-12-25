@@ -109,14 +109,14 @@ function Get-RiyRunPlan {
   & $add 'wait' ($script:RiyWaited + $script:RiyWaited)
   & $add 'install' @('ssh:sync', 'scp', 'scp', 'ssh:sync')
   & $add 'unsure' $script:HpPatchWaitSequence
-  & $add 'after' @('ssh:sync', 'scp', 'ssh:push')
+  & $add 'after' @('ssh:sync', 'scp', 'ssh:sync', 'ssh:push')
   & $add 'wait' $script:RiyWaited
   & $add 'bootstrap' @('ssh:bootstrap')
   # The resync, whose install's warnings are read back.
   & $add 'wait' $script:RiyWaited
   & $add 'install' @('ssh:sync', 'scp', 'scp', 'ssh:sync')
   & $add 'unsure' (@('scp:download') + $script:HpPatchWaitSequence)
-  & $add 'after' @('ssh:sync', 'scp', 'ssh:push')
+  & $add 'after' @('ssh:sync', 'scp', 'ssh:sync', 'ssh:push')
   $plan.ToArray()
 }
 

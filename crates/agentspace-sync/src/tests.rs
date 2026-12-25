@@ -660,8 +660,9 @@ impl World {
         agentspace_hosts::write(&home, &hosts, &held).unwrap();
     }
 
-    /// The nine calls of operator.md's table, as [`FakeRemote`] records them, each remote command
-    /// the seam's `linux/arm64` row (E0.12-T03-S03 part 2 deleted this crate's copies; pin P1).
+    /// operator.md's table of calls without the push, its last, as [`FakeRemote`] records them, each
+    /// remote command the seam's `linux/arm64` row (E0.12-T03-S03 part 2 deleted this crate's copies;
+    /// pin P1).
     #[cfg(windows)]
     fn table(&self) -> Vec<String> {
         let home = std::path::absolute(self.home()).unwrap();
@@ -684,6 +685,7 @@ impl World {
                 "scp -o ClearAllForwardings=yes -q {} {ALIAS}:.claude/CLAUDE.md",
                 home.join(".claude").join("CLAUDE.md").display()
             ),
+            format!("{ssh} {}", rows.codex_rules_command.as_deref().unwrap()),
             format!(
                 "scp -o ClearAllForwardings=yes -q {} {ALIAS}:.agentspace-localswim",
                 op.join("localswim-linux-arm64").display()
@@ -758,7 +760,7 @@ fn patch_calls(calls: &[String]) -> Vec<String> {
 
 #[cfg(windows)]
 #[test]
-fn sync_makes_all_nine_calls_in_order_with_each_steps_message() {
+fn sync_makes_all_ten_calls_in_order_with_each_steps_message() {
     let w = World::new("sync-all").with_claude_md();
     let (say, aws, remote) = (
         FakeSay::default(),
@@ -808,7 +810,7 @@ fn sync_makes_all_nine_calls_in_order_with_each_steps_message() {
 
 #[cfg(windows)]
 #[test]
-fn sync_without_claude_md_or_go_makes_the_four_calls_and_the_push() {
+fn sync_without_claude_md_or_go_makes_the_five_calls_and_the_push() {
     let mut w = World::new("sync-min");
     w.go = None;
     let (say, aws, remote) = (
@@ -817,7 +819,12 @@ fn sync_without_claude_md_or_go_makes_the_four_calls_and_the_push() {
         FakeRemote::default(),
     );
     w.sync(&say, &aws, &remote).unwrap();
-    assert_eq!(remote.lines(), w.table()[..4].to_vec());
+    // Rows 1 to 4, and then row 6a, Codex's rules.
+    let table = w.table();
+    assert_eq!(
+        remote.lines(),
+        [&table[..4], &table[6..7]].concat().to_vec()
+    );
     assert_eq!(
         say.lines(),
         vec![READY, COPY_SYSTEM, COPY_CA, CHECKING, PATCHED, SKIP]
@@ -836,7 +843,7 @@ fn a_missing_localswim_checkout_skips_the_build() {
         FakeRemote::default(),
     );
     w.sync(&say, &aws, &remote).unwrap();
-    assert_eq!(remote.lines().len(), 4);
+    assert_eq!(remote.lines().len(), 5);
     assert_eq!(say.lines().last().unwrap(), SKIP);
     assert_eq!(w.pushed.borrow().len(), 1);
 }
@@ -844,7 +851,8 @@ fn a_missing_localswim_checkout_skips_the_build() {
 #[cfg(windows)]
 #[test]
 fn each_checked_steps_failure_ends_sync_with_its_message_and_nothing_after() {
-    // (call that fails, its message); call 5, CLAUDE.md's folder, is not checked.
+    // (call that fails, its message); call 5, CLAUDE.md's folder, is not checked, and call 7,
+    // Codex's rules, only warns.
     let cases = [
         (
             1,
@@ -857,8 +865,8 @@ fn each_checked_steps_failure_ends_sync_with_its_message_and_nothing_after() {
         ),
         (4, "agentspace: Install on the instance failed."),
         (6, "agentspace: Copying CLAUDE.md to the instance failed."),
-        (7, "agentspace: Copying the localswim CLI failed."),
-        (8, "agentspace: Installing the localswim CLI failed."),
+        (8, "agentspace: Copying the localswim CLI failed."),
+        (9, "agentspace: Installing the localswim CLI failed."),
     ];
     for (n, message) in cases {
         for code in [1, 255] {
@@ -1096,7 +1104,7 @@ fn a_failed_build_fails_before_its_copy() {
         failure.message,
         "agentspace: Building the localswim CLI failed."
     );
-    assert_eq!(remote.lines().len(), 4);
+    assert_eq!(remote.lines().len(), 5);
     assert_eq!(say.lines().last().unwrap(), BUILDING);
 }
 
@@ -1167,8 +1175,8 @@ fn deploy_passes_its_arguments_in_order_then_refreshes_the_cache_and_syncs() {
     );
     assert_eq!(lines[1], "progress: Instance: i-1234567890abcdef0");
     assert_eq!(lines[2], READY);
-    // No CLAUDE.md in this home: six of the table's eight remote calls, then the push.
-    assert_eq!(remote.lines().len(), 6);
+    // No CLAUDE.md in this home: seven of the table's nine remote calls, then the push.
+    assert_eq!(remote.lines().len(), 7);
     assert_eq!(*w.pushed.borrow(), vec![ID.to_string()]);
 }
 
@@ -6813,8 +6821,24 @@ mod ready_instance {
         aws: &FakeAws,
         remote: FakeRemote,
     ) -> Result<crate::patch_wait::PatchOutcome, Failure> {
+        let remote = WatchedRemote {
+            seen,
+            inner: remote,
+        };
+        from_start_on(w, &swimcoach(), seen, aws, &remote, &FakeSay::default())
+    }
+
+    /// [`from_start`] on `host`, with the caller's own remote and say.
+    fn from_start_on(
+        w: &World,
+        host: &Host,
+        seen: &Seen,
+        aws: &FakeAws,
+        remote: &dyn Remote,
+        say: &FakeSay,
+    ) -> Result<crate::patch_wait::PatchOutcome, Failure> {
         let places = crate::files::Places::new(&w.ctx);
-        let plan = Plan::for_record(&places, &swimcoach());
+        let plan = Plan::for_record(&places, host);
         let platform = plan.platform().unwrap();
         let rows = platform.sync_plan().unwrap();
         let copy = std::path::absolute(w.home()).unwrap().join("warnings");
@@ -6839,10 +6863,6 @@ mod ready_instance {
             inner: aws,
             refused: None,
         };
-        let remote = WatchedRemote {
-            seen,
-            inner: remote,
-        };
         watched(w, seen, &|| {}, |seams| {
             crate::syncing::run_from_start(
                 &w.ctx,
@@ -6851,9 +6871,9 @@ mod ready_instance {
                 platform,
                 &rows,
                 FP,
-                &FakeSay::default(),
+                say,
                 &aws,
-                &remote,
+                remote,
                 seams,
                 &Shared::new(),
                 Some(&watch),
@@ -6881,10 +6901,259 @@ mod ready_instance {
             want.extend(["ssh first", "scp first", "scp first", "ssh first"]);
             want.push("read-back none");
             want.extend(PATCH_WAIT);
-            // CLAUDE.md's folder and copy, the localswim CLI's copy and install, the push.
-            want.extend(["ssh first", "scp first", "scp first", "ssh first"]);
+            // CLAUDE.md's folder and copy, Codex's rules, the localswim CLI's copy and install, the
+            // push.
+            want.extend(["ssh first", "scp first", "ssh first"]);
+            want.extend(["scp first", "ssh first"]);
             want.push("push first");
             assert_eq!(seen.take(), want, "{outcome}");
+        }
+    }
+
+    /// Row 6a's remote command (operator.md, sync), written out.
+    const RULES: &str = "/usr/local/bin/agentspace-codex-rules 2>/dev/null";
+    const RULES_LEFT: &str = "warning: agentspace: ~/.codex/AGENTS.md on the instance is not agentspace's, so it was left alone and Codex does not get the global rules there.";
+    const RULES_FAILED: &str = "warning: agentspace: Codex's rules on the instance could not be brought up to date; sync goes on without them. Check: ssh agentspace-host.swimcoach agentspace-codex-rules";
+
+    /// What a finished run did.
+    struct Rows {
+        /// Each ssh and scp after the install and its read-back, as `ssh <remote command>` or `scp
+        /// <target>`.
+        after_install: Vec<String>,
+        warnings: Vec<String>,
+        progress: Vec<String>,
+        /// How many pushes it made.
+        pushed: usize,
+    }
+
+    /// Runs `sync`'s steps 2 to 8 on `platform`'s host of swimcoach's, with row 6a answering as
+    /// `answer` says, and gives what it did. The run MUST succeed.
+    fn rows_with(name: &str, platform: &str, claude_md: bool, answer: Answer) -> Rows {
+        let mut w = World::new(name);
+        if claude_md {
+            w = w.with_claude_md();
+        }
+        let mut host = Host::new(&HostKey::new("swimcoach", platform), HostState::Ready);
+        host.instance_id = Some(ID.to_string());
+        let remote = RulesRemote {
+            answer,
+            inner: FakeRemote::default(),
+        };
+        let say = FakeSay::default();
+        let done = from_start_on(
+            &w,
+            &host,
+            &Seen::default(),
+            &FakeAws::default(),
+            &remote,
+            &say,
+        );
+        assert!(done.is_ok(), "{name}: sync MUST NOT fail on Codex's rules");
+        let calls = remote.inner.lines();
+        let install = calls
+            .iter()
+            .position(|c| c.starts_with("scp ") && c.contains(":/var/lib/"))
+            .or_else(|| {
+                calls
+                    .iter()
+                    .position(|c| c.ends_with("agentspace_ca.pub"))
+                    .map(|n| n + 1)
+            })
+            .unwrap();
+        let (warnings, progress) = say
+            .lines()
+            .into_iter()
+            .partition(|l| l.starts_with("warning: "));
+        Rows {
+            after_install: calls[install + 1..]
+                .iter()
+                .map(|c| match c.split_once(" | ") {
+                    Some((_, command)) => format!("ssh {command}"),
+                    None => format!("scp {}", c.rsplit_once(' ').unwrap().1),
+                })
+                .collect(),
+            warnings,
+            progress,
+            pushed: w.pushed.borrow().len(),
+        }
+    }
+
+    /// How row 6a's ssh ends.
+    #[derive(Clone, Copy)]
+    enum Answer {
+        Exits(i32),
+        CannotStart,
+    }
+
+    /// A [`FakeRemote`] whose row 6a, found by its command, ends as `answer` says.
+    struct RulesRemote {
+        answer: Answer,
+        inner: FakeRemote,
+    }
+
+    impl Remote for RulesRemote {
+        fn ssh(&self, options: &[&str], command: Option<&str>) -> Result<i32, Failure> {
+            let code = self.inner.ssh(options, command)?;
+            if !command.is_some_and(|c| c.contains("agentspace-codex-rules")) {
+                return Ok(code);
+            }
+            match self.answer {
+                Answer::Exits(code) => Ok(code),
+                Answer::CannotStart => Err(Failure {
+                    message: "agentspace: ssh cannot be run.".into(),
+                    caller: CallerFailure::CouldNotReach,
+                }),
+            }
+        }
+        fn scp(&self, args: &[&str]) -> Result<i32, Failure> {
+            self.inner.scp(args)
+        }
+    }
+
+    /// The calls after the install on a Linux host, row 6a among them.
+    fn linux_rows_after_install(platform: &str, claude_md: bool) -> Vec<String> {
+        use agentspace_operator_api::HostPlatform;
+        let rows = agentspace_platforms::LINUX_ARM64.sync_plan().unwrap();
+        let alias = HostKey::new("swimcoach", platform).operator_alias();
+        let mut want = Vec::new();
+        if claude_md {
+            want.push(format!("ssh {}", rows.claude_folder_command));
+            want.push(format!("scp {alias}:.claude/CLAUDE.md"));
+        }
+        want.push(format!("ssh {RULES}"));
+        want.push(format!("scp {alias}:.agentspace-localswim"));
+        want.push(format!("ssh {}", rows.localswim_install_command));
+        want
+    }
+
+    /// Row 6a (D197 R3; #0530) runs once on both Linux platforms, right after the copy of
+    /// `CLAUDE.md`, with no line of its own; its ssh is every row's, `-o ClearAllForwardings=yes
+    /// <alias> <command>`.
+    /// (plant cr1-no-rules-step)
+    #[test]
+    fn codexs_rules_are_joined_right_after_claude_md_is_copied() {
+        let _clean = Clean::start();
+        for platform in ["linux/arm64", "linux/amd64"] {
+            let ran = rows_with("rules-copied", platform, true, Answer::Exits(0));
+            assert_eq!(
+                ran.after_install,
+                linux_rows_after_install(platform, true),
+                "{platform}"
+            );
+            assert_eq!(ran.warnings, Vec::<String>::new(), "{platform}");
+            assert!(
+                !ran.progress.iter().any(|l| l.contains("Codex")),
+                "{platform}: it prints no line of its own"
+            );
+            assert_eq!(ran.pushed, 1, "{platform}");
+        }
+        let remote = FakeRemote::default();
+        let rows =
+            agentspace_operator_api::HostPlatform::sync_plan(&agentspace_platforms::LINUX_ARM64)
+                .unwrap();
+        crate::syncing::codex_rules(&remote, "an-alias", &rows, &FakeSay::default());
+        assert_eq!(
+            remote.lines(),
+            [format!("ssh -o ClearAllForwardings=yes an-alias | {RULES}")]
+        );
+    }
+
+    /// With no `CLAUDE.md` on the laptop row 6a still runs, since the host may hold one from before
+    /// and its preface may be new.
+    /// (plant cr4-only-with-claude-md)
+    #[test]
+    fn codexs_rules_are_joined_with_no_claude_md_on_the_laptop() {
+        let _clean = Clean::start();
+        let ran = rows_with("rules-no-claude", "linux/arm64", false, Answer::Exits(0));
+        assert_eq!(
+            ran.after_install,
+            linux_rows_after_install("linux/arm64", false)
+        );
+        assert_eq!(ran.warnings, Vec::<String>::new());
+    }
+
+    /// Whatever row 6a's ssh does, `sync` succeeds, gives exactly one warning, and runs all that
+    /// follows: a general one for each failure, ssh's own 255 and an ssh that cannot be started
+    /// included.
+    /// (plant cr2-rules-fail-sync)
+    #[test]
+    fn a_failure_with_codexs_rules_is_one_warning_and_sync_goes_on() {
+        let _clean = Clean::start();
+        for (name, answer) in [
+            ("exit 1", Answer::Exits(1)),
+            ("exit 2", Answer::Exits(2)),
+            ("exit 127", Answer::Exits(127)),
+            ("exit 255", Answer::Exits(255)),
+            ("cannot start", Answer::CannotStart),
+        ] {
+            for claude_md in [true, false] {
+                let ran = rows_with("rules-fail", "linux/arm64", claude_md, answer);
+                assert_eq!(ran.warnings, [RULES_FAILED], "{name}");
+                assert_eq!(
+                    ran.after_install,
+                    linux_rows_after_install("linux/arm64", claude_md),
+                    "{name}"
+                );
+                assert_eq!(ran.pushed, 1, "{name}");
+            }
+        }
+    }
+
+    /// Exit 3 is a file of somebody else's, and has a warning of its own.
+    /// (plant cr3-foreign-as-failed)
+    #[test]
+    fn a_codex_rules_file_that_is_not_agentspaces_has_its_own_warning() {
+        let _clean = Clean::start();
+        let ran = rows_with("rules-foreign", "linux/arm64", true, Answer::Exits(3));
+        assert_eq!(ran.warnings, [RULES_LEFT]);
+        assert_eq!(
+            ran.after_install,
+            linux_rows_after_install("linux/arm64", true)
+        );
+        assert_eq!(ran.pushed, 1);
+    }
+
+    /// A failed copy of `CLAUDE.md` still ends `sync` before row 6a.
+    #[test]
+    fn a_failed_copy_of_claude_md_ends_sync_before_codexs_rules() {
+        let _clean = Clean::start();
+        let w = World::new("rules-after-copy").with_claude_md();
+        // Rows 1 to 4, the read-back, row 5, and the copy.
+        let remote = FakeRemote::failing(7, 1);
+        let failure = from_start_on(
+            &w,
+            &swimcoach(),
+            &Seen::default(),
+            &FakeAws::default(),
+            &remote,
+            &FakeSay::default(),
+        )
+        .err()
+        .unwrap();
+        assert_eq!(
+            failure.message,
+            "agentspace: Copying CLAUDE.md to the instance failed."
+        );
+        assert_eq!(remote.lines().len(), 7);
+        assert!(!remote.lines().iter().any(|l| l.contains("codex")));
+    }
+
+    /// Nothing runs for Codex's rules on a Windows host (D97), and nothing is said.
+    /// (plant cr5-rules-on-windows)
+    #[test]
+    fn a_windows_host_has_no_step_for_codexs_rules() {
+        let _clean = Clean::start();
+        for claude_md in [true, false] {
+            let ran = rows_with(
+                "rules-windows",
+                "windows/amd64",
+                claude_md,
+                Answer::Exits(1),
+            );
+            assert_eq!(ran.after_install.len(), if claude_md { 4 } else { 2 });
+            assert!(!ran.after_install.iter().any(|c| c.contains("codex")));
+            assert_eq!(ran.warnings, Vec::<String>::new());
+            assert_eq!(ran.pushed, 1);
         }
     }
 

@@ -1,0 +1,15 @@
+diff --git a/crates/agentspace-sync/src/syncing.rs b/crates/agentspace-sync/src/syncing.rs
+index 1732cfe..d9bcdcb 100644
+--- a/crates/agentspace-sync/src/syncing.rs
++++ b/crates/agentspace-sync/src/syncing.rs
+@@ -459,10 +459,6 @@ pub(crate) fn codex_rules(remote: &dyn Remote, alias: &str, rows: &SyncPlan, say
+     };
+     match remote.ssh(&["-o", steps::CLEAR_FORWARDS, alias], Some(command)) {
+         Ok(0) => {}
+-        Ok(RULES_NOT_OURS) => say.warning(
+-            "agentspace: ~/.codex/AGENTS.md on the instance is not agentspace's, so it was left \
+-             alone and Codex does not get the global rules there.",
+-        ),
+         Ok(_) | Err(_) => say.warning(&format!(
+             "agentspace: Codex's rules on the instance could not be brought up to date; sync goes \
+              on without them. Check: ssh {alias} agentspace-codex-rules"

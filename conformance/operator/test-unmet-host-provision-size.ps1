@@ -49,10 +49,11 @@ $oldTime = '2026-01-01T00:00:00Z'
 $ec2Error = 'An error occurred (UnauthorizedOperation) when calling the DescribeInstances operation: You are not authorized to perform this operation.'
 $deployFailed = 'Stack deploy failed; see the stack events in the console.'
 $dsc = 'aws ec2 describe-instances'
-$syncCalls = @('ssh:sync', 'scp', 'scp', 'ssh:sync') + $script:HpPatchWaitSequence
+# The last ssh of each is row 6a, Codex's rules, which runs with no CLAUDE.md too (#0530).
+$syncCalls = @('ssh:sync', 'scp', 'scp', 'ssh:sync') + $script:HpPatchWaitSequence + @('ssh:sync')
 # The resync's sync: the same, with the one scp that reads back the install's warnings right after the install and
 # before the patch wait (D138 S1, ruled a third time for #0350).
-$resyncCalls = @('ssh:sync', 'scp', 'scp', 'ssh:sync', 'scp') + $script:HpPatchWaitSequence
+$resyncCalls = @('ssh:sync', 'scp', 'scp', 'ssh:sync', 'scp') + $script:HpPatchWaitSequence + @('ssh:sync')
 $startSteps = 'run begun,deploy done,start done,sync done,bootstrap done,resync done,record done'
 
 # ---- Seeds -----------------------------------------------------------------------------------------------------

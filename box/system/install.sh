@@ -1252,6 +1252,10 @@ install -D -m 0755 agentspace-agents          /usr/local/bin/agentspace-agents
 install -D -m 0755 agentspace-sample          /usr/local/bin/agentspace-sample
 install -D -m 0755 agentspace-ask             /usr/local/bin/agentspace-ask
 install -D -m 0755 agentspace-answer          /usr/local/bin/agentspace-answer
+# Codex's rules: the program and agentspace's preface. `sync` runs the program itself, after it has copied
+# CLAUDE.md; this script MUST NOT (D197 R3).
+install -D -m 0755 agentspace-codex-rules     /usr/local/bin/agentspace-codex-rules
+install -D -m 0644 codex-rules.md             /usr/local/share/agentspace/codex-rules.md
 install -D -m 0644 agentspace-idle.service    /etc/systemd/system/agentspace-idle.service
 install -D -m 0644 agentspace-idle.timer      /etc/systemd/system/agentspace-idle.timer
 install -D -m 0644 agentspace-patch.service   /etc/systemd/system/agentspace-patch.service

@@ -1,8 +1,8 @@
-# The plants of E1.0-T04-S01, E1.08-T01-S01, E1.08-T02-S01, E1.08-T02-S02, E1.08-T02-S04, E1.10-T01-S04, E1.11-T01-S03, E1.13-T01-S03, E1.13-T01-S05 and E1.13-T01-S08
+# The plants of E1.0-T04-S01, E1.08-T01-S01, E1.08-T02-S01, E1.08-T02-S02, E1.08-T02-S04, E1.10-T01-S04, E1.11-T01-S03, E1.13-T01-S03, E1.13-T01-S05, E1.13-T01-S08, E1.14-T01-S08 and E1.14-T02-S01
 
 RFC 2119 keywords; the capitals are load-bearing.
 
-**Ten stories' plants are here.** E1.08-T01-S01's, `sl1` to `sl11`, have their own section,
+**Twelve stories' plants are here.** E1.08-T01-S01's, `sl1` to `sl11`, have their own section,
 [The v1.08 start gate plants](#the-v108-start-gate-plants), and so have E1.08-T02-S01's, `st1` to
 `st16`, [The v1.08 start log plants](#the-v108-start-log-plants), E1.08-T02-S04's, `ul1` to
 `ul13`, [The v1.08 stop line plants](#the-v108-stop-line-plants), E1.08-T02-S02's, `ri1` to
@@ -11,8 +11,10 @@ RFC 2119 keywords; the capitals are load-bearing.
 `zn1` to `zn12`, [The v1.11 zone plants](#the-v111-zone-plants), E1.13-T01-S03's, `rg1` to `rg16`,
 [The v1.13 region read plants](#the-v113-region-read-plants), and E1.13-T01-S08's, `vl1` to `vl3`,
 [The v1.13 failed deploy reason plants](#the-v113-failed-deploy-reason-plants), and E1.13-T01-S05's,
-`rc1` to `rc26`, `rc36` to `rc39`, `rc41` and `rc42`, [The v1.13 Run Command plants](#the-v113-run-command-plants).
-Everything else on this page is E1.0-T04-S01's, and its rules for a tag, a patch and a run bind all ten.
+`rc1` to `rc26`, `rc36` to `rc39`, `rc41` and `rc42`, [The v1.13 Run Command plants](#the-v113-run-command-plants),
+and E1.14-T01-S08's, `sn1` to `sn13`, [The v1.14 failed setup note plants](#the-v114-failed-setup-note-plants),
+and E1.14-T02-S01's, `cr1` to `cr5`, [The v1.14 Codex rules plants](#the-v114-codex-rules-plants).
+Everything else on this page is E1.0-T04-S01's, and its rules for a tag, a patch and a run bind all twelve.
 
 These are the plants of #0306 (E1.0-T04-S01; D128, "the box ends") that #0308 (E1.0-T05-S01) kept: R1,
 R1b, R3, R6 and R7 for the rules that make swimcoach an ordinary project, and S1 to S9 for
@@ -580,6 +582,37 @@ plants".
 | sn11 | `agentspace-hosts/src/runrefused.rs` | A note of an unknown word is read as `refused` | `anything_but_a_whole_note_of_a_known_word_is_none` and 1 more |
 | sn12 | `agentspace-hosts/src/runrefused.rs` | A note without its line feed is read | `a_half_written_note_is_none` and 1 more |
 | sn13 | `agentspace-sync/src/provision.rs` | An early failure writes its note though another run holds the lock | `a_step_1_failure_notes_only_in_a_folder_that_is_there_and_not_held` and 1 more |
+
+## The v1.14 Codex rules plants
+
+**RFC 2119 keywords again.** E1.14-T02-S01 (#0530; D197 R1 to R3) has `sync` of a Linux host run
+`agentspace-codex-rules` there, row 6a of [operator.md, sync](../../../docs/operator.md#sync). Its plants are
+`patches/cr1.patch` to `cr5.patch`. The results of [`test-codex-rules.ps1`](../test-codex-rules.ps1) carry their
+tags, and [conformance.md](../../../docs/conformance.md) has its row.
+
+- **Each is one fault in one file under `crates/`**, so its patch is applied with a plain `git apply`.
+- **Each patch is named for its number alone**, and a tag adds the name below, as `(plant cr1-no-rules-step)`.
+- **`cr1` also fails the results that list a Linux `sync`'s calls in order**, and `cr4` those of a laptop with no
+  `CLAUDE.md` (`test-unmet-host-provision.ps1`, `-failures.ps1` and `-size.ps1`). They carry no tag, so they are
+  collateral.
+- **`cr5` also fails W25 of `test-unmet-windows-deploy-sync.ps1`**, which lists a `windows/amd64` `sync`'s calls
+  and runs only with a localswim checkout. It carries no tag.
+- **`cr2` MUST make every non-zero exit of the step fail `sync`, exit 3 included**, since the result of exit 3 is
+  tagged with it.
+- **Each also fails a Rust test**, so it can be tried on Linux with no operator built: in `agentspace-sync`'s
+  `tests::ready_instance`, `codexs_rules_are_joined_right_after_claude_md_is_copied` (`cr1`),
+  `a_failure_with_codexs_rules_is_one_warning_and_sync_goes_on` (`cr2`),
+  `a_codex_rules_file_that_is_not_agentspaces_has_its_own_warning` (`cr2`, `cr3`),
+  `codexs_rules_are_joined_with_no_claude_md_on_the_laptop` (`cr4`) and
+  `a_windows_host_has_no_step_for_codexs_rules` (`cr5`).
+
+| Plant | Tag | File | The fault |
+|---|---|---|---|
+| cr1 | `cr1-no-rules-step` | `agentspace-sync/src/syncing.rs` | `sync` never runs the step |
+| cr2 | `cr2-rules-fail-sync` | `agentspace-sync/src/syncing.rs` | A non-zero exit of the step fails `sync` |
+| cr3 | `cr3-foreign-as-failed` | `agentspace-sync/src/syncing.rs` | Exit 3 is given the general warning |
+| cr4 | `cr4-only-with-claude-md` | `agentspace-sync/src/syncing.rs` | The step runs only when the laptop has a `CLAUDE.md` |
+| cr5 | `cr5-rules-on-windows` | `agentspace-windows/src/lib.rs` | The plan of `windows/amd64` holds the command |
 
 ## Retired by #0308
 

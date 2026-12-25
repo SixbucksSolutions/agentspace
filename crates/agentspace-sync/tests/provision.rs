@@ -160,7 +160,7 @@ fn a_new_hosts_run_records_it_creating_then_ready_and_runs_every_step_in_order()
                 && start.contains(&format!("\"stack\":\"{stack}\"")),
             &format!("When step 4 begins, the new record MUST be `creating` with the stack's name, the run's start time and no instance ID: {start}"),
         );
-        for (prog, n) in [("ssh", 1), ("ssh", 3)] {
+        for (prog, n) in [("ssh", 1), ("ssh", 4)] {
             let record = record_in(log.watched(prog, n, "hosts.json").unwrap_or(""), PROJECT);
             rig.check(
                 state_is(&record, "creating") && record.contains(&format!("\"instance_id\":\"{ID2}\"")),
@@ -378,14 +378,14 @@ fn a_run_resyncs_after_its_bootstrap_and_before_its_record() {
 
 /// D132, Q1's ruling: a resync that fails is logged `resync failed` with its reason, and changes
 /// nothing else: no warning, step 8 still records the host `ready`, the run places its leases, and
-/// it exits 0. From v1.06 its success is recorded with no full run's members (D162 Q2). The resync's install is the run's fifth ssh: sync's two, the bootstrap's, then the
-/// resync's removal of the staging folder and its install. A failed install copies nothing back
+/// it exits 0. From v1.06 its success is recorded with no full run's members (D162 Q2). The resync's install is the run's sixth ssh: sync's three, the bootstrap's, then
+/// the resync's removal of the staging folder and its install. A failed install copies nothing back
 /// (D138 S1, ruled a third time for #0350): no scp names the install warnings file.
 /// (plants ds12-no-resync, rb-after-failed-install)
 #[test]
 fn a_failed_resync_is_logged_and_the_host_is_still_recorded_ready() {
     let rig = prov_rig_with(Kind::NoRecord, |rig| {
-        rig.rule("ssh", 5, "install.sh", 1, "", "resync-install-failed\\n");
+        rig.rule("ssh", 6, "install.sh", 1, "", "resync-install-failed\\n");
     });
     rig.run(|rig| {
         let say = rig.say();
@@ -548,7 +548,8 @@ fn only_the_resyncs_install_is_followed_by_one_scp_back_and_its_copy_is_removed(
         rig.succeeded(rig.do_provision(&say, PROJECT), "provision");
         let log = rig.log();
         // Step 6's install and the resync's, each with the call right after it: nothing copied
-        // back after the first, the one copy back right after the second, and no other copy back.
+        // back after the first, whose next call is Codex's rules' ssh, the one copy back right after
+        // the second, and no other copy back.
         let kinds = remote_kinds(&log, &alias);
         let installs: Vec<usize> = kinds
             .iter()
@@ -565,7 +566,7 @@ fn only_the_resyncs_install_is_followed_by_one_scp_back_and_its_copy_is_removed(
                 installs.last().map(|i| after(*i)).unwrap_or_default(),
                 kinds.iter().filter(|k| *k == "scp-down").count().to_string(),
             ],
-            &svec(&["2", "ssh-bootstrap", "scp-down", "1"]),
+            &svec(&["2", "ssh-other", "scp-down", "1"]),
         );
         let copy = agentspace_hosts::host_log_path(&rig.home, PROJECT).with_file_name("install-warnings");
         let down: Vec<Vec<String>> = log
@@ -766,7 +767,7 @@ fn a_failed_place_pending_is_logged_with_its_reason_warned_and_the_run_still_suc
     let rig = prov_rig_with(Kind::NoRecord, |rig| {
         rig.overwrite_at(
             "ssh",
-            3,
+            4,
             "",
             &rig.home_path(".agentspace/leases.json"),
             "this is not a lease state file\\n",

@@ -117,6 +117,7 @@ fn the_linux_sync_plans_agree_but_for_the_localswim_target() {
     assert_eq!(a.clear_command, b.clear_command);
     assert_eq!(a.claude_folder_command, b.claude_folder_command);
     assert_eq!(a.claude_md_path, b.claude_md_path);
+    assert_eq!(a.codex_rules_command, b.codex_rules_command);
     assert_eq!(a.localswim_staging, b.localswim_staging);
     assert_eq!(a.localswim_install_command, b.localswim_install_command);
     assert_eq!(a.install_warnings_path, b.install_warnings_path);

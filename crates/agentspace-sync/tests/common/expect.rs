@@ -13,8 +13,22 @@ pub fn built(rig: &Rig) -> bool {
     rig.go && rig.has_checkout()
 }
 
-/// `sync`'s own progress lines and its ssh, scp and go calls, in the order the spec gives them.
+/// `sync`'s own progress lines and its ssh, scp and go calls to a Linux host, in the order the spec
+/// gives them.
 pub fn expected_timeline(fp: &str, claude: bool, built: bool) -> Vec<String> {
+    timeline_with(fp, claude, built, true)
+}
+
+/// [`expected_timeline`] for a Windows host: no row 6a, since nothing gives Codex rules there (D97),
+/// and the localswim CLI built for it.
+pub fn expected_windows_timeline(fp: &str, claude: bool, built: bool) -> Vec<String> {
+    timeline_with(fp, claude, built, false)
+        .into_iter()
+        .map(|l| l.replace("for linux/arm64", "for windows/amd64"))
+        .collect()
+}
+
+fn timeline_with(fp: &str, claude: bool, built: bool, rules: bool) -> Vec<String> {
     let mut t = vec![
         "say: Copying box/system to the instance...".to_string(),
         "ssh#1".to_string(),
@@ -30,6 +44,11 @@ pub fn expected_timeline(fp: &str, claude: bool, built: bool) -> Vec<String> {
         t.push(format!("ssh#{ssh}"));
         scp += 1;
         t.push(format!("scp#{scp}"));
+    }
+    if rules {
+        // Row 6a, Codex's rules, which prints no line of its own.
+        ssh += 1;
+        t.push(format!("ssh#{ssh}"));
     }
     if built {
         t.push("say: Building the localswim CLI for linux/arm64...".into());
@@ -180,8 +199,8 @@ pub fn check_calls(rig: &Rig, log: &Log, claude: bool, built: bool) {
     );
 }
 
-/// Checks the ssh, scp and go calls of a finished `sync` over the SSH host alias `alias`, and what
-/// they saw, with what it sends written in `folder`.
+/// Checks the ssh, scp and go calls of a finished `sync` of a Linux host over the SSH host alias
+/// `alias`, and what they saw, with what it sends written in `folder`.
 pub fn check_calls_with(
     rig: &Rig,
     log: &Log,
@@ -195,7 +214,7 @@ pub fn check_calls_with(
 
     let ssh = log.calls("ssh");
     let scp = log.calls("scp");
-    let want_ssh = 2 + if claude { 1 } else { 0 } + if built { 1 } else { 0 };
+    let want_ssh = 3 + if claude { 1 } else { 0 } + if built { 1 } else { 0 };
     let want_scp = 2 + if claude { 1 } else { 0 } + if built { 1 } else { 0 };
     rig.check(
         ssh.len() == want_ssh && scp.len() == want_scp,
@@ -284,6 +303,12 @@ pub fn check_calls_with(
         next_ssh += 1;
         next_scp += 1;
     }
+    let c6a = is_ssh(ssh[next_ssh], rig, "Call 6a", alias);
+    rig.check(
+        c6a == "/usr/local/bin/agentspace-codex-rules 2>/dev/null",
+        "Call 6a MUST run agentspace-codex-rules as the login user, its stderr dropped",
+    );
+    next_ssh += 1;
     if built {
         let s = scp[next_scp];
         rig.check(

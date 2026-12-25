@@ -1,0 +1,122 @@
+#!/bin/bash
+# Brings Terry's global rules to Codex on this host: joins agentspace's preface and ~/.claude/CLAUDE.md
+# into ~/.codex/AGENTS.md, whole or not at all (D197 R1 to R3; #0530).
+# RFC 2119 keywords; the capitals are load-bearing. Runs as the login user, with no arguments; `sync` runs
+# it after it has copied CLAUDE.md, and it MAY be run by hand.
+#
+# - It prints one line: on stdout with exit 0, or on stderr with exit 1 (it could not be done) or 3 (the
+#   file there is not agentspace's). Any argument prints a usage line on stderr and exits 2. It MUST NOT
+#   print what a file holds, nor the home folder's path.
+# - An AGENTS.md without agentspace's mark on its first line MUST be left alone, and so MUST a symlink,
+#   whatever it leads to. It looks again just before the rename. A file written in the instant after that
+#   look can still be replaced.
+# - With nothing at ~/.claude/CLAUDE.md it writes the preface alone. Something there that cannot be read is
+#   a failure, never taken for nothing, since that would drop rules Codex has.
+# - AGENTS.override.md, which Codex reads in place of AGENTS.md, is only looked at. No other file of
+#   ~/.codex MAY be opened, changed or removed.
+#
+# AGENTSPACE_CODEX_RULES_ROOT is for box/tests alone (D63): a folder put before the preface's path. A unit,
+# script or file that sync installs or runs MUST NOT set it. The messages name each path as a host has it.
+set -uo pipefail
+
+if [ $# -ne 0 ]; then
+  echo "agentspace-codex-rules: Usage: agentspace-codex-rules, with no arguments" >&2
+  exit 2
+fi
+# From here on its one line is all it says, whatever a program or bash itself reports.
+exec 3>&2 4>&1 >/dev/null 2>&1
+
+preface_name=/usr/local/share/agentspace/codex-rules.md
+claude_name=\~/.claude/CLAUDE.md
+rules_name=\~/.codex/AGENTS.md
+override_name=\~/.codex/AGENTS.override.md
+mark=agentspace-codex-rules-marker
+new=""
+
+cleanup() { if [ -n "$new" ]; then rm -f -- "$new"; fi; }
+trap cleanup EXIT
+
+reason() { printf 'agentspace-codex-rules: %s\n' "$1" >&3; exit 1; }
+not_ours() {
+  printf "agentspace-codex-rules: %s is not agentspace's, so it was left as it is\n" "$rules_name" >&3
+  exit 3
+}
+stopped() { reason "a signal ended the run, so $rules_name was not written"; }
+trap stopped HUP INT TERM
+
+if [ -z "${HOME:-}" ]; then reason "HOME is not set, so ~ is not known"; fi
+preface=${AGENTSPACE_CODEX_RULES_ROOT:-}$preface_name
+claude_dir=$HOME/.claude
+claude=$claude_dir/CLAUDE.md
+codex_dir=$HOME/.codex
+rules=$codex_dir/AGENTS.md
+override=$codex_dir/AGENTS.override.md
+
+there() { [ -e "$1" ] || [ -L "$1" ]; }
+
+marked() {
+  local line=""
+  IFS= read -r line <"$1"
+  [[ $line == *"$mark"* ]]
+}
+# A regular file, not a symlink, with the mark on its first line.
+ours() { [ -f "$1" ] && [ ! -L "$1" ] && marked "$1"; }
+
+# Ends the run with its line, which also says when Codex reads the override and not this file: when it is a
+# file that holds more than white space.
+done_with() {
+  local more=""
+  if [ -f "$override" ] && LC_ALL=C grep -qa '[^[:space:]]' "$override"; then
+    more="; Codex reads $override_name in its place, and so none of these rules"
+  fi
+  printf 'agentspace-codex-rules: %s%s\n' "$1" "$more" >&4
+  exit 0
+}
+
+if there "$rules" && ! ours "$rules"; then not_ours; fi
+
+if [ ! -f "$preface" ] || [ ! -r "$preface" ]; then reason "$preface_name could not be read"; fi
+marked "$preface" || reason "$preface_name does not have agentspace's mark on its first line"
+
+parts=("$preface")
+what="the preface alone, since there is no $claude_name"
+if there "$claude"; then
+  if [ ! -f "$claude" ] || [ ! -r "$claude" ]; then reason "$claude_name could not be read"; fi
+  parts+=("$claude")
+  what="the preface and $claude_name"
+elif there "$claude_dir" && { [ ! -d "$claude_dir" ] || [ ! -x "$claude_dir" ]; }; then
+  reason "$claude_name could not be looked for in ~/.claude"
+fi
+
+if [ -f "$rules" ] && cat -- "${parts[@]}" | cmp -s -- - "$rules"; then
+  done_with "$rules_name is already up to date"
+fi
+
+if [ ! -d "$codex_dir" ]; then
+  mkdir -- "$codex_dir"
+  rc=$?
+  # Codex, or a second run of this, may have made it since the look above.
+  [ -d "$codex_dir" ] || reason "~/.codex could not be made (mkdir exited $rc)"
+fi
+# No signal is taken between mktemp's making the file and its name being known here.
+trap '' HUP INT TERM
+new=$(mktemp -- "$codex_dir/.AGENTS.md.agentspace.XXXXXXXXXX")
+rc=$?
+trap stopped HUP INT TERM
+if [ "$rc" -ne 0 ] || [ -z "$new" ]; then
+  new=""
+  reason "no temporary file could be made in ~/.codex (mktemp exited $rc)"
+fi
+cat -- "${parts[@]}" >"$new" || reason "$rules_name could not be written (cat exited $?)"
+# The mode Codex's own files get, since mktemp makes its file 0600 whatever the umask is.
+chmod -- "$(printf '%04o' $((0666 & ~$(umask))))" "$new" ||
+  reason "$rules_name could not be written (chmod exited $?)"
+sync -- "$new" || reason "$rules_name could not be written (sync exited $?)"
+
+# No signal is taken from here on, so that the line says what was done.
+trap '' HUP INT TERM
+if there "$rules" && ! ours "$rules"; then not_ours; fi
+# -T: a folder at the destination is refused, never written into.
+mv -fT -- "$new" "$rules" || reason "$rules_name could not be replaced (mv exited $?)"
+new=""
+done_with "$rules_name is written: $what"

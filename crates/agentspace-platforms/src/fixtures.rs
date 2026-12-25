@@ -31,6 +31,9 @@ pub(crate) const MAKE_CLAUDE_FOLDER: &str = "mkdir -p -- ~/.claude";
 /// alias and its colon.
 pub(crate) const CLAUDE_MD_PATH: &str = ".claude/CLAUDE.md";
 
+/// Row 6a's command, added by E1.14-T02-S01 (D197 R3; #0530), written from its contract.
+pub(crate) const CODEX_RULES: &str = "/usr/local/bin/agentspace-codex-rules 2>/dev/null";
+
 /// `agentspace-sync` `steps.rs`, `LOCALSWIM_STAGING`, step 7's scp target after the alias and its
 /// colon (pin P9 of v0.12-T03). Changed under D181 H8 (#0489): the login user's home.
 pub(crate) const LOCALSWIM_STAGING: &str = ".agentspace-localswim";

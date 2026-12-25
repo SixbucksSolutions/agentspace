@@ -1824,14 +1824,17 @@ class CloudWatchScript(unittest.TestCase):
         # Plants: L-D63, S-D63 (a file that sync installs naming AGENTSPACE_SWAP_ROOT). D63: no
         # unit, script or file that sync installs or runs sets a seam.
         names = ("AGENTSPACE_INSTALL_ONLY", "AGENTSPACE_CLOUDWATCH_RECORD", "AGENTSPACE_SWAP_ROOT",
-                 "AGENTSPACE_INSTALL_WARNINGS", "AGENTSPACE_ALIVE_ROOT", "AGENTSPACE_CODEX_ROOT")
+                 "AGENTSPACE_INSTALL_WARNINGS", "AGENTSPACE_ALIVE_ROOT", "AGENTSPACE_CODEX_ROOT",
+                 "AGENTSPACE_CODEX_RULES_ROOT")
         found = []
         for path in seam_scan_files():
             with open(path, encoding="utf-8", errors="replace") as fh:
                 text = fh.read()
             found += [(os.path.relpath(path, REPO).replace(os.sep, "/"), n) for n in names if n in text]
-        # The one program that reads its own seam, which it MUST NOT set for anything it runs.
-        found = [f for f in found if f != ("box/system/agentspace-codex-settings", "AGENTSPACE_CODEX_ROOT")]
+        # The two programs that each read a seam of their own, which they MUST NOT set for anything they run.
+        readers = [("box/system/agentspace-codex-settings", "AGENTSPACE_CODEX_ROOT"),
+                   ("box/system/agentspace-codex-rules", "AGENTSPACE_CODEX_RULES_ROOT")]
+        found = [f for f in found if f not in readers]
         self.assertEqual(found, [])
 
     def test_the_seam_scan_reads_the_units_bootstrap_and_the_operator(self):
