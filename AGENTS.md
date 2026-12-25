@@ -488,6 +488,9 @@ lease API: projects ask for compute and get a way to SSH in, without knowing wha
   putting #0499 In Progress. **No install MAY come before the keeper's live check on a throwaway host** (D198 N5). Codex is signed in on
   agentspace's own host since that day. **The architect who runs it reads [docs/handoff-v1.14.md](docs/handoff-v1.14.md) first, then
   D197 and D198**; where they differ, D197 and D198 are right.
+- **v1.14-T01 started at 12:12pm Eastern, 2026-12-25,** on Terry's word ("I approve the v1.14 breakdown as laid out in D198. Start T01."), on
+  agentspace's EC2 host under a `2xl` lease: #0499 and T01's stories are in In Progress, five dev leads started at once, and the
+  sixth (#0529) went up as a card for Terry. Its milestones are `v1.14`, cap 12 hours, and `v1.14-T01`, cap 7.
 - **agentspace's own old connection name, `agentspace-project.agentspace`, is switched off** on Terry's word (done by 12:07pm Eastern, 2026-12-25; D199), by ssh
   configuration on the laptop alone, with no code change. Sessions MUST be started on `host-001.agentspace.project.agentspace`. No
   other project's old name is touched. #0534, a code change for it, is dropped.
