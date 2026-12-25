@@ -22,7 +22,7 @@ are bash scripts the test writes:
   config.toml is in place under the throwaway root, its working folder, HOME, PATH, stdin and the
   names (never the values) of its environment. It prints a marker on both streams and exits with
   what the case set for that form and place; a case can have it hold there instead, for a run that is
-  killed. By default it behaves as the real one was tried: with
+  killed, or write a file at config.toml first, for somebody's file that arrives during a run. By default it behaves as the real one was tried: with
   the settings both forms exit 0; without them `-P agentspace` exits 1 and the other form 0.
 - `mv` runs the real mv unless a case makes one rename fail.
 - `codex`, `sudo`, `npm` and `systemctl` on PATH are tripwires that record a call and exit 99.
@@ -244,13 +244,14 @@ class Stands(unittest.TestCase):
                '  if [ -d %(registry)s ] && [ -d %(git)s ]; then printf \'cargo\\tthere\\n\'; fi\n'
                '} >> %(seen)s\n'
                'echo %(says)s; echo %(says)s >&2\n'
+               'if [ -e %(writes)s-$form-$where ]; then /usr/bin/cp %(writes)s-$form-$where %(config)s; fi\n'
                'if [ -e %(hold)s-$form-$where ]; then : > %(held)s; exec /usr/bin/sleep 60; fi\n'
                'exit "$(< %(exits)s-$form-$where)"\n'
                % {"config": s(self.config), "seen": s(self.seen_file), "says": CODEX_SAYS,
                   "registry": s(j(self.login, ".cargo", "registry")),
                   "git": s(j(self.login, ".cargo", "git")),
                   "hold": s(j(self.state, "hold")), "held": s(j(self.state, "held")),
-                  "exits": s(j(self.state, "exit"))}, self.calls_file)
+                  "exits": s(j(self.state, "exit")), "writes": s(j(self.state, "writes"))}, self.calls_file)
         script(j(self.stubs, "mv"),
                'from=${@: -2:1}; to=${@: -1}\n'
                'flag=%s-${from##*/}-to-${to##*/}\n'
@@ -794,6 +795,46 @@ class Check(ProgramBase):
         self.assertEqual(self.etc_now(), {"config.toml.refused": file_of(FOREIGN)})
 
 
+class ArrivesDuringARun(ProgramBase):
+    """Somebody writes a config.toml of their own while Codex is being started: it MUST be left."""
+
+    RUNS = (("install", 1, NOT_OURS), ("check", 0, LEFT_ALONE))
+
+    def run_over(self, act, code, line, calls):
+        write(self.config, STAGED, 0o644)
+        self.forget()
+        self.says((act, self.staged) if act == "install" else (act,), code, line, calls)
+
+    def test_one_written_before_the_set_aside_is_not_moved(self):
+        # (plant cx35-foreign-moved-aside)
+        write(os.path.join(self.state, "writes-P-in"), FOREIGN)
+        self.answers(p_in=1)
+        for act, code, line in self.RUNS:
+            self.run_over(act, code, line, [P_IN])
+            self.assertEqual(self.etc_now(), {"config.toml": file_of(FOREIGN)}, act)
+
+    def test_one_written_while_ours_is_aside_is_not_overwritten(self):
+        # (plant cx36-foreign-overwritten-by-put-back)
+        write(os.path.join(self.state, "writes-noP-out"), FOREIGN)
+        self.answers(p_in=1, nop_in=1, nop_out=1)
+        for act, code, line in self.RUNS:
+            self.run_over(act, code, line, [P_IN, NOP_OUT])
+            self.assertEqual({n: e[:2] for n, e in self.etc_now().items()},
+                             {"config.toml": ("file", FOREIGN),
+                              "config.toml.refused": ("file", STAGED)}, act)
+
+    def test_one_written_before_a_check_puts_ours_back_is_not_overwritten(self):
+        # (plant cx37-foreign-overwritten-by-retry)
+        theirs = os.path.join(self.state, "theirs")
+        write(theirs, FOREIGN)
+        write(self.refused, OLDER, 0o644)
+        script(os.path.join(self.stubs, "mktemp"), "/usr/bin/cp %s %s\nexec /usr/bin/mktemp \"$@\"\n"
+               % (shlex.quote(theirs), shlex.quote(self.config)))
+        self.check(0, LEFT_ALONE, [])
+        self.assertEqual({n: e[1] for n, e in self.etc_now().items()},
+                         {"config.toml": FOREIGN, "config.toml.refused": OLDER})
+
+
 class OnceABoot(ProgramBase):
     """A check tries a set-aside file again once a boot: /run, and so the stamp, is empty at each."""
 
@@ -832,7 +873,7 @@ class OnceABoot(ProgramBase):
         self.moves_nothing()
 
     def test_an_install_makes_no_stamp_and_heeds_none(self):
-        # (plant cx22-install-stamps)
+        # (plants cx22-install-stamps, cx38-good-install-keeps-the-stamp)
         self.answers(nop_in=1)
         self.install(1, SET_ASIDE, [P_IN, NOP_IN, NOP_OUT])
         self.assertFalse(os.path.exists(self.tried), "An install made the stamp")
@@ -840,6 +881,21 @@ class OnceABoot(ProgramBase):
         self.answers()
         self.forget()
         self.install(0, "installed, checked", [P_IN, NOP_IN])
+        self.assertFalse(os.path.exists(self.tried), "A good install kept the stamp")
+
+    def test_an_install_that_cannot_write_keeps_the_stamp_of_a_file_still_aside(self):
+        # (plant cx39-failed-write-loses-the-stamp)
+        write(self.refused, OLDER, 0o644)
+        write(self.tried, b"")
+        self.fail_mv("config.toml.agentspace-new", "config.toml")
+        self.install(1, "/etc/codex/config.toml could not be replaced (mv exited 7)", [])
+        self.moves_nothing()
+        os.chmod(self.etc, 0o500)
+        self.forget()
+        rc, out, _ = self.run_program("install", self.staged)
+        self.assertEqual((rc, "could not be written" in out), (1, True), out)
+        os.chmod(self.etc, 0o755)
+        self.moves_nothing()
 
     def test_an_install_that_ends_with_the_file_set_aside_keeps_this_boots_stamp(self):
         # (plant cx31-install-loses-the-stamp)
@@ -935,6 +991,15 @@ class Killed(ProgramBase):
         self.assertEqual(self.etc_now(), {"config.toml.refused": file_of(OLDER)})
         self.check(1, SET_ASIDE, [P_IN, NOP_IN, NOP_OUT])
 
+    def test_an_earlier_stamp_does_not_hide_a_file_a_killed_check_set_aside(self):
+        # (plant cx40-check-keeps-an-old-stamp)
+        write(self.tried, b"")
+        write(self.config, OLDER, 0o644)
+        self.answers(nop_in=1)
+        self.kill_at("noP-out", "check")
+        self.answers()
+        self.check(0, "put back, checked", [P_IN, NOP_IN])
+
     def test_a_put_back_file_a_killed_check_never_judged_is_judged_by_the_next(self):
         write(self.refused, OLDER, 0o644)
         self.answers(nop_in=1)
@@ -988,14 +1053,13 @@ class Lock(ProgramBase):
                     run.communicate()
         self.assertEqual((run.returncode, out, err), (0, b"installed, checked\n", b""))
 
-    def test_two_runs_of_the_program_do_not_overlap(self):
-        # The first is held in Codex with the lock its own, so a lock both could share would show.
-        # (plants cx18-no-lock, cx26-lock-shared)
+    def two_runs(self, first_args, second_args, line):
+        """The first is held in Codex, the lock its own, and the second waits until it is gone."""
         hold = os.path.join(self.state, "hold-P-in")
         write(hold, b"")
         self.check_nothing_real_is_reachable()
 
-        def start(*args):
+        def start(args):
             return subprocess.Popen(["/bin/bash", PROGRAM] + list(args), env=self.environment(),
                                     cwd=self.cwd, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE,
                                     stderr=subprocess.PIPE, start_new_session=True)
@@ -1008,7 +1072,7 @@ class Lock(ProgramBase):
                 pass
             run.communicate()
 
-        first = start("install", self.staged)
+        first = start(first_args)
         self.addCleanup(end, first)
         limit = time.monotonic() + 30
         while not os.path.exists(os.path.join(self.state, "held")):
@@ -1017,14 +1081,45 @@ class Lock(ProgramBase):
             time.sleep(0.02)
         os.remove(hold)
         self.forget()
-        second = start("check")
+        second = start(second_args)
         self.addCleanup(end, second)
         time.sleep(1.5)
         self.assertIsNone(second.poll(), "The second run did not wait for the first")
         self.assertEqual(self.calls(), [], "The second run acted beside the first")
         os.killpg(first.pid, signal.SIGKILL)
         out, err = second.communicate(timeout=60)
-        self.assertEqual((second.returncode, out, err), (0, b"in place, checked\n", b""))
+        self.assertEqual((second.returncode, out, err), (0, line.encode() + b"\n", b""))
+
+    def test_a_check_waits_for_an_install(self):
+        # A lock both could share would show here.
+        # (plants cx18-no-lock, cx26-lock-shared)
+        self.two_runs(("install", self.staged), ("check",), "in place, checked")
+
+    def test_a_check_waits_for_a_check(self):
+        # (plants cx18-no-lock, cx26-lock-shared)
+        write(self.config, OLDER, 0o644)
+        self.two_runs(("check",), ("check",), "in place, checked")
+
+    def test_the_stamp_is_read_under_the_lock(self):
+        # (plant cx41-stamp-read-before-the-lock)
+        write(self.refused, OLDER, 0o644)
+        os.makedirs(os.path.dirname(self.lock))
+        with open(self.lock, "w") as held:
+            fcntl.flock(held, fcntl.LOCK_EX)
+            self.check_nothing_real_is_reachable()
+            run = subprocess.Popen(["/bin/bash", PROGRAM, "check"], env=self.environment(),
+                                   cwd=self.cwd, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE,
+                                   stderr=subprocess.PIPE)
+            try:
+                time.sleep(1.5)
+                write(self.tried, b"")
+                fcntl.flock(held, fcntl.LOCK_UN)
+                out, _ = run.communicate(timeout=60)
+            finally:
+                if run.poll() is None:
+                    run.kill()
+                    run.communicate()
+        self.assertEqual((run.returncode, out), (0, STILL_TRIED.encode() + b"\n"))
 
 
 # install.sh's step.

@@ -17,9 +17,11 @@
 #   /run/agentspace/codex-settings-refused, which is gone at every boot, and a later check moves nothing
 #   while it is there. It is made only once the file is judged, so the next run after one killed in between
 #   puts the file back and judges it. An install makes none of its own: it takes away one that is there
-#   while it works, and puts it back only when it ends with the file set aside.
+#   while it works, and puts it back only when it ends with the file set aside. A check of a file in place
+#   takes one away too.
 # - A file without agentspace's mark on its first line MUST be left alone, config.toml and
-#   config.toml.refused alike.
+#   config.toml.refused alike. A run looks again before each rename, since somebody can write one while
+#   Codex is being started.
 # - It MUST NOT write ~/.codex/config.toml or ~/.codex/rules, which are Codex's and the user's (S4).
 #
 # AGENTSPACE_CODEX_ROOT is for box/tests alone (D63): a folder put before every path below. A unit, script
@@ -78,6 +80,12 @@ ours() {
   [[ $line == *"$mark"* ]]
 }
 
+# Ends the run over a config.toml that is not agentspace's: a state for a check, a reason for an install.
+not_ours() {
+  if [ "$act" = check ]; then state "left alone: $config_name is not agentspace's"; fi
+  reason "$config_name is not agentspace's, so it was left as it is"
+}
+
 # The cargo folders the profile names, since the sandbox cannot make them. A failure stops nothing.
 make_cargo_folders() {
   local dir
@@ -121,6 +129,7 @@ judge() {
   if there "$refused" && ! ours "$refused"; then
     reason "Codex does not start with them, and $refused_name is not agentspace's, so they were not set aside"
   fi
+  if there "$config" && ! ours "$config"; then not_ours; fi
   # -T: a folder at the destination is refused, never written into.
   mv -fT -- "$config" "$refused" || rc=$?
   if [ "$rc" -ne 0 ]; then reason "$config_name could not be set aside (mv exited $rc)"; fi
@@ -132,6 +141,7 @@ judge() {
     stamp_tried
     state "still set aside: $no_start"
   fi
+  if there "$config"; then not_ours; fi
   mv -fT -- "$refused" "$config" || rc=$?
   if [ "$rc" -ne 0 ]; then reason "$config_name could not be put back (mv exited $rc)"; fi
   state "$verb, not checked: $no_start"
@@ -140,9 +150,7 @@ judge() {
 install_settings() {
   local verb mode rc=0
   ours "$staged" || reason "the settings file sent with this install has no mark"
-  if there "$config" && ! ours "$config"; then
-    reason "$config_name is not agentspace's, so it was left as it is"
-  fi
+  if there "$config" && ! ours "$config"; then not_ours; fi
   if [ -e "$tried" ]; then
     stamped=yes
     rm -f -- "$tried"
@@ -155,11 +163,13 @@ install_settings() {
     install -D -T -m 0644 -- "$staged" "$new" </dev/null >/dev/null || rc=$?
     if [ "$rc" -ne 0 ]; then
       rm -f -- "$new"
+      there "$config" || stamp_tried
       reason "$config_name could not be written (install exited $rc)"
     fi
     mv -fT -- "$new" "$config" || rc=$?
     if [ "$rc" -ne 0 ]; then
       rm -f -- "$new"
+      there "$config" || stamp_tried
       reason "$config_name could not be replaced (mv exited $rc)"
     fi
   fi
@@ -173,15 +183,17 @@ check_settings() {
   local rc=0
   make_cargo_folders
   if there "$config"; then
-    ours "$config" || state "left alone: $config_name is not agentspace's"
+    ours "$config" || not_ours
     if [ ! -x "$codex" ]; then state "in place, not checked: Codex is not on this host"; fi
     make_work
+    rm -f -- "$tried"
     judge "in place"
   fi
   ours "$refused" || state "not installed"
   if [ ! -x "$codex" ]; then state "still set aside: Codex is not on this host"; fi
   if [ -e "$tried" ]; then state "still set aside: tried once since this boot"; fi
   make_work
+  if there "$config"; then not_ours; fi
   mv -fT -- "$refused" "$config" || rc=$?
   if [ "$rc" -ne 0 ]; then reason "$config_name could not be put back (mv exited $rc)"; fi
   judge "put back"

@@ -7944,9 +7944,10 @@ and runs its `install.sh` as root from that folder. The install:
     starts with it. **It tries that once a boot**: a check that ends with the file set aside leaves
     `/run/agentspace/codex-settings-refused`, and while that is there a later check moves nothing. So
     settings that stay set aside are warned of once a boot, however often its patch run is started;
-    any other reason is warned of at each run it holds for. An install takes that file away while it
-    works, and puts it back only when it ends with the settings set aside. So a run killed while they
-    are set aside leaves none, and the next check or install puts them back and checks them.
+    any other reason is warned of at each run it holds for. An install, and a check of settings in place, take that file away while they
+    work, and it is made again only when they end with the settings set aside. So a run killed while
+    they are set aside leaves none, and the next check puts them back and checks them, or the next
+    install writes them anew.
     - **A check's `<state>`** is one of these: `in place` or `put back`, then `, checked`; `in place`,
       then either of the two `, not checked` texts above; `left alone: /etc/codex/config.toml is not
       agentspace's`; `not installed`; or `still set aside: ` and then `Codex is not on this host`,
@@ -7967,7 +7968,7 @@ and runs its `install.sh` as root from that folder. The install:
     | `/run/agentspace/codex-settings.lock could not be opened` | The lock file could not be made |
     | `another run held /run/agentspace/codex-settings.lock for 200 seconds` | The lock was not free in time |
     | `the settings file sent with this install has no mark` | The staged file is not agentspace's; nothing is written |
-    | `/etc/codex/config.toml is not agentspace's, so it was left as it is` | A file without the mark is there; nothing is written, and Codex is not run |
+    | `/etc/codex/config.toml is not agentspace's, so it was left as it is` | A file without the mark is there; nothing is written, and Codex is not run. Or one was written there while the settings were being checked, and it is left the same way |
     | `/etc/codex/config.toml could not be written (install exited <n>)` | The new file could not be written beside the old |
     | `/etc/codex/config.toml could not be replaced (mv exited <n>)` | The rename of the new file failed |
     | `Codex could not be checked: no working folder could be made (mktemp exited <n>)` | A full disk, for one; the file stays in place, not checked |
@@ -8521,7 +8522,7 @@ E1.14-T01-S04 (#0525) adds it.
 | `/usr/local/sbin/agentspace-codex-settings` (root's, mode 0755) | `sync` | Puts Codex's settings in place and checks that Codex starts with them, at each install and each boot (D197 S2, S3; [What sync installs](#what-sync-installs)) |
 | `/etc/codex/config.toml` (root's, mode 0644) | `sync`, unless a file without agentspace's mark is there | Codex's settings for every session on the host: a copy of `box/system/codex-config.toml` (D197 S2, R4). A user's own `~/.codex/config.toml` wins over it |
 | `/etc/codex/config.toml.refused` | `agentspace-codex-settings`, only when Codex did not start with the settings | The settings, set aside, so Codex works in its usual mode; tried again once a boot, and gone once a check passes (D197 S3) |
-| `/run/agentspace/codex-settings-refused` (root's, empty) | `agentspace-codex-settings check`, when it ends with the settings set aside | Keeps this boot's later checks from trying them again; gone at every boot (D197 S3) |
+| `/run/agentspace/codex-settings-refused` (root's, empty) | `agentspace-codex-settings check`, when it ends with the settings set aside; an install that ends so puts back one it found | Keeps this boot's later checks from trying them again; gone at every boot (D197 S3) |
 | `/usr/local/bin/localswim` | `sync` | The wrapper agents run as `localswim`; it reads the credential file |
 | `/usr/local/lib/localswim/localswim` | `sync`, built on the laptop | The real localswim CLI |
 | `/usr/local/bin/gh` (root's, mode 0755) | `sync` | The gh wrapper (D181 G6): when neither `GH_TOKEN` nor `GITHUB_TOKEN` is set, an empty value included, and `~/.config/agentspace/github.env` is a readable file, it sets `GH_TOKEN` from that file's first `GITHUB_TOKEN=` line, when the value is not empty, for the one run of `/usr/bin/gh` it starts, its arguments unchanged |
