@@ -23,8 +23,9 @@
 #      list's message, writing nothing (invalid JSON, no `projects`, a name listed twice, a folder).
 #   4. Step 2: the log is opened before the lock, and after step 1. A held provision.lock gives one
 #      `run failed` line, exit 1, no record and nothing else; a folder at the log's path gives exit 1,
-#      the log's message, no record and no lock taken; the log's failure wins over a held lock, and
-#      step 1's refusal over both.
+#      the log's message, no record and no lock left held; the log's failure wins over a held lock,
+#      and step 1's refusal over both. The note such a failure leaves in a host's folder is
+#      test-setup-note.ps1's (#0529).
 #   5. Steps 3 and 8 on the registry: hosts.lock held past its 30 seconds, and a write that fails
 #      (hosts.json read-only), each at the start of the run (`run failed`, nothing written) and at its
 #      end (`record failed`, the record left as step 3 and step 4 left it: `creating` with the
@@ -174,10 +175,10 @@ Invoke-HpInHome -Name "${sec}: a folder at the log's path" -Body {
   $m = [regex]::Match($r.Stderr, '^agentspace: Cannot open the provisioning log (.+): (.+)\.\n$')
   if (-not $m.Success) { $p.Add('Stderr is not agentspace: Cannot open the provisioning log <path>: <error>.') }
   elseif (-not (Test-HpSamePath $m.Groups[1].Value $logPath)) { $p.Add('The path in the message is not the log''s full path') }
-  if (Test-Path -LiteralPath (Get-HpLockFile $h 'agentspace')) { $p.Add('provision.lock was made: no lock is taken when the log cannot be opened') }
+  if (-not (Test-HpFreeLock (Get-HpLockFile $h 'agentspace'))) { $p.Add('provision.lock is still held after the run') }
   if (-not (Test-Path -LiteralPath $logPath -PathType Container)) { $p.Add('The folder at the log''s path was removed or replaced') }
   Add-NothingWrittenProblems $p $h $s $hostsBefore $leasesBefore
-  Write-HpProblems "${sec}: a run that cannot open its log (a folder at its path) exits 1 and writes nothing else: the message with the path, no record, no lock taken, no file (step 2; P19)" $p
+  Write-HpProblems "${sec}: a run that cannot open its log (a folder at its path) exits 1 and writes nothing else but its note: the message with the path, no record, no lock left held (step 2; P19)" $p
 }
 
 Invoke-HpInHome -Name "${sec}: the order of step 1, the log and the lock" -Body {
@@ -201,9 +202,9 @@ Invoke-HpInHome -Name "${sec}: the order of step 1, the log and the lock" -Body 
   $p = New-HpProblems
   Add-HpRunProblems $p $r 1
   if ($r.Stderr -notmatch '^agentspace: Project ''zebra'' has no host and is not in ') { $p.Add('The message is not the refusal of an unlisted project: step 1 comes before the log') }
-  if (Test-Path -LiteralPath (Get-HpLockFile $h 'zebra')) { $p.Add('A lock was made for the refused project') }
+  if (-not (Test-HpFreeLock (Get-HpLockFile $h 'zebra'))) { $p.Add('A lock of the refused project is still held') }
   if (-not (Test-Path -LiteralPath $zebraLog -PathType Container)) { $p.Add('The folder at the log''s path was removed or replaced') }
-  Write-HpProblems "${sec}: the project list is checked before the log is opened: an unlisted project is refused, its log never touched and no lock made (step 1, then step 2)" $p
+  Write-HpProblems "${sec}: the project list is checked before the log is opened: an unlisted project is refused, its log never touched and no lock left held (step 1, then step 2)" $p
 }
 
 # ---- 5. Steps 3 and 8 on the registry --------------------------------------------------------------------------
@@ -227,7 +228,7 @@ Invoke-HpInHome -Name "${sec}: hosts.lock held past its 30 seconds at step 3" -B
   if ($log.Lines.Count -ne 1 -or -not $log.Lines[0].Ok -or $log.Lines[0].Step -ne 'run' -or $log.Lines[0].Outcome -ne 'failed' -or $log.Lines[0].Rest -notmatch '^ reason=The host registry''s lock .+ is held by another program; try again\.$') { $p.Add('The log is not the one line run failed reason=<the registry''s message>') }
   if (-not (Test-HpFreeLock (Get-HpLockFile $h 'agentspace'))) { $p.Add('provision.lock is still held after the run') }
   Add-NothingWrittenProblems $p $h $s $hostsBefore $leasesBefore
-  Write-HpProblems "${sec}: a hosts.lock held past its 30 seconds fails step 3: run failed with the registry's message in the log, the message, exit 1, no record, nothing else written, provision.lock released (step 3; The host registry, as the operator uses it)" $p
+  Write-HpProblems "${sec}: a hosts.lock held past its 30 seconds fails step 3: run failed with the registry's message in the log, the message, exit 1, no record, nothing else written but the run's note, provision.lock released (step 3; The host registry, as the operator uses it)" $p
 }
 
 Invoke-HpInHome -Name "${sec}: a registry write that fails at step 3" -Body {
