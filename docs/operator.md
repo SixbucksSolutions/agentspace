@@ -8984,14 +8984,14 @@ its own alarm (D44).
   the laptop, started by the keeper, so it needs the laptop on.
 - **The host's own idle check powers it off** 60 minutes after the host's newest proof of life
   (D153 F10 to F15; D156 T8): the newest of a stamp of the proof file `/var/lib/agentspace/alive`,
-  a line of any Claude Code transcript on the host and this boot's start ([The proof of
-  life](#the-proof-of-life)). **An SSH or Session Manager session and CPU work no longer hold it
-  off**, and the 480 minutes of D137 (60 until then) and D11's CPU reading are gone with them; a
-  patch run under way still holds it. **Once its lease horizon and the grace have passed, it also
-  powers off at the first check with no SSH or Session Manager session and no patch run, whatever
-  its proof says** (D57; P9, architect, 2026-11-21, for v0.08-T01; [The idle check and the lease
-  horizon](#the-idle-check-and-the-lease-horizon)). That is what bounds a host's cost while the
-  laptop is off or asleep.
+  the work of any Claude Code or Codex session on the host (D197 L1, L2) and this boot's start ([The
+  proof of life](#the-proof-of-life)). **An SSH or Session Manager session and CPU work no longer
+  hold it off**, and the 480 minutes of D137 (60 until then) and D11's CPU reading are gone with
+  them; a patch run under way still holds it. **Once its lease horizon and the grace have passed, it
+  also powers off at the first check with no SSH or Session Manager session and no patch run,
+  whatever its proof says** (D57; P9, architect, 2026-11-21, for v0.08-T01; [The idle check and the
+  lease horizon](#the-idle-check-and-the-lease-horizon)). That is what bounds a host's cost while
+  the laptop is off or asleep.
 - **The stack's alarm stops it after 24 hours averaging under 1% CPU**, whatever sessions are open
   ([The stack](#the-stack); D58). It is the backstop for a host whose idle check has died, idle,
   with the laptop away.
@@ -9006,18 +9006,23 @@ it.
 
 **RFC 2119 keywords in this section; the capitals are load-bearing.** **A lease means a running
 host** (D153), and **a host stops 60 minutes after its newest proof of life** (F10 to F15; D156
-T2, T8, T9, T11). The proof is the newest of three things, which the idle check reads each run
-(F11):
+T2, T8, T9, T11). The proof is the newest of four things, which the idle check reads each run
+(F11; D197 L1, L2):
 
 1. **The proof file's modification time** (F12): `/var/lib/agentspace/alive` on Linux and
    `C:\ProgramData\agentspace\alive` on Windows, a file whose content is never read or written. It
    is stamped at every boot, by every SSH connection (Linux) and by every `agentspace-touch`.
-2. **The newest transcript line of any Claude Code session on the host**, subagents included, of
-   any origin: the latest `"timestamp":"<t>"` in any `*.jsonl` under the host user's
-   `.claude/projects` folder (`/home/ubuntu/.claude/projects`; on Windows the login user
-   `agent`'s profile folder, read from the profile list), in a file modified in the last 65
-   minutes. A time more than 5 minutes after now is not proof, and one up to 5 minutes after now
-   counts as now. **A symlink under the folder MUST NOT be followed** on Linux, since the check
+2. **The newest line of any Claude Code or Codex session on the host**, subagents included, of any
+   origin: the latest `"timestamp":"<t>"` in any `*.jsonl` in a file modified in the last 65
+   minutes, under these folders of the host user's:
+   - **Claude Code's transcripts**: `.claude/projects` (`/home/ubuntu/.claude/projects`; on Windows
+     the login user `agent`'s profile folder, read from the profile list).
+   - **Codex's rollout files**, from v1.14 on a Linux host (D197 L1): `.codex/sessions` and
+     `.codex/archived_sessions` (under `/home/ubuntu`). **A Windows host's check reads Claude Code
+     alone**, since Codex is not on a Windows host (D97).
+
+   A time more than 5 minutes after now is not proof, and one up to 5 minutes after now counts as
+   now. **A symlink under the folder MUST NOT be followed** on Linux, since the check
    runs as root and the folder is the user's, so a transcript reached only through one is no
    proof. **A missing folder is no transcript proof; a folder that exists and cannot be
    read, or a file that cannot, is proof now**, with `Proof unreadable: <what>` written on every
@@ -9026,8 +9031,40 @@ T2, T8, T9, T11). The proof is the newest of three things, which the idle check 
    stderr does not reach it. A folder that stays unreadable MUST NOT hold a host up unseen until the
    horizon stop or CloudWatch's 24 hours (architect, D156 T-rulings, 7:51am Eastern, 2026-12-11). A
    host MUST NOT stop on a guess (D122). Under the Windows check's test seam no log is written.
-3. **This boot's start**: the time of this boot's first check, kept in `last-active`, so a host
+   **Under `.codex` a form the check does not know is no proof, prints nothing and MUST NOT end the
+   check**, since Codex is updated at every boot: a line, a time, a file name, or something other
+   than a folder, a symlink included, at `.codex` or at either of its two folders. A `.codex` folder
+   that exists and cannot be read is proof now, with the same line.
+3. **Codex's thread history, on a Linux host** (D197 L2): the newest modification time of the regular
+   files `thread_history*.sqlite` and `thread_history*.sqlite-wal` directly in the host user's
+   `.codex` folder, with item 2's 5 minutes for a time ahead of now, and no symlink followed. Codex
+   keeps its turns there too, so a working session still proves life after a release of Codex that
+   moves or changes its rollout files. The `-shm` file is not read.
+4. **This boot's start**: the time of this boot's first check, kept in `last-active`, so a host
    just started is never stopped for want of proof (F11).
+
+**Nothing else under `.codex` is proof** (D197 L4): a Codex with no session open still writes its
+log and its model list for as long as the host runs. **A long quiet command needs
+`agentspace-touch --` under Codex as under Claude Code**, and `CODEX_HOME` MUST NOT be moved on a
+host, since the check reads the folder above alone.
+
+**One line tells when Codex's files have moved** (D197 L3). When the thread history is more than 10
+minutes newer than the newest rollout line, the Linux check prints this on stderr, once a check, and
+`agentspace-idle.service` sends it to the unit's journal:
+
+```
+Codex's rollout files are behind its thread history
+```
+
+- **It means that Codex worked and the check did not find that work in the rollout files**: a release
+  of Codex may write them in another place or another form. The thread history still holds the host
+  up, so nothing stops for it, and the line changes no proof and no exit code. **A line at every
+  check while a Codex session works SHOULD be taken as that, and the check's reads brought up to
+  date**; one alone can be a history written with no turn, as a program opens or closes it.
+- **The keeper's live check of each install looks for it** (D197 L3).
+- **With no rollout line read, the newest one is taken to be 65 minutes old**, the edge of what the
+  check reads. No line is printed when a rollout file or folder could not be read, since `Proof
+  unreadable: <what>` already says so.
 
 **`agentspace-touch` is the host's stamp** (F11, F12), `/usr/local/bin/agentspace-touch` on Linux
 and `C:\ProgramData\agentspace\bin\agentspace-touch.ps1`, with a Git Bash shim `agentspace-touch`
@@ -9097,10 +9134,10 @@ v1.05-T01**: its SSH connections are not stamped by the install.
 **Its seams, for `box/tests` and `box/windows/tests` alone** (D63): `AGENTSPACE_ALIVE_FILE` replaces
 the proof file's path and `AGENTSPACE_TOUCH_SECONDS` the 300 seconds between stamps (a value that
 is not 1 to 6 digits, or is 0, is 300), both read by `agentspace-touch`; `AGENTSPACE_ALIVE_FILE` and
-`AGENTSPACE_IDLE_PROJECTS` (the projects folder) are read by the Linux idle check; and on Linux
-`install.sh` reads `AGENTSPACE_ALIVE_ROOT`, a folder put before the step's four paths, with
-`AGENTSPACE_INSTALL_ONLY=alive` running the step alone. **No unit, script or file that `sync`
-installs sets any of them.**
+`AGENTSPACE_IDLE_PROJECTS` (the projects folder), with `AGENTSPACE_IDLE_CODEX` (the Codex folder),
+are read by the Linux idle check; and on Linux `install.sh` reads `AGENTSPACE_ALIVE_ROOT`, a folder
+put before the step's four paths, with `AGENTSPACE_INSTALL_ONLY=alive` running the step alone. **No
+unit, script or file that `sync` installs sets any of them.**
 
 ### Requests to the keeper
 
@@ -9417,17 +9454,20 @@ use and no session or patch run holds the host (as built).
    half configured, and the patch unit's own 20-minute limit (`TimeoutStartSec=20min`) bounds
    that hold. **A session no longer holds the proof stop.**
 5. **The proof stop** (D153 F14; D156 T8): the proof is the newest of this boot's start, the proof
-   file's modification time and the newest transcript line ([The proof of life](#the-proof-of-life);
-   a proof file or a line more than 5 minutes ahead of the clock is no proof, and one up to 5
-   minutes ahead counts as now). At 60 minutes or more since the proof it prints
+   file's modification time, the newest line of a Claude Code or Codex session, and Codex's thread
+   history's modification time ([The proof of life](#the-proof-of-life); D197 L1, L2; a file's time
+   or a line more than 5 minutes ahead of the clock is no proof, and one up to 5 minutes ahead counts
+   as now). At 60 minutes or more since the proof it prints
 
    ```
    No proof of life for <n> min (limit 60); powering off
    ```
 
    and powers the host off; below that, `Proof of life <n> min ago (limit 60)`. A transcript
-   folder that cannot be read counts as proof now, with `Proof unreadable: <what>` on stderr
-   and, on Windows, in `idle.log`, at every check that counts it.
+   folder that cannot be read, or on Linux Codex's, counts as proof now, with `Proof unreadable:
+   <what>` on stderr and, on Windows, in `idle.log`, at every check that counts it. On Linux,
+   `Codex's rollout files are behind its thread history` MAY follow on stderr (D197 L3; [The proof of
+   life](#the-proof-of-life)).
 
 **So a host left with work running on it, with the laptop away, stops no later than its horizon,
 the grace and one 5-minute check after its last session and patch run end** (D57); a host with no
@@ -9435,7 +9475,7 @@ proof of life stops 60 minutes after the last. **The check writes nothing to the
 the proof file**, and changes nothing on the host but its own state file, `last-active`, and the
 power-off.
 
-**Its seams, for `box/tests` alone** (D63). Four environment variables replace four paths, so a
+**Its seams, for `box/tests` alone** (D63). Five environment variables replace five paths, so a
 test can run the check on any machine against files of its own:
 
 | Variable | Replaces | Default |
@@ -9444,10 +9484,11 @@ test can run the check on any machine against files of its own:
 | `AGENTSPACE_IDLE_CONF` | The settings file | `/etc/agentspace/idle.conf` |
 | `AGENTSPACE_ALIVE_FILE` | The proof file | `/var/lib/agentspace/alive` |
 | `AGENTSPACE_IDLE_PROJECTS` | The Claude projects folder the transcripts are read under | `/home/ubuntu/.claude/projects` |
+| `AGENTSPACE_IDLE_CODEX` | The Codex folder, which holds the rollout files' folders and the thread history (D197 L1, L2) | `/home/ubuntu/.codex` |
 
 - **No unit, script or file that `sync` installs sets any of them**, and a host MUST run the check
-  with all four unset. Unset or empty, each is its default (architect, 2026-11-21, for v0.08-T01, S01 batch).
-  `AGENTSPACE_PROC_STAT` and the CPU reading it served are gone (D156 T8).
+  with all five unset. Unset or empty, each is its default (architect, 2026-11-21, for v0.08-T01,
+  S01 batch). `AGENTSPACE_PROC_STAT` and the CPU reading it served are gone (D156 T8).
 - **The programs the check starts, `ss`, `pgrep`, `systemctl`, `find`, `grep` and `date` among
   them, are found on `PATH`**, so a test puts stand-ins first on it, `systemctl poweroff` among
   them; no seam variable names them (architect, 2026-11-21, for v0.08-T01, S01 batch).
@@ -10145,10 +10186,11 @@ order:
    `"timestamp":"<t>"` of any `*.jsonl` under the login user `agent`'s `.claude\projects` folder,
    subagents included, in a file written in the last 65 minutes. **The user's profile folder is
    read from the profile list, as `install.ps1` reads it, never assumed to be `C:\Users\agent`**,
-   and a missing user or folder is no transcript proof. The transcript files are opened for
-   reading with sharing read, write and delete, since a running session holds them. **A session
-   and CPU work no longer hold it** (D156 T8), and the CPU reading, `GetSystemTimes` and the
-   `busy` file are gone.
+   and a missing user or folder is no transcript proof. **Claude Code's transcripts are the only
+   agent's work read here** (D197 L1): Codex is not on a Windows host (D97). The transcript files
+   are opened for reading with sharing read, write and delete, since a running session holds them.
+   **A session and CPU work no longer hold it** (D156 T8), and the CPU reading, `GetSystemTimes` and
+   the `busy` file are gone.
 
 - **A horizon it can use is the file's first line, when it is 1 to 15 decimal digits and nothing
   else**, as Linux's reader rule is: the first line is the bytes before the first LF, or the whole
