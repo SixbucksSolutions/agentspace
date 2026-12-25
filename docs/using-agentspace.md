@@ -392,7 +392,7 @@ v1.14 (#0499) is making Codex a full peer, and each row marked "until v1.14" cha
 | **Its sign-in on a host** | None by hand: the desktop app signs each SSH session in itself. A script or hook that runs `claude` on the host needs Claude Code's own sign-in, which a project asks of agentspace's keeper, and Terry makes by hand ([README, Signing in on a new host](../README.md#signing-in-on-a-new-host)) | **Not signed in, and agentspace makes no sign-in for it, until v1.14.** Terry signs it in by hand on each host (below) |
 | **The rules it reads** | `CLAUDE.md`: the project's own, and Terry's global `~/.claude/CLAUDE.md`, which `sync` copies to the host | `AGENTS.md`: the project's own, from the repository's root to the working folder, and `~/.codex/AGENTS.md`. **Terry's global rules do not reach it, until v1.14**: a project that needs them puts them in its own `AGENTS.md` |
 | **Its route to agentspace's keeper** | Cross-session messaging: `SendMessage` to the name `ListAgents` prints, `Agentspace Inception keeper (laptop)` | **None of its own, until v1.14**: it asks Terry, who brings the request to agentspace's keeper |
-| **Its sandbox** | None that stands between it and agentspace's programs | Codex's own sandbox, in its usual mode, refuses writes outside the working folder and network access, which can refuse `agentspace-touch`, `git push` and `gh`. **The settings an agentspace host needs are not yet settled, until v1.14** |
+| **Its sandbox** | None that stands between it and agentspace's programs | Codex's own sandbox, in its usual mode, refuses writes outside the working folder and network access, which can refuse `agentspace-touch`, `git push` and `gh`. **On an agentspace host it cannot start at all today**, so Codex asks to run each command outside it. **The settings an agentspace host needs are not yet settled, until v1.14** |
 | **Counted by the sampler** | Yes, as an agent and a session (D177) | **Not yet, until v1.14**: a Codex session is in no record and no sizing fit |
 
 - **A Codex session MUST be run as `agentspace-touch -- codex [args...]` until v1.14**, the
@@ -404,7 +404,7 @@ v1.14 (#0499) is making Codex a full peer, and each row marked "until v1.14" cha
   which prints a link and a code for a browser on the laptop. The sign-in is kept on the host's disk,
   in `~/.codex/auth.json`, so it survives the host's stop and goes with a host that is retired. **A
   key or token MUST NOT be passed as an argument**: `codex login --with-api-key` reads one on stdin.
-  This sign-in has not yet been tried on an agentspace host.
+  It worked the first time it was tried, on CitiesSpire's host (2026-12-19).
 
 ## What a project's session MUST NOT do
 

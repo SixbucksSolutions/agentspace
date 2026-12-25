@@ -390,8 +390,7 @@ lease API: projects ask for compute and get a way to SSH in, without knowing wha
 - **v1.12 (#0499) is being laid out on Terry's word** (12:06pm Eastern, 2026-12-19), with CitiesSpire, his new
   Codex project, as the real case: set up, its host made and Codex signed in there on his word, and a part P8,
   `agentspace project <name> init`, added (12:14pm). Work stopped for the night at 5:06pm with no part's design
-  approved and no story made; [docs/handoff-v1.14.md](docs/handoff-v1.14.md), "Where the layout got to", says where
-  it picks up. #0500, a new Linux host with no real gh, is in Backlog.
+  approved and no story made; [docs/handoff-v1.14.md](docs/handoff-v1.14.md) says where it picks up. #0500, a new Linux host with no real gh, is in Backlog.
 - **v1.12 is now Fail fast (#0501), and the releases after it moved down one** (Terry, 3:52am Eastern,
   2026-12-22: "Yeah make this its own tiny release"; D186): a lease says at once when the AWS sign-in has
   expired. Its design is D187: fail loud and leave no lease (Terry, 3:56am). Codex support (#0499) is v1.13,
@@ -429,8 +428,7 @@ lease API: projects ask for compute and get a way to SSH in, without knowing wha
 - **v1.12 is in Completed** (Terry, "Reviewed & approved" on the board, 4:53pm Eastern, 2026-12-22): #0501 and its
   two stories, both installed and shown live, `sign_in_expired` with a really expired session at 4:33pm. v1.13
   (#0499), Codex support, is next in order. Its layout was begun on Terry's word and stopped with no part's design
-  approved; it picks up when he says so, from [docs/handoff-v1.14.md](docs/handoff-v1.14.md), "Where the layout got
-  to". Four loose cards wait in Backlog for his word on their release: #0500, #0505, #0506 and #0507.
+  approved; it picks up when he says so, from [docs/handoff-v1.14.md](docs/handoff-v1.14.md). Four loose cards wait in Backlog for his word on their release: #0500, #0505, #0506 and #0507.
 - **xpired is a new project on agentspace** (Terry, typed to the keeper, 2026-12-22): `SixbucksSolutions/xpired`, on
   `linux/arm64`, its GitHub token stored by Terry and its first lease an `l`. Its new host came with no real `gh`, as
   CitiesSpire's did (#0500). The keeper installed gh 2.108.0 by hand, and both of its repository checks passed.
@@ -465,7 +463,7 @@ lease API: projects ask for compute and get a way to SSH in, without knowing wha
   Eastern, 2026-12-24: exit 0 with no new sign-in moves #0509 from Blocked to Ready For Review, then #0508 with it, and the
   `v1.13` milestone is ended; any other exit goes to Terry. 2, Terry says which release takes #0516. 3, v1.14 (#0499), Codex
   support, is next in order; its layout picks up only when he says so, from
-  [docs/handoff-v1.14.md](docs/handoff-v1.14.md), "Where the layout got to". The architect's next lease is `xs`, since
+  [docs/handoff-v1.14.md](docs/handoff-v1.14.md). The architect's next lease is `xs`, since
   T01's `xl` is done (D192 L6).
 - **#0509 is done, shown on 2026-12-25** (D195 R7): commands AWS runs on a host are refused from 12 hours after a sign-in,
   though the sign-in lasts 90 days (D191), so Run Command alone goes through a small AWS role, `agentspace-run-command`, and a
@@ -478,8 +476,9 @@ lease API: projects ask for compute and get a way to SSH in, without knowing wha
 - **v1.13 is in Completed** (Terry, "Reviewed & approved" on the board, 10:37am Eastern, 2026-12-25): #0508 and its nine
   stories, all installed, and its milestone is ended, so `milestones.json` holds none. Its run record is
   [docs/runs/v1.13-t01.md](docs/runs/v1.13-t01.md). Three cards it found, #0516, #0520 and #0521, are folded into v1.14 (#0499) on
-  Terry's word ("yeah, 1.14 please"; D196) and not laid out. v1.14 (#0499), Codex support, is next in order; its layout picks up only when he says so,
-  from [docs/handoff-v1.14.md](docs/handoff-v1.14.md), "Where the layout got to".
+  Terry's word ("yeah, 1.14 please"; D196) and not laid out. v1.14 (#0499), Codex support, is next in order; it MUST NOT be laid out until he says so.
+  **The architect who lays out v1.14 reads [docs/handoff-v1.14.md](docs/handoff-v1.14.md) first**, written anew on 2026-12-25;
+  it stands alone.
 - **#0518, a `2xl` lease size (32 vCPUs, 128 GiB), and #0519, the name a session connects to, are merged into v1.13's T01**
   (2026-12-24; Terry put both there that day; D193, D194): #0518 as 82f5766d at 2:32pm Eastern and #0519 as 4b05ef0c at 2:35pm,
   each after its Windows check. `2xl` is asked by name, and no plan picks it. A session connects to
