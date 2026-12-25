@@ -757,7 +757,8 @@ Story E1.14-T01-S07 (#0528) made the sampler count Codex
 ([D197](decisions.md#d197-v114s-design-codex-as-a-full-peer-on-a-linux-host-and-three-cards-from-v113),
 M1, M3 and M4). Its records name `"agentspace-sample 4"` on their start line. **Every line of a
 record from 1, 2 or 3 keeps its meaning**, and the line kinds are the same four. A record of a host
-with no Codex differs from version 3's in `sampler` and `agent` alone.
+with no Codex differs from version 3's in `sampler` and `agent` alone, but where an environment is longer
+than the 128 KiB that is read and that bound cuts its `CLAUDE_PID`: version 3 took what was left for it.
 
 | Line | New member | What it holds |
 | --- | --- | --- |
@@ -851,33 +852,39 @@ and no process.
     for as long as the sampler holds that session.
   - **A terminal's environment is not read**, and a terminal does not count as another Codex, since
     its commands run under the background program.
-- **An orphan that could be two sessions' is in no session's row, now or later:** the sampler MUST NOT
-  guess. What such an orphan starts is in none either. The host line still counts their CPU.
-- **While a Codex session is held, an orphan whose own environment cannot be read waits,** and is
-  looked at again at the next sample.
+- **An orphan that could be two sessions' is given to none by these rules, now or later:** the sampler
+  MUST NOT guess. Neither is what it starts once a sample has seen it so. The process tree or a session
+  ID can still give either to a session, and a `claude` or a `codex exec` that it starts is a session of
+  its own. The host line counts their CPU in any case.
+- **An orphan whose own environment cannot be read when it is first looked at is given to none by these
+  rules either,** as in the versions before.
 - **Of any environment the sampler keeps the digits of `CLAUDE_PID` and whether a `CODEX_THREAD_ID`
   is there, and nothing else.** A `CODEX_THREAD_ID` that is not a UUID counts as absent. The reads are
   bounded and their errors are caught as before. What lies past the first 128 KiB is unknown, and so
   is a value that bound cuts.
 - **No rollout file is opened**, and nothing under `~/.codex` is read (D197, M3).
-- **Where an orphan can still be given to the wrong session:**
-  - When the session that left it was never seen, since it ended before the first sample or started and
-    ended between two. The rules above can then find another one alone.
-  - When another Codex ran inside the Claude Code session two samples ago or more, and a process it left
-    there leaves the orphan. The rule looks back one sample.
-  - With a `--match` of the user's own that takes one Codex session of several. The orphans of the others
-    can be given to that one.
+- **An orphan can still be given to the wrong session in three cases.** The size of each is all that the
+  orphan uses, with what it starts:
+  - The session that left it was never seen: it ended before the first sample, or started and ended
+    between two. The rules above can then find another one alone, whose row has work that belongs in
+    none.
+  - Another Codex ran inside the Claude Code session two samples ago or more, and a process that it left
+    there leaves the orphan. The rule looks back one sample, so that work can be in the other one's row.
+  - A `--match` of the user's own takes one Codex session of several. That one can be given the orphans
+    of the others, whose work belongs in no row of that record.
 - **This rule was tested with stand-ins alone.** The real Codex's commands were seen to carry a
   `CODEX_THREAD_ID` that is a UUID, at every level of the sandbox around them. No real orphan was seen:
   what a command left running in the background ended with its sandbox.
 
 ### CPU that a record from 4 can count twice
 
-The four rare cases of "The departed sum", above, can happen with Codex too. A fifth can happen in a
-record from 3 or 4, with Claude Code alone as well: **an orphan that no session holds reaps a process
-that one does, and is given to a session after that.** What the reaped
-process had used, and had reaped itself, is then counted a second time, once. In 40,000 made-up trees
-with Codex it happened in one, for 2 CPU seconds.
+The four rare cases of "The departed sum", above, can happen with Codex too, and all err upward. A record
+from 3 or 4 has a fifth, with Claude Code alone as well:
+
+- **The shape:** an orphan that no session holds reaps a process that one does hold, and is given to a
+  session at a later sample.
+- **The size:** all that the reaped process had used, and had itself reaped, once. It happened in 1 of
+  40,000 made-up trees with Codex, for 2 CPU seconds.
 
 ## Measure a new project
 

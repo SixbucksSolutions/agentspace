@@ -4359,6 +4359,22 @@ class CodexBesideClaude(CodexBase):
             self.assertIs(line.get("shared"), True)
             self.assertEqual((line["tools"]["procs"], self.ticks(line)), (2, 21))
 
+    def test_one_that_a_command_already_counted_runs_is_the_shared_sessions_too(self):
+        # Plant: S-UNDERHELD (whatever a command that the shared session holds starts is a session of
+        # its own).
+        program, command = stat(1, 1100, 300), stat(300, 2000, 500, utime=1)
+        inner = stat(500, 3000, 500, utime=20)
+        for matching, codex in (((600,), {}), ((), {600: "own"})):
+            with self.subTest(codex=bool(codex)):
+                self.setUp()
+                self.play({300: program}, codex={300: "background"})
+                self.play({300: program, 500: command}, codex={300: "background"})
+                for _ in range(2):
+                    line = self.only(self.play({300: program, 500: command, 600: inner},
+                                               matching=matching, codex={300: "background", **codex}))
+                    self.assertIs(line.get("shared"), True)
+                    self.assertEqual((line["tools"]["procs"], self.ticks(line)), (2, 21))
+
     def test_a_codex_terminal_under_claude_has_no_line_of_its_own(self):
         # Plant: S-TERMINALROOT (a terminal is the shared session's own wherever it runs).
         procs = {100: self.session(), 200: self.tool(1), 300: stat(200, 3000, 100, utime=20)}
@@ -4814,39 +4830,43 @@ class CodexOrphans(OrphanReadings):
 
     # --- what is read of an environment -----------------------------------------
 
-    def test_an_orphan_whose_claude_pid_cannot_be_read_waits_for_the_next_sample(self):
-        # Plant: S-ORPHANUNREAD (an orphan's CLAUDE_PID that could not be read counts as none, so the
-        # thread alone decides, for good).
-        self.named = {300: 700, 500: 700}
-        self.threads = {500}
-        procs = {300: self.b(), 500: self.o(), 700: self.c()}
-        codex = {300: "background", 100: "own"}
-        procs[100] = self.e()
-        del codex[300], procs[300]
-        for unread in ({500}, set()):
-            with self.subTest(unread=bool(unread)):
-                self.unreadable = unread
-                lines = self.play(procs, matching=(700,), codex=codex)
-                self.assertEqual(self.tools_by(lines), {self.E: 0, self.C: 0 if unread else 40})
+    def test_an_orphan_whose_claude_pid_could_not_be_read_is_nobodys(self):
+        # Plant: S-ORPHANUNREAD (a CLAUDE_PID that could not be read counts as none, so the thread
+        # alone decides).
+        # Plant: S-UNREADASKED (it is read again at the next sample, when the Codex sessions that count
+        # can be others).
+        self.named, self.threads = {500: 700}, {500}
+        procs = {100: self.e(), 500: self.o(), 700: self.c()}
+        for unread in ({500}, set(), set()):
+            self.unreadable = unread
+            lines = self.play(procs, matching=(700,), codex={100: "own"})
+            self.assertEqual(self.tools_by(lines), {self.E: 0, self.C: 0})
+        self.assertEqual(self.environ_opens.count(500), 1)
 
-    def test_an_orphan_whose_thread_cannot_be_read_waits_for_the_next_sample(self):
-        # Plant: S-THREADUNREAD (a thread that could not be read counts as none, for good).
-        self.named = {300: 700, 500: 700}
-        self.threads = {500}
-        procs, codex = {300: self.b(), 500: self.o(), 700: self.c()}, {300: "background"}
-        answers = [self.module.UNREAD, True]
-        with mock.patch.object(self.module, "codex_thread_of", lambda pid: answers.pop(0)):
-            for used in (0, 40, 40):
-                lines = self.play(procs, matching=(700,), codex=codex)
-                self.assertEqual(self.tools_by(lines), {self.B: used, self.C: 0})
-        self.assertEqual(answers, [])
-
-    def test_with_no_codex_an_unreadable_environment_is_asked_for_once(self):
-        # Plant: S-UNREADASKED (it is read again at each sample on a host with no Codex too).
+    def test_nor_is_it_given_to_a_codex_seen_only_after_that(self):
+        # Plant: S-ORPHANUNREAD (as above).
+        # The process that becomes the codex exec is older than the orphan.
+        self.named, self.threads = {500: 700}, {500}
+        procs = {100: self.e(), 500: self.o(), 700: self.c()}
         self.unreadable = {500}
-        for _ in range(3):
-            self.play({500: self.o(), 700: self.c()}, matching=(700,))
-        self.assertEqual(self.environ_opens, [500])
+        self.play(procs, matching=(700,))
+        self.unreadable = set()
+        for _ in range(2):
+            lines = self.play(procs, matching=(700,), codex={100: "own"})
+            self.assertEqual(self.tools_by(lines), {self.E: 0, self.C: 0})
+
+    def test_an_orphan_whose_thread_could_not_be_read_is_nobodys(self):
+        # Plant: S-THREADUNREAD (a thread that could not be read counts as none).
+        # Plant: S-THREADASKED (it is read again at the next sample).
+        self.named = {300: 700, 500: 700}
+        self.threads = {500}
+        with mock.patch.object(self.module, "codex_thread_of", lambda pid: self.module.UNREAD):
+            self.play({300: self.b(), 500: self.o(), 700: self.c()}, matching=(700,),
+                      codex={300: "background"})
+        for _ in range(2):
+            lines = self.play({300: self.b(), 500: self.o(), 700: self.c()}, matching=(700,),
+                              codex={300: "background"})
+            self.assertEqual(self.tools_by(lines), {self.B: 0, self.C: 0})
 
     def test_no_thread_is_read_while_no_codex_session_is_held(self):
         # Plant: S-THREADALWAYS (the thread read of every process whose CLAUDE_PID is read).
@@ -5002,6 +5022,15 @@ class CodexCarriers(OrphanReadings):
                            700: self.c()}, matching=(700,),
                           codex={100: "terminal", 300: "background"})
         self.assertEqual(self.tools_by(lines), {"100-950": 0, self.C: 40})
+
+    def test_beside_a_carrier_such_a_process_is_no_unknown_either(self):
+        # Plant: S-UNKNOWNANYSTART (a process of the carrier's that started after the orphan, and whose
+        # own could not be read, makes the orphan nobody's).
+        self.named, self.unreadable = {300: 700, 500: 700}, {400}
+        self.threads = {500}
+        lines = self.play({300: self.b(), 400: stat(1, 2500, 400), 500: self.o(), 700: self.c()},
+                          matching=(700,), codex={300: "background", 400: "background"})
+        self.assertEqual(self.tools_by(lines), {self.B: 40, self.C: 0})
 
     def test_an_ended_session_that_carries_it_and_has_work_left_takes_it(self):
         # Plant: S-CARRIERLIVEONLY (only a live Codex session takes an orphan it carries).
@@ -5339,7 +5368,7 @@ class CodexThreadOf(unittest.TestCase):
 
     def test_a_value_the_bound_cuts_is_not_known(self):
         # Plant: S-CUTVALUE (a CLAUDE_PID cut short by the bound taken for a whole one).
-        ask, self.module.codex_thread_of = self.ask, self.module.carried_pid_of
+        ask, self.module.codex_thread_of = self.ask, self.module.claude_pid_of
         most, name = self.module.ENVIRON_MAX, len("CLAUDE_PID=")
         self.assertEqual(ask(self.long(most - name - 5, "CLAUDE_PID", "1234")), 1234)
         for digits in (1, 3):

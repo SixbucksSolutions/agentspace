@@ -353,18 +353,12 @@ def environ_value(pid, name, shape):
         return UNREAD
 
 
-def carried_pid_of(pid):
+def claude_pid_of(pid):
     """The CLAUDE_PID in /proc/<pid>/environ as an int; None when it holds none, and UNREAD when that is
-    not known (D197, M1)."""
+    not known (tier D: pin 5, ruling R2; D197, M1)."""
     # Digits only, checked before int(), never a bare int() of the value.
     digits = environ_value(pid, ENVIRON_KEY, ENVIRON_DIGITS_RE)
     return digits if digits is None or digits is UNREAD else int(digits)
-
-
-def claude_pid_of(pid):
-    """As carried_pid_of, with None also for what is not known (tier D: pin 5, ruling R2)."""
-    carried = carried_pid_of(pid)
-    return None if carried is UNREAD else carried
 
 
 def codex_thread_of(pid):
@@ -1065,7 +1059,7 @@ class SessionState:
         # The shared session's alone: what `self` holds beside its live processes' own times. It is
         # the own time of those that ended, less what one had used as a tool, counted as such.
         self.self_moved = 0
-        # A Codex session's alone: {key: carried_pid_of} for each process of its own that runs
+        # A Codex session's alone: {key: claude_pid_of} for each process of its own that runs
         # commands, those that ended included. Such a process hands its CLAUDE_PID on to every one.
         self.carried = {}
         self.codex_seq = -1  # The last sample at which a Codex that runs alone was in its tools.
@@ -1507,11 +1501,11 @@ class Sampler:
     def ask_carried(state, key):
         """Reads the CLAUDE_PID that a Codex session's own process carries, once it can be read."""
         if state.carried.get(key, UNREAD) is UNREAD:
-            state.carried[key] = carried_pid_of(key[0])
+            state.carried[key] = claude_pid_of(key[0])
 
     def carried_by(self, session, start):
         """What the own processes of a Codex session that started no later than this carry: the set of
-        their CLAUDE_PIDs, with None and UNREAD as carried_pid_of gives them."""
+        their CLAUDE_PIDs, with None and UNREAD as claude_pid_of gives them."""
         return {said for key, said in self.sessions_state[session].carried.items() if key[1] <= start}
 
     def settle_shared(self, shared, roots, children, pid_key):
@@ -1701,9 +1695,9 @@ class Sampler:
         # digits do not settle it (D197, M1): they name no session, or they name a Claude Code
         # session while a Codex session's own process carries the same ones, as each of its commands
         # then does, or may carry them, since its environment could not be read. One that could be
-        # two sessions' is refused for as long as it lives, and so is all that is found under it: no
-        # guess is made. While a Codex session is held, a read that failed is made again at the next
-        # sample, and decides nothing.
+        # two sessions' is refused for as long as it lives, and so is what this tier finds under it: no
+        # guess is made. One whose own environment could not be read is nobody's by this tier, for as
+        # long as it lives too.
         codex = [key for key in holders if self.sessions_state[key].agent == "codex"]
         for pid, kind in self.codex.items():
             ks = self.keys.get(pid_key.get(pid))
@@ -1728,10 +1722,10 @@ class Sampler:
                 if key in self.env_cache:
                     named = self.env_cache[key]
                 else:
-                    named = carried_pid_of(pid) if codex else claude_pid_of(pid)
-                    if named is UNREAD:
-                        continue
+                    named = claude_pid_of(pid)
                     self.env_cache[key] = named
+                if named is UNREAD:
+                    continue
                 session = None
                 if named is None:
                     pass
@@ -1751,6 +1745,7 @@ class Sampler:
                     if key not in self.threads:
                         thread = codex_thread_of(pid)
                         if thread is UNREAD:
+                            self.env_cache[key] = UNREAD
                             continue
                         self.threads[key] = thread
                     if self.threads[key]:
