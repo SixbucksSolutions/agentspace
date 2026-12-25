@@ -552,7 +552,7 @@ section, which this table only summarizes. "Never" under Removed means agentspac
 | `%USERPROFILE%\.agentspace\bin\` and the programs in it | The install folder ([operator.md, Programs and install layout](operator.md#the-install-folder)), with [the keeper task's launcher](#the-keeper-tasks-launcher) | An install | Whatever runs a program; Task Scheduler, for the task | Never by agentspace, but for the `.old-` files an install renames aside and removes later ([operator.md](operator.md#the-install-folder)) |
 | `%USERPROFILE%\.agentspace\BoardHolderLauncher.exe` | The prototype's task launcher, which the rewrite does not use ([The keeper task's launcher](#the-keeper-tasks-launcher)) | The prototype's keeper install | Task Scheduler, for the prototype's task | The prototype's `-Uninstall`; the rewrite's installer, a real install or `-Uninstall` |
 | `%USERPROFILE%\.ssh\id_ed25519.pub`, `~\.claude\CLAUDE.md`, `~\.aws\`, localswim's receipt and `bot.json` | [Files agentspace reads and never writes](#files-agentspace-reads-and-never-writes) | The user, the AWS CLI, or localswim | The operator; ssh; the AWS CLI | Never |
-| `%USERPROFILE%\.agentspace\watchdog\`, `<state folder>\swimcoach-last.json`, `%USERPROFILE%\.agentspace\tmp-test-lease-alias-<time>\` | [Project tooling](#project-tooling), not the product | The project's scripts | The same | See there |
+| `%USERPROFILE%\.agentspace\watchdog\`, `<state folder>\swimcoach-last.json`, `<state folder>\requests.log`, `%USERPROFILE%\.agentspace\tmp-test-lease-alias-<time>\` | [Project tooling](#project-tooling), not the product | The project's scripts | The same | See there |
 
 `<hex>` is 32 lowercase hex digits, new for each file (a GUID without hyphens); `<id>` is a lease
 ID, always in its normalized lowercase form ([lease-api.md](lease-api.md#lease-id)); `<alias>` is
@@ -4683,7 +4683,8 @@ format. None is committed.
 ## Project tooling
 
 **These files are written under `%USERPROFILE%\.agentspace` by the project's own scripts, not by
-agentspace, but for `swimcoach-last.json`, which is written in the keeper's state folder**
+agentspace, but for `swimcoach-last.json` and `requests.log`, which are written in the keeper's state
+folder**
 ([keeper.md](keeper.md), "State folder": `AGENTSPACE_STATE_DIR` when it is set and not empty, else
 `%USERPROFILE%\.agentspace`). They are not part of the product, and the rewrite MUST NOT make them.
 
@@ -4691,6 +4692,7 @@ agentspace, but for `swimcoach-last.json`, which is written in the keeper's stat
 |---|---|---|---|
 | `%USERPROFILE%\.agentspace\watchdog\<lead>.last-status` | The architect's watchdog (D22) | A UTC time, ISO 8601 with seven fraction digits and `Z`, no line ending; the file's modification time is the timer | Never |
 | `<state folder>\swimcoach-last.json`: `%USERPROFILE%\.agentspace\swimcoach-last.json` unless `AGENTSPACE_STATE_DIR` is set and not empty (from #0326: D134, P8 as the architect changed it for #0326) | The milestone reporter (AGENTS.md) | One JSON object per milestone name, with `active`, `polled`, `at`, `lanes` and, from #0326, `start`: the milestone's `start` as `milestones.json`'s exact text, which `active` counts from. A pass that reads another `start` MUST set `active` to 0 and record the new one; an entry with no `start` keeps its `active` and records the one read (D134, pins P5 to P7) | Never |
+| `<state folder>\requests.log`: `%USERPROFILE%\.agentspace\requests.log` unless `AGENTSPACE_STATE_DIR` is set and not empty | The request watch, `scripts\watch-requests.ps1` (D197 K5; #0527), which alone writes it; the keeper reads it | JSON lines, UTF-8. A record for each message read from the queue, `{"v":1,"received":<UTC time>,"key":<key>,"form":"request" or "other","body":<the message, whole>}`, and a mark once its line was printed, `{"v":1,"printed":<key>}`. `<key>` is `<id>:<SHA-256 of the body>` for a request and `other:<SQS MessageId>` for anything else. A line that cannot be read is skipped | Never |
 | `%USERPROFILE%\.agentspace\tmp-test-lease-alias-<time>\` | The prototype's alias test, which was removed by E0.06-T06-S01 (2026-11-20) | A throwaway folder | By the test, at its end. A folder a killed run left is removed by hand |
 
 **The prototype's own checks also created real lease folders under
