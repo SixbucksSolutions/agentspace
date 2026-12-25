@@ -16,7 +16,9 @@
 #   - docs/state.md, "The host registry" and "Its states" (who writes hosts.json, and how), "The
 #     project list", "A host's folder", "The provisioning run's lock", "Release, and what it leaves"
 #     (the owner mark of an alias file) and "Creation, in order".
-#   - docs/lease-api.md, "agentspace lease get", "agentspace lease release" and "Environment".
+#   - docs/lease-api.md, "agentspace lease get", "agentspace lease release" and "Environment", and from #0532
+#     "Output": the one warning line a `get` writes when it can say why a pending lease's host is not ready. C13,
+#     C19 and C25 name the exact line where their setup gives one, and every other result keeps an empty stderr.
 #
 # - C11  A `get` of a pending lease leaves leases.json byte for byte as it was, whether it starts the
 #        stand-in or not, and prints the lease as stored.
@@ -70,6 +72,7 @@
 $ErrorActionPreference = 'Stop'
 . (Join-Path $PSScriptRoot 'harness.ps1')
 . (Join-Path $PSScriptRoot 'lease-check-support.ps1')
+. (Join-Path $PSScriptRoot 'lease-setup-common.ps1')
 
 $utf8 = [Text.UTF8Encoding]::new($false)
 $script:PgNegWaitMs = 4000
@@ -291,11 +294,17 @@ function Invoke-PgLease {
 
 # The problems with a `get` that MUST succeed and print the pending lease as stored (state.md, "The
 # lease state file"): exit 0, nothing on stderr, one document that validates, and exactly the record's
-# common fields with the record's values, and no driver (D1).
+# common fields with the record's values, and no driver (D1). From #0532 a `get` says why a pending lease's host is
+# not ready (lease-api.md, Output): with -Warning, a key of Get-ScWarning, stderr is exactly that one line.
 function Get-PgStoredProblems {
-  param([Parameter(Mandatory)]$Run, [Parameter(Mandatory)]$Record)
+  param([Parameter(Mandatory)]$Run, [Parameter(Mandatory)]$Record, [string]$Warning = '')
   $p = [System.Collections.Generic.List[string]]::new()
-  if (-not (Test-CcSuccess $Run)) { $p.Add("It did not succeed with one lease document: exit $($Run.ExitCode), stderr $($Run.StderrBytes.Length) bytes"); return , $p }
+  $checked = $Run
+  if ($Warning) {
+    if (($Run.Stderr -replace "`r`n", "`n") -cne ((Get-ScWarning -Command 'get' -Key $Warning) + "`n")) { $p.Add("Stderr is not exactly the one warning line of '$Warning': $($Run.StderrBytes.Length) bytes") }
+    $checked = [pscustomobject]@{ ExitCode = $Run.ExitCode; Stdout = $Run.Stdout; Stderr = '' }
+  }
+  if (-not (Test-CcSuccess $checked)) { $p.Add("It did not succeed with one lease document: exit $($Run.ExitCode), stderr $($Run.StderrBytes.Length) bytes"); return , $p }
   $doc = ConvertFrom-CcJson $Run.Stdout
   if ($null -eq $doc) { $p.Add('Stdout is not a JSON object'); return , $p }
   $want = @('id', 'project', 'state', 'platform', 'profile', 'size', 'ttl_seconds', 'created_at')
@@ -412,10 +421,10 @@ try {
 
   # ---- C13: a get never fails and never waits over the host files ----------------------------------------------
   $c13 = @(
-    @{ Name = 'hosts.json is not JSON, and the project is listed'; Hosts = '{"version":0,"hosts":['; Projects = ('{"version":0,"projects":[{"name":"agentspace","approved":"2026-11-20"}]}' + "`n"); Provision = 'standin'; Lock = $false },
-    @{ Name = 'AGENTSPACE_PROVISION_CMD names no file, with a run due'; Hosts = 'creating'; Projects = $null; Provision = 'missing'; Lock = $false },
-    @{ Name = 'the check holds hosts.lock, with a run due'; Hosts = 'ready'; Projects = $null; Provision = 'standin'; Lock = $true },
-    @{ Name = 'projects.json is not valid, and the project has no record'; Hosts = $null; Projects = '{"version":0,"projects":['; Provision = 'standin'; Lock = $false })
+    @{ Name = 'hosts.json is not JSON, and the project is listed'; Hosts = '{"version":0,"hosts":['; Projects = ('{"version":0,"projects":[{"name":"agentspace","approved":"2026-11-20"}]}' + "`n"); Provision = 'standin'; Lock = $false; Warning = 'check:unreadable' },
+    @{ Name = 'AGENTSPACE_PROVISION_CMD names no file, with a run due'; Hosts = 'creating'; Projects = $null; Provision = 'missing'; Lock = $false; Warning = 'not-started' },
+    @{ Name = 'the check holds hosts.lock, with a run due'; Hosts = 'ready'; Projects = $null; Provision = 'standin'; Lock = $true; Warning = '' },
+    @{ Name = 'projects.json is not valid, and the project has no record'; Hosts = $null; Projects = '{"version":0,"projects":['; Provision = 'standin'; Lock = $false; Warning = 'check:unreadable' })
   foreach ($c in $c13) {
     $pending = New-PgPending 'agentspace'
     Set-PgScenario $lab $null $null @($pending)
@@ -442,7 +451,7 @@ try {
     } finally { if ($lock) { $lock.Dispose() } }
     Test-Cc "C13 ($checkPending): A get of a pending lease succeeds with the lease, starts nothing, writes nothing and returns within 20 seconds when $($c.Name)" {
       if ($c.Lock -and -not $lockHeld) { return 'The check''s own hold of hosts.lock did not hold, so this case did not show what it is about.' }
-      $q = Get-PgStoredProblems $g.Run $pending
+      $q = Get-PgStoredProblems $g.Run $pending -Warning $c.Warning
       if ($q.Count -gt 0) { return ($q -join '; ') + '.' }
       if ($g.Ms -ge 20000) { return "The get took $($g.Ms) ms, not under 20 seconds." }
       if ($starts.Count -ne 0) { return "The stand-in was started $($starts.Count) time(s)." }
@@ -553,7 +562,7 @@ try {
   $g = Invoke-PgLease $lab @('get', $pending['id']) (Join-Path $lab.Root 'standins\no-such-file\provision.cmd')
   $starts = Wait-PgNoStart $si
   Test-Cc "C19 ($startingRun): A get whose AGENTSPACE_PROVISION_CMD names no file leaves the ready record as it was, byte for byte, and exits 0 with the lease" {
-    $q = Get-PgStoredProblems $g.Run $pending
+    $q = Get-PgStoredProblems $g.Run $pending -Warning 'not-started'
     if ($q.Count -gt 0) { return ($q -join '; ') + '.' }
     if ((Get-PgSnapshot $lab).Hosts -cne $snap.Hosts) { return 'hosts.json changed.' }
     if ($starts.Count -ne 0) { return "The stand-in was started $($starts.Count) time(s)." }
@@ -601,7 +610,7 @@ try {
     $g = Invoke-PgLease $lab @('get', $pending['id']) $si.Cmd
     $starts = Wait-PgNoStart $si
     Test-Cc "C25 ($startingRun): A get of a pending lease of a project that has no record and is not listed, $($v.Name), writes nothing to the host registry, starts nothing and prints the lease pending" {
-      $q = Get-PgStoredProblems $g.Run $pending
+      $q = Get-PgStoredProblems $g.Run $pending -Warning 'check:not-listed'
       if ($q.Count -gt 0) { return ($q -join '; ') + '.' }
       if ($starts.Count -ne 0) { return "The stand-in was started $($starts.Count) time(s)." }
       $after = Get-PgSnapshot $lab
