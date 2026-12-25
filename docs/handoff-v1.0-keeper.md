@@ -292,8 +292,7 @@ only then deletes it from the queue. The log is in `%USERPROFILE%\.agentspace`, 
 
 **A project's requests come in the order they were sent** (D204 F2). One that cannot be finished holds up
 the later ones of its own project, and no other project's. The queue drops a repeat sent within 5 minutes
-alone, so the watch reads `requests.log` to know what it has printed, and **you MUST NOT delete or edit
-that file**.
+alone, so the watch reads `requests.log`, which it alone writes, to know what it has printed.
 
 ```
 Request at <time> from <project> (<agent> on <host>), log line <n>, <can be answered|no thread>: <the text's start>

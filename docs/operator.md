@@ -11055,8 +11055,9 @@ from each stack's role at its first update after the install (`iam:DetachRolePol
 setting the instance's metadata options (`ec2:ModifyInstanceMetadataOptions`), both of which
 today's administrator sign-in already has; its second inline policy is put with the same
 `iam:PutRolePolicy`, and so is #0526's third. **The stack `agentspace-requests` adds the rights to
-make it once** (D197 K2): an SNS topic, an SQS queue with its policy, and a subscription, which
-today's administrator sign-in already has.
+make it once** (D197 K2): an SNS topic, an SQS queue with its policy, and a subscription. **The
+request watch adds the rights to read that queue** (D197 K5): `sqs:GetQueueUrl`,
+`sqs:ReceiveMessage` and `sqs:DeleteMessage`. Today's administrator sign-in already has them all.
 
 ### Calls by command
 
