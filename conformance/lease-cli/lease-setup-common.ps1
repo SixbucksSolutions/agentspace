@@ -2,7 +2,7 @@
 #
 # What the checks of a pending lease's warning line share. Get-ScWarning gives the exact lines, and needs nothing
 # else; test-unmet-pending-get-list-release.ps1 takes its expected lines from it. The seeding, note writing and
-# comparing below it are of test-run-refused-note.ps1 and test-setup-cause.ps1, which MUST first dot-source
+# comparing below it are of test-run-refused-note.ps1, test-setup-cause.ps1 and test-setup-cause-notes.ps1, which MUST first dot-source
 # harness.ps1, lease-cli-common.ps1, lease-check-support.ps1, provision-standin.ps1 and lease-platform-common.ps1.
 
 $script:RrProject = 'rrcase'
@@ -69,6 +69,12 @@ function Get-RrNotePath($Lab) { Join-Path (Get-PvHostFolder $Lab $script:RrProje
 # and a fixed sentence.
 function Get-RrNoteText([string]$Time) { "$Time AWS refused a command that sets this host up.`n" }
 function Set-RrNote($Lab, [AllowEmptyString()][string]$Time) { Write-PvText -Lab $Lab -Path (Get-RrNotePath $Lab) -Text (Get-RrNoteText $Time) }
+# The note as the provisioning run writes it (docs/state.md, A host's folder): a refusal keeps its sentence.
+function Get-ScNoteText([string]$Word, [string]$Time) {
+  if ($Word -ceq 'refused') { return (Get-RrNoteText $Time) }
+  "$Time This host's setup failed: $Word.`n"
+}
+function Set-ScNote($Lab, [string]$Word, [int]$Ago) { Write-PvText -Lab $Lab -Path (Get-RrNotePath $Lab) -Text (Get-ScNoteText $Word (Get-PvAgo $Ago)) }
 # Writes the note after $DelaySeconds, timed $AgoSeconds before it is written, and then lets go of -Release, a held
 # lock. Its path is checked at this call.
 function Start-RrNoteWrite {

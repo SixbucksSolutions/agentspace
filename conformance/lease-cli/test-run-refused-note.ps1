@@ -12,7 +12,7 @@
 # A build before #0509 fails every result that expects the line. A build of the story MUST pass every result line.
 #
 # From #0529 the run leaves a note of every cause it fails for, each with its own sentence, and from #0532 the CLI
-# says each one (docs/lease-api.md, Output; test-setup-cause.ps1 holds the cases of every cause). A refusal's note
+# says each one (docs/lease-api.md, Output; test-setup-cause-notes.ps1 holds the cases of every cause). A refusal's note
 # older than `last_attempt_at` then has its own line and ends no wait, and so has a note of another cause, which ends
 # none either. A note of an unknown word and a `refused` one without its line feed say nothing, though their time
 # counts.

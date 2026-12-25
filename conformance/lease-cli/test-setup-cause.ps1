@@ -6,14 +6,14 @@
 # things stand then. The document, the state and the exit code do not change.
 #
 # What it shows:
-#   - A note of every word, older than the host record's last_attempt_at and written since it: its exact line from
-#     `get`, `get --wait` and `create --wait`, and that only a refusal of the current try ends a wait. A note of
-#     `not-listed`, `not-approved` or `unreadable` warns and ends none.
 #   - A project with no host record that is not listed or not approved, a registry that cannot be read and a project
 #     list that cannot be read: the line from all three, and a wait ended by the second poll in a row that finds it.
 #   - A try that could not be started (no operator program, or a hosts.lock that cannot be opened).
 #   - Two `get --wait` commands on one host, one bad read in a wait that goes on to `ready`, which line a wait prints
 #     when more than one applies, and that a command which fails writes its error document alone.
+#   - A lease that becomes ready, a note that goes and one that changes during a wait.
+#
+# A note of every word, older and newer than last_attempt_at, is test-setup-cause-notes.ps1's.
 #
 # The exact lines are Get-ScWarning's (lease-setup-common.ps1). test-run-refused-note.ps1 holds a refusal's cases. A
 # build before #0532 fails every result that expects a line other than a refusal's. A build of the story MUST pass
@@ -31,7 +31,7 @@
 #
 # Run: pwsh -NoProfile -File conformance/lease-cli/test-setup-cause.ps1
 # Exit: 0 when every check passed, 1 when any failed, 2 when none failed and any was skipped.
-# Time: about 15 minutes.
+# Time: about 7 minutes.
 
 $ErrorActionPreference = 'Stop'
 . (Join-Path $PSScriptRoot 'harness.ps1')
@@ -48,13 +48,6 @@ $getSec = 'lease-api.md#agentspace-lease-get'
 $createSec = 'lease-api.md#agentspace-lease-create'
 
 # ---- What the cases write ------------------------------------------------------------------------------------------
-
-# The note as the provisioning run writes it (docs/state.md, A host's folder): a refusal keeps its sentence.
-function Get-ScNoteText([string]$Word, [string]$Time) {
-  if ($Word -ceq 'refused') { return (Get-RrNoteText $Time) }
-  "$Time This host's setup failed: $Word.`n"
-}
-function Set-ScNote($Lab, [string]$Word, [int]$Ago) { Write-PvText -Lab $Lab -Path (Get-RrNotePath $Lab) -Text (Get-ScNoteText $Word (Get-PvAgo $Ago)) }
 
 # The registry's text: the project's record, ready at the m type, last tried $AttemptAgo seconds ago, or no record of it.
 function Get-ScHostsText([int]$AttemptAgo = 60, [switch]$NoRecord) {
@@ -187,54 +180,6 @@ function Receive-ScGet($Job) {
 function Invoke-ScWait {
   param([Parameter(Mandatory)]$Lab, [Parameter(Mandatory)][string]$Id, [Parameter(Mandatory)]$StandIn, [Parameter(Mandatory)][string]$SignIn, [Parameter(Mandatory)][int]$Bound)
   Invoke-PvLease -Lab $Lab -Arguments @('get', $Id, '--wait') -StandIn $StandIn -EnvVars @{ AGENTSPACE_WAIT_SECONDS = [string]$Bound; AGENTSPACE_AWS_CMD = $SignIn }
-}
-
-# ---- A note of each word -------------------------------------------------------------------------------------------
-# One home a word. No run is due for the 4 minutes a home's cases take, so nothing starts and the note stands as it was
-# written. A wait that MUST NOT end is let run to a second poll, and one whose note names what a check also finds to a
-# third, since two polls in a row of the check's own answer end a wait.
-foreach ($word in 'refused', 'not-listed', 'not-approved', 'unreadable', 'log', 'record', 'deploy', 'start', 'sync', 'bootstrap', 'place') {
-  Use-PvLab -Name "A note of '$word' ($getSec; D197 W1 to W5): With a pending lease on a ready host and no run due," -Body {
-    param($lab)
-    $lease = Initialize-RrHome -Lab $lab
-    $standIn = New-PvStandIn -Lab $lab -Name 'tripwire'
-    $results = [ordered]@{}
-    $base = Invoke-RrGet $lab $lease['id'] $standIn
-    $noNote = Get-RrProblems -Run $base -Id $lease['id']
-    foreach ($age in @(@{ Say = 'older than last_attempt_at'; Ago = 600; Kind = 'old' }, @{ Say = 'written since last_attempt_at'; Ago = 30; Kind = 'note' })) {
-      Set-ScNote $lab $word $age.Ago
-      $key = "$($age.Kind):$word"
-      $ends = $key -ceq 'note:refused'
-      $bound = if ($ends) { $script:RrLong } elseif ($age.Kind -ceq 'note' -and $word -cin 'not-listed', 'not-approved', 'unreadable') { $script:RrShort } else { 3 }
-      $atLeast = if ($ends) { 0 } elseif ($bound -eq 3) { 4 } else { $bound }
-      $under = if ($ends) { 25 } else { 40 }
-      $how = if ($ends) { "ends at once, far before its bound of $bound seconds," } else { "runs to its bound of $bound seconds" }
-
-      foreach ($wait in $false, $true) {
-        $before = Get-LpSnapshot $lab
-        $run = Invoke-RrGet $lab $lease['id'] $standIn -Wait:$wait -Bound $bound
-        $p = Get-RrProblems -Run $run -Id $lease['id'] -Line 'get' -Key $key
-        if ($run.Stdout -cne $base.Stdout) { $p.Add('Stdout is not that of the get with no note') }
-        if ($wait) { Add-RrSeconds $p $run $atLeast $under }
-        foreach ($x in (Get-LpChangeProblems -Before $before -After (Get-LpSnapshot $lab) -NewRecords 0 -NewFiles 0)) { $p.Add($x) }
-        if (-not $wait -and $age.Kind -ceq 'old') { foreach ($x in $noNote) { $p.Add("The get with no note: $x") } }
-        $command = if ($wait) { "get --wait $how and prints" } else { 'get prints' }
-        $results["with the note $($age.Say), $command the lease pending, exit 0, with the one line of '$key'"] = $p
-      }
-
-      $before = Get-LpSnapshot $lab
-      $run = Invoke-LpCreate -Lab $lab -Project $script:RrProject -Extra @('--wait') -StandIn $standIn -EnvVars @{ AGENTSPACE_WAIT_SECONDS = [string]$bound }
-      $p = Get-RrProblems -Run $run -Line 'create' -Key $key
-      Add-RrSeconds $p $run $atLeast $under
-      foreach ($x in (Get-LpChangeProblems -Before $before -After (Get-LpSnapshot $lab) -NewRecords 1 -NewFiles 0 -RegistryChanges)) { $p.Add($x) }
-      $results["with the note $($age.Say), create --wait $how and prints its new lease pending, exit 0, with create's one line of '$key'"] = $p
-    }
-    if ($word -ceq 'bootstrap') {
-      $run = Invoke-LpCreate -Lab $lab -Project $script:RrProject -StandIn $standIn
-      $results['with the note written since last_attempt_at, a plain create says nothing'] = Get-RrProblems -Run $run
-    }
-    return $results
-  }
 }
 
 # ---- What check_pending finds ---------------------------------------------------------------------------------------
