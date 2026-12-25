@@ -9,6 +9,24 @@ was v1.12; that text is in git history, and everything of it still in use is her
 [handoff-v1.0-architect.md](handoff-v1.0-architect.md) is the day-one handoff for this seat and still holds where this file
 does not replace it.
 
+## Where it stands since the layout
+
+**Added 2026-12-25, after v1.14 was laid out. Where this section and the rest of the file differ, this section is right.**
+- **v1.14 is laid out:** the design is D197, the layout D198, the plan [plans/v1.14.json](plans/v1.14.json), and its twelve stories are
+  #0522 to #0533, in Ready For Work with #0499. "The scope ahead" below is what the design started from, and D197 replaces its options.
+- **Codex is signed in on agentspace's host**, and what it did there is D197's table. The trial's settings file, probe scripts and idle
+  log are in `~/briefs/v114-codex-trial` on that host, and the cards' texts in `~/briefs/v114cards`. `bubblewrap` is installed there.
+- **The host's disk is 180 GiB** since 11:22am Eastern that day. Its lease is to go to `2xl` before T01, on Terry's word to the keeper
+  (D198 N3), which restarts the host.
+- **T01 starts only on Terry's "Start T01", typed to the architect.** On that turn:
+  1. Move #0499 to In Progress, since that word approves the breakdown, and check the host's size with `nproc` (32 on `2xl`).
+  2. Write the dev leads' common brief from `~/briefs/v1.13-t01-common.md`, D197, D198 and the cards, and start dev leads 1 to 6 as D198
+     names them. The app starts five at once; the sixth MAY be a card.
+  3. Once they are confirmed running, move the stories each lead has to In Progress, add the `v1.14` and `v1.14-T01` milestones, caps 12
+     and 7 hours, and tell the keeper, which runs the reporter.
+  4. Dev lead 1 merges #0522 first. Then every lead's gate has the host's twelve slots.
+- **The next free numbers:** decision D199, question Q32, card #0534. Check each before using it.
+
 ## Start here
 
 1. **Read [AGENTS.md](../AGENTS.md) whole, then this file.** Then, in [decisions.md](decisions.md): D185 (this release) and D196
