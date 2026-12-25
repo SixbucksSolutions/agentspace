@@ -66,7 +66,7 @@ prototype stay as the record of the change.
   [the driver's name](#the-drivers-name)
 - [The operations](#the-operations): [place a lease](#place-a-lease),
   [renew a lease](#renew-a-lease), [release a lease](#release-a-lease),
-  [check a pending lease](#check_pending), [check a refused setup](#check_setup),
+  [check a pending lease](#check_pending), [check a failed setup](#check_setup),
   [check the project](#check_project),
   [check the sign-in](#check_sign_in)
 - [Unsatisfiable requests](#unsatisfiable-requests)
@@ -93,8 +93,8 @@ prototype stay as the record of the change.
 **The boundary is seven operations: place a lease, renew a lease, release a lease, check a
 pending lease ([`check_pending`](#check_pending), from v0.07, D48), check the sign-in
 ([`check_sign_in`](#check_sign_in), from v1.12, D187), check the project
-([`check_project`](#check_project), from v1.13, D191), and check whether a pending lease's host's setup was
-refused ([`check_setup`](#check_setup), from v1.13, D195).** The CLI asks nothing else of
+([`check_project`](#check_project), from v1.13, D191), and check whether the last try at setting up a pending
+lease's host failed ([`check_setup`](#check_setup), from v1.13, D195, and for every cause from v1.14, D197).** The CLI asks nothing else of
 a driver. `list` never calls one, `get` calls only `check_pending` and `check_setup`, and only for a lease
 whose stored state is `pending`, and with `--wait` `check_sign_in`, and no command calls one of the first
 four, or `check_setup`, for a lease that is `unsatisfiable`. Which
@@ -273,12 +273,12 @@ release step has returned, since a release's record is written between its two s
 | `create` | Reads the records; picks a new lease ID whose alias no kept lease uses | To place the lease | Records the lease, validates the records, writes them |
 | `renew` | Finds the lease; checks that it is `ready`, so an expired lease is refused before any driver is asked ([lease-api.md](lease-api.md#agentspace-lease-renew)) | To renew the lease's certificate | Records the new `expires_at` and `ttl_seconds`, writes |
 | `release` | Finds the lease; when it will ask the release step, asks first the driver's check step, release's first step ([Release a lease](#release-a-lease)), and fails with `internal` when it fails, with nothing ended; records `released`, drops `ssh`, sets `released_at` (unless it is already), writes | For release's second step, the release step, when its stored state is `ready` or `released`, or `pending` with a `driver` (pin P16, architect, 2026-11-20, for v0.07-T01; [Release a lease](#release-a-lease)): it checks the owner mark again, ends the alias's clients, then deletes the alias file and the lease folder (D59; [the order](#the-order-of-a-release)) | Nothing more: a failure of the release step fails the release with `internal`, and the record stays `released` |
-| `get` | Nothing: `get` takes no lock. It reads the records and finds the lease | To check it, when its stored state is `pending` ([`check_pending`](#check_pending)) | Prints the lease as it read it, whatever the check did; writes nothing |
+| `get` | Nothing: `get` takes no lock. It reads the records and finds the lease | To check it, when its stored state is `pending` ([`check_pending`](#check_pending)) | Prints the lease as it read it, whatever the check did, and from v1.14 MAY tell on stderr what the check found; writes no file |
 
 **A failure of the driver ends the command at once, with the records untouched**, but for a
-failure of `check_pending`, which `get` drops ([`check_pending`](#check_pending)), and for a
 release's, whose record is written `released` first and stays so
-([The order of a release](#the-order-of-a-release)). **A failure in
+([The order of a release](#the-order-of-a-release)). [`check_pending`](#check_pending) and
+[`check_setup`](#check_setup) have no failure: what they find is their result. **A failure in
 recording a `pending` lease asks no driver anything:** the lease has no credential or alias, and
 what the EC2 driver started stays, its host registry record and any run, which makes the host and
 finds no lease of this `create` to place; the host is kept (D25). A failure after
@@ -344,8 +344,8 @@ under.
 | [Release a lease](#release-a-lease) | `release`, and `create` when it fails after a `ready` place | In two steps: a check that the alias's place holds no other lease's file, then the lease's connections on the caller's machine ended and its local credential and alias gone | The lease's stored state is `ready` or `released`, or `pending` with a `driver`, or it has just been placed |
 | [Check the project](#check_project) | `create` | Whether agentspace knows the project | Before the sign-in is checked and the lease records are read; from v1.13 |
 | [Check the sign-in](#check_sign_in) | `create`, `renew`, `touch`, and `get` with `--wait` | Whether the caller's sign-in to the backend works | Before the lease records are read, and again during a `--wait`; from v1.12 |
-| [Check a pending lease](#check_pending) | `get` | Nothing it returns: the driver carries on with the lease's placement, if it needs to | The lease's stored state is `pending` |
-| [Check a refused setup](#check_setup) | `get`, and `create` with `--wait` | Whether the last try at setting up the lease's host ended because the backend refused a command | The lease's stored state is `pending`; from v1.13 |
+| [Check a pending lease](#check_pending) | `get`, and `create` with `--wait` | To carry on with the lease's placement, if it needs to, and from v1.14 what it found and did | The lease's stored state is `pending` |
+| [Check a failed setup](#check_setup) | `get`, and `create` with `--wait` | Whether the last try at setting up the lease's host failed, and from v1.14 why | The lease's stored state is `pending`; from v1.13 |
 
 ### Place a lease
 
@@ -743,8 +743,8 @@ it could not end is logged, never printed
 
 **Checks a pending lease: it lets a driver carry on with a placement it answered `pending`, each
 time a caller polls the lease with `get` (D48; card #0143).** It changes no lease, and nothing
-`get` prints. It is new in v0.07; the code's boundary has it with a default that does nothing
-(D55), which is all a driver that never answers `pending` needs.
+`get` prints on stdout. It is new in v0.07; the code's boundary has it with a default that does nothing
+and answers `nothing` (D55), which is all a driver that never answers `pending` needs.
 
 **The request:**
 
@@ -757,10 +757,23 @@ time a caller polls the lease with `get` (D48; card #0143).** It changes no leas
 | OpenSSH client folder | Optional text | As for place, from the same variable. Whatever the driver starts to place the lease later uses it ([Starting a provisioning run](#starting-a-provisioning-run)). |
 | Transport override | Optional text | As for place, from the same variable, and for the same reason. |
 
-**The result: nothing.** A failure is the other answer, and **the CLI drops it: `get` prints the
-lease as it read it, exits 0, and prints nothing of the failure** (architect, 2026-11-20, for v0.07-T01). So
-`check_pending` never changes `get`'s output or its exit code, and a `get` that would have
-succeeded without it succeeds with it.
+**The result, from v1.14, is one of six, and there is no failure** (`PendingCheck` in the code's boundary; #0532,
+D197 W4):
+
+| Result | When | What the CLI does with it |
+|---|---|---|
+| `nothing` | There was nothing to start: no try is due, one is running already, or the driver could not tell because another process holds what it needs | Says nothing |
+| `started` | A try was due, and it was started | Says nothing, and forgets an earlier start that failed |
+| `not_started` | A try was due, and it could not be started | Says so, unless a later poll of the same wait shows a start that was made, or a try that failed since |
+| `not_listed` | Nothing can be made for the project: it has no host on the platform and is not on the project list | Says so, and ends a `--wait` when two polls in a row answer it |
+| `not_approved` | The same, for a project that is on the list and not approved for the platform | As for `not_listed` |
+| `unreadable` | The records that decide it could not be read | As for `not_listed` |
+
+**No result changes `get`'s document or its exit code**, and a `get` that would have succeeded without the check
+succeeds with it (architect, 2026-11-20, for v0.07-T01). The words are
+[lease-api.md, Why a lease stays pending](lease-api.md#why-a-lease-stays-pending)'s. **The result carries no detail**:
+no path, no ID and no other program's words. Until v1.14 the result was nothing, and the CLI dropped a
+failure.
 
 **What a driver MUST and MUST NOT do in it:**
 - **It MUST NOT write the lease state file or take the lease state lock**, and MUST NOT issue a
@@ -795,7 +808,7 @@ succeeded without it succeeds with it.
 the records and before it prints. **From v1.05, `get --wait` and `create --wait` ask once per poll**
 whose read finds the lease still `pending`, each poll being one such `get`, outside the lease state
 lock ([lease-api.md, `get`](lease-api.md#agentspace-lease-get); D153 F2); the 5-minute rule of
-step 2 still bounds how often a run starts. `list` never asks, and neither do `create` without
+step 2 still bounds how often a run starts. A driver that panics counts as `nothing`. `list` never asks, and neither do `create` without
 `--wait`, `renew` and `release`. **A `pending` record with no `driver`, or one whose `driver` names a driver the CLI does
 not have, is asked of no driver**, and `get` prints it as always (architect, 2026-11-20, for v0.07-T01). Every
 record a v0.07 `create` writes carries `driver` ([state.md](state.md#the-lease-state-file)). So
@@ -803,10 +816,10 @@ record a v0.07 `create` writes carries `driver` ([state.md](state.md#the-lease-s
 
 ### check_setup
 
-**Says whether the last try at setting up a pending lease's host ended because the driver's backend refused
-a command** (from v1.13; #0509, D195 R4), so that the CLI can tell the caller why the lease stays `pending`.
-It changes nothing. The code's boundary has it with a default that answers `unsure`, which is all a driver
-that keeps no such record needs.
+**Says whether the last try at setting up a pending lease's host failed, and why** (from v1.13 for a command the
+driver's backend refused, #0509, D195 R4; from v1.14 for every cause, #0532, D197 W3), so that the CLI can tell the
+caller why the lease stays `pending`. It changes nothing. The code's boundary has it with a default that answers
+`unsure`, which is all a driver that keeps no such record needs.
 
 **The request:**
 
@@ -816,17 +829,29 @@ that keeps no such record needs.
 | Project | The project stored at place | |
 | Platform | The platform stored at place | |
 
-**The result is one of three, and there is no failure:**
-- **`refused`**: the last try ended on a refusal, and no later one has begun. The CLI writes its one warning
-  line, and a `--wait` ends ([lease-api.md, `get`](lease-api.md#agentspace-lease-get)).
-- **`not_refused`**: it did not, or a later try has begun since.
-- **`unsure`**: what decides it is missing or could not be read. The CLI goes on as for `not_refused`, and
-  says nothing of it.
+**The result is one of four, and there is no failure** (`SetupCheck` in the code's boundary):
+- **`failed`, with a cause**: the last try failed for it, and no later one has begun. The CLI writes its one warning
+  line. **A `--wait` ends on the cause `refused` alone** ([lease-api.md, `get`](lease-api.md#agentspace-lease-get)).
+- **`retrying`, with a cause**: an earlier try failed for it, and a later one has begun since. The CLI tells it
+  as the earlier try's, and it ends no wait.
+- **`not_failed`**: no try is known to have failed since one last succeeded.
+- **`unsure`**: what decides it is missing or could not be read. The CLI goes on, says nothing of it, and keeps
+  what an earlier poll of the same wait found.
+
+**The cause is one of eleven** (`SetupCause` in the code's boundary). The CLI's words for each are
+[lease-api.md, Why a lease stays pending](lease-api.md#why-a-lease-stays-pending)'s:
+
+| Cause | The try |
+|---|---|
+| `refused` | Ended because the backend refused a command |
+| `not_listed`, `not_approved` | Found the project off the project list, or not approved for the platform |
+| `unreadable` | Could not read the host registry or the project list |
+| `log`, `record`, `deploy`, `start`, `sync`, `bootstrap`, `place` | Failed at that step |
 
 **What a driver MUST and MUST NOT do in it:**
 - **It MUST NOT write anything, take any lock, call its backend or start a program.**
-- **It MUST NOT answer `refused` of a try that a later one has followed**, since a `--wait` ends on that
-  answer.
+- **It MUST NOT answer `failed` of a try that a later one has followed**, since a `--wait` ends on
+  `failed` with `refused`. It answers `retrying`.
 - **The answer carries no detail.** The backend's words, and any ID, stay in the driver's own log.
 
 **When the CLI asks:** at each read of a lease whose stored state is `pending`, by `get`, `get --wait` and
@@ -839,7 +864,8 @@ start a new try and so end what this answers, is:
 - **Every later poll of a `--wait` MUST ask it before**: a try that was refused 5 minutes or more after it
   began would otherwise be missed, since `check_pending` then starts a new one. A refusal that a later poll
   finds there came after the first poll, unless the first poll's answer was `unsure`. A new try that
-  another command starts between two polls still hides the refusal before it.
+  another command starts between two polls still keeps that refusal from ending the wait: from v1.14 the
+  answer is then `retrying`, which the wait tells if it still stands at its end.
 
 **`check_pending` is asked at every read all the same**, the one that ends a wait included. A `create`
 without `--wait` never asks for this. A record with no `driver`, or one the CLI does not have, is asked of
@@ -847,14 +873,16 @@ no driver, as for `check_pending`, and a driver that panics is `unsure`.
 
 **The EC2 driver's check** reads the host's [`run-refused`
 note](state.md#the-provisioning-runs-refused-note), then the host's record:
-- **No note is `not_refused`.**
-- **A note as new as the record's `last_attempt_at`, or newer, counts, and is `refused` when its cause is
-  `refused`.** A note of the same second counts, since a run can be refused in the second it was recorded.
-- **A note that counts and has any other cause is `not_refused`** (from v1.14; #0529, D197 W1): AWS refused
-  nothing, and a caller sees what it saw before v1.14.
-- **An older note is `not_refused`**, whatever its cause: it is of an earlier run. The record's
-  `last_attempt_at` is written before a run starts, and from v1.14 an older run's note stays until a run ends
-  with no failure, or fails and writes over it (D197 W2).
+- **No note is `not_failed`.** A run removes the host's note only when it ends with no failure.
+- **A note as new as the record's `last_attempt_at`, or newer, is `failed`** with the note's cause. A note of the
+  same second counts, since a run can fail in the second it was recorded.
+- **An older note is `retrying`** with the note's cause: it is of an earlier run. The record's
+  `last_attempt_at` is written before a run starts, and an older run's note stays until a run ends
+  with no failure, or fails and writes over it (D197 W2). So two waits that watch one host both learn of one
+  failure, whichever of them starts the next run.
+- **Each of the note's words is the cause of the same name**
+  ([state.md](state.md#the-provisioning-runs-refused-note)). Until v1.14 a note that did not say `refused`, and an older
+  one, were told of to nobody.
 - **`unsure`** when there is no home folder, when the project or platform is not one a host can have, when
   the note cannot be read, is not whole or holds a word the driver does not know, or when the registry cannot be read or holds no such record, or
   the record no `last_attempt_at`.
@@ -1856,7 +1884,7 @@ write leaves the registry as it was.
      made: Windows' command interpreter cannot be found, because SystemRoot is not set. Nothing was
      recorded.`
 
-   From `check_pending` the same is a failure the CLI drops, and nothing is written either.
+   From `check_pending` the same is `not_started`, and nothing is written either.
 4. **It writes the registry once, and only what applies:**
    - **No record, and the project is on the project list:** it adds
      `{"project":"<project>","stack":"agentspace-host-<project>","state":"creating"}` (D44, D55)
@@ -2017,7 +2045,7 @@ of life. What the start MUST achieve, from outside:
 platform stored in the lease's record at place (D91; architect, 2026-11-26, for v0.12-T01, pin
 P32), with these differences:**
 - **It tries `hosts.lock` once, without waiting, and when another process holds it, starts nothing
-  and succeeds** (pin P12, architect, 2026-11-20, for v0.07-T01). The holder is a place or a run
+  and answers `nothing`** (pin P12, architect, 2026-11-20, for v0.07-T01). The holder is a place or a run
   acting on the registry, and `get` MUST NOT wait on it ([check_pending](#check_pending)); the
   next `get` checks again.
 - **A record in state `ready` is treated as `creating` and `failed` are, by steps 2 to 5**, but
@@ -2027,11 +2055,16 @@ P32), with these differences:**
 - **No record, and the project is on the project list:** it adds the record, as place does, and
   goes on by the rule. **No record, and not on the list** (a registry changed by hand since the
   `create`): it does nothing, and the lease stays `pending`. `get` never makes a lease
-  `unsatisfiable`.
+  `unsatisfiable`. From v1.14 it answers `not_listed` there, and `not_approved` for a project on the list that
+  is not approved for the platform (#0532, D197 W4).
+- **It answers `started` when it started the run, one whose start had not returned within its bound
+  included, and `not_started` when a run was due and it could not**: the program is not there, the record or the run's
+  folder could not be written, `hosts.lock` or the run's lock could not be tried, or the start failed. A lock
+  that another process holds is `nothing`, and so is a run that is not due.
 - **It runs no CA check**: [`place_pending`](#place_pending) checks the CA when it places the lease
   (pin P14.1, architect, 2026-11-20, for v0.07-T01).
 - **It never writes the lease state file and never calls [`place_pending`](#place_pending)**, and
-  a registry or list that cannot be read is a failure the CLI drops. **A pending lease whose
+  a registry or list that cannot be read is `unreadable`. **A pending lease whose
   driver is missing or unknown** starts nothing ([check_pending](#check_pending)).
 
 **After the run.** A run whose steps before placing succeed records the host `ready`, or keeps it
@@ -3242,19 +3275,19 @@ with this release; the harness's change for it is E0.07-T04-S01's (pin P12).
 | C10 | With the project's `provision.lock` held by the check, a `create` or `get` starts nothing, and leaves the record's `state` and `last_attempt_at` as they were | [Starting a provisioning run](#starting-a-provisioning-run), step 2 |
 | C11 | A `get` of a `pending` lease leaves the lease state file byte for byte as it was, whether it starts the stand-in or not, and prints the lease as stored | [check_pending](#check_pending) |
 | C12 | A `get` of a `pending` lease whose host's record is `ready`, with `last_attempt_at` absent or 5 minutes or more before now, starts the stand-in once, with exactly `provision -Host <project>`; sets the record's `last_attempt_at` to now; leaves the lease state file byte for byte as it was, with no lease folder or alias file made; and prints the lease `pending`. A second `get` within 5 minutes starts nothing | [Starting a provisioning run](#starting-a-provisioning-run), from `check_pending` |
-| C13 | A `get` of a `pending` lease succeeds, exit 0 with the lease, when `hosts.json` is not valid, when `AGENTSPACE_PROVISION_CMD` names no file, and while the check holds `hosts.lock`; in each, it starts nothing and returns within 20 seconds | [check_pending](#check_pending) |
+| C13 | A `get` of a `pending` lease succeeds, exit 0 with the lease, when `hosts.json` is not valid, when `AGENTSPACE_PROVISION_CMD` names no file, and while the check holds `hosts.lock`; in each, it starts nothing and returns within 20 seconds. From v1.14 stderr holds exactly one warning line in the first, that the records could not be read, and in the second, that the try could not be started, and nothing in the third (D197 W4) | [check_pending](#check_pending) |
 | C14 | `list` never starts the stand-in, whatever its leases' states | [The boundary](#the-boundary) |
 | C15 | `release` of a `pending` lease records it `released` with no `expires_at`, starts nothing and leaves the host registry as it was | [Release a lease](#release-a-lease) |
 | C16 | A `create` that would start a run, with `AGENTSPACE_PROVISION_CMD` naming no file, fails with `internal`, records no lease, and leaves the host registry as it was; its message has no path | [Starting a provisioning run](#starting-a-provisioning-run) |
 | C17 | A supported `create` with a `hosts.json` that does not validate fails with `internal` and records nothing; so does one for a project with no record in a valid `hosts.json`, with a `projects.json` that does not validate | [Where it places a lease](#where-it-places-a-lease) |
 | C18 | A `.cmd` stand-in is started through `cmd.exe /d /c`, and receives the same three arguments | [Starting a provisioning run](#starting-a-provisioning-run), the program |
-| C19 | A record in state `ready` never has its `state` changed by the driver: a `get` that starts the stand-in for it, and a `get` whose `AGENTSPACE_PROVISION_CMD` names no file, each leave its `state` `ready` and its `instance_id` as they were, the first changing only `last_attempt_at` and the second nothing | [Starting a provisioning run](#starting-a-provisioning-run), steps 3 and 4 |
+| C19 | A record in state `ready` never has its `state` changed by the driver: a `get` that starts the stand-in for it, and a `get` whose `AGENTSPACE_PROVISION_CMD` names no file, each leave its `state` `ready` and its `instance_id` as they were, the first changing only `last_attempt_at` and the second nothing. From v1.14 the first writes nothing to stderr, and the second the one line that says the try could not be started (D197 W4) | [Starting a provisioning run](#starting-a-provisioning-run), steps 3 and 4 |
 | C20 | A `create` for a project whose record is `ready`, while another lease of the project is `pending`, answers `ready` and starts nothing, whatever the record's `last_attempt_at` | [Starting a provisioning run](#starting-a-provisioning-run), from place |
 | C21 | With a `projects.json` that does not validate, a `create` for a project that has a record succeeds as it would with a valid one: `swimcoach` with its host's record answers `ready` (until v1.0-T04, with no `hosts.json`; D128), and a project whose record is `creating` answers `pending` | [Where it places a lease](#where-it-places-a-lease) |
 | C22 | With `hosts.lock` held by the check: a `create` for a listed project with no record, whose hold is let go after under 30 seconds, succeeds as C5 says once it is let go; one whose hold lasts past 30 seconds fails with `internal`, records no lease, leaves the host registry as it was and starts nothing | [Where it places a lease](#where-it-places-a-lease) |
 | C23 | A `create` for a listed project with no record, while the check holds the project's `provision.lock`, answers `pending`, adds the record `creating` with no `last_attempt_at`, and starts nothing | [Starting a provisioning run](#starting-a-provisioning-run), steps 2 and 4 |
 | C24 | A `create` for a project whose record is `creating` or `failed`, and that is not on the project list (none, or one that does not list it), answers `pending` and starts the stand-in once: the record wins over the list | [Where it places a lease](#where-it-places-a-lease) |
-| C25 | A `get` of a `pending` lease whose project has no record (the check removes it after the `create`): for a listed project, it adds the record `creating` and starts the stand-in once; for one not listed, it writes nothing to the host registry, starts nothing and prints the lease `pending`, exit 0 | [Starting a provisioning run](#starting-a-provisioning-run), from `check_pending` |
+| C25 | A `get` of a `pending` lease whose project has no record (the check removes it after the `create`): for a listed project, it adds the record `creating` and starts the stand-in once; for one not listed, it writes nothing to the host registry, starts nothing and prints the lease `pending`, exit 0, from v1.14 with the one warning line that says its project is not on the list (D197 W4) | [Starting a provisioning run](#starting-a-provisioning-run), from `check_pending` |
 | C26 | A `get` of a `pending` record with no `driver`, or with a `driver` the CLI does not have, written by the check, prints it, exit 0, starts nothing and leaves the host registry as it was | [check_pending](#check_pending) |
 | C27 | With no host's folder before the `create`, the driver made `hosts\<project>\` and the stand-in was started; the case never asserts on `provision.log`, since a stand-in writes no log (operator.md's `provision` case does) | [Starting a provisioning run](#starting-a-provisioning-run), the detached start |
 | C28 | A variable set only in the CLI's environment, under a name of the check's own that the logon environment does not hold, is absent from the stand-in's environment | [Starting a provisioning run](#starting-a-provisioning-run), the detached start |
