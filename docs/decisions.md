@@ -8236,6 +8236,8 @@ apply D153 F3; U1 narrows it.
   means but the lease commands, run `agentspace-operator` or `aws`, or read agentspace's state
   files (F9, D155). lease-api.md's "A host's life follows its leases" is brought up to D153 in
   E1.05-T02-S02, as the card's "docs for D153".
+  **Replaced from v1.14 for a quiet job by D197's rulings during T02** (#0533): a long command during which no session
+  writes MUST run under `agentspace-touch --`.
 
 ## v1.06: a lease ready in a minute
 
@@ -10544,6 +10546,8 @@ are A1, R1 and K1. The mechanisms are the architect's. RFC 2119 keywords; the ca
   outside its sandbox on approval.
 - **The guide (#0533)** says how things are from v1.14, and keeps one line for a host that does not have it yet, where `command -v agentspace-ask` finds
   nothing: Codex there still runs under `agentspace-touch --`.
+- **A long command during which no session writes MUST run under `agentspace-touch --` (#0533),** in every doc and in Codex's preface, whichever agent waits
+  on it. It replaces the SHOULD of D158 U9: a host with no proof of life for an hour stops, so no argument justifies running such a command bare.
 - **R3 (#0530):** the program exits 1 when it could not write and 3 for a file that is not agentspace's, and `sync` gives one warning, whatever failed, with
   its own exit code unchanged. Where `AGENTS.override.md` is there, Codex reads it in place of agentspace's file, and `sync` says so.
 - **W3 (#0532):** the one line is written as the command ends, for what stands then; a lease that is `ready` gets none.
