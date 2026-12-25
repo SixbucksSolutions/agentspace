@@ -823,6 +823,11 @@ as needed, up to 64 GiB, "so it stays a minimum of 60% used".**
   keeper after xpired's keeper asked for room for 8 builds at once): the keeper grew it 40 to 60 GiB
   (`grow -Host xpired -GiB 20`, checked against `status -Host` first) at 2:43am Eastern: 58G, 11G used
   (19%), below the floor on his word.
+- **agentspace's own host, ahead of v1.14-T01, on Terry's word** (2026-12-25; D198, "Let's go 180 GB
+  disk -- safety margin", and "architect asked for moar disk plz", typed to the keeper): the keeper
+  grew it 50 to 180 GiB (`grow -Host agentspace -GiB 130`, checked against `status -Host` first) with
+  the host running, at 11:22am Eastern: 174G, 15G used (9%), past the 64 GiB ceiling and below the
+  floor on his word. A volume never shrinks, so it stays at 180.
 
 ## Sizing a host before it runs agents
 
