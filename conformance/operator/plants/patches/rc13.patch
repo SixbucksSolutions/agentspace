@@ -1,14 +1,25 @@
 diff --git a/crates/agentspace-sync/src/provision.rs b/crates/agentspace-sync/src/provision.rs
-index 793c0fd..fb09031 100644
+index c9d4537..1bb80d6 100644
 --- a/crates/agentspace-sync/src/provision.rs
 +++ b/crates/agentspace-sync/src/provision.rs
-@@ -1032,7 +1032,8 @@ pub(crate) fn run_keyed(
+@@ -1073,7 +1073,8 @@ pub(crate) fn run_keyed(
              remote,
              seams,
              Some(&watch),
 -        ),
 +        )
-+        .inspect_err(|f| note_refusal(&home, key, f, &log)),
++        .inspect_err(|f| leave_note(&home, key, cause_of(SetupCause::Sync, f), &log)),
      );
  
      // Step 8.
+@@ -1096,7 +1097,9 @@ pub(crate) fn run_keyed(
+     if !was_ready {
+         say.progress(sign_in_line(&key.platform), None);
+     }
+-    settle_note(&home, key, unplaced, &log);
++    if resynced {
++        settle_note(&home, key, unplaced, &log);
++    }
+     log.line("run", "done", None);
+     Ok(())
+ }

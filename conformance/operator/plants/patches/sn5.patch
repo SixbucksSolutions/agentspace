@@ -1,0 +1,12 @@
+diff --git a/crates/agentspace-sync/src/provision.rs b/crates/agentspace-sync/src/provision.rs
+index c9d4537..5fed351 100644
+--- a/crates/agentspace-sync/src/provision.rs
++++ b/crates/agentspace-sync/src/provision.rs
+@@ -1245,7 +1245,6 @@ fn leave_early_note(home: &Path, key: &HostKey, cause: SetupCause) {
+     if matches!(lock, Ok(None)) {
+         return;
+     }
+-    let _ = agentspace_hosts::write_run_note(home, key, cause, agentspace_state::now());
+ }
+ 
+ /// As a run begins, removes a note that is not older than the run's own start, `started`, the

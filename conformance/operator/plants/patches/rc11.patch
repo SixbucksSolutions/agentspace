@@ -1,14 +1,13 @@
 diff --git a/crates/agentspace-sync/src/provision.rs b/crates/agentspace-sync/src/provision.rs
-index 793c0fd..e7abea5 100644
+index c9d4537..562e78c 100644
 --- a/crates/agentspace-sync/src/provision.rs
 +++ b/crates/agentspace-sync/src/provision.rs
-@@ -926,9 +926,6 @@ pub(crate) fn run_keyed(
-     let was_ready = record_start_for(&home, key, &now).inspect_err(|f| log.failed("run", f))?;
-     log.line("run", "begun", None);
-     // What the run before was refused is this run's to find again, or not (D195 R4).
--    if let Err(e) = agentspace_hosts::remove_run_refused(&home, key) {
--        log_note_failed(&log, &e);
--    }
-     say.progress(
-         &format!("Provisioning the host of '{}'...", shown_host(key)),
-         None,
+@@ -1265,8 +1265,6 @@ fn drop_note_as_new(home: &Path, key: &HostKey, started: i64, log: &Log) {
+ fn settle_note(home: &Path, key: &HostKey, unplaced: bool, log: &Log) {
+     if unplaced {
+         leave_note(home, key, SetupCause::Place, log);
+-    } else if let Err(e) = agentspace_hosts::remove_run_note(home, key) {
+-        log_note_failed(log, &e);
+     }
+ }
+ 

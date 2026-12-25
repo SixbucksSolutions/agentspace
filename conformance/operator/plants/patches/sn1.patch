@@ -1,0 +1,23 @@
+diff --git a/crates/agentspace-sync/src/provision.rs b/crates/agentspace-sync/src/provision.rs
+index c9d4537..a4c80ff 100644
+--- a/crates/agentspace-sync/src/provision.rs
++++ b/crates/agentspace-sync/src/provision.rs
+@@ -1228,7 +1228,9 @@ fn cause_of(step: SetupCause, failure: &Failure) -> SetupCause {
+ /// command can say why its lease stays `pending` (D197 W1; `agentspace_hosts::write_run_note`). A
+ /// note that cannot be written changes nothing but the run's log.
+ fn leave_note(home: &Path, key: &HostKey, cause: SetupCause, log: &Log) {
+-    if let Err(e) = agentspace_hosts::write_run_note(home, key, cause, agentspace_state::now()) {
++    if cause == SetupCause::Refused
++        && let Err(e) = agentspace_hosts::write_run_note(home, key, cause, agentspace_state::now())
++    {
+         log_note_failed(log, &e);
+     }
+ }
+@@ -1245,7 +1247,6 @@ fn leave_early_note(home: &Path, key: &HostKey, cause: SetupCause) {
+     if matches!(lock, Ok(None)) {
+         return;
+     }
+-    let _ = agentspace_hosts::write_run_note(home, key, cause, agentspace_state::now());
+ }
+ 
+ /// As a run begins, removes a note that is not older than the run's own start, `started`, the

@@ -1,8 +1,8 @@
 diff --git a/crates/agentspace-sync/src/provision.rs b/crates/agentspace-sync/src/provision.rs
-index ef7460b..411871e 100644
+index c9d4537..5ca605b 100644
 --- a/crates/agentspace-sync/src/provision.rs
 +++ b/crates/agentspace-sync/src/provision.rs
-@@ -876,28 +876,7 @@ pub(crate) fn run_keyed(
+@@ -1053,28 +1053,7 @@ pub(crate) fn run_keyed(
      // code is what it would have been, and the next `sync` makes the file. Its install's warnings
      // are read back from the host and logged before its last line (D138 S1, "Ruled a third time
      // for #0350").
@@ -31,4 +31,4 @@ index ef7460b..411871e 100644
 +    let resynced = false;
  
      // Step 8.
-     record_ready_for(&home, key, &instance_id).inspect_err(|f| log.failed("record", f))?;
+     record_ready_for(&home, key, &instance_id).inspect_err(|f| {

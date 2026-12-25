@@ -1,0 +1,17 @@
+diff --git a/crates/agentspace-sync/src/provision.rs b/crates/agentspace-sync/src/provision.rs
+index c9d4537..adf06d7 100644
+--- a/crates/agentspace-sync/src/provision.rs
++++ b/crates/agentspace-sync/src/provision.rs
+@@ -1217,11 +1217,7 @@ fn quick_start(
+ /// The cause of a run that `failure` ended at `step` (D195 R4, D197 W1): `refused` when it is a patch
+ /// check AWS refused, at its send or in its result, whatever the step, and the step itself otherwise.
+ fn cause_of(step: SetupCause, failure: &Failure) -> SetupCause {
+-    if agentspace_box::is_refused_check(&failure.message) {
+-        SetupCause::Refused
+-    } else {
+-        step
+-    }
++    step
+ }
+ 
+ /// Leaves the host's `run-refused` note of `cause`, as of now, over the one before, so that a lease

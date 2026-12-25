@@ -1,0 +1,14 @@
+diff --git a/crates/agentspace-sync/src/provision.rs b/crates/agentspace-sync/src/provision.rs
+index c9d4537..c6c18fe 100644
+--- a/crates/agentspace-sync/src/provision.rs
++++ b/crates/agentspace-sync/src/provision.rs
+@@ -1242,9 +1242,6 @@ fn leave_early_note(home: &Path, key: &HostKey, cause: SetupCause) {
+         return;
+     }
+     let lock = agentspace_hosts::try_run_lock_keyed(home, key);
+-    if matches!(lock, Ok(None)) {
+-        return;
+-    }
+     let _ = agentspace_hosts::write_run_note(home, key, cause, agentspace_state::now());
+ }
+ 

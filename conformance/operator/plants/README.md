@@ -493,9 +493,12 @@ one MUST fail are in [conformance.md](../../../docs/conformance.md), "E1.13-T01-
   one move of the guard's stops, in three hunks.
 - **The Rust tests named below were run on `linux/arm64`** over a `git archive` extraction, one plant at a time,
   with the tests of the crates that hold it and of those that call it.
-- **`rc13` and `rc36` fail no Rust test on `linux/arm64`.** No Rust test refuses a resync's patch check and then
-  looks for the note; the retire crate's test of the note, `a_run_refused_note_is_removed_and_its_folder_with_it`,
+- **`rc13` and `rc36` fail no Rust test on `linux/arm64`.** The sync crate's test of a failed resync's note,
+  `a_failed_resync_leaves_no_note_and_the_run_still_removes_the_one_before` (from #0529), is Windows only; the retire crate's test of the note, `a_run_refused_note_is_removed_and_its_folder_with_it`,
   is Windows only.
+- **`rc5`, `rc11`, `rc12` and `rc13` were re-made by #0529**, from which every failed run leaves a note and a run
+  that ends with no failure removes it. `rc13` is two hunks: the run's end would remove the note its resync
+  wrote, so that end leaves it.
 - **Under `rc26` the guard's test of the whole pass never ends**, and its list of calls grows until memory runs
   out. It MUST be run with a time limit and a memory limit (`ulimit -v`).
 - **Many of these patches leave code that is never used.** The build warns of it and MUST NOT be given
@@ -507,14 +510,14 @@ one MUST fail are in [conformance.md](../../../docs/conformance.md), "E1.13-T01-
 | rc2 | `agentspace-run/src/lib.rs` | `send-command` carries `--profile` whether or not the profile is there | `only_send_command_carries_the_profile_and_only_when_it_is_there` and 2 more |
 | rc3 | `agentspace-run/src/lib.rs` | Only the file `AWS_CONFIG_FILE` names is read | `the_settings_file_is_the_variables_else_the_homes` and 5 more |
 | rc4 | `agentspace-box/src/refused.rs` | A result `Failed` with `AccessDenied` is not taken as refused | `only_a_failed_result_whose_detail_is_access_denied_is_refused` and 8 more |
-| rc5 | `agentspace-sync/src/provision.rs` | A refused provisioning run writes no note | `only_a_refused_check_leaves_the_hosts_note` and 1 more |
+| rc5 | `agentspace-sync/src/provision.rs` | A refused provisioning run writes no note; the other causes do | `a_run_that_fails_at_a_step_leaves_that_steps_cause` and 1 more |
 | rc6 | `agentspace-box/src/refused.rs` | Without the profile, the cause names the sign-in first | `the_messages_are_the_designs_and_name_the_profile_before_the_sign_in` |
 | rc7 | `agentspace-box/src/refused.rs` | A send AWS refused is taken as any failed send | `a_send_aws_refuses_counts_with_and_without_the_profile` and 7 more |
 | rc8 | `agentspace-box/src/refused.rs` | `source_profile`, `source profile` and the profile's name are no refusal | `every_wording_of_a_role_that_cannot_be_taken_is_a_refusal` and 2 more |
 | rc9 | `agentspace-box/src/refused.rs` | `Failed` with any `StatusDetails` is taken as refused | `only_a_failed_result_whose_detail_is_access_denied_is_refused` and 5 more |
 | rc10 | `agentspace-box/src/refused.rs` | The profile's words are a refusal with no profile too | `every_wording_of_a_role_that_cannot_be_taken_is_a_refusal` |
-| rc11 | `agentspace-sync/src/provision.rs` | No run removes the note | `the_next_run_removes_the_note_and_another_failure_writes_none` and 1 more |
-| rc12 | `agentspace-sync/src/provision.rs` | Every failed run writes the note | `only_a_refused_check_leaves_the_hosts_note` and 2 more |
+| rc11 | `agentspace-sync/src/provision.rs` | A run that ends well does not remove the note | `the_note_stays_while_a_run_works_and_a_run_that_ends_well_removes_it` and 5 more |
+| rc12 | `agentspace-sync/src/provision.rs` | Every failed run writes `refused` | `a_run_that_fails_at_a_step_leaves_that_steps_cause` and 10 more |
 | rc13 | `agentspace-sync/src/provision.rs` | A refused resync writes the note | None |
 | rc14 | `agentspace-box/src/wait.rs` | A person's `up` fails on a refused check | `a_refused_check_goes_on_and_says_so_once_in_each_mode` and 1 more |
 | rc15 | `agentspace-box/src/wait.rs` | A person's `up` goes on past any failed send | `a_question_that_fails_to_send_fails_the_step_at_once` |
@@ -535,6 +538,39 @@ one MUST fail are in [conformance.md](../../../docs/conformance.md), "E1.13-T01-
 | rc39 | `agentspace-guard/src/run.rs` | Every send and reading comes before the stops | `a_horizon_refused_in_its_result_fails_its_hosts_part_alone` and 5 more |
 | rc41 | `agentspace-run/src/lib.rs` | A send through the profile that finds no credentials is taken as the lost sign-in | `no_credentials_through_the_profile_is_no_lost_sign_in` |
 | rc42 | `agentspace-sync/src/provision.rs` | A quick start's refused patch check is not in the run's log | `a_quick_start_whose_check_is_refused_goes_on_and_logs_its_warning` |
+
+## The v1.14 failed setup note plants
+
+**RFC 2119 keywords again.** E1.14-T01-S08 (#0529; D197 W1, W2, W5) has every failed provisioning run leave its
+cause in the host's `run-refused` note, until a run ends with no failure. Its plants are `patches/sn1.patch` to
+`sn13.patch`, with `rc5`, `rc11` and `rc12` above; the results of `sn10`, `sn11` and `sn12` are the lease CLI
+lane's (`conformance/lease-cli/test-run-refused-note.ps1`), and every other plant's this lane's. Their tags and the
+results each one MUST fail are in [conformance.md](../../../docs/conformance.md), "E1.14-T01-S08's cases and
+plants".
+
+- **Each is one fault in one file under `crates/`**, so its patch is applied with a plain `git apply`. `sn1` is two
+  hunks: the note is written at one place once the run has its log, and at another before.
+- **The Rust tests named below were run on `linux/arm64`** over a `git archive` extraction, one plant at a time,
+  with the tests of the note alone (a filter), of the crate that holds the plant and, for `sn11` and `sn12`, of
+  `agentspace-driver-ec2` and `agentspace-sync` too.
+- **Some of these patches leave code that is never used.** The build warns of it and MUST NOT be given
+  `-D warnings`.
+
+| Plant | File | The fault | Rust tests that fail under it on `linux/arm64` |
+|---|---|---|---|
+| sn1 | `agentspace-sync/src/provision.rs` | A failure other than a refusal writes no note | `a_run_that_fails_at_a_step_leaves_that_steps_cause` and 12 more |
+| sn2 | `agentspace-sync/src/provision.rs` | A refusal is noted under its step's name | `a_refused_check_is_the_cause_whatever_the_step_and_nothing_else_is` and 1 more |
+| sn3 | `agentspace-sync/src/provision.rs` | The run removes any note as it records its start | `the_note_stays_while_a_run_works_and_a_run_that_ends_well_removes_it` and 3 more |
+| sn4 | `agentspace-sync/src/provision.rs` | A step 1 failure makes the host's folder and notes there | `a_step_1_failure_notes_only_in_a_folder_that_is_there_and_not_held` and 1 more |
+| sn5 | `agentspace-sync/src/provision.rs` | Step 1's failures and an unopened log leave no note | `a_step_1_failure_notes_only_in_a_folder_that_is_there_and_not_held` and 1 more |
+| sn6 | `agentspace-sync/src/provision.rs` | A run that finds the lock held leaves a note | `a_held_lock_leaves_no_note` and 1 more |
+| sn7 | `agentspace-sync/src/provision.rs` | A note no older than the run's start is left as the run begins | `a_note_not_older_than_the_runs_start_goes_as_the_run_begins` and 1 more |
+| sn8 | `agentspace-sync/src/provision.rs` | A failed placement leaves no note | `a_failed_placement_leaves_place_and_a_lease_left_or_answered_none` and 2 more |
+| sn9 | `agentspace-sync/src/provision.rs` | A lease left counts as a failed placement | `a_lease_answered_or_left_is_no_failed_placement` and 2 more |
+| sn10 | `agentspace-driver-ec2/src/host.rs` | The driver answers `Refused` for any cause | `a_note_of_any_other_cause_is_no_refusal` |
+| sn11 | `agentspace-hosts/src/runrefused.rs` | A note of an unknown word is read as `refused` | `anything_but_a_whole_note_of_a_known_word_is_none` and 1 more |
+| sn12 | `agentspace-hosts/src/runrefused.rs` | A note without its line feed is read | `a_half_written_note_is_none` and 1 more |
+| sn13 | `agentspace-sync/src/provision.rs` | An early failure writes its note though another run holds the lock | `a_step_1_failure_notes_only_in_a_folder_that_is_there_and_not_held` and 1 more |
 
 ## Retired by #0308
 

@@ -394,8 +394,8 @@ plants".
 | Plant | File | The fault | Rust tests that fail under it on `linux/arm64` |
 |---|---|---|---|
 | rc27 | `agentspace-cli/src/commands/show.rs` | A plain `get` writes no line | `a_get_asks_about_the_refusal_before_its_check_and_a_waits_first_read_after_it` |
-| rc28 | `agentspace-driver-ec2/src/host.rs` | Any note counts, whatever its time | `a_note_counts_unless_a_later_run_has_started` |
-| rc29 | `agentspace-driver-ec2/src/host.rs` | A note of the same second as `last_attempt_at` does not count | `a_note_counts_unless_a_later_run_has_started` |
+| rc28 | `agentspace-driver-ec2/src/host.rs` | Any note counts, whatever its time | `a_note_counts_unless_a_later_run_has_started` and 1 more |
+| rc29 | `agentspace-driver-ec2/src/host.rs` | A note of the same second as `last_attempt_at` does not count | `a_note_counts_unless_a_later_run_has_started` and 1 more |
 | rc30 | `agentspace-driver-ec2/src/host.rs` | A missing time counts | `a_missing_note_is_no_refusal_and_a_time_that_cannot_be_read_is_unsure` |
 | rc31 | `agentspace-cli/src/commands/show.rs` | The line is written for a lease in any state | `the_refusal_is_told_for_a_pending_lease_of_get_or_a_wait_alone` |
 | rc32 | `agentspace-cli/src/commands/show.rs` | A plain `get` reads the note after the driver's check | `a_get_asks_about_the_refusal_before_its_check_and_a_waits_first_read_after_it` |
