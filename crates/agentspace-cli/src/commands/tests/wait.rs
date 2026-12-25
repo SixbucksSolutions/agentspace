@@ -114,24 +114,33 @@ pub(super) fn run_waiting_stepped(
     }
 }
 
-/// Whether the lease state lock is free now: `leases.lock` opened and locked, then let go.
+/// Whether the lease state lock is free: `leases.lock` opened and locked, then let go. It is tried
+/// again for up to 2 seconds before it says held, since on Unix another test's child MAY hold a
+/// dropped lock from its fork until its exec.
 pub(super) fn lock_is_free(state_dir: &Path) -> bool {
-    let Ok(file) = OpenOptions::new()
-        .read(true)
-        .write(true)
-        .create(true)
-        .truncate(false)
-        .open(state_dir.join("leases.lock"))
-    else {
-        return false;
-    };
-    file.try_lock().is_ok()
+    let begun = std::time::Instant::now();
+    loop {
+        let file = OpenOptions::new()
+            .read(true)
+            .write(true)
+            .create(true)
+            .truncate(false)
+            .open(state_dir.join("leases.lock"));
+        if file.is_ok_and(|f| f.try_lock().is_ok()) {
+            return true;
+        }
+        if begun.elapsed() >= std::time::Duration::from_secs(2) {
+            return false;
+        }
+        std::thread::sleep(std::time::Duration::from_millis(20));
+    }
 }
 
-/// A fake driver named `fake`, whose `check_pending` counts its calls in `checks`, notes whether
-/// the lease state lock was free at each in `locked` (a count of calls that found it held), and on
-/// the call numbered `ready_at`, when given, rewrites lease `id`'s record to `ready`, as a run's
-/// place_pending would; on the call numbered `gone_at` it removes every record.
+/// A fake driver named `fake`, whose `check_pending` counts its calls in `checks`, sets `locked` to
+/// 1 at the first call that finds the lease state lock held, and on the call numbered `ready_at`,
+/// when given, rewrites lease `id`'s record to `ready`, as a run's place_pending would; on the call
+/// numbered `gone_at` it removes every record. Once the lock was found held, no later call tries
+/// it, so a wait that keeps the lock fails its test soon.
 struct Checks {
     checks: Rc<Cell<u32>>,
     locked: Rc<Cell<u32>>,
@@ -180,8 +189,8 @@ fn checking_fake(
     fake.on_place = on_place;
     fake.on_check = Box::new(move || {
         c.set(c.get() + 1);
-        if !lock_is_free(&state_dir) {
-            l.set(l.get() + 1);
+        if l.get() == 0 && !lock_is_free(&state_dir) {
+            l.set(1);
         }
         let file = agentspace_state::read(&state_dir).unwrap();
         let mut leases = file.leases;
