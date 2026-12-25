@@ -10502,6 +10502,11 @@ are A1, R1 and K1. The mechanisms are the architect's. RFC 2119 keywords; the ca
   - **When Codex fails after it said that it queued the answer, or a signal ends it,** `agentspace-answer` exits 1 and says that the answer may
     have been queued.
   - **A Codex session MUST ask from its main session,** since a subagent has a thread of its own and the answer goes to the thread that asked.
+- **K5 and K7 (#0527):** the watch ends with exit 1 when the program reading it closes, so a request that nobody saw stays in the queue. The
+  request log has one writer at a time.
+  - **A request's text cannot pass for the watch's own words:** in a project's, an agent's and a host's name, `(`, `)`, `,` and `:` are printed as
+    `?`, and `<` and `>` are in every field.
+  - **The scripts need PowerShell 7.5 or later,** for `ConvertFrom-Json -DateKind`.
 - **M1 (#0528):** the shared session's lines hold `"shared": true` too. A Codex terminal that runs alone, as one started with `-c` does, and an
   app-server on standard input are sessions of their own, and the short commands, such as `codex sandbox`, are none. An orphan whose
   environment names both a Claude session and a Codex thread is Codex's or Claude's by the
