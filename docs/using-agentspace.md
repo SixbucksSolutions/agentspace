@@ -451,8 +451,9 @@ lease:
 ### The rules Codex reads
 
 - **Terry's global rules reach Codex on a host whole**, in `~/.codex/AGENTS.md`, under a short preface of
-  agentspace's (D197 R1 to R3). The preface says what to do where a rule names a tool Codex does not have.
-  The file is made again at each `sync` and MUST NOT be edited on the host.
+  agentspace's (D197 R1 to R3). The preface says what to do where a rule names a tool Codex does not have,
+  how to ask agentspace's keeper, and how to keep the host up. The file is made again at each `sync` and
+  MUST NOT be edited on the host.
 - **A `~/.codex/AGENTS.md` that somebody else wrote is left alone**, and then Terry's rules do not reach
   Codex there. Codex reads an `AGENTS.override.md` in that folder in its place, so a session MUST NOT make
   one of its own accord.
