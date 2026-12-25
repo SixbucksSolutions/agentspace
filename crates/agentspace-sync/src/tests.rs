@@ -5287,13 +5287,29 @@ mod host_deploy_and_provision {
             }
         }
 
+        /// Whether `hosts.lock` is free, tried again for up to 2 seconds before it says held: on
+        /// Unix another test's child MAY hold a dropped lock from its fork until its exec. The
+        /// run's own lock, which MUST be held, is tried once.
+        fn hosts_lock_comes_free(home: &Path) -> bool {
+            let begun = std::time::Instant::now();
+            loop {
+                if agentspace_hosts::try_lock(home).is_ok_and(|l| l.is_some()) {
+                    return true;
+                }
+                if begun.elapsed() >= std::time::Duration::from_secs(2) {
+                    return false;
+                }
+                std::thread::sleep(std::time::Duration::from_millis(20));
+            }
+        }
+
         impl Aws for Probe {
             fn call(&self, call: &Call) -> Result<Value, AwsError> {
                 let hosts = std::fs::read_to_string(agentspace_hosts::hosts_path(&self.home)).ok();
                 let run_lock_free = agentspace_hosts::try_run_lock(&self.home, &self.project)
                     .is_ok_and(|l| l.is_some());
-                let hosts_lock_free =
-                    agentspace_hosts::try_lock(&self.home).is_ok_and(|l| l.is_some());
+                let hosts_lock_free = hosts_lock_comes_free(&self.home);
+                // This waits too, for up to its own 30 seconds, before it says held.
                 let leases_lock_free = agentspace_state::lock(&self.state_dir).is_ok();
                 self.seen.borrow_mut().push(Seen {
                     call: format!("{} {}", call.service, call.operation),
