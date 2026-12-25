@@ -1,0 +1,39 @@
+# agentspace-codex-settings-marker: installed by agentspace-operator sync; a change made here is lost at the next sync.
+# Codex's settings for every session on this host (D197 S2, R4). RFC 2119 keywords; the capitals are load-bearing.
+# - The first line's mark is how agentspace knows the file as its own: a file here without it is left alone.
+# - A user's own ~/.codex/config.toml wins over this file, and agentspace never writes that one (S4).
+# - A broken file here stops every Codex command, so agentspace-codex-settings checks it after each install
+#   and each boot's update of Codex, and sets it aside as config.toml.refused when Codex cannot use it (S3).
+
+# A project's AGENTS.md longer than Codex's own limit of 32 KiB would lose its end (R4).
+project_doc_max_bytes = 262144
+
+# This line MUST stay with the profile below: with a profile here and no default, every Codex command fails.
+default_permissions = "agentspace"
+
+# Codex's own workspace profile, with what a session on a host needs besides.
+[permissions.agentspace]
+extends = ":workspace"
+
+# For git push, gh and the board.
+[permissions.agentspace.network]
+enabled = true
+
+# Where cargo puts what it downloads. Both folders MUST exist, since the sandbox cannot make them.
+[permissions.agentspace.filesystem]
+"~/.cargo/registry" = "write"
+"~/.cargo/git" = "write"
+
+# For git commit: Codex keeps a workspace's .git read-only by default.
+[permissions.agentspace.filesystem.":workspace_roots"]
+".git" = "write"
+
+# The folder of the proof file, which agentspace-touch stamps. Codex protects the four names below in every
+# folder a session may write, and it cannot do so here, since the login user cannot make them in root's folder:
+# without these lines the sandbox does not start at all.
+[permissions.agentspace.filesystem."/var/lib/agentspace"]
+"." = "write"
+".git" = "write"
+".codex" = "write"
+".agents" = "write"
+".aws" = "write"

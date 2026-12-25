@@ -7,6 +7,7 @@
 60-agentspace-swap.conf
 agentspace-agents
 agentspace-alive.service
+agentspace-codex-settings
 agentspace-footprint
 agentspace-forwards
 agentspace-forwards.service
@@ -20,6 +21,7 @@ agentspace-sshd-restore
 agentspace-tools
 agentspace-touch
 cloudwatch-agent.json
+codex-config.toml
 gh
 git
 idle.conf

@@ -1,0 +1,193 @@
+#!/bin/bash
+# Installs and checks Codex's settings for the whole host, /etc/codex/config.toml (D197 S2 to S4; #0525).
+# RFC 2119 keywords; the capitals are load-bearing. Runs as root.
+#
+#   agentspace-codex-settings install <staged file>   install.sh's step, at every sync
+#   agentspace-codex-settings check                   agentspace-tools, at each boot, after Codex's update
+#
+# - It prints one line on stdout and nothing on stderr: a state with exit 0, or a reason with exit 1. Any
+#   other arguments print a usage line on stderr and exit 2. It MUST NOT print Codex's own output.
+# - A settings file Codex cannot use stops every Codex command, so the file is judged after it is put in
+#   place. Codex MUST start its sandbox both with `-P agentspace` and with no `-P`: the first form passes on
+#   a file with no default_permissions, with which every other Codex command fails.
+# - When either form fails, the file is renamed to config.toml.refused and the form with no `-P` is run
+#   again. If Codex then works, the file is at fault and stays set aside. If it does not, something else is,
+#   and the file goes back.
+# - A check tries a file that was set aside again, once a boot: one that ends with the file set aside leaves
+#   /run/agentspace/codex-settings-refused, which is gone at every boot, and a later check moves nothing
+#   while it is there. It is made only once the file is judged, so the next run after one killed in between
+#   puts the file back and judges it. An install neither reads nor makes it.
+# - A file without agentspace's mark on its first line MUST be left alone, config.toml and
+#   config.toml.refused alike.
+# - It MUST NOT write ~/.codex/config.toml or ~/.codex/rules, which are Codex's and the user's (S4).
+#
+# AGENTSPACE_CODEX_ROOT is for box/tests alone (D63): a folder put before every path below. A unit, script
+# or file that sync installs or runs MUST NOT set it. The messages name each path as a host has it.
+set -uo pipefail
+
+usage() {
+  echo "Usage: agentspace-codex-settings install <staged file> | check" >&2
+  exit 2
+}
+act=${1:-}
+staged=${2:-}
+case $act in
+  install) if [ $# -ne 2 ] || [ -z "$staged" ]; then usage; fi ;;
+  check) if [ $# -ne 1 ]; then usage; fi ;;
+  *) usage ;;
+esac
+# From here on the one line on stdout is all it says, whatever a program or bash itself reports.
+exec 2>/dev/null
+# So that a folder made here is 0755 whatever the caller's umask: every user's Codex reads /etc/codex.
+umask 022
+
+root=${AGENTSPACE_CODEX_ROOT:-}
+login=ubuntu
+login_home=$root/home/$login
+node_bin=$login_home/.local/share/fnm/aliases/default/bin
+codex=$node_bin/codex
+config=$root/etc/codex/config.toml
+refused=$config.refused
+new=$config.agentspace-new
+lock=$root/run/agentspace/codex-settings.lock
+tried=$root/run/agentspace/codex-settings-refused
+config_name=/etc/codex/config.toml
+refused_name=$config_name.refused
+lock_name=/run/agentspace/codex-settings.lock
+mark=agentspace-codex-settings-marker
+no_start="Codex's sandbox does not start with or without them"
+
+# The folder Codex runs in, made and removed as the login user.
+work=""
+cleanup() {
+  if [ -n "$work" ]; then runuser -u "$login" -- rm -rf -- "$work" </dev/null >/dev/null 9>&-; fi
+}
+trap cleanup EXIT
+
+state() { printf '%s\n' "$1"; exit 0; }
+reason() { printf '%s\n' "$1"; exit 1; }
+
+there() { [ -e "$1" ] || [ -L "$1" ]; }
+
+# A regular file, not a symlink, with the mark on its first line.
+ours() {
+  local line=""
+  [ -f "$1" ] && [ ! -L "$1" ] || return 1
+  IFS= read -r line <"$1"
+  [[ $line == *"$mark"* ]]
+}
+
+# The cargo folders the profile names, since the sandbox cannot make them. A failure stops nothing.
+make_cargo_folders() {
+  local dir
+  for dir in "$login_home/.cargo/registry" "$login_home/.cargo/git"; do
+    [ -d "$dir" ] || runuser -u "$login" -- mkdir -p "$dir" </dev/null >/dev/null 9>&-
+  done
+}
+
+# The working folder, made before anything is moved, so that a full disk is never read as Codex failing.
+make_work() {
+  local rc=0
+  work=$(runuser -u "$login" -- mktemp -d </dev/null 9>&-) || rc=$?
+  if [ "$rc" -ne 0 ] || [ ! -d "$work" ]; then
+    work=""
+    reason "Codex could not be checked: no working folder could be made (mktemp exited $rc)"
+  fi
+}
+
+# Whether Codex runs /bin/true in its sandbox, with the arguments given. A timeout is a failure. The lock's
+# descriptor is closed for it, so nothing Codex leaves behind keeps the lock.
+codex_starts() {
+  (
+    cd "$work" || exit 1
+    runuser -u "$login" -- env -i HOME="$login_home" PATH="$node_bin:/usr/local/bin:/usr/bin:/bin" \
+      timeout -k 5 60 "$codex" sandbox "$@" -- /bin/true
+  ) </dev/null >/dev/null 9>&-
+}
+
+# Keeps this boot's later checks from trying the set-aside file again. A failure is not reported.
+stamp_tried() { if [ "$act" = check ]; then : >"$tried"; fi; }
+
+# Judges the settings in place, $1 being what this run did with them, and ends the run. Codex is there and
+# the working folder is made.
+judge() {
+  local verb=$1 rc=0
+  if codex_starts -P agentspace && codex_starts; then
+    if ours "$refused"; then rm -f -- "$refused"; fi
+    state "$verb, checked"
+  fi
+  if there "$refused" && ! ours "$refused"; then
+    reason "Codex does not start with them, and $refused_name is not agentspace's, so they were not set aside"
+  fi
+  # -T: a folder at the destination is refused, never written into.
+  mv -fT -- "$config" "$refused" || rc=$?
+  if [ "$rc" -ne 0 ]; then reason "$config_name could not be set aside (mv exited $rc)"; fi
+  if codex_starts; then
+    stamp_tried
+    reason "Codex does not start with them, so they are set aside as $refused_name and Codex works in its usual mode"
+  fi
+  if [ "$verb" = "put back" ]; then
+    stamp_tried
+    state "still set aside: $no_start"
+  fi
+  mv -fT -- "$refused" "$config" || rc=$?
+  if [ "$rc" -ne 0 ]; then reason "$config_name could not be put back (mv exited $rc)"; fi
+  state "$verb, not checked: $no_start"
+}
+
+install_settings() {
+  local verb mode rc=0
+  ours "$staged" || reason "the settings file sent with this install has no mark"
+  if there "$config" && ! ours "$config"; then
+    reason "$config_name is not agentspace's, so it was left as it is"
+  fi
+  mode=$(stat -c '%a' -- "$config") || mode=""
+  if [ "$mode" = 644 ] && cmp -s -- "$staged" "$config"; then
+    verb="already there"
+  else
+    if there "$config"; then verb=replaced; else verb=installed; fi
+    install -D -T -m 0644 -- "$staged" "$new" </dev/null >/dev/null || rc=$?
+    if [ "$rc" -ne 0 ]; then
+      rm -f -- "$new"
+      reason "$config_name could not be written (install exited $rc)"
+    fi
+    mv -fT -- "$new" "$config" || rc=$?
+    if [ "$rc" -ne 0 ]; then
+      rm -f -- "$new"
+      reason "$config_name could not be replaced (mv exited $rc)"
+    fi
+  fi
+  make_cargo_folders
+  if [ ! -x "$codex" ]; then state "$verb, not checked: Codex is not on this host"; fi
+  make_work
+  judge "$verb"
+}
+
+check_settings() {
+  local rc=0
+  make_cargo_folders
+  if there "$config"; then
+    ours "$config" || state "left alone: $config_name is not agentspace's"
+    if [ ! -x "$codex" ]; then state "in place, not checked: Codex is not on this host"; fi
+    make_work
+    judge "in place"
+  fi
+  ours "$refused" || state "not installed"
+  if [ ! -x "$codex" ]; then state "still set aside: Codex is not on this host"; fi
+  if [ -e "$tried" ]; then state "still set aside: tried once since this boot"; fi
+  make_work
+  mv -fT -- "$refused" "$config" || rc=$?
+  if [ "$rc" -ne 0 ]; then reason "$config_name could not be put back (mv exited $rc)"; fi
+  judge "put back"
+}
+
+# One run at a time, taken before anything is read: a sync and a boot's patch run can meet. The wait is
+# longer than one run's three starts of Codex can take.
+mkdir -p -- "$(dirname -- "$lock")"
+{ exec 9>"$lock"; } || reason "$lock_name could not be opened"
+flock -w 200 9 || reason "another run held $lock_name for 200 seconds"
+
+case $act in
+  install) install_settings ;;
+  check) check_settings ;;
+esac

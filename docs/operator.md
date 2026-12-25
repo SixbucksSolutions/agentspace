@@ -2615,8 +2615,12 @@ comment (Rust) or in a comment of its body (Python), and a plant's verdict is
 | An update passes no `RootVolumeGiB`, on every platform, with or without `-InstanceType` | The update cases of `crates/agentspace-sync/tests/host_deploy.rs`, `tests/platform_deploy.rs` and `src/tests.rs`, each tagged `ds03-update-default` |
 | The swap step with no marker: only the readings, no `df`; its warning alone on stderr with the bootstrap's reason, exit 0; nothing written; an unlisted root-owned file left whole; a listed file of another size neither turned off nor replaced; a folder at the marker's path not the marker; `(already there)` and `(settings applied)` as with the marker; the next run, with the marker, making the file | `box/tests/test_agentspace_install.py`, `SwapBeforeBootstrap`, E1.0-T05-S02 |
 | `box/bootstrap.sh`'s last command is the marker's, exactly as pinned, and `install.sh`'s `swap_marker_name` is its path, each check proven first on a planted text it refuses | `box/tests/test_agentspace_install.py`, `BootstrapMarker`, E1.0-T05-S02 |
-| `box/bootstrap.sh` run by bash under stand-ins, nothing real reachable: on a new host its five `apt-get` calls through `sudo` exactly, in order, each `apt-get -o DPkg::Lock::Timeout=300` (two `update -qq`, `install -y -qq build-essential`, `install -y -qq gh`, `clean`), none wrapped in `timeout` and no `timeout` started, exit 0; with `build-essential`, the real gh and GitHub's apt source file already there, the `clean` alone, with the option (D121; D183 M3) | `box/tests/test_agentspace_bootstrap.py`, E1.11-T01-S04 |
-| `box/bootstrap.sh`'s gh step and version lines, run by bash on a copy whose real gh and apt source paths are in a throwaway tree, under stand-ins: the shipped script naming `/usr/bin/gh` and GitHub's source file, each on a line of its own; the gh step's `sudo` calls, whole and in order, with the token wrapper alone, with a real gh and no source file, and with the source file and a real gh that is missing or not executable, and none of them with both; gh's version line the real program's, never the wrapper's; each of the ten tools failing or not there ending the run with exit 1, its message, the lines of the tools before it alone and no marker; a version of several lines, or longer than a pipe holds, cut to its first; a tool's own stderr passed through and kept off its version line; the ten lines exactly on a sound host; and the script fed on stdin to `bash -s` (D191 B1, B2) | `box/tests/test_agentspace_bootstrap.py`, E1.13-T01-S01 |
+| `box/bootstrap.sh` run by bash under stand-ins, nothing real reachable: on a new host its five `apt-get` calls through `sudo` exactly, in order, each `apt-get -o DPkg::Lock::Timeout=300` (two `update -qq`, `install -y -qq build-essential bubblewrap`, `install -y -qq gh`, `clean`), none wrapped in `timeout` and no `timeout` started, exit 0; with `build-essential` and `bubblewrap`, the real gh and GitHub's apt source file already there, the `clean` alone, with the option (D121; D183 M3; D197 S1) | `box/tests/test_agentspace_bootstrap.py`, E1.11-T01-S04 and E1.14-T01-S04 |
+| `box/bootstrap.sh`'s gh step and version lines, run by bash on a copy whose real gh and apt source paths are in a throwaway tree, under stand-ins: the shipped script naming `/usr/bin/gh` and GitHub's source file, each on a line of its own; the gh step's `sudo` calls, whole and in order, with the token wrapper alone, with a real gh and no source file, and with the source file and a real gh that is missing or not executable, and none of them with both; gh's version line the real program's, never the wrapper's; each of the eleven tools failing or not there ending the run with exit 1, its message, the lines of the tools before it alone and no marker; a version of several lines, or longer than a pipe holds, cut to its first; a tool's own stderr passed through and kept off its version line; the eleven lines exactly on a sound host; and the script fed on stdin to `bash -s` (D191 B1, B2; D197 S1) | `box/tests/test_agentspace_bootstrap.py`, E1.13-T01-S01 and E1.14-T01-S04 |
+| `box/system/codex-config.toml`'s text: its first line, `project_doc_max_bytes`, `default_permissions` and the profile `agentspace` as D197 S2 and R4 give them | `box/tests/test_agentspace_codex_settings.py`, E1.14-T01-S04 |
+| `agentspace-codex-settings` run by bash over a throwaway root, with stand-ins for `runuser` and Codex: each state and each reason of `install` and `check`, one line on stdout and nothing on stderr; both forms of `codex sandbox` run, as the login user, with their exact arguments and environment; the file set aside, put back and left alone; a foreign `config.toml` or `config.toml.refused` never written; and the lock (D197 S2 to S4) | `box/tests/test_agentspace_codex_settings.py`, E1.14-T01-S04 |
+| `install.sh`'s step for Codex's settings: its line, its one warning for each reason, the exit status unchanged, the program written only when it is not as staged, and `AGENTSPACE_INSTALL_ONLY=codex` running the step alone; and `agentspace-tools` running the check after its update of Codex, its line and its warning | `box/tests/test_agentspace_codex_settings.py`, E1.14-T01-S04; the refusal text naming `codex`, `box/tests/test_agentspace_install.py` |
+| A real Codex starting its sandbox with the settings on a new host, and at its next boot | The keeper's live check on a throwaway host (D198 N5); no test runs a real Codex |
 | `provision`'s `resync`: a second install after the bootstrap and before step 8, while a new host's record is still `creating`, printing none of the first sync's lines; `resync done` in the step order of every run; a failed `resync` logged with its reason, no warning, the host recorded `ready` and the run's exit 0; each warning the resync's `sync` gives logged as `resync warning reason=<message>` before `resync done` or `resync failed`, in the order given, masked as every reason is, a control character written `?`, and printed nowhere (D138 S1; #0325) | `crates/agentspace-sync/tests/provision.rs` (`a_run_resyncs_after_its_bootstrap_and_before_its_record`, `a_failed_resync_is_logged_and_the_host_is_still_recorded_ready`, the step-order cases), `crates/agentspace-sync/tests/patch_wait_hosts.rs` (`a_resyncs_warning_reaches_the_log_before_resync_done_and_is_not_printed`), `crates/agentspace-sync/src/provision.rs`'s unit tests (`a_resyncs_warnings_are_logged_before_resync_done_in_order`, `a_resyncs_warning_is_logged_before_resync_failed`, `a_resync_warning_with_control_characters_is_masked_as_every_reason_is`, `a_resyncs_warnings_are_not_printed`), and every test of a run's own lines |
 | The resync's read-back of the install's warnings (D138 S1, ruled a third time for #0350): after an install that exited 0, one `scp -o ClearAllForwardings=yes -q <alias>:/var/lib/agentspace/install-warnings <the host's folder>\install-warnings` and nothing else, each `install.sh: warning: ` line of the copy logged as `resync warning reason=<the rest>` in file order before `resync done`, any other line (one holding the prefix further along, another `install.sh:` prefix, the prefix with no space after it) not logged, a CRLF line, non-UTF-8 bytes and an unterminated last line read, a control character written `?`; the copy split as pinned; a stale local copy removed before the scp and never read, and the copy gone after; an scp that exits 1, cannot start, or leaves no copy logging exactly the one unread line, the resync still `done`; a failed install, a call with no hook, and `windows/amd64`'s rows copying nothing back; and in whole runs, the two warnings of the copied file logged in order between `bootstrap done` and `resync done`, the one copy back right after the resync's install and none after step 6's, its local copy removed, nothing of it printed and both installs' stderr inherited, a failed copy's one unread line with the run's exit 0, a failed install making no copy, `linux/amd64` copying back once and `windows/amd64` never, and the read-back's line before the resync's patch wait's warning | `crates/agentspace-sync/src/provision.rs`'s unit tests (`the_copied_warnings_are_logged_in_file_order_and_other_lines_are_not`, `the_read_back_is_one_scp_with_exactly_its_arguments_after_the_install`, `a_failed_copy_logs_the_one_unread_line_and_the_resync_is_done`, `an_scp_that_cannot_start_logs_the_one_unread_line`, `a_copy_that_cannot_be_read_logs_the_one_unread_line`, `a_stale_local_copy_is_removed_before_the_copy_and_never_read`, `a_failed_install_copies_nothing_back`, `windows_amd64s_resync_copies_nothing_back`, `an_install_without_the_resyncs_hook_copies_nothing_back`, `the_copied_file_is_split_into_lines_as_pinned`, `non_utf8_bytes_crlf_and_an_unterminated_last_warning_are_read`, `an_install_warning_with_control_characters_is_masked_as_every_reason_is`); `crates/agentspace-sync/tests/provision.rs` (`the_resyncs_install_warnings_are_read_back_and_logged_in_order_before_resync_done`, `only_the_resyncs_install_is_followed_by_one_scp_back_and_its_copy_is_removed`, `a_failed_read_back_logs_the_one_unread_line_and_the_run_goes_on`, `a_failed_resync_is_logged_and_the_host_is_still_recorded_ready`), `tests/platform_provision.rs` (`a_windows_runs_resync_copies_nothing_back`, `a_linux_amd64_runs_resync_copies_its_warnings_back_once`) and `tests/patch_wait_hosts.rs` (`the_read_backs_warning_comes_before_the_resyncs_patch_wait_warning`), the last three files Windows; each tagged with the plants that fail it (conformance.md, [E1.2-T03-S01's cases and plants](conformance.md#e12-t03-s01s-cases-and-plants)) |
 | `install.sh`'s warnings file (D138 S1, ruled a third time for #0350): emptied as the run's first action, a pre-filled file empty after a run with no warning, made mode 0644 with its folder; each warning appended byte for byte as printed, two in order, the CloudWatch agent's and the swap step's alike; a file that cannot be written changing neither the exit status nor stderr; every one-step run and the full path's CA check emptying it too; `AGENTSPACE_INSTALL_WARNINGS` set by no shipped file | `box/tests/test_agentspace_install.py`, `InstallWarnings`, `InstallWarningsCloudWatch`, `WithNoSeam` and `CloudWatchScript`'s seam scan, E1.2-T03-S01 |
@@ -3882,21 +3886,22 @@ platform seam](#the-platform-seam): on both Linux platforms the steps below, the
    script installed before it failed stays, and a second run picks up from there.
 5. **Prints `Bootstrapped: <id>`** (architect, 2026-11-20, for v0.07-T01).
 
-**Each of the ten tools whose version the script prints at its end MUST run, or the bootstrap fails
-there** (D191 B2; E1.13-T01-S01, #0511): Node, Claude Code, Codex, uv, gh, gcc, rustc, cargo, rustfmt
-and clippy, printed in that order. For the first that does not, the script writes this line to stderr
-and exits 1, so step 4's failure follows:
+**Each of the eleven tools whose version the script prints at its end MUST run, or the bootstrap
+fails there** (D191 B2; E1.13-T01-S01, #0511; bwrap from E1.14-T01-S04, #0525): Node, Claude Code,
+Codex, uv, gh, bwrap, gcc, rustc, cargo, rustfmt and clippy, printed in that order. For the first
+that does not, the script writes this line to stderr and exits 1, so step 4's failure follows:
 
 ```
 bootstrap.sh: <tool> did not run: "<command>" exited <n>. The bootstrap stops here, and writes no marker.
 ```
 
-`<tool>` is the label of the tool's version line, `Node`, `Claude`, `Codex`, `uv`, `gh`, `gcc`,
-`rustc`, `cargo`, `rustfmt` or `clippy`; `<command>` is what was run, such as `cargo clippy --version`;
-and `<n>` is its exit status. **The failed run writes no marker**, and a marker that an earlier run
-wrote stays. **gh MUST be run at `/usr/bin/gh`**, never through agentspace's wrapper, which answers to
-`gh` on `PATH` ([A Linux host's files](#a-linux-hosts-files)). **A version MUST be read whole and then
-cut to its first line**, since a pipe to `head` under `pipefail` can fail a sound tool.
+`<tool>` is the label of the tool's version line, `Node`, `Claude`, `Codex`, `uv`, `gh`, `bwrap`,
+`gcc`, `rustc`, `cargo`, `rustfmt` or `clippy`; `<command>` is what was run, such as
+`cargo clippy --version`; and `<n>` is its exit status. **The failed run writes no marker**, and a
+marker that an earlier run wrote stays. **gh MUST be run at `/usr/bin/gh`**, never through
+agentspace's wrapper, which answers to `gh` on `PATH` ([A Linux host's files](#a-linux-hosts-files)),
+and bwrap at `/usr/bin/bwrap`. **A version MUST be read whole and then cut to its first line**, since a
+pipe to `head` under `pipefail` can fail a sound tool.
 
 **The bootstrap's last act writes its marker, `/var/lib/agentspace/bootstrapped`** (D132, the
 architect's pin P3 for v1.0-T05): `box/bootstrap.sh`'s last command is exactly
@@ -7901,6 +7906,74 @@ and runs its `install.sh` as root from that folder. The install:
     alone, its line or its warning included, and exits 0 whatever the step did, and
     `AGENTSPACE_FORWARDS_ROOT` is a folder put before the step's two paths. The messages name the
     real paths. No unit, script or file that `sync` installs or runs sets either.
+- **Then puts Codex's settings in place and checks them** (D197 S2 to S4, R4; #0525): the program
+  `/usr/local/sbin/agentspace-codex-settings`, mode 0755, written only when it differs from the
+  staged one or its mode is not 755, to `<path>.agentspace-new` beside it, then renamed over the
+  old; and then one run of it, `agentspace-codex-settings install <staging>/codex-config.toml`,
+  which puts `/etc/codex/config.toml` in place. It prints one line, `Installed: Codex's settings in
+  /etc/codex/config.toml (<state>)`.
+  - **The settings** raise the limit on a project's `AGENTS.md` to 262144 bytes, and make the
+    profile `agentspace` the default: Codex's own `:workspace`, with the network, the workspace's
+    `.git`, the proof file's folder and cargo's download folders. What a session still cannot do
+    under them (D197 S5) is for [using-agentspace.md](using-agentspace.md) to say.
+  - **A file at `/etc/codex/config.toml` without agentspace's mark,
+    `agentspace-codex-settings-marker`, on its first line MUST be left alone**, and so MUST one at
+    `/etc/codex/config.toml.refused`. A symlink or a folder there counts as one without the mark.
+    **The program MUST NOT write `~/.codex/config.toml` or `~/.codex/rules`**, which are Codex's
+    and the user's, and win over the host's file (D197 S4).
+  - **In this order**: an exclusive lock, `/run/agentspace/codex-settings.lock`, waited for at most
+    200 seconds, since a boot's check can be running; the file, written only when it is not byte for
+    byte the staged one with mode 644, beside the old and then renamed over it; `~/.cargo/registry`
+    and `~/.cargo/git`, made as the login user when missing, since the sandbox cannot make them; and
+    the check.
+  - **The check runs `codex sandbox -P agentspace -- /bin/true` and then `codex sandbox --
+    /bin/true`**, as the login user, each for at most 60 seconds, and both MUST exit 0. Neither form
+    is enough alone: the first passes on a file that has the profile and no `default_permissions`,
+    with which every other Codex command fails, and the second passes on a host with no settings at
+    all, so it does not show that the profile is there.
+  - **When either form fails, the file is renamed to `config.toml.refused`** and the second form is
+    run once more. If it now passes, the file stays set aside, and Codex works in its usual mode. If
+    it still fails, the settings are not at fault, and the file is put back. A later install writes
+    the file and checks it again, and one that passes removes the `config.toml.refused`.
+  - **`<state>`** is `installed`, `replaced` or `already there`, then `, checked`, or `, not checked:
+    Codex is not on this host`, as at a new host's first `sync`, before its bootstrap, or `, not
+    checked: Codex's sandbox does not start with or without them`.
+  - **`agentspace-tools` runs `agentspace-codex-settings check` at each boot**, after its update of
+    Codex, since an update can refuse settings the one before took (D197 S3). It writes no new
+    file: it checks the one in place, and tries one set aside again, putting it back when Codex now
+    starts with it. **It tries that once a boot**: a check that ends with the file set aside leaves
+    `/run/agentspace/codex-settings-refused`, and while that is there a later check moves nothing. So
+    a boot gives one warning at most, however often its patch run is started. A run killed while the
+    file is set aside leaves none, so the next check or install puts the settings back and checks
+    them. The journal gets one line, `Tools: Codex's settings: <state>` or `Tools: warning:
+    Codex's settings are not as pinned: <reason>`, and the patch run goes on either way.
+  - **Its failure MUST NOT fail the install** (P4): the step prints no `Installed:` line, and prints
+    one line on stderr and in the warnings file, the exit status unchanged: `install.sh: warning:
+    Codex's settings are not as pinned: <reason>; the host is usable, and the next sync tries again`.
+    `<reason>` is one of:
+
+    | `<reason>` | When |
+    |---|---|
+    | `/usr/local/sbin/agentspace-codex-settings could not be written (install exited <n>)` | The new program could not be written beside the old |
+    | `/usr/local/sbin/agentspace-codex-settings could not be replaced (mv exited <n>)` | The rename failed, a folder at the path included |
+    | `agentspace-codex-settings exited <n>` | The program ended without a reason of its own |
+    | `/run/agentspace/codex-settings.lock could not be opened` | The lock file could not be made |
+    | `another run held /run/agentspace/codex-settings.lock for 200 seconds` | The lock was not free in time |
+    | `the settings file sent with this install has no mark` | The staged file is not agentspace's; nothing is written |
+    | `/etc/codex/config.toml is not agentspace's, so it was left as it is` | A file without the mark is there; nothing is written, and Codex is not run |
+    | `/etc/codex/config.toml could not be written (install exited <n>)` | The new file could not be written beside the old |
+    | `/etc/codex/config.toml could not be replaced (mv exited <n>)` | The rename of the new file failed |
+    | `Codex could not be checked: no working folder could be made (mktemp exited <n>)` | A full disk, for one; the file stays in place, not checked |
+    | `Codex does not start with them, so they are set aside as /etc/codex/config.toml.refused and Codex works in its usual mode` | A form failed with the file, and the second passed without it |
+    | `Codex does not start with them, and /etc/codex/config.toml.refused is not agentspace's, so they were not set aside` | A form failed, and the name to set the file aside under is taken; nothing is moved |
+    | `/etc/codex/config.toml could not be set aside (mv exited <n>)` | The rename to `config.toml.refused` failed |
+    | `/etc/codex/config.toml could not be put back (mv exited <n>)` | The rename back failed, so the file stays set aside |
+
+  - **Its seam is for `box/tests` alone (D63)**: `AGENTSPACE_INSTALL_ONLY=codex` runs the step
+    alone, its line or its warning included, and exits 0 whatever the step did, and
+    `AGENTSPACE_CODEX_ROOT` is a folder put before the program's path and before each path the
+    program uses, the login user's home included. The messages name the real paths. No unit, script
+    or file that `sync` installs or runs sets either.
 - **Puts the login user's tool folders on every session's `PATH`** (D61's change, #0166; P5,
   architect, 2026-11-21, for v0.08-T01), in `/etc/environment`, which PAM reads at the start of
   every ssh session, a non-login, non-interactive one included, and reads without expanding
@@ -8411,13 +8484,14 @@ stdout; the `install.sh:` lines go to stderr.** Exit 0 means everything above to
 patch run's start queued when it was due, and `sync` fails on any other exit, **with these
 exceptions: the CloudWatch agent's step, the swap step and the Instance Connect purge, whose
 failures are their `install.sh: warning:` lines and leave the exit 0** (P4; D121; D127; D181 H4),
-and the proof of life's step, the gh and git wrappers' step and the step for the check on the
-board's ports, whose warnings do the same. **Those warnings are the only
-`install.sh:` lines that do not mean exit 1.** The install's lines are as E0.08-T01-S05 builds
+and the proof of life's step, the gh and git wrappers' step, the step for the check on the
+board's ports and the step for Codex's settings, whose warnings do the same. **Those warnings are
+the only `install.sh:` lines that do not mean exit 1.** The install's lines are as E0.08-T01-S05 builds
 `box/system/install.sh`, the agent's step as E1.0-T00-S03 (#0287) adds it, the swap step as
 E1.0-T01-S03 (#0302) adds it, the sshd step's restore program, kept set, `AllowUsers` check,
-purge and running sshd's check as E1.10-T01-S02 (#0488) adds them, and the step for the check on
-the board's ports as E1.13-T01-S02 (#0512) adds it.
+purge and running sshd's check as E1.10-T01-S02 (#0488) adds them, the step for the check on
+the board's ports as E1.13-T01-S02 (#0512) adds it, and the step for Codex's settings as
+E1.14-T01-S04 (#0525) adds it.
 
 <a id="the-boxs-files"></a>
 
@@ -8432,11 +8506,15 @@ the board's ports as E1.13-T01-S02 (#0512) adds it.
 | `/run/agentspace/lease-horizon` | The guard, through Run Command ([guard](#guard)) | The host's lease horizon: one line, the horizon as Unix seconds and an LF, root-owned, mode 0644 (D63). Read by the idle check alone ([The idle check and the lease horizon](#the-idle-check-and-the-lease-horizon)); gone at every boot, so a host just started has none until the next guard run (D57) |
 | `/var/lib/agentspace/last-patch-reboot` | The patch run | Keeps the patch run from rebooting more than once per 15 minutes |
 | `/var/lib/agentspace/bootstrapped` (root's, mode 0644, empty) | `bootstrap`, as its last act | The marker that the toolchain bootstrap finished (D132); `sync`'s swap step makes no swap file without it ([bootstrap](#bootstrap); [What sync installs](#what-sync-installs)). Kept across boots, and never removed |
-| `/usr/local/bin/agentspace-tools` | `sync` | Moves the login user's toolchain forward; the patch run starts it |
+| `/usr/local/bin/agentspace-tools` | `sync` | Moves the login user's toolchain forward, then has `agentspace-codex-settings check` see that the updated Codex still starts with the host's settings; the patch run starts it |
 | `/usr/local/sbin/agentspace-idle-check`, `/etc/systemd/system/agentspace-idle.service`, `agentspace-idle.timer` (enabled, started) | `sync` | Powers the host off when idle (D11), or once its lease horizon and the grace have passed with no session and no patch run (D57) ([The idle check and the lease horizon](#the-idle-check-and-the-lease-horizon)) |
 | `/etc/agentspace/idle.conf` | `sync` | The horizon's grace, `HORIZON_GRACE_MINUTES=15` (D56, D63), alone (D156 T8: the proof stop's 60 minutes has no setting, and `IDLE_MINUTES` and `BUSY_CPU_SECONDS` are not read) |
 | `/usr/local/bin/agentspace-touch`, `/etc/systemd/system/agentspace-alive.service` (enabled), `/etc/ssh/sshrc` | `sync` | The proof of life's stamp, its boot stamp and its per-connection stamp (D153 F11, F12; D156 T9, T11); a foreign `/etc/ssh/sshrc` is left as it is ([The proof of life](#the-proof-of-life)) |
 | `/usr/local/sbin/agentspace-forwards` (root's, mode 0755), `/etc/systemd/system/agentspace-forwards.service` (enabled, started) | `sync` | Ends a dead ssh session that still holds the board's forwarded ports, `127.0.0.1:8811` and `127.0.0.1:53147` (D191 F1 to F6; [The board's ports](#the-boards-ports)) |
+| `/usr/local/sbin/agentspace-codex-settings` (root's, mode 0755) | `sync` | Puts Codex's settings in place and checks that Codex starts with them, at each install and each boot (D197 S2, S3; [What sync installs](#what-sync-installs)) |
+| `/etc/codex/config.toml` (root's, mode 0644) | `sync`, unless a file without agentspace's mark is there | Codex's settings for every session on the host: a copy of `box/system/codex-config.toml` (D197 S2, R4). A user's own `~/.codex/config.toml` wins over it |
+| `/etc/codex/config.toml.refused` | `agentspace-codex-settings`, only when Codex did not start with the settings | The settings, set aside, so Codex works in its usual mode; tried again once a boot, and gone once a check passes (D197 S3) |
+| `/run/agentspace/codex-settings-refused` (root's, empty) | `agentspace-codex-settings check`, when it ends with the settings set aside | Keeps this boot's later checks from trying them again; gone at every boot (D197 S3) |
 | `/usr/local/bin/localswim` | `sync` | The wrapper agents run as `localswim`; it reads the credential file |
 | `/usr/local/lib/localswim/localswim` | `sync`, built on the laptop | The real localswim CLI |
 | `/usr/local/bin/gh` (root's, mode 0755) | `sync` | The gh wrapper (D181 G6): when neither `GH_TOKEN` nor `GITHUB_TOKEN` is set, an empty value included, and `~/.config/agentspace/github.env` is a readable file, it sets `GH_TOKEN` from that file's first `GITHUB_TOKEN=` line, when the value is not empty, for the one run of `/usr/bin/gh` it starts, its arguments unchanged |
@@ -8487,7 +8565,10 @@ bootstrap is the repository's `box/bootstrap.sh`, run as the login user, and **M
 only when it is missing, gh by the rule below, so that a second run is safe:
 - gh, Node through fnm, Claude Code, Codex and uv, as it did before v0.07;
 - **Ubuntu's `build-essential`** (gcc, for linking), and **rustup with the stable toolchain,
-  `rustfmt` and `clippy`** (D38, D46).
+  `rustfmt` and `clippy`** (D38, D46);
+- **Ubuntu's `bubblewrap`**, for Codex's sandbox (D197 S1; #0525). The bubblewrap Codex carries
+  cannot start on Ubuntu 26.04, whose kernel restricts unprivileged user namespaces, and Ubuntu's
+  can. **That setting of the kernel MUST NOT be loosened.**
 
 **The bootstrap MUST install gh unless `/usr/bin/gh` is executable and GitHub's apt source file,
 `/etc/apt/sources.list.d/github-cli.list`, is there** (D191 B1; E1.13-T01-S01, #0511), whatever `gh`

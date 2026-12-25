@@ -35,14 +35,17 @@
 # AGENTSPACE_FORWARDS_ROOT, for box/tests alone too (D63), names a folder the board ports' step puts
 # before its two paths, /usr/local/sbin/agentspace-forwards and
 # /etc/systemd/system/agentspace-forwards.service (D191 F1); AGENTSPACE_INSTALL_ONLY=forwards runs
-# that step alone in the same way as swap, finding systemctl on PATH. Unset or empty, the
+# that step alone in the same way as swap, finding systemctl on PATH. AGENTSPACE_CODEX_ROOT, for
+# box/tests alone too (D63), names a folder the step for Codex's settings puts before
+# /usr/local/sbin/agentspace-codex-settings, and that program before each of its own paths (D197 S2);
+# AGENTSPACE_INSTALL_ONLY=codex runs that step alone in the same way as swap. Unset or empty, the
 # files are the host's own and every step runs, as on a host.
 set -euo pipefail
 install_only=${AGENTSPACE_INSTALL_ONLY:-}
 case $install_only in
-  "" | environment | cloudwatch | swap | alive | ca | sshd | gh | forwards) ;;
+  "" | environment | cloudwatch | swap | alive | ca | sshd | gh | forwards | codex) ;;
   *)
-    echo "install.sh: AGENTSPACE_INSTALL_ONLY names no step it can run alone; the ones it takes are environment, cloudwatch, swap, alive, ca, sshd, gh and forwards" >&2
+    echo "install.sh: AGENTSPACE_INSTALL_ONLY names no step it can run alone; the ones it takes are environment, cloudwatch, swap, alive, ca, sshd, gh, forwards and codex" >&2
     exit 1
     ;;
 esac
@@ -1147,6 +1150,55 @@ install_forwards() {
 # MUST NOT change install.sh's exit status (P4).
 forwards_step() { install_forwards || true; }
 
+# The step for Codex's settings (D197 S2 to S4; #0525): agentspace-codex-settings, the root program
+# that puts /etc/codex/config.toml in place and checks that Codex starts with it, and one run of it.
+# - The program is written only when it differs from the staged one or its mode is not 755: to
+#   <path>.agentspace-new beside it, then renamed over it, so a boot never runs half a program.
+# - Then it is run on the staged codex-config.toml. Its one line is a state (exit 0), which the
+#   step's Installed: line carries, or a reason (any other exit), which the step's warning does.
+# - As the wrappers' and the board ports' steps (P4): a failure MUST NOT fail sync or provisioning.
+#   The step stops at its first failure, leaves no .agentspace-new file, and prints one warning line
+#   on stderr, and nothing else of its own.
+codex_root=${AGENTSPACE_CODEX_ROOT:-}
+codex_bin=$codex_root/usr/local/sbin/agentspace-codex-settings
+# The messages name the path as operator.md gives it, whatever folder the seam names.
+codex_bin_name=/usr/local/sbin/agentspace-codex-settings
+
+codex_warn() {
+  warn "install.sh: warning: Codex's settings are not as pinned: $1; the host is usable, and the next sync tries again"
+}
+
+# The step: prints its Installed: line and returns 0, or prints its warning and returns 1.
+install_codex() {
+  local staged="$script_dir/agentspace-codex-settings" new=$codex_bin.agentspace-new mode said rc=0
+  mode=$(stat -c '%a' -- "$codex_bin" 2>/dev/null) || mode=""
+  if [ "$mode" != 755 ] || [ ! -f "$codex_bin" ] || [ -L "$codex_bin" ] || ! cmp -s "$staged" "$codex_bin"; then
+    install -D -m 0755 "$staged" "$new" </dev/null >/dev/null 2>&1 || rc=$?
+    if [ "$rc" -ne 0 ]; then
+      rm -f -- "$new" >/dev/null 2>&1 || true
+      codex_warn "$codex_bin_name could not be written (install exited $rc)"
+      return 1
+    fi
+    # -T: a folder at the destination is refused, never written into.
+    mv -fT -- "$new" "$codex_bin" >/dev/null 2>&1 || rc=$?
+    if [ "$rc" -ne 0 ]; then
+      rm -f -- "$new" >/dev/null 2>&1 || true
+      codex_warn "$codex_bin_name could not be replaced (mv exited $rc)"
+      return 1
+    fi
+  fi
+  said=$("$codex_bin" install "$script_dir/codex-config.toml" </dev/null 2>/dev/null) || rc=$?
+  if [ "$rc" -ne 0 ]; then
+    codex_warn "${said:-agentspace-codex-settings exited $rc}"
+    return 1
+  fi
+  echo "Installed: Codex's settings in /etc/codex/config.toml ($said)"
+}
+
+# The step as install.sh runs it, on a host and under the seam alike: its failure is reported and
+# MUST NOT change install.sh's exit status (P4).
+codex_step() { install_codex || true; }
+
 # The seam's one step, for box/tests alone (D63): nothing before or after it runs.
 if [ "$install_only" = environment ]; then
   install_environment
@@ -1181,6 +1233,10 @@ if [ "$install_only" = forwards ]; then
   forwards_step
   exit 0
 fi
+if [ "$install_only" = codex ]; then
+  codex_step
+  exit 0
+fi
 
 cd "$(dirname "$0")"
 
@@ -1211,6 +1267,9 @@ gh_step
 
 # The board ports' step (D191 F1). Its failure is a warning, never this script's exit status (P4).
 forwards_step
+
+# Codex's settings (D197 S2). Their failure is a warning, never this script's exit status (P4).
+codex_step
 
 install_environment
 

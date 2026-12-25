@@ -3,6 +3,8 @@
 #   - Node: the newest LTS becomes fnm's default (npm is the one it ships with)
 #   - Codex: latest, reinstalled under that Node
 #   - uv: latest
+# Then has agentspace-codex-settings check that Codex, just updated, still starts with the host's
+# settings (D197 S3). It runs as root, and its failure stops nothing here.
 # Claude Code updates itself; gh is patched by apt.
 set -uo pipefail
 export PATH="$HOME/.local/share/fnm:$HOME/.local/bin:$PATH"
@@ -29,5 +31,13 @@ fi
 npm install -g @openai/codex@latest --no-fund --no-audit --loglevel=error
 npm cache clean --force >/dev/null 2>&1 || true
 uv self update -q 2>/dev/null || true
+
+codex_rc=0
+codex_said=$(sudo -n /usr/local/sbin/agentspace-codex-settings check </dev/null) || codex_rc=$?
+if [ "$codex_rc" -eq 0 ]; then
+  echo "Tools: Codex's settings: $codex_said"
+else
+  echo "Tools: warning: Codex's settings are not as pinned: ${codex_said:-agentspace-codex-settings exited $codex_rc}"
+fi
 
 echo "Tools: Node $(node --version), npm $(npm --version), $(codex --version), $(uv --version)"
