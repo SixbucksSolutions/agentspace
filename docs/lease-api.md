@@ -2958,7 +2958,8 @@ passed is printed as `expired`.
     try at setting up the lease's host ended because AWS refused a command, and no later try has begun. Waiting on
     would not help until a person has put it right. The wait then prints the lease as it stands, `pending`,
     exits 0 and writes one warning line ([Why a lease stays
-    pending](#why-a-lease-stays-pending)); the lease is unchanged. **A refusal that comes while the wait goes on ends it at its next poll, however long that try took, unless a new try has begun by
+    pending](#why-a-lease-stays-pending)); the lease is unchanged. **A refusal that comes
+    while the wait goes on ends it at its next poll, however long that try took, unless a new try has begun by
     then**, as another command that watches the same host can start one. The wait then goes on, and
     ends on the new try's refusal if that is refused too. **A refusal from before the wait ends it only when
     the wait starts no new try itself**, so a wait asked once the cause was put right waits for its own try.
