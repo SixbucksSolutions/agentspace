@@ -10468,8 +10468,6 @@ are A1, R1 and K1. The mechanisms are the architect's. RFC 2119 keywords; the ca
 
 ### D198. v1.14's layout: twelve stories in two turns
 
-**T01 has a ninth story from D199, E1.14-T01-S09 (#0534), under a dev lead 7.** The table and the counts below are those before it.
-
 **On D197's words of Terry's.** RFC 2119 keywords; the capitals are load-bearing. **T01 MUST NOT start until he has reviewed this
 breakdown and says so**, and T02 takes a word of its own.
 
@@ -10525,41 +10523,43 @@ breakdown and says so**, and T02 takes a word of its own.
 - **N8, if it is too full**, T01-S08 and T02-S03 (#0521) are the ones to move to v1.15 (#0337), on Terry's word (D196).
 - **N9, the `v1.14` milestone** is added when #0499 enters In Progress on his approval.
 
-### D199. agentspace's own old connection name goes, and other projects keep theirs
+### D199. agentspace's own old connection name is switched off by ssh configuration alone, and other projects keep theirs
 
 **Terry, about 11:28am Eastern, 2026-12-25, typed to the keeper, which relayed it: "once lease is created, let's scuttle the ships on
 DNS naming for agentspace. Make sure we have deleted ability to connect via old naming system and have proper *.project.agentspace
-connectivity".** It is D194 N2's word for agentspace alone. The design is the architect's. RFC 2119 keywords; the capitals are
-load-bearing.
-- **O1, which projects:** `%USERPROFILE%\.agentspace\new-names-only.json`, `{"version":0,"projects":["agentspace"]}`, lists the projects
-  whose old name is off. The keeper writes it, on Terry's word for each project. No file, or a project not in it, means both names, as
-  today. It is not a member of `projects.json`, whose strict readers in the build before would refuse the whole list and so every new host.
-- **O2, what a listed project gets:** its stable alias's `Host` line has `host-<nnn>.<project>.project.agentspace` alone, on every
-  platform that has a number. **A platform with no number keeps its old name**, since a file with no name reaches nothing.
-- **O3, a file that cannot be read** or is not valid keeps the names the alias file already has, fails no lease command and prints no
-  warning, as D194 Y3 does for the number.
-- **O4, the alias file keeps its own name**, `agentspace-project.<project>`, and its owner mark. ssh reads the `Host` line, never the file's
-  name, so nothing connects by it.
-- **O5, it takes effect** at the project's next `create`, `renew` or `release`, in one atomic replace.
-- **O6, the ways back in,** each shown before the old name goes: the new name; the lease's own alias; and the operator's name. Taking the
-  project out of the file, then one `renew`, brings the old name back, and so does the build before, which does not know the file.
-- **O7, the order. The architect's own session is connected by the old name** (seen that day), and a session started from it is too. So:
-  1. The architect moves to a session on the connection `host-001.agentspace.project.agentspace`, before T01 starts, so that T01's dev
-     leads start there too. The old session is archived once the new one is confirmed running.
-  2. The app's preset `Agentspace Inception` is pointed at that connection by Terry.
-  3. The story merges, and is installed with the rest of v1.14 or before it, on Terry's word.
-  4. The keeper sees that no session is on the old connection, writes the file, and renews agentspace's lease.
-  5. It shows that ssh by the old name fails and by the new one works, that O6's other two work, and that another project's old name
-     still does. Terry then deletes the old saved connection.
-- **O7a, what goes ahead of the code** (Terry, to the keeper, 2026-12-25: "purge the old name as much as we can short of code changes"):
-  the docs send nobody to the old name; steps 1 and 2 above are done now; and the old saved connection MAY go, on his word, once no session
-  is on it, without waiting for step 5. Dated records keep the name, and so do the code and its tests until #0534. The name itself answers
-  until then.
+connectivity".** Then, typed to the architect the same day: **"I am fine with config changes no code changes".** It is D194 N2's word for
+agentspace alone. RFC 2119 keywords; the capitals are load-bearing.
+- **O1, no code changes.** A first design had the lease programs leave the old name out for projects listed in a new file. It was laid out as
+  E1.14-T01-S09 (#0534), and is dropped, overtaken by O2: the card is archived, and T01 has its eight stories again.
+- **O2, a file of its own on the laptop, `<ssh folder>\agentspace-old-names-off`, read before agentspace's alias files:**
+
+  ```
+  Host agentspace-project.agentspace
+    HostName old-name-is-off.invalid
+    ProxyCommand none
+  ```
+
+  The ssh folder's `config` gets `Include agentspace-old-names-off` as its first line, above `Include agentspace.d/*`. ssh takes the first
+  value it finds, so the old name reaches a host name that cannot exist, though the lease programs go on writing it in the alias file.
+- **O3, the block MUST NOT be put in `config` itself.** `create` refuses a `config` whose `Include agentspace.d/*` line is below a `Host`
+  line (state.md, "The `Include` line"), so that would fail every project's new lease.
+- **O4, shown on agentspace's host with made-up files, 2026-12-25:** the old name fails with "Could not resolve hostname", exit 255; the new
+  name, another project's old and new names, and a later `Host` block all read as before.
+- **O5, the ways back in:** the new name, the lease's own alias and the operator's name are not touched. Taking the one `Include` line out
+  brings the old name back at once.
+- **O6, the order. The architect's own session is connected by the old name** (seen that day), and a session started from it is too. Each
+  step is on Terry's word to the keeper:
+  1. A new architect session starts on the connection `host-001.agentspace.project.agentspace`, before T01, and the old one is archived once
+     the new one is confirmed running.
+  2. Terry points the app's preset `Agentspace Inception` at that connection.
+  3. The keeper copies `config`, writes O2's file and line, and shows that ssh by the old name fails, that the new name, the operator's name
+     and another project's old name work, and that `agentspace lease renew` of agentspace's lease still succeeds. If any fails, it takes the line out.
+  4. Terry deletes the app's saved connection `agentspace-project.agentspace`. Whether the app can then open an archived session that was on
+     it is not known.
+- **O7, the docs send nobody to the old name.** Dated records, the code, its tests and the alias file's own name keep it.
 - **O8, `agentspace-host.agentspace` stays unless Terry says otherwise (Q32).** It is the operator's name for the host, not a session's: the
   operator, the keeper and the guard reach every host by it, with no lease, and it is the name a host's key is known by (D194 N4).
-- **O9, it ends:** once every project is in the file, a later story writes the new name alone for all of them, and the file goes.
-- **The layout:** E1.14-T01-S09, #0534, a ninth story of v1.14's T01, on agentspace's EC2 host under a dev lead of its own, dev lead 7,
-  2.5 hours, with a Windows check. T01 then peaks at 20 agents, 13 subagents and seven dev leads. Its cap stays 7 hours.
+- **O9, another project's old name** goes the same way, by one more block in O2's file, on Terry's word for that project.
 
 ## Keys
 

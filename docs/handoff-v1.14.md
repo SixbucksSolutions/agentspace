@@ -17,12 +17,13 @@ does not replace it.
 - **Codex is signed in on agentspace's host**, and what it did there is D197's table. The trial's settings file, probe scripts and idle
   log are in `~/briefs/v114-codex-trial` on that host, and the cards' texts in `~/briefs/v114cards`. `bubblewrap` is installed there.
 - **The host's disk is 180 GiB** since 11:22am Eastern that day. Its lease is `2xl` since about 11:25am (32 cores; D198 N3), with both turns to run on it.
-- **T01 has a ninth story, #0534 (D199)**, which takes agentspace's old connection name away. The architect who runs T01 MUST be on the
-  connection `host-001.agentspace.project.agentspace`, and so MUST its dev leads: `list_start_targets` gives it as `parentHost`.
+- **agentspace's old connection name is being switched off** by ssh configuration on the laptop (D199), with no story. The architect who runs
+  T01 MUST be on the connection `host-001.agentspace.project.agentspace`, and so MUST its dev leads: `list_start_targets` gives it as
+  `parentHost`.
 - **T01 starts only on Terry's "Start T01", typed to the architect.** On that turn:
   1. Move #0499 to In Progress, since that word approves the breakdown, and check the host's size with `nproc` (32 on `2xl`).
-  2. Write the dev leads' common brief from `~/briefs/v1.13-t01-common.md`, D197, D198 and the cards, and start dev leads 1 to 7 as D198
-     and D199 name them. The app starts five at once; the others MAY be cards.
+  2. Write the dev leads' common brief from `~/briefs/v1.13-t01-common.md`, D197, D198 and the cards, and start dev leads 1 to 6 as D198
+     names them. The app starts five at once; the sixth MAY be a card.
   3. Once they are confirmed running, move the stories each lead has to In Progress, add the `v1.14` and `v1.14-T01` milestones, caps 12
      and 7 hours, and tell the keeper, which runs the reporter.
   4. Dev lead 1 merges #0522 first. Then every lead's gate has the host's twelve slots.
