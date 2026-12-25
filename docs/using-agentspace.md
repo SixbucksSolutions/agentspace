@@ -214,8 +214,9 @@ agentspace lease create --project <project> --plan <file> --turn <turn> --wait
   The name points at the project's `ready` lease on that
   platform that expires last ([README, Use a lease from a project](../README.md#use-a-lease-from-a-project),
   step 3; [state.md, A project's stable alias](state.md#a-projects-stable-alias)). **A desktop
-  session or a person SHOULD use it.** Its old name keeps working:
-  `ssh agentspace-project.<project>` for `linux/arm64`, and `agentspace-project.<project>.<os>-<arch>`
+  session or a person MUST use it for a new connection.** The old name still works for a connection
+  another project saved before v1.13, until Terry's word for that project; agentspace's own is going
+  (D199). It is `agentspace-project.<project>` for `linux/arm64`, and `agentspace-project.<project>.<os>-<arch>`
   for another platform, such as `agentspace-project.<project>.windows-amd64`. The old name is also the
   name of its file in `agentspace.d`.
 - **A lease's own alias is `ssh.host_alias`** in the lease's JSON, and it names that lease alone

@@ -332,9 +332,10 @@ in "The localswim board on the box" below. Story E3.03 ran these steps
      `linux/arm64` alone, and `host-002` for the second platform a project gains. swimcoach's is
      `host-001.swimcoach.project.agentspace`. `ssh host-001.<project>.project.agentspace` works as
      `ssh <alias>` does, from a terminal too.
-   - **Its old name keeps working**, so a saved connection needs no change: `agentspace-project.<project>`
-     for `linux/arm64`, and `agentspace-project.<project>.<os>-<arch>` for another platform, as in
-     `agentspace-project.agentspace.windows-amd64`. It is also the file's name in `agentspace.d`, and
+   - **A new connection MUST use that name.** A connection another project saved before v1.13 by the old name
+     still works, until Terry's word for that project; agentspace's own old name is going, and MUST NOT be used
+     (D199). The old name is `agentspace-project.<project>` for `linux/arm64`, and `agentspace-project.<project>.<os>-<arch>` for another platform, as in
+     `agentspace-project.<project>.windows-amd64`. It is also the file's name in `agentspace.d`, and
      the only name of a platform that is not in the project's list.
    - **It points at the project's ready lease on that platform that expires last**, the newest of
      them on a tie, and the lease CLI moves it whenever that can change: when a lease is created

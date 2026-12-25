@@ -10551,6 +10551,10 @@ load-bearing.
   4. The keeper sees that no session is on the old connection, writes the file, and renews agentspace's lease.
   5. It shows that ssh by the old name fails and by the new one works, that O6's other two work, and that another project's old name
      still does. Terry then deletes the old saved connection.
+- **O7a, what goes ahead of the code** (Terry, to the keeper, 2026-12-25: "purge the old name as much as we can short of code changes"):
+  the docs send nobody to the old name; steps 1 and 2 above are done now; and the old saved connection MAY go, on his word, once no session
+  is on it, without waiting for step 5. Dated records keep the name, and so do the code and its tests until #0534. The name itself answers
+  until then.
 - **O8, `agentspace-host.agentspace` stays unless Terry says otherwise (Q32).** It is the operator's name for the host, not a session's: the
   operator, the keeper and the guard reach every host by it, with no lease, and it is the name a host's key is known by (D194 N4).
 - **O9, it ends:** once every project is in the file, a later story writes the new name alone for all of them, and the file goes.
