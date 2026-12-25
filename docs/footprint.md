@@ -829,14 +829,21 @@ and no process.
 - **`CLAUDE_PID` alone** decides as before.
 - **`CODEX_THREAD_ID` alone**, or with a `CLAUDE_PID` that names no session: the orphan is Codex's
   when exactly one Codex session, live or ended, started no later than it did.
-- **Both, and `CLAUDE_PID` names a Claude Code session.** That session can have started Codex's
-  background program, which then hands its `CLAUDE_PID` on to every command it runs:
-  - When no background program of the shared session has that same `CLAUDE_PID`, the orphan is the
-    Claude Code session's.
-  - When one has, and no other Codex ran inside that Claude Code session at this sample or the one
-    before, the orphan is the shared session's. The terminals do not count as another Codex, since
-    their commands run under the background program.
-  - When one has, and another Codex did, it is in nobody's row.
+- **Both, and `CLAUDE_PID` names a Claude Code session.** A Codex that was started from that session
+  carries the same `CLAUDE_PID`, and hands it on to every command it runs. So the sampler reads the
+  `CLAUDE_PID` of each Codex process that runs commands: the own process of a Codex session of its
+  own, and the shared session's background program and updater. **A Codex session, live or ended, that
+  has such a process with that `CLAUDE_PID` and started no later than the orphan carries it:**
+  - When none does, the orphan is the Claude Code session's.
+  - When exactly one does, the orphan is that Codex session's, unless another Codex ran as the
+    Claude Code session's tool at this sample or the one before. Then it is in nobody's row.
+  - When two or more do, it is in nobody's row.
+  - **An environment that cannot be read, or that comes back empty, is unknown, and never "no".** When
+    a Codex session that started no later than the orphan has a process whose own is unknown, the
+    orphan is in nobody's row. The sampler asks again at each sample until it can read one, and one
+    whose process ends first stays unknown for as long as the sampler holds that session.
+  - **A terminal's environment is not read**, and a terminal does not count as another Codex, since
+    its commands run under the background program.
 - **An orphan that could be two sessions' is in no session's row, now or later:** the sampler MUST NOT
   guess. The host line still counts its CPU.
 - **Of any environment the sampler keeps the digits of `CLAUDE_PID` and whether a `CODEX_THREAD_ID`

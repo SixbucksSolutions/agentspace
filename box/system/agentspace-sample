@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Samples every Claude Code session on the box, for D27's per-agent footprint (D33).
+"""Samples every Claude Code and Codex session on the box, for D27's per-agent footprint (D33).
 
 Usage:
   agentspace-sample start <run> [--interval <seconds>] [--for <duration>] [--match <regex>]
@@ -23,6 +23,12 @@ RFC 2119 keywords; the capitals are load-bearing. From v1.0-T01-S01 (#0291, arch
   session's until it ends, also after the session does.
 From v1.09-T01-S01 (#0480, D177 M1 to M3): an ended session keeps its line, marked "ended", while a
 live process is attributed to it. A `claude` process it holds becomes a session of its own.
+From v1.14-T01-S07 (#0528, D197 M1 and M3): Codex is counted beside Claude Code, and each session
+line names its agent. `codex exec` is a session of its own, as a `claude` process is. An interactive
+Codex runs its commands under a background program that every terminal shares, so the terminals, that
+program and its updater are one session for the host, the shared session: its own processes, or roots,
+are several, where any other session has one. An orphan can also be Codex's by its CODEX_THREAD_ID, of
+which only its presence is kept. Nothing under ~/.codex is read.
 """
 
 import datetime
@@ -41,7 +47,7 @@ import threading
 import time
 import traceback
 
-VERSION = "agentspace-sample 3"
+VERSION = "agentspace-sample 4"
 
 # The default --match, from E0.03-T01-S01's spike (D33's findings): a Claude Code session on the
 # box is one native `claude` process, whose argv[0] is the path it was called by, such as
@@ -50,7 +56,32 @@ VERSION = "agentspace-sample 3"
 # A desktop-app session over SSH is the same CLI under another name (E0.03-T02-S01, 2026-11-18):
 # argv[0] is ~/.claude/remote/ccd-cli/<version>, such as .../ccd-cli/2.1.325-697a82e23a44, and its
 # parent is the app's bridge, ~/.claude/remote/srv/<hash>/server, which MUST NOT match.
+# With this default, a Codex process that is a session's own (codex_kind) matches beside it.
 DEFAULT_MATCH = r"^(?:\S*/)?(?:claude|ccd-cli/[^/\s]+)(?:\s|$)"
+
+# What a Codex process is comes from its command line alone (D197, M1), as Codex 0.180.0 reads it.
+# The commands that are a session of their own, and the short ones, which are none. Any word that is
+# in neither, and is not app-server, is an interactive Codex's: resume, fork, agents or a prompt.
+CODEX_OWN_COMMANDS = ("exec", "e", "review", "exec-server")
+CODEX_SHORT_COMMANDS = (
+    "login", "logout", "mcp", "plugin", "remote-control", "completion", "update", "doctor",
+    "sandbox", "debug", "queue", "archive", "delete", "unarchive", "migrate-rollouts",
+    "migrate-nfs-db", "features", "help")
+CODEX_SHORT_OPTIONS = ("-h", "--help", "-V", "--version")
+# An interactive Codex with one of these runs alone, without the shared background program.
+CODEX_ALONE_OPTIONS = ("-c", "--config", "--enable", "--disable", "--no-daemon")
+# The options whose value is the next argument, which is then no command word. The second list is
+# app-server's own, read only after that word.
+CODEX_VALUE_OPTIONS = (
+    "-c", "--config", "--enable", "--disable", "--remote", "--remote-auth-token-env", "--env", "-i",
+    "--image", "-m", "--model", "--local-provider", "-p", "--profile", "-s", "--sandbox", "-C",
+    "--cd", "--add-dir", "-a", "--ask-for-approval", "--listen")
+CODEX_SERVER_VALUE_OPTIONS = (
+    "--forced-login-method", "--log-dir", "--startup-client-info", "--cloud-skills-snapshot",
+    "--code-mode-host", "--ws-auth", "--ws-token-file", "--ws-token-sha256",
+    "--ws-shared-secret-file", "--ws-issuer", "--ws-audience", "--ws-max-clock-skew-seconds")
+# The kinds of Codex process that are the shared session's own.
+CODEX_SHARED_KINDS = ("background", "terminal")
 
 RUN_RE = re.compile(r"[a-z0-9][a-z0-9-]{0,63}")
 FOR_RE = re.compile(r"([0-9]+)([smh])")
@@ -134,15 +165,18 @@ SEAMS = (SEAM_FREE, SEAM_FAIL_WRITE, SEAM_LOG, SEAM_MEMINFO)
 DECIMAL_RE = re.compile(r"[0-9]+")
 
 # Tier D (pin 5, ruling R2): the most of /proc/<pid>/environ read, and the digits CLAUDE_PID MAY
-# hold. Only those digits are kept.
+# hold. Only those digits are kept, and of CODEX_THREAD_ID only whether it is there (D197, M1).
 ENVIRON_MAX = 131072
 ENVIRON_KEY = b"CLAUDE_PID="
 ENVIRON_DIGITS_RE = re.compile(rb"[0-9]{1,10}")
+THREAD_KEY = b"CODEX_THREAD_ID="
+UNREAD = object()  # The answer for an environment that could not be read, which is never a "no".
 
 # A session's transcript (D177, M5): the most of ~/.claude/sessions/<PID>.json read, and the one
 # shape its sessionId MAY have.
 SESSION_FILE_MAX = 65536
 UUID_RE = re.compile(r"[0-9a-fA-F]{8}(?:-[0-9a-fA-F]{4}){3}-[0-9a-fA-F]{12}")
+THREAD_RE = re.compile(UUID_RE.pattern.encode("ascii"))
 
 SCRIPT_PATH = os.path.abspath(__file__)
 SCRIPT_NAME = os.path.basename(SCRIPT_PATH)
@@ -154,13 +188,14 @@ Usage: agentspace-sample start <run> [--interval <seconds>] [--for <duration>] [
        agentspace-sample status
        agentspace-sample --help | --version
 
-Samples every Claude Code session on the box into ~/agentspace-samples/<run>.jsonl.
+Samples every Claude Code and Codex session on the box into ~/agentspace-samples/<run>.jsonl.
 
 Commands:
   start <run>   Starts a detached sampler for <run>, which matches ^[a-z0-9][a-z0-9-]{0,63}$.
                 --interval  Seconds between samples, 0.5 to 60. Defaults to 2.
                 --for       How long it runs, as 90s, 30m or 8h. Defaults to 8h; at most 12h.
-                --match     Regex for a session's full command line. Defaults to Claude Code's CLI.
+                --match     Regex for a session's full command line. Defaults to Claude Code's CLI,
+                            with Codex counted beside it.
   stop <run>    Asks the sampler to write its end line and exit, and waits for it.
   status        Shows the running sampler, or says none is running.
 """
@@ -274,11 +309,12 @@ def read_stat(pid):
     )
 
 
-def claude_pid_of(pid):
-    """The CLAUDE_PID in /proc/<pid>/environ as an int, or None (tier D: pin 5, ruling R2).
+def environ_value(pid, name, shape):
+    """The value of name (b"KEY=") in /proc/<pid>/environ when the whole of it has the shape, or None;
+    UNREAD when the environment could not be read, or came back empty.
 
-    It reads at most ENVIRON_MAX bytes and keeps only CLAUDE_PID's digits. It MUST catch every
-    exception and return None, so that no exception, traceback, .error file or journal text can
+    It reads at most ENVIRON_MAX bytes and keeps nothing else of them. It MUST catch every
+    exception and return UNREAD, so that no exception, traceback, .error file or journal text can
     carry the environment's bytes, and the buffer MUST NOT be stored, logged or passed on. A
     DeadlineOverrun caught here is lost, which is safe: this read does not block, and the loop's
     own deadline check ends the run right after the sample.
@@ -294,23 +330,42 @@ def claude_pid_of(pid):
                 data += chunk
         finally:
             os.close(fd)
+        if not data:
+            return UNREAD  # A process that is ending, or between its fork and its exec.
         # Matched by bytes, at offset 0 or after a NUL, so FOO_CLAUDE_PID= never matches.
-        if data.startswith(ENVIRON_KEY):
-            begin = len(ENVIRON_KEY)
+        if data.startswith(name):
+            begin = len(name)
         else:
-            found = data.find(b"\0" + ENVIRON_KEY)
+            found = data.find(b"\0" + name)
             if found < 0:
                 return None
-            begin = found + 1 + len(ENVIRON_KEY)
+            begin = found + 1 + len(name)
         end = data.find(b"\0", begin)
         value = data[begin:] if end < 0 else data[begin:end]
         data = None
-        # Digits only, checked before int(), never a bare int() of the value.
-        if ENVIRON_DIGITS_RE.fullmatch(value) is None:
-            return None
-        return int(value)
+        return value if shape.fullmatch(value) is not None else None
     except BaseException:
-        return None
+        return UNREAD
+
+
+def carried_pid_of(pid):
+    """The CLAUDE_PID a Codex process carries, as an int; None when it carries none, and UNREAD when
+    that is not known (D197, M1)."""
+    # Digits only, checked before int(), never a bare int() of the value.
+    digits = environ_value(pid, ENVIRON_KEY, ENVIRON_DIGITS_RE)
+    return digits if digits is None or digits is UNREAD else int(digits)
+
+
+def claude_pid_of(pid):
+    """The CLAUDE_PID in /proc/<pid>/environ as an int, or None (tier D: pin 5, ruling R2)."""
+    carried = carried_pid_of(pid)
+    return None if carried is UNREAD else carried
+
+
+def codex_thread_of(pid):
+    """True when /proc/<pid>/environ has a CODEX_THREAD_ID that is a UUID (tier D: D197, M1). The ID
+    itself is not kept: it names a conversation and no process."""
+    return environ_value(pid, THREAD_KEY, THREAD_RE) not in (None, UNREAD)
 
 
 def transcript_id_of(pid, start_ticks):
@@ -318,7 +373,7 @@ def transcript_id_of(pid, start_ticks):
 
     Claude Code writes that file, which is undocumented, and a file there outlives its process. So
     its pid and procStart MUST both be the session's own. No other file is opened and the folder is
-    never listed. As in claude_pid_of, and for its reason, every exception MUST be caught here, and
+    never listed. As in environ_value, and for its reason, every exception MUST be caught here, and
     nothing of the file but the ID is kept.
     """
     try:
@@ -355,10 +410,49 @@ def transcript_id_of(pid, start_ticks):
 
 
 def read_cmdline(pid):
-    """The full command line with NUL bytes read as spaces; the final terminator is dropped."""
+    """The command line's arguments, without the final terminator; [""] for a process with none."""
     with open("/proc/%d/cmdline" % pid, "rb") as f:
         data = f.read()
-    return data.rstrip(b"\0").replace(b"\0", b" ").decode("utf-8", "replace")
+    return data.rstrip(b"\0").decode("utf-8", "replace").split("\0")
+
+
+def codex_kind(argv):
+    """What a Codex process is, by its command line alone; None for a process that is not Codex's.
+
+    "own" is a session of its own, "background" the program every terminal shares or its updater,
+    "terminal" an interactive Codex that uses it, and "short" a command that is no session
+    (D197, M1; docs/footprint.md, "Which Codex process is which").
+    """
+    if argv[0].rsplit("/", 1)[-1] != "codex":
+        return None  # The common case, without reading the arguments.
+    words, options = [], {}
+    i = 1
+    while i < len(argv) and argv[i] != "--":  # What follows a "--" is a prompt.
+        arg = argv[i]
+        i += 1
+        if arg == "-" or not arg.startswith("-"):
+            words.append(arg)
+            continue
+        if arg.startswith("--"):
+            name, attached, value = arg.partition("=")
+        else:
+            name, attached, value = arg[:2], arg[2:], arg[2:]
+        if not attached and (name in CODEX_VALUE_OPTIONS or (
+                words[:1] == ["app-server"] and name in CODEX_SERVER_VALUE_OPTIONS)):
+            value = argv[i] if i < len(argv) else ""
+            i += 1
+        options[name] = value
+    command = words[0] if words else None
+    if any(name in options for name in CODEX_SHORT_OPTIONS) or command in CODEX_SHORT_COMMANDS:
+        return "short"
+    if command in CODEX_OWN_COMMANDS:
+        return "own"
+    if command == "app-server":
+        if len(words) > 1:
+            return "background" if words[1:3] == ["daemon", "pid-update-loop"] else "short"
+        # On stdio, its default, or with no listener it serves the one program that started it.
+        return "own" if options.get("--listen", "off") in ("stdio://", "off") else "background"
+    return "own" if any(name in options for name in CODEX_ALONE_OPTIONS) else "terminal"
 
 
 def read_kib(path, key):
@@ -906,12 +1000,18 @@ def cmd_status(args):
 class KeyState:
     """What the sampler keeps for one counted process, keyed by (pid, start ticks) (pins 5, 6)."""
 
-    __slots__ = ("session", "raw", "cut", "parent", "pending", "absorbed", "foreign")
+    __slots__ = ("session", "root", "raw", "cut", "parent", "pending", "absorbed",
+                 "foreign")
 
-    def __init__(self, session):
-        # The session's key. A process leaves its session only when a `claude` above it becomes one
-        # (hand_over) or its session is dropped, and it then gets a new KeyState.
+    def __init__(self, session, root):
+        # The session's key. A process leaves its session only when a session is made of it or of one
+        # above it (hand_over), it goes to the shared session (settle_shared), or its session is
+        # dropped.
         self.session = session
+        # True for one of its session's own processes, whose utime and stime are the session's
+        # `self` and whose cutime and cstime are its `tools`. Every session has one, but for the
+        # shared session, which can have several (D197, M1).
+        self.root = root
         # utime + stime + cutime + cstime, less foreign, at its last sample; None before one.
         self.raw = None
         self.cut = None  # cutime + cstime at its last sample.
@@ -931,11 +1031,15 @@ class SessionState:
     """What the sampler keeps for one session, live or ended. An ended session's is kept while a
     live process is attributed to it (D177, M1)."""
 
-    __slots__ = ("key", "departed", "lineages", "ended", "handed", "self_ticks", "cwd",
-                 "transcript_id")
+    __slots__ = ("key", "agent", "shared", "departed", "lineages", "ended", "handed", "self_ticks",
+                 "self_moved", "carried", "codex_seq", "cwd", "transcript_id")
 
-    def __init__(self, key):
+    def __init__(self, key, agent):
+        # (pid, start ticks) of its process. The shared session's is that of its first one, which can
+        # end before it, so that key MUST NOT be used as a live process.
         self.key = key
+        self.agent = agent  # "claude" or "codex" (D197, M1).
+        self.shared = False  # True for Codex's shared session, of which there is at most one.
         # The departed sum (pin 6): CPU, in ticks, of the session's processes that ended, less
         # what a counted parent's cutime and cstime has since absorbed of it. It also holds what a
         # process had used when it left the session, below.
@@ -948,6 +1052,13 @@ class SessionState:
         # {key: ticks} moved into the departed sum for a process that went with a nested `claude` and
         # could be counted here again. They come off the sum if it is.
         self.handed = {}
+        # The shared session's alone: what `self` holds beside its live processes' own times. It is
+        # the own time of those that ended, less what one had used as a tool, counted as such.
+        self.self_moved = 0
+        # A Codex session's alone: {key: carried_pid_of} for each process of its own that runs
+        # commands, those that ended included. Such a process hands its CLAUDE_PID on to every one.
+        self.carried = {}
+        self.codex_seq = -1  # The last sample at which a Codex that runs alone was in its tools.
         # For the ended line, each as last read while the session was live.
         self.self_ticks = 0  # Its own utime + stime.
         self.cwd = ""
@@ -985,6 +1096,11 @@ class Sampler:
         self.sessions_state = {}
         self.keys = {}
         self.env_cache = {}
+        # Codex's part (D197, M1): {key: whether it has a CODEX_THREAD_ID} for each process asked, the
+        # orphans that could be two sessions', and {pid: kind} for this sample's Codex processes.
+        self.threads = {}
+        self.refused = set()
+        self.codex = {}
         self.live = set()
         self.children = {}
         self.nested = set()
@@ -1224,8 +1340,10 @@ class Sampler:
     def scan(self):
         """One pass over /proc: {pid: stat tuple}, children by parent, and the matching PIDs.
 
-        PIDs are read in ascending order, so a parent is most often read before its children.
+        PIDs are read in ascending order, so a parent is most often read before its children. It also
+        sets self.codex, {pid: kind} for the matching PIDs that are Codex's (D197, M1).
         """
+        self.codex = {}
         procs = {}
         children = {}
         matching = set()
@@ -1238,50 +1356,73 @@ class Sampler:
             # Kernel threads (children of kthreadd, PID 2) have no command line to match.
             if pid != 2 and ppid != 2 and st[6] != b"Z":
                 try:
-                    argv = read_cmdline(pid)
+                    args = read_cmdline(pid)
                 except OSError:
-                    argv = ""
+                    args = [""]
+                argv = " ".join(args)
                 if argv:
                     if self.excluded(pid, st[5], argv):
                         continue  # The sampler's own: never a session, never counted in one.
-                    if self.match.search(argv):
+                    # A --match of the user's own decides alone what matches, so a short command
+                    # that it matches is a session too.
+                    kind = codex_kind(args)
+                    if self.match.search(argv) or (kind not in (None, "short")
+                                                   and self.match_text == DEFAULT_MATCH):
                         matching.add(pid)
+                        if kind is not None:
+                            self.codex[pid] = "own" if kind == "short" else kind
             procs[pid] = st
             children.setdefault(ppid, []).append(pid)
         return procs, children, matching
 
+    def shared_key(self):
+        """The key of Codex's shared session, live or ended, or None when none is held."""
+        return next((key for key, state in self.sessions_state.items() if state.shared), None)
+
     def sessions(self, procs, matching, pid_key):
-        """The outermost matching processes: a match with no matching ancestor.
+        """The PIDs of this sample's session processes: the outermost matching ones, each a match with
+        no matching ancestor.
 
         A process already attributed to a live session, or under one that is, is never a
         session itself (pin 5, step 1). An ended session holds no process back, a zombie or one
         that no longer matches included, so a `claude` it holds is a session (D177, M3).
 
+        Two kinds of Codex process are among them whatever is above them (D197, M1): its background
+        program and that program's updater, which serve every terminal on the host, and one that is
+        the shared session's own already.
+
         It also sets self.nested: the sessions still alive and matching that are not among this
         sample's, since each is now under another live session's work.
         """
-        alive = {key for key in self.sessions_state if key in self.live and key[0] in matching}
+        shared = self.shared_key()
+        alive = {ks.session for key, ks in self.keys.items()
+                 if ks.root and key in self.live and key[0] in matching}
 
-        def owned(pid):
+        def held(pid):
             ks = self.keys.get(pid_key[pid])
-            return ks is not None and ks.session in alive and ks.session != pid_key[pid]
+            return ks is not None and ks.session in alive
 
         out = []
         for pid in matching:
-            if owned(pid):
+            ks = self.keys.get(pid_key[pid])
+            if self.codex.get(pid) == "background" or (
+                    ks is not None and ks.root and ks.session == shared):
+                out.append(pid)
+                continue
+            if held(pid) and not ks.root:
                 continue
             ancestor = procs[pid][0]
             seen = 0
             outermost = True
             while ancestor > 1 and ancestor in procs and seen < 4096:
-                if ancestor in matching or owned(ancestor):
+                if ancestor in matching or held(ancestor):
                     outermost = False
                     break
                 ancestor = procs[ancestor][0]
                 seen += 1
             if outermost:
                 out.append(pid)
-        self.nested = alive - {pid_key[pid] for pid in out}
+        self.nested = alive - {shared} - {pid_key[pid] for pid in out}
         return sorted(out)
 
     def claim_tree(self, root_pid, session, children, pid_key):
@@ -1293,14 +1434,14 @@ class Sampler:
             key = pid_key[pid]
             ks = self.keys.get(key)
             if ks is None:
-                self.keys[key] = KeyState(session)
+                self.keys[key] = KeyState(session, key == session)
                 self.env_cache.pop(key, None)
             elif ks.session != session:
                 continue
             stack.extend(children.get(pid, ()))
 
     def claim(self, key, session, children, pid_key):
-        self.keys[key] = KeyState(session)
+        self.keys[key] = KeyState(session, key == session)
         self.env_cache.pop(key, None)
         self.claim_tree(key[0], session, children, pid_key)
 
@@ -1317,8 +1458,13 @@ class Sampler:
             del self.keys[key]
 
     def settle_sessions(self, children, pid_key, sessions):
-        """Marks each session live or ended, and makes the new ones (D177, M1 and M3)."""
-        session_set = set(sessions)
+        """Marks each session live or ended, and makes the new ones (D177, M1 and M3). `sessions` is
+        the keys of the processes that sessions() found."""
+        shared = self.shared_key()
+        roots = [key for key in sessions if self.codex.get(key[0]) in CODEX_SHARED_KINDS or (
+            key in self.keys and self.keys[key].root and self.keys[key].session == shared)]
+        own = [key for key in sessions if key not in roots]
+        session_set = set(own)
         for key in list(self.sessions_state):
             if key in session_set:
                 self.sessions_state[key].ended = False
@@ -1327,41 +1473,105 @@ class Sampler:
                 self.drop(key)
             else:
                 self.sessions_state[key].ended = True
-        for key in sessions:
+        if roots:
+            self.settle_shared(shared, roots, children, pid_key)
+        for key in own:
+            agent = "codex" if key[0] in self.codex else "claude"
             if key not in self.sessions_state:
-                self.sessions_state[key] = SessionState(key)
+                self.sessions_state[key] = SessionState(key, agent)
+            state = self.sessions_state[key]
+            if state.agent != agent:  # Its process now runs the other one.
+                state.agent, state.transcript_id = agent, None
             ks = self.keys.get(key)
             if ks is not None and ks.session != key:
                 self.hand_over(key, ks.session, children, pid_key)
             if key not in self.keys:
-                self.keys[key] = KeyState(key)
+                self.keys[key] = KeyState(key, True)
+            if agent == "codex":
+                self.ask_carried(state, key)
+
+    @staticmethod
+    def ask_carried(state, key):
+        """Reads the CLAUDE_PID that a Codex session's own process carries, once it can be read."""
+        if state.carried.get(key, UNREAD) is UNREAD:
+            state.carried[key] = carried_pid_of(key[0])
+
+    def settle_shared(self, shared, roots, children, pid_key):
+        """Makes the shared session, or finds the one held, and gives it its own processes, `roots`
+        (D197, M1). It takes each from the session that holds it, with its live descendants, as a
+        nested `claude` is taken. A shared session held before has lines already, so what such a
+        process used until now, which stays in the other session, MUST NOT enter them as new work."""
+        before = shared is not None
+        if not before:
+            shared = min(roots, key=lambda key: (key[1], key[0]))
+            # A process whose command line changed can have been a session of its own under this key,
+            # which then goes on as the shared one.
+            state = self.sessions_state.setdefault(shared, SessionState(shared, "codex"))
+            state.agent, state.shared, state.cwd, state.transcript_id = "codex", True, "", None
+        state = self.sessions_state[shared]
+        state.ended = False
+        for root in roots:
+            ks = self.keys.get(root)
+            if ks is not None and ks.session != shared:
+                taken = self.hand_over(root, ks.session, children, pid_key)
+                for key, left in taken.items() if before else ():
+                    # What it owed is counted in the session it left, so here it is foreign.
+                    left.pending = [[e[0], e[1], False] for e in left.pending]
+                    self.start_over(state, left, key in roots)
+                    self.keys[key] = left
+            elif ks is not None and not ks.root:
+                # Its own tool until now, seen between its fork and its exec, say.
+                state.departed += ks.raw
+                self.start_over(state, ks, True)
+            if root not in self.keys:
+                self.keys[root] = KeyState(shared, True)
+            if self.codex.get(root[0]) == "background":
+                self.ask_carried(state, root)
+
+    @staticmethod
+    def start_over(state, ks, root):
+        """Counts ks's process in state's session from its last sample on, when what it had used by
+        then is in a departed sum already."""
+        used = ks.raw + ks.foreign
+        ks.session, ks.root = state.key, root
+        ks.foreign = ks.cut if root else used
+        ks.raw = used - ks.foreign
+        if root:
+            state.self_moved -= ks.raw
 
     def hand_over(self, root, holder, children, pid_key):
-        """Takes a nested `claude` and its live descendants from the ended session that holds them,
-        since it is now a session of its own (D177, M3). What each had used by its last sample
-        stays in the ended session's departed sum."""
+        """Takes a process that is now a session's own, a nested `claude` or one of the shared
+        session's, and its live descendants from the session that holds them (D177, M3; D197, M1).
+        What each had used by its last sample stays in that session's departed sum. Returns what was
+        kept for each, {key: KeyState}."""
         state = self.sessions_state[holder]
+        taken = {}
         stack = [root]
         while stack:
             key = stack.pop()
             ks = self.keys.get(key)
             if ks is not None:
-                if ks.session != holder or key == holder:
+                if ks.session != holder or (ks.root and key != root):
                     continue
                 del self.keys[key]
                 if ks.raw is not None:
-                    state.departed += ks.raw
-                    state.handed[key] = state.handed.get(key, 0) + ks.raw
+                    taken[key] = ks
+                    # A session's own process leaves its own time in `self`.
+                    used = ks.cut - ks.foreign if ks.root else ks.raw
+                    state.departed += used
+                    state.handed[key] = state.handed.get(key, 0) + used
                 if state.lineages.get(key[0]) == key[1]:
                     del state.lineages[key[0]]
             stack.extend(pid_key[pid] for pid in children.get(key[0], ()))
+        return taken
 
     def ended_session_of(self, pid, start_ticks):
         """The ended session whose PID a CLAUDE_PID names, for a PID no live process has and an
         orphan started at start_ticks: the latest to start that is no younger than the orphan, or
-        None (D177, M2)."""
+        None (D177, M2). It is never a Codex session, whose PID no CLAUDE_PID holds."""
         return max((key for key, state in self.sessions_state.items()
-                    if state.ended and key[0] == pid and key[1] <= start_ticks),
+                    if state.ended and state.agent == "claude" and key[0] == pid
+                    and key[1] <= start_ticks),
                    key=lambda key: key[1], default=None)
 
     def heir_of(self, parent, gone):
@@ -1373,12 +1583,20 @@ class Sampler:
             hops += 1
         return self.keys.get(parent) if parent in self.live else None
 
+    def watch_new(self, heir, ks):
+        """Lets a process at its first sample here absorb what it owes for ks's process, when either
+        is Codex's: a terminal can be reaped before its reaper was ever counted (D197, M1). With
+        Claude Code alone such a process is counted whole, as before (D177, M3)."""
+        if heir.cut is None and "codex" in (self.sessions_state[heir.session].agent,
+                                            self.sessions_state[ks.session].agent):
+            heir.cut = 0
+
     def drop_finished(self, procs):
         """Drops each ended session that holds no process that is alive and not a zombie, its own
-        process aside (D177, M1). The latest to start goes first, since a nested one's own process
+        processes aside (D177, M1). The latest to start goes first, since a nested one's own process
         can go back to the session around it."""
         busy = {ks.session for key, ks in self.keys.items()
-                if key != ks.session and procs[key[0]][6] != b"Z"}
+                if not ks.root and procs[key[0]][6] != b"Z"}
         ended = [key for key, state in self.sessions_state.items() if state.ended]
         for session in sorted(ended, key=lambda key: key[1], reverse=True):
             if session in busy:
@@ -1393,7 +1611,7 @@ class Sampler:
                 holder = self.keys.get(ks.parent)
                 if holder is None:
                     continue
-                left = self.keys[key] = KeyState(holder.session)
+                left = self.keys[key] = KeyState(holder.session, False)
                 left.raw, left.foreign = 0, ks.raw + ks.foreign
                 left.cut, left.parent = ks.cut, ks.parent
                 if procs[key[0]][6] != b"Z":
@@ -1404,24 +1622,28 @@ class Sampler:
 
         On return, self.sessions_state holds the live sessions and the ended ones whose work goes
         on (D177, M1), self.keys exactly their live counted processes, each with this sample's raw
-        and cut, and self.live the keys alive at this sample.
+        and cut, and self.live the keys alive at this sample. `sessions` is the keys of the processes
+        that sessions() found: a live session's own, or several of the shared session's.
         """
         self.children = children
         self.settle_sessions(children, pid_key, sessions)
         session_set = set(sessions)
         # Each tier takes an ended session as it does a live one (D177, M2), the live ones first.
-        holders = list(sessions)
+        holders = sorted(key for key, state in self.sessions_state.items() if not state.ended)
         holders += [key for key, state in self.sessions_state.items() if state.ended]
-        for key in [k for k in self.env_cache if k not in self.live]:
-            del self.env_cache[key]
+        for cache in (self.env_cache, self.threads):
+            for key in [k for k in cache if k not in self.live]:
+                del cache[key]
+        self.refused &= self.live
 
-        # Tier A, the live tree: every live descendant of S by ppid is S's.
-        for s in sessions:
-            self.claim_tree(s[0], s, children, pid_key)
+        # Tier A, the live tree: every live descendant by ppid of a process of S's own is S's.
+        for key in sessions:
+            self.claim_tree(key[0], self.keys[key].session, children, pid_key)
 
         # Tier B, sticky: every live key S held at an earlier sample stays S's, with its live
         # descendants by ppid, whether its parent is now PID 1 or a subreaper. The process of an
-        # ended S that is still there is among them, for its own live descendants.
+        # ended S that is still there is among them, for its own live descendants, and so is one of
+        # the shared session's own that no longer matches.
         for key, ks in list(self.keys.items()):
             if key in self.live and key not in session_set:
                 self.claim_tree(key[0], ks.session, children, pid_key)
@@ -1457,12 +1679,22 @@ class Sampler:
         # read only for a live, unowned, non-zombie process that is not the sampler's own, not PID
         # 1 or 2 or a kernel thread, and started no earlier than the earliest session, live or
         # ended; once per key, and only CLAUDE_PID's digits are kept.
+        # Its CODEX_THREAD_ID is asked for only while a Codex session is held, and only where the
+        # digits do not settle it (D197, M1): they name no session, or they name a Claude Code
+        # session while a Codex session's own process carries the same ones, as each of its commands
+        # then does, or may carry them, since its environment could not be read. One that could be
+        # two sessions' is refused for as long as it lives: no guess is made.
+        codex = [key for key in holders if self.sessions_state[key].agent == "codex"]
+        for pid, kind in self.codex.items():
+            ks = self.keys.get(pid_key.get(pid))
+            if kind == "own" and ks is not None and not ks.root:
+                self.sessions_state[ks.session].codex_seq = seq
         if holders:
             earliest = min(s[1] for s in holders)
             for pid in sorted(procs):
                 st = procs[pid]
                 key = pid_key[pid]
-                if key in self.keys:
+                if key in self.keys or key in self.refused:
                     continue
                 if (pid in (1, 2) or st[0] == 2 or st[6] == b"Z" or pid == self.pid
                         or st[5] < earliest):
@@ -1472,14 +1704,34 @@ class Sampler:
                 else:
                     named = claude_pid_of(pid)
                     self.env_cache[key] = named
+                session = None
                 if named is None:
-                    continue
-                if named in pid_key:
+                    pass
+                elif named in pid_key:
                     target = pid_key[named]
                     owner = self.keys.get(target)
                     session = None if owner is None or st[5] < target[1] else owner.session
                 else:
                     session = self.ended_session_of(named, st[5])
+                choices = [c for c in codex if c[1] <= st[5]]
+                if session is not None:
+                    # A process of a Codex session is that session's, whatever it carries itself.
+                    claude = self.sessions_state[session].agent == "claude"
+                    choices = [c for c in choices if claude and not {named, UNREAD}.isdisjoint(
+                        self.sessions_state[c].carried.values())]
+                if choices:
+                    if key not in self.threads:
+                        self.threads[key] = codex_thread_of(pid)
+                    if self.threads[key]:
+                        if session is not None and (
+                                self.sessions_state[session].codex_seq >= seq - 1 or any(
+                                    UNREAD in self.sessions_state[c].carried.values()
+                                    for c in choices)):
+                            choices.append(session)
+                        if len(choices) > 1:
+                            self.refused.add(key)
+                            continue
+                        session = choices[0]
                 if session is not None:
                     self.claim(key, session, children, pid_key)
         self.record_lineages(procs, sessions)
@@ -1498,31 +1750,34 @@ class Sampler:
                 again = False
             if again:
                 continue
-            if key in self.sessions_state:
+            if self.keys[key].root:
                 reaped.add(key)
             else:
                 self.live.discard(key)
 
         # Pin 6: a counted process gone at this sample moves its CPU as of its last sample into
         # the departed sum, whole; a session's own process moves what it had reaped, never its own
-        # time. Its nearest still-live ancestor on its last-seen parent chain, when a session holds
-        # that, then owes that much to absorb from its own cutime and cstime: off the departed sum
-        # when it is the same session's tool, and as foreign when the CPU is counted under another
-        # session (D177, M3).
+        # time, which stays in `self`. Its nearest still-live ancestor on its last-seen parent chain,
+        # when a session holds that, then owes that much to absorb from its own cutime and cstime: off
+        # the departed sum when it is the same session's tool, and as foreign when the CPU is counted
+        # in `self` or under another session (D177, M3).
         gone = {key for key in self.keys if key not in self.live}
         for key in sorted(gone):
             ks = self.keys[key]
             if ks.raw is None:
                 continue  # Never written in a sample, so it has nothing to move.
             state = self.sessions_state[ks.session]
-            own = key == ks.session
+            own = ks.root
             if own:
                 state.departed += ks.cut - ks.foreign
+                if state.shared:
+                    state.self_moved += ks.raw + ks.foreign - ks.cut
             else:
                 state.departed += ks.raw
             heir = self.heir_of(ks.parent, gone)
             if heir is None:
                 continue
+            self.watch_new(heir, ks)
             # What it still owed, its heir now owes: the heir's times take that up with its own. A
             # debt older than the last sample has lapsed, as below.
             heir.pending += [[seq, e[1], e[2] and heir.session == ks.session]
@@ -1536,6 +1791,7 @@ class Sampler:
             st = procs[key[0]]
             heir = self.heir_of(pid_key.get(st[0]), gone)
             if heir is not None:
+                self.watch_new(heir, self.keys[key])
                 heir.pending.append([seq, sum(st[1:5]), False])
         for key in gone:
             del self.keys[key]
@@ -1544,6 +1800,7 @@ class Sampler:
         # and matched against what it owes, oldest first. A match comes off the departed sum, or
         # goes into foreign, since that CPU is now in this process's own term. An absorbed entry is
         # only matched by a pending entry of the same or an earlier sample, so the sum never drops.
+        own_ticks = {}
         for key, ks in self.keys.items():
             st = procs[key[0]]
             cut = st[3] + st[4]
@@ -1574,8 +1831,12 @@ class Sampler:
             ks.cut = cut
             # One reaped during the scan is owed for already, so it names no parent to owe again.
             ks.parent = None if key in reaped else pid_key.get(st[0])
-            if key == ks.session and not state.ended:
-                state.self_ticks = st[1] + st[2]
+            if ks.root:
+                own_ticks[ks.session] = own_ticks.get(ks.session, 0) + st[1] + st[2]
+        for key, ticks in own_ticks.items():
+            state = self.sessions_state[key]
+            if not state.ended:
+                state.self_ticks = state.self_moved + ticks
         self.drop_finished(procs)
 
     def sample(self, seq, free):
@@ -1603,8 +1864,8 @@ class Sampler:
             # From the same reading the floor was checked against (pin 3).
             "disk_free_bytes": free,
         }]
-        for key in sessions:
-            line = self.session_line(t, seq, key, procs, children)
+        for key in sorted(key for key, state in self.sessions_state.items() if not state.ended):
+            line = self.session_line(t, seq, key, children)
             if line is not None:
                 lines.append(line)
         for key in sorted(key for key, state in self.sessions_state.items() if state.ended):
@@ -1612,35 +1873,53 @@ class Sampler:
         # One sample is one write of all its lines (pin 2).
         self.write_sample("".join(dumps(obj) + "\n" for obj in lines).encode("utf-8"))
 
-    def session_line(self, t, seq, key, procs, children):
-        """A live session's line, or None when its process went while it was read."""
-        pid = key[0]
-        _, utime, stime, _, _, start_ticks, _, _ = procs[pid]
+    def names_of(self, key):
+        """The members that say which session a line is of, and whose (D197, M1)."""
         state = self.sessions_state[key]
-        try:
-            cwd = state.cwd = os.readlink("/proc/%d/cwd" % pid)
-        except OSError:
-            if not os.path.exists("/proc/%d" % pid):
-                return None  # The session ended mid-read: skipped for this sample.
-            cwd = ""  # Unreadable (another user's process): the record keeps cwd a string (R8a).
-        self_pss, self_rss = read_mem(pid)
+        names = {"session": "%d-%d" % key, "agent": state.agent}
+        if state.shared:
+            names["shared"] = True
+        return names
+
+    def session_line(self, t, seq, key, children):
+        """A live session's line, or None when its process went, or all of the shared session's own
+        did, while it was read."""
+        state = self.sessions_state[key]
+        roots = sorted(pid for (pid, _), ks in self.keys.items() if ks.root and ks.session == key)
+        cwd = None
+        for pid in roots:
+            try:
+                cwd = os.readlink("/proc/%d/cwd" % pid)
+                break
+            except OSError:
+                if os.path.exists("/proc/%d" % pid):
+                    # Unreadable (another user's process): the record keeps cwd a string (R8a).
+                    cwd = ""
+        if cwd is None:
+            return None  # The session ended mid-read: skipped for this sample.
+        if state.shared:
+            cwd = ""  # It serves every working folder.
+        elif cwd:
+            state.cwd = cwd
+        mem = [read_mem(pid) for pid in roots]
         line = {
             "kind": "session",
             "t": t,
             "seq": seq,
-            "session": "%d-%d" % (pid, start_ticks),
+            **self.names_of(key),
             "cwd": cwd,
             "self": {
-                "cpu_s": round((utime + stime) / CLK_TCK, 2),
-                "pss_kib": self_pss,
-                "rss_kib": self_rss,
+                "cpu_s": round(state.self_ticks / CLK_TCK, 2),
+                "pss_kib": sum(pss for pss, _ in mem),
+                "rss_kib": sum(rss for _, rss in mem),
             },
             "tools": self.tools_of(key, children),
         }
-        # Read at every sample, since one process can change its transcript (D177, M5).
-        transcript_id = transcript_id_of(pid, start_ticks)
-        if transcript_id is not None:
-            line["transcript_id"] = state.transcript_id = transcript_id
+        if state.agent == "claude":
+            # Read at every sample, since one process can change its transcript (D177, M5).
+            transcript_id = transcript_id_of(*key)
+            if transcript_id is not None:
+                line["transcript_id"] = state.transcript_id = transcript_id
         return line
 
     def ended_line(self, t, seq, key):
@@ -1650,7 +1929,7 @@ class Sampler:
             "kind": "session",
             "t": t,
             "seq": seq,
-            "session": "%d-%d" % key,
+            **self.names_of(key),
             "cwd": state.cwd,
             "ended": True,
             "self": {
@@ -1665,22 +1944,23 @@ class Sampler:
         return line
 
     def tools_ticks(self, key):
-        """A session's tools.cpu_s in ticks, live or ended (pin 6): the departed sum, the session's
-        own cutime and cstime while its process is there (the sum holds them after), and every
-        other live counted process's utime, stime, cutime and cstime. The session's own utime and
-        stime never enter it."""
+        """A session's tools.cpu_s in ticks, live or ended (pin 6): the departed sum, the cutime and
+        cstime of the session's own process, or processes, while each is there (the sum holds them
+        after), and every other live counted process's utime, stime, cutime and cstime. The
+        session's own utime and stime never enter it."""
         ticks = self.sessions_state[key].departed
-        for other, ks in self.keys.items():
+        for ks in self.keys.values():
             if ks.session == key:
-                ticks += ks.cut - ks.foreign if other == key else ks.raw
+                ticks += ks.cut - ks.foreign if ks.root else ks.raw
         return ticks
 
     def tools_of(self, key, children):
         """The tools of a session's line, live or ended. Memory that cannot be read counts 0."""
-        # The live tree, for orphan_procs: every live descendant of S by ppid. An ended S whose
-        # process is gone has none, whatever process has its PID now.
+        # The live tree, for orphan_procs: every live descendant by ppid of a process of S's own. An
+        # ended S whose process is gone has none, whatever process has its PID now.
         tree = set()
-        stack = list(children.get(key[0], ())) if key in self.live else []
+        stack = [pid for own, ks in self.keys.items() if ks.root and ks.session == key
+                 for pid in children.get(own[0], ())]
         while stack:
             child = stack.pop()
             tree.add(child)
@@ -1688,7 +1968,7 @@ class Sampler:
 
         tools_pss = tools_rss = tools_procs = orphans = 0
         for other, ks in self.keys.items():
-            if ks.session != key or other == key:
+            if ks.session != key or ks.root:
                 continue
             pss, rss = read_mem(other[0])
             tools_pss += pss
