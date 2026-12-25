@@ -777,7 +777,7 @@ options:
 | Command | What it is |
 | --- | --- |
 | `codex exec`, its short form `codex e`, and `codex review` | A session of its own, as a `claude` process is |
-| An interactive `codex` with `-c`, `--config`, `--enable`, `--disable` or `--no-daemon` | A session of its own: it runs with no background program, and its commands are under its own process |
+| An interactive `codex` with `-c`, `--config`, `--enable`, `--disable`, `--strict-config`, `-p`, `--profile` or `--no-daemon`, and `codex remote-control --no-daemon` | A session of its own: it runs with no background program, and its commands are under its own process |
 | `codex app-server` that listens on stdio, its default, or not at all, and `codex exec-server` | A session of its own: it belongs to the program that started it |
 | `codex app-server` with any other `--listen`, and `codex app-server daemon pid-update-loop` | The background program and its updater: always the shared session's own processes |
 | Every other interactive `codex`: with a prompt or none, `resume`, `fork` and `agents` | A terminal: the shared session's own process |
@@ -794,10 +794,14 @@ options:
   Codex's by the rule above, and Claude Code's otherwise.
 - **The commands are Codex 0.180.0's**, and Codex is updated at every boot. A later version MAY
   change them. A command word the sampler does not know is read as a prompt, so as a terminal.
-- **The command line is all that tells a terminal that runs alone.** `-c` was seen to make one, and
-  `--no-daemon` is documented to; `--enable` and `--disable` are documented as short forms of `-c`.
-  One that runs alone for another reason is counted in the shared session with its commands, so its
-  work is still Codex's, in another row.
+- **The command line is all that tells a terminal that runs alone,** and it does not tell every one.
+  Seen with Codex 0.180.0 on 2026-12-25:
+  - `-c`, `--strict-config` and `--no-daemon` ran alone. `--profile` was not tried: the program's own
+    text names it as a reason to.
+  - `--enable` and `--disable` ran alone only when they changed a feature. One that changes none uses
+    the background program: its own process has a row, and its commands are in the shared session's.
+  - One that runs alone for a reason in its environment, `CODEX_EXEC_SERVER_URL` say, is counted in the
+    shared session with its commands. Its work is still Codex's, in another row.
 
 ### The shared session
 
@@ -813,12 +817,14 @@ session for the whole host.
 - **`self` is the sum over those processes.** The CPU of one that ends stays in `self.cpu_s`, so it
   never falls. `tools` is everything else: the commands, the sandbox around them, and Codex's helper
   programs.
-- **It is live while one of those processes is.** The background program lives on after the last
+- **It is live while one of those processes runs and matches.** The background program lives on after the last
   terminal quits, and the session is then still live, with no `ended`, also while no command runs.
 - **It has ended when none is left**, and it then keeps `ended` lines while its work goes on, as any
   session does. A new terminal in that time makes it live again. One that starts after the session
   is gone starts another shared session, with another `session`.
 - **A record never holds two shared sessions at one sample.**
+- **What its processes left can run a session of its own,** a `codex exec` say, once the shared session
+  has ended. That one keeps its own line when a new terminal makes the shared session live again.
 
 ### An orphan that Codex left
 
@@ -832,26 +838,46 @@ and no process.
 - **Both, and `CLAUDE_PID` names a Claude Code session.** A Codex that was started from that session
   carries the same `CLAUDE_PID`, and hands it on to every command it runs. So the sampler reads the
   `CLAUDE_PID` of each Codex process that runs commands: the own process of a Codex session of its
-  own, and the shared session's background program and updater. **A Codex session, live or ended, that
-  has such a process with that `CLAUDE_PID` and started no later than the orphan carries it:**
+  own, and the shared session's background program and updater. **A Codex session, live or ended,
+  carries it when it has such a process with that `CLAUDE_PID` that started no later than the
+  orphan:**
   - When none does, the orphan is the Claude Code session's.
   - When exactly one does, the orphan is that Codex session's, unless another Codex ran as the
     Claude Code session's tool at this sample or the one before. Then it is in nobody's row.
   - When two or more do, it is in nobody's row.
   - **An environment that cannot be read, or that comes back empty, is unknown, and never "no".** When
-    a Codex session that started no later than the orphan has a process whose own is unknown, the
-    orphan is in nobody's row. The sampler asks again at each sample until it can read one, and one
-    whose process ends first stays unknown for as long as the sampler holds that session.
+    a Codex session has such a process whose own is unknown, the orphan is in nobody's row. The sampler
+    asks again at each sample until it can read one, and one whose process ends first stays unknown
+    for as long as the sampler holds that session.
   - **A terminal's environment is not read**, and a terminal does not count as another Codex, since
     its commands run under the background program.
 - **An orphan that could be two sessions' is in no session's row, now or later:** the sampler MUST NOT
-  guess. The host line still counts its CPU.
+  guess. What such an orphan starts is in none either. The host line still counts their CPU.
+- **While a Codex session is held, an orphan whose own environment cannot be read waits,** and is
+  looked at again at the next sample.
 - **Of any environment the sampler keeps the digits of `CLAUDE_PID` and whether a `CODEX_THREAD_ID`
   is there, and nothing else.** A `CODEX_THREAD_ID` that is not a UUID counts as absent. The reads are
-  bounded and their errors are caught as before.
+  bounded and their errors are caught as before. What lies past the first 128 KiB is unknown, and so
+  is a value that bound cuts.
 - **No rollout file is opened**, and nothing under `~/.codex` is read (D197, M3).
-- **A Codex or Claude Code session that starts and ends between two samples is never seen**, so an
-  orphan it leaves can be given to another session that the rules above then find alone.
+- **Where an orphan can still be given to the wrong session:**
+  - When the session that left it was never seen, since it ended before the first sample or started and
+    ended between two. The rules above can then find another one alone.
+  - When another Codex ran inside the Claude Code session two samples ago or more, and a process it left
+    there leaves the orphan. The rule looks back one sample.
+  - With a `--match` of the user's own that takes one Codex session of several. The orphans of the others
+    can be given to that one.
+- **This rule was tested with stand-ins alone.** The real Codex's commands were seen to carry a
+  `CODEX_THREAD_ID` that is a UUID, at every level of the sandbox around them. No real orphan was seen:
+  what a command left running in the background ended with its sandbox.
+
+### CPU that a record from 4 can count twice
+
+The four rare cases of "The departed sum", above, can happen with Codex too. A fifth can happen in a
+record from 3 or 4, with Claude Code alone as well: **an orphan that no session holds reaps a process
+that one does, and is given to a session after that.** What the reaped
+process had used, and had reaped itself, is then counted a second time, once. In 40,000 made-up trees
+with Codex it happened in one, for 2 CPU seconds.
 
 ## Measure a new project
 
