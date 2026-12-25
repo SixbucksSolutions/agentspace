@@ -471,11 +471,20 @@ lease API: projects ask for compute and get a way to SSH in, without knowing wha
   a sign-in, though the sign-in lasts 90 days (D191). `status -All` passes throughout, so the bullet above no longer says
   what finishes it: #0509's card does. **Its fix is merged as aa9f7230** (8:40pm Eastern, 2026-12-24, PR #321, on Terry's "yes,
   approved, start the dev lead"; D195): Run Command alone goes through a small AWS role, `agentspace-run-command`, and a command
-  AWS refuses says so at once. The role and its profile are made at the install, on his word to the keeper.
+  AWS refuses says so at once. **It is installed** (8:42pm that day, on his "proactive yes from me on all installs", typed to the
+  keeper; a release build of aa9f7230, 8 files, 0 mismatched, the keeper program not restarted), with the role and its profile
+  made first and shown with one command each way.
   **It is done only once shown more than 12 hours after a sign-in with no newer one** (D195 R7): a full `sync` passes and the
   guard's lease end reaches a host. Until then nobody SHOULD run a new `aws login --remote` unless something is stuck. **A lease
   that stays `pending`, or a `sync` that fails saying AWS refused the patch check, MUST be checked against that profile and its
   role first** (README, "The Run Command role"); a new sign-in ends it for 12 hours only where the profile is gone.
+  **What picks up, on 2026-12-25 after 3:30am Eastern**, agentspace's host being stopped for the night on his word: 1, the keeper
+  sends one harmless command without the profile, which AWS is expected to refuse, so that the rest shows something. 2, it takes
+  agentspace's lease, which starts the host and asks its patch check through the role. 3, a full `sync -Host agentspace`, exit 0.
+  4, a guard pass whose lease end is in the host's `/run/agentspace/lease-horizon`, with no `failed step=horizon`. If all pass,
+  #0509 and then #0508 move to Ready For Review, the `v1.13` milestone is ended, and the keeper deletes the test role
+  `agentspace-laptop-test` and its folder, as he has approved. If 2 or 3 is refused, a new `aws login --remote` does not help
+  while the profile is there: take the profile's lines out first (README), then sign in.
 - **#0518, a `2xl` lease size (32 vCPUs, 128 GiB), and #0519, the name a session connects to, are merged into v1.13's T01**
   (2026-12-24; Terry put both there that day; D193, D194): #0518 as 82f5766d at 2:32pm Eastern and #0519 as 4b05ef0c at 2:35pm,
   each after its Windows check. `2xl` is asked by name, and no plan picks it. A session connects to
