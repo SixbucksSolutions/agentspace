@@ -455,7 +455,7 @@ lease:
   The file is made again at each `sync` and MUST NOT be edited on the host.
 - **A `~/.codex/AGENTS.md` that somebody else wrote is left alone**, and then Terry's rules do not reach
   Codex there. Codex reads an `AGENTS.override.md` in that folder in its place, so a session MUST NOT make
-  one.
+  one of its own accord.
 - **The project's own `AGENTS.md` still holds**, and a project keeps its own rules there, not in the global
   file. A project whose rules are in `CLAUDE.md` alone MUST put them in an `AGENTS.md` for Codex; Claude Code
   reads the same file through a `CLAUDE.md` that holds the one line `@AGENTS.md`.
