@@ -164,6 +164,12 @@ def iso(unix_seconds, fraction=".123"):
     return time.strftime("%Y-%m-%dT%H:%M:%S", time.gmtime(unix_seconds)) + fraction + "Z"
 
 
+def not_a_real_time(unix_seconds):
+    """A time stamp in the form the check reads that is no real time: its seconds are 99. It sorts as text
+    beside the times of its own minute, so it is not ahead of now when `unix_seconds` is not."""
+    return iso(unix_seconds)[:17] + "99Z"
+
+
 class IdleCheckBase(unittest.TestCase):
     tz = "America/New_York"
 
@@ -362,8 +368,10 @@ class IdleCheckBase(unittest.TestCase):
         self.assertEqual(r.returncode, 0, "The script MUST exit 0: " + r.stdout)
         return r.returncode, r.stdout
 
-    def run_split(self):
-        """One run, stdout and stderr apart, for the cases that count lines."""
+    def run_split(self, sigpipe_ignored=False):
+        """One run, stdout and stderr apart, for the cases that count lines. With `sigpipe_ignored` the
+        script starts with SIGPIPE ignored, as systemd starts it; a shell sets that and becomes the
+        script, so this process keeps its own setting."""
         env = {
             "PATH": self.stubs + ":" + SAFE_PATH,
             "HOME": self.root,
@@ -378,6 +386,8 @@ class IdleCheckBase(unittest.TestCase):
         argv = [SCRIPT]
         if not os.access(SCRIPT, os.X_OK):
             argv = ["bash", SCRIPT]
+        if sigpipe_ignored:
+            argv = ["/bin/bash", "-c", "trap '' PIPE; exec \"$@\"", "bash"] + argv
         r = subprocess.run(argv, env=env, stdin=subprocess.DEVNULL,
                            stdout=subprocess.PIPE, stderr=subprocess.PIPE,
                            text=True, timeout=60, cwd=self.root)
@@ -951,8 +961,9 @@ class ProofHeldByATranscript(IdleCheckBase):
                 '{"timestamp":"2026-12-11 07:00:00Z"}\n'
                 '{"timestamp":"2026-12-11T07:00:00+00:00"}\n'
                 '{"timestamp": "%s"}\n'
-                '{"timestamp":"2026-13-45T25:61:61Z"}\n'
-                % (iso(self.now - 5 * MINUTE).replace("T", "t"), iso(self.now - 5 * MINUTE)))
+                '{"timestamp":"%s"}\n'
+                % (iso(self.now - 5 * MINUTE).replace("T", "t"), iso(self.now - 5 * MINUTE),
+                   not_a_real_time(self.now - 5 * MINUTE)))
         self.add_transcript("p/s.jsonl", text=text)
         self.off()
 
@@ -1685,7 +1696,7 @@ class CodexUnknownForms(CodexBase):
             "an epoch number": '{"timestamp":%d}\n' % t,
             "an epoch in quotes": '{"timestamp":"%d"}\n' % t,
             "words": '{"timestamp":"five minutes ago"}\n',
-            "a date that is none": '{"timestamp":"2026-13-45T25:61:61Z"}\n',
+            "a time that is none": '{"timestamp":"%s"}\n' % not_a_real_time(t),
             "another key": '{"time_stamp":"%s","ts":"%s"}\n' % (stamp, stamp),
             "no JSON at all": "\x00\x01 made up bytes \xff\n",
         }
@@ -1766,7 +1777,9 @@ class CodexAndClaudeReads(CodexBase):
     symlink to a folder, while no symlink below it is followed. Plants: C-TEXT (grep without -a),
     C-COUNT (the times ahead dropped after they are counted), C-NOH (find without -H), C-STARTCODEX,
     C-STARTFOLDER and C-STARTPROJECTS (a starting folder that is a symlink refused), C-FOLLOW (a
-    symlink below one followed)."""
+    symlink below one followed), C-NOTREAL (a time that is not a real one ends the check), C-BREAK (it
+    ends the reading), C-ONE (the newest time alone looked at, not the newest 50), C-SORTERR (sort's
+    stderr kept)."""
 
     SOURCES = ("projects",) + ROLLOUT_FOLDERS
 
@@ -1829,6 +1842,28 @@ class CodexAndClaudeReads(CodexBase):
                 self.put(source, "made-up-ahead.jsonl", self.times_ahead())
                 self.put(source, "made-up.jsonl", self.line(8 * MINUTE))
                 self.held(8)
+
+    def test_a_time_that_is_not_real_does_not_hide_an_older_valid_one(self):
+        # It is newer than the valid one, so it is looked at first. Plants: C-NOTREAL, C-BREAK, C-ONE.
+        bad = '{"timestamp":"%s"}\n' % not_a_real_time(self.now - 5 * MINUTE)
+        for source in self.SOURCES:
+            with self.subTest(source=source):
+                self.fresh_tree()
+                self.put(source, "made-up.jsonl", self.line(8 * MINUTE) + bad)
+                self.held(8)
+
+    def test_many_different_seconds_print_nothing_on_stderr(self):
+        # The loop stops reading at the first good time, far before the 400,000 bytes sort has to write,
+        # which is more than a pipe holds. Plant: C-SORTERR.
+        text = "".join(self.line(5 * MINUTE + i) for i in range(20000))
+        for source in self.SOURCES:
+            with self.subTest(source=source):
+                self.fresh_tree()
+                self.put(source, "made-up.jsonl", text)
+                self.clear_calls()
+                out, err = self.run_split(sigpipe_ignored=True)
+                self.assertEqual(self.poweroffs(), [], (out, err))
+                self.assertEqual((out, err), (PROOF_OF % 5 + "\n", ""))
 
     def link_in_place_of(self, path):
         """Move a starting folder away and put a symlink to it at its path."""
@@ -2024,16 +2059,17 @@ class ThreadHistoryIsProof(CodexBase):
 
 class BehindTheThreadHistory(CodexBase):
     """L3 (pin P5): when the thread history, the time ThreadHistoryIsProof reads, is more than 600
-    seconds newer than the newest rollout line, the check prints BEHIND once on stderr. It changes no proof and no exit code. The proof file
-    is written now here, so the line on stdout is the same whether or not the history is proof; the
-    one case that needs the history to be proof says so. Plants: C-NOLINE (the line never printed),
-    C-599 and C-601 (600 moved by a second), C-NOFLOOR (with no rollout line in the window, the
-    history compared with nothing), C-STDOUT (the line on stdout), C-TWICE (the line printed twice),
-    C-ONCEBOOT (printed on one check a boot), C-LINEUNREAD (printed when a rollout folder or file
-    could not be read), C-LSESSIONS (archived lines left out of the comparison), C-LPROOF (compared
-    with the newest proof of any kind), C-LAHEAD (a history far ahead compared too), C-HCLAMP (a
-    history a little ahead not brought back to now), C-LMAIN (the main file compared, so Codex's idle
-    close of its database prints the line), C-LEMPTY (an empty -wal compared)."""
+    seconds newer than the newest rollout line, the check prints BEHIND once on stderr. It changes no
+    proof and no exit code. The proof file is written now here, so the line on stdout is the same
+    whether or not the history is proof; the one case that needs the history to be proof says so.
+    Plants: C-NOLINE (the line never printed), C-599 and C-601 (600 moved by a second), C-NOFLOOR
+    (with no rollout line in the window, the history compared with nothing), C-STDOUT (the line on
+    stdout), C-TWICE (the line printed twice), C-ONCEBOOT (printed on one check a boot), C-LINEUNREAD
+    (printed when a rollout folder or file could not be read), C-LSESSIONS (archived lines left out
+    of the comparison), C-LPROOF (compared with the newest proof of any kind), C-LAHEAD (a history
+    far ahead compared too), C-HCLAMP (a history a little ahead not brought back to now), C-LMAIN
+    (the main file compared, so Codex's idle close of its database prints the line), C-LEMPTY (an
+    empty -wal compared)."""
 
     def setUp(self):
         super().setUp()
