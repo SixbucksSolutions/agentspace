@@ -94,8 +94,8 @@ prototype stay as the record of the change.
 pending lease ([`check_pending`](#check_pending), from v0.07, D48), check the sign-in
 ([`check_sign_in`](#check_sign_in), from v1.12, D187), check the project
 ([`check_project`](#check_project), from v1.13, D191), and check whether the last try at setting up a pending
-lease's host failed ([`check_setup`](#check_setup), from v1.13, D195, and for every cause from v1.14, D197).** The CLI asks nothing else of
-a driver. `list` never calls one, `get` calls only `check_pending` and `check_setup`, and only for a lease
+lease's host failed ([`check_setup`](#check_setup), from v1.13, D195, and for every cause from v1.14, D197).** The
+CLI asks nothing else of a driver. `list` never calls one, `get` calls only `check_pending` and `check_setup`, and only for a lease
 whose stored state is `pending`, and with `--wait` `check_sign_in`, and no command calls one of the first
 four, or `check_setup`, for a lease that is `unsatisfiable`. Which
 commands ask a driver for a lease in each state is in [Release a lease](#release-a-lease) and
@@ -808,8 +808,8 @@ failure.
 the records and before it prints. **From v1.05, `get --wait` and `create --wait` ask once per poll**
 whose read finds the lease still `pending`, each poll being one such `get`, outside the lease state
 lock ([lease-api.md, `get`](lease-api.md#agentspace-lease-get); D153 F2); the 5-minute rule of
-step 2 still bounds how often a run starts. A driver that panics counts as `nothing`. `list` never asks, and neither do `create` without
-`--wait`, `renew` and `release`. **A `pending` record with no `driver`, or one whose `driver` names a driver the CLI does
+step 2 still bounds how often a run starts. A driver that panics counts as `nothing`.
+`list` never asks, and neither do `create` without `--wait`, `renew` and `release`. **A `pending` record with no `driver`, or one whose `driver` names a driver the CLI does
 not have, is asked of no driver**, and `get` prints it as always (architect, 2026-11-20, for v0.07-T01). Every
 record a v0.07 `create` writes carries `driver` ([state.md](state.md#the-lease-state-file)). So
 `get` of such a record starts nothing.
@@ -1849,7 +1849,7 @@ write leaves the registry as it was.
    for v0.07-T01). From place, no record and not on the list is `unsatisfiable`, or from v1.13 an unknown
    project when no entry names it, as
    [Where it places a lease](#where-it-places-a-lease) says, and nothing below happens; from
-   `check_pending` it is nothing at all (below). From place, a `pending` answer's CA check comes
+   `check_pending` it starts nothing, and is `not_listed` or `not_approved` (below). From place, a `pending` answer's CA check comes
    here, after this read ([Where it places a lease](#where-it-places-a-lease)), and reads only.
    **From place, for a `ready` record, [On a `ready` host](#on-a-ready-host)'s decision comes here
    too**, with its read of the lease state file; steps 2 to 5 follow only for its rows 1, 2 and 6,

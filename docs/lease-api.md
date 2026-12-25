@@ -2954,11 +2954,11 @@ passed is printed as `expired`.
     since the last check**, and a wait whose sign-in has expired ends at once with `sign_in_expired`
     ([The sign-in check](#the-sign-in-check)). A check takes up to 20 seconds, so a wait MAY end that much
     later still after its bound.
-  - **A wait ends before its bound in two cases alone. The first, from v1.13** (#0509, D195 R4), is when the last try at
-    setting up the lease's host ended because AWS refused a command, and no later try has begun. Waiting on
+  - **A wait ends before its bound in two cases alone. The first, from v1.13** (#0509, D195 R4), is when the last
+    try at setting up the lease's host ended because AWS refused a command, and no later try has begun. Waiting on
     would not help until a person has put it right. The wait then prints the lease as it stands, `pending`,
-    exits 0 and writes one warning line ([Why a lease stays pending](#why-a-lease-stays-pending)); the lease is unchanged. **A refusal that comes
-    while the wait goes on ends it at its next poll, however long that try took, unless a new try has begun by
+    exits 0 and writes one warning line ([Why a lease stays
+    pending](#why-a-lease-stays-pending)); the lease is unchanged. **A refusal that comes while the wait goes on ends it at its next poll, however long that try took, unless a new try has begun by
     then**, as another command that watches the same host can start one. The wait then goes on, and
     ends on the new try's refusal if that is refused too. **A refusal from before the wait ends it only when
     the wait starts no new try itself**, so a wait asked once the cause was put right waits for its own try.
