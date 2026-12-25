@@ -3,8 +3,8 @@
 # The route from a host's agents to agentspace's keeper (D197, K1 to K3; D204, F1; docs/operator.md,
 # Requests to the keeper): one SNS topic that every host's role may publish to, and the keeper's SQS
 # queue, which the topic feeds.
-# - Both are FIFO, so a project's requests reach the keeper in the order they were sent, and a request
-#   sent again within 5 minutes comes once. The sender gives each message its group, the project's
+# - Both are FIFO, so a project's requests reach the keeper in the order Amazon SNS took them, and a
+#   request sent again within 5 minutes comes once. The sender gives each message its group, the project's
 #   name, and its deduplication ID, the request's id, so content-based deduplication is off.
 # - AWS does not turn a standard topic or queue into a FIFO one: such a change replaces it.
 # - It is one stack for the whole account, agentspace-requests, in us-east-2 whatever region a host is

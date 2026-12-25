@@ -13,12 +13,15 @@
 #      queue in files, and it is FIFO: each message has a group, and its group is in the answer only when
 #      the call asks for it. A message received and not deleted is given again at the next receive, or,
 #      when the case holds it, stays out of sight with every later message of its group until the case
-#      lets it go. A case plans a failure, a hang or another answer for a call by writing a file. The
-#      stand-in records every call, and the log as it was at each delete.
+#      lets it go. Two things differ from AWS: a message keeps one receipt handle, where AWS gives a new
+#      one at each receive, and no delete fails because the message's 60 seconds have passed. A case plans
+#      a failure, a hang or another answer for a call by writing a file. The stand-in records every call,
+#      and the log as it was at each delete.
 #   3. Prints one line for each check, `PASS <name>` or `FAIL <name>: <why>`, then a count line, and
 #      exits 0 when every check passed and 1 otherwise. A name ends in `(plant <id>-<name>)` where
 #      scripts/plant-verdict.ps1 is to read it.
-# It takes about two and a half minutes: two cases wait on the watch's own 90 and 20 seconds, beside the others.
+# It takes about two and a half minutes: two cases wait on the watch's own 90 and 20 seconds, beside the
+# others.
 #
 # Rules this test keeps:
 #   - It MUST NOT run the real aws. Every child also gets AWS settings under which a real aws could
@@ -795,7 +798,8 @@ if ($writable) {
 # The log is read-only when the read's messages come: A1, then C, whose record and mark are in the log, so
 # it goes straight to its delete, where the stand-in makes the log writable, then A2 of A1's group and B1 of
 # another. So A1 alone fails, with no race: A2 could be written, and MUST wait for A1. In the second case the
-# groups are not the bodies' projects. In the third A1's record is in the log, so it is its mark that fails.
+# groups are not the bodies' projects. In the third A1's record is in the log, so it is its mark that fails. In
+# the fourth the answer gives A1 and A2 no group, so they hold each other and not B1.
 $holds = @(
   @{ name = 'hold-no-record'; projects = @('alpha', 'alpha', 'beta'); groups = @('alpha', 'alpha', 'beta'); seeded = $false
     tag = '(plants pl80-no-hold, pl81-holds-the-batch, pl82-group-not-asked, pl92-record-not-held)' }
@@ -803,6 +807,8 @@ $holds = @(
     tag = '(plants pl80-no-hold, pl81-holds-the-batch, pl82-group-not-asked, pl83-group-from-body, pl92-record-not-held)' }
   @{ name = 'hold-no-mark'; projects = @('alpha', 'alpha', 'beta'); groups = @('alpha', 'alpha', 'beta'); seeded = $true
     tag = '(plants pl80-no-hold, pl81-holds-the-batch, pl82-group-not-asked, pl91-mark-not-held)' }
+  @{ name = 'hold-no-group'; projects = @('alpha', 'alpha', 'beta'); groups = @('alpha', 'alpha', 'beta'); seeded = $false; noGroup = $true
+    tag = '(plants pl80-no-hold, pl81-holds-the-batch, pl82-group-not-asked, pl92-record-not-held, pl94-no-group-not-held)' }
 )
 foreach ($h in $holds) {
   $c = New-Case $h.name
@@ -819,9 +825,11 @@ foreach ($h in $holds) {
     Write-Host "SKIPPED $($h.name): a read-only file can be written by this user"
     continue
   }
-  [void](Add-Message $c $a1 -Group $h.groups[0])
+  $as = @{}
+  if ($h.Contains('noGroup')) { $as['AttributesAs'] = @() }
+  [void](Add-Message $c $a1 -Group $h.groups[0] @as)
   [void](Add-Message $c $old)
-  [void](Add-Message $c $a2 -Group $h.groups[1])
+  [void](Add-Message $c $a2 -Group $h.groups[1] @as)
   [void](Add-Message $c $b1 -Group $h.groups[2])
   Add-Plan $c 'delete-message' @{ do = 'log-writable' }
   $r = Start-Watch $c

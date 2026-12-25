@@ -27,8 +27,8 @@ this host's metadata service.
 
 The two stand-ins, for the metadata service and for SNS, run in this process on ports the kernel
 chose. The metadata stand-in serves AWS's documented shapes and answers 401 to a GET without the
-token its PUT gave. The SNS stand-in records each request whole, refuses a Publish that has no group
-or no deduplication ID, as AWS does for a FIFO topic. This file works out each request's Signature
+token its PUT gave. The SNS stand-in records each request whole, and refuses a Publish that has no
+group or no deduplication ID, as AWS does for a FIFO topic. This file works out each request's Signature
 Version 4 signature again with its own code, which the case of AWS's vectors holds to AWS's published
 results.
 """

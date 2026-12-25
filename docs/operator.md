@@ -9276,11 +9276,13 @@ would not see it.
 
 **The order of requests** (D204 F2, F3):
 
-- **A project's requests reach the keeper in the order they were sent.** Requests of two projects have no
-  order between them.
+- **A project's requests reach the keeper in the order Amazon SNS took them**, which is the order they were
+  sent in when each is sent after the one before it has succeeded. Requests of two projects have no order
+  between them.
 - **A request that cannot be finished holds up the later ones of its own project, and no other
   project's.** Amazon SQS gives out nothing more of a project while a message of it was read and not
-  deleted, until that message comes back, which the watch sets to 60 seconds.
+  deleted, until that message comes back, which the watch sets to 60 seconds after it was read. **While
+  `requests.log` cannot be written, every project's requests wait**, since none can be finished.
 - **Within one read**, when the watch leaves a message before its mark is in `requests.log`, since the log
   could not be read or written, it MUST leave the later messages of that project too, with no record, no
   line and no delete. A delete that fails holds back nothing in that read: the request's line is printed
@@ -9303,7 +9305,7 @@ would not see it.
 | Member | What it holds |
 |---|---|
 | `v` | The integer 1, the form's version |
-| `id` | A new UUIDv7 for each request, in lowercase, so the ids of a host's requests sort in the order they were made (D204 F2). It is the message's deduplication ID too. A second try carries the same one, so a reader drops a copy. A reader MUST take a UUID of any version (D204 F4) |
+| `id` | A new UUIDv7 for each request, in lowercase, so ids made in different milliseconds by one clock sort in the order they were made (D204 F2). It is the message's deduplication ID too. A second try carries the same one, so a reader drops a copy. A reader MUST take a UUID of any version (D204 F4) |
 | `project` | The project's name |
 | `host` | The host's name: `<project>` on `linux/arm64`, `<project>.<os>-<arch>` on any other platform |
 | `agent` | `codex` when `CODEX_THREAD_ID` is set and not empty, else `claude-code` when `CLAUDECODE` is, else `other` |
