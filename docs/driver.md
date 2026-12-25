@@ -758,7 +758,7 @@ and answers `nothing` (D55), which is all a driver that never answers `pending` 
 | Transport override | Optional text | As for place, from the same variable, and for the same reason. |
 
 **The result, from v1.14, is one of six, and there is no failure** (`PendingCheck` in the code's boundary; #0532,
-D197 W4):
+D197 W3, W4):
 
 | Result | When | What the CLI does with it |
 |---|---|---|
@@ -2056,7 +2056,7 @@ P32), with these differences:**
   goes on by the rule. **No record, and not on the list** (a registry changed by hand since the
   `create`): it does nothing, and the lease stays `pending`. `get` never makes a lease
   `unsatisfiable`. From v1.14 it answers `not_listed` there, and `not_approved` for a project on the list that
-  is not approved for the platform (#0532, D197 W4).
+  is not approved for the platform (#0532, D197 W3).
 - **It answers `started` when it started the run, one whose start had not returned within its bound
   included, and `not_started` when a run was due and it could not**: the program is not there, the record or the run's
   folder could not be written, `hosts.lock` or the run's lock could not be tried, or the start failed. A lock
@@ -3275,7 +3275,7 @@ with this release; the harness's change for it is E0.07-T04-S01's (pin P12).
 | C10 | With the project's `provision.lock` held by the check, a `create` or `get` starts nothing, and leaves the record's `state` and `last_attempt_at` as they were | [Starting a provisioning run](#starting-a-provisioning-run), step 2 |
 | C11 | A `get` of a `pending` lease leaves the lease state file byte for byte as it was, whether it starts the stand-in or not, and prints the lease as stored | [check_pending](#check_pending) |
 | C12 | A `get` of a `pending` lease whose host's record is `ready`, with `last_attempt_at` absent or 5 minutes or more before now, starts the stand-in once, with exactly `provision -Host <project>`; sets the record's `last_attempt_at` to now; leaves the lease state file byte for byte as it was, with no lease folder or alias file made; and prints the lease `pending`. A second `get` within 5 minutes starts nothing | [Starting a provisioning run](#starting-a-provisioning-run), from `check_pending` |
-| C13 | A `get` of a `pending` lease succeeds, exit 0 with the lease, when `hosts.json` is not valid, when `AGENTSPACE_PROVISION_CMD` names no file, and while the check holds `hosts.lock`; in each, it starts nothing and returns within 20 seconds. From v1.14 stderr holds exactly one warning line in the first, that the records could not be read, and in the second, that the try could not be started, and nothing in the third (D197 W4) | [check_pending](#check_pending) |
+| C13 | A `get` of a `pending` lease succeeds, exit 0 with the lease, when `hosts.json` is not valid, when `AGENTSPACE_PROVISION_CMD` names no file, and while the check holds `hosts.lock`; in each, it starts nothing and returns within 20 seconds. From v1.14 stderr holds exactly one warning line in the first, that the records could not be read, and in the second, that the try could not be started, and nothing in the third (D197 W3, W4) | [check_pending](#check_pending) |
 | C14 | `list` never starts the stand-in, whatever its leases' states | [The boundary](#the-boundary) |
 | C15 | `release` of a `pending` lease records it `released` with no `expires_at`, starts nothing and leaves the host registry as it was | [Release a lease](#release-a-lease) |
 | C16 | A `create` that would start a run, with `AGENTSPACE_PROVISION_CMD` naming no file, fails with `internal`, records no lease, and leaves the host registry as it was; its message has no path | [Starting a provisioning run](#starting-a-provisioning-run) |
@@ -3287,7 +3287,7 @@ with this release; the harness's change for it is E0.07-T04-S01's (pin P12).
 | C22 | With `hosts.lock` held by the check: a `create` for a listed project with no record, whose hold is let go after under 30 seconds, succeeds as C5 says once it is let go; one whose hold lasts past 30 seconds fails with `internal`, records no lease, leaves the host registry as it was and starts nothing | [Where it places a lease](#where-it-places-a-lease) |
 | C23 | A `create` for a listed project with no record, while the check holds the project's `provision.lock`, answers `pending`, adds the record `creating` with no `last_attempt_at`, and starts nothing | [Starting a provisioning run](#starting-a-provisioning-run), steps 2 and 4 |
 | C24 | A `create` for a project whose record is `creating` or `failed`, and that is not on the project list (none, or one that does not list it), answers `pending` and starts the stand-in once: the record wins over the list | [Where it places a lease](#where-it-places-a-lease) |
-| C25 | A `get` of a `pending` lease whose project has no record (the check removes it after the `create`): for a listed project, it adds the record `creating` and starts the stand-in once; for one not listed, it writes nothing to the host registry, starts nothing and prints the lease `pending`, exit 0, from v1.14 with the one warning line that says its project is not on the list (D197 W4) | [Starting a provisioning run](#starting-a-provisioning-run), from `check_pending` |
+| C25 | A `get` of a `pending` lease whose project has no record (the check removes it after the `create`): for a listed project, it adds the record `creating` and starts the stand-in once; for one not listed, it writes nothing to the host registry, starts nothing and prints the lease `pending`, exit 0, from v1.14 with the one warning line that says its project is not on the list (D197 W3) | [Starting a provisioning run](#starting-a-provisioning-run), from `check_pending` |
 | C26 | A `get` of a `pending` record with no `driver`, or with a `driver` the CLI does not have, written by the check, prints it, exit 0, starts nothing and leaves the host registry as it was | [check_pending](#check_pending) |
 | C27 | With no host's folder before the `create`, the driver made `hosts\<project>\` and the stand-in was started; the case never asserts on `provision.log`, since a stand-in writes no log (operator.md's `provision` case does) | [Starting a provisioning run](#starting-a-provisioning-run), the detached start |
 | C28 | A variable set only in the CLI's environment, under a name of the check's own that the logon environment does not hold, is absent from the stand-in's environment | [Starting a provisioning run](#starting-a-provisioning-run), the detached start |

@@ -528,7 +528,7 @@ agentspace lease <get or create>: warning: The lease's host is not ready: <why>
 | The command's last read found that the project has no host on the lease's platform and is not on the project list | `its project is not on agentspace's project list. agentspace's keeper can put that right. The lease stays pending; ask again once that is put right.` | When two polls in a row find it |
 | That read found the project on the list, with no host on the platform and no approval of it | `its project is not approved for the lease's platform. agentspace's keeper can put that right. The lease stays pending; ask again once that is put right.` | When two polls in a row find it |
 | That read could not read the host registry, or the project list when it needed it | `agentspace's host records or project list could not be read. agentspace's keeper can put that right. The lease stays pending; ask again once that is put right.` | When two polls in a row find it |
-| The command found a try due and could not start it, and no try has been started or has failed since | `a try at setting it up could not be started. agentspace's keeper can say why. The lease stays pending, and a later try can still place it.` | No |
+| The command found a try due and could not start it, and has not started one, or read of one that failed, since | `a try at setting it up could not be started. agentspace's keeper can say why. The lease stays pending, and a later try can still place it.` | No |
 | The last try failed at one of its steps, and no later try has begun | `the last try at setting it up failed at its <step> step. agentspace's keeper can say why. The lease stays pending, and a later try can still place it.` | No |
 | The last try found one of the three things above, and no later try has begun | `the last try at setting it up <found>. The lease stays pending.` | No |
 | An earlier try ended because AWS refused a command, and a new one has begun since | `AWS refused a command in an earlier try at setting it up, and a new try has begun since. The lease stays pending.` | No |
@@ -565,7 +565,10 @@ one line.
   with `ask again once that is put right`, it SHOULD NOT poll on before that.
 - **What it cannot tell, by design:**
   - **A try that could not be started leaves no note.** Only the command that tried to start it is told; another
-    command that watches the same host is not.
+    command that watches the same host is not. Such a start can be recorded before it fails, so that other
+    command, or a later one, can say of an earlier try that a new one has begun since when none is under way.
+  - **A try that another command starts is not told to a wait that could not start its own.** That wait still
+    says that a try could not be started, unless it later starts one itself or reads of one that failed.
   - **`create`'s own first start is not told.** A `create --wait` whose first start failed learns of it from
     the next one, due 5 minutes later, and a caller of `create` without `--wait` from a later `get`.
 
@@ -2638,7 +2641,7 @@ to check either, and goes with every other flag.
   does, with the lease printed `pending`, exit 0, and one warning line
   ([Why a lease stays pending](#why-a-lease-stays-pending)): from v1.13, when it finds that the last try at
   setting up the lease's host ended because AWS refused a command (D195 R4), and from v1.14, when two polls in
-  a row find the same one of the three things that only a person can put right (D197 W4). **The lease is
+  a row find the same one of the three things that only a person can put right (D197 W3). **The lease is
   not released**, and a later `get` still carries on placing it.
   **No new try starts until 5 minutes after the last one began**, so a `--wait` asked within them ends at
   once on a refusal, even when its cause has been put right by then. The caller asks again once they have
@@ -2966,7 +2969,7 @@ passed is printed as `expired`.
     **No new try starts until 5 minutes after the last one began**, nor, rarely, while another program holds
     the host registry's lock, so a wait asked then ends at once on that refusal, even when its cause has been
     put right by then. The caller asks again once the 5 minutes have passed.
-  - **The second, from v1.14** (#0532, D197 W4), is when two polls in a row, the first of the wait counted, find
+  - **The second, from v1.14** (#0532, D197 W3), is when two polls in a row, the first of the wait counted, find
     the same one of three things that only a person can put right: the project is not on the project list, or
     is not approved for the lease's platform, or the host records or the project list could not be read. It
     then ends as in the first case. **One such poll alone does not end it**, and any other answer between two
