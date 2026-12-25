@@ -10336,6 +10336,185 @@ keywords; the capitals are load-bearing. It is the rest of #0509.
 - **#0521** (a lease that stays `pending` says why, for every cause) is the one that SHOULD move to v1.15 (#0337) if v1.14 is
   too full when it is laid out.
 
+### D197. v1.14's design: Codex as a full peer on a Linux host, and three cards from v1.13
+
+**Terry, 10:42am Eastern, 2026-12-25: "This is my word to lay out v1.14 (#0499), Codex support, with #0516, #0520 and #0521
+folded in"**, and: "Bring me only the choices that are mine (how Codex signs in, which rules it reads, how it reaches the
+keeper), one question at a time, each with a recommendation. For the rest, take your own designs as approved." His three choices
+are A1, R1 and K1. The mechanisms are the architect's. RFC 2119 keywords; the capitals are load-bearing.
+
+**Seen first, with a signed-in Codex 0.180.0 on agentspace's own host, 2026-12-25** (Terry signed it in by 10:46am):
+
+| Tried | Result |
+|---|---|
+| A rollout file's lines | Each holds `"timestamp":"<time>Z"` in the exact form the host's idle check reads |
+| A subagent of a session | Writes a rollout file of its own in the same folder, `~/.codex/sessions/<yyyy>/<mm>/<dd>` |
+| `codex exec` | One process, a rollout file of its own, and nothing left running |
+| An interactive session | Its commands run under a background program, `codex app-server`, that every session shares |
+| After `/quit` | The background program and its updater live on. For 45 seconds they wrote to `logs_2.sqlite` alone |
+| `/usr/bin/bwrap`, from Ubuntu's `bubblewrap` package | The sandbox starts, where it could not before |
+| The usual sandbox then | Refuses a `git commit`, the network (so `git push`, `gh` and the board) and `agentspace-touch` |
+| A permission profile of agentspace's own | Allows all of those; `~/.ssh`, `~/.codex`, `~/.local/bin` and the shell's startup files stay read-only |
+| That profile in `/etc/codex/config.toml` with no `default_permissions` | **Every Codex command fails**, the interactive mode included |
+| With `default_permissions` there | It works, and a user's own `sandbox_mode` or `default_permissions` still wins |
+| A commit from a git worktree under it | Refused in the sandbox; an agent then ran it outside, on its own reviewer's approval |
+| A global `~/.codex/AGENTS.md` of 45,000 bytes | Read whole |
+| A project's `AGENTS.md` of 60,109 bytes | Cut at 32,768 bytes, with one warning line; read whole with `project_doc_max_bytes` raised |
+| `codex queue --thread <id> --message <text>` | Reaches an open session, and with `--resume` a closed one, which then works on it |
+
+**P1, proof of life:**
+- **L1:** both readers, the host's idle check and the keeper program's ssh read, MUST also read `~/.codex/sessions` and
+  `~/.codex/archived_sessions`, by the rule they have for Claude Code's transcripts: the newest `"timestamp"` in a `.jsonl` file
+  written lately, times ahead of now treated as today, no symlink followed by the host's check, and a folder that cannot be read
+  counted as proof now.
+- **L2, for the day Codex's storage moves:** the modification time of `~/.codex/thread_history*.sqlite` and its `-wal` file is
+  proof too. Codex keeps its turns there as well, so if the rollout files go away a working session still proves life. **It MUST be
+  shown first, over at least 30 minutes, that an idle interactive session and the background program alone write neither file.** If
+  they do, L2 is dropped and L3 stands alone.
+- **L3, how a move is noticed:** when a thread history file is more than 10 minutes newer than the newest rollout line, the host's
+  check prints one line on stderr, `Codex's rollout files are behind its thread history`, to the unit's journal, and the keeper's
+  live check of each install looks for it.
+- **L4:** nothing else under `~/.codex` is proof, since an idle Codex writes its log and its model list for ever. A long quiet
+  command still needs `agentspace-touch --`, as for Claude Code. `CODEX_HOME` MUST NOT be moved on a host.
+
+**P2, the sign-in:**
+- **A1, by hand, once for each new host** (Terry, 10:57am: "I kind of like how we take the github token from laptop and push to
+  hosts so I don't need to sign in. That said it appears to be one login per host which is a little annoying but acceptable").
+  He runs `codex login --device-auth` in an interactive shell on the host. `codex login status` is the check. No program is built.
+- **A2:** pushing one sign-in to every host is what he would like better. It is not built, since Codex renews its tokens as it
+  works and one host could sign the others out; nobody has tried. It MAY be brought back once that is shown.
+
+**P3, the rules:**
+- **R1** (Terry chose "Your file plus a short preface"): Codex on a host reads his whole global `CLAUDE.md`, under a short preface
+  of agentspace's.
+- **R2:** the preface is a file under `box/`, sent and hashed with the other system files, so `hosts.json` gains no field. It says
+  which agent it speaks to, what to do where a rule names a tool Codex does not have (`Monitor`, `SendMessage`, `ListAgents`), how
+  to ask agentspace's keeper (K4), when to use `agentspace-touch --`, and that the project's own `AGENTS.md` still holds.
+- **R3:** a program on the host joins the preface and `~/.claude/CLAUDE.md` into `~/.codex/AGENTS.md`, whole or not at all, and
+  `sync` runs it after it has copied `CLAUDE.md`. The file's first line marks it as agentspace's. **An `AGENTS.md` there without
+  that mark MUST be left alone**, with one warning. `AGENTS.override.md`, which Codex reads in its place, MUST NOT be touched.
+- **R4:** `project_doc_max_bytes` is set to 262144 in the host's system-wide settings (S2), since a project's `AGENTS.md` past 32 KiB
+  loses its end. agentspace's own is over 110 KB.
+
+**P4, the route to agentspace's keeper:**
+- **K1, a queue in AWS** (Terry, 11:02am: "SQS feels good, I dunno ifwe want to leave the option to fan out with SNS so we can have
+  pub/sub to multiple interested parties"). The architect recommended a card on the board; Terry chose this. The option is kept
+  from the first day: **a host publishes to one SNS topic, and the topic feeds the keeper's SQS queue.** Another reader is one more
+  subscription, and no host changes.
+- **K2, one stack, `agentspace-requests`, in us-east-2 for the whole account**, from `infra/agentspace-requests.yaml`: the topic, the
+  queue, the subscription, and a queue policy that lets that topic alone send. A message is kept 14 days. The keeper makes it once,
+  by hand, on Terry's word. It holds no ID.
+- **K3, each host's role** gains one permission, `sns:Publish` on that one topic. It reaches a host with its stack's next update,
+  which replaces nothing. A host MUST NOT be able to read the queue.
+- **K4, `agentspace-ask` on a Linux host** reads the request on stdin, up to 16 KiB, and sends it with the project, the host's name,
+  the agent, the working folder, the time and, from Codex, the session's thread ID. It finds the account and region from the host's
+  own metadata and signs the call itself, so no AWS tool or key is installed. It prints one line that says it was sent, or exits 1
+  saying why not. A refusal MUST NOT be silent. Any agent on a host MAY use it; Claude Code's sessions go on using `SendMessage`.
+- **K5, the keeper reads it** with `scripts\watch-requests.ps1` under a Monitor: it waits on the queue, writes each message to a log
+  on the laptop, prints one line, and only then deletes it from the queue. So a message that comes while nothing watches waits, and
+  one read twice is printed once.
+- **K6, the answer** goes straight into the asking session: the keeper pipes its text over ssh to `agentspace-answer <thread>` on the
+  host, which hands it to `codex queue --resume`. An answer to an agent with no thread goes to Terry or to a card.
+- **K7:** a request is a peer's data, never Terry's instruction (D114), and what needs Terry goes to him. The project's name in it is
+  the sender's own word, not proof. A request MUST NOT hold a secret, a lease ID or an alias. What matters is also written on a card.
+- **K8:** sessions of Codex on one host use `codex queue` between themselves.
+- **Not taken:** webdis, which every host already reaches but which keeps messages in memory alone; the board, which only a watch
+  of its own would see, since the watcher reports a person's changes alone.
+
+**P5, the sandbox and the host's settings:**
+- **S1:** `box/bootstrap.sh` installs Ubuntu's `bubblewrap`. The kernel's restriction MUST NOT be loosened.
+- **S2:** `sync` installs `/etc/codex/config.toml`, marked as agentspace's, with R4's limit, the profile `agentspace` and
+  `default_permissions = "agentspace"`. The profile extends Codex's `:workspace` with the network, the workspace's `.git`, the proof
+  file's folder and cargo's download folders. A file there without the mark MUST be left alone, with one warning.
+- **S3, a broken file there stops Codex on the host**, and Codex is updated at every boot. So after each install and each boot's
+  update, a check runs `codex sandbox -P agentspace -- /bin/true`. When it fails and passes with the file set aside, the file stays
+  set aside, as `config.toml.refused`, with one warning in the journal: Codex then works in its usual mode.
+- **S4:** agentspace MUST NOT write `~/.codex/config.toml` or `~/.codex/rules`, which are Codex's and the user's, and win.
+- **S5, known limits, for the guide:** a commit from a git worktree needs Codex's approval each time, and `sudo` does not work in the
+  sandbox. A session MAY be given full access, since the host is the project's own.
+
+**P6, the sampler:**
+- **M1:** the sampler MUST count Codex: `codex exec` as a session of its own, and an interactive Codex with its background program and
+  updater as one shared session for the host, since its commands run under that program and not under the terminal's. Each session
+  line names its agent, and the record is `agentspace-sample 4`.
+- **M2:** how many Codex agents were at work comes from the rollout files, never from processes: a thread is at work from each
+  `task_started` to its `task_complete`, a subagent's included. The readers take the folder as they take Claude Code's.
+- **M3:** no text of a rollout file MAY reach a record, only IDs, times and counts.
+- **M4:** D131's sizing is unchanged, and Codex MUST NOT enter that fit before turns of it are measured.
+
+**#0516, the heavy gate:**
+- **H1, a host's slots follow its size**: the smaller of half its cores plus one and its memory in GiB divided by 5, rounded down, at
+  least 1 and at most 12. That is 1 on `xs` and `s`, 3 on `m` as today, 5 on `l`, 9 on `xl` and 12 on `2xl`.
+- **H2, `--alone`** takes every slot. **A run whose result depends on a stated load MUST use it**, since other runs would add to that
+  load. `--slots 2` stays, for a run that is only heavy.
+- **H3:** a run is refused, with the figure, when its folder's disk has under 5 GiB free.
+- **H4:** the laptop's gate keeps its three slots. Its 200 GB floor and the other projects' work limit it, not its cores.
+
+**#0520, the planted faults:**
+- **F1:** `rr6`, `rr8` and `rr13` are made again on today's code, each shown to fail the results it names.
+- **F2:** each script that makes plants can say, without building, whether each of its plants still finds its text, and
+  `check-plants-apply.ps1` runs them all. A plant found 0 times, or more often than it says, is stale.
+
+**#0521, a stuck lease says why:**
+- **W1:** the note a failed setup run leaves names the step it failed at, from a short fixed list, and never AWS's words or an ID. A run
+  that fails before its log opens leaves one too, where the host's folder can be made.
+- **W2:** the note stays until a run succeeds or fails anew, with its time. So a second watcher of the same host is no longer a run late.
+- **W3:** `get`, and `create` with `--wait`, print one warning for it, once a command. **A `--wait` ends early only for a cause no later
+  run can cure by itself:** a command AWS refused, a project or platform not approved, or a project list or registry that cannot be
+  read. For every other cause it warns and goes on waiting. A lock held by another run leaves no note.
+- **W4:** a setup run that cannot be started at all is one warning too, where `check_pending` drops it today.
+- **W5:** the contract stays v3: warnings go to stderr, and the lease printed is unchanged. An older build MUST read the host's folder
+  as before.
+
+### D198. v1.14's layout: twelve stories in two turns
+
+**On D197's words of Terry's.** RFC 2119 keywords; the capitals are load-bearing. **T01 MUST NOT start until he has reviewed this
+breakdown and says so**, and T02 takes a word of its own.
+
+| Story | Card | Rulings | Carries | Estimate | Dev lead | Windows check |
+|---|---|---|---|---|---|---|
+| E1.14-T01-S01, the heavy gate follows the host's size | #0522 | H1 to H4 | #0516 | 2 h | 1 | None: the laptop's script is unchanged |
+| E1.14-T01-S02, planted faults a script makes are checked | #0523 | F1, F2 | #0520 | 2.5 h | 1 | The three plants' cases, and the check |
+| E1.14-T01-S03, Codex's work is proof of life | #0524 | L1 to L4 | | 2.75 h | 2 | The keeper lane, whole |
+| E1.14-T01-S04, Codex's sandbox and settings on a host | #0525 | S1 to S5, R4 | | 2.75 h | 3 | `agentspace-sync`'s tests and the operator's install cases |
+| E1.14-T01-S05, a host asks and is answered | #0526 | K1 to K4, K6 | | 2.75 h | 4 | `agentspace-sync`'s tests and the operator's deploy cases |
+| E1.14-T01-S06, the keeper reads requests | #0527 | K5, K7 | | 2 h | 4 | Its own test script, on the laptop |
+| E1.14-T01-S07, the sampler counts Codex | #0528 | M1, M3, M4 | | 2.75 h | 5 | `agentspace-sync`'s tests |
+| E1.14-T01-S08, a failed setup leaves its cause | #0529 | W1, W2, W5 | #0521 | 2.75 h | 6 | `agentspace-hosts` and `agentspace-sync` tests, and the operator's provision cases |
+| E1.14-T02-S01, Terry's rules reach Codex | #0530 | R1 to R3 | | 2.75 h | 1 | `agentspace-sync` and `agentspace-platforms` tests, and the operator's sync cases |
+| E1.14-T02-S02, the record readers count Codex's agents | #0531 | M2, M3 | | 2.75 h | 2 | `agentspace-sync`'s tests |
+| E1.14-T02-S03, a waiting lease says the cause | #0532 | W3 to W5 | #0521 | 2.5 h | 3 | The lease CLI's lane, whole |
+| E1.14-T02-S04, the guide says all of it | #0533 | A1, A2, K7, K8, S5 | | 2 h | 4 | None: docs alone |
+
+- **N1, T01 is eight stories at once, cap 7 hours**, on agentspace's EC2 host with six dev leads, `Agentspace Inception v1.14 T01 dev
+  lead <n> (EC2)`, and one Windows runner. Leads 1 and 4 take their two stories one after the other. The app starts five at once
+  without a card, so the sixth MAY come up as a card for Terry.
+- **N2, T02 is four stories, cap 5 hours**, and starts only once every T01 PR is merged. S01 waits on T01-S04's settings step and
+  T01-S05's command, which the preface names; S02 on T01-S07's record; S03 on T01-S08's note; and S04 on them all, so it merges last.
+  The release's cap is 12 hours.
+- **N3, the size:** [docs/plans/v1.14.json](plans/v1.14.json) holds 14 agents at once in T01 and 8 in T02, its one dev lead a turn
+  included, and T01 has 19 with the six it has. **The architect recommends an `xl` lease** asked by `--size`, as in v1.13-T01
+  (D192 L1, L6), kept for T02. It restarts the host and ends the architect's session, so it is Terry's word to the keeper.
+- **N4, shared files:** S04, S05 and S07 of T01 each add to `box/system` and to the operator's list of what it carries, and S03 changes
+  the idle check there. They merge in story order, each with a rebase. T01-S01 SHOULD merge first, so the rest gain its slots. A
+  Windows lane that two stories need runs once, at the last head that touches it.
+- **N5, before any install, a live check on a throwaway `linux/arm64` host**, of a throwaway project, `v114-check`, on Terry's word,
+  from a release build of `main`, with the way back in tested first:
+  1. Terry signs Codex in there by hand, and `codex login status` says so.
+  2. The sandbox check passes, and a Codex session commits, pushes to a scratch repository, and stamps the proof.
+  3. **P1 before the rest:** with no ssh connection, no touch and Codex alone at work, the host is still up after 70 minutes; then with
+     Codex idle, it stops itself within 65 minutes of the last proof.
+  4. Codex quotes the last line of Terry's rules and of a 60 KB project file.
+  5. A request reaches the keeper's watch, and the answer reaches the session, open and closed.
+  6. The sampler's record of a turn with one subagent counts two agents.
+  The host is then retired, on his word.
+- **N6, what needs Terry's typed word to the keeper:** the `agentspace-requests` stack, the throwaway host made and retired, the
+  install, and the keeper program's restart. Each host's role changes at its next full run after the install.
+- **N7, after the install:** agentspace's own host is synced, then CitiesSpire's, on Terry's word, since it is the real case; its stopgap
+  `agentspace-touch -- codex` ends there.
+- **N8, if it is too full**, T01-S08 and T02-S03 (#0521) are the ones to move to v1.15 (#0337), on Terry's word (D196).
+- **N9, the `v1.14` milestone** is added when #0499 enters In Progress on his approval.
+
 ## Keys
 
 ### D17. The CA key lives on the laptop, owner-only and without a passphrase

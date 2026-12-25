@@ -479,6 +479,15 @@ lease API: projects ask for compute and get a way to SSH in, without knowing wha
   Terry's word ("yeah, 1.14 please"; D196) and not laid out. v1.14 (#0499), Codex support, is next in order; it MUST NOT be laid out until he says so.
   **The architect who lays out v1.14 reads [docs/handoff-v1.14.md](docs/handoff-v1.14.md) first**, written anew on 2026-12-25;
   it stands alone.
+- **v1.14 (#0499), Codex support, is laid out on Terry's word** (10:42am Eastern, 2026-12-25: "This is my word to lay out v1.14
+  (#0499), Codex support"), its design D197 and its layout D198, for his review: twelve stories, #0522 to #0533, in Ready For Work,
+  in two turns on agentspace's EC2 host: T01's eight at once, #0522 to #0529, cap 7 hours, then T02's four, #0530 to #0533, cap 5
+  hours, once every T01 PR is merged. Its plan is [docs/plans/v1.14.json](docs/plans/v1.14.json). His three choices: Codex is signed
+  in by hand once for each new host; it reads his whole global `CLAUDE.md` under a short preface; and it reaches agentspace's keeper
+  through an SNS topic that feeds an SQS queue. **Each turn starts only when he says so**, and the `v1.14` milestone waits on his approval
+  putting #0499 In Progress. **No install MAY come before the keeper's live check on a throwaway host** (D198 N5). Codex is signed in on
+  agentspace's own host since that day. **The architect who runs it reads [docs/handoff-v1.14.md](docs/handoff-v1.14.md) first, then
+  D197 and D198**; where they differ, D197 and D198 are right.
 - **#0518, a `2xl` lease size (32 vCPUs, 128 GiB), and #0519, the name a session connects to, are merged into v1.13's T01**
   (2026-12-24; Terry put both there that day; D193, D194): #0518 as 82f5766d at 2:32pm Eastern and #0519 as 4b05ef0c at 2:35pm,
   each after its Windows check. `2xl` is asked by name, and no plan picks it. A session connects to
