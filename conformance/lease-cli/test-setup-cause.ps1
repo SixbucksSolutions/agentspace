@@ -19,7 +19,7 @@
 # build before #0532 fails every result that expects a line other than a refusal's. A build of the story MUST pass
 # every result line. The plants are in docs/conformance.md, "E1.14-T02-S03's cases and plants".
 #
-# Timing. A wait polls every 5 seconds and ends at its first poll past its bound, so a bound of 1 second lets it run to
+# Timing. A wait polls every 5 seconds and ends at its first poll past its bound, so a bound of 3 seconds lets it run to
 # its second poll, and one of 6 seconds to its third. A case that changes the home during a wait does so a fixed time
 # after the sign-in check answers, which is just before the first poll, or after the create's lease appears. Each change
 # falls halfway between two polls, so a laptop may be about 2 seconds late on either side.
@@ -205,10 +205,10 @@ foreach ($word in 'refused', 'not-listed', 'not-approved', 'unreadable', 'log', 
       Set-ScNote $lab $word $age.Ago
       $key = "$($age.Kind):$word"
       $ends = $key -ceq 'note:refused'
-      $bound = if ($ends) { $script:RrLong } elseif ($age.Kind -ceq 'note' -and $word -cin 'not-listed', 'not-approved', 'unreadable') { $script:RrShort } else { 1 }
-      $atLeast = if ($ends) { 0 } elseif ($bound -eq 1) { 4 } else { $bound }
+      $bound = if ($ends) { $script:RrLong } elseif ($age.Kind -ceq 'note' -and $word -cin 'not-listed', 'not-approved', 'unreadable') { $script:RrShort } else { 3 }
+      $atLeast = if ($ends) { 0 } elseif ($bound -eq 3) { 4 } else { $bound }
       $under = if ($ends) { 25 } else { 40 }
-      $how = if ($ends) { "ends at once, far before its bound of $bound seconds," } else { "runs to its bound of $bound second(s)" }
+      $how = if ($ends) { "ends at once, far before its bound of $bound seconds," } else { "runs to its bound of $bound seconds" }
 
       foreach ($wait in $false, $true) {
         $before = Get-LpSnapshot $lab
