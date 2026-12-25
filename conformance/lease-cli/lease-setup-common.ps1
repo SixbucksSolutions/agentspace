@@ -115,7 +115,7 @@ function Get-RrProblems {
     if ($State -ceq 'pending') { foreach ($k in 'reasons', 'expires_at', 'ssh') { if ($Run.Json.ContainsKey($k)) { $p.Add("The pending lease's document holds $k") } } }
   }
   $want = if ($Line) { (Get-ScWarning -Command $Line -Key $Key) + "`n" } else { '' }
-  if (($Run.Stderr -replace "`r`n", "`n") -cne $want) { $p.Add($(if ($Line) { "Stderr is not exactly the one warning line of lease $Line" } else { 'Stderr is not empty' })) }
+  if (($Run.Stderr -replace "`r`n", "`n") -cne $want) { $p.Add($(if ($Line) { "Stderr is not exactly the one warning line of lease ${Line}: $($Run.Stderr.Length) characters, not $($want.Length)" } else { "Stderr is not empty: $($Run.Stderr.Length) characters" })) }
   return , $p
 }
 function Add-RrSeconds($P, $Run, [double]$AtLeast, [double]$Under) {

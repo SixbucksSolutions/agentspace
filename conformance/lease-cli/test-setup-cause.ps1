@@ -20,9 +20,12 @@
 # every result line. The plants are in docs/conformance.md, "E1.14-T02-S03's cases and plants".
 #
 # Timing. A wait polls every 5 seconds and ends at its first poll past its bound, so a bound of 3 seconds lets it run to
-# its second poll, and one of 6 seconds to its third. A case that changes the home during a wait does so a fixed time
-# after the sign-in check answers, which is just before the first poll, or after the create's lease appears. Each change
-# falls halfway between two polls, so a laptop may be about 2 seconds late on either side.
+# its second poll, and one of 6 seconds to its third. A case that changes the home during a `get --wait` counts from the end
+# of the command's first poll, which it sees in hosts.lock: the home has none when the command starts, and the poll makes
+# it, holds it while it reads the registry and the project list and looks for the operator program, and lets it go. So
+# the first poll has read the home as the case wrote it, however slowly the command started. The first change comes a
+# second later, 4 seconds before the second poll, and each later one about halfway between two polls. A `create --wait`
+# case counts from when the create's lease appears.
 #
 # SAFETY. The harness points USERPROFILE, HOME, LOCALAPPDATA and APPDATA into a throwaway home. No check starts a real
 # run: every command here is given AGENTSPACE_PROVISION_CMD naming a stand-in under the home that records what it is
@@ -66,30 +69,28 @@ function Get-ScMissingProgram($Lab) { Join-Path $Lab.Root 'standins\no-such-file
 
 # ---- What changes during a wait --------------------------------------------------------------------------------------
 
-function Get-ScMarkerPath($Lab) { Join-Path $Lab.Root 'signin-answered.txt' }
-# An AWS stand-in that writes the marker each time, just before it answers the sign-in check.
-function New-ScSignIn {
-  param([Parameter(Mandatory)]$Lab, [string]$Answer = 'works', [int]$WorksFirst = 0)
-  $marker = (Assert-ConformancePath -ConformanceHome $Lab -Path (Get-ScMarkerPath $Lab)).Replace("'", "''")
-  New-ConformanceAwsStandIn -ConformanceHome $Lab -Name 'si' -Answer $Answer -WorksFirst $WorksFirst -BeforeAnswer "[IO.File]::WriteAllText('$marker', 'answered')"
-}
-
-# Waits for its trigger, then makes each step At seconds after it, in order. The trigger is the marker of the sign-in
-# stand-in ('signin'), or a lease state file that holds more than -Leases records ('newlease'). A step is Do = 'write'
+# Waits for its trigger, then makes each step At seconds after it, in order. The trigger is the end of the command's
+# first poll ('firstpoll'), which is when hosts.lock is there and nobody holds it, so the home MUST have none when this
+# is called; or a lease state file that holds more than -Leases records ('newlease'). A step is Do = 'write'
 # (Path, Text), 'delete' (Path, a file or an empty folder) or 'ready' (Id: that lease rewritten ready, under the lease
 # state lock).
 function Start-ScSteps {
-  param([Parameter(Mandatory)]$Lab, [Parameter(Mandatory)][ValidateSet('signin', 'newlease')][string]$Trigger, [Parameter(Mandatory)][hashtable[]]$Steps, [int]$Leases = 0)
+  param([Parameter(Mandatory)]$Lab, [Parameter(Mandatory)][ValidateSet('firstpoll', 'newlease')][string]$Trigger, [Parameter(Mandatory)][hashtable[]]$Steps, [int]$Leases = 0)
   foreach ($s in $Steps) { if ($s.ContainsKey('Path')) { [void](Assert-ConformancePath -ConformanceHome $Lab -Path $s.Path) } }
-  $marker = Assert-ConformancePath -ConformanceHome $Lab -Path (Get-ScMarkerPath $Lab)
+  $hostsLock = Assert-ConformancePath -ConformanceHome $Lab -Path (Get-PvHostsLockPath $Lab)
+  if ($Trigger -ceq 'firstpoll' -and (Test-Path -LiteralPath $hostsLock)) { throw 'The home already has a hosts.lock, so it cannot show the first poll.' }
   $statePath = Assert-ConformancePath -ConformanceHome $Lab -Path (Get-CcStatePath $Lab)
   $lockPath = Assert-ConformancePath -ConformanceHome $Lab -Path (Join-Path $Lab.StateDir 'leases.lock')
-  Start-ThreadJob -ArgumentList $marker, $statePath, $lockPath, $Trigger, $Leases, $Steps -ScriptBlock {
-    param($marker, $statePath, $lockPath, $trigger, $leases, $steps)
+  Start-ThreadJob -ArgumentList $hostsLock, $statePath, $lockPath, $Trigger, $Leases, $Steps -ScriptBlock {
+    param($hostsLock, $statePath, $lockPath, $trigger, $leases, $steps)
     $utf8 = [Text.UTF8Encoding]::new($false)
     $deadline = [DateTime]::UtcNow.AddSeconds(60)
     while ($true) {
-      if ($trigger -ceq 'signin') { if (Test-Path -LiteralPath $marker) { break } }
+      if ($trigger -ceq 'firstpoll') {
+        # The command holds the file with no sharing, so this open works only once the poll has let it go. It is closed
+        # at once, seconds before the next poll.
+        try { [IO.FileStream]::new($hostsLock, [IO.FileMode]::Open, [IO.FileAccess]::Read, [IO.FileShare]'ReadWrite, Delete').Dispose(); break } catch { }
+      }
       else {
         # Shares everything, so that this read never stops the command's own write of the file.
         try {
@@ -174,12 +175,6 @@ function Receive-ScGet($Job) {
   if ($null -eq $r) { return [pscustomobject]@{ ExitCode = -1; Stdout = ''; Stderr = ''; Seconds = 0; Json = $null } }
   $r | Add-Member -NotePropertyName Json -NotePropertyValue (ConvertFrom-CcJson $r.Stdout)
   $r
-}
-
-# `get` with --wait, the sign-in answered by the stand-in whose marker times the case's changes.
-function Invoke-ScWait {
-  param([Parameter(Mandatory)]$Lab, [Parameter(Mandatory)][string]$Id, [Parameter(Mandatory)]$StandIn, [Parameter(Mandatory)][string]$SignIn, [Parameter(Mandatory)][int]$Bound)
-  Invoke-PvLease -Lab $Lab -Arguments @('get', $Id, '--wait') -StandIn $StandIn -EnvVars @{ AGENTSPACE_WAIT_SECONDS = [string]$Bound; AGENTSPACE_AWS_CMD = $SignIn }
 }
 
 # ---- What check_pending finds ---------------------------------------------------------------------------------------
@@ -269,15 +264,14 @@ Use-PvLab -Name "get ($getSec; D197 W1 to W5): With a run due and a folder where
   foreach ($x in (Get-PvNoStartProblems -StandIn $standIn)) { $p.Add($x) }
   return , $p
 }
-Use-PvLab -Name "get --wait ($getSec; D197 W1 to W5): A start that failed at the first poll and then works is forgotten: with that folder gone before the second poll, the wait starts the run, runs to its bound and prints no line" -Body {
+Use-PvLab -Name "get --wait ($getSec; D197 W1 to W5): A start that failed at the first poll and then works is forgotten: with the operator program missing until after it, the wait starts the run at the second poll, runs to its bound and prints no line" -Body {
   param($lab)
   $lease = Initialize-RrHome -Lab $lab -LastAttemptAt (Get-PvAgo 600)
-  $lockPath = Get-PvHostsLockPath $lab
-  New-Item -ItemType Directory -Force -Path (Assert-ConformancePath -ConformanceHome $lab -Path $lockPath) | Out-Null
   $standIn = New-PvStandIn -Lab $lab -Name 'run'
-  $signIn = New-ScSignIn -Lab $lab
-  $job = Start-ScSteps -Lab $lab -Trigger 'signin' -Steps @(@{ At = 2.5; Do = 'delete'; Path = $lockPath })
-  $run = Invoke-ScWait -Lab $lab -Id $lease['id'] -StandIn $standIn -SignIn $signIn -Bound 12
+  $program = [IO.File]::ReadAllText($standIn.Path)
+  Remove-Item -LiteralPath (Assert-ConformancePath -ConformanceHome $lab -Path $standIn.Path) -Force
+  $job = Start-ScSteps -Lab $lab -Trigger 'firstpoll' -Steps @((New-ScWrite 1 $standIn.Path $program))
+  $run = Invoke-RrGet $lab $lease['id'] $standIn -Wait -Bound 12
   $p = Get-RrProblems -Run $run -Id $lease['id']
   foreach ($x in (Get-ScStepProblems $job)) { $p.Add($x) }
   Add-RrSeconds $p $run 12 45
@@ -316,10 +310,9 @@ Use-PvLab -Name "get --wait ($getSec; D197 W1 to W5): A host registry that canno
   param($lab)
   $lease = Initialize-RrHome -Lab $lab
   Set-ScHosts $lab $script:ScBadHosts
-  $signIn = New-ScSignIn -Lab $lab
-  $job = Start-ScSteps -Lab $lab -Trigger 'signin' -Steps @(
-    (New-ScWrite 2.5 (Get-PvHostsPath $lab) (Get-ScHostsText)), (New-ScReady 8 $lease['id']))
-  $run = Invoke-ScWait -Lab $lab -Id $lease['id'] -StandIn (New-PvStandIn -Lab $lab -Name 'tripwire') -SignIn $signIn -Bound $script:RrLong
+  $job = Start-ScSteps -Lab $lab -Trigger 'firstpoll' -Steps @(
+    (New-ScWrite 1 (Get-PvHostsPath $lab) (Get-ScHostsText)), (New-ScReady 8 $lease['id']))
+  $run = Invoke-RrGet $lab $lease['id'] (New-PvStandIn -Lab $lab -Name 'tripwire') -Wait -Bound $script:RrLong
   $p = Get-RrProblems -Run $run -Id $lease['id'] -State 'ready'
   foreach ($x in (Get-ScStepProblems $job)) { $p.Add($x) }
   Add-RrSeconds $p $run 8 35
@@ -329,10 +322,9 @@ Use-PvLab -Name "get --wait ($getSec; D197 W1 to W5): The same registry, unreada
   param($lab)
   $lease = Initialize-RrHome -Lab $lab
   Set-ScHosts $lab $script:ScBadHosts
-  $signIn = New-ScSignIn -Lab $lab
-  $job = Start-ScSteps -Lab $lab -Trigger 'signin' -Steps @(
+  $job = Start-ScSteps -Lab $lab -Trigger 'firstpoll' -Steps @(
     (New-ScWrite 8 (Get-PvHostsPath $lab) (Get-ScHostsText)), (New-ScReady 13 $lease['id']))
-  $run = Invoke-ScWait -Lab $lab -Id $lease['id'] -StandIn (New-PvStandIn -Lab $lab -Name 'tripwire') -SignIn $signIn -Bound $script:RrLong
+  $run = Invoke-RrGet $lab $lease['id'] (New-PvStandIn -Lab $lab -Name 'tripwire') -Wait -Bound $script:RrLong
   $p = Get-RrProblems -Run $run -Id $lease['id'] -Line 'get' -Key 'check:unreadable'
   foreach ($x in (Get-ScStepProblems $job)) { $p.Add($x) }
   Add-RrSeconds $p $run 4 25
@@ -345,10 +337,9 @@ Use-PvLab -Name "get --wait ($getSec; D197 W1 to W5): A project list that cannot
   Set-ScList $lab $script:ScBadList
   # With no record the list is read at every check, and with the run lock held none starts, which would add a record.
   [void](Open-PvLock -Lab $lab -Path (Get-LpProvisionLock -Lab $lab -Project $script:RrProject -Platform $script:RrArm))
-  $signIn = New-ScSignIn -Lab $lab
-  $job = Start-ScSteps -Lab $lab -Trigger 'signin' -Steps @(
-    (New-ScWrite 2.5 (Get-PvProjectsPath $lab) (Get-ScListText $script:RrProject)), (New-ScReady 8 $lease['id']))
-  $run = Invoke-ScWait -Lab $lab -Id $lease['id'] -StandIn (New-PvStandIn -Lab $lab -Name 'tripwire') -SignIn $signIn -Bound $script:RrLong
+  $job = Start-ScSteps -Lab $lab -Trigger 'firstpoll' -Steps @(
+    (New-ScWrite 1 (Get-PvProjectsPath $lab) (Get-ScListText $script:RrProject)), (New-ScReady 8 $lease['id']))
+  $run = Invoke-RrGet $lab $lease['id'] (New-PvStandIn -Lab $lab -Name 'tripwire') -Wait -Bound $script:RrLong
   $p = Get-RrProblems -Run $run -Id $lease['id'] -State 'ready'
   foreach ($x in (Get-ScStepProblems $job)) { $p.Add($x) }
   Add-RrSeconds $p $run 8 35
@@ -360,10 +351,9 @@ Use-PvLab -Name "get --wait ($getSec; D197 W1 to W5): A good read between two ba
   Set-ScHosts $lab $script:ScBadHosts
   $path = Get-PvHostsPath $lab
   $good = Get-ScHostsText
-  $signIn = New-ScSignIn -Lab $lab
-  $job = Start-ScSteps -Lab $lab -Trigger 'signin' -Steps @(
-    (New-ScWrite 2.5 $path $good), (New-ScWrite 7.5 $path $script:ScBadHosts), (New-ScWrite 12.5 $path $good), (New-ScReady 17.5 $lease['id']))
-  $run = Invoke-ScWait -Lab $lab -Id $lease['id'] -StandIn (New-PvStandIn -Lab $lab -Name 'tripwire') -SignIn $signIn -Bound 60
+  $job = Start-ScSteps -Lab $lab -Trigger 'firstpoll' -Steps @(
+    (New-ScWrite 1 $path $good), (New-ScWrite 7.5 $path $script:ScBadHosts), (New-ScWrite 12.5 $path $good), (New-ScReady 17.5 $lease['id']))
+  $run = Invoke-RrGet $lab $lease['id'] (New-PvStandIn -Lab $lab -Name 'tripwire') -Wait -Bound 60
   $p = Get-RrProblems -Run $run -Id $lease['id'] -State 'ready'
   foreach ($x in (Get-ScStepProblems $job)) { $p.Add($x) }
   Add-RrSeconds $p $run 17 50
@@ -376,10 +366,9 @@ Use-PvLab -Name "get --wait ($getSec; D197 W1 to W5): Two polls in a row MUST fi
   $path = Get-PvProjectsPath $lab
   $other = Get-ScListText 'someone-else'
   Set-ScList $lab $other
-  $signIn = New-ScSignIn -Lab $lab
-  $job = Start-ScSteps -Lab $lab -Trigger 'signin' -Steps @(
-    (New-ScWrite 2.5 $path $script:ScBadList), (New-ScWrite 7.5 $path $other), (New-ScReady 12.5 $lease['id']))
-  $run = Invoke-ScWait -Lab $lab -Id $lease['id'] -StandIn (New-PvStandIn -Lab $lab -Name 'tripwire') -SignIn $signIn -Bound 60
+  $job = Start-ScSteps -Lab $lab -Trigger 'firstpoll' -Steps @(
+    (New-ScWrite 1 $path $script:ScBadList), (New-ScWrite 7.5 $path $other), (New-ScReady 12.5 $lease['id']))
+  $run = Invoke-RrGet $lab $lease['id'] (New-PvStandIn -Lab $lab -Name 'tripwire') -Wait -Bound 60
   $p = Get-RrProblems -Run $run -Id $lease['id'] -State 'ready'
   foreach ($x in (Get-ScStepProblems $job)) { $p.Add($x) }
   Add-RrSeconds $p $run 12 45
@@ -391,9 +380,8 @@ Use-PvLab -Name "get --wait ($getSec; D197 W1 to W5): A lease that becomes ready
   param($lab)
   $lease = Initialize-RrHome -Lab $lab
   Set-ScNote $lab 'bootstrap' 30
-  $signIn = New-ScSignIn -Lab $lab
-  $job = Start-ScSteps -Lab $lab -Trigger 'signin' -Steps @((New-ScReady 2.5 $lease['id']))
-  $run = Invoke-ScWait -Lab $lab -Id $lease['id'] -StandIn (New-PvStandIn -Lab $lab -Name 'tripwire') -SignIn $signIn -Bound $script:RrLong
+  $job = Start-ScSteps -Lab $lab -Trigger 'firstpoll' -Steps @((New-ScReady 1 $lease['id']))
+  $run = Invoke-RrGet $lab $lease['id'] (New-PvStandIn -Lab $lab -Name 'tripwire') -Wait -Bound $script:RrLong
   $p = Get-RrProblems -Run $run -Id $lease['id'] -State 'ready'
   foreach ($x in (Get-ScStepProblems $job)) { $p.Add($x) }
   Add-RrSeconds $p $run 3 30
@@ -403,9 +391,8 @@ Use-PvLab -Name "get --wait ($getSec; D197 W1 to W5): A note that is gone by the
   param($lab)
   $lease = Initialize-RrHome -Lab $lab
   Set-ScNote $lab 'bootstrap' 30
-  $signIn = New-ScSignIn -Lab $lab
-  $job = Start-ScSteps -Lab $lab -Trigger 'signin' -Steps @(@{ At = 2.5; Do = 'delete'; Path = (Get-RrNotePath $lab) })
-  $run = Invoke-ScWait -Lab $lab -Id $lease['id'] -StandIn (New-PvStandIn -Lab $lab -Name 'tripwire') -SignIn $signIn -Bound 8
+  $job = Start-ScSteps -Lab $lab -Trigger 'firstpoll' -Steps @(@{ At = 1; Do = 'delete'; Path = (Get-RrNotePath $lab) })
+  $run = Invoke-RrGet $lab $lease['id'] (New-PvStandIn -Lab $lab -Name 'tripwire') -Wait -Bound 8
   $p = Get-RrProblems -Run $run -Id $lease['id']
   foreach ($x in (Get-ScStepProblems $job)) { $p.Add($x) }
   Add-RrSeconds $p $run 8 40
@@ -415,9 +402,8 @@ Use-PvLab -Name "get --wait ($getSec; D197 W1 to W5): A note of bootstrap that b
   param($lab)
   $lease = Initialize-RrHome -Lab $lab
   Set-ScNote $lab 'bootstrap' 30
-  $signIn = New-ScSignIn -Lab $lab
-  $job = Start-ScSteps -Lab $lab -Trigger 'signin' -Steps @((New-ScWrite 2.5 (Get-RrNotePath $lab) (Get-ScNoteText 'sync' (Get-PvAgo 20))))
-  $run = Invoke-ScWait -Lab $lab -Id $lease['id'] -StandIn (New-PvStandIn -Lab $lab -Name 'tripwire') -SignIn $signIn -Bound 8
+  $job = Start-ScSteps -Lab $lab -Trigger 'firstpoll' -Steps @((New-ScWrite 1 (Get-RrNotePath $lab) (Get-ScNoteText 'sync' (Get-PvAgo 20))))
+  $run = Invoke-RrGet $lab $lease['id'] (New-PvStandIn -Lab $lab -Name 'tripwire') -Wait -Bound 8
   $p = Get-RrProblems -Run $run -Id $lease['id'] -Line 'get' -Key 'note:sync'
   foreach ($x in (Get-ScStepProblems $job)) { $p.Add($x) }
   Add-RrSeconds $p $run 8 40
@@ -429,9 +415,8 @@ Use-PvLab -Name "get --wait ($getSec; D197 W1 to W5): A registry that becomes un
   param($lab)
   $lease = Initialize-RrHome -Lab $lab
   Set-ScNote $lab 'bootstrap' 30
-  $signIn = New-ScSignIn -Lab $lab
-  $job = Start-ScSteps -Lab $lab -Trigger 'signin' -Steps @((New-ScWrite 2.5 (Get-PvHostsPath $lab) $script:ScBadHosts))
-  $run = Invoke-ScWait -Lab $lab -Id $lease['id'] -StandIn (New-PvStandIn -Lab $lab -Name 'tripwire') -SignIn $signIn -Bound $script:RrLong
+  $job = Start-ScSteps -Lab $lab -Trigger 'firstpoll' -Steps @((New-ScWrite 1 (Get-PvHostsPath $lab) $script:ScBadHosts))
+  $run = Invoke-RrGet $lab $lease['id'] (New-PvStandIn -Lab $lab -Name 'tripwire') -Wait -Bound $script:RrLong
   $p = Get-RrProblems -Run $run -Id $lease['id'] -Line 'get' -Key 'check:unreadable'
   foreach ($x in (Get-ScStepProblems $job)) { $p.Add($x) }
   Add-RrSeconds $p $run 9 30
@@ -460,9 +445,8 @@ foreach ($w in @(
 Use-PvLab -Name "get --wait ($getSec; D197 W1 to W5): A start that failed is still the line when later polls find no run due and no note (plant wl5-start-error-dropped)" -Body {
   param($lab)
   $lease = Initialize-RrHome -Lab $lab -LastAttemptAt (Get-PvAgo 600)
-  $signIn = New-ScSignIn -Lab $lab
-  $job = Start-ScSteps -Lab $lab -Trigger 'signin' -Steps @((New-ScWrite 2.5 (Get-PvHostsPath $lab) (Get-ScHostsText)))
-  $run = Invoke-ScWait -Lab $lab -Id $lease['id'] -StandIn @{ Path = (Get-ScMissingProgram $lab) } -SignIn $signIn -Bound 8
+  $job = Start-ScSteps -Lab $lab -Trigger 'firstpoll' -Steps @((New-ScWrite 1 (Get-PvHostsPath $lab) (Get-ScHostsText)))
+  $run = Invoke-RrGet $lab $lease['id'] @{ Path = (Get-ScMissingProgram $lab) } -Wait -Bound 8
   $p = Get-RrProblems -Run $run -Id $lease['id'] -Line 'get' -Key 'not-started'
   foreach ($x in (Get-ScStepProblems $job)) { $p.Add($x) }
   Add-RrSeconds $p $run 8 40
@@ -471,11 +455,10 @@ Use-PvLab -Name "get --wait ($getSec; D197 W1 to W5): A start that failed is sti
 Use-PvLab -Name "get --wait ($getSec; D197 W1 to W5): A note that counts, read at a later poll that finds no run due, replaces a start that failed (plant wl1-step-note-ends-wait)" -Body {
   param($lab)
   $lease = Initialize-RrHome -Lab $lab -LastAttemptAt (Get-PvAgo 600)
-  $signIn = New-ScSignIn -Lab $lab
   # The note first: its time is after the last_attempt_at of both records.
-  $job = Start-ScSteps -Lab $lab -Trigger 'signin' -Steps @(
-    (New-ScWrite 2.5 (Get-RrNotePath $lab) (Get-ScNoteText 'bootstrap' (Get-PvAgo 30))), (New-ScWrite 2.5 (Get-PvHostsPath $lab) (Get-ScHostsText)))
-  $run = Invoke-ScWait -Lab $lab -Id $lease['id'] -StandIn @{ Path = (Get-ScMissingProgram $lab) } -SignIn $signIn -Bound 8
+  $job = Start-ScSteps -Lab $lab -Trigger 'firstpoll' -Steps @(
+    (New-ScWrite 1 (Get-RrNotePath $lab) (Get-ScNoteText 'bootstrap' (Get-PvAgo 30))), (New-ScWrite 1 (Get-PvHostsPath $lab) (Get-ScHostsText)))
+  $run = Invoke-RrGet $lab $lease['id'] @{ Path = (Get-ScMissingProgram $lab) } -Wait -Bound 8
   $p = Get-RrProblems -Run $run -Id $lease['id'] -Line 'get' -Key 'note:bootstrap'
   foreach ($x in (Get-ScStepProblems $job)) { $p.Add($x) }
   Add-RrSeconds $p $run 8 40
@@ -487,8 +470,8 @@ Use-PvLab -Name "get --wait ($getSec; D197 W1 to W5): A wait that fails, its sig
   param($lab)
   $lease = Initialize-RrHome -Lab $lab
   Set-ScNote $lab 'bootstrap' 30
-  $signIn = New-ScSignIn -Lab $lab -Answer 'session-expired' -WorksFirst 1
-  $run = Invoke-ScWait -Lab $lab -Id $lease['id'] -StandIn (New-PvStandIn -Lab $lab -Name 'tripwire') -SignIn $signIn -Bound $script:RrLong
+  $signIn = New-ConformanceAwsStandIn -ConformanceHome $lab -Name 'si' -Answer 'session-expired' -WorksFirst 1
+  $run = Invoke-PvLease -Lab $lab -Arguments @('get', $lease['id'], '--wait') -StandIn (New-PvStandIn -Lab $lab -Name 'tripwire') -EnvVars @{ AGENTSPACE_WAIT_SECONDS = [string]$script:RrLong; AGENTSPACE_AWS_CMD = $signIn }
   $p = [System.Collections.Generic.List[string]]::new()
   if (-not (Test-CcFailure $run 1 'sign_in_expired')) { $p.Add("It did not fail with sign_in_expired and that document alone: exit $($run.ExitCode), stderr $($run.Stderr.Length) characters") }
   Add-RrSeconds $p $run 18 45

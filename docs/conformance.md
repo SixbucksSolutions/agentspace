@@ -6329,9 +6329,9 @@ what the driver's check of a pending lease finds, and for a try that could not b
 refusal of the current try, and when two polls in a row find the same one of not listed, not approved and unreadable.
 Stdout, the exit code and the schemas do not change. **A build before #0532 fails every result that expects a line
 other than a refusal's, and a build with it MUST pass every result line.** A case compares stderr with the exact line,
-byte for byte but for the line ending, and MUST NOT accept any other. A case that changes the home during a wait does so
-a fixed time after the home's AWS stand-in answers the sign-in check, or after the create's lease appears, halfway
-between two polls.
+byte for byte but for the line ending, and MUST NOT accept any other. A case that changes the home during a `get --wait`
+counts from the end of the command's first poll, which it sees in `hosts.lock`, and one during a `create --wait` from when
+the create's lease appears.
 
 | File | Cases it holds, or what changed | Spec section | Card |
 |---|---|---|---|
