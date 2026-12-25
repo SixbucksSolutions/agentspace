@@ -1,0 +1,24 @@
+diff --git a/crates/agentspace-driver-ec2/src/host.rs b/crates/agentspace-driver-ec2/src/host.rs
+index 55f1de6..b99b7bd 100644
+--- a/crates/agentspace-driver-ec2/src/host.rs
++++ b/crates/agentspace-driver-ec2/src/host.rs
+@@ -531,7 +531,7 @@ pub fn check_pending(ctx: &Context, lease: &LeaseRef, detach: &SharedDetach) ->
+     };
+     // It fails for an operator program that cannot be found or a registry that cannot be written.
+     let Ok(recorded) = record_run(ctx, &key, &mut registry, record, &held) else {
+-        return PendingCheck::NotStarted;
++        return PendingCheck::Nothing;
+     };
+     drop(held);
+     match recorded {
+@@ -540,8 +540,8 @@ pub fn check_pending(ctx: &Context, lease: &LeaseRef, detach: &SharedDetach) ->
+         Recorded::Start(run) => {
+             let bound = CHECK_BOUND.saturating_sub(begun.elapsed());
+             match start_run(ctx, &key, run, detach, bound) {
+-                StartOutcome::Started => PendingCheck::Started,
+-                StartOutcome::NotBegun | StartOutcome::Failed => PendingCheck::NotStarted,
++                StartOutcome::Started | StartOutcome::Failed => PendingCheck::Started,
++                StartOutcome::NotBegun => PendingCheck::NotStarted,
+             }
+         }
+     }

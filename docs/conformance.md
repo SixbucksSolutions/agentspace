@@ -6335,10 +6335,37 @@ between two polls.
 
 | File | Cases it holds, or what changed | Spec section | Card |
 |---|---|---|---|
-| `conformance/lease-cli/test-setup-cause.ps1`, new | 101 results, in about 15 minutes: a note of each of the eleven words, older than the record's `last_attempt_at` and written since, for `get`, `get --wait` and `create --wait`, and a plain `create` (67); not listed, not approved, an unreadable registry and an unreadable project list, for the three commands (12); no operator program, for the three commands, and a `hosts.lock` that cannot be opened (5); two waits on one host (1); one bad read, two, and two that are not in a row or not of one cause (5); a lease that becomes ready, a note that goes and one that changes (3); which line wins (7); and a wait that fails (1) | [lease-api.md, agentspace lease get](lease-api.md#agentspace-lease-get), [driver.md, check_setup](driver.md#check_setup) and [check_pending](driver.md#check_pending) | #0532 |
-| `conformance/lease-cli/lease-setup-common.ps1`, new | No results of its own: the exact warning lines, and the helpers that `test-run-refused-note.ps1` held, moved here for both files | [lease-api.md, agentspace lease get](lease-api.md#agentspace-lease-get) | #0532 |
+| `conformance/lease-cli/test-setup-cause-notes.ps1`, new | 51 results, in about 5 minutes: a note of each of the eleven words, older than the record's `last_attempt_at` and written since, for `get` and `get --wait` (44); the same for `create --wait` with a note of `refused`, `bootstrap` and `not-listed` alone, since it waits through the same code (6); and a plain `create` (1) | [lease-api.md, agentspace lease get](lease-api.md#agentspace-lease-get), [driver.md, check_setup](driver.md#check_setup) | #0532 |
+| `conformance/lease-cli/test-setup-cause.ps1`, new | 34 results, in about 7 minutes: not listed, not approved, an unreadable registry and an unreadable project list, for the three commands (12); no operator program, for the three commands, and a `hosts.lock` that cannot be opened (5); two waits on one host (1); one bad read, two, and two that are not in a row or not of one cause (5); a lease that becomes ready, a note that goes and one that changes (3); which line wins (7); and a wait that fails (1) | [lease-api.md, agentspace lease get](lease-api.md#agentspace-lease-get), [driver.md, check_setup](driver.md#check_setup) and [check_pending](driver.md#check_pending) | #0532 |
+| `conformance/lease-cli/lease-setup-common.ps1`, new | No results of its own: the exact warning lines, the helpers that `test-run-refused-note.ps1` held, moved here, and the writers of a note of any word, for the three files | [lease-api.md, agentspace lease get](lease-api.md#agentspace-lease-get) | #0532 |
 | `conformance/lease-cli/test-run-refused-note.ps1`, changed | 24 results, as before. Seven expect a line where they expected an empty stderr: the four of a refusal's note older than `last_attempt_at`, and the three of a note of `bootstrap` | [lease-api.md, agentspace lease get](lease-api.md#agentspace-lease-get) | #0532 |
 | `conformance/lease-cli/test-unmet-pending-get-list-release.ps1`, changed | No result added or dropped. Six expect a line where they expected an empty stderr: C13's `hosts.json` and `projects.json` that cannot be read and its missing program, C19's missing program, and C25's two of a project that is not listed | [lease-api.md, agentspace lease get](lease-api.md#agentspace-lease-get) | #0532 |
+
+**The plants** (one fault each; a result's tag names the plants it MUST fail under). Their patches are `wl1` to `wl10`
+in `conformance/lease-cli/plants/patches`; that folder's README gives the file each one edits and the Rust tests it
+fails. A result under "Also fails" carries no tag of the plant, and `scripts\plant-verdict.ps1` counts it as untagged.
+
+| Plant | The fault | The results tagged with it | Also fails |
+|---|---|---|---|
+| `wl1-step-note-ends-wait` | A note of a step ends a wait, as a refusal's does | In the notes file, `get --wait` for each of the seven step words written since, and `create --wait` for `bootstrap`; in the other, the lease that becomes ready, the note that goes, the note that changes, the registry that becomes unreadable, the `get --wait` with a `bootstrap` note and a start that fails, the note that replaces a failed start, and the wait that fails | `test-run-refused-note.ps1`'s `get --wait` and `create --wait` for a note of `bootstrap` |
+| `wl2-one-bad-read-ends-wait` | One read that finds what only a person can cure ends a wait | The `get --wait` of the four checks; the registry unreadable at one poll, at two, and at the first and third; the project list unreadable at one; not listed, unreadable, not listed; and the registry that becomes unreadable | The `create --wait` of the four checks, where the create's own start is quick enough |
+| `wl3-count-not-restarted` | Another answer between two does not start the count again | The registry unreadable at the first and third polls; and not listed, unreadable, not listed | None |
+| `wl4-old-note-silent` | A note older than `last_attempt_at` says nothing | The notes file's 25 results of an older note | `test-run-refused-note.ps1`'s four results of an older refused note |
+| `wl5-start-error-dropped` | The check's answer drops a try that could not be started: a program that cannot be found is nothing to say, and a start that answered an error reads as started | The three commands with no operator program; `get` and `get --wait` with a `bootstrap` note and no program; and the failed start that stays the line | `test-unmet-pending-get-list-release.ps1`'s C13 and C19 with no program |
+| `wl6-line-written-twice` | The warning line is written twice | The plain `get` of every word, older and newer | Every other result that expects a line |
+| `wl7-listed-note-ends-wait` | A note of `not-listed`, `not-approved` or `unreadable` ends a wait | The `get --wait` of those three words written since, and the `create --wait` of `not-listed` | None |
+| `wl8-found-in-check-silent` | Not listed, not approved and unreadable answer nothing to say | The twelve results of the four checks; the registry unreadable at two polls; and the registry that becomes unreadable | `test-unmet-pending-get-list-release.ps1`'s C13 with a file that cannot be read, and C25's two of a project that is not listed |
+| `wl9-ready-lease-warned` | A lease that ends a wait `ready` gets the line heard before | The lease that becomes ready; and not listed, unreadable, not listed | None |
+| `wl10-other-line-first` | A start that failed is told before a refusal | `get` and `get --wait` with a `refused` note and a start that fails | None |
+
+- **Two of these show in a result by its time as well as its bytes:** a wait that a plant ends early returns before the
+  least time the result gives.
+- **What no case shows:** a start that was begun and answered an error, a registry that cannot be written, a run lock
+  that cannot be tried and a host's folder that cannot be made, each of which `check_pending` answers as not started,
+  and which the EC2 driver's crate tests show.
+- **The lane runs only on Windows**, so these files were parse-checked and alias-checked on the EC2 host and the cases
+  not run there. The results each plant fails were traced by hand. Their runs, plants included, are the turn's Windows
+  runner's.
 
 ## The gaps
 

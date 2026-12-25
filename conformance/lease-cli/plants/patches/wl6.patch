@@ -1,0 +1,12 @@
+diff --git a/crates/agentspace-cli/src/commands/show.rs b/crates/agentspace-cli/src/commands/show.rs
+index 462aff9..de262ce 100644
+--- a/crates/agentspace-cli/src/commands/show.rs
++++ b/crates/agentspace-cli/src/commands/show.rs
+@@ -133,6 +133,7 @@ pub fn show(
+         // The wait goes on, or the command ends here with the lease still `pending`.
+         let Some(wait) = wait.filter(|w| !ends && now.saturating_sub(w.begun) <= w.bound) else {
+             if let Some(line) = heard.line(sub) {
++                crate::run::warn(line.clone());
+                 crate::run::warn(line);
+             }
+             return Ok(doc);

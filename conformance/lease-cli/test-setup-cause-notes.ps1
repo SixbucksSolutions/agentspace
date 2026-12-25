@@ -40,6 +40,18 @@ $script:ScCreateWords = 'refused', 'bootstrap', 'not-listed'
 $getSec = 'lease-api.md#agentspace-lease-get'
 $createSec = 'lease-api.md#agentspace-lease-create'
 
+# The plants a result MUST fail under, as the end of its name, or nothing. wl6 fails every result that expects a
+# line, and the plain gets alone carry its tag.
+function Get-ScNoteTag([string]$Word, [string]$Kind, [string]$Command) {
+  $plants = @()
+  if ($Kind -ceq 'old') { $plants += 'wl4-old-note-silent' }
+  elseif ($Command -cne 'get' -and $Word -cin 'log', 'record', 'deploy', 'start', 'sync', 'bootstrap', 'place') { $plants += 'wl1-step-note-ends-wait' }
+  elseif ($Command -cne 'get' -and $Word -cin 'not-listed', 'not-approved', 'unreadable') { $plants += 'wl7-listed-note-ends-wait' }
+  if ($Command -ceq 'get') { $plants += 'wl6-line-written-twice' }
+  if (-not $plants) { return '' }
+  " (plant$(if ($plants.Count -gt 1) { 's' }) $($plants -join ', '))"
+}
+
 # ---- A note of each word -------------------------------------------------------------------------------------------
 # One home a word. No run is due for the 4 minutes a home's cases take, so nothing starts and the note stands as it was
 # written. A wait that MUST NOT end is let run to a second poll, and one whose note names what a check also finds to a
@@ -70,7 +82,8 @@ foreach ($word in 'refused', 'not-listed', 'not-approved', 'unreadable', 'log', 
         foreach ($x in (Get-LpChangeProblems -Before $before -After (Get-LpSnapshot $lab) -NewRecords 0 -NewFiles 0)) { $p.Add($x) }
         if (-not $wait -and $age.Kind -ceq 'old') { foreach ($x in $noNote) { $p.Add("The get with no note: $x") } }
         $command = if ($wait) { "get --wait $how and prints" } else { 'get prints' }
-        $results["with the note $($age.Say), $command the lease pending, exit 0, with the one line of '$key'"] = $p
+        $tag = Get-ScNoteTag $word $age.Kind $(if ($wait) { 'get --wait' } else { 'get' })
+        $results["with the note $($age.Say), $command the lease pending, exit 0, with the one line of '$key'$tag"] = $p
       }
 
       if ($word -cin $script:ScCreateWords) {
@@ -79,7 +92,8 @@ foreach ($word in 'refused', 'not-listed', 'not-approved', 'unreadable', 'log', 
         $p = Get-RrProblems -Run $run -Line 'create' -Key $key
         Add-RrSeconds $p $run $atLeast $under
         foreach ($x in (Get-LpChangeProblems -Before $before -After (Get-LpSnapshot $lab) -NewRecords 1 -NewFiles 0 -RegistryChanges)) { $p.Add($x) }
-        $results["with the note $($age.Say), create --wait $how and prints its new lease pending, exit 0, with create's one line of '$key'"] = $p
+        $tag = Get-ScNoteTag $word $age.Kind 'create --wait'
+        $results["with the note $($age.Say), create --wait $how and prints its new lease pending, exit 0, with create's one line of '$key'$tag"] = $p
       }
     }
     if ($word -ceq 'bootstrap') {

@@ -1,0 +1,33 @@
+diff --git a/crates/agentspace-cli/src/commands/show.rs b/crates/agentspace-cli/src/commands/show.rs
+index 462aff9..ba62cbe 100644
+--- a/crates/agentspace-cli/src/commands/show.rs
++++ b/crates/agentspace-cli/src/commands/show.rs
+@@ -167,6 +167,8 @@ struct Heard {
+     not_started: bool,
+     /// The last read's check.
+     pending: PendingCheck,
++    /// Every one of the three that a read has found.
++    seen: Vec<PendingCheck>,
+ }
+ 
+ impl Default for Heard {
+@@ -175,6 +177,7 @@ impl Default for Heard {
+             note: None,
+             not_started: false,
+             pending: PendingCheck::Nothing,
++            seen: Vec::new(),
+         }
+     }
+ }
+@@ -199,7 +202,10 @@ impl Heard {
+             _ if matches!(setup, SetupCheck::Failed(_)) => self.not_started = false,
+             _ => {}
+         }
+-        let twice = only_a_person_cures(pending) && pending == self.pending;
++        let twice = only_a_person_cures(pending) && self.seen.contains(&pending);
++        if only_a_person_cures(pending) {
++            self.seen.push(pending);
++        }
+         self.pending = pending;
+         twice || setup == SetupCheck::Failed(SetupCause::Refused)
+     }

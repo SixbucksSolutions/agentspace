@@ -203,7 +203,7 @@ foreach ($c in $checks) {
     $get = Invoke-RrGet $lab $lease['id'] $standIn
     $p = Get-RrProblems -Run $get -Id $lease['id'] -Line 'get' -Key $c.Key
     foreach ($x in (Get-LpChangeProblems -Before $before -After (Get-LpSnapshot $lab) -NewRecords 0 -NewFiles 0)) { $p.Add($x) }
-    $results["get prints the lease pending, exit 0, with the one line of '$($c.Key)', and writes nothing"] = $p
+    $results["get prints the lease pending, exit 0, with the one line of '$($c.Key)', and writes nothing (plant wl8-found-in-check-silent)"] = $p
 
     $before = Get-LpSnapshot $lab
     $run = Invoke-RrGet $lab $lease['id'] $standIn -Wait -Bound $script:RrLong
@@ -211,7 +211,7 @@ foreach ($c in $checks) {
     if ($run.Stdout -cne $get.Stdout) { $p.Add('Stdout is not that of the plain get') }
     Add-RrSeconds $p $run 4 30
     foreach ($x in (Get-LpChangeProblems -Before $before -After (Get-LpSnapshot $lab) -NewRecords 0 -NewFiles 0)) { $p.Add($x) }
-    $results["get --wait ends at the second poll that finds it, far before its bound of $($script:RrLong) seconds, with the lease pending, exit 0, and the one line"] = $p
+    $results["get --wait ends at the second poll that finds it, far before its bound of $($script:RrLong) seconds, with the lease pending, exit 0, and the one line (plants wl2-one-bad-read-ends-wait, wl8-found-in-check-silent)"] = $p
 
     # A create meets it only after it has answered: its lease is made with good files, which change during the wait.
     [void](Initialize-RrHome -Lab $lab -State 'none')
@@ -225,7 +225,7 @@ foreach ($c in $checks) {
     foreach ($x in (Get-ScStepProblems $job)) { $p.Add($x) }
     Add-RrSeconds $p $run 6 35
     foreach ($x in (Get-PvNoStartProblems -StandIn $standIn)) { $p.Add($x) }
-    $results["create --wait, where it comes about during the wait, ends at the second poll that finds it, with its lease pending, exit 0, and create's one line"] = $p
+    $results["create --wait, where it comes about during the wait, ends at the second poll that finds it, with its lease pending, exit 0, and create's one line (plant wl8-found-in-check-silent)"] = $p
     return $results
   }
 }
@@ -240,14 +240,14 @@ Use-PvLab -Name "With a run due and AGENTSPACE_PROVISION_CMD naming no file ($ge
   $run = Invoke-RrGet $lab $lease['id'] $missing
   $p = Get-RrProblems -Run $run -Id $lease['id'] -Line 'get' -Key 'not-started'
   foreach ($x in (Get-LpChangeProblems -Before $before -After (Get-LpSnapshot $lab) -NewRecords 0 -NewFiles 0)) { $p.Add($x) }
-  $results["get prints the lease pending, exit 0, with the one line of a try that could not be started"] = $p
+  $results["get prints the lease pending, exit 0, with the one line of a try that could not be started (plant wl5-start-error-dropped)"] = $p
 
   $before = Get-LpSnapshot $lab
   $run = Invoke-RrGet $lab $lease['id'] $missing -Wait
   $p = Get-RrProblems -Run $run -Id $lease['id'] -Line 'get' -Key 'not-started'
   Add-RrSeconds $p $run $script:RrShort 40
   foreach ($x in (Get-LpChangeProblems -Before $before -After (Get-LpSnapshot $lab) -NewRecords 0 -NewFiles 0)) { $p.Add($x) }
-  $results["get --wait runs to its bound and prints that line once, though every poll finds it"] = $p
+  $results["get --wait runs to its bound and prints that line once, though every poll finds it (plant wl5-start-error-dropped)"] = $p
 
   # A create whose own run is due fails (driver.md, Starting a provisioning run), so the run comes due during the wait.
   [void](Initialize-RrHome -Lab $lab -State 'none')
@@ -256,7 +256,7 @@ Use-PvLab -Name "With a run due and AGENTSPACE_PROVISION_CMD naming no file ($ge
   $p = Get-RrProblems -Run $run -Line 'create' -Key 'not-started'
   foreach ($x in (Get-ScStepProblems $job)) { $p.Add($x) }
   Add-RrSeconds $p $run 12 45
-  $results["create --wait, where the run comes due during the wait, runs to its bound and prints create's one line"] = $p
+  $results["create --wait, where the run comes due during the wait, runs to its bound and prints create's one line (plant wl5-start-error-dropped)"] = $p
   return $results
 }
 Use-PvLab -Name "get ($getSec; D197 W1 to W5): With a run due and a folder where hosts.lock belongs, so that it cannot be opened, get prints the lease pending, exit 0, with the line of a try that could not be started, and starts nothing" -Body {
@@ -312,7 +312,7 @@ Use-PvLab -Name "get --wait ($getSec; D197 W1 to W5): Two get --wait commands on
 }
 
 # ---- A read that is bad once, or twice ------------------------------------------------------------------------------
-Use-PvLab -Name "get --wait ($getSec; D197 W1 to W5): A host registry that cannot be read at one poll, in a wait that goes on to ready, gives exit 0, the ready lease and an empty stderr" -Body {
+Use-PvLab -Name "get --wait ($getSec; D197 W1 to W5): A host registry that cannot be read at one poll, in a wait that goes on to ready, gives exit 0, the ready lease and an empty stderr (plant wl2-one-bad-read-ends-wait)" -Body {
   param($lab)
   $lease = Initialize-RrHome -Lab $lab
   Set-ScHosts $lab $script:ScBadHosts
@@ -325,7 +325,7 @@ Use-PvLab -Name "get --wait ($getSec; D197 W1 to W5): A host registry that canno
   Add-RrSeconds $p $run 8 35
   return , $p
 }
-Use-PvLab -Name "get --wait ($getSec; D197 W1 to W5): The same registry, unreadable at two polls in a row, ends the wait at the second, with the lease pending, exit 0, and the one line" -Body {
+Use-PvLab -Name "get --wait ($getSec; D197 W1 to W5): The same registry, unreadable at two polls in a row, ends the wait at the second, with the lease pending, exit 0, and the one line (plants wl2-one-bad-read-ends-wait, wl8-found-in-check-silent)" -Body {
   param($lab)
   $lease = Initialize-RrHome -Lab $lab
   Set-ScHosts $lab $script:ScBadHosts
@@ -338,7 +338,7 @@ Use-PvLab -Name "get --wait ($getSec; D197 W1 to W5): The same registry, unreada
   Add-RrSeconds $p $run 4 25
   return , $p
 }
-Use-PvLab -Name "get --wait ($getSec; D197 W1 to W5): A project list that cannot be read at one poll, in a wait that goes on to ready, gives exit 0, the ready lease and an empty stderr" -Body {
+Use-PvLab -Name "get --wait ($getSec; D197 W1 to W5): A project list that cannot be read at one poll, in a wait that goes on to ready, gives exit 0, the ready lease and an empty stderr (plant wl2-one-bad-read-ends-wait)" -Body {
   param($lab)
   $lease = Initialize-RrHome -Lab $lab
   Set-ScHosts $lab (Get-ScHostsText -NoRecord)
@@ -354,7 +354,7 @@ Use-PvLab -Name "get --wait ($getSec; D197 W1 to W5): A project list that cannot
   Add-RrSeconds $p $run 8 35
   return , $p
 }
-Use-PvLab -Name "get --wait ($getSec; D197 W1 to W5): A good read between two bad ones starts the count again: a registry unreadable at the first and third polls ends no wait, which goes on to ready with an empty stderr" -Body {
+Use-PvLab -Name "get --wait ($getSec; D197 W1 to W5): A good read between two bad ones starts the count again: a registry unreadable at the first and third polls ends no wait, which goes on to ready with an empty stderr (plants wl2-one-bad-read-ends-wait, wl3-count-not-restarted)" -Body {
   param($lab)
   $lease = Initialize-RrHome -Lab $lab
   Set-ScHosts $lab $script:ScBadHosts
@@ -369,7 +369,7 @@ Use-PvLab -Name "get --wait ($getSec; D197 W1 to W5): A good read between two ba
   Add-RrSeconds $p $run 17 50
   return , $p
 }
-Use-PvLab -Name "get --wait ($getSec; D197 W1 to W5): Two polls in a row MUST find the same cause: not listed, then unreadable, then not listed ends no wait, which goes on to ready with an empty stderr" -Body {
+Use-PvLab -Name "get --wait ($getSec; D197 W1 to W5): Two polls in a row MUST find the same cause: not listed, then unreadable, then not listed ends no wait, which goes on to ready with an empty stderr (plants wl2-one-bad-read-ends-wait, wl3-count-not-restarted, wl9-ready-lease-warned)" -Body {
   param($lab)
   $lease = Initialize-RrHome -Lab $lab
   Set-ScHosts $lab (Get-ScHostsText -NoRecord)
@@ -387,7 +387,7 @@ Use-PvLab -Name "get --wait ($getSec; D197 W1 to W5): Two polls in a row MUST fi
 }
 
 # ---- One line, for how things stand as the command ends -----------------------------------------------------------
-Use-PvLab -Name "get --wait ($getSec; D197 W1 to W5): A lease that becomes ready gets no line, though a note that counts stood at the first poll" -Body {
+Use-PvLab -Name "get --wait ($getSec; D197 W1 to W5): A lease that becomes ready gets no line, though a note that counts stood at the first poll (plants wl1-step-note-ends-wait, wl9-ready-lease-warned)" -Body {
   param($lab)
   $lease = Initialize-RrHome -Lab $lab
   Set-ScNote $lab 'bootstrap' 30
@@ -399,7 +399,7 @@ Use-PvLab -Name "get --wait ($getSec; D197 W1 to W5): A lease that becomes ready
   Add-RrSeconds $p $run 3 30
   return , $p
 }
-Use-PvLab -Name "get --wait ($getSec; D197 W1 to W5): A note that is gone by the second poll is forgotten: the wait runs to its bound and prints no line" -Body {
+Use-PvLab -Name "get --wait ($getSec; D197 W1 to W5): A note that is gone by the second poll is forgotten: the wait runs to its bound and prints no line (plant wl1-step-note-ends-wait)" -Body {
   param($lab)
   $lease = Initialize-RrHome -Lab $lab
   Set-ScNote $lab 'bootstrap' 30
@@ -411,7 +411,7 @@ Use-PvLab -Name "get --wait ($getSec; D197 W1 to W5): A note that is gone by the
   Add-RrSeconds $p $run 8 40
   return , $p
 }
-Use-PvLab -Name "get --wait ($getSec; D197 W1 to W5): A note of bootstrap that becomes one of sync during the wait gives one line, of sync" -Body {
+Use-PvLab -Name "get --wait ($getSec; D197 W1 to W5): A note of bootstrap that becomes one of sync during the wait gives one line, of sync (plant wl1-step-note-ends-wait)" -Body {
   param($lab)
   $lease = Initialize-RrHome -Lab $lab
   Set-ScNote $lab 'bootstrap' 30
@@ -425,7 +425,7 @@ Use-PvLab -Name "get --wait ($getSec; D197 W1 to W5): A note of bootstrap that b
 }
 
 # ---- Which line, when more than one applies -----------------------------------------------------------------------
-Use-PvLab -Name "get --wait ($getSec; D197 W1 to W5): A registry that becomes unreadable ends the wait with the check's line, not the line of the note read before it" -Body {
+Use-PvLab -Name "get --wait ($getSec; D197 W1 to W5): A registry that becomes unreadable ends the wait with the check's line, not the line of the note read before it (plants wl1-step-note-ends-wait, wl2-one-bad-read-ends-wait, wl8-found-in-check-silent)" -Body {
   param($lab)
   $lease = Initialize-RrHome -Lab $lab
   Set-ScNote $lab 'bootstrap' 30
@@ -439,8 +439,8 @@ Use-PvLab -Name "get --wait ($getSec; D197 W1 to W5): A registry that becomes un
 }
 # The note is of the last try and counts, and the run that is due cannot be started.
 foreach ($w in @(
-    @{ Word = 'bootstrap'; Key = 'not-started'; What = 'the line of the start that failed, over the note''s'; Ends = $false }
-    @{ Word = 'refused'; Key = 'note:refused'; What = 'the line of the refusal, over the start that failed, and the wait ends at once'; Ends = $true })) {
+    @{ Word = 'bootstrap'; Key = 'not-started'; What = 'the line of the start that failed, over the note''s'; Ends = $false; GetTag = '(plant wl5-start-error-dropped)'; WaitTag = '(plants wl1-step-note-ends-wait, wl5-start-error-dropped)' }
+    @{ Word = 'refused'; Key = 'note:refused'; What = 'the line of the refusal, over the start that failed, and the wait ends at once'; Ends = $true; GetTag = '(plant wl10-other-line-first)'; WaitTag = '(plant wl10-other-line-first)' })) {
   Use-PvLab -Name "get and get --wait ($getSec; D197 W1 to W5): With a note of $($w.Word) that counts and a run due that cannot be started," -Body {
     param($lab)
     $lease = Initialize-RrHome -Lab $lab -LastAttemptAt (Get-PvAgo 600)
@@ -448,16 +448,16 @@ foreach ($w in @(
     $missing = @{ Path = (Get-ScMissingProgram $lab) }
     $results = [ordered]@{}
     $run = Invoke-RrGet $lab $lease['id'] $missing
-    $results["get prints $($w.What -replace ', and the wait ends at once', '')"] = Get-RrProblems -Run $run -Id $lease['id'] -Line 'get' -Key $w.Key
+    $results["get prints $($w.What -replace ', and the wait ends at once', '') $($w.GetTag)"] = Get-RrProblems -Run $run -Id $lease['id'] -Line 'get' -Key $w.Key
     $bound = if ($w.Ends) { $script:RrLong } else { $script:RrShort }
     $run = Invoke-RrGet $lab $lease['id'] $missing -Wait -Bound $bound
     $p = Get-RrProblems -Run $run -Id $lease['id'] -Line 'get' -Key $w.Key
     if ($w.Ends) { Add-RrSeconds $p $run 0 25 } else { Add-RrSeconds $p $run $bound 40 }
-    $results["get --wait prints $($w.What)"] = $p
+    $results["get --wait prints $($w.What) $($w.WaitTag)"] = $p
     return $results
   }
 }
-Use-PvLab -Name "get --wait ($getSec; D197 W1 to W5): A start that failed is still the line when later polls find no run due and no note" -Body {
+Use-PvLab -Name "get --wait ($getSec; D197 W1 to W5): A start that failed is still the line when later polls find no run due and no note (plant wl5-start-error-dropped)" -Body {
   param($lab)
   $lease = Initialize-RrHome -Lab $lab -LastAttemptAt (Get-PvAgo 600)
   $signIn = New-ScSignIn -Lab $lab
@@ -468,7 +468,7 @@ Use-PvLab -Name "get --wait ($getSec; D197 W1 to W5): A start that failed is sti
   Add-RrSeconds $p $run 8 40
   return , $p
 }
-Use-PvLab -Name "get --wait ($getSec; D197 W1 to W5): A note that counts, read at a later poll that finds no run due, replaces a start that failed" -Body {
+Use-PvLab -Name "get --wait ($getSec; D197 W1 to W5): A note that counts, read at a later poll that finds no run due, replaces a start that failed (plant wl1-step-note-ends-wait)" -Body {
   param($lab)
   $lease = Initialize-RrHome -Lab $lab -LastAttemptAt (Get-PvAgo 600)
   $signIn = New-ScSignIn -Lab $lab
@@ -483,7 +483,7 @@ Use-PvLab -Name "get --wait ($getSec; D197 W1 to W5): A note that counts, read a
 }
 
 # ---- A command that fails -----------------------------------------------------------------------------------------
-Use-PvLab -Name "get --wait ($getSec; D197 W1 to W5): A wait that fails, its sign-in expired at a later check, writes its error document alone, with no warning line for the note that counts" -Body {
+Use-PvLab -Name "get --wait ($getSec; D197 W1 to W5): A wait that fails, its sign-in expired at a later check, writes its error document alone, with no warning line for the note that counts (plant wl1-step-note-ends-wait)" -Body {
   param($lab)
   $lease = Initialize-RrHome -Lab $lab
   Set-ScNote $lab 'bootstrap' 30

@@ -1,0 +1,22 @@
+diff --git a/crates/agentspace-cli/src/commands/show.rs b/crates/agentspace-cli/src/commands/show.rs
+index 462aff9..0b279a3 100644
+--- a/crates/agentspace-cli/src/commands/show.rs
++++ b/crates/agentspace-cli/src/commands/show.rs
+@@ -221,14 +221,14 @@ impl Heard {
+             }
+             PendingCheck::Nothing | PendingCheck::Started | PendingCheck::NotStarted => None,
+         };
+-        let rest = if self.note == Some(SetupCheck::Failed(SetupCause::Refused)) {
++        let rest = if self.not_started {
++            format!("a try at setting it up could not be started. {LATER}")
++        } else if self.note == Some(SetupCheck::Failed(SetupCause::Refused)) {
+             format!(
+                 "AWS refused a command that sets it up. agentspace's keeper can say why. {AGAIN}"
+             )
+         } else if let Some(found) = found {
+             format!("{found}. agentspace's keeper can put that right. {AGAIN}")
+-        } else if self.not_started {
+-            format!("a try at setting it up could not be started. {LATER}")
+         } else {
+             match self.note? {
+                 SetupCheck::Failed(cause) if is_step(cause) => {

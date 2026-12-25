@@ -93,8 +93,9 @@ every worktree, with a `CARGO_TARGET_DIR` of its own, and its verdict is read wi
   definition is their exact edit in the script.
 - **Their exact text is written against the commits that build the behavior**, 633bb26 (the EC2
   driver) and 57df72c (the lease CLI), except that rr6's, rr8's and rr13's were written again
-  against 304187f's code (E1.14-T01-S02, #0523; D197 F1), and that rr14's is the operator's `retire`
-  as f173fed left it. A later change to a planted line stops the script on that plant, naming it,
+  against 304187f's code (E1.14-T01-S02, #0523; D197 F1), that rr5's and rr6's were written again
+  against 56c7b754's (E1.14-T02-S03, #0532), and that rr14's is the operator's `retire` as f173fed
+  left it. A later change to a planted line stops the script on that plant, naming it,
   since its text is then found no times; the plant MUST be written again against the new text, and
   MUST NOT be dropped.
 
@@ -128,6 +129,8 @@ its own, and its verdict is read with `scripts\plant-verdict.ps1`.
   `pwsh -NoProfile -File conformance\lease-cli\plants\make-stop-plants.ps1 -Out <folder> [-Ref <commit>] [-Plants sp1,su3]`.
   Each is one edit to one file under `crates/`, and no patch of them is kept here: their one
   definition is their exact edit in the script.
+- **sp12 and sp16 were written again** against 56c7b754's code (E1.14-T02-S03, #0532), after which
+  their texts were found no times; they make the same faults.
 - **The `sp` plants are in the EC2 driver and the `su` plants in the operator.** Each is also caught
   by a Rust test of its crate, which the build shows on every platform (all 30 were caught on
   linux/arm64); the conformance cases show it on the built programs, which only the Windows runner
@@ -400,16 +403,43 @@ plants".
 - **The Rust tests named below were run on `linux/arm64`** over a `git archive` extraction, one plant at a time.
   Under each plant of `agentspace-cli`, `the_whole_suite_creates_nothing_in_a_home_that_does_not_exist` fails too,
   since it runs the suite.
+- **rc27 to rc34 and rc40 were made again** against 56c7b754's code (E1.14-T02-S03, #0532), with the same faults,
+  and their tests run again.
 
 | Plant | File | The fault | Rust tests that fail under it on `linux/arm64` |
 |---|---|---|---|
 | rc27 | `agentspace-cli/src/commands/show.rs` | A plain `get` writes no line | `a_get_asks_about_the_refusal_before_its_check_and_a_waits_first_read_after_it` |
-| rc28 | `agentspace-driver-ec2/src/host.rs` | Any note counts, whatever its time | `a_note_counts_unless_a_later_run_has_started` and 1 more |
+| rc28 | `agentspace-driver-ec2/src/host.rs` | Any note counts, whatever its time | `a_note_counts_unless_a_later_run_has_started` and 4 more |
 | rc29 | `agentspace-driver-ec2/src/host.rs` | A note of the same second as `last_attempt_at` does not count | `a_note_counts_unless_a_later_run_has_started` and 1 more |
-| rc30 | `agentspace-driver-ec2/src/host.rs` | A missing time counts | `a_missing_note_is_no_refusal_and_a_time_that_cannot_be_read_is_unsure` |
-| rc31 | `agentspace-cli/src/commands/show.rs` | The line is written for a lease in any state | `the_refusal_is_told_for_a_pending_lease_of_get_or_a_wait_alone` |
+| rc30 | `agentspace-driver-ec2/src/host.rs` | A missing time counts | `a_missing_note_is_no_failure_and_a_time_that_cannot_be_read_is_unsure` |
+| rc31 | `agentspace-cli/src/commands/show.rs` | The line is written for a lease in any state | `the_refusal_is_told_for_a_pending_lease_of_get_or_a_wait_alone` and 1 more |
 | rc32 | `agentspace-cli/src/commands/show.rs` | A plain `get` reads the note after the driver's check | `a_get_asks_about_the_refusal_before_its_check_and_a_waits_first_read_after_it` |
 | rc33 | `agentspace-cli/src/commands/show.rs` | A `--wait` reads the note before the driver's check at its first poll | `a_wait_whose_first_check_starts_a_new_run_does_not_end_on_the_old_note` and 2 more |
-| rc34 | `agentspace-cli/src/commands/show.rs` | A `--wait` does not end on a note | `a_refused_setup_ends_a_wait_with_the_lease_pending_and_one_line` and 2 more |
-| rc35 | `agentspace-cli/src/commands/create.rs` | A plain `create` of a pending lease writes the line | `the_refusal_is_told_for_a_pending_lease_of_get_or_a_wait_alone` and 13 more that expect no line from a `create` |
-| rc40 | `agentspace-cli/src/commands/show.rs` | A `--wait` reads the note after the driver's check at its later polls too | `a_run_refused_after_more_than_five_minutes_ends_the_wait` and 2 more |
+| rc34 | `agentspace-cli/src/commands/show.rs` | A `--wait` does not end on a note | `a_refused_setup_ends_a_wait_with_the_lease_pending_and_one_line` and 5 more |
+| rc35 | `agentspace-cli/src/commands/create.rs` | A plain `create` of a pending lease writes the line | `the_refusal_is_told_for_a_pending_lease_of_get_or_a_wait_alone` and 14 more that expect no line from a `create` |
+| rc40 | `agentspace-cli/src/commands/show.rs` | A `--wait` reads the note after the driver's check at its later polls too | `a_run_refused_after_more_than_five_minutes_ends_the_wait` and 3 more |
+
+## The v1.14 pending warning plants
+
+**RFC 2119 keywords again.** These are the plants of `conformance/lease-cli/test-setup-cause.ps1` and
+`test-setup-cause-notes.ps1` (E1.14-T02-S03, #0532; D197 W1 to W5): `patches\wl1.patch` to `wl10.patch`. Their tags
+and the results each one MUST fail are in [conformance.md](../../../docs/conformance.md), "E1.14-T02-S03's cases and
+plants".
+
+- **Each is one fault in one file under `crates/`**, so its patch is applied with a plain `git apply`.
+- **The Rust tests named below were run on `linux/arm64`** over a `git archive` extraction, one plant at a time,
+  with every test of `agentspace-cli` and, for a plant of the driver, of `agentspace-driver-ec2`. Under each,
+  `the_whole_suite_creates_nothing_in_a_home_that_does_not_exist` fails too, since it runs the suite.
+
+| Plant | File | The fault | Rust tests that fail under it on `linux/arm64` |
+|---|---|---|---|
+| wl1 (`wl1-step-note-ends-wait`) | `agentspace-cli/src/commands/show.rs` | A note of a step ends a wait | `a_lease_that_is_ready_at_the_end_says_nothing` and 6 more |
+| wl2 (`wl2-one-bad-read-ends-wait`) | `agentspace-cli/src/commands/show.rs` | One read that finds what only a person can cure ends a wait | `one_bad_read_alone_does_not_end_a_wait` and 5 more |
+| wl3 (`wl3-count-not-restarted`) | `agentspace-cli/src/commands/show.rs` | Another answer between two does not start the count again | `two_bad_reads_in_a_row_end_a_wait_and_another_answer_between_starts_the_count_again` |
+| wl4 (`wl4-old-note-silent`) | `agentspace-driver-ec2/src/host.rs` | A note older than `last_attempt_at` says nothing | `a_note_counts_unless_a_later_run_has_started` and 4 more |
+| wl5 (`wl5-start-error-dropped`) | `agentspace-driver-ec2/src/host.rs` | `check_pending` drops a try that could not be started: a program that cannot be found is nothing to say, and a start that answered an error reads as started | `a_start_that_fails_or_hangs_changes_nothing_more_and_is_bounded` and 4 more |
+| wl6 (`wl6-line-written-twice`) | `agentspace-cli/src/commands/show.rs` | The warning line is written twice | `a_refused_setup_ends_a_wait_with_the_lease_pending_and_one_line` and 12 more |
+| wl7 (`wl7-listed-note-ends-wait`) | `agentspace-cli/src/commands/show.rs` | A note of `not-listed`, `not-approved` or `unreadable` ends a wait | `every_cause_of_a_failed_try_is_told_once_and_a_refusal_alone_ends_a_wait` |
+| wl8 (`wl8-found-in-check-silent`) | `agentspace-driver-ec2/src/host.rs` | Not listed, not approved and unreadable answer nothing to say | `check_pending_answers_not_listed_and_not_approved_and_writes_nothing` and 3 more |
+| wl9 (`wl9-ready-lease-warned`) | `agentspace-cli/src/commands/show.rs` | A lease that ends a wait `ready` gets the line heard before | `a_lease_that_is_ready_at_the_end_says_nothing` and 1 more |
+| wl10 (`wl10-other-line-first`) | `agentspace-cli/src/commands/show.rs` | A start that failed is told before a refusal | `one_line_is_told_when_more_than_one_thing_applies` and 1 more |
