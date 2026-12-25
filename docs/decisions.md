@@ -10478,6 +10478,7 @@ are A1, R1 and K1. The mechanisms are the architect's. RFC 2119 keywords; the ca
     times ahead of the clock hid a valid one from the host's check.
   - **A starting folder MAY be a symlink to a folder in both reads** (`~/.claude/projects`, `~/.codex` and Codex's two folders). A symlink
     below one MUST NOT be followed by the host's check, which runs as root.
+  - **A session file that nobody can read** is proof for the host's own check and none for the keeper's, as before; #0524 has docs/keeper.md say so.
 - **L2 and L3 (#0524) read `~/.codex/thread_history*.sqlite-wal` alone, and only when it is not empty.** Seen that day: 20 minutes after
   the last turn, with two sessions open and idle, Codex wrote the main file once and deleted the `-wal` and `-shm`. By L2's first words that is
   proof with nobody at work, and L3 would print its line for every session left idle. A turn writes the `-wal` in the same instant as the rollout
@@ -10498,15 +10499,29 @@ are A1, R1 and K1. The mechanisms are the architect's. RFC 2119 keywords; the ca
   subscription delivers the message alone, with nothing of AWS's around it.
 - **K6 (#0526):** `agentspace-answer` exits 3 when Codex could not take the answer into a closed session. The answer opens with a line saying
   that it is from agentspace's keeper, a peer, and not Terry's word.
+  - **When Codex fails after it said that it queued the answer, or a signal ends it,** `agentspace-answer` exits 1 and says that the answer may
+    have been queued.
+  - **A Codex session MUST ask from its main session,** since a subagent has a thread of its own and the answer goes to the thread that asked.
 - **M1 (#0528):** the shared session's lines hold `"shared": true` too. A Codex terminal that runs alone, as one started with `-c` does, and an
   app-server on standard input are sessions of their own, and the short commands, such as `codex sandbox`, are none. An orphan whose
   environment names both a Claude session and a Codex thread is Codex's or Claude's by the
   `CLAUDE_PID` that each Codex session's own process carries, read once: Claude's when none carries that PID; that Codex session's when
   exactly one does and no other Codex ran inside the Claude session; and nobody's otherwise. A Codex session that has ended still counts, and
   one whose environment could not be read makes it nobody's, never a "no".
+  - **That PID counts only for an orphan that started no earlier than the Codex process that carries it,** and what a refused orphan started is
+    refused too.
+  - **An orphan whose own environment could not be read is nobody's for as long as it lives.** Reading it again at the next sample could give it
+    to the wrong session, which a second reviewer showed. A Codex session's own process is read again after a failed read.
+  - **A session under what the shared session left keeps its own line.** `--strict-config`, `-p`, `--profile`, `--enable`, `--disable` and
+    `remote-control --no-daemon` make a session of its own, as `-c` does. docs/footprint.md gives the known limits, one of them a rare double
+    count of CPU that version 3 has too.
+  - **The orphan rule is shown by stand-ins alone:** in the real turn, what a Codex command left in the background ended with its sandbox.
 - **W1 (#0529):** the causes are `refused`, `not-listed`, `not-approved`, `unreadable`, `log`, `record`, `deploy`, `start`, `sync`, `bootstrap` and
   `place`. The file is still `run-refused`, and `refused` keeps its sentence, so an older build reads that one as before and the rest as no note.
   A note is written only where the host's folder is there already (D54 stands), and never over a run that holds the lock. An empty `provision.lock` MAY be made there.
+- **The lock probes of the wait tests (#0529) try again for up to 2 seconds before they say that a lock is held,** and the driver is unchanged.
+  On Unix a child that another test forks can hold a dropped lock until its exec. With 12 copies of the lease CLI's tests at once, 35 of 144
+  runs failed before the change and none after it. The driver tries once by design, since its next check tries again.
 - **W3 (for #0532):** for a lease, `not-listed`, `not-approved` and `unreadable` come from the driver's `check_pending`, not from the note.
 
 ### D198. v1.14's layout: twelve stories in two turns
