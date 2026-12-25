@@ -11,7 +11,8 @@
 //! - **A host on a platform other than `linux/arm64` is made only when the project list approves
 //!   the platform for the project**, and a host that already exists on it is provisioned whatever
 //!   the list says. A refusal is before any AWS call and writes nothing, its log and its host's
-//!   folder included.
+//!   folder included, but for the host's `run-refused` note where that folder is there already
+//!   (D197 W1; #0529).
 //! - **The closing line names README's "Signing in on a new Windows host" for `windows/amd64`**,
 //!   and keeps today's text byte for byte on both Linux platforms (pin P14 of v0.12-T02).
 //! - **Each host's run is its own**: its record, its folder's log and lock, its stack.
@@ -187,6 +188,50 @@ fn an_entry_whose_platforms_omit_windows_does_not_approve_it() {
 fn an_entry_whose_platforms_omit_linux_arm64_does_not_approve_it_either() {
     // linux/arm64 included (operator.md, provision, step 1): its own host is the one missing.
     refuses_unapproved(ARM64, Some(&[AMD64]));
+}
+
+/// A refusal where the host's own folder is there leaves `not-approved` in it, and makes no log; the
+/// project's `linux/arm64` host, beside it, gets none.
+fn unapproved_in_a_folder(platform: &'static str) {
+    let rig = prov_rig(platform, Start::NoRecord, None);
+    let host = host_name(platform);
+    rig.mkdir_home(&format!(".agentspace/hosts/{host}"));
+    rig.run(move |rig| {
+        let before = rig.registry_text();
+        let say = rig.say();
+        rig.failure(
+            rig.do_provision_keyed(&say, &key(platform)),
+            "provision -Host -Platform",
+        );
+        rig.check(
+            rig.log().all_calls().is_empty() && rig.registry_text() == before,
+            "A refused run MUST start no program and write no record",
+        );
+        rig.check(
+            rig.provision_log(&host_name(platform)).is_none(),
+            "A refused run MUST make no log",
+        );
+        let cause = |platform| {
+            agentspace_hosts::read_run_note(&rig.home, &key(platform)).map(|n| n.cause.word())
+        };
+        rig.check(
+            cause(platform) == Some("not-approved") && cause(ARM64).is_none(),
+            &format!(
+                "The refused host's note alone MUST be `not-approved`, and it is {:?}",
+                cause(platform)
+            ),
+        );
+    });
+}
+
+#[test]
+fn an_unapproved_linux_amd64_whose_host_folder_is_there_leaves_not_approved() {
+    unapproved_in_a_folder(AMD64);
+}
+
+#[test]
+fn an_unapproved_windows_whose_host_folder_is_there_leaves_not_approved() {
+    unapproved_in_a_folder(WINDOWS);
 }
 
 fn no_entry(platform: &'static str) {

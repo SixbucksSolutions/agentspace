@@ -4861,22 +4861,32 @@ mod host_deploy_and_provision {
         }
 
         /// A run whose success cannot be recorded, `success failed`, ended with no failure all the
-        /// same: it leaves no note, and removes the one before.
+        /// same: it leaves no note, and removes the one before. From its last write of the record on,
+        /// no file can be made beside the registry, which only its placing, with no lease to place,
+        /// does without.
+        #[cfg(unix)]
         #[test]
         fn a_success_that_cannot_be_recorded_leaves_no_note() {
+            use std::os::unix::fs::PermissionsExt;
             let w = quick_host("note-success-failed");
+            let dir = home(&w).join(".agentspace");
+            std::fs::write(dir.join("leases.lock"), "").unwrap();
+            let mode = |mode| {
+                std::fs::set_permissions(&dir, std::fs::Permissions::from_mode(mode)).unwrap();
+            };
             let say = |line: &str| {
                 if line.starts_with("Recorded the host") {
-                    block(&agentspace_hosts::hosts_lock_path(&home(&w)));
+                    mode(0o500);
                 }
             };
-            run_saying(&w, &key(), &ScriptedAws::new(vec![]), &HookedSay(&say)).unwrap();
+            let ran = run_saying(&w, &key(), &ScriptedAws::new(vec![]), &HookedSay(&say));
+            mode(0o700);
+            ran.unwrap();
             let lines = log_lines(&w);
-            assert!(
-                lines.iter().any(|l| l.starts_with("success failed")),
-                "{lines:?}"
-            );
-            assert_eq!(lines.last().unwrap(), "run done");
+            assert_eq!(lines.len(), 7, "{lines:?}");
+            assert_eq!(lines[4], "place done placed=0");
+            assert!(lines[5].starts_with("success failed reason="), "{lines:?}");
+            assert_eq!(lines[6], "run done");
             assert_eq!(note(&w), None);
         }
 
