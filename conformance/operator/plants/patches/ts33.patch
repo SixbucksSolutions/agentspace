@@ -1,0 +1,12 @@
+diff --git a/crates/agentspace-sync/src/tailscale_key.rs b/crates/agentspace-sync/src/tailscale_key.rs
+--- a/crates/agentspace-sync/src/tailscale_key.rs
++++ b/crates/agentspace-sync/src/tailscale_key.rs
+@@ -118,7 +118,7 @@
+             body: &key_body(name),
+         },
+         "key",
+-        Key::of,
++        |text| Key::of(text).map(|key| Key(joined(&[key.text(), "\n", client.secret()]))),
+     )
+ }
+ 

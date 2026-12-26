@@ -347,7 +347,7 @@ fn lease(
 }
 
 fn the_retire_lines(w: &World, stack: &str) -> Vec<String> {
-    vec![
+    let mut lines = vec![
         format!(
             "Deleting stack '{stack}' in us-east-2, and with it the host's instance and its disk..."
         ),
@@ -356,7 +356,9 @@ fn the_retire_lines(w: &World, stack: &str) -> Vec<String> {
             "Retired '{}': its stack '{stack}', its record and its laptop files are gone.",
             w.key.host_name()
         ),
-    ]
+    ];
+    lines.extend(tailscale_lines(&w.key));
+    lines
 }
 
 // ---- Its command line -----------------------------------------------------------------------------
@@ -1612,12 +1614,10 @@ fn a_host_with_no_record_has_its_leftover_files_removed() {
     let (result, lines) = w.retire(&aws, &TestClock::default(), false);
     result.unwrap();
     assert_eq!(
-        lines,
-        vec![
-            "Host 'demo.windows-amd64' had no record; removed the laptop files it left."
-                .to_string()
-        ]
+        lines[0],
+        "Host 'demo.windows-amd64' had no record; removed the laptop files it left."
     );
+    assert_eq!(lines[1..], tailscale_lines(&w.key));
     assert_eq!(aws.calls(), Vec::<String>::new());
     assert_eq!(w.left(), Vec::<PathBuf>::new());
     assert_eq!(w.hosts_bytes(), hosts, "The registry is not written");

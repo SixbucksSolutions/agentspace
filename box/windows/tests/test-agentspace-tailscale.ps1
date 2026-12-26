@@ -36,15 +36,20 @@ $tripped = Join-Path $testHome.Root 'tripped.txt'
 # What MUST NOT get out, each made up here. The link is the one thing -Join MAY print, once.
 $link = 'https://login.tailscale.com/a/0123abcd4567ef'
 $ip = '100.101.102.103'
-$secrets = @($ip, 'fd7a:115c:a1e0::1234:5678', 'nSTANDIN11CNTRL', 'host-x.tail0000.ts.net', 'nodekey:00aa11bb', 'person@example.com')
+$key = 'tskey-auth-kSTANDINkey-T02S08abcdef'
+$secrets = @($ip, 'fd7a:115c:a1e0::1234:5678', 'nSTANDIN11CNTRL', 'host-x.tail0000.ts.net', 'nodekey:00aa11bb', 'person@example.com', $key)
 $tag = 'tag:agentspace-gpu'
 $pin = '1.106.6'
 $join = @('-Join', '-Name', 'proj-one')
+$joinByKey = $join + '-KeyStdin'
 # DCV's stop and start, as the log holds them.
 $stop = 'viewer -Stop limit 120'
 $start = 'viewer -Start limit 300'
 $setOff = 'client set --auto-update=false limit 30'
 $upWords = "client up --reset --unattended --hostname=proj-one --advertise-tags=$tag --accept-dns=false --accept-routes=false --timeout=12s limit 60"
+# The same by the key, whose file is there and right when Tailscale's program looks, and the key's way to it.
+$readKey = 'stdin limit 30'
+$byKey = "key made|$($upWords.Replace(' limit 60', ' --auth-key=file:STANDIN-KEY limit 60'))|key seen=True"
 
 $standInText = @'
 function Read-WtState { return [IO.File]::ReadAllText($env:WT_STATE) | ConvertFrom-Json -AsHashtable }
@@ -52,6 +57,7 @@ function Edit-WtState([hashtable]$Change) { $s = Read-WtState; foreach ($k in $C
 function Add-WtLog([string]$Line) { [IO.File]::AppendAllText($env:WT_LOG, $Line + "`n") }
 $installerSha256 = (Read-WtState).sha256
 $downloadFolder = (Read-WtState).folder
+$keyPath = 'STANDIN-KEY'
 
 function Test-TailscaleGpu { $s = Read-WtState; if ($s.listFails) { throw ('The list could not be read ' + $s.link) }; return $s.gpu }
 function Test-TailscaleProgram { return (Read-WtState).version -cne '' }
@@ -59,7 +65,8 @@ function Invoke-TailscaleClient([string[]]$Arguments, [int]$LimitSeconds) {
   $s = Read-WtState
   $line = $Arguments -join ' '
   if ($line -cnotin 'version', 'status --json', 'debug prefs') { Add-WtLog "client $line limit $LimitSeconds" }
-  if ($s.throws -ceq $Arguments[0]) { throw ('Refused at ' + $s.link + ' for ' + $s.secrets[0]) }
+  if ($line -cmatch 'auth-key') { Add-WtLog "key seen=$($s.keyFile -ceq $s.secrets[6])" }
+  if ($s.throws -ceq $Arguments[0]) { throw ('Refused at ' + $s.link + ' for ' + $s.secrets[0] + $s.secrets[6]) }
   if ($s.late -ccontains $Arguments[0]) { return @{ ExitCode = $null; Output = '' } }
   # A service that does not run answers neither its state nor its settings, and one that has just started gives no answer
   # for as many reads as the case says.
@@ -98,7 +105,7 @@ function Invoke-TailscaleClient([string[]]$Arguments, [int]$LimitSeconds) {
       Edit-WtState @{ update = @{ Check = $false; Apply = $null } }
       $next = @($s.ups)
       if ($next.Count) { Edit-WtState @{ states = @($next[0]); ups = @($next | Select-Object -Skip 1) } }
-      return @{ ExitCode = 1; Output = "To authenticate, visit:`n`n`t$($s.link)`n`ntimeout waiting for $($s.secrets[0])" }
+      return @{ ExitCode = 1; Output = "To authenticate, visit:`n`n`t$($s.link)`n`ntimeout waiting for $($s.secrets[0]) with $($s.secrets[6])" }
     }
   }
   throw 'Unknown'
@@ -134,6 +141,23 @@ function Invoke-TailscaleViewer([string]$Form, [int]$LimitSeconds) {
   if ($said -ceq 'throws') { throw ('Refused for ' + $s.secrets[0]) }
   return $said
 }
+function Read-TailscaleStdin([int]$LimitSeconds) { Add-WtLog "stdin limit $LimitSeconds"; return (Read-WtState).stdin }
+# The key's file, in the state: never made over one that is there, and one that is made in part before it fails.
+function Write-TailscaleKeyFile([string]$Key) {
+  Add-WtLog 'key made'
+  $s = Read-WtState
+  if ($s.keyFile -cne '') { throw 'It is there' }
+  Edit-WtState @{ keyFile = $Key }
+  if ($s.keyThrows) { throw ('No room for ' + $Key) }
+}
+function Remove-TailscaleKeyFile {
+  $s = Read-WtState
+  if ($s.keyFile -ceq '') { return $true }
+  Add-WtLog 'key deleted'
+  if ($s.keyStuck) { return $false }
+  Edit-WtState @{ keyFile = '' }
+  return $true
+}
 function Get-TailscaleMachineName { return 'MACHINE-ONE' }
 function Start-TailscaleWait([int]$Seconds) {
   Add-WtLog "wait $Seconds"
@@ -166,6 +190,7 @@ function New-WtTail([hashtable]$Change = @{}) {
     gpu = $true; listFails = $false; version = $pin; brings = $pin; leaves = 'Running'; status = 'Running'; startType = 'Automatic'; policies = (New-WtPolicies); shortcut = $false; note = $false; stuck = $false; serviceThrows = $false
     update = @{ Check = $false; Apply = $false }; deaf = 0; setFails = $false; policyThrows = $false; policyStuck = $false
     states = @(New-WtNode); ups = @(); held = @($tag); said = $null; throws = ''; late = @(); logouts = @(); msiexec = 0; downloadFails = $false; viewer = @{ '-Stop' = '0'; '-Start' = '0' }
+    stdin = $key + "`n"; keyFile = ''; keyThrows = $false; keyStuck = $false
     installer = $installer; sha256 = [Convert]::ToHexString([Security.Cryptography.SHA256]::HashData([Text.Encoding]::UTF8.GetBytes($installer))).ToLowerInvariant()
     folder = (New-WtFolder -TestHome $testHome -Path (Join-Path $dir 'download')); link = $link; secrets = $secrets
   }
@@ -190,6 +215,7 @@ function Invoke-WtTail($Case, [string[]]$Form) {
   }
   $links = [regex]::Matches($given, 'https://login').Count
   Assert-WtEqual $links $(if ($r.ExitCode -eq 12) { 1 } else { 0 }) ('Links printed, with exit {0}' -f $r.ExitCode)
+  Assert-Wt (-not (Read-WtText -Path $Case.Log).Contains($key)) 'The key was an argument'
   return [pscustomobject]@{ ExitCode = $r.ExitCode; Last = $(if ($lines.Count) { $lines[-1] } else { '' }); Lines = $lines; Stdout = $r.Stdout; Stderr = $r.Stderr; Log = (@(Get-WtLines -Text (Read-WtText -Path $Case.Log)) -join '|') }
 }
 function Assert-WtSaid($Result, [int]$Code, [string]$Words, [string]$Log = $null) {
@@ -597,6 +623,124 @@ try {
     foreach ($good in 'a', '7', 'V115-b', ('a' * 63)) { Assert-WtEqual (Invoke-WtTail (New-WtTail @{ states = @($out); ups = @($waiting) }) @('-Join', '-Name', $good)).ExitCode 12 'A name that is allowed' }
   }
 
+  # --- -Join by a key -----------------------------------------------------------------------------------------------
+  Test-WtCase 'Key [T-KEY] [T-KEY-ORDER] [T-KEY-ARG] [T-KEY-DELETED]: A host that is not joined reads the key, then stops DCV, joins by the key''s file, which is deleted before DCV is started, and is 0' {
+    foreach ($end in "`n", "`r`n") {
+      foreach ($from in $out, $waiting, (New-WtNode 'Stopped')) {
+        $c = New-WtTail @{ states = @($from); ups = @(New-WtNode); stdin = $key + $end }
+        Assert-WtSaid (Invoke-WtTail $c $joinByKey) 0 "$joined$viewerDone" "$readKey|$stop|$byKey|$setOff|key deleted|$start"
+        Assert-WtEqual (Read-WtTail $c).keyFile '' 'The key''s file'
+      }
+    }
+    # One with the wrong tags is logged out first, and what `up --reset` unset is put right.
+    Assert-WtSaid (Invoke-WtTail (New-WtTail @{ states = @(New-WtNode 'Running' @()); ups = @(New-WtNode) }) $joinByKey) 0 "$joined$viewerDone" "$readKey|$stop|$($byKey.Replace('key made|', "key made|$logout|"))|$setOff|key deleted|$start"
+  }
+  Test-WtCase 'Key [T-KEY-JOINED]: A host that is joined already reads no key, stops nothing and is 0' {
+    Assert-WtSaid (Invoke-WtTail (New-WtTail) $joinByKey) 0 "This host was joined already, as $tag.$viewerDone" $start
+  }
+  Test-WtCase 'Key [T-KEY-STARTING] [T-KEY-STARTING-LIMIT]: A Tailscale that is still starting is waited for, at most 30 seconds, before a key is read or DCV is stopped' {
+    foreach ($state in 'Starting', 'NoState') {
+      $wait = New-WtNode $state @() @()
+      Assert-WtSaid (Invoke-WtTail (New-WtTail @{ states = @($wait, $wait, (New-WtNode)) }) $joinByKey) 0 "This host was joined already, as $tag.$viewerDone" "wait 2|wait 2|$start"
+      Assert-WtSaid (Invoke-WtTail (New-WtTail @{ states = @($wait); ups = @(New-WtNode) }) $joinByKey) 0 "$joined$viewerDone" "$('wait 2|' * 15)$readKey|$stop|$byKey|$setOff|key deleted|$start"
+    }
+  }
+  Test-WtCase 'Key [T-KEY-NONE] [T-KEY-BAD]: No key, or a line that is not one, is 1 in fixed words, with DCV not stopped and nothing asked of Tailscale' {
+    $c = @{ states = @($out); ups = @(New-WtNode) }
+    Assert-WtSaid (Invoke-WtTail (New-WtTail ($c + @{ stdin = '' })) $joinByKey) 1 'This host was not joined: no key came on stdin, so nothing was changed.' $readKey
+    foreach ($bad in "`n", $key, "$key`r", " $key`n", "$key `n", "x$key`n", "$key`n$key`n", "$key;x`n", "tskey-auth-`n", "tskey-client-$key`n", "TSKEY-AUTH-abc`n", ('tskey-auth-' + 'a' * 201 + "`n"), ("$key" + [char]0xE9 + "`n")) {
+      Assert-WtSaid (Invoke-WtTail (New-WtTail ($c + @{ stdin = $bad })) $joinByKey) 1 'This host was not joined: what came on stdin is not a key in Tailscale''s form, so nothing was changed.' $readKey
+    }
+    Assert-WtEqual (Invoke-WtTail (New-WtTail ($c + @{ stdin = 'tskey-auth-' + 'a' * 200 + "`n" })) $joinByKey).ExitCode 0 'The longest key'
+  }
+  Test-WtCase 'Key [T-KEY-REFUSED] [T-KEY-LINK]: A key that Tailscale does not take is 1, with its link never given, the file deleted and DCV started again' {
+    $words = "This host was not joined: Tailscale did not take the key, or its servers may be out of reach.$viewerDone"
+    Assert-WtSaid (Invoke-WtTail (New-WtTail @{ states = @($out); ups = @($waiting) }) $joinByKey) 1 $words "$readKey|$stop|$byKey|key deleted|$start"
+    Assert-WtSaid (Invoke-WtTail (New-WtTail @{ states = @($out); ups = @($out) }) $joinByKey) 1 $words "$readKey|$stop|$byKey|$('wait 2|' * 5)key deleted|$start"
+    Assert-WtSaid (Invoke-WtTail (New-WtTail @{ states = @($out); ups = @(New-WtNode 'NeedsMachineAuth' @() @() $link) }) $joinByKey) 1 "This host was not joined: this host waits for a device approval in Tailscale's admin console.$viewerDone" "$readKey|$stop|$byKey|key deleted|$start"
+  }
+  Test-WtCase 'Key [T-KEY-THREW] [T-KEY-UNMADE]: The file is deleted, one that was made in part too, when the join or the file''s making throws, and no error''s text gets out' {
+    foreach ($row in @(@{ throws = 'up' }, 'this failed with error 0x80131501', "$($byKey.Replace('|key seen=True', ''))|key seen=True"), @(@{ keyThrows = $true }, 'the key''s file could not be made', 'key made')) {
+      $c = New-WtTail (@{ states = @($out) } + $row[0])
+      Assert-WtSaid (Invoke-WtTail $c $joinByKey) 1 "This host was not joined: $($row[1]).$viewerDone" "$readKey|$stop|$($row[2])|key deleted|$start"
+      Assert-WtEqual (Read-WtTail $c).keyFile '' 'The key''s file'
+    }
+  }
+  Test-WtCase 'Key [T-KEY-STUCK]: A file that cannot be deleted after the join is said, and is 1, a joined host''s too' {
+    Assert-WtSaid (Invoke-WtTail (New-WtTail @{ states = @($out); ups = @(New-WtNode); keyStuck = $true }) $joinByKey) 1 "$joined The key's file could not be deleted.$viewerDone" "$readKey|$stop|$byKey|$setOff|key deleted|$start"
+    Assert-WtSaid (Invoke-WtTail (New-WtTail @{ states = @($out); ups = @($waiting); keyStuck = $true }) $joinByKey) 1 "This host was not joined: Tailscale did not take the key, or its servers may be out of reach. The key's file could not be deleted.$viewerDone" "$readKey|$stop|$byKey|key deleted|$start"
+    Assert-WtSaid (Invoke-WtTail (New-WtTail @{ states = @($out); throws = 'up'; keyStuck = $true }) $joinByKey) 1 "This host was not joined: this failed with error 0x80131501. The key's file could not be deleted.$viewerDone" "$readKey|$stop|$byKey|key deleted|$start"
+  }
+  Test-WtCase 'Key [T-KEY-LEFT] [T-KEY-LEFT-STUCK]: Every -Join and -Install first deletes a file that an earlier join left, and a -Join does nothing more when it cannot' {
+    foreach ($form in $join, $joinByKey) {
+      $c = New-WtTail @{ keyFile = 'left' }
+      Assert-WtSaid (Invoke-WtTail $c $form) 0 "This host was joined already, as $tag.$viewerDone" "key deleted|$start"
+      Assert-WtEqual (Read-WtTail $c).keyFile '' 'The key''s file'
+      Assert-WtSaid (Invoke-WtTail (New-WtTail @{ states = @($out); keyFile = 'left'; keyStuck = $true }) $form) 1 'This host was not joined: the key''s file of an earlier join could not be deleted, so nothing was changed.' 'key deleted'
+    }
+    foreach ($form in '-Check', '-Address') { Assert-WtEqual (Invoke-WtTail (New-WtTail @{ keyFile = 'left' }) $form).Log '' 'What another form does' }
+    foreach ($stuck in $false, $true) {
+      $c = New-WtTail @{ keyFile = 'left'; keyStuck = $stuck }
+      $done = Invoke-WtTail $c '-Install'
+      Assert-WtEqual $done.ExitCode 0 'An install where a file was left'
+      Assert-WtEqual $done.Log 'key deleted' 'What an install does with it'
+      Assert-WtEqual (Read-WtTail $c).keyFile $(if ($stuck) { 'left' } else { '' }) 'The key''s file after an install'
+    }
+  }
+  Test-WtCase 'Key [T-KEY-STOPFAIL]: When DCV''s stop is not 0, no file is made of the key' {
+    Assert-WtSaid (Invoke-WtTail (New-WtTail @{ states = @($out); viewer = @{ '-Stop' = '1'; '-Start' = '0' } }) $joinByKey) 1 "This host was not joined: DCV's stop, agentspace-dcv.ps1 -Stop, exited 1, so Tailscale was not touched.$viewerDone" "$readKey|$stop|$start"
+  }
+  Test-WtCase 'Key [T-STDIN] [T-STDIN-LIMIT]: The real read takes the first line of stdin and its end, and waits no longer than it may' {
+    $reader = Join-Path (New-WtCase -TestHome $testHome) 'reader.ps1'
+    Write-WtText -TestHome $testHome -Path $reader -Text ("param([int]`$Limit)`n" + (Get-WtFunction 'Read-TailscaleStdin').ToString() + "`n[Console]::Out.Write((Read-TailscaleStdin `$Limit).Replace([string][char]13, 'CR').Replace([string][char]10, 'LF'))`n")
+    # What is written, whether stdin is then ended, the limit, and what is read.
+    $rows = @(@("$key`nmore`n", $false, 30, "${key}LF"), @("$key`r`n", $false, 30, "${key}CRLF"), @($key, $true, 30, "${key}LF"), @('', $true, 30, ''), @('', $false, 2, ''), @($key, $false, 2, $key), @(('a' * 3000), $false, 30, ('a' * 1024)))
+    foreach ($row in $rows) {
+      $info = [Diagnostics.ProcessStartInfo]::new($script:WtPwsh)
+      foreach ($word in '-NoProfile', '-NonInteractive', '-ExecutionPolicy', 'Bypass', '-File', $reader, [string]$row[2]) { $info.ArgumentList.Add($word) }
+      $info.UseShellExecute = $false
+      $info.RedirectStandardInput = $true
+      $info.RedirectStandardOutput = $true
+      $process = [Diagnostics.Process]::Start($info)
+      try {
+        $said = $process.StandardOutput.ReadToEndAsync()
+        $process.StandardInput.Write($row[0])
+        $process.StandardInput.Flush()
+        if ($row[1]) { $process.StandardInput.Close() }
+        $ended = $process.WaitForExit(25000)
+        if (-not $ended) { $process.Kill($true) }
+        Assert-Wt $ended 'The read MUST end by itself'
+        Assert-Wt ($said.Wait(5000) -and $said.Result -ceq $row[3]) ('Another line was read, of {0} characters given' -f $row[0].Length)
+      } finally {
+        $process.Dispose()
+      }
+    }
+  }
+  Test-WtCase 'Key [T-KEY-FILE] [T-KEY-RULES] [T-KEY-OVER]: The real file is made for SYSTEM, Administrators and one account alone, holds the key alone, is made over nothing, and is deleted' {
+    # This laptop has no account agent, so the rules' third account is the one that runs this.
+    $made = (Get-WtFunction 'Write-TailscaleKeyFile').ToString()
+    Assert-WtEqual ([regex]::Matches($made, [regex]::Escape("[Environment]::MachineName + '\agent'")).Count) 1 'Where the account is named'
+    . ([scriptblock]::Create($made.Replace("[Environment]::MachineName + '\agent'", '$account')))
+    . (Get-WtFunction 'Remove-TailscaleKeyFile')
+    $me = [Security.Principal.WindowsIdentity]::GetCurrent()
+    $account = $me.Name
+    $keyPath = Join-Path (New-WtCase -TestHome $testHome) 'join-key'
+    Assert-WtEqual (Remove-TailscaleKeyFile) $true 'With no file'
+    Assert-WtEqual @(Write-TailscaleKeyFile $key).Count 0 'What it gives'
+    Assert-Wt ((Read-WtText -Path $keyPath) -ceq $key) 'The file MUST hold the key alone'
+    $rules = Get-Acl -LiteralPath $keyPath
+    Assert-WtEqual $rules.AreAccessRulesProtected $true 'Nothing inherited'
+    $given = @($rules.GetAccessRules($true, $true, [Security.Principal.SecurityIdentifier]) | ForEach-Object { "$($_.IdentityReference.Value) $($_.AccessControlType) $($_.FileSystemRights) $($_.IsInherited)" } | Sort-Object)
+    $want = @('S-1-5-18', 'S-1-5-32-544', $me.User.Value | ForEach-Object { "$_ Allow FullControl False" } | Sort-Object)
+    Assert-Wt (($given -join '|') -ceq ($want -join '|')) 'The file''s rules are others'
+    Assert-WtEqual $(try { Write-TailscaleKeyFile 'other'; 'made' } catch { 'threw' }) 'threw' 'A file that is there'
+    Assert-Wt ((Read-WtText -Path $keyPath) -ceq $key) 'The file that was there MUST stay as it was'
+    $held = [IO.File]::Open($keyPath, 'Open', 'Read', 'None')
+    try { Assert-WtEqual (Remove-TailscaleKeyFile) $false 'A file that is held' } finally { $held.Dispose() }
+    Assert-WtEqual (Remove-TailscaleKeyFile) $true 'A file that is there'
+    Assert-WtEqual ([IO.File]::Exists($keyPath)) $false 'The file after it'
+  }
+
   # --- DCV's stop and start -----------------------------------------------------------------------------------------
   Test-WtCase 'DCV [T-DCV-FAILS] [T-DCV-MISSING] [T-DCV-ERROR]: When its start fails, is late or is not there, -Join says what it answered and is still 0' {
     $rows = @(@('missing', 'DCV was not started: agentspace-dcv.ps1 is not on this host.'), @('1', 'DCV''s start, agentspace-dcv.ps1 -Start, exited 1, so DCV may not run.'),
@@ -635,11 +779,11 @@ try {
   }
 
   # --- Usage --------------------------------------------------------------------------------------------------------
-  Test-WtCase 'Usage [T-USAGE]: No form, two, a name without -Join, -Join without one, or anything more is exit 2 with the usage line' {
+  Test-WtCase 'Usage [T-USAGE]: No form, two, a name without -Join, -Join without one, -KeyStdin without -Join, or anything more is exit 2 with the usage line' {
     $c = New-WtTail @{ states = @($out); ups = @($waiting) }
-    foreach ($forms in @('-Name', 'x'), @('-Check', '-Install'), @('-Check', '-Name', 'x'), @('-Join'), @('-Check', '-Other'), @('-Join', '-Name', 'x', 'y')) {
+    foreach ($forms in @('-Name', 'x'), @('-Check', '-Install'), @('-Check', '-Name', 'x'), @('-Join'), @('-Check', '-Other'), @('-Join', '-Name', 'x', 'y'), @('-KeyStdin'), @('-Check', '-KeyStdin'), @('-Join', '-KeyStdin'), @('-Join', '-Name', 'x', '-KeyStdin', 'y')) {
       $r = Invoke-WtTail $c $forms
-      Assert-WtEqual "$($r.ExitCode)|$($r.Stdout)|$($r.Stderr.Trim())|$($r.Log)" '2||Usage: agentspace-tailscale.ps1 -Check | -Install | -Address | -Join -Name <name>|' ($forms -join ' ')
+      Assert-WtEqual "$($r.ExitCode)|$($r.Stdout)|$($r.Stderr.Trim())|$($r.Log)" '2||Usage: agentspace-tailscale.ps1 -Check | -Install | -Address | -Join -Name <name> [-KeyStdin]|' ($forms -join ' ')
     }
   }
 

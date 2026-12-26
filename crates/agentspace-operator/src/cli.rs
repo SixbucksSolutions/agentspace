@@ -20,7 +20,8 @@
 //! takes a value on its line, and it takes no `-All`, `-Alias`, `-InstanceType` or `-Unleased`. From v1.15
 //! `desktop` is for a `windows/amd64` host alone, which it means without `-Platform` too (D206 V4):
 //! any other platform is refused right after `retire`'s checks 6 and 7. `-Join` is `desktop`'s alone
-//! (D208 S4), checked right after `-Region`.
+//! (D208 S4), checked right after `-Region`. From v1.15 the token guard refuses a Tailscale secret too,
+//! and `tailscale-client` takes `-Remove` and `-Quiet` alone (D208 S11).
 
 use agentspace_hosts::{HostKey, LINUX_ARM64};
 
@@ -53,11 +54,13 @@ pub enum Command {
     /// From v1.15 (D206 V4, D208 S5): opens the desktop of a project's Windows GPU host in Amazon
     /// DCV's viewer.
     Desktop,
+    /// From v1.15 (D208 S11): stores or removes the laptop's Tailscale client.
+    TailscaleClient,
 }
 
 impl Command {
     /// Every command, in operator.md's order.
-    pub const ALL: [Command; 16] = [
+    pub const ALL: [Command; 17] = [
         Command::Deploy,
         Command::Up,
         Command::Sync,
@@ -74,6 +77,7 @@ impl Command {
         Command::Network,
         Command::Disk,
         Command::Desktop,
+        Command::TailscaleClient,
     ];
 
     /// The command's name as operator.md spells it: lowercase.
@@ -95,6 +99,7 @@ impl Command {
             Command::Network => "network",
             Command::Disk => "disk",
             Command::Desktop => "desktop",
+            Command::TailscaleClient => "tailscale-client",
         }
     }
 
@@ -136,6 +141,7 @@ pub fn help(level: HelpLevel) -> &'static str {
         HelpLevel::Command(Command::Network) => help_text::NETWORK,
         HelpLevel::Command(Command::Disk) => help_text::DISK,
         HelpLevel::Command(Command::Desktop) => help_text::DESKTOP,
+        HelpLevel::Command(Command::TailscaleClient) => help_text::TAILSCALE_CLIENT,
     }
 }
 
@@ -186,7 +192,8 @@ pub struct Request {
     /// form as `-Host`'s is. `None` for every other command.
     pub project: Option<String>,
     /// `-Remove`, from v1.10 (D181 G4): `github-token`'s alone, which then deletes the project's
-    /// token in place of storing one. `disk`'s `-Remove`, which takes a letter, is in
+    /// token in place of storing one. From v1.15 `tailscale-client`'s too, for the Tailscale client
+    /// (D208 S11). `disk`'s `-Remove`, which takes a letter, is in
     /// [`Request::disk`].
     pub remove: bool,
     /// `-Set`, from v1.11 (D183 R4): `region`'s alone, a region's name as given, which becomes the
@@ -232,7 +239,7 @@ pub enum Parsed {
 /// The default `-GiB`.
 pub const DEFAULT_GIB: i32 = 2;
 
-const COMMANDS_TEXT: &str = "The commands are deploy, up, sync, bootstrap, provision, ca, down, status, grow, guard, retire, github-token, region, network, disk and desktop.";
+const COMMANDS_TEXT: &str = "The commands are deploy, up, sync, bootstrap, provision, ca, down, status, grow, guard, retire, github-token, region, network, disk, desktop and tailscale-client.";
 const ALIAS_APPLIES: &str = "agentspace: -Alias applies to up alone.";
 const ALL_APPLIES: &str = "agentspace: -All applies to status, down and sync alone.";
 const HOST_AND_ALL: &str = "agentspace: -Host and -All cannot be given together.";
@@ -252,6 +259,10 @@ const UNLEASED_NEEDS_HOST: &str = "agentspace: down -Unleased needs -Host <proje
 const ALIAS_INVALID: &str = "agentspace: -Alias MUST be an SSH host alias of letters, digits, '.', '_' and '-' that does not start with '-'.";
 /// The token guard's refusal (D181 G4): a GitHub token never stands on a command line.
 const TOKEN_ON_LINE: &str = "agentspace: A GitHub token MUST NOT be given on the command line. github-token reads it from stdin.";
+/// The same guard's refusal of a Tailscale secret, from v1.15 (D208 S11).
+const TAILSCALE_ON_LINE: &str = "agentspace: A Tailscale secret MUST NOT be given on the command line. tailscale-client reads it from stdin.";
+/// What every secret of Tailscale's holds: a client's, a key's and an access token's alike.
+const TAILSCALE_MARK: &str = "tskey-";
 const GITHUB_TOKEN_NEEDS_PROJECT: &str = "agentspace: github-token needs -Project <project>.";
 /// From v1.11 (D183 R4): `network` without `-Region`.
 const NETWORK_NEEDS_REGION: &str = "agentspace: network needs -Region <region>.";
@@ -588,6 +599,9 @@ pub fn parse(args: &[String]) -> Parsed {
     if args.iter().any(|a| looks_like_a_token(a)) {
         return Parsed::Failure(TOKEN_ON_LINE.to_string());
     }
+    if args.iter().any(|a| a.contains(TAILSCALE_MARK)) {
+        return Parsed::Failure(TAILSCALE_ON_LINE.to_string());
+    }
     if args.iter().any(|a| is_help(a)) {
         return Parsed::Help(help_level(args));
     }
@@ -776,7 +790,7 @@ pub fn parse(args: &[String]) -> Parsed {
                 command.name()
             ));
         }
-        if remove && command != Command::Disk {
+        if remove && !matches!(command, Command::Disk | Command::TailscaleClient) {
             return Parsed::Failure(format!(
                 "agentspace: -Remove does not apply to {}.",
                 command.name()
@@ -820,8 +834,12 @@ pub fn parse(args: &[String]) -> Parsed {
             command.name()
         ));
     }
-    if matches!(command, Command::Region | Command::Network) {
-        // `-Project` and `-Remove` were refused just above, with the same words.
+    if matches!(
+        command,
+        Command::Region | Command::Network | Command::TailscaleClient
+    ) {
+        // `-Project` was refused just above, and `-Remove` for all but `tailscale-client`, with the
+        // same words.
         let given = [
             (host.is_some(), Param::Host),
             (platform.is_some(), Param::Platform),
@@ -854,7 +872,7 @@ pub fn parse(args: &[String]) -> Parsed {
             confirm: None,
             unleased: false,
             project: None,
-            remove: false,
+            remove,
             set,
             network_region,
             disk: None,
@@ -1185,11 +1203,13 @@ pub fn needs_host(command: Command) -> Option<String> {
     match command {
         // `github-token` takes no host; its `-Project` is checked by `parse` (D181 G4). From v1.11
         // `region` and `network` take none either; `network`'s `-Region` is checked by `parse`.
+        // Nor does `tailscale-client` (D208 S11).
         Command::Ca
         | Command::Guard
         | Command::GithubToken
         | Command::Region
-        | Command::Network => None,
+        | Command::Network
+        | Command::TailscaleClient => None,
         _ if all_too => Some(format!(
             "agentspace: {} needs -Host <project> or -All.",
             command.name()
@@ -1296,7 +1316,7 @@ mod tests {
         assert!(matches!(p(&["STATUS", "-All"]), Parsed::Run(r) if r.command == Command::Status));
         assert_eq!(
             fails(&["st"]),
-            "agentspace: Unknown command 'st'. The commands are deploy, up, sync, bootstrap, provision, ca, down, status, grow, guard, retire, github-token, region, network, disk and desktop."
+            "agentspace: Unknown command 'st'. The commands are deploy, up, sync, bootstrap, provision, ca, down, status, grow, guard, retire, github-token, region, network, disk, desktop and tailscale-client."
         );
     }
 
@@ -1304,7 +1324,7 @@ mod tests {
     fn usage_errors_have_their_texts() {
         assert_eq!(
             fails(&[]),
-            "agentspace: No command given. The commands are deploy, up, sync, bootstrap, provision, ca, down, status, grow, guard, retire, github-token, region, network, disk and desktop."
+            "agentspace: No command given. The commands are deploy, up, sync, bootstrap, provision, ca, down, status, grow, guard, retire, github-token, region, network, disk, desktop and tailscale-client."
         );
         assert_eq!(
             fails(&["up", "down"]),
@@ -1395,7 +1415,7 @@ mod tests {
         );
         assert_eq!(
             fails(&["foo", "-GiB", "abc"]),
-            "agentspace: Unknown command 'foo'. The commands are deploy, up, sync, bootstrap, provision, ca, down, status, grow, guard, retire, github-token, region, network, disk and desktop."
+            "agentspace: Unknown command 'foo'. The commands are deploy, up, sync, bootstrap, provision, ca, down, status, grow, guard, retire, github-token, region, network, disk, desktop and tailscale-client."
         );
         assert_eq!(
             fails(&["-GiB", "abc"]),

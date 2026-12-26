@@ -354,20 +354,3 @@ fn a_connection_file_goes_when_dropped_and_old_ones_go_by_name_and_age() {
     assert_eq!(count(), 5, "only this command's own files go");
     viewer::remove_left_behind(&temp.path().join("missing"), now);
 }
-
-/// The host's script takes a name of 1 to 63 letters, digits and hyphens, with no hyphen first or last.
-#[test]
-fn the_longest_projects_name_fits_on_tailscale() {
-    let key = |project: String| HostKey {
-        project,
-        platform: "windows/amd64".to_string(),
-    };
-    assert_eq!(tailscale_name(&key("gpu".into())), "gpu-windows-amd64");
-    let longest = tailscale_name(&key("a".repeat(32)));
-    assert!(longest.len() <= 63, "{longest}");
-    assert!(
-        longest
-            .bytes()
-            .all(|b| b.is_ascii_alphanumeric() || b == b'-')
-    );
-}

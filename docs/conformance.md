@@ -7071,6 +7071,89 @@ tagged result for its own reason.
 reads the real counter, and ends a real session; and the real task, its three triggers and its stop. Those are a live
 check's.
 
+### E1.15-T02-S08's cases and plants
+
+**RFC 2119 keywords again.** E1.15-T02-S08 (#0562; D208 S8 to S12) has a new Windows host with a GPU join Terry's Tailscale
+network during its provisioning run, with nobody clicking: `tailscale-client` stores an OAuth client's secret on the laptop,
+and a full run's `tailscale` step makes a key with it and joins the host. **A build before #0562 fails nearly every result
+below, and a build with it MUST pass every one.** The files run on Windows alone, and those runs are the turn's Windows
+runner's. What was run on Linux is at the end of this section.
+
+| File | Cases it holds, or what changed | Spec section | Card |
+|---|---|---|---|
+| `conformance/operator/test-tailscale-client.ps1`, new | 20 results, TC1a to TC11: a secret given as an argument, the command's parameters and help, a store, a refusal of each malformed line, a removal, `-Quiet`, and the file's form, blob and access rules | [operator.md, tailscale-client](operator.md#tailscale-client); [state.md, The Tailscale client](state.md#the-tailscale-client) | #0562 |
+| `conformance/operator/test-gpu-tailscale.ps1`, new | 92 results over 45 runs of `provision`: each run gives one result for what it did and one for its secrecy, and `by-key` two more. `-Case` takes a name of the table below | [operator.md, Joining Tailscale by a key](operator.md#joining-tailscale-by-a-key) | #0562 |
+| `conformance/operator/tailscale-common.ps1`, new | No case: the made-up secrets, and the search for them in text, bytes and files | The same | #0562 |
+| `conformance/operator/gpu-setup-common.ps1`, new | No case: what `test-gpu-setup.ps1` and `test-gpu-tailscale.ps1` share, moved out of the first | [operator.md, The GPU setup](operator.md#the-gpu-setup) | #0550, #0562 |
+| `conformance/operator/test-gpu-setup.ps1`, changed | No new result. A full run now has the `tailscale` step after `gpu done`, with no client stored, and a fourth check, the viewer's, after its install | The same | #0550, #0562 |
+| `conformance/operator/host-provision-common.ps1`, changed | A stand-in for `curl`, and `tailscale` and `secrets` in a scenario | [operator.md, The test seam](operator.md#the-test-seam) | #0562 |
+| `conformance/operator/helpers.ps1`, changed | `AGENTSPACE_CURL_CMD` is a tripwire in every run that names none | The same | #0562 |
+| `conformance/operator/test-unmet-host-retire.ps1`, changed | A `windows/amd64` host's retire says the two lines about its device last, one with no record says them only when files were removed, and a Linux host's never does. One result more | [operator.md, retire](operator.md#retire) | #0562 |
+| `conformance/operator/plants/patches/ts1.patch` to `ts40.patch` and the plants README, new; `gs10.patch`, `gs11.patch` and `gt1.patch`, made again | No case: the plants below, one fault under `crates/` each. The last three are the faults they were, on the code as #0562 leaves it | [plants/README.md](../conformance/operator/plants/README.md) | #0562 |
+| `conformance/operator/test-unmet-usage-help.ps1`, `test-unmet-platform-flag.ps1` and `test-unmet-host-commands-line.ps1`, changed | No new result: `tailscale-client` in the top-level help and in the lists of commands | [operator.md, Command line](operator.md#command-line) | #0562 |
+
+**The stand-in for `curl`** takes `-q --config -` alone and reads its config from its standard input. It knows the two
+addresses of Tailscale's API and refuses every other call with exit 97, as the `ssh` stand-in does with a command to
+`agentspace-tailscale.ps1` that is not one of the three. A request, or a join, that the scenario gives no answer to is refused
+too. Each call's arguments and standard input are recorded, and the names, never the values, of the scenario's `secrets` that
+were in its environment. **No case reaches Tailscale.**
+
+| `-Case` | The run | What it shows |
+|---|---|---|
+| `by-key` | A host that has not joined, with a client stored | The order of the five asks; both requests byte for byte; the three commands on the host, their alias and their standard input; the log; the viewer checked again |
+| `joined`, `no-client` | A host that has joined; none stored | The install all the same, no key asked for, and the line that says so |
+| `quiet` | A join by a key, with `-Quiet` | The same log, and nothing of the step on stderr |
+| `held-start`, `held-install`, `held-key`, `held-join` | A live ready lease at the start, or one that appears before the install, before a key is asked for, or before the join | The step stops there, and the viewer is checked again only after an install |
+| `address-lost`, `address-bad`, `address-one` | The address question fails | The warning, and nothing more asked |
+| `install-one`, `install-silent`, `install-lost`, `install-3010`, `install-194` | The install fails, or asks for a restart | The warning, a control character shown as `?`, no key asked for, and the viewer checked again |
+| `client-rules`, `client-form`, `client-blob` | A stored client that cannot be used | Each reason, and no request |
+| `token-400`, `token-401`, `token-403`, `token-500`, `key-400`, `key-401`, `key-403` | Tailscale refuses | The status; the sentence on a revoked client for the first three alone, and the one on what the client and the tailnet need for the last three; nothing of the answer |
+| `token-not-json`, `token-bad-form`, `key-bad-form` | An answer that cannot be used, one of them a token that would add a line to the next config | No second request, or no join |
+| `curl-28`, `curl-6`, `curl-56`, `curl-missing`, `curl-slow` | curl fails, is not there, or does not end | The code and its words, or the 40 seconds |
+| `join-one`, `join-lost`, `join-says-key`, `join-says-part`, `join-says-link` | The join fails | The host's last line, but not one that holds the key, eight characters in a row of it, or a link |
+| `viewer-late`, `viewer-refused`, `viewer-broken` | Amazon DCV after the join: it works at the second look, AWS refuses its check, or it never works | The first is ready. The other two fail the run as `gpu`, after the step's own lines |
+| `quick`, `plain-windows`, `linux` | A quick start, a Windows host with no GPU, a Linux host, each with a client stored | No call of `curl`, none of the three commands and no line of the step |
+
+- **A failure of the step is a warning**: each of those runs ends with exit 0, the host `ready`, and one message, the same on
+  stderr and in the log. **A desktop that no longer works after the step is the run's failure** (D208 S11).
+- **The secrecy result searches everything a run leaves**: every argument and environment of every program it started, every
+  standard input, stdout, stderr, the log and every file in the home, for each of the three made-up secrets, plain, as
+  UTF-16LE, as hex and as base64. The client's secret MAY be on the first request's standard input alone, the access token on
+  the second's, and the key on the join's. The check's own files, the scenario and the recorded standard inputs, are left out
+  of the search of the files, and the inputs are judged call by call.
+- **A failure's reason never holds a made-up secret**: its name stands in its place, before [the shared
+  mask](#the-shared-mask).
+- **The real clock runs.** `curl-slow` takes over a minute, and `viewer-broken` a little over 5 minutes, which is how long a part
+  of the GPU setup is tried again.
+- **The plants are `ts1` to `ts40`**, one fault each, named in the results' tags. They are in
+  `conformance/operator/plants/patches`, and that folder's README, "The v1.15 Tailscale plants", gives each one's fault, tag and
+  what else fails under it.
+
+**What no case shows:**
+
+- A lease state file that cannot be read when the step asks again, since such a run fails at a later step too, and the limits of
+  120 seconds, 15 minutes and 10 minutes: the crate's tests (`crates/agentspace-sync/src/tailscale_tests.rs`).
+- curl's codes 7, 35 and 60, whose words the crate's tests hold.
+- What Tailscale itself answers, and what `agentspace-tailscale.ps1` does on a host, which `box/windows/tests` and the live check
+  show.
+
+**On Linux**, each file gives the harness's one SKIPPED line. On 2026-12-26 they were run there all the same, in a scratch
+driver with stand-ins for what is Windows alone, against the operator built from 6ae71500, the head of the live join:
+
+| File | Passed | Failed |
+|---|---|---|
+| `test-tailscale-client.ps1` | 20 | 0 |
+| `test-gpu-tailscale.ps1` | 92 | 0 |
+| `test-gpu-setup.ps1` | 11 | 0 |
+| `test-unmet-host-retire.ps1` | 256 | 2, X6's file held open and its rerun, since Linux deletes a file that is held |
+| `test-unmet-usage-help.ps1` | 152 | 0 |
+| `test-unmet-platform-flag.ps1` | 88 | 0 |
+| `test-unmet-host-commands-line.ps1` | 185 | 0 |
+
+**Under each of the 40 plants every tagged result that was run failed**, for the plant's own fault. `viewer-broken` was not run
+under one; another result shows each of its plants. **This does not show** DPAPI, the access rules, a program started and ended on
+Windows, or the real `curl` and `ssh`: those were stand-ins.
+
 ## The gaps
 
 **A gap is a spec section that no sorted check covers.** The sorted checks leave these.

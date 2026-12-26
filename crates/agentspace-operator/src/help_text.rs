@@ -13,8 +13,9 @@ Manages agentspace's hosts from the laptop: each host's stack, its power, its
 system files and toolchain, the SSH CA they trust, the localswim Bot token
 and each project's GitHub token they use, the region and network new hosts are
 made in, and the disks a project adds to its host. A project has a host on
-each platform it uses. Every command but ca, guard, github-token, region and
-network names its host with -Host, or every host with -All.
+each platform it uses. Every command but ca, guard, github-token, region,
+network and tailscale-client names its host with -Host, or every host with
+-All.
 
 Commands:
   deploy     Create or update a host's stack, then run sync
@@ -41,6 +42,10 @@ Commands:
   disk       List, add, grow or remove the disks a project adds to its host
   desktop    Open the desktop of a project's Windows GPU host in Amazon
              DCV's viewer
+  tailscale-client
+             Store the Tailscale client that lets a new Windows GPU host
+             join your Tailscale network, encrypted, read from stdin; or
+             remove it
 
 Parameters:
   -Host <project>  The project whose host to act on; every command but ca
@@ -65,7 +70,8 @@ Parameters:
   -Project <project>
                    For github-token: the project whose GitHub token to store
                    or remove
-  -Remove          For github-token: remove the project's token
+  -Remove          For github-token: remove the project's token; for
+                   tailscale-client: remove the client
   -Remove <letter> For disk: the disk to remove, with everything on it
   -Set <region>    For region: the region new hosts are made in
   -Region <region> For network: the region to make the network in
@@ -79,9 +85,9 @@ Parameters:
 
 The operator's own messages go to stderr; deploy, sync, bootstrap, provision,
 grow, network and disk pass other programs' output through. up writes nothing to
-stdout, so it is safe in an SSH ProxyCommand. github-token prints its link
-and its result to stdout. A GitHub token on the command line is refused, by
-every command.
+stdout, so it is safe in an SSH ProxyCommand. github-token and
+tailscale-client print their link and their result to stdout. A GitHub token
+or a Tailscale secret on the command line is refused, by every command.
 
 Exit codes:
   0  Success
@@ -417,4 +423,25 @@ of life, so the host does not stop for idleness. Closing the viewer ends it
 and changes nothing on the desktop.
 
 Exit codes: 0 the viewer was closed; 1 failure, or the connection was lost.
+"##;
+
+pub(crate) const TAILSCALE_CLIENT: &str = r##"Usage: agentspace-operator tailscale-client [-Remove] [-Quiet]
+
+Stores the secret of a Tailscale OAuth client on this laptop, in
+%USERPROFILE%\.agentspace\tailscale-client.json, encrypted with DPAPI for this
+Windows user alone. There is one for the laptop, for every project. With it, a
+new Windows GPU host joins your Tailscale network with nobody clicking, by a
+key made for that host, which works once and for 10 minutes. The secret is
+read from stdin, one line, never from the command line, and never reaches a
+host.
+
+  -Remove  Delete the stored client instead; nothing is read from stdin.
+  -Quiet   Print nothing to stdout; failures still print.
+
+Give the client the scope to write auth keys and the tag tag:agentspace-gpu,
+each alone. Refuses a secret that does not start with tskey-client-, and one
+given on the command line, by every command. The secret is never printed, and
+Tailscale is not asked whether it is good.
+
+Exit codes: 0 stored or removed, or nothing to remove; 1 failure.
 "##;

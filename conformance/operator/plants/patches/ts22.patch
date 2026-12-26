@@ -1,0 +1,14 @@
+diff --git a/crates/agentspace-state/src/tailscale.rs b/crates/agentspace-state/src/tailscale.rs
+--- a/crates/agentspace-state/src/tailscale.rs
++++ b/crates/agentspace-state/src/tailscale.rs
+@@ -246,8 +246,8 @@
+ /// Deletes the stored client's file, on every system: `Ok(true)` when one was deleted, `Ok(false)` when
+ /// there was none.
+ pub fn remove_tailscale_client(home: &Path) -> Result<bool, TailscaleFailure> {
+-    match std::fs::remove_file(tailscale_client_path(home)) {
+-        Ok(()) => Ok(true),
++    match std::fs::symlink_metadata(tailscale_client_path(home)) {
++        Ok(_) => Ok(true),
+         Err(e) if missing(&e) => Ok(false),
+         Err(_) => Err(TailscaleFailure::Unwritable),
+     }

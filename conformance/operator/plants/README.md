@@ -1,8 +1,8 @@
-# The plants of E1.15-T01-S07, E1.0-T04-S01, E1.08-T01-S01, E1.08-T02-S01, E1.08-T02-S02, E1.08-T02-S04, E1.10-T01-S04, E1.11-T01-S03, E1.13-T01-S03, E1.13-T01-S05, E1.13-T01-S08, E1.14-T01-S08, E1.14-T02-S01, E1.15-T01-S02, E1.15-T01-S03, E1.15-T02-S04, E1.15-T02-S05 and E1.15-T02-S06
+# The plants of E1.15-T01-S07, E1.0-T04-S01, E1.08-T01-S01, E1.08-T02-S01, E1.08-T02-S02, E1.08-T02-S04, E1.10-T01-S04, E1.11-T01-S03, E1.13-T01-S03, E1.13-T01-S05, E1.13-T01-S08, E1.14-T01-S08, E1.14-T02-S01, E1.15-T01-S02, E1.15-T01-S03, E1.15-T02-S04, E1.15-T02-S05, E1.15-T02-S06 and E1.15-T02-S08
 
 RFC 2119 keywords; the capitals are load-bearing.
 
-**Eighteen stories' plants are here.** E1.15-T01-S07's, `gs1` to `gs20`, have their own section,
+**Nineteen stories' plants are here.** E1.15-T01-S07's, `gs1` to `gs20`, have their own section,
 [The v1.15 GPU setup plants](#the-v115-gpu-setup-plants). E1.08-T01-S01's, `sl1` to `sl11`, have their own section,
 [The v1.08 start gate plants](#the-v108-start-gate-plants), and so have E1.08-T02-S01's, `st1` to
 `st16`, [The v1.08 start log plants](#the-v108-start-log-plants), E1.08-T02-S04's, `ul1` to
@@ -19,8 +19,9 @@ and E1.15-T01-S02's, `gp1` to `gp31`, [The v1.15 GPU host plants](#the-v115-gpu-
 and E1.15-T01-S03's and E1.15-T02-S09's, `dk1` to `dk10`, [The v1.15 disk plants](#the-v115-disk-plants),
 and E1.15-T02-S04's, `ws1` to `ws8`, [The v1.15 Windows step message plants](#the-v115-windows-step-message-plants),
 and E1.15-T02-S05's, `fw1` to `fw15`, [The v1.15 board ports plants](#the-v115-board-ports-plants),
-and E1.15-T02-S06's, `nc1` to `nc41`, [The v1.15 no capacity plants](#the-v115-no-capacity-plants).
-Everything else on this page is E1.0-T04-S01's, and its rules for a tag, a patch and a run bind all eighteen.
+and E1.15-T02-S06's, `nc1` to `nc41`, [The v1.15 no capacity plants](#the-v115-no-capacity-plants),
+and E1.15-T02-S08's, `ts1` to `ts40`, [The v1.15 Tailscale plants](#the-v115-tailscale-plants).
+Everything else on this page is E1.0-T04-S01's, and its rules for a tag, a patch and a run bind all nineteen.
 
 These are the plants of #0306 (E1.0-T04-S01; D128, "the box ends") that #0308 (E1.0-T05-S01) kept: R1,
 R1b, R3, R6 and R7 for the rules that make swimcoach an ordinary project, and S1 to S9 for
@@ -370,7 +371,7 @@ catch it are in [conformance.md](../../../docs/conformance.md), "v1.10-T01-S04's
 
 | Plant | File | The fault | The Rust tests that MUST fail under it |
 |---|---|---|---|
-| gt1-arg-token | `agentspace-operator/src/cli.rs` | The token guard never refuses a line | `gt1_a_token_given_as_an_argument_is_refused_whatever_the_command`, `gt1_a_token_on_the_command_line_is_refused_before_a_usage_error_would_echo_it`; besides, `planted_token_reaches_no_output` |
+| gt1-arg-token | `agentspace-operator/src/cli.rs` | The token guard never refuses a line | `gt1_a_token_given_as_an_argument_is_refused_whatever_the_command`, `gt1_a_token_on_the_command_line_is_refused_before_a_usage_error_would_echo_it`, `a_tailscale_secret_on_the_line_is_refused_whatever_the_command` (#0562); besides, `planted_token_reaches_no_output` |
 | gt2-no-prefix | `agentspace-state/src/github.rs` | `is_github_token` takes a text without `github_pat_` | State: `gt2_a_text_without_the_prefix_is_not_a_token`, `gt2_a_text_without_the_prefix_is_not_stored`, `gt2_a_token_that_is_not_in_the_form_is_not_valid_and_writes_nothing`; operator: `gt2_a_text_without_the_prefix_is_not_taken_for_a_token`; besides, operator `gt9_a_text_that_is_not_a_token_is_refused_and_not_echoed` and the state unit tests `the_shape_is_the_prefix_then_letters_digits_and_underscores` and, off Windows, `off_windows_an_existing_file_is_unsupported_and_nothing_is_stored` |
 | gt3-no-repository | `agentspace-operator/src/github_token.rs` | A project with no `repository` is taken, its name standing in for the owner | `gt3_a_project_with_no_repository_is_refused_before_stdin_is_read` (it waits for stdin and fails after a minute), `gt3_a_project_with_no_repository_is_refused_even_when_a_token_is_piped` |
 | gt4-remove-keeps | `agentspace-operator/src/github_token.rs` | `-Remove` says it removed a file that is there, and deletes nothing | `gt4_remove_deletes_the_file_and_says_so_once`, `gt4_remove_reads_neither_the_project_list_nor_stdin`, `gt4_remove_finds_the_file_under_the_home_whatever_the_state_folder_variable_says`, `gt4_remove_takes_the_option_in_any_order`; besides, `quiet_withholds_every_line_on_stdout_and_never_a_failure` and the operator unit test `a_stdout_that_cannot_be_written_says_what_was_done` |
@@ -931,6 +932,98 @@ start its task. Its plants are `patches/fw1.patch` to `fw15.patch`. Their tags a
 | fw13 | `fw13-no-command-line` | A parent whose command line could not be read makes the holder another program | Match, a parent's command line that cannot be read at first | It is said to be no sshd session, and is never ended | 1 of 75 |
 | fw14 | `fw14-ssh-port` | The session's connection may be at any port of the host | Match, a connection from the same remote port to another port | The session is not matched, and is never ended | 1 of 75 |
 | fw15 | `fw15-second-try` | A session that is not matched at first waits a minute for its second try, not a look | Match, a login line that cannot be read for the first second | It is said to be unmatched, and is matched only at 60 seconds | 11 of 75 |
+
+## The v1.15 Tailscale plants
+
+**RFC 2119 keywords again.** E1.15-T02-S08 (#0562; D208 S8 to S12) has a new Windows host with a GPU join Tailscale with
+nobody clicking. Its plants are `patches/ts1.patch` to `ts40.patch`. Their tags are on results of
+[`test-gpu-tailscale.ps1`](../test-gpu-tailscale.ps1), [`test-tailscale-client.ps1`](../test-tailscale-client.ps1) and
+[`test-unmet-host-retire.ps1`](../test-unmet-host-retire.ps1), and
+[conformance.md](../../../docs/conformance.md#e115-t02-s08s-cases-and-plants) lists those cases.
+
+- **Each is one fault under `crates/`, applied with a plain `git apply`.** The program under test is
+  `agentspace-operator`, built from the planted tree.
+- **Three need more than one edit.** `ts13` is in two files, since `limited.rs` sends curl's stderr nowhere, so a sentence
+  could not show it. `ts29` and `ts38` are two edits in one file: the reader of an answer refuses a text with an escape
+  before its form is looked at, so each takes such a text as well as any form.
+- **`ts7`, `ts9`, `ts20`, `ts29` and `ts38` leave code that is never used.** The build warns of it and MUST NOT be given
+  `-D warnings`.
+- **Every plant was checked with `cargo check --tests --target x86_64-pc-windows-msvc`** on the crates it changes, and each
+  compiled.
+- **Every tagged result but `viewer-broken`'s was run under its plant on `linux/arm64`** (2026-12-26, at 6ae71500), against the
+  real operator with stand-ins for what is Windows alone, and failed for its plant's own fault. Each of `viewer-broken`'s
+  plants was shown by another result. The runs on Windows are the turn's Windows runner's.
+- **The crate tests named below were run on `linux/arm64`**: `cargo test --lib tailscale` in `agentspace-sync`,
+  `agentspace-state` and `agentspace-operator`, `--lib gpu_step` in the first, and `--test tailscale_client` in the last. All
+  passed with no plant. A number is how many of them failed, and other tests MAY fail too.
+- **`ts23`, `ts24` and `ts36` are of a store, which works on Windows alone**, so no test on Linux reaches them. `ts25`,
+  `ts32` and `ts35` are of a whole `retire`, and `ts31` of the limit the step is given, which those tests do not hold.
+
+**What a plant fails besides its tagged results.** This was read from the code and the cases, and the runs on `linux/arm64`
+showed it for the results they ran, which were not all of them. **A case MUST NOT be tagged with one of these
+plants for that alone.**
+
+| Plant | Results that also fail, with no tag of it |
+|---|---|
+| ts1 | The first result of every run that asks for an access token, and `by-key`'s third, since the stand-in for `curl` refuses the call |
+| ts12 | The first result of every run that reaches the join, since the stand-in for `ssh` refuses the command |
+| ts13 | Both results of `token-bad-form` and `key-bad-form` |
+| ts14 | The first result of every run that is due a second check of the viewer, and the full runs of `test-gpu-setup.ps1` |
+| ts16 | The secrecy result of `linux`, and other files' full runs of a host with no GPU |
+| ts18, ts19 | TC10 |
+| ts20, ts21, ts36 | TC8 |
+| ts23 | TC6b, TC7a, TC7c, TC8, and nearly every run of `test-gpu-tailscale.ps1` with a stored client |
+| ts24 | The runs of `test-gpu-tailscale.ps1` with a stored client |
+| ts26 | Every other result of `test-unmet-host-retire.ps1` that compares the whole stderr of a Linux host's finished `retire` |
+| ts34 | The first result of every run in which a key is made |
+| ts35 | X2's result on the right name for a `windows/amd64` host, in `test-unmet-host-retire.ps1` |
+| ts37 | TC5 and TC9b |
+| ts38 | The secrecy result of `token-bad-form` |
+| ts40 | The secrecy result of every other run that asks for an access token |
+| gt1 | TC1c, since a line with both secrets then gets the Tailscale message |
+
+| Plant | Tag | File | The fault | Crate tests that fail under it on `linux/arm64` |
+|---|---|---|---|---|
+| ts1 | `ts1-secret-in-curl-args` | `agentspace-sync/src/tailscale_key.rs` | The first request's curl also gets `--user` and the client's secret as arguments | 8, among them `the_two_requests_are_exactly_these` and `a_host_that_has_not_joined_joins_by_its_own_key` |
+| ts2 | `ts2-held-start-not-asked` | `agentspace-sync/src/tailscale.rs` | The step does not ask at its start whether the host serves other leases | `a_held_host_is_left_as_it_is_at_every_step`, `a_host_that_has_not_joined_joins_by_its_own_key` and `a_gpu_host_another_ready_lease_holds_is_not_joined` |
+| ts3 | `ts3-held-install-not-asked` | `agentspace-sync/src/tailscale.rs` | It does not ask before the install | `a_held_host_is_left_as_it_is_at_every_step` and `a_host_that_has_not_joined_joins_by_its_own_key` |
+| ts4 | `ts4-held-key-not-asked` | `agentspace-sync/src/tailscale.rs` | It does not ask before the key is made | `a_held_host_is_left_as_it_is_at_every_step` and `a_host_that_has_not_joined_joins_by_its_own_key` |
+| ts5 | `ts5-held-join-not-asked` | `agentspace-sync/src/tailscale.rs` | It does not ask before the join | `a_held_host_is_left_as_it_is_at_every_step` and `a_host_that_has_not_joined_joins_by_its_own_key` |
+| ts6 | `ts6-joined-skips-install` | `agentspace-sync/src/tailscale.rs` | A host that has joined is not set up | `a_host_that_has_joined_is_set_up_and_asks_for_no_key`, `an_install_that_fails_or_needs_a_restart_is_a_warning_and_no_join` and `a_viewer_that_no_longer_works_fails_the_run_whatever_became_of_the_join` |
+| ts7 | `ts7-joined-joins-again` | `agentspace-sync/src/tailscale.rs` | A host that has joined is joined again | `a_host_that_has_joined_is_set_up_and_asks_for_no_key` |
+| ts8 | `ts8-failure-fails-run` | `agentspace-sync/src/tailscale.rs` | The step's warning is also the run's failure | 10, among them `an_install_that_fails_or_needs_a_restart_is_a_warning_and_no_join` and `tailscales_refusals_are_warnings` |
+| ts9 | `ts9-restart-code-joins` | `agentspace-sync/src/tailscale.rs` | The install's exit codes 3010 and 194 are taken as 0 | `an_install_that_fails_or_needs_a_restart_is_a_warning_and_no_join` |
+| ts10 | `ts10-key-reusable` | `agentspace-sync/src/tailscale_key.rs` | The key asked for is reusable | `the_two_requests_are_exactly_these` |
+| ts11 | `ts11-no-https-only` | `agentspace-sync/src/tailscale_key.rs` | curl's config has no `proto` line | `the_two_requests_are_exactly_these` |
+| ts12 | `ts12-key-in-ssh-args` | `agentspace-sync/src/tailscale.rs` | The key is also an argument of the join's command | 5, among them `a_host_that_has_not_joined_joins_by_its_own_key` and `what_a_join_says_is_shown_only_when_it_holds_no_key_and_no_link` |
+| ts13 | `ts13-answer-shown` | `agentspace-sync/src/limited.rs` and `agentspace-sync/src/tailscale_key.rs` | A request's failure ends in what curl wrote on stdout and stderr | 5, among them `a_status_that_is_not_200_is_named_and_its_answer_never_shown` and `an_answer_that_is_not_in_form_is_told_in_agentspaces_words_alone` |
+| ts14 | `ts14-viewer-not-again` | `agentspace-sync/src/tailscale.rs` | The viewer is not checked again after an install or a join | 14, among them `a_gpu_host_joins_tailscale_and_its_viewer_is_checked_again` and `without_a_client_the_host_is_set_up_and_no_key_is_asked_for` |
+| ts15 | `ts15-viewer-only-warns` | `agentspace-sync/src/tailscale.rs` | The second check's failure is dropped | `a_viewer_that_a_join_broke_fails_the_run` and `a_viewer_that_no_longer_works_fails_the_run_whatever_became_of_the_join` |
+| ts16 | `ts16-every-host` | `agentspace-sync/src/provision.rs` | A host with no GPU gets the step too | `a_host_with_no_gpu_is_not_joined_and_makes_no_call` |
+| ts17 | `ts17-quick-start-too` | `agentspace-sync/src/provision.rs` | A quick start runs the step | `a_quick_start_checks_the_driver_alone_before_its_record` |
+| ts18 | `ts18-no-argument-guard` | `agentspace-operator/src/cli.rs` | No argument is refused for a Tailscale secret | `a_tailscale_secret_on_the_line_is_refused_whatever_the_command` |
+| ts19 | `ts19-guard-at-start-only` | `agentspace-operator/src/cli.rs` | Only an argument that starts with `tskey-` is refused | `a_tailscale_secret_on_the_line_is_refused_whatever_the_command` |
+| ts20 | `ts20-form-not-checked` | `agentspace-state/src/tailscale.rs` | Any text that holds `tskey-` is a client's secret | `a_line_that_is_no_clients_secret_is_refused_and_never_quoted`, `a_secret_not_of_the_form_is_not_stored_and_nothing_is_written` and `the_secrets_form_is_the_prefix_an_id_a_hyphen_and_the_rest` |
+| ts21 | `ts21-refusal-quotes-line` | `agentspace-operator/src/tailscale_client.rs` | The refusal of a malformed line ends in the line | `a_line_that_is_no_clients_secret_is_refused_and_never_quoted` |
+| ts22 | `ts22-remove-keeps-file` | `agentspace-state/src/tailscale.rs` | `-Remove` says it removed the file, and leaves it | 4, among them `a_missing_file_is_no_client_and_a_removal_says_so` and `remove_deletes_the_file_and_no_other` |
+| ts23 | `ts23-plain-hex-stored` | `agentspace-state/src/tailscale.rs` | The file holds the secret's own bytes as hex, not encrypted | None |
+| ts24 | `ts24-inherited-rules` | `agentspace-state/src/tailscale.rs` | The file is made with its folder's inherited access rules | None |
+| ts25 | `ts25-retire-silent` | `agentspace-operator/src/retire.rs` | A finished `retire` says nothing of the device | None |
+| ts26 | `ts26-retire-linux-too` | `agentspace-operator/src/retire.rs` | A Linux host's `retire` says the two lines too | `a_windows_hosts_last_lines_name_its_device_and_a_linux_hosts_has_none` |
+| ts27 | `ts27-host-line-shown` | `agentspace-sync/src/tailscale.rs` | The host's last line is shown though it holds the key, a piece of it or a link | `what_a_join_says_is_shown_only_when_it_holds_no_key_and_no_link` |
+| ts28 | `ts28-status-not-read` | `agentspace-sync/src/tailscale_key.rs` | An answer's status is not read | `a_status_that_is_not_200_is_named_and_its_answer_never_shown` and `tailscales_refusals_are_warnings` |
+| ts29 | `ts29-key-form-not-checked` | `agentspace-sync/src/tailscale_key.rs` | Any text is taken as a key | `an_answer_that_is_not_in_form_is_told_in_agentspaces_words_alone` |
+| ts30 | `ts30-lost-install-no-viewer` | `agentspace-sync/src/tailscale.rs` | An install that did not end is not counted as started, so the viewer is not checked again | `an_install_that_fails_or_needs_a_restart_is_a_warning_and_no_join` and `each_thing_that_does_not_end_is_ended_at_its_limit` |
+| ts31 | `ts31-no-curl-limit` | `agentspace-sync/src/tailscale.rs` | curl's own limit is 300 seconds in place of 40 | None |
+| ts32 | `ts32-no-record-silent` | `agentspace-operator/src/retire.rs` | A host with no record says nothing of the device, though files were removed | None |
+| ts33 | `ts33-client-to-host` | `agentspace-sync/src/tailscale_key.rs` | The join's standard input also holds the client's secret, on a second line | 6, among them `the_two_requests_are_exactly_these` and `a_host_that_has_not_joined_joins_by_its_own_key` |
+| ts34 | `ts34-key-logged` | `agentspace-sync/src/tailscale.rs` | The log holds the key | 8, among them `a_host_that_has_not_joined_joins_by_its_own_key` and `what_a_join_says_is_shown_only_when_it_holds_no_key_and_no_link` |
+| ts35 | `ts35-nothing-names-device` | `agentspace-operator/src/retire.rs` | A host with no record says the two lines though nothing was removed | None |
+| ts36 | `ts36-store-keeps-old` | `agentspace-state/src/tailscale.rs` | A second store keeps the first and says it stored | None |
+| ts37 | `ts37-quiet-prints` | `agentspace-operator/src/tailscale_client.rs` | `-Quiet` does not quiet `tailscale-client` | 6, among them `remove_reads_nothing_and_says_what_it_did` and `off_windows_nothing_is_stored` |
+| ts38 | `ts38-token-form-not-checked` | `agentspace-sync/src/tailscale_key.rs` | Any text that is not empty is taken as an access token | `an_answer_that_is_not_in_form_is_told_in_agentspaces_words_alone` |
+| ts39 | `ts39-quiet-prints-step` | `agentspace-sync/src/tailscale.rs` | The step's first line is printed with `-Quiet` too | 12, among them `a_host_that_has_not_joined_joins_by_its_own_key` and `without_a_client_the_host_is_set_up_and_no_key_is_asked_for` |
+| ts40 | `ts40-client-in-environment` | `agentspace-sync/src/limited.rs` | curl's environment holds the client's secret | 7, among them `a_host_that_has_not_joined_joins_by_its_own_key` and `tailscales_refusals_are_warnings` |
 
 ## Retired by #0308
 

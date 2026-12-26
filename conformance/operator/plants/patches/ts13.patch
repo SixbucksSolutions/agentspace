@@ -1,0 +1,73 @@
+diff --git a/crates/agentspace-sync/src/limited.rs b/crates/agentspace-sync/src/limited.rs
+--- a/crates/agentspace-sync/src/limited.rs
++++ b/crates/agentspace-sync/src/limited.rs
+@@ -35,6 +35,7 @@
+         stdout: Zeroizing<Vec<u8>>,
+         /// Whether it said more than was kept.
+         cut: bool,
++        stderr: Vec<u8>,
+     },
+     /// It had not ended by the limit, and was ended.
+     NoAnswer,
+@@ -110,7 +111,7 @@
+             Stdio::null()
+         })
+         .stdout(Stdio::piped())
+-        .stderr(Stdio::null());
++        .stderr(Stdio::piped());
+     agentspace_run::prepare_child_env(&mut command);
+     let child = agentspace_run::start_guarded(&mut command);
+     let mut started = Started(child.map_err(|_| program.cannot_start.clone())?);
+@@ -148,7 +149,12 @@
+     let _ = stdout_closed.recv_timeout(SETTLE);
+     let mut said = said.lock().unwrap_or_else(PoisonError::into_inner);
+     let Said { bytes, cut } = std::mem::replace(&mut *said, Said::new());
++    let mut stderr = Vec::new();
++    if let Some(mut pipe) = started.0.stderr.take() {
++        let _ = pipe.read_to_end(&mut stderr);
++    }
+     Ok(Ran::Ended {
++        stderr,
+         code: status.code(),
+         stdout: bytes,
+         cut,
+diff --git a/crates/agentspace-sync/src/tailscale_key.rs b/crates/agentspace-sync/src/tailscale_key.rs
+--- a/crates/agentspace-sync/src/tailscale_key.rs
++++ b/crates/agentspace-sync/src/tailscale_key.rs
+@@ -202,11 +202,13 @@
+ ) -> Result<T, String> {
+     let ran = limited::run(curl, &ARGUMENTS, Some(request.config()), limit)
+         .map_err(|line| crate::provision::log_reason(&line))?;
+-    let Ran::Ended { code, stdout, cut } = ran else {
++    let Ran::Ended { code, stdout, cut, stderr } = ran else {
+         return Err(format!(
+             "no answer came within 40 seconds when asked for {what}."
+         ));
+     };
++    let said = [&stdout[..], &stderr[..]].concat();
++    let said = String::from_utf8_lossy(&said).replace(['\r', '\n'], " ");
+     if code != Some(0) {
+         let code = code.unwrap_or(-1);
+         let why = match code {
+@@ -218,10 +220,10 @@
+             _ => "",
+         };
+         return Err(format!(
+-            "curl ended with {code} when asked for {what}{why}."
++            "curl ended with {code} when asked for {what}{why}. {said}"
+         ));
+     }
+-    let unreadable = || format!("its answer could not be read when asked for {what}.");
++    let unreadable = || format!("its answer could not be read when asked for {what}. {said}");
+     let text = std::str::from_utf8(&stdout).map_err(|_| unreadable())?;
+     let (answer, status) = text.rsplit_once('\n').ok_or_else(unreadable)?;
+     if status.len() != 3 || !status.bytes().all(|b| b.is_ascii_digit()) {
+@@ -238,7 +240,7 @@
+             (false, _) => "",
+         };
+         return Err(format!(
+-            "it answered HTTP {status} when asked for {what}.{advice}"
++            "it answered HTTP {status} when asked for {what}.{advice} {said}"
+         ));
+     }
+     if cut {

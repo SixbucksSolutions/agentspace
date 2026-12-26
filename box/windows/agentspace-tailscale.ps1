@@ -10,6 +10,9 @@
 #                                                host is not joined or is stopped, 11 when Tailscale is not installed
 #   agentspace-tailscale.ps1 -Join -Name <name>  Exits 0 when the host is joined, 12 with the link to approve as its last
 #                                                line, 1 when it failed
+#   agentspace-tailscale.ps1 -Join -Name <name> -KeyStdin
+#                                                Joins by the key on stdin, with nobody clicking (D208 S11): exits 0 when
+#                                                the host is joined and 1 when it failed, never 12
 #
 # The last line of stdout says the result in words, but for -Address, whose stdout is the address or nothing, and for the
 # link; -Address says 10 and 11 in words on stderr. Bad usage is exit 2, with one line on stderr. Each form is safe to run
@@ -18,6 +21,13 @@
 # - What Tailscale's own program prints can hold the link, an address, a node's ID or a name. So its output, and the text
 #   of any error, MUST NOT be printed, logged or put in an error: a failure is told in this script's own words, with an
 #   exit code or an error's number. The link is printed by -Join alone, once, and MUST NOT be written to a file.
+# - The key of -KeyStdin is one line of stdin. It is read only once a join is due, before DCV is stopped, and for a bounded
+#   time, and its form is checked. It MUST NOT be printed, logged, put in an error or given as an argument: Tailscale gets it
+#   as a file, made with its access rules in its create call, for SYSTEM, Administrators and agent alone, and deleted whatever
+#   came of the join. Every -Install and every -Join first deletes one that a power cut or a cut-off join left. What is said
+#   of the key is fixed words alone.
+# - With -KeyStdin a Tailscale that is still starting is waited for first, so that a host that joined long since is not
+#   joined again. A key that is not taken is 1, and no link is printed.
 # - A host joins as tag:agentspace-gpu and as nothing else, since the tailnet's policy gives that tag no way to another
 #   device (D208 S3). One that is joined without the tag, or with another beside it, is no pass: -Address and -Join say
 #   so, and -Join logs it out before it joins again, and also when it joined that way again. `up --reset` puts every
@@ -54,7 +64,8 @@ param(
     [switch]$Install,
     [switch]$Address,
     [switch]$Join,
-    [string]$Name = ''
+    [string]$Name = '',
+    [switch]$KeyStdin
 )
 
 $ErrorActionPreference = 'Stop'
@@ -74,8 +85,8 @@ if (-not $underSeam -and -not (Test-TailscaleAccount $identity.Name $identity.Us
     exit 1
 }
 $forms = [int][bool]$Check + [int][bool]$Install + [int][bool]$Address + [int][bool]$Join
-if ($forms -ne 1 -or $args.Count -gt 0 -or $PSBoundParameters.ContainsKey('Name') -ne [bool]$Join) {
-    [Console]::Error.WriteLine('Usage: agentspace-tailscale.ps1 -Check | -Install | -Address | -Join -Name <name>')
+if ($forms -ne 1 -or $args.Count -gt 0 -or $PSBoundParameters.ContainsKey('Name') -ne [bool]$Join -or ($KeyStdin -and -not $Join)) {
+    [Console]::Error.WriteLine('Usage: agentspace-tailscale.ps1 -Check | -Install | -Address | -Join -Name <name> [-KeyStdin]')
     exit 2
 }
 
@@ -102,6 +113,10 @@ $viewerStartLimitSeconds = 300
 # How often the state is read after an `up`, and Tailscale's settings after its service's start, 2 seconds apart, until
 # they say something.
 $stateLooks = 6
+# With -KeyStdin: the state's reads, 2 seconds apart, while Tailscale is still starting, before a key is read, and how long
+# the key is waited for, in seconds.
+$startingLooks = 15
+$keyLimitSeconds = 30
 
 # --- Everything that touches the machine or runs Tailscale ----------------------------------------------------------
 
@@ -116,6 +131,7 @@ if ($underSeam) {
     $policyKey = 'HKLM:\SOFTWARE\Policies\Tailscale'
     $bootKey = 'SOFTWARE\agentspace-tailscale-this-boot'
     $downloadFolder = [IO.Path]::GetTempPath()
+    $keyPath = 'C:\ProgramData\agentspace\tailscale-join-key'
 
     # Runs a program that is safe to stop, for at most LimitSeconds, and stops it and its children past that. ExitCode is
     # $null when it did not end in time. Its error output is read, so that a full pipe never holds it, and dropped.
@@ -220,6 +236,44 @@ if ($underSeam) {
         $done = Invoke-TailscaleProgram $pwshPath @('-NoProfile', '-NonInteractive', '-ExecutionPolicy', 'Bypass', '-File', $viewerPath, $Form) $LimitSeconds
         if ($null -eq $done.ExitCode) { return 'late' }
         return [string]$done.ExitCode
+    }
+
+    # The first line of stdin with its end, for at most LimitSeconds. The end of stdin after some text counts as a line's end,
+    # and a line that is longer than any key, or did not end in time, is given as it is, without one. '' is nothing at all. A
+    # read that stays behind ends with this script.
+    function Read-TailscaleStdin([int]$LimitSeconds) {
+        $stream = [Console]::OpenStandardInput()
+        $one = [byte[]]::new(1)
+        $text = [Text.StringBuilder]::new()
+        $clock = [Diagnostics.Stopwatch]::StartNew()
+        while ($text.Length -lt 1024) {
+            $left = $LimitSeconds * 1000 - $clock.ElapsedMilliseconds
+            if ($left -le 0) { break }
+            $read = $stream.ReadAsync($one, 0, 1)
+            if (-not $read.Wait([int]$left)) { break }
+            if ($read.Result -lt 1) { if ($text.Length -gt 0) { [void]$text.Append("`n") }; break }
+            [void]$text.Append([char]$one[0])
+            if ($one[0] -eq 10) { break }
+        }
+        return $text.ToString()
+    }
+
+    # Makes the key's file, with its access rules in the one call that makes it, and never over one that is there.
+    function Write-TailscaleKeyFile([string]$Key) {
+        $rules = [Security.AccessControl.FileSecurity]::new()
+        $rules.SetAccessRuleProtection($true, $false)
+        $agent = [Security.Principal.NTAccount]::new([Environment]::MachineName + '\agent').Translate([Security.Principal.SecurityIdentifier])
+        foreach ($sid in [Security.Principal.SecurityIdentifier]::new('S-1-5-18'), [Security.Principal.SecurityIdentifier]::new('S-1-5-32-544'), $agent) {
+            $rules.AddAccessRule([Security.AccessControl.FileSystemAccessRule]::new($sid, 'FullControl', 'Allow'))
+        }
+        $bytes = [Text.Encoding]::ASCII.GetBytes($Key)
+        $file = [IO.FileSystemAclExtensions]::Create([IO.FileInfo]::new($keyPath), [IO.FileMode]::CreateNew, [Security.AccessControl.FileSystemRights]::Write, [IO.FileShare]::None, 4096, [IO.FileOptions]::None, $rules)
+        try { $file.Write($bytes, 0, $bytes.Length) } finally { $file.Dispose() }
+    }
+    # Whether the key's file is gone, once it was deleted where there was one.
+    function Remove-TailscaleKeyFile {
+        try { [IO.File]::Delete($keyPath) } catch { return $false }
+        return -not [IO.File]::Exists($keyPath)
     }
 
     function Get-TailscaleMachineName { return [Environment]::MachineName }
@@ -403,6 +457,8 @@ function Install-TailscaleVersion {
 }
 
 function Invoke-TailscaleInstall {
+    # What a cut-off join left. Its key is worth nothing after 10 minutes, so one that stays is no failure of an install.
+    [void](Remove-TailscaleKeyFile)
     if (-not (Test-TailscaleGpu)) { return @{ Code = 0; Text = 'There is no NVIDIA device on this host, so Tailscale was not installed.' } }
     $restart = @{ Code = 3010; Text = "Tailscale $tailscaleVersion was installed, and a restart is needed before it can be used." }
     if (Test-TailscaleRestartNote) { return $restart }
@@ -436,9 +492,10 @@ function Invoke-TailscaleInstall {
 # --- The join --------------------------------------------------------------------------------------------------------
 
 # Asks Tailscale to join the host, and reads the state until it is joined or has a link. The limit in `up` is its own: it
-# then ends with an error, and the link stays good with nobody waiting for it.
-function Start-TailscaleJoin([string]$HostName) {
+# then ends with an error, and the link stays good with nobody waiting for it. ByKey has it join by the key in its file.
+function Start-TailscaleJoin([string]$HostName, [bool]$ByKey) {
     $asked = @('up', '--reset', '--unattended', "--hostname=$HostName", "--advertise-tags=$hostTag", '--accept-dns=false', '--accept-routes=false', "--timeout=${approvalSeconds}s")
+    if ($ByKey) { $asked += "--auth-key=file:$keyPath" }
     [void](Invoke-TailscaleClient $asked $upLimitSeconds)
     for ($look = 1; $true; $look++) {
         $seen = Read-TailscaleState
@@ -471,30 +528,61 @@ function Complete-TailscaleJoin([string]$Words) {
     return @{ Code = 1; Text = "$Words, and Tailscale is not set up as it MUST be: $why."; Joined = $true }
 }
 
-function Invoke-TailscaleJoin([string]$HostName) {
+# Asks for the join, with DCV stopped. Seen is where the host stood before it.
+function Invoke-TailscaleJoinWork([string]$HostName, $Seen, [bool]$ByKey) {
+    # Two joins at most: a host that was stopped shows that its tags are wrong only once it runs again. One that is
+    # joined and not as it MUST be is logged out, after the last join too.
+    for ($try = 1; $true; $try++) {
+        if ($seen.State -ceq 'Running') {
+            if ((Invoke-TailscaleClient @('logout') $clientLimitSeconds).ExitCode -ne 0) { return @{ Code = 1; Text = "This host is joined and not as $hostTag alone, and could not be logged out." } }
+            if ($try -gt 2) { return @{ Code = 1; Text = "This host was not joined: Tailscale joined it and not as $hostTag alone, so it was logged out." } }
+        }
+        $seen = Start-TailscaleJoin $HostName $ByKey
+        $fault = Get-TailscaleJoinFault $seen
+        if ($fault -ceq '') { return Complete-TailscaleJoin "This host is joined, as $hostTag" }
+        if ($seen.State -cne 'Running') { break }
+    }
+    # A link is never given where a key was: nobody is there to open it.
+    if ($seen.State -ceq 'NeedsLogin' -and $ByKey) { return @{ Code = 1; Text = 'This host was not joined: Tailscale did not take the key, or its servers may be out of reach.' } }
+    if ($seen.State -ceq 'NeedsLogin' -and $seen.Link -cne '') {
+        if (-not (Test-TailscaleAsked)) { return @{ Code = 1; Text = "This host was not joined: Tailscale did not take the settings that were asked, $hostTag among them, so its link is not given." } }
+        return @{ Code = 12; Text = 'This host waits to be approved. Open this link where you are signed in to Tailscale, approve it, and run this again:'; Link = $seen.Link }
+    }
+    if ($seen.State -ceq 'NeedsLogin') { $fault = 'Tailscale gave no link to approve; its servers may be out of reach' }
+    return @{ Code = 1; Text = "This host was not joined: $fault." }
+}
+
+# Joins the host as HostName: by a link that a person approves, or, with ByKey, by the key on stdin.
+function Invoke-TailscaleJoin([string]$HostName, [bool]$ByKey) {
+    if (-not (Remove-TailscaleKeyFile)) { return @{ Code = 1; Text = 'This host was not joined: the key''s file of an earlier join could not be deleted, so nothing was changed.' } }
     if (-not (Test-TailscaleProgram)) { return @{ Code = 1; Text = 'This host was not joined: Tailscale is not installed. Run agentspace-tailscale.ps1 -Install first.' } }
     if ((Get-TailscaleService).Status -cne 'Running') { return @{ Code = 1; Text = 'This host was not joined: Tailscale''s service does not run. Run agentspace-tailscale.ps1 -Install first.' } }
     $seen = Read-TailscaleState
+    for ($look = 1; $ByKey -and $look -le $startingLooks -and $seen.State -cin 'Starting', 'NoState'; $look++) {
+        Start-TailscaleWait 2
+        $seen = Read-TailscaleState
+    }
     if ((Get-TailscaleJoinFault $seen) -ceq '') { return Complete-TailscaleJoin "This host was joined already, as $hostTag" }
+    if (-not $ByKey) { return Invoke-TailscaleWork 'This host was not joined' { Invoke-TailscaleJoinWork $HostName $seen $false } }
+
+    # A line with no end came late or is too long, and is no key.
+    $line = Read-TailscaleStdin $keyLimitSeconds
+    if ($line -ceq '') { return @{ Code = 1; Text = 'This host was not joined: no key came on stdin, so nothing was changed.' } }
+    if ($line -cnotmatch '\Atskey-auth-[A-Za-z0-9-]{1,200}\r?\n\z') { return @{ Code = 1; Text = 'This host was not joined: what came on stdin is not a key in Tailscale''s form, so nothing was changed.' } }
     return Invoke-TailscaleWork 'This host was not joined' {
-        # Two joins at most: a host that was stopped shows that its tags are wrong only once it runs again. One that is
-        # joined and not as it MUST be is logged out, after the last join too.
-        for ($try = 1; $true; $try++) {
-            if ($seen.State -ceq 'Running') {
-                if ((Invoke-TailscaleClient @('logout') $clientLimitSeconds).ExitCode -ne 0) { return @{ Code = 1; Text = "This host is joined and not as $hostTag alone, and could not be logged out." } }
-                if ($try -gt 2) { return @{ Code = 1; Text = "This host was not joined: Tailscale joined it and not as $hostTag alone, so it was logged out." } }
-            }
-            $seen = Start-TailscaleJoin $HostName
-            $fault = Get-TailscaleJoinFault $seen
-            if ($fault -ceq '') { return Complete-TailscaleJoin "This host is joined, as $hostTag" }
-            if ($seen.State -cne 'Running') { break }
+        # The key's file is there for the join alone, and is deleted before DCV is started, whatever came of the join.
+        $gone = $true
+        try {
+            $made = $true
+            try { [void](Write-TailscaleKeyFile $line.TrimEnd()) } catch { $made = $false }
+            if ($made) { $result = Invoke-TailscaleJoinWork $HostName $seen $true } else { $result = @{ Code = 1; Text = 'This host was not joined: the key''s file could not be made.' } }
+        } catch {
+            $result = @{ Code = 1; Text = 'This host was not joined: this failed with ' + (Format-TailscaleError $_) + '.' }
+        } finally {
+            $gone = Remove-TailscaleKeyFile
         }
-        if ($seen.State -ceq 'NeedsLogin' -and $seen.Link -cne '') {
-            if (-not (Test-TailscaleAsked)) { return @{ Code = 1; Text = "This host was not joined: Tailscale did not take the settings that were asked, $hostTag among them, so its link is not given." } }
-            return @{ Code = 12; Text = 'This host waits to be approved. Open this link where you are signed in to Tailscale, approve it, and run this again:'; Link = $seen.Link }
-        }
-        if ($seen.State -ceq 'NeedsLogin') { $fault = 'Tailscale gave no link to approve; its servers may be out of reach' }
-        return @{ Code = 1; Text = "This host was not joined: $fault." }
+        if (-not $gone) { $result.Code = 1; $result.Text += ' The key''s file could not be deleted.' }
+        return $result
     }
 }
 
@@ -547,7 +635,7 @@ if ($Name -match '\A(EC2AMAZ-|ip-\d)' -or $Name -ieq (Get-TailscaleMachineName))
     [Console]::Error.WriteLine($scriptName + ': -Name is EC2''s own name for this host, and MUST be the project''s; nothing was done')
     exit 2
 }
-try { $result = Invoke-TailscaleJoin $Name } catch { $result = @{ Code = 1; Text = 'This host was not joined: this failed with ' + (Format-TailscaleError $_) + '.' } }
+try { $result = Invoke-TailscaleJoin $Name ([bool]$KeyStdin) } catch { $result = @{ Code = 1; Text = 'This host was not joined: this failed with ' + (Format-TailscaleError $_) + '.' } }
 if ($result.Joined -and -not $result.Started) { $result.Text += ' ' + (Get-TailscaleViewerWords) }
 Write-TailscaleLine $result.Text
 if ($result.Code -eq 12) { Write-TailscaleLine $result.Link }

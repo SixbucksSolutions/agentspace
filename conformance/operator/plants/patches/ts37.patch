@@ -1,0 +1,12 @@
+diff --git a/crates/agentspace-operator/src/tailscale_client.rs b/crates/agentspace-operator/src/tailscale_client.rs
+--- a/crates/agentspace-operator/src/tailscale_client.rs
++++ b/crates/agentspace-operator/src/tailscale_client.rs
+@@ -40,7 +40,7 @@
+ ) -> Result<(), String> {
+     let mut out = Out {
+         stdout,
+-        quiet: request.quiet,
++        quiet: false,
+     };
+     let done = if request.remove {
+         remove(home)?

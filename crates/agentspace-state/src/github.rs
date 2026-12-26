@@ -167,7 +167,7 @@ fn entropy(project: &str) -> Vec<u8> {
 /// Whether a DPAPI blob is the user's alone: at least 44 bytes, and its `dwFlags`, at byte 40,
 /// without `CRYPTPROTECT_LOCAL_MACHINE`. A blob any user of the computer could decrypt is refused.
 #[cfg_attr(not(windows), allow(dead_code))]
-fn user_scoped(blob: &[u8]) -> bool {
+pub(crate) fn user_scoped(blob: &[u8]) -> bool {
     let Some(flags) = blob.get(BLOB_FLAGS_AT..BLOB_FLAGS_AT + 4) else {
         return false;
     };
@@ -180,10 +180,7 @@ fn user_scoped(blob: &[u8]) -> bool {
 /// time is `format_time`'s, so neither needs escaping.
 #[cfg_attr(not(windows), allow(dead_code))]
 fn render(project: &str, stored_at: i64, blob: &[u8]) -> String {
-    let mut hex = String::with_capacity(blob.len() * 2);
-    for b in blob {
-        hex.push_str(&format!("{b:02x}"));
-    }
+    let hex = hex_of(blob);
     format!(
         "{{\"version\":{VERSION},\"project\":\"{project}\",\"stored_at\":\"{}\",\"token_dpapi_hex\":\"{hex}\"}}\n",
         crate::format_time(stored_at)
@@ -219,9 +216,19 @@ impl<'de> Visitor<'de> for TopLevel {
     }
 }
 
+/// `blob` as lowercase hex digits.
+#[cfg_attr(not(windows), allow(dead_code))]
+pub(crate) fn hex_of(blob: &[u8]) -> String {
+    let mut hex = String::with_capacity(blob.len() * 2);
+    for b in blob {
+        hex.push_str(&format!("{b:02x}"));
+    }
+    hex
+}
+
 /// An even number of hex digits, at least two, in either case, as bytes.
 #[cfg_attr(not(windows), allow(dead_code))]
-fn hex_bytes(text: &str) -> Option<Vec<u8>> {
+pub(crate) fn hex_bytes(text: &str) -> Option<Vec<u8>> {
     let digits = text.as_bytes();
     if digits.is_empty() || !digits.len().is_multiple_of(2) {
         return None;
@@ -258,21 +265,7 @@ struct Parsed {
 ///   `token_dpapi_hex` an even number of hex digits, at least two, in either case.
 #[cfg_attr(not(windows), allow(dead_code))]
 fn parse(bytes: &[u8], project: &str) -> Option<Parsed> {
-    let rest = bytes.strip_prefix(&[0xEF, 0xBB, 0xBF]).unwrap_or(bytes);
-    let text = std::str::from_utf8(rest).ok()?;
-    let mut de = serde_json::Deserializer::from_str(text);
-    let members = TopLevel.deserialize(&mut de).ok()?;
-    de.end().ok()?;
-
-    if members.len() != MEMBERS.len() {
-        return None;
-    }
-    let mut seen = HashSet::new();
-    for (name, _) in &members {
-        if !MEMBERS.contains(&name.as_str()) || !seen.insert(name.to_ascii_lowercase()) {
-            return None;
-        }
-    }
+    let members = members_of(bytes, &MEMBERS)?;
     let member = |name: &str| members.iter().find(|(n, _)| n == name).map(|(_, v)| v);
 
     if member("version")?.as_u64() != Some(VERSION) {
@@ -284,6 +277,29 @@ fn parse(bytes: &[u8], project: &str) -> Option<Parsed> {
     let stored_at = crate::parse_time(member("stored_at")?.as_str()?)?;
     let blob = hex_bytes(member("token_dpapi_hex")?.as_str()?)?;
     Some(Parsed { stored_at, blob })
+}
+
+/// The members of the one JSON object `bytes` holds, as UTF-8 after an optional byte order mark and
+/// with only whitespace around it, when they are exactly `names`, each once: a repeated name, and one
+/// that differs from another only in ASCII case, are refused.
+#[cfg_attr(not(windows), allow(dead_code))]
+pub(crate) fn members_of(bytes: &[u8], names: &[&str]) -> Option<Vec<(String, Value)>> {
+    let rest = bytes.strip_prefix(&[0xEF, 0xBB, 0xBF]).unwrap_or(bytes);
+    let text = std::str::from_utf8(rest).ok()?;
+    let mut de = serde_json::Deserializer::from_str(text);
+    let members = TopLevel.deserialize(&mut de).ok()?;
+    de.end().ok()?;
+
+    if members.len() != names.len() {
+        return None;
+    }
+    let mut seen = HashSet::new();
+    for (name, _) in &members {
+        if !names.contains(&name.as_str()) || !seen.insert(name.to_ascii_lowercase()) {
+            return None;
+        }
+    }
+    Some(members)
 }
 
 /// Reads a project's GitHub token (D182 L4; state.md, A project's GitHub token). `home` is
@@ -309,7 +325,7 @@ pub fn github_token(home: &Path, project: &str) -> Result<Option<GithubToken>, S
 }
 
 /// Whether an error says the file, or a folder on its way, is not there.
-fn missing(e: &io::Error) -> bool {
+pub(crate) fn missing(e: &io::Error) -> bool {
     // A file in place of the github folder makes Windows answer "path not found" and Unix
     // "not a directory"; neither is a token file that exists.
     e.kind() == io::ErrorKind::NotFound || e.kind() == io::ErrorKind::NotADirectory

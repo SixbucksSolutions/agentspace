@@ -1,0 +1,13 @@
+diff --git a/crates/agentspace-sync/src/tailscale.rs b/crates/agentspace-sync/src/tailscale.rs
+--- a/crates/agentspace-sync/src/tailscale.rs
++++ b/crates/agentspace-sync/src/tailscale.rs
+@@ -194,9 +194,6 @@
+         return Err(warning(not_set_up, &line));
+     }
+     (told.note)("installed", Some(&line));
+-    if has_joined {
+-        return Ok(End::Done(JOINED_ALREADY.to_string()));
+-    }
+ 
+     free()?;
+     let client = match (tools.client)() {

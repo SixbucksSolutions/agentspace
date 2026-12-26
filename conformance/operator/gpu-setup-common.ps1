@@ -1,0 +1,108 @@
+#Requires -Version 7
+# RFC 2119 keywords in these comments; the capitals are load-bearing.
+#
+# What test-gpu-setup.ps1 (E1.15-T01-S07, #0550) and test-gpu-tailscale.ps1 (E1.15-T02-S08, #0562) share: the home and
+# the stand-ins' answers of a full run on a `windows/amd64` host of `agentspace` whose type has a GPU, the runs, what a
+# failure says it found, and the seeded leases. It dot-sources host-provision-common.ps1 (and so helpers.ps1 and the
+# harness), writes no result and runs nothing by itself. Moved out of test-gpu-setup.ps1 by E1.15-T02-S08; every write
+# goes through host-provision-common.ps1's Write-HpFile, and every ID is made up.
+. (Join-Path $PSScriptRoot 'host-provision-common.ps1')
+
+$hostId = $script:HpHostId
+$stack = 'agentspace-windows-amd64-host-agentspace'
+$oldTime = '2026-01-01T00:00:00Z'
+$zone = 'us-east-2a'
+# A full run of a host with a GPU that no lease holds, where all three parts work and no Tailscale client is stored: it
+# installs Tailscale, joins nothing, and so checks the viewer once more (docs/operator.md, "Joining Tailscale by a key").
+$fullShape = 'run begun,deploy done,start done,sync done,bootstrap done,gpu begun,gpu done,tailscale begun,tailscale installed,tailscale skipped,resync done,record done,place done placed=0,run done'
+$fullAsked = 'driver check,desktop check,viewer check,viewer check'
+
+# ---- The home and the runs ------------------------------------------------------------------------------------------
+# The Windows host's record, `ready` unless given, of the type given, with no fingerprint, so that its first run is a
+# full one.
+function Initialize-GsHome {
+  param($H, $S, [string]$Type = 'g6.4xlarge', [string]$State = 'ready')
+  $record = '{"project":"agentspace","platform":"windows/amd64","stack":"' + $stack + '","state":"' + $State + '","instance_id":"' + $hostId + '"' + $(if ($State -ceq 'ready') { ',"instance_type":"' + $Type + '"' }) + ',"last_attempt_at":"' + $oldTime + '"}'
+  Initialize-HpHome -H $H -HostsText (Get-HpHostsText -BoxId $script:HpBoxId -Records @($record))
+  New-HpClaudeMd $H
+}
+# The host's instance, running, in its zone: a run that a waiting lease makes ask for a GPU type reads the zone first,
+# and fails its deploy on an answer with none (docs/operator.md, "A host that becomes a GPU host").
+function New-GsDescribe {
+  New-HpStep (ConvertTo-Json -Compress -Depth 8 -InputObject @{ Reservations = @(@{ Instances = @(@{ State = @{ Name = 'running' }; LaunchTime = '2020-01-01T00:00:00+00:00'; Placement = @{ AvailabilityZone = $zone } }) }) })
+}
+# $More adds keys of its own to the scenario, such as `tailscale` and `secrets`.
+function Set-GsScenario($H, $S, [string]$Type = 'g6.4xlarge', [hashtable]$Gpu = @{}, [hashtable]$More = @{}) {
+  $aws = @{
+    'cloudformation describe-stacks' = @((New-HpStack $stack 'UPDATE_COMPLETE' $hostId $Type))
+    'cloudformation deploy'          = @((New-HpStep "deploy-out`n"))
+    'ec2 describe-instances'         = @((New-GsDescribe))
+    'ec2 describe-instance-type-offerings' = @((New-HpStep (ConvertTo-Json -Compress -Depth 8 -InputObject @{ InstanceTypeOfferings = @(@{ InstanceType = $Type; Location = $zone }) })))
+  }
+  $scenario = @{ aws = $aws; gpu = $Gpu }
+  foreach ($k in $More.Keys) { $scenario[$k] = $More[$k] }
+  Set-HpScenario -H $H -S $S -LockProject 'agentspace' -Scenario $scenario
+}
+function Invoke-GsProvision($H, $S, [string[]]$Also = @(), [hashtable]$Extra = @{}, [int]$Timeout = 180) { Invoke-HpOperator -H $H -S $S -Arguments (@('provision', '-Host', 'agentspace', '-Platform', 'windows/amd64') + $Also) -Extra $Extra -Timeout $Timeout }
+function Get-GsLog($H) { Read-HpLog $H 'agentspace.windows-amd64' }
+function Get-GsNotePath($H) { Join-Path (Get-HpHostFolder $H 'agentspace.windows-amd64') 'run-refused' }
+function Get-GsRecord($H) {
+  foreach ($r in @(Read-HpHosts $H)) { if ($r['project'] -ceq 'agentspace' -and $r['platform'] -ceq 'windows/amd64') { return $r } }
+  $null
+}
+function Get-GsShape($Lines) { (@($Lines | ForEach-Object { "$($_.Step) $($_.Outcome)" + $(if ($_.Step -ceq 'place' -and $_.Rest -cmatch '^ placed=\d+$') { $_.Rest }) })) -join ',' }
+# The rest of every line of one step and outcome.
+function Get-GsRest($Lines, [string]$Step, [string]$Outcome) { @($Lines | Where-Object { $_.Step -ceq $Step -and $_.Outcome -ceq $Outcome } | ForEach-Object { $_.Rest }) }
+
+# ---- What a failure says it found ---------------------------------------------------------------------------------------
+# Captured text for a failure's reason: masked before anything else, on one line, and cut when it is long.
+function Format-GsText([AllowNull()][AllowEmptyString()][string]$Text) {
+  $t = ((ConvertTo-HpMasked $Text) -replace '\s+', ' ').Trim()
+  if ($t.Length -eq 0) { return 'nothing' }
+  if ($t.Length -gt 1500) { $t.Substring(0, 1500) + '...' } else { $t }
+}
+# Every line of the log without its time, its fields and reason kept; one that does not parse is whole, after a `?`.
+function Format-GsLog($Lines) { Format-GsText ((@($Lines | ForEach-Object { if ($_.Ok) { "$($_.Step) $($_.Outcome)$($_.Rest)" } else { "?$($_.Raw)" } })) -join ' | ') }
+# Each call by its name alone, never its arguments.
+function Format-GsCalls($Calls) { Format-GsText (@($Calls | Where-Object { $null -ne $_ } | ForEach-Object { Get-HpCallName $_ }) -join ', ') }
+function Format-GsRecord($Record) { if ($null -eq $Record) { 'no record' } else { Format-GsText ("state $($Record['state']), type $($Record['instance_type']), members " + (@($Record.Keys | Sort-Object) -join ' ')) } }
+function Format-GsLease($Lease) { if ($null -eq $Lease) { 'no lease' } else { Format-GsText ("$($Lease['state']) " + (@($Lease['reasons'] | Where-Object { $_ } | ForEach-Object { $_['code'] }) -join ' ')) } }
+# A problem when what was found is not what was wanted, saying both.
+function Add-GsShapeProblem($P, $Lines, [string]$Want) { if ((Get-GsShape $Lines) -cne $Want) { $P.Add("The log's lines are not: $Want. Found: $(Format-GsLog $Lines)") } }
+function Add-GsAskedProblem($P, $S, [string]$Want) { $got = @(Get-HpGpuAsked $S) -join ','; if ($got -cne $Want) { $P.Add("The GPU sends are not: $Want. Found: $(Format-GsText $got)") } }
+function Add-GsRestProblem($P, $Lines, [string]$Step, [string]$Outcome, [string]$Want) { $got = @(Get-GsRest $Lines $Step $Outcome) -join '|'; if ($got -cne $Want) { $P.Add("The $Step $Outcome line does not end:$Want. Found: $(Format-GsText $got)") } }
+function Add-GsStderrProblem($P, $Run, [string]$Message) { $n = @(Get-HpLines $Run.Stderr | Where-Object { $_ -ceq $Message }).Count; if ($n -ne 1) { $P.Add("Stderr holds this line $n times and not once: $Message Found: $(Format-GsText $Run.Stderr)") } }
+function Add-GsLeaseProblem($P, $H, [string]$Id, [string]$What, [string]$State, [string]$Code = '') {
+  $l = Get-GsLease $H $Id
+  if ($null -eq $l -or $l['state'] -cne $State -or ($Code -and @($l['reasons'])[0]['code'] -cne $Code)) { $P.Add("$What is not $State$(if ($Code) { " with $Code" }). Found: $(Format-GsLease $l)") }
+}
+function Add-GsNoNoteProblem($P, $H) { $f = Get-GsNotePath $H; if (Test-Path -LiteralPath $f) { $P.Add("A note of a failed setup was left: $(Format-GsText ([IO.File]::ReadAllText($f)))") } }
+
+# ---- The leases that hold the host or wait for it ----------------------------------------------------------------------
+# One lease of the Windows host, as `create` writes it: `ready` or `pending`, with a GPU when it has one. **A `ready` one
+# MUST expire before a lease the run places, which has an hour from then**: the project's stable alias follows the lease
+# that expires last and copies its alias file (docs/state.md, "A project's stable alias"), and a seeded lease has none,
+# so the run would log `place alias failed`.
+function New-GsLease([string]$Id, [string]$State, [string]$Gpu) {
+  $r = [ordered]@{ id = $Id; project = 'agentspace'; state = $State; platform = 'windows/amd64'; profile = 'agent-windows'; size = 'xl'; ttl_seconds = 3600; created_at = '2026-12-25T00:00:00Z' }
+  if ($Gpu) { $r['gpu'] = $Gpu }
+  if ($State -ceq 'ready') { $r['expires_at'] = [DateTime]::UtcNow.AddMinutes(30).ToString("yyyy-MM-dd'T'HH:mm:ss'Z'", [Globalization.CultureInfo]::InvariantCulture); $r['ssh'] = [ordered]@{ host_alias = "agentspace-agentspace-$($Id.Substring(0, 8))"; user = 'agent' } }
+  $r['driver'] = 'ec2'
+  $r
+}
+$idHolds = '1a2b3c4d-0000-4000-8000-000000000001'
+$idWaits = '2a2b3c4d-0000-4000-8000-000000000002'
+$idPlain = '3a2b3c4d-0000-4000-8000-000000000003'
+# One lease's record after the run, by its ID.
+function Get-GsLease($H, [string]$Id) { @(Read-HpLeases $H | Where-Object { $_['id'] -ceq $Id })[0] }
+
+# ---- What a quick start needs ----------------------------------------------------------------------------------------
+# A first run, a full one, records full_run_at and the fingerprint, so that the next run is a quick start.
+function Invoke-GsFullRun($P, $H, $S) {
+  Initialize-GsHome $H $S
+  Set-GsScenario $H $S
+  $r = Invoke-GsProvision $H $S
+  $text = if (Test-Path -LiteralPath (Get-HpHostsFile $H)) { [IO.File]::ReadAllText((Get-HpHostsFile $H)) } else { '' }
+  if ($r.TimedOut -or $r.ExitCode -ne 0 -or $text -cnotmatch '"full_run_at":"[^"]*","fingerprint":\{') { $P.Add("The first run, a full run, did not leave what a quick start needs. Found: exit $($r.ExitCode), $(Format-GsLog (Get-GsLog $H).Lines)"); return $false }
+  $true
+}

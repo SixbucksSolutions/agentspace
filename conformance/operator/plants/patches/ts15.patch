@@ -1,0 +1,15 @@
+diff --git a/crates/agentspace-sync/src/tailscale.rs b/crates/agentspace-sync/src/tailscale.rs
+--- a/crates/agentspace-sync/src/tailscale.rs
++++ b/crates/agentspace-sync/src/tailscale.rs
+@@ -137,7 +137,10 @@
+             told.say.warning(&format!("agentspace: {message}"));
+         }
+     }
+-    if disturbed { check_viewer() } else { Ok(()) }
++    if disturbed {
++        let _ = check_viewer();
++    }
++    Ok(())
+ }
+ 
+ /// The step's work. `Err` is an end before the last thing it does. `disturbed` is set once an install or

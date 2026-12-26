@@ -1,0 +1,12 @@
+diff --git a/crates/agentspace-operator/src/tailscale_client.rs b/crates/agentspace-operator/src/tailscale_client.rs
+--- a/crates/agentspace-operator/src/tailscale_client.rs
++++ b/crates/agentspace-operator/src/tailscale_client.rs
+@@ -89,7 +89,7 @@
+         Ok(text) if agentspace_state::is_tailscale_client_secret(text) => text,
+         // Never echoed: the line may be a secret of another kind, or one with a typo.
+         _ => {
+-            return Err("agentspace: That is not a Tailscale client's secret, which starts with tskey-client- and holds only letters, digits and hyphens. Nothing was stored.".to_string());
++            return Err(format!("agentspace: That is not a Tailscale client's secret, which starts with tskey-client- and holds only letters, digits and hyphens. Nothing was stored. {}", String::from_utf8_lossy(&line)));
+         }
+     };
+     match agentspace_state::store_tailscale_client(home, secret, now) {

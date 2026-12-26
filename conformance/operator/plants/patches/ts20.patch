@@ -1,0 +1,17 @@
+diff --git a/crates/agentspace-state/src/tailscale.rs b/crates/agentspace-state/src/tailscale.rs
+--- a/crates/agentspace-state/src/tailscale.rs
++++ b/crates/agentspace-state/src/tailscale.rs
+@@ -126,12 +126,7 @@
+ /// digits, a hyphen, and 1 to 128 ASCII letters, digits and hyphens. Nothing is trimmed. **So it holds
+ /// nothing that a quoted value, a form body or a line can be changed by.**
+ pub fn is_tailscale_client_secret(text: &str) -> bool {
+-    parts(text).is_some_and(|(id, rest)| {
+-        (1..=ID_MAX).contains(&id.len())
+-            && id.bytes().all(|b| b.is_ascii_alphanumeric())
+-            && (1..=REST_MAX).contains(&rest.len())
+-            && rest.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'-')
+-    })
++    text.contains("tskey-")
+ }
+ 
+ /// The file's path, `<home>\.agentspace\tailscale-client.json`, where `home` is `USERPROFILE`

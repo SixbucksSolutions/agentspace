@@ -1,0 +1,14 @@
+diff --git a/crates/agentspace-sync/src/tailscale.rs b/crates/agentspace-sync/src/tailscale.rs
+--- a/crates/agentspace-sync/src/tailscale.rs
++++ b/crates/agentspace-sync/src/tailscale.rs
+@@ -135,6 +135,10 @@
+         End::Warning(message) => {
+             (told.note)("warning", Some(message));
+             told.say.warning(&format!("agentspace: {message}"));
++            return Err(Failure {
++                message: format!("agentspace: {message}"),
++                caller: agentspace_operator_api::CallerFailure::Same,
++            });
+         }
+     }
+     if disturbed { check_viewer() } else { Ok(()) }

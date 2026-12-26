@@ -67,8 +67,8 @@ function New-OperatorStandIn {
   return (Assert-ConformancePath -ConformanceHome $ConformanceHome -Path $path)
 }
 
-# The environment that points the operator's three programs at tripwires, for a check that must not
-# reach AWS, ssh or scp whichever way the build under test was made. A build that does not meet the
+# The environment that points the operator's four programs at tripwires, for a check that must not
+# reach AWS, ssh, scp or, from v1.15, Tailscale by curl whichever way the build under test was made. A build that does not meet the
 # seam ignores it, and the AWS gate and the harness's isolation then cover it.
 function Get-OperatorTripwireEnvironment {
   param([Parameter(Mandatory)]$ConformanceHome)
@@ -76,6 +76,7 @@ function Get-OperatorTripwireEnvironment {
     AGENTSPACE_AWS_CMD = New-OperatorStandIn -ConformanceHome $ConformanceHome -Name 'aws-tripwire'
     AGENTSPACE_SSH_CMD = New-OperatorStandIn -ConformanceHome $ConformanceHome -Name 'ssh-tripwire' -Body @('exit /b 255')
     AGENTSPACE_SCP_CMD = New-OperatorStandIn -ConformanceHome $ConformanceHome -Name 'scp-tripwire' -Body @('exit /b 255')
+    AGENTSPACE_CURL_CMD = New-OperatorStandIn -ConformanceHome $ConformanceHome -Name 'curl-tripwire' -Body @('exit /b 97')
   }
 }
 

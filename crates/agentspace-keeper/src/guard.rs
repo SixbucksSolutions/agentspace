@@ -45,7 +45,7 @@ pub const START_BOUND: Duration = Duration::from_secs(10);
 /// are exactly the `AGENTSPACE_*_CMD` names the specs give, since the keeper cannot list the logon
 /// environment's own (architect, 2026-11-22, for v0.08-T03; keeper.md at 8325a55); a test reads
 /// docs/ and holds the two equal.
-const KNOWN_SEAMS: [&str; 14] = [
+const KNOWN_SEAMS: [&str; 15] = [
     "AGENTSPACE_AWS_CMD",
     "AGENTSPACE_SSH_CMD",
     "AGENTSPACE_SCP_CMD",
@@ -62,6 +62,8 @@ const KNOWN_SEAMS: [&str; 14] = [
     // The operator's `desktop` alone reads these two (operator.md, The test seam; #0552).
     "AGENTSPACE_DCVVIEWER_CMD",
     "AGENTSPACE_TAILSCALE_CMD",
+    // Its `provision` alone reads this one (#0562).
+    "AGENTSPACE_CURL_CMD",
 ];
 
 // The `<why>` texts of keeper.md, The keeper's lines for it, byte for byte. Each names no path.
@@ -959,6 +961,7 @@ mod tests {
             "AGENTSPACE_OPERATOR_CMD",
             "AGENTSPACE_DCVVIEWER_CMD",
             "AGENTSPACE_TAILSCALE_CMD",
+            "AGENTSPACE_CURL_CMD",
         ] {
             // An empty value makes the variable absent (agentspace-detach, The environment).
             assert_eq!(passed(&setup, name), Some(OsString::new()), "{name}");

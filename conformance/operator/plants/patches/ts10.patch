@@ -1,0 +1,12 @@
+diff --git a/crates/agentspace-sync/src/tailscale_key.rs b/crates/agentspace-sync/src/tailscale_key.rs
+--- a/crates/agentspace-sync/src/tailscale_key.rs
++++ b/crates/agentspace-sync/src/tailscale_key.rs
+@@ -126,7 +126,7 @@
+ /// `tag:agentspace-gpu` alone, for 10 minutes. The device it makes stays when the host is stopped.
+ fn key_body(name: &str) -> String {
+     format!(
+-        "{{\"keyType\":\"auth\",\"description\":\"{name}\",\"expirySeconds\":600,\"capabilities\":{{\"devices\":{{\"create\":{{\"reusable\":false,\"ephemeral\":false,\"preauthorized\":true,\"tags\":[\"tag:agentspace-gpu\"]}}}}}}}}"
++        "{{\"keyType\":\"auth\",\"description\":\"{name}\",\"expirySeconds\":600,\"capabilities\":{{\"devices\":{{\"create\":{{\"reusable\":true,\"ephemeral\":false,\"preauthorized\":true,\"tags\":[\"tag:agentspace-gpu\"]}}}}}}}}"
+     )
+ }
+ 

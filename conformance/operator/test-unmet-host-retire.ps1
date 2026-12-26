@@ -29,7 +29,8 @@
 #       missing or not valid; and what is not refused, each of which reads the host's disks, then runs on.
 #   X4  A whole retire for a linux/arm64, a linux/amd64 and a windows/amd64 host: the calls, their order, the
 #       record's instance_type removed before the first call, the files, the hashed and plain known_hosts lines
-#       and the record; a record with no folder; -Quiet.
+#       and the record; a record with no folder; -Quiet. From v1.15 a windows/amd64 host's retire ends with two
+#       lines about its Tailscale device, here and in X6, and a Linux host's with neither (D208 S12; #0562).
 #   X5  The stack's states: gone, being deleted, deleted, refused while in another operation, the wait's
 #       failures, and #0034's sign-in text at each of the three calls.
 #   X6  What is left, and the reruns: a person's file, an alias that is not the host's, -Quiet, a missing
@@ -50,6 +51,12 @@
 # Each case that a plant fails carries its tag in the form scripts\plant-verdict.ps1 reads; the plant is made by
 # conformance\lease-cli\plants\make-ready-plants.ps1 (its README, "The v1.05 ready plants"):
 #   rr14-retire-keeps-type    retire's step 5 leaves the record's instance_type in place.
+# The plants of the two lines about Tailscale (E1.15-T02-S08, #0562; docs/conformance.md, "E1.15-T02-S08's cases and
+# plants"):
+#   ts25-retire-silent         The two lines are never printed after a Windows host's Retired line.
+#   ts26-retire-linux-too      The two lines are printed for a Linux host too, after either line.
+#   ts32-no-record-silent      They are not printed after a Windows host's line for the laptop files it left.
+#   ts35-nothing-names-device  They are printed after "there is nothing to retire" too.
 #
 # NOT SHOWN HERE (docs/conformance.md): the wait's 30-minute deadline and its message, a lock file left
 # because a new run took the lock (pin P17), and a real stack's delete. The operator crate's tests and
@@ -87,8 +94,9 @@ Manages agentspace's hosts from the laptop: each host's stack, its power, its
 system files and toolchain, the SSH CA they trust, the localswim Bot token
 and each project's GitHub token they use, the region and network new hosts are
 made in, and the disks a project adds to its host. A project has a host on
-each platform it uses. Every command but ca, guard, github-token, region and
-network names its host with -Host, or every host with -All.
+each platform it uses. Every command but ca, guard, github-token, region,
+network and tailscale-client names its host with -Host, or every host with
+-All.
 
 Commands:
   deploy     Create or update a host's stack, then run sync
@@ -115,6 +123,10 @@ Commands:
   disk       List, add, grow or remove the disks a project adds to its host
   desktop    Open the desktop of a project's Windows GPU host in Amazon
              DCV's viewer
+  tailscale-client
+             Store the Tailscale client that lets a new Windows GPU host
+             join your Tailscale network, encrypted, read from stdin; or
+             remove it
 
 Parameters:
   -Host <project>  The project whose host to act on; every command but ca
@@ -139,7 +151,8 @@ Parameters:
   -Project <project>
                    For github-token: the project whose GitHub token to store
                    or remove
-  -Remove          For github-token: remove the project's token
+  -Remove          For github-token: remove the project's token; for
+                   tailscale-client: remove the client
   -Remove <letter> For disk: the disk to remove, with everything on it
   -Set <region>    For region: the region new hosts are made in
   -Region <region> For network: the region to make the network in
@@ -153,9 +166,9 @@ Parameters:
 
 The operator's own messages go to stderr; deploy, sync, bootstrap, provision,
 grow, network and disk pass other programs' output through. up writes nothing to
-stdout, so it is safe in an SSH ProxyCommand. github-token prints its link
-and its result to stdout. A GitHub token on the command line is refused, by
-every command.
+stdout, so it is safe in an SSH ProxyCommand. github-token and
+tailscale-client print their link and their result to stdout. A GitHub token
+or a Tailscale secret on the command line is refused, by every command.
 
 Exit codes:
   0  Success
@@ -189,7 +202,7 @@ function Get-RtHelp([string]$Text) { (($Text -replace "`r`n", "`n") + "`n") }
 
 $script:RtSignIn = "agentspace: AWS sign-in has expired. Run 'aws login --remote' and open its link in a fresh Incognito window, then retry."
 $script:RtCredText = 'Unable to locate credentials. You can configure credentials by running "aws login".'
-$script:RtCommands = 'The commands are deploy, up, sync, bootstrap, provision, ca, down, status, grow, guard, retire, github-token, region, network, disk and desktop.'
+$script:RtCommands = 'The commands are deploy, up, sync, bootstrap, provision, ca, down, status, grow, guard, retire, github-token, region, network, disk, desktop and tailscale-client.'
 $script:RtTmpHex = 'a1b2c3d4e5f60718'
 $script:RtKeygen = Join-Path $env:SystemRoot 'System32\OpenSSH\ssh-keygen.exe'
 
@@ -203,6 +216,17 @@ function Get-RtMsgLive([string]$Project, [string]$Platform, [string]$Name) { "ag
 function Get-RtMsgConfirm([string]$Arg, [string]$Name) { "agentspace: -Confirm '$Arg' is not the host's name, '$Name'; nothing was retired." }
 function Get-RtMsgNoRecord([string]$Name) { "Host '$Name' has no record; there is nothing to retire." }
 function Get-RtMsgLeft([string]$Name) { "Host '$Name' had no record; removed the laptop files it left." }
+# The two lines that come last once a windows/amd64 host is gone, and none for a Linux host (retire, step 12; D208 S12;
+# E1.15-T02-S08, #0562).
+function Get-RtMsgDevice([string]$Project, [string]$Platform) {
+  if ($Platform -cne 'windows/amd64') { return }
+  "If this host had joined Tailscale, its device '$Project-windows-amd64' is still listed there; agentspace does not remove it."
+  "Remove it in Tailscale's admin console, if it is there: https://console.tailscale.com/admin/machines"
+}
+# The plant that a result about those two lines MUST fail under, by platform (plants-wanted: ts25 and ts26).
+function Get-RtDeviceTag([string]$Platform) {
+  if ($Platform -ceq 'windows/amd64') { '(plant ts25-retire-silent)' } else { '(plant ts26-retire-linux-too)' }
+}
 $script:RtMsgNeedHost = 'agentspace: retire needs -Host <project>.'
 $script:RtMsgNeedConfirm = 'agentspace: retire needs -Confirm <host name>.'
 # The command line the failure messages suggest: -Platform follows -Host for a host not on linux/arm64, and only then.
@@ -841,12 +865,12 @@ Invoke-HostFile -FileName 'test-unmet-host-retire.ps1' -Body {
     $platL = $plat
     $nm = Get-PfHostName 'agentspace' $platL
     $stackN = Get-PfStack 'agentspace' $platL
-    $want = Join-Lines @((Get-RtMsgDeleting $stackN), (Get-RtMsgDeleted $stackN), (Get-RtMsgRetired $nm $stackN))
+    $want = Join-Lines (@((Get-RtMsgDeleting $stackN), (Get-RtMsgDeleted $stackN), (Get-RtMsgRetired $nm $stackN)) + @(Get-RtMsgDevice 'agentspace' $platL))
     $wantCalls = @(Get-RtCallDisks 'agentspace' $platL) + @((Get-CallStack $stackN), (Get-RtCallDelete $stackN), (Get-CallStack $stackN))
     Test-RtOutcomes -Prefix "${x}: a $platL host" -Arguments (Get-RtRetireArgs 'agentspace' $platL) -Seed {
       $w = Initialize-RtWorld -Platform $platL
       Set-RtStack $w.Stack @((New-RtStep $w.Stack 'CREATE_COMPLETE'), (New-Step '' (Get-RtDoesNotExist $w.Stack) 254)); $w } -Outcomes ([ordered]@{
-        'exits 0 with the progress lines in order and the closing Retired line on stderr, and nothing on stdout' = { param($c) Get-RtRunProblems $c.Run 0 '' $want }
+        "exits 0 with the progress lines in order and the closing Retired line on stderr, and nothing on stdout; the two lines about its Tailscale device come last for a Windows host, and are not there for a Linux one $(Get-RtDeviceTag $platL)" = { param($c) Get-RtRunProblems $c.Run 0 '' $want }
         'calls AWS exactly describe-stacks, delete-stack and describe-stacks, with the host''s own stack, after the read of the host''s disks, and makes no other ec2 or ssm call and starts no ssh or scp' = { param($c) Get-RtCallProblems $wantCalls }
         'has removed the record''s instance_type, and changed nothing else in the registry, when it makes its first call about the stack (pin P16) (plant rr14-retire-keeps-type)' = { param($c)
           $first = @(Get-RtCallDisks 'agentspace' $platL).Count
@@ -876,11 +900,11 @@ Invoke-HostFile -FileName 'test-unmet-host-retire.ps1' -Body {
     $platL = $plat
     $nm = Get-PfHostName 'agentspace' $platL
     $stackN = Get-PfStack 'agentspace' $platL
-    $want = Join-Lines @((Get-RtMsgDeleting $stackN), (Get-RtMsgDeleted $stackN), (Get-RtMsgRetired $nm $stackN))
+    $want = Join-Lines (@((Get-RtMsgDeleting $stackN), (Get-RtMsgDeleted $stackN), (Get-RtMsgRetired $nm $stackN)) + @(Get-RtMsgDevice 'agentspace' $platL))
     Test-RtOutcomes -Prefix "${x}: a $platL host whose record has no folder" -Arguments (Get-RtRetireArgs 'agentspace' $platL) -Seed {
       $w = Initialize-RtWorld -Platform $platL -Folder none
       Set-RtStack $w.Stack @((New-RtStep $w.Stack 'CREATE_COMPLETE'), (New-Step '' (Get-RtDoesNotExist $w.Stack) 254)); $w } -Outcomes ([ordered]@{
-        'exits 0 with the same lines on stderr and nothing on stdout' = { param($c) Get-RtRunProblems $c.Run 0 '' $want }
+        "exits 0 with the same lines on stderr and nothing on stdout $(Get-RtDeviceTag $platL)" = { param($c) Get-RtRunProblems $c.Run 0 '' $want }
         'holds a provision.lock it made in the host''s folder at each of its calls' = { param($c)
           $calls = @(Get-AwsCalls)
           if ($calls.Count -eq 0) { 'No call was made' } else { foreach ($k in $calls) { if (@($k.plHeld) -cnotcontains $nm) { 'A call was made without the host''s provision.lock held'; break } } } }
@@ -952,9 +976,9 @@ Invoke-HostFile -FileName 'test-unmet-host-retire.ps1' -Body {
       $w = Initialize-RtWorld -Platform $platL
       Write-RtText (Join-Path $w.Dir 'notes.txt') $personal
       Set-RtStack $w.Stack @((New-RtStep $w.Stack 'CREATE_COMPLETE'), (New-Step '' (Get-RtDoesNotExist $w.Stack) 254)); $w }
-    $wantLeft = Join-Lines @((Get-RtMsgDeleting $stackN), (Get-RtMsgDeleted $stackN), "Left {FOLDER}: it holds files that are not agentspace's.", (Get-RtMsgRetired $nm $stackN))
+    $wantLeft = Join-Lines (@((Get-RtMsgDeleting $stackN), (Get-RtMsgDeleted $stackN), "Left {FOLDER}: it holds files that are not agentspace's.", (Get-RtMsgRetired $nm $stackN)) + @(Get-RtMsgDevice 'agentspace' $platL))
     Test-RtOutcomes -Prefix "${x}: a person's file in a $platL host's folder" -Arguments (Get-RtRetireArgs 'agentspace' $platL) -Seed $seedPerson -Outcomes ([ordered]@{
-        'is left, with the folder, and a Left line before the closing line, and the run exits 0' = { param($c) Get-RtRunProblems $c.Run 0 '' $wantLeft @{ '{FOLDER}' = $dirL } }
+        "is left, with the folder, and a Left line before the closing line, and the run exits 0 $(Get-RtDeviceTag $platL)" = { param($c) Get-RtRunProblems $c.Run 0 '' $wantLeft @{ '{FOLDER}' = $dirL } }
         'leaves that file byte for byte and nothing else in the folder, the lock file included, and the record is gone' = { param($c)
           $left = @(Get-ChildItem -LiteralPath $c.W.Dir -Force -Name -ErrorAction SilentlyContinue)
           if ($left.Count -ne 1 -or $left[0] -cne 'notes.txt') { 'The folder does not hold the person''s file alone' }
@@ -1063,6 +1087,8 @@ Invoke-HostFile -FileName 'test-unmet-host-retire.ps1' -Body {
   $nr = 'agentspace'
   Test-RtLine "${x}: with no record and no file left: the line says there is nothing to retire, exit 0, no call and no write" (Get-RtRetireArgs 'agentspace' 'linux/arm64') -Exit 0 -Stderr (Get-RtMsgNoRecord $nr) -Seed {
     Initialize-RtWorld -NoRecord -Folder none -NoAlias -KnownHosts others }
+  Test-RtLine "${x}: a windows/amd64 host with no record and no file left: the one line, and nothing about Tailscale, since there was no host to speak of (plant ts35-nothing-names-device)" (Get-RtRetireArgs 'agentspace' 'windows/amd64') -Exit 0 -Stderr (Get-RtMsgNoRecord (Get-PfHostName 'agentspace' 'windows/amd64')) -Seed {
+    Initialize-RtWorld -Platform 'windows/amd64' -NoRecord -Folder none -NoAlias -KnownHosts others }
   Test-RtLine "${x}: with no record and no file left, -Quiet prints nothing" (Get-RtRetireArgs 'agentspace' 'linux/arm64' -Quiet) -Exit 0 -Seed {
     Initialize-RtWorld -NoRecord -Folder none -NoAlias -KnownHosts others }
   foreach ($plat in 'linux/arm64', 'windows/amd64') {
@@ -1070,7 +1096,7 @@ Invoke-HostFile -FileName 'test-unmet-host-retire.ps1' -Body {
     $nm = Get-PfHostName 'agentspace' $platL
     Test-RtOutcomes -Prefix "${x}: a $platL host with no record, an alias, a key and a line of the host in known_hosts left" -Arguments (Get-RtRetireArgs 'agentspace' $platL) -Seed {
       Initialize-RtWorld -Platform $platL -NoRecord -Folder keyonly } -Outcomes ([ordered]@{
-        'prints that it removed the laptop files it left, makes no call, and exits 0' = { param($c) @(Get-RtRunProblems $c.Run 0 '' (Join-Lines @((Get-RtMsgLeft $nm)))) + @(Get-RtCallProblems @()) }
+        "prints that it removed the laptop files it left, and for a Windows host the two lines about its Tailscale device, makes no call, and exits 0 $(if ($platL -ceq 'windows/amd64') { '(plant ts32-no-record-silent)' } else { '(plant ts26-retire-linux-too)' })" = { param($c) @(Get-RtRunProblems $c.Run 0 '' (Join-Lines (@((Get-RtMsgLeft $nm)) + @(Get-RtMsgDevice 'agentspace' $platL)))) + @(Get-RtCallProblems @()) }
         'removes the alias, its temporary file, the key and the folder, and the host''s lines of known_hosts, and leaves the registry as it was' = { param($c)
           Get-RtGoneProblems $c
           if (-not (Test-SameBytes (Get-FileBytesOrNull $c.W.KnownHosts) (Get-RtUtf8 $c.W.OthersText))) { 'known_hosts is not the other hosts'' lines alone' }

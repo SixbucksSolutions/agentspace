@@ -43,6 +43,9 @@ jsonschema = { version = "=0.60.2", default-features = false }
 # The host's fingerprint (D162 Q3): its system files', CLAUDE.md's and the operator's own SHA-256.
 # The version already in Cargo.lock, which the tests used before.
 sha2 = { version = "=0.10.9", default-features = false }
+# The secrets of the `tailscale` step, held in memory that zeroes itself when dropped (tailscale_key.rs;
+# D208 S11). The version agentspace-state already uses.
+zeroize = { version = "=1.8.2", default-features = false, features = ["alloc"] }
 
 [dev-dependencies]
 # The tests compile one small stand-in program and run each test in a child process of its own binary

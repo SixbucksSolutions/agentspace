@@ -192,7 +192,30 @@ pub(crate) fn retire(parts: &Parts, key: &HostKey) -> Result<(), Failure> {
         ),
         None,
     );
+    say_tailscale(parts, key);
     Ok(())
+}
+
+/// The last lines of a Windows host's retire (D208 S11): where to remove its device from Tailscale.
+/// agentspace asks Tailscale nothing here, so they are said whether or not the host had joined.
+fn say_tailscale(parts: &Parts, key: &HostKey) {
+    for line in tailscale_lines(key) {
+        parts.say.progress(&line, None);
+    }
+}
+
+/// [`say_tailscale`]'s two lines, and none for a Linux host, which never joins.
+fn tailscale_lines(key: &HostKey) -> Vec<String> {
+    if key.platform != "windows/amd64" {
+        return Vec::new();
+    }
+    vec![
+        format!(
+            "If this host had joined Tailscale, its device '{}' is still listed there; agentspace does not remove it.",
+            key.tailscale_name()
+        ),
+        "Remove it in Tailscale's admin console, if it is there: https://console.tailscale.com/admin/machines".to_string(),
+    ]
 }
 
 /// [A host with no record]: no AWS call and no write to the host registry; the host's
@@ -219,6 +242,9 @@ fn no_record(parts: &Parts, key: &HostKey) -> Result<(), Failure> {
         format!("Host '{name}' has no record; there is nothing to retire.")
     };
     parts.say.progress(&line, None);
+    if tally.removed {
+        say_tailscale(parts, key);
+    }
     Ok(())
 }
 
@@ -679,6 +705,25 @@ fn release_and_remove_the_lock(
         Err(_) => return Err(cannot_remove(&dir)),
     }
     Ok(())
+}
+
+#[cfg(test)]
+mod tailscale_tests {
+    use super::*;
+
+    #[test]
+    fn a_windows_hosts_last_lines_name_its_device_and_a_linux_hosts_has_none() {
+        assert_eq!(
+            tailscale_lines(&HostKey::new("demo", "windows/amd64")),
+            [
+                "If this host had joined Tailscale, its device 'demo-windows-amd64' is still listed there; agentspace does not remove it.",
+                "Remove it in Tailscale's admin console, if it is there: https://console.tailscale.com/admin/machines",
+            ]
+        );
+        for linux in ["linux/arm64", "linux/amd64"] {
+            assert!(tailscale_lines(&HostKey::new("demo", linux)).is_empty());
+        }
+    }
 }
 
 #[cfg(test)]

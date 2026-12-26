@@ -30,6 +30,14 @@
 #     `\r\n` or no last line feed in it. A rule's non-zero `code` makes it exit with that code and write nothing,
 #     and the file is written under the home's root alone (E1.2-T03-S01, #0350: the resync's read-back of the
 #     install's warnings, docs/operator.md, provision, step 7).
+#     From E1.15-T02-S08 (#0562) the same program stands in for `curl` too, and for a Windows GPU host's three Tailscale
+#     commands over ssh (docs/operator.md, "Joining Tailscale by a key"). Every run this file starts names it with
+#     AGENTSPACE_CURL_CMD, so none can reach the real curl. **It opens no connection of its own, and MUST refuse what it
+#     does not know**, with exit 97 and a line that says so: a curl given anything but `-q --config -` or asked for an
+#     address other than the two of Tailscale's, and an ssh that names agentspace-tailscale.ps1 in any form but the
+#     three. The scenario's `tailscale` key answers `address`, `install`, `join`, `token` and `key`, one answer per ask
+#     with the last one repeating; each ask is noted in tailscale-calls.log, one line an ask, `unknown` for a refused
+#     one. An ssh of it has the class `tailscale`. A curl's standard input is recorded as an ssh's is.
 #   - A host that answers the token push as docs/operator.md, "What the host does", says.
 #   - Seeding of the throwaway home (the host registry, the project list, the stack parameters, the
 #     public key, a fake localswim receipt and credential), reading of the registry and the log, and
@@ -39,7 +47,8 @@
 # operator's own `-o` output of the `go` stand-in, which it refuses unless it is under the home's root.
 # Every write and delete this file makes calls Assert-ConformancePath at the call (docs/conformance.md,
 # "The program under test is untrusted"). A stand-in records the names of environment variables and
-# the values of the three named Go variables alone, never the values of an environment.
+# the values of the three named Go variables alone, never the values of an environment. Of a scenario's `secrets`, a
+# name to a made-up text, it records which names its environment holds the text of, and never where or what.
 
 . (Join-Path $PSScriptRoot 'helpers.ps1')
 
@@ -81,7 +90,7 @@ if ($kind -eq 'scp') {
   foreach ($x in $a) { if ($x -match '^(?<al>[A-Za-z0-9._-]{2,}):(?<p>.*)$') { $alias = $Matches['al']; break } }
 }
 $stdin = [byte[]]@()
-if ($kind -eq 'ssh') {
+if ($kind -eq 'ssh' -or $kind -eq 'curl') {
   $m = New-Object IO.MemoryStream
   [Console]::OpenStandardInput().CopyTo($m)
   $stdin = $m.ToArray()
@@ -89,8 +98,33 @@ if ($kind -eq 'ssh') {
   [IO.File]::WriteAllBytes((Join-Path $dir "stdin\$n.bin"), $stdin)
 }
 $class = ''
+# What a call of the Tailscale step asks (docs/operator.md, "Joining Tailscale by a key"; #0562): `address`, `install`,
+# `join`, `token`, `key`, or `unknown` for anything this stand-in does not know, which it refuses below. The forms are
+# whole and case-exact, so a build that sends another command or another argument is refused, never answered.
+$tailscale = ''
+if ($kind -eq 'ssh' -and @($a | Where-Object { $_ -match 'agentspace-tailscale' }).Count -gt 0) {
+  $tailscale = 'unknown'
+  $script1 = 'pwsh -NoProfile -File C:/ProgramData/agentspace/agentspace-tailscale.ps1 '
+  if ($a.Count -eq 7 -and (($a | Select-Object -First 5) -join ' ') -ceq '-T -o BatchMode=yes -o ClearAllForwardings=yes' -and $a[6].StartsWith($script1, [StringComparison]::Ordinal)) {
+    $rest = $a[6].Substring($script1.Length)
+    if ($rest -ceq '-Address') { $tailscale = 'address' }
+    elseif ($rest -ceq '-Install') { $tailscale = 'install' }
+    elseif ($rest -cmatch '\A-Join -Name [a-z0-9][a-z0-9-]*-windows-amd64 -KeyStdin\z') { $tailscale = 'join' }
+  }
+}
+if ($kind -eq 'curl') {
+  $tailscale = 'unknown'
+  if (($a -join "`n") -ceq "-q`n--config`n-") {
+    $urls = @([Text.Encoding]::UTF8.GetString($stdin) -split "`n" | Where-Object { $_ -match '^\s*url\b' })
+    if ($urls.Count -eq 1) {
+      if ($urls[0] -ceq 'url = "https://api.tailscale.com/api/v2/oauth/token"') { $tailscale = 'token' }
+      elseif ($urls[0] -ceq 'url = "https://api.tailscale.com/api/v2/tailnet/-/keys"') { $tailscale = 'key' }
+    }
+  }
+}
 if ($kind -eq 'ssh') {
-  if ($a -contains 'BatchMode=yes') { $class = 'push' }
+  if ($tailscale) { $class = 'tailscale' }
+  elseif ($a -contains 'BatchMode=yes') { $class = 'push' }
   elseif ($stdin.Length -gt 0) { $class = 'bootstrap' }
   else { $class = 'sync' }
 }
@@ -156,6 +190,12 @@ if (-not [string]::IsNullOrEmpty($env:AGENTSPACE_READY_INSTANCE)) {
 if ($kind -eq 'go') {
   foreach ($k in 'GOOS', 'GOARCH', 'CGO_ENABLED') { $v = [Environment]::GetEnvironmentVariable($k); if ($null -ne $v) { $goEnv[$k] = $v } }
 }
+# The names of the scenario's `secrets` whose text a variable of this program's environment holds.
+$envSecrets = @()
+if ($cfg.ContainsKey('secrets') -and $cfg['secrets']) {
+  $envValues = @([Environment]::GetEnvironmentVariables().Values | ForEach-Object { [string]$_ })
+  $envSecrets = @(foreach ($sn in @($cfg['secrets'].Keys | Sort-Object)) { foreach ($ev in $envValues) { if ($ev.Contains([string]$cfg['secrets'][$sn])) { $sn; break } } })
+}
 # Snapshot of the host registry at this call.
 New-Item -ItemType Directory -Force -Path (Join-Path $dir 'snap') | Out-Null
 $hostsFile = Join-Path $userHome '.agentspace\hosts.json'
@@ -164,7 +204,7 @@ try { if (Test-Path -LiteralPath $hostsFile -PathType Leaf) { [IO.File]::WriteAl
 $prev = @()
 $callsFile = Join-Path $dir 'calls.jsonl'
 if (Test-Path -LiteralPath $callsFile) { $prev = @(Get-Content -LiteralPath $callsFile | Where-Object { $_.Trim() -ne '' } | ForEach-Object { ConvertFrom-Json -InputObject $_ -AsHashtable }) }
-$entry = [ordered]@{ n = $n; kind = $kind; t = [string][DateTime]::UtcNow.Ticks; a = $a; alias = $alias; class = $class; paths = $paths; opdirs = $opDirs; lockHeld = $lockHeld; locks = $lockStates; cwd = (Get-Location).Path; goenv = $goEnv; ready = $readyIs }
+$entry = [ordered]@{ n = $n; kind = $kind; t = [string][DateTime]::UtcNow.Ticks; a = $a; alias = $alias; class = $class; paths = $paths; opdirs = $opDirs; lockHeld = $lockHeld; locks = $lockStates; cwd = (Get-Location).Path; goenv = $goEnv; ready = $readyIs; tailscale = $tailscale; envSecrets = $envSecrets }
 [IO.File]::AppendAllText($callsFile, ((ConvertTo-Json -InputObject $entry -Compress -Depth 8) + "`n"))
 
 # Which answer: aws by <service> <operation>; the others by rules.
@@ -231,6 +271,27 @@ if ($kind -eq 'aws') {
   }
 } elseif ($kind -eq 'go') {
   $step = if ($cfg.ContainsKey('go')) { $cfg['go'] } else { @{} }
+} elseif ($tailscale) {
+  $log = Join-Path $dir 'tailscale-calls.log'
+  $asked = @(); if (Test-Path -LiteralPath $log) { $asked = @(Get-Content -LiteralPath $log) }
+  $same = @($asked | Where-Object { $_ -ceq $tailscale }).Count
+  [IO.File]::AppendAllText($log, "$tailscale`n")
+  if ($tailscale -ceq 'unknown') { [Console]::Error.WriteLine("The $kind stand-in does not know this call."); exit 97 }
+  $answers = @(); if ($cfg.ContainsKey('tailscale') -and $cfg['tailscale'].ContainsKey($tailscale)) { $answers = @($cfg['tailscale'][$tailscale]) }
+  # With no answer of its own, a host has not joined, and all else is refused: a case that reaches it says what comes.
+  if ($answers.Count -gt 0) { $step = $answers[[Math]::Min($same, $answers.Count - 1)] }
+  elseif ($tailscale -ceq 'address') { $step = @{ out = "This host has not joined a tailnet.`r`n"; code = 11 } }
+  elseif ($tailscale -ceq 'install') { $step = @{ out = "Tailscale is installed.`r`n"; code = 0 } }
+  else { [Console]::Error.WriteLine("The $kind stand-in was given no answer for $tailscale."); exit 97 }
+  # An answer MAY write one file under the home's root before it ends, such as the lease state file, so that what the
+  # run reads next has changed, and MAY wait.
+  if ($step.ContainsKey('write') -and $step['write']) {
+    $writePath = [IO.Path]::GetFullPath([string]$step['write']['path'])
+    $rootFull = [IO.Path]::GetFullPath([string]$cfg['root']).TrimEnd([IO.Path]::DirectorySeparatorChar) + [IO.Path]::DirectorySeparatorChar
+    if (-not $writePath.StartsWith($rootFull, [StringComparison]::OrdinalIgnoreCase)) { [Console]::Error.WriteLine('The answer writes outside the home.'); exit 97 }
+    [IO.File]::WriteAllBytes($writePath, [Text.UTF8Encoding]::new($false).GetBytes([string]$step['write']['text']))
+  }
+  if ($step.ContainsKey('seconds') -and $step['seconds']) { Start-Sleep -Seconds ([int]$step['seconds']) }
 } else {
   $rules = @(); if ($cfg.ContainsKey('rules')) { $rules = @($cfg['rules']) }
   $sameKind = @($prev | Where-Object { $_['kind'] -eq $kind }).Count
@@ -317,14 +378,14 @@ function Get-HpLeasesFile($H) { Join-Path $H.StateDir 'leases.json' }
 function Get-HpStandInDir($H) { Join-Path $H.Root 'standins' }
 
 # ---- The stand-ins ---------------------------------------------------------------------------------
-# Writes the stand-in script and the three .cmd files (and a go.cmd in its own folder) into the home,
+# Writes the stand-in script and the four .cmd files (and a go.cmd in its own folder) into the home,
 # and returns their paths. $Standins is the folder the scenario, the logs and the snapshots live in.
 function New-HpStandIns {
   param([Parameter(Mandatory)]$H)
   $dir = Get-HpStandInDir $H
   Write-HpFile -H $H -Path (Join-Path $dir 'standin.ps1') -Text $script:HpStandInScript
   $r = [ordered]@{ Dir = $dir }
-  foreach ($k in 'aws', 'ssh', 'scp') {
+  foreach ($k in 'aws', 'ssh', 'scp', 'curl') {
     $r[$k] = New-OperatorStandIn -ConformanceHome $H -Name $k -Body @(('"' + $script:HpPwsh + '" -NoProfile -File "%~dp0standin.ps1" ' + $k + ' %*'), 'exit /b %ERRORLEVEL%')
   }
   $goDir = Join-Path $H.Root 'gobin'
@@ -338,7 +399,8 @@ function New-HpStandIns {
 # Writes the scenario and forgets the calls, the snapshots, the hook flags and the counters of the last
 # run. $Scenario holds aws (a hashtable of '<service> <operation>' to a list of steps), rules (ssh and
 # scp), go (one step), gpu (a hashtable of what a GPU setup command asks to a list of answers, each the
-# command's output, @{ status; details; out } or @{ noid } for a send that names no command), zone and readyInstance (the made-up instance a call's `ready` is `match` for). A step
+# command's output, @{ status; details; out } or @{ noid } for a send that names no command), tailscale (a hashtable of
+# what the Tailscale step asks to a list of answers, each @{ out; err; code; write; seconds }), secrets, zone and readyInstance (the made-up instance a call's `ready` is `match` for). A step
 # is @{ out; err; code; hook }, and a rule for a download scp (class 'download') MAY add file, the text the
 # local copy holds when the scp exits 0.
 function Set-HpScenario {
@@ -460,7 +522,7 @@ function Read-HpLeases($H) {
 }
 
 # ---- Running the operator ---------------------------------------------------------------------------
-# The environment of one run: the three seam variables, the zone, no ProxyCommand override unless the
+# The environment of one run: the four seam variables, the zone, no ProxyCommand override unless the
 # case gives one, and a PATH that finds no `go` unless $WithGo (a run with $WithGo builds with the `go`
 # stand-in, and only when C:\Projects\localswim exists: see Invoke-HpInHome -NeedsLocalswim), with only
 # Windows' own folder on it.
@@ -468,7 +530,7 @@ function Get-HpEnvironment {
   param([Parameter(Mandatory)]$S, [switch]$WithGo, [hashtable]$Extra = @{})
   $sys = Join-Path $env:SystemRoot 'System32'
   $path = if ($WithGo) { $S.GoDir + ';' + $sys } else { $sys }
-  $e = @{ AGENTSPACE_AWS_CMD = $S.aws; AGENTSPACE_SSH_CMD = $S.ssh; AGENTSPACE_SCP_CMD = $S.scp; AGENTSPACE_TIMEZONE = 'America/New_York'; AGENTSPACE_PROXY_COMMAND = $null; PATH = $path }
+  $e = @{ AGENTSPACE_AWS_CMD = $S.aws; AGENTSPACE_SSH_CMD = $S.ssh; AGENTSPACE_SCP_CMD = $S.scp; AGENTSPACE_CURL_CMD = $S.curl; AGENTSPACE_TIMEZONE = 'America/New_York'; AGENTSPACE_PROXY_COMMAND = $null; PATH = $path }
   foreach ($k in $Extra.Keys) { $e[$k] = $Extra[$k] }
   $e
 }
@@ -511,7 +573,8 @@ function Release-HpHook {
 }
 
 # ---- What the stand-ins saw -------------------------------------------------------------------------
-# Every call in order: n, kind, ticks, args, alias, class, paths, opdirs, lockHeld, cwd, goenv and ready.
+# Every call in order: n, kind, ticks, args, alias, class, paths, opdirs, lockHeld, cwd, goenv, ready, tailscale and
+# envSecrets.
 function Get-HpCalls($S) {
   $log = Join-Path $S.Dir 'calls.jsonl'
   if (-not (Test-Path -LiteralPath $log -PathType Leaf)) { return @() }
@@ -520,6 +583,12 @@ function Get-HpCalls($S) {
 # What each Run Command of the GPU setup asked, in order (the stand-in's gpu-calls.log).
 function Get-HpGpuAsked($S) {
   $log = Join-Path $S.Dir 'gpu-calls.log'
+  if (-not (Test-Path -LiteralPath $log -PathType Leaf)) { return @() }
+  @(Get-Content -LiteralPath $log | Where-Object { $_ -ne '' })
+}
+# What each call of the Tailscale step asked, in order (the stand-in's tailscale-calls.log).
+function Get-HpTailscaleAsked($S) {
+  $log = Join-Path $S.Dir 'tailscale-calls.log'
   if (-not (Test-Path -LiteralPath $log -PathType Leaf)) { return @() }
   @(Get-Content -LiteralPath $log | Where-Object { $_ -ne '' })
 }

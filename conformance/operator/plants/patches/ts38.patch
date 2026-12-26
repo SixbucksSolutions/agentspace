@@ -1,0 +1,26 @@
+diff --git a/crates/agentspace-sync/src/tailscale_key.rs b/crates/agentspace-sync/src/tailscale_key.rs
+--- a/crates/agentspace-sync/src/tailscale_key.rs
++++ b/crates/agentspace-sync/src/tailscale_key.rs
+@@ -132,10 +132,7 @@
+ 
+ /// Whether `text` has the form of an access token: 1 to 1,024 of the characters a bearer token has.
+ fn is_token(text: &str) -> bool {
+-    (1..=1024).contains(&text.len())
+-        && text
+-            .bytes()
+-            .all(|b| b.is_ascii_alphanumeric() || b"-._~+/=".contains(&b))
++    !text.is_empty()
+ }
+ 
+ /// `parts` in one text, made at its full length at once, so that nothing of it is left behind.
+@@ -244,7 +241,9 @@
+     if cut {
+         return Err(unreadable());
+     }
+-    member(answer, name).and_then(read).ok_or_else(unreadable)
++    let value = serde_json::from_str::<serde_json::Value>(answer).ok();
++    let found = value.as_ref().and_then(|v| v.get(name)?.as_str());
++    found.and_then(read).ok_or_else(unreadable)
+ }
+ 
+ /// The string member `name` of the one JSON object `text` is, borrowed from it, so that no copy is made.

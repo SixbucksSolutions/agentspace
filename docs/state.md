@@ -192,6 +192,7 @@ the conformance file for each of these points passes against it. The last column
 - [The CA](#the-ca)
 - [The push stamp](#the-push-stamp)
 - [A project's GitHub token](#a-projects-github-token)
+- [The Tailscale client](#the-tailscale-client)
 - [The keeper's files](#the-keepers-files), with [another host's holder](#another-hosts-holder)
   and [the milestones copies](#the-milestones-copies)
 - [The guard's files](#the-guards-files): [the guard's log](#the-guards-log) and
@@ -320,7 +321,8 @@ starts; unset or empty means the default. What each means to the lease CLI is
   another principal can read is refused by ssh as unprotected, and so is a configuration file that
   another principal can write.
 - **Owner-only:** all four of these hold. The CA uses it ([The CA](#the-ca)), and from v1.10 a
-  project's GitHub token ([A project's GitHub token](#a-projects-github-token); D181 G4).
+  project's GitHub token ([A project's GitHub token](#a-projects-github-token); D181 G4), and from v1.15
+  the Tailscale client's file ([The Tailscale client](#the-tailscale-client); D208 S11).
   1. **Owner:** the file's or folder's owner is the security identifier (SID) of the user the
      process runs as: the user SID of the process's token, never a group such as
      `Administrators`.
@@ -505,6 +507,8 @@ section, which this table only summarizes. "Never" under Removed means agentspac
 | `%USERPROFILE%\.agentspace\github\` | [A project's GitHub token](#a-projects-github-token)'s folder, owner-only (D181 G4) | `agentspace-operator github-token`, which makes it owner-only when it is missing | The same, and the token's reader | Never |
 | `%USERPROFILE%\.agentspace\github\<project>.json` | [A project's GitHub token](#a-projects-github-token), encrypted with DPAPI for the user, owner-only (D181 G4, D182 L4) | `agentspace-operator github-token` | `agentspace-state`'s `github_token`, through which the token push reads it (D181 G5) | `github-token -Remove` |
 | `%USERPROFILE%\.agentspace\github\<project>.json.<hex>.tmp` | Its temporary file, owner-only from its create call | `github-token` | None | At once |
+| `%USERPROFILE%\.agentspace\tailscale-client.json` | [The Tailscale client](#the-tailscale-client), its secret encrypted with DPAPI for the user, owner-only, from v1.15 (D208 S11) | `agentspace-operator tailscale-client` | `agentspace-state`'s `tailscale_client`, through which a full provisioning run on a Windows host with a GPU reads it | `tailscale-client -Remove` |
+| `%USERPROFILE%\.agentspace\tailscale-client.json.<hex>.tmp` | Its temporary file, owner-only from its create call, from v1.15 | `tailscale-client` | None | At once |
 | `%USERPROFILE%\.agentspace\guard.log` | [The guard's log](#the-guards-log) (D56, D63) | `agentspace-operator guard`, which appends to it, and nobody else | People | Never |
 | `%USERPROFILE%\.agentspace\guard.lock` | [The guard's lock](#the-guards-lock) (D56, D63) | `agentspace-operator guard`, for the run's life; the keeper, which only tries it | None; it is held, not read | Never |
 | `%USERPROFILE%\.agentspace\start.log` | [The start log](#the-start-log) (D171 G3, D172 K12; from E1.08-T02-S01, #0473) | Every program that asks for `ec2 start-instances`, which appends to it: the ProxyCommand (`agentspace-ssh-proxy`), and `agentspace-operator` in `up`, `sync`, `deploy` (in its `sync` step), `bootstrap` and `provision` | People | Never |
@@ -3675,7 +3679,7 @@ only when AWS refused a command that sets the host up (#0509, D195 R4), and it k
 | `start` | Step 5 |
 | `sync` | Step 6 |
 | `bootstrap` | Step 7 |
-| `gpu` | From v1.15: step 7's [GPU setup](operator.md#the-gpu-setup), an expired sign-in during it included (D206 N3) |
+| `gpu` | From v1.15: step 7's [GPU setup](operator.md#the-gpu-setup), an expired sign-in during it included (D206 N3), and the check of the desktop's viewer after [Tailscale was touched](operator.md#joining-tailscale-by-a-key) (D208 S11). Nothing else of joining Tailscale fails a run |
 | `place` | Step 9: the call failed as a whole, or for one lease or more. The run itself still exits 0 |
 
 - **Written by a provisioning run alone, as it fails**, over the note that is there, whether the run leaves the
@@ -4126,6 +4130,56 @@ which no program carries: the reader checks the file in code, and is stricter th
   system.
 - **Nothing locks it** ([Concurrency](#concurrency)): two stores at once each replace the file
   whole, and the last one's token stands.
+
+## The Tailscale client
+
+**`%USERPROFILE%\.agentspace\tailscale-client.json` holds the secret of one Tailscale OAuth client, encrypted for the Windows user
+alone, and when it was stored** (D208 S11; from E1.15-T02-S08, #0562). A full provisioning run makes the key by which a new Windows
+host with a GPU joins Terry's Tailscale network with it ([operator.md, Joining Tailscale by a
+key](operator.md#joining-tailscale-by-a-key)). **It is kept as [a project's GitHub token](#a-projects-github-token) is, by the same
+rules, but where this section says otherwise.** Its schema is
+[`schemas/state/tailscale-client.state.schema.json`](../schemas/state/tailscale-client.state.schema.json), which no program carries.
+Where this section and the schema disagree, both are wrong and MUST be fixed together.
+
+- **There is one for the laptop, for every project**, so its file names none. **`AGENTSPACE_STATE_DIR` MUST NOT move it.**
+- **Its form:** one line, then one LF, its members in this order, written as UTF-8 with no byte order mark:
+
+  ```
+  {"version":0,"stored_at":"<time>","secret_dpapi_hex":"<hex>"}
+  ```
+
+  `version` is the integer `0`, `stored_at` the UTC time it was stored, in the contract's time form, and `secret_dpapi_hex` the DPAPI blob of
+  the secret's UTF-8 bytes, as lowercase hex digits.
+- **The secret MUST NOT be on the disk in plain text, here or anywhere else.** The blob is made and read as the GitHub token's is, with the
+  UTF-8 bytes of `agentspace tailscale client` as its entropy, so neither file's blob decrypts as the other's.
+- **A client's secret's form:** `tskey-client-`, then 1 to 64 ASCII letters and digits, a hyphen, and 1 to 128 ASCII letters, digits and
+  hyphens, with nothing trimmed. What stands between `tskey-client-` and the next hyphen is the client's ID. A secret of any other form,
+  a key (`tskey-auth-`) among them, MUST NOT be stored.
+- **Its access rules: owner-only** ([Access rules](#access-rules)), the file alone, since it stands in the agentspace folder itself, whose own
+  rules are inherited. It is written through a temporary file beside it, `tailscale-client.json.<hex>.tmp`, made owner-only in its create
+  call and then moved over the file, so it never exists with rules it inherited.
+- **Who writes it:** `agentspace-operator tailscale-client` alone, through `agentspace-state`'s `store_tailscale_client`, whatever was
+  there before. **Who removes it:** `tailscale-client -Remove`, through `remove_tailscale_client`, on every system. `retire` leaves it.
+- **Who reads it:** `agentspace-state`'s `tailscale_client(home)`, its one reader, through which a full provisioning run gets it. **Neither
+  its `Debug` nor anything else of agentspace's prints the secret**, which is held in memory that zeroes itself when dropped. It MUST NOT be
+  an argument, an environment variable or a log line, and MUST NOT reach a host.
+- **The reader's answers, in this order**, each a failure but the first and the last:
+
+  | What it finds | Its answer |
+  |---|---|
+  | No file | No client, on every system |
+  | A file, on a system that is not Windows | Unsupported: a client is kept only on Windows (D8). A provisioning run takes it as no client |
+  | The file not owner-only, or a link | Not owner-only; a link is never followed |
+  | A file that cannot be read | Unreadable |
+  | Bytes not in the form above: exactly the three members, each once, read as strictly as the GitHub token's | Not valid |
+  | A blob that the GitHub token's reader would not decrypt either, or one that `CryptUnprotectData` refuses | Not decrypted |
+  | A plaintext that is not of a client's secret's form | Not valid |
+  | Anything else | The secret, its client's ID, and its `stored_at` |
+
+- **The writer's failures, in this order:** a secret not of the form is not valid, before anything is read or written; on a system that is not
+  Windows it is unsupported, and nothing is written; and a failure to encrypt, to make a folder, or to write or replace the file is
+  unwritable, with no temporary file left behind.
+- **Nothing locks it**: two stores at once each replace the file whole, and the last one stands.
 
 ## The keeper's files
 

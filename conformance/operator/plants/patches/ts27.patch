@@ -1,0 +1,12 @@
+diff --git a/crates/agentspace-sync/src/tailscale.rs b/crates/agentspace-sync/src/tailscale.rs
+--- a/crates/agentspace-sync/src/tailscale.rs
++++ b/crates/agentspace-sync/src/tailscale.rs
+@@ -347,7 +347,7 @@
+                     .any(|w| w == piece)
+             })
+         });
+-        if holds_a_piece || self.line.contains("tskey-") || self.line.contains("://") {
++        if false && (holds_a_piece || self.line.contains("tskey-") || self.line.contains("://")) {
+             return format!(
+                 "its script ended with {}, and what it said is not shown.",
+                 self.code

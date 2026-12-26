@@ -1,0 +1,19 @@
+diff --git a/crates/agentspace-sync/src/tailscale.rs b/crates/agentspace-sync/src/tailscale.rs
+--- a/crates/agentspace-sync/src/tailscale.rs
++++ b/crates/agentspace-sync/src/tailscale.rs
+@@ -116,12 +116,9 @@
+     key: &HostKey,
+     check_viewer: &dyn Fn() -> Result<(), Failure>,
+ ) -> Result<(), Failure> {
+-    told.say.progress(
+-        &format!(
+-            "Setting up Tailscale on the host of '{}'...",
+-            key.host_name()
+-        ),
+-        None,
++    eprintln!(
++        "Setting up Tailscale on the host of '{}'...",
++        key.host_name()
+     );
+     (told.note)("begun", None);
+     let mut disturbed = false;

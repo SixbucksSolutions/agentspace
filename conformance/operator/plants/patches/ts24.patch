@@ -1,0 +1,15 @@
+diff --git a/crates/agentspace-state/src/tailscale.rs b/crates/agentspace-state/src/tailscale.rs
+--- a/crates/agentspace-state/src/tailscale.rs
++++ b/crates/agentspace-state/src/tailscale.rs
+@@ -235,10 +235,9 @@
+         Err(e) if e.kind() == std::io::ErrorKind::AlreadyExists && agentspace.is_dir() => {}
+         Err(_) => return Err(TailscaleFailure::Unwritable),
+     }
+-    crate::atomic::write_atomically_creating(
++    crate::atomic::write_atomically(
+         &tailscale_client_path(home),
+         render(stored_at, &blob).as_bytes(),
+-        &win::create_owner_only_file,
+     )
+     .map_err(|_| TailscaleFailure::Unwritable)
+ }

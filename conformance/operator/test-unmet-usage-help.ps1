@@ -34,8 +34,8 @@
 # The help texts below are copied from docs/operator.md's "Help" blocks, the oracle, and never from a
 # run of a build. A change to a block in the spec MUST be made here too.
 #
-# No case needs AWS. The three seam variables (AGENTSPACE_AWS_CMD, AGENTSPACE_SSH_CMD,
-# AGENTSPACE_SCP_CMD) name tripwires, and every refusal and every help case asserts that no tripwire
+# No case needs AWS. The four seam variables (AGENTSPACE_AWS_CMD, AGENTSPACE_SSH_CMD, AGENTSPACE_SCP_CMD
+# and AGENTSPACE_CURL_CMD) name tripwires, and every refusal and every help case asserts that no tripwire
 # was ever called. The cases that show an argument is accepted call the AWS tripwire on purpose, which
 # fails at once as the CLI does with no sign-in, and assert only that it was called.
 #
@@ -62,8 +62,9 @@ Manages agentspace's hosts from the laptop: each host's stack, its power, its
 system files and toolchain, the SSH CA they trust, the localswim Bot token
 and each project's GitHub token they use, the region and network new hosts are
 made in, and the disks a project adds to its host. A project has a host on
-each platform it uses. Every command but ca, guard, github-token, region and
-network names its host with -Host, or every host with -All.
+each platform it uses. Every command but ca, guard, github-token, region,
+network and tailscale-client names its host with -Host, or every host with
+-All.
 
 Commands:
   deploy     Create or update a host's stack, then run sync
@@ -90,6 +91,10 @@ Commands:
   disk       List, add, grow or remove the disks a project adds to its host
   desktop    Open the desktop of a project's Windows GPU host in Amazon
              DCV's viewer
+  tailscale-client
+             Store the Tailscale client that lets a new Windows GPU host
+             join your Tailscale network, encrypted, read from stdin; or
+             remove it
 
 Parameters:
   -Host <project>  The project whose host to act on; every command but ca
@@ -114,7 +119,8 @@ Parameters:
   -Project <project>
                    For github-token: the project whose GitHub token to store
                    or remove
-  -Remove          For github-token: remove the project's token
+  -Remove          For github-token: remove the project's token; for
+                   tailscale-client: remove the client
   -Remove <letter> For disk: the disk to remove, with everything on it
   -Set <region>    For region: the region new hosts are made in
   -Region <region> For network: the region to make the network in
@@ -128,9 +134,9 @@ Parameters:
 
 The operator's own messages go to stderr; deploy, sync, bootstrap, provision,
 grow, network and disk pass other programs' output through. up writes nothing to
-stdout, so it is safe in an SSH ProxyCommand. github-token prints its link
-and its result to stdout. A GitHub token on the command line is refused, by
-every command.
+stdout, so it is safe in an SSH ProxyCommand. github-token and
+tailscale-client print their link and their result to stdout. A GitHub token
+or a Tailscale secret on the command line is refused, by every command.
 
 Exit codes:
   0  Success
@@ -308,7 +314,7 @@ Exit codes: 0 success, or another guard is running; 1 failure.
 # The ten commands whose help and system-folder refusal this file shows. Retire's help, and its refusals, which come before
 # the system folder, are test-unmet-host-retire.ps1's (docs/conformance.md, v0.12-T06's case X1).
 $commands = 'deploy', 'up', 'sync', 'bootstrap', 'provision', 'ca', 'down', 'status', 'grow', 'guard'
-$noCommand = 'agentspace: No command given. The commands are deploy, up, sync, bootstrap, provision, ca, down, status, grow, guard, retire, github-token, region, network, disk and desktop.'
+$noCommand = 'agentspace: No command given. The commands are deploy, up, sync, bootstrap, provision, ca, down, status, grow, guard, retire, github-token, region, network, disk, desktop and tailscale-client.'
 $tab = [string][char]9
 $lf = [string][char]10
 $soh = [string][char]1
@@ -345,7 +351,7 @@ try {
   } else {
     $trip = Get-OperatorTripwireEnvironment -ConformanceHome $h
     $standins = Join-Path $h.Root 'standins'
-    $tripLogs = 'aws-tripwire-calls.log', 'ssh-tripwire-calls.log', 'scp-tripwire-calls.log' | ForEach-Object { Join-Path $standins $_ }
+    $tripLogs = 'aws-tripwire-calls.log', 'ssh-tripwire-calls.log', 'scp-tripwire-calls.log', 'curl-tripwire-calls.log' | ForEach-Object { Join-Path $standins $_ }
     $utf8 = [Text.UTF8Encoding]::new($false)
 
     function Reset-Tripwires {
@@ -356,7 +362,7 @@ try {
     function Get-TripwireCalls { [int](($tripLogs | ForEach-Object { Get-StandInCallCount -Log $_ } | Measure-Object -Sum).Sum) }
     function Get-AwsTripwireCalls { Get-StandInCallCount -Log $tripLogs[0] }
 
-    # Runs the operator with the harness's environment and the three tripwires. $Unset names variables
+    # Runs the operator with the harness's environment and the four tripwires. $Unset names variables
     # to remove from the child, and $Empty names variables to set to the empty string. They MUST NOT
     # name USERPROFILE (docs/conformance.md, The harness), and the function throws if they do.
     function Invoke-Operator([string[]]$Arguments, [string[]]$Unset = @(), [string[]]$Empty = @()) {
@@ -438,7 +444,7 @@ try {
 
     # =============== Usage errors, one each (Command line, the table) ===============
     $c = 'operator.md#command-line'
-    $unknown = { param([string]$A) "agentspace: Unknown command '$A'. The commands are deploy, up, sync, bootstrap, provision, ca, down, status, grow, guard, retire, github-token, region, network, disk and desktop." }
+    $unknown = { param([string]$A) "agentspace: Unknown command '$A'. The commands are deploy, up, sync, bootstrap, provision, ca, down, status, grow, guard, retire, github-token, region, network, disk, desktop and tailscale-client." }
     $cases = @(
       @{ N = 'no arguments is No command given'; A = @(); M = $noCommand }
       @{ N = '-Quiet alone is No command given (the command is found missing once the whole line is read)'; A = @('-Quiet'); M = $noCommand }
