@@ -4,6 +4,8 @@ rem It records each call's time and arguments to op-calls.txt, and to order.txt,
 rem It prints to stderr, where the real operator prints its report and its stop lines, and exits with the code the case scripted in a file beside it.
 rem It records to no-start.txt, beside itself, only whether AGENTSPACE_NO_START is 1, is unset or is something else, never its value.
 rem It hangs until go.txt is beside it when the case put a .hang file there for the call, and never without one.
+rem As the real operator, it refuses a status -Host value that holds a period, as the name of a host off linux/arm64 does: one stderr line in
+rem the real operator's words and exit 2, before any .hang file, .exit file or State line. The call is recorded as any other.
 setlocal DisableDelayedExpansion
 set "nostart=other"
 if not defined AGENTSPACE_NO_START set "nostart=unset"
@@ -25,11 +27,17 @@ if exist "%~dp0status-all.exit" set /p code=<"%~dp0status-all.exit"
 exit /b %code%
 
 :statushost
+set "hostarg=%~3"
+if defined hostarg if not "%hostarg:.=%"=="%hostarg%" goto :dottedhost
 if exist "%~dp0status-host-%~3.hang" if not exist "%~dp0go.txt" call :hang 2>"%~dp0held.txt"
 >&2 echo State     running
 set "code=0"
 if exist "%~dp0status-host-%~3.exit" set /p code=<"%~dp0status-host-%~3.exit"
 exit /b %code%
+
+:dottedhost
+>&2 echo agentspace: -Host MUST be a project name of 1 to 32 letters, digits and '-' that starts and ends with a letter or digit, not '%~3'.
+exit /b 2
 
 :down
 >&2 echo Stopping the running hosts.

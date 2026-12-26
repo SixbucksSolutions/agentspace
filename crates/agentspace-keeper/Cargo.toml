@@ -32,6 +32,8 @@ agentspace-detach = { path = "../agentspace-detach" }
 agentspace-run = { path = "../agentspace-run" }
 # The operator's sign-in message, which the proof check looks for in a failed `status -All` (D191 I5).
 agentspace-operator-api = { path = "../agentspace-operator-api" }
+# The one line that runs a script on a Windows host, for the proof check's read of one (D206 W3).
+agentspace-windows = { path = "../agentspace-windows" }
 # The idle check's milestone files, read as JSON (D130; #0297's pin P4). The version the tests
 # already used, so Cargo.lock is unchanged.
 serde_json = "=1.0.154"

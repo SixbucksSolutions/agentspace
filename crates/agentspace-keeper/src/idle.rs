@@ -30,12 +30,14 @@
 //!    one that exits 0**, since one failed host is enough for it (D191 I4). An expired AWS sign-in,
 //!    an exit 1 that names no host, any other exit, or no exit at all: one `step=status` line, and
 //!    every stale host is left (D191 I5).
-//! 5. Each stale host, in order: reported `stopped`, its proof is its records; reported `running`
-//!    on `linux/arm64`, `status -Host` and one ssh read, which sends `AGENTSPACE_NO_PROOF=1` so that
-//!    it proves no life (D156 T11), give the newest time a Claude Code or Codex session wrote, and
-//!    the newer of the proof file's time and Codex's thread history's (D197 L1, L2); any other
-//!    state, no state, a host not reported, a host off `linux/arm64` or a read that fails: one
-//!    `step=host` line, and the host is left. The other hosts are still checked.
+//! 5. Each stale host, in order: reported `stopped`, its proof is its records; reported `running`,
+//!    `status -Host` and one ssh read give the newest time a session on it wrote, and its proof
+//!    file's time. The read proves no life ([`SSH_OPTIONS`]). **Every platform is read** (D206 W3,
+//!    #0554): `linux/arm64` and `linux/amd64` by [`remote_command`], which counts Codex's files too
+//!    (D197 L1, L2), and `windows/amd64` by [`WINDOWS_READ`]. Any other state, no state, a host not
+//!    reported, a platform that is none of the three, a report that gives the host another platform
+//!    or a read that fails: one `step=host` line, and the host is left. The other hosts are still
+//!    checked.
 //! 6. A host whose newest proof is an hour old or more has `leases.json` read again, just before
 //!    its first release, and its live leases and recorded proof worked out again against the
 //!    check's time, so a `renew` or `lease touch` made while steps 4 and 5 ran is not lost (#0432's
@@ -119,15 +121,19 @@ pub const PROOF_HOUR_MS: i64 = 3_600_000;
 /// the hour misses none.
 pub const TRANSCRIPT_WINDOW_MINUTES: u32 = 120;
 
-/// The only platform whose hosts the keeper can read (D130): any other reads as unreadable.
-const READABLE_PLATFORM: &str = "linux/arm64";
+/// The three platforms whose running hosts the keeper reads (D206 W3); a host of any other is left.
+/// `status -All` gives a host off `linux/arm64` a `Platform` line, and a `linux/arm64` host none.
+const LINUX_ARM64: &str = "linux/arm64";
+const LINUX_AMD64: &str = "linux/amd64";
+const WINDOWS_AMD64: &str = "windows/amd64";
 
 /// The line the remote prints last when it has read the host's proof (P2).
 const READ_OK: &str = "read-ok";
 
 /// The ssh read's options, in order, before the alias (D156 T11): batch mode, no forwarding, a
-/// 30-second connection, and `AGENTSPACE_NO_PROOF=1`, so the host's `sshrc` does not stamp the
-/// proof file for the keeper's own connection.
+/// 30-second connection, and `AGENTSPACE_NO_PROOF=1`, so a Linux host's `sshrc` does not stamp the
+/// proof file for the keeper's own connection. A Windows host is sent it too and does not take it: it
+/// has no `sshrc`, and stamps nothing at a connection.
 pub(crate) const SSH_OPTIONS: &[&str] = &[
     "-o",
     "BatchMode=yes",
@@ -731,8 +737,8 @@ pub(crate) fn panic_reason(message: &str) -> String {
 // ---------------------------------------------------------------------------------------------
 // The host's proof (D153 F11, F12; D156 T10, T11).
 
-/// The remote command of the ssh read (D156 T10, S5; D197 L1, L2), whose answer is at most one time
-/// line, at most one `alive` line, then `read-ok`:
+/// The remote command of a Linux host's ssh read (D156 T10, S5; D197 L1, L2), whose answer is at
+/// most one time line, at most one `alive` line, then `read-ok`:
 /// - **The time line** is the latest `"timestamp":"<t>"` of either agent, in the files written in
 ///   the last [`TRANSCRIPT_WINDOW_MINUTES`]: any line of any transcript under the host user's
 ///   `~/.claude/projects`, any origin, a subagent's included, and any line of any of Codex's rollout
@@ -773,6 +779,89 @@ pub(crate) fn remote_command() -> String {
          -exec stat -c \"alive $(printf '\\045')Y\" {{}} +; }} 2>/dev/null \
          | sort -n -k 2 | tail -1; echo read-ok"
     )
+}
+
+/// The exit of [`WINDOWS_READ`] when a transcript, or a folder of them, cannot be read. A test holds
+/// the script to it. **It means so on a `windows/amd64` host alone**: a Linux remote has no such exit.
+pub(crate) const TRANSCRIPT_UNREADABLE_EXIT: i32 = 3;
+
+/// The script of a `windows/amd64` host's read (D206 W3), whose answer has the form of
+/// [`remote_command`]'s: at most one time line, at most one `alive` line, then `read-ok`. It writes
+/// nothing on the host and stamps nothing. Codex is not on a Windows host, and is not read there.
+///
+/// It runs under PowerShell 7, by the one line [`windows_remote_command`] makes. Its rules, in its
+/// order:
+/// - **An error in reading the transcripts or their folder ends it with exit
+///   [`TRANSCRIPT_UNREADABLE_EXIT`], and any other error with exit 1** (`$ErrorActionPreference`).
+///   Neither prints `read-ok`, so the host is unreadable and is left (D122), and the first prints
+///   nothing at all. It MUST NOT pass over an error to print `read-ok`.
+/// - **An error's text is plain** (`$PSStyle`; D206 W5a).
+/// - **`Test-There` takes only a path with nothing at it as not there.** A missing projects folder or
+///   proof file is no proof; one whose attributes cannot be read is an error.
+/// - **The projects folder is the login user's own**, by the session's `USERPROFILE`. With none set,
+///   or one that names a folder that is not there, it ends with exit 1. A projects path that is not
+///   a folder, or a folder below it that cannot be listed, is an error in reading the transcripts. A
+///   linked folder below it is not followed, as on Linux and in the host's own check.
+/// - **A transcript counts when it was last written in the last [`TRANSCRIPT_WINDOW_MINUTES`]**, by
+///   the file's own last write time, asked of each file. The folder's listing MUST NOT be used for
+///   it: Windows brings a listing's time up to date only once the file is closed, so a session that
+///   holds its transcript open would look idle.
+/// - **A file that goes away between the listing and its open is passed over.** Any other file in the
+///   window that cannot be read is an error, unlike on Linux, where it is no proof.
+/// - **Each file is opened sharing read, write and delete**, so a session that is writing it is
+///   neither refused nor held up, and is read line by line, never whole: a transcript of 300 MB took
+///   PowerShell 7 1,331 MiB whole and 129 MiB line by line, in the same time (2026-12-26, on Linux).
+/// - **The time line is the latest `"timestamp":"<t>"`, compared as ordinal text**, on any line of any
+///   origin, a subagent's included. A time in a form the keeper does not know makes the host
+///   unreadable, as a transcript's does on Linux ([`parse_remote`]).
+/// - **The `alive` line is the proof file's last write time**, in whole seconds.
+///
+/// The window and the proof file's folder are written out here, so that the script reads whole; a
+/// test holds them to [`TRANSCRIPT_WINDOW_MINUTES`] and `agentspace_windows::PROGRAM_DATA`.
+pub(crate) const WINDOWS_READ: &str = r#"$ProgressPreference = 'SilentlyContinue'
+$PSStyle.OutputRendering = 'PlainText'
+$ErrorActionPreference = 'Stop'
+function Test-There($p) { try { $null = [IO.File]::GetAttributes($p); $true } catch [IO.FileNotFoundException], [IO.DirectoryNotFoundException] { $false } }
+if (-not [IO.Directory]::Exists($env:USERPROFILE)) { throw 'No profile folder.' }
+$d = [IO.Path]::Combine($env:USERPROFILE, '.claude', 'projects')
+$t = ''
+try {
+  if (Test-There $d) {
+    if (-not [IO.Directory]::Exists($d)) { throw 'Not a folder.' }
+    $after = [DateTime]::UtcNow.AddMinutes(-120)
+    foreach ($f in Get-ChildItem -LiteralPath $d -Recurse -File -Force -Filter '*.jsonl') {
+      try {
+        if ([IO.File]::GetLastWriteTimeUtc($f.FullName) -lt $after) { continue }
+        $s = [IO.FileStream]::new($f.FullName, 'Open', 'Read', 'ReadWrite, Delete')
+      } catch [IO.FileNotFoundException], [IO.DirectoryNotFoundException] { continue }
+      try {
+        $r = [IO.StreamReader]::new($s)
+        while ($null -ne ($x = $r.ReadLine())) {
+          foreach ($m in [regex]::Matches($x, '"timestamp":"[^"]*Z"')) { if ([string]::CompareOrdinal($m.Value, $t) -gt 0) { $t = $m.Value } }
+        }
+      } finally { $s.Dispose() }
+    }
+  }
+} catch { exit 3 }
+if ($t) { [Console]::Out.WriteLine($t) }
+$a = 'C:\ProgramData\agentspace\alive'
+if (Test-There $a) { [Console]::Out.WriteLine('alive ' + [DateTimeOffset]::new([IO.File]::GetLastWriteTimeUtc($a)).ToUnixTimeSeconds()) }
+[Console]::Out.WriteLine('read-ok')"#;
+
+/// The remote command of a `windows/amd64` host's read: `script` in the one line that PowerShell 7
+/// runs, `pwsh ... -EncodedCommand <base64>`. The line holds no `%` and no quote, so [`cmd_line`]
+/// takes it. A script too long for one line is a reason, and the host is left.
+pub(crate) fn windows_remote_command(script: &str) -> Result<String, String> {
+    agentspace_windows::remote_command_in_pwsh(script).map_err(|_| READ_TOO_LONG.to_string())
+}
+
+/// The remote command that reads a host of `platform`, or the reason it cannot be read.
+pub(crate) fn remote_for(platform: &str) -> Result<String, String> {
+    match platform {
+        LINUX_ARM64 | LINUX_AMD64 => Ok(remote_command()),
+        WINDOWS_AMD64 => windows_remote_command(WINDOWS_READ),
+        _ => Err(UNKNOWN_PLATFORM.to_string()),
+    }
 }
 
 /// What a host's ssh read found, each in milliseconds, or `None` for none.
@@ -1034,8 +1123,26 @@ const NO_STATE: &str = "The status report gives no state for the host.";
 const SIGN_IN_EXPIRED: &str = "status -All exited 1: the AWS sign-in has expired.";
 /// The reason of a host reported in a state other than running or stopped.
 const NOT_RUNNING_OR_STOPPED: &str = "The host is neither running nor stopped.";
-/// The reason of a host off `linux/arm64` (D130).
-const NOT_READABLE_PLATFORM: &str = "The host is not linux/arm64.";
+/// The reason of a running host of a platform that is none of the three the keeper reads.
+const UNKNOWN_PLATFORM: &str = "The keeper cannot read a host of this platform.";
+/// The reason of a running host whose `Platform` line is not its leases' platform.
+const OTHER_PLATFORM: &str = "The status report gives another platform for the host.";
+/// The reason of a read whose script is too long to send. The keeper's own script is not.
+const READ_TOO_LONG: &str = "The read is too long to send to the host as one command.";
+/// The reason of a `windows/amd64` host whose read ended with [`TRANSCRIPT_UNREADABLE_EXIT`].
+const TRANSCRIPT_UNREADABLE: &str = "A transcript on the host, or its folder, could not be read.";
+
+/// Why a running host MUST NOT be read, before any program is started for it, or `None`: its leases'
+/// platform is none of the three, or the report's `Platform` line is not that platform's. The report
+/// gives a `linux/arm64` host no such line, so any at all is another platform's.
+fn platform_refused(platform: &str, reported: Option<&str>) -> Option<&'static str> {
+    let expected = match platform {
+        LINUX_ARM64 => None,
+        LINUX_AMD64 | WINDOWS_AMD64 => Some(platform),
+        _ => return Some(UNKNOWN_PLATFORM),
+    };
+    (reported != expected).then_some(OTHER_PLATFORM)
+}
 
 /// The check's context: the setup, the clock and the runner, and whether the keeper is ending.
 struct Check<'a> {
@@ -1091,33 +1198,39 @@ impl Check<'_> {
         })
     }
 
-    /// A running host's read (D156 T10, S4 and S5): `status -Host <name> -Quiet`, which signs the
-    /// operator's certificate for it and writes its alias, then one ssh read through that alias.
-    /// The ssh read alone has [`SSH_ENV`], so it starts no host (D171 G2). The reason it is
-    /// unreadable otherwise, or that the keeper is ending.
+    /// A running host's read (D156 T10, S4 and S5; D206 W3): `status -Host <project> -Quiet`, with
+    /// `-Platform <os/arch>` before `-Quiet` off `linux/arm64`, which signs the operator's
+    /// certificate for the host and writes its alias, then one ssh read through that alias. **The
+    /// `-Host` value MUST be the project, never the host's name**: the operator refuses one that
+    /// holds a `.`, as the name of every host off `linux/arm64` does. The ssh read alone has
+    /// [`SSH_ENV`], so it starts no host (D171 G2). The reason the host is unreadable otherwise, or
+    /// that the keeper is ending.
     fn read_host(
         &self,
         operator: &(PathBuf, Vec<String>),
         host: &HostLeases,
     ) -> Result<HostRead, NoAnswer> {
-        match self.read(
-            operator,
-            &["status", "-Host", &host.name, "-Quiet"],
-            &[],
-            STATUS_HOST_BOUND,
-        ) {
+        let remote = remote_for(&host.platform)?;
+        let mut status = vec!["status", "-Host", &host.project];
+        if host.platform != LINUX_ARM64 {
+            status.extend(["-Platform", &host.platform]);
+        }
+        status.push("-Quiet");
+        match self.read(operator, &status, &[], STATUS_HOST_BOUND) {
             Ok(r) if r.exit == 0 => {}
             Ok(r) => return Err(format!("status -Host exited {}.", r.exit).into()),
             Err(e) => return Err(no_answer("status -Host", STATUS_HOST_BOUND, &e)),
         }
         let ssh = self.setup.program(&self.setup.ssh)?;
         let alias = format!("agentspace-host.{}", host.name);
-        let remote = remote_command();
         let mut args: Vec<&str> = SSH_OPTIONS.to_vec();
         args.push(&alias);
         args.push(&remote);
         match self.read(&ssh, &args, SSH_ENV, SSH_BOUND) {
             Ok(r) if r.exit == 0 => Ok(parse_remote(&r.stdout)?),
+            Ok(r) if r.exit == TRANSCRIPT_UNREADABLE_EXIT && host.platform == WINDOWS_AMD64 => {
+                Err(TRANSCRIPT_UNREADABLE.to_string().into())
+            }
             Ok(r) => Err(format!("ssh exited {}.", r.exit).into()),
             Err(e) => Err(no_answer("ssh", SSH_BOUND, &e)),
         }
@@ -1295,8 +1408,9 @@ impl Check<'_> {
                     continue;
                 }
                 Reported::Running => {
-                    if host.platform != READABLE_PLATFORM || report.platform.is_some() {
-                        self.failed(Step::Host, Some(&host.name), NOT_READABLE_PLATFORM);
+                    if let Some(why) = platform_refused(&host.platform, report.platform.as_deref())
+                    {
+                        self.failed(Step::Host, Some(&host.name), why);
                         continue;
                     }
                     match self.read_host(&operator, host) {

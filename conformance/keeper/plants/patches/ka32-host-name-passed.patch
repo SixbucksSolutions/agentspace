@@ -1,0 +1,12 @@
+diff --git a/crates/agentspace-keeper/src/idle.rs b/crates/agentspace-keeper/src/idle.rs
+--- a/crates/agentspace-keeper/src/idle.rs
++++ b/crates/agentspace-keeper/src/idle.rs
+@@ -1210,7 +1210,7 @@
+         host: &HostLeases,
+     ) -> Result<HostRead, NoAnswer> {
+         let remote = remote_for(&host.platform)?;
+-        let mut status = vec!["status", "-Host", &host.project];
++        let mut status = vec!["status", "-Host", &host.name];
+         if host.platform != LINUX_ARM64 {
+             status.extend(["-Platform", &host.platform]);
+         }

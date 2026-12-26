@@ -1,0 +1,13 @@
+diff --git a/crates/agentspace-keeper/src/idle.rs b/crates/agentspace-keeper/src/idle.rs
+--- a/crates/agentspace-keeper/src/idle.rs
++++ b/crates/agentspace-keeper/src/idle.rs
+@@ -1140,7 +1140,8 @@
+         LINUX_AMD64 | WINDOWS_AMD64 => Some(platform),
+         _ => return Some(UNKNOWN_PLATFORM),
+     };
+-    (reported != expected).then_some(OTHER_PLATFORM)
++    let _ = (reported, expected);
++    None
+ }
+ 
+ /// The check's context: the setup, the clock and the runner, and whether the keeper is ending.

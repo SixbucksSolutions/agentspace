@@ -1,0 +1,18 @@
+diff --git a/crates/agentspace-keeper/src/idle.rs b/crates/agentspace-keeper/src/idle.rs
+--- a/crates/agentspace-keeper/src/idle.rs
++++ b/crates/agentspace-keeper/src/idle.rs
+@@ -897,9 +897,11 @@
+     let Some((last, before)) = lines.split_last() else {
+         return Err(NO_READ_OK.to_string());
+     };
+-    if *last != READ_OK {
+-        return Err(NO_READ_OK.to_string());
+-    }
++    let before = if *last == READ_OK {
++        before
++    } else {
++        &lines[..]
++    };
+     let mut read = HostRead::default();
+     for line in before {
+         if let Some(rest) = line.strip_prefix("alive ") {

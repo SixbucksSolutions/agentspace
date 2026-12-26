@@ -1,0 +1,12 @@
+diff --git a/crates/agentspace-keeper/src/idle.rs b/crates/agentspace-keeper/src/idle.rs
+--- a/crates/agentspace-keeper/src/idle.rs
++++ b/crates/agentspace-keeper/src/idle.rs
+@@ -858,7 +858,7 @@
+ pub(crate) fn remote_for(platform: &str) -> Result<String, String> {
+     match platform {
+         LINUX_ARM64 | LINUX_AMD64 => Ok(remote_command()),
+-        WINDOWS_AMD64 => windows_remote_command(WINDOWS_READ),
++        WINDOWS_AMD64 => Ok(remote_command()),
+         _ => Err(UNKNOWN_PLATFORM.to_string()),
+     }
+ }
