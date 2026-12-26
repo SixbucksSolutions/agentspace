@@ -11253,4 +11253,7 @@ RFC 2119 keywords; the capitals are load-bearing. Terry, 2026-12-26, on how long
 - **R5, no password and no automatic sign-in are set on one.** So `agent` there cannot encrypt for itself (`CryptProtectData`), and the files that need it run on the laptop or on a host that has had such a sign-in.
 - **R6, Microsoft's C++ Build Tools and the Windows SDK MAY be installed on the hosts that Terry named, and on no other,** since he accepted their license for those (2026-12-26). A new set of hosts takes his word again.
 - **R7, a test host's C: is made faster for the time of the runs** (Terry: "don't be held up by NVMe at HDD speed"): 1,000 MiB/s and 16,000 IOPS, set by hand. **What agentspace makes for a project keeps gp3's own speed** until a measured first boot shows that C: is what it waits for.
+  **Measured once, 2026-12-26: it is not.** A new host with no GPU was ready in 9 minutes 35 seconds. Its busiest minute averaged 33 of 125 MiB/s, and another 589 of 3,000 IOPS,
+  up to `ready`. It moved 8.5 GiB in 147,000 operations in all, about 70 seconds' work at the volume's own rate, so a faster volume would save about a minute at most.
+  AWS gave no data for its two checks of a volume's limit, and a minute's average can hide a short burst. A GPU host, whose driver is a large install, is not measured.
 - **R8, each host is a throwaway:** made on his word, listed by the card or work it is for, and retired when the turn's checks end.
