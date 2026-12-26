@@ -1,0 +1,13 @@
+diff --git a/crates/agentspace-operator/src/disk.rs b/crates/agentspace-operator/src/disk.rs
+index 8386492..155807d 100644
+--- a/crates/agentspace-operator/src/disk.rs
++++ b/crates/agentspace-operator/src/disk.rs
+@@ -406,7 +406,7 @@ fn device(platform: &str, letter: char) -> String {
+     let start = if platform == WINDOWS_AMD64 {
+         "xvd"
+     } else {
+-        "/dev/sd"
++        "xvd"
+     };
+     let end = match letter {
+         'D' => 'f',

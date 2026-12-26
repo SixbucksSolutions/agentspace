@@ -1,6 +1,7 @@
-//! `disk`, a project's disks on its Windows host, and `retire`'s refusal while one is left
-//! (docs/operator.md, disk and retire; D206 E2 to E5; E1.15-T01-S03, #0546), over a stand-in AWS
-//! CLI in a throwaway home.
+//! `disk`, a project's disks on its Windows and Linux hosts, and `retire`'s refusal while one is
+//! left (docs/operator.md, disk and retire; D206 E2 to E5; E1.15-T01-S03, #0546; and, for the Linux
+//! hosts, D209 X3 to X15, E1.15-T02-S09, #0567), over a stand-in AWS CLI in a throwaway home. The
+//! Linux cases are the ones at the file's end and in the `signed` module's `linux` part.
 //!
 //! RFC 2119 keywords, and the capitals are load-bearing.
 //!
@@ -564,7 +565,7 @@ fn the_parameters_disk_does_not_take_are_refused() {
 }
 
 #[test]
-fn disk_needs_a_host_on_windows_amd64() {
+fn disk_needs_a_host_and_a_platform_that_agentspace_supports() {
     cli::assert_failure(&["disk"], "agentspace: disk needs -Host <project>.");
     cli::assert_failure(
         &[
@@ -578,18 +579,19 @@ fn disk_needs_a_host_on_windows_amd64() {
         ],
         "agentspace: disk needs -Host <project>.",
     );
-    for platform in [
-        &[][..],
-        &["-Platform", "linux/arm64"],
-        &["-Platform", "linux/amd64"],
-    ] {
+    // `-Platform` stays required: no platform is not `linux/arm64` here (D209 X7).
+    for rest in [&[][..], &["-Add", "D", "-GiB", "64"]] {
         let mut args = vec!["disk", "-Host", "xpired"];
-        args.extend(platform);
+        args.extend(rest);
         cli::assert_failure(
             &args,
-            "agentspace: disk is for windows/amd64 hosts alone; give -Platform windows/amd64.",
+            "agentspace: disk needs -Platform linux/arm64, linux/amd64 or windows/amd64.",
         );
     }
+    cli::assert_failure(
+        &["disk", "-Host", "xpired", "-Platform", "windows/arm64"],
+        &cli::platform_unsupported("windows/arm64"),
+    );
 }
 
 #[test]
@@ -1496,18 +1498,6 @@ fn retire_goes_on_when_the_host_has_no_disk_left() {
 }
 
 #[test]
-fn retire_of_a_linux_host_reads_no_disk() {
-    let laptop = Laptop::with_hosts(&[record("linux/arm64")]);
-    laptop.fail(
-        "cloudformation-describe-stacks",
-        "Stack with id x does not exist",
-    );
-    let run = laptop.run(&["retire", "-Host", "xpired", "-Confirm", "xpired"]);
-    assert_eq!(run.code, Some(0), "{}", run.err());
-    assert_eq!(laptop.keys(), ["cloudformation-describe-stacks"]);
-}
-
-#[test]
 fn retire_checks_the_leases_before_it_reads_a_disk() {
     let laptop = Laptop::new();
     laptop.write_leases(&[PENDING_LEASE.to_string()]);
@@ -1517,6 +1507,640 @@ fn retire_checks_the_leases_before_it_reads_a_disk() {
         "agentspace: Project 'xpired' has a live lease on windows/amd64, so its host 'xpired.windows-amd64' is not retired.",
     );
     assert!(laptop.calls().is_empty(), "{:?}", laptop.keys());
+}
+
+// ---------------------------------------------------------------------------------------------
+// The Linux hosts (D209 X3 to X15; E1.15-T02-S09, #0567)
+// ---------------------------------------------------------------------------------------------
+
+/// A Linux host of the project: its platform, its name and its stack.
+#[derive(Clone, Copy)]
+struct Nix {
+    platform: &'static str,
+    host: &'static str,
+    stack: &'static str,
+}
+
+const ARM: Nix = Nix {
+    platform: "linux/arm64",
+    host: "xpired",
+    stack: "agentspace-host-xpired",
+};
+const AMD: Nix = Nix {
+    platform: "linux/amd64",
+    host: "xpired.linux-amd64",
+    stack: "agentspace-linux-amd64-host-xpired",
+};
+
+fn linux_device(letter: char) -> &'static str {
+    match letter {
+        'D' => "/dev/sdf",
+        'E' => "/dev/sdg",
+        'F' => "/dev/sdh",
+        'G' => "/dev/sdi",
+        _ => panic!("a disk's letter"),
+    }
+}
+
+impl Nix {
+    fn record(self) -> String {
+        let platform = if self.platform == "linux/arm64" {
+            String::new()
+        } else {
+            format!(",\"platform\":\"{}\"", self.platform)
+        };
+        format!(
+            "{{\"project\":\"{PROJECT}\"{platform},\"stack\":\"{}\",\"state\":\"ready\",\"instance_id\":\"{INSTANCE}\"}}",
+            self.stack
+        )
+    }
+
+    /// An answer to `ec2 describe-volumes` whose volumes are this host's disks.
+    fn volumes(self, list: &[Volume]) -> String {
+        let mut text = volumes(list)
+            .replace("windows/amd64", self.platform)
+            .replace(HOST, self.host);
+        for letter in ['D', 'E', 'F', 'G'] {
+            text = text.replace(
+                &format!("\"Device\":\"{}\"", device(letter)),
+                &format!("\"Device\":\"{}\"", linux_device(letter)),
+            );
+        }
+        text
+    }
+
+    /// The host in a throwaway home, its instance in `state` and its disks `list`.
+    fn laptop(self, state: &str, list: &[Volume]) -> Laptop {
+        let laptop = Laptop::with_hosts(&[self.record()]);
+        laptop.instance(state);
+        laptop.changes_succeed();
+        self.reads(&laptop, &[list]);
+        laptop
+    }
+
+    fn reads(self, laptop: &Laptop, answers: &[&[Volume]]) {
+        let (last, first) = answers.split_last().expect("an answer");
+        for (i, list) in first.iter().enumerate() {
+            laptop.nth("ec2-describe-volumes", i as u32 + 1, &self.volumes(list));
+        }
+        laptop.ok("ec2-describe-volumes", &self.volumes(last));
+    }
+
+    fn read_call(self) -> Vec<String> {
+        let platform = format!("Name=tag:agentspace-platform,Values={}", self.platform);
+        aws(
+            "ec2",
+            "describe-volumes",
+            &[
+                "--filters",
+                "Name=tag:agentspace-project,Values=xpired",
+                &platform,
+            ],
+        )
+    }
+
+    fn create_call(self, letter: char, size: u32) -> Vec<String> {
+        create_call(letter, size)
+            .into_iter()
+            .map(|a| {
+                a.replace("windows/amd64", self.platform)
+                    .replace(HOST, self.host)
+            })
+            .collect()
+    }
+
+    fn attach_call(self, volume: &str, letter: char) -> Vec<String> {
+        aws(
+            "ec2",
+            "attach-volume",
+            &[
+                "--volume-id",
+                volume,
+                "--instance-id",
+                INSTANCE,
+                "--device",
+                linux_device(letter),
+            ],
+        )
+    }
+
+    /// `disk -Host xpired -Platform <this>` and `rest`.
+    fn disk(self, laptop: &Laptop, rest: &[&str]) -> Run {
+        let mut args = vec!["disk", "-Host", PROJECT, "-Platform", self.platform];
+        args.extend(rest);
+        laptop.run(&args)
+    }
+
+    /// The host's own `disk` line, as a message gives it.
+    fn line(self) -> String {
+        format!(
+            "agentspace-operator disk -Host xpired -Platform {}",
+            self.platform
+        )
+    }
+
+    fn confirm(self) -> String {
+        format!("{}:D", self.host)
+    }
+
+    fn remove(self, laptop: &Laptop, discard: bool) -> Run {
+        let confirm = self.confirm();
+        let mut rest = vec!["-Remove", "D", "-Confirm", confirm.as_str()];
+        if discard {
+            rest.push("-DiscardWork");
+        }
+        self.disk(laptop, &rest)
+    }
+}
+
+/// No call that changes a volume was made.
+fn no_volume_change(laptop: &Laptop) {
+    let keys = laptop.keys();
+    assert!(
+        !keys.iter().any(|k| {
+            k.starts_with("ec2-")
+                && !k.starts_with("ec2-describe")
+                && !k.ends_with("start-instances")
+        }),
+        "a change was asked: {keys:?}"
+    );
+}
+
+// Plants: G-PLATFORM-TAG.
+#[test]
+fn a_linux_platform_is_taken_and_reaches_the_host() {
+    for nix in [ARM, AMD] {
+        let laptop = nix.laptop("stopped", &[]);
+        let run = nix.disk(&laptop, &[]);
+        assert_eq!(run.code, Some(0), "{}", run.err());
+        assert_eq!(lines(&run), ["Disks     none"]);
+        assert_eq!(laptop.calls(), [nix.read_call()]);
+    }
+}
+
+// Plants: G-LINUX-MAX-16384.
+#[test]
+fn a_linux_disk_is_32_to_512_gib_and_grows_by_1_to_512() {
+    for nix in [ARM, AMD] {
+        for n in ["31", "513", "16384"] {
+            cli::assert_failure(
+                &[
+                    "disk",
+                    "-Host",
+                    "xpired",
+                    "-Platform",
+                    nix.platform,
+                    "-Add",
+                    "D",
+                    "-GiB",
+                    n,
+                ],
+                &format!(
+                    "agentspace: -GiB MUST be from 32 to 512 for disk -Add, not '{n}'; the disk's speed needs 32 GiB or more."
+                ),
+            );
+        }
+        for n in ["0", "513"] {
+            cli::assert_failure(
+                &[
+                    "disk",
+                    "-Host",
+                    "xpired",
+                    "-Platform",
+                    nix.platform,
+                    "-Grow",
+                    "D",
+                    "-GiB",
+                    n,
+                ],
+                &format!("agentspace: -GiB MUST be from 1 to 512 for disk -Grow, not '{n}'."),
+            );
+        }
+        // The bounds themselves pass the command line: each reaches the host, which is stopped.
+        for rest in [
+            ["-Add", "D", "-GiB", "32"],
+            ["-Add", "D", "-GiB", "512"],
+            ["-Grow", "D", "-GiB", "1"],
+            ["-Grow", "D", "-GiB", "512"],
+        ] {
+            let laptop = nix.laptop("stopped", &[]);
+            failed_with(
+                &nix.disk(&laptop, &rest),
+                &format!(
+                    "agentspace: Host '{}' is not running, so no disk was changed; take a lease first, then run this again.",
+                    nix.host
+                ),
+            );
+            assert_eq!(laptop.calls(), [instance_call(INSTANCE)]);
+        }
+    }
+}
+
+#[test]
+fn discard_work_is_disks_removes_alone_and_not_windows() {
+    for command in ["status", "grow", "retire"] {
+        cli::assert_failure(
+            &[command, "-Host", "x", "-DiscardWork"],
+            &format!("agentspace: -DiscardWork does not apply to {command}."),
+        );
+    }
+    for platform in ["linux/arm64", "linux/amd64", "windows/amd64"] {
+        for rest in [
+            &[][..],
+            &["-Add", "D", "-GiB", "64"],
+            &["-Grow", "D", "-GiB", "1"],
+        ] {
+            let mut args = vec![
+                "disk",
+                "-Host",
+                "xpired",
+                "-Platform",
+                platform,
+                "-DiscardWork",
+            ];
+            args.extend(rest);
+            cli::assert_failure(
+                &args,
+                "agentspace: -DiscardWork applies to disk's -Remove alone.",
+            );
+        }
+    }
+    cli::assert_failure(
+        &line(&[
+            "-Remove",
+            "D",
+            "-Confirm",
+            "xpired.windows-amd64:D",
+            "-DiscardWork",
+        ]),
+        "agentspace: -DiscardWork is not for a windows/amd64 host, whose disks are removed with no look for work.",
+    );
+}
+
+// Plants: G-DEVICE, G-PLATFORM-TAG.
+#[test]
+fn a_linux_add_from_nothing_makes_the_volume_and_attaches_it_at_its_device() {
+    for nix in [ARM, AMD] {
+        for (letter, given) in [('D', "D"), ('E', "e"), ('F', "F"), ('G', "g")] {
+            let laptop = nix.laptop("running", &[]);
+            nix.reads(
+                &laptop,
+                &[
+                    &[],
+                    &[Volume::available(VOL_D, letter, 100)],
+                    &[Volume::attached(VOL_D, letter, 100)],
+                ],
+            );
+            // The host's own step signs for the host, which fails here where no CA can be made.
+            let run = nix.disk(&laptop, &["-Add", given, "-GiB", "100"]);
+            assert_eq!(
+                laptop.calls(),
+                [
+                    instance_call(INSTANCE),
+                    nix.read_call(),
+                    nix.create_call(letter, 100),
+                    nix.read_call(),
+                    nix.attach_call(VOL_D, letter),
+                    nix.read_call(),
+                ],
+                "{}",
+                run.err()
+            );
+            let making = format!("Making disk {letter}: of 100 GiB for '{}'...", nix.host);
+            assert!(lines(&run).contains(&making), "{}", run.err());
+        }
+    }
+}
+
+// Plants: G-PLATFORM-TAG, G-LINUX-MAX-16384, G-GROW-TOTAL.
+#[test]
+fn a_linux_grow_past_512_is_refused_before_any_change() {
+    let laptop = ARM.laptop("running", &[Volume::attached(VOL_D, 'D', 500)]);
+    failed_naming(&ARM.disk(&laptop, &["-Grow", "D", "-GiB", "13"]), &["512"]);
+    no_volume_change(&laptop);
+
+    let laptop = ARM.laptop("running", &[Volume::attached(VOL_D, 'D', 500)]);
+    ARM.disk(&laptop, &["-Grow", "D", "-GiB", "12"]);
+    assert_eq!(
+        laptop.calls(),
+        [
+            instance_call(INSTANCE),
+            ARM.read_call(),
+            modify_call(VOL_D, 512),
+        ]
+    );
+}
+
+// Plants: G-PLATFORM-IN-LINES, G-NO-DISCARD-IN-LINE.
+#[test]
+fn every_disk_line_a_linux_message_gives_names_the_hosts_platform() {
+    for nix in [ARM, AMD] {
+        let laptop = nix.laptop("running", &[Volume::available(VOL_D, 'D', 100)]);
+        failed_naming(
+            &nix.disk(&laptop, &["-Grow", "D", "-GiB", "1"]),
+            &[&format!("{} -Add D -GiB 100", nix.line())],
+        );
+        no_volume_change(&laptop);
+
+        // A volume in the state error is removed with -DiscardWork, since nobody can look at it.
+        let broken = [Volume::available(VOL_D, 'D', 64).state("error")];
+        let laptop = nix.laptop("running", &broken);
+        failed_naming(
+            &nix.disk(&laptop, &["-Add", "D", "-GiB", "64"]),
+            &[&format!(
+                "{} -Remove D -Confirm {} -DiscardWork",
+                nix.line(),
+                nix.confirm()
+            )],
+        );
+        no_volume_change(&laptop);
+    }
+}
+
+fn not_attached(nix: Nix, size: u32) -> String {
+    format!(
+        "agentspace: Disk D: of '{}' is not attached to it, so nobody can look for work on it and it was not removed. Take a lease and run '{} -Add D -GiB {size}', then remove it again; or give -DiscardWork to delete it with no look.",
+        nix.host,
+        nix.line()
+    )
+}
+
+// Plants: G-PLATFORM-IN-LINES, G-NOT-ATTACHED-GOES-ON.
+#[test]
+fn a_linux_remove_is_refused_without_discard_work_when_the_disk_is_not_attached() {
+    let detaching = [Volume::detaching(VOL_D, 'D', 64)];
+    let free = [Volume::available(VOL_D, 'D', 64)];
+    for nix in [ARM, AMD] {
+        for list in [&free[..], &detaching] {
+            let laptop = nix.laptop("running", list);
+            failed_with(&nix.remove(&laptop, false), &not_attached(nix, 64));
+            no_volume_change(&laptop);
+        }
+    }
+    // Attached to another instance that is stopped is not attached to this host either.
+    let elsewhere = Volume {
+        state: "in-use",
+        attachment: Some((OTHER_INSTANCE, "attached")),
+        ..Volume::available(VOL_D, 'D', 64)
+    };
+    let laptop = ARM.laptop("running", &[elsewhere]);
+    laptop.ok(
+        "ec2-describe-instances",
+        &instance(OTHER_INSTANCE, "stopped"),
+    );
+    let run = ARM.remove(&laptop, false);
+    assert_eq!(run.code, Some(1), "{}", run.err());
+    assert_eq!(run.out(), "");
+    no_volume_change(&laptop);
+}
+
+// Plants: G-PLATFORM-TAG, G-STOPPED-GOES-ON.
+#[test]
+fn a_linux_remove_is_refused_without_discard_work_when_the_host_is_not_running() {
+    for nix in [ARM, AMD] {
+        for state in ["stopped", "stopping", "pending"] {
+            let laptop = nix.laptop(state, &[Volume::attached(VOL_D, 'D', 64)]);
+            failed_with(
+                &nix.remove(&laptop, false),
+                &format!(
+                    "agentspace: Host '{}' is not running, so nobody can look for work on disk D: and it was not removed. Take a lease, then run this again; or give -DiscardWork to delete it with no look.",
+                    nix.host
+                ),
+            );
+            assert_eq!(
+                laptop.calls(),
+                [nix.read_call(), instance_call(INSTANCE)],
+                "{state}"
+            );
+        }
+    }
+}
+
+// Plants: G-OTHER-RUNNING, G-DISCARD-NO-STEP.
+#[test]
+fn a_linux_disk_another_running_instance_has_is_not_removed_with_or_without_discard_work() {
+    for discard in [false, true] {
+        let elsewhere = Volume {
+            state: "in-use",
+            attachment: Some((OTHER_INSTANCE, "attached")),
+            ..Volume::available(VOL_D, 'D', 64)
+        };
+        let laptop = ARM.laptop("running", &[elsewhere]);
+        laptop.ok(
+            "ec2-describe-instances",
+            &instance(OTHER_INSTANCE, "running"),
+        );
+        failed_with(
+            &ARM.remove(&laptop, discard),
+            "agentspace: Disk D: of 'xpired' is attached to another instance, which is running, so it was not removed; detach it from that one first.",
+        );
+        no_volume_change(&laptop);
+    }
+}
+
+// Plants: G-DISCARD-NO-STEP.
+#[test]
+fn a_linux_remove_on_a_running_host_that_cannot_sign_detaches_and_deletes_nothing() {
+    // With no certificate authority in the home the host cannot be reached, so nobody can look.
+    for discard in [false, true] {
+        let laptop = ARM.laptop("running", &[Volume::attached(VOL_D, 'D', 64)]);
+        let run = ARM.remove(&laptop, discard);
+        assert_eq!(run.code, Some(1), "{}", run.err());
+        no_volume_change(&laptop);
+    }
+    // With -DiscardWork a running host is asked even for a disk it does not have attached, so that
+    // the record there goes; here it cannot be asked, and nothing is deleted.
+    let laptop = ARM.laptop("running", &[Volume::available(VOL_D, 'D', 64)]);
+    let run = ARM.remove(&laptop, true);
+    assert_eq!(run.code, Some(1), "{}", run.err());
+    assert!(
+        laptop.calls().contains(&instance_call(INSTANCE)),
+        "{:?}",
+        laptop.keys()
+    );
+    no_volume_change(&laptop);
+}
+
+// Plants: G-PLATFORM-TAG, G-DISCARD-NO-STEP.
+#[test]
+fn a_linux_remove_with_discard_work_on_a_stopped_host_detaches_and_deletes() {
+    for nix in [ARM, AMD] {
+        let laptop = nix.laptop("stopped", &[]);
+        nix.reads(
+            &laptop,
+            &[
+                &[Volume::attached(VOL_D, 'D', 64)],
+                &[Volume::available(VOL_D, 'D', 64)],
+            ],
+        );
+        let run = nix.remove(&laptop, true);
+        assert_eq!(run.code, Some(0), "{}", run.err());
+        assert_eq!(
+            laptop.calls(),
+            [
+                nix.read_call(),
+                instance_call(INSTANCE),
+                detach_call(VOL_D),
+                nix.read_call(),
+                delete_call(VOL_D),
+            ]
+        );
+        assert_eq!(
+            lines(&run).last(),
+            Some(&format!("Disk D: of '{}' is gone.", nix.host))
+        );
+
+        let laptop = nix.laptop("stopped", &[Volume::available(VOL_D, 'D', 64)]);
+        let run = nix.remove(&laptop, true);
+        assert_eq!(run.code, Some(0), "{}", run.err());
+        assert_eq!(laptop.calls().last(), Some(&delete_call(VOL_D)));
+        assert!(!laptop.calls().contains(&detach_call(VOL_D)));
+    }
+}
+
+const NO_INSTANCE: &str = "An error occurred (InvalidInstanceID.NotFound) when calling the DescribeInstances operation: The instance ID 'i-0abcdef1234567890' does not exist";
+
+impl Nix {
+    fn stack_call(self) -> Vec<String> {
+        aws(
+            "cloudformation",
+            "describe-stacks",
+            &["--stack-name", self.stack],
+        )
+    }
+
+    fn no_stack(self) -> String {
+        format!(
+            "An error occurred (ValidationError) when calling the DescribeStacks operation: Stack with id {} does not exist",
+            self.stack
+        )
+    }
+}
+
+// Plants: G-GONE-IS-A-FAILURE.
+#[test]
+fn a_linux_remove_with_discard_work_deletes_an_unattached_disk_whose_host_is_gone() {
+    for nix in [ARM, AMD] {
+        for terminated in [false, true] {
+            let laptop = nix.laptop("terminated", &[Volume::available(VOL_D, 'D', 64)]);
+            if !terminated {
+                laptop.fail("ec2-describe-instances", NO_INSTANCE);
+            }
+            laptop.fail("cloudformation-describe-stacks", &nix.no_stack());
+            let run = nix.remove(&laptop, true);
+            assert_eq!(run.code, Some(0), "{}", run.err());
+            assert_eq!(
+                laptop.calls(),
+                [
+                    nix.read_call(),
+                    instance_call(INSTANCE),
+                    nix.stack_call(),
+                    delete_call(VOL_D),
+                ]
+            );
+        }
+    }
+}
+
+// Plants: G-FAILED-READ-IS-GONE, G-NOTED-ID-IS-PROOF, G-ANY-DOES-NOT-EXIST.
+#[test]
+fn a_linux_remove_with_discard_work_is_refused_when_a_read_of_its_host_failed() {
+    let failures = [
+        "An error occurred (UnauthorizedOperation) when calling the operation: You are not authorized to perform this operation.",
+        "An error occurred (ExpiredToken) when calling the operation: The security token included in the request is expired",
+        "Your session has expired. Please reauthenticate using 'aws login'.",
+        "Could not connect to the endpoint URL: \"https://ec2.us-east-2.amazonaws.com/\"",
+        "The source_profile \"x\" referenced in the profile \"y\" does not exist.",
+    ];
+    for failure in failures {
+        for of_the_stack in [false, true] {
+            let laptop = ARM.laptop("stopped", &[Volume::available(VOL_D, 'D', 64)]);
+            if of_the_stack {
+                laptop.fail("ec2-describe-instances", NO_INSTANCE);
+                laptop.fail("cloudformation-describe-stacks", failure);
+            } else {
+                laptop.fail("ec2-describe-instances", failure);
+                laptop.fail("cloudformation-describe-stacks", &ARM.no_stack());
+            }
+            let run = ARM.remove(&laptop, true);
+            assert_eq!(run.code, Some(1), "{failure}: {}", run.err());
+            assert_eq!(lines(&run).len(), 1, "{failure}: {}", run.err());
+            no_volume_change(&laptop);
+        }
+    }
+    // An answer with no state in it says nothing of the host either.
+    let laptop = ARM.laptop("stopped", &[Volume::available(VOL_D, 'D', 64)]);
+    laptop.ok("ec2-describe-instances", "{\"Reservations\":[]}\n");
+    laptop.fail("cloudformation-describe-stacks", &ARM.no_stack());
+    failed_naming(&ARM.remove(&laptop, true), &["Unexpected answer"]);
+    no_volume_change(&laptop);
+}
+
+fn retire_args(nix: Nix) -> Vec<&'static str> {
+    let mut args = vec!["retire", "-Host", "xpired", "-Confirm", nix.host];
+    if nix.platform != "linux/arm64" {
+        args.extend(["-Platform", nix.platform]);
+    }
+    args
+}
+
+// Plants: G-RETIRE-NO-LINUX, G-PLATFORM-TAG, G-PLATFORM-IN-LINES.
+#[test]
+fn retire_refuses_a_linux_host_with_a_disk_and_names_it_after_one_read() {
+    for nix in [ARM, AMD] {
+        let laptop = nix.laptop("stopped", &[Volume::available(VOL_D, 'D', 200)]);
+        laptop.fail("cloudformation-describe-stacks", NO_STACK);
+        let before = laptop.hosts();
+        let run = laptop.run(&retire_args(nix));
+        failed_naming(
+            &run,
+            &[
+                &format!(
+                    "Host '{}' still has disk D: (200 GiB), so it is not retired.",
+                    nix.host
+                ),
+                &format!("{} -Remove D -Confirm {}", nix.line(), nix.confirm()),
+            ],
+        );
+        assert_eq!(laptop.calls(), [nix.read_call()]);
+        assert_eq!(laptop.hosts(), before, "the registry changed");
+    }
+}
+
+// Plants: G-RETIRE-NO-LINUX, G-PLATFORM-TAG.
+#[test]
+fn retire_of_a_linux_host_whose_disks_cannot_be_read_is_refused() {
+    for nix in [ARM, AMD] {
+        let laptop = nix.laptop("stopped", &[]);
+        laptop.fail("ec2-describe-volumes", "planted read failure");
+        laptop.fail("cloudformation-describe-stacks", NO_STACK);
+        let before = laptop.hosts();
+        failed_with(
+            &laptop.run(&retire_args(nix)),
+            "agentspace: planted read failure",
+        );
+        assert_eq!(laptop.calls(), [nix.read_call()]);
+        assert_eq!(laptop.hosts(), before, "the registry changed");
+    }
+}
+
+// Plants: G-RETIRE-NO-LINUX, G-PLATFORM-TAG.
+#[test]
+fn retire_of_a_linux_host_with_no_disk_goes_on_after_one_read() {
+    for nix in [ARM, AMD] {
+        let laptop = nix.laptop("stopped", &[]);
+        laptop.fail(
+            "cloudformation-describe-stacks",
+            "Stack with id x does not exist",
+        );
+        let run = laptop.run(&retire_args(nix));
+        assert_eq!(run.code, Some(0), "{}", run.err());
+        assert_eq!(
+            laptop.keys(),
+            ["ec2-describe-volumes", "cloudformation-describe-stacks"]
+        );
+        assert_eq!(laptop.calls()[0], nix.read_call());
+    }
 }
 
 // ---------------------------------------------------------------------------------------------
@@ -1765,5 +2389,188 @@ mod signed {
             rig.keys(),
             ["ec2-describe-volumes", "ec2-describe-instances", "ssh",]
         );
+    }
+
+    // -----------------------------------------------------------------------------------------
+    // The same steps to a Linux host (E1.15-T02-S09, #0567)
+    // -----------------------------------------------------------------------------------------
+
+    /// A signed rig with a Linux host of the project, its instance `running`.
+    fn signed_linux(nix: Nix) -> Option<Rig> {
+        let rig = signed_rig()?;
+        rig.write_hosts(&[nix.record()]);
+        Some(rig)
+    }
+
+    fn linux(rig: &Rig, nix: Nix, rest: &[&str]) -> (Option<i32>, Vec<String>) {
+        let mut args = vec!["disk", "-Host", PROJECT, "-Platform", nix.platform];
+        args.extend(rest);
+        let out = rig.run(&args);
+        (out.code, out.err_lines())
+    }
+
+    fn linux_reads(rig: &Rig, nix: Nix, answers: &[&[Volume]]) {
+        let (last, first) = answers.split_last().expect("an answer");
+        for (i, list) in first.iter().enumerate() {
+            rig.ok_nth("ec2-describe-volumes", i as u32 + 1, &nix.volumes(list));
+        }
+        rig.ok("ec2-describe-volumes", &nix.volumes(last));
+    }
+
+    /// The one command each ssh call sent to the Linux host, each checked to go to its own alias
+    /// and to run agentspace-disk with `arguments`, or to say that it is not there.
+    fn assert_linux_steps(rig: &Rig, nix: Nix, arguments: &[String]) {
+        let sent: Vec<String> = rig
+            .calls()
+            .iter()
+            .filter(|c| c.role == "ssh")
+            .map(|c| {
+                assert!(
+                    c.args.contains(&format!("agentspace-host.{}", nix.host)),
+                    "ssh went elsewhere"
+                );
+                remote(&c.args)
+            })
+            .collect();
+        assert_eq!(sent.len(), arguments.len(), "ssh calls");
+        for (text, wanted) in sent.iter().zip(arguments) {
+            let whole = format!(
+                "if test -x /usr/local/sbin/agentspace-disk; then exec sudo -n /usr/local/sbin/agentspace-disk {wanted}; fi; echo 'agentspace-disk is not on this host; run agentspace-operator sync first' >&2; exit 1"
+            );
+            assert!(
+                text.contains(&whole),
+                "the host's step is not as pinned: {text}"
+            );
+        }
+    }
+
+    fn release_of(discard: bool) -> String {
+        let flag = if discard { " --discard-work" } else { "" };
+        format!("release --volume {VOL_D} --letter D{flag}")
+    }
+
+    fn remove_args(confirm: &str, discard: bool) -> Vec<&str> {
+        let mut rest = vec!["-Remove", "D", "-Confirm", confirm];
+        if discard {
+            rest.push("-DiscardWork");
+        }
+        rest
+    }
+
+    #[test]
+    fn a_linux_add_sets_the_disk_up_on_the_host() {
+        for nix in [ARM, AMD] {
+            let Some(rig) = signed_linux(nix) else { return };
+            linux_reads(
+                &rig,
+                nix,
+                &[
+                    &[],
+                    &[Volume::available(VOL_D, 'D', 200)],
+                    &[Volume::attached(VOL_D, 'D', 200)],
+                ],
+            );
+            let (code, said) = linux(&rig, nix, &["-Add", "D", "-GiB", "200"]);
+            assert_eq!(code, Some(0), "{said:?}");
+            assert_linux_steps(
+                &rig,
+                nix,
+                &[format!("set-up --volume {VOL_D} --letter D --gib 200")],
+            );
+        }
+    }
+
+    #[test]
+    fn a_linux_remove_has_the_host_let_go_before_the_detach() {
+        for discard in [false, true] {
+            let Some(rig) = signed_linux(ARM) else { return };
+            linux_reads(
+                &rig,
+                ARM,
+                &[
+                    &[Volume::attached(VOL_D, 'D', 64)],
+                    &[Volume::available(VOL_D, 'D', 64)],
+                ],
+            );
+            let confirm = ARM.confirm();
+            let (code, said) = linux(&rig, ARM, &remove_args(&confirm, discard));
+            assert_eq!(code, Some(0), "{said:?}");
+            assert_eq!(
+                rig.keys(),
+                [
+                    "ec2-describe-volumes",
+                    "ec2-describe-instances",
+                    "ssh",
+                    "ec2-detach-volume",
+                    "ec2-describe-volumes",
+                    "ec2-delete-volume",
+                ]
+            );
+            assert_linux_steps(&rig, ARM, &[release_of(discard)]);
+        }
+    }
+
+    #[test]
+    fn a_linux_host_that_does_not_let_go_keeps_its_disk() {
+        let Some(rig) = signed_linux(ARM) else { return };
+        linux_reads(&rig, ARM, &[&[Volume::attached(VOL_D, 'D', 64)]]);
+        rig.fail("ssh", "planted host line\n", 1);
+        let confirm = ARM.confirm();
+        let (code, said) = linux(&rig, ARM, &remove_args(&confirm, false));
+        assert_eq!(code, Some(1), "{said:?}");
+        assert!(said.contains(&"planted host line".to_string()), "{said:?}");
+        assert_eq!(
+            said.last().map(String::as_str),
+            Some(
+                "agentspace: The host did not let go of disk D:, so it was not removed. The lines above say why."
+            )
+        );
+        assert_eq!(
+            rig.keys(),
+            ["ec2-describe-volumes", "ec2-describe-instances", "ssh"]
+        );
+    }
+
+    #[test]
+    fn a_running_linux_host_is_asked_to_let_go_of_a_disk_it_does_not_have_attached() {
+        let Some(rig) = signed_linux(ARM) else { return };
+        linux_reads(&rig, ARM, &[&[Volume::available(VOL_D, 'D', 64)]]);
+        let confirm = ARM.confirm();
+        let (code, said) = linux(&rig, ARM, &remove_args(&confirm, true));
+        assert_eq!(code, Some(0), "{said:?}");
+        assert_linux_steps(&rig, ARM, &[release_of(true)]);
+        assert_eq!(
+            rig.keys().last().map(String::as_str),
+            Some("ec2-delete-volume")
+        );
+    }
+
+    #[test]
+    fn a_failure_after_the_host_let_go_says_how_to_finish() {
+        for nix in [ARM, AMD] {
+            for failing in ["ec2-detach-volume", "ec2-delete-volume"] {
+                let Some(rig) = signed_linux(nix) else { return };
+                linux_reads(
+                    &rig,
+                    nix,
+                    &[
+                        &[Volume::attached(VOL_D, 'D', 64)],
+                        &[Volume::available(VOL_D, 'D', 64)],
+                    ],
+                );
+                rig.fail(failing, "planted aws failure", 254);
+                let confirm = nix.confirm();
+                let (code, said) = linux(&rig, nix, &remove_args(&confirm, false));
+                assert_eq!(code, Some(1), "{said:?}");
+                let last = format!(
+                    "agentspace: The host found no work in git that is only on disk D: of '{}', and let go of it, but it is not deleted. Finish with '{} -Remove D -Confirm {confirm} -DiscardWork'.",
+                    nix.host,
+                    nix.line()
+                );
+                assert_eq!(said.last(), Some(&last), "{said:?}");
+                let cause = said.iter().rev().nth(1).map(String::as_str);
+                assert_eq!(cause, Some("agentspace: planted aws failure"), "{said:?}");
+            }
+        }
     }
 }

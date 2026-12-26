@@ -1,0 +1,11 @@
+[Unit]
+Description=agentspace mounts the disks a project added (D209)
+After=local-fs.target
+
+[Service]
+Type=exec
+ExecStart=/usr/local/sbin/agentspace-disk boot
+RemainAfterExit=yes
+
+[Install]
+WantedBy=multi-user.target

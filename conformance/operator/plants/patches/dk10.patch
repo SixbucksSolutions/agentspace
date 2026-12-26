@@ -1,0 +1,13 @@
+diff --git a/crates/agentspace-operator/src/disk.rs b/crates/agentspace-operator/src/disk.rs
+index 8386492..a20579e 100644
+--- a/crates/agentspace-operator/src/disk.rs
++++ b/crates/agentspace-operator/src/disk.rs
+@@ -618,7 +618,7 @@ fn remove(parts: &Parts, host: &HostRef, letter: char, discard_work: bool) -> Re
+             Failure {
+                 message: format!(
+                     "agentspace: The host found no work in git that is only on disk {letter}: of '{name}', and let go of it, but it is not deleted. Finish with {}.",
+-                    remove_line(&host.key, letter, true)
++                    remove_line(&host.key, letter, false)
+                 ),
+                 caller: CallerFailure::CouldNotReach,
+             }

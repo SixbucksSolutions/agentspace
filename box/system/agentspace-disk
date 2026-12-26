@@ -1,0 +1,1001 @@
+#!/usr/bin/python3 -I
+"""Sets up, lets go of, or mounts at boot the disks a project added to its Linux host (D209).
+
+Installed at /usr/local/sbin/agentspace-disk, mode 0755, by install.sh. agentspace-operator disk runs
+the first two forms over ssh as root, and agentspace-disks.service runs the third at every boot.
+docs/operator.md, "disk on a Linux host", describes it. Python 3, standard library only.
+
+    agentspace-disk set-up --volume <volume ID> --letter <D to G> --gib <n>
+    agentspace-disk release --volume <volume ID> --letter <D to G> [--discard-work]
+    agentspace-disk boot
+
+RFC 2119 keywords; the capitals are load-bearing.
+- A disk is found by its serial number alone, which is the volume's ID without its hyphen, and MUST
+  NOT be found by a name, a size or a place. One with a partition, one that something holds, and one
+  mounted anywhere but at its own /data/<letter> are refused.
+- It has one ext4 file system on the whole disk. What the disk holds decides, every time: ext4 is
+  mounted as it is, a disk that reads as new MAY be formatted, and anything else is left alone. An
+  unwritten encrypted volume reads as zero in its first and last 4 KiB and as noise in the rest, as
+  measured on Windows (D206) and on both Linux platforms (#0567). All zero is not new: a wiped disk
+  reads so.
+- While no disk is mounted there, /data/<letter> is an empty folder of root's that chattr +i closes
+  to root too, so nothing is written to the boot disk in the disk's place.
+- /var/lib/agentspace/disks/<letter> holds the ID of the volume that a boot mounts there. A boot MUST
+  NOT format, and a disk that is missing or broken MUST NOT keep the others from being mounted.
+- A release looks for work that git has not pushed, makes the disk read-only, and looks again, since
+  work can be made during the first look. It MUST NOT unmount lazily or by force, or signal a program
+  it did not start. A git of its own is ended whole; any other program of its own is never signalled,
+  and one that passes its time limit keeps the lock until it ends.
+- git MUST NOT run as root, since a repository's own settings can start programs.
+- Every step finds its work done or does it, so a run that stopped is finished by the same command.
+- Done is one line on stdout and exit 0. Not done is stderr and exit 1, and a usage error is exit 2.
+
+The test seams, for box/tests alone (D63); a unit, script or file that sync installs MUST NOT set
+either. AGENTSPACE_DISK_ROOT names a folder put before /sys, /proc, /dev, /data,
+/var/lib/agentspace/disks and /run/agentspace. With it set the program runs as any user, finds the
+file system programs on PATH, and takes that user for ubuntu, but git is still /usr/bin/git.
+AGENTSPACE_DISK_WAIT_SECONDS then replaces the 60 seconds a disk or its size is waited for.
+"""
+
+import collections
+import contextlib
+import errno
+import fcntl
+import os
+import pwd
+import re
+import select
+import shutil
+import signal
+import stat
+import subprocess
+import sys
+import time
+import unicodedata
+from typing import NamedTuple
+
+NAME = "agentspace-disk"
+LETTERS = "DEFG"
+USAGE = (f"Usage: {NAME} set-up --volume <volume ID> --letter <D to G> --gib <n>, or {NAME} release "
+         f"--volume <volume ID> --letter <D to G> [--discard-work], or {NAME} boot")
+
+ROOT = os.environ.get("AGENTSPACE_DISK_ROOT", "")
+SYS_BLOCK = ROOT + "/sys/block"
+PROC = ROOT + "/proc"
+DATA = ROOT + "/data"
+RECORDS = ROOT + "/var/lib/agentspace/disks"
+RUN = ROOT + "/run/agentspace"
+
+PROGRAMS = {
+    "blkid": "/usr/sbin/blkid",
+    "mkfs.ext4": "/usr/sbin/mkfs.ext4",
+    "e2fsck": "/usr/sbin/e2fsck",
+    "resize2fs": "/usr/sbin/resize2fs",
+    "mount": "/usr/bin/mount",
+    "umount": "/usr/bin/umount",
+    "chattr": "/usr/bin/chattr",
+}
+GIT = "/usr/bin/git"
+LOGIN = "ubuntu"
+
+PAUSE_S = 2.0
+WAIT_S = 60.0
+LOCK_S = 120.0
+# blkid and chattr answer at once. The others work on a whole file system.
+SHORT_S = 60
+LONG_S = 3600
+GIT_S = 600
+
+BLOCK = 4096
+MIB = 1 << 20
+GIB = 1 << 30
+HEAD = 32 * MIB
+TAIL = 2 * MIB
+# Chance gives a byte value 16 times in a block of noise, and MUST NOT give it more often than this.
+MOST = 64
+LOW = bytes(0 if value < 0x80 else 1 for value in range(256))
+LOW_RUN = bytes(64)
+
+VOLUME_RE = re.compile(r"vol-[0-9a-f]+")
+GIB_RE = re.compile(r"[1-9][0-9]{0,5}")
+SECONDS_RE = re.compile(r"[0-9]{1,4}(\.[0-9]{1,3})?")
+
+DELETES = ("If nothing on it is wanted, agentspace-operator disk -Remove with -DiscardWork deletes it "
+           "and everything on it.")
+NOT_LOOKED_FOR = ("  Not looked for: files that git ignores, commits that no branch, head or stash holds (a "
+                  "tag's alone too), and anything outside a repository.")
+UNFINISHED = (b"rebase-merge", b"rebase-apply", b"BISECT_LOG")
+AUTOSTASHES = (b"rebase-merge/autostash", b"rebase-apply/autostash", b"MERGE_AUTOSTASH")
+MOST_PLACES = 20
+MOST_HOLDERS = 10
+
+
+class Refused(Exception):
+    """Not done. The message is the lines stderr gets."""
+
+
+class Unreadable(Exception):
+    """What git could not read; the message is its first line."""
+
+
+class Mount(NamedTuple):
+    """One line of mountinfo. A file system can be writable elsewhere while this mount of it is not, so
+    nobody can write to it only when sealed, its own state, says so."""
+    number: str
+    folder: str
+    point: str
+    read_only: bool
+    sealed: bool
+
+
+def clean(text):
+    """A text or a path as one line, each control character of it as a question mark."""
+    if isinstance(text, bytes):
+        text = text.decode("utf-8", "replace")
+    return "".join("?" if unicodedata.category(char)[0] == "C" or char in "\u2028\u2029" else char
+                   for char in text)
+
+
+def first_line(output):
+    lines = [line.strip() for line in output.splitlines() if line.strip()]
+    return clean(lines[0]) if lines else ""
+
+
+def say(stream, text):
+    """Writes a line. A reader that is gone MUST NOT change what was done, or the exit code."""
+    with contextlib.suppress(OSError):
+        os.write(stream, (text + "\n").encode("utf-8", "replace"))
+
+
+def shown(path):
+    """A path as a person sees it, with no seam's folder before it."""
+    path = os.fsencode(path)
+    root = os.fsencode(ROOT)
+    return clean(path[len(root):] if path.startswith(root) else path)
+
+
+def place_of(letter):
+    return f"{DATA}/{letter.lower()}"
+
+
+def text_of(path):
+    with open(path, encoding="ascii", errors="replace") as handle:
+        return handle.read().strip()
+
+
+def owner():
+    """Who a person's files on this host belong to, and git runs as."""
+    uid = os.geteuid()
+    return pwd.getpwnam(LOGIN) if uid == 0 else pwd.getpwuid(uid)
+
+
+# Programs.
+
+def run(argv, limit_s, end_whole=False, **options):
+    """Runs one program: its exit code, or None past its limit, its stdout and its stderr. Its output
+    goes to memory and not to a pipe, so a child of its own that stays behind keeps nobody waiting.
+    With end_whole its process group is ended once it is over, before its PID can be used again."""
+    out, err = os.memfd_create("out"), os.memfd_create("err")
+    try:
+        child = subprocess.Popen(argv, stdin=subprocess.DEVNULL, stdout=out, stderr=err, **options)
+        watch = os.pidfd_open(child.pid)
+        try:
+            over = bool(select.select([watch], [], [], limit_s)[0])
+        finally:
+            os.close(watch)
+        if end_whole:
+            with contextlib.suppress(ProcessLookupError):
+                os.killpg(child.pid, signal.SIGKILL)
+            child.wait()
+        code = child.wait() if over else None
+        return code, *(os.pread(fd, os.fstat(fd).st_size, 0) for fd in (out, err))
+    finally:
+        os.close(out)
+        os.close(err)
+
+
+class Lock:
+    """The one lock of every form. A program this one starts holds it too until it ends, so a run that
+    was killed leaves no second one beside its mkfs."""
+
+    fd = -1
+
+    def __enter__(self):
+        os.makedirs(RUN, 0o755, exist_ok=True)
+        fd = os.open(RUN + "/disks.lock", os.O_RDWR | os.O_CREAT | os.O_NOFOLLOW | os.O_CLOEXEC, 0o600)
+        until = time.monotonic() + LOCK_S
+        while True:
+            try:
+                fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
+                Lock.fd = fd
+                return self
+            except BlockingIOError:
+                if time.monotonic() >= until:
+                    os.close(fd)
+                    raise Refused(f"Another {NAME} has worked on this host's disks for {LOCK_S:.0f} "
+                                  "seconds, so nothing was done; run this again once it is over.") from None
+            time.sleep(0.25)
+
+    def __exit__(self, *_):
+        os.close(Lock.fd)
+        Lock.fd = -1
+
+
+def tool(name, *arguments, limit_s=LONG_S):
+    """Runs one file system program under the lock: its exit code, its stdout, and in words what it
+    said when it did not end well."""
+    if ROOT:
+        program, env = shutil.which(name), {**os.environ, "LC_ALL": "C"}
+    else:
+        program, env = PROGRAMS[name], {"PATH": "/usr/sbin:/usr/bin:/sbin:/bin", "LC_ALL": "C"}
+    if program is None or not os.access(program, os.X_OK):
+        raise Refused(f"{name} is not on this host, so the disk was not worked on any further.")
+    code, out, err = run([program, *arguments], limit_s, env=env, pass_fds=(Lock.fd,))
+    if code is None:
+        return code, out, f"{name} did not finish within {limit_s // 60} minutes, and was left to finish"
+    said = (first_line(err) or first_line(out)).rstrip(".")
+    return code, out, f"{name} exited {code}" + (f": {said}" if said else "")
+
+
+def must(name, *arguments, words, limit_s=LONG_S):
+    code, _, said = tool(name, *arguments, limit_s=limit_s)
+    if code != 0:
+        raise Refused(f"{words} ({said}).")
+
+
+# The disk (C2).
+
+class Disk(NamedTuple):
+    volume: str
+    name: str
+
+    @property
+    def path(self):
+        return f"{ROOT}/dev/{self.name}"
+
+    @property
+    def number(self):
+        return text_of(f"{SYS_BLOCK}/{self.name}/dev")
+
+    @property
+    def size(self):
+        return int(text_of(f"{SYS_BLOCK}/{self.name}/size")) * 512
+
+    def mounts(self):
+        number = self.number
+        return [mount for mount in read_mounts() if mount.number == number]
+
+
+def read_mounts():
+    mounts = []
+    with open(PROC + "/self/mountinfo", encoding="utf-8", errors="surrogateescape") as handle:
+        for line in handle:
+            fields = line.rstrip("\n").split(" ")
+            rest = fields[fields.index("-", 6) + 1:]
+            point = re.sub(r"\\([0-7]{3})", lambda octal: chr(int(octal[1], 8)), fields[4])
+            sealed = "ro" in rest[2].split(",")
+            mounts.append(Mount(fields[2], fields[3], point, sealed or "ro" in fields[5].split(","), sealed))
+    return mounts
+
+
+def find(volume):
+    """The one disk whose serial number is the volume's, or None. Two are refused."""
+    wanted = volume.replace("-", "")
+    names = []
+    for name in sorted(os.listdir(SYS_BLOCK)):
+        with contextlib.suppress(OSError):
+            if text_of(f"{SYS_BLOCK}/{name}/device/serial") == wanted:
+                names.append(name)
+    if len(names) > 1:
+        raise Refused(f"Volume {volume} is not one disk of this host but {len(names)}, so nothing was changed.")
+    return Disk(volume, names[0]) if names else None
+
+
+def wait_for(read):
+    """What read gives, once it gives something, for at most WAIT_S; otherwise None."""
+    until = time.monotonic() + WAIT_S
+    while True:
+        value = read()
+        left = until - time.monotonic()
+        if value or left <= 0:
+            return value or None
+        time.sleep(min(PAUSE_S, left))
+
+
+def is_held(disk):
+    """Whether the kernel has the unmounted disk in use, by a mount that only another program's view
+    of the host shows for one."""
+    try:
+        os.close(os.open(disk.path, os.O_RDONLY | os.O_EXCL | os.O_CLOEXEC))
+    except OSError as error:
+        if error.errno != errno.EBUSY:
+            raise
+        return True
+    return False
+
+
+def own_mount(disk, letter):
+    """The disk's mount at its own place, or None when it is not mounted. Refuses a disk that is not
+    this program's to work on (C2), and a place that something else is mounted at. It reads all of it
+    anew, the serial number too, and changes nothing."""
+    if find(disk.volume) != disk:
+        raise Refused(f"Volume {disk.volume} went away while it was worked on.")
+    named = f"Volume {disk.volume}"
+    folder = f"{SYS_BLOCK}/{disk.name}"
+    if any(entry.startswith(disk.name) for entry in os.listdir(folder)):
+        raise Refused(f"{named} has a partition, which {NAME} never makes, so nothing was changed. "
+                      "With the host stopped, agentspace-operator disk -Remove with -DiscardWork "
+                      "deletes it and everything on it.")
+    if os.path.isdir(folder + "/holders") and os.listdir(folder + "/holders"):
+        raise Refused(f"{named} is in use by another device of this host, so nothing was changed.")
+    place = place_of(letter)
+    mounts = disk.mounts()
+    for mount in mounts:
+        if (mount.point, mount.folder) != (place, "/"):
+            raise Refused(f"{named} is mounted at {shown(mount.point)}, not at {shown(place)} alone, so "
+                          "nothing was changed.")
+    if any(mount.point == place and mount.number != disk.number for mount in read_mounts()):
+        raise Refused(f"Something else is mounted at {shown(place)}, so nothing was changed.")
+    if not mounts and is_held(disk):
+        raise Refused(f"{named} is in use, though it is mounted nowhere that this program can see, so "
+                      "nothing was changed.")
+    return mounts[-1] if mounts else None
+
+
+# What a disk holds (C4).
+
+def read_span(disk, offset, length):
+    fd = os.open(disk.path, os.O_RDONLY | os.O_CLOEXEC)
+    try:
+        parts = []
+        while length:
+            part = os.pread(fd, min(length, MIB), offset)
+            if not part:
+                raise OSError(errno.EIO, "the disk ended before all of it was read")
+            parts.append(part)
+            offset += len(part)
+            length -= len(part)
+        return b"".join(parts)
+    finally:
+        os.close(fd)
+
+
+def find_written(data):
+    """The first 4 KiB block that is not noise, or None: one byte value is in it more than 64 times, or
+    64 bytes in a row end in it that are all under 0x80, as English text and zeros are."""
+    run_at = data.translate(LOW).find(LOW_RUN)
+    end = len(data) if run_at < 0 else run_at + len(LOW_RUN) - 1
+    for at in range(0, end, BLOCK):
+        if max(collections.Counter(data[at:at + BLOCK]).values()) > MOST:
+            return at
+    return None if run_at < 0 else end // BLOCK * BLOCK
+
+
+def not_new(disk):
+    """What the disk shows that a new one does not, in words, or None when it reads as new."""
+    size = disk.size
+    if size < HEAD + TAIL:
+        return f"it is only {size} bytes"
+    head = read_span(disk, 0, HEAD)
+    tail = read_span(disk, size - TAIL, TAIL)
+    if not any(head) and not any(tail):
+        return "its first 32 MiB and last 2 MiB are all zero, where a new volume has noise"
+    if any(head[:BLOCK]):
+        return "its first 4 KiB, at byte 0, are not all zero"
+    if any(tail[-BLOCK:]):
+        return f"its last 4 KiB, at byte {size - BLOCK}, are not all zero"
+    for data, start in ((head[BLOCK:], BLOCK), (tail[:-BLOCK], size - TAIL)):
+        written = find_written(data)
+        if written is not None:
+            return f"the 4 KiB at byte {start + written} are not noise"
+    return None
+
+
+def judge(disk, not_done):
+    """True for a disk that reads as new and False for one that holds ext4. Any other is refused, with
+    nothing changed; not_done says what was not done to it."""
+    def refuse(seen):
+        raise Refused(f"Volume {disk.volume} was not {not_done}: {seen}. Nothing on it was changed. {DELETES}")
+
+    code, out, said = tool("blkid", "-p", "-o", "export", disk.path, limit_s=SHORT_S)
+    found = dict(line.split("=", 1) for line in out.decode("utf-8", "replace").splitlines() if "=" in line)
+    if code == 0:
+        if found.get("PTTYPE"):
+            refuse(f"it holds a partition table ({clean(found['PTTYPE'])})")
+        if found.get("TYPE") == "ext4":
+            return False
+        refuse(f"it holds {clean(found.get('TYPE', 'something blkid does not name'))}, not ext4")
+    # blkid exits 2 for a disk it could not open too, and says so.
+    if code != 2 or said != "blkid exited 2":
+        refuse("what it holds could not be told, since " + said)
+    try:
+        seen = not_new(disk)
+    except OSError as error:
+        refuse(f"it could not be read ({clean(error.strerror or str(error))})")
+    if seen:
+        refuse(f"it holds something or was wiped, since {seen}")
+    return True
+
+
+def check_file_system(disk, not_done):
+    code, _, said = tool("e2fsck", "-p", disk.path)
+    if code not in (0, 1):
+        raise Refused(f"Volume {disk.volume} was not {not_done}: its file system has errors that a person "
+                      f"MUST look at ({said}). It is not mounted, and e2fsck may have mended some of them.")
+
+
+# The place and the record (C3).
+
+def is_folder(path):
+    """Whether a folder is there, and False when nothing is. Anything else there is refused."""
+    try:
+        mode = os.lstat(path).st_mode
+    except FileNotFoundError:
+        return False
+    if not stat.S_ISDIR(mode):
+        raise Refused(f"{shown(path)} is not a folder of its own, so nothing was changed.")
+    return True
+
+
+def check_place(letter):
+    """Refuses a place that no disk may be mounted at, and changes nothing."""
+    if is_folder(DATA) and os.lstat(DATA).st_uid != os.geteuid():
+        raise Refused(f"{shown(DATA)} does not belong to root, so nothing was changed.")
+    place = place_of(letter)
+    if is_folder(place) and os.listdir(place):
+        raise Refused(f"{shown(place)} holds files of the boot disk, so no disk can be mounted there and "
+                      "nothing was changed; move them away first.")
+
+
+def make_place(letter):
+    """The empty folder that nobody can write to, for a disk that is not mounted."""
+    check_place(letter)
+    place = place_of(letter)
+    if not is_folder(DATA):
+        os.mkdir(DATA)
+    if stat.S_IMODE(os.lstat(DATA).st_mode) != 0o755:
+        os.chmod(DATA, 0o755)
+    if is_folder(place):
+        now = os.lstat(place)
+        if now.st_uid != os.geteuid() or stat.S_IMODE(now.st_mode) != 0o755:
+            os.rmdir(place)
+    if not is_folder(place):
+        os.mkdir(place)
+    must("chattr", "+i", place, limit_s=SHORT_S,
+         words=f"{shown(place)} could not be closed to writes, so no disk was mounted there")
+    check_place(letter)
+
+
+def record_of(letter):
+    return f"{RECORDS}/{letter.lower()}"
+
+
+def read_record(letter):
+    """The volume a boot mounts for this letter: None when there is no record, and an empty text when
+    the record names no volume."""
+    try:
+        with open(record_of(letter), encoding="ascii", errors="replace") as handle:
+            text = handle.read(200)
+    except FileNotFoundError:
+        return None
+    return text.strip() if VOLUME_RE.fullmatch(text.strip()) else ""
+
+
+def sync_records():
+    fd = os.open(RECORDS, os.O_RDONLY | os.O_DIRECTORY | os.O_CLOEXEC)
+    try:
+        os.fsync(fd)
+    finally:
+        os.close(fd)
+
+
+def check_record(volume, letter):
+    for named in LETTERS:
+        if named != letter and read_record(named) == volume:
+            raise Refused(f"Volume {volume} is recorded as the disk at {shown(place_of(named))}, so it was not "
+                          f"set up at {shown(place_of(letter))} and nothing was changed.")
+    other = read_record(letter)
+    if other and other != volume and find(other):
+        raise Refused(f"{shown(place_of(letter))} is the place of volume {other}, which is a disk of this "
+                      f"host, so {volume} was not set up and nothing was changed.")
+
+
+def write_record(volume, letter):
+    if read_record(letter) == volume:
+        return
+    os.makedirs(RECORDS, 0o755, exist_ok=True)
+    new = record_of(letter) + ".new"
+    fd = os.open(new, os.O_WRONLY | os.O_CREAT | os.O_TRUNC | os.O_NOFOLLOW | os.O_CLOEXEC, 0o644)
+    try:
+        os.fchmod(fd, 0o644)
+        os.write(fd, (volume + "\n").encode("ascii"))
+        os.fsync(fd)
+    finally:
+        os.close(fd)
+    os.rename(new, record_of(letter))
+    sync_records()
+
+
+def let_go(volume, letter):
+    """The record and the place of a disk that is not mounted. A place that another volume's record
+    names, that holds something or that something is mounted at is left as it is."""
+    if read_record(letter) == volume:
+        os.unlink(record_of(letter))
+        sync_records()
+    place = place_of(letter)
+    if read_record(letter) is None and not any(mount.point == place for mount in read_mounts()):
+        if os.path.isdir(place) and not os.path.islink(place) and not os.listdir(place):
+            must("chattr", "-i", place, limit_s=SHORT_S, words=f"{shown(place)} could not be opened to be removed")
+            os.rmdir(place)
+    say(1, f"{shown(place)} is let go of.")
+
+
+# Mounting.
+
+def mount_at_place(disk, letter, *options):
+    place = place_of(letter)
+    must("mount", "-t", "ext4", *options, disk.path, place,
+         words=f"Volume {disk.volume} could not be mounted at {shown(place)}")
+    if own_mount(disk, letter) is None:
+        raise Refused(f"Volume {disk.volume} is not at {shown(place)}, though mount said that it is.")
+
+
+def say_ready(letter):
+    space = os.statvfs(place_of(letter))
+    size, free = space.f_blocks * space.f_frsize / GIB, space.f_bavail * space.f_frsize / GIB
+    say(1, f"{shown(place_of(letter))}: {size:.1f} GiB, {free:.1f} GiB free")
+
+
+def set_up(volume, letter, gib):
+    if not wait_for(lambda: find(volume)):
+        raise Refused(f"Volume {volume} did not show as a disk of this host within {WAIT_S:g} seconds.")
+    with Lock():
+        disk = find(volume)
+        if disk is None:
+            raise Refused(f"Volume {volume} went away while it was worked on.")
+        mounted = own_mount(disk, letter)
+        if not mounted:
+            check_place(letter)
+        check_record(volume, letter)
+        if not wait_for(lambda: disk.size >= gib * GIB):
+            raise Refused(f"Volume {volume} still shows {disk.size / GIB:.1f} GiB, not {gib} GiB, after "
+                          f"{WAIT_S:g} seconds, so it was not set up or grown and nothing on it was changed.")
+        if not mounted:
+            size = disk.size
+            is_new = judge(disk, "set up")
+            make_place(letter)
+            if is_new:
+                if own_mount(disk, letter) or disk.size != size:
+                    raise Refused(f"Volume {volume} changed while it was read, so it was not formatted.")
+                who = owner()
+                must("mkfs.ext4", "-q", "-m", "0", "-E", f"nodiscard,root_owner={who.pw_uid}:{who.pw_gid}",
+                     disk.path, words=f"Volume {volume} read as new and could not be formatted. If the next "
+                     "try finds part of a file system on it, nothing of anybody's is there, and "
+                     "agentspace-operator disk -Remove with -DiscardWork deletes it")
+            check_file_system(disk, "set up")
+            write_record(volume, letter)
+            mount_at_place(disk, letter)
+        write_record(volume, letter)
+        now = own_mount(disk, letter)
+        if now is None or now.read_only:
+            must("mount", "-o", "remount,rw", place_of(letter),
+                 words=f"{shown(place_of(letter))} is mounted read-only and could not be made writable")
+        must("resize2fs", disk.path,
+             words=f"{shown(place_of(letter))} is mounted, but its file system was not grown")
+        say_ready(letter)
+
+
+# Letting go (C6).
+
+def holders(device):
+    """The programs with a file of this file system open, mapped or as their folder, by its number."""
+    def is_on(path):
+        with contextlib.suppress(OSError):
+            return os.stat(path).st_dev == device
+        return False
+
+    def holds(folder):
+        if any(is_on(f"{folder}/{link}") for link in ("cwd", "root", "exe")):
+            return True
+        with contextlib.suppress(OSError):
+            if any(is_on(f"{folder}/fd/{fd}") for fd in os.listdir(folder + "/fd")):
+                return True
+        with contextlib.suppress(OSError), open(folder + "/maps", encoding="utf-8", errors="replace") as maps:
+            number = f"{os.major(device):02x}:{os.minor(device):02x}"
+            return any(line.split(None, 4)[3:4] == [number] for line in maps)
+        return False
+
+    found = []
+    for pid in sorted((name for name in os.listdir(PROC) if name.isdecimal()), key=int):
+        if len(found) < MOST_HOLDERS and holds(f"{PROC}/{pid}"):
+            with contextlib.suppress(OSError):
+                with open(f"{PROC}/{pid}/comm", "rb") as comm:
+                    found.append(f"{clean(comm.read().strip())} ({pid})")
+    return found
+
+
+def busy(letter, said):
+    found = holders(os.stat(place_of(letter)).st_dev)
+    who = "These programs hold it: " + ", ".join(found) if found else "No program that holds it was found"
+    return Refused(f"Disk {letter}: is in use, so it was not let go of ({said}). {who}.")
+
+
+def unmount(disk, letter):
+    code, _, said = tool("umount", place_of(letter))
+    if code != 0:
+        raise busy(letter, said)
+    if disk.mounts() or is_held(disk):
+        raise Refused(f"Disk {letter}: was unmounted and is still in use, so it was not let go of. A program "
+                      "with its own view of this host's mounts holds it, and a restart of the host ends that.")
+
+
+def release(volume, letter, discard_work):
+    disk = find(volume) if discard_work else wait_for(lambda: find(volume))
+    if disk is None and not discard_work:
+        raise Refused(f"Volume {volume} is not a disk of this host, so nobody can look for work on it and it "
+                      "was not let go of.")
+    with Lock():
+        if disk is not None:
+            mounted = own_mount(disk, letter)
+            if discard_work:
+                if mounted:
+                    unmount(disk, letter)
+            elif mounted:
+                release_mounted(disk, letter)
+            elif not judge(disk, "let go of"):
+                release_unmounted(disk, letter)
+        elif read_record(letter) == volume and any(mount.point == place_of(letter) for mount in read_mounts()):
+            # The volume went away under its mount, which let_go would leave there with no record of it.
+            raise Refused(f"Volume {volume} is no longer a disk of this host, but its file system is still "
+                          f"mounted at {shown(place_of(letter))}, so it was not let go of. A restart of the host "
+                          "ends that mount: run 'sudo reboot' on the host, then run agentspace-operator disk "
+                          "-Remove with -DiscardWork again.")
+        let_go(volume, letter)
+
+
+def release_mounted(disk, letter):
+    refuse_work(letter)
+    place = place_of(letter)
+    try:
+        code, _, said = tool("mount", "-o", "remount,ro", place)
+        if code != 0:
+            raise busy(letter, said)
+        # Work may have been made while the first look went on. From here on none can be.
+        now = own_mount(disk, letter)
+        if now is None:
+            raise Refused(f"Disk {letter}: was unmounted by something else while it was looked at, so it was not "
+                          "let go of.")
+        if not now.sealed:
+            raise Refused(f"Disk {letter}: is still writable, though mount said that it is not, so it was "
+                          "not let go of.")
+        refuse_work(letter)
+        unmount(disk, letter)
+    except (Refused, OSError) as failed:
+        if not any(mount.read_only for mount in disk.mounts()):
+            raise
+        code, _, said = tool("mount", "-o", "remount,rw", place)
+        if code == 0:
+            raise
+        raise Refused(f"{in_words(failed)}\nDisk {letter}: is left read-only, since it could not be put back "
+                      f"({said}); agentspace-operator disk -Add {letter} with its size tries again.") from None
+
+
+def release_unmounted(disk, letter):
+    check_file_system(disk, "let go of")
+    make_place(letter)
+    mount_at_place(disk, letter, "-o", "ro")
+    try:
+        refuse_work(letter)
+    except (Refused, OSError) as failed:
+        try:
+            unmount(disk, letter)
+        except (Refused, OSError) as also:
+            raise Refused(f"{in_words(failed)}\n{in_words(also)} It is left mounted read-only.") from None
+        raise
+    unmount(disk, letter)
+
+
+# The look for work (C6).
+
+def refuse_work(letter):
+    """Refuses when a repository on the mounted disk holds work that is only there."""
+    found = look(os.fsencode(place_of(letter)))
+    if not found:
+        return
+    lines = [f"Disk {letter}: holds work that is only there, so it was not removed:"]
+    lines += [f"  {shown(place)}: {'; '.join(reasons)}" for place, reasons in found[:MOST_PLACES]]
+    if len(found) > MOST_PLACES:
+        lines.append(f"  and {len(found) - MOST_PLACES} more")
+    raise Refused("\n".join([*lines, NOT_LOOKED_FOR]))
+
+
+def look(top):
+    """The places with work, sorted, each with its reasons in the order of their ranks."""
+    if not os.access(GIT, os.X_OK):
+        raise Refused(f"{GIT} is not on this host, so nobody can look for work and the disk was not let go of.")
+    trees, folders = walk(top)
+    found = collections.defaultdict(set)
+
+    def add(place, reasons):
+        try:
+            for reason in reasons:
+                found[place].add(reason)
+        except Unreadable as failed:
+            found[place].add((6, f"git could not read it: {failed}"))
+
+    for tree in trees:
+        add(tree, tree_work(tree, trees))
+    for folder in folders:
+        parent, name = os.path.split(folder)
+        add(parent if name == b".git" else folder, folder_work(folder))
+    return [(place, [text for _, text in sorted(reasons)]) for place, reasons in sorted(found.items())]
+
+
+def walk(top):
+    """Every working tree and every git folder of the file system. No symlink is followed and no other
+    file system entered. A folder that is gone by the time it is read holds nothing."""
+    trees, folders, left = set(), set(), [top]
+    device = os.lstat(top).st_dev
+    while left:
+        folder = left.pop()
+        try:
+            with os.scandir(folder) as entries:
+                named = {entry.name: entry for entry in entries}
+            if b".git" in named:
+                trees.add(folder)
+            if (all(name in named and named[name].is_dir() for name in (b"objects", b"refs"))
+                    and any(name in named and not named[name].is_dir() for name in (b"HEAD", b"packed-refs"))):
+                folders.add(folder)
+        except FileNotFoundError:
+            continue
+        except OSError as error:
+            raise unreadable_folder(folder, error) from None
+        for entry in named.values():
+            try:
+                if entry.is_dir(follow_symlinks=False) and os.lstat(entry.path).st_dev == device:
+                    left.append(entry.path)
+            except FileNotFoundError:
+                continue
+            except OSError as error:
+                raise unreadable_folder(entry.path, error) from None
+    return trees, folders
+
+
+def unreadable_folder(folder, error):
+    return Refused(f"{shown(folder)} could not be read ({clean(error.strerror or str(error))}), so nobody can "
+                   "say whether it holds work, and the disk was not let go of.")
+
+
+def git(git_dir, work_tree, *arguments, good=(0,)):
+    """Runs git as the host's user, never as root, with both folders named, so that no setting of the
+    repository's can point elsewhere. Its exit code, one of good, and its stdout."""
+    who = owner()
+    env = {
+        "HOME": who.pw_dir,
+        "PATH": "/usr/bin:/bin",
+        "LC_ALL": "C",
+        "GIT_DIR": git_dir,
+        "GIT_WORK_TREE": work_tree,
+        "GIT_OPTIONAL_LOCKS": "0",
+        "GIT_TERMINAL_PROMPT": "0",
+        "GIT_NO_LAZY_FETCH": "1",
+        "GIT_NO_REPLACE_OBJECTS": "1",
+        "GIT_GRAFT_FILE": "/dev/null",
+    }
+    # The third keeps git from warning of the graft file named above. Those after it are settings by which
+    # a repository could keep a change or a file from status.
+    settings = ("core.fsmonitor=false", "core.hooksPath=/dev/null", "advice.graftFileDeprecated=false",
+                "core.untrackedCache=false",
+                "core.checkStat=default", "core.trustctime=true", "core.fileMode=true", "core.ignoreCase=false")
+    drop = {}
+    if os.geteuid() == 0:
+        drop = {"user": who.pw_uid, "group": who.pw_gid,
+                "extra_groups": os.getgrouplist(who.pw_name, who.pw_gid)}
+    argv = [GIT, *(part for setting in settings for part in ("-c", setting)), *arguments]
+    code, out, err = run(argv, GIT_S, end_whole=True, env=env, cwd="/", start_new_session=True, **drop)
+    if code is None:
+        raise Unreadable(f"it did not finish within {GIT_S // 60} minutes")
+    if err or code not in good:
+        raise Unreadable(first_line(err) or f"it exited {code}")
+    return code, out
+
+
+def tree_work(tree, trees):
+    """What one working tree holds that no commit does."""
+    git_dir = os.path.join(tree, b".git")
+    _, out = git(git_dir, tree, "status", "--porcelain=v1", "-z", "--untracked-files=all",
+                 "--ignore-submodules=none")
+    entries = iter(out.split(b"\0"))
+    for entry in entries:
+        if entry[:2] == b"??":
+            # A repository inside this one is judged by itself.
+            if os.path.join(tree, entry[3:].rstrip(b"/")) not in trees:
+                yield 1, "untracked files"
+        elif entry:
+            yield 0, "changes not committed"
+            if b"R" in entry[:2] or b"C" in entry[:2]:
+                next(entries, None)
+    # status is told not to look at a file with either mark: a small letter, or S.
+    _, out = git(git_dir, tree, "ls-files", "-v", "-z")
+    for entry in out.split(b"\0"):
+        mark, path = entry[:1], entry[2:]
+        if mark.islower() or (mark == b"S" and os.path.lexists(os.path.join(tree, path))):
+            yield 5, "files that git was told not to look at"
+            break
+    yield from head_work(git_dir, tree, b"HEAD")
+
+
+def is_only_here(git_dir, work_tree, *tips):
+    """Whether a commit of these is held by no remote-tracking branch."""
+    return bool(git(git_dir, work_tree, "rev-list", "--max-count=1", *tips, "--not", "--remotes", "--")[1])
+
+
+def head_work(git_dir, work_tree, name):
+    """The commits of a head that is on no branch. One that is on a branch is that branch's."""
+    code, out = git(git_dir, work_tree, "symbolic-ref", "-q", name, good=(0, 1))
+    if (code == 1 or not out.startswith(b"refs/heads/")) and is_only_here(git_dir, work_tree, name):
+        yield 4, "a detached head has commits that no remote-tracking branch holds"
+
+
+def folder_work(folder):
+    """What one git folder's stash, branches and heads hold that no remote-tracking branch does. The
+    folder stands for its own working tree, so a setting that names one that is gone is not read."""
+    refs = git(folder, folder, "for-each-ref", "--format=%(refname)", "refs/heads", "refs/stash")[1].split(b"\n")
+    if b"refs/stash" in refs:
+        yield 2, "a stash"
+    if is_only_here(folder, folder, "--branches"):
+        for ref in refs:
+            if ref.startswith(b"refs/heads/") and is_only_here(folder, folder, ref):
+                name = clean(ref.removeprefix(b"refs/heads/"))
+                yield 3, f"branch {name} has commits that no remote-tracking branch holds"
+    own = [b""]
+    with contextlib.suppress(FileNotFoundError):
+        own += [b"worktrees/" + name + b"/" for name in sorted(os.listdir(folder + b"/worktrees"))]
+    for part in own:
+        if has_autostash(folder, part):
+            yield 2, "a stash"
+        # Until it ends, a commit or a patch of its own can be in its files alone, with the head elsewhere.
+        if any(os.path.lexists(os.path.join(folder, part, name)) for name in UNFINISHED):
+            yield 6, "a rebase, an am or a bisect that has not ended"
+        yield from head_work(folder, folder, part + b"HEAD")
+
+
+def has_autostash(folder, part):
+    """Whether a rebase or a merge that stopped holds changes it put aside, which are in no stash until it
+    ends. part is empty for the git folder itself, or one worktree's folder in it. A repository whose refs
+    are in a reftable has the merge's there, and not in a file."""
+    if any(os.path.lexists(os.path.join(folder, part, name)) for name in AUTOSTASHES):
+        return True
+    return (os.path.isdir(folder + b"/reftable")
+            and git(folder, folder, "rev-parse", "-q", "--verify", part + b"MERGE_AUTOSTASH", good=(0, 1))[0] == 0)
+
+
+# The boot (C7).
+
+def mount_record(letter, volume):
+    """Mounts one record's disk, under the lock, unless the record is no longer the one that was read."""
+    with Lock():
+        if read_record(letter) != volume:
+            return
+        disk = find(volume)
+        if disk is None:
+            make_place(letter)
+            raise Refused(f"Volume {volume}, for {shown(place_of(letter))}, did not show as a disk of this host "
+                          f"within {WAIT_S:g} seconds, so it is not mounted.")
+        if own_mount(disk, letter) is None:
+            make_place(letter)
+            if judge(disk, "mounted"):
+                raise Refused(f"Volume {volume} was not mounted: it has no file system yet, and a boot never "
+                              f"formats a disk. agentspace-operator disk -Add {letter} with its size sets it up.")
+            check_file_system(disk, "mounted")
+            mount_at_place(disk, letter)
+        say_ready(letter)
+
+
+def boot():
+    """Mounts every recorded disk, those that are there first. True when every one is mounted."""
+    left, done_well = {}, True
+
+    def attempt(letter, volume):
+        try:
+            mount_record(letter, volume)
+            return True
+        except (Refused, OSError, ValueError) as failed:
+            say(2, in_words(failed))
+            return False
+
+    for letter in LETTERS:
+        try:
+            volume = read_record(letter)
+        except OSError as failed:
+            volume, done_well = None, False
+            say(2, in_words(failed))
+        if volume:
+            left[letter] = volume
+        elif volume is not None:
+            say(2, f"{shown(record_of(letter))} names no volume, so nothing is mounted at {shown(place_of(letter))}.")
+            done_well = False
+
+    until = time.monotonic() + WAIT_S
+    while left:
+        last = time.monotonic() >= until
+        for letter, volume in list(left.items()):
+            try:
+                there = find(volume) is not None
+            except Refused:
+                there = True  # Two disks have its serial number, which mount_record says.
+            if there or last:
+                del left[letter]
+                done_well = attempt(letter, volume) and done_well
+        if left:
+            time.sleep(max(0.0, min(PAUSE_S, until - time.monotonic())))
+    return done_well
+
+
+# The command line (C1).
+
+def in_words(failed):
+    if isinstance(failed, Refused):
+        return str(failed)
+    if isinstance(failed, OSError) and failed.strerror:
+        at = f" ({shown(failed.filename)})" if isinstance(failed.filename, (str, bytes)) else ""
+        return f"{NAME}: {clean(failed.strerror)}{at}, so it was not done."
+    return f"{NAME}: It failed on something it could not read ({type(failed).__name__}), so it was not done."
+
+
+def read_arguments(arguments):
+    """The form's name and its values, or None for a usage error."""
+    form, *rest = arguments or [""]
+    values = {}
+    wanted = {"set-up": {"--volume", "--letter", "--gib"}, "release": {"--volume", "--letter"}, "boot": set()}
+    if form not in wanted:
+        return None
+    while rest:
+        option = rest.pop(0)
+        if option in values:
+            return None
+        if form == "release" and option == "--discard-work":
+            values[option] = True
+        elif option in wanted[form] and rest:
+            values[option] = rest.pop(0)
+        else:
+            return None
+    checks = {"--volume": VOLUME_RE, "--letter": re.compile(f"[{LETTERS}]"), "--gib": GIB_RE}
+    if any(not checks[option].fullmatch(values.get(option, "")) for option in wanted[form]):
+        return None
+    return form, values
+
+
+def main():
+    global WAIT_S  # pylint: disable=global-statement
+    read = read_arguments(sys.argv[1:])
+    if read is None:
+        say(2, USAGE)
+        return 2
+    if ROOT:
+        seconds = os.environ.get("AGENTSPACE_DISK_WAIT_SECONDS", "") or f"{WAIT_S:g}"
+        if not os.path.isabs(ROOT) or ROOT.endswith("/") or not SECONDS_RE.fullmatch(seconds):
+            say(2, f"{NAME}: AGENTSPACE_DISK_ROOT is not a full path with no slash at its end, or "
+                "AGENTSPACE_DISK_WAIT_SECONDS is not a number")
+            return 2
+        WAIT_S = float(seconds)
+    elif os.geteuid() != 0:
+        say(2, f"{NAME}: It MUST run as root, so nothing was done.")
+        return 1
+    form, values = read
+    os.umask(0o022)
+    try:
+        if form == "boot":
+            return 0 if boot() else 1
+        if form == "set-up":
+            set_up(values["--volume"], values["--letter"], int(values["--gib"]))
+        else:
+            release(values["--volume"], values["--letter"], "--discard-work" in values)
+    except (Refused, OSError, ValueError, KeyError, IndexError) as failed:
+        say(2, in_words(failed))
+        return 1
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

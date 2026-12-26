@@ -6,9 +6,9 @@
 //! - **Every refusal comes before any call to AWS, and changes no file** (pin P3): the
 //!   confirmation is the command line's ([`crate::parse`]), and this module refuses a held
 //!   `provision.lock` (step 3) and a live lease of the host's project on its platform (step 4).
-//!   **The one exception is step 4a's, from v1.15** (D206 E5): on `windows/amd64` alone, once step 4
-//!   has found no live lease and let go of its lock, one read of the host's own disks, and a host
-//!   that has one, or whose disks cannot be read, is refused, still before the first change.
+//!   **The one exception is step 4a's, from v1.15** (D206 E5, D209 X14): once step 4 has found no
+//!   live lease and let go of its lock, one read of the disks the host's project added, and a host that
+//!   has one, or whose disks cannot be read, is refused, still before the first change.
 //! - **The first change is step 5's removal of the record's `instance_type`**, under `hosts.lock`
 //!   taken within the lease state lock, both released before any call to AWS, so that a lease made
 //!   while the stack is deleted answers `pending`, never `ready` (pin P16).
@@ -124,13 +124,11 @@ pub(crate) fn retire(parts: &Parts, key: &HostKey) -> Result<(), Failure> {
     // Step 3: provision.lock, held until step 11.
     let run_lock = take_run_lock(home, key, "the retire did not run")?;
 
-    // Step 4a: a Windows host's own disks (D206 E5). A host whose lease is live is refused before
-    // that call, so step 4's check is made here too, its lock let go of before the call, and made
-    // again below in the one hold step 5 needs.
-    if key.platform == crate::disk::PLATFORM {
-        drop(refuse_a_live_lease(parts, key)?);
-        crate::disk::refuse_a_host_with_disks(parts, key, &region)?;
-    }
+    // Step 4a: the disks its project added (D206 E5, D209 X14). A host whose lease is live is refused
+    // before that call, so step 4's check is made here too, its lock let go of before the call, and
+    // made again below in the one hold step 5 needs.
+    drop(refuse_a_live_lease(parts, key)?);
+    crate::disk::refuse_a_host_with_disks(parts, key, &region)?;
 
     // Steps 4 and 5, under the lease state lock, released before any call to AWS.
     refuse_a_live_lease_then_remove_the_type(parts, key)?;

@@ -38,14 +38,18 @@
 # that step alone in the same way as swap, finding systemctl on PATH. AGENTSPACE_CODEX_ROOT, for
 # box/tests alone too (D63), names a folder the step for Codex's settings puts before
 # /usr/local/sbin/agentspace-codex-settings, and that program before each of its own paths (D197 S2);
-# AGENTSPACE_INSTALL_ONLY=codex runs that step alone in the same way as swap. Unset or empty, the
-# files are the host's own and every step runs, as on a host.
+# AGENTSPACE_INSTALL_ONLY=codex runs that step alone in the same way as swap.
+# AGENTSPACE_INSTALL_ONLY=disk runs the step for a project's own disks alone in the same way (D209 X11),
+# finding systemctl on PATH, and AGENTSPACE_DISK_ROOT, for box/tests alone too (D63), names a folder that
+# step puts before its two paths, /usr/local/sbin/agentspace-disk and
+# /etc/systemd/system/agentspace-disks.service. Unset or empty, the files are the host's own and every
+# step runs, as on a host.
 set -euo pipefail
 install_only=${AGENTSPACE_INSTALL_ONLY:-}
 case $install_only in
-  "" | environment | cloudwatch | swap | alive | ca | sshd | gh | forwards | codex) ;;
+  "" | environment | cloudwatch | swap | alive | ca | sshd | gh | forwards | codex | disk) ;;
   *)
-    echo "install.sh: AGENTSPACE_INSTALL_ONLY names no step it can run alone; the ones it takes are environment, cloudwatch, swap, alive, ca, sshd, gh, forwards and codex" >&2
+    echo "install.sh: AGENTSPACE_INSTALL_ONLY names no step it can run alone; the ones it takes are environment, cloudwatch, swap, alive, ca, sshd, gh, forwards, codex and disk" >&2
     exit 1
     ;;
 esac
@@ -1199,6 +1203,84 @@ install_codex() {
 # MUST NOT change install.sh's exit status (P4).
 codex_step() { install_codex || true; }
 
+# The step for the disks a project adds (D209 X11; #0567): agentspace-disk, the root program that
+# agentspace-operator disk runs on the host, and the service that mounts those disks at every boot.
+# - The unit is written, and daemon-reload run, only when it is not as staged. The program is
+#   written only when it differs from the staged one or its mode is not 755: to
+#   <path>.agentspace-new beside it, then renamed over it, so neither a boot nor the operator starts
+#   half a program.
+# - The service is enabled and MUST NOT be started or restarted: a disk is set up by the operator's
+#   own step, and the service mounts it from the next boot on.
+# - It prints one Installed: line, installed when it wrote a file, and already there otherwise.
+# - As the wrappers' and the board ports' steps (P4): a failure MUST NOT fail sync or provisioning.
+#   The step stops at its first failure, leaves no .agentspace-new file, and prints one warning line
+#   on stderr, and nothing else of its own.
+disk_root=${AGENTSPACE_DISK_ROOT:-}
+disk_bin=$disk_root/usr/local/sbin/agentspace-disk
+disk_unit_file=$disk_root/etc/systemd/system/agentspace-disks.service
+# The messages name each path as operator.md gives it, whatever folder the seam names.
+disk_bin_name=/usr/local/sbin/agentspace-disk
+disk_unit_name=/etc/systemd/system/agentspace-disks.service
+disk_unit=agentspace-disks.service
+
+disk_warn() {
+  warn "install.sh: warning: the disks a project adds are not as pinned: $1; the host is usable, and the next sync tries again"
+}
+
+# The step: prints its Installed: line and returns 0, or prints its warning and returns 1.
+install_disk() {
+  local staged_bin="$script_dir/agentspace-disk" staged_unit="$script_dir/$disk_unit"
+  local new=$disk_bin.agentspace-new mode state="already there" enabled rc=0
+  if ! cmp -s "$staged_unit" "$disk_unit_file"; then
+    install -D -m 0644 "$staged_unit" "$disk_unit_file" </dev/null >/dev/null 2>&1 || rc=$?
+    if [ "$rc" -ne 0 ]; then
+      disk_warn "$disk_unit_name could not be written (install exited $rc)"
+      return 1
+    fi
+    state=installed
+    systemctl daemon-reload </dev/null >/dev/null 2>&1 || rc=$?
+    if [ "$rc" -ne 0 ]; then
+      disk_warn "systemctl daemon-reload exited $rc"
+      return 1
+    fi
+  fi
+  if ! systemctl is-enabled --quiet "$disk_unit" </dev/null >/dev/null 2>&1; then
+    systemctl enable --quiet "$disk_unit" </dev/null >/dev/null 2>&1 || rc=$?
+    if [ "$rc" -ne 0 ]; then
+      disk_warn "systemctl enable $disk_unit exited $rc"
+      return 1
+    fi
+  fi
+  mode=$(stat -c '%a' -- "$disk_bin" 2>/dev/null) || mode=""
+  if [ "$mode" != 755 ] || [ ! -f "$disk_bin" ] || [ -L "$disk_bin" ] || ! cmp -s "$staged_bin" "$disk_bin"; then
+    install -D -m 0755 "$staged_bin" "$new" </dev/null >/dev/null 2>&1 || rc=$?
+    if [ "$rc" -ne 0 ]; then
+      rm -f -- "$new" >/dev/null 2>&1 || true
+      disk_warn "$disk_bin_name could not be written (install exited $rc)"
+      return 1
+    fi
+    # -T: a folder at the destination is refused, never written into.
+    mv -fT -- "$new" "$disk_bin" >/dev/null 2>&1 || rc=$?
+    if [ "$rc" -ne 0 ]; then
+      rm -f -- "$new" >/dev/null 2>&1 || true
+      disk_warn "$disk_bin_name could not be replaced (mv exited $rc)"
+      return 1
+    fi
+    state=installed
+  fi
+  # The check after it: the service enabled.
+  enabled=$(systemctl is-enabled "$disk_unit" </dev/null 2>/dev/null) || true
+  if [ "$enabled" != enabled ]; then
+    disk_warn "after the step, $disk_unit is '$enabled' where 'enabled' was expected"
+    return 1
+  fi
+  echo "Installed: agentspace-disk mounts the disks a project adds, at every boot ($state)"
+}
+
+# The step as install.sh runs it, on a host and under the seam alike: its failure is reported and
+# MUST NOT change install.sh's exit status (P4).
+disk_step() { install_disk || true; }
+
 # The seam's one step, for box/tests alone (D63): nothing before or after it runs.
 if [ "$install_only" = environment ]; then
   install_environment
@@ -1235,6 +1317,10 @@ if [ "$install_only" = forwards ]; then
 fi
 if [ "$install_only" = codex ]; then
   codex_step
+  exit 0
+fi
+if [ "$install_only" = disk ]; then
+  disk_step
   exit 0
 fi
 
@@ -1276,6 +1362,9 @@ forwards_step
 
 # Codex's settings (D197 S2). Their failure is a warning, never this script's exit status (P4).
 codex_step
+
+# The disks a project adds (D209 X11). Its failure is a warning, never this script's exit status (P4).
+disk_step
 
 install_environment
 
