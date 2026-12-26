@@ -2342,9 +2342,12 @@ are every record stored `ready` whose `expires_at` is strictly after `now`, and 
    the crate's own test checks every argument of the read against that rule on every target.
    **`SetEnv=AGENTSPACE_NO_PROOF=1` MUST be sent** (D156
    T11): the host's own proof MUST NOT count the keeper's read as a session's work, or every read
-   would keep its host alive. **ssh MUST also be started with `AGENTSPACE_NO_START=1` in its own
-   environment, which reaches the alias's ProxyCommand on the laptop** (D171 G2, D172 K3, #0470): a
-   host that stopped after `status -All` reported it running MUST NOT be started by the keeper's
+   would keep its host alive. **That holds on a Linux host**, whose `sshrc` stamps the proof file at
+   every connection but one that carries it. A Windows host is sent the variable too and does not take
+   it: it has no `sshrc`, and stamps nothing at a connection. Four connections to a real Windows host
+   on 2026-12-26, at 8:09am Eastern, did not move its proof file. **ssh MUST also be
+   started with `AGENTSPACE_NO_START=1` in its own environment, which reaches the alias's
+   ProxyCommand on the laptop** (D171 G2, D172 K3, #0470): a host that stopped after `status -All` reported it running MUST NOT be started by the keeper's
    read of it, live lease or not. The ProxyCommand then opens no connection, ssh exits other than 0,
    and the host is unreadable. The two are told apart by whom they tell: `SetEnv` tells the host,
    and the environment variable tells the ProxyCommand.
@@ -2362,10 +2365,10 @@ are every record stored `ready` whose `expires_at` is strictly after `now`, and 
 [A check](#a-check), step 5): its leases' platform is none of the three, or the report's `Platform`
 line is not that platform's.
 
-**A host is unreadable** when step 1 fails; when ssh cannot be found or started, passes its bound,
-or exits other than 0; when its stdout has no `read-ok` as its last line; when an `alive` line is
-not of its form or comes twice; or when any other line is not one time line of the form above
-([Its log](#its-log) gives each reason).
+**A host is unreadable** when step 1 fails; when ssh cannot be found or started, passes its bound, or
+exits other than 0 (a `windows/amd64` host's exit of 3 has a reason of its own); when its stdout has
+no `read-ok` as its last line; when an `alive` line is not of its form or comes twice; or when any
+other line is not one time line of the form above ([Its log](#its-log) gives each reason).
 
 #### The Windows read
 
@@ -2384,15 +2387,21 @@ Windows](operator.md#the-remote-command-on-windows)). The script is the constant
   minutes. **The last write time MUST be asked of the file itself**, never taken from the folder's
   listing: Windows MAY bring a listing's time up to date only once the file is closed, and a session
   can hold its transcript open. Each file is opened sharing read, write and delete, so a session that
-  is writing it is not refused.
+  is writing it is not refused. **It is read line by line, never whole**, since a transcript can be
+  large: one of 300 MB took PowerShell 7 1,331 MiB whole and 129 MiB line by line, in the same time
+  (measured on Linux, 2026-12-26).
 - **The `alive` line is the proof file's last write time**, in whole seconds.
-- **Any error ends the script with exit 1 and no `read-ok`, so the host is unreadable and is left**
-  (D122). A projects folder or a proof file that is not there is no proof, not an error, and a file
-  that goes away between the listing and its open is passed over. **A projects path that is not a
-  folder, a folder that cannot be listed, a file in the window that cannot be read, and a session
-  with no `USERPROFILE` are errors.** This differs on purpose from the Linux read, where a file or a
-  folder that cannot be read is no proof. The host's own check counts one as proof now, so the two
-  agree that such a host is not stopped.
+- **Any error ends the script with no `read-ok`, so the host is unreadable and is left** (D122). A
+  projects folder or a proof file that is not there is no proof, not an error, and a file that goes
+  away between the listing and its open is passed over. This differs on purpose from the Linux read,
+  where a file or a folder that cannot be read is no proof. The host's own check counts one as proof
+  now, so the two agree that such a host is not stopped.
+- **The exit says which error it was.** A projects path that is not a folder or cannot be reached, a
+  folder below it that cannot be listed, and a file in the window that cannot be read end the script
+  with exit 3 and nothing on its stdout, and the host's line says `A transcript on the host, or its
+  folder, could not be read.` Any other error, such as a session with no `USERPROFILE` or a proof
+  file that cannot be reached, ends it with exit 1. Its text goes to stderr as plain text (D206 W5a),
+  which the keeper discards.
 - **A time in another form makes the host unreadable**, and a time ahead of now is taken as it
   stands, as a transcript's is on Linux.
 - **The line holds no `%`, no `=` and no quote**, so a `.cmd` or `.bat` ssh can be given it, and
@@ -2668,6 +2677,7 @@ apart, and a line that still cannot be written is dropped. It is created with it
 | `host` | The host is running, and its leases' platform is none of the three the keeper reads (#0554) | `The keeper cannot read a host of this platform.` |
 | `host` | The host is running, and its `Platform` line in the report is not its leases' platform: any such line for `linux/arm64`, another value or none for the others (#0554) | `The status report gives another platform for the host.` |
 | `host` | The Windows read's script is too long for one command, which the keeper's own never is (#0554) | `The read is too long to send to the host as one command.` |
+| `host` | ssh to a `windows/amd64` host exits 3: its read could not read a transcript, or the folder of them ([The Windows read](#the-windows-read)). From a Linux host, 3 is an exit like any other (#0554) | `A transcript on the host, or its folder, could not be read.` |
 | `host` | ssh's stdout has no `read-ok` as its last line | `The read gave no read-ok line.` |
 | `host` | ssh's stdout holds an `alive` line not of its form, or two | `The read gave an alive line that is not a time.` |
 | `host` | ssh's stdout holds another line that is not one time line | `The read gave a line that is not a time.` |
@@ -2713,7 +2723,7 @@ it.
 
 **Each behavior below is one that a stand-in can show, and MUST be a conformance case of the
 keeper, in `conformance/keeper/test-unmet-keeper-idle.ps1`** (D156 T10, T11; E1.05-T01-S03,
-#0432; A15 to A17 from E1.08-T01-S03, #0470; A18 to A22 from E1.13-T01-S04, #0514; A7a to A7h, in
+#0432; A15 to A17 from E1.08-T01-S03, #0470; A18 to A22 from E1.13-T01-S04, #0514; A7a to A7i, in
 place of A7, and A23 from E1.15-T02-S02, #0554). Each case's result is named
 `keeper.md#the-idle-backstop (A<n>): <text>`, and its plants
 are [conformance.md](conformance.md)'s. They replace I1 to I39, which tested the backstop D153 F13
@@ -2749,11 +2759,12 @@ retired. How every case runs:
 | A7a | Host `p.windows-amd64` running, its lease stale; a transcript time 2 hours ago and a proof file 90 minutes old | `status -Host p -Platform windows/amd64 -Quiet`, then ssh with its exactly ten arguments, the alias `agentspace-host.p.windows-amd64` and the Windows read's line; its lease released, `platform=windows/amd64`, `last=` the proof file's time (D206 W3) |
 | A7b | As A7a, but the proof file 10 minutes old | No line and no release |
 | A7c | As A7a, but a transcript time 10 minutes ago | No line and no release |
-| A7d | As A7a, but its ssh exits 1, as the Windows script does on an error; a stale `linux/arm64` host beside it | `idle failed step=host host=p.windows-amd64 reason=ssh exited 1.` and its lease left; the other host's released with its line |
+| A7d | As A7a, but its ssh exits 1, as the Windows script does on an error that is not a transcript's; a stale `linux/arm64` host beside it | `idle failed step=host host=p.windows-amd64 reason=ssh exited 1.` and its lease left; the other host's released with its line |
 | A7e | Host `p.linux-amd64` running, its lease stale, with no fresh proof | `status -Host p -Platform linux/amd64 -Quiet`, then ssh with the alias `agentspace-host.p.linux-amd64` and the Linux remote; its lease released, `platform=linux/amd64` |
 | A7f | As A7e, but a proof file 10 minutes old | No line and no release |
 | A7g | As A7e, but its ssh exits 255 | `idle failed step=host host=p.linux-amd64 reason=ssh exited 255.`; its lease left |
 | A7h | A running host whose `Platform` line is another platform than its lease's | `idle failed step=host host=<host name> reason=The status report gives another platform for the host.`; only `status -All` runs |
+| A7i | Host `p.windows-amd64` running, its lease stale; its ssh exits 3, as the Windows script does when it cannot read a transcript | `idle failed step=host host=p.windows-amd64 reason=A transcript on the host, or its folder, could not be read.`; its lease left |
 | A8 | `p` stopped with stale records (A8a); `p` stopping (A8b); `p` not in the report (A8c) | A8a: its lease released with no `status -Host` and no ssh, `last=` the record's time; A8b and A8c: one `step=host` line each, with its reason, and only `status -All` runs |
 | A9 | `status -All` exits 1, and its report names no host | `idle failed step=status reason=status -All exited 1.`; only `status -All` runs |
 | A10 | Two stale leases on `alpha`, one on `beta`, both stopped; the first release exits 1 (A10a) or 3 (A10b) | A10a: `idle failed step=release host=alpha reason=lease release exited 1.`, `alpha`'s second lease not tried, no `alive acted` line for `alpha`, `beta` released; A10b: exit 3 counts, `released=2 of=2` |
@@ -2774,14 +2785,15 @@ retired. How every case runs:
 **What the keeper crate's own tests show, and no case does**: the hour's exact edge (a proof exactly
 60 minutes old is released, one a second younger kept), a ready lease past its `expires_at`, an
 unreadable `leases.json`, each unreadable read but ssh's exit and a missing `read-ok`, the parse of
-every read form, a failed host reported after a silent one as well as before it, a silent running host
-read beside a failed one, the sign-in message with CRLF, inside a longer line, at another exit and
-with no host before it, an exit below 0 (D191 I4, I5), the exact remote command of a Linux host and
-that every argument of the read can be given to a batch (no `%`), on each platform the exact arguments
-of `status -Host` and of ssh, every form of a platform that does not fit and a platform that is none
-of the three, the Windows line's script and length, the Windows script itself run by a real PowerShell
-7 against a throwaway home (its window, its latest time, its errors, and on Windows alone a file its
-writer holds open), the second read of step 7 (a touch, a release by hand and an unreadable file
+every read form, a failed host reported after a silent one as well as before it, a silent running
+host read beside a failed one, the sign-in message with CRLF, inside a longer line, at another exit
+and with no host before it, an exit below 0 (D191 I4, I5), the exact remote command of a Linux host
+and that every argument of the read can be given to a batch (no `%`), on each platform the exact
+arguments of `status -Host` and of ssh, every form of a platform that does not fit and a platform
+that is none of the three, an ssh that exits 3 on each platform, the Windows line's script and
+length, the Windows script itself run by a real PowerShell 7 against a throwaway home (its window,
+its latest time, its lines, a long path, its errors and the exit of each, and on Windows alone a file
+its writer holds open), the second read of step 7 (a touch, a release by hand and an unreadable file
 written while `status -All` runs, which no stand-in can do, since none writes `leases.json` while a
 check runs), the panic's catch, a release that fails as the keeper ends, a thread that cannot be
 started, and the throttling of the keeper and of each program it starts (D171 G6). The crate's tests
@@ -2798,9 +2810,11 @@ a record keeps every lease of the host. A14's plant is the lease CLI's `kt1-touc
 
 **What no stand-in can show is live, and is named for the live close**: the installed keeper's
 first `alive acted` line for a host left unused for an hour, and a host kept by a session's work on
-it. **For a `windows/amd64` host neither is shown yet** (#0554): not the read over ssh of a real
-Windows host by the keeper, nor a release there after an hour without proof. The cases' ssh is a
-stand-in, and the crate's runs of the Windows script reach no host.
+it. **For a `windows/amd64` host** (#0554), an earlier form of the Windows read's script, which read
+each transcript whole, has run by itself over ssh on a real Windows host, on 2026-12-26. It answered
+with the right `alive` line and `read-ok`; that host had no transcript folder. **Not shown there**: a
+transcript read on Windows, the installed keeper reading a Windows host, and a release there after an
+hour without proof. The cases' ssh is a stand-in, and the crate's runs of the script reach no host.
 
 ## Locks
 

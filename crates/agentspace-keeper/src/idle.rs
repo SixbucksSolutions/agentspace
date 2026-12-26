@@ -31,13 +31,13 @@
 //!    an exit 1 that names no host, any other exit, or no exit at all: one `step=status` line, and
 //!    every stale host is left (D191 I5).
 //! 5. Each stale host, in order: reported `stopped`, its proof is its records; reported `running`,
-//!    `status -Host` and one ssh read, which sends `AGENTSPACE_NO_PROOF=1` so that it proves no life
-//!    (D156 T11), give the newest time a session on it wrote, and its proof file's time. **Every
-//!    platform is read** (D206 W3, #0554): `linux/arm64` and `linux/amd64` by [`remote_command`],
-//!    which counts Codex's files too (D197 L1, L2), and `windows/amd64` by [`WINDOWS_READ`]. Any
-//!    other state, no state, a host not reported, a platform that is none of the three, a report
-//!    that gives the host another platform or a read that fails: one `step=host` line, and the host
-//!    is left. The other hosts are still checked.
+//!    `status -Host` and one ssh read give the newest time a session on it wrote, and its proof
+//!    file's time. The read proves no life ([`SSH_OPTIONS`]). **Every platform is read** (D206 W3,
+//!    #0554): `linux/arm64` and `linux/amd64` by [`remote_command`], which counts Codex's files too
+//!    (D197 L1, L2), and `windows/amd64` by [`WINDOWS_READ`]. Any other state, no state, a host not
+//!    reported, a platform that is none of the three, a report that gives the host another platform
+//!    or a read that fails: one `step=host` line, and the host is left. The other hosts are still
+//!    checked.
 //! 6. A host whose newest proof is an hour old or more has `leases.json` read again, just before
 //!    its first release, and its live leases and recorded proof worked out again against the
 //!    check's time, so a `renew` or `lease touch` made while steps 4 and 5 ran is not lost (#0432's
@@ -131,8 +131,9 @@ const WINDOWS_AMD64: &str = "windows/amd64";
 const READ_OK: &str = "read-ok";
 
 /// The ssh read's options, in order, before the alias (D156 T11): batch mode, no forwarding, a
-/// 30-second connection, and `AGENTSPACE_NO_PROOF=1`, so the host's `sshrc` does not stamp the
-/// proof file for the keeper's own connection.
+/// 30-second connection, and `AGENTSPACE_NO_PROOF=1`, so a Linux host's `sshrc` does not stamp the
+/// proof file for the keeper's own connection. A Windows host is sent it too and does not take it: it
+/// has no `sshrc`, and stamps nothing at a connection.
 pub(crate) const SSH_OPTIONS: &[&str] = &[
     "-o",
     "BatchMode=yes",
@@ -780,19 +781,26 @@ pub(crate) fn remote_command() -> String {
     )
 }
 
+/// The exit of [`WINDOWS_READ`] when a transcript, or a folder of them, cannot be read. A test holds
+/// the script to it. **It means so on a `windows/amd64` host alone**: a Linux remote has no such exit.
+pub(crate) const TRANSCRIPT_UNREADABLE_EXIT: i32 = 3;
+
 /// The script of a `windows/amd64` host's read (D206 W3), whose answer has the form of
 /// [`remote_command`]'s: at most one time line, at most one `alive` line, then `read-ok`. It writes
 /// nothing on the host and stamps nothing. Codex is not on a Windows host, and is not read there.
 ///
 /// It runs under PowerShell 7, by the one line [`windows_remote_command`] makes. Its rules, in its
 /// order:
-/// - **Any error ends it with exit 1 and no `read-ok`** (`$ErrorActionPreference`), so the host is
-///   unreadable and is left (D122). It MUST NOT pass over an error to print `read-ok`.
+/// - **An error in reading the transcripts or their folder ends it with exit
+///   [`TRANSCRIPT_UNREADABLE_EXIT`], and any other error with exit 1** (`$ErrorActionPreference`).
+///   Neither prints `read-ok`, so the host is unreadable and is left (D122), and the first prints
+///   nothing at all. It MUST NOT pass over an error to print `read-ok`.
+/// - **An error's text is plain** (`$PSStyle`; D206 W5a).
 /// - **`Test-There` takes only a path with nothing at it as not there.** A missing projects folder or
 ///   proof file is no proof; one whose attributes cannot be read is an error.
 /// - **The projects folder is the login user's own**, by the session's `USERPROFILE`. With none set
-///   it is an error, and so is a projects path that is not a folder, or a folder below it that cannot
-///   be listed.
+///   it ends with exit 1. A projects path that is not a folder, or a folder below it that cannot be
+///   listed, is an error in reading the transcripts.
 /// - **A transcript counts when it was last written in the last [`TRANSCRIPT_WINDOW_MINUTES`]**, by
 ///   the file's own last write time, asked of each file. The folder's listing MUST NOT be used for
 ///   it: Windows brings a listing's time up to date only once the file is closed, so a session that
@@ -800,7 +808,8 @@ pub(crate) fn remote_command() -> String {
 /// - **A file that goes away between the listing and its open is passed over.** Any other file in the
 ///   window that cannot be read is an error, unlike on Linux, where it is no proof.
 /// - **Each file is opened sharing read, write and delete**, so a session that is writing it is
-///   neither refused nor held up.
+///   neither refused nor held up, and is read line by line, never whole: a transcript of 300 MB took
+///   PowerShell 7 1,331 MiB whole and 129 MiB line by line, in the same time (2026-12-26, on Linux).
 /// - **The time line is the latest `"timestamp":"<t>"`, compared as ordinal text**, on any line of any
 ///   origin, a subagent's included. A time in a form the keeper does not know makes the host
 ///   unreadable, as a transcript's does on Linux ([`parse_remote`]).
@@ -808,24 +817,31 @@ pub(crate) fn remote_command() -> String {
 ///
 /// The window and the proof file's folder are written out here, so that the script reads whole; a
 /// test holds them to [`TRANSCRIPT_WINDOW_MINUTES`] and `agentspace_windows::PROGRAM_DATA`.
-pub(crate) const WINDOWS_READ: &str = r#"$ErrorActionPreference = 'Stop'
-$ProgressPreference = 'SilentlyContinue'
+pub(crate) const WINDOWS_READ: &str = r#"$ProgressPreference = 'SilentlyContinue'
+$PSStyle.OutputRendering = 'PlainText'
+$ErrorActionPreference = 'Stop'
 function Test-There($p) { try { $null = [IO.File]::GetAttributes($p); $true } catch [IO.FileNotFoundException], [IO.DirectoryNotFoundException] { $false } }
 if (-not $env:USERPROFILE) { throw 'No profile folder.' }
 $d = [IO.Path]::Combine($env:USERPROFILE, '.claude', 'projects')
 $t = ''
-if (Test-There $d) {
-  if (-not [IO.Directory]::Exists($d)) { throw 'Not a folder.' }
-  $after = [DateTime]::UtcNow.AddMinutes(-120)
-  foreach ($f in Get-ChildItem -LiteralPath $d -Recurse -File -Force -Filter '*.jsonl') {
-    try {
-      if ([IO.File]::GetLastWriteTimeUtc($f.FullName) -lt $after) { continue }
-      $s = [IO.FileStream]::new($f.FullName, 'Open', 'Read', 'ReadWrite, Delete')
-    } catch [IO.FileNotFoundException], [IO.DirectoryNotFoundException] { continue }
-    try { $x = [IO.StreamReader]::new($s).ReadToEnd() } finally { $s.Dispose() }
-    foreach ($m in [regex]::Matches($x, '"timestamp":"[^"\r\n]*Z"')) { if ([string]::CompareOrdinal($m.Value, $t) -gt 0) { $t = $m.Value } }
+try {
+  if (Test-There $d) {
+    if (-not [IO.Directory]::Exists($d)) { throw 'Not a folder.' }
+    $after = [DateTime]::UtcNow.AddMinutes(-120)
+    foreach ($f in Get-ChildItem -LiteralPath $d -Recurse -File -Force -Filter '*.jsonl') {
+      try {
+        if ([IO.File]::GetLastWriteTimeUtc($f.FullName) -lt $after) { continue }
+        $s = [IO.FileStream]::new($f.FullName, 'Open', 'Read', 'ReadWrite, Delete')
+      } catch [IO.FileNotFoundException], [IO.DirectoryNotFoundException] { continue }
+      try {
+        $r = [IO.StreamReader]::new($s)
+        while ($null -ne ($x = $r.ReadLine())) {
+          foreach ($m in [regex]::Matches($x, '"timestamp":"[^"]*Z"')) { if ([string]::CompareOrdinal($m.Value, $t) -gt 0) { $t = $m.Value } }
+        }
+      } finally { $s.Dispose() }
+    }
   }
-}
+} catch { exit 3 }
 if ($t) { [Console]::Out.WriteLine($t) }
 $a = 'C:\ProgramData\agentspace\alive'
 if (Test-There $a) { [Console]::Out.WriteLine('alive ' + [DateTimeOffset]::new([IO.File]::GetLastWriteTimeUtc($a)).ToUnixTimeSeconds()) }
@@ -1112,6 +1128,8 @@ const UNKNOWN_PLATFORM: &str = "The keeper cannot read a host of this platform."
 const OTHER_PLATFORM: &str = "The status report gives another platform for the host.";
 /// The reason of a read whose script is too long to send. The keeper's own script is not.
 const READ_TOO_LONG: &str = "The read is too long to send to the host as one command.";
+/// The reason of a `windows/amd64` host whose read ended with [`TRANSCRIPT_UNREADABLE_EXIT`].
+const TRANSCRIPT_UNREADABLE: &str = "A transcript on the host, or its folder, could not be read.";
 
 /// Why a running host MUST NOT be read, before any program is started for it, or `None`: its leases'
 /// platform is none of the three, or the report's `Platform` line is not that platform's. The report
@@ -1209,6 +1227,9 @@ impl Check<'_> {
         args.push(&remote);
         match self.read(&ssh, &args, SSH_ENV, SSH_BOUND) {
             Ok(r) if r.exit == 0 => Ok(parse_remote(&r.stdout)?),
+            Ok(r) if r.exit == TRANSCRIPT_UNREADABLE_EXIT && host.platform == WINDOWS_AMD64 => {
+                Err(TRANSCRIPT_UNREADABLE.to_string().into())
+            }
             Ok(r) => Err(format!("ssh exited {}.", r.exit).into()),
             Err(e) => Err(no_answer("ssh", SSH_BOUND, &e)),
         }

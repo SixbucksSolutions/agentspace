@@ -1078,6 +1078,50 @@ fn t7_an_unreadable_host_of_another_platform_is_left() {
     }
 }
 
+/// T7: an ssh that exits 3 says why for a `windows/amd64` host, whose script ends so when it cannot
+/// read a transcript, whatever it printed. For a Linux host, on either platform, 3 is an exit like any
+/// other.
+// Plants: the exit is not told apart, which fails the first half; it is told apart on every platform,
+// which fails the second.
+#[test]
+fn t7_an_ssh_that_exits_3_names_the_transcripts_on_a_windows_host_alone() {
+    let half = "\"timestamp\":\"2026-12-01T11:50:00Z\"\nread-ok\n";
+    for answer in [exit(3), stdout(3, half)] {
+        let (p, w) = off_arm64("windows/amd64", "demo.windows-amd64");
+        *w.script.sshs.borrow_mut() = vec![answer];
+        check(&p, &w);
+        assert_eq!(
+            p.lines(),
+            vec![
+                "idle failed step=host host=demo.windows-amd64 \
+                 reason=A transcript on the host, or its folder, could not be read.",
+                ARM64_RELEASED
+            ]
+        );
+        assert_eq!(w.script.released(), vec![id(2)]);
+    }
+    for (platform, name, reported) in [
+        ("linux/arm64", "demo", None),
+        ("linux/amd64", "demo.linux-amd64", Some("linux/amd64")),
+    ] {
+        let p = place();
+        p.leases(&[lease(1).platform(platform)]);
+        let w = World::new();
+        w.reports(&[(name, reported, "running")]);
+        *w.script.sshs.borrow_mut() = vec![exit(3)];
+        check(&p, &w);
+        assert_eq!(
+            (p.lines(), w.script.released()),
+            (
+                vec![format!(
+                    "idle failed step=host host={name} reason=ssh exited 3."
+                )],
+                vec![]
+            )
+        );
+    }
+}
+
 /// T7: a `status -Host` that exits 2, as the operator's usage errors do, leaves the host before ssh.
 #[test]
 fn t7_a_refused_status_host_leaves_a_host_of_another_platform_before_ssh() {
@@ -2152,10 +2196,14 @@ fn the_windows_line_passes_cmd_quoting_and_cmds_limit() {
     assert!(whole.len() < 8191, "{} characters", whole.len());
 }
 
-/// The numbers and the path the script writes out are the constants they stand for.
+/// The numbers and the path the script writes out are the constants they stand for, and it has no
+/// other exit of its own.
+// Plant: the constant is 4.
 #[test]
-fn the_windows_scripts_window_and_proof_file_are_the_constants() {
+fn the_windows_scripts_window_exit_and_proof_file_are_the_constants() {
+    assert_eq!(idle::WINDOWS_READ.matches("exit").count(), 1);
     for text in [
+        format!("catch {{ exit {} }}", idle::TRANSCRIPT_UNREADABLE_EXIT),
         format!(".AddMinutes(-{})", idle::TRANSCRIPT_WINDOW_MINUTES),
         format!(r"'{}\alive'", agentspace_windows::PROGRAM_DATA),
     ] {
@@ -3930,13 +3978,28 @@ mod windows_read {
             idle::parse_remote(&self.windows_stdout())
         }
 
-        /// Shows that `script` ends on an error: exit 1 and no `read-ok`, so the host is left.
-        fn ends_on_an_error(&self, script: &str) {
-            let out = self.answer_to(script);
-            let text = String::from_utf8_lossy(&out.stdout);
-            assert_eq!(out.status.code(), Some(1), "{text}");
-            assert!(!text.contains("read-ok"), "{text}");
+        /// Shows that `script` ends on an error in reading the transcripts.
+        fn cannot_read_a_transcript(&self, script: &str) {
+            transcript_unreadable(&self.answer_to(script));
         }
+    }
+
+    /// Shows that `out` is the answer of a script that could not read a transcript, or its folder:
+    /// exit 3 and nothing at all on stdout, so the host is left and its line says why.
+    fn transcript_unreadable(out: &Output) {
+        let text = String::from_utf8_lossy(&out.stdout);
+        assert_eq!(
+            (out.status.code(), text.as_ref()),
+            (Some(idle::TRANSCRIPT_UNREADABLE_EXIT), "")
+        );
+    }
+
+    /// Shows that `out` is the answer of a script that ended on any other error: exit 1 and no
+    /// `read-ok`, so the host is left.
+    fn another_error(out: &Output) {
+        let text = String::from_utf8_lossy(&out.stdout);
+        assert_eq!(out.status.code(), Some(1), "{text}");
+        assert!(!text.contains("read-ok"), "{text}");
     }
 
     /// A read that found these: a time, and the seconds of an `alive` line.
@@ -4017,6 +4080,57 @@ mod windows_read {
         assert_eq!(p.windows_read(), found(Some(NINE), None));
     }
 
+    /// A time on a last line with no newline at its end is read, as one half written by its session is.
+    // Plant: the script's loop ends once the file is at its end, before that line is looked at.
+    #[test]
+    fn a_last_line_with_no_newline_is_read() {
+        let p = place();
+        p.transcript(SESSION, &(line(TEN) + line(ELEVEN).trim_end()), 0);
+        assert_eq!(p.windows_read(), found(Some(ELEVEN), None));
+    }
+
+    /// Lines ended by CR LF are read as those ended by LF are, and each by itself: a time that a line's
+    /// end cuts in two is none.
+    // Plant: the file is read whole, which finds the time that is cut and prints it over two lines.
+    #[test]
+    fn lines_ended_by_cr_lf_are_read_one_by_one() {
+        for end in ["\r\n", "\n"] {
+            let p = place();
+            let cut = format!("{{\"timestamp\":\"2026-12-01T11:{end}00:00Z\"}}\n");
+            let text = (line(NINE) + &line(TEN)).replace('\n', end) + &cut;
+            p.transcript(SESSION, &text, 0);
+            assert_eq!(p.windows_read(), found(Some(TEN), None), "{end:?}");
+        }
+    }
+
+    /// A transcript at a path of more than 260 characters is read. Linux has no such limit, so here
+    /// this shows only that the script sets none of its own; on Windows, where 260 is the limit of a
+    /// program that does not ask for more, it shows that the read passes it.
+    // Plant: the script passes over a path of 260 characters or more.
+    #[test]
+    fn a_transcript_at_a_long_path_is_read() {
+        let p = place();
+        let folder = "d".repeat(60);
+        let deep = [folder.as_str(); 5].join("/");
+        let file = p.transcript(&format!(".claude/projects/{deep}/s3.jsonl"), &line(TEN), 0);
+        assert!(file.to_str().unwrap().len() > 260);
+        assert_eq!(p.windows_read(), found(Some(TEN), None));
+    }
+
+    /// A transcript that is listed and is not there at its open is passed over, and the others are
+    /// read. A symlink to nothing stands for one that goes away in between: the listing gives it, its
+    /// own last write time is now, and its open finds no file.
+    // Plant: the script passes over no file that is gone.
+    #[cfg(unix)]
+    #[test]
+    fn a_transcript_gone_before_its_open_is_passed_over() {
+        let p = place();
+        let session = p.transcript(SESSION, &line(TEN), 0);
+        std::os::unix::fs::symlink(p.home.join("gone"), session.with_file_name("s0.jsonl"))
+            .unwrap();
+        assert_eq!(p.windows_read(), found(Some(TEN), None));
+    }
+
     /// The proof file's last write time, beside a transcript's time and alone.
     #[test]
     fn the_proof_files_time_is_read() {
@@ -4062,16 +4176,16 @@ mod windows_read {
     fn a_projects_path_that_is_a_file_ends_the_read() {
         let p = place();
         p.transcript(".claude/projects", "", 0);
-        p.ends_on_an_error(&p.script());
+        p.cannot_read_a_transcript(&p.script());
     }
 
-    /// So does a session with no `USERPROFILE`. The script takes it away itself here: a PowerShell
+    /// A session with no `USERPROFILE` ends it with exit 1, which says nothing of a transcript. The script takes it away itself here: a PowerShell
     /// started with none would look for the real profile on Windows.
     #[test]
     fn no_profile_folder_ends_the_read() {
         let p = place();
         let script = format!("$env:USERPROFILE = $null\n{}", p.script());
-        p.ends_on_an_error(&script);
+        another_error(&p.answer_to(&script));
     }
 
     /// Makes `path` a file that no other open of it can read, for as long as the value lives: of mode
@@ -4108,7 +4222,7 @@ mod windows_read {
         p.transcript(SESSION, &line(TEN), 0);
         let file = p.transcript(DEEPER, &line(ELEVEN), 0);
         let _held = unreadable(&file);
-        p.ends_on_an_error(&p.script());
+        p.cannot_read_a_transcript(&p.script());
     }
 
     /// The same file out of the window is never opened, and ends nothing.
@@ -4122,7 +4236,8 @@ mod windows_read {
         assert_eq!(p.windows_read(), found(Some(TEN), None));
     }
 
-    /// Runs the script while this user has no access to `folder`, and shows that it ends on an error.
+    /// Runs the script while this user has no access to `folder`, and shows that it cannot read the
+    /// transcripts.
     #[cfg(unix)]
     fn a_shut_folder_ends_the_read(p: &Place, folder: &Path) {
         use std::os::unix::fs::PermissionsExt;
@@ -4139,9 +4254,7 @@ mod windows_read {
             shut,
             "This user reads a folder of mode 0, so the test shows nothing"
         );
-        let text = String::from_utf8_lossy(&out.stdout);
-        assert_eq!(out.status.code(), Some(1), "{text}");
-        assert!(!text.contains("read-ok"), "{text}");
+        transcript_unreadable(&out);
     }
 
     /// A folder below the projects folder that cannot be listed ends the read too.
@@ -4163,6 +4276,28 @@ mod windows_read {
         let p = place();
         p.transcript(SESSION, &line(TEN), 0);
         a_shut_folder_ends_the_read(&p, &p.home.join(".claude"));
+    }
+
+    /// A proof file that cannot be asked about ends the read with exit 1: it is no transcript, and what
+    /// was printed before it counts for nothing.
+    // Plant: `Test-There` takes any error as not there.
+    #[cfg(unix)]
+    #[test]
+    fn a_proof_file_that_cannot_be_reached_ends_the_read() {
+        use std::os::unix::fs::PermissionsExt;
+        let p = place();
+        p.transcript(SESSION, &line(TEN), 0);
+        let folder = p.root.join("shut");
+        std::fs::create_dir(&folder).unwrap();
+        let proof = p.proof_file().to_str().unwrap().to_string();
+        let script = p.script();
+        assert_eq!(script.matches(&proof).count(), 1);
+        let script = script.replace(&proof, folder.join("alive").to_str().unwrap());
+        std::fs::set_permissions(&folder, std::fs::Permissions::from_mode(0o000)).unwrap();
+        let out = p.answer_to(&script);
+        // Before any assertion, so that the throwaway folder can be deleted.
+        std::fs::set_permissions(&folder, std::fs::Permissions::from_mode(0o700)).unwrap();
+        another_error(&out);
     }
 
     /// What only Windows shows: how a file that a session holds open is shared and dated.
@@ -4191,6 +4326,23 @@ mod windows_read {
             let p = place();
             let file = p.transcript(SESSION, &line(TEN), 0);
             let _writer = a_writer(&file);
+            assert_eq!(p.windows_read(), found(Some(TEN), None));
+        }
+
+        /// A transcript held open with no sharing makes the host unreadable for as long as it is held,
+        /// and no longer.
+        // Plant: the script passes over any file it cannot open.
+        #[test]
+        fn a_file_held_with_no_sharing_ends_the_read_until_it_is_let_go() {
+            let p = place();
+            let file = p.transcript(SESSION, &line(TEN), 0);
+            let held = std::fs::OpenOptions::new()
+                .append(true)
+                .share_mode(0)
+                .open(&file)
+                .unwrap();
+            p.cannot_read_a_transcript(&p.script());
+            drop(held);
             assert_eq!(p.windows_read(), found(Some(TEN), None));
         }
 
