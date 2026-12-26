@@ -73,6 +73,9 @@ mod files;
 mod fingerprint;
 mod folder;
 mod go;
+mod gpu;
+#[cfg(test)]
+mod gpu_tests;
 mod host;
 mod logged_start;
 mod params;

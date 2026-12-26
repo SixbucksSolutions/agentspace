@@ -45,7 +45,7 @@ $createSec = 'lease-api.md#agentspace-lease-create'
 function Get-ScNoteTag([string]$Word, [string]$Kind, [string]$Command) {
   $plants = @()
   if ($Kind -ceq 'old') { $plants += 'wl4-old-note-silent' }
-  elseif ($Command -cne 'get' -and $Word -cin 'log', 'record', 'deploy', 'start', 'sync', 'bootstrap', 'place') { $plants += 'wl1-step-note-ends-wait' }
+  elseif ($Command -cne 'get' -and $Word -cin 'log', 'record', 'deploy', 'start', 'sync', 'bootstrap', 'gpu', 'place') { $plants += 'wl1-step-note-ends-wait' }
   elseif ($Command -cne 'get' -and $Word -cin 'not-listed', 'not-approved', 'unreadable') { $plants += 'wl7-listed-note-ends-wait' }
   if ($Command -ceq 'get') { $plants += 'wl6-line-written-twice' }
   if (-not $plants) { return '' }
@@ -56,7 +56,7 @@ function Get-ScNoteTag([string]$Word, [string]$Kind, [string]$Command) {
 # One home a word. No run is due for the 4 minutes a home's cases take, so nothing starts and the note stands as it was
 # written. A wait that MUST NOT end is let run to a second poll, and one whose note names what a check also finds to a
 # third, since two polls in a row of the check's own answer end a wait.
-foreach ($word in 'refused', 'not-listed', 'not-approved', 'unreadable', 'log', 'record', 'deploy', 'start', 'sync', 'bootstrap', 'place') {
+foreach ($word in 'refused', 'not-listed', 'not-approved', 'unreadable', 'log', 'record', 'deploy', 'start', 'sync', 'bootstrap', 'gpu', 'place') {
   Use-PvLab -Name "A note of '$word' ($getSec; D197 W1 to W5): With a pending lease on a ready host and no run due," -Body {
     param($lab)
     $lease = Initialize-RrHome -Lab $lab

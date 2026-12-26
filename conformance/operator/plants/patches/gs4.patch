@@ -1,0 +1,11 @@
+diff --git a/crates/agentspace-sync/src/gpu.rs b/crates/agentspace-sync/src/gpu.rs
+--- a/crates/agentspace-sync/src/gpu.rs
++++ b/crates/agentspace-sync/src/gpu.rs
+@@ -237,6 +237,7 @@
+                 "What was installed needs a restart.",
+             ));
+         }
++        restart_once(on, &setup, note)?;
+         restart_once(on, &setup, note)?;
+     }
+ 

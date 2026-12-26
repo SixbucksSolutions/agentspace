@@ -2297,6 +2297,7 @@ Windows spec's choice it rests on (N3 to N23; architect, 2026-11-26, for v0.12-T
 | **Its remote command form**: how every remote command of `sync`, `bootstrap`, `grow` and the push reaches the host's login shell (N4) | The operator's own POSIX shell text, run by `bash` ([What the laptop sends](#what-the-laptop-sends)) | The same | `powershell -NoProfile -NonInteractive -ExecutionPolicy Bypass -EncodedCommand <b64>`, the one form, whatever shell `DefaultShell` names at that moment ([The remote command on Windows](#the-remote-command-on-windows)). A command that would pass 8,191 characters is never sent: its script goes by `scp` and runs with `-File` |
 | **Its patch check's question**, the command `up`'s wait and `sync`'s patch wait send (N6) | The question of [What up waits for](#what-up-waits-for), answered from `/run/agentspace/patched` and `agentspace-patch.service` | The same | A command that runs `C:\ProgramData\agentspace\agentspace-patch-check.ps1` under PowerShell 7, named by its full path, `C:\Program Files\PowerShell\7\pwsh.exe`, never `pwsh` by name (architect, 2026-11-26, for v0.12-T02, pin P18), and prints its one word, answered from the patch task and its markers ([The patch run and its restart rule](#the-patch-run-and-its-restart-rule)). It is sent to Run Command as a JSON value of `--parameters`, `{"commands":["<command>"]}`, as the horizon command is (pin P17), since the full path's quotes are read by the shorthand syntax. The answers and how they are read are unchanged |
 | **Its patch messages**: the phase message of a `pending` answer, and the command named in the deadline's and a failed run's messages (N19) | `Patching Ubuntu (dist-upgrade, reboot if the kernel changed)...`; `journalctl -u agentspace-patch` | The same | `Patching Windows (Windows Update, restart if an update needs one)...`; `cat C:/ProgramData/agentspace/patch.log`, which both Git Bash and Windows PowerShell read |
+| **Its GPU setup** (from v1.15; D206 N2, N3; [The GPU setup](#the-gpu-setup)): for each part, the command that checks it and the command that installs it, and the commands that make the restart's mark, ask for the restart and ask whether the mark is still there | None | None | Each part's script under PowerShell 7 by its full path, inside a command that exits 0 whatever the script's exit code and prints `agentspace-result <code> <line>`; the mark, the volatile registry key `HKLM\SOFTWARE\agentspace-restart`; and `shutdown.exe /r /t 5` by its full path. Each is sent to Run Command as a JSON value of `--parameters`, as the patch check is |
 | **Its horizon command**, the guard's send (N7) | Writes `/run/agentspace/lease-horizon` ([guard](#guard), step 7) | The same | Writes `C:\ProgramData\agentspace\lease-horizon` as the digits and an LF, or the digits alone, never with a CR, with `[IO.File]::WriteAllText` and the exact bytes (architect, 2026-11-26, for v0.12-T02, pin P12; [The horizon on a Windows host](#the-horizon-on-a-windows-host)). It is sent to Run Command as a JSON value of `--parameters`, `{"commands":["<command>"]}`, never the shorthand `commands=`, so its brackets, commas and quotes reach the host whole (architect, 2026-11-26, for v0.12-T02, pin P17). Its failure is the guard's failed send, as on Linux |
 | **Its online grow**, `grow`'s remote step (N4) | Grows the root partition and filesystem ([grow](#grow), step 3) | The same | Extends the `C:` partition, and its NTFS filesystem with it, to the largest size it supports ([grow on a Windows host](#grow-on-a-windows-host)) |
 | **Its push's zone and remote half** (N17, N23) | An IANA name, converted from the laptop's zone ([The time zone](#the-time-zone)); the half of [What the host does](#what-the-host-does) in a POSIX shell | The same | The laptop's Windows zone ID itself, checked by its own pattern and never converted (D96); the same half under Windows PowerShell 5.1, the zone set with `Set-TimeZone` ([The token push to a Windows host](#the-token-push-to-a-windows-host)) |
@@ -2753,6 +2754,18 @@ test makes an AWS call.
 | The beginning event counted at exactly 60 seconds before the run's deploy and not at 61, and each form of its `Timestamp` | `agentspace-sync`'s tests, since no case can set the run's clock |
 | No read after a deploy refused for an expired sign-in; a start refused past the vCPU limit logged with AWS's text | `conformance/operator/test-unmet-host-provision-failures.ps1` |
 | A person's `deploy` making no read after a failed `cloudformation deploy` | `conformance/operator/test-unmet-host-deploy-registry.ps1`, `test-unmet-host-deploy-size.ps1` and `test-unmet-deploy-passthrough.ps1` |
+
+**What E1.15-T01-S07 adds, [the GPU setup](#the-gpu-setup) (#0550), is shown by a conformance case against stand-ins and
+by crate tests** (D206 N3), as [conformance.md, E1.15-T01-S07's cases and
+plants](conformance.md#e115-t01-s07s-cases-and-plants) lists them. No test makes an AWS call.
+
+| Behavior | Shown by |
+|---|---|
+| The checks, the installs in order, one restart after the last, the wait for the new boot and its patch run, and the checks again; an install never sent twice; a host with no GPU asked nothing; a host another lease holds only checked, and the lease that waits for its GPU refused; the log's `gpu` lines; and the note's cause `gpu` or `refused` | `conformance/operator/test-gpu-setup.ps1` |
+| Every bound; the old boot never taken for the new one; a host that did not restart told from one that did not come back; a command the restart ends early costing seconds; a part that never works; a lost sign-in from each call; and each send's exact arguments | Crate tests of `agentspace-sync`, `gpu_tests.rs` |
+| A quick start whose driver does not work going on as a full run | `conformance/operator/test-gpu-setup.ps1`, and `agentspace-sync`'s tests |
+| Each command's text, and that its exit code is 0 whatever the script's | Crate tests of `agentspace-windows`, those that run it on Windows alone |
+| The three scripts, the restart and the new boot on a real host | Not shown by a check: the live check of D207 L5 |
 | A real account's vCPU limit, and the events a real CloudFormation writes for it | Not shown by a check: no stand-in is AWS |
 
 ## Commands
@@ -4050,7 +4063,8 @@ host's lock, and MAY run at once.
 **From v1.06 a run on a host whose record was `ready` MAY make a quick start in place of the steps
 below from step 4 on** (D160 L2, D162; [The quick start](#the-quick-start)): it starts the host,
 waits for it, records it `ready` and places the project's pending leases, and skips the deploy,
-`sync`, `bootstrap` and `resync`. **Every other run is the full run these steps describe**, and
+`sync`, `bootstrap` and `resync`, and on a host with a GPU it asks whether the driver works. **Every
+other run is the full run these steps describe**, and
 the run alone chooses; `provision`'s command line, and what starts it, are unchanged (D162 Q1).
 
 **From v0.09 a run also sizes its host: a resize is a provisioning run** (D68, as D71 changed it).
@@ -4059,8 +4073,8 @@ before, and a person runs it the same way. The run finds its instance type itsel
 step, from the project's leases in the lease state file (step 4), and passes it to that step as
 `-InstanceType` only when no live `ready` lease holds the host (D68's change note; architect,
 2026-11-23, for v0.09-T01, pin P2(a)). **A resize runs every step below, entire**, as a full run on a
-`ready` host does (D48, D71): deploy, start, `sync`, `bootstrap`, `resync` (D132), record
-and place, each safe to repeat. **A resize is never a quick start**, since a decided type that
+`ready` host does (D48, D71): deploy, start, `sync`, `bootstrap`, the GPU's setup on a host that has
+one (D206 N3), `resync` (D132), record and place, each safe to repeat. **A resize is never a quick start**, since a decided type that
 differs gives the size reason ([The quick start](#the-quick-start)). **A run never takes a `ready` host out of `ready`, a resize included** (D48, D68):
 a host is resized with its record `ready`, its project's `pending` leases waiting on the run, and
 a failed deploy leaves the host the type it had, its record with no type, whether the run was to
@@ -4317,7 +4331,9 @@ failure logged in `provision.log` and the leases `pending` for the next run. The
    the step's line**, `sync done; the patch run failed, see the host's journal` in place of
    `sync done` (architect, 2026-11-21, for v0.08-T01, pin P27), since a detached run's
    warning reaches no one ([Its log](#provision), below).
-7. **Runs `bootstrap`**: every step of [bootstrap](#bootstrap), with `-Host <project>`. **Then it
+7. **Runs `bootstrap`**: every step of [bootstrap](#bootstrap), with `-Host <project>`. **Then, from
+   v1.15, on a host whose type has a GPU, it sets the GPU up**, through one restart when an install
+   asks for one ([The GPU setup](#the-gpu-setup); D206 N3). **Then it
    runs `resync`: `sync` once more, every step of [sync](#sync) with `-Host <project>`, as `sync
    -Quiet` runs it** (D132; the architect's ruling Q1 for v1.0-T05), so none of its progress lines
    or warnings is printed, whatever the run's own `-Quiet` says, while its programs' output passes
@@ -4468,7 +4484,8 @@ failure logged in `provision.log` and the leases `pending` for the next run. The
 **A host is `ready` for leases before the sign-ins** (D52): `ready` means a connection is expected
 to succeed (lease-api.md, States), not that an agent can work there yet.
 
-**When step 4, 5, 6 or 7 fails**, step 7's `resync` excepted (it ends nothing, D132), the run:
+**When step 4, 5, 6 or 7 fails**, the GPU's setup included and step 7's `resync` excepted (it ends
+nothing, D132), the run:
 - **Logs `<step> failed` with the step's failure message as its reason** (the step names are below).
 - **Records the failure under `hosts.lock`, for a host that was never `ready`**: `state` `failed`,
   `last_attempt_at` left as step 3 wrote it, and `instance_id` kept when the run learned one (P2).
@@ -4486,9 +4503,9 @@ to succeed (lease-api.md, States), not that an agent can work there yet.
   for the project starts another run, at most once every 5 minutes (P2; driver.md).
 - An expired AWS sign-in is such a failure, with #0034's message, logged like any other.
 - **Leaves the step's name in the host's [`run-refused`
-  note](state.md#the-provisioning-runs-refused-note), from v1.14** (#0529, D197 W1): `deploy`, `start`, `sync`
-  or `bootstrap`, or `refused` when the step ended on a patch check AWS refused, as from v1.13 (D195 R4). An
-  access denial of any other call is the step's own.
+  note](state.md#the-provisioning-runs-refused-note), from v1.14** (#0529, D197 W1): `deploy`, `start`, `sync`,
+  `bootstrap` or `gpu`, or `refused` when the step ended on a patch check, or from v1.15 a command of [the GPU
+  setup](#the-gpu-setup), that AWS refused (D195 R4). An access denial of any other call is the step's own.
 
 **When step 3 or step 8 cannot change the registry** (its lock not taken, or a write that fails),
 the run logs `run failed` or `record failed` with the registry's message, prints that message,
@@ -4522,7 +4539,7 @@ file's bytes and access rules are [state.md, A host's folder](state.md#a-hosts-f
 never rotated. **A line is** (architect, 2026-11-20, for v0.07-T01):
 
 ```
-<time> <step> <outcome>[ type=<type>][ placed=<n>][ lease=<id>][ reason=<reason>]
+<time> <step> <outcome>[ type=<type>][ gpu=<model>][ placed=<n>][ lease=<id>][ reason=<reason>]
 ```
 
 - **`<time>`** is the time the line is written, in UTC, as `YYYY-MM-DDTHH:MM:SSZ`, the form of the
@@ -4530,7 +4547,7 @@ never rotated. **A line is** (architect, 2026-11-20, for v0.07-T01):
 - **`<step>`** is one of `run`, `deploy`, `start`, `sync`, `bootstrap`, `record` and `place`, from
   v1.13 `note` (D195 R4; below), and,
   from v0.10, `success` (architect, 2026-11-24, for v0.10-T01, pin P23), and, from v1.06, `quick`
-  (D162 Q5; below), and, from v1.0-T05,
+  (D162 Q5; below), and, from v1.15, `gpu` (D206 N3; below), and, from v1.0-T05,
   `resync`, whose line comes after `bootstrap done` and before step 8's: `resync done`, or
   `resync failed reason=<message>`, after which the run goes on (D132; step 7), either of them
   preceded by one `resync warning reason=<message>` line for each `install.sh: warning: ` line, on a
@@ -4605,6 +4622,18 @@ never rotated. **A line is** (architect, 2026-11-20, for v0.07-T01):
   `pending`; from v1.13 until then only one that AWS refused the patch check of its `sync` did, whose `sync
   failed` line holds [the patch wait](#the-patch-wait)'s message. **A note that is written or removed has no
   line**, and a run that fails before its log is open has nowhere to say that it could not write one.
+- **The `gpu` step, from v1.15, logs the GPU's setup** (D206 N3; [The GPU setup](#the-gpu-setup)). Its
+  lines come between `bootstrap done` and the first `resync` line, on a host whose type has a GPU
+  alone, and any other host's log has none:
+  - **`gpu begun gpu=<model>`** comes first, `<model>` being `l4` or `l40s`. No other line has the field.
+  - **`gpu installing reason=<part>: <line>`** and then **`gpu installed reason=<part>: <line>`** for each
+    part that did not work, `<part>` being `driver`, `desktop` or `viewer`, and `<line>` the last line its
+    script printed.
+  - **`gpu restarting`**, then **`gpu restarted`** once the new boot has finished its patch run, when an
+    install asked for a restart. **`gpu warning reason=<message>`** comes between the two when that patch
+    run failed, which fails nothing.
+  - **`gpu done`, or `gpu failed reason=<message>`**, last. After `gpu failed` the run ends as at any
+    failed step.
 - **The `quick` step, from v1.06, logs the quick start's choice and its end** (D162 Q5, R3; [The
   quick start](#the-quick-start)), its lines coming after `run begun` and before the run's first
   `deploy` line:
@@ -4618,7 +4647,8 @@ never rotated. **A line is** (architect, 2026-11-20, for v0.07-T01):
     reason to give. It comes after `run begun` and before the full run's first line, `deploy done`,
     `deploy failed` or, from v1.13, the `deploy aws` before it. `<reason>` is one of the nine below,
     each written exactly.
-  - **`quick failed reason=<message>`**, when a quick start's start and wait failed, the message
+  - **`quick failed reason=<message>`**, when a quick start's start and wait failed, or, from v1.15, a
+    GPU's driver did not pass its check, which then comes after `start done`, the message
     being the failure's, without its `agentspace: ` prefix. It comes after `quick begun` and
     before the full run's first line, which follows from step 4: `deploy done`, `deploy failed`
     or, from v1.13, the `deploy aws` before it. The start's own `start done` is not written for a
@@ -4797,8 +4827,11 @@ made as follows, and a run MUST NOT build the localswim CLI to make one:
 **What a quick start does, in order, holding `provision.lock` as a run does:**
 1. **Logs `quick begun`.**
 2. **Starts the host and waits for it**, as `sync`'s start step does, with no push ([Starting a
-   host](#starting-a-host-and-waiting-for-it)), and logs `start done`. **From v1.13 a patch check that AWS
-   refused does not fail it** (#0509, D195 R5): the wait ends as `up`'s does, its warning is printed and is
+   host](#starting-a-host-and-waiting-for-it)), and logs `start done`. **From v1.15, on a host whose
+   recorded type has a GPU, it then asks whether the driver works** ([The GPU setup](#the-gpu-setup)),
+   and an answer that is not yes within 2 minutes fails the quick start. **From v1.13 a patch check that AWS
+   refused does not fail it** (#0509, D195 R5), though on a host with a GPU the driver's check is then most
+   likely refused too, which does: the wait ends as `up`'s does, its warning is printed and is
    one `quick warning` line of the log, the host is recorded `ready`, and no
    [`run-refused` note](state.md#the-provisioning-runs-refused-note) is left for it. A full run needs no such line,
    since its `sync` step fails on its own refused check. The first lease connection's
@@ -4812,7 +4845,8 @@ made as follows, and a run MUST NOT build the localswim CLI to make one:
    host that was not `ready` alone.
 
 **It skips** step 4's deploy (its stack and its type are untouched), `sync`, `bootstrap` and
-`resync`, so it sends the host nothing. **It keeps both members exactly as it read them**: its
+`resync`, and on a host with a GPU every part of its setup but the driver's check, so it sends the
+host nothing. **It keeps both members exactly as it read them**: its
 success sets `last_success_at` alone, and `full_run_at` stays the time of the last full run, so the
 7 days count from that run and never from a quick start (D162 Q4).
 
@@ -4827,7 +4861,8 @@ quick start, `sync` or the ProxyCommand ([state.md, The host registry](state.md#
 
 **A quick start that fails logs `quick failed` with the failure's message as its reason, and the
 same run goes on as a full run from step 4, under the same lock** (D162 Q6): a start that fails or
-does not finish its wait is such a failure. The full run places the leases, and only that run does.
+does not finish its wait is such a failure, and so is a GPU's driver that does not pass its check,
+an expired sign-in or a command AWS refused there included. The full run places the leases, and only that run does.
 The failure is not printed. A record that cannot be made `ready` after a successful start is not
 such a failure: it ends the run as step 8 does, with `record failed` and exit 1.
 
@@ -4837,6 +4872,108 @@ differs from what the run computes.
 
 **The checks that show the quick start** are the rows of [Which checks show
 it](#which-checks-show-it), "What v1.06-T02-S01 adds".
+
+#### The GPU setup
+
+**From v1.15 a full run on a host with a GPU makes the GPU work before a lease is placed on it** (D206
+N2, N3; architect, 2026-12-25, for #0550), between step 7's `bootstrap` and its `resync`. RFC 2119
+keywords; the capitals are load-bearing. **A lease that asked for a GPU MUST NOT be `ready` unless all
+three parts passed their check in the host's last full run.** For a lease this run places, that is this
+run. One placed on a host in use, or by a quick start, rests on the `full_run_at` that only a full run
+which succeeded writes, and a quick start checks the driver again.
+
+**The run decides from the host's type whether a GPU is due**: the record's `instance_type` as step 4
+left it, a GPU type of the EC2 driver's map ([driver.md, Sizes and instance
+types](driver.md#sizes-and-instance-types)). A host with none is asked nothing, and its run is as it
+was. A `windows/amd64` host with no recorded type at that point fails the step, since a type that is
+not known MUST NOT be read as no GPU. A person's `sync`, `bootstrap` or `up` sets no GPU up.
+
+**It has three parts, in this order**, each a script `sync` put in `C:\ProgramData\agentspace\`:
+
+| Part | Script | What works means |
+|---|---|---|
+| `driver` | `agentspace-gpu.ps1`, given `-Gpu l4` or `-Gpu l40s` | NVIDIA's driver sees the GPU of that model, and is licensed |
+| `desktop` | `agentspace-desktop-setup.ps1` | `agent` is signed in on the console's desktop |
+| `viewer` | `agentspace-dcv.ps1` | A person can see that desktop through Amazon DCV |
+
+Each answers `-Check` with exit 0 (it works) or 10 (it does not), and `-Install` with 0 (done), 3010
+(done, and a restart is needed) or 1 (failed). The last line of either says which, in words. **The driver's `-Install`
+also answers 1, and not 3010, while a setup that an earlier, dead install left is still running** ([The NVIDIA driver on
+a GPU host](#the-nvidia-driver-on-a-gpu-host)), so no run restarts the host under that setup.
+
+**What the step does, in order:**
+1. **Checks all three.** When all work it is done: nothing is installed and nothing restarts.
+2. **Installs each part that does not work**, in the table's order. An install that fails ends the step.
+3. **Restarts the host once, after the last install, when any install asked for it**, and not when none
+   did. A restart ends every session on the host, so one MUST be asked for only then. It waits for the new boot for 15 minutes, and
+   then for that boot's patch run, as [the patch wait](#the-patch-wait) does, since a boot starts one that
+   can restart the host again. That second restart is the patch run's and not the setup's: it is waited out,
+   and no part is checked before the boot after it is patched.
+4. **Checks all three again when it installed anything**, until all three pass in one pass, for 5
+   minutes, since a license, the sign-in and the viewer can each need a while after a boot: the desktop's
+   check says no until the sign-in's step has looked some times, which was 49 seconds after a restart on one host. **It never
+   installs or restarts a second time**: a part that still does not work fails the step.
+
+**On a host that serves another lease it only checks.** An install or a restart would end that lease's
+work, so while a live `ready` lease of the project holds the host, **the step MUST NOT install a part or
+restart the host**. It reads the leases, under the lease state lock, once a check has failed, right before
+each install, and right before the restart. When all three parts work, the leases are placed as on any other
+host. **When one does not, or a restart is due, the run fails** with `agentspace: The GPU setup of <instance ID> failed at
+its <part>: the host is serving other leases, so nothing is installed on it and it is not restarted. Release them
+first. <line>`, and first answers each `pending` lease that asks for a GPU `unsatisfiable`, with `no_capacity`, one
+`place refused lease=<id>` line each. It then places the `pending` plain leases that the host meets, with step 9's
+`place done placed=<n>` line, and records no success and no `full_run_at`. **On a host that no lease holds a failed
+setup places none**: a plain lease waits there too, since placing it would hold the host and stop the next run from
+repairing it. When only the restart is stopped, the message says `so it is not restarted`, and the next run on a host that
+no lease holds installs again and restarts it. Nothing holds the lease state lock during an install, which is why
+the leases are read again before each act.
+
+**The new boot is known by a mark, never by a clock.** Before it asks for the restart the run makes the
+registry key `HKLM\SOFTWARE\agentspace-restart`, which is volatile, so Windows drops it when it
+restarts; one that is there already is kept. **Only the answer that the key is gone MUST count as the new boot.** The old boot, which can
+still answer for a while, has the key, and no answer at all is not one. A key that cannot be made fails
+the step, and no restart is asked for.
+
+**Every command goes through Run Command**, as SYSTEM, sent as [the patch wait](#the-patch-wait)'s
+question is, with the comment `agentspace provision: gpu`, a time limit on the host of 2
+minutes for a check, 30 for an install and 1 for the others, and 5 minutes for Session Manager to deliver
+it, after which it MUST NOT run. No ssh is made. **A script MUST NOT be the command itself**: on Windows
+Session Manager's agent takes a command that exits 3010 as an order to restart the host and run the
+command again. So each runs inside a command of the operator's own, which always exits 0 and prints
+`agentspace-result <code> <line>`, with the script's exit code and its last line. An install's command
+first stamps the host's proof of life, so that the host does not stop itself during a long setup.
+
+**Two installs MUST NOT run at once on a host.** A run that ends early, killed or without a sign-in, leaves its
+install running, and the AWS CLI can send one command twice by its own retries. So an install's command takes a
+mutex of the whole machine, then waits for any install still running whose own command is gone, 15 minutes in all.
+When one is still there, or the host's processes cannot be listed, it answers `none` and runs nothing. **An install
+that never ends stops every later one so, until the host is restarted.** This wait does not see an
+installer that goes on after its script has died. The driver's own script does, and then changes nothing and answers 1.
+The script's output goes to files and its own process
+alone is waited for, so a program it leaves running does not hold the command.
+
+**What fails it**, with the cause `gpu` ([state.md](state.md#the-provisioning-runs-refused-note)):
+- A check of step 1, or an install, that ends with any other exit code or never starts. In step 4, and in a
+  quick start, such a check is tried again like one that says no.
+- A part that does not work, or a restart that is due, on a host that serves another lease.
+- A part that still does not work 5 minutes after the setup.
+- A host that did not restart within 15 minutes, or that did not come back within them. The two have
+  different messages.
+- A command with no answer, but for a check of step 4 or of a quick start, which is waited for 60 seconds and
+  then tried again. An install whose send may have reached the host is never sent again.
+- The new boot's patch run not ending in its time, or not being readable, as in [the patch wait](#the-patch-wait),
+  with that wait's own message. A patch run that failed is a warning.
+
+**A driver setup that a dead run left still going fails the next run**, with `agentspace: The GPU setup of <instance ID>
+failed at its driver: its install ended with 1:` and the script's line, and the host is not restarted. Nothing needs
+repair: a run some minutes later finds that setup done, or restarts the host once when it needs that.
+
+An expired sign-in fails it at once with the sign-in message, also with the cause `gpu`. **A command that
+AWS refused fails it at once with the cause `refused`**, as a refused patch check does.
+
+**A full run's setup can take longer than a 30-minute `--wait`** on a new host, since the driver, the
+desktop and the viewer are each downloaded and installed. The lease then stays `pending`, and the run goes
+on.
 
 ### ca
 
@@ -12076,7 +12213,7 @@ place of `us-east-2` ([network](#network)). It adds one call no command made bef
 | `deploy -Host`, creating a stack with a network listed for the current region (from v1.11) | Between the existence check and the image's `ssm get-parameter`, at step 2's place: `ec2 describe-instance-type-offerings --location-type availability-zone --filters Name=instance-type,Values=<types>` (JSON), `<types>` the platform's ladder, then from v1.15 the model's four types when the size asked is a GPU type, then the size asked when it is not one of them, joined by commas; then, only when a zone is a candidate, `ec2 describe-instances --filters Name=tag:project,Values=agentspace-host-*,agentspace-*-host-* Name=instance-state-name,Values=pending,running,shutting-down,stopping,stopped` (JSON); then the rest of the row above, `SubnetId=<subnet>` and `VpcId=<vpc>` being the chosen zone's subnet and the network's VPC. **With no zone, nothing more** ([Where a new host goes](#where-a-new-host-goes); D183 Z1, Z2). **With no network listed, neither call**, and the row above as it is (Z3); an update makes neither (Z4), but one to a GPU type makes two of its own, the next row's. **From v1.11 every call of a creation after the existence check, with a network listed or without, names the current region as `--region`, and the existence check the record's** (D183 R7); with another region than us-east-2 current and no network listed, the existence check is the only call |
 | `deploy -Host`, updating a stack to a GPU type (from v1.15) | Right after the existence check: `ec2 describe-instances --filters Name=tag:project,Values=<stack> Name=instance-state-name,Values=pending,running,shutting-down,stopping,stopped` (JSON); then, only when it holds an instance, `ec2 describe-instance-type-offerings --location-type availability-zone --filters Name=instance-type,Values=<type>` (JSON), both in the record's region; then the rest of `deploy -Host`'s row above. **With a zone that does not offer the type, nothing more** ([A host that becomes a GPU host](#a-host-that-becomes-a-gpu-host); D206 G6) |
 | `bootstrap` | The start and wait's below, then nothing more from AWS: the bootstrap goes over SSH, whose nested `up` makes its own calls and a tunnel |
-| `provision` | `deploy -Host`'s, without its `sync`, with `-InstanceType <type>` when its step 4 found a type and without it otherwise (D68, D71); then the start and wait's; then `sync`'s, its patch wait included, and `bootstrap`'s; then the `resync`'s `sync`, the same calls again. From v1.13, a `cloudformation deploy` there that AWS refuses is followed by one `cloudformation describe-stack-events --stack-name <stack> --max-items 100 --cli-connect-timeout 5 --cli-read-timeout 10` (JSON), and nothing more (D193 X6). The `resync` alone adds one `scp` right after its install, the read-back of the install's warnings ([provision](#provision), step 7; D138 S1), which makes no AWS call of its own beyond the nested `up` and tunnel every scp makes. Its first and last steps, the registry and `place_pending`, make none (D48), nor does its reading of the lease state file, under the lease state lock it releases before its first call (pin P26); a lease state lock not taken, or a lease state file that cannot be read or is not valid, fails the deploy step before any call |
+| `provision` | `deploy -Host`'s, without its `sync`, with `-InstanceType <type>` when its step 4 found a type and without it otherwise (D68, D71); then the start and wait's; then `sync`'s, its patch wait included, and `bootstrap`'s; then, from v1.15 on a host whose type has a GPU, [the GPU setup](#the-gpu-setup)'s: for each command `ssm describe-instance-information`, `ssm send-command` with the comment `agentspace provision: gpu` and `--timeout-seconds 300`, and `ssm get-command-invocation` until it ends, and the patch wait's again after a restart; then the `resync`'s `sync`, the same calls again. **A quick start on such a host** makes those of the driver's check alone, after its start and wait's. From v1.13, a `cloudformation deploy` there that AWS refuses is followed by one `cloudformation describe-stack-events --stack-name <stack> --max-items 100 --cli-connect-timeout 5 --cli-read-timeout 10` (JSON), and nothing more (D193 X6). The `resync` alone adds one `scp` right after its install, the read-back of the install's warnings ([provision](#provision), step 7; D138 S1), which makes no AWS call of its own beyond the nested `up` and tunnel every scp makes. Its first and last steps, the registry and `place_pending`, make none (D48), nor does its reading of the lease state file, under the lease state lock it releases before its first call (pin P26); a lease state lock not taken, or a lease state file that cannot be read or is not valid, fails the deploy step before any call |
 | `up`, `sync`: [start and wait](#starting-a-host-and-waiting-for-it) | `ec2 describe-instances --instance-ids <id>` (JSON); if stopped, `ec2 start-instances --instance-ids <id>` (JSON); if stopping, `ec2 wait instance-stopped --instance-ids <id>`, then `ec2 start-instances`; `ec2 describe-instances` again, for the launch time, only if it was `running` (FB-09) and is not the instance a nested `up` was told is ready (D172 K13), for which it makes no further call; while waiting, every 5 seconds, `ssm describe-instance-information --filters Key=InstanceIds,Values=<id>` (JSON), and once that is `Online`, `ssm send-command --instance-ids <id> --document-name AWS-RunShellScript --comment "agentspace up: patch check" --parameters commands=<question>` (JSON) and up to 20 of `ssm get-command-invocation --command-id <command id> --instance-id <id>` (JSON) |
 | `sync` | The above; then, after its install, [the patch wait](#the-patch-wait)'s: every 5 seconds `ssm describe-instance-information --filters Key=InstanceIds,Values=<id>` (JSON), and while that is `Online`, `ssm send-command --instance-ids <id> --document-name AWS-RunShellScript --comment "agentspace sync: patch check" --parameters commands=<question>` (JSON) and up to 20 of `ssm get-command-invocation --command-id <command id> --instance-id <id>` (JSON), until the answer is `patched`, or `failed`, after which no other check is made (P21). No `ec2 describe-instances` of its own: the wait never reads the launch time. The rest goes over SSH, and each ssh or scp makes its own nested `up`'s calls and a tunnel |
 | `down` | `ec2 stop-instances --instance-ids <id>` (JSON) |

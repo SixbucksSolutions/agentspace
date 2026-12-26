@@ -4963,6 +4963,395 @@ mod host_deploy_and_provision {
         assert!(aws.calls().is_empty());
     }
 
+    /// The GPU's part of a run (D206 N3; E1.15-T01-S07, #0550): the full run's step with its own
+    /// lines, and the quick start's check. The step itself is in `gpu_tests.rs`. A whole full run past
+    /// `sync` ends only on Windows, so the step's place in one is in the conformance suite's
+    /// `test-gpu-setup.ps1`.
+    mod gpu_step {
+        use super::*;
+        use agentspace_hosts::{Host, HostKey};
+
+        const WINDOWS: &str = "windows/amd64";
+        const NO_TYPE: &str = "agentspace: The GPU setup of i-1234567890abcdef0 failed: the host's type is not recorded.";
+
+        /// Forgets the instance noted on this thread as a test begins and as it ends.
+        struct Clean;
+
+        impl Clean {
+            fn start() -> Clean {
+                agentspace_run::forget_ready_instance();
+                Clean
+            }
+        }
+
+        impl Drop for Clean {
+            fn drop(&mut self) {
+                agentspace_run::forget_ready_instance();
+            }
+        }
+
+        /// An AWS CLI that answers each command of the GPU setup with `line`, notes the command's
+        /// text, and answers every other call as [`FakeAws`] does.
+        struct GpuAws {
+            inner: FakeAws,
+            line: &'static str,
+            gpu_sent: RefCell<Vec<String>>,
+            last_is_gpu: Cell<bool>,
+        }
+
+        impl GpuAws {
+            fn saying(line: &'static str) -> GpuAws {
+                GpuAws {
+                    inner: FakeAws::default(),
+                    line,
+                    gpu_sent: RefCell::default(),
+                    last_is_gpu: Cell::new(false),
+                }
+            }
+
+            fn sent(&self) -> usize {
+                self.gpu_sent.borrow().len()
+            }
+        }
+
+        impl Aws for GpuAws {
+            fn call(&self, call: &Call) -> Result<Value, AwsError> {
+                let answer = self.inner.call(call);
+                match call.operation {
+                    "send-command" => {
+                        let gpu = call.args.contains(&crate::gpu::GPU_COMMENT);
+                        self.last_is_gpu.set(gpu);
+                        if gpu {
+                            let text = call.args.last().unwrap().to_string();
+                            self.gpu_sent.borrow_mut().push(text);
+                        }
+                        answer
+                    }
+                    "get-command-invocation" if self.last_is_gpu.get() => Ok(json!({
+                        "Status": "Success",
+                        "StandardOutputContent": format!("{}\r\n", self.line)
+                    })),
+                    _ => answer,
+                }
+            }
+        }
+
+        const WORKS: &str = "agentspace-result 0 It works.";
+        const BROKEN: &str = "agentspace-result 10 It does not work.";
+
+        /// `PROJECT`'s host on `platform`, `creating`, with `instance_type` recorded.
+        fn typed(w: &World, platform: &str, instance_type: Option<&str>) -> (HostKey, Host) {
+            let key = seed_on(w, platform);
+            let home = home(w);
+            let held = agentspace_hosts::lock(&home).unwrap();
+            let mut hosts = agentspace_hosts::read(&home).unwrap();
+            let record = hosts.hosts.last_mut().unwrap();
+            assert_eq!(record.project, PROJECT);
+            record.instance_type = instance_type.map(str::to_string);
+            record.instance_id = Some(ID.to_string());
+            let record = record.clone();
+            agentspace_hosts::write(&home, &hosts, &held).unwrap();
+            (key, record)
+        }
+
+        fn state(w: &World, key: &HostKey) -> HostState {
+            let hosts = agentspace_hosts::read(&home(w)).unwrap();
+            agentspace_hosts::host_for_keyed(&hosts, key).unwrap().state
+        }
+
+        fn step(w: &World, key: &HostKey, aws: &dyn Aws) -> Result<(), Failure> {
+            w.run(|seams| {
+                crate::provision::set_gpu_up_of(&w.ctx, key, ID, &FakeSay::default(), aws, seams)
+            })
+        }
+
+        fn quickly(w: &World, key: &HostKey, record: &Host, aws: &dyn Aws) -> bool {
+            w.run(|seams| {
+                crate::provision::start_quickly_of(
+                    &w.ctx,
+                    key,
+                    record,
+                    &FakeSay::default(),
+                    aws,
+                    seams,
+                )
+            })
+            .unwrap()
+        }
+
+        #[test]
+        fn a_gpu_whose_parts_all_work_logs_its_two_lines_and_names_its_model() {
+            for (instance_type, gpu) in [("g6.xlarge", "l4"), ("g6e.2xlarge", "l40s")] {
+                let w = World::new("gpu-step");
+                let (key, _) = typed(&w, WINDOWS, Some(instance_type));
+                let aws = GpuAws::saying(WORKS);
+                step(&w, &key, &aws).unwrap();
+                assert_eq!(
+                    log_lines_of(&w, &key),
+                    [format!("gpu begun gpu={gpu}"), "gpu done".to_string()]
+                );
+                let sent = aws.gpu_sent.borrow();
+                assert_eq!(sent.len(), 3);
+                assert!(sent[0].contains(&format!("-Check -Gpu {gpu} ")), "{gpu}");
+            }
+        }
+
+        #[test]
+        fn a_host_with_no_gpu_gets_no_line_and_no_call() {
+            for (platform, instance_type) in [
+                (WINDOWS, Some("m8a.xlarge")),
+                ("linux/amd64", Some("m8a.xlarge")),
+                // A Linux host is asked nothing whatever its record holds.
+                ("linux/amd64", Some("g6.xlarge")),
+                ("linux/amd64", None),
+                ("linux/arm64", None),
+            ] {
+                let w = World::new("gpu-none");
+                let (key, _) = typed(&w, platform, instance_type);
+                let aws = GpuAws::saying(WORKS);
+                step(&w, &key, &aws).unwrap();
+                let what = format!("{platform} {instance_type:?}");
+                assert!(log_lines_of(&w, &key).is_empty(), "{what}");
+                assert!(aws.inner.calls.borrow().is_empty(), "{what}");
+            }
+        }
+
+        /// A type that is not recorded is not known, and never no GPU.
+        #[test]
+        fn a_windows_host_whose_type_is_not_recorded_fails_the_step() {
+            let w = World::new("gpu-no-type");
+            let (key, _) = typed(&w, WINDOWS, None);
+            let aws = GpuAws::saying(WORKS);
+            assert_eq!(step(&w, &key, &aws).unwrap_err().message, NO_TYPE);
+            assert!(log_lines_of(&w, &key).is_empty());
+            assert!(aws.inner.calls.borrow().is_empty());
+        }
+
+        /// The host's one lease in the state file: a `ready` one of `project` on `platform`, or a pending one.
+        fn write_lease(w: &World, project: &str, platform: &str, state: &str, expires: &str) {
+            write_leases(w, vec![lease(1, project, platform, state, expires, None)]);
+        }
+
+        fn lease(
+            n: u32,
+            project: &str,
+            platform: &str,
+            state: &str,
+            expires: &str,
+            gpu: Option<&str>,
+        ) -> agentspace_state::Record {
+            let ready = state == "ready";
+            agentspace_state::Record {
+                gpu: gpu.map(str::to_string),
+                sized_for: None,
+                plan: None,
+                plan_source: None,
+                resident: false,
+                touched_at: None,
+                id: format!("8d41b6a2-0c3e-4f57-a1d9-2e6b7c8f90{n:02x}"),
+                project: project.to_string(),
+                state: state.to_string(),
+                platform: platform.to_string(),
+                profile: "agent-windows".to_string(),
+                size: "m".to_string(),
+                ttl_seconds: 3600,
+                created_at: "2026-11-23T10:00:00Z".to_string(),
+                expires_at: ready.then(|| expires.to_string()),
+                released_at: None,
+                ssh: ready.then(|| agentspace_state::Ssh {
+                    host_alias: "agentspace-example-0a1b2c3d".to_string(),
+                    user: "agent".to_string(),
+                }),
+                reasons: None,
+                driver: Some("ec2".to_string()),
+            }
+        }
+
+        fn write_leases(w: &World, leases: Vec<agentspace_state::Record>) {
+            let dir = home(w).join(".agentspace");
+            std::fs::create_dir_all(&dir).unwrap();
+            let file = agentspace_state::StateFile { leases };
+            std::fs::write(
+                dir.join("leases.json"),
+                agentspace_state::serialize(&file).unwrap(),
+            )
+            .unwrap();
+        }
+
+        /// The leases in the state file decide it, read as the check fails: a live `ready` one of the
+        /// project and the platform, and no other.
+        #[test]
+        fn a_host_another_ready_lease_holds_is_only_checked() {
+            const LIVE: &str = "2099-01-01T00:00:00Z";
+            const PAST: &str = "2000-01-01T00:00:00Z";
+            for (project, platform, lease, expires, held) in [
+                (PROJECT, WINDOWS, "ready", LIVE, true),
+                (PROJECT, WINDOWS, "ready", PAST, false),
+                (PROJECT, WINDOWS, "pending", LIVE, false),
+                (PROJECT, "linux/arm64", "ready", LIVE, false),
+                ("another", WINDOWS, "ready", LIVE, false),
+            ] {
+                let what = format!("{project} {platform} {lease} {expires}");
+                let w = World::new("gpu-held");
+                let (key, _) = typed(&w, WINDOWS, Some("g6.xlarge"));
+                write_lease(&w, project, platform, lease, expires);
+                let aws = GpuAws::saying(BROKEN);
+                let message = step(&w, &key, &aws).unwrap_err().message;
+                assert_eq!(
+                    message.contains("the host is serving other leases"),
+                    held,
+                    "{what}"
+                );
+                // The leases that wait are placed or refused only there, before the step's failure.
+                let logged = log_lines_of(&w, &key);
+                assert_eq!(
+                    logged.iter().any(|l| l.starts_with("place done placed=")),
+                    held,
+                    "{what}"
+                );
+                // The three checks alone, and else an install too, which answers 10 here and so fails.
+                assert_eq!(aws.sent(), if held { 3 } else { 4 }, "{what}");
+            }
+        }
+
+        /// The states of the leases after the step, in the file's order.
+        fn states(w: &World) -> Vec<String> {
+            agentspace_state::read(&home(w).join(".agentspace"))
+                .unwrap()
+                .leases
+                .iter()
+                .map(|l| l.state.clone())
+                .collect()
+        }
+
+        /// On a held host the lease that waits for the GPU is refused and the plain one placed, so that
+        /// neither waits for ever; on a host no lease holds both wait for the next run. This home has no
+        /// certificate authority, so the plain one is tried and not placed.
+        #[test]
+        fn a_failed_setup_answers_the_waiting_leases_of_a_held_host_alone() {
+            const LIVE: &str = "2099-01-01T00:00:00Z";
+            for held in [true, false] {
+                let w = World::new("gpu-waiting");
+                let (key, _) = typed(&w, WINDOWS, Some("g6.xlarge"));
+                {
+                    let held = agentspace_hosts::lock(&home(&w)).unwrap();
+                    let mut hosts = agentspace_hosts::read(&home(&w)).unwrap();
+                    hosts.hosts.last_mut().unwrap().state = HostState::Ready;
+                    agentspace_hosts::write(&home(&w), &hosts, &held).unwrap();
+                }
+                let mut leases = vec![
+                    lease(2, PROJECT, WINDOWS, "pending", LIVE, Some("l4")),
+                    lease(3, PROJECT, WINDOWS, "pending", LIVE, None),
+                ];
+                if held {
+                    leases.insert(0, lease(1, PROJECT, WINDOWS, "ready", LIVE, None));
+                }
+                write_leases(&w, leases);
+                let aws = GpuAws::saying(BROKEN);
+                assert!(step(&w, &key, &aws).is_err());
+                let want: &[&str] = if held {
+                    &["ready", "unsatisfiable", "pending"]
+                } else {
+                    &["pending", "pending"]
+                };
+                assert_eq!(states(&w), want, "{:?}", log_lines_of(&w, &key));
+                let placed: Vec<String> = log_lines_of(&w, &key)
+                    .into_iter()
+                    .filter(|l| l.starts_with("place "))
+                    .map(|l| l.split(" reason=").next().unwrap().to_string())
+                    .collect();
+                let want: &[&str] = if held {
+                    &[
+                        "place refused lease=8d41b6a2-0c3e-4f57-a1d9-2e6b7c8f9002",
+                        "place done placed=0",
+                        "place failed lease=8d41b6a2-0c3e-4f57-a1d9-2e6b7c8f9003",
+                    ]
+                } else {
+                    &[]
+                };
+                assert_eq!(placed, want);
+            }
+        }
+
+        #[test]
+        fn a_held_host_whose_parts_all_work_passes_the_step() {
+            let w = World::new("gpu-held-works");
+            let (key, _) = typed(&w, WINDOWS, Some("g6.xlarge"));
+            write_lease(&w, PROJECT, WINDOWS, "ready", "2099-01-01T00:00:00Z");
+            let aws = GpuAws::saying(WORKS);
+            step(&w, &key, &aws).unwrap();
+            assert_eq!(aws.sent(), 3);
+        }
+
+        /// Leases that cannot be read are never taken for none.
+        #[test]
+        fn leases_that_cannot_be_read_stop_the_step_before_any_install() {
+            let w = World::new("gpu-held-unread");
+            let (key, _) = typed(&w, WINDOWS, Some("g6.xlarge"));
+            let dir = home(&w).join(".agentspace");
+            std::fs::create_dir_all(&dir).unwrap();
+            std::fs::write(dir.join("leases.json"), "not json").unwrap();
+            let aws = GpuAws::saying(BROKEN);
+            assert!(step(&w, &key, &aws).is_err());
+            assert_eq!(aws.sent(), 3);
+        }
+
+        #[test]
+        fn a_quick_start_checks_the_driver_alone_before_its_record() {
+            let _clean = Clean::start();
+            let w = World::new("gpu-quick");
+            let (key, record) = typed(&w, WINDOWS, Some("g6.xlarge"));
+            let aws = GpuAws::saying(WORKS);
+            assert!(quickly(&w, &key, &record, &aws));
+            assert_eq!(aws.sent(), 1);
+            assert!(aws.gpu_sent.borrow()[0].contains("agentspace-gpu.ps1"));
+            assert_eq!(
+                log_lines_of(&w, &key)[..3],
+                ["quick begun", "start done", "record done"]
+            );
+            assert_eq!(state(&w, &key), HostState::Ready);
+            assert_eq!(agentspace_run::ready_instance().as_deref(), Some(ID));
+        }
+
+        /// The run then goes on in full: nothing is recorded, and its programs wait for the host
+        /// themselves.
+        #[test]
+        fn a_quick_start_whose_driver_does_not_work_makes_a_full_run() {
+            let _clean = Clean::start();
+            let w = World::new("gpu-quick-bad");
+            let (key, record) = typed(&w, WINDOWS, Some("g6.xlarge"));
+            let aws = GpuAws::saying(BROKEN);
+            assert!(!quickly(&w, &key, &record, &aws));
+            assert_eq!(
+                log_lines_of(&w, &key),
+                [
+                    "quick begun".to_string(),
+                    "start done".to_string(),
+                    format!(
+                        "quick failed reason=The GPU setup of {ID} failed at its driver: its check ended with 10: It does not work."
+                    ),
+                ]
+            );
+            assert_eq!(state(&w, &key), HostState::Creating);
+            assert_eq!(agentspace_run::ready_instance(), None);
+        }
+
+        #[test]
+        fn a_quick_start_with_no_gpu_asks_nothing_of_it() {
+            let _clean = Clean::start();
+            for (platform, instance_type) in
+                [(WINDOWS, "m8a.xlarge"), ("linux/amd64", "m8a.xlarge")]
+            {
+                let w = World::new("gpu-quick-none");
+                let (key, record) = typed(&w, platform, Some(instance_type));
+                let aws = GpuAws::saying(BROKEN);
+                assert!(quickly(&w, &key, &record, &aws), "{platform}");
+                assert_eq!(aws.sent(), 0, "{platform}");
+                assert_eq!(state(&w, &key), HostState::Ready);
+            }
+        }
+    }
+
     /// The host's note through whole runs (D195 R4, D197 W1, W2; E1.14-T01-S08, #0529): each cause
     /// a run can end on, what stays while a run works, and what an ended one removes. A whole full
     /// run past `sync` ends only on Windows, so `bootstrap`, a full run's step 8 and its end are in

@@ -1,0 +1,12 @@
+diff --git a/crates/agentspace-sync/src/gpu.rs b/crates/agentspace-sync/src/gpu.rs
+--- a/crates/agentspace-sync/src/gpu.rs
++++ b/crates/agentspace-sync/src/gpu.rs
+@@ -219,7 +219,7 @@
+             part,
+             &part.install_command,
+             INSTALL_SECONDS,
+-            Resend::OnlyWhenNotTaken,
++            Resend::Always,
+         )?;
+         match said.code.as_str() {
+             DONE => {}

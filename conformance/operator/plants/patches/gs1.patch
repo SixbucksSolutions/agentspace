@@ -1,0 +1,12 @@
+diff --git a/crates/agentspace-sync/src/gpu.rs b/crates/agentspace-sync/src/gpu.rs
+--- a/crates/agentspace-sync/src/gpu.rs
++++ b/crates/agentspace-sync/src/gpu.rs
+@@ -362,7 +362,7 @@
+     let started = on.clock.now();
+     loop {
+         let tried = try_once(on, question, RESTART_SECONDS, QUICK_POLLS_ALONE)?;
+-        if tried.is("restarted") {
++        if matches!(tried, Tried::Answered(_)) {
+             return Ok(());
+         }
+         let elapsed = on.clock.now().saturating_sub(started);

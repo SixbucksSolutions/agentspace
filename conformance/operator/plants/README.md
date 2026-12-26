@@ -1,8 +1,9 @@
-# The plants of E1.0-T04-S01, E1.08-T01-S01, E1.08-T02-S01, E1.08-T02-S02, E1.08-T02-S04, E1.10-T01-S04, E1.11-T01-S03, E1.13-T01-S03, E1.13-T01-S05, E1.13-T01-S08, E1.14-T01-S08, E1.14-T02-S01 and E1.15-T01-S02
+# The plants of E1.15-T01-S07, E1.0-T04-S01, E1.08-T01-S01, E1.08-T02-S01, E1.08-T02-S02, E1.08-T02-S04, E1.10-T01-S04, E1.11-T01-S03, E1.13-T01-S03, E1.13-T01-S05, E1.13-T01-S08, E1.14-T01-S08 E1.14-T02-S01 and E1.15-T01-S02
 
 RFC 2119 keywords; the capitals are load-bearing.
 
-**Thirteen stories' plants are here.** E1.08-T01-S01's, `sl1` to `sl11`, have their own section,
+**Fourteen stories' plants are here.** E1.15-T01-S07's, `gs1` to `gs20`, have their own section,
+[The v1.15 GPU setup plants](#the-v115-gpu-setup-plants). E1.08-T01-S01's, `sl1` to `sl11`, have their own section,
 [The v1.08 start gate plants](#the-v108-start-gate-plants), and so have E1.08-T02-S01's, `st1` to
 `st16`, [The v1.08 start log plants](#the-v108-start-log-plants), E1.08-T02-S04's, `ul1` to
 `ul13`, [The v1.08 stop line plants](#the-v108-stop-line-plants), E1.08-T02-S02's, `ri1` to
@@ -15,7 +16,7 @@ RFC 2119 keywords; the capitals are load-bearing.
 and E1.14-T01-S08's, `sn1` to `sn13`, [The v1.14 failed setup note plants](#the-v114-failed-setup-note-plants),
 and E1.14-T02-S01's, `cr1` to `cr5`, [The v1.14 Codex rules plants](#the-v114-codex-rules-plants),
 and E1.15-T01-S02's, `gp1` to `gp31`, [The v1.15 GPU host plants](#the-v115-gpu-host-plants).
-Everything else on this page is E1.0-T04-S01's, and its rules for a tag, a patch and a run bind all thirteen.
+Everything else on this page is E1.0-T04-S01's, and its rules for a tag, a patch and a run bind all fourteen.
 
 These are the plants of #0306 (E1.0-T04-S01; D128, "the box ends") that #0308 (E1.0-T05-S01) kept: R1,
 R1b, R3, R6 and R7 for the rules that make swimcoach an ordinary project, and S1 to S9 for
@@ -629,8 +630,8 @@ each, so each is applied with a plain `git apply`. Their cases are `test-gpu-hos
 [conformance.md](../../../docs/conformance.md#v115-t01-s02s-cases-and-plants) has each plant's fault and the
 results it MUST fail.
 
-- **`gp31` (`gp31-plain-places-gpu`) has no case in those files**, since no operator command reaches
-  `place_plain_keyed` until E1.15-T01-S07 (#0550) merges. In `agentspace-driver-ec2/src/pending.rs`, the function
+- **`gp31` (`gp31-plain-places-gpu`) has no case in those files**, since the one run that calls
+  `place_plain_keyed` has refused every waiting GPU lease first (#0550). In `agentspace-driver-ec2/src/pending.rs`, the function
   places the GPU leases too, and these Rust tests MUST fail under it, and no other:
   `placing_the_plain_leases_never_tries_a_gpu_lease_the_host_meets`,
   `placing_the_plain_leases_never_answers_a_gpu_lease_the_host_does_not_meet` and
@@ -646,6 +647,49 @@ results it MUST fail.
   edits, neither part of any plant**: a stand-in for the CA check, which fails closed on a Linux build, and for
   `agentspace-credential`'s Windows access rules, which `sync` needs. The cases that end at
   `cloudformation deploy`, which are all of the two new files', do not reach the second.
+
+## The v1.15 GPU setup plants
+
+These are the plants of the GPU setup of a provisioning run (E1.15-T01-S07, #0550; D206 N2, N3):
+`conformance/operator/test-gpu-setup.ps1` and the tests of `agentspace-sync`,
+`crates/agentspace-sync/src/gpu_tests.rs`.
+
+- **Each is one fault in one file under `crates/`**, so its patch is applied with a plain `git apply`. The
+  program under test is `agentspace-operator`, built from the planted tree.
+- **A plant whose row names a Rust test MUST fail that test**, and every plant but `gs13`, `gs16` and `gs17` a
+  result of the file.
+- **`gs13`, `gs16` and `gs17` are caught by their Rust tests alone**: a case would have to wait minutes of the real
+  clock, or make a lease `ready` in the middle of a run.
+- **`gs10`, `gs11` and `gs18` are caught by the file alone**, since no crate test reaches the line of a full run
+  that sets the GPU up and notes its failure, or reads the leases a refusal leaves.
+- **`gs15` and `gs18` need a build whose leases can ask for a GPU** (D206 G2 to G5, #0545).
+- **The quick start's two results, which `gs9` needs, need a map of types that holds the GPU types** (D206
+  G4): without it no run on such a host is a quick start.
+- **`gs9`, `gs11`, `gs15`, `gs19` and `gs20` leave code that is never used.** The build warns of it and MUST NOT be given
+  `-D warnings`.
+
+| Plant | Tag | File | The fault | Rust test |
+|---|---|---|---|---|
+| gs1 | `gs1-wait-takes-any-answer` | `agentspace-sync/src/gpu.rs` | Any answer ends the wait for the new boot | `the_old_boot_is_never_taken_for_the_new_one` |
+| gs2 | `gs2-wait-takes-no-answer` | `agentspace-sync/src/gpu.rs` | A question with no answer ends it | `the_old_boot_is_never_taken_for_the_new_one` |
+| gs3 | `gs3-no-restart` | `agentspace-sync/src/gpu.rs` | An install that asks for a restart gets none | `a_restart_asked_by_one_or_by_all_is_made_once_after_the_last_install` |
+| gs4 | `gs4-two-restarts` | `agentspace-sync/src/gpu.rs` | The host is restarted twice | `a_restart_asked_by_one_or_by_all_is_made_once_after_the_last_install` |
+| gs5 | `gs5-no-check-after` | `agentspace-sync/src/gpu.rs` | No part is checked after the installs | `a_part_that_still_fails_after_its_setup_is_named_at_the_five_minute_bound` |
+| gs6 | `gs6-failed-check-passes` | `agentspace-sync/src/gpu.rs` | A check with another exit is taken as passing | `a_check_with_an_exit_outside_the_contract_fails_at_once` |
+| gs7 | `gs7-install-sent-twice` | `agentspace-sync/src/gpu.rs` | An install is sent again when whether AWS took it is not known | `an_install_whose_send_named_no_command_is_never_sent_twice` |
+| gs8 | `gs8-bound-removed` | `agentspace-sync/src/gpu.rs` | The checks after the installs are not retried | `a_part_that_passes_only_on_a_later_pass_is_passed` |
+| gs9 | `gs9-quick-check-left-out` | `agentspace-sync/src/provision.rs` | A quick start does not check the driver | `a_quick_start_whose_driver_does_not_work_makes_a_full_run` |
+| gs10 | `gs10-cause-bootstrap` | `agentspace-sync/src/provision.rs` | A failure of the GPU setup is noted as `bootstrap` | None |
+| gs11 | `gs11-no-gpu-step` | `agentspace-sync/src/provision.rs` | A full run sets no GPU up | None |
+| gs12 | `gs12-gpu-on-every-host` | `agentspace-sync/src/provision.rs` | A host with no GPU is set up as one with | `a_host_with_no_gpu_gets_no_line_and_no_call` |
+| gs13 | `gs13-swallowed-command-waited-for` | `agentspace-sync/src/gpu.rs` | A command the restart can swallow is waited for by its whole time | `a_command_the_restart_swallows_costs_seconds_and_not_minutes` |
+| gs14 | `gs14-held-host-not-asked` | `agentspace-sync/src/provision.rs` | A host that serves another lease is installed on and restarted | `a_host_another_ready_lease_holds_is_only_checked` |
+| gs15 | `gs15-held-lease-left-waiting` | `agentspace-sync/src/provision.rs` | The lease that waits for a held host's GPU is not refused | `a_failed_setup_answers_the_waiting_leases_of_a_held_host_alone` |
+| gs16 | `gs16-held-restart-not-asked` | `agentspace-sync/src/gpu.rs` | The leases are not read again before the restart | `a_lease_that_becomes_ready_during_the_setup_stops_the_next_install_and_the_restart` |
+| gs17 | `gs17-lost-check-takes-all` | `agentspace-sync/src/gpu.rs` | One lost check is waited for by the whole retried time | `a_check_whose_end_is_lost_leaves_time_for_another` |
+| gs18 | `gs18-gpu-lease-placed-on-a-failed-setup` | `agentspace-sync/src/provision.rs` | A held host's failed setup places every waiting lease, a GPU one too | None |
+| gs19 | `gs19-held-plain-lease-left` | `agentspace-sync/src/provision.rs` | The plain lease that waits on a held host is not placed | `a_host_another_ready_lease_holds_is_only_checked` |
+| gs20 | `gs20-no-patch-wait` | `agentspace-sync/src/gpu.rs` | The new boot's patch run is not waited for | `a_second_restart_by_the_new_boots_patch_run_is_waited_out` |
 
 ## Retired by #0308
 

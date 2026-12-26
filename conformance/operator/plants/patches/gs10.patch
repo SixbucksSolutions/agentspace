@@ -1,0 +1,12 @@
+diff --git a/crates/agentspace-sync/src/provision.rs b/crates/agentspace-sync/src/provision.rs
+--- a/crates/agentspace-sync/src/provision.rs
++++ b/crates/agentspace-sync/src/provision.rs
+@@ -1103,7 +1103,7 @@
+         platform,
+     };
+     set_gpu_up(ctx, env, &home, key, &instance_id, &reach, &log)
+-        .map_err(|f| fail(SetupCause::Gpu, f))?;
++        .map_err(|f| fail(SetupCause::Bootstrap, f))?;
+ 
+     // Step 7's resync (D132; Q1's ruling): a second `sync`, after the bootstrap and before the
+     // record, run as `sync -Quiet` runs, so the swap step, which makes nothing until the bootstrap's

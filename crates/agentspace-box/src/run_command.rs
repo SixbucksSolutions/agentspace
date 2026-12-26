@@ -8,6 +8,8 @@
 //! - **On any other document, `AWS-RunPowerShellScript` among them, it MUST be the JSON value
 //!   `{"commands":["<command>"]}`, never the shorthand**, the command JSON-escaped, so its quotes,
 //!   brackets and commas reach the host whole.
+//! - **A command given an execution time MUST go as the JSON value on every document**, with the
+//!   time beside it: `{"commands":["<command>"],"executionTimeout":["<seconds>"]}`.
 
 use agentspace_operator_api::HostPlatform;
 
@@ -23,6 +25,14 @@ pub fn parameters(platform: &dyn HostPlatform, command: &str) -> String {
     } else {
         serde_json::json!({ "commands": [command] }).to_string()
     }
+}
+
+/// The `--parameters` value that runs `command` for `seconds` at most, past which Run Command ends it:
+/// the JSON value on every platform's document, each of which takes `executionTimeout`. Public as
+/// `run_command_parameters_within`.
+pub fn parameters_within(command: &str, seconds: u64) -> String {
+    serde_json::json!({ "commands": [command], "executionTimeout": [seconds.to_string()] })
+        .to_string()
 }
 
 /// A platform of the tests' own, for the calls a non-Linux platform makes through this crate.
@@ -170,6 +180,20 @@ mod tests {
             "{\"commands\":[\"a\\r\\nb\\tc\\u0001d\\u001fe\u{7f}\"]}"
         );
         assert!(!value.chars().any(|c| c.is_ascii_control() && c != '\u{7f}'));
+        let parsed: serde_json::Value = serde_json::from_str(&value).unwrap();
+        assert_eq!(parsed["commands"][0], command);
+    }
+
+    /// The execution time is a string in a list, as Run Command takes every parameter, and the command
+    /// reads back whole.
+    #[test]
+    fn a_command_with_an_execution_time_is_the_json_value_with_both() {
+        let command = "& 'C:\\a b\\c.ps1'\nexit 0, [x]";
+        let value = parameters_within(command, 1800);
+        assert_eq!(
+            value,
+            r#"{"commands":["& 'C:\\a b\\c.ps1'\nexit 0, [x]"],"executionTimeout":["1800"]}"#
+        );
         let parsed: serde_json::Value = serde_json::from_str(&value).unwrap();
         assert_eq!(parsed["commands"][0], command);
     }

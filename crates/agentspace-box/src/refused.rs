@@ -17,6 +17,9 @@ use serde_json::Value;
 const REFUSED_CHECK: &str = "agentspace: AWS refused the patch check sent to ";
 /// How a person's message about a patch check refused at its send starts, up to the instance ID.
 const UNSENT_CHECK: &str = "agentspace: The patch check could not be sent to ";
+/// The same two of a command of a host's GPU setup (D206 N3).
+const REFUSED_GPU: &str = "agentspace: AWS refused a command of the GPU setup sent to ";
+const UNSENT_GPU: &str = "agentspace: A command of the GPU setup could not be sent to ";
 
 /// Whether a `get-command-invocation` answer says that AWS refused to run the command: `Status`
 /// `Failed` with `StatusDetails` exactly `AccessDenied`. A command that ran and failed has another
@@ -88,6 +91,25 @@ pub fn unsent_check(id: &str, through_profile: bool, error: &AwsError) -> String
     )
 }
 
+/// A person's message about a command of `id`'s GPU setup that was refused in its result.
+pub fn refused_gpu(id: &str, through_profile: bool) -> String {
+    format!(
+        "{REFUSED_GPU}{id}{} (AccessDenied). {}",
+        through(through_profile),
+        refused_cause(through_profile)
+    )
+}
+
+/// A person's message about a command of `id`'s GPU setup that was refused at its send, with the
+/// CLI's own words.
+pub fn unsent_gpu(id: &str, through_profile: bool, error: &AwsError) -> String {
+    format!(
+        "{UNSENT_GPU}{id}{}: {}",
+        through(through_profile),
+        words_of(error)
+    )
+}
+
 /// The CLI's own words of a refused send.
 fn words_of(error: &AwsError) -> &str {
     match error {
@@ -127,10 +149,12 @@ pub fn unsent_horizon(id: &str, through_profile: bool, error: &AwsError) -> Stri
     )
 }
 
-/// Whether a failure's message is [`refused_check`]'s or [`unsent_check`]'s, so that a provisioning
-/// run that ends on one can leave its note (D195 R4).
+/// Whether a failure's message is [`refused_check`]'s, [`unsent_check`]'s, [`refused_gpu`]'s or
+/// [`unsent_gpu`]'s, so that a provisioning run that ends on one can leave its note (D195 R4).
 pub fn is_refused_check(message: &str) -> bool {
-    message.starts_with(REFUSED_CHECK) || message.starts_with(UNSENT_CHECK)
+    [REFUSED_CHECK, UNSENT_CHECK, REFUSED_GPU, UNSENT_GPU]
+        .iter()
+        .any(|start| message.starts_with(start))
 }
 
 #[cfg(test)]
@@ -255,6 +279,28 @@ mod tests {
     }
 
     #[test]
+    fn a_gpu_setup_commands_messages_are_the_patch_checks_with_its_own_start() {
+        for through_profile in [false, true] {
+            assert_eq!(
+                refused_gpu(ID, through_profile),
+                refused_check(ID, through_profile).replacen(
+                    "the patch check sent to",
+                    "a command of the GPU setup sent to",
+                    1
+                )
+            );
+            assert_eq!(
+                unsent_gpu(ID, through_profile, &failed("Some words.")),
+                unsent_check(ID, through_profile, &failed("Some words.")).replacen(
+                    "The patch check could not",
+                    "A command of the GPU setup could not",
+                    1
+                )
+            );
+        }
+    }
+
+    #[test]
     fn a_horizon_refused_at_its_send_holds_the_clis_words_and_then_the_cause() {
         assert_eq!(
             unsent_horizon(ID, false, &failed("Some words.")),
@@ -286,6 +332,10 @@ mod tests {
             unsent_check(ID, true, &failed(ROLE_WORDS[0])),
             unsent_check(ID, true, &failed(ROLE_WORDS[6])),
             unsent_check(ID, true, &failed(ROLE_WORDS[7])),
+            refused_gpu(ID, false),
+            refused_gpu(ID, true),
+            unsent_gpu(ID, false, &failed(ROLE_WORDS[5])),
+            unsent_gpu(ID, true, &failed(ROLE_WORDS[6])),
             unsent_horizon(ID, false, &failed(ROLE_WORDS[5])),
             unsent_horizon(ID, true, &failed(ROLE_WORDS[6])),
             unsent_horizon(ID, true, &failed(ROLE_WORDS[7])),
@@ -306,10 +356,14 @@ mod tests {
             assert!(is_refused_check(&refused_check(ID, through_profile)));
             let unsent = unsent_check(ID, through_profile, &failed("x"));
             assert!(is_refused_check(&unsent));
+            assert!(is_refused_check(&refused_gpu(ID, through_profile)));
+            let unsent = unsent_gpu(ID, through_profile, &failed("x"));
+            assert!(is_refused_check(&unsent));
         }
         for message in [
             SIGN_IN_MESSAGE,
             "agentspace: AccessDenied",
+            "agentspace: The GPU setup of i-0123456789abcdef0 failed at its driver: its command got no answer (TimedOut).",
             "agentspace: The patch run on i-0123456789abcdef0 failed; sync goes on without it.",
             "",
         ] {

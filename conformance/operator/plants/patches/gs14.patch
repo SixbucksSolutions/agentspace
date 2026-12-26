@@ -1,0 +1,12 @@
+diff --git a/crates/agentspace-sync/src/provision.rs b/crates/agentspace-sync/src/provision.rs
+--- a/crates/agentspace-sync/src/provision.rs
++++ b/crates/agentspace-sync/src/provision.rs
+@@ -1223,7 +1223,7 @@
+     };
+     log.line_with("gpu", "begun", Some(&format!("gpu={gpu}")), None);
+     let note = |outcome: &str, reason: Option<&str>| log.line("gpu", outcome, reason);
+-    let held = || is_held_now(ctx, env, key);
++    let held = || is_held_now(ctx, env, key).map(|_| false);
+     let set = reach.on(key, id, &region, gpu, |on| gpu::set_up(on, &note, &held));
+     if let Err(stop) = set {
+         if matches!(stop, gpu::Stop::Held(_)) {

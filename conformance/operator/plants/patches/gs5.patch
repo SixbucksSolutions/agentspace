@@ -1,0 +1,12 @@
+diff --git a/crates/agentspace-sync/src/gpu.rs b/crates/agentspace-sync/src/gpu.rs
+--- a/crates/agentspace-sync/src/gpu.rs
++++ b/crates/agentspace-sync/src/gpu.rs
+@@ -240,7 +240,7 @@
+         restart_once(on, &setup, note)?;
+     }
+ 
+-    until_working(on, &setup.parts, RECHECK_LIMIT)?.map_err(|bad| {
++    until_working(on, &setup.parts[..0], RECHECK_LIMIT)?.map_err(|bad| {
+         Stop::Failed(failed_at(
+             on,
+             bad.part,

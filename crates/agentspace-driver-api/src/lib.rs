@@ -120,6 +120,8 @@ pub enum SetupCause {
     Sync,
     /// The bootstrap step.
     Bootstrap,
+    /// The GPU's setup step (D206 N3).
+    Gpu,
     /// The host is ready, and a lease could not be placed on it.
     Place,
 }

@@ -5,9 +5,10 @@
 //!
 //! - **The steps MUST run in operator.md's order**: the record found (and the project list read
 //!   only for a project with no record), the log opened, the run lock taken without waiting, the
-//!   start recorded, then deploy, start and wait, `sync`, `bootstrap`, `resync` (a second `sync`,
-//!   quiet, D132), the record made `ready`, `place_pending`, and the sign-in line. The first failure
-//!   among steps 4 to 7 ends the run; a failed `resync` is logged and ends nothing.
+//!   start recorded, then deploy, start and wait, `sync`, `bootstrap`, the GPU's setup on a host that
+//!   has one ([`crate::gpu`]; D206 N3), `resync` (a second `sync`, quiet, D132), the record made
+//!   `ready`, `place_pending`, and the sign-in line. The first failure among steps 4 to 7 ends the
+//!   run; a failed `resync` is logged and ends nothing.
 //! - **A run MUST NOT take a `ready` record out of `ready`** (D48; P3): on such a record step 3
 //!   writes `last_attempt_at` alone, removing `last_success_at`, a failure writes nothing, and step
 //!   8 writes only an `instance_id` that differs. `creating` and `failed` are for a host that was
@@ -31,7 +32,7 @@
 //!   file; a line that cannot be written after 5 tries 50 ms apart is dropped and changes nothing.
 //!   A reason MUST NOT hold a secret, which no failure message holds.
 //! - **A run that fails leaves the host's `run-refused` note, with its cause** (D195 R4; from v1.14 for
-//!   every cause, D197 W1): `refused` for a step that ended on a patch check AWS refused, and
+//!   every cause, D197 W1): `refused` for a step that ended on a command AWS refused, and
 //!   otherwise the step's own word. A run whose pending leases could not all be placed leaves `place`
 //!   and still exits 0. **A run that finds its lock held MUST leave none**, and a failed `resync`,
 //!   `quick failed` and `success failed`, which end nothing, leave none.
@@ -64,6 +65,7 @@ use agentspace_operator_api::{Aws, CallerLine, Context, Failure, Mode, Remote, S
 
 use crate::deploy::{self, full_home, read_hosts};
 use crate::fingerprint::NoFingerprint;
+use crate::gpu;
 use crate::patch_wait::PatchOutcome;
 use crate::quick::{Choice, Inputs};
 use crate::zone::Creation;
@@ -410,16 +412,30 @@ pub(crate) fn decide_type_for(
     key: &HostKey,
     now: i64,
 ) -> Option<&'static str> {
-    let held = leases.iter().any(|l| {
+    if is_held(leases, key, now) {
+        return None;
+    }
+    agentspace_driver_ec2::resize_target_keyed(leases, key)
+}
+
+/// Whether a live `ready` lease of the project, on the host's platform, holds the host `key`.
+fn is_held(leases: &[agentspace_state::Record], key: &HostKey, now: i64) -> bool {
+    leases.iter().any(|l| {
         l.project == key.project
             && l.platform == key.platform
             && l.state == "ready"
             && agentspace_state::is_live(l, now)
-    });
-    if held {
-        return None;
-    }
-    agentspace_driver_ec2::resize_target_keyed(leases, key)
+    })
+}
+
+/// [`is_held`] of the leases as they are now, read under the lease state lock, which is released before
+/// the caller's next call to AWS (state.md, The order of the locks).
+fn is_held_now(ctx: &Context, env: Env<'_>, key: &HostKey) -> Result<bool, Failure> {
+    let state_dir = state_dir_for(ctx, env)?;
+    let lease_lock = take_lease_lock(&state_dir)?;
+    let leases = read_leases(&state_dir)?;
+    drop(lease_lock);
+    Ok(is_held(&leases, key, agentspace_state::now()))
 }
 
 /// Step 4's first three steps for `project`'s `linux/arm64` host: [`find_type_for`] of its key.
@@ -717,6 +733,31 @@ fn refuse_with(
     });
     match refused {
         Ok(unplaced) => log_unplaced(log, &unplaced),
+        Err(f) => log.failed("place", &f),
+    }
+}
+
+/// The refusal of the leases that wait for a GPU on a host another lease holds (D206 N3): the EC2
+/// driver's `refuse_gpu_held_keyed`, which answers each `no_capacity` and leaves every plain lease as it
+/// is, logged as [`refuse_unoffered_for`] logs its own.
+fn refuse_gpu_held_for(ctx: &Context, env: Env<'_>, key: &HostKey, log: &Log) {
+    refuse_with(ctx, env, log, |d| {
+        agentspace_driver_ec2::refuse_gpu_held_keyed(d, key)
+    });
+}
+
+/// The placing of the plain leases that wait on a host another lease holds, whose GPU setup failed (D206
+/// N3): the EC2 driver's `place_plain_keyed`, logged as step 9 logs its own. **`place_pending` MUST NOT
+/// be called here**: it judges by type, and so would place a GPU lease on a GPU that does not work.
+fn place_plain_for(ctx: &Context, env: Env<'_>, key: &HostKey, log: &Log) {
+    let placed = driver_context(ctx, env).and_then(|d| {
+        agentspace_driver_ec2::place_plain_keyed(&d, key).map_err(|f| Failure {
+            message: format!("agentspace: {}", f.message),
+            caller: agentspace_operator_api::CallerFailure::Same,
+        })
+    });
+    match placed {
+        Ok(placed) => log_placed(log, &placed),
         Err(f) => log.failed("place", &f),
     }
 }
@@ -1057,7 +1098,7 @@ pub(crate) fn run_keyed(
                 aws,
             };
             let f = deploy_failed(ctx, env, &at, type_field.as_deref(), failed);
-            // Never `refused`, which is the patch check's alone: a deploy AWS denies is `deploy`.
+            // Never `refused`, which is a Run Command's alone: a deploy AWS denies is `deploy`.
             leave_note(&home, key, SetupCause::Deploy, &log);
             return Err(f);
         }
@@ -1096,6 +1137,17 @@ pub(crate) fn run_keyed(
     crate::bootstrap_keyed_using(ctx, ca_env, key, say, aws, remote, seams)
         .map_err(|f| fail(SetupCause::Bootstrap, f))?;
     log.line("bootstrap", "done", None);
+
+    // Step 7's GPU setup (D206 N3), on a host whose type has a GPU: after the bootstrap and before the
+    // resync, so that nothing is recorded and no lease placed unless every part of it works.
+    let reach = GpuReach {
+        aws,
+        say,
+        seams,
+        platform,
+    };
+    set_gpu_up(ctx, env, &home, key, &instance_id, &reach, &log)
+        .map_err(|f| fail(SetupCause::Gpu, f))?;
 
     // Step 7's resync (D132; Q1's ruling): a second `sync`, after the bootstrap and before the
     // record, run as `sync -Quiet` runs, so the swap step, which makes nothing until the bootstrap's
@@ -1161,12 +1213,125 @@ fn host_region(home: &Path, key: &HostKey) -> Result<String, Failure> {
         .ok_or_else(|| crate::registry::no_host_keyed(key))
 }
 
+/// What a GPU's setup or check reaches its host through.
+struct GpuReach<'a> {
+    aws: &'a dyn Aws,
+    say: &'a dyn Say,
+    seams: &'a Seams<'a>,
+    platform: &'a dyn agentspace_operator_api::HostPlatform,
+}
+
+impl GpuReach<'_> {
+    /// `act` on the host `id` of `key` in `region`, whose GPU is `gpu`.
+    fn on<E>(
+        &self,
+        key: &HostKey,
+        id: &str,
+        region: &str,
+        gpu: &str,
+        act: impl FnOnce(&gpu::On<'_>) -> Result<(), E>,
+    ) -> Result<(), E> {
+        act(&gpu::On {
+            aws: self.aws,
+            region,
+            say: self.say,
+            clock: self.seams.clock,
+            id,
+            alias: &key.operator_alias(),
+            platform: self.platform,
+            gpu,
+        })
+    }
+}
+
+/// A full run's GPU setup (D206 N3): on a host whose recorded type, read after the deploy, has a GPU,
+/// `gpu begun gpu=<model>`, [`gpu::set_up`], whose own lines come next, and `gpu done`. **A host with
+/// no GPU gets no `gpu` line and no call.** The caller logs a failure.
+///
+/// A setup that another lease on the host stopped ([`gpu::Stop::Held`]) first answers the leases that
+/// wait for its GPU ([`refuse_gpu_held_for`]), one `place` line each, then places the plain ones that wait
+/// ([`place_plain_for`]), so that none of either waits for ever. It records no success. On a host that no
+/// lease holds, neither is done: a plain lease placed there would hold it and stop the next run from
+/// setting it up.
+fn set_gpu_up(
+    ctx: &Context,
+    env: Env<'_>,
+    home: &Path,
+    key: &HostKey,
+    id: &str,
+    reach: &GpuReach<'_>,
+    log: &Log,
+) -> Result<(), Failure> {
+    let Some((gpu, region)) = gpu_due(home, key, id, reach.platform)? else {
+        return Ok(());
+    };
+    log.line_with("gpu", "begun", Some(&format!("gpu={gpu}")), None);
+    let note = |outcome: &str, reason: Option<&str>| log.line("gpu", outcome, reason);
+    let held = || is_held_now(ctx, env, key);
+    let set = reach.on(key, id, &region, gpu, |on| gpu::set_up(on, &note, &held));
+    if let Err(stop) = set {
+        if matches!(stop, gpu::Stop::Held(_)) {
+            refuse_gpu_held_for(ctx, env, key, log);
+            place_plain_for(ctx, env, key, log);
+        }
+        return Err(stop.failure());
+    }
+    log.line("gpu", "done", None);
+    Ok(())
+}
+
+/// The GPU due on the host `key`, by its record's `instance_type` as the deploy left it, with the
+/// host's region; `None` for a type with none. **A type that is not recorded MUST NOT read as no GPU**
+/// on a platform that has a GPU setup: a deploy that succeeded leaves one, so none there is a failure.
+/// On a platform with no GPU setup, both Linux ones, nothing fails here.
+fn gpu_due(
+    home: &Path,
+    key: &HostKey,
+    id: &str,
+    platform: &dyn agentspace_operator_api::HostPlatform,
+) -> Result<Option<(&'static str, String)>, Failure> {
+    let sets_gpus_up = platform.gpu_setup("l4").is_some();
+    let hosts = match read_hosts(home) {
+        Ok(hosts) => hosts,
+        Err(_) if !sets_gpus_up => return Ok(None),
+        Err(f) => return Err(f),
+    };
+    let record = agentspace_hosts::host_for_keyed(&hosts, key);
+    match record.and_then(|r| r.instance_type.as_deref().map(|t| (r, t))) {
+        Some((record, instance_type)) => Ok(agentspace_driver_ec2::gpu_of_type(
+            &key.platform,
+            instance_type,
+        )
+        .map(|gpu| (gpu, record.region().to_string()))),
+        None if !sets_gpus_up => Ok(None),
+        None => Err(step_failed(&format!(
+            "agentspace: The GPU setup of {id} failed: the host's type is not recorded."
+        ))),
+    }
+}
+
+/// The quick start's check of the GPU's driver ([`gpu::check_driver`]; D206 N3), on a host whose type,
+/// in the `record` its choice was made from, has a GPU. A host with none is asked nothing.
+fn check_gpu_driver(
+    record: &Host,
+    key: &HostKey,
+    id: &str,
+    reach: &GpuReach<'_>,
+) -> Result<(), Failure> {
+    let instance_type = record.instance_type.as_deref().unwrap_or_default();
+    match agentspace_driver_ec2::gpu_of_type(&key.platform, instance_type) {
+        None => Ok(()),
+        Some(gpu) => reach.on(key, id, record.region(), gpu, gpu::check_driver),
+    }
+}
+
 /// The quick start (D162 Q4 to Q6), between step 3 and step 4 of the run on the host `key`: the
 /// choice, read under the lease state lock, and its `quick` line. **`Ok(true)` when the quick start
 /// ended the run**, its steps logged `quick begun`, `start done`, `record done`, step 9's lines and
 /// `run done`, with no deploy, no ssh, no sign-in line, and the fingerprint and its time kept as
 /// read. `Ok(false)` when the run goes on in full: no choice to make, `quick skipped` with its
-/// reason, or `quick failed` with the start-and-wait's message. A patch check AWS refused fails
+/// reason, or `quick failed` with the start-and-wait's message, or, from v1.15 and after `start done`,
+/// with the GPU driver's check's ([`check_gpu_driver`]). A patch check AWS refused fails
 /// nothing here: the host is taken as ready, no note is left, and its warning is one `quick warning`
 /// line after `quick begun` (D195 R5). A record that was not `ready` gets
 /// no `quick` line; one that was `ready` and holds no fingerprint gets `quick skipped` only when
@@ -1224,10 +1389,28 @@ fn quick_start(
         }
         _ => return Ok(false),
     };
+    start_quickly(ctx, env, home, key, &record, say, aws, seams, platform, log)
+}
+
+/// The quick start once its choice is made, from its `quick begun` line, on the host `key` whose
+/// `record` the choice was made from; it answers as [`quick_start`] does.
+#[allow(clippy::too_many_arguments)]
+fn start_quickly(
+    ctx: &Context,
+    env: Env<'_>,
+    home: &Path,
+    key: &HostKey,
+    record: &Host,
+    say: &dyn Say,
+    aws: &dyn Aws,
+    seams: &Seams,
+    platform: &dyn agentspace_operator_api::HostPlatform,
+    log: &Log,
+) -> Result<bool, Failure> {
     log.line("quick", "begun", None);
     // Start and wait with no push, as `sync`'s start step does, through the record's instance ID
     // cache (D153 F1's ready: running, with its boot patch run finished).
-    let cache = crate::registry::RegistryCache::new(home, &record);
+    let cache = crate::registry::RegistryCache::new(home, record);
     let alias = key.operator_alias();
     agentspace_run::forget_ready_instance();
     let started = agentspace_box::start_and_wait_on(
@@ -1250,6 +1433,19 @@ fn quick_start(
     };
     agentspace_run::note_ready_instance(&instance_id);
     log.line("start", "done", None);
+    // A GPU whose driver does not work makes a full run, which sets it up (D206 N3). An expired sign-in
+    // or a refused command there makes one too, which then meets it for itself.
+    let reach = GpuReach {
+        aws,
+        say,
+        seams,
+        platform,
+    };
+    if let Err(f) = check_gpu_driver(record, key, &instance_id, &reach) {
+        agentspace_run::forget_ready_instance();
+        log.line("quick", "failed", Some(&f.message));
+        return Ok(false);
+    }
     record_ready_for(home, key, &instance_id).inspect_err(|f| {
         log.failed("record", f);
         leave_note(home, key, SetupCause::Record, log);
@@ -1265,8 +1461,52 @@ fn quick_start(
     Ok(true)
 }
 
+/// [`start_quickly`] for the test's `record` of the host `key`, with a log of its own opened as a run
+/// opens it: the quick start past its choice, which [`crate::quick`] makes and tests by itself.
+#[cfg(test)]
+#[allow(clippy::too_many_arguments)]
+pub(crate) fn start_quickly_of(
+    ctx: &Context,
+    key: &HostKey,
+    record: &Host,
+    say: &dyn Say,
+    aws: &dyn Aws,
+    seams: &Seams,
+) -> Result<bool, Failure> {
+    let home = full_home(ctx);
+    let log = open_log(&agentspace_hosts::host_log_path_keyed(&home, key))?;
+    let platform = crate::seam_for(&key.platform)?;
+    let env = |_: &str| None;
+    start_quickly(
+        ctx, &env, &home, key, record, say, aws, seams, platform, &log,
+    )
+}
+
+/// [`set_gpu_up`] for the host `key`, with a log of its own opened as a run opens it.
+#[cfg(test)]
+pub(crate) fn set_gpu_up_of(
+    ctx: &Context,
+    key: &HostKey,
+    id: &str,
+    say: &dyn Say,
+    aws: &dyn Aws,
+    seams: &Seams,
+) -> Result<(), Failure> {
+    let home = full_home(ctx);
+    let log = open_log(&agentspace_hosts::host_log_path_keyed(&home, key))?;
+    let reach = GpuReach {
+        aws,
+        say,
+        seams,
+        platform: crate::seam_for(&key.platform)?,
+    };
+    let env = |_: &str| None;
+    set_gpu_up(ctx, &env, &home, key, id, &reach, &log)
+}
+
 /// The cause of a run that `failure` ended at `step` (D195 R4, D197 W1): `refused` when it is a patch
-/// check AWS refused, at its send or in its result, whatever the step, and the step itself otherwise.
+/// check, or a command of the GPU setup, that AWS refused, at its send or in its result, whatever the
+/// step, and the step itself otherwise.
 fn cause_of(step: SetupCause, failure: &Failure) -> SetupCause {
     if agentspace_box::is_refused_check(&failure.message) {
         SetupCause::Refused
@@ -1820,6 +2060,7 @@ mod tests {
             SetupCause::Start,
             SetupCause::Sync,
             SetupCause::Bootstrap,
+            SetupCause::Gpu,
         ] {
             for message in &refused {
                 assert_eq!(cause_of(step, &step_failed(message)), SetupCause::Refused);

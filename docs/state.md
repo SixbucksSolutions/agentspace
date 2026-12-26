@@ -484,7 +484,7 @@ section, which this table only summarizes. "Never" under Removed means agentspac
 |---|---|---|---|---|
 | `%USERPROFILE%\.agentspace\` | The agentspace folder (D21) | The first writer | Everything below | Never |
 | `<state folder>\leases.json` | [The lease state file](#the-lease-state-file) | `create`, `renew`, `release`; a provisioning run, through `place_pending`, which from v0.09 also writes a `pending` lease `unsatisfiable` (pin P1) | Every lease command; the keeper; the ProxyCommand; a provisioning run; the guard and `status -All`, read-only and without the lock (architect, 2026-11-21, for v0.08-T01, pin P18); from v0.09 the EC2 driver's place, read-only under its caller's lock, and a provisioning run's deploy step, read-only under the lock, which it takes itself (architect, 2026-11-23, for v0.09-T01, pin P26); from v0.12-T06 `agentspace-operator retire`, read-only under the lock, which it takes itself (D104; [operator.md, retire](operator.md#retire), step 4) | Never |
-| `<state folder>\leases.lock` | [The lease state lock](#the-lease-state-lock) | Every lease command that changes leases; a provisioning run, through `place_pending` and, from v0.09, at its deploy step (pin P26); from v0.12-T06 `retire`, for its read (D104) | None; it is held, not read | Never |
+| `<state folder>\leases.lock` | [The lease state lock](#the-lease-state-lock) | Every lease command that changes leases; a provisioning run, through `place_pending` and, from v0.09, at its deploy step (pin P26), and, from v1.15, in its GPU setup (#0550); from v0.12-T06 `retire`, for its read (D104) | None; it is held, not read | Never |
 | `<state folder>\leases.json.<hex>.tmp` | The state file's temporary file | The same | None | At once |
 | `<state folder>\release.log` | [The release log](#the-release-log) (D59, D63; pin P16; architect, 2026-11-21, for v0.08-T01) | The EC2 driver's `release`, and from v1.08 `agentspace-operator down -Unleased` (D175 K14, #0478); each appends to it through the driver's one writer, and nobody else writes it | People | Never |
 | `%USERPROFILE%\.agentspace\hosts.json` | [The host registry](#the-host-registry) (D45) | The driver, in `create` and in `get` through `check_pending`; `provision`, which from v0.10 also records `last_success_at` at the end of a run that succeeded (D77; architect, 2026-11-24, for v0.10-T01, pin P23); an operator command that caches a host's instance ID; every `deploy` that names or implies a host, `provision`'s deploy step included, which records `instance_type` (D67, D71); the ProxyCommand, only a missing `instance_id`; from v0.12-T06 `retire`, which removes a record's `instance_type` and then the record (D104) | The driver; the operator's commands; the ProxyCommand, without its lock but for that write; the keeper, read-only and without its lock; the guard, read-only and without its lock (architect, 2026-11-21, for v0.08-T01, pin P18). Never `list`, `renew` or `release` | Never; a record, by `retire` alone |
@@ -511,7 +511,7 @@ section, which this table only summarizes. "Never" under Removed means agentspac
 | `...\hosts\<host name>\localswim-pushed.json` | [A host's push stamp](#a-hosts-push-stamp), for every host (D128) | `up -Host`, `sync -Host`, `sync -All`, `provision` | `up -Host` | `retire` |
 | `...\hosts\<host name>\localswim-pushed.json.<hex>.tmp` | Its temporary file | The same | None | At once; one a killed command left, by `retire` |
 | `...\hosts\<host name>\install-warnings` | A provisioning run's local copy of the host's `/var/lib/agentspace/install-warnings`, from v1.15 a Windows host's `C:\ProgramData\agentspace\install-warnings` (D138 S1, ruled a third time for #0350; #0551; [operator.md, provision](operator.md#provision), step 7) | A provisioning run's resync, by one `scp` after its install exits 0, and only on a platform with a warnings file, every one from v1.15; never step 6's sync or any other command | The same resync, which logs its `install.sh: warning: ` and `install.ps1: warning: ` lines | By the resync before the `scp` and after the read, a failure ignored; one a killed run or a failed removal left, by `retire` (architect, 2026-12-05, for #0350) |
-| `...\hosts\<host name>\run-refused` | [The provisioning run's refused note](#the-provisioning-runs-refused-note), from v1.13 (D195 R4) | A provisioning run that ends on a patch check AWS refused, as it ends; from v1.14 one that fails for any cause (#0529, D197 W1) | The driver, for `get` and `create --wait` | From v1.14 a run that ends with no failure, as its last act (D197 W2), where until then the next run removed it as it began; `retire` |
+| `...\hosts\<host name>\run-refused` | [The provisioning run's refused note](#the-provisioning-runs-refused-note), from v1.13 (D195 R4) | A provisioning run that ends on a patch check AWS refused, as it ends; from v1.14 one that fails for any cause (#0529, D197 W1), a refused command of the GPU setup among those with the cause `refused` from v1.15 (#0550) | The driver, for `get` and `create --wait` | From v1.14 a run that ends with no failure, as its last act (D197 W2), where until then the next run removed it as it began; `retire` |
 | `%USERPROFILE%\.agentspace\leases\` | The folder of lease folders | The first `create` that issues a credential | `renew`, `release` | Never |
 | `%USERPROFILE%\.agentspace\leases\<id>\` | [The lease folder](#the-lease-folder) | `create` | `renew`, `release`, ssh | `release` |
 | `...\leases\<id>\id_ed25519`, `id_ed25519.pub` | [The key](#the-key) | `create` | `ssh`; `renew` | `release` |
@@ -3618,7 +3618,7 @@ only when AWS refused a command that sets the host up (#0509, D195 R4), and it k
 
 | Word | The run failed at |
 |---|---|
-| `refused` | A patch check AWS refused, at its send or in its result, which wins over the step it ended |
+| `refused` | A patch check AWS refused, or, from v1.15, a command of the GPU's setup, at its send or in its result, which wins over the step it ended |
 | `not-listed`, `not-approved` | [operator.md, provision](operator.md#provision), step 1: the project has no host on the platform, and is not in the project list, or is there with no approval of the platform |
 | `unreadable` | Step 1: the host registry or the project list cannot be read |
 | `log` | Step 2: the run's log cannot be opened, or its lock cannot be for a reason other than another holder |
@@ -3627,6 +3627,7 @@ only when AWS refused a command that sets the host up (#0509, D195 R4), and it k
 | `start` | Step 5 |
 | `sync` | Step 6 |
 | `bootstrap` | Step 7 |
+| `gpu` | From v1.15: step 7's [GPU setup](operator.md#the-gpu-setup), an expired sign-in during it included (D206 N3) |
 | `place` | Step 9: the call failed as a whole, or for one lease or more. The run itself still exits 0 |
 
 - **Written by a provisioning run alone, as it fails**, over the note that is there, whether the run leaves the
@@ -4933,7 +4934,10 @@ MUST NOT wait for an earlier one, so no two programs wait for each other.
   at its deploy step, the lease state lock, then the host registry lock within it, released before
   the read, then the lease state lock alone for the read; none during the deploy and its read-back;
   the host registry lock alone to record the type and the instance ID, and again to record `ready`;
-  then `place_pending`'s, as above; and from v0.10 the host registry lock alone once more, to record
+  from v1.15, on a host with a GPU one of whose parts does not work, the lease state lock alone, for one read of
+  the leases before each install and before the restart, and once for each lease the setup then refuses or places
+  (#0550, D206 N3; [operator.md, The GPU setup](operator.md#the-gpu-setup)), each hold released before the next call to
+  AWS; then `place_pending`'s, as above; and from v0.10 the host registry lock alone once more, to record
   its success when it succeeded (pin P23). Besides its own, it holds at most two of these locks at a time,
   and both only at its deploy step's start, taken in the order, so the order is kept.
 - **From v1.06 a provisioning run on a record that was `ready` at its step 3 and holds a
