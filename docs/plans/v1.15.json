@@ -616,6 +616,16 @@
                             ]
                         }
                     ]
+                },
+                {
+                    "name": "E1.15-T02-S16",
+                    "subagents": [
+                        {
+                            "name": "reviewer",
+                            "model": "Opus",
+                            "effort": "high"
+                        }
+                    ]
                 }
             ]
         }
