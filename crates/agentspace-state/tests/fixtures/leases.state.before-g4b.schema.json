@@ -1,0 +1,283 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://github.com/SixbucksSolutions/agentspace/schemas/state/v0/leases.state.schema.json",
+  "title": "Lease state file (laptop, internal)",
+  "description": "The lease CLI's state file, %USERPROFILE%\\.agentspace\\leases.json (D8, D21). Internal: it is not part of the lease contract, and no caller reads it. One record per lease, holding the lease document's fields with its state as stored (pending, ready, released or unsatisfiable; expired is derived when the record is read, never stored), plus the opaque name of the driver that placed it, which never reaches any output. From v1.2 a lease created with --resident also carries resident, always true, as the lease document does, and has no plan. From v0.10 a lease created with a plan also carries sized_for, as the lease document does, and plan, the plan document as parsed, which no output holds; the two come together, with driver, on every such record in every state, and on no other. Strict like the contract's output schemas: anchored patterns end with $(?!\\n). Every member it shares with the lease document has lease.output.schema.json's pattern, except ssh.user, which is narrower. A file in which two records share an id is not valid, though this schema cannot refuse it. See docs/state.md.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["version", "leases"],
+  "properties": {
+    "version": { "const": 0 },
+    "leases": {
+      "type": "array",
+      "items": { "$ref": "#/$defs/record" }
+    }
+  },
+  "$defs": {
+    "record": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["id", "project", "state", "platform", "profile", "size", "ttl_seconds", "created_at"],
+      "properties": {
+        "id": { "$ref": "#/$defs/lease_id" },
+        "project": { "$ref": "#/$defs/project" },
+        "state": { "type": "string", "enum": ["pending", "ready", "released", "unsatisfiable"] },
+        "platform": { "$ref": "#/$defs/platform" },
+        "profile": { "$ref": "#/$defs/profile" },
+        "size": { "$ref": "#/$defs/size" },
+        "sized_for": { "$ref": "#/$defs/sized_for" },
+        "resident": {
+          "description": "On the record of a lease created with create --resident, in every state, and on no other: always true, never false, and left out on every other record, so a record written before v1.2 stays valid (D138 R2). Written once by create, right after size, kept by renew, release and a provisioning run, and printed in the lease document as it is stored. A resident lease has no plan, so no sized_for, plan or plan_source, and its size is xs or m (D139 E2).",
+          "const": true
+        },
+        "gpu": {
+          "description": "On the record of a lease created with create --gpu, in every state, and on no other: the GPU model asked for, l4 or l40s, and left out on every other record, so a record written before v1.15 stays valid (D206 G2). Written once by create, right after size, kept by renew, touch, release and a provisioning run, and printed in the lease document as it is stored. It says what was asked, not that it could be met, so an unsatisfiable lease of any platform or size holds it. A GPU lease has no plan and is not resident. A program older than v1.15 refuses a file that holds it.",
+          "enum": ["l4", "l40s"]
+        },
+        "ttl_seconds": { "type": "integer", "minimum": 60, "maximum": 86400 },
+        "created_at": { "$ref": "#/$defs/time" },
+        "touched_at": {
+          "description": "The lease's recorded proof of life, from v1.05 (D153 F11, D156 T10): a time in the record's form, on any record, in every state, stored right after created_at. create writes it as its created_at, renew and lease touch write the time they run, and release and a provisioning run keep it as they read it. A record without it is read as having its created_at as its proof, and is written back without it. It is in this file alone, never in the lease document or any other output. The keeper's proof-of-life check reads it (keeper.md, The idle backstop).",
+          "$ref": "#/$defs/time"
+        },
+        "expires_at": { "$ref": "#/$defs/time" },
+        "released_at": { "$ref": "#/$defs/time" },
+        "ssh": { "$ref": "#/$defs/ssh" },
+        "reasons": {
+          "description": "Every reason that applies, each code at most once. plan_too_large is always the only reason.",
+          "type": "array",
+          "minItems": 1,
+          "maxItems": 4,
+          "items": { "$ref": "#/$defs/reason" },
+          "allOf": [
+            { "contains": { "properties": { "code": { "const": "unsupported_platform" } } }, "minContains": 0, "maxContains": 1 },
+            { "contains": { "properties": { "code": { "const": "unsupported_profile" } } }, "minContains": 0, "maxContains": 1 },
+            { "contains": { "properties": { "code": { "const": "unsupported_size" } } }, "minContains": 0, "maxContains": 1 },
+            { "contains": { "properties": { "code": { "const": "plan_too_large" } } }, "minContains": 0, "maxContains": 1 },
+            { "contains": { "properties": { "code": { "const": "no_capacity" } } }, "minContains": 0, "maxContains": 1 }
+          ]
+        },
+        "driver": {
+          "description": "The opaque name of the driver that placed the lease, handed back to it on renew and release.",
+          "type": "string",
+          "pattern": "^[^\\u0000-\\u001f\\u007f]+$(?!\\n)"
+        },
+        "plan": {
+          "description": "The plan document the lease was created with, whole, as parsed and stored compactly: the record only, never any output, its model and effort recorded and never printed. Kept for D27's later use of model and effort, and read by no sizing. Present exactly when sized_for is. Its form is plan.input.schema.json's, whose $defs (plan, plan_turn, plan_story, plan_subagent, plan_name, plan_model, plan_effort) this schema copies word for word. null for the plan's name or a subagent's after is kept as parsed, and means absent. What no schema checks (a cycle in after, an after naming no subagent, names given twice, the file's size) was checked when the lease was created, and is not checked again here.",
+          "$ref": "#/$defs/plan"
+        },
+        "plan_source": {
+          "description": "Where the plan was read from, on a lease created with create --board --epic: the board, the card's ticket and the card's revision read. Present only with plan, which this schema checks; that create writes it on a board lease alone, never on a --plan file lease, is create's rule, which no schema can check, since a record does not say where its plan came from. Written once by create, kept by renew and release, printed by nothing, and never holding a token, a base URL or any of the receipt.",
+          "$ref": "#/$defs/plan_source"
+        }
+      },
+      "dependentRequired": {
+        "sized_for": ["plan", "driver"],
+        "plan": ["sized_for", "driver"],
+        "plan_source": ["plan"]
+      },
+      "allOf": [
+        {
+          "if": { "required": ["reasons"], "properties": { "reasons": { "contains": { "required": ["code"], "properties": { "code": { "const": "plan_too_large" } } } } } },
+          "then": { "required": ["state", "size", "sized_for", "plan", "driver"], "properties": { "state": { "const": "unsatisfiable" }, "size": { "const": "xl" }, "reasons": { "maxItems": 1 } } }
+        },
+        {
+          "if": { "required": ["resident"] },
+          "then": { "required": ["size"], "properties": { "size": { "enum": ["xs", "m"] }, "sized_for": false, "plan": false, "plan_source": false } }
+        },
+        {
+          "if": { "required": ["gpu"] },
+          "then": { "properties": { "resident": false, "sized_for": false, "plan": false, "plan_source": false } }
+        },
+        {
+          "if": { "required": ["state"], "properties": { "state": { "const": "pending" } } },
+          "then": { "properties": { "expires_at": false, "released_at": false, "ssh": false, "reasons": false } }
+        },
+        {
+          "if": { "required": ["state"], "properties": { "state": { "const": "ready" } } },
+          "then": { "required": ["expires_at", "ssh"], "properties": { "released_at": false, "reasons": false } }
+        },
+        {
+          "if": { "required": ["state"], "properties": { "state": { "const": "released" } } },
+          "then": { "required": ["released_at"], "properties": { "ssh": false, "reasons": false } }
+        },
+        {
+          "if": { "required": ["state"], "properties": { "state": { "const": "unsatisfiable" } } },
+          "then": { "required": ["reasons"], "properties": { "expires_at": false, "released_at": false, "ssh": false } }
+        }
+      ]
+    },
+    "lease_id": {
+      "type": "string",
+      "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$(?!\\n)"
+    },
+    "project": {
+      "type": "string",
+      "pattern": "^[a-z0-9]([a-z0-9-]{0,30}[a-z0-9])?$(?!\\n)"
+    },
+    "platform": {
+      "type": "string",
+      "pattern": "^[a-z0-9]+/[a-z0-9]+(/[a-z0-9]+)?$(?!\\n)",
+      "not": { "pattern": "^[a-z0-9]+/(aarch64(/[a-z0-9]+)?|arm64/v8)$(?!\\n)" }
+    },
+    "profile": {
+      "type": "string",
+      "pattern": "^[a-z0-9]([a-z0-9-]{0,62}[a-z0-9])?(@[1-9][0-9]*)?$(?!\\n)"
+    },
+    "size": {
+      "type": "string",
+      "pattern": "^[a-z0-9]{1,8}$(?!\\n)"
+    },
+    "time": {
+      "type": "string",
+      "pattern": "^[0-9]{4}-(0[1-9]|1[0-2])-(0[1-9]|[12][0-9]|3[01])T([01][0-9]|2[0-3]):[0-5][0-9]:[0-5][0-9]Z$(?!\\n)"
+    },
+    "ssh": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["host_alias", "user"],
+      "properties": {
+        "host_alias": {
+          "type": "string",
+          "pattern": "^agentspace-[a-z0-9]([a-z0-9-]{0,30}[a-z0-9])?-[0-9a-f]{8}$(?!\\n)"
+        },
+        "user": {
+          "type": "string",
+          "pattern": "^[a-z_][a-z0-9_-]{0,31}$(?!\\n)"
+        }
+      }
+    },
+    "reason": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["code", "message"],
+      "properties": {
+        "code": {
+          "type": "string",
+          "enum": ["unsupported_platform", "unsupported_profile", "unsupported_size", "plan_too_large", "no_capacity"]
+        },
+        "message": {
+          "type": "string",
+          "pattern": "^[^\\u0000-\\u0020\\u007f][^\\u0000-\\u001f\\u007f]*$(?!\\n)"
+        }
+      }
+    },
+    "sized_for": {
+      "description": "What a lease created with a plan was sized for, as the lease document prints it: the plan's name when it has one, its busiest turn's name, and that turn's agents at once, its dev lead counted. On every record created with a plan, in every state, and on no other.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["turn", "agents"],
+      "properties": {
+        "plan": { "$ref": "#/$defs/plan_name" },
+        "turn": { "$ref": "#/$defs/plan_name" },
+        "agents": {
+          "description": "The busiest turn's agents at once, 2 to 1025.",
+          "type": "integer",
+          "minimum": 2,
+          "maximum": 1025
+        }
+      }
+    },
+    "plan_source": {
+      "description": "A board plan's source: the board's ID, a lowercase UUID, the card's ticket and the card's revision at the read, each an integer from 1 to 9007199254740991. All three are required, and no other member is allowed.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["board", "ticket", "revision"],
+      "properties": {
+        "board": { "type": "string", "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$(?!\\n)" },
+        "ticket": { "type": "integer", "minimum": 1, "maximum": 9007199254740991 },
+        "revision": { "type": "integer", "minimum": 1, "maximum": 9007199254740991 }
+      }
+    },
+    "plan": {
+      "description": "A plan document: an optional name, such as its epic's, and its turns in order.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["turns"],
+      "properties": {
+        "name": {
+          "description": "The plan's name, printed as sized_for.plan. Null or absent means the plan has none.",
+          "anyOf": [{ "type": "null" }, { "$ref": "#/$defs/plan_name" }]
+        },
+        "turns": {
+          "description": "The plan's turns in order, 1 to 32.",
+          "type": "array",
+          "minItems": 1,
+          "maxItems": 32,
+          "items": { "$ref": "#/$defs/plan_turn" }
+        }
+      }
+    },
+    "plan_turn": {
+      "description": "A turn: its name, unique in the plan, its stories, which run at once, and its budget, if it has one.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["name", "stories"],
+      "properties": {
+        "name": { "$ref": "#/$defs/plan_name" },
+        "stories": {
+          "description": "The turn's stories, 1 to 32.",
+          "type": "array",
+          "minItems": 1,
+          "maxItems": 32,
+          "items": { "$ref": "#/$defs/plan_story" }
+        },
+        "budget_minutes": {
+          "description": "The turn's wall-clock budget in whole minutes, 1 to 960, from which a lease for this turn takes its TTL. Null or absent means the turn has none.",
+          "type": ["integer", "null"],
+          "minimum": 1,
+          "maximum": 960
+        }
+      }
+    },
+    "plan_story": {
+      "description": "A story: its name, unique in its turn, and its subagents. Its peak is counted from the subagents' after lists, never stated.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["name", "subagents"],
+      "properties": {
+        "name": { "$ref": "#/$defs/plan_name" },
+        "subagents": {
+          "description": "The story's subagents, 1 to 32.",
+          "type": "array",
+          "minItems": 1,
+          "maxItems": 32,
+          "items": { "$ref": "#/$defs/plan_subagent" }
+        }
+      }
+    },
+    "plan_subagent": {
+      "description": "A subagent: its name, unique in its story, its model and effort, and the subagents of the same story it starts after.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["name", "model", "effort"],
+      "properties": {
+        "name": { "$ref": "#/$defs/plan_name" },
+        "model": { "$ref": "#/$defs/plan_model" },
+        "effort": { "$ref": "#/$defs/plan_effort" },
+        "after": {
+          "description": "The names of the same story's subagents this one starts after, each once, at most 31. Null, absent or empty means it starts after none.",
+          "type": ["array", "null"],
+          "maxItems": 31,
+          "uniqueItems": true,
+          "items": { "$ref": "#/$defs/plan_name" }
+        }
+      }
+    },
+    "plan_name": {
+      "description": "A name in a plan, as given: 1 to 64 printable ASCII characters, not starting or ending with a space. Never trimmed or case-folded.",
+      "type": "string",
+      "pattern": "^[!-~]([ -~]{0,62}[!-~])?$(?!\\n)"
+    },
+    "plan_model": {
+      "description": "A model, as given, such as Opus or Opus 5.5: 1 to 64 printable ASCII characters, not starting or ending with a space, as a name in a plan is. Never trimmed or case-folded, and never a list of names, so a new model needs no new version.",
+      "type": "string",
+      "pattern": "^[!-~]([ -~]{0,62}[!-~])?$(?!\\n)"
+    },
+    "plan_effort": {
+      "description": "An effort, as given: 1 to 32 ASCII letters, digits, '.', '_' and '-', starting with a letter or digit. Never a list of names, so a new effort needs no new version.",
+      "type": "string",
+      "pattern": "^[A-Za-z0-9][A-Za-z0-9._-]{0,31}$(?!\\n)"
+    }
+  }
+}

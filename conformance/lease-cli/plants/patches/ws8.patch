@@ -1,0 +1,14 @@
+diff --git a/crates/agentspace-cli/src/help.rs b/crates/agentspace-cli/src/help.rs
+index f9985bf..c746cc6 100644
+--- a/crates/agentspace-cli/src/help.rs
++++ b/crates/agentspace-cli/src/help.rs
+@@ -87,8 +87,7 @@ Options:
+                         Examples: 8h, 90m, 1h30m, '2 hours', PT8H.
+                         A bare number is refused: give a unit.
+   --resident            A long-lived lease, such as an architect's between turns.
+-                        Size xs by default, or m. On windows/amd64 it is xl: give no
+-                        --size. TTL 24h by default.
++                        Size xs by default, or m. TTL 24h by default.
+                         Not with --plan, --board or --epic.
+   --wait                While the lease is pending, poll as get does, up to 30 minutes,
+                         then print it as it stands. Still pending then is not an error.

@@ -23,7 +23,7 @@
 //! - **A `pending` lease the host does not meet MUST become `unsatisfiable`, with a
 //!   `no_capacity`, only when a live `ready` lease of the project holds the host**, judged in a
 //!   hold of its own of the lease state lock after every lease the host meets has been placed, and
-//!   MUST stay `pending` when none does. A lease whose size is not in `SIZES` is neither placed nor
+//!   MUST stay `pending` when none does. A lease whose size has no type there is neither placed nor
 //!   answered (pin P20), nor is one that asks for a GPU no run could place (D206 G5).
 //! - **From v1.15 the host MUST meet a lease by its GPU too** (D206 G5), and the message is the one
 //!   place gives for the same lease and host, from the same function.
@@ -51,7 +51,7 @@ use agentspace_state::{Reason, Record, Ssh, StoreError, format_time, now};
 use crate::host::{holds_host, no_capacity_held, registry_why};
 use crate::ops::{self, HostLines};
 use crate::sizes::{
-    SIZES, gpu_of_type, instance_type_on, is_mapped_on, is_runs, lease_type_on, meets_lease_on,
+    gpu_of_type, instance_type_on, is_mapped_on, is_runs, lease_type_on, meets_lease_on,
     size_of_type,
 };
 use crate::text::{
@@ -286,14 +286,11 @@ fn place_those(
         drop(guard);
     }
 
-    // Step 3: the leases whose size is in `SIZES` and that the host does not meet, one per hold of
-    // the lease state lock, each judged by the file read in its own hold (pin P1). A lease that
-    // asks for a GPU is among them only when some run could place it (D206 G5).
-    let answerable = |r: &Record| {
-        takes(r)
-            && SIZES.contains(&r.size.as_str())
-            && (r.gpu.is_none() || lease_type_on(platform, &r.size, r.gpu.as_deref()).is_some())
-    };
+    // Step 3: the leases that some run could place and that the host does not meet, one per hold of
+    // the lease state lock, each judged by the file read in its own hold (pin P1). A lease at a size
+    // with no type there, a plain one or one of its GPU's, is not among them (D206 G4b, G5).
+    let answerable =
+        |r: &Record| takes(r) && lease_type_on(platform, &r.size, r.gpu.as_deref()).is_some();
     let mut judged = HashSet::new();
     loop {
         let guard = agentspace_state::lock(&ctx.state_dir).map_err(store_failure)?;
@@ -706,7 +703,7 @@ mod tests {
             &c,
             &[on(
                 "windows/amd64",
-                pending_sized(A, "other", Some("ec2"), "m"),
+                pending_sized(A, "other", Some("ec2"), "xl"),
             )],
         );
         let before = fs::read(&path).unwrap();
@@ -832,12 +829,12 @@ mod tests {
     fn a_run_keeps_the_gpu_of_a_lease_it_refuses_and_of_one_that_fails() {
         let dir = tempfile::tempdir().unwrap();
         let c = ctx(dir.path());
-        other_windows(&c, "g6.xlarge");
+        other_windows(&c, "g6.4xlarge");
         let path = write_state(
             &c,
             &[
-                waits(A, "l", Some("l40s")),
-                waits(C, "m", Some("l4")),
+                waits(A, "2xl", Some("l40s")),
+                waits(C, "xl", Some("l4")),
                 holds_windows(),
             ],
         );
@@ -1284,7 +1281,7 @@ mod tests {
 
     #[test]
     fn a_size_with_no_type_in_the_column_is_never_refused() {
-        // windows/amd64 has no type for `xs` (D131), so nothing offered or not can refuse it.
+        // windows/amd64 has no type under `xl` (D206 G4b), so nothing offered or not can refuse one.
         let dir = tempfile::tempdir().unwrap();
         let c = ctx(dir.path());
         let win = "windows/amd64";
@@ -1292,7 +1289,8 @@ mod tests {
             &c,
             &[
                 on(win, pending_sized(A, "other", Some("ec2"), "xs")),
-                on(win, pending_sized(B, "other", Some("ec2"), "s")),
+                on(win, pending_sized(B, "other", Some("ec2"), "xl")),
+                on(win, pending_sized(C, "other", Some("ec2"), "l")),
             ],
         );
         let done = refuse_unoffered(&c, &HostKey::new("other", win), &[]).unwrap();
@@ -1300,7 +1298,8 @@ mod tests {
         let after = records(&path);
         assert_eq!(after[0].state, "pending");
         assert_eq!(after[1].state, "unsatisfiable");
-        // On linux/amd64 the same `s` is m8a.large, offered here, so it is left.
+        assert_eq!(after[2].state, "pending");
+        // On linux/amd64 `s` is m8a.large, offered here, so it is left.
         let path = write_state(&c, &[on(AMD, pending_sized(A, "other", Some("ec2"), "s"))]);
         let before = fs::read(&path).unwrap();
         let done =
@@ -1426,16 +1425,16 @@ mod tests {
     fn a_held_gpu_host_tries_what_it_meets_and_refuses_the_rest_with_places_messages() {
         let dir = tempfile::tempdir().unwrap();
         let c = ctx(dir.path());
-        other_windows(&c, "g6.2xlarge");
+        other_windows(&c, "g6.4xlarge");
         let path = write_state(
             &c,
             &[
                 holds_windows(),
-                waits(A, "xl", None),
-                waits(B, "m", Some("l4")),
-                waits(C, "m", Some("l40s")),
-                waits(E, "xl", Some("l4")),
-                waits(G, "l", None),
+                waits(A, "2xl", None),
+                waits(B, "xl", Some("l4")),
+                waits(C, "xl", Some("l40s")),
+                waits(E, "2xl", Some("l4")),
+                waits(G, "xl", None),
             ],
         );
         let before = records(&path);
@@ -1457,15 +1456,15 @@ mod tests {
                 &[
                     (
                         A,
-                        "No capacity can be found for project 'other' at size 'xl': its host is serving other leases at a smaller size. Release them, or ask for a size they fit."
+                        "No capacity can be found for project 'other' at size '2xl': its host is serving other leases at a smaller size. Release them, or ask for a size they fit."
                     ),
                     (
                         C,
-                        "No capacity can be found for project 'other' at size 'm' with GPU 'l40s': its host is serving other leases without that GPU. Release them first."
+                        "No capacity can be found for project 'other' at size 'xl' with GPU 'l40s': its host is serving other leases without that GPU. Release them first."
                     ),
                     (
                         E,
-                        "No capacity can be found for project 'other' at size 'xl': its host is serving other leases at a smaller size. Release them, or ask for a size they fit."
+                        "No capacity can be found for project 'other' at size '2xl': its host is serving other leases at a smaller size. Release them, or ask for a size they fit."
                     ),
                 ]
             )
@@ -1478,13 +1477,13 @@ mod tests {
         let c = ctx(dir.path());
         other_windows(&c, "m8a.8xlarge");
         let key = HostKey::new("other", WIN);
-        let path = write_state(&c, &[waits(A, "m", Some("l4"))]);
+        let path = write_state(&c, &[waits(A, "xl", Some("l4"))]);
         let written = fs::read(&path).unwrap();
         let done = super::place_pending(&c, &key).unwrap();
         assert_eq!(kinds(&done), [("left", A)]);
         assert_eq!(fs::read(&path).unwrap(), written);
 
-        let path = write_state(&c, &[holds_windows(), waits(A, "m", Some("l4"))]);
+        let path = write_state(&c, &[holds_windows(), waits(A, "xl", Some("l4"))]);
         let before = records(&path);
         let done = super::place_pending(&c, &key).unwrap();
         assert_eq!(kinds(&done), [("refused", A)]);
@@ -1494,14 +1493,15 @@ mod tests {
                 &before,
                 &[(
                     A,
-                    "No capacity can be found for project 'other' at size 'm' with GPU 'l4': its host is serving other leases without that GPU. Release them first."
+                    "No capacity can be found for project 'other' at size 'xl' with GPU 'l4': its host is serving other leases without that GPU. Release them first."
                 )]
             )
         );
     }
 
-    /// A GPU lease that no run could place, which only a hand edit makes, is neither placed nor
-    /// answered, by `place_pending` or by a refusal of its model.
+    /// A GPU lease that no run could place, which a hand edit makes, or an older build at a size no
+    /// longer taken (D206 G4b), is neither placed nor answered, by `place_pending` or by a refusal of
+    /// its model.
     #[test]
     fn a_gpu_lease_no_run_could_place_is_neither_placed_nor_answered() {
         let dir = tempfile::tempdir().unwrap();
@@ -1512,6 +1512,8 @@ mod tests {
                 holds_windows(),
                 waits(A, "xs", Some("l4")),
                 waits(B, "s", Some("l4")),
+                waits(C, "m", Some("l4")),
+                waits(E, "l", Some("l4")),
             ];
             let path = write_state(&c, &odd);
             let written = fs::read(&path).unwrap();
@@ -1519,12 +1521,77 @@ mod tests {
             assert!(kinds(&super::place_pending(&c, &key).unwrap()).is_empty());
             for zone in [None, Some("us-east-2a")] {
                 assert!(
-                    refuse_gpu_unoffered(&c, &key, "g6.xlarge", zone)
+                    refuse_gpu_unoffered(&c, &key, "g6.4xlarge", zone)
                         .unwrap()
                         .is_empty()
                 );
             }
             assert_eq!(fs::read(&path).unwrap(), written, "{have}");
+        }
+    }
+
+    /// As above for a lease that asks for no GPU, which an older build could leave `pending` at a size
+    /// `windows/amd64` no longer takes (D206 G4b), beside a lease that the host does not meet and one
+    /// it does: a run answers those two and says nothing of the first, held or not.
+    #[test]
+    fn a_plain_lease_at_a_size_with_no_type_there_is_neither_placed_nor_answered() {
+        let dir = tempfile::tempdir().unwrap();
+        let c = ctx(dir.path());
+        other_windows(&c, "m8a.4xlarge");
+        let key = HostKey::new("other", WIN);
+        for size in ["xs", "s", "m", "l"] {
+            for (held, second) in [(true, "refused"), (false, "left")] {
+                let mut leases = vec![waits(A, size, None), waits(B, "2xl", None)];
+                if held {
+                    leases.push(holds_windows());
+                }
+                let path = write_state(&c, &leases);
+                let done = super::place_pending(&c, &key).unwrap();
+                assert_eq!(kinds(&done), [(second, B)], "{size}, held {held}");
+                let after = records(&path);
+                assert_eq!(after[0].state, "pending", "{size}, held {held}");
+                assert!(after[0].reasons.is_none(), "{size}, held {held}");
+            }
+        }
+    }
+
+    /// D206 G4b: a run that finds a Windows host of a type the map no longer holds places nothing on it
+    /// and refuses nothing, whether or not a live `ready` lease holds it: every lease waits for the run
+    /// that resizes the host.
+    #[test]
+    fn a_windows_host_of_a_type_no_longer_mapped_leaves_every_lease_pending() {
+        let dir = tempfile::tempdir().unwrap();
+        let c = ctx(dir.path());
+        let key = HostKey::new("other", WIN);
+        for have in [
+            "m8a.large",
+            "m8a.xlarge",
+            "m8a.2xlarge",
+            "g6.xlarge",
+            "g6.2xlarge",
+            "g6e.xlarge",
+            "g6e.2xlarge",
+        ] {
+            for held in [true, false] {
+                other_windows(&c, have);
+                let mut leases = vec![
+                    waits(A, "xl", None),
+                    waits(B, "xl", Some("l4")),
+                    waits(C, "2xl", Some("l40s")),
+                ];
+                if held {
+                    leases.push(holds_windows());
+                }
+                let path = write_state(&c, &leases);
+                let written = fs::read(&path).unwrap();
+                let done = super::place_pending(&c, &key).unwrap();
+                assert_eq!(
+                    kinds(&done),
+                    [("left", A), ("left", B), ("left", C)],
+                    "{have}, held {held}"
+                );
+                assert_eq!(fs::read(&path).unwrap(), written, "{have}, held {held}");
+            }
         }
     }
 
@@ -1537,14 +1604,18 @@ mod tests {
         let path = write_state(
             &c,
             &[
-                waits(A, "xl", Some("l4")),
-                waits(B, "xl", None),
-                waits(C, "m", None),
+                waits(A, "2xl", Some("l4")),
+                waits(B, "2xl", None),
+                waits(C, "xl", None),
             ],
         );
         let before = records(&path);
-        let done =
-            refuse_unoffered(&c, &HostKey::new("other", WIN), &["m8a.xlarge".to_string()]).unwrap();
+        let done = refuse_unoffered(
+            &c,
+            &HostKey::new("other", WIN),
+            &["m8a.4xlarge".to_string()],
+        )
+        .unwrap();
         assert_eq!(answered(&done), [("refused", B)]);
         assert_eq!(
             records(&path),
@@ -1552,7 +1623,7 @@ mod tests {
                 &before,
                 &[(
                     B,
-                    "No capacity for project 'other' at size 'xl': no zone of agentspace's current region offers it."
+                    "No capacity for project 'other' at size '2xl': no zone of agentspace's current region offers it."
                 )]
             )
         );
@@ -1568,35 +1639,35 @@ mod tests {
         const DRIVERS: &str = "bf2a9c1e-5b7d-4a60-8c11-0d2e4f6a8b90";
         let seed = [
             holds_windows(),
-            waits(A, "m", Some("l4")),
+            waits(A, "xl", Some("l4")),
             waits(B, "xl", None),
             waits(C, "2xl", Some("l40s")),
             waits(E, "2xl", Some("l4")),
-            waits(G, "m", None),
-            waits(OTHERS, "m", Some("l4")).replace(r#""other""#, r#""another""#),
-            waits(DRIVERS, "m", Some("l4")).replace(r#""driver":"ec2""#, r#""driver":"x""#),
+            waits(G, "2xl", None),
+            waits(OTHERS, "xl", Some("l4")).replace(r#""other""#, r#""another""#),
+            waits(DRIVERS, "xl", Some("l4")).replace(r#""driver":"ec2""#, r#""driver":"x""#),
         ];
         let key = HostKey::new("other", WIN);
         for (zone, middle) in [
             (
                 None,
-                "no zone of agentspace's current region offers that GPU at size 'xl', the largest the waiting leases ask.",
+                "no zone of agentspace's current region offers that GPU at size '2xl', the largest the waiting leases ask.",
             ),
             (
                 Some("us-east-2b"),
-                "its host is in zone 'us-east-2b', which does not offer that GPU at size 'xl', the largest the waiting leases ask.",
+                "its host is in zone 'us-east-2b', which does not offer that GPU at size '2xl', the largest the waiting leases ask.",
             ),
         ] {
             let path = write_state(&c, &seed);
             let before = records(&path);
-            let done = refuse_gpu_unoffered(&c, &key, "g6.4xlarge", zone).unwrap();
+            let done = refuse_gpu_unoffered(&c, &key, "g6.8xlarge", zone).unwrap();
             assert_eq!(answered(&done), [("refused", A), ("refused", E)]);
             let text = |size: &str| {
                 format!("No capacity for project 'other' at size '{size}' with GPU 'l4': {middle}")
             };
             assert_eq!(
                 records(&path),
-                answered_with(&before, &[(A, &text("m")), (E, &text("2xl"))])
+                answered_with(&before, &[(A, &text("xl")), (E, &text("2xl"))])
             );
         }
         // A plain type, and one of the table on a Linux platform, name no model.
@@ -1605,7 +1676,8 @@ mod tests {
         for (on, instance_type) in [
             (WIN, "m8a.4xlarge"),
             (WIN, "g6.12xlarge"),
-            (AMD, "g6.xlarge"),
+            (WIN, "g6.2xlarge"),
+            (AMD, "g6.4xlarge"),
         ] {
             let key = HostKey::new("other", on);
             assert!(
@@ -1617,25 +1689,25 @@ mod tests {
         assert_eq!(fs::read(&path).unwrap(), written);
     }
 
-    /// The architect's P3 case, through two decisions: a plain `xl` beside an `l4` `m` asks for
-    /// `g6.4xlarge`; with that offered nowhere the `l4` lease alone is refused, and the plain one,
-    /// still `pending`, then asks for `m8a.4xlarge`.
+    /// The architect's P3 case, through two decisions: a plain `2xl` beside an `l4` `xl` asks for
+    /// `g6.8xlarge`; with that offered nowhere the `l4` lease alone is refused, and the plain one,
+    /// still `pending`, then asks for `m8a.8xlarge`.
     #[test]
     fn a_plain_lease_beside_a_refused_gpu_lease_gets_a_plain_host_next() {
         let dir = tempfile::tempdir().unwrap();
         let c = ctx(dir.path());
         let key = HostKey::new("other", WIN);
-        let path = write_state(&c, &[waits(A, "xl", None), waits(B, "m", Some("l4"))]);
+        let path = write_state(&c, &[waits(A, "2xl", None), waits(B, "xl", Some("l4"))]);
         let before = records(&path);
         let first = crate::sizes::resize_target_keyed(&before, &key).unwrap();
-        assert_eq!(first, "g6.4xlarge");
+        assert_eq!(first, "g6.8xlarge");
         let done = refuse_gpu_unoffered(&c, &key, first, None).unwrap();
         assert_eq!(answered(&done), [("refused", B)]);
         let after = records(&path);
         assert_eq!(after[0], before[0]);
         assert_eq!(
             crate::sizes::resize_target_keyed(&after, &key),
-            Some("m8a.4xlarge")
+            Some("m8a.8xlarge")
         );
     }
 
@@ -1647,10 +1719,10 @@ mod tests {
         let c = ctx(dir.path());
         let key = HostKey::new("other", WIN);
         for held in [false, true] {
-            other_windows(&c, "g6.2xlarge");
+            other_windows(&c, "g6.8xlarge");
             let registry = hosts::read(&c.home).unwrap();
             assert_eq!(registry.hosts[0].full_run_at, None);
-            let mut leases = vec![waits(A, "l", Some("l4")), waits(B, "m", Some("l4"))];
+            let mut leases = vec![waits(A, "2xl", Some("l4")), waits(B, "xl", Some("l4"))];
             if held {
                 leases.push(holds_windows());
             }
@@ -1700,13 +1772,13 @@ mod tests {
             &c,
             &[
                 holds_windows(),
-                waits(A, "m", Some("l4")),
+                waits(A, "2xl", Some("l4")),
                 waits(B, "xl", None),
                 waits(C, "2xl", Some("l40s")),
                 on(AMD, pending_sized(LINUX, "other", Some("ec2"), "m")),
                 waits(ODD, "xs", Some("l4")),
-                waits(OTHERS, "m", Some("l4")).replace(r#""other""#, r#""another""#),
-                waits(DRIVERS, "m", Some("l4")).replace(r#""driver":"ec2""#, r#""driver":"x""#),
+                waits(OTHERS, "xl", Some("l4")).replace(r#""other""#, r#""another""#),
+                waits(DRIVERS, "xl", Some("l4")).replace(r#""driver":"ec2""#, r#""driver":"x""#),
                 waits(E, "xl", Some("l4")),
             ],
         );
@@ -1731,7 +1803,7 @@ mod tests {
             answered_with(
                 &before,
                 &[
-                    (A, &without_that_gpu("m", "l4")),
+                    (A, &without_that_gpu("2xl", "l4")),
                     (C, &without_that_gpu("2xl", "l40s")),
                     (E, &without_that_gpu("xl", "l4")),
                 ]
@@ -1749,13 +1821,13 @@ mod tests {
     fn the_public_refusal_for_a_held_host_is_this_one() {
         let dir = tempfile::tempdir().unwrap();
         let c = ctx(dir.path());
-        let path = write_state(&c, &[holds_windows(), waits(A, "m", Some("l40s"))]);
+        let path = write_state(&c, &[holds_windows(), waits(A, "xl", Some("l40s"))]);
         let before = records(&path);
         let done = crate::refuse_gpu_held_keyed(&c, &HostKey::new("other", WIN)).unwrap();
         assert_eq!(answered(&done), [("refused", A)]);
         assert_eq!(
             records(&path),
-            answered_with(&before, &[(A, &without_that_gpu("m", "l40s"))])
+            answered_with(&before, &[(A, &without_that_gpu("xl", "l40s"))])
         );
     }
 
@@ -1772,11 +1844,11 @@ mod tests {
         for (what, other) in [
             ("none", None),
             ("expired", Some(expired)),
-            ("pending", Some(waits(HELD, "m", None))),
+            ("pending", Some(waits(HELD, "xl", None))),
             ("another platform's", Some(another_platform)),
             ("another project's", Some(another_project)),
         ] {
-            let mut leases = vec![waits(A, "m", Some("l4")), waits(C, "l", Some("l40s"))];
+            let mut leases = vec![waits(A, "xl", Some("l4")), waits(C, "2xl", Some("l40s"))];
             leases.extend(other);
             let path = write_state(&c, &leases);
             let written = fs::read(&path).unwrap();
@@ -1794,7 +1866,7 @@ mod tests {
         let dir = tempfile::tempdir().unwrap();
         let c = ctx(dir.path());
         let key = HostKey::new("other", WIN);
-        let waiting = [waits(A, "m", Some("l4")), waits(C, "m", Some("l40s"))];
+        let waiting = [waits(A, "xl", Some("l4")), waits(C, "xl", Some("l40s"))];
         let [a, b] = waiting.clone();
         let path = write_state(&c, &[holds_windows(), a, b]);
         let aliases = c.ssh_dir.join("agentspace.d");
@@ -1833,8 +1905,8 @@ mod tests {
             &c,
             &[
                 holds_windows(),
-                waits(A, "m", Some("l4")),
-                waits(B, "m", Some("l4")),
+                waits(A, "xl", Some("l4")),
+                waits(B, "xl", Some("l4")),
             ],
         );
         let before = records(&path);
@@ -1852,7 +1924,7 @@ mod tests {
         assert!(!folder.exists());
         assert_eq!(
             records(&path),
-            answered_with(&before, &[(B, &without_that_gpu("m", "l4"))])
+            answered_with(&before, &[(B, &without_that_gpu("xl", "l4"))])
         );
         let written = fs::read(&path).unwrap();
         for key in [
@@ -1882,8 +1954,8 @@ mod tests {
         let c = ctx(dir.path());
         let key = HostKey::new("other", WIN);
         for held in [true, false] {
-            other_windows(&c, "g6.2xlarge");
-            let mut leases = vec![waits(A, "m", Some("l4")), waits(B, "m", None)];
+            other_windows(&c, "g6.8xlarge");
+            let mut leases = vec![waits(A, "xl", Some("l4")), waits(B, "xl", None)];
             if held {
                 leases.push(holds_windows());
             }
@@ -1911,11 +1983,11 @@ mod tests {
         let c = ctx(dir.path());
         let key = HostKey::new("other", WIN);
         for held in [true, false] {
-            other_windows(&c, "g6.2xlarge");
+            other_windows(&c, "g6.4xlarge");
             let mut leases = vec![
-                waits(A, "xl", Some("l4")),
-                waits(B, "xl", None),
-                waits(C, "m", Some("l40s")),
+                waits(A, "2xl", Some("l4")),
+                waits(B, "2xl", None),
+                waits(C, "xl", Some("l40s")),
             ];
             if held {
                 leases.push(holds_windows());
@@ -1932,7 +2004,7 @@ mod tests {
             for (was, is) in bytes_before.iter().zip(&bytes_after) {
                 assert_eq!(was != is, held && was.starts_with(B), "{was} became {is}");
             }
-            let too_large = "No capacity can be found for project 'other' at size 'xl': its host is serving other leases at a smaller size. Release them, or ask for a size they fit.";
+            let too_large = "No capacity can be found for project 'other' at size '2xl': its host is serving other leases at a smaller size. Release them, or ask for a size they fit.";
             let refused: &[(&str, &str)] = if held { &[(B, too_large)] } else { &[] };
             assert_eq!(records(&path), answered_with(&before, refused));
 
@@ -1952,15 +2024,15 @@ mod tests {
     fn the_public_placing_of_the_plain_leases_is_this_one() {
         let dir = tempfile::tempdir().unwrap();
         let c = ctx(dir.path());
-        other_windows(&c, "g6.2xlarge");
+        other_windows(&c, "g6.4xlarge");
         let path = write_state(
             &c,
             &[
                 holds_windows(),
-                waits(A, "m", Some("l4")),
-                waits(B, "m", None),
-                waits(C, "m", Some("l40s")),
-                waits(E, "xl", None),
+                waits(A, "xl", Some("l4")),
+                waits(B, "xl", None),
+                waits(C, "xl", Some("l40s")),
+                waits(E, "2xl", None),
             ],
         );
         let done = crate::place_plain_keyed(&c, &HostKey::new("other", WIN)).unwrap();

@@ -147,8 +147,10 @@ keeps every parameter but -InstanceType's as it was.
                         current Ubuntu 26.04 amd64 image, and keeps it.
   -InstanceType <type>  The instance type to give the host, such as
                         m9g.2xlarge. Without it, a host keeps its
-                        type, and a new host gets m9g.xlarge, or m8a.xlarge
-                        on linux/amd64.
+                        type, and a new host gets m9g.xlarge, m8a.xlarge
+                        on linux/amd64, or m8a.4xlarge on windows/amd64.
+                        On windows/amd64 it takes agentspace's own types
+                        alone, each with at least 64 GiB of memory.
 
 Never change the template's ImageId on a live stack: it replaces the instance
 and its disk.

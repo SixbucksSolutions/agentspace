@@ -1026,7 +1026,7 @@ cannot meet, and never be met by something else (D5).**
   lease of the host's project on its platform, placed by this driver, whose size's type in the
   platform's column ([Sizes and instance types](#sizes-and-instance-types)) is not offered**, and
   MUST leave every other record as it is: a lease whose type is offered stays `pending`, and a
-  size with no type in the column, `xs` on `windows/amd64`, is never answered so. **From v1.15 it
+  size with no type in the column, one under `xl` on `windows/amd64`, is never answered so. **From v1.15 it
   MUST leave every lease that asks for a GPU too** (D206 G6): one in the file then was made after
   the run decided on a plain type, and the next run decides for it.
   - **It answers each lease as [`place_pending`](#place_pending)'s step 3.4 answers one**: under a
@@ -1060,7 +1060,8 @@ cannot meet, and never be met by something else (D5).**
   `pending` lease of the host's project on its platform, placed by this driver, that asks for that
   type's model, whatever its size**, and MUST leave every other record as it is: a lease that asks
   for no GPU, or for the other model, stays `pending`, and the next run decides for it afresh. A
-  record that asks for a GPU at `xs` or `s`, which only a hand edit makes, is left too.
+  record that asks for a GPU at a size under `xl`, which only a hand edit makes, or a build from before
+  D206 G4b, is left too.
   - **It answers each lease as the item above says `refuse_unoffered_keyed` does**, and a lease so
     answered MUST NOT be tried again, by the same rule.
   - **A known limit: each run refuses one model only.** With an `l4`, an `l40s` and a plain lease
@@ -1111,7 +1112,7 @@ cannot meet, and never be met by something else (D5).**
 **What a driver supports is its own,** and the CLI never reads it. The EC2 driver supports, from
 v0.12, three platforms, each with one profile, and, from v0.09, four sizes, with a fifth, `xs`, on
 the two Linux platforms from v1.0 ([What it supports](#what-it-supports); D131), and a sixth,
-`2xl`, from v1.13 (D193). The
+`2xl`, from v1.13 (D193); from v1.15 `windows/amd64` takes `xl` and `2xl` alone (D206 G4b). The
 contract never says which values a driver supports, so a later driver adds platforms, profiles and
 sizes without a new contract version ([lease-api.md](lease-api.md#versioning)). Supporting a size
 that v0 answered `unsatisfiable` is not a new contract version either
@@ -1228,14 +1229,16 @@ agree (D55):
 **From v0.12, three platforms, each with one profile, and the four sizes on each (D5, D65, D91,
 D93, D94, D97, D98); from v1.0, a fifth size, `xs`, on the two Linux platforms alone (D131); from
 v1.13, a sixth, `2xl`, on all three (D193).** **From v1.15 a lease MAY also ask for a GPU, `l4` or
-`l40s`, on `windows/amd64` alone, at `m`, `l`, `xl` or `2xl`** (D206 G3, G4).
+`l40s`, on `windows/amd64` alone** (D206 G3, G4), **and every `windows/amd64` host has at least 64 GiB of
+memory, so that platform takes `xl` and `2xl` alone, with a GPU or without** (D206 G4b). That is not
+measured: no Windows host over 16 GiB had run when it was set.
 Until v0.12 the driver supported `linux/arm64` and `agent-linux` alone.
 
 | Platform | Its profile, with no version | Sizes ([Sizes and instance types](#sizes-and-instance-types)) | Its login user |
 |---|---|---|---|
 | `linux/arm64` | `agent-linux` | `xs`, `s`, `m`, `l`, `xl` and `2xl` | `ubuntu` |
 | `linux/amd64` | `agent-linux` | `xs`, `s`, `m`, `l`, `xl` and `2xl` | `ubuntu` |
-| `windows/amd64` | `agent-windows` | `s`, `m`, `l`, `xl` and `2xl` | `agent` |
+| `windows/amd64` | `agent-windows` | `xl` and `2xl` | `agent` |
 
 **Anything else is `unsatisfiable`, with a reason for each value the driver cannot meet, each code
 once, in lease-api.md's order: the platform, then the profile, then the size**
@@ -1244,7 +1247,7 @@ once, in lease-api.md's order: the platform, then the profile, then the size**
   P21). A platform with a variant, such as `linux/amd64/v3`, is not `linux/amd64`, and
   `windows/arm64` stays unsupported (D98): each is `unsupported_platform`. Any profile with a
   version, `agent-linux@1` among them, and any size but the six, `xxl` among them, are unsupported
-  on every platform, and `xs` is unsupported on `windows/amd64` (D131). An unsupported request
+  on every platform, and every size under `xl` is unsupported on `windows/amd64` (D131, D206 G4b). An unsupported request
   makes no host, and so has no host name ([Where it places a lease](#where-it-places-a-lease)).
 - **On a supported platform, a profile that is not that platform's own, with no version, is
   `unsupported_profile`, whichever profile it is** (D93; architect, 2026-11-26, for v0.12-T01, pin
@@ -1262,10 +1265,11 @@ once, in lease-api.md's order: the platform, then the profile, then the size**
   `unsupported_size`, and a supported one adds nothing (D5; architect, 2026-11-23, for v0.09-T01,
   pin P9; D131). Until v0.09 the one supported size was `m` (D5); from v0.09 the four are, and `m`
   stays the default (D65, [lease-api.md, Size](lease-api.md#size)); from v1.0 `xs` is too, on the
-  platforms whose column has a type for it (D131), and from v1.13 `2xl` is, on all three (D193).
+  platforms whose column has a type for it (D131), and from v1.13 `2xl` is, on all three (D193). From
+  v1.15 `windows/amd64` takes `xl` and `2xl` alone, and `xl` is its default (D206 G4b).
   - **On a supported platform, a size MUST be `unsupported_size` when its platform's column has no
-    type for it**, so `xs` on `windows/amd64` is, whatever its profile, and a size outside `SIZES`
-    is on every platform (D131; architect, 2026-12-01, for v1.0-T03, ruling R3).
+    type for it**, so a size under `xl` on `windows/amd64` is, whatever its profile, and a size outside
+    `SIZES` is on every platform (D131, D206 G4b; architect, 2026-12-01, for v1.0-T03, ruling R3).
   - **On a platform that is not supported, a size MUST be `unsupported_size` only when no
     supported platform's column has a type for it** (D131), as a profile is judged there (pin P2
     above). So `windows/arm64` with size `l` or `xs` lists `unsupported_platform` alone, and with
@@ -1273,11 +1277,11 @@ once, in lease-api.md's order: the platform, then the profile, then the size**
 - **From v1.15, a request that asks for a GPU is judged by two rules of its own**, in place of the
   platform's and the size's above, with the profile's unchanged (D206 G3; #0544):
   - **Any platform but `windows/amd64` MUST be `unsupported_platform`**, both Linux platforms among them.
-  - **Any size but `m`, `l`, `xl` and `2xl`, the sizes the GPU table has a type for ([Sizes and instance
-    types](#sizes-and-instance-types)), MUST be `unsupported_size`, whatever the platform**, so
+  - **Any size but `xl` and `2xl`, the sizes the GPU table has a type for ([Sizes and instance
+    types](#sizes-and-instance-types)), MUST be `unsupported_size`, whatever the platform** (D206 G4b), so
     `linux/arm64` with size `s` lists `unsupported_platform` then `unsupported_size`.
-  - **A request that asks for no GPU MUST get the reasons and the messages it got before v1.15**, to the
-    byte.
+  - **A request that asks for no GPU, on any platform but `windows/amd64`, MUST get the reasons and the
+    messages it got before v1.15**, to the byte. On `windows/amd64` only the size's are new (D206 G4b).
 
 **The login user is the platform's** (D95; architect, 2026-11-26, for v0.12-T01, pin P19): the
 driver writes `ubuntu` on both Linux platforms, as before v0.12, and `agent`, the Windows host's one
@@ -1302,20 +1306,28 @@ Profile '<profile>' is not supported on platform '<platform>'; agentspace suppor
 Size '<size>' is not supported; v0 supports sizes s, m, l, xl and 2xl, and xs on linux/arm64 and linux/amd64.
 ```
 
+**From v1.15, on `windows/amd64`, for a request that asks for no GPU, it MUST emit this one byte for byte
+in place of the size's** (D206 G4b), for a size under `xl` and for one outside `SIZES` alike:
+
+```
+Size '<size>' is not supported on windows/amd64, where every host has at least 64 GiB of memory; it takes sizes xl and 2xl. Ask for one with --size xl, or a larger size.
+```
+
 **From v1.15, for a request that asks for a GPU, it MUST emit these two byte for byte in place of the
 platform's and the size's** (D206 G3), where `<gpu>` is the model asked for, `l4` or `l40s`:
 
 ```
 Platform '<platform>' has no GPU '<gpu>'; a GPU lease is for windows/amd64 alone. Ask for one with --platform windows/amd64.
-Size '<size>' has no GPU '<gpu>'; a GPU lease takes sizes m, l, xl and 2xl. Ask for one with --size m, or a larger size.
+Size '<size>' has no GPU '<gpu>'; a GPU lease takes sizes xl and 2xl. Ask for one with --size xl, or a larger size.
 ```
 
 `<platform>`, `<profile>` and `<size>` are the request's normalized values, quoted as lease-api.md
 says, so `--size XXL` gives
 `Size 'xxl' is not supported; v0 supports sizes s, m, l, xl and 2xl, and xs on linux/arm64 and linux/amd64.`,
-and so does `--size xs` on `windows/amd64` with `Size 'xs'`: **the size's message has one form for
-every `unsupported_size`** of a request that asks for no GPU (D131; architect, 2026-12-01, for
-v1.0-T03, ruling R3; D206 G3). The profile's
+on every platform but `windows/amd64`: **the size's message has one form for every `unsupported_size`
+there** of a request that asks for no GPU (D131; architect, 2026-12-01, for v1.0-T03, ruling R3; D206
+G3), and one form of its own on `windows/amd64`. The sizes that a message names MUST be the ones the map
+has a type for. The profile's
 message names the request's platform whether or not it is supported. **The size's message keeps
 v0's opening, `v0 supports`,** as it did in v0.12 (architect, 2026-11-26, for v0.12-T01, pin P2),
 and from v1.0 names `xs` and the platforms that take it, and from v1.13 `2xl` (D193). It replaced
@@ -1346,29 +1358,32 @@ column per platform from v0.12**
 | Size | `linux/arm64` | `linux/amd64` | `windows/amd64` |
 |---|---|---|---|
 | `xs` | `c9g.large` | `c8a.large` | None: `unsupported_size` |
-| `s` | `m9g.large` | `m8a.large` | `m8a.large` |
-| `m` | `m9g.xlarge` | `m8a.xlarge` | `m8a.xlarge` |
-| `l` | `m9g.2xlarge` | `m8a.2xlarge` | `m8a.2xlarge` |
+| `s` | `m9g.large` | `m8a.large` | None: `unsupported_size` |
+| `m` | `m9g.xlarge` | `m8a.xlarge` | None: `unsupported_size` |
+| `l` | `m9g.2xlarge` | `m8a.2xlarge` | None: `unsupported_size` |
 | `xl` | `m9g.4xlarge` | `m8a.4xlarge` | `m8a.4xlarge` |
 | `2xl` | `m9g.8xlarge` | `m8a.8xlarge` | `m8a.8xlarge` |
 
 **`m` stays `m9g.xlarge` on `linux/arm64`**, the type both hosts had before v0.09, so every lease
 made as before v0.09 asks for the host it already had (D65). **Both `amd64` platforms take the
 `m8a` ladder** (D94): an `m8a` vCPU is a whole core, as a Graviton vCPU is, and D73's footprint was
-measured on whole cores. **`xs` is C class**, `c9g.large` and `c8a.large`, and **`windows/amd64`
-has no type for it** (D131; architect, 2026-12-01, for v1.0-T03, ruling R3): Windows Server needs
-about 2 GiB of its own, which leaves too little of 4 GiB.
+measured on whole cores. **`xs` is C class**, `c9g.large` and `c8a.large` (D131).
+
+**`windows/amd64` has a type for `xl` and `2xl` alone, from v1.15** (D206 G4b): **a type there MUST have
+at least 64 GiB of memory**, in its column and in the GPU table, and a size with no such type MUST have
+none. Until v1.15 its column had a type for `s`, `m` and `l` too, and none for `xs` (D131). The floor is
+not measured: no Windows host over 16 GiB had run when it was set.
 
 **The GPU table, from v1.15** (D206 G4), is each model's type for each size on `windows/amd64`. No
 other platform has a GPU type:
 
 | Size | `l4` | `l40s` |
 |---|---|---|
-| `xs` and `s` | None: `unsupported_size` | None: `unsupported_size` |
-| `m` | `g6.xlarge` | `g6e.xlarge` |
-| `l` | `g6.2xlarge` | `g6e.2xlarge` |
+| `xs`, `s`, `m` and `l` | None: `unsupported_size` | None: `unsupported_size` |
 | `xl` | `g6.4xlarge` | `g6e.4xlarge` |
 | `2xl` | `g6.8xlarge` | `g6e.8xlarge` |
+
+`g6e.2xlarge` has 64 GiB too, and is left out so that one rule covers every Windows host (D206 G4b).
 
 **The GPU table MUST NOT become a column** (D206 G4): a platform's families are read from its column
 ([operator.md, `-InstanceType`](operator.md#command-line)), so `g6`, `g6e` and the C, M and R names
@@ -1386,17 +1401,13 @@ recorded for a Linux host is a type the map does not hold.**
 | `m9g.4xlarge` | 16 | 64 GiB | `xl` on `linux/arm64` |
 | `m9g.8xlarge` | 32 | 128 GiB | `2xl` on `linux/arm64` |
 | `c8a.large` | 2 | 4 GiB | `xs` on `linux/amd64` |
-| `m8a.large` | 2 | 8 GiB | `s` on `linux/amd64` and `windows/amd64` |
-| `m8a.xlarge` | 4 | 16 GiB | `m` on `linux/amd64` and `windows/amd64` |
-| `m8a.2xlarge` | 8 | 32 GiB | `l` on `linux/amd64` and `windows/amd64` |
+| `m8a.large` | 2 | 8 GiB | `s` on `linux/amd64` |
+| `m8a.xlarge` | 4 | 16 GiB | `m` on `linux/amd64` |
+| `m8a.2xlarge` | 8 | 32 GiB | `l` on `linux/amd64` |
 | `m8a.4xlarge` | 16 | 64 GiB | `xl` on `linux/amd64` and `windows/amd64` |
 | `m8a.8xlarge` | 32 | 128 GiB | `2xl` on `linux/amd64` and `windows/amd64` |
-| `g6.xlarge` | 4 | 16 GiB | `m` with `l4` on `windows/amd64` |
-| `g6.2xlarge` | 8 | 32 GiB | `l` with `l4` on `windows/amd64` |
 | `g6.4xlarge` | 16 | 64 GiB | `xl` with `l4` on `windows/amd64` |
 | `g6.8xlarge` | 32 | 128 GiB | `2xl` with `l4` on `windows/amd64` |
-| `g6e.xlarge` | 4 | 32 GiB | `m` with `l40s` on `windows/amd64` |
-| `g6e.2xlarge` | 8 | 64 GiB | `l` with `l40s` on `windows/amd64` |
 | `g6e.4xlarge` | 16 | 128 GiB | `xl` with `l40s` on `windows/amd64` |
 | `g6e.8xlarge` | 32 | 256 GiB | `2xl` with `l40s` on `windows/amd64` |
 
@@ -1407,7 +1418,7 @@ recorded for a Linux host is a type the map does not hold.**
   stacks' region (D131, option (a); AGENTS.md, "Sizing a host before it runs agents"): on
   `arm64` Graviton's 9th (`c9g`, `m9g`, `r9g`), on `amd64` AMD's 8th (`c8a`, `m8a`, `r8a`), the
   latest in that region by the keeper's read of 2026-12-01. For `s` to `2xl` that is still M class
-  on every platform, so the map of `s` to `xl` is v0.12's; the prices they were chosen by are in
+  on every platform that has a type for them, so the map of `s` to `xl` is v0.12's; the prices they were chosen by are in
   [runs/v1.0-host-sizing.md](runs/v1.0-host-sizing.md#the-fit-f1-and-the-resident-size-xs-2026-12-01),
   and `2xl`'s are the keeper's read of 2026-12-24 (D193 X2), held with every candidate's in the table
   of `sizes.rs`'s tests.
@@ -1426,7 +1437,8 @@ earlier one in both, which is what makes "meets" below a comparison of places wi
 The sizes and their floors are the contract's, the same on every platform
 ([lease-api.md, Size](lease-api.md#size)); a column is the driver's alone, and a platform's column
 MAY have no type for a size, which that platform then does not support
-([What it supports](#what-it-supports)): `windows/amd64`'s has none for `xs` (D131).
+([What it supports](#what-it-supports)): `windows/amd64`'s has none under `xl` (D206 G4b). So it has no
+place for them, and `xl` is its smallest.
 
 **A host's column is its record's platform**, the `platform` member of its record in the host
 registry, and a record without one is `linux/arm64`'s (D91, D101;
@@ -1435,8 +1447,23 @@ judged only against its host's own column**: a type that another column holds, s
 `m9g.xlarge` recorded for a `linux/amd64` host, is a type the map does not hold for that host, and
 meets no size (from v1.15 a `windows/amd64` host is also judged against the GPU table), as `m9g.16xlarge` meets none on `linux/arm64` (D67; architect, 2026-11-26, for
 v0.12-T01, pin P28: `meets` reads only the host platform's column). Only a hand edit, of
-`hosts.json` or by a person's `deploy`, can record one; a run then records the type its host has,
+`hosts.json` or by a person's `deploy`, or on `windows/amd64` a build from before D206 G4b, can record one; a run then records the type its host has,
 as for a record with no type ([On a `ready` host](#on-a-ready-host), row 2).
+
+**A Windows host made before D206 G4b MAY be of a type the map no longer holds for it**: `m8a.large`,
+`m8a.xlarge`, `m8a.2xlarge`, `g6.xlarge`, `g6.2xlarge`, `g6e.xlarge` or `g6e.2xlarge`. It is a host of a type
+the map does not hold, by the rules that follow and no other:
+- **It meets no lease**, so `create` MUST answer a new lease on it `pending` by row 2, and never
+  `no_capacity`, whether or not a live `ready` lease holds the host. **One answer comes later**: a run on a
+  held GPU host whose GPU check fails answers the waiting GPU leases `no_capacity`, as on any other (D206 N3).
+- **With no live `ready` lease, the run the lease starts resizes the host** to the type of the size
+  asked, `m8a.4xlarge` for a plain `xl`.
+- **While a live `ready` lease holds it, no run resizes it**, so the new lease waits until that one is
+  released or expires. A lease already `ready` there keeps its connection and its record until then.
+  While it waits, its `get` and `--wait` start a run whenever one is due, as they do for any `pending` lease.
+- **A live Windows lease at a size under `xl` MUST be released before a build with this rule is
+  installed** ([operator.md, Windows hosts smaller than 64 GiB, at the
+  install](operator.md#windows-hosts-smaller-than-64-gib-at-the-install)).
 
 **The crate `agentspace-driver-ec2` exposes the map as these items** (D71's pins). A builder of
 v0.09-T02's story gave the first four these names and exactly these signatures, and a builder of
@@ -1497,10 +1524,10 @@ story gives them:
 - **`instance_type_on(<platform>, <size>)`** returns the type in the platform's column for a size
   in `SIZES`, and none for a size outside `SIZES` or a platform the table has no column for. Both
   are compared exactly, with their case, as v0.09-T01's pin P17 (architect, 2026-11-23) compares a size: the driver is only ever given
-  normalized values. So `instance_type_on("windows/amd64", "l")` is `m8a.2xlarge`, and
+  normalized values. So `instance_type_on("windows/amd64", "xl")` is `m8a.4xlarge`, and
   `instance_type_on("windows/arm64", "l")` and `instance_type_on("Linux/amd64", "l")` are none.
   **It is none, too, for a size in `SIZES` that the platform's column has no type for** (D131):
-  `instance_type_on("windows/amd64", "xs")` is none, and `instance_type_on("linux/amd64", "xs")`
+  `instance_type_on("windows/amd64", "l")` is none (D206 G4b), and `instance_type_on("linux/amd64", "xs")`
   is `c8a.large`.
 - **`meets_on(<platform>, <instance type>, <size>)`** judges a lease that asks for no GPU. It is true
   when, and only when, the platform
@@ -1509,19 +1536,19 @@ story gives them:
   column has a type for it, and the type's place in its column or its model's is at or after the
   size's place in
   `SIZES`. **So a GPU host meets a lease that asks for no GPU, up to its size** (D206 G5):
-  `meets_on("windows/amd64", "g6.xlarge", "s")` is true, and `meets_on("windows/amd64",
-  "g6.xlarge", "l")` is false. **A type that only another column holds meets no size**, **no type meets a size its
+  `meets_on("windows/amd64", "g6.4xlarge", "xl")` is true, and `meets_on("windows/amd64",
+  "g6.4xlarge", "2xl")` is false. **A type that only another column holds meets no size**, **no type meets a size its
   platform's column has no type for** (D131), and the comparisons are exact, as for `meets`. So
   `meets_on("linux/amd64", "m8a.2xlarge", "m")` is true, `meets_on("linux/amd64", "m9g.2xlarge",
-  "m")` is false, `meets_on("windows/amd64", "m8a.xlarge", "l")` is false,
+  "m")` is false, `meets_on("windows/amd64", "m8a.4xlarge", "2xl")` is false,
   `meets_on("linux/amd64", "m8a.large", "xs")` is true, and
-  `meets_on("windows/amd64", "m8a.4xlarge", "xs")` is false.
+  `meets_on("windows/amd64", "m8a.4xlarge", "l")` is false, since that column has no type for `l`.
 - **`resize_target_on(<leases>, <project>, <platform>)`** returns the type, in the platform's
   column, of the largest size among the records that `resize_target` selects whose `platform`
   also equals the platform, compared exactly, and whose size the platform's column has a type for;
   and none when there is no such record, or the platform has no column. A record at a size its
-  platform's column has no type for, which only a hand edit makes, since such a lease is
-  `unsatisfiable`, never sets a host's type (D131). **It counts the project's leases on that
+  platform's column has no type for, which only a hand edit makes, or on `windows/amd64` a build from
+  before D206 G4b, since such a lease is `unsatisfiable`, never sets a host's type (D131). **It counts the project's leases on that
   platform alone** (D91): a
   `pending` lease of the project on another platform never sets this host's type. It reads nothing
   but its arguments, and looks at no member of a record but `state`, `project`, `platform`, `driver` and `size`. So with `pending` records of the project at
@@ -1533,10 +1560,11 @@ story gives them:
   - **When one does, the answer is a type of the oldest such record's model**, the oldest by
     `created_at`, compared as a time, one that is not a time coming last, and of two alike the first
     in the file's order. Its size is the largest among the records that ask for no GPU and those that
-    ask for that model. A record of the other model sets no size. So a plain `xl` beside an `m` with
-    `l4` gives `g6.4xlarge`.
+    ask for that model. A record of the other model sets no size. So a plain `2xl` beside an `xl` with
+    `l4` gives `g6.8xlarge`.
   - **A record that asks for a GPU where the GPU table has no type for it**, on a Linux platform, at
-    `xs` or `s`, or for another model, which only a hand edit makes, sets no type and no model.
+    a size under `xl`, or for another model, sets no type and no model. Only a hand edit makes one, or a
+    build from before D206 G4b.
 
 **From v1.15 a judgment of a lease MUST take the GPU it asks for beside its size** (D206 G5), and the
 crate gives these for it, each comparing exactly:
@@ -1552,6 +1580,12 @@ crate gives these for it, each comparing exactly:
   after its size**: no plain type and no type of the other model meets it, however large.
 - **`is_mapped_on(<platform>, <instance type>)`** is whether the map holds the type for the platform,
   in its column or in the GPU table.
+- **`sizes_on(<platform>)`** is the sizes the platform's column has a type for, smallest first;
+  **`gpu_sizes_on(<platform>, <gpu>)`** is the sizes the GPU table has a type of that model for, the same
+  way; and **`types_on(<platform>)`** is every type the map holds for the platform, its column's and
+  then each model's, each once. Each is empty for a platform with none. **A message or a check that names
+  the sizes or the types a platform takes MUST read them from here**, so a size added to the map
+  is one row (D206 G4b).
 
 **What a host's type is, to the driver:** the `instance_type` member of the host's record in the
 host registry ([state.md, The host registry](state.md#the-host-registry), which owns the member and
@@ -1710,7 +1744,7 @@ sections that follow, means that the list approves the lease's platform for the 
 things** (D66, D67, and D71's pins), **and from v1.15, for a lease that asks for a GPU alone, by a
 fifth**, whether the record holds a `full_run_at` (row 7):
 - **The size asked for**, the request's normalized size, which is one of `SIZES` and has a type
-  in the host's platform's column (an unsupported size, `xs` on `windows/amd64` among them, never
+  in the host's platform's column (an unsupported size, `l` on `windows/amd64` among them, never
   reaches here; D131), **and from v1.15 the GPU asked for with it, or that none is** (D206 G5).
 - **The host's type**, the record's `instance_type`. **A record with none, or with a type the map
   does not hold, meets no size** (D67; [Sizes and instance types](#sizes-and-instance-types)).
@@ -1774,8 +1808,8 @@ applies, and by nothing else:**
   lease, or answers it `no_capacity`, by the type it found. So no lease is refused across v0.09's
   install only because its host's type was not yet recorded: each host's first lease after the
   install answers `pending`, and its run records the type (D67). A type the map does not hold
-  comes only from a hand edit: of `hosts.json`, or a person's `deploy` with such a type
-  ([operator.md, deploy](operator.md#deploy)). When it is larger than the size asked for, the
+  comes only from a hand edit, of `hosts.json` or by a person's `deploy` with such a type
+  ([operator.md, deploy](operator.md#deploy)), or on `windows/amd64` from a build before D206 G4b. When it is larger than the size asked for, the
   refusal text of [`place_pending`](#place_pending), "at a smaller size", is not exact, but its
   bytes stay as D71 pins them. **Row 2 starts a run when one is due**, by the same steps and the
   same 5-minute rule as row 1 (pin P27).
@@ -2331,9 +2365,9 @@ states what the driver's functions decide in it, and what place sees of it:
    to the stack's deploy as its `InstanceType`, and giving none means passing none, so that an
    existing stack keeps its type, as a run before v0.09 always did, and a stack the deploy creates
    takes what [operator.md, deploy](operator.md#deploy) gives a new host's stack. **From v0.12 a
-   new host's default type is its platform's `m` type in the map**, `m9g.xlarge` on `linux/arm64`,
-   unchanged, and `m8a.xlarge` on `linux/amd64` and `windows/amd64` (architect, 2026-11-26, for
-   v0.12-T01, pin P41), so giving none never puts another column's type on a host. A type equal to
+   new host's default type is the type of its platform's default size in the map**, `m9g.xlarge` on
+   `linux/arm64`, unchanged, `m8a.xlarge` on `linux/amd64` (architect, 2026-11-26, for v0.12-T01, pin
+   P41), and from v1.15 `m8a.4xlarge` on `windows/amd64`, which had `m8a.xlarge` until then (D206 G4b), so giving none never puts another column's type on a host. A type equal to
    the host's own changes nothing on the stack. The run's command line never carries it. **From
    v1.15 the deploy step of a run that gives a GPU type to a host whose stack exists first asks
    whether the host's zone offers it**, and with a zone that does not, changes nothing, answers that
@@ -2515,8 +2549,10 @@ from its own folder, by a `create` or `get` that names that folder.
       answering it `no_capacity` would name capacity for a size no backend supports. It is not a
       lease a run would place, so it holds no new lease of the project `pending` and sets no type
       (D66; architect, 2026-11-23, for v0.09-T01, pin P20; [On a `ready` host](#on-a-ready-host),
-      row 1). **From v1.15 a record that asks for a GPU the GPU table has no type for is treated the
-      same way** (D206 G5).
+      row 1). **From v1.15 a record at a size with no type on the platform is treated the same way**: one
+      with no GPU at a size the platform's column has no type for, which a build from before D206 G4b
+      could leave at `s`, `m` or `l` on `windows/amd64`, and one that asks for a GPU the GPU table has no
+      type for (D206 G4b, G5).
    4. **Decides by the file it has just read, at a reading's time taken in this hold:**
       - **When a live `ready` lease of the project on the platform exists**, by the words of
         [On a `ready` host](#on-a-ready-host), **and the record step 1 read holds a type the map
@@ -3420,8 +3456,8 @@ checkout are there.
   ([A resizing run](#a-resizing-run)) (D67). With no `hosts.json`, no record is read, and none is implied (D128;
   [Where it places a lease](#where-it-places-a-lease)). From v0.12 a host off
   `linux/arm64` takes its type from its own platform's column, the `m8a` ladder (D94), and a new
-  one's default type is `m8a.xlarge`, its column's `m` (architect, 2026-11-26, for v0.12-T01, pin
-  P41).
+  one's default type is its platform's default size's: `m8a.xlarge` on `linux/amd64` (architect,
+  2026-11-26, for v0.12-T01, pin P41), and from v1.15 `m8a.4xlarge` on `windows/amd64` (D206 G4b).
 
 ### Conformance cases for v0.07
 
@@ -3714,6 +3750,8 @@ lease record it needs, and sets `AGENTSPACE_PROVISION_CMD` to v0.07's recording 
 - **`<project>` is a project of the case's own**, other than `swimcoach`; `<t:m>` is `m9g.xlarge`,
   as in the v0.09 section, and `<u:s>`, `<u:m>`, `<u:l>` and `<u:xl>` stand for `m8a.large`,
   `m8a.xlarge`, `m8a.2xlarge` and `m8a.4xlarge` ([Sizes and instance types](#sizes-and-instance-types)).
+  **From v1.15 a case on `windows/amd64` MUST use that platform's sizes** (D206 G4b): `xl` and `<u:xl>`
+  where the table says a default size or `<u:m>`, and `2xl` for a size its host does not meet.
 - **"Starts nothing" and "the registry as it was"** mean what the v0.09 section says. **"Five
   arguments"** means that the stand-in received exactly `provision`, `-Host`, `<project>`,
   `-Platform` and the platform, and **"three arguments"** exactly the first three.

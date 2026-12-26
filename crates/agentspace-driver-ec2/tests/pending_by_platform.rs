@@ -38,14 +38,14 @@ fn type_m(platform: &str) -> &'static str {
 }
 
 /// A home with a CA, a state folder that is not the default, and one `ready` host of the project
-/// on each platform, each at its platform's `m`.
+/// on each platform, each at its platform's default size.
 fn world() -> Fx {
     let mut fx = Fx::with_ca();
     fx.state_elsewhere();
     fx.write_hosts(&[
         H::ready(PROJECT),
         H::ready(PROJECT).on(AMD).typed(U_M),
-        H::ready(PROJECT).on(WIN).typed(U_M),
+        H::ready(PROJECT).on(WIN).typed(U_XL),
     ]);
     fx
 }
@@ -181,7 +181,7 @@ fn a_placed_gpu_lease_keeps_the_gpu_it_asked_for() {
     // state.md, What a GPU lease adds: a run keeps `gpu` exactly as it read it, and adds none to a record
     // without it (D206 G2). The host's type is the GPU's, by its record alone (D206 G5).
     let fx = world();
-    fx.write_hosts(&[H::ready(PROJECT).on(WIN).typed("g6.xlarge")]);
+    fx.write_hosts(&[H::ready(PROJECT).on(WIN).typed("g6.4xlarge")]);
     let g = L::pending(A, PROJECT).on(WIN).gpu("l4");
     let plain = L::pending(B, PROJECT).on(WIN);
     fx.write_leases(&[g.clone(), plain.clone()]);
@@ -228,7 +228,7 @@ fn a_run_places_nothing_when_its_platforms_host_is_not_ready_whatever_the_other_
     fx.write_hosts(&[
         H::ready(PROJECT),
         H::creating(PROJECT).on(AMD),
-        H::ready(PROJECT).on(WIN).typed(U_M),
+        H::ready(PROJECT).on(WIN).typed(U_XL),
     ]);
     let a = L::pending(A, PROJECT).on(AMD);
     fx.write_leases(std::slice::from_ref(&a));
@@ -248,16 +248,19 @@ fn a_run_places_nothing_when_its_platforms_host_is_not_ready_whatever_the_other_
 
 #[test]
 fn a_host_meets_a_lease_by_its_own_platforms_column() {
-    // Each platform's host at its `l`: leases of size s, m and l are placed, xl is not.
-    for platform in [AMD, WIN] {
+    // A linux/amd64 host at its `l`: leases of size s, m and l are placed, xl is not. A windows/amd64
+    // host at its `xl`: leases of size xl are placed, and 2xl is not (D206 G4b).
+    for (platform, host, met, unmet) in [
+        (AMD, U_L, ["s", "m", "l"], "xl"),
+        (WIN, U_XL, ["xl", "xl", "xl"], "2xl"),
+    ] {
         let mut fx = Fx::with_ca();
         fx.state_elsewhere();
-        fx.write_hosts(&[H::ready(PROJECT).on(platform).typed(U_L)]);
-        let s = L::pending(A, PROJECT).on(platform).size("s");
-        let m = L::pending(B, PROJECT).on(platform).size("m");
-        let l = L::pending(C, PROJECT).on(platform).size("l");
-        let xl = L::pending(D, PROJECT).on(platform).size("xl");
-        fx.write_leases(&[s.clone(), m.clone(), l.clone(), xl.clone()]);
+        fx.write_hosts(&[H::ready(PROJECT).on(platform).typed(host)]);
+        let [a, b, c] = [(A, met[0]), (B, met[1]), (C, met[2])]
+            .map(|(id, size)| L::pending(id, PROJECT).on(platform).size(size));
+        let larger = L::pending(D, PROJECT).on(platform).size(unmet);
+        fx.write_leases(&[a.clone(), b.clone(), c.clone(), larger.clone()]);
         // Step 3's rule, pin P41: the three just placed `ready` hold the host, so the lease the
         // host does not meet is answered at once, in the same call, `no_capacity`.
         assert_eq!(
@@ -265,14 +268,14 @@ fn a_host_meets_a_lease_by_its_own_platforms_column() {
             (3, want(&[("refused", D)])),
             "{platform}"
         );
-        for placed in [&s, &m, &l] {
+        for placed in [&a, &b, &c] {
             assert_placed(&fx, placed);
         }
-        let got = fx.lease_value(&xl.id);
+        let got = fx.lease_value(&larger.id);
         assert_eq!(got["state"], "unsatisfiable", "{platform}");
         assert_eq!(
             got["reasons"][0]["message"],
-            no_capacity_at_size(PROJECT, "xl"),
+            no_capacity_at_size(PROJECT, unmet),
             "{platform}"
         );
     }
@@ -299,7 +302,7 @@ fn a_gpu_host_places_its_own_models_lease_and_a_plain_one_and_refuses_the_other_
         json!([{
             "code": "no_capacity",
             "message": format!(
-                "No capacity can be found for project '{PROJECT}' at size 'm' with GPU 'l40s': its host is serving other leases without that GPU. Release them first."
+                "No capacity can be found for project '{PROJECT}' at size 'xl' with GPU 'l40s': its host is serving other leases without that GPU. Release them first."
             ),
         }])
     );
@@ -319,28 +322,58 @@ fn a_type_of_another_column_meets_no_size_so_nothing_is_placed_and_nothing_is_an
     assert_untouched(&fx, &a);
 }
 
+/// D206 G4b: a Windows host of a type the map no longer holds meets no lease, so a run places none and
+/// refuses none, whatever holds the host: each waits for the run that resizes it.
+#[test]
+fn a_windows_host_of_a_type_no_longer_mapped_places_nothing_and_refuses_nothing() {
+    for have in [
+        U_S,
+        U_M,
+        U_L,
+        "g6.xlarge",
+        "g6.2xlarge",
+        "g6e.xlarge",
+        "g6e.2xlarge",
+    ] {
+        let mut fx = Fx::with_ca();
+        fx.state_elsewhere();
+        fx.write_hosts(&[H::ready(PROJECT).on(WIN).typed(have)]);
+        let plain = L::pending(A, PROJECT).on(WIN);
+        let gpu = L::pending(B, PROJECT).on(WIN).gpu("l4");
+        let holder = L::ready(R, PROJECT).on(WIN);
+        fx.write_leases(&[plain.clone(), gpu.clone(), holder]);
+        assert_eq!(
+            call(&fx, WIN),
+            (0, want(&[("left", A), ("left", B)])),
+            "{have}"
+        );
+        assert_untouched(&fx, &plain);
+        assert_untouched(&fx, &gpu);
+    }
+}
+
 #[test]
 fn an_unmet_lease_is_refused_only_while_a_live_ready_lease_on_its_own_platform_holds_the_host() {
-    // D66, D68 and D91: the windows host at `m`, a pending `xl` lease on windows.
+    // D66, D68 and D91: the windows host at `xl`, a pending `2xl` lease on windows.
     // 1. A live `ready` lease of the project on linux/amd64 holds nothing here: left.
     let mut fx = Fx::with_ca();
     fx.state_elsewhere();
     fx.write_hosts(&[
-        H::ready(PROJECT).on(WIN).typed(U_M),
+        H::ready(PROJECT).on(WIN).typed(U_XL),
         H::ready(PROJECT).on(AMD).typed(U_M),
     ]);
-    let xl = L::pending(A, PROJECT).on(WIN).size("xl");
+    let larger = L::pending(A, PROJECT).on(WIN).size("2xl");
     let other_platform_holder = L::ready(R, PROJECT).on(AMD);
-    fx.write_leases(&[xl.clone(), other_platform_holder.clone()]);
+    fx.write_leases(&[larger.clone(), other_platform_holder.clone()]);
     assert_eq!(call(&fx, WIN), (0, want(&[("left", A)])));
-    assert_untouched(&fx, &xl);
+    assert_untouched(&fx, &larger);
 
     // 2. A live `ready` lease of the project on windows/amd64 holds it: refused, with D66's message.
     let mut fx = Fx::with_ca();
     fx.state_elsewhere();
-    fx.write_hosts(&[H::ready(PROJECT).on(WIN).typed(U_M)]);
+    fx.write_hosts(&[H::ready(PROJECT).on(WIN).typed(U_XL)]);
     let holder = L::ready(R, PROJECT).on(WIN);
-    fx.write_leases(&[xl.clone(), holder]);
+    fx.write_leases(&[larger.clone(), holder]);
     assert_eq!(call(&fx, WIN), (0, want(&[("refused", A)])));
     let got = fx.lease_value(A);
     assert_eq!(got["state"], "unsatisfiable");
@@ -348,7 +381,7 @@ fn an_unmet_lease_is_refused_only_while_a_live_ready_lease_on_its_own_platform_h
         got["reasons"],
         json!([{
             "code": "no_capacity",
-            "message": no_capacity_at_size(PROJECT, "xl"),
+            "message": no_capacity_at_size(PROJECT, "2xl"),
         }])
     );
     assert_eq!(got["platform"], WIN);
@@ -357,9 +390,9 @@ fn an_unmet_lease_is_refused_only_while_a_live_ready_lease_on_its_own_platform_h
 
 #[test]
 fn a_lease_the_platforms_host_meets_is_placed_beside_another_platforms_larger_pending_lease() {
-    // The pending `xl` lease on linux/arm64 neither blocks nor holds the windows host's `m`.
+    // The pending `2xl` lease on linux/arm64 neither blocks nor holds the windows host's `xl`.
     let fx = world();
-    let big_arm = L::pending(A, PROJECT).size("xl");
+    let big_arm = L::pending(A, PROJECT).size("2xl");
     let win = L::pending(B, PROJECT).on(WIN);
     fx.write_leases(&[big_arm.clone(), win.clone()]);
     assert_eq!(call(&fx, WIN), (1, Vec::new()));
@@ -379,7 +412,7 @@ fn a_get_of_a_pending_windows_lease_starts_the_run_with_five_arguments_and_the_s
     fx.write_hosts(&[
         H::ready(PROJECT),
         H::ready(PROJECT).on(AMD).typed(U_M),
-        H::ready(PROJECT).on(WIN).typed(U_M),
+        H::ready(PROJECT).on(WIN).typed(U_XL),
     ]);
     fx.write_leases(&[L::pending(A, PROJECT).on(WIN)]);
     let detach = FakeDetach::new();
@@ -424,7 +457,7 @@ fn a_get_of_a_pending_lease_on_each_platform_starts_that_platforms_run() {
         fx.write_hosts(&[
             H::ready(PROJECT).typed(type_m(ARM)),
             H::ready(PROJECT).on(AMD).typed(U_M),
-            H::ready(PROJECT).on(WIN).typed(U_M),
+            H::ready(PROJECT).on(WIN).typed(U_XL),
         ]);
         fx.write_leases(&[L::pending(A, PROJECT).on(platform)]);
         let detach = FakeDetach::new();
@@ -456,7 +489,7 @@ fn another_platforms_recent_attempt_does_not_hold_this_platforms_run() {
     fx.install_operator();
     fx.write_hosts(&[
         H::ready(PROJECT).attempted_ago(60),
-        H::ready(PROJECT).on(WIN).typed(U_M),
+        H::ready(PROJECT).on(WIN).typed(U_XL),
     ]);
     fx.write_leases(&[L::pending(A, PROJECT).on(WIN)]);
     let detach = FakeDetach::new();
@@ -478,7 +511,7 @@ fn this_platforms_recent_attempt_holds_its_own_run() {
     // The windows host tried a minute ago and has not succeeded since: no run is due.
     let mut fx = Fx::with_ca();
     fx.install_operator();
-    fx.write_hosts(&[H::ready(PROJECT).on(WIN).typed(U_M).attempted_ago(60)]);
+    fx.write_hosts(&[H::ready(PROJECT).on(WIN).typed(U_XL).attempted_ago(60)]);
     fx.write_leases(&[L::pending(A, PROJECT).on(WIN)]);
     let hosts_before = fx.hosts_bytes();
     let detach = FakeDetach::new();

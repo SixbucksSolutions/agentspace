@@ -1162,7 +1162,7 @@ fn asks_the_region_the_hosts_record_names() {
     let case = Case::new("a region");
     case.host(&[host_record(
         "windows/amd64",
-        Some("g6e.2xlarge"),
+        Some("g6e.4xlarge"),
         Some("eu-west-3"),
     )]);
     case.instance("stopped");
@@ -1274,7 +1274,7 @@ fn needs_a_host() {
 #[test]
 fn checks_the_gpu_before_the_lease_and_the_lease_before_the_instance() {
     let case = Case::new("no GPU and no lease");
-    case.host(&[host_record("windows/amd64", Some("m8a.xlarge"), None)]);
+    case.host(&[host_record("windows/amd64", Some("m8a.4xlarge"), None)]);
     case.leases(&[]);
     case.instance("stopped");
     case.refused(&case.run_desktop(), NO_GPU, &[]);

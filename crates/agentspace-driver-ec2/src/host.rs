@@ -1033,7 +1033,7 @@ mod tests {
             (
                 "windows/amd64",
                 "agent-linux",
-                "m",
+                "xl",
                 &["unsupported_profile"][..],
             ),
             (
@@ -1053,8 +1053,9 @@ mod tests {
             let codes: Vec<&str> = reasons.iter().map(|r| r.code).collect();
             assert_eq!(codes, want, "{platform} {profile} {size}");
         }
-        // The GPU asked is judged with them (D206 G3): `linux/arm64` at `m` has no reason without it.
+        // The GPU asked is judged with them (D206 G3): `linux/arm64` at `xl` has no reason without it.
         let mut r = request("other");
+        r.size = "xl";
         r.gpu = Some("l4");
         assert_eq!(
             place(&f.ctx, &r, &f.detach).unwrap(),
@@ -2306,6 +2307,17 @@ mod tests {
         }
     }
 
+    /// The smallest size every lease of a test MAY ask on `platform` alike, `m`, or `xl` on
+    /// `windows/amd64`, which takes no smaller one (D206 G4b).
+    fn the_size(platform: &str) -> &'static str {
+        if platform == WIN { "xl" } else { "m" }
+    }
+
+    /// The type of [`the_size`] on `platform`.
+    fn the_type(platform: &str) -> &'static str {
+        lease_type_on(platform, the_size(platform), None).unwrap()
+    }
+
     /// A lease of `other` on `platform`, with that platform's profile.
     fn lease_on(platform: &str, l: Lease) -> Lease {
         let mut l = l;
@@ -2383,7 +2395,7 @@ mod tests {
         f.ctx.proxy_override = Some("proxy %h".to_string());
         f.hosts_with(&[
             &rec(AMD, "ready", r#","instance_type":"m8a.xlarge""#),
-            &rec(WIN, "ready", r#","instance_type":"m8a.xlarge""#),
+            &rec(WIN, "ready", r#","instance_type":"m8a.4xlarge""#),
         ]);
         // From v1.05 a lease exactly the size is placed at once only beside another live `ready`
         // lease of the project on its platform (D153 F1), so each host is held by one.
@@ -2398,7 +2410,8 @@ mod tests {
                 "agentspace-host.other.linux-amd64",
             ),
         ] {
-            let Placed::Ready { user: got, .. } = f.place_as(id, platform, "m").unwrap() else {
+            let placed = f.place_as(id, platform, the_size(platform)).unwrap();
+            let Placed::Ready { user: got, .. } = placed else {
                 panic!("Not ready: {platform}");
             };
             assert_eq!(got, user, "{platform}");
@@ -2444,7 +2457,7 @@ mod tests {
         // No entry: unknown on every platform (D191 U1).
         fs::remove_file(f.ctx.home.join(".agentspace").join("projects.json")).unwrap();
         assert_eq!(f.place("other").unwrap(), Placed::UnknownProject);
-        assert_eq!(f.place_on(WIN, "m").unwrap(), Placed::UnknownProject);
+        assert_eq!(f.place_on(WIN, "xl").unwrap(), Placed::UnknownProject);
         assert_eq!(f.registry(), None);
         assert!(f.starts().is_empty());
     }
@@ -2457,7 +2470,7 @@ mod tests {
         f.list_platforms(&[WIN]);
         let before = hosts::read(&f.ctx.home).unwrap();
         let t0 = now();
-        assert_eq!(f.place_on(WIN, "m").unwrap(), Placed::Pending);
+        assert_eq!(f.place_on(WIN, "xl").unwrap(), Placed::Pending);
         let t1 = now();
         let after = hosts::read(&f.ctx.home).unwrap();
         assert_eq!(after.hosts.len(), 3);
@@ -2592,9 +2605,9 @@ mod tests {
         let f = fx();
         f.hosts_with(&[
             ARM_READY_XLARGE,
-            &rec(WIN, "ready", r#","instance_type":"m8a.xlarge""#),
+            &rec(WIN, "ready", r#","instance_type":"m8a.4xlarge""#),
         ]);
-        let mut stored = lease_on(WIN, waiting("other", "m"));
+        let mut stored = lease_on(WIN, waiting("other", "xl"));
         stored.id = "3f2a9c1e-5b7d-4a60-8c11-0d2e4f6a8b90".to_string();
         f.leases(&[live(stored)]);
         let leases_before = fs::read(f.ctx.state_dir.join("leases.json")).unwrap();
@@ -2743,6 +2756,7 @@ mod tests {
     /// host.
     fn holder(id: &str, project: &str, platform: &str) -> Lease {
         let mut l = lease_on(platform, live(holding(project)));
+        l.size = the_size(platform).to_string();
         l.id = id.to_string();
         l.ssh = Some(agentspace_state::Ssh {
             host_alias: format!("agentspace-{project}-{}", &id[..8]),
@@ -2773,13 +2787,14 @@ mod tests {
         }
     }
 
-    /// `other`'s `ready` host on `platform` at the `m` size's type, its last run having succeeded,
-    /// with an instance ID: a host that may be stopped.
+    /// `other`'s `ready` host on `platform` at [`the_type`], `m`'s on Linux and `xl`'s on
+    /// `windows/amd64`, its last run having succeeded, with an instance ID: a host that may be stopped.
     fn ready_m_host(platform: &str) -> String {
-        let (ty, extra) = if platform == "linux/arm64" {
-            ("m9g.xlarge", String::new())
+        let ty = the_type(platform);
+        let extra = if platform == "linux/arm64" {
+            String::new()
         } else {
-            ("m8a.xlarge", format!(r#","platform":"{platform}""#))
+            format!(r#","platform":"{platform}""#)
         };
         let stack = if platform == "linux/arm64" {
             "agentspace-host-other".to_string()
@@ -2813,7 +2828,7 @@ mod tests {
             f.hosts_with(&[&ready_m_host(platform)]);
             let t0 = now();
             assert_eq!(
-                f.place_past_ca(ID2, platform, "m").unwrap(),
+                f.place_past_ca(ID2, platform, the_size(platform)).unwrap(),
                 Placed::Pending,
                 "{platform}"
             );
@@ -2828,10 +2843,10 @@ mod tests {
             );
             let host = f.host_on(platform).unwrap();
             assert_eq!(host.state, HostState::Ready, "{platform}");
-            let want_type = if platform == "linux/arm64" {
-                "m9g.xlarge"
-            } else {
-                "m8a.xlarge"
+            let want_type = match platform {
+                "linux/arm64" => "m9g.xlarge",
+                AMD => "m8a.xlarge",
+                _ => "m8a.4xlarge",
             };
             assert_eq!(host.instance_type.as_deref(), Some(want_type), "{platform}");
             assert_eq!(
@@ -2857,14 +2872,14 @@ mod tests {
     #[test]
     fn a_gpu_lease_on_windows_at_a_gpu_size_is_pending_and_starts_one_run() {
         for gpu in ["l4", "l40s"] {
-            for size in ["m", "l", "xl", "2xl"] {
+            for size in ["xl", "2xl"] {
                 let own = lease_type_on(WIN, size, Some(gpu)).unwrap();
-                for host_type in [None, Some("m8a.xlarge"), Some(own)] {
+                for host_type in [None, Some("m8a.4xlarge"), Some(own)] {
                     let what = format!("{gpu} at {size}, a ready host: {host_type:?}");
                     let f = fx();
                     f.list_platforms(&["linux/arm64", WIN]);
                     if let Some(have) = host_type {
-                        f.hosts_with(&[&ready_m_host(WIN).replace("m8a.xlarge", have)]);
+                        f.hosts_with(&[&ready_m_host(WIN).replace("m8a.4xlarge", have)]);
                     }
                     let mut r = request("other");
                     r.id = ID2;
@@ -2906,7 +2921,9 @@ mod tests {
             f.leases(&[holder(ID6, "other", platform)]);
             let before = f.registry();
             let leases_before = fs::read(f.ctx.state_dir.join("leases.json")).unwrap();
-            let e = f.place_past_ca(ID2, platform, "m").unwrap_err();
+            let e = f
+                .place_past_ca(ID2, platform, the_size(platform))
+                .unwrap_err();
             assert!(
                 e.message.starts_with("agentspace's certificate authority"),
                 "{platform}: the ready path issues"
@@ -2921,13 +2938,9 @@ mod tests {
             // And the table's own answer.
             let key = HostKey::new("other", platform);
             let leases = [holder(ID6, "other", platform)];
-            let ty = if platform == "linux/arm64" {
-                "m9g.xlarge"
-            } else {
-                "m8a.xlarge"
-            };
+            let (size, ty) = (the_size(platform), the_type(platform));
             assert_eq!(
-                on_ready("m", Some(ty), &leases, &key, now()),
+                on_ready(size, Some(ty), &leases, &key, now()),
                 OnReady::Ready,
                 "{platform}"
             );
@@ -2958,7 +2971,7 @@ mod tests {
                 .unwrap();
             let before = f.registry();
             assert_eq!(
-                f.place_past_ca(ID2, platform, "m").unwrap(),
+                f.place_past_ca(ID2, platform, the_size(platform)).unwrap(),
                 Placed::Pending,
                 "{platform}: never ready on the host being stopped"
             );
@@ -3152,20 +3165,20 @@ mod tests {
         let held = [lease_on(WIN, holding("p"))];
         for (have, size, gpu, want) in [
             // A plain lease, by its size alone, on either model.
-            ("g6.xlarge", "s", None, Ready),
-            ("g6.xlarge", "m", None, Ready),
-            ("g6.xlarge", "l", None, Refused),
+            ("g6.4xlarge", "xl", None, Ready),
+            ("g6.8xlarge", "xl", None, Ready),
+            ("g6.4xlarge", "2xl", None, Refused),
             ("g6e.4xlarge", "xl", None, Ready),
             ("g6e.4xlarge", "2xl", None, Refused),
             // A GPU lease on its own model: exactly, larger, smaller.
-            ("g6.2xlarge", "l", Some("l4"), Ready),
-            ("g6.2xlarge", "m", Some("l4"), Ready),
-            ("g6.2xlarge", "xl", Some("l4"), Refused),
-            ("g6e.xlarge", "m", Some("l40s"), Ready),
+            ("g6.8xlarge", "2xl", Some("l4"), Ready),
+            ("g6.8xlarge", "xl", Some("l4"), Ready),
+            ("g6.4xlarge", "2xl", Some("l4"), Refused),
+            ("g6e.4xlarge", "xl", Some("l40s"), Ready),
             // The other model never meets it, however large, nor does a plain host.
-            ("g6.8xlarge", "m", Some("l40s"), Refused),
-            ("g6e.8xlarge", "m", Some("l4"), Refused),
-            ("m8a.8xlarge", "m", Some("l4"), Refused),
+            ("g6.8xlarge", "xl", Some("l40s"), Refused),
+            ("g6e.8xlarge", "xl", Some("l4"), Refused),
+            ("m8a.8xlarge", "xl", Some("l4"), Refused),
         ] {
             assert_eq!(
                 on_windows(size, gpu, have, &held),
@@ -3186,21 +3199,27 @@ mod tests {
         let held = lease_on(WIN, holding("p"));
         // Row 1: a pending GPU lease a run would place holds a plain one it would meet, and the other
         // way round.
-        let gpu_waits = with_gpu(lease_on(WIN, waiting("p", "m")), "l4");
-        let plain_waits = lease_on(WIN, waiting("p", "m"));
+        let gpu_waits = with_gpu(lease_on(WIN, waiting("p", "xl")), "l4");
+        let plain_waits = lease_on(WIN, waiting("p", "xl"));
         for waits in [gpu_waits, plain_waits] {
             for gpu in [None, Some("l4")] {
                 assert_eq!(
-                    on_windows("m", gpu, "g6.xlarge", &[held.clone(), waits.clone()]),
+                    on_windows("xl", gpu, "g6.4xlarge", &[held.clone(), waits.clone()]),
                     OnReady::Pending
                 );
             }
         }
-        // One that no run could place, which only a hand edit makes, holds nothing.
-        for (size, gpu) in [("xs", "l4"), ("s", "l4"), ("m", "a10g")] {
+        // One that no run could place, by a hand edit or of a size no longer taken, holds nothing.
+        for (size, gpu) in [
+            ("xs", "l4"),
+            ("s", "l4"),
+            ("m", "l4"),
+            ("l", "l4"),
+            ("xl", "a10g"),
+        ] {
             let odd = with_gpu(lease_on(WIN, waiting("p", size)), gpu);
             assert_eq!(
-                on_windows("m", None, "g6.xlarge", &[held.clone(), odd]),
+                on_windows("xl", None, "g6.4xlarge", &[held.clone(), odd]),
                 OnReady::Ready,
                 "{size} {gpu}"
             );
@@ -3212,14 +3231,14 @@ mod tests {
         );
         // Row 2: a GPU type is one the map holds on windows/amd64, and on no Linux platform.
         assert_eq!(
-            on_windows("m", Some("l4"), "g6.12xlarge", std::slice::from_ref(&held)),
+            on_windows("xl", Some("l4"), "g6.12xlarge", std::slice::from_ref(&held)),
             OnReady::Pending
         );
         assert_eq!(
             super::on_ready(
                 "m",
                 None,
-                Some("g6.xlarge"),
+                Some("g6.4xlarge"),
                 true,
                 &[lease_on(AMD, holding("p"))],
                 &HostKey::new("p", AMD),
@@ -3244,16 +3263,16 @@ mod tests {
             )
         };
         for (have, size, gpu, want) in [
-            ("m8a.4xlarge", "m", Some("l4"), without("m", "l4")),
-            ("m8a.xlarge", "xl", Some("l40s"), without("xl", "l40s")),
-            ("g6.8xlarge", "m", Some("l40s"), without("m", "l40s")),
-            ("g6e.xlarge", "l", Some("l4"), without("l", "l4")),
-            ("g6.xlarge", "l", Some("l4"), smaller("l")),
-            ("g6.xlarge", "xl", None, smaller("xl")),
-            ("m8a.xlarge", "xl", None, smaller("xl")),
+            ("m8a.8xlarge", "xl", Some("l4"), without("xl", "l4")),
+            ("m8a.4xlarge", "2xl", Some("l40s"), without("2xl", "l40s")),
+            ("g6.8xlarge", "xl", Some("l40s"), without("xl", "l40s")),
+            ("g6e.4xlarge", "2xl", Some("l4"), without("2xl", "l4")),
+            ("g6.4xlarge", "2xl", Some("l4"), smaller("2xl")),
+            ("g6.4xlarge", "2xl", None, smaller("2xl")),
+            ("m8a.4xlarge", "2xl", None, smaller("2xl")),
         ] {
             let f = fx();
-            f.hosts_with(&[&ready_m_host(WIN).replace("m8a.xlarge", have)]);
+            f.hosts_with(&[&ready_m_host(WIN).replace("m8a.4xlarge", have)]);
             f.leases(&[holder(ID6, "other", WIN)]);
             let leases = f.ctx.state_dir.join("leases.json");
             let before = (f.registry(), fs::read(&leases).unwrap());
@@ -3280,21 +3299,21 @@ mod tests {
         let held = [lease_on(WIN, holding("p"))];
         for (have, size, gpu, without, with) in [
             // Exactly, then larger, on each model.
-            ("g6.2xlarge", "l", Some("l4"), Pending, Ready),
-            ("g6.2xlarge", "m", Some("l4"), Pending, Ready),
+            ("g6.8xlarge", "2xl", Some("l4"), Pending, Ready),
+            ("g6.8xlarge", "xl", Some("l4"), Pending, Ready),
             ("g6e.4xlarge", "xl", Some("l40s"), Pending, Ready),
-            ("g6e.4xlarge", "l", Some("l40s"), Pending, Ready),
+            ("g6e.8xlarge", "xl", Some("l40s"), Pending, Ready),
             // Too small, the other model, and no GPU: refused at once.
-            ("g6.2xlarge", "xl", Some("l4"), Refused, Refused),
-            ("g6.2xlarge", "l", Some("l40s"), Refused, Refused),
-            ("m8a.2xlarge", "l", Some("l4"), Refused, Refused),
+            ("g6.4xlarge", "2xl", Some("l4"), Refused, Refused),
+            ("g6.4xlarge", "xl", Some("l40s"), Refused, Refused),
+            ("m8a.4xlarge", "xl", Some("l4"), Refused, Refused),
             // A plain lease, exactly, larger and smaller.
-            ("g6.2xlarge", "l", None, Ready, Ready),
-            ("g6.2xlarge", "m", None, Ready, Ready),
-            ("g6.2xlarge", "xl", None, Refused, Refused),
-            ("m8a.2xlarge", "l", None, Ready, Ready),
-            ("m8a.2xlarge", "s", None, Ready, Ready),
-            ("m8a.2xlarge", "xl", None, Refused, Refused),
+            ("g6.8xlarge", "2xl", None, Ready, Ready),
+            ("g6.8xlarge", "xl", None, Ready, Ready),
+            ("g6.4xlarge", "2xl", None, Refused, Refused),
+            ("m8a.8xlarge", "2xl", None, Ready, Ready),
+            ("m8a.8xlarge", "xl", None, Ready, Ready),
+            ("m8a.4xlarge", "2xl", None, Refused, Refused),
         ] {
             for (full_run, want) in [(false, without), (true, with)] {
                 assert_eq!(
@@ -3308,6 +3327,78 @@ mod tests {
                     Pending,
                     "{size} {gpu:?} on {have}, full run {full_run}, not held"
                 );
+            }
+        }
+    }
+
+    /// The types a Windows host made before D206 G4b can have, which the map no longer holds.
+    const NO_LONGER_MAPPED: [&str; 7] = [
+        "m8a.large",
+        "m8a.xlarge",
+        "m8a.2xlarge",
+        "g6.xlarge",
+        "g6.2xlarge",
+        "g6e.xlarge",
+        "g6e.2xlarge",
+    ];
+
+    /// D206 G4b: a Windows host of a type the map no longer holds meets no lease, so every new lease on
+    /// it is `pending` by row 2, and never refused, whether or not a live `ready` lease holds it. Once
+    /// the lease waits, the run's target is the type it asks for.
+    #[test]
+    fn a_windows_host_of_a_type_no_longer_mapped_answers_every_lease_pending() {
+        // The lease that holds it was made before the rule, at a size no longer taken.
+        let held = [lease_on(WIN, holding("p"))];
+        for have in NO_LONGER_MAPPED {
+            for size in ["xl", "2xl"] {
+                for gpu in [None, Some("l4"), Some("l40s")] {
+                    let what = format!("{size} {gpu:?} on {have}");
+                    for leases in [&held[..], &[]] {
+                        for full_run in [true, false] {
+                            assert_eq!(
+                                on_windows_after(size, gpu, have, full_run, leases),
+                                OnReady::Pending,
+                                "{what}, held {}",
+                                !leases.is_empty()
+                            );
+                        }
+                    }
+                    let mut waits = lease_on(WIN, waiting("p", size));
+                    waits.gpu = gpu.map(str::to_string);
+                    assert_eq!(
+                        resize_target_keyed(&[held[0].clone(), waits], &HostKey::new("p", WIN)),
+                        lease_type_on(WIN, size, gpu),
+                        "{what}"
+                    );
+                }
+            }
+        }
+    }
+
+    /// The same through place: `pending`, with one run started, the record's type left for the run to
+    /// change, and nothing issued.
+    #[test]
+    fn place_on_a_windows_host_of_a_type_no_longer_mapped_is_pending_and_starts_one_run() {
+        for have in NO_LONGER_MAPPED {
+            for is_held in [true, false] {
+                let what = format!("{have}, held {is_held}");
+                let f = fx();
+                f.hosts_with(&[&ready_m_host(WIN).replace("m8a.4xlarge", have)]);
+                if is_held {
+                    f.leases(&[holder(ID6, "other", WIN)]);
+                }
+                assert_eq!(
+                    f.place_past_ca(ID2, WIN, "xl").unwrap(),
+                    Placed::Pending,
+                    "{what}"
+                );
+                let starts = f.starts();
+                assert_eq!(starts.len(), 1, "{what}");
+                assert_eq!(starts[0].args, five(WIN), "{what}");
+                let after = f.host_on(WIN).unwrap();
+                assert_eq!(after.state, HostState::Ready, "{what}");
+                assert_eq!(after.instance_type.as_deref(), Some(have), "{what}");
+                f.nothing_issued();
             }
         }
     }
@@ -3326,29 +3417,32 @@ mod tests {
         }
         use Want::{Issues, Refused, Waits};
         let full_run = r#","full_run_at":"2026-12-25T00:00:00Z"}"#;
-        for (have, gpu, other) in [("g6.2xlarge", "l4", "l40s"), ("g6e.2xlarge", "l40s", "l4")] {
-            for (size, asked, without, with) in [
-                ("l", Some(gpu), Waits, Issues),
-                ("m", Some(gpu), Waits, Issues),
-                ("l", None, Issues, Issues),
-                ("m", None, Issues, Issues),
+        for (family, gpu, other) in [("g6", "l4", "l40s"), ("g6e", "l40s", "l4")] {
+            for (of, size, asked, without, with) in [
+                ("8xlarge", "2xl", Some(gpu), Waits, Issues),
+                ("8xlarge", "xl", Some(gpu), Waits, Issues),
+                ("8xlarge", "2xl", None, Issues, Issues),
+                ("8xlarge", "xl", None, Issues, Issues),
                 (
-                    "xl",
+                    "4xlarge",
+                    "2xl",
                     Some(gpu),
                     Refused("at a smaller size."),
                     Refused("at a smaller size."),
                 ),
                 (
-                    "m",
+                    "8xlarge",
+                    "xl",
                     Some(other),
                     Refused("without that GPU."),
                     Refused("without that GPU."),
                 ),
             ] {
+                let have = format!("{family}.{of}");
                 for (recorded, want) in [(false, without), (true, with)] {
                     let what = format!("{size} {asked:?} on {have}, full run {recorded}");
                     let f = fx();
-                    let mut host = ready_m_host(WIN).replace("m8a.xlarge", have);
+                    let mut host = ready_m_host(WIN).replace("m8a.4xlarge", &have);
                     if recorded {
                         host = host.strip_suffix('}').unwrap().to_string() + full_run;
                     }
@@ -3372,7 +3466,7 @@ mod tests {
                         assert_eq!(starts[0].args, five(WIN), "{what}");
                         let after = f.host_on(WIN).unwrap();
                         assert_eq!(after.state, HostState::Ready, "{what}");
-                        assert_eq!(after.instance_type.as_deref(), Some(have), "{what}");
+                        assert_eq!(after.instance_type.as_deref(), Some(&*have), "{what}");
                         assert_eq!(after.last_success_at, None, "{what}");
                         // A second one is not due, so it waits too and starts nothing.
                         let again = place_checked(&f.ctx, &r, &f.detach, ca_passes);
@@ -3721,7 +3815,7 @@ mod tests {
                 let f = fx();
                 seed(&f);
                 let checked = known(&f, platform);
-                let placed = f.place_on(platform, "m");
+                let placed = f.place_on(platform, the_size(platform));
                 assert_eq!(
                     checked == ProjectCheck::Unknown,
                     placed == Ok(Placed::UnknownProject),

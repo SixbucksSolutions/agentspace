@@ -887,13 +887,20 @@ fn a_plan_lease_gets_its_platforms_default_profile_as_a_size_lease_does() {
         let doc = create_plan(&lab, &plan_with_agents(6), &more).lease_doc();
         assert_eq!(doc["platform"], platform, "{more:?}");
         assert_eq!(doc["profile"], profile, "{more:?}");
+        // 6 agents get m, and xl on windows/amd64, whose hosts have at least 64 GiB (D206 G4b).
+        let wanted = if platform == "windows/amd64" {
+            "xl"
+        } else {
+            "m"
+        };
+        assert_eq!(doc["size"], wanted, "{more:?}");
         let calls = place_calls(&h);
         assert_eq!(calls.len(), 1, "{more:?}");
         assert!(
             matches!(
                 &calls[0],
                 Call::Place { platform: p, profile: f, size, .. }
-                    if p == platform && f == profile && size == "m"
+                    if p == platform && f == profile && size == wanted
             ),
             "{more:?}: {calls:?}"
         );

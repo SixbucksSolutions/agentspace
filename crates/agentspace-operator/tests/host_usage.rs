@@ -143,9 +143,16 @@ fn an_instance_type_of_the_form_and_a_latest_family_passes_the_checks() {
             &no_host("x"),
         );
     }
-    // The amd64 platforms take AMD's 8th generation (D138, O2).
-    for platform in ["linux/amd64", "windows/amd64"] {
-        for good in ["c8a.large", "m8a.4xlarge", "r8a.metal"] {
+    // linux/amd64 takes AMD's 8th generation (D138, O2), and windows/amd64 agentspace's own types
+    // there (D206 G4b).
+    for (platform, types) in [
+        (
+            "linux/amd64",
+            &["c8a.large", "m8a.4xlarge", "r8a.metal"][..],
+        ),
+        ("windows/amd64", &["m8a.4xlarge", "m8a.8xlarge"]),
+    ] {
+        for &good in types {
             assert_failure(
                 &[
                     "deploy",
@@ -187,7 +194,7 @@ fn an_instance_type_of_another_family_is_refused_before_the_host_lookup() {
         );
     }
     // The platform decides: Graviton's families are refused on the amd64 platforms, and AMD's on
-    // linux/arm64, however the platform is given.
+    // linux/arm64, however the platform is given. windows/amd64 has a message of its own (D206 G4b).
     for platform in ["linux/amd64", "windows/amd64"] {
         for bad in [
             "m9g.large",
@@ -206,7 +213,11 @@ fn an_instance_type_of_another_family_is_refused_before_the_host_lookup() {
                     "-InstanceType",
                     bad,
                 ],
-                &not_a_latest_family(platform, bad),
+                &if platform == "windows/amd64" {
+                    not_a_windows_type(bad)
+                } else {
+                    not_a_latest_family(platform, bad)
+                },
             );
         }
     }
@@ -237,8 +248,8 @@ fn an_instance_type_of_another_family_is_refused_before_the_host_lookup() {
     );
 }
 
-/// D206 G7 (#0545): the GPU types pass on `windows/amd64` alone, and one outside the table is refused
-/// there before any host lookup.
+/// D206 G7 (#0545) and G4b (#0573): the GPU types pass on `windows/amd64` alone, and one outside the
+/// table is refused there before any host lookup, a type with under 64 GiB of memory among them.
 #[test]
 fn a_gpu_type_of_the_table_passes_on_windows_amd64_alone() {
     let line = |platform: &'static str, value: &'static str| {
@@ -252,7 +263,7 @@ fn a_gpu_type_of_the_table_passes_on_windows_amd64_alone() {
             value,
         ]
     };
-    for good in ["g6.xlarge", "g6.8xlarge", "g6e.xlarge", "g6e.8xlarge"] {
+    for good in ["g6.4xlarge", "g6.8xlarge", "g6e.4xlarge", "g6e.8xlarge"] {
         assert_failure(
             &line("windows/amd64", good),
             &no_host_on("x", "windows/amd64"),
@@ -261,11 +272,21 @@ fn a_gpu_type_of_the_table_passes_on_windows_amd64_alone() {
             assert_failure(&line(platform, good), &not_a_latest_family(platform, good));
         }
     }
-    for bad in ["g6.12xlarge", "g6.large", "g5.xlarge"] {
-        assert_failure(
-            &line("windows/amd64", bad),
-            &not_a_latest_family("windows/amd64", bad),
-        );
+    for bad in [
+        "g6.12xlarge",
+        "g6.large",
+        "g5.xlarge",
+        "g6.xlarge",
+        "g6.2xlarge",
+        "g6e.xlarge",
+        "g6e.2xlarge",
+        "m8a.large",
+        "m8a.xlarge",
+        "m8a.2xlarge",
+        "c8a.8xlarge",
+        "r8a.4xlarge",
+    ] {
+        assert_failure(&line("windows/amd64", bad), &not_a_windows_type(bad));
     }
 }
 

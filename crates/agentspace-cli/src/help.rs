@@ -66,15 +66,16 @@ Options:
                         and x86_64 for amd64.
   --profile <name>      Default agent-linux, or agent-windows on windows/amd64.
                         Accepts name or name@version.
-  --size <size>         Default m. One of xs, s, m, l, xl or 2xl: at least 2, 2, 4, 8, 16
-                        or 32 vCPUs and 4, 8, 16, 32, 64 or 128 GiB. xs is for linux
-                        only.
+  --size <size>         Default m, or xl on windows/amd64 or with --gpu. One of xs, s,
+                        m, l, xl or 2xl: at least 2, 2, 4, 8, 16 or 32 vCPUs and 4, 8,
+                        16, 32, 64 or 128 GiB. windows/amd64 takes xl and 2xl alone.
   --gpu <model>         A GPU for the lease: l4 or l40s. Needs --platform windows/amd64
-                        and size m or larger. Not with --plan, --board, --epic or
+                        and size xl or 2xl. Not with --plan, --board, --epic or
                         --resident.
   --plan <file>         Size the lease for a plan: a JSON file of turns, stories and
                         subagents. Picks the smallest size that holds its busiest turn,
-                        and at least m from 3 agents. Not with --size.
+                        and at least m from 3 agents, or xl on windows/amd64. Not with
+                        --size.
   --board <id>          Read the plan from an epic on this localswim board, by its UUID.
                         Needs --epic. Only reads the board. Not with --plan or --size.
   --epic <ticket>       The epic's ticket number, as in 52. Its description holds the
@@ -86,16 +87,17 @@ Options:
                         Examples: 8h, 90m, 1h30m, '2 hours', PT8H.
                         A bare number is refused: give a unit.
   --resident            A long-lived lease, such as an architect's between turns.
-                        Size xs by default, or m. TTL 24h by default.
+                        Size xs by default, or m. On windows/amd64 it is xl: give no
+                        --size. TTL 24h by default.
                         Not with --plan, --board or --epic.
   --wait                While the lease is pending, poll as get does, up to 30 minutes,
                         then print it as it stands. Still pending then is not an error.
   -h, --help            Print this help and exit
 
-In v3 only these can be met: linux/arm64 and linux/amd64 with agent-linux,
-windows/amd64 with agent-windows, the sizes s, m, l, xl and 2xl on each, and xs
-on linux/arm64 and linux/amd64.
-A GPU, l4 or l40s, is met on windows/amd64 alone, at m, l, xl and 2xl.
+In v3 only these can be met: linux/arm64 and linux/amd64 with agent-linux, at
+the sizes xs, s, m, l, xl and 2xl, and windows/amd64 with agent-windows, at xl
+and 2xl, since every Windows host has at least 64 GiB of memory.
+A GPU, l4 or l40s, is met on windows/amd64 alone, at xl and 2xl.
 Any other well-formed value gives an unsatisfiable lease, never a substitute.
 So does a plan whose busiest turn, or the turn --turn names, no size holds.
 "##;

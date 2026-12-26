@@ -1240,7 +1240,7 @@ mod tests {
             (
                 &[
                     "--size",
-                    "l",
+                    "xl",
                     "--platform",
                     "windows/amd64",
                     "--gpu",

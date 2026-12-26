@@ -1,13 +1,13 @@
 diff --git a/crates/agentspace-driver-ec2/src/sizes.rs b/crates/agentspace-driver-ec2/src/sizes.rs
-index 8da5270..cf4060d 100644
+index 8f7c063..f31b5e2 100644
 --- a/crates/agentspace-driver-ec2/src/sizes.rs
 +++ b/crates/agentspace-driver-ec2/src/sizes.rs
-@@ -190,7 +190,7 @@ pub fn gpu_of_type(platform: &str, instance_type: &str) -> Option<&'static str>
- /// exactly (D206 G4), or `None` where there is none: on a platform but `windows/amd64`, at `xs` or
- /// `s`, for a size outside [`SIZES`] and for a model outside [`GPUS`].
+@@ -219,7 +219,7 @@ pub fn gpu_of_family_on(platform: &str, instance_type: &str) -> Option<&'static
+ /// exactly (D206 G4, G4b), or `None` where there is none: on a platform but `windows/amd64`, at any
+ /// size under `xl`, for a size outside [`SIZES`] and for a model outside [`GPUS`].
  pub fn gpu_type_on(platform: &str, gpu: &str, size: &str) -> Option<&'static str> {
 -    gpu_types(platform, gpu)?[size_place(size)?]
 +    gpu_types(platform, gpu)?[size_place(size)?.min(4)]
  }
  
- /// The types of the model `gpu` on `platform`, smallest first; none where [`gpu_type_on`] has none.
+ /// The sizes a lease that asks for the GPU `gpu` takes on `platform`, both compared exactly, smallest

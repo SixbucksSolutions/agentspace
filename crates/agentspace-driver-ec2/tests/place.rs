@@ -218,16 +218,17 @@ fn reasons_for(platform: &str, profile: &str, size: &str) -> Vec<(String, String
             ),
         ));
     }
-    // The size: s to 2xl on every supported platform, and xs on linux/arm64 and linux/amd64 alone
-    // (D131). On a platform that is not supported, as for the profile, only a size no supported
+    // The size: s to 2xl on both Linux platforms, with xs (D131), and xl and 2xl alone on
+    // windows/amd64, whose message is its own (D206 G4b). On a platform that is not supported, as for the profile, only a size no supported
     // platform takes.
-    let everywhere = ["s", "m", "l", "xl", "2xl"].contains(&size);
-    let size_is_unsupported = if platform == "windows/amd64" {
-        !everywhere
-    } else {
-        !everywhere && size != "xs"
-    };
-    if size_is_unsupported {
+    if platform == "windows/amd64" {
+        if !["xl", "2xl"].contains(&size) {
+            v.push((
+                "unsupported_size".to_string(),
+                format!("Size '{size}' is not supported on windows/amd64, where every host has at least 64 GiB of memory; it takes sizes xl and 2xl. Ask for one with --size xl, or a larger size."),
+            ));
+        }
+    } else if !["xs", "s", "m", "l", "xl", "2xl"].contains(&size) {
         v.push((
             "unsupported_size".to_string(),
             format!("Size '{size}' is not supported; v0 supports sizes s, m, l, xl and 2xl, and xs on linux/arm64 and linux/amd64."),
@@ -277,10 +278,10 @@ fn run_combinations(fx: &Fx) {
             }
         }
     }
-    // 5 platforms, 5 profiles and 7 sizes, less the 17 requests that ask for nothing unsupported:
+    // 5 platforms, 5 profiles and 7 sizes, less the 14 requests that ask for nothing unsupported:
     // each Linux platform with its own profile and each of the six sizes, and windows/amd64 with
-    // its own and each of s to 2xl (D131, D193).
-    assert_eq!(checked, 5 * 5 * 7 - 17);
+    // its own and each of xl and 2xl (D131, D193, D206 G4b).
+    assert_eq!(checked, 5 * 5 * 7 - 14);
     fx.assert_unchanged(&before, "An unsupported place left a file");
 }
 

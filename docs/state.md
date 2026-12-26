@@ -988,8 +988,10 @@ and its record is what v1.0 wrote for it, byte for byte.
   both, and before `ttl_seconds`. This fixes a record's bytes; a reader MUST NOT depend on member
   order (architect, 2026-12-05, for v1.2-T04, pin P6).
 - **A resident record holds no `sized_for`, `plan` or `plan_source`, and its `size` is `xs` or
-  `m`** (D139 E2): `create --resident` takes no plan and no other size
-  ([lease-api.md, Command lines](lease-api.md#command-lines)). The schema refuses each. It carries
+  `m`, or from v1.15 `xl` when its `platform` is `windows/amd64`** (D139 E2, D206 G4b): `create --resident`
+  takes no plan and no other size, and its default on that platform is `xl`
+  ([lease-api.md, Size](lease-api.md#size)). The schema refuses each. **A program built before that
+  refuses a file that holds a resident `xl` record**, as one built before v1.2 refuses `resident`, below. It carries
   `driver`, as every record `create` writes does.
 - **Only `create` writes it, once, in the record it appends** (architect, 2026-12-05, for v1.2-T04, pin P7). `renew`,
   `release`, and a provisioning run's `place_pending`, placing a lease or answering it
@@ -1750,9 +1752,9 @@ pins P11, P26 and P30):
 it:
 - **`deploy -InstanceType <type>` passes that type, for every host** (D67, D71).
   A `deploy` without it passes the stack's previous value, or the template's default for a host's
-  stack it creates, and from v0.12 the platform's `m` type for a new host of another platform,
-  `m8a.xlarge`, where `linux/arm64`'s stays `m9g.xlarge` (architect, 2026-11-26, for v0.12-T01,
-  pin P41; operator.md owns it). Neither reads `stack-parameters.json`'s `InstanceType`
+  stack it creates, and from v0.12 the type of the platform's default size for a new host of another
+  platform, `m8a.xlarge` on `linux/amd64` and from v1.15 `m8a.4xlarge` on `windows/amd64` (D206 G4b), where
+  `linux/arm64`'s stays `m9g.xlarge` (architect, 2026-11-26, for v0.12-T01, pin P41; operator.md owns it). Neither reads `stack-parameters.json`'s `InstanceType`
   ([Files in the checkout](#files-in-the-checkout)).
 - **A provisioning run's command line is unchanged, `provision -Host <project>`, and from v0.12
   `provision -Host <project> -Platform <os/arch>` for a host of a platform other than

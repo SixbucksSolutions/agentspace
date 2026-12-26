@@ -1461,8 +1461,8 @@ mod tests {
     }
 
     /// No plant is named for it: a stored `resident` that is not `true` makes the
-    /// file not valid, and a resident record with a plan, or of a size other than `xs` or `m`, is
-    /// never written (pin P6; D139 E2).
+    /// file not valid, and a resident record with a plan, or of a size other than `xs` or `m`, or
+    /// `xl` on `windows/amd64` alone, is never written (pin P6; D139 E2, D206 G4b).
     #[test]
     fn a_resident_member_out_of_its_rules_is_refused() {
         let text = text_of(&one(resident()));
@@ -1492,6 +1492,19 @@ mod tests {
             ..resident()
         };
         assert!(serialize(&one(m)).is_ok());
+        for (platform, size, valid) in [
+            ("windows/amd64", "xl", true),
+            ("windows/amd64", "2xl", false),
+            ("windows/amd64", "l", false),
+            ("linux/amd64", "xl", false),
+        ] {
+            let r = Record {
+                platform: platform.to_string(),
+                size: size.to_string(),
+                ..resident()
+            };
+            assert_eq!(serialize(&one(r)).is_ok(), valid, "{platform} {size}");
+        }
     }
 
     // A GPU lease (state.md, What a GPU lease adds; D206 G1, G2).

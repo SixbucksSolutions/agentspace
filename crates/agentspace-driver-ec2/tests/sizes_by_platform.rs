@@ -31,24 +31,42 @@ const M8A: [&str; 5] = [
 /// The sizes `s` to `2xl`, the places 1 to 5 of `SIZES` (D131: `xs` is place 0; D193).
 const S_TO_2XL: [&str; 5] = ["s", "m", "l", "xl", "2xl"];
 
-/// Each platform the table has a column for, with its type for `xs`, none on `windows/amd64`
-/// (D131), and its types for `s` to `2xl`.
-const COLUMNS: [(&str, Option<&str>, [&str; 5]); 3] = [
-    ("linux/arm64", Some("c9g.large"), M9G),
-    ("linux/amd64", Some("c8a.large"), M8A),
-    ("windows/amd64", None, M8A),
+/// The types of `M8A` that `windows/amd64` holds none of: they have less than 64 GiB of memory
+/// (D206 G4b).
+const UNDER_64_GIB: [&str; 3] = ["m8a.large", "m8a.xlarge", "m8a.2xlarge"];
+
+/// A platform the table has a column for: its name, its type for `xs`, if any, and its types for `s`
+/// to `2xl`, each where it has one.
+type Column = (
+    &'static str,
+    Option<&'static str>,
+    [Option<&'static str>; 5],
+);
+
+/// The table's columns. `windows/amd64` has a type for `xl` and `2xl` alone (D206 G4b).
+const COLUMNS: [Column; 3] = [
+    ("linux/arm64", Some("c9g.large"), all_of(M9G)),
+    ("linux/amd64", Some("c8a.large"), all_of(M8A)),
+    (
+        "windows/amd64",
+        None,
+        [None, None, None, Some(M8A[3]), Some(M8A[4])],
+    ),
 ];
 
-/// A platform's whole column, in `SIZES`'s order: its `xs` type, then `s` to `2xl`.
-fn whole(xs: Option<&'static str>, types: [&'static str; 5]) -> [Option<&'static str>; 6] {
+const fn all_of(types: [&'static str; 5]) -> [Option<&'static str>; 5] {
     [
-        xs,
         Some(types[0]),
         Some(types[1]),
         Some(types[2]),
         Some(types[3]),
         Some(types[4]),
     ]
+}
+
+/// A platform's whole column, in `SIZES`'s order: its `xs` type, then `s` to `2xl`.
+fn whole(xs: Option<&'static str>, types: [Option<&'static str>; 5]) -> [Option<&'static str>; 6] {
+    [xs, types[0], types[1], types[2], types[3], types[4]]
 }
 
 fn record(state: &str, project: &str, platform: &str, driver: Option<&str>, size: &str) -> Record {
@@ -90,7 +108,8 @@ fn instance_type_on_gives_each_platforms_column() {
         }
     }
     // The spec's own example.
-    assert_eq!(instance_type_on("windows/amd64", "l"), Some("m8a.2xlarge"));
+    assert_eq!(instance_type_on("windows/amd64", "xl"), Some("m8a.4xlarge"));
+    assert_eq!(instance_type_on("windows/amd64", "l"), None);
     assert_eq!(instance_type_on("linux/amd64", "s"), Some("m8a.large"));
 }
 
@@ -105,8 +124,11 @@ fn xs_is_c8a_large_on_linux_amd64() {
 }
 
 #[test]
-fn xs_has_no_type_on_windows_amd64() {
-    assert_eq!(instance_type_on("windows/amd64", "xs"), None);
+fn a_size_under_xl_has_no_type_on_windows_amd64() {
+    // D131 for `xs`, and D206 G4b for the rest: no host of that platform has under 64 GiB.
+    for size in ["xs", "s", "m", "l"] {
+        assert_eq!(instance_type_on("windows/amd64", size), None, "{size}");
+    }
 }
 
 #[test]
@@ -119,6 +141,17 @@ fn a_c8a_large_host_meets_xs_and_not_s() {
 fn no_windows_type_meets_xs() {
     for ty in M8A.into_iter().chain(["c8a.large"]) {
         assert!(!meets_on("windows/amd64", ty, "xs"), "{ty}");
+    }
+}
+
+#[test]
+fn a_type_under_64_gib_meets_no_size_on_windows_amd64_and_its_own_on_linux_amd64() {
+    // D206 G4b: the map holds none of them for that platform, so such a host is one it does not know.
+    for (ty, own) in UNDER_64_GIB.into_iter().zip(["s", "m", "l"]) {
+        for size in SIZES {
+            assert!(!meets_on("windows/amd64", ty, size), "{ty} {size}");
+        }
+        assert!(meets_on("linux/amd64", ty, own), "{ty} {own}");
     }
 }
 
@@ -199,7 +232,7 @@ fn the_first_four_judgments_mean_linux_arm64() {
 #[test]
 fn meets_on_is_each_columns_truth_table() {
     // A type meets a size when its place is at or after the size's, and the column has a type for
-    // the size: on windows/amd64, no type meets xs (D131).
+    // the size: on windows/amd64, no type meets a size under xl (D131, D206 G4b).
     let mut cases = 0;
     for (platform, xs, types) in COLUMNS {
         let column = whole(xs, types);
@@ -215,17 +248,17 @@ fn meets_on_is_each_columns_truth_table() {
             }
         }
     }
-    assert_eq!(cases, 102);
+    assert_eq!(cases, 84);
 }
 
 #[test]
 fn the_specs_own_examples_of_meets_on() {
     // driver.md: `meets_on("linux/amd64", "m8a.2xlarge", "m")` is true,
     // `meets_on("linux/amd64", "m9g.2xlarge", "m")` is false and
-    // `meets_on("windows/amd64", "m8a.xlarge", "l")` is false.
+    // `meets_on("windows/amd64", "m8a.4xlarge", "2xl")` is false.
     assert!(meets_on("linux/amd64", "m8a.2xlarge", "m"));
     assert!(!meets_on("linux/amd64", "m9g.2xlarge", "m"));
-    assert!(!meets_on("windows/amd64", "m8a.xlarge", "l"));
+    assert!(!meets_on("windows/amd64", "m8a.4xlarge", "2xl"));
 }
 
 #[test]
@@ -268,11 +301,17 @@ fn meets_on_is_false_for_a_missing_type_a_type_in_another_case_and_a_size_outsid
         for size in SIZES {
             assert!(!meets_on(platform, "", size), "{platform} empty type");
             assert!(
-                !meets_on(platform, &types[3].to_uppercase(), size),
+                !meets_on(
+                    platform,
+                    &types[3]
+                        .expect("Every column has an xl type")
+                        .to_uppercase(),
+                    size
+                ),
                 "{platform} case"
             );
         }
-        for ty in types {
+        for ty in types.into_iter().flatten() {
             for size in ["xxl", "XL", "", " m"] {
                 assert!(!meets_on(platform, ty, size), "{platform} {ty} {size:?}");
             }
@@ -289,22 +328,21 @@ fn resize_target_gives_the_largest_pending_size_in_the_hosts_column() {
         assert_eq!(resize_target_keyed(&[], &key), None, "{platform}");
         for (size, want) in S_TO_2XL.into_iter().zip(types) {
             let one = [pending_on("swimcoach", platform, size)];
-            assert_eq!(
-                resize_target_keyed(&one, &key),
-                Some(want),
-                "{platform} {size}"
-            );
+            assert_eq!(resize_target_keyed(&one, &key), want, "{platform} {size}");
         }
+        // The largest of several, wherever it stands: on windows/amd64 a size with no type there is
+        // passed over (D206 G4b).
+        let (smallest, between, largest, target) = if platform == "windows/amd64" {
+            ("l", "xl", "2xl", types[4])
+        } else {
+            ("s", "m", "l", types[2])
+        };
         let several = [
-            pending_on("swimcoach", platform, "s"),
-            pending_on("swimcoach", platform, "l"),
-            pending_on("swimcoach", platform, "m"),
+            pending_on("swimcoach", platform, smallest),
+            pending_on("swimcoach", platform, largest),
+            pending_on("swimcoach", platform, between),
         ];
-        assert_eq!(
-            resize_target_keyed(&several, &key),
-            Some(types[2]),
-            "{platform}"
-        );
+        assert_eq!(resize_target_keyed(&several, &key), target, "{platform}");
     }
 }
 

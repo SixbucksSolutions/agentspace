@@ -242,9 +242,9 @@ Use-PvLab -Name "M10 (driver.md#lock-order): With the check holding hosts\<proje
 }
 
 # ---- M11 ----------------------------------------------------------------------------------------------------
-Use-PvLab -Name "M11 (driver.md#starting-a-provisioning-run, pin P32): With a stored pending windows/amd64 lease and its host's record ready at the m type with no last_attempt_at," -Body {
+Use-PvLab -Name "M11 (driver.md#starting-a-provisioning-run, pin P32): With a stored pending windows/amd64 lease and its host's record ready at the xl type with no last_attempt_at," -Body {
   param($lab)
-  $records = @((New-HsHost $script:HsArm 'm'), (New-HsHost $script:HsWin 'm'))
+  $records = @((New-HsHost $script:HsArm 'm'), (New-HsHost $script:HsWin 'xl'))
   [void](Set-LpHosts -Lab $lab -Records $records)
   $lease = New-LpLeaseRecord -State 'pending' -Project $script:HsProject -Platform $script:HsWin
   Set-LpLeases -Lab $lab -Records @($lease)
@@ -267,7 +267,7 @@ Use-PvLab -Name "M11 (driver.md#starting-a-provisioning-run, pin P32): With a st
   else {
     $time = [string]$rec['last_attempt_at']
     if (-not (Test-PvTimeBetween -Time $time -Before $start -After $end)) { $p.Add('last_attempt_at is not within the command''s run') }
-    $after = @($records[0], (New-HsHost $script:HsWin 'm' $time))
+    $after = @($records[0], (New-HsHost $script:HsWin 'xl' $time))
     foreach ($x in (Get-PvHostsTextProblems -Lab $lab -Expected (New-LpHostsText -Records $after))) { $p.Add($x) }
   }
   foreach ($x in (Get-LpStartedOnceProblems -StandIn $standIn -Project $script:HsProject -Platform $script:HsWin)) { $p.Add($x) }
@@ -347,21 +347,22 @@ Use-PvLab -Name "X3 ($where, D66, D131): With no live lease and the linux/amd64 
 
 # ---- X4 -----------------------------------------------------------------------------------------------------
 # xs is unsupported on windows/amd64 whatever its registry holds (driver.md, "What it supports": a size MUST be unsupported_size when the platform's column has no type for it),
-# so the answer is the same with a ready windows/amd64 record, at s or at m, and with no registry, and the registry is never read for it.
+# so the answer is the same with a ready windows/amd64 record, at xl's type or at a smaller one that the map holds no more (D206 G4b),
+# and with no registry, and the registry is never read for it.
 foreach ($arm in @(
-    @{ Label = 'a ready windows/amd64 record at the s type'; Records = @('s'); Plants = '(plants p11-xs-after-s, p14-msg-no-xs, p16-xs-on-windows)' },
-    @{ Label = 'a ready windows/amd64 record at the m type'; Records = @('m'); Plants = '(plants p11-xs-after-s, p14-msg-no-xs, p16-xs-on-windows)' },
-    @{ Label = 'no hosts.json at all, and the project listed for linux/amd64 alone'; Records = @(); Plants = '(plants p11-xs-after-s, p14-msg-no-xs, p16-xs-on-windows)' })) {
+    @{ Label = 'a ready windows/amd64 record at the xl type'; Records = @($script:LpPlatform[$script:HsWin].Type['xl']); Plants = '(plants p16-xs-on-windows, ws1-win-column-keeps-l, ws7-win-message-linux-form)' },
+    @{ Label = 'a ready windows/amd64 record at m8a.large, which the map holds no more'; Records = @('m8a.large'); Plants = '(plants p16-xs-on-windows, ws1-win-column-keeps-l, ws7-win-message-linux-form)' },
+    @{ Label = 'no hosts.json at all, and the project listed for linux/amd64 alone'; Records = @(); Plants = '(plants p16-xs-on-windows, ws1-win-column-keeps-l, ws7-win-message-linux-form)' })) {
   $sub = $arm
   Use-PvLab -Name "X4 (driver.md#what-it-supports, D131): With $($sub.Label)," -Body {
     param($lab)
-    if ($sub.Records.Count -gt 0) { [void](Set-LpHosts -Lab $lab -Records @((New-HsHost $script:HsWin $sub.Records[0]))) }
+    if ($sub.Records.Count -gt 0) { [void](Set-LpHosts -Lab $lab -Records @((New-LpHostRecord -Project $script:HsProject -Platform $script:HsWin -InstanceType $sub.Records[0]))) }
     # With no record, the project is known to agentspace by the list alone (v1.13), which names it for linux/amd64.
     else { Set-ConformanceListedElsewhere -ConformanceHome $lab -Name $script:HsProject }
     $standIn = New-PvStandIn -Lab $lab -Name 'tripwire'
     $before = Get-LpSnapshot $lab
     $run = Invoke-LpCreate -Lab $lab -Project $script:HsProject -Extra @('--platform', $script:HsWin, '--size', 'xs') -StandIn $standIn
-    $p = Get-LpUnsatProblems -Run $run -Project $script:HsProject -Codes @('unsupported_size') -Messages @((Get-LpSizeMessage 'xs')) -Platform $script:HsWin -ProfileName 'agent-windows' -Size 'xs'
+    $p = Get-LpUnsatProblems -Run $run -Project $script:HsProject -Codes @('unsupported_size') -Messages @((Get-LpWindowsSizeMessage 'xs')) -Platform $script:HsWin -ProfileName 'agent-windows' -Size 'xs'
     foreach ($x in (Get-LpChangeProblems -Before $before -After (Get-LpSnapshot $lab) -NewRecords 1 -NewFiles 0)) { $p.Add($x) }
     if ($sub.Records.Count -eq 0 -and (Test-Path -LiteralPath (Get-PvHostsPath $lab))) { $p.Add('hosts.json was made') }
     foreach ($x in (Get-PvNoStartProblems -StandIn $standIn)) { $p.Add($x) }

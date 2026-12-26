@@ -67,7 +67,7 @@ impl HostPlatform for Windows {
     }
 
     fn new_stack_instance_type(&self) -> Option<&'static str> {
-        Some("m8a.xlarge")
+        Some("m8a.4xlarge")
     }
 
     fn new_stack_extra_parameters(&self) -> &'static [&'static str] {
