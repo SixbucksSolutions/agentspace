@@ -811,6 +811,7 @@ try { [IO.File]::WriteAllText($installWarnings, '') } catch { }
 # 4. The host agent's files, each replaced; idle.conf only when it differs.
 $installs = @(
     @('agentspace-boot.ps1', $agentspaceDir),
+    @('agentspace-dcv.ps1', $agentspaceDir),
     @('agentspace-patch.ps1', $agentspaceDir),
     @('agentspace-patch-check.ps1', $agentspaceDir),
     @('agentspace-idle-check.ps1', $agentspaceDir),
