@@ -11535,6 +11535,16 @@ path that restarts the host (N10; architect, 2026-11-26, for v0.12-T02, pin P16)
 `NoAutoRebootWithLoggedOnUsers` 1. The Windows Update Agent's API still searches and installs with
 them set. Defender's security intelligence update and the Windows App Runtime, which the spike saw
 Windows install by itself with no restart, are left alone.
+- **What may still install on a first boot, and why nothing holds it back** (D206 W2a; #0553). On the first boot
+  of three `windows/amd64` hosts, two with a GPU and one without, read from Windows Update's history and the System
+  log on 2026-12-26, the same two updates installed, both after the first boot's switch-off, and in the one first boot
+  that lasted more than an hour nothing came after them:
+  - **Defender's security intelligence** (KB2267602), which Defender asks for by itself, whatever the policy says.
+  - **Defender's platform** (KB4052623), which agentspace's own patch run asks for, as it asks for any update.
+
+  Neither asked for a restart, and Windows' own updater installed nothing. **They MUST NOT be held back**: they keep a
+  new host's virus protection current, and only the patch run restarts a host. **Later, on a GPU host, the Microsoft Store
+  also brought NVIDIA's Control Panel**, an app and no Windows update, which asked for no restart either.
 - **`NoAutoUpdate` 1 turns off Windows' own installs as well as its restarts**, and that is
   accepted (pin P16): every start of the host runs the patch task (D96), and a host starts with
   each lease's first connection, so the boot's patch run is the host's one updater. A host that
