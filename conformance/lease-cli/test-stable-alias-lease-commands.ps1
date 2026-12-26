@@ -129,7 +129,7 @@ function Get-SaStdoutProblems {
 # schema, through the home.
 function Set-SaHosts {
   param([Parameter(Mandatory)]$Lab, [Parameter(Mandatory)][string[]]$Records)
-  $swimcoach = '{"project":"swimcoach","stack":"agentspace-host-swimcoach","state":"ready","instance_type":"m9g.xlarge"}'
+  $swimcoach = '{"project":"swimcoach","stack":"agentspace-host-swimcoach","state":"ready","instance_id":"' + $script:ConformanceInstanceId + '","instance_type":"m9g.xlarge"}'
   $text = '{"version":0,"hosts":[' + ((@($swimcoach) + $Records) -join ',') + ']}' + "`n"
   if (-not (Test-ConformanceSchema -Json $text.TrimEnd("`n") -Schema 'state/hosts.state.schema.json')) { throw 'The check wrote a hosts.json that does not validate against its schema.' }
   Write-PvText -Lab $Lab -Path (Get-PvHostsPath $Lab) -Text $text

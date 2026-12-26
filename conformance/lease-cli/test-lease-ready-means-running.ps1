@@ -91,13 +91,14 @@ $lockSec = 'lease-api.md#concurrency-and-atomicity'
 
 # --- What the cases write ---------------------------------------------------------------------------------------
 
-# One host record of the project, in state.md's order: project, platform (off linux/arm64), stack, state, instance_type,
-# last_attempt_at, last_success_at. State is always `ready` here.
+# One host record of the project, in state.md's order: project, platform (off linux/arm64), stack, state, instance_id,
+# instance_type, last_attempt_at, last_success_at. State is always `ready` here, and the ID the harness's made-up one, by
+# which a ready create names its host (#0585; D210 Y4).
 function New-KrHost {
   param([Parameter(Mandatory)][string]$Platform, [Parameter(Mandatory)][string]$InstanceType, [string]$LastAttemptAt, [string]$LastSuccessAt)
   $s = '{"project":"' + $script:KrProject + '"'
   if ($Platform -cne $script:KrArm) { $s += ',"platform":"' + $Platform + '"' }
-  $s += ',"stack":"' + (Get-LpStack -Project $script:KrProject -Platform $Platform) + '","state":"ready","instance_type":"' + $InstanceType + '"'
+  $s += ',"stack":"' + (Get-LpStack -Project $script:KrProject -Platform $Platform) + '","state":"ready","instance_id":"' + $script:ConformanceInstanceId + '","instance_type":"' + $InstanceType + '"'
   if ($LastAttemptAt) { $s += ',"last_attempt_at":"' + $LastAttemptAt + '"' }
   if ($LastSuccessAt) { $s += ',"last_success_at":"' + $LastSuccessAt + '"' }
   return $s + '}'

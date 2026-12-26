@@ -1,7 +1,8 @@
 diff --git a/crates/agentspace-cli/src/commands/create.rs b/crates/agentspace-cli/src/commands/create.rs
+index ab50fed..c8cb600 100644
 --- a/crates/agentspace-cli/src/commands/create.rs
 +++ b/crates/agentspace-cli/src/commands/create.rs
-@@ -422,7 +422,6 @@ fn create_once(
+@@ -433,7 +433,6 @@ fn create_once(
      let paths = paths(world)?;
      let dir = state_dir(&paths, Sub::Create)?;
      known_project::check(world, &paths, &req.project, &req.platform)?;
@@ -9,15 +10,16 @@ diff --git a/crates/agentspace-cli/src/commands/create.rs b/crates/agentspace-cl
      let checked = flag(cmd, WAIT).map(|_| (world.now)());
      let held = lock(dir).map_err(store_error)?;
      // The clock is read once the lock is held, never before a wait on it.
-@@ -497,6 +496,7 @@ fn create_once(
+@@ -509,6 +508,7 @@ fn create_once(
          );
      }
      drop(held);
 +    sign_in::check(world, &paths, Sub::Create, "No lease was made.")?;
-     Ok((doc, checked))
- }
- 
+     // With the lock let go, since the call can take seconds (D210 Y4). Its failure fails no `create`.
+     if ready && let Some(record) = next.leases.last() {
+         name_host(world, &paths, dir, record);
 diff --git a/crates/agentspace-cli/src/commands/renew.rs b/crates/agentspace-cli/src/commands/renew.rs
+index 039e4b7..5f7f9f2 100644
 --- a/crates/agentspace-cli/src/commands/renew.rs
 +++ b/crates/agentspace-cli/src/commands/renew.rs
 @@ -42,7 +42,6 @@ pub fn renew(cmd: &ParsedCommand, world: &World<'_>) -> Result<Value, LeaseError
@@ -39,6 +41,7 @@ diff --git a/crates/agentspace-cli/src/commands/renew.rs b/crates/agentspace-cli
      if renewed.is_ok() {
          super::reach::reach(Sub::Renew, &next.leases[index], world);
 diff --git a/crates/agentspace-cli/src/commands/touch.rs b/crates/agentspace-cli/src/commands/touch.rs
+index 8e9db3b..5af04f3 100644
 --- a/crates/agentspace-cli/src/commands/touch.rs
 +++ b/crates/agentspace-cli/src/commands/touch.rs
 @@ -50,7 +50,6 @@ pub fn touch(cmd: &ParsedCommand, world: &World<'_>) -> Result<Value, LeaseError

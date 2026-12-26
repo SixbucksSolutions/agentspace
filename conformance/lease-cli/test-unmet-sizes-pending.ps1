@@ -90,8 +90,9 @@ function New-SqRecord {
   return $r
 }
 
-# swimcoach's record, ready, with instance_type when one is given.
-function New-SqSwimcoach { param([string]$InstanceType) New-SqRecord -Project 'swimcoach' -State 'ready' -InstanceType $InstanceType }
+# swimcoach's record, ready, with the made-up instance ID, by which a ready create names its host (#0585; D210 Y4), and
+# with instance_type when one is given.
+function New-SqSwimcoach { param([string]$InstanceType) New-SqRecord -Project 'swimcoach' -State 'ready' -InstanceId $script:SqInstanceId -InstanceType $InstanceType }
 
 # The registry's text: compact, with one line feed.
 function Get-SqHostsText {

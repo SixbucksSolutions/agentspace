@@ -568,8 +568,16 @@ function Test-SuccessWriteFails($C) {
     $pathOk = $false
     Add-SGateProblems $p $ctx
     if ($null -eq $r) { $p.Add('The run was not collected') } else { Add-HpRunProblems $p $r 0 }
-    if ((Get-HpLogShape $log) -cne "$startSteps,place done placed=1,success failed,run done") { $p.Add("The log's lines are not: $startSteps, place done placed=1, success failed, run done (they are: $(Get-HpLogShape $log))") }
+    # The host is named between the placing and the success's write (E1.15-T02-S14), and with no record to read the naming knows no
+    # instance, so it is one more line there.
+    $noRecord = $C.Mode -cin 'invalid', 'gone'
+    $wantShape = "$startSteps,place done placed=1" + $(if ($noRecord) { ',name failed' }) + ',success failed,run done'
+    if ((Get-HpLogShape $log) -cne $wantShape) { $p.Add("The log's lines are not: $wantShape (they are: $(Get-HpLogShape $log))") }
     else {
+      if ($noRecord) {
+        $nf = @($log.Lines | Where-Object { $_.Step -ceq 'name' })[0]
+        if ("name failed$($nf.Rest)" -cne (Get-CnLogLine -Why 'not-known')) { $p.Add("The line of the host that was not named is not: $(Get-CnLogLine -Why 'not-known')") }
+      }
       $sf = @($log.Lines | Where-Object { $_.Step -ceq 'success' })[0]
       $m = [regex]::Match($sf.Rest, $C.Pattern)
       if (-not $m.Success) { $p.Add('The success failed line''s reason is not the registry''s message, as the log gives it') }

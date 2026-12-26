@@ -64,6 +64,7 @@ fn a_deploy_whose_cli_writes_to_stdout_passes_it_through_and_goes_on_to_step_5()
         Some("a line on the CLI's stderr\n"),
         Some(0),
     );
+    rig.ok("ec2-create-tags", "");
     let out = rig
         .op(&["deploy", "-Host", "swimcoach"])
         .timeout(DEADLINE)
@@ -99,9 +100,10 @@ fn a_deploy_whose_cli_writes_to_stdout_passes_it_through_and_goes_on_to_step_5()
         [
             "cloudformation-describe-stacks",
             "cloudformation-deploy",
-            "cloudformation-describe-stacks"
+            "cloudformation-describe-stacks",
+            "ec2-create-tags"
         ],
-        "deploy's three AWS calls, in order, and nothing of sync's after its failure"
+        "deploy's four AWS calls, in order, and nothing of sync's after its failure"
     );
 }
 

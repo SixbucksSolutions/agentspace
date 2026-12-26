@@ -218,7 +218,7 @@ function Test-ListIgnored {
 }
 $garbage = "this is not json`n"
 Test-ListIgnored -Label 'With a project list that is not valid, a create for swimcoach whose ordinary record is ready answers ready' -Project 'swimcoach' -ProjectsText $garbage `
-  -Records @('{"project":"swimcoach","stack":"agentspace-host-swimcoach","state":"ready","instance_type":"m9g.xlarge"}') -NoSwimcoachRecord -Expect 'ready'
+  -Records @(('{"project":"swimcoach","stack":"agentspace-host-swimcoach","state":"ready","instance_id":"' + $script:ConformanceInstanceId + '","instance_type":"m9g.xlarge"}')) -NoSwimcoachRecord -Expect 'ready'
 Test-ListIgnored -Label 'With a project list that is not valid, a create for a project whose record is creating answers pending' -Project 'agentspace' -ProjectsText $garbage `
   -Records @((New-PvHostRecord -Project 'agentspace' -State 'creating' -LastAttemptAt (Get-PvAgo 60))) -Expect 'pending'
 Test-ListIgnored -Label 'With a project list of two entries of one name, a create for a project whose record is creating answers pending' -Project 'agentspace' `

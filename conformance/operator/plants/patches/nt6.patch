@@ -1,0 +1,15 @@
+diff --git a/crates/agentspace-driver-ec2/src/console_name.rs b/crates/agentspace-driver-ec2/src/console_name.rs
+index 53a1975..7ebe7ec 100644
+--- a/crates/agentspace-driver-ec2/src/console_name.rs
++++ b/crates/agentspace-driver-ec2/src/console_name.rs
+@@ -109,7 +109,9 @@ pub fn form(project: &str, platform: &str, last: &str) -> Option<String> {
+ pub fn last_part(host: &Named<'_>) -> Option<String> {
+     match number_in_list(host.home, &host.key.project, &host.key.platform) {
+         StableNumber::Listed(n) if n > 0 => Some(format!("host-{n:03}")),
+-        StableNumber::Listed(_) | StableNumber::NotListed | StableNumber::Unreadable => None,
++        StableNumber::Listed(_) | StableNumber::NotListed | StableNumber::Unreadable => {
++            Some("host-001".to_owned())
++        }
+     }
+ }
+ 

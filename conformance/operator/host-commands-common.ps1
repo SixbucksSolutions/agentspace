@@ -16,6 +16,7 @@
 # "The program under test is untrusted": a stand-in's own writes). Every other write and delete that
 # this file makes calls Assert-ConformancePath as the path argument of that very call.
 . (Join-Path $PSScriptRoot 'helpers.ps1')
+. (Join-Path $PSScriptRoot '..\console-name-common.ps1')
 
 # Made-up identifiers. None matches i-0[0-9a-f]{8,16}, and none is a real one.
 $script:IdBox = 'i-1234567890abcdef0'
@@ -819,6 +820,11 @@ function Get-CallPatchPoll([string]$Id, [string]$CommandId = $script:PatchWaitCo
 function Get-PatchWaitCalls([string]$Id, [string]$CommandId = $script:PatchWaitCommandId) { @((Get-CallSsm $Id), (Get-CallPatchSend $Id), (Get-CallPatchPoll $Id $CommandId)) }
 function Get-CallStop([string]$Id) { "ec2 stop-instances --region us-east-2 --output json --instance-ids $Id" }
 function Get-CallStart([string]$Id) { "ec2 start-instances --region us-east-2 --output json --instance-ids $Id" }
+# The one call that names a host in the EC2 console, which a deploy that succeeded makes right after its step 5 (docs/operator.md,
+# "The host's name in the EC2 console"; E1.15-T02-S14, #0585). It is a list and never one string, since the name holds spaces.
+# $Number is 0 for a host with no number, which every host here has unless its case writes a project list: Reset-HostCase leaves
+# none. The stand-in answers the call with its default, exit 0 and no output.
+function Get-CallTags([string]$Id, [string]$Project = 'agentspace', [string]$Platform = 'linux/arm64', [int]$Number = 0, [string]$Region = 'us-east-2') { Get-CnCallArguments -InstanceId $Id -Project $Project -Platform $Platform -Number $Number -Region $Region }
 function Get-CallModify([string]$Id, [long]$Size) { "ec2 modify-volume --region us-east-2 --output json --volume-id $(Get-VolumeOf $Id) --size $Size" }
 function Get-StatusLines([string]$Id, [string]$State = 'running', [string]$Type = 'm9g.xlarge', [long]$Size = 20, [string]$Ssm = 'online') {
   Join-Lines @("Instance  $Id", "State     $State", "Type      $Type", "Disk      $Size GiB gp3 ($(Get-VolumeOf $Id))", "SSM       $Ssm")

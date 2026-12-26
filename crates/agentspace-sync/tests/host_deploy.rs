@@ -43,7 +43,7 @@ fn a_new_hosts_stack_is_created_with_only_the_creation_parameters() {
         let aws = log.calls("aws");
 
         // The existence check first, then the image's read (D111), then the deploy, then the
-        // output's read, then sync's start.
+        // output's read, then the host's name in the console (D210), then sync's start.
         rig.same_list(
             "The existence check",
             &aws[0].args,
@@ -64,7 +64,7 @@ fn a_new_hosts_stack_is_created_with_only_the_creation_parameters() {
         );
         rig.same_list(
             "The first call of sync's start-and-wait, for the instance the stack made",
-            &aws[4].args,
+            &aws[5].args,
             &describe_instances_args(ID2),
         );
 
@@ -101,7 +101,7 @@ fn a_new_hosts_stack_is_created_with_only_the_creation_parameters() {
             log.watched("aws", 5, "hosts.json")
                 .unwrap_or("")
                 .contains(&format!("\"instance_id\":\"{ID2}\"")),
-            "The record MUST hold the instance ID the stack's output names before sync starts it",
+            "The record MUST hold the instance ID the stack's output names before the host is named and started",
         );
         let record = rig.record(PROJECT);
         rig.check(
@@ -280,7 +280,7 @@ fn a_leftover_instance_id_cache_is_never_read_and_is_left_as_it_was() {
         let log = rig.log();
         rig.same_list(
             "The first call of sync's start-and-wait",
-            &log.calls("aws")[3].args,
+            &log.calls("aws")[4].args,
             &describe_instances_args(ID2),
         );
         rig.check(

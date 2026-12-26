@@ -55,10 +55,10 @@ Invoke-HostFile -FileName 'test-unmet-host-deploy-registry.ps1' -Body {
   $deploying = "Deploying stack '$stack' in us-east-2..."
   $registryIs = { param($Want, [string]$What) if (-not (Test-SameBytes (Get-FileBytesOrNull $fx.HostsFile) (Get-HostsBytes $Want))) { "hosts.json is not $What" } }
   # The calls a `deploy -Host` of a new stack that succeeds makes: the existence check, the read of the linux/arm64
-  # image's public parameter (pin L2), the deploy, the read of the stack's output, then sync's start-and-wait of a
-  # running host launched long ago.
+  # image's public parameter (pin L2), the deploy, the read of the stack's output, the call that names the host in the EC2
+  # console (here with no number, as there is no project list), then sync's start-and-wait of a running host launched long ago.
   # Then the patch wait's three Session Manager calls, which sync makes after its install (operator.md, The patch wait).
-  $fullCalls = @((Get-CallStack $stack), (Get-CallGetParameter $armParameter), (Get-DeployCall $stack $createOverrides), (Get-CallStack $stack), (Get-CallDescribe $idNew), (Get-CallDescribe $idNew)) + @(Get-PatchWaitCalls $idNew)
+  $fullCalls = @((Get-CallStack $stack), (Get-CallGetParameter $armParameter), (Get-DeployCall $stack $createOverrides), (Get-CallStack $stack), (Get-CallTags $idNew), (Get-CallDescribe $idNew), (Get-CallDescribe $idNew)) + @(Get-PatchWaitCalls $idNew)
   function Set-FullFlow([string[]]$Records, $StackSteps) {
     Set-HostsRecords $Records
     Set-AwsScenario (Merge-Scenario (Get-HealthyAnswers -Id $script:IdNew) @{ "cloudformation describe-stacks $stack" = @($StackSteps) })
@@ -73,7 +73,7 @@ Invoke-HostFile -FileName 'test-unmet-host-deploy-registry.ps1' -Body {
   }
   Test-HostCase "${d}: step 5 removes the old instance ID from the record before it reads the stack, so the ID comes from the stack as the deploy left it, never from the record" @('deploy', '-Host', 'agentspace') @{
     Exit = 0
-    Calls = @((Get-CallStack $stack), (Get-DeployCall $stack), (Get-CallStack $stack), (Get-CallDescribe $idNew), (Get-CallDescribe $idNew)) + @(Get-PatchWaitCalls $idNew); SshCalls = 'any'; ScpCalls = 'any'
+    Calls = @((Get-CallStack $stack), (Get-DeployCall $stack), (Get-CallStack $stack), (Get-CallTags $idNew), (Get-CallDescribe $idNew), (Get-CallDescribe $idNew)) + @(Get-PatchWaitCalls $idNew); SshCalls = 'any'; ScpCalls = 'any'
     Check = { param($run, $started)
       $c = @(Get-AwsCalls)
       if ($c.Count -ge 3) {
@@ -94,7 +94,7 @@ Invoke-HostFile -FileName 'test-unmet-host-deploy-registry.ps1' -Body {
   $swStack = 'agentspace-host-swimcoach'
   Test-HostCase "${d}: deploy -Host swimcoach writes the new instance ID into swimcoach's record and prints Instance: <id>; the existence check finds the stack, so no image is read" @('deploy', '-Host', 'swimcoach') @{
     Exit = 0; StderrLines = @("Deploying stack '$swStack' in us-east-2...", "Instance: $idNew"); SshCalls = 'any'; ScpCalls = 'any'
-    Calls = @((Get-CallStack $swStack), (Get-DeployCall $swStack), (Get-CallStack $swStack), (Get-CallDescribe $idNew), (Get-CallDescribe $idNew)) + @(Get-PatchWaitCalls $idNew)
+    Calls = @((Get-CallStack $swStack), (Get-DeployCall $swStack), (Get-CallStack $swStack), (Get-CallTags $idNew -Project 'swimcoach'), (Get-CallDescribe $idNew), (Get-CallDescribe $idNew)) + @(Get-PatchWaitCalls $idNew)
     Check = { param($run, $started)
       $c = @(Get-AwsCalls)
       if ($c.Count -ge 3) {
