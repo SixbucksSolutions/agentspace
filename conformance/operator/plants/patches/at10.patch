@@ -1,0 +1,12 @@
+diff --git a/box/windows/agentspace-touch.ps1 b/box/windows/agentspace-touch.ps1
+index 1121985c..c9d5dde5 100644
+--- a/box/windows/agentspace-touch.ps1
++++ b/box/windows/agentspace-touch.ps1
+@@ -126,7 +126,6 @@ if (-not $byFile) {
+     # Under Windows PowerShell 5.1 a line on the command's stderr is an error record when the caller redirects it.
+     $ErrorActionPreference = 'Continue'
+     # A process that cannot start, as with more words than a command line holds, sets no code of its own.
+-    $global:LASTEXITCODE = 127
+     # What was piped to this script goes on to the command. The variable that holds it MUST NOT be written here by its
+     # name after a dollar sign: PowerShell reads this process's own input up for any -File script that does so, and the
+     # command would get none.

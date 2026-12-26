@@ -1,5 +1,5 @@
 diff --git a/box/windows/agentspace-touch.ps1 b/box/windows/agentspace-touch.ps1
-index 3f71f597..3db6327f 100644
+index 1121985c..d75e3320 100644
 --- a/box/windows/agentspace-touch.ps1
 +++ b/box/windows/agentspace-touch.ps1
 @@ -104,7 +104,7 @@ if ($byFile) {

@@ -1,5 +1,5 @@
 diff --git a/box/windows/agentspace-touch.ps1 b/box/windows/agentspace-touch.ps1
-index 3f71f597..75eb1ae6 100644
+index 1121985c..a23cd320 100644
 --- a/box/windows/agentspace-touch.ps1
 +++ b/box/windows/agentspace-touch.ps1
 @@ -96,7 +96,7 @@ if ($at -gt 0 -and $at -lt $raw.Length) {

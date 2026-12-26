@@ -89,7 +89,7 @@ function Invoke-AgentspaceStamp([bool]$Quiet) {
 $raw = [Environment]::GetCommandLineArgs()
 $at = -1
 for ($i = 1; $i -lt $raw.Length; $i++) {
-    if ($raw[$i] -ieq '-File') { $at = $i + 1; break }
+    if ($raw[$i] -imatch '^--?f(i(le?)?)?$') { $at = $i + 1; break }
 }
 $byFile = $false
 if ($at -gt 0 -and $at -lt $raw.Length) {
@@ -122,9 +122,11 @@ if (-not $byFile) {
     # pipeline or into the caller's file. The words go as one base64 word, which every PowerShell passes whole.
     $packed = [Convert]::ToBase64String([Text.Encoding]::UTF8.GetBytes($words -join "`0"))
     $self = @('-NoProfile', '-NonInteractive', '-ExecutionPolicy', 'Bypass', '-File', $PSCommandPath, '--words', $packed)
-    $shell = (Get-Process -Id $PID).Path
+    $shell = Join-Path $PSHOME $(if ($PSVersionTable.PSEdition -ceq 'Core') { 'pwsh.exe' } else { 'powershell.exe' })
     # Under Windows PowerShell 5.1 a line on the command's stderr is an error record when the caller redirects it.
     $ErrorActionPreference = 'Continue'
+    # A process that cannot start, as with more words than a command line holds, sets no code of its own.
+    $global:LASTEXITCODE = 127
     # What was piped to this script goes on to the command. The variable that holds it MUST NOT be written here by its
     # name after a dollar sign: PowerShell reads this process's own input up for any -File script that does so, and the
     # command would get none.
@@ -161,15 +163,20 @@ try {
     exit 127
 }
 
-# Stamps every interval until the command exits; the wait is the loop's own clock.
-while (-not $child.WaitForExit($intervalSeconds * 1000)) {
-    if (-not (Invoke-AgentspaceStamp $true)) {
-        if (-not $warned) {
-            $warned = $true
-            Write-AgentspaceError 'agentspace-touch: The proof file could not be stamped; the command goes on.'
+# Stamps every interval until the command exits; the wait is the loop's own clock. Ctrl+C ends this script at the
+# interval's end at the latest, and a command that ignores it runs on, so the wait goes on in the finally block: as
+# with any command, the prompt comes back when it has ended.
+$stampUntilExit = {
+    while (-not $child.WaitForExit($intervalSeconds * 1000)) {
+        if (-not (Invoke-AgentspaceStamp $true)) {
+            if (-not $warned) {
+                $warned = $true
+                Write-AgentspaceError 'agentspace-touch: The proof file could not be stamped; the command goes on.'
+            }
         }
     }
 }
+try { . $stampUntilExit } finally { . $stampUntilExit }
 # WaitForExit with no argument waits for the redirected-output handlers; none is redirected here.
 $child.WaitForExit()
 exit $child.ExitCode

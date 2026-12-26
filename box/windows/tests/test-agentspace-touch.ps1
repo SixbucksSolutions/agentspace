@@ -311,6 +311,21 @@ exit 0
       Assert-WtSilent $r
       Assert-WtEqual (Get-WtRecord $c.Record) '7' 'The exit code'
     }
+    Test-WtCase ("Command, {0}: One that cannot be started for the length of its words is 127, whatever the last code was (plants at1-by-name-dashes, at10-last-code-kept)" -f $by) {
+      $c = New-WtTouch -WithFile
+      $rec = Join-Path $c.Dir 'args.txt'
+      $r = Invoke-WtByName -Case $c -Engine $engine -Text ('$global:LASTEXITCODE = 0; agentspace-touch -- {0} args {1} (''x'' * 110000); Add-Record "$LASTEXITCODE"' -f $probeTyped, (ConvertTo-WtLiteral $rec))
+      Assert-WtEqual (Get-WtRecord $c.Record) '127' ("The exit code. {0}" -f ((Format-WtRun $r) -replace '(?s)^(.{200}).*', '$1'))
+      Assert-Wt ($r.Stderr.Trim() -ne '') 'stderr MUST say that it was not started'
+      Assert-Wt (-not (Test-Path -LiteralPath $rec)) 'The command MUST NOT have run'
+    }
+    Test-WtCase ("Arguments, {0}: A list given with @ is passed word by word, a -- in it too (plant at1-by-name-dashes)" -f $by) {
+      $c = New-WtTouch -WithFile
+      $rec = Join-Path $c.Dir 'args.txt'
+      $r = Invoke-WtByName -Case $c -Engine $engine -Text ('$list = ''build'', ''--'', ''-p:x=y''; agentspace-touch -- {0} args {1} @list' -f $probeTyped, (ConvertTo-WtLiteral $rec))
+      Assert-WtSilent $r
+      Assert-WtArguments -Path $rec -Expected @('build', '--', '-p:x=y')
+    }
     Test-WtCase ("Words, {0}: With no -- the first word is the command (plant at1-by-name-dashes)" -f $by) {
       $c = New-WtTouch -WithFile
       $r = Invoke-WtByName -Case $c -Engine $engine -Text '$global:LASTEXITCODE = 99; agentspace-touch cmd.exe /c ''exit 8''; Add-Record "$LASTEXITCODE"'

@@ -17,7 +17,7 @@ and E1.14-T01-S08's, `sn1` to `sn13`, [The v1.14 failed setup note plants](#the-
 and E1.14-T02-S01's, `cr1` to `cr5`, [The v1.14 Codex rules plants](#the-v114-codex-rules-plants),
 and E1.15-T01-S02's, `gp1` to `gp31`, [The v1.15 GPU host plants](#the-v115-gpu-host-plants),
 and E1.15-T01-S03's, `dk1` to `dk7`, [The v1.15 disk plants](#the-v115-disk-plants),
-and E1.15-T02-S07's, `at1` to `at9`, [The v1.15 proof of life plants](#the-v115-proof-of-life-plants).
+and E1.15-T02-S07's, `at1` to `at10`, [The v1.15 proof of life plants](#the-v115-proof-of-life-plants).
 Everything else on this page is E1.0-T04-S01's, and its rules for a tag, a patch and a run bind all sixteen.
 
 These are the plants of #0306 (E1.0-T04-S01; D128, "the box ends") that #0308 (E1.0-T05-S01) kept: R1,
@@ -724,7 +724,7 @@ These are the plants of the GPU setup of a provisioning run (E1.15-T01-S07, #055
 **RFC 2119 keywords again.** E1.15-T02-S07 (#0559) fixes three faults of `box/windows/agentspace-touch.ps1`, a Windows
 host's `agentspace-touch`: a call by name lost its command's `--`, a call by `-File` split `-name:value` in two, and a
 call by name printed the command's output past a redirection or a pipeline. Its plants are `patches/at1.patch` to
-`at9.patch`. Their tags are on the results of
+`at10.patch`. Their tags are on the results of
 [`test-agentspace-touch.ps1`](../../../box/windows/tests/test-agentspace-touch.ps1), and
 [conformance.md](../../../docs/conformance.md#e115-t02-s07s-cases-and-plants) lists the cases.
 
@@ -741,7 +741,7 @@ call by name printed the command's output past a redirection or a pipeline. Its 
 
 | Plant | Tag | The fault | Tagged results |
 |---|---|---|---|
-| at1 | `at1-by-name-dashes` | A call by name is read as one by `-File` is, so without the `--` that PowerShell took away it is the usage line | 26: every case by name that types an unquoted `--` or none |
+| at1 | `at1-by-name-dashes` | A call by name is read as one by `-File` is, so without the `--` that PowerShell took away it is the usage line | 30: every case by name that types an unquoted `--` or none |
 | at2 | `at2-file-words-args` | The words of a call by `-File` are taken from `$args` again | 1: the arguments by `-File` |
 | at3 | `at3-in-caller-process` | The command of a call by name runs in the caller's process again | 12: the four places the output goes and the piped input, each under both PowerShells, and the killed shell by name under both |
 | at4 | `at4-stamps-after-end` | The loop goes on stamping after the command has ended | 6: every case of how long the stamping lasts |
@@ -750,6 +750,7 @@ call by name printed the command's output past a redirection or a pipeline. Its 
 | at7 | `at7-list-not-joined` | `a,b` typed by name reaches the command as `a b` | 2: the arguments by name |
 | at8 | `at8-loop-never-stamps` | The loop stamps nothing after the first stamp | 9: the 1-second case by `-File`, the two by name and the six of how long the stamping lasts |
 | at9 | `at9-ends-with-caller` | The stamping ends once the calling process has gone | 2: the killed shell by name under PowerShell 7 and by `-File` |
+| at10 | `at10-last-code-kept` | A call by name whose process cannot start answers the last program's exit code | 2: the command line too long to start |
 
 ## Retired by #0308
 

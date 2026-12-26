@@ -1,5 +1,5 @@
 diff --git a/box/windows/agentspace-touch.ps1 b/box/windows/agentspace-touch.ps1
-index 3f71f597..7c4842c2 100644
+index 1121985c..6f30c37a 100644
 --- a/box/windows/agentspace-touch.ps1
 +++ b/box/windows/agentspace-touch.ps1
 @@ -117,7 +117,7 @@ if ($words[0] -cne '--' -or $words.Count -lt 2 -or $words[1] -eq '') {

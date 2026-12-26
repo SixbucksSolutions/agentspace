@@ -1,14 +1,14 @@
 diff --git a/box/windows/agentspace-touch.ps1 b/box/windows/agentspace-touch.ps1
-index 3f71f597..58a70824 100644
+index 1121985c..5326115c 100644
 --- a/box/windows/agentspace-touch.ps1
 +++ b/box/windows/agentspace-touch.ps1
-@@ -162,7 +162,9 @@ try {
- }
- 
- # Stamps every interval until the command exits; the wait is the loop's own clock.
-+$caller = (Get-Process -Id $PID).Parent
- while (-not $child.WaitForExit($intervalSeconds * 1000)) {
-+    if ($null -ne $caller -and $caller.HasExited) { exit 1 }
-     if (-not (Invoke-AgentspaceStamp $true)) {
-         if (-not $warned) {
-             $warned = $true
+@@ -167,7 +167,9 @@ try {
+ # interval's end at the latest, and a command that ignores it runs on, so the wait goes on in the finally block: as
+ # with any command, the prompt comes back when it has ended.
+ $stampUntilExit = {
++    $caller = (Get-Process -Id $PID).Parent
+     while (-not $child.WaitForExit($intervalSeconds * 1000)) {
++        if ($null -ne $caller -and $caller.HasExited) { [Environment]::Exit(1) }
+         if (-not (Invoke-AgentspaceStamp $true)) {
+             if (-not $warned) {
+                 $warned = $true

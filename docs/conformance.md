@@ -6662,18 +6662,18 @@ The cases by name are run from a driver script of each case's own, under PowerSh
 
 | Cases | What they show | Spec section | Card |
 |---|---|---|---|
-| Command | `--` and a command from each of the three forms, its exit code whole in `$LASTEXITCODE` (0, 3, 255 and 3010), the stamp made before the command looks, and a stamp at every interval while it runs and none after | [operator.md, The proof of life](operator.md#the-proof-of-life) | #0559 |
-| Arguments | Each reaches the command whole, by name and by `-File`: one with a space, `--` itself, an empty one, double quotes, a backslash at the end, `-name:value`, and by name `a,b`; and a control that the helper records a wrong list as it is and the check refuses it | [operator.md, The proof of life](operator.md#the-proof-of-life) | #0559 |
+| Command | `--` and a command from each of the three forms, its exit code whole in `$LASTEXITCODE` (0, 3, 255 and 3010), 127 for a command line too long to start, whatever the last code was, the stamp made before the command looks, and a stamp at every interval while it runs and none after | [operator.md, The proof of life](operator.md#the-proof-of-life) | #0559 |
+| Arguments | Each reaches the command whole, by name and by `-File`: one with a space, `--` itself, an empty one, double quotes, a backslash at the end, `-name:value`, and by name `a,b` and a list given as `@list`; and a control that the helper records a wrong list as it is and the check refuses it | [operator.md, The proof of life](operator.md#the-proof-of-life) | #0559 |
 | Words | By name, `'--'` in quotes works, and with no `--` the first word is the command | [operator.md, The proof of life](operator.md#the-proof-of-life) | #0559 |
 | Plain | No argument stamps, exits 0 and prints nothing | [operator.md, The proof of life](operator.md#the-proof-of-life) | #0559 |
 | Usage | By name, `-help`, `--help` and `-- -x` are the usage line, exit 2, with no stamp and no command run, though a command of each name is on the PATH and runs when `'--'` is typed before it | [operator.md, The proof of life](operator.md#the-proof-of-life) | #0559 |
 | Output and Input | The command's output goes into a variable, down a pipeline and into a file by `>`, its errors into a file by `2>`, and what is piped in reaches it | [operator.md, The proof of life](operator.md#the-proof-of-life) | #0559 |
 | Lasts | By name under each PowerShell and by `-File`: with the calling shell killed the stamps go on until the command ends; with the command killed they stop; and in both no process of the program is left | [operator.md, The proof of life](operator.md#the-proof-of-life) | #0559 |
 
-**The plants** (one fault each), `at1` to `at9` in `conformance/operator/plants/patches`; that folder's README,
+**The plants** (one fault each), `at1` to `at10` in `conformance/operator/plants/patches`; that folder's README,
 "The v1.15 proof of life plants", gives each one's fault, tag and what fails under it.
 
-**What no case shows here:** Ctrl+C typed at a console, and whether a dropped ssh session takes the command with it;
+**What no case shows here:** Ctrl+C typed at a console, with a command that ends on it and one that ignores it, and whether a dropped ssh session takes the command with it;
 the live try of the story has both. The Git Bash shim is not run by these cases.
 
 ## The gaps
