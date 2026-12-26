@@ -1391,5 +1391,10 @@ Docs cite its cards as `#0001`.
   eight estimated times for Terry's words, off by 10 to 35 minutes, and then one more it called
   "read from the clock" before reading it; T02's dev lead slipped the same way that day. None
   reached a commit.
+- **A throwaway host is named to Terry by the card it is for, never by its letter** (Terry, 2026-12-26: "I'd
+  rather you track hosts by ticket number than `v115-d` -- that tells me basically nothing"): "the #0567 test
+  host, Linux arm64". A host that several cards share is named by the card that uses it at the time.
+  **A new throwaway host's project SHOULD carry its card's number**, such as `v115-0562` (architect), so the
+  keeper's commands and lists say it too.
 - **Humor and casual register belong in conversation with Terry, never in commits, docs, code
   comments or program output.**
