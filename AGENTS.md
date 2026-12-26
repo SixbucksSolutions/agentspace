@@ -520,6 +520,8 @@ lease API: projects ask for compute and get a way to SSH in, without knowing wha
   small C: with disks a project adds from D: up, and agentspace's scope ending at Windows on EC2 GPU instances, so **a project's own tools, Unreal among them, are never agentspace's to install or
   support**. **Each turn starts only when he says so**, and the `v1.15` milestone waits on his approval putting #0536 In Progress. **No install MAY come before D207 L5's live check.** Nothing of it
   has run on a GPU host. Both turns run on a `2xl` lease, on his word. **The architect who runs it reads [docs/handoff-v1.15.md](docs/handoff-v1.15.md) first, written anew that evening to run T01, then D206 and D207**; where they differ, D206 and D207 are right.
+- **Two stories were added to v1.15 on Terry's word that evening** (D208): #0560 in T01, the desktop seen over Tailscale, with #0561, his own part of it, and #0562 in T02, a GPU host that joins Tailscale with nobody clicking. T01 started
+  at 8:53pm Eastern, 2026-12-25; T02 MUST NOT start until he says so.
 - **v1.16 is now Actual long-lived AWS logins (#0543), and the releases after it moved down one** (Terry, 2026-12-25: "Let's make _actual_ long lived logins be 1.16 and
   push 1.16+ down"; D205): the parent of #0540, #0541 and #0542, all P0. #0337 is v1.17 and #0338 is v1.18; the bullets above name them as they were numbered then.
   **v1.15 (#0536) stays next**, since another project waits on it. Neither MAY be laid out until Terry says so.
