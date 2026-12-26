@@ -1,13 +1,13 @@
 diff --git a/crates/agentspace-driver-ec2/src/sizes.rs b/crates/agentspace-driver-ec2/src/sizes.rs
-index b3e1e80..00d4c25 100644
+index d14ef1b..0d78dd3 100644
 --- a/crates/agentspace-driver-ec2/src/sizes.rs
 +++ b/crates/agentspace-driver-ec2/src/sizes.rs
-@@ -535,7 +535,7 @@ pub fn resize_target_keyed(leases: &[Record], key: &HostKey) -> Option<&'static
-     }
-     // The smaller type of a class only when no waiting lease would be left without a host by it.
-     waiting()
--        .filter(|r| r.size == size)
-+        .filter(|r| r.size == size && size != "4xl")
-         .filter_map(|r| class_type_on(platform, r.class.as_deref()?, size))
-         .find(|t| waiting().all(|r| meets_lease_on(platform, t, &r.size, None, r.class.as_deref())))
-         .or_else(|| instance_type_on(platform, size))
+@@ -587,7 +587,7 @@ pub fn resize_target_keyed(leases: &[Record], key: &HostKey) -> Option<&'static
+     let largest = counted().filter_map(|r| size_place(&r.size)).max()?;
+     let meets_all = |t: &str| {
+         counted().all(|r| {
+-            let (gpu, class) = (r.gpu.as_deref(), r.class.as_deref());
++            let (gpu, class) = (r.gpu.as_deref(), r.class.as_deref().filter(|_| r.size != "4xl"));
+             meets_lease_on(platform, t, &r.size, gpu, class)
+         })
+     };

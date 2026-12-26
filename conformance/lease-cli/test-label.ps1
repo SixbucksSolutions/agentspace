@@ -418,7 +418,7 @@ try {
       @{ Line = @('create', '--label', '#', '--project', 'a_b'); F = 'project'; Say = 'reports the project, which is read first' }
       @{ Line = ($W + @('--label', '#', '--size', 'toolarge9')); F = 'size'; Say = 'reports the size, which is read before the label' }
       @{ Line = ($W + @('--label', '#', '--gpu', 'a100')); F = 'gpu'; Say = 'reports the GPU, which is read before the label' }
-      @{ Line = ($W + @('--label', '#', '--class', 'r')); F = 'class'; Say = 'reports the class, which is read before the label' }
+      @{ Line = ($W + @('--label', '#', '--class', 'x')); F = 'class'; Say = 'reports the class, which is read before the label' }
       @{ Line = ($W + @('--ttl', '8', '--label', '#')); F = 'label'; Say = 'reports the label, which is read before the TTL' }
       @{ Line = ($W + @('--label', '0553', '--ttl', '8')); F = 'ttl'; Say = 'reports the TTL, a good label passing'; Plant = '(plant lb4-digits-refused)' })) {
     $plant = if ($c.ContainsKey('Plant')) { $c.Plant } else { $none }

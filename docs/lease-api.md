@@ -103,7 +103,7 @@ of the change.
 
 **agentspace's v1.15 release (#0536) lets a lease ask for a GPU, or for a class, within contract v3**
 (E1.15-T01-S01, #0544, and E1.15-T01-S02, #0545; D206 G1 to G6, N3; the class by E1.15-T02-S12, #0574; D206
-G4c). **It also lets a lease say what its host is for, with a label** (E1.15-T02-S15, #0586; D210 Y9).
+G4c; class `r`, and a size as a minimum, by E1.15-T02-S18, #0594; D206 G4f). **It also lets a lease say what its host is for, with a label** (E1.15-T02-S15, #0586; D210 Y9).
 The contract's version stays v3, and its schemas keep their `$id`s. **A command line with none of
 `--gpu`, `--class` and `--label`, whose output holds no lease made with any of them, prints what v1.14 printed, to the
 byte**, but for the help of `create`, `renew` and `touch`, for the warning that a
@@ -122,14 +122,15 @@ byte**, but for the help of `create`, `renew` and `touch`, for the warning that 
 | A lease that asks for a GPU is `pending` on compute in use until a full setup of that compute has succeeded (D206 N3) | [A host's life follows its leases](#a-hosts-life-follows-its-leases) | No: a state v3 has |
 | `windows/amd64` takes the sizes `xl`, `2xl` and `4xl` alone, with a GPU or without, since every Windows host has at least 64 GiB of memory; `s`, `m` and `l` there are now `unsatisfiable` with `unsupported_size`, as `xs` was, with a message of its own (D206 G4b, #0573) | [Size](#size), [GPU](#gpu), [Fields](#fields) | No: a code v3 has, and a message is text |
 | The default size is `xl` on `windows/amd64`, `--resident` included, and with `--gpu`; a plan there gets `xl` at least (D206 G4a, G4b, #0573) | [Size](#size), [Plan](#plan), [`create`](#agentspace-lease-create) | Yes, for a resident lease alone: `xl` is a size a resident lease on `windows/amd64` now has, and the lease and list schemas take it in place. No other lease's |
-| `create --class <class>`, with `c` or `m`, asks for a class: how much memory each vCPU has (D206 G4c, #0574) | [`create`](#agentspace-lease-create), [Class](#class), [Command lines](#command-lines) | No: an input v3 refused |
+| `create --class <class>`, with `c`, `m` or `r`, asks for a class: how much memory the lease has at the least, beside its size's vCPUs (D206 G4c, #0574; D206 G4f, #0594) | [`create`](#agentspace-lease-create), [Class](#class), [Command lines](#command-lines) | No: an input v3 refused |
 | `class`, a new member of the lease document, on every lease made with `--class`, in every state, and on no other (D206 G4c) | [Fields](#fields) | Yes: the lease and list schemas gain it in place, as `gpu`. Only a caller that reads a lease made with `--class` can receive it |
 | `class`, a new member of the `create` request document, and its schema's refusals of it beside a `gpu`, `plan`, `board`, `epic` or a `resident` of `true` | [`create`](#agentspace-lease-create), [Schemas](#schemas) | No: an input v3 refused |
 | `class`, a new value of the error document's `field`, of `usage` and `invalid_value` alone, and two new cases in which `usage` carries `field`, twenty-four in all with the GPU's | [Exit codes and errors](#exit-codes-and-errors) | Yes: the error schema gains it in place, as `gpu`. Only a command line with `--class` can receive it |
-| A lease that asks for a class on a platform other than `windows/amd64` is `unsatisfiable` with `unsupported_platform`, and one that asks for class `c` at a size other than `2xl` or `4xl` with `unsupported_size`, each with a message of its own (D206 G4c) | [Fields](#fields), [Class](#class) | No: codes v3 has, and a message is text |
-| A lease that compute in use has the vCPUs for and not the memory is `unsatisfiable` with `no_capacity`, with a message of its own (D206 G4c) | [Fields](#fields) | No: a code v3 has, and a message is text |
+| A lease that asks for a class on a platform other than `windows/amd64` is `unsatisfiable` with `unsupported_platform`, and one that asks for class `c` at a size other than `2xl` or `4xl`, or for class `r` at one other than `xl`, `2xl` or `4xl`, with `unsupported_size`, each with a message of its own (D206 G4c, G4f) | [Fields](#fields), [Class](#class) | No: codes v3 has, and a message is text |
+| A lease that asks for a class, and that compute in use has the vCPUs for and not the memory, is `unsatisfiable` with `no_capacity`, with a message of its own (D206 G4c, G4f) | [Fields](#fields) | No: a code v3 has, and a message is text |
 | The default size with `--class c` is `2xl` (D206 G4c) | [Size](#size), [Class](#class) | No: a size v3 has |
-| `4xl`, at least 64 vCPUs and 256 GiB, is a supported size on all three platforms, with a GPU too, and with class `c` at 128 GiB, asked with `--size`; a plan never picks it (D206 G4d, #0575) | [Size](#size), [GPU](#gpu), [Class](#class), [Plan](#plan) | No: supporting a size the contract answered `unsatisfiable`. `size` is a pattern in every schema |
+| On `windows/amd64` the sizes `2xl` and `4xl` are at least 64 GiB and 128 GiB of memory, with the vCPUs they have on Linux, so a lease that asks for no class is met there by compute with less memory than one of class `m` (D206 G4f, #0594) | [Size](#size), [Class](#class) | No: a size v3 has, and no document says what memory the compute has |
+| `4xl`, at least 64 vCPUs and 256 GiB, is a supported size on all three platforms, with a GPU too, and at least 128 GiB on `windows/amd64` (D206 G4f), asked with `--size`; a plan never picks it (D206 G4d, #0575) | [Size](#size), [GPU](#gpu), [Class](#class), [Plan](#plan) | No: supporting a size the contract answered `unsatisfiable`. `size` is a pattern in every schema |
 | The messages of `unsupported_size` name `4xl` (D206 G4d) | [Fields](#fields) | No: a message is text, and no caller parses one |
 | `create --label <text>`, a ticket or a keyword, says what the lease's host is for (D210 Y9, #0586) | [`create`](#agentspace-lease-create), [Label](#label), [Command lines](#command-lines) | No: an input v3 refused |
 | `label`, a new member of the lease document, on every lease made with `--label`, in every state, and on no other (D210 Y9) | [Fields](#fields) | Yes: the lease and list schemas gain it in place, as `gpu`. Only a caller that reads a lease made with `--label` can receive it |
@@ -1242,7 +1243,7 @@ and `list` prints an array of them.** Its schema is
 | `sized_for.agents` | Integer, 2 to 1025 | Inside `sized_for` | That turn's agents at once, its dev lead included. |
 | `resident` | Boolean, always `true` | Every lease created with `--resident`, in every state, from v1.2 | The lease is a resident lease ([`create`](#agentspace-lease-create); D138 R2 and R3; architect, 2026-12-05, for v1.2-T04, pin P6). Never `false`: a lease that is not resident has no `resident` member. |
 | `gpu` | String, `l4` or `l40s` | Every lease created with `--gpu`, in every state, from v1.15 | The [GPU](#gpu) model asked for, normalized (D206 G1, G2). A lease that asked for none has no `gpu` member. |
-| `class` | String, `c` or `m` | Every lease created with `--class`, in every state, from v1.15 | The [class](#class) asked for, normalized (D206 G4c). A lease that asked for none has no `class` member. |
+| `class` | String, `c`, `m` or `r` | Every lease created with `--class`, in every state, from v1.15 | The [class](#class) asked for, normalized (D206 G4c). A lease that asked for none has no `class` member. |
 | `label` | String, [label](#label) | Every lease created with `--label`, in every state, from v1.15 | What the lease's host is for, normalized: a ticket as `#` and 4 to 6 digits, or a keyword as it was typed (D210 Y9). A lease created without one has no `label` member. |
 | `ttl_seconds` | Integer, 60 to 86400 | Always | The TTL of the current certificate, or of the one asked for if none was issued. |
 | `created_at` | String, [time](#times) | Always | When `create` recorded the lease: a whole second during the `create` command. |
@@ -1340,8 +1341,9 @@ pins P6 and P7).
 
 **`class` says a lease was created with `create --class`, and which class it asked for** (D206 G4c). Every rule
 of `gpu` above is a rule of `class` too, with these of its own:
-- **`m` is printed when it was asked**, and never for a lease that asked for no class, though both are
-  served alike. **A reader MUST read a missing member as no class asked.**
+- **`m` is printed when it was asked**, and never for a lease that asked for no class, though at `xl` both
+  ask for the same memory. **A reader MUST read a missing member as no class asked**, which is met by the
+  size's own minimum (D206 G4f).
 - **A class lease has no `gpu`**, as it has no `sized_for` and no `resident`, and the lease and list schemas
   refuse any of the three beside it.
 
@@ -1359,9 +1361,9 @@ plan, resident, with a GPU, with a class or with none of them.
 |---|---|
 | `unsupported_platform` | No backend can provide the platform asked for: from v1.15, for a lease that asks for a GPU, every platform but `windows/amd64` is this reason (D206 G3; [GPU](#gpu)), and so it is for one that asks for a class (D206 G4c; [Class](#class)). |
 | `unsupported_profile` | No backend can provide the profile asked for, on the platform asked for: from agentspace's v0.12 release, a profile that does not go with the platform is this reason (D93; [Profile](#profile)). |
-| `unsupported_size` | No backend can provide the size asked for, on the platform asked for: from agentspace's v1.0 release, `xs` on `windows/amd64` is this reason (D131; [Size](#size)), and from v1.15, every size there but `xl`, `2xl` and `4xl`, and for a lease that asks for a GPU every size but those three on any platform (D206 G3, G4b; [GPU](#gpu)), and for a lease that asks for class `c` every size but `2xl` and `4xl` on any platform (D206 G4c; [Class](#class)). |
+| `unsupported_size` | No backend can provide the size asked for, on the platform asked for: from agentspace's v1.0 release, `xs` on `windows/amd64` is this reason (D131; [Size](#size)), and from v1.15, every size there but `xl`, `2xl` and `4xl`, and for a lease that asks for a GPU every size but those three on any platform (D206 G3, G4b; [GPU](#gpu)), and for a lease that asks for class `c` every size but `2xl` and `4xl` on any platform (D206 G4c; [Class](#class)), and for class `r` every size but `xl`, `2xl` and `4xl` (D206 G4f). |
 | `plan_too_large` | The lease's turn of its plan, from `--plan` or `--epic`, has more agents at once than agentspace sizes: more than 32 agents, agentspace's limit for one turn, or more than `xl`, the largest size a plan takes, holds at agentspace's footprint ([Plan](#plan); D131, D193). It is always the lease's only reason, and the lease's `size` is `xl` (D75, D81, D84). |
-| `no_capacity` | The request is supported, but no capacity can be found for it: in v3, its project is on the project list but has no host on the lease's platform and is not approved for one there (D91; from v1.13 a project that is not on the list is the error `unknown_project` instead, D191 U1), or its project's host on that platform is serving other leases at a smaller size (D66, D68), or, from v1.15, with less memory (D206 G4c), or, from v1.11, its project had no host there and no zone of the region a new one can go in offers the size (D183 Z2), or, from v1.15, the GPU asked for cannot be had: that host is in use and lacks the GPU or cannot set it up, no zone of the region offers it, or the host's own zone does not (D206 G5, G6, N3). |
+| `no_capacity` | The request is supported, but no capacity can be found for it: in v3, its project is on the project list but has no host on the lease's platform and is not approved for one there (D91; from v1.13 a project that is not on the list is the error `unknown_project` instead, D191 U1), or its project's host on that platform is serving other leases at a smaller size (D66, D68), or, from v1.15, with less memory than the class asked for (D206 G4c, G4f), or, from v1.11, its project had no host there and no zone of the region a new one can go in offers the size (D183 Z2), or, from v1.15, the GPU asked for cannot be had: that host is in use and lacks the GPU or cannot set it up, no zone of the region offers it, or the host's own zone does not (D206 G5, G6, N3). |
 
 **Every reason that applies MUST be listed, each code once,** in the order of the table, so a
 request with an unsupported platform and an unsupported size gets two reasons, **with one
@@ -1389,8 +1391,8 @@ the sizes `s`, `m`, `l` and `xl` on each of the three platforms ([Platform](#pla
 [Profile](#profile), [Size](#size); D5, D65, D93), and from its v1.0 release (#0053) the size `xs`
 on `linux/arm64` and `linux/amd64` alone (D131), and from its v1.13 release the size `2xl` on all
 three (D193), and from its v1.15 release the size `4xl` on all three (D206 G4d). **From its v1.15 release
-`windows/amd64` takes `xl`, `2xl` and `4xl` alone** (D206 G4b), and class `c` at
-`2xl` and `4xl` alone (D206 G4c). Until
+`windows/amd64` takes `xl`, `2xl` and `4xl` alone** (D206 G4b), classes `m` and `r` at each of them (D206
+G4f), and class `c` at `2xl` and `4xl` alone (D206 G4c). Until
 v0.12, `linux/arm64` and `agent-linux`
 alone were, and until agentspace's v0.09 release (#0049), size `m` alone was.
 `no_capacity` is in the contract for backends that can run out. Until agentspace's v0.07 release
@@ -1407,8 +1409,8 @@ these cases:
   host do. Which platforms an entry approves is
   [docs/driver.md](driver.md#where-it-places-a-lease)'s and [docs/state.md](state.md)'s.
 - **From v0.09 (#0049), for a project whose host is serving another of the project's `ready`
-  leases, and is smaller than the size asked for** (D66), or, from v1.15, has less memory than the size and
-  the [class](#class) asked for (D206 G4c). Changing the host's size would stop it
+  leases, and is smaller than the size asked for** (D66), or, from v1.15, has less memory than the
+  [class](#class) asked for (D206 G4c, G4f). Changing the host's size would stop it
   under those leases, so the request is refused at once, rather than left to wait for them to end.
   The answer changes nothing: no lease of the project, and not the host's size or state. A host
   whose size agentspace has not yet recorded is never refused so: the request is `pending`
@@ -1482,8 +1484,8 @@ quote the same normalized platform.
   v0.12, since D93 rewords only the two above (architect, 2026-11-26, for v0.12-T01, pin P2).
 - `Size '<size>' is not supported on windows/amd64, where every host has at least 64 GiB of memory; it takes sizes xl, 2xl and 4xl. Ask for one with --size xl, or a larger size.`
   (D206 G4b; from v1.15, #0573), the form of every `unsupported_size` reason on `windows/amd64` of a
-  lease that asks for no GPU and not for class `c`, of a size under `xl` and of one no platform supports
-  alike. agentspace's driver MUST emit it byte for byte.
+  lease that asks for no GPU and for neither class `c` nor class `r`, of a size under `xl` and of one no
+  platform supports alike. agentspace's driver MUST emit it byte for byte.
 - **From v1.15, for a lease that asks for a GPU, two messages take the places of the platform's and the
   size's above** (D206 G3). agentspace's driver MUST emit each byte for byte. In both, `<gpu>` is the
   normalized model:
@@ -1491,14 +1493,16 @@ quote the same normalized platform.
     on every platform but `windows/amd64`, one that agentspace does not support at all included.
   - `Size '<size>' has no GPU '<gpu>'; a GPU lease takes sizes xl, 2xl and 4xl. Ask for one with --size xl, or a larger size.`,
     at every size but those three (D206 G4b, G4d).
-- **From v1.15, for a lease that asks for a class, two more take those places** (D206 G4c). agentspace's
-  driver MUST emit each byte for byte. In both, `<class>` is the normalized class:
+- **From v1.15, for a lease that asks for a class, three more take those places** (D206 G4c, G4f). agentspace's
+  driver MUST emit each byte for byte. In each, `<class>` is the normalized class:
   - `Platform '<platform>' has no class '<class>'; a class is for windows/amd64 alone. Ask for one with --platform windows/amd64, or leave --class out.`,
-    for either class, on every platform but `windows/amd64`, one that agentspace does not support at all
+    for every class, on every platform but `windows/amd64`, one that agentspace does not support at all
     included.
   - `Size '<size>' has no class '<class>' on windows/amd64, where every host has at least 64 GiB of memory; class c takes sizes 2xl and 4xl. Ask for one with --size 2xl, or for --class m.`,
-    for class `c` at every size but `2xl` and `4xl`, on any platform. Class `m`'s size is judged, and its message
-    given, as for a lease that asks for no class.
+    for class `c` at every size but `2xl` and `4xl`, on any platform.
+  - `Size '<size>' has no class '<class>' on windows/amd64, where every host has at least 64 GiB of memory; class r takes sizes xl, 2xl and 4xl. Ask for one with --size xl, or a larger size.`,
+    for class `r` at every size but `xl`, `2xl` and `4xl`, on any platform (D206 G4f). Class `m`'s size is judged,
+    and its message given, as for a lease that asks for no class.
 - `Plan's busiest turn '<turn>' has <n> agents at once; the largest size a plan takes, xl, holds <m>.`
   (D75; from v0.10, #0050; from v1.13, #0518, in place of `...; the largest size, xl, holds <m>.`,
   since `2xl` is larger and no plan takes it, D193), where `<turn>` is `sized_for.turn`, written as the plan writes it,
@@ -1529,10 +1533,12 @@ quote the same normalized platform.
   v0.12-T01, pin P23). A lease that asks for a GPU gets it too, when the host has that GPU and is only
   too small, unless a full setup has found that the GPU does not work: every lease that waits for a GPU
   there then gets the message for a host without that GPU, whatever its size.
-- `No capacity can be found for project '<project>' at size '<size>': its host is serving other leases with less memory. Release them, or ask for a size or a class they fit.`
-  (D206 G4c; from v1.15, #0574), in place of the one above for a lease that asks for no GPU, when the host is
-  of the size asked for and has less memory than the lease asks, as a host of [class](#class) `c` has for a
-  lease of its size of class `m` or of none. agentspace's driver MUST emit it byte for byte.
+- `No capacity can be found for project '<project>' at size '<size>' with class '<class>': its host is serving other leases with less memory. Release them, or ask for less memory: a smaller size, another class, or no class.`
+  (D206 G4c, G4f; from v1.15, #0574, with these words from #0594), in place of the one above for a lease that asks
+  for a [class](#class), when the host has at least the vCPUs of the size asked for and less memory than the class
+  asks, as one with 32 vCPUs and 64 GiB has for a lease of class `m` at `2xl`. `<class>` is the normalized class. A host
+  with fewer vCPUs than the size gives the message above instead, and so does every refusal of a lease that asks
+  for neither a class nor a GPU. agentspace's driver MUST emit it byte for byte.
 - `No capacity for project '<project>' at size '<size>': no zone of agentspace's current region offers it.`
   (D183 Z2; from v1.11), where `<project>` is the normalized project and `<size>` the normalized size. It is
   the message of a `pending` lease that asks for no GPU, whose project had no host on its platform, when no
@@ -1749,20 +1755,24 @@ the guide a project follows:
     full setup of the compute as it now is has succeeded, which shows that its GPU works. agentspace
     starts one, which places the lease, or refuses it with `no_capacity` when the GPU does not work and
     cannot be set up under the other lease ([Fields](#fields)).
-  - **For a lease that asks for none, compute with a GPU counts by its size alone**, and it is met at once
-    as before. With no other lease of the project `ready`, and none waiting that asks for a GPU, the
+  - **For a lease that asks for none, compute with a GPU counts by its vCPUs and its memory alone**, and it is met at
+    once as before. With no other lease of the project `ready`, and none waiting that asks for a GPU, the
     compute is changed to compute without one.
 
-  **From v1.15 (#0574) the memory a lease asks for counts with its vCPUs, by its [class](#class)** (D206 G4c):
-  - **Compute meets a lease when it has at least the vCPUs and the memory the lease asks.** So compute of
-    class `c` at `2xl` meets an `xl` lease, and not a `2xl` one of class `m` or of none, which is
-    `no_capacity` while another lease of the project is `ready` on it. Compute of class `c` at `4xl` has 128 GiB, so
-    it meets a `2xl` lease of any class, and not a `4xl` one of class `m` or of none (D206 G4d).
-  - **Compute with more memory meets a lease of class `c`**, at once while another lease holds it. With
-    none, it is changed to what the lease asked, as for a size.
-  - **The change gives class `c`'s compute only when every waiting lease fits it.** One waiting beside a
-    lease of its size of class `m` or of none gets that lease's compute. Beside a lease that asks for a GPU, a
-    class lease counts by its size.
+  **From v1.15 (#0574, #0594) the memory a lease asks for counts with its vCPUs, by its [class](#class)** (D206 G4c,
+  G4f):
+  - **Compute meets a lease when it has at least the vCPUs and the memory the lease asks**, a GPU's compute
+    included, each with the memory it has. With no class that is the size's own minimum, so on `windows/amd64` compute
+    with 32 vCPUs and 64 GiB meets a `2xl` lease with no class or of class `c`, and not one of class `m`, which is
+    `no_capacity` while another lease of the project is `ready` on it. Compute with 32 vCPUs and 128 GiB meets all three,
+    and class `r` at `xl`, never class `r` at `2xl`.
+  - **Compute with more than the lease asks meets it at once while another lease holds it.** With none, it is
+    changed to what the lease asked, as for a size.
+  - **The change gives the smallest compute that meets every waiting lease**, which MAY be compute that no one of them
+    asks for by itself: a `2xl` lease with no class beside an `xl` one of class `r` gives 32 vCPUs and 128 GiB. When a
+    lease that asks for a GPU waits, it is the smallest compute of that GPU that meets every waiting lease with no GPU and
+    every one with that GPU. Where none does, as for class `r` at `4xl` beside an `l4`, it is that GPU's compute at the
+    largest size among them, and the class `r` lease is then refused while another lease holds that compute.
 
   How the change is made is [docs/driver.md, On a `ready` host](driver.md#on-a-ready-host)'s and
   [A resizing run](driver.md#a-resizing-run)'s, and how the guard and the host's own stops meet it are
@@ -2430,28 +2440,31 @@ busiest turn, as in v1 ([Plan](#plan)). `--turn` needs a plan, from `--plan` or 
   D139 E2, amending D138 R1; architect, 2026-12-05, for v1.2-T04, pins P3 and P4).
   - **From v1.15 the default is `xl` on `windows/amd64`, and `xl` for a `create --gpu` on any platform**
     (D206 G4a, G4b), since neither is met at a smaller size. **For `create --class c` it is `2xl`** on any
-    platform, the smallest size the class has ([Class](#class); D206 G4c).
+    platform, the smallest size the class has ([Class](#class); D206 G4c), and for class `m` or `r` it is the
+    platform's, as with no class (D206 G4f).
   - **On `windows/amd64` a resident lease is `xl` too, and SHOULD be asked with no `--size`** (D206 G4b):
     `--size xl` beside `--resident` is a `usage` error there as anywhere, and `xs` or `m` is
     `unsatisfiable` with `unsupported_size`, as any lease of that size there is.
-- **A size is a floor of vCPUs and memory** (D65): the compute that serves a lease of that size
-  has at least that many vCPUs and at least that much memory. A size names nothing else, and never
-  a machine type (D1).
+- **A size is a minimum of vCPUs and a minimum of memory** (D65, D206 G4f): the compute that serves a lease
+  of that size has at least that many vCPUs and at least that much memory. **The vCPUs are the same on every
+  platform. From v1.15 (#0594) the memory is the platform's**: on `windows/amd64`, `2xl` and `4xl` ask for half of
+  what they ask for on Linux. A size names nothing else, and never a machine type (D1).
 
-  | Size | vCPUs | Memory |
-  |---|---|---|
-  | `xs` | 2 | 4 GiB |
-  | `s` | 2 | 8 GiB |
-  | `m` | 4 | 16 GiB |
-  | `l` | 8 | 32 GiB |
-  | `xl` | 16 | 64 GiB |
-  | `2xl` | 32 | 128 GiB |
-  | `4xl` | 64 | 256 GiB |
+  | Size | vCPUs | Memory on `linux/arm64` and `linux/amd64` | Memory on `windows/amd64` |
+  |---|---|---|---|
+  | `xs` | 2 | 4 GiB | Not supported |
+  | `s` | 2 | 8 GiB | Not supported |
+  | `m` | 4 | 16 GiB | Not supported |
+  | `l` | 8 | 32 GiB | Not supported |
+  | `xl` | 16 | 64 GiB | 64 GiB |
+  | `2xl` | 32 | 128 GiB | 64 GiB |
+  | `4xl` | 64 | 256 GiB | 128 GiB |
 
-  Each size has at least the vCPUs and the memory of the one before it, so compute of a size
-  meets a lease of any size before it. `xs` to `s` keeps the vCPUs and doubles the memory; every
-  other step doubles both. **From v1.15 a lease of [class](#class) `c` asks for less memory**: 64 GiB at `2xl`
-  and 128 GiB at `4xl`.
+  On each platform, each size has at least the vCPUs and the memory of the one before it, so compute of a size
+  meets a lease of any size before it that asks for no class. On Linux, `xs` to `s` keeps the vCPUs and doubles the
+  memory, and every other step doubles both. On `windows/amd64`, `xl` to `2xl` doubles the vCPUs and keeps the memory,
+  and `2xl` to `4xl` doubles both. **A lease that needs more memory than its size asks for on `windows/amd64` asks for a
+  [class](#class)**: `m` or `r` (D206 G4f). A plan asks for no class.
 - **Supported in v3:** `s`, `m`, `l` and `xl`, as from agentspace's v0.09 release (#0049; D65), on
   every supported platform: `linux/arm64`, and from agentspace's v0.12 release (#0051) `linux/amd64`
   and `windows/amd64` too (D93, D94). Before v0.09, `m` alone was. **From agentspace's v1.0
@@ -2463,7 +2476,7 @@ busiest turn, as in v1 ([Plan](#plan)). `--turn` needs a plan, from `--plan` or 
   for want of memory. That figure is not measured: no Windows host over 16 GiB had run when it was set. **From agentspace's v1.13 release (#0518),
   `2xl` on every supported platform** (D193), asked with `--size` alone: no plan picks it
   ([Plan](#plan)). **From agentspace's v1.15 release (#0575), `4xl` on every supported platform** (D206 G4d), asked
-  the same way. No compute at `4xl` has run yet (2026-12-26), so nothing about it is measured. Any other
+  the same way. No lease at `4xl` has been served yet (2026-12-26), so how fast its compute is is not measured. Any other
   well-formed size, such as `xxl` or `3xl`, is accepted, and the lease is
   `unsatisfiable` with `unsupported_size`.
 - **`xs` is for a long-lived lease whose sessions build nothing**, such as a resident architect's
@@ -2480,8 +2493,8 @@ busiest turn, as in v1 ([Plan](#plan)). `--turn` needs a plan, from `--plan` or 
   `unsupported_size` alone, and `linux/amd64` or `windows/amd64` with no profile and size `xxl`
   lists `unsupported_size` alone.
 - **A lease is met by compute at least its size, in both vCPUs and memory** (D66), and from v1.15, when it
-  asks for a GPU, with that [GPU](#gpu) (D206 G5). The memory asked is the size's, or at class `c` the
-  [class](#class)'s (D206 G4c). A lease placed
+  asks for a GPU, with that [GPU](#gpu) (D206 G5). The memory asked is the size's own minimum on the lease's
+  platform, or with a [class](#class) the class's, which is never less (D206 G4c, G4f). A lease placed
   on larger compute is met, not swapped (D5), and its `size` stays the size asked for, so nothing
   in the lease shows the difference (D1). When compute of another size has to be changed to meet a
   lease, and when a lease is refused with `no_capacity` instead, is
@@ -2499,7 +2512,7 @@ busiest turn, as in v1 ([Plan](#plan)). `--turn` needs a plan, from `--plan` or 
 - **Default:** none. A lease that names no model asks for no GPU.
 - **Supported:** both models on `windows/amd64` alone, at the sizes `xl`, `2xl` and `4xl` (D206 G4b, G4d), `xl` being
   the default (D206 G4a). The size
-  keeps its meaning: a floor of vCPUs and memory ([Size](#size)). Anything else is well formed, and its
+  keeps its meaning: a minimum of vCPUs and memory ([Size](#size)). Anything else is well formed, and its
   lease is `unsatisfiable`:
   - **Another platform is `unsupported_platform`.** The default platform is still `linux/arm64`, so a
     `create --gpu l4` with no `--platform` is answered so, and its message says to add
@@ -2517,32 +2530,36 @@ busiest turn, as in v1 ([Plan](#plan)). `--turn` needs a plan, from `--plan` or 
 
 ### Class
 
-**From v1.15 (#0574), `--class` says how much memory the compute has for each vCPU** (D206 G4c): `m` has 4 GiB,
-and `c` has 2 GiB, for work that needs vCPUs more than memory.
-- **Accepted:** `c` and `m`, in any case, with surrounding whitespace. Any other value is refused with
+**From v1.15 (#0574, #0594), `--class` says how much memory a lease asks for, at the least, beside its size's vCPUs**
+(D206 G4c, G4f): `c` is 2 GiB for each vCPU, `m` is 4 GiB, and `r` is 8 GiB, for work that needs memory more than
+vCPUs.
+- **Accepted:** `c`, `m` and `r`, in any case, with surrounding whitespace. Any other value is refused with
   `invalid_value` for `class`.
 - **Normalized to:** lowercase, whitespace trimmed.
-- **Default:** none, which on `windows/amd64` is served as class `m`. A lease that names `m` there is served as one
-  that names no class, and records and prints the `m` it asked for ([Fields](#fields)).
-- **Supported:** on `windows/amd64` alone, class `m` at `xl`, `2xl` and `4xl`, and class `c` at `2xl`, its default
-  size, and `4xl` (D206 G4d):
+- **Default:** none, which is met by the [size](#size)'s own minimum. On `windows/amd64` that is the memory of
+  class `m` at `xl`, and of class `c` at `2xl` and `4xl`. **So no class and class `m` differ at `2xl` and `4xl`** (D206
+  G4f). Until #0594 no class was met as `m` was.
+- **Supported:** on `windows/amd64` alone, classes `m` and `r` at `xl`, `2xl` and `4xl`, and class `c` at `2xl`, its
+  default size, and `4xl` (D206 G4d, G4f):
 
   | Class | `xl` | `2xl` | `4xl` |
   |---|---|---|---|
-  | `m` | 16 vCPUs, 64 GiB | 32 vCPUs, 128 GiB | 64 vCPUs, 256 GiB |
+  | None | 16 vCPUs, 64 GiB | 32 vCPUs, 64 GiB | 64 vCPUs, 128 GiB |
   | `c` | Not supported | 32 vCPUs, 64 GiB | 64 vCPUs, 128 GiB |
+  | `m` | 16 vCPUs, 64 GiB | 32 vCPUs, 128 GiB | 64 vCPUs, 256 GiB |
+  | `r` | 16 vCPUs, 128 GiB | 32 vCPUs, 256 GiB | 64 vCPUs, 512 GiB |
 
-  Every Windows host has at least 64 GiB of memory (D206 G4b), which class `c` has from `2xl` up. **No Windows
-  host of class `c` has run yet (2026-12-26)**, so how fast one is, and whether its memory is enough for a
-  project's work, are not measured.
+  Every Windows host has at least 64 GiB of memory (D206 G4b), which class `c` has from `2xl` up. **No lease
+  of class `c` or `r`, and none with no class at `2xl` or `4xl` there, has been served by a real host yet (2026-12-26)**, so how fast one is, and
+  whether its memory is enough for a project's work, are not measured.
 - **Anything else is well formed, and its lease is `unsatisfiable`:**
-  - **Another platform is `unsupported_platform`**, for class `m` too. The default platform is still
+  - **Another platform is `unsupported_platform`**, for every class. The default platform is still
     `linux/arm64`, so a `create --class c` with no `--platform` is answered so.
-  - **Class `c` at another size is `unsupported_size`**, whatever the platform. Class `m`'s size is judged as
+  - **Class `c` or `r` at another size is `unsupported_size`**, whatever the platform. Class `m`'s size is judged as
     [Size](#size) says.
   - **Both are listed when both apply**, in the order of [Fields](#fields).
-- **What meets a class lease is compute with at least its vCPUs and its memory**, so one of class `c` MAY be
-  served by compute with more memory, and nothing in the lease says so. When it is met at once, waits, or is
+- **What meets a class lease is compute with at least its vCPUs and its memory**, so one of any class MAY be
+  served by compute with more of either, and nothing in the lease says so. When it is met at once, waits, or is
   refused with `no_capacity` is [A host's life follows its leases](#a-hosts-life-follows-its-leases)'s.
 - **A GPU lease, a plan and a resident lease have no class**, so `--class` MUST NOT be given with `--gpu`,
   `--plan`, `--board`, `--epic` or `--resident` ([Command lines](#command-lines)).
@@ -2923,7 +2940,7 @@ names or else the busiest, no size holds is never given the largest size a plan 
 | `--turn <name>` | [Turn](#turn) | The plan's busiest turn | The turn of the plan the lease is for. Only with `--plan` or `--epic`. From v0.11 (#0052; D84). |
 | `--size <size>` | [Size](#size) | `m`, without a plan, or `xs` with `--resident`; from v1.15 `xl` on `windows/amd64`, with or without `--resident`, and with `--gpu` (D206 G4a, G4b), and `2xl` with `--class c` (D206 G4c) | `s`, `m`, `l` and `xl` are supported in v3, as from v0.09 (#0049), `2xl` from v1.13 (#0518; D193), `4xl` from v1.15 (#0575; D206 G4d), and `xs` on `linux/arm64` and `linux/amd64`, from v1.0 (#0053; D131). From v1.15 `windows/amd64` supports `xl`, `2xl` and `4xl` alone (#0573; D206 G4b). Not with `--plan`, `--board` or `--epic`; with `--resident`, only `xs` or `m` (architect, 2026-12-05, for v1.2-T04, pins P3 and P4). |
 | `--gpu <model>` | [GPU](#gpu) | None | `l4` or `l40s`, met on `windows/amd64` at `xl`, `2xl` and `4xl`. Not with `--plan`, `--board`, `--epic` or `--resident`. From v1.15 (#0544; D206 G1). |
-| `--class <class>` | [Class](#class) | None, served as `m` | `c` or `m`, met on `windows/amd64`, `c` at `2xl` and `4xl` and `m` at `xl`, `2xl` and `4xl`. Not with `--gpu`, `--plan`, `--board`, `--epic` or `--resident`. From v1.15 (#0574; D206 G4c). |
+| `--class <class>` | [Class](#class) | None, met by the size's own minimum | `c`, `m` or `r`, met on `windows/amd64`, `c` at `2xl` and `4xl` and `m` and `r` at `xl`, `2xl` and `4xl`. Not with `--gpu`, `--plan`, `--board`, `--epic` or `--resident`. From v1.15 (#0574; D206 G4c), `r` from #0594 (D206 G4f). |
 | `--label <text>` | [Label](#label) | None | What the lease's host is for: a ticket, as in `0553`, or a keyword, as in `security_test`. With any other flag. From v1.15 (#0586; D210 Y9). |
 | `--ttl <duration>` | [TTL](#ttl) | `8h`, or with a plan the TTL its turn gives, or `24h` with `--resident` ([TTL](#ttl)) | From 1 minute to 24 hours. |
 | `--resident` | A switch; takes no value | Not resident | Makes a resident lease: `"resident": true`, size `xs` or `m`, `xs` by default, or from v1.15 `xl` on `windows/amd64`, where no `--size` is to be given (D206 G4b), and a TTL of 24 hours by default. Not with `--plan`, `--board`, `--epic` or, from v1.15, `--gpu` or `--class`, nor with a `--size` other than `xs` or `m`. From v1.2 (#0331; D138 R1 to R3, D139 E2; architect, 2026-12-05, for v1.2-T04, pins P1 to P5). |
@@ -3017,7 +3034,7 @@ proof of life for an hour ([A host's life follows its leases](#a-hosts-life-foll
 **`--class <class>` asks for a class** (from v1.15, #0574; D206 G4c), by the same rules: [Class](#class) says what
 is met, the document and the record carry `class` ([docs/state.md](state.md#what-a-class-lease-adds)), and a
 class lease MUST name `--platform windows/amd64` to be met. The size's default is `2xl` for class `c`, and
-for class `m` what it is without `--class`.
+for classes `m` and `r` what it is without `--class`, `xl` on `windows/amd64`.
 
 **`--label <text>` says what the lease's host is for** (from v1.15, #0586; D210 Y9): [Label](#label) says which values
 are taken and how each is kept.
@@ -3201,15 +3218,17 @@ Options:
                         Accepts name or name@version.
   --size <size>         Default m, or xl on windows/amd64 or with --gpu, or 2xl with
                         --class c. One of xs, s, m, l, xl, 2xl or 4xl: at least 2, 2,
-                        4, 8, 16, 32 or 64 vCPUs and 4, 8, 16, 32, 64, 128 or 256 GiB,
-                        or with --class c 64 GiB at 2xl and 128 GiB at 4xl.
-                        windows/amd64 takes xl, 2xl and 4xl alone.
+                        4, 8, 16, 32 or 64 vCPUs and 4, 8, 16, 32, 64, 128 or 256 GiB.
+                        windows/amd64 takes xl, 2xl and 4xl alone, with at least 64, 64
+                        or 128 GiB. A size is a minimum; a class asks for more memory.
   --gpu <model>         A GPU for the lease: l4 or l40s. Needs --platform windows/amd64
                         and size xl, 2xl or 4xl. Not with --plan, --board, --epic or
                         --resident.
-  --class <class>       How much memory each vCPU has: m, the default, has 4 GiB, and c
-                        has 2 GiB. Needs --platform windows/amd64, and c needs size 2xl
-                        or 4xl. Not with --gpu, --plan, --board, --epic or --resident.
+  --class <class>       The memory the lease asks for, at the least: c, 64 GiB at 2xl or
+                        128 at 4xl; m, 64, 128 or 256 at xl, 2xl or 4xl; r, 128, 256 or
+                        512. With none, the size's own minimum. Needs --platform
+                        windows/amd64, and c needs size 2xl or 4xl. Not with --gpu,
+                        --plan, --board, --epic or --resident.
   --plan <file>         Size the lease for a plan: a JSON file of turns, stories and
                         subagents. Picks the smallest size that holds its busiest turn,
                         and at least m from 3 agents, or xl on windows/amd64. Not with
@@ -3240,8 +3259,8 @@ In v3 only these can be met: linux/arm64 and linux/amd64 with agent-linux, at
 the sizes xs, s, m, l, xl, 2xl and 4xl, and windows/amd64 with agent-windows, at
 xl, 2xl and 4xl, since every Windows host has at least 64 GiB of memory.
 A GPU, l4 or l40s, is met on windows/amd64 alone, at xl, 2xl and 4xl.
-A class, c or m, is met on windows/amd64 alone: c at 2xl and 4xl, and m at xl,
-2xl and 4xl.
+A class, c, m or r, is met on windows/amd64 alone: c at 2xl and 4xl, and m and
+r at xl, 2xl and 4xl.
 Any other well-formed value gives an unsatisfiable lease, never a substitute.
 So does a plan whose busiest turn, or the turn --turn names, no size holds.
 ```
@@ -3307,13 +3326,13 @@ read `Default m. One of xs, s, m, l or xl: at least 2, 2, 4, 8 or 16` and
 paragraph's second line, which read `windows/amd64 with agent-windows, the sizes s, m, l and xl on each, and xs`.
 Every other byte of this help is as in v1.05.
 
-**Ten parts of this help changed in v1.15** (#0544, #0573 to #0575 and #0586; D206 G1, G4a to G4d; D210 Y9), within contract v3:
+**Ten parts of this help changed in v1.15** (#0544, #0573 to #0575, #0586 and #0594; D206 G1, G4a to G4d, G4f; D210 Y9), within contract v3:
 - The usage line's third line, which read `[--turn <name>] [--ttl <duration>] [--resident] [--wait]` and is
   now two lines, which begin with `[--gpu <model> | --class <class>]` and with `[--label <text>]`.
 - The `--size` row, which read `Default m. One of xs, s, m, l, xl or 2xl: at least 2, 2, 4, 8, 16`,
   `or 32 vCPUs and 4, 8, 16, 32, 64 or 128 GiB. xs is for linux` and `only.`
 - The `--gpu` row, of three lines, which is new and stands after the `--size` row.
-- The `--class` row, of three lines, which is new and stands after the `--gpu` row.
+- The `--class` row, of five lines, which is new and stands after the `--gpu` row.
 - The `--label` row, of four lines, which is new and stands after the `--turn` row.
 - The `--plan` row's third line, which read `and at least m from 3 agents. Not with --size.` and is now two.
 - The `--resident` row's second line, which read `Size xs by default, or m. TTL 24h by default.` and is now
@@ -4304,7 +4323,7 @@ them differently where this page does not say MUST.
 | `invalid_value` | `turn`, naming no turn of the plan | `Turn '<value>' is not a turn of the plan; its turns are <turns>.`, where `<turns>` is every turn's name, in the plan's order, each in single quotes and quoted raw, as the plan writes it, separated by `, `, as in `'T01', 'T02', 'T03'` (architect, 2026-11-25, for v0.11-T01, pin P5) |
 | `invalid_value` | `size` | `Size '<value>' is not a size. Use 1 to 8 letters and digits, as in 'm'.` |
 | `invalid_value` | `gpu` | `GPU '<value>' is not a GPU that agentspace offers. Use l4 or l40s.` |
-| `invalid_value` | `class` | `Class '<value>' is not a class that agentspace offers. Use c or m.` |
+| `invalid_value` | `class` | `Class '<value>' is not a class that agentspace offers. Use c, m or r.` |
 | `invalid_value` | `label` | `Label '<value>' is not a label. Give a ticket, 1 to 6 digits with or without '#', or a keyword of 1 to 40 letters, digits, '.', '_' and '-' that starts with a letter.` |
 | `invalid_value` | `ttl`, all digits once trimmed | `TTL '<value>' has no unit. Give one, as in '8h'.` |
 | `invalid_value` | `ttl`, anywhere in the trimmed value, a digit, optional whitespace, then an uppercase `M` that ends the trimmed value or is followed by a character that is not a letter, so `1M30s` and `P1M` take it and `8Mx` does not (architect, 2026-11-19) | `TTL '<value>' uses 'M', which could mean months or minutes. Write minutes as 'm' or 'min'.` |
@@ -4468,7 +4487,7 @@ draft 2020-12, one file per document (D20).** The names follow `<document>.<dire
     E2; architect, 2026-12-05, for v1.2-T04, pin P6), or from v1.15 `xl` on `windows/amd64` (D206 G4b). A lease without the member validates as before.
   - **From v1.15 they allow `gpu` as `l4` or `l40s` alone**, and refuse a lease that holds it beside
     `sized_for` or `resident` (D206 G2). They tie it to no platform or size, since an `unsatisfiable`
-    lease keeps the one it asked for. **They allow `class` as `c` or `m` alone in the same way**, and refuse it
+    lease keeps the one it asked for. **They allow `class` as `c`, `m` or `r` alone in the same way**, and refuse it
     beside `gpu` too (D206 G4c).
   - **From v1.15 they allow `label` in its normalized form alone** (D210 Y9): `#` and 4 to 6 digits, the first not `0`
     when there are 5 or 6, or a keyword. They refuse it beside no other member.

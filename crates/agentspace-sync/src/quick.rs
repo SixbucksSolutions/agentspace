@@ -204,6 +204,9 @@ mod tests {
             "g6e.16xlarge",
             "c8a.8xlarge",
             "c8a.16xlarge",
+            "r8a.4xlarge",
+            "r8a.8xlarge",
+            "r8a.16xlarge",
         ] {
             assert_eq!(on(win, t, Some(t)), Choice::Quick, "{t}");
             assert_eq!(on(win, t, None), Choice::Quick, "{t}");

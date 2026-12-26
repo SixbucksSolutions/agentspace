@@ -1,0 +1,28 @@
+diff --git a/crates/agentspace-sync/src/provision.rs b/crates/agentspace-sync/src/provision.rs
+index a17f985..86473c9 100644
+--- a/crates/agentspace-sync/src/provision.rs
++++ b/crates/agentspace-sync/src/provision.rs
+@@ -1300,7 +1300,22 @@ pub(crate) fn run_keyed(
+     // Step 4: its type found in steps 4.1 to 4.4, then deploy's existence check and steps 1 to 5
+     // (never its `sync`) with `-InstanceType` when a type was found, and none otherwise (D68, D71;
+     // pin P26).
+-    let found = find_type_for(ctx, env, &home, key).map_err(|f| fail(SetupCause::Deploy, f))?;
++    let kept = read_hosts(&home).ok().and_then(|hosts| {
++        let leases = read_leases(&state_dir_for(ctx, env).ok()?).ok()?;
++        let have = agentspace_hosts::host_for_keyed(&hosts, key)?.instance_type.clone()?;
++        let mut waiting = leases.iter().filter(|l| {
++            l.state == "pending" && l.project == key.project && l.platform == key.platform
++        });
++        waiting
++            .all(|l| {
++                let (gpu, class) = (l.gpu.as_deref(), l.class.as_deref());
++                agentspace_driver_ec2::meets_lease_on(&key.platform, &have, &l.size, gpu, class)
++            })
++            .then_some(have)
++    });
++    let found = find_type_for(ctx, env, &home, key)
++        .map_err(|f| fail(SetupCause::Deploy, f))?
++        .filter(|_| kept.is_none());
+     let deployed = deploy::host_stack_creating(ctx, ca_env, key, platform, found, say, aws, seams);
+     let again = |attempt: Attempt| deploy::make(ctx, key, attempt, say, aws, seams);
+     let instance_id =

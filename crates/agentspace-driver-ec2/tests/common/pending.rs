@@ -1049,10 +1049,13 @@ pub fn run_args(project: &str, platform: &str) -> Vec<String> {
 
 /// `<u:s>` to `<u:xl>` of driver.md's v0.12 cases, `m8a.large` to `m8a.4xlarge`, and `2xl`'s
 /// `m8a.8xlarge` (D193) and `4xl`'s `m8a.16xlarge` (D206 G4d). On `windows/amd64` only the last three
-/// are in the map (D206 G4b).
+/// are in the map (D206 G4b), and its own `2xl` and `4xl` are [`W_2XL`] and [`W_4XL`].
 pub const U_S: &str = "m8a.large";
 pub const U_M: &str = "m8a.xlarge";
 pub const U_L: &str = "m8a.2xlarge";
 pub const U_XL: &str = "m8a.4xlarge";
 pub const U_2XL: &str = "m8a.8xlarge";
 pub const U_4XL: &str = "m8a.16xlarge";
+/// `windows/amd64`'s types for a plain `2xl` and `4xl` (D206 G4f).
+pub const W_2XL: &str = "c8a.8xlarge";
+pub const W_4XL: &str = "c8a.16xlarge";

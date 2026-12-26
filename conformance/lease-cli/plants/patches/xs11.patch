@@ -1,13 +1,13 @@
 diff --git a/crates/agentspace-driver-ec2/src/reasons.rs b/crates/agentspace-driver-ec2/src/reasons.rs
-index 2a69178..2a353a8 100644
+index f861ac87..d4b0785d 100644
 --- a/crates/agentspace-driver-ec2/src/reasons.rs
 +++ b/crates/agentspace-driver-ec2/src/reasons.rs
-@@ -223,7 +223,7 @@ fn no_class_at(size: &str, class: &str) -> String {
-         quote(size),
-         quote(class),
-         quote(class),
--        class_takes_sizes(&class_sizes_on(CLASS_PLATFORM, class))
+@@ -225,7 +225,7 @@ fn no_class_at(size: &str, class: &str) -> String {
+     let takes = if sizes.first() == sizes_on(CLASS_PLATFORM).first() {
+         takes_sizes(&sizes)
+     } else {
+-        class_takes_sizes(&sizes)
 +        class_takes_sizes(&["2xl"])
-     )
- }
- 
+     };
+     format!(
+         "Size '{}' has no class '{}' on {CLASS_PLATFORM}, where every host has at least 64 GiB of memory; class {} {}",

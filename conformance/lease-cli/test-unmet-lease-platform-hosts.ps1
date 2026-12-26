@@ -178,9 +178,9 @@ Use-PvLab -Name "M8 ($where, D94): With no live lease and the linux/amd64 record
 }
 
 # ---- M9 -----------------------------------------------------------------------------------------------------
-foreach ($arm in @(@{ Live = $false; Label = 'with no live ready lease' }, @{ Live = $true; Label = 'with a live ready lease of the project on linux/amd64' })) {
+foreach ($arm in @(@{ Live = $false; Label = 'with no live ready lease'; Tag = '' }, @{ Live = $true; Label = 'with a live ready lease of the project on linux/amd64'; Tag = ' (plant ws9-held-unmapped-refused)' })) {
   $sub = $arm
-  Use-PvLab -Name "M9 (driver.md#sizes-and-instance-types, pin P28): With the linux/amd64 record ready at m9g.xlarge, a type of another column, $($sub.Label), create --platform linux/amd64 with the default size answers pending, never ready or unsatisfiable, and starts the stand-in once with five arguments" -Body {
+  Use-PvLab -Name "M9 (driver.md#sizes-and-instance-types, pin P28): With the linux/amd64 record ready at m9g.xlarge, a type of another column, $($sub.Label), create --platform linux/amd64 with the default size answers pending, never ready or unsatisfiable, and starts the stand-in once with five arguments$($sub.Tag)" -Body {
     param($lab)
     $records = @((New-LpHostRecord -Project $script:HsProject -Platform $script:HsAmd -InstanceType 'm9g.xlarge'))
     [void](Set-LpHosts -Lab $lab -Records $records)
@@ -275,7 +275,7 @@ Use-PvLab -Name "M11 (driver.md#starting-a-provisioning-run, pin P32): With a st
 }
 
 # ---- X1 -----------------------------------------------------------------------------------------------------
-Use-PvLab -Name "X1 (driver.md#sizes-and-instance-types, pin P28, D131): With the linux/amd64 record ready at c9g.large, the type xs has on linux/arm64, and a live ready lease of the project on linux/amd64, create --platform linux/amd64 --size xs answers pending, never ready or unsatisfiable, and starts the stand-in once with five arguments (plants p7-arm-on-amd64, p12-xs-unsupported)" -Body {
+Use-PvLab -Name "X1 (driver.md#sizes-and-instance-types, pin P28, D131): With the linux/amd64 record ready at c9g.large, the type xs has on linux/arm64, and a live ready lease of the project on linux/amd64, create --platform linux/amd64 --size xs answers pending, never ready or unsatisfiable, and starts the stand-in once with five arguments (plants p7-arm-on-amd64, p12-xs-unsupported, ws9-held-unmapped-refused)" -Body {
   param($lab)
   $records = @((New-LpHostRecord -Project $script:HsProject -Platform $script:HsAmd -InstanceType 'c9g.large'))
   [void](Set-LpHosts -Lab $lab -Records $records)
@@ -315,7 +315,7 @@ Use-PvLab -Name "X2 ($where, D131): With a live ready lease on linux/amd64 at xs
   $run = Invoke-LpCreate -Lab $lab -Project $script:HsProject -Extra @('--platform', $script:HsAmd, '--size', 's') -StandIn $standIn
   $refused = Get-HsSmallerProblems -Lab $lab -Run $run -Before $before -Platform $script:HsAmd -Size 's'
   foreach ($x in (Get-PvNoStartProblems -StandIn $standIn)) { $refused.Add($x) }
-  $results['create --platform linux/amd64 --size s answers unsatisfiable with D66''s message, the host at xs not meeting s, changes nothing else, and neither create starts the stand-in (plants p7-arm-on-amd64, p11-xs-after-s)'] = $refused
+  $results['create --platform linux/amd64 --size s answers unsatisfiable with D66''s message, the host at xs not meeting s, changes nothing else, and neither create starts the stand-in (plants cs1-memory-not-judged, p7-arm-on-amd64, p11-xs-after-s)'] = $refused
   return $results
 }
 

@@ -101,9 +101,9 @@ pub struct Record {
     /// lease could be met. A program older than v1.15 refuses a file that holds it.
     pub gpu: Option<String>,
     /// The class the lease was asked with, from `create --class` (docs/state.md, What a class lease
-    /// adds; D206 G4c): `c` or `m`. Stored, and printed in the lease document, right after `size`, and
-    /// left out when none was asked, `m` never filled in, so a record written before it was built reads
-    /// as `None` and is written back byte for byte. Only `create` sets it, never beside `gpu`. A program
+    /// adds; D206 G4c, G4f): `c`, `m` or `r`. Stored, and printed in the lease document, right after
+    /// `size`, and left out when none was asked, `m` never filled in, so a record written before it was
+    /// built reads as `None` and is written back byte for byte. Only `create` sets it, never beside `gpu`. A program
     /// that does not know it refuses a file that holds it.
     pub class: Option<String>,
     /// What the lease's host is for, from `create --label` (docs/state.md, What a label adds; D210 Y9):
@@ -1689,7 +1689,7 @@ mod tests {
     /// class, `m` included, whatever its state and platform.
     #[test]
     fn a_class_record_is_written_after_size_and_read_back() {
-        for class in ["c", "m"] {
+        for class in ["c", "m", "r"] {
             for before in [
                 with_class(),
                 Record {
@@ -1795,7 +1795,7 @@ mod tests {
         assert!(validate_output(OutputKind::LeaseList, &list));
     }
 
-    /// A stored `class` that is not one of the two makes the file not valid, and a class lease with a GPU,
+    /// A stored `class` that is not one of the three makes the file not valid, and a class lease with a GPU,
     /// with a plan or that is resident is never written, nor read.
     #[test]
     fn a_class_member_out_of_its_rules_is_refused() {
@@ -1805,7 +1805,8 @@ mod tests {
             "\"class\":null",
             "\"class\":\"\"",
             "\"class\":\"C\"",
-            "\"class\":\"r\"",
+            "\"class\":\"R\"",
+            "\"class\":\"x\"",
             "\"class\":\"c\\n\"",
             "\"class\":true",
             "\"class\":1",
@@ -1837,7 +1838,7 @@ mod tests {
                 ..with_gpu()
             },
             Record {
-                class: Some("r".to_string()),
+                class: Some("x".to_string()),
                 ..with_class()
             },
         ] {

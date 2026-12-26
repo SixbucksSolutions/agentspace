@@ -1808,14 +1808,14 @@ mod tests {
     /// code (D206 G4b).
     fn windows_types_message(bad: &str) -> String {
         format!(
-            "agentspace: -InstanceType MUST be, for windows/amd64, one of agentspace's types there: m8a.4xlarge, m8a.8xlarge, m8a.16xlarge, c8a.8xlarge, c8a.16xlarge, g6.4xlarge, g6.8xlarge, g6.16xlarge, g6e.4xlarge, g6e.8xlarge or g6e.16xlarge, not '{bad}'."
+            "agentspace: -InstanceType MUST be, for windows/amd64, one of agentspace's types there: m8a.4xlarge, c8a.8xlarge, c8a.16xlarge, m8a.8xlarge, m8a.16xlarge, r8a.4xlarge, r8a.8xlarge, r8a.16xlarge, g6.4xlarge, g6.8xlarge, g6.16xlarge, g6e.4xlarge, g6e.8xlarge or g6e.16xlarge, not '{bad}'."
         )
     }
 
     /// D206 G4b (#0573) and G7 (#0545): on `windows/amd64` `-InstanceType` takes the driver's own types
-    /// there and nothing else, exactly, class `c`'s among them (G4c, #0574), and the refusal lists them. A
-    /// smaller type of any family, a larger one, one between two of them and one of R class are refused alike. On a Linux platform
-    /// no GPU type is taken.
+    /// there and nothing else, exactly, every class's among them (G4c, #0574; G4f, #0594), and the refusal
+    /// lists them. A smaller type of any family, a larger one and one between two of them are refused alike. On
+    /// a Linux platform no GPU type is taken.
     #[test]
     fn windows_amd64_takes_agentspaces_own_types_alone_and_the_gpu_types_there_alone() {
         let on = |platform: &str, value: &str| {
@@ -1834,10 +1834,13 @@ mod tests {
         };
         for value in [
             "m8a.4xlarge",
-            "m8a.8xlarge",
-            "m8a.16xlarge",
             "c8a.8xlarge",
             "c8a.16xlarge",
+            "m8a.8xlarge",
+            "m8a.16xlarge",
+            "r8a.4xlarge",
+            "r8a.8xlarge",
+            "r8a.16xlarge",
         ] {
             assert!(
                 matches!(on("windows/amd64", value), Parsed::Run(_)),
@@ -1875,7 +1878,9 @@ mod tests {
             "c8a.12xlarge",
             "c8a.24xlarge",
             "m8a.24xlarge",
-            "r8a.4xlarge",
+            "r8a.2xlarge",
+            "r8a.12xlarge",
+            "r8a.24xlarge",
             "g6.xlarge",
             "g6.2xlarge",
             "g6e.xlarge",

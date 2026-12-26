@@ -28,7 +28,7 @@
 #                        were v3's, could not pass.
 #   v1.15's controls     The same for `gpu` (E1.15-T01-S01, #0544), which only contract v3 has: a usage error and an
 #                        invalid_value that name the field `gpu`, and a lease document that holds `gpu`.
-#   v1.15's class        The same for `class` (E1.15-T02-S12, #0574; D206 G4c).
+#   v1.15's class        The same for `class` (E1.15-T02-S12, #0574; D206 G4c), and class r's document (E1.15-T02-S18, #0594; D206 G4f).
 #   v1.15's label        The same for `label` (E1.15-T02-S15, #0586; D210 Y9).
 #
 # A result at the end shows that every state, every error code and a resident lease in every state were seen, and that
@@ -364,8 +364,9 @@ try {
   # ===== Controls of #0574: what names or holds class passes v3's schema and fails v2's, v1's and v0's =====
   foreach ($c in @(
       @{ What = '--class given twice, a usage error for the field class'; A = @('--class', 'c', '--class', 'c'); Code = 'usage'; Kind = 'error'; Plant = $c1 }
-      @{ What = '--class r, an invalid_value for the field class'; A = @('--class', 'r'); Code = 'invalid_value'; Kind = 'error'; Plant = $c1 }
-      @{ What = '--class c, a lease document that holds class'; A = @('--class', 'c'); Code = ''; Kind = 'lease'; Plant = '(plants c1-v2-schemas-are-v3s, c2-plain-doc-has-resident, cs3-class-not-stored)' }
+      @{ What = '--class x, an invalid_value for the field class'; A = @('--class', 'x'); Code = 'invalid_value'; Kind = 'error'; Plant = $c1 }
+      @{ What = '--class c, a lease document that holds class'; A = @('--class', 'c'); Code = ''; Kind = 'lease'; Holds = 'c'; Plant = '(plants c1-v2-schemas-are-v3s, c2-plain-doc-has-resident, cs3-class-not-stored)' }
+      @{ What = '--class r, a lease document that holds class'; A = @('--class', 'r'); Code = ''; Kind = 'lease'; Holds = 'r'; Plant = '(plants c1-v2-schemas-are-v3s, c2-plain-doc-has-resident, cs3-class-not-stored, cs4-class-null, wr5-class-r-not-a-class)' }
     )) {
     $name = "lease-api.md#schemas: Control: create $($c.What), which only contract v3 has, validates against v3's schema and fails v2's, v1's and v0's $($c.Plant)"
     $p = [System.Collections.Generic.List[string]]::new()
@@ -378,7 +379,7 @@ try {
       } else {
         foreach ($x in (Get-ConformanceSuccessProblems -Run $run -Schema $pair.V3)) { $p.Add($x) }
         $text = [string]$run.Stdout
-        if ($run.Json -isnot [hashtable] -or $run.Json['class'] -cne 'c') { $p.Add('The document does not hold class c') }
+        if ($run.Json -isnot [hashtable] -or $run.Json['class'] -cne $c.Holds) { $p.Add("The document does not hold class $($c.Holds)") }
       }
       if ([string]::IsNullOrWhiteSpace($text)) { $p.Add('There is no document') }
       else {

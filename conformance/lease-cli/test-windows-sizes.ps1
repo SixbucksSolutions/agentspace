@@ -100,6 +100,8 @@ Use-PvLab -NoCa -Name "W6, W7 ($fields; D206 G4b): With a ready windows/amd64 ho
         'l4' { '(plants gp1-driver-no-gpu, ws2-gpu-table-keeps-l, xs10-gpu-message-old)' }
         default { '(plants gp1-driver-no-gpu, xs10-gpu-message-old)' }
       }
+      # The last result also holds what the stand-in saw, and these plants give a lease at l a run.
+      if ($gpu -ceq 'l40s' -and $s -ceq 'xxl') { $tag = '(plants gp1-driver-no-gpu, ws1-win-column-keeps-l, ws2-gpu-table-keeps-l, wd3-win-size-8-vcpus, xs10-gpu-message-old)' }
       $with = if ($gpu) { " --gpu $gpu" } else { '' }
       $last = Test-WsRefused -Lab $lab -StandIn $standIn -Extra $extra -Codes @('unsupported_size') -Messages @($message) -Size $s -Gpu $gpu
       $results["create --platform windows/amd64 --size $s$with is unsatisfiable, exit 0, with one reason, unsupported_size, its message byte for byte, in the document and the stored record, at the size asked $tag"] = $last
@@ -157,7 +159,7 @@ Use-PvLab -NoCa -Name "W9 ($size; D206 G4a): With the project listed for linux/a
   foreach ($plat in 'linux/arm64', 'linux/amd64') {
     $message = "Platform '$plat' has no GPU 'l4'; a GPU lease is for windows/amd64 alone. Ask for one with --platform windows/amd64."
     $last = Test-WsRefused -Lab $lab -StandIn $standIn -Extra @('--platform', $plat, '--gpu', 'l4') -Codes @('unsupported_platform') -Messages @($message) -Size 'xl' -Gpu 'l4' -Platform $plat
-    $results["create --platform $plat --gpu l4 is at size xl, unsatisfiable with one reason, unsupported_platform, and no size reason (plant ws4-gpu-no-xl-default)"] = $last
+    $results["create --platform $plat --gpu l4 is at size xl, unsatisfiable with one reason, unsupported_platform, and no size reason (plants gp1-driver-no-gpu, ws4-gpu-no-xl-default)"] = $last
   }
   foreach ($x in (Get-PvNoStartProblems -StandIn $standIn)) { $last.Add($x) }
   return $results

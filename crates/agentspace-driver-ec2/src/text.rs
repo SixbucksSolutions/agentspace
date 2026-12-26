@@ -184,16 +184,18 @@ pub fn no_capacity_at_size(project: &str, size: &str) -> String {
     )
 }
 
-/// D206 G4c's `no_capacity` message (v1.15; driver.md, "On a `ready` host"), for a lease that asks for
-/// no GPU while another live `ready` lease of its project holds the host, and the host has the vCPUs of
-/// the size asked for and less memory than the lease asks. **It MUST be emitted byte for byte.** It
-/// names no instance type (D1). `project` and `size` are the normalized values, quoted as every reason
-/// quotes.
-pub fn no_capacity_less_memory(project: &str, size: &str) -> String {
+/// D206 G4f's `no_capacity` message (v1.15; driver.md, "On a `ready` host"), for a lease that asks for a
+/// class while another live `ready` lease of its project holds the host, and the host has the vCPUs of
+/// the size asked for and less memory than the lease asks. No other lease can get it: every host of a
+/// size has at least the memory that size asks with no class. **It MUST be emitted byte for byte.** It
+/// names no instance type (D1). `project`, `size` and `class` are the normalized values, quoted as every
+/// reason quotes.
+pub fn no_capacity_less_memory(project: &str, size: &str, class: &str) -> String {
     format!(
-        "No capacity can be found for project '{}' at size '{}': its host is serving other leases with less memory. Release them, or ask for a size or a class they fit.",
+        "No capacity can be found for project '{}' at size '{}' with class '{}': its host is serving other leases with less memory. Release them, or ask for less memory: a smaller size, another class, or no class.",
         quote(project),
-        quote(size)
+        quote(size),
+        quote(class)
     )
 }
 
@@ -342,10 +344,13 @@ mod tests {
     #[test]
     fn the_no_capacity_message_for_less_memory_is_d206s_byte_for_byte() {
         assert_eq!(
-            no_capacity_less_memory("demo", "2xl"),
-            "No capacity can be found for project 'demo' at size '2xl': its host is serving other leases with less memory. Release them, or ask for a size or a class they fit."
+            no_capacity_less_memory("demo", "2xl", "r"),
+            "No capacity can be found for project 'demo' at size '2xl' with class 'r': its host is serving other leases with less memory. Release them, or ask for less memory: a smaller size, another class, or no class."
         );
-        assert!(no_capacity_less_memory("a\nb", "2xl").contains("'a\\u000ab'"));
+        let odd = no_capacity_less_memory("a\nb", "2\nxl", "r\n");
+        for part in ["'a\\u000ab'", "'2\\u000axl'", "'r\\u000a'"] {
+            assert!(odd.contains(part), "{odd}");
+        }
     }
 
     #[test]

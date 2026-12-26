@@ -319,7 +319,8 @@ fn place_those(
         result
             .unplaced
             .push(refuse(ctx, project, &mut file, index, &guard, &|r| {
-                no_capacity_held(platform, have, &r.project, &r.size, r.gpu.as_deref())
+                let (gpu, class) = (r.gpu.as_deref(), r.class.as_deref());
+                no_capacity_held(platform, have, &r.project, &r.size, gpu, class)
             }));
         drop(guard);
     }
@@ -1699,7 +1700,7 @@ mod tests {
 
     /// The architect's P3 case, through two decisions: a plain `2xl` beside an `l4` `xl` asks for
     /// `g6.8xlarge`; with that offered nowhere the `l4` lease alone is refused, and the plain one,
-    /// still `pending`, then asks for `m8a.8xlarge`.
+    /// still `pending`, then asks for `c8a.8xlarge`.
     #[test]
     fn a_plain_lease_beside_a_refused_gpu_lease_gets_a_plain_host_next() {
         let dir = tempfile::tempdir().unwrap();
@@ -1715,7 +1716,7 @@ mod tests {
         assert_eq!(after[0], before[0]);
         assert_eq!(
             crate::sizes::resize_target_keyed(&after, &key),
-            Some("m8a.8xlarge")
+            Some("c8a.8xlarge")
         );
     }
 
@@ -1729,7 +1730,12 @@ mod tests {
         )
     }
 
-    const LESS_MEMORY: &str = "No capacity can be found for project 'other' at size '2xl': its host is serving other leases with less memory. Release them, or ask for a size or a class they fit.";
+    /// The message of a lease of `class` at `size` that a held host has too little memory for (D206 G4f).
+    fn less_memory(size: &str, class: &str) -> String {
+        format!(
+            "No capacity can be found for project 'other' at size '{size}' with class '{class}': its host is serving other leases with less memory. Release them, or ask for less memory: a smaller size, another class, or no class."
+        )
+    }
 
     /// What a run does with each kind of waiting lease on a `c8a.8xlarge` host: it tries those the host has
     /// the vCPUs and the memory for, and answers the rest with place's message while a lease holds it, or
@@ -1745,7 +1751,7 @@ mod tests {
             of_class(B, "2xl", "c"),
             of_class(C, "2xl", "m"),
             of_class(E, "xl", "m"),
-            waits(G, "xl", None),
+            of_class(G, "xl", "r"),
         ];
         let path = write_state(&c, &seed);
         let before = records(&path);
@@ -1754,11 +1760,11 @@ mod tests {
         assert_eq!(
             kinds(&done),
             [
+                ("failed", A),
                 ("failed", B),
                 ("failed", E),
-                ("failed", G),
-                ("left", A),
-                ("left", C)
+                ("left", C),
+                ("left", G)
             ]
         );
         assert_eq!(records(&path), before);
@@ -1771,16 +1777,19 @@ mod tests {
         assert_eq!(
             kinds(&done),
             [
+                ("failed", A),
                 ("failed", B),
                 ("failed", E),
-                ("failed", G),
-                ("refused", A),
-                ("refused", C)
+                ("refused", C),
+                ("refused", G)
             ]
         );
         assert_eq!(
             records(&path),
-            answered_with(&before, &[(A, LESS_MEMORY), (C, LESS_MEMORY)])
+            answered_with(
+                &before,
+                &[(C, &less_memory("2xl", "m")), (G, &less_memory("xl", "r"))]
+            )
         );
     }
 
@@ -1817,18 +1826,25 @@ mod tests {
         }
     }
 
-    /// [`refuse_unoffered`] judges a class lease by its own type (D206 G4c), both ways round: class `c`'s
-    /// offered and the column's not, and the column's offered and class `c`'s not.
+    /// [`refuse_unoffered`] judges a class lease by its own type (D206 G4c, G4f), each way round: a plain
+    /// `2xl` goes with class `c`'s, and class `m`'s and class `r`'s each by their own.
     #[test]
     fn an_unoffered_type_refuses_the_leases_that_ask_for_it_and_not_those_of_another_class() {
+        const F: &str = "7f2a9c1e-5b7d-4a60-8c11-0d2e4f6a8b90";
         const NONE: &str = "No capacity for project 'other' at size '2xl': no zone of agentspace's current region offers it.";
         for (offered, refused) in [
             (
                 &["m8a.4xlarge", "c8a.8xlarge"][..],
-                &[(B, NONE), (C, NONE)][..],
+                &[(C, NONE), (F, NONE)][..],
             ),
-            (&["m8a.4xlarge", "m8a.8xlarge"][..], &[(A, NONE)][..]),
-            (&["m8a.4xlarge", "m8a.8xlarge", "c8a.8xlarge"][..], &[][..]),
+            (
+                &["m8a.4xlarge", "m8a.8xlarge", "r8a.8xlarge"][..],
+                &[(A, NONE), (B, NONE)][..],
+            ),
+            (
+                &["m8a.4xlarge", "m8a.8xlarge", "c8a.8xlarge", "r8a.8xlarge"][..],
+                &[][..],
+            ),
         ] {
             let dir = tempfile::tempdir().unwrap();
             let c = ctx(dir.path());
@@ -1841,6 +1857,7 @@ mod tests {
                     of_class(E, "xl", "m"),
                     // No type at its size, so never refused here.
                     of_class(G, "xl", "c"),
+                    of_class(F, "2xl", "r"),
                 ],
             );
             let before = records(&path);
@@ -1852,13 +1869,12 @@ mod tests {
         }
     }
 
-    /// A run at `4xl` (D206 G4d): a held `c8a.16xlarge` host is tried for every lease with no GPU but a
-    /// plain `4xl` and class `m`'s, which it has too little memory for; and where no zone offers
-    /// `c8a.16xlarge`, class `c`'s `4xl` alone is refused.
+    /// A run at `4xl` (D206 G4d, G4f): a held `c8a.16xlarge` host is tried for every lease with no GPU but
+    /// class `m`'s `4xl`, which it has too little memory for; and where no zone offers `c8a.16xlarge`, a
+    /// plain `4xl` and class `c`'s are refused.
     #[test]
-    fn a_c8a_16xlarge_host_tries_all_but_a_plain_4xl_and_one_unoffered_refuses_class_cs_4xl() {
+    fn a_c8a_16xlarge_host_tries_all_but_class_ms_4xl_and_one_unoffered_refuses_two_4xls() {
         const F: &str = "7f2a9c1e-5b7d-4a60-8c11-0d2e4f6a8b90";
-        const LESS: &str = "No capacity can be found for project 'other' at size '4xl': its host is serving other leases with less memory. Release them, or ask for a size or a class they fit.";
         const NONE: &str = "No capacity for project 'other' at size '4xl': no zone of agentspace's current region offers it.";
         let dir = tempfile::tempdir().unwrap();
         let c = ctx(dir.path());
@@ -1878,16 +1894,16 @@ mod tests {
         assert_eq!(
             kinds(&done),
             [
+                ("failed", A),
                 ("failed", B),
                 ("failed", E),
                 ("failed", F),
-                ("refused", A),
                 ("refused", C)
             ]
         );
         assert_eq!(
             records(&path),
-            answered_with(&before, &[(A, LESS), (C, LESS)])
+            answered_with(&before, &[(C, &less_memory("4xl", "m"))])
         );
 
         let path = write_state(&c, &waiting);
@@ -1895,8 +1911,11 @@ mod tests {
         let offered =
             ["m8a.4xlarge", "m8a.8xlarge", "m8a.16xlarge", "c8a.8xlarge"].map(str::to_string);
         let done = refuse_unoffered(&c, &key, &offered).unwrap();
-        assert_eq!(answered(&done), [("refused", B)]);
-        assert_eq!(records(&path), answered_with(&before, &[(B, NONE)]));
+        assert_eq!(answered(&done), [("refused", A), ("refused", B)]);
+        assert_eq!(
+            records(&path),
+            answered_with(&before, &[(A, NONE), (B, NONE)])
+        );
     }
 
     /// The two refusals of GPU leases leave every class lease.

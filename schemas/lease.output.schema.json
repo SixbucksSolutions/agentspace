@@ -45,8 +45,8 @@
           "enum": ["l4", "l40s"]
         },
         "class": {
-          "description": "On a lease created with create --class, in every state, and on no other: the class asked for, c or m, m included, and left out on every other lease (D206 G4c). It says what was asked, not that it could be met, so an unsatisfiable lease of any platform or size carries it. A class lease has no GPU and no plan, so no gpu and no sized_for, and is not resident. Readers MUST NOT depend on where it stands among the members.",
-          "enum": ["c", "m"]
+          "description": "On a lease created with create --class, in every state, and on no other: the class asked for, c, m or r, m included, and left out on every other lease (D206 G4c, G4f). It says what was asked, not that it could be met, so an unsatisfiable lease of any platform or size carries it. A class lease has no GPU and no plan, so no gpu and no sized_for, and is not resident. Readers MUST NOT depend on where it stands among the members.",
+          "enum": ["c", "m", "r"]
         },
         "label": {
           "description": "On a lease created with create --label, in every state, and on no other: what the lease's host is for, a ticket as # and at least four digits, a longer one with no leading zero, or a keyword as it was given, and left out on every other lease (D210 Y9). A lease of any kind may have one. It says what the client said, and nothing checks that a ticket exists. Readers MUST NOT depend on where it stands among the members.",
@@ -120,7 +120,7 @@
       "pattern": "^[a-z0-9]([a-z0-9-]{0,62}[a-z0-9])?(@[1-9][0-9]*)?$(?!\\n)"
     },
     "size": {
-      "description": "A size class, lowercase.",
+      "description": "A size class, lowercase: a minimum of vCPUs and memory. A class asks for more memory (D206 G4f).",
       "type": "string",
       "pattern": "^[a-z0-9]{1,8}$(?!\\n)"
     },

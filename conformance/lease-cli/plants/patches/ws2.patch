@@ -1,13 +1,13 @@
 diff --git a/crates/agentspace-driver-ec2/src/sizes.rs b/crates/agentspace-driver-ec2/src/sizes.rs
-index b3e1e80..7394746 100644
+index d14ef1bb..0086a87e 100644
 --- a/crates/agentspace-driver-ec2/src/sizes.rs
 +++ b/crates/agentspace-driver-ec2/src/sizes.rs
-@@ -130,7 +130,7 @@ const GPU_TYPES: [(&str, Column); 2] = [
+@@ -148,7 +148,7 @@ const GPU_TYPES: [(&str, OwnTypes); 2] = [
              None,
              None,
              None,
 -            None,
-+            Some("g6.2xlarge"),
-             Some("g6.4xlarge"),
-             Some("g6.8xlarge"),
-             Some("g6.16xlarge"),
++            Some(("g6.2xlarge", 32)),
+             Some(("g6.4xlarge", 64)),
+             Some(("g6.8xlarge", 128)),
+             Some(("g6.16xlarge", 256)),

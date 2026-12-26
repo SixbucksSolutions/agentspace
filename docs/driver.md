@@ -366,7 +366,7 @@ credential, makes the lease reachable, and says how.**
 | Profile | A normalized [profile](lease-api.md#profile) | Any well-formed one, supported or not. From v0.12, when the caller named none, it is the platform's default profile, which the CLI fills in before it asks: `agent-windows` for `windows/amd64`, and `agent-linux` for every other platform, supported or not (D93; architect, 2026-11-26, for v0.12-T01, pin P2). A driver cannot tell a profile named from one filled in, and judges both alike. A stored record keeps the profile it was placed with, and is never re-derived (architect, 2026-11-26, for v0.12-T01, pin P25). |
 | Size | A normalized [size](lease-api.md#size) | Any well-formed one, supported or not. |
 | GPU | `l4`, `l40s` or none, a normalized [GPU](lease-api.md#gpu) | From v1.15 (D206 G1, G2; #0544): the model the lease asks for, from the record's `gpu` or `create --gpu`, never re-derived. None says that the lease asks for no GPU, and is a request as it was before v1.15. |
-| Class | `c`, `m` or none, a normalized [class](lease-api.md#class) | From v1.15 (D206 G4c; #0574): the class the lease asks for, from the record's `class` or `create --class`, never re-derived, and never beside a GPU. None is judged as `m`. |
+| Class | `c`, `m`, `r` or none, a normalized [class](lease-api.md#class) | From v1.15 (D206 G4c, #0574; `r` by D206 G4f, #0594): the class the lease asks for, from the record's `class` or `create --class`, never re-derived, and never beside a GPU. None is judged by the size's own minimum on the platform, not as `m`. |
 | TTL | A whole number of seconds, from 60 to 86400 | The CLI has refused anything else. A driver MUST NOT clamp it. |
 | OpenSSH client folder | Optional text | The caller's `AGENTSPACE_SSH_DIR` when it is set and not empty, and otherwise absent. The folder whose configuration the alias is added to. For tests and worktrees ([lease-api.md](lease-api.md#environment)). |
 | Transport override | Optional text | The caller's `AGENTSPACE_PROXY_COMMAND` when it is set and not empty, and otherwise absent. Replaces the driver's own way to reach the host ([Reachability](#reachability)). For tests and worktrees. |
@@ -1020,7 +1020,7 @@ cannot meet, and never be met by something else (D5).**
   for a project that has no host and no entry (D54), which is now unknown, and no lease
   (D191 U1; [`check_project`](#check_project)). From v0.09 it also answers it for a size
   larger than the recorded type of the project's `ready` host, and from v1.15 for a GPU that host
-  does not have (D206 G5) or for more memory than it has (D206 G4c), while another live `ready` lease of
+  does not have (D206 G5) or for a class with more memory than it has (D206 G4c, G4f), while another live `ready` lease of
   the project holds that host, from place at once ([On a `ready` host](#on-a-ready-host), row 5),
   and from [`place_pending`](#place_pending) after a run (D66, D68; architect, 2026-11-23, for
   v0.09-T01, pins P1 and P2). A host with no recorded type is never refused so: it answers
@@ -1123,7 +1123,8 @@ cannot meet, and never be met by something else (D5).**
 v0.12, three platforms, each with one profile, and, from v0.09, four sizes, with a fifth, `xs`, on
 the two Linux platforms from v1.0 ([What it supports](#what-it-supports); D131), and a sixth,
 `2xl`, from v1.13 (D193), and a seventh, `4xl`, from v1.15 (D206 G4d); from v1.15 `windows/amd64` takes
-`xl`, `2xl` and `4xl` alone (D206 G4b), and class `c` at `2xl` and `4xl` (D206 G4c). The
+`xl`, `2xl` and `4xl` alone (D206 G4b), class `c` at `2xl` and `4xl` (D206 G4c), and classes `m` and `r` at
+all three (D206 G4f). The
 contract never says which values a driver supports, so a later driver adds platforms, profiles and
 sizes without a new contract version ([lease-api.md](lease-api.md#versioning)). Supporting a size
 that v0 answered `unsatisfiable` is not a new contract version either
@@ -1243,8 +1244,8 @@ v1.13, a sixth, `2xl`, on all three (D193); from v1.15, a seventh, `4xl`, on all
 `l40s`, on `windows/amd64` alone** (D206 G3, G4), **and every `windows/amd64` host has at least 64 GiB of
 memory, so that platform takes `xl`, `2xl` and `4xl` alone, with a GPU or without** (D206 G4b). That is not
 measured: no Windows host over 16 GiB had run when it was set. **From v1.15 a lease MAY ask there for a class
-too, `m` or `c`, `c` at `2xl` and `4xl` alone** (D206 G4c). No Windows host of a C type has run yet, nor a
-host at `4xl` on any platform (2026-12-26).
+too, `c`, `m` or `r`, `c` at `2xl` and `4xl` alone** (D206 G4c, G4f). One Windows host has run as a C
+type, once, and one `linux/arm64` host at the `4xl` type, once; no Windows host has run as an R type or at `4xl` (2026-12-26).
 Until v0.12 the driver supported `linux/arm64` and `agent-linux` alone.
 
 | Platform | Its profile, with no version | Sizes ([Sizes and instance types](#sizes-and-instance-types)) | Its login user |
@@ -1298,8 +1299,8 @@ once, in lease-api.md's order: the platform, then the profile, then the size**
     messages it got before v1.15**, to the byte. On `windows/amd64` only the size's are new (D206 G4b).
 - **From v1.15, a request that asks for a class is judged by two rules of its own too**, the profile's
   unchanged (D206 G4c; #0574):
-  - **Any platform but `windows/amd64` MUST be `unsupported_platform`**, for class `m` as for `c`.
-  - **For class `c`, any size the class table has no type for ([Sizes and instance
+  - **Any platform but `windows/amd64` MUST be `unsupported_platform`**, for every class.
+  - **For class `c` or `r`, any size the class table has no type for ([Sizes and instance
     types](#sizes-and-instance-types)) MUST be `unsupported_size`, whatever the platform**, so `linux/arm64`
     with size `s` lists both. For class `m` the size is judged as for a request that asks for no class.
 
@@ -1342,12 +1343,13 @@ Size '<size>' has no GPU '<gpu>'; a GPU lease takes sizes xl, 2xl and 4xl. Ask f
 ```
 
 **From v1.15, for a request that asks for a class, it MUST emit the first of these byte for byte in place of
-the platform's, and for class `c` the second in place of the size's** (D206 G4c), where `<class>` is the class
+the platform's, and in place of the size's the second for class `c` and the third for class `r`** (D206 G4c, G4f), where `<class>` is the class
 asked for:
 
 ```
 Platform '<platform>' has no class '<class>'; a class is for windows/amd64 alone. Ask for one with --platform windows/amd64, or leave --class out.
 Size '<size>' has no class '<class>' on windows/amd64, where every host has at least 64 GiB of memory; class c takes sizes 2xl and 4xl. Ask for one with --size 2xl, or for --class m.
+Size '<size>' has no class '<class>' on windows/amd64, where every host has at least 64 GiB of memory; class r takes sizes xl, 2xl and 4xl. Ask for one with --size xl, or a larger size.
 ```
 
 `<platform>`, `<profile>` and `<size>` are the request's normalized values, quoted as lease-api.md
@@ -1382,8 +1384,7 @@ size by its vCPUs and memory and never by a type ([lease-api.md, Size](lease-api
 the operator takes a type and knows no size ([operator.md, deploy](operator.md#deploy)). **The map is
 three tables: a column per platform, and from v1.15 the GPU types** (D206 G4) **and the class types** (D206
 G4c). The seven
-sizes, smallest first, and each one's type on each platform for a lease that asks for no GPU and not for
-class `c`, **a
+sizes, smallest first, and each one's type on each platform for a lease that asks for no GPU and no class, **a
 column per platform from v0.12**
 (D65, D94), **`xs` from v1.0** (D131), **`2xl` from v1.13** (D193) **and `4xl` from v1.15** (D206 G4d):
 
@@ -1394,22 +1395,29 @@ column per platform from v0.12**
 | `m` | `m9g.xlarge` | `m8a.xlarge` | None: `unsupported_size` |
 | `l` | `m9g.2xlarge` | `m8a.2xlarge` | None: `unsupported_size` |
 | `xl` | `m9g.4xlarge` | `m8a.4xlarge` | `m8a.4xlarge` |
-| `2xl` | `m9g.8xlarge` | `m8a.8xlarge` | `m8a.8xlarge` |
-| `4xl` | `m9g.16xlarge` | `m8a.16xlarge` | `m8a.16xlarge` |
+| `2xl` | `m9g.8xlarge` | `m8a.8xlarge` | `c8a.8xlarge` |
+| `4xl` | `m9g.16xlarge` | `m8a.16xlarge` | `c8a.16xlarge` |
 
 **`m` stays `m9g.xlarge` on `linux/arm64`**, the type both hosts had before v0.09, so every lease
 made as before v0.09 asks for the host it already had (D65). **Both `amd64` platforms take the
-`m8a` ladder** (D94): an `m8a` vCPU is a whole core, as a Graviton vCPU is, and D73's footprint was
+`m8a` ladder** (D94), but for `2xl` and `4xl` on `windows/amd64`, which are C types from #0594 (D206 G4f): an `m8a` vCPU is a whole core, as a Graviton vCPU is, and D73's footprint was
 measured on whole cores. **`xs` is C class**, `c9g.large` and `c8a.large` (D131).
 
-**No host at `4xl` has run yet, on any platform (2026-12-26)**, so nothing about one is measured. **No size is
+**A size's floor is a minimum of vCPUs and of memory, and the memory is the platform's** (D206 G4f). On
+`windows/amd64` it is 64 GiB at `xl`, 64 at `2xl` and 128 at `4xl`; on both Linux platforms it is what it was, 128 at
+`2xl` and 256 at `4xl` ([lease-api.md, Size](lease-api.md#size)). So the cheapest type that meets `2xl` or `4xl` on
+`windows/amd64` is a C type, and a lease there that needs more memory asks for a class. Until #0594 those two were
+`m8a.8xlarge` and `m8a.16xlarge`, now class `m`'s.
+
+**One host has run at a `4xl` type, once, on `linux/arm64` and with no real work on it (2026-12-26)**, so how fast one is
+is not measured. **No size is
 larger**, on Linux either: Windows puts at most 64 logical processors in one group, and some programs use one
 group alone (D206 G4d).
 
 **`windows/amd64` has a type for `xl`, `2xl` and `4xl` alone, from v1.15** (D206 G4b): **a type there MUST have
-at least 16 vCPUs (D206 E1) and 64 GiB of memory**, in its column and in the GPU table, and a size with no such type MUST have
-none. Until v1.15 its column had a type for `s`, `m` and `l` too, and none for `xs` (D131). The floor of
-memory is not measured: no Windows host over 16 GiB had run when it was set.
+at least 16 vCPUs (D206 E1) and 64 GiB of memory**, in its column, in the class table and in the GPU table, and a size with
+no such type MUST have none. Until v1.15 its column had a type for `s`, `m` and `l` too, and none for `xs` (D131). The floor
+of memory is not measured: no Windows host over 16 GiB had run when it was set.
 
 **The GPU table, from v1.15** (D206 G4), is each model's type for each size on `windows/amd64`. No
 other platform has a GPU type:
@@ -1425,25 +1433,28 @@ other platform has a GPU type:
 
 **The GPU table MUST NOT become a column** (D206 G4): a platform's families are read from its column
 ([operator.md, `-InstanceType`](operator.md#command-line)), so `g6`, `g6e` and the C, M and R names
-made from them are families of no plain host, and no lease without a GPU sets a GPU type. **A GPU type
+made from them are families of no plain host, and no lease sets a GPU type unless one that asks for a GPU waits. **A GPU type
 recorded for a Linux host is a type the map does not hold.**
 
-**The class table, from v1.15** (D206 G4c), is class `c`'s type for each size on `windows/amd64`. No other
-platform has a class type, and class `m` is the platform's column:
+**The class table, from v1.15** (D206 G4c, G4f), is each class's type for each size on `windows/amd64`. No other
+platform has a class type:
 
-| Size | `c` |
-|---|---|
-| `xs`, `s`, `m`, `l` and `xl` | None: `unsupported_size` |
-| `2xl` | `c8a.8xlarge` |
-| `4xl` | `c8a.16xlarge` |
+| Size | `c` | `m` | `r` |
+|---|---|---|---|
+| `xs`, `s`, `m` and `l` | None: `unsupported_size` | None: `unsupported_size` | None: `unsupported_size` |
+| `xl` | None: `unsupported_size` | `m8a.4xlarge` | `r8a.4xlarge` |
+| `2xl` | `c8a.8xlarge` | `m8a.8xlarge` | `r8a.8xlarge` |
+| `4xl` | `c8a.16xlarge` | `m8a.16xlarge` | `r8a.16xlarge` |
 
-- **A class type's row MUST give its own memory**, which is less than its size's floor, and MUST be at least 64
-  GiB (D206 G4b). A C type has 2 GiB for each vCPU, so none under 32 vCPUs has that. Its vCPUs MUST be its
-  size's.
+- **Three of the nine are the column's own types too**: class `m`'s at `xl`, and class `c`'s at `2xl` and `4xl`. So a
+  lease of class `c` is met as one with no class is, and one of class `m` at `2xl` or `4xl` is not (D206 G4f).
+- **Each type has at least its size's vCPUs and memory**, with 2 GiB for each vCPU in class `c`, 4 in `m` and 8 in `r`,
+  and MUST have at least 64 GiB (D206 G4b), which no C type under 32 vCPUs has. A lease of a class asks for its own
+  type's memory.
 - **The class table MUST NOT become a column**, for the reasons the GPU table is none. Its types are in
   `types_on`, so a person's `deploy -InstanceType` takes them on `windows/amd64`.
-- **No Windows host of a C type has run yet (2026-12-26)**, so how fast one is, and how it does with 64 GiB, are
-  not measured.
+- **One Windows host has run as a C type, `c8a.8xlarge`, once and with no real work on it, and none as an R type
+  (2026-12-26)**, so how fast one is, and whether its memory is enough, are not measured.
 
 **Each mapped type's vCPUs and memory** (D65, D94, D131, D193, D206):
 
@@ -1460,11 +1471,14 @@ platform has a class type, and class `m` is the platform's column:
 | `m8a.large` | 2 | 8 GiB | `s` on `linux/amd64` |
 | `m8a.xlarge` | 4 | 16 GiB | `m` on `linux/amd64` |
 | `m8a.2xlarge` | 8 | 32 GiB | `l` on `linux/amd64` |
-| `m8a.4xlarge` | 16 | 64 GiB | `xl` on `linux/amd64` and `windows/amd64` |
-| `m8a.8xlarge` | 32 | 128 GiB | `2xl` on `linux/amd64` and `windows/amd64` |
-| `m8a.16xlarge` | 64 | 256 GiB | `4xl` on `linux/amd64` and `windows/amd64` |
-| `c8a.8xlarge` | 32 | 64 GiB | `2xl` with class `c` on `windows/amd64` |
-| `c8a.16xlarge` | 64 | 128 GiB | `4xl` with class `c` on `windows/amd64` |
+| `m8a.4xlarge` | 16 | 64 GiB | `xl` on `linux/amd64`, and on `windows/amd64` with no class or class `m` |
+| `m8a.8xlarge` | 32 | 128 GiB | `2xl` on `linux/amd64`, and with class `m` on `windows/amd64` |
+| `m8a.16xlarge` | 64 | 256 GiB | `4xl` on `linux/amd64`, and with class `m` on `windows/amd64` |
+| `c8a.8xlarge` | 32 | 64 GiB | `2xl` on `windows/amd64`, with no class or class `c` |
+| `c8a.16xlarge` | 64 | 128 GiB | `4xl` on `windows/amd64`, with no class or class `c` |
+| `r8a.4xlarge` | 16 | 128 GiB | `xl` with class `r` on `windows/amd64` |
+| `r8a.8xlarge` | 32 | 256 GiB | `2xl` with class `r` on `windows/amd64` |
+| `r8a.16xlarge` | 64 | 512 GiB | `4xl` with class `r` on `windows/amd64` |
 | `g6.4xlarge` | 16 | 64 GiB | `xl` with `l4` on `windows/amd64` |
 | `g6.8xlarge` | 32 | 128 GiB | `2xl` with `l4` on `windows/amd64` |
 | `g6.16xlarge` | 64 | 256 GiB | `4xl` with `l4` on `windows/amd64` |
@@ -1472,19 +1486,20 @@ platform has a class type, and class `m` is the platform's column:
 | `g6e.8xlarge` | 32 | 256 GiB | `2xl` with `l40s` on `windows/amd64` |
 | `g6e.16xlarge` | 64 | 512 GiB | `4xl` with `l40s` on `windows/amd64` |
 
-- **Every type in the map MUST meet both floors of its size** ([lease-api.md, Size](lease-api.md#size)):
-  at least its vCPUs and at least its memory. **A class type meets its size's vCPUs and its class's memory**
-  instead (D206 G4c).
+- **Every type in the map MUST meet both floors of its size on its platform** ([lease-api.md,
+  Size](lease-api.md#size)): at least its vCPUs and at least its memory. A type's memory in this table is its own, and
+  is what a lease is judged by.
 - **Every type in a column MUST be the cheapest type that meets both floors among the latest
   generation of C, M and R class for its platform's architecture**, at on-demand prices in the
   stacks' region (D131, option (a); AGENTS.md, "Sizing a host before it runs agents"): on
   `arm64` Graviton's 9th (`c9g`, `m9g`, `r9g`), on `amd64` AMD's 8th (`c8a`, `m8a`, `r8a`), the
   latest in that region by the keeper's read of 2026-12-01. For `s` to `2xl` that is still M class
-  on every platform that has a type for them, so the map of `s` to `xl` is v0.12's; the prices they were chosen by are in
+  on both Linux platforms, and on `windows/amd64` it is M class at `xl` and C class at `2xl` and `4xl`, whose floors are
+  lower there (D206 G4f), so the map of `s` to `xl` is v0.12's; the prices they were chosen by are in
   [runs/v1.0-host-sizing.md](runs/v1.0-host-sizing.md#the-fit-f1-and-the-resident-size-xs-2026-12-01),
   and `2xl`'s are the keeper's read of 2026-12-24 (D193 X2), held with every candidate's in the table
   of `sizes.rs`'s tests. **`4xl`'s prices have not been read**: the table there derives them from the `8xlarge`
-  ones, each step up a family being twice the price, and by it `4xl` is M class too (D206 G4d).
+  ones, each step up a family being twice the price, and by it `4xl` is M class too on Linux (D206 G4d).
 - **A GPU type is of neither rule's families**, `g6` and `g6e` being the ones that have the model
   asked for (D206 G4; AGENTS.md, "Sizing a host before it runs agents"). It MUST meet both floors of
   its size as every type does.
@@ -1494,12 +1509,12 @@ platform has a class type, and class `m` is the platform's column:
 - **A measured turn or a new price MAY change a column** without changing any output (D67, D94),
   by a decision that cites the measurement or the read.
 
-**Each step up doubles the vCPUs and the memory, in every column, but one: `xs` to `s` keeps the
-2 vCPUs and doubles the memory** (D131). So a type later in a column is at least as large as an
-earlier one in both, which made "meets" below a comparison of places within a column until v1.15, when
-the class types, with a size's vCPUs and less than its memory, made it one of vCPUs and memory
-(D206 G4c). In a column the two give the same answers.
-The sizes and their floors are the contract's, the same on every platform
+**Each step up doubles the vCPUs and the memory, in every column, but for two steps**: `xs` to `s` keeps the
+2 vCPUs and doubles the memory (D131), and on `windows/amd64` `xl` to `2xl` doubles the vCPUs and keeps the 64 GiB
+(D206 G4f). So a type later in a column is at least as large as an
+earlier one in both. "Meets" below was a comparison of places within a column until v1.15, when
+the class types made it one of vCPUs and memory (D206 G4c). In a column the two give the same answers.
+The sizes and their floors are the contract's, the vCPUs the same on every platform and the memory the platform's
 ([lease-api.md, Size](lease-api.md#size)); a column is the driver's alone, and a platform's column
 MAY have no type for a size, which that platform then does not support
 ([What it supports](#what-it-supports)): `windows/amd64`'s has none under `xl` (D206 G4b). So it has no
@@ -1598,11 +1613,13 @@ story gives them:
   true when, and only when, the platform
   has a column, the instance type is one that column holds, or from v1.15 one the GPU table or the class table
   holds for the platform, the size is in `SIZES` and that
-  column has a type for it, and the type has at least the size's vCPUs and at least its memory. What a type
-  has is taken as its size's floors, and for a class type its row's memory (D206 G4c). **So a GPU host meets a lease that asks for no GPU, up to its size** (D206 G5):
+  column has a type for it, and the type has at least the vCPUs and at least the memory of the size on that platform (D206 G4f). What
+  a type has is its own, a GPU type's included, as the table of types above gives it. **So a GPU host meets a lease that asks for no GPU, up to its vCPUs and memory** (D206 G5):
   `meets_on("windows/amd64", "g6.4xlarge", "xl")` is true, and `meets_on("windows/amd64",
-  "g6.4xlarge", "2xl")` is false. **So does a class `c` host, up to its memory**:
-  `meets_on("windows/amd64", "c8a.8xlarge", "xl")` is true, and with `"2xl"` it is false.
+  "g6.4xlarge", "2xl")` is false. **So does a host of a class's type**:
+  `meets_on("windows/amd64", "c8a.8xlarge", "2xl")` is true, `c8a.8xlarge` being that size's own type, and with `"4xl"`
+  it is false; `meets_on("windows/amd64", "r8a.4xlarge", "xl")` is true, and with `"2xl"` it is false, since that type
+  has 16 vCPUs.
   **A type that only another column holds meets no size**, **no type meets a size its
   platform's column has no type for** (D131), and the comparisons are exact, as for `meets`. So
   `meets_on("linux/amd64", "m8a.2xlarge", "m")` is true, `meets_on("linux/amd64", "m9g.2xlarge",
@@ -1620,22 +1637,28 @@ story gives them:
   but its arguments, and looks at no member of a record but `state`, `project`, `platform`, `driver` and `size`. So with `pending` records of the project at
   `l` on `linux/amd64` and at `xl` on `linux/arm64`, `resize_target_on(<leases>, <project>,
   "linux/amd64")` gives `m8a.2xlarge`.
-  **From v1.15 it also reads `gpu`, and, of a record that has one, `created_at`** (D206 G5):
-  - **When none of those records asks for a GPU, the answer is as above**, so a GPU host that nothing
-    holds becomes a plain one.
+  **From v1.15 it also reads `class`** (D206 G4c)**, `gpu`, and, of a record that has one, `created_at`** (D206 G5),
+  and on `windows/amd64` it gives the smallest type that meets what waits (D206 G4f). The two Linux platforms' answers are
+  as above:
+  - **When none of those records asks for a GPU, the answer is the smallest type with no GPU on the platform, by vCPUs
+    and then by memory, that meets every one of them.** So a GPU host that nothing holds becomes a plain one. A plain
+    `2xl` alone, or beside a plain or class `m` `xl`, gives `c8a.8xlarge`, and beside a class `m` `2xl` or a class `r` `xl` gives
+    `m8a.8xlarge`; class `r` at `2xl` beside a plain `4xl` gives `m8a.16xlarge`; and class `r` alone gives its own type,
+    whatever the file's order.
+    - **It is an R type only when a class `r` lease waits**, since an M type meets every other lease.
+    - **It can be a type that no waiting lease asks for by itself**, as `m8a.8xlarge` is for a plain `2xl` beside a class
+      `r` `xl`. **When no zone offers that type, no lease is refused**, since each is judged by its own type
+      ([Unsatisfiable requests](#unsatisfiable-requests)), **and they stay `pending`** until one is released. This is
+      known and not handled. `us-east-2a`, `b` and `c` each offered `m8a.4xlarge`, `c8a.8xlarge` and the three `r8a` types
+      on 2026-12-26, by EC2's own answer.
   - **When one does, the answer is a type of the oldest such record's model**, the oldest by
     `created_at`, compared as a time, one that is not a time coming last, and of two alike the first
-    in the file's order. Its size is the largest among the records that ask for no GPU and those that
-    ask for that model. A record of the other model sets no size. So a plain `2xl` beside an `xl` with
-    `l4` gives `g6.8xlarge`.
-  - **From v1.15 it reads `class` too** (D206 G4c). With no record that asks for a GPU, the answer is the
-    class type of a record at the largest size, when that type meets every one of those records, and else the
-    column's type for that size. So class `c` at `2xl`, alone or beside a plain `xl`,
-    gives `c8a.8xlarge`, and beside a plain or class `m` `2xl` gives `m8a.8xlarge`, whatever the file's order.
-    Class `c` at `4xl` beside a plain `2xl` gives `c8a.16xlarge`, which has the memory of both, and beside a plain
-    or class `m` `4xl` gives `m8a.16xlarge` (D206 G4d).
-    **It is never a class type when no record asks for that class.** With one that asks for a GPU, a class
-    lease counts by its size, as a plain one does.
+    in the file's order. **It is the smallest type of that model that meets every record that asks for no GPU and every
+    one that asks for that model.** A record of the other model counts for nothing. So with an `xl` that asks for `l4`, a
+    plain `2xl` gives `g6.8xlarge`, a class `r` `xl` gives `g6.8xlarge` too, and a class `r` `2xl` gives `g6.16xlarge`.
+    - **Where no type of the model meets them all**, as with class `r` at `4xl` beside an `l4`, the answer is the
+      model's type at the largest size among them. The class `r` lease is then refused, by the message of
+      [On a `ready` host](#on-a-ready-host), while a lease holds that host.
   - **A record that asks for a GPU where the GPU table has no type for it**, on a Linux platform, at
     a size under `xl`, or for another model, sets no type and no model. Only a hand edit makes one, or a
     build from before D206 G4b.
@@ -1647,26 +1670,33 @@ G4c), and the crate gives these for it, each comparing exactly:
   and **`gpu_ladder_on(<platform>, <gpu>)`** is the model's types, smallest first.
 - **`gpu_of_type(<platform>, <instance type>)`** is the model a host of that type has, `l4` or
   `l40s`, and none for a type that is not in the GPU table for the platform.
-- **`CLASSES`** is `["c", "m"]`. **`class_type_on(<platform>, <class>, <size>)`** is the class table's type for
-  `c`, which has none on a platform but `windows/amd64`, `instance_type_on`'s for `m`, on every platform, since
-  the refusal of a class elsewhere is [What it supports](#what-it-supports)'s, and none for any other class; and
-  **`class_ladder_on(<platform>)`** is the class table's types, smallest first.
+- **`CLASSES`** is `["c", "m", "r"]`. **`class_type_on(<platform>, <class>, <size>)`** is the class table's type for
+  `c` and `r`, which have none on a platform but `windows/amd64`, and for `m` there; for `m` on a Linux platform it is
+  `instance_type_on`'s, since the refusal of a class elsewhere is [What it supports](#what-it-supports)'s; and it is none
+  for any other class. **`class_ladder_on(<platform>)`** is the class types that **no plain size has**, in the order `m`
+  then `r`, smallest first in each: `m8a.8xlarge`, `m8a.16xlarge`, `r8a.4xlarge`, `r8a.8xlarge` and `r8a.16xlarge` on
+  `windows/amd64` (D206 G4f), and none elsewhere.
 - **`lease_type_on(<platform>, <size>, <gpu or none>, <class or none>)`** is the type a lease asks for:
-  `gpu_type_on`'s when it asks for a GPU, the class table's when it asks for class `c`, else
+  `gpu_type_on`'s when it asks for a GPU, `class_type_on`'s when it asks for a class, else
   `instance_type_on`'s.
-- **`meets_lease_on(<platform>, <instance type>, <size>, <gpu or none>, <class or none>)`** is `meets_on` for a
-  lease that asks for no GPU, with the vCPUs and the memory of the type its class and size ask for in place of
-  the size's (D206 G4c). So `c8a.8xlarge`, `m8a.8xlarge`, `g6.8xlarge` and `g6e.8xlarge` each meet class `c` at
-  `2xl`, as each `16xlarge` type does, and no `4xlarge` does. **`c8a.16xlarge`, with 64 vCPUs and 128 GiB, meets a
-  plain `2xl`, and not a plain `4xl`** (D206 G4d). **No class type meets a lease that asks for a GPU. A lease that asks for one is met only by a type of its own model at or
-  after its size**: no plain type and no type of the other model meets it, however large.
+- **`meets_lease_on(<platform>, <instance type>, <size>, <gpu or none>, <class or none>)`** is, for a
+  lease that asks for no GPU, whether the type has at least the vCPUs and at least the memory of the type
+  `lease_type_on` gives, a GPU type included, each with its own memory (D206 G4c, G4f):
+  - `c8a.8xlarge` meets `2xl` with no class and with class `c`, and not with class `m`.
+  - `m8a.8xlarge` meets `2xl` with no class, `c` or `m`, and `xl` with class `r`, never `2xl` with class `r`: **an M host
+    never meets class `r` of its own size**, and `m8a.4xlarge` does not meet class `r` at `xl`.
+  - `r8a.4xlarge` meets `xl` with no class, `m` or `r`, and never a `2xl`, having 16 vCPUs.
+  - `g6.8xlarge`, with 128 GiB, meets `2xl` with class `m`, and `g6e.4xlarge`, with 128 GiB, meets `xl` with class `r`.
+
+  **No type without a GPU meets a lease that asks for one. A lease that asks for one is met only by a type of its own
+  model at or after its size**: no plain type and no type of the other model meets it, however large.
 - **`is_mapped_on(<platform>, <instance type>)`** is whether the map holds the type for the platform,
   in its column, in the class table or in the GPU table.
 - **`sizes_on(<platform>)`** is the sizes the platform's column has a type for, smallest first;
   **`gpu_sizes_on(<platform>, <gpu>)`** is the sizes the GPU table has a type of that model for, and
   **`class_sizes_on(<platform>, <class>)`** those the class has one for, the same
-  way; and **`types_on(<platform>)`** is every type the map holds for the platform, its column's, then the
-  class table's and then each model's, each once. Each is empty for a platform with none. **A message or a check that names
+  way; and **`types_on(<platform>)`** is every type the map holds for the platform, its column's, then
+  `class_ladder_on`'s and then each model's, each once, fourteen on `windows/amd64`. Each is empty for a platform with none. **A message or a check that names
   the sizes or the types a platform takes MUST read them from here**, so a size added to the map
   is one row (D206 G4b).
 
@@ -1939,7 +1969,8 @@ applies, and by nothing else:**
   before it deletes the host's stack, so a `create` made during the delete answers `pending` by
   row 2, never `ready` by row 3a, and the run it would start finds `provision.lock` held.
 - **Row 6 resizes a host, in either direction, only while nothing holds it** (D66), and from v1.15
-  so gives it a GPU, or takes it off when no waiting lease asks for one (D206 G5): a larger
+  so gives it a GPU, or takes it off when no waiting lease asks for one (D206 G5), and changes its memory class, so an
+  `m8a.8xlarge` host becomes a `c8a.8xlarge` one for a plain `2xl` (D206 G4f): a larger
   host is resized down when no live `ready` lease holds it, so a host left at `xl` by one turn does
   not cost four times `m`'s rate for every lease after it. **A host in its grace after its last
   lease (D56) is resized like a stopped one**, since no live `ready` lease holds it. Whether a run
@@ -1985,13 +2016,14 @@ applies, and by nothing else:**
   No capacity can be found for project '<project>' at size '<size>' with GPU '<gpu>': its host is serving other leases without that GPU. Release them first.
   ```
 
-  **From v1.15, when the lease asks for no GPU and the host's type is of its size or a larger one and has less
-  memory than the lease asks, the message MUST be this one instead**, byte for byte (D206 G4c), as for a `2xl`
-  lease of class `m` or of none on a held `c8a.8xlarge` host, and a `4xl` one on a held `c8a.16xlarge`. A host of a smaller size keeps the first message,
-  a Linux host at `xs` for an `s` lease among them, though the two sizes have the same vCPUs:
+  **From v1.15, when the lease asks for a class and the host has at least the vCPUs of its size and less memory than the
+  class asks, the message MUST be this one instead**, byte for byte (D206 G4c, G4f), with `<class>` the class asked for, as
+  for a `2xl` lease of class `m` on a held `c8a.8xlarge` host, or an `xl` one of class `r` on a held `m8a.4xlarge`. **A host
+  with fewer vCPUs than the size keeps the first message**, and so does every refusal of a lease with no class and no
+  GPU, a Linux host at `xs` for an `s` lease among them, though the two sizes have the same vCPUs:
 
   ```
-  No capacity can be found for project '<project>' at size '<size>': its host is serving other leases with less memory. Release them, or ask for a size or a class they fit.
+  No capacity can be found for project '<project>' at size '<size>' with class '<class>': its host is serving other leases with less memory. Release them, or ask for less memory: a smaller size, another class, or no class.
   ```
 
   It answers at once and changes nothing: no lease folder, no alias, no host registry write and no
@@ -2441,8 +2473,8 @@ states what the driver's functions decide in it, and what place sees of it:
    - **Otherwise it gives the type `resize_target_on(<the records>, <project>, <platform>)`
      returns**, with the run's project and platform, the type in the platform's column of the
      largest size among the project's `pending` leases on that platform that a run would place, or
-     from v1.15 a GPU type when one of them asks for a GPU, or a class type when one of them asks for that
-     class and every one of them fits it
+     from v1.15 on `windows/amd64` the smallest type that meets every one of them, of a GPU's when one of them asks
+     for a GPU (D206 G4f)
      ([Sizes and instance types](#sizes-and-instance-types)), **or none when it returns none**.
      For `linux/arm64` that is `resize_target(<the records>, <project>)`, which v0.09's run calls.
      This holds for a run that makes a host as for one that runs again on a `ready` host: a host
@@ -3551,7 +3583,8 @@ checkout are there.
   [Where it places a lease](#where-it-places-a-lease)). From v0.12 a host off
   `linux/arm64` takes its type from its own platform's column, the `m8a` ladder (D94), and a new
   one's default type is its platform's default size's: `m8a.xlarge` on `linux/amd64` (architect,
-  2026-11-26, for v0.12-T01, pin P41), and from v1.15 `m8a.4xlarge` on `windows/amd64` (D206 G4b).
+  2026-11-26, for v0.12-T01, pin P41), and from v1.15 `m8a.4xlarge` on `windows/amd64` (D206 G4b), whose column has C
+  types at `2xl` and `4xl` (D206 G4f).
 
 ### Conformance cases for v0.07
 

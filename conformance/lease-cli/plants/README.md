@@ -456,6 +456,7 @@ G5 and N3). Their tags and the results each one MUST fail are in [conformance.md
 others, though some share a number.
 
 - **Each is one fault in one file under `crates/`**, so its patch is applied with a plain `git apply`.
+- **`gp6` was made again** for E1.15-T02-S18 (#0594), with the same fault.
 
 | Plant | File | The fault |
 |---|---|---|
@@ -470,6 +471,7 @@ others, though some share a number.
 
 **RFC 2119 keywords again.** E1.15-T02-S11 (#0573; D206 G4b) makes `xl` and `2xl` the only sizes of `windows/amd64`.
 Its lease CLI plants are `ws1` to `ws11`, each one edit to one file under `crates/`, in `patches`. A tagged result MUST fail under its plant.
+`ws1` and `ws2` were made again for E1.15-T02-S18 (#0594), with the same faults.
 
 | Plant | File | The fault |
 |---|---|---|
@@ -486,12 +488,13 @@ Its lease CLI plants are `ws1` to `ws11`, each one edit to one file under `crate
 | ws11 (`ws11-untyped-plain-judged`) | `agentspace-driver-ec2/src/pending.rs` | A run judges a lease with no GPU at a size the platform has no type for |
 
 **`ws11` has no result of a conformance file**, since only an older build or a hand edit leaves such a lease. It MUST
-fail two tests of `agentspace-driver-ec2`, and no other:
-`pending::tests::a_plain_lease_at_a_size_with_no_type_there_is_neither_placed_nor_answered` and
-`pending::tests::a_size_outside_sizes_is_neither_placed_nor_answered`.
+fail three tests of `agentspace-driver-ec2`, and no other:
+`pending::tests::a_plain_lease_at_a_size_with_no_type_there_is_neither_placed_nor_answered`,
+`pending::tests::a_size_outside_sizes_is_neither_placed_nor_answered` and, from #0594's story,
+`pending::tests::a_class_c_lease_is_tried_on_every_2xl_host_and_on_no_smaller_one`.
 
-**`ws3` and `ws6` fail untagged results too:** `ws3` every other `windows/amd64` create with no `--size`, and `ws6`
-Linux plan results of the plan files.
+**`ws3`, `ws6` and `ws10` fail untagged results too:** `ws3` every other `windows/amd64` create with no `--size`, `ws6`
+Linux plan results of the plan files, and `ws10` every Linux create with no `--size` of the platform, resident and v3 files.
 
 ## The v1.15 class plants
 
@@ -500,16 +503,19 @@ are `cs1` to `cs9`, each one edit to one file under `crates/`, in `patches`. A t
 plant. Their results are in [`test-class.ps1`](../test-class.ps1), [`test-help.ps1`](../test-help.ps1) and
 [`test-v3-compatible.ps1`](../test-v3-compatible.ps1).
 
+**What E1.15-T02-S18 (#0594; D206 G4f) changed:** `cs5` and `cs9` were made again, with the same faults. `cs1` is the same
+edit under a new name, since a `c8a.8xlarge` that meets a plain `2xl` is now right. `cs7` and `cs8` show on class `r` too.
+
 | Plant | File | The fault |
 |---|---|---|
-| cs1 (`cs1-class-c-meets-plain-2xl`) | `agentspace-driver-ec2/src/sizes.rs` | `meets_lease_on` judges a lease with no GPU by vCPUs alone, so `c8a.8xlarge` meets a plain or `m` lease at `2xl` |
+| cs1 (`cs1-memory-not-judged`) | `agentspace-driver-ec2/src/sizes.rs` | `meets_lease_on` judges a lease with no GPU by vCPUs alone, on every platform. So a `c8a.8xlarge` meets class `m` at `2xl`, an M host meets class `r` of its own size, and on Linux an `xs` host meets `s` |
 | cs2 (`cs2-default-size-ignores-class`) | `agentspace-cli/src/commands/create.rs` | `default_size` does not look at the class |
 | cs3 (`cs3-class-not-stored`) | `agentspace-cli/src/commands/create.rs` | `record_of` stores no class, so neither the record nor the lease document holds it |
 | cs4 (`cs4-class-null`) | `agentspace-state/src/lib.rs` | `base_members` writes `class` as `null` when none was asked |
 | cs5 (`cs5-memory-old-text`) | `agentspace-driver-ec2/src/host.rs` | A held host with too little memory gets the reason of a host at a smaller size |
 | cs6 (`cs6-gpu-pair-taken`) | `agentspace-cli/src/parse.rs` | `PAIRS` holds a second `(CLASS, "plan")` in place of `(CLASS, GPU)`, so `--class` with `--gpu` is taken, and the command then fails with `internal`, since the state file's schema refuses a record with both |
 | cs7 (`cs7-platform-rule-left-out`) | `agentspace-driver-ec2/src/reasons.rs` | A class on a platform but `windows/amd64` gives no `unsupported_platform` reason |
-| cs8 (`cs8-class-size-plain-text`) | `agentspace-driver-ec2/src/reasons.rs` | Class `c` at a size it has no type for gets `windows/amd64`'s plain size message |
+| cs8 (`cs8-class-size-plain-text`) | `agentspace-driver-ec2/src/reasons.rs` | Class `c` or `r` at a size it has no type for gets `windows/amd64`'s plain size message |
 | cs9 (`cs9-help-no-class`) | `agentspace-cli/src/help.rs` | `create`'s help has no `--class` rows |
 
 **`cs4` fails untagged results too**, since a `class` of `null` is in every lease document it prints.
@@ -520,15 +526,19 @@ plant. Their results are in [`test-class.ps1`](../test-class.ps1), [`test-help.p
 lease CLI plants are `xs1` to `xs11`, each one edit to one file under `crates/`, in `patches`. A tagged result MUST
 fail under its plant.
 
+**What E1.15-T02-S18 (#0594; D206 G4f) changed:** `xs2`, `xs5`, `xs6`, `xs7` and `xs11` were made again. All but `xs2` make the
+same faults. `xs2` gave `c8a.16xlarge` 256 GiB so that it met a plain `4xl`, which it now meets by right, so it has the
+nearest fault that is still wrong, under a new name.
+
 | Plant | File | The fault |
 |---|---|---|
 | xs1 (`xs1-plan-picks-4xl`) | `agentspace-plan/src/size.rs` | The last row of the plan's size ladder is `4xl`, 64 vCPUs and 256 GiB, in place of `xl` |
-| xs2 (`xs2-c8a-4xl-meets-plain`) | `agentspace-driver-ec2/src/sizes.rs` | `CLASS_TYPES` gives `c8a.16xlarge` 256 GiB, so it meets a plain `4xl` |
+| xs2 (`xs2-c8a-4xl-meets-class-m`) | `agentspace-driver-ec2/src/sizes.rs` | `4xl`'s floor on `windows/amd64` is 256 GiB of memory, which `c8a.16xlarge` is then taken to have, so it meets class `m` at `4xl` |
 | xs3 (`xs3-arm64-column-no-4xl`) | `agentspace-driver-ec2/src/sizes.rs` | The `linux/arm64` column has no `4xl` type |
 | xs4 (`xs4-amd64-column-no-4xl`) | `agentspace-driver-ec2/src/sizes.rs` | The `linux/amd64` column has no `4xl` type |
 | xs5 (`xs5-win-column-no-4xl`) | `agentspace-driver-ec2/src/sizes.rs` | The `windows/amd64` column has no `4xl` type |
 | xs6 (`xs6-class-c-no-4xl`) | `agentspace-driver-ec2/src/sizes.rs` | Class `c` has no type at `4xl` |
-| xs7 (`xs7-gpu-4xl-type-is-8xl`) | `agentspace-driver-ec2/src/sizes.rs` | `GPU_TYPES` gives `4xl` the types `g6.8xlarge` and `g6e.8xlarge` |
+| xs7 (`xs7-gpu-4xl-type-is-8xl`) | `agentspace-driver-ec2/src/sizes.rs` | `GPU_TYPES` gives `4xl` the types `g6.8xlarge` and `g6e.8xlarge`, with their own memory |
 | xs8 (`xs8-size-message-old`) | `agentspace-driver-ec2/src/reasons.rs` | `unsupported_size` names `s, m, l, xl and 2xl` |
 | xs9 (`xs9-win-message-old`) | `agentspace-driver-ec2/src/reasons.rs` | `unsupported_size_on` names `windows/amd64`'s sizes as `xl` and `2xl` |
 | xs10 (`xs10-gpu-message-old`) | `agentspace-driver-ec2/src/reasons.rs` | `no_gpu_at` names a GPU lease's sizes as `xl` and `2xl` |
@@ -562,14 +572,45 @@ plant. The results are in [`test-label.ps1`](../test-label.ps1), and in the olde
 | lb8 | `lb8-renew-drops` | `agentspace-cli/src/commands/renew.rs` | `renew` drops the label from the record and the document | `renew_touch_and_release_keep_the_label` |
 | lb9 | `lb9-help-no-label` | `agentspace-cli/src/help.rs` | `create`'s help has no `--label` rows; its usage line keeps the flag | `every_level_prints_its_block_for_dash_h_and_dash_dash_help`, `create_help_holds_the_v0_12_v1_0_v1_13_and_v1_15_parts_byte_for_byte` and 5 more |
 
+## The v1.15 Windows minimum and class r plants
+
+**RFC 2119 keywords again.** E1.15-T02-S18 (#0594; D206 G4f) makes a size a minimum of vCPUs and memory on `windows/amd64`,
+and adds class `r`, of R hosts. Its lease CLI plants are `wr1` to `wr8`, each one fault in one file under `crates/`, in
+`patches`. The operator's are [its own](../../operator/plants/README.md). A tagged result MUST fail under its plant. The
+results are in [`test-class.ps1`](../test-class.ps1), [`test-v3-compatible.ps1`](../test-v3-compatible.ps1) and
+[`test-unmet-lease-platform-create.ps1`](../test-unmet-lease-platform-create.ps1).
+
+- **Class `r` beside `--gpu` has no plant of its own.** One pair in `PAIRS` refuses every class beside `--gpu`, and `cs6`
+  takes it out.
+- **Each MUST be built from a tree whose edited file has a new time**, or in a target folder of its own, as the label
+  plants above.
+
+| Plant | Tag | File, under `crates/` | The fault | Tests that fail under it on `linux/arm64` |
+|---|---|---|---|---|
+| wr1 | `wr1-class-r-no-2xl` | `agentspace-driver-ec2/src/sizes.rs` | Class `r` has no type at `2xl` | `every_class_type_has_its_sizes_vcpus_and_the_memory_its_row_says` and 16 more of `agentspace-driver-ec2`; 11 of `agentspace-sync`; 1 of `agentspace-cli` |
+| wr2 | `wr2-class-judged-by-size` | The same | A held host is judged by its size's floor alone, not by the memory of the type the class asks for. On `windows/amd64` it fails the same results as `cs1`, since every type there has its size's floor | `the_named_hosts_meet_the_leases_written_out` and 8 more of `agentspace-driver-ec2`; 4 of `agentspace-sync` |
+| wr3 | `wr3-win-floors-linux` | The same | `windows/amd64` has Linux's floors at `2xl` and `4xl`, 128 and 256 GiB, and the M types that meet them. It is two edits, since with the floors alone a `c8a.8xlarge` is the exact type of a plain `2xl` and still answers `ready` | `every_mapped_type_is_the_cheapest_latest_generation_c_m_or_r_type_meeting_its_floors` and 22 more of `agentspace-driver-ec2`; 9 of `agentspace-sync` |
+| wr4 | `wr4-g6-8xl-has-64-gib` | The same | A `g6.8xlarge` has 64 GiB of memory, not 128, so a held one refuses class `m` at `2xl` | `every_mapped_type_holds_its_real_vcpus_and_memory` and 5 more of `agentspace-driver-ec2` |
+| wr5 | `wr5-class-r-not-a-class` | `agentspace-values/src/lib.rs` | `r` is no class, so `--class r` is `invalid_value` | `a_class_is_c_m_or_r_in_any_case_and_nothing_else` of `agentspace-values`; 4 of `agentspace-cli` |
+| wr6 | `wr6-class-r-linux-no-reason` | `agentspace-driver-ec2/src/reasons.rs` | Class `r` on a `linux/` platform gives no `unsupported_platform` reason | `a_class_on_any_other_platform_is_unsupported_platform_with_the_classs_message_alone` and `class_r_at_a_size_under_xl_is_unsupported_size_with_the_classs_message` |
+| wr7 | `wr7-class-r-default-2xl` | `agentspace-cli/src/commands/create.rs` | Class `r` with no `--size` asks for `2xl`, as class `c` does | `the_default_size_of_class_c_is_2xl_and_of_class_m_and_r_what_no_class_gives` and 3 more of `agentspace-cli` |
+| wr8 | `wr8-memory-reason-no-class` | `agentspace-driver-ec2/src/text.rs` | The reason of less memory does not name the class | `the_no_capacity_message_for_less_memory_is_d206s_byte_for_byte` and 3 more of `agentspace-driver-ec2` |
+
+**Any plant that fails a test of `agentspace-cli` fails `the_whole_suite_creates_nothing_in_a_home_that_does_not_exist` too**,
+which the table leaves out.
+
+**What was run, on `linux/arm64`:** each plant's tests of the five crates, and its conformance results with stand-ins that are
+not in the repository. The counts by file are in [conformance.md](../../../docs/conformance.md), "v1.15-T02-S18's cases and
+plants". No plant has run on Windows.
+
 ## The v1.15 Windows type floor plant
 
 **RFC 2119 keywords again.** E1.15-T02-S17 (#0593; D206 E1) holds every type of a Windows host to at least 16 vCPUs, beside the
-64 GiB of memory of #0573 (D206 G4b). Its plant is `patches/wd3.patch`, one edit to one file; its `wd1` and `wd2`, of the size
+64 GiB of memory of #0573 (D206 G4b). Its plant is `patches/wd3.patch`, one edit to one file, made again for E1.15-T02-S18 (#0594) with the same fault; its `wd1` and `wd2`, of the size
 of `C:`, are [the operator's](../../operator/plants/README.md#the-v115-windows-c-plants). A tagged result MUST fail under it.
 
 | Plant | Tag | File, under `crates/` | The fault | Tests that fail under it on `linux/arm64` |
 |---|---|---|---|---|
-| wd3 | `wd3-win-size-8-vcpus` | `agentspace-driver-ec2/src/sizes.rs` | `windows/amd64` has `r8a.2xlarge` at `l`: 8 vCPUs, with 64 GiB of memory | `every_type_on_windows_amd64_has_at_least_16_vcpus_and_64_gib_of_memory`, which names the 8 vCPUs, and 16 more of `agentspace-driver-ec2`; 7 of `agentspace-sync` |
+| wd3 | `wd3-win-size-8-vcpus` | `agentspace-driver-ec2/src/sizes.rs` | `windows/amd64` has `r8a.2xlarge` at `l`: 8 vCPUs, with 64 GiB of memory | `every_type_on_windows_amd64_has_at_least_16_vcpus_and_64_gib_of_memory`, which names the 8 vCPUs, and 19 more of `agentspace-driver-ec2`; 7 of `agentspace-sync`; 1 of `agentspace-cli` |
 
 **The memory half of the same test is `ws1`'s**: `m8a.2xlarge`, with 8 vCPUs and 32 GiB, is under both, and the test names each.

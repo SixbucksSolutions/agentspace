@@ -1,6 +1,6 @@
 //! `create --class` and what every command does with a lease that asked for a class, against a fake
 //! driver in throwaway folders (lease-api.md, `create` and Class; docs/state.md, What a class lease
-//! adds; D206 G4c; E1.15-T02-S12, #0574).
+//! adds; D206 G4c, G4f; E1.15-T02-S12, #0574; E1.15-T02-S18, #0594).
 //!
 //! The fake driver answers whatever a test tells it to, so nothing here says what host a lease gets:
 //! these tests check what the CLI asks a driver for, records and prints.
@@ -44,7 +44,7 @@ fn asked(id: &str, state: &str, class: &str) -> Record {
 }
 
 /// `--class`, in any spelling, asks the driver for the normalized class, prints it, and records it right
-/// after `size`, `m` included. With no `--size`, class `c` is `2xl` and class `m` is `xl` there.
+/// after `size`, `m` included. With no `--size`, class `c` is `2xl` and class `m` or `r` is `xl` there.
 #[test]
 fn create_asks_the_driver_for_the_class_and_prints_and_records_it() {
     for (given, class, size) in [
@@ -55,6 +55,10 @@ fn create_asks_the_driver_for_the_class_and_prints_and_records_it() {
         (&["--Class=M", "--size", "2xl"][..], "m", "2xl"),
         (&["--class", "c", "--size", "4xl"][..], "c", "4xl"),
         (&["--class", "m", "--size", "4XL"][..], "m", "4xl"),
+        (&["--class", "r"][..], "r", "xl"),
+        (&["--class", " R "][..], "r", "xl"),
+        (&["--CLASS=R", "--size", "2xl"][..], "r", "2xl"),
+        (&["--class", "r", "--size", "4xl"][..], "r", "4xl"),
     ] {
         let env = Env::new();
         let log = Log::default();
@@ -91,6 +95,8 @@ fn a_class_keeps_the_default_platform_and_a_size_given() {
         (&["--class", "m"][..], "m", "m"),
         (&["--class", "c", "--size", "xl"][..], "xl", "c"),
         (&["--size", "s", "--class", "m"][..], "s", "m"),
+        (&["--class", "r"][..], "m", "r"),
+        (&["--class", "r", "--size", "l"][..], "l", "r"),
     ] {
         let env = Env::new();
         let log = Log::default();
@@ -106,23 +112,27 @@ fn a_class_keeps_the_default_platform_and_a_size_given() {
 }
 
 /// The default size of a class lease: `2xl` for class `c` whatever the platform, and what a lease with
-/// no class gets for class `m` (D206 G4c).
+/// no class gets for class `m` and class `r` (D206 G4c, G4f).
 #[test]
-fn the_default_size_of_class_c_is_2xl_and_of_class_m_what_no_class_gives() {
+fn the_default_size_of_class_c_is_2xl_and_of_class_m_and_r_what_no_class_gives() {
     for platform in [WIN, "linux/arm64", "linux/amd64", "windows/arm64"] {
         assert_eq!(
             default_size(platform, None, Some("c"), false),
             "2xl",
             "{platform}"
         );
-        assert_eq!(
-            default_size(platform, None, Some("m"), false),
-            default_size(platform, None, None, false),
-            "{platform}"
-        );
+        for class in ["m", "r"] {
+            assert_eq!(
+                default_size(platform, None, Some(class), false),
+                default_size(platform, None, None, false),
+                "{platform} {class}"
+            );
+        }
     }
-    assert_eq!(default_size(WIN, None, Some("m"), false), "xl");
-    assert_eq!(default_size("linux/arm64", None, Some("m"), false), "m");
+    for class in ["m", "r"] {
+        assert_eq!(default_size(WIN, None, Some(class), false), "xl");
+        assert_eq!(default_size("linux/arm64", None, Some(class), false), "m");
+    }
 }
 
 /// The size the CLI picks for each class on `windows/amd64` is the smallest the driver has a type for.
@@ -146,18 +156,18 @@ fn the_classes_and_sizes_named_are_the_drivers() {
     for class in CLASSES {
         assert_eq!(agentspace_values::class(class).as_deref(), Ok(class));
     }
-    let refused = agentspace_values::class("r").unwrap_err().message;
-    let named = format!("Use {}.", CLASSES.join(" or "));
-    assert!(refused.ends_with(&named), "{refused}");
-    let [c, m] = CLASSES.map(|class| {
+    let refused = agentspace_values::class("x").unwrap_err().message;
+    let (last, rest) = CLASSES.split_last().unwrap();
+    let classes = format!("{} or {last}", rest.join(", "));
+    assert!(refused.ends_with(&format!("Use {classes}.")), "{refused}");
+    let [c, m, r] = CLASSES.map(|class| {
         let sizes = class_sizes_on(WIN, class);
         let (last, rest) = sizes.split_last().unwrap();
         format!("{} and {last}", rest.join(", "))
     });
-    let line = format!(
-        "A class, {}, is met on windows/amd64 alone: c at {c}, and m at {m}.",
-        CLASSES.join(" or ")
-    );
+    assert_eq!(m, r);
+    let line =
+        format!("A class, {classes}, is met on windows/amd64 alone: c at {c}, and m and r at {m}.");
     // The help breaks the line where it is full.
     let help = crate::help::CREATE.replace('\n', " ");
     assert!(help.contains(&line), "{line}");
@@ -233,7 +243,7 @@ fn a_pending_or_unsatisfiable_lease_carries_the_class_asked() {
 /// asked and nothing recorded.
 #[test]
 fn another_class_is_invalid_value_with_nothing_asked_or_recorded() {
-    for given in ["r", " R ", "cm", "c,m", "c8a", "c8a.8xlarge", "2xl", " "] {
+    for given in ["x", " X ", "cm", "c,m", "c8a", "c8a.8xlarge", "2xl", " "] {
         let env = Env::new();
         let log = Log::default();
         let out = env.run(&create(&["--class", given]), &fake(&log), &[ID_A]);
@@ -243,7 +253,7 @@ fn another_class_is_invalid_value_with_nothing_asked_or_recorded() {
             serde_json::json!({
                 "code": "invalid_value",
                 "message": format!(
-                    "Class '{given}' is not a class that agentspace offers. Use c or m."
+                    "Class '{given}' is not a class that agentspace offers. Use c, m or r."
                 ),
                 "field": "class",
             }),
@@ -259,22 +269,22 @@ fn another_class_is_invalid_value_with_nothing_asked_or_recorded() {
 fn a_bad_class_comes_after_a_bad_size_and_before_a_bad_ttl() {
     for (rest, code, field) in [
         (
-            &["--ttl", "8", "--class", "r", "--size", "too-long-a-size"][..],
+            &["--ttl", "8", "--class", "x", "--size", "too-long-a-size"][..],
             "invalid_value",
             "size",
         ),
         (
-            &["--ttl", "8", "--class", "r"][..],
+            &["--ttl", "8", "--class", "x"][..],
             "invalid_value",
             "class",
         ),
         (
-            &["--ttl", "48h", "--class", "r", "--size", "2xl"][..],
+            &["--ttl", "48h", "--class", "x", "--size", "2xl"][..],
             "invalid_value",
             "class",
         ),
         (
-            &["--class", "r", "--profile", "-x"][..],
+            &["--class", "x", "--profile", "-x"][..],
             "invalid_value",
             "profile",
         ),
@@ -314,6 +324,17 @@ fn create_with_a_class_and_a_gpu_a_plan_a_board_or_resident_is_a_usage_error() {
         ),
         (&["--class", "c", "--resident"][..], "resident"),
         (&["--resident", "--class", "m"][..], "resident"),
+        (&["--class", "r", "--gpu", "l40s"][..], "class"),
+        (&["--class", "r", "--plan", PLAN][..], "class"),
+        (
+            &["--board", BOARD, "--epic", "7", "--class", "r"][..],
+            "class",
+        ),
+        (
+            &["--epic", "7", "--class", "r", "--board", BOARD][..],
+            "class",
+        ),
+        (&["--class", "r", "--resident"][..], "resident"),
     ] {
         let env = Env::new();
         let log = Log::default();

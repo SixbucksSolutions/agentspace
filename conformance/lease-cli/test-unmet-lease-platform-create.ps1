@@ -160,7 +160,8 @@ foreach ($plat in 'linux/amd64', 'windows/amd64') {
         'linux/amd64 s' { ' (plant p11-xs-after-s)' }
         'windows/amd64 xl' { ' (plant p9-intel-on-windows)' }
         'linux/amd64 4xl' { ' (plant xs4-amd64-column-no-4xl)' }
-        'windows/amd64 4xl' { ' (plant xs5-win-column-no-4xl)' }
+        'windows/amd64 2xl' { ' (plant wr3-win-floors-linux)' }
+        'windows/amd64 4xl' { ' (plants wr3-win-floors-linux, xs5-win-column-no-4xl)' }
         default { '' }
       }
       $results["create --size $size, with a record ready at its type, answers ready with the size asked for$(if ($size -ceq '4xl') { ", and none of the creates of the platform starts the stand-in" })$tag"] = $p

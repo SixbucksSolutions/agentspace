@@ -3,7 +3,7 @@
 #
 # Conformance check of the instance type a provisioning run gives a host when leases wait for a GPU, and from #0574 for
 # a class (D206 G4c)
-# and from #0575 the size 4xl (D206 G4d)
+# and from #0575 the size 4xl (D206 G4d), and from #0594 a size as a minimum and class r (D206 G4f)
 # (docs/driver.md, "Sizes and instance types", its GPU types, and "On a `ready` host"; docs/operator.md,
 # provision, step 4), run through the test seam. D206 G4 and G5 (E1.15-T01-S02, card #0545). Its sibling,
 # test-gpu-host-zone.ps1, shows which zone takes such a host.
@@ -17,7 +17,7 @@
 # reaches them.
 #
 # Each result's name ends in `(plants gp<k>-<name>, ...)`, naming each plant of
-# conformance/operator/plants/patches that it MUST fail under (#0575's are the `xt` plants), or in `(no plant: <why>)`. `ds03`, of
+# conformance/operator/plants/patches that it MUST fail under (#0574's are the `ct` plants, #0575's the `xt` ones and #0594's the `rt` ones), or in `(no plant: <why>)`. `ds03`, of
 # conformance/new-host/plants, fails every result here, and no tag names it (docs/conformance.md,
 # "v1.15-T01-S02's cases and plants").
 #
@@ -61,8 +61,8 @@ for ($i = 0; $i -lt $sizes.Count; $i++) {
   $size = $sizes[$i]
   $plant = switch -CaseSensitive ($size) {
     '2xl' { '(plants gp1-2xl-gets-xl-type)' }
-    '4xl' { '(plant xt7-gpu-4xl-gets-8xlarge)' }
-    default { '(no plant: gp1 faults the lookup at 2xl and xt7 at 4xl, and each other cell of the table is the implementer''s unit test)' }
+    '4xl' { '(plants gp1-2xl-gets-xl-type, xt7-gpu-4xl-gets-8xlarge)' }
+    default { '(no plant: gp1 faults what meets a GPU lease at 2xl and 4xl and xt7 the table at 4xl, and each other cell of the table is the implementer''s unit test)' }
   }
   Test-GpType -Case "A: ${sec}: a lease of size $size asking l4 makes the host $($script:GpL4[$i]) $plant" `
     -Leases @((New-GpLease -N '1' -Size $size -Gpu 'l4')) -Want $script:GpL4[$i]
@@ -71,7 +71,7 @@ for ($i = 0; $i -lt $sizes.Count; $i++) {
 }
 
 # ---- Several leases waiting ----
-Test-GpType -Case "C: ${sec}: a plain lease at 2xl beside an l4 lease at xl: the l4 model at the larger size, g6.8xlarge (plants gp1-2xl-gets-xl-type, gp5-plain-size-not-counted, gp6-smallest-size-wins)" `
+Test-GpType -Case "C: ${sec}: a plain lease at 2xl beside an l4 lease at xl: the l4 model at the larger size, g6.8xlarge (plants gp5-plain-size-not-counted, gp6-smallest-size-wins)" `
   -Leases @((New-GpLease -N '1' -Size '2xl' -Created '2026-11-21T00:00:01Z'), (New-GpLease -N '2' -Size 'xl' -Gpu 'l4' -Created '2026-11-21T00:00:02Z')) -Want 'g6.8xlarge'
 Test-GpType -Case "D: ${sec}: a plain lease at xl beside an l4 lease at 2xl: the l4 lease's larger size wins, g6.8xlarge (plants gp1-2xl-gets-xl-type, gp6-smallest-size-wins)" `
   -Leases @((New-GpLease -N '1' -Size 'xl' -Created '2026-11-21T00:00:01Z'), (New-GpLease -N '2' -Size '2xl' -Gpu 'l4' -Created '2026-11-21T00:00:02Z')) -Want 'g6.8xlarge'
@@ -79,7 +79,7 @@ Test-GpType -Case "E: ${sec}: two models waiting: the oldest GPU lease by create
   -Leases @((New-GpLease -N '1' -Size '2xl' -Gpu 'l40s' -Created '2026-11-21T00:00:09Z'), (New-GpLease -N '2' -Size 'xl' -Gpu 'l4' -Created '2026-11-21T00:00:02Z')) -Want 'g6.4xlarge'
 Test-GpType -Case "F: ${sec}: two models made at the same time: the file's order decides, l40s first, g6e.4xlarge (plants gp2-newest-model-wins, gp3-tie-by-model-name)" `
   -Leases @((New-GpLease -N '1' -Size 'xl' -Gpu 'l40s'), (New-GpLease -N '2' -Size 'xl' -Gpu 'l4')) -Want 'g6e.4xlarge'
-Test-GpType -Case "G: ${sec}: a plain Windows lease alone on a host recorded at g6.4xlarge: today's type, m8a.4xlarge, so the GPU host becomes a plain one, with no zone read (plants gp7-plain-lease-takes-l4, gp19-zone-reads-for-plain-types)" `
+Test-GpType -Case "G: ${sec}: a plain Windows lease alone on a host recorded at g6.4xlarge: today's type, m8a.4xlarge, so the GPU host becomes a plain one, with no zone read (plants gp7-plain-lease-takes-l4, gp19-zone-reads-for-plain-types, rt3-most-memory-wins, rt9-larger-host-kept)" `
   -Leases @((New-GpLease -N '1' -Size 'xl')) -Have 'g6.4xlarge' -Want 'm8a.4xlarge' -NoReads
 Test-GpType -Case "H: ${sec}: a live ready lease holds the host and an l4 lease at 2xl waits: no InstanceType is passed, and no zone read is made (plants gp8-held-host-resized)" `
   -Leases @((New-GpLease -N '1' -Size 'xl' -State 'ready'), (New-GpLease -N '2' -Size '2xl' -Gpu 'l4')) -Want '' -NoReads
@@ -88,54 +88,92 @@ Test-GpType -Case "I: ${sec}: an l4 lease at m, which no run could place, sets n
 
 # D206 G4b: a host of a type smaller than xl's that no lease holds is made the type the waiting lease asks.
 foreach ($c in @(@{ Have = 'm8a.xlarge'; Gpu = ''; Want = 'm8a.4xlarge' }, @{ Have = 'm8a.2xlarge'; Gpu = ''; Want = 'm8a.4xlarge' }, @{ Have = 'g6.xlarge'; Gpu = 'l4'; Want = 'g6.4xlarge' })) {
-  Test-GpType -Case "L: ${sec}: a host recorded at $($c.Have), which the map holds no more, with no live lease and a lease at xl$(if ($c.Gpu) { " asking $($c.Gpu)" }) waiting, is made $($c.Want) $(if ($c.Gpu) { '(no plant: the type a run asks comes from the waiting leases alone)' } else { '(plant gp7-plain-lease-takes-l4)' })" `
+  Test-GpType -Case "L: ${sec}: a host recorded at $($c.Have), which the map holds no more, with no live lease and a lease at xl$(if ($c.Gpu) { " asking $($c.Gpu)" }) waiting, is made $($c.Want) $(if ($c.Gpu) { '(no plant: the type a run asks comes from the waiting leases alone)' } else { '(plants gp7-plain-lease-takes-l4, rt3-most-memory-wins)' })" `
     -Leases @((New-GpLease -N '1' -Size 'xl' -Gpu $c.Gpu)) -Have $c.Have -Want $c.Want
 }
 Test-GpType -Case "M: ${sec}: a live ready lease holds a host recorded at m8a.xlarge, which the map holds no more, and a lease at xl waits: the run passes no type (plant gp8-held-host-resized)" `
   -Leases @((New-GpLease -N '1' -Size 'm' -State 'ready'), (New-GpLease -N '2' -Size 'xl')) -Have 'm8a.xlarge' -Want '' -NoReads
 
-# ---- Leases that ask for a class (D206 G4c; #0574) ----
-# Class c's type only when a waiting lease of the largest size asked asks for class c and that type meets every
-# waiting lease; else the plain column's. With a GPU lease waiting, a class lease counts by its size as a plain one.
-$classC = $script:GpClassC['2xl']
-Test-GpType -Case "N: ${sec}: a class c lease at 2xl alone makes the host $classC (plants ct5-class-type-never-chosen, ct6-class-type-not-mapped, gp7-plain-lease-takes-l4)" `
-  -Leases @((New-GpLease -N '1' -Size '2xl' -Class 'c')) -Want $classC
-Test-GpType -Case "O: ${sec}: a class c lease at 2xl beside a plain lease at xl, which $classC meets, makes the host $classC (plants ct5-class-type-never-chosen, ct6-class-type-not-mapped, gp6-smallest-size-wins, gp7-plain-lease-takes-l4)" `
-  -Leases @((New-GpLease -N '1' -Size '2xl' -Class 'c' -Created '2026-11-21T00:00:01Z'), (New-GpLease -N '2' -Size 'xl' -Created '2026-11-21T00:00:02Z')) -Want $classC
-Test-GpType -Case "P: ${sec}: a class c lease at 2xl beside a plain lease at 2xl, which $classC does not meet, makes the host m8a.8xlarge (plants ct1-class-type-beside-plain-2xl, gp7-plain-lease-takes-l4)" `
-  -Leases @((New-GpLease -N '1' -Size '2xl' -Class 'c' -Created '2026-11-21T00:00:01Z'), (New-GpLease -N '2' -Size '2xl' -Created '2026-11-21T00:00:02Z')) -Want 'm8a.8xlarge'
-Test-GpType -Case "Q: ${sec}: a class c lease beside a class m lease at 2xl makes the host m8a.8xlarge (plants ct1-class-type-beside-plain-2xl, gp7-plain-lease-takes-l4)" `
+# ---- Leases that ask for a class, and sizes as minimums (D206 G4c, G4d, G4f; #0574, #0575, #0594) ----
+# With no GPU lease waiting, the type is the smallest with no GPU, by vCPUs and then by GiB, that has at least the vCPUs
+# and the GiB of the type each waiting lease asks for. No class asks for the size's own minimum: 16 vCPUs and 64 GiB, 32
+# and 64, 64 and 128.
+Test-GpType -Case "N: ${sec}: a class c lease at 2xl alone makes the host c8a.8xlarge (plants gp7-plain-lease-takes-l4, rt1-win-2xl-plain-m8a, rt3-most-memory-wins)" `
+  -Leases @((New-GpLease -N '1' -Size '2xl' -Class 'c' -Created '2026-11-21T00:00:01Z')) -Want 'c8a.8xlarge'
+Test-GpType -Case "O: ${sec}: a class c lease at 2xl beside a plain lease at xl makes the host c8a.8xlarge (plants gp6-smallest-size-wins, gp7-plain-lease-takes-l4, rt1-win-2xl-plain-m8a, rt3-most-memory-wins)" `
+  -Leases @((New-GpLease -N '1' -Size '2xl' -Class 'c' -Created '2026-11-21T00:00:01Z'), (New-GpLease -N '2' -Size 'xl' -Created '2026-11-21T00:00:02Z')) -Want 'c8a.8xlarge'
+Test-GpType -Case "P: ${sec}: a class c lease at 2xl beside a plain lease at 2xl, which ask for the same type, makes the host c8a.8xlarge (plants gp7-plain-lease-takes-l4, rt1-win-2xl-plain-m8a, rt3-most-memory-wins)" `
+  -Leases @((New-GpLease -N '1' -Size '2xl' -Class 'c' -Created '2026-11-21T00:00:01Z'), (New-GpLease -N '2' -Size '2xl' -Created '2026-11-21T00:00:02Z')) -Want 'c8a.8xlarge'
+Test-GpType -Case "Q: ${sec}: a class c lease beside a class m lease at 2xl makes the host m8a.8xlarge (plants ct1-class-type-beside-plain-2xl, ct3-class-type-not-listed, ct5-class-type-never-chosen, ct6-class-type-not-mapped, gp6-smallest-size-wins, gp7-plain-lease-takes-l4, rt3-most-memory-wins)" `
   -Leases @((New-GpLease -N '1' -Size '2xl' -Class 'c' -Created '2026-11-21T00:00:01Z'), (New-GpLease -N '2' -Size '2xl' -Class 'm' -Created '2026-11-21T00:00:02Z')) -Want 'm8a.8xlarge'
-Test-GpType -Case "R: ${sec}: a class m lease at 2xl alone makes the host m8a.8xlarge (plant gp7-plain-lease-takes-l4)" `
-  -Leases @((New-GpLease -N '1' -Size '2xl' -Class 'm')) -Want 'm8a.8xlarge'
-Test-GpType -Case "S: ${sec}: a plain lease at 2xl alone, on a host recorded at $classC with no live lease, makes it m8a.8xlarge: plain leases never give a class type (plant gp7-plain-lease-takes-l4)" `
-  -Leases @((New-GpLease -N '1' -Size '2xl')) -Have $classC -Want 'm8a.8xlarge'
-Test-GpType -Case "T: ${sec}: a class c lease at 2xl beside an l4 lease at xl: the class lease's size counts and its class does not, g6.8xlarge (plants gp1-2xl-gets-xl-type, gp5-plain-size-not-counted, gp6-smallest-size-wins)" `
+Test-GpType -Case "R: ${sec}: a class m lease at 2xl alone makes the host m8a.8xlarge (plants ct3-class-type-not-listed, ct5-class-type-never-chosen, ct6-class-type-not-mapped, gp7-plain-lease-takes-l4, rt3-most-memory-wins)" `
+  -Leases @((New-GpLease -N '1' -Size '2xl' -Class 'm' -Created '2026-11-21T00:00:01Z')) -Want 'm8a.8xlarge'
+Test-GpType -Case "S: ${sec}: a plain lease at 2xl alone, on a host recorded at m8a.8xlarge with no live lease, makes it c8a.8xlarge, though the larger type would hold the lease (plants gp7-plain-lease-takes-l4, rt1-win-2xl-plain-m8a, rt3-most-memory-wins, rt9-larger-host-kept)" `
+  -Leases @((New-GpLease -N '1' -Size '2xl' -Created '2026-11-21T00:00:01Z')) -Have 'm8a.8xlarge' -Want 'c8a.8xlarge'
+Test-GpType -Case "T: ${sec}: a class c lease at 2xl beside an l4 lease at xl makes the host g6.8xlarge, the l4 model's smallest type that has the class lease's vCPUs and memory (plants gp5-plain-size-not-counted, gp6-smallest-size-wins)" `
   -Leases @((New-GpLease -N '1' -Size '2xl' -Class 'c' -Created '2026-11-21T00:00:01Z'), (New-GpLease -N '2' -Size 'xl' -Gpu 'l4' -Created '2026-11-21T00:00:02Z')) -Want 'g6.8xlarge'
 Test-GpType -Case "U: ${sec}: a live ready lease holds the host and a class c lease waits: no InstanceType is passed, and no zone read is made (plant gp8-held-host-resized)" `
-  -Leases @((New-GpLease -N '1' -Size 'xl' -State 'ready'), (New-GpLease -N '2' -Size '2xl' -Class 'c')) -Want '' -NoReads
-Test-GpType -Case "V: ${sec}: a class c lease at 2xl alone, on a host recorded at m8a.8xlarge with no live lease, makes it $classC, though the larger type would hold the lease: a run sizes such a host for what waits (plants ct5-class-type-never-chosen, ct6-class-type-not-mapped, gp7-plain-lease-takes-l4)" `
-  -Leases @((New-GpLease -N '1' -Size '2xl' -Class 'c')) -Have 'm8a.8xlarge' -Want $classC
+  -Leases @((New-GpLease -N '1' -Size 'xl' -State 'ready' -Created '2026-11-21T00:00:01Z'), (New-GpLease -N '2' -Size '2xl' -Class 'c' -Created '2026-11-21T00:00:02Z')) -Want '' -NoReads
+Test-GpType -Case "V: ${sec}: a class c lease at 2xl alone, on a host recorded at m8a.8xlarge with no live lease, makes it c8a.8xlarge: a run sizes such a host for what waits (plants gp7-plain-lease-takes-l4, rt1-win-2xl-plain-m8a, rt3-most-memory-wins, rt9-larger-host-kept)" `
+  -Leases @((New-GpLease -N '1' -Size '2xl' -Class 'c' -Created '2026-11-21T00:00:01Z')) -Have 'm8a.8xlarge' -Want 'c8a.8xlarge'
 
-# ---- The size 4xl (D206 G4d; #0575): a host meets a lease by vCPUs and memory both, and the run takes the larger class type ----
-# c8a.16xlarge has 64 vCPUs and 128 GiB, so it meets a plain 2xl and class c at either size, and never a plain 4xl.
-$classC4 = $script:GpClassC['4xl']
-Test-GpType -Case "W: ${sec}: a class c lease at 4xl with nothing else waiting makes the host $classC4, never m8a.16xlarge (plants ct5-class-type-never-chosen, ct6-class-type-not-mapped, gp7-plain-lease-takes-l4, xt1-class-4xl-never-chosen)" `
-  -Leases @((New-GpLease -N '1' -Size '4xl' -Class 'c')) -Want $classC4
-Test-GpType -Case "X: ${sec}: a class c lease at 4xl beside a plain lease at 2xl, which $classC4 meets, makes the host $classC4 (plants ct5-class-type-never-chosen, ct6-class-type-not-mapped, gp6-smallest-size-wins, gp7-plain-lease-takes-l4, xt1-class-4xl-never-chosen)" `
-  -Leases @((New-GpLease -N '1' -Size '4xl' -Class 'c' -Created '2026-11-21T00:00:01Z'), (New-GpLease -N '2' -Size '2xl' -Created '2026-11-21T00:00:02Z')) -Want $classC4
-Test-GpType -Case "Y: ${sec}: a class c lease at 4xl beside a plain lease at 4xl, which $classC4 does not meet, makes the host m8a.16xlarge (plants ct1-class-type-beside-plain-2xl, gp7-plain-lease-takes-l4, xt8-c8a-4xl-meets-plain)" `
-  -Leases @((New-GpLease -N '1' -Size '4xl' -Class 'c' -Created '2026-11-21T00:00:01Z'), (New-GpLease -N '2' -Size '4xl' -Created '2026-11-21T00:00:02Z')) -Want 'm8a.16xlarge'
-Test-GpType -Case "Z: ${sec}: a class c lease at 2xl beside a plain lease at 4xl makes the host m8a.16xlarge (plants gp6-smallest-size-wins, gp7-plain-lease-takes-l4)" `
-  -Leases @((New-GpLease -N '1' -Size '2xl' -Class 'c' -Created '2026-11-21T00:00:01Z'), (New-GpLease -N '2' -Size '4xl' -Created '2026-11-21T00:00:02Z')) -Want 'm8a.16xlarge'
-Test-GpType -Case "AA: ${sec}: a class c lease at 2xl beside a class c lease at 4xl makes the host the larger class type, $classC4 (plants ct5-class-type-never-chosen, ct6-class-type-not-mapped, gp6-smallest-size-wins, gp7-plain-lease-takes-l4, xt1-class-4xl-never-chosen)" `
-  -Leases @((New-GpLease -N '1' -Size '2xl' -Class 'c' -Created '2026-11-21T00:00:01Z'), (New-GpLease -N '2' -Size '4xl' -Class 'c' -Created '2026-11-21T00:00:02Z')) -Want $classC4
-Test-GpType -Case "AB: ${sec}: a plain lease at 4xl alone makes the host m8a.16xlarge (plant gp7-plain-lease-takes-l4)" `
-  -Leases @((New-GpLease -N '1' -Size '4xl')) -Want 'm8a.16xlarge'
+# The size 4xl.
+Test-GpType -Case "W: ${sec}: a class c lease at 4xl alone makes the host c8a.16xlarge (plants gp7-plain-lease-takes-l4, rt3-most-memory-wins)" `
+  -Leases @((New-GpLease -N '1' -Size '4xl' -Class 'c' -Created '2026-11-21T00:00:01Z')) -Want 'c8a.16xlarge'
+Test-GpType -Case "X: ${sec}: a class c lease at 4xl beside a plain lease at 2xl makes the host c8a.16xlarge (plants gp6-smallest-size-wins, gp7-plain-lease-takes-l4, rt3-most-memory-wins)" `
+  -Leases @((New-GpLease -N '1' -Size '4xl' -Class 'c' -Created '2026-11-21T00:00:01Z'), (New-GpLease -N '2' -Size '2xl' -Created '2026-11-21T00:00:02Z')) -Want 'c8a.16xlarge'
+Test-GpType -Case "Y: ${sec}: a class c lease at 4xl beside a plain lease at 4xl, which ask for the same type, makes the host c8a.16xlarge (plants gp7-plain-lease-takes-l4, rt3-most-memory-wins)" `
+  -Leases @((New-GpLease -N '1' -Size '4xl' -Class 'c' -Created '2026-11-21T00:00:01Z'), (New-GpLease -N '2' -Size '4xl' -Created '2026-11-21T00:00:02Z')) -Want 'c8a.16xlarge'
+Test-GpType -Case "Z: ${sec}: a class c lease at 2xl beside a plain lease at 4xl makes the host c8a.16xlarge (plants ct1-class-type-beside-plain-2xl, gp6-smallest-size-wins, gp7-plain-lease-takes-l4, rt3-most-memory-wins)" `
+  -Leases @((New-GpLease -N '1' -Size '2xl' -Class 'c' -Created '2026-11-21T00:00:01Z'), (New-GpLease -N '2' -Size '4xl' -Created '2026-11-21T00:00:02Z')) -Want 'c8a.16xlarge'
+Test-GpType -Case "AA: ${sec}: a class c lease at 2xl beside a class c lease at 4xl makes the host c8a.16xlarge (plants ct1-class-type-beside-plain-2xl, gp6-smallest-size-wins, gp7-plain-lease-takes-l4, rt3-most-memory-wins)" `
+  -Leases @((New-GpLease -N '1' -Size '2xl' -Class 'c' -Created '2026-11-21T00:00:01Z'), (New-GpLease -N '2' -Size '4xl' -Class 'c' -Created '2026-11-21T00:00:02Z')) -Want 'c8a.16xlarge'
+Test-GpType -Case "AB: ${sec}: a plain lease at 4xl alone makes the host c8a.16xlarge (plants gp7-plain-lease-takes-l4, rt3-most-memory-wins)" `
+  -Leases @((New-GpLease -N '1' -Size '4xl' -Created '2026-11-21T00:00:01Z')) -Want 'c8a.16xlarge'
 Test-GpType -Case "AC: ${sec}: a plain lease at 4xl beside an l4 lease at xl: the l4 model at the larger size, g6.16xlarge (plants gp5-plain-size-not-counted, gp6-smallest-size-wins, xt7-gpu-4xl-gets-8xlarge)" `
   -Leases @((New-GpLease -N '1' -Size '4xl' -Created '2026-11-21T00:00:01Z'), (New-GpLease -N '2' -Size 'xl' -Gpu 'l4' -Created '2026-11-21T00:00:02Z')) -Want 'g6.16xlarge'
-Test-GpType -Case "AD: ${sec}: a class c lease at 4xl on a host recorded at m8a.16xlarge with no live lease makes it $classC4 (plants ct5-class-type-never-chosen, ct6-class-type-not-mapped, gp7-plain-lease-takes-l4, xt1-class-4xl-never-chosen)" `
-  -Leases @((New-GpLease -N '1' -Size '4xl' -Class 'c')) -Have 'm8a.16xlarge' -Want $classC4
+Test-GpType -Case "AD: ${sec}: a class c lease at 4xl on a host recorded at m8a.16xlarge with no live lease makes it c8a.16xlarge (plants gp7-plain-lease-takes-l4, rt3-most-memory-wins, rt9-larger-host-kept)" `
+  -Leases @((New-GpLease -N '1' -Size '4xl' -Class 'c' -Created '2026-11-21T00:00:01Z')) -Have 'm8a.16xlarge' -Want 'c8a.16xlarge'
+
+# D206 G4f (#0594): the plain type at 2xl, class m at each size, and class r.
+Test-GpType -Case "AF: ${sec}: a plain lease at 2xl alone makes the host c8a.8xlarge, the type of the size's own minimum (plants gp7-plain-lease-takes-l4, rt1-win-2xl-plain-m8a, rt3-most-memory-wins)" `
+  -Leases @((New-GpLease -N '1' -Size '2xl' -Created '2026-11-21T00:00:01Z')) -Want 'c8a.8xlarge'
+Test-GpType -Case "AG: ${sec}: a class m lease at xl alone makes the host m8a.4xlarge (plants gp7-plain-lease-takes-l4, rt3-most-memory-wins, rt9-larger-host-kept)" `
+  -Leases @((New-GpLease -N '1' -Size 'xl' -Class 'm' -Created '2026-11-21T00:00:01Z')) -Have 'm8a.8xlarge' -Want 'm8a.4xlarge'
+Test-GpType -Case "AH: ${sec}: a class m lease at 4xl alone makes the host m8a.16xlarge (plants ct3-class-type-not-listed, ct5-class-type-never-chosen, ct6-class-type-not-mapped, gp7-plain-lease-takes-l4, rt3-most-memory-wins, xt1-class-4xl-never-chosen, xt8-c8a-4xl-meets-class-m)" `
+  -Leases @((New-GpLease -N '1' -Size '4xl' -Class 'm' -Created '2026-11-21T00:00:01Z')) -Want 'm8a.16xlarge'
+Test-GpType -Case "AI: ${sec}: a class r lease at xl alone makes the host r8a.4xlarge (plants ct3-class-type-not-listed, ct5-class-type-never-chosen, ct6-class-type-not-mapped, gp7-plain-lease-takes-l4)" `
+  -Leases @((New-GpLease -N '1' -Size 'xl' -Class 'r' -Created '2026-11-21T00:00:01Z')) -Want 'r8a.4xlarge'
+Test-GpType -Case "AJ: ${sec}: a class r lease at 2xl alone makes the host r8a.8xlarge (plants ct3-class-type-not-listed, ct5-class-type-never-chosen, ct6-class-type-not-mapped, gp7-plain-lease-takes-l4)" `
+  -Leases @((New-GpLease -N '1' -Size '2xl' -Class 'r' -Created '2026-11-21T00:00:01Z')) -Want 'r8a.8xlarge'
+Test-GpType -Case "AK: ${sec}: a class r lease at 4xl alone makes the host r8a.16xlarge (plants ct3-class-type-not-listed, ct5-class-type-never-chosen, ct6-class-type-not-mapped, gp7-plain-lease-takes-l4, xt1-class-4xl-never-chosen)" `
+  -Leases @((New-GpLease -N '1' -Size '4xl' -Class 'r' -Created '2026-11-21T00:00:01Z')) -Want 'r8a.16xlarge'
+Test-GpType -Case "AL: ${sec}: a class r lease beside a plain lease, both at xl, makes the host r8a.4xlarge, which meets both (plants ct3-class-type-not-listed, ct5-class-type-never-chosen, ct6-class-type-not-mapped, gp6-smallest-size-wins, gp7-plain-lease-takes-l4)" `
+  -Leases @((New-GpLease -N '1' -Size 'xl' -Class 'r' -Created '2026-11-21T00:00:01Z'), (New-GpLease -N '2' -Size 'xl' -Created '2026-11-21T00:00:02Z')) -Want 'r8a.4xlarge'
+Test-GpType -Case "AM: ${sec}: a plain lease at 2xl beside a class r lease at xl makes the host m8a.8xlarge, a type that neither asks for by itself (plants ct1-class-type-beside-plain-2xl, ct3-class-type-not-listed, ct5-class-type-never-chosen, ct6-class-type-not-mapped, gp6-smallest-size-wins, gp7-plain-lease-takes-l4, rt1-win-2xl-plain-m8a, rt2-smaller-leases-not-counted, rt3-most-memory-wins)" `
+  -Leases @((New-GpLease -N '1' -Size '2xl' -Created '2026-11-21T00:00:01Z'), (New-GpLease -N '2' -Size 'xl' -Class 'r' -Created '2026-11-21T00:00:02Z')) -Want 'm8a.8xlarge'
+Test-GpType -Case "AN: ${sec}: a class c lease at 2xl beside a class r lease at xl makes the host m8a.8xlarge (plants ct1-class-type-beside-plain-2xl, ct3-class-type-not-listed, ct5-class-type-never-chosen, ct6-class-type-not-mapped, gp6-smallest-size-wins, gp7-plain-lease-takes-l4, rt1-win-2xl-plain-m8a, rt2-smaller-leases-not-counted, rt3-most-memory-wins)" `
+  -Leases @((New-GpLease -N '1' -Size '2xl' -Class 'c' -Created '2026-11-21T00:00:01Z'), (New-GpLease -N '2' -Size 'xl' -Class 'r' -Created '2026-11-21T00:00:02Z')) -Want 'm8a.8xlarge'
+Test-GpType -Case "AO: ${sec}: a plain lease at 4xl beside a class r lease at xl makes the host c8a.16xlarge, whose 128 GiB meet both (plants ct1-class-type-beside-plain-2xl, gp6-smallest-size-wins, gp7-plain-lease-takes-l4, rt3-most-memory-wins)" `
+  -Leases @((New-GpLease -N '1' -Size '4xl' -Created '2026-11-21T00:00:01Z'), (New-GpLease -N '2' -Size 'xl' -Class 'r' -Created '2026-11-21T00:00:02Z')) -Want 'c8a.16xlarge'
+Test-GpType -Case "AP: ${sec}: a plain lease at 4xl beside a class r lease at 2xl makes the host m8a.16xlarge (plants ct1-class-type-beside-plain-2xl, ct3-class-type-not-listed, ct5-class-type-never-chosen, ct6-class-type-not-mapped, gp6-smallest-size-wins, gp7-plain-lease-takes-l4, rt2-smaller-leases-not-counted, rt3-most-memory-wins, xt8-c8a-4xl-meets-class-m)" `
+  -Leases @((New-GpLease -N '1' -Size '4xl' -Created '2026-11-21T00:00:01Z'), (New-GpLease -N '2' -Size '2xl' -Class 'r' -Created '2026-11-21T00:00:02Z')) -Want 'm8a.16xlarge'
+Test-GpType -Case "AQ: ${sec}: a class m lease at 2xl beside a class r lease at 2xl makes the host r8a.8xlarge (plants ct1-class-type-beside-plain-2xl, ct3-class-type-not-listed, ct5-class-type-never-chosen, ct6-class-type-not-mapped, gp6-smallest-size-wins, gp7-plain-lease-takes-l4)" `
+  -Leases @((New-GpLease -N '1' -Size '2xl' -Class 'm' -Created '2026-11-21T00:00:01Z'), (New-GpLease -N '2' -Size '2xl' -Class 'r' -Created '2026-11-21T00:00:02Z')) -Want 'r8a.8xlarge'
+Test-GpType -Case "AR: ${sec}: a class c lease at 4xl, a class m lease at 2xl and a class r lease at 2xl make the host m8a.16xlarge (plants ct1-class-type-beside-plain-2xl, ct3-class-type-not-listed, ct5-class-type-never-chosen, ct6-class-type-not-mapped, gp6-smallest-size-wins, gp7-plain-lease-takes-l4, rt2-smaller-leases-not-counted, rt3-most-memory-wins, xt8-c8a-4xl-meets-class-m)" `
+  -Leases @((New-GpLease -N '1' -Size '4xl' -Class 'c' -Created '2026-11-21T00:00:01Z'), (New-GpLease -N '2' -Size '2xl' -Class 'm' -Created '2026-11-21T00:00:02Z'), (New-GpLease -N '3' -Size '2xl' -Class 'r' -Created '2026-11-21T00:00:03Z')) -Want 'm8a.16xlarge'
+Test-GpType -Case "AS: ${sec}: a class r lease at xl beside an l4 lease at xl makes the host g6.8xlarge, the smallest g6 type with 128 GiB (plants ct5-class-type-never-chosen, ct6-class-type-not-mapped, gp5-plain-size-not-counted, gp6-smallest-size-wins, rt5-gpu-by-largest-size, rt6-g6-8xlarge-64-gib)" `
+  -Leases @((New-GpLease -N '1' -Size 'xl' -Class 'r' -Created '2026-11-21T00:00:01Z'), (New-GpLease -N '2' -Size 'xl' -Gpu 'l4' -Created '2026-11-21T00:00:02Z')) -Want 'g6.8xlarge'
+Test-GpType -Case "AT: ${sec}: a class r lease at xl beside an l40s lease at xl makes the host g6e.4xlarge, which has 128 GiB (no plant: rt5's largest size alone gives this type too, and rt6 faults the memory of g6.8xlarge)" `
+  -Leases @((New-GpLease -N '1' -Size 'xl' -Class 'r' -Created '2026-11-21T00:00:01Z'), (New-GpLease -N '2' -Size 'xl' -Gpu 'l40s' -Created '2026-11-21T00:00:02Z')) -Want 'g6e.4xlarge'
+Test-GpType -Case "AU: ${sec}: a class r lease at 2xl beside an l4 lease at xl makes the host g6.16xlarge, the smallest g6 type with 256 GiB (plants ct5-class-type-never-chosen, ct6-class-type-not-mapped, gp5-plain-size-not-counted, gp6-smallest-size-wins, rt5-gpu-by-largest-size, xt7-gpu-4xl-gets-8xlarge)" `
+  -Leases @((New-GpLease -N '1' -Size '2xl' -Class 'r' -Created '2026-11-21T00:00:01Z'), (New-GpLease -N '2' -Size 'xl' -Gpu 'l4' -Created '2026-11-21T00:00:02Z')) -Want 'g6.16xlarge'
+Test-GpType -Case "AV: ${sec}: a class r lease at 4xl beside an l4 lease at xl, which no g6 type meets, makes the host g6.16xlarge, the model at the largest size asked (plants gp5-plain-size-not-counted, gp6-smallest-size-wins, xt7-gpu-4xl-gets-8xlarge)" `
+  -Leases @((New-GpLease -N '1' -Size '4xl' -Class 'r' -Created '2026-11-21T00:00:01Z'), (New-GpLease -N '2' -Size 'xl' -Gpu 'l4' -Created '2026-11-21T00:00:02Z')) -Want 'g6.16xlarge'
+Test-GpType -Case "AW: ${sec}: a plain lease at xl alone, on a host recorded at r8a.4xlarge with no live lease, makes it m8a.4xlarge (plants gp7-plain-lease-takes-l4, rt3-most-memory-wins, rt9-larger-host-kept)" `
+  -Leases @((New-GpLease -N '1' -Size 'xl' -Created '2026-11-21T00:00:01Z')) -Have 'r8a.4xlarge' -Want 'm8a.4xlarge'
+Test-GpType -Case "AX: ${sec}: a live ready lease holds the host and a class r lease waits: no InstanceType is passed, and no zone read is made (plant gp8-held-host-resized)" `
+  -Leases @((New-GpLease -N '1' -Size 'xl' -State 'ready' -Created '2026-11-21T00:00:01Z'), (New-GpLease -N '2' -Size 'xl' -Class 'r' -Created '2026-11-21T00:00:02Z')) -Want '' -NoReads
 
 # ---- The same project's Linux host, whose run a GPU lease MUST NOT change ----
 function Test-GpLinux {

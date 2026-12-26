@@ -464,7 +464,7 @@ Use-PvLab -Name 'Z4x: With a live ready lease of the project at xs and a record 
   $results = [ordered]@{}
   $first = Invoke-SpCreate -Lab $lab -Extra @('--size', 'xs') -StandIn $standIn
   $results['a create --size xs at the host''s exact size makes the live ready lease (plants p6-t-class, p8-not-latest-gen, p10-xs-not-c9g, p11-xs-after-s, p12-xs-unsupported)'] = Get-SpReadyProblems -Lab $lab -Run $first -Size 'xs'
-  foreach ($row in @(@('s', ' (plants p6-t-class, p8-not-latest-gen, p10-xs-not-c9g, p11-xs-after-s)'), @('m', ' (plants p6-t-class, p8-not-latest-gen, p10-xs-not-c9g)'))) {
+  foreach ($row in @(@('s', ' (plants cs1-memory-not-judged, p6-t-class, p8-not-latest-gen, p10-xs-not-c9g, p11-xs-after-s)'), @('m', ' (plants p6-t-class, p8-not-latest-gen, p10-xs-not-c9g)'))) {
     $ask = $row[0]
     $before = Get-SpSnapshot $lab
     $run = Invoke-SpCreate -Lab $lab -Extra @('--size', $ask) -StandIn $standIn
