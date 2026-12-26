@@ -332,17 +332,20 @@ if ($i -ge 0 -and $i + 1 -lt $a.Count) {
 exit 0
 '@
 
-# Replaces the fixture's ssh and scp scripts with the two above, beside the same .cmd files, and writes the go
+# Replaces the fixture's ssh and scp scripts with the two above, the ssh .cmd with a shorter one, and writes the go
 # stand-in and its .cmd, and puts that folder first on the fixture's PATH. Returns the folder that holds go.cmd. Call
 # after the fixture exists.
 function Initialize-WnStandIns {
   $fx = $script:Fx
-  [IO.File]::WriteAllText((Assert-ConformancePath -ConformanceHome $fx.H -Path (Join-Path $fx.Standins 'ssh-standin.ps1')), $script:WnSshScript)
+  [IO.File]::WriteAllText((Assert-ConformancePath -ConformanceHome $fx.H -Path (Join-Path $fx.Standins 's.ps1')), $script:WnSshScript)
   [IO.File]::WriteAllText((Assert-ConformancePath -ConformanceHome $fx.H -Path (Join-Path $fx.Standins 'scp-standin.ps1')), $script:WnScpScript)
   [IO.File]::WriteAllText((Assert-ConformancePath -ConformanceHome $fx.H -Path (Join-Path $fx.Standins 'go-standin.ps1')), $script:WnGoScript)
   $goDir = Join-Path $fx.H.Root 'gobin'
   New-Item -ItemType Directory -Force -Path (Assert-ConformancePath -ConformanceHome $fx.H -Path $goDir) | Out-Null
   $pwsh = [Diagnostics.Process]::GetCurrentProcess().MainModule.FileName
+  # The ssh .cmd again, with a shorter line: cmd.exe refuses a line over 8,191 characters, and this one holds the push's
+  # whole remote command, about 7,950 of them with a long zone, beside the program's path and the stand-in's.
+  Set-Content -LiteralPath (Assert-ConformancePath -ConformanceHome $fx.H -Path $fx.Ssh) -Encoding ascii -Value @('@echo off', 'setlocal', ('set "PATH=' + (Split-Path -Parent $pwsh) + ';%PATH%"'), 'pwsh -nop -f "%~dp0s.ps1" %*', 'exit /b %ERRORLEVEL%')
   Set-Content -LiteralPath (Assert-ConformancePath -ConformanceHome $fx.H -Path (Join-Path $goDir 'go.cmd')) -Encoding ascii -Value @('@echo off', ('"' + $pwsh + '" -NoProfile -File "' + (Join-Path $fx.Standins 'go-standin.ps1') + '" %*'), 'exit /b %ERRORLEVEL%')
   # The fixture's own PATH is an empty folder and Windows' own; from here every run finds the go stand-in first, so no
   # run's -Environment names a PATH (host-commands-common.ps1 adds the two, and a key named twice is an error).
@@ -460,7 +463,9 @@ function Get-WnBoxWindowsFiles {
 }
 # Problems: the remote command, or the script it carries, holds the text of a box\windows file. By default, four
 # consecutive lines of any one file (a line alone may be a common statement, four in a row are a file's text); with
-# -LineOf <file name>, any one line of 30 characters or more of that file alone.
+# -LineOf <file name>, any one line of 30 characters or more of that file alone. Every script starts with two
+# settings (Get-WnHeaderProblems) that such a file sets for itself, so -LineOf takes those two off the script at
+# their own places, its first line and its second, and nowhere else.
 function Get-WnLeakProblems {
   param([string]$Command, [string]$What, [string]$LineOf = '')
   $p = [System.Collections.Generic.List[string]]::new()
@@ -468,6 +473,9 @@ function Get-WnLeakProblems {
   $files = Get-WnBoxWindowsFiles
   if ($LineOf) {
     if (-not $files.ContainsKey($LineOf)) { $p.Add("The box\windows file $LineOf does not exist, so the check could not look for it"); return $p.ToArray() }
+    $sent = @((Get-WnScript $Command) -split "`n")
+    if ($sent.Count -ge 2 -and $sent[0].TrimEnd() -ceq '$ProgressPreference = ''SilentlyContinue''' -and $sent[1].TrimEnd() -ceq '$ErrorActionPreference = ''Stop''') { $sent = @($sent | Select-Object -Skip 2) }
+    $text = $Command + "`n" + ($sent -join "`n")
     foreach ($l in $files[$LineOf]) { if ($l.Length -ge 30 -and $text.Contains($l)) { $p.Add("$What's remote command holds a line of $LineOf"); break } }
     return $p.ToArray()
   }

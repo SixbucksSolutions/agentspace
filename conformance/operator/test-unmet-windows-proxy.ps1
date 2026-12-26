@@ -247,6 +247,22 @@ Invoke-HostFile -FileName 'test-unmet-windows-proxy.ps1' -Push -Body {
     if ($run.Stdout.Contains($script:WnImage) -or $run.Stderr.Contains($script:WnImage)) { 'A line the operator printed holds the image ID' }
     if ($run.Stdout.Contains($fx.Token) -or $run.Stderr.Contains($fx.Token)) { 'A stream holds the token' }
   }
+  # The stand-in's own room, first: not a rule of the operator's.
+  $roomName = "${s32}: W32 the ssh stand-in's line has room for a push with a long zone, and a line over cmd.exe's limit is refused in the words these files look for (no plant: it tests the stand-in)"
+  try {
+    $roomEnv = Get-ConformanceChildEnvironment -ConformanceHome $fx.H -Override $fx.Env
+    $send = { param([int]$Length) Start-ConformanceProcess -FilePath $fx.Ssh -Arguments @('-o', 'ClearAllForwardings=yes', '-o', 'BatchMode=yes', $aliasW, ('A' * $Length)) -ChildEnvironment $roomEnv -InputText '' -TimeoutSeconds 60 }
+    $roomProblems = [System.Collections.Generic.List[string]]::new()
+    Reset-HostCase
+    # 7,950 is the longest these files send: the push with a zone of 30 characters (#0556).
+    $null = & $send 7950
+    if (@(Get-SshCalls).Count -ne 1) { $roomProblems.Add("The stand-in did not start for a remote command of 7,950 characters: with this TEMP its own line adds too much to it") }
+    Reset-HostCase
+    $over = & $send 8192
+    if (@(Get-SshCalls).Count -ne 0 -or -not $over.Stderr.Contains('The command line is too long')) { $roomProblems.Add('A line over 8,191 characters was not refused with The command line is too long') }
+    if ($roomProblems.Count -eq 0) { Write-ConformanceResult -Name $roomName -Status PASS }
+    else { Write-ConformanceResult -Name $roomName -Status FAIL -Reason ($roomProblems -join '; ') }
+  } catch { Write-ConformanceResult -Name $roomName -Status FAIL -Reason (ConvertTo-ConformanceMasked (($_.Exception.Message -replace '\s+', ' '))) }
   $seedSweep = { & $seed; Set-WnClaudeMd }
   $withGoEnv = if (Test-WnLocalswimFolder) { @{ AGENTSPACE_TIMEZONE = 'Mountain Standard Time' } } else { @{ AGENTSPACE_TIMEZONE = 'Mountain Standard Time' } }
   Test-HostCase "${s32}: W32 every remote command bootstrap sends a Windows host is of the encoded form, within 8,191 characters, with no line of a box\windows file, and the token is out of reach of the ssh" @('bootstrap', '-Host', $project, '-Platform', $wn) @{
