@@ -1,8 +1,8 @@
-# The plants of E1.15-T01-S07, E1.0-T04-S01, E1.08-T01-S01, E1.08-T02-S01, E1.08-T02-S02, E1.08-T02-S04, E1.10-T01-S04, E1.11-T01-S03, E1.13-T01-S03, E1.13-T01-S05, E1.13-T01-S08, E1.14-T01-S08, E1.14-T02-S01, E1.15-T01-S02 and E1.15-T01-S03
+# The plants of E1.15-T01-S07, E1.0-T04-S01, E1.08-T01-S01, E1.08-T02-S01, E1.08-T02-S02, E1.08-T02-S04, E1.10-T01-S04, E1.11-T01-S03, E1.13-T01-S03, E1.13-T01-S05, E1.13-T01-S08, E1.14-T01-S08, E1.14-T02-S01, E1.15-T01-S02, E1.15-T01-S03 and E1.15-T02-S04
 
 RFC 2119 keywords; the capitals are load-bearing.
 
-**Fifteen stories' plants are here.** E1.15-T01-S07's, `gs1` to `gs20`, have their own section,
+**Sixteen stories' plants are here.** E1.15-T01-S07's, `gs1` to `gs20`, have their own section,
 [The v1.15 GPU setup plants](#the-v115-gpu-setup-plants). E1.08-T01-S01's, `sl1` to `sl11`, have their own section,
 [The v1.08 start gate plants](#the-v108-start-gate-plants), and so have E1.08-T02-S01's, `st1` to
 `st16`, [The v1.08 start log plants](#the-v108-start-log-plants), E1.08-T02-S04's, `ul1` to
@@ -16,8 +16,9 @@ RFC 2119 keywords; the capitals are load-bearing.
 and E1.14-T01-S08's, `sn1` to `sn13`, [The v1.14 failed setup note plants](#the-v114-failed-setup-note-plants),
 and E1.14-T02-S01's, `cr1` to `cr5`, [The v1.14 Codex rules plants](#the-v114-codex-rules-plants),
 and E1.15-T01-S02's, `gp1` to `gp31`, [The v1.15 GPU host plants](#the-v115-gpu-host-plants),
-and E1.15-T01-S03's, `dk1` to `dk7`, [The v1.15 disk plants](#the-v115-disk-plants).
-Everything else on this page is E1.0-T04-S01's, and its rules for a tag, a patch and a run bind all fifteen.
+and E1.15-T01-S03's, `dk1` to `dk7`, [The v1.15 disk plants](#the-v115-disk-plants),
+and E1.15-T02-S04's, `ws1` to `ws8`, [The v1.15 Windows step message plants](#the-v115-windows-step-message-plants).
+Everything else on this page is E1.0-T04-S01's, and its rules for a tag, a patch and a run bind all sixteen.
 
 These are the plants of #0306 (E1.0-T04-S01; D128, "the box ends") that #0308 (E1.0-T05-S01) kept: R1,
 R1b, R3, R6 and R7 for the rules that make swimcoach an ordinary project, and S1 to S9 for
@@ -717,6 +718,42 @@ These are the plants of the GPU setup of a provisioning run (E1.15-T01-S07, #055
 | dk5 | `dk5-second-volume` | `-Add` makes a volume though the letter has one | DK3 | `an_add_stopped_after_the_create_attaches_the_same_volume` and 3 more |
 | dk6 | `dk6-noise-unchecked` | Only a disk's first and last 4 KiB are looked at | Four of the script's: Content \[noise\], Content \[wiped\], Content \[written-since\] and Stopped \[later-write\] | The same four, in a scratch driver |
 | dk7 | `dk7-hash-late` | A partition found with no hash is hashed as it is, then formatted | Four of the script's: Content \[no-hash\], Content \[written-since\], Content \[outside\] and Stopped \[unread\] | The same four, in a scratch driver |
+
+## The v1.15 Windows step message plants
+
+**RFC 2119 keywords again.** E1.15-T02-S04 (#0556; D206 W5) has a failed step on a Windows host say why in plain text,
+and has `sync` name the folder it copies. Its plants are `patches/ws1.patch` to `ws8.patch`. Their tags are on W25's
+results of [`test-unmet-windows-deploy-sync.ps1`](../test-unmet-windows-deploy-sync.ps1),
+and [conformance.md](../../../docs/conformance.md#e115-t02-s04s-cases-and-plants) lists those results.
+
+- **Each is one fault in one file under `crates/`**, so its patch is applied with a plain `git apply`. The program
+  under test is `agentspace-operator`, built from the planted tree.
+- **`ws1`, `ws2` and `ws6` plant the header that every script for Windows PowerShell 5.1 but the push starts with**,
+  so they also fail, with no tag, other results that pass such a script to `Get-WnEncodedProblems`: W24's, W27's,
+  W25's result for the build and the rows, and W32's for `bootstrap`, `sync` and `grow`. That list was read from the
+  code, and those results were not run. What was run is that function over the commands dumped from each planted
+  build: it found a problem in 8 of the 10 commands for 5.1, all but the push's two. **A case MUST NOT be tagged with
+  one of these plants for that alone.**
+- **Each tag was shown by a harness kept outside the repository, never against a built operator**, which these cases
+  need Windows for: the cases' own code, the real `Test-HostCase`, helpers and `ssh` stand-in, and a fake operator that
+  sent the commands dumped from each planted build. The faults of `ws3` and `ws4` are in what the operator does, and
+  that fake imitated them.
+- **The crate tests named below were run with `cargo test -p agentspace-windows -p agentspace-sync` on
+  `linux/arm64`**: 576 passed and none failed with no plant. Each of those crates also holds tests that run on Windows
+  alone, which were not run for this table.
+- **No result of the conformance files sends the PowerShell 7 line**, which `desktop` alone does, so `ws8` has a tag
+  on no result, and a crate test holds it.
+
+| Plant | Tag | File | The fault | Crate tests that fail under it on `linux/arm64` |
+|---|---|---|---|---|
+| ws1 | `ws1-no-trap` | `agentspace-windows/src/scripts.rs` | The header has no trap | `every_encoded_command_of_the_row_starts_with_its_header`, `the_header_is_three_lines_with_the_steps_name_in_single_quotes` and `the_disk_steps_run_the_hosts_script_under_powershell_7_and_exit_with_its_code` |
+| ws2 | `ws2-progress-left-on` | `agentspace-windows/src/scripts.rs` | The header leaves progress on | The three of `ws1` |
+| ws3 | `ws3-folder-named-system` | `agentspace-sync/src/syncing.rs` | `sync` says `box/system` for every platform | `step_3_names_the_folder_of_the_hosts_platform` |
+| ws4 | `ws4-clear-unchecked` | `agentspace-sync/src/syncing.rs` | The exit code of row 1, the staging folder's removal, is not checked | None |
+| ws5 | `ws5-clear-says-nothing` | `agentspace-windows/src/scripts.rs` | Row 1's script writes no line when it fails | None |
+| ws6 | `ws6-reason-over-lines` | `agentspace-windows/src/scripts.rs` | The header's trap leaves the reason over its lines | The three of `ws1` |
+| ws7 | `ws7-clear-reason-lines` | `agentspace-windows/src/scripts.rs` | Row 1's own line leaves the reason over its lines | None |
+| ws8 | `ws8-pwsh-no-format` | `agentspace-windows/src/encoded.rs` | The PowerShell 7 line has no `-OutputFormat Text` | `the_pwsh_form_alone_asks_for_text_output` |
 
 ## Retired by #0308
 

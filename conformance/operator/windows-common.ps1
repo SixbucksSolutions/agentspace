@@ -15,8 +15,10 @@
 #     was in its environment or in a file it could read, an `scp` that also records the files of each
 #     local folder it was given, and a `go` that records the Go variables it saw. They replace the scripts
 #     the fixture wrote, beside the same .cmd files, so every log keeps its form.
-#   - Checks of the encoded remote command (docs/operator.md, "The remote command on Windows") and of the
-#     JSON a Run Command is sent as `--parameters` (docs/operator.md, "The platform seam").
+#   - An answer the `ssh` stand-in can give as PowerShell writes to a stderr that is a pipe
+#     (Set-WnPowerShellAnswer).
+#   - Checks of the encoded remote command and of the first lines of the script it carries (docs/operator.md,
+#     "The remote command on Windows"), and of the JSON a Run Command is sent as `--parameters` (docs/operator.md, "The platform seam").
 #
 # SAFETY. Every write and delete this file makes calls Assert-ConformancePath at the call (docs/conformance.md,
 # "The program under test is untrusted"); the stand-ins write only beside themselves, under the home's
@@ -188,6 +190,57 @@ if (Test-Path -LiteralPath $needleFile) {
     }
   }
 }
+# The answer of Set-WnPowerShellAnswer: what the PowerShell a remote command names writes to a stderr that is a
+# pipe. It goes by the script this stand-in was sent, never by the case (#0556).
+#
+# Measured on 2026-12-26, on a laptop and on a Windows host over ssh:
+#   - Windows PowerShell 5.1 (`powershell`) writes its error records and its progress records as XML, after a
+#     line `#< CLIXML`, with `-OutputFormat Text` and without it: it ignores the flag.
+#   - PowerShell 7 (`pwsh`) writes them as XML without the flag, and writes text with it.
+#   - With `$ProgressPreference` off there is no progress record.
+#   - A line written with [Console]::Error.WriteLine stays plain, between the header and the XML.
+#   - Under 5.1, an error that a trap takes, a throw or a program that is not there, is the trap's plain line and no
+#     record.
+# Not measured on Windows: `$ErrorActionPreference = 'Stop'` with a cmdlet that fails, and the trap's `-replace`.
+#
+# So here: an error is XML unless the script has a trap, which writes its own line when it has one to write and
+# nothing when it has none, or unless `pwsh` was given the flag; progress is XML unless the script turns it off or
+# `pwsh` was given the flag. `form` in the log is 'clixml' when XML was written, 'text' when none was, and empty
+# when the answer was not for this call.
+$entry.form = ''
+$psCode = $null
+$psFile = Join-Path $dir 'ans-ssh-powershell.json'
+if ((Test-Path -LiteralPath $psFile) -and $a.Count -gt 0) {
+  $s = ConvertFrom-Json -InputObject ([IO.File]::ReadAllText($psFile))
+  $m = [regex]::Match($a[$a.Count - 1], '^(?<shell>powershell|pwsh) (?<flags>(?:.*? )?)-EncodedCommand (?<b>[A-Za-z0-9+/]+)$')
+  if ($m.Success -and (@($s.on).Count -eq 0 -or @($s.on) -contains $n)) {
+    $psCode = [int]$s.code
+    $sent = [Text.Encoding]::Unicode.GetString([Convert]::FromBase64String($m.Groups['b'].Value))
+    $asText = $m.Groups['shell'].Value -ceq 'pwsh' -and (' ' + $m.Groups['flags'].Value).Contains(' -OutputFormat Text ')
+    $quiet = $sent -cmatch '(?m)^\$ProgressPreference ?= ?(''SilentlyContinue''|0) *$'
+    $trap1 = [regex]::Match($sent, '(?m)^trap ?\{(?<body>.*)\} *$')
+    $plain = @(@($s.lines) | Where-Object { $_ })
+    $records = ''
+    if ($s.progress -and -not $quiet -and -not $asText) { $records += '<Obj S="progress" RefId="0"><TN RefId="0"><T>System.Management.Automation.PSCustomObject</T><T>System.Object</T></TN><MS><I64 N="SourceId">0</I64><PR N="Record"><AV>x</AV><AI>0</AI><Nil /><PI>-1</PI><PC>-1</PC><T>Processing</T><SR>-1</SR><SD>y</SD></PR></MS></Obj>' }
+    if ($s.error) {
+      if ($trap1.Success) {
+        $body = $trap1.Groups['body'].Value
+        $start = [regex]::Match($body, '\[Console\]::Error\.WriteLine\(''(?<t>(?:[^'']|'''')*)'' \+ ')
+        if ($start.Success) {
+          $why = [string]$s.error
+          if ($body.Contains('-replace ''\s+'', '' ''')) { $why = $why -replace '\s+', ' ' }
+          $plain += $start.Groups['t'].Value.Replace('''''', '''') + $why
+        }
+      } elseif ($asText) { $plain += [string]$s.error }
+      else { $records += '<S S="Error">' + [Security.SecurityElement]::Escape([string]$s.error).Replace("`n", '_x000A_') + '_x000A_</S>' }
+    }
+    $entry.form = if ($records) { 'clixml' } else { 'text' }
+    if ($records) { [Console]::Error.Write("#< CLIXML`n") }
+    foreach ($l in $plain) { [Console]::Error.Write([string]$l + "`n") }
+    if ($records) { [Console]::Error.Write('<Objs Version="1.1.0.1" xmlns="http://schemas.microsoft.com/powershell/2004/04">' + $records + "</Objs>`n") }
+    [Console]::Error.Flush()
+  }
+}
 [IO.File]::AppendAllText((Join-Path $dir 'ssh-args.log'), ((ConvertTo-Json -Compress -Depth 6 -InputObject $entry) + "`n"))
 if ($a -contains 'BatchMode=yes') {
   $text = [Text.Encoding]::UTF8.GetString($bytes).Replace("`r", '')
@@ -199,6 +252,7 @@ if ($a -contains 'BatchMode=yes') {
   if ($env:AGENTSPACE_TIMEZONE) { [Console]::Out.Write('zone ' + $env:AGENTSPACE_TIMEZONE + "`n") }
   exit 0
 }
+if ($null -ne $psCode) { exit $psCode }
 $f = Join-Path $dir 'ans-ssh.json'
 if (Test-Path -LiteralPath $f) {
   $s = ConvertFrom-Json -InputObject ([IO.File]::ReadAllText($f))
@@ -298,6 +352,18 @@ function Initialize-WnStandIns {
 # The PATH of a run that finds the go stand-in first, and Windows' own folder.
 function Get-WnGoPath([string]$GoDir) { $GoDir + ';' + (Join-Path $env:SystemRoot 'System32') }
 function Get-WnGoCalls { Read-JsonLog (Join-Path $script:Fx.Standins 'go-args.log') }
+# Has the ssh stand-in answer as the PowerShell it is sent to writes to a stderr that is a pipe, on the calls -On
+# names (every call without it): -Line, plain lines the step wrote itself or a program it ran wrote; -ErrorText, the
+# message of an error that nothing in the step's script catches, its trap apart; -Progress, one progress record;
+# then the exit code -Code, but for the push, which answers its hash and exits 0. What of the error and of the
+# record reaches stderr, and in which form, the stand-in reads from the script it was sent (the rule, in its own
+# comment). Reset-HostCase removes the answer with the others.
+function Set-WnPowerShellAnswer {
+  param([string[]]$Line = @(), [string]$ErrorText = '', [switch]$Progress, [int]$Code = 0, [int[]]$On = @())
+  $fx = $script:Fx
+  $doc = [ordered]@{ lines = @($Line); error = $ErrorText; progress = [bool]$Progress; code = $Code; on = @($On) }
+  [IO.File]::WriteAllText((Assert-ConformancePath -ConformanceHome $fx.H -Path (Join-Path $fx.Standins 'ans-ssh-powershell.json')), (ConvertTo-Json -Compress -InputObject $doc))
+}
 # Tells the ssh stand-in which token to look for. The file is beside the stand-in, in the home.
 function Set-WnTokenNeedle([string]$Token) {
   $fx = $script:Fx
@@ -329,25 +395,48 @@ function Test-WnNames($Call, [string]$Value) { foreach ($x in $Call.a) { if ($x.
 
 # ---- The encoded remote command (docs/operator.md, "The remote command on Windows") ----
 
+# The whole form of the line that runs Windows PowerShell 5.1. No case sees the PowerShell 7 line, which `desktop`
+# alone sends.
+$script:WnEncodedPattern = '^powershell -NoProfile -NonInteractive -ExecutionPolicy Bypass -EncodedCommand (?<b>[A-Za-z0-9+/]+)$'
+
 # The script an encoded command carries, or $null when the command is not of the form or does not decode.
 function Get-WnScript([string]$Command) {
-  $m = [regex]::Match([string]$Command, '^powershell -NoProfile -NonInteractive -ExecutionPolicy Bypass -EncodedCommand (?<b>[A-Za-z0-9+/]+)$')
+  $m = [regex]::Match([string]$Command, $script:WnEncodedPattern)
   if (-not $m.Success) { return $null }
   $b = $m.Groups['b'].Value
   if ($b.Length % 4 -ne 0) { return $null }
   try { [Text.UnicodeEncoding]::new($false, $false, $true).GetString([Convert]::FromBase64String($b)) } catch { $null }
 }
+# Problems: a script does not start as every script sent to Windows PowerShell 5.1 MUST (operator.md, The remote
+# command on Windows): progress off, stop at an error, and a trap that says why on one line. The push alone writes
+# the three short, its trap silent, after its `using namespace` lines, which PowerShell wants first.
+$script:WnTrapPattern = '^trap \{ \[Console\]::Error\.WriteLine\(''(?:[^'']|'''')+ failed: '' \+ \(\$_\.Exception\.Message -replace ''\\s\+'', '' ''\)\); exit 1 \}$'
+function Get-WnHeaderProblems([string]$Script1, [string]$What) {
+  $lines = @($Script1 -split "`n" | ForEach-Object { $_.TrimEnd() })
+  $i = 0
+  while ($i -lt $lines.Count -and $lines[$i] -clike 'using namespace *') { $i++ }
+  $push = $i -gt 0
+  $head = @($lines | Select-Object -Skip $i -First 3) + @('', '', '')
+  $wantFirst = if ($push) { '$ProgressPreference=0' } else { '$ProgressPreference = ''SilentlyContinue''' }
+  $wantSecond = if ($push) { '$ErrorActionPreference=''Stop''' } else { '$ErrorActionPreference = ''Stop''' }
+  if ($head[0] -cne $wantFirst) { "$What's script does not turn progress off first, with $wantFirst" }
+  if ($head[1] -cne $wantSecond) { "$What's script does not go on with $wantSecond" }
+  if ($push) { if ($head[2] -cne 'trap{exit 1}') { "$What's script has no silent trap third, trap{exit 1}" } }
+  elseif ($head[2] -cnotmatch $script:WnTrapPattern) { "$What's script does not have, as its third line, the trap that writes '<what> failed: <reason>' on one line and exits 1" }
+}
 # Problems of one remote command: of the encoded form, at most 8,191 characters, its base64 with no `=` and a
-# multiple of 4 characters, and decoding to UTF-16LE.
+# multiple of 4 characters, and decoding to UTF-16LE to a script that starts as Get-WnHeaderProblems says.
 function Get-WnEncodedProblems([string]$Command, [string]$What) {
   $p = [System.Collections.Generic.List[string]]::new()
   if ([string]::IsNullOrEmpty($Command)) { $p.Add("$What has no remote command"); return $p.ToArray() }
   if ($Command.Length -gt 8191) { $p.Add("$What's remote command is $($Command.Length) characters, over 8,191") }
   if ($Command.Contains('=')) { $p.Add("$What's remote command holds an equals sign") }
-  $m = [regex]::Match($Command, '^powershell -NoProfile -NonInteractive -ExecutionPolicy Bypass -EncodedCommand (?<b>[A-Za-z0-9+/]+)$')
+  $m = [regex]::Match($Command, $script:WnEncodedPattern)
   if (-not $m.Success) { $p.Add("$What's remote command is not powershell -NoProfile -NonInteractive -ExecutionPolicy Bypass -EncodedCommand <b64>"); return $p.ToArray() }
   if ($m.Groups['b'].Value.Length % 4 -ne 0) { $p.Add("$What's base64 is not a multiple of 4 characters, so the script was not padded with spaces to a multiple of 3 bytes") ; return $p.ToArray() }
-  if ($null -eq (Get-WnScript $Command)) { $p.Add("$What's base64 does not decode to UTF-16LE") }
+  $script1 = Get-WnScript $Command
+  if ($null -eq $script1) { $p.Add("$What's base64 does not decode to UTF-16LE") }
+  else { foreach ($x in (Get-WnHeaderProblems $script1 $What)) { $p.Add($x) } }
   $p.ToArray()
 }
 # The repository's box\windows files as a map from a file's name to its lines, trimmed, without the empty ones and
@@ -388,7 +477,8 @@ function Get-WnLeakProblems {
   $p.ToArray()
 }
 # The problems that bind every remote command a stand-in ssh saw for a Windows host (docs/conformance.md, W32):
-# the encoded form, no line of a box\windows file, and the token in no argument, environment value or file.
+# the encoded form with its script's first lines, no line of a box\windows file, and the token in no argument,
+# environment value or file.
 function Get-WnSshProblems($Calls) {
   $p = [System.Collections.Generic.List[string]]::new()
   $i = 0

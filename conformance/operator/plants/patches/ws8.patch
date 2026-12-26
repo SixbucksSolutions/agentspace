@@ -1,0 +1,13 @@
+diff --git a/crates/agentspace-windows/src/encoded.rs b/crates/agentspace-windows/src/encoded.rs
+index df0ee09..22f73ff 100644
+--- a/crates/agentspace-windows/src/encoded.rs
++++ b/crates/agentspace-windows/src/encoded.rs
+@@ -34,7 +34,7 @@ pub const PREFIX: &str =
+ /// `-OutputFormat Text` MUST stay: PowerShell 7 obeys it, and writes XML to a piped stderr without
+ /// it (the module's comment).
+ pub const PWSH_PREFIX: &str = "pwsh -NoProfile -NonInteractive -ExecutionPolicy Bypass \
+--OutputFormat Text -EncodedCommand ";
++-EncodedCommand ";
+ 
+ /// The longest line the form allows: cmd.exe's limit on a command line.
+ pub const MAX_LINE: usize = 8191;

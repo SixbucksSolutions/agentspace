@@ -1,0 +1,14 @@
+diff --git a/crates/agentspace-windows/src/scripts.rs b/crates/agentspace-windows/src/scripts.rs
+index 609d11b..52e2552 100644
+--- a/crates/agentspace-windows/src/scripts.rs
++++ b/crates/agentspace-windows/src/scripts.rs
+@@ -46,8 +46,7 @@ pub fn plain_errors(what: &str) -> String {
+     let what = what.replace('\'', "''");
+     format!(
+         "$ProgressPreference = 'SilentlyContinue'\n\
+-         $ErrorActionPreference = 'Stop'\n\
+-         trap {{ [Console]::Error.WriteLine('{what} failed: ' + ($_.Exception.Message -replace '\\s+', ' ')); exit 1 }}\n"
++         $ErrorActionPreference = 'Stop'\n"
+     )
+ }
+ 
