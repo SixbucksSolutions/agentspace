@@ -118,15 +118,20 @@ pub fn not_an_instance_type(arg: &str) -> String {
 /// The family message (operator.md, Command line; D138, O2) for the platform the command runs
 /// on, its list written out as the page writes it, not derived, so a change to the size map's
 /// families shows here: `c9g, m9g or r9g` on `linux/arm64`, `c8a, m8a or r8a` on the amd64
-/// platforms.
+/// platforms, and from v1.15 the GPU types on `windows/amd64` (D206 G7).
 pub fn not_a_latest_family(platform: &str, arg: &str) -> String {
     let families = if platform == "linux/arm64" {
         "c9g, m9g or r9g"
     } else {
         "c8a, m8a or r8a"
     };
+    let gpu = if platform == "windows/amd64" {
+        ", or a GPU type from g6.xlarge to g6.8xlarge or g6e.xlarge to g6e.8xlarge"
+    } else {
+        ""
+    };
     format!(
-        "agentspace: -InstanceType MUST be of a latest-generation C, M or R family for {platform} ({families}; never T class), not '{arg}'."
+        "agentspace: -InstanceType MUST be of a latest-generation C, M or R family for {platform} ({families}; never T class){gpu}, not '{arg}'."
     )
 }
 pub fn no_host(project: &str) -> String {

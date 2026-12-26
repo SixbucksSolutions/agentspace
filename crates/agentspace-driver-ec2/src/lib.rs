@@ -53,7 +53,8 @@ use agentspace_driver_api::{
 use crate::walk::Walker;
 
 pub use crate::sizes::{
-    SIZES, instance_type_for, instance_type_on, is_latest_family_on, latest_families_on, meets,
+    GPUS, SIZES, gpu_ladder_on, gpu_of_type, gpu_type_on, instance_type_for, instance_type_on,
+    is_latest_family_on, is_mapped_on, latest_families_on, lease_type_on, meets, meets_lease_on,
     meets_on, resize_target, resize_target_keyed,
 };
 // A project's stable alias (docs/state.md, "A project's stable alias"; D118), which the lease CLI
@@ -302,7 +303,8 @@ pub fn place_pending_keyed(ctx: &Context, key: &HostKey) -> Result<PendingPlaced
 ///
 /// Each lease is answered under a hold of its own of the lease state lock, its leftover files
 /// removed first, and only its `state` and `reasons` written, as [`place_pending`] answers one. A
-/// lease whose type is offered is left as it is. `Err` is a failure of the whole call: a key that
+/// lease whose type is offered is left as it is, and from v1.15 so is one that asks for a GPU
+/// ([`refuse_gpu_unoffered_keyed`]'s; D206 G6). `Err` is a failure of the whole call: a key that
 /// is not valid, or a lease state lock or file that cannot be had; what it answered before stays
 /// as it was written.
 pub fn refuse_unoffered_keyed(
@@ -311,4 +313,49 @@ pub fn refuse_unoffered_keyed(
     offered: &[String],
 ) -> Result<Vec<Unplaced>, Failure> {
     pending::refuse_unoffered(ctx, key, offered)
+}
+
+/// D206 G6 in a provisioning run (v1.15; driver.md, "Unsatisfiable requests"; operator.md,
+/// provision, step 4), beside [`refuse_unoffered_keyed`]: the run decided `instance_type`, a GPU
+/// type, for the host `key`, and no zone of the current region offers it, or, with `host_zone`, the
+/// zone the host is in does not. It answers `unsatisfiable`, with exactly one reason, `no_capacity`,
+/// every `pending` lease of the key placed by this driver that asks for that type's model, whatever
+/// its size, and no other: a plain lease and one of the other model stay `pending` for the next run.
+/// `host_zone` is named in the message (D206 G6's exception to D1), and an instance type never is.
+///
+/// Each lease is answered, and the call fails, as [`refuse_unoffered_keyed`]'s. A type with no GPU
+/// refuses nothing.
+pub fn refuse_gpu_unoffered_keyed(
+    ctx: &Context,
+    key: &HostKey,
+    instance_type: &str,
+    host_zone: Option<&str>,
+) -> Result<Vec<Unplaced>, Failure> {
+    pending::refuse_gpu_unoffered(ctx, key, instance_type, host_zone)
+}
+
+/// D206 N3 in a provisioning run (v1.15; driver.md, "Unsatisfiable requests"), beside
+/// [`refuse_unoffered_keyed`]: the GPU setup of the host `key` is not done, and doing it would end the
+/// work of another lease that is `ready` there. It answers `unsatisfiable`, with exactly one reason,
+/// `no_capacity`, which says to release the other leases first, every `pending` lease of the key placed
+/// by this driver that asks for a GPU, of either model. A plain lease stays as it is.
+///
+/// **A lease is refused only while a live `ready` lease of the key holds the host**, judged by the
+/// lease state file as read in that lease's own hold of the lease state lock. With none, the lease
+/// stays `pending` and is not in the result, and the next run MAY set the GPU up. It reads no host
+/// record. Each lease is answered, and the call fails, as [`refuse_unoffered_keyed`]'s.
+pub fn refuse_gpu_held_keyed(ctx: &Context, key: &HostKey) -> Result<Vec<Unplaced>, Failure> {
+    pending::refuse_gpu_held(ctx, key)
+}
+
+/// D206 N3 in a provisioning run (v1.15; driver.md, place_pending), beside [`refuse_gpu_held_keyed`]:
+/// [`place_pending_keyed`] for the `pending` leases of the host `key` that ask for no GPU, and for no
+/// other. A run that cannot set the host's GPU up while another lease is `ready` there calls it, so
+/// that a plain lease does not wait for that setup.
+///
+/// A `pending` lease that asks for a GPU is neither placed nor answered, whether or not the host meets
+/// it: its record is left as it is, and it is not in the result. Each other lease is placed or
+/// answered, and the call fails, as [`place_pending_keyed`]'s.
+pub fn place_plain_keyed(ctx: &Context, key: &HostKey) -> Result<PendingPlaced, Failure> {
+    pending::place_plain(ctx, key)
 }

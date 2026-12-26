@@ -179,8 +179,9 @@ fn a_windows_lease_is_placed_with_agent_as_its_user_and_not_ubuntu() {
 #[test]
 fn a_placed_gpu_lease_keeps_the_gpu_it_asked_for() {
     // state.md, What a GPU lease adds: a run keeps `gpu` exactly as it read it, and adds none to a record
-    // without it (D206 G2). It shows nothing about the host's GPU.
+    // without it (D206 G2). The host's type is the GPU's, by its record alone (D206 G5).
     let fx = world();
+    fx.write_hosts(&[H::ready(PROJECT).on(WIN).typed("g6.xlarge")]);
     let g = L::pending(A, PROJECT).on(WIN).gpu("l4");
     let plain = L::pending(B, PROJECT).on(WIN);
     fx.write_leases(&[g.clone(), plain.clone()]);
@@ -275,6 +276,33 @@ fn a_host_meets_a_lease_by_its_own_platforms_column() {
             "{platform}"
         );
     }
+}
+
+/// D206 G5 (#0545): a run that made a GPU host places the GPU lease and the plain one that waited
+/// beside it, whose records change in nothing else, and then answers what that host does not meet.
+#[test]
+fn a_gpu_host_places_its_own_models_lease_and_a_plain_one_and_refuses_the_other_model() {
+    let mut fx = Fx::with_ca();
+    fx.state_elsewhere();
+    fx.write_hosts(&[H::ready(PROJECT).on(WIN).typed("g6.4xlarge")]);
+    let l4 = L::pending(A, PROJECT).on(WIN).gpu("l4");
+    let plain = L::pending(B, PROJECT).on(WIN).size("xl");
+    let l40s = L::pending(C, PROJECT).on(WIN).gpu("l40s");
+    fx.write_leases(&[l4.clone(), plain.clone(), l40s]);
+    assert_eq!(call(&fx, WIN), (2, want(&[("refused", C)])));
+    assert_placed(&fx, &l4);
+    assert_placed(&fx, &plain);
+    let got = fx.lease_value(C);
+    assert_eq!(got["state"], "unsatisfiable");
+    assert_eq!(
+        got["reasons"],
+        json!([{
+            "code": "no_capacity",
+            "message": format!(
+                "No capacity can be found for project '{PROJECT}' at size 'm' with GPU 'l40s': its host is serving other leases without that GPU. Release them first."
+            ),
+        }])
+    );
 }
 
 #[test]

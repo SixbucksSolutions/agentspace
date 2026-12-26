@@ -2934,6 +2934,501 @@ mod host_deploy_and_provision {
             assert_eq!(again[0], after[0]);
             assert_eq!(again[1].state, "unsatisfiable");
         }
+
+        /// v1.15: a `windows/amd64` host that is to be a GPU host (D206 G6; #0545): the zone a new one
+        /// goes in, the zone an existing one is in, and what a run answers when neither offers it.
+        mod gpu {
+            use super::*;
+            use agentspace_hosts::HostKey;
+
+            const WIN: &str = "windows/amd64";
+            const WIN_STACK: &str = "agentspace-windows-amd64-host-example";
+            const PLAIN: [&str; 5] = [
+                "m8a.large",
+                "m8a.xlarge",
+                "m8a.2xlarge",
+                "m8a.4xlarge",
+                "m8a.8xlarge",
+            ];
+            const L4: [&str; 4] = ["g6.xlarge", "g6.2xlarge", "g6.4xlarge", "g6.8xlarge"];
+            const PLAIN_CALL: &str = "ec2 describe-instance-type-offerings [json] --location-type | availability-zone | --filters | Name=instance-type,Values=m8a.large,m8a.xlarge,m8a.2xlarge,m8a.4xlarge,m8a.8xlarge";
+
+            /// Answers the zone reads from its own answers, and every other call as [`ScriptedAws`]
+            /// does; `at_offerings` runs once, at the first offerings read.
+            struct GpuAws {
+                inner: ScriptedAws,
+                offerings: Value,
+                instances: Value,
+                regions: RefCell<Vec<String>>,
+                at_offerings: RefCell<Option<Box<dyn FnOnce()>>>,
+            }
+
+            impl GpuAws {
+                fn new(stacks: Vec<Result<Value, AwsError>>, offerings: Value) -> GpuAws {
+                    GpuAws {
+                        inner: ScriptedAws::new(stacks),
+                        offerings,
+                        instances: counted(&["us-east-2b"]),
+                        regions: RefCell::default(),
+                        at_offerings: RefCell::default(),
+                    }
+                }
+
+                fn calls(&self) -> Vec<String> {
+                    self.inner.calls()
+                }
+
+                /// The calls' `<service> <operation>`, in order.
+                fn names(&self) -> Vec<String> {
+                    self.calls()
+                        .iter()
+                        .map(|c| c.split(' ').take(2).collect::<Vec<_>>().join(" "))
+                        .collect()
+                }
+
+                fn deploy_call(&self) -> String {
+                    let is_deploy = |c: &&String| c.starts_with("cloudformation deploy ");
+                    self.calls().iter().find(is_deploy).unwrap().clone()
+                }
+            }
+
+            impl Aws for GpuAws {
+                fn call(&self, call: &Call) -> Result<Value, AwsError> {
+                    self.regions.borrow_mut().push(call.region.to_string());
+                    let answer = self.inner.call(call);
+                    match (call.service, call.operation) {
+                        ("ec2", "describe-instance-type-offerings") => {
+                            if let Some(act) = self.at_offerings.borrow_mut().take() {
+                                act();
+                            }
+                            Ok(self.offerings.clone())
+                        }
+                        ("ec2", "describe-instances")
+                            if call.args.first() == Some(&"--filters") =>
+                        {
+                            Ok(self.instances.clone())
+                        }
+                        _ => answer,
+                    }
+                }
+            }
+
+            /// The offerings of `types` in us-east-2a, `more` in 2b and `most` in 2c.
+            fn by_zone(a: &[&str], b: &[&str], c: &[&str]) -> Value {
+                let mut all = Vec::new();
+                for (types, zone) in [(a, "us-east-2a"), (b, "us-east-2b"), (c, "us-east-2c")] {
+                    let one = offerings(types, &[zone]);
+                    all.extend(one["InstanceTypeOfferings"].as_array().unwrap().clone());
+                }
+                json!({ "InstanceTypeOfferings": all })
+            }
+
+            fn both(plain: &[&'static str], gpu: &[&'static str]) -> Vec<&'static str> {
+                plain.iter().chain(gpu).copied().collect()
+            }
+
+            /// A world with `PROJECT`'s `windows/amd64` record in `state`, and us-east-2's network.
+            fn world(
+                name: &str,
+                state: HostState,
+                instance_type: Option<&str>,
+            ) -> (World, HostKey) {
+                let w = with_ca(World::new(name).with_deploy_files());
+                let key = seed_on(&w, WIN);
+                crate::deploy::change_record(&home(&w), &key, |r| {
+                    r.state = state;
+                    r.instance_type = instance_type.map(str::to_string);
+                    true
+                })
+                .unwrap();
+                set_regions(&w, "us-east-2", vec![east_2()]);
+                (w, key)
+            }
+
+            /// A person's `deploy`'s stack steps.
+            fn gpu_stack(
+                w: &World,
+                key: &HostKey,
+                aws: &GpuAws,
+                instance_type: Option<&str>,
+            ) -> Result<String, Failure> {
+                let platform = agentspace_platforms::for_platform(WIN).unwrap();
+                let ca = CaEnv::default();
+                let say = FakeSay::default();
+                w.run(|seams| {
+                    crate::deploy::host_stack_keyed(
+                        &w.ctx,
+                        &ca,
+                        key,
+                        platform,
+                        instance_type,
+                        &say,
+                        aws,
+                        seams,
+                    )
+                })
+            }
+
+            fn run(w: &World, key: &HostKey, aws: &GpuAws, remote: &FakeRemote) -> Failure {
+                w.run(|seams| {
+                    crate::provision::run_keyed(
+                        &w.ctx,
+                        &CaEnv::default(),
+                        key,
+                        &FakeSay::default(),
+                        aws,
+                        remote,
+                        seams,
+                        &no_env,
+                    )
+                })
+                .unwrap_err()
+            }
+
+            fn waits(n: u32, size: &str, gpu: Option<&str>) -> agentspace_state::Record {
+                agentspace_state::Record {
+                    platform: WIN.to_string(),
+                    profile: "agent-windows".to_string(),
+                    gpu: gpu.map(str::to_string),
+                    ..pending(n, size)
+                }
+            }
+
+            fn write_leases(folder: &Path, leases: Vec<agentspace_state::Record>) {
+                let file = agentspace_state::StateFile { leases };
+                let bytes = agentspace_state::serialize(&file).unwrap();
+                std::fs::write(folder.join("leases.json"), bytes).unwrap();
+            }
+
+            fn leases(w: &World) -> Vec<agentspace_state::Record> {
+                agentspace_state::read(&home(w).join(".agentspace"))
+                    .unwrap()
+                    .leases
+            }
+
+            /// `lease` answered `no_capacity` with `message`, and nothing else of it changed.
+            fn refused(
+                lease: &agentspace_state::Record,
+                message: &str,
+            ) -> agentspace_state::Record {
+                agentspace_state::Record {
+                    state: "unsatisfiable".to_string(),
+                    reasons: Some(vec![agentspace_state::Reason {
+                        code: "no_capacity".to_string(),
+                        message: message.to_string(),
+                    }]),
+                    ..lease.clone()
+                }
+            }
+
+            #[test]
+            fn a_new_gpu_host_goes_where_the_plain_ladder_and_its_models_are_both_offered() {
+                // 2a has the plain ladder alone and 2c the model's alone: 2b, though it holds a host.
+                let (w, key) = world("gpu-create", HostState::Creating, None);
+                let answer = by_zone(&PLAIN, &both(&PLAIN, &L4), &L4);
+                let aws = GpuAws::new(vec![missing(), outputs()], answer);
+                gpu_stack(&w, &key, &aws, Some("g6.2xlarge")).unwrap();
+                assert_eq!(
+                    aws.calls()[1],
+                    format!("{PLAIN_CALL},g6.xlarge,g6.2xlarge,g6.4xlarge,g6.8xlarge")
+                );
+                let deployed = aws.deploy_call();
+                assert!(deployed.contains(&format!(" | SubnetId={SUBNET_2B} | ")));
+                assert!(deployed.ends_with(" | InstanceType=g6.2xlarge"));
+
+                // With no such zone, one that offers the type asked: 2c, which holds none.
+                let (w, key) = world("gpu-create-second", HostState::Creating, None);
+                let answer = by_zone(&PLAIN, &["g6e.xlarge"], &["g6e.xlarge"]);
+                let aws = GpuAws::new(vec![missing(), outputs()], answer);
+                gpu_stack(&w, &key, &aws, Some("g6e.xlarge")).unwrap();
+                assert_eq!(
+                    aws.calls()[1],
+                    format!("{PLAIN_CALL},g6e.xlarge,g6e.2xlarge,g6e.4xlarge,g6e.8xlarge")
+                );
+                let deployed = aws.deploy_call();
+                assert!(deployed.contains(&format!(" | SubnetId={SUBNET_2C} | ")));
+            }
+
+            #[test]
+            fn a_new_plain_windows_host_asks_for_what_it_asked_before() {
+                for instance_type in [None, Some("m8a.4xlarge")] {
+                    let (w, key) = world("gpu-plain-create", HostState::Creating, None);
+                    // 2a has no GPU type, and still wins as the emptiest zone.
+                    let answer = by_zone(&PLAIN, &both(&PLAIN, &L4), &PLAIN);
+                    let aws = GpuAws::new(vec![missing(), outputs()], answer);
+                    gpu_stack(&w, &key, &aws, instance_type).unwrap();
+                    assert_eq!(aws.calls()[1], PLAIN_CALL);
+                    let subnet = format!(" | SubnetId={SUBNET_2A} | ");
+                    assert!(aws.deploy_call().contains(&subnet));
+                }
+            }
+
+            #[test]
+            fn a_new_gpu_host_no_zone_offers_makes_no_stack_and_changes_nothing() {
+                let (w, key) = world("gpu-create-none", HostState::Creating, None);
+                let before = hosts_text(&w);
+                let aws = GpuAws::new(vec![missing()], by_zone(&PLAIN, &PLAIN, &["g6e.xlarge"]));
+                assert_eq!(
+                    gpu_stack(&w, &key, &aws, Some("g6.xlarge"))
+                        .unwrap_err()
+                        .message,
+                    "agentspace: No zone of region 'us-east-2' offers instance type 'g6.xlarge'; no stack was made."
+                );
+                assert_eq!(
+                    aws.names(),
+                    [
+                        "cloudformation describe-stacks",
+                        "ec2 describe-instance-type-offerings"
+                    ]
+                );
+                assert_eq!(hosts_text(&w), before);
+            }
+
+            #[test]
+            fn a_new_gpu_host_with_no_network_listed_makes_no_zone_read() {
+                let (w, key) = world("gpu-create-no-network", HostState::Creating, None);
+                set_regions(&w, "us-east-2", vec![]);
+                let aws = GpuAws::new(vec![missing(), outputs()], offerings(&[], &[]));
+                gpu_stack(&w, &key, &aws, Some("g6.xlarge")).unwrap();
+                assert!(!aws.calls().iter().any(|c| is_zone_read(c)));
+                assert!(aws.deploy_call().contains(" | SubnetId=SUBNET_Y | "));
+            }
+
+            #[test]
+            fn an_update_to_a_gpu_type_asks_the_hosts_zone_first_in_the_hosts_region() {
+                let (w, key) = world("gpu-update", HostState::Ready, Some("m8a.xlarge"));
+                // The host is in us-east-1, whatever the current region is.
+                crate::deploy::change_record(&home(&w), &key, |r| {
+                    r.region = Some("us-east-1".to_string());
+                    true
+                })
+                .unwrap();
+                let mut aws = GpuAws::new(
+                    vec![status("UPDATE_COMPLETE"), outputs()],
+                    offerings(&["g6.4xlarge"], &["us-east-1b"]),
+                );
+                aws.instances = counted(&["us-east-1b"]);
+                gpu_stack(&w, &key, &aws, Some("g6.4xlarge")).unwrap();
+                let calls = aws.calls();
+                assert_eq!(
+                    calls[1..3],
+                    [
+                        format!("ec2 describe-instances [json] --filters | Name=tag:project,Values={WIN_STACK} | Name=instance-state-name,Values=pending,running,shutting-down,stopping,stopped"),
+                        "ec2 describe-instance-type-offerings [json] --location-type | availability-zone | --filters | Name=instance-type,Values=g6.4xlarge".to_string(),
+                    ]
+                );
+                assert_eq!(calls.len(), 5);
+                assert!(calls[3].ends_with(" | --parameter-overrides | InstanceType=g6.4xlarge"));
+                assert!(aws.regions.borrow().iter().all(|r| r == "us-east-1"));
+            }
+
+            #[test]
+            fn an_update_the_hosts_zone_cannot_take_changes_nothing() {
+                let (w, key) = world("gpu-update-no", HostState::Ready, Some("m8a.xlarge"));
+                let before = hosts_text(&w);
+                // Every other zone offers the type asked, and the host's offers another of its model.
+                let answer = by_zone(&L4, &["g6.xlarge"], &L4);
+                let aws = GpuAws::new(vec![status("UPDATE_COMPLETE")], answer);
+                assert_eq!(
+                    gpu_stack(&w, &key, &aws, Some("g6.2xlarge"))
+                        .unwrap_err()
+                        .message,
+                    "agentspace: Zone 'us-east-2b', where the host is, does not offer instance type 'g6.2xlarge'; nothing was changed."
+                );
+                assert_eq!(
+                    aws.names(),
+                    [
+                        "cloudformation describe-stacks",
+                        "ec2 describe-instances",
+                        "ec2 describe-instance-type-offerings"
+                    ]
+                );
+                assert_eq!(hosts_text(&w), before);
+            }
+
+            #[test]
+            fn an_update_of_a_stack_with_no_instance_makes_one_read_and_goes_on() {
+                let (w, key) = world("gpu-update-empty", HostState::Ready, None);
+                let mut aws = GpuAws::new(
+                    vec![status("UPDATE_COMPLETE"), outputs()],
+                    offerings(&[], &[]),
+                );
+                aws.instances = json!({"Reservations": []});
+                gpu_stack(&w, &key, &aws, Some("g6.xlarge")).unwrap();
+                assert_eq!(
+                    aws.names()[..3],
+                    [
+                        "cloudformation describe-stacks",
+                        "ec2 describe-instances",
+                        "cloudformation deploy"
+                    ]
+                );
+            }
+
+            #[test]
+            fn an_update_whose_zone_cannot_be_read_fails_before_anything_changes() {
+                let (w, key) = world("gpu-update-bad", HostState::Ready, Some("m8a.xlarge"));
+                let before = hosts_text(&w);
+                let mut aws = GpuAws::new(vec![status("UPDATE_COMPLETE")], offerings(&[], &[]));
+                aws.instances = json!({"Reservations": [{"Instances": [{"Placement": {}}]}]});
+                assert_eq!(
+                    gpu_stack(&w, &key, &aws, Some("g6.xlarge"))
+                        .unwrap_err()
+                        .message,
+                    "agentspace: Unexpected answer from ec2 describe-instances: no Reservations[].Instances[].Placement.AvailabilityZone."
+                );
+                assert_eq!(aws.calls().len(), 2);
+                assert_eq!(hosts_text(&w), before);
+            }
+
+            #[test]
+            fn an_update_to_a_plain_type_or_none_makes_neither_read() {
+                for instance_type in [None, Some("m8a.xlarge")] {
+                    let (w, key) = world("gpu-update-plain", HostState::Ready, Some("g6.xlarge"));
+                    let aws = GpuAws::new(
+                        vec![status("UPDATE_COMPLETE"), outputs()],
+                        offerings(&[], &[]),
+                    );
+                    gpu_stack(&w, &key, &aws, instance_type).unwrap();
+                    assert!(!aws.calls().iter().any(|c| is_zone_read(c)));
+                    assert_eq!(aws.calls().len(), 3, "{instance_type:?}");
+                }
+            }
+
+            /// The architect's P3 case through the product path: a plain `xl` beside an `l4` `m`, and
+            /// `g6.4xlarge` offered nowhere. The `l4` lease alone is refused and no stack is made; the
+            /// next run makes the plain one's host.
+            #[test]
+            fn a_run_no_zone_can_make_a_gpu_host_for_refuses_the_model_and_not_the_plain_lease() {
+                let (w, key) = world("gpu-run-none", HostState::Creating, None);
+                let seed = vec![
+                    waits(1, "xl", None),
+                    waits(2, "m", Some("l4")),
+                    waits(3, "m", Some("l40s")),
+                ];
+                // The l40s lease is the younger, so the l4's model is decided.
+                let mut seed = seed;
+                seed[2].created_at = "2026-11-23T11:00:00Z".to_string();
+                write_leases(&home(&w).join(".agentspace"), seed.clone());
+                let offered = by_zone(&both(&PLAIN, &["g6.xlarge"]), &PLAIN, &PLAIN);
+                let remote = FakeRemote::default();
+                let aws = GpuAws::new(vec![missing()], offered.clone());
+                let message = "agentspace: No zone of region 'us-east-2' offers instance type 'g6.4xlarge'; no stack was made.";
+                assert_eq!(run(&w, &key, &aws, &remote).message, message);
+                assert_eq!(aws.names().len(), 2);
+                assert_eq!(
+                    log_lines_of(&w, &key),
+                    [
+                        "run begun".to_string(),
+                        format!("place refused lease={}", seed[1].id),
+                        format!(
+                            "deploy failed type=g6.4xlarge reason={}",
+                            message.trim_start_matches("agentspace: ")
+                        ),
+                    ]
+                );
+                let l4 = refused(
+                    &seed[1],
+                    "No capacity for project 'example' at size 'm' with GPU 'l4': no zone of agentspace's current region offers that GPU at size 'xl', the largest the waiting leases ask.",
+                );
+                assert_eq!(leases(&w), [seed[0].clone(), l4.clone(), seed[2].clone()]);
+
+                // The next run judges the other model by the same rule, and the one after it makes
+                // the plain lease's host.
+                let aws = GpuAws::new(vec![missing()], offered.clone());
+                run(&w, &key, &aws, &remote);
+                let l40s = refused(
+                    &seed[2],
+                    "No capacity for project 'example' at size 'm' with GPU 'l40s': no zone of agentspace's current region offers that GPU at size 'xl', the largest the waiting leases ask.",
+                );
+                assert_eq!(leases(&w), [seed[0].clone(), l4.clone(), l40s.clone()]);
+                let aws = GpuAws::new(vec![missing(), outputs()], offered);
+                run(&w, &key, &aws, &remote);
+                assert_eq!(aws.calls()[1], PLAIN_CALL);
+                let deployed = aws.deploy_call();
+                assert!(deployed.ends_with(" | InstanceType=m8a.4xlarge"));
+                assert_eq!(leases(&w), [seed[0].clone(), l4, l40s]);
+            }
+
+            /// A plain type was decided and is offered nowhere: a GPU lease made after the decision,
+            /// here as the zones are read, stays `pending` (D206 G6).
+            #[test]
+            fn a_gpu_lease_made_after_a_plain_decision_stays_pending() {
+                let (w, key) = world("gpu-run-late", HostState::Creating, None);
+                let state = home(&w).join(".agentspace");
+                let plain = waits(1, "xl", None);
+                let late = waits(2, "xl", Some("l4"));
+                write_leases(&state, vec![plain.clone()]);
+                let aws = GpuAws::new(vec![missing()], by_zone(&["m8a.large"], &[], &[]));
+                let both = vec![plain.clone(), late.clone()];
+                *aws.at_offerings.borrow_mut() = Some(Box::new(move || write_leases(&state, both)));
+                run(&w, &key, &aws, &FakeRemote::default());
+                let plain = refused(
+                    &plain,
+                    "No capacity for project 'example' at size 'xl': no zone of agentspace's current region offers it.",
+                );
+                assert_eq!(leases(&w), [plain, late]);
+            }
+
+            /// A run on a host whose zone does not offer the GPU type it is to become refuses that
+            /// model's leases, whatever their size, and calls nothing else: no deploy and nothing sent
+            /// to the host. The record keeps its state, and has no type, which step 4.2 took.
+            #[test]
+            fn a_run_whose_hosts_zone_lacks_the_gpu_refuses_the_model_and_calls_nothing_else() {
+                let (w, key) = world("gpu-run-zone", HostState::Ready, Some("m8a.xlarge"));
+                let seed = [
+                    waits(1, "m", Some("l4")),
+                    waits(2, "s", None),
+                    waits(3, "l", Some("l4")),
+                    waits(4, "2xl", Some("l40s")),
+                ];
+                write_leases(&home(&w).join(".agentspace"), seed.to_vec());
+                let answer = by_zone(&L4, &["g6.xlarge"], &L4);
+                let aws = GpuAws::new(vec![status("UPDATE_COMPLETE")], answer);
+                let remote = FakeRemote::default();
+                let message = "agentspace: Zone 'us-east-2b', where the host is, does not offer instance type 'g6.2xlarge'; nothing was changed.";
+                assert_eq!(run(&w, &key, &aws, &remote).message, message);
+                assert_eq!(
+                    aws.names(),
+                    [
+                        "cloudformation describe-stacks",
+                        "ec2 describe-instances",
+                        "ec2 describe-instance-type-offerings"
+                    ]
+                );
+                assert!(remote.lines().is_empty() && w.pushed.borrow().is_empty());
+                let lines = log_lines_of(&w, &key);
+                assert_eq!(
+                    lines[lines.len() - 3..],
+                    [
+                        format!("place refused lease={}", seed[0].id),
+                        format!("place refused lease={}", seed[2].id),
+                        format!(
+                            "deploy failed type=g6.2xlarge reason={}",
+                            message.trim_start_matches("agentspace: ")
+                        ),
+                    ]
+                );
+                let text = |size: &str| {
+                    format!(
+                        "No capacity for project 'example' at size '{size}' with GPU 'l4': its host is in zone 'us-east-2b', which does not offer that GPU at size 'l', the largest the waiting leases ask."
+                    )
+                };
+                assert_eq!(
+                    leases(&w),
+                    [
+                        refused(&seed[0], &text("m")),
+                        seed[1].clone(),
+                        refused(&seed[2], &text("l")),
+                        seed[3].clone(),
+                    ]
+                );
+                let hosts = agentspace_hosts::read(&home(&w)).unwrap();
+                let record = agentspace_hosts::host_for_keyed(&hosts, &key).unwrap();
+                assert_eq!(record.state, HostState::Ready);
+                assert_eq!(record.instance_type, None);
+            }
+        }
     }
 
     #[test]

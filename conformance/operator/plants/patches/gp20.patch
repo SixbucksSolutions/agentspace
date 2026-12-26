@@ -1,0 +1,13 @@
+diff --git a/crates/agentspace-sync/src/zone.rs b/crates/agentspace-sync/src/zone.rs
+index e4bbaaa..1369b76 100644
+--- a/crates/agentspace-sync/src/zone.rs
++++ b/crates/agentspace-sync/src/zone.rs
+@@ -430,7 +430,7 @@ pub(crate) fn host_zone_offers(
+         return Ok(());
+     };
+     let offerings = read_offerings(aws, region, &[instance_type])?;
+-    if offers(&offerings, &zone, instance_type) {
++    if !offerings.is_empty() {
+         return Ok(());
+     }
+     Err(Creation::HostZone(HostZone {

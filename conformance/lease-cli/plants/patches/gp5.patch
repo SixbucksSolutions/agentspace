@@ -1,0 +1,11 @@
+--- a/crates/agentspace-driver-ec2/src/sizes.rs
++++ b/crates/agentspace-driver-ec2/src/sizes.rs
+@@ -222,7 +222,7 @@
+ /// for no GPU (D206 G5): a plain lease by [`meets_on`], and a GPU lease only by a type of its own
+ /// model whose size is at or after its own.
+ pub fn meets_lease_on(platform: &str, instance_type: &str, size: &str, gpu: Option<&str>) -> bool {
+-    let Some(gpu) = gpu else {
++    let Some(gpu) = gpu.filter(|_| false) else {
+         return meets_on(platform, instance_type, size);
+     };
+     let want = gpu_type_on(platform, gpu, size).and(size_place(size));

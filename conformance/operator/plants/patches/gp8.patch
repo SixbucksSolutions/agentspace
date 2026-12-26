@@ -1,0 +1,13 @@
+diff --git a/crates/agentspace-sync/src/provision.rs b/crates/agentspace-sync/src/provision.rs
+index 05cd5a7..7a4a1e7 100644
+--- a/crates/agentspace-sync/src/provision.rs
++++ b/crates/agentspace-sync/src/provision.rs
+@@ -416,7 +416,7 @@ pub(crate) fn decide_type_for(
+             && l.state == "ready"
+             && agentspace_state::is_live(l, now)
+     });
+-    if held {
++    if held && false {
+         return None;
+     }
+     agentspace_driver_ec2::resize_target_keyed(leases, key)

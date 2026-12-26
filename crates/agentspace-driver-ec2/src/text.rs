@@ -198,6 +198,53 @@ pub fn no_capacity_no_place(project: &str, size: &str) -> String {
     )
 }
 
+/// D206 G5's `no_capacity` message (v1.15; driver.md, "On a `ready` host"), for a lease that asks for
+/// the GPU `gpu` while another live `ready` lease of its project holds the host, and the host has no
+/// GPU or the other model. **It MUST be emitted byte for byte.** `project`, `size` and `gpu` are the
+/// normalized values, quoted as every reason quotes.
+pub fn no_capacity_without_gpu(project: &str, size: &str, gpu: &str) -> String {
+    format!(
+        "No capacity can be found for project '{}' at size '{}' with GPU '{}': its host is serving other leases without that GPU. Release them first.",
+        quote(project),
+        quote(size),
+        quote(gpu)
+    )
+}
+
+/// D206 G6's `no_capacity` message (v1.15; driver.md, "Unsatisfiable requests"), for a `pending`
+/// lease that asks for the GPU `gpu` when no zone of the current region offers the type its host was
+/// to be made at, that model at `asked`, the largest size the waiting leases ask. **It MUST be
+/// emitted byte for byte.** It names no backend, no instance type (D1), and no region or zone.
+pub fn no_capacity_gpu_no_zone(project: &str, size: &str, gpu: &str, asked: &str) -> String {
+    format!(
+        "No capacity for project '{}' at size '{}' with GPU '{}': no zone of agentspace's current region offers that GPU at size '{}', the largest the waiting leases ask.",
+        quote(project),
+        quote(size),
+        quote(gpu),
+        quote(asked)
+    )
+}
+
+/// As [`no_capacity_gpu_no_zone`], for a host that exists in `zone`, which does not offer the type
+/// it was to become. **The zone's name is an exception to D1** (D206 G6; driver.md, "What a driver
+/// never exposes"), since the caller can do nothing without it.
+pub fn no_capacity_gpu_host_zone(
+    project: &str,
+    size: &str,
+    gpu: &str,
+    zone: &str,
+    asked: &str,
+) -> String {
+    format!(
+        "No capacity for project '{}' at size '{}' with GPU '{}': its host is in zone '{}', which does not offer that GPU at size '{}', the largest the waiting leases ask.",
+        quote(project),
+        quote(size),
+        quote(gpu),
+        quote(zone),
+        quote(asked)
+    )
+}
+
 /// driver.md's message for an operator program that is not beside the CLI, with
 /// `AGENTSPACE_PROVISION_CMD` unset or empty (Starting a provisioning run, step 3).
 pub const OPERATOR_NOT_BESIDE: &str = "The lease's host cannot be made: agentspace's operator program is not installed beside this program. Nothing was recorded.";
@@ -308,6 +355,34 @@ mod tests {
         assert_eq!(
             no_capacity_no_place("a\nb", "m"),
             "No capacity for project 'a\\u000ab' at size 'm': no zone of agentspace's current region offers it."
+        );
+    }
+
+    #[test]
+    fn the_gpu_messages_are_byte_for_byte_and_name_no_instance_type() {
+        // D206 G5, G6.
+        let all = [
+            no_capacity_without_gpu("other", "l", "l4"),
+            no_capacity_gpu_no_zone("other", "m", "l4", "xl"),
+            no_capacity_gpu_host_zone("other", "m", "l40s", "us-east-2b", "xl"),
+        ];
+        assert_eq!(
+            all,
+            [
+                "No capacity can be found for project 'other' at size 'l' with GPU 'l4': its host is serving other leases without that GPU. Release them first.",
+                "No capacity for project 'other' at size 'm' with GPU 'l4': no zone of agentspace's current region offers that GPU at size 'xl', the largest the waiting leases ask.",
+                "No capacity for project 'other' at size 'm' with GPU 'l40s': its host is in zone 'us-east-2b', which does not offer that GPU at size 'xl', the largest the waiting leases ask.",
+            ]
+        );
+        for m in &all {
+            for word in ["AWS", "EC2", "ec2", "g6", "xlarge", "subnet", "vpc-"] {
+                assert!(!m.contains(word), "{word}: {m}");
+            }
+        }
+        // Each value is quoted as every reason quotes.
+        assert_eq!(
+            no_capacity_gpu_host_zone("p", "m", "l4", "a\nb", "m"),
+            "No capacity for project 'p' at size 'm' with GPU 'l4': its host is in zone 'a\\u000ab', which does not offer that GPU at size 'm', the largest the waiting leases ask."
         );
     }
 

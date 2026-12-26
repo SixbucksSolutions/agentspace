@@ -1,17 +1,17 @@
 diff --git a/crates/agentspace-sync/src/deploy.rs b/crates/agentspace-sync/src/deploy.rs
-index 24443d6..62e4b13 100644
+index 4bcf2975..6e8b2774 100644
 --- a/crates/agentspace-sync/src/deploy.rs
 +++ b/crates/agentspace-sync/src/deploy.rs
-@@ -286,7 +286,11 @@ pub(crate) fn host_stack_creating(
+@@ -302,7 +302,11 @@ pub(crate) fn host_stack_creating(
+             {
+                 zone::host_zone_offers(aws, region, &stack, t)?;
              }
-             Some(overrides)
+-            instance_type.map(|t| vec![format!("InstanceType={t}")])
++            Some(
++                std::iter::once("RootVolumeGiB=20".to_string())
++                    .chain(instance_type.map(|t| format!("InstanceType={t}")))
++                    .collect(),
++            )
          }
--        Existence::Update => instance_type.map(|t| vec![format!("InstanceType={t}")]),
-+        Existence::Update => Some(
-+            std::iter::once("RootVolumeGiB=20".to_string())
-+                .chain(instance_type.map(|t| format!("InstanceType={t}")))
-+                .collect(),
-+        ),
      };
  
-     // Step 4: the type's and the full run's removal, when there is one to make, with a creation's

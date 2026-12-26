@@ -1,0 +1,13 @@
+diff --git a/crates/agentspace-operator/src/cli.rs b/crates/agentspace-operator/src/cli.rs
+index 62e3ddc..c03bcf2 100644
+--- a/crates/agentspace-operator/src/cli.rs
++++ b/crates/agentspace-operator/src/cli.rs
+@@ -437,7 +437,7 @@ fn gpu_types_text(platform: &str) -> String {
+     if ranges.is_empty() {
+         return String::new();
+     }
+-    format!(", or a GPU type from {}", ranges.join(" or "))
++    String::new()
+ }
+ 
+ /// `platform`'s families as the family message lists them: `c9g, m9g or r9g`.

@@ -1,0 +1,14 @@
+diff --git a/crates/agentspace-sync/src/zone.rs b/crates/agentspace-sync/src/zone.rs
+index e4bbaaa..8dda6c9 100644
+--- a/crates/agentspace-sync/src/zone.rs
++++ b/crates/agentspace-sync/src/zone.rs
+@@ -425,7 +425,8 @@ pub(crate) fn host_zone_offers(
+     stack: &str,
+     instance_type: &str,
+ ) -> Result<(), Creation> {
+-    let zones = read_zones(aws, region, &format!("Name=tag:project,Values={stack}"))?;
++    let _ = stack;
++    let zones = read_zones(aws, region, COUNT_TAG_FILTER)?;
+     let Some(zone) = zones.into_iter().next() else {
+         return Ok(());
+     };

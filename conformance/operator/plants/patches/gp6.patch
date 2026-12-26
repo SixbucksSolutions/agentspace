@@ -1,0 +1,13 @@
+diff --git a/crates/agentspace-driver-ec2/src/sizes.rs b/crates/agentspace-driver-ec2/src/sizes.rs
+index 8da5270..715acd6 100644
+--- a/crates/agentspace-driver-ec2/src/sizes.rs
++++ b/crates/agentspace-driver-ec2/src/sizes.rs
+@@ -316,7 +316,7 @@ pub fn resize_target_keyed(leases: &[Record], key: &HostKey) -> Option<&'static
+         .and_then(|r| r.gpu.as_deref());
+     waiting()
+         .filter(|r| r.gpu.is_none() || r.gpu.as_deref() == model)
+-        .max_by_key(|r| size_place(&r.size))
++        .min_by_key(|r| size_place(&r.size))
+         .and_then(|r| lease_type_on(platform, &r.size, model))
+ }
+ 

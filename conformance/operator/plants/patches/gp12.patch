@@ -1,0 +1,13 @@
+diff --git a/crates/agentspace-sync/src/provision.rs b/crates/agentspace-sync/src/provision.rs
+index 05cd5a7..ab40f43 100644
+--- a/crates/agentspace-sync/src/provision.rs
++++ b/crates/agentspace-sync/src/provision.rs
+@@ -753,7 +753,7 @@ fn deploy_failed(
+     match &failed {
+         Creation::NoZone(no_zone) => {
+             let asked = no_zone.instance_type.as_str();
+-            if agentspace_driver_ec2::gpu_of_type(&at.key.platform, asked).is_some() {
++            if false && agentspace_driver_ec2::gpu_of_type(&at.key.platform, asked).is_some() {
+                 refuse_gpu_for(ctx, env, at.key, at.log, asked, None);
+             } else {
+                 refuse_unoffered_for(ctx, env, at.key, at.log, &no_zone.offered);

@@ -1,0 +1,14 @@
+diff --git a/crates/agentspace-driver-ec2/src/pending.rs b/crates/agentspace-driver-ec2/src/pending.rs
+index 6833ff2..dc3feb3 100644
+--- a/crates/agentspace-driver-ec2/src/pending.rs
++++ b/crates/agentspace-driver-ec2/src/pending.rs
+@@ -327,8 +327,7 @@ pub fn refuse_unoffered(
+ ) -> Result<Vec<Unplaced>, Failure> {
+     let platform = key.platform.as_str();
+     let unoffered = |r: &Record| {
+-        r.gpu.is_none()
+-            && instance_type_on(platform, &r.size).is_some_and(|t| !offered.iter().any(|o| o == t))
++        instance_type_on(platform, &r.size).is_some_and(|t| !offered.iter().any(|o| o == t))
+     };
+     refuse_each(ctx, key, &unoffered, &|r| {
+         no_capacity_no_place(&r.project, &r.size)

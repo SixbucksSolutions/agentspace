@@ -212,7 +212,11 @@ message:
 - **The driver's own name.** The CLI keeps it, and it MUST NOT reach any output
   ([The driver's name](#the-drivers-name)).
 - **The backend's name,** its products, its APIs, a region, an account, an instance type, an
-  instance, a volume, or a host's name or address.
+  instance, a volume, or a host's name or address. **From v1.15 one message is the exception, and
+  the only one** (D206 G6): the EC2 driver's `no_capacity` for a lease whose project's host is in a
+  zone that does not offer the GPU asked for names that zone
+  ([Unsatisfiable requests](#unsatisfiable-requests)), since the caller cannot tell otherwise why
+  the project's host cannot get the GPU. It names no instance type.
 - **Which machine serves the lease,** or that it is shared or dedicated (D25).
 - **The private key,** or any part of it, and any token.
 - **An absolute path on the caller's machine,** or the caller's user name
@@ -389,7 +393,7 @@ driver's release step also appends one line to `release.log` in it
 |---|---|---|
 | `ready` | Host alias, user, expires at | The lease's credential and alias are in place, and a connection through the alias is expected to succeed until the expiry. From v1.05, the host takes SSH now (D153 F1) |
 | `unsatisfiable` | Reasons, 1 to 4 | The request cannot be met as asked ([Unsatisfiable requests](#unsatisfiable-requests)). Nothing was issued |
-| `pending` | None | Accepted, not yet ready. No credential has been issued. The prototype's driver never answers it; the EC2 driver answers it from v0.07 for a project whose host is not `ready`, and from v0.09 for one whose `ready` host is to be resized for it, or has no recorded type the map holds, or that has a `pending` lease already, and from v1.05 for a lease exactly its `ready` host's size while no other live `ready` lease of the project on the platform holds the host (D153 F1, D156 T4; [Where it places a lease](#where-it-places-a-lease)) |
+| `pending` | None | Accepted, not yet ready. No credential has been issued. The prototype's driver never answers it; the EC2 driver answers it from v0.07 for a project whose host is not `ready`, and from v0.09 for one whose `ready` host is to be resized for it, or has no recorded type the map holds, or that has a `pending` lease already, and from v1.05 for a lease exactly its `ready` host's size while no other live `ready` lease of the project on the platform holds the host (D153 F1, D156 T4; [Where it places a lease](#where-it-places-a-lease)), and from v1.15 for a lease that asks for a GPU on a host with no full run recorded ([On a `ready` host](#on-a-ready-host), row 7) |
 
 - **From v1.13, place MAY also answer that the project is unknown** (D191 U1; architect, 2026-12-23, for
   v1.13-T01, pin N2), which is no state, since no lease is made: agentspace does not know the project, as
@@ -1006,7 +1010,8 @@ cannot meet, and never be met by something else (D5).**
   (D91; [Where it places a lease](#where-it-places-a-lease)). From v0.07 until v1.13 it also answered it
   for a project that has no host and no entry (D54), which is now unknown, and no lease
   (D191 U1; [`check_project`](#check_project)). From v0.09 it also answers it for a size
-  larger than the recorded type of the project's `ready` host while another live `ready` lease of
+  larger than the recorded type of the project's `ready` host, and from v1.15 for a GPU that host
+  does not have (D206 G5), while another live `ready` lease of
   the project holds that host, from place at once ([On a `ready` host](#on-a-ready-host), row 5),
   and from [`place_pending`](#place_pending) after a run (D66, D68; architect, 2026-11-23, for
   v0.09-T01, pins P1 and P2). A host with no recorded type is never refused so: it answers
@@ -1021,7 +1026,9 @@ cannot meet, and never be met by something else (D5).**
   lease of the host's project on its platform, placed by this driver, whose size's type in the
   platform's column ([Sizes and instance types](#sizes-and-instance-types)) is not offered**, and
   MUST leave every other record as it is: a lease whose type is offered stays `pending`, and a
-  size with no type in the column, `xs` on `windows/amd64`, is never answered so.
+  size with no type in the column, `xs` on `windows/amd64`, is never answered so. **From v1.15 it
+  MUST leave every lease that asks for a GPU too** (D206 G6): one in the file then was made after
+  the run decided on a plain type, and the next run decides for it.
   - **It answers each lease as [`place_pending`](#place_pending)'s step 3.4 answers one**: under a
     hold of its own of the lease state lock, re-reading the lease state file in it, the lease's
     leftover files removed as release removes them, then only its `state` and `reasons` written. A
@@ -1043,6 +1050,54 @@ cannot meet, and never be met by something else (D5).**
     (`resize_target_on`), `place_pending` passes over it, and the lease CLI's `get` asks
     `check_pending` for a lease stored `pending` alone. **A later `create` is judged afresh**, as
     for every `no_capacity` ([lease-api.md, Fields](lease-api.md#fields)).
+- **From v1.15 the EC2 driver also answers `no_capacity` for the `pending` leases of a GPU model
+  that the project's host cannot have** (D206 G6). When a run's deploy step was to give the host a
+  GPU type, and either no zone can take a new host of it
+  ([operator.md, Where a new host goes](operator.md#where-a-new-host-goes)) or the zone the host is
+  in does not offer it ([operator.md, A host that becomes a GPU host](operator.md#a-host-that-becomes-a-gpu-host)),
+  the run calls the driver's `refuse_gpu_unoffered_keyed` for its host, with that type and, in the
+  second case, the zone. **It answers `unsatisfiable`, with exactly one reason, `no_capacity`, every
+  `pending` lease of the host's project on its platform, placed by this driver, that asks for that
+  type's model, whatever its size**, and MUST leave every other record as it is: a lease that asks
+  for no GPU, or for the other model, stays `pending`, and the next run decides for it afresh. A
+  record that asks for a GPU at `xs` or `s`, which only a hand edit makes, is left too.
+  - **It answers each lease as the item above says `refuse_unoffered_keyed` does**, and a lease so
+    answered MUST NOT be tried again, by the same rule.
+  - **A known limit: each run refuses one model only.** With an `l4`, an `l40s` and a plain lease
+    waiting and neither GPU offered, the plain lease gets its host on the third run. A run
+    follows a refusal as it follows any failed run, at a later `get` or `create` and no sooner than
+    5 minutes after the start of the run that refused
+    ([Starting a provisioning run](#starting-a-provisioning-run), step 2; D77).
+  - **The EC2 driver MUST emit these two messages byte for byte**, the first when no zone can take
+    a new host, the second when the host's own zone does not offer the type. `<project>`, `<size>`
+    and `<gpu>` are the lease's own normalized values, `<zone>` the host's zone, and `<asked>` the
+    size of the type the run was to give the host, which can be larger than the lease's. "The largest"
+    is the largest among the waiting leases that ask for no GPU and those of the same GPU model; a
+    waiting lease of the other model is not counted:
+
+    ```
+    No capacity for project '<project>' at size '<size>' with GPU '<gpu>': no zone of agentspace's current region offers that GPU at size '<asked>', the largest the waiting leases ask.
+    No capacity for project '<project>' at size '<size>' with GPU '<gpu>': its host is in zone '<zone>', which does not offer that GPU at size '<asked>', the largest the waiting leases ask.
+    ```
+- **From v1.15 the EC2 driver also answers `no_capacity` for the `pending` leases that ask for a GPU
+  on a host whose GPU setup another lease stands in the way of** (D206 N3). A run MUST NOT install a
+  part of that setup, or restart the host, while another lease is `ready` there, so when a part does
+  not work on such a host the run calls the driver's `refuse_gpu_held_keyed` for it, and then fails.
+  **Until #0550 merges, a full run does not check the GPU, and nothing calls that function.**
+  **It answers `unsatisfiable`, with exactly one reason, `no_capacity`, every `pending` lease of the
+  host's project on its platform, placed by this driver, that asks for a GPU and that some run could
+  place, of either model**, and MUST leave every other record as it is, so no lease that asks for no
+  GPU waits behind one that cannot be met.
+  - **Each lease MUST be refused only while a live `ready` lease of the project on the platform holds
+    the host**, by the words of [On a `ready` host](#on-a-ready-host), in the file read in that lease's
+    own hold of the lease state lock. Once none does, the leases not yet answered stay `pending` and
+    are not in the result, and the next run MAY set the GPU up.
+  - **The message is the one [On a `ready` host](#on-a-ready-host) gives a lease whose GPU the host
+    does not have, byte for byte**, for the lease's own project, size and GPU, though the host may be
+    of the model asked for: its GPU cannot be used until the other leases are released.
+  - **It answers each lease as `refuse_unoffered_keyed` does**, and its failures are that function's.
+    It reads no host record and calls no backend, and a lease so answered MUST NOT be tried again,
+    by the same rule.
 - **A driver MUST NOT swap one value for another,** whether it is the platform, the profile or
   the size, however close a match it has.
 - **A host larger than the size asked for meets the request, and is not a swap (D66).** D5 forbids
@@ -1173,7 +1228,8 @@ agree (D55):
 
 **From v0.12, three platforms, each with one profile, and the four sizes on each (D5, D65, D91,
 D93, D94, D97, D98); from v1.0, a fifth size, `xs`, on the two Linux platforms alone (D131); from
-v1.13, a sixth, `2xl`, on all three (D193).**
+v1.13, a sixth, `2xl`, on all three (D193).** **From v1.15 a lease MAY also ask for a GPU, `l4` or
+`l40s`, on `windows/amd64` alone, at `m`, `l`, `xl` or `2xl`** (D206 G3, G4).
 Until v0.12 the driver supported `linux/arm64` and `agent-linux` alone.
 
 | Platform | Its profile, with no version | Sizes ([Sizes and instance types](#sizes-and-instance-types)) | Its login user |
@@ -1218,13 +1274,11 @@ once, in lease-api.md's order: the platform, then the profile, then the size**
 - **From v1.15, a request that asks for a GPU is judged by two rules of its own**, in place of the
   platform's and the size's above, with the profile's unchanged (D206 G3; #0544):
   - **Any platform but `windows/amd64` MUST be `unsupported_platform`**, both Linux platforms among them.
-  - **Any size but `m`, `l`, `xl` and `2xl` MUST be `unsupported_size`, whatever the platform**, so
+  - **Any size but `m`, `l`, `xl` and `2xl`, the sizes the GPU table has a type for ([Sizes and instance
+    types](#sizes-and-instance-types)), MUST be `unsupported_size`, whatever the platform**, so
     `linux/arm64` with size `s` lists `unsupported_platform` then `unsupported_size`.
   - **A request that asks for no GPU MUST get the reasons and the messages it got before v1.15**, to the
     byte.
-  - **Until E1.15-T01-S02 (#0545), the EC2 driver gives no GPU:** it places a GPU lease that these rules
-    let through as a plain `windows/amd64` lease of its size, on a host with no GPU. So a build without
-    that story MUST NOT be installed for GPU leases.
 
 **The login user is the platform's** (D95; architect, 2026-11-26, for v0.12-T01, pin P19): the
 driver writes `ubuntu` on both Linux platforms, as before v0.12, and `agent`, the Windows host's one
@@ -1284,8 +1338,10 @@ by its project's host on the lease's platform
 
 **The map from a size to an instance type is the EC2 driver's alone** (D67). lease-api.md names a
 size by its vCPUs and memory and never by a type ([lease-api.md, Size](lease-api.md#size); D1), and
-the operator takes a type and knows no size ([operator.md, deploy](operator.md#deploy)). The six
-sizes, smallest first, and each one's type on each platform, **a column per platform from v0.12**
+the operator takes a type and knows no size ([operator.md, deploy](operator.md#deploy)). **The map is
+two tables: a column per platform, and from v1.15 the GPU types** (D206 G4). The six
+sizes, smallest first, and each one's type on each platform for a lease that asks for no GPU, **a
+column per platform from v0.12**
 (D65, D94), **`xs` from v1.0** (D131) **and `2xl` from v1.13** (D193):
 
 | Size | `linux/arm64` | `linux/amd64` | `windows/amd64` |
@@ -1304,7 +1360,23 @@ measured on whole cores. **`xs` is C class**, `c9g.large` and `c8a.large`, and *
 has no type for it** (D131; architect, 2026-12-01, for v1.0-T03, ruling R3): Windows Server needs
 about 2 GiB of its own, which leaves too little of 4 GiB.
 
-**Each mapped type's vCPUs and memory** (D65, D94, D131, D193):
+**The GPU table, from v1.15** (D206 G4), is each model's type for each size on `windows/amd64`. No
+other platform has a GPU type:
+
+| Size | `l4` | `l40s` |
+|---|---|---|
+| `xs` and `s` | None: `unsupported_size` | None: `unsupported_size` |
+| `m` | `g6.xlarge` | `g6e.xlarge` |
+| `l` | `g6.2xlarge` | `g6e.2xlarge` |
+| `xl` | `g6.4xlarge` | `g6e.4xlarge` |
+| `2xl` | `g6.8xlarge` | `g6e.8xlarge` |
+
+**The GPU table MUST NOT become a column** (D206 G4): a platform's families are read from its column
+([operator.md, `-InstanceType`](operator.md#command-line)), so `g6`, `g6e` and the C, M and R names
+made from them are families of no plain host, and no lease without a GPU sets a GPU type. **A GPU type
+recorded for a Linux host is a type the map does not hold.**
+
+**Each mapped type's vCPUs and memory** (D65, D94, D131, D193, D206):
 
 | Type | vCPUs | Memory | Is the type of |
 |---|---|---|---|
@@ -1320,10 +1392,18 @@ about 2 GiB of its own, which leaves too little of 4 GiB.
 | `m8a.2xlarge` | 8 | 32 GiB | `l` on `linux/amd64` and `windows/amd64` |
 | `m8a.4xlarge` | 16 | 64 GiB | `xl` on `linux/amd64` and `windows/amd64` |
 | `m8a.8xlarge` | 32 | 128 GiB | `2xl` on `linux/amd64` and `windows/amd64` |
+| `g6.xlarge` | 4 | 16 GiB | `m` with `l4` on `windows/amd64` |
+| `g6.2xlarge` | 8 | 32 GiB | `l` with `l4` on `windows/amd64` |
+| `g6.4xlarge` | 16 | 64 GiB | `xl` with `l4` on `windows/amd64` |
+| `g6.8xlarge` | 32 | 128 GiB | `2xl` with `l4` on `windows/amd64` |
+| `g6e.xlarge` | 4 | 32 GiB | `m` with `l40s` on `windows/amd64` |
+| `g6e.2xlarge` | 8 | 64 GiB | `l` with `l40s` on `windows/amd64` |
+| `g6e.4xlarge` | 16 | 128 GiB | `xl` with `l40s` on `windows/amd64` |
+| `g6e.8xlarge` | 32 | 256 GiB | `2xl` with `l40s` on `windows/amd64` |
 
 - **Every type in the map MUST meet both floors of its size** ([lease-api.md, Size](lease-api.md#size)):
   at least its vCPUs and at least its memory.
-- **Every type in the map MUST be the cheapest type that meets both floors among the latest
+- **Every type in a column MUST be the cheapest type that meets both floors among the latest
   generation of C, M and R class for its platform's architecture**, at on-demand prices in the
   stacks' region (D131, option (a); AGENTS.md, "Sizing a host before it runs agents"): on
   `arm64` Graviton's 9th (`c9g`, `m9g`, `r9g`), on `amd64` AMD's 8th (`c8a`, `m8a`, `r8a`), the
@@ -1332,7 +1412,10 @@ about 2 GiB of its own, which leaves too little of 4 GiB.
   [runs/v1.0-host-sizing.md](runs/v1.0-host-sizing.md#the-fit-f1-and-the-resident-size-xs-2026-12-01),
   and `2xl`'s are the keeper's read of 2026-12-24 (D193 X2), held with every candidate's in the table
   of `sizes.rs`'s tests.
-- **A type in the map MUST NOT be T class** (AGENTS.md: "T class MUST NOT be used"), and MUST
+- **A GPU type is of neither rule's families**, `g6` and `g6e` being the ones that have the model
+  asked for (D206 G4; AGENTS.md, "Sizing a host before it runs agents"). It MUST meet both floors of
+  its size as every type does.
+- **A type in a column MUST NOT be T class** (AGENTS.md: "T class MUST NOT be used"), and MUST
   NOT be of an older generation or of a family other than those named above for its
   architecture: no Intel type, such as `m8i.large`, and no Graviton type on `amd64`.
 - **A measured turn or a new price MAY change a column** without changing any output (D67, D94),
@@ -1351,7 +1434,7 @@ registry, and a record without one is `linux/arm64`'s (D91, D101;
 [state.md, The host registry](state.md#the-host-registry), which owns the member). **A type is
 judged only against its host's own column**: a type that another column holds, such as
 `m9g.xlarge` recorded for a `linux/amd64` host, is a type the map does not hold for that host, and
-meets no size, as `m9g.16xlarge` meets none on `linux/arm64` (D67; architect, 2026-11-26, for
+meets no size (from v1.15 a `windows/amd64` host is also judged against the GPU table), as `m9g.16xlarge` meets none on `linux/arm64` (D67; architect, 2026-11-26, for
 v0.12-T01, pin P28: `meets` reads only the host platform's column). Only a hand edit, of
 `hosts.json` or by a person's `deploy`, can record one; a run then records the type its host has,
 as for a record with no type ([On a `ready` host](#on-a-ready-host), row 2).
@@ -1420,10 +1503,15 @@ story gives them:
   **It is none, too, for a size in `SIZES` that the platform's column has no type for** (D131):
   `instance_type_on("windows/amd64", "xs")` is none, and `instance_type_on("linux/amd64", "xs")`
   is `c8a.large`.
-- **`meets_on(<platform>, <instance type>, <size>)`** is true when, and only when, the platform
-  has a column, the instance type is one that column holds, the size is in `SIZES` and that
-  column has a type for it, and the type's place in the column is at or after the size's place in
-  `SIZES`. **A type that only another column holds meets no size**, **no type meets a size its
+- **`meets_on(<platform>, <instance type>, <size>)`** judges a lease that asks for no GPU. It is true
+  when, and only when, the platform
+  has a column, the instance type is one that column holds, or from v1.15 one the GPU table holds for
+  the platform, the size is in `SIZES` and that
+  column has a type for it, and the type's place in its column or its model's is at or after the
+  size's place in
+  `SIZES`. **So a GPU host meets a lease that asks for no GPU, up to its size** (D206 G5):
+  `meets_on("windows/amd64", "g6.xlarge", "s")` is true, and `meets_on("windows/amd64",
+  "g6.xlarge", "l")` is false. **A type that only another column holds meets no size**, **no type meets a size its
   platform's column has no type for** (D131), and the comparisons are exact, as for `meets`. So
   `meets_on("linux/amd64", "m8a.2xlarge", "m")` is true, `meets_on("linux/amd64", "m9g.2xlarge",
   "m")` is false, `meets_on("windows/amd64", "m8a.xlarge", "l")` is false,
@@ -1440,13 +1528,39 @@ story gives them:
   but its arguments, and looks at no member of a record but `state`, `project`, `platform`, `driver` and `size`. So with `pending` records of the project at
   `l` on `linux/amd64` and at `xl` on `linux/arm64`, `resize_target_on(<leases>, <project>,
   "linux/amd64")` gives `m8a.2xlarge`.
+  **From v1.15 it also reads `gpu`, and, of a record that has one, `created_at`** (D206 G5):
+  - **When none of those records asks for a GPU, the answer is as above**, so a GPU host that nothing
+    holds becomes a plain one.
+  - **When one does, the answer is a type of the oldest such record's model**, the oldest by
+    `created_at`, compared as a time, one that is not a time coming last, and of two alike the first
+    in the file's order. Its size is the largest among the records that ask for no GPU and those that
+    ask for that model. A record of the other model sets no size. So a plain `xl` beside an `m` with
+    `l4` gives `g6.4xlarge`.
+  - **A record that asks for a GPU where the GPU table has no type for it**, on a Linux platform, at
+    `xs` or `s`, or for another model, which only a hand edit makes, sets no type and no model.
+
+**From v1.15 a judgment of a lease MUST take the GPU it asks for beside its size** (D206 G5), and the
+crate gives these for it, each comparing exactly:
+
+- **`gpu_type_on(<platform>, <gpu>, <size>)`** is the GPU table's type, or none where it has none,
+  and **`gpu_ladder_on(<platform>, <gpu>)`** is the model's types, smallest first.
+- **`gpu_of_type(<platform>, <instance type>)`** is the model a host of that type has, `l4` or
+  `l40s`, and none for a type that is not in the GPU table for the platform.
+- **`lease_type_on(<platform>, <size>, <gpu or none>)`** is the type a lease asks for:
+  `gpu_type_on`'s when it asks for a GPU, else `instance_type_on`'s.
+- **`meets_lease_on(<platform>, <instance type>, <size>, <gpu or none>)`** is `meets_on` for a lease
+  that asks for no GPU. **A lease that asks for one is met only by a type of its own model at or
+  after its size**: no plain type and no type of the other model meets it, however large.
+- **`is_mapped_on(<platform>, <instance type>)`** is whether the map holds the type for the platform,
+  in its column or in the GPU table.
 
 **What a host's type is, to the driver:** the `instance_type` member of the host's record in the
 host registry ([state.md, The host registry](state.md#the-host-registry), which owns the member and
 its schema; D67). **A record with no `instance_type` meets no size** (D67), and neither does one
-whose `instance_type` the map does not hold in the record's platform's column. From here on, "the
-map holds" a host's type means its own platform's column holds it, and `meets(<type>, <size>)`
-means `meets_on(<the host's platform>, <type>, <size>)`. The driver reads the member and never writes it: it is
+whose `instance_type` the map does not hold for the record's platform. From here on, "the
+map holds" a host's type means its own platform's column holds it, or from v1.15 the GPU table does
+for that platform, and `meets(<type>, <size>)`
+means `meets_lease_on(<the host's platform>, <type>, <size>, <the GPU the lease asks for, or none>)`. The driver reads the member and never writes it: it is
 written by every `deploy` that names or implies a host, `provision`'s deploy step included, after
 the stack's deploy succeeds (D71; [operator.md, deploy](operator.md#deploy)). Who removes it, and
 when:
@@ -1510,7 +1624,7 @@ sections that follow, means that the list approves the lease's platform for the 
 
 | The project's host on the lease's platform | Place answers | Issues | Starts |
 |---|---|---|---|
-| A record in state `ready` | By the size asked for, the host's `instance_type` and the project's other live `ready` leases on the platform, as [On a `ready` host](#on-a-ready-host) says: `ready`, `pending` or `unsatisfiable`. A `ready` answer carries the host's key lines in the alias (D47): every host's, swimcoach's since v1.0-T04 included (D128), are [state.md, A lease alias for a host](state.md#a-lease-alias-for-a-host)'s, whose host-key name is the host's own from D91's table: `agentspace-host.<project>` on `linux/arm64`, and `agentspace-host.<project>.<os>-<arch>` on any other platform, `agentspace-host.<host name>` in both cases, which `HostKeyAlias` and `UserKnownHostsFile` name, while the lease alias itself is unchanged (architect, 2026-11-26, for v0.12-T01, pins P7 and P12) | For `ready`, the credential and the alias, by [How it places a lease](#how-it-places-a-lease); otherwise nothing | For `pending`, a run when one is due ([Starting a provisioning run](#starting-a-provisioning-run)): a resizing run for a lease the host is to be resized for, and from v1.05 the provisioning run that starts the host for a lease exactly its size that no other live `ready` lease holds (D153 F1, D156 T4); otherwise nothing |
+| A record in state `ready` | By the size asked for, the host's `instance_type` and the project's other live `ready` leases on the platform, as [On a `ready` host](#on-a-ready-host) says: `ready`, `pending` or `unsatisfiable`. A `ready` answer carries the host's key lines in the alias (D47): every host's, swimcoach's since v1.0-T04 included (D128), are [state.md, A lease alias for a host](state.md#a-lease-alias-for-a-host)'s, whose host-key name is the host's own from D91's table: `agentspace-host.<project>` on `linux/arm64`, and `agentspace-host.<project>.<os>-<arch>` on any other platform, `agentspace-host.<host name>` in both cases, which `HostKeyAlias` and `UserKnownHostsFile` name, while the lease alias itself is unchanged (architect, 2026-11-26, for v0.12-T01, pins P7 and P12) | For `ready`, the credential and the alias, by [How it places a lease](#how-it-places-a-lease); otherwise nothing | For `pending`, a run when one is due ([Starting a provisioning run](#starting-a-provisioning-run)): a resizing run for a lease the host is to be resized for, and from v1.05 the provisioning run that starts the host for a lease exactly its size that no other live `ready` lease holds (D153 F1, D156 T4), and from v1.15 the full run that a lease asking for a GPU waits for ([On a `ready` host](#on-a-ready-host), row 7); otherwise nothing |
 | A record in state `creating` or `failed` | `pending` | Nothing | A provisioning run, when one is due ([Starting a provisioning run](#starting-a-provisioning-run)) |
 | No record, and the project list approves the lease's platform for the project | `pending` | Nothing | It adds the host's record, state `creating`, and starts a provisioning run when one is due |
 | No record, and the project's entry on the project list does not approve the lease's platform | `unsatisfiable`, with one reason, `no_capacity` (D91), and the message below | Nothing | Nothing, and writes nothing to the host registry |
@@ -1594,10 +1708,11 @@ sections that follow, means that the list approves the lease's platform for the 
 #### On a `ready` host
 
 **From v0.09, place decides a supported request for a project whose record is `ready` by four
-things** (D66, D67, and D71's pins):
+things** (D66, D67, and D71's pins), **and from v1.15, for a lease that asks for a GPU alone, by a
+fifth**, whether the record holds a `full_run_at` (row 7):
 - **The size asked for**, the request's normalized size, which is one of `SIZES` and has a type
   in the host's platform's column (an unsupported size, `xs` on `windows/amd64` among them, never
-  reaches here; D131).
+  reaches here; D131), **and from v1.15 the GPU asked for with it, or that none is** (D206 G5).
 - **The host's type**, the record's `instance_type`. **A record with none, or with a type the map
   does not hold, meets no size** (D67; [Sizes and instance types](#sizes-and-instance-types)).
 - **Whether another live `ready` lease of the project exists**, read from the lease state file as
@@ -1617,27 +1732,29 @@ things** (D66, D67, and D71's pins):
   lease being placed has no record yet.
 - **Whether the project has a `pending` lease that a run would place**, read from the same file:
   a record stored `pending`, of the project on the request's platform, whose `driver` is this
-  driver's name and whose `size` is in `SIZES`, the selection `resize_target_on` reads for that
+  driver's name and whose `size` is in `SIZES`, with a type for the GPU it asks for when it asks for
+  one, the selection `resize_target_on` reads for that
   platform ([Sizes and instance types](#sizes-and-instance-types); D66; architect, 2026-11-23, for
   v0.09-T01, pins P2, P18 and P20; D91). A `pending` record with another driver, no `driver` or a
   size outside `SIZES`, which only a hand edit makes, is not one, so it cannot hold the project's
   leases `pending` for good; nor is a `pending` lease of the project on another platform, which
   its own host's run places.
 
-**Where "exactly" means `instance_type` equals `instance_type_on(<the request's platform>, <size>)`, "larger" means
+**Where "exactly" means `instance_type` equals `lease_type_on(<the request's platform>, <size>, <gpu or none>)`, "larger" means
 `meets(<instance_type>, <size>)` and not exactly, and "smaller" means a type the map holds for
-which `meets(<instance_type>, <size>)` is false, place answers by the first row of this table that
+which `meets(<instance_type>, <size>)` is false, one without the GPU asked for included, place answers by the first row of this table that
 applies, and by nothing else:**
 
 | Row | When | Place answers | Writes to the host registry | Starts |
 |---|---|---|---|---|
 | 1 | The project has a `pending` lease that a run would place | `pending` | `last_attempt_at`, only when a run is due, and never `state` | A run, when one is due ([Starting a provisioning run](#starting-a-provisioning-run)) |
 | 2 | The record has no `instance_type`, or one the map does not hold | `pending`, whatever other leases hold the host | `last_attempt_at`, only when a run is due, and never `state` | A run, when one is due |
-| 3a | Exactly, and another live `ready` lease of the project exists, whether or not a run holds the host's `provision.lock` | `ready`, as before v0.09 | Nothing | Nothing |
+| 3a | Exactly, and another live `ready` lease of the project exists, whether or not a run holds the host's `provision.lock`, and row 7 does not apply | `ready`, as before v0.09 | Nothing | Nothing |
 | 3b | Exactly, and no other live `ready` lease of the project exists (from v1.05) | `pending` | `last_attempt_at`, only when a run is due, and never `state` | A provisioning run, when one is due |
-| 4 | Larger, and another live `ready` lease of the project exists | `ready`, on the larger host | Nothing | Nothing |
+| 4 | Larger, and another live `ready` lease of the project exists, and row 7 does not apply | `ready`, on the larger host | Nothing | Nothing |
 | 5 | Smaller, and another live `ready` lease of the project exists | `unsatisfiable`, with one reason, `no_capacity`, and the message below | Nothing | Nothing |
 | 6 | Larger or smaller, and no other live `ready` lease | `pending` | `last_attempt_at`, only when a run is due, and never `state` | A resizing run, when one is due |
+| 7 | Exactly or larger, and another live `ready` lease of the project exists, the lease asks for a GPU, and the record holds no `full_run_at` (from v1.15) | `pending` | `last_attempt_at`, only when a run is due, and never `state` | A provisioning run, when one is due |
 
 - **Row 1: while the project has any `pending` lease, every new lease of it is `pending`, whatever
   the rest of the table says, and the run places it** (D66; architect, 2026-11-23, for v0.09-T01,
@@ -1684,8 +1801,8 @@ applies, and by nothing else:**
     chooses, and place and the driver are unchanged ([operator.md, The quick
     start](operator.md#the-quick-start)).
   - **Row 3a: with one, the host is running**, held by that lease's session, so place answers
-    `ready` at once. A live `ready` lease is read as the bullets above define it: stored `ready`
-    and not expired, of the project on the request's platform, of any driver; a `pending`, an
+    `ready` at once, but for row 7's lease. A live `ready` lease is read as the bullets above define
+    it: stored `ready` and not expired, of the project on the request's platform, of any driver; a `pending`, an
     expired, a `released` and an `unsatisfiable` lease do not hold the host, nor does a lease of
     another project or on another platform.
 - **Row 3a places a lease at exactly the host's type at once, even while a run holds the
@@ -1697,20 +1814,40 @@ applies, and by nothing else:**
   passes no type and the host is not resized under it. **Wholly after**, the record has no type
   until the run's read-back writes the type the host has, so the `create` answers `pending` by
   row 2, or, once the type is written, is placed on a host already at it, by row 3a, or from
-  v1.05 by row 3b when no other live `ready` lease holds the host.
+  v1.05 by row 3b when no other live `ready` lease holds the host. **From v1.15 a lease that asks
+  for a GPU then meets row 7 until the run ends**, since the same step removed `full_run_at` too.
 - **A record with no `instance_type` answers row 2, and from v0.12-T06 `agentspace-operator
   retire` relies on it** (D104; [operator.md, retire](operator.md#retire), step 5; architect,
   2026-11-28, for v0.12-T06, pin P16): it removes the record's type under the lease state lock
   before it deletes the host's stack, so a `create` made during the delete answers `pending` by
   row 2, never `ready` by row 3a, and the run it would start finds `provision.lock` held.
-- **Row 6 resizes a host, in either direction, only while nothing holds it** (D66): a larger
+- **Row 6 resizes a host, in either direction, only while nothing holds it** (D66), and from v1.15
+  so gives it a GPU, or takes it off when no waiting lease asks for one (D206 G5): a larger
   host is resized down when no live `ready` lease holds it, so a host left at `xl` by one turn does
   not cost four times `m`'s rate for every lease after it. **A host in its grace after its last
   lease (D56) is resized like a stopped one**, since no live `ready` lease holds it. Whether a run
   is due, and what is written, are [Starting a provisioning run](#starting-a-provisioning-run)'s
   steps 2 to 5, for a `ready` record: it writes only `last_attempt_at`, removing `last_success_at`
   in the same write (D77), and its `state` stays `ready` (D48). A run that is not due leaves the lease `pending`, and a later `get` starts one
-  ([`check_pending`](#check_pending)). Rows 1, 2 and, from v1.05, 3b start a run the same way.
+  ([`check_pending`](#check_pending)). Rows 1, 2 and, from v1.05, 3b, and from v1.15 row 7, start
+  a run the same way.
+- **Row 7, from v1.15: a lease that asks for a GPU MUST NOT be placed at once on a host whose record
+  holds no `full_run_at`** (D206 N3), though the host is held and meets it. Only a full run that
+  succeeded writes that member, and every full run, and every person's `deploy`, removes it before it
+  changes the host's stack ([state.md, The host registry](state.md#the-host-registry)). So with
+  none, nothing shows that the host's GPU setup worked as the host now is. Place answers `pending`,
+  and starts a run when one is due, which is a full one, since a quick start needs that member.
+  - **A lease the held host does not meet is refused by row 5 all the same**, and **a lease that asks
+    for no GPU MUST be placed as before, whatever the record holds**: no row but this one reads
+    `full_run_at`. A lease left `pending` by row 7 is one a run would place, so row 1 then holds
+    each new lease of the project `pending` until that run ends.
+  - **[`place_pending`](#place_pending) MUST NOT take this rule**: a run calls it before its own end
+    writes `full_run_at`, so there the rule would leave every host's first such lease unplaced.
+  - **The accepted cost** (architect, 2026-12-25, for #0545): a full run whose `resync` failed, or
+    whose fingerprint could not be made at its start, such as with uncommitted changes in the
+    localswim checkout ([operator.md, The quick start](operator.md#the-quick-start)), succeeds
+    without writing `full_run_at`, so on such a host each new lease that asks for a GPU gets one more
+    full run.
 - **Row 5: a smaller host, with another live `ready` lease, is refused at once** (D66). Resizing a
   running host stops it (D39, D40), which ends every session on it, and waiting could last the
   other lease's whole TTL, up to 24 hours (D24).
@@ -1721,6 +1858,14 @@ applies, and by nothing else:**
 
   ```
   No capacity can be found for project '<project>' at size '<size>': its host is serving other leases at a smaller size. Release them, or ask for a size they fit.
+  ```
+
+  **From v1.15, when the lease asks for a GPU and the host has none, or has the other model, the
+  message MUST be this one instead**, byte for byte, with `<gpu>` the model asked for (D206 G5). A
+  host of the model asked for that is only too small keeps the message above:
+
+  ```
+  No capacity can be found for project '<project>' at size '<size>' with GPU '<gpu>': its host is serving other leases without that GPU. Release them first.
   ```
 
   It answers at once and changes nothing: no lease folder, no alias, no host registry write and no
@@ -1839,14 +1984,16 @@ own host, its project's on its platform:**
   at exactly the size asked for and no other live `ready` lease of the project holds it (D66, D67).
   **From v1.05, also when its row 3b answers `pending`**: the host is at exactly the size asked
   for and no other live `ready` lease of the project holds it, so the run starts the host and
-  places the lease (D153 F1, D156 T4). Place for a `ready` record answers by that table, and
-  starts nothing in any other row ([Where it places a lease](#where-it-places-a-lease)).
+  places the lease (D153 F1, D156 T4). **From v1.15, also when its row 7 answers `pending`**: the
+  lease asks for a GPU, and no full run of the host is recorded. Place for a `ready` record answers
+  by that table, and starts nothing in any other row ([Where it places a lease](#where-it-places-a-lease)).
 - **From `check_pending`,** for the same projects, and also for a project whose record is `ready`
   (pin P3, architect, 2026-11-20, for v0.07-T01; D48): a lease left `pending` on a `ready` host is
   placed by the next run, never by `get`. Before v1.05 such a lease was one a run's
   `place_pending` could not place, or one [On a `ready` host](#on-a-ready-host)'s rows 1, 2 or 6
   answered; **from v1.05 it is also a project's first live lease on its `ready` host**, answered
-  `pending` by row 3b (D153 F1, D156 T4), whose run was not due at place or whose start failed.
+  `pending` by row 3b (D153 F1, D156 T4), whose run was not due at place or whose start failed,
+  and from v1.15 one answered by row 7, the same way.
 
 A person MAY run `provision -Host <project>`, with `-Platform <platform>` for a host off
 `linux/arm64`, by hand as well.
@@ -1873,7 +2020,7 @@ write leaves the registry as it was.
    here, after this read ([Where it places a lease](#where-it-places-a-lease)), and reads only.
    **From place, for a `ready` record, [On a `ready` host](#on-a-ready-host)'s decision comes here
    too**, with its read of the lease state file; steps 2 to 5 follow only for its rows 1, 2 and 6,
-   and from v1.05 3b, and every other row writes nothing and starts nothing.
+   from v1.05 3b and from v1.15 7, and every other row writes nothing and starts nothing.
 2. **It decides whether a run is due, by reads alone.** A run is due only when no program holds the
    host's `provision.lock`, and either the record's `last_attempt_at` is absent or at least 5
    minutes before now, or the run that started at `last_attempt_at` succeeded (D77; architect,
@@ -2167,7 +2314,8 @@ states what the driver's functions decide in it, and what place sees of it:
      run started by hand.
    - **Otherwise it gives the type `resize_target_on(<the records>, <project>, <platform>)`
      returns**, with the run's project and platform, the type in the platform's column of the
-     largest size among the project's `pending` leases on that platform that a run would place
+     largest size among the project's `pending` leases on that platform that a run would place, or
+     from v1.15 a GPU type when one of them asks for a GPU
      ([Sizes and instance types](#sizes-and-instance-types)), **or none when it returns none**.
      For `linux/arm64` that is `resize_target(<the records>, <project>)`, which v0.09's run calls.
      This holds for a run that makes a host as for one that runs again on a `ready` host: a host
@@ -2187,7 +2335,10 @@ states what the driver's functions decide in it, and what place sees of it:
    new host's default type is its platform's `m` type in the map**, `m9g.xlarge` on `linux/arm64`,
    unchanged, and `m8a.xlarge` on `linux/amd64` and `windows/amd64` (architect, 2026-11-26, for
    v0.12-T01, pin P41), so giving none never puts another column's type on a host. A type equal to
-   the host's own changes nothing on the stack. The run's command line never carries it.
+   the host's own changes nothing on the stack. The run's command line never carries it. **From
+   v1.15 the deploy step of a run that gives a GPU type to a host whose stack exists first asks
+   whether the host's zone offers it**, and with a zone that does not, changes nothing, answers that
+   model's leases and fails ([Unsatisfiable requests](#unsatisfiable-requests); D206 G6).
 5. **Once the stack's deploy has succeeded, it writes the type `describe-stacks` reads back** as
    the record's `instance_type`, under `hosts.lock`, holding no lock during the AWS calls but
    the run's `provision.lock` (D67, D71; architect, 2026-11-23, for v0.09-T01, pins P11, P23 and
@@ -2262,6 +2413,12 @@ lease CLI never calls it, and neither does [`check_pending`](#check_pending).
 project's leases on that platform** (D91): the run that calls it passes its own platform, and a
 `pending` lease of the project on another platform is left as it was, for its own host's run.
 
+**From v1.15 a run that cannot set up the host's GPU while another lease is `ready` there calls
+`place_plain_keyed` in its place** (D206 N3), so that such a run still places the plain leases, those
+that ask for no GPU. It takes the same steps for those leases alone. It MUST pass over every lease
+that asks for a GPU, at step 2 and at step 3: that lease's record is left byte for byte, and the
+result does not name it.
+
 **Its inputs:** the project, normalized; from v0.12 the platform, normalized, the run's own,
 `linux/arm64` when the run had no `-Platform` (architect, 2026-11-26, for v0.12-T01, pin P9); and the home folder, state folder, OpenSSH client folder,
 transport override and system folder, which the calling program reads from its own environment as
@@ -2307,7 +2464,8 @@ from its own folder, by a `create` or `get` that names that folder.
       `project` is the project, from v0.12 whose `platform` is the platform, compared exactly,
       whose `driver` is this driver's name, that this call has not
       tried yet, and, from v0.09, whose `size` the host meets**, `meets_on(<platform>,
-      <instance_type>, <size>)` with the type step 1 read ([Sizes and instance types](#sizes-and-instance-types)). When
+      <instance_type>, <size>)`, and from v1.15 `meets_lease_on` with the GPU the lease asks for
+      (D206 G5), with the type step 1 read ([Sizes and instance types](#sizes-and-instance-types)). When
       there is none, it releases the lock and goes on to step 3. A record with no
       `instance_type` in step 1 meets nothing, so step 2 then places nothing.
    4. **Removes that lease's leftover credential files first** (pin P14.5, architect, 2026-11-20, for v0.07-T01): a
@@ -2358,7 +2516,8 @@ from its own folder, by a `create` or `get` that names that folder.
       answering it `no_capacity` would name capacity for a size no backend supports. It is not a
       lease a run would place, so it holds no new lease of the project `pending` and sets no type
       (D66; architect, 2026-11-23, for v0.09-T01, pin P20; [On a `ready` host](#on-a-ready-host),
-      row 1).
+      row 1). **From v1.15 a record that asks for a GPU the GPU table has no type for is treated the
+      same way** (D206 G5).
    4. **Decides by the file it has just read, at a reading's time taken in this hold:**
       - **When a live `ready` lease of the project on the platform exists**, by the words of
         [On a `ready` host](#on-a-ready-host), **and the record step 1 read holds a type the map
@@ -2366,15 +2525,15 @@ from its own folder, by a `create` or `get` that names that folder.
         leftover credential files first, as step 2.4 does, ending nothing and logging nothing
         (architect, 2026-11-23, for v0.09-T01, pin P21), and then writes the record
         `unsatisfiable`, with `reasons` holding exactly one reason, code `no_capacity`, with the
-        message of [On a `ready` host](#on-a-ready-host), byte for byte, for the lease's project
-        and its `size`. It adds `reasons` and changes `state`, and no other member, `created_at`,
+        message of [On a `ready` host](#on-a-ready-host) that place would give, byte for byte, for
+        the lease's project, its `size` and, from v1.15, its `gpu`. It adds `reasons` and changes `state`, and no other member, `created_at`,
         `platform`, `size`, `ttl_seconds` and `driver` included; the file is checked against its schema and
         replaced atomically, as every write of it is ([state.md, The lease state
         file](state.md#the-lease-state-file)). A removal or a write that fails leaves the lease
         `pending`, and is named in the call's result as step 2.7's failures are.
       - **Otherwise** the lease is left `pending`, written nothing, and named in the call's result
-        as left for the next run, which, with no live `ready` lease holding the host, resizes it to
-        the largest `pending` lease ([A resizing run](#a-resizing-run)).
+        as left for the next run, which, with no live `ready` lease holding the host, gives it the
+        type the `pending` leases ask for ([A resizing run](#a-resizing-run)).
       - **A record with no `instance_type`, or with one the map does not hold, is not known to be
         smaller than any lease, so its unmet leases are left, never answered**, whatever leases
         hold the host (architect, 2026-11-23, for v0.09-T03, pin P40; D66's change: no lease is

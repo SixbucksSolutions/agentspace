@@ -1,8 +1,8 @@
-# The plants of E1.0-T04-S01, E1.08-T01-S01, E1.08-T02-S01, E1.08-T02-S02, E1.08-T02-S04, E1.10-T01-S04, E1.11-T01-S03, E1.13-T01-S03, E1.13-T01-S05, E1.13-T01-S08, E1.14-T01-S08 and E1.14-T02-S01
+# The plants of E1.0-T04-S01, E1.08-T01-S01, E1.08-T02-S01, E1.08-T02-S02, E1.08-T02-S04, E1.10-T01-S04, E1.11-T01-S03, E1.13-T01-S03, E1.13-T01-S05, E1.13-T01-S08, E1.14-T01-S08, E1.14-T02-S01 and E1.15-T01-S02
 
 RFC 2119 keywords; the capitals are load-bearing.
 
-**Twelve stories' plants are here.** E1.08-T01-S01's, `sl1` to `sl11`, have their own section,
+**Thirteen stories' plants are here.** E1.08-T01-S01's, `sl1` to `sl11`, have their own section,
 [The v1.08 start gate plants](#the-v108-start-gate-plants), and so have E1.08-T02-S01's, `st1` to
 `st16`, [The v1.08 start log plants](#the-v108-start-log-plants), E1.08-T02-S04's, `ul1` to
 `ul13`, [The v1.08 stop line plants](#the-v108-stop-line-plants), E1.08-T02-S02's, `ri1` to
@@ -13,8 +13,9 @@ RFC 2119 keywords; the capitals are load-bearing.
 [The v1.13 failed deploy reason plants](#the-v113-failed-deploy-reason-plants), and E1.13-T01-S05's,
 `rc1` to `rc26`, `rc36` to `rc39`, `rc41` and `rc42`, [The v1.13 Run Command plants](#the-v113-run-command-plants),
 and E1.14-T01-S08's, `sn1` to `sn13`, [The v1.14 failed setup note plants](#the-v114-failed-setup-note-plants),
-and E1.14-T02-S01's, `cr1` to `cr5`, [The v1.14 Codex rules plants](#the-v114-codex-rules-plants).
-Everything else on this page is E1.0-T04-S01's, and its rules for a tag, a patch and a run bind all twelve.
+and E1.14-T02-S01's, `cr1` to `cr5`, [The v1.14 Codex rules plants](#the-v114-codex-rules-plants),
+and E1.15-T01-S02's, `gp1` to `gp31`, [The v1.15 GPU host plants](#the-v115-gpu-host-plants).
+Everything else on this page is E1.0-T04-S01's, and its rules for a tag, a patch and a run bind all thirteen.
 
 These are the plants of #0306 (E1.0-T04-S01; D128, "the box ends") that #0308 (E1.0-T05-S01) kept: R1,
 R1b, R3, R6 and R7 for the rules that make swimcoach an ordinary project, and S1 to S9 for
@@ -403,6 +404,9 @@ when no zone offers their type. Their tags, `zn1-fewest-most` to
   update pass a parameter or read a zone), the per-element and failed-read answers of the two zone reads
   and the three forms of an unreadable `regions.json` (no one edit of the story makes either read as good).
 - **A planted run of the file MUST show no untagged `FAIL`**, so these plants have no collateral list.
+- **From E1.15-T01-S02 (#0545) results of `test-gpu-host-zone.ps1` carry these plants' tags too**, since a creation at
+  a GPU type goes through the same code. The table's last column names them by letter. A planted run of that file
+  and of `test-gpu-host-type.ps1` MUST show no untagged `FAIL` either.
 - **The file was run against a Linux build of the operator on `linux/arm64`, which the harness skips**, in
   a driver kept outside the repository: it makes the throwaway home, runs the built operator with
   `USERPROFILE` and `HOME` in it, no `AWS_*` variable and `AGENTSPACE_AWS_CMD` set to a stand-in `aws` that
@@ -422,20 +426,20 @@ when no zone offers their type. Their tags, `zn1-fewest-most` to
   S01's schema member and with `-- --include-ignored`; **`zn8` and `zn9` were remade for the rebased
   `deploy.rs`**, with the same faults, and run at the rebased head, where no test of the story is ignored.
 
-| Plant | File | The fault |
-|---|---|---|
-| zn1-fewest-most | `agentspace-sync/src/zone.rs` | `pick` takes the zone with the most hosts: `n < least` becomes `n > least` |
-| zn2-tie-last | `agentspace-sync/src/zone.rs` | `pick` takes the last zone of a tie: `n < least` becomes `n <= least` |
-| zn3-no-ladder | `agentspace-sync/src/zone.rs` | `candidates` asks only that a zone offer the size asked, not the whole ladder |
-| zn4-no-fallback | `agentspace-sync/src/zone.rs` | `candidates` has no fallback to the zones offering the size asked |
-| zn5-count-no-zone | `agentspace-sync/src/zone.rs` | `creation_placement` reads the hosts when there is no candidate, before the no-zone refusal |
-| zn6-no-net-reads | `agentspace-sync/src/zone.rs` | `creation_placement` makes both reads with no network listed, in place of taking `stack-parameters.json`'s pair |
-| zn7-no-refusal | `agentspace-sync/src/deploy.rs` | `creation_regions` never refuses a current region with no network |
-| zn8-no-record-region | `agentspace-sync/src/deploy.rs` | A creation writes no `region` to the record |
-| zn9-create-default | `agentspace-sync/src/deploy.rs` | A creation's calls name us-east-2, the default, not the current region |
-| zn10-offerings-empty | `agentspace-sync/src/zone.rs` | `read_offerings` takes an answer with no `InstanceTypeOfferings` list as an empty one |
-| zn11-refuse-none | `agentspace-driver-ec2/src/pending.rs` | `refuse_unoffered` refuses no lease: its filter takes a type only when `false` holds besides |
-| zn12-refuse-all | `agentspace-driver-ec2/src/pending.rs` | `refuse_unoffered` refuses every pending lease of the host's project and platform, whatever the zones offer |
+| Plant | File | The fault | Results of `test-gpu-host-zone.ps1` it MUST fail (#0545) |
+|---|---|---|---|
+| zn1-fewest-most | `agentspace-sync/src/zone.rs` | `pick` takes the zone with the most hosts: `n < least` becomes `n > least` | 5: A to E |
+| zn2-tie-last | `agentspace-sync/src/zone.rs` | `pick` takes the last zone of a tie: `n < least` becomes `n <= least` | None |
+| zn3-no-ladder | `agentspace-sync/src/zone.rs` | `candidates` asks only that a zone offer the size asked, not the whole ladder | 2: C, D |
+| zn4-no-fallback | `agentspace-sync/src/zone.rs` | `candidates` has no fallback to the zones offering the size asked | 1: E |
+| zn5-count-no-zone | `agentspace-sync/src/zone.rs` | `creation_placement` reads the hosts when there is no candidate, before the no-zone refusal | 1: I |
+| zn6-no-net-reads | `agentspace-sync/src/zone.rs` | `creation_placement` makes both reads with no network listed, in place of taking `stack-parameters.json`'s pair | 1: F |
+| zn7-no-refusal | `agentspace-sync/src/deploy.rs` | `creation_regions` never refuses a current region with no network | None |
+| zn8-no-record-region | `agentspace-sync/src/deploy.rs` | A creation writes no `region` to the record | None |
+| zn9-create-default | `agentspace-sync/src/deploy.rs` | A creation's calls name us-east-2, the default, not the current region | None |
+| zn10-offerings-empty | `agentspace-sync/src/zone.rs` | `read_offerings` takes an answer with no `InstanceTypeOfferings` list as an empty one | None |
+| zn11-refuse-none | `agentspace-driver-ec2/src/pending.rs` | `refuse_unoffered` refuses no lease: its filter takes a type only when `false` holds besides | 1: K |
+| zn12-refuse-all | `agentspace-driver-ec2/src/pending.rs` | `refuse_unoffered` refuses every pending lease of the host's project and platform, whatever the zones offer | None |
 
 ## The v1.13 region read plants
 
@@ -615,6 +619,33 @@ tags, and [conformance.md](../../../docs/conformance.md) has its row.
 | cr3 | `cr3-foreign-as-failed` | `agentspace-sync/src/syncing.rs` | Exit 3 is given the general warning |
 | cr4 | `cr4-only-with-claude-md` | `agentspace-sync/src/syncing.rs` | The step runs only when the laptop has a `CLAUDE.md` |
 | cr5 | `cr5-rules-on-windows` | `agentspace-windows/src/lib.rs` | The plan of `windows/amd64` holds the command |
+
+## The v1.15 GPU host plants
+
+**RFC 2119 keywords again.** E1.15-T01-S02 (#0545; D206 G4 to G7) gives a lease that asks for a GPU a `g6` or
+`g6e` Windows host. Its plants are `patches/gp1.patch` to `gp31.patch`, one fault in one file under `crates/`
+each, so each is applied with a plain `git apply`. Their cases are `test-gpu-host-type.ps1`'s,
+`test-gpu-host-zone.ps1`'s and the GPU results of `test-instance-type-class.ps1`, and
+[conformance.md](../../../docs/conformance.md#v115-t01-s02s-cases-and-plants) has each plant's fault and the
+results it MUST fail.
+
+- **`gp31` (`gp31-plain-places-gpu`) has no case in those files**, since no operator command reaches
+  `place_plain_keyed` until E1.15-T01-S07 (#0550) merges. In `agentspace-driver-ec2/src/pending.rs`, the function
+  places the GPU leases too, and these Rust tests MUST fail under it, and no other:
+  `placing_the_plain_leases_never_tries_a_gpu_lease_the_host_meets`,
+  `placing_the_plain_leases_never_answers_a_gpu_lease_the_host_does_not_meet` and
+  `the_public_placing_of_the_plain_leases_is_this_one`.
+- **A result of those files carries every plant of `gp1` to `gp30` and of [`zn1` to `zn12`](#the-v111-zone-plants)
+  that it MUST fail under, in one tag**, and a run of the three files under one of these MUST show no untagged
+  `FAIL`. **`ds03` fails some of them too, and no tag names it** ([its table](../../new-host/plants/README.md)): it
+  adds a parameter to every update, so it fails each result whose run reaches an update's `cloudformation deploy`,
+  and a run under it shows 22 untagged `FAIL`s. No other older plant was run over them. The program under test is `agentspace-operator`, built from the planted
+  tree; each plant was also compiled with `cargo check -p agentspace-operator --target x86_64-pc-windows-msvc`.
+- **The files were run against a Linux build on `linux/arm64`, which the harness skips**, in a driver kept
+  outside the repository, as [the v1.11 zone plants](#the-v111-zone-plants) describe it. **It needs two scratch
+  edits, neither part of any plant**: a stand-in for the CA check, which fails closed on a Linux build, and for
+  `agentspace-credential`'s Windows access rules, which `sync` needs. The cases that end at
+  `cloudformation deploy`, which are all of the two new files', do not reach the second.
 
 ## Retired by #0308
 

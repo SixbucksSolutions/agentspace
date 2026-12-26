@@ -56,7 +56,7 @@ The plant table, rule by rule, with the cases that hold each plant, is in
 |---|---|---|
 | ds01-default-8 | `infra/agentspace.yaml` | `RootVolumeGiB`'s default is 8 again |
 | ds02-min-20 | `infra/agentspace.yaml` | `RootVolumeGiB`'s minimum is 20 |
-| ds03-update-default | `crates/agentspace-sync/src/deploy.rs` | An update passes `RootVolumeGiB=20` |
+| ds03-update-default | `crates/agentspace-sync/src/deploy.rs` | An update passes `RootVolumeGiB=20`. From v1.15 it also fails each result of `conformance/operator/test-gpu-host-type.ps1` and `test-gpu-host-zone.ps1` whose run reaches an update's `cloudformation deploy`: 22, none of them tagged with it ([conformance.md](../../../docs/conformance.md#v115-t01-s02s-cases-and-plants)) |
 | ds04-wait-removed | `box/system/install.sh` | The swap step's wait for the marker is removed |
 | ds05-wait-always | `box/system/install.sh` | The wait comes before the "already there" check |
 | ds06-wait-after-rm | `box/system/install.sh` | The wait comes after the unlisted file's `rm`, just before `df` |

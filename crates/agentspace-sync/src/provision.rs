@@ -677,8 +677,40 @@ fn log_unplaced(log: &Log, unplaced: &[Unplaced]) {
 /// step 9 logs them; a failure of the whole call is logged `place failed reason=<message>`. It
 /// changes nothing else, and the run's `deploy failed` line follows it.
 fn refuse_unoffered_for(ctx: &Context, env: Env<'_>, key: &HostKey, log: &Log, offered: &[String]) {
+    refuse_with(ctx, env, log, |d| {
+        agentspace_driver_ec2::refuse_unoffered_keyed(d, key, offered)
+    });
+}
+
+/// [`refuse_unoffered_for`] when the run decided a GPU type (D206 G6): the EC2 driver's
+/// `refuse_gpu_unoffered_keyed`, which answers `unsatisfiable` every `pending` lease of the key that
+/// asks for the model of `instance_type`, and no other. `host_zone` is the zone the host is in, or
+/// `None` when no zone of the region could take a new one. Its lines are the same.
+fn refuse_gpu_for(
+    ctx: &Context,
+    env: Env<'_>,
+    key: &HostKey,
+    log: &Log,
+    instance_type: &str,
+    host_zone: Option<&str>,
+) {
+    refuse_with(ctx, env, log, |d| {
+        agentspace_driver_ec2::refuse_gpu_unoffered_keyed(d, key, instance_type, host_zone)
+    });
+}
+
+/// Makes one of the driver's refusals and writes its lines, for [`refuse_unoffered_for`] and
+/// [`refuse_gpu_for`].
+fn refuse_with(
+    ctx: &Context,
+    env: Env<'_>,
+    log: &Log,
+    refuse: impl FnOnce(
+        &agentspace_driver_api::Context,
+    ) -> Result<Vec<Unplaced>, agentspace_driver_api::Failure>,
+) {
     let refused = driver_context(ctx, env).and_then(|d| {
-        agentspace_driver_ec2::refuse_unoffered_keyed(&d, key, offered).map_err(|f| Failure {
+        refuse(&d).map_err(|f| Failure {
             message: format!("agentspace: {}", f.message),
             caller: agentspace_operator_api::CallerFailure::Same,
         })
@@ -701,13 +733,16 @@ struct Failing<'a> {
 
 /// Step 4's end for a deploy that failed (operator.md, provision, step 4): **a creation with no
 /// zone for the host (D183 Z2) first answers `unsatisfiable` each `pending` lease whose type no
-/// zone offers** ([`refuse_unoffered_for`], one `place` line each), and no stack was made; then,
-/// for every failure, `deploy failed[ type=<type>] reason=<message>` and the record's failure, as
+/// zone offers** ([`refuse_unoffered_for`], one `place` line each), and no stack was made. **From
+/// v1.15 one at a GPU type, and an update whose host's zone does not offer its GPU type, answer every
+/// `pending` lease of that model and no other** ([`refuse_gpu_for`]; D206 G6). Then, for every
+/// failure, `deploy failed[ type=<type>] reason=<message>` and the record's failure, as
 /// before v1.11. **A failed `cloudformation deploy` call first reads AWS's reason from the stack's
 /// events** ([`deploy_events::read_reason`](crate::deploy_events::read_reason); D193 X6), and when
 /// there is one writes `deploy aws reason=<the reason>` just before the `deploy failed` line.
 /// Returns the failure the run ends with: a no zone's is
-/// [`NoZone::failure`](crate::zone::NoZone::failure)'s.
+/// [`NoZone::failure`](crate::zone::NoZone::failure)'s, and a host zone's
+/// [`HostZone::failure`](crate::zone::HostZone::failure)'s.
 fn deploy_failed(
     ctx: &Context,
     env: Env<'_>,
@@ -715,8 +750,24 @@ fn deploy_failed(
     type_field: Option<&str>,
     failed: Creation,
 ) -> Failure {
-    if let Creation::NoZone(no_zone) = &failed {
-        refuse_unoffered_for(ctx, env, at.key, at.log, &no_zone.offered);
+    match &failed {
+        Creation::NoZone(no_zone) => {
+            let asked = no_zone.instance_type.as_str();
+            if agentspace_driver_ec2::gpu_of_type(&at.key.platform, asked).is_some() {
+                refuse_gpu_for(ctx, env, at.key, at.log, asked, None);
+            } else {
+                refuse_unoffered_for(ctx, env, at.key, at.log, &no_zone.offered);
+            }
+        }
+        Creation::HostZone(at_zone) => refuse_gpu_for(
+            ctx,
+            env,
+            at.key,
+            at.log,
+            &at_zone.instance_type,
+            Some(&at_zone.zone),
+        ),
+        Creation::Failed(_) | Creation::Deploy { .. } => {}
     }
     if let Creation::Deploy {
         region,

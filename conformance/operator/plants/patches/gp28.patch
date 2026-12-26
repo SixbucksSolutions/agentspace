@@ -1,0 +1,13 @@
+diff --git a/crates/agentspace-operator/src/cli.rs b/crates/agentspace-operator/src/cli.rs
+index 62e3ddc..dd631fb 100644
+--- a/crates/agentspace-operator/src/cli.rs
++++ b/crates/agentspace-operator/src/cli.rs
+@@ -421,7 +421,7 @@ fn latest_family_type(platform: &str, value: &str) -> bool {
+ /// latest-generation families, or from v1.15 one of the driver's GPU types there, exactly (D206 G7).
+ fn takes_instance_type(platform: &str, value: &str) -> bool {
+     latest_family_type(platform, value)
+-        || agentspace_driver_ec2::gpu_of_type(platform, value).is_some()
++        || agentspace_driver_ec2::gpu_of_type("windows/amd64", value).is_some()
+ }
+ 
+ /// What the family message adds, after its families, on a platform that has GPU types (D206 G7):

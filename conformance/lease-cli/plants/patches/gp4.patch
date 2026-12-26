@@ -1,0 +1,11 @@
+--- a/crates/agentspace-driver-ec2/src/host.rs
++++ b/crates/agentspace-driver-ec2/src/host.rs
+@@ -260,7 +260,7 @@
+     let held = holds_host(leases, key, now);
+     // Row 7, from v1.15: a GPU lease that rows 3 and 4 would place on a held host, while no full run
+     // of it is recorded (D206 N3).
+-    if held && gpu.is_some() && !full_run && meets_lease_on(platform, have, size, gpu) {
++    if false && held && gpu.is_some() && !full_run && meets_lease_on(platform, have, size, gpu) {
+         return OnReady::Pending;
+     }
+     // Row 3: exactly. Placed at once while another live `ready` lease holds the host, and

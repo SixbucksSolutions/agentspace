@@ -56,7 +56,7 @@ $defs = [ordered]@{
   # ds02: the template's minimum root is 20, which would refuse every grown host's update.
   ds02 = @{ File = $yaml; Old = "    Default: 20`n    MinValue: 8`n"; New = "    Default: 20`n    MinValue: 20`n" }
   # ds03: an update passes RootVolumeGiB=20 too, which would replace the instance.
-  ds03 = @{ File = 'crates/agentspace-sync/src/deploy.rs'; Old = "        Existence::Update => instance_type.map(|t| vec![format!(`"InstanceType={t}`")]),"; New = "        Existence::Update => Some(`n            std::iter::once(`"RootVolumeGiB=20`".to_string())`n                .chain(instance_type.map(|t| format!(`"InstanceType={t}`")))`n                .collect(),`n        )," }
+  ds03 = @{ File = 'crates/agentspace-sync/src/deploy.rs'; Old = "            instance_type.map(|t| vec![format!(`"InstanceType={t}`")])`n        }"; New = "            Some(`n                std::iter::once(`"RootVolumeGiB=20`".to_string())`n                    .chain(instance_type.map(|t| format!(`"InstanceType={t}`")))`n                    .collect(),`n            )`n        }" }
   # ds04: the swap step's wait for the marker is removed.
   ds04 = @{ File = $install; Old = $gate; New = '' }
   # ds05: the wait comes before the already-there check, so a host as pinned is warned too.

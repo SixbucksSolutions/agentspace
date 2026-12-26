@@ -732,6 +732,46 @@ fn each_size_is_exact_at_its_own_type_in_the_platforms_column() {
     }
 }
 
+/// D206 G5 and N3 (#0545): on a GPU host that another live `ready` lease holds and whose last full run
+/// succeeded, a lease that asks for its model and a plain one are each given a credential at once, and
+/// start nothing. With no full run recorded, the plain one still is, and the one that asks for the GPU
+/// is `pending`, with one run started and nothing issued.
+#[test]
+fn a_held_gpu_host_places_a_lease_of_its_own_model_and_a_plain_one() {
+    for (instance_type, gpu) in [("g6.4xlarge", "l4"), ("g6e.4xlarge", "l40s")] {
+        for (size, asked) in [
+            ("m", Some(gpu)),
+            ("xl", Some(gpu)),
+            ("s", None),
+            ("xl", None),
+        ] {
+            for full_run in [true, false] {
+                let what = format!("{size} {asked:?} on {instance_type}, full run {full_run}");
+                let (fx, detach) = world();
+                fx.write_project_entries(&[PE::approving(PROJECT, &[WIN])]);
+                let mut host = H::ready(PROJECT).on(WIN).typed(instance_type);
+                if full_run {
+                    host = host.full_run_ago(3600);
+                }
+                fx.write_hosts(&[host]);
+                hold_on(&fx, &[WIN]);
+                let d = fx.driver_with(&detach);
+                let mut r = fx.request_for(PROJECT, ID, WIN, "agent-windows", size, 3600);
+                r.gpu = asked;
+                let got = d.place(&fx.ctx, &r);
+                if full_run || asked.is_none() {
+                    assert_ready_on(&fx, got, ID, WIN);
+                    assert_eq!(detach.count(), 0, "{what}");
+                } else {
+                    assert!(matches!(got, Ok(Placed::Pending)), "{what}: {got:?}");
+                    assert_eq!(detach.only().args, run_args(PROJECT, WIN), "{what}");
+                    assert!(!fx.has_files_of(PROJECT, ID), "{what}");
+                }
+            }
+        }
+    }
+}
+
 #[test]
 fn the_arm64_type_does_not_serve_an_amd64_size_and_the_amd64_type_does_not_serve_arm64() {
     // The columns do not cross: m8a.xlarge on a linux/arm64 record meets no size either.

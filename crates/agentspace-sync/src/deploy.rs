@@ -20,6 +20,8 @@
 //!   (step 5; P11, P23, P30), each under `hosts.lock`. A read-back that fails or is malformed
 //!   leaves no type; a stack with no usable `InstanceType` parameter fails the deploy (P22).
 //!   `deploy` never sets a `state`.
+//! - **An update given a GPU type is refused before anything is changed when the host's zone does not
+//!   offer it** (D206 G6; [`zone::host_zone_offers`]).
 //! - **Every call about a host names its region** (D183 R1, R2, R7): the existence check the
 //!   record's ([`Host::region`]); an update every later call the record's too; a creation every
 //!   later call the current region, `regions.json`'s `current` ([`creation_regions`]), which step 4's
@@ -156,8 +158,9 @@ pub(crate) fn host_stack(
 /// A host's existence check and steps 1 to 5 (operator.md, deploy), for the host `key`, on
 /// `platform`, its seam. `instance_type` is `-InstanceType`'s value, or a
 /// provisioning run's. Returns the instance ID. It is [`host_stack_creating`] with a creation
-/// that finds no zone failing with [`NoZone::failure`](crate::zone::NoZone::failure)'s message, as
-/// a person's `deploy` fails.
+/// that finds no zone failing with [`NoZone::failure`](crate::zone::NoZone::failure)'s message, and an
+/// update its host's zone cannot take with
+/// [`HostZone::failure`](crate::zone::HostZone::failure)'s, as a person's `deploy` fails.
 ///
 /// **A stack it creates on a platform whose seam names an image parameter** reads the image with
 /// one `ssm get-parameter` after the CA check and before any call that changes anything, and
@@ -192,6 +195,11 @@ pub(crate) fn host_stack_keyed(
 /// `cloudformation deploy` call is [`Creation::Deploy`]**, with where it acted, so the run can read
 /// AWS's reason (D193 X6). Every other failure is [`Creation::Failed`]. Neither changes a message
 /// or an exit.
+///
+/// **From v1.15 an update given a GPU type first asks whether the host's zone offers it**
+/// ([`zone::host_zone_offers`]; D206 G6), after the existence check and before anything is changed,
+/// and one whose zone does not is [`Creation::HostZone`], told apart as a creation with no zone is.
+/// An update given a plain type, or none, makes neither read.
 ///
 /// **A stack it creates takes its subnet and VPC from [`zone::creation_placement`]** (step 2; D183
 /// Z1 to Z3): with no network listed for the current region, `stack-parameters.json`'s, read and
@@ -288,7 +296,14 @@ pub(crate) fn host_stack_creating(
             }
             Some(overrides)
         }
-        Existence::Update => instance_type.map(|t| vec![format!("InstanceType={t}")]),
+        Existence::Update => {
+            if let Some(t) = instance_type
+                && agentspace_driver_ec2::gpu_of_type(&key.platform, t).is_some()
+            {
+                zone::host_zone_offers(aws, region, &stack, t)?;
+            }
+            instance_type.map(|t| vec![format!("InstanceType={t}")])
+        }
     };
 
     // Step 4: the type's and the full run's removal, when there is one to make, with a creation's

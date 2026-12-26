@@ -1,0 +1,13 @@
+diff --git a/crates/agentspace-sync/src/provision.rs b/crates/agentspace-sync/src/provision.rs
+index 05cd5a7..653e913 100644
+--- a/crates/agentspace-sync/src/provision.rs
++++ b/crates/agentspace-sync/src/provision.rs
+@@ -765,7 +765,7 @@ fn deploy_failed(
+             at.key,
+             at.log,
+             &at_zone.instance_type,
+-            Some(&at_zone.zone),
++            None,
+         ),
+         Creation::Failed(_) | Creation::Deploy { .. } => {}
+     }
