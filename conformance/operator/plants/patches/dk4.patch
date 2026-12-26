@@ -1,13 +1,13 @@
 diff --git a/crates/agentspace-operator/src/disk.rs b/crates/agentspace-operator/src/disk.rs
-index 42d44b2..02d9883 100644
+index 8386492..196cce0 100644
 --- a/crates/agentspace-operator/src/disk.rs
 +++ b/crates/agentspace-operator/src/disk.rs
-@@ -609,7 +609,7 @@ pub(crate) fn refuse_a_host_with_disks(
+@@ -788,7 +788,7 @@ pub(crate) fn refuse_a_host_with_disks(
      key: &HostKey,
      region: &str,
  ) -> Result<(), Failure> {
--    let disks = read(parts, &key.project, region)?;
-+    let disks = read(parts, &key.project, region).unwrap_or_default();
+-    let disks = read(parts, key, region)?;
++    let disks = read(parts, key, region).unwrap_or_default();
      let named: Vec<String> = disks
          .iter()
          .map(|disk| format!("{}: ({} GiB)", disk.letter, disk.gib))

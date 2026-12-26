@@ -168,7 +168,11 @@ fn the_disk_steps_run_the_hosts_script_under_powershell_7_and_exit_with_its_code
         })
         .unwrap();
     let release = WINDOWS
-        .disk_script(DiskStep::Release { volume: VOLUME })
+        .disk_script(DiskStep::Release {
+            volume: VOLUME,
+            letter: 'E',
+            discard_work: false,
+        })
         .unwrap();
     for (script, arguments) in [
         (
@@ -204,7 +208,11 @@ fn the_disk_steps_run_the_hosts_script_under_powershell_7_and_exit_with_its_code
 fn a_disk_step_with_a_volume_or_a_letter_outside_its_form_is_refused() {
     for volume in ["", "vol-", "i-0a", "vol-0A", "vol-0a; exit 0", "vol-0a\n"] {
         for step in [
-            DiskStep::Release { volume },
+            DiskStep::Release {
+                volume,
+                letter: 'D',
+                discard_work: false,
+            },
             DiskStep::SetUp {
                 volume,
                 letter: 'D',
@@ -598,6 +606,8 @@ mod run {
             scripts::PATCH_CHECK.to_string(),
             scripts::disk(DiskStep::Release {
                 volume: super::VOLUME,
+                letter: 'D',
+                discard_work: false,
             }),
         ];
         scripts.extend(super::gpu_commands("l40s").into_iter().map(|(c, _)| c));

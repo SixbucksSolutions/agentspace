@@ -7,15 +7,14 @@
 
 use std::sync::LazyLock;
 
-pub(crate) const TOP: &str = r##"Usage: agentspace-operator <command> [-Host <project> | -All] [-Platform <os/arch>] [-GiB <n>] [-Alias <alias>] [-InstanceType <type>] [-Confirm <host name>] [-Unleased] [-Project <project>] [-Remove] [-Set <region>] [-Region <region>] [-Add <letter>] [-Grow <letter>] [-Join] [-Quiet] [--help]
+pub(crate) const TOP: &str = r##"Usage: agentspace-operator <command> [-Host <project> | -All] [-Platform <os/arch>] [-GiB <n>] [-Alias <alias>] [-InstanceType <type>] [-Confirm <host name>] [-Unleased] [-Project <project>] [-Remove] [-Set <region>] [-Region <region>] [-Add <letter>] [-Grow <letter>] [-DiscardWork] [-Join] [-Quiet] [--help]
 
 Manages agentspace's hosts from the laptop: each host's stack, its power, its
 system files and toolchain, the SSH CA they trust, the localswim Bot token
 and each project's GitHub token they use, the region and network new hosts are
-made in, and the disks a project adds to its Windows host. A project has a
-host on each platform it uses. Every
-command but ca, guard, github-token, region and network names its host with
--Host, or every host with -All.
+made in, and the disks a project adds to its host. A project has a host on
+each platform it uses. Every command but ca, guard, github-token, region and
+network names its host with -Host, or every host with -All.
 
 Commands:
   deploy     Create or update a host's stack, then run sync
@@ -39,8 +38,7 @@ Commands:
   region     Show the current region and the regions with a network, or
              set the current region
   network    Make agentspace's network in a region that has none
-  disk       List, add, grow or remove the disks a project adds to its
-             Windows host
+  disk       List, add, grow or remove the disks a project adds to its host
   desktop    Open the desktop of a project's Windows GPU host in Amazon
              DCV's viewer
 
@@ -50,7 +48,8 @@ Parameters:
   -Platform <os/arch>
                    With -Host: that host's platform, linux/arm64 (default),
                    linux/amd64 or windows/amd64, the one desktop is for and
-                   means without it; ca, guard and -All take none
+                   means without it; disk has no default; ca, guard and -All
+                   take none
   -All             For status, down and sync: every host, one at a time
   -GiB <n>         For grow: the GiB to add (default 2); for disk -Add: the
                    new disk's size; for disk -Grow: the GiB to add
@@ -72,6 +71,7 @@ Parameters:
   -Region <region> For network: the region to make the network in
   -Add <letter>    For disk: the disk to make, D, E, F or G
   -Grow <letter>   For disk: the disk to grow
+  -DiscardWork     For disk -Remove on a Linux host: look for no unsaved work
   -Join            For desktop: let the host join Tailscale first
   -Quiet           Print no progress or warnings; failures, status and
                    disk's list still print
@@ -283,10 +283,10 @@ that platform makes a new host.
 
 Refuses, before any AWS call, a host with a live lease of its project on
 its platform, and a host that a provisioning run or a deploy is working
-on. It then reads a windows/amd64 host's own disks, the one AWS call before
-its first change, and refuses a host that still has one, or whose disks
-cannot be read; disk -Remove removes one. A host with no record has nothing
-to retire. Run it again to finish a retire that stopped part way.
+on. It then reads the disks the project added to the host, the one AWS call
+before its first change, and refuses a host that still has one, or whose
+disks cannot be read; disk -Remove removes one. A host with no record has
+nothing to retire. Run it again to finish a retire that stopped part way.
 
 Exit codes: 0 retired, or nothing to retire; 1 failure.
 "##;
@@ -351,32 +351,40 @@ more than six. No VPC or subnet ID is ever printed.
 Exit codes: 0 success; 1 failure.
 "##;
 
-pub(crate) const DISK: &str = r##"Usage: agentspace-operator disk -Host <project> -Platform windows/amd64 [-Add <letter> -GiB <n> | -Grow <letter> -GiB <n> | -Remove <letter> -Confirm <host name>:<letter>] [-Quiet]
+pub(crate) const DISK: &str = r##"Usage: agentspace-operator disk -Host <project> -Platform <os/arch> [-Add <letter> -GiB <n> | -Grow <letter> -GiB <n> | -Remove <letter> -Confirm <host name>:<letter> [-DiscardWork]] [-Quiet]
 
-Lists, adds, grows or removes the disks a project adds to its Windows host.
-Each is an EBS volume of its own, encrypted, gp3 at 16,000 IOPS and 1,000
-MiB/s, and stays when the host stops. A letter is D, E, F or G, and stays the
-disk's own. With none of -Add, -Grow and -Remove it lists the host's disks.
+Lists, adds, grows or removes the disks a project adds to its host. Each is
+an EBS volume of its own, encrypted, gp3 at 16,000 IOPS and 1,000 MiB/s, and
+stays when the host stops. A letter is D, E, F or G, and stays the disk's
+own. On Windows it is the drive's letter; on Linux the disk is at
+/data/<letter>, in lower case. With none of -Add, -Grow and -Remove it lists
+the host's disks.
 
   -Host <project>   The project whose host it is; required.
-  -Platform windows/amd64
-                    Required: no other platform's host has such disks.
-  -Add <letter>     Make a disk of -GiB GiB, 32 to 16384, and give it its
-                    letter on the host. Run it again to finish an add that
-                    stopped part way.
+  -Platform <os/arch>
+                    The host's platform, linux/arm64, linux/amd64 or
+                    windows/amd64; required.
+  -Add <letter>     Make a disk of -GiB GiB, 32 to 512 on Linux and 32 to
+                    16384 on Windows, and give it its place on the host. Run
+                    it again to finish an add that stopped part way.
   -Grow <letter>    Add -GiB GiB to the disk, and to its file system. AWS
                     allows four changes per disk in 24 hours.
-  -Remove <letter>  Delete the disk and everything on it, for good.
+  -Remove <letter>  Delete the disk and everything on it, for good. A Linux
+                    host first looks for work in git that is only there, and
+                    refuses when it finds any.
+  -DiscardWork      With -Remove on Linux: look for no work.
   -GiB <n>          For -Add, the disk's size; for -Grow, the GiB to add.
   -Confirm <host name>:<letter>
                     For -Remove: the disk's name, typed out, such as
-                    <project>.windows-amd64:D.
+                    <project>:D for a linux/arm64 host and
+                    <project>.windows-amd64:D for a windows/amd64 one.
   -Quiet            Print no progress; the list and failures still print.
 
--Add and -Grow need the host running: take a lease first. The list and
--Remove do not. All but the list refuse a host that a provisioning run, a
-deploy or another disk command is working on. A disk that holds anything is
-never formatted. retire refuses a host that still has a disk.
+-Add and -Grow need the host running: take a lease first. So does -Remove on
+Linux without -DiscardWork. The list and every other -Remove do not. All but
+the list refuse a host that a provisioning run, a deploy or another disk
+command is working on. A disk that holds anything is never formatted. retire
+refuses a host that still has a disk.
 
 Exit codes: 0 success, or no disk to remove; 1 failure.
 "##;

@@ -256,9 +256,8 @@ fn the_top_levels_help_lists_guard() {
     // From v1.10 (D181 G4) the sentence names `github-token` too, which takes `-Project`, and
     // from v1.11 (D183 R4) `region` and `network`, which take no host.
     assert!(doc.contains(
-        "Every
-command but ca, guard, github-token, region and network names its host with
--Host, or every host with -All."
+        "Every command but ca, guard, github-token, region and
+network names its host with -Host, or every host with -All."
     ));
     for spelling in ["-h", "--help"] {
         assert_help(&[spelling], "top");

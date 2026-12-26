@@ -8,7 +8,7 @@
 //! delivery, and shows the two Linux columns equal where the table says they share a row.
 
 use agentspace_operator_api::{DiskStep, ScriptDelivery};
-use agentspace_platforms::{NOT_BUILT, for_platform};
+use agentspace_platforms::for_platform;
 
 /// Each Linux platform's image: Canonical's `server-minimal` parameter (D183 M1, M2).
 const LINUX_ARM64_IMAGE: &str =
@@ -168,16 +168,67 @@ fn the_linux_remote_command_form_gives_the_script_back_unchanged() {
     }
 }
 
-/// D206, the rulings on E2 to E5: `windows/amd64` alone has a disk step, and a Linux platform's fails
-/// as every step that is not built does.
+/// D209 X7: each Linux platform's disk step runs the host's own program as root, in one text.
 #[test]
-fn the_disk_row_is_windows_alone() {
-    let step = DiskStep::Release {
-        volume: "vol-0a40b1c2d3e4f5a60",
+fn the_linux_disk_row_runs_the_hosts_program_as_root() {
+    const VOLUME: &str = "vol-0a40b1c2d3e4f5a60";
+    let release = |discard_work| DiskStep::Release {
+        volume: VOLUME,
+        letter: 'G',
+        discard_work,
+    };
+    let set_up = DiskStep::SetUp {
+        volume: VOLUME,
+        letter: 'D',
+        gib: 200,
     };
     for platform in ["linux/arm64", "linux/amd64"] {
-        let failure = seam(platform).disk_script(step).unwrap_err();
-        assert_eq!(failure.message, NOT_BUILT, "{platform}");
+        for (step, arguments) in [
+            (
+                set_up,
+                "set-up --volume vol-0a40b1c2d3e4f5a60 --letter D --gib 200",
+            ),
+            (
+                release(false),
+                "release --volume vol-0a40b1c2d3e4f5a60 --letter G",
+            ),
+            (
+                release(true),
+                "release --volume vol-0a40b1c2d3e4f5a60 --letter G --discard-work",
+            ),
+        ] {
+            let script = seam(platform).disk_script(step).unwrap();
+            assert_eq!(
+                script,
+                format!(
+                    "if test -x /usr/local/sbin/agentspace-disk; then exec sudo -n /usr/local/sbin/agentspace-disk {arguments}; fi; echo 'agentspace-disk is not on this host; run agentspace-operator sync first' >&2; exit 1"
+                )
+            );
+            // The remote command is the text itself, and nothing in it needs quoting on its way.
+            assert_eq!(seam(platform).remote_command(&script).unwrap(), script);
+            assert!(!script.contains(['%', '"', '\\', '\n']));
+        }
+        for volume in ["", "vol-", "vol-0A", "vol-0a; x", "vol-0a\n", "i-0a"] {
+            let step = DiskStep::Release {
+                volume,
+                letter: 'D',
+                discard_work: true,
+            };
+            let failure = seam(platform).disk_script(step).unwrap_err();
+            assert_eq!(failure.message, agentspace_platforms::BAD_DISK);
+        }
+        for letter in ['C', 'H', 'd', ';'] {
+            let step = DiskStep::SetUp {
+                volume: VOLUME,
+                letter,
+                gib: 200,
+            };
+            let failure = seam(platform).disk_script(step).unwrap_err();
+            assert_eq!(
+                failure.message,
+                "agentspace: A disk's volume ID or letter is not in its form, so nothing was sent to this Linux host."
+            );
+        }
     }
-    assert!(seam("windows/amd64").disk_script(step).is_ok());
+    assert!(seam("windows/amd64").disk_script(release(false)).is_ok());
 }

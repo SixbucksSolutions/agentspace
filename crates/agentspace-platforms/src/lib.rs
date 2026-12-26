@@ -26,7 +26,8 @@
 #![forbid(unsafe_code)]
 
 use agentspace_operator_api::{
-    Bootstrap, Failure, HostPlatform, LocalswimTarget, PatchMessages, ScriptDelivery, SyncPlan,
+    Bootstrap, CallerFailure, DiskStep, Failure, HostPlatform, LocalswimTarget, PatchMessages,
+    ScriptDelivery, SyncPlan,
 };
 
 mod embedded;
@@ -188,6 +189,35 @@ const GROW_SCRIPT: &str = "sudo -n sh -c 'dev=$(findmnt -n -o SOURCE /); \
 disk=/dev/$(lsblk -n -o PKNAME $dev); part=$(cat /sys/class/block/${dev##*/}/partition); \
 growpart $disk $part; resize2fs $dev && df -h /'";
 
+/// The failure of a disk step whose volume or letter is not in its form, which is never sent.
+pub const BAD_DISK: &str = "agentspace: A disk's volume ID or letter is not in its form, so nothing \
+was sent to this Linux host.";
+
+/// `disk`'s remote step (operator.md, disk; D209 X7): run `agentspace-disk`, which holds every check,
+/// as root, and exit with its status. A host that has not been synced since the program was added has
+/// none: one line on stderr says so, and it exits 1.
+fn disk_script(step: DiskStep<'_>) -> String {
+    let arguments = match step {
+        DiskStep::SetUp {
+            volume,
+            letter,
+            gib,
+        } => format!("set-up --volume {volume} --letter {letter} --gib {gib}"),
+        DiskStep::Release {
+            volume,
+            letter,
+            discard_work,
+        } => {
+            let discard = if discard_work { " --discard-work" } else { "" };
+            format!("release --volume {volume} --letter {letter}{discard}")
+        }
+    };
+    format!(
+        "if test -x /usr/local/sbin/agentspace-disk; then exec sudo -n /usr/local/sbin/agentspace-disk {arguments}; fi; \
+         echo 'agentspace-disk is not on this host; run agentspace-operator sync first' >&2; exit 1"
+    )
+}
+
 /// The horizon command for `horizon` Unix seconds (operator.md, guard, step 7). Today's
 /// `agentspace-box` `guard.rs`, `horizon_command`, whose `i64` the seam's `u64` replaces: a
 /// negative horizon is the caller's refusal, as `send_horizon`'s is today, and the digits of every
@@ -334,6 +364,25 @@ impl HostPlatform for Linux {
 
     fn grow_script(&self) -> Result<String, Failure> {
         Ok(GROW_SCRIPT.to_string())
+    }
+
+    fn disk_script(&self, step: DiskStep<'_>) -> Result<String, Failure> {
+        // Both go inside the script, so each is checked again here and refused rather than quoted.
+        let (DiskStep::SetUp { volume, letter, .. } | DiskStep::Release { volume, letter, .. }) =
+            step;
+        let in_form = volume.strip_prefix("vol-").is_some_and(|hex| {
+            !hex.is_empty()
+                && hex
+                    .bytes()
+                    .all(|b| b.is_ascii_digit() || (b'a'..=b'f').contains(&b))
+        });
+        if !in_form || !('D'..='G').contains(&letter) {
+            return Err(Failure {
+                message: BAD_DISK.to_string(),
+                caller: CallerFailure::NotAvailable,
+            });
+        }
+        Ok(disk_script(step))
     }
 
     /// Both Linux platforms give the host the IANA name `agentspace-zone` converted the laptop's

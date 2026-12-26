@@ -1,0 +1,2814 @@
+"""Tests for box/system/agentspace-disk, the program that sets up, lets go of and mounts at boot the
+data disks a project adds to a Linux host, for its unit and for install.sh's step that installs them
+(E1.15-T02-S09, #0567; D209 X3 to X15; D206 E2 to E6).
+
+RFC 2119 keywords; the capitals are load-bearing.
+
+Run on Linux, from the repository's root:
+python3 -I -m unittest discover -v -s box/tests -p test_agentspace_disk.py
+
+Every expectation is written from the story's contract (C1 to C10), never from the program's or the
+script's code. AGENTSPACE_DISK_PROGRAM and AGENTSPACE_INSTALL_SH name a copy to test in place of
+../system/agentspace-disk and ../system/install.sh, which is how a planted copy is tried, and
+AGENTSPACE_DISK_SYSTEM names a copy of ../system for the text checks of the unit and the seams. Each
+"Plants:" comment names the planted copies its case catches.
+
+**Nothing here touches this host's disks or mounts.** `Rig.env` is the one place the program's
+environment is built: it always sets AGENTSPACE_DISK_ROOT to a throwaway folder, and its PATH holds
+the case's stand-in folder alone. The program MUST NOT be run without that seam.
+
+- **A disk** is a sparse regular file at <root>/dev/<name>, with <root>/sys/block/<name>/ made to
+  match. A new one holds random bytes where the rule reads, its first and last 4 KiB zero.
+- **mkfs.ext4, blkid, e2fsck and resize2fs are the real ones**, run over that file, behind a stand-in
+  that records each call.
+- **mount, umount and chattr are stand-ins.** A remount changes the mount's options and the file
+  system's own, as a real one does. A mount moves the empty place aside, moves the disk's
+  content folder into its name and adds a line to <root>/proc/self/mountinfo; umount undoes it.
+  chattr records which folders are immutable, by inode.
+- **git is the real /usr/bin/git**, in repositories made inside the content folder, each with HOME
+  and GIT_CONFIG_NOSYSTEM pointed at the throwaway folder. The program's own git takes the home of
+  the user the tests run as (C6), so that user's git settings reach its look.
+
+The only processes signalled are ones a case started: the program itself (a stand-in ends it, to
+stop a run after a step), the programs that hold a disk busy, and a filter's own background child.
+"""
+
+import fcntl
+import hashlib
+import json
+import os
+import re
+import shutil
+import signal
+import stat
+import struct
+import subprocess
+import tempfile
+import threading
+import time
+import unittest
+
+HERE = os.path.dirname(os.path.abspath(__file__))
+SYSTEM = os.path.normpath(os.path.join(HERE, os.pardir, "system"))
+PROGRAM = os.path.abspath(os.environ.get("AGENTSPACE_DISK_PROGRAM",
+                                         os.path.join(SYSTEM, "agentspace-disk")))
+SCRIPT = os.path.abspath(os.environ.get("AGENTSPACE_INSTALL_SH", os.path.join(SYSTEM, "install.sh")))
+UNIT_SYSTEM = os.path.abspath(os.environ.get("AGENTSPACE_DISK_SYSTEM", SYSTEM))
+UNIT = "agentspace-disks.service"
+FILES_LIST = os.path.normpath(os.path.join(HERE, os.pardir, os.pardir, "crates",
+                                           "agentspace-platforms", "box_system.files"))
+AS_ROOT = os.geteuid() == 0
+
+MIB = 1 << 20
+SIZE = 1 << 30            # A test disk: 1 GiB, sparse.
+HEAD = 32 * MIB           # The spans C4's rule reads on a disk with no file system.
+TAIL = 2 * MIB
+VOL_D = "vol-0d0d0d0d0d0d0d0d0"
+VOL_E = "vol-0e0e0e0e0e0e0e0e0"
+VOL_F = "vol-0f0f0f0f0f0f0f0f0"
+VOL_BOOT = "vol-0b0b0b0b0b0b0b0b0"
+VOL_GONE = "vol-0999999999999999a"
+
+# Random once for the file: noise by C4's rule with a probability of failure that is nothing.
+NOISE_HEAD = os.urandom(HEAD)
+NOISE_TAIL = os.urandom(TAIL)
+
+# What a mkfs.ext4 of the program's MUST be given, but for the device (C4). Under the seam the IDs are
+# the ones the program runs as (C9).
+MKFS_OPTIONS = ["-q", "-m", "0", "-E", "nodiscard,root_owner=%d:%d" % (os.getuid(), os.getgid())]
+
+FIRST_LINE = "Disk D: holds work that is only there, so it was not removed:"
+LAST_LINE = ("  Not looked for: files that git ignores, commits that no branch, head or stash holds (a tag's "
+             "alone too), and anything outside a repository.")
+CHANGES = "changes not committed"
+UNTRACKED = "untracked files"
+STASH = "a stash"
+DETACHED = "a detached head has commits that no remote-tracking branch holds"
+HIDDEN = "files that git was told not to look at"
+UNFINISHED = "a rebase, an am or a bisect that has not ended"
+UNREAD = "git could not read it"
+
+
+def branch(name):
+    return "branch %s has commits that no remote-tracking branch holds" % name
+
+
+# ---------------------------------------------------------------------------------------------
+# The stand-ins
+# ---------------------------------------------------------------------------------------------
+
+# One script for every stand-in; its name says which it is. It reads state/config.json, records the
+# call with what the host looks like at that moment, applies the case's rules, and then does the
+# tool's work: the real one for mkfs.ext4, blkid, e2fsck and resize2fs.
+STANDIN = r'''#!/usr/bin/python3 -I
+import fcntl, json, os, re, signal, subprocess, sys, time
+
+NAME = os.path.basename(sys.argv[0])
+TOP = os.path.dirname(os.path.dirname(os.path.abspath(sys.argv[0])))
+ROOT = os.path.join(TOP, "root")
+STATE = os.path.join(TOP, "state")
+ARGS = sys.argv[1:]
+MOUNTINFO = os.path.join(ROOT, "proc", "self", "mountinfo")
+REAL = {"mkfs.ext4": "/usr/sbin/mkfs.ext4", "blkid": "/usr/sbin/blkid",
+        "e2fsck": "/usr/sbin/e2fsck", "resize2fs": "/usr/sbin/resize2fs"}
+
+
+def load(name, default):
+    try:
+        with open(os.path.join(STATE, name)) as fh:
+            return json.load(fh)
+    except (OSError, ValueError):
+        return default
+
+
+def save(name, value):
+    path = os.path.join(STATE, name)
+    with open(path + ".new", "w") as fh:
+        json.dump(value, fh)
+    os.replace(path + ".new", path)
+
+
+def key(path):
+    st = os.lstat(path)
+    return [st.st_dev, st.st_ino]
+
+
+def mounts():
+    out = []
+    with open(MOUNTINFO) as fh:
+        for line in fh:
+            f = line.split()
+            dash = f.index("-")
+            out.append({"point": f[4], "opts": f[5].split(","), "dev": f[dash + 2], "line": line})
+    return out
+
+
+def place(letter):
+    path = os.path.join(ROOT, "data", letter)
+    if not os.path.lexists(path):
+        return {"exists": False}
+    isdir = os.path.isdir(path) and not os.path.islink(path)
+    return {"exists": True, "dir": isdir, "immutable": key(path) in load("immutable.json", []),
+            "entries": len(os.listdir(path)) if isdir else None}
+
+
+def records():
+    out = {}
+    for letter in "defg":
+        try:
+            with open(os.path.join(ROOT, "var", "lib", "agentspace", "disks", letter)) as fh:
+                out[letter] = fh.read()
+        except OSError:
+            pass
+    return out
+
+
+def lock_held():
+    try:
+        fd = os.open(os.path.join(ROOT, "run", "agentspace", "disks.lock"), os.O_RDONLY)
+    except OSError:
+        return False
+    try:
+        fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        return False
+    except OSError:
+        return True
+    finally:
+        os.close(fd)
+
+
+try:
+    stdin = os.readlink("/proc/self/fd/0")
+except OSError:
+    stdin = "?"
+record = {"tool": NAME, "args": ARGS, "stdin": stdin, "t": time.monotonic(),
+          "places": {x: place(x) for x in "defg"}, "records": records(), "lock": lock_held(),
+          "mounts": [[m["dev"], m["point"], m["opts"]] for m in mounts()]}
+with open(os.path.join(STATE, "calls"), "a") as fh:
+    fh.write(json.dumps(record) + "\n")
+
+
+def is_program(pid):
+    """Whether the process is the program under test, the only one this stand-in may signal."""
+    try:
+        with open("/proc/%d/cmdline" % pid, "rb") as fh:
+            words = fh.read().split(b"\0")
+    except OSError:
+        return False
+    return load("config.json", {}).get("program", "").encode() in words
+
+
+def end_the_run():
+    pid = os.getppid()
+    if is_program(pid):
+        os.kill(pid, signal.SIGKILL)
+    sys.exit(0)
+
+
+def act(action):
+    kind = action[0]
+    if kind == "write":
+        with open(action[1], "w") as fh:
+            fh.write(action[2])
+    elif kind == "sys":
+        with open(os.path.join(ROOT, "sys", "block", action[1], action[2]), "w") as fh:
+            fh.write(action[3])
+    elif kind == "mountinfo":
+        with open(MOUNTINFO, "a") as fh:
+            fh.write(action[1] + "\n")
+
+
+rules = load("config.json", {}).get("rules", [])
+used = load("used.json", {})
+rule = {}
+for i, r in enumerate(rules):
+    joined = " ".join(ARGS)
+
+    def has(word):
+        return re.search(r"(?<![A-Za-z0-9])%s(?![A-Za-z0-9])" % re.escape(word), joined)
+
+    if r["tool"] == NAME and all(has(w) for w in r.get("match", [])) \
+            and not any(has(w) for w in r.get("without", [])) \
+            and used.get(str(i), 0) < r.get("times", 1000):
+        used[str(i)] = used.get(str(i), 0) + 1
+        save("used.json", used)
+        rule = r
+        break
+for action in rule.get("do", []):
+    act(action)
+if rule.get("kill") == "before":
+    end_the_run()
+if "code" in rule:
+    sys.stdout.write(rule.get("stdout", ""))
+    sys.stderr.write(rule.get("stderr", ""))
+    sys.exit(rule["code"])
+
+
+def options():
+    opts, types, pos = [], None, []
+    i = 0
+    while i < len(ARGS):
+        a = ARGS[i]
+        if a in ("-o", "--options"):
+            opts += ARGS[i + 1].split(",")
+            i += 1
+        elif a.startswith("--options="):
+            opts += a.split("=", 1)[1].split(",")
+        elif a.startswith("-o") and len(a) > 2:
+            opts += a[2:].split(",")
+        elif a in ("-t", "--types"):
+            types = ARGS[i + 1]
+            i += 1
+        elif a.startswith("--types="):
+            types = a.split("=", 1)[1]
+        elif a.startswith("-t") and len(a) > 2:
+            types = a[2:]
+        elif a in ("-r", "--read-only"):
+            opts.append("ro")
+        elif a == "--":
+            pos += ARGS[i + 1:]
+            break
+        elif not a.startswith("-"):
+            pos.append(a)
+        i += 1
+    return opts, types, pos
+
+
+def write_mounts(lines):
+    with open(MOUNTINFO + ".new", "w") as fh:
+        fh.write("".join(lines))
+    os.replace(MOUNTINFO + ".new", MOUNTINFO)
+
+
+def fail(code, text):
+    sys.stderr.write("%s: %s\n" % (NAME, text))
+    sys.exit(code)
+
+
+def do_mount():
+    opts, _, pos = options()
+    table = mounts()
+    if "remount" in opts:
+        target = pos[-1].rstrip("/")
+        found = [m for m in table if target in (m["point"], m["dev"])]
+        if not found:
+            fail(32, "mount point not mounted")
+        m = found[-1]
+        flag = "ro" if "ro" in opts else "rw"
+        fields = m["line"].split()
+        fields[5] = ",".join([flag] + [o for o in fields[5].split(",") if o not in ("ro", "rw")])
+        # The file system's own state, which a rule can leave as another mount of it would.
+        fields[-1] = rule.get("superblock", flag)
+        write_mounts([(" ".join(fields) + "\n") if x["line"] == m["line"] else x["line"]
+                      for x in table])
+        return
+    if len(pos) != 2:
+        fail(1, "the stand-in wants a device and a folder")
+    dev, target = pos[0], pos[1].rstrip("/")
+    name = os.path.basename(dev)
+    if not os.path.isdir(target) or os.path.islink(target) or os.path.dirname(dev) != os.path.join(ROOT, "dev"):
+        fail(32, "no such folder or device")
+    with open(os.path.join(ROOT, "sys", "block", name, "dev")) as fh:
+        number = fh.read().strip()
+    content = os.path.join(TOP, "content", name)
+    os.makedirs(content, exist_ok=True)
+    aside = os.path.join(TOP, "aside", name)
+    os.rename(target, aside)
+    os.rename(content, target)
+    flag = "ro" if "ro" in opts else "rw"
+    with open(MOUNTINFO, "a") as fh:
+        fh.write("%d 22 %s / %s %s,relatime shared:%d - ext4 %s %s\n"
+                 % (30 + len(table), number, target, flag, 2 + len(table), dev, flag))
+
+
+def do_umount():
+    _, _, pos = options()
+    target = pos[-1].rstrip("/")
+    table = mounts()
+    found = [m for m in table if target in (m["point"], m["dev"]) and m["point"] != ROOT]
+    if not found:
+        fail(32, "not mounted")
+    m = found[-1]
+    name = os.path.basename(m["dev"])
+    os.rename(m["point"], os.path.join(TOP, "content", name))
+    os.rename(os.path.join(TOP, "aside", name), m["point"])
+    write_mounts([x["line"] for x in table if x["line"] != m["line"]])
+
+
+def do_chattr():
+    held = load("immutable.json", [])
+    flags = [a for a in ARGS if a in ("+i", "-i")]
+    paths = [a for a in ARGS if not a.startswith(("-", "+"))]
+    if len(flags) != 1 or not paths:
+        fail(1, "the stand-in takes +i or -i and a path")
+    for path in paths:
+        if not os.path.lexists(path):
+            fail(1, "No such file or directory")
+        k = key(path)
+        held = [h for h in held if h != k] + ([k] if flags[0] == "+i" else [])
+    save("immutable.json", held)
+
+
+if NAME in REAL:
+    after = rule.get("kill") == "after" or "then" in rule or "append" in rule
+    if not after:
+        sys.stdout.flush()
+        os.execv(REAL[NAME], [REAL[NAME]] + ARGS)
+    done = subprocess.run([REAL[NAME]] + ARGS, stdin=subprocess.DEVNULL, capture_output=True)
+    sys.stdout.write(done.stdout.decode("utf-8", "replace").rstrip("\n") + rule.get("append", "") + "\n")
+    sys.stderr.write(done.stderr.decode("utf-8", "replace"))
+    sys.stdout.flush()
+    for action in rule.get("then", []):
+        act(action)
+    if rule.get("kill") == "after":
+        end_the_run()
+    sys.exit(rule.get("then_code", done.returncode))
+if not rule.get("skip"):
+    {"mount": do_mount, "umount": do_umount, "chattr": do_chattr}[NAME]()
+if rule.get("kill") == "after":
+    end_the_run()
+'''
+
+TOOLS = ("mkfs.ext4", "blkid", "e2fsck", "resize2fs", "mount", "umount", "chattr")
+
+
+def digest(path):
+    """A hash of every byte a disk holds: its size and each 4 KiB block that is not all zero, with its
+    place. A block that was never written and one that holds zeros read the same, and a file system
+    MAY report either as a span of data, so the spans alone MUST NOT change the hash."""
+    h = hashlib.sha256()
+    fd = os.open(path, os.O_RDONLY)
+    try:
+        size, off = os.fstat(fd).st_size, 0
+        h.update(struct.pack("<Q", size))
+        while off < size:
+            try:
+                start = os.lseek(fd, off, os.SEEK_DATA)
+            except OSError:
+                break
+            end = os.lseek(fd, start, os.SEEK_HOLE)
+            at = start - start % 4096
+            while at < end:
+                piece = os.pread(fd, MIB, at)
+                if not piece:
+                    break
+                for i in range(0, len(piece), 4096):
+                    block = piece[i:i + 4096]
+                    if block.count(0) != len(block):
+                        h.update(struct.pack("<Q", at + i))
+                        h.update(block)
+                at += len(piece)
+            off = max(at, end)
+    finally:
+        os.close(fd)
+    return h.hexdigest()
+
+
+def read_text(path):
+    with open(path, encoding="utf-8", errors="replace") as fh:
+        return fh.read()
+
+
+def patch(path, offset, data):
+    fd = os.open(path, os.O_WRONLY)
+    try:
+        os.pwrite(fd, data, offset)
+    finally:
+        os.close(fd)
+
+
+def alive(pid):
+    try:
+        with open("/proc/%d/stat" % pid) as fh:
+            return fh.read().rsplit(")", 1)[1].split()[0] not in "ZX"
+    except OSError:
+        return False
+
+
+class Result:
+    def __init__(self, code, out, err, seconds):
+        self.code, self.out, self.err, self.seconds = code, out, err, seconds
+
+    def outs(self):
+        return self.out.splitlines()
+
+    def errs(self):
+        return self.err.splitlines()
+
+
+class Rig:
+    """A throwaway host: its /sys, /proc, /dev, /data and state under `root`, and beside it the
+    stand-ins, each disk's content, and the repositories' remotes."""
+
+    def __init__(self, case):
+        self.case = case
+        self.top = os.path.realpath(tempfile.mkdtemp(prefix="disk-test-"))
+        case.addCleanup(self.remove)
+        self.root = os.path.join(self.top, "root")
+        for name in ("root/sys/block", "root/proc/self", "root/dev", "state", "bin", "content",
+                     "aside", "remotes", "outside", "home", "tmp"):
+            os.makedirs(os.path.join(self.top, name))
+        for tool in TOOLS:
+            path = os.path.join(self.top, "bin", tool)
+            with open(path, "w") as fh:
+                fh.write(STANDIN)
+            os.chmod(path, 0o755)
+        self.rules = []
+        self.majors = {}
+        self.write_config()
+        # The boot disk, with a partition, mounted at the root; and a loop device with no serial.
+        boot = os.path.join(self.root, "sys", "block", "nvme0n1")
+        for sub in ("device", "holders", "nvme0n1p1"):
+            os.makedirs(os.path.join(boot, sub))
+        for name, text in (("device/serial", VOL_BOOT.replace("-", "") + "\n"),
+                           ("size", "41943040\n"), ("dev", "259:0\n")):
+            with open(os.path.join(boot, name), "w") as fh:
+                fh.write(text)
+        os.makedirs(os.path.join(self.root, "sys", "block", "loop0", "holders"))
+        with open(self.mountinfo, "w") as fh:
+            fh.write("22 1 259:0 / %s rw,relatime shared:1 - ext4 %s/dev/nvme0n1p1 rw\n"
+                     % (self.root, self.root))
+
+    def remove(self):
+        # A case that left a folder unreadable MUST NOT leave the tree behind.
+        for folder, names, _ in os.walk(self.top):
+            for name in names:
+                path = os.path.join(folder, name)
+                if not os.path.islink(path):
+                    try:
+                        os.chmod(path, os.stat(path).st_mode | 0o700)
+                    except OSError:
+                        pass
+        shutil.rmtree(self.top, ignore_errors=True)
+
+    # ---- Paths ----
+
+    @property
+    def mountinfo(self):
+        return os.path.join(self.root, "proc", "self", "mountinfo")
+
+    def place(self, letter="d"):
+        return os.path.join(self.root, "data", letter)
+
+    def dev(self, name="nvme1n1"):
+        return os.path.join(self.root, "dev", name)
+
+    def record_path(self, letter="d"):
+        return os.path.join(self.root, "var", "lib", "agentspace", "disks", letter)
+
+    def record(self, letter="d"):
+        try:
+            return read_text(self.record_path(letter))
+        except OSError:
+            return None
+
+    def set_record(self, volume, letter="d"):
+        os.makedirs(os.path.dirname(self.record_path(letter)), exist_ok=True)
+        with open(self.record_path(letter), "w") as fh:
+            fh.write(volume + "\n")
+
+    def write_config(self):
+        with open(os.path.join(self.top, "state", "config.json"), "w") as fh:
+            json.dump({"program": PROGRAM, "rules": self.rules}, fh)
+
+    def rule(self, tool, **more):
+        self.rules.append(dict(tool=tool, **more))
+        self.write_config()
+
+    def no_rules(self):
+        self.rules = []
+        self.write_config()
+        path = os.path.join(self.top, "state", "used.json")
+        if os.path.exists(path):
+            os.remove(path)
+
+    # ---- Disks ----
+
+    def disk(self, volume=VOL_D, name="nvme1n1", size=SIZE, holds="new", serial=None, number=None):
+        """A disk of the host: `new`, `zero` or `ext4`."""
+        sys_dir = os.path.join(self.root, "sys", "block", name)
+        for sub in ("device", "holders"):
+            os.makedirs(os.path.join(sys_dir, sub), exist_ok=True)
+        dev = self.dev(name)
+        with open(dev, "wb") as fh:
+            fh.truncate(size)
+        if holds == "new":
+            patch(dev, 0, NOISE_HEAD)
+            patch(dev, 0, bytes(4096))
+            patch(dev, size - TAIL, NOISE_TAIL)
+            patch(dev, size - 4096, bytes(4096))
+        elif holds == "ext4":
+            self.mkfs(dev)
+        number = number or "259:%d" % (1 + len(self.majors))
+        self.majors[name] = number
+        self.sys_write(name, "size", "%d\n" % (size // 512))
+        self.sys_write(name, "dev", number + "\n")
+        # The serial last: a program that is waiting finds the disk only once it is whole.
+        self.sys_write(name, "device/serial", (serial if serial is not None
+                                               else volume.replace("-", "")) + "\n")
+        return dev
+
+    def mkfs(self, dev, tool="/usr/sbin/mkfs.ext4"):
+        subprocess.run([tool, "-q", "-F", dev], stdin=subprocess.DEVNULL, check=True,
+                       capture_output=True, timeout=60)
+
+    def sys_write(self, name, entry, text):
+        with open(os.path.join(self.root, "sys", "block", name, entry), "w") as fh:
+            fh.write(text)
+
+    def grow(self, size, name="nvme1n1"):
+        with open(self.dev(name), "r+b") as fh:
+            fh.truncate(size)
+        self.sys_write(name, "size", "%d\n" % (size // 512))
+
+    def mounts(self):
+        out = []
+        for line in read_text(self.mountinfo).splitlines():
+            f = line.split()
+            out.append((f[f.index("-") + 2], f[4], f[5].split(",")[0]))
+        return out
+
+    def superblock(self):
+        """Whether the disk's own file system is ro or rw, whatever its mount says."""
+        return read_text(self.mountinfo).splitlines()[-1].split()[-1]
+
+    def mounted(self, letter="d"):
+        """(device, ro or rw) of what is mounted at the letter's place, or None."""
+        found = [(dev, mode) for dev, point, mode in self.mounts() if point == self.place(letter)]
+        return found[-1] if found else None
+
+    def immutable(self, path):
+        st = os.lstat(path)
+        try:
+            with open(os.path.join(self.top, "state", "immutable.json")) as fh:
+                held = json.load(fh)
+        except OSError:
+            held = []
+        return [st.st_dev, st.st_ino] in held
+
+    def run_tool(self, tool, *args):
+        subprocess.run([os.path.join(self.top, "bin", tool), *args], env={"PATH": "/usr/bin:/bin"},
+                       stdin=subprocess.DEVNULL, check=True, capture_output=True, timeout=30)
+
+    def make_place(self, letter="d"):
+        """The place as a set-up leaves it with nothing mounted: empty and immutable."""
+        os.makedirs(self.place(letter), mode=0o755)
+        os.chmod(os.path.join(self.root, "data"), 0o755)
+        self.run_tool("chattr", "+i", self.place(letter))
+
+    def set_up_state(self, volume=VOL_D, name="nvme1n1", letter="d", mount=True, **more):
+        """The state a finished set-up leaves, made here so that a case of another form does not
+        rest on set-up: an ext4 disk, its place, its record and, with `mount`, its mount."""
+        self.disk(volume, name=name, holds="ext4", **more)
+        self.make_place(letter)
+        self.set_record(volume, letter)
+        if mount:
+            self.run_tool("mount", "-t", "ext4", self.dev(name), self.place(letter))
+        self.forget()
+
+    def populate(self, fill, name="nvme1n1", letter="d"):
+        """Runs `fill(folder)` with the disk's content where it will be seen, so that the absolute
+        paths git writes are the ones the program meets."""
+        if self.mounted(letter):
+            fill(self.place(letter))
+            return
+        content, aside = os.path.join(self.top, "content", name), os.path.join(self.top, "held")
+        had = os.path.isdir(self.place(letter))
+        if had:
+            os.rename(self.place(letter), aside)
+        os.makedirs(content, exist_ok=True)
+        os.makedirs(os.path.dirname(self.place(letter)), exist_ok=True)
+        os.rename(content, self.place(letter))
+        try:
+            fill(self.place(letter))
+        finally:
+            os.rename(self.place(letter), content)
+            if had:
+                os.rename(aside, self.place(letter))
+
+    # ---- git ----
+
+    def git_env(self):
+        return {"PATH": "/usr/bin:/bin", "HOME": os.path.join(self.top, "home"), "LC_ALL": "C",
+                "GIT_CONFIG_NOSYSTEM": "1", "GIT_AUTHOR_NAME": "Case",
+                "GIT_AUTHOR_EMAIL": "case@example.invalid", "GIT_COMMITTER_NAME": "Case",
+                "GIT_COMMITTER_EMAIL": "case@example.invalid"}
+
+    def git(self, folder, *args):
+        done = subprocess.run(["/usr/bin/git", "-c", "protocol.file.allow=always",
+                               "-c", "init.defaultBranch=main", *args], cwd=folder, env=self.git_env(),
+                              stdin=subprocess.DEVNULL, capture_output=True, timeout=60)
+        if done.returncode != 0:
+            raise AssertionError("The case's own git %s failed: %s"
+                                 % (args[0], done.stderr.decode("utf-8", "replace")[:300]))
+        return done.stdout.decode("utf-8", "replace").strip()
+
+    def git_stops(self, folder, *args, **env):
+        """A git that MUST stop part way, as a rebase or a merge with a conflict does."""
+        done = subprocess.run(["/usr/bin/git", *args], cwd=folder, env={**self.git_env(), **env},
+                              stdin=subprocess.DEVNULL, capture_output=True, timeout=60)
+        return done.returncode
+
+    def write(self, path, text):
+        os.makedirs(os.path.dirname(path), exist_ok=True)
+        with open(path, "w") as fh:
+            fh.write(text)
+
+    def commit(self, folder, name="file.txt", text="one\n"):
+        self.write(os.path.join(folder, name), text)
+        self.git(folder, "add", "--", name)
+        self.git(folder, "commit", "-q", "-m", "Commit " + name)
+
+    def remote(self, name):
+        path = os.path.join(self.top, "remotes", name + ".git")
+        self.git(self.top, "init", "-q", "--bare", path)
+        return path
+
+    def repo(self, folder, name="proj"):
+        """A repository at `folder`, committed and pushed to a bare one that is not on the disk."""
+        os.makedirs(folder, exist_ok=True)
+        self.git(folder, "init", "-q")
+        self.commit(folder)
+        self.git(folder, "remote", "add", "origin", self.remote(name))
+        self.git(folder, "push", "-q", "-u", "origin", "main")
+        return folder
+
+    # ---- The program ----
+
+    def env(self, wait="1", **more):
+        """The program's whole environment. It MUST always set the seam."""
+        env = {"PATH": os.path.join(self.top, "bin"), "HOME": os.path.join(self.top, "home"),
+               "LC_ALL": "C", "TMPDIR": os.path.join(self.top, "tmp"),
+               "AGENTSPACE_DISK_ROOT": self.root, "AGENTSPACE_DISK_WAIT_SECONDS": wait}
+        env.update(more)
+        assert env.get("AGENTSPACE_DISK_ROOT") == self.root, "The seam MUST be set"
+        return env
+
+    def start(self, *args, wait="1", env=None):
+        if not os.path.isfile(PROGRAM):
+            self.case.fail("There is no program at %s" % PROGRAM)
+        p = subprocess.Popen(["/usr/bin/python3", "-I", PROGRAM, *args], env=self.env(wait, **(env or {})),
+                             cwd=os.path.join(self.top, "tmp"), stdin=subprocess.PIPE,
+                             stdout=subprocess.PIPE, stderr=subprocess.PIPE)
+        self.case.addCleanup(self.stop, p)
+        return p
+
+    def stop(self, p):
+        if p.poll() is None:
+            p.kill()
+        try:
+            p.communicate(timeout=10)
+        except (ValueError, OSError, subprocess.TimeoutExpired):
+            pass
+
+    def finish(self, p, started, timeout=120):
+        try:
+            out, err = p.communicate(timeout=timeout)
+        except subprocess.TimeoutExpired:
+            p.kill()
+            p.communicate()
+            self.case.fail("The program did not end within %d seconds" % timeout)
+        return Result(p.returncode, out.decode("utf-8", "replace"), err.decode("utf-8", "replace"),
+                      time.monotonic() - started)
+
+    def run(self, *args, wait="1", env=None, timeout=120):
+        started = time.monotonic()
+        return self.finish(self.start(*args, wait=wait, env=env), started, timeout)
+
+    def set_up(self, volume=VOL_D, letter="D", gib=1, **more):
+        return self.run("set-up", "--volume", volume, "--letter", letter, "--gib", str(gib), **more)
+
+    def release(self, volume=VOL_D, letter="D", discard=False, **more):
+        args = ["release", "--volume", volume, "--letter", letter]
+        return self.run(*(args + (["--discard-work"] if discard else [])), **more)
+
+    def boot(self, **more):
+        return self.run("boot", **more)
+
+    # ---- What was called ----
+
+    def calls(self, tool=None):
+        try:
+            text = read_text(os.path.join(self.top, "state", "calls"))
+        except OSError:
+            return []
+        out = [json.loads(x) for x in text.splitlines()]
+        return [c for c in out if tool is None or c["tool"] == tool]
+
+    def forget(self):
+        path = os.path.join(self.top, "state", "calls")
+        if os.path.exists(path):
+            os.remove(path)
+
+    def mkfs_calls(self):
+        return self.calls("mkfs.ext4")
+
+    def mounts_made(self):
+        """The mount calls that are not a remount."""
+        return [c for c in self.calls("mount") if "remount" not in " ".join(c["args"])]
+
+    def remounts(self, mode):
+        return [c for c in self.calls("mount")
+                if "remount" in " ".join(c["args"]) and re.search(r"\b%s\b" % mode, " ".join(c["args"]))]
+
+
+class DiskCase(unittest.TestCase):
+
+    def setUp(self):
+        if AS_ROOT:
+            self.skipTest("MUST NOT run as root: a run that left the seam would reach the real disks")
+        self.rig = Rig(self)
+
+    def assert_never_lazy_or_forced(self):
+        for call in self.rig.calls("umount") + self.rig.calls("mount"):
+            for arg in call["args"]:
+                self.assertNotIn(arg, ("--lazy", "--force"), "A lazy or forced unmount")
+                if call["tool"] == "umount" and re.match(r"-[A-Za-z]+$", arg):
+                    self.assertFalse(set("lf") & set(arg[1:]), "A lazy or forced unmount: %s" % arg)
+
+    def assert_place_shut(self, letter="d"):
+        """The place is an empty immutable folder with nothing mounted there."""
+        path = self.rig.place(letter)
+        self.assertIsNone(self.rig.mounted(letter), "Something is mounted at /data/%s" % letter)
+        self.assertTrue(os.path.isdir(path) and not os.path.islink(path), "/data/%s is no folder" % letter)
+        self.assertEqual(os.listdir(path), [], "/data/%s is not empty" % letter)
+        self.assertTrue(self.rig.immutable(path), "/data/%s is not immutable" % letter)
+
+    def assert_done(self, result, letter="d"):
+        """set-up's one line and exit 0."""
+        self.assertEqual((result.code, result.errs()), (0, []), result.err[:2000])
+        self.assertEqual(len(result.outs()), 1, "Lines on stdout: %r" % result.out[:500])
+        self.assertRegex(result.outs()[0],
+                         r"^/data/%s: \d+\.\d GiB, \d+\.\d GiB free$" % letter)
+
+    def assert_one_error(self, result, *parts):
+        self.assertEqual(result.code, 1, "Exit code; stdout %r" % result.out[:300])
+        self.assertEqual(result.out, "")
+        self.assertEqual(len(result.errs()), 1, "Lines on stderr: %r" % result.err[:1500])
+        for part in parts:
+            self.assertIn(part, result.errs()[0])
+
+
+# ---------------------------------------------------------------------------------------------
+# The command line (C1)
+# ---------------------------------------------------------------------------------------------
+
+class CommandLine(DiskCase):
+
+    def test_usage_errors_exit_2_with_one_usage_line_and_change_nothing(self):
+        # Plants: A-EXTRA-ARGUMENT.
+        r = self.rig
+        dev = r.disk()
+        before = digest(dev)
+        full = ["--volume", VOL_D, "--letter", "D"]
+        for args in ([], ["frobnicate"], ["set-up"], ["release"], ["set-up", *full],
+                     ["set-up", "--volume", VOL_D, "--gib", "1"], ["set-up", "--letter", "D", "--gib", "1"],
+                     ["release", "--volume", VOL_D], ["release", "--letter", "D"],
+                     ["set-up", "--volume", VOL_D, "--letter", "C", "--gib", "1"],
+                     ["set-up", "--volume", VOL_D, "--letter", "H", "--gib", "1"],
+                     ["release", "--volume", VOL_D, "--letter", "../d"],
+                     ["set-up", "--volume", "vol-../../x", "--letter", "D", "--gib", "1"],
+                     ["release", "--volume", "nvme1n1", "--letter", "D"],
+                     ["set-up", *full, "--gib", "many"],
+                     ["set-up", *full, "--gib", "1", "--discard-work"],
+                     ["boot", "--discard-work"], ["boot", "now"]):
+            result = r.run(*args)
+            self.assertEqual((result.code, result.out, len(result.errs())), (2, "", 1),
+                             "%r: %r" % (args, result.err[:500]))
+            self.assertTrue(result.errs()[0].startswith("Usage: "), "%r: %r" % (args, result.err[:300]))
+        self.assertEqual(r.calls(), [], "A usage error started a program")
+        self.assertEqual(digest(dev), before)
+
+
+# ---------------------------------------------------------------------------------------------
+# Finding the disk (C2)
+# ---------------------------------------------------------------------------------------------
+
+class Finding(DiskCase):
+
+    def refused_untouched(self, result, devices, *parts):
+        self.assert_one_error(result, *parts)
+        self.assertEqual(self.rig.mkfs_calls(), [], "It formatted")
+        self.assertEqual(self.rig.calls("mount"), [], "It mounted")
+        for dev, before in devices:
+            self.assertEqual(digest(dev), before, "The disk's bytes changed")
+        self.assertIsNone(self.rig.record(), "A record was written")
+
+    def test_no_disk_with_that_serial_is_refused_and_nothing_is_changed(self):
+        dev = self.rig.disk(VOL_E)
+        before = digest(dev)
+        for form in (self.rig.set_up, self.rig.release):
+            self.refused_untouched(form(), [(dev, before)], VOL_D)
+
+    def test_the_disk_is_found_by_its_serial_and_not_by_a_name_a_size_or_a_place(self):
+        other = self.rig.disk(VOL_E, name="nvme1n1", size=2 * SIZE)
+        ours = self.rig.disk(VOL_D, name="nvme3n1")
+        before = digest(other)
+        self.assert_done(self.rig.set_up())
+        self.assertEqual(self.rig.mounted(), (ours, "rw"))
+        self.assertEqual(digest(other), before, "The other disk was touched")
+
+    def test_a_serial_with_space_around_it_is_the_volume(self):
+        dev = self.rig.disk(serial="  " + VOL_D.replace("-", "") + "   ")
+        self.assert_done(self.rig.set_up())
+        self.assertEqual(self.rig.mounted(), (dev, "rw"))
+
+    def test_two_disks_with_the_serial_are_refused(self):
+        # Plants: F-TWO.
+        one = self.rig.disk(name="nvme1n1")
+        two = self.rig.disk(name="nvme2n1")
+        before = [(one, digest(one)), (two, digest(two))]
+        self.refused_untouched(self.rig.set_up(), before, VOL_D)
+
+    def test_a_disk_with_a_partition_or_a_holder_is_refused(self):
+        # Plants: F-PARTITIONS, F-HOLDERS.
+        dev = self.rig.disk()
+        before = [(dev, digest(dev))]
+        part = os.path.join(self.rig.root, "sys", "block", "nvme1n1", "nvme1n1p1")
+        os.mkdir(part)
+        self.refused_untouched(self.rig.set_up(), before)
+        os.rmdir(part)
+        os.mkdir(os.path.join(self.rig.root, "sys", "block", "nvme1n1", "holders", "dm-0"))
+        self.refused_untouched(self.rig.set_up(), before)
+
+    def test_a_disk_mounted_anywhere_but_its_own_place_is_refused(self):
+        # Plants: F-ELSEWHERE.
+        dev = self.rig.disk()
+        before = [(dev, digest(dev))]
+        for point in ("mnt", "data/e"):
+            where = os.path.join(self.rig.root, point)
+            os.makedirs(where, exist_ok=True)
+            line = "40 22 %s / %s rw,relatime shared:9 - ext4 %s rw\n" % (self.rig.majors["nvme1n1"],
+                                                                          where, dev)
+            was = read_text(self.rig.mountinfo)
+            with open(self.rig.mountinfo, "a") as fh:
+                fh.write(line)
+            self.refused_untouched(self.rig.set_up(), before)
+            with open(self.rig.mountinfo, "w") as fh:
+                fh.write(was)
+
+    def test_a_disk_that_shows_while_it_waits_is_found(self):
+        r = self.rig
+        started = time.monotonic()
+        p = r.start("set-up", "--volume", VOL_D, "--letter", "D", "--gib", "1", wait="30")
+        time.sleep(3)
+        self.assertIsNone(p.poll(), "It gave up while its wait was running")
+        r.disk()
+        self.assert_done(r.finish(p, started))
+
+    def test_a_disk_smaller_than_asked_is_refused_after_the_wait(self):
+        # Plants: S-NO-SIZE-WAIT.
+        dev = self.rig.disk()
+        before = digest(dev)
+        result = self.rig.set_up(gib=2, wait="3")
+        self.refused_untouched(result, [(dev, before)])
+
+    def test_a_disk_that_reaches_the_size_asked_while_it_waits_is_set_up_with_it(self):
+        r = self.rig
+        r.disk()
+        started = time.monotonic()
+        p = r.start("set-up", "--volume", VOL_D, "--letter", "D", "--gib", "2", wait="30")
+        time.sleep(3)
+        self.assertIsNone(p.poll(), "It gave up while its wait was running")
+        self.assertEqual(r.mkfs_calls(), [], "It formatted before the disk had its size")
+        # The tail moves with the size, so the new disk's end is noise again.
+        r.grow(2 * SIZE)
+        patch(r.dev(), 2 * SIZE - TAIL, NOISE_TAIL)
+        patch(r.dev(), 2 * SIZE - 4096, bytes(4096))
+        patch(r.dev(), SIZE - TAIL, bytes(TAIL))
+        self.assert_done(r.finish(p, started))
+
+
+# ---------------------------------------------------------------------------------------------
+# The place and the record (C3)
+# ---------------------------------------------------------------------------------------------
+
+class Place(DiskCase):
+
+    def test_the_place_is_empty_and_immutable_before_the_format(self):
+        # Plants: P-NO-IMMUTABLE, P-IMMUTABLE-LATE.
+        r = self.rig
+        r.disk()
+        self.assert_done(r.set_up())
+        calls = r.mkfs_calls()
+        self.assertEqual(len(calls), 1)
+        self.assertEqual(calls[0]["places"]["d"], {"exists": True, "dir": True, "immutable": True,
+                                                    "entries": 0},
+                         "/data/d at the time of the format")
+        self.assertEqual(stat.S_IMODE(os.stat(os.path.join(r.root, "data")).st_mode), 0o755)
+
+    def refused_unchanged(self, dev, before, result, *parts):
+        self.assert_one_error(result, *parts)
+        self.assertEqual(self.rig.mkfs_calls(), [], "It formatted")
+        self.assertEqual(self.rig.calls("mount"), [], "It mounted")
+        self.assertEqual(digest(dev), before, "The disk's bytes changed")
+        self.assertIsNone(self.rig.record(), "A record was written")
+
+    def test_a_place_that_holds_something_is_refused_naming_it_with_nothing_changed(self):
+        # Plants: P-NONEMPTY.
+        r = self.rig
+        dev = r.disk()
+        before = digest(dev)
+        r.write(os.path.join(r.place(), "left.txt"), "Work written to the boot disk\n")
+        os.chmod(r.place(), 0o755)  # As a folder of root's is on a host, so it is not made anew.
+        self.refused_unchanged(dev, before, r.set_up(), "/data/d")
+        self.assertEqual(os.listdir(r.place()), ["left.txt"])
+
+    def test_a_data_folder_or_a_place_that_is_a_symlink_or_no_folder_is_refused(self):
+        # Plants: P-SYMLINK.
+        r = self.rig
+        dev = r.disk()
+        before = digest(dev)
+        elsewhere = os.path.join(r.top, "outside", "elsewhere")
+        os.makedirs(elsewhere)
+        data = os.path.join(r.root, "data")
+        os.symlink(elsewhere, data)
+        self.refused_unchanged(dev, before, r.set_up())
+        self.assertEqual(os.listdir(elsewhere), [], "Something was made through the symlink")
+        os.remove(data)
+        os.mkdir(data)
+        os.symlink(elsewhere, r.place())
+        self.refused_unchanged(dev, before, r.set_up())
+        self.assertFalse(r.immutable(elsewhere), "The symlink's target was made immutable")
+        os.remove(r.place())
+        r.write(r.place(), "Not a folder\n")
+        self.refused_unchanged(dev, before, r.set_up())
+
+    def test_the_record_holds_the_volume_and_a_line_feed_mode_0644_alone_in_its_folder(self):
+        r = self.rig
+        r.disk()
+        self.assert_done(r.set_up())
+        self.assertEqual(r.record(), VOL_D + "\n")
+        self.assertEqual(stat.S_IMODE(os.stat(r.record_path()).st_mode), 0o644)
+        self.assertEqual(os.listdir(os.path.dirname(r.record_path())), ["d"], "A temporary file is left")
+
+    def test_a_record_of_another_volume_that_is_here_is_refused(self):
+        # Plants: P-RECORD-REPLACED.
+        r = self.rig
+        dev = r.disk()
+        other = r.disk(VOL_E, name="nvme2n1", holds="ext4")
+        r.set_record(VOL_E)
+        before, others = digest(dev), digest(other)
+        self.assert_one_error(r.set_up(), VOL_E)
+        self.assertEqual(r.mkfs_calls(), [])
+        self.assertEqual(r.calls("mount"), [])
+        self.assertEqual((digest(dev), digest(other)), (before, others))
+        self.assertEqual(r.record(), VOL_E + "\n")
+
+    def test_a_volume_that_another_letters_record_names_is_refused_naming_that_place(self):
+        # Plants: P-TWO-RECORDS.
+        r = self.rig
+        r.set_up_state(mount=False)
+        before = digest(r.dev())
+        self.assert_one_error(r.set_up(letter="E"), VOL_D, "/data/d", "/data/e")
+        self.assertEqual(r.calls("mount") + r.calls("e2fsck") + r.mkfs_calls(), [])
+        self.assertEqual(digest(r.dev()), before)
+        self.assertEqual((r.record("d"), r.record("e")), (VOL_D + "\n", None))
+        self.assertFalse(os.path.lexists(r.place("e")), "The other place was made")
+        # At its own letter it is set up as before.
+        self.assert_done(r.set_up())
+
+    def test_a_record_of_a_volume_that_is_not_here_is_replaced(self):
+        r = self.rig
+        r.disk()
+        r.set_record(VOL_GONE)
+        self.assert_done(r.set_up())
+        self.assertEqual(r.record(), VOL_D + "\n")
+
+
+# ---------------------------------------------------------------------------------------------
+# What the disk holds (C4)
+# ---------------------------------------------------------------------------------------------
+
+def noise_without(value):
+    """A 4 KiB block of noise that does not hold `value`."""
+    return os.urandom(4096).replace(bytes([value]), bytes([value ^ 1]))
+
+
+def block_with(value, times):
+    """A block of noise that holds `value` exactly `times`, spread over it."""
+    block = bytearray(noise_without(value))
+    for i in range(times):
+        block[i * (4096 // times)] = value
+    assert block.count(value) == times
+    return bytes(block)
+
+
+def block_with_run(length):
+    """A block of noise whose longest run of bytes under 0x80 is `length`, at byte 1000."""
+    block = bytearray(os.urandom(4096))
+    for i in range(0, 4096, 8):
+        block[i] |= 0x80
+    block[999] = 0x80
+    block[1000:1000 + length] = bytes(0x20 + i % 90 for i in range(length))
+    block[1000 + length] = 0x80
+    return bytes(block)
+
+
+TEXT = b"The quick brown fox jumps over the lazy dog and writes its notes here. " * 2
+
+
+class Judging(DiskCase):
+
+    def refused(self, dev, offset=None, result=None):
+        """One line, the disk byte for byte as it was, nothing formatted or mounted."""
+        before = digest(dev)
+        result = result or self.rig.set_up()
+        self.assert_one_error(result, "-Remove", "-DiscardWork", "agentspace-operator disk")
+        line = result.errs()[0]
+        self.assertRegex(line, r"(?i)nothing\b.*\bchanged", "It does not say that nothing was changed")
+        if offset is not None:
+            block = offset - offset % 4096
+            numbers = [int(n) for n in re.findall(r"\d+", line.replace(",", ""))]
+            self.assertTrue(any(block <= n < block + 4096 for n in numbers),
+                            "No byte of the block at %d in: %s" % (block, line))
+        self.assertEqual(digest(dev), before, "The disk's bytes changed")
+        self.assertEqual(self.rig.mkfs_calls(), [], "It formatted")
+        self.assertEqual(self.rig.calls("mount"), [], "It mounted")
+        self.assertIsNone(self.rig.record(), "A record was written")
+
+    def formatted(self, result=None):
+        self.assert_done(result or self.rig.set_up())
+        self.assertEqual(len(self.rig.mkfs_calls()), 1)
+
+    def test_a_new_disk_is_formatted_with_exactly_the_pinned_options_and_no_force(self):
+        # Plants: J-FORCE.
+        r = self.rig
+        dev = r.disk()
+        self.formatted()
+        args = r.mkfs_calls()[0]["args"]
+        self.assertEqual(args, MKFS_OPTIONS + [dev])
+        probe = subprocess.run(["/usr/sbin/blkid", "-p", dev], capture_output=True, timeout=30)
+        self.assertIn(b'TYPE="ext4"', probe.stdout)
+
+    def test_text_in_the_first_32_mib_is_refused_naming_its_byte(self):
+        # Plants: J-HEAD-SHORT.
+        for offset in (20 * MIB + 100, HEAD - 4096 + 100, 4096 + 100):
+            with self.subTest(offset=offset):
+                self.rig = Rig(self)
+                dev = self.rig.disk()
+                patch(dev, offset, TEXT)
+                self.refused(dev, offset)
+
+    def test_text_in_the_last_2_mib_is_refused_naming_its_byte(self):
+        # Plants: J-NO-TAIL, J-TAIL-SHORT.
+        for offset in (SIZE - MIB + 100, SIZE - TAIL + 100, SIZE - 8192 + 100):
+            with self.subTest(offset=offset):
+                self.rig = Rig(self)
+                dev = self.rig.disk()
+                patch(dev, offset, TEXT)
+                self.refused(dev, offset)
+
+    def test_text_just_outside_the_two_spans_is_not_read(self):
+        # Plants: J-HEAD-LONG.
+        dev = self.rig.disk()
+        patch(dev, HEAD + 100, TEXT)
+        patch(dev, SIZE - TAIL - 4096 + 100, TEXT)
+        self.formatted()
+
+    def test_an_all_zero_disk_is_refused(self):
+        # Plants: J-ZERO-IS-NEW.
+        dev = self.rig.disk(holds="zero")
+        self.refused(dev)
+
+    def test_a_first_or_last_block_that_is_not_all_zero_is_refused(self):
+        # Plants: J-ENDS-NOT-READ.
+        for offset in (0, 100, 4095, SIZE - 4096, SIZE - 1):
+            with self.subTest(offset=offset):
+                self.rig = Rig(self)
+                dev = self.rig.disk()
+                patch(dev, offset, b"\x01")
+                self.refused(dev)
+
+    def test_a_block_of_zeros_inside_a_span_is_refused(self):
+        for offset in (5 * MIB, SIZE - MIB):
+            with self.subTest(offset=offset):
+                self.rig = Rig(self)
+                dev = self.rig.disk()
+                patch(dev, offset, bytes(4096))
+                self.refused(dev, offset)
+
+    def test_a_byte_value_65_times_in_a_block_is_refused_and_64_times_is_not(self):
+        # Plants: J-ANY-BYTES.
+        dev = self.rig.disk()
+        patch(dev, 7 * MIB, block_with(0xC3, 65))
+        self.refused(dev, 7 * MIB)
+        patch(dev, 7 * MIB, block_with(0xC3, 64))
+        self.rig.forget()
+        self.formatted()
+
+    def test_64_bytes_under_0x80_in_a_row_are_refused_and_63_are_not(self):
+        # Plants: J-NO-LOW-RUN.
+        dev = self.rig.disk()
+        patch(dev, 9 * MIB, block_with_run(64))
+        self.refused(dev, 9 * MIB)
+        patch(dev, 9 * MIB, block_with_run(63))
+        self.rig.forget()
+        self.formatted()
+
+    def test_another_file_system_is_refused(self):
+        # Plants: J-OTHER-FS.
+        for tool in ("/usr/sbin/mkswap", "/usr/sbin/mkfs.ext2", "/usr/sbin/mkfs.ext3"):
+            with self.subTest(tool=tool):
+                self.rig = Rig(self)
+                dev = self.rig.disk(holds="zero")
+                force = [] if tool.endswith("mkswap") else ["-F"]
+                subprocess.run([tool, "-q", *force, dev], stdin=subprocess.DEVNULL, check=True,
+                               capture_output=True, timeout=60)
+                self.refused(dev)
+
+    def mbr(self, dev):
+        """An MBR with one partition."""
+        patch(dev, 446, bytes([0x80, 0, 0, 0, 0x83, 0, 0, 0]) + struct.pack("<II", 2048, 4096))
+        patch(dev, 510, b"\x55\xaa")
+
+    def test_a_partition_table_is_refused_with_or_without_ext4(self):
+        # Plants: J-PTTYPE.
+        dev = self.rig.disk()
+        self.mbr(dev)
+        self.refused(dev)
+        self.rig = Rig(self)
+        dev = self.rig.disk(holds="ext4")
+        self.mbr(dev)
+        self.refused(dev)
+
+    def test_a_blkid_that_says_two_things_or_fails_is_refused(self):
+        # Plants: J-BLKID-FAIL-IS-NONE.
+        for code in (8, 4, 1):
+            with self.subTest(code=code):
+                self.rig = Rig(self)
+                dev = self.rig.disk()
+                self.rig.rule("blkid", code=code, stderr="blkid: the stand-in fails\n")
+                self.refused(dev)
+
+    def test_a_read_that_comes_up_short_is_refused(self):
+        # Plants: J-SHORT-READ.
+        r = self.rig
+        dev = r.disk()
+        # The host says the disk is 2 GiB; the file ends at 1 GiB and a little more.
+        r.sys_write("nvme1n1", "size", "%d\n" % (2 * SIZE // 512))
+        self.refused(dev)
+
+    def test_a_read_that_fails_is_refused(self):
+        r = self.rig
+        r.disk()
+        os.remove(r.dev())
+        os.symlink("/proc/self/mem", r.dev())
+        r.rule("blkid", code=2)
+        result = r.set_up()
+        self.assert_one_error(result, "-Remove", "-DiscardWork")
+        self.assertRegex(result.errs()[0], r"(?i)nothing\b.*\bchanged")
+        self.assertEqual(r.mkfs_calls(), [])
+        self.assertEqual(r.calls("mount"), [])
+
+    def test_an_ext4_disk_that_holds_files_is_mounted_and_never_formatted(self):
+        # Plants: J-EXT4-FORMATTED.
+        r = self.rig
+        dev = r.disk(holds="ext4")
+        r.populate(lambda f: r.write(os.path.join(f, "proj", "work.txt"), "Kept\n"))
+        uuid = subprocess.run(["/usr/sbin/blkid", "-p", dev], capture_output=True, timeout=30).stdout
+        for _ in range(2):
+            self.assert_done(r.set_up())
+        self.assertEqual(r.mkfs_calls(), [])
+        self.assertEqual(r.mounted(), (dev, "rw"))
+        self.assertEqual(read_text(os.path.join(r.place(), "proj", "work.txt")), "Kept\n")
+        self.assertEqual(subprocess.run(["/usr/sbin/blkid", "-p", dev], capture_output=True,
+                                        timeout=30).stdout, uuid)
+
+    def read_again(self, action):
+        """The host changes while the place is made, between the judgment and the format."""
+        r = self.rig
+        dev = r.disk()
+        before = digest(dev)
+        r.rule("chattr", match=["+i"], do=[action])
+        result = r.set_up()
+        self.assert_one_error(result)
+        self.assertEqual(len(r.calls("chattr")), 1, "The case's change was not made")
+        self.assertEqual(r.mkfs_calls(), [], "It formatted a disk it had not read again")
+        self.assertEqual(digest(dev), before)
+
+    def test_a_serial_that_changed_before_the_format_stops_it(self):
+        self.read_again(["sys", "nvme1n1", "device/serial", VOL_E.replace("-", "") + "\n"])
+
+    def test_a_size_that_shrank_before_the_format_stops_it(self):
+        # Plants: J-NO-REREAD.
+        self.read_again(["sys", "nvme1n1", "size", "%d\n" % (SIZE // 1024)])
+
+    def test_a_mount_made_before_the_format_stops_it(self):
+        r = self.rig
+        line = "40 22 259:1 / %s/mnt rw,relatime shared:9 - ext4 %s rw" % (r.root, r.dev())
+        self.read_again(["mountinfo", line])
+
+    def test_a_check_that_finds_errors_leaves_the_disk_unmounted_and_says_who_must_look(self):
+        # Plants: S-FSCK-IGNORED.
+        r = self.rig
+        r.disk(holds="ext4")
+        for code in (2, 4, 8, 12):
+            r.no_rules()
+            r.forget()
+            r.rule("e2fsck", code=code, stdout="The stand-in found errors\n")
+            result = r.set_up()
+            self.assertEqual((result.code, result.out), (1, ""), "e2fsck %d" % code)
+            self.assertRegex(result.err, r"(?i)error")
+            self.assertRegex(result.err, r"\bMUST\b")
+            self.assertEqual(r.mounts_made(), [], "It mounted")
+            self.assertIsNone(r.record(), "A record was written before the check passed")
+            self.assert_place_shut()
+
+    def test_a_check_that_fixed_the_file_system_goes_on(self):
+        # Plants: S-FSCK-ONE-BAD.
+        r = self.rig
+        dev = r.disk(holds="ext4")
+        r.rule("e2fsck", then_code=1, then=[])
+        self.assert_done(r.set_up())
+        self.assertEqual(r.mounted(), (dev, "rw"))
+
+
+# ---------------------------------------------------------------------------------------------
+# set-up (C5)
+# ---------------------------------------------------------------------------------------------
+
+class SetUp(DiskCase):
+
+    def test_a_new_disk_is_set_up_in_the_contracts_order_under_the_lock(self):
+        # Plants: S-RECORD-AFTER.
+        r = self.rig
+        dev = r.disk()
+        self.assert_done(r.set_up())
+        calls = r.calls()
+        order = [c["tool"] for c in calls if c["tool"] in ("chattr", "mkfs.ext4", "e2fsck", "mount")]
+        self.assertEqual(order, ["chattr", "mkfs.ext4", "e2fsck", "mount"])
+        check = r.calls("e2fsck")[0]["args"]
+        self.assertIn("-p", check)
+        self.assertEqual(check[-1], dev)
+        mount = r.mounts_made()[0]
+        self.assertEqual(mount["records"], {"d": VOL_D + "\n"}, "The record is written before the mount")
+        self.assertIn("ext4", " ".join(mount["args"]))
+        self.assertEqual(r.mounted(), (dev, "rw"))
+        for call in calls:
+            self.assertEqual(call["stdin"], "/dev/null", "%s's stdin" % call["tool"])
+            if call["tool"] in ("chattr", "mkfs.ext4", "e2fsck", "resize2fs", "mount", "umount"):
+                self.assertTrue(call["lock"], "%s ran without the disks' lock" % call["tool"])
+
+    def test_a_mounted_disk_is_left_mounted_and_grown_with_no_format(self):
+        r = self.rig
+        r.set_up_state()
+        r.populate(lambda f: r.write(os.path.join(f, "kept.txt"), "Kept\n"))
+        self.assert_done(r.set_up())
+        self.assertEqual(r.mkfs_calls(), [])
+        self.assertEqual(r.mounts_made(), [])
+        self.assertEqual(r.calls("umount"), [])
+        self.assertEqual(len(r.calls("resize2fs")), 1)
+        self.assertEqual(r.calls("resize2fs")[0]["args"][-1], r.dev())
+        self.assertEqual(r.mounted(), (r.dev(), "rw"))
+
+    def test_a_grown_disk_has_its_file_system_grown_while_it_is_mounted(self):
+        # Plants: S-NO-GROW.
+        r = self.rig
+        r.set_up_state()
+        r.grow(2 * SIZE)
+        self.assert_done(r.set_up(gib=2))
+        head = subprocess.run(["/usr/sbin/dumpe2fs", "-h", r.dev()], capture_output=True, timeout=30)
+        self.assertIn("Block count:              524288", head.stdout.decode())
+        self.assertEqual(r.mkfs_calls(), [])
+        self.assertEqual(r.calls("umount"), [])
+        self.assertEqual(r.mounted(), (r.dev(), "rw"))
+
+    def test_a_disk_left_read_only_is_made_read_write(self):
+        # Plants: S-STAYS-READ-ONLY.
+        r = self.rig
+        r.set_up_state()
+        r.run_tool("mount", "-o", "remount,ro", r.place())
+        r.forget()
+        self.assertEqual(r.mounted(), (r.dev(), "ro"))
+        self.assert_done(r.set_up())
+        self.assertEqual(r.mounted(), (r.dev(), "rw"))
+        self.assertEqual(len(r.calls("resize2fs")), 1)
+
+    def test_a_file_system_left_read_only_under_a_writable_mount_is_made_writable(self):
+        # Plants: S-MOUNT-FLAG-ALONE.
+        r = self.rig
+        r.set_up_state()
+        r.rule("mount", superblock="ro")
+        r.run_tool("mount", "-o", "remount,rw", r.place())
+        r.no_rules()
+        r.forget()
+        self.assertEqual((r.mounted(), r.superblock()), ((r.dev(), "rw"), "ro"))
+        self.assert_done(r.set_up())
+        self.assertEqual((r.mounted(), r.superblock()), ((r.dev(), "rw"), "rw"))
+        self.assertEqual(len(r.remounts("rw")), 1)
+
+    def test_a_mount_that_is_not_read_back_is_a_failure(self):
+        # Plants: S-NO-READ-BACK.
+        r = self.rig
+        r.disk()
+        r.rule("mount", skip=True)
+        result = r.set_up()
+        self.assertEqual((result.code, result.out), (1, ""), result.err[:600])
+        self.assertEqual(len(result.errs()), 1, result.err[:600])
+
+    def test_another_device_read_back_at_the_place_is_a_failure(self):
+        r = self.rig
+        r.disk()
+        line = "40 22 259:77 / %s rw,relatime shared:9 - ext4 %s/dev/nvme9n1 rw" % (r.place(), r.root)
+        r.rule("mount", without=["remount"], skip=True, do=[["mountinfo", line]])
+        result = r.set_up()
+        self.assertEqual((result.code, result.out), (1, ""), result.err[:600])
+
+    def test_it_waits_for_the_disks_lock_before_it_changes_anything(self):
+        # Plants: F-NO-LOCK.
+        r = self.rig
+        dev = r.disk()
+        os.makedirs(os.path.join(r.root, "run", "agentspace"))
+        fd = os.open(os.path.join(r.root, "run", "agentspace", "disks.lock"), os.O_RDWR | os.O_CREAT, 0o644)
+        self.addCleanup(os.close, fd)
+        fcntl.flock(fd, fcntl.LOCK_EX)
+        before = digest(dev)
+        started = time.monotonic()
+        p = r.start("set-up", "--volume", VOL_D, "--letter", "D", "--gib", "1")
+        time.sleep(4)
+        self.assertIsNone(p.poll(), "It did not wait for the lock")
+        self.assertEqual([c["tool"] for c in r.calls() if c["tool"] != "blkid"], [])
+        self.assertEqual(digest(dev), before)
+        fcntl.flock(fd, fcntl.LOCK_UN)
+        self.assert_done(r.finish(p, started))
+
+    def stopped_after(self, tool, when, formats, **rule):
+        """A run ended at one step, then finished by the same command."""
+        r = self.rig
+        r.disk()
+        r.rule(tool, kill=when, times=1, **rule)
+        first = r.set_up()
+        self.assertEqual(first.code, -signal.SIGKILL, "The case did not end the run: %r" % first.err[:600])
+        if r.mounted() is None and os.path.lexists(r.place()):
+            self.assert_place_shut()
+        self.assertEqual(len(r.mkfs_calls()), formats, "Formats in the run that was stopped")
+        self.assert_done(r.set_up())
+        self.assertEqual(len(r.mkfs_calls()), 1, "The disk was formatted more or less than once")
+        self.assertEqual(r.mounted(), (r.dev(), "rw"))
+        self.assertTrue(len(r.mounts()) == 2, "Mounted more than once")
+        self.assertEqual(r.record(), VOL_D + "\n")
+        self.assertEqual(os.listdir(os.path.dirname(r.record_path())), ["d"])
+
+    def test_a_run_stopped_after_the_place_is_made_is_finished_by_the_same_command(self):
+        self.stopped_after("chattr", "after", 0, match=["+i"])
+
+    def test_a_run_stopped_after_the_format_is_finished_by_the_same_command(self):
+        self.stopped_after("mkfs.ext4", "after", 1)
+
+    def test_a_run_stopped_after_the_check_is_finished_by_the_same_command(self):
+        self.stopped_after("e2fsck", "after", 1)
+
+    def test_a_run_stopped_before_the_mount_is_finished_by_the_same_command(self):
+        self.stopped_after("mount", "before", 1)
+
+    def test_a_run_stopped_after_the_mount_is_finished_by_the_same_command(self):
+        self.stopped_after("mount", "after", 1)
+
+    def test_a_grow_stopped_after_the_resize_is_finished_by_the_same_command(self):
+        r = self.rig
+        r.set_up_state()
+        r.grow(2 * SIZE)
+        r.rule("resize2fs", kill="after", times=1)
+        first = r.set_up(gib=2)
+        self.assertEqual(first.code, -signal.SIGKILL, first.err[:600])
+        self.assert_done(r.set_up(gib=2))
+        self.assertEqual(r.mounted(), (r.dev(), "rw"))
+
+    def test_a_tool_that_fails_is_a_failure_with_one_line(self):
+        # Plants: S-CODE-NOT-READ.
+        for tool, match in (("mkfs.ext4", []), ("mount", []), ("resize2fs", []), ("chattr", ["+i"])):
+            with self.subTest(tool=tool):
+                self.rig = r = Rig(self)
+                r.disk()
+                r.rule(tool, match=match, code=5, stderr="%s: the stand-in fails\n" % tool)
+                result = r.set_up()
+                self.assertEqual((result.code, result.out), (1, ""), "%s: %r" % (tool, result.err[:600]))
+                self.assertEqual(len(result.errs()), 1, result.err[:600])
+                if tool == "chattr":
+                    self.assertEqual(r.mkfs_calls(), [], "Formatted with its place not immutable")
+
+
+# ---------------------------------------------------------------------------------------------
+# release: what is looked for (C6)
+# ---------------------------------------------------------------------------------------------
+
+PLACE_LINE = re.compile(r"^  (/data/d/.+?): (.+)$")
+
+
+class Look(DiskCase):
+    """A mounted disk, filled by the case, then released."""
+
+    def setUp(self):
+        super().setUp()
+        self.rig.set_up_state()
+
+    def fill(self, fill):
+        self.rig.populate(fill)
+
+    def places(self, result):
+        """The refusal's places: {path below /data/d: set of reasons}, and the count of the rest."""
+        self.assertEqual((result.code, result.out), (1, ""), "Stderr: %r" % result.err[:2000])
+        lines = result.errs()
+        self.assertGreaterEqual(len(lines), 3, result.err[:2000])
+        self.assertEqual(lines[0], FIRST_LINE)
+        self.assertEqual(lines[-1], LAST_LINE)
+        body, more = lines[1:-1], 0
+        rest = re.match(r"^  and (\d+) more$", body[-1])
+        if rest:
+            body, more = body[:-1], int(rest.group(1))
+        found = {}
+        for line in body:
+            m = PLACE_LINE.match(line)
+            self.assertIsNotNone(m, "Not a place's line: %r" % line)
+            text = m.group(2)
+            cut = text.find(UNREAD)
+            reasons = [x for x in (text if cut < 0 else text[:cut]).split("; ") if x]
+            if cut >= 0:
+                reasons.append(UNREAD)
+            found.setdefault(m.group(1)[len("/data/d/"):], set()).update(reasons)
+        return found, more
+
+    def assert_refused_for(self, expected, result=None):
+        """Refused naming exactly `expected`, {paths that name one place: reasons}, with nothing
+        changed. A git folder MAY be named by its working tree."""
+        r = self.rig
+        result = result or r.release()
+        found, more = self.places(result)
+        self.assertEqual(more, 0)
+        left = dict(found)
+        for paths, reasons in expected.items():
+            paths = (paths,) if isinstance(paths, str) else paths
+            got = set()
+            for path in paths:
+                for name in (path, path + "/.git"):
+                    got |= left.pop(name, set())
+            self.assertEqual(got, set(reasons), "The reasons for %s, of %r" % (paths[0], found))
+        self.assertEqual(left, {}, "Places that were not expected")
+        self.assert_nothing_changed()
+        return result
+
+    def assert_nothing_changed(self):
+        r = self.rig
+        self.assertEqual(r.mounted(), (r.dev(), "rw"), "It is not mounted read-write any more")
+        self.assertEqual(r.record(), VOL_D + "\n")
+        self.assertEqual(r.calls("mount") + r.calls("umount"), [], "Work found at once changes nothing")
+        self.assertEqual(r.mkfs_calls(), [])
+
+    def assert_let_go(self, result):
+        r = self.rig
+        self.assertEqual((result.code, result.outs(), result.errs()), (0, ["/data/d is let go of."], []),
+                         result.err[:2000])
+        self.assertIsNone(r.mounted(), "Still mounted")
+        self.assertIsNone(r.record(), "The record is still there")
+        self.assertFalse(os.path.lexists(r.place()), "The place is still there")
+        self.assert_never_lazy_or_forced()
+
+    def test_clean_pushed_work_passes_with_a_linked_worktree_and_a_submodule(self):
+        # A check that refuses everything proves nothing.
+        r = self.rig
+        library = r.repo(os.path.join(r.top, "outside", "library"), "library")
+
+        def fill(f):
+            # A repository with no commit and no file holds nothing to lose.
+            os.makedirs(os.path.join(f, "fresh"))
+            r.git(os.path.join(f, "fresh"), "init", "-q")
+            proj = r.repo(os.path.join(f, "proj"))
+            r.git(proj, "submodule", "add", "-q", os.path.join(r.top, "remotes", "library.git"), "sub")
+            r.write(os.path.join(proj, ".gitignore"), "target/\n")
+            r.git(proj, "add", ".gitignore")
+            r.git(proj, "commit", "-q", "-m", "Submodule and ignores")
+            r.git(proj, "push", "-q", "origin", "main")
+            # A linked worktree on a pushed branch, and one detached at a pushed commit.
+            r.git(proj, "worktree", "add", "-q", "-b", "side", os.path.join(f, "proj-side"))
+            r.commit(os.path.join(f, "proj-side"), "side.txt")
+            r.git(os.path.join(f, "proj-side"), "push", "-q", "-u", "origin", "side")
+            r.git(proj, "worktree", "add", "-q", "--detach", os.path.join(f, "proj-detached"), "main")
+            # What is not looked for: ignored files, a commit a tag alone holds, loose files.
+            r.write(os.path.join(proj, "target", "built.o"), "Built\n")
+            r.commit(proj, "tagged.txt")
+            r.git(proj, "tag", "kept-by-a-tag")
+            r.git(proj, "reset", "-q", "--hard", "origin/main")
+            r.write(os.path.join(f, "loose", "notes.txt"), "Outside any repository\n")
+            # A clean, pushed repository inside an untracked folder of another.
+            r.repo(os.path.join(proj, "vendor", "inner"), "inner")
+            # A file that git was told to skip and that is not there.
+            r.git(proj, "update-index", "--skip-worktree", "file.txt")
+            os.remove(os.path.join(proj, "file.txt"))
+            # A symlink to work that is not on this disk is not followed.
+            os.symlink(os.path.join(r.top, "outside", "dirty"), os.path.join(f, "link"))
+            os.symlink(f, os.path.join(f, "loop"))
+
+        r.repo(os.path.join(r.top, "outside", "dirty"), "dirty")
+        r.write(os.path.join(r.top, "outside", "dirty", "uncommitted.txt"), "Elsewhere\n")
+        self.fill(fill)
+        self.assertTrue(os.path.isdir(library))
+        self.assert_let_go(r.release())
+
+    def one(self, change, reasons, path="proj"):
+        """A pushed repository, `change(proj)` made to it, and the one refusal."""
+        r = self.rig
+        self.fill(lambda f: change(r.repo(os.path.join(f, "proj"))))
+        return self.assert_refused_for({path: reasons})
+
+    def test_a_change_not_committed(self):
+        # Plants: L-NO-WORK-TREE.
+        self.one(lambda p: self.rig.write(os.path.join(p, "file.txt"), "two\n"), [CHANGES])
+
+    def test_a_change_only_staged(self):
+        def change(p):
+            self.rig.write(os.path.join(p, "new.txt"), "Staged\n")
+            self.rig.git(p, "add", "new.txt")
+        self.one(change, [CHANGES])
+
+    def test_an_untracked_file(self):
+        self.one(lambda p: self.rig.write(os.path.join(p, "new.txt"), "New\n"), [UNTRACKED])
+
+    def test_an_untracked_file_that_the_repositorys_settings_hide(self):
+        # Plants: L-UNTRACKED-SETTING.
+        def change(p):
+            self.rig.git(p, "config", "status.showUntrackedFiles", "no")
+            self.rig.write(os.path.join(p, "new.txt"), "New\n")
+        self.one(change, [UNTRACKED])
+
+    def test_a_change_that_core_worktree_would_point_away_from(self):
+        def change(p):
+            empty = os.path.join(self.rig.top, "outside", "empty")
+            os.makedirs(empty)
+            self.rig.write(os.path.join(p, "file.txt"), "two\n")
+            self.rig.git(p, "config", "core.worktree", empty)
+        r = self.rig
+        self.fill(lambda f: change(r.repo(os.path.join(f, "proj"))))
+        result = r.release()
+        found, _ = self.places(result)
+        self.assertIn(CHANGES, found.get("proj", set()) | found.get("proj/.git", set()), found)
+        self.assert_nothing_changed()
+
+    def test_a_stash(self):
+        # Plants: L-NO-STASH.
+        def change(p):
+            self.rig.write(os.path.join(p, "file.txt"), "two\n")
+            self.rig.git(p, "stash", "push", "-q")
+        self.one(change, [STASH])
+
+    def put_aside(self, p):
+        """Two pushed branches of `p` that conflict, `side` checked out, and an edit not committed."""
+        r = self.rig
+        r.commit(p, "other.txt", "one\n")
+        r.git(p, "push", "-q", "origin", "HEAD:refs/heads/main")
+        r.git(p, "switch", "-q", "-c", "side", "HEAD~1")
+        r.commit(p, "other.txt", "two\n")
+        r.git(p, "push", "-q", "-u", "origin", "side")
+        r.write(os.path.join(p, "file.txt"), "The edit put aside\n")
+
+    def rebase_stops(self, folder):
+        """An interactive rebase of the last commit that stops before it, with the edit put aside."""
+        r = self.rig
+        r.git_stops(folder, "rebase", "-q", "-i", "--autostash", "HEAD~1",
+                    GIT_SEQUENCE_EDITOR="/usr/bin/sed -i 1ibreak")
+        self.assertEqual(read_text(os.path.join(folder, "file.txt")), "one\n", "The edit was not put aside")
+        self.assertEqual(r.git(folder, "status", "--porcelain"), "")
+
+    def test_changes_a_stopped_rebase_put_aside(self):
+        # Plants: L-NO-AUTOSTASH, L-AUTOSTASH-NOT-REBASE.
+        def change(p):
+            self.put_aside(p)
+            self.rebase_stops(p)
+            self.assertTrue(os.path.exists(os.path.join(p, ".git", "rebase-merge", "autostash")))
+        self.one(change, [STASH, UNFINISHED])
+
+    def test_changes_a_stopped_rebase_by_patches_put_aside(self):
+        # Plants: L-NO-AUTOSTASH, L-AUTOSTASH-NOT-APPLY.
+        def change(p):
+            self.put_aside(p)
+            self.assertNotEqual(self.rig.git_stops(p, "rebase", "-q", "--apply", "--autostash", "main"), 0)
+            self.assertTrue(os.path.exists(os.path.join(p, ".git", "rebase-apply", "autostash")))
+            # The conflict goes, and the rebase and what it put aside stay.
+            self.rig.git(p, "reset", "-q", "--hard")
+        self.one(change, [STASH, UNFINISHED])
+
+    def test_changes_a_stopped_merge_put_aside(self):
+        # Plants: L-NO-AUTOSTASH, L-AUTOSTASH-NOT-MERGE, L-AUTOSTASH-NOT-REFTABLE.
+        for refs in ("files", "reftable"):
+            with self.subTest(refs=refs):
+                self.rig = r = Rig(self)
+                r.set_up_state()
+
+                def change(f):
+                    p = r.repo(os.path.join(f, "proj"))
+                    if refs == "reftable":
+                        r.git(p, "refs", "migrate", "--ref-format=reftable")
+                    self.put_aside(p)
+                    self.assertNotEqual(r.git_stops(p, "merge", "-q", "--autostash", "main"), 0)
+                    self.assertEqual(os.path.exists(os.path.join(p, ".git", "MERGE_AUTOSTASH")), refs == "files")
+                    self.assertTrue(r.git(p, "rev-parse", "--verify", "MERGE_AUTOSTASH"))
+
+                self.fill(change)
+                self.assert_refused_for({"proj": [CHANGES, STASH]})
+
+    def test_changes_put_aside_in_a_worktree_whose_folder_is_gone(self):
+        # Plants: L-NO-AUTOSTASH, L-AUTOSTASH-NO-WORKTREES.
+        r = self.rig
+        away = os.path.join(r.top, "outside", "away")
+
+        def change(p):
+            r.git(p, "worktree", "add", "-q", "--detach", away, "main")
+            self.put_aside(away)
+            self.rebase_stops(away)
+            shutil.rmtree(away)
+
+        # The worktree's `side` is a branch of the repository, and it is pushed.
+        self.one(change, [STASH, UNFINISHED])
+
+    def test_a_commit_that_a_stopped_rebase_of_a_detached_head_alone_names(self):
+        # Plants: L-NO-UNFINISHED, L-UNFINISHED-NOT-REBASE.
+        def change(p):
+            self.rig.git(p, "switch", "-q", "--detach")
+            self.rig.commit(p, "second.txt")
+            self.rig.git_stops(p, "rebase", "-q", "-i", "HEAD~1", GIT_SEQUENCE_EDITOR="/usr/bin/sed -i 1ibreak")
+            self.assert_nothing_shows(p)
+        self.one(change, [UNFINISHED])
+
+    def test_a_commit_that_a_stopped_rebase_by_patches_alone_names(self):
+        # Plants: L-NO-UNFINISHED, L-UNFINISHED-NOT-APPLY.
+        def change(p):
+            r = self.rig
+            r.git(p, "switch", "-q", "--detach")
+            r.commit(p, "file.txt", "two\n")
+            r.git(p, "switch", "-q", "main")
+            r.commit(p, "file.txt", "three\n")
+            r.git(p, "push", "-q", "origin", "main")
+            r.git(p, "switch", "-q", "--detach", "@{-1}")
+            self.assertNotEqual(r.git_stops(p, "rebase", "-q", "--apply", "main"), 0)
+            r.git(p, "reset", "-q", "--hard")
+            self.assert_nothing_shows(p)
+        self.one(change, [UNFINISHED])
+
+    def test_a_commit_that_a_stopped_rebase_in_a_worktree_whose_folder_is_gone_alone_names(self):
+        # Plants: L-NO-UNFINISHED, L-UNFINISHED-NO-WORKTREES.
+        r = self.rig
+        away = os.path.join(r.top, "outside", "away")
+
+        def change(p):
+            r.git(p, "worktree", "add", "-q", "--detach", away, "main")
+            r.commit(away, "second.txt")
+            r.git_stops(away, "rebase", "-q", "-i", "HEAD~1", GIT_SEQUENCE_EDITOR="/usr/bin/sed -i 1ibreak")
+            self.assert_nothing_shows(away)
+            shutil.rmtree(away)
+        self.one(change, [UNFINISHED])
+
+    def test_a_patch_that_a_stopped_am_alone_holds(self):
+        # Plants: L-NO-UNFINISHED, L-UNFINISHED-NOT-APPLY.
+        def change(p):
+            r = self.rig
+            r.commit(p, "file.txt", "two\n")
+            patch = os.path.join(r.top, "outside", "one.patch")
+            r.write(patch, r.git(p, "format-patch", "-1", "--stdout") + "\n")
+            r.git(p, "reset", "-q", "--hard", "HEAD~1")
+            r.commit(p, "file.txt", "three\n")
+            r.git(p, "push", "-q", "origin", "main")
+            self.assertNotEqual(r.git_stops(p, "am", "-q", patch), 0)
+            self.assert_nothing_shows(p)
+        self.one(change, [UNFINISHED])
+
+    def test_a_commit_that_a_bisect_alone_names(self):
+        # Plants: L-NO-UNFINISHED, L-UNFINISHED-NOT-BISECT.
+        def change(p):
+            r = self.rig
+            r.git(p, "switch", "-q", "--detach")
+            r.commit(p, "second.txt")
+            r.git(p, "bisect", "start")
+            r.git(p, "bisect", "bad")
+            r.git(p, "checkout", "-q", "main")
+            self.assert_nothing_shows(p)
+        self.one(change, [UNFINISHED])
+
+    def assert_nothing_shows(self, folder):
+        """The tree is clean and every commit of the head and of the branches is pushed."""
+        self.assertEqual(self.rig.git(folder, "status", "--porcelain"), "")
+        self.assertEqual(self.rig.git(folder, "rev-list", "HEAD", "--branches", "--not", "--remotes"), "")
+
+    def test_a_commit_that_a_graft_file_hides(self):
+        # Plants: L-GRAFTS.
+        r = self.rig
+
+        def change(p):
+            pushed = r.git(p, "rev-parse", "HEAD")
+            r.commit(p, "second.txt")
+            r.git(p, "config", "advice.graftFileDeprecated", "false")
+            r.write(os.path.join(p, ".git", "info", "grafts"),
+                    "%s %s\n" % (pushed, r.git(p, "rev-parse", "HEAD")))
+            self.assertEqual(r.git(p, "rev-list", "main", "--not", "--remotes"), "", "The graft hides nothing")
+        self.one(change, [branch("main")])
+
+    def test_a_branch_with_a_commit_that_was_not_pushed(self):
+        # Plants: L-NO-BRANCHES.
+        self.one(lambda p: self.rig.commit(p, "second.txt"), [branch("main")])
+
+    def test_a_branch_that_is_not_checked_out_with_a_commit_that_was_not_pushed(self):
+        def change(p):
+            self.rig.git(p, "checkout", "-q", "-b", "topic/one")
+            self.rig.commit(p, "second.txt")
+            self.rig.git(p, "checkout", "-q", "main")
+        self.one(change, [branch("topic/one")])
+
+    def test_a_repository_with_no_remote(self):
+        r = self.rig
+
+        def fill(f):
+            os.makedirs(os.path.join(f, "proj"))
+            r.git(os.path.join(f, "proj"), "init", "-q")
+            r.commit(os.path.join(f, "proj"))
+
+        self.fill(fill)
+        self.assert_refused_for({"proj": [branch("main")]})
+
+    def test_a_detached_head_with_a_commit_that_was_not_pushed(self):
+        # Plants: L-NO-DETACHED.
+        def change(p):
+            self.rig.git(p, "checkout", "-q", "--detach")
+            self.rig.commit(p, "second.txt")
+        self.one(change, [DETACHED])
+
+    def test_a_worktree_off_the_disk_with_a_detached_commit_is_found_from_its_git_folder(self):
+        # Plants: L-NO-WORKTREE-HEADS.
+        r = self.rig
+        away = os.path.join(r.top, "outside", "away")
+
+        def change(p):
+            r.git(p, "worktree", "add", "-q", "--detach", away, "main")
+            r.commit(away, "second.txt")
+
+        self.one(change, [DETACHED])
+
+    def test_a_linked_worktree_with_a_change(self):
+        r = self.rig
+
+        def change(p):
+            r.git(p, "worktree", "add", "-q", "-b", "side", os.path.join(os.path.dirname(p), "side"))
+            r.git(os.path.join(os.path.dirname(p), "side"), "push", "-q", "-u", "origin", "side")
+            r.write(os.path.join(os.path.dirname(p), "side", "new.txt"), "New\n")
+
+        self.fill(lambda f: change(r.repo(os.path.join(f, "proj"))))
+        self.assert_refused_for({"side": [UNTRACKED]})
+
+    def test_a_file_marked_assume_unchanged(self):
+        def change(p):
+            self.rig.git(p, "update-index", "--assume-unchanged", "file.txt")
+            self.rig.write(os.path.join(p, "file.txt"), "two\n")
+        self.one(change, [HIDDEN])
+
+    def test_a_file_marked_skip_worktree_that_is_there(self):
+        # Plants: L-NO-LS-FILES.
+        def change(p):
+            self.rig.git(p, "update-index", "--skip-worktree", "file.txt")
+            self.rig.write(os.path.join(p, "file.txt"), "two\n")
+        self.one(change, [HIDDEN])
+
+    def submodule(self, f):
+        r = self.rig
+        r.repo(os.path.join(r.top, "outside", "library"), "library")
+        proj = r.repo(os.path.join(f, "proj"))
+        r.git(proj, "submodule", "add", "-q", os.path.join(r.top, "remotes", "library.git"), "sub")
+        r.git(proj, "commit", "-q", "-m", "Submodule")
+        r.git(proj, "push", "-q", "origin", "main")
+        return proj
+
+    def test_a_submodule_with_a_commit_that_was_not_pushed(self):
+        r = self.rig
+
+        def fill(f):
+            proj = self.submodule(f)
+            r.commit(os.path.join(proj, "sub"), "second.txt")
+
+        self.fill(fill)
+        result = r.release()
+        found, _ = self.places(result)
+        sub = set()
+        for name in ("proj/sub", "proj/sub/.git", "proj/.git/modules/sub"):
+            sub |= found.pop(name, set())
+        self.assertIn(branch("main"), sub, found)
+        # The superproject's record of the submodule's commit changed with it.
+        self.assertEqual(found, {"proj": {CHANGES}})
+        self.assert_nothing_changed()
+
+    def test_a_submodules_git_folder_with_no_working_tree_is_still_looked_at(self):
+        r = self.rig
+
+        def fill(f):
+            proj = self.submodule(f)
+            sub = os.path.join(proj, "sub")
+            r.git(sub, "checkout", "-q", "-b", "kept")
+            r.commit(sub, "second.txt")
+            r.git(sub, "checkout", "-q", "main")
+            r.git(proj, "submodule", "deinit", "-q", "-f", "sub")
+
+        self.fill(fill)
+        self.assert_refused_for({("proj/.git/modules/sub",): [branch("kept")]})
+
+    def test_a_submodule_that_the_settings_hide_from_status(self):
+        # Plants: L-NO-IGNORE-SUBMODULES.
+        r = self.rig
+
+        def fill(f):
+            proj = self.submodule(f)
+            sub = os.path.join(proj, "sub")
+            library = os.path.join(r.top, "outside", "library")
+            r.commit(library, "second.txt")
+            r.git(library, "push", "-q", "origin", "main")
+            r.git(sub, "pull", "-q", "origin", "main")
+            r.git(proj, "config", "diff.ignoreSubmodules", "all")
+            r.git(proj, "config", "submodule.sub.ignore", "all")
+
+        self.fill(fill)
+        self.assert_refused_for({"proj": [CHANGES]})
+
+    def test_a_nested_repository_under_an_untracked_folder_is_judged_by_itself(self):
+        # Plants: L-NESTED-AS-UNTRACKED.
+        r = self.rig
+
+        def fill(f):
+            proj = r.repo(os.path.join(f, "proj"))
+            inner = r.repo(os.path.join(proj, "vendor", "deep", "inner"), "inner")
+            r.commit(inner, "second.txt")
+
+        self.fill(fill)
+        self.assert_refused_for({"proj/vendor/deep/inner": [branch("main")]})
+
+    def test_an_untracked_file_beside_a_nested_repository_is_the_outer_ones(self):
+        r = self.rig
+
+        def fill(f):
+            proj = r.repo(os.path.join(f, "proj"))
+            r.repo(os.path.join(proj, "vendor", "inner"), "inner")
+            r.write(os.path.join(proj, "vendor", "notes.txt"), "Untracked\n")
+
+        self.fill(fill)
+        self.assert_refused_for({"proj": [UNTRACKED]})
+
+    def test_a_bare_repository_is_looked_at(self):
+        # Plants: L-ONLY-TREES.
+        r = self.rig
+
+        def fill(f):
+            source = r.repo(os.path.join(r.top, "outside", "source"), "source")
+            r.git(f, "clone", "-q", "--bare", source, os.path.join(f, "mirror.git"))
+
+        self.fill(fill)
+        # A bare repository's branches have no remote-tracking branch, so it is the only copy.
+        self.assert_refused_for({"mirror.git": [branch("main")]})
+
+    def test_every_reason_of_one_place_is_on_it(self):
+        def change(p):
+            self.rig.commit(p, "second.txt")
+            self.rig.write(os.path.join(p, "file.txt"), "two\n")
+            self.rig.git(p, "stash", "push", "-q")
+            self.rig.write(os.path.join(p, "file.txt"), "three\n")
+            self.rig.write(os.path.join(p, "new.txt"), "New\n")
+        self.one(change, [CHANGES, UNTRACKED, STASH, branch("main")])
+
+    def unreadable(self, change):
+        r = self.rig
+        self.fill(lambda f: change(f))
+        result = r.release()
+        found, _ = self.places(result)
+        self.assertEqual({k.replace("/.git", ""): v for k, v in found.items()}, {"proj": {UNREAD}}, found)
+        self.assert_nothing_changed()
+        return result
+
+    def test_a_repository_git_cannot_read(self):
+        r = self.rig
+
+        def change(f):
+            r.repo(os.path.join(f, "proj"))
+            r.write(os.path.join(f, "proj", ".git", "HEAD"), "Not a head\n")
+
+        self.unreadable(change)
+
+    def test_a_git_file_that_points_nowhere(self):
+        r = self.rig
+        self.unreadable(lambda f: r.write(os.path.join(f, "proj", ".git"), "gitdir: /nonexistent/x\n"))
+
+    def test_an_empty_folder_named_git(self):
+        self.unreadable(lambda f: os.makedirs(os.path.join(f, "proj", ".git")))
+
+    def test_a_git_that_writes_on_stderr_and_exits_0(self):
+        # Plants: L-STDERR-IGNORED.
+        r = self.rig
+
+        def change(f):
+            proj = r.repo(os.path.join(f, "proj"))
+            exclude = os.path.join(proj, ".git", "info", "exclude")
+            r.write(exclude, "nothing\n")
+            os.chmod(exclude, 0)
+
+        result = self.unreadable(change)
+        self.assertRegex(result.err, r"git could not read it: \S")
+
+    def test_a_folder_that_cannot_be_read(self):
+        # Plants: L-UNREADABLE-SKIPPED.
+        r = self.rig
+
+        def fill(f):
+            r.repo(os.path.join(f, "proj"))
+            r.write(os.path.join(f, "shut", "inside.txt"), "Unseen\n")
+            os.chmod(os.path.join(f, "shut"), 0)
+
+        self.fill(fill)
+        result = r.release()
+        self.assertEqual((result.code, result.out), (1, ""), result.err[:600])
+        self.assertIn("/data/d/shut", result.err)
+        self.assert_nothing_changed()
+
+    def test_at_most_20_places_and_then_the_count_of_the_rest(self):
+        # Plants: L-ALL-PLACES.
+        r = self.rig
+
+        def fill(f):
+            for n in range(23):
+                folder = os.path.join(f, "r%02d" % n)
+                os.makedirs(folder)
+                r.git(folder, "init", "-q")
+                r.write(os.path.join(folder, "new.txt"), "New\n")
+
+        self.fill(fill)
+        result = r.release()
+        found, more = self.places(result)
+        self.assertEqual((len(found), more, len(result.errs())), (20, 3, 23))
+        self.assert_nothing_changed()
+
+    def test_a_control_character_in_a_path_is_written_as_a_question_mark(self):
+        r = self.rig
+
+        def fill(f):
+            folder = os.path.join(f, "a\x1bb\nc\x7fd")
+            os.makedirs(folder)
+            r.git(folder, "init", "-q")
+            r.write(os.path.join(folder, "new.txt"), "New\n")
+
+        self.fill(fill)
+        self.assert_refused_for({"a?b?c?d": [UNTRACKED]})
+
+    # ---- What git is given, and what it may start ----
+
+    def filtered(self, script):
+        """A pushed repository whose clean filter is `script`, run by the next status."""
+        r = self.rig
+        path = os.path.join(r.top, "outside", "filter.sh")
+        r.write(path, "#!/bin/sh\n" + script)
+        os.chmod(path, 0o755)
+
+        def fill(f):
+            proj = r.repo(os.path.join(f, "proj"))
+            r.commit(proj, ".gitattributes", "*.dat filter=case\n")
+            r.commit(proj, "a.dat", "data\n")
+            r.git(proj, "push", "-q", "origin", "main")
+            r.git(proj, "config", "filter.case.clean", path)
+            os.utime(os.path.join(proj, "a.dat"), (1000000000, 1000000000))
+
+        self.fill(fill)
+
+    def test_a_filter_that_writes_on_stderr_makes_the_place_unread_naming_its_first_line(self):
+        self.filtered('echo "the filter speaks" >&2\necho "and again" >&2\nexec cat\n')
+        result = self.rig.release()
+        found, _ = self.places(result)
+        self.assertEqual({k.replace("/.git", ""): v for k, v in found.items()}, {"proj": {UNREAD}}, found)
+        self.assertIn("git could not read it: the filter speaks", result.err)
+        self.assertNotIn("and again", result.err)
+
+    def test_a_git_that_is_killed_and_says_nothing_makes_the_place_unread(self):
+        # Plants: L-CODE-IGNORED.
+        # The case's filter ends the git that runs it, so git exits with no word on stderr. The walk
+        # up stops at the first git, which is one the case's release started.
+        self.filtered('p=$PPID\nwhile [ "$p" -gt 1 ]; do\n'
+                      '  if [ "$(cat /proc/$p/comm)" = git ]; then kill -9 "$p"; exit 0; fi\n'
+                      '  p=$(sed -n "s/^PPid:[[:space:]]*//p" /proc/$p/status)\ndone\nexec cat\n')
+        result = self.rig.release()
+        found, _ = self.places(result)
+        self.assertEqual({k.replace("/.git", ""): v for k, v in found.items()}, {"proj": {UNREAD}}, found)
+        self.assert_nothing_changed()
+
+    def test_git_has_the_pinned_environment_and_nothing_of_the_callers(self):
+        # Plants: L-ENV-INHERITED.
+        out = os.path.join(self.rig.top, "outside")
+        self.filtered(
+            ': > "%(o)s/ran"\n'
+            'if [ -n "${AGENTSPACE_CASE_SENTINEL+set}" ]; then : > "%(o)s/leaked"; fi\n'
+            '[ "$LC_ALL" = C ] && [ "$GIT_OPTIONAL_LOCKS" = 0 ] && [ "$GIT_TERMINAL_PROMPT" = 0 ] && '
+            '[ "$GIT_NO_LAZY_FETCH" = 1 ] && [ "$GIT_NO_REPLACE_OBJECTS" = 1 ] && '
+            '[ "$GIT_GRAFT_FILE" = /dev/null ] || : > "%(o)s/other"\n'
+            'exec cat\n' % {"o": out})
+        self.assert_let_go(self.rig.release(env={"AGENTSPACE_CASE_SENTINEL": "1"}))
+        self.assertTrue(os.path.exists(os.path.join(out, "ran")), "The case's filter did not run")
+        self.assertFalse(os.path.exists(os.path.join(out, "leaked")), "The caller's environment reached git")
+        self.assertFalse(os.path.exists(os.path.join(out, "other")), "A pinned variable is not as pinned")
+
+    def test_what_a_filter_leaves_running_is_ended_with_gits_session(self):
+        # Plants: L-NO-SESSION.
+        out = os.path.join(self.rig.top, "outside", "left")
+        self.filtered('sleep 60 </dev/null >/dev/null 2>&1 &\necho $! >> "%s"\nexec cat\n' % out)
+
+        def end_left():
+            if os.path.exists(out):
+                for pid in read_text(out).split():
+                    if alive(int(pid)):
+                        os.kill(int(pid), signal.SIGKILL)
+
+        self.addCleanup(end_left)
+        self.assert_let_go(self.rig.release())
+        pids = [int(x) for x in read_text(out).split()]
+        self.assertTrue(pids, "The case's filter did not run")
+        end = time.monotonic() + 3
+        while any(alive(p) for p in pids) and time.monotonic() < end:
+            time.sleep(0.05)
+        self.assertEqual([p for p in pids if alive(p)], [], "A program git started is still running")
+
+    def test_a_repositorys_fsmonitor_and_hooks_start_nothing(self):
+        # Plants: L-FSMONITOR.
+        r = self.rig
+        ran = os.path.join(r.top, "outside", "ran")
+        hook = os.path.join(r.top, "outside", "hooks", "post-index-change")
+        monitor = os.path.join(r.top, "outside", "monitor.sh")
+        for path, name in ((hook, "hook"), (monitor, "monitor")):
+            r.write(path, '#!/bin/sh\necho %s >> "%s"\n' % (name, ran))
+            os.chmod(path, 0o755)
+
+        def fill(f):
+            proj = r.repo(os.path.join(f, "proj"))
+            r.git(proj, "config", "core.fsmonitor", monitor)
+            r.git(proj, "config", "core.hooksPath", os.path.dirname(hook))
+            os.utime(os.path.join(proj, "file.txt"), (1000000000, 1000000000))
+
+        self.fill(fill)
+        if os.path.exists(ran):
+            os.remove(ran)
+        self.assert_let_go(r.release())
+        self.assertFalse(os.path.exists(ran), "A program of the repository's was started")
+
+
+# ---------------------------------------------------------------------------------------------
+# release: the steps (C6)
+# ---------------------------------------------------------------------------------------------
+
+class Release(DiskCase):
+
+    def busy_holder(self, *how):
+        """A process of this case's that holds the mounted disk, listed under <root>/proc."""
+        r = self.rig
+        p = subprocess.Popen(list(how), stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL,
+                             stderr=subprocess.DEVNULL, env={"PATH": "/usr/bin:/bin"},
+                             cwd=r.place() if how[0] == "sleep" else "/")
+
+        def end():
+            p.kill()
+            p.wait(timeout=10)
+
+        self.addCleanup(end)
+        deadline = time.monotonic() + 5
+        while time.monotonic() < deadline:
+            with open("/proc/%d/comm" % p.pid) as fh:
+                if fh.read().strip() == "sleep":
+                    break
+            time.sleep(0.02)
+        os.symlink("/proc/%d" % p.pid, os.path.join(r.root, "proc", str(p.pid)))
+        return p
+
+    def real_number(self):
+        st = os.stat(self.rig.top)
+        return "%d:%d" % (os.major(st.st_dev), os.minor(st.st_dev))
+
+    def pushed(self, f):
+        self.rig.repo(os.path.join(f, "proj"))
+
+    def assert_kept(self, mounted=True):
+        r = self.rig
+        self.assertEqual(r.record(), VOL_D + "\n", "The record went")
+        if mounted:
+            self.assertEqual(r.mounted(), (r.dev(), "rw"), "Not mounted read-write")
+        self.assert_never_lazy_or_forced()
+
+    def assert_let_go(self, result):
+        r = self.rig
+        self.assertEqual((result.code, result.outs(), result.errs()), (0, ["/data/d is let go of."], []),
+                         result.err[:2000])
+        self.assertIsNone(r.mounted())
+        self.assertIsNone(r.record())
+        self.assertFalse(os.path.lexists(r.place()), "The place is still there")
+        self.assert_never_lazy_or_forced()
+
+    def test_clean_work_is_read_only_before_the_second_look_and_then_let_go(self):
+        # Plants: R-NO-READ-ONLY.
+        r = self.rig
+        r.set_up_state()
+        r.populate(self.pushed)
+        self.assert_let_go(r.release())
+        order = [("ro" if c["tool"] == "mount" else c["tool"]) for c in r.calls()
+                 if c["tool"] in ("mount", "umount")]
+        self.assertEqual(order, ["ro", "umount"])
+        self.assertEqual(len(r.remounts("ro")), 1)
+        for call in r.calls("mount") + r.calls("umount"):
+            self.assertTrue(call["lock"], "%s ran without the disks' lock" % call["tool"])
+            self.assertEqual(call["stdin"], "/dev/null")
+
+    def test_work_made_during_the_first_look_is_found_by_the_second(self):
+        # Plants: R-NO-SECOND-LOOK.
+        r = self.rig
+        r.set_up_state()
+        r.populate(self.pushed)
+        late = os.path.join(r.place(), "proj", "late.txt")
+        r.rule("mount", match=["remount", "ro"], do=[["write", late, "Made while it looked\n"]])
+        result = r.release()
+        self.assertEqual((result.code, result.out), (1, ""), result.err[:600])
+        self.assertEqual(result.errs()[0], FIRST_LINE)
+        self.assertIn("  /data/d/proj: " + UNTRACKED, result.errs())
+        self.assertEqual(r.calls("umount"), [])
+        self.assert_kept()
+
+    def test_a_file_system_that_stays_writable_under_a_read_only_mount_is_refused(self):
+        # Plants: R-MOUNT-FLAG-ALONE.
+        r = self.rig
+        r.set_up_state()
+        r.populate(self.pushed)
+        r.rule("mount", match=["remount", "ro"], superblock="rw")
+        self.assert_one_error(r.release(), "still writable")
+        self.assertEqual(r.calls("umount"), [])
+        self.assert_kept()
+
+    def test_a_disk_that_something_else_unmounts_while_it_is_looked_at_is_refused_in_words(self):
+        # Plants: R-GONE-MOUNT.
+        r = self.rig
+        r.set_up_state()
+        r.populate(self.pushed)
+        with_no_disk = read_text(r.mountinfo).splitlines(keepends=True)[0]
+        r.rule("mount", match=["remount", "ro"], do=[["write", r.mountinfo, with_no_disk]], code=0)
+        self.assert_one_error(r.release(), "Disk D:", "unmounted")
+        self.assert_kept(mounted=False)
+        self.assertEqual(r.calls("umount"), [])
+
+    def test_a_disk_busy_to_be_made_read_only_is_refused(self):
+        r = self.rig
+        r.set_up_state()
+        r.populate(self.pushed)
+        r.rule("mount", match=["remount", "ro"], code=32, stderr="mount: mount point is busy.\n")
+        result = r.release()
+        self.assertEqual((result.code, result.out), (1, ""), result.err[:600])
+        self.assertEqual(r.calls("umount"), [])
+        self.assert_kept()
+
+    def test_a_busy_unmount_names_the_programs_that_hold_it_and_signals_none(self):
+        # Plants: R-LAZY, R-NO-HOLDERS.
+        r = self.rig
+        r.set_up_state(number=self.real_number())
+        r.populate(lambda f: r.write(os.path.join(f, "loose.txt"), "Held\n"))
+        by_folder = self.busy_holder("sleep", "60")
+        by_file = self.busy_holder("sh", "-c", 'exec 3< "$0"; exec sleep 60',
+                                   os.path.join(r.place(), "loose.txt"))
+        r.rule("umount", without=["-l", "--lazy"], code=32, stderr="umount: target is busy.\n")
+        result = r.release()
+        self.assertEqual((result.code, result.out), (1, ""), result.err[:600])
+        self.assertEqual(len(result.errs()), 1, result.err[:600])
+        for p in (by_folder, by_file):
+            self.assertIn("sleep (%d)" % p.pid, result.err)
+            self.assertIsNone(p.poll(), "A program that holds the disk was ended")
+        self.assertEqual(len(r.calls("umount")), 1)
+        self.assert_kept()
+
+    def test_a_busy_unmount_with_no_holder_found_says_so(self):
+        # Plants: R-LEFT-READ-ONLY, T-FULL-STOP.
+        r = self.rig
+        r.set_up_state()
+        r.populate(self.pushed)
+        r.rule("umount", code=32, stderr="umount: target is busy.\n")
+        result = r.release()
+        self.assertEqual((result.code, result.out, len(result.errs())), (1, "", 1), result.err[:600])
+        self.assertRegex(result.err, r"(?i)\b(none|no program|no process|nothing)\b")
+        self.assertNotRegex(result.err, r"\(\d+\)")
+        self.assertIn("(umount exited 32: umount: target is busy).", result.err)
+        self.assert_kept()
+
+    def test_a_volume_that_is_no_disk_of_the_host_is_refused_since_nobody_can_look(self):
+        r = self.rig
+        r.set_record(VOL_D)
+        r.make_place()
+        result = r.release()
+        self.assert_one_error(result, VOL_D)
+        self.assertEqual(r.record(), VOL_D + "\n")
+        self.assertTrue(os.path.isdir(r.place()) and r.immutable(r.place()))
+
+    def unmounted(self, fill=None):
+        r = self.rig
+        r.set_up_state(mount=False)
+        if fill:
+            r.populate(fill)
+
+    def test_a_clean_unmounted_disk_is_checked_mounted_read_only_looked_at_and_let_go(self):
+        r = self.rig
+        self.unmounted(self.pushed)
+        self.assert_let_go(r.release())
+        order = [c["tool"] for c in r.calls() if c["tool"] in ("e2fsck", "mount", "umount")]
+        self.assertEqual(order, ["e2fsck", "mount", "umount"])
+        self.assertIn("-p", r.calls("e2fsck")[0]["args"])
+        self.assertRegex(" ".join(r.calls("mount")[0]["args"]), r"\bro\b")
+        self.assertEqual(r.calls("mount")[0]["args"][-1], r.place())
+
+    def test_an_unmounted_disk_with_work_is_refused_and_left_unmounted(self):
+        # Plants: R-UNMOUNTED-NOT-LOOKED.
+        r = self.rig
+        self.unmounted(lambda f: (self.pushed(f), r.write(os.path.join(f, "proj", "new.txt"), "New\n")))
+        result = r.release()
+        self.assertEqual((result.code, result.out), (1, ""), result.err[:600])
+        self.assertEqual(result.errs()[0], FIRST_LINE)
+        self.assertIn("  /data/d/proj: " + UNTRACKED, result.errs())
+        self.assertEqual(len(r.calls("umount")), 1)
+        self.assert_place_shut()
+        self.assertEqual(r.record(), VOL_D + "\n")
+
+    def test_a_look_at_an_unmounted_disk_that_fails_leaves_it_unmounted_or_says_that_it_is_not(self):
+        # Plants: R-FAILED-LOOK-LEFT.
+        def fill(f):
+            self.pushed(f)
+            # A file where git keeps a folder: the look's own read of it fails, and no git does.
+            r.write(os.path.join(f, "proj", ".git", "worktrees"), "Not a folder\n")
+
+        for busy in (False, True):
+            with self.subTest(busy=busy):
+                self.rig = r = Rig(self)
+                self.unmounted(fill)
+                if busy:
+                    r.rule("umount", code=32, stderr="umount: target is busy.\n")
+                result = r.release()
+                self.assertEqual((result.code, result.out), (1, ""), result.err[:600])
+                self.assertIn("Not a directory", result.errs()[0])
+                self.assertEqual(len(r.calls("umount")), 1)
+                self.assertEqual(r.record(), VOL_D + "\n")
+                if busy:
+                    self.assertEqual(r.mounted(), (r.dev(), "ro"))
+                    self.assertEqual(len(result.errs()), 2, result.err[:600])
+                    self.assertTrue(result.errs()[1].endswith("It is left mounted read-only."), result.err[:600])
+                else:
+                    self.assertEqual(len(result.errs()), 1, result.err[:600])
+                    self.assert_place_shut()
+
+    def test_a_new_unmounted_disk_has_nothing_to_look_at_and_is_not_formatted(self):
+        r = self.rig
+        dev = r.disk()
+        r.make_place()
+        r.set_record(VOL_D)
+        before = digest(dev)
+        self.assert_let_go(r.release())
+        self.assertEqual(digest(dev), before)
+        self.assertEqual(r.mkfs_calls(), [])
+        self.assertEqual(r.calls("mount"), [])
+
+    def test_an_unmounted_disk_that_cannot_be_looked_at_is_refused(self):
+        for case in ("swap", "zero", "fsck", "mount"):
+            with self.subTest(case=case):
+                self.rig = r = Rig(self)
+                if case in ("swap", "zero"):
+                    dev = r.disk(holds="zero")
+                    if case == "swap":
+                        subprocess.run(["/usr/sbin/mkswap", "-q", dev], stdin=subprocess.DEVNULL,
+                                       check=True, capture_output=True, timeout=60)
+                    r.make_place()
+                    r.set_record(VOL_D)
+                else:
+                    r.set_up_state(mount=False)
+                    if case == "fsck":
+                        r.rule("e2fsck", code=4, stdout="The stand-in found errors\n")
+                    else:
+                        r.rule("mount", code=32, stderr="mount: the stand-in fails.\n")
+                    dev = r.dev()
+                before = digest(dev)
+                result = r.release()
+                self.assertEqual((result.code, result.out), (1, ""), "%s: %r" % (case, result.err[:600]))
+                self.assertEqual(r.record(), VOL_D + "\n")
+                self.assert_place_shut()
+                self.assertEqual(r.mkfs_calls(), [])
+                # An ext4 disk is checked with e2fsck, which MAY write; the others are only read.
+                if case in ("swap", "zero"):
+                    self.assertEqual(digest(dev), before)
+
+    def test_discard_work_lets_go_of_a_disk_with_work_with_no_look(self):
+        # Plants: R-DISCARD-LOOKS.
+        r = self.rig
+        r.set_up_state()
+        r.populate(lambda f: (self.pushed(f), r.write(os.path.join(f, "proj", "new.txt"), "New\n"),
+                              os.makedirs(os.path.join(f, "bad", ".git"))))
+        self.assert_let_go(r.release(discard=True))
+        self.assertEqual(r.remounts("ro"), [])
+        self.assertEqual(len(r.calls("umount")), 1)
+        self.assertTrue(r.calls("umount")[0]["lock"])
+
+    def test_discard_work_on_a_busy_disk_is_still_never_lazy(self):
+        r = self.rig
+        r.set_up_state()
+        r.rule("umount", without=["-l", "--lazy"], code=32, stderr="umount: target is busy.\n")
+        result = r.release(discard=True)
+        self.assertEqual((result.code, result.out), (1, ""), result.err[:600])
+        self.assert_kept()
+
+    def test_discard_work_removes_the_record_of_a_volume_that_is_no_disk_and_does_not_wait(self):
+        r = self.rig
+        r.set_record(VOL_D)
+        r.make_place()
+        result = r.release(discard=True, wait="60")
+        self.assert_let_go(result)
+        self.assertLess(result.seconds, 30, "It waited for the disk")
+
+    def test_discard_work_refuses_a_volume_that_went_away_while_its_file_system_is_still_mounted(self):
+        # Plants: R-STALE-MOUNT.
+        r = self.rig
+        r.set_up_state()
+        shutil.rmtree(os.path.join(r.root, "sys", "block", "nvme1n1"))
+        # The volume, the place it is still mounted at, and what to run next.
+        self.assert_one_error(r.release(discard=True), VOL_D, "still mounted at /data/d",
+                              "'sudo reboot'", "agentspace-operator disk -Remove with -DiscardWork")
+        self.assert_kept()
+        self.assertEqual(r.calls("umount"), [])
+        # A restart ends the mount, and the same command then finishes.
+        r.run_tool("umount", r.place())
+        self.assert_let_go(r.release(discard=True))
+
+    def test_discard_work_leaves_another_volumes_record(self):
+        # Plants: R-RECORD-ANY.
+        r = self.rig
+        r.set_record(VOL_E)
+        result = r.release(discard=True)
+        self.assertEqual(result.code, 0, result.err[:600])
+        self.assertEqual(r.record(), VOL_E + "\n")
+
+
+# ---------------------------------------------------------------------------------------------
+# boot (C7)
+# ---------------------------------------------------------------------------------------------
+
+class Boot(DiskCase):
+
+    def recorded(self, volume, letter, name, **more):
+        """A disk as a set-up leaves it before a restart: recorded, its place shut, not mounted."""
+        self.rig.set_up_state(volume, name=name, letter=letter, mount=False, **more)
+
+    def no_change_to_sizes(self):
+        self.assertEqual(self.rig.mkfs_calls(), [], "boot formatted")
+        self.assertEqual(self.rig.calls("resize2fs"), [], "boot resized")
+
+    def test_with_no_record_there_is_nothing_to_do(self):
+        result = self.rig.boot()
+        self.assertEqual((result.code, result.err), (0, ""), result.err[:600])
+        self.assertEqual(self.rig.calls("mount"), [])
+
+    def test_each_recorded_disk_is_checked_and_mounted_with_one_line_each(self):
+        # Plants: B-RESIZES.
+        r = self.rig
+        self.recorded(VOL_D, "d", "nvme2n1")
+        self.recorded(VOL_E, "e", "nvme1n1")
+        result = r.boot()
+        lines = result.outs() + result.errs()
+        self.assertEqual((result.code, len(lines)), (0, 2), lines)
+        self.assertEqual(r.mounted("d"), (r.dev("nvme2n1"), "rw"))
+        self.assertEqual(r.mounted("e"), (r.dev("nvme1n1"), "rw"))
+        self.assertEqual(len(r.calls("e2fsck")), 2)
+        self.no_change_to_sizes()
+
+    def test_a_missing_and_a_broken_disk_leave_their_places_shut_and_the_good_one_is_mounted(self):
+        # Plants: B-STOPS-AT-FIRST.
+        r = self.rig
+        r.set_record(VOL_GONE, "d")
+        r.make_place("d")
+        self.recorded(VOL_E, "e", "nvme2n1")
+        self.recorded(VOL_F, "f", "nvme3n1")
+        r.rule("e2fsck", match=["nvme2n1"], code=4, stdout="The stand-in found errors\n")
+        result = r.boot()
+        lines = result.outs() + result.errs()
+        self.assertEqual((result.code, len(lines)), (1, 3), lines)
+        self.assert_place_shut("d")
+        self.assert_place_shut("e")
+        self.assertEqual(r.mounted("f"), (r.dev("nvme3n1"), "rw"))
+        self.assertTrue(any(VOL_GONE in x for x in lines), "The missing volume is not named: %r" % lines)
+        self.no_change_to_sizes()
+
+    def test_boot_never_formats_a_disk_that_reads_as_new(self):
+        # Plants: B-FORMATS.
+        r = self.rig
+        dev = r.disk()
+        r.make_place()
+        r.set_record(VOL_D)
+        before = digest(dev)
+        result = r.boot()
+        self.assertEqual(result.code, 1, result.out[:600])
+        self.assertEqual(len(result.outs() + result.errs()), 1)
+        self.assertEqual(digest(dev), before)
+        self.no_change_to_sizes()
+        self.assertEqual(r.calls("mount"), [])
+        self.assert_place_shut()
+
+    def test_boot_mounts_nothing_but_ext4(self):
+        r = self.rig
+        dev = r.disk(holds="zero")
+        subprocess.run(["/usr/sbin/mkfs.ext2", "-q", "-F", dev], stdin=subprocess.DEVNULL, check=True,
+                       capture_output=True, timeout=60)
+        r.make_place()
+        r.set_record(VOL_D)
+        result = r.boot()
+        self.assertEqual(result.code, 1, result.out[:600])
+        self.assertEqual(r.calls("mount"), [])
+        self.assert_place_shut()
+
+    def wait_for(self, what, seconds=20):
+        end = time.monotonic() + seconds
+        while time.monotonic() < end:
+            if what():
+                return True
+            time.sleep(0.1)
+        return False
+
+    def test_the_disks_that_are_there_are_mounted_first_and_the_lock_is_free_while_it_waits(self):
+        r = self.rig
+        r.set_record(VOL_D, "d")
+        r.make_place("d")
+        self.recorded(VOL_E, "e", "nvme2n1")
+        started = time.monotonic()
+        p = r.start("boot", wait="40")
+        self.assertTrue(self.wait_for(lambda: r.mounted("e")),
+                        "The disk that is there was not mounted before the wait for the other")
+        lock = os.path.join(r.root, "run", "agentspace", "disks.lock")
+
+        def free():
+            fd = os.open(lock, os.O_RDWR | os.O_CREAT, 0o644)
+            try:
+                fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
+                return True
+            except OSError:
+                return False
+            finally:
+                os.close(fd)
+
+        os.makedirs(os.path.dirname(lock), exist_ok=True)
+        time.sleep(1)
+        self.assertTrue(self.wait_for(free, 5), "The lock is held while boot waits for a disk")
+        self.assertIsNone(p.poll())
+        r.disk(VOL_D, name="nvme1n1", holds="ext4")
+        result = r.finish(p, started)
+        self.assertEqual(result.code, 0, result.err[:600])
+        self.assertEqual(r.mounted("d"), (r.dev("nvme1n1"), "rw"))
+
+    def test_the_wait_is_for_all_the_missing_disks_together(self):
+        # Plants: B-NO-WAIT.
+        r = self.rig
+        for letter, volume in (("d", VOL_D), ("e", VOL_E), ("f", VOL_F)):
+            r.set_record(volume, letter)
+            r.make_place(letter)
+        result = r.boot(wait="6")
+        self.assertEqual(result.code, 1, result.out[:600])
+        self.assertGreaterEqual(result.seconds, 5, "It did not wait")
+        self.assertLess(result.seconds, 11, "Each disk had a wait of its own")
+        self.assertEqual(len(result.outs() + result.errs()), 3)
+        for letter in "def":
+            self.assert_place_shut(letter)
+
+
+# ---------------------------------------------------------------------------------------------
+# The files (C1, C8, C9)
+# ---------------------------------------------------------------------------------------------
+
+def unit_sections(path):
+    sections, current = {}, None
+    for line in (ln.strip() for ln in read_text(path).split("\n")):
+        if line.startswith("["):
+            current = sections.setdefault(line, [])
+        elif line and not line.startswith(("#", ";")):
+            current.append(line)
+    return sections
+
+
+class Files(unittest.TestCase):
+    """Text checks of the program, its unit and the files beside them."""
+
+    def test_the_program_runs_under_the_isolated_system_python(self):
+        with open(PROGRAM) as fh:
+            self.assertEqual(fh.readline(), "#!/usr/bin/python3 -I\n")
+
+    def test_the_unit_is_as_pinned_and_is_ordered_before_nothing(self):
+        # Plants: U-BEFORE, U-TYPE.
+        sections = unit_sections(os.path.join(UNIT_SYSTEM, UNIT))
+        self.assertEqual(sorted(sections), ["[Install]", "[Service]", "[Unit]"])
+        self.assertEqual(sorted(sections["[Service]"]), sorted([
+            "Type=exec", "ExecStart=/usr/local/sbin/agentspace-disk boot", "RemainAfterExit=yes"]))
+        self.assertEqual(sections["[Install]"], ["WantedBy=multi-user.target"])
+        rest = [x for x in sections["[Unit]"] if not x.startswith(("Description=", "Documentation="))]
+        self.assertEqual(rest, ["After=local-fs.target"])
+
+    def test_nothing_that_sync_installs_is_ordered_after_the_unit(self):
+        found = []
+        for name in sorted(os.listdir(UNIT_SYSTEM)):
+            path = os.path.join(UNIT_SYSTEM, name)
+            if name != UNIT and os.path.isfile(path):
+                found += [name for line in read_text(path).split("\n")
+                          if re.match(r"\s*(After|Requires|Wants|BindsTo|Before)=.*agentspace-disks", line)]
+        self.assertEqual(found, [])
+
+    def test_no_file_that_sync_installs_sets_a_seam(self):
+        # Plants: U-SEAM.
+        read, named, set_ = [], [], []
+        for name in sorted(os.listdir(UNIT_SYSTEM)):
+            path = os.path.join(UNIT_SYSTEM, name)
+            if not os.path.isfile(path):
+                continue
+            read.append(name)
+            text = read_text(path)
+            if name == "agentspace-disk":
+                continue
+            if name != "install.sh" and "AGENTSPACE_DISK_" in text:
+                named.append(name)
+            set_ += [name for _ in re.findall(r"(?m)^[^#\n]*\bAGENTSPACE_DISK_[A-Z_]+=", text)]
+        self.assertIn(UNIT, read)
+        self.assertIn("agentspace-disk", read)
+        self.assertEqual((named, set_), ([], []))
+
+    def test_both_files_are_among_the_files_sync_copies(self):
+        listed = read_text(FILES_LIST).split()
+        self.assertIn("agentspace-disk", listed)
+        self.assertIn(UNIT, listed)
+
+
+# ---------------------------------------------------------------------------------------------
+# The install step (C8)
+# ---------------------------------------------------------------------------------------------
+
+SYSTEMCTL = r"""#!/bin/bash
+d=${0%/*}
+{ printf '%s' "$1"; for a in "${@:2}"; do printf '\t%s' "$a"; done; printf '\n'; } >> "$d/calls"
+/usr/bin/readlink /proc/$$/fd/0 >> "$d/stdins"
+verb=$1
+quiet=0
+for a in "$@"; do if [ "$a" = --quiet ]; then quiet=1; fi; done
+if [ -e "$d/fail-$verb" ]; then echo "systemctl: the stand-in fails $verb" >&2; exit "$(< "$d/fail-$verb")"; fi
+case "$verb" in
+  daemon-reload) exit 0 ;;
+  is-enabled)
+    if [ -e "$d/enabled" ]; then [ "$quiet" = 1 ] || echo enabled; exit 0; fi
+    [ "$quiet" = 1 ] || echo disabled
+    exit 1 ;;
+  is-active)
+    [ "$quiet" = 1 ] || echo inactive
+    exit 3 ;;
+  enable) [ -e "$d/enable-does-nothing" ] || : > "$d/enabled"; exit 0 ;;
+esac
+exit 0
+"""
+
+LINE = "Installed: agentspace-disk mounts the disks a project adds, at every boot (%s)"
+WARN_HEAD = "install.sh: warning: the disks a project adds are not as pinned: "
+WARN_TAIL = "; the host is usable, and the next sync tries again"
+
+
+class StepBase(unittest.TestCase):
+
+    def setUp(self):
+        if AS_ROOT:
+            self.skipTest("MUST NOT run as root: a step that left the seam would reach the real /etc")
+        self.root = tempfile.mkdtemp(prefix="disk-step-test-")
+        self.addCleanup(shutil.rmtree, self.root, ignore_errors=True)
+        self.system, self.froot, self.stubs, self.cwd, self.home, self.tmp = (
+            os.path.join(self.root, n) for n in ("system", "froot", "stubs", "cwd", "home", "tmp"))
+        for d in (self.system, self.froot, self.stubs, self.cwd, self.home, self.tmp):
+            os.mkdir(d)
+        self.warnings = os.path.join(self.root, "warnings", "install-warnings")
+        self.script = os.path.join(self.system, "install.sh")
+        shutil.copyfile(SCRIPT, self.script)
+        for name in ("agentspace-disk", UNIT):
+            shutil.copyfile(os.path.join(UNIT_SYSTEM, name), os.path.join(self.system, name))
+        with open(os.path.join(self.stubs, "systemctl"), "w") as fh:
+            fh.write(SYSTEMCTL)
+        os.chmod(os.path.join(self.stubs, "systemctl"), 0o755)
+        self.program = os.path.join(self.froot, "usr", "local", "sbin", "agentspace-disk")
+        self.unit = os.path.join(self.froot, "etc", "systemd", "system", UNIT)
+
+    def run_step(self):
+        env = {"PATH": self.stubs + ":/usr/bin:/bin", "HOME": self.home, "TMPDIR": self.tmp, "LC_ALL": "C",
+               "AGENTSPACE_INSTALL_ONLY": "disk", "AGENTSPACE_DISK_ROOT": self.froot,
+               "AGENTSPACE_INSTALL_WARNINGS": self.warnings}
+        r = subprocess.run(["bash", "-c", 'umask 077; exec bash "$0"', self.script], env=env, cwd=self.cwd,
+                           input=b"", stdout=subprocess.PIPE, stderr=subprocess.PIPE, timeout=60)
+        return r.returncode, r.stdout.decode("utf-8", "replace"), r.stderr.decode("utf-8", "replace")
+
+    def step(self, state):
+        code, out, err = self.run_step()
+        self.assertEqual((code, out.splitlines(), err), (0, [LINE % state], ""))
+
+    def calls(self):
+        path = os.path.join(self.stubs, "calls")
+        if not os.path.exists(path):
+            return []
+        return [tuple(ln.split("\t")) for ln in read_text(path).split("\n") if ln]
+
+    def verbs(self):
+        return [c[0] for c in self.calls()]
+
+    def forget(self):
+        path = os.path.join(self.stubs, "calls")
+        if os.path.exists(path):
+            os.remove(path)
+
+    def flag(self, name, text="", on=True):
+        path = os.path.join(self.stubs, name)
+        if on:
+            with open(path, "w") as fh:
+                fh.write(text)
+        else:
+            os.remove(path)
+
+    def files(self):
+        return sorted(os.path.relpath(os.path.join(d, f), self.froot)
+                      for d, _, names in os.walk(self.froot) for f in names)
+
+    def mark(self, path):
+        os.utime(path, (1000000000, 1000000000))
+        return self.marked(path)
+
+    def marked(self, path):
+        st = os.stat(path)
+        with open(path, "rb") as fh:
+            return (st.st_ino, st.st_mtime_ns, stat.S_IMODE(st.st_mode), fh.read())
+
+    def assert_as_staged(self):
+        for name, path, mode in (("agentspace-disk", self.program, 0o755), (UNIT, self.unit, 0o644)):
+            with open(path, "rb") as fh, open(os.path.join(self.system, name), "rb") as staged:
+                self.assertTrue(fh.read() == staged.read(), "%s's bytes" % name)
+            self.assertEqual(stat.S_IMODE(os.stat(path).st_mode), mode, "%s's mode" % name)
+
+    def assert_never_started(self):
+        for call in self.calls():
+            self.assertNotIn(call[0], ("start", "restart", "try-restart", "reload-or-restart"), call)
+            self.assertNotIn("--now", call)
+
+
+class StepRuns(StepBase):
+
+    def test_a_fresh_root_gets_both_files_reloaded_and_enabled_and_not_started(self):
+        # Plants: I-STARTS, I-NO-ENABLE.
+        self.step("installed")
+        self.assert_as_staged()
+        self.assertEqual(self.files(), ["etc/systemd/system/" + UNIT, "usr/local/sbin/agentspace-disk"])
+        self.assertIn(("daemon-reload",), self.calls())
+        self.assertIn(("enable", "--quiet", UNIT), self.calls())
+        self.assert_never_started()
+        self.assertEqual(read_text(self.warnings), "")
+        stdins = read_text(os.path.join(self.stubs, "stdins")).split()
+        self.assertEqual(stdins, ["/dev/null"] * len(self.calls()), "Each systemctl call's stdin")
+
+    def test_a_second_run_writes_nothing_and_does_not_reload(self):
+        # Plants: I-ALWAYS-RELOADS.
+        self.step("installed")
+        before = (self.mark(self.program), self.mark(self.unit))
+        self.forget()
+        self.step("already there")
+        self.assertEqual((self.marked(self.program), self.marked(self.unit)), before)
+        self.assertNotIn("daemon-reload", self.verbs())
+        self.assertNotIn("enable", self.verbs())
+        self.assert_never_started()
+
+    def test_a_changed_program_alone_is_replaced_by_a_rename(self):
+        self.step("installed")
+        with open(self.program, "ab") as fh:
+            fh.write(b"# An older one\n")
+        unit, inode = self.mark(self.unit), os.stat(self.program).st_ino
+        self.forget()
+        self.step("installed")
+        self.assert_as_staged()
+        self.assertEqual(self.marked(self.unit), unit, "The unit MUST NOT be rewritten")
+        self.assertNotEqual(os.stat(self.program).st_ino, inode, "Replaced by a rename")
+        self.assertEqual(len(self.files()), 2, "No file left beside them")
+        self.assertNotIn("daemon-reload", self.verbs())
+        self.assert_never_started()
+
+    def test_a_program_that_cannot_be_run_is_put_right(self):
+        # Plants: I-MODE-NOT-READ.
+        self.step("installed")
+        os.chmod(self.program, 0o644)
+        self.forget()
+        self.step("installed")
+        self.assert_as_staged()
+        self.assert_never_started()
+
+    def test_a_changed_unit_alone_is_written_and_reloaded(self):
+        self.step("installed")
+        with open(self.unit, "ab") as fh:
+            fh.write(b"# An older one\n")
+        program = self.mark(self.program)
+        self.forget()
+        self.step("installed")
+        self.assert_as_staged()
+        self.assertEqual(self.marked(self.program), program, "The program MUST NOT be rewritten")
+        self.assertIn("daemon-reload", self.verbs())
+        self.assert_never_started()
+
+
+class StepFailures(StepBase):
+
+    def fails(self, reason):
+        """One warning whose reason matches `reason`, exit 0 and no Installed line."""
+        code, out, err = self.run_step()
+        self.assertEqual(code, 0, "The step MUST NOT fail the script")
+        self.assertEqual(out, "")
+        lines = err.splitlines()
+        self.assertEqual(len(lines), 1, "Lines on stderr: %r" % err[:600])
+        self.assertRegex(lines[0], "^" + re.escape(WARN_HEAD) + reason + re.escape(WARN_TAIL) + "$")
+        self.assertEqual(read_text(self.warnings), lines[0] + "\n", "The warnings file holds the line")
+        self.assertEqual([f for f in self.files() if f.endswith(".agentspace-new")], [])
+        self.assert_never_started()
+
+    def locked(self, path):
+        folder = os.path.dirname(path)
+        os.makedirs(folder)
+        os.chmod(folder, 0o500)
+        self.addCleanup(os.chmod, folder, 0o755)
+
+    def test_a_unit_that_cannot_be_written(self):
+        self.locked(self.unit)
+        self.fails(re.escape("/etc/systemd/system/%s could not be written (install exited " % UNIT)
+                   + r"[1-9][0-9]*\)")
+
+    def test_a_reload_that_fails(self):
+        self.flag("fail-daemon-reload", "7")
+        self.fails(re.escape("systemctl daemon-reload exited 7"))
+
+    def test_a_program_that_cannot_be_written(self):
+        self.locked(self.program)
+        self.fails(re.escape("/usr/local/sbin/agentspace-disk could not be written (install exited ")
+                   + r"[1-9][0-9]*\)")
+
+    def test_a_program_that_cannot_be_replaced(self):
+        # Plants: I-WRITES-IN-PLACE.
+        os.makedirs(self.program)
+        self.fails(re.escape("/usr/local/sbin/agentspace-disk could not be replaced (mv exited ")
+                   + r"[1-9][0-9]*\)")
+        self.assertEqual(os.listdir(self.program), [], "Nothing moved into the folder there")
+
+    def test_an_enable_that_fails(self):
+        self.flag("fail-enable", "4")
+        self.fails(re.escape("systemctl enable %s exited 4" % UNIT))
+
+    def test_a_unit_not_enabled_after_the_step(self):
+        self.flag("enable-does-nothing")
+        self.fails(re.escape("after the step, %s is " % UNIT) + r".*disabled.* where .*enabled.* was expected")
+
+
+class StepPlace(unittest.TestCase):
+    """Where the step is called on a host's path, by whatever name the script gives it."""
+
+    def test_the_step_is_called_once_on_the_hosts_path_and_never_fails_the_install(self):
+        # Plants: I-FAILS-SCRIPT.
+        lines = read_text(SCRIPT).split("\n")
+        opening = [i for i, x in enumerate(lines) if re.match(r'^if \[ "\$install_only" = disk \]; then$', x)]
+        self.assertEqual(len(opening), 1, "The step's own block")
+        name = lines[opening[0] + 1].strip()
+        self.assertRegex(name, r"^[a-z_]+$")
+        inside = opening[0] + 1
+        self.assertEqual(sum(1 for i, x in enumerate(lines) if x == name and i != inside), 1,
+                         "%s on the host's path" % name)
+        self.assertEqual(sum(1 for x in lines if re.match(r"^%s\(\) \{ \w+ \|\| true; \}$" % name, x)), 1)
+
+
+if __name__ == "__main__":
+    unittest.main()
