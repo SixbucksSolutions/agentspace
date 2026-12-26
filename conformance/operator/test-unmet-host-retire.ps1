@@ -26,7 +26,7 @@
 #   X2  Swimcoach's host, which is no special case, and the confirmation, by the command line alone,
 #       before the home and the system folder.
 #   X3  The refusals before any AWS call: a held provision.lock, a live lease, a lease state file that is
-#       missing or not valid; and what is not refused.
+#       missing or not valid; and what is not refused, each of which reads the host's disks, then runs on.
 #   X4  A whole retire for a linux/arm64, a linux/amd64 and a windows/amd64 host: the calls, their order, the
 #       record's instance_type removed before the first call, the files, the hashed and plain known_hosts lines
 #       and the record; a record with no folder; -Quiet.
@@ -36,11 +36,16 @@
 #       known_hosts, a known_hosts.old, a file that cannot be removed and the rerun, and a host with no record.
 #   X7  What it never touches.
 #   X8  A lease made while the delete is held open answers pending, never ready, and starts no run. Its `aws`
-#       stand-in is this file's own, which holds describe-stacks at DELETE_IN_PROGRESS until the case releases
-#       it, so the case runs the real lease CLI's create while retire waits. From v1.05 the case seeds the lease-cli
-#       harness's holder lease (Add-ConformanceHolderLease) once retire waits, after its step 4, which is its only
-#       read of the lease state file: a record that kept its instance_type would then answer row 3a, `ready`, and
-#       not row 3b's `pending` with no run, which a record whose type is removed answers too (D153 F1, D156 T4).
+#       stand-in is this file's own, which answers the read of the disks with none and holds describe-stacks at
+#       DELETE_IN_PROGRESS until the case releases it, so the case runs the real lease CLI's create while retire
+#       waits. From v1.05 the case seeds the lease-cli harness's holder lease (Add-ConformanceHolderLease) once
+#       retire waits, after its steps 4a and 4, its only reads of the lease state file: a record that kept its
+#       instance_type would then answer row 3a, `ready`, and not row 3b's `pending` with no run, which a record
+#       whose type is removed answers too (D153 F1, D156 T4).
+#
+# A retire of a host with a record, once X3's refusals have passed it, reads the host's disks before any other call
+# (step 4a; for a Linux host from #0567). "The first call" in the name of a result about the stack's state (X5)
+# counts from the calls about the stack.
 #
 # Each case that a plant fails carries its tag in the form scripts\plant-verdict.ps1 reads; the plant is made by
 # conformance\lease-cli\plants\make-ready-plants.ps1 (its README, "The v1.05 ready plants"):
@@ -637,8 +642,9 @@ function Wait-RtOperator($H) {
   if ($null -ne $r -and $r.Count -gt 0) { return $r[$r.Count - 1] }
   $null
 }
-# The `aws` stand-in of X8: describe-stacks answers CREATE_COMPLETE once and then DELETE_IN_PROGRESS, until the
-# file hold-release.flag is beside it, and then "does not exist". Its calls are logged as the shared stand-in's.
+# The `aws` stand-in of X8: the read of the host's disks answers none (step 4a); describe-stacks answers
+# CREATE_COMPLETE once and then DELETE_IN_PROGRESS, until the file hold-release.flag is beside it, and then "does
+# not exist". Its calls are logged as the shared stand-in's.
 $script:RtHoldScript = @'
 $dir = $PSScriptRoot
 $a = @($args | ForEach-Object { [string]$_ })
@@ -646,6 +652,10 @@ $entry = [ordered]@{ t = [string][DateTime]::UtcNow.Ticks; a = $a }
 $hf = Join-Path $env:USERPROFILE '.agentspace\hosts.json'
 $entry.hosts = if (Test-Path -LiteralPath $hf -PathType Leaf) { [IO.File]::ReadAllText($hf) } else { $null }
 [IO.File]::AppendAllText((Join-Path $dir 'aws-args.log'), ((ConvertTo-Json -Compress -Depth 6 -InputObject $entry) + "`n"))
+if (($a[0] + ' ' + $a[1]) -eq 'ec2 describe-volumes') {
+  [Console]::Out.Write('{"Volumes":[]}')
+  [Console]::Out.Flush()
+}
 if (($a[0] + ' ' + $a[1]) -eq 'cloudformation describe-stacks') {
   $stack = $a[$a.Count - 1]
   $cf = Join-Path $dir 'hold-describes.txt'
@@ -816,9 +826,9 @@ Invoke-HostFile -FileName 'test-unmet-host-retire.ps1' -Body {
       @('an unsatisfiable lease of the project on the platform', @((New-PfLease -Project 'agentspace' -State unsatisfiable)))
     )) {
     $recs = [string[]]$l[1]
-    Test-RtLine "${x}: $($l[0]) does not refuse the retire: it runs on, finds no stack and retires the host, and the lease state file is as it was" @('retire', '-Host', 'agentspace', '-Confirm', 'agentspace') -Exit 0 -AnyChange `
+    Test-RtLine "${x}: $($l[0]) does not refuse the retire: it reads the host's disks, finds no stack and retires the host, and the lease state file is as it was" @('retire', '-Host', 'agentspace', '-Confirm', 'agentspace') -Exit 0 -AnyChange `
       -Seed { $w = Initialize-RtWorld -Leases $recs; Set-RtStack $w.Stack (New-Step '' (Get-RtDoesNotExist $w.Stack) 254); $w } `
-      -Stderr (Join-Lines @((Get-RtMsgGone $stackA), (Get-RtMsgRetired 'agentspace' $stackA))) -Calls @((Get-CallStack $stackA)) -Check {
+      -Stderr (Join-Lines @((Get-RtMsgGone $stackA), (Get-RtMsgRetired 'agentspace' $stackA))) -Calls @((Get-RtCallDisks 'agentspace' 'linux/arm64'), (Get-CallStack $stackA)) -Check {
       param($c)
       $leasesRel = '.agentspace\state\leases.json'
       if ($c.Before[$leasesRel] -cne (Get-RtMap)[$leasesRel]) { 'The lease state file was changed' }
@@ -1042,11 +1052,11 @@ Invoke-HostFile -FileName 'test-unmet-host-retire.ps1' -Body {
     if (-not $firstLogLeft) { $p.Add('The file that was held is gone') }
     if (-not $firstHostsOk) { $p.Add('hosts.json is not the registry with the host''s instance_type removed and nothing else changed') }
   }
-  Invoke-PfCase "${x}: a rerun with the file released finishes: its first call finds no stack, the files and the record go, and it exits 0" {
+  Invoke-PfCase "${x}: a rerun with the file released finishes: it reads the disks, finds no stack, the files and the record go, and it exits 0" {
     param($p)
     if ($null -eq $second) { throw "The rerun could not be made: $why" }
     foreach ($m in @(Get-RtRunProblems $second 0 '' (Join-Lines @((Get-RtMsgGone $stackA), (Get-RtMsgRetired 'agentspace' $stackA))))) { $p.Add($m) }
-    if ($secondCalls.Count -ne 1 -or $secondCalls[0].Text -cne (Get-CallStack $stackA)) { $p.Add('The rerun''s calls are not one describe-stacks') }
+    Add-CallProblem $p 'The rerun''s AWS CLI' $secondCalls @((Get-RtCallDisks 'agentspace' 'linux/arm64'), (Get-CallStack $stackA))
     foreach ($m in @(Get-RtGoneProblems $first)) { $p.Add($m) }
   }
   # A host with no record has nothing to retire, and its laptop files that outlived its record are removed.
@@ -1132,9 +1142,9 @@ Invoke-HostFile -FileName 'test-unmet-host-retire.ps1' -Body {
     }
     $create = $null
     # From v1.05, a live ready lease of the project holds the host (driver.md, On a ready host, row 3; D153 F1): the
-    # holder, seeded in the state folder the create uses once retire is past its step 4, its only read of the lease
-    # state file, makes a record that kept its instance_type answer `ready`, so only step 5's removal (row 2) answers
-    # `pending` here.
+    # holder, seeded in the state folder the create uses once retire is past its steps 4a and 4, its only reads of
+    # the lease state file, makes a record that kept its instance_type answer `ready`, so only step 5's removal
+    # (row 2) answers `pending` here.
     if ($held) { [void](Add-ConformanceHolderLease -ConformanceHome $fx.H -Project 'agentspace') }
     if ($held) { $create = Invoke-AgentspaceCli -ConformanceHome $fx.H -Arguments @('lease', 'create', '--project', 'agentspace', '--size', 'm') -Environment @{ AGENTSPACE_PROVISION_CMD = $recorder } }
     Write-RtText (Join-Path $fx.Standins 'hold-release.flag') 'release'
