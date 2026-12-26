@@ -333,6 +333,7 @@ mod tests {
             resident: false,
             gpu: None,
             class: None,
+            label: None,
             touched_at: None,
             id: id.to_string(),
             project: "demo".to_string(),

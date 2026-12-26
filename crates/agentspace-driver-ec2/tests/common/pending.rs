@@ -606,6 +606,8 @@ pub struct L {
     /// The GPU model it asked for, none unless a test says otherwise (D206 G2).
     pub gpu: Option<String>,
     pub class: Option<String>,
+    /// What its host is for, nothing unless a test says otherwise (D210 Y9).
+    pub label: Option<String>,
 }
 
 /// The message of D66's `no_capacity` for a project and a size, byte for byte as lease-api.md and
@@ -631,7 +633,13 @@ impl L {
             profile: "agent-linux".to_string(),
             gpu: None,
             class: None,
+            label: None,
         }
+    }
+    /// What its host is for.
+    pub fn label(mut self, label: &str) -> L {
+        self.label = Some(label.to_string());
+        self
     }
     /// The GPU model asked for.
     pub fn gpu(mut self, model: &str) -> L {
@@ -696,7 +704,7 @@ impl L {
     }
     pub fn json(&self) -> String {
         let mut out = format!(
-            "{{\"id\":\"{}\",\"project\":\"{}\",\"state\":\"{}\",\"platform\":\"{}\",\"profile\":\"{}\",\"size\":\"{}\"{}{},\"ttl_seconds\":{},\"created_at\":\"{}\"",
+            "{{\"id\":\"{}\",\"project\":\"{}\",\"state\":\"{}\",\"platform\":\"{}\",\"profile\":\"{}\",\"size\":\"{}\"{}{}{},\"ttl_seconds\":{},\"created_at\":\"{}\"",
             self.id,
             self.project,
             self.state,
@@ -710,6 +718,10 @@ impl L {
             self.class
                 .as_ref()
                 .map(|c| format!(",\"class\":\"{c}\""))
+                .unwrap_or_default(),
+            self.label
+                .as_ref()
+                .map(|l| format!(",\"label\":\"{l}\""))
                 .unwrap_or_default(),
             self.ttl,
             iso(self.created_at)

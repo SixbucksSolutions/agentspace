@@ -82,6 +82,7 @@ fn ready(platform: &str) -> Record {
         resident: false,
         gpu: None,
         class: None,
+        label: None,
         touched_at: None,
         id: ID.to_string(),
         project: "swim".to_string(),

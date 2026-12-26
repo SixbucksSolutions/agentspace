@@ -20,8 +20,8 @@ use common::{
 use fake_driver::{Call, alias_of, fail, fail_with, reason};
 use lab::{
     ID1, ID2, ID3, Lab, MSG_NO_DRIVER, NOW, Rec, count_of, fmt_time, msg_bad_class, msg_bad_gpu,
-    msg_bad_platform, msg_bad_profile, msg_bad_project, msg_bad_size, msg_ttl_m, msg_ttl_no_unit,
-    msg_ttl_not_duration, msg_ttl_range, same_alias_id,
+    msg_bad_label, msg_bad_platform, msg_bad_profile, msg_bad_project, msg_bad_size, msg_ttl_m,
+    msg_ttl_no_unit, msg_ttl_not_duration, msg_ttl_range, same_alias_id,
 };
 use serde_json::{Value, json};
 
@@ -531,6 +531,11 @@ fn create_usage_errors_ask_no_driver_and_write_nothing() {
         Some("class"),
         Some(&msg_needs_value("class", "create")),
     );
+    run(&["--project", "a", "--label"]).expect_error(
+        "usage",
+        Some("label"),
+        Some(&msg_needs_value("label", "create")),
+    );
     run(&["--project", "a", "--platform", "x", "--platform", "y"]).expect_error(
         "usage",
         Some("platform"),
@@ -636,6 +641,25 @@ fn create_reports_the_first_bad_value_in_the_tables_order() {
             "invalid_value",
             "class",
             msg_bad_class(" R"),
+        ),
+        // The label after either, and before the TTL (D210 Y9).
+        (
+            vec!["--project", "ok", "--label", "#abc", "--class", "r"],
+            "invalid_value",
+            "class",
+            msg_bad_class("r"),
+        ),
+        (
+            vec!["--project", "ok", "--label", "#abc", "--gpu", "a10g"],
+            "invalid_value",
+            "gpu",
+            msg_bad_gpu("a10g"),
+        ),
+        (
+            vec!["--project", "ok", "--ttl", "8", "--label", " #abc"],
+            "invalid_value",
+            "label",
+            msg_bad_label(" #abc"),
         ),
         (
             vec!["--project", "ok", "--ttl", "8"],

@@ -270,6 +270,34 @@ pub fn class(v: &str) -> Result<String, ValueError> {
 /// The classes a lease MAY ask for, normalized (D206 G4c).
 const CLASSES: [&str; 2] = ["c", "m"];
 
+/// A label, from v1.15: what a lease's host is for, a ticket or a keyword (lease-api.md, Label; D210
+/// Y9). A ticket is 1 to 6 digits, with or without one `#` before them, and its normal form is `#` and
+/// the number with at least four digits. A keyword is 1 to 40 letters, digits, `.`, `_` and `-`, starting
+/// with a letter, and its normal form is itself, trimmed, its case kept. The field is `label`.
+pub fn label(v: &str) -> Result<String, ValueError> {
+    let t = trim(v);
+    let digits = t.strip_prefix('#').unwrap_or(t);
+    if (1..=6).contains(&digits.len()) && digits.bytes().all(|b| b.is_ascii_digit()) {
+        return Ok(format!("#{:0>4}", digits.trim_start_matches('0')));
+    }
+    let b = t.as_bytes();
+    if (1..=40).contains(&b.len())
+        && b[0].is_ascii_alphabetic()
+        && b.iter()
+            .all(|c| c.is_ascii_alphanumeric() || matches!(c, b'.' | b'_' | b'-'))
+    {
+        return Ok(t.to_owned());
+    }
+    Err(invalid(
+        "label",
+        format!(
+            "Label {} is not a label. Give a ticket, 1 to 6 digits with or without '#', or a \
+             keyword of 1 to 40 letters, digits, '.', '_' and '-' that starts with a letter.",
+            quote(v)
+        ),
+    ))
+}
+
 /// A repository, from v1.13: `<owner>/<name>` (lease-api.md, Repository). The owner is 1 to 39 letters,
 /// digits and `-`, starting and ending with a letter or digit; the name is 1 to 100 letters, digits,
 /// `.`, `_` and `-`, and neither `.` nor `..`. Normal form: trimmed, its case kept. The field is
@@ -527,6 +555,110 @@ mod tests {
         assert_eq!(
             class(" R ").unwrap_err().message,
             "Class ' R ' is not a class that agentspace offers. Use c or m."
+        );
+    }
+
+    #[test]
+    fn a_label_that_is_a_ticket_is_a_hash_and_at_least_four_digits() {
+        for (given, normal) in [
+            ("5", "#0005"),
+            ("#5", "#0005"),
+            ("0005", "#0005"),
+            ("#000005", "#0005"),
+            ("000005", "#0005"),
+            ("0553", "#0553"),
+            ("#0553", "#0553"),
+            (" 553\n", "#0553"),
+            ("12345", "#12345"),
+            ("012345", "#12345"),
+            ("#999999", "#999999"),
+            // The form alone is read, so the ticket 0 is one.
+            ("0", "#0000"),
+            ("000000", "#0000"),
+        ] {
+            assert_eq!(label(given).as_deref(), Ok(normal), "{given:?}");
+        }
+    }
+
+    #[test]
+    fn a_label_that_is_a_keyword_is_kept_as_typed() {
+        let longest = format!("a{}", "9".repeat(39));
+        for keyword in [
+            "security_test",
+            "Security_Test",
+            "architect",
+            "a",
+            "Z",
+            "v1.15-T02",
+            "a.",
+            "a--",
+            longest.as_str(),
+        ] {
+            assert_eq!(label(keyword).as_deref(), Ok(keyword));
+            assert_eq!(
+                label(&format!("\u{3000}{keyword}\t")).as_deref(),
+                Ok(keyword)
+            );
+        }
+    }
+
+    #[test]
+    fn any_other_label_is_refused_and_none_is_guessed_at() {
+        let too_long = format!("a{}", "b".repeat(40));
+        for bad in [
+            "",
+            " ",
+            "#",
+            "# 5",
+            "##5",
+            "5#",
+            "1234567",
+            "#1234567",
+            "0000005",
+            "#abc",
+            "5a",
+            "0x5",
+            "-5",
+            "+5",
+            "5.0",
+            "-x",
+            "_x",
+            ".x",
+            "a b",
+            "a,b",
+            "a=b",
+            "a'b",
+            "a\"b",
+            "a/b",
+            "a#5",
+            too_long.as_str(),
+            "\u{e9}tude",
+            "caf\u{e9}",
+            // Digits that are not ASCII's.
+            "\u{0665}",
+            "\u{ff15}",
+            "a\u{feff}",
+            "\u{feff}0553",
+            "a\nb",
+        ] {
+            let e = label(bad).unwrap_err();
+            assert_eq!(e.code, ValueCode::InvalidValue, "{bad:?}");
+            assert_eq!(e.field, "label");
+            assert_eq!(
+                e.message,
+                format!(
+                    "Label {} is not a label. Give a ticket, 1 to 6 digits with or without '#', or \
+                     a keyword of 1 to 40 letters, digits, '.', '_' and '-' that starts with a \
+                     letter.",
+                    quote(bad)
+                )
+            );
+        }
+        // Written out, with the value as given and not as normalized.
+        assert_eq!(
+            label(" #abc ").unwrap_err().message,
+            "Label ' #abc ' is not a label. Give a ticket, 1 to 6 digits with or without '#', or a \
+             keyword of 1 to 40 letters, digits, '.', '_' and '-' that starts with a letter."
         );
     }
 

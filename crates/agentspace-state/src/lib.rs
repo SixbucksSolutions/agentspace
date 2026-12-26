@@ -106,6 +106,12 @@ pub struct Record {
     /// as `None` and is written back byte for byte. Only `create` sets it, never beside `gpu`. A program
     /// that does not know it refuses a file that holds it.
     pub class: Option<String>,
+    /// What the lease's host is for, from `create --label` (docs/state.md, What a label adds; D210 Y9):
+    /// a ticket, `#` and at least four digits, or a keyword. Stored, and printed in the lease document,
+    /// right before `ttl_seconds`, on a lease of any kind, and left out when none was given, so a record
+    /// written before it was built reads as `None` and is written back byte for byte. Only `create` sets
+    /// it. A program that does not know it refuses a file that holds it.
+    pub label: Option<String>,
     /// The lease's recorded proof of life (docs/state.md, What a recorded touch adds; D153 F11,
     /// D156 T10): a UTC time in the record's time form, stored right after `created_at`, in the
     /// lease state file alone and never in the lease document or any other output. A record without
@@ -287,6 +293,7 @@ fn record_from(v: &Value) -> Option<Record> {
         resident,
         gpu: optional("gpu")?,
         class: optional("class")?,
+        label: optional("label")?,
         id: text(o, "id")?,
         project: text(o, "project")?,
         state: text(o, "state")?,
@@ -306,7 +313,8 @@ fn record_from(v: &Value) -> Option<Record> {
 
 /// The members of a record that a lease document shares, as stored, in lease-api.md's order
 /// (Fields): `sized_for` right after `size`, then `resident` on a resident lease alone (D138 R2),
-/// or `gpu` on a GPU lease alone (D206 G2), or `class` on a class lease alone (D206 G4c).
+/// or `gpu` on a GPU lease alone (D206 G2), or `class` on a class lease alone (D206 G4c), and then
+/// `label` on any lease that has one (D210 Y9).
 /// `driver`, `plan` and `plan_source` are never among them (D1; pin P25).
 fn base_members(r: &Record) -> Map<String, Value> {
     let mut o = Map::new();
@@ -327,6 +335,9 @@ fn base_members(r: &Record) -> Map<String, Value> {
     }
     if let Some(c) = &r.class {
         o.insert("class".into(), c.clone().into());
+    }
+    if let Some(l) = &r.label {
+        o.insert("label".into(), l.clone().into());
     }
     o.insert("ttl_seconds".into(), r.ttl_seconds.into());
     o.insert("created_at".into(), r.created_at.clone().into());
@@ -554,6 +565,10 @@ fn push_record(out: &mut String, r: &Record) {
     if let Some(c) = &r.class {
         push_member(out, &mut first, "class", |o| push_string(o, c));
     }
+    // On a lease of any kind that was given one (state.md, What a label adds; D210 Y9).
+    if let Some(l) = &r.label {
+        push_member(out, &mut first, "label", |o| push_string(o, l));
+    }
     push_member(out, &mut first, "ttl_seconds", |o| {
         o.push_str(&r.ttl_seconds.to_string())
     });
@@ -775,6 +790,7 @@ mod tests {
             resident: false,
             gpu: None,
             class: None,
+            label: None,
             touched_at: None,
         }
     }
@@ -788,6 +804,7 @@ mod tests {
             resident: false,
             gpu: None,
             class: None,
+            label: None,
             ..plain()
         }
     }
@@ -1015,6 +1032,7 @@ mod tests {
             resident: false,
             gpu: None,
             class: None,
+            label: None,
             ..too_large()
         };
         assert_eq!(change(without), not_valid);
@@ -1824,6 +1842,115 @@ mod tests {
             },
         ] {
             assert_eq!(serialize(&one(refused)).unwrap_err(), not_valid);
+        }
+    }
+
+    // A lease with a label (state.md, What a label adds; D210 Y9).
+
+    /// One lease of each kind there is.
+    fn each_kind() -> [Record; 6] {
+        [
+            plain(),
+            ready(plain()),
+            planned(),
+            resident(),
+            with_gpu(),
+            with_class(),
+        ]
+    }
+
+    /// A label is written right before `ttl_seconds` on a lease of any kind, and read back as it was.
+    #[test]
+    fn a_label_is_written_before_the_ttl_on_a_lease_of_any_kind_and_read_back() {
+        for label in ["#0005", "#0553", "#12345", "#999999", "a", "Security_Test"] {
+            for before in each_kind() {
+                let before = Record {
+                    label: Some(label.to_string()),
+                    ..before
+                };
+                let text = text_of(&one(before.clone()));
+                assert!(
+                    text.contains(&format!(",\"label\":\"{label}\",\"ttl_seconds\":")),
+                    "{text}"
+                );
+                let doc = lease_document(&before, at(CREATED));
+                assert_eq!(doc["label"], label);
+                let keys: Vec<&String> = doc.as_object().unwrap().keys().collect();
+                let ttl = keys.iter().position(|k| *k == "ttl_seconds").unwrap();
+                assert_eq!(keys[ttl - 1], "label", "{doc}");
+                assert!(validate_output(OutputKind::Lease, &doc), "{doc}");
+                let list = list_document(&one(before.clone()), None, &[], at(CREATED));
+                assert_eq!(list["leases"][0], doc);
+                assert!(validate_output(OutputKind::LeaseList, &list));
+                assert_eq!(parse(text.as_bytes()).unwrap().leases, [before]);
+            }
+        }
+    }
+
+    /// A record without the member reads as one with no label, and neither it nor its document gains a
+    /// byte.
+    #[test]
+    fn a_record_without_a_label_reads_as_none_and_is_written_as_before() {
+        for before in each_kind() {
+            let text = text_of(&one(before.clone()));
+            assert!(!text.contains("label"), "{text}");
+            let file = parse(text.as_bytes()).unwrap();
+            assert_eq!(file.leases, [before]);
+            assert_eq!(text_of(&file), text);
+            assert!(
+                lease_document(&file.leases[0], at(CREATED))
+                    .get("label")
+                    .is_none()
+            );
+        }
+    }
+
+    /// A stored label that is not in its one form makes the file not valid, and none is written.
+    #[test]
+    fn a_label_out_of_its_form_is_refused() {
+        let labelled = |label: &str| {
+            one(Record {
+                label: Some(label.to_string()),
+                ..plain()
+            })
+        };
+        let text = text_of(&labelled("#0553"));
+        for to in [
+            "null",
+            "true",
+            "553",
+            "[\"#0553\"]",
+            "\"\"",
+            "\"#553\"",
+            "\"#00553\"",
+            "\"#055300\"",
+            "\"#1234567\"",
+            "\"0553\"",
+            "\"#abcd\"",
+            "\"#\"",
+            "\"5a\"",
+            "\"a b\"",
+            "\"a=b\"",
+            "\"a,b\"",
+            "\"-a\"",
+            "\"a\\n\"",
+            "\"#0553\\n\"",
+        ] {
+            let bad = text.replace("\"#0553\"", to);
+            assert_ne!(bad, text);
+            assert_eq!(
+                parse(bad.as_bytes()),
+                Err(NotValid(WHY_FILE.to_string())),
+                "{to}"
+            );
+        }
+        let too_long = "a".repeat(41);
+        for bad in ["", "#553", "#00553", "0553", "#abcd", too_long.as_str()] {
+            assert_eq!(
+                serialize(&labelled(bad)).unwrap_err(),
+                NotValid(WHY_CHANGE.to_string()),
+                "{bad}"
+            );
         }
     }
 

@@ -26,6 +26,7 @@ pub(crate) fn name_host(
     let host = Named {
         home: Some(&crate::deploy::full_home(ctx)),
         state_dir: state_dir.as_deref(),
+        now: agentspace_state::now(),
         key,
     };
     let named = tagging(&host).and_then(|tagging| {

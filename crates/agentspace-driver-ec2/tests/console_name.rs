@@ -1,5 +1,6 @@
 //! The two tags that name a host in the EC2 console, against stand-ins for the AWS CLI in throwaway
-//! folders (docs/operator.md, "The host's name in the EC2 console"; D210; E1.15-T02-S14, #0585).
+//! folders (docs/operator.md, "The host's name in the EC2 console"; D210; E1.15-T02-S14, #0585, and,
+//! for a lease's label, E1.15-T02-S15, #0586).
 //!
 //! RFC 2119 keywords, and the capitals are load-bearing.
 //!
@@ -14,15 +15,19 @@ use agentspace_driver_ec2::console_name::{
     BOUND, Named, NotNamed, create_warning, form, last_part, name_within, tag_args, tagging,
 };
 use agentspace_hosts::HostKey;
+use agentspace_state::{Reason, Record, Ssh, StateFile, format_time, serialize};
 use aws_stand_in::{AWS_VAR, AwsStandIn, EXPIRED};
 use std::ffi::OsString;
 use std::fs;
-use std::path::Path;
+use std::path::{Path, PathBuf};
 use std::time::{Duration, Instant};
 
 const LINUX_ARM: &str = "linux/arm64";
 const LINUX_AMD: &str = "linux/amd64";
 const WINDOWS: &str = "windows/amd64";
+
+/// The reading's time of every naming here: 2026-12-26T15:00:00Z.
+const NOW: i64 = 1_798_297_200;
 
 /// The made-up instance numbered `n`.
 fn instance(n: usize) -> String {
@@ -91,6 +96,34 @@ impl Home {
         );
     }
 
+    /// The state folder, which need not be there.
+    fn state(&self) -> PathBuf {
+        self.path().join(".agentspace")
+    }
+
+    /// Records these leases, in this order.
+    fn leases(&self, leases: &[Record]) {
+        let file = StateFile {
+            leases: leases.to_vec(),
+        };
+        let text = String::from_utf8(serialize(&file).unwrap()).unwrap();
+        self.put("leases.json", &text);
+    }
+
+    /// The last part of the name of `swim`'s host on `platform`.
+    fn part(&self, platform: &str) -> Option<String> {
+        self.part_in(platform, Some(&self.state()))
+    }
+
+    fn part_in(&self, platform: &str, state_dir: Option<&Path>) -> Option<String> {
+        last_part(&Named {
+            home: Some(self.path()),
+            state_dir,
+            now: NOW,
+            key: &HostKey::new("swim", platform),
+        })
+    }
+
     /// What naming the host of `swim` on `platform` ends as, with `aws` as the AWS CLI.
     fn name(&self, platform: &str, aws: &AwsStandIn, bound: Duration) -> Result<(), NotNamed> {
         name_with(Some(self.path()), platform, aws.value(), bound)
@@ -104,9 +137,11 @@ fn name_with(
     bound: Duration,
 ) -> Result<(), NotNamed> {
     let key = HostKey::new("swim", platform);
+    let state = home.map(|home| home.join(".agentspace"));
     let host = Named {
         home,
-        state_dir: None,
+        state_dir: state.as_deref(),
+        now: NOW,
         key: &key,
     };
     name_within(
@@ -190,17 +225,268 @@ fn the_arguments_are_the_instance_and_one_for_each_tag() {
 fn the_last_part_is_the_platforms_place_in_the_projects_entry() {
     let home = Home::new();
     home.list(&[WINDOWS, LINUX_ARM]);
-    let part = |platform: &str| {
-        let key = HostKey::new("swim", platform);
-        last_part(&Named {
-            home: Some(home.path()),
-            state_dir: None,
-            key: &key,
-        })
-    };
-    assert_eq!(part(WINDOWS).as_deref(), Some("host-001"));
-    assert_eq!(part(LINUX_ARM).as_deref(), Some("host-002"));
-    assert_eq!(part(LINUX_AMD), None);
+    assert_eq!(home.part(WINDOWS).as_deref(), Some("host-001"));
+    assert_eq!(home.part(LINUX_ARM).as_deref(), Some("host-002"));
+    assert_eq!(home.part(LINUX_AMD), None);
+}
+
+// ---- What a lease's label says (D210 Y9) ---------------------------------------------------------
+
+/// The lease numbered `n` of `swim`, stored as `state`, with `label`, made `age` seconds before [`NOW`]
+/// and, once it was `ready`, good for an hour after it.
+fn lease(n: u8, platform: &str, state: &str, label: Option<&str>, age: i64) -> Record {
+    let id = format!("{n:08x}-0000-4000-8000-000000000000");
+    let was_ready = matches!(state, "ready" | "released");
+    Record {
+        sized_for: None,
+        plan: None,
+        plan_source: None,
+        resident: false,
+        gpu: None,
+        class: None,
+        label: label.map(str::to_owned),
+        touched_at: None,
+        project: "swim".to_owned(),
+        state: state.to_owned(),
+        platform: platform.to_owned(),
+        profile: "agent-linux".to_owned(),
+        size: "m".to_owned(),
+        ttl_seconds: 3600,
+        created_at: format_time(NOW - age),
+        expires_at: was_ready.then(|| format_time(NOW + 3600)),
+        released_at: (state == "released").then(|| format_time(NOW - 1)),
+        ssh: (state == "ready").then(|| Ssh {
+            host_alias: format!("agentspace-swim-{}", &id[..8]),
+            user: "agent".to_owned(),
+        }),
+        reasons: (state == "unsatisfiable").then(|| {
+            vec![Reason {
+                code: "no_capacity".to_owned(),
+                message: "No capacity.".to_owned(),
+            }]
+        }),
+        driver: Some("ec2".to_owned()),
+        id,
+    }
+}
+
+/// A lease with a ticket, one with a keyword and one with neither each give the whole call, on a host
+/// of each system: the label is a part of one argument.
+#[test]
+fn a_ready_leases_label_is_in_the_call_and_the_number_without_one() {
+    for (platform, system) in [(LINUX_ARM, "Linux/arm64"), (WINDOWS, "Win/amd64")] {
+        for (label, last) in [
+            (Some("#0553"), "#0553"),
+            (Some("security_test"), "security_test"),
+            (None, "host-001"),
+        ] {
+            let home = Home::new();
+            home.list(&[platform]);
+            home.hosts(&[(platform, Some(&instance(7)), None)]);
+            home.leases(&[lease(1, platform, "ready", label, 60)]);
+            let aws = AwsStandIn::works(&home.path().join("aws"));
+            assert_eq!(home.name(platform, &aws, BOUND), Ok(()));
+            assert_eq!(aws.starts(), 1);
+            let name = format!("agentspace - project: swim - {system} - {last}");
+            assert_eq!(aws.args(), call("us-east-2", &instance(7), Some(&name)));
+        }
+    }
+}
+
+/// The newest `ready` lease that has a label names the host, wherever it stands in the file, and a newer
+/// one without a label takes nothing from it.
+#[test]
+fn the_newest_ready_lease_with_a_label_names_the_host() {
+    let home = Home::new();
+    home.list(&[LINUX_ARM]);
+    let old = lease(1, LINUX_ARM, "ready", Some("old"), 300);
+    let newer = lease(2, LINUX_ARM, "ready", Some("newer"), 200);
+    let none = lease(3, LINUX_ARM, "ready", None, 100);
+    for order in [
+        [&old, &newer, &none],
+        [&newer, &old, &none],
+        [&none, &newer, &old],
+        [&none, &old, &newer],
+    ] {
+        home.leases(&order.map(Clone::clone));
+        assert_eq!(home.part(LINUX_ARM).as_deref(), Some("newer"));
+    }
+}
+
+/// Of two leases of one second, the later in the file is the newest.
+#[test]
+fn of_two_leases_of_one_second_the_later_in_the_file_names_the_host() {
+    let home = Home::new();
+    let a = lease(1, LINUX_ARM, "ready", Some("a"), 60);
+    let b = lease(2, LINUX_ARM, "ready", Some("b"), 60);
+    home.leases(&[a.clone(), b.clone()]);
+    assert_eq!(home.part(LINUX_ARM).as_deref(), Some("b"));
+    home.leases(&[b, a]);
+    assert_eq!(home.part(LINUX_ARM).as_deref(), Some("a"));
+}
+
+#[test]
+fn a_pending_leases_label_is_not_used() {
+    let home = Home::new();
+    home.list(&[LINUX_ARM]);
+    let ready = lease(1, LINUX_ARM, "ready", Some("ready"), 300);
+    let pending = lease(2, LINUX_ARM, "pending", Some("pending"), 60);
+    home.leases(std::slice::from_ref(&pending));
+    assert_eq!(home.part(LINUX_ARM).as_deref(), Some("host-001"));
+    home.leases(&[ready, pending]);
+    assert_eq!(home.part(LINUX_ARM).as_deref(), Some("ready"));
+}
+
+/// A stored `ready` lease is expired from its `expires_at`, to the second.
+#[test]
+fn an_expired_leases_label_is_not_used() {
+    let home = Home::new();
+    home.list(&[LINUX_ARM]);
+    for (expires, last) in [(-60, "host-001"), (0, "host-001"), (1, "#0553")] {
+        let mut l = lease(1, LINUX_ARM, "ready", Some("#0553"), 300);
+        l.expires_at = Some(format_time(NOW + expires));
+        home.leases(&[l]);
+        assert_eq!(home.part(LINUX_ARM).as_deref(), Some(last), "{expires}");
+    }
+}
+
+#[test]
+fn a_released_leases_label_is_not_used() {
+    let home = Home::new();
+    home.list(&[LINUX_ARM]);
+    let released = lease(2, LINUX_ARM, "released", Some("released"), 60);
+    home.leases(std::slice::from_ref(&released));
+    assert_eq!(home.part(LINUX_ARM).as_deref(), Some("host-001"));
+    home.leases(&[lease(1, LINUX_ARM, "ready", Some("ready"), 300), released]);
+    assert_eq!(home.part(LINUX_ARM).as_deref(), Some("ready"));
+}
+
+#[test]
+fn an_unsatisfiable_leases_label_is_not_used() {
+    let home = Home::new();
+    home.list(&[LINUX_ARM]);
+    home.leases(&[lease(1, LINUX_ARM, "unsatisfiable", Some("#0553"), 60)]);
+    assert_eq!(home.part(LINUX_ARM).as_deref(), Some("host-001"));
+}
+
+/// Each platform's host is named by its own leases, though the other's lease is the newer.
+#[test]
+fn another_platforms_label_is_not_used() {
+    let home = Home::new();
+    home.list(&[LINUX_ARM, WINDOWS, LINUX_AMD]);
+    home.leases(&[
+        lease(1, LINUX_ARM, "ready", Some("arm"), 300),
+        lease(2, WINDOWS, "ready", Some("win"), 60),
+    ]);
+    assert_eq!(home.part(LINUX_ARM).as_deref(), Some("arm"));
+    assert_eq!(home.part(WINDOWS).as_deref(), Some("win"));
+    assert_eq!(home.part(LINUX_AMD).as_deref(), Some("host-003"));
+}
+
+#[test]
+fn another_projects_label_is_not_used() {
+    let home = Home::new();
+    home.list(&[LINUX_ARM]);
+    let mut other = lease(1, LINUX_ARM, "ready", Some("other"), 60);
+    other.project = "demo".to_owned();
+    home.leases(&[other]);
+    assert_eq!(home.part(LINUX_ARM).as_deref(), Some("host-001"));
+}
+
+/// A lease of another driver is on another host. One with no driver, as a v0 record, is on this one.
+#[test]
+fn another_drivers_label_is_not_used() {
+    let home = Home::new();
+    home.list(&[LINUX_ARM]);
+    for (driver, last) in [(Some("other"), "host-001"), (None, "#0553")] {
+        let mut l = lease(1, LINUX_ARM, "ready", Some("#0553"), 60);
+        l.driver = driver.map(str::to_owned);
+        home.leases(&[l]);
+        assert_eq!(home.part(LINUX_ARM).as_deref(), Some(last), "{driver:?}");
+    }
+}
+
+/// A label needs no number: it names a host whose project list is missing, unreadable or without it.
+#[test]
+fn a_label_names_a_host_that_has_no_number() {
+    for list in [
+        None,
+        Some("{not json"),
+        Some(r#"{"version":0,"projects":[]}"#),
+    ] {
+        let home = Home::new();
+        if let Some(list) = list {
+            home.put("projects.json", list);
+        }
+        home.leases(&[lease(1, LINUX_ARM, "ready", Some("#0553"), 60)]);
+        assert_eq!(home.part(LINUX_ARM).as_deref(), Some("#0553"), "{list:?}");
+    }
+}
+
+/// Leases that cannot be read may hold a purpose, so the `Name` is left as it is, though the host has a
+/// number: the other tag is set alone.
+#[test]
+fn leases_that_cannot_be_read_leave_the_name_and_set_the_other_tag_alone() {
+    let good = lease(1, LINUX_ARM, "ready", Some("#0553"), 60);
+    let bytes = serialize(&StateFile { leases: vec![good] }).unwrap();
+    let good = String::from_utf8(bytes).unwrap();
+    let spoil: [(&str, Put<'_>); 4] = [
+        ("Not JSON", &|h| h.put("leases.json", "{not json")),
+        ("Cut short", &|h| {
+            h.put("leases.json", &good[..good.len() / 2]);
+        }),
+        ("A label out of its form", &|h| {
+            h.put("leases.json", &good.replace("#0553", "#553"));
+        }),
+        ("A folder", &|h| {
+            fs::create_dir(h.state().join("leases.json")).unwrap();
+        }),
+    ];
+    for (what, spoil) in spoil {
+        let home = Home::new();
+        home.list(&[LINUX_ARM]);
+        home.hosts(&[(LINUX_ARM, Some(&instance(7)), None)]);
+        spoil(&home);
+        let aws = AwsStandIn::works(&home.path().join("aws"));
+        assert_eq!(home.name(LINUX_ARM, &aws, BOUND), Ok(()), "{what}");
+        assert_eq!(aws.starts(), 1, "{what}");
+        assert_eq!(aws.args(), call("us-east-2", &instance(7), None), "{what}");
+    }
+    // A state folder that cannot be used, and one that is a file.
+    let home = Home::new();
+    home.list(&[LINUX_ARM]);
+    assert_eq!(home.part_in(LINUX_ARM, None), None);
+    let file = home.state().join("projects.json");
+    assert_eq!(home.part_in(LINUX_ARM, Some(&file)), None);
+}
+
+/// No lease state file, and no state folder, are no lease, and the number is known to be right.
+#[test]
+fn a_missing_lease_state_file_or_folder_is_no_lease() {
+    let home = Home::new();
+    home.list(&[LINUX_ARM]);
+    let nowhere = home.path().join("no-such").join("folder");
+    for state in [home.state(), nowhere] {
+        assert_eq!(
+            home.part_in(LINUX_ARM, Some(&state)).as_deref(),
+            Some("host-001")
+        );
+        assert!(!state.join("leases.lock").exists());
+    }
+    assert!(!home.path().join("no-such").exists());
+}
+
+/// The leases are read while another command holds `leases.lock`, with no wait for it.
+#[test]
+fn a_held_lease_state_lock_is_not_waited_for() {
+    let home = Home::new();
+    home.list(&[LINUX_ARM]);
+    home.leases(&[lease(1, LINUX_ARM, "ready", Some("#0553"), 60)]);
+    let _held = agentspace_state::lock(&home.state()).unwrap();
+    let began = Instant::now();
+    assert_eq!(home.part(LINUX_ARM).as_deref(), Some("#0553"));
+    // A lock that is waited for is waited for 30 seconds.
+    assert!(began.elapsed() < Duration::from_secs(15));
 }
 
 // ---- The call ------------------------------------------------------------------------------------
@@ -362,7 +648,7 @@ fn a_host_whose_instance_is_not_known_is_not_named_and_makes_no_call() {
     assert_eq!(aws.starts(), 0, "No home");
 }
 
-/// Naming a host writes nothing in the home, and needs no lock of the registry's.
+/// Naming a host writes nothing in the home, and takes no lock of the registry's or of the leases'.
 #[test]
 fn naming_a_host_writes_no_file() {
     let home = Home::new();
@@ -371,7 +657,8 @@ fn naming_a_host_writes_no_file() {
     let key = HostKey::new("swim", LINUX_ARM);
     let made = tagging(&Named {
         home: Some(home.path()),
-        state_dir: None,
+        state_dir: Some(&home.state()),
+        now: NOW,
         key: &key,
     })
     .unwrap();

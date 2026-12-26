@@ -1,0 +1,13 @@
+diff --git a/crates/agentspace-values/src/lib.rs b/crates/agentspace-values/src/lib.rs
+index 2b367e6..ef6d8b5 100644
+--- a/crates/agentspace-values/src/lib.rs
++++ b/crates/agentspace-values/src/lib.rs
+@@ -276,7 +276,7 @@ const CLASSES: [&str; 2] = ["c", "m"];
+ /// with a letter, and its normal form is itself, trimmed, its case kept. The field is `label`.
+ pub fn label(v: &str) -> Result<String, ValueError> {
+     let t = trim(v);
+-    let digits = t.strip_prefix('#').unwrap_or(t);
++    let digits = t.strip_prefix('#').unwrap_or("");
+     if (1..=6).contains(&digits.len()) && digits.bytes().all(|b| b.is_ascii_digit()) {
+         return Ok(format!("#{:0>4}", digits.trim_start_matches('0')));
+     }

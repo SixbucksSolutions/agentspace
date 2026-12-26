@@ -2782,6 +2782,7 @@ mod host_deploy_and_provision {
                 resident: false,
                 gpu: None,
                 class: None,
+                label: None,
                 touched_at: None,
                 id: format!("8d41b6a2-0c3e-4f57-a1d9-2e6b7c8f90{n:02x}"),
                 project: PROJECT.to_string(),
@@ -4945,6 +4946,36 @@ mod host_deploy_and_provision {
             }
         }
 
+        /// D210 Y9: a deploy names its host by the label of the newest `ready` lease there, a ticket or a
+        /// keyword. With leases that cannot be read it sets the other tag alone.
+        #[test]
+        fn a_deploy_names_its_host_by_the_label_of_a_ready_lease() {
+            const LEASE: &str = r#"{"version":0,"leases":[{"id":"8d41b6a2-0c3e-4f57-a1d9-2e6b7c8f9001","project":"example","state":"ready","platform":"linux/arm64","profile":"agent-linux","size":"m","label":"LABEL","ttl_seconds":3600,"created_at":"2026-11-23T10:00:00Z","expires_at":"2099-01-01T00:00:00Z","ssh":{"host_alias":"agentspace-example-8d41b6a2","user":"ubuntu"},"driver":"ec2"}]}"#;
+            let other_tag_alone = NAMED.replace(
+                "Key=Name,Value=agentspace - project: example - Linux/arm64 - host-001 | ",
+                "",
+            );
+            for (leases, want) in [
+                (
+                    LEASE.replace("LABEL", "#0553"),
+                    NAMED.replace("host-001", "#0553"),
+                ),
+                (
+                    LEASE.replace("LABEL", "architect"),
+                    NAMED.replace("host-001", "architect"),
+                ),
+                (LEASE.replace("\"label\":\"LABEL\",", ""), NAMED.to_string()),
+                ("not json".to_string(), other_tag_alone),
+            ] {
+                let w = world("name-label");
+                let file = home(&w).join(".agentspace").join("leases.json");
+                std::fs::write(file, leases).unwrap();
+                let aws = ScriptedAws::new(vec![status("UPDATE_COMPLETE"), outputs()]);
+                assert_eq!(deploy_host(&w, &aws, &FakeSay::default()).unwrap(), ID);
+                assert_eq!(tags(&aws), [want]);
+            }
+        }
+
         /// A deploy whose call fails has succeeded all the same, with one warning that holds nothing of
         /// AWS's.
         #[test]
@@ -6397,6 +6428,7 @@ mod host_deploy_and_provision {
             agentspace_state::Record {
                 gpu: gpu.map(str::to_string),
                 class: None,
+                label: None,
                 sized_for: None,
                 plan: None,
                 plan_source: None,
@@ -6851,6 +6883,7 @@ mod host_deploy_and_provision {
                 resident: false,
                 gpu: None,
                 class: None,
+                label: None,
                 touched_at: None,
                 id: "8d41b6a2-0c3e-4f57-a1d9-2e6b7c8f9001".to_string(),
                 project: PROJECT.to_string(),
@@ -8102,6 +8135,7 @@ mod host_deploy_and_provision {
                 resident: false,
                 gpu: None,
                 class: None,
+                label: None,
                 touched_at: None,
                 id: format!("8d41b6a2-0c3e-4f57-a1d9-2e6b7c8f90{n:02x}"),
                 project: project.to_string(),

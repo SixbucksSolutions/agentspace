@@ -1,10 +1,12 @@
 #Requires -Version 7
 # RFC 2119 keywords in these comments; the capitals are load-bearing.
 #
-# Conformance check of how the operator names a host in the EC2 console (E1.15-T02-S14, #0585; D210 Y1, Y2, Y4), run through the test
-# seam (docs/operator.md, "The host's name in the EC2 console" and "The test seam"). From v1.15 a deploy that succeeded, a person's or a
+# Conformance check of how the operator names a host in the EC2 console (E1.15-T02-S14, #0585; D210 Y1, Y2, Y4; E1.15-T02-S15, #0586;
+# D210 Y9), run through the test seam (docs/operator.md, "The host's name in the EC2 console" and "The test seam"). From v1.15 a deploy that succeeded, a person's or a
 # provisioning run's, makes one `aws ec2 create-tags` call once the instance is recorded, and a run whose placing step made a lease
-# ready makes one after it. A call that fails is one warning and, in a run, one log line, and fails nothing.
+# ready makes one after it. A call that fails is one warning and, in a run, one log line, and fails nothing. What the host is for is
+# the label of the newest live `ready` lease on it that has one, and with none its number. A lease state file that cannot be read, or
+# is not valid, leaves the `Name` as it is.
 #
 # What it does: each case makes its own throwaway home (the harness's, with a throwaway CA) and the stand-ins of
 # host-provision-common.ps1, runs one `deploy` or `provision`, and reads the calls the stand-ins logged, in order, with stderr, the exit
@@ -22,9 +24,19 @@
 # - nt9-failure-fails-run: a call that fails, fails the run.
 # - nt13-region-default: the call goes to us-east-2 whatever the host's record says.
 # - nt14-id-in-warning: the warning holds the instance ID.
+# And of labels (docs/conformance.md, "v1.15-T02-S15's cases and plants"):
+# - lb10-oldest-label: the oldest live `ready` lease's label names the host.
+# - lb11-pending-label, lb12-expired-label, lb13-released-label: the label of a lease in that state is used.
+# - lb14-other-platform-label, lb15-other-project-label: the label of a lease on another host is used.
+# - lb16-number-over-label: the number is written though there is a label.
+# - lb17-number-though-unreadable: the number is written though the lease state file cannot be read or is not valid.
+# - lb18-reads-under-the-lock: the leases are read under the lease state lock, waited for up to 30 seconds, and read all the same after.
 #
 # The cases, by -Case: updated, created, second, unlisted, region, refused, expired (a person's deploy); placed, none, quick, run-refused
-# (a provisioning run). A host whose record is gone when a run names it is test-unmet-host-provision-success.ps1's.
+# (a provisioning run); and of labels, label-ticket, label-keyword, label-newest, label-unlisted, label-pending, label-expired,
+# label-released, label-platform, label-project, label-text, label-member, label-folder, label-locked (a person's deploy), label-placed,
+# label-older, label-quick (a provisioning run). A run's own lease state file that is not valid is
+# test-unmet-host-provision-size.ps1's: such a run ends before it names anything. A host whose record is gone when a run names it is test-unmet-host-provision-success.ps1's.
 #
 # SAFETY. The harness points USERPROFILE, HOME, LOCALAPPDATA and APPDATA into the throwaway home and removes every
 # AWS credential. Before any program that can reach AWS starts, the check confirms under the same environment that
@@ -81,16 +93,43 @@ function Initialize-HnHome($H, [string]$Record, [string]$List) {
   New-HpClaudeMd $H
   New-HpFakeLocalswim -H $H | Out-Null
 }
+# One stored lease with a label ('' for none), in state.md's order, made at $CreatedAt, long ago. A `ready` one is live unless -Expired.
+# **A `ready` one with no alias file, beside a lease that the run places, MUST have -Soon**, so that it expires first: the project's
+# stable alias follows the lease that expires last and copies its alias file (docs/state.md, "A project's stable alias"), and with
+# none to copy the run logs `place alias failed`.
+function New-HnLease([string]$Id, [string]$State, [string]$Label = '', [string]$Project = 'agentspace', [string]$Platform = 'linux/arm64', [string]$CreatedAt = '2026-11-21T00:00:00Z', [switch]$Expired, [switch]$Soon) {
+  $r = [ordered]@{ id = $Id; project = $Project; state = $State; platform = $Platform; profile = 'agent-linux'; size = 'm' }
+  if ($Label) { $r['label'] = $Label }
+  $r['ttl_seconds'] = 3600
+  $r['created_at'] = $CreatedAt
+  if ($State -cne 'pending') {
+    $r['expires_at'] = if ($Expired) { '2026-11-21T01:00:00Z' }
+    elseif ($Soon) { [DateTime]::UtcNow.AddMinutes(30).ToString("yyyy-MM-dd'T'HH:mm:ss'Z'", [Globalization.CultureInfo]::InvariantCulture) }
+    else { '2099-01-01T00:00:00Z' }
+  }
+  if ($State -ceq 'released') { $r['released_at'] = '2026-11-21T00:10:00Z' }
+  if ($State -ceq 'ready') { $r['ssh'] = [ordered]@{ host_alias = "agentspace-$Project-$($Id.Substring(0, 8))"; user = 'ubuntu' } }
+  $r['driver'] = 'ec2'
+  $r
+}
+# Writes the lease state file with the records given, which MUST be valid: a case that wants one that is not writes its text itself.
+function Set-HnLeases($H, $Records) {
+  $json = ConvertTo-Json -InputObject ([ordered]@{ version = 0; leases = @($Records) }) -Compress -Depth 8
+  if (-not (Test-ConformanceSchema -Json $json -Schema 'state/leases.state.schema.json')) { throw 'The case wrote a lease state file that does not validate against its schema.' }
+  Set-HpLeases $H $Records
+}
 
 # ---- What a case compares ----------------------------------------------------------------------------------------------
 function Get-HnTagCalls($Calls) { @($Calls | Where-Object { $_['kind'] -eq 'aws' -and (Get-HpCallName $_) -ceq $tagCall }) }
 # Each naming call has exactly the arguments the spec gives, in order, each whole, and there are $Count of them.
-function Add-HnCallProblems($P, $Calls, [int]$Count, [string]$Platform = 'linux/arm64', [int]$Number = 1, [string]$Region = 'us-east-2') {
+# -Labels is the label each call names the host by, in the calls' order, '' for the number; the last one stands for every call after it.
+function Add-HnCallProblems($P, $Calls, [int]$Count, [string]$Platform = 'linux/arm64', [int]$Number = 1, [string]$Region = 'us-east-2', [string[]]$Labels = @('')) {
   $tags = @(Get-HnTagCalls $Calls)
   if ($tags.Count -ne $Count) { $P.Add("ec2 create-tags was called $($tags.Count) time(s), not $Count") }
-  $want = Get-CnCallArguments -InstanceId $hostId -Project 'agentspace' -Platform $Platform -Number $Number -Region $Region
-  foreach ($c in $tags) {
-    $got = @($c['a'])
+  for ($n = 0; $n -lt $tags.Count; $n++) {
+    $label = $Labels[[Math]::Min($n, $Labels.Count - 1)]
+    $want = Get-CnCallArguments -InstanceId $hostId -Project 'agentspace' -Platform $Platform -Number $Number -Label $label -Region $Region
+    $got = @($tags[$n]['a'])
     if ($got.Count -ne $want.Count) { $P.Add("The naming call has $($got.Count) arguments, not $($want.Count)"); continue }
     for ($i = 0; $i -lt $want.Count; $i++) { if ([string]$got[$i] -cne $want[$i]) { $P.Add("Argument $($i + 1) of the naming call is not '$($want[$i])': it is '$($got[$i])'") } }
   }
@@ -101,6 +140,15 @@ function Add-HnPlaceProblems($P, $Calls, [switch]$Create) {
   $got = @(Get-HpSequence $Calls | Select-Object -First $want.Count)
   if (($got -join ',') -cne ($want -join ',')) { $P.Add("The first calls are not $($want -join ', '): they are $($got -join ', ')") }
 }
+# The naming call came within 25 seconds of the call before it, by the time each stand-in logged: the program waits 30 for the lease
+# state lock, and both are a pwsh's start apart when it waits for nothing.
+function Add-HnPromptProblems($P, $Calls) {
+  for ($i = 1; $i -lt $Calls.Count; $i++) {
+    if ($Calls[$i]['kind'] -ne 'aws' -or (Get-HpCallName $Calls[$i]) -cne $tagCall) { continue }
+    $gap = [TimeSpan]::FromTicks([long]$Calls[$i]['t'] - [long]$Calls[$i - 1]['t']).TotalSeconds
+    if ($gap -ge 25) { $P.Add("The naming call came $([int]$gap) seconds after the call before it: it waited for the lease state lock") }
+  }
+}
 # `cloudformation deploy` has the one tag it always had, project=<stack>, and nothing of the two.
 function Add-HnDeployArgumentProblems($P, $Calls, [string]$Platform = 'linux/arm64') {
   $deploys = @($Calls | Where-Object { $_['kind'] -eq 'aws' -and (Get-HpCallName $_) -ceq 'aws cloudformation deploy' })
@@ -109,11 +157,13 @@ function Add-HnDeployArgumentProblems($P, $Calls, [string]$Platform = 'linux/arm
   $at = [Array]::IndexOf($a, '--tags')
   if ($at -lt 0 -or $at + 1 -ge $a.Count -or $a[$at + 1] -cne "project=$(Get-PfStack 'agentspace' $Platform)") { $P.Add('cloudformation deploy has no --tags project=<stack>') }
   elseif ($at + 2 -lt $a.Count -and $a[$at + 2] -cne '--parameter-overrides') { $P.Add('cloudformation deploy has a tag more than project=<stack>') }
-  if (@($a | Where-Object { $_.Contains('Key=') -or $_.Contains('agentspace - ') }).Count -gt 0) { $P.Add('cloudformation deploy holds something of the host''s name') }
+  # A tag's `Key=` stands alone at an argument's start. The parameter SshPublicKey=<key> of a deploy that creates a stack is none.
+  if (@($a | Where-Object { $_.StartsWith('Key=', [StringComparison]::Ordinal) -or $_.Contains('agentspace - ') }).Count -gt 0) { $P.Add('cloudformation deploy holds something of the host''s name') }
 }
 # Stderr says that the host was not named exactly $Count times, each the one line for $Why, and holds nothing of what AWS said.
 function Add-HnWarningProblems($P, $Run, [int]$Count, [string]$Why = '') {
-  $said = @(Get-HpLines $Run.Stderr | Where-Object { $_.Contains('EC2 console') })
+  # Get-HpLines gives its lines as one object, so the parentheses are what makes the pipe take them one by one.
+  $said = @((Get-HpLines $Run.Stderr) | Where-Object { $_.Contains('EC2 console') })
   if ($said.Count -ne $Count) { $P.Add("Stderr says $($said.Count) time(s) that the host could not be named, not $Count") }
   if ($Why) {
     $want = Get-CnOperatorWarning -HostName 'agentspace' -Why $Why
@@ -160,6 +210,68 @@ foreach ($f in $deployForms) {
   }
 }
 
+# ---- A label, in a person's deploy (D210 Y9) ---------------------------------------------------------------------------
+# A person's deploy reads the leases for the host's name alone, so each case here gives it a lease state file and reads the one call.
+# `Label` is the label that names the host, '' for the number, and `Number` 0 with no label is a call with the tag agentspace alone.
+$other = '33333333-3333-4333-8333-333333333333'
+$early = '2026-11-20T00:00:00Z'
+$late = '2026-11-22T00:00:00Z'
+$labelForms = @(
+  @{ Key = 'ticket'; Say = 'a deploy of a host that a ready lease with the label #0586 holds names it by that ticket, and not by its number'
+    Leases = { @((New-HnLease $firstLease 'ready' '#0586')) }; Label = '#0586'; Plants = 'plants nt3-deploy-unnamed, nt5-arch-before-system, nt7-tag-missing, lb16-number-over-label' }
+  @{ Key = 'keyword'; Say = 'a deploy of a host that a ready lease with the label Security_Test holds names it by that keyword, as it is stored'
+    Leases = { @((New-HnLease $firstLease 'ready' 'Security_Test')) }; Label = 'Security_Test'; Plants = 'plants nt3-deploy-unnamed, nt5-arch-before-system, nt7-tag-missing, lb16-number-over-label' }
+  @{ Key = 'newest'; Say = 'of three ready leases, a deploy takes the label of the newest that has one, though an older one with a label stands after it in the file and the newest of all has none'
+    Leases = { @((New-HnLease $other 'ready' '' -CreatedAt $late), (New-HnLease $firstLease 'ready' 'newer'), (New-HnLease $secondLease 'ready' 'older' -CreatedAt $early)) }; Label = 'newer'
+    Plants = 'plants nt3-deploy-unnamed, nt5-arch-before-system, nt7-tag-missing, lb10-oldest-label, lb16-number-over-label' }
+  @{ Key = 'unlisted'; Say = 'a deploy of a host with no project list, and so no number, names it by its ready lease''s label'
+    Leases = { @((New-HnLease $firstLease 'ready' '#0586')) }; NoList = $true; Number = 0; Label = '#0586'; Plants = 'plants nt3-deploy-unnamed, nt5-arch-before-system, nt7-tag-missing' }
+  @{ Key = 'pending'; Say = 'a deploy names a host whose one lease with a label is pending by its number'
+    Leases = { @((New-HnLease $firstLease 'pending' 'architect')) }; Plants = 'plants nt3-deploy-unnamed, lb11-pending-label' }
+  @{ Key = 'expired'; Say = 'a deploy names a host whose one lease with a label has expired by its number'
+    Leases = { @((New-HnLease $firstLease 'ready' 'architect' -Expired)) }; Plants = 'plants nt3-deploy-unnamed, lb12-expired-label' }
+  @{ Key = 'released'; Say = 'a deploy names a host whose one lease with a label is released, before its expires_at, by its number'
+    Leases = { @((New-HnLease $firstLease 'released' 'architect')) }; Plants = 'plants nt3-deploy-unnamed, lb13-released-label' }
+  @{ Key = 'platform'; Say = 'a deploy of the project''s linux/arm64 host does not take the label of its ready lease on linux/amd64: the host has its number'
+    Leases = { @((New-HnLease $firstLease 'ready' 'architect' -Platform 'linux/amd64')) }; Plants = 'plants nt3-deploy-unnamed, lb14-other-platform-label' }
+  @{ Key = 'project'; Say = 'a deploy does not take the label of another project''s ready lease on the same platform: the host has its number'
+    Leases = { @((New-HnLease $firstLease 'ready' 'architect' -Project 'other')) }; Plants = 'plants nt3-deploy-unnamed, lb15-other-project-label' }
+  @{ Key = 'text'; Say = 'with a lease state file that is not JSON, a deploy sets the tag agentspace alone and leaves the Name as it is, and says nothing of it'
+    Write = { param($H) Write-HpFile -H $H -Path (Get-HpLeasesFile $H) -Text "This is not a lease state file.`n" }; Number = 0; Plants = 'plants nt3-deploy-unnamed, nt7-tag-missing, lb17-number-though-unreadable' }
+  @{ Key = 'member'; Say = 'with a lease state file that is not valid for one label alone, #586 with three digits, a deploy sets the tag agentspace alone and leaves the Name as it is'
+    Write = { param($H) Set-HpLeases $H @((New-HnLease $firstLease 'ready' '#586')) }; Number = 0; Plants = 'plants nt3-deploy-unnamed, nt7-tag-missing, lb17-number-though-unreadable' }
+  @{ Key = 'folder'; Say = 'with a folder where the lease state file belongs, which cannot be read, a deploy sets the tag agentspace alone and leaves the Name as it is'
+    Write = { param($H) New-Item -ItemType Directory -Force -Path (Assert-ConformancePath -ConformanceHome $H -Path (Get-HpLeasesFile $H)) | Out-Null }; Number = 0; Plants = 'plants nt3-deploy-unnamed, nt7-tag-missing, lb17-number-though-unreadable' }
+  @{ Key = 'locked'; Say = 'a deploy during which another program holds the lease state lock names the host by its ready lease''s label with no wait for it, the leases being read without the lock'
+    Leases = { @((New-HnLease $firstLease 'ready' '#0586')) }; Label = '#0586'; Locked = $true; Plants = 'plants nt3-deploy-unnamed, nt5-arch-before-system, nt7-tag-missing, lb16-number-over-label, lb18-reads-under-the-lock' }
+)
+foreach ($form in $labelForms) {
+  if (-not (Get-Selected "label-$($form.Key)")) { continue }
+  $f = @{ Leases = $null; Write = $null; Label = ''; Number = 1; NoList = $false; Locked = $false }
+  foreach ($k in @($form.Keys)) { $f[$k] = $form[$k] }
+  $name = "${nm}: $($f.Say) (D210 Y9; $($f.Plants))"
+  Invoke-HpInHome -Name $name -Body {
+    param($h, $s)
+    Initialize-HnHome $h (New-HnRecord) $(if ($f.NoList) { '' } else { New-HnList })
+    if ($f.Leases) { Set-HnLeases $h @(& $f.Leases) } else { & $f.Write $h }
+    Set-HnScenario $h $s -Exists
+    $held = $null
+    try {
+      if ($f.Locked) { $held = Hold-HpLock -H $h -Path (Join-Path $h.StateDir 'leases.lock') }
+      $r = Invoke-HpOperator -H $h -S $s -Arguments @('deploy', '-Host', 'agentspace')
+    } finally { if ($held) { $held.Dispose() } }
+    $calls = @(Get-HpCalls $s)
+    $p = New-HpProblems
+    Add-HpRunProblems $p $r 0
+    Add-HnCallProblems $p $calls 1 -Number $f.Number -Labels @($f.Label)
+    Add-HnPlaceProblems $p $calls
+    Add-HnDeployArgumentProblems $p $calls
+    if ($f.Locked) { Add-HnPromptProblems $p $calls }
+    Add-HnWarningProblems $p $r 0
+    Write-HpProblems $name $p
+  }
+}
+
 $failForms = @(
   @{ Key = 'refused'; Say = 'AWS refuses'; Why = 'refused'; Text = $refusal; Code = 254 }
   @{ Key = 'expired'; Say = 'fails for an expired sign-in'; Why = 'expired'; Text = $expiry; Code = 255 }
@@ -193,6 +305,15 @@ function Invoke-HnProvision($H, $S) { Invoke-HpOperator -H $H -S $S -Arguments @
 function Add-HnPlacedProblems($P, $H, [string]$Id) {
   $rec = @(Read-HpLeases $H | Where-Object { $_['id'] -ceq $Id }) | Select-Object -First 1
   if ($null -eq $rec -or $rec['state'] -cne 'ready') { $P.Add('The lease was not made ready') }
+}
+# A run keeps each lease's label as it was, and gives none to a lease that had none.
+function Add-HnLabelProblems($P, $H, $Leases) {
+  $now = @(Read-HpLeases $H)
+  foreach ($was in @($Leases)) {
+    $is = @($now | Where-Object { $_['id'] -ceq $was['id'] }) | Select-Object -First 1
+    if ($null -eq $is) { $P.Add('A lease is gone from the lease state file'); continue }
+    if ($was.Contains('label') -ne $is.ContainsKey('label') -or [string]$was['label'] -cne [string]$is['label']) { $P.Add("A lease's label is '$($is['label'])', not '$($was['label'])'") }
+  }
 }
 
 if (Get-Selected 'placed') {
@@ -286,6 +407,65 @@ if (Get-Selected 'run-refused') {
     $rec = Get-HpRecord $h 'agentspace'
     if ($null -eq $rec -or $rec['state'] -cne 'ready' -or -not $rec.ContainsKey('last_success_at')) { $p.Add('The host is not recorded ready with the run''s success') }
     if (Test-Path -LiteralPath (Join-Path (Get-HpHostFolder $h 'agentspace') 'run-refused')) { $p.Add('The run left a note that the host''s setup failed') }
+    Write-HpProblems $name $p
+  }
+}
+# ---- A label, in a provisioning run (D210 Y9) --------------------------------------------------------------------------
+$runForms = @(
+  @{ Key = 'placed'; Say = 'a provisioning run that places a lease with the label #0586 names the host by its number after its deploy, while the lease is pending, and by the ticket as its last call of all'
+    Leases = { @((New-HnLease $firstLease 'pending' '#0586')) }; Labels = @('', '#0586'); Plants = 'plants nt2-run-unnamed, nt3-deploy-unnamed, lb11-pending-label, lb16-number-over-label' }
+  @{ Key = 'older'; Say = 'a provisioning run that places a lease with no label, on a host that an older ready lease with one holds, names the host by that label both times'
+    Leases = { @((New-HnLease $secondLease 'ready' 'architect' -CreatedAt $early -Soon), (New-HnLease $firstLease 'pending')) }; Labels = @('architect'); Plants = 'plants nt2-run-unnamed, nt3-deploy-unnamed, lb16-number-over-label' }
+)
+foreach ($f in $runForms) {
+  if (-not (Get-Selected "label-$($f.Key)")) { continue }
+  $name = "${nm}: $($f.Say) (D210 Y4, Y9; $($f.Plants))"
+  Invoke-HpInHome -Name $name -Body {
+    param($h, $s)
+    Initialize-HnHome $h (New-HnRecord) (New-HnList)
+    Set-HnLeases $h @(& $f.Leases)
+    Set-HnScenario $h $s -Exists
+    $r = Invoke-HnProvision $h $s
+    $calls = @(Get-HpCalls $s)
+    $p = New-HpProblems
+    Add-HpRunProblems $p $r 0
+    Add-HnCallProblems $p $calls 2 -Labels $f.Labels
+    Add-HnPlaceProblems $p $calls
+    if ($calls.Count -eq 0 -or (Get-HpCallName $calls[-1]) -cne $tagCall) { $p.Add('The run''s last call is not the one that names the host') }
+    $shape = Get-HnShapeProblem (Read-HpLog $h 'agentspace') "$startSteps,place done placed=1,run done"
+    if ($shape) { $p.Add($shape) }
+    Add-HnPlacedProblems $p $h $firstLease
+    Add-HnLabelProblems $p $h (& $f.Leases)
+    Add-HnWarningProblems $p $r 0
+    Write-HpProblems $name $p
+  }
+}
+if (Get-Selected 'label-quick') {
+  $name = "${nm}: a quick start that places a lease with the label Security_Test, beside an older ready lease with another, names the host once, by the new lease's label (D210 Y4, Y9; plants nt2-run-unnamed, lb10-oldest-label, lb16-number-over-label)"
+  Invoke-HpInHome -Name $name -Body {
+    param($h, $s)
+    $p = New-HpProblems
+    # A first run, a full one, records full_run_at and the fingerprint, so that the next run is a quick start.
+    Initialize-HnHome $h (New-HnRecord) (New-HnList)
+    Set-HnLeases $h @((New-HnLease $firstLease 'pending'))
+    Set-HnScenario $h $s -Exists
+    $first = Invoke-HnProvision $h $s
+    if ($first.TimedOut -or $first.ExitCode -ne 0 -or ([IO.File]::ReadAllText((Get-HpHostsFile $h))) -cnotmatch '"full_run_at":"[^"]*","fingerprint":\{') { $p.Add('The first run, a full run, did not leave what a quick start needs') }
+    $before = @((Read-HpLog $h 'agentspace').Lines).Count
+    $leases = @((New-HnLease $firstLease 'ready' 'architect' -CreatedAt $early), (New-HnLease $secondLease 'pending' 'Security_Test'))
+    Set-HnLeases $h $leases
+    Set-HnScenario $h $s -Exists
+    $r = Invoke-HnProvision $h $s
+    $calls = @(Get-HpCalls $s)
+    Add-HpRunProblems $p $r 0
+    Add-HnCallProblems $p $calls 1 -Labels @('Security_Test')
+    if ($calls.Count -eq 0 -or (Get-HpCallName $calls[-1]) -cne $tagCall) { $p.Add('The run''s last call is not the one that names the host') }
+    $second = [pscustomobject]@{ Lines = @((Read-HpLog $h 'agentspace').Lines | Select-Object -Skip $before) }
+    $shape = Get-HnShapeProblem $second 'run begun,quick begun,start done,record done,place done placed=1,run done'
+    if ($shape) { $p.Add($shape) }
+    Add-HnPlacedProblems $p $h $secondLease
+    Add-HnLabelProblems $p $h $leases
+    Add-HnWarningProblems $p $r 0
     Write-HpProblems $name $p
   }
 }

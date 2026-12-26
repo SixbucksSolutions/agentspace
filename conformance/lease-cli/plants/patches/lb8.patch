@@ -1,0 +1,12 @@
+diff --git a/crates/agentspace-cli/src/commands/renew.rs b/crates/agentspace-cli/src/commands/renew.rs
+index 039e4b7..b677702 100644
+--- a/crates/agentspace-cli/src/commands/renew.rs
++++ b/crates/agentspace-cli/src/commands/renew.rs
+@@ -89,6 +89,7 @@ pub fn renew(cmd: &ParsedCommand, world: &World<'_>) -> Result<Value, LeaseError
+     next.leases[index].expires_at = Some(format_time(renewal.expires_at()));
+     next.leases[index].ttl_seconds = i64::from(ttl_seconds);
+     next.leases[index].touched_at = Some(format_time(now));
++    next.leases[index].label = None;
+     let doc = lease_document(&next.leases[index], now);
+     // The records' own check first, then the document's, then the write (as `create` does).
+     let written = match serialize(&next) {

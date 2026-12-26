@@ -2016,6 +2016,7 @@ mod tests {
             resident: false,
             gpu: None,
             class: None,
+            label: None,
             touched_at: None,
             id: "8d41b6a2-0c3e-4f57-a1d9-2e6b7c8f9a01".to_string(),
             project: "example".to_string(),
@@ -3173,6 +3174,7 @@ mod tests {
             resident: false,
             gpu: None,
             class: None,
+            label: None,
             id: format!("8d41b6a2-0c3e-4f57-a1d9-2e6b7c8f90{n:02x}"),
             project: BOX_PROJECT.to_string(),
             state: state.to_string(),
@@ -3429,6 +3431,85 @@ mod tests {
                     assert!(lines.is_empty() && warnings.is_empty(), "{what}: {lines:?}");
                 }
             }
+        }
+    }
+
+    /// D210 Y9: a run that made a lease `ready` names the host by what the leases say then, its label, a
+    /// ticket or a keyword, or the number without one. Leases that cannot be read leave the `Name`.
+    #[test]
+    fn a_run_names_the_host_by_the_label_of_the_lease_it_placed() {
+        for (label, tag) in [
+            (Some("#0553"), Some("#0553")),
+            (Some("security_test"), Some("security_test")),
+            (None, Some("host-001")),
+            (Some("not a label"), None),
+        ] {
+            let dir = Scratch::new("name-label");
+            let ctx = crate::tests::ctx_in(dir.path());
+            let home = full_home(&ctx);
+            legacy(&home);
+            agentspace_hosts::set_instance(
+                &home,
+                BOX_PROJECT,
+                Some("i-1234567890abcdef0"),
+                Some("m9g.xlarge"),
+            )
+            .unwrap();
+            let folder = home.join(".agentspace");
+            std::fs::write(
+                folder.join("projects.json"),
+                r#"{"version":0,"projects":[{"name":"swimcoach","approved":"2026-11-20"}]}"#,
+            )
+            .unwrap();
+            // The state folder of the run's own variable, which is not the home's.
+            let state = dir.path().join("elsewhere");
+            std::fs::create_dir_all(&state).unwrap();
+            let mut lease = box_lease(1, "ready", "m");
+            lease.label = Some("#0001".to_string());
+            let bytes = agentspace_state::serialize(&agentspace_state::StateFile {
+                leases: vec![lease],
+            })
+            .unwrap();
+            let text = String::from_utf8(bytes).unwrap().replace(
+                "\"label\":\"#0001\",",
+                &label.map_or(String::new(), |l| format!("\"label\":\"{l}\",")),
+            );
+            std::fs::write(state.join("leases.json"), text).unwrap();
+            let env = |name: &str| {
+                (name == "AGENTSPACE_STATE_DIR").then(|| state.clone().into_os_string())
+            };
+            let log = open_log(&dir.path().join("provision.log")).unwrap();
+            let aws = Args::default();
+            let placed = Ok(PendingPlaced {
+                placed: 1,
+                unplaced: Vec::new(),
+                stable_alias: None,
+            });
+            let (key, say) = (HostKey::linux_arm64(BOX_PROJECT), Warnings::default());
+            name_placed(&ctx, &env, &key, &say, &aws, &log, &placed);
+            let mut want = vec!["--resources", "i-1234567890abcdef0", "--tags"];
+            let name = tag.map(|last| {
+                format!("Key=Name,Value=agentspace - project: swimcoach - Linux/arm64 - {last}")
+            });
+            want.extend(name.as_deref());
+            want.push("Key=agentspace,Value=true");
+            assert_eq!(aws.0.into_inner(), [want], "{label:?}");
+            assert!(say.0.into_inner().is_empty(), "{label:?}");
+        }
+    }
+
+    /// An `aws` whose every call works, and which records each one's arguments, each whole.
+    #[derive(Default)]
+    struct Args(std::cell::RefCell<Vec<Vec<String>>>);
+
+    impl Aws for Args {
+        fn call(
+            &self,
+            call: &agentspace_operator_api::Call,
+        ) -> Result<serde_json::Value, agentspace_operator_api::AwsError> {
+            let args = call.args.iter().map(|a| (*a).to_string()).collect();
+            self.0.borrow_mut().push(args);
+            Ok(serde_json::Value::Null)
         }
     }
 

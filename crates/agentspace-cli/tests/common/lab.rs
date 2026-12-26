@@ -951,6 +951,13 @@ pub fn msg_bad_class(v: &str) -> String {
     format!("Class '{v}' is not a class that agentspace offers. Use c or m.")
 }
 
+pub fn msg_bad_label(v: &str) -> String {
+    format!(
+        "Label '{v}' is not a label. Give a ticket, 1 to 6 digits with or without '#', or a \
+         keyword of 1 to 40 letters, digits, '.', '_' and '-' that starts with a letter."
+    )
+}
+
 pub fn msg_ttl_no_unit(v: &str) -> String {
     format!("TTL '{v}' has no unit. Give one, as in '8h'.")
 }

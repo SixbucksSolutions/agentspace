@@ -1,0 +1,13 @@
+diff --git a/crates/agentspace-values/src/lib.rs b/crates/agentspace-values/src/lib.rs
+index 2b367e6..1e534e0 100644
+--- a/crates/agentspace-values/src/lib.rs
++++ b/crates/agentspace-values/src/lib.rs
+@@ -286,7 +286,7 @@ pub fn label(v: &str) -> Result<String, ValueError> {
+         && b.iter()
+             .all(|c| c.is_ascii_alphanumeric() || matches!(c, b'.' | b'_' | b'-'))
+     {
+-        return Ok(t.to_owned());
++        return Ok(t.to_ascii_lowercase());
+     }
+     Err(invalid(
+         "label",

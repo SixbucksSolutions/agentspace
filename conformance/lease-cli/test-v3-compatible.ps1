@@ -3,10 +3,10 @@
 #
 # A conformance check under D34 (E1.2-T03-S03, #0352): contract v3 keeps contract v2 (docs/lease-api.md, Versioning,
 # "What v3 keeps of v2", and Schemas; D138 R2 and R3, as the architect ruled R3 for #0352 at 11:00am Eastern,
-# 2026-12-05). Every document that a command line without `--resident`, `--gpu` or `--class` prints, on stdout or on stderr, and every
-# `get` and `list` whose output holds no resident lease and none with a `gpu` or a `class`, validates against v2's schema in `schemas/v2/`
-# as well as against v3's at the top of `schemas/`; and every document that holds a resident lease, a `gpu` or a `class`, and every
-# error that names the field `resident`, `gpu` or `class`, validates against v3's and fails v2's. It drives the lease CLI only as a separate process, through the
+# 2026-12-05). Every document that a command line without `--resident`, `--gpu`, `--class` or `--label` prints, on stdout or on stderr, and every
+# `get` and `list` whose output holds no resident lease and none with a `gpu`, a `class` or a `label`, validates against v2's schema in `schemas/v2/`
+# as well as against v3's at the top of `schemas/`; and every document that holds a resident lease, a `gpu`, a `class` or a `label`, and every
+# error that names the field `resident`, `gpu`, `class` or `label`, validates against v3's and fails v2's. It drives the lease CLI only as a separate process, through the
 # harness, in a throwaway home, with a stand-in provisioning run and a host registry the check seeds, as
 # test-v2-compatible.ps1 does. Every expectation is taken from docs/lease-api.md, never from a program's output.
 #
@@ -29,6 +29,7 @@
 #   v1.15's controls     The same for `gpu` (E1.15-T01-S01, #0544), which only contract v3 has: a usage error and an
 #                        invalid_value that name the field `gpu`, and a lease document that holds `gpu`.
 #   v1.15's class        The same for `class` (E1.15-T02-S12, #0574; D206 G4c).
+#   v1.15's label        The same for `label` (E1.15-T02-S15, #0586; D210 Y9).
 #
 # A result at the end shows that every state, every error code and a resident lease in every state were seen, and that
 # enough documents were made, so a run that made too few cannot pass.
@@ -384,6 +385,36 @@ try {
         if (-not (Test-ConformanceSchema -Json $text.TrimEnd("`n") -Schema $pair.V3)) { $p.Add("The document does not validate against $($pair.V3), contract v3's schema") }
         foreach ($v in 'V2', 'V1', 'V0') {
           if (Test-ConformanceSchema -Json $text.TrimEnd("`n") -Schema $pair[$v]) { $p.Add("The document validates against $($pair[$v]), which has no place for class") }
+        }
+      }
+    } catch { $p.Add("It threw: $($_.Exception.Message)") }
+    Complete-V3Check -Name $name -Problems $p
+  }
+
+  # ===== Controls of #0586: what names or holds label passes v3's schema and fails v2's, v1's and v0's =====
+  foreach ($c in @(
+      @{ What = '--label given twice, a usage error for the field label'; A = @('--label', '#0553', '--label', '#0553'); Code = 'usage'; Kind = 'error'; Plant = $c1 }
+      @{ What = '--label #abc, an invalid_value for the field label'; A = @('--label', '#abc'); Code = 'invalid_value'; Kind = 'error'; Plant = '(plants c1-v2-schemas-are-v3s, lb5-hash-letters-taken)' }
+      @{ What = '--label #0553, a lease document that holds label'; A = @('--label', '#0553'); Code = ''; Kind = 'lease'; Plant = '(plants c1-v2-schemas-are-v3s, lb6-not-in-document)' }
+    )) {
+    $name = "lease-api.md#schemas: Control: create $($c.What), which only contract v3 has, validates against v3's schema and fails v2's, v1's and v0's $($c.Plant)"
+    $p = [System.Collections.Generic.List[string]]::new()
+    try {
+      $run = Invoke-V3Cli -Arguments (@('lease', 'create', '--project', 'v3c-nocap') + $c.A)
+      $pair = Get-V3Schemas $c.Kind
+      if ($c.Kind -ceq 'error') {
+        foreach ($x in (Get-ConformanceErrorProblems -Run $run -Code $c.Code -Field label)) { $p.Add($x) }
+        $text = [string]$run.Stderr
+      } else {
+        foreach ($x in (Get-ConformanceSuccessProblems -Run $run -Schema $pair.V3)) { $p.Add($x) }
+        $text = [string]$run.Stdout
+        if ($run.Json -isnot [hashtable] -or $run.Json['label'] -cne '#0553') { $p.Add('The document does not hold label #0553') }
+      }
+      if ([string]::IsNullOrWhiteSpace($text)) { $p.Add('There is no document') }
+      else {
+        if (-not (Test-ConformanceSchema -Json $text.TrimEnd("`n") -Schema $pair.V3)) { $p.Add("The document does not validate against $($pair.V3), contract v3's schema") }
+        foreach ($v in 'V2', 'V1', 'V0') {
+          if (Test-ConformanceSchema -Json $text.TrimEnd("`n") -Schema $pair[$v]) { $p.Add("The document validates against $($pair[$v]), which has no place for label") }
         }
       }
     } catch { $p.Add("It threw: $($_.Exception.Message)") }

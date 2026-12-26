@@ -336,6 +336,7 @@ fn record(id: &str, state: &str, driver: Option<&str>) -> Record {
         resident: false,
         gpu: None,
         class: None,
+        label: None,
         touched_at: None,
         id: id.to_owned(),
         project: "demo".to_owned(),
@@ -1273,6 +1274,8 @@ mod gpu;
 mod class;
 /// The project check (E1.13-T01-S07, #0515).
 mod known_project;
+/// The lease CLI's `--label` (E1.15-T02-S15, #0586).
+mod label;
 /// The lease CLI's `--plan` (E0.10-T03-S01, #0219).
 mod plan;
 /// `project create` (E1.13-T01-S06, #0510).

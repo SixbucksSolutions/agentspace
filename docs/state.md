@@ -124,6 +124,9 @@ record, `gpu`, which its lease document prints too ([What a GPU lease adds](#wha
 **A class lease (v1.15, D206 G4c, #0574).** A lease created with `create --class` keeps one more member in the
 same way, `class` ([What a class lease adds](#what-a-class-lease-adds)).
 
+**A lease with a label (v1.15, D210 Y9, #0586).** A lease created with `create --label`, of any kind, keeps one more
+member in the same way, `label` ([What a label adds](#what-a-label-adds)).
+
 **A project list that agentspace writes (v1.13, D191 P1 to P7, #0510).** `agentspace project create`
 adds an entry to the project list, which until then a person alone wrote. Its form does not change
 ([The project list](#the-project-list)).
@@ -177,7 +180,8 @@ the conformance file for each of these points passes against it. The last column
   [what a resident lease adds](#what-a-resident-lease-adds),
   [what a recorded touch adds](#what-a-recorded-touch-adds),
   [what a GPU lease adds](#what-a-gpu-lease-adds),
-  [what a class lease adds](#what-a-class-lease-adds), and
+  [what a class lease adds](#what-a-class-lease-adds),
+  [what a label adds](#what-a-label-adds), and
   [live leases and the lease horizon](#live-leases-and-the-lease-horizon)
 - [The host registry](#the-host-registry), with
   [a host's platform and names](#a-hosts-platform-and-names), [the instance type](#the-instance-type)
@@ -492,7 +496,7 @@ section, which this table only summarizes. "Never" under Removed means agentspac
 | Path | What it is | Written by | Read by | Removed |
 |---|---|---|---|---|
 | `%USERPROFILE%\.agentspace\` | The agentspace folder (D21) | The first writer | Everything below | Never |
-| `<state folder>\leases.json` | [The lease state file](#the-lease-state-file) | `create`, `renew`, `release`; a provisioning run, through `place_pending`, which from v0.09 also writes a `pending` lease `unsatisfiable` (pin P1) | Every lease command; the keeper; the ProxyCommand; a provisioning run; the guard and `status -All`, read-only and without the lock (architect, 2026-11-21, for v0.08-T01, pin P18); from v0.09 the EC2 driver's place, read-only under its caller's lock, and a provisioning run's deploy step, read-only under the lock, which it takes itself (architect, 2026-11-23, for v0.09-T01, pin P26); from v0.12-T06 `agentspace-operator retire`, read-only under the lock, which it takes itself (D104; [operator.md, retire](operator.md#retire), step 4) | Never |
+| `<state folder>\leases.json` | [The lease state file](#the-lease-state-file) | `create`, `renew`, `release`; a provisioning run, through `place_pending`, which from v0.09 also writes a `pending` lease `unsatisfiable` (pin P1) | Every lease command; the keeper; the ProxyCommand; a provisioning run; the guard and `status -All`, read-only and without the lock (architect, 2026-11-21, for v0.08-T01, pin P18); from v0.09 the EC2 driver's place, read-only under its caller's lock, and a provisioning run's deploy step, read-only under the lock, which it takes itself (architect, 2026-11-23, for v0.09-T01, pin P26); from v0.12-T06 `agentspace-operator retire`, read-only under the lock, which it takes itself (D104; [operator.md, retire](operator.md#retire), step 4); from v1.15 the naming of a host in the EC2 console, read-only and without the lock, by the lease CLI and by the operator (#0586; [What a label adds](#what-a-label-adds)) | Never |
 | `<state folder>\leases.lock` | [The lease state lock](#the-lease-state-lock) | Every lease command that changes leases; a provisioning run, through `place_pending` and, from v0.09, at its deploy step (pin P26), and, from v1.15, in its GPU setup (#0550); from v0.12-T06 `retire`, for its read (D104) | None; it is held, not read | Never |
 | `<state folder>\leases.json.<hex>.tmp` | The state file's temporary file | The same | None | At once |
 | `<state folder>\release.log` | [The release log](#the-release-log) (D59, D63; pin P16; architect, 2026-11-21, for v0.08-T01) | The EC2 driver's `release`, and from v1.08 `agentspace-operator down -Unleased` (D175 K14, #0478); each appends to it through the driver's one writer, and nobody else writes it | People | Never |
@@ -641,6 +645,10 @@ differences:
   ([lease-api.md](lease-api.md#fields)), `c` or `m`, on the record of every lease created with
   `create --class`, in every state, and on no other (D206 G4c). Its rules are in
   [What a class lease adds](#what-a-class-lease-adds).
+- **`label`**, from v1.15, is the lease document's member of that name
+  ([lease-api.md](lease-api.md#fields)), a [label](lease-api.md#label) in its normalized form, on the record of every
+  lease created with `create --label`, in every state, and on no other (D210 Y9). Its rules are in
+  [What a label adds](#what-a-label-adds).
 - **`ssh.user` in a record MUST match the state schema's pattern**, a lowercase letter or `_`, then
   up to 31 lowercase letters, digits, `_` or `-`. That is narrower than lease-api.md's `ssh.user`
   ([lease-api.md](lease-api.md#fields)), and the record's pattern is the one that binds, because
@@ -686,7 +694,8 @@ carries it in every state ([What a resident lease adds](#what-a-resident-lease-a
 pin P7). **Nor is `touched_at`, from v1.05**: any record MAY carry it, in every state
 ([What a recorded touch adds](#what-a-recorded-touch-adds)). **Nor is `gpu`, from v1.15**: a GPU lease's
 record carries it in every state ([What a GPU lease adds](#what-a-gpu-lease-adds)), **nor is `class`**, a class
-lease's ([What a class lease adds](#what-a-class-lease-adds)). **An `unsatisfiable` record whose
+lease's ([What a class lease adds](#what-a-class-lease-adds)), **nor is `label`**, on a record of any kind
+([What a label adds](#what-a-label-adds)). **An `unsatisfiable` record whose
 `reasons` hold `plan_too_large` has rules of its own**
 ([What a plan lease adds](#what-a-plan-lease-adds)).
 
@@ -716,7 +725,7 @@ point (2026-11-18):
 **How each command changes it:**
 - **`create`** appends one record. It writes `id`, `project`, `state`, `platform`, `profile`,
   `size`, then, from v0.10, `sized_for` for a lease created with a plan, then, from v1.2,
-  `resident` for a lease created with `--resident`, or from v1.15 `gpu` for one created with `--gpu` or `class` for one created with `--class`, then
+  `resident` for a lease created with `--resident`, or from v1.15 `gpu` for one created with `--gpu` or `class` for one created with `--class`, then, from v1.15, `label` for a lease created with `--label`, then
   `ttl_seconds` and
   `created_at`, then `expires_at` and `ssh` for a `ready` lease or `reasons` for an `unsatisfiable`
   one, then `driver`, then, from v0.10, `plan` for a lease created with a plan
@@ -747,7 +756,7 @@ point (2026-11-18):
   v0.10, `sized_for` and `plan` (architect, 2026-11-24, for v0.10-T01, pin P17), from v0.11
   `plan_source` (architect, 2026-11-25, for v0.11-T01, pin P7), from v1.2 `resident`
   (architect, 2026-12-05, for v1.2-T04, pin P7), from v1.05 `touched_at` (D156 T10), and from v1.15
-  `gpu` (D206 G2) and `class` (D206 G4c).
+  `gpu` (D206 G2), `class` (D206 G4c) and `label` (D210 Y9).
   **A record
   that is not `pending` when the run re-reads the file for it under the lock is skipped, and never
   changed by the run**, so a lease released meanwhile is never placed. Which leases it places, and in what steps, is
@@ -760,7 +769,7 @@ point (2026-11-18):
   `unsatisfiable` and adds `reasons`, in one write, and keeps every other member as it was, `driver`
   included, from v0.10 `sized_for` and `plan` (pin P17), from v0.11 `plan_source` (architect,
   2026-11-25, for v0.11-T01, pin P7), from v1.2 `resident` (architect, 2026-12-05, for v1.2-T04, pin P7), and
-  from v1.15 `gpu` (D206 G2) and `class` (D206 G4c); it adds no
+  from v1.15 `gpu` (D206 G2), `class` (D206 G4c) and `label` (D210 Y9); it adds no
   `expires_at` and no `ssh`. A record that is not `pending` at that re-read is
   skipped, as above. Which leases it answers so, and the reason's message, are
   [driver.md](driver.md#place_pending)'s; the files it removes for such a lease are its own
@@ -772,7 +781,7 @@ point (2026-11-18):
   TTL used, and from v1.05 `touched_at` to the time it runs (D156 T10), and changes nothing else,
   `sized_for` and `plan` included (pin P17), from v0.11 `plan_source` (architect, 2026-11-25, for
   v0.11-T01, pin P7), from v1.2 `resident` (architect, 2026-12-05, for v1.2-T04, pin P7), and from v1.15
-  `gpu` (D206 G2) and `class` (D206 G4c).
+  `gpu` (D206 G2), `class` (D206 G4c) and `label` (D210 Y9).
   Without `--ttl` the TTL used is the record's own `ttl_seconds`, a resident lease's included.
 - **`lease touch`**, from v1.05, sets `touched_at` to the time it runs, on a `ready` record that
   has not expired or a `pending` one, and changes nothing else (D153 F11, D156 T10). On any other
@@ -785,7 +794,7 @@ point (2026-11-18):
   `unsatisfiable` record** changes nothing. **Every `release` keeps `sized_for` and `plan` as they
   were** (pin P17), **from v0.11 `plan_source`** (architect, 2026-11-25, for v0.11-T01, pin
   P7), **from v1.2 `resident`** (architect, 2026-12-05, for v1.2-T04, pin P7), **from v1.05
-`touched_at`** (D156 T10), **and from v1.15 `gpu`** (D206 G2) **and `class`** (D206 G4c).
+`touched_at`** (D156 T10), **and from v1.15 `gpu`** (D206 G2), **`class`** (D206 G4c) **and `label`** (D210 Y9).
 - **`get` and `list` MUST NOT write it, and the keeper, the ProxyCommand and the guard MUST NOT
   write it either** (the guard's: D56). `get`'s `check_pending` MAY start a provisioning run, which writes it later in a
   process of its own ([driver.md](driver.md#check_pending)); `get` itself never does (card #0143,
@@ -1147,6 +1156,35 @@ wrote, byte for byte.
 **A program built before #0574 refuses a lease state file that holds `class` as not valid, by its schema**, one
 of v1.15 among them, and the file's `version` stays `0`. So the install rules of `gpu` above hold for `class`
 too: **the keeper program MUST be running on a build that knows `class` before the first class lease is made,
+and a build that does not know it MUST NOT be installed again while any record holds one**
+([operator.md, A lease state file that holds a GPU lease](operator.md#a-lease-state-file-that-holds-a-gpu-lease)).
+
+### What a label adds
+
+**From v1.15 the record of a lease created with `create --label` says what the lease's host is for** (D210 Y9;
+#0586). RFC 2119 keywords; the capitals are load-bearing. A record without it is what a build before #0586
+wrote, byte for byte.
+
+**`label`** is the lease document's member of that name ([lease-api.md](lease-api.md#fields)):
+- **It is a [label](lease-api.md#label) in its normalized form, and nothing else**: `#` and 4 to 6 digits, the first not
+  `0` when there are 5 or 6, or a keyword of 1 to 40 letters, digits, `.`, `_` and `-` that starts with a letter. `null`
+  and any other value make the file not valid ([The lease state file](#the-lease-state-file)). **A reader MUST read a
+  missing member as no label given.**
+- **It stands right before `ttl_seconds`**, after `size` and after `sized_for`, `resident`, `gpu` or `class` when the
+  record has one. This fixes a record's bytes; a reader MUST NOT depend on member order.
+- **A record of any kind MAY hold it**, beside every other member.
+- **Only `create` writes it, once, in the record it appends**, and every other command keeps it as it does
+  `gpu`. A run that places the lease or answers it `unsatisfiable` keeps it too, and none adds it.
+
+**One thing reads it: the naming of a host in the EC2 console** ([operator.md, The host's name in the EC2
+console](operator.md#the-hosts-name-in-the-ec2-console)), by the lease CLI after a `create` that is `ready` and by the
+operator after a deploy and in a provisioning run. **It reads this file without the lease state lock, and MUST NOT take
+that lock or wait for it.** A file that is missing holds no label. One that cannot be read or is not valid MAY hold one, so
+the host's `Name` is then left as it is.
+
+**A program built before #0586 refuses a lease state file that holds `label` as not valid, by its schema**, one
+of v1.15 among them, and the file's `version` stays `0`. So the install rules of `gpu` above hold for `label`
+too: **the keeper program MUST be running on a build that knows `label` before the first lease with one is made,
 and a build that does not know it MUST NOT be installed again while any record holds one**
 ([operator.md, A lease state file that holds a GPU lease](operator.md#a-lease-state-file-that-holds-a-gpu-lease)).
 
@@ -3409,7 +3447,8 @@ zeros, so 1 is `001`, 12 is `012` and 1000 is `1000`.
   the platform are one case, whether or not a host or a lease of it exists. A number MUST NOT be made
   up.
 - **From v1.15 the number has a second use: it is in the name of the platform's host in the EC2 console** (#0585,
-  D210 Y2; [operator.md, The host's name in the EC2 console](operator.md#the-hosts-name-in-the-ec2-console)). It is
+  D210 Y2; [operator.md, The host's name in the EC2 console](operator.md#the-hosts-name-in-the-ec2-console)), when no
+  live `ready` lease on that host has a label (#0586; D210 Y9). It is
   read there as here, but a list that cannot be read gives no number at all, since that name has no file that
   carries one.
 - **When `projects.json` cannot be read or is not valid, the write MUST keep the number its own file

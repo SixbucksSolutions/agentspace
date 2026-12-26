@@ -1,0 +1,5 @@
+{
+  "code": "usage",
+  "message": "Option --label is given twice. Give it once.",
+  "field": "label"
+}

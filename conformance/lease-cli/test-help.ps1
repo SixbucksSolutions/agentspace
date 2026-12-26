@@ -13,7 +13,8 @@
 # is compared with the program's, so any change of the program's create help fails it. From #0573 the same checks carry
 # ws8-help-no-windows (conformance/lease-cli/plants/README.md), which puts the old --resident row back, and from #0574
 # cs9-help-no-class, which leaves the --class rows out. #0574 (D206 G4c) changes the usage lines, the --size row and the
-# closing paragraph, and adds the --class rows.
+# closing paragraph, and adds the --class rows. From #0586 they carry lb9-help-no-label too, which leaves the --label rows
+# out; #0586 (D210 Y9) adds those rows and [--label <text>] in the last usage line.
 
 $ErrorActionPreference = 'Stop'
 . (Join-Path $PSScriptRoot 'harness.ps1')
@@ -41,7 +42,7 @@ try {
     foreach ($flag in '--help', '-h') {
       $line = @($levels[$level]) + $flag
       Test-ConformanceHelpRun -ConformanceHome $h -Level $level -Blocks $blocks -Arguments $line `
-        -Name "lease-api.md#${anchor}: $(Format-ConformanceLine $line) prints the help block of the doc, exit 0$(if ($level -ceq 'agentspace lease create') { ' (plants p13-help-no-xs, ws8-help-no-windows, cs9-help-no-class)' })"
+        -Name "lease-api.md#${anchor}: $(Format-ConformanceLine $line) prints the help block of the doc, exit 0$(if ($level -ceq 'agentspace lease create') { ' (plants p13-help-no-xs, ws8-help-no-windows, cs9-help-no-class, lb9-help-no-label)' })"
     }
   }
 
@@ -64,7 +65,7 @@ try {
   )
   foreach ($case in $odd) {
     Test-ConformanceHelpRun -ConformanceHome $h -Level $case.Level -Blocks $blocks -Arguments $case.Line `
-      -Name "lease-api.md#command-lines: $(Format-ConformanceLine $case.Line) prints the help of '$($case.Level)', $($case.Why)$(if ($case.Level -ceq 'agentspace lease create') { ' (plants p13-help-no-xs, ws8-help-no-windows, cs9-help-no-class)' })"
+      -Name "lease-api.md#command-lines: $(Format-ConformanceLine $case.Line) prints the help of '$($case.Level)', $($case.Why)$(if ($case.Level -ceq 'agentspace lease create') { ' (plants p13-help-no-xs, ws8-help-no-windows, cs9-help-no-class, lb9-help-no-label)' })"
   }
 
   # --help= is a value, never a request for help (lease-api.md#command-lines: a flag's value).
@@ -119,25 +120,25 @@ try {
     Complete-ConformanceCheck -Name "lease-api.md#agentspace-lease-create: create's help holds D131's $key, written out byte for byte$(if ($key -match 'R7') { ' (no plant: p13 puts back the --size row and the closing paragraph, never the --plan row, so p13 leaves this check passing)' } else { ' (plant p13-help-no-xs)' })" -Problems $p
   }
   $p = [System.Collections.Generic.List[string]]::new()
-  foreach ($old in 'One of s, m, l or xl: at least 2, 4, 8 or 16 vCPUs,', 'with 4 GiB of memory for each.', 'In v2 only linux/arm64, agent-linux and the sizes s, m, l and xl can be met.', 'windows/amd64 with agent-windows, and the sizes s, m, l and xl on each.', 'One of xs, s, m, l or xl:', 'the sizes s, m, l and xl on each, and xs', 'Default m. One of xs, s, m, l, xl or 2xl', 'and size m or larger.', 'at m, l, xl and 2xl.', 'Default m, or xl on windows/amd64 or with --gpu. One of xs, s,', 'm, l, xl or 2xl: at least 2, 2, 4, 8, 16 or 32 vCPUs and 4, 8,', '16, 32, 64 or 128 GiB. windows/amd64 takes xl and 2xl alone.', '[--gpu <model>] [--turn <name>] [--ttl <duration>]', 'Size xs by default, or m. TTL 24h by default.', "                        subagents. Picks the smallest size that holds its busiest turn.`n", 'In v2 only these can be met:', 'One of xs, s, m, l, xl or 2xl:', '16 or 32 vCPUs and 4, 8, 16, 32, 64 or 128 GiB,', 'windows/amd64 takes xl and 2xl alone.', 'and size xl or 2xl.', 'and c needs size 2xl.', 'the sizes xs, s, m, l, xl and 2xl,', 'and 2xl, since every Windows host', 'at xl and 2xl.', 'c at 2xl, and m at xl and 2xl.') {
+  foreach ($old in 'One of s, m, l or xl: at least 2, 4, 8 or 16 vCPUs,', 'with 4 GiB of memory for each.', 'In v2 only linux/arm64, agent-linux and the sizes s, m, l and xl can be met.', 'windows/amd64 with agent-windows, and the sizes s, m, l and xl on each.', 'One of xs, s, m, l or xl:', 'the sizes s, m, l and xl on each, and xs', 'Default m. One of xs, s, m, l, xl or 2xl', 'and size m or larger.', 'at m, l, xl and 2xl.', 'Default m, or xl on windows/amd64 or with --gpu. One of xs, s,', 'm, l, xl or 2xl: at least 2, 2, 4, 8, 16 or 32 vCPUs and 4, 8,', '16, 32, 64 or 128 GiB. windows/amd64 takes xl and 2xl alone.', '[--gpu <model>] [--turn <name>] [--ttl <duration>]', "`n                               [--ttl <duration>]", 'Size xs by default, or m. TTL 24h by default.', "                        subagents. Picks the smallest size that holds its busiest turn.`n", 'In v2 only these can be met:', 'One of xs, s, m, l, xl or 2xl:', '16 or 32 vCPUs and 4, 8, 16, 32, 64 or 128 GiB,', 'windows/amd64 takes xl and 2xl alone.', 'and size xl or 2xl.', 'and c needs size 2xl.', 'the sizes xs, s, m, l, xl and 2xl,', 'and 2xl, since every Windows host', 'at xl and 2xl.', 'c at 2xl, and m at xl and 2xl.') {
     if (([string]$r.Stdout).Contains($old)) { $p.Add("The help still holds a line that an earlier release replaced: $old") }
   }
   Complete-ConformanceCheck -Name "lease-api.md#agentspace-lease-create: create's help holds none of the size lines that v0.09 to v1.12 wrote, nor v1.0's 'In v2 only these can be met:', which contract v3 replaced (plant p13-help-no-xs)" -Problems $p
 
   # v1.15's parts of create's help (#0544; lease-api.md's help block for lease create), written out here and not read
-  # from the doc: the usage lines, which from #0574 name [--gpu <model> | --class <class>], and the --gpu rows, which
-  # follow the --size rows with no other option between.
+  # from the doc: the usage lines, which from #0574 name [--gpu <model> | --class <class>] and from #0586 [--label <text>], and
+  # the --gpu rows, which follow the --size rows with no other option between.
   $r = Invoke-AgentspaceCli -ConformanceHome $h -Arguments @('lease', 'create', '--help')
   $p = [System.Collections.Generic.List[string]]::new()
   $gpuRows = (@('  --gpu <model>         A GPU for the lease: l4 or l40s. Needs --platform windows/amd64', '                        and size xl, 2xl or 4xl. Not with --plan, --board, --epic or', '                        --resident.') -join "`n") + "`n"
-  $usageLines = (@('Usage: agentspace lease create --project <name> [--platform <os/arch>] [--profile <name>]', '                               [--size <size> | --plan <file> | --board <id> --epic <ticket>]', '                               [--gpu <model> | --class <class>] [--turn <name>]', '                               [--ttl <duration>] [--resident] [--wait]') -join "`n") + "`n"
+  $usageLines = (@('Usage: agentspace lease create --project <name> [--platform <os/arch>] [--profile <name>]', '                               [--size <size> | --plan <file> | --board <id> --epic <ticket>]', '                               [--gpu <model> | --class <class>] [--turn <name>]', '                               [--label <text>] [--ttl <duration>] [--resident] [--wait]') -join "`n") + "`n"
   $text = [string]$r.Stdout
   if (-not $text.StartsWith($usageLines, [StringComparison]::Ordinal)) { $p.Add('The help does not start with the four usage lines, byte for byte') }
   $atSize = $text.IndexOf("`n  --size <size> ", [StringComparison]::Ordinal)
   $atGpu = $text.IndexOf("`n" + $gpuRows, [StringComparison]::Ordinal)
   if ($atGpu -lt 0) { $p.Add('The help lacks the --gpu rows, byte for byte') }
   elseif ($atSize -lt 0 -or $atGpu -lt $atSize -or $text.Substring($atSize + 3, $atGpu - $atSize - 3) -match "`n  -") { $p.Add('The --gpu rows do not follow the --size rows') }
-  Complete-ConformanceCheck -Name "lease-api.md#agentspace-lease-create: create's help holds v1.15's usage lines and --gpu rows, written out byte for byte (no plant: p13 puts back the --size row and the closing paragraph, never the usage or --gpu lines, and cs9 removes the --class rows alone)" -Problems $p
+  Complete-ConformanceCheck -Name "lease-api.md#agentspace-lease-create: create's help holds v1.15's usage lines and --gpu rows, written out byte for byte (no plant: p13 puts back the --size row and the closing paragraph, never the usage or --gpu lines, and cs9 and lb9 remove the --class and the --label rows alone)" -Problems $p
 
   # #0574's --class rows (D206 G4c; lease-api.md's help block for lease create), written out here and not read from the
   # doc: they stand directly after the --gpu rows.
@@ -145,6 +146,16 @@ try {
   $p = [System.Collections.Generic.List[string]]::new()
   if (-not $text.Contains("`n" + $gpuRows + $classRows)) { $p.Add('The help lacks the --class rows directly after the --gpu rows, byte for byte') }
   Complete-ConformanceCheck -Name "lease-api.md#agentspace-lease-create: create's help holds the --class rows directly after the --gpu rows, written out byte for byte (plant cs9-help-no-class)" -Problems $p
+
+  # #0586's --label rows (D210 Y9; lease-api.md's help block for lease create), written out here and not read from the
+  # doc: they stand after the --turn rows and directly before --ttl's, with no other option between.
+  $labelRows = (@('  --label <text>        What the lease is for, which its host''s name in the console shows:', '                        a ticket, as in 0553, kept as #0553, or a keyword of up to 40', '                        letters, digits, ''.'', ''_'' and ''-'' that starts with a letter, as in', '                        security_test. Unquoted, a shell reads #0553 as a comment.') -join "`n") + "`n"
+  $p = [System.Collections.Generic.List[string]]::new()
+  $atTurn = $text.IndexOf("`n  --turn <name> ", [StringComparison]::Ordinal)
+  $atLabel = $text.IndexOf("`n" + $labelRows + '  --ttl <duration> ', [StringComparison]::Ordinal)
+  if ($atLabel -lt 0) { $p.Add('The help lacks the --label rows directly before the --ttl rows, byte for byte') }
+  elseif ($atTurn -lt 0 -or $atLabel -lt $atTurn -or $text.Substring($atTurn + 3, $atLabel - $atTurn - 3) -match "`n  -") { $p.Add('The --label rows do not follow the --turn rows') }
+  Complete-ConformanceCheck -Name "lease-api.md#agentspace-lease-create: create's help holds the --label rows between the --turn and the --ttl rows, written out byte for byte (plant lb9-help-no-label)" -Problems $p
 
   # #0573's rows of --resident, which say that on windows/amd64 it is xl and takes no --size (lease-api.md's help block
   # for lease create; D206 G4b), written out here and not read from the doc.

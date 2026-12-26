@@ -9,7 +9,14 @@
 //!   ([`last_part`]).
 //! - **The name MUST NOT be read back to find a host by**, and nothing here looks for another host of
 //!   the same name: two hosts MAY have one name (D210 Y1).
-//! - **It writes no file and takes no lock.** The host's record is read without `hosts.lock`.
+//! - **It writes no file and takes no lock.** The host's record is read without `hosts.lock`, and the
+//!   leases without `leases.lock`, after the record that made a lease `ready` is written.
+//! - **A label is what a client said its lease's host is for** (`create --label`; lease-api.md, Label;
+//!   D210 Y9, #0586): a ticket, as in `#0553`, or a keyword, as in `security_test`. The host is named by
+//!   the newest live `ready` lease on it that has one. **A `pending`, expired, released or
+//!   `unsatisfiable` lease's MUST NOT be used,** nor another host's.
+//! - **A lease state file that cannot be read MUST leave the `Name` as it is,** since it may hold a label:
+//!   the number is written only when it is known that there is none.
 //! - **A failure MUST fail nothing**, and MUST be told in this module's own words ([`NotNamed`]), which
 //!   hold no text of AWS's, no instance ID, no account and no path.
 
@@ -19,9 +26,10 @@ use std::time::Duration;
 
 use agentspace_alias::StableNumber;
 use agentspace_hosts::{HostKey, host_for_keyed};
+use agentspace_state::{Record, is_live, parse_time};
 
 use crate::sign_in::{self, Answer};
-use crate::stable::number_in_list;
+use crate::stable::{is_ec2_lease, number_in_list};
 
 /// How long the lease CLI's call may take, in the program. The sign-in check has its own 20 seconds.
 pub const BOUND: Duration = Duration::from_secs(10);
@@ -32,9 +40,11 @@ pub struct Named<'a> {
     /// The home folder, whose registry and project list are read, or `None` for one that cannot be
     /// used.
     pub home: Option<&'a Path>,
-    /// The state folder, whose leases a host's purpose is to be found in (D210 Y9, #0586), or `None`
-    /// for one that cannot be used. Nothing reads it yet.
+    /// The state folder, whose leases say what a host is for (D210 Y9, #0586), or `None` for one that
+    /// cannot be used, whose leases are then not known.
     pub state_dir: Option<&'a Path>,
+    /// The reading's time, in Unix seconds, which a lease is live or expired at.
+    pub now: i64,
     /// The project and the platform the host serves.
     pub key: &'a HostKey,
 }
@@ -103,14 +113,32 @@ pub fn form(project: &str, platform: &str, last: &str) -> Option<String> {
     ))
 }
 
-/// The last part of a host's name, what the host is for: `host-<nnn>`, the number of its project's
-/// stable alias on its platform, read as that alias reads it (D210 Y2). `None` when the project list
-/// gives no number, and the host then keeps the name it has.
+/// The last part of a host's name, what the host is for: the label of the newest live `ready` lease on
+/// it that has one (D210 Y9), and with none `host-<nnn>`, the number of its project's stable alias on its
+/// platform, read as that alias reads it (D210 Y2). `None` when the leases cannot be read, or when none
+/// has a label and the project list gives no number, and the host then keeps the name it has.
 pub fn last_part(host: &Named<'_>) -> Option<String> {
+    let leases = agentspace_state::read(host.state_dir?).ok()?.leases;
+    if let Some(label) = label_in(&leases, host.key, host.now) {
+        return Some(label.to_owned());
+    }
     match number_in_list(host.home, &host.key.project, &host.key.platform) {
         StableNumber::Listed(n) if n > 0 => Some(format!("host-{n:03}")),
         StableNumber::Listed(_) | StableNumber::NotListed | StableNumber::Unreadable => None,
     }
+}
+
+/// The label the host `key` is named by as of `now`: that of the lease with the latest `created_at`, the
+/// later in the file of two of one second, among the live stored `ready` leases of this driver on its
+/// project and its platform that have one.
+fn label_in<'a>(leases: &'a [Record], key: &HostKey, now: i64) -> Option<&'a str> {
+    leases
+        .iter()
+        .filter(|l| l.project == key.project && l.platform == key.platform && is_ec2_lease(l))
+        .filter(|l| l.state == "ready" && is_live(l, now))
+        .filter_map(|l| Some((parse_time(&l.created_at), l.label.as_deref()?)))
+        .max_by_key(|(created_at, _)| *created_at)
+        .map(|(_, label)| label)
 }
 
 /// The call's arguments after `ec2 create-tags`, for the instance `instance`: the tag `Name` only with a

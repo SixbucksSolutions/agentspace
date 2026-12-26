@@ -83,7 +83,8 @@ of the change.
   [the credential](#the-credential)
 - [Values](#values): [lease ID](#lease-id), [project](#project), [platform](#platform),
   [profile](#profile), [plan](#plan) and [the plan block](#the-plan-block), [board](#board),
-  [epic](#epic), [turn](#turn), [size](#size), [GPU](#gpu), [class](#class), [TTL](#ttl),
+  [epic](#epic), [turn](#turn), [size](#size), [GPU](#gpu), [class](#class),
+  [label](#label), [TTL](#ttl),
   [state filter](#state-filter), [repository](#repository)
 - [Profiles](#profiles): [agent-linux](#agent-linux), [agent-windows](#agent-windows)
 - [Commands](#commands): [`agentspace`](#agentspace), [`agentspace lease`](#agentspace-lease),
@@ -102,8 +103,9 @@ of the change.
 
 **agentspace's v1.15 release (#0536) lets a lease ask for a GPU, or for a class, within contract v3**
 (E1.15-T01-S01, #0544, and E1.15-T01-S02, #0545; D206 G1 to G6, N3; the class by E1.15-T02-S12, #0574; D206
-G4c). The contract's version stays v3, and its schemas keep their `$id`s. **A command line with neither
-`--gpu` nor `--class`, whose output holds no lease made with either, prints what v1.14 printed, to the
+G4c). **It also lets a lease say what its host is for, with a label** (E1.15-T02-S15, #0586; D210 Y9).
+The contract's version stays v3, and its schemas keep their `$id`s. **A command line with none of
+`--gpu`, `--class` and `--label`, whose output holds no lease made with any of them, prints what v1.14 printed, to the
 byte**, but for the help of `create`, `renew` and `touch`, for the warning that a
 `touch` or a `renew` of a `windows/amd64` lease MAY now write, as said below, and for a `create` on
 `windows/amd64`, whose sizes changed (E1.15-T02-S11, #0573; D206 G4b).
@@ -129,12 +131,17 @@ byte**, but for the help of `create`, `renew` and `touch`, for the warning that 
 | The default size with `--class c` is `2xl` (D206 G4c) | [Size](#size), [Class](#class) | No: a size v3 has |
 | `4xl`, at least 64 vCPUs and 256 GiB, is a supported size on all three platforms, with a GPU too, and with class `c` at 128 GiB, asked with `--size`; a plan never picks it (D206 G4d, #0575) | [Size](#size), [GPU](#gpu), [Class](#class), [Plan](#plan) | No: supporting a size the contract answered `unsatisfiable`. `size` is a pattern in every schema |
 | The messages of `unsupported_size` name `4xl` (D206 G4d) | [Fields](#fields) | No: a message is text, and no caller parses one |
-| `create`'s help: the usage lines, a `--gpu` row, a `--class` row, the `--size`, `--plan` and `--resident` rows, and the closing paragraph | [`create`](#agentspace-lease-create) | No: help is text, not a document |
+| `create --label <text>`, a ticket or a keyword, says what the lease's host is for (D210 Y9, #0586) | [`create`](#agentspace-lease-create), [Label](#label), [Command lines](#command-lines) | No: an input v3 refused |
+| `label`, a new member of the lease document, on every lease made with `--label`, in every state, and on no other (D210 Y9) | [Fields](#fields) | Yes: the lease and list schemas gain it in place, as `gpu`. Only a caller that reads a lease made with `--label` can receive it |
+| `label`, a new member of the `create` request document, beside any other | [`create`](#agentspace-lease-create), [Schemas](#schemas) | No: an input v3 refused |
+| `label`, a new value of the error document's `field`, of `usage` and `invalid_value` alone, with no new case in which `usage` carries `field` | [Exit codes and errors](#exit-codes-and-errors) | Yes: the error schema gains it in place, as `gpu`. Only a command line with `--label` can receive it |
+| `create`'s help: the usage lines, a `--gpu` row, a `--class` row, a `--label` row, the `--size`, `--plan` and `--resident` rows, and the closing paragraph | [`create`](#agentspace-lease-create) | No: help is text, not a document |
 
 - **The lease state file gains the member too, and a program older than v1.15 refuses a file that holds
   it** ([docs/state.md, What a GPU lease adds](state.md#what-a-gpu-lease-adds); D206 G2a). **The same holds
   of `class`**, which a build of v1.15 made before #0574 refuses too
-  ([What a class lease adds](state.md#what-a-class-lease-adds)).
+  ([What a class lease adds](state.md#what-a-class-lease-adds)), **and of `label`**, which one made before #0586
+  refuses too ([What a label adds](state.md#what-a-label-adds)).
 
 **v1.15 also makes a `touch` and a `renew` of a `ready` `windows/amd64` lease reach its host**
 (E1.15-T02-S03, #0555; D206 W4, W4a), as v1.08 did for a Linux host. No document, field, state, error
@@ -803,6 +810,8 @@ as `--resident` is, with `wait` in place of `resident`:
   `field` `class` whatever else is on the line; **and `--resident` with `--class`**, in either order, with
   `field` `resident` (D206 G4c). Each is reported as a pair of `--gpu`'s is, and `--class` goes with the same
   flags.
+- **`--label`, from v1.15, is in no pair**: it is a flag with a value that goes with every other flag of `create`,
+  `--resident`, `--plan`, `--board`, `--epic`, `--gpu` and `--class` among them (D210 Y9).
 - **An unexpected positional argument:** a second ID, or any positional argument to `create` or
   `list`.
 - **`agentspace` with no command, and `agentspace lease` or `agentspace project` with no
@@ -1234,6 +1243,7 @@ and `list` prints an array of them.** Its schema is
 | `resident` | Boolean, always `true` | Every lease created with `--resident`, in every state, from v1.2 | The lease is a resident lease ([`create`](#agentspace-lease-create); D138 R2 and R3; architect, 2026-12-05, for v1.2-T04, pin P6). Never `false`: a lease that is not resident has no `resident` member. |
 | `gpu` | String, `l4` or `l40s` | Every lease created with `--gpu`, in every state, from v1.15 | The [GPU](#gpu) model asked for, normalized (D206 G1, G2). A lease that asked for none has no `gpu` member. |
 | `class` | String, `c` or `m` | Every lease created with `--class`, in every state, from v1.15 | The [class](#class) asked for, normalized (D206 G4c). A lease that asked for none has no `class` member. |
+| `label` | String, [label](#label) | Every lease created with `--label`, in every state, from v1.15 | What the lease's host is for, normalized: a ticket as `#` and 4 to 6 digits, or a keyword as it was typed (D210 Y9). A lease created without one has no `label` member. |
 | `ttl_seconds` | Integer, 60 to 86400 | Always | The TTL of the current certificate, or of the one asked for if none was issued. |
 | `created_at` | String, [time](#times) | Always | When `create` recorded the lease: a whole second during the `create` command. |
 | `expires_at` | String, [time](#times) | `ready` and `expired`; `released` if it was ever ready | When the current certificate stops being accepted for new connections: its issue time plus `ttl_seconds`. An older certificate MAY outlive it; see "What expiry and release do not do" under [States](#states). |
@@ -1334,6 +1344,14 @@ of `gpu` above is a rule of `class` too, with these of its own:
   served alike. **A reader MUST read a missing member as no class asked.**
 - **A class lease has no `gpu`**, as it has no `sized_for` and no `resident`, and the lease and list schemas
   refuse any of the three beside it.
+
+**`label` says what the lease's host is for, as `create --label` gave it** (D210 Y9), on a lease of any kind: with a
+plan, resident, with a GPU, with a class or with none of them.
+- **It is what was asked, normalized**, and says nothing of what serves the lease. It changes nothing of how the lease is
+  sized, placed or ended.
+- **No command changes it, adds it or removes it**: `renew`, `touch` and `release` keep it. **A reader MUST read a
+  missing member as no label given.** It is never `null`.
+- **Two leases MAY have the same label**, so it MUST NOT be used to find a lease; its `id` is what names one.
 
 **Reason codes:**
 
@@ -2531,6 +2549,32 @@ and `c` has 2 GiB, for work that needs vCPUs more than memory.
 - **Which machine a class is, is the driver's alone**, as for a size
   ([docs/driver.md, Sizes and instance types](driver.md#sizes-and-instance-types)).
 
+### Label
+
+**From v1.15 (#0586), `--label` says what a lease's host is for: a ticket or a keyword** (D210 Y9). The host's name in
+the console shows it, for a person who looks there ([`create`](#agentspace-lease-create)).
+- **Accepted, a ticket:** 1 to 6 digits, with or without one `#` before them, with surrounding whitespace.
+- **Accepted, a keyword:** 1 to 40 letters, digits, `.`, `_` and `-`, starting with a letter, with surrounding
+  whitespace.
+- **Letters and digits are ASCII's alone.** Any other value is refused with `invalid_value` for `label`, among them
+  `#`, `# 5`, `##5`, `#abc`, `5a`, `-x`, `a b` and seven digits. No value is guessed at.
+- **Normalized to:** whitespace trimmed, then:
+
+  | Given | Kept |
+  |---|---|
+  | `5`, `#5`, `0005`, `000005` | `#0005` |
+  | `0553`, `#0553` | `#0553` |
+  | `12345` | `#12345` |
+  | `Security_Test` | `Security_Test` |
+
+  A ticket is `#` and its number with at least four digits, any leading zero past four dropped. A keyword is kept as
+  typed, its case included.
+- **Default:** none, and the lease then has no `label`.
+- **A ticket is read by its form alone.** No board is asked whether it has that card, and `0` is `#0000`.
+- **In a shell, a ticket SHOULD be written as digits alone**, as in `--label 0553`: a POSIX shell and PowerShell read an
+  unquoted `#0553` as a comment, so the flag is left with no value.
+- **A label is not a secret and MUST NOT hold one**: it is printed, stored, and shown in the backend's console.
+
 ### TTL
 
 **How long a lease's credential is valid, from the moment it is issued (D24).** It is a duration,
@@ -2841,7 +2885,7 @@ MUST be printed exactly as above**, and no other help changed for this story.
 agentspace lease create --project <name> [--platform <os/arch>] [--profile <name>]
                         [--size <size> | --plan <file> | --board <id> --epic <ticket>]
                         [--gpu <model> | --class <class>] [--turn <name>]
-                        [--ttl <duration>] [--resident] [--wait]
+                        [--label <text>] [--ttl <duration>] [--resident] [--wait]
 ```
 
 **Requests a lease for one agent of a project, and prints it.** The lease's state is `ready`,
@@ -2880,14 +2924,15 @@ names or else the busiest, no size holds is never given the largest size a plan 
 | `--size <size>` | [Size](#size) | `m`, without a plan, or `xs` with `--resident`; from v1.15 `xl` on `windows/amd64`, with or without `--resident`, and with `--gpu` (D206 G4a, G4b), and `2xl` with `--class c` (D206 G4c) | `s`, `m`, `l` and `xl` are supported in v3, as from v0.09 (#0049), `2xl` from v1.13 (#0518; D193), `4xl` from v1.15 (#0575; D206 G4d), and `xs` on `linux/arm64` and `linux/amd64`, from v1.0 (#0053; D131). From v1.15 `windows/amd64` supports `xl`, `2xl` and `4xl` alone (#0573; D206 G4b). Not with `--plan`, `--board` or `--epic`; with `--resident`, only `xs` or `m` (architect, 2026-12-05, for v1.2-T04, pins P3 and P4). |
 | `--gpu <model>` | [GPU](#gpu) | None | `l4` or `l40s`, met on `windows/amd64` at `xl`, `2xl` and `4xl`. Not with `--plan`, `--board`, `--epic` or `--resident`. From v1.15 (#0544; D206 G1). |
 | `--class <class>` | [Class](#class) | None, served as `m` | `c` or `m`, met on `windows/amd64`, `c` at `2xl` and `4xl` and `m` at `xl`, `2xl` and `4xl`. Not with `--gpu`, `--plan`, `--board`, `--epic` or `--resident`. From v1.15 (#0574; D206 G4c). |
+| `--label <text>` | [Label](#label) | None | What the lease's host is for: a ticket, as in `0553`, or a keyword, as in `security_test`. With any other flag. From v1.15 (#0586; D210 Y9). |
 | `--ttl <duration>` | [TTL](#ttl) | `8h`, or with a plan the TTL its turn gives, or `24h` with `--resident` ([TTL](#ttl)) | From 1 minute to 24 hours. |
 | `--resident` | A switch; takes no value | Not resident | Makes a resident lease: `"resident": true`, size `xs` or `m`, `xs` by default, or from v1.15 `xl` on `windows/amd64`, where no `--size` is to be given (D206 G4b), and a TTL of 24 hours by default. Not with `--plan`, `--board`, `--epic` or, from v1.15, `--gpu` or `--class`, nor with a `--size` other than `xs` or `m`. From v1.2 (#0331; D138 R1 to R3, D139 E2; architect, 2026-12-05, for v1.2-T04, pins P1 to P5). |
 | `--wait` | A switch; takes no value | No wait | While the lease is `pending`, poll it as `get` does, up to 30 minutes, then print it as it stands. From v1.05 (#0434; D153 F2, D156 T5). |
 | `-h`, `--help` | | | Print the help below and exit 0. |
 
 **The flags stand in this table in the order their values are checked**: project, platform,
-profile, plan, board, epic, turn, size, from v1.15 GPU and class, and TTL (architect, 2026-11-24, for v0.10-T01,
-pin P13; architect, 2026-11-25, for v0.11-T01, pin P20; D206 G1, G4c). A plan's file is read and checked in `plan`'s
+profile, plan, board, epic, turn, size, from v1.15 GPU, class and label, and TTL (architect, 2026-11-24, for v0.10-T01,
+pin P13; architect, 2026-11-25, for v0.11-T01, pin P20; D206 G1, G4c; D210 Y9). A plan's file is read and checked in `plan`'s
 place, as in v1, and the board is read, and `--turn` is matched against the plan, only once every value of the table
 has passed its own checks ([Exit codes and errors](#exit-codes-and-errors)). `--size` is never
 given with `--plan`, `--board` or `--epic`, nor `--plan` with either of the other two
@@ -2906,6 +2951,9 @@ console](operator.md#the-hosts-name-in-the-ec2-console) gives the name and the o
   places the lease, and no `renew`, `touch`, `get` or `release`.
 - **The name MUST NOT be used to reach a host or to find one.** Two hosts MAY have the same one, and a caller connects
   through `ssh.host_alias`.
+- **It ends in the lease's label, when the lease was given one** (#0586; D210 Y9), as in
+  `agentspace - project: swimcoach - Linux/arm64 - #0553`, and otherwise in the label of the newest other `ready` lease on
+  that host that has one, or in the host's number.
 
 **`--wait` waits for a `pending` answer** (D153 F2; from v1.05, #0434):
 - **It is a switch, and takes no value** ([Command lines](#command-lines)). It changes nothing
@@ -2970,6 +3018,14 @@ proof of life for an hour ([A host's life follows its leases](#a-hosts-life-foll
 is met, the document and the record carry `class` ([docs/state.md](state.md#what-a-class-lease-adds)), and a
 class lease MUST name `--platform windows/amd64` to be met. The size's default is `2xl` for class `c`, and
 for class `m` what it is without `--class`.
+
+**`--label <text>` says what the lease's host is for** (from v1.15, #0586; D210 Y9): [Label](#label) says which values
+are taken and how each is kept.
+- **It goes with every other flag**, and changes nothing that they give the lease.
+- **The document and the record carry `label`** in every state, `pending` and `unsatisfiable` included
+  ([Fields](#fields); [docs/state.md](state.md#what-a-label-adds)).
+- **The host's name in the console shows it once the lease is `ready`**, above, whether `create` placed the lease or a
+  run did later.
 
 **`--plan <file>` sizes the lease for a plan** (D74, D75):
 - **The file is read as one UTF-8 JSON document**, a plan as [Plan](#plan) defines it, which also
@@ -3054,7 +3110,7 @@ whose lease's turn has more than 32 agents at once, agentspace's limit for one t
 **Request document** (never read by the v3 CLI; see [Schemas](#schemas)):
 [`lease-create.input.schema.json`](../schemas/lease-create.input.schema.json), with members
 `project`, `platform`, `profile`, `plan`, `board`, `epic`, `turn`, `size`, `ttl`, from
-v1.2, `resident` and, from v1.15, `gpu` and `class`.
+v1.2, `resident` and, from v1.15, `gpu`, `class` and `label`.
 - **A `platform` that is `null` or absent means `linux/arm64`, and a `profile` that is `null` or
   absent means the platform's default profile** ([Platform](#platform), [Profile](#profile)): from
   agentspace's v0.12 release, `agent-windows` for `windows/amd64` and `agent-linux` for every other
@@ -3079,6 +3135,8 @@ v1.2, `resident` and, from v1.15, `gpu` and `class`.
   allowed, or `null` or absent for no GPU** (D206 G1).
 - **`class`, from v1.15, is a string, a class in [Class](#class)'s accepted forms, surrounding whitespace
   allowed, or `null` or absent for none** (D206 G4c).
+- **`label`, from v1.15, is a string, a ticket or a keyword in [Label](#label)'s accepted forms, surrounding whitespace
+  allowed, or `null` or absent for none** (D210 Y9). A JSON number is refused. It goes beside any other member.
 - **The schema refuses each of these, as the command line does**, where "without" and "beside"
   count `null` and absence alike:
   - **A `plan` and a `size` both present and not `null`** (architect, 2026-11-24, for v0.10-T01,
@@ -3111,7 +3169,7 @@ v1.2, `resident` and, from v1.15, `gpu` and `class`.
 | `usage` | `gpu` | From v1.15: `--gpu` with `--plan`, `--board` or `--epic`, in either order (D206 G1). |
 | `usage` | `class` | From v1.15: `--class` with `--gpu`, `--plan`, `--board` or `--epic`, in either order (D206 G4c). |
 | `usage` | None | An unknown option, or any positional argument. |
-| `invalid_value` | `project`, `platform`, `profile`, `plan`, `board`, `epic`, `turn`, `size`, `gpu`, `class` or `ttl` | The first bad value, in the order [Exit codes and errors](#exit-codes-and-errors) gives for `create`. For `plan`, a file that cannot be read, or that does not hold a plan as [Plan](#plan) defines it. For `board` and `epic`, a value outside its form, or a board or epic the board read refuses ([Board](#board), [Epic](#epic), [The board read](#the-board-read)). For `turn`, a value outside its form, or one that names no turn of the plan ([Turn](#turn)). |
+| `invalid_value` | `project`, `platform`, `profile`, `plan`, `board`, `epic`, `turn`, `size`, `gpu`, `class`, `label` or `ttl` | The first bad value, in the order [Exit codes and errors](#exit-codes-and-errors) gives for `create`. For `plan`, a file that cannot be read, or that does not hold a plan as [Plan](#plan) defines it. For `board` and `epic`, a value outside its form, or a board or epic the board read refuses ([Board](#board), [Epic](#epic), [The board read](#the-board-read)). For `turn`, a value outside its form, or one that names no turn of the plan ([Turn](#turn)). |
 | `out_of_range` | `ttl` | A TTL below 1 minute or above 24 hours. |
 | `unknown_project` | `project` | From v1.13: the project is not known to agentspace: it is not on the project list and has no host on the lease's platform ([The project check](#the-project-check)). No lease was made. |
 | `sign_in_expired` | None | From v1.12: the caller's AWS sign-in has expired or is missing ([The sign-in check](#the-sign-in-check)). No lease was made, or with `--wait`, the lease this command made was released, or could not be, as the message says. |
@@ -3127,7 +3185,7 @@ A plan whose lease's turn no size holds is not an error: its lease is `unsatisfi
 Usage: agentspace lease create --project <name> [--platform <os/arch>] [--profile <name>]
                                [--size <size> | --plan <file> | --board <id> --epic <ticket>]
                                [--gpu <model> | --class <class>] [--turn <name>]
-                               [--ttl <duration>] [--resident] [--wait]
+                               [--label <text>] [--ttl <duration>] [--resident] [--wait]
 
 Requests a lease for one agent of a project, and prints it as JSON.
 Check the lease's state before connecting: ready, pending or unsatisfiable.
@@ -3162,6 +3220,10 @@ Options:
                         plan in one agentspace-plan block. Needs --board.
   --turn <name>         Size the lease for this turn of the plan, not its busiest.
                         Needs --plan or --epic.
+  --label <text>        What the lease is for, which its host's name in the console shows:
+                        a ticket, as in 0553, kept as #0553, or a keyword of up to 40
+                        letters, digits, '.', '_' and '-' that starts with a letter, as in
+                        security_test. Unquoted, a shell reads #0553 as a comment.
   --ttl <duration>      Default 8h, or with a plan, its turn's budget and half again.
                         From 1m to 24h, never clamped.
                         Examples: 8h, 90m, 1h30m, '2 hours', PT8H.
@@ -3245,13 +3307,14 @@ read `Default m. One of xs, s, m, l or xl: at least 2, 2, 4, 8 or 16` and
 paragraph's second line, which read `windows/amd64 with agent-windows, the sizes s, m, l and xl on each, and xs`.
 Every other byte of this help is as in v1.05.
 
-**Nine parts of this help changed in v1.15** (#0544 and #0573 to #0575; D206 G1, G4a to G4d), within contract v3:
+**Ten parts of this help changed in v1.15** (#0544, #0573 to #0575 and #0586; D206 G1, G4a to G4d; D210 Y9), within contract v3:
 - The usage line's third line, which read `[--turn <name>] [--ttl <duration>] [--resident] [--wait]` and is
-  now two lines that begin with `[--gpu <model> | --class <class>]`.
+  now two lines, which begin with `[--gpu <model> | --class <class>]` and with `[--label <text>]`.
 - The `--size` row, which read `Default m. One of xs, s, m, l, xl or 2xl: at least 2, 2, 4, 8, 16`,
   `or 32 vCPUs and 4, 8, 16, 32, 64 or 128 GiB. xs is for linux` and `only.`
 - The `--gpu` row, of three lines, which is new and stands after the `--size` row.
 - The `--class` row, of three lines, which is new and stands after the `--gpu` row.
+- The `--label` row, of four lines, which is new and stands after the `--turn` row.
 - The `--plan` row's third line, which read `and at least m from 3 agents. Not with --size.` and is now two.
 - The `--resident` row's second line, which read `Size xs by default, or m. TTL 24h by default.` and is now
   two.
@@ -3392,7 +3455,7 @@ agentspace lease renew <id> [--ttl <duration>]
   `create` was given: `renew` never reads the plan, the board or a budget again ([TTL](#ttl);
   architect, 2026-11-25, for v0.11-T01, pin P20).
 - **The key, the alias, the user, the ID and `created_at` do not change**, so clients that saved
-  the alias need nothing new. **Nor do `gpu` and `class`, from v1.15** (D206 G2, G4c). **Nor does `resident`, from v1.2:** a resident lease stays one, and
+  the alias need nothing new. **Nor do `gpu`, `class` and `label`, from v1.15** (D206 G2, G4c; D210 Y9). **Nor does `resident`, from v1.2:** a resident lease stays one, and
   its TTL's default is its own `ttl_seconds`, as for any lease, never the 24 hours of its
   `create` (architect, 2026-12-05, for v1.2-T04, pin P7).
 - **A retry is safe:** each call sets a new expiry from its own time, and from v1.05 records its
@@ -3618,7 +3681,7 @@ agentspace lease release <id>
 
 **From v1.2, a resident lease's `resident` is kept in every row above**, in the record and the
 document `release` prints (architect, 2026-12-05, for v1.2-T04, pin P7), **and so, from v1.15, is a GPU
-lease's `gpu`** (D206 G2) **and a class lease's `class`** (D206 G4c).
+lease's `gpu`** (D206 G2), **a class lease's `class`** (D206 G4c) **and any lease's `label`** (D210 Y9).
 
 **From v1.05 a release that gives back a project's last live lease on a platform also asks its
 host's stop** (D153 F3, D158 U1 to U3 and U6): after the release succeeded, when no `pending` or
@@ -3822,8 +3885,8 @@ and `state`.
 **Each lease document is the one `get` prints**, `resident` included on a resident lease from
 v1.2, which is how a reader tells a resident lease apart: by that member of `list`'s document
 (D138 R3; architect, 2026-12-05, for v1.2-T04, pin P6). `list` has no filter for it. From v1.15 a GPU
-lease's document holds `gpu` the same way, with no filter either (D206 G2), and a class lease's `class`
-(D206 G4c).
+lease's document holds `gpu` the same way, with no filter either (D206 G2), a class lease's `class`
+(D206 G4c), and a lease with a [label](#label) `label` (D210 Y9).
 
 **Exit codes:** 0, 1 and 2.
 
@@ -4031,7 +4094,7 @@ the error codes beside it, and every failure that fits none of the others is `in
       11, in `plan`'s place in the table.
    3. **`board`, `epic` and `turn`, each value's form**: [Board](#board)'s, [Epic](#epic)'s and
       [Turn](#turn)'s. No board is read, and no plan is matched, for a value that fails its form.
-   4. **`size`, from v1.15 `gpu` and `class`, then `ttl`**: each value's form, and the TTL's range, which gives `out_of_range`.
+   4. **`size`, from v1.15 `gpu`, `class` and `label`, then `ttl`**: each value's form, and the TTL's range, which gives `out_of_range`.
    5. **The board read, for `--board` and `--epic`:** `invalid_value` for `board` or for `epic`, or
       the board read's `internal`, as [The board read](#the-board-read) says. **The board read's
       `internal` is the one `internal` that step 2 reports**, since the board is read before the
@@ -4045,7 +4108,7 @@ the error codes beside it, and every failure that fits none of the others is `in
    file, before it waits for any other command
    ([Concurrency and atomicity](#concurrency-and-atomicity)). **A command line with none of
    `--board`, `--epic` and `--turn` is checked in v1's order**, project, platform, profile, plan,
-   size, from v1.15 GPU and class, and TTL, since items 3, 5 and 6 then check nothing (D87).
+   size, from v1.15 GPU, class and label, and TTL, since items 3, 5 and 6 then check nothing (D87).
 3. **From v1.13, `unknown_project`**, for a `create` whose project agentspace does not know
    ([The project check](#the-project-check); D191 U2). It comes before everything below but one case, the
    same as step 4's: a state folder that cannot be found is reported first (architect, 2026-12-23, for
@@ -4081,7 +4144,7 @@ So `renew <id of an expired lease> --ttl 48h` is `out_of_range` (exit 2),
 |---|---|---|---|
 | `code` | String | Always | One of the error codes above. |
 | `message` | String | Always | One or more sentences for a person: what was wrong, and what to do. Never empty. |
-| `field` | String | `invalid_value`, `out_of_range` and `unknown_project`; `usage` in the twenty-four cases below | The flag or request member at fault, without dashes: `id`, `project`, `platform`, `profile`, `plan`, `board`, `epic`, `turn`, `size`, `ttl`, `state`, `resident`, `wait`, `repository`, `gpu` or `class`. `plan` is new in v1 ([Changes from v0](#changes-from-v0)), `board`, `epic` and `turn` are new in v2 ([Changes from v1](#changes-from-v1)), `resident` is new in v3 ([Changes from v2](#changes-from-v2)), and `wait` is new in v1.05 within v3 ([Changes in v1.05, within v3](#changes-in-v105-within-v3)), `repository` in v1.13 ([Changes in v1.13, within v3](#changes-in-v113-within-v3)), and `gpu` and `class` in v1.15 ([Changes in v1.15, within v3](#changes-in-v115-within-v3)); `project` is also `project create`'s name; `resident` and `wait` are named by `usage` alone. `out_of_range` names `ttl` alone, and `unknown_project`, from v1.13, `project` alone. |
+| `field` | String | `invalid_value`, `out_of_range` and `unknown_project`; `usage` in the twenty-four cases below | The flag or request member at fault, without dashes: `id`, `project`, `platform`, `profile`, `plan`, `board`, `epic`, `turn`, `size`, `ttl`, `state`, `resident`, `wait`, `repository`, `gpu`, `class` or `label`. `plan` is new in v1 ([Changes from v0](#changes-from-v0)), `board`, `epic` and `turn` are new in v2 ([Changes from v1](#changes-from-v1)), `resident` is new in v3 ([Changes from v2](#changes-from-v2)), and `wait` is new in v1.05 within v3 ([Changes in v1.05, within v3](#changes-in-v105-within-v3)), `repository` in v1.13 ([Changes in v1.13, within v3](#changes-in-v113-within-v3)), and `gpu`, `class` and `label` in v1.15 ([Changes in v1.15, within v3](#changes-in-v115-within-v3)); `project` is also `project create`'s name; `resident` and `wait` are named by `usage` alone. `out_of_range` names `ttl` alone, and `unknown_project`, from v1.13, `project` alone. |
 | `lease_id` | String, lowercase UUIDv4 | `not_found` and `invalid_state` | The normalized ID asked for. |
 | `state` | String, [state](#states) | `invalid_state` | The state the lease is in. |
 
@@ -4127,8 +4190,8 @@ T5; the next three from v1.13, D191 P1 and P4; the last four from v1.15, D206 G1
 
 The error schema checks none of the twenty-four, so conformance does, each by its own case
 ([Schemas](#schemas)). It does check that only `usage` names `resident`, and from v1.05 that only
-`usage` names `wait`, and from v1.15 that only `usage` and `invalid_value` name `gpu`
-or `class`.
+`usage` names `wait`, and from v1.15 that only `usage` and `invalid_value` name `gpu`,
+`class` or `label`. **`--label` adds no case** (D210 Y9): what it can be refused for as `usage` is cases 1 to 3.
 
 **A message MUST NOT echo a secret, and MUST NOT name a backend, a location or a machine (D1)**, but
 for `sign_in_expired`'s, which MUST name AWS and `aws login --remote`, and nothing more (D187 F5). A
@@ -4242,6 +4305,7 @@ them differently where this page does not say MUST.
 | `invalid_value` | `size` | `Size '<value>' is not a size. Use 1 to 8 letters and digits, as in 'm'.` |
 | `invalid_value` | `gpu` | `GPU '<value>' is not a GPU that agentspace offers. Use l4 or l40s.` |
 | `invalid_value` | `class` | `Class '<value>' is not a class that agentspace offers. Use c or m.` |
+| `invalid_value` | `label` | `Label '<value>' is not a label. Give a ticket, 1 to 6 digits with or without '#', or a keyword of 1 to 40 letters, digits, '.', '_' and '-' that starts with a letter.` |
 | `invalid_value` | `ttl`, all digits once trimmed | `TTL '<value>' has no unit. Give one, as in '8h'.` |
 | `invalid_value` | `ttl`, anywhere in the trimmed value, a digit, optional whitespace, then an uppercase `M` that ends the trimmed value or is followed by a character that is not a letter, so `1M30s` and `P1M` take it and `8Mx` does not (architect, 2026-11-19) | `TTL '<value>' uses 'M', which could mean months or minutes. Write minutes as 'm' or 'min'.` |
 | `invalid_value` | `ttl`, anything else | `TTL '<value>' is not a duration. Give one as in '8h', '90m', '1h30m', '2 hours' or 'PT8H'.` |
@@ -4406,6 +4470,8 @@ draft 2020-12, one file per document (D20).** The names follow `<document>.<dire
     `sized_for` or `resident` (D206 G2). They tie it to no platform or size, since an `unsatisfiable`
     lease keeps the one it asked for. **They allow `class` as `c` or `m` alone in the same way**, and refuse it
     beside `gpu` too (D206 G4c).
+  - **From v1.15 they allow `label` in its normalized form alone** (D210 Y9): `#` and 4 to 6 digits, the first not `0`
+    when there are 5 or 6, or a keyword. They refuse it beside no other member.
   - **The error schema does not check which `usage` errors carry `field`.** It allows `field` on
     any `usage` error and requires it on none, because the twenty-four cases that MUST carry it
     ([Exit codes and errors](#exit-codes-and-errors)) differ from the others only in what went
@@ -4444,7 +4510,7 @@ draft 2020-12, one file per document (D20).** The names follow `<document>.<dire
   whitespace, as the values they stand for do. **From contract v3 (v1.2) it refuses a `resident` of `true`
   beside a `plan`, `board` or `epic`, or beside a `size` other than `xs` or `m`** (architect, 2026-12-05, for v1.2-T04).
   **From v1.15 it refuses a `gpu` beside a `plan`, `board` or `epic`, or a `resident` of `true`** (D206 G1),
-  and a `class` beside any of those or a `gpu` (D206 G4c).
+  and a `class` beside any of those or a `gpu` (D206 G4c). **It refuses a `label` beside nothing** (D210 Y9).
 - **Input patterns accept whitespace as one character class that lists the `White_Space`
   characters of [Input tolerance](#input-tolerance) and no others**, written out as
   `[\t-\r \u0085\u00a0\u1680\u2000-\u200a\u2028\u2029\u202f\u205f\u3000]`, never as `\s`. `\s`
@@ -4520,7 +4586,8 @@ draft 2020-12, one file per document (D20).** The names follow `<document>.<dire
     line without `--resident` prints, error documents included, when no lease it shows is resident,
     MUST validate against its v2 schema as well as its v3 one, and v3's conformance MUST check it
     (D138 R3, ruled for #0352). From v1.15 the same holds of a command line with none of `--resident`,
-    `--gpu` and `--class` that shows no GPU lease and no class lease (D206 G2, G4c).
+    `--gpu`, `--class` and `--label` that shows no GPU lease, no class lease and no lease with a label (D206 G2, G4c;
+    D210 Y9).
   - **They also show where v3 parts from v2:** v3's conformance MUST show that a resident lease's
     document, alone and in a list, and an error naming `resident` validate against v3's schemas
     and fail v2's, so a validator that accepted everything could not pass the check above.
@@ -4626,8 +4693,8 @@ v2 is listed in [Changes in v0.12, within v2](#changes-in-v012-within-v2) and
   new `field` value alone (D87).
 
 **What v3 keeps of v2** (D138 R3, ruled for #0352). From v1.15, "without `--resident`" below means with
-none of `--resident`, `--gpu` and `--class`, and a GPU lease's document and a class lease's differ from v2's as
-a resident one's does (D206 G2, G4c). From v1.15 a `create` on `windows/amd64` is answered by that platform's own sizes, `xl`, `2xl` and `4xl`,
+none of `--resident`, `--gpu`, `--class` and `--label`, and the document of a GPU lease, of a class lease and of a lease
+with a label differs from v2's as a resident one's does (D206 G2, G4c; D210 Y9). From v1.15 a `create` on `windows/amd64` is answered by that platform's own sizes, `xl`, `2xl` and `4xl`,
 and takes `xl` by default, where v2 took `m` (D206 G4b); its document has the same members, meaning the same:
 - **A command line without `--resident`, in any case and in either form, MUST print the JSON
   document v2 printed for it as v1.0 left it, and MUST fail with the errors v2 failed with:** the
@@ -4668,12 +4735,12 @@ and takes `xl` by default, where v2 took `m` (D206 G4b); its document has the sa
   v3](#changes-in-v113-within-v3)): `unknown_project` could fail v3's error schema as it stood before
   v1.13, and it refuses a request that was answered with an `unsatisfiable` lease until then. A caller
   that reads the exit code alone sees 3, where it saw 0 for a lease it could not use.
-- **v1.15's `gpu` and `class` stay within v3 by ruling too** (D206 G2, G4c; [Changes in v1.15, within
+- **v1.15's `gpu`, `class` and `label` stay within v3 by ruling too** (D206 G2, G4c; D210 Y9; [Changes in v1.15, within
   v3](#changes-in-v115-within-v3)): a new output member and a new `field` value would each make a new
   version by the first rule of "What makes a new version", and each is added in place, since only a
-  caller that gives `--gpu` or `--class`, or reads a lease made with it, can receive one. **What "What v3 keeps of v2"
+  caller that gives `--gpu`, `--class` or `--label`, or reads a lease made with it, can receive one. **What "What v3 keeps of v2"
   above promises of a command line without `--resident` holds from v1.15 for one that gives none
-  of `--resident`, `--gpu` and `--class`, whose output holds no lease made with any of them.**
+  of `--resident`, `--gpu`, `--class` and `--label`, whose output holds no lease made with any of them.**
 - **v1.08's changes stay within v3 as well, and need no ruling to**: no document, field, error or
   exit code changes, and the one new output is a warning line on stderr, which a success MAY already
   write ([Changes in v1.08, within v3](#changes-in-v108-within-v3)).

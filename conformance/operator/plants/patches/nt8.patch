@@ -1,8 +1,8 @@
 diff --git a/crates/agentspace-cli/src/commands/create.rs b/crates/agentspace-cli/src/commands/create.rs
-index ab50fed..ce1179a 100644
+index 9a6284f..8f68f77 100644
 --- a/crates/agentspace-cli/src/commands/create.rs
 +++ b/crates/agentspace-cli/src/commands/create.rs
-@@ -510,8 +510,19 @@ fn create_once(
+@@ -573,8 +573,20 @@ fn create_once(
      }
      drop(held);
      // With the lock let go, since the call can take seconds (D210 Y4). Its failure fails no `create`.
@@ -17,6 +17,7 @@ index ab50fed..ce1179a 100644
 +        let host = Named {
 +            home: paths.home(),
 +            state_dir: Some(dir),
++            now: (world.now)(),
 +            key: &key,
 +        };
 +        name_within(&host, world.var, BOUND)

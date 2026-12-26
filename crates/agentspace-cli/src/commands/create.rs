@@ -44,6 +44,9 @@ struct Request {
     /// The class `--class` asked for, normalized, `m` included, or `None` without it (lease-api.md,
     /// `create`; D206 G4c). The parser gives it with no GPU and no plan and never on a resident lease.
     class: Option<String>,
+    /// What `--label` says the lease's host is for, normalized, or `None` without it (lease-api.md,
+    /// `create`; D210 Y9). It goes with every other flag. No driver is told it.
+    label: Option<String>,
     ttl_seconds: u32,
     /// What a plan lease, from `--plan` or `--epic`, was sized for and from; `None` without a
     /// plan.
@@ -146,8 +149,8 @@ const PLAN_LARGEST_SIZE: &str = "xl";
 /// The values in lease-api.md's order for `create` (Exit codes and errors, "When several errors
 /// apply", step 2; pins P13 and P20): the forms of project, platform and profile; the `--plan` file
 /// read and checked; the forms of board, epic and turn; size, then the GPU (D206 G1) or the class (D206
-/// G4c), which are never both given, then the TTL's form and range; the board read; and `--turn` matched
-/// against the plan. A line with none of `--board`, `--epic` and
+/// G4c), which are never both given, then the label (D210 Y9), then the TTL's form and range; the board
+/// read; and `--turn` matched against the plan. A line with none of `--board`, `--epic` and
 /// `--turn` is so checked in v1's order. The plan is read, and the board too, here, before
 /// `create` waits for any other command and before it reads the lease records (pin P28;
 /// Concurrency and atomicity).
@@ -192,6 +195,9 @@ fn request(
         .transpose()?;
     let class = flag(cmd, "class")
         .map(|v| check_value(v, "class", agentspace_values::class))
+        .transpose()?;
+    let label = flag(cmd, "label")
+        .map(|v| check_value(v, "label", agentspace_values::label))
         .transpose()?;
     let ttl = flag(cmd, "ttl")
         .map(|v| check_value(v, "ttl", agentspace_values::ttl))
@@ -245,6 +251,7 @@ fn request(
         size,
         gpu,
         class,
+        label,
         ttl_seconds,
         plan: planned,
         resident,
@@ -366,6 +373,8 @@ fn record_of(
         gpu: req.gpu.clone(),
         // The same for the class asked (docs/state.md, What a class lease adds; D206 G4c).
         class: req.class.clone(),
+        // The same for what the host is for (docs/state.md, What a label adds; D210 Y9).
+        label: req.label.clone(),
         id: id.to_owned(),
         project: req.project.clone(),
         state: String::new(),

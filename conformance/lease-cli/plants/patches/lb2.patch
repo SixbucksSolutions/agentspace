@@ -1,0 +1,13 @@
+diff --git a/crates/agentspace-values/src/lib.rs b/crates/agentspace-values/src/lib.rs
+index 2b367e6..55c5c9f 100644
+--- a/crates/agentspace-values/src/lib.rs
++++ b/crates/agentspace-values/src/lib.rs
+@@ -278,7 +278,7 @@ pub fn label(v: &str) -> Result<String, ValueError> {
+     let t = trim(v);
+     let digits = t.strip_prefix('#').unwrap_or(t);
+     if (1..=6).contains(&digits.len()) && digits.bytes().all(|b| b.is_ascii_digit()) {
+-        return Ok(format!("#{:0>4}", digits.trim_start_matches('0')));
++        return Ok(format!("#{:0>4}", digits));
+     }
+     let b = t.as_bytes();
+     if (1..=40).contains(&b.len())

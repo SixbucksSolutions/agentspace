@@ -52,7 +52,7 @@ Exit codes:
 pub const CREATE: &str = r##"Usage: agentspace lease create --project <name> [--platform <os/arch>] [--profile <name>]
                                [--size <size> | --plan <file> | --board <id> --epic <ticket>]
                                [--gpu <model> | --class <class>] [--turn <name>]
-                               [--ttl <duration>] [--resident] [--wait]
+                               [--label <text>] [--ttl <duration>] [--resident] [--wait]
 
 Requests a lease for one agent of a project, and prints it as JSON.
 Check the lease's state before connecting: ready, pending or unsatisfiable.
@@ -87,6 +87,10 @@ Options:
                         plan in one agentspace-plan block. Needs --board.
   --turn <name>         Size the lease for this turn of the plan, not its busiest.
                         Needs --plan or --epic.
+  --label <text>        What the lease is for, which its host's name in the console shows:
+                        a ticket, as in 0553, kept as #0553, or a keyword of up to 40
+                        letters, digits, '.', '_' and '-' that starts with a letter, as in
+                        security_test. Unquoted, a shell reads #0553 as a comment.
   --ttl <duration>      Default 8h, or with a plan, its turn's budget and half again.
                         From 1m to 24h, never clamped.
                         Examples: 8h, 90m, 1h30m, '2 hours', PT8H.
