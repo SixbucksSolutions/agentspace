@@ -10254,10 +10254,11 @@ PowerShell 7 alone; those two, and the first step of `install.ps1`, run under Wi
 | `agentspace-desktop.ps1` | `C:\ProgramData\agentspace\bin\agentspace-desktop.ps1` | By an agent, as `agent`, from PowerShell; and by its task, as `agent`, on the desktop | Runs a command on the signed-in desktop of a GPU host ([The signed-in desktop](#the-signed-in-desktop)); PowerShell 7 alone |
 | `agentspace-desktop` | `C:\ProgramData\agentspace\bin\agentspace-desktop` | By an agent, as `agent`, from Git Bash | A bash script that runs `agentspace-desktop.ps1`, as `agentspace-touch` runs its own; LF line endings alone |
 | `agentspace-desktop-setup.ps1` | `C:\ProgramData\agentspace\agentspace-desktop-setup.ps1` | As SYSTEM or `agent`, with `-Check` or `-Install`; and by its task, as `agent`, at each sign-in | Makes and checks the signed-in desktop ([The signed-in desktop](#the-signed-in-desktop)) |
+| `agentspace-tailscale.ps1` (E1.15-T01-S10) | `C:\ProgramData\agentspace\agentspace-tailscale.ps1` | On a GPU host, as SYSTEM or `agent` | Sets up Tailscale, joins the host to the tailnet and gives its address there ([The desktop's private route](#the-desktops-private-route)) |
 | `sshd_config.agentspace` | Its lines, at the top of `C:\ProgramData\ssh\sshd_config` | Read by the install and copied by the template | The agentspace lines of sshd's settings (D7, D96) |
 | `idle.conf` | `C:\ProgramData\agentspace\idle.conf` | Read by the idle check | The horizon's grace, as Linux's, alone: `HORIZON_GRACE_MINUTES=15` (N14; D156 T8 removed `IDLE_MINUTES` and `BUSY_CPU_SECONDS`) |
 | `cloudwatch-agent.json` | Applied from the staging folder by the agent's ctl, then copied to `C:\ProgramData\agentspace\cloudwatch-agent.json` as the record | By the install's step 10 | The CloudWatch agent's config: `Memory % Committed Bytes In Use` and `C:`'s `LogicalDisk % Free Space` to `CWAgent` every 60 seconds (D120; [Which CloudWatch agent a host gets](#which-cloudwatch-agent-a-host-gets)), its bytes that section's block |
-| `tests\test-agentspace-idle-check.ps1`, `tests\test-agentspace-install.ps1`, `tests\test-agentspace-patch.ps1`, `tests\test-agentspace-boot.ps1`, `tests\test-agentspace-patch-check.ps1` (the last two architect, 2026-11-26, for v0.12-T02, pin P17), `tests\test-agentspace-touch.ps1` (E1.05-T01-S02), `tests\test-agentspace-gpu.ps1` (E1.15-T01-S04), `tests\test-agentspace-desktop.ps1` and `tests\test-agentspace-desktop-setup.ps1` (E1.15-T01-S05), `tests\test-agentspace-github.ps1` (E1.15-T01-S08) | Not installed | On the laptop, under PowerShell 7, in a conformance-harness home (D96) | [The tests' seams](#the-tests-seams) |
+| `tests\test-agentspace-idle-check.ps1`, `tests\test-agentspace-install.ps1`, `tests\test-agentspace-patch.ps1`, `tests\test-agentspace-boot.ps1`, `tests\test-agentspace-patch-check.ps1` (the last two architect, 2026-11-26, for v0.12-T02, pin P17), `tests\test-agentspace-touch.ps1` (E1.05-T01-S02), `tests\test-agentspace-gpu.ps1` (E1.15-T01-S04), `tests\test-agentspace-desktop.ps1` and `tests\test-agentspace-desktop-setup.ps1` (E1.15-T01-S05), `tests\test-agentspace-github.ps1` (E1.15-T01-S08), `tests\test-agentspace-tailscale.ps1` (E1.15-T01-S10) | Not installed | On the laptop, under PowerShell 7, in a conformance-harness home (D96) | [The tests' seams](#the-tests-seams) |
 
 **Three files are added to the dev lead's draft list, each with its reason** (N6, N13, N14):
 `agentspace-patch-check.ps1`, since an answer needs a branch, which a file on the host holds and
@@ -10276,6 +10277,8 @@ install writes `sshd_config`'s lines with its own.
 | `C:\ProgramData\agentspace\alive` (empty; `BUILTIN\Users` may write it) | The install, then the boot task and every `agentspace-touch` | The proof file (D153 F12) ([The proof of life](#the-proof-of-life)) |
 | `C:\ProgramData\agentspace\desktop-password-set` | `agentspace-desktop-setup.ps1 -Install`, on a GPU host | The marker that `agent`'s password was set once; it holds no password ([The signed-in desktop](#the-signed-in-desktop)) |
 | The registry key `HKLM\SOFTWARE\agentspace-desktop-this-boot` | `agentspace-desktop-setup.ps1` | This boot's notes, the restart that is needed and the screen as the sign-in's step saw it; Windows drops the key when it stops |
+| `C:\Program Files\Tailscale\`, the service `Tailscale`, and the policies in `HKLM\SOFTWARE\Policies\Tailscale` | `agentspace-tailscale.ps1 -Install`, through `msiexec`, on a GPU host | Tailscale, at the pinned version ([The desktop's private route](#the-desktops-private-route)) |
+| The registry key `HKLM\SOFTWARE\agentspace-tailscale-this-boot` | `agentspace-tailscale.ps1 -Install`, when the installer asked for a restart | A restart is still needed; Windows drops the key when it stops |
 | `C:\ProgramData\Amazon\EC2Launch\config\agent-config.yml` | EC2Launch, in the image; `agentspace-desktop-setup.ps1 -Install` takes its `setWallpaper` task out, on a GPU host | What EC2Launch does at each boot ([The signed-in desktop](#the-signed-in-desktop)) |
 | `C:\ProgramData\agentspace\last-patch-reboot` | The patch run | Keeps the patch run from restarting more than once per 15 minutes; kept across boots |
 | `C:\ProgramData\agentspace\gpu-restart`, `gpu-install.lock`, and `gpu-work` while an install runs (E1.15-T01-S04) | The GPU install | A restart is still needed, as Unix seconds; the file a running install has open; the driver's package and what it unpacks to ([The NVIDIA driver on a GPU host](#the-nvidia-driver-on-a-gpu-host)) |
@@ -10433,6 +10436,144 @@ twice and leaves no program running, and its last line says the result in words:
 - **`-Install` waits, on a host set up before this boot, until 5 minutes after the boot** for the sign-in and the
   screen, and exits 1 when nobody was signed in by then. When the driver came after the sign-in it answers 3010. It does
   so too when `agent` was signed in in this boot and is signed out, since Windows signs it in again only at a boot.
+
+### The desktop's private route
+
+**`agentspace-tailscale.ps1` joins a Windows GPU host to Terry's Tailscale network, the tailnet, so that his laptop
+reaches the host's desktop** (E1.15-T01-S10, #0560; D208). RFC 2119 keywords. The ssh tunnel carries about 5.6 Mbit/s,
+too little for a desktop; Tailscale carried 104 to 167 between the laptop and a GPU host, from one network
+(2026-12-25). Both ends dial out, so the security group still has no inbound rule. Agents' ssh stays on Session Manager.
+
+**Who calls it** (D208 S9): `desktop -Join` runs `-Install` over ssh, as `agent`, when `-Address` answers 11, and then
+`-Join`. **No full run installs, moves or joins Tailscale** until #0562 makes `-Install` a part of one, so until then a
+moved pin reaches a host only by an `-Install` there.
+
+**It takes exactly one form**, under PowerShell 7, as SYSTEM or as `agent` with its administrator's rights:
+
+| Form | Exit | Means |
+|---|---|---|
+| `-Check` | 0 | The pinned version is installed, its service is `Running` and `Automatic`, unattended mode is on, Tailscale's own updates are off, and the installer's shortcut is gone from the Startup folder; or the host has no NVIDIA device and needs none |
+| `-Check` | 10 | It is not so, or a restart is still needed; the line names every fault |
+| `-Install` | 0 | Done, or the host has no NVIDIA device and nothing was changed |
+| `-Install` | 3010 | A restart is needed; answered at each run until the restart has happened |
+| `-Install` | 1 | It failed, or DCV could not be stopped first; the line says why |
+| `-Address` | 0 | Joined and running: stdout is the host's Tailscale IPv4 address and one LF, and nothing else |
+| `-Address` | 10 | No address to give, for the reason on stderr: not joined, stopped, still starting, waiting for a device approval, joined without the tag or with another beside it, joined with no IPv4 address yet, or Tailscale gave no answer that could be read, as when its service does not run |
+| `-Address` | 11 | Tailscale is not installed |
+| `-Join -Name <name>` | 0 | Joined, now or already; DCV may still not run, which the line says |
+| `-Join -Name <name>` | 12 | It waits for approval, with DCV stopped: the link is the last line of stdout |
+| `-Join -Name <name>` | 1 | It failed, DCV could not be stopped first, the host was joined without the tag each time and so was logged out, or the host is joined and Tailscale's own updates could not be turned off; the line says why |
+| Any | 2 | Bad usage, or a name that is not allowed; one line on stderr, and nothing was done |
+
+- **The last line of stdout says the result in words**, but for the link and for `-Address`, which says 10 and 11 on
+  stderr, so that its stdout holds an address or nothing. A caller MUST decide by the exit code. Git Bash shows 3010 as
+  194.
+- **Not being joined is no fault of the installation:** `-Check` is 0 all the same, and its line says how the host stands
+  and what to do. Joining is no part of `ready` (D208 S4).
+- **Joining is one approval for each host.** `-Join` gives a link, a person opens it where they are signed in to
+  Tailscale, and the host is joined, with nothing waiting for it. It joins again by itself after a restart. `-Join`
+  MUST then be run once more, since that is what starts DCV (below).
+- **A host joins as `tag:agentspace-gpu` and as nothing else**, with unattended mode, no DNS settings or routes taken from
+  the tailnet, no exit node, no advertised routes and no Tailscale ssh: `--reset` puts back whatever was set before. **A
+  host that is joined without the tag, or with another tag beside it, is no pass:** `-Address` is 10, and `-Join` logs it
+  out before it joins again. When the host is joined that way again after that, `-Join` logs it out once more and is 1;
+  its line says so, or that the host could not be logged out and is still joined.
+- **A host that is joined already, as that tag alone, keeps its name, its exit node and its routes:** `-Join` then asks
+  Tailscale for no join, so `-Name` changes nothing and `--reset` puts nothing back.
+- **The name is what the tailnet shows**, and MUST be the project's name for the host: 1 to 63 letters, digits and
+  hyphens, with no hyphen first or last. EC2's own name for the host is refused.
+- **The link MUST NOT be written to a file, a log, a card or a message to anybody but the person who approves.** `-Join`
+  prints it once, on stdout, and only when Tailscale holds the tag that was asked. What Tailscale's own program prints is
+  never passed on, in an error either, since it can hold the link, an address or a node's ID.
+- **A device approval that the tailnet asks for has no link**, so it is `-Join`'s 1, and is given in Tailscale's admin
+  console.
+- **`-Address` and `-Join` do not look for an NVIDIA device**, so a joined host whose GPU a plain lease took off still
+  answers.
+
+**DCV is stopped before Tailscale is touched, and started after.** Amazon's DCV server can hang, and take memory without
+end, when Tailscale comes up while it runs. With Tailscale's service off for 3 seconds and on again on a GPU host, DCV hung in
+9 of 18 tries when it listened on both addresses, and in 1 of 10 on loopback alone (2026-12-26). So before
+`agentspace-tailscale.ps1` installs, starts, joins or logs out Tailscale, or its `-Install` puts unattended mode back,
+DCV MUST be stopped, and it MUST be started again after:
+
+| Form | On a host where | The order |
+|---|---|---|
+| `-Join` | It is joined already, as the tag alone | `agentspace-dcv.ps1 -Start` alone; nothing is stopped, since Tailscale is up |
+| `-Join` | It is not joined, Tailscale is stopped, or its tags are not that one alone | `agentspace-dcv.ps1 -Stop`; the log-out, when its tags are wrong; the join; the log-out again, when they still are; `agentspace-dcv.ps1 -Start`, also when the join failed |
+| `-Join` | It then waits for approval, exit 12 | `-Stop` and the join; **DCV stays stopped until the next `-Join`** |
+| `-Install` | Tailscale is not installed yet, its service is missing, or another version is replaced | `-Stop`; the download and the installer; `-Start`, also when it failed or needs a restart |
+| `-Install` | The service does not run, or unattended mode is off | `-Stop`; the service's start, or unattended mode put back, since an idle Tailscale may then come up (not shown on a host); `-Start`, also when it failed |
+| Either | Tailscale's program is missing for `-Join`, its service does not run for `-Join`, the name is refused, or `-Install` finds nothing wrong, or only a start type, the shortcut or Tailscale's own updates | Nothing of DCV's |
+
+- **When `-Stop` exits with anything but 0, or gives no answer in 120 seconds, Tailscale MUST NOT be touched:** the form
+  is 1 and says so, and `-Start` is run. A host that is joined with the wrong tags then stays joined, until a `-Join`
+  whose `-Stop` is 0. When `agentspace-dcv.ps1` is not on the host, both forms go on without it.
+- **What `-Start` answers changes no exit code.** The last line says what was asked and what it answered, or that it
+  gave no answer in 300 seconds, and never that the desktop works. **So `-Join` can be 0 with DCV not running:** a caller
+  that needs the desktop MUST read the words, or run `agentspace-dcv.ps1 -Check`.
+- **A `-Join` or an `-Install` that is ended from outside after its `-Stop` leaves DCV stopped** until the next `-Join`
+  or the host's next restart.
+- **`-Join` MUST be run over ssh, as `agent`, and MUST NOT be run through Run Command:** AWS keeps a command's output, and the
+  link would stay in it.
+- **Exit 12 costs the desktop until `-Join` is run again after the approval:** between the link and that `-Join` no DCV
+  server runs, so the desktop cannot be reached by the ssh tunnel either. The host joins by itself at the approval, and
+  a server that ran then could hang. The words before the link say it.
+- **A host that restarts, or gets a full run, between the link and the approval starts DCV by itself,** on loopback. The
+  approval can then come under a running server, which can hang. The way out is the next `-Join`, which runs `-Start`.
+  The same holds for a device approval in the admin console, since that is `-Join`'s 1 and DCV was started after it.
+- **A `-Join` SHOULD wait until 2 minutes after a boot.** The boot's own `agentspace-dcv.ps1 -Start` waits up to 75
+  seconds while Tailscale's service does not run yet, says `NoState`, or has joined and has no address yet, and can start
+  DCV after this `-Join` stopped it.
+- **Tailscale's own updates MUST be off**, since an update restarts its service under a running DCV. Off is
+  the policies `InstallUpdates` and `CheckUpdates` at `never`, and `AutoUpdate.Apply` at
+  `false` in Tailscale's own settings. A `true` there is a fault in every state. A value that is not set is one only when
+  Tailscale's state is `Running` or `Stopped`, which a host that has joined shows; in any other state it is none, since
+  the policy leaves an unset value as it is.
+  `-Check` names each that is not so, `-Install` sets them, with `tailscale set --auto-update=false` for the last, and
+  so does `-Join` after every join, since `--reset` may unset the last, and on a host that is joined already. It does so
+  before it starts DCV: where they do not hold it is 1, and DCV is started all the same. So the pin below is the only
+  thing that moves the version, by an `-Install` on that host.
+- **A Tailscale that restarts with no join, under a running DCV, is not this script's**: it is `agentspace-dcv.ps1`'s
+  (#0549).
+
+**What holds the ports, and what does not** (D208 S3, S6):
+
+- **On a joined host Windows' firewall does not hold the ports. The tailnet's policy does, alone.** Once joined, Tailscale
+  adds an inbound rule of its own, `Tailscale-In`, which allows every port, from any address, to the host's Tailscale
+  address. So whatever listens there, sshd, Remote Desktop, file sharing or an agent's own server, is reached by every
+  device that the policy lets through.
+- **The policy MUST let Terry's devices reach `tag:agentspace-gpu` on port 8443 alone, TCP and UDP, and MUST let the tag
+  reach nothing.** Agents run on the host, so nothing there may open a connection to his laptop or another device. It is
+  held in the tailnet and not on the host, where an agent could undo it. The laptop's own switch, "Allow incoming
+  connections" off, is the second lock.
+- **A change to that policy opens or shuts ports on every joined host at once**, and nothing on a host shows it.
+- **Tailscale's own firewall rules are left as Tailscale made them**, and agentspace adds and removes none. The
+  installer's `Tailscale-Process`, inbound UDP for `tailscaled.exe`, is not needed for a direct connection, but Tailscale
+  turns it on again at each start.
+- **A connection is relayed for its first seconds** and direct after.
+
+**The pin.** Each host fetches the installer from `https://pkgs.tailscale.com/stable/<File>`:
+
+| Part | Value |
+|---|---|
+| Version | `1.106.6` |
+| File | `tailscale-setup-1.106.6-amd64.msi` |
+| SHA-256 | `9b7bef47bc3b6eb717118fc591413321eb0737c59b801c5347ec71dd25cab38b` |
+| Size | 171,610,112 bytes |
+
+- **It moves only by a change to this table and to the script's two constants, together.**
+  `box/windows/tests/test-agentspace-tailscale.ps1` fails when they differ. A moved pin is not shown working until a real
+  GPU host has passed `-Install` and `-Join` with it.
+- **The hash MUST match before `msiexec` sees the file.** The download has the CloudWatch agent's two limits, is tried
+  once, and is removed whatever happens. `msiexec` is waited for with no limit, and MUST NOT be stopped.
+- **The installer is given** `/qn /norestart TS_NOLAUNCH=1 TS_CHECKUPDATES=never TS_INSTALLUPDATES=never
+  TS_UNATTENDEDMODE=always`. The last three are the policies `CheckUpdates`, `InstallUpdates` and `UnattendedMode` in
+  `HKLM\SOFTWARE\Policies\Tailscale`, and `-Check` reads them there. Its `Tailscale.lnk` in the all-users Startup
+  folder would open a window at each sign-in, so `-Install` deletes it.
+- **Another version is replaced** by the installer, and it is run too when the service is missing. **Not shown on a host:**
+  a replacement of either kind, a newer version above all, which the installer may refuse; whether a replaced one stays
+  joined; and whether the installer puts back a missing service of the version that is there. A refusal is exit 1 with
+  `msiexec`'s code, and a service that is still missing is exit 1 and named.
 
 ### The host agent's tasks
 
@@ -11221,7 +11362,7 @@ Tailscale has joined and gives no address. Nor `-Check` while a viewer is connec
   was all that could still be taken at the lowest reading. Agents that need much memory at that moment can be refused it.
 
 **What follows from it:**
-- **A join and an install of Tailscale MUST run `-Stop` first, and `-Start` after** (D208 S4; #0560), so that no server runs
+- **A join and an install of Tailscale MUST run `-Stop` first, and `-Start` after** (D208 S5; #0560), so that no server runs
   while Tailscale comes up. A `-Stop` that is not 0 means that one may run.
 - **Tailscale MUST NOT update itself on a host** (architect, 2026-12-26, for #0560): its version is agentspace's pin, so its
   service starts at a boot, where `-Start` waits for the address, and at those two.
@@ -11452,6 +11593,7 @@ keeper's test
 | `agentspace-touch.ps1` | `AGENTSPACE_ALIVE_FILE`, `AGENTSPACE_TOUCH_SECONDS` (E1.05-T01-S02; for `box/windows/tests` alone, D63; each alone or both) | The proof file's path, and the seconds between stamps (300 unless 1 to 6 digits and not 0). Unset or empty, each is its default, and no task, script or file the install puts on a host sets either. The script has no account guard, since it stamps the file only and runs as whoever calls it |
 | `agentspace-desktop.ps1` | `AGENTSPACE_DESKTOP_SIGNED_IN`, `AGENTSPACE_DESKTOP_CONNECTION`, `AGENTSPACE_DESKTOP_WORKER`, and `agentspace-touch.ps1`'s two (E1.15-T01-S05; each alone or together) | Whether anybody is signed in, `yes`, `no`, `here` for a caller already on the desktop, or `other`, which is `yes` for a caller that counts as whoever it is, where with `yes` it counts as `agent`; the ID of the process whose end means that the ssh connection was lost, in place of the nearest ancestor whose name begins with `sshd`, one that has ended counting as lost; and the task's start, `child` for a worker started as the client's own child process, `none` for one that never starts. The pipes, the bytes, the exit codes and the loss of a client are the real ones. It has no account guard, since it changes nothing on the machine |
 | `agentspace-desktop-setup.ps1` | `AGENTSPACE_DESKTOP_SETUP_STANDIN` (E1.15-T01-S05) | Every function that touches the machine: it names a file that is dot-sourced in their place, and none of the real ones is then defined. With it unset the script refuses to run as anyone but SYSTEM or the machine's own `agent` |
+| `agentspace-tailscale.ps1` | `AGENTSPACE_TAILSCALE_STANDIN` (E1.15-T01-S10) | Every function that touches the machine or runs Tailscale, in the same way, and with the same refusal when it is unset. The stand-in also gives the pin's hash and the download's folder, and what `agentspace-dcv.ps1` answers to `-Stop` and to `-Start`; it logs every effect in order, DCV's among them. **The laptop has a Tailscale of its own, which no test may call, start, configure or read** |
 | `agentspace-patch-check.ps1` | `AGENTSPACE_PATCH_STATE`, `AGENTSPACE_PATCH_FACTS` (pin P17; its facts' members and values as named here, pin P18) | The state folder, which holds `patched` and `patch-failed`; and the patch task and this boot's start: a JSON file holding `boot`, this boot's start as Unix seconds, `task_state`, one of `running`, `queued`, `ready`, `disabled` and `missing`, the last for a task not registered, `task_last_run`, the task's last run's start as Unix seconds or `null`, and `task_last_result`, its last result as a number or `null`. A marker counts as written this boot when its last write is at or after `boot`. It prints its one word as on a host |
 | `agentspace-gpu.ps1` | `AGENTSPACE_GPU_STATE`, `AGENTSPACE_GPU_FACTS` (E1.15-T01-S04) | The state folder, which holds `gpu.log`, `gpu-restart`, `gpu-install.lock` and `gpu-work`; and the devices, the room, the programs and the download: a JSON file holding `boot`, this boot's start as Unix seconds, `devices`, an array of PNP device IDs, `free_bytes`, a count, `smi`, the path of `nvidia-smi`'s stand-in, or `null` for none, `package`, the path of the file the download gives, or `null` for a download that fails, `sha256`, 64 lower-case hex digits in place of the pin's, and `setup`, the setup program's file name in the package. **`C:\Windows\System32\tar.exe` runs for real**, on the test's own archive. The waits are others: 20 seconds for `nvidia-smi`, which its line then names, and for `-Check`'s search for a program that runs from `gpu-work`, 1 for the check to pass, still asked at least twice, a fifth of a second between asks and between tries to delete, and none between downloads. **It opens no address, and starts no program but `tar`, the stand-in and the setup program the test packed** |
 
@@ -11598,6 +11740,7 @@ operator sends and how it reads the answers; only the live check shows a Windows
 | The idle check's rules, D78's worker rules with `conhost.exe` passed over, the horizon's parse and its twins, a file older than the boot ignored, and a seam set in part refused | `box/windows` test, E0.12-T03-S07 |
 | A command on the signed-in desktop: its bytes, exit codes, folder, environment and arguments, nobody signed in, a lost client, the stamps and no message box | `box/windows` test, E1.15-T01-S05; the task, the desktop and a window, live on a GPU host, 2026-12-25 |
 | The desktop's setup: every setting named by `-Check` and put right by `-Install`, the password set once and printed nowhere, the restart asked for until it happened, the wallpaper's task and shortcut, and the screens' rules | `box/windows` test, E1.15-T01-S05, over a stand-in; the real functions, live on a GPU host over one restart, 2026-12-25, but for the wallpaper's and those that size and take out a screen, which changed after it |
+| Tailscale's setup, address and join: every exit code, the hash, the restart, a host joined without the tag or with another beside it, the link printed once and in no file, nothing of Tailscale's output passed on, and DCV stopped before Tailscale is touched and started after | `box/windows` test, E1.15-T01-S10, over a stand-in; live on a `g6.xlarge` with Windows Server 2025 that had joined by hand (2026-12-26), as `agent` and as SYSTEM: `-Check`, `-Address`, `-Install` with nothing to do, and `-Join` on a host that is joined already; as `agent` alone: `-Install` over a stopped service, a disabled one, changed update policies and unattended mode off, each followed by the same address. **By nothing yet:** the download and the installer's run, a join by the script with its link, and a log-out |
 | The `sshd_config` edit: the lines at the top, a block anywhere replaced, every other line byte for byte, no write and no restart when unchanged, a begin line with no end refused with the file unchanged, a failed test keeping both files, and the `PerSourcePenaltyExemptList` line written when the probe's output holds the keyword and not otherwise (pin P17) | `box/windows` test, E0.12-T03-S07 |
 | The restart rule: no restart after a login this boot, with a worker running, or within 15 minutes of the last; a restart otherwise, with no marker; `patch-failed` on a failed result | `box/windows` test, E0.12-T03-S07 |
 | PowerShell 7 from the pinned release: the same three constants and the same function in `install.ps1` and `bootstrap.ps1`, each call under the check that keeps a PowerShell 7 in place, no winget and no newest release; the MSI installed with the hash given, refused with a hash that differs or no such asset, each refusal installing nothing (D103) | `box/windows` test, E0.12-T05-S03; a new host's first provisioning run reaching `ready` with it, live, D103's clean rerun |

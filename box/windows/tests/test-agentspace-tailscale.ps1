@@ -1,0 +1,654 @@
+#Requires -Version 7
+# RFC 2119 keywords in these comments; the capitals are load-bearing.
+#
+# Tests box/windows/agentspace-tailscale.ps1 (E1.15-T01-S10, #0560; D208, D206 N2), written from docs/operator.md,
+# "The desktop's private route" and "The tests' seams".
+#
+# THIS LAPTOP HAS A TAILSCALE OF ITS OWN, so no case and no plant MAY run the script with its seam unset, but the one
+# refusal, which runs only after the guard was read from the parse tree and found right. AGENTSPACE_TAILSCALE_STANDIN
+# names a stand-in this file writes, which defines every function that touches the machine or runs Tailscale over a
+# state in a JSON file and logs each call. The real ones are then not defined at all, which one case reads from the parse
+# tree. As a last net, a tailscale and an msiexec that only record that they were started come first on the child's PATH.
+#
+# The stand-in's Tailscale prints a link, an address, a node's ID and names wherever the real one can, so that a script
+# that passes its output on is caught. What no case here shows, a live check on a GPU host does: that the real functions
+# do what their names say. A label in brackets names the plant that fails the case.
+#
+# The log holds every effect in the order it came, DCV's stop and start among them, and a case compares the whole of it:
+# so what comes before what is asserted, and not only that each was done.
+#
+# No case starts a file that is no program, and this process turns Windows' message boxes off for itself, and so for
+# every process it starts, before the first case.
+param([string]$ScriptDir = '', [string]$Only = '')
+
+. (Join-Path $PSScriptRoot 'windows-test-common.ps1')
+$global:WtOnly = $Only
+
+Add-Type -Namespace WtBox -Name Mode -MemberDefinition '[DllImport("kernel32.dll")] public static extern uint SetErrorMode(uint mode); [DllImport("kernel32.dll")] public static extern uint GetErrorMode();'
+[void][WtBox.Mode]::SetErrorMode(0x8001)
+if ([WtBox.Mode]::GetErrorMode() -ne 0x8001) { throw 'Windows'' message boxes could not be turned off for this run, so no case was run' }
+
+$scriptPath = Join-Path (Resolve-WtScriptDir $ScriptDir) 'agentspace-tailscale.ps1'
+$testHome = New-WtHome
+$standIn = Join-Path $testHome.Root 'standin.ps1'
+$tripped = Join-Path $testHome.Root 'tripped.txt'
+
+# What MUST NOT get out, each made up here. The link is the one thing -Join MAY print, once.
+$link = 'https://login.tailscale.com/a/0123abcd4567ef'
+$ip = '100.101.102.103'
+$secrets = @($ip, 'fd7a:115c:a1e0::1234:5678', 'nSTANDIN11CNTRL', 'host-x.tail0000.ts.net', 'nodekey:00aa11bb', 'person@example.com')
+$tag = 'tag:agentspace-gpu'
+$pin = '1.106.6'
+$join = @('-Join', '-Name', 'proj-one')
+# DCV's stop and start, as the log holds them.
+$stop = 'viewer -Stop limit 120'
+$start = 'viewer -Start limit 300'
+$setOff = 'client set --auto-update=false limit 30'
+$upWords = "client up --reset --unattended --hostname=proj-one --advertise-tags=$tag --accept-dns=false --accept-routes=false --timeout=12s limit 60"
+
+$standInText = @'
+function Read-WtState { return [IO.File]::ReadAllText($env:WT_STATE) | ConvertFrom-Json -AsHashtable }
+function Edit-WtState([hashtable]$Change) { $s = Read-WtState; foreach ($k in $Change.Keys) { $s[$k] = $Change[$k] }; [IO.File]::WriteAllText($env:WT_STATE, ($s | ConvertTo-Json -Depth 8)) }
+function Add-WtLog([string]$Line) { [IO.File]::AppendAllText($env:WT_LOG, $Line + "`n") }
+$installerSha256 = (Read-WtState).sha256
+$downloadFolder = (Read-WtState).folder
+
+function Test-TailscaleGpu { $s = Read-WtState; if ($s.listFails) { throw ('The list could not be read ' + $s.link) }; return $s.gpu }
+function Test-TailscaleProgram { return (Read-WtState).version -cne '' }
+function Invoke-TailscaleClient([string[]]$Arguments, [int]$LimitSeconds) {
+  $s = Read-WtState
+  $line = $Arguments -join ' '
+  if ($line -cnotin 'version', 'status --json', 'debug prefs') { Add-WtLog "client $line limit $LimitSeconds" }
+  if ($s.throws -ceq $Arguments[0]) { throw ('Refused at ' + $s.link + ' for ' + $s.secrets[0]) }
+  if ($s.late -ccontains $Arguments[0]) { return @{ ExitCode = $null; Output = '' } }
+  # A service that does not run answers neither its state nor its settings, and one that has just started gives no answer
+  # for as many reads as the case says.
+  if ($Arguments[0] -cin 'status', 'debug') {
+    $refused = @{ ExitCode = 1; Output = 'Failed to connect at ' + $s.secrets[0] }
+    if ($s.status -cne 'Running') { return $refused }
+    if ($s.deaf -gt 0) { Edit-WtState @{ deaf = $s.deaf - 1 }; return $refused }
+  }
+  switch ($Arguments[0]) {
+    'version' { return @{ ExitCode = 0; Output = $s.version + "`n  tailscale commit: 00aa11bb`n  go version: go1.27.0`n" } }
+    'status' {
+      if ($null -ne $s.said) { return @{ ExitCode = 1; Output = $s.said } }
+      $now = $s.states[0]
+      $self = [ordered]@{ ID = $s.secrets[2]; PublicKey = $s.secrets[4]; HostName = 'proj-one'; DNSName = $s.secrets[3] + '.'; TailscaleIPs = $now.ips }
+      if ($now.tags.Count) { $self.Tags = $now.tags }
+      $all = [ordered]@{ Version = "$($s.version)-t00aa11bb"; BackendState = $now.state; HaveNodeKey = $true; AuthURL = $now.link; TailscaleIPs = $now.ips; Self = $self; Peer = @{ 'nodekey:11' = @{ HostName = 'laptop'; TailscaleIPs = @('100.64.0.9') } }; User = @{ '1' = @{ LoginName = $s.secrets[5] } } }
+      return @{ ExitCode = 0; Output = ($all | ConvertTo-Json -Depth 8) }
+    }
+    'debug' {
+      return @{ ExitCode = 0; Output = (@{ AutoUpdate = $s.update; AdvertiseTags = $s.held; Hostname = 'proj-one'; ControlURL = 'https://controlplane.tailscale.com' } | ConvertTo-Json) }
+    }
+    'set' {
+      if ($s.setFails) { return @{ ExitCode = 1; Output = $s.link } }
+      Edit-WtState @{ update = @{ Check = $false; Apply = $false } }
+      return @{ ExitCode = 0; Output = '' }
+    }
+    # The next of the exit codes the case gives for a log-out, and 0 past them.
+    'logout' {
+      $codes = @($s.logouts)
+      if ($codes.Count) { Edit-WtState @{ logouts = @($codes | Select-Object -Skip 1) }; if ($codes[0] -ne 0) { return @{ ExitCode = $codes[0]; Output = $s.link } } }
+      Edit-WtState @{ states = @(@{ state = 'NeedsLogin'; tags = @(); ips = @(); link = '' }) }
+      return @{ ExitCode = 0; Output = '' }
+    }
+    # The next of the states that `up` leads to, as the case gives them. Its --reset unsets the update setting.
+    'up' {
+      Edit-WtState @{ update = @{ Check = $false; Apply = $null } }
+      $next = @($s.ups)
+      if ($next.Count) { Edit-WtState @{ states = @($next[0]); ups = @($next | Select-Object -Skip 1) } }
+      return @{ ExitCode = 1; Output = "To authenticate, visit:`n`n`t$($s.link)`n`ntimeout waiting for $($s.secrets[0])" }
+    }
+  }
+  throw 'Unknown'
+}
+function Get-TailscaleService { $s = Read-WtState; return @{ Status = $s.status; StartType = $s.startType } }
+function Start-TailscaleService { Add-WtLog 'set service'; if ((Read-WtState).serviceThrows) { throw ('Refused for ' + (Read-WtState).secrets[0]) }; if (-not (Read-WtState).stuck) { Edit-WtState @{ status = 'Running'; startType = 'Automatic' } } }
+function Get-TailscalePolicy([string]$Policy) { return [string](Read-WtState).policies[$Policy] }
+function Set-TailscalePolicy([string]$Policy, [string]$Value) {
+  Add-WtLog "set $Policy $Value"
+  $s = Read-WtState
+  if ($s.policyThrows) { throw ('Refused for ' + $s.secrets[0]) }
+  if (-not $s.policyStuck) { $s.policies[$Policy] = $Value; Edit-WtState @{ policies = $s.policies } }
+}
+function Test-TailscaleShortcut { return (Read-WtState).shortcut }
+function Remove-TailscaleShortcut { Add-WtLog 'set shortcut gone'; Edit-WtState @{ shortcut = $false } }
+function Save-TailscaleInstaller([string]$Url, [string]$Path) {
+  Add-WtLog "download $Url"
+  [IO.File]::WriteAllText($Path, (Read-WtState).installer)
+  if ((Read-WtState).downloadFails) { throw ('No route to ' + (Read-WtState).secrets[0]) }
+}
+function Start-TailscaleInstaller([string]$Path, [string[]]$Arguments) {
+  $s = Read-WtState
+  Add-WtLog "msiexec $([IO.Path]::GetFileName($Path)) there=$([IO.File]::Exists($Path)) $($Arguments -join ' ')"
+  if ($s.msiexec -in 0, 3010, 1641) { Edit-WtState @{ version = $s.brings; status = $s.leaves; startType = $(if ($s.leaves -ceq 'missing') { 'missing' } else { 'Automatic' }); policies = @{ UnattendedMode = 'always'; InstallUpdates = 'never'; CheckUpdates = 'never' }; shortcut = $true } }
+  return $s.msiexec
+}
+function Test-TailscaleRestartNote { return (Read-WtState).note }
+function Write-TailscaleRestartNote { Add-WtLog 'note restart'; Edit-WtState @{ note = $true } }
+function Invoke-TailscaleViewer([string]$Form, [int]$LimitSeconds) {
+  Add-WtLog "viewer $Form limit $LimitSeconds"
+  $s = Read-WtState
+  $said = $s.viewer[$Form]
+  if ($said -ceq 'throws') { throw ('Refused for ' + $s.secrets[0]) }
+  return $said
+}
+function Get-TailscaleMachineName { return 'MACHINE-ONE' }
+function Start-TailscaleWait([int]$Seconds) {
+  Add-WtLog "wait $Seconds"
+  $s = Read-WtState
+  if (@($s.states).Count -gt 1) { Edit-WtState @{ states = @($s.states | Select-Object -Skip 1) } }
+}
+'@
+Write-WtText -TestHome $testHome -Path $standIn -Text $standInText
+foreach ($name in 'tailscale', 'msiexec', 'tailscaled', 'tailscale-ipn') {
+  Write-WtText -TestHome $testHome -Path (Join-Path $testHome.GuardBin ($name + '.cmd')) -Text "@echo off`r`n>>`"$tripped`" echo $name`r`nexit /b 97`r`n"
+}
+
+# One state of Tailscale's: joined with the tag, unless a case says otherwise.
+function New-WtNode([string]$State = 'Running', $Tags = @($tag), $Ips = @('100.101.102.103', 'fd7a:115c:a1e0::1234:5678'), [string]$Link = '') { return @{ state = $State; tags = @($Tags); ips = @($Ips); link = $Link } }
+$waiting = New-WtNode 'NeedsLogin' @() @() $link
+$out = New-WtNode 'NeedsLogin' @() @()
+
+# Tailscale's policies, right but for what a case changes.
+function New-WtPolicies([hashtable]$Change = @{}) {
+  $p = @{ UnattendedMode = 'always'; InstallUpdates = 'never'; CheckUpdates = 'never' }
+  foreach ($k in $Change.Keys) { $p[$k] = $Change[$k] }
+  return $p
+}
+
+# A case's state. By default it is a GPU host with the pinned version set up and joined with the tag.
+function New-WtTail([hashtable]$Change = @{}) {
+  $dir = New-WtCase -TestHome $testHome
+  $installer = 'The installer ' + [guid]::NewGuid().ToString('N')
+  $s = @{
+    gpu = $true; listFails = $false; version = $pin; brings = $pin; leaves = 'Running'; status = 'Running'; startType = 'Automatic'; policies = (New-WtPolicies); shortcut = $false; note = $false; stuck = $false; serviceThrows = $false
+    update = @{ Check = $false; Apply = $false }; deaf = 0; setFails = $false; policyThrows = $false; policyStuck = $false
+    states = @(New-WtNode); ups = @(); held = @($tag); said = $null; throws = ''; late = @(); logouts = @(); msiexec = 0; downloadFails = $false; viewer = @{ '-Stop' = '0'; '-Start' = '0' }
+    installer = $installer; sha256 = [Convert]::ToHexString([Security.Cryptography.SHA256]::HashData([Text.Encoding]::UTF8.GetBytes($installer))).ToLowerInvariant()
+    folder = (New-WtFolder -TestHome $testHome -Path (Join-Path $dir 'download')); link = $link; secrets = $secrets
+  }
+  foreach ($k in $Change.Keys) { $s[$k] = $Change[$k] }
+  $c = [pscustomobject]@{ Dir = $dir; State = (Join-Path $dir 'state.json'); Log = (Join-Path $dir 'log.txt') }
+  Write-WtText -TestHome $testHome -Path $c.State -Text ($s | ConvertTo-Json -Depth 8)
+  Write-WtText -TestHome $testHome -Path $c.Log -Text ''
+  return $c
+}
+function Read-WtTail($Case) { return (Read-WtText -Path $Case.State) | ConvertFrom-Json -AsHashtable }
+
+# One run. What holds for every run is asserted here: nothing of Tailscale's own gets out, a link only as -Join's 12, and
+# no error text on stderr but this script's own one line.
+function Invoke-WtTail($Case, [string[]]$Form) {
+  Write-WtText -TestHome $testHome -Path $Case.Log -Text ''
+  $r = Invoke-WtScript -TestHome $testHome -ScriptPath $scriptPath -Arguments $Form -TimeoutSeconds 60 -Seam @{ POWERSHELL_TELEMETRY_OPTOUT = '1'; AGENTSPACE_TAILSCALE_STANDIN = $standIn; WT_STATE = $Case.State; WT_LOG = $Case.Log }
+  $lines = @(Get-WtLines -Text $r.Stdout)
+  $given = $r.Stdout + $r.Stderr
+  foreach ($secret in $secrets) {
+    if ($secret -ceq $ip -and $Form[0] -ceq '-Address' -and $r.ExitCode -eq 0) { continue }
+    Assert-Wt (-not $given.Contains($secret)) ('Something Tailscale printed got out, with exit {0}' -f $r.ExitCode)
+  }
+  $links = [regex]::Matches($given, 'https://login').Count
+  Assert-WtEqual $links $(if ($r.ExitCode -eq 12) { 1 } else { 0 }) ('Links printed, with exit {0}' -f $r.ExitCode)
+  return [pscustomobject]@{ ExitCode = $r.ExitCode; Last = $(if ($lines.Count) { $lines[-1] } else { '' }); Lines = $lines; Stdout = $r.Stdout; Stderr = $r.Stderr; Log = (@(Get-WtLines -Text (Read-WtText -Path $Case.Log)) -join '|') }
+}
+function Assert-WtSaid($Result, [int]$Code, [string]$Words, [string]$Log = $null) {
+  Assert-Wt ($Result.ExitCode -eq $Code -and $Result.Last -ceq $Words) ("Expected exit {0} and '{1}', got exit {2}: {3} {4}" -f $Code, $Words, $Result.ExitCode, $Result.Stdout.Trim(), $Result.Stderr.Trim())
+  Assert-WtEqual $Result.Stderr '' 'stderr'
+  if ($PSBoundParameters.ContainsKey('Log')) { Assert-WtEqual $Result.Log $Log 'What was done' }
+}
+# -Address with no address: nothing at all on stdout, and one line in words on stderr.
+function Assert-WtNoAddress($Result, [int]$Code, [string]$Words) {
+  Assert-WtEqual $Result.ExitCode $Code 'Exit code'
+  Assert-WtEqual $Result.Stdout '' 'stdout'
+  Assert-WtEqual $Result.Stderr.Trim() ('agentspace-tailscale: ' + $Words) 'stderr'
+}
+
+$tree = [Management.Automation.Language.Parser]::ParseFile($scriptPath, [ref]$null, [ref]$null)
+$scriptText = Read-WtText -Path $scriptPath
+$scriptCode = (($scriptText -split "`n") | Where-Object { -not $_.TrimStart().StartsWith('#') }) -join "`n"
+function Find-WtAst([scriptblock]$Where) { return @($tree.FindAll($Where, $true)) }
+# A real function's own text, for a case that runs it in this process over stand-ins of its own.
+function Get-WtFunction([string]$Name) {
+  $found = @(Find-WtAst { param($n) $n -is [Management.Automation.Language.FunctionDefinitionAst] -and $n.Name -ceq $Name }.GetNewClosure())
+  Assert-WtEqual $found.Count 1 ("Definitions of {0}" -f $Name)
+  return [scriptblock]::Create($found[0].Extent.Text)
+}
+
+# What is said of a host that is joined without the tag, or with another beside it.
+$notAlone = "this host is joined and not as $tag alone, which is no pass"
+$logout = 'client logout limit 30'
+$works = "Tailscale $pin is installed and its service runs."
+$joined = "This host is joined, as $tag."
+$viewerDone = ' DCV''s start, agentspace-dcv.ps1 -Start, answered 0.'
+$noViewer = @{ '-Stop' = 'missing'; '-Start' = 'missing' }
+$waits = 'This host waits to be approved. Open this link where you are signed in to Tailscale, approve it, and run this again:'
+$stays = "DCV's stop, agentspace-dcv.ps1 -Stop, answered 0: the desktop's server is stopped until agentspace-tailscale.ps1 -Join is run again after the approval. $waits"
+$howTo = ' Run agentspace-tailscale.ps1 -Join -Name <name>.'
+$download = "download https://pkgs.tailscale.com/stable/tailscale-setup-$pin-amd64.msi"
+$msiexec = "msiexec tailscale-setup-$pin-amd64.msi there=True /qn /norestart TS_NOLAUNCH=1 TS_CHECKUPDATES=never TS_INSTALLUPDATES=never TS_UNATTENDEDMODE=always"
+
+try {
+  Assert-WtScriptExists -Path $scriptPath
+  $realBefore = Get-WtRealMark
+
+  # --- What keeps this laptop, and its own Tailscale, as they are ---------------------------------------------------
+  $script:guardRight = $false
+  Test-WtCase 'Guard [T-GUARD]: Without its seam it goes on only as SYSTEM or this machine''s agent, and that is its first test' {
+    $guards = @($tree.EndBlock.Statements | Where-Object { $_ -is [Management.Automation.Language.IfStatementAst] })
+    Assert-WtEqual (($guards[0].Clauses[0].Item1.Extent.Text -replace '\s+', ' ').Trim()) '-not $underSeam -and -not (Test-TailscaleAccount $identity.Name $identity.User.Value)' 'The first test'
+    Assert-Wt ($guards[0].Clauses[0].Item2.Statements[-1] -is [Management.Automation.Language.ExitStatementAst]) 'The guard MUST end by exiting'
+    . (Get-WtFunction 'Test-TailscaleAccount')
+    $machine = [Environment]::MachineName
+    $other = 'S-1-5-21-1-2-3-1001'
+    foreach ($no in 'agent', 'OTHERDOMAIN\agent', "$machine\agentx", "$machine\Administrator", "${machine}X\agent") { Assert-Wt (-not (Test-TailscaleAccount $no $other)) 'An account that is not this machine''s agent MUST be refused' }
+    foreach ($yes in "$machine\agent", "$machine\AGENT") { Assert-Wt (Test-TailscaleAccount $yes $other) 'This machine''s agent MUST be let in' }
+    Assert-Wt (Test-TailscaleAccount 'NT AUTHORITY\SYSTEM' 'S-1-5-18') 'SYSTEM MUST be let in'
+    $script:guardRight = $true
+  }
+  Test-WtCase 'Guard: As the laptop''s own user, with no seam, it refuses with its one line and exit 1' {
+    Assert-Wt $script:guardRight 'The guard was not shown right in this run, so the script was not run'
+    $r = Invoke-WtScript -TestHome $testHome -ScriptPath $scriptPath -Arguments @('-Check') -Seam @{ POWERSHELL_TELEMETRY_OPTOUT = '1'; AGENTSPACE_TAILSCALE_STANDIN = $null }
+    Assert-WtEqual $r.ExitCode 1 'Exit code'
+    Assert-WtEqual $r.Stdout '' 'stdout'
+    Assert-WtEqual $r.Stderr.Trim() 'agentspace-tailscale: without its test seam it runs only as SYSTEM or agent; nothing was done' 'stderr'
+  }
+  Test-WtCase 'Seam [T-REAL] [T-NAMED]: Every function the stand-in replaces, and every path of a real program, is only where the seam is unset' {
+    $choice = @($tree.EndBlock.Statements | Where-Object { $_ -is [Management.Automation.Language.IfStatementAst] -and $_.Clauses[0].Item1.Extent.Text.Trim() -ceq '$underSeam' })
+    Assert-WtEqual $choice.Count 1 'Places that read the seam'
+    Assert-WtEqual $choice[0].Clauses[0].Item2.Extent.Text.Trim(' ', '{', '}', "`r", "`n") '. $standIn' 'What runs under the seam'
+    $from = $choice[0].ElseClause.Extent.StartOffset
+    $to = $choice[0].ElseClause.Extent.EndOffset
+    $names = @([regex]::Matches($standInText, '(?m)^function ([A-Za-z]+-Tailscale\w*)') | ForEach-Object { $_.Groups[1].Value })
+    $defined = @(Find-WtAst { param($n) $n -is [Management.Automation.Language.FunctionDefinitionAst] })
+    # Each real function has its stand-in, but the one that only the others call.
+    $real = @($defined | Where-Object { $_.Extent.StartOffset -gt $from -and $_.Extent.EndOffset -lt $to } | ForEach-Object { $_.Name } | Where-Object { $_ -cne 'Invoke-TailscaleProgram' } | Sort-Object)
+    Assert-WtEqual ($real -join ', ') (@($names | Sort-Object) -join ', ') 'The real functions and the stand-in''s'
+    foreach ($name in $names + 'Invoke-TailscaleProgram') { Assert-WtEqual @($defined | Where-Object { $_.Name -ceq $name }).Count 1 ("Definitions of {0}" -f $name) }
+    $outside = @(Find-WtAst { param($n) $n -is [Management.Automation.Language.Ast] } | Where-Object { $_.Extent.StartOffset -lt $from -or $_.Extent.StartOffset -gt $to })
+    $paths = @($outside | Where-Object { $_ -is [Management.Automation.Language.StringConstantExpressionAst] -or $_ -is [Management.Automation.Language.ExpandableStringExpressionAst] } | Where-Object { $_.Value -match '(?i)[A-Z]:\\|HKLM|tailscale\.exe|msiexec\.exe' })
+    Assert-WtEqual $paths.Count 0 'Paths of the machine named outside the real functions'
+    $reach = @($outside | Where-Object { $_ -is [Management.Automation.Language.CommandAst] } | ForEach-Object { [string]$_.GetCommandName() } | Where-Object { $_ -cnotmatch '^[A-Z][a-z]+-Tailscale' -and $_ -cnotin 'Join-Path', 'Get-FileHash', 'Remove-Item', 'ConvertFrom-Json', '' } | Select-Object -Unique)
+    Assert-WtEqual ($reach -join ', ') '' 'Commands outside the real functions that could reach the machine'
+    $starts = @($outside | Where-Object { $_ -is [Management.Automation.Language.TypeExpressionAst] -and $_.TypeName.FullName -match 'Process|Registry|ServiceController' })
+    Assert-WtEqual $starts.Count 0 'Programs, services and the registry reached outside the real functions'
+  }
+  Test-WtCase 'Text [T-NET]: It names no firewall, sshd or restart, and stops nothing of Windows'' installer' {
+    Assert-Wt ($scriptCode -notmatch '(?i)sshd|NetFirewall|netsh|Restart-Computer|shutdown|advfirewall|Stop-Process|Stop-Service|Restart-Service') 'It MUST leave them alone'
+  }
+
+  # --- -Check -------------------------------------------------------------------------------------------------------
+  Test-WtCase 'Check [T-CHECK]: Set up and joined is 0, in words, and changes nothing' {
+    Assert-WtSaid (Invoke-WtTail (New-WtTail) '-Check') 0 "$works $joined" ''
+  }
+  Test-WtCase 'Check [T-NOTJOINED] [T-TAG-ALONE]: Not being joined is no failure: 0, the reason and what to do' {
+    $rows = @(@($waiting, 'this host is not joined'), @((New-WtNode 'Stopped'), 'Tailscale is stopped on this host'), @((New-WtNode 'Starting'), 'Tailscale is still starting'), @((New-WtNode 'NoState'), 'Tailscale is still starting'),
+      @((New-WtNode 'NeedsMachineAuth' @()), 'this host waits for a device approval in Tailscale''s admin console'), @((New-WtNode 'Running' @()), $notAlone), @((New-WtNode 'Running' @($tag, 'tag:other')), $notAlone), @((New-WtNode 'Other'), 'Tailscale gave no answer that could be read'))
+    foreach ($row in $rows) { Assert-WtSaid (Invoke-WtTail (New-WtTail @{ states = @($row[0]) }) '-Check') 0 "$works The desktop cannot be reached by it yet: $($row[1]).$howTo" '' }
+  }
+  Test-WtCase 'Check [T-FAULT-VERSION] [T-FAULT-STATUS] [T-FAULT-SILENT] [T-FAULT-AUTO] [T-FAULT-UNATTENDED] [T-FAULT-SHORTCUT] [T-FAULT-THERE]: Each thing that is not set up is 10, and named' {
+    $rows = @(@(@{ version = '' }, 'it is not installed'), @(@{ version = '1.106.5' }, "version 1.106.5 is installed and not $pin"), @(@{ version = '1.106.60' }, "version 1.106.60 is installed and not $pin"), @(@{ version = 'garbled' }, 'its version could not be read'),
+      @(@{ status = 'Stopped' }, 'its service is Stopped and not Running'), @(@{ status = 'missing'; startType = 'missing' }, 'its service is missing and not Running; its service''s start type is missing and not Automatic'),
+      @(@{ startType = 'Manual' }, 'its service''s start type is Manual and not Automatic'), @(@{ policies = (New-WtPolicies @{ UnattendedMode = '' }) }, 'unattended mode is off'), @(@{ policies = (New-WtPolicies @{ UnattendedMode = 'user-decides' }) }, 'unattended mode is off'), @(@{ shortcut = $true }, 'its shortcut in the Startup folder opens it at each sign-in'))
+    foreach ($row in $rows) { Assert-WtSaid (Invoke-WtTail (New-WtTail $row[0]) '-Check') 10 "Tailscale is not set up: $($row[1])." '' }
+  }
+  Test-WtCase 'Check [T-FAULT-INSTALLUPDATES] [T-FAULT-CHECKUPDATES] [T-FAULT-APPLY] [T-FAULT-APPLY-READ]: Tailscale''s own updates that are not off, by either policy or by its settings, are 10, and named' {
+    foreach ($policy in 'InstallUpdates', 'CheckUpdates') {
+      foreach ($value in '', 'always', 'user-decides', 'Never') { Assert-WtSaid (Invoke-WtTail (New-WtTail @{ policies = (New-WtPolicies @{ $policy = $value }) }) '-Check') 10 "Tailscale is not set up: its policy $policy is not never." '' }
+    }
+    foreach ($update in @{ Check = $false; Apply = $true }, @{ Check = $false; Apply = $null }, @{ Check = $false }, @{ Check = $false; Apply = 'false' }, $null) {
+      Assert-WtSaid (Invoke-WtTail (New-WtTail @{ update = $update }) '-Check') 10 'Tailscale is not set up: installing its own updates is not off in its settings.' ''
+    }
+    foreach ($change in @{ deaf = 9 }, @{ late = @('debug') }) { Assert-WtSaid (Invoke-WtTail (New-WtTail $change) '-Check') 10 'Tailscale is not set up: whether it installs its own updates could not be read.' '' }
+  }
+  Test-WtCase 'Check [T-UNSET] [T-UNSET-JOINED] [T-UNSET-STATES] [T-UNSET-STOPPED] [T-UNSET-TRUE]: An update setting that is not set is a fault only on a host that has joined, and one that is on is a fault in every state' {
+    $fault = 'Tailscale is not set up: installing its own updates is not off in its settings.'
+    $rows = @(@($out, 'this host is not joined'), @((New-WtNode 'NoState' @() @()), 'Tailscale is still starting'), @((New-WtNode 'Starting'), 'Tailscale is still starting'),
+      @((New-WtNode 'NeedsMachineAuth' @()), 'this host waits for a device approval in Tailscale''s admin console'), @((New-WtNode 'Other'), 'Tailscale gave no answer that could be read'))
+    foreach ($row in $rows) {
+      Assert-WtSaid (Invoke-WtTail (New-WtTail @{ states = @($row[0]); update = @{ Check = $false; Apply = $null } }) '-Check') 0 "$works The desktop cannot be reached by it yet: $($row[1]).$howTo" ''
+      Assert-WtSaid (Invoke-WtTail (New-WtTail @{ states = @($row[0]); update = @{ Check = $false; Apply = $true } }) '-Check') 10 $fault ''
+    }
+    Assert-WtSaid (Invoke-WtTail (New-WtTail @{ states = @($out); update = @{ Check = $false } }) '-Check') 0 "$works The desktop cannot be reached by it yet: this host is not joined.$howTo" ''
+    Assert-WtSaid (Invoke-WtTail (New-WtTail @{ states = @($out); update = $null }) '-Check') 10 $fault ''
+    foreach ($node in (New-WtNode), (New-WtNode 'Stopped')) {
+      foreach ($apply in $null, $true) { Assert-WtSaid (Invoke-WtTail (New-WtTail @{ states = @($node); update = @{ Check = $false; Apply = $apply } }) '-Check') 10 $fault '' }
+    }
+  }
+  Test-WtCase 'Check [T-CHECK-NOTE]: While a restart is still needed it is 10' {
+    Assert-WtSaid (Invoke-WtTail (New-WtTail @{ note = $true }) '-Check') 10 'Tailscale is not set up: a restart is still needed, which an install in this boot asked for.' ''
+  }
+  Test-WtCase 'Devices [T-NODEVICE]: With no NVIDIA device -Check and -Install are 0, say so and change nothing' {
+    $c = New-WtTail @{ gpu = $false; version = '' }
+    Assert-WtSaid (Invoke-WtTail $c '-Check') 0 'There is no NVIDIA device on this host, so it needs no Tailscale.' ''
+    Assert-WtSaid (Invoke-WtTail $c '-Install') 0 'There is no NVIDIA device on this host, so Tailscale was not installed.' ''
+  }
+  Test-WtCase 'Devices [T-LIST] [T-ERROR]: A device list that cannot be read is no host without the device, and an error is told by its number alone' {
+    $c = New-WtTail @{ listFails = $true; version = '' }
+    Assert-WtSaid (Invoke-WtTail $c '-Check') 10 'Tailscale could not be checked: error 0x80131501.' ''
+    Assert-WtSaid (Invoke-WtTail $c '-Install') 1 'Tailscale was not set up: this failed with error 0x80131501.' ''
+    . (Get-WtFunction 'Test-TailscaleGpu')
+    function Get-PnpDevice { [CmdletBinding()] param([switch]$PresentOnly) $devices; if ($broken) { Write-Error 'The list could not be read' } }
+    $disk = [pscustomobject]@{ InstanceId = 'PCI\VEN_1D0F&DEV_8061\1' }
+    $broken = $false
+    $devices = @($disk)
+    Assert-WtEqual (Test-TailscaleGpu) $false 'A host without the device'
+    $devices = @($disk, [pscustomobject]@{ InstanceId = 'PCI\VEN_10DE&DEV_27B8\1' })
+    Assert-WtEqual (Test-TailscaleGpu) $true 'A host with the device'
+    $devices = @($disk)
+    $broken = $true
+    Assert-WtEqual $(try { Test-TailscaleGpu } catch { 'threw' }) 'threw' 'A list that broke off'
+  }
+
+  # --- -Install -----------------------------------------------------------------------------------------------------
+  Test-WtCase 'Install [T-INSTALL] [T-SHORTCUT]: A new host, whose Tailscale begins in NoState, gets the pinned version, its shortcut goes, the download is removed, and a second run changes nothing' {
+    $new = @{ version = ''; status = 'missing'; startType = 'missing'; policies = @{}; states = @(New-WtNode 'NoState' @() @()); update = @{ Check = $false; Apply = $null } }
+    $c = New-WtTail $new
+    Assert-WtSaid (Invoke-WtTail $c '-Install') 0 "$works$viewerDone" "$stop|$download|$msiexec|set shortcut gone|$setOff|$start"
+    Assert-WtEqual (@(Get-WtNames -Path (Read-WtTail $c).folder) -join ',') '' 'What is left of the download'
+    Assert-WtSaid (Invoke-WtTail $c '-Install') 0 "Tailscale $pin is installed and its service runs; nothing was changed." ''
+    Assert-WtSaid (Invoke-WtTail $c '-Check') 0 "$works The desktop cannot be reached by it yet: Tailscale is still starting.$howTo" ''
+    # One that answers late, and one whose Tailscale refuses the setting before a join, are set up all the same.
+    Assert-WtSaid (Invoke-WtTail (New-WtTail ($new + @{ deaf = 2 })) '-Install') 0 "$works$viewerDone" "$stop|$download|$msiexec|set shortcut gone|wait 2|wait 2|$setOff|$start"
+    Assert-WtSaid (Invoke-WtTail (New-WtTail ($new + @{ setFails = $true })) '-Install') 0 "$works$viewerDone" "$stop|$download|$msiexec|set shortcut gone|$setOff|$start"
+  }
+  Test-WtCase 'Install [T-REPLACE] [T-INSTALL-ORDER]: Another version, older or newer, is replaced, with DCV stopped before the download and started last' {
+    foreach ($other in '1.98.2', '1.108.0', 'garbled') { Assert-WtSaid (Invoke-WtTail (New-WtTail @{ version = $other }) '-Install') 0 "$works$viewerDone" "$stop|$download|$msiexec|set shortcut gone|$start" }
+  }
+  Test-WtCase 'Install [T-INSTALL-SERVICE]: A service that does not run is started with DCV stopped before it and started after it' {
+    foreach ($status in 'Stopped', 'Paused') { Assert-WtSaid (Invoke-WtTail (New-WtTail @{ status = $status }) '-Install') 0 "$works$viewerDone" "$stop|set service|$start" }
+  }
+  Test-WtCase 'Install [T-INSTALL-FIRST]: A first install stops DCV before the download and starts it last, also when it fails or its service has to be started' {
+    $new = @{ version = ''; status = 'missing'; startType = 'missing'; policies = @{} }
+    Assert-WtSaid (Invoke-WtTail (New-WtTail $new) '-Install') 0 "$works$viewerDone" "$stop|$download|$msiexec|set shortcut gone|$start"
+    Assert-WtSaid (Invoke-WtTail (New-WtTail ($new + @{ msiexec = 1603 })) '-Install') 1 "Tailscale was not installed: msiexec exited 1603.$viewerDone" "$stop|$download|$msiexec|$start"
+    Assert-WtSaid (Invoke-WtTail (New-WtTail ($new + @{ leaves = 'Stopped' })) '-Install') 0 "$works$viewerDone" "$stop|$download|$msiexec|set shortcut gone|set service|$start"
+  }
+  Test-WtCase 'Install [T-INSTALL-GONE]: With the pinned version there and its service missing, the installer runs, as for a host without it' {
+    Assert-WtSaid (Invoke-WtTail (New-WtTail @{ status = 'missing'; startType = 'missing' }) '-Install') 0 "$works$viewerDone" "$stop|$download|$msiexec|set shortcut gone|$start"
+  }
+  Test-WtCase 'Install [T-INSTALL-IDLE]: An -Install that finds nothing to do stops nothing' {
+    Assert-WtSaid (Invoke-WtTail (New-WtTail) '-Install') 0 "Tailscale $pin is installed and its service runs; nothing was changed." ''
+  }
+  Test-WtCase 'Install [T-INSTALL-STOPFAIL] [T-INSTALL-STOPFAIL-START]: When DCV''s stop is not 0, it is 1, Tailscale is not touched, and DCV is started' {
+    foreach ($change in @{ version = '1.98.2' }, @{ version = ''; status = 'missing' }, @{ status = 'Stopped' }, @{ policies = (New-WtPolicies @{ UnattendedMode = '' }) }) {
+      foreach ($row in @(@('1', 'exited 1'), @('late', 'gave no answer in 120 seconds'), @('throws', 'failed with error 0x80131501'))) {
+        Assert-WtSaid (Invoke-WtTail (New-WtTail ($change + @{ viewer = @{ '-Stop' = $row[0]; '-Start' = '0' } })) '-Install') 1 "Tailscale was not set up: DCV's stop, agentspace-dcv.ps1 -Stop, $($row[1]), so Tailscale was not touched.$viewerDone" "$stop|$start"
+      }
+    }
+  }
+  Test-WtCase 'Install [T-INSTALL-FAILED] [T-INSTALL-THREW] [T-INSTALL-RESTART]: DCV is started after a replacement or a service''s start that failed, threw, or needs a restart' {
+    Assert-WtSaid (Invoke-WtTail (New-WtTail @{ version = '1.98.2'; msiexec = 1603 }) '-Install') 1 "Tailscale was not installed: msiexec exited 1603.$viewerDone" "$stop|$download|$msiexec|$start"
+    Assert-WtSaid (Invoke-WtTail (New-WtTail @{ status = 'Stopped'; serviceThrows = $true }) '-Install') 1 "Tailscale was not set up: this failed with error 0x80131501.$viewerDone" "$stop|set service|$start"
+    Assert-WtSaid (Invoke-WtTail (New-WtTail @{ version = '1.98.2'; msiexec = 3010 }) '-Install') 3010 "Tailscale $pin was installed, and a restart is needed before it can be used.$viewerDone" "$stop|$download|$msiexec|note restart|set shortcut gone|$start"
+  }
+  Test-WtCase 'Install [T-INSTALL-CODE]: What DCV''s start answers is said and changes no exit code of -Install' {
+    foreach ($row in @(@('1', 'exited 1'), @('late', 'gave no answer in 300 seconds'), @('throws', 'failed with error 0x80131501'))) {
+      Assert-WtSaid (Invoke-WtTail (New-WtTail @{ version = '1.98.2'; viewer = @{ '-Stop' = '0'; '-Start' = $row[0] } }) '-Install') 0 "$works DCV's start, agentspace-dcv.ps1 -Start, $($row[1]), so DCV may not run." "$stop|$download|$msiexec|set shortcut gone|$start"
+    }
+  }
+  Test-WtCase 'Install [T-INSTALL-NODCV]: With no agentspace-dcv.ps1 on the host an install or a replacement goes on, and nothing is said of DCV' {
+    foreach ($version in '', '1.98.2') { Assert-WtSaid (Invoke-WtTail (New-WtTail @{ version = $version; viewer = $noViewer }) '-Install') 0 $works "$stop|$download|$msiexec|set shortcut gone" }
+  }
+  Test-WtCase 'Install [T-HASH]: An installer with another hash installs nothing and is removed' {
+    $c = New-WtTail @{ version = ''; sha256 = ('0' * 64) }
+    $r = Invoke-WtTail $c '-Install'
+    Assert-WtEqual $r.ExitCode 1 'Exit code'
+    Assert-Wt ($r.Last -cmatch "^Tailscale was not installed: the installer has SHA-256 [0-9a-f]{64} and not the pinned 0{64}, so nothing was installed\.$([regex]::Escape($viewerDone))$") $r.Last
+    Assert-WtEqual $r.Log "$stop|$download|$start" 'What was done'
+    Assert-WtEqual (@(Get-WtNames -Path (Read-WtTail $c).folder) -join ',') '' 'What is left of the download'
+  }
+  Test-WtCase 'Install [T-DOWNLOAD]: A download that fails is 1, installs nothing, and leaves no part of itself' {
+    $c = New-WtTail @{ version = ''; downloadFails = $true }
+    Assert-WtSaid (Invoke-WtTail $c '-Install') 1 "Tailscale was not installed: $($download.Substring(9)) could not be downloaded, with error 0x80131501.$viewerDone" "$stop|$download|$start"
+    Assert-WtEqual (@(Get-WtNames -Path (Read-WtTail $c).folder) -join ',') '' 'What is left of the download'
+  }
+  Test-WtCase 'Install [T-MSI] [T-BUSY]: An installer that fails is 1 with its code, and nothing else is set' {
+    Assert-WtSaid (Invoke-WtTail (New-WtTail @{ version = ''; msiexec = 1603 }) '-Install') 1 "Tailscale was not installed: msiexec exited 1603.$viewerDone" "$stop|$download|$msiexec|$start"
+    Assert-WtSaid (Invoke-WtTail (New-WtTail @{ version = ''; msiexec = 1618 }) '-Install') 1 "Tailscale was not installed: msiexec exited 1618: another installation is running on this host.$viewerDone" "$stop|$download|$msiexec|$start"
+  }
+  Test-WtCase 'Install [T-RESTART] [T-RESTART-AGAIN]: An installer that asks for a restart is 3010, at each run until the restart' {
+    $words = "Tailscale $pin was installed, and a restart is needed before it can be used."
+    foreach ($code in 3010, 1641) {
+      $c = New-WtTail @{ version = ''; msiexec = $code }
+      Assert-WtSaid (Invoke-WtTail $c '-Install') 3010 "$words$viewerDone" "$stop|$download|$msiexec|note restart|set shortcut gone|$start"
+      Assert-WtSaid (Invoke-WtTail $c '-Install') 3010 $words ''
+    }
+  }
+  Test-WtCase 'Install [T-MEND] [T-MEND-STOPS]: With the pinned version running, a start type or a shortcut is put right with no download, and DCV is left as it runs' {
+    foreach ($row in @(@(@{ startType = 'Manual' }, 'set service'), @(@{ shortcut = $true }, 'set shortcut gone'))) {
+      Assert-WtSaid (Invoke-WtTail (New-WtTail $row[0]) '-Install') 0 $works $row[1]
+    }
+  }
+  Test-WtCase 'Install [T-MEND-UNATTENDED] [T-MEND-UNATTENDED-DCV]: Unattended mode is put back with DCV stopped before it and started after it, since an idle Tailscale may then come up' {
+    foreach ($mode in 'never', '') { Assert-WtSaid (Invoke-WtTail (New-WtTail @{ policies = (New-WtPolicies @{ UnattendedMode = $mode }) }) '-Install') 0 "$works$viewerDone" "$stop|set UnattendedMode always|$start" }
+  }
+  Test-WtCase 'Install [T-MEND-INSTALLUPDATES] [T-MEND-CHECKUPDATES] [T-MEND-APPLY] [T-MEND-APPLY-LATE]: Tailscale''s own updates are turned off, by both policies and by its settings, with DCV left as it runs' {
+    $rows = @(@(@{ policies = (New-WtPolicies @{ InstallUpdates = 'always' }) }, 'set InstallUpdates never'), @(@{ policies = (New-WtPolicies @{ CheckUpdates = '' }) }, 'set CheckUpdates never'),
+      @(@{ update = @{ Apply = $true } }, $setOff), @(@{ update = @{ Apply = $null } }, $setOff), @(@{ policies = (New-WtPolicies @{ InstallUpdates = ''; CheckUpdates = 'always' }); update = $null }, "set InstallUpdates never|set CheckUpdates never|$setOff"))
+    foreach ($row in $rows) {
+      $c = New-WtTail $row[0]
+      Assert-WtSaid (Invoke-WtTail $c '-Install') 0 $works $row[1]
+      Assert-WtSaid (Invoke-WtTail $c '-Check') 0 "$works $joined" ''
+    }
+    # The settings of a service that has just started and answers late, and every setting at once.
+    Assert-WtSaid (Invoke-WtTail (New-WtTail @{ policies = @{}; update = $null }) '-Install') 0 "$works$viewerDone" "$stop|set UnattendedMode always|set InstallUpdates never|set CheckUpdates never|$setOff|$start"
+    Assert-WtSaid (Invoke-WtTail (New-WtTail @{ status = 'Stopped'; deaf = 2; update = @{ Apply = $true } }) '-Install') 0 "$works$viewerDone" "$stop|set service|wait 2|wait 2|$setOff|$start"
+  }
+  Test-WtCase 'Install [T-APPLY-HOLDS] [T-POLICY-HOLDS]: Updates that cannot be turned off are 1, and named' {
+    Assert-WtSaid (Invoke-WtTail (New-WtTail @{ update = @{ Apply = $true }; setFails = $true }) '-Install') 1 'Tailscale was set up and is not right: installing its own updates is not off in its settings.' $setOff
+    Assert-WtSaid (Invoke-WtTail (New-WtTail @{ policies = (New-WtPolicies @{ InstallUpdates = 'always' }); policyStuck = $true }) '-Install') 1 'Tailscale was set up and is not right: its policy InstallUpdates is not never.' 'set InstallUpdates never'
+  }
+  Test-WtCase 'Install [T-PROVE] [T-PROVE-GONE]: What was set and did not hold is 1, and named' {
+    Assert-WtSaid (Invoke-WtTail (New-WtTail @{ status = 'Stopped'; stuck = $true }) '-Install') 1 "Tailscale was set up and is not right: its service is Stopped and not Running.$viewerDone" "$stop|set service|$start"
+    Assert-WtSaid (Invoke-WtTail (New-WtTail @{ version = ''; brings = '1.106.5' }) '-Install') 1 "Tailscale was set up and is not right: version 1.106.5 is installed and not $pin.$viewerDone" "$stop|$download|$msiexec|set shortcut gone|$start"
+    Assert-WtSaid (Invoke-WtTail (New-WtTail @{ version = ''; leaves = 'missing' }) '-Install') 1 "Tailscale was set up and is not right: its service is missing and not Running; its service's start type is missing and not Automatic.$viewerDone" "$stop|$download|$msiexec|set shortcut gone|$start"
+  }
+  Test-WtCase 'Install (text) [T-WAIT] [T-LIMITS]: msiexec is waited for with no limit and never stopped, and the download has both limits' {
+    $text = (Get-WtFunction 'Start-TailscaleInstaller').ToString()
+    Assert-Wt ($text.Contains('$process.WaitForExit()') -and $text -notmatch 'Kill|WaitForExit\([^)]') 'msiexec MUST be waited for with no limit'
+    . (Get-WtFunction 'Save-TailscaleInstaller')
+    function Invoke-WebRequest { param([switch]$UseBasicParsing, $Uri, $OutFile, $TimeoutSec, $OperationTimeoutSeconds) return "$Uri|$OutFile|$TimeoutSec|$OperationTimeoutSeconds" }
+    Assert-WtEqual (Save-TailscaleInstaller 'https://example.com/x' 'x.msi') 'https://example.com/x|x.msi|600|60' 'The download'
+  }
+  Test-WtCase 'Pin [T-PIN]: The version and the hash are operator.md''s' {
+    $page = Read-WtText -Path (Join-Path $script:WtRepoRoot 'docs\operator.md')
+    $section = [regex]::Match($page, '(?s)\n### The desktop''s private route\r?\n(.*?)\n### ').Groups[1].Value
+    foreach ($row in @(@('Version', '\$tailscaleVersion = ''([^'']+)'''), @('SHA-256', '\$installerSha256 = ''([^'']+)'''))) {
+      $held = [regex]::Matches($scriptCode, $row[1])
+      Assert-WtEqual $held.Count 1 ("Places that set the {0}" -f $row[0])
+      Assert-Wt $section.Contains(('| {0} | `{1}` |' -f $row[0], $held[0].Groups[1].Value)) ("operator.md's table MUST hold the script's {0}" -f $row[0])
+    }
+  }
+
+  # --- -Address -----------------------------------------------------------------------------------------------------
+  Test-WtCase 'Address [T-ADDRESS] [T-IPV4]: Joined, stdout is the IPv4 address and one LF, byte for byte, and nothing else' {
+    foreach ($ips in @($ip, 'fd7a:115c:a1e0::1234:5678'), @('fd7a:115c:a1e0::1234:5678', ('10.0' + '.0.1'), '100.63.0.1', '100.128.0.1', $ip)) {
+      $r = Invoke-WtTail (New-WtTail @{ states = @(New-WtNode 'Running' @($tag) $ips) }) '-Address'
+      Assert-WtEqual $r.ExitCode 0 'Exit code'
+      Assert-WtEqual $r.Stdout ($ip + "`n") 'stdout'
+      Assert-WtEqual $r.Stderr '' 'stderr'
+    }
+  }
+  Test-WtCase 'Address [T-ADDRESS-STOPPED] [T-ADDRESS-TAG] [T-TAG-ALONE] [T-ADDRESS-NONE]: Not joined, stopped, waiting for a device approval, or joined without the tag or with another beside it is 10, with nothing on stdout' {
+    $rows = @(@($out, 'this host is not joined'), @((New-WtNode 'Stopped'), 'Tailscale is stopped on this host'), @((New-WtNode 'Starting'), 'Tailscale is still starting'), @((New-WtNode 'NeedsMachineAuth'), 'this host waits for a device approval in Tailscale''s admin console'), @((New-WtNode 'Running' @()), $notAlone),
+      @((New-WtNode 'Running' @('tag:agentspace-gpu-x')), $notAlone), @((New-WtNode 'Running' @($tag, 'tag:other')), $notAlone), @((New-WtNode 'Running' @('tag:other', $tag)), $notAlone), @((New-WtNode 'Running' @($tag) @('fd7a:115c:a1e0::1234:5678')), 'this host is joined and has no Tailscale IPv4 address'))
+    foreach ($row in $rows) { Assert-WtNoAddress (Invoke-WtTail (New-WtTail @{ states = @($row[0]) }) '-Address') 10 $row[1] }
+  }
+  Test-WtCase 'Address [T-ADDRESS-MISSING]: Not installed is 11, with nothing on stdout' {
+    Assert-WtNoAddress (Invoke-WtTail (New-WtTail @{ version = '' }) '-Address') 11 'Tailscale is not installed on this host'
+  }
+  Test-WtCase 'Address [T-UNREADABLE]: An answer that is late, no JSON or an error, or none since the service does not run, is 10, and none of it gets out' {
+    foreach ($change in @{ late = @('status') }, @{ status = 'Stopped' }, @{ said = "Failed to connect at $ip $link" }, @{ said = '' }, @{ said = '["x"]' }, @{ said = '{"Self":{}}' }) { Assert-WtNoAddress (Invoke-WtTail (New-WtTail $change) '-Address') 10 'Tailscale gave no answer that could be read' }
+    Assert-WtNoAddress (Invoke-WtTail (New-WtTail @{ throws = 'status' }) '-Address') 10 'the address could not be read: error 0x80131501'
+  }
+
+  # --- -Join --------------------------------------------------------------------------------------------------------
+  Test-WtCase 'Join [T-JOINED] [T-JOINED-STOPS]: A host that is joined with the tag is 0, asks nothing of Tailscale, stops nothing, and DCV''s start alone is run' {
+    Assert-WtSaid (Invoke-WtTail (New-WtTail) $join) 0 "This host was joined already, as $tag.$viewerDone" $start
+  }
+  Test-WtCase 'Join [T-LINK] [T-ASKS] [T-WAITS-START] [T-WAITS-WORDS]: A host that is not joined is 12, with the link once as the last line, after exactly the settings that are asked; DCV is stopped before them, stays stopped, and the words say so' {
+    $c = New-WtTail @{ states = @($out); ups = @($waiting) }
+    $r = Invoke-WtTail $c $join
+    Assert-WtSaid $r 12 $link "$stop|$upWords"
+    Assert-WtEqual $r.Lines.Count 2 'Lines'
+    Assert-WtEqual $r.Lines[0] $stays 'The first line'
+  }
+  Test-WtCase 'Join [T-NODCV] [T-NODCV-WORDS] [T-NODCV-START]: With no agentspace-dcv.ps1 on the host the join goes on, and nothing is said to be stopped' {
+    $c = New-WtTail @{ states = @($out); ups = @($waiting); viewer = $noViewer }
+    $r = Invoke-WtTail $c $join
+    Assert-WtSaid $r 12 $link "$stop|$upWords"
+    Assert-WtEqual $r.Lines.Count 2 'Lines'
+    Assert-WtEqual $r.Lines[0] $waits 'The first line'
+    Assert-WtSaid (Invoke-WtTail (New-WtTail @{ states = @($out); ups = @(New-WtNode); viewer = $noViewer }) $join) 0 "$joined DCV was not started: agentspace-dcv.ps1 is not on this host." "$stop|$upWords|$setOff|$start"
+    Assert-WtSaid (Invoke-WtTail (New-WtTail @{ states = @($out); throws = 'up'; viewer = $noViewer }) $join) 1 'This host was not joined: this failed with error 0x80131501.' "$stop|$upWords"
+  }
+  Test-WtCase 'Join [T-STOPFAIL] [T-STOPFAIL-LATE] [T-STOPFAIL-START] [T-STOPFAIL-ERROR]: When DCV''s stop is not 0, it is 1 and says so, Tailscale is neither logged out nor asked to join, and DCV is started' {
+    foreach ($from in $out, (New-WtNode 'Stopped'), (New-WtNode 'Running' @())) {
+      foreach ($row in @(@('1', 'exited 1'), @('late', 'gave no answer in 120 seconds'), @('throws', 'failed with error 0x80131501'))) {
+        Assert-WtSaid (Invoke-WtTail (New-WtTail @{ states = @($from); ups = @(New-WtNode); viewer = @{ '-Stop' = $row[0]; '-Start' = '0' } }) $join) 1 "This host was not joined: DCV's stop, agentspace-dcv.ps1 -Stop, $($row[1]), so Tailscale was not touched.$viewerDone" "$stop|$start"
+      }
+    }
+    Assert-WtSaid (Invoke-WtTail (New-WtTail @{ states = @($out); viewer = @{ '-Stop' = '1'; '-Start' = '1' } }) $join) 1 "This host was not joined: DCV's stop, agentspace-dcv.ps1 -Stop, exited 1, so Tailscale was not touched. DCV's start, agentspace-dcv.ps1 -Start, exited 1, so DCV may not run." "$stop|$start"
+  }
+  Test-WtCase 'Join [T-LINK-FILE]: The link is in no file after -Join, but the state this test wrote' {
+    $c = New-WtTail @{ states = @($out); ups = @($waiting) }
+    Assert-WtEqual (Invoke-WtTail $c $join).ExitCode 12 'Exit code'
+    $holds = @(Get-ChildItem -LiteralPath $testHome.UserProfile, $c.Dir -Recurse -File -Force | Where-Object { $_.FullName -cne $c.State -and [Text.Encoding]::Latin1.GetString([IO.File]::ReadAllBytes($_.FullName)).Contains($link) })
+    Assert-WtEqual $holds.Count 0 'Files that hold the link'
+    Assert-Wt ($scriptCode -notmatch 'WriteAllText|AppendAll|Out-File|Set-Content|Add-Content|Tee-Object|Start-Transcript|Write-EventLog|StreamWriter|OpenWrite') 'The script MUST have nothing that writes a text to a file'
+  }
+  Test-WtCase 'Join [T-LOOKS]: A link that comes some seconds after `up` has ended is waited for' {
+    Assert-WtSaid (Invoke-WtTail (New-WtTail @{ states = @($out); ups = @(, @($out, $out, $waiting)) }) $join) 12 $link "$stop|$upWords|wait 2|wait 2"
+  }
+  Test-WtCase 'Join [T-UP] [T-ORDER] [T-NOSTOP]: A host that is joined by `up` itself, a stopped one too, is 0, with DCV stopped before it and started after it' {
+    foreach ($from in $out, (New-WtNode 'Stopped'), (New-WtNode 'Starting')) { Assert-WtSaid (Invoke-WtTail (New-WtTail @{ states = @($from); ups = @(New-WtNode) }) $join) 0 "$joined$viewerDone" "$stop|$upWords|$setOff|$start" }
+  }
+  Test-WtCase 'Join [T-TAG] [T-TAG-ALONE] [T-LOGOUT] [T-ORDER-LOGOUT]: A host that is joined without the tag, or with another beside it, is logged out before it is asked to join, with DCV stopped before the log-out' {
+    foreach ($tags in @(), @('tag:other'), @($tag, 'tag:other')) {
+      Assert-WtSaid (Invoke-WtTail (New-WtTail @{ states = @(New-WtNode 'Running' $tags); ups = @($waiting) }) $join) 12 $link "$stop|$logout|$upWords"
+    }
+    # A stopped one shows it only once it runs.
+    Assert-WtSaid (Invoke-WtTail (New-WtTail @{ states = @(New-WtNode 'Stopped' @()); ups = @((New-WtNode 'Running' @()), $waiting) }) $join) 12 $link "$stop|$upWords|$logout|$upWords"
+  }
+  Test-WtCase 'Join [T-TAG-STAYS] [T-TAG-LEFT] [T-LOGOUT-FAILS] [T-LOGOUT-LAST]: One that is joined and not as the tag alone each time is logged out at the end too, and is 1, as is one that cannot be logged out; DCV is started after it' {
+    $bare = New-WtNode 'Running' @()
+    $both = New-WtNode 'Running' @($tag, 'tag:other')
+    $left = "This host was not joined: Tailscale joined it and not as $tag alone, so it was logged out.$viewerDone"
+    $stays = "This host is joined and not as $tag alone, and could not be logged out.$viewerDone"
+    foreach ($node in $bare, $both) {
+      $c = New-WtTail @{ states = @($node); ups = @($node, $node) }
+      Assert-WtSaid (Invoke-WtTail $c $join) 1 $left "$stop|$logout|$upWords|$logout|$upWords|$logout|$start"
+      Assert-WtEqual ((Read-WtTail $c).states[0].state) 'NeedsLogin' 'How the host is left'
+    }
+    Assert-WtSaid (Invoke-WtTail (New-WtTail @{ states = @(New-WtNode 'Stopped' @()); ups = @($bare, $bare) }) $join) 1 $left "$stop|$upWords|$logout|$upWords|$logout|$start"
+    Assert-WtSaid (Invoke-WtTail (New-WtTail @{ states = @($bare); logouts = @(1) }) $join) 1 $stays "$stop|$logout|$start"
+    Assert-WtSaid (Invoke-WtTail (New-WtTail @{ states = @($bare); ups = @($bare, $bare); logouts = @(0, 0, 1) }) $join) 1 $stays "$stop|$logout|$upWords|$logout|$upWords|$logout|$start"
+  }
+  Test-WtCase 'Join [T-HELD]: When Tailscale does not hold the tag that was asked, it is 1 and the link is not given' {
+    foreach ($held in @(), @('tag:other'), @($tag, 'tag:other')) {
+      Assert-WtSaid (Invoke-WtTail (New-WtTail @{ states = @($out); ups = @($waiting); held = $held }) $join) 1 "This host was not joined: Tailscale did not take the settings that were asked, $tag among them, so its link is not given.$viewerDone" "$stop|$upWords|$start"
+    }
+  }
+  Test-WtCase 'Join [T-NOLINK] [T-FORM] [T-FAILED-START]: No link, one of a form that is not known, or a device approval is 1, in words, and DCV is started after it' {
+    $looks = 'wait 2|wait 2|wait 2|wait 2|wait 2'
+    foreach ($odd in '', 'https://login.example.com/a/1', "https://login.tailscale.com/a/1 $ip") {
+      Assert-WtSaid (Invoke-WtTail (New-WtTail @{ states = @($out); ups = @(New-WtNode 'NeedsLogin' @() @() $odd) }) $join) 1 "This host was not joined: Tailscale gave no link to approve; its servers may be out of reach.$viewerDone" "$stop|$upWords|$looks|$start"
+    }
+    Assert-WtSaid (Invoke-WtTail (New-WtTail @{ states = @($out); ups = @(New-WtNode 'NeedsMachineAuth' @() @() $link) }) $join) 1 "This host was not joined: this host waits for a device approval in Tailscale's admin console.$viewerDone" "$stop|$upWords|$start"
+  }
+  Test-WtCase 'Join [T-JOIN-MISSING] [T-JOIN-SERVICE] [T-JOIN-ERROR] [T-JOIN-STOPS] [T-THREW]: Not installed and a service that does not run are 1 and stop nothing; an error is 1, with DCV started after it when it was stopped; none of Tailscale''s text gets out' {
+    Assert-WtSaid (Invoke-WtTail (New-WtTail @{ version = '' }) $join) 1 'This host was not joined: Tailscale is not installed. Run agentspace-tailscale.ps1 -Install first.' ''
+    Assert-WtSaid (Invoke-WtTail (New-WtTail @{ status = 'Stopped' }) $join) 1 'This host was not joined: Tailscale''s service does not run. Run agentspace-tailscale.ps1 -Install first.' ''
+    Assert-WtSaid (Invoke-WtTail (New-WtTail @{ states = @($out); throws = 'up' }) $join) 1 "This host was not joined: this failed with error 0x80131501.$viewerDone" "$stop|$upWords|$start"
+    Assert-WtSaid (Invoke-WtTail (New-WtTail @{ states = @(New-WtNode 'Running' @()); throws = 'logout' }) $join) 1 "This host was not joined: this failed with error 0x80131501.$viewerDone" "$stop|$logout|$start"
+    Assert-WtSaid (Invoke-WtTail (New-WtTail @{ throws = 'status' }) $join) 1 'This host was not joined: this failed with error 0x80131501.' ''
+  }
+  Test-WtCase 'Join [T-JOIN-APPLY] [T-JOIN-POLICY] [T-JOINED-APPLY]: On a joined host, joined now or already, Tailscale''s own updates are turned off before DCV is started' {
+    $on = @{ policies = (New-WtPolicies @{ InstallUpdates = 'always'; CheckUpdates = '' }); update = @{ Apply = $true } }
+    $all = "set InstallUpdates never|set CheckUpdates never|$setOff"
+    Assert-WtSaid (Invoke-WtTail (New-WtTail ($on + @{ states = @($out); ups = @(New-WtNode) })) $join) 0 "$joined$viewerDone" "$stop|$upWords|$all|$start"
+    Assert-WtSaid (Invoke-WtTail (New-WtTail $on) $join) 0 "This host was joined already, as $tag.$viewerDone" "$all|$start"
+    # One that joined by itself at the approval still has the setting that `up` unset.
+    $c = New-WtTail @{ update = @{ Check = $false; Apply = $null } }
+    Assert-WtSaid (Invoke-WtTail $c $join) 0 "This host was joined already, as $tag.$viewerDone" "$setOff|$start"
+    Assert-WtSaid (Invoke-WtTail $c '-Check') 0 "$works $joined" ''
+  }
+  Test-WtCase 'Join [T-JOIN-HOLDS] [T-JOIN-HOLDS-START] [T-JOIN-UPDATE-THREW]: A joined host whose updates cannot be turned off is 1, in words, with DCV started' {
+    $off = 'and Tailscale is not set up as it MUST be: installing its own updates is not off in its settings.'
+    $on = @{ update = @{ Apply = $true }; setFails = $true }
+    Assert-WtSaid (Invoke-WtTail (New-WtTail ($on + @{ states = @($out); ups = @(New-WtNode) })) $join) 1 "This host is joined, as $tag, $off$viewerDone" "$stop|$upWords|$setOff|$start"
+    Assert-WtSaid (Invoke-WtTail (New-WtTail $on) $join) 1 "This host was joined already, as $tag, $off$viewerDone" "$setOff|$start"
+    $r = Invoke-WtTail (New-WtTail @{ policies = (New-WtPolicies @{ CheckUpdates = '' }); policyThrows = $true }) $join
+    Assert-WtSaid $r 1 "This host was joined already, as $tag, and Tailscale is not set up as it MUST be: this failed with error 0x80131501.$viewerDone" "set CheckUpdates never|$start"
+  }
+  Test-WtCase 'Join [T-NAME] [T-NAME-EC2] [T-NAME-STOPS]: A name that is not allowed, or EC2''s own, is exit 2, and nothing is done or repeated' {
+    $c = New-WtTail @{ states = @($out); ups = @($waiting) }
+    $allowed = 'agentspace-tailscale: -Name takes 1 to 63 letters, digits and hyphens, with no hyphen first or last; nothing was done'
+    foreach ($bad in '-x', 'x-', 'a_b', 'a.b', 'a b', 'a,b', 'caf\u00e9'.Replace('\u00e9', [string][char]0xE9), ('a' * 64), "a`nb", "ab`n", '') {
+      $r = Invoke-WtTail $c @('-Join', "-Name:$bad")
+      if ($bad -ceq '') { $r = Invoke-WtTail $c @('-Join', '-Name', '') }
+      Assert-WtEqual "$($r.ExitCode)|$($r.Stdout)|$($r.Stderr.Trim())|$($r.Log)" "2||$allowed|" ("A name of {0} characters" -f $bad.Length)
+    }
+    foreach ($own in 'EC2AMAZ-ABC1234', 'ec2amaz-abc1234', ('ip-10' + '-0-0-1'), 'machine-one') {
+      $r = Invoke-WtTail $c @('-Join', '-Name', $own)
+      Assert-WtEqual "$($r.ExitCode)|$($r.Stdout)|$($r.Stderr.Trim())|$($r.Log)" '2||agentspace-tailscale: -Name is EC2''s own name for this host, and MUST be the project''s; nothing was done|' 'EC2''s own name'
+    }
+    foreach ($good in 'a', '7', 'V115-b', ('a' * 63)) { Assert-WtEqual (Invoke-WtTail (New-WtTail @{ states = @($out); ups = @($waiting) }) @('-Join', '-Name', $good)).ExitCode 12 'A name that is allowed' }
+  }
+
+  # --- DCV's stop and start -----------------------------------------------------------------------------------------
+  Test-WtCase 'DCV [T-DCV-FAILS] [T-DCV-MISSING] [T-DCV-ERROR]: When its start fails, is late or is not there, -Join says what it answered and is still 0' {
+    $rows = @(@('missing', 'DCV was not started: agentspace-dcv.ps1 is not on this host.'), @('1', 'DCV''s start, agentspace-dcv.ps1 -Start, exited 1, so DCV may not run.'),
+      @('late', 'DCV''s start, agentspace-dcv.ps1 -Start, gave no answer in 300 seconds, so DCV may not run.'), @('throws', 'DCV''s start, agentspace-dcv.ps1 -Start, failed with error 0x80131501, so DCV may not run.'))
+    foreach ($row in $rows) {
+      $viewer = @{ '-Stop' = $(if ($row[0] -ceq 'missing') { 'missing' } else { '0' }); '-Start' = $row[0] }
+      Assert-WtSaid (Invoke-WtTail (New-WtTail @{ viewer = $viewer }) $join) 0 "This host was joined already, as $tag. $($row[1])" $start
+      Assert-WtSaid (Invoke-WtTail (New-WtTail @{ states = @($out); ups = @(New-WtNode); viewer = $viewer }) $join) 0 "$joined $($row[1])" "$stop|$upWords|$setOff|$start"
+    }
+  }
+  Test-WtCase 'DCV [T-DCV-RUN] [T-DCV-NOT-THERE] [T-DCV-LIMIT]: The real call runs the script beside it with the form it is given and no other, gives its exit code, and passes on nothing it prints' {
+    . (Get-WtFunction 'Invoke-TailscaleProgram')
+    . (Get-WtFunction 'Invoke-TailscaleViewer')
+    $dir = New-WtCase -TestHome $testHome
+    $pwshPath = $script:WtPwsh
+    $viewerPath = Join-Path $dir 'none.ps1'
+    Assert-WtEqual (Invoke-TailscaleViewer '-Stop' 60) 'missing' 'A script that is not there'
+    $viewerPath = Join-Path $dir 'viewer.ps1'
+    Write-WtText -TestHome $testHome -Path $viewerPath -Text "param([switch]`$Stop, [switch]`$Start)`nWrite-Output '$ip'`n[Console]::Error.WriteLine('$ip')`nif (`$Stop -and -not `$Start) { exit 4 }`nif (`$Start -and -not `$Stop) { exit 0 }`nexit 9`n"
+    Assert-WtEqual (@(Invoke-TailscaleViewer '-Stop' 60) -join '|') '4' 'What -Stop gives'
+    Assert-WtEqual (@(Invoke-TailscaleViewer '-Start' 60) -join '|') '0' 'What -Start gives'
+    Write-WtText -TestHome $testHome -Path $viewerPath -Text "param([switch]`$Stop)`nStart-Sleep 60`n"
+    Assert-WtEqual (Invoke-TailscaleViewer '-Stop' 3) 'late' 'A script that does not end'
+  }
+  Test-WtCase 'Programs [T-LIMIT] [T-PIPE]: A program is stopped at its limit with its children, and one that fills its error output is not held by it' {
+    . (Get-WtFunction 'Invoke-TailscaleProgram')
+    $pidFile = Join-Path (New-WtCase -TestHome $testHome) 'pid.txt'
+    $clock = [Diagnostics.Stopwatch]::StartNew()
+    $r = Invoke-TailscaleProgram $script:WtPwsh @('-NoProfile', '-Command', "`$p = Start-Process '$($script:WtPwsh)' -ArgumentList '-NoProfile','-Command','Start-Sleep 60' -NoNewWindow -PassThru; [IO.File]::WriteAllText('$pidFile', [string]`$p.Id); Start-Sleep 60") 6
+    Assert-Wt ($null -eq $r.ExitCode) 'A program past its limit MUST give no exit code'
+    Assert-Wt ($clock.Elapsed.TotalSeconds -lt 30) 'It MUST end soon after its limit'
+    $child = Get-Process -Id ([int](Read-WtText -Path $pidFile)) -ErrorAction SilentlyContinue
+    if ($null -ne $child) { [void]$child.WaitForExit(5000); $left = -not $child.HasExited; if ($left) { $child.Kill() }; Assert-Wt (-not $left) 'Its child MUST be stopped with it' }
+    $r = Invoke-TailscaleProgram $script:WtPwsh @('-NoProfile', '-Command', "[Console]::Error.Write('x' * 300000); [Console]::Out.Write('done'); exit 7") 30
+    Assert-WtEqual "$($r.ExitCode)|$($r.Output)" '7|done' 'A program that writes much to its error output'
+  }
+
+  # --- Usage --------------------------------------------------------------------------------------------------------
+  Test-WtCase 'Usage [T-USAGE]: No form, two, a name without -Join, -Join without one, or anything more is exit 2 with the usage line' {
+    $c = New-WtTail @{ states = @($out); ups = @($waiting) }
+    foreach ($forms in @('-Name', 'x'), @('-Check', '-Install'), @('-Check', '-Name', 'x'), @('-Join'), @('-Check', '-Other'), @('-Join', '-Name', 'x', 'y')) {
+      $r = Invoke-WtTail $c $forms
+      Assert-WtEqual "$($r.ExitCode)|$($r.Stdout)|$($r.Stderr.Trim())|$($r.Log)" '2||Usage: agentspace-tailscale.ps1 -Check | -Install | -Address | -Join -Name <name>|' ($forms -join ' ')
+    }
+  }
+
+  Test-WtCase 'Seam [T-TRIP]: No run started a tailscale or an msiexec by its bare name, and nothing was written outside the throwaway home' {
+    Assert-Wt (-not (Test-Path -LiteralPath $tripped)) 'A run started one of them'
+    Assert-WtRealMarkUnchanged -Before $realBefore
+  }
+} finally {
+  Remove-ConformanceHome -ConformanceHome $testHome
+}
+
+Exit-ConformanceRun

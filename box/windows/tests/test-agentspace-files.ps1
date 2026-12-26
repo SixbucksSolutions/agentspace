@@ -794,7 +794,7 @@ try {
 
   # --- The file set -----------------------------------------------------------------------------------------------
   Test-WtCase 'Files [W-LIST]: box/windows holds exactly the files operator.md lists and the tests folder' {
-    $want = @('agentspace-boot.ps1', 'agentspace-dcv.ps1', 'agentspace-desktop', 'agentspace-desktop-setup.ps1', 'agentspace-desktop.ps1', 'agentspace-gpu.ps1', 'agentspace-idle-check.ps1', 'agentspace-patch-check.ps1', 'agentspace-patch.ps1', 'agentspace-tools.ps1', 'agentspace-touch', 'agentspace-touch.ps1', 'bootstrap.ps1', 'cloudwatch-agent.json', 'idle.conf', 'install.ps1', 'localswim', 'localswim.ps1', 'sshd_config.agentspace')
+    $want = @('agentspace-boot.ps1', 'agentspace-dcv.ps1', 'agentspace-desktop', 'agentspace-desktop-setup.ps1', 'agentspace-desktop.ps1', 'agentspace-gpu.ps1', 'agentspace-idle-check.ps1', 'agentspace-patch-check.ps1', 'agentspace-patch.ps1', 'agentspace-tailscale.ps1', 'agentspace-tools.ps1', 'agentspace-touch', 'agentspace-touch.ps1', 'bootstrap.ps1', 'cloudwatch-agent.json', 'idle.conf', 'install.ps1', 'localswim', 'localswim.ps1', 'sshd_config.agentspace')
     $got = @(Get-ChildItem -LiteralPath $resolvedDir -File -Force -Name | Sort-Object)
     $wantSorted = @($want | Sort-Object)
     Assert-WtEqual ($got -join ',') ($wantSorted -join ',') 'The files of box/windows'
@@ -870,6 +870,9 @@ try {
     $t = Read-WtScriptCode 'install.ps1'
     foreach ($line in "@('agentspace-desktop.ps1', (Join-Path `$agentspaceDir 'bin'))", "@('agentspace-desktop', (Join-Path `$agentspaceDir 'bin'))", "@('agentspace-desktop-setup.ps1', `$agentspaceDir)") { Assert-Wt $t.Contains($line) ("install.ps1 MUST hold {0}" -f $line) }
   }
+  Test-WtCase 'Tailscale (text) [W-TAILSCALE]: install.ps1 puts the script beside the others' {
+    Assert-Wt (Read-WtScriptCode 'install.ps1').Contains("@('agentspace-tailscale.ps1', `$agentspaceDir)") 'install.ps1 MUST hold it'
+  }
 
   # --- Windows PowerShell 5.1 -------------------------------------------------------------------------------------------
   Assert-Wt (Test-Path -LiteralPath $winPowerShell -PathType Leaf) 'Windows PowerShell 5.1 is not on this laptop'
@@ -896,7 +899,7 @@ try {
       Assert-Wt ($code -notmatch '-AsArray\b|-SchemaFile\b|-ErrorAction\s+Break') 'A PowerShell 7 parameter'
     }
   }
-  foreach ($name in @('agentspace-boot.ps1', 'agentspace-dcv.ps1', 'agentspace-desktop-setup.ps1', 'agentspace-desktop.ps1', 'agentspace-gpu.ps1', 'agentspace-patch.ps1', 'agentspace-patch-check.ps1', 'agentspace-idle-check.ps1', 'agentspace-tools.ps1', 'agentspace-touch.ps1', 'bootstrap.ps1', 'install.ps1', 'localswim.ps1')) {
+  foreach ($name in @('agentspace-boot.ps1', 'agentspace-dcv.ps1', 'agentspace-desktop-setup.ps1', 'agentspace-desktop.ps1', 'agentspace-gpu.ps1', 'agentspace-patch.ps1', 'agentspace-patch-check.ps1', 'agentspace-idle-check.ps1', 'agentspace-tailscale.ps1', 'agentspace-tools.ps1', 'agentspace-touch.ps1', 'bootstrap.ps1', 'install.ps1', 'localswim.ps1')) {
     $nameCopy = $name
     Test-WtCase "Parse: $nameCopy parses under PowerShell 7 with no error" {
       $p = Join-Path $resolvedDir $nameCopy
