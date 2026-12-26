@@ -287,6 +287,7 @@ pub(crate) fn sync_all(
 /// The name of the folder a platform's host files are written to in the command's folder:
 /// `windows` for `windows/amd64`'s `box/windows`, and `system` for both Linux platforms'
 /// `box/system` (operator.md, sync on a Windows host; The operator's folder, one per command).
+/// Step 3's message names the folder by it too.
 fn files_folder_name(platform: &dyn HostPlatform) -> &'static str {
     if platform.platform().starts_with("windows/") {
         "windows"
@@ -368,7 +369,13 @@ pub(crate) fn run_from_start(
     // fails before the copy, since a folder left behind would take the copy one level down (D36).
     // The carried files are written out just before the copy, once per platform for all the parts
     // of one command.
-    say.progress("Copying box/system to the instance...", None);
+    say.progress(
+        &format!(
+            "Copying box/{} to the instance...",
+            files_folder_name(platform)
+        ),
+        None,
+    );
     if let Some(clear) = &rows.clear_command {
         check(
             ssh_to(remote, alias, clear)?,

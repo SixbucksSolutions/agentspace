@@ -1,0 +1,13 @@
+diff --git a/crates/agentspace-windows/src/scripts.rs b/crates/agentspace-windows/src/scripts.rs
+index 609d11b..72ce32a 100644
+--- a/crates/agentspace-windows/src/scripts.rs
++++ b/crates/agentspace-windows/src/scripts.rs
+@@ -85,7 +85,7 @@ const CLEAR_STAGING: &str = "$d = Join-Path $HOME '.agentspace-system'\n\
+ if (Test-Path -LiteralPath $d -ErrorAction SilentlyContinue) { Remove-Item -LiteralPath $d -Recurse -Force -ErrorAction SilentlyContinue -ErrorVariable e }\n\
+ if (Test-Path -LiteralPath $d -ErrorAction SilentlyContinue) {\n\
+ $why = if ($e) { $e[0].Exception.Message } else { 'it is still there' }\n\
+-[Console]::Error.WriteLine('Removing the old staging folder failed: ' + ($why -replace '\\s+', ' '))\n\
++[Console]::Error.WriteLine('Removing the old staging folder failed: ' + $why)\n\
+ exit 1\n\
+ }\n\
+ exit 0\n";

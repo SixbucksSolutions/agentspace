@@ -27,6 +27,245 @@ fn the_push_with_the_longest_zone_keeps_40_characters_free() {
     assert!(free >= 40, "{free} characters free");
 }
 
+/// #0556: the header of a script for Windows PowerShell 5.1, written out here, `what` as the script
+/// holds it, between single quotes.
+fn header(what: &str) -> String {
+    format!(
+        "$ProgressPreference = 'SilentlyContinue'\n\
+         $ErrorActionPreference = 'Stop'\n\
+         trap {{ [Console]::Error.WriteLine('{what} failed: ' + ($_.Exception.Message -replace '\\s+', ' ')); exit 1 }}\n"
+    )
+}
+
+/// The push's own header, after its `using` lines: its trap is silent, since a token is near.
+const PUSH_HEADER: &str = "$ProgressPreference=0\n$ErrorActionPreference='Stop'\ntrap{exit 1}\n";
+
+/// The first two lines of the proof script, which PowerShell 7 runs.
+const PROOF_HEADER: &str =
+    "$ProgressPreference = 'SilentlyContinue'\n$PSStyle.OutputRendering = 'PlainText'\n";
+
+/// One encoded command that the row gives.
+struct Sent {
+    /// The item of `scripts.rs` that wrote its script.
+    item: &'static str,
+    /// The line, as the operator sends it.
+    line: String,
+    /// What its script MUST start with, after any `using` lines.
+    header: String,
+}
+
+/// #0556: every encoded command the platform row gives, taken from the row itself, so that each is
+/// read as it is sent. **A new one MUST be added here**, and two things catch one that is not: a new
+/// field of the row's `Bootstrap` or `SyncPlan` fails to compile below, which names every field with
+/// no `..`; and a new item of `scripts.rs` fails
+/// `every_item_of_scripts_rs_is_an_encoded_script_or_named_as_none`.
+fn encoded_commands() -> Vec<Sent> {
+    fn sent(item: &'static str, line: String, header: String) -> Sent {
+        Sent { item, line, header }
+    }
+    let encoded =
+        |script: Result<String, Failure>| WINDOWS.remote_command(&script.unwrap()).unwrap();
+
+    let Bootstrap {
+        script: _,
+        delivery,
+    } = WINDOWS.bootstrap().unwrap();
+    let ScriptDelivery::CopyThenRun {
+        remote_name: _,
+        remote_command: bootstrap,
+    } = delivery
+    else {
+        panic!("the bootstrap is copied then run");
+    };
+    let SyncPlan {
+        files: _,
+        staging: _,
+        install_command,
+        clear_command,
+        claude_folder_command,
+        claude_md_path: _,
+        codex_rules_command,
+        localswim: _,
+        localswim_staging: _,
+        localswim_install_command,
+        install_warnings_path: _,
+    } = WINDOWS.sync_plan().unwrap();
+    assert_eq!(
+        codex_rules_command, None,
+        "a command this list does not read"
+    );
+
+    let mut all = vec![
+        sent("bootstrap_run", bootstrap, header("Starting the bootstrap")),
+        sent(
+            "clear_staging",
+            clear_command.unwrap(),
+            header("Removing the old staging folder"),
+        ),
+        sent("install", install_command, header("Starting the install")),
+        sent(
+            "make_claude_folder",
+            claude_folder_command,
+            header("Making the .claude folder"),
+        ),
+        sent(
+            "install_localswim",
+            localswim_install_command,
+            header("Installing the localswim CLI"),
+        ),
+        sent(
+            "grow",
+            encoded(WINDOWS.grow_script()),
+            header("Growing the C: partition"),
+        ),
+        sent(
+            "desktop_certificate",
+            encoded(WINDOWS.desktop_certificate_script(Ipv4Addr::new(100, 127, 255, 255))),
+            header("Reading the desktop''s certificate"),
+        ),
+        sent(
+            "DESKTOP_PROOF",
+            WINDOWS.desktop_proof_command().unwrap(),
+            PROOF_HEADER.to_string(),
+        ),
+    ];
+    for step in [
+        DiskStep::SetUp {
+            volume: LONGEST_VOLUME,
+            letter: 'G',
+            gib: 16384,
+        },
+        DiskStep::Release { volume: VOLUME },
+    ] {
+        all.push(sent(
+            "disk",
+            encoded(WINDOWS.disk_script(step)),
+            header("Starting the disk step"),
+        ));
+    }
+    for zone in [String::new(), longest_zone()] {
+        all.push(sent(
+            "push",
+            encoded(WINDOWS.push_script(&zone)),
+            PUSH_HEADER.to_string(),
+        ));
+    }
+    all
+}
+
+/// The items of `scripts.rs` that are no script of the encoded form: what Run Command sends, a
+/// piece of another script, or no script at all.
+const NOT_ENCODED: [&str; 20] = [
+    "PROGRAM_DATA",
+    "WINDOWS_POWERSHELL",
+    "plain_errors",
+    "CLEAR_STAGING",
+    "MAKE_CLAUDE_FOLDER",
+    "INSTALL_LOCALSWIM",
+    "PATCH_CHECK",
+    "horizon",
+    "GROW",
+    "PUSH",
+    "PUSH_ZONE",
+    "gpu_part",
+    "GPU_PART",
+    "GPU_INSTALL_FIRST",
+    "GPU_PARTS",
+    "gpu_setup",
+    "RESTART_MARK",
+    "RESTART",
+    "RESTART_BOOT",
+    "DESKTOP_CERTIFICATE",
+];
+
+/// What a script MUST NOT hold, since each writes a record, which 5.1 sends to a piped stderr as XML
+/// whatever the script's header says.
+const WRITES_A_RECORD: [&str; 7] = [
+    "Write-Error",
+    "Write-Warning",
+    "Write-Host",
+    "Write-Verbose",
+    "Write-Progress",
+    "-ErrorAction Continue",
+    "-ErrorAction Inquire",
+];
+
+/// #0556: each encoded command goes by its own form, and its script starts with its header, exactly,
+/// after the `using` lines PowerShell wants first. It names progress nowhere else, writes no record
+/// itself, and names `$PSStyle`, which 5.1 does not have, only where PowerShell 7 runs it.
+#[test]
+fn every_encoded_command_of_the_row_starts_with_its_header() {
+    for Sent { item, line, header } in encoded_commands() {
+        let by_pwsh = item == "DESKTOP_PROOF";
+        let prefix = if by_pwsh {
+            encoded::PWSH_PREFIX
+        } else {
+            PREFIX
+        };
+        let script = encoded::tests::decode_after(prefix, &line);
+        let body: String = script
+            .split_inclusive('\n')
+            .skip_while(|line| line.starts_with("using "))
+            .collect();
+        assert!(body.starts_with(&header), "{item}: not its header");
+        assert_eq!(script.matches("$ProgressPreference").count(), 1, "{item}");
+        assert_eq!(script.contains("$PSStyle"), by_pwsh, "{item}");
+        for word in WRITES_A_RECORD {
+            assert!(!script.contains(word), "{item} holds {word}");
+        }
+    }
+}
+
+/// #0556: an item added to `scripts.rs` MUST be read by [`encoded_commands`] or named in
+/// [`NOT_ENCODED`], so that a new script with no header is not missed.
+#[test]
+fn every_item_of_scripts_rs_is_an_encoded_script_or_named_as_none() {
+    let sent = encoded_commands();
+    let names: Vec<&str> = include_str!("scripts.rs")
+        .lines()
+        .filter_map(|line| {
+            // `pub`, `pub(crate)` and `pub(super)` alike.
+            let item = match line.strip_prefix("pub") {
+                Some(rest) => rest.split_once(' ')?.1,
+                None => line,
+            };
+            let item = ["const fn ", "const ", "static ", "fn "]
+                .iter()
+                .find_map(|kind| item.strip_prefix(kind))?;
+            item.split([':', '(', '<']).next()
+        })
+        .collect();
+    assert!(names.len() >= NOT_ENCODED.len() + 10, "{names:?}");
+    for name in names {
+        assert!(
+            NOT_ENCODED.contains(&name) != sent.iter().any(|sent| sent.item == name),
+            "{name} is in neither list, or in both"
+        );
+    }
+}
+
+/// #0556: the header is made in one place, and a `'` in a step's name is doubled for PowerShell.
+#[test]
+fn the_header_is_three_lines_with_the_steps_name_in_single_quotes() {
+    assert_eq!(scripts::plain_errors("Testing"), header("Testing"));
+    assert_eq!(scripts::plain_errors("A step's"), header("A step''s"));
+}
+
+/// #0556: Windows PowerShell 5.1 ignored `-OutputFormat Text` and PowerShell 7 obeyed it, so the
+/// flag is in the `pwsh` form alone.
+#[test]
+fn the_pwsh_form_alone_asks_for_text_output() {
+    assert_eq!(
+        PREFIX,
+        "powershell -NoProfile -NonInteractive -ExecutionPolicy Bypass -EncodedCommand "
+    );
+    assert_eq!(
+        encoded::PWSH_PREFIX,
+        "pwsh -NoProfile -NonInteractive -ExecutionPolicy Bypass -OutputFormat Text \
+         -EncodedCommand "
+    );
+}
+
 #[test]
 fn every_encoded_row_fits_the_form() {
     let plan = WINDOWS.sync_plan().unwrap();
@@ -116,11 +355,11 @@ fn sync_plans_claude_folder_step_and_localswim_staging_are_rows_5_and_7() {
     let plan = WINDOWS.sync_plan().unwrap();
     assert_eq!(
         plan.claude_folder_command,
-        encoded::remote_command(scripts::MAKE_CLAUDE_FOLDER).unwrap()
+        encoded::remote_command(&scripts::make_claude_folder()).unwrap()
     );
     assert_eq!(plan.localswim_staging, ".agentspace-localswim.exe");
     assert!(
-        scripts::INSTALL_LOCALSWIM
+        scripts::install_localswim()
             .contains(&format!("Join-Path $HOME '{}'", plan.localswim_staging))
     );
 }
@@ -177,10 +416,7 @@ fn the_disk_steps_run_the_hosts_script_under_powershell_7_and_exit_with_its_code
         ),
         (&release, "-Release -Volume vol-0a40b1c2d3e4f5a60"),
     ] {
-        assert_eq!(
-            script,
-            &[
-                "$ProgressPreference = 'SilentlyContinue'",
+        let body = [
                 r"$f = 'C:\ProgramData\agentspace\agentspace-disk.ps1'",
                 "if (-not [IO.File]::Exists($f)) {",
                 "[Console]::Error.WriteLine('agentspace-disk.ps1 is not on this host; run agentspace-operator sync first')",
@@ -194,8 +430,8 @@ fn the_disk_steps_run_the_hosts_script_under_powershell_7_and_exit_with_its_code
                 "exit $c",
                 "",
             ]
-            .join("\n")
-        );
+        .join("\n");
+        assert_eq!(script, &(header("Starting the disk step") + &body));
     }
 }
 
@@ -490,11 +726,13 @@ fn the_restarts_three_commands_read_one_volatile_key() {
 
 #[cfg(windows)]
 mod run {
-    //! Each script run by Windows PowerShell 5.1, as a host would run it, in a throwaway folder.
+    //! Each script run by Windows PowerShell 5.1, as a host would run it, in a throwaway folder, and
+    //! the two encoded forms' stderr, each line run by cmd.exe.
 
     use super::super::*;
     use super::SAMPLE_ZONE;
     use std::io::Write;
+    use std::os::windows::process::CommandExt;
     use std::path::{Path, PathBuf};
     use std::process::{Command, Output, Stdio};
     use std::sync::atomic::{AtomicU32, Ordering};
@@ -526,8 +764,12 @@ mod run {
     /// Windows PowerShell with the throwaway home in place of every home variable, and `TMP` and
     /// `TEMP` kept as they are.
     fn command(dir: &Path) -> Command {
+        at_throwaway_home(dir, Command::new(powershell()))
+    }
+
+    /// `command` with the throwaway home in place of every home variable, its output kept.
+    fn at_throwaway_home(dir: &Path, mut command: Command) -> Command {
         let home = dir.join("home");
-        let mut command = Command::new(powershell());
         command
             .env("USERPROFILE", &home)
             .env("HOME", &home)
@@ -588,12 +830,13 @@ mod run {
         let mut scripts = vec![
             scripts::bootstrap_run(),
             scripts::install(),
-            scripts::CLEAR_STAGING.to_string(),
-            scripts::MAKE_CLAUDE_FOLDER.to_string(),
-            scripts::INSTALL_LOCALSWIM.to_string(),
-            scripts::GROW.to_string(),
+            scripts::clear_staging(),
+            scripts::make_claude_folder(),
+            scripts::install_localswim(),
+            scripts::grow(),
             scripts::push(""),
             scripts::push(SAMPLE_ZONE),
+            scripts::desktop_certificate(Ipv4Addr::LOCALHOST),
             scripts::horizon(1_795_000_000),
             scripts::PATCH_CHECK.to_string(),
             scripts::disk(DiskStep::Release {
@@ -864,6 +1107,348 @@ mod run {
         assert_eq!(code(&output), Some(1));
     }
 
+    /// `line` as cmd.exe runs it, the shell Windows' sshd starts when no `DefaultShell` is set, with an
+    /// empty stdin. agentspace's hosts set one, which no test here has.
+    fn run_in_cmd(dir: &Path, line: &str) -> Output {
+        let mut command = at_throwaway_home(dir, Command::new("cmd"));
+        command
+            .raw_arg(format!("/d /c {line}"))
+            .stdin(Stdio::null())
+            .output()
+            .unwrap()
+    }
+
+    fn stderr(output: &Output) -> String {
+        String::from_utf8_lossy(&output.stderr).into_owned()
+    }
+
+    /// stderr with no line ends, since Windows PowerShell wraps an error record at the console's
+    /// width, in the middle of a word too.
+    fn unwrapped(output: &Output) -> String {
+        stderr(output).replace(['\r', '\n'], "")
+    }
+
+    fn assert_no_xml(case: &str, output: &Output) {
+        let text = stderr(output);
+        assert!(
+            !text.contains("CLIXML") && !text.contains("<Objs"),
+            "{case}: XML on stderr: {text}"
+        );
+    }
+
+    /// Asserts that stderr is one plain line alone, which starts with `start` and a reason.
+    fn assert_one_line(output: &Output, start: &str) {
+        let text = stderr(output);
+        let lines: Vec<&str> = text.lines().collect();
+        assert_eq!(lines.len(), 1, "{text}");
+        assert!(
+            lines[0]
+                .strip_prefix(start)
+                .is_some_and(|why| !why.is_empty()),
+            "{text}"
+        );
+        assert_no_xml(start, output);
+        assert!(!output.stderr.contains(&0x1b), "a colour code: {text}");
+    }
+
+    /// #0556: a step that succeeds writes nothing to stderr, a progress record included.
+    fn assert_silent_success(output: &Output) {
+        assert_eq!(code(output), Some(0), "{}", stderr(output));
+        assert_eq!(stderr(output), "");
+    }
+
+    /// #0556: the control of the case below. Under 5.1 an error that nothing takes is XML, with
+    /// progress off too.
+    #[test]
+    fn without_the_header_a_throw_is_xml_under_windows_powershell() {
+        let dir = scratch("no-header");
+        let script = "$ProgressPreference = 'SilentlyContinue'\nthrow 'thrownword'\n";
+        let output = run_in_cmd(&dir, &WINDOWS.remote_command(script).unwrap());
+        assert_eq!(code(&output), Some(1));
+        assert!(
+            stderr(&output).contains("CLIXML"),
+            "the control wrote no CLIXML, so the header's cases show nothing: {}",
+            stderr(&output)
+        );
+    }
+
+    /// #0556: whatever ends a script for 5.1, the header's trap makes it one plain line and exit 1.
+    #[test]
+    fn the_header_makes_every_end_one_plain_line_under_windows_powershell() {
+        let dir = scratch("header");
+        let missing = plain(&dir.join("no-such-item"));
+        for (case, body, start, holds) in [
+            (
+                "a throw",
+                "throw 'thrownword'\n".to_string(),
+                "Testing failed: ",
+                "thrownword",
+            ),
+            (
+                "a program that is not there",
+                "& 'C:\\no-such-folder\\no-such.exe'\n".to_string(),
+                "Testing failed: ",
+                "no-such.exe",
+            ),
+            (
+                "a cmdlet that fails",
+                format!("Get-Item -LiteralPath '{missing}'\n"),
+                "Testing failed: ",
+                "no-such-item",
+            ),
+            (
+                "a rethrow out of a catch with a finally",
+                "try { throw 'rethrownword' } catch { throw } \
+                 finally { [Console]::Out.WriteLine('finally ran') }\n"
+                    .to_string(),
+                "Testing failed: ",
+                "rethrownword",
+            ),
+            (
+                "a message of two lines",
+                "throw ('first' + [char]13 + [char]10 + 'second')\n".to_string(),
+                "Testing failed: ",
+                "first second",
+            ),
+        ] {
+            let script = format!("{}{body}exit 0\n", scripts::plain_errors("Testing"));
+            let line = WINDOWS.remote_command(isolated(&script)).unwrap();
+            let output = run_in_cmd(&dir, &line);
+            assert_eq!(code(&output), Some(1), "{case}: {}", stderr(&output));
+            assert_one_line(&output, start);
+            assert!(
+                stderr(&output).contains(holds),
+                "{case}: {}",
+                stderr(&output)
+            );
+            let ran_finally = stdout(&output).contains("finally ran");
+            assert_eq!(ran_finally, case.ends_with("finally"), "{case}");
+        }
+        let quoted = format!(
+            "{}throw 'x'\n",
+            scripts::plain_errors("Reading a step's thing")
+        );
+        let output = run_in_cmd(&dir, &WINDOWS.remote_command(&quoted).unwrap());
+        assert_eq!(
+            stderr(&output).trim_end(),
+            "Reading a step's thing failed: x"
+        );
+    }
+
+    /// #0556: under PowerShell 7, with the flag and the proof script's two first lines, an error is
+    /// text with no colour code.
+    #[test]
+    fn an_error_under_pwsh_is_text_with_no_colour_code() {
+        let dir = scratch("pwsh-text");
+        let first_two: String = scripts::DESKTOP_PROOF
+            .split_inclusive('\n')
+            .take(2)
+            .collect();
+        for (body, status, word) in [
+            ("throw 'thrownword'\n", 1, "thrownword"),
+            ("Write-Error 'errorword'\nexit 0\n", 0, "errorword"),
+        ] {
+            let script = format!("{first_two}{body}");
+            let line = encoded::remote_command_in_pwsh(&script).unwrap();
+            let output = run_in_cmd(&dir, &line);
+            assert_eq!(code(&output), Some(status), "{body}: {}", stderr(&output));
+            assert!(
+                stderr(&output).contains(word),
+                "{body}: {}",
+                stderr(&output)
+            );
+            assert_no_xml(body, &output);
+            assert!(!output.stderr.contains(&0x1b), "{body}: a colour code");
+        }
+    }
+
+    /// #0556: a program that a step cannot start is that step's own line, and the bootstrap's copy
+    /// is removed all the same.
+    #[test]
+    fn a_step_whose_program_cannot_be_started_says_so_in_one_line() {
+        let dir = scratch("no-program");
+        let windows_powershell =
+            r#""$env:SystemRoot\System32\WindowsPowerShell\v1.0\powershell.exe""#;
+        let missing = format!("'{}'", plain(&dir.join("no-such.exe")));
+        let copy = dir.join("home").join(BOOTSTRAP_COPY);
+        std::fs::write(&copy, "exit 0\n").unwrap();
+
+        let without = |script: String, program: &str| {
+            let changed = script.replace(program, &missing);
+            assert_ne!(changed, script, "the script does not name {program}");
+            changed
+        };
+        let folder = dir.join("agentspace");
+        std::fs::create_dir_all(&folder).unwrap();
+        std::fs::write(folder.join("agentspace-disk.ps1"), "exit 0\n").unwrap();
+        let disk = scripts::disk(DiskStep::Release {
+            volume: super::VOLUME,
+        })
+        .replace(PROGRAM_DATA, &plain(&folder));
+
+        for (script, start) in [
+            (
+                without(scripts::bootstrap_run(), windows_powershell),
+                "Starting the bootstrap failed: ",
+            ),
+            (
+                without(scripts::install(), windows_powershell),
+                "Starting the install failed: ",
+            ),
+            (
+                without(disk, r"'C:\Program Files\PowerShell\7\pwsh.exe'"),
+                "Starting the disk step failed: ",
+            ),
+        ] {
+            let output = run_at_home(&dir, &script, b"");
+            assert_eq!(code(&output), Some(1), "{start}: {}", stderr(&output));
+            assert_one_line(&output, start);
+        }
+        assert!(!copy.exists(), "the copy is removed");
+    }
+
+    /// #0556: a program a step runs MAY write to stderr and succeed; the header's preference, which
+    /// ends the script at a cmdlet's error, MUST NOT take that line for one.
+    #[test]
+    fn a_line_on_stderr_from_a_program_that_succeeds_fails_no_step() {
+        let dir = scratch("stderr-success");
+        let words = "[Console]::Error.WriteLine('plainword')\nexit 0\n";
+
+        let copy = dir.join("home").join(BOOTSTRAP_COPY);
+        std::fs::write(&copy, words).unwrap();
+        let bootstrapped = run_at_home(&dir, &scripts::bootstrap_run(), b"");
+
+        let staging = dir.join("home").join(STAGING);
+        std::fs::create_dir_all(&staging).unwrap();
+        std::fs::write(staging.join("install.ps1"), words).unwrap();
+        let installed = run_at_home(&dir, &scripts::install(), b"");
+
+        for output in [bootstrapped, installed] {
+            assert_eq!(code(&output), Some(0), "{}", stderr(&output));
+            assert_eq!(stderr(&output).trim_end(), "plainword");
+        }
+        assert!(!copy.exists() && !staging.exists());
+    }
+
+    /// #0556: a certificate that cannot be read, from a port that takes the connection and drops
+    /// it, is rethrown out of the script's `catch` to the header's trap.
+    #[test]
+    fn the_certificate_script_says_in_one_line_why_it_could_not_read_one() {
+        let dir = scratch("certificate");
+        let listener = std::net::TcpListener::bind((Ipv4Addr::LOCALHOST, 0)).unwrap();
+        let port = listener.local_addr().unwrap().port().to_string();
+        std::thread::spawn(move || drop(listener.accept()));
+        let script = scripts::desktop_certificate(Ipv4Addr::LOCALHOST).replace("8443", &port);
+        let output = run_at_home(&dir, &script, b"");
+        assert_eq!(code(&output), Some(1), "{}", stderr(&output));
+        assert_one_line(&output, "Reading the desktop's certificate failed: ");
+    }
+
+    /// #0556: a failed install's own words reach stderr as text, through the child's `-File` and
+    /// this step's encoded form, and the step adds no line of its own.
+    #[test]
+    fn a_failed_installs_own_words_reach_stderr_as_text() {
+        let dir = scratch("install-words");
+        let staging = dir.join("home").join(STAGING);
+        std::fs::create_dir_all(&staging).unwrap();
+        for (script, status, words) in [
+            (
+                "[Console]::Error.WriteLine('install.ps1: plainword')\n\
+                 Write-Error 'errorword'\nexit 3\n",
+                3,
+                ["install.ps1: plainword", "errorword"].as_slice(),
+            ),
+            ("throw 'thrownword'\n", 1, ["thrownword"].as_slice()),
+        ] {
+            std::fs::write(staging.join("install.ps1"), script).unwrap();
+            let output = run_at_home(&dir, &scripts::install(), b"");
+            assert_eq!(code(&output), Some(status), "{script}");
+            for word in words {
+                assert!(unwrapped(&output).contains(word), "{}", stderr(&output));
+            }
+            assert_no_xml(script, &output);
+            assert!(!stderr(&output).contains("The install succeeded"));
+            assert!(staging.exists(), "kept after a failed install");
+        }
+    }
+
+    /// `path` held open with no sharing at all, or with reading alone, so that it cannot be removed.
+    fn hold(path: &Path, share: u32) -> std::fs::File {
+        use std::os::windows::fs::OpenOptionsExt;
+        std::fs::OpenOptions::new()
+            .read(true)
+            .share_mode(share)
+            .open(path)
+            .unwrap()
+    }
+
+    /// Windows' `FILE_SHARE_READ`.
+    const SHARE_READ: u32 = 1;
+
+    /// #0556: a staging folder that cannot be removed is one line that says why, before the copy
+    /// (row 1) and after an install that succeeded (row 4).
+    #[test]
+    fn a_staging_folder_that_cannot_be_removed_says_why_in_one_line() {
+        let dir = scratch("staging-held");
+        let staging = dir.join("home").join(STAGING);
+        std::fs::create_dir_all(&staging).unwrap();
+        std::fs::write(staging.join("heldfile"), b"x").unwrap();
+        let held = hold(&staging.join("heldfile"), 0);
+        let cleared = run_at_home(&dir, &scripts::clear_staging(), b"");
+        // Written after the clear, which removes all it can.
+        std::fs::write(staging.join("install.ps1"), "exit 0\n").unwrap();
+        let installed = run_at_home(&dir, &scripts::install(), b"");
+        drop(held);
+        for (output, start) in [
+            (&cleared, "Removing the old staging folder failed: "),
+            (
+                &installed,
+                "The install succeeded, but its staging folder could not be removed: ",
+            ),
+        ] {
+            assert_eq!(code(output), Some(1), "{start}");
+            assert_one_line(output, start);
+            assert!(stderr(output).contains("heldfile"), "{}", stderr(output));
+        }
+        assert!(staging.join("heldfile").exists());
+    }
+
+    /// #0556: a `.claude` folder that cannot be made is one line that says why.
+    #[test]
+    fn the_claude_folder_step_says_why_it_failed() {
+        let dir = scratch("claude-file");
+        std::fs::write(dir.join("home").join(".claude"), b"x").unwrap();
+        let output = run_at_home(&dir, &scripts::make_claude_folder(), b"");
+        assert_eq!(code(&output), Some(1));
+        assert_one_line(&output, "Making the .claude folder failed: ");
+        let text = stderr(&output);
+        let why = text.split_once(" failed: ").unwrap().1;
+        assert!(why.contains(".claude"), "{text}");
+    }
+
+    /// #0556: the localswim CLI installed, and its staged copy held so that it cannot be removed.
+    #[test]
+    fn the_localswim_step_says_that_its_staged_copy_could_not_be_removed() {
+        let dir = scratch("localswim-held");
+        let folder = dir.join("localswim");
+        let script = scripts::install_localswim()
+            .replace(r"C:\ProgramData\agentspace\localswim", &plain(&folder));
+        let staged = dir
+            .join("home")
+            .join(WINDOWS.sync_plan().unwrap().localswim_staging);
+        std::fs::write(&staged, b"new").unwrap();
+        let held = hold(&staged, SHARE_READ);
+        let output = run_at_home(&dir, &script, b"");
+        drop(held);
+        assert_eq!(code(&output), Some(1));
+        assert_one_line(
+            &output,
+            "The localswim CLI was installed, but its staged copy could not be removed: ",
+        );
+        assert_eq!(std::fs::read(folder.join("localswim.exe")).unwrap(), b"new");
+        assert!(staged.exists());
+    }
+
     /// #0546, found on a live host: the disk script's one line MUST be all that reaches stderr. A
     /// CLIXML header before it, which 5.1 writes for a progress record, makes a PowerShell 7 that runs
     /// the operator show an XML error in the line's place.
@@ -946,31 +1531,19 @@ mod run {
         let staging = dir.join("home").join(STAGING);
         std::fs::create_dir_all(staging.join("sub")).unwrap();
         std::fs::write(staging.join("sub").join("f"), b"x").unwrap();
-        assert_eq!(
-            code(&run_at_home(&dir, scripts::CLEAR_STAGING, b"")),
-            Some(0)
-        );
+        assert_silent_success(&run_at_home(&dir, &scripts::clear_staging(), b""));
         assert!(!staging.exists());
-        assert_eq!(
-            code(&run_at_home(&dir, scripts::CLEAR_STAGING, b"")),
-            Some(0)
-        );
+        assert_silent_success(&run_at_home(&dir, &scripts::clear_staging(), b""));
     }
 
     #[test]
     fn the_claude_folder_step_makes_the_folder_and_keeps_one_already_there() {
         let dir = scratch("claude");
         let folder = dir.join("home").join(".claude");
-        assert_eq!(
-            code(&run_at_home(&dir, scripts::MAKE_CLAUDE_FOLDER, b"")),
-            Some(0)
-        );
+        assert_silent_success(&run_at_home(&dir, &scripts::make_claude_folder(), b""));
         assert!(folder.is_dir());
         std::fs::write(folder.join("keep"), b"x").unwrap();
-        assert_eq!(
-            code(&run_at_home(&dir, scripts::MAKE_CLAUDE_FOLDER, b"")),
-            Some(0)
-        );
+        assert_silent_success(&run_at_home(&dir, &scripts::make_claude_folder(), b""));
         assert!(folder.join("keep").exists());
     }
 
@@ -978,13 +1551,15 @@ mod run {
     fn the_localswim_step_moves_the_old_copy_aside_installs_and_removes_the_staged_one() {
         let dir = scratch("localswim");
         let folder = dir.join("localswim");
-        let script = scripts::INSTALL_LOCALSWIM
+        let script = scripts::install_localswim()
             .replace(r"C:\ProgramData\agentspace\localswim", &plain(&folder));
         let staged = dir
             .join("home")
             .join(WINDOWS.sync_plan().unwrap().localswim_staging);
         std::fs::write(&staged, b"new").unwrap();
-        assert_eq!(code(&run_at_home(&dir, &script, b"")), Some(0));
+        let first = run_at_home(&dir, &script, b"");
+        assert_eq!(code(&first), Some(0));
+        assert_eq!(stderr(&first), "");
         assert_eq!(std::fs::read(folder.join("localswim.exe")).unwrap(), b"new");
         assert!(!staged.exists());
 
@@ -1000,8 +1575,15 @@ mod run {
         );
         assert!(!staged.exists());
 
-        // No staged copy: the install fails, and the installed copy is put back.
-        assert_eq!(code(&run_at_home(&dir, &script, b"")), Some(1));
+        // No staged copy: the install fails, says why, and the installed copy is put back.
+        let failed = run_at_home(&dir, &script, b"");
+        assert_eq!(code(&failed), Some(1));
+        assert_one_line(&failed, "Installing the localswim CLI failed: ");
+        assert!(
+            stderr(&failed).contains(".agentspace-localswim.exe"),
+            "{}",
+            stderr(&failed)
+        );
         assert_eq!(
             std::fs::read(folder.join("localswim.exe")).unwrap(),
             b"newer"
@@ -1048,8 +1630,8 @@ mod run {
         run_at_home(dir, &WINDOWS.push_script("").unwrap(), content.as_bytes())
     }
 
-    /// Whether the run was accepted with the hash of `sent` and showed no part of a token. A
-    /// failure names the case alone.
+    /// Whether the run was accepted with the hash of `sent`, wrote nothing to stderr and showed no part
+    /// of a token. A failure names the case alone.
     fn assert_accepted(case: &str, output: &Output, sent: &str) {
         assert_eq!(code(output), Some(0), "{case}: the exit code");
         let want = format!("{}  -", sha256_hex(sent.as_bytes()));
@@ -1057,6 +1639,7 @@ mod run {
             stdout(output).lines().eq([want.as_str()]),
             "{case}: stdout is not the hash line alone"
         );
+        assert!(output.stderr.is_empty(), "{case}: stderr is not empty");
         for stream in [&output.stdout, &output.stderr] {
             assert!(
                 !String::from_utf8_lossy(stream).contains("planted"),

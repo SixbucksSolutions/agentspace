@@ -9,16 +9,32 @@
 //! two spaces at its end when needed, so its byte count is a multiple of 3. The whole line MUST be
 //! at most 8,191 characters, cmd.exe's limit, and a script that would make it longer is never
 //! sent.
+//!
+//! **What reaches stderr** (#0556), measured on 2026-12-26 on the laptop and on one Windows host
+//! over ssh, with stderr on a pipe:
+//!
+//! - Windows PowerShell 5.1 wrote an error record and a progress record as XML under a line
+//!   `#< CLIXML`, with `-OutputFormat Text` and without it. So [`PREFIX`] does not name the flag.
+//! - With progress off, and the error caught by the script's own `try`/`catch` or `trap` and
+//!   written by `[Console]::Error.WriteLine`, 5.1 wrote that plain line alone. So each script for
+//!   5.1 starts as [`crate::scripts::plain_errors`] says.
+//! - PowerShell 7 wrote text with the flag, and XML without it. So [`PWSH_PREFIX`] names it.
+//!
+//! The XML matters beyond its own lines: with pwsh 7.7.1 on Linux, a PowerShell 7 that read it with
+//! `2>&1` took every later stderr line as XML too, and so lost a plain one.
 
 use agentspace_operator_api::{CallerFailure, Failure};
 
-/// The line's fixed start, before the base64.
+/// The line's fixed start, before the base64. It names no `-OutputFormat`, which Windows PowerShell
+/// 5.1 did not obey (the module's comment).
 pub const PREFIX: &str =
     "powershell -NoProfile -NonInteractive -ExecutionPolicy Bypass -EncodedCommand ";
 
 /// The fixed start of the one line that PowerShell 7 runs ([`remote_command_in_pwsh`]).
-pub const PWSH_PREFIX: &str =
-    "pwsh -NoProfile -NonInteractive -ExecutionPolicy Bypass -EncodedCommand ";
+/// `-OutputFormat Text` MUST stay: PowerShell 7 obeys it, and writes XML to a piped stderr without
+/// it (the module's comment).
+pub const PWSH_PREFIX: &str = "pwsh -NoProfile -NonInteractive -ExecutionPolicy Bypass \
+-OutputFormat Text -EncodedCommand ";
 
 /// The longest line the form allows: cmd.exe's limit on a command line.
 pub const MAX_LINE: usize = 8191;
@@ -88,12 +104,12 @@ fn too_long() -> Failure {
 }
 
 #[cfg(test)]
-mod tests {
+pub(crate) mod tests {
     use super::*;
 
     /// This module's own decoder, the test's, never the encoder's inverse by construction.
-    fn decode(line: &str) -> String {
-        let b64 = line.strip_prefix(PREFIX).expect("the encoded form");
+    pub(crate) fn decode_after(prefix: &str, line: &str) -> String {
+        let b64 = line.strip_prefix(prefix).expect("the encoded form");
         assert_eq!(b64.len() % 4, 0, "whole groups");
         let mut bytes = Vec::new();
         for group in b64.as_bytes().chunks(4) {
@@ -110,6 +126,10 @@ mod tests {
             .map(|pair| u16::from_le_bytes([pair[0], pair[1]]))
             .collect();
         String::from_utf16(&units).expect("UTF-16LE")
+    }
+
+    fn decode(line: &str) -> String {
+        decode_after(PREFIX, line)
     }
 
     #[test]

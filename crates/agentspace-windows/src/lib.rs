@@ -101,9 +101,9 @@ impl HostPlatform for Windows {
             files: BOX_WINDOWS,
             staging: STAGING.to_string(),
             install_command: encoded::remote_command(&scripts::install())?,
-            clear_command: Some(encoded::remote_command(scripts::CLEAR_STAGING)?),
+            clear_command: Some(encoded::remote_command(&scripts::clear_staging())?),
             // Row 5: make sure `<home>\.claude` exists (pin P9 of v0.12-T03).
-            claude_folder_command: encoded::remote_command(scripts::MAKE_CLAUDE_FOLDER)?,
+            claude_folder_command: encoded::remote_command(&scripts::make_claude_folder())?,
             claude_md_path: CLAUDE_MD.to_string(),
             // No Codex rules on Windows, so `sync` runs nothing for them there (D97; D197 R3).
             codex_rules_command: None,
@@ -115,7 +115,7 @@ impl HostPlatform for Windows {
             // Row 7's target in the login user's home, which row 8 installs from (pin P9 of
             // v0.12-T03).
             localswim_staging: ".agentspace-localswim.exe".to_string(),
-            localswim_install_command: encoded::remote_command(scripts::INSTALL_LOCALSWIM)?,
+            localswim_install_command: encoded::remote_command(&scripts::install_localswim())?,
             // The file install.ps1 adds each of its warnings to, which a resync copies back (D138
             // S1, "Ruled a third time for #0350"; from v1.15, #0551).
             install_warnings_path: Some("C:/ProgramData/agentspace/install-warnings".to_string()),
@@ -139,7 +139,7 @@ impl HostPlatform for Windows {
     }
 
     fn grow_script(&self) -> Result<String, Failure> {
-        Ok(scripts::GROW.to_string())
+        Ok(scripts::grow())
     }
 
     fn push_zone(&self, windows_zone_id: &str, _iana: &str) -> Result<String, Failure> {

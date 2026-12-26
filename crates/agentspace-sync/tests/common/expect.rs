@@ -24,7 +24,10 @@ pub fn expected_timeline(fp: &str, claude: bool, built: bool) -> Vec<String> {
 pub fn expected_windows_timeline(fp: &str, claude: bool, built: bool) -> Vec<String> {
     timeline_with(fp, claude, built, false)
         .into_iter()
-        .map(|l| l.replace("for linux/arm64", "for windows/amd64"))
+        .map(|l| {
+            l.replace("for linux/arm64", "for windows/amd64")
+                .replace("Copying box/system", "Copying box/windows")
+        })
         .collect()
 }
 

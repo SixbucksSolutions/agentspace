@@ -1,0 +1,13 @@
+diff --git a/crates/agentspace-windows/src/scripts.rs b/crates/agentspace-windows/src/scripts.rs
+index 609d11b..4df5b46 100644
+--- a/crates/agentspace-windows/src/scripts.rs
++++ b/crates/agentspace-windows/src/scripts.rs
+@@ -45,7 +45,7 @@ const WINDOWS_POWERSHELL: &str = r#"& "$env:SystemRoot\System32\WindowsPowerShel
+ pub fn plain_errors(what: &str) -> String {
+     let what = what.replace('\'', "''");
+     format!(
+-        "$ProgressPreference = 'SilentlyContinue'\n\
++        "$ProgressPreference = 'Continue'\n\
+          $ErrorActionPreference = 'Stop'\n\
+          trap {{ [Console]::Error.WriteLine('{what} failed: ' + ($_.Exception.Message -replace '\\s+', ' ')); exit 1 }}\n"
+     )

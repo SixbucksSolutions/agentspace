@@ -1,0 +1,16 @@
+diff --git a/crates/agentspace-sync/src/syncing.rs b/crates/agentspace-sync/src/syncing.rs
+index 36b323d..9e57884 100644
+--- a/crates/agentspace-sync/src/syncing.rs
++++ b/crates/agentspace-sync/src/syncing.rs
+@@ -377,10 +377,7 @@ pub(crate) fn run_from_start(
+         None,
+     );
+     if let Some(clear) = &rows.clear_command {
+-        check(
+-            ssh_to(remote, alias, clear)?,
+-            "agentspace: Removing the old staging folder on the instance failed.",
+-        )?;
++        let _ = ssh_to(remote, alias, clear)?;
+     }
+     let system = host_files(places, seams, shared, platform, rows)?;
+     let staging_target = format!("{alias}:{}", rows.staging);

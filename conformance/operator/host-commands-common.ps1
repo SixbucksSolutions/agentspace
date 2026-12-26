@@ -855,6 +855,9 @@ function Test-HostCase {
     if (-not $Expect.StdoutAny -and $r.Stdout -cne $wantOut) { $p.Add("Stdout is not the expected $($wantOut.Length) characters (it has $($r.Stdout.Length))") }
     if ($r.Stderr -match 'CategoryInfo|At line:|Exception|panicked') { $p.Add('Stderr shows a runtime error record') }
     if ($r.Stderr.Contains("`r")) { $p.Add('Stderr holds a carriage return') }
+    # A stand-in is a .cmd file, and cmd.exe starts nothing for a line over 8,191 characters (docs/conformance.md, "The
+    # operator's Windows cases"): said here, so that it does not read as a program that was never asked for.
+    if ($r.Stderr.Contains('The command line is too long')) { $p.Add('cmd.exe refused a stand-in''s line, over 8,191 characters with the stand-in''s own path in it, so the stand-in never started') }
     if ($Expect.ContainsKey('Stderr')) {
       $x = Compare-Text 'Stderr' $r.Stderr $Expect.Stderr
       if ($x) { $p.Add($x) }

@@ -1,0 +1,13 @@
+diff --git a/crates/agentspace-sync/src/syncing.rs b/crates/agentspace-sync/src/syncing.rs
+index 36b323d..a249f90 100644
+--- a/crates/agentspace-sync/src/syncing.rs
++++ b/crates/agentspace-sync/src/syncing.rs
+@@ -372,7 +372,7 @@ pub(crate) fn run_from_start(
+     say.progress(
+         &format!(
+             "Copying box/{} to the instance...",
+-            files_folder_name(platform)
++            "system"
+         ),
+         None,
+     );

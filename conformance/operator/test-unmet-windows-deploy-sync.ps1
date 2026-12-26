@@ -16,7 +16,9 @@
 #   W25  `sync` builds the localswim CLI for windows/amd64, sends `box\windows` and the CA's public key to
 #        `.agentspace-system`, runs `install.ps1` with `-File`, waits for the patch, copies `CLAUDE.md` and the CLI,
 #        and pushes: nine rows in order. `sync -All` builds once for each platform present and sends each host
-#        its own platform's files and build.
+#        its own platform's files and build. A step that fails says why in plain lines, never CLIXML; every step's
+#        script turns progress off and traps what nothing else catches; the copy's line names the host's own
+#        folder; and a row 1 that fails copies nothing (#0556).
 #   W26  `up`'s patch check and `sync`'s patch wait send the PowerShell document, its parameters one JSON
 #        argument, the command naming PowerShell 7 by its full path; the answers and the phase message; a Linux
 #        host is sent the shell document.
@@ -268,6 +270,101 @@ Invoke-HostFile -FileName 'test-unmet-windows-deploy-sync.ps1' -Push -Body {
       Set-AwsScenario (Merge-Scenario (Get-HealthyAnswers -Id $script:WnIdWin -Type (Get-WnType $wn)) (Get-HealthyAnswers -Id $script:WnIdArm) (Get-HealthyAnswers -Id $script:IdBox))
       Set-WnClaudeMd
     } -Environment $withGo
+  }
+
+  # W25's steps say what went wrong (#0556). The ssh stand-in answers as the PowerShell it is sent to writes to a
+  # stderr that is a pipe (Set-WnPowerShellAnswer, windows-common.ps1), reading the script it was sent for progress off
+  # and for the trap. Every line a stand-in writes for a step is made up, or is the step's own line as the spec words
+  # it, so these show what the operator sends and passes on, never what a real host writes. None needs
+  # C:\Projects\localswim: each ends before step 7 or accepts that step's skip.
+  $copyWindows = 'Copying box/windows to the instance...'
+  $copySystem = 'Copying box/system to the instance...'
+  $lastLines = { param($run, [int]$Count) (@($run.Stderr -split "`n" | Where-Object { $_ -ne '' } | Select-Object -Last $Count)) -join "`n" }
+  $installLine = 'A made-up line that the install wrote itself.'
+  $installError = 'A made-up error of the install, in the install''s own words.'
+  $installFailed = 'agentspace: Install on the instance failed.'
+  # What every case of a failed row 4 reads: nothing follows it, and the call that was answered runs install.ps1.
+  $row4 = {
+    $ssh = @(Get-SshCalls); $scp = @(Get-ScpCalls)
+    if ($ssh.Count -ne 2 -or $scp.Count -ne 2) { return "There were $($ssh.Count) ssh and $($scp.Count) scp calls, not 2 and 2: nothing follows a failed row 4" }
+    if (-not $ssh[1].form) { 'The made-up answer was not given to row 4' }
+    $install = Get-WnScript (Get-WnRemote $ssh[1])
+    if ($null -eq $install -or -not $install.Contains('install.ps1')) { 'The call that was answered does not run install.ps1' }
+  }
+  Test-HostCase "${s25}: W25 a Windows sync whose install fails exits 1, passes the install's own lines on as they are, with no CLIXML, adds nothing to them and ends with the install's failure (plant ws2-progress-left-on)" @('sync', '-Host', $project, '-Platform', $wn) @{
+    Exit = 1; StderrNot = @('CLIXML', '<Objs', 'Starting the install failed'); Calls = 'any'; SshCalls = 'any'; ScpCalls = 'any'
+    Check = { param($run, $started)
+      & $row4
+      if ((& $lastLines $run 3) -cne ($installLine, $installError, $installFailed -join "`n")) { 'The last three lines of stderr are not the install''s two lines and then its failure' } } } -Setup {
+    & $syncSetup
+    Set-WnPowerShellAnswer -Line $installLine, $installError -Progress -Code 1 -On 2
+  }
+  $cannotStart = "A made-up reason the program could not start,`nsaid over two lines."
+  $notStarted = 'Starting the install failed: A made-up reason the program could not start, said over two lines.'
+  Test-HostCase "${s25}: W25 a Windows sync whose install step meets an error that nothing catches exits 1, says 'Starting the install failed: <reason>' on one plain line, with no CLIXML, then ends with the install's failure (plants ws1-no-trap, ws6-reason-over-lines)" @('sync', '-Host', $project, '-Platform', $wn) @{
+    Exit = 1; StderrNot = @('CLIXML', '<Objs'); Calls = 'any'; SshCalls = 'any'; ScpCalls = 'any'
+    Check = { param($run, $started)
+      & $row4
+      if ((& $lastLines $run 2) -cne ($notStarted, $installFailed -join "`n")) { 'The last two lines of stderr are not the step''s one line and then the install''s failure' } } } -Setup {
+    & $syncSetup
+    Set-WnPowerShellAnswer -ErrorText $cannotStart -Code 1 -On 2
+  }
+  $stepLine = 'A made-up line that a step wrote itself.'
+  Test-HostCase "${s25}: W25 a Windows sync whose every remote step has a progress record exits 0 with no CLIXML, each step's script turning progress off and trapping its errors (plants ws1-no-trap, ws2-progress-left-on, ws6-reason-over-lines)" @('sync', '-Host', $project, '-Platform', $wn) @{
+    Exit = 0; StderrNot = @('CLIXML', '<Objs'); Calls = 'any'; SshCalls = 'any'; ScpCalls = 'any'
+    Check = { param($run, $started)
+      $ssh = @(Get-SshCalls)
+      $push = @($ssh | Where-Object { $_.a -contains 'BatchMode=yes' })
+      if ($push.Count -ne 1 -or $ssh.Count -lt 4) { return "There were $($ssh.Count) ssh calls, $($push.Count) of them the push's, not rows 1, 4, 5 and 9 at the least" }
+      if (@($ssh | Where-Object { -not $_.form }).Count -gt 0) { 'Not every remote step was given the progress record''s answer' }
+      $said = @($run.Stderr -split "`n" | Where-Object { $_ -ceq $stepLine }).Count
+      if ($said -ne $ssh.Count) { "The steps' own line is on stderr $said times, not once for each of the $($ssh.Count) ssh calls" }
+      $i = 0
+      foreach ($c in $ssh) {
+        $i++
+        foreach ($m in (Get-WnEncodedProblems (Get-WnRemote $c) "ssh call $i")) { $m }
+      } } } -Setup {
+    & $syncSetup
+    Set-WnPowerShellAnswer -Line $stepLine -Progress
+  } -Environment $withGo
+  Test-HostCase "${s25}: W25 sync of a Windows host prints Copying box/windows to the instance... once and names box/system nowhere (plant ws3-folder-named-system)" @('sync', '-Host', $project, '-Platform', $wn) @{
+    Exit = 0; StderrNot = @('box/system'); Calls = 'any'; SshCalls = 'any'; ScpCalls = 'any'
+    Check = { param($run, $started)
+      $n = @($run.Stderr -split "`n" | Where-Object { $_ -ceq $copyWindows }).Count
+      if ($n -ne 1) { "The line '$copyWindows' was printed $n times, not once" } } } -Setup $syncSetup -Environment $noPush
+  Test-HostCase "${s25}: W25 sync -All over a Linux host and a Windows host names each host's own folder under its own Host line (plant ws3-folder-named-system)" @('sync', '-All') @{
+    Exit = 0; Calls = 'any'; SshCalls = 'any'; ScpCalls = 'any'
+    Check = { param($run, $started)
+      $at = ''
+      $copies = @{}
+      foreach ($line in @($run.Stderr -split "`n")) {
+        if ($line -cmatch '^Host      (?<name>\S+) ') { $at = $Matches.name; $copies[$at] = @() }
+        elseif ($line -cmatch '^Copying box/') { $copies[$at] = @($copies[$at]) + $line }
+      }
+      if ((@($copies['swimcoach']) -join '|') -cne $copySystem) { "Under the Linux host's line the copy's line is not '$copySystem' alone" }
+      if ((@($copies[(Get-WnHostName $project $wn)]) -join '|') -cne $copyWindows) { "Under the Windows host's line the copy's line is not '$copyWindows' alone" } } } -Setup {
+    Remove-WnLeases
+    Set-HostsRecords @((New-BoxRecord), (New-WnRecord -Project $project -Platform $wn -State 'ready' -InstanceId $script:WnIdWin))
+    Set-AwsScenario (Merge-Scenario (Get-HealthyAnswers -Id $script:WnIdWin -Type (Get-WnType $wn)) (Get-HealthyAnswers -Id $script:IdBox))
+    Set-WnClaudeMd
+  } -Environment $noPush
+  $clearSaid = 'Removing the old staging folder failed: it is still there'
+  $clearFailed = 'agentspace: Removing the old staging folder on the instance failed.'
+  Test-HostCase "${s25}: W25 a Windows sync whose row 1 fails passes the step's line on, then ends with the removal's failure, and copies nothing (plants ws4-clear-unchecked, ws5-clear-says-nothing, ws7-clear-reason-lines)" @('sync', '-Host', $project, '-Platform', $wn) @{
+    Exit = 1; StderrLines = @($clearSaid, $clearFailed); StderrNot = @('CLIXML', '<Objs'); Calls = 'any'; SshCalls = 'any'; ScpCalls = @()
+    Check = { param($run, $started)
+      $ssh = @(Get-SshCalls)
+      if ($ssh.Count -ne 1) { return "There were $($ssh.Count) ssh calls, not row 1's alone" }
+      $clear = Get-WnScript (Get-WnRemote $ssh[0])
+      if ($null -eq $clear -or -not $clear.Contains('.agentspace-system')) { return 'Row 1''s script cannot be read, or does not name .agentspace-system' }
+      # The trap writes a line with the same start, so the line looked for is one that is not the trap's.
+      $own = @($clear -split "`n" | Where-Object { $_ -cnotlike 'trap *' })
+      if (@($own | Where-Object { $_.Contains('[Console]::Error.WriteLine(''Removing the old staging folder failed: ''') }).Count -eq 0) { 'Row 1''s script does not say why its removal failed: no line but the trap''s writes its line by [Console]::Error.WriteLine' }
+      if (@($own | Where-Object { $_.Contains('it is still there') }).Count -eq 0) { 'Row 1''s script has no words for a failure Windows gave no reason for' }
+      if (@($own | Where-Object { $_.Contains('-replace ''\s+'', '' ''') }).Count -eq 0) { 'Row 1''s script does not make its reason one line' }
+      if ((& $lastLines $run 1) -cne $clearFailed) { 'The last line of stderr is not the removal''s failure' } } } -Setup {
+    & $syncSetup
+    Set-WnPowerShellAnswer -Line $clearSaid -Code 1 -On 1
   }
 
   # ============ W26: up's patch check and sync's patch wait use the PowerShell document ============

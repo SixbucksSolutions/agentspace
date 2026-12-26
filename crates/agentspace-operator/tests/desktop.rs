@@ -50,8 +50,8 @@ const INSTALL: &str =
 const ENCODED: &str =
     "powershell -NoProfile -NonInteractive -ExecutionPolicy Bypass -EncodedCommand ";
 /// The held connection's, and only its: Windows PowerShell 5.1 does not read a stdin held open.
-const HELD_ENCODED: &str =
-    "pwsh -NoProfile -NonInteractive -ExecutionPolicy Bypass -EncodedCommand ";
+const HELD_ENCODED: &str = "pwsh -NoProfile -NonInteractive -ExecutionPolicy Bypass \
+-OutputFormat Text -EncodedCommand ";
 const TOUCH: &str = r"C:\ProgramData\agentspace\bin\agentspace-touch.ps1";
 
 const PLATFORM_REFUSED: &str = "agentspace: desktop is for a windows/amd64 host alone.";
