@@ -13,12 +13,15 @@
 # - `start` MUST be running before the lease that makes the host is asked. It asks every 2 seconds, for
 #   -Minutes at most, first for the instance and then for the command to be taken, and ends when the host
 #   says that it is sampling.
-# - `start` tries again after any failure but two instances with one tag, until its deadline, and says each new
+# - `start` tries again until its deadline after any failure but these: two instances with one tag, a host whose
+#   bootstrap has finished, and a command that did not run as root. It says each new
 #   error's code once. A code that stays there needs a look: AccessDenied means that the sign-in or the
 #   profile's role refuses the command.
 # - `report` MUST be taken only after the lease is `ready` and the host's provision.log says `resync done` and
 #   `run done`, since the swap file and the last patch wait come before those. The last sample is what
 #   counts as the end, so nothing else is run on the host until then.
+# - The host MUST NOT be stopped or retired until `root-sample.sh size` has accepted its report, since the
+#   samples cannot be taken again.
 # - It prints no ID, ARN or address: of an error of AWS's it prints the error's code alone.
 # - A command goes through the profile agentspace-run-command, as the operator's do (D195 R3), or with
 #   -NoProfileForSend as the sign-in itself.
@@ -114,14 +117,15 @@ try {
         if ($status -eq 'Success') { break }
         # The host's agent can be restarted in a first boot, with the command lost; `start` is safe to send again.
         $why = if ($result) { ([string]$result.StandardErrorContent -split "`n" | Where-Object { $_ -match '^root-sample: ' } | Select-Object -First 1) } else { '' }
-        if ($why -or $Step -ne 'start') { Stop-Step "the host answered $status. $why" }
+        # Only these two cannot pass by themselves. Any other failure in an early boot can, so start is sent again.
+        if ($Step -ne 'start' -or $why -match 'bootstrap has finished|start needs root') { Stop-Step "the host answered $status. $why" }
         $detail = if ($result) { [string]$result.StatusDetails } else { '' }
-        Wait-Again "the host answered $status $detail; sending again"
+        Wait-Again "the host answered $status $detail; sending again. $why"
         $instance = $null
     }
     $text = [string]$result.StandardOutputContent
     if ($Step -eq 'report') {
-        if ($text -notmatch '(?m)^root-sample report 1$' -or $text -notmatch '(?m)^end_used=[0-9]+') { Stop-Step 'the report is not whole; nothing was written' }
+        if ($text -notmatch '(?m)^root-sample report 1$' -or $text -notmatch '(?m)^end_used=[0-9]+' -or $text -notmatch '(?m)^report_end=1$') { Stop-Step 'the report is not whole; nothing was written' }
         [IO.File]::WriteAllText([IO.Path]::GetFullPath($Out, (Get-Location).Path), $text.Replace("`r", ''))
         Write-Step 'the report is written'
     } else {

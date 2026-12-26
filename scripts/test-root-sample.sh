@@ -85,13 +85,20 @@ touch "$ROOT_SAMPLE_ROOT/var/lib/agentspace/bootstrapped"
 bash "$script" start > "$work/out" 2>&1; check "a start again after the bootstrap goes on" 0 $?
 rm -f "$ROOT_SAMPLE_ROOT/var/lib/agentspace/bootstrapped"
 
-# 3. A real file of 64 MiB is seen: the reading follows the file system.
+# 3. A sample's use, room and size are df's, to within 8 MiB. Other work on this host moves both between the two
+#    looks, so one sample of ten has to agree. The 16 MiB that ext4 keeps would show if avail were read as free.
 data=$ROOT_SAMPLE_ROOT/var/lib/agentspace-root-sample/samples
-sleep 2; before=$(tail -1 "$data" | cut -d' ' -f4)
-head -c 67108864 /dev/urandom > "$work/big"; touch "$ROOT_SAMPLE_ROOT/run/agentspace/patched"
-sleep 3; line=$(tail -1 "$data"); during=$(cut -d' ' -f4 <<<"$line")
-# Other work on this host moves the reading too, so the check is wide: 32 MiB of the 64.
-check "a new file is seen" yes "$([ $((during - before)) -ge 33554432 ] && echo yes || echo "no, $((during - before))")"
+touch "$ROOT_SAMPLE_ROOT/run/agentspace/patched"
+near() { local d=$(($1 - $2)); [ "${d#-}" -le 8388608 ]; }
+agrees=no
+for _ in 1 2 3 4 5 6 7 8 9 10; do
+  n=$(wc -l < "$data")
+  while [ "$(wc -l < "$data")" = "$n" ]; do sleep 0.02; done
+  read -r used avail size <<<"$(df -B1 --output=used,avail,size "$ROOT_SAMPLE_ROOT" | tail -1)"
+  line=$(tail -1 "$data"); read -r _ _ _ su sa ss _ <<<"$line"
+  if near "$su" "$used" && near "$sa" "$avail" && [ "$ss" = "$size" ]; then agrees=yes; break; fi
+done
+check "a sample is what df says" yes "$agrees"
 check "the patched marker is seen" 1 "${line##* }"
 
 # 4. A write that fails does not end the sampler.
@@ -112,21 +119,25 @@ check "a start that was cut off is finished" "1 1 yes" "$(grep -c '^enable ' "$R
 # 5. The report of a made-up run: a peak that has gone by the end, a restart, and a swap file.
 new_top made
 mkdir -p "$ROOT_SAMPLE_ROOT/var/lib/agentspace-root-sample"
-cat > "$ROOT_SAMPLE_ROOT/var/lib/agentspace-root-sample/samples" <<'S'
-1000 60 aaaaaaaa 3000000000 17000000000 20000000000 0 0 0
-1001 61 aaaaaaaa 3000500000 16999500000 20000000000 0 0 0
-1002 62 aaaaaaaa 7500000000 12500000000 20000000000 0 0 0
-1003 63 aaaaaaaa 5000000000 15000000000 20000000000 0 0 0
-10041033 9 bbbbbbbb 9000000000000 15000000000 20000000000 0 1 0
-1004 64 aaaaaaaa 50000000
-1033 9 bbbbbbbb 5000000000 15000000000 20000000000 0 1 0
-1034 10 bbbbbbbb 7147483648 12852516352 20000000000 2147483648 1 1
+# One line was cut in its first field and joined to the next, which leaves 9 fields and a sound use, and one
+# was cut later.
+t=$((EPOCHSECONDS - 2000))
+cat > "$ROOT_SAMPLE_ROOT/var/lib/agentspace-root-sample/samples" <<S
+${t:0:2}$t 60 aaaaaaaa 3000000000 17000000000 20000000000 0 0 0
+$t 60 aaaaaaaa 3000000000 17000000000 20000000000 0 0 0
+$((t + 1)) 61 aaaaaaaa 3000500000 16999500000 20000000000 0 0 0
+$((t + 2)) 62 aaaaaaaa 7500000000 12500000000 20000000000 0 0 0
+$((t + 3)) 63 aaaaaaaa 5000000000 15000000000 20000000000 0 0 0
+$((t + 4)) 64 aaaaaaaa 50000000
+${t:0:5}$((t + 32)) 8 bbbbbbbb 5000000000 15000000000 20000000000 0 1 0
+$((t + 33)) 9 bbbbbbbb 5000000000 15000000000 20000000000 0 1 0
+$((t + 34)) 10 bbbbbbbb 7147483648 12852516352 20000000000 2147483648 1 1
 S
-want='samples=6 bad_lines=2 boots=2 gaps_over_3s=1 gap_seconds=30 longest_gap_seconds=30 first_used=3000000000 peak_used=7500000000 peak_epoch=1002 peak_swap=0 peak_bootstrapped=0 peak_patched=0 peak_without_swap=7500000000 largest_step=4499500000 largest_step_epoch=1002 end_epoch=1034 end_used=7147483648 end_avail=12852516352 end_size=20000000000 end_swap=2147483648 end_bootstrapped=1 end_patched=1 '
+want="samples=6 bad_lines=3 boots=2 gaps_over_3s=1 gap_seconds=30 longest_gap_seconds=30 first_used=3000000000 peak_used=7500000000 peak_epoch=$((t + 2)) peak_swap=0 peak_bootstrapped=0 peak_patched=0 peak_without_swap=7500000000 largest_step=4499500000 largest_step_epoch=$((t + 2)) end_epoch=$((t + 34)) end_used=7147483648 end_avail=12852516352 end_size=20000000000 end_swap=2147483648 end_bootstrapped=1 end_patched=1 "
 for tool in mawk gawk; do
   if ! real=$(command -v "$tool"); then echo "SKIP the report by $tool: it is not here"; skip=$((skip + 1)); continue; fi
   ln -sf "$real" "$bin/awk"
-  bash "$script" report > "$work/report" 2>/dev/null
+  timeout 20 bash "$script" report > "$work/report" 2>/dev/null; check "the report by $tool ends" "0 report_end=1" "$? $(tail -1 "$work/report")"
   check "the report by $tool" "$want" "$(sed -n '/^samples=/,/^end_patched=/p' "$work/report" | tr '\n' ' ')"
 done
 
@@ -192,7 +203,10 @@ case "$1 $2" in
     while [ $# -gt 0 ]; do if [ "$1" = --parameters ]; then cp "${2#file://}" "$FAKE_AWS/parameters"; fi; shift; done
     echo 11111111-2222-3333-4444-555555555555 ;;
   'ssm get-command-invocation')
-    if [ "$(count asked)" = 1 ]; then echo '{"Status":"InProgress"}'; else cat "$FAKE_ANSWER"; fi ;;
+    n=$(count asked)
+    if [ "$n" = 1 ]; then echo '{"Status":"InProgress"}'
+    elif [ "$n" -le "$((1 + ${FAKE_FAILED:-0}))" ]; then cat "$FAKE_FAILURE"
+    else cat "$FAKE_ANSWER"; fi ;;
   *) exit 9 ;;
 esac
 S
@@ -220,7 +234,17 @@ S
   FAKE_BLIP=2 laptop f -Step start; check "start goes on after AWS fails to answer" 0 $?
   FAKE_THROTTLED=2 laptop g -Step start; check "start goes on after AWS refuses a send" 0 $?
   check "and says the code once" 1 "$(grep -c ThrottlingException "$work/g/said")"
-  check "and no ID or ARN" 0 "$(cat "$work"/[a-g]/said | grep -c 'arn:\|123456789012\|i-0\|11111111-')"
+  export FAKE_FAILURE=$work/failure
+  failed() { echo "{\"Status\":\"Failed\",\"StatusDetails\":\"Failed\",\"StandardErrorContent\":\"root-sample: $1\\n\"}" > "$FAKE_FAILURE"; }
+  failed 'systemctl daemon-reload failed'
+  FAKE_FAILED=1 laptop h -Step start; check "start goes on after the host's own failure" "0 2" "$? $(cat "$work/h/send")"
+  failed "this host's bootstrap has finished, so its first provisioning is over; nothing was started"
+  FAKE_FAILED=1 laptop i -Step start; check "but not on a used host" "1 1" "$? $(cat "$work/i/send")"
+  grep -v '^report_end=' "$work/report" | sed ':a;N;$!ba;s/\n/\\n/g' | tr -d '\n' > "$work/short"
+  echo "{\"Status\":\"Success\",\"StandardOutputContent\":\"$(cat "$work/short")\"}" > "$FAKE_ANSWER"
+  laptop j -Step report -Out "$work/cut-report"; check "a report cut short is refused" "1 no" "$? $([ -e "$work/cut-report" ] && echo yes || echo no)"
+  check "for being cut short" 1 "$(grep -c "the report is not whole" "$work/j/said")"
+  check "and no ID or ARN" 0 "$(cat "$work"/[a-j]/said | grep -c 'arn:\|123456789012\|i-0\|11111111-')"
 fi
 
 echo "$pass passed, $fail failed, $skip skipped"

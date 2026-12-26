@@ -21,7 +21,7 @@
 # - A peak that comes and goes between two samples. The largest step says how fast the reading moved.
 # - /boot, a partition of its own, but for its use at the end.
 # - Any other day: a later image or package set can take more, and a later patch run has the swap file
-#   beside it. A larger disk's journal may grow larger too, since its default limit is a share of the disk.
+#   beside it.
 set -u
 
 name=agentspace-root-sample
@@ -79,10 +79,11 @@ start() {
       echo "start_dpkg_unpacks=$(grep -c ' status unpacked ' /var/log/dpkg.log 2>/dev/null)"
     } > "$dir/start"
   fi
-  install -m 0755 "$0" "$program.new" && mv -f "$program.new" "$program" || die "cannot write $program"
+  # Each start writes beside the file under a name of its own, since two can run at once.
+  install -m 0755 "$0" "$program.$$" && mv -f "$program.$$" "$program" || die "cannot write $program"
   # Started before the rest of a boot, so the restart that the patch run asks for hides as little as it can:
   # the shutdown from its start, and the boot until the root file system can be written.
-  cat > "$unit.new" <<UNIT || die "cannot write the unit"
+  cat > "$unit.$$" <<UNIT || die "cannot write the unit"
 [Unit]
 Description=Samples the root file system on a throwaway host (D209 X16)
 DefaultDependencies=no
@@ -99,7 +100,7 @@ RestartSec=1
 [Install]
 WantedBy=sysinit.target
 UNIT
-  mv -f "$unit.new" "$unit" || die "cannot write the unit"
+  mv -f "$unit.$$" "$unit" || die "cannot write the unit"
   systemctl daemon-reload || die "systemctl daemon-reload failed"
   systemctl enable --quiet "$name.service" || die "the sampler was not enabled for the next boot"
   systemctl start "$name.service" || die "the sampler did not start"
@@ -155,9 +156,11 @@ report() {
   echo "fs_blocks=$(awk -F: '/^Block count/ {print $2+0}' <<<"$super")"
   echo "fs_block_size=$(awk -F: '/^Block size/ {print $2+0}' <<<"$super")"
   echo "journal_blocks=$(awk -F: '/^Total journal blocks/ {print $2+0}' <<<"$super")"
-  # A line cut short, by a full disk or a power cut, is counted and left out. The largest step is between
-  # samples that follow each other, never across a gap.
-  awk '
+  # A line cut short, by a full disk or a power cut, is counted and left out. One that is cut in its first
+  # field is joined to the next and still has 9 fields, so its time is what gives it away. The largest step is
+  # between samples that follow each other, never across a gap.
+  awk -v now="$EPOCHSECONDS" '
+    $1 > now + 0 || now - $1 > 30 * 86400 { bad++; next }
     NF != 9 || $1 !~ /^[0-9]+$/ || $4 !~ /^[0-9]+$/ || $6 !~ /^[0-9]+$/ || $4 + 0 > $6 + 0 { bad++; next }
     n++ == 0 { first = $1; fu = $4 }
     n > 1 {
@@ -192,7 +195,7 @@ report() {
       print "end_swap=" l[7]
       print "end_bootstrapped=" l[8]
       print "end_patched=" l[9]
-      for (i = 0; i <= mm; i++) if (i in max) printf "minute %d max_used_mib %d\n", i, max[i] / 1048576
+      for (i = 0; i <= mm && i < 1440; i++) if (i in max) printf "minute %d max_used_mib %d\n", i, max[i] / 1048576
     }' "$samples"
   echo "journal_bytes=$(du -sb /var/log/journal 2>/dev/null | cut -f1)"
   kernel_share
@@ -203,6 +206,8 @@ report() {
   # apt's own totals for cloud-init's packages: they bound what the minutes before the first sample held.
   grep -E '^(Need to get|After this operation)|^  (Download size|Space needed):' /var/log/cloud-init-output.log 2>/dev/null | cut -c1-120 | sed 's/^ */cloud-init apt: /'
   du -xBM --max-depth=2 / 2>/dev/null | sort -rn | awk 'NR <= 20 {print "du " $1 " " $2}'
+  # The last line, so that a report cut short on its way is seen to be.
+  echo "report_end=1"
 }
 
 stop() {

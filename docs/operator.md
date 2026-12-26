@@ -8984,7 +8984,8 @@ and runs its `install.sh` as root from that folder. The install:
     systemd-journald.service`, so the running journald takes the limit; and `timeout -k 10 60
     journalctl --rotate --vacuum-size=200M`, which closes the files in use and deletes the oldest.
     journald and journalctl delete closed files alone, so the journal can pass 200 MiB by a little,
-    by the files in use.
+    by the files in use. **It does not limit `/var/log/syslog`**: a host with rsyslog has the journal's lines
+    a second time there, turned over once a week with no limit on its size.
     The two `timeout` calls bound the step: 140 seconds at the worst, 70 for each.
   - **`<state>`** is `installed` when it wrote the file, and `already there` when the file was a
     regular file, no symlink, with mode 644 and byte for byte the staged one. It then starts nothing
