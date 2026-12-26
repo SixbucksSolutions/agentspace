@@ -951,6 +951,24 @@ try {
       Assert-Wt ($window -match ('(?i)\b' + $pair[1] + '\b')) ("The limit of {0} is {1} minutes" -f $pair[0], $pair[1])
     }
   }
+  # The idle check on a new host's first boot (E1.15-T02-S01, #0553; D206 W1): a startup trigger registered after
+  # the boot does not fire until the next one. New-AgentspaceIdleTriggers, taken from the parse tree alone, makes its
+  # triggers in memory and registers nothing, so it runs here for real. That Task Scheduler fires them is live alone.
+  Test-WtCase 'Idle task [W-IDLE-NOREG] [W-IDLE-REGONCE] [W-IDLE-REGLATE] [W-IDLE-NOBOOT]: Its triggers are at startup after 5 minutes and at registration after 1, each repeating every 5 minutes with no end' {
+    $body = Get-WtFunctionText -Ast (Get-WtScriptAst -Name 'install.ps1') -Name 'install.ps1' -Function 'New-AgentspaceIdleTriggers'
+    $snippet = "`$ErrorActionPreference = 'Stop'`n" + $body + "`n" +
+      'foreach ($t in (New-AgentspaceIdleTriggers)) { "{0}|{1}|{2}|{3}|{4}|{5}|{6}" -f $t.CimClass.CimClassName, $t.Enabled, $t.Delay, $t.Repetition.Interval, $t.Repetition.Duration, $t.StartBoundary, $t.EndBoundary }; exit 0'
+    $r = Invoke-WtScriptBlock -Shell $script:WtPwsh -Snippet $snippet
+    Assert-WtEqual $r.ExitCode 0 ("Exit code. {0}" -f (Format-WtRun $r))
+    $got = @(($r.Stdout -replace "`r`n", "`n").Trim() -split "`n" | Sort-Object)
+    Assert-WtEqual ($got -join ' ; ') 'MSFT_TaskBootTrigger|True|PT5M|PT5M||| ; MSFT_TaskRegistrationTrigger|True|PT1M|PT5M|||' 'The idle task''s triggers'
+  }
+  Test-WtCase 'Idle task (text) [W-IDLE-UNUSED]: Its one registration takes the triggers New-AgentspaceIdleTriggers makes' {
+    $ast = Get-WtScriptAst -Name 'install.ps1'
+    $calls = @($ast.FindAll({ param($n) $n -is [System.Management.Automation.Language.CommandAst] -and $n.GetCommandName() -ieq 'Register-ScheduledTask' }, $true) | Where-Object { $_.Extent.Text.Contains("-TaskName 'agentspace-idle'") })
+    Assert-WtEqual $calls.Count 1 'Registrations of agentspace-idle'
+    Assert-Wt ($calls[0].Extent.Text.Contains(' -Trigger (New-AgentspaceIdleTriggers) ')) ('agentspace-idle MUST be registered with both triggers: {0}' -f $calls[0].Extent.Text)
+  }
   Test-WtCase 'Policy (text): The install sets Windows Update''s NoAutoUpdate and NoAutoRebootWithLoggedOnUsers to 1 under the AU policy key' {
     $t = Read-WtScriptCode 'install.ps1'
     Assert-Wt ($t -match 'SOFTWARE\\Policies\\Microsoft\\Windows\\WindowsUpdate\\AU') 'The AU policy key'

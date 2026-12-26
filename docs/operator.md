@@ -11433,7 +11433,11 @@ keeps its old `PATH`:
 |---|---|---|---|
 | `agentspace-boot` | At startup | `agentspace-boot.ps1` | 10 minutes |
 | `agentspace-patch` | None of its own: the boot task and the install start it | `agentspace-patch.ps1` | 20 minutes, the patch unit's limit on Linux, which [Starting a host](#starting-a-host-and-waiting-for-it)'s 20-minute rule leans on |
-| `agentspace-idle` | At startup, 5 minutes after it, then every 5 minutes for as long as the host runs | `agentspace-idle-check.ps1` | 4 minutes |
+| `agentspace-idle` | Two: at startup, 5 minutes after it, and when the install registers it, 1 minute after that; each then repeats every 5 minutes | `agentspace-idle-check.ps1` | 4 minutes |
+
+**The idle task MUST keep both triggers** (D206 W1; #0553). Windows does not fire a startup trigger that
+was registered after the boot until the next boot, and a new host's first `sync` registers the task after
+the first boot. With the startup trigger alone, the idle check did not run on a new host's first boot.
 
 **A task that reaches its limit is stopped by Task Scheduler**, and its last result is then not 0.
 A start of a task that is already running does nothing, which is how the install's start merges
