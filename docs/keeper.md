@@ -2347,8 +2347,8 @@ are every record stored `ready` whose `expires_at` is strictly after `now`, and 
    it: it has no `sshrc`, and stamps nothing at a connection. Four connections to a real Windows host
    on 2026-12-26, at 8:09am Eastern, did not move its proof file. **ssh MUST also be
    started with `AGENTSPACE_NO_START=1` in its own environment, which reaches the alias's
-   ProxyCommand on the laptop** (D171 G2, D172 K3, #0470): a host that stopped after `status -All` reported it running MUST NOT be started by the keeper's
-   read of it, live lease or not. The ProxyCommand then opens no connection, ssh exits other than 0,
+   ProxyCommand on the laptop** (D171 G2, D172 K3, #0470): a host that stopped after `status -All`
+   reported it running MUST NOT be started by the keeper's read of it, live lease or not. The ProxyCommand then opens no connection, ssh exits other than 0,
    and the host is unreadable. The two are told apart by whom they tell: `SetEnv` tells the host,
    and the environment variable tells the ProxyCommand.
 3. **Its stdout, split into lines at each line feed**, a carriage return before the line feed

@@ -2140,15 +2140,14 @@ fn the_ssh_read_off_linux_arm64_sends_its_own_alias_and_remote() {
     }
 }
 
-/// The fixed start of the line a Windows host is sent, pinned here.
-const PWSH_LINE: &str = "pwsh -NoProfile -NonInteractive -ExecutionPolicy Bypass -EncodedCommand ";
-
-/// The script a line made by the encoder carries, decoded by this test's own decoder.
+/// The script a line made by the encoder carries, decoded by this test's own decoder. What comes
+/// before the script is `agentspace-windows`' to fix, and its own tests'.
 fn decoded(line: &str) -> String {
     const ALPHABET: &[u8; 64] = b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
-    let b64 = line
-        .strip_prefix(PWSH_LINE)
-        .expect("The line's fixed start");
+    assert!(line.starts_with("pwsh "), "PowerShell 7 runs it");
+    let (_, b64) = line
+        .split_once(" -EncodedCommand ")
+        .expect("The script comes encoded");
     assert_eq!(b64.len() % 4, 0, "Whole groups");
     let mut bytes = Vec::new();
     for group in b64.as_bytes().chunks(4) {
