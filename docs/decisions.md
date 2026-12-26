@@ -10928,10 +10928,11 @@ about 58 GB on Terry's laptop for Unreal, the compilers and one built copy, and 
 - **`agent`'s password is written nowhere**, and Windows needs one to sign a desktop in by itself.
 
 **G, asking for a GPU:**
-- **G1:** `create` takes `--gpu l4` or `--gpu l40s`, trimmed and lowercased. Any other value is `invalid_request` with `field` `gpu`. It cannot be given with `--plan`, `--board`, `--epic` or `--resident`,
+- **G1:** `create` takes `--gpu l4` or `--gpu l40s`, trimmed and lowercased. Any other value is `invalid_value`, exit 2, with `field` `gpu` (it said `invalid_request`, a code the contract does not have, until dev lead 1's check of `main` that evening). It cannot be given with `--plan`, `--board`, `--epic` or `--resident`,
   which are usage errors as the other pairs are.
 - **G2:** the request, the record and the lease document hold one optional member, `gpu`, only when it was asked. It is within contract v3. **A program older than v1.15 refuses a `leases.json` that holds it**, so an
   older build MUST NOT be installed again while any record there has a `gpu`, and `operator.md` says so.
+- **G2a, the running keeper program and its guard read `leases.json` as strictly**, so the keeper program MUST be restarted on the v1.15 build before the first GPU lease is made, and not only installed (found by dev lead 1, 2026-12-25).
 - **G3:** a GPU lease is for `windows/amd64` alone. With another platform, or size `xs` or `s`, it is `unsatisfiable` with `unsupported_size` or its platform's twin, and the message says what to ask for.
 - **G4, the types:** `m`, `l`, `xl` and `2xl` are `xlarge`, `2xlarge`, `4xlarge` and `8xlarge`, of g6 for `l4` and of g6e for `l40s`. The default stays `m`. They are a table of their own in `sizes.rs`, never a column, so `latest_families_on` is unchanged, and a
   test holds that `g6`, `c6` and `r6` are not families of a plain host.
