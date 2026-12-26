@@ -126,6 +126,10 @@ v1.14 printed, to the byte**, but for the help of `create`, `renew` and `touch`,
 code, reason code or exit code changes. On such a lease the two commands now take as long as the
 connection does, up to 90 seconds, and MAY write the warning line to stderr.
 
+**v1.15 also names a lease's host in the backend's console** (E1.15-T02-S14, #0585; D210 Y4). A `create` whose lease is
+`ready` makes one call more, which takes up to 10 seconds, and MAY write one warning line to stderr
+([Output](#output)). No document, field, state, error code, reason code or exit code changes.
+
 | Change | Where | Could fail a v3 schema |
 |---|---|---|
 | `touch` and `renew` of a `ready` `windows/amd64` lease make one ssh connection to the lease's host, which runs the host's own stamp program, and starts the host if it is stopped | [`touch`](#agentspace-lease-touch), [`renew`](#agentspace-lease-renew) | No: no document changes |
@@ -509,6 +513,11 @@ record, and v2's changes to the same places are in [Changes from v1](#changes-fr
     which command stores the token ([`project create`](#agentspace-project-create)). At a console the
     words of the program that reads the token come before it. A caller MUST NOT parse any of it, or
     read it as a failure.
+  - **From agentspace's v1.15 release (#0585; D210 Y4), a `create` whose lease is `ready` MAY also write one
+    warning line to stderr, and only when it could not name the lease's host in the console**
+    ([`create`](#agentspace-lease-create)). [Messages](#messages) gives its words. It changes neither the stdout
+    document nor the exit code, and a caller MUST NOT parse it or read it as a failure. **A `create` that also
+    could not update its project's stable alias writes two lines, the stable alias's first.**
   - **From agentspace's v1.13 release (#0508; #0509, D195 R4), a `get`, a `get --wait` or a
     `create --wait` that succeeds MAY also write one warning line to stderr, and only when the lease it
     prints is stored `pending`.** Until v1.14 it told of a refusal alone, and from v1.14 of every cause
@@ -2763,6 +2772,18 @@ given with `--plan`, `--board` or `--epic`, nor `--plan` with either of the othe
 line's other flags is a `usage` question, settled before any value is checked. `--wait` has no value
 to check either, and goes with every other flag.
 
+**From v1.15 a `create` whose lease is `ready` also names the lease's host in the EC2 console** (#0585; D210 Y4),
+for a person who looks there: [operator.md, The host's name in the EC2
+console](operator.md#the-hosts-name-in-the-ec2-console) gives the name and the one call.
+- **It is made once the lease is recorded and the lease state lock is let go**, so no other command waits for it, and it
+  is ended after 10 seconds. A `create` therefore MAY take up to 10 seconds longer to print its lease.
+- **A call that fails fails nothing**: the lease stays `ready`, the document and the exit code are the same, and one
+  warning line goes to stderr ([Messages](#messages)). The call is not tried again.
+- **No other command makes it**: no `create` that is `pending` or `unsatisfiable`, whose host is named by the run that
+  places the lease, and no `renew`, `touch`, `get` or `release`.
+- **The name MUST NOT be used to reach a host or to find one.** Two hosts MAY have the same one, and a caller connects
+  through `ssh.host_alias`.
+
 **`--wait` waits for a `pending` answer** (D153 F2; from v1.05, #0434):
 - **It is a switch, and takes no value** ([Command lines](#command-lines)). It changes nothing
   `create` does before it prints: the same checks, errors, record and placing, with the same exit
@@ -4090,6 +4111,23 @@ them differently where this page does not say MUST.
 | `internal` | `AGENTSPACE_PROXY_COMMAND` not valid text (`create`) | `agentspace lease create failed: AGENTSPACE_PROXY_COMMAND is not valid text. Nothing was recorded.`, before any driver is asked. A `SystemRoot` that is not valid text is read as unset ([docs/state.md](state.md#the-alias-file)) (architect, 2026-11-19, for E0.05-T03-S02) |
 | `internal` | Anything else | `agentspace lease <sub> failed: <what failed>`, where `<what failed>` meets the rules above. Before a subcommand is read, it is `agentspace lease failed: <what failed>`, and a message that would otherwise be empty is `agentspace lease failed.` **For `project create`, this row, "No home folder" and the working folder's row say `agentspace project create failed:` in place of `agentspace lease <sub> failed:`** |
 
+**From v1.15 a `ready` `create` whose host could not be named in the console writes this line to stderr**, exactly, which
+is a warning and not an error document (#0585; D210 Y4), and ends in one line feed:
+
+```
+agentspace lease create: warning: The lease is ready, but its host's name in the console could not be set: <why>. The next lease made ready on that host sets it.
+```
+
+`<why>` is one of these. The line holds no ID, alias or path, names no backend (D1), and holds nothing the backend said:
+
+| `<why>` | When |
+|---|---|
+| `the host is not known` | agentspace has no record of the host that the call needs. No call was made |
+| `the program that sets it could not be started` | It is missing, or did not start |
+| `there was no answer within 10 seconds` | The call was ended at its bound |
+| `the sign-in has expired` | The backend's own tool said that the sign-in has expired or is missing |
+| `the call that sets it was refused` | The call failed in any other way |
+
 ## Environment
 
 **These environment variables change where the CLI reads and writes.** Each is read when a command
@@ -4102,7 +4140,7 @@ starts, and one that is unset or empty means the default.
 | `AGENTSPACE_PROXY_COMMAND` | `create` gives the alias this command as its way to reach the lease's host, instead of agentspace's own ([docs/driver.md](driver.md)). |
 | `AGENTSPACE_PROVISION_CMD` | From agentspace's v0.07 release (#0047): the full path of the program that `create` and `get` start, instead of agentspace's own, when a lease's compute has to be made, from v0.09 (#0049) when its size has to be changed, or when a `pending` lease has to be placed ([docs/driver.md](driver.md#starting-a-provisioning-run)). It changes no output. |
 | `AGENTSPACE_SSH_CMD` | From agentspace's v1.08 release (#0453; D172 K7): the full path of the program that `touch` and `renew` start for their one ssh connection to the lease's host, in place of Windows OpenSSH's `ssh.exe` under `%SystemRoot%\System32\OpenSSH`, which is never looked for on the `PATH` ([`touch`](#agentspace-lease-touch)). It changes no output but for the warning line when that program cannot be started or does not end 0. |
-| `AGENTSPACE_AWS_CMD` | From agentspace's v1.12 release (#0501; D187): the full path of the program that [the sign-in check](#the-sign-in-check) starts, in place of the AWS CLI, as the operator reads it ([docs/operator.md](operator.md#the-test-seam)). It changes no output but for a `sign_in_expired` error. |
+| `AGENTSPACE_AWS_CMD` | From agentspace's v1.12 release (#0501; D187): the full path of the program that [the sign-in check](#the-sign-in-check) starts, in place of the AWS CLI, as the operator reads it ([docs/operator.md](operator.md#the-test-seam)). From v1.15 a `create` whose lease is `ready` starts it for the host's name in the console too (#0585). It changes no output but for a `sign_in_expired` error and that call's warning line. |
 | `AGENTSPACE_WAIT_SECONDS` | From agentspace's v1.05 release (#0434): the bound of `create --wait` and `get --wait`, in whole seconds from 1 to 1800, in place of 30 minutes, so that a check of the wait need not take 30 minutes (D156 T6). Read only by a command given `--wait`, which ends at its first poll once more than this many seconds have passed, never before them (D156 T12). Unset or empty, it is 1800; set but outside 1 to 1800, or not whole seconds in ASCII digits alone, it is read as unset, 1800 (D156 T6). It changes no output but for when the wait ends. |
 
 - **They exist so that a check, or a worktree, can run the CLI without touching the caller's real

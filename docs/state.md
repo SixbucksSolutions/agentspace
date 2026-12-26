@@ -1464,7 +1464,8 @@ that holds it as not valid, by its schema, and so never drops it.
 that asks for a GPU alone, whether `full_run_at` is there (D206 N3; [driver.md, On a `ready`
 host](driver.md#on-a-ready-host), row 7), and its decision whether a run is due
 reading `last_attempt_at` and, from v0.10, `last_success_at`
-([The last success](#the-last-success)); every operator
+([The last success](#the-last-success)); from v1.15 the lease CLI, in a `create` whose lease is `ready`, for the
+instance and the region it names the host by ([The instance ID](#the-instance-id)); every operator
 command that acts on a host, to find it, and `status -All`, `down -All` and `sync -All` for
 every record; the guard, for every record, read-only and without its lock (architect, 2026-11-21,
 for v0.08-T01, pin P18); and the
@@ -1660,7 +1661,12 @@ read from its stack again, as a missing cache was.
   replaces an `instance_id`, and never adds a record; it never holds the lock across the call to
   AWS. A write that fails, or a file that has become not valid, does not fail the connection,
   which uses the ID it read (architect, 2026-11-20, for v0.07-T01).
-- **The lease CLI never reads, checks for or needs `instance_id`** (D21): `create` and `get` read
+- **The lease CLI needs `instance_id` for one thing alone, from v1.15** (#0585): a `create` whose lease is `ready`
+  reads it, with the record's `region`, to name the host in the EC2 console, without the lock and after the lease
+  state lock is let go ([operator.md, The host's name in the EC2
+  console](operator.md#the-hosts-name-in-the-ec2-console)). A record without one costs a warning and no more: no
+  lease is placed, refused or changed by it (D21). The operator reads both for the same call.
+- **For everything else the lease CLI never reads, checks for or needs it** (D21): `create` and `get` read
   a record's `project`, `stack`, `state` and `last_attempt_at`, from v0.09 its `instance_type`,
   from v0.10 its `last_success_at`, and from v0.12 its `platform` (D91), and nothing else
   ([driver.md](driver.md#where-it-places-a-lease); [The instance type](#the-instance-type);
@@ -3359,6 +3365,10 @@ zeros, so 1 is `001`, 12 is `012` and 1000 is `1000`.
   alone** (D194 Y2): a project with no entry, a missing `projects.json`, and an entry that does not list
   the platform are one case, whether or not a host or a lease of it exists. A number MUST NOT be made
   up.
+- **From v1.15 the number has a second use: it is in the name of the platform's host in the EC2 console** (#0585,
+  D210 Y2; [operator.md, The host's name in the EC2 console](operator.md#the-hosts-name-in-the-ec2-console)). It is
+  read there as here, but a list that cannot be read gives no number at all, since that name has no file that
+  carries one.
 - **When `projects.json` cannot be read or is not valid, the write MUST keep the number its own file
   already carries, and MUST write the old name alone when it carries none** (D194 Y3). The number is
   read only from a file whose owner mark is this stable alias's and whose `Host` line is exactly the

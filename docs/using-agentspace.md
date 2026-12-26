@@ -240,6 +240,12 @@ agentspace lease create --project <project> --plan <file> --turn <turn> --wait
 - **From Git Bash, `ssh` MUST be called by its full path**,
   `C:\Windows\System32\OpenSSH\ssh.exe` ([README](../README.md#use-a-lease-from-a-project), step 3).
 
+- **The name an instance has in the EC2 console is not one to connect to** (from v1.15, #0585). It reads
+  `agentspace - project: <project> - Linux/arm64 - host-001`, with the same number as the stable alias, and is there for
+  a person who looks at the console. Two hosts MAY have the same one. A `create` that could not set it says so in one
+  warning line on stderr, and its lease is `ready` all the same ([operator.md, The host's name in the EC2
+  console](operator.md#the-hosts-name-in-the-ec2-console)).
+
 ### Seeing a Windows host's desktop
 
 **On the laptop, a person opens the desktop of a project's Windows GPU host with one command**, while

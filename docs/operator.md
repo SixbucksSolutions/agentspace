@@ -123,6 +123,7 @@ the one part of this page that a lease's client sees, so D1 binds it, and everyt
   [`disk`](#disk),
   [`desktop`](#desktop)
 - [Starting a host and waiting for it](#starting-a-host-and-waiting-for-it)
+- [The host's name in the EC2 console](#the-hosts-name-in-the-ec2-console)
 - [The ProxyCommand](#the-proxycommand)
 - [The token push](#the-token-push)
 - [A Linux host as the laptop sees it](#a-linux-host-as-the-laptop-sees-it)
@@ -705,7 +706,9 @@ some cases
 - **A warning starts `agentspace: ` too**, and does not change the exit code. Only the token push,
   `provision`'s last step, which places the project's pending leases ([provision](#provision)),
   `sync`'s patch wait, for a patch run that failed ([The patch wait](#the-patch-wait); P21), and
-  from v1.15 [`desktop`](#desktop), for a proof of life that could not be stamped, warn.
+  from v1.15 [`desktop`](#desktop), for a proof of life that could not be stamped, and `deploy` and `provision`,
+  for a host that could not be named ([The host's name in the EC2
+  console](#the-hosts-name-in-the-ec2-console)), warn.
 - **A progress message has no prefix.** So has each line `github-token` prints to stdout, from
   v1.10 ([github-token](#github-token)), and `-Quiet` withholds every one of them, its link
   included, as it withholds a progress message.
@@ -3296,6 +3299,9 @@ names no way to remove it at all.
      `deploy` does not go on to `sync`.
 
    Nothing else in the record changes: `deploy` never sets a `state`.
+
+   **From v1.15 it then names the host in the EC2 console**, with one `ec2 create-tags` call, whose failure is one
+   warning and fails nothing (#0585; [The host's name in the EC2 console](#the-hosts-name-in-the-ec2-console)).
 6. **Runs `sync`**, as if `operator sync` had been run with `deploy`'s own `-Host` and `-Quiet`:
    **`deploy -Quiet` quiets its `sync` step too** (D36; [Q4](#open-questions), closed), as the
    `-Quiet` row of [Command line](#command-line) says of every command. **`deploy` MUST exit 1
@@ -4519,6 +4525,10 @@ failure logged in `provision.log` and the leases `pending` for the next run. The
    the warning and the exit code are confirmed by the architect, 2026-11-20, for v0.07-T01). The
    next run P2's rule allows places them.
 
+   **From v1.15, when the call placed at least one lease, the host is then named in the EC2 console** (#0585; [The
+   host's name in the EC2 console](#the-hosts-name-in-the-ec2-console)), before the success is recorded, which stays
+   the last thing a run writes. A call that placed none, or that failed as a whole, names nothing.
+
    **Then, when the run succeeded, it records the success** (D77; architect, 2026-11-24, for
    v0.10-T01, pins P22, P23 and P24), after step 9's call has returned and before step 10 and the
    `run done` line, still holding `provision.lock`:
@@ -4643,7 +4653,7 @@ never rotated. **A line is** (architect, 2026-11-20, for v0.07-T01):
 - **`<step>`** is one of `run`, `deploy`, `start`, `sync`, `bootstrap`, `record` and `place`, from
   v1.13 `note` (D195 R4; below), and,
   from v0.10, `success` (architect, 2026-11-24, for v0.10-T01, pin P23), and, from v1.06, `quick`
-  (D162 Q5; below), and, from v1.15, `gpu` (D206 N3; below), and, from v1.0-T05,
+  (D162 Q5; below), and, from v1.15, `gpu` (D206 N3; below) and `name` (#0585; below), and, from v1.0-T05,
   `resync`, whose line comes after `bootstrap done` and before step 8's: `resync done`, or
   `resync failed reason=<message>`, after which the run goes on (D132; step 7), either of them
   preceded by one `resync warning reason=<message>` line for each `install.sh: warning: ` line, on a
@@ -4718,6 +4728,11 @@ never rotated. **A line is** (architect, 2026-11-20, for v0.07-T01):
   `pending`; from v1.13 until then only one that AWS refused the patch check of its `sync` did, whose `sync
   failed` line holds [the patch wait](#the-patch-wait)'s message. **A note that is written or removed has no
   line**, and a run that fails before its log is open has nowhere to say that it could not write one.
+- **The `name` step, from v1.15, has one line, `name failed reason=<why>`** (#0585), written when the host could
+  not be named in the EC2 console, `<why>` being the warning's ([The host's name in the EC2
+  console](#the-hosts-name-in-the-ec2-console)). It comes right after `deploy done`, and right after step 9's lines when
+  that step placed a lease, so a run MAY have it twice. It is no step's closing line and changes nothing of the
+  run. A host that was named has no line.
 - **The `gpu` step, from v1.15, logs the GPU's setup** (D206 N3; [The GPU setup](#the-gpu-setup)). Its
   lines come between `bootstrap done` and the first `resync` line, on a host whose type has a GPU
   alone, and any other host's log has none:
@@ -4935,7 +4950,8 @@ made as follows, and a run MUST NOT build the localswim CLI to make one:
    Q7).
 3. **Records the host `ready`** as step 8 does, and logs `record done` and prints `Recorded the host
    of '<project>' as ready.`
-4. **Places the project's pending leases** and records the run's success as step 9 does, with the
+4. **Places the project's pending leases**, names the host in the EC2 console when it placed one (from v1.15;
+   #0585), and records the run's success as step 9 does, with the
    same log lines, and then logs `run done`, having removed the host's `run-refused` note unless the placing
    failed, as step 10 does (from v1.14; #0529, D197 W2). It prints no sign-in line, which step 10 prints for a
    host that was not `ready` alone.
@@ -5018,7 +5034,7 @@ host. **When one does not, or a restart is due, the run fails** with `agentspace
 its <part>: the host is serving other leases, so nothing is installed on it and it is not restarted. Release them
 first. <line>`, and first answers each `pending` lease that asks for a GPU `unsatisfiable`, with `no_capacity`, one
 `place refused lease=<id>` line each. It then places the `pending` plain leases that the host meets, with step 9's
-`place done placed=<n>` line, and records no success and no `full_run_at`. **On a host that no lease holds a failed
+`place done placed=<n>` line, names the host when it placed one, and records no success and no `full_run_at`. **On a host that no lease holds a failed
 setup places none**: a plain lease waits there too, since placing it would hold the host and stop the next run from
 repairing it. When only the restart is stopped, the message says `so it is not restarted`, and the next run on a host that
 no lease holds installs again and restarts it. Nothing holds the lease state lock during an install, which is why
@@ -7608,6 +7624,84 @@ P24), and so, from v1.13, does a check that AWS refused, which is said in one wa
 statement of them. **`sync`'s patch wait has none of them** ([The patch wait](#the-patch-wait)), so a host that
 `sync` has finished with has had this boot's patch run, finished or failed and reported, whatever
 its launch time (D61's change, #0163).
+
+## The host's name in the EC2 console
+
+**RFC 2119 keywords again.** From v1.15 agentspace gives a host's EC2 instance a name that says which project
+and which system it is, and which of the project's hosts (#0585; D210 Y1, Y2, Y4), for the person who looks at the
+EC2 console. Until then an instance showed the name its stack gave it, `agentspace-host-<project>` or
+`agentspace-<os>-<arch>-host-<project>`.
+
+**Two tags, set by one `ec2 create-tags` call:**
+
+| Tag | Value | Set |
+|---|---|---|
+| `Name` | `agentspace - project: <project> - <OS>/<arch> - host-<nnn>` | When the host has a number, below |
+| `agentspace` | `true` | Always |
+
+- **`<OS>/<arch>` is `Linux/arm64`, `Linux/amd64` or `Win/amd64`**, and `<project>` the normalized project name. So
+  swimcoach's host is `agentspace - project: swimcoach - Linux/arm64 - host-001`.
+- **`<nnn>` is the number of the project's stable alias on that platform**, the one that alias carries in
+  `host-<nnn>.<project>.project.agentspace` ([state.md, A project's stable
+  alias](state.md#a-projects-stable-alias), Its number), read from the project list in the same way.
+- **A host with no number keeps the `Name` it has.** That is one whose project and platform the list does not
+  hold, or a list that is missing, cannot be read or is not valid. The call then sets `agentspace` alone, and a
+  number MUST NOT be made up.
+- **The arguments, in order, are** `ec2 create-tags --region <region> --output json --resources <id> --tags
+  "Key=Name,Value=<name>" Key=agentspace,Value=true`, each tag one argument though the name holds spaces.
+- **The instance and its region come from the host's record** in the host registry, read without `hosts.lock`. With
+  no record, or none that holds an instance ID, no call is made, and the host counts as one that could not be named.
+
+**When the call is made:**
+- **After a deploy that succeeded**, a person's or a provisioning run's, once its step 5 has written the instance's
+  ID and type ([deploy](#deploy)).
+- **In a provisioning run, full or quick, whose placing step made at least one lease `ready`** ([provision](#provision),
+  step 9), the placing of plain leases on a held GPU host included. So a full run that places a lease makes the call
+  twice.
+- **By the lease CLI, for a `create` whose lease is `ready`** ([lease-api.md,
+  `create`](lease-api.md#agentspace-lease-create)), once the lease is recorded, its project's stable alias is kept and
+  the lease state lock is let go. **That call MUST be ended after 10 seconds**, with its process tree. The
+  operator's own calls have no such bound, as none of its AWS calls has.
+- **Nothing else makes it:** no `renew`, `touch`, `get` or `release`, no `create` that is `pending` or
+  `unsatisfiable`, and no start, stop or restart of a host.
+
+**A call that fails MUST fail nothing.** The deploy, the run or the `create` ends as it would have, with the same exit
+code, and the call is not tried again. It gives one warning on stderr, exactly, from the operator:
+
+```
+agentspace: The name of the host of '<host name>' in the EC2 console could not be set: <why>; its next deploy or ready lease sets it.
+```
+
+`<why>` is one of these, and MUST NOT hold any text of AWS's, an instance ID, an account or a path. The lease CLI's
+warning is [its own](lease-api.md#messages), since it names no backend (D1):
+
+| `<why>` | When |
+|---|---|
+| `the instance is not known` | The host has no record, or one with no instance ID, or the registry cannot be read. No call was made |
+| `the AWS CLI could not be started` | It is missing, or did not start |
+| `the AWS sign-in has expired` | The call failed as [AWS failures](#aws-failures) knows an expired sign-in |
+| `AWS refused the call` | The call failed in any other way |
+
+**In a provisioning run it is also one log line, `<time> name failed reason=<why>`** ([provision](#provision), Its
+log). A call that worked prints nothing and logs nothing.
+
+**What the name is not, and what it does not promise:**
+- **It is not a name a session connects to.** That is `host-<nnn>.<project>.project.agentspace`.
+- **No program finds a host by it**, and none MAY: a host is found by its record and its stack. The tag `project`,
+  which the stack gives the instance, stays the one a new host's zone is chosen by ([Where a new host
+  goes](#where-a-new-host-goes)).
+- **Two hosts MAY have the same name.** Nothing looks for a duplicate, and nothing is added to a name to make it
+  different (D210 Y1).
+- **A stopped host keeps the name it had**, and a host that is `ready` and gets neither a deploy nor a new lease
+  keeps the name its stack gave it.
+- **A tag set by hand stays until the next deploy or ready lease of that host**, which writes over it.
+- **A throwaway host of agentspace's own is a project like any other to the program**, so it gets its made-up
+  project's name. The keeper sets its `Name` by hand after each lease of it (D210 Y7).
+- **Two `create`s of one host at the same moment MAY write in either order.** Neither waits for the other, so the
+  name MAY be the older one's until the next lease.
+
+**Not shown on a real host yet:** that the signed-in identity may make the call, that the console shows the two tags,
+and that a later update of the stack leaves them as they are. The checks here answer the call with a stand-in.
 
 ## The ProxyCommand
 
@@ -12983,7 +13077,8 @@ one (P13, architect, 2026-11-20, for v0.07-T01; [deploy](#deploy), step 4).
 or from v0.12
 `project=agentspace-<os>-<arch>-host-<project>` for a host not on `linux/arm64` (architect, 2026-11-20, for v0.07-T01: D44 names
 the instance's tags, not the stack's). The instance carries `Name` and `project`, both `HostName`'s
-value; the role carries `project`; the security group carries `Name`.
+value, until agentspace's own two tags are set on it, from v1.15 ([The host's name in the EC2
+console](#the-hosts-name-in-the-ec2-console)), which change its `Name` and leave its `project`; the role carries `project`; the security group carries `Name`.
 
 **Output:** `InstanceId`, the instance's ID. The operator reads it into its host's record in the
 host registry (D45).
@@ -13013,7 +13108,8 @@ putting an inline policy on the stack's role (`iam:PutRolePolicy`, and `iam:Dele
 a stack is deleted), which today's administrator sign-in already has. The laptop itself makes no
 CloudWatch call for the agent. **`disk` adds five rights** (D206 E3): to create a volume and to tag it,
 and to attach, detach and delete one, which today's administrator sign-in already has. The host's
-own role gains none. **#0283's role and options add two** (D134): detaching the managed policy
+own role gains none. **A host's name in the console adds one right** (#0585): to tag an instance (`ec2:CreateTags`),
+which today's administrator sign-in already has. **#0283's role and options add two** (D134): detaching the managed policy
 from each stack's role at its first update after the install (`iam:DetachRolePolicy`), and
 setting the instance's metadata options (`ec2:ModifyInstanceMetadataOptions`), both of which
 today's administrator sign-in already has; its second inline policy is put with the same
@@ -13063,16 +13159,18 @@ place of `us-east-2` ([network](#network)). It adds one call no command made bef
 
 **v1.15 adds one command, `disk`** (D206 E2, E3), and four calls no command made before:
 `ec2 create-volume`, `ec2 attach-volume`, `ec2 detach-volume` and `ec2 delete-volume`. **It adds one
-call to `retire`, of a `windows/amd64` host alone**, the read of its disks (D206 E5).
+call to `retire`, of a `windows/amd64` host alone**, the read of its disks (D206 E5). **It adds one more to
+`deploy` and `provision`, and to the lease CLI's `create`**, `ec2 create-tags`, which names the host ([The host's
+name in the EC2 console](#the-hosts-name-in-the-ec2-console); #0585).
 
 | Command | AWS CLI calls, in order |
 |---|---|
 | Any but `ca`, `retire` and `disk`'s list and `-Remove`, and the ProxyCommand, when the host's record holds no instance ID | `cloudformation describe-stacks --stack-name <stack>` (JSON) |
-| `deploy -Host` | `cloudformation describe-stacks --stack-name <stack>` (JSON), the existence check ([deploy](#deploy)), and nothing more when its `StackStatus` fails it; then `cloudformation deploy --stack-name <stack> --template-file %USERPROFILE%\.agentspace\operator\<hex>\agentspace.yaml --capabilities CAPABILITY_IAM --no-fail-on-empty-changeset --tags project=<stack>`, the template in the command's own folder ([The operator's folder, one per command](#the-operators-folder-one-per-command)), and then: creating the stack, `--parameter-overrides SshPublicKey=<key> SubnetId=<subnet> VpcId=<vpc> HostName=<stack> CaPublicKey=<CA key>`, with `InstanceType=<type>` last when `-InstanceType` is given, and, on every platform, `linux/arm64` included (dev lead, 2026-11-28, for v1.0-T00, pin L2), first `ssm get-parameter --name <parameter>` (JSON) for the platform's image, after the existence check and before `cloudformation deploy`, then `ImageId=<image>` after `CaPublicKey=<CA key>` and, from v0.12, on a platform other than `linux/arm64`, `InstanceType=<type>` always last, `-InstanceType`'s or the platform's (architect, 2026-11-26, for v0.12-T01, pins P41 and P43), each `Name=value` one argument, `CaPublicKey=<CA key>` included though the key holds a space; updating it, no `--parameter-overrides` at all, or `--parameter-overrides InstanceType=<type>` when `-InstanceType` is given (output passed through); then `cloudformation describe-stacks --stack-name <stack>` (JSON), read for `InstanceId` and `InstanceType`; then `sync`'s. The order of the overrides is confirmed by the architect, 2026-11-20, for v0.07-T01. A failure before `cloudformation deploy`, deploy's step 4's removal from the record included, makes no later call. **None at all** when the host's `provision.lock` is held or cannot be taken, which `deploy` finds before the existence check (architect, 2026-11-23, for v0.09-T01, pin P34) |
+| `deploy -Host` | `cloudformation describe-stacks --stack-name <stack>` (JSON), the existence check ([deploy](#deploy)), and nothing more when its `StackStatus` fails it; then `cloudformation deploy --stack-name <stack> --template-file %USERPROFILE%\.agentspace\operator\<hex>\agentspace.yaml --capabilities CAPABILITY_IAM --no-fail-on-empty-changeset --tags project=<stack>`, the template in the command's own folder ([The operator's folder, one per command](#the-operators-folder-one-per-command)), and then: creating the stack, `--parameter-overrides SshPublicKey=<key> SubnetId=<subnet> VpcId=<vpc> HostName=<stack> CaPublicKey=<CA key>`, with `InstanceType=<type>` last when `-InstanceType` is given, and, on every platform, `linux/arm64` included (dev lead, 2026-11-28, for v1.0-T00, pin L2), first `ssm get-parameter --name <parameter>` (JSON) for the platform's image, after the existence check and before `cloudformation deploy`, then `ImageId=<image>` after `CaPublicKey=<CA key>` and, from v0.12, on a platform other than `linux/arm64`, `InstanceType=<type>` always last, `-InstanceType`'s or the platform's (architect, 2026-11-26, for v0.12-T01, pins P41 and P43), each `Name=value` one argument, `CaPublicKey=<CA key>` included though the key holds a space; updating it, no `--parameter-overrides` at all, or `--parameter-overrides InstanceType=<type>` when `-InstanceType` is given (output passed through); then `cloudformation describe-stacks --stack-name <stack>` (JSON), read for `InstanceId` and `InstanceType`; then, from v1.15, `ec2 create-tags --resources <id> --tags "Key=Name,Value=<name>" Key=agentspace,Value=true` (JSON, its output not read), each tag one argument, the first left out for a host with no number ([The host's name in the EC2 console](#the-hosts-name-in-the-ec2-console)); then `sync`'s. The order of the overrides is confirmed by the architect, 2026-11-20, for v0.07-T01. A failure before `cloudformation deploy`, deploy's step 4's removal from the record included, makes no later call. **None at all** when the host's `provision.lock` is held or cannot be taken, which `deploy` finds before the existence check (architect, 2026-11-23, for v0.09-T01, pin P34) |
 | `deploy -Host`, creating a stack with a network listed for the current region (from v1.11) | Between the existence check and the image's `ssm get-parameter`, at step 2's place: `ec2 describe-instance-type-offerings --location-type availability-zone --filters Name=instance-type,Values=<types>` (JSON), `<types>` the platform's ladder, then from v1.15 the model's four types when the size asked is a GPU type, then the size asked when it is not one of them, joined by commas; then, only when a zone is a candidate, `ec2 describe-instances --filters Name=tag:project,Values=agentspace-host-*,agentspace-*-host-* Name=instance-state-name,Values=pending,running,shutting-down,stopping,stopped` (JSON); then the rest of the row above, `SubnetId=<subnet>` and `VpcId=<vpc>` being the chosen zone's subnet and the network's VPC. **With no zone, nothing more** ([Where a new host goes](#where-a-new-host-goes); D183 Z1, Z2). **With no network listed, neither call**, and the row above as it is (Z3); an update makes neither (Z4), but one to a GPU type makes two of its own, the next row's. **From v1.11 every call of a creation after the existence check, with a network listed or without, names the current region as `--region`, and the existence check the record's** (D183 R7); with another region than us-east-2 current and no network listed, the existence check is the only call |
 | `deploy -Host`, updating a stack to a GPU type (from v1.15) | Right after the existence check: `ec2 describe-instances --filters Name=tag:project,Values=<stack> Name=instance-state-name,Values=pending,running,shutting-down,stopping,stopped` (JSON); then, only when it holds an instance, `ec2 describe-instance-type-offerings --location-type availability-zone --filters Name=instance-type,Values=<type>` (JSON), both in the record's region; then the rest of `deploy -Host`'s row above. **With a zone that does not offer the type, nothing more** ([A host that becomes a GPU host](#a-host-that-becomes-a-gpu-host); D206 G6) |
 | `bootstrap` | The start and wait's below, then nothing more from AWS: the bootstrap goes over SSH, whose nested `up` makes its own calls and a tunnel |
-| `provision` | `deploy -Host`'s, without its `sync`, with `-InstanceType <type>` when its step 4 found a type and without it otherwise (D68, D71); then the start and wait's; then `sync`'s, its patch wait included, and `bootstrap`'s; then, from v1.15 on a host whose type has a GPU, [the GPU setup](#the-gpu-setup)'s: for each command `ssm describe-instance-information`, `ssm send-command` with the comment `agentspace provision: gpu` and `--timeout-seconds 300`, and `ssm get-command-invocation` until it ends, and the patch wait's again after a restart; then the `resync`'s `sync`, the same calls again. **A quick start on such a host** makes those of the driver's check alone, after its start and wait's. From v1.13, a `cloudformation deploy` there that AWS refuses is followed by one `cloudformation describe-stack-events --stack-name <stack> --max-items 100 --cli-connect-timeout 5 --cli-read-timeout 10` (JSON), and nothing more (D193 X6). The `resync` alone adds one `scp` right after its install, the read-back of the install's warnings ([provision](#provision), step 7; D138 S1), which makes no AWS call of its own beyond the nested `up` and tunnel every scp makes. Its first and last steps, the registry and `place_pending`, make none (D48), nor does its reading of the lease state file, under the lease state lock it releases before its first call (pin P26); a lease state lock not taken, or a lease state file that cannot be read or is not valid, fails the deploy step before any call |
+| `provision` | `deploy -Host`'s, without its `sync`, with `-InstanceType <type>` when its step 4 found a type and without it otherwise (D68, D71); then the start and wait's; then `sync`'s, its patch wait included, and `bootstrap`'s; then, from v1.15 on a host whose type has a GPU, [the GPU setup](#the-gpu-setup)'s: for each command `ssm describe-instance-information`, `ssm send-command` with the comment `agentspace provision: gpu` and `--timeout-seconds 300`, and `ssm get-command-invocation` until it ends, and the patch wait's again after a restart; then the `resync`'s `sync`, the same calls again. **A quick start on such a host** makes those of the driver's check alone, after its start and wait's. From v1.13, a `cloudformation deploy` there that AWS refuses is followed by one `cloudformation describe-stack-events --stack-name <stack> --max-items 100 --cli-connect-timeout 5 --cli-read-timeout 10` (JSON), and nothing more (D193 X6). The `resync` alone adds one `scp` right after its install, the read-back of the install's warnings ([provision](#provision), step 7; D138 S1), which makes no AWS call of its own beyond the nested `up` and tunnel every scp makes. Its first and last steps, the registry and `place_pending`, make none (D48), but for the `ec2 create-tags` of `deploy -Host`'s row, made again when `place_pending` placed a lease (from v1.15; #0585), a quick start's included, nor does its reading of the lease state file, under the lease state lock it releases before its first call (pin P26); a lease state lock not taken, or a lease state file that cannot be read or is not valid, fails the deploy step before any call |
 | `up`, `sync`: [start and wait](#starting-a-host-and-waiting-for-it) | `ec2 describe-instances --instance-ids <id>` (JSON); if stopped, `ec2 start-instances --instance-ids <id>` (JSON); if stopping, `ec2 wait instance-stopped --instance-ids <id>`, then `ec2 start-instances`; `ec2 describe-instances` again, for the launch time, only if it was `running` (FB-09) and is not the instance a nested `up` was told is ready (D172 K13), for which it makes no further call; while waiting, every 5 seconds, `ssm describe-instance-information --filters Key=InstanceIds,Values=<id>` (JSON), and once that is `Online`, `ssm send-command --instance-ids <id> --document-name AWS-RunShellScript --comment "agentspace up: patch check" --parameters commands=<question>` (JSON) and up to 20 of `ssm get-command-invocation --command-id <command id> --instance-id <id>` (JSON) |
 | `sync` | The above; then, after its install, [the patch wait](#the-patch-wait)'s: every 5 seconds `ssm describe-instance-information --filters Key=InstanceIds,Values=<id>` (JSON), and while that is `Online`, `ssm send-command --instance-ids <id> --document-name AWS-RunShellScript --comment "agentspace sync: patch check" --parameters commands=<question>` (JSON) and up to 20 of `ssm get-command-invocation --command-id <command id> --instance-id <id>` (JSON), until the answer is `patched`, or `failed`, after which no other check is made (P21). No `ec2 describe-instances` of its own: the wait never reads the launch time. The rest goes over SSH, and each ssh or scp makes its own nested `up`'s calls and a tunnel |
 | `down` | `ec2 stop-instances --instance-ids <id>` (JSON) |
@@ -13089,7 +13187,8 @@ call to `retire`, of a `windows/amd64` host alone**, the read of its disks (D206
 | `network -Region <region>` (from v1.11) | `ec2 describe-availability-zones --filters Name=state,Values=available Name=zone-type,Values=availability-zone` (JSON), each filter one argument; then `cloudformation describe-stacks --stack-name agentspace-network` (JSON), the existence check ([network](#network), step 3), and nothing more when its `StackStatus` fails it, when a create finds more than six zones, when an update's `Parameters` are not of their form, or when an update finds a new zone with no empty slot; then `cloudformation deploy --stack-name agentspace-network --template-file %USERPROFILE%\.agentspace\operator\<hex>\agentspace-network.yaml --no-fail-on-empty-changeset --tags project=agentspace-network --parameter-overrides Zone1=<zone or empty> ... Zone6=<zone or empty>` (output passed through), all six slots in slot order, one argument each, `ZoneK=<zone>` for a slot that holds a zone and `ZoneK=` for an empty one; the slots are stable for the stack's life: a create fills them in the order of the zones' names, and an update keeps each zone the stack's `Parameters` hold in its slot, a zone no longer offered included, and puts each new zone in the lowest empty slot; then `cloudformation describe-stacks --stack-name agentspace-network` (JSON). Each passes `--region <region>`. **None at all** when the regions file cannot be read, is not valid or already lists a network for `<region>`; nothing after the first when the region has no available zone; nothing after the existence check when it fails; and nothing after the deploy when it fails ([network](#network)) |
 | The ProxyCommand | `up`'s, then `ssm start-session --target <id> --document-name AWS-StartSSHSession --parameters portNumber=22`, the tunnel |
 
-**Which failures are tolerated:** a failed `ssm get-command-invocation` is polled again, since the
+**Which failures are tolerated:** a failed `ec2 create-tags` is one warning, an expired sign-in included ([The host's
+name in the EC2 console](#the-hosts-name-in-the-ec2-console)); a failed `ssm get-command-invocation` is polled again, since the
 invocation is often not readable for a moment after `send-command`; `ec2 wait instance-stopped`'s
 exit code is not checked, since the start request after it is the check
 ([Starting a host](#starting-a-host-and-waiting-for-it)); in `sync`'s patch wait alone, a failed
