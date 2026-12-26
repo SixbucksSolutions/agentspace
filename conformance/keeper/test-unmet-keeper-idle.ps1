@@ -550,7 +550,7 @@ $remoteText = @'
 # as -EncodedCommand takes it, the base64 of its UTF-16LE bytes. The script is pinned here as $remoteText pins the Linux remote. It exits 3,
 # with nothing on stdout, when a transcript in its window, or its folder, cannot be read. The keeper gives every platform's ssh the same four
 # -o pairs; AGENTSPACE_NO_PROOF does not arrive on a Windows host, and nothing needs it there, since the script writes and stamps nothing.
-$windowsPrefix = 'pwsh -NoProfile -NonInteractive -ExecutionPolicy Bypass -EncodedCommand '
+$windowsPrefix = 'pwsh -NoProfile -NonInteractive -ExecutionPolicy Bypass -OutputFormat Text -EncodedCommand '
 $windowsScript = (@'
 $ProgressPreference = 'SilentlyContinue'
 $PSStyle.OutputRendering = 'PlainText'

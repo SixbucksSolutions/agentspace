@@ -2373,7 +2373,7 @@ other line is not one time line of the form above ([Its log](#its-log) gives eac
 #### The Windows read
 
 **A `windows/amd64` host's remote is one line that runs a script under PowerShell 7** (D206 W3):
-`pwsh -NoProfile -NonInteractive -ExecutionPolicy Bypass -EncodedCommand <base64>`, made as the
+`pwsh -NoProfile -NonInteractive -ExecutionPolicy Bypass -OutputFormat Text -EncodedCommand <base64>`, made as the
 operator makes its own ([operator.md, The remote command on
 Windows](operator.md#the-remote-command-on-windows)). The script is the constant `WINDOWS_READ` in
 `crates/agentspace-keeper/src/idle.rs`. It writes nothing on the host and stamps nothing.
@@ -2386,7 +2386,9 @@ Windows](operator.md#the-remote-command-on-windows)). The script is the constant
   `*.jsonl` under the projects folder, a subagent's included, in a file last written in the last 120
   minutes. **The last write time MUST be asked of the file itself**, never taken from the folder's
   listing: Windows MAY bring a listing's time up to date only once the file is closed, and a session
-  can hold its transcript open. Each file is opened sharing read, write and delete, so a session that
+  can hold its transcript open. The file's own time was shown current on a real Windows host on
+  2026-12-26, for one writer that held one file open after it was aged 3 hours, and flushed a line to
+  it. Whether Claude Code holds its transcript open between lines is not known. Each file is opened sharing read, write and delete, so a session that
   is writing it is not refused. **It is read line by line, never whole**, since a transcript can be
   large: one of 300 MB took PowerShell 7 1,331 MiB whole and 129 MiB line by line, in the same time
   (measured on Linux, 2026-12-26).
@@ -2811,11 +2813,11 @@ a record keeps every lease of the host. A14's plant is the lease CLI's `kt1-touc
 
 **What no stand-in can show is live, and is named for the live close**: the installed keeper's
 first `alive acted` line for a host left unused for an hour, and a host kept by a session's work on
-it. **For a `windows/amd64` host** (#0554), an earlier form of the Windows read's script, which read
-each transcript whole, has run by itself over ssh on a real Windows host, on 2026-12-26. It answered
-with the right `alive` line and `read-ok`; that host had no transcript folder. **Not shown there**: a
-transcript read on Windows, the installed keeper reading a Windows host, and a release there after an
-hour without proof. The cases' ssh is a stand-in, and the crate's runs of the script reach no host.
+it. **For a `windows/amd64` host** (#0554), the Windows read's script has run by itself over ssh on one real Windows host, on
+2026-12-26. It answered with the right `alive` line and `read-ok`, and with the times of made-up
+transcripts, one at a path of 384 characters among them. One held open with no sharing gave exit 3, and
+one held open by its writer was read. **Not shown there**: the installed keeper reading a Windows host,
+and a release there after an hour without proof. The cases' ssh is a stand-in, and the crate's runs of the script reach no host.
 
 ## Locks
 
