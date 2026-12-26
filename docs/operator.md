@@ -10249,16 +10249,19 @@ PowerShell 7 alone; those two, and the first step of `install.ps1`, run under Wi
 | `localswim` | `C:\ProgramData\agentspace\bin\localswim` | By an agent, as `agent`, from Git Bash | A bash script that runs `localswim.ps1` (N13) |
 | `agentspace-touch.ps1` | `C:\ProgramData\agentspace\bin\agentspace-touch.ps1` | By an agent, as `agent`, from PowerShell, or by a script | Stamps the proof of life, alone or around a command ([The proof of life](#the-proof-of-life)); runs under Windows PowerShell 5.1 and PowerShell 7 alike |
 | `agentspace-touch` | `C:\ProgramData\agentspace\bin\agentspace-touch` | By an agent, as `agent`, from Git Bash | A bash script that runs `agentspace-touch.ps1`, as `localswim` runs its wrapper; LF line endings alone |
+| `agentspace-desktop.ps1` | `C:\ProgramData\agentspace\bin\agentspace-desktop.ps1` | By an agent, as `agent`, from PowerShell; and by its task, as `agent`, on the desktop | Runs a command on the signed-in desktop of a GPU host ([The signed-in desktop](#the-signed-in-desktop)); PowerShell 7 alone |
+| `agentspace-desktop` | `C:\ProgramData\agentspace\bin\agentspace-desktop` | By an agent, as `agent`, from Git Bash | A bash script that runs `agentspace-desktop.ps1`, as `agentspace-touch` runs its own; LF line endings alone |
+| `agentspace-desktop-setup.ps1` | `C:\ProgramData\agentspace\agentspace-desktop-setup.ps1` | As SYSTEM or `agent`, with `-Check` or `-Install`; and by its task, as `agent`, at each sign-in | Makes and checks the signed-in desktop ([The signed-in desktop](#the-signed-in-desktop)) |
 | `sshd_config.agentspace` | Its lines, at the top of `C:\ProgramData\ssh\sshd_config` | Read by the install and copied by the template | The agentspace lines of sshd's settings (D7, D96) |
 | `idle.conf` | `C:\ProgramData\agentspace\idle.conf` | Read by the idle check | The horizon's grace, as Linux's, alone: `HORIZON_GRACE_MINUTES=15` (N14; D156 T8 removed `IDLE_MINUTES` and `BUSY_CPU_SECONDS`) |
 | `cloudwatch-agent.json` | Applied from the staging folder by the agent's ctl, then copied to `C:\ProgramData\agentspace\cloudwatch-agent.json` as the record | By the install's step 10 | The CloudWatch agent's config: `Memory % Committed Bytes In Use` and `C:`'s `LogicalDisk % Free Space` to `CWAgent` every 60 seconds (D120; [Which CloudWatch agent a host gets](#which-cloudwatch-agent-a-host-gets)), its bytes that section's block |
-| `tests\test-agentspace-idle-check.ps1`, `tests\test-agentspace-install.ps1`, `tests\test-agentspace-patch.ps1`, `tests\test-agentspace-boot.ps1`, `tests\test-agentspace-patch-check.ps1` (the last two architect, 2026-11-26, for v0.12-T02, pin P17), `tests\test-agentspace-touch.ps1` (E1.05-T01-S02), `tests\test-agentspace-gpu.ps1` (E1.15-T01-S04), `tests\test-agentspace-github.ps1` (E1.15-T01-S08) | Not installed | On the laptop, under PowerShell 7, in a conformance-harness home (D96) | [The tests' seams](#the-tests-seams) |
+| `tests\test-agentspace-idle-check.ps1`, `tests\test-agentspace-install.ps1`, `tests\test-agentspace-patch.ps1`, `tests\test-agentspace-boot.ps1`, `tests\test-agentspace-patch-check.ps1` (the last two architect, 2026-11-26, for v0.12-T02, pin P17), `tests\test-agentspace-touch.ps1` (E1.05-T01-S02), `tests\test-agentspace-gpu.ps1` (E1.15-T01-S04), `tests\test-agentspace-desktop.ps1` and `tests\test-agentspace-desktop-setup.ps1` (E1.15-T01-S05), `tests\test-agentspace-github.ps1` (E1.15-T01-S08) | Not installed | On the laptop, under PowerShell 7, in a conformance-harness home (D96) | [The tests' seams](#the-tests-seams) |
 
 **Three files are added to the dev lead's draft list, each with its reason** (N6, N13, N14):
 `agentspace-patch-check.ps1`, since an answer needs a branch, which a file on the host holds and
 its test runs through its seam (architect, 2026-11-26, for v0.12-T02, pin P17); `localswim`, since an agent's Bash tool on Windows runs Git Bash, which cannot run a
-`.ps1` file by its name; and `idle.conf`, which Linux has in `box/system`. **`localswim` and
-`agentspace-touch` MUST hold LF line endings alone**, which bash needs; every other file's line endings are free, since the
+`.ps1` file by its name; and `idle.conf`, which Linux has in `box/system`. **`localswim`,
+`agentspace-touch` and `agentspace-desktop` MUST hold LF line endings alone**, which bash needs; every other file's line endings are free, since the
 install writes `sshd_config`'s lines with its own.
 
 **The host's other files**, which no `box/windows` file is:
@@ -10269,6 +10272,9 @@ install writes `sshd_config`'s lines with its own.
 | `C:\ProgramData\agentspace\patched`, `patch-failed` | The patch run | This boot's run finished, or failed |
 | `C:\ProgramData\agentspace\last-active` | The idle check | This boot's start, the first check's time (D156 T8); the `busy` file of earlier releases is no longer written, and the boot task still removes one left |
 | `C:\ProgramData\agentspace\alive` (empty; `BUILTIN\Users` may write it) | The install, then the boot task and every `agentspace-touch` | The proof file (D153 F12) ([The proof of life](#the-proof-of-life)) |
+| `C:\ProgramData\agentspace\desktop-password-set` | `agentspace-desktop-setup.ps1 -Install`, on a GPU host | The marker that `agent`'s password was set once; it holds no password ([The signed-in desktop](#the-signed-in-desktop)) |
+| The registry key `HKLM\SOFTWARE\agentspace-desktop-this-boot` | `agentspace-desktop-setup.ps1` | This boot's notes, the restart that is needed and the screen as the sign-in's step saw it; Windows drops the key when it stops |
+| `C:\ProgramData\Amazon\EC2Launch\config\agent-config.yml` | EC2Launch, in the image; `agentspace-desktop-setup.ps1 -Install` takes its `setWallpaper` task out, on a GPU host | What EC2Launch does at each boot ([The signed-in desktop](#the-signed-in-desktop)) |
 | `C:\ProgramData\agentspace\last-patch-reboot` | The patch run | Keeps the patch run from restarting more than once per 15 minutes; kept across boots |
 | `C:\ProgramData\agentspace\gpu-restart`, `gpu-install.lock`, and `gpu-work` while an install runs (E1.15-T01-S04) | The GPU install | A restart is still needed, as Unix seconds; the file a running install has open; the driver's package and what it unpacks to ([The NVIDIA driver on a GPU host](#the-nvidia-driver-on-a-gpu-host)) |
 | `C:\ProgramData\agentspace\first-boot.log`, `boot.log`, `patch.log`, `idle.log`, `gpu.log` | The first boot, the boot task, the patch run, the idle check, the GPU install | Each one's lines, with the time in UTC (N18) |
@@ -10299,6 +10305,130 @@ install writes `sshd_config`'s lines with its own.
 - **A log is appended to, a line at a time, and when it passes 1 MiB it is renamed over
   `<name>.1` before the next line**, so each log keeps at most about 2 MiB (N18).
 
+### The signed-in desktop
+
+**A Windows GPU host has `agent` signed in at its console, and a program started over ssh reaches that desktop with
+`agentspace-desktop -- <command> [args...]`** (D206 P1 to P4, N2; E1.15-T01-S05, #0548). RFC 2119 keywords. A session
+over ssh has no desktop of its own, so a program that opens a window or draws on the GPU's screen needs this one. Both
+programs run under PowerShell 7 alone.
+
+**`agentspace-desktop -- <command> [args...]`:**
+
+- **The command runs on `agent`'s desktop** in the caller's folder and, when the caller is `agent`, with the caller's
+  environment. Another caller's, SYSTEM's above all, is not passed, and what PowerShell 7 adds to its own environment is
+  taken out, so that Windows PowerShell 5.1 finds its own modules. Its input, output and errors are the caller's, byte
+  for byte, and its exit code is the program's own. A caller that is already on a desktop has the command started
+  directly.
+- **Git Bash keeps an exit code's low byte alone:** a command's 3010 is 194 there and its 256 is 0. A caller that tells
+  them apart MUST read `$LASTEXITCODE` in PowerShell.
+- **Exit 127** is a command that cannot be found or started, **2** any other argument shape, and **1**, with one line on
+  stderr that names the setup's `-Check`, nobody signed in or a desktop that did not answer within 30 seconds. A
+  command's own exit code can be any of these, and the line on stderr tells them apart.
+- **It stamps the proof of life** when the command starts and every 5 minutes while it runs, by `agentspace-touch`'s
+  rules ([The proof of life](#the-proof-of-life)), and never after it.
+- **After the command ends, output that a child of its own still holds is waited for at most 2 seconds**, and that
+  child is left running. What the command itself wrote arrives whole, however slowly the caller reads.
+- **A caller that stops reading, such as `| head -1`, is told to the command** as a direct start tells it: the command's
+  next write fails, over ssh about 2 seconds after the reader has gone, and at once without it.
+- **A lost ssh connection leaves the command running to its own end.** The client tells it by the end of its nearest
+  ancestor whose name begins with `sshd`; one that has none, or cannot find it, takes it for a reader that stopped. What
+  the command writes from then on is thrown away, and
+  the stamps go on until it ends. So a command whose connection was lost keeps its host up past the hour without proof
+  of life, but MUST NOT be taken to keep it past the end of its lease: 24 hours at most, unless somebody renews it.
+- **To end such a command, end its client by its ID**, from a new connection as `agent`: the command's process tree on
+  the desktop ends with it. In PowerShell, the first line lists the client, by the command it was given, and its worker,
+  by `--worker`; the second ends it:
+
+  ```powershell
+  Get-CimInstance Win32_Process -Filter "Name = 'pwsh.exe'" | Where-Object CommandLine -like '*agentspace-desktop.ps1*' | Format-List ProcessId, CommandLine
+  Stop-Process -Id <the client's ProcessId>
+  ```
+
+  From the Git Bash that started it in the background, `kill` of that job does the same.
+
+  **Two are left running all the same**, and are ended by their own IDs: a program that the command started through one
+  that has ended since, and a command whose client was itself started on the desktop, which has no worker.
+- **From inside PowerShell an argument such as `-name:value` MUST be quoted**, since PowerShell splits it in two
+  before any script sees it. From Git Bash and over ssh it needs nothing. An array in a variable becomes one argument
+  joined by commas; `@list` passes its items apart. What is piped to it there is collected whole before the command
+  starts, and passed on as PowerShell passes text to any program.
+- **From Git Bash the command MAY be named by a Git Bash path**, `/c/tools/x.exe`. Its arguments go as they are given, so
+  a path among them MUST be a Windows one.
+- **A file that is no program of this Windows' is exit 127, never a message box**, and a program that lacks a DLL ends
+  with Windows' own code for it: both boxes are held back, since nobody is there to click them.
+- **How it works:** the client makes four named pipes with a random name, which only `agent`, SYSTEM and the caller may
+  open, and starts the permanent task `\agentspace\agentspace-desktop` with that name as its one argument. The folder,
+  the environment and the arguments go over a pipe, and MUST NOT be written to disk or put on a command line of
+  agentspace's.
+
+**`agentspace-desktop-setup.ps1 -Check | -Install`** makes that desktop, as SYSTEM or as `agent`. Each is safe to run
+twice and leaves no program running, and its last line says the result in words:
+
+| Form | Exit | Means |
+|---|---|---|
+| `-Check` | 0 | The desktop works, or the host has no NVIDIA device and needs none |
+| `-Check` | 10 | It does not work; the line names every fault |
+| `-Install` | 0 | Done, or the host has no NVIDIA device and nothing was changed |
+| `-Install` | 3010 | A restart is needed; answered at each run until the restart has happened |
+| `-Install` | 1 | It failed; the line names the step |
+| Either | 2 | Bad usage |
+
+- **Git Bash shows 3010 as 194**, since it keeps an exit code's low byte alone. A caller that tells them apart MUST read
+  `$LASTEXITCODE` in PowerShell.
+- **`-Check` changes nothing and waits for nothing.**
+- **A device list that cannot be read is not a host without an NVIDIA device:** `-Check` is then 10, `-Install` is 1 and
+  changes nothing, and the sign-in's step notes it and looks again.
+- **The password** is random and set once, held in Windows' protected store (the LSA secret `DefaultPassword`) and
+  nowhere else, and never expires. It MUST NOT be set again on a host that has it, since `agent`'s programs would lose
+  what they keep encrypted, and MUST NOT be printed, logged, put on a command line or in an error. The secret is stored
+  first, the account's password set second and the marker written third. **Without the marker a secret that does not
+  sign `agent` in MUST NOT be made its password**, since another program may have put it there: a new one is made in its
+  place, and so the next run finishes one that died. One that does sign `agent` in is kept, and the marker written. A
+  marker with no secret, or with one that does not sign `agent` in, is exit 1 and changes nothing. A `DefaultPassword`
+  value in the registry, which would be plain text, is removed.
+- **What else it sets:** the automatic sign-in, no sleep, hibernation or display timeout, no screen saver or inactivity
+  lock, no Server Manager, privacy page, network question or shutdown-reason dialog, and `NotifyOnListen` off, so the
+  firewall refuses without asking. It adds and removes no firewall rule and leaves sshd alone (P2).
+- **Amazon's wallpaper is taken off**, since it prints the instance's ID, host name and addresses on the desktop, and so
+  on every picture of it. `-Install` takes the `setWallpaper` task out of EC2Launch's `agent-config.yml`, every other
+  byte and the file's access rules staying as they were, and deletes the `setwallpaper.lnk` that task left in `agent`'s
+  own Startup folder. A file that names the task in a shape the script does not understand MUST be left alone, and
+  MUST NOT keep a host from working, since Amazon can change it in any image: `-Install` and `-Check` go on, and their
+  last line says that the wallpaper is taken off at each sign-in instead. Its shortcut is deleted all the same, with no
+  restart asked for, since it can be there again after each boot. A file that cannot be read or written is still a
+  failure. At the sign-in a wallpaper whose file is `Ec2Wallpaper_Info.jpg` gives way to a plain background and
+  is deleted; any other stays. **A screenshot taken before the setup's restart can still hold the instance's IDs.**
+  Windows' own copy of the old picture, `Themes\TranscodedWallpaper`, stays in `agent`'s profile, on no screen.
+- **The screen is set at each sign-in**, by the task `\agentspace\agentspace-desktop-screen`, which runs the setup with
+  `-SignIn`, looks every 5 seconds, and ends by itself 5 minutes after it started (P4). When it put something right in
+  its last looks it goes on, for at most 60 seconds more and only until it has seen three good looks:
+  - **Two kinds of screen are right, alone or together: the NVIDIA device's, and DCV's own "AWS Indirect Display
+    Device".** The step sets 1920 by 1080 on each that is on, and MUST NOT turn DCV's off, nor the NVIDIA device's on
+    beside it. On a host with DCV the usual state is DCV's alone. After a viewer leaves, DCV's stays the only and primary
+    one, and the NVIDIA device's does not come back by itself. DCV's costs no drawing speed that shows: 202.1 frames a
+    second on it against 204.0 on the L4's own, uncapped (2026-12-25).
+  - **Every other screen beside one of those is taken out.** A screen that is the only one is left on.
+  - **A screen is taken out, or given its size, at most 3 times in one run**, counted by its device ID, since one that
+    goes back each time would make the desktop flicker. One that stays, or keeps another size, is `-Check`'s 10, named
+    with the code that `ChangeDisplaySettingsExW` gave; 0 there means that Windows did it and it went back. A size that
+    Windows refuses changes nothing and does not count: it is asked for at each look.
+  - **The screen saver is turned off at the first look that can.** While it cannot be, the rest goes on, and `-Check` is
+    10 and names it.
+  - **While the NVIDIA device works the step turns Windows' basic display adapter off.** While the device does not work,
+    or is not there, it MUST NOT turn it off, and turns it back on after three looks. With no adapter at all Windows
+    falls back to a plain display of its own at 800 by 600, with `agent` still signed in, slow and small.
+  - **It notes the desktop as right after three looks in a row that found all well and changed nothing**, and as wrong
+    at the first look that did not. Windows can undo a change within a second, so a look that changed something proves
+    nothing.
+- **`-Check` says what that step noted in this boot**, and nothing older, with the basic adapter's own state: it is run
+  where no screen can be seen, and Windows' list of adapters, read there, does not follow the screens. So its line says
+  that the screen was set at the sign-in, not what it is now, and **it does not see a change made after the step has
+  ended**. The step before this one, which noted it a look earlier, had `-Check` answer 0 between 65 and 76 seconds
+  after a boot on a `g6.xlarge` (2026-12-25); this one's time was not measured.
+- **`-Install` waits, on a host set up before this boot, until 5 minutes after the boot** for the sign-in and the
+  screen, and exits 1 when nobody was signed in by then. When the driver came after the sign-in it answers 3010. It does
+  so too when `agent` was signed in in this boot and is signed out, since Windows signs it in again only at a boot.
+
 ### The host agent's tasks
 
 **The install registers three scheduled tasks in Task Scheduler's folder `\agentspace\`**, each run
@@ -10318,6 +10448,15 @@ keeps its old `PATH`:
 **A task that reaches its limit is stopped by Task Scheduler**, and its last result is then not 0.
 A start of a task that is already running does nothing, which is how the install's start merges
 into a run under way.
+
+**On a GPU host `agentspace-desktop-setup.ps1 -Install` registers two more in the same folder**, each run as `agent` on
+its desktop with the highest rights, under `conhost.exe --headless` so that no window appears, at priority 4, an
+ordinary program's ([The signed-in desktop](#the-signed-in-desktop)):
+
+| Task | Trigger | Its script | Time limit |
+|---|---|---|---|
+| `agentspace-desktop` | None: `agentspace-desktop` starts it for each command, and several run at once | `bin\agentspace-desktop.ps1 --worker <pipe name>` | None |
+| `agentspace-desktop-screen` | At `agent`'s sign-in | `agentspace-desktop-setup.ps1 -SignIn` | 10 minutes |
 
 ### The boot task
 
@@ -10992,6 +11131,8 @@ keeper's test
 | `install.ps1` | `AGENTSPACE_INSTALL_ONLY` set to `sshd-config`, `AGENTSPACE_SSHD_CONFIG`, `AGENTSPACE_SSHD_TEST_PROGRAM` (architect, 2026-11-26, for v0.12-T02, pin P18) | Steps 1 to 8, 10 and 11, which it skips, running step 9's edit alone; the `sshd_config` file, beside which the CA file is `agentspace_ca.pub`; `sshd.exe -t -f <file>`, by the program named, given the temporary file's full path as its one argument, whose exit 0 means valid; and **`sshd -T` for the `PerSourcePenalties` probe, by the same program given the one argument `-T`, whose stdout stands for `sshd -T`'s**: the probe reads the keyword from it, a `persourcepenaltyexemptlist` line meaning the host's sshd knows it (architect, 2026-11-26, for v0.12-T02, pin P17). **In place of restarting sshd and of step 7's check, it writes `sshd-restarted` beside the file**, in `poweroff`'s form, and it exits with step 9's status and prints its lines. **Step 9's CA check runs for real under it** (D181 H2): the CA file MUST be one `ssh-ed25519` key on one line, and `C:\Windows\System32\OpenSSH\ssh-keygen.exe`, which the seam does not replace, reads only that file |
 | `agentspace-boot.ps1` | `AGENTSPACE_IDLE_STATE`, `AGENTSPACE_PATCH_STATE` (pin P17; its markers, its log and its facts as named here, architect, 2026-11-26, for v0.12-T02, pin P18) | The state folders: `lease-horizon`, `last-active` and `busy` are removed from the first, and `patched` and `patch-failed` from the second, where `last-patch-reboot` is kept and `boot.log` is written. **In place of growing `C:` and of starting the patch task, it writes `partition-grown` and `patch-started` in the second folder**, each in `poweroff`'s form, **and in place of the proof file it stamps `alive` in the second folder** (D156 T9), and it exits 0 |
 | `agentspace-touch.ps1` | `AGENTSPACE_ALIVE_FILE`, `AGENTSPACE_TOUCH_SECONDS` (E1.05-T01-S02; for `box/windows/tests` alone, D63; each alone or both) | The proof file's path, and the seconds between stamps (300 unless 1 to 6 digits and not 0). Unset or empty, each is its default, and no task, script or file the install puts on a host sets either. The script has no account guard, since it stamps the file only and runs as whoever calls it |
+| `agentspace-desktop.ps1` | `AGENTSPACE_DESKTOP_SIGNED_IN`, `AGENTSPACE_DESKTOP_CONNECTION`, `AGENTSPACE_DESKTOP_WORKER`, and `agentspace-touch.ps1`'s two (E1.15-T01-S05; each alone or together) | Whether anybody is signed in, `yes`, `no`, `here` for a caller already on the desktop, or `other`, which is `yes` for a caller that counts as whoever it is, where with `yes` it counts as `agent`; the ID of the process whose end means that the ssh connection was lost, in place of the nearest ancestor whose name begins with `sshd`, one that has ended counting as lost; and the task's start, `child` for a worker started as the client's own child process, `none` for one that never starts. The pipes, the bytes, the exit codes and the loss of a client are the real ones. It has no account guard, since it changes nothing on the machine |
+| `agentspace-desktop-setup.ps1` | `AGENTSPACE_DESKTOP_SETUP_STANDIN` (E1.15-T01-S05) | Every function that touches the machine: it names a file that is dot-sourced in their place, and none of the real ones is then defined. With it unset the script refuses to run as anyone but SYSTEM or the machine's own `agent` |
 | `agentspace-patch-check.ps1` | `AGENTSPACE_PATCH_STATE`, `AGENTSPACE_PATCH_FACTS` (pin P17; its facts' members and values as named here, pin P18) | The state folder, which holds `patched` and `patch-failed`; and the patch task and this boot's start: a JSON file holding `boot`, this boot's start as Unix seconds, `task_state`, one of `running`, `queued`, `ready`, `disabled` and `missing`, the last for a task not registered, `task_last_run`, the task's last run's start as Unix seconds or `null`, and `task_last_result`, its last result as a number or `null`. A marker counts as written this boot when its last write is at or after `boot`. It prints its one word as on a host |
 | `agentspace-gpu.ps1` | `AGENTSPACE_GPU_STATE`, `AGENTSPACE_GPU_FACTS` (E1.15-T01-S04) | The state folder, which holds `gpu.log`, `gpu-restart`, `gpu-install.lock` and `gpu-work`; and the devices, the room, the programs and the download: a JSON file holding `boot`, this boot's start as Unix seconds, `devices`, an array of PNP device IDs, `free_bytes`, a count, `smi`, the path of `nvidia-smi`'s stand-in, or `null` for none, `package`, the path of the file the download gives, or `null` for a download that fails, `sha256`, 64 lower-case hex digits in place of the pin's, and `setup`, the setup program's file name in the package. **`C:\Windows\System32\tar.exe` runs for real**, on the test's own archive. The waits are others: 20 seconds for `nvidia-smi`, which its line then names, and for `-Check`'s search for a program that runs from `gpu-work`, 1 for the check to pass, still asked at least twice, a fifth of a second between asks and between tries to delete, and none between downloads. **It opens no address, and starts no program but `tar`, the stand-in and the setup program the test packed** |
 
@@ -11131,6 +11272,8 @@ operator sends and how it reads the answers; only the live check shows a Windows
 | The push to a Windows host: the Windows zone ID sent unconverted, `AGENTSPACE_TIMEZONE` taking its place, a zone outside the pattern sent empty, the stamp over the ID | Conformance case, E0.12-T04-S02 |
 | `bootstrap` on a Windows host: its folder, its `scp` then its `ssh`, its failure on either | Conformance case, E0.12-T04-S02 |
 | The idle check's rules, D78's worker rules with `conhost.exe` passed over, the horizon's parse and its twins, a file older than the boot ignored, and a seam set in part refused | `box/windows` test, E0.12-T03-S07 |
+| A command on the signed-in desktop: its bytes, exit codes, folder, environment and arguments, nobody signed in, a lost client, the stamps and no message box | `box/windows` test, E1.15-T01-S05; the task, the desktop and a window, live on a GPU host, 2026-12-25 |
+| The desktop's setup: every setting named by `-Check` and put right by `-Install`, the password set once and printed nowhere, the restart asked for until it happened, the wallpaper's task and shortcut, and the screens' rules | `box/windows` test, E1.15-T01-S05, over a stand-in; the real functions, live on a GPU host over one restart, 2026-12-25, but for the wallpaper's and those that size and take out a screen, which changed after it |
 | The `sshd_config` edit: the lines at the top, a block anywhere replaced, every other line byte for byte, no write and no restart when unchanged, a begin line with no end refused with the file unchanged, a failed test keeping both files, and the `PerSourcePenaltyExemptList` line written when the probe's output holds the keyword and not otherwise (pin P17) | `box/windows` test, E0.12-T03-S07 |
 | The restart rule: no restart after a login this boot, with a worker running, or within 15 minutes of the last; a restart otherwise, with no marker; `patch-failed` on a failed result | `box/windows` test, E0.12-T03-S07 |
 | PowerShell 7 from the pinned release: the same three constants and the same function in `install.ps1` and `bootstrap.ps1`, each call under the check that keeps a PowerShell 7 in place, no winget and no newest release; the MSI installed with the hash given, refused with a hash that differs or no such asset, each refusal installing nothing (D103) | `box/windows` test, E0.12-T05-S03; a new host's first provisioning run reaching `ready` with it, live, D103's clean rerun |

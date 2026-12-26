@@ -1,0 +1,23 @@
+#!/bin/bash
+# Runs agentspace-desktop.ps1 from Git Bash, which cannot run a .ps1 file by its name (docs/operator.md,
+# Windows hosts, The signed-in desktop), as agentspace-touch does. MSYS2_ARG_CONV_EXCL='*' keeps Git Bash from
+# converting any argument that looks like a path; the caller's own setting goes along, so that the command gets
+# it back. The command itself MAY be a Git Bash path (/c/...), and only that word is turned to a Windows one;
+# every argument goes as it is. PowerShell 7 is named by its full path, never pwsh by name, since a service
+# started before the install keeps its old PATH. The outermost Git Bash process goes along by its Windows ID, from
+# which agentspace-desktop.ps1 finds the ssh connection it is on.
+if [ -n "${MSYS2_ARG_CONV_EXCL+x}" ]; then
+  export AGENTSPACE_DESKTOP_SHIM="set:$MSYS2_ARG_CONV_EXCL"
+else
+  export AGENTSPACE_DESKTOP_SHIM='unset'
+fi
+export MSYS2_ARG_CONV_EXCL='*'
+top=$$
+while read -r up 2>/dev/null < "/proc/$top/ppid" && [[ $up -gt 1 ]]; do top=$up; done
+read -r AGENTSPACE_DESKTOP_SHELL 2>/dev/null < "/proc/$top/winpid"
+export AGENTSPACE_DESKTOP_SHELL
+if [[ $# -ge 2 && $1 == -- && $2 == /* ]] && word=$(/usr/bin/cygpath -w "$2"); then
+  set -- -- "$word" "${@:3}"
+fi
+# In this shell's place, so that whoever ends this process, as with kill, ends the command with it.
+exec 'C:\Program Files\PowerShell\7\pwsh.exe' -NoProfile -NonInteractive -File C:/ProgramData/agentspace/bin/agentspace-desktop.ps1 "$@"
