@@ -11443,9 +11443,11 @@ was registered after the boot until the next boot, and a new host's first `sync`
 the first boot. Every later `sync` registers the task again, which ends the repetition that the boot began.
 So with the startup trigger alone, no check ran on a new host's first boot, nor after any `sync`, until the
 next boot (D206 W1a).
-**The install MUST stamp the proof file before it registers the idle task** (#0553). The check starts a
+**The install MUST stamp the proof file before it registers the idle task** (D206 W1c, #0553). The check starts a
 minute after the registration, and on a host with no proof for an hour it would otherwise power the host off
 under the `sync`. A `sync` is somebody's work, so the stamp is true proof, and it gives the host an hour.
+**A known limit:** the stamp comes at the install's step 8, so a host that is already 55 to 60 minutes without
+proof can still be powered off by its own check in the first part of a `sync`, before that step.
 
 **A task that reaches its limit is stopped by Task Scheduler**, and its last result is then not 0.
 A start of a task that is already running does nothing, which is how the install's start merges
