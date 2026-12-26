@@ -178,9 +178,21 @@ const NOT_ENCODED: [&str; 20] = [
     "DESKTOP_CERTIFICATE",
 ];
 
+/// What a script MUST NOT hold, since each writes a record, which 5.1 sends to a piped stderr as XML
+/// whatever the script's header says.
+const WRITES_A_RECORD: [&str; 7] = [
+    "Write-Error",
+    "Write-Warning",
+    "Write-Host",
+    "Write-Verbose",
+    "Write-Progress",
+    "-ErrorAction Continue",
+    "-ErrorAction Inquire",
+];
+
 /// #0556: each encoded command goes by its own form, and its script starts with its header, exactly,
-/// after the `using` lines PowerShell wants first. It names progress nowhere else, and `$PSStyle`,
-/// which 5.1 does not have, only where PowerShell 7 runs it.
+/// after the `using` lines PowerShell wants first. It names progress nowhere else, writes no record
+/// itself, and names `$PSStyle`, which 5.1 does not have, only where PowerShell 7 runs it.
 #[test]
 fn every_encoded_command_of_the_row_starts_with_its_header() {
     for Sent { item, line, header } in encoded_commands() {
@@ -198,6 +210,9 @@ fn every_encoded_command_of_the_row_starts_with_its_header() {
         assert!(body.starts_with(&header), "{item}: not its header");
         assert_eq!(script.matches("$ProgressPreference").count(), 1, "{item}");
         assert_eq!(script.contains("$PSStyle"), by_pwsh, "{item}");
+        for word in WRITES_A_RECORD {
+            assert!(!script.contains(word), "{item} holds {word}");
+        }
     }
 }
 
@@ -209,10 +224,14 @@ fn every_item_of_scripts_rs_is_an_encoded_script_or_named_as_none() {
     let names: Vec<&str> = include_str!("scripts.rs")
         .lines()
         .filter_map(|line| {
-            let item = line.strip_prefix("pub ").unwrap_or(line);
-            let item = item
-                .strip_prefix("const ")
-                .or_else(|| item.strip_prefix("fn "))?;
+            // `pub`, `pub(crate)` and `pub(super)` alike.
+            let item = match line.strip_prefix("pub") {
+                Some(rest) => rest.split_once(' ')?.1,
+                None => line,
+            };
+            let item = ["const fn ", "const ", "static ", "fn "]
+                .iter()
+                .find_map(|kind| item.strip_prefix(kind))?;
             item.split([':', '(', '<']).next()
         })
         .collect();
@@ -1088,7 +1107,8 @@ mod run {
         assert_eq!(code(&output), Some(1));
     }
 
-    /// `line` as cmd.exe runs it, the shell a host's sshd starts by default, with an empty stdin.
+    /// `line` as cmd.exe runs it, the shell Windows' sshd starts when no `DefaultShell` is set, with an
+    /// empty stdin. agentspace's hosts set one, which no test here has.
     fn run_in_cmd(dir: &Path, line: &str) -> Output {
         let mut command = at_throwaway_home(dir, Command::new("cmd"));
         command
@@ -1129,6 +1149,12 @@ mod run {
         );
         assert_no_xml(start, output);
         assert!(!output.stderr.contains(&0x1b), "a colour code: {text}");
+    }
+
+    /// #0556: a step that succeeds writes nothing to stderr, a progress record included.
+    fn assert_silent_success(output: &Output) {
+        assert_eq!(code(output), Some(0), "{}", stderr(output));
+        assert_eq!(stderr(output), "");
     }
 
     /// #0556: the control of the case below. Under 5.1 an error that nothing takes is XML, with
@@ -1395,7 +1421,9 @@ mod run {
         let output = run_at_home(&dir, &scripts::make_claude_folder(), b"");
         assert_eq!(code(&output), Some(1));
         assert_one_line(&output, "Making the .claude folder failed: ");
-        assert!(stderr(&output).contains(".claude"), "{}", stderr(&output));
+        let text = stderr(&output);
+        let why = text.split_once(" failed: ").unwrap().1;
+        assert!(why.contains(".claude"), "{text}");
     }
 
     /// #0556: the localswim CLI installed, and its staged copy held so that it cannot be removed.
@@ -1503,31 +1531,19 @@ mod run {
         let staging = dir.join("home").join(STAGING);
         std::fs::create_dir_all(staging.join("sub")).unwrap();
         std::fs::write(staging.join("sub").join("f"), b"x").unwrap();
-        assert_eq!(
-            code(&run_at_home(&dir, &scripts::clear_staging(), b"")),
-            Some(0)
-        );
+        assert_silent_success(&run_at_home(&dir, &scripts::clear_staging(), b""));
         assert!(!staging.exists());
-        assert_eq!(
-            code(&run_at_home(&dir, &scripts::clear_staging(), b"")),
-            Some(0)
-        );
+        assert_silent_success(&run_at_home(&dir, &scripts::clear_staging(), b""));
     }
 
     #[test]
     fn the_claude_folder_step_makes_the_folder_and_keeps_one_already_there() {
         let dir = scratch("claude");
         let folder = dir.join("home").join(".claude");
-        assert_eq!(
-            code(&run_at_home(&dir, &scripts::make_claude_folder(), b"")),
-            Some(0)
-        );
+        assert_silent_success(&run_at_home(&dir, &scripts::make_claude_folder(), b""));
         assert!(folder.is_dir());
         std::fs::write(folder.join("keep"), b"x").unwrap();
-        assert_eq!(
-            code(&run_at_home(&dir, &scripts::make_claude_folder(), b"")),
-            Some(0)
-        );
+        assert_silent_success(&run_at_home(&dir, &scripts::make_claude_folder(), b""));
         assert!(folder.join("keep").exists());
     }
 
@@ -1614,8 +1630,8 @@ mod run {
         run_at_home(dir, &WINDOWS.push_script("").unwrap(), content.as_bytes())
     }
 
-    /// Whether the run was accepted with the hash of `sent` and showed no part of a token. A
-    /// failure names the case alone.
+    /// Whether the run was accepted with the hash of `sent`, wrote nothing to stderr and showed no part
+    /// of a token. A failure names the case alone.
     fn assert_accepted(case: &str, output: &Output, sent: &str) {
         assert_eq!(code(output), Some(0), "{case}: the exit code");
         let want = format!("{}  -", sha256_hex(sent.as_bytes()));
@@ -1623,6 +1639,7 @@ mod run {
             stdout(output).lines().eq([want.as_str()]),
             "{case}: stdout is not the hash line alone"
         );
+        assert!(output.stderr.is_empty(), "{case}: stderr is not empty");
         for stream in [&output.stdout, &output.stderr] {
             assert!(
                 !String::from_utf8_lossy(stream).contains("planted"),

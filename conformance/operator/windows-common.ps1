@@ -415,7 +415,8 @@ function Get-WnHeaderProblems([string]$Script1, [string]$What) {
   $lines = @($Script1 -split "`n" | ForEach-Object { $_.TrimEnd() })
   $i = 0
   while ($i -lt $lines.Count -and $lines[$i] -clike 'using namespace *') { $i++ }
-  $push = $i -gt 0
+  # Only the push MAY have the silent trap, so its credential's name is looked for as well as its `using` lines.
+  $push = $i -gt 0 -and $Script1.Contains('LOCALSWIM_TOKEN=')
   $head = @($lines | Select-Object -Skip $i -First 3) + @('', '', '')
   $wantFirst = if ($push) { '$ProgressPreference=0' } else { '$ProgressPreference = ''SilentlyContinue''' }
   $wantSecond = if ($push) { '$ErrorActionPreference=''Stop''' } else { '$ErrorActionPreference = ''Stop''' }
@@ -423,6 +424,9 @@ function Get-WnHeaderProblems([string]$Script1, [string]$What) {
   if ($head[1] -cne $wantSecond) { "$What's script does not go on with $wantSecond" }
   if ($push) { if ($head[2] -cne 'trap{exit 1}') { "$What's script has no silent trap third, trap{exit 1}" } }
   elseif ($head[2] -cnotmatch $script:WnTrapPattern) { "$What's script does not have, as its third line, the trap that writes '<what> failed: <reason>' on one line and exits 1" }
+  # A record the script writes itself is XML on a piped stderr, whatever its first lines say.
+  $record = [regex]::Match($Script1, '(?i)\bWrite-(?:Error|Warning|Host|Verbose|Progress)\b|-ErrorAction (?:Continue|Inquire)\b')
+  if ($record.Success) { "$What's script writes a record, by $($record.Value)" }
 }
 # Problems of one remote command: of the encoded form, at most 8,191 characters, its base64 with no `=` and a
 # multiple of 4 characters, and decoding to UTF-16LE to a script that starts as Get-WnHeaderProblems says.
