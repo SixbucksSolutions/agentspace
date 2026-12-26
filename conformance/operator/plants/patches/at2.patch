@@ -1,0 +1,13 @@
+diff --git a/box/windows/agentspace-touch.ps1 b/box/windows/agentspace-touch.ps1
+index 3f71f597..75eb1ae6 100644
+--- a/box/windows/agentspace-touch.ps1
++++ b/box/windows/agentspace-touch.ps1
+@@ -96,7 +96,7 @@ if ($at -gt 0 -and $at -lt $raw.Length) {
+     try { $byFile = [IO.Path]::GetFullPath($raw[$at]) -ieq [IO.Path]::GetFullPath($PSCommandPath) } catch { $byFile = $false }
+ }
+ if ($byFile) {
+-    $words = @($raw | Select-Object -Skip ($at + 1))
++    $words = @($args | ForEach-Object { [string]$_ })
+     # The words of a call by name, from the process of its own that such a call starts below.
+     if ($words.Count -eq 2 -and $words[0] -ceq '--words') {
+         try { $words = @([Text.Encoding]::UTF8.GetString([Convert]::FromBase64String($words[1])) -split "`0") } catch { }

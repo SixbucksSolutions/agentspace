@@ -10171,6 +10171,23 @@ agentspace-touch and the proof file (users may write it), stamped at boot by the
 boot task stamps the file at every boot ([The boot task](#the-boot-task)). **Windows has no sshrc in
 v1.05-T01**: its SSH connections are not stamped by the install.
 
+**On a Windows host `agentspace-touch` is typed the same way in Git Bash and in PowerShell** (from v1.15;
+#0559). Its shim runs it by `-File`, and PowerShell runs it by name, inside the calling PowerShell.
+
+- **By name, the first word is the command, with `--` or without it**, since PowerShell takes an unquoted
+  `--` away before a script sees it. A first word that starts with `-` is the usage line and exit 2, so a
+  mistyped option never runs. **By `-File` a missing `--` is the usage line and exit 2**, as on Linux.
+- **Every argument reaches the command whole**: one with spaces, an empty one, one with quotes in it, one that
+  is itself `--`, and by `-File` one such as `-name:value`. **By name, `-name:value` MUST be quoted**, since
+  PowerShell splits an unquoted one before the script runs.
+- **By name, the command runs under a process of its own, a second PowerShell**, so its output goes where
+  the caller sends it (a variable, a pipeline, a file), what is piped in reaches it, and its exit code comes
+  back whole in `$LASTEXITCODE`.
+- **The stamping lasts exactly as long as the command does**, in both forms: it goes on when the shell that
+  started it is gone and the command still runs, and stops when the command ends or is killed.
+- **Its internal form is `--words <base64>`**, which only the call by name uses. It MUST NOT be
+  typed.
+
 **Its seams, for `box/tests` and `box/windows/tests` alone** (D63): `AGENTSPACE_ALIVE_FILE` replaces
 the proof file's path and `AGENTSPACE_TOUCH_SECONDS` the 300 seconds between stamps (a value that
 is not 1 to 6 digits, or is 0, is 300), both read by `agentspace-touch`; `AGENTSPACE_ALIVE_FILE` and

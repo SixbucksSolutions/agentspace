@@ -1,0 +1,13 @@
+diff --git a/box/windows/agentspace-touch.ps1 b/box/windows/agentspace-touch.ps1
+index 3f71f597..7c4842c2 100644
+--- a/box/windows/agentspace-touch.ps1
++++ b/box/windows/agentspace-touch.ps1
+@@ -117,7 +117,7 @@ if ($words[0] -cne '--' -or $words.Count -lt 2 -or $words[1] -eq '') {
+     exit 2
+ }
+ 
+-if (-not $byFile) {
++if ($false) {
+     # The command of a call by name runs under a process of its own, so that its output goes down the caller's
+     # pipeline or into the caller's file. The words go as one base64 word, which every PowerShell passes whole.
+     $packed = [Convert]::ToBase64String([Text.Encoding]::UTF8.GetBytes($words -join "`0"))

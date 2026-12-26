@@ -18,6 +18,11 @@
 #   code (127 for a command that cannot be started). A failed stamp warns once on stderr and never
 #   changes the exit code or stops the command. Nothing is left running when it exits.
 # - Any other argument shape prints a usage line on stderr and exits 2.
+# - Both forms work by name from PowerShell, from the shim and by -File. By name, PowerShell takes an unquoted
+#   `--` away before a script sees it, so there the first word is the command, with `--` or without it, and one
+#   that starts with `-` is a mistyped option: the usage line and exit 2.
+# - Every argument reaches the command whole, but for one that PowerShell itself splits when it is typed there
+#   unquoted, such as -name:value, which MUST be quoted there.
 # - It prints nothing on stdout of its own, in either form: only the command's own output reaches stdout.
 #
 # AGENTSPACE_ALIVE_FILE and AGENTSPACE_TOUCH_SECONDS are the only test-only variables; they are for
@@ -79,14 +84,53 @@ function Invoke-AgentspaceStamp([bool]$Quiet) {
     }
 }
 
-if ($args.Count -eq 0) {
+# The words given. With -File they are read from this process's own command line, since PowerShell splits an
+# argument such as -name:value in $args.
+$raw = [Environment]::GetCommandLineArgs()
+$at = -1
+for ($i = 1; $i -lt $raw.Length; $i++) {
+    if ($raw[$i] -ieq '-File') { $at = $i + 1; break }
+}
+$byFile = $false
+if ($at -gt 0 -and $at -lt $raw.Length) {
+    try { $byFile = [IO.Path]::GetFullPath($raw[$at]) -ieq [IO.Path]::GetFullPath($PSCommandPath) } catch { $byFile = $false }
+}
+if ($byFile) {
+    $words = @($raw | Select-Object -Skip ($at + 1))
+    # The words of a call by name, from the process of its own that such a call starts below.
+    if ($words.Count -eq 2 -and $words[0] -ceq '--words') {
+        try { $words = @([Text.Encoding]::UTF8.GetString([Convert]::FromBase64String($words[1])) -split "`0") } catch { }
+    }
+} else {
+    # PowerShell hands a script a,b as one array, and a program the word a,b.
+    $words = @($args | ForEach-Object { if ($_ -is [array]) { $_ -join ',' } else { [string]$_ } })
+    if ($words.Count -gt 0 -and $words[0] -cne '--' -and -not $words[0].StartsWith('-')) { $words = @('--') + $words }
+}
+
+if ($words.Count -eq 0) {
     if (Invoke-AgentspaceStamp $false) { exit 0 }
     exit 1
 }
 
-if ([string]$args[0] -cne '--' -or $args.Count -lt 2) {
+if ($words[0] -cne '--' -or $words.Count -lt 2 -or $words[1] -eq '') {
     Write-AgentspaceError 'Usage: agentspace-touch [-- <command> [args...]]'
     exit 2
+}
+
+if (-not $byFile) {
+    # The command of a call by name runs under a process of its own, so that its output goes down the caller's
+    # pipeline or into the caller's file. The words go as one base64 word, which every PowerShell passes whole.
+    $packed = [Convert]::ToBase64String([Text.Encoding]::UTF8.GetBytes($words -join "`0"))
+    $self = @('-NoProfile', '-NonInteractive', '-ExecutionPolicy', 'Bypass', '-File', $PSCommandPath, '--words', $packed)
+    $shell = (Get-Process -Id $PID).Path
+    # Under Windows PowerShell 5.1 a line on the command's stderr is an error record when the caller redirects it.
+    $ErrorActionPreference = 'Continue'
+    # What was piped to this script goes on to the command. The variable that holds it MUST NOT be written here by its
+    # name after a dollar sign: PowerShell reads this process's own input up for any -File script that does so, and the
+    # command would get none.
+    $piped = $(if ($MyInvocation.ExpectingInput) { Get-Variable -Name input -ValueOnly })
+    if ($MyInvocation.ExpectingInput) { $piped | & $shell @self } else { & $shell @self }
+    exit $LASTEXITCODE
 }
 
 # The first stamp warns when it fails; later failures stay quiet after that (one warning).
@@ -94,7 +138,7 @@ $warned = $false
 if (-not (Invoke-AgentspaceStamp $false)) { $warned = $true }
 
 # The command, by its resolved path: a name is looked up on the PATH as a shell would.
-$commandName = [string]$args[1]
+$commandName = $words[1]
 $resolved = $null
 $found = Get-Command -Name $commandName -CommandType Application -ErrorAction SilentlyContinue | Select-Object -First 1
 if ($null -ne $found) { $resolved = $found.Source }
@@ -105,7 +149,7 @@ if ($null -eq $resolved) {
 }
 
 $commandArgs = @()
-if ($args.Count -gt 2) { $commandArgs = @($args[2..($args.Count - 1)]) }
+if ($words.Count -gt 2) { $commandArgs = @($words[2..($words.Count - 1)]) }
 $startInfo = New-Object System.Diagnostics.ProcessStartInfo
 $startInfo.FileName = $resolved
 $startInfo.Arguments = (@($commandArgs | ForEach-Object { ConvertTo-AgentspaceArgument ([string]$_) }) -join ' ')

@@ -1,0 +1,13 @@
+diff --git a/box/windows/agentspace-touch.ps1 b/box/windows/agentspace-touch.ps1
+index 3f71f597..500c1f47 100644
+--- a/box/windows/agentspace-touch.ps1
++++ b/box/windows/agentspace-touch.ps1
+@@ -162,7 +162,7 @@ try {
+ }
+ 
+ # Stamps every interval until the command exits; the wait is the loop's own clock.
+-while (-not $child.WaitForExit($intervalSeconds * 1000)) {
++while (-not $child.WaitForExit($intervalSeconds * 1000) -or $(Start-Sleep -Seconds $intervalSeconds; $true)) {
+     if (-not (Invoke-AgentspaceStamp $true)) {
+         if (-not $warned) {
+             $warned = $true
