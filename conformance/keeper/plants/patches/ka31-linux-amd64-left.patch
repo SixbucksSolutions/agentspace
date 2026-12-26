@@ -1,0 +1,12 @@
+diff --git a/crates/agentspace-keeper/src/idle.rs b/crates/agentspace-keeper/src/idle.rs
+--- a/crates/agentspace-keeper/src/idle.rs
++++ b/crates/agentspace-keeper/src/idle.rs
+@@ -1137,7 +1137,7 @@
+ fn platform_refused(platform: &str, reported: Option<&str>) -> Option<&'static str> {
+     let expected = match platform {
+         LINUX_ARM64 => None,
+-        LINUX_AMD64 | WINDOWS_AMD64 => Some(platform),
++        WINDOWS_AMD64 => Some(platform),
+         _ => return Some(UNKNOWN_PLATFORM),
+     };
+     (reported != expected).then_some(OTHER_PLATFORM)
