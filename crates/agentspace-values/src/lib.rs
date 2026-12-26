@@ -230,6 +230,26 @@ pub fn size(v: &str) -> Result<String, ValueError> {
     }
 }
 
+/// A GPU model, from v1.15: `l4` or `l40s` (lease-api.md, GPU; D206 G1). Normal form: lowercase,
+/// trimmed. The field is `gpu`.
+pub fn gpu(v: &str) -> Result<String, ValueError> {
+    let t = trim(v).to_ascii_lowercase();
+    if GPU_MODELS.contains(&t.as_str()) {
+        Ok(t)
+    } else {
+        Err(invalid(
+            "gpu",
+            format!(
+                "GPU {} is not a GPU that agentspace offers. Use l4 or l40s.",
+                quote(v)
+            ),
+        ))
+    }
+}
+
+/// The GPU models a lease MAY ask for, normalized (D206 G1).
+const GPU_MODELS: [&str; 2] = ["l4", "l40s"];
+
 /// A repository, from v1.13: `<owner>/<name>` (lease-api.md, Repository). The owner is 1 to 39 letters,
 /// digits and `-`, starting and ending with a letter or digit; the name is 1 to 100 letters, digits,
 /// `.`, `_` and `-`, and neither `.` nor `..`. Normal form: trimmed, its case kept. The field is
@@ -394,6 +414,54 @@ mod tests {
         assert!(profile("agent-linux@0").is_err() && profile("agent-linux@").is_err());
         assert_eq!(size(" M ").as_deref(), Ok("m"));
         assert!(size("toolarge9").is_err());
+    }
+
+    #[test]
+    fn a_gpu_is_l4_or_l40s_in_any_case_and_any_other_value_is_refused_as_given() {
+        for (given, normal) in [
+            ("l4", "l4"),
+            ("L4", "l4"),
+            (" L4\n", "l4"),
+            ("l40s", "l40s"),
+            ("L40S", "l40s"),
+            ("\u{3000}l40S\t", "l40s"),
+        ] {
+            assert_eq!(gpu(given).as_deref(), Ok(normal), "{given:?}");
+        }
+        for bad in [
+            "",
+            " ",
+            "l",
+            "4",
+            "l40",
+            "l4s",
+            "l4 0s",
+            "l4,l40s",
+            "l4x",
+            "xl4",
+            "a10g",
+            "nvidia-l4",
+            "g6",
+            "\u{ff4c}4",
+            "l4\u{feff}",
+            "l4\n\u{0}",
+        ] {
+            let e = gpu(bad).unwrap_err();
+            assert_eq!(e.code, ValueCode::InvalidValue, "{bad:?}");
+            assert_eq!(e.field, "gpu");
+            assert_eq!(
+                e.message,
+                format!(
+                    "GPU {} is not a GPU that agentspace offers. Use l4 or l40s.",
+                    quote(bad)
+                )
+            );
+        }
+        // Written out, with the value as given and not as normalized.
+        assert_eq!(
+            gpu(" A10G ").unwrap_err().message,
+            "GPU ' A10G ' is not a GPU that agentspace offers. Use l4 or l40s."
+        );
     }
 
     #[test]

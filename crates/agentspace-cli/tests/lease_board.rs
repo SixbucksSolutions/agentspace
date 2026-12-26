@@ -2557,7 +2557,7 @@ fn project_platform_and_profile_are_checked_before_the_board_forms_and_the_board
 #[test]
 fn a_plan_file_is_read_before_the_turn_form_and_after_the_project_platform_and_profile() {
     // lease-api.md, `create`: the flags stand in the order their values are checked: project,
-    // platform, profile, plan, board, epic, turn, size and TTL.
+    // platform, profile, plan, board, epic, turn, size, GPU and TTL.
     let rig = Rig::new();
     let mut problems = Vec::new();
     for (what, line, code, field, message) in [

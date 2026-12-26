@@ -38,6 +38,9 @@ struct Request {
     /// The size given, the default `m`, or the size picked for the plan: `xl` for a plan no size
     /// holds (D81).
     size: String,
+    /// The GPU model `--gpu` asked for, normalized, or `None` without it (lease-api.md, `create`;
+    /// D206 G1, G2). The parser gives it with no plan and never on a resident lease.
+    gpu: Option<String>,
     ttl_seconds: u32,
     /// What a plan lease, from `--plan` or `--epic`, was sized for and from; `None` without a
     /// plan.
@@ -132,8 +135,8 @@ const PLAN_LARGEST_SIZE: &str = "xl";
 
 /// The values in lease-api.md's order for `create` (Exit codes and errors, "When several errors
 /// apply", step 2; pins P13 and P20): the forms of project, platform and profile; the `--plan` file
-/// read and checked; the forms of board, epic and turn; size, then the TTL's form and range; the
-/// board read; and `--turn` matched against the plan. A line with none of `--board`, `--epic` and
+/// read and checked; the forms of board, epic and turn; size, then the GPU (D206 G1), then the TTL's
+/// form and range; the board read; and `--turn` matched against the plan. A line with none of `--board`, `--epic` and
 /// `--turn` is so checked in v1's order. The plan is read, and the board too, here, before
 /// `create` waits for any other command and before it reads the lease records (pin P28;
 /// Concurrency and atomicity).
@@ -172,6 +175,9 @@ fn request(
         .transpose()?;
     let size = flag(cmd, "size")
         .map(|v| check_value(v, "size", agentspace_values::size))
+        .transpose()?;
+    let gpu = flag(cmd, "gpu")
+        .map(|v| check_value(v, "gpu", agentspace_values::gpu))
         .transpose()?;
     let ttl = flag(cmd, "ttl")
         .map(|v| check_value(v, "ttl", agentspace_values::ttl))
@@ -223,6 +229,7 @@ fn request(
         platform,
         profile,
         size,
+        gpu,
         ttl_seconds,
         plan: planned,
         resident,
@@ -303,7 +310,9 @@ fn record_of(
         // Only `create` sets it, once; `renew` and `release` keep it as they read it
         // (docs/state.md, What a resident lease adds; D138 R2, pin P7).
         resident: req.resident,
-        gpu: None,
+        // The same for the GPU asked, whether or not the lease can be met (docs/state.md, What a GPU
+        // lease adds; D206 G2).
+        gpu: req.gpu.clone(),
         id: id.to_owned(),
         project: req.project.clone(),
         state: String::new(),
@@ -459,7 +468,7 @@ fn create_once(
                     profile: &req.profile,
                     size: &req.size,
                     ttl_seconds: req.ttl_seconds,
-                    gpu: None,
+                    gpu: req.gpu.as_deref(),
                 },
             )
             .map_err(|f| driver_failure(Sub::Create, &f))?,

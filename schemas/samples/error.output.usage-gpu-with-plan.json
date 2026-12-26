@@ -1,0 +1,5 @@
+{
+  "code": "usage",
+  "message": "Options --gpu and --plan cannot be given together; a plan asks for no GPU. Run 'agentspace lease create --help'.",
+  "field": "gpu"
+}

@@ -1,0 +1,5 @@
+{
+  "code": "invalid_value",
+  "message": "GPU 'a10g' is not a GPU that agentspace offers. Use l4 or l40s.",
+  "field": "gpu"
+}

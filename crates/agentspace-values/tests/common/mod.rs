@@ -20,7 +20,7 @@ pub const UUID: &str = "3f2a9c1e-7b4d-4e6a-8c2f-0a1b2c3d4e5f";
 
 pub type StringFn = fn(&str) -> Result<String, ValueError>;
 
-/// The five string values: the field, the function and one valid sample.
+/// The six string values: the field, the function and one valid sample.
 pub fn string_values() -> Vec<(&'static str, StringFn, &'static str)> {
     vec![
         ("id", agentspace_values::lease_id as StringFn, UUID),
@@ -36,6 +36,7 @@ pub fn string_values() -> Vec<(&'static str, StringFn, &'static str)> {
             "agent-linux",
         ),
         ("size", agentspace_values::size as StringFn, "mm"),
+        ("gpu", agentspace_values::gpu as StringFn, "l40s"),
     ]
 }
 
@@ -154,6 +155,7 @@ pub fn msg_for(field: &str, quoted: &str) -> String {
             "Profile {quoted} is not a profile name. Give name or name@version, as in 'agent-linux'; a version is 1 or more."
         ),
         "size" => format!("Size {quoted} is not a size. Use 1 to 8 letters and digits, as in 'm'."),
+        "gpu" => format!("GPU {quoted} is not a GPU that agentspace offers. Use l4 or l40s."),
         other => panic!("no template for field {other}"),
     }
 }

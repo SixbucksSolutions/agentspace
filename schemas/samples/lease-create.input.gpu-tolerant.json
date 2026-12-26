@@ -1,0 +1,9 @@
+{
+  "project": "xpired",
+  "platform": "windows/amd64",
+  "gpu": " L40S ",
+  "plan": null,
+  "board": null,
+  "epic": null,
+  "resident": false
+}

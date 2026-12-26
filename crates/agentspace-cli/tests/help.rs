@@ -325,10 +325,19 @@ fn help_prints_lf_line_endings_only() {
     }
 }
 
-/// The parts of `create`'s help that changed in v0.12 (D93; pin P24) and in v1.0 (D131: `xs`),
+/// The parts of `create`'s help that changed in v0.12 (D93; pin P24), in v1.0 (D131: `xs`) and in
+/// v1.15 (D206 G1: `--gpu`),
 /// written out from the dev lead's text pins, not read from the doc, so that a doc and a program
 /// that drifted together would still be caught. Each is its lines, joined with a line feed.
-const CREATE_HELP_PARTS: [&[&str]; 5] = [
+const CREATE_HELP_PARTS: [&[&str]; 6] = [
+    &[
+        "Usage: agentspace lease create --project <name> [--platform <os/arch>] [--profile <name>]",
+        "                               [--size <size> | --plan <file> | --board <id> --epic <ticket>]",
+        "                               [--gpu <model>] [--turn <name>] [--ttl <duration>]",
+        "                               [--resident] [--wait]",
+        "",
+        "Requests a lease for one agent of a project, and prints it as JSON.",
+    ],
     &[
         "  --platform <os/arch>  Default linux/arm64. Also accepts aarch64 for arm64,",
         "                        and x86_64 for amd64.",
@@ -341,9 +350,10 @@ const CREATE_HELP_PARTS: [&[&str]; 5] = [
         "  --size <size>         Default m. One of xs, s, m, l, xl or 2xl: at least 2, 2, 4, 8, 16",
         "                        or 32 vCPUs and 4, 8, 16, 32, 64 or 128 GiB. xs is for linux",
         "                        only.",
-    ],
-    // The `--plan` row of the architect's ruling R7 (D131's floor of `m` for 3 or more agents).
-    &[
+        "  --gpu <model>         A GPU for the lease: l4 or l40s. Needs --platform windows/amd64",
+        "                        and size m or larger. Not with --plan, --board, --epic or",
+        "                        --resident.",
+        // The `--plan` row of the architect's ruling R7 (D131's floor of `m` for 3 or more agents).
         "  --plan <file>         Size the lease for a plan: a JSON file of turns, stories and",
         "                        subagents. Picks the smallest size that holds its busiest turn,",
         "                        and at least m from 3 agents. Not with --size.",
@@ -352,13 +362,14 @@ const CREATE_HELP_PARTS: [&[&str]; 5] = [
         "In v3 only these can be met: linux/arm64 and linux/amd64 with agent-linux,",
         "windows/amd64 with agent-windows, the sizes s, m, l, xl and 2xl on each, and xs",
         "on linux/arm64 and linux/amd64.",
+        "A GPU, l4 or l40s, is met on windows/amd64 alone, at m, l, xl and 2xl.",
         "Any other well-formed value gives an unsatisfiable lease, never a substitute.",
         "So does a plan whose busiest turn, or the turn --turn names, no size holds.",
     ],
 ];
 
 #[test]
-fn create_help_holds_the_v0_12_v1_0_and_v1_13_parts_byte_for_byte() {
+fn create_help_holds_the_v0_12_v1_0_v1_13_and_v1_15_parts_byte_for_byte() {
     let run = run_str(&["lease", "create", "--help"]);
     assert_eq!(run.status, Some(0));
     let text = String::from_utf8(run.stdout).expect("Help is UTF-8");
@@ -385,6 +396,8 @@ fn create_help_holds_the_v0_12_v1_0_and_v1_13_parts_byte_for_byte() {
         "                        subagents. Picks the smallest size that holds its busiest turn.\n",
         // v1.0's, replaced in v1.2 by contract v3 (D138 R3, ruled for #0352).
         "In v2 only these can be met:",
+        // v1.2's usage line, replaced in v1.15 (D206 G1).
+        "                               [--turn <name>] [--ttl <duration>] [--resident] [--wait]\n",
     ] {
         assert!(!text.contains(old), "The help still holds {old:?}");
     }

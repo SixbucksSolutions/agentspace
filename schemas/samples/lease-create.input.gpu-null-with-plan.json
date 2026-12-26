@@ -1,0 +1,23 @@
+{
+  "project": "xpired",
+  "gpu": null,
+  "plan": {
+    "turns": [
+      {
+        "name": "T01",
+        "stories": [
+          {
+            "name": "S01",
+            "subagents": [
+              {
+                "name": "a",
+                "model": "Opus",
+                "effort": "high"
+              }
+            ]
+          }
+        ]
+      }
+    ]
+  }
+}

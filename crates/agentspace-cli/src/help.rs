@@ -51,7 +51,8 @@ Exit codes:
 
 pub const CREATE: &str = r##"Usage: agentspace lease create --project <name> [--platform <os/arch>] [--profile <name>]
                                [--size <size> | --plan <file> | --board <id> --epic <ticket>]
-                               [--turn <name>] [--ttl <duration>] [--resident] [--wait]
+                               [--gpu <model>] [--turn <name>] [--ttl <duration>]
+                               [--resident] [--wait]
 
 Requests a lease for one agent of a project, and prints it as JSON.
 Check the lease's state before connecting: ready, pending or unsatisfiable.
@@ -68,6 +69,9 @@ Options:
   --size <size>         Default m. One of xs, s, m, l, xl or 2xl: at least 2, 2, 4, 8, 16
                         or 32 vCPUs and 4, 8, 16, 32, 64 or 128 GiB. xs is for linux
                         only.
+  --gpu <model>         A GPU for the lease: l4 or l40s. Needs --platform windows/amd64
+                        and size m or larger. Not with --plan, --board, --epic or
+                        --resident.
   --plan <file>         Size the lease for a plan: a JSON file of turns, stories and
                         subagents. Picks the smallest size that holds its busiest turn,
                         and at least m from 3 agents. Not with --size.
@@ -91,6 +95,7 @@ Options:
 In v3 only these can be met: linux/arm64 and linux/amd64 with agent-linux,
 windows/amd64 with agent-windows, the sizes s, m, l, xl and 2xl on each, and xs
 on linux/arm64 and linux/amd64.
+A GPU, l4 or l40s, is met on windows/amd64 alone, at m, l, xl and 2xl.
 Any other well-formed value gives an unsatisfiable lease, never a substitute.
 So does a plan whose busiest turn, or the turn --turn names, no size holds.
 "##;

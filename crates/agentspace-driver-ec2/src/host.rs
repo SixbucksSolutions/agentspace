@@ -427,7 +427,7 @@ fn place_checked(
     detach: &SharedDetach,
     ca: CaCheck,
 ) -> Result<Placed, Failure> {
-    let unmet = reasons(req.platform, req.profile, req.size);
+    let unmet = reasons(req.platform, req.profile, req.size, req.gpu);
     if !unmet.is_empty() {
         return Ok(Placed::Unsatisfiable { reasons: unmet });
     }
@@ -1004,6 +1004,18 @@ mod tests {
             let codes: Vec<&str> = reasons.iter().map(|r| r.code).collect();
             assert_eq!(codes, want, "{platform} {profile} {size}");
         }
+        // The GPU asked is judged with them (D206 G3): `linux/arm64` at `m` has no reason without it.
+        let mut r = request("other");
+        r.gpu = Some("l4");
+        assert_eq!(
+            place(&f.ctx, &r, &f.detach).unwrap(),
+            Placed::Unsatisfiable {
+                reasons: vec![Reason {
+                    code: "unsupported_platform",
+                    message: "Platform 'linux/arm64' has no GPU 'l4'; a GPU lease is for windows/amd64 alone. Ask for one with --platform windows/amd64.".to_string(),
+                }]
+            }
+        );
         assert!(!f.ctx.home.join(".agentspace").join("hosts.lock").exists());
         assert!(f.starts().is_empty());
     }

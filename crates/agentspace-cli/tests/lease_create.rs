@@ -19,7 +19,7 @@ use common::{
 };
 use fake_driver::{Call, alias_of, fail, fail_with, reason};
 use lab::{
-    ID1, ID2, ID3, Lab, MSG_NO_DRIVER, NOW, Rec, count_of, fmt_time, msg_bad_platform,
+    ID1, ID2, ID3, Lab, MSG_NO_DRIVER, NOW, Rec, count_of, fmt_time, msg_bad_gpu, msg_bad_platform,
     msg_bad_profile, msg_bad_project, msg_bad_size, msg_ttl_m, msg_ttl_no_unit,
     msg_ttl_not_duration, msg_ttl_range, same_alias_id,
 };
@@ -48,6 +48,7 @@ fn place_call(
         profile: profile.to_string(),
         size: size.to_string(),
         ttl_seconds: ttl,
+        gpu: None,
     }
 }
 
@@ -279,6 +280,50 @@ fn create_size_2xl_in_any_case_asks_the_driver_for_2xl_and_records_it() {
 }
 
 #[test]
+fn create_gpu_in_any_case_asks_the_driver_for_the_model_and_records_it() {
+    // D206 G1 and G2: normalized as every value is, and printed and stored as asked.
+    for (given, model) in [("l4", "l4"), (" L40S ", "l40s")] {
+        let (mut lab, h) = Lab::with_fake();
+        lab.script_ids(&[ID1]);
+        h.script_place(Ok(Placed::Pending));
+        let doc = lab
+            .run(&[
+                "lease",
+                "create",
+                "--project",
+                "swim",
+                "--platform",
+                "windows/amd64",
+                "--size",
+                "xl",
+                "--gpu",
+                given,
+            ])
+            .lease_doc();
+        let want = json!({
+            "id": ID1, "project": "swim", "state": "pending", "platform": "windows/amd64",
+            "profile": "agent-windows", "size": "xl", "gpu": model, "ttl_seconds": 28800,
+            "created_at": fmt_time(NOW),
+        });
+        assert_eq!(doc, want, "{given:?}");
+        assert_eq!(lab.records(), [with_driver_member(&want, "fake")]);
+        assert_eq!(
+            h.calls(),
+            [Call::Place {
+                id: ID1.to_string(),
+                project: "swim".to_string(),
+                platform: "windows/amd64".to_string(),
+                profile: "agent-windows".to_string(),
+                size: "xl".to_string(),
+                ttl_seconds: 28800,
+                gpu: Some(model.to_string()),
+            }],
+            "{given:?}"
+        );
+    }
+}
+
+#[test]
 fn create_records_a_pending_lease() {
     let (mut lab, h) = Lab::with_fake();
     lab.script_ids(&[ID1]);
@@ -422,6 +467,11 @@ fn create_usage_errors_ask_no_driver_and_write_nothing() {
         Some("size"),
         Some(&msg_empty_value("size", "create")),
     );
+    run(&["--project", "a", "--gpu"]).expect_error(
+        "usage",
+        Some("gpu"),
+        Some(&msg_needs_value("gpu", "create")),
+    );
     run(&["--project", "a", "--platform", "x", "--platform", "y"]).expect_error(
         "usage",
         Some("platform"),
@@ -501,6 +551,19 @@ fn create_reports_the_first_bad_value_in_the_tables_order() {
             "invalid_value",
             "size",
             msg_bad_size("toolongsize"),
+        ),
+        // From v1.15, the GPU right after the size and before the TTL (D206 G1).
+        (
+            vec!["--project", "ok", "--gpu", "a10g", "--size", "toolongsize"],
+            "invalid_value",
+            "size",
+            msg_bad_size("toolongsize"),
+        ),
+        (
+            vec!["--project", "ok", "--ttl", "8", "--gpu", " A10G"],
+            "invalid_value",
+            "gpu",
+            msg_bad_gpu(" A10G"),
         ),
         (
             vec!["--project", "ok", "--ttl", "8"],

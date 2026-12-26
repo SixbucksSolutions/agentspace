@@ -73,7 +73,7 @@ impl<'a> Arg<'a> {
 fn flags_of(sub: Sub) -> &'static [&'static str] {
     match sub {
         Sub::Create => &[
-            "project", "platform", "profile", "plan", "board", "epic", "turn", "size", "ttl",
+            "project", "platform", "profile", "plan", "board", "epic", "turn", "size", GPU, "ttl",
             SWITCH, WAIT,
         ],
         Sub::Get => &[WAIT],
@@ -89,6 +89,10 @@ fn flags_of(sub: Sub) -> &'static [&'static str] {
 /// R1, D139 E2; architect, 2026-12-05, for v1.2-T04, pin P1). It is kept among the flags with an
 /// empty value.
 pub const SWITCH: &str = "resident";
+
+/// `create`'s flag `--gpu`, from v1.15 (lease-api.md, Command lines; D206 G1): an ordinary flag with a
+/// value.
+const GPU: &str = "gpu";
 
 /// The switch `--wait` of `create` and `get`, from v1.05 (lease-api.md, Command lines; D153 F2,
 /// D156 T5): a flag that takes no value, kept among the flags with an empty value, as `--resident`
@@ -179,9 +183,10 @@ fn unexpected_argument(arg: &Arg<'_>, sub: Sub) -> LeaseError {
 
 /// `create`'s pairs of flags that cannot be given together, each named in its message's order: the
 /// board-side flag, or `--plan`, first (lease-api.md, Command lines, "Which of create's pairs and
-/// partners is reported", rules 1 and 7; D75, D86), and `--resident` first of its own four (D138
-/// R1, D139 E2; architect, 2026-12-05, for v1.2-T04, pins P2 and P3).
-const PAIRS: [(&str, &str); 9] = [
+/// partners is reported", rules 1 and 7; D75, D86), `--resident` first of its own five (D138
+/// R1, D139 E2; architect, 2026-12-05, for v1.2-T04, pins P2 and P3), and otherwise `--gpu` first of
+/// its own (D206 G1).
+const PAIRS: [(&str, &str); 13] = [
     ("plan", "size"),
     ("board", "plan"),
     ("board", "size"),
@@ -191,6 +196,10 @@ const PAIRS: [(&str, &str); 9] = [
     (SWITCH, "board"),
     (SWITCH, "epic"),
     (SWITCH, "size"),
+    (SWITCH, GPU),
+    (GPU, "plan"),
+    (GPU, "board"),
+    (GPU, "epic"),
 ];
 
 /// The sizes a resident lease takes, normalized (D139 E2, amending D138 R1; pin P3).
@@ -255,9 +264,10 @@ fn pair_ended_by(name: &str, value: &OsString, earlier: &[(String, OsString)]) -
 }
 
 /// A pair's usage error, with the `field` it carries before the whole line is read: `plan` for
-/// `--plan` with `--size`, `resident` for each pair of `--resident`'s (pins P2 and P3), and
-/// otherwise the pair's board-side flag. A pair with `--epic` names `board` instead once `--board`
-/// is found anywhere on the line (rule 5), which [`parse`] settles at the end.
+/// `--plan` with `--size`, `resident` for each pair of `--resident`'s (pins P2 and P3), `gpu` for each
+/// other pair of `--gpu`'s (D206 G1), and otherwise the pair's board-side flag. A pair whose first
+/// name is `--epic` names `board` instead once `--board` is found anywhere on the line (rule 5), which
+/// [`parse`] settles at the end; `--gpu` with `--epic` names `gpu` whatever else is on the line.
 fn pair_error(pair: &Pair) -> LeaseError {
     let (a, b) = pair.names;
     let message = match (a, b) {
@@ -265,8 +275,18 @@ fn pair_error(pair: &Pair) -> LeaseError {
             "Option --resident takes size xs or m, not {}. Run 'agentspace lease create --help'.",
             quote_os(&pair.size.clone().unwrap_or_default())
         ),
+        (SWITCH, GPU) => "Options --resident and --gpu cannot be given together; a resident lease \
+                          has no GPU. Run 'agentspace lease create --help'."
+            .to_owned(),
         (SWITCH, _) => format!(
             "Options --resident and --{b} cannot be given together; a resident lease has no plan. \
+             Run 'agentspace lease create --help'."
+        ),
+        (GPU, "plan") => "Options --gpu and --plan cannot be given together; a plan asks for no \
+                          GPU. Run 'agentspace lease create --help'."
+            .to_owned(),
+        (GPU, _) => format!(
+            "Options --gpu and --{b} cannot be given together; the epic's plan asks for no GPU. \
              Run 'agentspace lease create --help'."
         ),
         ("plan", _) => "Options --plan and --size cannot be given together; the plan picks the \
@@ -356,7 +376,7 @@ pub fn parse(args: &[OsString]) -> Parsed {
     let mut flags: Vec<(String, OsString)> = Vec::new();
     let mut id: Option<OsString> = None;
     // Whether `--board` stands anywhere on `create`'s line, with a value or not, and whether the
-    // error kept is a pair with `--epic`, whose `field` that decides (rule 5).
+    // error kept is a pair whose first name is `--epic`, whose `field` that decides (rule 5).
     let mut board_on_line = false;
     let mut first_is_epic_pair = false;
 
@@ -534,8 +554,8 @@ pub fn parse(args: &[OsString]) -> Parsed {
     if let Some(error) = unknown_word {
         return Parsed::Error(error);
     }
-    // 3. The first of the other usage errors in line order. A pair with `--epic` names `board`
-    // whenever `--board` is on the line, wherever it stands (rule 5).
+    // 3. The first of the other usage errors in line order. A pair whose first name is `--epic` names
+    // `board` whenever `--board` is on the line, wherever it stands (rule 5).
     if let Some(mut error) = first_error {
         if first_is_epic_pair && board_on_line {
             error.field = Some("board".to_owned());
@@ -1193,6 +1213,194 @@ mod tests {
         // `--plan` with `--size` that comes first is still that pair.
         let e = usage_of_line(&create(&["--plan", "p", "--size", "m", "--resident"]));
         assert_eq!(message_and_field(&e), (TOGETHER, Some("plan")));
+    }
+
+    // `--gpu` (D206 G1).
+
+    const GPU_PLAN: &str = "Options --gpu and --plan cannot be given together; a plan asks for no \
+                            GPU. Run 'agentspace lease create --help'.";
+    const GPU_BOARD: &str = "Options --gpu and --board cannot be given together; the epic's plan \
+                             asks for no GPU. Run 'agentspace lease create --help'.";
+    const GPU_EPIC: &str = "Options --gpu and --epic cannot be given together; the epic's plan \
+                            asks for no GPU. Run 'agentspace lease create --help'.";
+    const RES_GPU: &str = "Options --resident and --gpu cannot be given together; a resident \
+                           lease has no GPU. Run 'agentspace lease create --help'.";
+
+    /// `--gpu` is a flag with a value, in either form and any case, kept as given; it goes with
+    /// `--size`, `--platform`, `--profile`, `--ttl` and `--wait`.
+    #[test]
+    fn gpu_is_a_flag_with_a_value_kept_as_given() {
+        for (rest, value) in [
+            (&["--gpu", "l4"][..], "l4"),
+            (&["--GPU=L40S"][..], "L40S"),
+            (&["--Gpu", " l4 "][..], " l4 "),
+            // The value is checked later, so any is kept.
+            (&["--gpu", "-x"][..], "-x"),
+            (&["--gpu=--plan"][..], "--plan"),
+            (
+                &[
+                    "--size",
+                    "l",
+                    "--platform",
+                    "windows/amd64",
+                    "--gpu",
+                    "l4",
+                    "--profile",
+                    "agent-windows",
+                    "--ttl",
+                    "8h",
+                    "--wait",
+                ][..],
+                "l4",
+            ),
+        ] {
+            let c = command_of_line(&create(rest));
+            assert!(
+                c.flags.contains(&("gpu".to_owned(), OsString::from(value))),
+                "{rest:?}: {:?}",
+                c.flags
+            );
+        }
+    }
+
+    /// No value, an empty value and given twice are the ordinary usage errors, on `gpu`.
+    #[test]
+    fn gpu_with_no_value_an_empty_one_or_given_twice_is_usage_for_gpu() {
+        const NEEDS: &str = "Option --gpu needs a value. Run 'agentspace lease create --help'.";
+        const EMPTY: &str =
+            "Option --gpu has an empty value. Run 'agentspace lease create --help'.";
+        const TWICE: &str = "Option --gpu is given twice. Give it once.";
+        for (rest, message) in [
+            (&["--gpu"][..], NEEDS),
+            (&["--gpu", "--size", "m"][..], NEEDS),
+            (&["--gpu", ""][..], EMPTY),
+            (&["--GPU="][..], EMPTY),
+            (&["--gpu", "l4", "--gpu", "l4"][..], TWICE),
+            (&["--gpu", "l4", "--GPU=l40s"][..], TWICE),
+            // A later one with no value, beside a flag it cannot go with, is reported as that.
+            (&["--plan", "p", "--gpu"][..], NEEDS),
+        ] {
+            let e = usage_of_line(&create(rest));
+            assert_eq!(e.code, ErrorCode::Usage, "{rest:?}");
+            assert_eq!(message_and_field(&e), (message, Some("gpu")), "{rest:?}");
+        }
+    }
+
+    /// `--gpu` is `create`'s alone: an unknown option on every other subcommand, with no `field`.
+    #[test]
+    fn gpu_is_an_unknown_option_on_every_other_subcommand_and_help_wins() {
+        for (line, sub) in [
+            (&["lease", "get", "x", "--gpu", "l4"][..], "lease get"),
+            (&["lease", "renew", "x", "--gpu", "l4"][..], "lease renew"),
+            (&["lease", "touch", "x", "--gpu", "l4"][..], "lease touch"),
+            (
+                &["lease", "release", "x", "--gpu", "l4"][..],
+                "lease release",
+            ),
+            (&["lease", "list", "--gpu", "l4"][..], "lease list"),
+            (
+                &["project", "create", "x", "--gpu", "l4"][..],
+                "project create",
+            ),
+        ] {
+            let e = usage_of(line);
+            assert_eq!(
+                message_and_field(&e),
+                (
+                    format!(
+                        "Unknown option '--gpu' for agentspace {sub}. Run 'agentspace {sub} \
+                         --help'."
+                    )
+                    .as_str(),
+                    None
+                ),
+                "{line:?}"
+            );
+        }
+        assert_eq!(
+            run(&["lease", "create", "--gpu", "-h"]),
+            Parsed::Help(help::CREATE, Some(Sub::Create))
+        );
+        assert_eq!(
+            run(&["lease", "create", "--gpu", "l4", "--plan", "p", "--help"]),
+            Parsed::Help(help::CREATE, Some(Sub::Create))
+        );
+    }
+
+    /// `--gpu` with `--plan`, `--board` or `--epic`, in either order and any case, is usage on
+    /// `gpu`, its message naming `--gpu` first.
+    #[test]
+    fn gpu_with_plan_board_or_epic_is_usage_for_gpu_in_either_order() {
+        let cases: [(&[&str], &str); 6] = [
+            (&["--gpu", "l4", "--plan", "p"], GPU_PLAN),
+            (&["--Plan=p", "--GPU", "l4"], GPU_PLAN),
+            (&["--gpu", "l4", "--board", B], GPU_BOARD),
+            (&["--board", B, "--gpu", "l4"], GPU_BOARD),
+            (&["--gpu=l4", "--epic", "7"], GPU_EPIC),
+            (&["--epic", "7", "--gpu", "l4"], GPU_EPIC),
+        ];
+        for (rest, message) in cases {
+            let e = usage_of_line(&create(rest));
+            assert_eq!(e.code, ErrorCode::Usage, "{rest:?}");
+            assert_eq!(message_and_field(&e), (message, Some("gpu")), "{rest:?}");
+        }
+    }
+
+    /// `--gpu` with `--epic` keeps `gpu` wherever `--board` stands on the line, and with no value too,
+    /// unlike the pairs rule 5 is for, which still name `board` beside a `--gpu` that comes later.
+    #[test]
+    fn gpu_with_epic_names_gpu_though_board_is_on_the_line() {
+        for (rest, message) in [
+            (&["--gpu", "l4", "--epic", "7", "--board", B][..], GPU_EPIC),
+            (&["--epic", "7", "--gpu", "l4", "--board", B][..], GPU_EPIC),
+            (&["--epic", "7", "--gpu", "l4", "--board"][..], GPU_EPIC),
+            (&["--epic", "7", "--board", B, "--gpu", "l4"][..], GPU_EPIC),
+            (&["--board", B, "--epic", "7", "--gpu", "l4"][..], GPU_BOARD),
+            (&["--gpu", "l4", "--board", B, "--epic", "7"][..], GPU_BOARD),
+        ] {
+            let e = usage_of_line(&create(rest));
+            assert_eq!(message_and_field(&e), (message, Some("gpu")), "{rest:?}");
+        }
+        let e = usage_of_line(&create(&[
+            "--epic", "7", "--size", "m", "--gpu", "l4", "--board", B,
+        ]));
+        assert_eq!(message_and_field(&e), (EPIC_SIZE, Some("board")));
+    }
+
+    /// `--resident` with `--gpu`, in either order, is usage on `resident`, its message naming
+    /// `--resident` first, whatever the GPU's value.
+    #[test]
+    fn resident_with_gpu_is_usage_for_resident_in_either_order() {
+        for rest in [
+            &["--resident", "--gpu", "l4"][..],
+            &["--GPU=l40s", "--RESIDENT"][..],
+            &["--resident", "--size", "m", "--gpu", "a10g"][..],
+        ] {
+            let e = usage_of_line(&create(rest));
+            assert_eq!(e.code, ErrorCode::Usage, "{rest:?}");
+            assert_eq!(
+                message_and_field(&e),
+                (RES_GPU, Some("resident")),
+                "{rest:?}"
+            );
+        }
+    }
+
+    /// A pair of `--gpu`'s stands where its later flag does, in line order, and two pairs that end at
+    /// one flag report the one whose earlier flag stands first (rules 1 and 3).
+    #[test]
+    fn a_pair_of_gpus_is_placed_as_the_other_pairs_are() {
+        let e = usage_of_line(&create(&["--bogus", "--gpu", "l4", "--plan", "p"]));
+        assert!(e.message.starts_with("Unknown option '--bogus'"), "{e:?}");
+        let e = usage_of_line(&create(&["--gpu", "l4", "--plan", "p", "--bogus"]));
+        assert_eq!(message_and_field(&e), (GPU_PLAN, Some("gpu")));
+        let e = usage_of_line(&create(&["--gpu", "l4", "--size", "m", "--plan", "p"]));
+        assert_eq!(message_and_field(&e), (GPU_PLAN, Some("gpu")));
+        let e = usage_of_line(&create(&["--size", "m", "--gpu", "l4", "--plan", "p"]));
+        assert_eq!(message_and_field(&e), (TOGETHER, Some("plan")));
+        // A pair comes before a missing --project, as every usage error of the line does.
+        let e = usage_of(&["lease", "create", "--gpu", "l4", "--plan", "p"]);
+        assert_eq!(message_and_field(&e), (GPU_PLAN, Some("gpu")));
     }
 
     /// `--size 2xl` in any case and with spaces around it is kept as given, and normalizes to

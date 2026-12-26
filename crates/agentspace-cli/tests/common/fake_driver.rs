@@ -36,6 +36,8 @@ pub enum Call {
         profile: String,
         size: String,
         ttl_seconds: u32,
+        /// The GPU model asked for, or `None` for none (D206 G1).
+        gpu: Option<String>,
     },
     Renew {
         id: String,
@@ -267,6 +269,7 @@ impl Driver for FakeDriver {
                 profile: req.profile.to_string(),
                 size: req.size.to_string(),
                 ttl_seconds: req.ttl_seconds,
+                gpu: req.gpu.map(str::to_string),
             },
         );
         let (scripted, issue, alias_files) = {

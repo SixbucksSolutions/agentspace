@@ -13,6 +13,12 @@
 //! - **On a supported platform, a size its column has no type for MUST be `unsupported_size`**, so
 //!   `xs` on `windows/amd64` is (D131); **on a platform that is not supported, the size MUST be
 //!   `unsupported_size` only when no supported platform takes it**, as for the profile.
+//! - **A request that asks for a GPU MUST be judged by two rules in place of the platform's and the
+//!   size's own** (D206 G3): on any platform but `windows/amd64`, one that is not supported at all
+//!   included, it is `unsupported_platform`, and at a size no GPU lease takes ([`gpu_takes`]) it is
+//!   `unsupported_size` whatever the platform. Each has a message that names the GPU and says what to
+//!   ask for. The profile's rule is unchanged.
+//! - **A request that asks for no GPU MUST give the reasons and messages it gave before v1.15.**
 //! - **A reason's message MUST quote the value that cannot be met, MUST name no backend, and MUST
 //!   be driver.md's byte for byte.**
 
@@ -63,18 +69,30 @@ pub fn login_user(platform: &str) -> &'static str {
     supported(platform).map_or("ubuntu", |p| p.user)
 }
 
-/// The reasons a request cannot be met, in lease-api.md's order: empty when the request is
-/// supported. `no_capacity` is decided by the host, never here.
-pub fn reasons(platform: &str, profile: &str, size: &str) -> Vec<Reason> {
+/// The one platform a GPU lease is for (D206 G3).
+const GPU_PLATFORM: &str = "windows/amd64";
+
+/// Whether a lease that asks for a GPU MAY be of `size`, compared exactly: `m`, `l`, `xl` or `2xl`,
+/// for each model (D206 G3). It is the one place the driver holds the GPU sizes; once `sizes.rs` has a
+/// table of GPU instance types (E1.15-T01-S02), this MUST ask that table in place of its own list.
+fn gpu_takes(size: &str) -> bool {
+    matches!(size, "m" | "l" | "xl" | "2xl")
+}
+
+/// The reasons a request cannot be met, in lease-api.md's order: empty when nothing in the request is
+/// unsupported. `gpu` is the GPU model asked for, or `None` for none. `no_capacity` is decided by the
+/// host, never here.
+pub fn reasons(platform: &str, profile: &str, size: &str, gpu: Option<&str>) -> Vec<Reason> {
     let mut out = Vec::new();
     let on = supported(platform);
-    if on.is_none() {
+    let platform_unmet = match gpu {
+        Some(gpu) => (platform != GPU_PLATFORM).then(|| no_gpu_on(platform, gpu)),
+        None => on.is_none().then(|| unsupported_platform(platform)),
+    };
+    if let Some(message) = platform_unmet {
         out.push(Reason {
             code: "unsupported_platform",
-            message: format!(
-                "Platform '{}' is not supported; agentspace supports linux/arm64, linux/amd64 and windows/amd64.",
-                quote(platform)
-            ),
+            message,
         });
     }
     let profile_unmet = match on {
@@ -93,24 +111,55 @@ pub fn reasons(platform: &str, profile: &str, size: &str) -> Vec<Reason> {
     }
     // A size is met on a supported platform when that platform's column has a type for it, so `xs`
     // on `windows/amd64` is `unsupported_size` (D131). On a platform that is not supported, as for
-    // the profile, the size is `unsupported_size` only when no supported platform takes it.
-    let size_unmet = match on {
-        Some(p) => instance_type_on(p.name, size).is_none(),
-        None => !PLATFORMS
+    // the profile, the size is `unsupported_size` only when no supported platform takes it. With a
+    // GPU asked, the GPU's sizes alone decide, whatever the platform (D206 G3).
+    let size_unmet = match (gpu, on) {
+        (Some(gpu), _) => (!gpu_takes(size)).then(|| no_gpu_at(size, gpu)),
+        (None, Some(p)) => instance_type_on(p.name, size)
+            .is_none()
+            .then(|| unsupported_size(size)),
+        (None, None) => (!PLATFORMS
             .iter()
-            .any(|p| instance_type_on(p.name, size).is_some()),
+            .any(|p| instance_type_on(p.name, size).is_some()))
+        .then(|| unsupported_size(size)),
     };
-    if size_unmet {
+    if let Some(message) = size_unmet {
         out.push(Reason {
             code: "unsupported_size",
-            message: unsupported_size(size),
+            message,
         });
     }
     out
 }
 
-/// `unsupported_size`'s message for `size`, one form for every size that cannot be met, `xs` on
-/// `windows/amd64` among them (driver.md, What it supports; lease-api.md, Fields; D131).
+/// `unsupported_platform`'s message for `platform`, with no GPU asked.
+fn unsupported_platform(platform: &str) -> String {
+    format!(
+        "Platform '{}' is not supported; agentspace supports linux/arm64, linux/amd64 and windows/amd64.",
+        quote(platform)
+    )
+}
+
+/// `unsupported_platform`'s message for a GPU asked on any platform but `windows/amd64` (D206 G3).
+fn no_gpu_on(platform: &str, gpu: &str) -> String {
+    format!(
+        "Platform '{}' has no GPU '{}'; a GPU lease is for windows/amd64 alone. Ask for one with --platform windows/amd64.",
+        quote(platform),
+        quote(gpu)
+    )
+}
+
+/// `unsupported_size`'s message for a GPU asked at a size no GPU lease takes (D206 G3).
+fn no_gpu_at(size: &str, gpu: &str) -> String {
+    format!(
+        "Size '{}' has no GPU '{}'; a GPU lease takes sizes m, l, xl and 2xl. Ask for one with --size m, or a larger size.",
+        quote(size),
+        quote(gpu)
+    )
+}
+
+/// `unsupported_size`'s message for `size` with no GPU asked, one form for every size that cannot be
+/// met, `xs` on `windows/amd64` among them (driver.md, What it supports; lease-api.md, Fields; D131).
 fn unsupported_size(size: &str) -> String {
     format!(
         "Size '{}' is not supported; v0 supports sizes s, m, l, xl and 2xl, and xs on linux/arm64 and linux/amd64.",
@@ -139,7 +188,7 @@ mod tests {
         ] {
             for size in ["s", "m", "l", "xl", "2xl"] {
                 assert!(
-                    reasons(platform, profile, size).is_empty(),
+                    reasons(platform, profile, size, None).is_empty(),
                     "{platform} {profile} {size}"
                 );
             }
@@ -150,7 +199,7 @@ mod tests {
     fn xs_on_each_linux_platform_has_no_reason() {
         for platform in ["linux/arm64", "linux/amd64"] {
             assert!(
-                reasons(platform, "agent-linux", "xs").is_empty(),
+                reasons(platform, "agent-linux", "xs", None).is_empty(),
                 "{platform}"
             );
         }
@@ -159,7 +208,7 @@ mod tests {
     #[test]
     fn xs_on_windows_amd64_is_unsupported_size_with_its_message_byte_for_byte() {
         // D131: windows/amd64 takes no xs; the message is the one every unsupported size gives.
-        let r = reasons("windows/amd64", "agent-windows", "xs");
+        let r = reasons("windows/amd64", "agent-windows", "xs", None);
         assert_eq!(codes(&r), ["unsupported_size"]);
         assert_eq!(
             r[0].message,
@@ -171,7 +220,7 @@ mod tests {
     fn xs_on_an_unsupported_platform_lists_the_platform_alone() {
         // As for the profile: a size some supported platform takes is no reason of its own there.
         assert_eq!(
-            codes(&reasons("windows/arm64", "agent-windows", "xs")),
+            codes(&reasons("windows/arm64", "agent-windows", "xs", None)),
             ["unsupported_platform"]
         );
     }
@@ -179,7 +228,7 @@ mod tests {
     #[test]
     fn every_unsupported_size_gives_the_one_message() {
         for size in ["xxl", "XS", "x", ""] {
-            let r = reasons("linux/arm64", "agent-linux", size);
+            let r = reasons("linux/arm64", "agent-linux", size, None);
             assert_eq!(codes(&r), ["unsupported_size"], "{size:?}");
             assert_eq!(
                 r[0].message,
@@ -200,7 +249,7 @@ mod tests {
             ("linux/amd64", "agent-linux@1"),
         ] {
             assert_eq!(
-                codes(&reasons(platform, profile, "m")),
+                codes(&reasons(platform, profile, "m", None)),
                 ["unsupported_profile"],
                 "{platform} {profile}"
             );
@@ -217,7 +266,7 @@ mod tests {
             "linux/aarch64",
         ] {
             assert_eq!(
-                codes(&reasons(platform, "agent-linux", "l")),
+                codes(&reasons(platform, "agent-linux", "l", None)),
                 ["unsupported_platform"],
                 "{platform}"
             );
@@ -229,17 +278,17 @@ mod tests {
         // Pin P2: `windows/arm64` with `agent-linux` or `agent-windows` lists the platform alone.
         for profile in ["agent-linux", "agent-windows"] {
             assert_eq!(
-                codes(&reasons("windows/arm64", profile, "m")),
+                codes(&reasons("windows/arm64", profile, "m", None)),
                 ["unsupported_platform"],
                 "{profile}"
             );
         }
         assert_eq!(
-            codes(&reasons("windows/arm64", "agent-linux@1", "m")),
+            codes(&reasons("windows/arm64", "agent-linux@1", "m", None)),
             ["unsupported_platform", "unsupported_profile"]
         );
         assert_eq!(
-            codes(&reasons("windows/arm64", "agent-linux", "xxl")),
+            codes(&reasons("windows/arm64", "agent-linux", "xxl", None)),
             ["unsupported_platform", "unsupported_size"]
         );
     }
@@ -263,7 +312,7 @@ mod tests {
                 "agent-windows"
             };
             let size = if mask & 4 != 0 { "xxl" } else { "m" };
-            let got = codes(&reasons(platform, profile, size));
+            let got = codes(&reasons(platform, profile, size, None));
             let want: Vec<&str> = order
                 .iter()
                 .enumerate()
@@ -276,7 +325,7 @@ mod tests {
 
     #[test]
     fn messages_are_driver_mds_byte_for_byte() {
-        let r = reasons("windows/arm64", "agent-linux@1", "xxl");
+        let r = reasons("windows/arm64", "agent-linux@1", "xxl", None);
         assert_eq!(
             r[0].message,
             "Platform 'windows/arm64' is not supported; agentspace supports linux/arm64, linux/amd64 and windows/amd64."
@@ -290,7 +339,7 @@ mod tests {
             "Size 'xxl' is not supported; v0 supports sizes s, m, l, xl and 2xl, and xs on linux/arm64 and linux/amd64."
         );
         // The profile's message names the request's platform when it is supported too.
-        let r = reasons("windows/amd64", "agent-linux", "m");
+        let r = reasons("windows/amd64", "agent-linux", "m", None);
         assert_eq!(
             r[0].message,
             "Profile 'agent-linux' is not supported on platform 'windows/amd64'; agentspace supports agent-linux on linux/arm64 and linux/amd64, and agent-windows on windows/amd64, each with no version only."
@@ -299,15 +348,149 @@ mod tests {
 
     #[test]
     fn a_control_character_in_a_value_is_escaped() {
-        let r = reasons("linux/arm64", "agent-linux", "a\nb");
+        let r = reasons("linux/arm64", "agent-linux", "a\nb", None);
         assert_eq!(
             r[0].message,
             "Size 'a\\u000ab' is not supported; v0 supports sizes s, m, l, xl and 2xl, and xs on linux/arm64 and linux/amd64."
         );
-        let r = reasons("a\u{1}b", "agent-linux", "m");
+        let r = reasons("a\u{1}b", "agent-linux", "m", None);
         assert_eq!(
             r[0].message,
             "Platform 'a\\u0001b' is not supported; agentspace supports linux/arm64, linux/amd64 and windows/amd64."
+        );
+    }
+
+    // A GPU asked (D206 G3). The messages are written out here, never taken from the code.
+
+    fn gpu_platform(platform: &str, gpu: &str) -> (&'static str, String) {
+        (
+            "unsupported_platform",
+            format!(
+                "Platform '{platform}' has no GPU '{gpu}'; a GPU lease is for windows/amd64 alone. Ask for one with --platform windows/amd64."
+            ),
+        )
+    }
+
+    fn gpu_size(size: &str, gpu: &str) -> (&'static str, String) {
+        (
+            "unsupported_size",
+            format!(
+                "Size '{size}' has no GPU '{gpu}'; a GPU lease takes sizes m, l, xl and 2xl. Ask for one with --size m, or a larger size."
+            ),
+        )
+    }
+
+    fn told(r: Vec<Reason>) -> Vec<(&'static str, String)> {
+        r.into_iter().map(|r| (r.code, r.message)).collect()
+    }
+
+    #[test]
+    fn a_gpu_on_windows_amd64_at_m_l_xl_or_2xl_has_no_reason() {
+        for gpu in ["l4", "l40s"] {
+            for size in ["m", "l", "xl", "2xl"] {
+                assert_eq!(
+                    told(reasons("windows/amd64", "agent-windows", size, Some(gpu))),
+                    [],
+                    "{gpu} {size}"
+                );
+            }
+        }
+    }
+
+    #[test]
+    fn a_gpu_on_any_other_platform_is_unsupported_platform_with_the_gpus_message_alone() {
+        for gpu in ["l4", "l40s"] {
+            for platform in [
+                "linux/arm64",
+                "linux/amd64",
+                "windows/arm64",
+                "windows/amd64/v3",
+                "Windows/amd64",
+            ] {
+                assert_eq!(
+                    told(reasons(platform, "agent-linux", "m", Some(gpu))),
+                    [gpu_platform(platform, gpu)],
+                    "{platform} {gpu}"
+                );
+            }
+        }
+        // Written out whole, once.
+        assert_eq!(
+            reasons("linux/arm64", "agent-linux", "m", Some("l4"))[0].message,
+            "Platform 'linux/arm64' has no GPU 'l4'; a GPU lease is for windows/amd64 alone. Ask for one with --platform windows/amd64."
+        );
+    }
+
+    #[test]
+    fn a_gpu_at_any_other_size_is_unsupported_size_with_the_gpus_message_alone() {
+        for gpu in ["l4", "l40s"] {
+            for size in ["xs", "s", "xxl", "M", "4xl", ""] {
+                assert_eq!(
+                    told(reasons("windows/amd64", "agent-windows", size, Some(gpu))),
+                    [gpu_size(size, gpu)],
+                    "{size:?} {gpu}"
+                );
+            }
+        }
+        assert_eq!(
+            reasons("windows/amd64", "agent-windows", "s", Some("l40s"))[0].message,
+            "Size 's' has no GPU 'l40s'; a GPU lease takes sizes m, l, xl and 2xl. Ask for one with --size m, or a larger size."
+        );
+    }
+
+    #[test]
+    fn a_gpu_on_another_platform_at_another_size_lists_both_whatever_the_platform() {
+        // `s` and `xs` are met on Linux without a GPU, and are still a reason of their own with one.
+        for platform in ["linux/arm64", "linux/amd64", "windows/arm64"] {
+            for size in ["xs", "s", "xxl"] {
+                assert_eq!(
+                    told(reasons(platform, "agent-linux", size, Some("l4"))),
+                    [gpu_platform(platform, "l4"), gpu_size(size, "l4")],
+                    "{platform} {size}"
+                );
+            }
+        }
+    }
+
+    #[test]
+    fn a_gpu_leaves_the_profiles_rule_and_message_as_they_are() {
+        // Each platform and profile gives the same profile reason, or none, with a GPU as without.
+        let profile_of = |r: Vec<Reason>| -> Vec<(&'static str, String)> {
+            told(r)
+                .into_iter()
+                .filter(|(c, _)| *c == "unsupported_profile")
+                .collect()
+        };
+        let mut unmet = 0;
+        for platform in ["linux/arm64", "windows/amd64", "windows/arm64"] {
+            for profile in ["agent-linux", "agent-windows", "agent-windows@1", "x"] {
+                let with = profile_of(reasons(platform, profile, "m", Some("l4")));
+                assert_eq!(
+                    with,
+                    profile_of(reasons(platform, profile, "m", None)),
+                    "{platform} {profile}"
+                );
+                unmet += with.len();
+            }
+        }
+        assert_eq!(unmet, 3 + 3 + 2);
+        // Between the other two, in lease-api.md's order.
+        assert_eq!(
+            codes(&reasons("linux/arm64", "x", "s", Some("l4"))),
+            [
+                "unsupported_platform",
+                "unsupported_profile",
+                "unsupported_size"
+            ]
+        );
+    }
+
+    #[test]
+    fn a_control_character_beside_a_gpu_is_escaped() {
+        let r = reasons("a\u{1}b", "agent-linux", "c\nd", Some("l4"));
+        assert_eq!(
+            told(r),
+            [gpu_platform("a\\u0001b", "l4"), gpu_size("c\\u000ad", "l4")]
         );
     }
 
