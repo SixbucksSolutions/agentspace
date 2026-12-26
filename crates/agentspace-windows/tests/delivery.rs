@@ -163,6 +163,7 @@ fn sync_carries_the_host_agents_files_of_the_spec() {
         "bootstrap.ps1",
         "install.ps1",
         "agentspace-boot.ps1",
+        "agentspace-dcv.ps1",
         "agentspace-patch.ps1",
         "agentspace-patch-check.ps1",
         "agentspace-idle-check.ps1",

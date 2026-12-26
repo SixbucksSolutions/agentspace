@@ -19,7 +19,7 @@
 //!     `systems-manager-agent`, holds three statements and eleven named actions, every `Resource`
 //!     `"*"`: `ssm:UpdateInstanceInformation`, four `ssmmessages:` channel calls and six
 //!     `ec2messages:` calls, with no wildcard `Action` and no `ssm:Get*`. D120's policy stays byte
-//!     for byte. `role_holds_the_three_inline_policies_and_no_managed_policy` holds it so.
+//!     for byte. `role_holds_the_four_inline_policies_and_no_managed_policy` holds it so.
 //!   - **The instance requires IMDSv2.** Its `MetadataOptions` hold `HttpEndpoint: enabled`,
 //!     `HttpTokens: required` and `HttpPutResponseHopLimit: 1`, and no other member, which
 //!     `instance_metadata_options_require_imdsv2_with_a_hop_limit_of_1` holds so.
@@ -33,6 +33,11 @@
 //!   - **The instance and the role's other properties are line for line what they were** at
 //!     `e1ea4190`, the template before the story, whose copy is `fixtures/template-e1ea4190.yaml`, so
 //!     the update replaces nothing. `template_requests.rs` holds the topic's and queue's own stack.
+//! - **One more change, for a Windows host's role alone** (E1.15-T01-S06, #0549), in place with no
+//!   replacement: a fourth inline policy, `dcv-license`, one statement that allows `s3:GetObject` on
+//!   the objects of AWS's bucket of Amazon DCV's licenses in the host's own region. The condition
+//!   `IsWindows` chooses it, and `AWS::NoValue` stands in its place on a Linux host, so a Linux
+//!   stack's change set stays empty.
 //! - **The Windows `UserData` branch is chosen by `HostOs`.**
 //! - **The two Linux branches are byte for byte what they were** at `5d88698`, the commit that
 //!   started v0.12-T03, whose template is `fixtures/template-5d88698.yaml`.
@@ -256,7 +261,7 @@ fn nothing_of_the_template_but_user_data_was_taken_away_or_changed() {
     let old_host_name = member(&parameter(&baseline(), "HostName"), "Default")
         .expect("The baseline's HostName had a default");
     // And for the role's `ManagedPolicyArns` and its one entry, which D134 removes
-    // (`role_holds_the_three_inline_policies_and_no_managed_policy`).
+    // (`role_holds_the_four_inline_policies_and_no_managed_policy`).
     let removed = [
         "    Default: ami-0f53b75f24b254b9d".to_string(),
         format!("    Default: {old_host_name}"),
@@ -406,7 +411,7 @@ fn property(resource: &[String], name: &str) -> Option<Vec<String>> {
 /// The `Policies` property the role holds (C-ROLE, D121; D134; D197, K3): D120's
 /// `cloudwatch-agent-metrics` byte for byte, then `systems-manager-agent`, three statements and
 /// eleven named actions, every `Resource` `"*"`, then `agentspace-requests`, one action on one
-/// topic, and nothing more.
+/// topic, then `dcv-license`, one action on one bucket, on a Windows host alone, and nothing more.
 const ROLE_POLICIES: &str = "      Policies:
         - PolicyName: cloudwatch-agent-metrics
           PolicyDocument:
@@ -447,7 +452,17 @@ const ROLE_POLICIES: &str = "      Policies:
             Statement:
               - Effect: Allow
                 Action: sns:Publish
-                Resource: !Sub arn:aws:sns:us-east-2:${AWS::AccountId}:agentspace-requests.fifo";
+                Resource: !Sub arn:aws:sns:us-east-2:${AWS::AccountId}:agentspace-requests.fifo
+        - !If
+          - IsWindows
+          - PolicyName: dcv-license
+            PolicyDocument:
+              Version: \"2012-10-17\"
+              Statement:
+                - Effect: Allow
+                  Action: s3:GetObject
+                  Resource: !Sub arn:${AWS::Partition}:s3:::dcv-license.${AWS::Region}/*
+          - !Ref AWS::NoValue";
 
 /// The one `Resource` of `agentspace-requests`, and the policy whole, for the plants.
 const REQUESTS_TOPIC: &str =
@@ -459,6 +474,20 @@ const REQUESTS_POLICY: &str = "        - PolicyName: agentspace-requests
               - Effect: Allow
                 Action: sns:Publish
                 Resource: !Sub arn:aws:sns:us-east-2:${AWS::AccountId}:agentspace-requests.fifo
+";
+
+/// `dcv-license` whole, for the plants: a Windows host's alone, by the condition `IsWindows`, so a
+/// Linux stack's role gains nothing from it (E1.15-T01-S06, #0549).
+const DCV_POLICY: &str = "        - !If
+          - IsWindows
+          - PolicyName: dcv-license
+            PolicyDocument:
+              Version: \"2012-10-17\"
+              Statement:
+                - Effect: Allow
+                  Action: s3:GetObject
+                  Resource: !Sub arn:${AWS::Partition}:s3:::dcv-license.${AWS::Region}/*
+          - !Ref AWS::NoValue
 ";
 
 /// The role's check: its `Policies` exactly `ROLE_POLICIES`, once, no managed policy, and its
@@ -480,12 +509,12 @@ fn check_role(t: &str) -> Result<(), String> {
     let want: Vec<String> = ROLE_POLICIES.lines().map(str::to_string).collect();
     if policies != want {
         return Err(format!(
-            "The role's Policies MUST be exactly the two of D134 and D197's one: {policies:#?}"
+            "The role's Policies MUST be exactly the two of D134, D197's one and D206's one: {policies:#?}"
         ));
     }
     // No managed policy: the key's absence is the check, which `want_keys` made above.
     // Outside its trust policy, whose own statement lets EC2 assume it, the role holds the words
-    // of a policy statement only as often as the three policies do.
+    // of a policy statement only as often as the four policies do.
     let assume = property(&role, "AssumeRolePolicyDocument").unwrap_or_default();
     let text = role
         .iter()
@@ -504,17 +533,18 @@ fn check_role(t: &str) -> Result<(), String> {
         let want_n = ROLE_POLICIES.matches(word).count();
         if n != want_n {
             return Err(format!(
-                "The role holds {word} {n} times where the three policies hold it {want_n}"
+                "The role holds {word} {n} times where the four policies hold it {want_n}"
             ));
         }
     }
     Ok(())
 }
 
-/// The role's plants are in `the_role_check_refuses_each_planted_fault_of_the_statement` and
-/// `the_role_check_refuses_each_planted_fault_of_the_requests_policy`.
+/// The role's plants are in `the_role_check_refuses_each_planted_fault_of_the_statement`,
+/// `the_role_check_refuses_each_planted_fault_of_the_requests_policy` and
+/// `the_role_check_refuses_each_planted_fault_of_the_dcv_license_policy`.
 #[test]
-fn role_holds_the_three_inline_policies_and_no_managed_policy() {
+fn role_holds_the_four_inline_policies_and_no_managed_policy() {
     assert_eq!(check_role(&template()), Ok(()));
 }
 
@@ -678,6 +708,57 @@ fn the_role_check_refuses_each_planted_fault_of_the_requests_policy() {
             "The role check MUST refuse {what}, for its policies"
         );
     }
+}
+
+#[test]
+fn the_role_check_refuses_each_planted_fault_of_the_dcv_license_policy() {
+    let t = template();
+    let bucket = "Resource: !Sub arn:${AWS::Partition}:s3:::dcv-license.${AWS::Region}/*";
+    let plants = [
+        (
+            "s3:* as an action",
+            t.replace("Action: s3:GetObject", "Action: \"s3:*\""),
+        ),
+        ("a read of any bucket", t.replace(bucket, "Resource: \"*\"")),
+        (
+            "one region's bucket for every host",
+            t.replace(bucket, &bucket.replace("${AWS::Region}", "us-east-2")),
+        ),
+        (
+            "the bucket itself and not its objects",
+            t.replace(bucket, bucket.trim_end_matches("/*")),
+        ),
+        (
+            "every host's, with no condition",
+            t.replace(DCV_POLICY, &unconditional(DCV_POLICY)),
+        ),
+        (
+            "a Linux host's and not a Windows one's",
+            t.replace(
+                DCV_POLICY,
+                &DCV_POLICY.replace("- IsWindows", "- HasCaPublicKey"),
+            ),
+        ),
+        ("the policy dropped", t.replace(DCV_POLICY, "")),
+    ];
+    for (what, planted) in plants {
+        assert!(planted != t, "The plant {what} MUST change the template");
+        assert!(
+            check_role(&planted).is_err_and(
+                |e| e.starts_with("The role's Policies MUST be exactly the two of D134")
+            ),
+            "The role check MUST refuse {what}, for its policies"
+        );
+    }
+}
+
+/// `dcv-license` as every other policy is written, with no `!If` around it.
+fn unconditional(policy: &str) -> String {
+    policy
+        .lines()
+        .filter(|l| !l.contains("!If") && !l.contains("- IsWindows") && !l.contains("NoValue"))
+        .map(|l| format!("{}\n", &l[2..]))
+        .collect()
 }
 
 /// The instance's check (D134, P2): its `MetadataOptions` hold exactly the three members, once, in

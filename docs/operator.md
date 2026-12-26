@@ -10240,6 +10240,7 @@ PowerShell 7 alone; those two, and the first step of `install.ps1`, run under Wi
 | `bootstrap.ps1` | Not installed: `bootstrap` copies it, runs it and removes it | By `bootstrap`, as `agent`, under Windows PowerShell 5.1 | The toolchain, by winget or each tool's own installer ([The tools](#the-tools)), and `DefaultShell` once Git is in place. Safe to run again |
 | `install.ps1` | Not installed: run from the staging folder | By `sync`'s row 4, as `agent` | [What the install does](#what-the-install-does) |
 | `agentspace-boot.ps1` | `C:\ProgramData\agentspace\agentspace-boot.ps1` | At every boot, by its task, as SYSTEM | Removes this boot's state files left by the last boot, grows `C:` to fill its volume, starts the patch task, then stamps the proof of life ([The boot task](#the-boot-task)) |
+| `agentspace-dcv.ps1` (E1.15-T01-S06) | `C:\ProgramData\agentspace\agentspace-dcv.ps1` | By a GPU host's full run, by its own task at every boot, as SYSTEM; by a join of Tailscale, as `agent` | Installs, checks, starts and stops Amazon DCV's server ([The desktop's viewer (DCV)](#the-desktops-viewer-dcv)) |
 | `agentspace-patch.ps1` | `C:\ProgramData\agentspace\agentspace-patch.ps1` | By its task, as SYSTEM, at each boot and when the install starts it | Windows Update through the Windows Update Agent's API, the restart rule, then the tools ([The patch run and its restart rule](#the-patch-run-and-its-restart-rule)) |
 | `agentspace-patch-check.ps1` | `C:\ProgramData\agentspace\agentspace-patch-check.ps1` | By Run Command, as SYSTEM, for `up`'s and `sync`'s patch check | Prints one word: `patched`, `failed`, `pending` or `unknown` (N6) |
 | `agentspace-idle-check.ps1` | `C:\ProgramData\agentspace\agentspace-idle-check.ps1` | Every 5 minutes, by its task, as SYSTEM | The proof stop, D57's horizon stop and D78's sessions ([The idle check on a Windows host](#the-idle-check-on-a-windows-host)) |
@@ -10249,6 +10250,7 @@ PowerShell 7 alone; those two, and the first step of `install.ps1`, run under Wi
 | `localswim` | `C:\ProgramData\agentspace\bin\localswim` | By an agent, as `agent`, from Git Bash | A bash script that runs `localswim.ps1` (N13) |
 | `agentspace-touch.ps1` | `C:\ProgramData\agentspace\bin\agentspace-touch.ps1` | By an agent, as `agent`, from PowerShell, or by a script | Stamps the proof of life, alone or around a command ([The proof of life](#the-proof-of-life)); runs under Windows PowerShell 5.1 and PowerShell 7 alike |
 | `agentspace-touch` | `C:\ProgramData\agentspace\bin\agentspace-touch` | By an agent, as `agent`, from Git Bash | A bash script that runs `agentspace-touch.ps1`, as `localswim` runs its wrapper; LF line endings alone |
+| `tests\test-agentspace-dcv.ps1` (E1.15-T01-S06) | Not installed | As the other tests of this table are | [The tests' seams](#the-tests-seams) |
 | `agentspace-desktop.ps1` | `C:\ProgramData\agentspace\bin\agentspace-desktop.ps1` | By an agent, as `agent`, from PowerShell; and by its task, as `agent`, on the desktop | Runs a command on the signed-in desktop of a GPU host ([The signed-in desktop](#the-signed-in-desktop)); PowerShell 7 alone |
 | `agentspace-desktop` | `C:\ProgramData\agentspace\bin\agentspace-desktop` | By an agent, as `agent`, from Git Bash | A bash script that runs `agentspace-desktop.ps1`, as `agentspace-touch` runs its own; LF line endings alone |
 | `agentspace-desktop-setup.ps1` | `C:\ProgramData\agentspace\agentspace-desktop-setup.ps1` | As SYSTEM or `agent`, with `-Check` or `-Install`; and by its task, as `agent`, at each sign-in | Makes and checks the signed-in desktop ([The signed-in desktop](#the-signed-in-desktop)) |
@@ -10295,6 +10297,9 @@ install writes `sshd_config`'s lines with its own.
 | The service `AmazonCloudWatchAgent` (LocalSystem, automatic, running) | The MSI; started by the ctl's `fetch-config -s`, and set to automatic by step 10 when it is not | Runs the agent |
 | `C:\ProgramData\agentspace\cloudwatch-agent.json` | `sync`'s install, step 10, only after the check after the install passed: the version pinned and the service running and automatic | The record: `box/windows/cloudwatch-agent.json` as last applied, so the next `sync` leaves an applied config alone |
 | `amazon-cloudwatch-agent.msi` in the temporary folder | `sync`'s install, step 10, briefly | The agent's download, about 81 MB; removed whatever happens next |
+| `C:\ProgramData\agentspace\dcv-restart`, `dcv-install.lock`, `dcv-start.lock`, and `dcv-work` while an install runs (E1.15-T01-S06) | DCV's install and start | A restart is still needed, as Unix seconds; the files that a running install and a running start have open; DCV's package ([The desktop's viewer (DCV)](#the-desktops-viewer-dcv)) |
+| `C:\ProgramData\agentspace\dcv.log` (E1.15-T01-S06) | DCV's install and start | Their lines, with the time in UTC (N18) |
+| `C:\Program Files\NICE\DCV\Server\`, the service `dcvserver` (LocalSystem, Manual) and SYSTEM's own registry values under `Software\GSettings\com\nicesoftware\dcv` (E1.15-T01-S06) | DCV's install, through `msiexec` and after it | The DCV server and its settings; on a GPU host alone |
 
 - **The state files are this boot's alone**, as Linux keeps them in `/run`: the boot task removes
   `lease-horizon`, `patched`, `patch-failed`, `last-active` and `busy` at every boot. **Every reader
@@ -10457,6 +10462,10 @@ ordinary program's ([The signed-in desktop](#the-signed-in-desktop)):
 |---|---|---|---|
 | `agentspace-desktop` | None: `agentspace-desktop` starts it for each command, and several run at once | `bin\agentspace-desktop.ps1 --worker <pipe name>` | None |
 | `agentspace-desktop-screen` | At `agent`'s sign-in | `agentspace-desktop-setup.ps1 -SignIn` | 10 minutes |
+
+**A GPU host has one more there, `agentspace-dcv-start`** (E1.15-T01-S06), at startup, as SYSTEM, with a limit of 10
+minutes, which runs `agentspace-dcv.ps1 -Start`. `agentspace-dcv.ps1 -Install` registers it and not `install.ps1`, so a host with no
+NVIDIA device never has it ([The desktop's viewer (DCV)](#the-desktops-viewer-dcv)).
 
 ### The boot task
 
@@ -10927,6 +10936,315 @@ so Git Bash converts no argument that looks like a path, and runs PowerShell 7 b
 arguments, exiting with its status. **The localswim CLI is built on the laptop for
 `windows/amd64`** (D94, D96) by `sync`'s step 7.
 
+### The desktop's viewer (DCV)
+
+**`agentspace-dcv.ps1` puts Amazon DCV's server on a Windows GPU host, so that a person can see the
+agents' desktop and use it** (E1.15-T01-S06, #0549; D206 V1 to V3, N2, N3, N5 and P4; D208 S3 to S6). It runs
+under PowerShell 7 named by its full path: a GPU host's full run starts `-Install` and `-Check`, each boot's task
+starts `-Start`, and a join of Tailscale starts `-Stop` and then `-Start` (#0560). It takes exactly one of the four.
+Any other arguments are one line on stderr and exit 2, with nothing done.
+
+| Form | Exit | Last line of stdout |
+|---|---|---|
+| `-Check` | 0 | `DCV check: passed; <what works>` |
+| `-Check` | 10 | `DCV check: failed; <everything that is wrong, joined by "; ">` |
+| `-Install` | 0 | `DCV install: done; <what was done>` |
+| `-Install` | 3010 | `DCV install: restart needed; <why>` |
+| `-Install` | 1 | `DCV install: failed; <why>` |
+| `-Start` | 0 | `DCV start: done; <what was done>` |
+| `-Start` | 1 | `DCV start: failed; <why>` |
+| `-Stop` | 0 | `DCV stop: done; no DCV server runs now; <what was done>` |
+| `-Stop` | 1 | `DCV stop: failed; <why>` |
+
+- **SYSTEM MAY run every form. The host's own `agent` MAY run `-Start` and `-Stop` alone**, since a join of Tailscale
+  runs over ssh as that account. It is the whole account, `<computer name>\agent`, as for `install.ps1`, never another
+  one that is named `agent`. Anybody else, and `agent` with `-Check` or `-Install`, gets one line on stderr and exit 1,
+  with nothing done.
+- **What either account leaves, the other can use**: `dcv.log` and the two lock files take the rules of
+  `C:\ProgramData\agentspace\`, full control for SYSTEM and for Administrators, and `agent`'s logon by its key is
+  elevated. Where `dcv.exe` does not tell `agent` how many viewers there are, the line says that it could not be told,
+  and the exit code is the same.
+- **The last line of stdout is always the answer**, and a caller MUST decide by the exit code, never by the
+  words.
+- **The script MUST NOT be a Run Command's own command.** SSM takes an exit of 3010 from it as an order to
+  restart the host and run the command again. It MUST be run as a child, whose exit code the command prints.
+- **A host with no NVIDIA device is skipped in one line**, with exit 0 from `-Check`, `-Install` and `-Start` (N5).
+  `-Stop` asks for no device, and stops a server wherever one runs. A device counts only while Windows has it present,
+  by a PNP device ID that starts `PCI\VEN_10DE`.
+- **DCV asks for no password** (V1), so **where it listens is its one guard**: port 8443 of `127.0.0.1`, and of
+  the host's Tailscale address when it has one, over TCP and over UDP, and nowhere else (D208 S5). DCV's own
+  default is every address of the host, so **the server MUST NOT be started before its addresses are set**.
+- **No address of the host's is ever printed or logged.** The lines say `loopback`, `the Tailscale address` and
+  `another address`, and whatever has the form of an address in a text that another program gave reads
+  `<address>`.
+- **`-Install` depends neither on the restart that NVIDIA's driver may still need nor on anybody signed in**, so
+  a full run MAY start it right after the driver's install, and one restart serves both.
+
+**The pin.** One version for every host. Each host fetches the file from AWS's own address, and no copy is kept
+in the repository.
+
+| Part | Value |
+|---|---|
+| DCV version | `2026.0-26285` |
+| DCV file | `https://d1uj6qtbmh3dt5.cloudfront.net/2026.0/Servers/nice-dcv-server-x64-Release-2026.0-26285.msi` |
+| DCV SHA-256 | `ad5872981048626af14049ac2961d2c9727bec8f6d525daa8798dafb798f144a` |
+| DCV size | 80,359,424 bytes |
+
+- **The link MUST be the version's own**, never the one without a version, whose file changes under the pin.
+- **DCV moves only by a change to this table and to the script's constants, together, in one commit.**
+  `box/windows/tests/test-agentspace-dcv.ps1` fails when the two differ, and MUST be run with the change. **A
+  moved pin is not shown working until a real GPU host has passed all four forms with it.**
+- **A moved pin needs an `-Install` on each host that has DCV.** A full run installs a part only when its check fails,
+  and `-Check` does not fail for another version: it stays 0, and its line names the version that is there and the
+  pinned one, or says that the version could not be told.
+
+**The settings.** They are values in the registry under
+`HKU\S-1-5-18\Software\GSettings\com\nicesoftware\dcv\<key>`, SYSTEM's own, since the server runs as SYSTEM.
+
+| Key | Name | Value | Why |
+|---|---|---|---|
+| `connectivity` | `web-listen-endpoints` | `['127.0.0.1:8443']`, with `'<the Tailscale address>:8443'` after it when there is one | Where the server listens over TCP: the one guard, above |
+| `connectivity` | `quic-listen-endpoints` | The same list | The same, over UDP |
+| `connectivity` | `enable-quic-frontend` | 1 | QUIC, which carries the picture over UDP: the highest frame rate over a long way (V3) |
+| `connectivity` | `idle-timeout` | 0 | A person who only watches is never disconnected. DCV's default is 60 minutes |
+| `security` | `os-auto-lock` | 0 | DCV's default, 1, locks the desktop when the last viewer leaves, and an agent cannot work on a locked desktop |
+| `session-management` | `create-session` | 1 | The server opens the console's session itself at each start |
+| `session-management\automatic-console-session` | `owner` | `agent` | Whose session it is |
+| `display` | `target-fps` | 60 | A cap. With none the L4 was at 99% for the picture alone, and a viewer saw fewer frames, not more |
+| `display` | `enable-client-resize` | 0 | A viewer's window never changes the agents' screen |
+| `display` | `console-session-default-layout` | `[{'w':<1920>, 'h':<1080>, 'x':<0>, 'y':<0>}]` | One screen of 1920 by 1080 (P4). Without it, and the next, DCV turned Windows' basic display on beside the GPU's, at 800 by 600 |
+| `display` | `max-num-heads` | 1 | Never a second screen |
+| `security` | `authentication` | `none` | No user name and no password (V1). It MUST be written last |
+
+**Two settings of DCV's are not set, and stay at DCV's defaults**: `security/allowed-http-host-regex`, `^.+$`, and
+`security/allowed-ws-origin-regex`, `^https://.+$`. A request whose `Host`, or a WebSocket whose `Origin`, does not
+match is answered 403; the second is DCV's guard against a web page that opens a connection to the server from
+somebody's browser. They are not narrowed because what the native viewer sends in the two is not known yet, and a wrong
+value would lock it out.
+- **Nobody SHOULD accept DCV's certificate in a browser.** The server asks for no password, so a browser that trusts it
+  is what such a page would need.
+- **`agentspace-operator desktop` opens the native viewer only**, never a browser.
+
+**The host's Tailscale address** is the first line of `tailscale.exe ip -4`, taken only while
+`tailscale.exe status --json` reads `Running` and the address is in `100.64.0.0/10`.
+- **Tailscale not installed, not joined, turned off or not running is no address, and no failure** (D208 S4): DCV
+  then listens on loopback alone, and `-Check`, `-Install` and `-Start` answer 0.
+- **Joined with no address now is no failure of `-Check` and of `-Install`** (D208 S4). DCV MUST then listen on loopback
+  over TCP and UDP, and on nothing else but the address in its own two lists, which MUST be the same in both, in
+  `100.64.0.0/10` and at port 8443; that address's listeners MAY be missing. Everything else is checked as ever. The line
+  of both says that the viewer has no Tailscale address now, and that a person reaches the desktop by the ssh tunnel.
+  - **`-Install` leaves the address of a server that runs as it is.** One that does not run is started on loopback alone,
+    since DCV cannot start on an address that the host does not have.
+  - **`-Start` still answers 1**, so that a join of Tailscale learns that the address did not come.
+- **An answer that cannot be read is a failure**, 10 from `-Check` and 1 from `-Start` and `-Install`.
+- **One bad answer of `dcv.exe` or `tailscale.exe` never causes an install or a restart of the server.** The version
+  is asked 3 times before it is unknown, and an unknown version is exit 1 with nothing installed. That Tailscale
+  has not joined MUST be answered twice in a row before `-Start` takes its address away from the server.
+
+**`-Check` changes nothing**: it makes no folder, writes no log line and leaves every file as it was. After the
+NVIDIA device it asks whether a restart that an install asked for in this boot is still to come, and whether an
+install still runs, by `dcv-install.lock` or by the msiexec of an install that died; each is exit 10 with only
+those words. It then passes only while all of these hold, and names each that does not:
+- **The service `dcvserver` runs**, and `dcv.exe describe-session console --json` gives the owner `agent` and the
+  status `running`.
+- **The license is EC2's for good**: `licensing-mode` is `EC2`, the product `dcv` is `licensed`, and its
+  `expiration-date` is empty. **A trial MUST NOT pass**: DCV opens a session on it too, for 30 days, and then does
+  not. The failure quotes DCV's three values.
+- **DCV's own processes listen on each address above over TCP and over UDP, and on no other address or port**, by
+  the host's own list, `netstat.exe -ano`, and the IDs of the processes whose names start `dcv`. Any other is
+  `DCV listens on another address (listeners: <count>)`, or `another port`.
+- **Every setting of the table holds its value and its kind**, the two lists of addresses among them, and is named
+  as `<key>/<name>` when it does not.
+- **The next boot would start it so**: the service's start is Manual, and its recovery and the boot's task are those
+  below.
+
+**A server that is older than NVIDIA's driver is no failure of `-Check`** ([below](#a-server-older-than-its-driver)):
+it stays 0, and its line says that the server is older, or that this is not known. It MUST NOT become 10: a full run
+checks every part before it installs any, and installs only what was missing then, so a check that began to fail once
+the driver was in would fail that run.
+
+**`-Check` ends within 60 seconds.** Its waits are at most 16 seconds for Windows' answers about the devices and
+this boot's start together, 10 for `dcv.exe`, 5 for each of `tailscale.exe`'s two answers, 5 for `netstat.exe`,
+5 for `schtasks.exe` and 5 for `sc.exe`, which gives the server's process: 51 in all, and PowerShell's own start. The
+driver's date is asked of Windows in what is left of the 16. Each program's figure holds the 2 seconds that it gets
+to end in once it is stopped with its children.
+
+**What `-Install` does**, in this order, one line per step to `C:\ProgramData\agentspace\dcv.log`. It holds
+`C:\ProgramData\agentspace\dcv-install.lock` open, shared with nobody, until its process ends. A second one meanwhile
+tries for about 3 seconds, and is then exit 1 with nothing done.
+
+1. **What an earlier install left goes first**: the folder `dcv-work`. While Windows Installer is busy, by its own
+   mutex `Global\_MSIExecute`, and that folder was made in this boot, the msiexec of an install that died still runs:
+   nothing of the folder is deleted, and the answer is exit 1 with nothing started. No program outlives a restart, so
+   a folder from before this boot is no install that runs, for any form. A folder that cannot be removed is a
+   warning on stderr and in the log, and exit 1 only when there is something to install.
+2. **A restart that is still to come is answered 3010 again** (N2), with nothing started:
+   `C:\ProgramData\agentspace\dcv-restart` was last written at or after this boot's start. It is written as soon as
+   msiexec asks for the restart, so that a step that fails after that does not lose it. One from before this boot is removed and counts for nothing.
+3. **The pinned version is installed when it is not there**, decided by its build's number, 26285, in Windows' own
+   list of what is installed, and by `dcv.exe version` when that list does not name it. Another version is installed
+   over. **With no service `dcvserver`, DCV is not there**, whatever the two say.
+   - **2 GiB MUST be free on `C:`**, checked before any download.
+   - **The package is downloaded into `dcv-work`** in at most 3 tries, 600 seconds to connect and 60 for a stall, and
+     **its SHA-256 is checked before anything opens it**.
+   - **With no service, any build of DCV Server that Windows still lists is removed first**, by `msiexec /x <product
+     code> /quiet /norestart`, once the package's hash is right, so that a failed download leaves the host as it was. An
+     install that was cut off can leave a host so. Tried on a real host, 2026-12-26: over such a package a plain
+     `msiexec /i` exited 1603, and so did one with `REINSTALL=ALL REINSTALLMODE=vomus`; the removal exited 0 in 10
+     seconds, and the plain install after it exited 0 in 16, with the service there and Manual. The product code is the
+     name of the package's own key in Windows' list, and is taken only when it is a GUID in braces. A removal's exit
+     codes mean what an install's do, below, but that after its restart an `-Install` puts DCV in.
+   - **It is installed with** `msiexec /i <package> /quiet /norestart DISABLE_SERVER_AUTOSTART=1
+     AUTOMATIC_SESSION_OWNER=agent`, **waited for with no limit: an install MUST NOT be stopped half way.** What it
+     leaves running cannot write to the script's stdout.
+   - **`DISABLE_FIREWALL=1` MUST NOT be given.** Against its name it adds the inbound rule for port 8443.
+   - **0 is installed. 3010 and 1641 are a restart needed**: steps 4 and 5 are done, the server is not started, and
+     the next boot's task starts it. **1618**, another install holding Windows Installer, is tried again every 15
+     seconds for 5 minutes, and is then exit 1. Any other is exit 1 with the number.
+4. **An inbound firewall rule named `NICE DCV Server (In)` is removed.** Nothing of the host's is open to the network
+   (D208 S6), and DCV's traffic comes in through Tailscale's own.
+5. **What has another value than it should, or none, is put right**, with the server stopped first when it runs and a
+   setting or a list is wrong. **The order MUST stay this one**, since a server that asks for no password and has no list
+   of addresses listens on every address of the host, and Windows itself can start it whenever this ends half way:
+   - The service's start is set to Manual. When that fails, the next step is done all the same, and the answer is then
+     exit 1.
+   - Each of the two lists of addresses that is absent, or holds anything but loopback and one address of
+     `100.64.0.0/10` at port 8443, is written as loopback alone. One that is right in this way is left, and step 6
+     writes the Tailscale address.
+   - The other settings are written, `authentication` the last.
+   - The service's recovery is set to a restart after 5, 5 and 10 seconds, an exit of its own counting as a failure and
+     the count going back to 0 after a day, and the boot's task is registered.
+6. **`-Start`'s work**, below.
+
+**On a host where all is right, `-Install` changes nothing and does not restart the server**, since a person may be
+connected.
+
+**What `-Start` does.** It is safe at any time. It answers exit 1, with nothing started, when DCV is not installed,
+while a restart is still to come, while an install runs, which starts DCV itself, or while another `-Start` or a
+`-Stop` holds `C:\ProgramData\agentspace\dcv-start.lock`.
+1. **It waits for a Tailscale that has joined and has no address yet**, for at most 75 seconds. A Tailscale whose
+   service does not run, or that says nothing of having joined, is waited for as long, since at a boot it can be a
+   moment too, and is then no address and no failure.
+2. **It writes the two lists of addresses when they differ**, with the server stopped, and starts the server when it
+   does not run. **A server that runs is restarted when its addresses changed**, with a viewer connected or not,
+   and the line says which: `no viewer was connected`, `a viewer was connected and lost its connection`, or
+   `whether a viewer was connected could not be told`. **The one other cause is a server that is older than NVIDIA's
+   driver**, and only while nobody is connected ([below](#a-server-older-than-its-driver)).
+3. **It looks until DCV listens where it should and nowhere else**, for at most 35 seconds, and is exit 1 with what
+   is wrong when it does not. **A server that still listens on another address is then stopped, never left running so**
+   (D208 S5), as `-Stop` stops one. The line says so, and it stays down until the next `-Start` or `-Install`. Another
+   port of the right addresses is exit 1 and stops nothing.
+4. **When Tailscale's address is still not known after the wait**, a server that runs is left as it was, and one that
+   does not is started on loopback alone. Both are exit 1. A server that runs with a list that step 5 of `-Install`
+   would not leave is stopped, and gets loopback alone too.
+
+**`-Start` ends within 180 seconds**, with a server that hangs too: its limits come to at most 170, and PowerShell's own
+start. They are 80 for the wait and its last answer, 5 for another `-Start` or `-Stop`, 10 for `dcv.exe`, 10 for the
+server's stop, 5 for `sc.exe` to give its process, 5 for that process's end, 5 for the start and 8 for the last look:
+128. When that look finds the server on another address, the stop that lasts takes 42 more, below. **The wait was 120
+seconds before that stop was added**, and was shortened so that both fit.
+
+**What `-Stop` does.** It is 0 when no DCV server runs after it: also when none ran, or DCV is not installed. It is 1
+when the server could not be ended, and, with nothing stopped, while an install runs, which starts DCV itself, or while
+a `-Start` or another `-Stop` holds `dcv-start.lock`. It changes no setting, and the next `-Start` brings DCV back.
+- **It stops the server as `-Start` does**, and ends one that hangs.
+- **It then looks for 12 seconds more**, whatever stopped the server: Windows starts one that crashed or was ended again
+  after 5 or 10 seconds. One that comes back is asked to stop, after which Windows starts it no more, and the line says
+  so. One that comes back and does not stop is exit 1.
+- **The service's recovery is never changed**, so a `-Stop` that dies half way leaves nothing to put right.
+- **A `-Start` that still waits for Tailscale's address holds no lock**, and starts the server when its wait ends, after a
+  `-Stop` too.
+
+**`-Stop` ends within 60 seconds.** Its limits come to at most 52, and PowerShell's own start: 5 for this boot's start,
+which it asks for only while Windows Installer is busy beside a `dcv-work`, 5 for the lock, and the stop that lasts, 42:
+10 for the server's stop, 5 for `sc.exe` to give its process, 5 for that process's end, the 12 seconds, and 10 to stop
+one that came back.
+
+**A server that does not stop is ended.** Before the settings or the addresses are written, by `-Install` or by
+`-Start`, the server gets 10 seconds to stop. An `sc.exe` that gives no answer only means that it has not stopped yet.
+Past the 10 seconds its process is ended, by the process ID that `sc.exe queryex dcvserver` gives and never by a name,
+and gets 5 seconds to be gone. What there is to write is then written at once, since the service's recovery starts an
+ended server again after 5 seconds, the server is started, and the line ends with `it did not stop in 10 seconds, so it
+was ended`. A server that cannot be ended is exit 1, with nothing written.
+
+**Why a task and not the service's own start.** After a boot DCV started a second before Tailscale had its address,
+could not listen on it, and stopped (event 7024, exit 101). A dependency on Tailscale's service was not enough,
+since that service runs before it has an address. The recovery alone started it again 5 seconds later, and it stays
+set beside the task.
+
+**The license is read from a bucket of AWS's, with the host's own role.** On a Windows host the role allows
+`s3:GetObject` on `dcv-license.<region>` ([The stack](#the-stack)). **Without it DCV falls to a trial of 30 days**,
+which `-Check` fails.
+
+**Seen on a real host**, a `g6.xlarge` with Windows Server 2025, 2026-12-25, **by hand and not with this script**:
+- **`msiexec` exited 0 after 24 seconds**, with no restart asked for, and `DISABLE_FIREWALL=1` added
+  `NICE DCV Server (In)`.
+- **The license read `EC2`, `licensed`, with no end**, with the policy put on the role by hand.
+- **The listeners were loopback and the Tailscale address on 8443, TCP and UDP**, and 39 seconds after a boot, with
+  the recovery set, they were right again.
+- **With the two display values DCV's own display was the only screen**, 1920 by 1080 at 60 Hz, from 23 to 100 seconds
+  after a boot.
+- **Terry's look, from the laptop over Tailscale**: no user name and no password asked, QUIC over UDP with a round
+  trip of 22.9 ms, 26 to 36 frames a second with no cap and the GPU at 99%, and 55 to 61 with the cap of 60. The viewer
+  shows a certificate that the server made itself, which the viewer asks about.
+
+**This script passed its live run on that host**, 2026-12-26:
+- **A clean `-Install` took 20.9 seconds**, a second one changed nothing, and `-Check` was 0 after three restarts of the
+  host, at 30 to 54 seconds after the boot, with no failed start and no hang.
+- **With the service taken away and all else left**, as by an install cut off half way, `-Install` was 0 in 31.7 seconds.
+- **On a server that really hung**, `-Start` was 0 in 20.6 seconds, and `-Stop` 0 in 23: Windows had started the server
+  again, and it was stopped once more.
+- **As `agent` over ssh** `-Stop` and `-Start` were 0, on a server that hung too, and the settings and the four listeners
+  were right after them.
+- **The server's process, ended five times in a row**, listened on both addresses again after 10.8 to 11.6 seconds each
+  time, by the recovery alone.
+
+**Not seen on a real host**: an msiexec that asks for a restart (3010), a viewer's connection lost to a restart for
+changed addresses, the stop of a server on another address, a real loss of power during an install, and a host whose
+Tailscale has joined and gives no address. Nor `-Check` while a viewer is connected.
+
+#### A server that hangs when Tailscale comes up
+
+**DCV's server can hang when Tailscale comes up under it, and the fault is Amazon's.** Counted on a real host,
+2026-12-26: Tailscale's service was stopped for 3 seconds and started again under a server that ran.
+
+| The server listened on | Hung |
+|---|---|
+| Loopback and the Tailscale address | 9 of 18 |
+| Loopback alone | 1 of 10 |
+
+- **A hung server gives no answer** to `dcv.exe`, nor to `sc.exe stop` for up to 30 seconds. That is why one that does not
+  stop is ended.
+- **It takes memory until it crashes.** One that was left alone took 12.3 GB and crashed 48 seconds after it had passed
+  500 MB, and Windows had it on both addresses again at 59 seconds.
+- **It is not harmless to the agents.** On that host of 16 GB, idle but for a light workload, no program failed, and 2.4 GB
+  was all that could still be taken at the lowest reading. Agents that need much memory at that moment can be refused it.
+
+**What follows from it:**
+- **A join and an install of Tailscale MUST run `-Stop` first, and `-Start` after** (D208 S4; #0560), so that no server runs
+  while Tailscale comes up. A `-Stop` that is not 0 means that one may run.
+- **Tailscale MUST NOT update itself on a host** (architect, 2026-12-26, for #0560): its version is agentspace's pin, so its
+  service starts at a boot, where `-Start` waits for the address, and at those two.
+- **An address that comes later than the 75 seconds of `-Start` finds DCV on loopback alone**, and `-Check` is then 10,
+  until the next `-Start`. Tailscale has then come up under a server that ran, the 1 in 10 of the table.
+- **A Tailscale that fails and starts again by itself is not covered.** The picture is then lost for about a minute.
+
+#### A server older than its driver
+
+**A server that started with no working NVIDIA driver gives its own display 25 Hz alone**, and a program that waits for
+the screen would draw at 25 frames a second. Seen on a real host, 2026-12-26, whose driver was installed under a DCV that
+ran; a restart of the server brought 60 Hz back in the same boot.
+- **It is told by two times**: `DEVPKEY_Device_InstallDate` of the display device whose ID starts `PCI\VEN_10DE`, the
+  newest when there is more than one, and the start of the server's process. The server is older when that date is the
+  later one. The date does not move at a restart of the host. **A time that cannot be read is `not known`, never older.**
+- **`-Start` and `-Install` then restart the server only while nobody is connected and the driver's device works**, and
+  the line says `the server was restarted for a newer NVIDIA driver`. With a viewer connected, or when that cannot be
+  told, or while the device does not work, they leave it, stay 0, and the line says that it is older and why it was left.
+- **A full run that installs the driver under a DCV that was right already does not mend it**, since it runs no
+  `-Install` of a part whose `-Check` passed. **A restart of the host does, and so does a restart of DCV's service**, for
+  which `-Start` is enough while nobody is connected. An install of the driver that asks for a restart of the host needs
+  nothing more.
+
 ### The token push to a Windows host
 
 **The laptop's side of the push is [The token push](#the-token-push)'s, unchanged, but for the zone
@@ -11130,6 +11448,7 @@ keeper's test
 | `agentspace-patch.ps1` | `AGENTSPACE_PATCH_STATE`, `AGENTSPACE_PATCH_FACTS` | The state folder, which holds the markers, `last-patch-reboot` and `patch.log`; and Windows Update and the session probes: a JSON file holding `boot`, `result` (`ok` or `failed`), `restart_needed`, a boolean, `logins_since_boot`, a count, and `workers`, a count. **It calls no Windows Update API and starts no tools, and in place of `shutdown.exe /r` it writes `restart` in the state folder**, in `poweroff`'s form |
 | `install.ps1` | `AGENTSPACE_INSTALL_ONLY` set to `sshd-config`, `AGENTSPACE_SSHD_CONFIG`, `AGENTSPACE_SSHD_TEST_PROGRAM` (architect, 2026-11-26, for v0.12-T02, pin P18) | Steps 1 to 8, 10 and 11, which it skips, running step 9's edit alone; the `sshd_config` file, beside which the CA file is `agentspace_ca.pub`; `sshd.exe -t -f <file>`, by the program named, given the temporary file's full path as its one argument, whose exit 0 means valid; and **`sshd -T` for the `PerSourcePenalties` probe, by the same program given the one argument `-T`, whose stdout stands for `sshd -T`'s**: the probe reads the keyword from it, a `persourcepenaltyexemptlist` line meaning the host's sshd knows it (architect, 2026-11-26, for v0.12-T02, pin P17). **In place of restarting sshd and of step 7's check, it writes `sshd-restarted` beside the file**, in `poweroff`'s form, and it exits with step 9's status and prints its lines. **Step 9's CA check runs for real under it** (D181 H2): the CA file MUST be one `ssh-ed25519` key on one line, and `C:\Windows\System32\OpenSSH\ssh-keygen.exe`, which the seam does not replace, reads only that file |
 | `agentspace-boot.ps1` | `AGENTSPACE_IDLE_STATE`, `AGENTSPACE_PATCH_STATE` (pin P17; its markers, its log and its facts as named here, architect, 2026-11-26, for v0.12-T02, pin P18) | The state folders: `lease-horizon`, `last-active` and `busy` are removed from the first, and `patched` and `patch-failed` from the second, where `last-patch-reboot` is kept and `boot.log` is written. **In place of growing `C:` and of starting the patch task, it writes `partition-grown` and `patch-started` in the second folder**, each in `poweroff`'s form, **and in place of the proof file it stamps `alive` in the second folder** (D156 T9), and it exits 0 |
+| `agentspace-dcv.ps1` | `AGENTSPACE_DCV_STATE`, `AGENTSPACE_DCV_FACTS` (E1.15-T01-S06) | The state folder, which holds `dcv.log`, `dcv-restart`, `dcv-install.lock`, `dcv-start.lock` and `dcv-work`; and everything of Windows: a JSON file holding `dcv`, `tailscale`, `netstat` and `msiexec`, each the path of a program's stand-in, `sha256`, 64 lower-case hex digits in place of the pin's, and `host`, the path of a PowerShell file that the script reads in and that defines every function named `*-AgentspaceHost*`. **Those functions are the only ones that touch Windows itself** (its services, registry, tasks, firewall, devices, processes, Windows Installer and the download), **and the script's own are never defined under the seam**, so a run under it cannot reach the machine's. Each path MUST be a full one inside the facts file's own folder, or the facts cannot be read. The waits are others: 15 seconds for a program's answer, 4 for Tailscale's address, 2 for the server's stop, for its end, for its start, for the look for one that comes back and for a busy Windows Installer, a fifth of a second between asks, and none between downloads |
 | `agentspace-touch.ps1` | `AGENTSPACE_ALIVE_FILE`, `AGENTSPACE_TOUCH_SECONDS` (E1.05-T01-S02; for `box/windows/tests` alone, D63; each alone or both) | The proof file's path, and the seconds between stamps (300 unless 1 to 6 digits and not 0). Unset or empty, each is its default, and no task, script or file the install puts on a host sets either. The script has no account guard, since it stamps the file only and runs as whoever calls it |
 | `agentspace-desktop.ps1` | `AGENTSPACE_DESKTOP_SIGNED_IN`, `AGENTSPACE_DESKTOP_CONNECTION`, `AGENTSPACE_DESKTOP_WORKER`, and `agentspace-touch.ps1`'s two (E1.15-T01-S05; each alone or together) | Whether anybody is signed in, `yes`, `no`, `here` for a caller already on the desktop, or `other`, which is `yes` for a caller that counts as whoever it is, where with `yes` it counts as `agent`; the ID of the process whose end means that the ssh connection was lost, in place of the nearest ancestor whose name begins with `sshd`, one that has ended counting as lost; and the task's start, `child` for a worker started as the client's own child process, `none` for one that never starts. The pipes, the bytes, the exit codes and the loss of a client are the real ones. It has no account guard, since it changes nothing on the machine |
 | `agentspace-desktop-setup.ps1` | `AGENTSPACE_DESKTOP_SETUP_STANDIN` (E1.15-T01-S05) | Every function that touches the machine: it names a file that is dot-sourced in their place, and none of the real ones is then defined. With it unset the script refuses to run as anyone but SYSTEM or the machine's own `agent` |
@@ -11152,6 +11471,11 @@ keeper's test
   `<script>: without its test seam it runs only as <account>; nothing was done` and exits 1, having
   done nothing. So a test that forgot its seam cannot patch, restart or power off the laptop, and
   on a host the guard costs nothing.
+- **`agentspace-dcv.ps1` refuses as anyone but SYSTEM, and but the machine's own `agent` for `-Start` and `-Stop`**
+  (E1.15-T01-S06), with `agentspace-dcv: without its test seam it runs only as SYSTEM, and as agent for -Start and -Stop
+  alone; nothing was done`. It reads the form before its guard, with no effect. **It MUST NOT be started on
+  the laptop without its whole seam, not even to show that it refuses**: DCV and Tailscale may really be installed
+  there. So the cases that show its refusals run a copy cut right after its guard, which holds nothing else of it.
 - **On a host, `shutdown` and `sshd` are named by full path**, `C:\Windows\System32\shutdown.exe`
   and `C:\Windows\System32\OpenSSH\sshd.exe`, as PowerShell 7 is (pin P18 of v0.12-T02), never
   by bare name (pin P13): a SYSTEM task's `PATH` is the machine's, which the install extends with
@@ -11277,6 +11601,7 @@ operator sends and how it reads the answers; only the live check shows a Windows
 | The `sshd_config` edit: the lines at the top, a block anywhere replaced, every other line byte for byte, no write and no restart when unchanged, a begin line with no end refused with the file unchanged, a failed test keeping both files, and the `PerSourcePenaltyExemptList` line written when the probe's output holds the keyword and not otherwise (pin P17) | `box/windows` test, E0.12-T03-S07 |
 | The restart rule: no restart after a login this boot, with a worker running, or within 15 minutes of the last; a restart otherwise, with no marker; `patch-failed` on a failed result | `box/windows` test, E0.12-T03-S07 |
 | PowerShell 7 from the pinned release: the same three constants and the same function in `install.ps1` and `bootstrap.ps1`, each call under the check that keeps a PowerShell 7 in place, no winget and no newest release; the MSI installed with the hash given, refused with a hash that differs or no such asset, each refusal installing nothing (D103) | `box/windows` test, E0.12-T05-S03; a new host's first provisioning run reaching `ready` with it, live, D103's clean rerun |
+| DCV's check, install, start and stop: the listeners over TCP and UDP and no other, the license, each setting, the restart and the install still to come, the hash before anything opens the package, msiexec's exact arguments and exit codes, the settings before the first start, the wait for Tailscale, a host that has not joined, a server left alone when nothing changed, and the seam set in part refused; the role's policy for the license, on a Windows host alone | `box/windows` test and `agentspace-sync`'s test of the template, E1.15-T01-S06; the real server on a GPU host, live, D207 L5 |
 | The CloudWatch agent's pin: `install.ps1`'s three constants the table of [Which CloudWatch agent a host gets](#which-cloudwatch-agent-a-host-gets), each matched by its shape first; `bootstrap.ps1` holding none; `box/windows/cloudwatch-agent.json` byte for byte that section's block | `box/windows` test, E1.0-T00-S03 |
 | The agent's step 10 (D121, option A): the script's one call of `Install-AgentspaceCloudWatchAgent` exactly, its 12 arguments (plant `W-CALLARGS`), between steps 9 and 11 (`W-PLACE`), the function naming no URL, program, path or service of its own (`W-OWNPATH`); a host with none installing (the download from the version-pinned URL, the hash checked before `msiexec`, the exact `msiexec` and ctl calls, the record written, `(installed)`); a hash that differs refusing with no `msiexec` and no ctl, the file removed; left alone when pinned, applied, running and automatic; another version replaced; a record that differs re-applied; a manual start type set to `Automatic`; a stopped service applied again (`W-STOPPED`); `msiexec`'s 3010 an install (`W-3010`) and any other non-zero exit its reason (`W-MSIEXIT`); each failure, the staged config missing and `Set-Service` failing among them, its warning alone on stderr; the two checks after the install (`W-CHECK`); the record written after a success (`W-RECORD-NEVER`) and only after the check passes (`W-RECORD-EARLY`); the new code parsing under Windows PowerShell 5.1 | `box/windows` test, E1.0-T00-S03 |
 | The ctl's output drained (D121, as amended at the review): with a ctl stand-in that writes on both streams, a success putting the `Installed:` line alone on stdout, and a failure the step's warning alone on stderr and none of the ctl's lines on stdout | `box/windows` test, E1.0-T00-S03; plant `W-PASSTHROUGH` |
@@ -11353,7 +11678,7 @@ one (P13, architect, 2026-11-20, for v0.07-T01; [deploy](#deploy), step 4).
   P1 and P3) the role holds no managed policy**: `ManagedPolicyArns` is
   gone, and with it the AWS managed policy `AmazonSSMManagedInstanceCore`, which the role held
   until then. It held two inline policies from then on, and **holds three from E1.14-T01-S05** (#0526;
-  D197 K3). Its `Properties` hold, after `AssumeRolePolicyDocument` and before `Tags`, exactly:
+  D197 K3), and **a fourth on a Windows host alone from E1.15-T01-S06** (#0549). Its `Properties` hold, after `AssumeRolePolicyDocument` and before `Tags`, exactly:
 
   ```yaml
         Policies:
@@ -11397,6 +11722,16 @@ one (P13, architect, 2026-11-20, for v0.07-T01; [deploy](#deploy), step 4).
                 - Effect: Allow
                   Action: sns:Publish
                   Resource: !Sub arn:aws:sns:us-east-2:${AWS::AccountId}:agentspace-requests.fifo
+          - !If
+            - IsWindows
+            - PolicyName: dcv-license
+              PolicyDocument:
+                Version: "2012-10-17"
+                Statement:
+                  - Effect: Allow
+                    Action: s3:GetObject
+                    Resource: !Sub arn:${AWS::Partition}:s3:::dcv-license.${AWS::Region}/*
+            - !Ref AWS::NoValue
   ```
 
   - **`cloudwatch-agent-metrics` is the CloudWatch agent's, from E1.0-T00-S03 (#0287; D120,
@@ -11426,6 +11761,11 @@ one (P13, architect, 2026-11-20, for v0.07-T01; [deploy](#deploy), step 4).
     keeper](#requests-to-the-keeper)). The topic is in us-east-2 whatever region the host is in, so the
     policy names that region and not the stack's.
     It allows nothing on the queue the topic feeds, which a host MUST NOT be able to read.
+  - **`dcv-license` lets Amazon DCV's server read its license, and allows one action on the objects of one
+    bucket**, AWS's own, in the host's region (E1.15-T01-S06, #0549; [The desktop's viewer
+    (DCV)](#the-desktops-viewer-dcv)). The condition `IsWindows` chooses it, and on a Linux host `AWS::NoValue`
+    stands in its place, so **a Linux stack's role and change set gain nothing**. Every Windows host's role holds
+    it, one with no GPU among them, since a stack has no parameter that says whether its host has one.
   - **Why the role allows only this:** a project's agents run on the host, and any process there
     can use the role. Until #0283 the managed policy let them read every Parameter Store parameter
     in the account (D119). Session Manager (the tunnel behind ssh) and Run Command (the patch
@@ -11433,7 +11773,7 @@ one (P13, architect, 2026-11-20, for v0.07-T01; [deploy](#deploy), step 4).
     for, and every `ssm:` action the managed policy granted beyond `UpdateInstanceInformation`
     serves State Manager, Inventory, Patch Manager, Distributor or Parameter Store, none of which
     agentspace uses. A call outside the thirteen actions the three policies allow is denied (twelve
-    and two until #0526).
+    and two until #0526), and on a Windows host outside those and `dcv-license`'s one.
   - **An `AccessDenied` for `ssm:ListInstanceAssociations` in the SSM agent's log is expected, and
     is not a fault.** The agent polls State Manager for associations, agentspace makes none, and
     the refused poll touches neither sessions nor Run Command.
@@ -11459,6 +11799,13 @@ one (P13, architect, 2026-11-20, for v0.07-T01; [deploy](#deploy), step 4).
   - **The first update of each stack after #0526's install changes the role's `Policies` alone**, in
     place, and replaces nothing (D197 K3); every later `deploy` of that stack is empty again. Until
     then `agentspace-ask` on that host is refused by AWS.
+  - **The first update of a Windows stack after #0549's install changes the role's `Policies` alone**, in place, and
+    replaces nothing; every later `deploy` of that stack is empty again, and a Linux stack's is empty from the first.
+    Until then DCV on that host has a trial of 30 days.
+    - **A policy named `dcv-license` that was put on the role by hand SHOULD be taken off before that update**, since
+      CloudFormation does not know of it: what an update does with a policy of the same name that is there already
+      was not seen live. **It MUST be taken off before the stack is retired without that update**, since IAM deletes no
+      role that still holds a policy, and the stack's deletion would fail.
   - **No agentspace program calls CloudWatch or Systems Manager from a host**: the agents on each
     host do, with the instance's role. `agentspace-ask` is the one agentspace program that calls AWS
     from a host, and it calls Amazon SNS alone. The operator's own calls ([Calls by
@@ -11535,7 +11882,7 @@ CloudWatch call for the agent. **#0283's role and options add two** (D134): deta
 from each stack's role at its first update after the install (`iam:DetachRolePolicy`), and
 setting the instance's metadata options (`ec2:ModifyInstanceMetadataOptions`), both of which
 today's administrator sign-in already has; its second inline policy is put with the same
-`iam:PutRolePolicy`, and so is #0526's third. **The stack `agentspace-requests` adds the rights to
+`iam:PutRolePolicy`, and so are #0526's third and #0549's `dcv-license`. **The stack `agentspace-requests` adds the rights to
 make it once** (D197 K2): an SNS topic, an SQS queue with its policy, and a subscription. **The
 request watch adds the rights to read that queue** (D197 K5): `sqs:GetQueueUrl`,
 `sqs:ReceiveMessage` and `sqs:DeleteMessage`. Today's administrator sign-in already has them all.

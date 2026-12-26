@@ -263,6 +263,22 @@ function Test-WtCase {
 # What every seam-in-part case asserts: exit 1, the message on stderr, nothing written. $Variables MUST
 # be the row's names in the order operator.md's table gives them: the message is one stderr line, the
 # row's names joined with ', ' in that order (pin P13 of v0.12-T03).
+# A copy of a guarded script cut right after its account guard, in the throwaway home, for a script that
+# MUST NOT be started on the laptop without its seam (agentspace-dcv.ps1, #0549: DCV and Tailscale may
+# really be installed there). It holds the script's own text up to the end of the guard and then exit 99,
+# so a run shows what the script answers before it does anything, and nothing after the guard is in it.
+function New-WtGuardOnlyCopy {
+  param([Parameter(Mandatory)]$TestHome, [Parameter(Mandatory)][string]$Path)
+  $parseErrors = $null
+  $ast = [System.Management.Automation.Language.Parser]::ParseFile($Path, [ref]$null, [ref]$parseErrors)
+  if (@($parseErrors).Count -gt 0) { throw 'Not cut: the script does not parse' }
+  $guard = @($ast.EndBlock.Statements | Where-Object { $_ -is [System.Management.Automation.Language.IfStatementAst] -and $_.Clauses[0].Item1.Extent.Text.StartsWith('-not $underSeam -and ', [StringComparison]::Ordinal) })
+  if ($guard.Count -ne 1) { throw ('Not cut: the script MUST hold one account guard, and holds {0}' -f $guard.Count) }
+  $copy = Join-Path $TestHome.Root ('guard-only-' + [IO.Path]::GetFileName($Path))
+  Write-WtText -TestHome $TestHome -Path $copy -Text ($ast.Extent.Text.Substring(0, $guard[0].Extent.EndOffset) + "`r`nexit 99`r`n")
+  return $copy
+}
+
 function Assert-WtSeamRefusal {
   param([Parameter(Mandatory)]$Result, [Parameter(Mandatory)][string]$ScriptName, [Parameter(Mandatory)][string[]]$Variables)
   Assert-Wt ($Result.ExitCode -eq 1) ("A seam set in part MUST exit 1, got {0}. stderr: {1}" -f $Result.ExitCode, $Result.Stderr)
