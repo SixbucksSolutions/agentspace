@@ -233,9 +233,9 @@ function Assert-WtPinRefused {
 # that no plant is meant to fail (target\runs\windows\plants\table.md lists both).
 $cwNames = @('CloudWatchAgentVersion', 'CloudWatchAgentMsiSha256', 'CloudWatchAgentBase')
 $cwFunction = 'Install-AgentspaceCloudWatchAgent'
-$cwHelpers = @('Install-AgentspaceCloudWatchAgent', 'Get-AgentspaceCloudWatchState', 'Invoke-AgentspaceProgram', 'Invoke-AgentspaceProgramLimited', 'ConvertTo-AgentspaceArgument', 'Test-AgentspaceSameBytes', 'Copy-AgentspaceFile', 'Write-AgentspaceOut', 'Write-AgentspaceError')
+$cwHelpers = @('Install-AgentspaceCloudWatchAgent', 'Get-AgentspaceCloudWatchState', 'Invoke-AgentspaceProgram', 'Invoke-AgentspaceProgramLimited', 'ConvertTo-AgentspaceArgument', 'Test-AgentspaceSameBytes', 'Copy-AgentspaceFile', 'Write-AgentspaceOut', 'Write-AgentspaceError', 'Write-AgentspaceWarning')
 $cwCallArgs = '$CloudWatchAgentVersion $CloudWatchAgentMsiSha256 $CloudWatchAgentBase (Join-Path $PSScriptRoot ''cloudwatch-agent.json'') $cloudWatchRecord $cloudWatchMsiexec $powershell51Path $cloudWatchCtl $cloudWatchVersionFile $cloudWatchService $cloudWatchCtlLimitSeconds $cloudWatchServiceWaitSeconds'
-$cwWarningBody = '{ Write-AgentspaceError (''install.ps1: warning: the CloudWatch agent was not set up: '' + $_.Exception.Message + ''; memory is not reported, the host is usable, and the next sync tries again'') }'
+$cwWarningBody = '{ Write-AgentspaceWarning (''install.ps1: warning: the CloudWatch agent was not set up: '' + $_.Exception.Message + ''; memory is not reported, the host is usable, and the next sync tries again'') }'
 $cwRuns = @{}
 # The service name every run case passes in place of install.ps1's $cloudWatchService (AmazonCloudWatchAgent): a
 # name no machine has, so that a driver which ever reached the laptop's service controller would find nothing and
@@ -1291,10 +1291,15 @@ try {
     Assert-WtEqual $exits.Count 0 'The exit statements in the catch'
     Assert-WtEqual (Format-WtPinText $try.CatchClauses[0].Body) $cwWarningBody 'The catch'
   }
-  Test-WtCase 'CloudWatch (call) [W-STREAM]: the catch writes its one warning with Write-AgentspaceError, which goes to stderr, never Write-AgentspaceOut' {
-    $try = Get-WtCwTry -Ast (Get-WtScriptAst -Name 'install.ps1')
+  Test-WtCase 'CloudWatch (call) [W-STREAM]: the catch writes its one warning with Write-AgentspaceWarning, which goes to stderr through Write-AgentspaceError, never Write-AgentspaceOut' {
+    $ast = Get-WtScriptAst -Name 'install.ps1'
+    $try = Get-WtCwTry -Ast $ast
     $cmds = @($try.CatchClauses[0].Body.FindAll({ param($n) $n -is [System.Management.Automation.Language.CommandAst] }, $true) | ForEach-Object { $_.GetCommandName() } | Where-Object { $null -ne $_ })
-    Assert-WtEqual ($cmds -join ',') 'Write-AgentspaceError' 'The commands the catch runs'
+    Assert-WtEqual ($cmds -join ',') 'Write-AgentspaceWarning' 'The commands the catch runs'
+    $writer = @($ast.FindAll({ param($n) $n -is [System.Management.Automation.Language.FunctionDefinitionAst] -and $n.Name -ieq 'Write-AgentspaceWarning' }, $true))
+    Assert-WtEqual $writer.Count 1 'The definitions of Write-AgentspaceWarning'
+    $inner = @($writer[0].Body.FindAll({ param($n) $n -is [System.Management.Automation.Language.CommandAst] }, $true) | ForEach-Object { $_.GetCommandName() })
+    Assert-WtEqual ($inner -join ',') 'Write-AgentspaceError' 'The commands Write-AgentspaceWarning runs'
     $ok = @($try.Body.FindAll({ param($n) $n -is [System.Management.Automation.Language.CommandAst] -and $n.GetCommandName() -ieq 'Write-AgentspaceOut' }, $true))
     Assert-WtEqual $ok.Count 1 'The step''s Installed: line is written with Write-AgentspaceOut, once'
   }

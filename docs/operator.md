@@ -2291,7 +2291,7 @@ Windows spec's choice it rests on (N3 to N23; architect, 2026-11-26, for v0.12-T
 | **A new stack's other creation parameters**, after `ImageId=<image>` and before `InstanceType` (N3) | None | None | `RootVolumeGiB=30`, the Windows image's own minimum (D97), then `HostOs=windows`, which picks the template's Windows first boot ([The template's Windows first boot](#the-templates-windows-first-boot)); each one argument. No failure of its own: a template that lacks `HostOs` fails `cloudformation deploy`, as any parameter it does not know does |
 | **Its first-boot user data** | The template's, unchanged: it updates and upgrades packages, installs `git`, `tmux`, `jq`, `ripgrep` and `unzip`, adds `SshPublicKey` for `ubuntu`, and installs `CaPublicKey` with its sshd drop-in when it is not empty ([The stack](#the-stack)) | The same, since it names no architecture (D94) | The template's Windows branch, which `HostOs=windows` picks, run once by EC2Launch under Windows PowerShell 5.1 as SYSTEM ([The template's Windows first boot](#the-templates-windows-first-boot)). The operator passes nothing else for it |
 | **Its bootstrap** | `box/bootstrap.sh`, carried in the operator, sent on one ssh's stdin and run by bash as `ubuntu` ([bootstrap](#bootstrap)) | The same (D94) | `box/windows/bootstrap.ps1`, carried in the operator: copied with one `scp` into the login user's home as `.agentspace-bootstrap.ps1`, then run under Windows PowerShell 5.1 with `-File` by one ssh, which removes the copy and exits with the script's status, never sent on stdin (finding 5 of the spike). A failed copy or a non-zero exit fails with `bootstrap`'s own message ([bootstrap on a Windows host](#bootstrap-on-a-windows-host)) |
-| **Its sync** | `box/system` and the CA's public key staged at `.agentspace-system` in the login user's home (D181 H8) and installed by its `install.sh` as root, the patch wait, `CLAUDE.md` copied to `~/.claude/CLAUDE.md`, Codex's rules joined into `~/.codex/AGENTS.md` by `/usr/local/bin/agentspace-codex-rules 2>/dev/null` (D197 R3), the localswim CLI built with `GOOS=linux` and `GOARCH=arm64` into `localswim-linux-arm64` and installed at `/usr/local/lib/localswim/localswim`, then the push ([sync](#sync)); the install warnings file a provisioning run's `resync` copies back, `/var/lib/agentspace/install-warnings` (D138 S1; [provision](#provision), step 7) | The same, but the localswim CLI is built with `GOARCH=amd64` into `localswim-linux-amd64` (D94) | `box/windows` and the CA's public key staged at `.agentspace-system` in the login user's home and installed by its `install.ps1`, the patch wait, `CLAUDE.md` copied to `.claude/CLAUDE.md` in that home, the localswim CLI built with `GOOS=windows` and `GOARCH=amd64` into `localswim-windows-amd64.exe` and installed at `C:\ProgramData\agentspace\localswim\localswim.exe`, then the push: Linux's rows but 6a, each with the same message and failure as Linux's ([sync on a Windows host](#sync-on-a-windows-host)); no command for Codex's rules (D97); no install warnings file, so a `resync` copies nothing back (D138 S1) |
+| **Its sync** | `box/system` and the CA's public key staged at `.agentspace-system` in the login user's home (D181 H8) and installed by its `install.sh` as root, the patch wait, `CLAUDE.md` copied to `~/.claude/CLAUDE.md`, Codex's rules joined into `~/.codex/AGENTS.md` by `/usr/local/bin/agentspace-codex-rules 2>/dev/null` (D197 R3), the localswim CLI built with `GOOS=linux` and `GOARCH=arm64` into `localswim-linux-arm64` and installed at `/usr/local/lib/localswim/localswim`, then the push ([sync](#sync)); the install warnings file a provisioning run's `resync` copies back, `/var/lib/agentspace/install-warnings` (D138 S1; [provision](#provision), step 7) | The same, but the localswim CLI is built with `GOARCH=amd64` into `localswim-linux-amd64` (D94) | `box/windows` and the CA's public key staged at `.agentspace-system` in the login user's home and installed by its `install.ps1`, the patch wait, `CLAUDE.md` copied to `.claude/CLAUDE.md` in that home, the localswim CLI built with `GOOS=windows` and `GOARCH=amd64` into `localswim-windows-amd64.exe` and installed at `C:\ProgramData\agentspace\localswim\localswim.exe`, then the push: Linux's rows but 6a, each with the same message and failure as Linux's ([sync on a Windows host](#sync-on-a-windows-host)); no command for Codex's rules (D97); the install warnings file a provisioning run's `resync` copies back, from v1.15, `C:/ProgramData/agentspace/install-warnings` (D138 S1; #0551) |
 | **Its Session Manager document**, for `up`'s patch check, `sync`'s patch wait and the guard's horizon (architect, 2026-11-26, for v0.12-T01, pin P42) | `AWS-RunShellScript`, which runs as root ([Calls by command](#calls-by-command)) | The same | `AWS-RunPowerShellScript`, which runs its commands under Windows PowerShell 5.1 as SYSTEM (D96). **Every Run Command a Windows host gets MUST be sent as a JSON value of `--parameters`, `{"commands":["<command>"]}`, never the shorthand `commands=`**, the patch check and the horizon command included, so its quotes, brackets and commas reach the host whole (architect, 2026-11-26, for v0.12-T02, pins P17 and P18) |
 | **Its login user**: the operator alias's `User` and the operator certificate's principal, from the host's platform and never stored in the registry or the alias (D95; architect, 2026-11-26, for v0.12-T01, pin P17) | `ubuntu` | `ubuntu` | `agent` (D95) |
 | **Its remote command form**: how every remote command of `sync`, `bootstrap`, `grow` and the push reaches the host's login shell (N4) | The operator's own POSIX shell text, run by `bash` ([What the laptop sends](#what-the-laptop-sends)) | The same | `powershell -NoProfile -NonInteractive -ExecutionPolicy Bypass -EncodedCommand <b64>`, the one form, whatever shell `DefaultShell` names at that moment ([The remote command on Windows](#the-remote-command-on-windows)). A command that would pass 8,191 characters is never sent: its script goes by `scp` and runs with `-File` |
@@ -2651,7 +2651,7 @@ comment (Rust) or in a comment of its body (Python), and a plant's verdict is
 | `sync`'s row 6a on both Linux platforms: its exact call, right after the copy of `CLAUDE.md` or in its absence; each failure one warning with every later row still run, exit 3 with its own; and nothing on `windows/amd64` (D97; D197 R3) | `crates/agentspace-sync/src/tests.rs` (`codexs_rules_are_joined_right_after_claude_md_is_copied` and the cases after it), `crates/agentspace-platforms/src/tests.rs`, `crates/agentspace-windows/src/tests.rs`, and `conformance/operator/test-codex-rules.ps1`, E1.14-T02-S01 |
 | A real Codex starting its sandbox with the settings on a new host, and at its next boot | The keeper's live check on a throwaway host (D198 N5); no test runs a real Codex |
 | `provision`'s `resync`: a second install after the bootstrap and before step 8, while a new host's record is still `creating`, printing none of the first sync's lines; `resync done` in the step order of every run; a failed `resync` logged with its reason, no warning, the host recorded `ready` and the run's exit 0; each warning the resync's `sync` gives logged as `resync warning reason=<message>` before `resync done` or `resync failed`, in the order given, masked as every reason is, a control character written `?`, and printed nowhere (D138 S1; #0325) | `crates/agentspace-sync/tests/provision.rs` (`a_run_resyncs_after_its_bootstrap_and_before_its_record`, `a_failed_resync_is_logged_and_the_host_is_still_recorded_ready`, the step-order cases), `crates/agentspace-sync/tests/patch_wait_hosts.rs` (`a_resyncs_warning_reaches_the_log_before_resync_done_and_is_not_printed`), `crates/agentspace-sync/src/provision.rs`'s unit tests (`a_resyncs_warnings_are_logged_before_resync_done_in_order`, `a_resyncs_warning_is_logged_before_resync_failed`, `a_resync_warning_with_control_characters_is_masked_as_every_reason_is`, `a_resyncs_warnings_are_not_printed`), and every test of a run's own lines |
-| The resync's read-back of the install's warnings (D138 S1, ruled a third time for #0350): after an install that exited 0, one `scp -o ClearAllForwardings=yes -q <alias>:/var/lib/agentspace/install-warnings <the host's folder>\install-warnings` and nothing else, each `install.sh: warning: ` line of the copy logged as `resync warning reason=<the rest>` in file order before `resync done`, any other line (one holding the prefix further along, another `install.sh:` prefix, the prefix with no space after it) not logged, a CRLF line, non-UTF-8 bytes and an unterminated last line read, a control character written `?`; the copy split as pinned; a stale local copy removed before the scp and never read, and the copy gone after; an scp that exits 1, cannot start, or leaves no copy logging exactly the one unread line, the resync still `done`; a failed install, a call with no hook, and `windows/amd64`'s rows copying nothing back; and in whole runs, the two warnings of the copied file logged in order between `bootstrap done` and `resync done`, the one copy back right after the resync's install and none after step 6's, its local copy removed, nothing of it printed and both installs' stderr inherited, a failed copy's one unread line with the run's exit 0, a failed install making no copy, `linux/amd64` copying back once and `windows/amd64` never, and the read-back's line before the resync's patch wait's warning | `crates/agentspace-sync/src/provision.rs`'s unit tests (`the_copied_warnings_are_logged_in_file_order_and_other_lines_are_not`, `the_read_back_is_one_scp_with_exactly_its_arguments_after_the_install`, `a_failed_copy_logs_the_one_unread_line_and_the_resync_is_done`, `an_scp_that_cannot_start_logs_the_one_unread_line`, `a_copy_that_cannot_be_read_logs_the_one_unread_line`, `a_stale_local_copy_is_removed_before_the_copy_and_never_read`, `a_failed_install_copies_nothing_back`, `windows_amd64s_resync_copies_nothing_back`, `an_install_without_the_resyncs_hook_copies_nothing_back`, `the_copied_file_is_split_into_lines_as_pinned`, `non_utf8_bytes_crlf_and_an_unterminated_last_warning_are_read`, `an_install_warning_with_control_characters_is_masked_as_every_reason_is`); `crates/agentspace-sync/tests/provision.rs` (`the_resyncs_install_warnings_are_read_back_and_logged_in_order_before_resync_done`, `only_the_resyncs_install_is_followed_by_one_scp_back_and_its_copy_is_removed`, `a_failed_read_back_logs_the_one_unread_line_and_the_run_goes_on`, `a_failed_resync_is_logged_and_the_host_is_still_recorded_ready`), `tests/platform_provision.rs` (`a_windows_runs_resync_copies_nothing_back`, `a_linux_amd64_runs_resync_copies_its_warnings_back_once`) and `tests/patch_wait_hosts.rs` (`the_read_backs_warning_comes_before_the_resyncs_patch_wait_warning`), the last three files Windows; each tagged with the plants that fail it (conformance.md, [E1.2-T03-S01's cases and plants](conformance.md#e12-t03-s01s-cases-and-plants)) |
+| The resync's read-back of the install's warnings (D138 S1, ruled a third time for #0350): after an install that exited 0, one `scp -o ClearAllForwardings=yes -q <alias>:/var/lib/agentspace/install-warnings <the host's folder>\install-warnings` and nothing else, each `install.sh: warning: ` line of the copy logged as `resync warning reason=<the rest>` in file order before `resync done`, any other line (one holding the prefix further along, another `install.sh:` prefix, the prefix with no space after it) not logged, a CRLF line, non-UTF-8 bytes and an unterminated last line read, a control character written `?`; the copy split as pinned; a stale local copy removed before the scp and never read, and the copy gone after; an scp that exits 1, cannot start, or leaves no copy logging exactly the one unread line, the resync still `done`; a failed install, a call with no hook, and a platform with no warnings file copying nothing back; `windows/amd64`'s one copy back from its own path, its `install.ps1: warning: ` lines alone logged (#0551); and in whole runs, the two warnings of the copied file logged in order between `bootstrap done` and `resync done`, the one copy back right after the resync's install and none after step 6's, its local copy removed, nothing of it printed and both installs' stderr inherited, a failed copy's one unread line with the run's exit 0, a failed install making no copy, `linux/amd64` and `windows/amd64` each copying back once, and the read-back's line before the resync's patch wait's warning | `crates/agentspace-sync/src/provision.rs`'s unit tests (`the_copied_warnings_are_logged_in_file_order_and_other_lines_are_not`, `the_read_back_is_one_scp_with_exactly_its_arguments_after_the_install`, `a_failed_copy_logs_the_one_unread_line_and_the_resync_is_done`, `an_scp_that_cannot_start_logs_the_one_unread_line`, `a_copy_that_cannot_be_read_logs_the_one_unread_line`, `a_stale_local_copy_is_removed_before_the_copy_and_never_read`, `a_failed_install_copies_nothing_back`, `windows_amd64s_resync_copies_nothing_back`, `an_install_without_the_resyncs_hook_copies_nothing_back`, `the_copied_file_is_split_into_lines_as_pinned`, `non_utf8_bytes_crlf_and_an_unterminated_last_warning_are_read`, `an_install_warning_with_control_characters_is_masked_as_every_reason_is`); `crates/agentspace-sync/tests/provision.rs` (`the_resyncs_install_warnings_are_read_back_and_logged_in_order_before_resync_done`, `only_the_resyncs_install_is_followed_by_one_scp_back_and_its_copy_is_removed`, `a_failed_read_back_logs_the_one_unread_line_and_the_run_goes_on`, `a_failed_resync_is_logged_and_the_host_is_still_recorded_ready`), `tests/platform_provision.rs` (`a_windows_runs_resync_copies_nothing_back`, `a_linux_amd64_runs_resync_copies_its_warnings_back_once`) and `tests/patch_wait_hosts.rs` (`the_read_backs_warning_comes_before_the_resyncs_patch_wait_warning`), the last three files Windows; each tagged with the plants that fail it (conformance.md, [E1.2-T03-S01's cases and plants](conformance.md#e12-t03-s01s-cases-and-plants)) |
 | `install.sh`'s warnings file (D138 S1, ruled a third time for #0350): emptied as the run's first action, a pre-filled file empty after a run with no warning, made mode 0644 with its folder; each warning appended byte for byte as printed, two in order, the CloudWatch agent's and the swap step's alike; a file that cannot be written changing neither the exit status nor stderr; every one-step run and the full path's CA check emptying it too; `AGENTSPACE_INSTALL_WARNINGS` set by no shipped file | `box/tests/test_agentspace_install.py`, `InstallWarnings`, `InstallWarningsCloudWatch`, `WithNoSeam` and `CloudWatchScript`'s seam scan, E1.2-T03-S01 |
 
 **What v1.2-T01-S03 adds, `up`'s try of `provision.lock` and `-InstanceType`'s family check, is shown
@@ -3772,8 +3772,8 @@ both Linux platforms' ([The platform seam](#the-platform-seam)).
   ClearAllForwardings=yes -q <alias>:/var/lib/agentspace/install-warnings <the host's
   folder>\install-warnings`, which copies the install's warnings back ([provision](#provision),
   step 7). Its failure fails no row. Every other `sync`, step 6's in a provisioning run included,
-  makes no such copy, and its rows are the table's. A `windows/amd64` host's resync makes none
-  either.
+  makes no such copy, and its rows are the table's. From v1.15 a `windows/amd64` host's
+  resync makes the same one copy, from `<alias>:C:/ProgramData/agentspace/install-warnings` (#0551).
 
 **After the localswim service on the laptop is updated, `sync` MUST be run again for every host**
 (`sync -All`), so that each host's localswim CLI is built from the same source as the service it
@@ -4347,9 +4347,13 @@ failure logged in `provision.log` and the leases `pending` for the next run. The
    could not be read back from the host.`, and nothing else: an `scp` that cannot be started or
    does not exit 0, or a copy that cannot be read. Nothing is printed, the resync goes on and ends
    `resync done` if nothing else fails, and the run's exit code is unchanged. **A failed install
-   copies nothing back**: the resync fails as before, `resync failed`. **A platform whose install
-   keeps no warnings file copies nothing back**: `windows/amd64` (the sync row's install warnings
-   path, [The platform seam](#the-platform-seam)). Step 6's `sync`, and every `sync`, `sync -All`
+   copies nothing back**: the resync fails as before, `resync failed`. **From v1.15 a
+   `windows/amd64` host's warnings come back the same way** (#0551): `install.ps1` keeps
+   `C:\ProgramData\agentspace\install-warnings`, which the resync copies from
+   `<alias>:C:/ProgramData/agentspace/install-warnings`, and a line of the copy that starts
+   `install.ps1: warning: ` is logged as one that starts `install.sh: warning: ` is (the sync row's
+   install warnings path, [The platform seam](#the-platform-seam)). Until then such a warning
+   reached the run's own output alone. Step 6's `sync`, and every `sync`, `sync -All`
    and `deploy` outside a provisioning run's resync, copy nothing back, and their row 4 is as it
    was. **It is what makes a new host's swap file**: step 6's `sync` ran before the bootstrap's marker existed, so its
    swap step made nothing ([What sync installs](#what-sync-installs)). It logs `resync done`, or
@@ -4452,14 +4456,14 @@ failure logged in `provision.log` and the leases `pending` for the next run. The
     failed** (#0529, D197 W2): it is the run's last act, a quick start's too, and a `success failed` does
     not stop it.
     **For a `windows/amd64` host the line names the README's Windows procedure, and is exactly**
-    `Sign gh in on this host once, by hand, under a lease: see "Signing in on a new Windows host" in the agentspace README.`
-    (architect, 2026-11-26, for v0.12-T02, pin P14, worded for v0.12-T03). Both Linux platforms keep
+    `If the project has no GitHub token stored (agentspace-operator github-token), sign gh in on this host once, by hand, under a lease: see "Signing in on a new Windows host" in the agentspace README.`
+    (architect, 2026-11-26, for v0.12-T02, pin P14; its condition from v1.15, D206 K, #0551). Both Linux platforms keep
     the line above, byte for byte. **From v1.10 both lines name gh alone** (D181 G1, worded by the
     architect for #0491): Claude Code needs no sign-in on a host, and Codex needs Terry's, once
     per new host, only for a project that runs it (D197 A1), which
-    [using-agentspace.md](using-agentspace.md#signing-codex-in) gives and the lines do not name; a Linux
-    host needs gh's only when its project has no GitHub token stored on the laptop, and a Windows host keeps its hand
-    sign-in of gh (D181 G9).
+    [using-agentspace.md](using-agentspace.md#signing-codex-in) gives and the lines do not name; a host,
+    on Linux or, from v1.15, on Windows (D206 K), needs gh's only when its project has no GitHub token
+    stored on the laptop.
 
 **A host is `ready` for leases before the sign-ins** (D52): `ready` means a connection is expected
 to succeed (lease-api.md, States), not that an agent can work there yet.
@@ -4529,7 +4533,8 @@ never rotated. **A line is** (architect, 2026-11-20, for v0.07-T01):
   (D162 Q5; below), and, from v1.0-T05,
   `resync`, whose line comes after `bootstrap done` and before step 8's: `resync done`, or
   `resync failed reason=<message>`, after which the run goes on (D132; step 7), either of them
-  preceded by one `resync warning reason=<message>` line for each `install.sh: warning: ` line of
+  preceded by one `resync warning reason=<message>` line for each `install.sh: warning: ` line, on a
+  Windows host each `install.ps1: warning: ` line (#0551), of
   the install warnings file the resync copies back from the host, in file order, or by the one
   line that says it could not be read back, then one for each warning the resync's `sync` gave, in
   the order given (D138 S1, ruled a third time for #0350; step 7). **`success` has one
@@ -4542,7 +4547,7 @@ never rotated. **A line is** (architect, 2026-11-20, for v0.07-T01):
   X6; below), which is no step's closing line, or, from v1.2,
   `warning` (for `resync`, D138 S1, and, from v1.13, for `quick`, D195 R5, below), which is no step's
   closing line and takes the same `reason=` as `failed` does, with no other field. For `resync` its reason is the rest of an `install.sh:
-  warning: ` line of the install warnings file the resync copied back, `The install's warnings
+  warning: ` or `install.ps1: warning: ` line of the install warnings file the resync copied back, `The install's warnings
   could not be read back from the host.` when the copy failed, or a warning `sync` gave. A
   run's lines are `run begun`, then `done` or `failed` for each step it reached, in order, with a
   `deploy aws` line, when it has one, just before its `deploy failed`, and step 9's
@@ -7197,9 +7202,11 @@ ProxyCommand then exits with the tunnel's code. A tunnel that cannot be started 
 **The push puts the laptop's localswim service URL and its current Bot token on a host, where the
 host's `localswim` wrapper reads them, and sets the host's time zone to the laptop's** (D9, D12,
 D32). localswim makes a new token at every cold start, so the push runs on every connection and
-sends only when something has changed. **From v1.10 it also puts the project's GitHub token on a
-Linux host, when the laptop holds one** (D181 G5), where the host's `gh` and `git` wrappers use it
-([A Linux host's files](#a-linux-hosts-files)); a Windows host is never sent it (D181 G9).
+sends only when something has changed. **It also puts the project's GitHub token on the host, when
+the laptop holds one**: on a Linux host from v1.10 (D181 G5), where the host's `gh` and `git` wrappers
+use it ([A Linux host's files](#a-linux-hosts-files)), and on a Windows host from v1.15 (D206 K;
+#0551), in gh's own sign-in file, which gh reads itself and git asks gh for ([The token push to a
+Windows host](#the-token-push-to-a-windows-host)).
 
 ### When it runs
 
@@ -7231,7 +7238,7 @@ stamp covers the token and so cannot be computed without it:
    credentials ([The receipt](#the-receipt)).
 2. **The Bot credential, `bot.json` in that folder, and from it the Bot token**
    ([The Bot credential](#the-bot-credential)).
-3. **For a `linux/*` host alone, the project's GitHub token**, once the first two were read and
+3. **The project's GitHub token**, for a host of every platform, once the first two were read and
    accepted ([The project's GitHub token](#the-projects-github-token)).
 4. **The laptop's time zone**, as an IANA name ([The time zone](#the-time-zone)).
 
@@ -7457,8 +7464,8 @@ LOCALSWIM_URL=<base URL>
 LOCALSWIM_TOKEN=<token>
 ```
 
-**For a `linux/*` host whose project has a GitHub token that can be sent, it is three lines**, the
-third `GITHUB_TOKEN=<GitHub token>` and an LF (D181 G5):
+**For a host whose project has a GitHub token that can be sent, it is three lines**, the third
+`GITHUB_TOKEN=<GitHub token>` and an LF (D181 G5; a `windows/*` host's too from v1.15, D206 K):
 
 ```
 LOCALSWIM_URL=<base URL>
@@ -7466,10 +7473,7 @@ LOCALSWIM_TOKEN=<token>
 GITHUB_TOKEN=<GitHub token>
 ```
 
-**A `windows/*` host MUST NEVER be sent the third line**, and its project's GitHub token MUST NOT
-even be read for it (D181 G9): its half reads two lines and hashes them
-([The token push to a Windows host](#the-token-push-to-a-windows-host)). Every other host, a
-project with no GitHub token, and one whose token cannot be read or sent, gets the two lines.
+A host whose project has no GitHub token, or one that cannot be read or sent, gets the two lines.
 
 #### The project's GitHub token
 
@@ -7477,10 +7481,10 @@ project with no GitHub token, and one whose token cannot be read or sent, gets t
 on the laptop, encrypted for Terry's Windows user, with the time it was stored** (D181 G4). Its file
 and its reader are [docs/state.md](state.md)'s and `agentspace-state`'s; the push reads it only
 through that reader, never the file itself.
-- **It is read at most once per push, for a `linux/*` host alone**, for the project the host's name
+- **It is read at most once per push, for a host of every platform**, for the project the host's name
   names (`<project>` of `<project>.linux-amd64` too), after the receipt and the Bot credential were
   read and accepted, and before the zone. A push that stops earlier, a nested `up` that does not
-  push, a host name or an alias that is refused, and a `windows/*` host never read it.
+  push, and a host name or an alias that is refused never read it.
 - **No token stored:** the two lines, and no warning.
 - **A token that can be sent** is the third line. It cannot be sent when it is empty or holds a CR,
   an LF or a NUL, any of which would break the content's framing.
@@ -7511,20 +7515,20 @@ through that reader, never the file itself.
   localswim token took over 20 seconds`, and `Could not send the localswim token` for a remote half
   that cannot be built or an ssh that cannot be started ([What the laptop
   checks](#what-the-laptop-checks)).
-  - **It MUST NOT be printed for two lines**: no token stored, one that cannot be read or sent, and
-    every `windows/*` host. **Nor before the content is built**: a host name or an alias that is
-    refused, or a receipt or Bot credential that cannot be read. **Nor once the host confirmed the
-    content's hash**, which covers `github.env`: a zone the host did not take, or a stamp that
-    cannot be written.
+  - **It MUST NOT be printed for two lines**: no token stored, or one that cannot be read or sent.
+    **Nor before the content is built**: a host name or an alias that is refused, or a receipt or Bot
+    credential that cannot be read. **Nor once the host confirmed the content's hash**, which covers
+    the GitHub token's line: a zone the host did not take, or a stamp that cannot be written.
   - **It prints wherever the warning it follows prints**: in a person's `up`, `up -Host` and `sync`,
     and in the ProxyCommand's caller mode. `-Quiet` suppresses it with that warning, since both go
     through the same warning call.
-  - **A failed push leaves the Bot token and `github.env` on the host as they were**, unless the
-    host's half got past its first rename ([What the host does](#what-the-host-does)): a failure
+  - **A failed push leaves the Bot token and the GitHub token's file on the host as they were**
+    (`github.env` on a Linux host, `hosts.yml` on a Windows host), unless the host's half got past its
+    first rename ([What the host does](#what-the-host-does)): a failure
     between its two renames or at its hash, a push that timed out after that, or an answer the
     laptop does not confirm though the host's half finished. Either file can then be the new one.
     The laptop records nothing in every case, so the next connection pushes again, and gh and git
-    on the host use whichever `github.env` is there meanwhile.
+    on the host use whichever of that file is there meanwhile.
 
 ### The time zone
 
@@ -7729,11 +7733,11 @@ When the push is due, the laptop:
 shell command run by the login user's shell; on another platform it is that platform's
 equivalent.
 
-**A Linux host takes two or three lines; a Windows host, which is never sent a third (D181 G9),
-takes two**, and reads, writes and hashes no GitHub token. Each step below says which.
+**Every host takes two or three lines**, a Windows host three from v1.15 (D206 K; #0551). Where the
+two differ, each step below says how.
 
-1. **Read at most three lines from stdin on a Linux host, two on a Windows host, and stop reading
-   after 30 seconds.** It MUST NOT wait for the end of its input beyond those lines. Whatever was
+1. **Read at most three lines from stdin, and stop reading after 30 seconds.** It MUST stop at once at
+   the end of its input, and MUST NOT wait for that end beyond the three lines. Whatever was
    read when the limit hit, if anything, goes on to the next steps and is refused at step 4 unless
    it is complete. The host's 30 seconds are longer than the laptop's 20, so in a push the laptop's
    limit comes first; the host's bounds a read whose laptop end has gone without closing the
@@ -7741,35 +7745,36 @@ takes two**, and reads, writes and hashes no GitHub token. Each step below says 
 2. **Normalize them, in this order:** remove every CR, then remove a UTF-8 BOM (the bytes
    `EF BB BF`) at the start of the first line only, then drop every line left empty. The lines are
    counted as step 1 reads them, before empty lines are dropped, so an empty line among them takes
-   the place of a line that is never read:
-   - **On a Windows host**, an empty line among the first two leaves fewer than two lines, and the
-     content is refused at step 4.
-   - **On a Linux host**, two empty lines among the first three leave fewer than two, and the
-     content is refused at step 4. One empty line among them leaves the other two: a two-line
-     content with one empty line ahead of or between its lines is accepted, and a three-line
-     content with one empty line ahead of its third line loses that line, which is never read. The
-     host then installs the two lines, removes `github.env` (step 5) and prints their hash, which
-     the laptop does not confirm for three lines, so it records nothing and pushes again at the
-     next connection. Such a push fails safe: it leaves no GitHub token on the host.
+   the place of a line that is never read. Two empty lines among the first three leave fewer than
+   two, and the content is refused at step 4. One empty line among them leaves the other two: a
+   two-line content with one empty line ahead of or between its lines is accepted, and a three-line
+   content with one empty line ahead of its third line loses that line, which is never read. The host
+   then installs the two lines, removes the pushed GitHub token (step 5) and prints their hash, which
+   the laptop does not confirm for three lines, so it records nothing and pushes again at the next
+   connection. Such a push fails safe: it leaves no pushed GitHub token on the host.
 
    The laptop MUST send nothing ahead of the lines but, at most, a BOM.
 3. **Write the result to a new temporary file, with a name no other run uses, in the credential
    file's folder**, each line ending in LF, creating the folder if it does not exist. The temporary
    file and the credential file MUST be readable by the login user alone from the moment they
    exist, and so MUST a folder the host creates (today: file mode 0600, and a new folder 0700). A
-   folder that already exists is used as it is, its mode unchanged.
-4. **Accept it only if it has exactly two lines, or on a Linux host two or three**: among the first
+   folder that already exists is used as it is, its mode unchanged. A Windows host makes the
+   temporary file only once step 4 has accepted the lines, and lets the accounts that [The token
+   push to a Windows host](#the-token-push-to-a-windows-host) names read the files.
+4. **Accept it only if it has exactly two lines or three**: among the first
    two, one starting `LOCALSWIM_URL=` and one starting `LOCALSWIM_TOKEN=`, each followed by at
    least one character, and a third line, when there is one, starting `GITHUB_TOKEN=` and followed
-   by at least one character. A Linux host checks the count and that each prefix is present among
+   by at least one character, which on a Windows host MUST all be ASCII letters, digits or `_`, since
+   it writes them into a YAML file. A host checks the count and that each prefix is present among
    the first two lines, not their order, and refuses any other third line and a last line with no
    LF after it, which is not known to be whole, whether it is the second line or the third. The
    content the laptop sends ends every line in LF, the last included ([What the laptop
    reads](#what-the-laptop-reads), "The content"), so this refusal never meets it.
 5. **Rename a temporary file holding the first two lines over the credential file**, in one atomic
-   step. The credential file is `~/.config/localswim/bot.env` on a Linux host, and holds the two
-   `LOCALSWIM_` lines alone. **On a Linux host, the GitHub token is put in place, or removed,
-   first** (D181 G5):
+   step. The credential file is `~/.config/localswim/bot.env` on a Linux host and its counterpart in
+   `agent`'s profile on a Windows host, and holds the two `LOCALSWIM_` lines alone. **The GitHub token
+   is put in place, or removed, first** (D181 G5), on a Windows host as [The token push to a Windows
+   host](#the-token-push-to-a-windows-host) says, and on a Linux host so:
    - **With a third line**, it is written to a new temporary file in `~/.config/agentspace` (made
      0700 when it does not exist, a folder that exists used as it is), readable by the login user
      alone from the moment it exists, and renamed over `~/.config/agentspace/github.env` in one
@@ -7777,10 +7782,11 @@ takes two**, and reads, writes and hashes no GitHub token. Each step below says 
    - **With two lines**, `~/.config/agentspace/github.env` is removed, so a token the laptop no
      longer sends leaves the host at the next push. A file that is not there is no failure; one
      that cannot be removed is.
-6. **Print the SHA-256 of the installed credential file's bytes, followed on a Linux host by
-   `github.env`'s when step 5 wrote one**, on a line of its own: 64 lowercase hex digits, then
-   whitespace (today `sha256sum`'s `<hash>  -`). So it is the hash of the content as the laptop
-   sent it, two lines or three.
+6. **Print the SHA-256 of the installed credential file's bytes, followed, when there was a third
+   line, by that line and its LF**, on a line of its own: 64 lowercase hex digits, then whitespace
+   (today `sha256sum`'s `<hash>  -`). On a Linux host those last bytes are `github.env`'s; a Windows
+   host adds the line as it was sent, only once it has read `hosts.yml` back and found it byte for
+   byte what it wrote. So it is the hash of the content as the laptop sent it, two lines or three.
 7. **If a zone was given, and only after step 6:** set the system time zone to it, with the
    privilege that takes but never prompting for a password, with no input, printing nothing of its
    own, and giving up after 5 seconds (a setter still running 1 second later is killed). A Linux
@@ -7791,12 +7797,16 @@ takes two**, and reads, writes and hashes no GitHub token. Each step below says 
    MAY check it again.
 8. **Without a zone,** exit 0 once the hash is printed. Whatever ends the run, no temporary file
    from steps 3 and 5 MUST be left behind: each rename consumes its own, and every other exit
-   removes them.
+   removes them. **A half that is killed outright cannot remove its own** (`SIGKILL` on Linux, any
+   ending of the process from outside on Windows): the temporary file that is left has the access
+   rules of the file it was to replace, and gh and git never read it. A Windows host's next push
+   deletes it ([The token push to a Windows host](#the-token-push-to-a-windows-host)); a Linux host's
+   does not.
 
 **On any failure before step 6**, the host MUST remove every temporary file and exit non-zero (1
 today), with no hash line. A failure before the credential file's rename leaves the old credential
-file as it was. On a Linux host `github.env` is put in place or removed first, so a failure between
-that and the credential file's rename leaves `github.env` new, or gone, beside the old credential
+file as it was. The GitHub token's file is put in place or removed first, so a failure between
+that and the credential file's rename leaves it new, or gone, beside the old credential
 file; the laptop, with no hash line, records nothing and pushes again. If step 6 itself fails, the
 new files stay in place, no hash line is printed, and the host exits non-zero. Neither file is ever
 left empty or partial, whatever happens to the connection. **The host MUST NOT write the content,
@@ -7813,9 +7823,9 @@ or any part of it, to stdout or stderr.**
 | Token installed, but step 6 failed | No hash line | Non-zero (1 today) |
 | The ssh itself failed: no login, an alias that needs a prompt, no tunnel | Nothing | 255, ssh's own |
 
-"Token installed" means the credential file and, on a Linux host, `github.env` as the content
-says: written from a third line, or removed for two lines. The hash covers both files' bytes when a
-third line was sent.
+"Token installed" means the credential file and the GitHub token's file, `github.env` on a Linux host
+and `hosts.yml` on a Windows host, as the content says: written from a third line, or the pushed one
+removed for two lines. The hash covers the third line when one was sent.
 
 **Other lines MAY come before or among these**, such as a banner that the login user's shell or
 its startup files print. The laptop skips every line it is not looking for
@@ -7831,7 +7841,7 @@ end.
    or `A-F`) and whose 65th is a space, a tab, a CR or the LF that ends it. The hash is compared
    with the expected one without regard to case. The expected hash is the SHA-256, as hex, of the
    content as the host writes it: CRs removed, a leading BOM removed, empty lines dropped, and every
-   remaining line ending in LF, in `bot.env` and, for a third line, `github.env` after it. Content
+   remaining line ending in LF, the two of `bot.env` and then a third line's. Content
    the laptop has accepted holds none of those, so that is the SHA-256 of the content's own bytes,
    two lines or three.
    **Otherwise, for any non-zero exit (255 included) or no matching hash line**, it warns
@@ -7850,14 +7860,14 @@ this session.` and records nothing. **A push never fails the command**: every ou
 warning, and `up` and `sync` go on as if the push had succeeded. `-Quiet` suppresses these
 warnings with the rest ([Messages](#messages); [Q21](#open-questions)).
 
-**When the content held the project's GitHub token** (three lines, a `linux/*` host alone), a
+**When the content held the project's GitHub token** (three lines), a
 push that fails before the host confirmed its hash, by step 1's `did not confirm` warning, the
 20-second limit's warning ([What the laptop sends](#what-the-laptop-sends), step 4), or `Could not
 send` for an ssh that cannot be started or a remote half that cannot be built, MUST print one more
 warning right after its own: `agentspace: <project>'s GitHub token may not have reached the host
 either; gh and git there use whatever copy it had before, if any.` A zone the host did not take and a stamp that cannot
-be written come after a confirmed hash, which covers `github.env`, so they MUST NOT print it. Such a
-failed push leaves the Bot token and `github.env` on the host as they were, but for the cases
+be written come after a confirmed hash, which covers the GitHub token, so they MUST NOT print it. Such a
+failed push leaves the Bot token and the GitHub token on the host as they were, but for the cases
 [The project's GitHub token](#the-projects-github-token) names.
 
 **Rulings for the rewrite's push** (architect, 2026-11-19, for E0.06-T01-S04):
@@ -7891,12 +7901,15 @@ token" below is either.
   arguments, on the laptop or the host; in any environment variable the operator sets or any
   program it starts inherits; in any message, warning or log; or in any file on the laptop that the
   push writes. On the host, only a wrapper puts it in the environment, of the one CLI run it
-  starts: `localswim`'s for the Bot token, and `gh`'s, as `GH_TOKEN`, for the GitHub token. The
-  `git` wrapper passes it in no argument and no environment variable; git asks the `gh` wrapper
-  for it as its credential helper ([A Linux host's files](#a-linux-hosts-files)).
+  starts: `localswim`'s for the Bot token, and on a Linux host `gh`'s, as `GH_TOKEN`, for the GitHub
+  token. The `git` wrapper passes it in no argument and no environment variable; git asks the `gh`
+  wrapper for it as its credential helper ([A Linux host's files](#a-linux-hosts-files)). A Windows
+  host has no wrapper for either: gh reads the GitHub token from its own file, and git asks gh for it
+  as its credential helper.
 - **On the host it lives only in its file**, the Bot token in the credential file and the GitHub
   token in `~/.config/agentspace/github.env`, and briefly in their temporary files, all readable by
-  the login user alone. A Windows host is never sent the GitHub token.
+  the login user alone. On a Windows host the GitHub token's file is gh's `hosts.yml`, and who can read
+  each file is [The token push to a Windows host](#the-token-push-to-a-windows-host)'s.
 - **On the laptop the operator keeps only the stamp**, a hash that covers both tokens
   ([Q27](#open-questions)). It MUST NOT keep either token in a file, a cache or a temporary file,
   and SHOULD drop it from memory once the push ends. The GitHub token's own file, encrypted, is
@@ -9922,7 +9935,7 @@ powershell -NoProfile -NonInteractive -ExecutionPolicy Bypass -EncodedCommand <b
   so a path relative to the home, such as `.agentspace-system`, names the same folder to `scp` and
   to the script. The scripts use full paths, built from `$HOME`.
 - **Its exit code is the script's**, and its stdout and stderr are the script's, passed through.
-  **Its stdin is the ssh's**, which the push relies on: the script reads its two lines from it
+  **Its stdin is the ssh's**, which the push relies on: the script reads its two or three lines from it
   ([The token push to a Windows host](#the-token-push-to-a-windows-host)). With Git Bash as the login
   shell, `bash -c` runs the line as its one command, and the program gets the session's stdin; with
   Windows PowerShell 5.1 as the login shell, that it is passed on to a program the shell starts is
@@ -10017,7 +10030,11 @@ still installs it on a host that lacks it. The install, in this order:
 3. **Makes `C:\ProgramData\agentspace\` with its own access rules**: inheritance off, full control
    for SYSTEM and Administrators, and read and execute for Users, so no account but an
    administrator can change a script that SYSTEM runs. A folder that exists gets the same rules
-   again. It holds `bin\`, `localswim\` and every file of [The host agent's files](#the-host-agents-files).
+   when its own differ, and rules that are right already MUST NOT be written again: on a folder whose
+   inheritance is off, PowerShell's `Set-Acl` also writes the audit section, which fails in a session
+   without `SeSecurityPrivilege` (the Windows check of #0551, 2026-12-26). It holds `bin\`,
+   `localswim\` and every file of [The host agent's files](#the-host-agents-files).
+   **It then empties `install-warnings` there**, so that file holds this run's warnings alone (#0551).
 4. **Installs the host agent's files** from beside itself into that folder, replacing each, and
    writes `idle.conf` only when the file there differs. Each replaced file is written whole to a
    temporary name in its folder and renamed over the old one. **It then makes
@@ -10039,7 +10056,39 @@ still installs it on a host that lacks it. The install, in this order:
 8. **Registers the scheduled tasks** of [The host agent's tasks](#the-host-agents-tasks), replacing
    each one that exists, and prints
    `Installed: idle check (task <state>), patch at boot (task <state>)`, each `<state>` as Task
-   Scheduler reports it.
+   Scheduler reports it. **It then has gh and git use the project's GitHub token** (D206 K; #0551),
+   which the token push keeps in gh's own sign-in file, `hosts.yml` ([The token push to a Windows
+   host](#the-token-push-to-a-windows-host)). It MUST NOT read, print or write that file. Before step
+   9, which restarts sshd when it changes `sshd_config`:
+   - **gh's folder:** it makes `<agent's profile>\.config\agentspace\gh`, the profile found as step 6
+     finds it, with inheritance off and full control for `agent`, SYSTEM and Administrators alone,
+     inherited by what is made in it; a folder that exists is treated as step 3's is. It writes
+     `config.yml` there, the one line `version: "1"` and an LF, only when none is there, which stops
+     gh from changing `hosts.yml` to a newer form. It sets the machine variable `GH_CONFIG_DIR` to the
+     folder's full path when it differs. It prints `Installed: gh keeps its sign-in in agentspace's own
+     folder, which GH_CONFIG_DIR names (added)`, or `(already there)` when it wrote nothing, or
+     the access rules alone.
+   - **git's credential helper:** when `C:\Program Files\Git\cmd\git.exe` and `C:\Program Files\GitHub
+     CLI\gh.exe` are both there, Git's system configuration gets exactly two values of
+     `credential.https://github.com.helper`, in this order: the empty one, which drops every helper
+     named before it, Git for Windows' own included, and
+     `!'C:/Program Files/GitHub CLI/gh.exe' auth git-credential`. Other values of that key in the
+     system file are replaced, every other key is left, and nothing is written when the two are
+     already right. It prints `Installed: git asks gh for github.com's credentials (added)`, or
+     `(already there)`. **With either program missing**, as on a new host's first `sync`, before its
+     bootstrap, it changes nothing, fails nothing and prints `Installed: git does not ask gh for
+     github.com's credentials yet, as Git or gh is not there; the next sync sets it`; the run's second
+     `sync`, after the bootstrap, sets it.
+   - **A failure of either is one warning line on stderr**, as step 10's is, and what was half
+     written is put right by the next `sync`. When git takes the empty value and not the second, the
+     install takes the empty one out again, so github.com is never left with no helper. A failure MUST NOT keep the later steps from running or change the exit code: `install.ps1: warning:
+     gh's folder was not set up: <error>; gh may not use the project's GitHub token, the host is
+     usable, and the next sync tries again`, or `install.ps1: warning: git was not set to ask gh for
+     github.com's credentials: <error>; git may not use the project's GitHub token, the host is
+     usable, and the next sync tries again`.
+   - **sshd is not restarted for `GH_CONFIG_DIR`**: on a Windows Server 2025 host, the next new ssh
+     session saw a machine variable that was set while sshd was running (2026-12-25). A session that
+     was already open keeps the environment it started with.
 9. **Installs the CA's public key and the agentspace lines of `sshd_config` as one transaction**
    ([sshd's settings on a Windows host](#sshds-settings-on-a-windows-host)), and checks sshd's
    effective settings, with that section's lines.
@@ -10166,7 +10215,15 @@ still installs it on a host that lacks it. The install, in this order:
 
 **The `Installed:` and `Patch run:` lines go to stdout, and every `install.ps1:` line to stderr.**
 Exit 0 means every step took effect, but step 10, whose failure is its `install.ps1: warning:` line
-and leaves the exit 0 (P4). **It never asks for input and never restarts the host.** Its
+and leaves the exit 0 (P4), and step 8's gh and git halves, whose failure is one such line each
+(D206 K; #0551). **Each `install.ps1: warning: ` line is also added to
+`C:\ProgramData\agentspace\install-warnings`**, which step 3 empties, so it holds this run's warnings
+alone; a failure to empty it or to add to it prints nothing and does not change the exit code. **What
+adds to it MUST be a function of its own, defined after the account guard**, and never the one that
+writes the guard's line, since nothing that the guard calls MAY write a file ([The tests'
+seams](#the-tests-seams)). A
+provisioning run's `resync` copies the file back and logs its warnings ([provision](#provision), step 7).
+**It never asks for input and never restarts the host.** Its
 seams for the tests are [The tests' seams](#the-tests-seams)'.
 
 ### The host agent's files
@@ -10195,7 +10252,7 @@ PowerShell 7 alone; those two, and the first step of `install.ps1`, run under Wi
 | `sshd_config.agentspace` | Its lines, at the top of `C:\ProgramData\ssh\sshd_config` | Read by the install and copied by the template | The agentspace lines of sshd's settings (D7, D96) |
 | `idle.conf` | `C:\ProgramData\agentspace\idle.conf` | Read by the idle check | The horizon's grace, as Linux's, alone: `HORIZON_GRACE_MINUTES=15` (N14; D156 T8 removed `IDLE_MINUTES` and `BUSY_CPU_SECONDS`) |
 | `cloudwatch-agent.json` | Applied from the staging folder by the agent's ctl, then copied to `C:\ProgramData\agentspace\cloudwatch-agent.json` as the record | By the install's step 10 | The CloudWatch agent's config: `Memory % Committed Bytes In Use` and `C:`'s `LogicalDisk % Free Space` to `CWAgent` every 60 seconds (D120; [Which CloudWatch agent a host gets](#which-cloudwatch-agent-a-host-gets)), its bytes that section's block |
-| `tests\test-agentspace-idle-check.ps1`, `tests\test-agentspace-install.ps1`, `tests\test-agentspace-patch.ps1`, `tests\test-agentspace-boot.ps1`, `tests\test-agentspace-patch-check.ps1` (the last two architect, 2026-11-26, for v0.12-T02, pin P17), `tests\test-agentspace-touch.ps1` (E1.05-T01-S02), `tests\test-agentspace-gpu.ps1` (E1.15-T01-S04) | Not installed | On the laptop, under PowerShell 7, in a conformance-harness home (D96) | [The tests' seams](#the-tests-seams) |
+| `tests\test-agentspace-idle-check.ps1`, `tests\test-agentspace-install.ps1`, `tests\test-agentspace-patch.ps1`, `tests\test-agentspace-boot.ps1`, `tests\test-agentspace-patch-check.ps1` (the last two architect, 2026-11-26, for v0.12-T02, pin P17), `tests\test-agentspace-touch.ps1` (E1.05-T01-S02), `tests\test-agentspace-gpu.ps1` (E1.15-T01-S04), `tests\test-agentspace-github.ps1` (E1.15-T01-S08) | Not installed | On the laptop, under PowerShell 7, in a conformance-harness home (D96) | [The tests' seams](#the-tests-seams) |
 
 **Three files are added to the dev lead's draft list, each with its reason** (N6, N13, N14):
 `agentspace-patch-check.ps1`, since an answer needs a branch, which a file on the host holds and
@@ -10215,10 +10272,16 @@ install writes `sshd_config`'s lines with its own.
 | `C:\ProgramData\agentspace\last-patch-reboot` | The patch run | Keeps the patch run from restarting more than once per 15 minutes; kept across boots |
 | `C:\ProgramData\agentspace\gpu-restart`, `gpu-install.lock`, and `gpu-work` while an install runs (E1.15-T01-S04) | The GPU install | A restart is still needed, as Unix seconds; the file a running install has open; the driver's package and what it unpacks to ([The NVIDIA driver on a GPU host](#the-nvidia-driver-on-a-gpu-host)) |
 | `C:\ProgramData\agentspace\first-boot.log`, `boot.log`, `patch.log`, `idle.log`, `gpu.log` | The first boot, the boot task, the patch run, the idle check, the GPU install | Each one's lines, with the time in UTC (N18) |
+| `C:\ProgramData\agentspace\install-warnings` | `sync`'s install, which empties it at step 3 and adds each `install.ps1: warning: ` line to it | This install's warnings, which a provisioning run's `resync` copies back and logs ([provision](#provision), step 7; #0551) |
 | `C:\ProgramData\agentspace\localswim\localswim.exe` | `sync`, built on the laptop | The real localswim CLI for `windows/amd64` |
 | `C:\ProgramData\ssh\agentspace_ca.pub` | The first boot, then `sync` | The CA sshd trusts for user certificates |
 | `C:\ProgramData\ssh\administrators_authorized_keys` | The first boot | The user's own key, for the CA's recovery |
 | `<home>\.config\localswim\bot.env` | The token push | The board's URL and Bot token, readable by `agent` and Administrators alone (D96) |
+| `<home>\.config\agentspace\gh\hosts.yml`, readable by `agent`, SYSTEM and Administrators alone | The token push, when the laptop holds the project's GitHub token; removed by a push that sends none, when a push wrote it. Otherwise `gh auth login` on the host | gh's sign-in file, holding the project's GitHub token (D206 K) |
+| `<home>\.config\agentspace\gh\pushed`, with the same three rules | The token push, before `hosts.yml`; removed after it by a push that sends no token | Says that `hosts.yml` is the push's, whatever it holds by now. It holds no token |
+| `<home>\.config\agentspace\gh\config.yml` | `sync`'s install, step 8, when there is none | gh's settings, `version: "1"` alone, so that gh leaves `hosts.yml` in its form |
+| The machine variable `GH_CONFIG_DIR` | `sync`'s install, step 8 | Names that folder, so that `gh.exe` reads it from any shell or program |
+| Git's system configuration, `credential.https://github.com.helper` alone | `sync`'s install, step 8 | Has git ask gh for github.com's credentials |
 | `<home>\.claude\CLAUDE.md` | `sync` | A copy of the laptop's; MUST NOT be edited on the host (D96) |
 | The system time zone | The token push | The laptop's Windows zone (D96) |
 | `C:\Program Files\Amazon\AmazonCloudWatchAgent\` (the agent, its ctl `amazon-cloudwatch-agent-ctl.ps1` and `CWAGENT_VERSION`) | `sync`'s install, step 10, through `msiexec` | The Amazon CloudWatch agent (D120, D121) |
@@ -10750,6 +10813,39 @@ and the remote half** (D96; N17 and N23; architect, 2026-11-26, for v0.12-T02, p
     off, and exactly two rules, full control for `agent` and for `BUILTIN\Administrators`. A folder
     that already exists is used as it is, and each file is given those rules itself.
   - **The rename is one step**, the temporary file replacing the credential file in place.
+  - **The GitHub token's file is gh's own sign-in file, `<home>\.config\agentspace\gh\hosts.yml`** (D206
+    K; #0551), and there is no `github.env` and no wrapper. **With a third line**, it is replaced,
+    whatever it held, by exactly these three lines, each ending in LF, in UTF-8 with no BOM:
+
+    ```
+    github.com:
+        oauth_token: <GitHub token>
+        git_protocol: https
+    ```
+
+    **Before it the half writes a marker, `pushed`, in the same folder**, which holds the word
+    `agentspace` and no token: while it is there, `hosts.yml` is the push's, whatever gh or a person
+    has made of it since, as `gh config set` with `-h github.com` does.
+    **With two lines**, `hosts.yml` is deleted when the marker is there, whatever it holds, and the
+    marker after it. With no marker, `hosts.yml` is a sign-in made by hand, and is left. A file that is
+    not there is no failure; one that cannot be deleted fails the push, and the marker stays.
+  - **Each push first deletes the temporary files a killed push left**, of `hosts.yml` and `bot.env`,
+    once they are 5 seconds old, so that a push running at the same moment keeps its own. One that
+    cannot be deleted fails the push.
+  - **`hosts.yml`, the marker, their temporary files from the moment they exist, and their folder when
+    the half creates it, MUST be readable by `agent`, SYSTEM and Administrators alone**: inheritance off, and exactly
+    three rules, full control each. A folder that already exists is used as it is, and an old
+    `hosts.yml` is given those rules before it is replaced. The credential file's two rules are as
+    above.
+  - **gh finds it through the machine variable `GH_CONFIG_DIR`, and git asks gh for it**, both set by
+    the install ([What the install does](#what-the-install-does), step 8). On a host whose install is
+    from before v1.15, the half still writes the file, making its folder, and nothing reads it until
+    the next `sync`; the push MUST NOT fail there.
+  - **A github.com credential helper in `agent`'s own global git configuration wins over the
+    install's**, when it starts with an empty value, as the pair `gh auth setup-git` writes does: git
+    reads that file after the system's, and an empty value drops every helper read before it. One that
+    names gh reads the same token. Any other asks its own store, and the project's token is then not
+    used. A helper there with no empty value ahead of it is asked only when gh has no answer.
   - **The hash line is 64 lowercase hex digits, two spaces and `-`**, as Linux's, so the laptop's
     check reads it unchanged; the lines MAY end in CR LF, which the laptop's check allows.
   - **The zone is set with `Set-TimeZone -Id <zone>`** (D96), with the session's own full token and
@@ -10937,6 +11033,13 @@ keeper's test
   is the second exception, beside `test-agentspace-guard.ps1`'s case 6, to the rule that a test
   runs a script only as a subprocess ([conformance.md, `box/windows/`'s
   tests](conformance.md#boxwindowss-tests)).
+- **Step 8's two GitHub functions have no environment seam** (D206 K; #0551): the seam skips them, and
+  a test takes them, with the helpers they call, from the script's parse tree alone.
+  `Install-AgentspaceGhFolder` takes the profile folder and two script blocks, one that gives
+  `GH_CONFIG_DIR`'s value and one that sets it, so that only the script's own call names the machine's
+  variable. `Set-AgentspaceGitHubHelper` takes git's path and gh's, and a test points
+  `GIT_CONFIG_SYSTEM` at a throwaway file. Each returns its `Installed:` line or throws, and neither
+  names a path or a program of its own.
 - **The CloudWatch agent's step has no environment seam either** (D121, option A; E1.0-T00-S03,
   #0287): `install.ps1`'s seam skips step 10, and no new variable is added, so the account guard
   and its seam names are unchanged. Its test takes `Install-AgentspaceCloudWatchAgent` and the

@@ -7450,13 +7450,7 @@ mod ready_instance {
         let calls = remote.inner.lines();
         let install = calls
             .iter()
-            .position(|c| c.starts_with("scp ") && c.contains(":/var/lib/"))
-            .or_else(|| {
-                calls
-                    .iter()
-                    .position(|c| c.ends_with("agentspace_ca.pub"))
-                    .map(|n| n + 1)
-            })
+            .position(|c| c.starts_with("scp ") && c.contains("/install-warnings "))
             .unwrap();
         let (warnings, progress) = say
             .lines()

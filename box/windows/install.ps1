@@ -11,14 +11,20 @@
 #      path, with the same arguments, and exits with that run's status.
 #   2. Fails at once if agentspace_ca.pub is missing or empty beside itself, or is not one
 #      ssh-ed25519 key on one line (D181 H2).
-#   3. Makes C:\ProgramData\agentspace with its own access rules.
+#   3. Makes C:\ProgramData\agentspace with its own access rules, and empties install-warnings there,
+#      the file each `install.ps1: warning: ` line is also added to: a provisioning run's resync copies
+#      it back to the laptop and logs its lines (D138 S1, as on Linux; #0551).
 #   4. Installs the host agent's files from beside itself into that folder, and makes the proof of life's
 #      file, C:\ProgramData\agentspace\alive, when it is missing, with an access rule that lets
 #      BUILTIN\Users write it (D153 F12; D156 T9).
 #   5. Turns off Windows Update's own installs and restarts.
 #   6. Puts the tool folders on the machine PATH.
 #   7. Applies DefaultShell's rule.
-#   8. Registers the scheduled tasks.
+#   8. Registers the scheduled tasks. Then it has gh and git use the project's GitHub token, which the
+#      token push keeps in gh's own sign-in file, hosts.yml, in agent's .config\agentspace\gh (D206 K;
+#      #0551): it makes that folder with its own access rules and has the machine variable GH_CONFIG_DIR
+#      name it, and, once Git and gh are there, has Git's system configuration ask gh for github.com's
+#      credentials. It never reads, prints or writes hosts.yml. A failure of either is one warning line.
 #   9. Installs the CA's public key and the agentspace lines of sshd_config as one transaction,
 #      and checks sshd's effective settings.
 #  10. Puts the Amazon CloudWatch agent in place at the version $CloudWatchAgentVersion names, its
@@ -68,6 +74,9 @@ $seamNames = @('AGENTSPACE_INSTALL_ONLY', 'AGENTSPACE_SSHD_CONFIG', 'AGENTSPACE_
 $pwsh7Path = 'C:\Program Files\PowerShell\7\pwsh.exe'
 $powershell51Path = 'C:\Windows\System32\WindowsPowerShell\v1.0\powershell.exe'
 $gitBashPath = 'C:\Program Files\Git\bin\bash.exe'
+# Git and gh as the bootstrap installs them, each by its full path, never by name.
+$gitExe = 'C:\Program Files\Git\cmd\git.exe'
+$ghExe = 'C:\Program Files\GitHub CLI\gh.exe'
 # sshd by its full path, never by name (pin P13). Under the seam it is never started: the stand-in
 # AGENTSPACE_SSHD_TEST_PROGRAM names takes its place.
 $sshdExe = 'C:\Windows\System32\OpenSSH\sshd.exe'
@@ -190,6 +199,15 @@ if (-not $underSeam -and -not (Test-AgentspaceHostAgent ([System.Security.Princi
     exit 1
 }
 
+# Writes a warning, a line that starts `install.ps1: warning: `, to stderr and adds it to
+# $installWarnings, which step 3 sets. A line that cannot be added is on stderr alone, and changes
+# neither the install nor its exit status. It writes a file, so it MUST stay after the account guard,
+# and nothing before the guard MAY call it.
+function Write-AgentspaceWarning([string]$Text) {
+    Write-AgentspaceError $Text
+    try { [IO.File]::AppendAllText($installWarnings, $Text + "`n") } catch { }
+}
+
 # 1. PowerShell 7, then the rest of this file under it.
 
 # Installs PowerShell 7 from one release: downloads PowerShell-<Version>-win-x64.msi from
@@ -261,9 +279,13 @@ function Test-AgentspaceSameBytes([byte[]]$Left, [byte[]]$Right) {
     return $true
 }
 
-# Inheritance off, full control for SYSTEM and Administrators, read and execute for Users.
-function Set-AgentspaceFolderRules([string]$FolderPath) {
+# Inheritance off, and one rule for each grant, a SID and its rights, inherited by what is made in the
+# folder: by default full control for SYSTEM and Administrators, read and execute for Users. Rules that
+# are right already are not written: on a folder whose inheritance is off, Set-Acl also writes the audit
+# section, which fails in a session without SeSecurityPrivilege (#0551).
+function Set-AgentspaceFolderRules([string]$FolderPath, [object[]]$Grants = @(@('S-1-5-18', 'FullControl'), @('S-1-5-32-544', 'FullControl'), @('S-1-5-32-545', 'ReadAndExecute'))) {
     $acl = Get-Acl -LiteralPath $FolderPath
+    $before = $acl.GetSecurityDescriptorSddlForm('Access')
     $acl.SetAccessRuleProtection($true, $false)
     foreach ($rule in @($acl.GetAccessRules($true, $false, [System.Security.Principal.SecurityIdentifier]))) {
         [void]$acl.RemoveAccessRuleSpecific($rule)
@@ -271,11 +293,12 @@ function Set-AgentspaceFolderRules([string]$FolderPath) {
     $inherit = [System.Security.AccessControl.InheritanceFlags]'ContainerInherit, ObjectInherit'
     $propagate = [System.Security.AccessControl.PropagationFlags]::None
     $allow = [System.Security.AccessControl.AccessControlType]::Allow
-    foreach ($grant in @(@('S-1-5-18', 'FullControl'), @('S-1-5-32-544', 'FullControl'), @('S-1-5-32-545', 'ReadAndExecute'))) {
+    foreach ($grant in $Grants) {
         $sid = New-Object System.Security.Principal.SecurityIdentifier($grant[0])
         $rights = [System.Security.AccessControl.FileSystemRights]$grant[1]
         $acl.AddAccessRule((New-Object System.Security.AccessControl.FileSystemAccessRule($sid, $rights, $inherit, $propagate, $allow)))
     }
+    if ($acl.GetSecurityDescriptorSddlForm('Access') -ceq $before) { return }
     Set-Acl -LiteralPath $FolderPath -AclObject $acl
 }
 
@@ -321,6 +344,86 @@ function Set-AgentspaceDefaultShell {
     if (-not (Test-Path -LiteralPath $openSshKey)) { New-Item -Path $openSshKey -Force | Out-Null }
     New-ItemProperty -LiteralPath $openSshKey -Name 'DefaultShell' -PropertyType String -Value $shellPath -Force | Out-Null
     return $shellPath
+}
+
+# Step 8's gh folder (D206 K; #0551), .config\agentspace\gh under the profile given, where the token push
+# keeps gh's sign-in file, hosts.yml:
+# - The folder is made when it is missing, with full control for the running user, SYSTEM and
+#   Administrators alone, inherited by what is made in it. A folder that exists gets the same rules again.
+# - config.yml is written in it only when none is there. Without one, gh changes hosts.yml to a newer form.
+# - GH_CONFIG_DIR is set to the folder's full path when it differs, so gh.exe reads it from any shell or
+#   program. ReadVariable gives the variable's value and SetVariable takes the new one: the caller alone
+#   names the machine's, so a test never reaches it.
+# It MUST NOT read, print or write hosts.yml. Returns the Installed: line, which names no path, and
+# throws on a failure.
+function Install-AgentspaceGhFolder([string]$ProfilePath, [scriptblock]$ReadVariable, [scriptblock]$SetVariable) {
+    $ghFolder = Join-Path $ProfilePath '.config\agentspace\gh'
+    $state = 'already there'
+    if (-not (Test-Path -LiteralPath $ghFolder -PathType Container)) {
+        New-Item -ItemType Directory -Path $ghFolder -Force | Out-Null
+        $state = 'added'
+    }
+    $userSid = [System.Security.Principal.WindowsIdentity]::GetCurrent().User.Value
+    Set-AgentspaceFolderRules $ghFolder @(@($userSid, 'FullControl'), @('S-1-5-18', 'FullControl'), @('S-1-5-32-544', 'FullControl'))
+    $configPath = Join-Path $ghFolder 'config.yml'
+    if (-not (Test-Path -LiteralPath $configPath)) {
+        [IO.File]::WriteAllText($configPath, "version: `"1`"`n")
+        $state = 'added'
+    }
+    if ([string](& $ReadVariable) -cne $ghFolder) {
+        & $SetVariable $ghFolder | Out-Null
+        $state = 'added'
+    }
+    return ('Installed: gh keeps its sign-in in agentspace''s own folder, which GH_CONFIG_DIR names (' + $state + ')')
+}
+
+# Runs git config --system with the arguments given, its output read and never passed on, and returns
+# its exit code, its stdout as one text and the first line of its stderr.
+function Invoke-AgentspaceGitConfig([string]$GitPath, [string[]]$ArgumentList) {
+    $startInfo = New-Object System.Diagnostics.ProcessStartInfo
+    $startInfo.FileName = $GitPath
+    $startInfo.Arguments = (@(@('config', '--system') + $ArgumentList | ForEach-Object { ConvertTo-AgentspaceArgument $_ }) -join ' ')
+    $startInfo.UseShellExecute = $false
+    $startInfo.RedirectStandardOutput = $true
+    $startInfo.RedirectStandardError = $true
+    $process = [System.Diagnostics.Process]::Start($startInfo)
+    $errorRead = $process.StandardError.ReadToEndAsync()
+    $outText = $process.StandardOutput.ReadToEnd()
+    $process.WaitForExit()
+    return @{ ExitCode = $process.ExitCode; Text = $outText; Reason = ($errorRead.Result -split "`n")[0].Trim() }
+}
+
+# Step 8's git half (D206 K; #0551): Git's system configuration holds exactly two values for
+# credential.https://github.com.helper: the empty one, which drops every helper named before it, then
+# !'C:/Program Files/GitHub CLI/gh.exe' auth git-credential. Other values of that key are replaced and
+# every other key is left; nothing is written when the two are already right. While Git or gh is missing,
+# as on a new host's first sync, it changes nothing and fails nothing. Returns the Installed: line, and
+# throws on a failure. A test gives its own two programs, and its own file through GIT_CONFIG_SYSTEM.
+function Set-AgentspaceGitHubHelper([string]$GitPath, [string]$GhPath) {
+    foreach ($program in @($GitPath, $GhPath)) {
+        if (-not (Test-Path -LiteralPath $program -PathType Leaf)) {
+            return 'Installed: git does not ask gh for github.com''s credentials yet, as Git or gh is not there; the next sync sets it'
+        }
+    }
+    $doneLine = 'Installed: git asks gh for github.com''s credentials ('
+    $helperKey = 'credential.https://github.com.helper'
+    $helper = '!''' + $GhPath.Replace('\', '/') + ''' auth git-credential'
+    # Each value ends in a NUL. They are compared with Equals, since -ceq passes over a NUL.
+    $readValues = @('--null', '--get-all', $helperKey)
+    $wanted = "`0" + $helper + "`0"
+    if ([string]::Equals((Invoke-AgentspaceGitConfig $GitPath $readValues).Text, $wanted, [StringComparison]::Ordinal)) { return ($doneLine + 'already there)') }
+    foreach ($change in @(@('--replace-all', $helperKey, ''), @('--add', $helperKey, $helper))) {
+        $written = Invoke-AgentspaceGitConfig $GitPath $change
+        if ($written.ExitCode -ne 0) {
+            # The empty value alone would leave github.com with no helper at all, so it is taken out again.
+            if ($change[0] -ceq '--add') { [void](Invoke-AgentspaceGitConfig $GitPath @('--unset-all', $helperKey)) }
+            throw ('git config exited ' + $written.ExitCode + ' (' + $written.Reason + ')')
+        }
+    }
+    if (-not [string]::Equals((Invoke-AgentspaceGitConfig $GitPath $readValues).Text, $wanted, [StringComparison]::Ordinal)) {
+        throw ('Git''s system configuration does not hold the two values of ' + $helperKey + ' after they were written')
+    }
+    return ($doneLine + 'added)')
 }
 
 # Runs the seam's stand-in or sshd.exe with the arguments given, returning its stdout lines and its
@@ -701,6 +804,9 @@ foreach ($folder in @($agentspaceDir, (Join-Path $agentspaceDir 'bin'), (Join-Pa
     if (-not (Test-Path -LiteralPath $folder -PathType Container)) { New-Item -ItemType Directory -Path $folder -Force | Out-Null }
 }
 Set-AgentspaceFolderRules $agentspaceDir
+# This run's warnings alone: a file that cannot be emptied changes nothing else.
+$installWarnings = Join-Path $agentspaceDir 'install-warnings'
+try { [IO.File]::WriteAllText($installWarnings, '') } catch { }
 
 # 4. The host agent's files, each replaced; idle.conf only when it differs.
 $installs = @(
@@ -802,6 +908,22 @@ $idleState = [string](Get-ScheduledTask -TaskPath $taskPath -TaskName 'agentspac
 $patchState = [string](Get-ScheduledTask -TaskPath $taskPath -TaskName 'agentspace-patch').State
 Write-AgentspaceOut ('Installed: idle check (task ' + $idleState + '), patch at boot (task ' + $patchState + ')')
 
+# Then gh and git use the project's GitHub token (D206 K; #0551). sshd is not restarted for GH_CONFIG_DIR:
+# on Windows Server 2025 the next new ssh session saw a machine variable set while sshd was running
+# (host B, 2026-12-25). A failure of either is one warning line on stderr and does not stop the steps after it,
+# as step 10's does not, and the next sync tries again.
+try {
+    $ghFolderLine = Install-AgentspaceGhFolder $agentProfile { [Environment]::GetEnvironmentVariable('GH_CONFIG_DIR', 'Machine') } { param($value) [Environment]::SetEnvironmentVariable('GH_CONFIG_DIR', $value, 'Machine') }
+    Write-AgentspaceOut $ghFolderLine
+} catch {
+    Write-AgentspaceWarning ('install.ps1: warning: gh''s folder was not set up: ' + ($_.Exception.Message -replace '\s+', ' ') + '; gh may not use the project''s GitHub token, the host is usable, and the next sync tries again')
+}
+try {
+    Write-AgentspaceOut (Set-AgentspaceGitHubHelper $gitExe $ghExe)
+} catch {
+    Write-AgentspaceWarning ('install.ps1: warning: git was not set to ask gh for github.com''s credentials: ' + ($_.Exception.Message -replace '\s+', ' ') + '; git may not use the project''s GitHub token, the host is usable, and the next sync tries again')
+}
+
 # 9. The CA's public key and sshd_config's agentspace lines.
 Install-AgentspaceSshdConfig $hostSshdConfig ''
 
@@ -812,7 +934,7 @@ try {
     $cloudWatchLine = Install-AgentspaceCloudWatchAgent $CloudWatchAgentVersion $CloudWatchAgentMsiSha256 $CloudWatchAgentBase (Join-Path $PSScriptRoot 'cloudwatch-agent.json') $cloudWatchRecord $cloudWatchMsiexec $powershell51Path $cloudWatchCtl $cloudWatchVersionFile $cloudWatchService $cloudWatchCtlLimitSeconds $cloudWatchServiceWaitSeconds
     Write-AgentspaceOut $cloudWatchLine
 } catch {
-    Write-AgentspaceError ('install.ps1: warning: the CloudWatch agent was not set up: ' + $_.Exception.Message + '; memory is not reported, the host is usable, and the next sync tries again')
+    Write-AgentspaceWarning ('install.ps1: warning: the CloudWatch agent was not set up: ' + $_.Exception.Message + '; memory is not reported, the host is usable, and the next sync tries again')
 }
 
 # 11. Last, this boot's patch run, when it has not finished (#0163's twin).

@@ -242,30 +242,37 @@ agentspace lease create --project <project> --plan <file> --turn <turn> --wait
 
 ## Signing in on a host
 
-**A project's session signs in to nothing for GitHub on its Linux host** (D181 G1 to G9, closing
-card #0009). **The agent's own sign-in differs by agent**: Claude Code needs none by hand, and Terry
-signs Codex in once per host ([Signing Codex in](#signing-codex-in)).
+**A project's session signs in to nothing for GitHub on its host** (D181 G1 to G9, closing card
+#0009; a Windows host from v1.15, D206 K). **The agent's own sign-in differs by agent**: Claude Code
+needs none by hand, and Terry signs Codex in once per host ([Signing Codex in](#signing-codex-in)).
 
 - **gh and git use the project's GitHub token**, once it is stored on the laptop: one fine-grained
   token for the project's one repository, which Terry makes in GitHub's web page, from the link that
   `agentspace project create` or the operator's `github-token` prints ([A project's first
   host](#a-projects-first-host); D181 G2 to G4, D191 P6). The token push puts it on the host at each
-  connection that finds it new, in `~/.config/agentspace/github.env`, and the host's `gh` and `git`
-  wrappers use it, git over HTTPS to `github.com` included ([operator.md, A Linux host's files](operator.md#a-linux-hosts-files)).
+  connection that finds it new. On a Linux host it is in `~/.config/agentspace/github.env`, and the
+  host's `gh` and `git` wrappers use it, git over HTTPS to `github.com` included ([operator.md, A Linux
+  host's files](operator.md#a-linux-hosts-files)).
   A token removed on the laptop leaves the host at the next push.
   - **The token reaches the project's repository and public ones alone**, so a session SHOULD NOT
     expect gh or git to reach another private repository.
   - **A session MUST NOT print, log or pass the token as an argument**, and SHOULD NOT sign gh in by
     hand on a host that has it: the token replaces that sign-in, and agentspace's keeper logs out
     an older hand sign-in on Terry's word (D181 G8).
-  - **A session SHOULD run `gh` and `git` by name**, so that the wrappers in `/usr/local/bin` are
-    found. A `gh` or `git` earlier on `PATH`, such as one in `~/.local/bin`, or one named by its
+  - **On a Linux host a session SHOULD run `gh` and `git` by name**, so that the wrappers in
+    `/usr/local/bin` are found. A `gh` or `git` earlier on `PATH`, such as one in `~/.local/bin`, or one named by its
     path, such as `/usr/bin/gh`, bypasses the token.
   - **A token runs out 366 days after it was stored.** From when it is 351 days old, `up` and
     `sync` on the laptop warn, naming the day; a project whose gh or git stops working asks
     agentspace's keeper, which brings a new token to Terry.
-- **A Windows host keeps gh's hand sign-in** until v1.15 (#0536) brings the token there (D181 G9;
-  D202).
+- **A Windows host has the same token in gh's own sign-in file**, from v1.15 (D206 K): `hosts.yml` in
+  `.config\agentspace\gh` in `agent`'s profile, the folder that the machine variable `GH_CONFIG_DIR`
+  names. It has no wrapper: `gh` reads that file itself, and `git` over HTTPS to `github.com` asks `gh`
+  ([operator.md, The token push to a Windows
+  host](operator.md#the-token-push-to-a-windows-host)). **A session MUST NOT change `GH_CONFIG_DIR`,
+  print that file, or delete the file `pushed` beside it**: without that one, a token removed on the
+  laptop stays on the host. Without a stored token, gh is signed in by hand there once ([README, Signing in on
+  a new Windows host](../README.md#signing-in-on-a-new-windows-host)).
 
 ## Renewing
 
@@ -644,7 +651,7 @@ first.
 | No operator command, no `aws`, no state files, ask the keeper | D153 F9, D155, D158 U9 |
 | Adding a project, and its GitHub token | [lease-api.md, `project create`](lease-api.md#agentspace-project-create), [state.md, The project list](state.md#the-project-list), D191 P1 to P7 |
 | A project's first host, and the end of a host | D54, D181 G2 to G4, D184 L5, D162, D191, [README, Signing in on a new host](../README.md#signing-in-on-a-new-host), [operator.md, github-token](operator.md#github-token) |
-| Signing in on a host: the project's GitHub token for gh and git | [README, Signing in on a new host](../README.md#signing-in-on-a-new-host), [operator.md, A Linux host's files](operator.md#a-linux-hosts-files), D181 G1 to G9 |
+| Signing in on a host: the project's GitHub token for gh and git | [README, Signing in on a new host](../README.md#signing-in-on-a-new-host), [operator.md, A Linux host's files](operator.md#a-linux-hosts-files), [The token push to a Windows host](operator.md#the-token-push-to-a-windows-host), D181 G1 to G9, D206 K |
 | Claude Code and Codex: one guide for both, and where they differ | D185, D197 |
 | Codex's sign-in on a host | D197 A1, A2 |
 | Codex's work as proof of life | D197 L1 to L4, [operator.md, The proof of life](operator.md#the-proof-of-life) |

@@ -3,6 +3,8 @@
 //! warnings, the line a failed push adds when its content held the token, when the reader is
 //! called, and where the token may and may not appear. Written from
 //! the pinned surface in the run's `api.md` and the design's P1, P5 and P6, never from the push's code.
+//! A `windows/amd64` host is held to what a Linux host is (E1.15-T01-S08, #0551, pin L1): each case
+//! about one push runs over [`HOSTS`].
 //!
 //! RFC 2119 keywords, and the capitals are load-bearing.
 //!
@@ -31,6 +33,19 @@ const PROJECT: &str = "proj";
 const HOST_AMD: &str = "proj.linux-amd64";
 const HOST_ARM: &str = "proj";
 const HOST_WIN: &str = "proj.windows-amd64";
+/// A host of each platform the token is pushed to.
+const HOSTS: [&str; 3] = [HOST_ARM, HOST_AMD, HOST_WIN];
+
+/// Names the host a looped case failed on: held for one pass of a loop over [`HOSTS`].
+struct OnHost(&'static str);
+
+impl Drop for OnHost {
+    fn drop(&mut self) {
+        if std::thread::panicking() {
+            eprintln!("The case failed on the host {}", self.0);
+        }
+    }
+}
 const WINDOWS_ID: &str = "Pacific Standard Time";
 
 /// The planted GitHub tokens. They are not real tokens.
@@ -155,10 +170,10 @@ fn token_reply(token: &str) -> Reply {
     Reply::Token(token.to_string(), FRESH)
 }
 
-/// What a host of `host`'s platform is sent for `reply`, by the design's P1.
-fn expected_stdin(host: &str, reply: &Reply) -> Vec<u8> {
+/// What a host is sent for `reply`, by the design's P1: the same on every platform (#0551, L1).
+fn expected_stdin(reply: &Reply) -> Vec<u8> {
     match reply {
-        Reply::Token(t, _) if !host.ends_with(".windows-amd64") && sendable(t) => three_lines(t),
+        Reply::Token(t, _) if sendable(t) => three_lines(t),
         _ => CONTENT.as_bytes().to_vec(),
     }
 }
@@ -337,7 +352,7 @@ fn run(env: &Env, p: &Params) -> Out {
     let answer = p
         .ssh
         .clone()
-        .unwrap_or_else(|| Ssh::Confirm(expected_stdin(p.host, &p.reply)));
+        .unwrap_or_else(|| Ssh::Confirm(expected_stdin(&p.reply)));
     let ssh = RecSsh {
         answer,
         zone: zone_of(p.host),
@@ -383,8 +398,9 @@ fn run(env: &Env, p: &Params) -> Out {
     }
 }
 
-fn linux_stamp(content: &[u8]) -> Vec<u8> {
-    stamp_file_bytes(&stamp_upper(ZONE, content))
+/// The stamp file of a confirmed push of `content` to `host`, over the zone that host is given.
+fn stamp_of(host: &str, content: &[u8]) -> Vec<u8> {
+    stamp_file_bytes(&stamp_upper(zone_of(host), content))
 }
 
 fn sending() -> String {
@@ -441,72 +457,129 @@ fn the_not_installed_text_is_the_ruled_one() {
 
 /// Catches: a third line missing, written before the others, joined by CRLF, or lacking its LF.
 #[test]
-fn a_due_push_to_a_linux_host_with_a_token_sends_exactly_three_lf_lines() {
-    for host in [HOST_AMD, HOST_ARM] {
-        let env = Env::new();
-        let out = run(&env, &params(host, token_reply(GH)));
-        assert_eq!(out.outcome, Outcome::Pushed, "{host}");
-        let stdin = out.stdin();
-        assert!(
-            stdin == three_lines(GH).as_slice(),
-            "{host}: the bytes sent"
-        );
-        assert_eq!(
-            stdin.iter().filter(|&&b| b == b'\n').count(),
-            3,
-            "{host}: the LF count"
-        );
-        assert!(!stdin.contains(&b'\r'), "{host}: a CR");
-        assert!(
-            stdin.ends_with(b"\n") && !stdin.ends_with(b"\n\n"),
-            "{host}"
-        );
-        let text = std::str::from_utf8(stdin).unwrap();
-        assert!(
-            text.lines().nth(2) == Some(format!("GITHUB_TOKEN={GH}").as_str()),
-            "{host}: the third line"
-        );
+fn a_due_push_with_a_token_sends_exactly_three_lf_lines() {
+    for host in HOSTS {
+        let _on = OnHost(host);
+        for host in [host, host] {
+            let env = Env::new();
+            let out = run(&env, &params(host, token_reply(GH)));
+            assert_eq!(out.outcome, Outcome::Pushed, "{host}");
+            let stdin = out.stdin();
+            assert!(
+                stdin == three_lines(GH).as_slice(),
+                "{host}: the bytes sent"
+            );
+            assert_eq!(
+                stdin.iter().filter(|&&b| b == b'\n').count(),
+                3,
+                "{host}: the LF count"
+            );
+            assert!(!stdin.contains(&b'\r'), "{host}: a CR");
+            assert!(
+                stdin.ends_with(b"\n") && !stdin.ends_with(b"\n\n"),
+                "{host}"
+            );
+            let text = std::str::from_utf8(stdin).unwrap();
+            assert!(
+                text.lines().nth(2) == Some(format!("GITHUB_TOKEN={GH}").as_str()),
+                "{host}: the third line"
+            );
+        }
     }
 }
 
 /// Catches: a third line sent with no token (`GITHUB_TOKEN=` alone), or any change to today's two.
 #[test]
 fn no_token_sends_todays_two_lines_byte_for_byte() {
-    let env = Env::new();
-    let out = run(&env, &params(HOST_AMD, Reply::Absent));
-    assert_eq!(out.outcome, Outcome::Pushed);
-    assert!(out.stdin() == CONTENT.as_bytes(), "the bytes sent");
-    assert_eq!(out.printed, vec![sending()], "no warning for Ok(None)");
+    for host in HOSTS {
+        let _on = OnHost(host);
+        let env = Env::new();
+        let out = run(&env, &params(host, Reply::Absent));
+        assert_eq!(out.outcome, Outcome::Pushed, "{host}");
+        assert!(out.stdin() == CONTENT.as_bytes(), "{host}: the bytes sent");
+        assert_eq!(
+            out.printed,
+            vec![sending()],
+            "{host}: no warning for Ok(None)"
+        );
+    }
 }
 
-/// Catches: the Windows platform given the third line (G9: agentspace-windows reads two), and the
-/// reader called for it (P1: its project's token is not even read).
+/// Catches: the Windows platform left without the third line (L1): its project's token not read,
+/// read more than once, or read and not sent; a stamp over the two lines, or over the IANA name in
+/// place of the Windows zone ID; and G7's warning kept from a Windows host.
 #[test]
-fn a_windows_host_never_calls_the_reader_and_is_sent_two_lines() {
+fn a_windows_host_reads_its_projects_token_once_and_is_sent_three_lines() {
     let env = Env::new();
-    // The token is as old as can be, so a G7 warning for it would show.
-    let reply = Reply::Token(GH.to_string(), NOW - 400 * DAY);
+    // Old enough for G7's warning, which a Windows host's person gets too.
+    let stored = NOW - 400 * DAY;
+    let reply = Reply::Token(GH.to_string(), stored);
     let out = run(&env, &params(HOST_WIN, reply));
-    assert_eq!(out.reads.len(), 0, "the number of reader calls");
-    assert!(out.stdin() == CONTENT.as_bytes(), "the bytes sent");
+    assert_eq!(out.reads.len(), 1, "the number of reader calls");
+    assert_eq!(out.reads[0].0, env.home(), "the home");
+    assert_eq!(out.reads[0].1, PROJECT, "the project");
+    assert!(out.stdin() == three_lines(GH).as_slice(), "the bytes sent");
     assert_eq!(
         out.printed,
-        vec![sending()],
-        "no github warning of any kind"
+        vec![ran_out(&utc_day(stored + 366 * DAY)), sending()],
+        "what is printed, in order"
     );
     assert_eq!(out.outcome, Outcome::Pushed);
+    assert_eq!(
+        out.stamp_after,
+        Some(stamp_file_bytes(&stamp_upper(WINDOWS_ID, &three_lines(GH)))),
+        "the stamp over the Windows zone ID and three lines"
+    );
+    assert_eq!(out.order, vec!["github", "zone"], "the order");
 }
 
 /// Catches: the remote half (P11) holding `%`, a double quote, a control character or a trailing
-/// backslash, or the token itself.
+/// backslash, or the token itself, encoded or not: the command is the same whatever the token is,
+/// and with none.
 #[test]
 fn the_remote_command_obeys_its_rules_and_never_holds_the_token() {
-    let env = Env::new();
-    let out = run(&env, &params(HOST_AMD, token_reply(GH)));
-    let cmd = out.ssh[0].args.last().unwrap().clone();
-    assert_remote_command_ok(&cmd);
-    let in_command = [GH, MARKER].iter().filter(|n| cmd.contains(**n)).count();
-    assert_eq!(in_command, 0, "the number of token forms in the command");
+    for host in HOSTS {
+        let _on = OnHost(host);
+        let command = |reply: Reply| {
+            let env = Env::new();
+            let out = run(&env, &params(host, reply));
+            out.ssh[0].args.last().unwrap().clone()
+        };
+        let cmd = command(token_reply(GH));
+        assert_remote_command_ok(&cmd);
+        let in_command = [GH, MARKER].iter().filter(|n| cmd.contains(**n)).count();
+        assert_eq!(
+            in_command, 0,
+            "{host}: the number of token forms in the command"
+        );
+        assert!(
+            command(token_reply(GH_B)) == cmd,
+            "{host}: the command differs with another token"
+        );
+        assert!(
+            command(Reply::Absent) == cmd,
+            "{host}: the command differs with no token"
+        );
+    }
+}
+
+/// Catches: anything put around the row's remote half, such as a step that needs what a later
+/// install puts on the host (#0551, I5): the command sent is the row's script, made its own way.
+#[test]
+fn the_command_sent_is_the_rows_push_script_alone() {
+    for host in HOSTS {
+        let _on = OnHost(host);
+        let env = Env::new();
+        let out = run(&env, &params(host, token_reply(GH)));
+        let row = agentspace_platforms::for_platform(host_platform(host).unwrap())
+            .expect("a supported platform");
+        let script = row.push_script(zone_of(host)).expect("the remote half");
+        let want = row.remote_command(&script).expect("the remote command");
+        assert!(
+            out.ssh[0].args.last() == Some(&want),
+            "{host}: the ssh's last argument"
+        );
+    }
 }
 
 /// Catches: `content_with_github` leaving out the third line, or sending a token it must refuse.
@@ -555,115 +628,140 @@ fn content_with_github_gives_three_lines_two_lines_or_none() {
 /// Catches: a stamp over the two lines alone, over another order, or not over the instance and zone.
 #[test]
 fn the_stamp_is_the_sha256_of_the_instance_the_zone_and_the_three_lines() {
-    let env = Env::new();
-    let out = run(&env, &params(HOST_AMD, token_reply(GH)));
-    assert_eq!(out.outcome, Outcome::Pushed);
-    assert_eq!(out.stamp_after, Some(linux_stamp(&three_lines(GH))));
-    assert_ne!(
-        out.stamp_after,
-        Some(linux_stamp(CONTENT.as_bytes())),
-        "the two-line stamp differs"
-    );
+    for host in HOSTS {
+        let _on = OnHost(host);
+        let env = Env::new();
+        let out = run(&env, &params(host, token_reply(GH)));
+        assert_eq!(out.outcome, Outcome::Pushed, "{host}");
+        assert_eq!(
+            out.stamp_after,
+            Some(stamp_of(host, &three_lines(GH))),
+            "{host}"
+        );
+        assert_ne!(
+            out.stamp_after,
+            Some(stamp_of(host, CONTENT.as_bytes())),
+            "{host}: the two-line stamp differs"
+        );
+    }
 }
 
 /// Catches: `box_hash` taken over the first two lines, or over the token alone: the host's hash of
 /// what it wrote then fails to match, and the push is not confirmed.
 #[test]
 fn a_host_that_confirms_the_hash_of_two_lines_for_three_is_not_confirmed() {
-    let env = Env::new();
-    let mut p = params(HOST_AMD, token_reply(GH));
-    p.ssh = Some(Ssh::Confirm(CONTENT.as_bytes().to_vec()));
-    let out = run(&env, &p);
-    assert_eq!(out.outcome, Outcome::NotConfirmed);
-    assert_eq!(
-        out.printed,
-        vec![
-            sending(),
-            NOT_CONFIRMED.to_string(),
-            github_not_installed(PROJECT)
-        ]
-    );
-    assert_eq!(out.stamp_after, None, "no stamp for a push not confirmed");
+    for host in HOSTS {
+        let _on = OnHost(host);
+        let env = Env::new();
+        let mut p = params(host, token_reply(GH));
+        p.ssh = Some(Ssh::Confirm(CONTENT.as_bytes().to_vec()));
+        let out = run(&env, &p);
+        assert_eq!(out.outcome, Outcome::NotConfirmed);
+        assert_eq!(
+            out.printed,
+            vec![
+                sending(),
+                NOT_CONFIRMED.to_string(),
+                github_not_installed(PROJECT)
+            ]
+        );
+        assert_eq!(out.stamp_after, None, "no stamp for a push not confirmed");
+    }
 }
 
 /// Catches: a stamp that ignores the token (the same token pushing every time).
 #[test]
 fn the_same_token_is_not_due_again_after_a_confirmed_push() {
-    let env = Env::new();
-    let first = run(&env, &params(HOST_AMD, token_reply(GH)));
-    assert_eq!(first.outcome, Outcome::Pushed);
-    let second = run(&env, &params(HOST_AMD, token_reply(GH)));
-    assert_eq!(second.outcome, Outcome::NotDue);
-    assert_eq!(second.ssh.len(), 0, "the number of ssh calls");
-    assert_eq!(second.printed, Vec::<String>::new());
+    for host in HOSTS {
+        let _on = OnHost(host);
+        let env = Env::new();
+        let first = run(&env, &params(host, token_reply(GH)));
+        assert_eq!(first.outcome, Outcome::Pushed);
+        let second = run(&env, &params(host, token_reply(GH)));
+        assert_eq!(second.outcome, Outcome::NotDue);
+        assert_eq!(second.ssh.len(), 0, "the number of ssh calls");
+        assert_eq!(second.printed, Vec::<String>::new());
+    }
 }
 
 /// Catches: a stamp that does not cover the third line (a new token pushing nothing).
 #[test]
 fn a_new_token_is_due() {
-    let env = Env::new();
-    run(&env, &params(HOST_AMD, token_reply(GH)));
-    let second = run(&env, &params(HOST_AMD, token_reply(GH_B)));
-    assert_eq!(second.outcome, Outcome::Pushed);
-    assert!(
-        second.stdin() == three_lines(GH_B).as_slice(),
-        "the bytes sent"
-    );
-    assert_eq!(second.stamp_after, Some(linux_stamp(&three_lines(GH_B))));
+    for host in HOSTS {
+        let _on = OnHost(host);
+        let env = Env::new();
+        run(&env, &params(host, token_reply(GH)));
+        let second = run(&env, &params(host, token_reply(GH_B)));
+        assert_eq!(second.outcome, Outcome::Pushed);
+        assert!(
+            second.stdin() == three_lines(GH_B).as_slice(),
+            "the bytes sent"
+        );
+        assert_eq!(second.stamp_after, Some(stamp_of(host, &three_lines(GH_B))));
+    }
 }
 
-/// Catches: a token that goes away leaving the host's github.env in place (P9 depends on this push
+/// Catches: a token that goes away leaving the host's copy of it in place (P9 depends on this push
 /// being due and sending two lines).
 #[test]
 fn a_token_gone_is_due_and_sends_two_lines() {
-    let env = Env::new();
-    run(&env, &params(HOST_AMD, token_reply(GH)));
-    let second = run(&env, &params(HOST_AMD, Reply::Absent));
-    assert_eq!(second.outcome, Outcome::Pushed);
-    assert!(second.stdin() == CONTENT.as_bytes(), "the bytes sent");
-    assert_eq!(second.stamp_after, Some(linux_stamp(CONTENT.as_bytes())));
+    for host in HOSTS {
+        let _on = OnHost(host);
+        let env = Env::new();
+        run(&env, &params(host, token_reply(GH)));
+        let second = run(&env, &params(host, Reply::Absent));
+        assert_eq!(second.outcome, Outcome::Pushed);
+        assert!(second.stdin() == CONTENT.as_bytes(), "the bytes sent");
+        assert_eq!(second.stamp_after, Some(stamp_of(host, CONTENT.as_bytes())));
+    }
 }
 
 /// Catches: a token that stops being readable keeping the three-line stamp, so the push is not due
-/// and the host's github.env is never removed (fail closed).
+/// and the host's copy of the token is never removed (fail closed).
 #[test]
 fn a_token_that_stops_being_readable_makes_the_push_due() {
-    let env = Env::new();
-    run(&env, &params(HOST_AMD, token_reply(GH)));
-    let second = run(
-        &env,
-        &params(HOST_AMD, Reply::Fail(StateFailure::Unreadable)),
-    );
-    assert_eq!(second.outcome, Outcome::Pushed);
-    assert!(second.stdin() == CONTENT.as_bytes(), "the bytes sent");
+    for host in HOSTS {
+        let _on = OnHost(host);
+        let env = Env::new();
+        run(&env, &params(host, token_reply(GH)));
+        let second = run(&env, &params(host, Reply::Fail(StateFailure::Unreadable)));
+        assert_eq!(second.outcome, Outcome::Pushed);
+        assert!(second.stdin() == CONTENT.as_bytes(), "the bytes sent");
+    }
 }
 
 /// Catches: a token that appears after a two-line push leaving the push not due.
 #[test]
 fn a_token_that_appears_after_a_two_line_push_is_due() {
-    let env = Env::new();
-    run(&env, &params(HOST_AMD, Reply::Absent));
-    let second = run(&env, &params(HOST_AMD, token_reply(GH)));
-    assert_eq!(second.outcome, Outcome::Pushed);
-    assert!(
-        second.stdin() == three_lines(GH).as_slice(),
-        "the bytes sent"
-    );
+    for host in HOSTS {
+        let _on = OnHost(host);
+        let env = Env::new();
+        run(&env, &params(host, Reply::Absent));
+        let second = run(&env, &params(host, token_reply(GH)));
+        assert_eq!(second.outcome, Outcome::Pushed);
+        assert!(
+            second.stdin() == three_lines(GH).as_slice(),
+            "the bytes sent"
+        );
+    }
 }
 
 /// Catches: the forced push (sync's) taking the stamp's word for it with a token present.
 #[test]
 fn a_forced_push_sends_three_lines_though_the_stamp_matches() {
-    let env = Env::new();
-    run(&env, &params(HOST_AMD, token_reply(GH)));
-    let mut p = params(HOST_AMD, token_reply(GH));
-    p.forced = true;
-    let second = run(&env, &p);
-    assert_eq!(second.outcome, Outcome::Pushed);
-    assert!(
-        second.stdin() == three_lines(GH).as_slice(),
-        "the bytes sent"
-    );
+    for host in HOSTS {
+        let _on = OnHost(host);
+        let env = Env::new();
+        run(&env, &params(host, token_reply(GH)));
+        let mut p = params(host, token_reply(GH));
+        p.forced = true;
+        let second = run(&env, &p);
+        assert_eq!(second.outcome, Outcome::Pushed);
+        assert!(
+            second.stdin() == three_lines(GH).as_slice(),
+            "the bytes sent"
+        );
+    }
 }
 
 // ---------------------------------------------------------------------------------------------
@@ -674,129 +772,147 @@ fn a_forced_push_sends_three_lines_though_the_stamp_matches() {
 /// sentence, or warns after the Sending line; and a variant matched by name and treated apart.
 #[test]
 fn every_err_warns_once_before_sending_and_sends_two_lines() {
-    for failure in ALL_FAILURES {
-        let env = Env::new();
-        let out = run(&env, &params(HOST_AMD, Reply::Fail(failure.clone())));
-        let name = format!("{failure:?}");
-        assert_eq!(out.outcome, Outcome::Pushed, "{name}");
-        assert_eq!(
-            out.printed,
-            vec![github_not_read(PROJECT, &sentence(&failure)), sending()],
-            "{name}: what is printed, in order"
-        );
-        assert!(out.stdin() == CONTENT.as_bytes(), "{name}: the bytes sent");
-        assert_eq!(out.reads.len(), 1, "{name}: the number of reader calls");
+    for host in HOSTS {
+        let _on = OnHost(host);
+        for failure in ALL_FAILURES {
+            let env = Env::new();
+            let out = run(&env, &params(host, Reply::Fail(failure.clone())));
+            let name = format!("{failure:?}");
+            assert_eq!(out.outcome, Outcome::Pushed, "{name}");
+            assert_eq!(
+                out.printed,
+                vec![github_not_read(PROJECT, &sentence(&failure)), sending()],
+                "{name}: what is printed, in order"
+            );
+            assert!(out.stdin() == CONTENT.as_bytes(), "{name}: the bytes sent");
+            assert_eq!(out.reads.len(), 1, "{name}: the number of reader calls");
+        }
     }
 }
 
 /// Catches: a warning that prints only when the push is due.
 #[test]
 fn an_err_warns_even_when_the_push_is_not_due() {
-    let env = Env::new();
-    run(&env, &params(HOST_AMD, Reply::Absent));
-    let second = run(
-        &env,
-        &params(HOST_AMD, Reply::Fail(StateFailure::NotDecrypted)),
-    );
-    assert_eq!(second.outcome, Outcome::NotDue);
-    assert_eq!(
-        second.printed,
-        vec![github_not_read(
-            PROJECT,
-            &sentence(&StateFailure::NotDecrypted)
-        )]
-    );
-    assert_eq!(second.ssh.len(), 0, "the number of ssh calls");
+    for host in HOSTS {
+        let _on = OnHost(host);
+        let env = Env::new();
+        run(&env, &params(host, Reply::Absent));
+        let second = run(&env, &params(host, Reply::Fail(StateFailure::NotDecrypted)));
+        assert_eq!(second.outcome, Outcome::NotDue);
+        assert_eq!(
+            second.printed,
+            vec![github_not_read(
+                PROJECT,
+                &sentence(&StateFailure::NotDecrypted)
+            )]
+        );
+        assert_eq!(second.ssh.len(), 0, "the number of ssh calls");
+    }
 }
 
 /// Catches: a token with an empty value, a CR, an LF or a NUL put on the content (it would break the
 /// framing or make the host install another value), or a G7 warning for it.
 #[test]
 fn a_token_that_cannot_be_sent_warns_with_the_fixed_sentence_and_sends_two_lines() {
-    for (name, bad) in [
-        ("empty", ""),
-        ("a CR", "github_pat_a\rb"),
-        ("an LF", "github_pat_a\nGITHUB_TOKEN=x"),
-        ("a NUL", "github_pat_a\0b"),
-    ] {
-        let env = Env::new();
-        // Stored long ago: a G7 warning would show if the push checked age first.
-        let reply = Reply::Token(bad.to_string(), NOW - 400 * DAY);
-        let out = run(&env, &params(HOST_AMD, reply));
-        assert_eq!(
-            out.printed,
-            vec![
-                github_not_read(PROJECT, GITHUB_TOKEN_NOT_SENDABLE),
-                sending()
-            ],
-            "{name}"
-        );
-        assert!(out.stdin() == CONTENT.as_bytes(), "{name}: the bytes sent");
-        assert_eq!(out.outcome, Outcome::Pushed, "{name}");
+    for host in HOSTS {
+        let _on = OnHost(host);
+        for (name, bad) in [
+            ("empty", ""),
+            ("a CR", "github_pat_a\rb"),
+            ("an LF", "github_pat_a\nGITHUB_TOKEN=x"),
+            ("a NUL", "github_pat_a\0b"),
+        ] {
+            let env = Env::new();
+            // Stored long ago: a G7 warning would show if the push checked age first.
+            let reply = Reply::Token(bad.to_string(), NOW - 400 * DAY);
+            let out = run(&env, &params(host, reply));
+            assert_eq!(
+                out.printed,
+                vec![
+                    github_not_read(PROJECT, GITHUB_TOKEN_NOT_SENDABLE),
+                    sending()
+                ],
+                "{name}"
+            );
+            assert!(out.stdin() == CONTENT.as_bytes(), "{name}: the bytes sent");
+            assert_eq!(out.outcome, Outcome::Pushed, "{name}");
+        }
     }
 }
 
 /// Catches: the warning of an unsendable token printed only on a due push.
 #[test]
 fn an_unsendable_token_warns_when_the_push_is_not_due_too() {
-    let env = Env::new();
-    run(&env, &params(HOST_AMD, Reply::Absent));
-    let second = run(&env, &params(HOST_AMD, token_reply("")));
-    assert_eq!(second.outcome, Outcome::NotDue);
-    assert_eq!(
-        second.printed,
-        vec![github_not_read(PROJECT, GITHUB_TOKEN_NOT_SENDABLE)]
-    );
+    for host in HOSTS {
+        let _on = OnHost(host);
+        let env = Env::new();
+        run(&env, &params(host, Reply::Absent));
+        let second = run(&env, &params(host, token_reply("")));
+        assert_eq!(second.outcome, Outcome::NotDue);
+        assert_eq!(
+            second.printed,
+            vec![github_not_read(PROJECT, GITHUB_TOKEN_NOT_SENDABLE)]
+        );
+    }
 }
 
 /// Catches: the reader asked more than once for one push, due or not.
 #[test]
 fn the_reader_is_asked_once_for_each_push() {
-    let env = Env::new();
-    let due = run(&env, &params(HOST_AMD, token_reply(GH)));
-    assert_eq!(due.reads.len(), 1, "a due push");
-    let not_due = run(&env, &params(HOST_AMD, token_reply(GH)));
-    assert_eq!(not_due.outcome, Outcome::NotDue);
-    assert_eq!(not_due.reads.len(), 1, "a push not due");
+    for host in HOSTS {
+        let _on = OnHost(host);
+        let env = Env::new();
+        let due = run(&env, &params(host, token_reply(GH)));
+        assert_eq!(due.reads.len(), 1, "a due push");
+        let not_due = run(&env, &params(host, token_reply(GH)));
+        assert_eq!(not_due.outcome, Outcome::NotDue);
+        assert_eq!(not_due.reads.len(), 1, "a push not due");
+    }
 }
 
 // ---------------------------------------------------------------------------------------------
 // G7: the token's age.
 // ---------------------------------------------------------------------------------------------
 
-/// A push at `NOW` of a token stored `age` seconds before it.
-fn aged(age: i64) -> Out {
+/// A push to `host` at `NOW` of a token stored `age` seconds before it.
+fn aged(host: &'static str, age: i64) -> Out {
     let env = Env::new();
-    run(
-        &env,
-        &params(HOST_AMD, Reply::Token(GH.to_string(), NOW - age)),
-    )
+    run(&env, &params(host, Reply::Token(GH.to_string(), NOW - age)))
 }
 
 /// Catches: a threshold below 351 days (the 350th day's push already warns).
 #[test]
 fn a_token_stored_350_days_ago_gets_no_warning() {
-    let out = aged(350 * DAY);
-    assert_eq!(out.printed, vec![sending()]);
-    assert!(out.stdin() == three_lines(GH).as_slice(), "the bytes sent");
+    for host in HOSTS {
+        let _on = OnHost(host);
+        let out = aged(host, 350 * DAY);
+        assert_eq!(out.printed, vec![sending()]);
+        assert!(out.stdin() == three_lines(GH).as_slice(), "the bytes sent");
+    }
 }
 
 /// Catches: a threshold of 352 days or a strict comparison at exactly 351 days.
 #[test]
 fn a_token_stored_exactly_351_days_ago_gets_one_ages_warning_and_is_still_sent() {
-    let stored = NOW - 351 * DAY;
-    let out = aged(351 * DAY);
-    let day = utc_day(stored + 366 * DAY);
-    assert_eq!(out.printed, vec![ages(&day), sending()]);
-    assert!(out.stdin() == three_lines(GH).as_slice(), "the bytes sent");
-    assert_eq!(out.outcome, Outcome::Pushed);
+    for host in HOSTS {
+        let _on = OnHost(host);
+        let stored = NOW - 351 * DAY;
+        let out = aged(host, 351 * DAY);
+        let day = utc_day(stored + 366 * DAY);
+        assert_eq!(out.printed, vec![ages(&day), sending()]);
+        assert!(out.stdin() == three_lines(GH).as_slice(), "the bytes sent");
+        assert_eq!(out.outcome, Outcome::Pushed);
+    }
 }
 
 /// Catches: a threshold of 351 days minus one second counting as 351.
 #[test]
 fn a_token_stored_one_second_short_of_351_days_gets_no_warning() {
-    let out = aged(351 * DAY - 1);
-    assert_eq!(out.printed, vec![sending()]);
+    for host in HOSTS {
+        let _on = OnHost(host);
+        let out = aged(host, 351 * DAY - 1);
+        assert_eq!(out.printed, vec![sending()]);
+    }
 }
 
 /// Catches: the day taken as stored_at plus 365 days, or the span not following the leap year, or
@@ -806,92 +922,99 @@ fn a_token_stored_one_second_short_of_351_days_gets_no_warning() {
 /// 2027-01-02 (a date, not a rounding).
 #[test]
 fn the_day_is_stored_at_plus_366_days_as_a_utc_date() {
-    for (stored_at, want) in [
-        (1_767_225_600_i64, "2027-01-02"),
-        (1_702_598_400, "2024-12-15"),
-        (1_767_225_600 + 86_399, "2027-01-02"),
-    ] {
-        let env = Env::new();
-        let mut p = params(HOST_AMD, Reply::Token(GH.to_string(), stored_at));
-        p.now = stored_at + 351 * DAY;
-        let out = run(&env, &p);
-        assert_eq!(
-            out.printed,
-            vec![ages(want), sending()],
-            "stored at {stored_at}"
-        );
+    for host in HOSTS {
+        let _on = OnHost(host);
+        for (stored_at, want) in [
+            (1_767_225_600_i64, "2027-01-02"),
+            (1_702_598_400, "2024-12-15"),
+            (1_767_225_600 + 86_399, "2027-01-02"),
+        ] {
+            let env = Env::new();
+            let mut p = params(host, Reply::Token(GH.to_string(), stored_at));
+            p.now = stored_at + 351 * DAY;
+            let out = run(&env, &p);
+            assert_eq!(
+                out.printed,
+                vec![ages(want), sending()],
+                "stored at {stored_at}"
+            );
+        }
     }
 }
 
 /// Catches: the day reached as the last day of use, with the ran-out text a day early or late.
 #[test]
 fn a_token_one_second_short_of_366_days_is_still_about_to_run_out() {
-    let stored = NOW - (366 * DAY - 1);
-    let out = aged(366 * DAY - 1);
-    assert_eq!(
-        out.printed,
-        vec![ages(&utc_day(stored + 366 * DAY)), sending()]
-    );
+    for host in HOSTS {
+        let _on = OnHost(host);
+        let stored = NOW - (366 * DAY - 1);
+        let out = aged(host, 366 * DAY - 1);
+        assert_eq!(
+            out.printed,
+            vec![ages(&utc_day(stored + 366 * DAY)), sending()]
+        );
+    }
 }
 
 /// Catches: the ran-out text missing at exactly 366 days, or used from 365.
 #[test]
 fn a_token_stored_366_days_ago_or_more_gets_the_ran_out_warning() {
-    for age in [366 * DAY, 400 * DAY] {
-        let stored = NOW - age;
-        let out = aged(age);
-        let day = utc_day(stored + 366 * DAY);
-        assert_eq!(out.printed, vec![ran_out(&day), sending()], "age {age}");
-        assert!(out.stdin() == three_lines(GH).as_slice(), "age {age}");
+    for host in HOSTS {
+        let _on = OnHost(host);
+        for age in [366 * DAY, 400 * DAY] {
+            let stored = NOW - age;
+            let out = aged(host, age);
+            let day = utc_day(stored + 366 * DAY);
+            assert_eq!(out.printed, vec![ran_out(&day), sending()], "age {age}");
+            assert!(out.stdin() == three_lines(GH).as_slice(), "age {age}");
+        }
     }
 }
 
 /// Catches: a token stored in the future counted as old (a negative age used as a magnitude).
 #[test]
 fn a_token_stored_in_the_future_gets_no_warning() {
-    let out = aged(-400 * DAY);
-    assert_eq!(out.printed, vec![sending()]);
+    for host in HOSTS {
+        let _on = OnHost(host);
+        let out = aged(host, -400 * DAY);
+        assert_eq!(out.printed, vec![sending()]);
+    }
 }
 
 /// Catches: G7's warning missing on a push that is not due, which is most pushes.
 #[test]
 fn the_age_warning_prints_on_a_push_that_is_not_due() {
-    let env = Env::new();
-    let stored = NOW - 351 * DAY;
-    run(
-        &env,
-        &params(HOST_AMD, Reply::Token(GH.to_string(), stored)),
-    );
-    let second = run(
-        &env,
-        &params(HOST_AMD, Reply::Token(GH.to_string(), stored)),
-    );
-    assert_eq!(second.outcome, Outcome::NotDue);
-    assert_eq!(second.printed, vec![ages(&utc_day(stored + 366 * DAY))]);
-    assert_eq!(second.ssh.len(), 0, "the number of ssh calls");
+    for host in HOSTS {
+        let _on = OnHost(host);
+        let env = Env::new();
+        let stored = NOW - 351 * DAY;
+        run(&env, &params(host, Reply::Token(GH.to_string(), stored)));
+        let second = run(&env, &params(host, Reply::Token(GH.to_string(), stored)));
+        assert_eq!(second.outcome, Outcome::NotDue);
+        assert_eq!(second.printed, vec![ages(&utc_day(stored + 366 * DAY))]);
+        assert_eq!(second.ssh.len(), 0, "the number of ssh calls");
+    }
 }
 
-/// Catches: a warning for a read failure, an absent token or an unsendable token that reads as an
-/// age, and one for a Windows host (which never reads the token).
+/// Catches: a warning for a read failure or an absent token that reads as an age.
 #[test]
-fn no_age_warning_for_a_read_failure_no_token_or_a_windows_host() {
-    for (name, reply) in [
-        ("an absent token", Reply::Absent),
-        ("a read failure", Reply::Fail(StateFailure::Unreadable)),
-    ] {
-        let env = Env::new();
-        let out = run(&env, &params(HOST_AMD, reply));
-        let aged_texts = out
-            .printed
-            .iter()
-            .filter(|l| l.contains("runs out on") || l.contains("ran out on"))
-            .count();
-        assert_eq!(aged_texts, 0, "{name}: the number of age warnings");
+fn no_age_warning_for_a_read_failure_or_no_token() {
+    for host in HOSTS {
+        let _on = OnHost(host);
+        for (name, reply) in [
+            ("an absent token", Reply::Absent),
+            ("a read failure", Reply::Fail(StateFailure::Unreadable)),
+        ] {
+            let env = Env::new();
+            let out = run(&env, &params(host, reply));
+            let aged_texts = out
+                .printed
+                .iter()
+                .filter(|l| l.contains("runs out on") || l.contains("ran out on"))
+                .count();
+            assert_eq!(aged_texts, 0, "{host}, {name}: the number of age warnings");
+        }
     }
-    let env = Env::new();
-    let old = Reply::Token(GH.to_string(), NOW - 400 * DAY);
-    let out = run(&env, &params(HOST_WIN, old));
-    assert_eq!(out.printed, vec![sending()], "a Windows host");
 }
 
 /// Catches: G7's warning printed in the ProxyCommand's caller mode (the architect's amendment: a
@@ -899,27 +1022,30 @@ fn no_age_warning_for_a_read_failure_no_token_or_a_windows_host() {
 /// and a caller-mode push that no longer sends the token it does not warn about.
 #[test]
 fn caller_mode_gets_no_age_warning_at_360_days_or_after_366() {
-    for age in [360 * DAY, 366 * DAY] {
-        let env = Env::new();
-        let mut p = params(HOST_AMD, Reply::Token(GH.to_string(), NOW - age));
-        p.mode = Mode::Caller;
-        let out = run(&env, &p);
-        assert_eq!(out.outcome, Outcome::Pushed, "age {age}");
-        let warnings = out
-            .events
-            .iter()
-            .filter(|e| matches!(e, Ev::Warning(_)))
-            .count();
-        assert_eq!(warnings, 0, "age {age}: the number of warnings asked");
-        assert_eq!(
-            out.printed,
-            Vec::<String>::new(),
-            "age {age}: nothing printed"
-        );
-        assert!(
-            out.stdin() == three_lines(GH).as_slice(),
-            "age {age}: the bytes sent"
-        );
+    for host in HOSTS {
+        let _on = OnHost(host);
+        for age in [360 * DAY, 366 * DAY] {
+            let env = Env::new();
+            let mut p = params(host, Reply::Token(GH.to_string(), NOW - age));
+            p.mode = Mode::Caller;
+            let out = run(&env, &p);
+            assert_eq!(out.outcome, Outcome::Pushed, "age {age}");
+            let warnings = out
+                .events
+                .iter()
+                .filter(|e| matches!(e, Ev::Warning(_)))
+                .count();
+            assert_eq!(warnings, 0, "age {age}: the number of warnings asked");
+            assert_eq!(
+                out.printed,
+                Vec::<String>::new(),
+                "age {age}: nothing printed"
+            );
+            assert!(
+                out.stdin() == three_lines(GH).as_slice(),
+                "age {age}: the bytes sent"
+            );
+        }
     }
 }
 
@@ -927,19 +1053,22 @@ fn caller_mode_gets_no_age_warning_at_360_days_or_after_366() {
 /// warning at the threshold.
 #[test]
 fn a_persons_push_warns_at_351_days() {
-    let env = Env::new();
-    let stored = NOW - 351 * DAY;
-    let mut p = params(HOST_AMD, Reply::Token(GH.to_string(), stored));
-    p.mode = Mode::Person;
-    let out = run(&env, &p);
-    let day = utc_day(stored + 366 * DAY);
-    assert_eq!(
-        out.events.first(),
-        Some(&Ev::Warning(ages(&day))),
-        "the first call"
-    );
-    assert_eq!(out.printed, vec![ages(&day), sending()]);
-    assert_eq!(out.outcome, Outcome::Pushed);
+    for host in HOSTS {
+        let _on = OnHost(host);
+        let env = Env::new();
+        let stored = NOW - 351 * DAY;
+        let mut p = params(host, Reply::Token(GH.to_string(), stored));
+        p.mode = Mode::Person;
+        let out = run(&env, &p);
+        let day = utc_day(stored + 366 * DAY);
+        assert_eq!(
+            out.events.first(),
+            Some(&Ev::Warning(ages(&day))),
+            "the first call"
+        );
+        assert_eq!(out.printed, vec![ages(&day), sending()]);
+        assert_eq!(out.outcome, Outcome::Pushed);
+    }
 }
 
 /// Catches: the read-failure warning gated on a person's mode along with G7's (it prints on every
@@ -947,30 +1076,33 @@ fn a_persons_push_warns_at_351_days() {
 /// Say's caller-mode form.
 #[test]
 fn caller_mode_still_warns_a_read_failure() {
-    for failure in ALL_FAILURES {
-        let env = Env::new();
-        let mut p = params(HOST_AMD, Reply::Fail(failure.clone()));
-        p.mode = Mode::Caller;
-        let out = run(&env, &p);
-        let name = format!("{failure:?}");
-        let text = github_not_read(PROJECT, &sentence(&failure));
-        let warnings: Vec<&Ev> = out
-            .events
-            .iter()
-            .filter(|e| matches!(e, Ev::Warning(_)))
-            .collect();
-        assert_eq!(
-            warnings,
-            vec![&Ev::Warning(text.clone())],
-            "{name}: the warnings asked"
-        );
-        assert_eq!(
-            out.printed,
-            vec![to_caller(&text)],
-            "{name}: what is printed"
-        );
-        assert!(out.stdin() == CONTENT.as_bytes(), "{name}: the bytes sent");
-        assert_eq!(out.outcome, Outcome::Pushed, "{name}");
+    for host in HOSTS {
+        let _on = OnHost(host);
+        for failure in ALL_FAILURES {
+            let env = Env::new();
+            let mut p = params(host, Reply::Fail(failure.clone()));
+            p.mode = Mode::Caller;
+            let out = run(&env, &p);
+            let name = format!("{failure:?}");
+            let text = github_not_read(PROJECT, &sentence(&failure));
+            let warnings: Vec<&Ev> = out
+                .events
+                .iter()
+                .filter(|e| matches!(e, Ev::Warning(_)))
+                .collect();
+            assert_eq!(
+                warnings,
+                vec![&Ev::Warning(text.clone())],
+                "{name}: the warnings asked"
+            );
+            assert_eq!(
+                out.printed,
+                vec![to_caller(&text)],
+                "{name}: what is printed"
+            );
+            assert!(out.stdin() == CONTENT.as_bytes(), "{name}: the bytes sent");
+            assert_eq!(out.outcome, Outcome::Pushed, "{name}");
+        }
     }
 }
 
@@ -1037,10 +1169,11 @@ fn warnings_asked(out: &Out) -> Vec<String> {
 }
 
 /// Catches: a failed push that sent the token and does not say it was not installed, says it
-/// before its warning or more than once, or records a stamp; on either Linux platform.
+/// before its warning or more than once, or records a stamp; on each platform.
 #[test]
 fn each_failure_with_a_token_warns_then_says_the_token_was_not_installed() {
-    for host in [HOST_ARM, HOST_AMD] {
+    for host in HOSTS {
+        let _on = OnHost(host);
         for (name, p, warning, outcome) in failures_after_content(host, token_reply(GH)) {
             let env = Env::new();
             let out = run(&env, &p);
@@ -1080,39 +1213,29 @@ fn a_failure_with_no_token_in_the_content_says_nothing_of_it() {
             Some(github_not_read(PROJECT, GITHUB_TOKEN_NOT_SENDABLE)),
         ),
     ];
-    for (what, reply, before) in replies {
-        for (name, p, warning, outcome) in failures_after_content(HOST_ARM, reply) {
-            let env = Env::new();
-            let out = run(&env, &p);
-            assert_eq!(out.outcome, outcome, "{what}, {name}");
-            let mut expected: Vec<String> = before.iter().cloned().collect();
-            expected.push(sending());
-            expected.push(warning);
-            assert_eq!(out.printed, expected, "{what}, {name}: what is printed");
-            // A remote half that cannot be built starts no ssh, so nothing is sent.
-            if !p.no_script {
-                assert!(
-                    out.stdin() == CONTENT.as_bytes(),
-                    "{what}, {name}: the bytes sent"
+    for host in HOSTS {
+        let _on = OnHost(host);
+        for (what, reply, before) in &replies {
+            for (name, p, warning, outcome) in failures_after_content(host, reply.clone()) {
+                let env = Env::new();
+                let out = run(&env, &p);
+                assert_eq!(out.outcome, outcome, "{host}, {what}, {name}");
+                let mut expected: Vec<String> = before.iter().cloned().collect();
+                expected.push(sending());
+                expected.push(warning);
+                assert_eq!(
+                    out.printed, expected,
+                    "{host}, {what}, {name}: what is printed"
                 );
+                // A remote half that cannot be built starts no ssh, so nothing is sent.
+                if !p.no_script {
+                    assert!(
+                        out.stdin() == CONTENT.as_bytes(),
+                        "{host}, {what}, {name}: the bytes sent"
+                    );
+                }
             }
         }
-    }
-}
-
-/// Catches: the line printed for a Windows host, which is never sent the token.
-#[test]
-fn a_windows_host_with_a_token_stored_gets_no_such_line() {
-    for (name, p, warning, outcome) in failures_after_content(HOST_WIN, token_reply(GH)) {
-        let env = Env::new();
-        let out = run(&env, &p);
-        assert_eq!(out.outcome, outcome, "{name}");
-        assert_eq!(
-            out.printed,
-            vec![sending(), warning],
-            "{name}: what is printed"
-        );
-        assert_eq!(out.reads.len(), 0, "{name}: the number of reader calls");
     }
 }
 
@@ -1122,27 +1245,30 @@ fn a_windows_host_with_a_token_stored_gets_no_such_line() {
 /// the first warning, `-Quiet` included, it does with the second.
 #[test]
 fn the_line_is_asked_as_a_warning_right_after_the_one_it_follows() {
-    for (name, p, warning, _) in failures_after_content(HOST_ARM, token_reply(GH)) {
-        let env = Env::new();
-        let out = run(&env, &p);
-        let n = out.events.len();
-        assert!(n >= 2, "{name}: the number of calls");
-        assert_eq!(
-            out.events[n - 2..].to_vec(),
-            vec![
-                Ev::Warning(warning),
-                Ev::Warning(github_not_installed(PROJECT))
-            ],
-            "{name}: the last two calls"
-        );
-        let elsewhere = out.events[..n - 2]
-            .iter()
-            .filter(|e| match e {
-                Ev::Warning(t) | Ev::Detail(t) => t.contains("may not have reached"),
-                Ev::Progress { person, .. } => person.contains("may not have reached"),
-            })
-            .count();
-        assert_eq!(elsewhere, 0, "{name}: the line asked elsewhere");
+    for host in HOSTS {
+        let _on = OnHost(host);
+        for (name, p, warning, _) in failures_after_content(host, token_reply(GH)) {
+            let env = Env::new();
+            let out = run(&env, &p);
+            let n = out.events.len();
+            assert!(n >= 2, "{name}: the number of calls");
+            assert_eq!(
+                out.events[n - 2..].to_vec(),
+                vec![
+                    Ev::Warning(warning),
+                    Ev::Warning(github_not_installed(PROJECT))
+                ],
+                "{name}: the last two calls"
+            );
+            let elsewhere = out.events[..n - 2]
+                .iter()
+                .filter(|e| match e {
+                    Ev::Warning(t) | Ev::Detail(t) => t.contains("may not have reached"),
+                    Ev::Progress { person, .. } => person.contains("may not have reached"),
+                })
+                .count();
+            assert_eq!(elsewhere, 0, "{name}: the line asked elsewhere");
+        }
     }
 }
 
@@ -1150,75 +1276,81 @@ fn the_line_is_asked_as_a_warning_right_after_the_one_it_follows() {
 /// ProxyCommand's caller mode too, after the caller's form of the warning it follows.
 #[test]
 fn caller_mode_prints_the_line_too() {
-    for (name, mut p, warning, outcome) in failures_after_content(HOST_ARM, token_reply(GH)) {
-        p.mode = Mode::Caller;
-        let env = Env::new();
-        let out = run(&env, &p);
-        assert_eq!(out.outcome, outcome, "{name}");
-        assert_eq!(
-            warnings_asked(&out),
-            vec![warning.clone(), github_not_installed(PROJECT)],
-            "{name}: the warnings asked"
-        );
-        assert_eq!(
-            out.printed,
-            vec![
-                to_caller(&warning),
-                to_caller(&github_not_installed(PROJECT))
-            ],
-            "{name}: what is printed"
-        );
+    for host in HOSTS {
+        let _on = OnHost(host);
+        for (name, mut p, warning, outcome) in failures_after_content(host, token_reply(GH)) {
+            p.mode = Mode::Caller;
+            let env = Env::new();
+            let out = run(&env, &p);
+            assert_eq!(out.outcome, outcome, "{name}");
+            assert_eq!(
+                warnings_asked(&out),
+                vec![warning.clone(), github_not_installed(PROJECT)],
+                "{name}: the warnings asked"
+            );
+            assert_eq!(
+                out.printed,
+                vec![
+                    to_caller(&warning),
+                    to_caller(&github_not_installed(PROJECT))
+                ],
+                "{name}: what is printed"
+            );
+        }
     }
 }
 
 /// Catches: the line printed once the host confirmed the content's hash, which covers
-/// `github.env`: a zone the host did not take, and a stamp that cannot be written. And for a bad
+/// the host's copy of the token: a zone the host did not take, and a stamp that cannot be written. And for a bad
 /// alias, which comes before any content is built.
 #[test]
 fn no_line_after_a_confirmed_hash_or_before_the_content() {
-    let env = Env::new();
-    let mut p = params(HOST_ARM, token_reply(GH));
-    p.ssh = Some(Ssh::Stdout(format!(
-        "{}  -\nzone-failed\n",
-        sha_lower(&three_lines(GH))
-    )));
-    let out = run(&env, &p);
-    assert_eq!(out.outcome, Outcome::ZoneNotTaken);
-    assert_eq!(
-        out.printed,
-        vec![sending(), zone_not_taken(ZONE)],
-        "a zone not taken: what is printed"
-    );
+    for host in HOSTS {
+        let _on = OnHost(host);
+        let env = Env::new();
+        let mut p = params(host, token_reply(GH));
+        p.ssh = Some(Ssh::Stdout(format!(
+            "{}  -\nzone-failed\n",
+            sha_lower(&three_lines(GH))
+        )));
+        let out = run(&env, &p);
+        assert_eq!(out.outcome, Outcome::ZoneNotTaken);
+        assert_eq!(
+            out.printed,
+            vec![sending(), zone_not_taken(zone_of(host))],
+            "a zone not taken: what is printed"
+        );
 
-    let env = Env::new();
-    let mut p = params(HOST_ARM, token_reply(GH));
-    p.stamp_fails = true;
-    let out = run(&env, &p);
-    assert_eq!(out.outcome, Outcome::CouldNotSend);
-    assert_eq!(
-        out.printed,
-        vec![sending(), COULD_NOT_SEND.to_string()],
-        "a stamp not written: what is printed"
-    );
-    assert!(
-        out.stdin() == three_lines(GH).as_slice(),
-        "a stamp not written: the bytes sent"
-    );
+        let env = Env::new();
+        let mut p = params(host, token_reply(GH));
+        p.stamp_fails = true;
+        let out = run(&env, &p);
+        assert_eq!(out.outcome, Outcome::CouldNotSend);
+        assert_eq!(
+            out.printed,
+            vec![sending(), COULD_NOT_SEND.to_string()],
+            "a stamp not written: what is printed"
+        );
+        assert!(
+            out.stdin() == three_lines(GH).as_slice(),
+            "a stamp not written: the bytes sent"
+        );
 
-    let env = Env::new();
-    let mut p = params(HOST_ARM, token_reply(GH));
-    p.alias = "-oProxyCommand=x";
-    let out = run(&env, &p);
-    assert_eq!(out.outcome, Outcome::BadAlias);
-    assert_eq!(
-        warnings_asked(&out).len(),
-        1,
-        "a bad alias: the number of warnings asked"
-    );
-    assert!(
-        !warnings_asked(&out).contains(&github_not_installed(PROJECT)),
-        "a bad alias: the line was asked"
-    );
+        let env = Env::new();
+        let mut p = params(host, token_reply(GH));
+        p.alias = "-oProxyCommand=x";
+        let out = run(&env, &p);
+        assert_eq!(out.outcome, Outcome::BadAlias);
+        assert_eq!(
+            warnings_asked(&out).len(),
+            1,
+            "a bad alias: the number of warnings asked"
+        );
+        assert!(
+            !warnings_asked(&out).contains(&github_not_installed(PROJECT)),
+            "a bad alias: the line was asked"
+        );
+    }
 }
 
 /// The UTC date of a unix time, worked out by days since the epoch (the civil-from-days rule).
@@ -1252,32 +1384,47 @@ fn the_date_helper_agrees_with_dates_worked_out_by_hand() {
 /// Catches: the reader asked before the nested check.
 #[test]
 fn the_reader_is_not_asked_for_a_nested_unforced_push() {
-    let env = Env::new();
-    let mut p = params(HOST_AMD, token_reply(GH));
-    p.nested = true;
-    let out = run(&env, &p);
-    assert_eq!(out.outcome, Outcome::Nested);
-    assert_eq!(out.reads.len(), 0, "the number of reader calls");
-    assert_eq!(out.ssh.len(), 0, "the number of ssh calls");
-    assert_eq!(out.printed, Vec::<String>::new());
+    for host in HOSTS {
+        let _on = OnHost(host);
+        let env = Env::new();
+        let mut p = params(host, token_reply(GH));
+        p.nested = true;
+        let out = run(&env, &p);
+        assert_eq!(out.outcome, Outcome::Nested);
+        assert_eq!(out.reads.len(), 0, "the number of reader calls");
+        assert_eq!(out.ssh.len(), 0, "the number of ssh calls");
+        assert_eq!(out.printed, Vec::<String>::new());
+    }
 }
 
 /// Catches: a forced push (sync's) stopped by the nested variable and so never sending the token.
 #[test]
 fn a_nested_forced_push_asks_the_reader_and_sends() {
-    let env = Env::new();
-    let mut p = params(HOST_AMD, token_reply(GH));
-    p.nested = true;
-    p.forced = true;
-    let out = run(&env, &p);
-    assert_eq!(out.reads.len(), 1, "the number of reader calls");
-    assert!(out.stdin() == three_lines(GH).as_slice(), "the bytes sent");
+    for host in HOSTS {
+        let _on = OnHost(host);
+        let env = Env::new();
+        let mut p = params(host, token_reply(GH));
+        p.nested = true;
+        p.forced = true;
+        let out = run(&env, &p);
+        assert_eq!(out.reads.len(), 1, "the number of reader calls");
+        assert!(out.stdin() == three_lines(GH).as_slice(), "the bytes sent");
+    }
 }
 
 /// Catches: the reader asked before the host's name is checked.
 #[test]
 fn the_reader_is_not_asked_for_a_bad_host_name() {
-    for host in ["Bad_Host", "..", "", "proj.linux-arm64"] {
+    for host in [
+        "Bad_Host",
+        "..",
+        "",
+        "proj.linux-arm64",
+        "proj.windows-arm64",
+        "proj.windows-AMD64",
+        ".windows-amd64",
+        "Bad_Host.windows-amd64",
+    ] {
         let env = Env::new();
         let out = run(&env, &params(host, token_reply(GH)));
         assert_eq!(out.outcome, Outcome::BadAlias, "{host:?}");
@@ -1289,19 +1436,23 @@ fn the_reader_is_not_asked_for_a_bad_host_name() {
 /// Catches: the reader asked before the alias is checked.
 #[test]
 fn the_reader_is_not_asked_for_a_bad_alias() {
-    let env = Env::new();
-    let mut p = params(HOST_AMD, token_reply(GH));
-    p.alias = "-oProxyCommand=x";
-    let out = run(&env, &p);
-    assert_eq!(out.outcome, Outcome::BadAlias);
-    assert_eq!(out.reads.len(), 0, "the number of reader calls");
+    for host in HOSTS {
+        let _on = OnHost(host);
+        let env = Env::new();
+        let mut p = params(host, token_reply(GH));
+        p.alias = "-oProxyCommand=x";
+        let out = run(&env, &p);
+        assert_eq!(out.outcome, Outcome::BadAlias);
+        assert_eq!(out.reads.len(), 0, "the number of reader calls");
+    }
 }
 
 /// Catches: the reader given the host's whole name (`proj.linux-amd64`) in place of its project, or
 /// another home than the context's.
 #[test]
 fn the_reader_gets_the_contexts_home_and_the_hosts_project() {
-    for host in [HOST_AMD, HOST_ARM] {
+    for host in HOSTS {
+        let _on = OnHost(host);
         let env = Env::new();
         let out = run(&env, &params(host, token_reply(GH)));
         assert_eq!(out.reads.len(), 1, "{host}: the number of reader calls");
@@ -1314,38 +1465,47 @@ fn the_reader_gets_the_contexts_home_and_the_hosts_project() {
 /// and, with a G7 warning, print for a push that can never happen).
 #[test]
 fn the_reader_is_not_asked_when_the_receipt_is_missing() {
-    let env = Env::new();
-    let mut p = params(HOST_AMD, token_reply(GH));
-    p.receipt = false;
-    p.credential = Cred::Missing;
-    let out = run(&env, &p);
-    assert_eq!(out.outcome, Outcome::NoReceipt);
-    assert_eq!(out.reads.len(), 0, "the number of reader calls");
-    assert_eq!(out.printed, Vec::<String>::new());
+    for host in HOSTS {
+        let _on = OnHost(host);
+        let env = Env::new();
+        let mut p = params(host, token_reply(GH));
+        p.receipt = false;
+        p.credential = Cred::Missing;
+        let out = run(&env, &p);
+        assert_eq!(out.outcome, Outcome::NoReceipt);
+        assert_eq!(out.reads.len(), 0, "the number of reader calls");
+        assert_eq!(out.printed, Vec::<String>::new());
+    }
 }
 
 /// Catches: the reader asked before the Bot credential is read, or a github warning printed beside
 /// the credential's own.
 #[test]
 fn the_reader_is_not_asked_when_the_credential_is_unreadable() {
-    for (name, cred) in [("missing", Cred::Missing), ("garbage", Cred::Garbage)] {
-        let env = Env::new();
-        let mut p = params(HOST_AMD, token_reply(GH));
-        p.credential = cred;
-        let out = run(&env, &p);
-        assert_eq!(out.outcome, Outcome::CouldNotRead, "{name}");
-        assert_eq!(out.reads.len(), 0, "{name}: the number of reader calls");
-        assert_eq!(out.printed, vec![COULD_NOT_READ.to_string()], "{name}");
-        assert_eq!(out.ssh.len(), 0, "{name}: the number of ssh calls");
+    for host in HOSTS {
+        let _on = OnHost(host);
+        for (name, cred) in [("missing", Cred::Missing), ("garbage", Cred::Garbage)] {
+            let env = Env::new();
+            let mut p = params(host, token_reply(GH));
+            p.credential = cred;
+            let out = run(&env, &p);
+            assert_eq!(out.outcome, Outcome::CouldNotRead, "{name}");
+            assert_eq!(out.reads.len(), 0, "{name}: the number of reader calls");
+            assert_eq!(out.printed, vec![COULD_NOT_READ.to_string()], "{name}");
+            assert_eq!(out.ssh.len(), 0, "{name}: the number of ssh calls");
+        }
     }
 }
 
 /// Catches: the GitHub token read after the zone, or the zone asked first.
 #[test]
 fn the_github_token_is_read_after_the_credential_and_before_the_zone() {
-    let env = Env::new();
-    let out = run(&env, &params(HOST_AMD, token_reply(GH)));
-    assert_eq!(out.order, vec!["github", "zone"]);
+    for host in HOSTS {
+        let _on = OnHost(host);
+        let env = Env::new();
+        let out = run(&env, &params(host, token_reply(GH)));
+        assert_eq!(out.order, vec!["github", "zone"]);
+    }
 }
 
 // ---------------------------------------------------------------------------------------------
@@ -1417,96 +1577,103 @@ fn leaks(env: &Env, out: &Out) -> usize {
 /// environment, on any path, and a check that cannot fail (the planted token must show on stdin).
 #[test]
 fn the_planted_token_is_on_the_ssh_stdin_and_nowhere_else_on_every_path() {
-    let rows: Vec<(&str, Params)> = {
-        let base = |ssh: Option<Ssh>| Params {
-            ssh,
-            ..params(HOST_AMD, token_reply(GH))
+    for host in HOSTS {
+        let _on = OnHost(host);
+        let rows: Vec<(&str, Params)> = {
+            let base = |ssh: Option<Ssh>| Params {
+                ssh,
+                ..params(host, token_reply(GH))
+            };
+            vec![
+                ("a confirmed push", base(None)),
+                (
+                    "a host that echoes the token as junk",
+                    base(Some(Ssh::Stdout(format!("banner\n{GH}\n")))),
+                ),
+                (
+                    "a host that echoes the content then confirms",
+                    base(Some(Ssh::Stdout(format!(
+                        "GITHUB_TOKEN={GH}\n{}  -\nzone {}\n",
+                        sha_lower(&three_lines(GH)),
+                        zone_of(host)
+                    )))),
+                ),
+                (
+                    "a host that gives the token as its hash and zone",
+                    base(Some(Ssh::Stdout(format!("{GH}  -\nzone {GH}\n")))),
+                ),
+                ("a timed out ssh", base(Some(Ssh::TimedOut))),
+                ("an ssh that cannot start", base(Some(Ssh::CouldNotStart))),
+                (
+                    "an old token",
+                    Params {
+                        reply: Reply::Token(GH.to_string(), NOW - 400 * DAY),
+                        ..base(None)
+                    },
+                ),
+                (
+                    "a forced push",
+                    Params {
+                        forced: true,
+                        ..base(None)
+                    },
+                ),
+                (
+                    "a bad alias",
+                    Params {
+                        alias: "-oProxyCommand=x",
+                        ..base(None)
+                    },
+                ),
+            ]
         };
-        vec![
-            ("a confirmed push", base(None)),
-            (
-                "a host that echoes the token as junk",
-                base(Some(Ssh::Stdout(format!("banner\n{GH}\n")))),
-            ),
-            (
-                "a host that echoes the content then confirms",
-                base(Some(Ssh::Stdout(format!(
-                    "GITHUB_TOKEN={GH}\n{}  -\nzone {ZONE}\n",
-                    sha_lower(&three_lines(GH))
-                )))),
-            ),
-            (
-                "a host that gives the token as its hash and zone",
-                base(Some(Ssh::Stdout(format!("{GH}  -\nzone {GH}\n")))),
-            ),
-            ("a timed out ssh", base(Some(Ssh::TimedOut))),
-            ("an ssh that cannot start", base(Some(Ssh::CouldNotStart))),
-            (
-                "an old token",
-                Params {
-                    reply: Reply::Token(GH.to_string(), NOW - 400 * DAY),
-                    ..base(None)
-                },
-            ),
-            (
-                "a forced push",
-                Params {
-                    forced: true,
-                    ..base(None)
-                },
-            ),
-            (
-                "a bad alias",
-                Params {
-                    alias: "-oProxyCommand=x",
-                    ..base(None)
-                },
-            ),
-        ]
-    };
-    let mut on_stdin = 0;
-    for (name, p) in rows {
-        let env = Env::new();
-        let out = run(&env, &p);
-        assert_eq!(
-            leaks(&env, &out),
-            0,
-            "{name}: the number of places with the token"
-        );
-        for call in &out.ssh {
-            on_stdin += count_in(&call.stdin, &[GH]);
+        let mut on_stdin = 0;
+        for (name, p) in rows {
+            let env = Env::new();
+            let out = run(&env, &p);
+            assert_eq!(
+                leaks(&env, &out),
+                0,
+                "{host}, {name}: the number of places with the token"
+            );
+            for call in &out.ssh {
+                on_stdin += count_in(&call.stdin, &[GH]);
+            }
+            // The same push again, which is not due unless the first was not confirmed: the stamp it
+            // keeps and everything it prints hold no token either.
+            let again = run(&env, &p);
+            assert_eq!(
+                leaks(&env, &again),
+                0,
+                "{host}, {name}, again: the number of places with the token"
+            );
         }
-        // The same push again, which is not due unless the first was not confirmed: the stamp it
-        // keeps and everything it prints hold no token either.
-        let again = run(&env, &p);
-        assert_eq!(
-            leaks(&env, &again),
-            0,
-            "{name}, again: the number of places with the token"
+        assert!(
+            on_stdin > 0,
+            "{host}: the planted token is on no ssh stdin, so the search above could not have found it"
         );
     }
-    assert!(
-        on_stdin > 0,
-        "the planted token is on no ssh stdin, so the search above could not have found it"
-    );
 }
 
 /// Catches: a read failure's warning that carries the token or a path, and a stamp file for a push
 /// whose token could not be read that holds the token.
 #[test]
 fn a_failure_warning_holds_no_token_and_no_path() {
-    for failure in ALL_FAILURES {
-        let env = Env::new();
-        let out = run(&env, &params(HOST_AMD, Reply::Fail(failure.clone())));
-        let text = out.printed.join("\n");
-        let home = env.home().to_string_lossy().into_owned();
-        let paths = [home.as_str(), "github.env", ".config", "/"];
-        let hits = paths.iter().filter(|p| text.contains(**p)).count();
-        assert_eq!(
-            hits, 0,
-            "{failure:?}: the number of paths in what is printed"
-        );
-        assert_eq!(leaks(&env, &out), 0, "{failure:?}");
+    for host in HOSTS {
+        let _on = OnHost(host);
+        for failure in ALL_FAILURES {
+            let env = Env::new();
+            let out = run(&env, &params(host, Reply::Fail(failure.clone())));
+            let text = out.printed.join("\n");
+            let home = env.home().to_string_lossy().into_owned();
+            let paths = [home.as_str(), "github.env", "hosts.yml", ".config", "/"];
+            let hits = paths.iter().filter(|p| text.contains(**p)).count();
+            assert_eq!(
+                hits, 0,
+                "{host}, {failure:?}: the number of paths in what is printed"
+            );
+            assert_eq!(leaks(&env, &out), 0, "{host}, {failure:?}");
+        }
     }
 }
 

@@ -517,7 +517,8 @@ fn a_windows_host_is_sent_the_windows_rows_for_the_laptops_windows_zone() {
 }
 
 /// The token goes to the push's stdin alone: never on the command line a Windows host's remote
-/// command is part of, and the stdin is the content, whose two lines carry the URL and the token.
+/// command is part of, and the stdin is the content, whose two lines, with no GitHub token stored,
+/// carry the URL and the token.
 #[test]
 fn the_token_travels_on_stdin_alone_to_a_windows_host() {
     let rig = Rig::new();

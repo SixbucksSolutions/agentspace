@@ -130,9 +130,9 @@ pub(crate) const SIGN_IN_LINE: &str = "If the project has no GitHub token stored
 
 /// Step 10's line for a `windows/amd64` host, which names README's own procedure for a Windows host
 /// (pin P14 of v0.12-T02), exactly as operator.md's step 10 gives it. From v1.10 it names gh alone
-/// (D181 G1), and it has no GitHub token condition, since a Windows host keeps its hand sign-in of
-/// gh (D181 G9).
-pub(crate) const SIGN_IN_LINE_WINDOWS: &str = "Sign gh in on this host once, by hand, under a lease: see \"Signing in on a new Windows host\" in the agentspace README.";
+/// (D181 G1), and from v1.15 gh needs a sign-in only when the project has no GitHub token stored on
+/// the laptop, as on Linux, since the token push puts it on a Windows host too (D206 K; #0551).
+pub(crate) const SIGN_IN_LINE_WINDOWS: &str = "If the project has no GitHub token stored (agentspace-operator github-token), sign gh in on this host once, by hand, under a lease: see \"Signing in on a new Windows host\" in the agentspace README.";
 
 /// How many times a log line is tried, and the pause between tries (keeper.md, Log lines).
 const LOG_TRIES: u32 = 5;
@@ -1326,9 +1326,10 @@ fn log_note_failed(log: &Log, error: &std::io::Error) {
     log.line("note", "failed", Some(&error_text(error)));
 }
 
-/// What `install.sh` starts a warning's line with, on its stderr and in its warnings file (D138 S1,
-/// "Ruled again for #0350" and "Ruled a third time for #0350").
-const INSTALL_WARNING_PREFIX: &[u8] = b"install.sh: warning: ";
+/// What `install.sh`, and `install.ps1` on a Windows host (#0551), start a warning's line with, on
+/// their stderr and in their warnings file (D138 S1, "Ruled again for #0350" and "Ruled a third time
+/// for #0350").
+const INSTALL_WARNING_PREFIXES: [&[u8]; 2] = [b"install.sh: warning: ", b"install.ps1: warning: "];
 
 /// The local copy of the host's install warnings file: `install-warnings` in the host's own folder,
 /// beside its `provision.log` (D138 S1, "Ruled a third time for #0350").
@@ -1341,11 +1342,14 @@ fn install_warnings_copy(home: &Path, key: &HostKey) -> PathBuf {
 const WARNINGS_UNREAD: &str = "The install's warnings could not be read back from the host.";
 
 /// One line of the resync's install warnings file, as the read-back copied it: a line that starts
-/// [`INSTALL_WARNING_PREFIX`] is written as `resync warning reason=<the rest of the line>`, masked
-/// as every reason is; any other line, one that only holds the prefix further along included, is
-/// not logged. A byte that is not UTF-8 is written as U+FFFD.
+/// with one of [`INSTALL_WARNING_PREFIXES`] is written as `resync warning reason=<the rest of the
+/// line>`, masked as every reason is; any other line, one that only holds the prefix further along
+/// included, is not logged. A byte that is not UTF-8 is written as U+FFFD.
 fn log_install_warning(log: &Log, line: &[u8]) {
-    if let Some(rest) = line.strip_prefix(INSTALL_WARNING_PREFIX) {
+    if let Some(rest) = INSTALL_WARNING_PREFIXES
+        .iter()
+        .find_map(|prefix| line.strip_prefix(*prefix))
+    {
         log.line("resync", "warning", Some(&String::from_utf8_lossy(rest)));
     }
 }
@@ -1426,7 +1430,7 @@ mod tests {
         }
         assert_eq!(
             sign_in_line("windows/amd64"),
-            "Sign gh in on this host once, by hand, under a lease: see \"Signing in on a new Windows host\" in the agentspace README."
+            "If the project has no GitHub token stored (agentspace-operator github-token), sign gh in on this host once, by hand, under a lease: see \"Signing in on a new Windows host\" in the agentspace README."
         );
         assert_ne!(SIGN_IN_LINE_WINDOWS, SIGN_IN_LINE);
     }
@@ -2510,16 +2514,55 @@ mod tests {
         );
     }
 
-    /// P4, P5: `windows/amd64`'s install keeps no warnings file, so its resync copies nothing
-    /// back and logs no warning.
+    /// The Windows warning a failed gh or git step prints (#0551), as install.ps1 writes it.
+    const GH_REASON: &str = "git was not set to ask gh for github.com's credentials: git config exited 3 (no); git may not use the project's GitHub token, the host is usable, and the next sync tries again";
+
+    /// P4, P5, from v1.15 on `windows/amd64` too (#0551): its resync copies install.ps1's warnings
+    /// file back with one scp and logs each `install.ps1: warning: ` line, and no other
+    /// `install.ps1:` line. (plants wi-no-path, wi-no-prefix)
     #[test]
-    fn windows_amd64s_resync_copies_nothing_back() {
+    fn windows_amd64s_resync_copies_its_warnings_back_and_logs_them() {
         let rows = agentspace_platforms::for_platform("windows/amd64")
             .unwrap()
             .sync_plan()
             .unwrap();
+        let file = format!(
+            "install.ps1: warning: {GH_REASON}\ninstall.ps1: agentspace_ca.pub is missing\nnote: install.ps1: warning: {GH_REASON}\n"
+        );
         let got = read_back_with(
             "rb-windows",
+            &ReadBackRemote::serving(file.as_bytes()),
+            &rows,
+            true,
+            None,
+        );
+        assert_eq!(
+            got.calls,
+            [
+                install_call(&rows),
+                format!(
+                    "scp -o ClearAllForwardings=yes -q {RB_ALIAS}:C:/ProgramData/agentspace/install-warnings {}",
+                    got.copy.display()
+                ),
+            ]
+        );
+        assert_eq!(
+            got.lines,
+            [
+                format!("resync warning reason={GH_REASON}"),
+                "resync done".to_string(),
+            ]
+        );
+    }
+
+    /// P4, P5: a platform whose install keeps no warnings file copies nothing back and logs no
+    /// warning.
+    #[test]
+    fn a_platform_with_no_warnings_file_copies_nothing_back() {
+        let mut rows = linux_rows();
+        rows.install_warnings_path = None;
+        let got = read_back_with(
+            "rb-no-file",
             &ReadBackRemote::serving(format!("{SWAP_WARNING}\n").as_bytes()),
             &rows,
             true,

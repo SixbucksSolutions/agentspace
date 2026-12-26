@@ -33,10 +33,10 @@ pub fn content(base: Option<&str>, token: &Token) -> Option<Content> {
 }
 
 /// [`content`]'s two lines, then `GITHUB_TOKEN=<token>` LF when `github` is `Some` (D181 G5; pin
-/// P1 of #0491): the content a `linux/*` host is sent when its project has a GitHub token. `None`
-/// when the base URL or the Bot token is refused, as [`content`] refuses them, or when `github` is
-/// `Some` and its token is empty or holds a CR, an LF or a NUL. With `github` `None` it is
-/// [`content`]'s two lines exactly.
+/// P1 of #0491): the content a host is sent when its project has a GitHub token. `None` when the
+/// base URL or the Bot token is refused, as [`content`] refuses them, or when `github` is `Some`
+/// and its token is empty or holds a CR, an LF or a NUL. With `github` `None` it is [`content`]'s
+/// two lines exactly.
 pub fn content_with_github(
     base: Option<&str>,
     token: &Token,
