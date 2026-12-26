@@ -1,8 +1,8 @@
-# The plants of E1.15-T01-S07, E1.0-T04-S01, E1.08-T01-S01, E1.08-T02-S01, E1.08-T02-S02, E1.08-T02-S04, E1.10-T01-S04, E1.11-T01-S03, E1.13-T01-S03, E1.13-T01-S05, E1.13-T01-S08, E1.14-T01-S08, E1.14-T02-S01, E1.15-T01-S02 and E1.15-T01-S03
+# The plants of E1.15-T01-S07, E1.0-T04-S01, E1.08-T01-S01, E1.08-T02-S01, E1.08-T02-S02, E1.08-T02-S04, E1.10-T01-S04, E1.11-T01-S03, E1.13-T01-S03, E1.13-T01-S05, E1.13-T01-S08, E1.14-T01-S08, E1.14-T02-S01, E1.15-T01-S02, E1.15-T01-S03 and E1.15-T02-S07
 
 RFC 2119 keywords; the capitals are load-bearing.
 
-**Fifteen stories' plants are here.** E1.15-T01-S07's, `gs1` to `gs20`, have their own section,
+**Sixteen stories' plants are here.** E1.15-T01-S07's, `gs1` to `gs20`, have their own section,
 [The v1.15 GPU setup plants](#the-v115-gpu-setup-plants). E1.08-T01-S01's, `sl1` to `sl11`, have their own section,
 [The v1.08 start gate plants](#the-v108-start-gate-plants), and so have E1.08-T02-S01's, `st1` to
 `st16`, [The v1.08 start log plants](#the-v108-start-log-plants), E1.08-T02-S04's, `ul1` to
@@ -16,8 +16,9 @@ RFC 2119 keywords; the capitals are load-bearing.
 and E1.14-T01-S08's, `sn1` to `sn13`, [The v1.14 failed setup note plants](#the-v114-failed-setup-note-plants),
 and E1.14-T02-S01's, `cr1` to `cr5`, [The v1.14 Codex rules plants](#the-v114-codex-rules-plants),
 and E1.15-T01-S02's, `gp1` to `gp31`, [The v1.15 GPU host plants](#the-v115-gpu-host-plants),
-and E1.15-T01-S03's, `dk1` to `dk7`, [The v1.15 disk plants](#the-v115-disk-plants).
-Everything else on this page is E1.0-T04-S01's, and its rules for a tag, a patch and a run bind all fifteen.
+and E1.15-T01-S03's, `dk1` to `dk7`, [The v1.15 disk plants](#the-v115-disk-plants),
+and E1.15-T02-S07's, `at1` to `at10`, [The v1.15 proof of life plants](#the-v115-proof-of-life-plants).
+Everything else on this page is E1.0-T04-S01's, and its rules for a tag, a patch and a run bind all sixteen.
 
 These are the plants of #0306 (E1.0-T04-S01; D128, "the box ends") that #0308 (E1.0-T05-S01) kept: R1,
 R1b, R3, R6 and R7 for the rules that make swimcoach an ordinary project, and S1 to S9 for
@@ -717,6 +718,39 @@ These are the plants of the GPU setup of a provisioning run (E1.15-T01-S07, #055
 | dk5 | `dk5-second-volume` | `-Add` makes a volume though the letter has one | DK3 | `an_add_stopped_after_the_create_attaches_the_same_volume` and 3 more |
 | dk6 | `dk6-noise-unchecked` | Only a disk's first and last 4 KiB are looked at | Four of the script's: Content \[noise\], Content \[wiped\], Content \[written-since\] and Stopped \[later-write\] | The same four, in a scratch driver |
 | dk7 | `dk7-hash-late` | A partition found with no hash is hashed as it is, then formatted | Four of the script's: Content \[no-hash\], Content \[written-since\], Content \[outside\] and Stopped \[unread\] | The same four, in a scratch driver |
+
+## The v1.15 proof of life plants
+
+**RFC 2119 keywords again.** E1.15-T02-S07 (#0559) fixes three faults of `box/windows/agentspace-touch.ps1`, a Windows
+host's `agentspace-touch`: a call by name lost its command's `--`, a call by `-File` split `-name:value` in two, and a
+call by name printed the command's output past a redirection or a pipeline. Its plants are `patches/at1.patch` to
+`at10.patch`. Their tags are on the results of
+[`test-agentspace-touch.ps1`](../../../box/windows/tests/test-agentspace-touch.ps1), and
+[conformance.md](../../../docs/conformance.md#e115-t02-s07s-cases-and-plants) lists the cases.
+
+- **Each is one fault in that one file, made by one edit**, and none needs a build: apply one to an extraction with
+  `git apply --ignore-whitespace` and give the test that extraction's `box/windows` as `-ScriptDir`.
+- **`-Only <id>-`, such as `-Only at1-`, runs the cases tagged with the plant and no other**, and each MUST fail.
+- **`at4` MUST be run with `-Only at4-`.** Under it the program never ends, so any other case that runs a command
+  waits out its time limit and fails with no tag, as collateral.
+- **`at9` reads the calling process by a property that Windows PowerShell 5.1 does not have**, so the cases by name
+  under 5.1 do not fail under it and carry no tag of it.
+- **The test has no Linux lane.** Each plant was run on `linux/arm64` with stand-ins kept outside the repository:
+  a `cmd.exe` of a few lines, and PowerShell 7 in the place of Windows PowerShell 5.1. So nothing of 5.1 was shown
+  there, nor an exit code over 255, which Linux cuts to one byte.
+
+| Plant | Tag | The fault | Tagged results |
+|---|---|---|---|
+| at1 | `at1-by-name-dashes` | A call by name is read as one by `-File` is, so without the `--` that PowerShell took away it is the usage line | 30: every case by name that types an unquoted `--` or none |
+| at2 | `at2-file-words-args` | The words of a call by `-File` are taken from `$args` again | 1: the arguments by `-File` |
+| at3 | `at3-in-caller-process` | The command of a call by name runs in the caller's process again | 12: the four places the output goes and the piped input, each under both PowerShells, and the killed shell by name under both |
+| at4 | `at4-stamps-after-end` | The loop goes on stamping after the command has ended | 6: every case of how long the stamping lasts |
+| at5 | `at5-dash-word-runs` | A first word that starts with `-` is taken as the command | 2: the usage line by name |
+| at6 | `at6-piped-input-dropped` | What is piped to a call by name is not passed on | 2: the piped input |
+| at7 | `at7-list-not-joined` | `a,b` typed by name reaches the command as `a b` | 2: the arguments by name |
+| at8 | `at8-loop-never-stamps` | The loop stamps nothing after the first stamp | 9: the 1-second case by `-File`, the two by name and the six of how long the stamping lasts |
+| at9 | `at9-ends-with-caller` | The stamping ends once the calling process has gone | 2: the killed shell by name under PowerShell 7 and by `-File` |
+| at10 | `at10-last-code-kept` | A call by name whose process cannot start answers the last program's exit code | 2: the command line too long to start |
 
 ## Retired by #0308
 

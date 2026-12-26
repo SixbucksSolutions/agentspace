@@ -1,0 +1,13 @@
+diff --git a/box/windows/agentspace-touch.ps1 b/box/windows/agentspace-touch.ps1
+index 1121985c..77ab6e97 100644
+--- a/box/windows/agentspace-touch.ps1
++++ b/box/windows/agentspace-touch.ps1
+@@ -168,7 +168,7 @@ try {
+ # with any command, the prompt comes back when it has ended.
+ $stampUntilExit = {
+     while (-not $child.WaitForExit($intervalSeconds * 1000)) {
+-        if (-not (Invoke-AgentspaceStamp $true)) {
++        if ($false) {
+             if (-not $warned) {
+                 $warned = $true
+                 Write-AgentspaceError 'agentspace-touch: The proof file could not be stamped; the command goes on.'

@@ -11,6 +11,10 @@ agents are told to "run this in agentspace".
 guide to taking a lease, connecting, renewing, releasing and proving life, and to what a project's
 sessions MUST NOT do (D153 F9, D155).
 
+**A host is not always Graviton or Linux.** From v0.12 a project MAY have a host on each platform it is
+approved for, `linux/arm64`, `linux/amd64` or `windows/amd64` (D91), and from v1.15 a Windows host MAY have an
+NVIDIA GPU ([Windows and GPU hosts](docs/using-agentspace.md#windows-and-gpu-hosts)).
+
 **How it was built, what Terry set up, and how agents on it reach the laptop's localswim board:
 [docs/how-it-was-built.md](docs/how-it-was-built.md).**
 
@@ -25,10 +29,10 @@ installed programs ([Build](#build), [Install it](#install-it)).
 
 | Piece | What |
 |---|---|
-| Instance | m9g (Graviton, 4 GiB per vCPU), Ubuntu 26.04 LTS arm64; once v0.09 is installed, a lease's `--size` sizes its project's host on the lease's platform, `s` to `xl` (2 to 16 vCPUs), `m`, `m9g.xlarge` (4 vCPUs, 16 GiB), by default ([D65](docs/decisions.md#d65-four-sizes-s-to-xl-on-the-m9g-ladder-m-stays-the-default-and-todays-host), [D69](docs/decisions.md#d69-d39-ends-with-v009-the-architect-picks-a-turns-size-by-terrys-per-agent-rule-and-asks-for-it-through-the-lease)); once v1.0 is installed, also `xs` (2 vCPUs, 4 GiB, `c9g.large` on `linux/arm64` and `c8a.large` on `linux/amd64`, none on `windows/amd64`), a resident lease's size, and a plan is sized by measured load, never `xs` ([D131](docs/decisions.md#d131-plans-sized-by-the-measured-fit-f1-sizes-keep-their-floors-option-a-and-a-resident-size-xs)); once v1.13 is installed, also `2xl` (32 vCPUs, 128 GiB, `m9g.8xlarge` on `linux/arm64` and `m8a.8xlarge` on the other two), asked with `--size` and never picked by a plan ([D193](docs/decisions.md#d193-v113-gains-a-2xl-size-32-vcpus-and-128-gib-asked-by-name)) |
+| Instance | m9g (Graviton, 4 GiB per vCPU), Ubuntu 26.04 LTS arm64; once v0.09 is installed, a lease's `--size` sizes its project's host on the lease's platform, `s` to `xl` (2 to 16 vCPUs), `m`, `m9g.xlarge` (4 vCPUs, 16 GiB), by default ([D65](docs/decisions.md#d65-four-sizes-s-to-xl-on-the-m9g-ladder-m-stays-the-default-and-todays-host), [D69](docs/decisions.md#d69-d39-ends-with-v009-the-architect-picks-a-turns-size-by-terrys-per-agent-rule-and-asks-for-it-through-the-lease)); once v1.0 is installed, also `xs` (2 vCPUs, 4 GiB, `c9g.large` on `linux/arm64` and `c8a.large` on `linux/amd64`, none on `windows/amd64`), a resident lease's size, and a plan is sized by measured load, never `xs` ([D131](docs/decisions.md#d131-plans-sized-by-the-measured-fit-f1-sizes-keep-their-floors-option-a-and-a-resident-size-xs)); once v1.13 is installed, also `2xl` (32 vCPUs, 128 GiB, `m9g.8xlarge` on `linux/arm64` and `m8a.8xlarge` on the other two), asked with `--size` and never picked by a plan ([D193](docs/decisions.md#d193-v113-gains-a-2xl-size-32-vcpus-and-128-gib-asked-by-name)); once v1.15 is installed, `windows/amd64` offers `xl`, the default there, `2xl` and `4xl` alone, with or without a GPU (`--gpu l4` or `l40s`), and `4xl` (64 vCPUs) is on every platform ([D206](docs/decisions.md#d206-v115s-design-windows-on-ec2-gpu-instances-with-a-small-c-disks-a-project-adds-and-a-desktop-that-can-be-seen) G4 to G4d) |
 | Disk | gp3, encrypted, per host: the box's is 20 GiB and a new host starts at 20 GiB ([D132](docs/decisions.md#d132-a-new-host-provisions-at-the-default-a-20-gib-root-and-swap-only-after-the-bootstrap)), or 64 GiB on `windows/amd64` once v1.15 is installed, 30 GiB until then ([D206](docs/decisions.md#d206-v115s-design-windows-on-ec2-gpu-instances-with-a-small-c-disks-a-project-adds-and-a-desktop-that-can-be-seen) E1), where a project adds disks of its own ([operator.md, disk](docs/operator.md#disk)); each is grown on demand under the disk order ([AGENTS.md](AGENTS.md#growing-the-boxs-disk)), never shrunk |
 | Access | Session Manager only: no inbound ports, no key pair, no Elastic IP |
-| Patching | Every boot: `apt-get dist-upgrade` (phased updates included) and `snap refresh`, then one reboot if the kernel or another package needs it; then the newest Node LTS, Codex and uv |
+| Patching | On a Linux host, every boot: `apt-get dist-upgrade` (phased updates included) and `snap refresh`, then one reboot if the kernel or another package needs it; then the newest Node LTS, Codex and uv. On a Windows host, every boot: Windows Update, with a restart only before the first session, then the newest Node LTS, uv, gh and Git; PowerShell 7 keeps its pinned version ([operator.md, The patch run](docs/operator.md#the-patch-run-and-its-restart-rule)) |
 | Lease guard | Once v0.08 is installed: on the laptop, `agentspace-operator guard`, started by the keeper every 5 minutes, stops a host within 25 minutes of its project's last live lease's end ([D56](docs/decisions.md#d56-a-host-runs-only-while-its-project-holds-a-live-lease-the-laptops-guard-stops-it-otherwise); [A host's life](#a-hosts-life)) |
 | Idle stop | On-host timer: powers off 60 minutes after the host's newest proof of life, a stamp of `agentspace-touch`, a line of a Claude Code transcript, from v1.14 Codex's work (D197), or the boot (D153 F10 to F15, D156 T8; the 480-minute rule of D137 and the CPU reading are gone, and an SSH session no longer holds it off); and, once v0.08 is installed, once the host's lease horizon plus the 15-minute grace has passed, at the first check with no session and no patch run, whatever its CPU is doing ([D57](docs/decisions.md#d57-a-host-bounds-itself-by-its-lease-horizon-while-the-laptop-is-away)) |
 | Backstop | CloudWatch alarm: stops it after 24 hours averaging under 1% CPU once v0.08 is installed, 3 hours until then ([D58](docs/decisions.md#d58-the-cloudwatch-backstop-stays-lengthened-from-3-hours-to-24)) |
@@ -309,7 +313,7 @@ in "The localswim board on the box" below. Story E3.03 ran these steps
    only reads the board.
 2. **Put the project's repo on the box.** Nothing clones it for you. The repo MUST be in the
    folder the agents will open, for example `ssh <alias> "git clone <url> ~/swimcoach"`. Every
-   lease is `ubuntu` in the MVP
+   lease on a Windows host is `agent` (D95), and on a Linux host `ubuntu` in the MVP
    ([D3](docs/decisions.md#d3-ssh-credential-per-agent-isolation-per-project)), so the checkout is
    in a home that every lease shares, and it outlives the lease.
 3. **Connect** with `ssh <alias>`, or in the Claude desktop app add an SSH environment whose host
@@ -485,7 +489,8 @@ How a project's agent measures the CPU and memory of a turn on its lease
 ([D33](docs/decisions.md#d33-v003-measures-each-agent-sessions-process-tree-split-into-the-session-and-its-tool-calls)).
 It is written for any project; agentspace is only the first to use it. Two tools do it:
 `agentspace-sample` records every Claude Code session on the box and, from v1.14, every Codex one, and
-`agentspace-footprint` summarizes the record.
+`agentspace-footprint` summarizes the record. **Both are on Linux hosts alone**: a turn on a
+Windows host cannot be measured this way.
 
 - **A turn is the work between `start` and `stop`.** It MUST run in Claude Code or Codex sessions on the
   box, over `ssh <alias>` or the desktop app's SSH environment (lease step 3). A session on the
@@ -832,8 +837,8 @@ memory, so each host runs the Amazon CloudWatch agent, which publishes from insi
   `disk_used_percent` for the root filesystem, `/`, by `InstanceId`, `path` and `fstype`.
 - **What a Windows host sends, every 60 seconds:** `Memory % Committed Bytes In Use`, and
   `LogicalDisk % Free Space` for `C:`, each by `InstanceId` and the agent's own Windows
-  dimensions. No Windows host has run the agent yet: the first one made after the install is its
-  first run (D120).
+  dimensions. Windows hosts have run since 2026-12-25, and nobody has yet looked at whether their
+  metrics arrive (D120).
 - **Nothing else:** no logs, no process lists and no CPU of its own (EC2 already gives CPU).
 - **What it costs:** about $0.30 a month per metric per host, for a host that runs all month: about
   $0.90 for a Linux host (three metrics) and $0.60 for a Windows host (two). CloudWatch's free tier
@@ -1128,9 +1133,12 @@ so agents there use the board exactly as they would on the laptop. The board sta
 because the box is stopped most of the time, and a tunnel held open to a board on the box would
 keep it from ever stopping (Terry, 2026-11-16).
 
-- **The first connection binds the ports; later ones print "remote port forwarding failed" and
-  carry on**, using the first one's forward. When the first connection closes, the board
+- **On a Linux host the first connection binds the ports; later ones print "remote port forwarding
+  failed" and carry on**, using the first one's forward. When the first connection closes, the board
   disappears from the box until a new connection opens, even if others are still open.
+- **On a Windows host a later connection is not refused**: each listens, and the oldest takes every
+  request (D206 W6a). From v1.15 the host ends a connection that has died without saying so, so that it does not
+  starve a live one (W6b).
 - **`agentspace-operator` passes `ClearAllForwardings=yes` to its own ssh and scp calls**, so they
   never take the ports from an interactive session.
 - **An agent on the box MUST treat an unreachable board as a reason to stop and report, not to
@@ -1444,6 +1452,10 @@ agentspace-run-command` and `aws iam delete-role --role-name agentspace-run-comm
 
 ## Toolchain
 
+**This is a Linux host's toolchain.** A Windows host's is installed by `box/windows/bootstrap.ps1`,
+which `agentspace-operator bootstrap` runs, with no Codex and no Rust ([operator.md, The
+tools](docs/operator.md#the-tools)).
+
 `box/bootstrap.sh` installs Ubuntu's `build-essential` and `bubblewrap` (Codex's sandbox needs it), gh,
 Node through fnm (the newest LTS by default; a project's `.node-version` picks its own), Claude Code,
 Codex and uv, once per new instance. After that, `agentspace-tools` keeps them current at every boot. Run the bootstrap again at any time:
@@ -1483,6 +1495,14 @@ done once per host, by Terry, at the host's shell prompt, under the steps of
 ```bat
 ssh host-001.<project>.project.agentspace journalctl -u agentspace-idle --since -1h
 ssh host-001.<project>.project.agentspace journalctl -u agentspace-patch -b
+```
+
+On a Windows host the same two logs are files. `host-<nnn>` is the Windows platform's name in the
+project ([Use a lease from a project](#use-a-lease-from-a-project)):
+
+```bat
+ssh -o ClearAllForwardings=yes host-<nnn>.<project>.project.agentspace cat C:/ProgramData/agentspace/idle.log
+ssh -o ClearAllForwardings=yes host-<nnn>.<project>.project.agentspace cat C:/ProgramData/agentspace/patch.log
 ```
 
 The guard's log is on the laptop, `%USERPROFILE%\.agentspace\guard.log`
