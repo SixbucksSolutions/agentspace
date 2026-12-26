@@ -361,6 +361,8 @@ function Get-ConformanceAwsDir {
 #   ec2 create-tags --region <r> --output json --resources <i> --tags "Key=Name,Value=agentspace - ..." "Key=agentspace,Value=true"
 # cmd.exe splits a script's arguments at spaces, tabs, `,`, `;` and `=` outside quotes, so each tag is one argument, and
 # after nine shifts %~1 and %~2 are the tags without their quotes. Unquoted, %~1 would be `Key`. `shift` leaves %* as it is.
+# **It MUST be `shift /1`**: a plain `shift` moves %0 too, and %~dp0, which finds this script's own files, would then be the
+# current folder.
 # A name is letters, digits and hyphens.
 function New-ConformanceAwsStandIn {
   param(
@@ -427,12 +429,12 @@ function New-ConformanceAwsStandIn {
   $lines.Add('if not "%~7"=="--resources" goto mistake')
   $lines.Add('if "%~8"=="" goto mistake')
   $lines.Add('if not "%~9"=="--tags" goto mistake')
-  for ($n = 1; $n -le 9; $n++) { $lines.Add('shift') }
+  for ($n = 1; $n -le 9; $n++) { $lines.Add('shift /1') }
   $lines.Add("if `"%~1`"==`"$mark`" goto lasttag")
   $lines.Add('set "AsT=%~1"')
   $lines.Add('if not defined AsT goto mistake')
   $lines.Add("if not `"%AsT:~0,$($prefix.Length)%`"==`"$prefix`" goto mistake")
-  $lines.Add('shift')
+  $lines.Add('shift /1')
   $lines.Add("if not `"%~1`"==`"$mark`" goto mistake")
   $lines.Add(':lasttag')
   $lines.Add('if not "%~2"=="" goto mistake')
