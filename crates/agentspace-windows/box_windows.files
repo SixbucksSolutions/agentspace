@@ -23,6 +23,7 @@ localswim.ps1
 sshd_config.agentspace
 !tests/test-agentspace-boot.ps1
 !tests/test-agentspace-files.ps1
+!tests/test-agentspace-github.ps1
 !tests/test-agentspace-gpu.ps1
 !tests/test-agentspace-guard.ps1
 !tests/test-agentspace-idle-check.ps1

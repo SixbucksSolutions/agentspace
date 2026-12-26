@@ -342,3 +342,123 @@ fn the_push_script_goes_in_the_encoded_form_within_the_limit() {
     assert!(line.len() <= MAX_LINE);
     assert!(!line.contains('='));
 }
+
+// The push's GitHub token (E1.15-T01-S08, #0551; pins H2, H3, H6, H9 and I5). These read the
+// script's text, so they hold what it names, never that Windows runs it.
+
+/// The longest zone the zone's pattern takes: 64 characters.
+fn longest_zone() -> String {
+    let zone = format!("A{}Z", "b".repeat(62));
+    assert_eq!(platform().push_zone(&zone, "x").unwrap(), zone);
+    zone
+}
+
+/// Every script the push can send: with no zone, with a zone and with the longest one.
+fn every_push() -> [String; 3] {
+    [push(""), push(ZONE), push(&longest_zone())]
+}
+
+#[test]
+fn the_push_script_writes_the_token_into_ghs_own_sign_in_file() {
+    for script in every_push() {
+        let paths = script.replace('/', "\\");
+        assert!(paths.contains(".config\\agentspace\\gh"), "gh's folder");
+        assert!(paths.contains("hosts.yml"), "gh's sign-in file");
+        assert!(script.contains("github.com:"), "the file's first line");
+        assert!(
+            script.contains("    oauth_token: "),
+            "the token's line, four spaces in"
+        );
+        assert!(
+            script.contains("    git_protocol: https"),
+            "the protocol's line, four spaces in"
+        );
+    }
+}
+
+#[test]
+fn the_push_script_takes_a_third_line_that_is_the_github_token_by_case() {
+    for script in every_push() {
+        assert!(script.contains("GITHUB_TOKEN="), "the third line's name");
+        assert!(
+            script.contains("[A-Za-z0-9_]"),
+            "the token's characters, and no others"
+        );
+        assert!(
+            script.contains("-cmatch")
+                || script.contains("-cnotmatch")
+                || script.contains("[regex]::"),
+            "compared case-sensitively"
+        );
+    }
+}
+
+#[test]
+fn the_push_script_names_the_system_account_and_administrators_for_the_sign_in() {
+    for script in every_push() {
+        // Not the word alone, which every `System.` namespace holds.
+        assert!(
+            script.contains("S-1-5-18")
+                || script.contains("NT AUTHORITY\\SYSTEM")
+                || script.contains("'SYSTEM'")
+                || script.contains("LocalSystemSid"),
+            "SYSTEM"
+        );
+        assert!(
+            script.contains("S-1-5-32-544")
+                || script.contains("BUILTIN\\Administrators")
+                || script.contains("BuiltinAdministratorsSid"),
+            "Administrators"
+        );
+    }
+}
+
+/// A Windows host has no `github.env` (H3), and no wrapper reads one.
+#[test]
+fn the_push_script_never_names_github_env() {
+    for script in every_push() {
+        assert!(!script.to_lowercase().contains("github.env"));
+    }
+}
+
+/// I5: a host installed before this story has nothing of it under `ProgramData` and no machine
+/// variable, so the script builds the folder's path from the login user's home alone.
+#[test]
+fn the_push_script_needs_nothing_an_install_puts_on_the_host() {
+    for script in every_push() {
+        let folded = script.to_lowercase();
+        assert!(!folded.contains("programdata"), "a ProgramData path");
+        assert!(!folded.contains("gh_config_dir"), "the machine variable");
+    }
+}
+
+/// H9: the line holds the longest zone with at least 40 characters of `cmd.exe`'s limit free.
+#[test]
+fn the_push_script_with_the_longest_zone_leaves_forty_characters_of_the_line_free() {
+    let line = encode(&push(&longest_zone()));
+    assert!(line.starts_with(PREFIX));
+    assert!(
+        line.len() <= MAX_LINE - 40,
+        "the line is {} characters of {MAX_LINE}",
+        line.len()
+    );
+}
+
+/// H9: the script is made short by its own text, never by packing it.
+#[test]
+fn the_push_script_holds_no_packed_or_evaluated_text() {
+    for script in every_push() {
+        let folded = script.to_lowercase();
+        for (word, name) in [
+            ("invoke-expression", "Invoke-Expression"),
+            ("iex ", "iex"),
+            ("iex(", "iex"),
+            ("frombase64string", "base64"),
+            ("gzipstream", "compression"),
+            ("deflatestream", "compression"),
+            ("[scriptblock]::create", "a script block made from text"),
+        ] {
+            assert!(!folded.contains(word), "{name}");
+        }
+    }
+}
