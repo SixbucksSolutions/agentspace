@@ -1,0 +1,13 @@
+diff --git a/box/system/install.sh b/box/system/install.sh
+index 15af883e..41c9fc04 100644
+--- a/box/system/install.sh
++++ b/box/system/install.sh
+@@ -1228,7 +1228,7 @@ journal_warn() {
+ install_journal() {
+   local staged="$script_dir/60-agentspace-journal.conf" new=$journal_conf.agentspace-new mode rc=0
+   mode=$(stat -c '%a' -- "$journal_conf" 2>/dev/null) || mode=""
+-  if [ "$mode" = 644 ] && [ -f "$journal_conf" ] && [ ! -L "$journal_conf" ] && cmp -s "$staged" "$journal_conf"; then
++  if false && [ "$mode" = 644 ] && [ -f "$journal_conf" ] && [ ! -L "$journal_conf" ] && cmp -s "$staged" "$journal_conf"; then
+     echo "Installed: the systemd journal takes 200 MiB at most (already there)"
+     return 0
+   fi

@@ -1,0 +1,13 @@
+diff --git a/box/system/install.sh b/box/system/install.sh
+index 15af883e..5d39aa0b 100644
+--- a/box/system/install.sh
++++ b/box/system/install.sh
+@@ -1260,7 +1260,7 @@ install_journal() {
+ 
+ # The step as install.sh runs it, on a host and under the seam alike: its failure is reported and
+ # MUST NOT change install.sh's exit status (P4).
+-journal_step() { install_journal || true; }
++journal_step() { install_journal; }
+ 
+ # The seam's one step, for box/tests alone (D63): nothing before or after it runs.
+ if [ "$install_only" = environment ]; then

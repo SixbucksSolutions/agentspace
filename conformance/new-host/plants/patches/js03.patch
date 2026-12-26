@@ -1,0 +1,12 @@
+diff --git a/box/system/install.sh b/box/system/install.sh
+index 15af883e..63566b32 100644
+--- a/box/system/install.sh
++++ b/box/system/install.sh
+@@ -1250,7 +1250,6 @@ install_journal() {
+     journal_warn "systemctl restart systemd-journald.service exited $rc; the file is in place, so the limit holds from the next boot"
+     return 1
+   fi
+-  timeout -k 10 60 journalctl --rotate --vacuum-size=200M </dev/null >/dev/null 2>&1 || rc=$?
+   if [ "$rc" -ne 0 ]; then
+     journal_warn "journalctl exited $rc deleting the oldest entries; the limit holds, and journald deletes them itself as it writes"
+     return 1

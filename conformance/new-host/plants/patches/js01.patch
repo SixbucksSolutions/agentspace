@@ -1,0 +1,10 @@
+diff --git a/box/system/60-agentspace-journal.conf b/box/system/60-agentspace-journal.conf
+index a464a562..6d164c20 100644
+--- a/box/system/60-agentspace-journal.conf
++++ b/box/system/60-agentspace-journal.conf
+@@ -1,4 +1,4 @@
+ # Installed by agentspace-operator sync (box/system/install.sh, D209 X16); every sync puts it back.
+ # The systemd journal takes 200 MiB at most; systemd's own default is 10% of the file system.
+ [Journal]
+-SystemMaxUse=200M
++SystemMaxUse=2G
