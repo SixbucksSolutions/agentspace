@@ -7,6 +7,8 @@ prompt to start with maximum focus and free context memory"). The architect who 
 reads it first, and it stands alone. [handoff-v1.0-architect.md](handoff-v1.0-architect.md) is the day-one handoff for this seat, and
 [handoff-v1.14.md](handoff-v1.14.md) is now history: what of it is still in use is here.
 
+**Laid out since, the same evening:** the design is D206 and the layout D207, and where they differ from this file they are right. "Choices that are Terry's" is answered there.
+
 ## Start here
 
 1. **Read [AGENTS.md](../AGENTS.md), then this file.** AGENTS.md is long. The parts that matter now are the bullets from "v1.14 (#0499)" on, "Sizing a host

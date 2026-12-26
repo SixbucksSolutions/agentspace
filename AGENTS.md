@@ -513,6 +513,13 @@ lease API: projects ask for compute and get a way to SSH in, without knowing wha
   same day: "1.16 (wiindows hosts) into 1.15"; D202): #0274, #0313, #0275, #0272 and a Windows host's GitHub token. v1.16 keeps #0535 and #0498,
   and takes #0537, the laptop's message queue retired for Amazon SNS and SQS (Terry, the same day: "fold 0537 into the best release for it"; D203).
   None of the three MAY be broken into stories until Terry says so.
+- **v1.15 (#0536) is laid out on Terry's word** (7:49pm Eastern, 2026-12-25: "This is my word to lay out v1.15 (#0536), GPU instance types and Windows hosts. Another project is
+  blocked on it, so put what that project needs first"), its design D206 and its layout D207, for his review: sixteen stories, #0544 to #0559, in Ready For Work, in two turns. T01 is what
+  Xpired, the project that waits, needs: nine stories, #0544 to #0552, cap 8 hours, five dev leads on agentspace's EC2 host and two on the laptop. T02 is the rest of a Windows host: seven, #0553 to
+  #0559, cap 7 hours, once every T01 PR is merged and installed. Its plan is [docs/plans/v1.15.json](docs/plans/v1.15.json). His choices: the highest frame rate for seeing a host's desktop, a
+  small C: with disks a project adds from D: up, and agentspace's scope ending at Windows on EC2 GPU instances, so **a project's own tools, Unreal among them, are never agentspace's to install or
+  support**. **Each turn starts only when he says so**, and the `v1.15` milestone waits on his approval putting #0536 In Progress. **No install MAY come before D207 L5's live check.** Nothing of it
+  has run on a GPU host. **The architect who runs it reads [docs/handoff-v1.15.md](docs/handoff-v1.15.md) first, then D206 and D207**; where they differ, D206 and D207 are right.
 - **v1.16 is now Actual long-lived AWS logins (#0543), and the releases after it moved down one** (Terry, 2026-12-25: "Let's make _actual_ long lived logins be 1.16 and
   push 1.16+ down"; D205): the parent of #0540, #0541 and #0542, all P0. #0337 is v1.17 and #0338 is v1.18; the bullets above name them as they were numbered then.
   **v1.15 (#0536) stays next**, since another project waits on it. Neither MAY be laid out until Terry says so.

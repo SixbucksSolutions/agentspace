@@ -4983,7 +4983,7 @@ over whole.
   `operator-<project>` (D47).
 - **The account gets a long random password at first boot, which is written nowhere and never
   read**, since Windows refuses a network logon to a local account with an empty one. Nothing logs in
-  by password.
+  by password. **Changed for a GPU host alone by D206 P1 (2026-12-25):** Windows keeps it there to sign the desktop in.
 - **What a key-based logon cannot do is the spike's to show first** (D100): such a logon has no
   password, so Windows gives it no network credentials and no use of the Credential Manager. Claude
   Code keeps its sign-in in a file, and gh falls back to its own file when the Credential Manager
@@ -10821,7 +10821,7 @@ capitals are load-bearing.
   c and d.
 - **N5, the Unreal hosts are Windows** (Terry, the same day: "these will be windows so maybe we pull some of" v1.16's Windows work). So v1.15 builds the
   GPU for `windows/amd64`. v1.16's Windows work moves into v1.15 by D202.
-- **N6, open until layout:** whether a GPU host is the project's one host or one of its own; the disk; NVIDIA's driver through the monthly patches; and how Unreal's window is seen.
+- **N6, settled by D206; open until layout:** whether a GPU host is the project's one host or one of its own; the disk; NVIDIA's driver through the monthly patches; and how Unreal's window is seen.
 - **It is not laid out**, and MUST NOT be broken into stories until Terry says so.
 
 ### D202. v1.16's Windows work moves into v1.15, and v1.16 keeps what holds on every host
@@ -10888,3 +10888,132 @@ me. Create a 1.16 epic as parent of those three stories in backlog".** RFC 2119 
 - **O5, v1.14's install no longer waits for this fix.** The architect had held it (D198 N6 as changed), when the fix looked like v1.14's next turn. Asked whether it could be installed once
   its live check passes, without waiting for v1.16, Terry answered "1.14 is approved and in Completed", which the architect takes as a yes. The install itself still takes the
   passed check and his words typed to the keeper (N6), and each host's full run SHOULD come within 12 hours of a sign-in, since it changes the host's stack.
+
+### D206. v1.15's design: Windows on EC2 GPU instances, with a small C:, disks a project adds, and a desktop that can be seen
+
+**Terry, 7:49pm Eastern, 2026-12-25: "This is my word to lay out v1.15 (#0536), GPU instance types and Windows hosts. Another project is blocked on it, so put
+what that project needs first", and "Bring me only the choices that are mine, one question at a time, each with a recommendation. For the rest, take your own
+designs as approved."** RFC 2119 keywords; the capitals are load-bearing. **Nothing here has run on a GPU host.** What was read, and what was not tried, is said at each point.
+
+**The project that waits is Xpired**, by its architect's own word that evening (its card #0168). What it needs first: a g6 host on Windows with a working NVIDIA driver, a
+shell for an agent, a disk that stays, git and GitHub, and a signed-in desktop, since its checks open ordinary Direct3D 12 windows. It recommends `g6.4xlarge`. It measured
+about 58 GB on Terry's laptop for Unreal, the compilers and one built copy, and about 12 GB for each further copy.
+
+**Terry's choices, all that evening:**
+- **T1, seeing the desktop:** "I want what is highest FPS." (7:54pm). V1 to V4 are the design that follows.
+- **T2, the disk:** "I want a small-ish C: with extra EBS added as projects need. That way we don't have to commit to always growing C:. we can ditch D: and rebuild or add E-G" (7:57pm).
+- **T3, the scope:** Xpired's agents install Unreal and its compilers (7:57pm), "the agentspace scope is Widows on EC2 GPU instances" (7:58pm), and "Unreal will be a
+  custoimer problem not am agentspace problem" (7:58pm). So no story installs, tests or documents Unreal, and Epic's sign-in is his, on that desktop.
+- **T4, the proof of graphics:** a benchmark that exists, "no need to buikd here", and "use 3dmakr or some such". B1 is what follows.
+
+**What was read on 2026-12-25, beyond the handoff:**
+
+| Fact | Source, and how sure |
+|---|---|
+| AWS's current GRID driver for Windows is 21.1, version 621.40, and its file's name holds `server2025`. It downloads with no AWS credential | The bucket `ec2-windows-nvidia-drivers`, listed and fetched whole that day: 815,191,976 bytes, SHA-256 `252713255e3e46fbe2039d8d95c2fff9f724b1186084cd89a94875b24cdbd302`. **That it installs and is licensed on a g6 is not tried.** AWS's page names neither Server 2022 nor 2025 |
+| Every size from `xlarge` to `8xlarge` of both families has one GPU, and g6's vCPUs and memory are the floors of `m` to `2xl` exactly; g6e has twice the memory | [AWS's specifications](https://docs.aws.amazon.com/ec2/latest/instancetypes/ac.html) |
+| Amazon DCV names Server 2025, needs no license server on EC2, and reads its license from `s3://dcv-license.<region>` with the host's role. Its address to listen on can be set | [DCV's administrator guide](https://docs.aws.amazon.com/dcv/latest/adminguide/servers.html) |
+| DCV's limit is 60 frames a second by default on a console session with an NVIDIA GPU; Remote Desktop's is 30 until a registry value is set | AWS's 2020.2 release note, seen in a search and not opened; [Microsoft's page](https://learn.microsoft.com/en-us/troubleshoot/windows-server/remote/frame-rate-limited-to-30-fps) |
+| DCV's faster transport, QUIC, is UDP, which an ssh tunnel cannot carry; its browser client has none | [The client's features](https://docs.aws.amazon.com/dcv/latest/userguide/client-features.html) |
+| Session Manager's own speed may be the limit: one report names 500 kbps | A GitHub issue, **not confirmed**. The keeper was asked to measure ours |
+| A program started over ssh has no desktop: it runs in Windows' session 0 | Forum reports, **not tried here** |
+
+**What `main` shows (33fef18f), where it differs from the handoff:**
+- **A type change already forces a full run** (`crates/agentspace-sync/src/quick.rs:100`), so a host given a GPU is always set up again in full.
+- **Nothing in a full run can come through a restart** but the patch wait: a restart during the install or the bootstrap ends the run (`provision.rs:1040`).
+- **The keeper does release a Windows host's leases once EC2 says the host has stopped.** It is a running one that it leaves (`idle.rs:1297`).
+- **A smaller plain lease resizes a larger host down** when no ready lease holds it. A plain lease of the project would so take the GPU off.
+- **A refused start for want of capacity is matched nowhere**, and a failed creation blocks the host until a person deletes the stack.
+- **The 64 GiB limit is Terry's order alone**; no code holds it. `grow` has a Windows path that no live host has run.
+- **`agent`'s password is written nowhere**, and Windows needs one to sign a desktop in by itself.
+
+**G, asking for a GPU:**
+- **G1:** `create` takes `--gpu l4` or `--gpu l40s`, trimmed and lowercased. Any other value is `invalid_request` with `field` `gpu`. It cannot be given with `--plan`, `--board`, `--epic` or `--resident`,
+  which are usage errors as the other pairs are.
+- **G2:** the request, the record and the lease document hold one optional member, `gpu`, only when it was asked. It is within contract v3. **A program older than v1.15 refuses a `leases.json` that holds it**, so an
+  older build MUST NOT be installed again while any record there has a `gpu`, and `operator.md` says so.
+- **G3:** a GPU lease is for `windows/amd64` alone. With another platform, or size `xs` or `s`, it is `unsatisfiable` with `unsupported_size` or its platform's twin, and the message says what to ask for.
+- **G4, the types:** `m`, `l`, `xl` and `2xl` are `xlarge`, `2xlarge`, `4xlarge` and `8xlarge`, of g6 for `l4` and of g6e for `l40s`. The default stays `m`. They are a table of their own in `sizes.rs`, never a column, so `latest_families_on` is unchanged, and a
+  test holds that `g6`, `c6` and `r6` are not families of a plain host.
+- **G5, one host:** a project's Windows host is the GPU host (D91 stands). A ready GPU host meets a plain lease up to its size. A GPU lease is met only by its own model. With no ready lease on the host, the next run gives it what the waiting leases ask: a GPU when any of them asks for one, the oldest one's model
+  when they differ, and a plain type when none does, as today.
+- **G6, the zone:** a new host made for a GPU lease goes only where the plain ladder and that model's are both offered, then where the asked type is. A host that has to become a GPU host in a zone that does not offer it is `no_capacity`, and the message names the zone. **A host with no GPU keeps today's rule.**
+- **G7, `deploy -InstanceType`** takes the GPU types of the table on `windows/amd64`, and nothing else new.
+
+**N, the driver:**
+- **N1:** the GRID driver, which carries the workstation license that graphics need, pinned by version and SHA-256 as PowerShell 7 is (D103), from the path of its own release and never `latest/`. A move is a change to the pin.
+- **N2, one contract for each host part** (`agentspace-gpu.ps1`, `agentspace-desktop-setup.ps1`, `agentspace-dcv.ps1`): `-Check` exits 0 when the part works and 10 when it does not; `-Install` exits 0 when done, 3010 when it needs a restart and 1 when it failed; the last line of either says which in words. Each is safe to run twice.
+- **N3, a full run of a GPU host** runs the three after the bootstrap and before the second `sync`: check, install what is missing, restart the host once if any asked, wait for a new boot, and check all three again. **A GPU lease MUST NOT be `ready` unless all three checks passed in that run**, and a failure is the run's, with its own cause in the lease's line (D197 W3). A quick start runs the driver's check, and a failure makes it a full run.
+- **N4, "works" means shown:** `nvidia-smi` lists the asked model, and the license reads as licensed.
+- **N5:** a host with no NVIDIA device skips all three and says so in one line. Its driver stays on the disk when a plain lease takes the GPU off.
+
+**P, the signed-in desktop:**
+- **P1:** on a GPU host `agent` is signed in at the console at every boot, by Windows' own automatic sign-in. The password is a new random one, set once by the host, held in Windows' protected store and never printed, sent or logged. **It MUST NOT be set again on a host that has it**, since that would lose what `agent`'s desktop programs keep encrypted, Epic's sign-in among them. This changes D95, "written nowhere", for a GPU host alone.
+- **P2:** no password login is opened by it: sshd still refuses passwords, and no port of the host can be reached from outside.
+- **P3, `agentspace-desktop -- <command>`** runs a command on that desktop from an ssh session, in the caller's folder and environment, passes its output and exit code back, and stamps the proof of life every 5 minutes while it runs, as `agentspace-touch --` does. With nobody signed in it fails and says so.
+- **P4:** the desktop has a screen of 1920 by 1080 with no viewer connected, never sleeps or locks, and opens no window of its own at sign-in. Windows' firewall asks nothing (`NotifyOnListen` off), and still refuses.
+
+**V, seeing it, at the highest frame rate:**
+- **V1:** Amazon DCV, on the console session, so what a person sees is what the agents' windows draw on, and leaving changes nothing there. Remote Desktop takes the desktop over, which is why it is not taken.
+- **V2:** it listens on the host's loopback alone, its UDP side included, and asks for no password, since only a session that came through ssh can reach it. The host's role gains the read of DCV's license bucket, on Windows stacks alone, so no Linux stack changes.
+- **V3, the frame rate is measured, not assumed:** frames a second and delay at 1920 by 1080, through the tunnel, from the laptop. **60 is the target.** When the tunnel falls short, the architect brings Terry the numbers and the faster route, DCV's own UDP straight to the host, which needs either an inbound rule for his laptop's address alone or a private network of its own. Either changes what he asked in D200, so **neither MAY be built without his word**.
+- **V4, `agentspace-operator desktop -Host <project>`,** on the laptop: holds the tunnel through the lease's own name, keeps the proof of life while it is open, and opens DCV's client, or prints the address when the client is not installed. It starts no host.
+
+**E, the disks:**
+- **E1:** a new Windows host's C: is 60 GiB, inside the 64 GiB order; it was 30. A host that exists is not changed. **C: is kept as every host's disk is (D25)**, through each stop and start, so what a project has to install there stays, a compiler's SDK for one; only `retire` loses it.
+- **E2:** `agentspace-operator disk -Host <project> -Platform windows/amd64` with `-Add <letter> -GiB <n>`, `-Grow <letter> -GiB <n>`, or `-Remove <letter> -Confirm <host name>:<letter>`, and with none of them the list. The letters are D to G.
+- **E3:** each is an EBS volume of its own, gp3 at 16,000 IOPS and 1,000 MiB/s, encrypted, in the host's zone, and not part of the host's stack. Its tags say its project, platform and letter, and are the one record of it, so no state file changes. The host finds a volume by its serial number, never by its place.
+- **E4:** an add that stopped half way is finished by the same command. `-Grow` adds, as `grow` does. `-Remove` deletes the disk and everything on it, so it is a person's, or the keeper's on Terry's typed word, and so is each add and its size.
+- **E5:** `retire` refuses while the host has such a disk, and names it. **A disk does not move to another host in v1.15.**
+- **E6:** the GPU sizes' own local disks are wiped at every stop. They get no letter from agentspace and MUST NOT take D to G.
+
+**K, GitHub on a Windows host (D182 L7):** the token push sends the project's GitHub token to a Windows host as to a Linux one, into a file that `agent`, SYSTEM and Administrators alone can read; `gh` and `git` use it through wrappers, from Git Bash and PowerShell; and no hand sign-in is needed. A hand sign-in that is there stays unused.
+
+**W, a Windows host finished:**
+- **W1 (#0274):** the idle check runs on a new host's first boot, within 10 minutes of its first `sync`.
+- **W2 (#0275):** what installs updates on a first boot is found on a live host first, since it is not known. Then either the switch-off comes before it, or `operator.md` says what may install and why that is safe.
+- **W3 (#0313):** the keeper reads the proof of life of a running `windows/amd64` and `linux/amd64` host as it reads a `linux/arm64` one, under the same contract, so an hour without proof releases their leases. The card's words about Terry's input are out of date (D156 T10).
+- **W4:** a `touch` and a `renew` of a ready Windows lease reach the host, and stamp its proof (D171 G4).
+- **W5 (#0272):** `sync` names what it copies, and a failed Windows step's error reads as text.
+- **W6:** a dead board connection frees its ports on a Windows host as on a Linux one (D191 F1 to F6). Whether Microsoft's sshd has the fault is shown first; if it has not, the story is that finding.
+- **W7, no capacity:** when AWS has no host of the asked type free, at a creation, a resize or a start, the lease says so by type and zone. A creation tries the next zone, after removing the empty stack its own try left.
+
+**B1, the benchmarks:** GravityMark, started by a command on the desktop, with Intel's PresentMon counting the frames; AMD's prebuilt FidelityFX samples when it will not do. FurMark for ten minutes is the load test, since Terry named the stress tests overclockers use (8:02pm): the driver MUST still pass its check after it, with no reset in Windows' event log. **None was run yet, and that FurMark starts from a command is from memory.** None is part of a host: each is fetched for a check and removed. 3DMark runs from a command only with a paid license, so Terry MAY run it by hand on the desktop, and no check waits for it.
+
+**Not in v1.15:** a GPU on Linux, more than one GPU, Codex on a Windows host, a disk that moves between hosts, extra disks on a Linux host, and anything of Unreal's.
+
+**For Terry to know:** installing the driver accepts [NVIDIA's license for AWS's customers](https://docs.aws.amazon.com/AWSEC2/latest/UserGuide/nvidia-GRID-driver.html) on his account.
+
+### D207. v1.15's layout: Xpired's GPU host in T01, and the rest of a Windows host in T02
+
+**On D206's word of Terry's.** RFC 2119 keywords; the capitals are load-bearing. **T01 MUST NOT start until he has reviewed this breakdown and says so**, and T02 takes a word of its own.
+
+| Story | Card | Rulings | Estimate | Dev lead | Windows check, or what is live |
+|---|---|---|---|---|---|
+| E1.15-T01-S01, a lease asks for a GPU | #0544 | G1, G2, G3 | 2.5 h | 1, EC2 | The lease CLI's lane, whole |
+| E1.15-T01-S02, a GPU lease gets a g6 or g6e host | #0545 | G4 to G7 | 2.75 h | 2, EC2 | The EC2 driver's and `agentspace-sync`'s tests, the operator's deploy and provision cases |
+| E1.15-T01-S03, disks a project adds | #0546 | E1 to E6 | 2.75 h | 3, EC2 | The operator's lane; live on a throwaway host |
+| E1.15-T01-S04, the NVIDIA driver | #0547 | N1, N2, N4, N5 | 2.5 h | 1, laptop | Live, on throwaway host A |
+| E1.15-T01-S05, a signed-in desktop | #0548 | P1 to P4 | 2.75 h | 2, laptop | Live, on throwaway host B |
+| E1.15-T01-S06, the desktop seen, and its frame rate | #0549 | V1, V2, V3, B1 | 2.75 h | 1, laptop, after S04 | Live, on host A, with a look by Terry |
+| E1.15-T01-S07, a run sets the GPU up through its restart | #0550 | N3 | 2.75 h | 4, EC2 | `agentspace-sync`'s tests and the operator's provision cases |
+| E1.15-T01-S08, GitHub on a Windows host | #0551 | K | 2.5 h | 5, EC2 | `agentspace-push`'s tests, `box/windows/tests`; live on host B |
+| E1.15-T01-S09, one command opens the desktop | #0552 | V4 | 2 h | 5, EC2, after S08 | The operator's lane; live on host A |
+| E1.15-T02-S01, a Windows host's first boot | #0553 | W1, W2; #0274, #0275 | 2.75 h | 1, laptop | Live, on a new host |
+| E1.15-T02-S02, the keeper reads every host's proof | #0554 | W3; #0313 | 2.75 h | 2, EC2 | The keeper lane, whole; live |
+| E1.15-T02-S03, a touch reaches a Windows host | #0555 | W4 | 1.5 h | 2, EC2, after S02 | The lease CLI's touch and renew cases; live |
+| E1.15-T02-S04, Windows steps say what went wrong | #0556 | W5; #0272 | 2 h | 3, EC2 | `agentspace-sync`'s tests, the operator's sync cases; live |
+| E1.15-T02-S05, a dead board connection on Windows | #0557 | W6 | 2.75 h | 4, laptop | Live |
+| E1.15-T02-S06, no capacity says so | #0558 | W7 | 2.75 h | 5, EC2 | The operator's provision cases, the lease CLI's show cases |
+| E1.15-T02-S07, the guide for Windows and GPU hosts | #0559 | all of D206 | 2 h | 3, EC2, after S04 | None: docs alone |
+
+- **L1, T01 is what Xpired needs, and all of it: nine stories, cap 8 hours,** five dev leads on agentspace's EC2 host, two on the laptop, and one Windows runner. The app starts five at once without a card.
+- **L2, T02 is seven stories, cap 7 hours,** once every T01 PR is merged and installed. **Some of them could run beside T01, and D166 would put them there. They wait because Terry put Xpired first:** the laptop's one runner sets a turn's length, and they change files that T01 rewrites, `install.ps1`, `provision.rs` and the operator's text among them.
+- **L3, shared files in T01:** S01's first commit, within its first half hour, is the record's `gpu` member, and S02 starts from it. The three scripts' contract is N2's, so S07 builds against stand-ins from the start. `box_windows.files`, `install.ps1` and the operator's help and command list are touched by several, which merge in the order S01, S02, S04, S05, S06, S07, S03, S08, S09, each with a rebase.
+- **L4, two throwaway GPU hosts for T01**, `v115-a` and `v115-b`, each `g6.xlarge` or larger. The installed programs know no GPU type, so the keeper makes each as a plain Windows host by a lease and then changes the type in its stack by hand. **They are the first Windows hosts since v0.12**, so what they show of W1, W2 and the CloudWatch agent is written down for T02. Each is made within 12 hours of an AWS sign-in (D205), has its way back in tested first, and is retired at the turn's end.
+- **L5, before the install, a live check of the whole path** from a release build of `main`, on Terry's word: `create --gpu l4 --size m` for a throwaway project with no host, to `ready` with no hand step; the driver's check; GravityMark on the desktop, its frames counted, and its exit code back over ssh; a disk added, written, kept over a stop and a start, grown and removed; `gh` and `git push` to a scratch repository; the desktop seen from the laptop; a stop and a quick start with the GPU still working; a plain lease and then a GPU lease again; and one `l40s` lease. **A lease on Linux MUST be shown unchanged.** What was not tried is said with the results.
+- **L6, then the install,** and Xpired's host on Terry's word: its project MUST be approved for `windows/amd64` first. Its first disk's size is his and Xpired's.
+- **L7, what needs Terry's typed word to the keeper:** the throwaway hosts, made and retired; the install and the keeper program's restart; Xpired's platform, host and disk.
+- **L8, the size:** [docs/plans/v1.15.json](plans/v1.15.json). The architect recommends a `2xl` lease for T01, as v1.14 had, and `xl` for T02.
+- **L9, the driver's file is fetched to each host from AWS**, and no copy is kept in the repository.
+- **L10, the `v1.15` milestone**, cap 15 hours, is added when #0536 enters In Progress on his approval.
