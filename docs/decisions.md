@@ -11094,3 +11094,12 @@ are load-bearing. **Nothing of it has been tried on a host.**
 - **S10, `desktop` opens DCV's native viewer and never a browser** (architect, 3:21am Eastern, 2026-12-26, for #0552). DCV's server asks for no password, so a browser that has accepted its certificate would let a web page open a connection to it (operator.md, "The desktop's viewer (DCV)").
   With no viewer on the laptop, the form that opens the desktop MUST end with exit 1 before any ssh, and say where Amazon's viewer is found. It MUST NOT print an address or a fingerprint for a browser.
 - **For the host's own firewall that D200 plans (#0535, v1.17):** it needs to let the desktop's port through on Tailscale's interface.
+
+### D209. Linux hosts get a small boot disk, and data disks a project adds
+
+**Terry, 2026-12-26: "note as a new T02 scope card that linux instances now get aggressively lean boot EBS and can request to add/remove additonal EBS for data drives up to 512GB".** RFC 2119 keywords; the capitals are load-bearing. **Nothing of it is designed further or built yet.**
+- **X1, the card is #0567, E1.15-T02-S09,** so T02 is nine stories. He held T02's start in the next message ("actually hold the start"), so **no T02 session starts until he says so**, which replaces the standing word of L2 (D207).
+- **X2, what it replaces, once built:** D132's 20 GiB root for a new Linux host, by a smaller size that MUST be measured on a throwaway host first. A host that exists keeps its boot disk, since an EBS volume never shrinks.
+- **X3, a data disk on Linux is at most 512 GiB**, and otherwise follows D206 E2 to E6 for Windows, but for its place in the file system, which is not ruled on yet.
+- **X4, a removal MUST refuse while a git checkout on the disk has work that is not committed or not pushed,** agreed with Xpired's architect the same day, whose project asked for the disks. A disk made from a snapshot is not in it.
+- **X5, still to rule on before it starts** is on the card: whether it is one story or two, where a disk is mounted, and what the disk-growing rule of AGENTS.md means for it.
