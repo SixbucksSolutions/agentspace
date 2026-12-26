@@ -12,7 +12,7 @@
 # is written in this file. The stand-in answers the call with nothing and exit 0 unless the case says otherwise, so no case shows that
 # AWS sets the tags.
 #
-# Plants. Each case names the plants it fails on (docs/conformance.md, "v1.15-T02-S14's cases and plants"):
+# Plants. Each case names plants it certainly fails on, and not every one (docs/conformance.md, "v1.15-T02-S14's cases and plants"):
 # - nt2-run-unnamed: a provisioning run that made a lease ready makes no call for it.
 # - nt3-deploy-unnamed: a deploy that succeeded makes no call.
 # - nt4-always-first: the number is always 001.

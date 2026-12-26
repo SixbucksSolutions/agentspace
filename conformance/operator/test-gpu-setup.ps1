@@ -319,7 +319,7 @@ if (Get-Selected 'held-works') {
   }
 }
 if (Get-Selected 'held-fails') {
-  $name = "${gs}: a host another ready lease holds, one of whose checks fails, is neither installed on nor restarted; the lease that waits for its GPU is refused with no_capacity, a plain one is placed, and the run fails, records no success and says to release the other leases first (plants gs14-held-host-not-asked, gs15-held-lease-left-waiting, gs18-gpu-lease-placed-on-a-failed-setup, gs19-held-plain-lease-left)"
+  $name = "${gs}: a host another ready lease holds, one of whose checks fails, is neither installed on nor restarted; the lease that waits for its GPU is refused with no_capacity, a plain one is placed, and the host is named after the deploy and again after that placing, and the run fails, records no success and says to release the other leases first (plants gs14-held-host-not-asked, gs15-held-lease-left-waiting, gs18-gpu-lease-placed-on-a-failed-setup, gs19-held-plain-lease-left, nt2-run-unnamed, nt3-deploy-unnamed)"
   Invoke-HpInHome -Name $name -Body {
     param($h, $s)
     Initialize-GsHome $h $s
@@ -340,6 +340,8 @@ if (Get-Selected 'held-fails') {
     Add-GsLeaseProblem $p $h $idHolds 'The lease that holds the host' 'ready'
     Add-GsLeaseProblem $p $h $idWaits 'The lease that waits for the GPU' 'unsatisfiable' 'no_capacity'
     Add-GsLeaseProblem $p $h $idPlain 'The plain lease' 'ready'
+    $named = @(Get-HpCalls $s | Where-Object { $_['kind'] -eq 'aws' -and (Get-HpCallName $_) -ceq 'aws ec2 create-tags' }).Count
+    if ($named -ne 2) { $p.Add("The host was named $named time(s), not 2: after the deploy, and after the plain lease was placed") }
     $rec = Get-GsRecord $h
     if ($null -eq $rec -or $rec.ContainsKey('last_success_at') -or $rec.ContainsKey('full_run_at')) { $p.Add("The run recorded a success. Found: $(Format-GsRecord $rec)") }
     Write-HpProblems $name $p

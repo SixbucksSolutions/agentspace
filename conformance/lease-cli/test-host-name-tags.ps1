@@ -13,7 +13,7 @@
 # - What the call and the name MUST be comes from ..\console-name-common.ps1 alone. No name is written in this file.
 # - Each case counts every call its command made, in order, and compares each whole.
 #
-# Plants. Each case names the plants it fails on, or says why it has none (docs/conformance.md, "v1.15-T02-S14's cases and plants"):
+# Plants. Each case names plants it certainly fails on, and not every one, or says why it has none (docs/conformance.md, "v1.15-T02-S14's cases and plants"):
 # - nt1-create-unnamed: a ready create makes no such call.
 # - nt4-always-first: the number is always 001.
 # - nt5-arch-before-system: the name has the architecture before the system.

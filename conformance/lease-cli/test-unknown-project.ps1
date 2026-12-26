@@ -231,7 +231,7 @@ Use-PvLab -Name "KP1 ($stays): A create for a listed project with no host answer
 
 foreach ($arm in @(
     @{ Id = 'KP2'; What = 'and no project list'; List = $null; Plants = 'plant up4-list-alone' }
-    @{ Id = 'KP3'; What = 'beside a project list that is not valid'; List = '{not json'; Plants = 'no plant: the registry is read first, so this project''s list is never opened' })) {
+    @{ Id = 'KP3'; What = 'beside a project list that is not valid'; List = '{not json'; Plants = 'no plant of the check: the registry is read first, so this project''s list is never opened by it' })) {
   $sub = $arm
   Use-PvLab -Name "$($sub.Id) ($stays): A create for an unlisted project that has a ready host on the lease's platform, $($sub.What), is served: exit 0 and a ready lease, after the sign-in check's call and the one that names its host ($($sub.Plants))" -Body {
     param($lab)

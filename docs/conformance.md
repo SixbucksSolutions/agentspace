@@ -6733,6 +6733,7 @@ call**, since it makes none; **a v1.15 build MUST pass every result line.**
 | `conformance/lease-cli/test-unknown-project.ps1`, changed | No result added: `KP2` and `KP3` expect two AWS calls | As above | #0585 |
 | `conformance/operator/host-commands-common.ps1` and `host-provision-common.ps1`, changed | No case of their own: `Get-CallTags`, the call as the first file's cases compare it, and the shared file loaded | [operator.md, The host's name in the EC2 console](operator.md#the-hosts-name-in-the-ec2-console) | #0585 |
 | `conformance/operator/test-unmet-host-deploy-registry.ps1`, `test-unmet-host-provision.ps1`, `test-unmet-host-provision-failures.ps1`, `test-unmet-host-provision-size.ps1`, `test-ready-instance.ps1`, `test-unmet-resync-warnings.ps1` and `test-unmet-sync-patch-wait.ps1`, changed | No result added: each list of a deploy's or a run's calls that reaches an instance ID has the naming call in its place, compared whole or by its name as the list's other calls are | [operator.md, deploy](operator.md#deploy); [provision](operator.md#provision) | #0585 |
+| `conformance/operator/test-gpu-setup.ps1`, changed | No result added: `held-fails` counts two naming calls, one after the deploy and one after the plain lease of a host whose GPU setup failed is placed | [operator.md, The host's name in the EC2 console](operator.md#the-hosts-name-in-the-ec2-console) | #0585 |
 | `conformance/operator/test-unmet-host-provision-success.ps1`, changed | No result added: the two runs whose host record is gone or not valid by the placing step log `name failed` before `success failed` | [operator.md, provision](operator.md#provision) | #0585 |
 
 | Lease CLI | What it shows |
@@ -6768,8 +6769,8 @@ cases alone see among them. A plant's verdict is read with
 | Plant | The fault | Lease CLI results tagged with it, which MUST fail | Operator results tagged with it, which MUST fail |
 |---|---|---|---|
 | `nt1-create-unnamed` | A `ready` `create` makes no call | 17: `HN1` to `HN17`. 11 of `test-sign-in-expired.ps1`: `SG1`, `SG5`, `OF1` to `OF8` and `AI1` | None |
-| `nt2-run-unnamed` | A run that made a lease `ready` makes no call for it | None | 3: `placed`, `quick`, `run-refused`. 1 of `test-unmet-host-provision-size.ps1`, the resize that runs every step |
-| `nt3-deploy-unnamed` | A `deploy` that succeeded, a person's or a run's, makes no call | None | 10: all but `quick`. 1 of `test-unmet-host-provision.ps1`, the steps in order, and the same 1 of `test-unmet-host-provision-size.ps1` |
+| `nt2-run-unnamed` | A run that made a lease `ready` makes no call for it | None | 3: `placed`, `quick`, `run-refused`. 1 of `test-unmet-host-provision-size.ps1`, the resize that runs every step. 1 of `test-gpu-setup.ps1`, `held-fails` |
+| `nt3-deploy-unnamed` | A `deploy` that succeeded, a person's or a run's, makes no call | None | 10: all but `quick`. 1 of `test-unmet-host-provision.ps1`, the steps in order, and the same 1 of each of `test-unmet-host-provision-size.ps1` and `test-gpu-setup.ps1` |
 | `nt4-always-first` | The number is always 001 | 4: `HN4` to `HN7` | 1: `second` |
 | `nt5-arch-before-system` | The name has the architecture before the system | 8: `HN1` to `HN7`, `HN12` | 7: `updated`, `created`, `second`, `region`, `placed`, `none`, `quick` |
 | `nt6-unlisted-named` | A host with no number is named `host-001` | 4: `HN8` to `HN11` | 1: `unlisted` |
@@ -6783,15 +6784,20 @@ cases alone see among them. A plant's verdict is read with
 | `nt14-id-in-warning` | The reason in the warning holds the instance ID | 3: `HN13` to `HN15` | 3: `refused`, `expired`, `run-refused` |
 
 - **A tag names a plant that its result certainly fails on, and not every one.** So a planted run also shows untagged
-  `FAIL`s: the results of a failed call under `nt5` and `nt7`, which change the call; `HN17` under `nt8` and `nt11`; every
+  `FAIL`s, which are expected. **Among them** are the results of a failed call under `nt5` and `nt7`, which change the call;
+  `HN17` under `nt7`, `nt8`, `nt11` and `nt14`; `KP2` and `KP3` of `test-unknown-project.ps1` under `nt1`, `nt6` and `nt7`;
+  the results of `test-sign-in-expired.ps1` and `test-unmet-host-deploy-registry.ps1` that compare the call whole, under
+  `nt6` and `nt7`; another file's `pending` or `unsatisfiable` `create` under `nt12`; every
   other list of a deploy's or a run's calls that this story changed, under `nt3`; the two results of
   `test-unmet-host-provision-success.ps1` that this story changed, under `nt2`; and `OF7` of `test-sign-in-expired.ps1`
   under `nt8` and `nt14`. Under `nt7` the lease CLI's stand-in takes the call for a mistake, so each home's
   `Remove-ConformanceHome` result fails too.
 - **What no case shows:** that AWS sets the tags, what the console then shows, and how long the call takes. Every AWS
   CLI here is a stand-in, so they are a live check's. The operator's own call has no bound of its own, and no case
-  has one that hangs. A GPU host whose setup failed places its plain leases and is then named by the same code, and
-  `test-gpu-setup.ps1`, which runs that, does not count the call.
+  has one that hangs.
+- **`HN15` and `HN17` depend on time:** the stand-in's child MUST be up within the call's 10 seconds. A `FAIL` of either
+  on a loaded laptop, such as `HN15`'s "The stand-in never started its child process", is no verdict by itself, and MUST
+  be run again under a new name.
 - **The lanes run only on Windows**, so these files were parse-checked and alias-checked on the EC2 host, their shared
   functions run there by themselves, and the cases not run. The results that each plant fails were traced by hand.
   Their runs, plants included, are the turn's Windows runner's.
