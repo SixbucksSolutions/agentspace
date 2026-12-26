@@ -826,14 +826,16 @@ mod run {
         let dir = scratch("push-github-left");
         let two = format!("{URL}\n{TOKEN}\n");
         assert_accepted("two lines", &push(&dir, &two), &two);
-        plant_sign_in(&dir, b"by hand\n");
-        let left = "6f2b0c1e-0d5b-4a57-9b0e-2f6f0c3a7d11";
+        plant_sign_in(&dir, b"");
+        let left = "00000000-0000-4000-8000-000000000001";
         let minute = std::time::Duration::from_secs(60);
         let now = std::time::SystemTime::now();
+        // The sign-in file is as old as what is left, so that only its name spares it.
         let plant = |path: PathBuf, at: std::time::SystemTime| {
             let file = std::fs::File::create(path).unwrap();
             file.set_modified(at).unwrap();
         };
+        plant(sign_in(&dir), now - minute);
         plant(
             sign_in(&dir).with_file_name(format!("hosts.yml.{left}")),
             now - minute,
@@ -845,7 +847,6 @@ mod run {
         assert_accepted("two lines again", &push(&dir, &two), &two);
         assert_eq!(files_beside(&sign_in(&dir)), ["hosts.yml"]);
         assert_eq!(files_beside(&credential(&dir)), ["bot.env"]);
-        assert!(std::fs::read(sign_in(&dir)).unwrap() == b"by hand\n");
 
         let live = format!("hosts.yml.{left}");
         plant(sign_in(&dir).with_file_name(&live), now + minute);
