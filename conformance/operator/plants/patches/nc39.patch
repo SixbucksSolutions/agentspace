@@ -1,0 +1,13 @@
+diff --git a/crates/agentspace-sync/src/provision.rs b/crates/agentspace-sync/src/provision.rs
+index 89d221c..04cc96d 100644
+--- a/crates/agentspace-sync/src/provision.rs
++++ b/crates/agentspace-sync/src/provision.rs
+@@ -879,7 +879,7 @@ fn end_deploy(
+         }
+         // Somebody else can have made a stack of that name since.
+         match deploy::stack_status(aws, &region, &stack) {
+-            Ok(None) => {}
++            Ok(_) => {}
+             Ok(Some(_)) => {
+                 kept("A stack of that name was made since the last try.");
+                 return end(failed, SetupCause::Deploy);

@@ -1,0 +1,13 @@
+diff --git a/crates/agentspace-sync/src/provision.rs b/crates/agentspace-sync/src/provision.rs
+index 89d221c..c07f207 100644
+--- a/crates/agentspace-sync/src/provision.rs
++++ b/crates/agentspace-sync/src/provision.rs
+@@ -920,7 +920,7 @@ fn full_host(at: &Failing<'_>, step: &str, passed: Option<&str>) -> Option<Setup
+     let hosts = read_hosts(at.home).ok()?;
+     let record = agentspace_hosts::host_for_keyed(&hosts, at.key)?;
+     let read = crate::zone::host_place(at.aws, record.region(), &record.stack);
+-    let (zone, own_type) = read.ok().flatten().unzip();
++    let (zone, own_type) = read.ok()?.unzip();
+     // Only what the note can hold.
+     let zone = zone.filter(|z| agentspace_hosts::is_zone_name(z));
+     let own_type = own_type.flatten().filter(|t| deploy::is_instance_type(t));

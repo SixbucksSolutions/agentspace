@@ -115,7 +115,8 @@ fn noted(rig: &Rig, want: SetupCause) {
         .last_attempt_at
         .and_then(|t| agentspace_state::parse_time(&t));
     rig.check(
-        note.is_some_and(|n| n.cause == want && attempt.is_some_and(|a| n.at >= a)),
+        note.as_ref()
+            .is_some_and(|n| n.cause == want && attempt.is_some_and(|a| n.at >= a)),
         &format!(
             "The note MUST be `{}` and no older than the attempt, and its cause is {:?}",
             want.word(),

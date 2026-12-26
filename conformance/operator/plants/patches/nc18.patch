@@ -1,0 +1,15 @@
+diff --git a/crates/agentspace-sync/src/provision.rs b/crates/agentspace-sync/src/provision.rs
+index 89d221c..85f64ac 100644
+--- a/crates/agentspace-sync/src/provision.rs
++++ b/crates/agentspace-sync/src/provision.rs
+@@ -1598,9 +1598,7 @@ fn start_quickly(
+             };
+             let full = full_start(&at, &f);
+             log.line("quick", "failed", Some(&f.message));
+-            let Some(cause) = full else {
+-                return Ok(false);
+-            };
++            let cause = full.unwrap_or(SetupCause::Start);
+             leave_note(home, key, cause, log);
+             return Err(f);
+         }

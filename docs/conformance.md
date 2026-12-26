@@ -3179,6 +3179,7 @@ page gives no count of v0.08's.
 | `box/tests/test_agentspace_disk.py` | Not a `test-unmet-*` file and not run by the harness: `agentspace-disk`'s own test and `install.sh`'s `disk` step, through their seams: [E1.15-T02-S09's cases and plants](#e115-t02-s09s-cases-and-plants) | [operator.md, disk](operator.md#disk) | #0567 (E1.15-T02-S09) |
 | `box/tests/test_agentspace_ask.py` | Not a `test-unmet-*` file and not run by the harness: `agentspace-ask`'s own test, its refusals, its metadata calls, its message and signature, its group and its deduplication ID, its tries and its outcomes, through its three seams ([The idle check's test](#the-idle-checks-test)) | [operator.md, Requests to the keeper](operator.md#requests-to-the-keeper) | #0526 (E1.14-T01-S05), changed by #0538 (E1.14-T02-S05) |
 | `box/tests/test_agentspace_answer.py` | Not a `test-unmet-*` file and not run by the harness: `agentspace-answer`'s own test, its refusals, the Codex it runs and how, and its exit codes, through its one seam ([The idle check's test](#the-idle-checks-test)) | [operator.md, Requests to the keeper](operator.md#requests-to-the-keeper) | #0526 (E1.14-T01-S05) |
+| `conformance/operator/test-unmet-host-provision-capacity.ps1` | What `provision` does when AWS has no host of the type free, at a creation, a resize or a start: [E1.15-T02-S06's cases and plants](#e115-t02-s06s-cases-and-plants) | [operator.md, provision](operator.md#provision); D206 W7 | #0558 (E1.15-T02-S06) |
 | `conformance/operator/test-gpu-setup.ps1` | The GPU setup of a provisioning run on a `windows/amd64` host, and the quick start's check of the driver: [E1.15-T01-S07's cases and plants](#e115-t01-s07s-cases-and-plants) | [operator.md, The GPU setup](operator.md#the-gpu-setup); D206 N2, N3 | #0550 (E1.15-T01-S07) |
 | `conformance/operator/test-codex-rules.ps1` | `sync`'s row 6a, which brings Codex's rules up to date on a Linux host: its one ssh's exact arguments, its place after the `CLAUDE.md` copy and before the localswim build, and no line about it; the call still made with no `CLAUDE.md`; the call alone exiting 1, 255 or 3, each giving exactly its one warning, exit 0 and every later call, and with `-Quiet` no warning; a provisioning run printing the warning once and logging the resync's as `resync warning reason=<message>`, the host recorded `ready`; and a `windows/amd64` host's `sync` making no such call. Each result names its plant, `cr1` to `cr5`. An ssh that cannot be started on that call alone has no stand-in and is the crate's test | [operator.md, sync](operator.md#sync); D197 R1 to R3 | #0530 (E1.14-T02-S01) |
 | `box/tests/test_agentspace_codex_rules.py` | Not a `test-unmet-*` file and not run by the harness: `agentspace-codex-rules`'s own test, what it writes to `~/.codex/AGENTS.md` from the preface and `~/.claude/CLAUDE.md`, the file it leaves alone, its whole-or-nothing write, its lines and exit codes ([The idle check's test](#the-idle-checks-test)) | [operator.md, What sync installs](operator.md#what-sync-installs); D197 R1 to R3 | #0530 (E1.14-T02-S01) |
@@ -6858,6 +6859,100 @@ root, and a boot of a real host, all of which were shown by hand on one host of 
 that no other file system under a disk is entered; and, on the laptop's side, every case of the `signed` module and
 every Windows file above, which are the turn's Windows runner's.
 
+### E1.15-T02-S06's cases and plants
+
+**RFC 2119 keywords again.** E1.15-T02-S06 (#0558; D206 W7) has a provisioning run try the next zone when a creation
+meets no capacity, remove the stack of a creation that was its own, and end a creation, a resize or a start that AWS has
+no host free for with the cause `no-capacity`, which the note and the lease CLI's line name with the type and the zones.
+**A build before this story fails every result that expects that cause, a second zone or a removed stack, and a build
+with it MUST pass every result line.** The stand-ins give AWS's words for no capacity in the three forms the story
+matches; no case reaches AWS, and every ID is made up.
+
+| File | Cases it holds, or what changed | Spec section | Card |
+|---|---|---|---|
+| `conformance/operator/test-unmet-host-provision-capacity.ps1`, new | 58 results: the table below, run as `provision -Host`, through `host-provision-common.ps1`'s and `gpu-host-common.ps1`'s stand-ins | [operator.md, provision](operator.md#provision) and [state.md, The provisioning run's refused note](state.md#the-provisioning-runs-refused-note) | #0558 |
+| `conformance/lease-cli/test-setup-cause-notes.ps1` and `lease-setup-common.ps1`, changed | 69 results, 14 of them new: a `no-capacity` note with one zone, three and none, older than `last_attempt_at` and written since, for `get` and `get --wait` (12), and `create --wait` with the one-zone note (2) | [lease-api.md, Why a lease stays pending](lease-api.md#why-a-lease-stays-pending) | #0558 |
+| `conformance/lease-cli/test-run-refused-note.ps1`, changed | 39 results, 15 of them new: `get`, `get --wait` and `create --wait` for five `no-capacity` notes that are not of the written form, each of which says nothing | [state.md, The provisioning run's refused note](state.md#the-provisioning-runs-refused-note) | #0558 |
+| `conformance/operator/test-setup-note.ps1`, changed | No result added or dropped: its header names the new cause | [state.md, The provisioning run's refused note](state.md#the-provisioning-runs-refused-note) | #0558 |
+
+`test-unmet-host-provision-capacity.ps1`'s cases, by the key `-Case` takes:
+
+| Case | What it shows |
+|---|---|
+| `A-next-zone` | A full first zone: the calls up to the events read, the read of the stack by its ID, its delete and wait by that ID, then the next zone's subnet; the log, with no stack ID; the host and lease ready |
+| `B-all-full` | Every zone full: each tried once, fewest hosts then name, each stack removed; the message, the log, the note, the lease still pending and the record failed |
+| `C-first-rule`, `D-size-rule` | A zone that offers the size alone is not tried after the zones that offer the whole ladder; with none of those, each zone that offers the size is tried |
+| `E-no-network` | No network listed: one try, the stack removed, and the message's `the host's zone` |
+| `F-review` to `F-made-between` | A stack that is not this run's is left and logged `deploy kept`, one whose removal fails is logged `deploy unremoved`, and one found made between two tries is not tried over: no further deploy, the deploy's own message, the cause `deploy` and the line's reason |
+| `G-resize` to `G-rollback-failed` | A resize: the cause, the type and the zone from the instance read, a failed read, the vCPU limit, and `UPDATE_ROLLBACK_FAILED` |
+| `H-start` to `H-start-vcpu` | A start on a full run, with the instance read and without it, and past the vCPU limit |
+| `I-quick`, `I-quick-vcpu` | A quick start with no capacity ends the run; any other quick failure goes on in full |
+| `J-gpu` | A creation at a GPU type on `windows/amd64`, every zone full |
+
+**The plants**, one fault each, `nc1` to `nc41`, are `conformance/operator/plants/patches/nc1.patch` to
+`nc41.patch`; [their README's section](../conformance/operator/plants/README.md#the-v115-no-capacity-plants) gives each
+one's file and Rust test. Each result's name carries the tag of every plant it MUST fail under, or says why it has none.
+
+| Plant | The one fault | The results it MUST fail, and no other of its files |
+|---|---|---|
+| `nc1-no-next-zone` | No next zone is tried after a full one | 10: `A-next-zone`, `B-all-full`, `D-size-rule`, `F-made-between`, `J-gpu` |
+| `nc2-same-zone-again` | The next try keeps the zone and subnet found full | 7: `A-next-zone`, `B-all-full`, `D-size-rule`, `J-gpu` |
+| `nc3-next-rule-taken` | The next rule's zones are tried after the first rule's are full | 1: `C-first-rule` |
+| `nc4-stack-left` | No `delete-stack` or wait is made, though the log says the stack was removed | 12: `A-next-zone`, `B-all-full`, `C-first-rule`, `D-size-rule`, `E-no-network`, `F-delete-fails`, `F-wait-fails`, `F-made-between`, `J-gpu` |
+| `nc5-last-stack-left` | With no further zone, the stack is not removed | 7: `B-all-full`, `C-first-rule`, `D-size-rule`, `E-no-network`, `J-gpu` |
+| `nc6-delete-by-name` | The delete and wait name the stack's name, not its ID | 7: `A-next-zone`, `B-all-full`, `E-no-network`, `F-delete-fails`, `F-wait-fails`, `F-made-between`, `J-gpu` |
+| `nc7-review-counts-as-none` | A `REVIEW_IN_PROGRESS` stack counts as none | 2: `F-review` |
+| `nc8-any-beginning` | Any beginning of the operation counts as a creation | 2: `F-beginning` |
+| `nc9-any-failure-removed` | A creation that fails for any reason is taken for no capacity | 4: `F-other-reason`, `F-vcpu` |
+| `nc10-status-unread` | The status the read by ID answers is not checked | 2: `F-status` |
+| `nc11-failed-removal-goes-on` | A failed delete or wait is ignored | 4: `F-delete-fails`, `F-wait-fails` |
+| `nc12-id-logged` | The `deploy removed` line names the stack's ID | 5: `A-next-zone`, `B-all-full`, `E-no-network`, `F-made-between`, `J-gpu` |
+| `nc13-vcpu-is-capacity` | The vCPU limit is taken for no capacity | 7: `F-vcpu`, `G-resize-vcpu`, `H-start-vcpu`, `I-quick-vcpu` |
+| `nc14-resize-stays-deploy` | A resize is not looked at for capacity | 6: `G-resize`, `G-resize-no-type`, `G-resize-read-fails` |
+| `nc15-rollback-failed-unread` | `UPDATE_ROLLBACK_FAILED` is not checked | 2: `G-rollback-failed` |
+| `nc16-start-stays-start` | A start on a full run is not looked at for capacity | 6: `H-start`, `H-start-read-fails`, `I-quick` |
+| `nc17-quick-goes-on` | A quick start with no capacity goes on in full | 2: `I-quick` |
+| `nc18-any-quick-failure-ends` | Any failed start ends a quick start's run | 1: `I-quick-vcpu` |
+| `nc19-failed-read-loses-cause` | A failed instance read keeps the step's cause | 2: `G-resize-read-fails`, `H-start-read-fails` |
+| `nc20-note-without-zones` | The note leaves the zones out | 8: `B-all-full`, `C-first-rule`, `D-size-rule`, `G-resize`, `G-resize-no-type`, `H-start`, `I-quick`, `J-gpu` |
+| `nc21-zones-misjoined` | The message joins the zones with commas alone | 4: `B-all-full`, `D-size-rule`, `J-gpu` |
+| `nc22-type-of-deploy-only` | An update with no type passed is not looked at for capacity | 2: `G-resize-no-type` |
+| `nc23-no-capacity-unread` | The note of the cause is read as no note | 14 of `test-setup-cause-notes.ps1` |
+| `nc24-zones-joined-wrong` | The CLI's line joins the zones with commas alone | 4 of `test-setup-cause-notes.ps1` |
+| `nc25-no-zone-unread` | A note with no zone is read as no note | 4 of `test-setup-cause-notes.ps1` |
+| `nc26-no-capacity-ends-wait` | The note ends a wait | 4 of `test-setup-cause-notes.ps1` |
+| `nc27-old-read-as-last` | An older note gives the last try's line | 7 of `test-setup-cause-notes.ps1` |
+| `nc28-note-characters-unchecked` | The note's type and zones may hold any character | 9 of `test-run-refused-note.ps1` |
+| `nc29-note-rest-unread` | What follows the zones is ignored | 3 of `test-run-refused-note.ps1` |
+| `nc30-one-words-form` | The matcher does not know `Insufficient capacity` | 4: `B-all-full` |
+| `nc31-full-refuses-lease` | Every zone full answers the lease `unsatisfiable` | 3: `B-all-full`, `E-no-network` |
+| `nc32-no-network-tried-again` | With no network, the full place is tried again | 2: `E-no-network` |
+| `nc33-answered-id-unread` | The ID the read answers is not checked | 2: `F-other-id` |
+| `nc34-failed-read-removes` | A failed read by ID removes the stack | 2: `F-read-fails` |
+| `nc35-arn-name-unchecked` | The stack name in the ID is not checked | 2: `F-other-name` |
+| `nc36-no-record-fallback` | The record's type is not taken when the read fails | 1: `H-start-read-fails` |
+| `nc37-type-of-instance-first` | A resize's type is the instance's, not the one passed | 1: `G-resize` |
+| `nc38-old-beginning-taken` | The age of the operation's first event is not checked | 1: `F-old` |
+| `nc39-made-between-unread` | The second existence check's answer is ignored | 2: `F-made-between` |
+| `nc40-began-before-unchecked` | A creation stamped before this try's deploy is taken for this try's | 2: `F-just-before` |
+| `nc41-unremoved-said-kept` | A removal that failed is logged `deploy kept` | 2: `F-delete-fails`, `F-wait-fails` |
+
+**What was run:** On `linux/arm64`, which the harness skips, in a driver kept outside the repository. Unplanted,
+`test-unmet-host-provision-capacity.ps1` passed 58 of 58, `test-setup-cause-notes.ps1` 69 of 69 and
+`test-run-refused-note.ps1` 39 of 39. Each plant failed the results above, each for its own fault. **None of these
+files has been run on Windows**; that run is the turn's Windows runner's.
+
+**Plants this story re-made**, each with the same fault, since its change moved the code: `zn1`, `zn2`, `zn4` to
+`zn6`, `zn8`, `zn9`, `gp18`, `gp21`, `gp22`, `gp24` to `gp26`, `ri14`, `sn2`, `sn11`, `sn12`, `vl1`, `vl3`, `wl10`
+and `ds03-update-default`, whose text in `conformance/new-host/plants/make-plants.ps1` changes with its patch. All 438
+committed patches and all 146 plants made by script apply. On Linux, each re-made plant but `ri14`, which its crate's
+test alone catches, failed the results tagged with it in the files that tag it, and no untagged one. `ds03` failed the
+22 results that [v1.15-T01-S02's section](#v115-t01-s02s-cases-and-plants) names.
+`zn1` and `zn2` now make their fault in `zone.rs`'s `in_order`, which this story put in `pick`'s place: `zn1` tries the
+zone with the most hosts first, and `zn2` the last by name of those that hold as many.
+
+**What no case shows here:** A real zone with no capacity, AWS's own event text for it, and a real stack's delete.
+
 ## The gaps
 
 **A gap is a spec section that no sorted check covers.** The sorted checks leave these.
@@ -7001,7 +7096,7 @@ check that shows it, never "Later".
 | driver.md: place_pending, and a run's records | `test-unmet-host-provision-place.ps1`, with a seeded lease state file: a failure costing one lease while the others are placed, a killed placement's leftovers removed first, a lease released meanwhile never placed, a missing ProxyCommand program leaving every lease `pending`, and the ready-host rule. That `place_pending` takes the lock once per lease is the driver crate's own test, `tests\pending_place_pending.rs` ([operator.md, Which checks show it](operator.md#which-checks-show-it); architect, 2026-11-21) | A real run placing a real lease: D53's check of a first agentspace lease |
 | operator.md: the command line, `-Host` and `-All`, the host registry, signing, the operator's folder and its sweep | `test-unmet-host-commands-line.ps1`, `test-unmet-host-commands.ps1`, `test-unmet-host-commands-all.ps1`, `test-unmet-host-commands-up.ps1`, `test-unmet-host-deploy.ps1` (the registry's write, with `test-unmet-host-deploy-registry.ps1`) and `test-unmet-host-deploy-folders.ps1` (the operator's folder and its sweep) | Every command with `-Host` started from Git Bash (#0027, carried by D55): E0.07-T05-S01's live check. The laptop's AWS sign-in needing no new permission (D44): E0.07-T05-S01's live check, by its run with today's sign-in |
 | operator.md: `deploy -Host`, its arguments, the stack's status, `stack-parameters.json` and `-InstanceType` | `test-unmet-host-deploy.ps1` and `test-unmet-host-deploy-registry.ps1`, through the stand-in `aws` | `deploy -Host` creating a stack, and the host coming up from it: E0.07-T05-S01's live check. The box's stack's change set: D53's check, shown by E0.07-T01-S05 (#0145) and checked again by E0.07-T05-S01 (#0159) as its step 5 |
-| operator.md: `provision`, its steps, records, log lines and locks | `test-unmet-host-provision.ps1` (the steps, records, log and ready-host rule), `test-unmet-host-provision-failures.ps1` (each step failing), `test-unmet-host-provision-start.ps1` (the first steps, the locks and steps 3 and 8 on the registry), `test-unmet-host-provision-place.ps1` (step 9), `test-unmet-host-provision-zone.ps1` (step 4.4's refusal of the leases when no zone offers their type, from v1.11) and `test-setup-note.ps1` (the note a run leaves of why it failed, from v1.14), run as `provision -Host <project>` with the seam set | `provision` making a real host: E0.07-T05-S01's live check |
+| operator.md: `provision`, its steps, records, log lines and locks | `test-unmet-host-provision.ps1` (the steps, records, log and ready-host rule), `test-unmet-host-provision-failures.ps1` (each step failing), `test-unmet-host-provision-start.ps1` (the first steps, the locks and steps 3 and 8 on the registry), `test-unmet-host-provision-place.ps1` (step 9), `test-unmet-host-provision-zone.ps1` (step 4.4's refusal of the leases when no zone offers their type, from v1.11), `test-unmet-host-provision-capacity.ps1` (no capacity at a creation, a resize or a start, from v1.15) and `test-setup-note.ps1` (the note a run leaves of why it failed, from v1.14), run as `provision -Host <project>` with the seam set | `provision` making a real host: E0.07-T05-S01's live check |
 | operator.md: `bootstrap` | `test-unmet-host-bootstrap-sync.ps1`: its ssh's arguments, the script's bytes on its stdin, and its failure message | `bootstrap` installing the toolchain, and a second run changing nothing that matters: E0.07-T05-S01's live check |
 | operator.md: `sync -Host` and `sync -All` | `test-unmet-host-bootstrap-sync.ps1`: the host's alias in every ssh and scp, and the calls in order for `sync`, `sync -Host` and `sync -Host swimcoach`; `test-unmet-host-bootstrap-sync-all.ps1`: `sync -All`'s `system\` and one build, its `Host` lines, a skipped host, the closing count and its exit code | `sync` on a new host, its copies, the install and the CA it trusts, and `sync -All`'s copies to real hosts: E0.07-T05-S01's live check. `go` and `ssh-keygen` have no seam ([operator.md Q30](operator.md#open-questions)) |
 | operator.md: the operator's alias file and certificate | `test-unmet-host-alias-file.ps1`: the alias file's bytes, the `Include` line, a foreign file refused, a lease's `create` and `release` leaving it, and that the operator never writes agentspace's known-hosts file; `test-unmet-host-alias-no-proxy-program.ps1`: the refusal without `agentspace-ssh-proxy.exe` beside the operator; `test-unmet-host-alias-certificate.ps1`: the certificate's fields against a throwaway CA | A new host accepting the operator's certificate, and its key accepted on first use into agentspace's known-hosts file: E0.07-T05-S01's live check |

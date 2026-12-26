@@ -1,17 +1,17 @@
 diff --git a/crates/agentspace-sync/src/deploy.rs b/crates/agentspace-sync/src/deploy.rs
-index 4bcf2975..6e8b2774 100644
+index 5fc32ab..652456e 100644
 --- a/crates/agentspace-sync/src/deploy.rs
 +++ b/crates/agentspace-sync/src/deploy.rs
-@@ -302,7 +302,11 @@ pub(crate) fn host_stack_creating(
+@@ -369,7 +369,11 @@ pub(crate) fn host_stack_creating(
              {
                  zone::host_zone_offers(aws, region, &stack, t)?;
              }
--            instance_type.map(|t| vec![format!("InstanceType={t}")])
-+            Some(
+-            let overrides = instance_type.map(|t| vec![format!("InstanceType={t}")]);
++            let overrides = Some(
 +                std::iter::once("RootVolumeGiB=20".to_string())
 +                    .chain(instance_type.map(|t| format!("InstanceType={t}")))
 +                    .collect(),
-+            )
++            );
+             (overrides, instance_type, None)
          }
      };
- 

@@ -572,13 +572,22 @@ agentspace lease <get or create>: warning: The lease's host is not ready: <why>
 | That read could not read the host registry, or the project list when it needed it | `agentspace's host records or project list could not be read. agentspace's keeper can put that right. The lease stays pending; ask again once that is put right.` | When two polls in a row find it |
 | The command found a try due and could not start it, and has not started one, or read of one that failed, since | `a try at setting it up could not be started. agentspace's keeper can say why. The lease stays pending, and a later try can still place it.` | No |
 | The last try failed at one of its steps, and no later try has begun | `the last try at setting it up failed at its <step> step. agentspace's keeper can say why. The lease stays pending, and a later try can still place it.` | No |
+| From v1.15, the last try found that AWS has no host of its type free, and no later try has begun | `the last try at setting it up found that AWS has no <type> host free in <zones>. The lease stays pending, and a later try can still place it: run agentspace lease get <id> --wait to start one, at most one every 5 minutes.` | No |
 | The last try found one of the three things above, and no later try has begun | `the last try at setting it up <found>. The lease stays pending.` | No |
 | An earlier try ended because AWS refused a command, and a new one has begun since | `AWS refused a command in an earlier try at setting it up, and a new try has begun since. The lease stays pending.` | No |
+| From v1.15, an earlier try found that AWS has no host of its type free, and a new one has begun since | `an earlier try at setting it up found that AWS has no <type> host free in <zones>, and a new try has begun since. The lease stays pending.` | No |
 | An earlier try failed at one of its steps, or found one of the three things, and a new one has begun since | `an earlier try at setting it up <failed at its <step> step, or found>, and a new try has begun since. The lease stays pending.` | No |
 
 `<found>` is one of three: `found that its project is not on agentspace's project list`, `found that its project
 is not approved for the lease's platform` or `could not read agentspace's host records or project list`, each on
 one line.
+
+`<type>` is the instance type the try asked for, and `<zones>` each zone it asked in, in that order: `a`, `a and b`
+or `a, b and c`, or `the host's zone` when no zone is known. `<id>` is written as it stands here, and is the lease's
+ID. A later try asks again in every zone (#0558, D206 W7; [operator.md, No
+capacity](operator.md#no-capacity)). **Only a `create` for the project or a `get` of a `pending` lease starts one**, each
+poll of a `--wait` included, at most one every 5 minutes after a try that failed ([driver.md,
+Starting a provisioning run](driver.md#starting-a-provisioning-run)).
 
 `<step>` is one of eight words (seven until v1.15, which added `gpu`), each a step of the run that sets the host up
 ([operator.md, provision](operator.md#provision)):

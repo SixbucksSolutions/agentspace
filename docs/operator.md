@@ -2792,7 +2792,7 @@ the story's pull request (D139 E1 and E4).
 | A fingerprint that cannot be made, on a `ready` record with none recorded, named with the uncommitted change's reason or the could-not-be-made one, whatever its size and its full run's time (D162 R3) | `crates/agentspace-sync/src/quick.rs`'s `a_fingerprint_that_cannot_be_made_is_named_with_none_recorded`; `crates/agentspace-sync/src/tests.rs`'s `a_ready_record_with_none_recorded_says_why_its_fingerprint_cannot_be_made` and `a_ready_record_with_none_recorded_whose_fingerprint_is_made_gets_no_line` |
 | A quick start through the run: the host started and waited for, with no ssh and no push, `quick begun`, `start done`, `record done`, step 9's lines and `run done` and no `deploy`, `sync`, `bootstrap` or `resync` line, and `full_run_at` and the fingerprint kept as read | `crates/agentspace-sync/src/tests.rs`, in `host_deploy_and_provision::quick_start` (`a_ready_host_whose_fingerprint_matches_is_started_and_nothing_more`) |
 | A full run, with its `quick skipped` line and the reason exactly, for each part that differs, a last full run 7 days old or more or after now, a host not at the size asked for, a record not `ready` or with no fingerprint (no `quick` line), and a fingerprint that cannot be made | `crates/agentspace-sync/src/tests.rs`, in `host_deploy_and_provision::quick_start` (`each_part_that_differs_makes_a_full_run_that_says_which`, `a_full_run_7_days_old_or_after_now_makes_a_full_run`, `a_host_not_at_the_size_asked_for_makes_a_full_run`, `a_record_not_ready_or_with_no_fingerprint_gets_no_quick_line`, `a_fingerprint_that_cannot_be_made_makes_a_full_run_that_says_why`) |
-| A quick start that fails: `quick failed reason=<message>`, and the same run going on as a full run from step 4 under the same lock (D162 Q6) | `crates/agentspace-sync/src/tests.rs`, in `host_deploy_and_provision::quick_start` (`a_quick_start_that_fails_goes_on_as_a_full_run_under_the_same_lock`) |
+| A quick start that fails: `quick failed reason=<message>`, and the same run going on as a full run from step 4 under the same lock (D162 Q6), but for a start AWS has no host free for (from v1.15; [No capacity](#no-capacity)) | `crates/agentspace-sync/src/tests.rs`, in `host_deploy_and_provision::quick_start` (`a_quick_start_that_fails_goes_on_as_a_full_run_under_the_same_lock`) |
 | The choice's read waiting on the lease state lock, as step 4.1 does | `crates/agentspace-sync/src/tests.rs`, in `host_deploy_and_provision::quick_start` (`the_choices_read_waits_on_the_lease_state_lock`) |
 | Step 4.2 removing both members with the type before the leases are read, a deploy that fails after it leaving neither, and a person's `deploy` removing both with a type passed or none (D162 Q2) | `crates/agentspace-sync/src/tests.rs`, in `host_deploy_and_provision::quick_start` (`step_4_2_removes_both_before_the_leases_are_read`, `a_failed_deploy_after_step_4_2_leaves_neither_member`, `every_persons_deploy_removes_both_whether_a_type_is_passed_or_none`) |
 | `deploy` with no type and neither member taking no `hosts.lock` before `cloudformation deploy`, and with no type and either member removing it before the deploy, the type kept (D162 R1) | `crates/agentspace-sync/src/tests.rs`, in `host_deploy_and_provision::quick_start` (`a_deploy_with_no_type_and_no_full_run_takes_no_lock_before_its_deploy`, `a_deploy_with_no_type_removes_a_full_runs_members_before_its_deploy`) |
@@ -2864,6 +2864,16 @@ test makes an AWS call.
 | The beginning event counted at exactly 60 seconds before the run's deploy and not at 61, and each form of its `Timestamp` | `agentspace-sync`'s tests, since no case can set the run's clock |
 | No read after a deploy refused for an expired sign-in; a start refused past the vCPU limit logged with AWS's text | `conformance/operator/test-unmet-host-provision-failures.ps1` |
 | A person's `deploy` making no read after a failed `cloudformation deploy` | `conformance/operator/test-unmet-host-deploy-registry.ps1`, `test-unmet-host-deploy-size.ps1` and `test-unmet-deploy-passthrough.ps1` |
+
+**What E1.15-T02-S06 adds, [No capacity](#no-capacity) (#0558), is shown by conformance cases against stand-ins
+and by crate tests** (D206 W7). No test makes an AWS call.
+
+| Behavior | Shown by |
+|---|---|
+| A full zone's stack removed by its ID and the next zone used; every zone full; a stack that MUST be left, left; a resize, a start and a quick start with no host free; the log's lines and the note | `conformance/operator/test-unmet-host-provision-capacity.ps1`, and `agentspace-sync`'s `host_deploy_and_provision::regions::capacity` in `src/tests.rs` |
+| AWS's words that count, and the vCPU limit and a refusal that do not | `agentspace-sync`'s `capacity` unit tests |
+| The note's form, and the words of a lease command | `agentspace-hosts`' `runrefused` tests, `agentspace-driver-ec2`'s and `agentspace-cli`'s |
+| The text of a real CloudFormation event for it, and AWS's delete of a real empty stack | Not shown by a check: no stand-in is AWS, and no page of AWS's gives the text |
 
 **What E1.15-T01-S07 adds, [the GPU setup](#the-gpu-setup) (#0550), is shown by a conformance case against stand-ins and
 by crate tests** (D206 N3), as [conformance.md, E1.15-T01-S07's cases and
@@ -3084,8 +3094,10 @@ for v0.07-T01). The call comes after `provision.lock` and the host's lookup and 
   `agentspace: Stack '<stack>' is <status>, which no update can start from. Look at its events; it can still hold the host's instance and disk, so do not delete it unless nothing on the host is to be kept.`
   It names no delete command, since deleting such a stack destroys the host's disk (the dev lead's
   reading of P17, which names the delete for a stack whose creation failed; architect, 2026-11-20, for v0.07-T01).
-- **No operator command deletes a stack but `retire`** ([The stack](#the-stack); D104), which is a
-  person's command, run after looking at the host and its stack: `deploy` never deletes one.
+- **No operator command deletes a stack that holds a host but `retire`** ([The stack](#the-stack); D104),
+  which is a person's command, run after looking at the host and its stack: `deploy` never deletes one.
+  **From v1.15 a provisioning run deletes one stack alone, the empty one that its own creation left when AWS
+  had no host free** ([No capacity](#no-capacity); D206 W7).
 
 Each of those three failures comes before any call that changes anything, and its message is the
 step's failure message: in `provision` it is printed and written to the run's log, and `provision`
@@ -3276,7 +3288,8 @@ names no way to remove it at all.
    the console.` An expired sign-in MUST fail with #0034's message instead
    ([AWS failures](#aws-failures)). **A person's `deploy` reads no stack events**; from v1.13 a
    provisioning run's deploy step does, to log AWS's reason ([provision](#provision), step 4.4;
-   D193 X6).
+   D193 X6), and from v1.15 to act on the one that AWS has no host free ([No capacity](#no-capacity)). A
+   person's `deploy` MUST NOT remove a stack or try another zone for it.
 5. **Removes the instance ID from the host's record, reads the instance ID from the stack's
    `InstanceId` output, and writes it into the record again** ([The host registry, as the operator
    uses it](#the-host-registry-as-the-operator-uses-it)), each write under `hosts.lock`, and prints
@@ -3494,9 +3507,11 @@ was in one zone, and that zone's outage stopped them all.
     the step fails with the message above, logged `deploy failed`, as every failure of the step.
 - **No message and no line the operator prints holds a subnet or VPC ID**: they reach
   `cloudformation deploy`'s arguments alone.
-- **A capacity failure at creation fails as before v1.11** (Z5): the chosen zone is not tried again
-  elsewhere, and a stack whose creation failed is left `ROLLBACK_COMPLETE`, to be deleted before the
-  next try, as the existence check's message says.
+- **A person's `deploy` that meets a capacity failure at creation fails as before v1.11** (Z5): no
+  other zone is tried, and a stack whose creation failed is left `ROLLBACK_COMPLETE`, to be deleted
+  before the next try, as the existence check's message says. **From v1.15 a provisioning run removes
+  that stack and tries the next zone** ([No capacity](#no-capacity); D206 W7), and leaves one whose
+  creation failed for anything else.
 
 #### A host that becomes a GPU host
 
@@ -4419,17 +4434,23 @@ failure logged in `provision.log` and the leases `pending` for the next run. The
         no reason, and the reading MUST NOT go on past it. What is left: when a deploy is refused
         before its change set, an older operation that began within those 60 seconds, or, with a
         laptop clock minutes slow, within those minutes more, could pass, and its reason be logged.
-        The line only explains, and nothing acts on it.
+        **From v1.15 the run acts on one reason alone, that AWS has no host of the type free, and only as
+        [No capacity](#no-capacity) says**: it removes a stack only when the event is no earlier than the
+        deploy itself, with none of those 60 seconds. Every other reason only explains, and nothing acts on
+        it.
       - Among the events newer than that one, the reason is the `ResourceStatusReason` of the
         oldest whose `ResourceStatus` ends `_FAILED` and that has a non-empty one. The run
-        writes `deploy aws reason=<the reason>` just before the `deploy failed` line.
+        writes `deploy aws reason=<the reason>` before the `deploy failed` line, and from v1.15 the lines of
+        [No capacity](#no-capacity) come between the two, when that is the reason. A creation that then
+        succeeds in a later zone has the `aws` line and ends `deploy done`.
       - **It MUST write no `aws` line when the beginning event is not within what was read or does
         not count**, so that an older operation's reason is not logged, and none when no event
         qualifies, the answer is not of its form or the call fails. A failed or slow read MUST NOT
         change the failure.
       - The `deploy failed` line, the printed message, the exit code and the record are as with
-        no read. A deploy that failed for an expired sign-in, or an AWS CLI that cannot be run,
-        makes none, and a person's `deploy` MUST NOT make the call.
+        no read, but for a creation AWS had no host free for in a zone it tried ([No
+        capacity](#no-capacity)). A deploy that failed for an expired sign-in, or an AWS CLI that cannot
+        be run, makes none, and a person's `deploy` MUST NOT make the call.
    5. **Once the stack's deploy has succeeded, deploy's step 5 writes the type `describe-stacks`
       reads back** as the record's `instance_type`, under `hosts.lock` alone, with the instance
       ID, holding no lock but `provision.lock` during the AWS call (D67, D71; architect, 2026-11-23, for v0.09-T01, pins
@@ -4633,6 +4654,8 @@ nothing, D132), the run:
   note](state.md#the-provisioning-runs-refused-note), from v1.14** (#0529, D197 W1): `deploy`, `start`, `sync`,
   `bootstrap` or `gpu`, or `refused` when the step ended on a patch check, or from v1.15 a command of [the GPU
   setup](#the-gpu-setup), that AWS refused (D195 R4). An access denial of any other call is the step's own.
+  **From v1.15 a deploy or a start AWS has no host free for leaves `no-capacity`, with the type and the zones**
+  ([No capacity](#no-capacity); D206 W7).
 
 **When step 3 or step 8 cannot change the registry** (its lock not taken, or a write that fails),
 the run logs `run failed` or `record failed` with the registry's message, prints that message,
@@ -4666,7 +4689,7 @@ file's bytes and access rules are [state.md, A host's folder](state.md#a-hosts-f
 never rotated. **A line is** (architect, 2026-11-20, for v0.07-T01):
 
 ```
-<time> <step> <outcome>[ type=<type>][ gpu=<model>][ placed=<n>][ lease=<id>][ reason=<reason>]
+<time> <step> <outcome>[ type=<type>][ zone=<zone>][ stack=<stack>][ gpu=<model>][ placed=<n>][ lease=<id>][ reason=<reason>]
 ```
 
 - **`<time>`** is the time the line is written, in UTC, as `YYYY-MM-DDTHH:MM:SSZ`, the form of the
@@ -4688,13 +4711,15 @@ never rotated. **A line is** (architect, 2026-11-20, for v0.07-T01):
 - **`<outcome>`** is `begun` (for `run` and, from v1.06, `quick`), `done`, `failed`, or, from v0.09,
   `refused` or `left` (for `place` alone; architect, 2026-11-23, for v0.09-T01, pin P37), or, from
   v1.06, `skipped` (for `quick` alone; D162 Q5), or, from v1.13, `aws` (for `deploy` alone; D193
-  X6; below), which is no step's closing line, or, from v1.2,
+  X6; below), or, from v1.15, `full` (for `deploy` and `start`), `removed`, `kept` or `unremoved` (for `deploy` alone;
+  D206 W7; below), none of which is a step's closing line, or, from v1.2,
   `warning` (for `resync`, D138 S1, and, from v1.13, for `quick`, D195 R5, below), which is no step's
   closing line and takes the same `reason=` as `failed` does, with no other field. For `resync` its reason is the rest of an `install.sh:
   warning: ` or `install.ps1: warning: ` line of the install warnings file the resync copied back, `The install's warnings
   could not be read back from the host.` when the copy failed, or a warning `sync` gave. A
   run's lines are `run begun`, then `done` or `failed` for each step it reached, in order, with a
-  `deploy aws` line, when it has one, just before its `deploy failed`, and step 9's
+  `deploy aws` line, when it has one, before its `deploy failed`, from v1.15 with the lines of [No
+  capacity](#no-capacity) after it, and step 9's
   lines for each lease after its `place done` (below), then `success failed` when it could not write
   its success, then `run done` when it succeeded.
   A run whose step 2 found the lock held, or could not take it, writes one line, `run failed`,
@@ -4702,7 +4727,7 @@ never rotated. **A line is** (architect, 2026-11-20, for v0.07-T01):
   patch wait ended on `failed`: `<time> sync done; the patch run failed, see the host's journal`,
   exactly, with no other field (architect, 2026-11-21, for v0.08-T01, pin P27).
 - **`reason`** is written for `failed`, from v1.06 for the `quick` step's `skipped` as well
-  (D162 Q5), from v1.13 for its `warning` (D195 R5), as for `resync`'s, and from v1.13 for `deploy aws`, whose reason is AWS's (below). It is the last field
+  (D162 Q5), from v1.13 for its `warning` (D195 R5), as for `resync`'s, from v1.13 for `deploy aws`, whose reason is AWS's (below), and from v1.15 for `deploy kept` and `deploy unremoved`. It is the last field
   and runs to the end of the line: the
   failure message without its `agentspace: ` prefix, with each control character in it written as
   `?`. It MUST NOT hold the token or any text of the Bot credential ([Secrecy](#secrecy)), which no
@@ -4778,7 +4803,8 @@ never rotated. **A line is** (architect, 2026-11-20, for v0.07-T01):
     GPU's driver did not pass its check, which then comes after `start done`, the message
     being the failure's, without its `agentspace: ` prefix. It comes after `quick begun` and
     before the full run's first line, which follows from step 4: `deploy done`, `deploy failed`
-    or, from v1.13, the `deploy aws` before it. The start's own `start done` is not written for a
+    or, from v1.13, the `deploy aws` before it. **From v1.15, when AWS has no host free, a `start full` line comes
+    before it and it is the run's last line** ([No capacity](#no-capacity)). The start's own `start done` is not written for a
     quick start that failed.
   - **The nine `skipped` reasons**, in the order the choice tries them, the first that holds being
     the one logged:
@@ -4808,7 +4834,8 @@ never rotated. **A line is** (architect, 2026-11-20, for v0.07-T01):
     holds a fingerprint, whose choice could not take the lease state lock, read the lease state file
     or read the registry again under that lock**: it goes on in full, and its step 4 reads the same
     files and fails as it does when they cannot be read.
-- **`type`** is written on step 4's line alone, `deploy done` or `deploy failed`, when step 4.3
+- **`type`** is written on step 4's line, `deploy done` or `deploy failed`, and from v1.15 on each `full` line
+  (below), and on no other. On step 4's it is there when step 4.3
   found a type, and is that type, the value the run passed as `-InstanceType` (D68: a failed
   deploy is logged with what it was asked for, and leaves the host the type it had). A run that
   found none writes no `type`, so a run with no `pending` lease of a supported size logs
@@ -4819,10 +4846,19 @@ never rotated. **A line is** (architect, 2026-11-20, for v0.07-T01):
   a failed one's. The field is architect, 2026-11-23, for v0.09-T01, pin P24; state.md's [The
   provisioning run's log](state.md#the-provisioning-runs-log) gives the file's bytes, and this
   line's fields are this page's.
-- **`deploy aws reason=<reason>`, from v1.13**, is written just before a run's `deploy failed`
-  line, and only when the run read AWS's reason for its failed `cloudformation deploy` (step
+- **`deploy aws reason=<reason>`, from v1.13**, is written before a run's `deploy failed`
+  line, with nothing between them but the lines below, and only when the run read AWS's reason for its failed `cloudformation deploy` (step
   4.4; D193 X6). `<reason>` is the reason as read, each control character in it written `?`. The
-  line has no `type` field.
+  line has no `type` field. **From v1.15 a creation writes one for each zone it tried in vain**, so a run whose
+  step ends `deploy done` can have some.
+- **`<step> full type=<type>[ zone=<zone>]`, from v1.15**, for `deploy` and `start`, says that AWS has no host
+  of that type free in that zone ([No capacity](#no-capacity); D206 W7). It comes right after the
+  `deploy aws` line, or before the `start failed` or `quick failed` line. With no zone known it has no `zone`
+  field, which no other line has.
+- **`deploy removed stack=<stack>`, `deploy kept stack=<stack> reason=<why>` or `deploy unremoved stack=<stack>
+  reason=<why>`, from v1.15**, comes after a creation's `deploy full`: what became of the stack that try left.
+  `<why>` is the check that did not hold, one of those [No capacity](#no-capacity) lists, or the message of the
+  call that failed. No other line has the `stack` field, and none of the three holds the stack's ID.
 - **Every line of the log is written by the run itself, and is one of its own lines**
   ([state.md, The provisioning run's log](state.md#the-provisioning-runs-log)). No other program
   writes to the log. **A step that fails logs its whole failure message as the line's `reason`**,
@@ -4865,6 +4901,91 @@ also run it yourself.
 
 Exit codes: 0 the host is ready, 1 failure.
 ```
+
+#### No capacity
+
+**From v1.15 a run says so when AWS has no host of the type it asked for free, at a creation, a resize or a
+start, and a creation then tries the next zone** (#0558; D206 W7). RFC 2119 keywords; the capitals are
+load-bearing.
+
+**What counts is AWS's own words**, in the reason read for a failed deploy (step 4.4) or in a failed start's
+message: a text that holds `InsufficientInstanceCapacity`, or `Insufficient capacity`, or `We currently do not
+have sufficient ` and after it ` capacity in the Availability Zone you requested`. AWS documents them so:
+- [The EC2 User Guide](https://docs.aws.amazon.com/AWSEC2/latest/UserGuide/troubleshooting-launch.html): "You get
+  the `InsufficientInstanceCapacity` error when you try to launch a new instance or restart a stopped instance.",
+  and its cause, "AWS does not currently have enough available On-Demand capacity to fulfill your request."
+- [The Auto Scaling guide](https://docs.aws.amazon.com/autoscaling/ec2/userguide/ts-as-capacity.html): "We
+  currently do not have sufficient <instance type> capacity in the Availability Zone you requested (<requested
+  Availability Zone>). Our system will be working on provisioning additional capacity. ..."
+- Met on 2026-12-26 (#0565): `InsufficientInstanceCapacity` "when calling the StartInstances operation (reached max
+  retries: 2): Insufficient capacity".
+- **No page of AWS's shows the text of a CloudFormation event for it**, so that the reason a stack's event gives
+  holds these words is not yet known from a real one. One that holds none of them is any other failed deploy.
+- **The account's vCPU limit MUST NOT count**: no other zone and no later try cures it. Nor do a refusal, an
+  expired sign-in, or a type no zone offers ([Where a new host goes](#where-a-new-host-goes)).
+
+**A creation**, when its `cloudformation deploy` failed and the reason counts:
+1. **Logs `deploy full type=<type>[ zone=<zone>]`** and prints `AWS has no <type> host free in <zone>.`
+2. **Removes the empty stack this try left, only when every one of these holds**, tried in this order. The
+   reason a `deploy kept` line gives when one does not is beside it:
+
+   | Check | Reason, exactly |
+   |---|---|
+   | This try's own existence check found no stack at all; a `REVIEW_IN_PROGRESS` one does not count as none | `A stack was there before this try.` |
+   | The event that began the failed operation is the stack's own `CREATE_IN_PROGRESS` | `The operation that failed is not a creation.` |
+   | That event's `Timestamp` is no earlier than the run started its `cloudformation deploy`, by the run's own clock, with none of the 60 seconds step 4.4 allows a reason | `The creation began before this try's deploy.` |
+   | That event's `StackId` is an ID of a stack of this name | `The creation's event holds no ID of this stack.` |
+   | `cloudformation describe-stacks` by that ID answers with that same ID | `The stack's ID did not answer with that same stack.` |
+   | And with `ROLLBACK_COMPLETE` | `The stack is not ROLLBACK_COMPLETE.` |
+
+   It then prints `Removing stack '<stack>', which this try left empty...`, calls `cloudformation delete-stack`
+   and waits with `cloudformation wait stack-delete-complete`. **All three calls MUST name the stack's ID and
+   never its name**, so a stack that somebody else makes under that name afterwards is never touched. **The ID
+   MUST NOT be printed or logged**; in a failed call's message the stack's name is written in its place. **What
+   is left:** with a laptop clock slow by some seconds, a stack that somebody else made under that name in as
+   many seconds before the deploy, after the existence check found none, and that AWS had no host free for
+   either, passes for this try's. It is empty, so no host is lost. With a clock fast by more than AWS takes to
+   begin the creation, this try's own stack is left.
+3. **Logs `deploy removed stack=<stack>`** and makes the existence check again. With no stack there it prints
+   `Trying <zone> next...` and creates the stack in the next candidate, in the order the first choice gave them,
+   with every other parameter as it was. The offerings, the count and the image are not read again.
+   **It MUST NOT go from the zones that offer the whole ladder to ones that offer the size asked alone.**
+4. **With every candidate full the step fails**, with `agentspace: AWS has no <type> host free in <zones>; no
+   stack was left.`, `<zones>` being `a`, `a and b` or `a, b and c`, in the order tried. The last one's
+   stack is removed too. With no network listed there is one place to try and no zone to name: `<zones>` is
+   then `the host's zone`, and the `full` line has no `zone` field.
+
+**When a check does not hold, or its read fails, the stack is left as it is**, with `deploy kept
+stack=<stack> reason=<why>` in the log and `Left stack '<stack>' as it is: <why>` printed. So it is when the second
+existence check finds a stack, with `A stack of that name was made since the last try.` **When the
+`delete-stack` or the wait fails, AWS may be removing the stack or may have left it**, so the log says `deploy
+unremoved stack=<stack> reason=<why>`, and `Stack '<stack>' was not seen removed: <why>` is printed. **In both cases
+no other zone is tried, and the run ends as at any failed deploy**: `Stack deploy failed; see the stack events in
+the console.`, and the cause `deploy`. The second existence check's own failure ends the step with that failure's
+message.
+
+**A resize** whose reason counts logs `deploy full type=<type>[ zone=<zone>]`, `<type>` being the type asked for,
+and then fails as before. **One whose rollback failed too, its stack's own newest event being
+`UPDATE_ROLLBACK_FAILED`, stays the cause `deploy`**, since a person has to put that right.
+
+**A start** whose failure's message counts logs `start full type=<type>[ zone=<zone>]` before its `start failed`
+line, and then fails as before.
+
+**A quick start that meets it ends the run**, exit 1, with `start full` and then `quick failed` as its last lines,
+and does not go on as a full run, which would only ask AWS for the same start again. This changes D162 Q6 for
+this one cause. The record keeps its fingerprint, so the next run is a quick start again.
+
+**For a resize and a start the zone, and a start's type, come from one `ec2 describe-instances`** by the stack's tag,
+in the host's region. **It is best effort: one that fails leaves the zone out and MUST NOT change the failure**, and
+the type is then the record's. With no type known at all there is no `full` line, and the cause is the step's.
+
+**The run's cause is then `no-capacity`**, with the type and the zones, in the host's [`run-refused`
+note](state.md#the-provisioning-runs-refused-note), so a lease command names them ([lease-api.md, Why a lease
+stays pending](lease-api.md#why-a-lease-stays-pending)). The project's leases stay `pending`, and a later run tries
+again, from the first zone. **Nothing starts that run by itself**: `agentspace lease create` for the project does, and
+`agentspace lease get <id>` of a lease still `pending`, each poll of a `--wait` included, at most once every 5 minutes
+after a run that failed ([driver.md, Starting a provisioning run](driver.md#starting-a-provisioning-run)). A `touch`, a
+`renew`, a `list` and the keeper program start none, so a caller that wants to go on trying MUST ask again.
 
 #### The quick start
 
@@ -4989,7 +5110,8 @@ quick start, `sync` or the ProxyCommand ([state.md, The host registry](state.md#
 **A quick start that fails logs `quick failed` with the failure's message as its reason, and the
 same run goes on as a full run from step 4, under the same lock** (D162 Q6): a start that fails or
 does not finish its wait is such a failure, and so is a GPU's driver that does not pass its check,
-an expired sign-in or a command AWS refused there included. The full run places the leases, and only that run does.
+an expired sign-in or a command AWS refused there included. **From v1.15 a start AWS has no host free for is not:
+it ends the run** ([No capacity](#no-capacity); D206 W7). The full run places the leases, and only that run does.
 The failure is not printed. A record that cannot be made `ready` after a successful start is not
 such a failure: it ends the run as step 8 does, with `record failed` and exit 1.
 
@@ -13110,7 +13232,8 @@ D183 R1): `us-east-2` for every host made before v1.11 and for every stack `depl
   nothing is shared between stacks, so deleting one host's stack touches no other (D44). **A disk a
   project adds to its host is in no stack** ([disk](#disk); D206 E3), so no deploy changes it
   and no stack's delete removes it. **Only
-  `retire` deletes a stack, one host's at a time** ([retire](#retire); D104, D128).
+  `retire` deletes a host's stack, one host's at a time** ([retire](#retire); D104, D128); from v1.15 a
+  provisioning run deletes the empty one its own creation left ([No capacity](#no-capacity)).
 
 **Parameters:**
 
@@ -13330,7 +13453,8 @@ from v1.0-T00 (D111; pin L2), `deploy` reads one public Systems Manager paramete
 `windows/amd64` Amazon's, so the list
 above gains reading a public parameter, which today's administrator sign-in already has; it reads
 no parameter of the account's own and writes none. Every other call a `linux/amd64` host needs is
-one a `linux/arm64` host's commands already make. **`retire` adds one right** (D104): to delete a stack, and
+one a `linux/arm64` host's commands already make. **`retire` adds one right** (D104), which from v1.15 a
+provisioning run uses too ([No capacity](#no-capacity)): to delete a stack, and
 with it the stack's role, instance profile, security group, instance, volume and alarm, which
 today's administrator sign-in already has. **The role's inline policy adds one right** (D120):
 putting an inline policy on the stack's role (`iam:PutRolePolicy`, and `iam:DeleteRolePolicy` when
@@ -13396,7 +13520,7 @@ call to `retire`, of a `windows/amd64` host alone**, the read of its disks (D206
 | `deploy -Host`, creating a stack with a network listed for the current region (from v1.11) | Between the existence check and the image's `ssm get-parameter`, at step 2's place: `ec2 describe-instance-type-offerings --location-type availability-zone --filters Name=instance-type,Values=<types>` (JSON), `<types>` the platform's ladder, then from v1.15 the model's four types when the size asked is a GPU type, then the size asked when it is not one of them, joined by commas; then, only when a zone is a candidate, `ec2 describe-instances --filters Name=tag:project,Values=agentspace-host-*,agentspace-*-host-* Name=instance-state-name,Values=pending,running,shutting-down,stopping,stopped` (JSON); then the rest of the row above, `SubnetId=<subnet>` and `VpcId=<vpc>` being the chosen zone's subnet and the network's VPC. **With no zone, nothing more** ([Where a new host goes](#where-a-new-host-goes); D183 Z1, Z2). **With no network listed, neither call**, and the row above as it is (Z3); an update makes neither (Z4), but one to a GPU type makes two of its own, the next row's. **From v1.11 every call of a creation after the existence check, with a network listed or without, names the current region as `--region`, and the existence check the record's** (D183 R7); with another region than us-east-2 current and no network listed, the existence check is the only call |
 | `deploy -Host`, updating a stack to a GPU type (from v1.15) | Right after the existence check: `ec2 describe-instances --filters Name=tag:project,Values=<stack> Name=instance-state-name,Values=pending,running,shutting-down,stopping,stopped` (JSON); then, only when it holds an instance, `ec2 describe-instance-type-offerings --location-type availability-zone --filters Name=instance-type,Values=<type>` (JSON), both in the record's region; then the rest of `deploy -Host`'s row above. **With a zone that does not offer the type, nothing more** ([A host that becomes a GPU host](#a-host-that-becomes-a-gpu-host); D206 G6) |
 | `bootstrap` | The start and wait's below, then nothing more from AWS: the bootstrap goes over SSH, whose nested `up` makes its own calls and a tunnel |
-| `provision` | `deploy -Host`'s, without its `sync`, with `-InstanceType <type>` when its step 4 found a type and without it otherwise (D68, D71); then the start and wait's; then `sync`'s, its patch wait included, and `bootstrap`'s; then, from v1.15 on a host whose type has a GPU, [the GPU setup](#the-gpu-setup)'s: for each command `ssm describe-instance-information`, `ssm send-command` with the comment `agentspace provision: gpu` and `--timeout-seconds 300`, and `ssm get-command-invocation` until it ends, and the patch wait's again after a restart; then the `resync`'s `sync`, the same calls again. **A quick start on such a host** makes those of the driver's check alone, after its start and wait's. From v1.13, a `cloudformation deploy` there that AWS refuses is followed by one `cloudformation describe-stack-events --stack-name <stack> --max-items 100 --cli-connect-timeout 5 --cli-read-timeout 10` (JSON), and nothing more (D193 X6). The `resync` alone adds one `scp` right after its install, the read-back of the install's warnings ([provision](#provision), step 7; D138 S1), which makes no AWS call of its own beyond the nested `up` and tunnel every scp makes. Its first and last steps, the registry and `place_pending`, make none (D48), nor does its reading of the lease state file, under the lease state lock it releases before its first call (pin P26); a lease state lock not taken, or a lease state file that cannot be read or is not valid, fails the deploy step before any call |
+| `provision` | `deploy -Host`'s, without its `sync`, with `-InstanceType <type>` when its step 4 found a type and without it otherwise (D68, D71); then the start and wait's; then `sync`'s, its patch wait included, and `bootstrap`'s; then, from v1.15 on a host whose type has a GPU, [the GPU setup](#the-gpu-setup)'s: for each command `ssm describe-instance-information`, `ssm send-command` with the comment `agentspace provision: gpu` and `--timeout-seconds 300`, and `ssm get-command-invocation` until it ends, and the patch wait's again after a restart; then the `resync`'s `sync`, the same calls again. **A quick start on such a host** makes those of the driver's check alone, after its start and wait's. From v1.13, a `cloudformation deploy` there that AWS refuses is followed by one `cloudformation describe-stack-events --stack-name <stack> --max-items 100 --cli-connect-timeout 5 --cli-read-timeout 10` (JSON), and nothing more (D193 X6). **From v1.15, when that says AWS has no host free** ([No capacity](#no-capacity)): for a creation, `cloudformation describe-stacks --stack-name <the stack's ID>` (JSON), `cloudformation delete-stack --stack-name <the stack's ID>` (JSON), `cloudformation wait stack-delete-complete --stack-name <the stack's ID>` (JSON), and, with a zone left to try, `cloudformation describe-stacks --stack-name <stack>` (JSON) and `cloudformation deploy` again with the next zone's `SubnetId`, and so on; for a resize, or a start that failed so, a quick start's included, `ec2 describe-instances --filters Name=tag:project,Values=<stack> Name=instance-state-name,Values=pending,running,shutting-down,stopping,stopped` (JSON). The `resync` alone adds one `scp` right after its install, the read-back of the install's warnings ([provision](#provision), step 7; D138 S1), which makes no AWS call of its own beyond the nested `up` and tunnel every scp makes. Its first and last steps, the registry and `place_pending`, make none (D48), nor does its reading of the lease state file, under the lease state lock it releases before its first call (pin P26); a lease state lock not taken, or a lease state file that cannot be read or is not valid, fails the deploy step before any call |
 | `up`, `sync`: [start and wait](#starting-a-host-and-waiting-for-it) | `ec2 describe-instances --instance-ids <id>` (JSON); if stopped, `ec2 start-instances --instance-ids <id>` (JSON); if stopping, `ec2 wait instance-stopped --instance-ids <id>`, then `ec2 start-instances`; `ec2 describe-instances` again, for the launch time, only if it was `running` (FB-09) and is not the instance a nested `up` was told is ready (D172 K13), for which it makes no further call; while waiting, every 5 seconds, `ssm describe-instance-information --filters Key=InstanceIds,Values=<id>` (JSON), and once that is `Online`, `ssm send-command --instance-ids <id> --document-name AWS-RunShellScript --comment "agentspace up: patch check" --parameters commands=<question>` (JSON) and up to 20 of `ssm get-command-invocation --command-id <command id> --instance-id <id>` (JSON) |
 | `sync` | The above; then, after its install, [the patch wait](#the-patch-wait)'s: every 5 seconds `ssm describe-instance-information --filters Key=InstanceIds,Values=<id>` (JSON), and while that is `Online`, `ssm send-command --instance-ids <id> --document-name AWS-RunShellScript --comment "agentspace sync: patch check" --parameters commands=<question>` (JSON) and up to 20 of `ssm get-command-invocation --command-id <command id> --instance-id <id>` (JSON), until the answer is `patched`, or `failed`, after which no other check is made (P21). No `ec2 describe-instances` of its own: the wait never reads the launch time. The rest goes over SSH, and each ssh or scp makes its own nested `up`'s calls and a tunnel |
 | `down` | `ec2 stop-instances --instance-ids <id>` (JSON) |
@@ -13430,13 +13554,15 @@ host and exits 1 at its end, unless it is #0034's sign-in failure, which ends it
 check reads it ([retire](#retire)), and from v1.11 `network`'s existence check reads it the same
 way, as no stack ([network](#network), step 3); and from v1.13 a provisioning run's
 `cloudformation describe-stack-events`, whose failure, sign-in or other, is ignored, the run's
-failure staying the deploy's ([provision](#provision), step 4.4; D193 X6). Every other failed call
+failure staying the deploy's ([provision](#provision), step 4.4; D193 X6); and from v1.15 a call of [No
+capacity](#no-capacity) that fails while the run removes its empty stack, or reads a host's zone, after which
+the failure is the deploy's or the start's own. Every other failed call
 fails the command, under [AWS failures](#aws-failures).
 
 **What is read from each answer** (B-32). Members are named by their path in the JSON the AWS CLI
 prints; `[0]` is the first element of an array. Every other member is ignored, and the answers of
 `ec2 start-instances`, `ec2 stop-instances`, `ec2 modify-volume`, from v0.12-T06
-`cloudformation delete-stack` and, from v1.15, `ec2 create-volume`, `ec2 attach-volume`,
+`cloudformation delete-stack` and, from v1.15, `cloudformation wait stack-delete-complete`, `ec2 create-volume`, `ec2 attach-volume`,
 `ec2 detach-volume` and `ec2 delete-volume` are not read beyond their exit code.
 
 | Call | Members read | Used for |
@@ -13446,7 +13572,9 @@ prints; `[0]` is the first element of an array. Every other member is ignored, a
 | `cloudformation describe-stacks`, as `deploy`'s existence check | `Stacks[0].StackStatus` alone | Whether `deploy` creates the stack, updates it or fails ([deploy](#deploy); P17, architect, 2026-11-20, for v0.07-T01). A missing or non-string `StackStatus` fails with `agentspace: Unexpected answer from cloudformation describe-stacks: no Stacks[0].StackStatus.` |
 | `cloudformation describe-stacks`, as `network`'s existence check (from v1.11) | `Stacks[0].StackStatus`; a failure whose error text holds `does not exist`, without regard to case, is no stack, as for `deploy`'s existence check. On an update, also `Stacks[0].Parameters`: each element's `ParameterKey` and `ParameterValue`, both strings, the value absent or empty being an empty slot, and the values of `Zone1` to `Zone6` read, each a zone of the region given | Whether `network`'s deploy creates the stack, updates it or does not run, by `deploy`'s existence check's paths but for the last: `REVIEW_IN_PROGRESS` creates, `CREATE_COMPLETE`, `UPDATE_COMPLETE`, `UPDATE_ROLLBACK_COMPLETE`, `IMPORT_COMPLETE` and `IMPORT_ROLLBACK_COMPLETE` update, and every other status fails it; and on an update, the slots the stack holds now, which are stable for its life: each zone keeps its slot, and a new zone takes the lowest empty one ([network](#network), step 3). A missing or non-string `StackStatus` fails with the same message as `deploy`'s row. No `Parameters` array fails with `agentspace: Unexpected answer from cloudformation describe-stacks: no Stacks[0].Parameters.`; an element not of that shape, a slot named twice, a slot's value not a zone of the region and a zone in two slots each count once, and any count above 0 fails with a message that gives the count and quotes no value |
 | `cloudformation describe-stacks`, as `retire`'s status read and each check of its wait (from v0.12-T06) | `Stacks[0].StackStatus` alone; a failure whose error text holds `does not exist`, without regard to case, is the stack gone, as for `deploy`'s existence check | Whether `retire` deletes the stack, waits, goes on to the laptop files or fails ([retire](#retire), steps 6 and 8). A missing or non-string `StackStatus` fails with the same message as the row above, and never reads the instance ID or `Parameters` |
-| `cloudformation describe-stack-events`, as a provisioning run's read after its `cloudformation deploy` failed (from v1.13) | Every element of `StackEvents[]`, newest first, up to the one that began the operation: `StackId`, `ResourceType`, `PhysicalResourceId`, `ResourceStatus` and `ResourceStatusReason`, and of the one that began the operation `Timestamp` (ISO 8601, compared in UTC) | The reason of the log's `deploy aws` line ([provision](#provision), step 4.4; D193 X6). A `StackEvents` that is no array, an event with no string `ResourceStatus` up to that one, or a beginning event whose `Timestamp` is missing, not of its form or over 60 seconds before the run's deploy, gives no reason, and fails nothing |
+| `cloudformation describe-stack-events`, as a provisioning run's read after its `cloudformation deploy` failed (from v1.13) | Every element of `StackEvents[]`, newest first, up to the one that began the operation: `StackId`, `ResourceType`, `PhysicalResourceId`, `ResourceStatus` and `ResourceStatusReason`, and of the one that began the operation `Timestamp` (ISO 8601, compared in UTC) | The reason of the log's `deploy aws` line ([provision](#provision), step 4.4; D193 X6), and from v1.15, when AWS has no host free, a creation's stack ID and whether an update's rollback failed ([No capacity](#no-capacity)). A `StackEvents` that is no array, an event with no string `ResourceStatus` up to that one, or a beginning event whose `Timestamp` is missing, not of its form or over 60 seconds before the run's deploy, gives no reason, and fails nothing |
+| `cloudformation describe-stacks`, by a stack's ID, as a provisioning run's read before it removes the empty stack its creation left (from v1.15) | `Stacks[0].StackId` and `Stacks[0].StackStatus` | Whether the stack is that one, and is `ROLLBACK_COMPLETE` ([No capacity](#no-capacity)). Any other answer leaves the stack as it is |
+| `ec2 describe-instances`, as a provisioning run's read of the zone of a host AWS has no capacity for (from v1.15) | Every element of `Reservations[].Instances[]`: `Placement.AvailabilityZone`, a string, and `InstanceType`; the first element's are used | The zone, and for a start the type, that the log and the note give ([No capacity](#no-capacity)). Any other answer gives neither, and fails nothing |
 | `ec2 describe-instances` | `Reservations[0].Instances[0]`: `State.Name`, `LaunchTime` (ISO 8601, compared in UTC), `InstanceType`, `RootDeviceName`, and in `BlockDeviceMappings` the element whose `DeviceName` equals `RootDeviceName`, its `Ebs.VolumeId` | The state, the 20-minute rule, `status`'s type, the root volume's ID, and `status -All`'s stop time |
 | `ec2 describe-instances`, as `status -All`'s (from v1.13) | Every element of `Reservations[].Instances[]`: `InstanceId`; and of the element whose `InstanceId` is a host's ID, the row above's members. A missing `Reservations` fails each host asked about as a missing `Reservations[0].Instances[0].State.Name` does. A `Reservations` with no element, and a reservation with no `Instances`, hold no element, so a host asked about was not found | The same, for each host of the region |
 | `ec2 describe-instances`, as `guard`'s | Every element of `Reservations[].Instances[]`: `InstanceId`; and for the element whose `InstanceId` is a host's ID, `State.Name`, and for every `running` one, explained or not, `LaunchTime` (ISO 8601, compared in UTC) | Which hosts run, each running host's horizon sent (P12), and an unexplained host's since and stop time ([guard](#guard)) |

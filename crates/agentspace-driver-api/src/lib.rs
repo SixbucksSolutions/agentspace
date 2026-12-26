@@ -4,8 +4,7 @@
 //!
 //! The architect committed this crate before v0.05-T03 from the pin on cards #0105 and #0106, so
 //! that E0.05-T03-S01 implements it and E0.05-T03-S02 calls it at the same time. A change to it is
-//! the architect's. It holds no logic. Last changed 2026-12-25, by the architect's rulings for
-//! E1.14-T02-S03 (#0532).
+//! the architect's. It holds no logic. Last changed 2026-12-26, for E1.15-T02-S06 (#0558; D206 W7).
 //!
 //! - **A driver MUST NOT read an environment variable, write to stdout or stderr, or prompt**
 //!   (driver.md, The boundary). The CLI builds the [`Context`].
@@ -97,8 +96,9 @@ pub enum ProjectCheck {
 
 /// Why a try at setting up a `pending` lease's host failed (driver.md, check_setup; D197 W1, W3;
 /// #0532). It is the boundary's own list, since this crate depends on nothing: a driver maps its own
-/// causes onto it. It names no backend, host or path.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+/// causes onto it. It names no backend, host or path, and [`SetupCause::NoCapacity`] alone carries
+/// anything with it.
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub enum SetupCause {
     /// The driver's backend refused a command that sets the host up.
     Refused,
@@ -124,11 +124,17 @@ pub enum SetupCause {
     Gpu,
     /// The host is ready, and a lease could not be placed on it.
     Place,
+    /// The driver's backend had no host of `instance_type` free, in each of `zones`, in the order they
+    /// were tried (D206 W7). `zones` is empty when the driver does not know where.
+    NoCapacity {
+        instance_type: String,
+        zones: Vec<String>,
+    },
 }
 
 /// What the last failed try at setting up a `pending` lease's host says (driver.md, check_setup;
-/// D195 R4, D197 W3). There is no failure, and no detail.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+/// D195 R4, D197 W3). There is no failure, and no detail but [`SetupCause::NoCapacity`]'s.
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub enum SetupCheck {
     /// The last try failed, for this cause, and no later one has begun. The CLI says so in one warning
     /// line, and a `--wait` ends on [`SetupCause::Refused`] alone.

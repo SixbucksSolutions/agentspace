@@ -1,0 +1,13 @@
+diff --git a/crates/agentspace-hosts/src/runrefused.rs b/crates/agentspace-hosts/src/runrefused.rs
+index c52bd73..13581a8 100644
+--- a/crates/agentspace-hosts/src/runrefused.rs
++++ b/crates/agentspace-hosts/src/runrefused.rs
+@@ -130,7 +130,7 @@ impl SetupCause {
+             let whole = [family, size]
+                 .iter()
+                 .chain(&zones)
+-                .all(|word| is_zone_name(word));
++                .all(|word| !word.is_empty() && !word.contains(' '));
+             return whole.then(|| SetupCause::NoCapacity {
+                 instance_type: instance_type.to_string(),
+                 zones: zones.into_iter().map(str::to_string).collect(),

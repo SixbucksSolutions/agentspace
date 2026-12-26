@@ -1,0 +1,16 @@
+diff --git a/crates/agentspace-hosts/src/runrefused.rs b/crates/agentspace-hosts/src/runrefused.rs
+index c52bd73..9fa8818 100644
+--- a/crates/agentspace-hosts/src/runrefused.rs
++++ b/crates/agentspace-hosts/src/runrefused.rs
+@@ -123,7 +123,10 @@ impl SetupCause {
+         if let Some(rest) = sentence.strip_prefix(NO_CAPACITY) {
+             let rest = rest.strip_suffix('.')?;
+             let (instance_type, zones) = match rest.split_once(' ') {
+-                Some((instance_type, zones)) => (instance_type, zones.split(',').collect()),
++                Some((instance_type, zones)) => (
++                    instance_type,
++                    zones.split(' ').take(1).flat_map(|z| z.split(',')).collect(),
++                ),
+                 None => (rest, Vec::new()),
+             };
+             let (family, size) = instance_type.split_once('.')?;

@@ -39,7 +39,8 @@ fn noted(rig: &Rig, want: SetupCause) {
     let old = agentspace_state::parse_time(&OLD_NOTE[..20]);
     let note = note(rig);
     rig.check(
-        note.is_some_and(|n| n.cause == want && Some(n.at) > old),
+        note.as_ref()
+            .is_some_and(|n| n.cause == want && Some(n.at) > old),
         &format!(
             "The note MUST be this run's `{}`, and its cause is {:?}",
             want.word(),

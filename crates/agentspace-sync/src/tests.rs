@@ -2937,6 +2937,940 @@ mod host_deploy_and_provision {
             assert_eq!(again[1].state, "unsatisfiable");
         }
 
+        /// AWS having no host of the type free, at a run's creation (D206 W7; #0558): what is made,
+        /// removed and tried next, over a stand-in that keeps the stack as CloudFormation would.
+        mod capacity {
+            use super::*;
+            use agentspace_hosts::{HostKey, SetupCause, read_run_note};
+            use std::collections::VecDeque;
+
+            /// AWS's words, as the Auto Scaling guide gives them, for a creation's instance.
+            const FULL: &str = "We currently do not have sufficient m9g.large capacity in the Availability Zone you requested (us-east-2a). Our system will be working on provisioning additional capacity. (Service: Ec2, Status Code: 500, Request ID: 00000000-0000-0000-0000-000000000000)";
+
+            /// The made-up ID of the stack the `n`th deploy made.
+            fn id(n: usize) -> String {
+                format!(
+                    "arn:aws:cloudformation:us-east-2:000000000000:stack/{STACK}/00000000-0000-0000-0000-{n:012}"
+                )
+            }
+
+            /// The answer a test gives in place of the stand-in's own, to the calls whose line it takes.
+            type Instead = Box<dyn Fn(&str) -> Option<Result<Value, AwsError>>>;
+
+            /// CloudFormation with one stack name: each `deploy` makes a stack that ends as `ends` says,
+            /// `Some` of AWS's reason for one that fails and is rolled back; a stack is found by its name
+            /// or its ID, and is gone once its removal by ID was waited for. Every other call is
+            /// [`Zoned`]'s, and `instead` is asked first. Records each call as [`FakeAws`] does.
+            struct Cloud {
+                zoned: Zoned,
+                ends: RefCell<VecDeque<Option<&'static str>>>,
+                made: Cell<usize>,
+                live: RefCell<Option<(String, &'static str, Option<&'static str>)>>,
+                removing: Cell<bool>,
+                instead: Instead,
+                lines: RefCell<Vec<String>>,
+                /// The region of each call, beside its operation.
+                regions: RefCell<Vec<(String, String)>>,
+            }
+
+            impl Cloud {
+                fn new(w: &World, offerings: Value, ends: &[Option<&'static str>]) -> Cloud {
+                    let mut zoned = Zoned::new(w, Vec::new(), offerings);
+                    zoned.counted = counted(&[]);
+                    Cloud {
+                        zoned,
+                        ends: RefCell::new(ends.iter().copied().collect()),
+                        made: Cell::new(0),
+                        live: RefCell::default(),
+                        removing: Cell::new(false),
+                        instead: Box::new(|_| None),
+                        lines: RefCell::default(),
+                        regions: RefCell::default(),
+                    }
+                }
+
+                /// The calls that make, read or remove a stack: its name as `<name>`, the `n`th stack's ID
+                /// as `<n>`, and a deploy by its subnet alone.
+                fn stack_calls(&self) -> Vec<String> {
+                    self.lines
+                        .borrow()
+                        .iter()
+                        .filter(|l| l.starts_with("cloudformation "))
+                        .map(|l| {
+                            if l.starts_with("cloudformation deploy ") {
+                                let subnet = l.split(" | ").find(|a| a.starts_with("SubnetId="));
+                                return format!("deploy {}", subnet.unwrap_or("with no subnet"));
+                            }
+                            let l = (1..=self.made.get())
+                                .fold(l.clone(), |l, n| l.replace(&id(n), &format!("<{n}>")));
+                            l.replace(STACK, "<name>")
+                                .replace("cloudformation ", "")
+                                .replace("--stack-name | ", "")
+                        })
+                        .collect()
+                }
+
+                /// The stack that is there now, by which deploy made it.
+                fn left(&self) -> Option<usize> {
+                    let live = self.live.borrow();
+                    let (of, ..) = live.as_ref()?;
+                    (1..=self.made.get()).find(|n| id(*n) == *of)
+                }
+
+                fn stack_answer(&self, call: &Call) -> Result<Value, AwsError> {
+                    let asked = call.args[1];
+                    let live = self.live.borrow();
+                    let Some((of, status, _)) = live
+                        .as_ref()
+                        .filter(|(of, ..)| of == asked || asked == STACK)
+                    else {
+                        return missing();
+                    };
+                    let mut answer = outputs()?;
+                    answer["Stacks"][0]["StackId"] = json!(of);
+                    answer["Stacks"][0]["StackStatus"] = json!(status);
+                    Ok(answer)
+                }
+            }
+
+            impl Aws for Cloud {
+                fn call(&self, call: &Call) -> Result<Value, AwsError> {
+                    // Every call is answered and recorded by the stand-ins below; a stack's own is
+                    // then answered here.
+                    let answer = self.zoned.call(call);
+                    let line = self.zoned.inner.calls().last().unwrap().clone();
+                    self.lines.borrow_mut().push(line.clone());
+                    self.regions
+                        .borrow_mut()
+                        .push((call.operation.to_string(), call.region.to_string()));
+                    if let Some(answer) = (self.instead)(&line) {
+                        return answer;
+                    }
+                    match (call.service, call.operation) {
+                        ("cloudformation", "deploy") => {
+                            let failed = self
+                                .ends
+                                .borrow_mut()
+                                .pop_front()
+                                .expect("One deploy too many");
+                            self.made.set(self.made.get() + 1);
+                            let status = if failed.is_some() {
+                                "ROLLBACK_COMPLETE"
+                            } else {
+                                "CREATE_COMPLETE"
+                            };
+                            *self.live.borrow_mut() = Some((id(self.made.get()), status, failed));
+                            match failed {
+                                Some(_) => Err(AwsError::Failed("boom".into())),
+                                None => Ok(Value::Null),
+                            }
+                        }
+                        ("cloudformation", "describe-stacks") => self.stack_answer(call),
+                        ("cloudformation", "describe-stack-events") => {
+                            let live = self.live.borrow();
+                            let Some((of, _, Some(reason))) = live.as_ref() else {
+                                return missing();
+                            };
+                            Ok(creation_events(of, reason, 1))
+                        }
+                        ("cloudformation", "delete-stack") => {
+                            assert_eq!(call.output, Output::Checked);
+                            self.removing.set(true);
+                            Ok(Value::Null)
+                        }
+                        ("cloudformation", "wait") => {
+                            assert_eq!(call.args[0], "stack-delete-complete");
+                            assert!(self.removing.take(), "Nothing is being removed");
+                            *self.live.borrow_mut() = None;
+                            Ok(Value::Null)
+                        }
+                        _ => answer,
+                    }
+                }
+            }
+
+            /// The events of a creation of the stack `of` that failed for `reason`, newest first, begun
+            /// `from_now` seconds from now.
+            fn creation_events(of: &str, reason: &str, from_now: i64) -> Value {
+                let at = agentspace_state::format_time(agentspace_state::now() + from_now);
+                let stack = |status: &str| {
+                    json!({"ResourceType": "AWS::CloudFormation::Stack", "StackId": of,
+                           "PhysicalResourceId": of, "ResourceStatus": status, "Timestamp": at})
+                };
+                json!({"StackEvents": [
+                    stack("ROLLBACK_COMPLETE"),
+                    stack("ROLLBACK_IN_PROGRESS"),
+                    {"ResourceType": "AWS::EC2::Instance", "ResourceStatus": "CREATE_FAILED",
+                     "ResourceStatusReason": reason},
+                    stack("CREATE_IN_PROGRESS"),
+                    stack("REVIEW_IN_PROGRESS"),
+                ]})
+            }
+
+            /// A new host of `PROJECT` in us-east-2 with a `pending` `s` lease, so its type is `m9g.large`.
+            fn new_host(name: &str) -> World {
+                let w = with_ca(World::new(name).with_deploy_files());
+                w.seed_registry(None, &[(PROJECT, HostState::Creating)]);
+                set_regions(&w, "us-east-2", vec![east_2()]);
+                let leases = vec![pending(1, "s")];
+                let bytes =
+                    agentspace_state::serialize(&agentspace_state::StateFile { leases }).unwrap();
+                std::fs::write(home(&w).join(".agentspace").join("leases.json"), bytes).unwrap();
+                w
+            }
+
+            const ZONES: [&str; 3] = ["us-east-2a", "us-east-2b", "us-east-2c"];
+
+            fn run(w: &World, aws: &Cloud, say: &FakeSay) -> Result<(), Failure> {
+                w.run(|seams| {
+                    crate::provision::run(
+                        &w.ctx,
+                        &CaEnv::default(),
+                        PROJECT,
+                        say,
+                        aws,
+                        &FakeRemote::default(),
+                        seams,
+                        &no_env,
+                    )
+                })
+            }
+
+            fn cause(w: &World) -> Option<SetupCause> {
+                read_run_note(&home(w), &HostKey::linux_arm64(PROJECT)).map(|n| n.cause)
+            }
+
+            fn no_capacity(zones: &[&str]) -> Option<SetupCause> {
+                Some(SetupCause::NoCapacity {
+                    instance_type: "m9g.large".to_string(),
+                    zones: zones.iter().map(|z| z.to_string()).collect(),
+                })
+            }
+
+            /// Every stack's ID holds this, and nothing a run says or logs MAY.
+            const ID_MARK: &str = "arn:";
+
+            /// `lines` up to a run's `deploy` step's end, which is what these tests hold.
+            fn deploy_lines(w: &World) -> Vec<String> {
+                let lines = log_lines(w);
+                assert!(!lines.iter().any(|l| l.contains(ID_MARK)), "{lines:?}");
+                lines
+                    .into_iter()
+                    .filter(|l| l.starts_with("deploy "))
+                    .collect()
+            }
+
+            /// One full zone: its stack is removed and waited for by its ID, and never by its name, the
+            /// next zone is asked with every other parameter unchanged, and the run goes on to its start.
+            #[test]
+            fn a_full_zones_stack_is_removed_and_the_next_zone_is_used() {
+                let w = new_host("full-one");
+                let aws = Cloud::new(&w, offerings(&LADDER, &ZONES), &[Some(FULL), None]);
+                let say = FakeSay::default();
+                let _ = run(&w, &aws, &say);
+                assert_eq!(
+                    aws.stack_calls(),
+                    [
+                        "describe-stacks [json] <name>",
+                        &format!("deploy SubnetId={SUBNET_2A}"),
+                        "describe-stack-events [json] <name> | --max-items | 100 | --cli-connect-timeout | 5 | --cli-read-timeout | 10",
+                        "describe-stacks [json] <1>",
+                        "delete-stack [checked] <1>",
+                        "wait [checked] stack-delete-complete | <1>",
+                        "describe-stacks [json] <name>",
+                        &format!("deploy SubnetId={SUBNET_2B}"),
+                        "describe-stacks [json] <name>",
+                    ]
+                );
+                assert_eq!(aws.left(), Some(2));
+                assert_eq!(
+                    deploy_lines(&w),
+                    [
+                        &format!("deploy aws reason={FULL}"),
+                        "deploy full type=m9g.large zone=us-east-2a",
+                        "deploy removed stack=agentspace-host-example",
+                        "deploy done type=m9g.large",
+                    ]
+                );
+                assert!(log_lines(&w).iter().any(|l| l == "start done"));
+                // The two deploys differ in their subnet alone, and the first choice's reads are made once.
+                let lines = aws.lines.borrow();
+                let deploys: Vec<&String> =
+                    lines.iter().filter(|l| l.contains(" deploy ")).collect();
+                assert_eq!(deploys[0].replace(SUBNET_2A, SUBNET_2B), *deploys[1]);
+                for once in ["describe-instance-type-offerings", "get-parameter"] {
+                    assert_eq!(
+                        lines.iter().filter(|l| l.contains(once)).count(),
+                        1,
+                        "{once}"
+                    );
+                }
+                let said = say.lines();
+                let at = said
+                    .iter()
+                    .position(|l| l == "progress: AWS has no m9g.large host free in us-east-2a.")
+                    .unwrap();
+                assert_eq!(
+                    said[at + 1..at + 4],
+                    [
+                        "progress: Removing stack 'agentspace-host-example', which this try left empty...",
+                        "progress: Trying us-east-2b next...",
+                        "progress: Deploying stack 'agentspace-host-example' in us-east-2...",
+                    ]
+                );
+                assert!(!said.iter().any(|l| l.contains(ID_MARK)), "{said:?}");
+            }
+
+            /// Every zone full: they are tried by their hosts, then their names, every stack is removed, the
+            /// run ends with one message, and its note holds the type and the zones in the order tried. The
+            /// lease stays `pending`, so a later run tries again.
+            #[test]
+            fn with_every_zone_full_no_stack_is_left_and_the_note_names_them() {
+                let w = new_host("full-all");
+                let mut aws = Cloud::new(&w, offerings(&LADDER, &ZONES), &[Some(FULL); 3]);
+                // us-east-2a holds a host, so it comes last.
+                aws.zoned.counted = counted(&["us-east-2a"]);
+                let f = run(&w, &aws, &FakeSay::default()).unwrap_err();
+                let message = "AWS has no m9g.large host free in us-east-2b, us-east-2c and us-east-2a; no stack was left.";
+                assert_eq!(f.message, format!("agentspace: {message}"));
+                assert_eq!(f.caller, crate::step_failed("agentspace: x").caller);
+                assert_eq!(aws.left(), None);
+                let mut want = Vec::new();
+                for zone in ["us-east-2b", "us-east-2c", "us-east-2a"] {
+                    want.push(format!("deploy aws reason={FULL}"));
+                    want.push(format!("deploy full type=m9g.large zone={zone}"));
+                    want.push("deploy removed stack=agentspace-host-example".to_string());
+                }
+                want.push(format!("deploy failed type=m9g.large reason={message}"));
+                assert_eq!(deploy_lines(&w), want);
+                assert_eq!(
+                    cause(&w),
+                    no_capacity(&["us-east-2b", "us-east-2c", "us-east-2a"])
+                );
+                assert_eq!(record(&w, PROJECT).state, HostState::Failed);
+                let state = home(&w).join(".agentspace");
+                assert_eq!(
+                    agentspace_state::read(&state).unwrap().leases,
+                    [pending(1, "s")]
+                );
+            }
+
+            /// A zone that offers the type but not every size a host can come to need is not fallen back to
+            /// from the zones that offer them all.
+            #[test]
+            fn a_zone_with_the_size_alone_is_not_used_once_the_others_are_full() {
+                let w = new_host("full-ladder");
+                let mut offered = offerings(&LADDER, &["us-east-2b"]);
+                let alone = offerings(&["m9g.large"], &["us-east-2a", "us-east-2c"]);
+                let list = offered["InstanceTypeOfferings"].as_array_mut().unwrap();
+                list.extend(alone["InstanceTypeOfferings"].as_array().unwrap().clone());
+                let aws = Cloud::new(&w, offered, &[Some(FULL)]);
+                let f = run(&w, &aws, &FakeSay::default()).unwrap_err();
+                assert_eq!(
+                    f.message,
+                    "agentspace: AWS has no m9g.large host free in us-east-2b; no stack was left."
+                );
+                assert_eq!(aws.left(), None);
+                assert_eq!(cause(&w), no_capacity(&["us-east-2b"]));
+            }
+
+            /// With no network listed there is one place and no zone's name to give; its stack is removed
+            /// all the same.
+            #[test]
+            fn with_no_network_listed_the_one_place_has_no_zone_to_name() {
+                let w = new_host("full-pair");
+                std::fs::remove_file(regions_path(&home(&w))).unwrap();
+                let aws = Cloud::new(&w, Value::Null, &[Some(FULL)]);
+                let f = run(&w, &aws, &FakeSay::default()).unwrap_err();
+                let message =
+                    "AWS has no m9g.large host free in the host's zone; no stack was left.";
+                assert_eq!(f.message, format!("agentspace: {message}"));
+                assert_eq!(aws.left(), None);
+                assert_eq!(
+                    deploy_lines(&w),
+                    [
+                        &format!("deploy aws reason={FULL}"),
+                        "deploy full type=m9g.large",
+                        "deploy removed stack=agentspace-host-example",
+                        &format!("deploy failed type=m9g.large reason={message}"),
+                    ]
+                );
+                assert_eq!(cause(&w), no_capacity(&[]));
+            }
+
+            /// Runs a creation whose first zone is full with `instead` answering first, and holds that it
+            /// ends as any failed deploy does, with no other zone tried. `kept` is the reason its line
+            /// gives, or `None` for no line at all.
+            #[track_caller]
+            fn is_left(name: &str, instead: Instead, kept: Option<&str>) -> Cloud {
+                let told =
+                    kept.map(|why| ("kept", format!("Left stack '{STACK}' as it is: {why}")));
+                ends_the_run(name, instead, kept.zip(told))
+            }
+
+            /// [`is_left`] for a stack told of by the line `deploy <outcome> stack=<stack> reason=<why>` and
+            /// by what is printed: `why`, then the outcome and the printed text, or `None` for no line.
+            #[track_caller]
+            fn ends_the_run(
+                name: &str,
+                instead: Instead,
+                told: Option<(&str, (&str, String))>,
+            ) -> Cloud {
+                let w = new_host(name);
+                let mut aws = Cloud::new(&w, offerings(&LADDER, &ZONES), &[Some(FULL)]);
+                aws.instead = instead;
+                let say = FakeSay::default();
+                let f = run(&w, &aws, &say).unwrap_err();
+                assert_eq!(f, crate::step_failed(DEPLOY_FAILED), "{name}");
+                assert_eq!(cause(&w), Some(SetupCause::Deploy), "{name}");
+                let lines = deploy_lines(&w);
+                let failed = "deploy failed type=m9g.large reason=Stack deploy failed; see the stack events in the console.";
+                assert_eq!(lines.last().unwrap(), failed, "{name}");
+                let (line, said) = told
+                    .map(|(why, (outcome, said))| {
+                        let line = format!("deploy {outcome} stack={STACK} reason={why}");
+                        (line, format!("progress: {said}"))
+                    })
+                    .unzip();
+                let found: Vec<String> = lines
+                    .into_iter()
+                    .filter(|l| l.starts_with("deploy kept ") || l.starts_with("deploy unremoved "))
+                    .collect();
+                assert_eq!(found, line.into_iter().collect::<Vec<_>>(), "{name}");
+                assert!(!say.lines().iter().any(|l| l.contains(ID_MARK)), "{name}");
+                let last = say.lines().pop();
+                assert!(said.is_none() || said == last, "{name}: {last:?}");
+                aws
+            }
+
+            /// Whether `aws` was asked to remove a stack.
+            fn asked_to_remove(aws: &Cloud) -> bool {
+                aws.stack_calls()
+                    .iter()
+                    .any(|c| c.starts_with("delete-stack "))
+            }
+
+            /// A stack that was there before this try, whose operation is a creation too, is left: the
+            /// `REVIEW_IN_PROGRESS` one that somebody's change set holds.
+            #[test]
+            fn a_stack_that_was_there_before_the_try_is_left() {
+                let first = Cell::new(true);
+                let aws = is_left(
+                    "kept-there",
+                    Box::new(move |line| {
+                        (line.contains(" describe-stacks ") && first.replace(false))
+                            .then(|| status("REVIEW_IN_PROGRESS"))
+                    }),
+                    Some("A stack was there before this try."),
+                );
+                assert!(!asked_to_remove(&aws));
+            }
+
+            /// A failed operation that is no creation, or one that began before this try's deploy, is not
+            /// this try's, and its stack is left. One that began within the 60 seconds the log's reason
+            /// allows for is still told, and an older one gives no reason to act on at all.
+            #[test]
+            fn a_stack_whose_operation_is_not_this_trys_creation_is_left() {
+                let events = |from_now: i64, begun: &'static str| -> Instead {
+                    Box::new(move |line| {
+                        line.contains(" describe-stack-events ").then(|| {
+                            let mut events = creation_events(&id(1), FULL, from_now);
+                            events["StackEvents"][3]["ResourceStatus"] = json!(begun);
+                            Ok(events)
+                        })
+                    })
+                };
+                let aws = is_left(
+                    "kept-update",
+                    events(1, "UPDATE_IN_PROGRESS"),
+                    Some("The operation that failed is not a creation."),
+                );
+                assert!(!asked_to_remove(&aws));
+                for just_before in [-1, -30] {
+                    let aws = is_left(
+                        "kept-just-before",
+                        events(just_before, "CREATE_IN_PROGRESS"),
+                        Some("The creation began before this try's deploy."),
+                    );
+                    assert!(!asked_to_remove(&aws), "{just_before}");
+                }
+                let aws = is_left("kept-older", events(-120, "CREATE_IN_PROGRESS"), None);
+                assert!(!asked_to_remove(&aws));
+            }
+
+            /// A creation that failed for anything else, the vCPU limit among it, is left as it is, with no
+            /// read of it by its ID.
+            #[test]
+            fn a_stack_that_failed_for_anything_else_is_left() {
+                for reason in [
+                    VCPU_EVENT,
+                    "You are not authorized to perform this operation.",
+                ] {
+                    let aws = is_left(
+                        "kept-else",
+                        Box::new(move |line| {
+                            line.contains(" describe-stack-events ")
+                                .then(|| Ok(creation_events(&id(1), reason, 1)))
+                        }),
+                        None,
+                    );
+                    assert!(
+                        aws.stack_calls()
+                            .last()
+                            .unwrap()
+                            .starts_with("describe-stack-events ")
+                    );
+                    assert_eq!(aws.left(), Some(1));
+                }
+            }
+
+            /// A stack whose ID is not of this stack's name, does not answer with itself, or is not at
+            /// `ROLLBACK_COMPLETE`, or that cannot be read, is left.
+            #[test]
+            fn a_stack_its_id_does_not_show_rolled_back_is_left() {
+                let by_id = |answer: Result<Value, AwsError>| -> Instead {
+                    let line = format!(
+                        "cloudformation describe-stacks [json] --stack-name | {}",
+                        id(1)
+                    );
+                    Box::new(move |l| (l == line).then(|| answer.clone()))
+                };
+                let answer = |of: &str, status: &str| {
+                    Ok(json!({"Stacks": [{"StackId": of, "StackStatus": status}]}))
+                };
+                let other = "The stack's ID did not answer with that same stack.";
+                let moved_on = "The stack is not ROLLBACK_COMPLETE.";
+                for (answer, kept) in [
+                    (answer(&id(2), "ROLLBACK_COMPLETE"), other),
+                    (Ok(Value::Null), other),
+                    (answer(&id(1), "ROLLBACK_FAILED"), moved_on),
+                    (answer(&id(1), "CREATE_COMPLETE"), moved_on),
+                    (answer(&id(1), "DELETE_COMPLETE"), moved_on),
+                    (
+                        Err(AwsError::Failed(format!(
+                            "Stack with id {} is not yours",
+                            id(1)
+                        ))),
+                        "Stack with id agentspace-host-example is not yours",
+                    ),
+                ] {
+                    let aws = is_left("kept-status", by_id(answer), Some(kept));
+                    assert!(!asked_to_remove(&aws), "{kept}");
+                }
+                for of in [
+                    id(1).replace(STACK, "agentspace-host-example-2"),
+                    STACK.to_string(),
+                ] {
+                    let aws = is_left(
+                        "kept-name",
+                        Box::new(move |line| {
+                            line.contains(" describe-stack-events ")
+                                .then(|| Ok(creation_events(&of, FULL, 1)))
+                        }),
+                        Some("The creation's event holds no ID of this stack."),
+                    );
+                    assert!(!asked_to_remove(&aws));
+                }
+            }
+
+            /// A removal, or its wait, that fails ends the run as any failed deploy, its text logged with
+            /// the stack's name for its ID. **The stack is not said to be left**, since AWS may have taken
+            /// the removal.
+            #[test]
+            fn a_removal_that_fails_ends_the_run_with_no_other_zone_tried() {
+                for step in [" delete-stack ", " wait "] {
+                    let why = format!("Denied for {STACK}");
+                    let said = format!("Stack '{STACK}' was not seen removed: {why}");
+                    let aws = ends_the_run(
+                        "unremoved",
+                        Box::new(move |line| {
+                            line.contains(step)
+                                .then(|| Err(AwsError::Failed(format!("Denied for {}", id(1)))))
+                        }),
+                        Some((&why, ("unremoved", said))),
+                    );
+                    assert!(asked_to_remove(&aws));
+                    let last = aws.stack_calls().pop().unwrap();
+                    assert!(last.starts_with(step.trim_start()), "{last}");
+                }
+            }
+
+            /// A stack somebody else made under the name once this try's was gone is never touched, and one
+            /// that cannot be looked for ends the run with that read's own failure.
+            #[test]
+            fn a_stack_made_between_two_tries_is_left() {
+                let second_look = |answer: Result<Value, AwsError>| -> Instead {
+                    let looks = Cell::new(0);
+                    let line =
+                        format!("cloudformation describe-stacks [json] --stack-name | {STACK}");
+                    Box::new(move |l| {
+                        (l == line && looks.replace(looks.get() + 1) == 1).then(|| answer.clone())
+                    })
+                };
+                let aws = is_left(
+                    "kept-between",
+                    second_look(status("CREATE_IN_PROGRESS")),
+                    Some("A stack of that name was made since the last try."),
+                );
+                let removals = aws.stack_calls();
+                assert_eq!(
+                    removals
+                        .iter()
+                        .filter(|c| c.starts_with("delete-stack "))
+                        .count(),
+                    1
+                );
+
+                let w = new_host("look-failed");
+                let mut aws = Cloud::new(&w, offerings(&LADDER, &ZONES), &[Some(FULL)]);
+                aws.instead = second_look(Err(AwsError::Failed("Throttled".into())));
+                let f = run(&w, &aws, &FakeSay::default()).unwrap_err();
+                assert_eq!(f.message, "agentspace: Throttled");
+                assert_eq!(cause(&w), Some(SetupCause::Deploy));
+            }
+
+            /// A second zone that fails for another reason, or whose stack is made and cannot be read back,
+            /// ends the run as it would have in the first, and its stack is not removed.
+            #[test]
+            fn a_second_zones_other_failure_is_its_own_and_its_stack_is_left() {
+                let w = new_host("second-else");
+                let ends = [Some(FULL), Some(VCPU_EVENT)];
+                let aws = Cloud::new(&w, offerings(&LADDER, &ZONES), &ends);
+                let f = run(&w, &aws, &FakeSay::default()).unwrap_err();
+                assert_eq!(f, crate::step_failed(DEPLOY_FAILED));
+                assert_eq!(
+                    deploy_lines(&w),
+                    [
+                        &format!("deploy aws reason={FULL}"),
+                        "deploy full type=m9g.large zone=us-east-2a",
+                        "deploy removed stack=agentspace-host-example",
+                        &format!("deploy aws reason={VCPU_EVENT}"),
+                        "deploy failed type=m9g.large reason=Stack deploy failed; see the stack events in the console.",
+                    ]
+                );
+                assert_eq!((aws.left(), cause(&w)), (Some(2), Some(SetupCause::Deploy)));
+
+                let w = new_host("second-unread");
+                let mut aws = Cloud::new(&w, offerings(&LADDER, &ZONES), &[Some(FULL), None]);
+                let by_name =
+                    format!("cloudformation describe-stacks [json] --stack-name | {STACK}");
+                let looks = Cell::new(0);
+                aws.instead = Box::new(move |l| {
+                    (l == by_name && looks.replace(looks.get() + 1) == 2)
+                        .then(|| Err(AwsError::Failed("Throttled".into())))
+                });
+                let f = run(&w, &aws, &FakeSay::default()).unwrap_err();
+                assert_eq!(f.message, "agentspace: Throttled");
+                assert_eq!((aws.left(), cause(&w)), (Some(2), Some(SetupCause::Deploy)));
+                assert_eq!(
+                    deploy_lines(&w).last().unwrap(),
+                    "deploy failed type=m9g.large reason=Throttled"
+                );
+            }
+
+            /// Every call about the stack a creation made names the region it was made in, and the read of a
+            /// host's zone the host's own, whichever region is current.
+            #[test]
+            fn every_call_names_the_region_of_the_stack() {
+                let w = new_host("full-region");
+                set_regions(&w, "us-east-1", vec![east_1(), east_2()]);
+                let offered = offerings(&LADDER, &["us-east-1a", "us-east-1b"]);
+                let aws = Cloud::new(&w, offered, &[Some(FULL), Some(FULL)]);
+                run(&w, &aws, &FakeSay::default()).unwrap_err();
+                assert_eq!(cause(&w), no_capacity(&["us-east-1a", "us-east-1b"]));
+                assert_eq!(aws.left(), None);
+                let regions = aws.regions.borrow();
+                // The first existence check looks where the record says, before a region is chosen.
+                assert_eq!(
+                    regions[0],
+                    ("describe-stacks".to_string(), "us-east-2".to_string())
+                );
+                assert!(
+                    regions[1..].iter().all(|(_, r)| r == "us-east-1"),
+                    "{regions:?}"
+                );
+
+                let (w, aws) = resized("resize-region", FULL, "UPDATE_ROLLBACK_COMPLETE");
+                set_record_region(&w, Some("us-east-1"));
+                run(&w, &aws, &FakeSay::default()).unwrap_err();
+                let regions = aws.regions.borrow();
+                assert_eq!(
+                    aws.lines.borrow().last().map(String::as_str),
+                    Some(PLACE_CALL)
+                );
+                assert!(regions.iter().all(|(_, r)| r == "us-east-1"), "{regions:?}");
+            }
+
+            /// A person's `deploy` that meets the same reads no events, removes nothing and tries no other
+            /// zone.
+            #[test]
+            fn a_persons_deploy_reads_removes_and_tries_nothing_more() {
+                let w = new_host("full-person");
+                let aws = Cloud::new(&w, offerings(&LADDER, &ZONES), &[Some(FULL)]);
+                let f = w.run(|seams| {
+                    let env = CaEnv::default();
+                    let say = FakeSay::default();
+                    crate::deploy::host_stack(
+                        &w.ctx,
+                        &env,
+                        PROJECT,
+                        Some("m9g.large"),
+                        &say,
+                        &aws,
+                        seams,
+                    )
+                });
+                assert_eq!(f.unwrap_err(), crate::step_failed(DEPLOY_FAILED));
+                assert_eq!(
+                    aws.stack_calls(),
+                    [
+                        "describe-stacks [json] <name>".to_string(),
+                        format!("deploy SubnetId={SUBNET_2A}"),
+                    ]
+                );
+                assert_eq!((aws.left(), cause(&w)), (Some(1), None));
+            }
+
+            /// The place of `PROJECT`'s host, as the read by its stack's tag gives it.
+            fn placed(zone: &str, instance_type: Option<&str>) -> Value {
+                let mut instance = json!({"Placement": {"AvailabilityZone": zone}});
+                if let Some(t) = instance_type {
+                    instance["InstanceType"] = json!(t);
+                }
+                json!({"Reservations": [{"Instances": [instance]}]})
+            }
+
+            const PLACE_CALL: &str = "ec2 describe-instances [json] --filters | Name=tag:project,Values=agentspace-host-example | Name=instance-state-name,Values=pending,running,shutting-down,stopping,stopped";
+
+            /// A `ready` host in us-east-2 with a `pending` `l` lease, whose update fails for `reason`, its
+            /// newest event `newest`.
+            fn resized(name: &str, reason: &str, newest: &str) -> (World, Cloud) {
+                let w = new_host(name);
+                w.seed_registry(None, &[(PROJECT, HostState::Ready)]);
+                let leases = vec![pending(1, "l")];
+                let bytes =
+                    agentspace_state::serialize(&agentspace_state::StateFile { leases }).unwrap();
+                std::fs::write(home(&w).join(".agentspace").join("leases.json"), bytes).unwrap();
+                let mut aws = Cloud::new(&w, Value::Null, &[]);
+                *aws.live.borrow_mut() = Some((id(1), "UPDATE_COMPLETE", None));
+                let mut events = vcpu_events_at(0).unwrap();
+                events["StackEvents"][0]["ResourceStatus"] = json!(newest);
+                events["StackEvents"][2]["ResourceStatusReason"] = json!(reason);
+                aws.instead = Box::new(move |line| {
+                    if line.starts_with("cloudformation deploy ") {
+                        return Some(Err(AwsError::Failed("boom".into())));
+                    }
+                    line.contains(" describe-stack-events ")
+                        .then(|| Ok(events.clone()))
+                });
+                aws.zoned.counted = placed("us-east-2b", Some("m9g.large"));
+                (w, aws)
+            }
+
+            /// A resize AWS has no host free for names the type it asked for, not the one the host has, and
+            /// the zone the host is in; its message is as before, and nothing is removed.
+            #[test]
+            fn a_resize_with_no_host_free_is_noted_with_the_hosts_zone() {
+                let (w, aws) = resized("resize-full", FULL, "UPDATE_ROLLBACK_COMPLETE");
+                let say = FakeSay::default();
+                let f = run(&w, &aws, &say).unwrap_err();
+                assert_eq!(f, crate::step_failed(DEPLOY_FAILED));
+                assert_eq!(
+                    aws.lines.borrow().last().map(String::as_str),
+                    Some(PLACE_CALL)
+                );
+                assert!(!asked_to_remove(&aws));
+                assert_eq!(
+                    deploy_lines(&w),
+                    [
+                        &format!("deploy aws reason={FULL}"),
+                        "deploy full type=m9g.2xlarge zone=us-east-2b",
+                        "deploy failed type=m9g.2xlarge reason=Stack deploy failed; see the stack events in the console.",
+                    ]
+                );
+                assert_eq!(
+                    cause(&w),
+                    Some(SetupCause::NoCapacity {
+                        instance_type: "m9g.2xlarge".to_string(),
+                        zones: vec!["us-east-2b".to_string()],
+                    })
+                );
+                assert_eq!(record(&w, PROJECT).state, HostState::Ready);
+                let want = "progress: AWS has no m9g.2xlarge host free in us-east-2b.";
+                assert!(say.lines().iter().any(|l| l == want));
+            }
+
+            /// A read of the host's zone that fails, or gives a zone no note can hold, leaves the zone out
+            /// and changes nothing else.
+            #[test]
+            fn a_resize_whose_zone_cannot_be_read_is_noted_without_it() {
+                for place in [Value::Null, placed("us east", None)] {
+                    let (w, mut aws) = resized("resize-place", FULL, "UPDATE_ROLLBACK_COMPLETE");
+                    aws.zoned.counted = place;
+                    let f = run(&w, &aws, &FakeSay::default()).unwrap_err();
+                    assert_eq!(f, crate::step_failed(DEPLOY_FAILED));
+                    assert_eq!(deploy_lines(&w)[1], "deploy full type=m9g.2xlarge");
+                    assert_eq!(
+                        cause(&w),
+                        Some(SetupCause::NoCapacity {
+                            instance_type: "m9g.2xlarge".to_string(),
+                            zones: Vec::new(),
+                        })
+                    );
+                }
+            }
+
+            /// A resize whose rollback failed too, which a person has to put right, and one past the vCPU
+            /// limit, which no other time or zone cures, stay the `deploy` step's, with no more read.
+            #[test]
+            fn a_resize_not_rolled_back_or_past_the_vcpu_limit_stays_the_steps() {
+                for (reason, newest) in [
+                    (FULL, "UPDATE_ROLLBACK_FAILED"),
+                    (VCPU_EVENT, "UPDATE_ROLLBACK_COMPLETE"),
+                ] {
+                    let (w, aws) = resized("resize-other", reason, newest);
+                    let f = run(&w, &aws, &FakeSay::default()).unwrap_err();
+                    assert_eq!(f, crate::step_failed(DEPLOY_FAILED), "{newest}");
+                    assert_eq!(cause(&w), Some(SetupCause::Deploy), "{newest}");
+                    let lines = deploy_lines(&w);
+                    assert_eq!(lines.len(), 2, "{lines:?}");
+                    assert!(
+                        !aws.lines.borrow().iter().any(|l| l == PLACE_CALL),
+                        "{newest}"
+                    );
+                }
+            }
+
+            /// An update that passed no type, on a host whose type is not known from anywhere, has none to
+            /// name: no `full` line, and the cause stays the step's.
+            #[test]
+            fn an_update_with_no_type_known_stays_the_steps() {
+                let (w, mut aws) = resized("resize-no-type", FULL, "UPDATE_ROLLBACK_COMPLETE");
+                let state = agentspace_state::StateFile { leases: Vec::new() };
+                let bytes = agentspace_state::serialize(&state).unwrap();
+                std::fs::write(home(&w).join(".agentspace").join("leases.json"), bytes).unwrap();
+                aws.zoned.counted = placed("us-east-2b", None);
+                assert_eq!(record(&w, PROJECT).instance_type, None);
+                let f = run(&w, &aws, &FakeSay::default()).unwrap_err();
+                assert_eq!(f, crate::step_failed(DEPLOY_FAILED));
+                assert_eq!(
+                    aws.lines.borrow().last().map(String::as_str),
+                    Some(PLACE_CALL)
+                );
+                assert_eq!(deploy_lines(&w).len(), 2, "{:?}", deploy_lines(&w));
+                assert_eq!(cause(&w), Some(SetupCause::Deploy));
+            }
+
+            /// AWS's text for a start with no host free, as #0565 met it.
+            const START_FULL: &str = "An error occurred (InsufficientInstanceCapacity) when calling the StartInstances operation (reached max retries: 2): Insufficient capacity.";
+
+            /// A `ready` host whose stack is as it should be and whose stopped instance's start fails for
+            /// `reason`.
+            fn stopped(name: &str, reason: &str, quick: bool) -> (World, Cloud) {
+                let w = with_ca(World::new(name).with_deploy_files()).printable();
+                quick_start::seed(&w, HostState::Ready, |r| {
+                    if !quick {
+                        r.fingerprint = None;
+                        r.full_run_at = None;
+                    }
+                });
+                let mut aws = Cloud::new(&w, Value::Null, &[]);
+                *aws.live.borrow_mut() = Some((id(1), "UPDATE_COMPLETE", None));
+                aws.instead = Box::new(|line| {
+                    line.starts_with("cloudformation deploy ")
+                        .then(|| Ok(Value::Null))
+                });
+                aws.zoned.counted = placed("us-east-2c", Some("m9g.4xlarge"));
+                *aws.zoned.inner.inner.describe.borrow_mut() = stopped_instance();
+                *aws.zoned.inner.inner.start.borrow_mut() = Err(AwsError::Failed(reason.into()));
+                (w, aws)
+            }
+
+            fn start_full(instance_type: &str, zones: &[&str]) -> Option<SetupCause> {
+                Some(SetupCause::NoCapacity {
+                    instance_type: instance_type.to_string(),
+                    zones: zones.iter().map(|z| z.to_string()).collect(),
+                })
+            }
+
+            /// A full run's start AWS has no host free for names the instance's own type and zone, before its
+            /// failed line, and its message is AWS's as before. With no answer from the read, the type is the
+            /// record's and no zone is named.
+            #[test]
+            fn a_full_runs_start_with_no_host_free_is_noted() {
+                for (place, full, noted) in [
+                    (
+                        placed("us-east-2c", Some("m9g.4xlarge")),
+                        "start full type=m9g.4xlarge zone=us-east-2c".to_string(),
+                        start_full("m9g.4xlarge", &["us-east-2c"]),
+                    ),
+                    (
+                        Value::Null,
+                        format!("start full type={STACK_TYPE}"),
+                        start_full(STACK_TYPE, &[]),
+                    ),
+                    // A type no note can hold is not taken.
+                    (
+                        placed("us-east-2c", Some("M9G 4xlarge")),
+                        format!("start full type={STACK_TYPE} zone=us-east-2c"),
+                        start_full(STACK_TYPE, &["us-east-2c"]),
+                    ),
+                ] {
+                    let (w, mut aws) = stopped("start-full", START_FULL, false);
+                    aws.zoned.counted = place;
+                    let f = run(&w, &aws, &FakeSay::default()).unwrap_err();
+                    assert_eq!(f.message, format!("agentspace: {START_FULL}"));
+                    assert_eq!(
+                        aws.lines.borrow().last().map(String::as_str),
+                        Some(PLACE_CALL)
+                    );
+                    let lines = log_lines(&w);
+                    assert_eq!(
+                        lines[lines.len() - 3..],
+                        [
+                            "deploy done".to_string(),
+                            full,
+                            format!("start failed reason={START_FULL}"),
+                        ]
+                    );
+                    assert_eq!(cause(&w), noted);
+                }
+            }
+
+            /// A quick start AWS has no host free for ends the run, with no full run after it, and leaves
+            /// the record as it was, so the next run is a quick start again. One that fails otherwise goes on
+            /// in full as before.
+            #[test]
+            fn a_quick_start_with_no_host_free_ends_the_run() {
+                let (w, aws) = stopped("quick-full", START_FULL, true);
+                let before = record(&w, PROJECT);
+                let f = run(&w, &aws, &FakeSay::default()).unwrap_err();
+                assert_eq!(f.message, format!("agentspace: {START_FULL}"));
+                assert_eq!(aws.stack_calls(), [""; 0]);
+                assert_eq!(
+                    log_lines(&w),
+                    [
+                        "run begun",
+                        "quick begun",
+                        "start full type=m9g.4xlarge zone=us-east-2c",
+                        &format!("quick failed reason={START_FULL}"),
+                    ]
+                );
+                assert_eq!(cause(&w), start_full("m9g.4xlarge", &["us-east-2c"]));
+                let after = record(&w, PROJECT);
+                assert_eq!(
+                    (after.state, after.fingerprint, after.full_run_at),
+                    (before.state, before.fingerprint, before.full_run_at)
+                );
+
+                let (w, aws) = stopped("quick-other", VCPU_START, true);
+                run(&w, &aws, &FakeSay::default()).unwrap_err();
+                assert!(log_lines(&w).iter().any(|l| l == "deploy done"));
+                assert_eq!(cause(&w), Some(SetupCause::Start));
+                assert!(!aws.lines.borrow().iter().any(|l| l == PLACE_CALL));
+            }
+        }
+
         /// v1.15: a `windows/amd64` host that is to be a GPU host (D206 G6; #0545): the zone a new one
         /// goes in, the zone an existing one is in, and what a run answers when neither offers it.
         mod gpu {
@@ -5712,7 +6646,7 @@ mod host_deploy_and_provision {
                 at: LONG_AGO,
                 cause: SetupCause::Refused,
             });
-            assert_eq!(seen.into_inner(), [old, old]);
+            assert_eq!(seen.into_inner(), [old.clone(), old]);
             assert!(log_lines(&w).iter().any(|l| l.starts_with("quick failed")));
             failed_for(&w, SetupCause::Start, "The full run");
         }
@@ -5721,16 +6655,20 @@ mod host_deploy_and_provision {
         /// once a quick start has ended with no failure, just before its last line.
         #[test]
         fn the_note_stays_while_a_run_works_and_a_run_that_ends_well_removes_it() {
-            for old in SetupCause::ALL {
+            let full = SetupCause::NoCapacity {
+                instance_type: "m9g.xlarge".to_string(),
+                zones: vec!["us-east-2a".to_string()],
+            };
+            for old in SetupCause::ALL.into_iter().chain([full]) {
                 let w = quick_host("note-success");
-                leave(&w, &key(), old, LONG_AGO);
+                leave(&w, &key(), old.clone(), LONG_AGO);
                 let seen = Cell::new(0);
                 let hook = |_: &str| {
                     assert_eq!(
                         note(&w),
                         Some(RunNote {
                             at: LONG_AGO,
-                            cause: old
+                            cause: old.clone()
                         })
                     );
                     seen.set(seen.get() + 1);
@@ -5744,7 +6682,7 @@ mod host_deploy_and_provision {
                 let say = |line: &str| {
                     if line.starts_with("Recorded the host") {
                         recorded.set(true);
-                        assert_eq!(cause(&w), Some(old));
+                        assert_eq!(cause(&w), Some(old.clone()));
                     }
                 };
                 run_saying(&w, &key(), &aws, &HookedSay(&say)).unwrap();
@@ -5895,7 +6833,7 @@ mod host_deploy_and_provision {
                 };
                 run(&w, &aws).unwrap_err();
                 failed_for(&w, SetupCause::Start, "The run's own");
-                (seen.into_inner()[0], at - attempt(&w))
+                (seen.into_inner().remove(0), at - attempt(&w))
             }
             let (seen, ahead) = first_look(86_400);
             assert!(ahead > 0);
@@ -5919,7 +6857,7 @@ mod host_deploy_and_provision {
             for old in [None, Some(SetupCause::Deploy)] {
                 let w = World::new("note-held");
                 w.seed_registry(None, &[(PROJECT, HostState::Ready)]);
-                if let Some(old) = old {
+                if let Some(old) = old.clone() {
                     leave(&w, &key(), old, LONG_AGO);
                 }
                 let held = agentspace_hosts::try_run_lock(&home(&w), PROJECT)

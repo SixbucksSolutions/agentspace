@@ -1,0 +1,14 @@
+diff --git a/crates/agentspace-sync/src/zone.rs b/crates/agentspace-sync/src/zone.rs
+index 7a46e6e..588a53c 100644
+--- a/crates/agentspace-sync/src/zone.rs
++++ b/crates/agentspace-sync/src/zone.rs
+@@ -436,6 +436,9 @@ pub(crate) fn creation_placement(
+     let counted = read_counted(aws, region)?;
+     let places = in_order(&candidates, &counted)
+         .into_iter()
++        .chain(subnets.iter().copied().filter(|(zone, _)| {
++            offers(&offerings, zone, size_asked) && !candidates.iter().any(|(c, _)| c == zone)
++        }))
+         .map(|(zone, subnet)| Place {
+             zone: Some(zone.to_string()),
+             subnet: subnet.to_string(),

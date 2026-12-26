@@ -1,0 +1,14 @@
+diff --git a/crates/agentspace-sync/src/provision.rs b/crates/agentspace-sync/src/provision.rs
+index 89d221c..01fed48 100644
+--- a/crates/agentspace-sync/src/provision.rs
++++ b/crates/agentspace-sync/src/provision.rs
+@@ -926,8 +926,7 @@ fn full_host(at: &Failing<'_>, step: &str, passed: Option<&str>) -> Option<Setup
+     let own_type = own_type.flatten().filter(|t| deploy::is_instance_type(t));
+     let instance_type = passed
+         .map(str::to_string)
+-        .or(own_type)
+-        .or_else(|| record.instance_type.clone())?;
++        .or(own_type)?;
+     tell_full(at, step, &instance_type, zone.as_deref());
+     Some(SetupCause::NoCapacity {
+         instance_type,

@@ -1,0 +1,14 @@
+diff --git a/crates/agentspace-cli/src/commands/show.rs b/crates/agentspace-cli/src/commands/show.rs
+index b53ca51..7be322a 100644
+--- a/crates/agentspace-cli/src/commands/show.rs
++++ b/crates/agentspace-cli/src/commands/show.rs
+@@ -234,7 +234,8 @@ impl Heard {
+                 SetupCheck::Failed(cause) if is_step(cause) => {
+                     format!("the last try at setting it up {}. {LATER}", how(cause))
+                 }
+-                SetupCheck::Failed(cause @ SetupCause::NoCapacity { .. }) => format!(
++                SetupCheck::Failed(cause @ SetupCause::NoCapacity { .. })
++                | SetupCheck::Retrying(cause @ SetupCause::NoCapacity { .. }) => format!(
+                     "the last try at setting it up {}. The lease stays pending, and a later try can still place it: run agentspace lease get <id> --wait to start one, at most one every 5 minutes.",
+                     how(cause)
+                 ),

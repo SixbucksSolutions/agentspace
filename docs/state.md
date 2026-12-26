@@ -3615,7 +3615,12 @@ the lease stays `pending` ([driver.md, check_setup](driver.md#check_setup)). Fro
 only when AWS refused a command that sets the host up (#0509, D195 R4), and it keeps the name it had.
 - **It is one line and one LF, `<time> <sentence>`**, `<time>` the UTC time it was written,
   `YYYY-MM-DDTHH:MM:SSZ`. **The sentence MUST be `AWS refused a command that sets this host up.` for the cause
-  `refused`, and `This host's setup failed: <word>.` for every other**, `<word>` one of the fixed words below.
+  `refused`, and `This host's setup failed: <word>.` for every other**, `<word>` one of the fixed words below,
+  but for `no-capacity`, whose sentence says more (from v1.15; #0558, D206 W7):
+  `This host's setup failed: no-capacity <type>[ <zone>[,<zone>]...].`, the type AWS had no host free of and the
+  zones it had none in, in the order they were tried, with none when none is known. **The type MUST be lowercase letters, digits
+  and `-` about one `.`, and a zone lowercase letters, digits and `-`**; any other text makes the note one
+  that cannot be read. **A program from before v1.15 takes this note as one it cannot read**, and says nothing of it.
   **It MUST NOT hold AWS's words or an ID**: those are in the run's
   [`provision.log`](#the-provisioning-runs-log).
 - **`refused`'s sentence MUST stay byte for byte as v1.13 wrote it** (D197 W5). A program of v1.13 reads that
@@ -3629,6 +3634,7 @@ only when AWS refused a command that sets the host up (#0509, D195 R4), and it k
 | `log` | Step 2: the run's log cannot be opened, or its lock cannot be for a reason other than another holder |
 | `record` | Step 3, or step 8, a quick start's included: the host registry cannot be changed |
 | `deploy` | Step 4, finding the host's type included, and a deploy AWS denies |
+| `no-capacity` | From v1.15: step 4 or step 5, a quick start's included, since AWS has no host of the type free ([operator.md, No capacity](operator.md#no-capacity)), which wins over the step it ended |
 | `start` | Step 5 |
 | `sync` | Step 6 |
 | `bootstrap` | Step 7 |
@@ -3639,7 +3645,8 @@ only when AWS refused a command that sets the host up (#0509, D195 R4), and it k
   host `failed` or `ready`, and under the `provision.lock` it holds, but for a lock that cannot be opened. It is
   written straight to its path, with no temporary file.
 - **A run that finds the lock held MUST NOT write one**: the note is then the running run's. A failed `resync`,
-  a `quick failed` and a `success failed` leave none, since they end no run
+  a `success failed` and a `quick failed` leave none, since they end no run, but for the `quick failed` of a start
+  AWS has no host free for, which does
   ([operator.md, provision](operator.md#provision)), and neither does a platform or a project name no host can
   have, from which no path is made.
 - **A run that fails before its log is open, at step 1 or on the log itself, MUST write one only where the

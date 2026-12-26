@@ -1,13 +1,16 @@
 //! AWS's reason for a provisioning run's failed stack deploy (docs/decisions.md, D193 X6;
-//! docs/operator.md, provision, step 4): a resize or a start past the account's vCPU limit says so
-//! in the stack's events alone, never in what `cloudformation deploy` prints.
+//! docs/operator.md, provision, step 4): a resize or a start past the account's vCPU limit, or for
+//! which AWS has no host free, says so in the stack's events alone, never in what
+//! `cloudformation deploy` prints.
 //!
 //! RFC 2119 keywords, and the capitals are load-bearing.
 //!
-//! - **Only a provisioning run reads it**, once, after its step 4's `cloudformation deploy` failed
-//!   with AWS's own refusal; a person's `deploy` MUST NOT make the call.
+//! - **Only a provisioning run reads it**, once after each of its step 4's `cloudformation deploy`
+//!   calls that failed with AWS's own refusal; a person's `deploy` MUST NOT make the call.
 //! - **The read is best effort.** A call that fails, or an answer that is not of its form, gives no
 //!   reason and MUST NOT change the run's failure.
+//! - **The run acts on one reason alone, that AWS has no host free** ([`mod@crate::capacity`]; D206
+//!   W7); every other is only logged.
 //! - **The reason is the oldest `_FAILED` event's with one**, among those of the operation: the
 //!   events newer than the stack's own `CREATE_IN_PROGRESS` or `UPDATE_IN_PROGRESS`, which began it.
 //! - **With that beginning event not within what was read, there MUST be no reason**, since the
@@ -16,7 +19,8 @@
 //!   the run's own wall clock: a deploy refused before its change set runs adds no event, so the
 //!   newest beginning event is then an older operation's. The 60 seconds allow for the difference
 //!   between the two clocks. A `Timestamp` that is older, missing or not of its form gives no
-//!   reason.
+//!   reason. **They are for what is told alone**: a stack is removed only when its creation began no
+//!   earlier than the deploy, with no allowance ([`FailedOperation::began_since`]; D206 W7a).
 
 use std::time::{Duration, SystemTime};
 
@@ -39,15 +43,31 @@ const LIMITS: [&str; 6] = [
     "10",
 ];
 
+/// What the events say of an operation that failed.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(crate) struct FailedOperation {
+    /// Why it failed, in AWS's words.
+    pub reason: String,
+    /// The stack's ID, when the operation is the stack's creation. **It MUST NOT be logged or
+    /// printed.**
+    pub created: Option<String>,
+    /// Whether it began no earlier than the run started its deploy, by the run's own wall clock and with
+    /// no allowance for its difference from AWS's. One that did not can be somebody else's.
+    pub began_since: bool,
+    /// Whether the stack's own newest event is `UPDATE_ROLLBACK_FAILED`, which only a person can put
+    /// right.
+    pub rollback_failed: bool,
+}
+
 /// One `cloudformation describe-stack-events --stack-name <stack>` (JSON) in `region`, the region
-/// the failed deploy acted in, read by [`reason`] with `started`, the time the run started that
-/// deploy. `None` when the call fails, its answer has no reason, or it is not of its form.
-pub(crate) fn read_reason(
+/// the failed deploy acted in, read by [`failed_operation`] with `started`, the time the run started
+/// that deploy. `None` when the call fails, its answer has no reason, or it is not of its form.
+pub(crate) fn read(
     aws: &dyn Aws,
     region: &str,
     stack: &str,
     started: SystemTime,
-) -> Option<String> {
+) -> Option<FailedOperation> {
     let mut args = vec!["--stack-name", stack];
     args.extend(LIMITS);
     let answer = aws
@@ -59,22 +79,33 @@ pub(crate) fn read_reason(
             output: Output::Json,
         })
         .ok()?;
-    reason(&answer, started).map(str::to_string)
+    failed_operation(&answer, started)
 }
 
-/// Why the operation of the deploy started at `started` failed, from `describe-stack-events`'
-/// answer, whose `StackEvents` are newest first: the `ResourceStatusReason` of the oldest event of
-/// the operation whose `ResourceStatus` ends `_FAILED` and that has a non-empty one. `None` when no
+/// The operation of the deploy started at `started`, which failed, from `describe-stack-events`'
+/// answer, whose `StackEvents` are newest first. Its reason is the `ResourceStatusReason` of the oldest
+/// event of the operation whose `ResourceStatus` ends `_FAILED` and that has a non-empty one. `None` when no
 /// event qualifies, when the event that began the operation is not in the answer or is not of this
 /// deploy ([`is_since`]), and when `StackEvents` is no list or an event up to that one has no
 /// `ResourceStatus`. The reading stops at the first beginning event and never goes on to an older
 /// one.
-pub(crate) fn reason(answer: &Value, started: SystemTime) -> Option<&str> {
+pub(crate) fn failed_operation(answer: &Value, started: SystemTime) -> Option<FailedOperation> {
     let mut oldest = None;
+    let mut newest_own = None;
     for event in answer.get("StackEvents")?.as_array()? {
         let status = member(event, "ResourceStatus")?;
-        if begins_the_operation(event, status) {
-            return oldest.filter(|_| is_since(event, started));
+        if is_the_stacks_own(event) {
+            newest_own.get_or_insert(status);
+            if matches!(status, "CREATE_IN_PROGRESS" | "UPDATE_IN_PROGRESS") {
+                let reason = oldest.filter(|_| is_since(event, started, CLOCK_DIFFERENCE))?;
+                let created = member(event, "StackId").filter(|_| status == "CREATE_IN_PROGRESS");
+                return Some(FailedOperation {
+                    reason: String::from(reason),
+                    created: created.map(str::to_string),
+                    began_since: is_since(event, started, Duration::ZERO),
+                    rollback_failed: newest_own == Some("UPDATE_ROLLBACK_FAILED"),
+                });
+            }
         }
         if status.ends_with("_FAILED")
             && let Some(reason) = member(event, "ResourceStatusReason")
@@ -86,21 +117,19 @@ pub(crate) fn reason(answer: &Value, started: SystemTime) -> Option<&str> {
     None
 }
 
-/// Whether `event` is the stack's own `CREATE_IN_PROGRESS` or `UPDATE_IN_PROGRESS`, which begins an
-/// operation. The stack's own events are those of type `AWS::CloudFormation::Stack` whose
-/// `PhysicalResourceId` is their `StackId`; a nested stack's is not. A rollback's statuses begin
-/// none.
-fn begins_the_operation(event: &Value, status: &str) -> bool {
-    matches!(status, "CREATE_IN_PROGRESS" | "UPDATE_IN_PROGRESS")
-        && member(event, "ResourceType") == Some("AWS::CloudFormation::Stack")
+/// Whether `event` is the stack's own: one of type `AWS::CloudFormation::Stack` whose
+/// `PhysicalResourceId` is its `StackId`; a nested stack's is not. Its own `CREATE_IN_PROGRESS` or
+/// `UPDATE_IN_PROGRESS` begins an operation, and a rollback's statuses begin none.
+fn is_the_stacks_own(event: &Value) -> bool {
+    member(event, "ResourceType") == Some("AWS::CloudFormation::Stack")
         && member(event, "StackId").is_some()
         && member(event, "PhysicalResourceId") == member(event, "StackId")
 }
 
-/// Whether `event`'s `Timestamp` is no earlier than [`CLOCK_DIFFERENCE`] before `started`. One that
-/// is missing, no string or not of the AWS CLI's form is not.
-fn is_since(event: &Value, started: SystemTime) -> bool {
-    let earliest = nanos_since_epoch(started) - CLOCK_DIFFERENCE.as_nanos() as i128;
+/// Whether `event`'s `Timestamp` is no earlier than `allowed` before `started`. One that is missing,
+/// no string or not of the AWS CLI's form is not.
+fn is_since(event: &Value, started: SystemTime, allowed: Duration) -> bool {
+    let earliest = nanos_since_epoch(started) - allowed.as_nanos() as i128;
     member(event, "Timestamp")
         .and_then(parse_aws_time)
         .is_some_and(|at| at >= earliest)
@@ -159,7 +188,7 @@ mod tests {
 
     /// The reason in an answer of `events`, newest first.
     fn of(events: &[Value]) -> Option<String> {
-        reason(&json!({ "StackEvents": events }), started()).map(str::to_string)
+        failed_operation(&json!({ "StackEvents": events }), started()).map(|o| o.reason)
     }
 
     /// The events of a failed update whose beginning event's `Timestamp` is `timestamp`, `None` for
@@ -201,6 +230,63 @@ mod tests {
             stack("REVIEW_IN_PROGRESS", Some("User Initiated")),
         ];
         assert_eq!(of(&events).as_deref(), Some(VCPU));
+    }
+
+    /// D206 W7: a creation gives the stack's ID and an update none, whatever its events say of it; and
+    /// a rollback that failed is told by the stack's own newest event alone.
+    #[test]
+    fn an_operation_says_whether_it_is_a_creation_and_whether_its_rollback_failed() {
+        let of = |newest: &[Value], begun: &str| {
+            let mut events = newest.to_vec();
+            events.push(instance("CREATE_FAILED", Some(VCPU)));
+            events.push(stack(begun, None));
+            let found = failed_operation(&json!({ "StackEvents": events }), started()).unwrap();
+            (found.created, found.rollback_failed)
+        };
+        let id = Some(STACK_ID.to_string());
+        let done = [stack("ROLLBACK_COMPLETE", None)];
+        assert_eq!(of(&done, "CREATE_IN_PROGRESS"), (id, false));
+        let done = [stack("UPDATE_ROLLBACK_COMPLETE", None)];
+        assert_eq!(of(&done, "UPDATE_IN_PROGRESS"), (None, false));
+        let failed = stack("UPDATE_ROLLBACK_FAILED", None);
+        assert_eq!(
+            of(std::slice::from_ref(&failed), "UPDATE_IN_PROGRESS"),
+            (None, true)
+        );
+        // Another resource's event may be newer, and a rollback that has gone on since is no failure.
+        let newer = instance("UPDATE_FAILED", None);
+        assert_eq!(
+            of(&[newer, failed.clone()], "UPDATE_IN_PROGRESS"),
+            (None, true)
+        );
+        let since = stack("UPDATE_ROLLBACK_COMPLETE", None);
+        assert_eq!(of(&[since, failed], "UPDATE_IN_PROGRESS"), (None, false));
+        let nested = event(
+            "AWS::CloudFormation::Stack",
+            NESTED_ID,
+            "UPDATE_ROLLBACK_FAILED",
+            None,
+        );
+        assert_eq!(of(&[nested], "UPDATE_IN_PROGRESS"), (None, false));
+    }
+
+    /// D206 W7a: a creation stamped within the 60 seconds before the deploy gives its reason and is not
+    /// told as begun since; one at the deploy's very time is.
+    #[test]
+    fn a_creation_from_before_the_deploy_is_not_told_as_begun_since() {
+        for (timestamp, since) in [
+            (STARTED, true),
+            (AFTER, true),
+            ("2026-12-24T17:12:33.999000+00:00", false),
+            ("2026-12-24T17:11:34+00:00", false),
+        ] {
+            let mut begun = stack("CREATE_IN_PROGRESS", None);
+            begun["Timestamp"] = json!(timestamp);
+            let events = [instance("CREATE_FAILED", Some(VCPU)), begun];
+            let found = failed_operation(&json!({ "StackEvents": events }), started()).unwrap();
+            assert_eq!(found.reason, VCPU, "{timestamp}");
+            assert_eq!(found.began_since, since, "{timestamp}");
+        }
     }
 
     #[test]
@@ -322,7 +408,7 @@ mod tests {
                  "Timestamp": AFTER},
             ]}),
         ] {
-            assert_eq!(reason(&answer, started()), None, "{answer}");
+            assert_eq!(failed_operation(&answer, started()), None, "{answer}");
         }
     }
 
@@ -415,8 +501,8 @@ mod tests {
             (Err(agentspace_operator_api::AwsError::SignIn), None),
         ] {
             let aws = Answers(Default::default(), answer);
-            let got = read_reason(&aws, "us-east-1", "agentspace-host-example", started());
-            assert_eq!(got.as_deref(), reason);
+            let got = read(&aws, "us-east-1", "agentspace-host-example", started());
+            assert_eq!(got.map(|o| o.reason).as_deref(), reason);
             assert_eq!(*aws.0.borrow(), [want]);
         }
     }

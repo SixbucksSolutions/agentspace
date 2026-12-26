@@ -1,0 +1,20 @@
+diff --git a/crates/agentspace-sync/src/provision.rs b/crates/agentspace-sync/src/provision.rs
+index 89d221c..67ac4e4 100644
+--- a/crates/agentspace-sync/src/provision.rs
++++ b/crates/agentspace-sync/src/provision.rs
+@@ -852,6 +852,7 @@ fn end_deploy(
+             log.line_with("deploy", "kept", Some(&stack_field), Some(why));
+             say.progress(&format!("Left stack '{stack}' as it is: {why}"), None);
+         };
++        if !creation.others.is_empty() {
+         match capacity::remove_own_stack(aws, say, &attempt, &operation) {
+             Ok(()) => {}
+             Err(NotRemoved::Kept(why)) => {
+@@ -866,6 +867,7 @@ fn end_deploy(
+             }
+         }
+         log.line_with("deploy", "removed", Some(&stack_field), None);
++        }
+         if !attempt.go_on() {
+             let message = format!(
+                 "agentspace: AWS has no {instance_type} host free in {}; no stack was left.",

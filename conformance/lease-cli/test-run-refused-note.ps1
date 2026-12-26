@@ -191,14 +191,22 @@ Use-PvLab -Name "create ($createSec; D195): A plain create never writes the line
 
 # ---- A note that says no refusal (#0529, #0532) ------------------------------------------------------------------
 # Each note is timed after the record's last_attempt_at, so that a refusal's would count, as the cases above show.
-# A note of another cause gets its own line and ends no wait; the other two say nothing (Key is empty).
+# A note of another cause gets its own line and ends no wait; the others say nothing (Key is empty). From #0558 (D206
+# W7) a `no-capacity` note whose type or zones are not of the written form says nothing either: its plant is in
+# docs/conformance.md, "E1.15-T02-S06's cases and plants".
 $others = @(
   @{ Say = 'a note of another cause, bootstrap'; Plant = 'sn10-any-cause-refused'; Key = 'note:bootstrap'; Line = 'the line of its own cause'; Text = "{0} This host's setup failed: bootstrap.`n" }
   @{ Say = 'a note of a word that is no cause''s'; Plant = 'sn11-unknown-cause-read'; Key = ''; Line = 'no line'; Text = "{0} This host's setup failed: gremlins.`n" }
   @{ Say = 'a refusal''s note without its line feed'; Plant = 'sn12-half-note-read'; Key = ''; Line = 'no line'; Text = '{0} AWS refused a command that sets this host up.' }
+  @{ Say = 'a no-capacity note with no type'; Plant = ''; Why = 'a reader of the written form has no type to print'; Key = ''; Line = 'no line'; Text = "{0} This host's setup failed: no-capacity.`n" }
+  @{ Say = 'a no-capacity note whose type has a capital'; Plant = 'nc28-note-characters-unchecked'; Key = ''; Line = 'no line'; Text = "{0} This host's setup failed: no-capacity M9g.xlarge us-east-2a.`n" }
+  @{ Say = 'a no-capacity note whose type has two full stops'; Plant = 'nc28-note-characters-unchecked'; Key = ''; Line = 'no line'; Text = "{0} This host's setup failed: no-capacity m9g.x.large us-east-2a.`n" }
+  @{ Say = 'a no-capacity note with a word after its zone'; Plant = 'nc29-note-rest-unread'; Key = ''; Line = 'no line'; Text = "{0} This host's setup failed: no-capacity m9g.xlarge us-east-2a now.`n" }
+  @{ Say = 'a no-capacity note whose zone has a character no zone has'; Plant = 'nc28-note-characters-unchecked'; Key = ''; Line = 'no line'; Text = "{0} This host's setup failed: no-capacity m9g.xlarge us_east_2a.`n" }
 )
 foreach ($o in $others) {
-  Use-PvLab -Name "get ($getSec; #0529): With a pending lease, no run due and $($o.Say), written since last_attempt_at, get prints the lease pending, exit 0, with $($o.Line) (plant $($o.Plant))" -Body {
+  $tag = if ($o.Plant) { "plant $($o.Plant)" } else { "no plant: $($o.Why)" }
+  Use-PvLab -Name "get ($getSec; #0529): With a pending lease, no run due and $($o.Say), written since last_attempt_at, get prints the lease pending, exit 0, with $($o.Line) ($tag)" -Body {
     param($lab)
     $lease = Initialize-RrHome -Lab $lab
     Write-PvText -Lab $lab -Path (Get-RrNotePath $lab) -Text ($o.Text -f (Get-PvAgo 30))
@@ -206,7 +214,7 @@ foreach ($o in $others) {
     $want = if ($o.Key) { @{ Line = 'get'; Key = $o.Key } } else { @{} }
     return , (Get-RrProblems -Run $run -Id $lease['id'] @want)
   }
-  Use-PvLab -Name "get --wait ($getSec; #0529): With $($o.Say), written since last_attempt_at, the wait runs to its bound and prints $($o.Line) (plant $($o.Plant))" -Body {
+  Use-PvLab -Name "get --wait ($getSec; #0529): With $($o.Say), written since last_attempt_at, the wait runs to its bound and prints $($o.Line) ($tag)" -Body {
     param($lab)
     $lease = Initialize-RrHome -Lab $lab
     Write-PvText -Lab $lab -Path (Get-RrNotePath $lab) -Text ($o.Text -f (Get-PvAgo 30))
@@ -216,7 +224,7 @@ foreach ($o in $others) {
     Add-RrSeconds $p $run $script:RrShort 40
     return , $p
   }
-  Use-PvLab -Name "create --wait ($createSec; #0529): With $($o.Say), written since last_attempt_at, the wait runs to its bound and prints $($o.Line) (plant $($o.Plant))" -Body {
+  Use-PvLab -Name "create --wait ($createSec; #0529): With $($o.Say), written since last_attempt_at, the wait runs to its bound and prints $($o.Line) ($tag)" -Body {
     param($lab)
     [void](Initialize-RrHome -Lab $lab -State 'none')
     Write-PvText -Lab $lab -Path (Get-RrNotePath $lab) -Text ($o.Text -f (Get-PvAgo 30))

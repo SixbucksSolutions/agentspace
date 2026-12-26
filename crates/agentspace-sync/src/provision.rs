@@ -31,11 +31,15 @@
 //! - **The log's lines are the run's own**, one per step, each landing whole at the end of the
 //!   file; a line that cannot be written after 5 tries 50 ms apart is dropped and changes nothing.
 //!   A reason MUST NOT hold a secret, which no failure message holds.
+//! - **A creation AWS has no host free for goes on in the next zone** ([`end_deploy`]; D206 W7), once
+//!   the run has removed the empty stack its own try left, and never before. A stack that is not
+//!   certainly that one is left, and ends the run.
 //! - **A run that fails leaves the host's `run-refused` note, with its cause** (D195 R4; from v1.14 for
-//!   every cause, D197 W1): `refused` for a step that ended on a command AWS refused, and
-//!   otherwise the step's own word. A run whose pending leases could not all be placed leaves `place`
-//!   and still exits 0. **A run that finds its lock held MUST leave none**, and a failed `resync`,
-//!   `quick failed` and `success failed`, which end nothing, leave none.
+//!   every cause, D197 W1): `refused` for a step that ended on a command AWS refused, `no-capacity`
+//!   for a deploy or a start AWS has no host free for (D206 W7), and otherwise the step's own word. A
+//!   run whose pending leases could not all be placed leaves `place` and still exits 0. **A run that
+//!   finds its lock held MUST leave none**, and a failed `resync`, `quick failed` and `success failed`,
+//!   which end nothing, leave none.
 //! - **The note MUST stay until a run ends with no failure, which removes it as its last act before
 //!   `run done`, or until one fails anew, which writes over it** (D197 W2). A run MUST NOT remove it as
 //!   it begins, but for a note that is not older than its own start, which no reader could tell from
@@ -47,8 +51,9 @@
 //!   record that was `ready` and holds one MAY make a quick start** (D162; `quick.rs`): start and
 //!   wait, record `ready`, place, with no deploy and no ssh, keeping `full_run_at` and the
 //!   fingerprint as read. A quick start that fails is logged `quick failed` and the same run goes on
-//!   in full from step 4. **A run on a record that was `ready` whose fingerprint cannot be made
-//!   MUST log `quick skipped` with why**, whether or not one is recorded (D162 R3). **A full run
+//!   in full from step 4, but for one AWS has no host free for, which ends the run (D206 W7). **A run
+//!   on a record that was `ready` whose fingerprint cannot be made MUST log `quick skipped` with
+//!   why**, whether or not one is recorded (D162 R3). **A full run
 //!   removes both in step 4.2's write, and writes both at its end only when it succeeded and its
 //!   resync logged `resync done`**, in the write of `last_success_at`.
 
@@ -63,7 +68,8 @@ use agentspace_driver_ec2::{PendingPlaced, Unplaced};
 use agentspace_hosts::{Fingerprint, Host, HostKey, HostState, RunLock, SetupCause};
 use agentspace_operator_api::{Aws, CallerLine, Context, Failure, Mode, Remote, Say};
 
-use crate::deploy::{self, full_home, read_hosts};
+use crate::capacity::{self, NotRemoved};
+use crate::deploy::{self, Attempt, FailedDeploy, full_home, read_hosts};
 use crate::fingerprint::NoFingerprint;
 use crate::gpu;
 use crate::patch_wait::PatchOutcome;
@@ -763,13 +769,178 @@ fn place_plain_for(ctx: &Context, env: Env<'_>, key: &HostKey, log: &Log) {
 }
 
 /// Where a run's step fails: its host, the home its registry is in, whether the record was `ready`
-/// as the run began, its log, and the AWS CLI a failed deploy's reason is read with.
+/// as the run began, its log, the AWS CLI a failed deploy's reason is read with, and what it says.
 struct Failing<'a> {
     key: &'a HostKey,
     home: &'a Path,
     was_ready: bool,
     log: &'a Log,
     aws: &'a dyn Aws,
+    say: &'a dyn Say,
+}
+
+/// Step 4's end (operator.md, provision, step 4), for `deployed`, what its deploy at the type `found`, or
+/// at none, came to: the instance's ID, or the failure, logged and recorded by [`deploy_failed`], with the
+/// run's cause. `again` makes a creation once more, as its [`Attempt`] then says.
+///
+/// **A failed `cloudformation deploy` call first reads AWS's reason from the stack's events**
+/// ([`deploy_events::read`](crate::deploy_events::read); D193 X6), and when there is one writes `deploy
+/// aws reason=<the reason>`. **One that says AWS has no host of the type free is acted on** (D206 W7),
+/// with one `deploy full` line ([`tell_full`]):
+/// - **A creation is made again in the next zone**, in the order
+///   [`creation_placement`](crate::zone::creation_placement) gave them, once
+///   [`capacity::remove_own_stack`] has removed the stack this try left, logged `deploy removed
+///   stack=<stack>`, and a new existence check has found none. With every zone full the run ends
+///   `no-capacity`, and no stack is left.
+/// - **A stack that MUST NOT be removed is left**, logged `deploy kept stack=<stack> reason=<why>`, and
+///   one whose removal was asked for and not seen to end is logged `deploy unremoved` in the same form. No
+///   other zone is then tried, and the run ends as for any other failed deploy.
+/// - An update ends the run `no-capacity`, unless its rollback failed too, which a person MUST put
+///   right.
+fn end_deploy(
+    ctx: &Context,
+    env: Env<'_>,
+    at: &Failing<'_>,
+    found: Option<&str>,
+    mut deployed: Result<String, Creation>,
+    again: &dyn Fn(Attempt) -> Result<String, Creation>,
+) -> Result<String, (Failure, SetupCause)> {
+    // A step 4 that failed before it found a type logs no `type` field (pin P24).
+    let type_field = found.map(|t| format!("type={}", log_field(t)));
+    let end = |failed: Creation, cause: SetupCause| {
+        Err((
+            deploy_failed(ctx, env, at, type_field.as_deref(), failed),
+            cause,
+        ))
+    };
+    let Failing { log, aws, say, .. } = *at;
+    let mut full = Vec::new();
+    loop {
+        let failed = match deployed {
+            Ok(instance_id) => {
+                log.line_with("deploy", "done", type_field.as_deref(), None);
+                return Ok(instance_id);
+            }
+            Err(Creation::Deploy(failed)) => failed,
+            // Never `refused`, which is a Run Command's alone: a deploy AWS denies is `deploy`.
+            Err(other) => return end(other, SetupCause::Deploy),
+        };
+        let FailedDeploy {
+            failure,
+            started,
+            mut attempt,
+        } = *failed;
+        let failed = Creation::Failed(failure);
+        let (region, stack) = (attempt.region.clone(), attempt.stack.clone());
+        let Some(operation) = crate::deploy_events::read(aws, &region, &stack, started) else {
+            return end(failed, SetupCause::Deploy);
+        };
+        log.line("deploy", "aws", Some(&operation.reason));
+        if !capacity::is_no_capacity(&operation.reason) || operation.rollback_failed {
+            return end(failed, SetupCause::Deploy);
+        }
+        let Some(creation) = &attempt.creation else {
+            let cause = full_host(at, "deploy", attempt.instance_type.as_deref());
+            return end(failed, cause.unwrap_or(SetupCause::Deploy));
+        };
+        // A creation always has its type.
+        let instance_type = attempt.instance_type.clone().unwrap_or_default();
+        tell_full(at, "deploy", &instance_type, creation.zone.as_deref());
+        full.extend(creation.zone.clone());
+        let stack_field = format!("stack={}", log_field(&stack));
+        let kept = |why: &str| {
+            log.line_with("deploy", "kept", Some(&stack_field), Some(why));
+            say.progress(&format!("Left stack '{stack}' as it is: {why}"), None);
+        };
+        match capacity::remove_own_stack(aws, say, &attempt, &operation) {
+            Ok(()) => {}
+            Err(NotRemoved::Kept(why)) => {
+                kept(&why);
+                return end(failed, SetupCause::Deploy);
+            }
+            Err(NotRemoved::Unremoved(why)) => {
+                log.line_with("deploy", "unremoved", Some(&stack_field), Some(&why));
+                let said = format!("Stack '{stack}' was not seen removed: {why}");
+                say.progress(&said, None);
+                return end(failed, SetupCause::Deploy);
+            }
+        }
+        log.line_with("deploy", "removed", Some(&stack_field), None);
+        if !attempt.go_on() {
+            let message = format!(
+                "agentspace: AWS has no {instance_type} host free in {}; no stack was left.",
+                capacity::in_zones(&full)
+            );
+            let cause = SetupCause::NoCapacity {
+                instance_type,
+                zones: full,
+            };
+            return end(Creation::Failed(step_failed(&message)), cause);
+        }
+        // Somebody else can have made a stack of that name since.
+        match deploy::stack_status(aws, &region, &stack) {
+            Ok(None) => {}
+            Ok(Some(_)) => {
+                kept("A stack of that name was made since the last try.");
+                return end(failed, SetupCause::Deploy);
+            }
+            Err(f) => return end(Creation::Failed(f), SetupCause::Deploy),
+        }
+        if let Some(zone) = attempt.creation.as_ref().and_then(|c| c.zone.as_deref()) {
+            say.progress(&format!("Trying {zone} next..."), None);
+        }
+        deployed = again(attempt);
+    }
+}
+
+/// Logs `<step> full type=<type>[ zone=<zone>]`, and says it, for a deploy or a start AWS had no host of
+/// `instance_type` free for (D206 W7).
+fn tell_full(at: &Failing<'_>, step: &str, instance_type: &str, zone: Option<&str>) {
+    let mut fields = format!("type={}", log_field(instance_type));
+    if let Some(zone) = zone {
+        fields.push_str(&format!(" zone={}", log_field(zone)));
+    }
+    at.log.line_with(step, "full", Some(&fields), None);
+    let zones: Vec<String> = zone.map(str::to_string).into_iter().collect();
+    at.say.progress(
+        &format!(
+            "AWS has no {instance_type} host free in {}.",
+            capacity::in_zones(&zones)
+        ),
+        None,
+    );
+}
+
+/// The cause of `step`'s failure on a host that exists, whose update or start AWS had no host free for
+/// (D206 W7), with [`tell_full`]'s line. Its type is `passed`, the one an update passed, or else the
+/// instance's own, as one read of it says, or else the record's; its zone is the instance's. **The read
+/// is best effort**: one that fails leaves the zone out and MUST NOT change the failure. `None`, and no
+/// line, when no type is known, so the step stays the cause.
+fn full_host(at: &Failing<'_>, step: &str, passed: Option<&str>) -> Option<SetupCause> {
+    let hosts = read_hosts(at.home).ok()?;
+    let record = agentspace_hosts::host_for_keyed(&hosts, at.key)?;
+    let read = crate::zone::host_place(at.aws, record.region(), &record.stack);
+    let (zone, own_type) = read.ok().flatten().unzip();
+    // Only what the note can hold.
+    let zone = zone.filter(|z| agentspace_hosts::is_zone_name(z));
+    let own_type = own_type.flatten().filter(|t| deploy::is_instance_type(t));
+    let instance_type = passed
+        .map(str::to_string)
+        .or(own_type)
+        .or_else(|| record.instance_type.clone())?;
+    tell_full(at, step, &instance_type, zone.as_deref());
+    Some(SetupCause::NoCapacity {
+        instance_type,
+        zones: zone.into_iter().collect(),
+    })
+}
+
+/// [`full_host`] for a start and its wait that failed with `failure`, or `None` when that is not for
+/// want of a free host.
+fn full_start(at: &Failing<'_>, failure: &Failure) -> Option<SetupCause> {
+    capacity::is_no_capacity(&failure.message)
+        .then(|| full_host(at, "start", None))
+        .flatten()
 }
 
 /// Step 4's end for a deploy that failed (operator.md, provision, step 4): **a creation with no
@@ -778,10 +949,7 @@ struct Failing<'a> {
 /// v1.15 one at a GPU type, and an update whose host's zone does not offer its GPU type, answer every
 /// `pending` lease of that model and no other** ([`refuse_gpu_for`]; D206 G6). Then, for every
 /// failure, `deploy failed[ type=<type>] reason=<message>` and the record's failure, as
-/// before v1.11. **A failed `cloudformation deploy` call first reads AWS's reason from the stack's
-/// events** ([`deploy_events::read_reason`](crate::deploy_events::read_reason); D193 X6), and when
-/// there is one writes `deploy aws reason=<the reason>` just before the `deploy failed` line.
-/// Returns the failure the run ends with: a no zone's is
+/// before v1.11. Returns the failure the run ends with: a no zone's is
 /// [`NoZone::failure`](crate::zone::NoZone::failure)'s, and a host zone's
 /// [`HostZone::failure`](crate::zone::HostZone::failure)'s.
 fn deploy_failed(
@@ -808,17 +976,7 @@ fn deploy_failed(
             &at_zone.instance_type,
             Some(&at_zone.zone),
         ),
-        Creation::Failed(_) | Creation::Deploy { .. } => {}
-    }
-    if let Creation::Deploy {
-        region,
-        stack,
-        started,
-        ..
-    } = &failed
-        && let Some(reason) = crate::deploy_events::read_reason(at.aws, region, stack, *started)
-    {
-        at.log.line("deploy", "aws", Some(&reason));
+        Creation::Failed(_) | Creation::Deploy(_) => {}
     }
     let f = failed.into_failure();
     at.log
@@ -1063,17 +1221,29 @@ pub(crate) fn run_keyed(
         None,
     );
 
+    let at = Failing {
+        key,
+        home: &home,
+        was_ready,
+        log: &log,
+        aws,
+        say,
+    };
     // Each step's name in the log is its cause's word.
     let fail = |step: SetupCause, f: Failure| -> Failure {
+        let full = (step == SetupCause::Start)
+            .then(|| full_start(&at, &f))
+            .flatten();
         log.failed(step.word(), &f);
         record_failure_for(&home, key, was_ready, &log);
-        leave_note(&home, key, cause_of(step, &f), &log);
+        leave_note(&home, key, full.unwrap_or_else(|| cause_of(step, &f)), &log);
         f
     };
 
     // The fingerprint, computed once, after step 2's lock and before step 4 (D162 Q3), and the
-    // quick start's choice (D162 Q4, Q5). A quick start that succeeds ends the run here; one that
-    // fails is logged and the run goes on in full from step 4, under the same lock (D162 Q6).
+    // quick start's choice (D162 Q4, Q5). A quick start that succeeds ends the run here, and so does
+    // one AWS has no host free for (D206 W7); any other that fails is logged and the run goes on in
+    // full from step 4, under the same lock (D162 Q6).
     let now_print = crate::fingerprint::compute(ctx, ca_env, platform, seams);
     if quick_start(
         ctx, env, &home, key, was_ready, &now_print, say, aws, seams, platform, &log,
@@ -1083,27 +1253,15 @@ pub(crate) fn run_keyed(
 
     // Step 4: its type found in steps 4.1 to 4.4, then deploy's existence check and steps 1 to 5
     // (never its `sync`) with `-InstanceType` when a type was found, and none otherwise (D68, D71;
-    // pin P26). A step 4 that failed before it found a type logs no `type` field (pin P24).
+    // pin P26).
     let found = find_type_for(ctx, env, &home, key).map_err(|f| fail(SetupCause::Deploy, f))?;
-    let type_field = found.map(|t| format!("type={}", log_field(t)));
     let deployed = deploy::host_stack_creating(ctx, ca_env, key, platform, found, say, aws, seams);
-    let instance_id = match deployed {
-        Ok(instance_id) => instance_id,
-        Err(failed) => {
-            let at = Failing {
-                key,
-                home: &home,
-                was_ready,
-                log: &log,
-                aws,
-            };
-            let f = deploy_failed(ctx, env, &at, type_field.as_deref(), failed);
-            // Never `refused`, which is a Run Command's alone: a deploy AWS denies is `deploy`.
-            leave_note(&home, key, SetupCause::Deploy, &log);
-            return Err(f);
-        }
-    };
-    log.line_with("deploy", "done", type_field.as_deref(), None);
+    let again = |attempt: Attempt| deploy::make(ctx, key, attempt, say, aws, seams);
+    let instance_id =
+        end_deploy(ctx, env, &at, found, deployed, &again).map_err(|(f, cause)| {
+            leave_note(&home, key, cause, &log);
+            f
+        })?;
 
     // Step 5: start and wait, with no push, on the host's platform. A host's deadline hint names
     // its own operator alias, which the step is given (operator.md, From the command line, "What a
@@ -1332,7 +1490,9 @@ fn check_gpu_driver(
 /// `run done`, with no deploy, no ssh, no sign-in line, and the fingerprint and its time kept as
 /// read. `Ok(false)` when the run goes on in full: no choice to make, `quick skipped` with its
 /// reason, or `quick failed` with the start-and-wait's message, or, from v1.15 and after `start done`,
-/// with the GPU driver's check's ([`check_gpu_driver`]). A patch check AWS refused fails
+/// with the GPU driver's check's ([`check_gpu_driver`]). **A start AWS has no host free for is `Err`, and
+/// ends the run** `no-capacity`, since a full run would only ask AWS for the same start again (D206 W7).
+/// A patch check AWS refused fails
 /// nothing here: the host is taken as ready, no note is left, and its warning is one `quick warning`
 /// line after `quick begun` (D195 R5). A record that was not `ready` gets
 /// no `quick` line; one that was `ready` and holds no fingerprint gets `quick skipped` only when
@@ -1428,8 +1588,22 @@ fn start_quickly(
     let instance_id = match started {
         Ok(id) => id,
         Err(f) => {
+            // A quick start is made only on a host that was `ready`.
+            let at = Failing {
+                key,
+                home,
+                was_ready: true,
+                log,
+                aws,
+                say,
+            };
+            let full = full_start(&at, &f);
             log.line("quick", "failed", Some(&f.message));
-            return Ok(false);
+            let Some(cause) = full else {
+                return Ok(false);
+            };
+            leave_note(home, key, cause, log);
+            return Err(f);
         }
     };
     agentspace_run::note_ready_instance(&instance_id);
@@ -1507,7 +1681,8 @@ pub(crate) fn set_gpu_up_of(
 
 /// The cause of a run that `failure` ended at `step` (D195 R4, D197 W1): `refused` when it is a patch
 /// check, or a command of the GPU setup, that AWS refused, at its send or in its result, whatever the
-/// step, and the step itself otherwise.
+/// step, and the step itself otherwise. What AWS has no host free for is [`end_deploy`]'s and
+/// [`full_host`]'s to say.
 fn cause_of(step: SetupCause, failure: &Failure) -> SetupCause {
     if agentspace_box::is_refused_check(&failure.message) {
         SetupCause::Refused
@@ -2064,10 +2239,12 @@ mod tests {
             SetupCause::Gpu,
         ] {
             for message in &refused {
-                assert_eq!(cause_of(step, &step_failed(message)), SetupCause::Refused);
+                let cause = cause_of(step.clone(), &step_failed(message));
+                assert_eq!(cause, SetupCause::Refused);
             }
             for message in &other {
-                assert_eq!(cause_of(step, &step_failed(message)), step, "{message}");
+                let cause = cause_of(step.clone(), &step_failed(message));
+                assert_eq!(cause, step, "{message}");
             }
         }
     }
@@ -2078,7 +2255,7 @@ mod tests {
         let (_dir, home, key, log) = noting("provision-note");
         for cause in SetupCause::ALL {
             let before = agentspace_state::now();
-            leave_note(&home, &key, cause, &log);
+            leave_note(&home, &key, cause.clone(), &log);
             let note = agentspace_hosts::read_run_note(&home, &key).unwrap();
             assert_eq!(note.cause, cause);
             assert!(note.at >= before && note.at <= agentspace_state::now());
@@ -2113,7 +2290,11 @@ mod tests {
     fn a_run_drops_a_note_not_older_than_its_start_and_no_other() {
         const START: i64 = 1_795_075_954;
         let (_dir, home, key, log) = noting("provision-note-as-new");
-        for cause in SetupCause::ALL {
+        let full = SetupCause::NoCapacity {
+            instance_type: "m9g.xlarge".to_string(),
+            zones: vec!["us-east-2a".to_string()],
+        };
+        for cause in SetupCause::ALL.into_iter().chain([full]) {
             for (at, stays) in [
                 (START - 3600, true),
                 (START - 1, true),
@@ -2121,7 +2302,7 @@ mod tests {
                 (START + 1, false),
                 (START + 86_400, false),
             ] {
-                agentspace_hosts::write_run_note(&home, &key, cause, at).unwrap();
+                agentspace_hosts::write_run_note(&home, &key, cause.clone(), at).unwrap();
                 drop_note_as_new(&home, &key, START, &log);
                 let left = agentspace_hosts::read_run_note(&home, &key).map(|n| n.at);
                 assert_eq!(left, stays.then_some(at), "{} {at}", cause.word());
@@ -3010,6 +3191,7 @@ mod tests {
             was_ready: false,
             log: &log,
             aws: &Events::none(),
+            say: &Unheard,
         };
         let f = deploy_failed(
             &ctx,
@@ -3051,6 +3233,18 @@ mod tests {
                 .state,
             HostState::Failed
         );
+    }
+
+    /// A [`Say`] that keeps nothing.
+    struct Unheard;
+
+    impl Say for Unheard {
+        fn mode(&self) -> Mode {
+            Mode::Person
+        }
+        fn progress(&self, _: &str, _: Option<CallerLine>) {}
+        fn warning(&self, _: &str) {}
+        fn detail(&self, _: &str) {}
     }
 
     /// An `aws` that answers every call with `answer` and records each.
@@ -3103,11 +3297,18 @@ mod tests {
         let key = HostKey::linux_arm64(BOX_PROJECT);
         let failed =
             step_failed("agentspace: Stack deploy failed; see the stack events in the console.");
-        let refused = || Creation::Deploy {
-            failure: failed.clone(),
-            region: "us-east-1".to_string(),
-            stack: "agentspace-host-example".to_string(),
-            started: std::time::SystemTime::now(),
+        let refused = || {
+            Creation::Deploy(Box::new(FailedDeploy {
+                failure: failed.clone(),
+                started: std::time::SystemTime::now(),
+                attempt: Attempt {
+                    region: "us-east-1".to_string(),
+                    stack: "agentspace-host-example".to_string(),
+                    instance_type: Some("m9g.8xlarge".to_string()),
+                    creation: None,
+                    overrides: None,
+                },
+            }))
         };
         let events = |reason: &str| {
             let after = agentspace_state::format_time(agentspace_state::now() + 600);
@@ -3126,8 +3327,13 @@ mod tests {
                 was_ready: true,
                 log: &log,
                 aws,
+                say: &Unheard,
             };
-            let f = deploy_failed(&ctx, &no_env, &at, Some("type=m9g.8xlarge"), failed);
+            let again = |_: Attempt| panic!("An update is not made again");
+            let (f, cause) =
+                end_deploy(&ctx, &no_env, &at, Some("m9g.8xlarge"), Err(failed), &again)
+                    .unwrap_err();
+            assert_eq!(cause, SetupCause::Deploy);
             drop(log);
             let lines = std::fs::read_to_string(&path)
                 .unwrap()
@@ -3182,6 +3388,7 @@ mod tests {
             was_ready: true,
             log: &log,
             aws: &Events::none(),
+            say: &Unheard,
         };
         let failed =
             step_failed("agentspace: Stack deploy failed; see the stack events in the console.");

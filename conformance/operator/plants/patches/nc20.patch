@@ -1,0 +1,17 @@
+diff --git a/crates/agentspace-hosts/src/runrefused.rs b/crates/agentspace-hosts/src/runrefused.rs
+index c52bd73..16b2ee1 100644
+--- a/crates/agentspace-hosts/src/runrefused.rs
++++ b/crates/agentspace-hosts/src/runrefused.rs
+@@ -108,10 +108,8 @@ impl SetupCause {
+                 instance_type,
+                 zones,
+             } => {
+-                let zones = match zones.as_slice() {
+-                    [] => String::new(),
+-                    zones => format!(" {}", zones.join(",")),
+-                };
++                let _ = zones;
++                let zones = "";
+                 format!("{NO_CAPACITY}{instance_type}{zones}.")
+             }
+             other => format!("This host's setup failed: {}.", other.word()),

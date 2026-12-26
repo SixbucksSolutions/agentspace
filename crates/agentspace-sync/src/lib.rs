@@ -66,6 +66,7 @@
 #![forbid(unsafe_code)]
 
 mod bootstrap;
+mod capacity;
 mod deploy;
 mod deploy_events;
 mod embedded;
