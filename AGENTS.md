@@ -895,13 +895,13 @@ footprint** (D127: "Yes, all three"; the data is
 turns: 0.25 + 0.25n vCPUs and 4.0 + 1.0n GiB for n agents at once. It replaces D73's footprint and
 D127's per-agent figure; Terry left the choice of option (a) to the architect.
 - **A host MUST be the latest generation of C, M or R class, and T class MUST NOT be used** (Terry,
-  2026-11-30: "I want latest generation of C/M/R class -- T class MUST NOT be used"). **The one
-  exception, from v1.15 (D206 G4), is a lease that asks for a GPU, on `windows/amd64` alone**: its
-  host is `g6` for `l4` and `g6e` for `l40s`, of the size asked for: `xlarge` for `m`, `2xlarge` for
-  `l`, `4xlarge` for `xl` and `8xlarge` for `2xl`. This
+  2026-11-30: "I want latest generation of C/M/R class -- T class MUST NOT be used"). This
   widens D123's M class only. The latest generation in us-east-2 on 2026-11-30 is the 9th
   (`c9g`, `m9g`, `r9g`); no 10th was listed. The class SHOULD be the one whose vCPU-to-memory ratio
-  fits the measured load best: CPU from the p95, memory from the peak (D127).
+  fits the measured load best: CPU from the p95, memory from the peak (D127). **The one exception,
+  from v1.15 (D206 G4), is a lease that asks for a GPU, on `windows/amd64` alone**: its host is `g6`
+  for `l4` and `g6e` for `l40s`, of the size asked for: `xlarge` for `m`, `2xlarge` for `l`,
+  `4xlarge` for `xl` and `8xlarge` for `2xl`.
 - **Cents an hour SHOULD NOT outweigh speed or Terry's time** (Terry, 2026-11-30: "We're messing
   around at single digit cents per hour and I'm spending $200/month on claude so I need to
   remember my time literally is money."). Between two sizes that both fit, the one that keeps

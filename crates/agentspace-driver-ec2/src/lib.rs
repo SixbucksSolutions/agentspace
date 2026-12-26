@@ -333,3 +333,17 @@ pub fn refuse_gpu_unoffered_keyed(
 ) -> Result<Vec<Unplaced>, Failure> {
     pending::refuse_gpu_unoffered(ctx, key, instance_type, host_zone)
 }
+
+/// D206 N3 in a provisioning run (v1.15; driver.md, "Unsatisfiable requests"), beside
+/// [`refuse_unoffered_keyed`]: the GPU setup of the host `key` is not done, and doing it would end the
+/// work of another lease that is `ready` there. It answers `unsatisfiable`, with exactly one reason,
+/// `no_capacity`, which says to release the other leases first, every `pending` lease of the key placed
+/// by this driver that asks for a GPU, of either model. A plain lease stays as it is.
+///
+/// **A lease is refused only while a live `ready` lease of the key holds the host**, judged by the
+/// lease state file as read in that lease's own hold of the lease state lock. With none, the lease
+/// stays `pending` and is not in the result, and the next run MAY set the GPU up. It reads no host
+/// record. Each lease is answered, and the call fails, as [`refuse_unoffered_keyed`]'s.
+pub fn refuse_gpu_held_keyed(ctx: &Context, key: &HostKey) -> Result<Vec<Unplaced>, Failure> {
+    pending::refuse_gpu_held(ctx, key)
+}

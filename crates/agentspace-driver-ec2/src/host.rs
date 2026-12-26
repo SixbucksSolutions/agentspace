@@ -47,6 +47,10 @@
 //!   T4): with none, place MUST answer `pending` and start the provisioning run it starts today,
 //!   `provision -Host <project> [-Platform <os/arch>]`, when one is due. No other answer of the
 //!   table changes.
+//! - **From v1.15, a lease that asks for a GPU MUST NOT be placed at once on a host whose record
+//!   holds no `full_run_at`** (D206 N3): it is `pending`, with a run when one is due, since only a
+//!   full run that succeeded shows that the host's GPU works. A plain lease's answer MUST NOT depend
+//!   on that member.
 //! - **Place MUST decide from `agentspace_hosts::read` under `hosts.lock`, and MUST start every
 //!   write of `hosts.json` from what that read gave, under the same hold** (pins P31 and P38). A
 //!   missing file reads as no records (D128): a lease on a platform the project list approves for
@@ -181,10 +185,12 @@ fn projects_why(e: HostsError) -> &'static str {
 /// `ready` host"), before anything is issued or written.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum OnReady {
-    /// Row 3 while another live `ready` lease holds the host, and row 4: placed on the host at once.
+    /// Row 3 while another live `ready` lease holds the host, and row 4: placed on the host at once,
+    /// unless row 7 applies.
     Ready,
-    /// Rows 1, 2 and 6, and from v1.05 row 3 while nothing holds the host (D153 F1, D156 T4):
-    /// `pending`, and a run started when one is due.
+    /// Rows 1, 2 and 6, from v1.05 row 3 while nothing holds the host (D153 F1, D156 T4), and from
+    /// v1.15 row 7, a GPU lease that rows 3 and 4 would place on a host with no `full_run_at` (D206
+    /// N3): `pending`, and a run started when one is due.
     Pending,
     /// Row 5: `unsatisfiable`, with [`no_capacity_held`]'s message.
     Refused,
@@ -210,9 +216,9 @@ pub(crate) fn holds_host(leases: &[Lease], key: &HostKey, now: i64) -> bool {
 
 /// D66's table, as driver.md's "On a `ready` host" gives it: the first row that applies, and
 /// nothing else. `size` is the request's normalized size, one of `SIZES`, and `gpu` the model it
-/// asks for, or `None`; `instance_type` is the record's; `leases` are the records of the lease state
-/// file, read at `now`; `key` is the lease's host, its project on its platform, whose types alone
-/// judge the host's (pin P28).
+/// asks for, or `None`; `instance_type` is the record's, and `full_run` is whether the record holds a
+/// `full_run_at`; `leases` are the records of the lease state file, read at `now`; `key` is the
+/// lease's host, its project on its platform, whose types alone judge the host's (pin P28).
 ///
 /// **From v1.15 the host meets a lease by its GPU too** (D206 G5; [`meets_lease_on`]): "smaller" in
 /// rows 5 and 6 includes a host with no GPU, or the other model, for a lease that asks for one, and
@@ -224,10 +230,17 @@ pub(crate) fn holds_host(leases: &[Lease], key: &HostKey, now: i64) -> bool {
 /// first lease there, it answers `pending`, and place starts the provisioning run it starts today
 /// when one is due, which starts the host, waits for it, and places the lease. Place still reads
 /// no instance state and makes no AWS call (D21).
+///
+/// **From v1.15, row 7 takes a GPU lease from rows 3 and 4 while the record holds no `full_run_at`**
+/// (D206 N3): it answers `pending`, since only a full run that succeeded writes that member, and a
+/// full run that began, or a person's `deploy`, removes it. So the run that follows is a full
+/// one, which checks the host's GPU before the lease is met. No other answer reads `full_run`: a GPU
+/// lease the held host does not meet is refused all the same, and a plain lease is placed as before.
 fn on_ready(
     size: &str,
     gpu: Option<&str>,
     instance_type: Option<&str>,
+    full_run: bool,
     leases: &[Lease],
     key: &HostKey,
     now: i64,
@@ -245,6 +258,11 @@ fn on_ready(
         return OnReady::Pending;
     };
     let held = holds_host(leases, key, now);
+    // Row 7, from v1.15: a GPU lease that rows 3 and 4 would place on a held host, while no full run
+    // of it is recorded (D206 N3).
+    if held && gpu.is_some() && !full_run && meets_lease_on(platform, have, size, gpu) {
+        return OnReady::Pending;
+    }
     // Row 3: exactly. Placed at once while another live `ready` lease holds the host, and
     // `pending` with a run when due while none does: the project's first lease on the platform
     // waits for the host to take SSH (D153 F1, D156 T4).
@@ -282,6 +300,7 @@ fn decide_on_ready(
         req.size,
         req.gpu,
         host.instance_type.as_deref(),
+        host.full_run_at.is_some(),
         &file.leases,
         key,
         now(),
@@ -1804,7 +1823,8 @@ mod tests {
         lease("pending", project, Some("ec2"), size)
     }
 
-    /// The decision for a lease that asks for no GPU, as every test before v1.15 asks it.
+    /// The decision for a lease that asks for no GPU, as every test before v1.15 asks it, **which MUST
+    /// NOT depend on whether the record holds a `full_run_at`** (D206 N3): each such test shows it.
     fn on_ready(
         size: &str,
         instance_type: Option<&str>,
@@ -1812,7 +1832,10 @@ mod tests {
         key: &HostKey,
         now: i64,
     ) -> OnReady {
-        super::on_ready(size, None, instance_type, leases, key, now)
+        let [with, without] = [true, false]
+            .map(|full_run| super::on_ready(size, None, instance_type, full_run, leases, key, now));
+        assert_eq!(with, without, "A plain lease's answer follows full_run_at");
+        without
     }
 
     fn decide(size: &str, instance_type: Option<&str>, leases: &[Lease]) -> OnReady {
@@ -3098,9 +3121,22 @@ mod tests {
 
     // ---- v1.15: a lease that asks for a GPU (D206 G5; #0545) ----------------------------------
 
-    /// What place decides on `p`'s `windows/amd64` host of `have` for a lease of `size` asking `gpu`.
+    /// What place decides on `p`'s `windows/amd64` host of `have`, whose record holds a `full_run_at`
+    /// as `full_run` says, for a lease of `size` asking `gpu`.
+    fn on_windows_after(
+        size: &str,
+        gpu: Option<&str>,
+        have: &str,
+        full_run: bool,
+        leases: &[Lease],
+    ) -> OnReady {
+        let key = HostKey::new("p", WIN);
+        super::on_ready(size, gpu, Some(have), full_run, leases, &key, NOW)
+    }
+
+    /// The same on a host whose last full run succeeded.
     fn on_windows(size: &str, gpu: Option<&str>, have: &str, leases: &[Lease]) -> OnReady {
-        super::on_ready(size, gpu, Some(have), leases, &HostKey::new("p", WIN), NOW)
+        on_windows_after(size, gpu, have, true, leases)
     }
 
     fn with_gpu(mut l: Lease, gpu: &str) -> Lease {
@@ -3182,6 +3218,7 @@ mod tests {
                 "m",
                 None,
                 Some("g6.xlarge"),
+                true,
                 &[lease_on(AMD, holding("p"))],
                 &HostKey::new("p", AMD),
                 NOW
@@ -3229,6 +3266,134 @@ mod tests {
             assert!(f.starts().is_empty());
             f.nothing_issued();
             assert_eq!((f.registry(), fs::read(&leases).unwrap()), before);
+        }
+    }
+
+    /// D206 N3 as the table: a GPU lease that a held host meets, exactly or as a larger one, is
+    /// `pending` while the record holds no `full_run_at` and `ready` once it does. Every other answer,
+    /// a plain lease's on a GPU host or a plain one and a refused GPU lease's, is the same either way.
+    #[test]
+    fn a_gpu_lease_a_held_host_meets_waits_for_a_full_run_and_no_other_answer_does() {
+        use OnReady::{Pending, Ready, Refused};
+        let held = [lease_on(WIN, holding("p"))];
+        for (have, size, gpu, without, with) in [
+            // Exactly, then larger, on each model.
+            ("g6.2xlarge", "l", Some("l4"), Pending, Ready),
+            ("g6.2xlarge", "m", Some("l4"), Pending, Ready),
+            ("g6e.4xlarge", "xl", Some("l40s"), Pending, Ready),
+            ("g6e.4xlarge", "l", Some("l40s"), Pending, Ready),
+            // Too small, the other model, and no GPU: refused at once.
+            ("g6.2xlarge", "xl", Some("l4"), Refused, Refused),
+            ("g6.2xlarge", "l", Some("l40s"), Refused, Refused),
+            ("m8a.2xlarge", "l", Some("l4"), Refused, Refused),
+            // A plain lease, exactly, larger and smaller.
+            ("g6.2xlarge", "l", None, Ready, Ready),
+            ("g6.2xlarge", "m", None, Ready, Ready),
+            ("g6.2xlarge", "xl", None, Refused, Refused),
+            ("m8a.2xlarge", "l", None, Ready, Ready),
+            ("m8a.2xlarge", "s", None, Ready, Ready),
+            ("m8a.2xlarge", "xl", None, Refused, Refused),
+        ] {
+            for (full_run, want) in [(false, without), (true, with)] {
+                assert_eq!(
+                    on_windows_after(size, gpu, have, full_run, &held),
+                    want,
+                    "{size} {gpu:?} on {have}, full run {full_run}"
+                );
+                // With nothing holding the host, each is `pending` as before.
+                assert_eq!(
+                    on_windows_after(size, gpu, have, full_run, &[]),
+                    Pending,
+                    "{size} {gpu:?} on {have}, full run {full_run}, not held"
+                );
+            }
+        }
+    }
+
+    /// D206 N3 through place, from the record's own `full_run_at`, on both models: with none, a GPU
+    /// lease the held host meets is `pending` and starts one run, a plain one goes on to issue, and one
+    /// the host does not meet is refused. With one, each it meets goes on to issue. No answer writes
+    /// or starts anything else. A lease that goes on to issue is seen here by the CA it then lacks; that
+    /// it ends `ready` is a test only Windows runs (tests/platforms.rs).
+    #[test]
+    fn place_starts_a_run_for_a_gpu_lease_on_a_held_host_with_no_full_run() {
+        enum Want {
+            Issues,
+            Waits,
+            Refused(&'static str),
+        }
+        use Want::{Issues, Refused, Waits};
+        let full_run = r#","full_run_at":"2026-12-25T00:00:00Z"}"#;
+        for (have, gpu, other) in [("g6.2xlarge", "l4", "l40s"), ("g6e.2xlarge", "l40s", "l4")] {
+            for (size, asked, without, with) in [
+                ("l", Some(gpu), Waits, Issues),
+                ("m", Some(gpu), Waits, Issues),
+                ("l", None, Issues, Issues),
+                ("m", None, Issues, Issues),
+                (
+                    "xl",
+                    Some(gpu),
+                    Refused("at a smaller size."),
+                    Refused("at a smaller size."),
+                ),
+                (
+                    "m",
+                    Some(other),
+                    Refused("without that GPU."),
+                    Refused("without that GPU."),
+                ),
+            ] {
+                for (recorded, want) in [(false, without), (true, with)] {
+                    let what = format!("{size} {asked:?} on {have}, full run {recorded}");
+                    let f = fx();
+                    let mut host = ready_m_host(WIN).replace("m8a.xlarge", have);
+                    if recorded {
+                        host = host.strip_suffix('}').unwrap().to_string() + full_run;
+                    }
+                    f.hosts_with(&[&host]);
+                    f.leases(&[holder(ID6, "other", WIN)]);
+                    let leases = f.ctx.state_dir.join("leases.json");
+                    let before = (f.registry(), fs::read(&leases).unwrap());
+                    let mut r = request("other");
+                    r.id = ID2;
+                    r.platform = WIN;
+                    r.profile = the_profile(WIN);
+                    r.size = size;
+                    r.gpu = asked;
+                    let got = place_checked(&f.ctx, &r, &f.detach, ca_passes);
+                    f.nothing_issued();
+                    assert_eq!(fs::read(&leases).unwrap(), before.1, "{what}");
+                    if let Waits = want {
+                        assert_eq!(got.unwrap(), Placed::Pending, "{what}");
+                        let starts = f.starts();
+                        assert_eq!(starts.len(), 1, "{what}");
+                        assert_eq!(starts[0].args, five(WIN), "{what}");
+                        let after = f.host_on(WIN).unwrap();
+                        assert_eq!(after.state, HostState::Ready, "{what}");
+                        assert_eq!(after.instance_type.as_deref(), Some(have), "{what}");
+                        assert_eq!(after.last_success_at, None, "{what}");
+                        // A second one is not due, so it waits too and starts nothing.
+                        let again = place_checked(&f.ctx, &r, &f.detach, ca_passes);
+                        assert_eq!(again.unwrap(), Placed::Pending, "{what}");
+                        assert_eq!(f.starts().len(), 1, "{what}");
+                        continue;
+                    }
+                    match want {
+                        Refused(why) => {
+                            let message = no_capacity_message(got.unwrap());
+                            assert!(message.contains(why), "{what}: {message}");
+                        }
+                        _ => assert!(
+                            got.unwrap_err()
+                                .message
+                                .starts_with("agentspace's certificate authority"),
+                            "{what}: the ready path issues"
+                        ),
+                    }
+                    assert!(f.starts().is_empty(), "{what}");
+                    assert_eq!(f.registry(), before.0, "{what}");
+                }
+            }
         }
     }
 

@@ -462,6 +462,9 @@ pub struct H {
     /// `H::ready_untyped` is a record that predates v0.09, which meets no size.
     pub instance_type: Option<String>,
     pub attempt: Option<i64>,
+    /// The record's `full_run_at`, which a held GPU host needs for place to answer a GPU lease `ready`
+    /// (D206 N3).
+    pub full_run: Option<i64>,
     /// The record's `platform`, written only when it is not `linux/arm64` (state.md, The host
     /// registry; D91, D101), with the stack name D91's table gives it.
     pub platform: Option<String>,
@@ -478,6 +481,7 @@ impl H {
             instance_id: None,
             instance_type: None,
             attempt: None,
+            full_run: None,
             platform: None,
         }
     }
@@ -515,6 +519,11 @@ impl H {
     pub fn attempted_ago(self, secs: i64) -> H {
         let at = now() - secs;
         self.attempt(at)
+    }
+    /// With `full_run_at` this many seconds before now: a host whose last full run succeeded.
+    pub fn full_run_ago(mut self, secs: i64) -> H {
+        self.full_run = Some(now() - secs);
+        self
     }
     pub fn instance(mut self, id: &str) -> H {
         self.instance_id = Some(id.to_string());
@@ -566,6 +575,9 @@ fn record_text(h: &H) -> String {
     }
     if let Some(at) = h.attempt {
         out.push_str(&format!(",\"last_attempt_at\":\"{}\"", iso(at)));
+    }
+    if let Some(at) = h.full_run {
+        out.push_str(&format!(",\"full_run_at\":\"{}\"", iso(at)));
     }
     out.push('}');
     out

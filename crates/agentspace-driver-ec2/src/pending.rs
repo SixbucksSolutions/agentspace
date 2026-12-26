@@ -27,6 +27,9 @@
 //!   answered (pin P20), nor is one that asks for a GPU no run could place (D206 G5).
 //! - **From v1.15 the host MUST meet a lease by its GPU too** (D206 G5), and the message is the one
 //!   place gives for the same lease and host, from the same function.
+//! - **It MUST NOT ask whether the record holds a `full_run_at`, as place does for a GPU lease** (D206
+//!   N3): a run calls it before that run's end writes the member, so asking here would leave every
+//!   host's first GPU lease unplaced. The run has checked the host's GPU by then.
 //! - **A record with no `instance_type`, or with one the map does not hold, MUST leave every lease
 //!   it does not meet `pending`, written nothing, whatever leases hold the host**, since it is not
 //!   known to be smaller than any lease (architect, 2026-11-23, for v0.09-T03, pin P40).
@@ -51,7 +54,7 @@ use crate::sizes::{
 };
 use crate::text::{
     failure, no_capacity_gpu_host_zone, no_capacity_gpu_no_zone, no_capacity_no_place,
-    with_leftovers,
+    no_capacity_without_gpu, with_leftovers,
 };
 use crate::{PendingFailure, PendingPlaced, Unplaced};
 
@@ -330,7 +333,7 @@ pub fn refuse_unoffered(
         r.gpu.is_none()
             && instance_type_on(platform, &r.size).is_some_and(|t| !offered.iter().any(|o| o == t))
     };
-    refuse_each(ctx, key, &unoffered, &|r| {
+    refuse_each(ctx, key, &|_| true, &unoffered, &|r| {
         no_capacity_no_place(&r.project, &r.size)
     })
 }
@@ -361,17 +364,42 @@ pub fn refuse_gpu_unoffered(
     let of_model = |r: &Record| {
         r.gpu.as_deref() == Some(gpu) && lease_type_on(platform, &r.size, Some(gpu)).is_some()
     };
-    refuse_each(ctx, key, &of_model, &|r| match host_zone {
+    refuse_each(ctx, key, &|_| true, &of_model, &|r| match host_zone {
         None => no_capacity_gpu_no_zone(&r.project, &r.size, gpu, asked),
         Some(zone) => no_capacity_gpu_host_zone(&r.project, &r.size, gpu, zone, asked),
     })
 }
 
+/// D206 N3 in a provisioning run (v1.15; driver.md, "Unsatisfiable requests"): answers
+/// `unsatisfiable` every `pending` lease of the host `key` that asks for a GPU, of either model, with
+/// exactly one reason, `no_capacity`, and [`no_capacity_without_gpu`]'s message for its own project,
+/// size and GPU. The run calls it when the host's GPU setup is not done and cannot be, since it would
+/// end the work of another lease that is `ready` there.
+///
+/// **A lease is refused only while a live `ready` lease holds the host** ([`holds_host`]) in the file
+/// read in that lease's own hold of the lease state lock, so once the last such lease is released or
+/// has expired the rest stay `pending`, and the next run sets the GPU up. A plain lease and a lease no
+/// run could place are left. Each lease is answered as [`refuse_unoffered`] answers one, and the call
+/// fails as a whole as it does.
+pub fn refuse_gpu_held(ctx: &Context, key: &HostKey) -> Result<Vec<Unplaced>, Failure> {
+    let platform = key.platform.as_str();
+    let held = |leases: &[Record]| holds_host(leases, key, now());
+    let asks_gpu = |r: &Record| {
+        r.gpu.is_some() && lease_type_on(platform, &r.size, r.gpu.as_deref()).is_some()
+    };
+    refuse_each(ctx, key, &held, &asks_gpu, &|r| {
+        no_capacity_without_gpu(&r.project, &r.size, r.gpu.as_deref().unwrap_or_default())
+    })
+}
+
 /// Refuses each `pending` lease of the host `key` that `which` takes, with `message`'s text for it,
-/// one per hold of the lease state lock, for [`refuse_unoffered`] and [`refuse_gpu_unoffered`].
+/// one per hold of the lease state lock, for [`refuse_unoffered`], [`refuse_gpu_unoffered`] and
+/// [`refuse_gpu_held`]. `still` is asked of the file's records as read in each hold, before a lease is
+/// taken in it, and the first hold in which it is false ends the call, with nothing refused there.
 fn refuse_each(
     ctx: &Context,
     key: &HostKey,
+    still: &dyn Fn(&[Record]) -> bool,
     which: &dyn Fn(&Record) -> bool,
     message: &dyn Fn(&Record) -> String,
 ) -> Result<Vec<Unplaced>, Failure> {
@@ -386,6 +414,9 @@ fn refuse_each(
     loop {
         let guard = agentspace_state::lock(&ctx.state_dir).map_err(store_failure)?;
         let mut file = agentspace_state::read(&ctx.state_dir).map_err(store_failure)?;
+        if !still(&file.leases) {
+            break;
+        }
         let Some(index) = file
             .leases
             .iter()
@@ -1593,6 +1624,205 @@ mod tests {
             crate::sizes::resize_target_keyed(&after, &key),
             Some("m8a.4xlarge")
         );
+    }
+
+    /// D206 N3's rule is place's alone: a run places a GPU lease on a host whose record holds no
+    /// `full_run_at`, as every host's does until its first full run ends.
+    #[test]
+    fn a_gpu_lease_is_tried_on_a_host_with_no_full_run_recorded() {
+        let dir = tempfile::tempdir().unwrap();
+        let c = ctx(dir.path());
+        let key = HostKey::new("other", WIN);
+        for held in [false, true] {
+            other_windows(&c, "g6.2xlarge");
+            let registry = hosts::read(&c.home).unwrap();
+            assert_eq!(registry.hosts[0].full_run_at, None);
+            let mut leases = vec![waits(A, "l", Some("l4")), waits(B, "m", Some("l4"))];
+            if held {
+                leases.push(holds_windows());
+            }
+            write_state(&c, &leases);
+            let done = super::place_pending(&c, &key).unwrap();
+            assert_eq!(kinds(&done), [("failed", A), ("failed", B)], "held {held}");
+        }
+    }
+
+    /// T1, contract and driver.md's bytes.
+    fn without_that_gpu(size: &str, gpu: &str) -> String {
+        format!(
+            "No capacity can be found for project 'other' at size '{size}' with GPU '{gpu}': its host is serving other leases without that GPU. Release them first."
+        )
+    }
+
+    /// D206 N3: while another live `ready` lease holds the host, every `pending` GPU lease of the key
+    /// that a run could place is refused, of either model, each with its own size and GPU, whatever the
+    /// host's record says, and every other record is left byte for byte.
+    #[test]
+    fn a_held_host_whose_gpu_cannot_be_set_up_refuses_every_gpu_lease_and_no_other() {
+        const OTHERS: &str = "af2a9c1e-5b7d-4a60-8c11-0d2e4f6a8b90";
+        const DRIVERS: &str = "bf2a9c1e-5b7d-4a60-8c11-0d2e4f6a8b90";
+        const LINUX: &str = "cf2a9c1e-5b7d-4a60-8c11-0d2e4f6a8b90";
+        const ODD: &str = "df2a9c1e-5b7d-4a60-8c11-0d2e4f6a8b90";
+        let dir = tempfile::tempdir().unwrap();
+        let c = ctx(dir.path());
+        let path = write_state(
+            &c,
+            &[
+                holds_windows(),
+                waits(A, "m", Some("l4")),
+                waits(B, "xl", None),
+                waits(C, "2xl", Some("l40s")),
+                on(AMD, pending_sized(LINUX, "other", Some("ec2"), "m")),
+                waits(ODD, "xs", Some("l4")),
+                waits(OTHERS, "m", Some("l4")).replace(r#""other""#, r#""another""#),
+                waits(DRIVERS, "m", Some("l4")).replace(r#""driver":"ec2""#, r#""driver":"x""#),
+                waits(E, "xl", Some("l4")),
+            ],
+        );
+        let before = records(&path);
+        // No host record exists at all, so none is read.
+        let key = HostKey::new("other", WIN);
+        let done = refuse_gpu_held(&c, &key).unwrap();
+        assert_eq!(
+            answered(&done),
+            [("refused", A), ("refused", C), ("refused", E)]
+        );
+        assert_eq!(
+            records(&path),
+            answered_with(
+                &before,
+                &[
+                    (A, &without_that_gpu("m", "l4")),
+                    (C, &without_that_gpu("2xl", "l40s")),
+                    (E, &without_that_gpu("xl", "l4")),
+                ]
+            )
+        );
+        assert!(!c.home.join(".agentspace").join("hosts.json").exists());
+        // A second call finds none left, and writes nothing.
+        let written = fs::read(&path).unwrap();
+        assert!(refuse_gpu_held(&c, &key).unwrap().is_empty());
+        assert_eq!(fs::read(&path).unwrap(), written);
+    }
+
+    /// The function's public name does the same, for the run that calls it (#0550).
+    #[test]
+    fn the_public_refusal_for_a_held_host_is_this_one() {
+        let dir = tempfile::tempdir().unwrap();
+        let c = ctx(dir.path());
+        let path = write_state(&c, &[holds_windows(), waits(A, "m", Some("l40s"))]);
+        let before = records(&path);
+        let done = crate::refuse_gpu_held_keyed(&c, &HostKey::new("other", WIN)).unwrap();
+        assert_eq!(answered(&done), [("refused", A)]);
+        assert_eq!(
+            records(&path),
+            answered_with(&before, &[(A, &without_that_gpu("m", "l40s"))])
+        );
+    }
+
+    /// Nothing is refused, and no byte written, while no live `ready` lease of the project on the
+    /// platform holds the host: with none at all, an expired one, a `pending` one, and one of another
+    /// platform or another project.
+    #[test]
+    fn a_gpu_lease_is_not_refused_while_no_live_ready_lease_holds_the_host() {
+        let dir = tempfile::tempdir().unwrap();
+        let c = ctx(dir.path());
+        let expired = on(WIN, ready(HELD, "other", -1));
+        let another_platform = ready(HELD, "other", 3600);
+        let another_project = on(WIN, ready(HELD, "another", 3600));
+        for (what, other) in [
+            ("none", None),
+            ("expired", Some(expired)),
+            ("pending", Some(waits(HELD, "m", None))),
+            ("another platform's", Some(another_platform)),
+            ("another project's", Some(another_project)),
+        ] {
+            let mut leases = vec![waits(A, "m", Some("l4")), waits(C, "l", Some("l40s"))];
+            leases.extend(other);
+            let path = write_state(&c, &leases);
+            let written = fs::read(&path).unwrap();
+            let done = refuse_gpu_held(&c, &HostKey::new("other", WIN)).unwrap();
+            assert!(done.is_empty(), "{what}");
+            assert_eq!(fs::read(&path).unwrap(), written, "{what}");
+        }
+    }
+
+    /// Each lease is judged by the file read in its own hold: once the lease that held the host is gone
+    /// between two holds, the leases not yet judged stay `pending`. The first lease's own files cannot
+    /// go, so its hold writes nothing over the file changed meanwhile.
+    #[test]
+    fn a_hold_that_finds_the_host_no_longer_held_refuses_nothing_more() {
+        let dir = tempfile::tempdir().unwrap();
+        let c = ctx(dir.path());
+        let key = HostKey::new("other", WIN);
+        let waiting = [waits(A, "m", Some("l4")), waits(C, "m", Some("l40s"))];
+        let [a, b] = waiting.clone();
+        let path = write_state(&c, &[holds_windows(), a, b]);
+        let aliases = c.ssh_dir.join("agentspace.d");
+        fs::create_dir_all(&aliases).unwrap();
+        fs::write(
+            aliases.join("agentspace-other-3f2a9c1e"),
+            b"# a person's file\n",
+        )
+        .unwrap();
+        let asks_gpu_as_the_holder_goes = |r: &Record| {
+            // The first hold has read the file by now, and the next one reads it again.
+            write_state(&c, &waiting);
+            r.gpu.is_some()
+        };
+        let done = refuse_each(
+            &c,
+            &key,
+            &|leases| holds_host(leases, &key, now()),
+            &asks_gpu_as_the_holder_goes,
+            &|_| "Why.".to_string(),
+        )
+        .unwrap();
+        assert_eq!(answered(&done), [("failed", A)]);
+        assert!(records(&path).iter().all(|r| r.state == "pending"));
+        assert_eq!(records(&path).len(), 2);
+    }
+
+    /// Its leftovers and failures are [`refuse_unoffered`]'s: a killed placement's files go first, one
+    /// that cannot go leaves that lease `pending` and stops no other, and a key that is not valid
+    /// refuses nothing.
+    #[test]
+    fn a_held_hosts_refusal_removes_leftovers_and_one_failure_stops_no_other() {
+        let dir = tempfile::tempdir().unwrap();
+        let c = ctx(dir.path());
+        let path = write_state(
+            &c,
+            &[
+                holds_windows(),
+                waits(A, "m", Some("l4")),
+                waits(B, "m", Some("l4")),
+            ],
+        );
+        let before = records(&path);
+        let aliases = c.ssh_dir.join("agentspace.d");
+        fs::create_dir_all(&aliases).unwrap();
+        let foreign = aliases.join("agentspace-other-3f2a9c1e");
+        fs::write(&foreign, b"# a person's file\n").unwrap();
+        let folder = c.home.join(".agentspace").join("leases").join(B);
+        fs::create_dir_all(&folder).unwrap();
+        fs::write(folder.join("id_ed25519"), b"k").unwrap();
+        let done = refuse_gpu_held(&c, &HostKey::new("other", WIN)).unwrap();
+        assert_eq!(answered(&done), [("failed", A), ("refused", B)]);
+        assert_eq!(done[0].message(), Some(crate::text::FOREIGN_ALIAS));
+        assert!(foreign.exists());
+        assert!(!folder.exists());
+        assert_eq!(
+            records(&path),
+            answered_with(&before, &[(B, &without_that_gpu("m", "l4"))])
+        );
+        let written = fs::read(&path).unwrap();
+        for key in [
+            HostKey::new("other", "windows/amd64/v3"),
+            HostKey::new("Other", WIN),
+        ] {
+            assert!(refuse_gpu_held(&c, &key).is_err());
+        }
+        assert_eq!(fs::read(&path).unwrap(), written);
     }
 
     /// swimcoach's record alone, `ready` at `m9g.xlarge`.

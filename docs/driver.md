@@ -393,7 +393,7 @@ driver's release step also appends one line to `release.log` in it
 |---|---|---|
 | `ready` | Host alias, user, expires at | The lease's credential and alias are in place, and a connection through the alias is expected to succeed until the expiry. From v1.05, the host takes SSH now (D153 F1) |
 | `unsatisfiable` | Reasons, 1 to 4 | The request cannot be met as asked ([Unsatisfiable requests](#unsatisfiable-requests)). Nothing was issued |
-| `pending` | None | Accepted, not yet ready. No credential has been issued. The prototype's driver never answers it; the EC2 driver answers it from v0.07 for a project whose host is not `ready`, and from v0.09 for one whose `ready` host is to be resized for it, or has no recorded type the map holds, or that has a `pending` lease already, and from v1.05 for a lease exactly its `ready` host's size while no other live `ready` lease of the project on the platform holds the host (D153 F1, D156 T4; [Where it places a lease](#where-it-places-a-lease)) |
+| `pending` | None | Accepted, not yet ready. No credential has been issued. The prototype's driver never answers it; the EC2 driver answers it from v0.07 for a project whose host is not `ready`, and from v0.09 for one whose `ready` host is to be resized for it, or has no recorded type the map holds, or that has a `pending` lease already, and from v1.05 for a lease exactly its `ready` host's size while no other live `ready` lease of the project on the platform holds the host (D153 F1, D156 T4; [Where it places a lease](#where-it-places-a-lease)), and from v1.15 for a lease that asks for a GPU on a host with no full run recorded ([On a `ready` host](#on-a-ready-host), row 7) |
 
 - **From v1.13, place MAY also answer that the project is unknown** (D191 U1; architect, 2026-12-23, for
   v1.13-T01, pin N2), which is no state, since no lease is made: agentspace does not know the project, as
@@ -1072,6 +1072,24 @@ cannot meet, and never be met by something else (D5).**
     No capacity for project '<project>' at size '<size>' with GPU '<gpu>': no zone of agentspace's current region offers that GPU at size '<asked>', the largest the waiting leases ask.
     No capacity for project '<project>' at size '<size>' with GPU '<gpu>': its host is in zone '<zone>', which does not offer that GPU at size '<asked>', the largest the waiting leases ask.
     ```
+- **From v1.15 the EC2 driver also answers `no_capacity` for the `pending` leases that ask for a GPU
+  on a host whose GPU setup another lease stands in the way of** (D206 N3). A run MUST NOT install a
+  part of that setup, or restart the host, while another lease is `ready` there, so when a part does
+  not work on such a host the run calls the driver's `refuse_gpu_held_keyed` for it, and then fails.
+  **It answers `unsatisfiable`, with exactly one reason, `no_capacity`, every `pending` lease of the
+  host's project on its platform, placed by this driver, that asks for a GPU and that some run could
+  place, of either model**, and MUST leave every other record as it is, so no lease that asks for no
+  GPU waits behind one that cannot be met.
+  - **Each lease MUST be refused only while a live `ready` lease of the project on the platform holds
+    the host**, by the words of [On a `ready` host](#on-a-ready-host), in the file read in that lease's
+    own hold of the lease state lock. Once none does, the leases not yet answered stay `pending` and
+    are not in the result, and the next run MAY set the GPU up.
+  - **The message is the one [On a `ready` host](#on-a-ready-host) gives a lease whose GPU the host
+    does not have, byte for byte**, for the lease's own project, size and GPU, though the host may be
+    of the model asked for: its GPU cannot be used until the other leases are released.
+  - **It answers each lease as `refuse_unoffered_keyed` does**, and its failures are that function's.
+    It reads no host record and calls no backend, and a lease so answered MUST NOT be tried again,
+    by the same rule.
 - **A driver MUST NOT swap one value for another,** whether it is the platform, the profile or
   the size, however close a match it has.
 - **A host larger than the size asked for meets the request, and is not a swap (D66).** D5 forbids
@@ -1597,7 +1615,7 @@ sections that follow, means that the list approves the lease's platform for the 
 
 | The project's host on the lease's platform | Place answers | Issues | Starts |
 |---|---|---|---|
-| A record in state `ready` | By the size asked for, the host's `instance_type` and the project's other live `ready` leases on the platform, as [On a `ready` host](#on-a-ready-host) says: `ready`, `pending` or `unsatisfiable`. A `ready` answer carries the host's key lines in the alias (D47): every host's, swimcoach's since v1.0-T04 included (D128), are [state.md, A lease alias for a host](state.md#a-lease-alias-for-a-host)'s, whose host-key name is the host's own from D91's table: `agentspace-host.<project>` on `linux/arm64`, and `agentspace-host.<project>.<os>-<arch>` on any other platform, `agentspace-host.<host name>` in both cases, which `HostKeyAlias` and `UserKnownHostsFile` name, while the lease alias itself is unchanged (architect, 2026-11-26, for v0.12-T01, pins P7 and P12) | For `ready`, the credential and the alias, by [How it places a lease](#how-it-places-a-lease); otherwise nothing | For `pending`, a run when one is due ([Starting a provisioning run](#starting-a-provisioning-run)): a resizing run for a lease the host is to be resized for, and from v1.05 the provisioning run that starts the host for a lease exactly its size that no other live `ready` lease holds (D153 F1, D156 T4); otherwise nothing |
+| A record in state `ready` | By the size asked for, the host's `instance_type` and the project's other live `ready` leases on the platform, as [On a `ready` host](#on-a-ready-host) says: `ready`, `pending` or `unsatisfiable`. A `ready` answer carries the host's key lines in the alias (D47): every host's, swimcoach's since v1.0-T04 included (D128), are [state.md, A lease alias for a host](state.md#a-lease-alias-for-a-host)'s, whose host-key name is the host's own from D91's table: `agentspace-host.<project>` on `linux/arm64`, and `agentspace-host.<project>.<os>-<arch>` on any other platform, `agentspace-host.<host name>` in both cases, which `HostKeyAlias` and `UserKnownHostsFile` name, while the lease alias itself is unchanged (architect, 2026-11-26, for v0.12-T01, pins P7 and P12) | For `ready`, the credential and the alias, by [How it places a lease](#how-it-places-a-lease); otherwise nothing | For `pending`, a run when one is due ([Starting a provisioning run](#starting-a-provisioning-run)): a resizing run for a lease the host is to be resized for, and from v1.05 the provisioning run that starts the host for a lease exactly its size that no other live `ready` lease holds (D153 F1, D156 T4), and from v1.15 the full run that a lease asking for a GPU waits for ([On a `ready` host](#on-a-ready-host), row 7); otherwise nothing |
 | A record in state `creating` or `failed` | `pending` | Nothing | A provisioning run, when one is due ([Starting a provisioning run](#starting-a-provisioning-run)) |
 | No record, and the project list approves the lease's platform for the project | `pending` | Nothing | It adds the host's record, state `creating`, and starts a provisioning run when one is due |
 | No record, and the project's entry on the project list does not approve the lease's platform | `unsatisfiable`, with one reason, `no_capacity` (D91), and the message below | Nothing | Nothing, and writes nothing to the host registry |
@@ -1681,7 +1699,8 @@ sections that follow, means that the list approves the lease's platform for the 
 #### On a `ready` host
 
 **From v0.09, place decides a supported request for a project whose record is `ready` by four
-things** (D66, D67, and D71's pins):
+things** (D66, D67, and D71's pins), **and from v1.15, for a lease that asks for a GPU alone, by a
+fifth**, whether the record holds a `full_run_at` (row 7):
 - **The size asked for**, the request's normalized size, which is one of `SIZES` and has a type
   in the host's platform's column (an unsupported size, `xs` on `windows/amd64` among them, never
   reaches here; D131), **and from v1.15 the GPU asked for with it, or that none is** (D206 G5).
@@ -1721,11 +1740,12 @@ applies, and by nothing else:**
 |---|---|---|---|---|
 | 1 | The project has a `pending` lease that a run would place | `pending` | `last_attempt_at`, only when a run is due, and never `state` | A run, when one is due ([Starting a provisioning run](#starting-a-provisioning-run)) |
 | 2 | The record has no `instance_type`, or one the map does not hold | `pending`, whatever other leases hold the host | `last_attempt_at`, only when a run is due, and never `state` | A run, when one is due |
-| 3a | Exactly, and another live `ready` lease of the project exists, whether or not a run holds the host's `provision.lock` | `ready`, as before v0.09 | Nothing | Nothing |
+| 3a | Exactly, and another live `ready` lease of the project exists, whether or not a run holds the host's `provision.lock`, and row 7 does not apply | `ready`, as before v0.09 | Nothing | Nothing |
 | 3b | Exactly, and no other live `ready` lease of the project exists (from v1.05) | `pending` | `last_attempt_at`, only when a run is due, and never `state` | A provisioning run, when one is due |
-| 4 | Larger, and another live `ready` lease of the project exists | `ready`, on the larger host | Nothing | Nothing |
+| 4 | Larger, and another live `ready` lease of the project exists, and row 7 does not apply | `ready`, on the larger host | Nothing | Nothing |
 | 5 | Smaller, and another live `ready` lease of the project exists | `unsatisfiable`, with one reason, `no_capacity`, and the message below | Nothing | Nothing |
 | 6 | Larger or smaller, and no other live `ready` lease | `pending` | `last_attempt_at`, only when a run is due, and never `state` | A resizing run, when one is due |
+| 7 | Exactly or larger, and another live `ready` lease of the project exists, the lease asks for a GPU, and the record holds no `full_run_at` (from v1.15) | `pending` | `last_attempt_at`, only when a run is due, and never `state` | A provisioning run, when one is due |
 
 - **Row 1: while the project has any `pending` lease, every new lease of it is `pending`, whatever
   the rest of the table says, and the run places it** (D66; architect, 2026-11-23, for v0.09-T01,
@@ -1772,8 +1792,8 @@ applies, and by nothing else:**
     chooses, and place and the driver are unchanged ([operator.md, The quick
     start](operator.md#the-quick-start)).
   - **Row 3a: with one, the host is running**, held by that lease's session, so place answers
-    `ready` at once. A live `ready` lease is read as the bullets above define it: stored `ready`
-    and not expired, of the project on the request's platform, of any driver; a `pending`, an
+    `ready` at once, but for row 7's lease. A live `ready` lease is read as the bullets above define
+    it: stored `ready` and not expired, of the project on the request's platform, of any driver; a `pending`, an
     expired, a `released` and an `unsatisfiable` lease do not hold the host, nor does a lease of
     another project or on another platform.
 - **Row 3a places a lease at exactly the host's type at once, even while a run holds the
@@ -1785,7 +1805,8 @@ applies, and by nothing else:**
   passes no type and the host is not resized under it. **Wholly after**, the record has no type
   until the run's read-back writes the type the host has, so the `create` answers `pending` by
   row 2, or, once the type is written, is placed on a host already at it, by row 3a, or from
-  v1.05 by row 3b when no other live `ready` lease holds the host.
+  v1.05 by row 3b when no other live `ready` lease holds the host. **From v1.15 a lease that asks
+  for a GPU then meets row 7 until the run ends**, since the same step removed `full_run_at` too.
 - **A record with no `instance_type` answers row 2, and from v0.12-T06 `agentspace-operator
   retire` relies on it** (D104; [operator.md, retire](operator.md#retire), step 5; architect,
   2026-11-28, for v0.12-T06, pin P16): it removes the record's type under the lease state lock
@@ -1799,7 +1820,23 @@ applies, and by nothing else:**
   is due, and what is written, are [Starting a provisioning run](#starting-a-provisioning-run)'s
   steps 2 to 5, for a `ready` record: it writes only `last_attempt_at`, removing `last_success_at`
   in the same write (D77), and its `state` stays `ready` (D48). A run that is not due leaves the lease `pending`, and a later `get` starts one
-  ([`check_pending`](#check_pending)). Rows 1, 2 and, from v1.05, 3b start a run the same way.
+  ([`check_pending`](#check_pending)). Rows 1, 2 and, from v1.05, 3b, and from v1.15 row 7, start
+  a run the same way.
+- **Row 7, from v1.15: a lease that asks for a GPU MUST NOT be placed at once on a host whose record
+  holds no `full_run_at`** (D206 N3), though the host is held and meets it. Only a full run that
+  succeeded writes that member, and every full run, and every person's `deploy`, removes it before it
+  changes the host's stack ([state.md, The host registry](state.md#the-host-registry)). So with
+  none, nothing shows that the host's GPU setup worked as the host now is. Place answers `pending`,
+  and starts a run when one is due, which is a full one, since a quick start needs that member.
+  - **A lease the held host does not meet is refused by row 5 all the same**, and **a lease that asks
+    for no GPU MUST be placed as before, whatever the record holds**: no row but this one reads
+    `full_run_at`. A lease left `pending` by row 7 is one a run would place, so row 1 then holds
+    each new lease of the project `pending` until that run ends.
+  - **[`place_pending`](#place_pending) MUST NOT take this rule**: a run calls it before its own end
+    writes `full_run_at`, so there the rule would leave every host's first such lease unplaced.
+  - **The accepted cost** (architect, 2026-12-25, for #0545): a full run whose `resync` failed
+    succeeds without writing `full_run_at`, so on such a host each new lease that asks for a GPU
+    gets one more full run.
 - **Row 5: a smaller host, with another live `ready` lease, is refused at once** (D66). Resizing a
   running host stops it (D39, D40), which ends every session on it, and waiting could last the
   other lease's whole TTL, up to 24 hours (D24).
@@ -1936,14 +1973,16 @@ own host, its project's on its platform:**
   at exactly the size asked for and no other live `ready` lease of the project holds it (D66, D67).
   **From v1.05, also when its row 3b answers `pending`**: the host is at exactly the size asked
   for and no other live `ready` lease of the project holds it, so the run starts the host and
-  places the lease (D153 F1, D156 T4). Place for a `ready` record answers by that table, and
-  starts nothing in any other row ([Where it places a lease](#where-it-places-a-lease)).
+  places the lease (D153 F1, D156 T4). **From v1.15, also when its row 7 answers `pending`**: the
+  lease asks for a GPU, and no full run of the host is recorded. Place for a `ready` record answers
+  by that table, and starts nothing in any other row ([Where it places a lease](#where-it-places-a-lease)).
 - **From `check_pending`,** for the same projects, and also for a project whose record is `ready`
   (pin P3, architect, 2026-11-20, for v0.07-T01; D48): a lease left `pending` on a `ready` host is
   placed by the next run, never by `get`. Before v1.05 such a lease was one a run's
   `place_pending` could not place, or one [On a `ready` host](#on-a-ready-host)'s rows 1, 2 or 6
   answered; **from v1.05 it is also a project's first live lease on its `ready` host**, answered
-  `pending` by row 3b (D153 F1, D156 T4), whose run was not due at place or whose start failed.
+  `pending` by row 3b (D153 F1, D156 T4), whose run was not due at place or whose start failed,
+  and from v1.15 one answered by row 7, the same way.
 
 A person MAY run `provision -Host <project>`, with `-Platform <platform>` for a host off
 `linux/arm64`, by hand as well.
@@ -1970,7 +2009,7 @@ write leaves the registry as it was.
    here, after this read ([Where it places a lease](#where-it-places-a-lease)), and reads only.
    **From place, for a `ready` record, [On a `ready` host](#on-a-ready-host)'s decision comes here
    too**, with its read of the lease state file; steps 2 to 5 follow only for its rows 1, 2 and 6,
-   and from v1.05 3b, and every other row writes nothing and starts nothing.
+   from v1.05 3b and from v1.15 7, and every other row writes nothing and starts nothing.
 2. **It decides whether a run is due, by reads alone.** A run is due only when no program holds the
    host's `provision.lock`, and either the record's `last_attempt_at` is absent or at least 5
    minutes before now, or the run that started at `last_attempt_at` succeeded (D77; architect,

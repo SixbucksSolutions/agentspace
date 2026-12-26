@@ -732,8 +732,10 @@ fn each_size_is_exact_at_its_own_type_in_the_platforms_column() {
     }
 }
 
-/// D206 G5 (#0545): on a GPU host that another live `ready` lease holds, a lease that asks for its
-/// model and a plain one are each given a credential at once, and start nothing.
+/// D206 G5 and N3 (#0545): on a GPU host that another live `ready` lease holds and whose last full run
+/// succeeded, a lease that asks for its model and a plain one are each given a credential at once, and
+/// start nothing. With no full run recorded, the plain one still is, and the one that asks for the GPU
+/// is `pending`, with one run started and nothing issued.
 #[test]
 fn a_held_gpu_host_places_a_lease_of_its_own_model_and_a_plain_one() {
     for (instance_type, gpu) in [("g6.4xlarge", "l4"), ("g6e.4xlarge", "l40s")] {
@@ -743,16 +745,29 @@ fn a_held_gpu_host_places_a_lease_of_its_own_model_and_a_plain_one() {
             ("s", None),
             ("xl", None),
         ] {
-            let (fx, detach) = world();
-            fx.write_project_entries(&[PE::approving(PROJECT, &[WIN])]);
-            fx.write_hosts(&[H::ready(PROJECT).on(WIN).typed(instance_type)]);
-            hold_on(&fx, &[WIN]);
-            let d = fx.driver_with(&detach);
-            let mut r = fx.request_for(PROJECT, ID, WIN, "agent-windows", size, 3600);
-            r.gpu = asked;
-            let got = d.place(&fx.ctx, &r);
-            assert_ready_on(&fx, got, ID, WIN);
-            assert_eq!(detach.count(), 0, "{size} {asked:?} on {instance_type}");
+            for full_run in [true, false] {
+                let what = format!("{size} {asked:?} on {instance_type}, full run {full_run}");
+                let (fx, detach) = world();
+                fx.write_project_entries(&[PE::approving(PROJECT, &[WIN])]);
+                let mut host = H::ready(PROJECT).on(WIN).typed(instance_type);
+                if full_run {
+                    host = host.full_run_ago(3600);
+                }
+                fx.write_hosts(&[host]);
+                hold_on(&fx, &[WIN]);
+                let d = fx.driver_with(&detach);
+                let mut r = fx.request_for(PROJECT, ID, WIN, "agent-windows", size, 3600);
+                r.gpu = asked;
+                let got = d.place(&fx.ctx, &r);
+                if full_run || asked.is_none() {
+                    assert_ready_on(&fx, got, ID, WIN);
+                    assert_eq!(detach.count(), 0, "{what}");
+                } else {
+                    assert!(matches!(got, Ok(Placed::Pending)), "{what}: {got:?}");
+                    assert_eq!(detach.only().args, run_args(PROJECT, WIN), "{what}");
+                    assert!(!fx.has_files_of(PROJECT, ID), "{what}");
+                }
+            }
         }
     }
 }
