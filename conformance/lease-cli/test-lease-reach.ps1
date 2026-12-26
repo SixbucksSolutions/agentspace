@@ -1,10 +1,12 @@
 #Requires -Version 7
 # RFC 2119 keywords in these comments; the capitals are load-bearing.
 #
-# A conformance check under D34 (E1.08-T01-S02, #0469; D171 G4; D172 K6, K7): what `agentspace lease touch` and `agentspace lease renew`
-# make of the host. From v1.08 each, for a lease that is `ready` on a Linux platform, makes one bounded ssh connection to the lease's host once
-# its record is written and the lease state lock is free, so that the connection stamps the host's own proof file (docs/lease-api.md,
-# "agentspace lease touch", "agentspace lease renew", "Concurrency and atomicity"; docs/state.md, "What a recorded touch adds").
+# A conformance check under D34 (E1.08-T01-S02, #0469; D171 G4; D172 K6, K7; E1.15-T02-S03, #0555; D206 W4a): what `agentspace lease touch`
+# and `agentspace lease renew` make of the host. From v1.08 each, for a lease that is `ready` on a Linux platform, makes one bounded ssh
+# connection to the lease's host once its record is written and the lease state lock is free, so that the connection stamps the host's own
+# proof file. From v1.15 each does so for a lease that is `ready` on windows/amd64 too, where the remote command runs the host's own stamp
+# program, since a connection stamps nothing there, and not `true` (docs/lease-api.md, "agentspace lease touch", "agentspace lease renew",
+# "Concurrency and atomicity"; docs/state.md, "What a recorded touch adds").
 #
 # - It drives the program that AGENTSPACE_CMD names, only through the harness, as separate processes, in a throwaway home. The home's ssh is a
 #   stand-in the harness makes (Enable-ConformanceQuietSsh, New-ConformanceSshStandIn), never a real ssh: a stand-in records the raw %* of each
@@ -15,19 +17,20 @@
 # - Every reason is masked, and prints a count or a name, never an alias, an ID or a path.
 # - Windows only, like the lane: the stand-ins are .cmd files, and the hang case starts a pwsh child to find its process ID and start time.
 #
-# Results are of three kinds. (1) The start: how many times the stand-in was started, with which arguments (B2, B3). (2) The failures: a stand-in
-# that exits 255, one that cannot be started (a path that names nothing) and one that hangs each give the one warning line of B6 on stderr, exit
-# 0 and the same document as a quiet run. (3) The order: the lease state lock is free while the ssh runs, shown by a second lease command that
+# Results are of three kinds. (1) The start: how many times the stand-in was started, with which arguments (B2, B3; T2 for a windows/amd64 lease).
+# (2) The failures: a stand-in that exits 255, one that cannot be started (a path that names nothing), one that hangs and, for a windows/amd64
+# lease, one that exits 1, as the host's stamp program does when it cannot stamp, each give the one warning line of B6 on stderr, exit 0 and the
+# same document as a quiet run. (3) The order: the lease state lock is free while the ssh runs, shown by a second lease command that
 # takes the lock and ends at once while the first command's ssh waits for a file.
 #
 # The hang takes the real 90 seconds (D172 K6). The touch's hang and the renew's hang run at the same time, each as a background job with a
 # harness timeout of 240 seconds, and afterwards the stand-in's own child process, found by its process ID and start time together, MUST be gone.
 #
-# A renew of a windows/amd64 lease starts no ssh either, and test-unmet-lease-platform-create.ps1's M15 makes one: its home keeps the ssh tripwire,
-# so a build that reaches it fails that file's Remove-ConformanceHome result (plant rh10-windows-reached). This file shows the touch of one.
+# A renew of a windows/amd64 lease is shown by test-unmet-lease-platform-create.ps1's M15, which makes one with a quiet stand-in in its home.
+# This file shows the touch of one.
 #
-# Plants (docs/conformance.md, "v1.08-T01-S02's cases and plants", rh1 to rh12): each result names the plant it MUST fail on as
-# (plant rh<n>-<name>), or says (no plant: <why>).
+# Plants (docs/conformance.md, "v1.08-T01-S02's cases and plants" and "v1.15-T02-S03's cases and plants", rh1 to rh15, rh10 being retired):
+# each result names the plant it MUST fail on as (plant rh<n>-<name>), or says (no plant: <why>).
 #
 # Run: pwsh -NoProfile -File conformance/lease-cli/test-lease-reach.ps1
 # Exit: 0 when every check passed, 1 when any failed, 2 when none failed and any was skipped.
@@ -71,8 +74,15 @@ function New-RhRecord {
   $rec
 }
 
-# What B2 gives, exactly: the arguments of the one ssh call, for a lease's host alias, as Get-RhArgumentText gives a call's.
-function Get-RhArguments([Parameter(Mandatory)][string]$Alias) { "-o BatchMode=yes -o ClearAllForwardings=yes $Alias true" }
+# What a windows/amd64 host runs for the connection (D206 W4a): one argument, which the call's raw text holds in quotes, since it holds spaces.
+$script:RhStamp = 'pwsh -NoProfile -NonInteractive -ExecutionPolicy Bypass -File C:/ProgramData/agentspace/bin/agentspace-touch.ps1'
+
+# What B2 gives, exactly, and for -Windows what T2 gives: the arguments of the one ssh call, for a lease's host alias, as Get-RhArgumentText
+# gives a call's.
+function Get-RhArguments([Parameter(Mandatory)][string]$Alias, [switch]$Windows) {
+  $remote = if ($Windows) { "`"$script:RhStamp`"" } else { 'true' }
+  "-o BatchMode=yes -o ClearAllForwardings=yes $Alias $remote"
+}
 
 # A call's raw argument text with the quotes off each argument that is quoted whole and holds no space and no quote. Rust quotes an argument of a
 # .cmd program that holds a character such as =, so the stand-in records "BatchMode=yes" where a real ssh.exe is given BatchMode=yes. An argument
@@ -142,9 +152,12 @@ function Get-RhWarningProblem($Run, [string]$Sub, [string]$Why) {
 
 # The problem with a quiet stand-in's calls of one command: exactly one, with these arguments, AGENTSPACE_NESTED and AGENTSPACE_NO_PROOF
 # both undefined. $null when none.
-function Get-RhCallsProblem($Calls, [string]$Alias) {
+function Get-RhCallsProblem($Calls, [string]$Alias, [switch]$Windows) {
   if ($Calls.Count -ne 1) { return "The stand-in was started $($Calls.Count) time(s), not once." }
-  if ((Get-RhArgumentText $Calls[0].Arguments) -cne (Get-RhArguments $Alias)) { return 'The ssh was given other arguments than -o BatchMode=yes -o ClearAllForwardings=yes, the lease''s host alias and true.' }
+  if ((Get-RhArgumentText $Calls[0].Arguments) -cne (Get-RhArguments $Alias -Windows:$Windows)) {
+    $last = if ($Windows) { 'the one argument that runs the host''s stamp program' } else { 'true' }
+    return "The ssh was given other arguments than -o BatchMode=yes -o ClearAllForwardings=yes, the lease's host alias and $last."
+  }
   $null
 }
 
@@ -278,6 +291,7 @@ try {
   Add-CcRecord $lab (New-RhRecord $idR 'released')
   Add-CcRecord $lab (New-RhRecord $idU 'unsatisfiable')
   $aliasA = "agentspace-rhand-$($idA.Substring(0, 8))"
+  $aliasW = "agentspace-rhand-$($idW.Substring(0, 8))"
 
   # ---- touch: a ready Linux lease starts the stand-in once, with B2's arguments ---------------------------------------------------------------
   $t1 = Invoke-RhCommand $lab 'touch' $idA
@@ -288,7 +302,7 @@ try {
     if ($p) { return $p }
     $true
   }
-  Test-Cc "$touch`: That ssh is given exactly -o BatchMode=yes -o ClearAllForwardings=yes, the lease's host alias and true, in that order and no others (plants rh1-touch-no-ssh, rh11-arguments)" {
+  Test-Cc "$touch`: That ssh is given exactly -o BatchMode=yes -o ClearAllForwardings=yes, the lease's host alias and true, in that order and no others (plants rh1-touch-no-ssh, rh11-arguments, rh15-linux-gets-touch)" {
     $p = Get-RhCallsProblem $t1.Calls $aliasA
     if ($p) { return $p }
     $true
@@ -343,7 +357,7 @@ try {
     $true
   }
 
-  # ---- touch: a pending lease and a windows/amd64 lease start none ------------------------------------------------------------------------
+  # ---- touch: a pending lease starts none ------------------------------------------------------------------------------------------------
   $beforeP = Get-CcStateCanonical $lab
   $tP = Invoke-RhCommand $lab 'touch' $idP
   Test-Cc "$touch`: A touch of a pending lease, which has no host alias yet, starts no ssh and exits 0 with nothing on stderr (plant rh9-pending-reached)" {
@@ -353,10 +367,30 @@ try {
     if ((ConvertFrom-CcJson ([string]$tP.Run.Stdout))['state'] -cne 'pending') { return 'The document is not pending.' }
     $true
   }
+  # ---- touch: a ready windows/amd64 lease runs the host's stamp program, and a stamp that fails warns ------------------------------------
   $tW = Invoke-RhCommand $lab 'touch' $idW
-  Test-Cc "$touch`: A touch of a ready windows/amd64 lease, which has no stamp for a connection, starts no ssh and exits 0 with nothing on stderr (plant rh10-windows-reached)" {
-    if ($tW.Calls.Count -ne 0) { return "The stand-in was started $($tW.Calls.Count) time(s), not never." }
+  $wantWindows = Get-RhCanonical $tW.Run
+  Test-Cc "$touch`: A touch of a ready windows/amd64 lease starts the ssh stand-in exactly once, and exits 0 with one valid document and nothing on stderr (plants rh1-touch-no-ssh, rh13-windows-left)" {
+    if ($tW.Calls.Count -ne 1) { return "The stand-in was started $($tW.Calls.Count) time(s), not once." }
     $p = Get-RhSuccessProblem $tW.Run
+    if ($p) { return $p }
+    $true
+  }
+  Test-Cc "$touch`: That ssh is given exactly -o BatchMode=yes -o ClearAllForwardings=yes, the lease's host alias and the one argument that runs the host's stamp program, in that order and no others (plants rh1-touch-no-ssh, rh11-arguments, rh13-windows-left, rh14-windows-true)" {
+    $p = Get-RhCallsProblem $tW.Calls $aliasW -Windows
+    if ($p) { return $p }
+    $true
+  }
+  $fail1 = New-ConformanceSshStandIn -ConformanceHome $lab -Name 'fail1' -Body @('exit /b 1')
+  $tW1 = Invoke-RhCommand $lab 'touch' $idW @{ AGENTSPACE_SSH_CMD = $fail1 } -Counted 'fail1'
+  Test-Cc "$touch`: A touch of a ready windows/amd64 lease whose ssh exits 1, as the host's stamp program does when it cannot stamp, starts it once, exits 0 and prints the document a quiet run prints (plants rh7-failure-fails, rh13-windows-left)" {
+    if ($tW1.Calls.Count -ne 1) { return "The stand-in was started $($tW1.Calls.Count) time(s), not once." }
+    $p = Get-RhDocumentProblem $tW1.Run $wantWindows
+    if ($p) { return $p }
+    $true
+  }
+  Test-Cc "$touch`: That touch writes exactly one warning line to stderr, with the reason ssh exited 1 and no path, alias or ID (plants rh6-no-warning, rh13-windows-left)" {
+    $p = Get-RhWarningProblem $tW1.Run 'touch' 'ssh exited 1'
     if ($p) { return $p }
     $true
   }
@@ -375,7 +409,7 @@ try {
     if (-not (Test-CcFailure $run $c.Exit $c.Code)) { $refusedTouch.Add("The touch with $($c.Word) was not refused as $($c.Code) (exit $($c.Exit)): $(Format-RhRun $run).") }
   }
   $refusedCalls = (Get-ConformanceSshStandInCalls -ConformanceHome $lab -Name 'quiet').Count - $seenRefused
-  Test-Cc "$touch`: A touch that is refused (expired, released, unsatisfiable, unknown, no ID, a --ttl) starts no ssh (no plant: no plant of rh1 to rh12 reaches a host for a refused touch)" {
+  Test-Cc "$touch`: A touch that is refused (expired, released, unsatisfiable, unknown, no ID, a --ttl) starts no ssh (no plant: no plant of rh1 to rh15 reaches a host for a refused touch)" {
     if ($refusedTouch.Count -gt 0) { return ($refusedTouch -join ' ') }
     if ($refusedCalls -ne 0) { return "The stand-in was started $refusedCalls time(s), not never." }
     $true
@@ -402,7 +436,7 @@ try {
       if ($p) { return $p }
       $true
     }
-    Test-Cc "$renew`: That ssh is given exactly -o BatchMode=yes -o ClearAllForwardings=yes, the lease's host alias and true, in that order and no others (plants rh2-renew-no-ssh, rh11-arguments)" {
+    Test-Cc "$renew`: That ssh is given exactly -o BatchMode=yes -o ClearAllForwardings=yes, the lease's host alias and true, in that order and no others (plants rh2-renew-no-ssh, rh11-arguments, rh15-linux-gets-touch)" {
       $p = Get-RhCallsProblem $q1.Calls $ralias
       if ($p) { return $p }
       $true
@@ -460,7 +494,7 @@ try {
     $blkDoc = ConvertFrom-CcJson ([string]$blkCreate.Stdout)
     $blkId = if ($blkDoc -is [hashtable] -and [string]$blkDoc['id'] -cmatch '\A[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}\z') { [string]$blkDoc['id'] } else { '' }
     $qBlk = if ($blkId) { Invoke-RhCommand $lab 'renew' $blkId @{ AGENTSPACE_SSH_CMD = $fail255 } -Counted 'fail255' } else { $null }
-    Test-Cc "$renew`: A renew that could not write the stable alias and could not reach the host writes two warning lines, the stable alias's first, and still exits 0 (no plant: no plant of rh1 to rh12 changes the order of the two)" {
+    Test-Cc "$renew`: A renew that could not write the stable alias and could not reach the host writes two warning lines, the stable alias's first, and still exits 0 (no plant: no plant of rh1 to rh15 changes the order of the two)" {
       if (-not $blkId) { return "Setup: the create gave $(Format-RhRun $blkCreate)." }
       if ($qBlk.Calls.Count -ne 1) { return "The stand-in was started $($qBlk.Calls.Count) time(s), not once." }
       if ($qBlk.Run.ExitCode -ne 0) { return "The exit code was $($qBlk.Run.ExitCode), not 0." }
@@ -483,7 +517,7 @@ try {
       if (-not (Test-CcFailure $run $c.Exit $c.Code)) { $refusedRenew.Add("The renew of $($c.Word) was not refused as $($c.Code) (exit $($c.Exit)): $(Format-RhRun $run).") }
     }
     $refusedRenewCalls = (Get-ConformanceSshStandInCalls -ConformanceHome $lab -Name 'quiet').Count - $seenRenew
-    Test-Cc "$renew`: A renew that is refused (expired, released, pending, unsatisfiable, unknown, a TTL out of range) starts no ssh (no plant: no plant of rh1 to rh12 reaches a host for a refused renew)" {
+    Test-Cc "$renew`: A renew that is refused (expired, released, pending, unsatisfiable, unknown, a TTL out of range) starts no ssh (no plant: no plant of rh1 to rh15 reaches a host for a refused renew)" {
       if ($refusedRenew.Count -gt 0) { return ($refusedRenew -join ' ') }
       if ($refusedRenewCalls -ne 0) { return "The stand-in was started $refusedRenewCalls time(s), not never." }
       $true

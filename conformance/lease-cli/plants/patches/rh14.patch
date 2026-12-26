@@ -1,0 +1,14 @@
+diff --git a/crates/agentspace-cli/src/commands/reach.rs b/crates/agentspace-cli/src/commands/reach.rs
+index 131c49b..95989c2 100644
+--- a/crates/agentspace-cli/src/commands/reach.rs
++++ b/crates/agentspace-cli/src/commands/reach.rs
+@@ -42,8 +42,7 @@ const REAP: Duration = Duration::from_secs(1);
+ 
+ /// What a `windows/amd64` host runs for the connection, as one ssh argument (D206 W4a). The path
+ /// has forward slashes because the host's ssh shell is Git Bash, which would eat backslashes.
+-const WINDOWS_STAMP: &str = "pwsh -NoProfile -NonInteractive -ExecutionPolicy Bypass -File \
+-                             C:/ProgramData/agentspace/bin/agentspace-touch.ps1";
++const WINDOWS_STAMP: &str = "true";
+ 
+ /// The failure of an ssh that cannot be found or started.
+ const NOT_STARTED: &str = "ssh could not be started";
