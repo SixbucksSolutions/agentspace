@@ -421,7 +421,8 @@ that was directed has landed.
   is still touched. A `renew` of such a lease does the same. On a Windows host the connection runs
   the host's stamp program, since a connection alone stamps nothing there. A stopped Windows host
   may take longer than 90 seconds to answer, in which case the touch warns; how long one takes has
-  not been timed, and the connection has not been run on a Windows host. **A `pending` lease starts no connection**, and a `create` reaches no host, so for
+  not been timed. The connection's command was run on a real Windows host on 2026-12-26, and `lease touch` itself
+  has not been. **A `pending` lease starts no connection**, and a `create` reaches no host, so for
   them the proof is on the laptop alone: the host's own proof stop (D153 F14) reads only proof on the host, which
   is its proof file, the agent transcripts it reads ([Claude Code and
   Codex](#claude-code-and-codex)) and its boot. A touch needs a
@@ -726,7 +727,10 @@ keeper, who adds the platform on Terry's word. Without the approval the lease is
 `no_capacity`.
 
 **Not yet shown on a real host, as of 2026-12-26:** a lease with `--gpu` from `create` to `ready`, an
-`l40s`, the sizes of the table below, `--class c`, and a `lease touch` that reaches a Windows host.
+`l40s`, the sizes of the table below, `--class c`, a `lease touch` that reaches a Windows host,
+`agentspace-desktop` started inside `agentspace-touch`, the desktop's size while a viewer opens and closes, how
+Windows names a GPU host's local disks, a tool's own sign-in kept over a stop, and how long a stopped GPU host
+takes to be `ready`.
 
 ### Asking for a Windows host
 
@@ -821,6 +825,15 @@ from either shell:
 agentspace-desktop -- <command> [args...]
 ```
 
+**A whole build that ends in a program with a window runs under this alone**, since it proves life by itself
+and needs no `agentspace-touch` around it or inside it:
+
+```sh
+agentspace-desktop -- pwsh -NoProfile -File build-and-check.ps1 > build.log 2>&1
+```
+
+- **A long run's output goes to a file, as here**, and the session reads the file.
+
 - **The command runs on the desktop** in the caller's folder, with the caller's environment. Its input,
   output, errors and exit code come back.
 - **Exit 127 is a command that cannot be found or started, and 2 is a wrong argument shape.** Exit 1 with a
@@ -832,18 +845,28 @@ agentspace-desktop -- <command> [args...]
 - **From PowerShell it needs PowerShell 7**, and an argument such as `-name:value` MUST be quoted. **From
   Git Bash** the command MAY be a Git Bash path such as `/c/tools/x.exe`, but a path among its arguments
   MUST be a Windows one.
-- **It proves life while the command runs.** A program that the command leaves running after it ends does
-  not.
+- **It proves life while the command runs, and returns when the command ends.** It does not wait for helpers that
+  the command leaves running: one that still holds the output is waited for 2 seconds after its last line, and
+  what it writes later is lost. No helper left running proves life.
 - **A lost ssh connection does not end the command.** It runs on, its output is thrown away, and it goes on
   proving life. It does not keep the host past the end of its lease, so renew the lease if it must finish. To
   end it, see [operator.md, The signed-in desktop](operator.md#the-signed-in-desktop).
+- **The desktop is 1920 by 1080 with nobody watching** (D206 P4). A window larger than that does not fit on it
+  (#0587). Whether its size changes when a person opens or closes the viewer has not been measured, so a viewer
+  SHOULD NOT be opened during a run that compares pictures.
+- **Windows' firewall asks nothing on this desktop**, so no program waits for a click there, and it refuses what
+  comes from outside. On a host that has joined Tailscale, the tailnet's policy decides what may come in that way.
+- **When a tool needs a sign-in by hand, such as a launcher's, the project asks Terry**, who opens the desktop
+  while the project holds a `ready` lease with `--gpu`. It is kept with `C:` over a stop, as the rest of `agent`'s
+  profile is. No launcher's sign-in has been tried.
 - **A host with no GPU has no signed-in desktop.**
 - **For a person to see the desktop**, see [Seeing a Windows host's desktop](#seeing-a-windows-hosts-desktop).
 
 ### A Windows host's disks, and what a stop keeps
 
 - **`C:` is 64 GiB on a new Windows host**, for Windows and tools. A host made before v1.15 keeps the size
-  it had. Growing `C:` is agentspace's keeper's, on Terry's word each time.
+  it had. On 2026-12-26 a test host with a GPU and 64 GiB of memory had 29.6 of its 63.5 GiB free.
+  Growing `C:` is agentspace's keeper's, on Terry's word each time.
 - **A project MAY have up to four disks of its own, `D:` to `G:`**, each from 32 to 16,384 GiB (D206 E1 to
   E5). It asks agentspace's keeper, and **a project's session MUST NOT run the `disk` command** (D155).
   Each new disk and its size, and each removal, take Terry's word.
@@ -860,6 +883,10 @@ agentspace-desktop -- <command> [args...]
   and every installed tool with them. Every program and session ends at a stop.
 - **A GPU host's own local disks are wiped at every stop** (D206 E6). Agentspace gives them no drive
   letter. A project MUST NOT keep anything there that it needs.
+- **A project MAY format one itself, such as for a cache, after each start**, with a letter from `H:` up, since
+  `D:` to `G:` are the added disks'. It MUST format only a disk that Windows names as instance storage, never one
+  chosen by its number, which can be a disk with the project's work on it. How Windows names one has not been read
+  yet, so a project MUST NOT format one until this guide says it.
 
 ### Proof of life on a Windows host
 
@@ -872,15 +899,23 @@ agentspace-desktop -- <command> [args...]
   Git Bash and in PowerShell:
 
   ```sh
-  agentspace-touch -- <command> [args...]
+  agentspace-touch -- <command> [args...] > build.log 2>&1
   ```
 
-- **In PowerShell an argument such as `-name:value` MUST be quoted**, as in `'-p:Configuration=Release'`,
-  since PowerShell splits an unquoted one in two.
+  **Send the output to a file, as here, and read the file.** It MUST NOT be piped into something that stops early,
+  such as `Select-Object -First 1`, nor the call be put in a thread job that `Stop-Job` ends: the long command can
+  then run on with no proof. In PowerShell the line also waits, unproven, for a helper that the command leaves
+  running with its output still open, as it does without `agentspace-touch`.
+
+- **In PowerShell, type the `--` first and unquoted, and quote an argument such as `-name:value`**, as in
+  `'-p:Configuration=Release'`, since PowerShell splits an unquoted one in two. Give a list in a variable as
+  `@list`. When a command line is long or has many of these, put it in a script and run the script.
+- **`agentspace-touch` MUST go before the long command, never after it in a pipeline**, where it stamps nothing
+  until the long command has ended.
 - **On a host that has had no full run with v1.15's programs, PowerShell needs the `--` in quotes too**:
-  `agentspace-touch '--' <command> [args...]`. Unquoted, it prints its usage and exits 2 there. On such a host
-  an argument such as `-name:value` is split in two from either shell, so put a command that has one in a
-  script.
+  `agentspace-touch '--' <command> [args...]`. Unquoted, it prints its usage and exits 2 there. A second
+  `--` in the command MUST then be quoted too. On such a host an argument such as `-name:value` is split in two from
+  either shell, so put a command that has one in a script.
 - **The command MUST NOT be a PowerShell script or cmdlet, or a shell script, by its own name.** Give a
   PowerShell script as the command `pwsh -NoProfile -File <script>`, and from Git Bash a shell script as
   `bash <script>`.
