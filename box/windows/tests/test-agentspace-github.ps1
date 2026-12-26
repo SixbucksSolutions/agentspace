@@ -3,7 +3,8 @@
 #
 # Tests box/windows/install.ps1's GitHub steps (E1.15-T01-S08, #0551; pins I1 to I5): gh's folder, its
 # config.yml and the machine variable GH_CONFIG_DIR, then Git's SYSTEM configuration's credential helper.
-# Written from the pins, not from the script.
+# Written from the pins, not from the script. The last cases are of install.ps1's warnings file, which the
+# two steps' failures are the first to need besides the CloudWatch agent's.
 #
 # - The script is never run. Its functions are taken from its parse tree, each with every function of the
 #   script it names, and run in a fresh pwsh 7 process in the throwaway home with the script's own top-level
@@ -546,6 +547,78 @@ try {
     $r = Invoke-WtHelperStep -Case $c -Git $failing
     Assert-WtStepFailed $r
     Assert-WtNotWritten -Case $c -Before $before
+  }
+
+  # Git asks a helper of the SYSTEM file that is named for every host, as Git for Windows names `manager`,
+  # until the step's empty value for github.com drops it. A stand-in that marks its asking takes the place
+  # of `manager`, which MUST NOT be started: it could answer with a real sign-in. Neither answer is printed.
+  Test-WtCase 'Helper [W-NOTMANAGER]: A helper named for every host is not asked for github.com, and gh is' {
+    $c = New-WtHelperCase
+    $anyMark = Join-Path $c.Dir 'any-asked'
+    $ghMark = Join-Path $c.Dir 'gh-asked'
+    $anyHelper = Join-Path $c.Dir 'any-helper'
+    Write-WtText -TestHome $testHome -Path $anyHelper -Text ("#!/bin/sh`necho asked >> '" + $anyMark.Replace('\', '/') + "'`nprintf 'username=any\npassword=made-up-any\n'`n")
+    Write-WtText -TestHome $testHome -Path $c.Gh -Text ("#!/bin/sh`necho asked >> '" + $ghMark.Replace('\', '/') + "'`nprintf 'username=x-access-token\npassword=made-up-gh\n'`n")
+    if (-not $IsWindows) { & /bin/chmod +x $anyHelper $c.Gh }
+    Write-WtText -TestHome $testHome -Path $c.System -Text ("[credential]`n`thelper = !'" + $anyHelper.Replace('\', '/') + "'`n") -WrittenUnix $c.Written
+    # What git's credentials for a host are: 21 gh's, 22 the other helper's, 8 for none.
+    $fill = {
+      param([string]$HostName)
+      $body = @(
+        '$ErrorActionPreference = "Stop"'
+        ('$i = [Diagnostics.ProcessStartInfo]::new(' + (ConvertTo-WtLiteral $realGit) + ', "credential fill")')
+        '$i.UseShellExecute = $false; $i.RedirectStandardInput = $true; $i.RedirectStandardOutput = $true; $i.RedirectStandardError = $true'
+        '$p = [Diagnostics.Process]::Start($i)'
+        ('$p.StandardInput.Write("protocol=https`nhost=' + $HostName + '`n`n"); $p.StandardInput.Close()')
+        '$said = $p.StandardOutput.ReadToEnd(); $p.WaitForExit()'
+        'if ($p.ExitCode -ne 0) { exit 8 }'
+        'if ($said -match "(?m)^password=made-up-gh\r?$") { exit 21 }'
+        'if ($said -match "(?m)^password=made-up-any\r?$") { exit 22 }'
+        'exit 9') -join "`n"
+      return (Invoke-WtGhDriver -Folder $c.Dir -Text $body -Seam (Get-WtGitSeam -Case $c)).ExitCode
+    }
+    Assert-WtGitRedirected -Case $c
+    Assert-WtEqual (& $fill 'github.com') 22 'Before the step, the helper for every host answers for github.com (22)'
+    Remove-Item -LiteralPath $anyMark -Force
+    Assert-WtStepDone (Invoke-WtHelperStep -Case $c)
+    Assert-WtEqual (& $fill 'github.com') 21 'After the step, gh answers for github.com (21)'
+    Assert-Wt (-not (Test-Path -LiteralPath $anyMark)) 'The helper for every host MUST NOT be asked for github.com'
+    Assert-Wt (Test-Path -LiteralPath $ghMark) 'gh MUST be asked for github.com'
+    Remove-Item -LiteralPath $ghMark -Force
+    Assert-WtEqual (& $fill 'example.com') 22 'After the step, the helper for every host still answers for another host (22)'
+    Assert-Wt (-not (Test-Path -LiteralPath $ghMark)) 'gh MUST NOT be asked for another host'
+  }
+
+  # --- The install's warnings file (D138 S1, as on Linux) ----------------------------------------------
+  # The script's own top-level statements that name $installWarnings, run with a throwaway folder in place
+  # of $agentspaceDir, then its own error writer.
+  $runWarnings = {
+    param($Dir)
+    $ast = Get-WtGhAst
+    $statements = @($ast.EndBlock.Statements | Where-Object { $_ -isnot [System.Management.Automation.Language.FunctionDefinitionAst] -and $_.Extent.Text.Contains('$installWarnings') } | ForEach-Object { $_.Extent.Text })
+    Assert-WtEqual $statements.Count 2 'The top-level statements that name $installWarnings'
+    Assert-WtEqual $statements[0] '$installWarnings = Join-Path $agentspaceDir ''install-warnings''' 'The first of them'
+    $lines = $statements + @(
+      'Write-AgentspaceError "install.ps1: warning: one; the next sync tries again"'
+      'Write-AgentspaceError "install.ps1: a failure that is no warning"'
+      'Write-AgentspaceError "note: install.ps1: warning: not at the start"'
+      'Write-AgentspaceError "install.ps1: warning: two"')
+    $text = Get-WtGhDriver -Ast $ast -Names @('Write-AgentspaceError') -Setup ('$agentspaceDir = ' + (ConvertTo-WtLiteral $Dir)) -Statement ($lines -join "`n")
+    $r = Invoke-WtGhDriver -Folder $Dir -Text $text
+    Assert-WtEqual $r.ExitCode 0 'The exit code'
+    Assert-WtEqual (@(Get-WtLines -Text $r.Stderr) -join '|') 'install.ps1: warning: one; the next sync tries again|install.ps1: a failure that is no warning|note: install.ps1: warning: not at the start|install.ps1: warning: two' 'Stderr'
+  }
+  Test-WtCase 'Warnings [W-WARNFILE]: The file holds this run''s warning lines alone, in order' {
+    $dir = New-WtCase -TestHome $testHome
+    $file = Join-Path $dir 'install-warnings'
+    Write-WtText -TestHome $testHome -Path $file -Text "install.ps1: warning: of an earlier run`n"
+    & $runWarnings $dir
+    Assert-WtEqual ([IO.File]::ReadAllText($file)) "install.ps1: warning: one; the next sync tries again`ninstall.ps1: warning: two`n" 'The warnings file'
+  }
+  Test-WtCase 'Warnings [W-WARNBLOCKED]: A file that cannot be written changes nothing else' {
+    $dir = New-WtCase -TestHome $testHome
+    [void](New-WtFolder -TestHome $testHome -Path (Join-Path $dir 'install-warnings'))
+    & $runWarnings $dir
   }
 
   # --- Nothing of the machine's -------------------------------------------------------------------------
