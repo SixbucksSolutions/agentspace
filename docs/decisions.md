@@ -10880,6 +10880,8 @@ standard topic and queue.
 **Terry, 2026-12-25: "Let's make _actual_ long lived logins be 1.16 and push 1.16+ down. 1.15 is a blocker for another project. 1.16 is a point of anger for
 me. Create a 1.16 epic as parent of those three stories in backlog".** RFC 2119 keywords; the capitals are load-bearing.
 - **O1, the epic is #0543, v1.16, in Backlog at P0**, the parent of #0540, #0541 and #0542, each P0 on his word. None is laid out, and none MAY be until he says so.
+  **They are named as turn stories since that evening** (Terry: "Mark 0540-0542 as E1.16 turn stories plz"): #0540 is E1.16-T01-S01, #0542 is E1.16-T01-S02, and #0541, which waits on #0540, is E1.16-T02-S01. They stay in Backlog,
+  no design is made, and the layout MAY change the turns.
 - **O2, the order:** v1.15 (#0536) stays next, since another project waits on it, and `blocks` #0543, which `blocks` #0337. #0536's `blocks` of #0337 is removed.
 - **O3, the names:** #0337 is renamed v1.16 to v1.17 and #0338 v1.17 to v1.18, each keeping its card and folded cards. **Text written before this decision
   that names v1.16 or v1.17 means the release each card held then.**
