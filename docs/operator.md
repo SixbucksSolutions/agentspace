@@ -11469,7 +11469,7 @@ and how Windows PowerShell 5.1 as the login shell passes on the push's stdin.
   memory from v1.15** (D206 E1, G4b), so its type is `m8a.4xlarge`, `c8a.8xlarge` or `c8a.16xlarge` with no class (D206 G4f),
   one of a class's (D206 G4c), or one of a GPU's three
   ([driver.md, Sizes and instance types](driver.md#sizes-and-instance-types)). The memory is not measured: no
-  Windows host over 16 GiB had run when it was set. One has run as a C type, once, and none as an R type or at `4xl` (2026-12-26). The spike's host was build 26100 and ran
+  Windows host over 16 GiB had run when it was set. One has run as a C type, once ([driver.md](driver.md#sizes-and-instance-types)), and none as an R type or at `4xl` (2026-12-26). The spike's host was build 26100 and ran
   Windows PowerShell 5.1, cmd.exe and Microsoft's OpenSSH 9.5p2 for Windows, with the OpenSSH
   Server capability already on the image, stopped and set to start by hand.
 - **One local user, `agent`, made by the first boot, in the Administrators group** (D95). It has a

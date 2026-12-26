@@ -1245,7 +1245,7 @@ v1.13, a sixth, `2xl`, on all three (D193); from v1.15, a seventh, `4xl`, on all
 memory, so that platform takes `xl`, `2xl` and `4xl` alone, with a GPU or without** (D206 G4b). That is not
 measured: no Windows host over 16 GiB had run when it was set. **From v1.15 a lease MAY ask there for a class
 too, `c`, `m` or `r`, `c` at `2xl` and `4xl` alone** (D206 G4c, G4f). One Windows host has run as a C
-type, once, and one `linux/arm64` host at the `4xl` type, once; no Windows host has run as an R type or at `4xl` (2026-12-26).
+type, once ([below](#sizes-and-instance-types)), and one `linux/arm64` host at the `4xl` type, once; no Windows host has run as an R type or at `4xl` (2026-12-26).
 Until v0.12 the driver supported `linux/arm64` and `agent-linux` alone.
 
 | Platform | Its profile, with no version | Sizes ([Sizes and instance types](#sizes-and-instance-types)) | Its login user |
@@ -1409,8 +1409,11 @@ measured on whole cores. **`xs` is C class**, `c9g.large` and `c8a.large` (D131)
 `windows/amd64` is a C type, and a lease there that needs more memory asks for a class. Until #0594 those two were
 `m8a.8xlarge` and `m8a.16xlarge`, now class `m`'s.
 
-**One host has run at a `4xl` type, once, on `linux/arm64` and with no real work on it (2026-12-26)**, so how fast one is
-is not measured. **No size is
+**One host has run at a `4xl` type, once (2026-12-26):** a person's `deploy -InstanceType` took a `linux/arm64`
+host from `m9g.xlarge` to `m9g.16xlarge` in 2 minutes 20 seconds, its full sync included, and back. It read 64
+vCPUs and 247.3 GiB as the kernel's own total (`MemTotal`), with no failed unit. **What that does not show:** a
+lease at `4xl`, `linux/amd64` or `windows/amd64` at 64 vCPUs, a new host made at the type, or real work on it, so how
+fast one is is not measured. **No size is
 larger**, on Linux either: Windows puts at most 64 logical processors in one group, and some programs use one
 group alone (D206 G4d).
 
@@ -1453,8 +1456,12 @@ platform has a class type:
   type's memory.
 - **The class table MUST NOT become a column**, for the reasons the GPU table is none. Its types are in
   `types_on`, so a person's `deploy -InstanceType` takes them on `windows/amd64`.
-- **One Windows host has run as a C type, `c8a.8xlarge`, once and with no real work on it, and none as an R type
-  (2026-12-26)**, so how fast one is, and whether its memory is enough, are not measured.
+- **One Windows host has run as a C type, once, for about 12 minutes, and none as an R type (2026-12-26).** A
+  person's `deploy -InstanceType` took a host from `m8a.4xlarge` to `c8a.8xlarge` in 3 minutes 50 seconds, its full
+  sync included, and back. It read 32 vCPUs and 64 GiB, 62.8 GiB of it for programs, and its sshd, disk and
+  devices read as before. **What that does not show:** a lease of class `c`, or of `2xl` with no class, which takes the
+  same type; a host made as a C type at its first boot; how fast one is; or whether 64 GiB is enough for 32 vCPUs of
+  real work.
 
 **Each mapped type's vCPUs and memory** (D65, D94, D131, D193, D206):
 

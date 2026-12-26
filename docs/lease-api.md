@@ -2476,7 +2476,9 @@ busiest turn, as in v1 ([Plan](#plan)). `--turn` needs a plan, from `--plan` or 
   for want of memory. That figure is not measured: no Windows host over 16 GiB had run when it was set. **From agentspace's v1.13 release (#0518),
   `2xl` on every supported platform** (D193), asked with `--size` alone: no plan picks it
   ([Plan](#plan)). **From agentspace's v1.15 release (#0575), `4xl` on every supported platform** (D206 G4d), asked
-  the same way. No lease at `4xl` has been served yet (2026-12-26), so how fast its compute is is not measured. Any other
+  the same way. No lease at `4xl` has been served by a real host yet (2026-12-26), so how fast its compute is is not
+  measured; one `linux/arm64` host has run at its type, once, on a person's `deploy`
+  ([driver.md](driver.md#sizes-and-instance-types)). Any other
   well-formed size, such as `xxl` or `3xl`, is accepted, and the lease is
   `unsatisfiable` with `unsupported_size`.
 - **`xs` is for a long-lived lease whose sessions build nothing**, such as a resident architect's
@@ -2551,7 +2553,8 @@ vCPUs.
 
   Every Windows host has at least 64 GiB of memory (D206 G4b), which class `c` has from `2xl` up. **No lease
   of class `c` or `r`, and none with no class at `2xl` or `4xl` there, has been served by a real host yet (2026-12-26)**, so how fast one is, and
-  whether its memory is enough for a project's work, are not measured.
+  whether its memory is enough for a project's work, are not measured. One Windows host has run as a C type, once, on a
+  person's `deploy` ([driver.md](driver.md#sizes-and-instance-types)).
 - **Anything else is well formed, and its lease is `unsatisfiable`:**
   - **Another platform is `unsupported_platform`**, for every class. The default platform is still
     `linux/arm64`, so a `create --class c` with no `--platform` is answered so.
