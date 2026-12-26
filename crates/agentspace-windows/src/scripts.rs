@@ -159,8 +159,15 @@ exit 0\n";
 ///      `    oauth_token: <token>` and `    git_protocol: https`, each ending in LF, whatever it
 ///      held, and is read back. It, its temporary file and the folder, when the script makes it,
 ///      are open to the running user, `BUILTIN\Administrators` and SYSTEM alone.
-///    - **With two lines**, a file of exactly that form is deleted, and any other, which gh wrote
-///      after a sign-in by hand, is left.
+///      A marker, `pushed` in the same folder, which holds no token, is written first with the same
+///      rules: it says that the sign-in file there is a push's, whatever gh or a person makes of it
+///      later.
+///    - **With two lines**, the file is deleted when the marker is there, whatever it holds, and
+///      then the marker. With no marker the file is a sign-in made by hand, and is left.
+///    - **With either**, a temporary file that a push killed half way left, of this file or of
+///      `bot.env`, is deleted first, once it is 5 seconds old, so that no push running at the same
+///      moment loses its own; one that cannot be deleted fails the push. The pattern asks for the dash that every GUID has, since
+///      Windows' own matching takes `hosts.yml.*` to cover `hosts.yml` itself.
 ///
 ///    `install.ps1` has `GH_CONFIG_DIR` name that folder. On a host whose install is older the file
 ///    is written all the same, and nothing reads it yet.
@@ -207,23 +214,27 @@ pub fn push(zone: &str) -> String {
 ///   token. The pattern is the whole of step 3, but for the last line's LF, which `$c` tells.
 /// - `Save-File` makes a file born with its rules, writes it and puts it in place, for both files;
 ///   its `finally` removes the temporary file, which is gone already once it was put in place.
+/// - `$o` is the marker, and `$z` the three accounts of the folder it and `hosts.yml` are in.
 /// - Files are compared with `Equals`, by each character: `-ceq` passes over some of them.
 const PUSH: &str = r#"using namespace System.Security.AccessControl
+using namespace System.Security.Principal
 using namespace System.IO
 $ErrorActionPreference='Stop'
 $hm=$HOME
 $f="$hm\.config\localswim\bot.env"
-$v="$hm\.config\agentspace\gh\hosts.yml"
+$g="$hm\.config\agentspace\gh"
+$v="$g\hosts.yml"
+$o="$g\pushed"
 $y="github.com:`n    oauth_token: {0}`n    git_protocol: https`n"
 $e=[Text.Encoding]::GetEncoding(28591)
 function Read-File($p){$e.GetString([File]::ReadAllBytes($p))}
-function Save-File($p,$s,$g){
+function Save-File($p,$s,$u){
 $n=$e.GetBytes($s)
 $d=[Path]::GetDirectoryName($p)
 $ds=[DirectorySecurity]::new();$ds.SetAccessRuleProtection($true,$false)
 $fs=[FileSecurity]::new();$fs.SetAccessRuleProtection($true,$false)
-foreach($u in $g){$ds.AddAccessRule([FileSystemAccessRule]::new($u,'FullControl','ContainerInherit,ObjectInherit','None','Allow'))
-$fs.AddAccessRule([FileSystemAccessRule]::new($u,'FullControl','Allow'))}
+foreach($j in $u){$ds.AddAccessRule([FileSystemAccessRule]::new($j,'FullControl','ContainerInherit,ObjectInherit','None','Allow'))
+$fs.AddAccessRule([FileSystemAccessRule]::new($j,'FullControl','Allow'))}
 if(![Directory]::Exists($d)){[void][Directory]::CreateDirectory([Path]::GetDirectoryName($d))
 [void][Directory]::CreateDirectory($d,$ds)}
 $t="$p."+[guid]::NewGuid()
@@ -245,13 +256,15 @@ $c='';$l++}elseif($b[0] -ne 13){$c+=[char]$b[0]}
 }
 if($c -or $q -cnotmatch '\A(LOCALSWIM_URL=.+\nLOCALSWIM_TOKEN=.+\n|LOCALSWIM_TOKEN=.+\nLOCALSWIM_URL=.+\n)(GITHUB_TOKEN=([A-Za-z0-9_]+)\n)?\z'){exit 1}
 $m=$matches
-$me=[Security.Principal.WindowsIdentity]::GetCurrent().User
-$ad=[Security.Principal.NTAccount]'BUILTIN\Administrators'
+$me=[WindowsIdentity]::GetCurrent().User
+$ad=[NTAccount]'BUILTIN\Administrators'
 $h=$y -f $m[3]
-if($m[2]){Save-File $v $h ($me,$ad,[Security.Principal.SecurityIdentifier]'S-1-5-18')
+dir "$v.*-*","$f.*-*" -ea 0|?{$_.LastWriteTime -lt (Get-Date).AddSeconds(-5)}|%{$_.Delete()}
+if($m[2]){$z=$me,$ad,[SecurityIdentifier]'S-1-5-18'
+Save-File $o 'agentspace' $z
+Save-File $v $h $z
 if(!$h.Equals((Read-File $v))){exit 1}
-}elseif([File]::Exists($v)){$o=Read-File $v
-if($o -cmatch 'oauth_token: ([A-Za-z0-9_]+)\n' -and $o.Equals($y -f $matches[1])){[File]::Delete($v)}}
+}elseif([File]::Exists($o)){[File]::Delete($v);[File]::Delete($o)}
 Save-File $f $m[1] ($me,$ad)
 $r=[Security.Cryptography.SHA256]::Create().ComputeHash($e.GetBytes((Read-File $f)+$m[2]))
 [Console]::Out.Write((-join($r|ForEach-Object{$_.ToString('x2')}))+"  -`n")

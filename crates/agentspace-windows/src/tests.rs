@@ -689,7 +689,11 @@ mod run {
                 "{case}: hosts.yml changed"
             );
             assert_eq!(files_beside(&credential(&dir)), ["bot.env"], "{case}");
-            assert_eq!(files_beside(&sign_in(&dir)), ["hosts.yml"], "{case}");
+            assert_eq!(
+                files_beside(&sign_in(&dir)),
+                ["hosts.yml", "pushed"],
+                "{case}"
+            );
         }
     }
 
@@ -736,7 +740,7 @@ mod run {
         assert_accepted("a changed token", &push(&dir, &sent), &sent);
         assert!(std::fs::read(sign_in(&dir)).unwrap() == sign_in_for(GITHUB_NEW));
         assert_eq!(access(&dir, &sign_in(&dir), true), THREE_RULES);
-        assert_eq!(files_beside(&sign_in(&dir)), ["hosts.yml"]);
+        assert_eq!(files_beside(&sign_in(&dir)), ["hosts.yml", "pushed"]);
         assert_eq!(files_beside(&credential(&dir)), ["bot.env"]);
     }
 
@@ -752,38 +756,104 @@ mod run {
         assert_eq!(access(&dir, &sign_in(&dir), true), THREE_RULES);
     }
 
-    /// #0551, H4: two lines take out a sign-in file a push made, and no other.
+    /// #0551, K3: a push of two lines takes out the sign-in file a push made, whatever has been made
+    /// of it since, and then the marker beside it; `gh config set -h github.com` makes the first.
     #[test]
-    fn the_push_of_two_lines_removes_its_own_sign_in_file_and_leaves_ghs() {
+    fn the_push_of_two_lines_removes_a_pushed_sign_in_file_whatever_it_became() {
         let dir = scratch("push-github-removed");
         let two = format!("{URL}\n{TOKEN}\n");
         let three = format!("{two}{GITHUB}\n");
-        assert_accepted("three lines", &push(&dir, &three), &three);
-        assert_accepted("two lines", &push(&dir, &two), &two);
-        assert!(!sign_in(&dir).exists(), "the push's own file is removed");
-        assert_accepted("two lines again", &push(&dir, &two), &two);
-
         let own = String::from_utf8(sign_in_for(GITHUB)).unwrap();
         for (case, content) in [
+            ("as it was pushed", own.clone()),
+            ("another protocol", own.replace("https", "ssh")),
             ("one line more", format!("{own}    user: someone\n")),
-            (
-                "another order",
-                "github.com:\n    git_protocol: https\n    oauth_token: x\n".to_string(),
-            ),
             ("CR LF line ends", own.replace('\n', "\r\n")),
-            ("no last LF", own.trim_end().to_string()),
             ("an empty file", String::new()),
         ] {
-            plant_sign_in(&dir, content.as_bytes());
+            assert_accepted(case, &push(&dir, &three), &three);
+            assert_eq!(files_beside(&sign_in(&dir)), ["hosts.yml", "pushed"]);
+            std::fs::write(sign_in(&dir), &content).unwrap();
             assert_accepted(case, &push(&dir, &two), &two);
-            assert!(
-                std::fs::read(sign_in(&dir)).unwrap() == content.as_bytes(),
-                "{case}: the file is left as it was"
-            );
+            assert!(files_beside(&sign_in(&dir)).is_empty(), "{case}");
+        }
+        assert_accepted("two lines again", &push(&dir, &two), &two);
+    }
+
+    /// #0551, K3: a push with a token replaces a pushed file that was changed since.
+    #[test]
+    fn the_push_with_a_github_token_replaces_a_pushed_file_that_was_changed() {
+        let dir = scratch("push-github-changed");
+        let three = format!("{URL}\n{TOKEN}\n{GITHUB}\n");
+        assert_accepted("three lines", &push(&dir, &three), &three);
+        let own = String::from_utf8(sign_in_for(GITHUB)).unwrap();
+        std::fs::write(sign_in(&dir), own.replace("https", "ssh")).unwrap();
+        let sent = format!("{URL}\n{TOKEN}\n{GITHUB_NEW}\n");
+        assert_accepted("a changed token", &push(&dir, &sent), &sent);
+        assert!(std::fs::read(sign_in(&dir)).unwrap() == sign_in_for(GITHUB_NEW));
+        assert_eq!(files_beside(&sign_in(&dir)), ["hosts.yml", "pushed"]);
+    }
+
+    /// #0551, K3: with no marker the sign-in file is a person's own, and two lines leave it.
+    #[test]
+    fn the_push_of_two_lines_leaves_a_sign_in_file_no_push_marked() {
+        let dir = scratch("push-github-by-hand");
+        let two = format!("{URL}\n{TOKEN}\n");
+        for content in ["github.com:\n    user: someone\n", ""] {
+            plant_sign_in(&dir, content.as_bytes());
+            assert_accepted("by hand", &push(&dir, &two), &two);
+            assert!(std::fs::read(sign_in(&dir)).unwrap() == content.as_bytes());
+            assert_eq!(files_beside(&sign_in(&dir)), ["hosts.yml"]);
         }
     }
 
-    /// #0551, H4: a sign-in file of the push's own form that cannot be deleted fails the push, and
+    /// #0551: the marker holds no token and takes the sign-in file's three rules.
+    #[test]
+    fn the_pushs_marker_holds_no_token_and_has_three_rules() {
+        let dir = scratch("push-github-marker");
+        let three = format!("{URL}\n{TOKEN}\n{GITHUB}\n");
+        assert_accepted("three lines", &push(&dir, &three), &three);
+        let marker = sign_in(&dir).with_file_name("pushed");
+        assert!(std::fs::read(&marker).unwrap() == b"agentspace");
+        assert_eq!(access(&dir, &marker, true), THREE_RULES);
+    }
+
+    /// #0551: a push deletes the temporary files a killed one left, of either file, and never the
+    /// sign-in file itself, which Windows' own matching of `hosts.yml.*` would cover. One written
+    /// this moment is left to the push that is writing it.
+    #[test]
+    fn the_push_deletes_what_a_killed_push_left_and_no_other_file() {
+        let dir = scratch("push-github-left");
+        let two = format!("{URL}\n{TOKEN}\n");
+        assert_accepted("two lines", &push(&dir, &two), &two);
+        plant_sign_in(&dir, b"by hand\n");
+        let left = "6f2b0c1e-0d5b-4a57-9b0e-2f6f0c3a7d11";
+        let minute = std::time::Duration::from_secs(60);
+        let now = std::time::SystemTime::now();
+        let plant = |path: PathBuf, at: std::time::SystemTime| {
+            let file = std::fs::File::create(path).unwrap();
+            file.set_modified(at).unwrap();
+        };
+        plant(
+            sign_in(&dir).with_file_name(format!("hosts.yml.{left}")),
+            now - minute,
+        );
+        plant(
+            credential(&dir).with_file_name(format!("bot.env.{left}")),
+            now - minute,
+        );
+        assert_accepted("two lines again", &push(&dir, &two), &two);
+        assert_eq!(files_beside(&sign_in(&dir)), ["hosts.yml"]);
+        assert_eq!(files_beside(&credential(&dir)), ["bot.env"]);
+        assert!(std::fs::read(sign_in(&dir)).unwrap() == b"by hand\n");
+
+        let live = format!("hosts.yml.{left}");
+        plant(sign_in(&dir).with_file_name(&live), now + minute);
+        assert_accepted("one being written", &push(&dir, &two), &two);
+        assert_eq!(files_beside(&sign_in(&dir)), ["hosts.yml", live.as_str()]);
+    }
+
+    /// #0551, H4: a pushed sign-in file that cannot be deleted fails the push, and
     /// the old `bot.env` stays.
     #[test]
     fn the_push_fails_when_its_own_sign_in_file_cannot_be_removed() {
@@ -825,7 +895,7 @@ mod run {
         assert!(std::fs::read(credential(&dir)).unwrap() == before);
         assert!(std::fs::read(sign_in(&dir)).unwrap() == sign_in_for(GITHUB_NEW));
         assert_eq!(files_beside(&credential(&dir)), ["bot.env"]);
-        assert_eq!(files_beside(&sign_in(&dir)), ["hosts.yml"]);
+        assert_eq!(files_beside(&sign_in(&dir)), ["hosts.yml", "pushed"]);
     }
 
     /// #0551, H1: the end of the input ends the read, so two lines never wait out the 30 seconds.

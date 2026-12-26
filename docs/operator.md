@@ -7745,7 +7745,9 @@ two differ, each step below says how.
    from steps 3 and 5 MUST be left behind: each rename consumes its own, and every other exit
    removes them. **A half that is killed outright cannot remove its own** (`SIGKILL` on Linux, any
    ending of the process from outside on Windows): the temporary file that is left has the access
-   rules of the file it was to replace, gh and git never read it, and no later push removes it.
+   rules of the file it was to replace, and gh and git never read it. A Windows host's next push
+   deletes it ([The token push to a Windows host](#the-token-push-to-a-windows-host)); a Linux host's
+   does not.
 
 **On any failure before step 6**, the host MUST remove every temporary file and exit non-zero (1
 today), with no hash line. A failure before the credential file's rename leaves the old credential
@@ -10216,6 +10218,7 @@ install writes `sshd_config`'s lines with its own.
 | `C:\ProgramData\ssh\administrators_authorized_keys` | The first boot | The user's own key, for the CA's recovery |
 | `<home>\.config\localswim\bot.env` | The token push | The board's URL and Bot token, readable by `agent` and Administrators alone (D96) |
 | `<home>\.config\agentspace\gh\hosts.yml`, readable by `agent`, SYSTEM and Administrators alone | The token push, when the laptop holds the project's GitHub token; removed by a push that sends none, when a push wrote it. Otherwise `gh auth login` on the host | gh's sign-in file, holding the project's GitHub token (D206 K) |
+| `<home>\.config\agentspace\gh\pushed`, with the same three rules | The token push, before `hosts.yml`; removed after it by a push that sends no token | Says that `hosts.yml` is the push's, whatever it holds by now. It holds no token |
 | `<home>\.config\agentspace\gh\config.yml` | `sync`'s install, step 8, when there is none | gh's settings, `version: "1"` alone, so that gh leaves `hosts.yml` in its form |
 | The machine variable `GH_CONFIG_DIR` | `sync`'s install, step 8 | Names that folder, so that `gh.exe` reads it from any shell or program |
 | Git's system configuration, `credential.https://github.com.helper` alone | `sync`'s install, step 8 | Has git ask gh for github.com's credentials |
@@ -10760,15 +10763,17 @@ and the remote half** (D96; N17 and N23; architect, 2026-11-26, for v0.12-T02, p
         git_protocol: https
     ```
 
-    **With two lines**, it is deleted only when its whole content has exactly that form, with some
-    token. Any other `hosts.yml`, which gh wrote after a sign-in by hand, is left. A file that is not
-    there is no failure; one that cannot be read, or has the form and cannot be deleted, fails the push.
-    **A pushed file that something else has changed is no longer of that form, so it stays, with the
-    token in it**: `gh config set` with `-h github.com` changes it so, and MUST NOT be run on a host
-    that has the token. `agentspace-operator github-token -Remove` alone does not take such a file
-    out; it is deleted by hand on the host.
-  - **`hosts.yml`, its temporary file from the moment it exists, and its folder when the half creates
-    it, MUST be readable by `agent`, SYSTEM and Administrators alone**: inheritance off, and exactly
+    **Before it the half writes a marker, `pushed`, in the same folder**, which holds the word
+    `agentspace` and no token: while it is there, `hosts.yml` is the push's, whatever gh or a person
+    has made of it since, as `gh config set` with `-h github.com` does.
+    **With two lines**, `hosts.yml` is deleted when the marker is there, whatever it holds, and the
+    marker after it. With no marker, `hosts.yml` is a sign-in made by hand, and is left. A file that is
+    not there is no failure; one that cannot be deleted fails the push, and the marker stays.
+  - **Each push first deletes the temporary files a killed push left**, of `hosts.yml` and `bot.env`,
+    once they are 5 seconds old, so that a push running at the same moment keeps its own. One that
+    cannot be deleted fails the push.
+  - **`hosts.yml`, the marker, their temporary files from the moment they exist, and their folder when
+    the half creates it, MUST be readable by `agent`, SYSTEM and Administrators alone**: inheritance off, and exactly
     three rules, full control each. A folder that already exists is used as it is, and an old
     `hosts.yml` is given those rules before it is replaced. The credential file's two rules are as
     above.

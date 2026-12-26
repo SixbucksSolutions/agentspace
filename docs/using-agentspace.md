@@ -270,8 +270,8 @@ needs none by hand, and Terry signs Codex in once per host ([Signing Codex in](#
   names. It has no wrapper: `gh` reads that file itself, and `git` over HTTPS to `github.com` asks `gh`
   ([operator.md, The token push to a Windows
   host](operator.md#the-token-push-to-a-windows-host)). **A session MUST NOT change `GH_CONFIG_DIR`,
-  print that file, or run `gh config set` with `-h github.com`**: a file changed so is no longer known as
-  the push's, and keeps the token when it is removed on the laptop. Without a stored token, gh is signed in by hand there once ([README, Signing in on
+  print that file, or delete the file `pushed` beside it**: without that one, a token removed on the
+  laptop stays on the host. Without a stored token, gh is signed in by hand there once ([README, Signing in on
   a new Windows host](../README.md#signing-in-on-a-new-windows-host)).
 
 ## Renewing
