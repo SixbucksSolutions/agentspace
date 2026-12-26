@@ -860,8 +860,8 @@ foreach ($entry in $installs) {
     Copy-AgentspaceFile $source $destination
 }
 
-# The proof file (D153 F12): made when it is missing, empty, so that its time is the install's; a file
-# already there keeps its time and its content. Its rule is put right at every run.
+# The proof file (D153 F12): made when it is missing, empty. A file already there keeps its content, and
+# step 8 stamps its time. Its rule is put right at every run.
 $aliveFile = Join-Path $agentspaceDir 'alive'
 if (-not (Test-Path -LiteralPath $aliveFile -PathType Leaf)) { [IO.File]::WriteAllBytes($aliveFile, [byte[]]@()) }
 Set-AgentspaceProofFileRules $aliveFile
@@ -923,6 +923,10 @@ function New-AgentspaceTaskSettings([int]$LimitMinutes) {
     return New-ScheduledTaskSettingsSet -MultipleInstances IgnoreNew -ExecutionTimeLimit (New-TimeSpan -Minutes $LimitMinutes) -AllowStartIfOnBatteries -DontStopIfGoingOnBatteries
 }
 $bootTrigger = New-ScheduledTaskTrigger -AtStartup
+# A sync is somebody's work, so it is proof of life (#0553). It is stamped before the idle task is registered,
+# which starts a check a minute later: on a host with no proof for an hour, that check would otherwise power the
+# host off under this sync.
+[IO.File]::SetLastWriteTimeUtc($aliveFile, [DateTime]::UtcNow)
 Register-ScheduledTask -TaskPath $taskPath -TaskName 'agentspace-boot' -Action (New-AgentspaceTaskAction 'agentspace-boot.ps1') -Trigger $bootTrigger -Principal $principal -Settings (New-AgentspaceTaskSettings 10) -Force | Out-Null
 Register-ScheduledTask -TaskPath $taskPath -TaskName 'agentspace-patch' -Action (New-AgentspaceTaskAction 'agentspace-patch.ps1') -Principal $principal -Settings (New-AgentspaceTaskSettings 20) -Force | Out-Null
 Register-ScheduledTask -TaskPath $taskPath -TaskName 'agentspace-idle' -Action (New-AgentspaceTaskAction 'agentspace-idle-check.ps1') -Trigger (New-AgentspaceIdleTriggers) -Principal $principal -Settings (New-AgentspaceTaskSettings 4) -Force | Out-Null

@@ -10032,10 +10032,12 @@ T2, T8, T9, T11). The proof is the newest of four things, which the idle check r
 
 1. **The proof file's modification time** (F12): `/var/lib/agentspace/alive` on Linux and
    `C:\ProgramData\agentspace\alive` on Windows, a file whose content is never read or written. It
-   is stamped at every boot, by every SSH connection (Linux) and by every `agentspace-touch`.
+   is stamped at every boot, by every SSH connection (Linux), by every `sync` (Windows, from v1.15) and by
+   every `agentspace-touch`.
 2. **The newest line of any Claude Code or Codex session on the host**, subagents included, of any
    origin: the latest `"timestamp":"<t>"` in any `*.jsonl` in a file modified in the last 65
-   minutes, under these folders of the host user's:
+   minutes, under these folders of the host user's (a Windows host's check asks each file for that time, never
+   the folder's listing, whose time stays old while a writer holds the file open; D206 W1b):
    - **Claude Code's transcripts**: `.claude/projects` (`/home/ubuntu/.claude/projects`; on Windows
      the login user `agent`'s profile folder, read from the profile list).
    - **Codex's rollout files**, from v1.14 on a Linux host (D197 L1): `.codex/sessions` and
@@ -10168,8 +10170,9 @@ Installed: proof of life, agentspace-touch and the proof file (mode 0666), stamp
 `C:\ProgramData\agentspace\bin` (on the machine `PATH`), makes `C:\ProgramData\agentspace\alive` when
 it is missing and gives `BUILTIN\Users` write access to it, and prints `Installed: proof of life,
 agentspace-touch and the proof file (users may write it), stamped at boot by the boot task`. The
-boot task stamps the file at every boot ([The boot task](#the-boot-task)). **Windows has no sshrc in
-v1.05-T01**: its SSH connections are not stamped by the install.
+boot task stamps the file at every boot ([The boot task](#the-boot-task)), and from v1.15 the install stamps
+it at every `sync` (#0553). **Windows has no sshrc in v1.05-T01**: its SSH connections are not stamped by
+the install.
 
 **Its seams, for `box/tests` and `box/windows/tests` alone** (D63): `AGENTSPACE_ALIVE_FILE` replaces
 the proof file's path and `AGENTSPACE_TOUCH_SECONDS` the 300 seconds between stamps (a value that
@@ -10895,7 +10898,7 @@ still installs it on a host that lacks it. The install, in this order:
    `(already there)` when it changed nothing. It takes effect for sessions that start after it.
 7. **Applies `DefaultShell`'s rule** ([What a Windows host is](#what-a-windows-host-is)), and prints
    `Installed: the login shell is <path>`.
-8. **Registers the scheduled tasks** of [The host agent's tasks](#the-host-agents-tasks), replacing
+8. **Stamps the proof file, then registers the scheduled tasks** of [The host agent's tasks](#the-host-agents-tasks), replacing
    each one that exists, and prints
    `Installed: idle check (task <state>), patch at boot (task <state>)`, each `<state>` as Task
    Scheduler reports it. **It then has gh and git use the project's GitHub token** (D206 K; #0551),
@@ -11437,7 +11440,12 @@ keeps its old `PATH`:
 
 **The idle task MUST keep both triggers** (D206 W1; #0553). Windows does not fire a startup trigger that
 was registered after the boot until the next boot, and a new host's first `sync` registers the task after
-the first boot. With the startup trigger alone, the idle check did not run on a new host's first boot.
+the first boot. Every later `sync` registers the task again, which ends the repetition that the boot began.
+So with the startup trigger alone, no check ran on a new host's first boot, nor after any `sync`, until the
+next boot (D206 W1a).
+**The install MUST stamp the proof file before it registers the idle task** (#0553). The check starts a
+minute after the registration, and on a host with no proof for an hour it would otherwise power the host off
+under the `sync`. A `sync` is somebody's work, so the stamp is true proof, and it gives the host an hour.
 
 **A task that reaches its limit is stopped by Task Scheduler**, and its last result is then not 0.
 A start of a task that is already running does nothing, which is how the install's start merges
@@ -11598,7 +11606,8 @@ order:
 5. **The proof stop**, as Linux's, with 60 minutes fixed: the proof is the newest of this boot's
    start, the last write time of `C:\ProgramData\agentspace\alive` when it is a file, and the newest
    `"timestamp":"<t>"` of any `*.jsonl` under the login user `agent`'s `.claude\projects` folder,
-   subagents included, in a file written in the last 65 minutes. **The user's profile folder is
+   subagents included, in a file written in the last 65 minutes, by the time the file itself gives and not
+   the folder's listing (D206 W1b, #0553). **The user's profile folder is
    read from the profile list, as `install.ps1` reads it, never assumed to be `C:\Users\agent`**,
    and a missing user or folder is no transcript proof. **Claude Code's transcripts are the only
    agent's work read here** (D197 L1): Codex is not on a Windows host (D97). The transcript files

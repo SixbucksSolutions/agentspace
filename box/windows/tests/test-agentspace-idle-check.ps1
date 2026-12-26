@@ -200,12 +200,24 @@ try {
       $writer.Write($bytes, 0, $bytes.Length)
       # Handed to Windows and not forced to the disk, as a program writes: Flush($true) would bring the listing up to date.
       $writer.Flush()
+      $listed = @(Get-ChildItem -LiteralPath $c.Projects -Recurse -File -Filter '*.jsonl')[0].LastWriteTimeUtc
+      Assert-Wt (([DateTime]::UtcNow - $listed).TotalMinutes -gt 65) 'This case shows nothing here: the listing already gives the new time'
       $r = Invoke-WtIdle -TestHome $testHome -Case $c -ScriptPath $scriptPath
     } finally {
       $writer.Dispose()
     }
     Assert-WtNotPoweredOff -Case $c -Result $r
     Assert-WtStdoutLine -Result $r -Pattern '^Proof of life [01] min ago \(limit 60\)$'
+  }
+  # No file on this machine makes the read of its time fail on demand, so this case is by text alone.
+  Test-WtCase 'D122 (text) [W-TIMETRY]: A transcript whose time cannot be read is one that cannot be read: the call is inside the try that says so' {
+    $ast = [System.Management.Automation.Language.Parser]::ParseFile($scriptPath, [ref]$null, [ref]$null)
+    $calls = @($ast.FindAll({ param($n) $n -is [System.Management.Automation.Language.InvokeMemberExpressionAst] -and $n.Extent.Text -ceq '[IO.File]::GetLastWriteTimeUtc($file.FullName)' }, $true))
+    Assert-WtEqual $calls.Count 1 'Reads of a transcript''s own time'
+    $node = $calls[0]
+    while ($null -ne $node -and $node -isnot [System.Management.Automation.Language.TryStatementAst]) { $node = $node.Parent }
+    Assert-Wt ($null -ne $node) 'The read of the time MUST be inside a try'
+    Assert-Wt ($node.CatchClauses.Count -eq 1 -and $node.CatchClauses[0].Extent.Text.Contains('Unreadable = ')) 'Its catch MUST say that the transcript could not be read'
   }
   Test-WtCase 'F11: A line more than 5 minutes ahead of the clock is no proof' {
     $c = New-WtIdle -TestHome $testHome

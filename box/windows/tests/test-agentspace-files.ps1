@@ -12,6 +12,9 @@
 # - localswim.ps1's first refusal, run under PowerShell 7 and under Windows PowerShell 5.1. Its other
 #   four steps need the CLI at its fixed path under C:\ProgramData, and no seam moves it, so they are
 #   not tested here (reported to the architect as a missing seam).
+# - The idle task's two triggers (E1.15-T02-S01, #0553; D206 W1, W1a), by the function that makes them, taken from
+#   install.ps1's parse tree alone and run under PowerShell 7: it makes them in memory and registers nothing. By
+#   text: every install registers the task with them, right after it stamps the proof file.
 # - Text checks of what only a host shows: the three tasks' full-path PowerShell 7 command, folder,
 #   account, limits and instances rule; Windows Update's policy values; DefaultShell's rule. A text check
 #   shows that the rule is written, never that it works, and the live check (E0.12-T05-S02) shows it work.
@@ -963,11 +966,25 @@ try {
     $got = @(($r.Stdout -replace "`r`n", "`n").Trim() -split "`n" | Sort-Object)
     Assert-WtEqual ($got -join ' ; ') 'MSFT_TaskBootTrigger|True|PT5M|PT5M||| ; MSFT_TaskRegistrationTrigger|True|PT1M|PT5M|||' 'The idle task''s triggers'
   }
-  Test-WtCase 'Idle task (text) [W-IDLE-UNUSED]: Its one registration takes the triggers New-AgentspaceIdleTriggers makes' {
+  Test-WtCase 'Idle task (text) [W-IDLE-UNUSED] [W-IDLE-COND]: Every install registers it with the triggers New-AgentspaceIdleTriggers makes, and nothing takes it away' {
     $ast = Get-WtScriptAst -Name 'install.ps1'
     $calls = @($ast.FindAll({ param($n) $n -is [System.Management.Automation.Language.CommandAst] -and $n.GetCommandName() -ieq 'Register-ScheduledTask' }, $true) | Where-Object { $_.Extent.Text.Contains("-TaskName 'agentspace-idle'") })
     Assert-WtEqual $calls.Count 1 'Registrations of agentspace-idle'
     Assert-Wt ($calls[0].Extent.Text.Contains(' -Trigger (New-AgentspaceIdleTriggers) ')) ('agentspace-idle MUST be registered with both triggers: {0}' -f $calls[0].Extent.Text)
+    # After any sync the next check runs within 5 minutes (D206 W1a), so every run of the install registers it again.
+    Assert-Wt ($calls[0].Extent.Text.Contains(' -Force')) 'agentspace-idle MUST be registered with -Force, over the task that is there'
+    Assert-Wt ([object]::ReferenceEquals($calls[0].Parent.Parent, $ast.EndBlock)) 'agentspace-idle MUST be registered at the script''s top level, under no condition'
+    $undo = @($ast.FindAll({ param($n) $n -is [System.Management.Automation.Language.CommandAst] -and $n.GetCommandName() -in 'Unregister-ScheduledTask', 'Disable-ScheduledTask', 'Stop-ScheduledTask', 'Set-ScheduledTask' }, $true))
+    Assert-WtEqual $undo.Count 0 'Commands that take a task away, stop it or change it'
+  }
+  Test-WtCase 'Idle task (text) [W-IDLE-NOSTAMP] [W-IDLE-STAMPLATE]: The install stamps the proof file just before it registers the task, so the check it starts does not power the host off under the sync' {
+    $ast = Get-WtScriptAst -Name 'install.ps1'
+    $top = @($ast.EndBlock.Statements)
+    $stamp = @(0..($top.Count - 1) | Where-Object { $top[$_].Extent.Text -ceq '[IO.File]::SetLastWriteTimeUtc($aliveFile, [DateTime]::UtcNow)' })
+    $register = @(0..($top.Count - 1) | Where-Object { $top[$_].Extent.Text.Contains("-TaskName 'agentspace-idle'") -and $top[$_].Extent.Text.StartsWith('Register-ScheduledTask') })
+    Assert-WtEqual $stamp.Count 1 'Stamps of the proof file at the script''s top level'
+    Assert-WtEqual $register.Count 1 'Registrations of agentspace-idle at the script''s top level'
+    Assert-Wt ($stamp[0] -lt $register[0] -and ($register[0] - $stamp[0]) -le 3) ('The stamp MUST come just before the registration: statements {0} and {1}' -f $stamp[0], $register[0])
   }
   Test-WtCase 'Policy (text): The install sets Windows Update''s NoAutoUpdate and NoAutoRebootWithLoggedOnUsers to 1 under the AU policy key' {
     $t = Read-WtScriptCode 'install.ps1'
