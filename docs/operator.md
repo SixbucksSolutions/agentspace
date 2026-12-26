@@ -7644,6 +7644,9 @@ EC2 console. Until then an instance showed the name its stack gave it, `agentspa
 - **`<nnn>` is the number of the project's stable alias on that platform**, the one that alias carries in
   `host-<nnn>.<project>.project.agentspace` ([state.md, A project's stable
   alias](state.md#a-projects-stable-alias), Its number), read from the project list in the same way.
+  **It counts the platforms the project lists, whether each has a host or not**: a project that lists three and has
+  no host on the second has hosts 001 and 003. A name that counted the hosts there are would say 002, and send a
+  person to a connection name that is another platform's.
 - **A host with no number keeps the `Name` it has.** That is one whose project and platform the list does not
   hold, or a list that is missing, cannot be read or is not valid. The call then sets `agentspace` alone, and a
   number MUST NOT be made up.
