@@ -1,5 +1,5 @@
 #Requires -Version 7
-# Rebuilds the plants of E1.0-T05-S02 (#0303; D132), ds01 to ds12: a new host's 20 GiB root, the update
+# Rebuilds the plants of E1.0-T05-S02 (#0303; D132), ds01 to ds12: a new host's root, the update
 # that passes no RootVolumeGiB, the swap step's wait for the bootstrap's marker, the marker itself, and
 # provision's resync (conformance/new-host/plants/README.md). And those of E1.15-T02-S10 (#0568; D209
 # X16), js01 to js06: the step that keeps the systemd journal to 200 MiB. Process tool, not product
@@ -78,9 +78,9 @@ $journalInPlace = @'
 # Each plant: the file, the exact text (line feeds only) and its replacement.
 $defs = [ordered]@{
   # ds01: the template's default root is 8 again.
-  ds01 = @{ File = $yaml; Old = "    Default: 20`n    MinValue: 8`n"; New = "    Default: 8`n    MinValue: 8`n" }
-  # ds02: the template's minimum root is 20, which would refuse every grown host's update.
-  ds02 = @{ File = $yaml; Old = "    Default: 20`n    MinValue: 8`n"; New = "    Default: 20`n    MinValue: 20`n" }
+  ds01 = @{ File = $yaml; Old = "    Default: 12`n    MinValue: 8`n"; New = "    Default: 8`n    MinValue: 8`n" }
+  # ds02: the template's minimum root is the default, 12, which would refuse every grown host's update.
+  ds02 = @{ File = $yaml; Old = "    Default: 12`n    MinValue: 8`n"; New = "    Default: 12`n    MinValue: 12`n" }
   # ds03: an update passes RootVolumeGiB=20 too, which would replace the instance.
   ds03 = @{ File = 'crates/agentspace-sync/src/deploy.rs'; Old = "            instance_type.map(|t| vec![format!(`"InstanceType={t}`")])`n        }"; New = "            Some(`n                std::iter::once(`"RootVolumeGiB=20`".to_string())`n                    .chain(instance_type.map(|t| format!(`"InstanceType={t}`")))`n                    .collect(),`n            )`n        }" }
   # ds04: the swap step's wait for the marker is removed.

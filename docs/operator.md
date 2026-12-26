@@ -2711,7 +2711,7 @@ path outside the case's folder, and the step works under `AGENTSPACE_SWAP_ROOT`
 | **The live check** (D127; R3, Q7 and A3): this boot's patch marker read right before the `sync` is asked for, and no `sync` asked for without it; `df` before and after; `sync` printing `(made)`; `/proc/swaps` listing `/swapfile` as a `file` of 2097148 KiB; `stat` reading `2147483648 600`; `systemctl is-enabled swapfile.swap` printing `enabled`; `vm.swappiness` 10; a second `sync` printing `(already there)` with the files' times unchanged | The live check of E1.0-T01-S03, on agentspace's running host after the keeper rebuilds and installs the operator |
 | **"On at every boot"**: `/swapfile` listed again after the host's next start, with no `sync` between | The architect, at agentspace's host's next start; T01 has no resize at its close, so the story's live check leaves this line to the architect (R3, Q7) |
 
-**What E1.0-T05-S02 adds, a new host's 20 GiB root and swap only after the bootstrap, is shown by
+**What E1.0-T05-S02 adds, a new host's larger root (20 GiB then, 12 from E1.15-T02-S10) and swap only after the bootstrap, is shown by
 the sync crate's tests and `box/tests`** (D132; #0303). No case reaches AWS or a host. **Each case
 that a plant of the story's table MUST fail carries its tag**, `(plant <id>-<name>)`, in its doc
 comment (Rust) or in a comment of its body (Python), and a plant's verdict is
@@ -2720,7 +2720,7 @@ comment (Rust) or in a comment of its body (Python), and a plant's verdict is
 
 | Behavior | Shown by |
 |---|---|
-| `RootVolumeGiB` defaults to 20, its `MinValue` stays 8, and the baseline's `Default: 8` is the one line of it the template removed | `crates/agentspace-sync/tests/template.rs` (`root_volume_defaults_to_20`, `root_volume_keeps_its_minimum_of_8`, the baseline check), `crates/agentspace-sync/src/embedded.rs`'s carried template, E1.0-T05-S02 |
+| `RootVolumeGiB` defaults to 12 (D209 X19; 20 until v1.15), its `MinValue` stays 8, and the baseline's `Default: 8` is the one line of it the template removed | `crates/agentspace-sync/tests/template.rs` (`root_volume_defaults_to_12`, `root_volume_keeps_its_minimum_of_8`, the baseline check), `crates/agentspace-sync/src/embedded.rs`'s carried template, E1.0-T05-S02 |
 | An update passes no `RootVolumeGiB`, on every platform, with or without `-InstanceType` | The update cases of `crates/agentspace-sync/tests/host_deploy.rs`, `tests/platform_deploy.rs` and `src/tests.rs`, each tagged `ds03-update-default` |
 | The swap step with no marker: only the readings, no `df`; its warning alone on stderr with the bootstrap's reason, exit 0; nothing written; an unlisted root-owned file left whole; a listed file of another size neither turned off nor replaced; a folder at the marker's path not the marker; `(already there)` and `(settings applied)` as with the marker; the next run, with the marker, making the file | `box/tests/test_agentspace_install.py`, `SwapBeforeBootstrap`, E1.0-T05-S02 |
 | `box/bootstrap.sh`'s last command is the marker's, exactly as pinned, and `install.sh`'s `swap_marker_name` is its path, each check proven first on a planted text it refuses | `box/tests/test_agentspace_install.py`, `BootstrapMarker`, E1.0-T05-S02 |
@@ -3215,7 +3215,7 @@ names no way to remove it at all.
      `CaPublicKey=<CA key>` (D44; P5 and P8, architect, 2026-11-20, for v0.07-T01), so the stack's
      alarm and tags take the host's name and its first boot trusts the CA before the operator first
      connects. Every other parameter takes the template's default: `InstanceType` `m9g.xlarge` and
-     `RootVolumeGiB` 20 (D46, as D132 changed it). With `-InstanceType <type>`,
+     `RootVolumeGiB` 12 (D46, as D132 and then D209 X19 changed it). With `-InstanceType <type>`,
      `InstanceType=<type>` is passed too (architect, 2026-11-20, for v0.07-T01). **`ImageId=<image>`
      follows `CaPublicKey=<CA key>` on every platform**, `linux/arm64`'s included (dev lead,
      2026-11-28, for v1.0-T00, pin L2). **From v0.12, on a platform other than `linux/arm64`,
@@ -5619,7 +5619,8 @@ operator grow -Host <project> [-Platform <os/arch>] [-GiB <n>] [-Quiet]
 **Grows its host's root volume by `<n>` GiB (default 2), and the root filesystem with it.** It needs
 `-Host` (D128), and from v0.12 `-Platform` picks the project's host on that platform
 (D91); step 3's remote step below is both Linux platforms' ([The platform
-seam](#the-platform-seam)). A new host's root volume starts at the template's 20 GiB, and grows
+seam](#the-platform-seam)). A new host's root volume starts at the template's 12 GiB ([A new Linux
+host's boot disk](#a-new-linux-hosts-boot-disk)), or at 64 on `windows/amd64`, and grows
 under AGENTS.md's rule, each host on its own (D46, D132; AGENTS.md, "Growing the box's disk").
 Step 3's ssh goes through the host's alias, after the operator
 makes its key, certificate and alias for it ([How the operator reaches a
@@ -8985,7 +8986,8 @@ and runs its `install.sh` as root from that folder. The install:
     journalctl --rotate --vacuum-size=200M`, which closes the files in use and deletes the oldest.
     journald and journalctl delete closed files alone, so the journal can pass 200 MiB by a little,
     by the files in use. **It does not limit `/var/log/syslog`**: a host with rsyslog has the journal's lines
-    a second time there, turned over once a week with no limit on its size.
+    a second time there, turned over once a week with no limit on its size. A new host has no rsyslog, as both
+    hosts measured on 2026-12-26 showed, so nothing writes that file there; one made from the full Ubuntu image has it.
     The two `timeout` calls bound the step: 140 seconds at the worst, 70 for each.
   - **`<state>`** is `installed` when it wrote the file, and `already there` when the file was a
     regular file, no symlink, with mode 644 and byte for byte the staged one. It then starts nothing
@@ -9648,10 +9650,43 @@ filesystem would stay at or under 80% used with it** (D127; AGENTS.md, "Growing 
 It counts as used disk from then on, adds 2 GiB of swap behind the host's memory, used at
 swappiness 10 only under memory pressure, and is turned on at every boot by `swapfile.swap`.
 **From D132 it is made only once the host's toolchain bootstrap has finished**: a new host's root
-starts at 20 GiB, its provisioning run's first `sync` prints the step's warning with the
+starts at 12 GiB (20 until v1.15), its provisioning run's first `sync` prints the step's warning with the
 bootstrap's reason and makes nothing, and the run's `resync` after the bootstrap makes the file.
 A host made at 8 GiB before D132 usually had no room until it was grown, and each `sync` until
 then prints the step's warning ([What sync installs](#what-sync-installs)).
+
+### A new Linux host's boot disk
+
+**A new `linux/arm64` or `linux/amd64` host's root volume is 12 GiB** (D209 X19; #0568). A host made before
+that keeps its own, since an EBS volume never shrinks. The size holds agentspace's own set-up and some room for
+logs, and nothing of a project's: a project asks for a data disk ([disk](#disk)) or a grow ([grow](#grow)) before
+its first checkout.
+
+**A size MUST pass one rule** (D209 X16): each of three readings is at most 80% of what the file system can
+hold, used plus available, as the swap step counts it. 10 GiB is the smallest whole GiB that passes, and 12 is
+Terry's choice above it. On 2026-12-26 one new host of each platform was sampled about once a second through its
+whole first provisioning run, on a 20 GiB root. The shares of 10 and 12 GiB are worked out from those readings:
+
+| Reading | `linux/arm64` | Of 10 GiB | Of 12 GiB | `linux/amd64` | Of 10 GiB | Of 12 GiB |
+|---|---|---|---|---|---|---|
+| The highest use | 5.53 GiB | 64.1% | 52.3% | 5.68 GiB | 66.5% | 54.2% |
+| The use at the end, the 2 GiB swap file in it | 5.52 GiB | 63.9% | 52.2% | 5.66 GiB | 66.3% | 54.0% |
+| The use at the end with one more kernel, unpacked and as its packages | 6.02 GiB | 69.7% | 57.0% | 6.16 GiB | 72.1% | 58.8% |
+
+The template has one default for both. At 9 GiB, `linux/amd64` would be at 81.3% on the third reading. At
+12 GiB, about 4.8 GiB is free at the end of the first run on `linux/amd64`, and 5.0 GiB on `linux/arm64`.
+
+**What was not measured:**
+- **About the first 15 seconds of each host**, before the first sample. No sample was missed after it.
+- **The programs of v1.14 and v1.15.** The hosts were provisioned by v1.13's. What the later ones add to a Linux
+  host is scripts, text files and one small package, bubblewrap.
+- **A restart for patches.** Neither host's patch run asked for one that day.
+- **Any other day.** A later image, package set or larger kernel takes its own room.
+- **A full journal.** It held 16 MiB, and MAY grow to 200 MiB. With that, the third reading would be 60.5% of
+  12 GiB on `linux/amd64`.
+
+**To measure again**, `scripts/live/root-sample.ps1` samples a new throwaway host, and its header gives the
+order of the steps. `scripts/live/root-sample.sh size <report>...` turns the reports into the smallest size.
 
 ### Codex's rules
 
@@ -10734,8 +10769,8 @@ no first-boot file** (#0260), pin P9's `first-boot.ps1` being withdrawn by pin P
 - **A new parameter, `HostOs`**, a string with the allowed values `linux` and `windows` and the
   default `linux`, picks the branch: `windows` picks the Windows branch, and `linux` keeps the two
   branches the template has, byte for byte, under `HasCaPublicKey` as today. **`HostOs` MUST
-  default to `linux` and `RootVolumeGiB` to 20, a new Linux host's root** (pin P15; D132, which
-  made the 8 of pin P15 20; `RootVolumeGiB`'s minimum stays 8, and an update passes neither, so
+  default to `linux` and `RootVolumeGiB` to 12, a new Linux host's root** (pin P15; D132 made
+  the 8 of pin P15 20, and D209 X19 made it 12; `RootVolumeGiB`'s minimum stays 8, and an update passes neither, so
   every existing Linux stack keeps its own values).
   **Every Linux `deploy` passes no `HostOs`**, so a Linux stack keeps its first boot. A
   `deploy` passes `HostOs=windows` only when it creates a `windows/amd64` stack, and never on an
@@ -12783,7 +12818,7 @@ D183 R1): `us-east-2` for every host made before v1.11 and for every stack `depl
 | `ImageId` | EC2 image ID | None (dev lead, 2026-11-28, for v1.0-T00, pin L5; D111). The template's default, a pinned Ubuntu 26.04 LTS arm64 image of one region, is removed | `deploy`, when it creates a stack, on every platform, `linux/arm64` included: the image that platform's public parameter names, read with `ssm get-parameter` once then ([The platform seam](#the-platform-seam); D94; architect, 2026-11-26, for v0.12-T01, pin P43; dev lead, 2026-11-28, for v1.0-T00, pin L2) | MUST NOT be changed on a live stack: it replaces the instance and destroys its disk. So no `deploy` passes it to a stack that exists, and an update keeps its previous value on every platform, since a kept host patches itself (D46). The resolved ID is never printed unmasked or written to the repository (architect, 2026-11-26, for v0.12-T01, pin P43). **The template MUST NOT give it a default**: an image ID exists in one region only, so every stack `deploy` creates is given its platform's image, and a creation without `ImageId` is refused by CloudFormation, never served by an image of another region (D111; pin L5). **The stack parameters file MUST NOT name it** ([deploy](#deploy), step 2; pin L4). |
 | `SubnetId` | Subnet ID | None | The stack parameters file, for a stack `deploy` creates | A subnet that assigns a public IPv4 address at launch, as a default VPC's do. |
 | `VpcId` | VPC ID | None | The stack parameters file, for a stack `deploy` creates | The subnet's VPC. |
-| `RootVolumeGiB` | Number, at least 8 | `20` | The template; from v0.12, `deploy`, when it creates a `windows/amd64` stack: `64` from v1.15 (D206 E1), and until then `30`, the Windows image's minimum (D97; [The platform seam](#the-platform-seam); N3; architect, 2026-11-26, for v0.12-T02, pin P16); its default, `8` until D132, is `20`, a new Linux host's root; an update MUST NOT pass it (D132) | A new host's root. Grown later with `grow`; an update keeps the stack's own value. |
+| `RootVolumeGiB` | Number, at least 8 | `12` | The template; from v0.12, `deploy`, when it creates a `windows/amd64` stack: `64` from v1.15 (D206 E1), and until then `30`, the Windows image's minimum (D97; [The platform seam](#the-platform-seam); N3; architect, 2026-11-26, for v0.12-T02, pin P16); its default is `12`, a new Linux host's root (D209 X19; `8` until D132, then `20` until v1.15); an update MUST NOT pass it (D132) | A new host's root. Grown later with `grow`; an update keeps the stack's own value. |
 | `HostOs` (from v0.12) | String, `linux` or `windows` | `linux` | `deploy`, when it creates a `windows/amd64` stack: `windows`; never passed otherwise, so a Linux stack keeps its first boot (N2; architect, 2026-11-26, for v0.12-T02, pin P15) | Picks the first-boot user data: `windows` the Windows branch ([The template's Windows first boot](#the-templates-windows-first-boot)), `linux` the two branches below, unchanged. A stack parameters file naming it is not valid ([deploy](#deploy), step 2). |
 | `SshPublicKey` | String | None | `deploy`, from `%USERPROFILE%\.ssh\id_ed25519.pub`, when it creates a host's stack (P13) | Installed for the login user at first boot only ([Q13](#open-questions)). |
 | `HostName` | String | None (D128) | `deploy`, whenever it creates a stack: the stack's name | The alarm's name and the `Name` and `project` tags. **The template MUST NOT give it a default** (D128): every stack names its host, and an update passes none, so every stack keeps the value it has (D44; P5, architect, 2026-11-20, for v0.07-T01). |
