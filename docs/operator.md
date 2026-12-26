@@ -3636,7 +3636,8 @@ D94).
    error. A missing, half-made, mismatched or loosened CA never becomes a host's trusted CA
    (D17).
 2. **Starts the host and waits for it** ([Starting a host](#starting-a-host-and-waiting-for-it)).
-3. **Prints `Copying box/system to the instance...`**, removes the host's staging folder
+3. **Prints `Copying box/<folder> to the instance...`**, `<folder>` being `system` on both Linux
+   platforms and `windows` on `windows/amd64` (#0556), removes the host's staging folder
    (`.agentspace-system` in the login user's home on a Linux host, D181 H8), and copies
    `<checkout>\box\system` there, whole and
    recursively, so that the staging folder holds exactly `box\system`'s files. **A failed removal
@@ -7344,8 +7345,9 @@ ssh -T -o BatchMode=yes -o LogLevel=DEBUG1 -L 127.0.0.1:<port>:127.0.0.1:8443 <a
   starts with `debug1: `, `debug2: `, `debug3: `, `Transferred: sent `, `Bytes per second: sent `,
   `Authenticated to ` or `Authenticated using ` is passed over when its last line is looked for.
 - **`<remote>` is the host's proof script, run by PowerShell 7**: `pwsh -NoProfile -NonInteractive
-  -ExecutionPolicy Bypass -EncodedCommand <b64>`, `<b64>` made as for [every other remote
-  command](#the-remote-command-on-windows). **It MUST NOT be `powershell`, Windows PowerShell 5.1**
+  -ExecutionPolicy Bypass -OutputFormat Text -EncodedCommand <b64>`, `<b64>` made as for [every
+  other remote command](#the-remote-command-on-windows), and the script starting with the two lines
+  that section gives for `pwsh`. **It MUST NOT be `powershell`, Windows PowerShell 5.1**
   (architect, 2026-12-25). On a real host that day, over Windows' own ssh, 5.1 answered no line that
   came while its stdin was held open: it stamped nothing, and stayed on the host after ssh had gone.
   `pwsh` answered each in 0.1 seconds. Why 5.1 does so is not known, and it shows on a Windows host
@@ -7386,7 +7388,9 @@ If the viewer asks about the certificate, trust it only when all 20 pairs match.
   seconds. The host's certificate script opens TLS to port 8443 at the address where the desktop is
   seen, the host's own on Tailscale or `127.0.0.1` for the tunnel, and prints one line, the
   SHA-1 of the certificate DCV presents there. On a real host it was the one that
-  DCV's viewer showed (2026-12-25 and 2026-12-26).
+  DCV's viewer showed (2026-12-25 and 2026-12-26). A failure other than exit 3 or 4 exits 1 and
+  writes `Reading the desktop's certificate failed: <reason>` on the host's stderr (#0556), which
+  `desktop` does not show.
 - **Exit 3 and exit 4 say that there is no desktop to see**, and are [below](#a-host-with-no-desktop-to-see).
 - **Without those, or exit 0 and one line of 40 hexadecimal digits**, it prints, whatever `-Quiet` says, `The
   host's certificate could not be read, so there is no fingerprint to compare. Do not trust a
@@ -10760,6 +10764,35 @@ host](#the-horizon-on-a-windows-host) give:
 powershell -NoProfile -NonInteractive -ExecutionPolicy Bypass -EncodedCommand <b64>
 ```
 
+- **The form names no `-OutputFormat`, since Windows PowerShell 5.1 does not obey it** (#0556;
+  measured on 2026-12-26, on the laptop and on one host over ssh). With stderr on a pipe, 5.1 wrote an
+  error record and a progress record as XML under a line `#< CLIXML`, with `-OutputFormat Text` and
+  without it. A PowerShell 7 that reads that with `2>&1` then takes every later stderr line as XML,
+  and so loses a plain one too (shown with pwsh 7.7.1 on Linux).
+- **So every script that goes in this form MUST start with these three lines**, `<step>` naming its
+  step, a `'` in it doubled; the push alone writes its own ([The token push to a Windows
+  host](#the-token-push-to-a-windows-host)):
+
+  ```powershell
+  $ProgressPreference = 'SilentlyContinue'
+  $ErrorActionPreference = 'Stop'
+  trap { [Console]::Error.WriteLine('<step> failed: ' + ($_.Exception.Message -replace '\s+', ' ')); exit 1 }
+  ```
+
+  A script's own `try`/`catch` comes before the trap, with its own words and exit code. A call that
+  MAY fail MUST name its own `-ErrorAction`. **A script MUST NOT leave an error record or a progress
+  record to be written**, and writes its own words with `[Console]::Error.WriteLine`. On 2026-12-26
+  progress off, a `try`/`catch` and a `trap` each gave plain text alone under 5.1. **Not shown on
+  Windows yet:** the `$ErrorActionPreference` line, and the `-replace` that makes the reason one line.
+- **The `pwsh` form that [`desktop`](#desktop) uses MUST name `-OutputFormat Text`**, which
+  PowerShell 7 obeys: without it, it wrote XML to a piped stderr, and with it, text (measured the same
+  day). **Its script MUST start with these two lines**, the second so that an error holds no colour
+  code, which is not shown on Windows yet. `$PSStyle` MUST NOT be in a script for 5.1, which has none:
+
+  ```powershell
+  $ProgressPreference = 'SilentlyContinue'
+  $PSStyle.OutputRendering = 'PlainText'
+  ```
 - **`<b64>` is the base64 of the script's UTF-16LE bytes, with no `=`**: the script is given one or
   two spaces at its end when needed, so its byte count is a multiple of 3, and base64 then needs no
   padding. So the line holds letters, digits, spaces, `-`, `+` and `/` alone, and meets every rule
@@ -10798,7 +10831,8 @@ messages, exit codes and failures, through the host's alias,
   writes both `system\` and `windows\` there when its hosts need both. **`box/windows/tests\` is
   never carried, written or copied**: the operator holds `box/windows`' files but its `tests\`
   folder, which runs only on the laptop ([The host agent's files](#the-host-agents-files)), so the
-  staging folder never holds a `tests` entry (architect, 2026-11-27, for v0.12-T04, pin P15).
+  staging folder never holds a `tests` entry (architect, 2026-11-27, for v0.12-T04, pin P15). Step 3
+  prints `Copying box/windows to the instance...` (#0556).
 - **Step 7 builds the CLI with `GOOS=windows` and `GOARCH=amd64`** into
   `localswim-windows-amd64.exe`, and prints `Building the localswim CLI for windows/amd64...`
   (D96), once per `sync -All` for every Windows host, as [Every host at once](#every-host-at-once--all)
@@ -10834,6 +10868,23 @@ host:
 has no row 6a: nothing gives Codex agentspace's rules on Windows (D97). The
 rules under [sync](#sync)'s table on exit codes, row 5's unchecked folder step and the patch wait's
 place bind each row here as they bind Linux's.
+
+**A step that fails on the host MUST say why in one line on stderr** (#0556), its exit code
+unchanged, and agentspace's own failure line follows it. `<reason>` is the message of the error,
+made one line, or `it is still there` when a removal left the folder and gave no error:
+
+| Row | The host's line | agentspace's line after it |
+|---|---|---|
+| 1 | `Removing the old staging folder failed: <reason>` | `agentspace: Removing the old staging folder on the instance failed.` |
+| 4, an install that could not start | `Starting the install failed: <reason>` | `agentspace: Install on the instance failed.` |
+| 4, the install | The words of `install.ps1` itself, passed through; the step adds none | `agentspace: Install on the instance failed.` |
+| 4, the removal after it | `The install succeeded, but its staging folder could not be removed: <reason>` | `agentspace: Install on the instance failed.` |
+| 5 | `Making the .claude folder failed: <reason>` | None: the step's status is not checked (B-34), though its line passes through |
+| 8, the install | `Installing the localswim CLI failed: <reason>` | `agentspace: Installing the localswim CLI failed.` |
+| 8, the staged copy's removal | `The localswim CLI was installed, but its staged copy could not be removed: <reason>` | `agentspace: Installing the localswim CLI failed.` |
+
+**The push says nothing before its hash line**, since a token is near ([The token push to a Windows
+host](#the-token-push-to-a-windows-host)).
 
 ### What the install does
 
@@ -12293,6 +12344,9 @@ and the remote half** (D96; N17 and N23; architect, 2026-11-26, for v0.12-T02, p
   - **The zone is set with `Set-TimeZone -Id <zone>`** (D96), with the session's own full token and
     no prompt, given up after 5 seconds; then `zone <zone>` or `zone-failed` on a line of its own,
     and exit 0 whatever the zone did.
+  - **The script writes nothing to stderr** (#0556): after its `using` lines it turns progress off,
+    has a cmdlet's error end it, and traps every error that nothing else takes, exiting 1 with no
+    word, `trap{exit 1}`.
 - **Every other rule of the push binds unchanged**: its 20-second limit, its warnings, what the
   laptop checks, and its secrecy.
 
@@ -12391,7 +12445,9 @@ messages and exit codes, but step 3 is two programs, not one** (finding 5; N5):
 3. **Starts `ssh -o ClearAllForwardings=yes <alias> <remote command>`**, whose stdin is empty and
    closed, and whose remote step MUST run `<home>\.agentspace-bootstrap.ps1` under Windows
    PowerShell 5.1 with `-File`, never prompting, to its end, then remove the copy whatever its
-   status, and exit with the script's status.
+   status, and exit with the script's status. A PowerShell that cannot be started is told in one
+   line, `Starting the bootstrap failed: <reason>`; the copy is removed all the same, and the exit
+   is 1 (#0556). A `bootstrap.ps1` that fails says its own words, and the step adds none.
 4. **A failed copy, or a non-zero exit of the ssh**, fails with
    `agentspace: The toolchain bootstrap failed on the instance.`, as on Linux; otherwise it prints
    `Bootstrapped: <id>`.
@@ -12404,6 +12460,9 @@ form, MUST, as `agent` and never prompting:
    filesystem with it. A partition already at that size is no error.
 2. Only if step 1 succeeded, print the `C:` volume's size and free space in GiB.
 3. Exit non-zero if step 1 or step 2 failed, and 0 otherwise.
+
+A failure is one line on stderr, `Growing the C: partition failed: <reason>` for step 1 and
+`Reading the C: volume failed: <reason>` for step 2 (#0556).
 
 **A stopped host grows at its next boot**, by the boot task's step 2, so `grow`'s message for a
 stopped host holds on Windows too.
@@ -12421,10 +12480,12 @@ agentspace-disk.ps1 -Release -Volume <vol>
 
 It exits 0 when it is done, 1 when it is not and 2 for a usage error, and prints one line: on stdout
 when done, on stderr when not. A line names a volume by its ID and a disk by its number, and holds
-nothing else but Windows' own words for a step that failed. **The encoded script that starts it MUST
-turn progress off in its first line, and MUST run no cmdlet**: Windows PowerShell 5.1 writes a progress
-record to stderr as XML, that of its own first module load included, and a PowerShell 7 that runs the
-operator then shows an XML error in place of the line (found live, #0546).
+nothing else but Windows' own words for a step that failed. **The encoded script that starts it starts
+with the three lines of [every script for 5.1](#the-remote-command-on-windows), and MUST run no
+cmdlet.** Found live (#0546): Windows PowerShell 5.1 wrote a progress record to stderr as XML, that of
+its own first module load included, and a PowerShell 7 that ran the operator then showed an XML error
+in place of the line. A PowerShell 7 that cannot be started is told in one line,
+`Starting the disk step failed: <reason>`, with exit 1 (#0556).
 
 **It finds the disk by its serial number alone**, which is the volume's ID without its hyphen: the
 disk whose `SerialNumber`, cut at its first `_` and trimmed, equals it in any case. It looks every 2

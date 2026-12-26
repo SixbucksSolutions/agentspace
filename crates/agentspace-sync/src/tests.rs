@@ -7907,6 +7907,27 @@ mod ready_instance {
         want
     }
 
+    /// Step 3's line names the folder of the host's own platform (#0556): `box/windows` for
+    /// `windows/amd64`, and `box/system` for both Linux platforms.
+    #[test]
+    fn step_3_names_the_folder_of_the_hosts_platform() {
+        let _clean = Clean::start();
+        for (platform, folder) in [
+            ("linux/arm64", "system"),
+            ("linux/amd64", "system"),
+            ("windows/amd64", "windows"),
+        ] {
+            let ran = rows_with("step-3-folder", platform, false, Answer::Exits(0));
+            let copying: Vec<&String> = ran
+                .progress
+                .iter()
+                .filter(|line| line.starts_with("progress: Copying box/"))
+                .collect();
+            let want = format!("progress: Copying box/{folder} to the instance...");
+            assert_eq!(copying, [&want], "{platform}");
+        }
+    }
+
     /// Row 6a (D197 R3; #0530) runs once on both Linux platforms, right after the copy of
     /// `CLAUDE.md`, with no line of its own; its ssh is every row's, `-o ClearAllForwardings=yes
     /// <alias> <command>`.

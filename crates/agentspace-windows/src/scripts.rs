@@ -9,6 +9,14 @@
 //! PowerShell 7 (operator.md, What a Windows host is: every operator step before the bootstrap ends
 //! works under Windows PowerShell 5.1). Each starts in the login user's profile folder and builds its paths from
 //! `$HOME` (The remote command on Windows). Each script's lines end in LF alone.
+//!
+//! **Each script that goes by the encoded form to Windows PowerShell 5.1 MUST start with the header
+//! of [`plain_errors`]** (#0556), but the push, which writes its own short and silent one after its
+//! `using` lines. Under 5.1 an error record or a progress record reaches a piped stderr as XML
+//! ([`crate::encoded`]), so a script MUST NOT leave one to be written: **a step that fails says why
+//! on one line of stderr**, written by `[Console]::Error.WriteLine`, the push alone excepted, since
+//! it says nothing before its hash line. The proof script goes to PowerShell 7 and starts with two
+//! lines of its own.
 
 use agentspace_operator_api::{DiskStep, GpuPart, GpuSetup};
 
@@ -21,47 +29,107 @@ pub const PROGRAM_DATA: &str = r"C:\ProgramData\agentspace";
 /// PowerShell runs a staged script.
 const WINDOWS_POWERSHELL: &str = r#"& "$env:SystemRoot\System32\WindowsPowerShell\v1.0\powershell.exe" -NoProfile -NonInteractive -ExecutionPolicy Bypass -File"#;
 
-/// Bootstrap on a Windows host, step 3: run `<home>\.agentspace-bootstrap.ps1` under Windows
-/// PowerShell 5.1 with `-File`, never prompting, to its end; then remove the copy whatever its
-/// status, and exit with the script's status. A run that could not start at all exits 1.
-pub fn bootstrap_run() -> String {
+/// The header of a script for Windows PowerShell 5.1: its first three lines, each ending in LF
+/// (#0556). `what` names the step, as `Growing the C: partition`; a `'` in it is doubled, as
+/// PowerShell's single quotes want.
+///
+/// - **Progress is off**, so no cmdlet makes a progress record.
+/// - **A cmdlet's error ends the script**, so none is written as a record and passed over. A call
+///   that MAY fail MUST name its own `-ErrorAction`.
+/// - **The trap takes every error that no `try`/`catch` of the script takes**: it writes
+///   `<what> failed: <reason>` on stderr, the reason being the error's own message made one line,
+///   and exits 1.
+///
+/// The trap, a `try`/`catch` and progress off each gave plain text alone under 5.1 on 2026-12-26.
+/// The preference line and the `-replace` were not part of that measurement.
+pub fn plain_errors(what: &str) -> String {
+    let what = what.replace('\'', "''");
     format!(
-        "$f = Join-Path $HOME '.agentspace-bootstrap.ps1'\n\
+        "$ProgressPreference = 'SilentlyContinue'\n\
+         $ErrorActionPreference = 'Stop'\n\
+         trap {{ [Console]::Error.WriteLine('{what} failed: ' + ($_.Exception.Message -replace '\\s+', ' ')); exit 1 }}\n"
+    )
+}
+
+/// Bootstrap on a Windows host, step 3: run `<home>\.agentspace-bootstrap.ps1` under Windows
+/// PowerShell 5.1 with `-File`, never prompting, to its end, remove the copy whatever its
+/// status, and exit with the script's status. A run that could not start at all says why on one
+/// line of stderr, removes the copy all the same, and exits 1. A removal that fails changes nothing,
+/// so it is in a `try` of its own, out of the header's trap.
+pub fn bootstrap_run() -> String {
+    let header = plain_errors("Starting the bootstrap");
+    format!(
+        "{header}\
+         $f = Join-Path $HOME '.agentspace-bootstrap.ps1'\n\
+         try {{\n\
          {WINDOWS_POWERSHELL} $f\n\
+         }} catch {{\n\
+         [Console]::Error.WriteLine('Starting the bootstrap failed: ' + ($_.Exception.Message -replace '\\s+', ' '))\n\
+         }}\n\
          $c = $LASTEXITCODE\n\
-         Remove-Item -LiteralPath $f -Force -ErrorAction SilentlyContinue\n\
+         try {{ Remove-Item -LiteralPath $f -Force -ErrorAction SilentlyContinue }} catch {{}}\n\
          if ($null -eq $c) {{ $c = 1 }}\n\
          exit $c\n"
     )
 }
 
 /// Sync on a Windows host, row 1: remove `<home>\.agentspace-system` and everything in it. A
-/// folder that is not there is not an error; exit 0 only when it is gone.
-pub const CLEAR_STAGING: &str = "$d = Join-Path $HOME '.agentspace-system'\n\
-if (Test-Path -LiteralPath $d) { Remove-Item -LiteralPath $d -Recurse -Force -ErrorAction SilentlyContinue }\n\
-if (Test-Path -LiteralPath $d) { exit 1 }\n\
+/// folder that is not there is not an error; exit 0 only when it is gone, and otherwise say on
+/// stderr the first error of the removal.
+pub fn clear_staging() -> String {
+    plain_errors("Removing the old staging folder") + CLEAR_STAGING
+}
+
+/// [`clear_staging`]'s lines after its header. A `Test-Path` that cannot look answers no, as it did
+/// before the header made a cmdlet's error end the script.
+const CLEAR_STAGING: &str = "$d = Join-Path $HOME '.agentspace-system'\n\
+if (Test-Path -LiteralPath $d -ErrorAction SilentlyContinue) { Remove-Item -LiteralPath $d -Recurse -Force -ErrorAction SilentlyContinue -ErrorVariable e }\n\
+if (Test-Path -LiteralPath $d -ErrorAction SilentlyContinue) {\n\
+$why = if ($e) { $e[0].Exception.Message } else { 'it is still there' }\n\
+[Console]::Error.WriteLine('Removing the old staging folder failed: ' + ($why -replace '\\s+', ' '))\n\
+exit 1\n\
+}\n\
 exit 0\n";
 
 /// Sync on a Windows host, row 4: run `<home>\.agentspace-system\install.ps1` under Windows
 /// PowerShell 5.1 with `-File`, never prompting; then, only if it exited 0, remove the staging
-/// folder. Exit with the install's status, or the removal's.
+/// folder. Exit with the install's status, or the removal's. A failed install says its own words,
+/// and the step adds none; an install that could not start, and a removal that fails after it,
+/// each say so on one line of stderr.
+///
+/// The removal is in a `try` of its own, so that an error that ends it is not told by the header's
+/// trap as a start of the install.
 pub fn install() -> String {
+    let header = plain_errors("Starting the install");
     format!(
-        "$d = Join-Path $HOME '.agentspace-system'\n\
+        "{header}\
+         $d = Join-Path $HOME '.agentspace-system'\n\
          {WINDOWS_POWERSHELL} (Join-Path $d 'install.ps1')\n\
          $c = $LASTEXITCODE\n\
          if ($null -eq $c) {{ exit 1 }}\n\
          if ($c -ne 0) {{ exit $c }}\n\
-         Remove-Item -LiteralPath $d -Recurse -Force -ErrorAction SilentlyContinue\n\
-         if (Test-Path -LiteralPath $d) {{ exit 1 }}\n\
+         try {{ Remove-Item -LiteralPath $d -Recurse -Force -ErrorAction SilentlyContinue -ErrorVariable e }} catch {{ $e = @($_) }}\n\
+         if (Test-Path -LiteralPath $d -ErrorAction SilentlyContinue) {{\n\
+         $why = if ($e) {{ $e[0].Exception.Message }} else {{ 'it is still there' }}\n\
+         [Console]::Error.WriteLine('The install succeeded, but its staging folder could not be removed: ' + ($why -replace '\\s+', ' '))\n\
+         exit 1\n\
+         }}\n\
          exit 0\n"
     )
 }
 
 /// Sync on a Windows host, row 5: make sure `<home>\.claude` exists. A folder already there is
-/// not an error, and its access rules are left as they are; a new one takes its parent's.
-pub const MAKE_CLAUDE_FOLDER: &str = "$ErrorActionPreference = 'Stop'\n\
-try { [void][IO.Directory]::CreateDirectory((Join-Path $HOME '.claude')) } catch { exit 1 }\n\
+/// not an error, and its access rules are left as they are; a new one takes its parent's. A
+/// failure says why on stderr, though `sync` does not check this step's status.
+pub fn make_claude_folder() -> String {
+    plain_errors("Making the .claude folder") + MAKE_CLAUDE_FOLDER
+}
+
+/// [`make_claude_folder`]'s lines after its header.
+const MAKE_CLAUDE_FOLDER: &str = "try { [void][IO.Directory]::CreateDirectory((Join-Path $HOME '.claude')) } catch {\n\
+[Console]::Error.WriteLine('Making the .claude folder failed: ' + ($_.Exception.Message -replace '\\s+', ' '))\n\
+exit 1\n\
+}\n\
 exit 0\n";
 
 /// Sync on a Windows host, row 8: install `<home>\.agentspace-localswim.exe` as
@@ -75,8 +143,15 @@ exit 0\n";
 /// no name to move the current copy to; the current copy is then replaced in place, which works
 /// when it is not running and fails the step when it is. A copy that fails after the move puts
 /// the moved copy back.
-pub const INSTALL_LOCALSWIM: &str = "$ErrorActionPreference = 'Stop'\n\
-$s = Join-Path $HOME '.agentspace-localswim.exe'\n\
+///
+/// Each failure says why on stderr. The copy's reason is kept before the moved copy is put back,
+/// since that `try` has a `$_` of its own.
+pub fn install_localswim() -> String {
+    plain_errors("Installing the localswim CLI") + INSTALL_LOCALSWIM
+}
+
+/// [`install_localswim`]'s lines after its header.
+const INSTALL_LOCALSWIM: &str = "$s = Join-Path $HOME '.agentspace-localswim.exe'\n\
 $t = 'C:\\ProgramData\\agentspace\\localswim\\localswim.exe'\n\
 $o = 'C:\\ProgramData\\agentspace\\localswim\\localswim.exe.old'\n\
 try {\n\
@@ -86,11 +161,16 @@ Remove-Item -LiteralPath $o -Force -ErrorAction SilentlyContinue\n\
 if ([IO.File]::Exists($o)) { [IO.File]::Copy($s, $t, $true) } else { [IO.File]::Move($t, $o); [IO.File]::Copy($s, $t) }\n\
 } else { [IO.File]::Copy($s, $t) }\n\
 } catch {\n\
+$why = $_.Exception.Message\n\
 if (-not [IO.File]::Exists($t) -and [IO.File]::Exists($o)) { try { [IO.File]::Move($o, $t) } catch {} }\n\
+[Console]::Error.WriteLine('Installing the localswim CLI failed: ' + ($why -replace '\\s+', ' '))\n\
 exit 1\n\
 }\n\
 Remove-Item -LiteralPath $o -Force -ErrorAction SilentlyContinue\n\
-try { Remove-Item -LiteralPath $s -Force } catch { exit 1 }\n\
+try { Remove-Item -LiteralPath $s -Force } catch {\n\
+[Console]::Error.WriteLine('The localswim CLI was installed, but its staged copy could not be removed: ' + ($_.Exception.Message -replace '\\s+', ' '))\n\
+exit 1\n\
+}\n\
 exit 0\n";
 
 /// The patch check's command, as operator.md gives it (The patch run and its restart rule; pin
@@ -126,20 +206,24 @@ pub fn horizon(horizon: u64) -> String {
 ///
 /// A partition within 1 MiB of its largest size counts as already there, since Windows refuses a
 /// resize smaller than its own alignment.
-pub const GROW: &str = "$ErrorActionPreference = 'Stop'\n\
-try {\n\
+pub fn grow() -> String {
+    plain_errors("Growing the C: partition") + GROW
+}
+
+/// [`grow`]'s lines after its header.
+const GROW: &str = "try {\n\
 $p = Get-Partition -DriveLetter C\n\
 $m = (Get-PartitionSupportedSize -DriveLetter C).SizeMax\n\
 if ($m -gt $p.Size + 1MB) { Resize-Partition -DriveLetter C -Size $m }\n\
 } catch {\n\
-[Console]::Error.WriteLine('Growing the C: partition failed: ' + $_.Exception.Message)\n\
+[Console]::Error.WriteLine('Growing the C: partition failed: ' + ($_.Exception.Message -replace '\\s+', ' '))\n\
 exit 1\n\
 }\n\
 try {\n\
 $v = Get-Volume -DriveLetter C\n\
 [Console]::Out.WriteLine([string]::Format([Globalization.CultureInfo]::InvariantCulture, 'C: {0:0.0} GiB, {1:0.0} GiB free', ($v.Size / 1GB), ($v.SizeRemaining / 1GB)))\n\
 } catch {\n\
-[Console]::Error.WriteLine('Reading the C: volume failed: ' + $_.Exception.Message)\n\
+[Console]::Error.WriteLine('Reading the C: volume failed: ' + ($_.Exception.Message -replace '\\s+', ' '))\n\
 exit 1\n\
 }\n\
 exit 0\n";
@@ -147,12 +231,13 @@ exit 0\n";
 /// The disk step's remote step (operator.md, disk; D206 E2 to E5), as `agent`, never prompting: run
 /// `agentspace-disk.ps1`, which holds every check, under PowerShell 7 by its full path, and exit with
 /// its status. A host that has not been synced since the script was added has none: one line on
-/// stderr says so, and it exits 1. A PowerShell 7 that could not start exits 1.
+/// stderr says so, and it exits 1. A PowerShell 7 that could not start says why by the header's
+/// trap, and exits 1.
 ///
-/// Its first line MUST turn progress off, and it runs no cmdlet. Given `-EncodedCommand` with its
-/// stderr on a pipe, Windows PowerShell 5.1 writes a progress record as CLIXML, the one of its own
-/// first module load included, under a header line, and a PowerShell 7 that runs the operator then
-/// reads the host's one line as broken XML and shows an error in its place (found live, #0546).
+/// It runs no cmdlet. Found live (#0546): given `-EncodedCommand` with its stderr on a pipe, Windows
+/// PowerShell 5.1 wrote a progress record as CLIXML, the one of its own first module load included,
+/// under a header line, and a PowerShell 7 that ran the operator then read the host's one line as
+/// broken XML and showed an error in its place.
 pub fn disk(step: DiskStep<'_>) -> String {
     let arguments = match step {
         DiskStep::SetUp {
@@ -162,8 +247,9 @@ pub fn disk(step: DiskStep<'_>) -> String {
         } => format!("-SetUp -Volume {volume} -Letter {letter} -GiB {gib}"),
         DiskStep::Release { volume } => format!("-Release -Volume {volume}"),
     };
+    let header = plain_errors("Starting the disk step");
     format!(
-        "$ProgressPreference = 'SilentlyContinue'\n\
+        "{header}\
          $f = '{PROGRAM_DATA}\\agentspace-disk.ps1'\n\
          if (-not [IO.File]::Exists($f)) {{\n\
          [Console]::Error.WriteLine('agentspace-disk.ps1 is not on this host; run agentspace-operator sync first')\n\
@@ -218,6 +304,9 @@ pub fn disk(step: DiskStep<'_>) -> String {
 /// 8. Without a zone, exits 0 once the hash is printed. Every failure before the hash line prints
 ///    nothing, leaves no temporary file and exits 1.
 ///
+/// Its header is [`plain_errors`]' written short, and **its trap MUST stay silent**, since a token
+/// is near (#0556): an error that no `catch` takes exits 1 and writes nothing.
+///
 /// **Each file is written to a new temporary file of its own in its own folder**, a name no other run
 /// uses, born with its rules, and replaces the old one in one step. The rules are inheritance off and
 /// full control for each account named, and nothing else. A folder that exists is used as it is. An
@@ -255,7 +344,9 @@ pub fn push(zone: &str) -> String {
 const PUSH: &str = r#"using namespace System.Security.AccessControl
 using namespace System.Security.Principal
 using namespace System.IO
+$ProgressPreference=0
 $ErrorActionPreference='Stop'
+trap{exit 1}
 $hm=$HOME
 $f="$hm\.config\localswim\bot.env"
 $g="$hm\.config\agentspace\gh"
@@ -303,7 +394,7 @@ if(!$h.Equals((Read-File $v))){exit 1}
 }elseif([File]::Exists($o)){[File]::Delete($v);[File]::Delete($o)}
 Save-File $f $m[1] ($me,$ad)
 $r=[Security.Cryptography.SHA256]::Create().ComputeHash($e.GetBytes((Read-File $f)+$m[2]))
-[Console]::Out.Write((-join($r|ForEach-Object{$_.ToString('x2')}))+"  -`n")
+[Console]::Out.Write((-join($r|%{$_.ToString('x2')}))+"  -`n")
 }catch{exit 1}
 "#;
 
@@ -490,20 +581,23 @@ exit 0
 /// the certificate that DCV presents on port 8443 of `address`, one of this host's own, as 40
 /// hexadecimal digits. That is the certificate the viewer is shown, so no file's place or permissions
 /// matter. A connection that is refused is exit 3, `NOTHING_LISTENS`; one that is not taken, or not
-/// answered, within 10 seconds is exit 4, `NOTHING_ANSWERS`; and any other failure is exit 1.
+/// answered, within 10 seconds is exit 4, `NOTHING_ANSWERS`; and any other failure is exit 1, with
+/// one line of stderr from the header's trap, which `desktop` does not show.
 ///
 /// - **It checks nothing of the certificate, and MUST NOT be taken to**: it reads it for a person to
 ///   compare, over a connection that ssh has already proved to be the host's.
 ///
 /// It ran on GPU hosts on 2026-12-26, over ssh and under Windows PowerShell 5.1, with `127.0.0.1` and with
 /// the host's Tailscale address: its SHA-1 was the one DCV's viewer had shown, and it ended with 3 on a
-/// host with no DCV. **Its exit 4 has not been seen on a host.**
+/// host with no DCV. **Its exit 4 has not been seen on a host.** Those runs were before #0556 gave it
+/// its header.
 pub fn desktop_certificate(address: Ipv4Addr) -> String {
-    DESKTOP_CERTIFICATE.replace("ADDRESS", &address.to_string())
+    plain_errors("Reading the desktop's certificate")
+        + &DESKTOP_CERTIFICATE.replace("ADDRESS", &address.to_string())
 }
 
-const DESKTOP_CERTIFICATE: &str = r#"$ErrorActionPreference = 'Stop'
-$client = New-Object Net.Sockets.TcpClient
+/// [`desktop_certificate`]'s lines after its header.
+const DESKTOP_CERTIFICATE: &str = r#"$client = New-Object Net.Sockets.TcpClient
 try {
 $client.ReceiveTimeout = 10000
 $client.SendTimeout = 10000
@@ -540,8 +634,14 @@ exit 0
 ///   `failed`.
 ///
 /// It ran on a GPU host on 2026-12-26 from `desktop` itself, over ssh and under PowerShell 7, with the
-/// real 5 minutes between two lines.
-pub const DESKTOP_PROOF: &str = r#"$ErrorActionPreference = 'Stop'
+/// real 5 minutes between two lines, before #0556 gave it its two first lines and put
+/// `-OutputFormat Text` in the form of PowerShell 7.
+///
+/// Its first two lines turn progress off and have PowerShell 7 write its errors with no colour
+/// codes (#0556). `$PSStyle` MUST NOT be in a script for 5.1, which has none.
+pub const DESKTOP_PROOF: &str = r#"$ProgressPreference = 'SilentlyContinue'
+$PSStyle.OutputRendering = 'PlainText'
+$ErrorActionPreference = 'Stop'
 $source = [Console]::OpenStandardInput()
 while ($true) {
 $byte = $source.ReadByte()
