@@ -525,6 +525,8 @@ lease API: projects ask for compute and get a way to SSH in, without knowing wha
   starts once every T01 story is in Ready For Review, and does not wait for the install, which still takes his typed word. **Changed for that
   night** (10:08pm: "when T01 lands in RFR, stop for the night. Release all agentspace leases including Linux and Windows. Don't burn money after T01 is RFR"): once T01 is in Ready For Review everything is pushed,
   every lease of agentspace's is released, its throwaway hosts' among them, every host is read as stopped, and T02 waits for the next work session.
+  **It no longer waits for all of T01** (Terry, 10:19pm: "yes turn down EC2 including the architect host when all T01 work that is possible has landed"): #0549 needs his own look at a host's desktop, and his laptop's
+  screen is locked until the morning. So the stop comes once all that is left of T01 needs him or that screen, and T01 is finished in the next work session, before T02 starts.
 - **v1.16 is now Actual long-lived AWS logins (#0543), and the releases after it moved down one** (Terry, 2026-12-25: "Let's make _actual_ long lived logins be 1.16 and
   push 1.16+ down"; D205): the parent of #0540, #0541 and #0542, all P0. #0337 is v1.17 and #0338 is v1.18; the bullets above name them as they were numbered then.
   **v1.15 (#0536) stays next**, since another project waits on it. Neither MAY be laid out until Terry says so.
