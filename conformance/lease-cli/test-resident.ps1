@@ -213,7 +213,7 @@ try {
   foreach ($size in 'xs', 'm') {
     $r = Invoke-CcLease -Lab $lab -Arguments @('create', '--project', 'rswin', '--platform', 'windows/amd64', '--resident', '--size', $size)
     $d = ConvertFrom-CcJson $r.Stdout
-    Test-Cc "$create`: create --resident --size $size --platform windows/amd64 is unsatisfiable with exactly one reason, unsupported_size, its message naming xl, 2xl and 4xl, byte for byte, exit 0, resident true (plants rs12-doc-no-resident, p16-xs-on-windows, ws1-win-column-keeps-l, ws7-win-message-linux-form, xs5-win-column-no-4xl, xs9-win-message-old)" {
+    Test-Cc "$create`: create --resident --size $size --platform windows/amd64 is unsatisfiable with exactly one reason, unsupported_size, its message naming xl, 2xl and 4xl, byte for byte, exit 0, resident true (plants rs12-doc-no-resident, p16-xs-on-windows, ws1-win-column-keeps-l, wd3-win-size-8-vcpus, ws7-win-message-linux-form, xs5-win-column-no-4xl, xs9-win-message-old)" {
       if (-not (Test-CcSuccess $r)) { return "The run was not a valid success: $(Format-CcRun $r)" }
       if ($d['state'] -cne 'unsatisfiable') { return "The state is '$($d['state'])', not unsatisfiable" }
       if ($d['size'] -cne $size) { return "size is '$($d['size'])', not $size" }

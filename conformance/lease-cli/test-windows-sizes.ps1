@@ -96,7 +96,7 @@ Use-PvLab -NoCa -Name "W6, W7 ($fields; D206 G4b): With a ready windows/amd64 ho
       if ($gpu) { $extra += @('--gpu', $gpu) }
       $message = if ($gpu) { Get-WsGpuSizeMessage $s $gpu } else { Get-LpWindowsSizeMessage $s }
       $tag = switch ($gpu) {
-        '' { '(plants p16-xs-on-windows, ws1-win-column-keeps-l, ws7-win-message-linux-form, xs5-win-column-no-4xl, xs9-win-message-old)' }
+        '' { '(plants p16-xs-on-windows, ws1-win-column-keeps-l, wd3-win-size-8-vcpus, ws7-win-message-linux-form, xs5-win-column-no-4xl, xs9-win-message-old)' }
         'l4' { '(plants gp1-driver-no-gpu, ws2-gpu-table-keeps-l, xs10-gpu-message-old)' }
         default { '(plants gp1-driver-no-gpu, xs10-gpu-message-old)' }
       }

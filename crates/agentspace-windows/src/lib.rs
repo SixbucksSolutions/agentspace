@@ -71,7 +71,7 @@ impl HostPlatform for Windows {
     }
 
     fn new_stack_extra_parameters(&self) -> &'static [&'static str] {
-        &["RootVolumeGiB=64", "HostOs=windows"]
+        &["RootVolumeGiB=100", "HostOs=windows"]
     }
 
     fn login_user(&self) -> &'static str {

@@ -1407,9 +1407,9 @@ larger**, on Linux either: Windows puts at most 64 logical processors in one gro
 group alone (D206 G4d).
 
 **`windows/amd64` has a type for `xl`, `2xl` and `4xl` alone, from v1.15** (D206 G4b): **a type there MUST have
-at least 64 GiB of memory**, in its column and in the GPU table, and a size with no such type MUST have
-none. Until v1.15 its column had a type for `s`, `m` and `l` too, and none for `xs` (D131). The floor is
-not measured: no Windows host over 16 GiB had run when it was set.
+at least 16 vCPUs (D206 E1) and 64 GiB of memory**, in its column and in the GPU table, and a size with no such type MUST have
+none. Until v1.15 its column had a type for `s`, `m` and `l` too, and none for `xs` (D131). The floor of
+memory is not measured: no Windows host over 16 GiB had run when it was set.
 
 **The GPU table, from v1.15** (D206 G4), is each model's type for each size on `windows/amd64`. No
 other platform has a GPU type:

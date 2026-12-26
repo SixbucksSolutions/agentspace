@@ -192,7 +192,7 @@ pub trait HostPlatform: Sync {
     fn new_stack_instance_type(&self) -> Option<&'static str>;
 
     /// A new stack's other creation parameters, each one `Name=Value` argument, in order, after
-    /// `ImageId=<image>` and before `InstanceType` (`windows/amd64`: `RootVolumeGiB=64`, then
+    /// `ImageId=<image>` and before `InstanceType` (`windows/amd64`: `RootVolumeGiB=100`, then
     /// `HostOs=windows`). Empty for both Linux platforms.
     fn new_stack_extra_parameters(&self) -> &'static [&'static str];
 

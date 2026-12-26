@@ -50,14 +50,15 @@ fn the_new_stacks_instance_type_row_is_none_for_arm64_and_each_other_platforms_o
     );
 }
 
+/// (plants wd1-win-root-64, wd2-win-root-default)
 #[test]
 fn the_other_creation_parameters_row_is_empty_but_for_windows_two_in_their_order() {
     assert!(seam("linux/arm64").new_stack_extra_parameters().is_empty());
     assert!(seam("linux/amd64").new_stack_extra_parameters().is_empty());
     assert_eq!(
         seam("windows/amd64").new_stack_extra_parameters(),
-        &["RootVolumeGiB=64", "HostOs=windows"],
-        "RootVolumeGiB=64, then HostOs=windows, each one argument (N3)"
+        &["RootVolumeGiB=100", "HostOs=windows"],
+        "RootVolumeGiB=100, then HostOs=windows, each one argument (N3)"
     );
 }
 

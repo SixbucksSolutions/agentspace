@@ -699,6 +699,8 @@ first.
   agentspace's own tools take the rest before the project has put anything on it. So a project SHOULD ask for room before its
   first checkout or build: a data disk ([operator.md, disk](operator.md#disk)) when its checkouts and
   build output need more than a few GiB, and a grow of the boot disk when they need less. A disk never shrinks.
+- **A new Windows host's `C:` is 100 GiB** (from v1.15; D206 E1). Windows and agentspace's own tools take part of it, and how
+  much is left is not measured at that size. A host made before keeps its disk.
 - **A request MUST name the project and the platform and say what is needed and why.** It MUST NOT
   hold a secret, such as a token or a key, a lease ID or a lease's alias (D197 K7), and a request for
   a grow MUST say the size now and the size wanted.
