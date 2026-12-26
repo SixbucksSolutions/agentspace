@@ -54,7 +54,7 @@ $defs = @{
   pl13 = @{ File = $stable; Old = "format!(`"{MARK_PREFIX}{project} {platform}; {STABLE_ALIAS_COMMENT}`")"; New = "format!(`"{MARK_PREFIX}{project} {}; {STABLE_ALIAS_COMMENT}`", platform.replace('/', `"-`"))" }
   pl14 = @{ File = $stable; Old = "    out.extend_from_slice(tail);`n"; New = "    out.extend_from_slice(String::from_utf8_lossy(tail).replace(alias, name).as_bytes());`n" }
   pl15 = @{ File = $stable; Old = "    if exists_and_not_a_folder(ssh_dir) {`n        return Err(StableWhy::SshDirIsFile);`n    }`n    if exists_and_not_a_folder(&alias_dir(ssh_dir)) {"; New = "    if false && exists_and_not_a_folder(ssh_dir) {`n        return Err(StableWhy::SshDirIsFile);`n    }`n    if false && exists_and_not_a_folder(&alias_dir(ssh_dir)) {" }
-  p17 = @{ File = 'crates/agentspace-driver-ec2/src/reasons.rs'; Old = "        (None, None) => (!PLATFORMS`n            .iter()`n            .any(|p| instance_type_on(p.name, size).is_some()))"; New = "        (None, None) => (!PLATFORMS`n            .iter()`n            .all(|p| (p.name == `"windows/amd64`" && size != `"xs`") || instance_type_on(p.name, size).is_some()))" }
+  p17 = @{ File = 'crates/agentspace-driver-ec2/src/reasons.rs'; Old = "        (None, None, None) => (!PLATFORMS`n            .iter()`n            .any(|p| instance_type_on(p.name, size).is_some()))"; New = "        (None, None, None) => (!PLATFORMS`n            .iter()`n            .all(|p| (p.name == `"windows/amd64`" && size != `"xs`") || instance_type_on(p.name, size).is_some()))" }
 }
 
 if ($Check) {

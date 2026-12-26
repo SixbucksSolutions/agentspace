@@ -1,0 +1,15 @@
+diff --git a/crates/agentspace-driver-ec2/src/sizes.rs b/crates/agentspace-driver-ec2/src/sizes.rs
+index 94f83cb..abce0e3 100644
+--- a/crates/agentspace-driver-ec2/src/sizes.rs
++++ b/crates/agentspace-driver-ec2/src/sizes.rs
+@@ -387,8 +387,8 @@ pub fn meets_lease_on(
+     let Some(gpu) = gpu else {
+         let want = lease_type_on(platform, size, None, class).and_then(|t| holds(platform, t));
+         return match (holds(platform, instance_type), want) {
+-            (Some((vcpus, gib)), Some((want_vcpus, want_gib))) => {
+-                vcpus >= want_vcpus && gib >= want_gib
++            (Some((vcpus, _)), Some((want_vcpus, _))) => {
++                vcpus >= want_vcpus
+             }
+             _ => false,
+         };

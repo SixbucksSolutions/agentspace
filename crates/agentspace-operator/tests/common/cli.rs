@@ -138,7 +138,7 @@ pub fn not_a_latest_family(platform: &str, arg: &str) -> String {
 /// line; D206 G4b), its list written out as the page writes it.
 pub fn not_a_windows_type(arg: &str) -> String {
     format!(
-        "agentspace: -InstanceType MUST be, for windows/amd64, one of agentspace's types there: m8a.4xlarge, m8a.8xlarge, g6.4xlarge, g6.8xlarge, g6e.4xlarge or g6e.8xlarge, not '{arg}'."
+        "agentspace: -InstanceType MUST be, for windows/amd64, one of agentspace's types there: m8a.4xlarge, m8a.8xlarge, c8a.8xlarge, g6.4xlarge, g6.8xlarge, g6e.4xlarge or g6e.8xlarge, not '{arg}'."
     )
 }
 pub fn no_host(project: &str) -> String {

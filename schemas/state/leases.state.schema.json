@@ -34,6 +34,10 @@
           "description": "On the record of a lease created with create --gpu, in every state, and on no other: the GPU model asked for, l4 or l40s, and left out on every other record, so a record written before v1.15 stays valid (D206 G2). Written once by create, right after size, kept by renew, touch, release and a provisioning run, and printed in the lease document as it is stored. It says what was asked, not that it could be met, so an unsatisfiable lease of any platform or size holds it. A GPU lease has no plan and is not resident. A program older than v1.15 refuses a file that holds it.",
           "enum": ["l4", "l40s"]
         },
+        "class": {
+          "description": "On the record of a lease created with create --class, in every state, and on no other: the class asked for, c or m, m included, and left out on every other record, so a record written without it stays valid (D206 G4c). Written once by create, right after size, kept by renew, touch, release and a provisioning run, and printed in the lease document as it is stored. It says what was asked, not that it could be met, so an unsatisfiable lease of any platform or size holds it. A class lease has no GPU and no plan and is not resident. A program that does not know the member refuses a file that holds it.",
+          "enum": ["c", "m"]
+        },
         "ttl_seconds": { "type": "integer", "minimum": 60, "maximum": 86400 },
         "created_at": { "$ref": "#/$defs/time" },
         "touched_at": {
@@ -88,6 +92,10 @@
         {
           "if": { "required": ["gpu"] },
           "then": { "properties": { "resident": false, "sized_for": false, "plan": false, "plan_source": false } }
+        },
+        {
+          "if": { "required": ["class"] },
+          "then": { "properties": { "gpu": false, "resident": false, "sized_for": false, "plan": false, "plan_source": false } }
         },
         {
           "if": { "required": ["state"], "properties": { "state": { "const": "pending" } } },

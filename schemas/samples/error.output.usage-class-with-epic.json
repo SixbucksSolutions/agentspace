@@ -1,0 +1,5 @@
+{
+  "code": "usage",
+  "message": "Options --class and --epic cannot be given together; the epic's plan asks for no class. Run 'agentspace lease create --help'.",
+  "field": "class"
+}

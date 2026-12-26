@@ -1,0 +1,13 @@
+diff --git a/crates/agentspace-cli/src/commands/create.rs b/crates/agentspace-cli/src/commands/create.rs
+index bc71eae..db1163c 100644
+--- a/crates/agentspace-cli/src/commands/create.rs
++++ b/crates/agentspace-cli/src/commands/create.rs
+@@ -271,7 +271,7 @@ pub(super) fn default_size(
+     class: Option<&str>,
+     resident: bool,
+ ) -> &'static str {
+-    if class == Some(CLASS_C) {
++    if false && class == Some(CLASS_C) {
+         CLASS_C_SMALLEST_SIZE
+     } else if platform == WINDOWS || gpu.is_some() {
+         WINDOWS_SMALLEST_SIZE

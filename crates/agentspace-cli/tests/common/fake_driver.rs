@@ -38,6 +38,8 @@ pub enum Call {
         ttl_seconds: u32,
         /// The GPU model asked for, or `None` for none (D206 G1).
         gpu: Option<String>,
+        /// The class asked for, or `None` for none (D206 G4c).
+        class: Option<String>,
     },
     Renew {
         id: String,
@@ -270,6 +272,7 @@ impl Driver for FakeDriver {
                 size: req.size.to_string(),
                 ttl_seconds: req.ttl_seconds,
                 gpu: req.gpu.map(str::to_string),
+                class: req.class.map(str::to_string),
             },
         );
         let (scripted, issue, alias_files) = {

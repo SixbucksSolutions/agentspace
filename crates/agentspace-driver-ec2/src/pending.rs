@@ -25,7 +25,8 @@
 //!   hold of its own of the lease state lock after every lease the host meets has been placed, and
 //!   MUST stay `pending` when none does. A lease whose size has no type there is neither placed nor
 //!   answered (pin P20), nor is one that asks for a GPU no run could place (D206 G5).
-//! - **From v1.15 the host MUST meet a lease by its GPU too** (D206 G5), and the message is the one
+//! - **From v1.15 the host MUST meet a lease by its GPU and its class too** (D206 G4c, G5), and the message
+//!   is the one
 //!   place gives for the same lease and host, from the same function.
 //! - **It MUST NOT ask whether the record holds a `full_run_at`, as place does for a GPU lease** (D206
 //!   N3): a run calls it before that run's end writes the member, so asking here would leave every
@@ -51,8 +52,7 @@ use agentspace_state::{Reason, Record, Ssh, StoreError, format_time, now};
 use crate::host::{holds_host, no_capacity_held, registry_why};
 use crate::ops::{self, HostLines};
 use crate::sizes::{
-    gpu_of_type, instance_type_on, is_mapped_on, is_runs, lease_type_on, meets_lease_on,
-    size_of_type,
+    gpu_of_type, is_mapped_on, is_runs, lease_type_on, meets_lease_on, size_of_type,
 };
 use crate::text::{
     failure, no_capacity_gpu_host_zone, no_capacity_gpu_no_zone, no_capacity_no_place,
@@ -127,6 +127,7 @@ fn place_one(
         size: &record.size,
         ttl_seconds,
         gpu: record.gpu.as_deref(),
+        class: record.class.as_deref(),
     };
     match ops::issue_ready(ctx, &req, host)? {
         Placed::Ready {
@@ -166,7 +167,8 @@ pub fn place_pending(ctx: &Context, key: &HostKey) -> Result<PendingPlaced, Fail
 }
 
 /// D206 N3 in a provisioning run (v1.15; driver.md, place_pending): [`place_pending`] for the leases
-/// that ask for no GPU, by the same steps. A run that cannot set the host's GPU up while another lease
+/// that ask for no GPU, one that asks for a class included, by the same steps. A run that cannot set the
+/// host's GPU up while another lease
 /// is `ready` there calls it, so that a plain lease does not wait for a setup that cannot be done yet.
 ///
 /// A lease that asks for a GPU is passed over at step 2 and at step 3, whether or not the host meets
@@ -208,9 +210,10 @@ fn place_those(
     // P28). A record with none meets nothing.
     let instance_type = record.instance_type;
     let met = |r: &Record| {
-        instance_type
-            .as_deref()
-            .is_some_and(|t| meets_lease_on(platform, t, &r.size, r.gpu.as_deref()))
+        instance_type.as_deref().is_some_and(|t| {
+            let (gpu, class) = (r.gpu.as_deref(), r.class.as_deref());
+            meets_lease_on(platform, t, &r.size, gpu, class)
+        })
     };
     // Only a type the map holds on the platform is known not to meet a lease; with none, or one the
     // map does not hold, step 3 answers nothing (architect, 2026-11-23, for v0.09-T03, pin P40).
@@ -288,9 +291,10 @@ fn place_those(
 
     // Step 3: the leases that some run could place and that the host does not meet, one per hold of
     // the lease state lock, each judged by the file read in its own hold (pin P1). A lease at a size
-    // with no type there, a plain one or one of its GPU's, is not among them (D206 G4b, G5).
-    let answerable =
-        |r: &Record| takes(r) && lease_type_on(platform, &r.size, r.gpu.as_deref()).is_some();
+    // with no type there, a plain one, its class's or its GPU's, is not among them (D206 G4b, G4c, G5).
+    let answerable = |r: &Record| {
+        takes(r) && lease_type_on(platform, &r.size, r.gpu.as_deref(), r.class.as_deref()).is_some()
+    };
     let mut judged = HashSet::new();
     loop {
         let guard = agentspace_state::lock(&ctx.state_dir).map_err(store_failure)?;
@@ -324,8 +328,9 @@ fn place_those(
 
 /// D183 Z2 in a provisioning run (v1.11; driver.md, "Unsatisfiable requests"): answers
 /// `unsatisfiable` each `pending` lease of the host `key`, its project on its platform, placed by
-/// this driver, whose size has a type in the platform's column that `offered` does not hold, with
-/// exactly one reason, `no_capacity`, and [`no_capacity_no_place`]'s message for its project and its
+/// this driver, whose own type, its class included ([`lease_type_on`]; D206 G4c), is one that `offered`
+/// does not hold, with exactly one reason, `no_capacity`, and [`no_capacity_no_place`]'s message for its
+/// project and its
 /// size. `offered` is every instance type that some zone of the current region with a subnet in
 /// agentspace's network offers, compared exactly. The run calls it when no such zone offers the
 /// type its creating deploy asked for, so no stack is made.
@@ -336,10 +341,11 @@ fn place_those(
 /// - **Each lease is refused as step 3.4 refuses one**: its leftover files removed as release
 ///   removes them, then only its `state` and `reasons` written. A removal or a write that fails
 ///   leaves it `pending`, named as a failure, and stops no other.
-/// - **A lease whose type is offered, or whose size has no type in the column, is left as it is**,
+/// - **A lease whose type is offered, or that has no type on the platform, is left as it is**,
 ///   and so is every other record. It reads no host record, starts nothing and calls no backend.
-/// - **A lease that asks for a GPU is left as it is** (D206 G6): a run that calls this decided a
-///   plain type, so the GPU lease came after its decision and its own type was never asked for.
+/// - **A lease that asks for a GPU is left as it is** (D206 G6): a run that calls this decided a type
+///   with no GPU, so the GPU lease came after its decision and its own type was never asked for. The
+///   run asks for every class's type whatever it decided, so a class lease that came after is judged.
 ///
 /// The result names each lease it answered or could not answer, in the order it judged them. The
 /// call fails as a whole only for a key that is not valid, or at a hold's lock or read.
@@ -351,7 +357,8 @@ pub fn refuse_unoffered(
     let platform = key.platform.as_str();
     let unoffered = |r: &Record| {
         r.gpu.is_none()
-            && instance_type_on(platform, &r.size).is_some_and(|t| !offered.iter().any(|o| o == t))
+            && lease_type_on(platform, &r.size, None, r.class.as_deref())
+                .is_some_and(|t| !offered.iter().any(|o| o == t))
     };
     refuse_each(ctx, key, &unoffered, &|r| {
         no_capacity_no_place(&r.project, &r.size)
@@ -382,7 +389,7 @@ pub fn refuse_gpu_unoffered(
         return Ok(Vec::new());
     };
     let of_model = |r: &Record| {
-        r.gpu.as_deref() == Some(gpu) && lease_type_on(platform, &r.size, Some(gpu)).is_some()
+        r.gpu.as_deref() == Some(gpu) && lease_type_on(platform, &r.size, Some(gpu), None).is_some()
     };
     refuse_each(ctx, key, &of_model, &|r| match host_zone {
         None => no_capacity_gpu_no_zone(&r.project, &r.size, gpu, asked),
@@ -416,7 +423,7 @@ pub fn refuse_gpu_held(ctx: &Context, key: &HostKey) -> Result<Vec<Unplaced>, Fa
     let platform = key.platform.as_str();
     let held = |leases: &[Record]| holds_host(leases, key, now());
     let asks_gpu = |r: &Record| {
-        r.gpu.is_some() && lease_type_on(platform, &r.size, r.gpu.as_deref()).is_some()
+        r.gpu.is_some() && lease_type_on(platform, &r.size, r.gpu.as_deref(), None).is_some()
     };
     refuse_each_while(ctx, key, &held, &asks_gpu, &|r| {
         no_capacity_without_gpu(&r.project, &r.size, r.gpu.as_deref().unwrap_or_default())
@@ -1709,6 +1716,170 @@ mod tests {
             crate::sizes::resize_target_keyed(&after, &key),
             Some("m8a.8xlarge")
         );
+    }
+
+    // ---- v1.15: a lease that asks for a class (D206 G4c) ----------------------------------------
+
+    /// As [`waits`], asking for `class`.
+    fn of_class(id: &str, size: &str, class: &str) -> String {
+        waits(id, size, None).replace(
+            r#","ttl_seconds""#,
+            &format!(r#","class":"{class}","ttl_seconds""#),
+        )
+    }
+
+    const LESS_MEMORY: &str = "No capacity can be found for project 'other' at size '2xl': its host is serving other leases with less memory. Release them, or ask for a size or a class they fit.";
+
+    /// What a run does with each kind of waiting lease on a `c8a.8xlarge` host: it tries those the host has
+    /// the vCPUs and the memory for, and answers the rest with place's message while a lease holds it, or
+    /// leaves them while none does. A record it does not place keeps its `class`.
+    #[test]
+    fn a_class_c_host_tries_what_fits_its_memory_and_refuses_the_rest_only_while_it_is_held() {
+        let dir = tempfile::tempdir().unwrap();
+        let c = ctx(dir.path());
+        let key = HostKey::new("other", WIN);
+        other_windows(&c, "c8a.8xlarge");
+        let seed = [
+            waits(A, "2xl", None),
+            of_class(B, "2xl", "c"),
+            of_class(C, "2xl", "m"),
+            of_class(E, "xl", "m"),
+            waits(G, "xl", None),
+        ];
+        let path = write_state(&c, &seed);
+        let before = records(&path);
+        assert_eq!(before[1].class.as_deref(), Some("c"));
+        let done = super::place_pending(&c, &key).unwrap();
+        assert_eq!(
+            kinds(&done),
+            [
+                ("failed", B),
+                ("failed", E),
+                ("failed", G),
+                ("left", A),
+                ("left", C)
+            ]
+        );
+        assert_eq!(records(&path), before);
+
+        let held: Vec<String> = seed.iter().cloned().chain([holds_windows()]).collect();
+        let path = write_state(&c, &held);
+        let before = records(&path);
+        // The plain leases' own call judges a class lease as `place_pending` does.
+        let done = place_plain(&c, &key).unwrap();
+        assert_eq!(
+            kinds(&done),
+            [
+                ("failed", B),
+                ("failed", E),
+                ("failed", G),
+                ("refused", A),
+                ("refused", C)
+            ]
+        );
+        assert_eq!(
+            records(&path),
+            answered_with(&before, &[(A, LESS_MEMORY), (C, LESS_MEMORY)])
+        );
+    }
+
+    /// A class `c` lease that came while the run gave the host an `xl` type is refused as any larger one is
+    /// once that host is held, and tried on every `2xl` host, a GPU one included. One at a size its class
+    /// has no type for is neither tried nor answered.
+    #[test]
+    fn a_class_c_lease_is_tried_on_every_2xl_host_and_on_no_smaller_one() {
+        for (have, want) in [
+            ("m8a.8xlarge", "failed"),
+            ("g6.8xlarge", "failed"),
+            ("g6e.8xlarge", "failed"),
+            ("m8a.4xlarge", "refused"),
+            ("g6.4xlarge", "refused"),
+        ] {
+            let dir = tempfile::tempdir().unwrap();
+            let c = ctx(dir.path());
+            other_windows(&c, have);
+            let path = write_state(
+                &c,
+                &[
+                    holds_windows(),
+                    of_class(A, "2xl", "c"),
+                    of_class(B, "xl", "c"),
+                ],
+            );
+            let before = records(&path);
+            let done = super::place_pending(&c, &HostKey::new("other", WIN)).unwrap();
+            assert_eq!(kinds(&done), [(want, A)], "{have}");
+            let smaller = "No capacity can be found for project 'other' at size '2xl': its host is serving other leases at a smaller size. Release them, or ask for a size they fit.";
+            let refused = [(A, smaller)];
+            let refused = if want == "refused" { &refused[..] } else { &[] };
+            assert_eq!(records(&path), answered_with(&before, refused), "{have}");
+        }
+    }
+
+    /// [`refuse_unoffered`] judges a class lease by its own type (D206 G4c), both ways round: class `c`'s
+    /// offered and the column's not, and the column's offered and class `c`'s not.
+    #[test]
+    fn an_unoffered_type_refuses_the_leases_that_ask_for_it_and_not_those_of_another_class() {
+        const NONE: &str = "No capacity for project 'other' at size '2xl': no zone of agentspace's current region offers it.";
+        for (offered, refused) in [
+            (
+                &["m8a.4xlarge", "c8a.8xlarge"][..],
+                &[(B, NONE), (C, NONE)][..],
+            ),
+            (&["m8a.4xlarge", "m8a.8xlarge"][..], &[(A, NONE)][..]),
+            (&["m8a.4xlarge", "m8a.8xlarge", "c8a.8xlarge"][..], &[][..]),
+        ] {
+            let dir = tempfile::tempdir().unwrap();
+            let c = ctx(dir.path());
+            let path = write_state(
+                &c,
+                &[
+                    of_class(A, "2xl", "c"),
+                    waits(B, "2xl", None),
+                    of_class(C, "2xl", "m"),
+                    of_class(E, "xl", "m"),
+                    // No type at its size, so never refused here.
+                    of_class(G, "xl", "c"),
+                ],
+            );
+            let before = records(&path);
+            let offered: Vec<String> = offered.iter().map(|t| t.to_string()).collect();
+            let done = refuse_unoffered(&c, &HostKey::new("other", WIN), &offered).unwrap();
+            let ids: Vec<(&str, &str)> = refused.iter().map(|(id, _)| ("refused", *id)).collect();
+            assert_eq!(answered(&done), ids, "{offered:?}");
+            assert_eq!(records(&path), answered_with(&before, refused));
+        }
+    }
+
+    /// The two refusals of GPU leases leave every class lease.
+    #[test]
+    fn a_refusal_of_gpu_leases_leaves_a_class_lease() {
+        let dir = tempfile::tempdir().unwrap();
+        let c = ctx(dir.path());
+        let key = HostKey::new("other", WIN);
+        let path = write_state(
+            &c,
+            &[
+                holds_windows(),
+                of_class(A, "2xl", "c"),
+                waits(B, "2xl", Some("l4")),
+            ],
+        );
+        let before = records(&path);
+        let done = refuse_gpu_unoffered(&c, &key, "g6.8xlarge", None).unwrap();
+        assert_eq!(answered(&done), [("refused", B)]);
+        assert_eq!(records(&path)[1], before[1]);
+        let path = write_state(
+            &c,
+            &[
+                holds_windows(),
+                of_class(A, "2xl", "c"),
+                waits(B, "2xl", Some("l4")),
+            ],
+        );
+        let done = refuse_gpu_held(&c, &key).unwrap();
+        assert_eq!(answered(&done), [("refused", B)]);
+        assert_eq!(records(&path)[1], before[1]);
     }
 
     /// D206 N3's rule is place's alone: a run places a GPU lease on a host whose record holds no

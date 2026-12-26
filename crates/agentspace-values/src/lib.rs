@@ -250,6 +250,26 @@ pub fn gpu(v: &str) -> Result<String, ValueError> {
 /// The GPU models a lease MAY ask for, normalized (D206 G1).
 const GPU_MODELS: [&str; 2] = ["l4", "l40s"];
 
+/// A class, from v1.15: `c` or `m` (lease-api.md, Class; D206 G4c). Normal form: lowercase, trimmed.
+/// The field is `class`.
+pub fn class(v: &str) -> Result<String, ValueError> {
+    let t = trim(v).to_ascii_lowercase();
+    if CLASSES.contains(&t.as_str()) {
+        Ok(t)
+    } else {
+        Err(invalid(
+            "class",
+            format!(
+                "Class {} is not a class that agentspace offers. Use c or m.",
+                quote(v)
+            ),
+        ))
+    }
+}
+
+/// The classes a lease MAY ask for, normalized (D206 G4c).
+const CLASSES: [&str; 2] = ["c", "m"];
+
 /// A repository, from v1.13: `<owner>/<name>` (lease-api.md, Repository). The owner is 1 to 39 letters,
 /// digits and `-`, starting and ending with a letter or digit; the name is 1 to 100 letters, digits,
 /// `.`, `_` and `-`, and neither `.` nor `..`. Normal form: trimmed, its case kept. The field is
@@ -461,6 +481,52 @@ mod tests {
         assert_eq!(
             gpu(" A10G ").unwrap_err().message,
             "GPU ' A10G ' is not a GPU that agentspace offers. Use l4 or l40s."
+        );
+    }
+
+    #[test]
+    fn a_class_is_c_or_m_in_any_case_and_nothing_else() {
+        for (given, normal) in [
+            ("c", "c"),
+            ("m", "m"),
+            ("C", "c"),
+            (" M ", "m"),
+            ("\u{3000}C\t", "c"),
+        ] {
+            assert_eq!(class(given).as_deref(), Ok(normal), "{given:?}");
+        }
+        for bad in [
+            "",
+            " ",
+            "r",
+            "t",
+            "cm",
+            "c m",
+            "c,m",
+            "c8a",
+            "c8a.8xlarge",
+            "compute",
+            "2xl",
+            "l4",
+            "\u{ff43}",
+            "c\u{feff}",
+            "m\n\u{0}",
+        ] {
+            let e = class(bad).unwrap_err();
+            assert_eq!(e.code, ValueCode::InvalidValue, "{bad:?}");
+            assert_eq!(e.field, "class");
+            assert_eq!(
+                e.message,
+                format!(
+                    "Class {} is not a class that agentspace offers. Use c or m.",
+                    quote(bad)
+                )
+            );
+        }
+        // Written out, with the value as given and not as normalized.
+        assert_eq!(
+            class(" R ").unwrap_err().message,
+            "Class ' R ' is not a class that agentspace offers. Use c or m."
         );
     }
 

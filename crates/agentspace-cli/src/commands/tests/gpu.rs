@@ -108,11 +108,14 @@ fn the_size_picked_for_windows_and_for_a_gpu_is_the_drivers_smallest() {
     use super::super::create::default_size;
     use agentspace_driver_ec2::{GPUS, gpu_sizes_on, sizes_on};
     let win = "windows/amd64";
-    assert_eq!(sizes_on(win).first(), Some(&default_size(win, None, false)));
+    assert_eq!(
+        sizes_on(win).first(),
+        Some(&default_size(win, None, None, false))
+    );
     for gpu in GPUS {
         assert_eq!(
             gpu_sizes_on(win, gpu).first(),
-            Some(&default_size(win, Some(gpu), false)),
+            Some(&default_size(win, Some(gpu), None, false)),
             "{gpu}"
         );
     }
@@ -138,7 +141,7 @@ fn the_default_size_comes_from_the_platform_the_gpu_and_resident() {
         ("linux/amd64", Some("l40s"), false, "xl"),
     ] {
         assert_eq!(
-            default_size(platform, gpu, resident),
+            default_size(platform, gpu, None, resident),
             size,
             "{platform} {gpu:?} {resident}"
         );

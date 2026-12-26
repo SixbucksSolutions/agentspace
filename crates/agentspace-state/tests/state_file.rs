@@ -842,6 +842,7 @@ fn a_ready_record_with_an_impossible_expiry_is_expired_with_no_ssh() {
         plan_source: None,
         resident: false,
         gpu: None,
+        class: None,
         touched_at: None,
         id: ID_A.to_string(),
         project: "demo".to_string(),

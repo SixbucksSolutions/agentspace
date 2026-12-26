@@ -19,8 +19,8 @@ use common::{
 };
 use fake_driver::{Call, alias_of, fail, fail_with, reason};
 use lab::{
-    ID1, ID2, ID3, Lab, MSG_NO_DRIVER, NOW, Rec, count_of, fmt_time, msg_bad_gpu, msg_bad_platform,
-    msg_bad_profile, msg_bad_project, msg_bad_size, msg_ttl_m, msg_ttl_no_unit,
+    ID1, ID2, ID3, Lab, MSG_NO_DRIVER, NOW, Rec, count_of, fmt_time, msg_bad_class, msg_bad_gpu,
+    msg_bad_platform, msg_bad_profile, msg_bad_project, msg_bad_size, msg_ttl_m, msg_ttl_no_unit,
     msg_ttl_not_duration, msg_ttl_range, same_alias_id,
 };
 use serde_json::{Value, json};
@@ -49,6 +49,7 @@ fn place_call(
         size: size.to_string(),
         ttl_seconds: ttl,
         gpu: None,
+        class: None,
     }
 }
 
@@ -317,6 +318,52 @@ fn create_gpu_in_any_case_asks_the_driver_for_the_model_and_records_it() {
                 size: "xl".to_string(),
                 ttl_seconds: 28800,
                 gpu: Some(model.to_string()),
+                class: None,
+            }],
+            "{given:?}"
+        );
+    }
+}
+
+#[test]
+fn create_class_in_any_case_asks_the_driver_for_it_and_records_it() {
+    // D206 G4c: normalized as every value is, and printed and stored as asked.
+    for (given, class) in [("c", "c"), (" M ", "m")] {
+        let (mut lab, h) = Lab::with_fake();
+        lab.script_ids(&[ID1]);
+        h.script_place(Ok(Placed::Pending));
+        let doc = lab
+            .run(&[
+                "lease",
+                "create",
+                "--project",
+                "swim",
+                "--platform",
+                "windows/amd64",
+                "--size",
+                "2xl",
+                "--class",
+                given,
+            ])
+            .lease_doc();
+        let want = json!({
+            "id": ID1, "project": "swim", "state": "pending", "platform": "windows/amd64",
+            "profile": "agent-windows", "size": "2xl", "class": class, "ttl_seconds": 28800,
+            "created_at": fmt_time(NOW),
+        });
+        assert_eq!(doc, want, "{given:?}");
+        assert_eq!(lab.records(), [with_driver_member(&want, "fake")]);
+        assert_eq!(
+            h.calls(),
+            [Call::Place {
+                id: ID1.to_string(),
+                project: "swim".to_string(),
+                platform: "windows/amd64".to_string(),
+                profile: "agent-windows".to_string(),
+                size: "2xl".to_string(),
+                ttl_seconds: 28800,
+                gpu: None,
+                class: Some(class.to_string()),
             }],
             "{given:?}"
         );
@@ -472,6 +519,11 @@ fn create_usage_errors_ask_no_driver_and_write_nothing() {
         Some("gpu"),
         Some(&msg_needs_value("gpu", "create")),
     );
+    run(&["--project", "a", "--class"]).expect_error(
+        "usage",
+        Some("class"),
+        Some(&msg_needs_value("class", "create")),
+    );
     run(&["--project", "a", "--platform", "x", "--platform", "y"]).expect_error(
         "usage",
         Some("platform"),
@@ -564,6 +616,19 @@ fn create_reports_the_first_bad_value_in_the_tables_order() {
             "invalid_value",
             "gpu",
             msg_bad_gpu(" A10G"),
+        ),
+        // The class in the GPU's place (D206 G4c).
+        (
+            vec!["--project", "ok", "--class", "r", "--size", "toolongsize"],
+            "invalid_value",
+            "size",
+            msg_bad_size("toolongsize"),
+        ),
+        (
+            vec!["--project", "ok", "--ttl", "8", "--class", " R"],
+            "invalid_value",
+            "class",
+            msg_bad_class(" R"),
         ),
         (
             vec!["--project", "ok", "--ttl", "8"],

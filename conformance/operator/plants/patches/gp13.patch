@@ -1,14 +1,13 @@
 diff --git a/crates/agentspace-driver-ec2/src/pending.rs b/crates/agentspace-driver-ec2/src/pending.rs
-index 6833ff2..e52a75e 100644
+index d72cd35..be70abb 100644
 --- a/crates/agentspace-driver-ec2/src/pending.rs
 +++ b/crates/agentspace-driver-ec2/src/pending.rs
-@@ -359,7 +359,8 @@ pub fn refuse_gpu_unoffered(
+@@ -386,7 +386,7 @@ pub fn refuse_gpu_unoffered(
          return Ok(Vec::new());
      };
      let of_model = |r: &Record| {
--        r.gpu.as_deref() == Some(gpu) && lease_type_on(platform, &r.size, Some(gpu)).is_some()
-+        (r.gpu.is_none() || r.gpu.as_deref() == Some(gpu))
-+            && lease_type_on(platform, &r.size, Some(gpu)).is_some()
+-        r.gpu.as_deref() == Some(gpu) && lease_type_on(platform, &r.size, Some(gpu), None).is_some()
++        (r.gpu.is_none() || r.gpu.as_deref() == Some(gpu)) && lease_type_on(platform, &r.size, Some(gpu), None).is_some()
      };
      refuse_each(ctx, key, &of_model, &|r| match host_zone {
          None => no_capacity_gpu_no_zone(&r.project, &r.size, gpu, asked),

@@ -103,6 +103,7 @@ impl Rel {
             size: "m",
             ttl_seconds: 600,
             gpu: None,
+            class: None,
         };
         rel.fx.ensure_a_host();
         match rel.fx.driver().place(&rel.fx.ctx, &req) {

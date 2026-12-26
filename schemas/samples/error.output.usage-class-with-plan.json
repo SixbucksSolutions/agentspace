@@ -1,0 +1,5 @@
+{
+  "code": "usage",
+  "message": "Options --class and --plan cannot be given together; a plan asks for no class. Run 'agentspace lease create --help'.",
+  "field": "class"
+}

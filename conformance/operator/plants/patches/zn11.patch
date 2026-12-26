@@ -1,13 +1,12 @@
 diff --git a/crates/agentspace-driver-ec2/src/pending.rs b/crates/agentspace-driver-ec2/src/pending.rs
-index 6833ff2..9069629 100644
+index d72cd35..9e34f28 100644
 --- a/crates/agentspace-driver-ec2/src/pending.rs
 +++ b/crates/agentspace-driver-ec2/src/pending.rs
-@@ -328,7 +328,8 @@ pub fn refuse_unoffered(
-     let platform = key.platform.as_str();
+@@ -355,7 +355,7 @@ pub fn refuse_unoffered(
      let unoffered = |r: &Record| {
          r.gpu.is_none()
--            && instance_type_on(platform, &r.size).is_some_and(|t| !offered.iter().any(|o| o == t))
-+            && instance_type_on(platform, &r.size)
+             && lease_type_on(platform, &r.size, None, r.class.as_deref())
+-                .is_some_and(|t| !offered.iter().any(|o| o == t))
 +                .is_some_and(|t| !offered.iter().any(|o| o == t) && false)
      };
      refuse_each(ctx, key, &unoffered, &|r| {

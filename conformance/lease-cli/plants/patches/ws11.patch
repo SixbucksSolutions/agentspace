@@ -1,13 +1,13 @@
 diff --git a/crates/agentspace-driver-ec2/src/pending.rs b/crates/agentspace-driver-ec2/src/pending.rs
-index 4bd2d7b..658e80e 100644
+index d72cd35..273c9d5 100644
 --- a/crates/agentspace-driver-ec2/src/pending.rs
 +++ b/crates/agentspace-driver-ec2/src/pending.rs
-@@ -290,7 +290,7 @@ fn place_those(
+@@ -291,7 +291,7 @@ fn place_those(
      // the lease state lock, each judged by the file read in its own hold (pin P1). A lease at a size
-     // with no type there, a plain one or one of its GPU's, is not among them (D206 G4b, G5).
-     let answerable =
--        |r: &Record| takes(r) && lease_type_on(platform, &r.size, r.gpu.as_deref()).is_some();
-+        |r: &Record| takes(r) && (r.gpu.is_none() || lease_type_on(platform, &r.size, r.gpu.as_deref()).is_some());
+     // with no type there, a plain one, its class's or its GPU's, is not among them (D206 G4b, G4c, G5).
+     let answerable = |r: &Record| {
+-        takes(r) && lease_type_on(platform, &r.size, r.gpu.as_deref(), r.class.as_deref()).is_some()
++        takes(r) && (r.gpu.is_none() || lease_type_on(platform, &r.size, r.gpu.as_deref(), r.class.as_deref()).is_some())
+     };
      let mut judged = HashSet::new();
      loop {
-         let guard = agentspace_state::lock(&ctx.state_dir).map_err(store_failure)?;

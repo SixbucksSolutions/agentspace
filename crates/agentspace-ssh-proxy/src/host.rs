@@ -610,6 +610,7 @@ mod tests {
             plan_source: None,
             resident: false,
             gpu: None,
+            class: None,
             touched_at: None,
             id: format!("00000000-0000-4000-8000-{:012x}", alias.len()),
             project: project.to_string(),
