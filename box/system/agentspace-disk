@@ -15,8 +15,9 @@ RFC 2119 keywords; the capitals are load-bearing.
   mounted anywhere but at its own /data/<letter> are refused.
 - It has one ext4 file system on the whole disk. What the disk holds decides, every time: ext4 is
   mounted as it is, a disk that reads as new MAY be formatted, and anything else is left alone. An
-  unwritten encrypted volume reads as zero in its first and last 4 KiB and as noise in the rest. That
-  was measured on Windows alone (D206), so all zero is not new: a wiped disk reads so.
+  unwritten encrypted volume reads as zero in its first and last 4 KiB and as noise in the rest, as
+  measured on Windows (D206) and on both Linux platforms (#0567). All zero is not new: a wiped disk
+  reads so.
 - While no disk is mounted there, /data/<letter> is an empty folder of root's that chattr +i closes
   to root too, so nothing is written to the boot disk in the disk's place.
 - /var/lib/agentspace/disks/<letter> holds the ID of the volume that a boot mounts there. A boot MUST

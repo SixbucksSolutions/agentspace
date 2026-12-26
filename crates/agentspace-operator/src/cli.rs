@@ -144,9 +144,9 @@ pub fn help(level: HelpLevel) -> &'static str {
 pub enum DiskAction {
     /// None of `-Add`, `-Grow` and `-Remove`: the host's disks are listed.
     List,
-    /// `-Add <letter> -GiB <n>`: a disk of `gib` GiB, 32 to [`disk_max_gib`].
+    /// `-Add <letter> -GiB <n>`: a disk of `gib` GiB, 32 to `disk_max_gib`.
     Add { letter: char, gib: i32 },
-    /// `-Grow <letter> -GiB <n>`: `gib` GiB more, 1 to [`disk_max_gib`].
+    /// `-Grow <letter> -GiB <n>`: `gib` GiB more, 1 to `disk_max_gib`.
     Grow { letter: char, gib: i32 },
     /// `-Remove <letter>`, confirmed: the disk and everything on it. With `-DiscardWork`, a Linux
     /// host's alone, nobody looks for work on it first (D209 X13).
