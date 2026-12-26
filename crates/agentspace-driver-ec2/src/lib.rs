@@ -347,3 +347,15 @@ pub fn refuse_gpu_unoffered_keyed(
 pub fn refuse_gpu_held_keyed(ctx: &Context, key: &HostKey) -> Result<Vec<Unplaced>, Failure> {
     pending::refuse_gpu_held(ctx, key)
 }
+
+/// D206 N3 in a provisioning run (v1.15; driver.md, place_pending), beside [`refuse_gpu_held_keyed`]:
+/// [`place_pending_keyed`] for the `pending` leases of the host `key` that ask for no GPU, and for no
+/// other. A run that cannot set the host's GPU up while another lease is `ready` there calls it, so
+/// that a plain lease does not wait for that setup.
+///
+/// A `pending` lease that asks for a GPU is neither placed nor answered, whether or not the host meets
+/// it: its record is left as it is, and it is not in the result. Each other lease is placed or
+/// answered, and the call fails, as [`place_pending_keyed`]'s.
+pub fn place_plain_keyed(ctx: &Context, key: &HostKey) -> Result<PendingPlaced, Failure> {
+    pending::place_plain(ctx, key)
+}

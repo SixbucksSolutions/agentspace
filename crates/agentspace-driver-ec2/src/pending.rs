@@ -30,6 +30,8 @@
 //! - **It MUST NOT ask whether the record holds a `full_run_at`, as place does for a GPU lease** (D206
 //!   N3): a run calls it before that run's end writes the member, so asking here would leave every
 //!   host's first GPU lease unplaced. The run has checked the host's GPU by then.
+//! - **[`place_plain`] is the same call for the leases that ask for no GPU** (D206 N3), and MUST leave
+//!   every lease that asks for one as it is, unplaced, unanswered and unnamed.
 //! - **A record with no `instance_type`, or with one the map does not hold, MUST leave every lease
 //!   it does not meet `pending`, written nothing, whatever leases hold the host**, since it is not
 //!   known to be smaller than any lease (architect, 2026-11-23, for v0.09-T03, pin P40).
@@ -160,6 +162,26 @@ fn lease_failure(lease_id: String, f: Failure) -> PendingFailure {
 /// The call as a whole fails only at step 1, or at a hold's lock or read; a lease that cannot be
 /// placed or answered stays `pending`, is named in `unplaced`, and the others go on.
 pub fn place_pending(ctx: &Context, key: &HostKey) -> Result<PendingPlaced, Failure> {
+    place_those(ctx, key, &|_| true)
+}
+
+/// D206 N3 in a provisioning run (v1.15; driver.md, place_pending): [`place_pending`] for the leases
+/// that ask for no GPU, by the same steps. A run that cannot set the host's GPU up while another lease
+/// is `ready` there calls it, so that a plain lease does not wait for a setup that cannot be done yet.
+///
+/// A lease that asks for a GPU is passed over at step 2 and at step 3, whether or not the host meets
+/// it: its record and its files are left as they are, and it is not in the result.
+pub fn place_plain(ctx: &Context, key: &HostKey) -> Result<PendingPlaced, Failure> {
+    place_those(ctx, key, &|r| r.gpu.is_none())
+}
+
+/// [`place_pending`]'s steps 1 to 3, for the `pending` leases of the host `key` that `takes` takes.
+/// Any other lease is passed over at both steps.
+fn place_those(
+    ctx: &Context,
+    key: &HostKey,
+    takes: &dyn Fn(&Record) -> bool,
+) -> Result<PendingPlaced, Failure> {
     if !hosts::is_normalized_project(&key.project) {
         return Err(host_failure(HostsError::BadProject));
     }
@@ -205,7 +227,7 @@ pub fn place_pending(ctx: &Context, key: &HostKey) -> Result<PendingPlaced, Fail
         let Some(index) = file
             .leases
             .iter()
-            .position(|r| is_runs(r, key) && met(r) && !tried.contains(&r.id))
+            .position(|r| is_runs(r, key) && takes(r) && met(r) && !tried.contains(&r.id))
         else {
             break;
         };
@@ -268,7 +290,8 @@ pub fn place_pending(ctx: &Context, key: &HostKey) -> Result<PendingPlaced, Fail
     // the lease state lock, each judged by the file read in its own hold (pin P1). A lease that
     // asks for a GPU is among them only when some run could place it (D206 G5).
     let answerable = |r: &Record| {
-        SIZES.contains(&r.size.as_str())
+        takes(r)
+            && SIZES.contains(&r.size.as_str())
             && (r.gpu.is_none() || lease_type_on(platform, &r.size, r.gpu.as_deref()).is_some())
     };
     let mut judged = HashSet::new();
@@ -1674,6 +1697,14 @@ mod tests {
         text.split(mark).skip(1).map(str::to_string).collect()
     }
 
+    /// Writes the lease state file again as the program writes it, so that a record left alone keeps
+    /// its bytes when another one changes.
+    fn as_the_program_writes_it(c: &Context) {
+        let guard = agentspace_state::lock(&c.state_dir).unwrap();
+        let file = agentspace_state::read(&c.state_dir).unwrap();
+        agentspace_state::write(&c.state_dir, &file, &guard).unwrap();
+    }
+
     /// D206 N3: while another live `ready` lease holds the host, every `pending` GPU lease of the key
     /// that a run could place is refused, of either model, each with its own size and GPU, whatever the
     /// host's record says, and every other record is left byte for byte.
@@ -1699,12 +1730,7 @@ mod tests {
                 waits(E, "xl", Some("l4")),
             ],
         );
-        // Written again as the program writes it, so that a record left alone keeps its bytes.
-        {
-            let guard = agentspace_state::lock(&c.state_dir).unwrap();
-            let file = agentspace_state::read(&c.state_dir).unwrap();
-            agentspace_state::write(&c.state_dir, &file, &guard).unwrap();
-        }
+        as_the_program_writes_it(&c);
         let before = records(&path);
         let bytes_before = record_texts(&path);
         // No host record exists at all, so none is read.
@@ -1855,6 +1881,112 @@ mod tests {
         ] {
             assert!(refuse_gpu_held(&c, &key).is_err());
         }
+        assert_eq!(fs::read(&path).unwrap(), written);
+    }
+
+    /// A killed placement's key for the lease `id`, which a placement that tries the lease removes.
+    fn leftover_key(c: &Context, id: &str) -> PathBuf {
+        let folder = c.home.join(".agentspace").join("leases").join(id);
+        fs::create_dir_all(&folder).unwrap();
+        let key = folder.join("id_ed25519");
+        fs::write(&key, b"k").unwrap();
+        key
+    }
+
+    /// D206 N3, step 2: on a GPU host that meets both, `place_plain` tries the plain lease alone, and the
+    /// GPU lease keeps its record and its files and is not named, whether or not another lease holds the
+    /// host. `place_pending` on the same state tries both.
+    #[test]
+    fn placing_the_plain_leases_never_tries_a_gpu_lease_the_host_meets() {
+        let dir = tempfile::tempdir().unwrap();
+        let c = ctx(dir.path());
+        let key = HostKey::new("other", WIN);
+        for held in [true, false] {
+            other_windows(&c, "g6.2xlarge");
+            let mut leases = vec![waits(A, "m", Some("l4")), waits(B, "m", None)];
+            if held {
+                leases.push(holds_windows());
+            }
+            let path = write_state(&c, &leases);
+            let written = fs::read(&path).unwrap();
+            let (of_gpu, of_plain) = (leftover_key(&c, A), leftover_key(&c, B));
+            let done = place_plain(&c, &key).unwrap();
+            assert_eq!(kinds(&done), [("failed", B)], "held {held}");
+            assert!(of_gpu.exists(), "held {held}");
+            assert!(!of_plain.exists(), "held {held}");
+            assert_eq!(fs::read(&path).unwrap(), written, "held {held}");
+            let done = super::place_pending(&c, &key).unwrap();
+            assert_eq!(kinds(&done), [("failed", A), ("failed", B)], "held {held}");
+            assert!(!of_gpu.exists(), "held {held}");
+        }
+    }
+
+    /// D206 N3, step 3: a plain lease too large for a held GPU host is refused with place's message, and
+    /// one of a host nothing holds is left for the next run. A GPU lease the host does not meet, by its
+    /// size or by its model, keeps every byte of its record and is not named, where `place_pending`
+    /// answers it.
+    #[test]
+    fn placing_the_plain_leases_never_answers_a_gpu_lease_the_host_does_not_meet() {
+        let dir = tempfile::tempdir().unwrap();
+        let c = ctx(dir.path());
+        let key = HostKey::new("other", WIN);
+        for held in [true, false] {
+            other_windows(&c, "g6.2xlarge");
+            let mut leases = vec![
+                waits(A, "xl", Some("l4")),
+                waits(B, "xl", None),
+                waits(C, "m", Some("l40s")),
+            ];
+            if held {
+                leases.push(holds_windows());
+            }
+            let path = write_state(&c, &leases);
+            as_the_program_writes_it(&c);
+            let before = records(&path);
+            let bytes_before = record_texts(&path);
+            let kind = if held { "refused" } else { "left" };
+            let done = place_plain(&c, &key).unwrap();
+            assert_eq!(kinds(&done), [(kind, B)], "held {held}");
+            let bytes_after = record_texts(&path);
+            assert_eq!(bytes_before.len(), leases.len());
+            for (was, is) in bytes_before.iter().zip(&bytes_after) {
+                assert_eq!(was != is, held && was.starts_with(B), "{was} became {is}");
+            }
+            let too_large = "No capacity can be found for project 'other' at size 'xl': its host is serving other leases at a smaller size. Release them, or ask for a size they fit.";
+            let refused: &[(&str, &str)] = if held { &[(B, too_large)] } else { &[] };
+            assert_eq!(records(&path), answered_with(&before, refused));
+
+            write_state(&c, &leases);
+            let done = super::place_pending(&c, &key).unwrap();
+            assert_eq!(
+                kinds(&done),
+                [(kind, A), (kind, B), (kind, C)],
+                "held {held}"
+            );
+        }
+    }
+
+    /// The function's public name does the same, for the run that calls it (#0550), and a key that is
+    /// not valid fails it.
+    #[test]
+    fn the_public_placing_of_the_plain_leases_is_this_one() {
+        let dir = tempfile::tempdir().unwrap();
+        let c = ctx(dir.path());
+        other_windows(&c, "g6.2xlarge");
+        let path = write_state(
+            &c,
+            &[
+                holds_windows(),
+                waits(A, "m", Some("l4")),
+                waits(B, "m", None),
+                waits(C, "m", Some("l40s")),
+                waits(E, "xl", None),
+            ],
+        );
+        let done = crate::place_plain_keyed(&c, &HostKey::new("other", WIN)).unwrap();
+        assert_eq!(kinds(&done), [("failed", B), ("refused", E)]);
+        let written = fs::read(&path).unwrap();
+        assert!(crate::place_plain_keyed(&c, &HostKey::new("Other", WIN)).is_err());
         assert_eq!(fs::read(&path).unwrap(), written);
     }
 

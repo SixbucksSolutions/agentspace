@@ -1063,6 +1063,8 @@ cannot meet, and never be met by something else (D5).**
   record that asks for a GPU at `xs` or `s`, which only a hand edit makes, is left too.
   - **It answers each lease as the item above says `refuse_unoffered_keyed` does**, and a lease so
     answered MUST NOT be tried again, by the same rule.
+  - **A known limit: each run refuses one model only.** With an `l4`, an `l40s` and a plain lease
+    waiting and neither GPU offered, the plain lease gets its host on the third run.
   - **The EC2 driver MUST emit these two messages byte for byte**, the first when no zone can take
     a new host, the second when the host's own zone does not offer the type. `<project>`, `<size>`
     and `<gpu>` are the lease's own normalized values, `<zone>` the host's zone, and `<asked>` the
@@ -2401,6 +2403,12 @@ lease CLI never calls it, and neither does [`check_pending`](#check_pending).
 **From v0.12 it is called for one host, a project's on one platform, and touches only that
 project's leases on that platform** (D91): the run that calls it passes its own platform, and a
 `pending` lease of the project on another platform is left as it was, for its own host's run.
+
+**From v1.15 a run that cannot set up the host's GPU while another lease is `ready` there calls
+`place_plain_keyed` in its place** (D206 N3), so that such a run still places the plain leases, those
+that ask for no GPU. It takes the same steps for those leases alone. It MUST pass over every lease
+that asks for a GPU, at step 2 and at step 3: that lease's record is left byte for byte, and the
+result does not name it.
 
 **Its inputs:** the project, normalized; from v0.12 the platform, normalized, the run's own,
 `linux/arm64` when the run had no `-Platform` (architect, 2026-11-26, for v0.12-T01, pin P9); and the home folder, state folder, OpenSSH client folder,
