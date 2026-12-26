@@ -881,6 +881,10 @@ as needed, up to 64 GiB, "so it stays a minimum of 60% used".**
   grew it 50 to 180 GiB (`grow -Host agentspace -GiB 130`, checked against `status -Host` first) with
   the host running, at 11:22am Eastern: 174G, 15G used (9%), past the 64 GiB ceiling and below the
   floor on his word. A volume never shrinks, so it stays at 180.
+- **agentspace's own host's disk is faster since 10:42am Eastern, 2026-12-26, on Terry's word** (typed to the
+  keeper, during v1.15-T02): 1,000 MiB/s and 16,000 IOPS, where it had gp3's own 125 and 3,000, live, with no
+  restart and its 180 GiB unchanged. Six dev leads' builds wrote about 130 MB/s and waited on it, and the `m9g.8xlarge`
+  takes 1,500 MB/s. **No template sets it**, so a host made anew starts at gp3's own speed.
 - **v1.15's two throwaway Windows hosts, `v115-a` and `v115-b`, on Terry's word** (2026-12-25, typed to the
   keeper: "Grow C: on v115-a and v115-b (windows/amd64) from 30 to 64 GiB each"): the GPU driver's install
   failed for want of room on a 30 GiB C:. Below the floor on his word. A new Windows host's C: is 64 GiB from
