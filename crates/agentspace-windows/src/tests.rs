@@ -135,7 +135,11 @@ fn encoded_commands() -> Vec<Sent> {
             letter: 'G',
             gib: 16384,
         },
-        DiskStep::Release { volume: VOLUME },
+        DiskStep::Release {
+            volume: VOLUME,
+            letter: 'D',
+            discard_work: false,
+        },
     ] {
         all.push(sent(
             "disk",
@@ -1293,6 +1297,8 @@ mod run {
         std::fs::write(folder.join("agentspace-disk.ps1"), "exit 0\n").unwrap();
         let disk = scripts::disk(DiskStep::Release {
             volume: super::VOLUME,
+            letter: 'D',
+            discard_work: false,
         })
         .replace(PROGRAM_DATA, &plain(&folder));
 
