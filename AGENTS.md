@@ -905,8 +905,10 @@ D127's per-agent figure; Terry left the choice of option (a) to the architect.
   (`c9g`, `m9g`, `r9g`); no 10th was listed. The class SHOULD be the one whose vCPU-to-memory ratio
   fits the measured load best: CPU from the p95, memory from the peak (D127). **The one exception,
   from v1.15 (D206 G4), is a lease that asks for a GPU, on `windows/amd64` alone**: its host is `g6`
-  for `l4` and `g6e` for `l40s`, of the size asked for: `xlarge` for `m`, `2xlarge` for `l`,
-  `4xlarge` for `xl` and `8xlarge` for `2xl`.
+  for `l4` and `g6e` for `l40s`, `4xlarge` for `xl` and `8xlarge` for `2xl`.
+- **Every Windows host MUST have at least 64 GiB of memory, with a GPU or without** (Terry, 2026-12-26: "no let's set 64 GB as smallest RAM
+  for any Windows instances, GPU or not"; D206 G4b). So a Windows lease is `xl` or `2xl`, and `xl` when it names no size. #0573 builds it;
+  until it is installed, a Windows lease MUST be asked with `--size xl` or `--size 2xl`.
 - **Cents an hour SHOULD NOT outweigh speed or Terry's time** (Terry, 2026-11-30: "We're messing
   around at single digit cents per hour and I'm spending $200/month on claude so I need to
   remember my time literally is money."). Between two sizes that both fit, the one that keeps
