@@ -4,7 +4,7 @@
 //!
 //! The portable half (v0.06-T01) is everything about the push that is not a Windows call: when it
 //! runs and when it is due, what the laptop reads (the receipt, and the Bot credential, `bot.json`,
-//! down to its `token_dpapi_hex` member's bytes, and for a Linux host its project's GitHub token),
+//! down to its `token_dpapi_hex` member's bytes, and the host's project's GitHub token),
 //! the content and the stamp, the ssh's arguments and remote command, what
 //! the laptop checks in the box's answer, and every warning, through the pinned [`Say`]. What
 //! needs Windows, touches the disk or starts a program is behind three small traits: [`Files`],
@@ -33,9 +33,9 @@
 //!   [`HostPlatform`], so a test MAY pass a stand-in.
 //! - A project's GitHub token (D181 G5, G7; #0491): [`push_on_with_github`] is [`push_on`] with
 //!   its reader and clock as a [`GithubSeam`], which a test MAY replace; [`push_on`] passes the
-//!   real reader and the system clock. The token is read for a `linux/*` host alone, and goes on
-//!   the content's third line ([`content_with_github`]). [`GithubToken`] and [`StateFailure`] are
-//!   the reader's types.
+//!   real reader and the system clock. The token is read for a host of every platform, a Windows
+//!   one since v1.15 (D206 K; #0551), and goes on the content's third line
+//!   ([`content_with_github`]). [`GithubToken`] and [`StateFailure`] are the reader's types.
 //! - [`Seams`], holding the three traits and the zone: [`Files`] (with [`FileRead`], and
 //!   [`StdFiles`], a portable `Files` that T02 MAY use or replace), [`Unprotect`] and [`SshRun`]
 //!   (with [`SshResult`]).
@@ -174,7 +174,7 @@ pub const GITHUB_TOKEN_NOT_SENDABLE: &str = "it is empty or holds a CR, an LF or
 /// is a warning like the one it follows, through the same [`Say::warning`], in the same modes.
 /// It is not printed where no content was built ([`BAD_HOST`], [`BAD_ALIAS`],
 /// [`COULD_NOT_READ`]), nor after a host confirmed the content's hash ([`zone_not_taken`], or
-/// [`COULD_NOT_SEND`] for a stamp that cannot be written), since that hash covers `github.env`.
+/// [`COULD_NOT_SEND`] for a stamp that cannot be written), since that hash covers the token.
 pub fn github_not_installed(project: &str) -> String {
     format!(
         "agentspace: {project}'s GitHub token may not have reached the host either; gh and git there use whatever copy it had before, if any."
@@ -256,7 +256,7 @@ fn unix_now() -> i64 {
 /// [`push_on`] passes the real reader and the system clock; a test MAY pass stand-ins.
 pub struct GithubSeam<'a> {
     /// The reader, `agentspace_state::github_token`'s signature: the home folder (`ctx.home`) and
-    /// the host's project. Called at most once per push, for a `linux/*` host alone.
+    /// the host's project. Called at most once per push, whatever the host's platform.
     // The pinned signature, written out whole (api.md for #0491), so no alias names it.
     #[allow(clippy::type_complexity)]
     pub read: &'a dyn Fn(&Path, &str) -> Result<Option<GithubToken>, StateFailure>,
@@ -664,27 +664,23 @@ fn read_bot(
     Ok((receipt.base, token))
 }
 
-/// The content for `platform`, from the base URL and the Bot token [`read_bot`] gave: a `linux/*`
-/// host's project's GitHub token is read here, once, and goes on a third line when it can be sent
-/// (D181 G5); every other host, and a project with no token or one that cannot be read or sent,
-/// gets the two lines. The reader's failure and G7's age are warned here, before the due check, so
-/// they print on every push that reads the token, due or not. G7's warning is a person's alone:
-/// the ProxyCommand's caller mode never prints it. With the content comes the project whose token
-/// its third line holds, or `None` for two lines, so a failed push can say the token was not
+/// The content for `host`, from the base URL and the Bot token [`read_bot`] gave: the host's
+/// project's GitHub token is read here, once, and goes on a third line when it can be sent, on
+/// every platform alike (D181 G5; D206 K); a project with no token, or one that cannot be read or
+/// sent, gets the two lines. The reader's failure and G7's age are warned here, before the due
+/// check, so they print on every push that reads the token, due or not. G7's warning is a person's
+/// alone: the ProxyCommand's caller mode never prints it. With the content comes the project whose
+/// token its third line holds, or `None` for two lines, so a failed push can say the token was not
 /// installed ([`github_not_installed`]) without the token.
 fn content_for<'h>(
     say: &dyn Say,
     home: &Path,
     host: &'h str,
-    platform: &dyn HostPlatform,
     base: Option<&str>,
     token: &Token,
     github: &GithubSeam,
 ) -> Option<(Content, Option<&'h str>)> {
     let two = || content(base, token).map(|c| (c, None));
-    if !platform.platform().starts_with("linux/") {
-        return two();
-    }
     let Some((project, _)) = parse_host_name(host) else {
         return two();
     };
@@ -809,7 +805,7 @@ pub fn push_with_host_zone(
 ///   [`COULD_NOT_SEND`] after the `Sending` line, as any other failure to send does, and records
 ///   nothing.
 ///
-/// A `linux/*` host's project's GitHub token is read with the real reader and the system clock
+/// The host's project's GitHub token is read with the real reader and the system clock
 /// ([`push_on_with_github`]).
 #[allow(clippy::too_many_arguments)]
 pub fn push_on(
@@ -844,11 +840,11 @@ pub fn push_on(
 /// [`push_on`], with the project's GitHub token reader and the clock as `github` (D181 G5, G7;
 /// operator.md, What the laptop reads, The project's GitHub token).
 ///
-/// - **The reader is called at most once per push, for a `linux/*` host alone**, with `ctx.home`
-///   and the host name's project, and only once the receipt and the Bot credential were read and
-///   accepted: the order is the receipt, the credential, the GitHub token, then the zone. A
-///   `windows/*` host's push never calls it, and is [`push_on`]'s before #0491 byte for byte; nor
-///   does a nested unforced `up`, a bad host name or a bad alias.
+/// - **The reader is called at most once per push, for a host of every platform** (D206 K; #0551:
+///   until then a `windows/*` host's push never called it), with `ctx.home` and the host name's
+///   project, and only once the receipt and the Bot credential were read and accepted: the order is
+///   the receipt, the credential, the GitHub token, then the zone. A nested unforced `up`, a bad
+///   host name and a bad alias never call it.
 /// - **`Ok(None)` is the two lines**, with no warning. **A token that can be sent is the third
 ///   line** ([`content_with_github`]), which the stamp covers; then, when it is at least 351 days
 ///   old by `github.now` and the command is a person's, one of G7's warnings,
@@ -860,8 +856,8 @@ pub fn push_on(
 /// - **A push whose content held the token and that then fails before the host confirmed its
 ///   hash** prints [`github_not_installed`] right after its warning: after [`NOT_CONFIRMED`],
 ///   [`TIMED_OUT`], and [`COULD_NOT_SEND`] for a remote half that cannot be built or an ssh that
-///   cannot be started. A confirmed hash covers `github.env`, so [`zone_not_taken`] and a stamp
-///   that cannot be written are not followed by it.
+///   cannot be started. A confirmed hash covers the token, so [`zone_not_taken`] and a stamp that
+///   cannot be written are not followed by it.
 #[allow(clippy::too_many_arguments)]
 pub fn push_on_with_github(
     ctx: &Context,
@@ -898,22 +894,16 @@ pub fn push_on_with_github(
         return warn(BAD_ALIAS, Outcome::BadAlias);
     }
 
-    // What the laptop reads, in its order: the receipt, the credential, a Linux host's project's
-    // GitHub token, then the zone.
+    // What the laptop reads, in its order: the receipt, the credential, the host's project's GitHub
+    // token, then the zone.
     let (base, token) = match read_bot(ctx, seams.files, seams.unprotect) {
         Ok(read) => read,
         Err(Outcome::NoReceipt) => return Outcome::NoReceipt,
         Err(o) => return warn(COULD_NOT_READ, o),
     };
-    let Some((content, github_project)) = content_for(
-        say,
-        &ctx.home,
-        host,
-        platform,
-        base.as_deref(),
-        &token,
-        github,
-    ) else {
+    let Some((content, github_project)) =
+        content_for(say, &ctx.home, host, base.as_deref(), &token, github)
+    else {
         // `read_bot` accepted the base URL and the Bot token, and `content_for` sends a GitHub
         // token only once it is known to be sendable, so this is not reached.
         return warn(COULD_NOT_READ, Outcome::CouldNotRead);
@@ -972,8 +962,8 @@ pub fn push_on_with_github(
     };
 
     // What the laptop checks; the stamp is written only once everything sent is confirmed. A
-    // confirmed hash covers `github.env` too, so neither a zone the host did not take nor a stamp
-    // that cannot be written is followed by the GitHub token's line.
+    // confirmed hash covers the GitHub token too, so neither a zone the host did not take nor a
+    // stamp that cannot be written is followed by the GitHub token's line.
     match boxside::check_answer(code, &stdout, &stamp::box_hash(&content), &zone) {
         Answer::NotConfirmed => failed(NOT_CONFIRMED, Outcome::NotConfirmed),
         Answer::ZoneNotTaken => warn(&zone_not_taken(&zone), Outcome::ZoneNotTaken),

@@ -13,6 +13,17 @@ fn longest_zone() -> String {
     format!("A{}b", "x".repeat(62))
 }
 
+/// #0551, H9: with the longest zone the push's line keeps at least 40 characters free, so a small
+/// fix to the script still fits.
+#[test]
+fn the_push_with_the_longest_zone_keeps_40_characters_free() {
+    let line = WINDOWS
+        .remote_command(&WINDOWS.push_script(&longest_zone()).unwrap())
+        .unwrap();
+    let free = MAX_LINE - line.len();
+    assert!(free >= 40, "{free} characters free");
+}
+
 #[test]
 fn every_encoded_row_fits_the_form() {
     let plan = WINDOWS.sync_plan().unwrap();
@@ -488,6 +499,9 @@ mod run {
 
     const URL: &str = "LOCALSWIM_URL=http://127.0.0.1:9";
     const TOKEN: &str = "LOCALSWIM_TOKEN=planted-not-a-token";
+    /// Two made-up GitHub tokens, each on the line that carries it.
+    const GITHUB: &str = "GITHUB_TOKEN=github_pat_planted_one";
+    const GITHUB_NEW: &str = "GITHUB_TOKEN=github_pat_planted_two";
 
     fn credential(dir: &Path) -> PathBuf {
         dir.join("home")
@@ -495,6 +509,77 @@ mod run {
             .join("localswim")
             .join("bot.env")
     }
+
+    /// gh's sign-in file, which the push puts the project's GitHub token in.
+    fn sign_in(dir: &Path) -> PathBuf {
+        dir.join("home")
+            .join(".config")
+            .join("agentspace")
+            .join("gh")
+            .join("hosts.yml")
+    }
+
+    /// The sign-in file's whole content for the token on `line`.
+    fn sign_in_for(line: &str) -> Vec<u8> {
+        let token = line.strip_prefix("GITHUB_TOKEN=").unwrap();
+        format!("github.com:\n    oauth_token: {token}\n    git_protocol: https\n").into_bytes()
+    }
+
+    /// Writes `content` as the sign-in file, in a folder with its parent's rules.
+    fn plant_sign_in(dir: &Path, content: &[u8]) {
+        let path = sign_in(dir);
+        std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+        std::fs::write(path, content).unwrap();
+    }
+
+    /// One push of `content` with no zone.
+    fn push(dir: &Path, content: &str) -> Output {
+        run_at_home(dir, &WINDOWS.push_script("").unwrap(), content.as_bytes())
+    }
+
+    /// Whether the run was accepted with the hash of `sent` and showed no part of a token. A
+    /// failure names the case alone.
+    fn assert_accepted(case: &str, output: &Output, sent: &str) {
+        assert_eq!(code(output), Some(0), "{case}: the exit code");
+        let want = format!("{}  -", sha256_hex(sent.as_bytes()));
+        assert!(
+            stdout(output).lines().eq([want.as_str()]),
+            "{case}: stdout is not the hash line alone"
+        );
+        for stream in [&output.stdout, &output.stderr] {
+            assert!(
+                !String::from_utf8_lossy(stream).contains("planted"),
+                "{case}: a token was shown"
+            );
+        }
+    }
+
+    /// A path's access rules as `<inheritance off> <rules> <rules of an account it names>
+    /// <full control rules> <inherited rules>`, the accounts being the running user, Administrators
+    /// and, with `system`, SYSTEM.
+    fn access(dir: &Path, path: &Path, system: bool) -> String {
+        let check = format!(
+            "$n = '{}'; $a = if ([IO.Directory]::Exists($n)) {{ [IO.Directory]::GetAccessControl($n) }} else {{ [IO.File]::GetAccessControl($n) }}; \
+             $r = @($a.GetAccessRules($true, $true, [Security.Principal.SecurityIdentifier])); \
+             $who = @([Security.Principal.WindowsIdentity]::GetCurrent().User.Value, 'S-1-5-32-544'{}); \
+             $ok = @($r | ForEach-Object {{ $_.IdentityReference.Value }} | Where-Object {{ $who -contains $_ }} | Select-Object -Unique).Count; \
+             $full = @($r | Where-Object {{ [string]$_.FileSystemRights -eq 'FullControl' -and [string]$_.AccessControlType -eq 'Allow' }}).Count; \
+             $kept = @($r | Where-Object {{ $_.IsInherited }}).Count; \
+             [Console]::Out.Write([string]$a.AreAccessRulesProtected + ' ' + $r.Count + ' ' + $ok + ' ' + $full + ' ' + $kept)",
+            plain(path),
+            if system { ", 'S-1-5-18'" } else { "" }
+        );
+        let output = command(dir)
+            .args(["-NoProfile", "-NonInteractive", "-Command", &check])
+            .stdin(Stdio::null())
+            .output()
+            .unwrap();
+        stdout(&output)
+    }
+
+    /// The two rules of `bot.env` and its folder, and the three of `hosts.yml` and its folder.
+    const TWO_RULES: &str = "True 2 2 2 0";
+    const THREE_RULES: &str = "True 3 3 3 0";
 
     fn files_beside(path: &Path) -> Vec<String> {
         let mut names: Vec<String> = std::fs::read_dir(path.parent().unwrap())
@@ -531,65 +616,198 @@ mod run {
             credential(&dir),
             credential(&dir).parent().unwrap().to_path_buf(),
         ] {
-            let check = format!(
-                "$n = '{}'; $a = if ([IO.Directory]::Exists($n)) {{ [IO.Directory]::GetAccessControl($n) }} else {{ [IO.File]::GetAccessControl($n) }}; \
-                 $r = $a.GetAccessRules($true, $true, [Security.Principal.SecurityIdentifier]); \
-                 $me = [Security.Principal.WindowsIdentity]::GetCurrent().User.Value; \
-                 $ok = ($r | Where-Object {{ $_.IdentityReference.Value -eq $me -or $_.IdentityReference.Value -eq 'S-1-5-32-544' }}).Count; \
-                 [Console]::Out.Write([string]$a.AreAccessRulesProtected + ' ' + $r.Count + ' ' + $ok)",
-                plain(&path)
-            );
-            let acl = command(&dir)
-                .args(["-NoProfile", "-NonInteractive", "-Command", &check])
-                .stdin(Stdio::null())
-                .output()
-                .unwrap();
-            assert_eq!(stdout(&acl), "True 2 2");
+            assert_eq!(access(&dir, &path, false), TWO_RULES);
         }
     }
 
+    /// #0551, H2: anything but the two lines, or the two and `GITHUB_TOKEN=` with a token's own
+    /// characters, each line ended, is refused whole: both files stay, and nothing is printed.
     #[test]
-    fn the_push_refuses_content_that_is_not_the_two_lines_and_keeps_the_old_credential() {
+    fn the_push_refuses_any_other_content_and_keeps_both_files() {
         let dir = scratch("push-refused");
-        let first = run_at_home(
-            &dir,
-            &WINDOWS.push_script("").unwrap(),
-            format!("{URL}\n{TOKEN}\n").as_bytes(),
-        );
-        assert_eq!(code(&first), Some(0));
+        let first = format!("{URL}\n{TOKEN}\n{GITHUB}\n");
+        assert_accepted("the first push", &push(&dir, &first), &first);
         let before = std::fs::read(credential(&dir)).unwrap();
-        for content in [
-            format!("{URL}\n"),
-            format!("{URL}\n{URL}\n"),
-            "LOCALSWIM_URL=\nLOCALSWIM_TOKEN=x\n".to_string(),
-            format!("\n{URL}\n{TOKEN}\n"),
-            String::new(),
+        for (case, content) in [
+            ("one line", format!("{URL}\n")),
+            ("the URL twice", format!("{URL}\n{URL}\n")),
+            (
+                "an empty URL",
+                "LOCALSWIM_URL=\nLOCALSWIM_TOKEN=x\n".to_string(),
+            ),
+            ("nothing", String::new()),
+            (
+                "two empty lines among three",
+                format!("\n\n{URL}\n{TOKEN}\n"),
+            ),
+            ("an unterminated second line", format!("{URL}\n{TOKEN}")),
+            (
+                "an unterminated third line",
+                format!("{URL}\n{TOKEN}\n{GITHUB_NEW}"),
+            ),
+            (
+                "an unknown third line",
+                format!("{URL}\n{TOKEN}\nLOCALSWIM_EXTRA=x\n"),
+            ),
+            (
+                "a third line in another case",
+                format!("{URL}\n{TOKEN}\nGitHub_Token=x\n"),
+            ),
+            (
+                "a space before the third line",
+                format!("{URL}\n{TOKEN}\n {GITHUB_NEW}\n"),
+            ),
+            (
+                "an empty GitHub token",
+                format!("{URL}\n{TOKEN}\nGITHUB_TOKEN=\n"),
+            ),
+            (
+                "a character no token has",
+                format!("{URL}\n{TOKEN}\nGITHUB_TOKEN=a-b\n"),
+            ),
+            (
+                "the GitHub token on the second line",
+                format!("{URL}\n{GITHUB_NEW}\n{TOKEN}\n"),
+            ),
         ] {
-            let output = run_at_home(&dir, &WINDOWS.push_script("").unwrap(), content.as_bytes());
-            assert_eq!(code(&output), Some(1), "{content:?}");
+            let output = push(&dir, &content);
+            assert_eq!(code(&output), Some(1), "{case}");
+            assert!(output.stdout.is_empty(), "{case}: something on stdout");
             assert!(
-                stdout(&output).trim().is_empty(),
-                "no hash line: {content:?}"
+                std::fs::read(credential(&dir)).unwrap() == before,
+                "{case}: bot.env changed"
             );
-            assert_eq!(std::fs::read(credential(&dir)).unwrap(), before);
-            assert_eq!(
-                files_beside(&credential(&dir)),
-                ["bot.env"],
-                "no temporary file"
+            assert!(
+                std::fs::read(sign_in(&dir)).unwrap() == sign_in_for(GITHUB),
+                "{case}: hosts.yml changed"
             );
+            assert_eq!(files_beside(&credential(&dir)), ["bot.env"], "{case}");
+            assert_eq!(files_beside(&sign_in(&dir)), ["hosts.yml"], "{case}");
         }
     }
 
     #[test]
-    fn the_push_takes_the_lines_in_either_order_and_reads_no_more_than_two() {
+    fn the_push_takes_the_two_lines_in_either_order_and_reads_no_more_than_three() {
         let dir = scratch("push-order");
-        let content = format!("{TOKEN}\n{URL}\nLOCALSWIM_EXTRA=never-read\n");
-        let output = run_at_home(&dir, &WINDOWS.push_script("").unwrap(), content.as_bytes());
-        assert_eq!(code(&output), Some(0));
-        assert_eq!(
-            std::fs::read(credential(&dir)).unwrap(),
-            format!("{TOKEN}\n{URL}\n").as_bytes()
+        let sent = format!("{TOKEN}\n{URL}\n{GITHUB}\n");
+        let output = push(&dir, &format!("{sent}LOCALSWIM_EXTRA=never-read\n"));
+        assert_accepted("a fourth line", &output, &sent);
+        assert!(std::fs::read(credential(&dir)).unwrap() == format!("{TOKEN}\n{URL}\n").as_bytes());
+    }
+
+    /// What the host does, step 2: the three lines are counted before the empty ones are dropped.
+    #[test]
+    fn the_push_counts_an_empty_line_among_the_three_it_reads() {
+        let dir = scratch("push-empty-line");
+        let two = format!("{URL}\n{TOKEN}\n");
+        assert_accepted("ahead of two", &push(&dir, &format!("\n{two}")), &two);
+        let output = push(&dir, &format!("\n{two}{GITHUB}\n"));
+        assert_accepted("ahead of three", &output, &two);
+        assert!(!sign_in(&dir).exists(), "a token that was never read");
+    }
+
+    /// #0551, H3, H6 and H7: the third line becomes gh's own sign-in file, open to three accounts
+    /// alone, and the hash is the whole content's.
+    #[test]
+    fn the_push_puts_the_github_token_in_ghs_sign_in_file_with_three_rules() {
+        let dir = scratch("push-github");
+        let sent = format!("{URL}\n{TOKEN}\n{GITHUB}\n");
+        assert_accepted("three lines", &push(&dir, &sent), &sent);
+        assert!(std::fs::read(sign_in(&dir)).unwrap() == sign_in_for(GITHUB));
+        assert!(
+            std::fs::read(credential(&dir)).unwrap() == format!("{URL}\n{TOKEN}\n").as_bytes(),
+            "bot.env holds the two lines alone"
         );
+        let folder = sign_in(&dir).parent().unwrap().to_path_buf();
+        for path in [sign_in(&dir), folder] {
+            assert_eq!(access(&dir, &path, true), THREE_RULES);
+        }
+        assert_eq!(access(&dir, &credential(&dir), false), TWO_RULES);
+
+        // A changed token replaces it, and nothing else is left in either folder.
+        let sent = format!("{URL}\n{TOKEN}\n{GITHUB_NEW}\n");
+        assert_accepted("a changed token", &push(&dir, &sent), &sent);
+        assert!(std::fs::read(sign_in(&dir)).unwrap() == sign_in_for(GITHUB_NEW));
+        assert_eq!(access(&dir, &sign_in(&dir), true), THREE_RULES);
+        assert_eq!(files_beside(&sign_in(&dir)), ["hosts.yml"]);
+        assert_eq!(files_beside(&credential(&dir)), ["bot.env"]);
+    }
+
+    /// #0551, H4 and H6: with three lines the file is replaced whatever it held, and takes the three
+    /// rules though the one it replaces had its folder's.
+    #[test]
+    fn the_push_with_a_github_token_replaces_a_sign_in_gh_made() {
+        let dir = scratch("push-github-over");
+        plant_sign_in(&dir, b"github.com:\n    user: someone\n");
+        let sent = format!("{URL}\n{TOKEN}\n{GITHUB}\n");
+        assert_accepted("over gh's own", &push(&dir, &sent), &sent);
+        assert!(std::fs::read(sign_in(&dir)).unwrap() == sign_in_for(GITHUB));
+        assert_eq!(access(&dir, &sign_in(&dir), true), THREE_RULES);
+    }
+
+    /// #0551, H4: two lines take out a sign-in file a push made, and no other.
+    #[test]
+    fn the_push_of_two_lines_removes_its_own_sign_in_file_and_leaves_ghs() {
+        let dir = scratch("push-github-removed");
+        let two = format!("{URL}\n{TOKEN}\n");
+        let three = format!("{two}{GITHUB}\n");
+        assert_accepted("three lines", &push(&dir, &three), &three);
+        assert_accepted("two lines", &push(&dir, &two), &two);
+        assert!(!sign_in(&dir).exists(), "the push's own file is removed");
+        assert_accepted("two lines again", &push(&dir, &two), &two);
+
+        let own = String::from_utf8(sign_in_for(GITHUB)).unwrap();
+        for (case, content) in [
+            ("one line more", format!("{own}    user: someone\n")),
+            (
+                "another order",
+                "github.com:\n    git_protocol: https\n    oauth_token: x\n".to_string(),
+            ),
+            ("CR LF line ends", own.replace('\n', "\r\n")),
+            ("no last LF", own.trim_end().to_string()),
+            ("an empty file", String::new()),
+        ] {
+            plant_sign_in(&dir, content.as_bytes());
+            assert_accepted(case, &push(&dir, &two), &two);
+            assert!(
+                std::fs::read(sign_in(&dir)).unwrap() == content.as_bytes(),
+                "{case}: the file is left as it was"
+            );
+        }
+    }
+
+    /// #0551, H4: a sign-in file of the push's own form that cannot be deleted fails the push, and
+    /// the old `bot.env` stays.
+    #[test]
+    fn the_push_fails_when_its_own_sign_in_file_cannot_be_removed() {
+        let dir = scratch("push-github-held");
+        let two = format!("{URL}\n{TOKEN}\n");
+        let three = format!("{two}{GITHUB}\n");
+        assert_accepted("three lines", &push(&dir, &three), &three);
+        let before = std::fs::read(credential(&dir)).unwrap();
+        let mut rules = std::fs::metadata(sign_in(&dir)).unwrap().permissions();
+        rules.set_readonly(true);
+        std::fs::set_permissions(sign_in(&dir), rules.clone()).unwrap();
+        let output = push(&dir, &format!("{TOKEN}\n{URL}\n"));
+        #[allow(clippy::permissions_set_readonly_false)]
+        rules.set_readonly(false);
+        std::fs::set_permissions(sign_in(&dir), rules).unwrap();
+        assert_eq!(code(&output), Some(1));
+        assert!(output.stdout.is_empty(), "something on stdout");
+        assert!(std::fs::read(credential(&dir)).unwrap() == before);
+        assert_eq!(files_beside(&credential(&dir)), ["bot.env"]);
+    }
+
+    /// #0551, H1: the end of the input ends the read, so two lines never wait out the 30 seconds.
+    #[test]
+    fn the_push_of_two_lines_ends_at_once_at_the_end_of_its_input() {
+        let dir = scratch("push-end-of-input");
+        let two = format!("{URL}\n{TOKEN}\n");
+        let started = std::time::Instant::now();
+        let output = push(&dir, &two);
+        let took = started.elapsed().as_secs();
+        assert_accepted("two lines", &output, &two);
+        assert!(took < 25, "the run took {took} seconds");
     }
 
     /// The push with a zone, its setter replaced by `stand_in` so no test can change the laptop's

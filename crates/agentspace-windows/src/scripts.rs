@@ -145,26 +145,42 @@ exit 0\n";
 /// no zone. The zone travels inside the script, in single quotes, which the pattern keeps out of
 /// it; the token arrives on stdin alone and is never written to stdout or stderr.
 ///
-/// 1. Reads at most two lines from stdin, a byte at a time, and stops reading after 30 seconds.
+/// 1. Reads at most three lines from stdin, a byte at a time, stops at once at the end of input and
+///    stops reading after 30 seconds.
 /// 2. Removes every CR, then a UTF-8 byte order mark at the start of the first line only, then
-///    drops every line left empty.
-/// 3. Writes the result, each line ending in LF, to a new temporary file with a name no other run
-///    uses in `<home>\.config\localswim`, creating that folder when it is missing. The folder it
-///    creates, the temporary file and the credential file are readable by `agent` and
-///    Administrators alone: inheritance off, and full control for the running user and
-///    `BUILTIN\Administrators`, each born with those rules. A folder that exists is used as it
-///    is.
-/// 4. Accepts it only with exactly two lines, one starting `LOCALSWIM_URL=` and one starting
-///    `LOCALSWIM_TOKEN=`, each followed by at least one character, in either order.
-/// 5. Replaces `bot.env` with the temporary file in one step. An old `bot.env` is given the two
-///    rules first, since the replace keeps the replaced file's access rules.
-/// 6. Prints the SHA-256 of `bot.env`'s bytes: 64 lowercase hex digits, two spaces and `-`.
+///    drops every line left empty. The three are counted before the empty ones are dropped.
+/// 3. Accepts two lines or three, each ending in LF: first the two, one starting `LOCALSWIM_URL=`
+///    and one starting `LOCALSWIM_TOKEN=`, each followed by at least one character, in either
+///    order; then, when there is a third, `GITHUB_TOKEN=` and one or more ASCII letters, digits and
+///    underscores, compared case-sensitively. Anything else is refused whole.
+/// 4. Puts the project's GitHub token in gh's own sign-in file,
+///    `<home>\.config\agentspace\gh\hosts.yml` (D206 K; #0551), or takes it out:
+///    - **With a third line**, the file becomes exactly three lines, `github.com:`,
+///      `    oauth_token: <token>` and `    git_protocol: https`, each ending in LF, whatever it
+///      held, and is read back. It, its temporary file and the folder, when the script makes it,
+///      are open to the running user, `BUILTIN\Administrators` and SYSTEM alone.
+///    - **With two lines**, a file of exactly that form is deleted, and any other, which gh wrote
+///      after a sign-in by hand, is left.
+///
+///    `install.ps1` has `GH_CONFIG_DIR` name that folder. On a host whose install is older the file
+///    is written all the same, and nothing reads it yet.
+/// 5. Writes the two `LOCALSWIM_` lines to `<home>\.config\localswim\bot.env`. It, its temporary
+///    file and the folder, when the script makes it, are open to the running user and
+///    `BUILTIN\Administrators` alone.
+/// 6. Prints the SHA-256 of `bot.env`'s bytes and the third line's, so of the content as it was
+///    sent: 64 lowercase hex digits, two spaces and `-`.
 /// 7. With a zone, sets it with `Set-TimeZone -Id`, giving up after 5 seconds and killing a
 ///    setter still running 1 second later, then prints `zone <zone>` or `zone-failed`, and exits
 ///    0 whatever the zone did.
-/// 8. Without a zone, exits 0 once the hash is printed. Every failure before step 6 removes the
-///    temporary file, leaves the old credential file, prints nothing and exits 1; a failed step 6
-///    prints no hash line and exits 1.
+/// 8. Without a zone, exits 0 once the hash is printed. Every failure before the hash line prints
+///    nothing, leaves no temporary file and exits 1.
+///
+/// **Each file is written to a new temporary file of its own in its own folder**, a name no other run
+/// uses, born with its rules, and replaces the old one in one step. The rules are inheritance off and
+/// full control for each account named, and nothing else. A folder that exists is used as it is. An
+/// old file is given the rules first, since the replace keeps the replaced file's. `hosts.yml` comes
+/// before `bot.env`, so a failure between the two leaves the new `hosts.yml` beside the old
+/// `bot.env`, with no hash line, and the laptop pushes again.
 ///
 /// A setter still running at 5 seconds is asked to stop, and one still running 1 second later is
 /// killed: the script prints `zone-failed` and ends its own process with `[Environment]::Exit(0)`,
@@ -182,49 +198,64 @@ pub fn push(zone: &str) -> String {
 
 /// The push's script up to its hash line, steps 1 to 6. It is written short, `using namespace`
 /// in place of full type names and one or two letters per variable, since the encoded form of
-/// the script and a 64-character zone MUST fit 8,191 characters. PowerShell's names are
-/// case-insensitive, so no two variables differ by case alone.
-const PUSH: &str = r#"using namespace System.Collections.Generic
-using namespace System.Security.AccessControl
+/// the script and a 64-character zone MUST fit 8,191 characters with at least 40 to spare
+/// (#0551, H9). PowerShell's names are case-insensitive, so no two variables differ by case alone.
+///
+/// - The bytes read are kept as ISO 8859-1 text, one character for each byte, so a line goes back
+///   to exactly the bytes it came as.
+/// - `$m` holds the content's parts: 1 the two `LOCALSWIM_` lines, 2 the third line, and 3 its
+///   token. The pattern is the whole of step 3, but for the last line's LF, which `$c` tells.
+/// - `Save-File` makes a file born with its rules, writes it and puts it in place, for both files;
+///   its `finally` removes the temporary file, which is gone already once it was put in place.
+/// - Files are compared with `Equals`, by each character: `-ceq` passes over some of them.
+const PUSH: &str = r#"using namespace System.Security.AccessControl
 using namespace System.IO
 $ErrorActionPreference='Stop'
 $hm=$HOME
-$d="$hm\.config\localswim"
-$f="$d\bot.env"
-$t=$null
+$f="$hm\.config\localswim\bot.env"
+$v="$hm\.config\agentspace\gh\hosts.yml"
+$y="github.com:`n    oauth_token: {0}`n    git_protocol: https`n"
+$e=[Text.Encoding]::GetEncoding(28591)
+function Read-File($p){$e.GetString([File]::ReadAllBytes($p))}
+function Save-File($p,$s,$g){
+$n=$e.GetBytes($s)
+$d=[Path]::GetDirectoryName($p)
+$ds=[DirectorySecurity]::new();$ds.SetAccessRuleProtection($true,$false)
+$fs=[FileSecurity]::new();$fs.SetAccessRuleProtection($true,$false)
+foreach($u in $g){$ds.AddAccessRule([FileSystemAccessRule]::new($u,'FullControl','ContainerInherit,ObjectInherit','None','Allow'))
+$fs.AddAccessRule([FileSystemAccessRule]::new($u,'FullControl','Allow'))}
+if(![Directory]::Exists($d)){[void][Directory]::CreateDirectory([Path]::GetDirectoryName($d))
+[void][Directory]::CreateDirectory($d,$ds)}
+$t="$p."+[guid]::NewGuid()
+try{$x=[File]::Create($t,4096,'None',$fs);try{$x.Write($n,0,$n.Length)}finally{$x.Close()}
+if([File]::Exists($p)){[File]::SetAccessControl($p,$fs);[File]::Replace($t,$p,[NullString]::Value)}else{[File]::Move($t,$p)}
+}finally{[File]::Delete($t)}}
 try{
 $i=[Console]::OpenStandardInput();$b=[byte[]]::new(1)
-$l=[List[object]]::new();$c=[List[byte]]::new()
+$q=$c='';$l=0
 $w=[Diagnostics.Stopwatch]::StartNew()
-while($l.Count -lt 2){
+while($l -lt 3){
 $k=30000-$w.ElapsedMilliseconds
 if($k -le 0){break}
 $a=$i.ReadAsync($b,0,1)
 if(-not $a.Wait([int]$k) -or $a.Result -lt 1){break}
-if($b[0] -eq 10){$l.Add($c.ToArray());$c.Clear()}elseif($b[0] -ne 13){$c.Add($b[0])}
+if($b[0] -eq 10){if(!$l){$c=$c -creplace '^\xEF\xBB\xBF'}
+if($c){$q+="$c`n"}
+$c='';$l++}elseif($b[0] -ne 13){$c+=[char]$b[0]}
 }
-if($c.Count){$l.Add($c.ToArray())}
-$o=[List[byte]]::new();$s=@()
-for($j=0;$j -lt $l.Count;$j++){$q=[byte[]]$l[$j]
-if($j -eq 0 -and $q.Length -ge 3 -and $q[0] -eq 239 -and $q[1] -eq 187 -and $q[2] -eq 191){$e=[byte[]]::new($q.Length-3);[Array]::Copy($q,3,$e,0,$e.Length);$q=$e}
-if($q.Length){$o.AddRange($q);$o.Add(10);$s+=[Text.Encoding]::UTF8.GetString($q)}}
+if($c -or $q -cnotmatch '\A(LOCALSWIM_URL=.+\nLOCALSWIM_TOKEN=.+\n|LOCALSWIM_TOKEN=.+\nLOCALSWIM_URL=.+\n)(GITHUB_TOKEN=([A-Za-z0-9_]+)\n)?\z'){exit 1}
+$m=$matches
 $me=[Security.Principal.WindowsIdentity]::GetCurrent().User
 $ad=[Security.Principal.NTAccount]'BUILTIN\Administrators'
-if(![Directory]::Exists($d)){[void][Directory]::CreateDirectory("$hm\.config")
-$ds=[DirectorySecurity]::new();$ds.SetAccessRuleProtection($true,$false)
-foreach($u in $me,$ad){$ds.AddAccessRule([FileSystemAccessRule]::new($u,'FullControl','ContainerInherit,ObjectInherit','None','Allow'))}
-[void][Directory]::CreateDirectory($d,$ds)}
-$fs=[FileSecurity]::new();$fs.SetAccessRuleProtection($true,$false)
-foreach($u in $me,$ad){$fs.AddAccessRule([FileSystemAccessRule]::new($u,'FullControl','Allow'))}
-$t="$d\.bot.env."+[guid]::NewGuid().ToString('N')
-$x=[File]::Create($t,4096,'None',$fs);try{$x.Write($o.ToArray(),0,$o.Count)}finally{$x.Close()}
-$g=$s.Count -eq 2 -and (($s[0] -clike 'LOCALSWIM_URL=?*' -and $s[1] -clike 'LOCALSWIM_TOKEN=?*') -or ($s[1] -clike 'LOCALSWIM_URL=?*' -and $s[0] -clike 'LOCALSWIM_TOKEN=?*'))
-if(!$g){throw 'refused'}
-if([File]::Exists($f)){[File]::SetAccessControl($f,$fs);[File]::Replace($t,$f,[NullString]::Value)}else{[File]::Move($t,$f)}
-$t=$null
-}catch{if($t){try{[File]::Delete($t)}catch{}};exit 1}
-try{$y=[Security.Cryptography.SHA256]::Create().ComputeHash([File]::ReadAllBytes($f))
-[Console]::Out.Write((-join($y|ForEach-Object{$_.ToString('x2')}))+"  -`n")}catch{exit 1}
+$h=$y -f $m[3]
+if($m[2]){Save-File $v $h ($me,$ad,[Security.Principal.SecurityIdentifier]'S-1-5-18')
+if(!$h.Equals((Read-File $v))){exit 1}
+}elseif([File]::Exists($v)){$o=Read-File $v
+if($o -cmatch 'oauth_token: ([A-Za-z0-9_]+)\n' -and $o.Equals($y -f $matches[1])){[File]::Delete($v)}}
+Save-File $f $m[1] ($me,$ad)
+$r=[Security.Cryptography.SHA256]::Create().ComputeHash($e.GetBytes((Read-File $f)+$m[2]))
+[Console]::Out.Write((-join($r|ForEach-Object{$_.ToString('x2')}))+"  -`n")
+}catch{exit 1}
 "#;
 
 /// The push's step 7, appended only when a zone is given, `<ZONE>` standing for the checked zone:
