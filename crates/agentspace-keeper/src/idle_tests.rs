@@ -1,5 +1,6 @@
-//! The proof-of-life check (D153 F10, F11, F13; D156 T10, T11; D197 L1, L2), against a fake runner and
-//! a fake clock, the remote command run for real on Linux, and the real runner's bound, kill and batch
+//! The proof-of-life check (D153 F10, F11, F13; D156 T10, T11; D197 L1, L2; D206 W3), against a fake
+//! runner and a fake clock, the Linux remote command run for real on Linux, the Windows read's script
+//! run for real by PowerShell 7 on Linux and on Windows, and the real runner's bound, kill and batch
 //! form on Windows (D130; D138, J1 and J2).
 //!
 //! RFC 2119 keywords in these comments; the capitals are load-bearing. Every file is in a
@@ -852,7 +853,7 @@ fn t5_a_fresh_host_keeps_its_resident_lease() {
 }
 
 // ---------------------------------------------------------------------------------------------
-// T6 and T7: a host that cannot be read is left, and the others are still checked.
+// T6: a host that cannot be read is left, and the others are still checked.
 
 /// Two stale hosts, `alpha` then `beta`, both running, a lease each.
 fn two_hosts() -> (Place, World) {
@@ -964,44 +965,199 @@ fn ssh_with_a_bad_alive_line_leaves_the_host() {
     );
 }
 
-/// T7: a running host off `linux/arm64` reads as unreadable: one line, no ssh, no release.
-#[test]
-fn t7_a_host_off_linux_arm64_is_left_with_one_line() {
+// ---------------------------------------------------------------------------------------------
+// T7: a running host of every platform is read (D206 W3, #0554).
+
+/// The two platforms off `linux/arm64`, each with the name of `demo`'s host on it.
+const OFF_ARM64: [(&str, &str); 2] = [
+    ("linux/amd64", "demo.linux-amd64"),
+    ("windows/amd64", "demo.windows-amd64"),
+];
+
+/// `demo`'s running host `name` on `platform`, with a stale lease, then its running `linux/arm64`
+/// host with another.
+fn off_arm64(platform: &'static str, name: &str) -> (Place, World) {
     let p = place();
-    p.leases(&[lease(1).platform("windows/amd64")]);
+    p.leases(&[lease(1).platform(platform), lease(2)]);
     let w = World::new();
-    w.reports(&[("demo.windows-amd64", Some("windows/amd64"), "running")]);
-    check(&p, &w);
-    assert_eq!(
-        (p.lines(), w.script.kinds()),
-        (
-            vec![
-                "idle failed step=host host=demo.windows-amd64 reason=The host is not linux/arm64."
-                    .to_string()
-            ],
-            vec!["status-all"]
-        )
-    );
+    w.reports(&[("demo", None, "running"), (name, Some(platform), "running")]);
+    (p, w)
 }
 
-/// T7: and `demo`'s `linux/arm64` host, stale beside it, is still released.
+/// The line of `demo`'s `linux/arm64` host released beside another.
+const ARM64_RELEASED: &str =
+    "alive acted project=demo platform=linux/arm64 last=2026-12-01T09:00:00Z released=1 of=1";
+
+/// T7: a transcript time 10 minutes ago keeps a host off `linux/arm64`: it is read, no line is
+/// written for it, and its lease stays.
+// Plants: w1-windows-unread, w2-linux-amd64-unread.
 #[test]
-fn t7_the_linux_arm64_host_beside_it_is_still_released() {
-    let p = place();
-    p.leases(&[lease(1).platform("linux/amd64"), lease(2)]);
-    let w = World::new();
-    w.reports(&[
-        ("demo", None, "running"),
-        ("demo.linux-amd64", Some("linux/amd64"), "running"),
-    ]);
-    check(&p, &w);
-    assert_eq!(
-        p.lines(),
-        vec![
-            "idle failed step=host host=demo.linux-amd64 reason=The host is not linux/arm64.",
-            "alive acted project=demo platform=linux/arm64 last=2026-12-01T09:00:00Z released=1 of=1"
-        ]
-    );
+fn t7_a_fresh_transcript_time_keeps_a_host_of_another_platform() {
+    for (platform, name) in OFF_ARM64 {
+        let (p, w) = off_arm64(platform, name);
+        *w.script.sshs.borrow_mut() = vec![read(Some(10 * MINUTE), None)];
+        check(&p, &w);
+        assert_eq!(p.lines(), vec![ARM64_RELEASED], "{platform}");
+        assert_eq!(w.script.released(), vec![id(2)], "{platform}");
+    }
+}
+
+/// T7: and so does a proof file 10 minutes old, with a transcript 3 hours old.
+#[test]
+fn t7_a_fresh_proof_file_keeps_a_host_of_another_platform() {
+    for (platform, name) in OFF_ARM64 {
+        let (p, w) = off_arm64(platform, name);
+        *w.script.sshs.borrow_mut() = vec![read(Some(3 * HOUR), Some(10 * MINUTE))];
+        check(&p, &w);
+        assert_eq!(p.lines(), vec![ARM64_RELEASED], "{platform}");
+        assert_eq!(w.script.released(), vec![id(2)], "{platform}");
+    }
+}
+
+/// T7: with neither, or with both an hour old or more, its leases are released, and the line names
+/// its platform and its newest proof.
+#[test]
+fn t7_a_stale_host_of_another_platform_is_released() {
+    for (platform, name) in OFF_ARM64 {
+        for (answer, last) in [
+            (read(None, None), "2026-12-01T09:00:00Z"),
+            (read(Some(HOUR), Some(HOUR)), "2026-12-01T11:00:00Z"),
+            (
+                read(Some(2 * HOUR), Some(90 * MINUTE)),
+                "2026-12-01T10:30:00Z",
+            ),
+        ] {
+            let (p, w) = off_arm64(platform, name);
+            *w.script.sshs.borrow_mut() = vec![answer];
+            check(&p, &w);
+            assert_eq!(
+                p.lines(),
+                vec![
+                    format!(
+                        "alive acted project=demo platform={platform} last={last} released=1 of=1"
+                    ),
+                    ARM64_RELEASED.to_string()
+                ],
+                "{platform}"
+            );
+            assert_eq!(w.script.released(), vec![id(1), id(2)], "{platform}");
+        }
+    }
+}
+
+/// T7: a host off `linux/arm64` whose read fails is left with its line, and the stale `linux/arm64`
+/// host beside it is still released. A Windows script that ends on an error exits 1, and what it
+/// printed first counts for nothing.
+#[test]
+fn t7_an_unreadable_host_of_another_platform_is_left() {
+    let half = stdout(1, "\"timestamp\":\"2026-12-01T09:00:00Z\"\n");
+    for (platform, name) in OFF_ARM64 {
+        for (answer, reason) in [
+            (exit(1), "ssh exited 1."),
+            (half.clone(), "ssh exited 1."),
+            (exit(255), "ssh exited 255."),
+            (stdout(0, ""), "The read gave no read-ok line."),
+            (
+                stdout(0, "\"timestamp\":\"2026-12-01T09:00:00Z\"\n"),
+                "The read gave no read-ok line.",
+            ),
+        ] {
+            let (p, w) = off_arm64(platform, name);
+            *w.script.sshs.borrow_mut() = vec![answer];
+            check(&p, &w);
+            assert_eq!(
+                p.lines(),
+                vec![
+                    format!("idle failed step=host host={name} reason={reason}"),
+                    ARM64_RELEASED.to_string()
+                ],
+                "{platform}"
+            );
+            assert_eq!(w.script.released(), vec![id(2)], "{platform}: {reason}");
+        }
+    }
+}
+
+/// T7: a `status -Host` that exits 2, as the operator's usage errors do, leaves the host before ssh.
+#[test]
+fn t7_a_refused_status_host_leaves_a_host_of_another_platform_before_ssh() {
+    for (platform, name) in OFF_ARM64 {
+        let p = place();
+        p.leases(&[lease(1).platform(platform)]);
+        let w = World::new();
+        w.reports(&[(name, Some(platform), "running")]);
+        *w.script.status_host.borrow_mut() = exit(2);
+        check(&p, &w);
+        assert_eq!(
+            (p.lines(), w.script.kinds()),
+            (
+                vec![format!(
+                    "idle failed step=host host={name} reason=status -Host exited 2."
+                )],
+                vec!["status-all", "status-host"]
+            )
+        );
+    }
+}
+
+/// T7: a running host whose `Platform` line is not its leases' platform is left with its line, and
+/// no program is started for it: another value, none where there MUST be one, and any at all for a
+/// `linux/arm64` host.
+// Plant: w5-platform-mismatch-ignored.
+#[test]
+fn t7_a_report_of_another_platform_leaves_the_host_with_no_program() {
+    for (platform, name, reported) in [
+        ("linux/arm64", "demo", Some("linux/amd64")),
+        ("linux/arm64", "demo", Some("linux/arm64")),
+        ("linux/amd64", "demo.linux-amd64", Some("windows/amd64")),
+        ("linux/amd64", "demo.linux-amd64", None),
+        ("windows/amd64", "demo.windows-amd64", Some("linux/amd64")),
+        ("windows/amd64", "demo.windows-amd64", None),
+    ] {
+        let p = place();
+        p.leases(&[lease(1).platform(platform)]);
+        let w = World::new();
+        w.reports(&[(name, reported, "running")]);
+        check(&p, &w);
+        assert_eq!(
+            (p.lines(), w.script.kinds()),
+            (
+                vec![format!(
+                    "idle failed step=host host={name} \
+                     reason=The status report gives another platform for the host."
+                )],
+                vec!["status-all"]
+            ),
+            "{platform} reported as {reported:?}"
+        );
+    }
+}
+
+/// T7: a running host of a platform that is none of the three is left the same way, though the
+/// report agrees with its leases.
+// Plant: w10-unknown-platform-read.
+#[test]
+fn t7_a_host_of_an_unknown_platform_is_left_with_no_program() {
+    for (platform, name) in [
+        ("linux/riscv64", "demo.linux-riscv64"),
+        ("windows/arm64", "demo.windows-arm64"),
+    ] {
+        let p = place();
+        p.leases(&[lease(1).platform(platform)]);
+        let w = World::new();
+        w.reports(&[(name, Some(platform), "running")]);
+        check(&p, &w);
+        assert_eq!(
+            (p.lines(), w.script.kinds()),
+            (
+                vec![format!(
+                    "idle failed step=host host={name} \
+                     reason=The keeper cannot read a host of this platform."
+                )],
+                vec!["status-all"]
+            )
+        );
+    }
 }
 
 // ---------------------------------------------------------------------------------------------
@@ -1863,7 +2019,7 @@ fn t17_the_ssh_read_sends_exactly_its_ten_arguments() {
     );
 }
 
-/// `status -Host <host> -Quiet`, exactly, before the read.
+/// `status -Host <project> -Quiet`, exactly, before the read of a `linux/arm64` host: no `-Platform`.
 #[test]
 fn status_host_names_the_host_and_is_quiet() {
     let p = stale_place();
@@ -1872,6 +2028,147 @@ fn status_host_names_the_host_and_is_quiet() {
     assert_eq!(
         w.script.of("status-host")[0].args,
         vec!["status", "-Host", "demo", "-Quiet"]
+    );
+}
+
+/// The `status -Host` and ssh arguments of the read of `demo`'s host on `platform`.
+fn read_calls(platform: &'static str, name: &str) -> (Vec<String>, Vec<String>) {
+    let p = place();
+    p.leases(&[lease(1).platform(platform)]);
+    let w = World::new();
+    w.reports(&[(name, Some(platform), "running")]);
+    check(&p, &w);
+    assert_eq!(
+        w.script.kinds(),
+        vec!["status-all", "status-host", "ssh", "release"],
+        "{platform}"
+    );
+    (
+        w.script.of("status-host")[0].args.clone(),
+        w.script.of("ssh")[0].args.clone(),
+    )
+}
+
+/// D206 W3: off `linux/arm64`, `status -Host <project> -Platform <os/arch> -Quiet`. The `-Host`
+/// value is in the project form the operator asks for, which holds no `.`; the host's name is not.
+// Plants: w1-windows-unread, w2-linux-amd64-unread, w3-host-name-to-status.
+#[test]
+fn status_host_gives_the_project_and_the_platform_off_linux_arm64() {
+    for (platform, name) in OFF_ARM64 {
+        let (status, _) = read_calls(platform, name);
+        assert!(
+            agentspace_hosts::is_normalized_project(&status[2]),
+            "The operator refuses this -Host value: {}",
+            status[2]
+        );
+        assert!(!agentspace_hosts::is_normalized_project(name));
+        assert_eq!(
+            status,
+            vec!["status", "-Host", "demo", "-Platform", platform, "-Quiet"]
+        );
+    }
+}
+
+/// D206 W3: and ssh gets the ten arguments of T17, the alias the host's own; the remote is the
+/// `linux/arm64` one for `linux/amd64`, and the Windows script's line for `windows/amd64`.
+// Plants: w1-windows-unread, w2-linux-amd64-unread, w4-linux-remote-to-windows.
+#[test]
+fn the_ssh_read_off_linux_arm64_sends_its_own_alias_and_remote() {
+    let windows = idle::windows_remote_command(idle::WINDOWS_READ).unwrap();
+    for ((platform, name), remote) in OFF_ARM64.into_iter().zip([idle::remote_command(), windows]) {
+        let (_, ssh) = read_calls(platform, name);
+        assert_eq!(
+            ssh,
+            vec![
+                "-o".to_string(),
+                "BatchMode=yes".to_string(),
+                "-o".to_string(),
+                "ClearAllForwardings=yes".to_string(),
+                "-o".to_string(),
+                "ConnectTimeout=30".to_string(),
+                "-o".to_string(),
+                "SetEnv=AGENTSPACE_NO_PROOF=1".to_string(),
+                format!("agentspace-host.{name}"),
+                remote
+            ],
+            "{platform}"
+        );
+    }
+}
+
+/// The fixed start of the line a Windows host is sent, pinned here.
+const PWSH_LINE: &str = "pwsh -NoProfile -NonInteractive -ExecutionPolicy Bypass -EncodedCommand ";
+
+/// The script a line made by the encoder carries, decoded by this test's own decoder.
+fn decoded(line: &str) -> String {
+    const ALPHABET: &[u8; 64] = b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
+    let b64 = line
+        .strip_prefix(PWSH_LINE)
+        .expect("The line's fixed start");
+    assert_eq!(b64.len() % 4, 0, "Whole groups");
+    let mut bytes = Vec::new();
+    for group in b64.as_bytes().chunks(4) {
+        let word = group.iter().fold(0u32, |word, c| {
+            let value = ALPHABET.iter().position(|a| a == c).expect("Base64");
+            (word << 6) | u32::try_from(value).unwrap()
+        });
+        bytes.extend_from_slice(&word.to_be_bytes()[1..]);
+    }
+    let units: Vec<u16> = bytes
+        .chunks(2)
+        .map(|pair| u16::from_le_bytes([pair[0], pair[1]]))
+        .collect();
+    String::from_utf16(&units).expect("UTF-16LE")
+}
+
+/// D206 W3: the line carries the script whole, and nothing but the one or two spaces the encoder may
+/// add at its end.
+#[test]
+fn the_windows_line_carries_the_script() {
+    let script = decoded(&idle::remote_for("windows/amd64").unwrap());
+    assert_eq!(script.trim_end_matches(' '), idle::WINDOWS_READ);
+    assert!(script.len() - idle::WINDOWS_READ.len() <= 2);
+}
+
+/// D206 W3: the line can be given to a batch stand-in for ssh, whatever its path: it holds nothing
+/// cmd.exe reads, and cmd's own line, with a stand-in at a 260-character path, stays under cmd's
+/// 8,191 characters.
+#[test]
+fn the_windows_line_passes_cmd_quoting_and_cmds_limit() {
+    let remote = idle::remote_for("windows/amd64").unwrap();
+    assert!(
+        !remote.contains(['%', '=', '"', '\'']) && !remote.chars().any(char::is_control),
+        "The line holds a character a shell would read."
+    );
+    let stub = format!(r"C:\{}\ssh-stub.cmd", "s".repeat(260 - 16));
+    assert_eq!(stub.len(), 260);
+    let mut args = vec![stub];
+    args.extend(idle::SSH_OPTIONS.iter().map(|o| (*o).to_string()));
+    // The longest alias: a project of 32 characters.
+    args.push(format!("agentspace-host.{}.windows-amd64", "p".repeat(32)));
+    args.push(remote);
+    let line = idle::cmd_line(&args).expect("Every argument passes cmd quoting");
+    let whole = format!(r"C:\Windows\System32\cmd.exe /d /c {line}");
+    assert!(whole.len() < 8191, "{} characters", whole.len());
+}
+
+/// The numbers and the path the script writes out are the constants they stand for.
+#[test]
+fn the_windows_scripts_window_and_proof_file_are_the_constants() {
+    for text in [
+        format!(".AddMinutes(-{})", idle::TRANSCRIPT_WINDOW_MINUTES),
+        format!(r"'{}\alive'", agentspace_windows::PROGRAM_DATA),
+    ] {
+        assert_eq!(idle::WINDOWS_READ.matches(&text).count(), 1, "{text}");
+    }
+}
+
+/// A script too long for one line is a reason in words, never a panic.
+#[test]
+fn a_windows_script_too_long_to_send_is_a_reason() {
+    assert_eq!(
+        idle::windows_remote_command(&"x".repeat(4000)),
+        Err("The read is too long to send to the host as one command.".to_string())
     );
 }
 
@@ -3497,6 +3794,394 @@ mod remote {
         }
         let ms = |secs: u64| i64::try_from(secs).unwrap() * 1000;
         assert!(idle::fresh(ms(now), ms(ahead)));
+    }
+}
+
+/// The Windows read's script, run whole by a real PowerShell 7 as a Windows host is sent it, with a
+/// throwaway home, and its output read by `parse_remote` (D206 W3). It runs on Linux and on Windows
+/// both; what Windows alone can show, its sharing and its folder listings, is in `on_windows`. A
+/// PowerShell 7 that is not there fails these tests, and never skips them.
+///
+/// **No test here reads the real proof file or a real profile.** The proof file's path in the script
+/// is put in the test's place, and [`Place::script`] shows first that the script names no other path
+/// than that one and the `USERPROFILE` the test gives it. The files' ages count from the real clock,
+/// as the script's do. The times inside them are fixed. **None of this shows a read over ssh of a
+/// real Windows host.**
+mod windows_read {
+    use super::*;
+    use std::process::{Command, Output, Stdio};
+    use std::time::SystemTime;
+
+    /// The proof file's path, as the script names it.
+    const ALIVE: &str = r"C:\ProgramData\agentspace\alive";
+    const SESSION: &str = ".claude/projects/p1/s1.jsonl";
+    const SUBAGENT: &str = ".claude/projects/p1/s1/subagents/agent-a.jsonl";
+    const DEEPER: &str = ".claude/projects/p2/a/b/c/s2.jsonl";
+
+    const NINE: &str = "2026-12-01T09:00:00Z";
+    const TEN: &str = "2026-12-01T10:00:00Z";
+    const ELEVEN: &str = "2026-12-01T11:00:00Z";
+
+    /// PowerShell 7, as the operator's tests find it.
+    fn pwsh() -> PathBuf {
+        let snap = Path::new("/snap/bin/pwsh");
+        if snap.exists() {
+            snap.to_path_buf()
+        } else {
+            PathBuf::from("pwsh")
+        }
+    }
+
+    /// The time `secs` seconds ago, by the real clock, in whole seconds since the Unix epoch.
+    fn ago(secs: u64) -> u64 {
+        SystemTime::now()
+            .duration_since(SystemTime::UNIX_EPOCH)
+            .unwrap()
+            .as_secs()
+            - secs
+    }
+
+    /// A transcript's line, in Claude Code's order of names.
+    fn line(time: &str) -> String {
+        format!("{{\"type\":\"user\",\"text\":\"made up\",\"timestamp\":\"{time}\"}}\n")
+    }
+
+    /// Sets a file's last write time, and closes it.
+    fn written_at(path: &Path, secs: u64) {
+        std::fs::File::options()
+            .write(true)
+            .open(path)
+            .unwrap()
+            .set_modified(SystemTime::UNIX_EPOCH + Duration::from_secs(secs))
+            .unwrap();
+    }
+
+    impl Place {
+        /// The proof file's place in this test.
+        fn proof_file(&self) -> PathBuf {
+            self.root.join("alive")
+        }
+
+        /// A file under the home, last written `secs` seconds ago.
+        fn transcript(&self, name: &str, text: &str, secs: u64) -> PathBuf {
+            let path = self.home.join(name);
+            std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+            std::fs::write(&path, text).unwrap();
+            written_at(&path, ago(secs));
+            path
+        }
+
+        /// The script as it is sent, its proof file put in this place. **It MUST name no path but the
+        /// proof file's and `$env:USERPROFILE`**, shown before anything is run.
+        fn script(&self) -> String {
+            let sent = decoded(&idle::remote_for("windows/amd64").unwrap());
+            assert_eq!(sent.matches(ALIVE).count(), 1, "The proof file, once");
+            let proof = self.proof_file().to_str().unwrap().replace('\'', "''");
+            let rest = sent.replace(ALIVE, "");
+            let mut variables = rest.match_indices("$env:");
+            assert!(
+                variables.all(|(i, _)| rest[i..].starts_with("$env:USERPROFILE")),
+                "The script reads another variable."
+            );
+            for other in [
+                ":\\",
+                "/",
+                "~",
+                "HOME",
+                "GetFolderPath",
+                "Environment",
+                "Registry",
+            ] {
+                assert!(!rest.contains(other), "The script names {other}");
+            }
+            sent.replace(ALIVE, &proof)
+        }
+
+        /// What PowerShell 7 answers to `script`, sent as the check sends it.
+        fn answer_to(&self, script: &str) -> Output {
+            let sent = idle::windows_remote_command(script).unwrap();
+            let mut words = sent.split(' ');
+            assert_eq!(words.next(), Some("pwsh"));
+            Command::new(pwsh())
+                .args(words)
+                .env("HOME", &self.home)
+                .env("USERPROFILE", &self.home)
+                .env("LOCALAPPDATA", self.home.join("local"))
+                .env("APPDATA", self.home.join("roaming"))
+                .env("POWERSHELL_TELEMETRY_OPTOUT", "1")
+                .current_dir(&self.root)
+                .stdin(Stdio::null())
+                .output()
+                .expect("PowerShell 7 MUST be there to run the Windows read's script")
+        }
+
+        /// What the script prints, when it ends well.
+        fn windows_stdout(&self) -> Vec<u8> {
+            let out = self.answer_to(&self.script());
+            assert!(
+                out.status.success(),
+                "The script exited {:?}",
+                out.status.code()
+            );
+            out.stdout
+        }
+
+        fn windows_read(&self) -> Result<HostRead, String> {
+            idle::parse_remote(&self.windows_stdout())
+        }
+
+        /// Shows that `script` ends on an error: exit 1 and no `read-ok`, so the host is left.
+        fn ends_on_an_error(&self, script: &str) {
+            let out = self.answer_to(script);
+            let text = String::from_utf8_lossy(&out.stdout);
+            assert_eq!(out.status.code(), Some(1), "{text}");
+            assert!(!text.contains("read-ok"), "{text}");
+        }
+    }
+
+    /// A read that found these: a time, and the seconds of an `alive` line.
+    fn found(time: Option<&str>, alive: Option<u64>) -> Result<HostRead, String> {
+        Ok(HostRead {
+            time: time.map(|t| idle::parse_ms(t).unwrap()),
+            alive: alive.map(|s| i64::try_from(s).unwrap() * 1000),
+        })
+    }
+
+    /// Nothing on the host at all: `read-ok` alone, on Windows with its CRLF.
+    #[test]
+    fn nothing_at_all_is_read_ok_alone() {
+        let p = place();
+        let text = String::from_utf8(p.windows_stdout()).unwrap();
+        assert_eq!(text.replace('\r', ""), "read-ok\n");
+    }
+
+    /// An empty projects folder, and a transcript with no time in it, are no proof either.
+    #[test]
+    fn a_folder_with_no_time_in_it_is_no_proof() {
+        let p = place();
+        p.transcript(SESSION, "{\"type\":\"summary\"}\n", 0);
+        assert_eq!(p.windows_read(), found(None, None));
+    }
+
+    /// The latest time wins, whichever file has it and wherever in the file: here a line in the middle
+    /// of a subagent's.
+    // Plant: w9-first-match.
+    #[test]
+    fn the_latest_time_wins_in_a_subagents_file() {
+        let p = place();
+        p.transcript(SESSION, &(line(NINE) + &line(TEN)), 0);
+        p.transcript(SUBAGENT, &(line(NINE) + &line(ELEVEN) + &line(TEN)), 0);
+        assert_eq!(p.windows_read(), found(Some(ELEVEN), None));
+    }
+
+    /// And in a deeper folder of another project.
+    // Plant: w9-first-match.
+    #[test]
+    fn the_latest_time_wins_in_a_deeper_folder() {
+        let p = place();
+        p.transcript(SESSION, &line(TEN), 0);
+        p.transcript(DEEPER, &(line(NINE) + &line(ELEVEN)), 0);
+        assert_eq!(p.windows_read(), found(Some(ELEVEN), None));
+    }
+
+    /// A time with a fraction is printed whole, and read to its second.
+    #[test]
+    fn a_fraction_is_read() {
+        let p = place();
+        p.transcript(SESSION, &line("2026-12-01T10:00:00.123Z"), 0);
+        let out = p.windows_stdout();
+        let text = String::from_utf8(out.clone()).unwrap();
+        assert!(
+            text.starts_with("\"timestamp\":\"2026-12-01T10:00:00.123Z\""),
+            "{text}"
+        );
+        assert_eq!(idle::parse_remote(&out), found(Some(TEN), None));
+    }
+
+    /// Only a `*.jsonl` file is a transcript.
+    #[test]
+    fn another_kind_of_file_is_not_read() {
+        let p = place();
+        p.transcript(SESSION, &line(NINE), 0);
+        p.transcript(".claude/projects/p1/notes.json", &line(ELEVEN), 0);
+        assert_eq!(p.windows_read(), found(Some(NINE), None));
+    }
+
+    /// A file last written 3 hours ago is out of the window, and one written 110 minutes ago is in it.
+    // Plant: w7-no-window.
+    #[test]
+    fn a_file_out_of_the_window_is_not_read() {
+        let p = place();
+        p.transcript(SESSION, &line(NINE), 110 * 60);
+        p.transcript(DEEPER, &line(ELEVEN), 3 * 3600);
+        assert_eq!(p.windows_read(), found(Some(NINE), None));
+    }
+
+    /// The proof file's last write time, beside a transcript's time and alone.
+    #[test]
+    fn the_proof_files_time_is_read() {
+        let p = place();
+        let secs = ago(90 * 60);
+        std::fs::write(p.proof_file(), "").unwrap();
+        written_at(&p.proof_file(), secs);
+        assert_eq!(p.windows_read(), found(None, Some(secs)));
+        p.transcript(SESSION, &line(TEN), 0);
+        assert_eq!(p.windows_read(), found(Some(TEN), Some(secs)));
+    }
+
+    /// A time in a form the keeper does not know makes the host unreadable, as a transcript's does on
+    /// Linux.
+    #[test]
+    fn a_time_in_another_form_is_unreadable() {
+        let p = place();
+        p.transcript(
+            SESSION,
+            &(line(TEN) + &line("yesterday, by the clock Z")),
+            0,
+        );
+        assert_eq!(
+            p.windows_read(),
+            Err("The read gave a line that is not a time.".to_string())
+        );
+    }
+
+    /// A transcript that quotes another holds its times inside an escaped string, which do not count.
+    #[test]
+    fn a_time_inside_an_escaped_string_does_not_count() {
+        let p = place();
+        let quoted = format!(
+            "{{\"text\":\"{}\",\"timestamp\":\"{NINE}\"}}\n",
+            line(ELEVEN).trim_end().replace('"', "\\\"")
+        );
+        p.transcript(SESSION, &quoted, 0);
+        assert_eq!(p.windows_read(), found(Some(NINE), None));
+    }
+
+    /// A projects path that is a file ends the read, so the host is left.
+    #[test]
+    fn a_projects_path_that_is_a_file_ends_the_read() {
+        let p = place();
+        p.transcript(".claude/projects", "", 0);
+        p.ends_on_an_error(&p.script());
+    }
+
+    /// So does a session with no `USERPROFILE`. The script takes it away itself here: a PowerShell
+    /// started with none would look for the real profile on Windows.
+    #[test]
+    fn no_profile_folder_ends_the_read() {
+        let p = place();
+        let script = format!("$env:USERPROFILE = $null\n{}", p.script());
+        p.ends_on_an_error(&script);
+    }
+
+    /// Makes `path` a file that no other open of it can read, for as long as the value lives: of mode
+    /// 0 here, and held open sharing nothing on Windows.
+    #[cfg(unix)]
+    fn unreadable(path: &Path) -> std::fs::File {
+        use std::os::unix::fs::PermissionsExt;
+        let held = std::fs::File::open(path).unwrap();
+        std::fs::set_permissions(path, std::fs::Permissions::from_mode(0o000)).unwrap();
+        assert!(
+            std::fs::File::open(path).is_err(),
+            "This user reads a file of mode 0, so the test shows nothing"
+        );
+        held
+    }
+
+    #[cfg(windows)]
+    fn unreadable(path: &Path) -> std::fs::File {
+        use std::os::windows::fs::OpenOptionsExt;
+        let held = std::fs::OpenOptions::new()
+            .read(true)
+            .share_mode(0)
+            .open(path)
+            .unwrap();
+        assert!(std::fs::File::open(path).is_err());
+        held
+    }
+
+    /// A file in the window that cannot be read ends the read, though another says a time.
+    // Plant: w6-unreadable-passed-over.
+    #[test]
+    fn an_unreadable_file_in_the_window_ends_the_read() {
+        let p = place();
+        p.transcript(SESSION, &line(TEN), 0);
+        let file = p.transcript(DEEPER, &line(ELEVEN), 0);
+        let _held = unreadable(&file);
+        p.ends_on_an_error(&p.script());
+    }
+
+    /// The same file out of the window is never opened, and ends nothing.
+    // Plant: w7-no-window.
+    #[test]
+    fn an_unreadable_file_out_of_the_window_ends_nothing() {
+        let p = place();
+        p.transcript(SESSION, &line(TEN), 0);
+        let file = p.transcript(DEEPER, &line(ELEVEN), 3 * 3600);
+        let _held = unreadable(&file);
+        assert_eq!(p.windows_read(), found(Some(TEN), None));
+    }
+
+    /// A folder that cannot be listed ends the read too.
+    #[cfg(unix)]
+    #[test]
+    fn a_folder_that_cannot_be_listed_ends_the_read() {
+        use std::os::unix::fs::PermissionsExt;
+        let p = place();
+        p.transcript(SESSION, &line(TEN), 0);
+        let file = p.transcript(DEEPER, &line(ELEVEN), 0);
+        let folder = file.parent().unwrap();
+        let mode =
+            |m| std::fs::set_permissions(folder, std::fs::Permissions::from_mode(m)).unwrap();
+        mode(0o000);
+        assert!(std::fs::read_dir(folder).is_err());
+        let script = p.script();
+        let out = p.answer_to(&script);
+        // Before any assertion, so that the throwaway folder can be deleted.
+        mode(0o700);
+        assert_eq!(out.status.code(), Some(1));
+        assert!(!String::from_utf8_lossy(&out.stdout).contains("read-ok"));
+    }
+
+    /// What only Windows shows: how a file that a session holds open is shared and dated.
+    #[cfg(windows)]
+    mod on_windows {
+        use super::*;
+        use std::io::Write;
+        use std::os::windows::fs::OpenOptionsExt;
+
+        /// `FILE_SHARE_READ | FILE_SHARE_WRITE`.
+        const READ_WRITE: u32 = 0x1 | 0x2;
+
+        /// `path` opened to append, sharing read and write, as a session that writes it holds it.
+        fn a_writer(path: &Path) -> std::fs::File {
+            std::fs::OpenOptions::new()
+                .append(true)
+                .share_mode(READ_WRITE)
+                .open(path)
+                .unwrap()
+        }
+
+        /// A transcript whose writer still has it open is read.
+        // Plant: w8-no-write-sharing, which only a Windows run can show.
+        #[test]
+        fn a_file_its_writer_holds_open_is_read() {
+            let p = place();
+            let file = p.transcript(SESSION, &line(TEN), 0);
+            let _writer = a_writer(&file);
+            assert_eq!(p.windows_read(), found(Some(TEN), None));
+        }
+
+        /// A transcript made and last closed 3 hours ago, written now by a holder that still has it
+        /// open, counts as written now, though the folder's listing MAY still give the old time.
+        #[test]
+        fn a_file_written_now_by_its_holder_is_in_the_window() {
+            let p = place();
+            let file = p.transcript(SESSION, &line(TEN), 3 * 3600);
+            let mut writer = a_writer(&file);
+            writer.write_all(line(ELEVEN).as_bytes()).unwrap();
+            assert_eq!(p.windows_read(), found(Some(ELEVEN), None));
+        }
     }
 }
 

@@ -28,7 +28,7 @@ mod encoded;
 mod scripts;
 mod zone;
 
-pub use encoded::{MAX_LINE, PREFIX, TOO_LONG};
+pub use encoded::{MAX_LINE, PREFIX, TOO_LONG, remote_command_in_pwsh};
 pub use scripts::PROGRAM_DATA;
 pub use zone::{NO_ZONE, is_windows_zone_id};
 
