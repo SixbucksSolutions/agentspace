@@ -10979,7 +10979,7 @@ about 58 GB on Terry's laptop for Unreal, the compilers and one built copy, and 
 - **K1, no wrapper on Windows** (architect, 2026-12-25, for #0551, on dev lead 5's reading): Git Bash puts its own folders before ours, and a `gh.ps1` or `gh.cmd` changes the arguments it passes on. So the push writes `hosts.yml` in
   `.config\agentspace\gh` of `agent`'s profile, `install.ps1` sets the machine variable `GH_CONFIG_DIR` to that folder, and Git's system configuration names `gh auth git-credential` for github.com. The real `gh` and `git` then find the token from any shell or program.
 - **K2, what was tried:** `gh` 2.108.0 on Linux, with a made-up token and no way to GitHub. It read the token there, answered `git`, left the file as it was, and did not read a sign-in in its default place. **Nothing was tried on Windows yet**, nor `gh auth status`.
-- **K3:** with no token for the project, the push removes only a `hosts.yml` that holds exactly what a push writes.
+- **K3:** with no token for the project, the push removes `hosts.yml` when a push wrote it, whatever it holds by now, and leaves one that a person's sign-in made. A marker beside it, `pushed`, tells the two apart (architect, 2026-12-25, for #0551; it was "only a `hosts.yml` that holds exactly what a push writes", and `gh config set -h` changes the file, so a removed token would have stayed on the host).
 
 **W, a Windows host finished:**
 - **W1 (#0274):** the idle check runs on a new host's first boot, within 10 minutes of its first `sync`.
