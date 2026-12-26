@@ -6443,7 +6443,9 @@ v1.15 build MUST pass every result line.**
 **What the cases do not show.** A run that reaches the host: a lease `ready` on a GPU host, `place_pending`'s own
 judgment after a run, and a quick start of a GPU host at its decided type are shown by the crates' tests alone
 (`agentspace-driver-ec2`'s `pending.rs` and `host.rs`, and `agentspace-sync`'s `quick.rs`), since every case here
-ends at the `cloudformation deploy` call. Nothing has run against a GPU host.
+ends at the `cloudformation deploy` call. No case holds D206 N3's rules for a `ready` host either: a GPU lease on
+a held host that waits for a full run, `refuse_gpu_held_keyed` and `place_plain_keyed` are the crates' tests' alone.
+Nothing has run against a GPU host.
 
 **The plants.** Each is one fault in one file under `crates/`, so its patch is applied with a plain `git apply`.
 `gp1` to `gp7` and `gp9` are in `sizes.rs`, `gp13` to `gp17` in `pending.rs`, `gp10`, `gp11` and `gp20` to `gp23`
