@@ -1051,7 +1051,8 @@ a host before turns of Codex are measured.
 **A project's agent measures its own turn by README's
 ["Measure a turn"](../README.md#measure-a-turn)**, which is not restated here. It gives the
 sampler's start, the turn, the stop, the fetch and `agentspace-footprint`, steps 1 to 6. Then it
-runs this analysis, which needs the turn's transcripts as well as its record.
+runs this analysis, which needs the turn's transcripts as well as its record. **Only a turn on a
+Linux host can be measured**: agentspace puts no sampler on a Windows host.
 
 1. **Before the turn's agents launch, confirm that the session shows as a session row** (README,
    step 1), and note the box's time at the turn's start and end (README, step 3).

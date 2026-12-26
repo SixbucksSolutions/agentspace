@@ -30,6 +30,9 @@ together.
 7. **A host that is no longer needed is retired** by agentspace's keeper, on Terry's word
    ([The end of a host](#the-end-of-a-host)).
 
+**A project that needs Windows or a GPU MUST also read [Windows and GPU hosts](#windows-and-gpu-hosts)
+before its first lease there.** Its sizes, its shells and its proof of life differ.
+
 ## Who does what
 
 - **The lease CLI is the laptop's.** `agentspace lease` runs on the laptop, where leases are kept
@@ -121,7 +124,8 @@ a host by hand. The whole life, from nothing to a retired host:
      host](../README.md#signing-in-on-a-new-host)).
 2. **Take the first lease and wait for it**, as [Taking a lease](#taking-a-lease) gives it. It is
    `pending` while the host is made in the current region, in a zone agentspace chooses, and given
-   its tools, both agents included, and its first patch run. That is several minutes: 6.4 minutes
+   its tools and its first patch run. The tools hold both agents on a Linux host, and Claude Code
+   alone on a Windows one (D97). That is several minutes: 6.4 minutes
    to `ready` for a new `linux/amd64` host in us-east-2 on 2026-12-18 (D184 L5). For a
    project not yet added, the command fails with the error `unknown_project` and exit 3, and its message
    names `agentspace project create <project>` (D191 U1). One added, but not for the platform, answers
@@ -138,9 +142,9 @@ a host by hand. The whole life, from nothing to a retired host:
    outlast it ([Renewing](#renewing)).
 7. **Release the lease when the work has landed** ([Releasing](#releasing)). The host stops, and
    keeps its disk: the checkout, the sign-ins and every file a session left.
-8. **The next piece of work takes a new lease.** On a host already made, with nothing changed since
-   its last full provisioning run, it is `ready` in well under 2 minutes: 25.2 seconds on
-   2026-12-13 (D162). Steps 3 to 5 are not repeated.
+8. **The next piece of work takes a new lease.** On a Linux host already made, with nothing changed
+   since its last full provisioning run, it is `ready` in well under 2 minutes: 25.2 seconds on
+   2026-12-13 (D162). A Windows host's time has not been measured. Steps 3 to 5 are not repeated.
 9. **When the project no longer needs the host, it is retired** ([The end of a
    host](#the-end-of-a-host)).
 
@@ -159,17 +163,21 @@ agentspace lease create --project <project> --plan <file> --turn <turn> --wait
 
 - **`--project` is required.** The platform defaults to `linux/arm64`, and `--platform` names
   another one agentspace supports (`linux/amd64`, `windows/amd64`).
-- **A size is `--size` or a plan, never both.** `--size` is `s`, `m`, `l`, `xl` or `2xl`, and `m`
-  (4 vCPUs, 16 GiB) by default. `2xl` (32 vCPUs, 128 GiB; D193) is asked for by name, and no plan
-  picks it. `--plan <file>` sizes the lease for a plan's turn, which `--turn`
+- **A size is `--size` or a plan, never both.** On a Linux platform `--size` is `s`, `m`, `l`, `xl`,
+  `2xl` or, from v1.15, `4xl`, and `m` (4 vCPUs, 16 GiB) by default. `2xl` (32 vCPUs, 128 GiB; D193)
+  and `4xl` (64 vCPUs, 256 GiB; D206 G4d) are asked for by name, and no plan picks them.
+  `--plan <file>` sizes the lease for a plan's turn, which `--turn`
   names, and `--size` with `--plan` is a usage error
   ([lease-api.md, Size](lease-api.md#size) and [Plan](lease-api.md#plan)).
+- **`windows/amd64` has other sizes and another default, and alone has `--gpu` and `--class`**
+  ([Windows and GPU hosts](#windows-and-gpu-hosts)).
 - **A lease's TTL is 8 hours by default**, or the turn's budget and half again with a plan, and
   `--ttl <duration>` sets another, from 1 minute to 24 hours ([lease-api.md, TTL](lease-api.md#ttl)).
   A TTL SHOULD cover the work the lease is for.
 - **A resident lease, `--resident`, is for a long-lived session** such as an architect's, and has
-  a TTL of 24 hours and the size `xs` by default, or `m` with `--size m` (`xs` is for a session
-  that builds nothing). **A resident lease is no exception to proof of life**
+  a TTL of 24 hours and, on a Linux platform, the size `xs` by default, or `m` with `--size m` (`xs`
+  is for a session that builds nothing). On `windows/amd64` it MUST be asked with no `--size`, and is
+  `xl` (D206 G4b). **A resident lease is no exception to proof of life**
   ([Proof of life](#proof-of-life); D153 F10).
 - **`--wait` polls a `pending` lease as `get` does, until it is no longer `pending` or more than
   30 minutes have passed**, then prints the lease as it stands, with exit 0. A lease that is
@@ -250,15 +258,18 @@ the project has a ready lease on `windows/amd64` (from v1.15; D206 V4, D208;
 agentspace-operator desktop -Host <project>
 ```
 
-- **It has been tried on a host over Tailscale and through the ssh tunnel, with a stand-in for the viewer
-  alone** (2026-12-26). DCV's own viewer has not been opened by it yet, and nobody has yet approved a
-  first join that `-Join` asked for.
+- **DCV's own viewer has been opened by it on a host over Tailscale** (2026-12-26). Through the ssh tunnel
+  it has been tried with a stand-in for the viewer alone, and nobody has yet approved a first join that
+  `-Join` asked for.
 - **It opens Amazon DCV's viewer**, which MUST be installed on the laptop first, from
   <https://www.amazondcv.com/>. DCV's certificate SHOULD NOT be accepted in a browser.
 - **The desktop is seen over Tailscale when the host has joined it and the laptop runs it too**, and
   through an ssh tunnel, which is slower, when not. The command says which way it used, and when
   Tailscale goes through a relay, which is slower too.
-- **To let a host join Tailscale, add `-Join`.** The command installs Tailscale on a host that has none,
+- **A full setup of a GPU host is meant to join it to Tailscale by itself, with nobody clicking** (from
+  v1.15; D208 S8, S12), once Terry's Tailscale client is stored on the laptop. A host whose join failed,
+  or that was set up with no client stored, is still `ready`.
+- **To let a host that has not joined do so, add `-Join`.** The command installs Tailscale on a host that has none,
   which takes a few minutes, prints a link to open and approve, waits for at most 10 minutes, and then
   opens the desktop over Tailscale. **The desktop is stopped until the host has joined**, so who is
   looking at it loses the picture, and one that was not approved in time needs `-Join` again. It SHOULD
@@ -266,6 +277,10 @@ agentspace-operator desktop -Host <project>
   NOT be passed on.
 - **When the command says that DCV does not run or does not answer, it opens nothing**, and says what to
   run.
+- **When DCV's server restarts on the host, the viewer closes and the command ends with no message.** Run
+  it again (#0572).
+- **The viewer offers what is copied on the laptop to the host's desktop**, by DCV's default (#0570). A
+  person SHOULD NOT have a secret on the clipboard while the viewer is open.
 - **At the first connection the viewer says that it is not secure**, since DCV signs its own
   certificate. The command prints the certificate's fingerprint first, read on the host. Choose `Trust
   and Connect` only when all 20 pairs match, and `Go Back` when any differs. When the command says that
@@ -357,6 +372,9 @@ needs none by hand, and Terry signs Codex in once per host ([Signing Codex in](#
   keeper](#what-a-project-asks-of-agentspaces-keeper)) once its last lease is released.
 - **A retired host's disk goes with it**: the checkout, every sign-in made on it and every file a
   session left. **A session MUST have pushed everything the project keeps before it asks.**
+- **A host with a data disk is not retired** (from v1.15; D206 E5, D209 X14). The project first asks for
+  each disk to be removed, which deletes everything on it ([A Linux host's
+  disks](#a-linux-hosts-disks), [A Windows host's disks](#a-windows-hosts-disks-and-what-a-stop-keeps)).
 - **The project stays set up**: its name, platforms, repository and token stay on the laptop, so
   it needs no second `agentspace project create`. Its next lease makes a new host, and steps 3 to 5 of
   [A project's first host](#a-projects-first-host) are done again there.
@@ -383,7 +401,8 @@ that was directed has landed.
 - **A long command during which no session writes MUST be run as `agentspace-touch -- <command>
   [args...]`**, such as a build or a test run whose session writes nothing while it waits. It stamps the host's proof file
   now and every 5 minutes until the command exits, and returns the command's exit code. Plain
-  `agentspace-touch` stamps once and prints nothing.
+  `agentspace-touch` stamps once and prints nothing. **In PowerShell the `--` MUST be quoted** ([Proof
+  of life on a Windows host](#proof-of-life-on-a-windows-host)).
 - **An open SSH session is not proof.** A connection stamps once, when it is made, and a session
   that is idle writes no transcript line.
 - **An agent that is neither Claude Code nor Codex MUST run under `agentspace-touch --`**, since
@@ -436,6 +455,58 @@ that was directed has landed.
     ([operator.md, The proof of life](operator.md#the-proof-of-life)). The keeper then finds the host
     stopped and releases its leases whose recorded proof is an hour old or more (D153 F14), and
     until it does, a connection through a lease's alias starts the host again (D153 F6).
+
+## A Linux host's disks
+
+**A new Linux host starts with a small boot disk, 12 GiB, and a project adds data disks to it** (from
+v1.15; D209). agentspace's own tools and the swap file take about half of the boot disk before the project
+has put anything on it.
+
+- **A project MAY have up to four data disks, `D` to `G`**, each from 32 to 512 GiB. It asks agentspace's
+  keeper, and **a project's session MUST NOT run the `disk` command** (D155). Each new disk and its size,
+  and each removal, take Terry's word.
+- **When to ask for one:** before the first checkout, when the checkouts and their build output need more
+  than a few GiB; before a turn whose builds would fill the boot disk; and when the boot disk passes 80%
+  used. `df -h /` says how full it is.
+- **Disk `D` is the folder `/data/d`**, and so on, in lower case. A new disk's top folder belongs to
+  `ubuntu`.
+- **A project with a data disk SHOULD keep its checkouts and its build output there**, as
+  `/data/d/<project>`. A checkout that is already in the home folder is not moved for it. The sign-ins,
+  the toolchains and the sessions' own records stay in the home folder.
+- **A repository MUST be in a folder of the disk, such as `/data/d/<project>`, and MUST NOT be at
+  `/data/d` itself.** Git cannot read the `lost+found` folder there, so a removal would always be refused.
+- **A session SHOULD check that the disk is there before it uses it**, with `mountpoint /data/d`. The disk
+  is mounted a moment after a boot, and ssh does not wait for it. When it is still not there a minute
+  after the boot, ask agentspace's keeper. Until it is there, `/data/d` refuses every write, so nothing
+  lands on the boot disk by mistake.
+- **A data disk is kept** over a stop, a start, a change of size and a patch run. It can grow while in use,
+  and never shrinks. AWS allows four changes to one disk in 24 hours.
+- **A removal deletes everything on the disk, for good.** The host first looks for unsaved work in every git
+  repository and worktree there, and refuses while it finds a change not committed, an untracked file, a
+  stash, or a commit that no remote-tracking branch holds. **It does not see** a file that git ignores, such as
+  a `.env` file, a commit that only a tag holds, or anything outside a repository. The project MUST copy
+  those off first.
+
+### Large files that would fill `/tmp` or `/var`
+
+**A project that writes much to `/tmp` or `/var` MUST move it to a data disk itself** (D209 X20). agentspace
+moves nothing there for it.
+
+- **On Ubuntu 26.04 `/tmp` is held in memory, not on a disk.** A full `/tmp` takes memory from the builds and
+  the agents, and what is there is gone at a stop. `/var/tmp` is on the boot disk. A host with another
+  Ubuntu release can differ: `findmnt /tmp` prints a line with `tmpfs` when `/tmp` is in memory.
+- **For large temporary files, set `TMPDIR`** to a folder of the data disk, in the shell or script that runs
+  the work. Most programs then put their temporary files there:
+
+  ```sh
+  mkdir -p /data/d/<project>/tmp
+  export TMPDIR=/data/d/<project>/tmp
+  ```
+
+- **Build output goes there by the build tool's own setting**, when the checkout itself is not on the disk:
+  for Rust, `export CARGO_TARGET_DIR=/data/d/<project>/target`.
+- **A project's own large logs are written to a folder of the data disk**, such as
+  `/data/d/<project>/logs`, and never under `/var/log`.
 
 ## Claude Code and Codex
 
@@ -630,6 +701,180 @@ command -v agentspace-ask
   the cure is the same.
 - **If either is still so after a full run**, the project asks agentspace's keeper, through Terry.
 
+## Windows and GPU hosts
+
+**A project MAY have a Windows host, with an NVIDIA GPU or without one** (from v1.15; D206). Its
+platform is `windows/amd64` and its login user is `agent`. The rest of this guide holds there too,
+but for what this section says.
+
+**Before the first lease, the project MUST be approved for `windows/amd64`.** A new project that needs
+Windows alone is added with `agentspace project create <project> --platform windows/amd64`. One that
+needs Linux too names `--platform linux/arm64` first, then `--platform windows/amd64`
+([A project's first host](#a-projects-first-host)). For a project already listed, ask agentspace's
+keeper, who adds the platform on Terry's word. Without the approval the lease is `unsatisfiable` with
+`no_capacity`.
+
+### Asking for a Windows host
+
+```bat
+agentspace lease create --project <project> --platform windows/amd64 --wait
+agentspace lease create --project <project> --platform windows/amd64 --gpu l4 --wait
+agentspace lease create --project <project> --platform windows/amd64 --gpu l40s --size 2xl --wait
+agentspace lease create --project <project> --platform windows/amd64 --class c --wait
+```
+
+- **`--platform windows/amd64` MUST be given.** The default platform is `linux/arm64`, where a lease
+  with `--gpu` is `unsatisfiable` with `unsupported_platform`.
+- **`--gpu` is `l4` or `l40s`.** A host has one GPU at every size, so a larger size buys CPUs and
+  memory, not graphics. One model is never swapped for the other. `--gpu` MUST NOT be given with
+  `--plan`, `--board`, `--epic` or `--resident` ([lease-api.md, GPU](lease-api.md#gpu)).
+- **`--class` is for a host with no GPU** (D206 G4c). `m` is the default. `c` has the same CPUs with less
+  memory. `--class` MUST NOT be given with `--gpu`.
+- **The sizes are these, and no smaller one** (D206 G4b to G4d). Each figure is what the host has at the
+  least:
+
+| `--size` | vCPUs | Memory, class `m` | Memory, class `c` | Memory with `l4` | Memory with `l40s` |
+|---|---|---|---|---|---|
+| `xl` | 16 | 64 GiB | Not offered | 64 GiB | 128 GiB |
+| `2xl` | 32 | 128 GiB | 64 GiB | 128 GiB | 256 GiB |
+| `4xl` | 64 | 256 GiB | 128 GiB | 256 GiB | 512 GiB |
+
+- **The default is `xl`**, with a GPU or without. With `--class c` it is `2xl`. A plan's lease is `xl`
+  at the least.
+- **`xs`, `s`, `m` and `l` are `unsatisfiable` with `unsupported_size`** on `windows/amd64`, and so is
+  `xl` with `--class c`.
+- **Ask for `2xl` for large builds, and `4xl` for work that keeps more than 32 CPUs busy.** Each is asked
+  for by name.
+
+### What to expect of a Windows lease
+
+- **The first lease makes the host, and is `pending` while it does.** A host with a GPU is also given its
+  driver, its signed-in desktop and the viewer's server, and restarts once on the way. That can take longer
+  than the 30 minutes `--wait` waits. The lease is then printed `pending`: run
+  `agentspace lease get <id> --wait` again. A new Windows host with no GPU took about 12 minutes to be
+  `ready` on 2026-12-25. A GPU host's whole setup has not been timed.
+- **A project that wants its GPU MUST name `--gpu` on every lease.** When no lease is `ready` on the host
+  and none is waiting for a GPU, a lease without `--gpu` takes the GPU off: the host is changed to one
+  with none ([lease-api.md, A host's life follows its
+  leases](lease-api.md#a-hosts-life-follows-its-leases)).
+- **A change of size, or of GPU, stops and starts the host and sets it up in full again.** Its disks
+  are kept.
+- **A project SHOULD release its other leases before it asks for a GPU.** While another lease holds the
+  host, a GPU lease is one of these (D206 G5, N3):
+
+| The host that the other lease holds | The GPU lease |
+|---|---|
+| Has that GPU model and at least that size, and its last full setup succeeded | `ready` at once |
+| Is smaller, or has no GPU of that model | `unsatisfiable` with `no_capacity`, at once |
+| Has that GPU model and size, with no full setup that succeeded since it last changed | `pending`, and `unsatisfiable` with `no_capacity` if the GPU cannot be made to work beside the other lease |
+
+- **`no_capacity` also answers when no zone of the region offers that GPU, or the host's own zone does
+  not.** The lease's `reasons` say which.
+
+### A stopped GPU host may not start at once
+
+- **AWS can have no host of the type free.** A host never changes its zone, so a stopped one waits for its
+  own zone to have one. It has happened to a GPU host (#0565).
+- **The lease stays `pending`**, and its warning line says that AWS has no host of that type free, and in
+  which zone (D206 W7). Only a `get` or a `create` starts another try, at most one every 5 minutes, so run
+  `agentspace lease get <id> --wait` again.
+- **A project that cannot wait MAY keep its lease between sessions**, so that the host never stops. It MUST
+  then renew the lease before `expires_at`, and prove life at least every hour, such as with
+  `agentspace lease touch <id>`. It costs a running GPU host for all of that time, and CloudWatch still
+  stops a host that averages under 1% CPU for 24 hours.
+
+### Shells and tools on a Windows host
+
+- **An ssh session opens in Git Bash** (D97). PowerShell 7 is `pwsh`, and Windows PowerShell 5.1 is there
+  too.
+- **Agentspace installs Git, PowerShell 7, Node, `uv`, Claude Code and `gh`** ([operator.md, The
+  tools](operator.md#the-tools)). **Codex is not on a Windows host**, and neither are Rust and its build
+  tools.
+- **`agent` is an administrator**, so a project installs what else it needs itself. **A session MUST NOT
+  take `agent` out of Administrators**, since nobody could then log in. **It MUST NOT change `agent`'s
+  password**: a GPU host signs `agent` in with it.
+- **`gh` and `git` use the project's GitHub token**, from either shell ([Signing in on a
+  host](#signing-in-on-a-host)).
+
+### The signed-in desktop of a GPU host
+
+**A GPU host has `agent` signed in at its console at every boot, and an ssh session has no desktop of its
+own** (D206 P1 to P4). So a program that opens a window or draws with the GPU MUST be started like this,
+from either shell:
+
+```sh
+agentspace-desktop -- <command> [args...]
+```
+
+- **The command runs on the desktop** in the caller's folder, with the caller's environment. Its input,
+  output, errors and exit code come back.
+- **Exit 127 is a command that cannot be found or started, and 2 is a wrong argument shape.** Exit 1 with a
+  line on stderr means that nobody is signed in, or that the desktop did not answer within 30 seconds. The
+  command's own code can be any of these, and the line tells them apart. Just after a start the sign-in may
+  not be done: wait a minute and run it again.
+- **Git Bash keeps only the low byte of an exit code**, so 3010 reads as 194. A caller that needs the whole
+  code MUST run it from PowerShell and read `$LASTEXITCODE`.
+- **From PowerShell it needs PowerShell 7**, and an argument such as `-name:value` MUST be quoted. **From
+  Git Bash** the command MAY be a Git Bash path such as `/c/tools/x.exe`, but a path among its arguments
+  MUST be a Windows one.
+- **It proves life while the command runs.** A program that the command leaves running after it ends does
+  not.
+- **A lost ssh connection does not end the command.** It runs on, its output is thrown away, and it goes on
+  proving life. To end it, see [operator.md, The signed-in desktop](operator.md#the-signed-in-desktop).
+- **A host with no GPU has no signed-in desktop.**
+- **For a person to see the desktop**, see [Seeing a Windows host's desktop](#seeing-a-windows-hosts-desktop).
+
+### A Windows host's disks, and what a stop keeps
+
+- **`C:` is 64 GiB on a new Windows host**, for Windows and tools. A host made before v1.15 keeps the size
+  it had. Growing `C:` is agentspace's keeper's, on Terry's word each time.
+- **A project MAY have up to four disks of its own, `D:` to `G:`**, each from 32 to 16,384 GiB (D206 E1 to
+  E5). It asks agentspace's keeper, and **a project's session MUST NOT run the `disk` command** (D155).
+  Each new disk and its size, and each removal, take Terry's word.
+- **The host MUST be running for an add or a grow**, so the project holds a `ready` lease when it asks.
+- **A removal deletes the disk and everything on it, for good**, with no snapshot. What the project keeps
+  MUST be copied off first.
+- **A disk does not move to another host**, and a host that has one is not retired ([The end of a
+  host](#the-end-of-a-host)).
+- **`C:` and `D:` to `G:` are kept over a stop, a start and a change of size**: the checkout, the sign-ins
+  and every installed tool with them. Every program and session ends at a stop.
+- **A GPU host's own local disks are wiped at every stop** (D206 E6). Agentspace gives them no drive
+  letter. A project MUST NOT keep anything there that it needs.
+
+### Proof of life on a Windows host
+
+**The rule of [Proof of life](#proof-of-life) holds, with these differences.**
+
+- **An ssh connection alone proves nothing there.** The proof is Claude Code's work, the boot, a `sync`,
+  `agentspace-touch`, `agentspace-desktop` while its command runs, a person's `agentspace-operator desktop`
+  while it runs, and a `lease touch` or a `renew` of a `ready` lease (D206 W1c, W4a).
+- **A long command during which no session writes MUST run under `agentspace-touch`.** In Git Bash:
+
+  ```sh
+  agentspace-touch -- <command> [args...]
+  ```
+
+- **In PowerShell the `--` MUST be quoted**, since PowerShell takes an unquoted one away, and the program
+  then prints its usage and exits 2. A second `--`, or an argument such as `-name:value`, MUST be quoted
+  too:
+
+  ```powershell
+  agentspace-touch '--' <command> [args...]
+  ```
+
+- **The command MUST NOT be a PowerShell script or cmdlet, or a shell script, by its own name.** Give a
+  PowerShell script as the command `pwsh -NoProfile -File <script>`, and from Git Bash a shell script as
+  `bash <script>`.
+- **From Git Bash, a path MUST be written as Windows writes it, such as `C:/work`**, both in the command's
+  arguments and in a script it runs: `agentspace-touch` turns Git Bash's path conversion off for all of
+  them.
+
+### What agentspace does not do
+
+**A project's own tools are the project's** (D206 T3). Agentspace installs none of them and supports none,
+Unreal Engine, its compilers and Epic's launcher among them. A sign-in that such a tool needs is not
+agentspace's either.
+
 ## What a project's session MUST NOT do
 
 **Terry, 2026-12-11 (D153 F9; D155, closing Q29):**
@@ -656,7 +901,7 @@ command -v agentspace-ask
 ## What a project asks of agentspace's keeper
 
 **Everything below the lease is agentspace's keeper's** (D155): a host's status, a disk grow, a
-host check, a host that will not take SSH, a host that has not been brought up to date, and a change to
+host's data disks, a host check, a host that will not take SSH, a host that has not been brought up to date, and a change to
 a listed project's platforms or repository, which takes Terry's word (D191 P5). The keeper
 runs it under agentspace's own rules, a grow under
 [AGENTS.md, Growing the box's disk](../AGENTS.md#growing-the-boxs-disk), which can need Terry's yes
@@ -702,3 +947,12 @@ first.
 | Codex's sandbox and its limits | D197 S1 to S5, [operator.md, What sync installs](operator.md#what-sync-installs) |
 | Asking agentspace's keeper from Codex, and `codex queue` | D197 K1 to K8, D204, [operator.md, Requests to the keeper](operator.md#requests-to-the-keeper) |
 | Codex in the sampler, and in no sizing fit | D197 M1 to M4 |
+| Asking for a Windows or GPU host, and its sizes | [lease-api.md, Size](lease-api.md#size) and [GPU](lease-api.md#gpu), D206 G1 to G4d |
+| A GPU lease beside another, and no capacity | [lease-api.md, A host's life follows its leases](lease-api.md#a-hosts-life-follows-its-leases), D206 G5, G6, N3, W7 |
+| Shells and tools on a Windows host | [operator.md, What a Windows host is](operator.md#what-a-windows-host-is) and [The tools](operator.md#the-tools), D97, D103 |
+| The signed-in desktop | [operator.md, The signed-in desktop](operator.md#the-signed-in-desktop), D206 P1 to P4 |
+| Seeing the desktop | [operator.md, desktop](operator.md#desktop), D206 V1 to V4, D208 |
+| A Linux host's disks, and `/tmp` and `/var` | [operator.md, disk](operator.md#disk), D209 |
+| A Windows host's disks | [operator.md, disk](operator.md#disk), D206 E1 to E6 |
+| Proof of life on a Windows host | [operator.md, The proof of life](operator.md#the-proof-of-life), D206 W1c, W3, W4a |
+| A project's own tools | D206 T3 |
