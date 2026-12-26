@@ -32,8 +32,9 @@
 #   with a carriage return and a line feed and whose last warning has no line feed).
 #
 # NOT COVERED, with its reason:
-#   - A host with no warnings file (windows/amd64) making no copy: not driven here, since a Windows host's
-#     provisioning run goes through the Windows seam of windows-common.ps1, which has no scp calls to count.
+#   - A windows/amd64 host's one copy, from C:/ProgramData/agentspace/install-warnings since v1.15 (#0551): not
+#     driven here, since a Windows host's provisioning run goes through the Windows seam of windows-common.ps1,
+#     which has no scp calls to count. agentspace-sync's own tests show it.
 #   - What `install.sh` writes into the file, and that its write failure never changes its exit status: the
 #     story's own tests of box/system/install.sh show it, and no stand-in shows a real host.
 #
