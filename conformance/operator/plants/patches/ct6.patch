@@ -1,12 +1,13 @@
 diff --git a/crates/agentspace-driver-ec2/src/sizes.rs b/crates/agentspace-driver-ec2/src/sizes.rs
-index 94f83cb..d548581 100644
+index d14ef1b..e5b64b9 100644
 --- a/crates/agentspace-driver-ec2/src/sizes.rs
 +++ b/crates/agentspace-driver-ec2/src/sizes.rs
-@@ -212,7 +212,6 @@ fn type_place(platform: &str, instance_type: &str) -> Option<usize> {
-         .into_iter()
+@@ -278,7 +278,7 @@ fn class_types(platform: &str, class: &str) -> Option<&'static OwnTypes> {
+ /// The place of `instance_type` on `platform` in the class table or in either model's types, compared
+ /// exactly: the place of its size, and its GiB.
+ fn own_place(platform: &str, instance_type: &str) -> Option<(usize, u32)> {
+-    let classes = CLASSES.iter().filter_map(|c| class_types(platform, c));
++    let classes = CLASSES[..0].iter().filter_map(|c| class_types(platform, c));
+     let gpus = GPUS.iter().filter_map(|gpu| gpu_types(platform, gpu));
+     classes
          .chain(gpus)
-         .find_map(|types| place_in(types, instance_type))
--        .or_else(|| class_place(platform, instance_type).map(|(place, _)| place))
- }
- 
- /// The vCPUs and the GiB of memory a host of `instance_type` on `platform` has at the least, or `None`

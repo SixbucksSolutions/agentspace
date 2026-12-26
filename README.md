@@ -1057,8 +1057,9 @@ Linux procedure:
    ```
 
    With no `--size` it is `xl`, the smallest a Windows host takes from v1.15: 16 vCPUs and 64 GiB of memory
-   (D206 G4b). `--class c` asks for 32 vCPUs and 64 GiB instead (D206 G4c). `--size 4xl` asks for the largest, 64
-   vCPUs (D206 G4d).
+   (D206 G4b). `--size 2xl` asks for at least 32 vCPUs and 64 GiB, and `--size 4xl`, the largest, for 64 vCPUs and
+   128 GiB (D206 G4d, G4f). `--class m` or `--class r` beside a size asks for more memory
+   ([docs/using-agentspace.md](docs/using-agentspace.md)).
 
    The full path, `%USERPROFILE%\.agentspace\bin\agentspace.exe`, is used until the install
    folder is on `PATH`. Its JSON gives the lease's `id` for step 8. A lease that would end before

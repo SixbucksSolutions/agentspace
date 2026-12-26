@@ -250,7 +250,7 @@ pub fn gpu(v: &str) -> Result<String, ValueError> {
 /// The GPU models a lease MAY ask for, normalized (D206 G1).
 const GPU_MODELS: [&str; 2] = ["l4", "l40s"];
 
-/// A class, from v1.15: `c` or `m` (lease-api.md, Class; D206 G4c). Normal form: lowercase, trimmed.
+/// A class, from v1.15: `c`, `m` or `r` (lease-api.md, Class; D206 G4c, G4f). Normal form: lowercase, trimmed.
 /// The field is `class`.
 pub fn class(v: &str) -> Result<String, ValueError> {
     let t = trim(v).to_ascii_lowercase();
@@ -260,15 +260,15 @@ pub fn class(v: &str) -> Result<String, ValueError> {
         Err(invalid(
             "class",
             format!(
-                "Class {} is not a class that agentspace offers. Use c or m.",
+                "Class {} is not a class that agentspace offers. Use c, m or r.",
                 quote(v)
             ),
         ))
     }
 }
 
-/// The classes a lease MAY ask for, normalized (D206 G4c).
-const CLASSES: [&str; 2] = ["c", "m"];
+/// The classes a lease MAY ask for, normalized (D206 G4c, G4f).
+const CLASSES: [&str; 3] = ["c", "m", "r"];
 
 /// A label, from v1.15: what a lease's host is for, a ticket or a keyword (lease-api.md, Label; D210
 /// Y9). A ticket is 1 to 6 digits, with or without one `#` before them, and its normal form is `#` and
@@ -513,12 +513,14 @@ mod tests {
     }
 
     #[test]
-    fn a_class_is_c_or_m_in_any_case_and_nothing_else() {
+    fn a_class_is_c_m_or_r_in_any_case_and_nothing_else() {
         for (given, normal) in [
             ("c", "c"),
             ("m", "m"),
             ("C", "c"),
             (" M ", "m"),
+            ("r", "r"),
+            (" R ", "r"),
             ("\u{3000}C\t", "c"),
         ] {
             assert_eq!(class(given).as_deref(), Ok(normal), "{given:?}");
@@ -526,9 +528,11 @@ mod tests {
         for bad in [
             "",
             " ",
-            "r",
+            "x",
             "t",
             "cm",
+            "mr",
+            "r8a",
             "c m",
             "c,m",
             "c8a",
@@ -546,15 +550,15 @@ mod tests {
             assert_eq!(
                 e.message,
                 format!(
-                    "Class {} is not a class that agentspace offers. Use c or m.",
+                    "Class {} is not a class that agentspace offers. Use c, m or r.",
                     quote(bad)
                 )
             );
         }
         // Written out, with the value as given and not as normalized.
         assert_eq!(
-            class(" R ").unwrap_err().message,
-            "Class ' R ' is not a class that agentspace offers. Use c or m."
+            class(" X ").unwrap_err().message,
+            "Class ' X ' is not a class that agentspace offers. Use c, m or r."
         );
     }
 

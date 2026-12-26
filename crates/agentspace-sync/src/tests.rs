@@ -3936,15 +3936,18 @@ mod host_deploy_and_provision {
 
             const WIN: &str = "windows/amd64";
             const WIN_STACK: &str = "agentspace-windows-amd64-host-example";
-            const PLAIN: [&str; 5] = [
+            const PLAIN: [&str; 8] = [
                 "m8a.4xlarge",
-                "m8a.8xlarge",
-                "m8a.16xlarge",
                 "c8a.8xlarge",
                 "c8a.16xlarge",
+                "m8a.8xlarge",
+                "m8a.16xlarge",
+                "r8a.4xlarge",
+                "r8a.8xlarge",
+                "r8a.16xlarge",
             ];
             const L4: [&str; 3] = ["g6.4xlarge", "g6.8xlarge", "g6.16xlarge"];
-            const PLAIN_CALL: &str = "ec2 describe-instance-type-offerings [json] --location-type | availability-zone | --filters | Name=instance-type,Values=m8a.4xlarge,m8a.8xlarge,m8a.16xlarge,c8a.8xlarge,c8a.16xlarge";
+            const PLAIN_CALL: &str = "ec2 describe-instance-type-offerings [json] --location-type | availability-zone | --filters | Name=instance-type,Values=m8a.4xlarge,c8a.8xlarge,c8a.16xlarge,m8a.8xlarge,m8a.16xlarge,r8a.4xlarge,r8a.8xlarge,r8a.16xlarge";
 
             /// Answers the zone reads from its own answers, and every other call as [`ScriptedAws`]
             /// does; `at_offerings` runs once, at the first offerings read.
@@ -4339,7 +4342,7 @@ mod host_deploy_and_provision {
                 run(&w, &key, &aws, &remote);
                 assert_eq!(aws.calls()[1], PLAIN_CALL);
                 let deployed = aws.deploy_call();
-                assert!(deployed.ends_with(" | InstanceType=m8a.8xlarge"));
+                assert!(deployed.ends_with(" | InstanceType=c8a.8xlarge"));
                 assert_eq!(leases(&w), [seed[0].clone(), l4, l40s]);
             }
 
@@ -4432,8 +4435,9 @@ mod host_deploy_and_provision {
 
             // ---- A lease that asks for a class (D206 G4c) ----------------------------------------
 
-            /// The three plain types alone, as a zone with no class type offers them.
-            const M8A: [&str; 3] = ["m8a.4xlarge", "m8a.8xlarge", "m8a.16xlarge"];
+            /// The three plain types alone, as a zone with no type that only a class has offers them (D206
+            /// G4f).
+            const SIZED: [&str; 3] = ["m8a.4xlarge", "c8a.8xlarge", "c8a.16xlarge"];
 
             fn of_class(n: u32, size: &str, class: &str) -> agentspace_state::Record {
                 agentspace_state::Record {
@@ -4444,8 +4448,8 @@ mod host_deploy_and_provision {
 
             const NONE_AT_2XL: &str = "No capacity for project 'example' at size '2xl': no zone of agentspace's current region offers it.";
 
-            /// A run makes the host class `c` asks for, in a zone that offers the class's type and the
-            /// platform's own, past an emptier one that lacks the class's. A plain lease's host goes there
+            /// A run makes the host each class asks for, in a zone that offers every class's types and the
+            /// platform's own, past an emptier one that lacks the classes'. A plain lease's host goes there
             /// too, since a host keeps its zone for life.
             #[test]
             fn a_new_windows_host_goes_where_the_class_type_is_offered_too() {
@@ -4454,12 +4458,16 @@ mod host_deploy_and_provision {
                     (of_class(1, "2xl", "m"), "m8a.8xlarge"),
                     (of_class(1, "4xl", "c"), "c8a.16xlarge"),
                     (of_class(1, "4xl", "m"), "m8a.16xlarge"),
-                    (waits(1, "4xl", None), "m8a.16xlarge"),
+                    (of_class(1, "xl", "r"), "r8a.4xlarge"),
+                    (of_class(1, "2xl", "r"), "r8a.8xlarge"),
+                    (of_class(1, "4xl", "r"), "r8a.16xlarge"),
+                    (waits(1, "2xl", None), "c8a.8xlarge"),
+                    (waits(1, "4xl", None), "c8a.16xlarge"),
                     (waits(1, "xl", None), "m8a.4xlarge"),
                 ] {
                     let (w, key) = world("class-create", HostState::Creating, None);
                     write_leases(&home(&w).join(".agentspace"), vec![lease]);
-                    let answer = by_zone(&M8A, &PLAIN, &M8A);
+                    let answer = by_zone(&SIZED, &PLAIN, &SIZED);
                     let aws = GpuAws::new(vec![missing(), outputs()], answer);
                     run(&w, &key, &aws, &FakeRemote::default());
                     assert_eq!(aws.calls()[1], PLAIN_CALL);
@@ -4470,29 +4478,29 @@ mod host_deploy_and_provision {
                 }
             }
 
-            /// With the class's type in no zone, a plain host is still made, where its own type is.
+            /// With the types only a class has in no zone, a plain host is still made, where its own type is.
             #[test]
             fn a_plain_windows_host_needs_no_zone_with_the_class_type() {
                 let (w, key) = world("class-fallback", HostState::Creating, None);
-                let aws = GpuAws::new(vec![missing(), outputs()], by_zone(&M8A, &M8A, &M8A));
+                let aws = GpuAws::new(vec![missing(), outputs()], by_zone(&SIZED, &SIZED, &SIZED));
                 gpu_stack(&w, &key, &aws, None).unwrap();
                 let subnet = format!(" | SubnetId={SUBNET_2A} | ");
                 assert!(aws.deploy_call().contains(&subnet));
             }
 
-            /// Class `c`'s type is decided and offered nowhere: its lease alone is refused and no stack is
+            /// Class `r`'s type is decided and offered nowhere: its lease alone is refused and no stack is
             /// made, and the next run makes the plain lease's host.
             #[test]
-            fn a_run_no_zone_can_make_a_class_c_host_for_refuses_that_lease_alone() {
+            fn a_run_no_zone_can_make_a_class_r_host_for_refuses_that_lease_alone() {
                 let (w, key) = world("class-run-none", HostState::Creating, None);
-                let seed = [waits(1, "xl", None), of_class(2, "2xl", "c")];
+                let seed = [waits(1, "xl", None), of_class(2, "2xl", "r")];
                 write_leases(&home(&w).join(".agentspace"), seed.to_vec());
-                let offered = by_zone(&M8A, &M8A, &M8A);
+                let offered = by_zone(&SIZED, &SIZED, &SIZED);
                 let remote = FakeRemote::default();
                 let aws = GpuAws::new(vec![missing()], offered.clone());
                 assert_eq!(
                     run(&w, &key, &aws, &remote).message,
-                    "agentspace: No zone of region 'us-east-2' offers instance type 'c8a.8xlarge'; no stack was made."
+                    "agentspace: No zone of region 'us-east-2' offers instance type 'r8a.8xlarge'; no stack was made."
                 );
                 let after = [seed[0].clone(), refused(&seed[1], NONE_AT_2XL)];
                 assert_eq!(leases(&w), after);
@@ -4502,14 +4510,14 @@ mod host_deploy_and_provision {
                 assert_eq!(leases(&w), after);
             }
 
-            /// Class `c` at both its sizes with a plain `2xl` waiting asks for the larger type (D206 G4d).
+            /// Class `c` at both its sizes with class `m`'s `2xl` waiting asks for the larger type (D206 G4d).
             /// Offered nowhere, its `4xl` lease alone is refused, and the next run makes the host that
             /// the two left meet.
             #[test]
             fn a_run_at_4xl_of_class_c_with_no_zone_leaves_the_smaller_leases_for_the_next_run() {
                 let (w, key) = world("class-run-4xl", HostState::Creating, None);
                 let seed = [
-                    waits(1, "2xl", None),
+                    of_class(1, "2xl", "m"),
                     of_class(2, "4xl", "c"),
                     of_class(3, "2xl", "c"),
                 ];
@@ -4528,6 +4536,44 @@ mod host_deploy_and_provision {
                 let aws = GpuAws::new(vec![missing(), outputs()], offered);
                 run(&w, &key, &aws, &remote);
                 assert!(aws.deploy_call().ends_with(" | InstanceType=m8a.8xlarge"));
+            }
+
+            /// A run gives a host that no lease holds the type the waiting leases need, larger or smaller, though
+            /// the host as it is would meet them all (D206 G4f; docs/operator.md, provision; plant rt9).
+            #[test]
+            fn a_run_on_an_unheld_host_changes_it_to_what_waits_larger_or_smaller() {
+                for (have, lease, want) in [
+                    ("m8a.8xlarge", waits(1, "2xl", None), "c8a.8xlarge"),
+                    ("r8a.16xlarge", waits(1, "xl", None), "m8a.4xlarge"),
+                    ("g6e.4xlarge", waits(1, "xl", None), "m8a.4xlarge"),
+                    ("r8a.4xlarge", of_class(1, "2xl", "m"), "m8a.8xlarge"),
+                    ("m8a.4xlarge", of_class(1, "xl", "r"), "r8a.4xlarge"),
+                ] {
+                    let (w, key) = world("class-run-unheld", HostState::Ready, Some(have));
+                    write_leases(&home(&w).join(".agentspace"), vec![lease]);
+                    let offered = by_zone(&PLAIN, &PLAIN, &PLAIN);
+                    let aws = GpuAws::new(vec![status("UPDATE_COMPLETE"), outputs()], offered);
+                    run(&w, &key, &aws, &FakeRemote::default());
+                    let given = format!(" | InstanceType={want}");
+                    assert!(aws.deploy_call().ends_with(&given), "{have} to {want}");
+                }
+            }
+
+            /// The type picked can be one that no waiting lease asks for by itself (D206 G4f): a plain `2xl`
+            /// beside class `r`'s `xl` asks for `m8a.8xlarge`. Offered nowhere while each lease's own type is,
+            /// no stack is made and no lease is refused.
+            #[test]
+            fn a_type_that_no_lease_asks_for_and_no_zone_offers_leaves_every_lease_pending() {
+                let (w, key) = world("class-run-between", HostState::Creating, None);
+                let seed = [waits(1, "2xl", None), of_class(2, "xl", "r")];
+                write_leases(&home(&w).join(".agentspace"), seed.to_vec());
+                let own = ["m8a.4xlarge", "c8a.8xlarge", "c8a.16xlarge", "r8a.4xlarge"];
+                let aws = GpuAws::new(vec![missing()], by_zone(&own, &own, &own));
+                assert_eq!(
+                    run(&w, &key, &aws, &FakeRemote::default()).message,
+                    "agentspace: No zone of region 'us-east-2' offers instance type 'm8a.8xlarge'; no stack was made."
+                );
+                assert_eq!(leases(&w), seed);
             }
 
             /// A class `c` lease made after a plain type was decided, here as the zones are read, is

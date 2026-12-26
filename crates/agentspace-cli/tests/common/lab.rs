@@ -948,7 +948,7 @@ pub fn msg_bad_gpu(v: &str) -> String {
 }
 
 pub fn msg_bad_class(v: &str) -> String {
-    format!("Class '{v}' is not a class that agentspace offers. Use c or m.")
+    format!("Class '{v}' is not a class that agentspace offers. Use c, m or r.")
 }
 
 pub fn msg_bad_label(v: &str) -> String {

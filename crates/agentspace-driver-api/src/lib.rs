@@ -68,8 +68,8 @@ pub struct PlaceRequest<'a> {
     /// The GPU model asked for, `l4` or `l40s`, or `None` for a lease that asks for no GPU (D206 G1,
     /// G2). A driver MUST NOT answer `ready` for a lease that asks for one on a host without it.
     pub gpu: Option<&'a str>,
-    /// The class asked for, `c` or `m`, or `None` for a lease that asks for none (D206 G4c). It is never
-    /// given with a `gpu`. A driver MUST NOT answer `ready` for a lease on a host with fewer vCPUs or
+    /// The class asked for, `c`, `m` or `r`, or `None` for a lease that asks for none (D206 G4c, G4f). It is
+    /// never given with a `gpu`. A driver MUST NOT answer `ready` for a lease on a host with fewer vCPUs or
     /// less memory than the lease's size and class ask.
     pub class: Option<&'a str>,
 }

@@ -161,19 +161,37 @@ agentspace lease create --project <project> --label <ticket or keyword> --wait
 - **`--project` is required.** The platform defaults to `linux/arm64`, and `--platform` names
   another one agentspace supports (`linux/amd64`, `windows/amd64`).
 - **A size is `--size` or a plan, never both.** `--size` is `s`, `m`, `l`, `xl`, `2xl` or `4xl`, and `m`
-  (4 vCPUs, 16 GiB) by default. `2xl` (32 vCPUs, 128 GiB; D193) and `4xl` (64 vCPUs, 256 GiB; D206 G4d) are asked
-  for by name, and no plan picks either. No host at `4xl` has run yet, on any platform (2026-12-26). Nothing larger
+  (4 vCPUs, 16 GiB) by default. **A size is a minimum of vCPUs and of memory** (D206 G4f). `2xl` (32 vCPUs, 128 GiB;
+  D193) and `4xl` (64 vCPUs, 256 GiB; D206 G4d) are asked
+  for by name, and no plan picks either. No lease at `4xl` has been served by a real host yet (2026-12-26). Nothing larger
   is offered, since Windows puts at most 64 logical processors in one group, and some programs use one group alone.
   **On `windows/amd64` a size is `xl`, `2xl` or `4xl` alone, and `xl` by default**, with a GPU or without
   (from v1.15; D206 G4a, G4b): every Windows host has at least 64 GiB of memory, so a smaller size there is
   `unsatisfiable`, and a plan there gets `xl` at least. No Windows host over 16 GiB had run when that
-  figure was set, so it is not measured. **`--class c` there asks for 2 GiB of memory for each vCPU in place of
-  4** (D206 G4c): 32 vCPUs and 64 GiB at `2xl`, its default size, or 64 vCPUs and 128 GiB at `4xl`, for work that needs vCPUs more than
-  memory. It asks for vCPUs and memory, not for a C type by name, so a larger host that serves the project's other
-  leases, a GPU host among them, MAY meet it. No Windows host of that kind has run yet (2026-12-26), so a project SHOULD check that its
-  memory is enough for its work ([lease-api.md, Class](lease-api.md#class)). `--plan <file>` sizes the lease for a plan's turn, which `--turn`
+  figure was set, so it is not measured. **There `xl` is 16 vCPUs and 64 GiB, `2xl` 32 and 64, and `4xl` 64 and 128**
+  (D206 G4f), at the least. `--plan <file>` sizes the lease for a plan's turn, which `--turn`
   names, and `--size` with `--plan` is a usage error
   ([lease-api.md, Size](lease-api.md#size) and [Plan](lease-api.md#plan)).
+- **On `windows/amd64`, a lease that needs more memory than its size's minimum SHOULD ask for a class** (from v1.15; D206
+  G4c, G4f): `--class m` or `--class r`. `--class c` asks for what `2xl`, its default size, and `4xl` ask for with no
+  class, and says so in the lease.
+
+  | Asked | `xl` (16 vCPUs) | `2xl` (32 vCPUs) | `4xl` (64 vCPUs) |
+  |---|---|---|---|
+  | No class | 64 GiB | 64 GiB | 128 GiB |
+  | `--class c` | Not supported | 64 GiB | 128 GiB |
+  | `--class m` | 64 GiB | 128 GiB | 256 GiB |
+  | `--class r` | 128 GiB | 256 GiB | 512 GiB |
+
+  - **Each is a minimum, not a machine by name**, so a larger host that serves the project's other leases, a GPU host
+    among them, MAY meet it, and nothing in the lease says so.
+  - **A host that no lease holds is changed to what the next lease needs, larger or smaller**, which stops and starts it.
+    So a project that asks for a plain `2xl` after a `--class m` one gets 64 GiB, not 128.
+  - **A lease whose class needs more memory than a host in use has is `unsatisfiable`**, and its reason says to release the
+    other leases or to ask for less.
+  - One Windows host with 32 vCPUs and 64 GiB has run, once and with no real work on it, and none of class `r`
+    (2026-12-26), so a project SHOULD check
+    that the memory is enough for its work ([lease-api.md, Class](lease-api.md#class)).
 - **An agent that asks for a lease SHOULD say what its host is for** (from v1.15, #0586; D210 Y9): the ticket, as in
   `--label 0123`, when the lease is for one ticket, and otherwise one keyword, as in `--label security_test`. The host's
   name in the EC2 console then ends in `#0123` or `security_test`, so a person there sees what the host is for.

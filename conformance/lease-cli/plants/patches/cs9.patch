@@ -1,14 +1,16 @@
 diff --git a/crates/agentspace-cli/src/help.rs b/crates/agentspace-cli/src/help.rs
-index ac78faf..5b87c76 100644
+index 37363226..45510d3b 100644
 --- a/crates/agentspace-cli/src/help.rs
 +++ b/crates/agentspace-cli/src/help.rs
-@@ -74,9 +74,6 @@ Options:
+@@ -74,11 +74,6 @@ Options:
    --gpu <model>         A GPU for the lease: l4 or l40s. Needs --platform windows/amd64
                          and size xl, 2xl or 4xl. Not with --plan, --board, --epic or
                          --resident.
--  --class <class>       How much memory each vCPU has: m, the default, has 4 GiB, and c
--                        has 2 GiB. Needs --platform windows/amd64, and c needs size 2xl
--                        or 4xl. Not with --gpu, --plan, --board, --epic or --resident.
+-  --class <class>       The memory the lease asks for, at the least: c, 64 GiB at 2xl or
+-                        128 at 4xl; m, 64, 128 or 256 at xl, 2xl or 4xl; r, 128, 256 or
+-                        512. With none, the size's own minimum. Needs --platform
+-                        windows/amd64, and c needs size 2xl or 4xl. Not with --gpu,
+-                        --plan, --board, --epic or --resident.
    --plan <file>         Size the lease for a plan: a JSON file of turns, stories and
                          subagents. Picks the smallest size that holds its busiest turn,
                          and at least m from 3 agents, or xl on windows/amd64. Not with

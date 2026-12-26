@@ -56,7 +56,7 @@
       "pattern": "^[\\t-\\r \\u0085\\u00a0\\u1680\\u2000-\\u200a\\u2028\\u2029\\u202f\\u205f\\u3000]*[A-Za-z0-9]([A-Za-z0-9-]{0,62}[A-Za-z0-9])?(@0*[1-9][0-9]*)?[\\t-\\r \\u0085\\u00a0\\u1680\\u2000-\\u200a\\u2028\\u2029\\u202f\\u205f\\u3000]*$"
     },
     "size": {
-      "description": "1 to 8 letters and digits in any case. Null or absent means m, or, with a plan or a board, the size the plan picks, or, with resident true, xs; from v1.15 with no plan it means xl on windows/amd64, with resident true or not, and with a gpu (D206 G4a, G4b), and 2xl with class c (D206 G4c). Refused with a plan or a board that is not null, and, with resident true, unless it is xs or m.",
+      "description": "1 to 8 letters and digits in any case. A size is a minimum of vCPUs and memory, and a class asks for more memory (D206 G4f). Null or absent means m, or, with a plan or a board, the size the plan picks, or, with resident true, xs; from v1.15 with no plan it means xl on windows/amd64, with resident true or not, and with a gpu (D206 G4a, G4b), and 2xl with class c (D206 G4c). Refused with a plan or a board that is not null, and, with resident true, unless it is xs or m.",
       "type": ["string", "null"],
       "pattern": "^[\\t-\\r \\u0085\\u00a0\\u1680\\u2000-\\u200a\\u2028\\u2029\\u202f\\u205f\\u3000]*[A-Za-z0-9]{1,8}[\\t-\\r \\u0085\\u00a0\\u1680\\u2000-\\u200a\\u2028\\u2029\\u202f\\u205f\\u3000]*$"
     },
@@ -66,9 +66,9 @@
       "pattern": "^[\\t-\\r \\u0085\\u00a0\\u1680\\u2000-\\u200a\\u2028\\u2029\\u202f\\u205f\\u3000]*[Ll]4(0[Ss])?[\\t-\\r \\u0085\\u00a0\\u1680\\u2000-\\u200a\\u2028\\u2029\\u202f\\u205f\\u3000]*$"
     },
     "class": {
-      "description": "The class asked for, as --class gives it: c or m in any case, with surrounding whitespace allowed (D206 G4c). Null or absent means none, which is met as m is. Refused with a gpu, plan, board or epic that is not null, and with resident true. A lease that asks for one is met on windows/amd64 alone, class c at sizes 2xl and 4xl and class m at xl, 2xl and 4xl, which is decided once the request is read, not here.",
+      "description": "The class asked for, as --class gives it: c, m or r in any case, with surrounding whitespace allowed (D206 G4c, G4f). Null or absent means none, which is met by the size's own minimum. Refused with a gpu, plan, board or epic that is not null, and with resident true. A lease that asks for one is met on windows/amd64 alone, class c at sizes 2xl and 4xl and classes m and r at xl, 2xl and 4xl, which is decided once the request is read, not here.",
       "type": ["string", "null"],
-      "pattern": "^[\\t-\\r \\u0085\\u00a0\\u1680\\u2000-\\u200a\\u2028\\u2029\\u202f\\u205f\\u3000]*[CcMm][\\t-\\r \\u0085\\u00a0\\u1680\\u2000-\\u200a\\u2028\\u2029\\u202f\\u205f\\u3000]*$"
+      "pattern": "^[\\t-\\r \\u0085\\u00a0\\u1680\\u2000-\\u200a\\u2028\\u2029\\u202f\\u205f\\u3000]*[CcMmRr][\\t-\\r \\u0085\\u00a0\\u1680\\u2000-\\u200a\\u2028\\u2029\\u202f\\u205f\\u3000]*$"
     },
     "label": {
       "description": "What the lease's host is for, as --label gives it, with surrounding whitespace allowed (D210 Y9): a ticket, 1 to 6 digits with or without one # before them, kept as # and at least four digits, or a keyword, 1 to 40 letters, digits, '.', '_' and '-' that starts with a letter, kept as it is given. A ticket is a string here, never a JSON number. Null or absent means none. It goes with every other member.",

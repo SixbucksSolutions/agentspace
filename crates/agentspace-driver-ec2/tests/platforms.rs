@@ -658,12 +658,14 @@ fn the_m8a_column_places_by_the_hosts_type_on_both_amd64_platforms() {
     // `m8a.2xlarge`, size m is `ready` (a larger host) and xl is D66's no_capacity, each starting
     // nothing; with no live lease and the record at `m8a.4xlarge`, the default size is `pending`
     // and starts a run with five arguments. On windows/amd64, whose sizes start at xl (D206 G4b),
-    // the same with a held `m8a.4xlarge`, xl and 2xl, and then an unheld `m8a.8xlarge`; and on both
-    // with a held `m8a.8xlarge`, 2xl and 4xl, and then an unheld `m8a.16xlarge` (D206 G4d).
+    // the same with a held `m8a.4xlarge`, xl and 2xl, and then an unheld `c8a.8xlarge`; and on both
+    // with a held 8xlarge type, 2xl and 4xl, and then an unheld 16xlarge one (D206 G4d, G4f). A held
+    // `m8a.8xlarge` there, which has more memory than a plain 2xl asks, does as well.
     for (platform, held, met, unmet, larger) in [
         (AMD, U_L, "m", "xl", U_XL),
-        (WIN, U_XL, "xl", "2xl", U_2XL),
+        (WIN, U_XL, "xl", "2xl", W_2XL),
         (AMD, U_2XL, "2xl", "4xl", U_4XL),
+        (WIN, W_2XL, "2xl", "4xl", W_4XL),
         (WIN, U_2XL, "2xl", "4xl", U_4XL),
     ] {
         let (fx, detach) = world();
@@ -781,7 +783,7 @@ fn each_size_is_exact_at_its_own_type_in_the_platforms_column() {
                 ("4xl", U_4XL),
             ],
         ),
-        (WIN, &[("xl", U_XL), ("2xl", U_2XL), ("4xl", U_4XL)]),
+        (WIN, &[("xl", U_XL), ("2xl", W_2XL), ("4xl", W_4XL)]),
     ];
     for (platform, pairs) in columns {
         for &(size, instance_type) in pairs {

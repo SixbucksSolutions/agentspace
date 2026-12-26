@@ -1,7 +1,7 @@
 //! The map from a size to an instance type on each platform, and what follows from it
 //! (docs/driver.md, "Sizes and instance types"; docs/decisions.md, D65, D67, D71, D94, D131, D193),
 //! and from v1.15 the types a lease that asks for a GPU or for a class gets, and the sizes every
-//! Windows host takes (D206 G4, G4b, G4c, G4d, G5).
+//! Windows host takes (D206 G4, G4b, G4c, G4d, G4f, G5).
 //!
 //! RFC 2119 keywords, and the capitals are load-bearing.
 //!
@@ -19,13 +19,14 @@
 //! - **The GPU types MUST be a table of their own, never a column** (D206 G4): no GPU family is a
 //!   family of a plain host, no plain lease sets a GPU type, and a platform but `windows/amd64` has
 //!   none, so a GPU type recorded for a Linux host is one the map does not hold.
-//! - **The types of a class other than the platform's own MUST be a table of their own too, never a
-//!   column** (D206 G4c): `windows/amd64` alone has one, class `c`'s, and class `m` is that platform's
-//!   column itself. A type there has its size's vCPUs and its own memory, which is less than its
-//!   size's floor.
+//! - **A size is a minimum of vCPUs and memory, and a class asks for more memory** (D206 G4f). A lease
+//!   with no class asks for its size's floors, and one with a class for its own type's vCPUs and memory.
+//! - **The types of the classes MUST be a table of their own too, never a column** (D206 G4c, G4f):
+//!   `windows/amd64` alone has one, with a row for each of `c`, `m` and `r`. A type there has its size's
+//!   vCPUs and its own memory, which is its size's floor or more. The column holds some of them.
 //! - **A host MUST meet a lease that asks for no GPU only when it has at least the vCPUs and at least
-//!   the memory of the type that lease asks for** (D206 G4c), never by its size alone: a `c8a.8xlarge`
-//!   and an `m8a.8xlarge` are both `2xl`.
+//!   the memory of the type that lease asks for** (D206 G4c), each type with its own memory, never by its
+//!   size alone: a `c8a.8xlarge`, an `m8a.8xlarge` and an `r8a.8xlarge` are all `2xl`.
 //! - **A judgment that has a lease's record or request MUST take its GPU and its class too**, by
 //!   [`lease_type_on`] and [`meets_lease_on`]. [`instance_type_on`] and [`meets_on`] judge a lease
 //!   that asks for neither.
@@ -43,7 +44,7 @@
 //!   size's floors, and MUST NOT be T class** (D131; AGENTS.md, "Sizing a host before it runs
 //!   agents"). This module's tests prove it from a table of each candidate type's vCPUs, memory
 //!   and price. **A GPU type MUST meet its size's floors too**, which they prove from a table of
-//!   those types' vCPUs and memory, and a class's type MUST have what its row says.
+//!   those types' vCPUs and memory, and each class type and GPU type MUST have what its row says.
 //! - **The four items before v0.12 MUST keep their names and mean `linux/arm64`** (D101). `SIZES`
 //!   is `[&str; 7]` from v1.15, `xs` first (D131) and `4xl` last (D206 G4d).
 //! - **A function MUST NOT panic on any input.**
@@ -58,8 +59,9 @@ use crate::NAME;
 /// platform, and like `2xl` it is asked by name alone: no plan gives it (D206 G4d).
 pub const SIZES: [&str; 7] = ["xs", "s", "m", "l", "xl", "2xl", "4xl"];
 
-/// What each size asks for at the least, in [`SIZES`]'s order: vCPUs, then GiB of memory
-/// (lease-api.md, Size). Every type of a column has just this, and a GPU type at least this.
+/// What each size asks for at the least on both Linux platforms, in [`SIZES`]'s order: vCPUs, then GiB of
+/// memory (lease-api.md, Size). A size's vCPUs are the same on every platform. Every type of a column has
+/// just its platform's floors ([`floors`]), and a class's or a GPU one at least those.
 const FLOORS: [(u32, u32); 7] = [
     (2, 4),
     (2, 8),
@@ -68,6 +70,18 @@ const FLOORS: [(u32, u32); 7] = [
     (16, 64),
     (32, 128),
     (64, 256),
+];
+
+/// What each size asks for at the least on `windows/amd64` (D206 G4f), in [`SIZES`]'s order, or `None` for
+/// a size that platform does not take. Its `2xl` and `4xl` ask for half the memory they do on Linux.
+const WINDOWS_FLOORS: [Option<(u32, u32)>; 7] = [
+    None,
+    None,
+    None,
+    None,
+    Some((16, 64)),
+    Some((32, 64)),
+    Some((64, 128)),
 ];
 
 /// One platform's column: its type for each size, in [`SIZES`]'s order, or `None` where the
@@ -109,11 +123,15 @@ const COLUMNS: [(&str, Column); 3] = [
             None,
             None,
             Some("m8a.4xlarge"),
-            Some("m8a.8xlarge"),
-            Some("m8a.16xlarge"),
+            Some("c8a.8xlarge"),
+            Some("c8a.16xlarge"),
         ],
     ),
 ];
+
+/// The types of a class or of a GPU model: for each size, in [`SIZES`]'s order, its type and that type's
+/// GiB of memory, or `None` where there is none. The type's vCPUs are its size's.
+type OwnTypes = [Option<(&'static str, u32)>; 7];
 
 /// The one platform a lease that asks for a GPU is placed on (D206 G3).
 pub(crate) const GPU_PLATFORM: &str = "windows/amd64";
@@ -123,7 +141,7 @@ pub const GPUS: [&str; 2] = ["l4", "l40s"];
 
 /// The GPU table: each model's type for each size on [`GPU_PLATFORM`], in [`GPUS`]'s order (D206
 /// G4). The one place it is written. It MUST NOT become a column of [`COLUMNS`].
-const GPU_TYPES: [(&str, Column); 2] = [
+const GPU_TYPES: [(&str, OwnTypes); 2] = [
     (
         GPUS[0],
         [
@@ -131,9 +149,9 @@ const GPU_TYPES: [(&str, Column); 2] = [
             None,
             None,
             None,
-            Some("g6.4xlarge"),
-            Some("g6.8xlarge"),
-            Some("g6.16xlarge"),
+            Some(("g6.4xlarge", 64)),
+            Some(("g6.8xlarge", 128)),
+            Some(("g6.16xlarge", 256)),
         ],
     ),
     (
@@ -143,9 +161,9 @@ const GPU_TYPES: [(&str, Column); 2] = [
             None,
             None,
             None,
-            Some("g6e.4xlarge"),
-            Some("g6e.8xlarge"),
-            Some("g6e.16xlarge"),
+            Some(("g6e.4xlarge", 128)),
+            Some(("g6e.8xlarge", 256)),
+            Some(("g6e.16xlarge", 512)),
         ],
     ),
 ];
@@ -153,29 +171,54 @@ const GPU_TYPES: [(&str, Column); 2] = [
 /// The one platform a lease that asks for a class is placed on (D206 G4c).
 pub(crate) const CLASS_PLATFORM: &str = "windows/amd64";
 
-/// The classes a lease can ask for, as its record holds them (D206 G4c). `m` is the platform's column,
-/// and every other one has its types in the class table.
-pub const CLASSES: [&str; 2] = ["c", "m"];
+/// The classes a lease can ask for, as its record holds them (D206 G4c, G4f), the least memory first.
+pub const CLASSES: [&str; 3] = ["c", "m", "r"];
 
-/// One class's types: for each size, in [`SIZES`]'s order, its type and that type's GiB of memory, or
-/// `None` where the class has none. The type's vCPUs are its size's.
-type ClassTypes = [Option<(&'static str, u32)>; 7];
+/// The class whose types a Linux column gives a record that names it, as before D206 G4f
+/// ([`class_type_on`]). No request makes such a record's lease `pending`.
+const COLUMN_CLASS: &str = CLASSES[1];
 
-/// The class table: the types on [`CLASS_PLATFORM`] of each class but the platform's own (D206 G4c).
-/// The one place it is written. It MUST NOT become a column of [`COLUMNS`]. Class `c` starts at `2xl`,
-/// since a C type of a smaller size has under 64 GiB (D206 G4b).
-const CLASS_TYPES: [(&str, ClassTypes); 1] = [(
-    CLASSES[0],
-    [
-        None,
-        None,
-        None,
-        None,
-        None,
-        Some(("c8a.8xlarge", 64)),
-        Some(("c8a.16xlarge", 128)),
-    ],
-)];
+/// The class table: each class's types on [`CLASS_PLATFORM`], in [`CLASSES`]'s order (D206 G4c, G4f). The
+/// one place it is written. It MUST NOT become a column of [`COLUMNS`]. Class `c` starts at `2xl`, since a
+/// C type of a smaller size has under 64 GiB (D206 G4b).
+const CLASS_TYPES: [(&str, OwnTypes); 3] = [
+    (
+        CLASSES[0],
+        [
+            None,
+            None,
+            None,
+            None,
+            None,
+            Some(("c8a.8xlarge", 64)),
+            Some(("c8a.16xlarge", 128)),
+        ],
+    ),
+    (
+        CLASSES[1],
+        [
+            None,
+            None,
+            None,
+            None,
+            Some(("m8a.4xlarge", 64)),
+            Some(("m8a.8xlarge", 128)),
+            Some(("m8a.16xlarge", 256)),
+        ],
+    ),
+    (
+        CLASSES[2],
+        [
+            None,
+            None,
+            None,
+            None,
+            Some(("r8a.4xlarge", 128)),
+            Some(("r8a.8xlarge", 256)),
+            Some(("r8a.16xlarge", 512)),
+        ],
+    ),
+];
 
 /// The place of `size` in [`SIZES`], compared exactly.
 fn size_place(size: &str) -> Option<usize> {
@@ -190,14 +233,33 @@ fn column(platform: &str) -> Option<&'static Column> {
         .map(|(_, types)| types)
 }
 
-/// The place of `instance_type` in `types`, compared exactly.
-fn place_in(types: &Column, instance_type: &str) -> Option<usize> {
-    types.iter().position(|t| *t == Some(instance_type))
+/// The vCPUs and the GiB of memory the size at `place` asks for at the least on `platform`, or `None`
+/// where that platform does not take the size (D206 G4f).
+fn floors(platform: &str, place: usize) -> Option<(u32, u32)> {
+    if platform == CLASS_PLATFORM {
+        return *WINDOWS_FLOORS.get(place)?;
+    }
+    FLOORS.get(place).copied()
+}
+
+/// The place of `instance_type` in `types`, compared exactly, and its GiB.
+fn place_in(types: &OwnTypes, instance_type: &str) -> Option<(usize, u32)> {
+    types.iter().enumerate().find_map(|(place, held)| {
+        held.filter(|(t, _)| *t == instance_type)
+            .map(|(_, gib)| (place, gib))
+    })
+}
+
+/// The place of `instance_type` in `platform`'s column, both compared exactly.
+fn column_place(platform: &str, instance_type: &str) -> Option<usize> {
+    column(platform)?
+        .iter()
+        .position(|t| *t == Some(instance_type))
 }
 
 /// The types of the model `gpu` on `platform`, both compared exactly, or `None` for a platform that
 /// has no GPU type or a model that is not one of [`GPUS`].
-fn gpu_types(platform: &str, gpu: &str) -> Option<&'static Column> {
+fn gpu_types(platform: &str, gpu: &str) -> Option<&'static OwnTypes> {
     GPU_TYPES
         .iter()
         .find(|(model, _)| platform == GPU_PLATFORM && *model == gpu)
@@ -205,45 +267,41 @@ fn gpu_types(platform: &str, gpu: &str) -> Option<&'static Column> {
 }
 
 /// The types of `class` on `platform` in [`CLASS_TYPES`], both compared exactly, or `None` for a
-/// platform but [`CLASS_PLATFORM`], for class `m` and for text that is not a class.
-fn class_types(platform: &str, class: &str) -> Option<&'static ClassTypes> {
+/// platform but [`CLASS_PLATFORM`] and for text that is not a class.
+fn class_types(platform: &str, class: &str) -> Option<&'static OwnTypes> {
     CLASS_TYPES
         .iter()
         .find(|(c, _)| platform == CLASS_PLATFORM && *c == class)
         .map(|(_, types)| types)
 }
 
-/// The place of `instance_type` on `platform` in the class table, compared exactly, and its GiB.
-fn class_place(platform: &str, instance_type: &str) -> Option<(usize, u32)> {
-    CLASSES
-        .iter()
-        .filter_map(|class| class_types(platform, class))
-        .find_map(|types| {
-            types.iter().enumerate().find_map(|(place, held)| {
-                held.filter(|(t, _)| *t == instance_type)
-                    .map(|(_, gib)| (place, gib))
-            })
-        })
+/// The place of `instance_type` on `platform` in the class table or in either model's types, compared
+/// exactly: the place of its size, and its GiB.
+fn own_place(platform: &str, instance_type: &str) -> Option<(usize, u32)> {
+    let classes = CLASSES.iter().filter_map(|c| class_types(platform, c));
+    let gpus = GPUS.iter().filter_map(|gpu| gpu_types(platform, gpu));
+    classes
+        .chain(gpus)
+        .find_map(|types| place_in(types, instance_type))
 }
 
 /// The place of `instance_type` on `platform`, compared exactly, in its column, in the class table or
 /// in either model's types there: the place of its size.
 fn type_place(platform: &str, instance_type: &str) -> Option<usize> {
-    let gpus = GPUS.iter().filter_map(|gpu| gpu_types(platform, gpu));
-    column(platform)
-        .into_iter()
-        .chain(gpus)
-        .find_map(|types| place_in(types, instance_type))
-        .or_else(|| class_place(platform, instance_type).map(|(place, _)| place))
+    column_place(platform, instance_type)
+        .or_else(|| own_place(platform, instance_type).map(|(place, _)| place))
 }
 
-/// The vCPUs and the GiB of memory a host of `instance_type` on `platform` has at the least, or `None`
-/// for a type the map does not hold there: its size's floors, with a class type's own memory. A `g6e`
-/// has more memory than this, and never enough to meet a lease its vCPUs do not.
+/// The vCPUs and the GiB of memory a host of `instance_type` on `platform` has, or `None` for a type the
+/// map does not hold there. A column's type has its size's floors there, and a class's or a GPU one its
+/// size's vCPUs and its own memory.
 fn holds(platform: &str, instance_type: &str) -> Option<(u32, u32)> {
-    let (vcpus, gib) = *FLOORS.get(type_place(platform, instance_type)?)?;
-    let own = class_place(platform, instance_type).map(|(_, gib)| gib);
-    Some((vcpus, own.unwrap_or(gib)))
+    if let Some(place) = column_place(platform, instance_type) {
+        return floors(platform, place);
+    }
+    let (place, gib) = own_place(platform, instance_type)?;
+    let (vcpus, _) = floors(platform, place)?;
+    Some((vcpus, gib))
 }
 
 /// The instance type for `size` on `linux/arm64`, or `None` for text that is not in [`SIZES`]: it
@@ -305,7 +363,7 @@ pub fn gpu_of_family_on(platform: &str, instance_type: &str) -> Option<&'static 
 /// exactly (D206 G4, G4b), or `None` where there is none: on a platform but `windows/amd64`, at any
 /// size under `xl`, for a size outside [`SIZES`] and for a model outside [`GPUS`].
 pub fn gpu_type_on(platform: &str, gpu: &str, size: &str) -> Option<&'static str> {
-    gpu_types(platform, gpu)?[size_place(size)?]
+    gpu_types(platform, gpu)?[size_place(size)?].map(|(instance_type, _)| instance_type)
 }
 
 /// The sizes a lease that asks for the GPU `gpu` takes on `platform`, both compared exactly, smallest
@@ -322,16 +380,18 @@ pub fn gpu_ladder_on(platform: &str, gpu: &str) -> Vec<&'static str> {
     gpu_types(platform, gpu)
         .into_iter()
         .flatten()
-        .copied()
         .flatten()
+        .map(|(instance_type, _)| *instance_type)
         .collect()
 }
 
 /// The instance type of a lease of `size` that asks for `class` on `platform`, each compared exactly
-/// (D206 G4c), or `None` where there is none. Class `m`'s is [`instance_type_on`]'s, and any other's is
-/// the class table's, which has none on a platform but `windows/amd64`.
+/// (D206 G4c, G4f), or `None` where there is none. It is the class table's, which has none on a platform
+/// but `windows/amd64`. On any other platform class `m`'s is [`instance_type_on`]'s, as it was before D206
+/// G4f: a request for a class there is refused ([`crate::reasons::reasons`]), so only a record made by
+/// hand asks.
 pub fn class_type_on(platform: &str, class: &str, size: &str) -> Option<&'static str> {
-    if class == CLASSES[1] {
+    if class == COLUMN_CLASS && platform != CLASS_PLATFORM {
         return instance_type_on(platform, size);
     }
     class_types(platform, class)?[size_place(size)?].map(|(instance_type, _)| instance_type)
@@ -346,8 +406,9 @@ pub fn class_sizes_on(platform: &str, class: &str) -> Vec<&'static str> {
         .collect()
 }
 
-/// The types of the class table on `platform`, in [`CLASSES`]'s order and then smallest first; none on
-/// a platform but `windows/amd64`. The types of class `m` are the column's, and are not among them.
+/// The types of the class table on `platform` that no plain size has, in [`CLASSES`]'s order and then
+/// smallest first; none on a platform but `windows/amd64`. Class `c`'s types and class `m`'s `xl` are the
+/// column's, and are not among them (D206 G4f).
 pub fn class_ladder_on(platform: &str) -> Vec<&'static str> {
     CLASSES
         .iter()
@@ -355,6 +416,7 @@ pub fn class_ladder_on(platform: &str) -> Vec<&'static str> {
         .flatten()
         .flatten()
         .map(|(instance_type, _)| *instance_type)
+        .filter(|t| column_place(platform, t).is_none())
         .collect()
 }
 
@@ -395,9 +457,9 @@ pub(crate) fn is_smaller_on(platform: &str, instance_type: &str, size: &str) -> 
 /// `class`, or for neither (D206 G4c, G5).
 ///
 /// - **A lease that asks for no GPU** is met by a type the map holds there that has at least the vCPUs
-///   and at least the memory of the type the lease asks for ([`lease_type_on`]), a GPU type included.
-///   So a `c8a.8xlarge` meets an `xl` and not a plain `2xl`, and a `c8a.16xlarge` a plain `2xl` and
-///   not a plain `4xl`.
+///   and at least the memory of the type the lease asks for ([`lease_type_on`]), a GPU type included,
+///   each type with its own memory. So a `c8a.8xlarge` meets a plain `2xl` and not class `m`'s, and an
+///   `m8a.8xlarge` meets class `r`'s `xl` and not its `2xl`: an M type never meets class `r` of its size.
 /// - **A lease that asks for a GPU** is met only by a type of its own model whose size is at or after
 ///   its own.
 pub fn meets_lease_on(
@@ -418,16 +480,16 @@ pub fn meets_lease_on(
     };
     let want = gpu_type_on(platform, gpu, size).and(size_place(size));
     let have = gpu_types(platform, gpu).and_then(|types| place_in(types, instance_type));
-    matches!((have, want), (Some(have), Some(want)) if have >= want)
+    matches!((have, want), (Some((have, _)), Some(want)) if have >= want)
 }
 
 /// driver.md's `meets_on(<platform>, <instance type>, <size>)`: [`meets_lease_on`] for a lease that
 /// asks for no GPU and no class. True only when the platform has a column, the type is one the map
 /// holds there, the size is in [`SIZES`] with a type in that column, and the type has at least that
 /// type's vCPUs and memory, which on a Linux platform is the same as its size being at or after the
-/// size asked. **On `windows/amd64` a GPU type meets a plain lease up to its own size** (D206 G5). A
-/// type that only another platform holds meets no size, and no type meets a size under `xl` on
-/// `windows/amd64` (D206 G4b), so a Windows host of a smaller type meets no lease.
+/// size asked. **On `windows/amd64` a GPU type meets a plain lease up to its own size** (D206 G5), and so
+/// does every class's type. A type that only another platform holds meets no size, and no type meets a
+/// size under `xl` on `windows/amd64` (D206 G4b), so a Windows host of a smaller type meets no lease.
 pub fn meets_on(platform: &str, instance_type: &str, size: &str) -> bool {
     meets_lease_on(platform, instance_type, size, None, None)
 }
@@ -471,22 +533,16 @@ pub fn is_mapped_on(platform: &str, instance_type: &str) -> bool {
     type_place(platform, instance_type).is_some()
 }
 
-/// Every type the map holds for a host on `platform`, each once: its column's, smallest first, then
-/// the class table's ([`class_ladder_on`]), then each GPU model's there, in [`GPUS`]'s order. They are the
-/// types [`is_mapped_on`] answers for, and
-/// none on a platform the table has no column for.
+/// Every type the map holds for a host on `platform`, each once: its column's, smallest first, then the
+/// class table's that the column does not have ([`class_ladder_on`]), then each GPU model's there, in
+/// [`GPUS`]'s order. They are the types [`is_mapped_on`] answers for, and none on a platform the table has
+/// no column for.
 pub fn types_on(platform: &str) -> Vec<&'static str> {
     let plain = column(platform).into_iter().flatten().copied().flatten();
     let gpus = GPUS
         .into_iter()
         .flat_map(|gpu| gpu_ladder_on(platform, gpu));
-    let mut types = Vec::new();
-    for instance_type in plain.chain(class_ladder_on(platform)).chain(gpus) {
-        if !types.contains(&instance_type) {
-            types.push(instance_type);
-        }
-    }
-    types
+    plain.chain(class_ladder_on(platform)).chain(gpus).collect()
 }
 
 /// The instance type a resizing run gives `project`'s `linux/arm64` host: it is
@@ -501,14 +557,15 @@ pub fn resize_target(leases: &[Record], project: &str) -> Option<&'static str> {
 /// compared exactly, placed by this driver, and that have a type there ([`lease_type_on`]); `None`
 /// when there is none. **It counts the project's leases on that platform alone** (D91).
 ///
-/// - **When none of them asks for a GPU**, it is a type of the largest size among them, so a GPU host
-///   becomes a plain one: the type a class lease of that size asks for, when that type meets every one
-///   of them ([`meets_lease_on`]), and otherwise the one in the platform's column (D206 G4c). So class
-///   `c` at `2xl` beside a plain `2xl` gives the column's, class `c` at `4xl` beside one gives the
-///   class's, and plain leases alone never give a class's.
-/// - **When one does** (D206 G5), it is the type of the oldest GPU lease's model, by `created_at`
-///   and then the file's order, at the largest size among the leases with no GPU, a class or none, and
-///   those of that model. A lease of the other model sets no size.
+/// - **When none of them asks for a GPU**, it is the smallest type with no GPU on the platform, by vCPUs
+///   and then by memory, that meets every one of them ([`meets_lease_on`]; D206 G4f), so a GPU host
+///   becomes a plain one. On a Linux platform that is the column's type of the largest size among them. On
+///   `windows/amd64` it can be a type that none of them asks for by itself: a plain `2xl` beside class `r`'s
+///   `xl` gives `m8a.8xlarge`. An R type is given only while a lease of class `r` waits.
+/// - **When one does** (D206 G5, G4f), its model is the oldest GPU lease's, by `created_at` and then the
+///   file's order, and it is the smallest type of that model that meets every one of them that asks for no
+///   GPU or for that model. Where none does, as for class `r`'s `4xl` beside an `l4`, it is the model's type
+///   at the largest size among those leases. A lease of the other model counts for nothing.
 ///
 /// It reads no member of a record but `state`, `project`, `platform`, `driver`, `size`, `gpu`,
 /// `class` and, of a GPU lease, `created_at`.
@@ -525,20 +582,20 @@ pub fn resize_target_keyed(leases: &[Record], key: &HostKey) -> Option<&'static 
         .filter(|r| r.gpu.is_some())
         .min_by_key(|r| age_key(r))
         .and_then(|r| r.gpu.as_deref());
-    let largest = waiting()
-        .filter(|r| r.gpu.is_none() || r.gpu.as_deref() == model)
-        .filter_map(|r| size_place(&r.size))
-        .max()?;
-    let size = SIZES[largest];
-    if model.is_some() {
-        return lease_type_on(platform, size, model, None);
-    }
-    // The smaller type of a class only when no waiting lease would be left without a host by it.
-    waiting()
-        .filter(|r| r.size == size)
-        .filter_map(|r| class_type_on(platform, r.class.as_deref()?, size))
-        .find(|t| waiting().all(|r| meets_lease_on(platform, t, &r.size, None, r.class.as_deref())))
-        .or_else(|| instance_type_on(platform, size))
+    // The leases that set the type: those with no GPU, and those of the model.
+    let counted = || waiting().filter(|r| r.gpu.is_none() || r.gpu.as_deref() == model);
+    let largest = counted().filter_map(|r| size_place(&r.size)).max()?;
+    let meets_all = |t: &str| {
+        counted().all(|r| {
+            let (gpu, class) = (r.gpu.as_deref(), r.class.as_deref());
+            meets_lease_on(platform, t, &r.size, gpu, class)
+        })
+    };
+    types_on(platform)
+        .into_iter()
+        .filter(|t| gpu_of_type(platform, t) == model && meets_all(t))
+        .min_by_key(|t| holds(platform, t))
+        .or_else(|| lease_type_on(platform, SIZES[largest], model, None))
 }
 
 /// What orders records oldest first: `created_at` as a time, and one that is not a time last.
@@ -564,7 +621,8 @@ mod tests {
     use super::*;
     use crate::reasons::PLATFORMS;
 
-    /// Each size's floors, vCPUs and GiB, as lease-api.md's Size table gives them (D65, D131).
+    /// Each size's floors on both Linux platforms, vCPUs and GiB, as lease-api.md's Size table gives them
+    /// (D65, D131).
     const FLOORS: [(&str, u32, u32); 7] = [
         ("xs", 2, 4),
         ("s", 2, 8),
@@ -574,6 +632,28 @@ mod tests {
         ("2xl", 32, 128),
         ("4xl", 64, 256),
     ];
+
+    /// The same on `windows/amd64`, which takes these three sizes alone (D206 G4b, G4f).
+    const WIN_FLOORS: [(&str, u32, u32); 3] = [("xl", 16, 64), ("2xl", 32, 64), ("4xl", 64, 128)];
+
+    /// The floors `platform` gives `size`, or `None` where it does not take it, from the two tables above.
+    fn floor_of(platform: &str, size: &str) -> Option<(u32, u32)> {
+        let rows = match platform {
+            "windows/amd64" => &WIN_FLOORS[..],
+            "linux/arm64" | "linux/amd64" => &FLOORS[..],
+            _ => &[],
+        };
+        let (_, vcpus, gib) = rows.iter().find(|(s, ..)| *s == size)?;
+        Some((*vcpus, *gib))
+    }
+
+    /// The vCPUs and GiB of any type the map holds, from [`SPECS`] and [`GPU_SPECS`] alone.
+    fn real(ty: &str) -> (u32, u32) {
+        match GPU_SPECS.iter().find(|(t, ..)| *t == ty) {
+            Some((_, _, _, vcpus, gib)) => (*vcpus, *gib),
+            None => spec(ty),
+        }
+    }
 
     /// The spec table: every latest-generation C, M and R type from `large` to `8xlarge`, and each
     /// family's `16xlarge` (a `12xlarge` has 48 vCPUs and is never the cheapest of a size), the
@@ -710,10 +790,20 @@ mod tests {
         let names: Vec<&str> = FLOORS.iter().map(|(n, ..)| *n).collect();
         assert_eq!(names, SIZES);
         assert_eq!(super::FLOORS, FLOORS.map(|(_, vcpus, gib)| (vcpus, gib)));
+        assert_eq!(WINDOWS_FLOORS, SIZES.map(|size| floor_of(WIN, size)));
+        for platform in ["linux/arm64", "linux/amd64", WIN] {
+            for (place, size) in SIZES.iter().enumerate() {
+                assert_eq!(floors(platform, place), floor_of(platform, size));
+                assert_eq!(floors(platform, place).is_some(), {
+                    instance_type_on(platform, size).is_some()
+                });
+            }
+            assert_eq!(floors(platform, SIZES.len()), None);
+        }
     }
 
     #[test]
-    fn linux_amd64_takes_the_m8a_ladder_from_s_and_windows_amd64_its_end_from_xl() {
+    fn linux_amd64_takes_the_m8a_ladder_from_s_and_windows_amd64_m8a_then_c8a_from_xl() {
         let ladder = |platform: &str| SIZES.map(|s| instance_type_on(platform, s));
         assert_eq!(
             ladder("linux/amd64"),
@@ -735,8 +825,8 @@ mod tests {
                 None,
                 None,
                 Some("m8a.4xlarge"),
-                Some("m8a.8xlarge"),
-                Some("m8a.16xlarge")
+                Some("c8a.8xlarge"),
+                Some("c8a.16xlarge")
             ]
         );
         for size in SIZES {
@@ -839,10 +929,7 @@ mod tests {
         let types = types_on("windows/amd64");
         let mut short = Vec::new();
         for ty in &types {
-            let (vcpus, gib) = match GPU_SPECS.iter().find(|(t, ..)| t == ty) {
-                Some((_, _, _, vcpus, gib)) => (*vcpus, *gib),
-                None => spec(ty),
-            };
+            let (vcpus, gib) = real(ty);
             if vcpus < 16 {
                 short.push(format!("{ty} has {vcpus} vCPUs, under 16"));
             }
@@ -855,10 +942,13 @@ mod tests {
             types,
             [
                 "m8a.4xlarge",
-                "m8a.8xlarge",
-                "m8a.16xlarge",
                 "c8a.8xlarge",
                 "c8a.16xlarge",
+                "m8a.8xlarge",
+                "m8a.16xlarge",
+                "r8a.4xlarge",
+                "r8a.8xlarge",
+                "r8a.16xlarge",
                 "g6.4xlarge",
                 "g6.8xlarge",
                 "g6.16xlarge",
@@ -867,6 +957,66 @@ mod tests {
                 "g6e.16xlarge"
             ]
         );
+    }
+
+    /// What the module says a type has is what AWS's figures say, on every platform (D206 G4f).
+    #[test]
+    fn every_mapped_type_holds_its_real_vcpus_and_memory() {
+        let mut checked = 0;
+        for platform in ["linux/arm64", "linux/amd64", WIN] {
+            for ty in types_on(platform) {
+                assert_eq!(holds(platform, ty), Some(real(ty)), "{platform} {ty}");
+                checked += 1;
+            }
+            assert_eq!(holds(platform, "m8a.12xlarge"), None, "{platform}");
+        }
+        assert_eq!(checked, 7 + 7 + 14);
+    }
+
+    /// The type each lease asks for, written out by hand: a column for no class, `c`, `m`, `r`, `l4` and
+    /// `l40s` (D206 G4, G4f). `-` is none.
+    #[test]
+    fn the_type_asked_is_the_one_written_out_for_every_platform_size_class_and_gpu() {
+        let rows = [
+            (
+                "xl",
+                "m8a.4xlarge - m8a.4xlarge r8a.4xlarge g6.4xlarge g6e.4xlarge",
+            ),
+            (
+                "2xl",
+                "c8a.8xlarge c8a.8xlarge m8a.8xlarge r8a.8xlarge g6.8xlarge g6e.8xlarge",
+            ),
+            (
+                "4xl",
+                "c8a.16xlarge c8a.16xlarge m8a.16xlarge r8a.16xlarge g6.16xlarge g6e.16xlarge",
+            ),
+        ];
+        let asks = [
+            (None, None),
+            (None, Some("c")),
+            (None, Some("m")),
+            (None, Some("r")),
+            (Some("l4"), None),
+            (Some("l40s"), None),
+        ];
+        for size in SIZES.into_iter().chain(["xxl", "3xl", "8xl", "2XL"]) {
+            let row = rows.iter().find(|(s, _)| *s == size);
+            let row = row.map_or("- - - - - -", |(_, row)| row);
+            for (cell, (gpu, class)) in row.split(' ').zip(asks) {
+                let want = (cell != "-").then_some(cell);
+                assert_eq!(
+                    lease_type_on(WIN, size, gpu, class),
+                    want,
+                    "{size} {gpu:?} {class:?}"
+                );
+                // A Linux platform has no GPU type, and none of class c or r.
+                for platform in ["linux/arm64", "linux/amd64", "windows/arm64"] {
+                    if gpu.is_some() || matches!(class, Some("c" | "r")) {
+                        assert_eq!(lease_type_on(platform, size, gpu, class), None);
+                    }
+                }
+            }
+        }
     }
 
     #[test]
@@ -883,6 +1033,7 @@ mod tests {
             assert!(gpu_sizes_on("linux/amd64", gpu).is_empty(), "{gpu}");
         }
         assert!(gpu_sizes_on("windows/amd64", "a10g").is_empty());
+        assert_eq!(types_on(WIN).len(), 14);
         assert_eq!(types_on("linux/arm64").len(), 7);
         assert_eq!(types_on("linux/amd64").len(), 7);
         for platform in ["windows/arm64", "Windows/amd64", ""] {
@@ -899,11 +1050,12 @@ mod tests {
     #[test]
     fn every_mapped_type_meets_its_sizes_floors() {
         for (platform, types) in COLUMNS {
-            for ((size, want_vcpus, want_gib), ty) in FLOORS.iter().zip(types) {
+            for (size, ty) in SIZES.iter().zip(types) {
                 let Some(ty) = ty else { continue };
+                let (want_vcpus, want_gib) = floor_of(platform, size).unwrap();
                 let (vcpus, gib) = spec(ty);
                 assert!(
-                    vcpus >= *want_vcpus && gib >= *want_gib,
+                    vcpus >= want_vcpus && gib >= want_gib,
                     "{platform} {size}: {ty} has {vcpus} vCPUs and {gib} GiB"
                 );
             }
@@ -914,12 +1066,13 @@ mod tests {
     fn every_mapped_type_is_the_cheapest_latest_generation_c_m_or_r_type_meeting_its_floors() {
         for (platform, types) in COLUMNS {
             let families = latest_families(platform);
-            for ((size, want_vcpus, want_gib), ty) in FLOORS.iter().zip(types) {
+            for (size, ty) in SIZES.iter().zip(types) {
                 let Some(ty) = ty else { continue };
+                let (want_vcpus, want_gib) = floor_of(platform, size).unwrap();
                 let cheapest = SPECS
                     .iter()
                     .filter(|row| families.contains(&family(row.0)))
-                    .filter(|row| row.1 >= *want_vcpus && row.2 >= *want_gib)
+                    .filter(|row| row.1 >= want_vcpus && row.2 >= want_gib)
                     .filter_map(|row| price_on(platform, row).map(|p| (p, row.0)))
                     .min()
                     .map(|(_, t)| t);
@@ -1011,8 +1164,8 @@ mod tests {
         for (platform, have_8x, have_4x, smaller) in [
             ("linux/arm64", "m9g.8xlarge", "m9g.4xlarge", &SIZES[..5]),
             ("linux/amd64", "m8a.8xlarge", "m8a.4xlarge", &SIZES[..5]),
-            // windows/amd64 takes no size under xl (D206 G4b).
-            ("windows/amd64", "m8a.8xlarge", "m8a.4xlarge", &SIZES[4..5]),
+            // windows/amd64 takes no size under xl (D206 G4b), and its 2xl is c8a.8xlarge (G4f).
+            ("windows/amd64", "c8a.8xlarge", "m8a.4xlarge", &SIZES[4..5]),
         ] {
             assert_eq!(instance_type_on(platform, "2xl"), Some(have_8x));
             for size in smaller.iter().chain(&["2xl"]) {
@@ -1033,7 +1186,7 @@ mod tests {
         for (platform, ty) in [
             ("linux/arm64", "m9g.8xlarge"),
             ("linux/amd64", "m8a.8xlarge"),
-            ("windows/amd64", "m8a.8xlarge"),
+            ("windows/amd64", "c8a.8xlarge"),
         ] {
             let leases = [
                 on(platform, "pending", "p", Some(NAME), "xl"),
@@ -1051,7 +1204,7 @@ mod tests {
         for (platform, have_16x, have_8x, sizes) in [
             ("linux/arm64", "m9g.16xlarge", "m9g.8xlarge", &SIZES[..]),
             ("linux/amd64", "m8a.16xlarge", "m8a.8xlarge", &SIZES[..]),
-            ("windows/amd64", "m8a.16xlarge", "m8a.8xlarge", &SIZES[4..]),
+            ("windows/amd64", "c8a.16xlarge", "c8a.8xlarge", &SIZES[4..]),
         ] {
             assert_eq!(instance_type_on(platform, "4xl"), Some(have_16x));
             assert_eq!(size_of_type(platform, have_16x), Some("4xl"));
@@ -1073,7 +1226,7 @@ mod tests {
         for (platform, ty) in [
             ("linux/arm64", "m9g.16xlarge"),
             ("linux/amd64", "m8a.16xlarge"),
-            ("windows/amd64", "m8a.16xlarge"),
+            ("windows/amd64", "c8a.16xlarge"),
         ] {
             let key = HostKey::new("p", platform);
             let lease = |size: &str| on(platform, "pending", "p", Some(NAME), size);
@@ -1275,16 +1428,18 @@ mod tests {
         assert_eq!(GPU_TYPES.map(|(model, _)| model), GPUS);
         let mut held = Vec::new();
         for (model, types) in GPU_TYPES {
-            for ((size, want_vcpus, want_gib), ty) in FLOORS.iter().zip(types) {
-                let Some(ty) = ty else {
+            for (size, row) in SIZES.iter().zip(types) {
+                let Some((ty, own_gib)) = row else {
                     assert!(UNDER_XL.contains(size), "{model} {size}");
                     continue;
                 };
+                let (want_vcpus, want_gib) = floor_of(WIN, size).unwrap();
                 let (_, _, _, vcpus, gib) = GPU_SPECS
                     .iter()
                     .find(|(t, m, s, ..)| *t == ty && *m == model && s == size)
                     .unwrap_or_else(|| panic!("{ty} is not {model}'s {size}"));
-                assert!(vcpus >= want_vcpus && gib >= want_gib, "{ty}");
+                assert!(*vcpus == want_vcpus && *gib >= want_gib, "{ty}");
+                assert_eq!(*gib, own_gib, "{ty}");
                 assert_eq!(gpu_type_on(WIN, model, size), Some(ty));
                 held.push(ty);
             }
@@ -1458,7 +1613,7 @@ mod tests {
                 "g6e.8xlarge",
             ),
             // No GPU asked: a plain type, so a GPU host becomes a plain one.
-            (vec![asks("2xl", None, T1)], "m8a.8xlarge"),
+            (vec![asks("2xl", None, T1)], "c8a.8xlarge"),
         ] {
             assert_eq!(target(&leases), Some(want), "{leases:?}");
         }
@@ -1475,6 +1630,10 @@ mod tests {
         assert_eq!(first("0", "2026-12-26T10:00:00Z"), l40s);
         assert_eq!(first("2026-12-26T10:00:00Z", "0"), l4);
         assert_eq!(first("z", "a"), l4);
+        // The same time, the other model first in the file: the file's order, never the models' (plant gp3).
+        let t = "2026-12-26T10:00:00Z";
+        let l40s_first = [asks("xl", Some("l40s"), t), asks("xl", Some("l4"), t)];
+        assert_eq!(target(&l40s_first), l40s);
         // A plain lease older than both chooses no model.
         assert_eq!(
             target(&[
@@ -1524,7 +1683,7 @@ mod tests {
             assert_eq!(resize_target_keyed(&both, &key), Some(m), "{platform}");
         }
     }
-    // ---- v1.15: the class types (D206 G4c) ----------------------------------------------------
+    // ---- v1.15: the class types (D206 G4c, G4f) -----------------------------------------------
 
     /// A `pending` `windows/amd64` lease of `p` asking for `class`.
     fn of_class(size: &str, class: Option<&str>) -> Record {
@@ -1535,55 +1694,39 @@ mod tests {
     }
 
     #[test]
-    fn the_class_table_is_class_c_at_2xl_and_4xl_on_windows_amd64_and_class_m_is_the_column() {
-        assert_eq!(CLASSES, ["c", "m"]);
-        for (class, want) in [
-            (
-                "c",
-                [
-                    None,
-                    None,
-                    None,
-                    None,
-                    None,
-                    Some("c8a.8xlarge"),
-                    Some("c8a.16xlarge"),
-                ],
-            ),
-            (
-                "m",
-                [
-                    None,
-                    None,
-                    None,
-                    None,
-                    Some("m8a.4xlarge"),
-                    Some("m8a.8xlarge"),
-                    Some("m8a.16xlarge"),
-                ],
-            ),
-        ] {
-            assert_eq!(SIZES.map(|s| class_type_on(WIN, class, s)), want, "{class}");
-            assert_eq!(
-                SIZES.map(|s| lease_type_on(WIN, s, None, Some(class))),
-                want,
-                "{class}"
-            );
-        }
+    fn the_class_table_is_c_m_and_r_on_windows_amd64_and_c_has_no_xl() {
+        assert_eq!(CLASSES, ["c", "m", "r"]);
+        assert_eq!(CLASS_TYPES.map(|(class, _)| class), CLASSES);
         assert_eq!(class_sizes_on(WIN, "c"), ["2xl", "4xl"]);
         assert_eq!(class_sizes_on(WIN, "m"), ["xl", "2xl", "4xl"]);
-        assert_eq!(class_ladder_on(WIN), ["c8a.8xlarge", "c8a.16xlarge"]);
-        for (ty, size) in [("c8a.8xlarge", "2xl"), ("c8a.16xlarge", "4xl")] {
+        assert_eq!(class_sizes_on(WIN, "r"), ["xl", "2xl", "4xl"]);
+        // The types that no plain size has, and no other.
+        assert_eq!(
+            class_ladder_on(WIN),
+            [
+                "m8a.8xlarge",
+                "m8a.16xlarge",
+                "r8a.4xlarge",
+                "r8a.8xlarge",
+                "r8a.16xlarge"
+            ]
+        );
+        for (class, size) in CLASSES
+            .iter()
+            .flat_map(|c| class_sizes_on(WIN, c).into_iter().map(move |s| (*c, s)))
+        {
+            let ty = class_type_on(WIN, class, size).unwrap();
             assert!(is_mapped_on(WIN, ty), "{ty}");
             assert_eq!(size_of_type(WIN, ty), Some(size), "{ty}");
             assert_eq!(gpu_of_type(WIN, ty), None, "{ty}");
             assert_eq!(gpu_of_family_on(WIN, ty), None, "{ty}");
         }
-        for not in ["C", "r", "cm", ""] {
+        for not in ["C", "R", "x", "cm", ""] {
             assert_eq!(class_type_on(WIN, not, "2xl"), None, "{not:?}");
             assert!(class_sizes_on(WIN, not).is_empty(), "{not:?}");
         }
-        // A C type of a smaller size has under 64 GiB, so no Windows host is one (D206 G4b).
+        // A C type of a smaller size has under 64 GiB, and an R type of one under 16 vCPUs, so no Windows
+        // host is one (D206 G4b, G4f).
         for ty in [
             "c8a.large",
             "c8a.2xlarge",
@@ -1591,6 +1734,9 @@ mod tests {
             "c8a.12xlarge",
             "c8a.24xlarge",
             "C8a.8xlarge",
+            "r8a.2xlarge",
+            "r8a.12xlarge",
+            "R8a.4xlarge",
         ] {
             assert!(!is_mapped_on(WIN, ty), "{ty}");
         }
@@ -1600,7 +1746,7 @@ mod tests {
     fn no_platform_but_windows_amd64_has_a_class_type() {
         for platform in ["linux/arm64", "linux/amd64", "windows/arm64", ""] {
             assert!(class_ladder_on(platform).is_empty(), "{platform:?}");
-            for ty in ["c8a.8xlarge", "c8a.16xlarge"] {
+            for ty in ["c8a.8xlarge", "c8a.16xlarge", "r8a.4xlarge", "r8a.8xlarge"] {
                 assert!(!is_mapped_on(platform, ty), "{platform:?} {ty}");
                 for size in SIZES {
                     assert!(!meets_on(platform, ty, size), "{platform:?} {ty}");
@@ -1608,6 +1754,7 @@ mod tests {
             }
             for size in SIZES {
                 assert_eq!(class_type_on(platform, "c", size), None, "{platform:?}");
+                assert_eq!(class_type_on(platform, "r", size), None, "{platform:?}");
                 assert_eq!(
                     lease_type_on(platform, size, None, Some("m")),
                     instance_type_on(platform, size),
@@ -1617,140 +1764,123 @@ mod tests {
         }
     }
 
-    /// Each class type has its size's vCPUs and the memory its row says, which is under its size's floor,
-    /// and is of its class's family there; and the platform's column has a type at each of its sizes, which
-    /// [`resize_target_keyed`] falls back to.
+    /// Each class type has its size's vCPUs and the memory its row says, which is its size's floor or more,
+    /// and is of its class's family there; and a class has more memory than the one before it.
     #[test]
     fn every_class_type_has_its_sizes_vcpus_and_the_memory_its_row_says() {
         let mut rows = 0;
-        for (class, types) in CLASS_TYPES {
-            for ((size, vcpus, floor), row) in FLOORS.iter().zip(types) {
+        for (at, (class, types)) in CLASS_TYPES.iter().enumerate() {
+            for (place, row) in types.iter().enumerate() {
+                let size = SIZES[place];
                 let Some((ty, gib)) = row else { continue };
-                assert_eq!(spec(ty), (*vcpus, gib), "{class} {size}: {ty}");
-                assert!(gib < *floor && gib >= 64, "{class} {size}: {ty}");
+                let (vcpus, floor) = floor_of(WIN, size).unwrap();
+                assert_eq!(spec(ty), (vcpus, *gib), "{class} {size}: {ty}");
+                assert!(*gib >= floor, "{class} {size}: {ty}");
                 assert!(family(ty).starts_with(class), "{class} {size}: {ty}");
                 assert!(is_latest_family_on(WIN, family(ty)), "{ty}");
-                assert!(instance_type_on(WIN, size).is_some(), "{class} {size}");
+                if let Some((_, less)) = at.checked_sub(1).and_then(|i| CLASS_TYPES[i].1[place]) {
+                    assert!(*gib > less, "{class} {size}: {ty}");
+                }
                 rows += 1;
             }
         }
-        assert_eq!(rows, 2);
+        assert_eq!(rows, 8);
     }
 
-    /// A `windows/amd64` type, then the sizes at which it meets a lease that asks for no GPU and no
-    /// class or for class `m`, for class `c`, for `l4` and for `l40s`.
-    type Meets = (
-        &'static str,
-        &'static [&'static str],
-        &'static [&'static str],
-        &'static [&'static str],
-        &'static [&'static str],
-    );
-
-    /// Which leases each `windows/amd64` type meets, written out by hand (D206 G4c, G4d, G5). A plain
-    /// `xl` asks for 16 vCPUs and 64 GiB, `2xl` for 32 and 128 and `4xl` for 64 and 256; class `c`'s
-    /// `2xl` for 32 and 64, and its `4xl` for 64 and 128.
-    const TRUTH: [Meets; 11] = [
-        ("m8a.4xlarge", &["xl"], &[], &[], &[]),
-        ("m8a.8xlarge", &["xl", "2xl"], &["2xl"], &[], &[]),
-        (
-            "m8a.16xlarge",
-            &["xl", "2xl", "4xl"],
-            &["2xl", "4xl"],
-            &[],
-            &[],
-        ),
-        ("c8a.8xlarge", &["xl"], &["2xl"], &[], &[]),
-        ("c8a.16xlarge", &["xl", "2xl"], &["2xl", "4xl"], &[], &[]),
-        ("g6.4xlarge", &["xl"], &[], &["xl"], &[]),
-        ("g6.8xlarge", &["xl", "2xl"], &["2xl"], &["xl", "2xl"], &[]),
-        (
-            "g6.16xlarge",
-            &["xl", "2xl", "4xl"],
-            &["2xl", "4xl"],
-            &["xl", "2xl", "4xl"],
-            &[],
-        ),
-        ("g6e.4xlarge", &["xl"], &[], &[], &["xl"]),
-        ("g6e.8xlarge", &["xl", "2xl"], &["2xl"], &[], &["xl", "2xl"]),
-        (
-            "g6e.16xlarge",
-            &["xl", "2xl", "4xl"],
-            &["2xl", "4xl"],
-            &[],
-            &["xl", "2xl", "4xl"],
-        ),
-    ];
-
-    #[test]
-    fn a_windows_host_meets_a_lease_by_its_vcpus_its_memory_and_its_gpu() {
-        assert_eq!(
-            TRUTH.map(|(ty, ..)| ty).to_vec(),
-            types_on(WIN),
-            "The table has a row for every type"
-        );
-        // A size no table has, among them, is met by nothing.
-        let sizes = SIZES.into_iter().chain(["xxl", "3xl", "8xl", "2XL", "4XL"]);
-        for size in sizes {
-            for (ty, plain, c, l4, l40s) in TRUTH {
-                for (gpu, class, met) in [
-                    (None, None, plain),
-                    (None, Some("m"), plain),
-                    (None, Some("c"), c),
-                    (Some("l4"), None, l4),
-                    (Some("l40s"), None, l40s),
-                    (None, Some("r"), &[][..]),
-                ] {
-                    assert_eq!(
-                        meets_lease_on(WIN, ty, size, gpu, class),
-                        met.contains(&size),
-                        "{ty} {size} {gpu:?} {class:?}"
-                    );
-                }
+    /// Every lease on `windows/amd64`: its size, its GPU and its class, one that no run could place
+    /// (class `c` at `xl`) included.
+    fn every_lease() -> Vec<(&'static str, Option<&'static str>, Option<&'static str>)> {
+        let mut leases = Vec::new();
+        for size in ["xl", "2xl", "4xl"] {
+            for class in [None, Some("c"), Some("m"), Some("r")] {
+                leases.push((size, None, class));
+            }
+            for gpu in GPUS {
+                leases.push((size, Some(gpu), None));
             }
         }
+        leases
     }
 
-    /// The table's answers are those of AWS's own figures for each type, a `g6e`'s larger memory
-    /// included, so taking its size's floor for it changes none.
-    #[test]
-    fn what_a_type_meets_is_what_its_real_vcpus_and_memory_meet() {
-        let real = |ty: &str| match GPU_SPECS.iter().find(|(t, ..)| *t == ty) {
-            Some((_, _, _, vcpus, gib)) => (*vcpus, *gib),
-            None => spec(ty),
+    /// Whether a host of `have` meets the lease, by AWS's figures alone (D206 G4f, G5): a lease with no class
+    /// asks its size's floors, one with a class the figures of its class's type, and a GPU lease its own
+    /// model with its size's vCPUs or more.
+    fn oracle(have: &str, size: &str, gpu: Option<&str>, class: Option<&str>) -> bool {
+        let (vcpus, gib) = real(have);
+        let (floor_vcpus, floor_gib) = floor_of(WIN, size).unwrap();
+        let model = GPU_SPECS.iter().find(|(t, ..)| *t == have).map(|r| r.1);
+        if gpu.is_some() {
+            return model == gpu && vcpus >= floor_vcpus;
+        }
+        let want_gib = match class {
+            None => Some(floor_gib),
+            // 2, 4 and 8 GiB for each vCPU of the size, and no C type under 64 GiB.
+            Some("c") => Some(floor_vcpus * 2).filter(|gib| *gib >= 64),
+            Some("m") => Some(floor_vcpus * 4),
+            Some(_) => Some(floor_vcpus * 8),
         };
-        for platform in ["linux/arm64", "linux/amd64", WIN] {
-            for have in types_on(platform) {
-                for size in SIZES {
-                    for class in [None, Some("m"), Some("c")] {
-                        let want = lease_type_on(platform, size, None, class).is_some_and(|t| {
-                            let ((v, g), (want_v, want_g)) = (real(have), real(t));
-                            v >= want_v && g >= want_g
-                        });
-                        assert_eq!(
-                            meets_lease_on(platform, have, size, None, class),
-                            want,
-                            "{platform} {have} {size} {class:?}"
-                        );
-                    }
-                }
-            }
-        }
+        vcpus >= floor_vcpus && want_gib.is_some_and(|want| gib >= want)
     }
 
-    /// On each Linux platform a host meets a lease when its size is at or after the lease's, as before.
     #[test]
-    fn a_linux_host_meets_every_size_up_to_its_own() {
-        for (platform, types) in &COLUMNS[..2] {
-            for (have, ty) in types.iter().enumerate() {
-                for (want, size) in SIZES.iter().enumerate() {
-                    assert_eq!(
-                        meets_on(platform, ty.unwrap(), size),
-                        have >= want,
-                        "{platform} {ty:?} {size}"
-                    );
+    fn a_windows_host_meets_a_lease_by_its_own_vcpus_its_own_memory_and_its_gpu() {
+        let mut met = 0;
+        for have in types_on(WIN) {
+            for (size, gpu, class) in every_lease() {
+                let want = oracle(have, size, gpu, class);
+                assert_eq!(
+                    meets_lease_on(WIN, have, size, gpu, class),
+                    want,
+                    "{have} {size} {gpu:?} {class:?}"
+                );
+                met += usize::from(want);
+            }
+            // A size or a class no table has is met by nothing.
+            for size in ["l", "xxl", "3xl", "8xl", "2XL", "4XL", ""] {
+                for class in [None, Some("c"), Some("m"), Some("r")] {
+                    assert!(!meets_lease_on(WIN, have, size, None, class), "{size}");
                 }
             }
+            for class in ["x", "R", ""] {
+                assert!(!meets_lease_on(WIN, have, "xl", None, Some(class)));
+            }
+        }
+        assert!(met > 0);
+    }
+
+    /// The contract's named examples, written out one by one (D206 G4f).
+    #[test]
+    fn the_named_hosts_meet_the_leases_written_out() {
+        for (have, size, class, met) in [
+            ("c8a.8xlarge", "2xl", None, true),
+            ("c8a.8xlarge", "2xl", Some("c"), true),
+            ("c8a.8xlarge", "2xl", Some("m"), false),
+            ("m8a.8xlarge", "2xl", None, true),
+            ("m8a.8xlarge", "2xl", Some("c"), true),
+            ("m8a.8xlarge", "2xl", Some("m"), true),
+            ("m8a.8xlarge", "xl", Some("r"), true),
+            ("m8a.8xlarge", "2xl", Some("r"), false),
+            ("m8a.4xlarge", "xl", Some("r"), false),
+            ("m8a.16xlarge", "4xl", Some("r"), false),
+            ("g6.8xlarge", "2xl", Some("m"), true),
+            ("g6e.4xlarge", "xl", Some("r"), true),
+            ("r8a.4xlarge", "xl", None, true),
+            ("r8a.4xlarge", "xl", Some("m"), true),
+            ("r8a.4xlarge", "xl", Some("r"), true),
+            ("r8a.4xlarge", "2xl", None, false),
+            ("r8a.4xlarge", "2xl", Some("c"), false),
+            ("r8a.4xlarge", "2xl", Some("m"), false),
+            ("r8a.4xlarge", "2xl", Some("r"), false),
+        ] {
+            assert_eq!(
+                meets_lease_on(WIN, have, size, None, class),
+                met,
+                "{have} {size} {class:?}"
+            );
+        }
+        // An R host has no GPU, whatever its memory.
+        for gpu in GPUS {
+            assert!(!meets_lease_on(WIN, "r8a.16xlarge", "xl", Some(gpu), None));
         }
     }
 
@@ -1759,11 +1889,15 @@ mod tests {
         for (platform, ty, size, want) in [
             (WIN, "m8a.4xlarge", "2xl", true),
             (WIN, "g6.4xlarge", "2xl", true),
-            // Of the size asked, with less memory.
+            (WIN, "r8a.4xlarge", "2xl", true),
+            // Of the size asked, with less memory than a class can ask.
             (WIN, "c8a.8xlarge", "2xl", false),
+            (WIN, "m8a.8xlarge", "2xl", false),
+            (WIN, "m8a.4xlarge", "xl", false),
             (WIN, "m8a.8xlarge", "xl", false),
             (WIN, "m8a.8xlarge", "4xl", true),
             (WIN, "c8a.8xlarge", "4xl", true),
+            (WIN, "r8a.8xlarge", "4xl", true),
             (WIN, "c8a.16xlarge", "4xl", false),
             ("linux/arm64", "m9g.8xlarge", "4xl", true),
             ("linux/arm64", "m9g.16xlarge", "4xl", false),
@@ -1777,83 +1911,164 @@ mod tests {
         }
     }
 
-    /// The type the waiting leases set, with none that asks for a GPU, whichever stands first in the
-    /// file (D206 G4c).
+    /// The smallest type of `types`, by AWS's vCPUs and then GiB, that `meets`, or `None`.
+    fn smallest(types: &[&'static str], meets: impl Fn(&str) -> bool) -> Option<&'static str> {
+        types
+            .iter()
+            .copied()
+            .filter(|t| meets(t))
+            .min_by_key(|t| real(t))
+    }
+
+    /// The types of `windows/amd64` with no GPU.
+    fn plain_types() -> Vec<&'static str> {
+        let types = types_on(WIN);
+        types.into_iter().filter(|t| !t.starts_with('g')).collect()
+    }
+
+    /// The type each lease with no GPU sets by itself, and each two of them together, in either order: the
+    /// smallest that meets both, an R type only when one asks class `r` (D206 G4f).
     #[test]
-    fn a_waiting_class_c_lease_sets_its_type_only_when_every_waiting_lease_fits_it() {
-        let c = || of_class("2xl", Some("c"));
-        let c4 = || of_class("4xl", Some("c"));
-        let m = |size: &str| of_class(size, Some("m"));
-        let plain = |size: &str| of_class(size, None);
+    fn two_waiting_leases_with_no_gpu_set_the_smallest_type_that_meets_both() {
+        let types = plain_types();
+        assert_eq!(types.len(), 8);
+        let leases: Vec<_> = every_lease()
+            .into_iter()
+            .filter(|(size, gpu, class)| gpu.is_none() && !(*size == "xl" && *class == Some("c")))
+            .collect();
+        assert_eq!(leases.len(), 11);
+        for (size, _, class) in &leases {
+            assert_eq!(
+                target(&[of_class(size, *class)]),
+                lease_type_on(WIN, size, None, *class),
+                "{size} {class:?}"
+            );
+        }
+        for (a_size, _, a_class) in &leases {
+            for (b_size, _, b_class) in &leases {
+                let what = format!("{a_size} {a_class:?} beside {b_size} {b_class:?}");
+                let pair = [of_class(a_size, *a_class), of_class(b_size, *b_class)];
+                let got = target(&pair).unwrap();
+                let both = |t: &str| {
+                    oracle(t, a_size, None, *a_class) && oracle(t, b_size, None, *b_class)
+                };
+                assert!(both(got), "{what}: {got}");
+                assert_eq!(Some(got), smallest(&types, both), "{what}");
+                for t in &types {
+                    assert!(!both(t) || real(t) >= real(got), "{what}: {t} is smaller");
+                }
+                let asks_r = [a_class, b_class].contains(&&Some("r"));
+                assert!(asks_r || !got.starts_with('r'), "{what}: {got}");
+            }
+        }
+    }
+
+    /// The type the waiting leases set, with none that asks for a GPU, written out, whichever stands first in
+    /// the file (D206 G4f).
+    #[test]
+    fn the_waiting_leases_named_set_the_type_written_out() {
+        let of = of_class;
+        let (c, m, r) = (Some("c"), Some("m"), Some("r"));
         for (leases, want) in [
-            (vec![c()], "c8a.8xlarge"),
-            (vec![c(), c()], "c8a.8xlarge"),
-            (vec![c(), plain("xl")], "c8a.8xlarge"),
-            (vec![c(), m("xl")], "c8a.8xlarge"),
-            (vec![c(), plain("xl"), m("xl")], "c8a.8xlarge"),
-            (vec![c(), plain("2xl")], "m8a.8xlarge"),
-            (vec![c(), m("2xl")], "m8a.8xlarge"),
-            (vec![c(), plain("xl"), plain("2xl")], "m8a.8xlarge"),
-            // At `4xl` (D206 G4d): the larger class type meets a plain 2xl, and never a plain 4xl.
-            (vec![c4()], "c8a.16xlarge"),
-            (vec![c4(), c()], "c8a.16xlarge"),
-            (vec![c4(), plain("xl")], "c8a.16xlarge"),
-            (vec![c4(), plain("2xl")], "c8a.16xlarge"),
-            (vec![c4(), m("2xl")], "c8a.16xlarge"),
-            (vec![c4(), c(), plain("2xl"), m("xl")], "c8a.16xlarge"),
-            (vec![c4(), plain("4xl")], "m8a.16xlarge"),
-            (vec![c4(), m("4xl")], "m8a.16xlarge"),
-            (vec![c4(), plain("2xl"), plain("4xl")], "m8a.16xlarge"),
-            (vec![c(), plain("4xl")], "m8a.16xlarge"),
-            (vec![c(), m("4xl")], "m8a.16xlarge"),
-            (vec![plain("4xl"), plain("xl")], "m8a.16xlarge"),
-            // With no lease of class c, never its type.
-            (vec![plain("xl"), plain("2xl")], "m8a.8xlarge"),
-            (vec![m("2xl")], "m8a.8xlarge"),
-            (vec![m("xl"), plain("xl")], "m8a.4xlarge"),
-            // One at a size its class has no type for, as a hand edit could store, sets nothing.
-            (vec![of_class("xl", Some("c")), plain("xl")], "m8a.4xlarge"),
+            // The contract's own three.
+            (vec![of("2xl", None), of("xl", r)], "m8a.8xlarge"),
+            (vec![of("2xl", c), of("xl", r)], "m8a.8xlarge"),
+            (vec![of("2xl", r), of("4xl", None)], "m8a.16xlarge"),
+            (vec![of("2xl", c), of("2xl", c)], "c8a.8xlarge"),
+            (vec![of("2xl", c), of("xl", None)], "c8a.8xlarge"),
+            (vec![of("2xl", c), of("2xl", None)], "c8a.8xlarge"),
+            (vec![of("2xl", c), of("2xl", m)], "m8a.8xlarge"),
+            (vec![of("2xl", None), of("2xl", m)], "m8a.8xlarge"),
+            (vec![of("xl", None), of("2xl", None)], "c8a.8xlarge"),
+            (vec![of("xl", m), of("xl", None)], "m8a.4xlarge"),
+            (vec![of("xl", r), of("xl", None)], "r8a.4xlarge"),
+            (vec![of("xl", r), of("xl", m)], "r8a.4xlarge"),
+            (vec![of("2xl", r), of("2xl", m)], "r8a.8xlarge"),
+            (vec![of("4xl", r), of("xl", None)], "r8a.16xlarge"),
+            (vec![of("4xl", None), of("2xl", m)], "c8a.16xlarge"),
+            (vec![of("4xl", None), of("xl", r)], "c8a.16xlarge"),
+            (vec![of("4xl", c), of("4xl", m)], "m8a.16xlarge"),
+            // Three, and one at a size its class has no type for, as a hand edit could store, which counts
+            // for nothing.
+            (
+                vec![of("2xl", c), of("xl", r), of("4xl", None)],
+                "c8a.16xlarge",
+            ),
+            (
+                vec![of("xl", None), of("2xl", m), of("xl", r)],
+                "m8a.8xlarge",
+            ),
+            (vec![of("xl", c), of("xl", None)], "m8a.4xlarge"),
         ] {
             assert_eq!(target(&leases), Some(want), "{leases:?}");
             let reversed: Vec<Record> = leases.iter().rev().cloned().collect();
             assert_eq!(target(&reversed), Some(want), "{reversed:?}");
         }
-        assert_eq!(target(&[of_class("xl", Some("c"))]), None);
+        assert_eq!(target(&[of("xl", c)]), None);
         // A lease that no longer waits, or waits elsewhere, counts for nothing.
         let ready = Record {
             state: "ready".to_string(),
-            ..plain("2xl")
+            ..of("2xl", m)
         };
         let other = Record {
             project: "q".to_string(),
-            ..plain("2xl")
+            ..of("2xl", r)
         };
-        assert_eq!(target(&[ready, c(), other]), Some("c8a.8xlarge"));
+        assert_eq!(target(&[ready, of("2xl", c), other]), Some("c8a.8xlarge"));
     }
 
-    /// With a GPU lease waiting, its model's type, and a class lease counts by its size as a plain one
-    /// does (D206 G5), whichever stands first.
+    /// With a GPU lease waiting, every lease with none beside it: the smallest type of its model that meets
+    /// both, and where none does, the model's type at the larger of the two sizes (D206 G4f, G5).
     #[test]
-    fn a_class_lease_beside_a_gpu_lease_sets_its_size_and_never_takes_the_gpu_off() {
-        let gpu = |size: &str, model: &str| asks(size, Some(model), "2026-12-26T11:00:00Z");
+    fn a_gpu_lease_beside_one_with_none_sets_its_models_smallest_type_that_meets_both() {
+        let place = |size: &str| SIZES.iter().position(|s| *s == size).unwrap();
+        let larger = |a, b| if place(a) >= place(b) { a } else { b };
+        let mut fell_back = Vec::new();
+        for (gpu_size, gpu, _) in every_lease().into_iter().filter(|l| l.1.is_some()) {
+            let model = gpu.unwrap();
+            for (size, _, class) in every_lease().into_iter().filter(|l| l.1.is_none()) {
+                if size == "xl" && class == Some("c") {
+                    continue;
+                }
+                let what = format!("{model} {gpu_size} beside {size} {class:?}");
+                let types: Vec<&str> = GPU_SPECS
+                    .iter()
+                    .filter(|r| r.1 == model)
+                    .map(|r| r.0)
+                    .collect();
+                let both = |t: &str| oracle(t, gpu_size, gpu, None) && oracle(t, size, None, class);
+                let want = smallest(&types, both).unwrap_or_else(|| {
+                    fell_back.push((model, size, class));
+                    let largest = larger(gpu_size, size);
+                    GPU_SPECS
+                        .iter()
+                        .find(|r| r.1 == model && r.2 == largest)
+                        .unwrap()
+                        .0
+                });
+                let lease = of_class(size, class);
+                let waits = asks(gpu_size, gpu, "2026-12-26T11:00:00Z");
+                assert_eq!(
+                    target(&[lease.clone(), waits.clone()]),
+                    Some(want),
+                    "{what}"
+                );
+                assert_eq!(target(&[waits, lease]), Some(want), "{what}");
+            }
+        }
+        // Only class r at 4xl has more memory than every g6: once for each size of the l4 lease.
+        assert_eq!(fell_back, [("l4", "4xl", Some("r")); 3]);
+        // The named ones, written out.
+        let l4 = |size: &str| asks(size, Some("l4"), "2026-12-26T11:00:00Z");
         for (leases, want) in [
-            ([of_class("2xl", Some("c")), gpu("xl", "l4")], "g6.8xlarge"),
-            (
-                [of_class("2xl", Some("c")), gpu("xl", "l40s")],
-                "g6e.8xlarge",
-            ),
-            ([of_class("2xl", Some("c")), gpu("2xl", "l4")], "g6.8xlarge"),
-            ([of_class("4xl", Some("c")), gpu("xl", "l4")], "g6.16xlarge"),
-            (
-                [of_class("2xl", Some("c")), gpu("4xl", "l40s")],
-                "g6e.16xlarge",
-            ),
-            ([of_class("2xl", Some("m")), gpu("xl", "l4")], "g6.8xlarge"),
-            ([of_class("xl", Some("m")), gpu("xl", "l4")], "g6.4xlarge"),
+            ([l4("xl"), of_class("xl", Some("r"))], "g6.8xlarge"),
+            ([l4("xl"), of_class("2xl", None)], "g6.8xlarge"),
+            ([l4("xl"), of_class("2xl", Some("c"))], "g6.8xlarge"),
+            ([l4("xl"), of_class("2xl", Some("r"))], "g6.16xlarge"),
+            ([l4("xl"), of_class("4xl", Some("r"))], "g6.16xlarge"),
+            ([l4("xl"), of_class("xl", Some("m"))], "g6.4xlarge"),
         ] {
             assert_eq!(target(&leases), Some(want), "{leases:?}");
-            let [a, b] = leases;
-            assert_eq!(target(&[b, a]), Some(want));
         }
     }
 }

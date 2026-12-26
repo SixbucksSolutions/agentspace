@@ -52,7 +52,7 @@ sections around them, where D56 to D63 left the point open, were ruled the same 
 and are cited the same way with it. **The release log ([The release log](#the-release-log)),
 which D59 and D63 call for and the dev lead's pin P16 settles, is cited the same way.**
 
-**Size classes (v0.09, D64 to D71).** A lease names a size, a floor of vCPUs and memory (D65),
+**Size classes (v0.09, D64 to D71).** A lease names a size, a minimum of vCPUs and memory (D65),
 and the EC2 driver maps it to one instance type ([driver.md, Sizes and instance
 types](driver.md#sizes-and-instance-types)).
 This page owns one new fact for it: the host registry's record member `instance_type`, the
@@ -642,7 +642,7 @@ differences:
   `create --gpu`, in every state, and on no other (D206 G2). Its rules are in
   [What a GPU lease adds](#what-a-gpu-lease-adds).
 - **`class`**, from v1.15, is the lease document's member of that name
-  ([lease-api.md](lease-api.md#fields)), `c` or `m`, on the record of every lease created with
+  ([lease-api.md](lease-api.md#fields)), `c`, `m` or `r`, on the record of every lease created with
   `create --class`, in every state, and on no other (D206 G4c). Its rules are in
   [What a class lease adds](#what-a-class-lease-adds).
 - **`label`**, from v1.15, is the lease document's member of that name
@@ -1142,9 +1142,9 @@ program then does).
 wrote, byte for byte.
 
 **`class`** is the lease document's member of that name ([lease-api.md](lease-api.md#fields)):
-- **It is `c` or `m`, and nothing else.** `null` and any other value make the file not valid
+- **It is `c`, `m` or, from #0594 (D206 G4f), `r`, and nothing else.** `null` and any other value make the file not valid
   ([The lease state file](#the-lease-state-file)). **A reader MUST read a missing member as no class asked**,
-  which is judged as `m`, and MUST NOT write `m` in its place.
+  which is judged by the size's own minimum (D206 G4f), and MUST NOT write `m` in its place.
 - **It stands right after `size`**, and before `ttl_seconds`. This fixes a record's bytes; a reader MUST
   NOT depend on member order.
 - **A record that holds it holds no `gpu`, `sized_for`, `plan`, `plan_source` or `resident`**, since `--class`
@@ -1158,6 +1158,7 @@ of v1.15 among them, and the file's `version` stays `0`. So the install rules of
 too: **the keeper program MUST be running on a build that knows `class` before the first class lease is made,
 and a build that does not know it MUST NOT be installed again while any record holds one**
 ([operator.md, A lease state file that holds a GPU lease](operator.md#a-lease-state-file-that-holds-a-gpu-lease)).
+**A build made from #0574 on and before #0594 refuses a `class` of `r` in the same way**, and the same rules hold for it.
 
 ### What a label adds
 
@@ -1871,9 +1872,9 @@ it:
        that file's records, or none when it gives none** (D71's pin; [driver.md, Sizes and instance
        types](driver.md#sizes-and-instance-types)). `resize_target` counts only the project's
        `pending` records whose `driver` is the EC2 driver's name and whose size is in `SIZES`, the
-       leases a run would place (pins P18 and P20), and from v1.15 gives a GPU type when one of them
-       asks for a GPU (D206 G5), or a class type when one of them asks for that class and every one of
-       them fits it (D206 G4c).
+       leases a run would place (pins P18 and P20), and from v1.15 gives on `windows/amd64` the smallest
+       type that meets every one of them, of a GPU's when one of them asks for a GPU (D206 G5, G4c,
+       G4f).
   4. **It releases the lease state lock, and only then calls AWS**, holding no lock of this page's
      but its own during the calls.
   5. **Once the stack's deploy has succeeded, it writes the type `describe-stacks` reads back**,

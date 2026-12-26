@@ -1,0 +1,12 @@
+diff --git a/crates/agentspace-driver-ec2/src/sizes.rs b/crates/agentspace-driver-ec2/src/sizes.rs
+index d14ef1b..ad53e43 100644
+--- a/crates/agentspace-driver-ec2/src/sizes.rs
++++ b/crates/agentspace-driver-ec2/src/sizes.rs
+@@ -416,7 +416,6 @@ pub fn class_ladder_on(platform: &str) -> Vec<&'static str> {
+         .flatten()
+         .flatten()
+         .map(|(instance_type, _)| *instance_type)
+-        .filter(|t| column_place(platform, t).is_none())
+         .collect()
+ }
+ 

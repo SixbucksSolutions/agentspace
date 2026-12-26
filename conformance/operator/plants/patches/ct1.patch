@@ -1,13 +1,17 @@
 diff --git a/crates/agentspace-driver-ec2/src/sizes.rs b/crates/agentspace-driver-ec2/src/sizes.rs
-index 94f83cb..1e9bf7b 100644
+index d14ef1b..30c2281 100644
 --- a/crates/agentspace-driver-ec2/src/sizes.rs
 +++ b/crates/agentspace-driver-ec2/src/sizes.rs
-@@ -512,7 +512,7 @@ pub fn resize_target_keyed(leases: &[Record], key: &HostKey) -> Option<&'static
-     waiting()
-         .filter(|r| r.size == size)
-         .filter_map(|r| class_type_on(platform, r.class.as_deref()?, size))
--        .find(|t| waiting().all(|r| meets_lease_on(platform, t, &r.size, None, r.class.as_deref())))
-+        .next()
-         .or_else(|| instance_type_on(platform, size))
- }
- 
+@@ -585,6 +585,12 @@ pub fn resize_target_keyed(leases: &[Record], key: &HostKey) -> Option<&'static
+     // The leases that set the type: those with no GPU, and those of the model.
+     let counted = || waiting().filter(|r| r.gpu.is_none() || r.gpu.as_deref() == model);
+     let largest = counted().filter_map(|r| size_place(&r.size)).max()?;
++    if model.is_none()
++        && let Some(t) =
++            counted().find_map(|r| class_type_on(platform, r.class.as_deref()?, &r.size))
++    {
++        return Some(t);
++    }
+     let meets_all = |t: &str| {
+         counted().all(|r| {
+             let (gpu, class) = (r.gpu.as_deref(), r.class.as_deref());

@@ -326,7 +326,7 @@ fn help_prints_lf_line_endings_only() {
 }
 
 /// The parts of `create`'s help that changed in v0.12 (D93; pin P24), in v1.0 (D131: `xs`) and in
-/// v1.15 (D206 G1 and G4c: `--gpu` and `--class`; D210 Y9: `--label`), written out from the text pins,
+/// v1.15 (D206 G1, G4c and G4f: `--gpu` and `--class`; D210 Y9: `--label`), written out from the text pins,
 /// not read from the doc, so that a doc and a program that drifted together would still be caught. Each
 /// is its lines, joined with a line feed.
 const CREATE_HELP_PARTS: [&[&str]; 7] = [
@@ -351,15 +351,18 @@ const CREATE_HELP_PARTS: [&[&str]; 7] = [
         "  --size <size>         Default m, or xl on windows/amd64 or with --gpu, or 2xl with",
         // The largest size on every platform is 4xl (D206 G4d).
         "                        --class c. One of xs, s, m, l, xl, 2xl or 4xl: at least 2, 2,",
-        "                        4, 8, 16, 32 or 64 vCPUs and 4, 8, 16, 32, 64, 128 or 256 GiB,",
-        "                        or with --class c 64 GiB at 2xl and 128 GiB at 4xl.",
-        "                        windows/amd64 takes xl, 2xl and 4xl alone.",
+        "                        4, 8, 16, 32 or 64 vCPUs and 4, 8, 16, 32, 64, 128 or 256 GiB.",
+        // The Windows sizes' own minimums, and what a class adds (D206 G4f).
+        "                        windows/amd64 takes xl, 2xl and 4xl alone, with at least 64, 64",
+        "                        or 128 GiB. A size is a minimum; a class asks for more memory.",
         "  --gpu <model>         A GPU for the lease: l4 or l40s. Needs --platform windows/amd64",
         "                        and size xl, 2xl or 4xl. Not with --plan, --board, --epic or",
         "                        --resident.",
-        "  --class <class>       How much memory each vCPU has: m, the default, has 4 GiB, and c",
-        "                        has 2 GiB. Needs --platform windows/amd64, and c needs size 2xl",
-        "                        or 4xl. Not with --gpu, --plan, --board, --epic or --resident.",
+        "  --class <class>       The memory the lease asks for, at the least: c, 64 GiB at 2xl or",
+        "                        128 at 4xl; m, 64, 128 or 256 at xl, 2xl or 4xl; r, 128, 256 or",
+        "                        512. With none, the size's own minimum. Needs --platform",
+        "                        windows/amd64, and c needs size 2xl or 4xl. Not with --gpu,",
+        "                        --plan, --board, --epic or --resident.",
         // The `--plan` row of the architect's ruling R7 (D131's floor of `m` for 3 or more agents).
         "  --plan <file>         Size the lease for a plan: a JSON file of turns, stories and",
         "                        subagents. Picks the smallest size that holds its busiest turn,",
@@ -384,8 +387,8 @@ const CREATE_HELP_PARTS: [&[&str]; 7] = [
         "the sizes xs, s, m, l, xl, 2xl and 4xl, and windows/amd64 with agent-windows, at",
         "xl, 2xl and 4xl, since every Windows host has at least 64 GiB of memory.",
         "A GPU, l4 or l40s, is met on windows/amd64 alone, at xl, 2xl and 4xl.",
-        "A class, c or m, is met on windows/amd64 alone: c at 2xl and 4xl, and m at xl,",
-        "2xl and 4xl.",
+        "A class, c, m or r, is met on windows/amd64 alone: c at 2xl and 4xl, and m and",
+        "r at xl, 2xl and 4xl.",
         "Any other well-formed value gives an unsatisfiable lease, never a substitute.",
         "So does a plan whose busiest turn, or the turn --turn names, no size holds.",
     ],
@@ -434,6 +437,10 @@ fn create_help_holds_the_v0_12_v1_0_v1_13_and_v1_15_parts_byte_for_byte() {
         // v1.13's to v1.15's before `4xl` (D206 G4d).
         "xl or 2xl",
         "xl and 2xl",
+        // v1.15's before class `r` and the Windows sizes' own minimums (D206 G4f).
+        "or with --class c 64 GiB",
+        "How much memory each vCPU has",
+        "c or m",
     ] {
         assert!(!text.contains(old), "The help still holds {old:?}");
     }

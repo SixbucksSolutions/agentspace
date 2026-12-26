@@ -227,8 +227,8 @@ pub(crate) fn holds_host(leases: &[Lease], key: &HostKey, now: i64) -> bool {
 /// **From v1.15 the host meets a lease by its GPU too** (D206 G5; [`meets_lease_on`]): "smaller" in
 /// rows 5 and 6 includes a host with no GPU, or the other model, for a lease that asks for one, and
 /// "larger" in rows 4 and 6 a GPU host for a plain lease up to its size. **It meets a lease that asks
-/// for no GPU by its vCPUs and its memory** (D206 G4c), so "smaller" includes a host of class `c` for a
-/// lease of its size that asks for none.
+/// for no GPU by its vCPUs and its memory** (D206 G4c, G4f), so "smaller" includes a host of the lease's
+/// size with less memory than the lease's class asks.
 ///
 /// **From v1.05, row 3 is split by D153 F1 and D156 T4:** a lease exactly the record's size is
 /// placed at once only while another live `ready` lease of the project on the platform holds the
@@ -320,22 +320,24 @@ fn decide_on_ready(
 /// The `no_capacity` message for a lease that a host of `instance_type` on `platform` does not meet
 /// while another live `ready` lease holds it: place's row 5 and `place_pending`'s step 3.4 both take
 /// it from here. It is D206 G5's when the lease asks for a GPU and the host has none or the other
-/// model; D206 G4c's when the lease asks for none and the host is of its size or a larger one, so that
-/// what it lacks is memory; and D66's otherwise, a GPU lease that is larger than a host of its own model
-/// included.
+/// model; D206 G4f's, which names the class, when the lease asks for one and the host is of its size or a
+/// larger one, so that what it lacks is memory; and D66's otherwise, a GPU lease that is larger than a host
+/// of its own model included. A lease that asks for neither gets D66's alone, since every host of its size
+/// or a larger one meets it.
 pub(crate) fn no_capacity_held(
     platform: &str,
     instance_type: &str,
     project: &str,
     size: &str,
     gpu: Option<&str>,
+    class: Option<&str>,
 ) -> String {
-    match gpu {
-        Some(gpu) if gpu_of_type(platform, instance_type) != Some(gpu) => {
+    match (gpu, class) {
+        (Some(gpu), _) if gpu_of_type(platform, instance_type) != Some(gpu) => {
             no_capacity_without_gpu(project, size, gpu)
         }
-        None if !is_smaller_on(platform, instance_type, size) => {
-            no_capacity_less_memory(project, size)
+        (None, Some(class)) if !is_smaller_on(platform, instance_type, size) => {
+            no_capacity_less_memory(project, size, class)
         }
         _ => no_capacity_at_size(project, size),
     }
@@ -349,7 +351,14 @@ fn refused(req: &PlaceRequest, host: &Host) -> Placed {
     Placed::Unsatisfiable {
         reasons: vec![Reason {
             code: "no_capacity",
-            message: no_capacity_held(req.platform, instance_type, req.project, req.size, req.gpu),
+            message: no_capacity_held(
+                req.platform,
+                instance_type,
+                req.project,
+                req.size,
+                req.gpu,
+                req.class,
+            ),
         }],
     }
 }
@@ -3364,8 +3373,9 @@ mod tests {
             ("c8a.8xlarge", "2xl", Some("c"), Ready),
             ("c8a.8xlarge", "xl", None, Ready),
             ("c8a.8xlarge", "xl", Some("m"), Ready),
-            ("c8a.8xlarge", "2xl", None, Refused),
+            ("c8a.8xlarge", "2xl", None, Ready),
             ("c8a.8xlarge", "2xl", Some("m"), Refused),
+            ("c8a.8xlarge", "xl", Some("r"), Refused),
             ("m8a.4xlarge", "2xl", Some("c"), Refused),
             ("m8a.8xlarge", "2xl", Some("c"), Ready),
             ("m8a.8xlarge", "2xl", Some("m"), Ready),
@@ -3373,13 +3383,30 @@ mod tests {
             ("g6e.4xlarge", "2xl", Some("c"), Refused),
             ("g6.8xlarge", "2xl", Some("c"), Ready),
             ("g6e.8xlarge", "2xl", Some("c"), Ready),
-            // At `4xl` (D206 G4d): 64 vCPUs, and 128 GiB for class c against 256.
+            // Class r asks for 128 GiB at xl and 256 at 2xl (D206 G4f): an M host has that of the size
+            // below, never of its own.
+            ("m8a.4xlarge", "xl", Some("r"), Refused),
+            ("m8a.8xlarge", "xl", Some("r"), Ready),
+            ("m8a.8xlarge", "2xl", Some("r"), Refused),
+            ("m8a.16xlarge", "2xl", Some("r"), Ready),
+            ("m8a.16xlarge", "4xl", Some("r"), Refused),
+            ("r8a.4xlarge", "xl", None, Ready),
+            ("r8a.4xlarge", "xl", Some("m"), Ready),
+            ("r8a.4xlarge", "xl", Some("r"), Ready),
+            ("r8a.4xlarge", "2xl", None, Refused),
+            ("r8a.4xlarge", "2xl", Some("c"), Refused),
+            ("r8a.16xlarge", "4xl", Some("r"), Ready),
+            ("g6.4xlarge", "xl", Some("r"), Refused),
+            ("g6.8xlarge", "2xl", Some("m"), Ready),
+            ("g6e.4xlarge", "xl", Some("r"), Ready),
+            ("g6e.8xlarge", "2xl", Some("r"), Ready),
+            // At `4xl` (D206 G4d, G4f): 64 vCPUs, and 128 GiB for class c against 256 for m.
             ("c8a.16xlarge", "4xl", Some("c"), Ready),
             ("c8a.16xlarge", "2xl", Some("c"), Ready),
             ("c8a.16xlarge", "2xl", None, Ready),
             ("c8a.16xlarge", "2xl", Some("m"), Ready),
             ("c8a.16xlarge", "xl", None, Ready),
-            ("c8a.16xlarge", "4xl", None, Refused),
+            ("c8a.16xlarge", "4xl", None, Ready),
             ("c8a.16xlarge", "4xl", Some("m"), Refused),
             ("c8a.8xlarge", "4xl", Some("c"), Refused),
             ("m8a.8xlarge", "4xl", Some("c"), Refused),
@@ -3396,8 +3423,8 @@ mod tests {
                 assert_eq!(decide(&[]), Pending, "{what}, not held");
             }
         }
-        // A GPU lease is never met by a host of class c.
-        for have in ["c8a.8xlarge", "c8a.16xlarge"] {
+        // A GPU lease is never met by a host of class c or r.
+        for have in ["c8a.8xlarge", "c8a.16xlarge", "r8a.16xlarge"] {
             assert_eq!(on_windows("xl", Some("l4"), have, &held), Refused);
         }
         // Row 1: a class lease that waits holds back the next lease, a plain one it leaves room for too.
@@ -3416,13 +3443,13 @@ mod tests {
     }
 
     /// Row 5's message for a lease with no GPU, through place, byte for byte, which writes and starts
-    /// nothing: less memory at the size asked, and a smaller size (D206 G4c, D66). On a Linux platform it
+    /// nothing: less memory than the class asks, and a smaller size (D206 G4f, D66). On a Linux platform it
     /// is D66's for `xs` beside `s` too, whose types have the same vCPUs.
     #[test]
     fn a_refused_lease_with_no_gpu_says_whether_the_memory_or_the_size_is_why() {
-        let memory = |size: &str| {
+        let memory = |size: &str, class: &str| {
             format!(
-                "No capacity can be found for project 'other' at size '{size}': its host is serving other leases with less memory. Release them, or ask for a size or a class they fit."
+                "No capacity can be found for project 'other' at size '{size}' with class '{class}': its host is serving other leases with less memory. Release them, or ask for less memory: a smaller size, another class, or no class."
             )
         };
         let smaller = |size: &str| {
@@ -3431,10 +3458,17 @@ mod tests {
             )
         };
         for (platform, have, size, class, want) in [
-            (WIN, "c8a.8xlarge", "2xl", None, memory("2xl")),
-            (WIN, "c8a.8xlarge", "2xl", Some("m"), memory("2xl")),
-            (WIN, "c8a.16xlarge", "4xl", None, memory("4xl")),
-            (WIN, "c8a.16xlarge", "4xl", Some("m"), memory("4xl")),
+            (WIN, "c8a.8xlarge", "2xl", Some("m"), memory("2xl", "m")),
+            (WIN, "c8a.8xlarge", "2xl", Some("r"), memory("2xl", "r")),
+            (WIN, "c8a.8xlarge", "xl", Some("r"), memory("xl", "r")),
+            (WIN, "c8a.16xlarge", "4xl", Some("m"), memory("4xl", "m")),
+            (WIN, "m8a.4xlarge", "xl", Some("r"), memory("xl", "r")),
+            (WIN, "m8a.8xlarge", "2xl", Some("r"), memory("2xl", "r")),
+            (WIN, "g6.16xlarge", "4xl", Some("r"), memory("4xl", "r")),
+            // Fewer vCPUs than the size asks comes first, whatever the class.
+            (WIN, "r8a.4xlarge", "2xl", None, smaller("2xl")),
+            (WIN, "m8a.4xlarge", "2xl", Some("r"), smaller("2xl")),
+            (WIN, "r8a.4xlarge", "2xl", Some("m"), smaller("2xl")),
             (WIN, "c8a.8xlarge", "4xl", None, smaller("4xl")),
             (WIN, "c8a.8xlarge", "4xl", Some("c"), smaller("4xl")),
             (ARM, "m9g.8xlarge", "4xl", None, smaller("4xl")),

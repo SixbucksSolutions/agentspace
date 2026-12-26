@@ -335,7 +335,7 @@ fn create_gpu_in_any_case_asks_the_driver_for_the_model_and_records_it() {
 #[test]
 fn create_class_in_any_case_asks_the_driver_for_it_and_records_it() {
     // D206 G4c: normalized as every value is, and printed and stored as asked.
-    for (given, class) in [("c", "c"), (" M ", "m")] {
+    for (given, class) in [("c", "c"), (" M ", "m"), (" R ", "r")] {
         let (mut lab, h) = Lab::with_fake();
         lab.script_ids(&[ID1]);
         h.script_place(Ok(Placed::Pending));
@@ -631,23 +631,23 @@ fn create_reports_the_first_bad_value_in_the_tables_order() {
         ),
         // The class in the GPU's place (D206 G4c).
         (
-            vec!["--project", "ok", "--class", "r", "--size", "toolongsize"],
+            vec!["--project", "ok", "--class", "x", "--size", "toolongsize"],
             "invalid_value",
             "size",
             msg_bad_size("toolongsize"),
         ),
         (
-            vec!["--project", "ok", "--ttl", "8", "--class", " R"],
+            vec!["--project", "ok", "--ttl", "8", "--class", " X"],
             "invalid_value",
             "class",
-            msg_bad_class(" R"),
+            msg_bad_class(" X"),
         ),
         // The label after either, and before the TTL (D210 Y9).
         (
-            vec!["--project", "ok", "--label", "#abc", "--class", "r"],
+            vec!["--project", "ok", "--label", "#abc", "--class", "x"],
             "invalid_value",
             "class",
-            msg_bad_class("r"),
+            msg_bad_class("x"),
         ),
         (
             vec!["--project", "ok", "--label", "#abc", "--gpu", "a10g"],

@@ -20,9 +20,9 @@
 //!   `unsupported_size` whatever the platform. Each has a message that names the GPU and says what to
 //!   ask for. The profile's rule is unchanged.
 //! - **A request that asks for a class MUST be judged by the class's rules** (D206 G4c): on any platform
-//!   but `windows/amd64` it is `unsupported_platform`, with a message that names the class. Class `c` at
-//!   a size its table has no type for is `unsupported_size` whatever the platform, with a message that
-//!   names the class; class `m` is judged by the platform's own size rule. The profile's rule is
+//!   but `windows/amd64` it is `unsupported_platform`, with a message that names the class. Class `c`
+//!   or `r` at a size its table has no type for is `unsupported_size` whatever the platform, with a message
+//!   that names the class; class `m` is judged by the platform's own size rule. The profile's rule is
 //!   unchanged.
 //! - **The sizes that `windows/amd64`'s message, the GPU's and the class's list MUST be the map's**,
 //!   never typed again here (D206 G4b).
@@ -132,7 +132,8 @@ pub fn reasons(
     // on `windows/amd64` is `unsupported_size` (D206 G4b). On a platform that is not supported, as
     // for the profile, the size is `unsupported_size` only when no supported platform takes it. With
     // a GPU asked, the GPU's sizes alone decide, whatever the platform (D206 G3), and so do class `c`'s
-    // with it asked (D206 G4c). Class `m` is the platform's own types, so it has no size rule of its own.
+    // and class `r`'s with one of them asked (D206 G4c, G4f). Class `m` takes the platform's own sizes, so it
+    // has no size rule of its own.
     let own_sizes = class.filter(|class| *class != CLASSES[1]);
     let size_unmet = match (gpu, own_sizes, on) {
         (Some(gpu), ..) => (!gpu_takes(gpu, size)).then(|| no_gpu_at(size, gpu)),
@@ -216,14 +217,22 @@ fn class_takes_sizes(sizes: &[&str]) -> String {
     )
 }
 
-/// `unsupported_size`'s message for a class asked at a size it has no type for (D206 G4c).
+/// `unsupported_size`'s message for a class asked at a size it has no type for (D206 G4c, G4f). A class
+/// that starts above the platform's smallest size says that class `m` takes that one; one that starts there
+/// says what a lease with no class is told.
 fn no_class_at(size: &str, class: &str) -> String {
+    let sizes = class_sizes_on(CLASS_PLATFORM, class);
+    let takes = if sizes.first() == sizes_on(CLASS_PLATFORM).first() {
+        takes_sizes(&sizes)
+    } else {
+        class_takes_sizes(&sizes)
+    };
     format!(
         "Size '{}' has no class '{}' on {CLASS_PLATFORM}, where every host has at least 64 GiB of memory; class {} {}",
         quote(size),
         quote(class),
         quote(class),
-        class_takes_sizes(&class_sizes_on(CLASS_PLATFORM, class))
+        takes
     )
 }
 
@@ -705,6 +714,15 @@ mod tests {
         )
     }
 
+    fn class_r_size(size: &str) -> (&'static str, String) {
+        (
+            "unsupported_size",
+            format!(
+                "Size '{size}' has no class 'r' on windows/amd64, where every host has at least 64 GiB of memory; class r takes sizes xl, 2xl and 4xl. Ask for one with --size xl, or a larger size."
+            ),
+        )
+    }
+
     #[test]
     fn a_class_on_windows_amd64_at_a_size_it_takes_has_no_reason() {
         for (class, size) in [
@@ -713,6 +731,9 @@ mod tests {
             ("m", "xl"),
             ("m", "2xl"),
             ("m", "4xl"),
+            ("r", "xl"),
+            ("r", "2xl"),
+            ("r", "4xl"),
         ] {
             assert_eq!(
                 told(reasons(
@@ -730,7 +751,7 @@ mod tests {
 
     #[test]
     fn a_class_on_any_other_platform_is_unsupported_platform_with_the_classs_message_alone() {
-        for class in ["c", "m"] {
+        for class in ["c", "m", "r"] {
             for platform in [
                 "linux/arm64",
                 "linux/amd64",
@@ -786,6 +807,36 @@ mod tests {
                 "unsupported_profile",
                 "unsupported_size"
             ]
+        );
+    }
+
+    #[test]
+    fn class_r_at_a_size_under_xl_is_unsupported_size_with_the_classs_message() {
+        for size in ["xs", "s", "m", "l", "xxl", "2XL", "3xl", "4XL", ""] {
+            assert_eq!(
+                told(reasons(
+                    "windows/amd64",
+                    "agent-windows",
+                    size,
+                    None,
+                    Some("r")
+                )),
+                [class_r_size(size)],
+                "{size:?}"
+            );
+            // Whatever the platform, both rules are listed, as for class c.
+            for platform in ["linux/arm64", "linux/amd64", "windows/arm64"] {
+                assert_eq!(
+                    told(reasons(platform, "agent-linux", size, None, Some("r"))),
+                    [class_platform(platform, "r"), class_r_size(size)],
+                    "{platform} {size:?}"
+                );
+            }
+        }
+        // Written out whole, once.
+        assert_eq!(
+            reasons("windows/amd64", "agent-windows", "l", None, Some("r"))[0].message,
+            "Size 'l' has no class 'r' on windows/amd64, where every host has at least 64 GiB of memory; class r takes sizes xl, 2xl and 4xl. Ask for one with --size xl, or a larger size."
         );
     }
 

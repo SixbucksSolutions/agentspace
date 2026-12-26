@@ -270,10 +270,10 @@ fn default_profile(platform: &str) -> &'static str {
 }
 
 /// The size a lease with no `--size` and no plan gets (lease-api.md, Size): `2xl` for one that asks for
-/// class `c`, whatever the platform (D206 G4c); else `xl` on `windows/amd64`, a resident lease's
-/// included, and for a lease that asks for a GPU, whatever the platform (D206 G4a, G4b); else `xs` for a
-/// resident lease (D138 R1, pin P4), and `m` for any other. It is chosen
-/// from the normalized platform before any driver is asked, as the profile is.
+/// class `c`, whatever the platform (D206 G4c); else `xl` on `windows/amd64`, one of class `m` or `r` and
+/// a resident lease included (D206 G4f), and for a lease that asks for a GPU, whatever the platform (D206
+/// G4a, G4b); else `xs` for a resident lease (D138 R1, pin P4), and `m` for any other. It is chosen from
+/// the normalized platform before any driver is asked, as the profile is.
 pub(super) fn default_size(
     platform: &str,
     gpu: Option<&str>,

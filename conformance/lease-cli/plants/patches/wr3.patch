@@ -1,0 +1,26 @@
+diff --git a/crates/agentspace-driver-ec2/src/sizes.rs b/crates/agentspace-driver-ec2/src/sizes.rs
+index d14ef1bb..039986be 100644
+--- a/crates/agentspace-driver-ec2/src/sizes.rs
++++ b/crates/agentspace-driver-ec2/src/sizes.rs
+@@ -80,8 +80,8 @@ const WINDOWS_FLOORS: [Option<(u32, u32)>; 7] = [
+     None,
+     None,
+     Some((16, 64)),
+-    Some((32, 64)),
+-    Some((64, 128)),
++    Some((32, 128)),
++    Some((64, 256)),
+ ];
+ 
+ /// One platform's column: its type for each size, in [`SIZES`]'s order, or `None` where the
+@@ -123,8 +123,8 @@ const COLUMNS: [(&str, Column); 3] = [
+             None,
+             None,
+             Some("m8a.4xlarge"),
+-            Some("c8a.8xlarge"),
+-            Some("c8a.16xlarge"),
++            Some("m8a.8xlarge"),
++            Some("m8a.16xlarge"),
+         ],
+     ),
+ ];

@@ -45,14 +45,22 @@ type Column = (
     [Option<&'static str>; 6],
 );
 
-/// The table's columns. `windows/amd64` has a type for `xl`, `2xl` and `4xl` alone (D206 G4b, G4d).
+/// The table's columns. `windows/amd64` has a type for `xl`, `2xl` and `4xl` alone (D206 G4b, G4d), and
+/// its `2xl` and `4xl` ask for less memory than Linux's (D206 G4f).
 const COLUMNS: [Column; 3] = [
     ("linux/arm64", Some("c9g.large"), all_of(M9G)),
     ("linux/amd64", Some("c8a.large"), all_of(M8A)),
     (
         "windows/amd64",
         None,
-        [None, None, None, Some(M8A[3]), Some(M8A[4]), Some(M8A[5])],
+        [
+            None,
+            None,
+            None,
+            Some("m8a.4xlarge"),
+            Some("c8a.8xlarge"),
+            Some("c8a.16xlarge"),
+        ],
     ),
 ];
 
