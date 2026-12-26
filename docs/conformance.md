@@ -6790,7 +6790,8 @@ cases alone see among them. A plant's verdict is read with
   `Remove-ConformanceHome` result fails too.
 - **What no case shows:** that AWS sets the tags, what the console then shows, and how long the call takes. Every AWS
   CLI here is a stand-in, so they are a live check's. The operator's own call has no bound of its own, and no case
-  has one that hangs.
+  has one that hangs. A GPU host whose setup failed places its plain leases and is then named by the same code, and
+  `test-gpu-setup.ps1`, which runs that, does not count the call.
 - **The lanes run only on Windows**, so these files were parse-checked and alias-checked on the EC2 host, their shared
   functions run there by themselves, and the cases not run. The results that each plant fails were traced by hand.
   Their runs, plants included, are the turn's Windows runner's.
