@@ -276,11 +276,11 @@ which its ProxyCommand adds `-ExecutionPolicy Bypass`.
   and knows no size). **From v1.2 a second check follows the form's, the family check below,
   made once the command is known** (D138, O2; #0314). The value is never checked against the EC2 driver's map of sizes to types
   ([driver.md, Sizes and instance types](driver.md#sizes-and-instance-types)) for a type's
-  being in it, so a person MAY give any type of the
+  being in it, but for the GPU types of `windows/amd64` from v1.15 (the next item), so a person MAY give any type of the
   form whose family the check below accepts, such as `m9g.metal`, and a type the map does not
   hold meets no size once it is recorded (D71's `meets`). **From v0.12 the form accepts every type
   in the map, `m8a.*` included, and is otherwise unchanged** (architect, 2026-11-26, for v0.12-T01,
-  pin P28); `meets` reads only the host's platform's column, so a type from another platform's
+  pin P28); `meets` reads only what the map holds for the host's platform, so a type from another platform's
   column meets no size either. **The host registry's schema gives `instance_type` this form's
   pattern, at most 64 characters** (architect, 2026-11-23, for v0.09-T01, pin P14;
   [state.md, The host registry](state.md#the-host-registry)), so every type the stack reports back
@@ -304,7 +304,12 @@ which its ProxyCommand adds `-ExecutionPolicy Bypass`.
   alone (host check 5, below) and before any AWS call, on a value of the form alone**, wherever
   `-Platform` stands on the line: a flag given to the wrong command is reported as that, whatever
   its value, so `status -InstanceType t3.micro` says `-InstanceType applies to deploy alone.`, and
-  it applies only where `-InstanceType` is accepted, `deploy`. A value of the form whose family is
+  it applies only where `-InstanceType` is accepted, `deploy`. **From v1.15 `windows/amd64` alone also
+  accepts the types of the driver's GPU table, each compared exactly**: `g6.xlarge` to `g6.8xlarge`
+  and `g6e.xlarge` to `g6e.8xlarge` ([driver.md, Sizes and instance
+  types](driver.md#sizes-and-instance-types); D206 G7). They too MUST be read from the map, never
+  restated. No other type of those families is accepted, `g6.12xlarge` among them, nor any of them
+  on a Linux platform. A value of the form that is neither, whose family is
   not in its platform's set, T class (`t3.micro`, `t4g.small`) and an older generation
   (`m8g.large`, `m7i.metal-24xl`) among them, is a usage error with the message in the table
   below, which names the platform and its own families, **before any AWS call** and before any
@@ -351,7 +356,7 @@ which its ProxyCommand adds `-ExecutionPolicy Bypass`.
   | A `-Platform` value that the lease CLI's parser accepts and that is not a supported platform (architect, 2026-11-26, for v0.12-T01, pins P2 and P9) | `agentspace: Platform '<platform>' is not supported; agentspace supports linux/arm64, linux/amd64 and windows/amd64.` |
   | A `-Platform` value that the lease CLI's parser refuses as not an `os/arch` pair (architect, 2026-11-26, for v0.12-T01, pin P54) | `agentspace: Platform '<arg>' is not an os/arch pair. Give one as in 'linux/arm64'.` |
   | An `-InstanceType` value that is not of the form above | `agentspace: -InstanceType MUST be an EC2 instance type such as m9g.xlarge, not '<arg>'.` |
-  | `deploy` given an `-InstanceType` value of the form above whose family is not one of its platform's: `c9g`, `m9g` and `r9g` on `linux/arm64`; `c8a`, `m8a` and `r8a` on `linux/amd64` and `windows/amd64` (from v1.2; D138, O2) | `agentspace: -InstanceType MUST be of a latest-generation C, M or R family for <platform> (<families>; never T class), not '<arg>'.` Here `<platform>` is the platform as normalized, `linux/arm64` when none was given, and `<families>` its three families joined as `c9g, m9g or r9g` or `c8a, m8a or r8a`. |
+  | `deploy` given an `-InstanceType` value of the form above whose family is not one of its platform's: `c9g`, `m9g` and `r9g` on `linux/arm64`; `c8a`, `m8a` and `r8a` on `linux/amd64` and `windows/amd64` (from v1.2; D138, O2), and from v1.15 on `windows/amd64` that is no GPU type of the driver's either (D206 G7) | On a Linux platform, `agentspace: -InstanceType MUST be of a latest-generation C, M or R family for <platform> (<families>; never T class), not '<arg>'.` On `windows/amd64`, from v1.15, `agentspace: -InstanceType MUST be of a latest-generation C, M or R family for windows/amd64 (c8a, m8a or r8a; never T class), or a GPU type from g6.xlarge to g6.8xlarge or g6e.xlarge to g6e.8xlarge, not '<arg>'.` Here `<platform>` is the platform as normalized, `linux/arm64` when none was given, and `<families>` its three families joined as `c9g, m9g or r9g` or `c8a, m8a or r8a`. |
 
   `<name>` is the parameter as this page spells it (`-GiB`, `-Alias`, `-Host`, `-InstanceType`,
   `-Platform`, `-Confirm`, `-All`, `-Quiet`, `-Unleased`, `-Project`, `-Remove`, `-Set`, `-Region`),
@@ -501,6 +506,7 @@ before the `-Alias` checks, so a line refused before v1.11 keeps its message: a 
    `agentspace: -InstanceType applies to deploy alone.`, whatever its value (a value of the
    form). **From v1.2 a check 5a follows it for `deploy`: the family check** ([`-InstanceType`'s
    bullet above](#command-line); D138, O2). It refuses a value whose family is not its platform's,
+   and that is not one of `windows/amd64`'s GPU types (from v1.15; D206 G7),
    after check 5 and before any AWS call, so no line refused before v1.2 changes its message but
    a `deploy` line whose type is outside its platform's families.
 6. **From v0.12-T06: `-Confirm` given with any command but `retire`** fails with
@@ -680,6 +686,9 @@ some cases
   does. **The lease's own message for it is the EC2 driver's** ([driver.md, Unsatisfiable
   requests](driver.md#unsatisfiable-requests)), which names no backend (D1) and no region or zone
   by name.
+- **From v1.15 an update that is to give a host a GPU type its zone does not offer fails with
+  `agentspace: Zone '<zone>', where the host is, does not offer instance type '<type>'; nothing was changed.`**
+  ([A host that becomes a GPU host](#a-host-that-becomes-a-gpu-host); D206 G6), exactly.
 - **From v1.11 a creation whose current region has no network listed fails with
   `agentspace: Region '<region>' has no network; run 'agentspace-operator network -Region <region>' first.`**,
   `<region>` the current region, exactly, for every current region but us-east-2 ([Where a new
@@ -3238,11 +3247,13 @@ was in one zone, and that zone's outage stopped them all.
 
 - **Only a creation chooses a zone** (Z4). **A host's stack `deploy` updates MUST be given no
   `SubnetId` and no `VpcId`**, so a host is never moved: an update passes no parameter but
-  `InstanceType`, and only with `-InstanceType` (step 4), and makes neither read below. A subnet
+  `InstanceType`, and only with `-InstanceType` (step 4), and makes neither read below. From v1.15
+  one that passes a GPU type makes two reads of its own
+  ([A host that becomes a GPU host](#a-host-that-becomes-a-gpu-host)). A subnet
   that changes in the laptop's files changes no live host.
 - **With no network listed for the current region, nothing changes** (Z3): a stack it creates
   takes `SubnetId` and `VpcId` from `stack-parameters.json`, read and checked as step 2 says, and
-  `deploy` makes neither read below. A network is listed for a region in the laptop's
+  `deploy` makes neither read below, for a GPU host as for any other. A network is listed for a region in the laptop's
   `%USERPROFILE%\.agentspace\regions.json` (D183 R3); with no such file, the current region is
   us-east-2 and no network is listed.
 - **A creation is made in the current region, and every call it makes after the existence check
@@ -3291,9 +3302,12 @@ was in one zone, and that zone's outage stopped them all.
      types](driver.md#sizes-and-instance-types)): six types on `linux/arm64` and `linux/amd64`,
      and five on `windows/amd64`, which has no `xs` (D131). **From v1.13 the ladder holds the type
      of `2xl`, the `8xlarge` one, so a new host's zone MUST offer it too; a host that exists keeps
-     its zone** (D193 X5). A type a zone lacks is absent from the answer, which is no failure.
+     its zone** (D193 X5). **From v1.15, when the size asked is a GPU type** of `windows/amd64`,
+     `<types>` MUST be the ladder and then that model's four types, smallest first (D206 G6), so
+     that the host can later take any size, with the GPU or without it. For a plain type no GPU type
+     is asked about, and the call is as before. A type a zone lacks is absent from the answer, which is no failure.
   3. **The candidates** (Z2): **a zone with no subnet in the network MUST NOT be one.** Of the rest, the
-     zones that offer every type of the ladder and the size asked; with none, the zones that offer
+     zones that offer every type asked about; with none, the zones that offer
      the size asked; with none of those, **no zone** (below). So a later resize never meets a type
      its zone lacks, while a zone that offers the whole ladder is there.
   4. **The count, one call, made only when there is a candidate** (Z1): `ec2 describe-instances
@@ -3335,13 +3349,44 @@ was in one zone, and that zone's outage stopped them all.
     `pending` lease of the host's project on its platform, placed by the EC2 driver, whose size's
     type no zone with a subnet in the network offers, is answered `unsatisfiable` with one reason,
     `no_capacity`, by the driver ([driver.md, Unsatisfiable
-    requests](driver.md#unsatisfiable-requests)), one `place refused lease=<id>` line each; then
+    requests](driver.md#unsatisfiable-requests)), one `place refused lease=<id>` line each. **From
+    v1.15, when the size asked is a GPU type, the leases answered are instead those that ask for its
+    model, whatever their size, and no other** (D206 G6). Then
     the step fails with the message above, logged `deploy failed`, as every failure of the step.
 - **No message and no line the operator prints holds a subnet or VPC ID**: they reach
   `cloudformation deploy`'s arguments alone.
 - **A capacity failure at creation fails as before v1.11** (Z5): the chosen zone is not tried again
   elsewhere, and a stack whose creation failed is left `ROLLBACK_COMPLETE`, to be deleted before the
   next try, as the existence check's message says.
+
+#### A host that becomes a GPU host
+
+**From v1.15, before `deploy` gives a GPU type to a host whose stack exists, it MUST ask whether the
+host's zone offers that type** (D206 G6; #0545), since a host never changes its zone and not every
+zone has every GPU type. RFC 2119 keywords; the capitals are load-bearing. This holds for a person's
+`deploy` and for a provisioning run's deploy step.
+
+- **It is made right after the existence check, and before anything is changed**: before a person's
+  `deploy` removes the record's `instance_type` (step 4), and before `cloudformation deploy`. A run
+  has already removed it at its step 4.2, as for every failure of its deploy step.
+- **Two reads, in the host's region:**
+  1. `ec2 describe-instances --filters Name=tag:project,Values=<stack>
+     Name=instance-state-name,Values=pending,running,shutting-down,stopping,stopped` (JSON), for the
+     instance's `Placement.AvailabilityZone`. **With no instance there is no zone to ask about**, so
+     the second read is not made and `deploy` goes on.
+  2. `ec2 describe-instance-type-offerings --location-type availability-zone --filters
+     Name=instance-type,Values=<type>` (JSON), the type alone.
+- **Each answer is read as strictly as a creation's**, with the same messages, and a failed call fails
+  `deploy` under [AWS failures](#aws-failures).
+- **When the zone offers the type, `deploy` goes on as before.** When it does not, `deploy` MUST
+  change nothing, make no other call, and fail, exit 1, with exactly
+  `agentspace: Zone '<zone>', where the host is, does not offer instance type '<type>'; nothing was changed.`
+- **A provisioning run first answers its leases** ([provision](#provision), step 4.4): each `pending`
+  lease that asks for that type's model, whatever its size, and no other, by the EC2 driver's
+  `refuse_gpu_unoffered_keyed` ([driver.md, Unsatisfiable
+  requests](driver.md#unsatisfiable-requests)).
+- **An update that passes a plain type, or none, MUST make neither read.** Whether a zone that offers a
+  type has a host of it free is not asked: `cloudformation deploy` fails when it has none.
 
 ### up
 
@@ -4166,7 +4211,8 @@ failure logged in `provision.log` and the leases `pending` for the next run. The
         <project>)` gives** ([driver.md, Sizes and instance
         types](driver.md#sizes-and-instance-types); D71's pin): the instance type of the largest
         size among the project's `pending` records whose `driver` is the EC2 driver's name and
-        whose size is in `SIZES`, the leases a run would place, or none (pins P18 and P20). **The
+        whose size is in `SIZES`, the leases a run would place, or none (pins P18 and P20), and from
+        v1.15 a GPU type when one of those leases asks for a GPU (D206 G5). **The
         run never maps a size to a type itself** (D67: the map is the driver's alone). A `pending`
         lease the host the run leaves does not meet is the driver's to answer, in step 9 (pin P1;
         [driver.md, place_pending](driver.md#place_pending)).
@@ -4207,6 +4253,12 @@ failure logged in `provision.log` and the leases `pending` for the next run. The
       `place failed reason=<message>`; then the step fails, logged `deploy failed` with
       `agentspace: No zone of region '<region>' offers instance type '<type>'; no stack was made.`,
       as every failure of the step (Its log, below).
+      **From v1.15, when the type found is a GPU type**, that no zone can take a new host of or that
+      the zone of the host that exists does not offer
+      ([A host that becomes a GPU host](#a-host-that-becomes-a-gpu-host); D206 G6), the step calls
+      the driver's `refuse_gpu_unoffered_keyed` in its place, which answers each `pending` lease that
+      asks for that type's model, whatever its size, and no other. The lines are the same, and the
+      step fails with the message of that section or of the one above.
       **From v1.13, when the step's `cloudformation deploy` fails with AWS's own refusal, the run
       reads why** (D193 X6): a refusal of a start past the account's vCPU limit, for one, is in the
       stack's events, and not in what `cloudformation deploy` prints. The run makes one
@@ -4520,7 +4572,9 @@ never rotated. **A line is** (architect, 2026-11-20, for v0.07-T01):
     `pending` for the next run, with no live `ready` lease holding the host.
   - **From v1.11, step 4 also writes `place refused lease=<id>` and `place failed lease=<id>
     reason=<message>` lines, with no `place done` before them**, when its creating deploy found no
-    zone (step 4.4; [Where a new host goes](#where-a-new-host-goes)): one for each lease the EC2
+    zone (step 4.4; [Where a new host goes](#where-a-new-host-goes)), and from v1.15 when the host's
+    zone does not offer the GPU type it was to become
+    ([A host that becomes a GPU host](#a-host-that-becomes-a-gpu-host)): one for each lease the EC2
     driver answered `unsatisfiable` there, or could not, in the order it judged them, then the
     step's `deploy failed` line. A call that fails as a whole writes `place failed
     reason=<message>` in their place. Step 9 is not reached.
@@ -11123,7 +11177,8 @@ place of `us-east-2` ([network](#network)). It adds one call no command made bef
 |---|---|
 | Any but `ca` and `retire`, and the ProxyCommand, when the host's record holds no instance ID | `cloudformation describe-stacks --stack-name <stack>` (JSON) |
 | `deploy -Host` | `cloudformation describe-stacks --stack-name <stack>` (JSON), the existence check ([deploy](#deploy)), and nothing more when its `StackStatus` fails it; then `cloudformation deploy --stack-name <stack> --template-file %USERPROFILE%\.agentspace\operator\<hex>\agentspace.yaml --capabilities CAPABILITY_IAM --no-fail-on-empty-changeset --tags project=<stack>`, the template in the command's own folder ([The operator's folder, one per command](#the-operators-folder-one-per-command)), and then: creating the stack, `--parameter-overrides SshPublicKey=<key> SubnetId=<subnet> VpcId=<vpc> HostName=<stack> CaPublicKey=<CA key>`, with `InstanceType=<type>` last when `-InstanceType` is given, and, on every platform, `linux/arm64` included (dev lead, 2026-11-28, for v1.0-T00, pin L2), first `ssm get-parameter --name <parameter>` (JSON) for the platform's image, after the existence check and before `cloudformation deploy`, then `ImageId=<image>` after `CaPublicKey=<CA key>` and, from v0.12, on a platform other than `linux/arm64`, `InstanceType=<type>` always last, `-InstanceType`'s or the platform's (architect, 2026-11-26, for v0.12-T01, pins P41 and P43), each `Name=value` one argument, `CaPublicKey=<CA key>` included though the key holds a space; updating it, no `--parameter-overrides` at all, or `--parameter-overrides InstanceType=<type>` when `-InstanceType` is given (output passed through); then `cloudformation describe-stacks --stack-name <stack>` (JSON), read for `InstanceId` and `InstanceType`; then `sync`'s. The order of the overrides is confirmed by the architect, 2026-11-20, for v0.07-T01. A failure before `cloudformation deploy`, deploy's step 4's removal from the record included, makes no later call. **None at all** when the host's `provision.lock` is held or cannot be taken, which `deploy` finds before the existence check (architect, 2026-11-23, for v0.09-T01, pin P34) |
-| `deploy -Host`, creating a stack with a network listed for the current region (from v1.11) | Between the existence check and the image's `ssm get-parameter`, at step 2's place: `ec2 describe-instance-type-offerings --location-type availability-zone --filters Name=instance-type,Values=<types>` (JSON), `<types>` the platform's ladder then the size asked when it is not one of them, joined by commas; then, only when a zone is a candidate, `ec2 describe-instances --filters Name=tag:project,Values=agentspace-host-*,agentspace-*-host-* Name=instance-state-name,Values=pending,running,shutting-down,stopping,stopped` (JSON); then the rest of the row above, `SubnetId=<subnet>` and `VpcId=<vpc>` being the chosen zone's subnet and the network's VPC. **With no zone, nothing more** ([Where a new host goes](#where-a-new-host-goes); D183 Z1, Z2). **With no network listed, neither call**, and the row above as it is (Z3); an update makes neither (Z4). **From v1.11 every call of a creation after the existence check, with a network listed or without, names the current region as `--region`, and the existence check the record's** (D183 R7); with another region than us-east-2 current and no network listed, the existence check is the only call |
+| `deploy -Host`, creating a stack with a network listed for the current region (from v1.11) | Between the existence check and the image's `ssm get-parameter`, at step 2's place: `ec2 describe-instance-type-offerings --location-type availability-zone --filters Name=instance-type,Values=<types>` (JSON), `<types>` the platform's ladder, then from v1.15 the model's four types when the size asked is a GPU type, then the size asked when it is not one of them, joined by commas; then, only when a zone is a candidate, `ec2 describe-instances --filters Name=tag:project,Values=agentspace-host-*,agentspace-*-host-* Name=instance-state-name,Values=pending,running,shutting-down,stopping,stopped` (JSON); then the rest of the row above, `SubnetId=<subnet>` and `VpcId=<vpc>` being the chosen zone's subnet and the network's VPC. **With no zone, nothing more** ([Where a new host goes](#where-a-new-host-goes); D183 Z1, Z2). **With no network listed, neither call**, and the row above as it is (Z3); an update makes neither (Z4). **From v1.11 every call of a creation after the existence check, with a network listed or without, names the current region as `--region`, and the existence check the record's** (D183 R7); with another region than us-east-2 current and no network listed, the existence check is the only call |
+| `deploy -Host`, updating a stack to a GPU type (from v1.15) | Right after the existence check: `ec2 describe-instances --filters Name=tag:project,Values=<stack> Name=instance-state-name,Values=pending,running,shutting-down,stopping,stopped` (JSON); then, only when it holds an instance, `ec2 describe-instance-type-offerings --location-type availability-zone --filters Name=instance-type,Values=<type>` (JSON), both in the record's region; then the rest of `deploy -Host`'s row above. **With a zone that does not offer the type, nothing more** ([A host that becomes a GPU host](#a-host-that-becomes-a-gpu-host); D206 G6) |
 | `bootstrap` | The start and wait's below, then nothing more from AWS: the bootstrap goes over SSH, whose nested `up` makes its own calls and a tunnel |
 | `provision` | `deploy -Host`'s, without its `sync`, with `-InstanceType <type>` when its step 4 found a type and without it otherwise (D68, D71); then the start and wait's; then `sync`'s, its patch wait included, and `bootstrap`'s; then the `resync`'s `sync`, the same calls again. From v1.13, a `cloudformation deploy` there that AWS refuses is followed by one `cloudformation describe-stack-events --stack-name <stack> --max-items 100 --cli-connect-timeout 5 --cli-read-timeout 10` (JSON), and nothing more (D193 X6). The `resync` alone adds one `scp` right after its install, the read-back of the install's warnings ([provision](#provision), step 7; D138 S1), which makes no AWS call of its own beyond the nested `up` and tunnel every scp makes. Its first and last steps, the registry and `place_pending`, make none (D48), nor does its reading of the lease state file, under the lease state lock it releases before its first call (pin P26); a lease state lock not taken, or a lease state file that cannot be read or is not valid, fails the deploy step before any call |
 | `up`, `sync`: [start and wait](#starting-a-host-and-waiting-for-it) | `ec2 describe-instances --instance-ids <id>` (JSON); if stopped, `ec2 start-instances --instance-ids <id>` (JSON); if stopping, `ec2 wait instance-stopped --instance-ids <id>`, then `ec2 start-instances`; `ec2 describe-instances` again, for the launch time, only if it was `running` (FB-09) and is not the instance a nested `up` was told is ready (D172 K13), for which it makes no further call; while waiting, every 5 seconds, `ssm describe-instance-information --filters Key=InstanceIds,Values=<id>` (JSON), and once that is `Online`, `ssm send-command --instance-ids <id> --document-name AWS-RunShellScript --comment "agentspace up: patch check" --parameters commands=<question>` (JSON) and up to 20 of `ssm get-command-invocation --command-id <command id> --instance-id <id>` (JSON) |
@@ -11176,8 +11231,8 @@ prints; `[0]` is the first element of an array. Every other member is ignored, a
 | `ec2 describe-instances` | `Reservations[0].Instances[0]`: `State.Name`, `LaunchTime` (ISO 8601, compared in UTC), `InstanceType`, `RootDeviceName`, and in `BlockDeviceMappings` the element whose `DeviceName` equals `RootDeviceName`, its `Ebs.VolumeId` | The state, the 20-minute rule, `status`'s type, the root volume's ID, and `status -All`'s stop time |
 | `ec2 describe-instances`, as `status -All`'s (from v1.13) | Every element of `Reservations[].Instances[]`: `InstanceId`; and of the element whose `InstanceId` is a host's ID, the row above's members. A missing `Reservations` fails each host asked about as a missing `Reservations[0].Instances[0].State.Name` does. A `Reservations` with no element, and a reservation with no `Instances`, hold no element, so a host asked about was not found | The same, for each host of the region |
 | `ec2 describe-instances`, as `guard`'s | Every element of `Reservations[].Instances[]`: `InstanceId`; and for the element whose `InstanceId` is a host's ID, `State.Name`, and for every `running` one, explained or not, `LaunchTime` (ISO 8601, compared in UTC) | Which hosts run, each running host's horizon sent (P12), and an unexplained host's since and stop time ([guard](#guard)) |
-| `ec2 describe-instances`, as `deploy`'s count of a creation's zone (from v1.11) | Every element of `Reservations[].Instances[]`: `Placement.AvailabilityZone`, a string | How many agentspace instances each candidate zone holds (D183 Z1; [Where a new host goes](#where-a-new-host-goes)). A missing `Reservations`, a reservation with no `Instances`, or an instance with no string zone fails `deploy` |
-| `ec2 describe-instance-type-offerings`, as `deploy`'s read of a creation's zone (from v1.11) | Every element of `InstanceTypeOfferings[]`: `InstanceType` and `Location`, strings | Which zone offers which type of the ladder and the size asked (D183 Z2). A missing `InstanceTypeOfferings`, or an element with no string `InstanceType` or `Location`, fails `deploy`; a type a zone lacks is absent, which is no failure |
+| `ec2 describe-instances`, as `deploy`'s count of a creation's zone (from v1.11) | Every element of `Reservations[].Instances[]`: `Placement.AvailabilityZone`, a string | How many agentspace instances each candidate zone holds (D183 Z1; [Where a new host goes](#where-a-new-host-goes)), and from v1.15 the zone of a host that is to become a GPU host, from its first element (D206 G6). A missing `Reservations`, a reservation with no `Instances`, or an instance with no string zone fails `deploy` |
+| `ec2 describe-instance-type-offerings`, as `deploy`'s read of a creation's zone (from v1.11) | Every element of `InstanceTypeOfferings[]`: `InstanceType` and `Location`, strings | Which zone offers which type of the ladder and the size asked (D183 Z2), and from v1.15 whether a host's zone offers the GPU type it is to become (D206 G6). A missing `InstanceTypeOfferings`, or an element with no string `InstanceType` or `Location`, fails `deploy`; a type a zone lacks is absent, which is no failure |
 | `ssm send-command`, as `guard`'s | Its exit code, and from v1.13 `Command.CommandId`, whose absence fails nothing | Whether the horizon was sent, and the reading of its result |
 | `ssm get-command-invocation`, as `guard`'s (from v1.13) | `Status` and `StatusDetails` | Whether AWS refused the horizon ([guard](#guard), step 7) |
 | `ec2 describe-volumes` | `Volumes[0].Size` (GiB) | `status`'s size, and `grow`'s `<size>` |
@@ -11204,7 +11259,7 @@ missing or of another form:
 | `status` | `State.Name`, `InstanceType`, `RootDeviceName`, and the root volume's `Ebs.VolumeId`; and with `-All`, from v1.13 `InstanceId` of every element, and `LaunchTime`, only for a running host whose project holds no live lease, and never when the lease state file is missing, cannot be read or is not valid ([status](#status); P18) |
 | `grow` | `State.Name`, `RootDeviceName`, and the root volume's `Ebs.VolumeId` |
 | `guard` | `InstanceId` of every element; `State.Name`; `LaunchTime` for every `running` instance, explained or not, and for no other |
-| `deploy`'s count of a creation's zone (from v1.11) | `Placement.AvailabilityZone` of every element, and nothing else |
+| `deploy`'s count of a creation's zone (from v1.11), and its read of the zone of a host that is to become a GPU host (from v1.15) | `Placement.AvailabilityZone` of every element, and nothing else |
 
 A member a command reads that is missing, or not of the form above, fails the command with
 `agentspace: Unexpected answer from ec2 describe-instances: no <member>.`, where `<member>` is its
