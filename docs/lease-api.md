@@ -1284,7 +1284,7 @@ pins P6 and P7).
 | `unsupported_profile` | No backend can provide the profile asked for, on the platform asked for: from agentspace's v0.12 release, a profile that does not go with the platform is this reason (D93; [Profile](#profile)). |
 | `unsupported_size` | No backend can provide the size asked for, on the platform asked for: from agentspace's v1.0 release, `xs` on `windows/amd64` is this reason (D131; [Size](#size)), and from v1.15, for a lease that asks for a GPU, every size but `m`, `l`, `xl` and `2xl` (D206 G3; [GPU](#gpu)). |
 | `plan_too_large` | The lease's turn of its plan, from `--plan` or `--epic`, has more agents at once than agentspace sizes: more than 32 agents, agentspace's limit for one turn, or more than `xl`, the largest size a plan takes, holds at agentspace's footprint ([Plan](#plan); D131, D193). It is always the lease's only reason, and the lease's `size` is `xl` (D75, D81, D84). |
-| `no_capacity` | The request is supported, but no capacity can be found for it: in v3, its project is on the project list but has no host on the lease's platform and is not approved for one there (D91; from v1.13 a project that is not on the list is the error `unknown_project` instead, D191 U1), or its project's host on that platform is serving other leases at a smaller size (D66, D68), or, from v1.15, the GPU asked for cannot be had: that host is in use and lacks the GPU or cannot set it up, no zone of the region offers it, or the host's own zone does not (D206 G5, G6, N3). |
+| `no_capacity` | The request is supported, but no capacity can be found for it: in v3, its project is on the project list but has no host on the lease's platform and is not approved for one there (D91; from v1.13 a project that is not on the list is the error `unknown_project` instead, D191 U1), or its project's host on that platform is serving other leases at a smaller size (D66, D68), or, from v1.11, its project had no host there and no zone of the region a new one can go in offers the size (D183 Z2), or, from v1.15, the GPU asked for cannot be had: that host is in use and lacks the GPU or cannot set it up, no zone of the region offers it, or the host's own zone does not (D206 G5, G6, N3). |
 
 **Every reason that applies MUST be listed, each code once,** in the order of the table, so a
 request with an unsupported platform and an unsupported size gets two reasons, **with one
@@ -1435,6 +1435,11 @@ quote the same normalized platform.
   v0.12-T01, pin P23). A lease that asks for a GPU gets it too, when the host has that GPU and is only
   too small, unless a full setup has found that the GPU does not work: every lease that waits for a GPU
   there then gets the message for a host without that GPU, whatever its size.
+- `No capacity for project '<project>' at size '<size>': no zone of agentspace's current region offers it.`
+  (D183 Z2; from v1.11), where `<project>` is the normalized project and `<size>` the normalized size. It is
+  the message of a `pending` lease that asks for no GPU, whose project had no host on its platform, when no
+  zone a new host can go in offers the size. agentspace's driver MUST emit it byte for byte
+  ([driver.md](driver.md#unsatisfiable-requests)).
 - **From v1.15, for a lease that asks for a GPU, `no_capacity` has three messages more** (D206 G5, G6, N3),
   one for each of the three cases above, in their order. agentspace's driver MUST emit each byte for byte.
   `<project>`, `<size>` and `<gpu>` are the lease's own normalized values, `<asked>` is the size asked of
