@@ -517,6 +517,11 @@ pub fn keep_stable(
     }
 }
 
+/// A lease's host alias: `agentspace-<project>-<first 8 hex digits of id>` (lease-api.md, Fields).
+pub fn alias_of(project: &str, id: &str) -> String {
+    format!("agentspace-{project}-{}", id.get(..8).unwrap_or(id))
+}
+
 /// Names the host of `lease`, a lease that `create` has just recorded `ready`, in the EC2 console
 /// (docs/operator.md, "The host's name in the EC2 console"; D210; #0585). Only a lease of the EC2 driver
 /// has such a host. **The lease state lock MUST NOT be held**, since the call can take its whole
@@ -537,11 +542,6 @@ pub fn name_host(world: &World<'_>, paths: &Paths, state_dir: &Path, lease: &Rec
     if let Err(why) = name_within(&host, world.var, BOUND) {
         crate::run::warn(create_warning(why));
     }
-}
-
-/// A lease's host alias: `agentspace-<project>-<first 8 hex digits of id>` (lease-api.md, Fields).
-pub fn alias_of(project: &str, id: &str) -> String {
-    format!("agentspace-{project}-{}", id.get(..8).unwrap_or(id))
 }
 
 #[cfg(test)]
