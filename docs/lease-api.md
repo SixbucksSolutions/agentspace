@@ -129,6 +129,7 @@ connection does, up to 90 seconds, and MAY write the warning line to stderr.
 | Change | Where | Could fail a v3 schema |
 |---|---|---|
 | `touch` and `renew` of a `ready` `windows/amd64` lease make one ssh connection to the lease's host, which runs the host's own stamp program, and starts the host if it is stopped | [`touch`](#agentspace-lease-touch), [`renew`](#agentspace-lease-renew) | No: no document changes |
+| The help of `renew` and of `touch`: the line about the ssh connection no longer names a Linux host alone | [`renew`](#agentspace-lease-renew), [`touch`](#agentspace-lease-touch) | No: help is text, not a document |
 
 ## Changes in v1.14, within v3
 
@@ -3276,7 +3277,7 @@ The key, host alias and user stay the same.
 The old certificate is not revoked. It stays valid until its own expiry.
 If this renew shortens the lease, that expiry is later than the new one.
 Only a ready lease can be renewed. An expired lease cannot: create a new one.
-On a Linux host it then makes one ssh connection, for up to 90 seconds, as proof of life.
+It then makes one ssh connection to the host, for up to 90 seconds, as proof of life.
 A host that cannot be reached is a warning on stderr; the lease is still renewed.
 
 Arguments:
@@ -3404,7 +3405,7 @@ Records proof of life for a lease's host, and prints the lease.
 Every live lease of a host with no proof of life for an hour is released.
 Work on the host is proof of life too.
 Only a ready or pending lease can be touched. No certificate is issued, and the expiry stays the same.
-A ready lease on a Linux host also makes one ssh connection to the host, for up to 90 seconds,
+A ready lease also makes one ssh connection to the host, for up to 90 seconds,
 which records the proof on the host too, and starts the host if it is stopped.
 A host that cannot be reached is a warning on stderr; the lease is still touched.
 
