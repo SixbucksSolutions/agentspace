@@ -10972,6 +10972,10 @@ about 58 GB on Terry's laptop for Unreal, the compilers and one built copy, and 
 - **E6:** the GPU sizes' own local disks are wiped at every stop. They get no letter from agentspace and MUST NOT take D to G.
 
 **K, GitHub on a Windows host (D182 L7):** the token push sends the project's GitHub token to a Windows host as to a Linux one, into a file that `agent`, SYSTEM and Administrators alone can read; `gh` and `git` use it through wrappers, from Git Bash and PowerShell; and no hand sign-in is needed. A hand sign-in that is there stays unused.
+- **K1, no wrapper on Windows** (architect, 2026-12-25, for #0551, on dev lead 5's reading): Git Bash puts its own folders before ours, and a `gh.ps1` or `gh.cmd` changes the arguments it passes on. So the push writes `hosts.yml` in
+  `.config\agentspace\gh` of `agent`'s profile, `install.ps1` sets the machine variable `GH_CONFIG_DIR` to that folder, and Git's system configuration names `gh auth git-credential` for github.com. The real `gh` and `git` then find the token from any shell or program.
+- **K2, what was tried:** `gh` 2.108.0 on Linux, with a made-up token and no way to GitHub. It read the token there, answered `git`, left the file as it was, and did not read a sign-in in its default place. **Nothing was tried on Windows yet**, nor `gh auth status`.
+- **K3:** with no token for the project, the push removes only a `hosts.yml` that holds exactly what a push writes.
 
 **W, a Windows host finished:**
 - **W1 (#0274):** the idle check runs on a new host's first boot, within 10 minutes of its first `sync`.
