@@ -11025,3 +11025,17 @@ about 58 GB on Terry's laptop for Unreal, the compilers and one built copy, and 
 - **L8, the size:** [docs/plans/v1.15.json](plans/v1.15.json). **Both turns run on a `2xl` lease** (Terry, 2026-12-25: "2XL for both it is! better to stay productive than take a few minutes to save a quarter"), so the host is not resized between them. As run, T01 peaks at 12 subagents and seven dev leads, and T02 at 8 and five, since two leads in each turn take two stories one after the other.
 - **L9, the driver's file is fetched to each host from AWS**, and no copy is kept in the repository.
 - **L10, the `v1.15` milestone**, cap 15 hours, is added when #0536 enters In Progress on his approval.
+
+### D208. The desktop is seen over Tailscale, not through the ssh tunnel
+
+**Terry, 2026-12-25: "I approve recommendation for tailscale",** asked with the tunnel's numbers (D206 V3), a port opened to his laptop's address as the other route, and measuring frames first as the third. RFC 2119 keywords; the capitals
+are load-bearing. **Nothing of it has been tried on a host.**
+- **S1, why:** the tunnel carries about 5.6 Mbit/s and the laptop's own line about 300. Tailscale is dialled from both ends, so **no inbound rule is added and D200 stands**. Its pages say that a host with a public address
+  and no inbound UDP acts as one behind an easy NAT, which connects directly to a laptop behind an easy NAT; with a hard one it falls back to a relay, which is slower. A hotel's network may be such a one.
+- **S2, the proof comes first:** on a throwaway host, direct or relayed, the speed and the round trip, before anything is built on it. A relayed connection, or less than 20 Mbit/s, comes back to the architect.
+- **S3, what may use it:** Terry's laptop to the desktop's port on the host, TCP and UDP, and nothing else. **A host MUST NOT be able to open a connection to his laptop or to another device of his**, since agents run on it.
+- **S4, joining is his approval, once for each host,** from a link the host prints, as Codex's sign-in is (D197). No key is stored. It is no part of `ready`: a host that has not joined is `ready`, and the desktop's command says what to do.
+- **S5, V2 changes with it:** DCV listens on the host's loopback and on its Tailscale address, and no other. **V4 changes too:** the command uses Tailscale, and the ssh tunnel when the host has not joined, and says which. It keeps one ssh connection for the proof of life.
+- **S6, agents' ssh stays on Session Manager.** Tailscale carries the desktop alone.
+- **S7, the story is #0560, E1.15-T01-S10,** on the laptop under dev lead 2, its proof first and the rest after S05. It merges after S06 and before S09, which it blocks. T01's cap stays 8 hours.
+- **For the host's own firewall that D200 plans (#0535, v1.17):** it needs to let the desktop's port through on Tailscale's interface.
