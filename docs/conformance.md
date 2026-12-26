@@ -6465,24 +6465,24 @@ held by the crate's own test.
 | `gp6-smallest-size-wins` | The smallest size waiting wins (`sizes.rs`) | 7: type C, D; zone G, I, J, M, N |
 | `gp7-plain-lease-takes-l4` | With no GPU lease waiting on Windows, the model is `l4` (`sizes.rs`) | 3: type G; zone J, K |
 | `gp8-held-host-resized` | A live ready lease no longer keeps a run from passing a type (`provision.rs`) | 1: type H |
-| `gp9-unplaceable-gpu-lease-counts` | A lease no run could place counts (`sizes.rs`) | 2: type I, K |
-| `gp10-creation-drops-plain-ladder` | A creation at a GPU type holds a zone to that model's ladder alone, without the plain one (`zone.rs`) | 4: zone A, B, C, I |
+| `gp9-unplaceable-lease-counts` | A lease no run could place counts (`sizes.rs`) | 2: type I, K |
+| `gp10-creation-drops-plain` | A creation at a GPU type holds a zone to that model's ladder alone, without the plain one (`zone.rs`) | 4: zone A, B, C, I |
 | `gp11-creation-drops-gpu-ladder` | A creation at a GPU type holds a zone to the plain ladder alone (`zone.rs`) | 4: zone A, B, D, I |
 | `gp12-no-zone-refused-as-plain` | A creation with no zone for a GPU type refuses as for a plain type (`provision.rs`) | 3: zone G, I, J |
 | `gp13-mix-plain-lease-refused` | The GPU refusal takes the plain leases too (`pending.rs`) | 5: zone H, I, J, M, N |
 | `gp14-other-model-refused` | The GPU refusal takes both models (`pending.rs`) | 4: zone H, I, M, N |
-| `gp15-only-the-asked-size-refused` | The GPU refusal takes only the leases whose own type is the one decided (`pending.rs`) | 5: zone G, I, J, M, N |
+| `gp15-only-asked-size-refused` | The GPU refusal takes only the leases whose own type is the one decided (`pending.rs`) | 5: zone G, I, J, M, N |
 | `gp16-reason-names-own-size` | The no-zone reason names the lease's own size in place of the decided type's (`pending.rs`) | 2: zone G, J |
-| `gp17-plain-refusal-takes-gpu-leases` | The plain refusal takes GPU leases too (`pending.rs`) | 1: zone K |
+| `gp17-plain-refusal-takes-gpu` | The plain refusal takes GPU leases too (`pending.rs`) | 1: zone K |
 | `gp18-no-host-zone-check` | An update at a GPU type makes no zone check (`deploy.rs`) | 6: zone L, M, N, O, P, Q |
 | `gp19-zone-reads-for-plain-types` | A Windows update at a plain type makes the zone check too (`deploy.rs`) | 2: type G; zone R |
 | `gp20-any-zone-will-do` | The type offered in any zone will do (`zone.rs`) | 3: zone M, N, P |
-| `gp21-host-zone-read-takes-every-host` | The host's zone is read from every agentspace host (`zone.rs`) | 5: zone L, N, O, P, Q |
+| `gp21-zone-read-takes-all-hosts` | The host's zone is read from every agentspace host (`zone.rs`) | 5: zone L, N, O, P, Q |
 | `gp22-no-instance-refused` | A stack with no instance is refused (`zone.rs`) | 1: zone O |
 | `gp23-host-zone-message-changed` | The host zone's message lacks "; nothing was changed" (`zone.rs`) | 2: zone N, P |
-| `gp24-host-zone-read-in-wrong-region` | The two reads name us-east-2, not the host's region (`deploy.rs`) | 1: zone L |
-| `gp25-host-zone-refused-as-no-zone` | A run refuses a host zone's leases with the no-zone reason (`provision.rs`) | 1: zone M |
-| `gp26-zone-checked-after-the-record-changes` | The zone check comes after the record's removal (`deploy.rs`) | 1: zone P |
+| `gp24-zone-read-wrong-region` | The two reads name us-east-2, not the host's region (`deploy.rs`) | 1: zone L |
+| `gp25-host-zone-as-no-zone` | A run refuses a host zone's leases with the no-zone reason (`provision.rs`) | 1: zone M |
+| `gp26-zone-checked-too-late` | The zone check comes after the record's removal (`deploy.rs`) | 1: zone P |
 | `gp27-gpu-types-refused` | `-InstanceType` takes no GPU type (`cli.rs`) | 10: zone P, Q; instance type file, 8: the eight GPU types on windows/amd64 |
 | `gp28-gpu-types-on-linux` | `-InstanceType` takes a GPU type on every platform (`cli.rs`) | 4: instance type file, 4: `g6.xlarge` on `linux/amd64`, `g6e.4xlarge` on `linux/amd64`, `g6.xlarge` on `linux/arm64`, `g6e.4xlarge` on `linux/arm64` |
 | `gp29-gpu-types-not-named` | The Windows refusal names no GPU type (`cli.rs`) | 4: instance type file, 4: `g6.12xlarge` on `windows/amd64`, `g6.large` on `windows/amd64`, `g6e.large` on `windows/amd64`, `g5.xlarge` on `windows/amd64` |

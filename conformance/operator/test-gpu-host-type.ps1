@@ -75,7 +75,7 @@ Test-GpType -Case "G: ${sec}: a plain Windows lease alone on a host recorded at 
   -Leases @((New-GpLease -N '1' -Size 'm')) -Have 'g6.xlarge' -Want 'm8a.xlarge' -NoReads
 Test-GpType -Case "H: ${sec}: a live ready lease holds the host and an l4 lease at xl waits: no InstanceType is passed, and no zone read is made (plants gp8-held-host-resized)" `
   -Leases @((New-GpLease -N '1' -Size 'm' -State 'ready'), (New-GpLease -N '2' -Size 'xl' -Gpu 'l4')) -Want '' -NoReads
-Test-GpType -Case "I: ${sec}: an l4 lease at s, which no run could place, sets neither the model nor the size: the l40s lease at m decides, g6e.xlarge (plants gp9-unplaceable-gpu-lease-counts)" `
+Test-GpType -Case "I: ${sec}: an l4 lease at s, which no run could place, sets neither the model nor the size: the l40s lease at m decides, g6e.xlarge (plants gp9-unplaceable-lease-counts)" `
   -Leases @((New-GpLease -N '1' -Size 's' -Gpu 'l4' -Created '2026-11-21T00:00:01Z'), (New-GpLease -N '2' -Size 'm' -Gpu 'l40s' -Created '2026-11-21T00:00:02Z')) -Want 'g6e.xlarge'
 
 # ---- The same project's Linux host, whose run a GPU lease MUST NOT change ----
@@ -99,7 +99,7 @@ function Test-GpLinux {
 }
 Test-GpLinux -Case "J: ${sec}: a Linux run of a project whose Windows host waits for an l4 lease at 2xl: the Linux host's type is today's, m9g.2xlarge (no plant: a run counts its own platform's leases alone since D91, which is older than this story)" `
   -Leases @((New-GpLease -N '1' -Size '2xl' -Gpu 'l4'), (New-GpLease -N '2' -Size 'l' -Platform 'linux/arm64')) -Want 'm9g.2xlarge'
-Test-GpLinux -Case "K: ${sec}: a Linux lease that a hand edit gave a GPU sets no type: the plain lease at s decides, m9g.large (plants gp9-unplaceable-gpu-lease-counts)" `
+Test-GpLinux -Case "K: ${sec}: a Linux lease that a hand edit gave a GPU sets no type: the plain lease at s decides, m9g.large (plants gp9-unplaceable-lease-counts)" `
   -Leases @((New-GpLease -N '1' -Size 's' -Platform 'linux/arm64'), (New-GpLease -N '2' -Size 'm' -Gpu 'l4' -Platform 'linux/arm64')) -Want 'm9g.large'
 
 Exit-ConformanceRun
