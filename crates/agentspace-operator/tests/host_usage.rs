@@ -237,6 +237,38 @@ fn an_instance_type_of_another_family_is_refused_before_the_host_lookup() {
     );
 }
 
+/// D206 G7 (#0545): the GPU types pass on `windows/amd64` alone, and one outside the table is refused
+/// there before any host lookup.
+#[test]
+fn a_gpu_type_of_the_table_passes_on_windows_amd64_alone() {
+    let line = |platform: &'static str, value: &'static str| {
+        [
+            "deploy",
+            "-Host",
+            "x",
+            "-Platform",
+            platform,
+            "-InstanceType",
+            value,
+        ]
+    };
+    for good in ["g6.xlarge", "g6.8xlarge", "g6e.xlarge", "g6e.8xlarge"] {
+        assert_failure(
+            &line("windows/amd64", good),
+            &no_host_on("x", "windows/amd64"),
+        );
+        for platform in ["linux/arm64", "linux/amd64"] {
+            assert_failure(&line(platform, good), &not_a_latest_family(platform, good));
+        }
+    }
+    for bad in ["g6.12xlarge", "g6.large", "g5.xlarge"] {
+        assert_failure(
+            &line("windows/amd64", bad),
+            &not_a_latest_family("windows/amd64", bad),
+        );
+    }
+}
+
 /// D138, O2: a flag given to the wrong command is reported as that, whatever its value, so the
 /// family check comes after the check that `-InstanceType` applies to deploy alone.
 #[test]

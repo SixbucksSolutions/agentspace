@@ -417,6 +417,29 @@ fn latest_family_type(platform: &str, value: &str) -> bool {
     agentspace_driver_ec2::is_latest_family_on(platform, family)
 }
 
+/// Whether `-InstanceType` takes `value`, of the form above, on `platform`: a type of one of the
+/// latest-generation families, or from v1.15 one of the driver's GPU types there, exactly (D206 G7).
+fn takes_instance_type(platform: &str, value: &str) -> bool {
+    latest_family_type(platform, value)
+        || agentspace_driver_ec2::gpu_of_type(platform, value).is_some()
+}
+
+/// What the family message adds, after its families, on a platform that has GPU types (D206 G7):
+/// each model's smallest and largest, taken from the driver's table. Empty on one that has none.
+fn gpu_types_text(platform: &str) -> String {
+    let ranges: Vec<String> = agentspace_driver_ec2::GPUS
+        .iter()
+        .filter_map(|gpu| {
+            let types = agentspace_driver_ec2::gpu_ladder_on(platform, gpu);
+            Some(format!("{} to {}", types.first()?, types.last()?))
+        })
+        .collect();
+    if ranges.is_empty() {
+        return String::new();
+    }
+    format!(", or a GPU type from {}", ranges.join(" or "))
+}
+
 /// `platform`'s families as the family message lists them: `c9g, m9g or r9g`.
 fn families_text(platform: &str) -> String {
     let families = agentspace_driver_ec2::latest_families_on(platform);
@@ -766,13 +789,15 @@ pub fn parse(args: &[String]) -> Parsed {
     // The family check, right after the check above, so a flag given to the wrong command is
     // reported as that whatever its value, and before any AWS call (operator.md, Command line;
     // D138, O2; #0314). It holds the value to the families of the command's own platform,
-    // `-Platform` or its default `linux/arm64`, wherever `-Platform` stood on the line.
+    // `-Platform` or its default `linux/arm64`, wherever `-Platform` stood on the line. From v1.15 a
+    // GPU type of the driver's is taken too, on the platform that has them (D206 G7).
     if let Some(value) = instance_type.as_deref() {
         let on = platform.as_deref().unwrap_or(LINUX_ARM64);
-        if !latest_family_type(on, value) {
+        if !takes_instance_type(on, value) {
             return Parsed::Failure(format!(
-                "agentspace: -InstanceType MUST be of a latest-generation C, M or R family for {on} ({}; never T class), not '{}'.",
+                "agentspace: -InstanceType MUST be of a latest-generation C, M or R family for {on} ({}; never T class){}, not '{}'.",
                 families_text(on),
+                gpu_types_text(on),
                 shown(value)
             ));
         }
@@ -1302,8 +1327,14 @@ mod tests {
             )
         };
         let amd = |platform: &str, bad: &str| {
+            // From v1.15 the windows/amd64 message also names its GPU types (D206 G7).
+            let gpu = if platform == "windows/amd64" {
+                ", or a GPU type from g6.xlarge to g6.8xlarge or g6e.xlarge to g6e.8xlarge"
+            } else {
+                ""
+            };
             format!(
-                "agentspace: -InstanceType MUST be of a latest-generation C, M or R family for {platform} (c8a, m8a or r8a; never T class), not '{bad}'."
+                "agentspace: -InstanceType MUST be of a latest-generation C, M or R family for {platform} (c8a, m8a or r8a; never T class){gpu}, not '{bad}'."
             )
         };
         for bad in [
@@ -1416,6 +1447,9 @@ mod tests {
             fails(&["status", "-Host", "p", "-InstanceType", "m7i.metal-24xl"]),
             INSTANCE_TYPE_APPLIES
         );
+        // The GPU types are named on windows/amd64 alone, and the Linux messages are as before.
+        assert_eq!(gpu_types_text("linux/arm64"), "");
+        assert_eq!(gpu_types_text("linux/amd64"), "");
         // The lists the message gives are the size map's own, per platform.
         assert_eq!(families_text("linux/arm64"), "c9g, m9g or r9g");
         assert_eq!(families_text("linux/amd64"), "c8a, m8a or r8a");
@@ -1424,6 +1458,68 @@ mod tests {
             agentspace_driver_ec2::latest_families_on("linux/arm64"),
             ["c9g", "m9g", "r9g"]
         );
+    }
+
+    /// D206 G7 (#0545): on `windows/amd64` alone `-InstanceType` also takes the driver's eight GPU
+    /// types, exactly, and the refusal there names them.
+    #[test]
+    fn the_gpu_types_are_taken_on_windows_amd64_alone_and_exactly() {
+        let on = |platform: &str, value: &str| {
+            parse(
+                &[
+                    "deploy",
+                    "-Host",
+                    "p",
+                    "-Platform",
+                    platform,
+                    "-InstanceType",
+                    value,
+                ]
+                .map(str::to_string),
+            )
+        };
+        for family in ["g6", "g6e"] {
+            for size in ["xlarge", "2xlarge", "4xlarge", "8xlarge"] {
+                let value = format!("{family}.{size}");
+                assert!(
+                    matches!(on("windows/amd64", &value), Parsed::Run(_)),
+                    "{value}"
+                );
+                for (platform, families) in [
+                    ("linux/arm64", "c9g, m9g or r9g"),
+                    ("linux/amd64", "c8a, m8a or r8a"),
+                ] {
+                    assert_eq!(
+                        on(platform, &value),
+                        Parsed::Failure(format!(
+                            "agentspace: -InstanceType MUST be of a latest-generation C, M or R family for {platform} ({families}; never T class), not '{value}'."
+                        ))
+                    );
+                }
+            }
+        }
+        for bad in [
+            "g6.large",
+            "g6.12xlarge",
+            "g6.16xlarge",
+            "g6e.12xlarge",
+            "g6.metal",
+            "g5.xlarge",
+            "gr6.4xlarge",
+            "g6f.xlarge",
+            "c6.xlarge",
+            "r6e.xlarge",
+            "t3.micro",
+            "m9g.large",
+        ] {
+            assert_eq!(
+                on("windows/amd64", bad),
+                Parsed::Failure(format!(
+                    "agentspace: -InstanceType MUST be of a latest-generation C, M or R family for windows/amd64 (c8a, m8a or r8a; never T class), or a GPU type from g6.xlarge to g6.8xlarge or g6e.xlarge to g6e.8xlarge, not '{bad}'."
+                )),
+                "{bad}"
+            );
+        }
     }
 
     #[test]
