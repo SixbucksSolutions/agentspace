@@ -2269,7 +2269,7 @@ whole second:
    the lease's alias, and that connection stamps the host's proof file, so it is proof there too
    (D171 G4, D172 K6, which replace D158 U8 for them). **Recorded proof alone still holds off only
    this check's releases** in four cases: a lease's creation, a touch of a `pending` lease, a
-   `windows/amd64` host, and a connection that failed, which the command reports as a warning. A
+   `windows/amd64` host until v1.15 (D206 W4a), and a connection that failed, which the command reports as a warning. A
    host whose only proof for an hour is of that kind stops itself while its leases stay live, and
    the next connection through a `ready` lease's alias starts it again.
 

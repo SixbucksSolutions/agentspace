@@ -103,7 +103,8 @@ of the change.
 **agentspace's v1.15 release (#0536) lets a lease ask for a GPU, within contract v3** (E1.15-T01-S01,
 #0544, and E1.15-T01-S02, #0545; D206 G1 to G6, N3). The contract's version stays v3, and its schemas
 keep their `$id`s. **A command line without `--gpu`, whose output holds no lease made with it, prints what
-v1.14 printed, to the byte**, but for `create`'s help.
+v1.14 printed, to the byte**, but for `create`'s help and for the warning that a `touch` or a `renew` of a
+`windows/amd64` lease MAY now write, as said below.
 
 | Change | Where | Could fail a v3 schema |
 |---|---|---|
@@ -119,6 +120,15 @@ v1.14 printed, to the byte**, but for `create`'s help.
 
 - **The lease state file gains the member too, and a program older than v1.15 refuses a file that holds
   it** ([docs/state.md, What a GPU lease adds](state.md#what-a-gpu-lease-adds); D206 G2a).
+
+**v1.15 also makes a `touch` and a `renew` of a `ready` `windows/amd64` lease reach its host**
+(E1.15-T02-S03, #0555; D206 W4, W4a), as v1.08 did for a Linux host. No document, field, state, error
+code, reason code or exit code changes. On such a lease the two commands now take as long as the
+connection does, up to 90 seconds, and MAY write the warning line to stderr.
+
+| Change | Where | Could fail a v3 schema |
+|---|---|---|
+| `touch` and `renew` of a `ready` `windows/amd64` lease make one ssh connection to the lease's host, which runs the host's own stamp program, and starts the host if it is stopped | [`touch`](#agentspace-lease-touch), [`renew`](#agentspace-lease-renew) | No: no document changes |
 
 ## Changes in v1.14, within v3
 
@@ -210,7 +220,7 @@ is one warning line on stderr, which a caller MUST NOT read as a failure.
 |---|---|---|
 | `touch` of a `ready` lease whose platform starts with `linux/`, and `renew`, once the record is written and the lease state lock is free, make one ssh connection to the lease's `ssh.host_alias`, for up to 90 seconds, which stamps the host's proof file and starts the host if it is stopped (D171 G4, D172 K6) | [`touch`](#agentspace-lease-touch), [`renew`](#agentspace-lease-renew), [Concurrency and atomicity](#concurrency-and-atomicity) | No: no document changes |
 | A host that cannot be reached is one warning line on stderr, `agentspace lease <touch or renew>: warning: The lease's host could not be reached: <why>. Its proof of life is recorded on this machine only.`, with the exit code and the document unchanged (D172 K6) | [Output](#output), [`touch`](#agentspace-lease-touch), [`renew`](#agentspace-lease-renew) | No: stderr is text, and a success MAY already write a warning line |
-| A `pending` lease, which has no host alias yet, and, until v1.15, a `windows/amd64` lease start no connection, so a `touch` of either still records proof on the caller's machine only, which holds off the keeper's release and not the host's own stop (D171 G4, D172 K6) | [`touch`](#agentspace-lease-touch) | No |
+| A `pending` lease, which has no host alias yet, and, until v1.15 ([Changes in v1.15](#changes-in-v115-within-v3)), a `windows/amd64` lease start no connection, so a `touch` of either still records proof on the caller's machine only, which holds off the keeper's release and not the host's own stop (D171 G4, D172 K6) | [`touch`](#agentspace-lease-touch) | No |
 | `AGENTSPACE_SSH_CMD`, a check's variable that names the ssh a `touch` or a `renew` starts in place of Windows OpenSSH's; a caller in normal use MUST NOT set it (D172 K7) | [Environment](#environment) | No |
 | The help of `renew` gains two lines, and the help of `touch` replaces two lines with four | [`renew`](#agentspace-lease-renew), [`touch`](#agentspace-lease-touch) | No: help is text, not a document |
 
@@ -1592,12 +1602,12 @@ the guide a project follows:
   only what is on the host: its
   proof file, its transcripts and its boot ([docs/operator.md, The proof of
   life](operator.md#the-proof-of-life)). **`touch` records proof in the lease's record on the
-  caller's machine, which the host never reads** (D158 U8), and **from v1.08 a `touch` or a `renew`
-  of a `ready` lease on a Linux host also makes one ssh connection to the host, which the host does
-  read** (D171 G4; [`touch`](#agentspace-lease-touch)). So a host whose only proof is a `touch` that
-  reached no host (a `pending` lease's, a `windows/amd64` lease's, or one whose ssh failed) stops
-  itself while its lease stays live. **The next connection through the lease's
-  alias starts it again**, since the ProxyCommand runs `up` before each connection (D153 F6, D156
+  caller's machine, which the host never reads** (D158 U8). **A `touch` or a `renew` of a `ready`
+  lease also makes one ssh connection to the host, which records proof there**: on a Linux host from
+  v1.08 (D171 G4), and on a `windows/amd64` host from v1.15 (D206 W4a;
+  [`touch`](#agentspace-lease-touch)). So a host whose only proof is a `touch` that reached no host
+  (a `pending` lease's, or one whose ssh failed) stops itself while its lease stays live. **The next
+  connection through the lease's alias starts it again**, since the ProxyCommand runs `up` before each connection (D153 F6, D156
   T9), and that connection MAY take a few minutes. A caller SHOULD allow for that in its SSH
   timeouts.
 - **Two stops stay as backstops** (D153 F14, F15): **the horizon stop**, which powers a host off
@@ -3205,11 +3215,13 @@ agentspace lease renew <id> [--ttl <duration>]
   `create` (architect, 2026-12-05, for v1.2-T04, pin P7).
 - **A retry is safe:** each call sets a new expiry from its own time, and from v1.05 records its
   time as the lease's proof of life ([`touch`](#agentspace-lease-touch)), and changes nothing else.
-- **From v1.08 (D171 G4, D172 K6), a renew of a lease on a Linux host then makes one ssh
-  connection to the host, as `touch` does, as proof of life on the host too.** It starts after the
+- **A renew then makes one ssh connection to the host, as `touch` does, as proof of life on the
+  host too**: of a lease on a Linux host from v1.08 (D171 G4, D172 K6), and of one on a
+  `windows/amd64` host from v1.15 (D206 W4a). It starts after the
   new certificate is committed and the project's stable alias kept, and after the lease state lock
   is freed. The connection is the one [`touch`](#agentspace-lease-touch) describes: the same
-  arguments, environment and bound of 90 seconds. **A host that cannot be reached fails nothing**:
+  arguments, the remote command of the lease's platform, the same environment and the same bound of
+  90 seconds. **A host that cannot be reached fails nothing**:
   the renew's expiry, certificate, document and exit code are those of one that reached it, and
   one warning line is written to stderr ([Output](#output)). A renew that also could not update the
   stable alias writes that warning first.
@@ -3297,9 +3309,10 @@ of one lease is proof for every lease of its host
 - **It MUST change nothing else in the lease.** It issues no certificate and asks no backend anything but
   whether the sign-in works ([The sign-in check](#the-sign-in-check)), and it
   leaves the lease's state, `expires_at`, `ttl_seconds`, credential and alias, and every other
-  lease, as they were. From v1.08 it contacts a host only as the bullets below say, and for a
-  `ready` lease on a Linux host alone. `create` and `renew` record the same proof, so a lease just
-  made needs no `touch`, and a renewed one is proved on its host as a `touch` is.
+  lease, as they were. It contacts a host only as the bullets below say, and for a `ready` lease
+  alone: on a Linux host from v1.08, and on a `windows/amd64` host from v1.15. `create` and `renew`
+  record the same proof, so a lease just made needs no `touch`, and a renewed one is proved on its
+  host as a `touch` is.
 - **Its document is the lease's, as `get` prints it, and MUST NOT hold `touched_at`**, and no other
   command's output MAY hold it: a new output member would be a new contract version
   ([Versioning](#versioning); D153 F7).
@@ -3307,18 +3320,27 @@ of one lease is proof for every lease of its host
   [Concurrency and atomicity](#concurrency-and-atomicity) says: for up to 30 seconds,
   then `internal`, changing nothing. A failed `touch` MUST leave every lease as it was.
 - **A retry is safe:** each call records its own time and changes nothing else.
-- **From v1.08, a touch of a `ready` lease on a Linux host also reaches the host's own stop** (D171
-  G4, which replaced D158 U8's "the host never reads it" for these leases; D172 K6). Once the
-  record is written and the lease state lock is freed, it makes **one ssh connection to the host**,
-  for up to 90 seconds, and the host's `/etc/ssh/sshrc` stamps the host's proof file on it
-  ([docs/operator.md, The proof of life](operator.md#the-proof-of-life)). So the proof is on the host
+- **A touch of a `ready` lease also reaches the host's own stop**: on a Linux host from v1.08 (D171
+  G4, which replaced D158 U8's "the host never reads it" for these leases; D172 K6), and on a
+  `windows/amd64` host from v1.15 (D206 W4, W4a). Once the record is written and the lease state
+  lock is freed, it makes **one ssh connection to the host**, for up to 90 seconds, and the host's
+  proof file is stamped on it ([docs/operator.md, The proof of life](operator.md#the-proof-of-life)):
+  by `/etc/ssh/sshrc` on a Linux host, and on a `windows/amd64` host, which has no `sshrc`, by the
+  host's own stamp program, which the connection runs. So the proof is on the host
   too, where the host's own proof stop (D153 F14) reads it, and the connection **starts the host if
   it is stopped**: the lease's alias starts a host only for a live lease, as for any connection
   (D172 K6).
   - **The connection is one run of Windows OpenSSH's `ssh.exe`**, or of the program a check names in
     `AGENTSPACE_SSH_CMD` ([Environment](#environment)), **with exactly** `-o BatchMode=yes -o
-    ClearAllForwardings=yes <the lease's ssh.host_alias> true`. It reads
+    ClearAllForwardings=yes <the lease's ssh.host_alias> <remote command>`. It reads
     no input and writes no output: its stdin, stdout and stderr are null.
+  - **`<remote command>` goes by the lease's platform**, matched whole. On `linux/arm64` and
+    `linux/amd64` it is `true`. On `windows/amd64` it is this, as one argument:
+    `pwsh -NoProfile -NonInteractive -ExecutionPolicy Bypass -File C:/ProgramData/agentspace/bin/agentspace-touch.ps1`.
+    A connection stamps nothing on a Windows host, so `true` there would be a success that proves
+    nothing. That program stamps the proof file and exits 1 when it cannot. Its path has forward
+    slashes because the host's ssh shell is Git Bash, which would eat backslashes. A lease on any
+    other platform starts no ssh.
   - **It runs with `AGENTSPACE_NESTED`, `AGENTSPACE_NO_PROOF` and every `*_POSIX_FD_STATE`
     removed from its environment**, though the caller had them, since a connection that carried
     `AGENTSPACE_NO_PROOF` would be no proof, as the host's `sshrc` says. An `AGENTSPACE_NO_START` the
@@ -3328,10 +3350,13 @@ of one lease is proof for every lease of its host
     those of one that reached the host, and one warning line is written to stderr
     ([Output](#output)): `agentspace lease touch: warning: The lease's host could not be reached:
     <why>. Its proof of life is recorded on this machine only.`, `<why>` being `ssh could not be
-    started`, `ssh exited <n>` or `ssh did not end within 90 seconds`.
-- **A `pending` lease and a `windows/amd64` lease start no connection, and keep the gap D158 U8
-  described** (D171 G4): a `pending` lease because it has no host alias yet, and a `windows/amd64`
-  lease until v1.15, because a Windows host has no `sshrc` to stamp. For them the proof is recorded
+    started`, `ssh exited <n>` or `ssh did not end within 90 seconds`. A stamp that failed on a
+    Windows host is `ssh exited 1`.
+  - **A stopped Windows host may take longer than 90 seconds to answer, in which case the touch
+    warns** (D206 W4a). How long one takes has not been timed, and the connection has not been run
+    on a Windows host.
+- **A `pending` lease starts no connection, and keeps the gap D158 U8 described** (D171 G4),
+  because it has no host alias yet. Its proof is recorded
   in the lease's record on the caller's machine alone, and it holds off the keeper's release of the host's leases (D153 F13), not the
   host's own stop, which reads only proof on the host: its proof file, its transcripts and its boot.
   - **A host whose only proof for an hour is such a `touch`, or one whose connection failed, stops
@@ -4083,8 +4108,8 @@ starts, and one that is unset or empty means the default.
   leases or OpenSSH configuration.** A caller in normal use MUST NOT set them.
 - **`AGENTSPACE_SSH_CMD` is a check's variable, as `AGENTSPACE_PROVISION_CMD` is** (D172 K7): a
   caller in normal use MUST NOT set it. **A check whose `touch` or `renew` could reach a `ready`
-  lease on a Linux host MUST set it to a stand-in**, so that it never starts a real ssh or reaches a
-  real host. A check that expects no such start SHOULD set it to a stand-in that fails when
+  lease on a Linux or a `windows/amd64` host MUST set it to a stand-in**, so that it never starts a
+  real ssh or reaches a real host. A check that expects no such start SHOULD set it to a stand-in that fails when
   started, as the conformance harness does by default for every lease CLI run
   ([conformance.md](conformance.md)).
 - **`AGENTSPACE_AWS_CMD` is a check's variable too**, and a caller in normal use MUST NOT set it. **A check
