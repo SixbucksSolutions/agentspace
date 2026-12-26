@@ -338,7 +338,8 @@ impl Lab {
     }
 
     /// Names a stand-in that records its starts and exits 0, as a host that is reached does: for a
-    /// test that renews or touches a ready lease on a Linux host and is about something else.
+    /// test that renews or touches a ready lease on a host that is reached and is about something
+    /// else.
     pub fn quiet_ssh(&mut self) -> SshStandIn {
         let ssh = SshStandIn::exiting(&self.ssh_folder(), 0);
         self.name_ssh(&ssh);

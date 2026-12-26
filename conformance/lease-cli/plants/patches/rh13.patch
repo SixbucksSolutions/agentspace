@@ -1,0 +1,13 @@
+diff --git a/crates/agentspace-cli/src/commands/reach.rs b/crates/agentspace-cli/src/commands/reach.rs
+index 131c49b..343d27c 100644
+--- a/crates/agentspace-cli/src/commands/reach.rs
++++ b/crates/agentspace-cli/src/commands/reach.rs
+@@ -77,7 +77,7 @@ fn target(record: &Record) -> Option<String> {
+ fn remote_command(platform: &str) -> Option<&'static str> {
+     match platform {
+         "linux/arm64" | "linux/amd64" => Some("true"),
+-        "windows/amd64" => Some(WINDOWS_STAMP),
++        "windows/amd64" if false => Some(WINDOWS_STAMP),
+         _ => None,
+     }
+ }

@@ -48,8 +48,9 @@
 # a check then reached a run it had not named a stand-in for.
 #
 # The ssh tripwire (E1.08-T01-S02, #0469; D172 K7, D171 G4). From v1.08 `agentspace lease touch` and `renew` of a
-# ready lease on a Linux platform make one ssh connection to the lease's host, so a check that runs either of them
-# MUST NOT reach Terry's real ssh configuration. So every lease CLI run the harness starts also gets
+# ready lease on a Linux platform, and from v1.15 on windows/amd64 too (D206 W4a), make one ssh connection to the
+# lease's host, so a check that runs either of them MUST NOT reach Terry's real ssh configuration. So every lease CLI
+# run the harness starts also gets
 # AGENTSPACE_SSH_CMD set to a second tripwire in the home, tripwire\ssh-tripwire.cmd, a .cmd that appends one line to
 # ssh-tripwire-started.txt beside itself and exits 1, unless the check names another value through -Environment
 # (a stand-in of its own, an empty value, or $null to remove the variable). Remove-ConformanceHome reports FAIL by

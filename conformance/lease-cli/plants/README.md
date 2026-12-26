@@ -269,8 +269,9 @@ with a `CARGO_TARGET_DIR` of its own, and a conformance verdict is read with
 `scripts\plant-verdict.ps1`. Each conformance result they are meant for names its plant, or says
 `(no plant: <why>)`.
 
-- **`patches\rh1.patch` to `patches\rh12.patch` are the twelve**, each one fault, as a diff relative
-  to the tree's root. No script makes them: the patch is the one definition of each. `rh3` edits two
+- **`patches\rh1.patch` to `patches\rh15.patch`, less `rh10`, are the fourteen**, each one fault, as a
+  diff relative to the tree's root. `rh10` planted a Windows lease that is reached, which is right
+  from v1.15 (E1.15-T02-S03, #0555; D206 W4a), so it was removed; `rh13` to `rh15` came with that. No script makes them: the patch is the one definition of each. `rh3` edits two
   files, since each command frees the lock itself; every other one edits one file.
 - **Each is also caught by a Rust test of `agentspace-cli`**, whose comment names it, in
   `src/commands/tests/reach.rs` (the names below) or, where the row says so, in
@@ -290,9 +291,11 @@ with a `CARGO_TARGET_DIR` of its own, and a conformance verdict is read with
 | rh7 (`rh7-failure-fails`) | `reach.rs` | A host that cannot be reached makes the command exit 1 | `an_ssh_that_exits_255_is_one_warning_and_fails_nothing` |
 | rh8 (`rh8-no-bound`) | `reach.rs` | The bound is never applied | `an_ssh_that_hangs_is_ended_at_the_bound` |
 | rh9 (`rh9-pending-reached`) | `reach.rs` | A pending lease is reached, by an alias made from its project and its ID | `a_touch_of_a_pending_lease_starts_no_ssh` |
-| rh10 (`rh10-windows-reached`) | `reach.rs` | A lease on `windows/amd64` is reached | `a_lease_on_windows_starts_no_ssh` |
 | rh11 (`rh11-arguments`) | `reach.rs` | The ssh is not given `ClearAllForwardings=yes` | `a_touch_starts_one_ssh_with_exactly_these_arguments`, `a_renew_starts_one_ssh_with_exactly_these_arguments` |
 | rh12 (`rh12-tree-left`) | `reach.rs` | At the bound only the ssh itself is ended, and its children are left | `at_the_bound_the_sshs_whole_process_tree_is_ended`, on Windows |
+| rh13 (`rh13-windows-left`) | `reach.rs` | A lease on `windows/amd64` starts no ssh | `a_lease_on_windows_is_reached_by_the_hosts_stamp_program`, `a_windows_stamp_that_fails_is_one_warning_and_fails_nothing`; `a_stored_ready_windows_lease_keeps_its_profile_through_renew_and_release` of `tests/lease_platform_default.rs` |
+| rh14 (`rh14-windows-true`) | `reach.rs` | A lease on `windows/amd64` runs `true` | `a_lease_on_windows_is_reached_by_the_hosts_stamp_program` |
+| rh15 (`rh15-linux-gets-touch`) | `reach.rs` | A Linux lease runs the Windows command | `a_touch_starts_one_ssh_with_exactly_these_arguments`, `a_renew_starts_one_ssh_with_exactly_these_arguments`, `a_lease_on_linux_amd64_is_reached_too` |
 
 ## The v1.12 sign-in plants
 

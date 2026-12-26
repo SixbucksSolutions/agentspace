@@ -1,12 +1,12 @@
 diff --git a/crates/agentspace-cli/src/commands/reach.rs b/crates/agentspace-cli/src/commands/reach.rs
-index 5096fa8..c9ddc10 100644
+index 131c49b..5ea61be 100644
 --- a/crates/agentspace-cli/src/commands/reach.rs
 +++ b/crates/agentspace-cli/src/commands/reach.rs
-@@ -71,7 +71,6 @@ fn target(record: &Record) -> Option<String> {
- fn connect(alias: &str, world: &World<'_>) -> Result<(), String> {
+@@ -87,7 +87,6 @@ fn remote_command(platform: &str) -> Option<&'static str> {
+ fn connect(alias: &str, remote: &str, world: &World<'_>) -> Result<(), String> {
      let mut cmd = Command::new(ssh_program(world).ok_or(NOT_STARTED)?);
      cmd.args(["-o", "BatchMode=yes"]);
 -    cmd.args(["-o", "ClearAllForwardings=yes"]);
-     cmd.args([alias, "true"]);
+     cmd.args([alias, remote]);
      cmd.stdin(Stdio::null())
          .stdout(Stdio::null())

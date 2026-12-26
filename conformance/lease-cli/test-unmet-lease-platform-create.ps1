@@ -14,9 +14,10 @@
 #        alone; D153 F1), answers ready, exit 0, a document that
 #        validates, with the platform asked for, the platform's default profile and its user, an alias file that logs
 #        in as the user and names the host's own host-key name; it starts nothing and leaves the registry as it was.
-#   M15  A windows/amd64 lease made ready as M1 does: renew answers a new expires_at with ssh.user still agent, and
-#        release succeeds, removes the alias file and the lease folder and appends one release.log line, with a
-#        hosts.json that is not valid, since neither reads it.
+#   M15  A windows/amd64 lease made ready as M1 does: renew answers a new expires_at with ssh.user still agent and, from
+#        v1.15 (D206 W4a, #0555), starts its home's quiet ssh stand-in once, with the arguments that run the host's stamp
+#        program; and release succeeds, starting no ssh, removes the alias file and the lease folder and appends one
+#        release.log line, with a hosts.json that is not valid, since neither reads it.
 #   LP1  (lease-api.md, "Size": the sizes s to 2xl are supported on every supported platform; D93, D94, D193; and, from v1.0,
 #        xs on the two Linux platforms, D131.) For each of the two new platforms and each of s, m, l, xl and 2xl, a record
 #        ready at that size's type answers ready for it, and for linux/amd64 for xs, whose type there is c8a.large. Each case that
@@ -71,8 +72,10 @@ foreach ($plat in 'linux/amd64', 'windows/amd64') {
 }
 
 # ---- M15 ----------------------------------------------------------------------------------------------------
-Use-PvLab -Name "M15 (driver.md#renew-and-release, D95): A windows/amd64 lease made ready as M1 does is renewed with ssh.user still agent, and released, which removes its alias file and folder and appends one release.log line, with a hosts.json that is not valid, since neither reads it" -Body {
+Use-PvLab -Name "M15 (driver.md#renew-and-release, D95; lease-api.md#agentspace-lease-renew, D206 W4a): A windows/amd64 lease made ready as M1 does is renewed with ssh.user still agent, one ssh running the host's stamp program, and released, which removes its alias file and folder and appends one release.log line, with a hosts.json that is not valid, since neither reads it (plants rh2-renew-no-ssh, rh11-arguments, rh13-windows-left, rh14-windows-true)" -Body {
   param($lab)
+  # A renew of a ready Windows lease makes one ssh (D206 W4a); the quiet stand-in is this home's ssh (D172 K7).
+  [void](Enable-ConformanceQuietSsh -ConformanceHome $lab)
   [void](Set-LpHosts -Lab $lab -Records @((New-LpHostRecord -Project $script:CpProject -Platform 'windows/amd64' -InstanceType $script:LpPlatform['windows/amd64'].Type['m'])))
   # The harness's holder lease holds the host, as in M1 (D153 F1).
   [void](Add-ConformanceHolderLease -ConformanceHome $lab -Project $script:CpProject -Platform 'windows/amd64')
@@ -105,9 +108,20 @@ Use-PvLab -Name "M15 (driver.md#renew-and-release, D95): A windows/amd64 lease m
     $ttl = [double]$renew.Json['ttl_seconds']
     if (-not (Test-PvTimeBetween -Time ([string]$renew.Json['expires_at']) -Before $renewStart.AddSeconds($ttl) -After $renewEnd.AddSeconds($ttl))) { $p.Add('Renew: expires_at is not the renew''s issue time plus the lease''s TTL') }
   }
+  # The renew's one ssh, and its exact arguments. The stand-in records the raw %*, where an argument that is quoted whole and holds no
+  # space is one the program was given bare, so those quotes come off; the last argument holds spaces and keeps its own.
+  $sshCalls = Get-ConformanceQuietSshCalls -ConformanceHome $lab
+  if ($sshCalls.Count -ne 1) { $p.Add("Renew: the ssh stand-in was started $($sshCalls.Count) time(s), not once") }
+  else {
+    $given = $sshCalls[0].Arguments -creplace '(?<=\A| )"([^" ]+)"(?= |\z)', '$1'
+    $wanted = "-o BatchMode=yes -o ClearAllForwardings=yes $alias `"pwsh -NoProfile -NonInteractive -ExecutionPolicy Bypass -File C:/ProgramData/agentspace/bin/agentspace-touch.ps1`""
+    if ($given -cne $wanted) { $p.Add('Renew: the ssh was not given -o BatchMode=yes -o ClearAllForwardings=yes, the lease''s host alias and the one argument that runs the host''s stamp program') }
+  }
   $release = Invoke-PvLease -Lab $lab -Arguments @('release', $id) -StandIn $standIn
   foreach ($x in (Get-ConformanceSuccessProblems -Run $release)) { $p.Add("Release: $x") }
   if ($release.Json -is [hashtable] -and $release.Json['state'] -cne 'released') { $p.Add('Release: the lease is not released') }
+  $sshAfter = Get-ConformanceQuietSshCalls -ConformanceHome $lab
+  if ($sshAfter.Count -ne $sshCalls.Count) { $p.Add('Release: the ssh stand-in was started by a release') }
   if (Test-Path -LiteralPath $aliasFile) { $p.Add('Release: the alias file is still there') }
   if (Test-Path -LiteralPath $leaseDir) { $p.Add('Release: the lease folder is still there') }
   $lines = @(if (Test-Path -LiteralPath $logPath -PathType Leaf) { [IO.File]::ReadAllLines($logPath) })

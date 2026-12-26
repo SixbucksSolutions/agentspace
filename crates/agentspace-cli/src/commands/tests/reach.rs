@@ -1,6 +1,7 @@
 //! What a `touch` and a `renew` do to reach the lease's host, against stand-ins for ssh in
 //! throwaway folders (lease-api.md, `agentspace lease touch` and `agentspace lease renew`;
-//! docs/state.md, What a recorded touch adds; D171 G4, D172 K6 and K7; E1.08-T01-S02, #0469).
+//! docs/state.md, What a recorded touch adds; D171 G4, D172 K6 and K7; E1.08-T01-S02, #0469; D206
+//! W4a, E1.15-T02-S03, #0555).
 //!
 //! RFC 2119 keywords in these comments; the capitals are load-bearing. Each test names the plant of
 //! `conformance/lease-cli/plants/patches` it MUST fail on, as `(plant <tag>)`, or says that no plant
@@ -71,7 +72,8 @@ fn a_quiet_stand_in_records_what_it_was_given_and_exits_0() {
 
 const SUBS: [&str; 2] = ["touch", "renew"];
 
-/// The arguments the ssh MUST get for the lease [`ID_A`] of `demo`, all of them and no others.
+/// The arguments the ssh MUST get for the lease [`ID_A`] of `demo` on a Linux host, all of them
+/// and no others.
 const ARGUMENTS: [&str; 6] = [
     "-o",
     "BatchMode=yes",
@@ -79,6 +81,17 @@ const ARGUMENTS: [&str; 6] = [
     "ClearAllForwardings=yes",
     "agentspace-demo-3f2a9c1e",
     "true",
+];
+
+/// The same on a `windows/amd64` host: the last one, one argument, runs the host's stamp program.
+const WINDOWS_ARGUMENTS: [&str; 6] = [
+    "-o",
+    "BatchMode=yes",
+    "-o",
+    "ClearAllForwardings=yes",
+    "agentspace-demo-3f2a9c1e",
+    "pwsh -NoProfile -NonInteractive -ExecutionPolicy Bypass -File \
+     C:/ProgramData/agentspace/bin/agentspace-touch.ps1",
 ];
 
 /// The one warning line a host that cannot be reached gives.
@@ -99,16 +112,35 @@ fn command(env: &Env, sub: &str) -> Outcome {
     env.run(&["lease", sub, ID_A], &drivers, &[])
 }
 
-/// A world with one ready lease, on a Linux host, and the tripwire still named.
-fn with_a_ready_lease() -> Env {
+/// The lease [`ID_A`] in `state` on `platform`, with the profile and user that platform's lease has.
+fn lease_on(platform: &str, state: &str) -> Record {
+    let mut lease = record(ID_A, state, Some("fake"));
+    lease.platform = platform.to_owned();
+    if platform == "windows/amd64" {
+        lease.profile = "agent-windows".to_owned();
+        if let Some(ssh) = lease.ssh.as_mut() {
+            ssh.user = "agent".to_owned();
+        }
+    }
+    lease
+}
+
+/// A world with one ready lease, on a host of `platform`, and the tripwire still named.
+fn with_a_ready_lease_on(platform: &str) -> Env {
     let env = Env::new();
-    env.put(vec![record(ID_A, "ready", Some("fake"))]);
+    env.put(vec![lease_on(platform, "ready")]);
     env
 }
 
-/// What a command leaves when its host is reached: its document, its exit code and its records.
-fn reached(sub: &str) -> (Vec<u8>, u8, Vec<Record>) {
-    let mut env = with_a_ready_lease();
+/// The same on a `linux/arm64` host.
+fn with_a_ready_lease() -> Env {
+    with_a_ready_lease_on("linux/arm64")
+}
+
+/// What a command leaves when its host of `platform` is reached: its document, its exit code and
+/// its records.
+fn reached(sub: &str, platform: &str) -> (Vec<u8>, u8, Vec<Record>) {
+    let mut env = with_a_ready_lease_on(platform);
     env.quiet_ssh();
     let out = command(&env, sub);
     assert_eq!(
@@ -124,16 +156,17 @@ fn reached(sub: &str) -> (Vec<u8>, u8, Vec<Record>) {
 /// whose host was reached.
 fn assert_warned(env: &Env, sub: &str, out: &Outcome, why: &str) {
     assert_eq!(stderr_of(out), warning(sub, why), "{sub}");
+    let platform = env.records()[0].platform.clone();
     assert_eq!(
         (out.stdout.clone(), out.exit_code, env.records()),
-        reached(sub),
+        reached(sub, &platform),
         "{sub}: the document, the exit code and the records stay as they are"
     );
     assert_eq!(out.exit_code, 0);
 }
 
 /// A touch of a ready lease starts the ssh once, with exactly these arguments.
-/// (plants rh1-touch-no-ssh and rh11-arguments)
+/// (plants rh1-touch-no-ssh, rh11-arguments and rh15-linux-gets-touch)
 #[test]
 fn a_touch_starts_one_ssh_with_exactly_these_arguments() {
     let mut env = with_a_ready_lease();
@@ -145,7 +178,7 @@ fn a_touch_starts_one_ssh_with_exactly_these_arguments() {
     assert_eq!(ssh.args(), ARGUMENTS);
 }
 
-/// A renew does the same. (plants rh2-renew-no-ssh and rh11-arguments)
+/// A renew does the same. (plants rh2-renew-no-ssh, rh11-arguments and rh15-linux-gets-touch)
 #[test]
 fn a_renew_starts_one_ssh_with_exactly_these_arguments() {
     let mut env = with_a_ready_lease();
@@ -157,18 +190,33 @@ fn a_renew_starts_one_ssh_with_exactly_these_arguments() {
     assert_eq!(ssh.args(), ARGUMENTS);
 }
 
-/// A `linux/amd64` host is a Linux host too. (no plant)
+/// A `linux/amd64` host is a Linux host too: the same arguments, by both commands.
+/// (plants rh1-touch-no-ssh, rh2-renew-no-ssh, rh11-arguments and rh15-linux-gets-touch)
 #[test]
 fn a_lease_on_linux_amd64_is_reached_too() {
     for sub in SUBS {
-        let mut env = Env::new();
+        let mut env = with_a_ready_lease_on("linux/amd64");
         let ssh = env.quiet_ssh();
-        env.put(vec![Record {
-            platform: "linux/amd64".to_owned(),
-            ..record(ID_A, "ready", Some("fake"))
-        }]);
         assert_eq!(stderr_of(&command(&env, sub)), "", "{sub}");
         assert_eq!(ssh.starts(), 1, "{sub}");
+        assert_eq!(ssh.args(), ARGUMENTS, "{sub}");
+    }
+}
+
+/// A connection stamps nothing on a Windows host, so both commands run the host's stamp program
+/// there, as one argument after the alias.
+/// (plants rh13-windows-left, rh14-windows-true, rh1-touch-no-ssh, rh2-renew-no-ssh and
+/// rh11-arguments)
+#[test]
+fn a_lease_on_windows_is_reached_by_the_hosts_stamp_program() {
+    for sub in SUBS {
+        let mut env = with_a_ready_lease_on("windows/amd64");
+        let ssh = env.quiet_ssh();
+        let out = command(&env, sub);
+        assert_eq!(doc(&out)["state"], "ready", "{sub}");
+        assert_eq!(stderr_of(&out), "", "{sub}");
+        assert_eq!(ssh.starts(), 1, "{sub}");
+        assert_eq!(ssh.args(), WINDOWS_ARGUMENTS, "{sub}");
     }
 }
 
@@ -233,6 +281,21 @@ fn an_ssh_that_exits_255_is_one_warning_and_fails_nothing() {
         let out = command(&env, sub);
         assert_eq!(ssh.starts(), 1, "{sub}: it is not tried again");
         assert_warned(&env, sub, &out, "ssh exited 255");
+    }
+}
+
+/// A Windows host whose stamp program could not stamp exits 1, which the ssh exits with: one
+/// warning line, and nothing fails.
+/// (plants rh13-windows-left, rh6-no-warning and rh7-failure-fails)
+#[test]
+fn a_windows_stamp_that_fails_is_one_warning_and_fails_nothing() {
+    for sub in SUBS {
+        let mut env = with_a_ready_lease_on("windows/amd64");
+        let ssh = SshStandIn::exiting(&env.ssh_folder(), 1);
+        env.name_ssh(&ssh);
+        let out = command(&env, sub);
+        assert_eq!(ssh.starts(), 1, "{sub}: it is not tried again");
+        assert_warned(&env, sub, &out, "ssh exited 1");
     }
 }
 
@@ -348,32 +411,32 @@ fn at_the_bound_the_sshs_whole_process_tree_is_ended() {
 
 // What is not reached: each world here keeps its tripwire, which fails the test when it is started.
 
-/// A pending lease has no host yet, so its touch starts no ssh. (plant rh9-pending-reached)
+/// A pending lease has no host yet, so its touch starts no ssh, on any of the platforms.
+/// (plant rh9-pending-reached)
 #[test]
 fn a_touch_of_a_pending_lease_starts_no_ssh() {
-    let env = Env::new();
-    env.put(vec![record(ID_A, "pending", Some("fake"))]);
-    let out = command(&env, "touch");
-    assert_eq!(doc(&out)["state"], "pending");
-    assert_eq!(stderr_of(&out), "");
-    assert_eq!(env.tripwire.starts(), 0);
+    for platform in ["linux/arm64", "linux/amd64", "windows/amd64"] {
+        let env = Env::new();
+        env.put(vec![lease_on(platform, "pending")]);
+        let out = command(&env, "touch");
+        assert_eq!(doc(&out)["state"], "pending", "{platform}");
+        assert_eq!(stderr_of(&out), "", "{platform}");
+        assert_eq!(env.tripwire.starts(), 0, "{platform}");
+    }
 }
 
-/// A Windows host has no stamp for a connection to write, so neither command starts an ssh.
-/// (plant rh10-windows-reached)
+/// The platform is matched whole: a ready lease on any other string, one that begins like a
+/// supported platform's included, starts no ssh. (no plant)
 #[test]
-fn a_lease_on_windows_starts_no_ssh() {
-    for sub in SUBS {
-        let env = Env::new();
-        let mut lease = record(ID_A, "ready", Some("fake"));
-        lease.platform = "windows/amd64".to_owned();
-        lease.profile = "agent-windows".to_owned();
-        lease.ssh.as_mut().unwrap().user = "agent".to_owned();
-        env.put(vec![lease]);
-        let out = command(&env, sub);
-        assert_eq!(doc(&out)["state"], "ready", "{sub}");
-        assert_eq!(stderr_of(&out), "", "{sub}");
-        assert_eq!(env.tripwire.starts(), 0, "{sub}");
+fn a_lease_on_any_other_platform_starts_no_ssh() {
+    for platform in ["linux/riscv64", "windows/arm64", "darwin/arm64"] {
+        for sub in SUBS {
+            let env = with_a_ready_lease_on(platform);
+            let out = command(&env, sub);
+            assert_eq!(doc(&out)["state"], "ready", "{platform} {sub}");
+            assert_eq!(stderr_of(&out), "", "{platform} {sub}");
+            assert_eq!(env.tripwire.starts(), 0, "{platform} {sub}");
+        }
     }
 }
 

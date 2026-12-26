@@ -376,8 +376,8 @@ that was directed has landed.
 |---|---|
 | Work by an agent session on the host | The session itself: the newest line of any of its transcripts on the host counts, a subagent's included. **A session proves life by working, with nothing more**, Claude Code's and Codex's alike ([Claude Code and Codex](#claude-code-and-codex) names the files) |
 | `agentspace-touch` on the host | A session or a script on the host, as below |
-| `agentspace lease touch <id>` on the laptop | The project's keeper. It records the time in the lease's record on the laptop, and changes no certificate, expiry or alias. **It holds off the keeper's release of the host's leases. From v1.08, for a `ready` lease on a Linux host it also makes one ssh connection to the host, which the host reads as proof**, so it holds off the host's own proof stop too; a `pending` lease, a `windows/amd64` lease and a host that cannot be reached leave the gap (D158 U8, D171 G4; see the bullet "What `lease touch` reaches" below) |
-| A `create` or a `renew` of a lease | The project's keeper. A new lease has an hour to be used. **A `create` holds off the keeper's release, and the host never reads it** (D158 U8). **From v1.08 a `renew` of a `ready` lease on a Linux host also makes one ssh connection, as a `lease touch` does** (D171 G4) |
+| `agentspace lease touch <id>` on the laptop | The project's keeper. It records the time in the lease's record on the laptop, and changes no certificate, expiry or alias. **It holds off the keeper's release of the host's leases. For a `ready` lease it also makes one ssh connection to the host, which records proof there** (on a Linux host from v1.08, on a Windows host from v1.15), so it holds off the host's own proof stop too; a `pending` lease and a host that cannot be reached leave the gap (D158 U8, D171 G4, D206 W4a; see the bullet "What `lease touch` reaches" below) |
+| A `create` or a `renew` of a lease | The project's keeper. A new lease has an hour to be used. **A `create` holds off the keeper's release, and the host never reads it** (D158 U8). **A `renew` of a `ready` lease also makes one ssh connection, as a `lease touch` does** (on a Linux host from v1.08, D171 G4; on a Windows host from v1.15, D206 W4a) |
 | The host's boot, and each SSH connection to a Linux host | The host itself: once at each boot, and once at each connection, when it is made |
 
 - **A long command during which no session writes MUST be run as `agentspace-touch -- <command>
@@ -390,14 +390,17 @@ that was directed has landed.
   nothing reads its work as proof. Without it, the host stops an hour after the session's last
   connection or touch, mid-task. So MUST Codex on a host that does not have v1.14 yet ([Codex on a host
   from before v1.14](#codex-on-a-host-from-before-v114)).
-- **What `lease touch` reaches** (D158 U8, changed by D171 G4 from v1.08), in three points.
+- **What `lease touch` reaches** (D158 U8, changed by D171 G4 from v1.08 and by D206 W4a from
+  v1.15), in three points.
   `agentspace lease touch <id>` records proof in the lease's record on the laptop, and that holds
-  off the keeper's release (D153 F13). **For a `ready` lease on a Linux host it then also makes one
+  off the keeper's release (D153 F13). **For a `ready` lease it then also makes one
   ssh connection to the host**, for up to 90 seconds, which stamps the host's own proof file and
   starts the host if it is stopped; a host it cannot reach is one warning on stderr, and the lease
-  is still touched. A `renew` of such a lease does the same. **A `pending` lease and a
-  `windows/amd64` lease start no connection**, and a `create` reaches no host, so for them the proof
-  is on the laptop alone: the host's own proof stop (D153 F14) reads only proof on the host, which
+  is still touched. A `renew` of such a lease does the same. On a Windows host the connection runs
+  the host's stamp program, since a connection alone stamps nothing there. A stopped Windows host
+  may take longer than 90 seconds to answer, in which case the touch warns; how long one takes has
+  not been timed, and the connection has not been run on a Windows host. **A `pending` lease starts no connection**, and a `create` reaches no host, so for
+  them the proof is on the laptop alone: the host's own proof stop (D153 F14) reads only proof on the host, which
   is its proof file, the agent transcripts it reads ([Claude Code and
   Codex](#claude-code-and-codex)) and its boot. A touch needs a
   live lease: a `ready` one not past its `expires_at`, or a `pending` one. Any other state is
@@ -414,8 +417,9 @@ that was directed has landed.
      quiet job, so such a job MUST be run that way, as above.
 - **On a Windows host the program is `agentspace-touch.ps1`**, with a Git Bash shim named
   `agentspace-touch` beside it, on the machine's `PATH`. A Windows host's proof file is stamped at its boot
-  and by the program, never by an SSH connection ([operator.md, The proof of
-  life](operator.md#the-proof-of-life)).
+  and by the program, never by an SSH connection alone ([operator.md, The proof of
+  life](operator.md#the-proof-of-life)). **The connection of a `lease touch` or a `renew` runs the
+  program**, so it stamps (D206 W4a).
 - **A session SHOULD NOT set `AGENTSPACE_NO_PROOF=1`.** It is for agentspace's own reads of a
   host. It only withholds proof, and so can cost the project its lease: an hour without proof
   releases every live lease of the host.
@@ -684,7 +688,7 @@ first.
 | Renewing | [lease-api.md, `renew`](lease-api.md#agentspace-lease-renew), D24, D56 |
 | The last release stops the host | [lease-api.md, `release`](lease-api.md#agentspace-lease-release), [driver.md, The last release's stop](driver.md#the-last-releases-stop), D153 F3, D158 |
 | Proof of life | [operator.md](operator.md#the-proof-of-life), [keeper.md](keeper.md#a-hosts-proof-of-life), [lease-api.md, `touch`](lease-api.md#agentspace-lease-touch), D153 F10 to F15 |
-| What `lease touch` reaches | D158 U8 |
+| What `lease touch` reaches | D158 U8, D171 G4, D206 W4a |
 | `agentspace-touch --` for a long command during which no session writes | D197, "Rulings during T02" |
 | Which rules are SHOULD, and which MUST NOT | D158 U9 |
 | No operator command, no `aws`, no state files, ask the keeper | D153 F9, D155, D158 U9 |

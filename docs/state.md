@@ -1059,14 +1059,15 @@ byte for byte.
 
 **What a touch or a renew also does from v1.08, and what it does not** (D171 G4, D172 K6; E1.08-T01-S02,
 #0469): the time above is recorded on the caller's machine, and a `lease touch` or a `lease renew`
-of a `ready` lease on a Linux host then also makes one ssh connection to the lease's host, once the
-record is written and the lease state lock is free
-([lease-api.md, `touch`](lease-api.md#agentspace-lease-touch)). The host's `/etc/ssh/sshrc` stamps
-its own proof file on that connection, so the proof is on the host too, where the host's own proof
+of a `ready` lease then also makes one ssh connection to the lease's host, on a Linux host from
+v1.08 and on a `windows/amd64` host from v1.15 (D206 W4a), once the record is written and the lease
+state lock is free ([lease-api.md, `touch`](lease-api.md#agentspace-lease-touch)). The host's proof
+file is stamped on that connection, by `/etc/ssh/sshrc` on a Linux host and by the host's own stamp
+program, which the connection runs, on a Windows one, so the proof is on the host too, where the host's own proof
 stop reads it. **The connection writes nothing to this file:** `touched_at` is the same string
 whether the host was reached or not, and a host that could not be reached is one warning line on
-stderr and no change to a record. **A `pending` lease and, until v1.15, a `windows/amd64` lease
-start no connection**, so for them a touch is still a time in this file alone, as v1.05 made it.
+stderr and no change to a record. **A `pending` lease starts no connection**, so for it a touch is
+still a time in this file alone, as v1.05 made it.
 
 **Its form, and programs built before v1.05:** **the file's `version` stays `0`.** A program built
 before v1.05 refuses a lease state file that holds `touched_at` as not valid, by its schema, as one

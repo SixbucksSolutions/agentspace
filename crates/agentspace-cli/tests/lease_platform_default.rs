@@ -252,7 +252,10 @@ fn a_stored_ready_windows_lease_keeps_its_profile_through_renew_and_release() {
     lab.seed(std::slice::from_ref(&rec));
     lab.set_now(NOW);
     h.script_renew(Ok(NOW + 7200));
+    // A renew of a ready Windows lease reaches its host (D206 W4a), so it needs a stand-in for ssh.
+    let ssh = lab.quiet_ssh();
     let renewed = lab.run(&["lease", "renew", ID2, "--ttl", "2h"]).lease_doc();
+    assert_eq!(ssh.starts(), 1, "The renew starts one ssh");
     assert_eq!(renewed["platform"], "windows/amd64");
     assert_eq!(renewed["profile"], "agent-windows");
     assert_eq!(
@@ -263,4 +266,5 @@ fn a_stored_ready_windows_lease_keeps_its_profile_through_renew_and_release() {
     assert_eq!(released["state"], "released");
     assert_eq!(released["platform"], "windows/amd64");
     assert_eq!(released["profile"], "agent-windows");
+    assert_eq!(ssh.starts(), 1, "The release starts none");
 }
