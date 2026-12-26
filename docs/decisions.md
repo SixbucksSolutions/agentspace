@@ -11039,5 +11039,5 @@ are load-bearing. **Nothing of it has been tried on a host.**
 - **S4, joining is his approval, once for each host,** from a link the host prints, as Codex's sign-in is (D197). No key is stored. It is no part of `ready`: a host that has not joined is `ready`, and the desktop's command says what to do.
 - **S5, V2 changes with it:** DCV listens on the host's loopback and on its Tailscale address, and no other. **V4 changes too:** the command uses Tailscale, and the ssh tunnel when the host has not joined, and says which. It keeps one ssh connection for the proof of life.
 - **S6, agents' ssh stays on Session Manager.** Tailscale carries the desktop alone.
-- **S7, the story is #0560, E1.15-T01-S10,** on the laptop under dev lead 2, its proof first and the rest after S05. It merges after S06 and before S09, which it blocks. T01's cap stays 8 hours.
+- **S7, the story is #0560, E1.15-T01-S10,** on the laptop under dev lead 2, its proof first and the rest after S05. It merges after S06 and before S09, which it blocks. T01's cap stays 8 hours. **#0561, E1.15-T01-S11, is Terry's own:** Tailscale on his laptop, which #0560 waits on.
 - **For the host's own firewall that D200 plans (#0535, v1.17):** it needs to let the desktop's port through on Tailscale's interface.
