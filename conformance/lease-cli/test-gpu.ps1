@@ -408,6 +408,24 @@ try {
     Test-Cc "$create`: A pending GPU lease holds gpu right after size, in its document and its record (no plant: no plant of this file leaves gpu out of what create prints)" {
       Get-GpLeaseProblem -Run $pend -State pending -Gpu 'l4'
     }
+    Test-Cc "$get`: get of a pending GPU lease prints state pending with gpu right after size, the document create printed (no plant: get prints what is stored)" {
+      if (-not $pendId) { return 'There was no pending GPU lease to get' }
+      $r = Invoke-GpLease -Arguments @('get', $pendId)
+      $v = Get-GpLeaseProblem -Run $r -State pending -Gpu 'l4'
+      if ($v -isnot [bool]) { return $v }
+      if ((ConvertTo-CcCanonical (ConvertFrom-CcJson $r.Stdout)) -cne (ConvertTo-CcCanonical $pendDoc)) { return 'get printed another document than create did' }
+      $true
+    }
+    Test-Cc "$list`: list prints a pending GPU lease in state pending with gpu right after size (no plant: list prints what is stored)" {
+      if (-not $pendId) { return 'There was no pending GPU lease to list' }
+      $r = Invoke-GpLease -Arguments @('list', '--project', 'gppend')
+      if (-not (Test-CcSuccess $r -Schema 'lease-list.output.schema.json')) { return "list was not a valid success: $(Format-CcRun $r)" }
+      $listed = @((ConvertFrom-CcJson $r.Stdout)['leases'] | Where-Object { $_['id'] -ceq $pendId })
+      if ($listed.Count -ne 1 -or $listed[0]['state'] -cne 'pending') { return 'list does not hold the lease once, in state pending' }
+      $m = Get-GpMemberProblem -Text $r.Stdout -Id $pendId -Gpu 'l4' -What 'The listed document'
+      if ($m) { return $m }
+      $true
+    }
     Test-Cc "$release`: release of a pending GPU lease keeps gpu right after size, in the released document and record (no plant: no plant of this file changes release)" {
       if (-not $pendId) { return 'There was no pending GPU lease to release' }
       Get-GpLeaseProblem -Run (Invoke-GpLease -Arguments @('release', $pendId)) -State released -Gpu 'l4'
