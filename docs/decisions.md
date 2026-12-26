@@ -11115,6 +11115,13 @@ are load-bearing. **Nothing of it has been tried on a host.**
 - **S11, what S8 did not know** (architect, 2026-12-26, for #0562, from Tailscale's documentation alone, nothing tried). A client with the scope `auth_keys` is held to the tags it is given. No page says whether a free plan has such clients, so Terry's own console settles it. **No credential is documented that may delete
   one tag's devices alone, so `retire` names the device for him to remove and deletes nothing**, and no wider scope is asked. A host's key is for one use, not ephemeral, already approved, for that tag alone, and lives 10 minutes at most. It reaches the host on stdin and `tailscale up` through a file that
   only SYSTEM, Administrators and `agent` can read, never on a command line, and the file is deleted whether the join worked or not.
+- **S12, how a run joins a host** (architect, 2026-12-26, for #0562, on dev lead 5's reading; nothing tried).
+  - **Installing and joining are a step of their own,** `tailscale`, after the GPU setup and before the second `sync`, on a host with a GPU, and not a fourth part of that setup. Every failure of it is a warning and a line in the run's log, since joining is no part of `ready` (S4). It is skipped on a host that a live lease holds, since it stops DCV.
+  - **When the step stopped DCV, DCV's `-Check` runs again after it, and a failure there is the run's `gpu` failure** (D206 N3), so that no GPU lease is `ready` with no viewer.
+  - Only a full run joins. A host whose join failed waits for its next full run, or for `desktop -Join`, which keeps its link.
+  - **The laptop speaks to Tailscale through Windows' own `curl.exe`,** and the client's secret, the token and the key go through its stdin and stdout alone, never an argument.
+  - **`agentspace-operator tailscale-client` stores the client's secret,** read as one line of stdin and kept as a project's GitHub token is (D181), once for the laptop; `-Remove` deletes it.
+  - `retire` of a `windows/amd64` host names its device and says to remove it in Tailscale's console if it is there, since it cannot know whether the host joined.
 - **For the host's own firewall that D200 plans (#0535, v1.17):** it needs to let the desktop's port through on Tailscale's interface.
 
 ### D209. Linux hosts get a small boot disk, and data disks a project adds
