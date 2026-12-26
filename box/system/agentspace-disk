@@ -104,6 +104,7 @@ DELETES = ("If nothing on it is wanted, agentspace-operator disk -Remove with -D
            "and everything on it.")
 NOT_LOOKED_FOR = ("  Not looked for: files that git ignores, commits that no branch, head or stash holds (a "
                   "tag's alone too), and anything outside a repository.")
+UNFINISHED = (b"rebase-merge", b"rebase-apply", b"BISECT_LOG")
 AUTOSTASHES = (b"rebase-merge/autostash", b"rebase-apply/autostash", b"MERGE_AUTOSTASH")
 MOST_PLACES = 20
 MOST_HOLDERS = 10
@@ -853,6 +854,9 @@ def folder_work(folder):
     for part in own:
         if has_autostash(folder, part):
             yield 2, "a stash"
+        # Until it ends, a commit or a patch of its own can be in its files alone, with the head elsewhere.
+        if any(os.path.lexists(os.path.join(folder, part, name)) for name in UNFINISHED):
+            yield 6, "a rebase, an am or a bisect that has not ended"
         yield from head_work(folder, folder, part + b"HEAD")
 
 

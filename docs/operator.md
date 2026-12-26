@@ -12533,7 +12533,7 @@ first. A control character in a path or a name is printed as `?`.
 - **As an ordinary user, over a throwaway folder**, with the real `mkfs.ext4`, `blkid`, `e2fsck`, `resize2fs`
   and git on ordinary files, and with stand-ins for `mount`, `umount` and `chattr`.
 - **As root, on `linux/arm64`, over loop devices** on files of the run's own that held noise where a new
-  volume does (45 checks): the mount, the remount, the unmount and `chattr +i` were the kernel's own,
+  volume does (47 checks): the mount, the remount, the unmount and `chattr +i` were the kernel's own,
   `resize2fs` grew a disk in use, git ran as `ubuntu`, a disk that another mount namespace held was refused,
   and a format was killed part way.
 - **What a new volume reads as, on one host of each Linux platform**: one new, encrypted 32 GiB `gp3` volume
@@ -12626,22 +12626,25 @@ of it. **Work is:**
   remote-tracking branch holds. A repository with no remote has none, so each of its commits is work. Changes
   that a rebase or a merge put aside with `--autostash`, and that has not ended, count as a stash, in the
   repository and in each of its worktrees.
+- **A rebase, a `git am` or a bisect that has not ended**, in each repository and each of its worktrees, a
+  worktree whose folder is gone included. Until it ends, a commit or a patch can be in its own files alone,
+  while the head and every branch are pushed. Ending or aborting it is what lets the removal go on.
 - **What git cannot read**, or says anything on stderr about, or does not finish within 10 minutes.
 
 The refusal is `Disk <letter>: holds work that is only there, so it was not removed:`, a line for each of
 the first 20 places with its reasons, `  and <n> more` when there are more, and a last line,
 `  Not looked for: files that git ignores, commits that no branch, head or stash holds (a tag's alone too), and anything outside a repository.`
 
-**A repository made at the top folder of the disk itself is always refused**, since the disk's own
-`lost+found` is there and `ubuntu`, whom git runs as, cannot read it. A repository SHOULD be made in a folder
+**A repository made at the top folder of the disk itself is refused** unless it ignores `lost+found`, since
+that folder is the disk's own and `ubuntu`, whom git runs as, cannot read it. A repository SHOULD be made in a folder
 of the disk, such as `/data/d/<project>`.
 
 **What a removal does not look for, and deletes without a word:**
 - **Files that git ignores**, such as a `.env` file or build output.
 - **Commits that no branch, head or stash holds**: those that a tag alone holds, and those that only git's
   log of past heads or a reference of another kind still names.
-- **Changes staged in a linked worktree whose folder is gone.** Its head and its stopped rebase are looked
-  at, and its index is not.
+- **Changes staged in a linked worktree whose folder is gone.** Its head, and a rebase or a
+  bisect there that has not ended, are looked at, and its index is not.
 - **An edit that a filter of the repository's own hides**, as above.
 - **Anything outside a git repository**: a database, a data set, a download, a file in the disk's top
   folder.

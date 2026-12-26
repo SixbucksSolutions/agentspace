@@ -85,6 +85,7 @@ UNTRACKED = "untracked files"
 STASH = "a stash"
 DETACHED = "a detached head has commits that no remote-tracking branch holds"
 HIDDEN = "files that git was told not to look at"
+UNFINISHED = "a rebase, an am or a bisect that has not ended"
 UNREAD = "git could not read it"
 
 
@@ -1614,7 +1615,7 @@ class Look(DiskCase):
             self.put_aside(p)
             self.rebase_stops(p)
             self.assertTrue(os.path.exists(os.path.join(p, ".git", "rebase-merge", "autostash")))
-        self.one(change, [STASH])
+        self.one(change, [STASH, UNFINISHED])
 
     def test_changes_a_stopped_rebase_by_patches_put_aside(self):
         # Plants: L-NO-AUTOSTASH, L-AUTOSTASH-NOT-APPLY.
@@ -1624,7 +1625,7 @@ class Look(DiskCase):
             self.assertTrue(os.path.exists(os.path.join(p, ".git", "rebase-apply", "autostash")))
             # The conflict goes, and the rebase and what it put aside stay.
             self.rig.git(p, "reset", "-q", "--hard")
-        self.one(change, [STASH])
+        self.one(change, [STASH, UNFINISHED])
 
     def test_changes_a_stopped_merge_put_aside(self):
         # Plants: L-NO-AUTOSTASH, L-AUTOSTASH-NOT-MERGE, L-AUTOSTASH-NOT-REFTABLE.
@@ -1657,7 +1658,75 @@ class Look(DiskCase):
             shutil.rmtree(away)
 
         # The worktree's `side` is a branch of the repository, and it is pushed.
-        self.one(change, [STASH])
+        self.one(change, [STASH, UNFINISHED])
+
+    def test_a_commit_that_a_stopped_rebase_of_a_detached_head_alone_names(self):
+        # Plants: L-NO-UNFINISHED, L-UNFINISHED-NOT-REBASE.
+        def change(p):
+            self.rig.git(p, "switch", "-q", "--detach")
+            self.rig.commit(p, "second.txt")
+            self.rig.git_stops(p, "rebase", "-q", "-i", "HEAD~1", GIT_SEQUENCE_EDITOR="/usr/bin/sed -i 1ibreak")
+            self.assert_nothing_shows(p)
+        self.one(change, [UNFINISHED])
+
+    def test_a_commit_that_a_stopped_rebase_by_patches_alone_names(self):
+        # Plants: L-NO-UNFINISHED, L-UNFINISHED-NOT-APPLY.
+        def change(p):
+            r = self.rig
+            r.git(p, "switch", "-q", "--detach")
+            r.commit(p, "file.txt", "two\n")
+            r.git(p, "switch", "-q", "main")
+            r.commit(p, "file.txt", "three\n")
+            r.git(p, "push", "-q", "origin", "main")
+            r.git(p, "switch", "-q", "--detach", "@{-1}")
+            self.assertNotEqual(r.git_stops(p, "rebase", "-q", "--apply", "main"), 0)
+            r.git(p, "reset", "-q", "--hard")
+            self.assert_nothing_shows(p)
+        self.one(change, [UNFINISHED])
+
+    def test_a_commit_that_a_stopped_rebase_in_a_worktree_whose_folder_is_gone_alone_names(self):
+        # Plants: L-NO-UNFINISHED, L-UNFINISHED-NO-WORKTREES.
+        r = self.rig
+        away = os.path.join(r.top, "outside", "away")
+
+        def change(p):
+            r.git(p, "worktree", "add", "-q", "--detach", away, "main")
+            r.commit(away, "second.txt")
+            r.git_stops(away, "rebase", "-q", "-i", "HEAD~1", GIT_SEQUENCE_EDITOR="/usr/bin/sed -i 1ibreak")
+            self.assert_nothing_shows(away)
+            shutil.rmtree(away)
+        self.one(change, [UNFINISHED])
+
+    def test_a_patch_that_a_stopped_am_alone_holds(self):
+        # Plants: L-NO-UNFINISHED, L-UNFINISHED-NOT-APPLY.
+        def change(p):
+            r = self.rig
+            r.commit(p, "file.txt", "two\n")
+            patch = os.path.join(r.top, "outside", "one.patch")
+            r.write(patch, r.git(p, "format-patch", "-1", "--stdout") + "\n")
+            r.git(p, "reset", "-q", "--hard", "HEAD~1")
+            r.commit(p, "file.txt", "three\n")
+            r.git(p, "push", "-q", "origin", "main")
+            self.assertNotEqual(r.git_stops(p, "am", "-q", patch), 0)
+            self.assert_nothing_shows(p)
+        self.one(change, [UNFINISHED])
+
+    def test_a_commit_that_a_bisect_alone_names(self):
+        # Plants: L-NO-UNFINISHED, L-UNFINISHED-NOT-BISECT.
+        def change(p):
+            r = self.rig
+            r.git(p, "switch", "-q", "--detach")
+            r.commit(p, "second.txt")
+            r.git(p, "bisect", "start")
+            r.git(p, "bisect", "bad")
+            r.git(p, "checkout", "-q", "main")
+            self.assert_nothing_shows(p)
+        self.one(change, [UNFINISHED])
+
+    def assert_nothing_shows(self, folder):
+        """The tree is clean and every commit of the head and of the branches is pushed."""
+        self.assertEqual(self.rig.git(folder, "status", "--porcelain"), "")
+        self.assertEqual(self.rig.git(folder, "rev-list", "HEAD", "--branches", "--not", "--remotes"), "")
 
     def test_a_commit_that_a_graft_file_hides(self):
         # Plants: L-GRAFTS.

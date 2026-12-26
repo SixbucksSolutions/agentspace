@@ -16,7 +16,7 @@ RFC 2119 keywords; the capitals are load-bearing.
 and E1.14-T01-S08's, `sn1` to `sn13`, [The v1.14 failed setup note plants](#the-v114-failed-setup-note-plants),
 and E1.14-T02-S01's, `cr1` to `cr5`, [The v1.14 Codex rules plants](#the-v114-codex-rules-plants),
 and E1.15-T01-S02's, `gp1` to `gp31`, [The v1.15 GPU host plants](#the-v115-gpu-host-plants),
-and E1.15-T01-S03's, `dk1` to `dk7`, [The v1.15 disk plants](#the-v115-disk-plants).
+and E1.15-T01-S03's and E1.15-T02-S09's, `dk1` to `dk10`, [The v1.15 disk plants](#the-v115-disk-plants).
 Everything else on this page is E1.0-T04-S01's, and its rules for a tag, a patch and a run bind all fifteen.
 
 These are the plants of #0306 (E1.0-T04-S01; D128, "the box ends") that #0308 (E1.0-T05-S01) kept: R1,
@@ -696,7 +696,8 @@ These are the plants of the GPU setup of a provisioning run (E1.15-T01-S07, #055
 
 **RFC 2119 keywords again.** E1.15-T01-S03 (#0546; D206 E1 to E6) adds `agentspace-operator disk`, the host's
 `agentspace-disk.ps1` and `retire`'s refusal of a host that still has a disk. Its plants are `patches/dk1.patch` to
-`dk7.patch`. Their tags are on the results of [`test-disk.ps1`](../test-disk.ps1) and of
+`dk7.patch`. E1.15-T02-S09 (#0567) adds the Linux platforms, and `dk8.patch` to `dk10.patch`; it made `dk3` and `dk4`
+again, with the same faults. Their tags are on the results of [`test-disk.ps1`](../test-disk.ps1) and of
 [`test-agentspace-disk.ps1`](../../../box/windows/tests/test-agentspace-disk.ps1), and
 [conformance.md](../../../docs/conformance.md), "E1.15-T01-S03's cases and plants", lists them.
 
@@ -707,6 +708,8 @@ These are the plants of the GPU setup of a provisioning run (E1.15-T01-S07, #055
 - **`dk3` to `dk5` each fail a test of the operator crate** (`cargo test -p agentspace-operator --test disk`), so they
   can be tried on Linux. `dk3`'s has no result in `test-disk.ps1`, since a detach that never finishes takes the
   command's 5 minutes; `dk5`'s result there, DK3, signs for the host and runs on Windows alone.
+- **`dk8` to `dk10` each fail a test of the operator crate on Linux**, `dk8` one of `--test disk` and two of
+  the crate's own (`--lib`), and the other two the crate's own alone. Their results in `test-disk.ps1` sign for the host and run on Windows alone.
 
 | Plant | Tag | The fault | Tagged results | Tests that fail under it on `linux/arm64` |
 |---|---|---|---|---|
@@ -717,6 +720,9 @@ These are the plants of the GPU setup of a provisioning run (E1.15-T01-S07, #055
 | dk5 | `dk5-second-volume` | `-Add` makes a volume though the letter has one | DK3 | `an_add_stopped_after_the_create_attaches_the_same_volume` and 3 more |
 | dk6 | `dk6-noise-unchecked` | Only a disk's first and last 4 KiB are looked at | Four of the script's: Content \[noise\], Content \[wiped\], Content \[written-since\] and Stopped \[later-write\] | The same four, in a scratch driver |
 | dk7 | `dk7-hash-late` | A partition found with no hash is hashed as it is, then formatted | Four of the script's: Content \[no-hash\], Content \[written-since\], Content \[outside\] and Stopped \[unread\] | The same four, in a scratch driver |
+| dk8 | `dk8-windows-device` | A Linux host's disk is attached under the Windows device name | DK8 | `a_linux_add_from_nothing_makes_the_volume_and_attaches_it_at_its_device`, `a_linux_hosts_disk_is_made_grown_and_removed_with_its_own_tag_device_and_steps` and `each_letter_has_its_device_in_its_platforms_form` |
+| dk9 | `dk9-release-unheeded` | `-Remove` goes on though the Linux host did not let go | DK9 | `a_linux_disk_the_host_did_not_let_go_of_is_neither_detached_nor_deleted` and `an_instance_id_that_ec2_does_not_find_is_no_proof_while_the_stack_names_a_newer_one` |
+| dk10 | `dk10-finish-without-discard` | The line that says how to finish a removal leaves out `-DiscardWork` | DK10 | `every_failure_after_a_linux_host_let_go_ends_in_the_line_that_finishes_it` |
 
 ## Retired by #0308
 

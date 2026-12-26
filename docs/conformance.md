@@ -6663,7 +6663,7 @@ these files is made up.
 
 | File | Cases it holds, or what changed | Spec section | Card |
 |---|---|---|---|
-| `box/tests/test_agentspace_disk.py`, new | 133 cases in 12 classes: the command line (1), finding the disk (9), the place and the record (7), what a disk holds (20), setting up (15), the look for work (39), letting go (18), the boot (7), the files and the unit (5) and `install.sh`'s `disk` step (12) | [operator.md, disk on a Linux host](operator.md#disk-on-a-linux-host) | #0567 |
+| `box/tests/test_agentspace_disk.py`, new | 138 cases in 12 classes: the command line (1), finding the disk (9), the place and the record (7), what a disk holds (20), setting up (15), the look for work (44), letting go (18), the boot (7), the files and the unit (5) and `install.sh`'s `disk` step (12) | [operator.md, disk on a Linux host](operator.md#disk-on-a-linux-host) | #0567 |
 | `box/tests/test_agentspace_install.py`, changed | The refusal of an `AGENTSPACE_INSTALL_ONLY` value names `disk` last | [operator.md, What sync installs](operator.md#what-sync-installs) | #0567 |
 | `crates/agentspace-operator/tests/disk.rs`, changed | 67 cases, 57 of them on every system and 10 in its `signed` module, which runs on Windows alone (47 and 5 before): the Linux platforms' command line and limits, `-DiscardWork`, each form's calls with the platform's tag and device names, each refusal of a removal that nobody can look for, a removal with `-DiscardWork` of an unattached disk whose host is gone, and its refusal when a read of the host failed, the host's one command, the line that says how to finish a removal, and `retire` of a Linux host. The case of a Linux `retire` that read no disk is gone | [operator.md, disk](operator.md#disk), [retire](operator.md#retire) | #0567 |
 | `conformance/operator/test-disk.ps1`, changed | DK6 changed, and DK7c and DK8 to DK11 below, new: 14 results (9 before) | The same | #0567 |
@@ -6689,8 +6689,8 @@ look.
 
 **The plants** (one fault each) are loosened copies of the program, `install.sh` and the unit, and of the operator's
 source. The run made them outside the repository, so the names are a record: each `Plants:` comment in
-`test_agentspace_disk.py` and `disk.rs` names copies that case failed under. 88 copies of the box's files were run, each against
-the whole file, with an unchanged copy that failed nothing: 87 failed a case. **One failed none**, the look's
+`test_agentspace_disk.py` and `disk.rs` names copies that case failed under. 93 copies of the box's files were run, each against
+the whole file, with an unchanged copy that failed nothing: 92 failed a case. **One failed none**, the look's
 `git` run without `core.hooksPath=/dev/null`, since `status`, `ls-files`, `rev-list` and `for-each-ref` with no
 optional lock ran no hook the case set. 17 copies of the operator, each run against `disk.rs` and the crate's own
 tests on `linux/arm64` with the 5-minute case left out, each failed a case: a Linux `retire` that reads no disk, the
@@ -6701,6 +6701,10 @@ that is gone taken for a failed read, a failed read taken for a host that is gon
 record that EC2 does not find taken for proof, and any "does not exist" taken for the stack's. **Two failed the
 crate's own tests alone**: a wait's line that says the same command goes on when it would be refused, and a
 `-DiscardWork` that is not in the text sent to the host.
+
+**Three plants are committed**, `dk8` to `dk10` in `conformance/operator/plants/patches`, one for each of DK8 to
+DK10; that folder's README gives each one's fault and the tests of the operator crate that failed under it on
+`linux/arm64`. DK8 to DK10 themselves have not been run under them.
 
 **What `test-disk.ps1` showed, and where.** DK1, DK6, DK7a, DK7b, DK7c and DK11 passed against the operator built for
 `linux/arm64`, in a scratch driver that stands in for the harness's functions, with `SystemRoot` set to the throwaway
