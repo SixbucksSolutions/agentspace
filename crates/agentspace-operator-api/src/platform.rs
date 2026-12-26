@@ -90,11 +90,13 @@ pub struct SyncPlan {
     pub localswim_staging: String,
     /// The remote command that installs the copied localswim CLI, in the platform's remote form.
     pub localswim_install_command: String,
-    /// The file on the host that the install appends each of its `install.sh: warning: ` lines to,
-    /// emptied as the install begins, as `scp` names it, which a provisioning run's resync copies
-    /// back after an install that exited 0 (D138 S1, "Ruled a third time for #0350"):
-    /// `/var/lib/agentspace/install-warnings` on both Linux platforms, and `None` on
-    /// `windows/amd64`, whose install keeps no such file, so its resync copies nothing back.
+    /// The file on the host that the install appends each of its warnings to, a line that starts
+    /// `install.sh: warning: ` or, on Windows, `install.ps1: warning: `, emptied as the install
+    /// begins, as `scp` names it, which a provisioning run's resync copies back after an install
+    /// that exited 0 (D138 S1, "Ruled a third time for #0350"):
+    /// `/var/lib/agentspace/install-warnings` on both Linux platforms, and from v1.15
+    /// `C:/ProgramData/agentspace/install-warnings` on `windows/amd64` (#0551). With `None` the
+    /// resync copies nothing back.
     pub install_warnings_path: Option<String>,
 }
 

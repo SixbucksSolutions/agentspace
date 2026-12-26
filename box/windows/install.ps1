@@ -11,7 +11,9 @@
 #      path, with the same arguments, and exits with that run's status.
 #   2. Fails at once if agentspace_ca.pub is missing or empty beside itself, or is not one
 #      ssh-ed25519 key on one line (D181 H2).
-#   3. Makes C:\ProgramData\agentspace with its own access rules.
+#   3. Makes C:\ProgramData\agentspace with its own access rules, and empties install-warnings there,
+#      the file each `install.ps1: warning: ` line is also added to: a provisioning run's resync copies
+#      it back to the laptop and logs its lines (D138 S1, as on Linux; #0551).
 #   4. Installs the host agent's files from beside itself into that folder, and makes the proof of life's
 #      file, C:\ProgramData\agentspace\alive, when it is missing, with an access rule that lets
 #      BUILTIN\Users write it (D153 F12; D156 T9).
@@ -101,8 +103,14 @@ function Write-AgentspaceOut([string]$Text) {
     [Console]::Out.WriteLine($Text)
 }
 
+# Writes a line to stderr. Once step 3 has set $installWarnings, a warning, a line that starts
+# `install.ps1: warning: `, is also added to that file. A line that cannot be added is on stderr alone,
+# and changes neither the install nor its exit status.
 function Write-AgentspaceError([string]$Text) {
     [Console]::Error.WriteLine($Text)
+    if ($installWarnings -and $Text.StartsWith('install.ps1: warning: ', [StringComparison]::Ordinal)) {
+        try { [IO.File]::AppendAllText($installWarnings, $Text + "`n") } catch { }
+    }
 }
 
 # Whether an account name is the host's own user agent (pin P17): the local machine's account,
@@ -785,6 +793,9 @@ foreach ($folder in @($agentspaceDir, (Join-Path $agentspaceDir 'bin'), (Join-Pa
     if (-not (Test-Path -LiteralPath $folder -PathType Container)) { New-Item -ItemType Directory -Path $folder -Force | Out-Null }
 }
 Set-AgentspaceFolderRules $agentspaceDir
+# This run's warnings alone: a file that cannot be emptied changes nothing else.
+$installWarnings = Join-Path $agentspaceDir 'install-warnings'
+try { [IO.File]::WriteAllText($installWarnings, '') } catch { }
 
 # 4. The host agent's files, each replaced; idle.conf only when it differs.
 $installs = @(
@@ -886,10 +897,9 @@ $idleState = [string](Get-ScheduledTask -TaskPath $taskPath -TaskName 'agentspac
 $patchState = [string](Get-ScheduledTask -TaskPath $taskPath -TaskName 'agentspace-patch').State
 Write-AgentspaceOut ('Installed: idle check (task ' + $idleState + '), patch at boot (task ' + $patchState + ')')
 
-# Then gh and git use the project's GitHub token (D206 K; #0551), before step 9, which restarts sshd when
-# it changes sshd_config. An sshd that started before GH_CONFIG_DIR was set may give its sessions the
-# environment it started with. A restart of it for that variable alone would go here, after the first
-# block below. A failure of either is one warning line on stderr and changes nothing else, as step 10's
+# Then gh and git use the project's GitHub token (D206 K; #0551). sshd is not restarted for GH_CONFIG_DIR:
+# on Windows Server 2025 the next new ssh session saw a machine variable set while sshd was running
+# (host B, 2026-12-25). A failure of either is one warning line on stderr and changes nothing else, as step 10's
 # is: the host stays usable, with gh signed in by hand, and the next sync tries again.
 try {
     $ghFolderLine = Install-AgentspaceGhFolder $agentProfile { [Environment]::GetEnvironmentVariable('GH_CONFIG_DIR', 'Machine') } { param($value) [Environment]::SetEnvironmentVariable('GH_CONFIG_DIR', $value, 'Machine') }

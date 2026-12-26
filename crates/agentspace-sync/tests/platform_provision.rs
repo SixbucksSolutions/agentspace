@@ -485,11 +485,11 @@ fn read_back_case(platform: &'static str, want_copies: usize) {
     });
 }
 
-/// D138 S1, ruled a third time for #0350 (pin P4): `windows/amd64`'s install keeps no warnings
-/// file, so its resync copies nothing back and logs no warning, the unread line included.
+/// D138 S1, ruled a third time for #0350, from v1.15 on `windows/amd64` too (#0551): its resync
+/// copies the host's install warnings file back once; an empty file logs no warning.
 #[test]
-fn a_windows_runs_resync_copies_nothing_back() {
-    read_back_case(WINDOWS, 0);
+fn a_windows_runs_resync_copies_its_warnings_back_once() {
+    read_back_case(WINDOWS, 1);
 }
 
 /// D138 S1, ruled a third time for #0350 (pin P4): `linux/amd64`'s resync copies the host's install

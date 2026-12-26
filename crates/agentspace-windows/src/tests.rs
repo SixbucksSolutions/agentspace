@@ -70,11 +70,18 @@ fn sync_plans_claude_folder_step_and_localswim_staging_are_rows_5_and_7() {
     );
 }
 
-/// D138 S1, "Ruled a third time for #0350": install.ps1 keeps no warnings file, so a resync of a
-/// Windows host copies nothing back.
+/// D138 S1, "Ruled a third time for #0350", from v1.15 for Windows too (#0551): the plan names the
+/// file install.ps1 adds its warnings to, so a resync copies it back.
 #[test]
-fn sync_plan_names_no_install_warnings_file() {
-    assert_eq!(WINDOWS.sync_plan().unwrap().install_warnings_path, None);
+fn sync_plan_names_the_file_install_ps1_adds_its_warnings_to() {
+    let path = WINDOWS.sync_plan().unwrap().install_warnings_path.unwrap();
+    assert_eq!(path, "C:/ProgramData/agentspace/install-warnings");
+    let install = include_str!("../../../box/windows/install.ps1");
+    let (folder, name) = path.rsplit_once('/').unwrap();
+    assert!(install.contains(&format!("$agentspaceDir = '{}'", folder.replace('/', "\\"))));
+    assert!(install.contains(&format!(
+        "$installWarnings = Join-Path $agentspaceDir '{name}'"
+    )));
 }
 
 /// D97, D197 R3: agentspace gives Codex no rules on Windows, so `sync` runs nothing for them there.

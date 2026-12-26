@@ -109,9 +109,9 @@ impl HostPlatform for Windows {
             // v0.12-T03).
             localswim_staging: ".agentspace-localswim.exe".to_string(),
             localswim_install_command: encoded::remote_command(scripts::INSTALL_LOCALSWIM)?,
-            // install.ps1 keeps no warnings file, so a resync copies nothing back (D138 S1, "Ruled
-            // a third time for #0350").
-            install_warnings_path: None,
+            // The file install.ps1 adds each of its warnings to, which a resync copies back (D138
+            // S1, "Ruled a third time for #0350"; from v1.15, #0551).
+            install_warnings_path: Some("C:/ProgramData/agentspace/install-warnings".to_string()),
         })
     }
 
