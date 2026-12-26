@@ -732,6 +732,31 @@ fn each_size_is_exact_at_its_own_type_in_the_platforms_column() {
     }
 }
 
+/// D206 G5 (#0545): on a GPU host that another live `ready` lease holds, a lease that asks for its
+/// model and a plain one are each given a credential at once, and start nothing.
+#[test]
+fn a_held_gpu_host_places_a_lease_of_its_own_model_and_a_plain_one() {
+    for (instance_type, gpu) in [("g6.4xlarge", "l4"), ("g6e.4xlarge", "l40s")] {
+        for (size, asked) in [
+            ("m", Some(gpu)),
+            ("xl", Some(gpu)),
+            ("s", None),
+            ("xl", None),
+        ] {
+            let (fx, detach) = world();
+            fx.write_project_entries(&[PE::approving(PROJECT, &[WIN])]);
+            fx.write_hosts(&[H::ready(PROJECT).on(WIN).typed(instance_type)]);
+            hold_on(&fx, &[WIN]);
+            let d = fx.driver_with(&detach);
+            let mut r = fx.request_for(PROJECT, ID, WIN, "agent-windows", size, 3600);
+            r.gpu = asked;
+            let got = d.place(&fx.ctx, &r);
+            assert_ready_on(&fx, got, ID, WIN);
+            assert_eq!(detach.count(), 0, "{size} {asked:?} on {instance_type}");
+        }
+    }
+}
+
 #[test]
 fn the_arm64_type_does_not_serve_an_amd64_size_and_the_amd64_type_does_not_serve_arm64() {
     // The columns do not cross: m8a.xlarge on a linux/arm64 record meets no size either.

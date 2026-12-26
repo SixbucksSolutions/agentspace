@@ -277,6 +277,33 @@ fn a_host_meets_a_lease_by_its_own_platforms_column() {
     }
 }
 
+/// D206 G5 (#0545): a run that made a GPU host places the GPU lease and the plain one that waited
+/// beside it, whose records change in nothing else, and then answers what that host does not meet.
+#[test]
+fn a_gpu_host_places_its_own_models_lease_and_a_plain_one_and_refuses_the_other_model() {
+    let mut fx = Fx::with_ca();
+    fx.state_elsewhere();
+    fx.write_hosts(&[H::ready(PROJECT).on(WIN).typed("g6.4xlarge")]);
+    let l4 = L::pending(A, PROJECT).on(WIN).gpu("l4");
+    let plain = L::pending(B, PROJECT).on(WIN).size("xl");
+    let l40s = L::pending(C, PROJECT).on(WIN).gpu("l40s");
+    fx.write_leases(&[l4.clone(), plain.clone(), l40s]);
+    assert_eq!(call(&fx, WIN), (2, want(&[("refused", C)])));
+    assert_placed(&fx, &l4);
+    assert_placed(&fx, &plain);
+    let got = fx.lease_value(C);
+    assert_eq!(got["state"], "unsatisfiable");
+    assert_eq!(
+        got["reasons"],
+        json!([{
+            "code": "no_capacity",
+            "message": format!(
+                "No capacity can be found for project '{PROJECT}' at size 'm' with GPU 'l40s': its host is serving other leases without that GPU. Release them first."
+            ),
+        }])
+    );
+}
+
 #[test]
 fn a_type_of_another_column_meets_no_size_so_nothing_is_placed_and_nothing_is_answered() {
     // Pin P40 and pin P28: a linux/amd64 record at `m9g.xlarge` holds a type the map does not hold
