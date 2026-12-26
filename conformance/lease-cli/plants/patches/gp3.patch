@@ -1,0 +1,20 @@
+diff --git a/crates/agentspace-cli/src/commands/create.rs b/crates/agentspace-cli/src/commands/create.rs
+index 7fd1815..6e4e91d 100644
+--- a/crates/agentspace-cli/src/commands/create.rs
++++ b/crates/agentspace-cli/src/commands/create.rs
+@@ -176,12 +176,12 @@ fn request(
+     let size = flag(cmd, "size")
+         .map(|v| check_value(v, "size", agentspace_values::size))
+         .transpose()?;
+-    let gpu = flag(cmd, "gpu")
+-        .map(|v| check_value(v, "gpu", agentspace_values::gpu))
+-        .transpose()?;
+     let ttl = flag(cmd, "ttl")
+         .map(|v| check_value(v, "ttl", agentspace_values::ttl))
+         .transpose()?;
++    let gpu = flag(cmd, "gpu")
++        .map(|v| check_value(v, "gpu", agentspace_values::gpu))
++        .transpose()?;
+     // The parser gives `--board` and `--epic` together or neither, and neither with `--plan` or
+     // `--size`, nor `--plan` with `--size`, nor `--turn` without a plan's source.
+     let plan = match (board, epic) {

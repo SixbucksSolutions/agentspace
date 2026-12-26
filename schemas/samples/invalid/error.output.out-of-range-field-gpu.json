@@ -1,0 +1,5 @@
+{
+  "code": "out_of_range",
+  "message": "GPU 'a10g' is out of range.",
+  "field": "gpu"
+}

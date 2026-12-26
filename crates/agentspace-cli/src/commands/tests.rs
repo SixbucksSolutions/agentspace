@@ -125,8 +125,11 @@ impl Driver for Fake {
         self.name
     }
     fn place(&self, ctx: &Context, req: &PlaceRequest) -> Result<Placed, Failure> {
+        // The GPU is logged only when one is asked, so a test that compares a whole line without it
+        // fails when a lease that asked for none passes one (D206 G1).
+        let gpu = req.gpu.map(|g| format!(" gpu={g}")).unwrap_or_default();
         self.log.borrow_mut().push(format!(
-            "place {} {} {} {} {} {} proxy={:?}",
+            "place {} {} {} {} {} {} proxy={:?}{gpu}",
             req.id,
             req.project,
             req.platform,
@@ -328,6 +331,7 @@ fn record(id: &str, state: &str, driver: Option<&str>) -> Record {
         plan: None,
         plan_source: None,
         resident: false,
+        gpu: None,
         touched_at: None,
         id: id.to_owned(),
         project: "demo".to_owned(),
@@ -1256,6 +1260,8 @@ fn the_operator_program_is_agentspace_provision_cmd_made_full() {
 mod touch;
 
 mod board;
+/// The lease CLI's `--gpu` (E1.15-T01-S01, #0544).
+mod gpu;
 /// The project check (E1.13-T01-S07, #0515).
 mod known_project;
 /// The lease CLI's `--plan` (E0.10-T03-S01, #0219).

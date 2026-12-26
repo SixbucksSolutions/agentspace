@@ -907,6 +907,10 @@ pub fn msg_bad_size(v: &str) -> String {
     format!("Size '{v}' is not a size. Use 1 to 8 letters and digits, as in 'm'.")
 }
 
+pub fn msg_bad_gpu(v: &str) -> String {
+    format!("GPU '{v}' is not a GPU that agentspace offers. Use l4 or l40s.")
+}
+
 pub fn msg_ttl_no_unit(v: &str) -> String {
     format!("TTL '{v}' has no unit. Give one, as in '8h'.")
 }

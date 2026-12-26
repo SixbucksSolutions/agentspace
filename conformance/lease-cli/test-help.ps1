@@ -101,7 +101,7 @@ try {
   $d131Parts = [ordered]@{
     'the --size row, which names xs and says it is for linux only' = @('  --size <size>         Default m. One of xs, s, m, l, xl or 2xl: at least 2, 2, 4, 8, 16', '                        or 32 vCPUs and 4, 8, 16, 32, 64 or 128 GiB. xs is for linux', '                        only.')
     'the --plan row of ruling R7, which says a plan of 3 or more agents gets at least m' = @('  --plan <file>         Size the lease for a plan: a JSON file of turns, stories and', '                        subagents. Picks the smallest size that holds its busiest turn,', '                        and at least m from 3 agents. Not with --size.')
-    'the closing paragraph, which says xs is met on linux/arm64 and linux/amd64' = @('In v3 only these can be met: linux/arm64 and linux/amd64 with agent-linux,', 'windows/amd64 with agent-windows, the sizes s, m, l, xl and 2xl on each, and xs', 'on linux/arm64 and linux/amd64.', 'Any other well-formed value gives an unsatisfiable lease, never a substitute.', 'So does a plan whose busiest turn, or the turn --turn names, no size holds.')
+    'the closing paragraph, which says xs is met on linux/arm64 and linux/amd64' = @('In v3 only these can be met: linux/arm64 and linux/amd64 with agent-linux,', 'windows/amd64 with agent-windows, the sizes s, m, l, xl and 2xl on each, and xs', 'on linux/arm64 and linux/amd64.', 'A GPU, l4 or l40s, is met on windows/amd64 alone, at m, l, xl and 2xl.', 'Any other well-formed value gives an unsatisfiable lease, never a substitute.', 'So does a plan whose busiest turn, or the turn --turn names, no size holds.')
   }
   foreach ($key in $d131Parts.Keys) {
     $part = $d131Parts[$key]
@@ -115,6 +115,21 @@ try {
     if (([string]$r.Stdout).Contains($old)) { $p.Add("The help still holds a line that an earlier release replaced: $old") }
   }
   Complete-ConformanceCheck -Name "lease-api.md#agentspace-lease-create: create's help holds none of the size lines that v0.09 to v1.12 wrote, nor v1.0's 'In v2 only these can be met:', which contract v3 replaced (plant p13-help-no-xs)" -Problems $p
+
+  # v1.15's parts of create's help (#0544; lease-api.md's help block for lease create), written out here and not read
+  # from the doc: the usage lines, which name [--gpu <model>], and the --gpu rows, which follow the --size rows with no
+  # other option between.
+  $r = Invoke-AgentspaceCli -ConformanceHome $h -Arguments @('lease', 'create', '--help')
+  $p = [System.Collections.Generic.List[string]]::new()
+  $gpuRows = (@('  --gpu <model>         A GPU for the lease: l4 or l40s. Needs --platform windows/amd64', '                        and size m or larger. Not with --plan, --board, --epic or', '                        --resident.') -join "`n") + "`n"
+  $usageLines = (@('Usage: agentspace lease create --project <name> [--platform <os/arch>] [--profile <name>]', '                               [--size <size> | --plan <file> | --board <id> --epic <ticket>]', '                               [--gpu <model>] [--turn <name>] [--ttl <duration>]', '                               [--resident] [--wait]') -join "`n") + "`n"
+  $text = [string]$r.Stdout
+  if (-not $text.StartsWith($usageLines, [StringComparison]::Ordinal)) { $p.Add('The help does not start with the four usage lines, byte for byte') }
+  $atSize = $text.IndexOf("`n  --size <size> ", [StringComparison]::Ordinal)
+  $atGpu = $text.IndexOf("`n" + $gpuRows, [StringComparison]::Ordinal)
+  if ($atGpu -lt 0) { $p.Add('The help lacks the --gpu rows, byte for byte') }
+  elseif ($atSize -lt 0 -or $atGpu -lt $atSize -or $text.Substring($atSize + 3, $atGpu - $atSize - 3) -match "`n  -") { $p.Add('The --gpu rows do not follow the --size rows') }
+  Complete-ConformanceCheck -Name "lease-api.md#agentspace-lease-create: create's help holds v1.15's usage lines and --gpu rows, written out byte for byte (no plant: p13 puts back the --size row and the closing paragraph, never the usage or --gpu lines)" -Problems $p
 
   # v1.12's one help line that changed (#0502; lease-api.md, "Changes in v1.12"): exit code 1's line in the help of
   # agentspace lease, written out here and not read from the doc.

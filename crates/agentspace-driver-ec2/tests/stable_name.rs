@@ -80,6 +80,7 @@ fn ready(platform: &str) -> Record {
         plan: None,
         plan_source: None,
         resident: false,
+        gpu: None,
         touched_at: None,
         id: ID.to_string(),
         project: "swim".to_string(),

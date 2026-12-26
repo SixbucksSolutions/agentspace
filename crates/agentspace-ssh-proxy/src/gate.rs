@@ -312,6 +312,7 @@ mod tests {
             plan: None,
             plan_source: None,
             resident: false,
+            gpu: None,
             touched_at: None,
             id: "aaaaaaaa-0000-4000-8000-000000000001".to_string(),
             project: project.to_string(),

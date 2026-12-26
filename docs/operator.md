@@ -1273,6 +1273,8 @@ settles [Q10](#open-questions) here, and keeper.md's [Q3, Q8 and Q10](keeper.md#
   keeper first.** A keeper whose holder's launcher is its own program starts that launcher by its
   own file's path ([below](#how-each-program-finds-the-others)), which after a rename aside holds
   the new build, so a start would pair a keeper and a launcher of two builds.
+- **From v1.15, two rules more hold for the lease state file**, in
+  [A lease state file that holds a GPU lease](#a-lease-state-file-that-holds-a-gpu-lease).
 - **The install folder SHOULD be on the user's `PATH`**, so that `agentspace` runs `agentspace.exe`
   from cmd and PowerShell, and the `agentspace` wrapper from Git Bash, which looks for the file with
   no extension before `agentspace.exe` (seen with Git Bash on the laptop, 2026-11-18). Changing the
@@ -1288,6 +1290,21 @@ settles [Q10](#open-questions) here, and keeper.md's [Q3, Q8 and Q10](keeper.md#
   lease that a CLI run from a git worktree creates. Once that folder is gone, every connection
   through the lease's alias fails, since ssh cannot start its ProxyCommand, until the lease is
   released: nothing rewrites an alias file, `renew` included.
+
+#### A lease state file that holds a GPU lease
+
+**From v1.15 a lease created with `create --gpu` keeps a member, `gpu`, in its record in
+`leases.json`** (D206 G2, G2a; #0544), and every program built before v1.15 refuses a file that holds
+one as not valid ([state.md, What a GPU lease adds](state.md#what-a-gpu-lease-adds)). So:
+- **The keeper program MUST be restarted on the v1.15 build before the first GPU lease is made**, and
+  not only installed: a running program keeps its old code (the rename aside, above), and the running
+  keeper and the guard it started read this file with their own schema. The restart is
+  [keeper.md, Stopping and starting the keeper](keeper.md#stopping-and-starting-the-keeper).
+- **A build older than v1.15 MUST NOT be installed while any record in the file holds `gpu`**, in any
+  state, `released` and `expired` included, since no command forgets a lease.
+- **A person who goes back to such a build MUST first release every GPU lease, then stop every agentspace
+  program, and then remove every `gpu` member from the file by hand**, before that build is installed. A
+  record without it is a record such a build could have written.
 
 ### How each program finds the others
 

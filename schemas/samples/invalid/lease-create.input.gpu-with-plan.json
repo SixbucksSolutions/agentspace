@@ -1,0 +1,24 @@
+{
+  "project": "xpired",
+  "platform": "windows/amd64",
+  "gpu": "l4",
+  "plan": {
+    "turns": [
+      {
+        "name": "T01",
+        "stories": [
+          {
+            "name": "S01",
+            "subagents": [
+              {
+                "name": "a",
+                "model": "Opus",
+                "effort": "high"
+              }
+            ]
+          }
+        ]
+      }
+    ]
+  }
+}

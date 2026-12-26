@@ -115,6 +115,9 @@ and each ruling is cited "architect, 2026-12-05, for v1.2-T04, pin Pn" where it 
 `touched_at`, the time its lease last proved life from the laptop, which no output prints
 ([What a recorded touch adds](#what-a-recorded-touch-adds)).
 
+**A GPU lease (v1.15, D206 G2, #0544).** A lease created with `create --gpu` keeps one more member in its
+record, `gpu`, which its lease document prints too ([What a GPU lease adds](#what-a-gpu-lease-adds)).
+
 **A project list that agentspace writes (v1.13, D191 P1 to P7, #0510).** `agentspace project create`
 adds an entry to the project list, which until then a person alone wrote. Its form does not change
 ([The project list](#the-project-list)).
@@ -166,7 +169,8 @@ the conformance file for each of these points passes against it. The last column
 - [The lease state file](#the-lease-state-file), with
   [what a plan lease adds](#what-a-plan-lease-adds),
   [what a resident lease adds](#what-a-resident-lease-adds),
-  [what a recorded touch adds](#what-a-recorded-touch-adds), and
+  [what a recorded touch adds](#what-a-recorded-touch-adds),
+  [what a GPU lease adds](#what-a-gpu-lease-adds), and
   [live leases and the lease horizon](#live-leases-and-the-lease-horizon)
 - [The host registry](#the-host-registry), with
   [a host's platform and names](#a-hosts-platform-and-names), [the instance type](#the-instance-type)
@@ -618,6 +622,10 @@ differences:
 - **`touched_at`**, from v1.05, is one more member, as `driver` is: the lease's recorded proof of
   life, a time, which MUST NOT reach any output (D153 F11, D156 T10). Its rules are in
   [What a recorded touch adds](#what-a-recorded-touch-adds).
+- **`gpu`**, from v1.15, is the lease document's member of that name
+  ([lease-api.md](lease-api.md#fields)), `l4` or `l40s`, on the record of every lease created with
+  `create --gpu`, in every state, and on no other (D206 G2). Its rules are in
+  [What a GPU lease adds](#what-a-gpu-lease-adds).
 - **`ssh.user` in a record MUST match the state schema's pattern**, a lowercase letter or `_`, then
   up to 31 lowercase letters, digits, `_` or `-`. That is narrower than lease-api.md's `ssh.user`
   ([lease-api.md](lease-api.md#fields)), and the record's pattern is the one that binds, because
@@ -661,7 +669,8 @@ beside `sized_for` and `plan` ([What a plan lease adds](#what-a-plan-lease-adds)
 2026-11-25, for v0.11-T01, pin P7). **Nor is `resident`, from v1.2**: a resident lease's record
 carries it in every state ([What a resident lease adds](#what-a-resident-lease-adds); architect, 2026-12-05, for v1.2-T04,
 pin P7). **Nor is `touched_at`, from v1.05**: any record MAY carry it, in every state
-([What a recorded touch adds](#what-a-recorded-touch-adds)). **An `unsatisfiable` record whose
+([What a recorded touch adds](#what-a-recorded-touch-adds)). **Nor is `gpu`, from v1.15**: a GPU lease's
+record carries it in every state ([What a GPU lease adds](#what-a-gpu-lease-adds)). **An `unsatisfiable` record whose
 `reasons` hold `plan_too_large` has rules of its own**
 ([What a plan lease adds](#what-a-plan-lease-adds)).
 
@@ -691,7 +700,8 @@ point (2026-11-18):
 **How each command changes it:**
 - **`create`** appends one record. It writes `id`, `project`, `state`, `platform`, `profile`,
   `size`, then, from v0.10, `sized_for` for a lease created with a plan, then, from v1.2,
-  `resident` for a lease created with `--resident`, then `ttl_seconds` and
+  `resident` for a lease created with `--resident`, or from v1.15 `gpu` for one created with `--gpu`, then
+  `ttl_seconds` and
   `created_at`, then `expires_at` and `ssh` for a `ready` lease or `reasons` for an `unsatisfiable`
   one, then `driver`, then, from v0.10, `plan` for a lease created with a plan
   ([What a plan lease adds](#what-a-plan-lease-adds)). **An `unsatisfiable` lease's record is all
@@ -720,7 +730,8 @@ point (2026-11-18):
   `project`, `platform`, `profile`, `size`, `ttl_seconds`, `created_at` and `driver`, and, from
   v0.10, `sized_for` and `plan` (architect, 2026-11-24, for v0.10-T01, pin P17), from v0.11
   `plan_source` (architect, 2026-11-25, for v0.11-T01, pin P7), from v1.2 `resident`
-  (architect, 2026-12-05, for v1.2-T04, pin P7), and from v1.05 `touched_at` (D156 T10).
+  (architect, 2026-12-05, for v1.2-T04, pin P7), from v1.05 `touched_at` (D156 T10), and from v1.15
+  `gpu` (D206 G2).
   **A record
   that is not `pending` when the run re-reads the file for it under the lock is skipped, and never
   changed by the run**, so a lease released meanwhile is never placed. Which leases it places, and in what steps, is
@@ -732,7 +743,8 @@ point (2026-11-18):
   state lock, taken and re-read for that lease as for a placement, it sets `state` to
   `unsatisfiable` and adds `reasons`, in one write, and keeps every other member as it was, `driver`
   included, from v0.10 `sized_for` and `plan` (pin P17), from v0.11 `plan_source` (architect,
-  2026-11-25, for v0.11-T01, pin P7), and from v1.2 `resident` (architect, 2026-12-05, for v1.2-T04, pin P7); it adds no
+  2026-11-25, for v0.11-T01, pin P7), from v1.2 `resident` (architect, 2026-12-05, for v1.2-T04, pin P7), and
+  from v1.15 `gpu` (D206 G2); it adds no
   `expires_at` and no `ssh`. A record that is not `pending` at that re-read is
   skipped, as above. Which leases it answers so, and the reason's message, are
   [driver.md](driver.md#place_pending)'s; the files it removes for such a lease are its own
@@ -743,7 +755,8 @@ point (2026-11-18):
 - **`renew`** sets `expires_at` to the new certificate's valid-before time and `ttl_seconds` to the
   TTL used, and from v1.05 `touched_at` to the time it runs (D156 T10), and changes nothing else,
   `sized_for` and `plan` included (pin P17), from v0.11 `plan_source` (architect, 2026-11-25, for
-  v0.11-T01, pin P7), and from v1.2 `resident` (architect, 2026-12-05, for v1.2-T04, pin P7).
+  v0.11-T01, pin P7), from v1.2 `resident` (architect, 2026-12-05, for v1.2-T04, pin P7), and from v1.15
+  `gpu` (D206 G2).
   Without `--ttl` the TTL used is the record's own `ttl_seconds`, a resident lease's included.
 - **`lease touch`**, from v1.05, sets `touched_at` to the time it runs, on a `ready` record that
   has not expired or a `pending` one, and changes nothing else (D153 F11, D156 T10). On any other
@@ -755,8 +768,8 @@ point (2026-11-18):
   ([Release, and what it leaves](#release-and-what-it-leaves)). **`release` of an
   `unsatisfiable` record** changes nothing. **Every `release` keeps `sized_for` and `plan` as they
   were** (pin P17), **from v0.11 `plan_source`** (architect, 2026-11-25, for v0.11-T01, pin
-  P7), **from v1.2 `resident`** (architect, 2026-12-05, for v1.2-T04, pin P7), **and from v1.05
-`touched_at`** (D156 T10).
+  P7), **from v1.2 `resident`** (architect, 2026-12-05, for v1.2-T04, pin P7), **from v1.05
+`touched_at`** (D156 T10), **and from v1.15 `gpu`** (D206 G2).
 - **`get` and `list` MUST NOT write it, and the keeper, the ProxyCommand and the guard MUST NOT
   write it either** (the guard's: D56). `get`'s `check_pending` MAY start a provisioning run, which writes it later in a
   process of its own ([driver.md](driver.md#check_pending)); `get` itself never does (card #0143,
@@ -1063,6 +1076,36 @@ built before v1.2 refuses `resident` ([What a resident lease adds](#what-a-resid
 - **A rollback to a build from before v1.05 first removes every `touched_at` member from the state
   file by hand**, before any program of that build is installed. A record without it is the record
   such a build wrote.
+
+### What a GPU lease adds
+
+**From v1.15 the record of a lease created with `create --gpu` says which GPU it asked for** (D206 G1,
+G2; #0544). RFC 2119 keywords; the capitals are load-bearing. A record without it is what v1.14 wrote,
+byte for byte.
+
+**`gpu`** is the lease document's member of that name ([lease-api.md](lease-api.md#fields)):
+- **It is `l4` or `l40s`, and nothing else.** `null` and any other value make the file not valid
+  ([The lease state file](#the-lease-state-file)). **A reader MUST read a missing member as no GPU
+  asked.**
+- **It stands right after `size`**, and before `ttl_seconds`. This fixes a record's bytes; a reader MUST
+  NOT depend on member order.
+- **A record that holds it holds no `sized_for`, `plan`, `plan_source` or `resident`**, since `--gpu` goes
+  with neither a plan nor `--resident`. The schema refuses each. It ties `gpu` to no platform or size:
+  an `unsatisfiable` record keeps what was asked.
+- **Only `create` writes it, once, in the record it appends.** `renew`, `touch`, `release` and a
+  provisioning run's `place_pending` MUST keep it exactly as they read it, and MUST NOT add it to a
+  record that lacks it.
+
+**Its form, and programs built before v1.15** (D206 G2, G2a): **the file's `version` stays `0`.** A program
+built before v1.15 refuses a lease state file that holds `gpu` as not valid, by its schema, as one built
+before v1.2 refuses `resident` ([What a resident lease adds](#what-a-resident-lease-adds) says what each
+program then does).
+- **At the install, every program that links `agentspace-state` MUST be installed in one step**, as for
+  `resident`, **and the keeper program MUST be running on the new build before the first GPU lease is
+  made**: one still running on an older build reads this file with its own schema
+  ([operator.md, A lease state file that holds a GPU lease](operator.md#a-lease-state-file-that-holds-a-gpu-lease)).
+- **A build older than v1.15 MUST NOT be installed again while any record holds `gpu`**, a `released` one
+  included, since no command forgets a lease. The same section says how that is undone.
 
 ## Live leases and the lease horizon
 

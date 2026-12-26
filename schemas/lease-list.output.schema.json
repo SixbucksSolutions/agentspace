@@ -47,6 +47,10 @@
         "resident": {
           "description": "On a lease created with create --resident, in every state, and on no other: always true, never false, and left out on every other lease (D138 R2; architect, 2026-12-05, for v1.2-T04, pin P6). A resident lease has no plan, so no sized_for, and its size is xs or m (D139 E2). Readers MUST NOT depend on where it stands among the members.",
           "const": true
+        },
+        "gpu": {
+          "description": "On a lease created with create --gpu, in every state, and on no other: the GPU model asked for, l4 or l40s, and left out on every other lease (D206 G1, G2). It says what was asked, not that it could be met, so an unsatisfiable lease of any platform or size carries it. A GPU lease has no plan, so no sized_for, and is not resident. Readers MUST NOT depend on where it stands among the members.",
+          "enum": ["l4", "l40s"]
         }
       },
       "allOf": [
@@ -57,6 +61,10 @@
         {
           "if": { "required": ["resident"] },
           "then": { "required": ["size"], "properties": { "size": { "enum": ["xs", "m"] }, "sized_for": false } }
+        },
+        {
+          "if": { "required": ["gpu"] },
+          "then": { "properties": { "resident": false, "sized_for": false } }
         },
         {
           "if": { "required": ["state"], "properties": { "state": { "const": "pending" } } },

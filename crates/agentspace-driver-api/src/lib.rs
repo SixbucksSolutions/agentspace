@@ -66,6 +66,9 @@ pub struct PlaceRequest<'a> {
     pub size: &'a str,
     /// From 60 to 86400; a driver MUST NOT clamp it.
     pub ttl_seconds: u32,
+    /// The GPU model asked for, `l4` or `l40s`, or `None` for a lease that asks for no GPU (D206 G1,
+    /// G2). A driver MUST NOT answer `ready` for a lease that asks for one on a host without it.
+    pub gpu: Option<&'a str>,
 }
 
 /// Why a request cannot be met (lease-api.md, Fields: the reason codes and messages).

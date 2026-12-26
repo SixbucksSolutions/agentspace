@@ -1,0 +1,5 @@
+{
+  "code": "usage",
+  "message": "Options --resident and --gpu cannot be given together; a resident lease has no GPU. Run 'agentspace lease create --help'.",
+  "field": "resident"
+}
