@@ -10939,6 +10939,7 @@ about 58 GB on Terry's laptop for Unreal, the compilers and one built copy, and 
 - **G5, one host:** a project's Windows host is the GPU host (D91 stands). A ready GPU host meets a plain lease up to its size. A GPU lease is met only by its own model. With no ready lease on the host, the next run gives it what the waiting leases ask: a GPU when any of them asks for one, the oldest one's model
   when they differ, and a plain type when none does, as today.
 - **G6, the zone:** a new host made for a GPU lease goes only where the plain ladder and that model's are both offered, then where the asked type is. A host that has to become a GPU host in a zone that does not offer it is `no_capacity`, and the message names the zone. **A host with no GPU keeps today's rule.**
+  **When waiting leases of both kinds share a run whose GPU type is not offered, the chosen model's leases are refused and a plain one stays pending** for the next run (architect, 2026-12-25, for #0545): a plain lease is never refused for want of a GPU.
 - **G7, `deploy -InstanceType`** takes the GPU types of the table on `windows/amd64`, and nothing else new.
 
 **N, the driver:**
