@@ -10885,4 +10885,6 @@ me. Create a 1.16 epic as parent of those three stories in backlog".** RFC 2119 
   that names v1.16 or v1.17 means the release each card held then.**
 - **O4, what done means:** every kind of AWS call agentspace makes has worked at more than 12 hours after a sign-in and again at more than 28, with no newer
   one. #0509 was called done on Run Command alone, and that MUST NOT be repeated.
-- **O5, open:** v1.14's install was held for this fix by the architect (D198 N6 as changed), when it looked like v1.14's next turn. Whether it still waits is Terry's to say.
+- **O5, v1.14's install no longer waits for this fix.** The architect had held it (D198 N6 as changed), when the fix looked like v1.14's next turn. Asked whether it could be installed once
+  its live check passes, without waiting for v1.16, Terry answered "1.14 is approved and in Completed", which the architect takes as a yes. The install itself still takes the
+  passed check and his words typed to the keeper (N6), and each host's full run SHOULD come within 12 hours of a sign-in, since it changes the host's stack.
