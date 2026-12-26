@@ -10885,6 +10885,7 @@ me. Create a 1.16 epic as parent of those three stories in backlog".** RFC 2119 
 - **O2, the order:** v1.15 (#0536) stays next, since another project waits on it, and `blocks` #0543, which `blocks` #0337. #0536's `blocks` of #0337 is removed.
 - **O3, the names:** #0337 is renamed v1.16 to v1.17 and #0338 v1.17 to v1.18, each keeping its card and folded cards. **Text written before this decision
   that names v1.16 or v1.17 means the release each card held then.**
+  **The hour is not fixed (2026-12-26):** a plain Run Command still worked 13 hours and 14 minutes after a sign-in, where on 2026-12-24 the first try past 12 hours was refused (D191). Why is not known, so v1.16's design MUST NOT rest on 12 hours.
 - **O4, what done means:** every kind of AWS call agentspace makes has worked at more than 12 hours after a sign-in and again at more than 28, with no newer
   one. #0509 was called done on Run Command alone, and that MUST NOT be repeated.
 - **O5, v1.14's install no longer waits for this fix.** The architect had held it (D198 N6 as changed), when the fix looked like v1.14's next turn. Asked whether it could be installed once
