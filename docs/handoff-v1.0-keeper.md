@@ -45,7 +45,10 @@ of ItineraryWatch's measured turns. This file stands alone.
      --status ACTIVE --query "items[].[issuedAt,expiresAt]" --output table`, in Unix seconds, naming the region Terry
      signed in to. From 7 days before the newest one ends, the keeper MUST tell Terry the date, once a day, and ask him
      to run `aws login --remote`. The one of 2026-12-23 ends at 9:02am Eastern, 2027-03-23.
-   - **How the laptop signs in, since #0509** (D195): Terry's sign-in lasts 90 days and makes every call but one.
+   - **An old sign-in cannot make a new host** (2026-12-25; #0540, #0541, #0542): on one about 28 hours old AWS refused a new host's stack and the
+     `agentspace-requests` stack, though the session lasts 90 days. Until #0540 is installed, look at the sign-in's age first when a new
+     stack is refused, in every region he may have signed in to, since `list-sessions` shows one region's sessions alone.
+   - **How the laptop signs in, since #0509** (D195): Terry's session lasts 90 days, and AWS refuses some calls on an old one.
      The commands agentspace runs on a host (`ssm send-command`) go through the profile `agentspace-run-command`,
      a small role on top of the sign-in, because AWS refuses them to the sign-in itself from 12 hours after
      it ([README, The Run Command role](../README.md#the-run-command-role)).

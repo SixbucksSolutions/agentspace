@@ -10630,7 +10630,7 @@ breakdown and says so**, and T02 takes a word of its own.
   - **An old Codex session is opened again and works,** and its session file is a `.jsonl`, since the proof's readers take no `.jsonl.zst`.
   - **A second `sync` leaves `~/.codex/AGENTS.md` as it was,** and a lease on a host whose setup failed says so in one line.
   **Changed 2026-12-25, the evening of the check:** v1.14 MUST NOT be installed until every kind of AWS call agentspace makes has worked more than 12
-  hours after a sign-in (#0540), since a new host's stack was refused on one about 28 hours old. The live check itself goes on, on a new sign-in.
+  hours after a sign-in (#0540, #0541, #0542), since a new host's stack was refused on one about 28 hours old. The live check itself goes on, on a new sign-in.
 - **N6, what needs Terry's typed word to the keeper:** the `agentspace-requests` stack, the throwaway host made and retired, the
   install, and the keeper program's restart. Each host's role changes at its next full run after the install.
 - **N7, after the install:** agentspace's own host is synced, then CitiesSpire's, on Terry's word, since it is the real case; its stopgap

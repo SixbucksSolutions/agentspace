@@ -1342,7 +1342,8 @@ RFC 2119 keywords; the capitals are load-bearing.
   page shows. **A sign-in lasts 90 days since 2026-12-23** (D191 K1 to K5), by the IAM user's sign-in
   duration, where it lasted 12 hours. `aws signin list-sessions --region <the region signed in to>`,
   from AWS CLI 2.41.1, shows when each ends, and `aws signin batch-revoke-sessions` ends one early, in
-  up to an hour.
+  up to an hour. **The session lasts, and not all that it may do:** on a sign-in about 28 hours old AWS refused to make a new
+  host's stack (2026-12-25; #0540), so until that is fixed a new host MAY need a new `aws login --remote` first.
 - **The commands agentspace runs on a host through AWS (Run Command) MUST go through the small role**
   (D195; [The Run Command role](#the-run-command-role)). AWS refuses such a command from 12 hours after a
   sign-in, with `AccessDenied`, though the sign-in itself lasts 90 days, and does not refuse one sent
