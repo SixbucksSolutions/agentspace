@@ -134,6 +134,41 @@ fn each_count_of_agents_gets_lease_apis_size() {
     }
 }
 
+/// Every host on `windows/amd64` has at least 64 GiB of memory, so a plan there is `xl` whatever its
+/// agents, with `sized_for` as on any platform (D206 G4b).
+#[test]
+fn a_plan_on_windows_amd64_is_xl_whatever_its_agents() {
+    for subagents in [1, 2, 11, 12, 27, 28, 31] {
+        let env = Env::new();
+        put_plan(&env, "p.json", &wide_plan(subagents));
+        let log = Log::default();
+        let d = doc(&env.run(
+            &[
+                "lease",
+                "create",
+                "--project",
+                "demo",
+                "--platform",
+                "windows/amd64",
+                "--plan=p.json",
+            ],
+            &fake(&log),
+            &[ID_A],
+        ));
+        assert_eq!(d["size"], "xl", "{subagents} subagents");
+        assert_eq!(
+            d["sized_for"],
+            json!({"turn": "T01", "agents": subagents + 1})
+        );
+        assert_eq!(
+            log_of(&log),
+            [format!(
+                "place {ID_A} demo windows/amd64 agent-windows xl 28800 proxy=None"
+            )]
+        );
+    }
+}
+
 #[test]
 fn a_plan_no_size_holds_is_plan_too_large_alone_at_xl_and_no_driver_places_it() {
     let mut env = Env::new();

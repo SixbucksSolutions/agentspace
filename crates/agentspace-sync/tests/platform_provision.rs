@@ -74,9 +74,15 @@ fn prov_rig(platform: &'static str, start: Start, approves: Option<&[&str]>) -> 
     rig.list_project_for(approves);
     rig.capture_ssh_stdin();
     let wanted = stack(platform);
+    // The type of a new stack there: a Windows host has at least 64 GiB of memory (D206 G4b).
+    let of_new = if platform == WINDOWS {
+        "m8a.4xlarge"
+    } else {
+        "m8a.xlarge"
+    };
     match start {
-        Start::Ready => rig.stack_status_typed("UPDATE_COMPLETE", "m8a.xlarge"),
-        _ => rig.stack_missing_typed(&wanted, "m8a.xlarge"),
+        Start::Ready => rig.stack_status_typed("UPDATE_COMPLETE", of_new),
+        _ => rig.stack_missing_typed(&wanted, of_new),
     }
     if platform != ARM64 {
         rig.image_is(IMAGE);

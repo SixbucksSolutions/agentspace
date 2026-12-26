@@ -1,0 +1,13 @@
+diff --git a/crates/agentspace-driver-ec2/src/reasons.rs b/crates/agentspace-driver-ec2/src/reasons.rs
+index c9a719c..9aa50ba 100644
+--- a/crates/agentspace-driver-ec2/src/reasons.rs
++++ b/crates/agentspace-driver-ec2/src/reasons.rs
+@@ -180,7 +180,7 @@ fn no_gpu_at(size: &str, gpu: &str) -> String {
+ /// `windows/amd64`'s own, which gives the reason and what to ask for (D206 G4b), and
+ /// [`unsupported_size`]'s on every other.
+ fn unsupported_size_on(platform: &str, size: &str) -> String {
+-    if platform != WINDOWS {
++    if platform != WINDOWS || size != "\0" {
+         return unsupported_size(size);
+     }
+     format!(

@@ -1,13 +1,15 @@
 diff --git a/crates/agentspace-operator/src/cli.rs b/crates/agentspace-operator/src/cli.rs
-index 62e3ddc..c03bcf2 100644
+index 238645d..6a4b244 100644
 --- a/crates/agentspace-operator/src/cli.rs
 +++ b/crates/agentspace-operator/src/cli.rs
-@@ -437,7 +437,7 @@ fn gpu_types_text(platform: &str) -> String {
-     if ranges.is_empty() {
-         return String::new();
-     }
--    format!(", or a GPU type from {}", ranges.join(" or "))
-+    String::new()
- }
- 
- /// `platform`'s families as the family message lists them: `c9g, m9g or r9g`.
+@@ -536,7 +536,9 @@ fn takes_instance_type(platform: &str, value: &str) -> bool {
+ fn instance_type_refused(platform: &str, value: &str) -> String {
+     let value = shown(value);
+     if platform == WINDOWS_AMD64 {
+-        let types = one_of(&agentspace_driver_ec2::types_on(platform));
++        let mut types = agentspace_driver_ec2::types_on(platform);
++        types.retain(|t| !t.starts_with('g'));
++        let types = one_of(&types);
+         return format!(
+             "agentspace: -InstanceType MUST be, for {platform}, one of agentspace's types there: {types}, not '{value}'."
+         );

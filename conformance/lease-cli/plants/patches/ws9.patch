@@ -1,0 +1,13 @@
+diff --git a/crates/agentspace-driver-ec2/src/host.rs b/crates/agentspace-driver-ec2/src/host.rs
+index eff27b0..25c3659 100644
+--- a/crates/agentspace-driver-ec2/src/host.rs
++++ b/crates/agentspace-driver-ec2/src/host.rs
+@@ -254,7 +254,7 @@ fn on_ready(
+     }
+     // Row 2: no type, or one the map does not hold on the platform, whatever other leases hold the
+     // host.
+-    let Some(have) = instance_type.filter(|t| is_mapped_on(platform, t)) else {
++    let Some(have) = instance_type else {
+         return OnReady::Pending;
+     };
+     let held = holds_host(leases, key, now);

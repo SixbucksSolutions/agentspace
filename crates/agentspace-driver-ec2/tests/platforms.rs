@@ -148,7 +148,8 @@ fn a_profile_that_is_not_the_platforms_own_is_unsupported_profile_alone() {
     for (platform, profile) in cases {
         let (fx, detach) = world();
         let d = fx.driver_with(&detach);
-        let reasons = unsatisfiable(fx.place_on(&d, PROJECT, ID, platform, profile, "m"));
+        let reasons =
+            unsatisfiable(fx.place_on(&d, PROJECT, ID, platform, profile, default_size(platform)));
         assert_eq!(
             codes(&reasons),
             ["unsupported_profile"],
@@ -172,7 +173,14 @@ fn a_versioned_profile_is_unsupported_on_every_supported_platform() {
     let d = fx.driver_with(&detach);
     for platform in [ARM, AMD, WIN] {
         for profile in ["agent-linux@1", "agent-windows@1", "agent-windows@12"] {
-            let reasons = unsatisfiable(fx.place_on(&d, PROJECT, ID, platform, profile, "m"));
+            let reasons = unsatisfiable(fx.place_on(
+                &d,
+                PROJECT,
+                ID,
+                platform,
+                profile,
+                default_size(platform),
+            ));
             assert_eq!(
                 codes(&reasons),
                 ["unsupported_profile"],
@@ -184,7 +192,8 @@ fn a_versioned_profile_is_unsupported_on_every_supported_platform() {
 
 #[test]
 fn the_size_is_judged_on_its_own_on_every_platform() {
-    // The size's message keeps v0's wording on every platform, and a supported platform and
+    // The size's message keeps v0's wording on both Linux platforms and has its own on windows/amd64
+    // (D206 G4b), and a supported platform and
     // profile with an unsupported size lists unsupported_size alone.
     let (fx, detach) = world();
     let d = fx.driver_with(&detach);
@@ -193,23 +202,26 @@ fn the_size_is_judged_on_its_own_on_every_platform() {
         assert_eq!(codes(&reasons), ["unsupported_size"], "{platform}");
         assert_eq!(
             reasons[0].message,
-            "Size 'xxl' is not supported; v0 supports sizes s, m, l, xl and 2xl, and xs on linux/arm64 and linux/amd64.",
+            if platform == WIN {
+                unsupported_windows_size("xxl")
+            } else {
+                "Size 'xxl' is not supported; v0 supports sizes s, m, l, xl and 2xl, and xs on linux/arm64 and linux/amd64.".to_string()
+            },
             "{platform}"
         );
     }
 }
 
 #[test]
-fn xs_on_windows_amd64_is_unsupported_size_alone() {
-    // D131: windows/amd64 takes no xs; its own profile, so the size is the one reason.
+fn a_size_under_xl_on_windows_amd64_is_unsupported_size_alone() {
+    // D131 for xs, and D206 G4b for s, m and l; its own profile, so the size is the one reason.
     let (fx, detach) = world();
     let d = fx.driver_with(&detach);
-    let reasons = unsatisfiable(fx.place_default_on(&d, PROJECT, ID, WIN, "xs"));
-    assert_eq!(codes(&reasons), ["unsupported_size"]);
-    assert_eq!(
-        reasons[0].message,
-        "Size 'xs' is not supported; v0 supports sizes s, m, l, xl and 2xl, and xs on linux/arm64 and linux/amd64."
-    );
+    for size in ["xs", "s", "m", "l"] {
+        let reasons = unsatisfiable(fx.place_default_on(&d, PROJECT, ID, WIN, size));
+        assert_eq!(codes(&reasons), ["unsupported_size"], "{size}");
+        assert_eq!(reasons[0].message, unsupported_windows_size(size));
+    }
     assert_eq!(detach.count(), 0);
 }
 
@@ -228,7 +240,7 @@ fn an_unsupported_request_needs_no_ca_and_reads_neither_file() {
     let lines = [
         ("windows/arm64", "agent-linux", "m"),
         ("windows/arm64", "agent-windows", "m"),
-        (WIN, "agent-linux", "m"),
+        (WIN, "agent-linux", "xl"),
         (AMD, "agent-windows", "m"),
         (ARM, "agent-windows", "m"),
         (WIN, "agent-windows", "xxl"),
@@ -246,10 +258,10 @@ fn an_unsupported_request_needs_no_ca_and_reads_neither_file() {
 
 #[test]
 fn a_ready_host_serves_a_lease_on_its_platform_as_that_platforms_user() {
-    // M1, D95: each platform's host, `ready` at the platform's `m`, places a default lease `ready`
+    // M1, D95: each platform's host, `ready` at the platform's default size, places a default lease `ready`
     // at once, with the platform's user as the certificate's principal, the returned user and the
     // alias's login user, and the host's own key name; it starts nothing and writes no registry.
-    let cases = [(ARM, "m9g.xlarge"), (AMD, U_M), (WIN, U_M)];
+    let cases = [(ARM, "m9g.xlarge"), (AMD, U_M), (WIN, U_XL)];
     for (platform, instance_type) in cases {
         let (fx, detach) = world();
         fx.write_project_entries(&[PE::approving(PROJECT, &[ARM, AMD, WIN])]);
@@ -257,7 +269,7 @@ fn a_ready_host_serves_a_lease_on_its_platform_as_that_platforms_user() {
         hold_on(&fx, &[platform]);
         let hosts_before = fx.hosts_bytes();
         let d = fx.driver_with(&detach);
-        let got = fx.place_default_on(&d, PROJECT, ID, platform, "m");
+        let got = fx.place_default_on(&d, PROJECT, ID, platform, default_size(platform));
         assert_ready_on(&fx, got, ID, platform);
         assert_eq!(detach.count(), 0, "{platform}");
         assert_eq!(fx.hosts_bytes(), hosts_before, "{platform}");
@@ -282,10 +294,10 @@ fn the_certificate_principal_is_the_platforms_user_and_not_ubuntu_on_windows() {
     // driver signs every lease for `ubuntu`.
     let (fx, detach) = world();
     fx.write_project_entries(&[PE::approving(PROJECT, &[WIN])]);
-    fx.write_hosts(&[H::ready(PROJECT).on(WIN).typed(U_M)]);
+    fx.write_hosts(&[H::ready(PROJECT).on(WIN).typed(U_XL)]);
     hold_on(&fx, &[WIN]);
     let d = fx.driver_with(&detach);
-    let got = fx.place_default_on(&d, PROJECT, ID, WIN, "m");
+    let got = fx.place_default_on(&d, PROJECT, ID, WIN, "xl");
     assert!(
         matches!(&got, Ok(Placed::Ready { user, .. }) if user == "agent"),
         "{got:?}"
@@ -311,7 +323,7 @@ fn a_ready_linux_arm64_host_does_not_meet_a_lease_on_another_platform() {
     let d = fx.driver_with(&detach);
     for (n, platform) in [(1u32, AMD), (2, WIN)] {
         let id = id_n(n);
-        let got = fx.place_default_on(&d, PROJECT, &id, platform, "m");
+        let got = fx.place_default_on(&d, PROJECT, &id, platform, default_size(platform));
         assert!(matches!(got, Ok(Placed::Pending)), "{platform}: {got:?}");
         assert!(
             !fx.has_files_of(PROJECT, &id),
@@ -349,7 +361,7 @@ fn a_new_platforms_record_is_appended_after_the_others_and_nothing_before_it_cha
     fx.write_hosts(&[H::ready(PROJECT)]);
     let d = fx.driver_with(&detach);
     let t0 = now();
-    let got = fx.place_default_on(&d, PROJECT, ID, WIN, "m");
+    let got = fx.place_default_on(&d, PROJECT, ID, WIN, "xl");
     let t1 = now();
     assert!(matches!(got, Ok(Placed::Pending)), "{got:?}");
     let record = fx.host_on(PROJECT, WIN).expect("The new record");
@@ -373,7 +385,7 @@ fn a_windows_run_has_a_folder_of_its_own_and_the_arm64_folder_is_not_made() {
     let (fx, detach) = world();
     fx.write_project_entries(&[PE::approving(PROJECT, &[WIN])]);
     let d = fx.driver_with(&detach);
-    let got = fx.place_default_on(&d, PROJECT, ID, WIN, "m");
+    let got = fx.place_default_on(&d, PROJECT, ID, WIN, "xl");
     assert!(matches!(got, Ok(Placed::Pending)), "{got:?}");
     let own = agentspace_hosts::host_dir_keyed(&fx.home, &HostKey::new(PROJECT, WIN));
     assert!(own.is_dir(), "The platform's own host folder is made");
@@ -450,7 +462,7 @@ fn an_entry_with_no_platforms_approves_linux_arm64_alone() {
         let (fx, detach) = world();
         fx.write_project_entries(&[PE::plain(PROJECT)]);
         let d = fx.driver_with(&detach);
-        let got = fx.place_default_on(&d, PROJECT, ID, platform, "m");
+        let got = fx.place_default_on(&d, PROJECT, ID, platform, default_size(platform));
         assert_no_capacity(&fx, &detach, got, &not_approved_message(PROJECT, platform));
         assert!(
             fx.hosts_bytes().is_none(),
@@ -467,7 +479,7 @@ fn a_project_with_no_entry_is_unknown_on_every_platform() {
         let (fx, detach) = world();
         fx.write_project_entries(&[PE::plain("someone-else")]);
         let d = fx.driver_with(&detach);
-        let got = fx.place_default_on(&d, PROJECT, ID, platform, "m");
+        let got = fx.place_default_on(&d, PROJECT, ID, platform, default_size(platform));
         assert_unknown(&fx, &detach, got);
         assert!(fx.hosts_bytes().is_none(), "{platform}");
     }
@@ -495,7 +507,7 @@ fn each_platform_in_an_entry_is_approved_on_its_own() {
             let (fx, detach) = world();
             fx.write_project_entries(&[PE::approving(PROJECT, &[approved])]);
             let d = fx.driver_with(&detach);
-            let got = fx.place_default_on(&d, PROJECT, ID, asked, "m");
+            let got = fx.place_default_on(&d, PROJECT, ID, asked, default_size(asked));
             if asked == approved {
                 assert!(matches!(got, Ok(Placed::Pending)), "{asked}: {got:?}");
                 assert_eq!(detach.count(), 1, "{asked}");
@@ -535,10 +547,10 @@ fn a_record_on_the_platform_places_the_lease_whatever_the_list_says() {
     // Pin P3: the list governs only making a host.
     let (fx, detach) = world();
     fx.write_project_entries(&[PE::plain("someone-else")]);
-    fx.write_hosts(&[H::ready(PROJECT).on(WIN).typed(U_M)]);
+    fx.write_hosts(&[H::ready(PROJECT).on(WIN).typed(U_XL)]);
     hold_on(&fx, &[WIN]);
     let d = fx.driver_with(&detach);
-    let got = fx.place_default_on(&d, PROJECT, ID, WIN, "m");
+    let got = fx.place_default_on(&d, PROJECT, ID, WIN, "xl");
     assert_ready_on(&fx, got, ID, WIN);
 }
 
@@ -645,30 +657,33 @@ fn the_m8a_column_places_by_the_hosts_type_on_both_amd64_platforms() {
     // M8: with a live `ready` lease of the project on the platform and its record `ready` at
     // `m8a.2xlarge`, size m is `ready` (a larger host) and xl is D66's no_capacity, each starting
     // nothing; with no live lease and the record at `m8a.4xlarge`, the default size is `pending`
-    // and starts a run with five arguments.
-    for platform in [AMD, WIN] {
+    // and starts a run with five arguments. On windows/amd64, whose sizes are xl and 2xl (D206 G4b),
+    // the same with a held `m8a.4xlarge`, xl and 2xl, and then an unheld `m8a.8xlarge`.
+    for (platform, held, met, unmet, larger) in
+        [(AMD, U_L, "m", "xl", U_XL), (WIN, U_XL, "xl", "2xl", U_2XL)]
+    {
         let (fx, detach) = world();
         fx.write_project_entries(&[PE::approving(PROJECT, &[ARM, AMD, WIN])]);
-        fx.write_hosts(&[H::ready(PROJECT).on(platform).typed(U_L)]);
+        fx.write_hosts(&[H::ready(PROJECT).on(platform).typed(held)]);
         fx.write_leases(&[L::ready(&id_n(7), PROJECT).on(platform)]);
         let d = fx.driver_with(&detach);
-        let got = fx.place_default_on(&d, PROJECT, ID, platform, "m");
+        let got = fx.place_default_on(&d, PROJECT, ID, platform, met);
         assert_ready_on(&fx, got, ID, platform);
-        let got = fx.place_default_on(&d, PROJECT, &id_n(2), platform, "xl");
+        let got = fx.place_default_on(&d, PROJECT, &id_n(2), platform, unmet);
         let reasons = unsatisfiable(got);
         assert_eq!(codes(&reasons), ["no_capacity"], "{platform}");
         assert_eq!(
             reasons[0].message,
-            no_capacity_at_size(PROJECT, "xl"),
+            no_capacity_at_size(PROJECT, unmet),
             "{platform}"
         );
         assert_eq!(detach.count(), 0, "{platform}");
 
         let (fx, detach) = world();
         fx.write_project_entries(&[PE::approving(PROJECT, &[ARM, AMD, WIN])]);
-        fx.write_hosts(&[H::ready(PROJECT).on(platform).typed(U_XL)]);
+        fx.write_hosts(&[H::ready(PROJECT).on(platform).typed(larger)]);
         let d = fx.driver_with(&detach);
-        let got = fx.place_default_on(&d, PROJECT, ID, platform, "m");
+        let got = fx.place_default_on(&d, PROJECT, ID, platform, met);
         assert!(matches!(got, Ok(Placed::Pending)), "{platform}: {got:?}");
         assert_eq!(
             detach.only().args,
@@ -679,11 +694,59 @@ fn the_m8a_column_places_by_the_hosts_type_on_both_amd64_platforms() {
 }
 
 #[test]
+fn a_held_larger_windows_host_places_a_smaller_lease_at_once() {
+    // Row 4 on windows/amd64: `xl` on a held `m8a.8xlarge`.
+    let (fx, detach) = world();
+    fx.write_project_entries(&[PE::approving(PROJECT, &[WIN])]);
+    fx.write_hosts(&[H::ready(PROJECT).on(WIN).typed(U_2XL)]);
+    hold_on(&fx, &[WIN]);
+    let d = fx.driver_with(&detach);
+    let got = fx.place_default_on(&d, PROJECT, ID, WIN, "xl");
+    assert_ready_on(&fx, got, ID, WIN);
+    assert_eq!(detach.count(), 0);
+}
+
+/// D206 G4b: a Windows host of a type the map no longer holds meets no lease, so each is `pending`
+/// with one run and nothing issued, held or not, and never `no_capacity`.
+#[test]
+fn a_windows_host_of_a_type_no_longer_mapped_answers_pending_with_one_run() {
+    for have in [
+        U_S,
+        U_M,
+        U_L,
+        "g6.xlarge",
+        "g6.2xlarge",
+        "g6e.xlarge",
+        "g6e.2xlarge",
+    ] {
+        for (size, gpu) in [("xl", None), ("2xl", None), ("xl", Some("l4"))] {
+            for held in [true, false] {
+                let what = format!("{size} {gpu:?} on {have}, held {held}");
+                let (fx, detach) = world();
+                fx.write_project_entries(&[PE::approving(PROJECT, &[WIN])]);
+                fx.write_hosts(&[H::ready(PROJECT).on(WIN).typed(have).full_run_ago(3600)]);
+                if held {
+                    hold_on(&fx, &[WIN]);
+                }
+                let d = fx.driver_with(&detach);
+                let mut r = fx.request_for(PROJECT, ID, WIN, "agent-windows", size, 3600);
+                r.gpu = gpu;
+                let got = d.place(&fx.ctx, &r);
+                assert!(matches!(got, Ok(Placed::Pending)), "{what}: {got:?}");
+                assert_eq!(detach.only().args, run_args(PROJECT, WIN), "{what}");
+                assert!(!fx.has_files_of(PROJECT, ID), "{what}");
+            }
+        }
+    }
+}
+
+#[test]
 fn each_size_is_exact_at_its_own_type_in_the_platforms_column() {
     // The map, shown through place: on the host `ready` at the type of size S, held by another
     // live `ready` lease of the project (D153 F1), a default lease of size S is `ready` at once
     // (row 3), on each of the three columns.
-    // From v1.0, xs on the two Linux columns too (D131); windows/amd64 has no xs.
+    // From v1.0, xs on the two Linux columns too (D131); windows/amd64 has xl and 2xl alone
+    // (D206 G4b).
     let columns: [(&str, &[(&str, &str)]); 3] = [
         (
             ARM,
@@ -707,16 +770,7 @@ fn each_size_is_exact_at_its_own_type_in_the_platforms_column() {
                 ("2xl", U_2XL),
             ],
         ),
-        (
-            WIN,
-            &[
-                ("s", U_S),
-                ("m", U_M),
-                ("l", U_L),
-                ("xl", U_XL),
-                ("2xl", U_2XL),
-            ],
-        ),
+        (WIN, &[("xl", U_XL), ("2xl", U_2XL)]),
     ];
     for (platform, pairs) in columns {
         for &(size, instance_type) in pairs {
@@ -738,12 +792,12 @@ fn each_size_is_exact_at_its_own_type_in_the_platforms_column() {
 /// is `pending`, with one run started and nothing issued.
 #[test]
 fn a_held_gpu_host_places_a_lease_of_its_own_model_and_a_plain_one() {
-    for (instance_type, gpu) in [("g6.4xlarge", "l4"), ("g6e.4xlarge", "l40s")] {
+    for (instance_type, gpu) in [("g6.8xlarge", "l4"), ("g6e.8xlarge", "l40s")] {
         for (size, asked) in [
-            ("m", Some(gpu)),
             ("xl", Some(gpu)),
-            ("s", None),
+            ("2xl", Some(gpu)),
             ("xl", None),
+            ("2xl", None),
         ] {
             for full_run in [true, false] {
                 let what = format!("{size} {asked:?} on {instance_type}, full run {full_run}");
@@ -977,11 +1031,11 @@ fn a_renewed_windows_certificate_names_the_same_user_as_the_first() {
     // says, and the alias stays.
     let (fx, detach) = world();
     fx.write_project_entries(&[PE::approving(PROJECT, &[WIN])]);
-    fx.write_hosts(&[H::ready(PROJECT).on(WIN).typed(U_M)]);
+    fx.write_hosts(&[H::ready(PROJECT).on(WIN).typed(U_XL)]);
     // Placed beside another live ready lease of the project, which from v1.05 it needs (D153 F1).
     hold_on(&fx, &[WIN]);
     let d = fx.driver_with(&detach);
-    let got = fx.place_default_on(&d, PROJECT, ID, WIN, "m");
+    let got = fx.place_default_on(&d, PROJECT, ID, WIN, "xl");
     assert_ready_on(&fx, got, ID, WIN);
     fx.write_leases(&[L::ready(ID, PROJECT).on(WIN)]);
     let alias_before = std::fs::read(fx.alias_file_of(PROJECT, ID)).unwrap();
@@ -1007,11 +1061,11 @@ fn a_windows_lease_is_released_with_its_files_removed() {
     // M15: release removes the alias file and the lease folder.
     let (fx, detach) = world();
     fx.write_project_entries(&[PE::approving(PROJECT, &[WIN])]);
-    fx.write_hosts(&[H::ready(PROJECT).on(WIN).typed(U_M)]);
+    fx.write_hosts(&[H::ready(PROJECT).on(WIN).typed(U_XL)]);
     // Placed beside another live ready lease of the project, which from v1.05 it needs (D153 F1).
     hold_on(&fx, &[WIN]);
     let d = fx.driver_with(&detach);
-    let got = fx.place_default_on(&d, PROJECT, ID, WIN, "m");
+    let got = fx.place_default_on(&d, PROJECT, ID, WIN, "xl");
     assert_ready_on(&fx, got, ID, WIN);
     let lease = LeaseRef {
         id: ID,
@@ -1032,11 +1086,11 @@ fn renew_and_check_pending_take_the_platform_from_the_lease_ref_and_not_the_stat
     // and check_pending starts the windows/amd64 host's run.
     let (fx, detach) = world();
     fx.write_project_entries(&[PE::approving(PROJECT, &[WIN])]);
-    fx.write_hosts(&[H::ready(PROJECT).on(WIN).typed(U_M)]);
+    fx.write_hosts(&[H::ready(PROJECT).on(WIN).typed(U_XL)]);
     // Placed beside another live ready lease of the project, which from v1.05 it needs (D153 F1).
     hold_on(&fx, &[WIN]);
     let d = fx.driver_with(&detach);
-    let got = fx.place_default_on(&d, PROJECT, ID, WIN, "m");
+    let got = fx.place_default_on(&d, PROJECT, ID, WIN, "xl");
     assert_ready_on(&fx, got, ID, WIN);
     fx.write_leases(&[L::ready(ID, PROJECT)]);
     assert_eq!(detach.count(), 0, "A ready place starts no run");

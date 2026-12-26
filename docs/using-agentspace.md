@@ -161,7 +161,10 @@ agentspace lease create --project <project> --plan <file> --turn <turn> --wait
   another one agentspace supports (`linux/amd64`, `windows/amd64`).
 - **A size is `--size` or a plan, never both.** `--size` is `s`, `m`, `l`, `xl` or `2xl`, and `m`
   (4 vCPUs, 16 GiB) by default. `2xl` (32 vCPUs, 128 GiB; D193) is asked for by name, and no plan
-  picks it. `--plan <file>` sizes the lease for a plan's turn, which `--turn`
+  picks it. **On `windows/amd64` a size is `xl` or `2xl` alone, and `xl` by default**, with a GPU or without
+  (from v1.15; D206 G4a, G4b): every Windows host has at least 64 GiB of memory, so a smaller size there is
+  `unsatisfiable`, and a plan there gets `xl` at least. No Windows host over 16 GiB had run when that
+  figure was set, so it is not measured. `--plan <file>` sizes the lease for a plan's turn, which `--turn`
   names, and `--size` with `--plan` is a usage error
   ([lease-api.md, Size](lease-api.md#size) and [Plan](lease-api.md#plan)).
 - **A lease's TTL is 8 hours by default**, or the turn's budget and half again with a plan, and
@@ -169,7 +172,7 @@ agentspace lease create --project <project> --plan <file> --turn <turn> --wait
   A TTL SHOULD cover the work the lease is for.
 - **A resident lease, `--resident`, is for a long-lived session** such as an architect's, and has
   a TTL of 24 hours and the size `xs` by default, or `m` with `--size m` (`xs` is for a session
-  that builds nothing). **A resident lease is no exception to proof of life**
+  that builds nothing). On `windows/amd64` it is `xl` (D206 G4b), and `--size` SHOULD NOT be given with it. **A resident lease is no exception to proof of life**
   ([Proof of life](#proof-of-life); D153 F10).
 - **`--wait` polls a `pending` lease as `get` does, until it is no longer `pending` or more than
   30 minutes have passed**, then prints the lease as it stands, with exit 0. A lease that is

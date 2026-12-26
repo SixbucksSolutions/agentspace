@@ -1,0 +1,13 @@
+diff --git a/crates/agentspace-windows/src/lib.rs b/crates/agentspace-windows/src/lib.rs
+index 9070188..f9788cc 100644
+--- a/crates/agentspace-windows/src/lib.rs
++++ b/crates/agentspace-windows/src/lib.rs
+@@ -67,7 +67,7 @@ impl HostPlatform for Windows {
+     }
+ 
+     fn new_stack_instance_type(&self) -> Option<&'static str> {
+-        Some("m8a.4xlarge")
++        Some("m8a.xlarge")
+     }
+ 
+     fn new_stack_extra_parameters(&self) -> &'static [&'static str] {

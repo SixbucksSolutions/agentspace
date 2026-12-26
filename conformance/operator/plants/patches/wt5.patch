@@ -1,0 +1,13 @@
+diff --git a/crates/agentspace-sync/src/provision.rs b/crates/agentspace-sync/src/provision.rs
+index f9bd5c6..7aa04ad 100644
+--- a/crates/agentspace-sync/src/provision.rs
++++ b/crates/agentspace-sync/src/provision.rs
+@@ -1299,7 +1299,7 @@ fn gpu_due(
+     };
+     let record = agentspace_hosts::host_for_keyed(&hosts, key);
+     match record.and_then(|r| r.instance_type.as_deref().map(|t| (r, t))) {
+-        Some((record, instance_type)) => Ok(agentspace_driver_ec2::gpu_of_family_on(
++        Some((record, instance_type)) => Ok(agentspace_driver_ec2::gpu_of_type(
+             &key.platform,
+             instance_type,
+         )

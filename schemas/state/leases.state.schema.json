@@ -27,7 +27,7 @@
         "size": { "$ref": "#/$defs/size" },
         "sized_for": { "$ref": "#/$defs/sized_for" },
         "resident": {
-          "description": "On the record of a lease created with create --resident, in every state, and on no other: always true, never false, and left out on every other record, so a record written before v1.2 stays valid (D138 R2). Written once by create, right after size, kept by renew, release and a provisioning run, and printed in the lease document as it is stored. A resident lease has no plan, so no sized_for, plan or plan_source, and its size is xs or m (D139 E2).",
+          "description": "On the record of a lease created with create --resident, in every state, and on no other: always true, never false, and left out on every other record, so a record written before v1.2 stays valid (D138 R2). Written once by create, right after size, kept by renew, release and a provisioning run, and printed in the lease document as it is stored. A resident lease has no plan, so no sized_for, plan or plan_source, and its size is xs or m, or from v1.15 xl on windows/amd64 alone (D139 E2, D206 G4b).",
           "const": true
         },
         "gpu": {
@@ -83,7 +83,7 @@
         },
         {
           "if": { "required": ["resident"] },
-          "then": { "required": ["size"], "properties": { "size": { "enum": ["xs", "m"] }, "sized_for": false, "plan": false, "plan_source": false } }
+          "then": { "required": ["size"], "properties": { "size": { "enum": ["xs", "m", "xl"] }, "sized_for": false, "plan": false, "plan_source": false }, "if": { "properties": { "size": { "const": "xl" } } }, "then": { "properties": { "platform": { "const": "windows/amd64" } } } }
         },
         {
           "if": { "required": ["gpu"] },

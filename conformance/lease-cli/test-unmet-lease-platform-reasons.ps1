@@ -61,7 +61,7 @@ function Test-RsCases {
       Write-PvText -Lab $lab -Path (Get-PvProjectsPath $lab) -Text "this is not json`n"
     } else {
       $records = foreach ($plat in 'linux/arm64', 'linux/amd64', 'windows/amd64') {
-        New-LpHostRecord -Project $script:RsProject -Platform $plat -InstanceType $script:LpPlatform[$plat].Type['m']
+        New-LpHostRecord -Project $script:RsProject -Platform $plat -InstanceType $script:LpPlatform[$plat].Type[$script:LpPlatform[$plat].Default]
       }
       [void](Set-LpHosts -Lab $lab -Records @($records))
       Set-LpProjects -Lab $lab -Entries @((New-LpProjectEntry -Name $script:RsProject))
@@ -113,10 +113,10 @@ Test-RsCases -Heading 'M2 (driver.md#what-it-supports, lease-api.md#fields): Wit
 
 # ---- M3 -----------------------------------------------------------------------------------------------------
 $m3 = @(
-  @{ Key = 'create --platform windows/amd64 --profile agent-linux answers unsatisfiable with exactly one reason, unsupported_profile, naming agent-linux and windows/amd64 byte for byte'
+  @{ Key = 'create --platform windows/amd64 --profile agent-linux answers unsatisfiable with exactly one reason, unsupported_profile, naming agent-linux and windows/amd64 byte for byte, its default size xl being no reason (plant ws3-win-default-size-m)'
     Extra = @('--platform', 'windows/amd64', '--profile', 'agent-linux'); Codes = @('unsupported_profile'); Messages = @((Get-LpProfileMessage 'agent-linux' 'windows/amd64')); Platform = 'windows/amd64'; ProfileName = 'agent-linux' }
-  @{ Key = 'create --platform windows/amd64 --profile agent-linux --size xs lists unsupported_profile then unsupported_size, in the contract''s order, each message byte for byte: windows/amd64 has no type for xs (D131) (plants p11-xs-after-s, p14-msg-no-xs, p16-xs-on-windows)'
-    Extra = @('--platform', 'windows/amd64', '--profile', 'agent-linux', '--size', 'xs'); Codes = @('unsupported_profile', 'unsupported_size'); Messages = @((Get-LpProfileMessage 'agent-linux' 'windows/amd64'), (Get-LpSizeMessage 'xs')); Platform = 'windows/amd64'; ProfileName = 'agent-linux'; Size = 'xs' }
+  @{ Key = 'create --platform windows/amd64 --profile agent-linux --size xs lists unsupported_profile then unsupported_size, in the contract''s order, each message byte for byte: windows/amd64 has no type for xs (D131, D206 G4b) (plants p16-xs-on-windows, ws1-win-column-keeps-l, ws7-win-message-linux-form)'
+    Extra = @('--platform', 'windows/amd64', '--profile', 'agent-linux', '--size', 'xs'); Codes = @('unsupported_profile', 'unsupported_size'); Messages = @((Get-LpProfileMessage 'agent-linux' 'windows/amd64'), (Get-LpWindowsSizeMessage 'xs')); Platform = 'windows/amd64'; ProfileName = 'agent-linux'; Size = 'xs' }
   @{ Key = 'create --platform linux/amd64 --profile agent-windows answers the same, naming agent-windows and linux/amd64'
     Extra = @('--platform', 'linux/amd64', '--profile', 'agent-windows'); Codes = @('unsupported_profile'); Messages = @((Get-LpProfileMessage 'agent-windows' 'linux/amd64')); Platform = 'linux/amd64'; ProfileName = 'agent-windows' }
   @{ Key = 'create --profile agent-windows with the default platform answers the same, naming agent-windows and linux/arm64'

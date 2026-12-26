@@ -197,7 +197,7 @@ try {
   # v3c-nocap has no host and is listed for linux/amd64 alone, so it answers no_capacity (D54). v3c-res is the resident
   # leases' own project, with a ready host at m's type, so that a list filtered to another project leaves them out.
   # v3c-win has no host: xs on windows/amd64 is unsatisfiable with unsupported_size alone, as test-resident.ps1 shows for
-  # such a project. v3c-win and v3c-ready are listed as v3c-nocap is, so that agentspace knows the project of every line
+  # such a project, and a resident lease with no --size, which is xl there, is no_capacity (D206 G4b). v3c-win and v3c-ready are listed as v3c-nocap is, so that agentspace knows the project of every line
   # for a platform it has no host on (v1.13).
   [void](Add-ConformanceReadyHost -ConformanceHome $lab -Project 'v3c-ready')
   [void](Add-ConformanceReadyHost -ConformanceHome $lab -Project 'v3c-pend' -NoInstanceType)
@@ -295,7 +295,7 @@ try {
   } else { Skip-V3NoCa "lease-api.md#versioning: a ready resident lease, and what each command prints of it, validate against v3's schema and fail v2's $c1" }
   $ids.Pend = Get-V3Id (Test-V3Line -Resident -Why 'create --resident on a host whose size is not recorded' -Arguments @('lease', 'create', '--project', 'v3c-pend', '--resident') -Kind lease -State pending -Plant $c1)
   if ($ids.Pend) { [void](Test-V3Line -Resident -Why 'a pending resident lease released' -Arguments @('lease', 'release', $ids.Pend) -Kind lease -State released -Plant $c1) }
-  [void](Test-V3Line -Resident -Why 'create --resident on windows/amd64, which has no xs' -Arguments @('lease', 'create', '--project', 'v3c-win', '--resident', '--platform', 'windows/amd64') -Kind lease -State unsatisfiable -Plant $c1)
+  [void](Test-V3Line -Resident -Why 'create --resident on windows/amd64, which asks for xl there' -Arguments @('lease', 'create', '--project', 'v3c-win', '--resident', '--platform', 'windows/amd64') -Kind lease -State unsatisfiable -Plant $c1)
   [void](Test-V3Line -Resident -Why 'create --resident with no capacity' -Arguments @('lease', 'create', '--project', 'v3c-nocap', '--resident', '--ttl', '2h') -Kind lease -State unsatisfiable -Plant $c1)
   [void](Test-V3Line -Resident -Why 'every lease, the resident ones among them' -Arguments @('lease', 'list') -Kind list -Plant $c1)
 

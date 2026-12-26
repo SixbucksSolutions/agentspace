@@ -594,7 +594,7 @@ pub struct L {
     pub ttl: u32,
     pub created_at: i64,
     pub driver: Option<String>,
-    /// The size asked for, as stored. `m` unless a test says otherwise.
+    /// The size asked for, as stored: its platform's default unless a test says otherwise.
     pub size: String,
     /// `expires_at`, as Unix seconds: a `ready` record's, or a `released` one's that was ready.
     pub expires: Option<i64>,
@@ -635,10 +635,12 @@ impl L {
         self.gpu = Some(model.to_string());
         self
     }
-    /// On this platform, with its default profile, as the lease CLI records it (D93).
+    /// On this platform, with its default profile and its default size, as the lease CLI records it
+    /// (D93, D206 G4b).
     pub fn on(mut self, platform: &str) -> L {
         self.platform = platform.to_string();
         self.profile = default_profile(platform).to_string();
+        self.size = default_size(platform).to_string();
         self
     }
     /// A `ready` lease, live for another hour, placed by the `ec2` driver.
@@ -844,6 +846,23 @@ pub fn default_profile(platform: &str) -> &'static str {
     }
 }
 
+/// The size a platform's lease has when none was named (lease-api.md, Size): `xl` on `windows/amd64`,
+/// whose hosts all have at least 64 GiB of memory (D206 G4b), and `m` on the others.
+pub fn default_size(platform: &str) -> &'static str {
+    if platform == "windows/amd64" {
+        "xl"
+    } else {
+        "m"
+    }
+}
+
+/// The message of `unsupported_size` on `windows/amd64` (D206 G4b), byte for byte as driver.md gives it.
+pub fn unsupported_windows_size(size: &str) -> String {
+    format!(
+        "Size '{size}' is not supported on windows/amd64, where every host has at least 64 GiB of memory; it takes sizes xl and 2xl. Ask for one with --size xl, or a larger size."
+    )
+}
+
 /// A host's key name in agentspace's `known_hosts`, from D91's table: `agentspace-host.<project>`
 /// on `linux/arm64` and `agentspace-host.<project>.<os>-<arch>` on any other platform.
 pub fn host_key_name(project: &str, platform: &str) -> String {
@@ -1005,7 +1024,7 @@ pub fn run_args(project: &str, platform: &str) -> Vec<String> {
 }
 
 /// `<u:s>` to `<u:xl>` of driver.md's v0.12 cases, `m8a.large` to `m8a.4xlarge`, and `2xl`'s
-/// `m8a.8xlarge` (D193).
+/// `m8a.8xlarge` (D193). On `windows/amd64` only the last two are in the map (D206 G4b).
 pub const U_S: &str = "m8a.large";
 pub const U_M: &str = "m8a.xlarge";
 pub const U_L: &str = "m8a.2xlarge";

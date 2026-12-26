@@ -230,7 +230,7 @@ fn create_size_xs_asks_the_driver_for_xs_and_records_it() {
 fn create_size_xs_on_windows_amd64_records_the_drivers_unsupported_size() {
     let (mut lab, h) = Lab::with_fake();
     lab.script_ids(&[ID1]);
-    let message = "Size 'xs' is not supported; v0 supports sizes s, m, l, xl and 2xl, and xs on linux/arm64 and linux/amd64.";
+    let message = "Size 'xs' is not supported on windows/amd64, where every host has at least 64 GiB of memory; it takes sizes xl and 2xl. Ask for one with --size xl, or a larger size.";
     h.script_place(Ok(Placed::Unsatisfiable {
         reasons: vec![reason("unsupported_size", message)],
     }));
