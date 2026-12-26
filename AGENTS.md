@@ -907,7 +907,7 @@ D127's per-agent figure; Terry left the choice of option (a) to the architect.
   from v1.15 (D206 G4), is a lease that asks for a GPU, on `windows/amd64` alone**: its host is `g6`
   for `l4` and `g6e` for `l40s`, `4xlarge` for `xl` and `8xlarge` for `2xl`.
 - **Every Windows host MUST have at least 64 GiB of memory, with a GPU or without** (Terry, 2026-12-26: "no let's set 64 GB as smallest RAM
-  for any Windows instances, GPU or not"; D206 G4b). So a Windows lease is `xl`, `2xl` or, from #0574, `4xl`, and `xl` when it names no size. #0573 builds it;
+  for any Windows instances, GPU or not"; D206 G4b). So a Windows lease is `xl`, `2xl` or, from #0575, `4xl`, and `xl` when it names no size. #0573 builds it;
   until it is installed, a Windows lease MUST be asked with `--size xl` or `--size 2xl`.
 - **Cents an hour SHOULD NOT outweigh speed or Terry's time** (Terry, 2026-11-30: "We're messing
   around at single digit cents per hour and I'm spending $200/month on claude so I need to
