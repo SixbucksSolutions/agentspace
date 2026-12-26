@@ -126,7 +126,7 @@ function Get-WtGhStatement {
     for ($p = $node.Parent; $null -ne $p; $p = $p.Parent) { if ($p -is [System.Management.Automation.Language.ScriptBlockExpressionAst]) { return $true } }
     return $false
   }
-  $allowed = @($Function, 'Write-AgentspaceOut', 'Write-AgentspaceError')
+  $allowed = @($Function, 'Write-AgentspaceOut', 'Write-AgentspaceWarning')
   foreach ($c in $statement[0].FindAll({ param($n) $n -is [System.Management.Automation.Language.CommandAst] }, $true)) {
     if ($allowed -notcontains $c.GetCommandName()) { throw ('It is not run: the statement that calls {0} also runs another command' -f $Function) }
   }
@@ -199,7 +199,7 @@ function Invoke-WtFolderStep {
     'function ' + $ghFolderFunction + ' { Invoke-WtRealGhFolder $args[0] ' + $read + ' ' + $set + " }`n" +
     # The real Set-Acl, each call counted in a file of the case's.
     'function Set-Acl { [IO.File]::AppendAllText(' + (ConvertTo-WtLiteral $Case.RuleWrites) + ", `"write``n`"); Microsoft.PowerShell.Security\Set-Acl @args }"
-  $text = Get-WtGhDriver -Ast $ast -Names @($ghFolderFunction, 'Write-AgentspaceOut', 'Write-AgentspaceError') -Setup $setup -Statement $statement.Extent.Text -Rename @{ $ghFolderFunction = 'Invoke-WtRealGhFolder' }
+  $text = Get-WtGhDriver -Ast $ast -Names @($ghFolderFunction, 'Write-AgentspaceOut', 'Write-AgentspaceWarning') -Setup $setup -Statement $statement.Extent.Text -Rename @{ $ghFolderFunction = 'Invoke-WtRealGhFolder' }
   return Invoke-WtGhDriver -Folder $Case.Dir -Text $text
 }
 
@@ -276,7 +276,7 @@ function Invoke-WtHelperStep {
   $statement = Get-WtGhStatement -Ast $ast -Function $gitHelperFunction
   $names = @(Get-WtGhArgumentNames -Call (Get-WtGhCall -Ast $ast -Function $gitHelperFunction) -Count 2)
   $setup = '${' + $names[0] + '} = ' + (ConvertTo-WtLiteral $Git) + "`n" + '${' + $names[1] + '} = ' + (ConvertTo-WtLiteral $Gh)
-  $text = Get-WtGhDriver -Ast $ast -Names @($gitHelperFunction, 'Write-AgentspaceOut', 'Write-AgentspaceError') -Setup $setup -Statement $statement.Extent.Text
+  $text = Get-WtGhDriver -Ast $ast -Names @($gitHelperFunction, 'Write-AgentspaceOut', 'Write-AgentspaceWarning') -Setup $setup -Statement $statement.Extent.Text
   return Invoke-WtGhDriver -Folder $Case.Dir -Text $text -Seam (Get-WtGitSeam -Case $Case)
 }
 
@@ -643,7 +643,7 @@ try {
 
   # --- The install's warnings file (D138 S1, as on Linux) ----------------------------------------------
   # The script's own top-level statements that name $installWarnings, run with a throwaway folder in place
-  # of $agentspaceDir, then its own error writer.
+  # of $agentspaceDir, then its own two writers of stderr lines.
   $runWarnings = {
     param($Dir)
     $ast = Get-WtGhAst
@@ -651,14 +651,13 @@ try {
     Assert-WtEqual $statements.Count 2 'The top-level statements that name $installWarnings'
     Assert-WtEqual $statements[0] '$installWarnings = Join-Path $agentspaceDir ''install-warnings''' 'The first of them'
     $lines = $statements + @(
-      'Write-AgentspaceError "install.ps1: warning: one; the next sync tries again"'
+      'Write-AgentspaceWarning "install.ps1: warning: one; the next sync tries again"'
       'Write-AgentspaceError "install.ps1: a failure that is no warning"'
-      'Write-AgentspaceError "note: install.ps1: warning: not at the start"'
-      'Write-AgentspaceError "install.ps1: warning: two"')
-    $text = Get-WtGhDriver -Ast $ast -Names @('Write-AgentspaceError') -Setup ('$agentspaceDir = ' + (ConvertTo-WtLiteral $Dir)) -Statement ($lines -join "`n")
+      'Write-AgentspaceWarning "install.ps1: warning: two"')
+    $text = Get-WtGhDriver -Ast $ast -Names @('Write-AgentspaceError', 'Write-AgentspaceWarning') -Setup ('$agentspaceDir = ' + (ConvertTo-WtLiteral $Dir)) -Statement ($lines -join "`n")
     $r = Invoke-WtGhDriver -Folder $Dir -Text $text
     Assert-WtEqual $r.ExitCode 0 'The exit code'
-    Assert-WtEqual (@(Get-WtLines -Text $r.Stderr) -join '|') 'install.ps1: warning: one; the next sync tries again|install.ps1: a failure that is no warning|note: install.ps1: warning: not at the start|install.ps1: warning: two' 'Stderr'
+    Assert-WtEqual (@(Get-WtLines -Text $r.Stderr) -join '|') 'install.ps1: warning: one; the next sync tries again|install.ps1: a failure that is no warning|install.ps1: warning: two' 'Stderr'
   }
   Test-WtCase 'Warnings [W-WARNFILE]: The file holds this run''s warning lines alone, in order' {
     $dir = New-WtCase -TestHome $testHome
@@ -671,6 +670,20 @@ try {
     $dir = New-WtCase -TestHome $testHome
     [void](New-WtFolder -TestHome $testHome -Path (Join-Path $dir 'install-warnings'))
     & $runWarnings $dir
+  }
+
+  # The function writes whatever it is given, so the script's text is what keeps the two apart.
+  Test-WtCase 'Warnings [W-WARNSITES]: Every warning line of the script is written by Write-AgentspaceWarning, and no other line is' {
+    $calls = @((Get-WtGhAst).FindAll({ param($n) $n -is [System.Management.Automation.Language.CommandAst] -and @('Write-AgentspaceOut', 'Write-AgentspaceError', 'Write-AgentspaceWarning') -contains $n.GetCommandName() }, $true))
+    $inWriter = { param($n) for ($p = $n.Parent; $null -ne $p; $p = $p.Parent) { if ($p -is [System.Management.Automation.Language.FunctionDefinitionAst] -and $p.Name -ieq 'Write-AgentspaceWarning') { return $true } } return $false }
+    $warnings = 0
+    foreach ($call in $calls) {
+      if (& $inWriter $call) { continue }
+      $isWarning = ($call.Extent.Text -match "^\S+ \(?'install\.ps1: warning: ")
+      if ($isWarning) { $warnings++ }
+      Assert-WtEqual ($call.GetCommandName() -ieq 'Write-AgentspaceWarning') $isWarning ('Line {0} written as a warning' -f $call.Extent.StartLineNumber)
+    }
+    Assert-WtEqual $warnings 3 'The warning lines: gh''s folder, git''s helper and the CloudWatch agent'
   }
 
   # --- Nothing of the machine's -------------------------------------------------------------------------

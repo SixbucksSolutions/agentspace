@@ -10164,7 +10164,10 @@ Exit 0 means every step took effect, but step 10, whose failure is its `install.
 and leaves the exit 0 (P4), and step 8's gh and git halves, whose failure is one such line each
 (D206 K; #0551). **Each `install.ps1: warning: ` line is also added to
 `C:\ProgramData\agentspace\install-warnings`**, which step 3 empties, so it holds this run's warnings
-alone; a failure to empty it or to add to it prints nothing and does not change the exit code. A
+alone; a failure to empty it or to add to it prints nothing and does not change the exit code. **What
+adds to it MUST be a function of its own, defined after the account guard**, and never the one that
+writes the guard's line, since nothing that the guard calls MAY write a file ([The tests'
+seams](#the-tests-seams)). A
 provisioning run's `resync` copies the file back and logs its warnings ([provision](#provision), step 7).
 **It never asks for input and never restarts the host.** Its
 seams for the tests are [The tests' seams](#the-tests-seams)'.

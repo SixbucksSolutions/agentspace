@@ -103,14 +103,8 @@ function Write-AgentspaceOut([string]$Text) {
     [Console]::Out.WriteLine($Text)
 }
 
-# Writes a line to stderr. Once step 3 has set $installWarnings, a warning, a line that starts
-# `install.ps1: warning: `, is also added to that file. A line that cannot be added is on stderr alone,
-# and changes neither the install nor its exit status.
 function Write-AgentspaceError([string]$Text) {
     [Console]::Error.WriteLine($Text)
-    if ($installWarnings -and $Text.StartsWith('install.ps1: warning: ', [StringComparison]::Ordinal)) {
-        try { [IO.File]::AppendAllText($installWarnings, $Text + "`n") } catch { }
-    }
 }
 
 # Whether an account name is the host's own user agent (pin P17): the local machine's account,
@@ -203,6 +197,15 @@ if ($underSeam -and $env:AGENTSPACE_INSTALL_ONLY -cne 'sshd-config') {
 if (-not $underSeam -and -not (Test-AgentspaceHostAgent ([System.Security.Principal.WindowsIdentity]::GetCurrent().Name))) {
     Write-AgentspaceError ($scriptName + ': without its test seam it runs only as agent; nothing was done')
     exit 1
+}
+
+# Writes a warning, a line that starts `install.ps1: warning: `, to stderr and adds it to
+# $installWarnings, which step 3 sets. A line that cannot be added is on stderr alone, and changes
+# neither the install nor its exit status. It writes a file, so it MUST stay after the account guard,
+# and nothing before the guard MAY call it.
+function Write-AgentspaceWarning([string]$Text) {
+    Write-AgentspaceError $Text
+    try { [IO.File]::AppendAllText($installWarnings, $Text + "`n") } catch { }
 }
 
 # 1. PowerShell 7, then the rest of this file under it.
@@ -913,12 +916,12 @@ try {
     $ghFolderLine = Install-AgentspaceGhFolder $agentProfile { [Environment]::GetEnvironmentVariable('GH_CONFIG_DIR', 'Machine') } { param($value) [Environment]::SetEnvironmentVariable('GH_CONFIG_DIR', $value, 'Machine') }
     Write-AgentspaceOut $ghFolderLine
 } catch {
-    Write-AgentspaceError ('install.ps1: warning: gh''s folder was not set up: ' + ($_.Exception.Message -replace '\s+', ' ') + '; gh may not use the project''s GitHub token, the host is usable, and the next sync tries again')
+    Write-AgentspaceWarning ('install.ps1: warning: gh''s folder was not set up: ' + ($_.Exception.Message -replace '\s+', ' ') + '; gh may not use the project''s GitHub token, the host is usable, and the next sync tries again')
 }
 try {
     Write-AgentspaceOut (Set-AgentspaceGitHubHelper $gitExe $ghExe)
 } catch {
-    Write-AgentspaceError ('install.ps1: warning: git was not set to ask gh for github.com''s credentials: ' + ($_.Exception.Message -replace '\s+', ' ') + '; git may not use the project''s GitHub token, the host is usable, and the next sync tries again')
+    Write-AgentspaceWarning ('install.ps1: warning: git was not set to ask gh for github.com''s credentials: ' + ($_.Exception.Message -replace '\s+', ' ') + '; git may not use the project''s GitHub token, the host is usable, and the next sync tries again')
 }
 
 # 9. The CA's public key and sshd_config's agentspace lines.
@@ -931,7 +934,7 @@ try {
     $cloudWatchLine = Install-AgentspaceCloudWatchAgent $CloudWatchAgentVersion $CloudWatchAgentMsiSha256 $CloudWatchAgentBase (Join-Path $PSScriptRoot 'cloudwatch-agent.json') $cloudWatchRecord $cloudWatchMsiexec $powershell51Path $cloudWatchCtl $cloudWatchVersionFile $cloudWatchService $cloudWatchCtlLimitSeconds $cloudWatchServiceWaitSeconds
     Write-AgentspaceOut $cloudWatchLine
 } catch {
-    Write-AgentspaceError ('install.ps1: warning: the CloudWatch agent was not set up: ' + $_.Exception.Message + '; memory is not reported, the host is usable, and the next sync tries again')
+    Write-AgentspaceWarning ('install.ps1: warning: the CloudWatch agent was not set up: ' + $_.Exception.Message + '; memory is not reported, the host is usable, and the next sync tries again')
 }
 
 # 11. Last, this boot's patch run, when it has not finished (#0163's twin).
