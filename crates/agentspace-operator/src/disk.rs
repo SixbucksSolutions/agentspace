@@ -1,5 +1,5 @@
-//! `disk` (docs/operator.md, disk; D206 E2 to E6): the disks a project adds to its Windows host, and
-//! `retire`'s refusal of a host that still has one (D206 E5).
+//! `disk` (docs/operator.md, disk; D206 E2 to E6, D209 X7 to X14): the disks a project adds to its
+//! host, and `retire`'s refusal of a host that still has one (D206 E5, D209 X14).
 //!
 //! RFC 2119 keywords, and the capitals are load-bearing.
 //!
@@ -14,6 +14,10 @@
 //!   the disk then has, and its failure says so.
 //! - **A delete MUST NOT follow a detach that was not read as finished**, nor a release the host
 //!   refused.
+//! - **A Linux host looks for work that is only on a disk before it lets go of it** (D209 X13), so a
+//!   removal nobody can look for is refused, and `-DiscardWork` alone goes past that. Once the host has
+//!   looked and let go, every failure says that `-DiscardWork` finishes the removal, since the host
+//!   cannot look a second time at a disk that is detached.
 //! - **The host's own part is a [`HostPlatform`](agentspace_operator_api::HostPlatform) row**,
 //!   `disk_script`, sent over the host's own alias, as `grow`'s online step is.
 
@@ -23,7 +27,7 @@ use agentspace_hosts::HostKey;
 use agentspace_operator_api::{Call, CallerFailure, DiskStep, Failure, Output};
 use serde_json::Value;
 
-use crate::cli::{DISK_MAX_GIB, DiskAction};
+use crate::cli::{DiskAction, WINDOWS_AMD64, disk_max_gib};
 use crate::commands::{HostRef, Parts, instance_id, not_built, sign};
 use crate::retire::{fail, take_run_lock};
 
@@ -32,8 +36,6 @@ pub(crate) const PAUSE: Duration = Duration::from_secs(5);
 /// The longest a wait lasts, counted from its first read.
 pub(crate) const DEADLINE: Duration = Duration::from_secs(5 * 60);
 
-/// The platform whose hosts have disks of their own.
-pub(crate) const PLATFORM: &str = "windows/amd64";
 /// The tags that are a disk's record (D206 E3).
 const PROJECT_TAG: &str = "agentspace-project";
 const PLATFORM_TAG: &str = "agentspace-platform";
@@ -125,9 +127,9 @@ fn is_volume_id(text: &str) -> bool {
 
 /// The host's disks, in the order of their letters: one `ec2 describe-volumes` by the two tags, in
 /// the host's region. One that is being deleted is not there.
-fn read(parts: &Parts, project: &str, region: &str) -> Result<Vec<Disk>, Failure> {
-    let of_project = format!("Name=tag:{PROJECT_TAG},Values={project}");
-    let of_platform = format!("Name=tag:{PLATFORM_TAG},Values={PLATFORM}");
+fn read(parts: &Parts, key: &HostKey, region: &str) -> Result<Vec<Disk>, Failure> {
+    let of_project = format!("Name=tag:{PROJECT_TAG},Values={}", key.project);
+    let of_platform = format!("Name=tag:{PLATFORM_TAG},Values={}", key.platform);
     let answer = parts.aws.call(&Call {
         region,
         service: "ec2",
@@ -200,7 +202,7 @@ fn read(parts: &Parts, project: &str, region: &str) -> Result<Vec<Disk>, Failure
 
 /// The host's one disk of `letter`, or `None`. Two are refused, naming both.
 fn find(parts: &Parts, host: &HostRef, letter: char) -> Result<Option<Disk>, Failure> {
-    let mut of_letter: Vec<Disk> = read(parts, &host.project, &host.region)?
+    let mut of_letter: Vec<Disk> = read(parts, &host.key, &host.region)?
         .into_iter()
         .filter(|disk| disk.letter == letter)
         .collect();
@@ -330,14 +332,24 @@ fn set_up(parts: &Parts, host: &HostRef, disk: &Disk, gib: i64) -> Result<i32, F
 }
 
 /// The start of every `disk` line a message gives for this host.
-fn command_line(project: &str) -> String {
-    format!("agentspace-operator disk -Host {project} -Platform {PLATFORM}")
+fn command_line(key: &HostKey) -> String {
+    format!(
+        "agentspace-operator disk -Host {} -Platform {}",
+        key.project, key.platform
+    )
 }
 
-fn remove_line(project: &str, host_name: &str, letter: char) -> String {
+/// The whole command that removes a disk, in quotes. On Linux it can have nobody look for work first.
+fn remove_line(key: &HostKey, letter: char, discard_work: bool) -> String {
+    let discard = if discard_work && key.platform != WINDOWS_AMD64 {
+        " -DiscardWork"
+    } else {
+        ""
+    };
     format!(
-        "'{} -Remove {letter} -Confirm {host_name}:{letter}'",
-        command_line(project)
+        "'{} -Remove {letter} -Confirm {}:{letter}{discard}'",
+        command_line(key),
+        key.host_name()
     )
 }
 
@@ -351,13 +363,16 @@ pub(crate) fn disk(parts: &Parts, host: &HostRef, action: DiskAction) -> Result<
         DiskAction::List => Ok(()),
         DiskAction::Add { letter, gib } => add(parts, host, letter, i64::from(gib)),
         DiskAction::Grow { letter, gib } => grow(parts, host, letter, i64::from(gib)),
-        DiskAction::Remove { letter } => remove(parts, host, letter),
+        DiskAction::Remove {
+            letter,
+            discard_work,
+        } => remove(parts, host, letter, discard_work),
     }
 }
 
 /// The host's disks on the report's channel, whatever `-Quiet` says.
 fn list(parts: &Parts, host: &HostRef) -> Result<(), Failure> {
-    let disks = read(parts, &host.project, &host.region)?;
+    let disks = read(parts, &host.key, &host.region)?;
     if disks.is_empty() {
         parts.report.report("Disks     none");
     }
@@ -378,14 +393,21 @@ fn list(parts: &Parts, host: &HostRef) -> Result<(), Failure> {
     Ok(())
 }
 
-/// The device name each letter's volume is attached as. Windows finds a disk by its serial alone.
-fn device(letter: char) -> &'static str {
-    match letter {
-        'D' => "xvdf",
-        'E' => "xvdg",
-        'F' => "xvdh",
-        _ => "xvdi",
-    }
+/// The device name each letter's volume is attached as, in the form AWS gives for the platform. The
+/// host finds a disk by its serial alone.
+fn device(platform: &str, letter: char) -> String {
+    let start = if platform == WINDOWS_AMD64 {
+        "xvd"
+    } else {
+        "/dev/sd"
+    };
+    let end = match letter {
+        'D' => 'f',
+        'E' => 'g',
+        'F' => 'h',
+        _ => 'i',
+    };
+    format!("{start}{end}")
 }
 
 fn add(parts: &Parts, host: &HostRef, letter: char, gib: i64) -> Result<(), Failure> {
@@ -432,8 +454,8 @@ fn add(parts: &Parts, host: &HostRef, letter: char, gib: i64) -> Result<(), Fail
         );
         let size = gib.to_string();
         let tags = format!(
-            "ResourceType=volume,Tags=[{{Key=Name,Value={name}-{letter}}},{{Key={PROJECT_TAG},Value={}}},{{Key={PLATFORM_TAG},Value={PLATFORM}}},{{Key={LETTER_TAG},Value={letter}}}]",
-            host.project
+            "ResourceType=volume,Tags=[{{Key=Name,Value={name}-{letter}}},{{Key={PROJECT_TAG},Value={}}},{{Key={PLATFORM_TAG},Value={}}},{{Key={LETTER_TAG},Value={letter}}}]",
+            host.project, host.key.platform
         );
         change(
             parts,
@@ -461,7 +483,7 @@ fn add(parts: &Parts, host: &HostRef, letter: char, gib: i64) -> Result<(), Fail
     let refused = |disk: &Disk| match disk.place(&instance) {
         Place::Failed => Err(fail(format!(
             "agentspace: Disk {letter}: of '{name}' is in the state error, so it cannot be used; remove it with {}, then add it again.",
-            remove_line(&host.project, &name, letter)
+            remove_line(&host.key, letter, true)
         ))),
         Place::Elsewhere => Err(fail(format!(
             "agentspace: Disk {letter}: of '{name}' is attached to another instance, so it was not attached to this one."
@@ -489,7 +511,7 @@ fn add(parts: &Parts, host: &HostRef, letter: char, gib: i64) -> Result<(), Fail
                 "--instance-id",
                 &instance,
                 "--device",
-                device(letter),
+                &device(&host.key.platform, letter),
             ],
         )?;
         disk = wait(parts, host, letter, "attached", |disk| {
@@ -522,14 +544,15 @@ fn grow(parts: &Parts, host: &HostRef, letter: char, more: i64) -> Result<(), Fa
     if disk.place(&instance) != Place::AttachedHere {
         return Err(fail(format!(
             "agentspace: Disk {letter}: of '{name}' is not attached to it, so it was not grown; run '{} -Add {letter} -GiB {}' first.",
-            command_line(&host.project),
+            command_line(&host.key),
             disk.gib
         )));
     }
     let total = disk.gib + more;
-    if total > i64::from(DISK_MAX_GIB) {
+    let max = disk_max_gib(&host.key.platform);
+    if total > i64::from(max) {
         return Err(fail(format!(
-            "agentspace: Disk {letter}: is {} GiB and would be {total} GiB, more than the {DISK_MAX_GIB} GiB a disk can be; nothing was changed.",
+            "agentspace: Disk {letter}: is {} GiB and would be {total} GiB, more than the {max} GiB a disk can be; nothing was changed.",
             disk.gib
         )));
     }
@@ -549,7 +572,7 @@ fn grow(parts: &Parts, host: &HostRef, letter: char, more: i64) -> Result<(), Fa
     let not_grown = Failure {
         message: format!(
             "agentspace: Disk {letter}: is already {total} GiB, but its file system was not grown; do not grow it again. Run '{} -Add {letter} -GiB {total}' to finish.",
-            command_line(&host.project)
+            command_line(&host.key)
         ),
         caller: CallerFailure::CouldNotReach,
     };
@@ -567,7 +590,7 @@ fn grow(parts: &Parts, host: &HostRef, letter: char, more: i64) -> Result<(), Fa
     Ok(())
 }
 
-fn remove(parts: &Parts, host: &HostRef, letter: char) -> Result<(), Failure> {
+fn remove(parts: &Parts, host: &HostRef, letter: char, discard_work: bool) -> Result<(), Failure> {
     let name = host.host_name();
     let Some(disk) = find(parts, host, letter)? else {
         parts.say.progress(
@@ -576,18 +599,38 @@ fn remove(parts: &Parts, host: &HostRef, letter: char) -> Result<(), Failure> {
         );
         return Ok(());
     };
+    if host.key.platform != WINDOWS_AMD64 {
+        let_go_on_linux(parts, host, &disk, discard_work)?;
+        if discard_work {
+            return delete(parts, host, &disk);
+        }
+        // The host has looked, and has let go: what it looked at cannot be looked at again.
+        return delete(parts, host, &disk).map_err(|cause| {
+            parts.report.failure(&cause);
+            Failure {
+                message: format!(
+                    "agentspace: Disk {letter}: of '{name}' holds no work that would be lost, and is let go of but not deleted. Finish with {}.",
+                    remove_line(&host.key, letter, true)
+                ),
+                caller: CallerFailure::CouldNotReach,
+            }
+        });
+    }
     let held = disk.attachment.as_ref().filter(|a| !a.leaving());
     if let Some(attachment) = held
         && describe(parts, host, &attachment.instance)?.0 == "running"
     {
         // This host's step cannot make another instance let go of it.
         if attachment.instance != instance_id(parts, host)? {
-            return Err(fail(format!(
-                "agentspace: Disk {letter}: of '{name}' is attached to another instance, which is running, so it was not removed; detach it from that one first."
-            )));
+            return Err(held_elsewhere(&name, letter));
         }
         sign(parts, host)?;
-        if on_the_host(parts, host, DiskStep::Release { volume: &disk.id })? != 0 {
+        let step = DiskStep::Release {
+            volume: &disk.id,
+            letter,
+            discard_work,
+        };
+        if on_the_host(parts, host, step)? != 0 {
             return Err(Failure {
                 message: format!(
                     "agentspace: The host did not let go of disk {letter}:, so it was not removed. Stop the host with down, then run this again."
@@ -596,11 +639,79 @@ fn remove(parts: &Parts, host: &HostRef, letter: char) -> Result<(), Failure> {
             });
         }
     }
+    delete(parts, host, &disk)
+}
+
+fn held_elsewhere(name: &str, letter: char) -> Failure {
+    fail(format!(
+        "agentspace: Disk {letter}: of '{name}' is attached to another instance, which is running, so it was not removed; detach it from that one first."
+    ))
+}
+
+/// A Linux host's part of a removal (D209 X13): it looks for work that is only on the disk and lets go
+/// of it. A disk that nobody can look at is refused before any change. With `discard_work` nobody looks,
+/// and the step runs on a running host whether or not the disk is attached to it, so that the host's own
+/// record of the disk goes; with the host not running there is no step.
+fn let_go_on_linux(
+    parts: &Parts,
+    host: &HostRef,
+    disk: &Disk,
+    discard_work: bool,
+) -> Result<(), Failure> {
+    let (name, letter) = (host.host_name(), disk.letter);
+    let not_attached = || {
+        fail(format!(
+            "agentspace: Disk {letter}: of '{name}' is not attached to it, so nobody can look for work on it and it was not removed. Take a lease and run '{} -Add {letter} -GiB {}', then remove it again; or give -DiscardWork to delete it with no look.",
+            command_line(&host.key),
+            disk.gib
+        ))
+    };
+    let held = disk.attachment.as_ref().filter(|a| !a.leaving());
+    if held.is_none() && !discard_work {
+        return Err(not_attached());
+    }
+    let own = instance_id(parts, host)?;
+    if let Some(other) = held.filter(|a| a.instance != own) {
+        if describe(parts, host, &other.instance)?.0 == "running" {
+            return Err(held_elsewhere(&name, letter));
+        }
+        if !discard_work {
+            return Err(not_attached());
+        }
+    }
+    if describe(parts, host, &own)?.0 != "running" {
+        if discard_work {
+            return Ok(());
+        }
+        return Err(fail(format!(
+            "agentspace: Host '{name}' is not running, so nobody can look for work on disk {letter}: and it was not removed. Take a lease, then run this again; or give -DiscardWork to delete it with no look."
+        )));
+    }
+    sign(parts, host)?;
+    let step = DiskStep::Release {
+        volume: &disk.id,
+        letter,
+        discard_work,
+    };
+    if on_the_host(parts, host, step)? != 0 {
+        return Err(Failure {
+            message: format!(
+                "agentspace: The host did not let go of disk {letter}:, so it was not removed. The lines above say why."
+            ),
+            caller: CallerFailure::CouldNotReach,
+        });
+    }
+    Ok(())
+}
+
+/// Detaches the volume, waits until it is read as detached, and deletes it.
+fn delete(parts: &Parts, host: &HostRef, disk: &Disk) -> Result<(), Failure> {
+    let (name, letter) = (host.host_name(), disk.letter);
     parts.say.progress(
         &format!("Removing disk {letter}: and everything on it..."),
         None,
     );
-    if held.is_some() {
+    if disk.attachment.as_ref().is_some_and(|a| !a.leaving()) {
         change(parts, host, "detach-volume", &["--volume-id", &disk.id])?;
     }
     if !disk.detached() {
@@ -623,7 +734,7 @@ pub(crate) fn refuse_a_host_with_disks(
     key: &HostKey,
     region: &str,
 ) -> Result<(), Failure> {
-    let disks = read(parts, &key.project, region)?;
+    let disks = read(parts, key, region)?;
     let named: Vec<String> = disks
         .iter()
         .map(|disk| format!("{}: ({} GiB)", disk.letter, disk.gib))
@@ -639,7 +750,7 @@ pub(crate) fn refuse_a_host_with_disks(
     };
     Err(fail(format!(
         "agentspace: Host '{name}' still has {still}, so it is not retired. Remove it first with {}.",
-        remove_line(&key.project, &name, first.letter)
+        remove_line(key, first.letter, false)
     )))
 }
 

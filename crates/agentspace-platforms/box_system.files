@@ -11,6 +11,8 @@ agentspace-answer
 agentspace-ask
 agentspace-codex-rules
 agentspace-codex-settings
+agentspace-disk
+agentspace-disks.service
 agentspace-footprint
 agentspace-forwards
 agentspace-forwards.service

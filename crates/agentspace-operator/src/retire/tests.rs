@@ -70,14 +70,20 @@ struct HookAws<'a> {
 }
 
 impl<'a> HookAws<'a> {
+    /// `answers` are those of the calls after step 4a's read of the host's disks, which finds none
+    /// (D206 E5, D209 X14). With no answer at all, no call is expected.
     fn new(answers: Vec<Result<Value, AwsError>>) -> Self {
         Self::hooked(answers, Box::new(|_| {}))
     }
     fn hooked(answers: Vec<Result<Value, AwsError>>, hook: Hook<'a>) -> Self {
+        let mut answers = VecDeque::from(answers);
+        if !answers.is_empty() {
+            answers.push_front(Ok(json!({"Volumes": []})));
+        }
         HookAws {
             calls: RefCell::default(),
             regions: RefCell::default(),
-            answers: RefCell::new(answers.into()),
+            answers: RefCell::new(answers),
             hook,
         }
     }
@@ -113,9 +119,11 @@ fn gone() -> Result<Value, AwsError> {
     ))
 }
 
-/// A Windows host's own disks, read before the first change (D206 E5): none.
-fn no_disks() -> Result<Value, AwsError> {
-    Ok(json!({"Volumes": []}))
+/// Step 4a's one read of the disks a project added to its host on `platform`.
+fn disk_read(platform: &str) -> String {
+    format!(
+        "ec2 describe-volumes --filters Name=tag:agentspace-project,Values=demo Name=tag:agentspace-platform,Values={platform}"
+    )
 }
 
 fn deleted() -> Result<Value, AwsError> {
@@ -548,6 +556,7 @@ fn a_retire_deletes_the_stack_waits_and_removes_the_files_then_the_record() {
     assert_eq!(
         aws.calls(),
         vec![
+            disk_read(LINUX_ARM64),
             describe.clone(),
             format!("cloudformation delete-stack --stack-name {stack}"),
             describe.clone(),
@@ -592,7 +601,7 @@ fn a_host_in_another_region_is_retired_in_it_and_the_line_names_it() {
     let aws = HookAws::new(vec![status("CREATE_COMPLETE"), deleted(), gone()]);
     let (result, lines) = w.retire(&aws, &TestClock::default(), false);
     result.unwrap();
-    assert_eq!(*aws.regions.borrow(), ["eu-west-3"; 3]);
+    assert_eq!(*aws.regions.borrow(), ["eu-west-3"; 4]);
     assert_eq!(
         lines[0],
         format!(
@@ -607,18 +616,10 @@ fn a_windows_hosts_names_are_its_host_names() {
     w.make_laptop_files();
     let stack = w.key.stack_name();
     assert_eq!(stack, "agentspace-windows-amd64-host-demo");
-    let aws = HookAws::new(vec![
-        no_disks(),
-        status("UPDATE_COMPLETE"),
-        deleted(),
-        gone(),
-    ]);
+    let aws = HookAws::new(vec![status("UPDATE_COMPLETE"), deleted(), gone()]);
     let (result, lines) = w.retire(&aws, &TestClock::default(), false);
     result.unwrap();
-    assert_eq!(
-        aws.calls()[0],
-        "ec2 describe-volumes --filters Name=tag:agentspace-project,Values=demo Name=tag:agentspace-platform,Values=windows/amd64"
-    );
+    assert_eq!(aws.calls()[0], disk_read(WINDOWS));
     assert_eq!(lines, the_retire_lines(&w, &stack));
     assert_eq!(w.left(), Vec::<PathBuf>::new());
     assert_eq!(w.record(), None);
@@ -833,9 +834,9 @@ fn a_lease_state_lock_that_cannot_be_taken_refuses_retire() {
 
 #[test]
 fn every_refusal_is_before_any_aws_call_and_the_type_goes_only_once_all_have_passed() {
-    // Pin P3's order and pin P16: at the first AWS call, and at every call through the delete, the
-    // record holds no `instance_type`; the lease state lock and `hosts.lock` are free; and the host's
-    // `provision.lock` is held. Before that call nothing is changed.
+    // Pin P3's order and pin P16: at every AWS call the lease state lock and `hosts.lock` are free, and
+    // the host's `provision.lock` is held. At the first, step 4a's read of the disks, nothing is
+    // changed; at every later one, through the delete, the record holds no `instance_type`.
     let w = World::new("retire-order", LINUX_ARM64);
     w.make_laptop_files();
     let home = w.ctx.home.clone();
@@ -868,11 +869,15 @@ fn every_refusal_is_before_any_aws_call_and_the_type_goes_only_once_all_have_pas
     let (result, _) = w.retire(&aws, &TestClock::default(), false);
     result.unwrap();
     let seen = seen.borrow().clone();
-    assert_eq!(seen.len(), 4);
-    for (call, instance_type, lease_lock_free, hosts_lock_free, run_lock_held) in seen {
+    assert_eq!(seen.len(), 5);
+    assert_eq!(seen[0].0, "describe-volumes");
+    for (n, (call, instance_type, lease_lock_free, hosts_lock_free, run_lock_held)) in
+        seen.into_iter().enumerate()
+    {
         assert_eq!(
-            instance_type, None,
-            "{call}: The record holds no instance_type"
+            instance_type.is_some(),
+            n == 0,
+            "{call}: The record holds an instance_type until the disks are read, and none after"
         );
         assert!(
             lease_lock_free,
@@ -917,9 +922,10 @@ fn a_stack_that_is_gone_is_not_deleted_and_its_record_and_files_are_removed() {
         result.unwrap();
         assert_eq!(
             aws.calls(),
-            vec![format!(
-                "cloudformation describe-stacks --stack-name {stack}"
-            )],
+            vec![
+                disk_read(LINUX_ARM64),
+                format!("cloudformation describe-stacks --stack-name {stack}"),
+            ],
             "{n}"
         );
         assert_eq!(
@@ -953,7 +959,12 @@ fn a_stack_already_being_deleted_is_waited_for_with_no_delete_call() {
     let describe = format!("cloudformation describe-stacks --stack-name {stack}");
     assert_eq!(
         aws.calls(),
-        vec![describe.clone(), describe.clone(), describe]
+        vec![
+            disk_read(LINUX_ARM64),
+            describe.clone(),
+            describe.clone(),
+            describe,
+        ]
     );
     assert_eq!(
         lines[0],
@@ -983,7 +994,7 @@ fn a_stack_in_another_operation_is_refused_and_nothing_more_is_removed() {
                 "agentspace: Stack '{stack}' is {s}; try again once that operation has finished."
             ),
         );
-        assert_eq!(aws.calls().len(), 1, "{s}: No delete call");
+        assert_eq!(aws.calls().len(), 2, "{s}: No delete call");
         assert_eq!(w.left(), left, "{s}");
         let record = w.record().expect("The record is kept");
         assert_eq!(
@@ -1013,7 +1024,7 @@ fn every_other_status_is_deleted() {
         let (result, _) = w.retire(&aws, &TestClock::default(), false);
         result.unwrap_or_else(|f| panic!("{s}: {}", f.message));
         assert_eq!(
-            aws.calls()[1],
+            aws.calls()[2],
             format!("cloudformation delete-stack --stack-name {stack}"),
             "{s}"
         );
@@ -1041,7 +1052,7 @@ fn a_failed_or_unexpected_status_read_fails_and_removes_nothing() {
         let aws = HookAws::new(vec![answer]);
         let (result, _) = w.retire(&aws, &TestClock::default(), false);
         assert_eq!(result.unwrap_err().message, message);
-        assert_eq!(aws.calls().len(), 1);
+        assert_eq!(aws.calls().len(), 2);
         assert_eq!(w.left(), left);
         assert!(w.record().is_some());
     }
@@ -1055,7 +1066,7 @@ fn a_failed_delete_call_fails_and_removes_nothing() {
     let aws = HookAws::new(vec![status("CREATE_COMPLETE"), Err(AwsError::SignIn)]);
     let (result, lines) = w.retire(&aws, &TestClock::default(), false);
     assert_eq!(result.unwrap_err().message, SIGN_IN_MESSAGE);
-    assert_eq!(aws.calls().len(), 2);
+    assert_eq!(aws.calls().len(), 3);
     assert_eq!(lines.len(), 1, "The delete's line alone: {lines:?}");
     assert_eq!(w.left(), left);
     assert!(w.record().is_some());
@@ -1070,16 +1081,12 @@ fn delete_failed_fails_with_the_command_to_run_again() {
         w.make_laptop_files();
         let left = w.left();
         let stack = w.key.stack_name();
-        let mut answers = vec![
+        let aws = HookAws::new(vec![
             status("CREATE_COMPLETE"),
             deleted(),
             status("DELETE_IN_PROGRESS"),
             status("DELETE_FAILED"),
-        ];
-        if platform == WINDOWS {
-            answers.insert(0, no_disks());
-        }
-        let aws = HookAws::new(answers);
+        ]);
         let (result, lines) = w.retire(&aws, &TestClock::default(), false);
         let rerun = if platform == LINUX_ARM64 {
             "agentspace-operator retire -Host demo -Confirm demo".to_string()
@@ -1164,7 +1171,7 @@ fn the_wait_ends_at_its_30_minute_deadline_with_the_last_pause_cut_short() {
     );
     let started = started.borrow().clone();
     // The wait starts when the delete call has returned.
-    let wait_start = started[1] + Duration::from_secs(3);
+    let wait_start = started[2] + Duration::from_secs(3);
     let last = *started.last().unwrap();
     assert_eq!(
         last - wait_start,
@@ -1214,7 +1221,7 @@ fn a_file_that_cannot_be_removed_fails_with_the_record_kept_and_a_rerun_finishes
     result.unwrap();
     assert_eq!(
         aws.calls().len(),
-        1,
+        2,
         "The rerun finds no stack, and deletes nothing"
     );
     assert!(lines.last().unwrap().starts_with("Retired 'demo'"));
@@ -1235,7 +1242,7 @@ fn a_record_that_cannot_be_removed_fails_after_the_files_and_a_rerun_removes_it(
         vec![status("CREATE_COMPLETE"), deleted(), gone()],
         Box::new(|_| {
             calls.set(calls.get() + 1);
-            if calls.get() == 3 {
+            if calls.get() == 4 {
                 fs::write(&registry, b"{not json").unwrap();
             }
         }),

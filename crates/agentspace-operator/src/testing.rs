@@ -333,7 +333,15 @@ impl HostPlatform for StandinSeam {
                 letter,
                 gib,
             } => format!("set-up {volume} {letter} {gib}"),
-            DiskStep::Release { volume } => format!("release {volume}"),
+            // The Windows step takes the volume alone.
+            DiskStep::Release { volume, .. } if self.platform.starts_with("windows/") => {
+                format!("release {volume}")
+            }
+            DiskStep::Release {
+                volume,
+                letter,
+                discard_work,
+            } => format!("release {volume} {letter} {discard_work}"),
         })
     }
 }

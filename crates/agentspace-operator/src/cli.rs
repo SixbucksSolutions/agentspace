@@ -16,8 +16,8 @@
 //! every command takes (D181 G4). From v1.11 the checks of `region` and `network` follow them
 //! (D183 R4): `-Set` is `region`'s alone and `-Region` `network`'s alone, each a region's name, and
 //! neither command takes any other parameter but `-Quiet`; `network` needs `-Region`. From v1.15 the
-//! checks of `disk` follow those (D206 E2): `-Add` and `-Grow` are its alone, `-Remove` takes a value
-//! on its line, and it takes no `-All`, `-Alias`, `-InstanceType` or `-Unleased`. From v1.15
+//! checks of `disk` follow those (D206 E2): `-Add`, `-Grow` and `-DiscardWork` are its alone, `-Remove`
+//! takes a value on its line, and it takes no `-All`, `-Alias`, `-InstanceType` or `-Unleased`. From v1.15
 //! `desktop` is for a `windows/amd64` host alone, which it means without `-Platform` too (D206 V4):
 //! any other platform is refused right after `retire`'s checks 6 and 7. `-Join` is `desktop`'s alone
 //! (D208 S4), checked right after `-Region`.
@@ -48,7 +48,7 @@ pub enum Command {
     Region,
     /// From v1.11 (D183 R4, R5): makes agentspace's network in a region that has none.
     Network,
-    /// From v1.15 (D206 E2): lists, adds, grows or removes a Windows host's own disks.
+    /// From v1.15 (D206 E2, D209 X7): lists, adds, grows or removes the disks a project adds.
     Disk,
     /// From v1.15 (D206 V4, D208 S5): opens the desktop of a project's Windows GPU host in Amazon
     /// DCV's viewer.
@@ -144,12 +144,13 @@ pub fn help(level: HelpLevel) -> &'static str {
 pub enum DiskAction {
     /// None of `-Add`, `-Grow` and `-Remove`: the host's disks are listed.
     List,
-    /// `-Add <letter> -GiB <n>`: a disk of `gib` GiB, 32 to 16384.
+    /// `-Add <letter> -GiB <n>`: a disk of `gib` GiB, 32 to [`disk_max_gib`].
     Add { letter: char, gib: i32 },
-    /// `-Grow <letter> -GiB <n>`: `gib` GiB more, 1 to 16384.
+    /// `-Grow <letter> -GiB <n>`: `gib` GiB more, 1 to [`disk_max_gib`].
     Grow { letter: char, gib: i32 },
-    /// `-Remove <letter>`, confirmed: the disk and everything on it.
-    Remove { letter: char },
+    /// `-Remove <letter>`, confirmed: the disk and everything on it. With `-DiscardWork`, a Linux
+    /// host's alone, nobody looks for work on it first (D209 X13).
+    Remove { letter: char, discard_work: bool },
 }
 
 /// A command line that passed every check.
@@ -239,7 +240,7 @@ const PROVISION_NEEDS_HOST: &str = "agentspace: provision needs -Host <project>.
 const INSTANCE_TYPE_APPLIES: &str = "agentspace: -InstanceType applies to deploy alone.";
 const PLATFORM_AND_ALL: &str = "agentspace: -Platform and -All cannot be given together.";
 /// The one platform `desktop` is for, and the one it means without `-Platform` (D206 V4).
-const WINDOWS_AMD64: &str = "windows/amd64";
+pub(crate) const WINDOWS_AMD64: &str = "windows/amd64";
 const PLATFORM_NEEDS_HOST: &str = "agentspace: -Platform needs -Host <project>.";
 const RETIRE_NEEDS_HOST: &str = "agentspace: retire needs -Host <project>.";
 const CONFIRM_APPLIES: &str = "agentspace: -Confirm applies to retire and disk alone.";
@@ -256,17 +257,27 @@ const GITHUB_TOKEN_NEEDS_PROJECT: &str = "agentspace: github-token needs -Projec
 const NETWORK_NEEDS_REGION: &str = "agentspace: network needs -Region <region>.";
 /// `disk`'s own refusals, from v1.15 (D206 E2).
 const DISK_PLATFORM: &str =
-    "agentspace: disk is for windows/amd64 hosts alone; give -Platform windows/amd64.";
+    "agentspace: disk needs -Platform linux/arm64, linux/amd64 or windows/amd64.";
 const DISK_ONE_OF: &str = "agentspace: disk takes one of -Add, -Grow and -Remove.";
 const DISK_GIB_APPLIES: &str = "agentspace: -GiB applies to disk's -Add and -Grow alone.";
 const DISK_CONFIRM_APPLIES: &str = "agentspace: -Confirm applies to disk's -Remove alone.";
 const DISK_NEEDS_CONFIRM: &str = "agentspace: disk -Remove needs -Confirm <host name>:<letter>.";
-/// The one platform whose hosts have disks of their own (D206 E2).
-const DISK_HOST_PLATFORM: &str = "windows/amd64";
-/// The largest gp3 volume `disk` asks for, and the smallest that carries its speed: AWS allows 500
-/// IOPS a GiB, and a disk asks for 16,000 (D206, the rulings on E2 to E5).
-pub const DISK_MAX_GIB: i32 = 16384;
+/// `-DiscardWork`'s, from v1.15 (D209 X13).
+const DISCARD_APPLIES: &str = "agentspace: -DiscardWork applies to disk's -Remove alone.";
+const DISCARD_NOT_WINDOWS: &str = "agentspace: -DiscardWork is not for a windows/amd64 host, whose disks are removed with no look for work.";
+/// The smallest gp3 volume that carries a disk's speed: AWS allows 500 IOPS a GiB, and a disk asks for
+/// 16,000 (D206, the rulings on E2 to E5).
 const DISK_MIN_GIB: i32 = 32;
+
+/// The largest disk a host of `platform` can have: 512 GiB on Linux (D209 X3), and the largest gp3
+/// volume `disk` asks for on Windows.
+pub fn disk_max_gib(platform: &str) -> i32 {
+    if platform == WINDOWS_AMD64 {
+        16384
+    } else {
+        512
+    }
+}
 /// What a region's name is, for the refusal of a `-Set` or `-Region` value that is not one
 /// (`agentspace_state::is_region`).
 const REGION_FORM: &str = "an AWS region's name such as us-east-1: two lowercase letters, one or more lowercase words and one or two digits, joined by hyphens";
@@ -301,6 +312,8 @@ enum Param {
     Add,
     /// From v1.15: the letter of the disk `disk` grows (D206 E2).
     Grow,
+    /// From v1.15: `disk -Remove`'s switch that has nobody look for work first (D209 X13).
+    DiscardWork,
     /// From v1.15: `desktop`'s switch that lets the host join Tailscale (D208 S4).
     Join,
 }
@@ -337,6 +350,8 @@ impl Param {
             Some(Param::Add)
         } else if arg.eq_ignore_ascii_case("-Grow") {
             Some(Param::Grow)
+        } else if arg.eq_ignore_ascii_case("-DiscardWork") {
+            Some(Param::DiscardWork)
         } else if arg.eq_ignore_ascii_case("-Join") {
             Some(Param::Join)
         } else {
@@ -362,6 +377,7 @@ impl Param {
             Param::Region => "-Region",
             Param::Add => "-Add",
             Param::Grow => "-Grow",
+            Param::DiscardWork => "-DiscardWork",
             Param::Join => "-Join",
         }
     }
@@ -370,7 +386,7 @@ impl Param {
     /// command is `disk` ([`names_disk`]), and is a switch on every other.
     fn takes_value(self, for_disk: bool) -> bool {
         match self {
-            Param::Quiet | Param::All | Param::Unleased | Param::Join => false,
+            Param::Quiet | Param::All | Param::Unleased | Param::DiscardWork | Param::Join => false,
             Param::Remove => for_disk,
             _ => true,
         }
@@ -604,6 +620,7 @@ pub fn parse(args: &[String]) -> Parsed {
     let mut remove_disk: Option<char> = None;
     let mut seen_add = false;
     let mut seen_grow = false;
+    let mut discard_work = false;
 
     let mut i = 0;
     while i < args.len() {
@@ -626,6 +643,7 @@ pub fn parse(args: &[String]) -> Parsed {
                 Param::Region => &mut seen_region,
                 Param::Add => &mut seen_add,
                 Param::Grow => &mut seen_grow,
+                Param::DiscardWork => &mut discard_work,
                 Param::Join => &mut join,
             };
             // At each argument a repeated name is found before a missing value, so
@@ -777,8 +795,13 @@ pub fn parse(args: &[String]) -> Parsed {
             command.name()
         ));
     }
-    // `-Add` and `-Grow`, from v1.15 (D206 E2), in the same words and beside them.
-    for (given, p) in [(seen_add, Param::Add), (seen_grow, Param::Grow)] {
+    // `-Add` and `-Grow` (D206 E2), then `-DiscardWork` (D209 X13), from v1.15, in the same words and
+    // beside them.
+    for (given, p) in [
+        (seen_add, Param::Add),
+        (seen_grow, Param::Grow),
+        (discard_work, Param::DiscardWork),
+    ] {
         if given && command != Command::Disk {
             return Parsed::Failure(format!(
                 "agentspace: {} does not apply to {}.",
@@ -849,13 +872,21 @@ pub fn parse(args: &[String]) -> Parsed {
         let Some(project) = host else {
             return Parsed::Failure(needs_host(command).unwrap_or_default());
         };
-        if platform.as_deref() != Some(DISK_HOST_PLATFORM) {
+        // An unsupported value was refused as it was read.
+        let Some(platform) = platform else {
             return Parsed::Failure(DISK_PLATFORM.to_string());
-        }
-        let host_name = HostKey::new(&project, DISK_HOST_PLATFORM).host_name();
+        };
+        let key = HostKey::new(&project, platform.as_str());
         let size = gib.zip(gib_text.as_deref());
-        let action = match disk_action(add, grow, remove_disk, size, confirm.as_deref(), &host_name)
-        {
+        let action = match disk_action(
+            add,
+            grow,
+            remove_disk,
+            size,
+            confirm.as_deref(),
+            discard_work,
+            &key,
+        ) {
             Ok(action) => action,
             Err(message) => return Parsed::Failure(message),
         };
@@ -867,7 +898,7 @@ pub fn parse(args: &[String]) -> Parsed {
             all: false,
             instance_type: None,
             quiet,
-            platform: DISK_HOST_PLATFORM.to_string(),
+            platform,
             confirm,
             unleased: false,
             project: None,
@@ -1075,15 +1106,18 @@ pub fn parse(args: &[String]) -> Parsed {
 }
 
 /// `disk`'s own checks from its fourth on (D206 E2; operator.md, Command line), in their order, with
-/// `size` the `-GiB` as read and as given: what the line asks for, or its whole usage error.
+/// `size` the `-GiB` as read and as given and `key` the host: what the line asks for, or its whole
+/// usage error.
 fn disk_action(
     add: Option<char>,
     grow: Option<char>,
     remove: Option<char>,
     size: Option<(i32, &str)>,
     confirm: Option<&str>,
-    host_name: &str,
+    discard_work: bool,
+    key: &HostKey,
 ) -> Result<DiskAction, String> {
+    let max = disk_max_gib(&key.platform);
     if [add, grow, remove].iter().flatten().count() > 1 {
         return Err(DISK_ONE_OF.to_string());
     }
@@ -1096,30 +1130,43 @@ fn disk_action(
     };
     let action = if let Some(letter) = add {
         let (gib, text) = sized("-Add")?;
-        if !(DISK_MIN_GIB..=DISK_MAX_GIB).contains(&gib) {
+        if !(DISK_MIN_GIB..=max).contains(&gib) {
             return Err(format!(
-                "agentspace: -GiB MUST be from {DISK_MIN_GIB} to {DISK_MAX_GIB} for disk -Add, not '{text}'; the disk's speed needs {DISK_MIN_GIB} GiB or more."
+                "agentspace: -GiB MUST be from {DISK_MIN_GIB} to {max} for disk -Add, not '{text}'; the disk's speed needs {DISK_MIN_GIB} GiB or more."
             ));
         }
         DiskAction::Add { letter, gib }
     } else if let Some(letter) = grow {
         let (gib, text) = sized("-Grow")?;
-        if !(1..=DISK_MAX_GIB).contains(&gib) {
+        if !(1..=max).contains(&gib) {
             return Err(format!(
-                "agentspace: -GiB MUST be from 1 to {DISK_MAX_GIB} for disk -Grow, not '{text}'."
+                "agentspace: -GiB MUST be from 1 to {max} for disk -Grow, not '{text}'."
             ));
         }
         DiskAction::Grow { letter, gib }
     } else if let Some(letter) = remove {
-        DiskAction::Remove { letter }
+        DiskAction::Remove {
+            letter,
+            discard_work,
+        }
     } else {
         DiskAction::List
     };
+    let removes = matches!(action, DiskAction::Remove { .. });
+    if confirm.is_some() && !removes {
+        return Err(DISK_CONFIRM_APPLIES.to_string());
+    }
+    if discard_work && !removes {
+        return Err(DISCARD_APPLIES.to_string());
+    }
+    if discard_work && key.platform == WINDOWS_AMD64 {
+        return Err(DISCARD_NOT_WINDOWS.to_string());
+    }
     match (action, confirm) {
         (DiskAction::Remove { .. }, None) => Err(DISK_NEEDS_CONFIRM.to_string()),
         // Compared byte for byte, with no trim and no case fold, as `retire` compares its own.
-        (DiskAction::Remove { letter }, Some(given)) => {
-            let name = format!("{host_name}:{letter}");
+        (DiskAction::Remove { letter, .. }, Some(given)) => {
+            let name = format!("{}:{letter}", key.host_name());
             if given == name {
                 Ok(action)
             } else {
@@ -1129,8 +1176,7 @@ fn disk_action(
                 ))
             }
         }
-        (_, Some(_)) => Err(DISK_CONFIRM_APPLIES.to_string()),
-        (_, None) => Ok(action),
+        _ => Ok(action),
     }
 }
 
@@ -2494,9 +2540,20 @@ mod tests {
     // ---- disk (D206 E2) ----
 
     const ON: [&str; 5] = ["disk", "-Host", "Xpired", "-Platform", "windows/amd64"];
+    /// Each Linux platform, and the name of its host.
+    const LINUX: [(&str, &str); 2] = [
+        ("linux/arm64", "xpired"),
+        ("linux/amd64", "xpired.linux-amd64"),
+    ];
 
     fn disk(rest: &[&str]) -> Vec<String> {
         ON.iter().chain(rest).map(|s| s.to_string()).collect()
+    }
+
+    fn linux_disk(platform: &str, rest: &[&str]) -> Parsed {
+        let mut line = disk(rest);
+        line[4] = platform.to_string();
+        parse(&line)
     }
 
     fn disk_fails(rest: &[&str]) -> String {
@@ -2532,7 +2589,10 @@ mod tests {
             let name = format!("xpired.windows-amd64:{held}");
             assert_eq!(
                 action(&["-remove", letter, "-Confirm", &name, "-Quiet"]),
-                DiskAction::Remove { letter: held }
+                DiskAction::Remove {
+                    letter: held,
+                    discard_work: false
+                }
             );
         }
         assert_eq!(
@@ -2575,7 +2635,7 @@ mod tests {
             ],
         ] {
             assert!(
-                matches!(p(line), Parsed::Run(r) if r.disk == Some(DiskAction::Remove { letter: 'D' })),
+                matches!(p(line), Parsed::Run(r) if r.disk == Some(DiskAction::Remove { letter: 'D', discard_work: false })),
                 "{line:?}"
             );
         }
@@ -2664,12 +2724,11 @@ mod tests {
             fails(&["disk", "-Platform", "linux/arm64"]),
             "agentspace: disk needs -Host <project>."
         );
-        for line in [
-            &["disk", "-Host", "x", "-GiB", "1"][..],
-            &["disk", "-Host", "x", "-Platform", "linux/amd64"],
-        ] {
-            assert_eq!(fails(line), DISK_PLATFORM);
-        }
+        assert_eq!(fails(&["disk", "-Host", "x", "-GiB", "1"]), DISK_PLATFORM);
+        assert_eq!(
+            fails(&["disk", "-Host", "x", "-Platform", "darwin/arm64"]),
+            fails(&["up", "-Host", "x", "-Platform", "darwin/arm64"])
+        );
         // 4 to 10.
         let below = "agentspace: -GiB MUST be from 32 to 16384 for disk -Add, not '31'; the disk's speed needs 32 GiB or more.";
         for (rest, message) in [
@@ -2717,6 +2776,116 @@ mod tests {
                 format!(
                     "agentspace: -Confirm '{given}' is not the disk's name, 'xpired.windows-amd64:D'; nothing was removed."
                 )
+            );
+        }
+    }
+
+    /// D209 X7, X13: a Linux host's disks have their own largest size and their own names, and its
+    /// `-Remove` alone takes `-DiscardWork`.
+    #[test]
+    fn a_linux_hosts_disks_have_their_own_limit_and_discard_work() {
+        for (platform, name) in LINUX {
+            let on = |rest: &[&str]| match linux_disk(platform, rest) {
+                Parsed::Run(r) => {
+                    assert_eq!(r.host_key(), Some(HostKey::new("xpired", platform)));
+                    r.disk.expect("an action")
+                }
+                other => panic!("expected a request for {rest:?}, got {other:?}"),
+            };
+            let not = |rest: &[&str]| match linux_disk(platform, rest) {
+                Parsed::Failure(m) => m,
+                other => panic!("expected a failure for {rest:?}, got {other:?}"),
+            };
+            assert_eq!(on(&[]), DiskAction::List);
+            for gib in [32, 512] {
+                assert_eq!(
+                    on(&["-Add", "D", "-GiB", &gib.to_string()]),
+                    DiskAction::Add { letter: 'D', gib }
+                );
+            }
+            assert_eq!(
+                on(&["-Grow", "G", "-GiB", "512"]),
+                DiskAction::Grow {
+                    letter: 'G',
+                    gib: 512
+                }
+            );
+            for given in ["31", "513"] {
+                assert_eq!(
+                    not(&["-Add", "D", "-GiB", given]),
+                    format!(
+                        "agentspace: -GiB MUST be from 32 to 512 for disk -Add, not '{given}'; the disk's speed needs 32 GiB or more."
+                    )
+                );
+            }
+            assert_eq!(
+                not(&["-Grow", "D", "-GiB", "513"]),
+                "agentspace: -GiB MUST be from 1 to 512 for disk -Grow, not '513'."
+            );
+            let disk_name = format!("{name}:D");
+            for (more, discard_work) in [(&[][..], false), (&["-discardwork"], true)] {
+                let mut line = vec!["-Remove", "D", "-Confirm", &disk_name];
+                line.extend(more);
+                assert_eq!(
+                    on(&line),
+                    DiskAction::Remove {
+                        letter: 'D',
+                        discard_work
+                    }
+                );
+            }
+            // Its checks are between checks 8 and 9.
+            assert_eq!(
+                not(&["-Confirm", "x", "-DiscardWork"]),
+                DISK_CONFIRM_APPLIES
+            );
+            for line in [
+                &["-DiscardWork"][..],
+                &["-Add", "D", "-GiB", "64", "-DiscardWork"],
+                &["-Grow", "D", "-GiB", "64", "-DiscardWork"],
+            ] {
+                assert_eq!(not(line), DISCARD_APPLIES);
+            }
+            assert_eq!(not(&["-Remove", "D", "-DiscardWork"]), DISK_NEEDS_CONFIRM);
+            assert_eq!(
+                not(&["-Remove", "D", "-DiscardWork", "-Confirm", "x"]),
+                format!(
+                    "agentspace: -Confirm 'x' is not the disk's name, '{disk_name}'; nothing was removed."
+                )
+            );
+        }
+        assert_eq!(disk_fails(&["-DiscardWork"]), DISCARD_APPLIES);
+        for line in [
+            &["-Remove", "D", "-DiscardWork"][..],
+            &[
+                "-DiscardWork",
+                "-Remove",
+                "D",
+                "-Confirm",
+                "xpired.windows-amd64:D",
+            ],
+        ] {
+            assert_eq!(disk_fails(line), DISCARD_NOT_WINDOWS);
+        }
+        assert_eq!(
+            disk_fails(&["-DiscardWork", "-DiscardWork"]),
+            "agentspace: -DiscardWork is given more than once."
+        );
+    }
+
+    #[test]
+    fn discard_work_is_disks_alone_and_is_checked_right_after_grow() {
+        for command in Command::ALL.iter().filter(|c| **c != Command::Disk) {
+            assert_eq!(
+                fails(&[command.name(), "-DiscardWork", "-Join"]),
+                format!(
+                    "agentspace: -DiscardWork does not apply to {}.",
+                    command.name()
+                )
+            );
+            assert_eq!(
+                fails(&[command.name(), "-DiscardWork", "-Grow", "D"]),
+                format!("agentspace: -Grow does not apply to {}.", command.name())
             );
         }
     }
