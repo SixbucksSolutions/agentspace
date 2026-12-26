@@ -1686,7 +1686,8 @@ guard's environment is the user's logon environment, with these set exactly as t
   environment if and only if the keeper has it set and not empty, exactly as the keeper has it
   (architect, 2026-11-21, for v0.08-T01, pin P18: passed as given, not made full, since a seam's
   value is the harness's and the harness gives full paths). Among them
-  are the operator's test seam, `AGENTSPACE_AWS_CMD`, `AGENTSPACE_SSH_CMD` and `AGENTSPACE_SCP_CMD`
+  are the operator's test seam, `AGENTSPACE_AWS_CMD`, `AGENTSPACE_SSH_CMD`, `AGENTSPACE_SCP_CMD`, and
+  from v1.15 `AGENTSPACE_DCVVIEWER_CMD` and `AGENTSPACE_TAILSCALE_CMD`
   ([operator.md, The test seam](operator.md#the-test-seam)), and `AGENTSPACE_GUARD_CMD` itself.
 - **A value of any of those that the logon environment holds and the keeper does not have set and
   not empty is removed**, so the guard never takes a folder, a ProxyCommand line or a stand-in that

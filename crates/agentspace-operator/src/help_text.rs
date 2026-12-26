@@ -7,7 +7,7 @@
 
 use std::sync::LazyLock;
 
-pub(crate) const TOP: &str = r##"Usage: agentspace-operator <command> [-Host <project> | -All] [-Platform <os/arch>] [-GiB <n>] [-Alias <alias>] [-InstanceType <type>] [-Confirm <host name>] [-Unleased] [-Project <project>] [-Remove] [-Set <region>] [-Region <region>] [-Add <letter>] [-Grow <letter>] [-Quiet] [--help]
+pub(crate) const TOP: &str = r##"Usage: agentspace-operator <command> [-Host <project> | -All] [-Platform <os/arch>] [-GiB <n>] [-Alias <alias>] [-InstanceType <type>] [-Confirm <host name>] [-Unleased] [-Project <project>] [-Remove] [-Set <region>] [-Region <region>] [-Add <letter>] [-Grow <letter>] [-Join] [-Quiet] [--help]
 
 Manages agentspace's hosts from the laptop: each host's stack, its power, its
 system files and toolchain, the SSH CA they trust, the localswim Bot token
@@ -41,13 +41,16 @@ Commands:
   network    Make agentspace's network in a region that has none
   disk       List, add, grow or remove the disks a project adds to its
              Windows host
+  desktop    Open the desktop of a project's Windows GPU host in Amazon
+             DCV's viewer
 
 Parameters:
   -Host <project>  The project whose host to act on; every command but ca
                    and guard needs it, or -All where -All applies
   -Platform <os/arch>
                    With -Host: that host's platform, linux/arm64 (default),
-                   linux/amd64 or windows/amd64; ca, guard and -All take none
+                   linux/amd64 or windows/amd64, the one desktop is for and
+                   means without it; ca, guard and -All take none
   -All             For status, down and sync: every host, one at a time
   -GiB <n>         For grow: the GiB to add (default 2); for disk -Add: the
                    new disk's size; for disk -Grow: the GiB to add
@@ -69,6 +72,7 @@ Parameters:
   -Region <region> For network: the region to make the network in
   -Add <letter>    For disk: the disk to make, D, E, F or G
   -Grow <letter>   For disk: the disk to grow
+  -Join            For desktop: let the host join Tailscale first
   -Quiet           Print no progress or warnings; failures, status and
                    disk's list still print
   -h, --help       Print this help, or a command's, and exit
@@ -375,4 +379,32 @@ deploy or another disk command is working on. A disk that holds anything is
 never formatted. retire refuses a host that still has a disk.
 
 Exit codes: 0 success, or no disk to remove; 1 failure.
+"##;
+
+pub(crate) const DESKTOP: &str = r##"Usage: agentspace-operator desktop -Host <project> [-Platform windows/amd64] [-Join] [-Quiet]
+
+Opens the desktop of a project's Windows GPU host in Amazon DCV's viewer on
+this laptop: over Tailscale when the host has joined it, and through an ssh
+tunnel, which is slower, when it has not. The viewer must be installed here.
+
+  -Host <project>  The project whose host's desktop to open; required.
+  -Platform <os/arch>
+                   Only windows/amd64, which is also the default.
+  -Join            Let the host join Tailscale first, which is installed on
+                   a host that has none: print a link for you to open and
+                   approve, wait for at most 10 minutes, and then open the
+                   desktop over Tailscale. It stops the desktop until the
+                   host has joined, so who is looking at it loses the
+                   picture. It also starts a desktop that does not run on a
+                   host that has joined. This laptop needs Tailscale too.
+  -Quiet           Print no progress or warnings; a link to join Tailscale,
+                   the certificate's fingerprint, what the command holds
+                   open and failures still print.
+
+It needs a ready lease of the project on windows/amd64 whose host has a GPU
+and is running, and starts no host. While it runs, it keeps the host's proof
+of life, so the host does not stop for idleness. Closing the viewer ends it
+and changes nothing on the desktop.
+
+Exit codes: 0 the viewer was closed; 1 failure, or the connection was lost.
 "##;

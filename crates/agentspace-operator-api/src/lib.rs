@@ -12,8 +12,8 @@ use std::path::PathBuf;
 
 mod platform;
 pub use platform::{
-    Bootstrap, DiskStep, GpuPart, GpuSetup, HostPlatform, LocalswimTarget, PatchMessages,
-    ScriptDelivery, SyncPlan,
+    Bootstrap, DiskStep, GpuPart, GpuSetup, HostPlatform, LocalswimTarget, NOTHING_ANSWERS,
+    NOTHING_LISTENS, PatchMessages, ScriptDelivery, SyncPlan,
 };
 
 /// What the program reads from its environment once, as it starts, so that a library reads none

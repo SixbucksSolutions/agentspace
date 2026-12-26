@@ -12,6 +12,8 @@
 
 use agentspace_operator_api::{DiskStep, GpuPart, GpuSetup};
 
+use std::net::Ipv4Addr;
+
 /// The folder of the host agent's files and its state, on the host.
 pub const PROGRAM_DATA: &str = r"C:\ProgramData\agentspace";
 
@@ -483,3 +485,76 @@ if ($null -ne $mark) { [Console]::Out.WriteLine('same-boot') } else { [Console]:
 } catch { [Console]::Out.WriteLine('unknown') }
 exit 0
 ";
+
+/// `desktop`'s certificate script (operator.md, desktop; #0552): one line on stdout, the SHA-1 of
+/// the certificate that DCV presents on port 8443 of `address`, one of this host's own, as 40
+/// hexadecimal digits. That is the certificate the viewer is shown, so no file's place or permissions
+/// matter. A connection that is refused is exit 3, `NOTHING_LISTENS`; one that is not taken, or not
+/// answered, within 10 seconds is exit 4, `NOTHING_ANSWERS`; and any other failure is exit 1.
+///
+/// - **It checks nothing of the certificate, and MUST NOT be taken to**: it reads it for a person to
+///   compare, over a connection that ssh has already proved to be the host's.
+///
+/// It ran on GPU hosts on 2026-12-26, over ssh and under Windows PowerShell 5.1, with `127.0.0.1` and with
+/// the host's Tailscale address: its SHA-1 was the one DCV's viewer had shown, and it ended with 3 on a
+/// host with no DCV. **Its exit 4 has not been seen on a host.**
+pub fn desktop_certificate(address: Ipv4Addr) -> String {
+    DESKTOP_CERTIFICATE.replace("ADDRESS", &address.to_string())
+}
+
+const DESKTOP_CERTIFICATE: &str = r#"$ErrorActionPreference = 'Stop'
+$client = New-Object Net.Sockets.TcpClient
+try {
+$client.ReceiveTimeout = 10000
+$client.SendTimeout = 10000
+if (-not $client.ConnectAsync('ADDRESS', 8443).Wait(10000)) { exit 4 }
+$any = [Net.Security.RemoteCertificateValidationCallback]{ $true }
+$tls = New-Object Net.Security.SslStream($client.GetStream(), $false, $any)
+$tls.AuthenticateAsClient('ADDRESS', $null, [Security.Authentication.SslProtocols]::Tls12, $false)
+$raw = $tls.RemoteCertificate.GetRawCertData()
+$hash = [Security.Cryptography.SHA1]::Create().ComputeHash($raw)
+[Console]::Out.Write([BitConverter]::ToString($hash).Replace('-', '') + "`n")
+} catch {
+$why = $_.Exception.GetBaseException()
+if ($why -is [Net.Sockets.SocketException]) {
+if ($why.SocketErrorCode -eq 'ConnectionRefused') { exit 3 }
+if ($why.SocketErrorCode -eq 'TimedOut') { exit 4 }
+}
+throw
+} finally { $client.Close() }
+exit 0
+"#;
+
+/// `desktop`'s proof script (operator.md, desktop; D206 V4; #0552), the remote command of the one
+/// connection that `desktop` holds, run by PowerShell 7 ([`crate::encoded::remote_command_in_pwsh`]
+/// says why). For each line that arrives on its stdin it runs
+/// `agentspace-touch.ps1` once, in this process, and answers one line on stdout, `ok` or `failed`,
+/// ending in LF. At the end of its stdin it ends.
+///
+/// - **It stamps on a line alone, never on a timer and never by itself**, so nothing left on the host
+///   can keep the proof of life up once the laptop's `desktop` has ended: that closes the stdin.
+/// - Its stdin is read a byte at a time through `[Console]::OpenStandardInput()`, as the push's
+///   script reads its own. What a line holds is not looked at.
+/// - `exit` in a script called with `&` ends that script alone and sets `$LASTEXITCODE`, which is set
+///   to 1 before each call so that an earlier one's is never read. A script that is missing answers
+///   `failed`.
+///
+/// It ran on a GPU host on 2026-12-26 from `desktop` itself, over ssh and under PowerShell 7, with the
+/// real 5 minutes between two lines.
+pub const DESKTOP_PROOF: &str = r#"$ErrorActionPreference = 'Stop'
+$source = [Console]::OpenStandardInput()
+while ($true) {
+$byte = $source.ReadByte()
+if ($byte -lt 0) { break }
+if ($byte -ne 10) { continue }
+$word = 'failed'
+try {
+$global:LASTEXITCODE = 1
+& 'C:\ProgramData\agentspace\bin\agentspace-touch.ps1' | Out-Null
+if ($LASTEXITCODE -eq 0) { $word = 'ok' }
+} catch {}
+[Console]::Out.Write($word + "`n")
+[Console]::Out.Flush()
+}
+exit 0
+"#;

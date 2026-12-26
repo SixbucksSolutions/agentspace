@@ -59,7 +59,7 @@ pub use crate::sizes::{
 };
 // A project's stable alias (docs/state.md, "A project's stable alias"; D118), which the lease CLI
 // keeps for `create`, `renew` and `release` and `place_pending` for a run: not a driver operation.
-pub use crate::stable::{is_ec2_lease, keep_stable_alias};
+pub use crate::stable::{is_ec2_lease, keep_stable_alias, stable_lease};
 pub use agentspace_alias::{StableDone, StableWhy};
 // The one line `agentspace-operator down -Unleased` adds to `release.log` as it ends (docs/state.md,
 // "The release log"; D175 K14), through the one writer of that file: not a driver operation.

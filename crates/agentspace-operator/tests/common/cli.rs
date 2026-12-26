@@ -15,10 +15,10 @@ use std::process::{Command, Stdio};
 use std::sync::OnceLock;
 
 /// The text every unknown-command and no-command message ends with.
-pub const COMMANDS_SENTENCE: &str = "The commands are deploy, up, sync, bootstrap, provision, ca, down, status, grow, guard, retire, github-token, region, network and disk.";
+pub const COMMANDS_SENTENCE: &str = "The commands are deploy, up, sync, bootstrap, provision, ca, down, status, grow, guard, retire, github-token, region, network, disk and desktop.";
 pub const ALIAS_APPLIES: &str = "agentspace: -Alias applies to up alone.";
 pub const ALIAS_INVALID: &str = "agentspace: -Alias MUST be an SSH host alias of letters, digits, '.', '_' and '-' that does not start with '-'.";
-pub const COMMANDS: [&str; 15] = [
+pub const COMMANDS: [&str; 16] = [
     "deploy",
     "up",
     "sync",
@@ -34,6 +34,7 @@ pub const COMMANDS: [&str; 15] = [
     "region",
     "network",
     "disk",
+    "desktop",
 ];
 
 /// The host checks' messages (docs/operator.md, Command line, "The host checks run next").
@@ -317,7 +318,12 @@ impl Home {
         let mut records = vec![String::from(
             "{\"project\":\"swimcoach\",\"stack\":\"agentspace-host-swimcoach\",\"state\":\"ready\"}",
         )];
-        let platform = value_of("-Platform").unwrap_or_else(|| "linux/arm64".to_string());
+        // From v1.15 (D206 V4) `desktop` means the project's Windows host without `-Platform`.
+        let default = match command {
+            "desktop" => "windows/amd64",
+            _ => "linux/arm64",
+        };
+        let platform = value_of("-Platform").unwrap_or_else(|| default.to_string());
         if let Some(project) = value_of("-Host")
             && command != "provision"
             && !(project == "swimcoach" && platform == "linux/arm64")
@@ -529,8 +535,9 @@ pub fn assert_failure_run(shown: &str, r: &Run, message: &str) {
 /// A command line that passes every check reaches its command. In the harness's throwaway home no
 /// instance-ID cache exists and the seam's three variables name nothing, so each command that
 /// needs the AWS CLI stops at its first call with the seam's own failure, and `ca` stops at its
-/// first step, the missing `ssh-keygen.exe` of the throwaway `SystemRoot`. `deploy`, `sync`,
-/// `bootstrap` and `provision` are agentspace-sync's: see [`assert_reaches_sync_crate`].
+/// first step, the missing `ssh-keygen.exe` of the throwaway `SystemRoot`. `desktop` stops before any
+/// program, at a host with no GPU. `deploy`, `sync`, `bootstrap` and `provision` are
+/// agentspace-sync's: see [`assert_reaches_sync_crate`].
 pub fn assert_reaches_command<S: AsRef<OsStr> + std::fmt::Debug>(args: &[S], command: &str) {
     if matches!(command, "deploy" | "sync" | "bootstrap" | "provision") {
         assert_reaches_sync_crate(args, command);
@@ -566,6 +573,15 @@ pub fn assert_reaches_command<S: AsRef<OsStr> + std::fmt::Debug>(args: &[S], com
                 .join("ssh-keygen.exe")
                 .display()
         ),
+        // The seeded host's type has no GPU, which `desktop` says before it starts any program.
+        "desktop" => {
+            let mut from = args.iter().skip_while(|w| !w.eq_ignore_ascii_case("-Host"));
+            let project = from.nth(1).expect("desktop is given -Host");
+            format!(
+                "agentspace: Host '{}.windows-amd64' has no GPU, so it has no desktop to open. Ask for a lease with --gpu l4 or --gpu l40s.",
+                project.trim().to_lowercase()
+            )
+        }
         _ => format!(
             "agentspace: AGENTSPACE_AWS_CMD names {}, which cannot be run.",
             home.missing_program().display()

@@ -222,6 +222,7 @@ impl World {
             "sign-00ff.pub",
             "sign-00ff-cert.pub",
             "localswim-pushed.json.abc123.tmp",
+            "desktop-00ff.dcv",
             "provision.lock",
         ]
         .iter()

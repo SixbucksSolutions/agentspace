@@ -14,6 +14,8 @@
 
 #![forbid(unsafe_code)]
 
+use std::net::Ipv4Addr;
+
 use agentspace_operator_api::{
     Bootstrap, CallerFailure, DiskStep, Failure, GpuSetup, HostPlatform, LocalswimTarget,
     PatchMessages, ScriptDelivery, SyncPlan,
@@ -177,6 +179,14 @@ impl HostPlatform for Windows {
             });
         }
         Ok(scripts::disk(step))
+    }
+
+    fn desktop_proof_command(&self) -> Result<String, Failure> {
+        encoded::remote_command_in_pwsh(scripts::DESKTOP_PROOF)
+    }
+
+    fn desktop_certificate_script(&self, address: Ipv4Addr) -> Result<String, Failure> {
+        Ok(scripts::desktop_certificate(address))
     }
 }
 

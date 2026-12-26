@@ -120,7 +120,8 @@ the one part of this page that a lease's client sees, so D1 binds it, and everyt
   [`sync`](#sync), [`bootstrap`](#bootstrap), [`provision`](#provision), [`ca`](#ca),
   [`down`](#down), [`status`](#status), [`grow`](#grow), [`guard`](#guard), [`retire`](#retire),
   [`github-token`](#github-token), [`region`](#region), [`network`](#network),
-  [`disk`](#disk)
+  [`disk`](#disk),
+  [`desktop`](#desktop)
 - [Starting a host and waiting for it](#starting-a-host-and-waiting-for-it)
 - [The ProxyCommand](#the-proxycommand)
 - [The token push](#the-token-push)
@@ -178,6 +179,7 @@ operator github-token -Project <project> [-Remove] [-Quiet]
 operator region [-Set <region>] [-Quiet]
 operator network -Region <region> [-Quiet]
 operator disk -Host <project> -Platform windows/amd64 [-Add <letter> -GiB <n> | -Grow <letter> -GiB <n> | -Remove <letter> -Confirm <host name>:<letter>] [-Quiet]
+operator desktop -Host <project> [-Platform windows/amd64] [-Join] [-Quiet]
 operator -h | --help
 operator <command> -h | --help
 ```
@@ -191,14 +193,14 @@ which its ProxyCommand adds `-ExecutionPolicy Bypass`.
 - **`<command>` is the first positional argument** and MUST be one of `deploy`, `up`, `sync`,
   `bootstrap`, `provision`, `ca`, `down`, `status`, `grow`, `guard`, from v0.12-T06 `retire`
   (D104), from v1.10 `github-token` (D181 G4), from v1.11 `region` and `network` (D183 R4) and from
-  v1.15 `disk` (D206 E2), whole: it is matched without regard to case, and never as an abbreviation (`st` is
+  v1.15 `disk` (D206 E2) and `desktop` (D206 V4), whole: it is matched without regard to case, and never as an abbreviation (`st` is
   unknown).
 - **Parameter names are matched without regard to case**, and a value follows its name as the next
   argument (`-GiB 4`). **The argument after `-GiB`, `-Alias`, `-Host`, `-InstanceType`,
   `-Platform`, `-Confirm`, from v1.10 `-Project`, from v1.11 `-Set` or `-Region` or, from v1.15,
   `-Add` or `-Grow` is its value, whatever it looks like**, so
   `-Alias -Fx` gives `-Alias` the value `-Fx`, and `-GiB -1` gives `-GiB` the value -1.
-  `-All`, `-Quiet`, `-Unleased` and `-Remove` are switches, and take no value, **but for `-Remove` on
+  `-All`, `-Quiet`, `-Unleased`, `-Remove` and, from v1.15, `-Join` are switches, and take no value, **but for `-Remove` on
   a line whose command is `disk`, from v1.15, where it takes a value as `-Add` does** (D206 E2). The
   command is found first for this: the first argument that is a command's name, in any case, and is
   not the value of another parameter. So no line that names no `disk` is read in another way than
@@ -277,7 +279,8 @@ which its ProxyCommand adds `-ExecutionPolicy Bypass`.
   Platform](lease-api.md#platform)), byte for byte, with `agentspace: ` before it (architect,
   2026-11-26, for v0.12-T01, pin P54). **Without `-Platform` a command acts on a
   `linux/arm64` host**, so with `-Host`, `-Platform linux/arm64` is the same as no `-Platform` in
-  every respect (D91). `windows/amd64` is accepted here, and what each command does on it is the Windows spec's,
+  every respect (D91). **`desktop` alone means `windows/amd64` without it** (from v1.15, D206 V4;
+  [desktop](#desktop)). `windows/amd64` is accepted here, and what each command does on it is the Windows spec's,
   E0.12-T02-S04 ([The platform seam](#the-platform-seam); architect, 2026-11-26, for v0.12-T01,
   pin P9).
 - **`-InstanceType`'s value MUST be an EC2 instance type's form:** it matches
@@ -355,8 +358,8 @@ which its ProxyCommand adds `-ExecutionPolicy Bypass`.
   | Problem | Message |
   |---|---|
   | An argument that looks like a GitHub token, by the token guard above, before everything else | `agentspace: A GitHub token MUST NOT be given on the command line. github-token reads it from stdin.` |
-  | No command | `agentspace: No command given. The commands are deploy, up, sync, bootstrap, provision, ca, down, status, grow, guard, retire, github-token, region, network and disk.` |
-  | An unknown command `<arg>` | `agentspace: Unknown command '<arg>'. The commands are deploy, up, sync, bootstrap, provision, ca, down, status, grow, guard, retire, github-token, region, network and disk.` |
+  | No command | `agentspace: No command given. The commands are deploy, up, sync, bootstrap, provision, ca, down, status, grow, guard, retire, github-token, region, network, disk and desktop.` |
+  | An unknown command `<arg>` | `agentspace: Unknown command '<arg>'. The commands are deploy, up, sync, bootstrap, provision, ca, down, status, grow, guard, retire, github-token, region, network, disk and desktop.` |
   | A second positional argument `<arg>` | `agentspace: Unexpected argument '<arg>'.` |
   | An unknown parameter `<arg>` (an argument that starts with `-` and is not a parameter's value) | `agentspace: Unknown parameter '<arg>'.` |
   | A parameter given twice, `-Quiet` and `-All` included | `agentspace: <name> is given more than once.` |
@@ -374,7 +377,7 @@ which its ProxyCommand adds `-ExecutionPolicy Bypass`.
 
   `<name>` is the parameter as this page spells it (`-GiB`, `-Alias`, `-Host`, `-InstanceType`,
   `-Platform`, `-Confirm`, `-All`, `-Quiet`, `-Unleased`, `-Project`, `-Remove`, `-Set`, `-Region`,
-  `-Add`, `-Grow`),
+  `-Add`, `-Grow`, `-Join`),
   whatever case was given. `<platform>` is the value as the lease
   CLI's parser normalizes it, for a value that parser accepts; such a value holds only ASCII
   letters, digits and `/`. A value it refuses is reported as `<arg>`, the argument as given, as in
@@ -387,8 +390,8 @@ which its ProxyCommand adds `-ExecutionPolicy Bypass`.
   command-list messages' `guard`, added for v0.08, and the `-GiB` message for `grow`, which keeps
   its "MUST", are confirmed by the architect, 2026-11-21, for v0.08-T01, S01 batch; the
   command-list messages' `retire`, last, is E0.12-T06-S01's, added in the order the commands were
-  added, its `github-token` is E1.10-T01-S04's, and its `region` and `network` are
-  E1.11-T01-S02's, and its `disk`, last, is E1.15-T01-S03's. `<arg>` is the argument as given, with each control character in it
+  added, its `github-token` is E1.10-T01-S04's, its `region` and `network` are E1.11-T01-S02's, and
+  its `disk` and its `desktop`, last, are E1.15-T01-S03's and E1.15-T01-S09's. `<arg>` is the argument as given, with each control character in it
   written as `?`, so that the message stays one line: so `grow -GiB -0` reports `'-0'` and
   `grow -GiB +0` reports `'+0'`.
 - **The checks run in this order, and the first failure ends the command:** from v1.10 the token
@@ -399,7 +402,8 @@ which its ProxyCommand adds `-ExecutionPolicy Bypass`.
   checks below; then the two `-Alias` checks
   below, in their
   order; then the host checks below, in their order, with v0.12's three among them and
-  v0.12-T06's two; then `grow`'s `-GiB` check below; then `retire`'s check
+  v0.12-T06's two; then, from v1.15, `desktop`'s platform check below; then `grow`'s `-GiB` check
+  below; then `retire`'s check
   ([retire](#retire), its command line); then, from v1.0-T04, the last check below, of a command
   given no host (D128). So
   `status -GiB abc -Alias bad!` reports the `-GiB` message, `status -Host bad! -GiB abc` reports
@@ -431,8 +435,8 @@ which its ProxyCommand adds `-ExecutionPolicy Bypass`.
 |---|---|---|---|---|
 | `-GiB <n>` | Integer | `2` for `grow`; none for `disk`, whose `-Add` and `-Grow` need it | `grow`, `disk` | For `grow`, the GiB to add to the root volume, 1 or more (D61); from v1.15, for `disk -Add` the new disk's size and for `disk -Grow` the GiB to add ([disk](#disk)). Every command checks its form ([Command line](#command-line)), so `status -GiB abc` is a usage error; `grow` then refuses a value of 0 or less before any AWS call, `disk` refuses one outside its range or with neither `-Add` nor `-Grow`, and every other command, `guard` included, ignores the value ([grow](#grow)). |
 | `-Alias <alias>` | SSH host alias | The host's own alias: `agentspace-host.<project>` for a `linux/arm64` host, swimcoach's included, `agentspace-host.<project>.<os>-<arch>` for a host of another platform (D91) | `up` | The SSH host alias the token push connects with (D9, card #0057). Any other command given `-Alias` fails. |
-| `-Host <project>` | Project name | None: every command that takes it needs it, or `-All` where `-All` applies (D128) | `deploy`, `up`, `sync`, `bootstrap`, `provision`, `down`, `status`, `grow`, `retire` (D104, D128), `disk` (D206) | The project whose host the command acts on (D49, D55). `-Host swimcoach` names swimcoach's record, an ordinary host's (D128). `ca` and `guard` given `-Host` fail. [Which host a command acts on](#which-host-a-command-acts-on). |
-| `-Platform <os/arch>` | Platform | `linux/arm64` | `deploy`, `up`, `sync`, `bootstrap`, `provision`, `down`, `status`, `grow`, `retire` (D91, D101, D104), `disk`, which takes `windows/amd64` alone (D206 E2) | The platform of the project's host the command acts on: `linux/arm64`, `linux/amd64` or `windows/amd64`, normalized, in every form the lease CLI's `--platform` takes ([Command line](#command-line); architect, 2026-11-26, for v0.12-T01, pins P1, P9 and P38). With `-Host`, `-Platform linux/arm64` is the same as no `-Platform` in every respect. **It needs `-Host`**: `-Platform` without `-Host` fails, so swimcoach's host on another platform is named `-Host swimcoach -Platform <platform>`. `ca` and `guard` given `-Platform` fail, and so does `-Platform` with `-All`, which acts on every platform's hosts (architect, 2026-11-26, for v0.12-T01, pin P39). [A host's platform and its names](#a-hosts-platform-and-its-names). |
+| `-Host <project>` | Project name | None: every command that takes it needs it, or `-All` where `-All` applies (D128) | `deploy`, `up`, `sync`, `bootstrap`, `provision`, `down`, `status`, `grow`, `retire` (D104, D128), from v1.15 `disk` (D206) and `desktop` | The project whose host the command acts on (D49, D55). `-Host swimcoach` names swimcoach's record, an ordinary host's (D128). `ca` and `guard` given `-Host` fail. [Which host a command acts on](#which-host-a-command-acts-on). |
+| `-Platform <os/arch>` | Platform | `linux/arm64`; for `desktop`, `windows/amd64` | `deploy`, `up`, `sync`, `bootstrap`, `provision`, `down`, `status`, `grow`, `retire` (D91, D101, D104), `disk`, which takes `windows/amd64` alone (D206 E2), from v1.15 `desktop`, which takes `windows/amd64` alone | The platform of the project's host the command acts on: `linux/arm64`, `linux/amd64` or `windows/amd64`, normalized, in every form the lease CLI's `--platform` takes ([Command line](#command-line); architect, 2026-11-26, for v0.12-T01, pins P1, P9 and P38). With `-Host`, `-Platform linux/arm64` is the same as no `-Platform` in every respect. **It needs `-Host`**: `-Platform` without `-Host` fails, so swimcoach's host on another platform is named `-Host swimcoach -Platform <platform>`. `ca` and `guard` given `-Platform` fail, and so does `-Platform` with `-All`, which acts on every platform's hosts (architect, 2026-11-26, for v0.12-T01, pin P39). [A host's platform and its names](#a-hosts-platform-and-its-names). |
 | `-InstanceType <type>` | EC2 instance type | None: the stack's previous value, or the template's default for a stack `deploy` creates | `deploy`, for every host | The instance type the host's stack is deployed with (P13, architect, 2026-11-20, for v0.07-T01; D67, D71). **It is the one way any host changes size** (D67): `stack-parameters.json`'s `InstanceType` is not passed and not used ([deploy](#deploy), step 2; architect, 2026-11-23, for v0.09-T01, pin P6). A provisioning run gives its deploy step one from its project's `pending` leases when no live `ready` lease holds the host ([provision](#provision), step 4), and its command line takes none. Any other command given `-InstanceType` fails. |
 | `-Confirm <host name>` (from v0.12-T06), or for `disk`, `<host name>:<letter>` (from v1.15) | A host's name, or a disk's | None | `retire`, which requires it (D104; architect, 2026-11-28, for v0.12-T06, pin P1); `disk -Remove`, which requires it (D206 E2) | The host's name, typed out: `<project>` on `linux/arm64`, `<project>.<os>-<arch>` on any other platform, compared byte for byte with the name `-Host` and `-Platform` give ([retire](#retire)); for `disk -Remove`, that name, a colon and the disk's letter in upper case, such as `xpired.windows-amd64:D` ([disk](#disk)). Any other command given `-Confirm` fails (host check 6). |
 | `-All` | Switch | Off | `status`, `down`, `sync` | Every host in the host registry, one at a time ([Every host at once](#every-host-at-once--all)). Any other command given `-All` fails, and so does `-All` with `-Host`. |
@@ -444,6 +448,7 @@ which its ProxyCommand adds `-ExecutionPolicy Bypass`.
 | `-Grow <letter>` (from v1.15) | Disk's letter, `D` to `G` | None | `disk` | The disk to add `-GiB` GiB to ([disk](#disk)). Any other command given `-Grow` fails. |
 | `-Set <region>` (from v1.11) | AWS region's name | None: `region` then only lists | `region` | The region to make current, the one a new host's stack is made in (D183 R1, R4; [region](#region)). Any other command given `-Set` fails. |
 | `-Region <region>` (from v1.11) | AWS region's name | None | `network`, which requires it (D183 R4) | The region to make agentspace's network in ([network](#network)). Any other command given `-Region` fails. |
+| `-Join` (from v1.15) | Switch | Off | `desktop` | Lets the host join Tailscale, which a person approves, before the desktop is opened (D208 S4; [desktop](#desktop)). Any other command given `-Join` fails. |
 | `-Quiet` | Switch | Off | Every command | Suppresses every message that is not a failure and not `status`'s report, warnings included ([Messages](#messages)); for `github-token`, every line it prints to stdout ([github-token](#github-token)); for `region`, every line but its listing ([region](#region)); for `disk`, every line but its list ([disk](#disk)). |
 | `-h`, `--help` | Switch | | Every level | Prints the help of the level it is at to stdout and exits 0, doing nothing else. The prototype has no help of its own ([Q2](#open-questions)); the texts below are what the rewrite MUST print, naming the operator `agentspace-operator` ([Programs and install layout](#the-programs)). |
 
@@ -479,6 +484,10 @@ before the `-Alias` checks, so a line refused before v1.11 keeps its message: a 
    `<region>` written as those eight characters. A line that passes runs its command, after the
    home and the system folder; no other check below applies to it, and neither command looks up a
    host.
+
+**`-Join`'s check comes right after those, from v1.15** (D208 S4), before the `-Alias` checks: any
+command but `desktop` given `-Join` fails with `agentspace: -Join does not apply to <command>.` A line
+holding `-Join` was an unknown parameter before.
 
 **`disk`'s checks come right after those, from v1.15** (D206 E2), in this order, and a line that
 passes them runs `disk`, after the home and the system folder; no other check below applies to it:
@@ -589,6 +598,10 @@ host checks remain**: checks 1 to 5, their messages and their order are unchange
 included, so every line another check refused before v0.09 is refused by the same check with the
 same message. v0.12-T06's checks 6 and 7, above, come after them.
 
+**Then, from v1.15, `desktop`'s platform check** (D206 V4; #0552): **`desktop` given a `-Platform`
+other than `windows/amd64`** fails with `agentspace: desktop is for a windows/amd64 host alone.` It
+comes after host check 7, so no line refused before v1.15 changes its message.
+
 **Then `grow`'s `-GiB` check** (D61, #0164): **`grow` given a `-GiB` whose value is 0 or less**
 fails with `agentspace: -GiB MUST be 1 or more for grow, not '<arg>'.`, a usage error, exit 1, as
 every operator usage error is (D61 as corrected; P7, architect, 2026-11-21, for v0.08-T01). The
@@ -615,6 +628,7 @@ Every command but `ca` and `guard`, given neither `-Host` nor `-All`, fails with
 | `down` | `agentspace: down needs -Host <project> or -All.` |
 | `status` | `agentspace: status needs -Host <project> or -All.` |
 | `grow` | `agentspace: grow needs -Host <project>.` |
+| `desktop` (from v1.15) | `agentspace: desktop needs -Host <project>.` |
 
 `<project>` is written as those nine characters, in the form of check 4's message, which
 `provision` and `retire` meet first, and `disk` by its own check 2. **It is the last check of the command line, and renumbers
@@ -690,14 +704,16 @@ some cases
 - **A failure starts `agentspace: `**, followed by the text this page gives.
 - **A warning starts `agentspace: ` too**, and does not change the exit code. Only the token push,
   `provision`'s last step, which places the project's pending leases ([provision](#provision)),
-  and `sync`'s patch wait, for a patch run that failed ([The patch wait](#the-patch-wait); P21),
-  warn.
+  `sync`'s patch wait, for a patch run that failed ([The patch wait](#the-patch-wait); P21), and
+  from v1.15 [`desktop`](#desktop), for a proof of life that could not be stamped, warn.
 - **A progress message has no prefix.** So has each line `github-token` prints to stdout, from
   v1.10 ([github-token](#github-token)), and `-Quiet` withholds every one of them, its link
   included, as it withholds a progress message.
 - **`-Quiet` suppresses progress messages and warnings.** Failures, `status`'s report, from v1.11
-  `region`'s listing ([region](#region)), from v1.15 `disk`'s list ([disk](#disk)), and the `Host` line that `-All` prints before each host
-  always print. `guard`'s progress lines are
+  `region`'s listing ([region](#region)), from v1.15 `disk`'s list ([disk](#disk)), from v1.15 [`desktop`](#desktop)'s link to join Tailscale
+  and the two lines around it,
+  its host's certificate's fingerprint and its two lines that say that it holds the connection, and the
+  `Host` line that `-All` prints before each host always print. `guard`'s progress lines are
   suppressed, and its log is not ([guard](#guard)). Output passed through from other
   programs is not affected by `-Quiet`. **Nor is the detail `AGENTSPACE_DIAGNOSTIC` asks for**
   (architect, 2026-11-19, for E0.06-T01-S01): it prints only in caller mode, which has no
@@ -782,7 +798,9 @@ Windows' execution-speed power throttling turned off** (D161 P1).
 
 | Program | Found as | Used by |
 |---|---|---|
-| Windows OpenSSH `ssh.exe`, `scp.exe` | `%SystemRoot%\System32\OpenSSH\`, by full path (#0027) | `sync`, `bootstrap`, `provision`, `grow`, `disk`, the token push |
+| Windows OpenSSH `ssh.exe`, `scp.exe` | `%SystemRoot%\System32\OpenSSH\`, by full path (#0027) | `sync`, `bootstrap`, `provision`, `grow`, `disk`, the token push; from v1.15 `ssh.exe` alone by `desktop` |
+| Amazon DCV's viewer, `dcvviewer.exe` (from v1.15) | `NICE\DCV\Client\bin\dcvviewer.exe` under the folder `ProgramFiles` names, then under the one `ProgramFiles(x86)` names. The installer of DCV Client 2026.0 used the second (seen on the laptop, 2026-12-25); AWS's page of the client gives no folder. With neither there, [`desktop`](#desktop) fails before any ssh | `desktop` |
+| Tailscale's `tailscale.exe`, on the laptop (from v1.15) | `Tailscale\tailscale.exe` under the folder `ProgramFiles` names (seen on the laptop, 2026-12-26). With none there, [`desktop`](#desktop) uses the ssh tunnel and says so | `desktop` |
 | `ssh-keygen.exe` | `%SystemRoot%\System32\OpenSSH\ssh-keygen.exe` | `ca`; `sync`'s CA check; and `deploy`'s CA check and the operator's key and certificate ([How the operator reaches a host](#how-the-operator-reaches-a-host)). Like the CA's own steps, the key and the certificate MAY be made without starting it, by any tool that writes state.md's formats. **The product starts it for none of these**: it looks for the file, and makes and reads them itself. From v0.12-T06, `retire`'s `-F` and `-R` of a host's lines in agentspace's known-hosts file, always by this full path and through no seam, and never replaced by another tool ([retire](#retire), step 9; architect, 2026-11-28, for v0.12-T06, pins P6 and P18) |
 | AWS CLI v2 | `C:\Program Files\Amazon\AWSCLIV2\aws.exe`; when that file is missing, `aws` on `PATH`. The tunnel alone has no fallback ([The ProxyCommand](#the-proxycommand), step 6) | Every command but `ca`, and `retire` only for a host that has a record ([retire](#retire)); the ProxyCommand's tunnel |
 | Session Manager plugin | Found by the AWS CLI on `PATH`; the ProxyCommand puts `C:\Program Files\Amazon\SessionManagerPlugin\bin` first | The ProxyCommand's tunnel |
@@ -813,8 +831,8 @@ executable is passed over, and the answer is "not installed". **A remote command
 sent**, and fails with `agentspace: The remote command cannot be sent: <reason>.`, without the
 command, and caller mode's "Could not reach the host".
 
-**A test MAY name the AWS CLI, `ssh` and `scp` that the operator runs in place of the ones above**,
-through three environment variables, and nothing else MAY ([The test seam](#the-test-seam)). The
+**A test MAY name the AWS CLI, `ssh`, `scp` and, from v1.15, DCV's viewer and Tailscale that the
+operator runs in place of the ones above**, through five environment variables, and nothing else MAY ([The test seam](#the-test-seam)). The
 table is what runs when none is set, and the full-path rule above binds that default alone.
 
 **The operator's and the ProxyCommand's `main` MUST each set the process's error mode to
@@ -940,9 +958,13 @@ is exactly the one of v1.12.
 |---|---|---|
 | `AWS_CONFIG_FILE`, `HOME` | Read before each `ssm send-command`, with `USERPROFILE`, from v1.13 | Where the AWS CLI's settings file is, in which the operator, the ProxyCommand and the guard look for the Run Command profile ([The Run Command profile](#the-run-command-profile)). `HOME` is read off Windows alone. The AWS CLI reads both itself, as it always did. |
 | `AGENTSPACE_NESTED` | Read at start; set to `1` for everything the operator starts | When it is set to a non-empty value as the operator starts, `up` does not push the token. Every ssh the operator starts runs the ProxyCommand and so `up` again ([below](#every-ssh-runs-the-proxycommand)), and this keeps that nested `up` from pushing a second time. **From v1.08 the ProxyCommand's start gate allows a start when it is set and `AGENTSPACE_NO_START` is not, and reads no lease** ([A host starts only for a live lease](#a-host-starts-only-for-a-live-lease)). |
-| `AGENTSPACE_NO_START` | Read by the ProxyCommand; set to `1` for the ssh of its token push | When it is set to a non-empty value as the ProxyCommand starts, nothing that ProxyCommand does starts a stopped host or waits for a `stopping` one, whatever `AGENTSPACE_NESTED` and the leases say, and it prints `agentspace: The host is not running, and this connection may not start it; no connection was opened.` and exits 1 instead ([A host starts only for a live lease](#a-host-starts-only-for-a-live-lease); D171 G2; D172 K3). A host that is `running` is still reached. It is read as `AGENTSPACE_NESTED` is, so unset and empty are the same. The ProxyCommand sets it to `1` for its token push's ssh ([What the laptop sends](#what-the-laptop-sends), step 2), and the keeper for its proof read's ssh (D171 G2; D172 K3); `up`, `sync`, `bootstrap` and `provision` never read it and never set it. |
+| `AGENTSPACE_NO_START` | Read by the ProxyCommand; set to `1` for the ssh of its token push, and from v1.15 for every ssh of [`desktop`](#desktop) | When it is set to a non-empty value as the ProxyCommand starts, nothing that ProxyCommand does starts a stopped host or waits for a `stopping` one, whatever `AGENTSPACE_NESTED` and the leases say, and it prints `agentspace: The host is not running, and this connection may not start it; no connection was opened.` and exits 1 instead ([A host starts only for a live lease](#a-host-starts-only-for-a-live-lease); D171 G2; D172 K3). A host that is `running` is still reached. It is read as `AGENTSPACE_NESTED` is, so unset and empty are the same. The ProxyCommand sets it to `1` for its token push's ssh ([What the laptop sends](#what-the-laptop-sends), step 2), and the keeper for its proof read's ssh (D171 G2; D172 K3); `up`, `sync`, `bootstrap` and `provision` never read it and never set it. |
 | `AGENTSPACE_READY_INSTANCE` | Read by a nested `up`; set for, or removed from, everything the operator and the ProxyCommand start | The ID of the instance that the operator's own start and wait has found ready in this command, so that the nested `up` of each connection it makes does not wait for that instance again ([Starting a host and waiting for it](#starting-a-host-and-waiting-for-it), step 2; D171 G7; D172 K13; E1.08-T02-S02). **A nested `up`, the ProxyCommand's and the operator's, MUST read it only when `AGENTSPACE_NESTED` is set**, and an empty value is an unset one. **The operator MUST set it only for the programs it starts after that wait, and MUST remove it from the environment of every program it starts while it has found no instance ready**, an inherited value included. The ProxyCommand MUST NOT set it: it removes it from everything it starts. **Its value is an instance ID, so it MUST NOT be printed or logged.** |
 | `*_POSIX_FD_STATE` | Removed at start | Windows OpenSSH gives each process it starts, the ProxyCommand included, a variable named `<GUID>_POSIX_FD_STATE`. Inherited by an ssh that the operator starts, it makes that ssh never read its stdin, so the token push never sent its input and hung (card #0026). **The operator MUST remove every variable whose name ends `_POSIX_FD_STATE`, whatever the GUID, before it starts any program.** The rewrite MAY meet this, and `AGENTSPACE_NESTED`'s row, on each program's own environment rather than its own: the environment every program it starts sees is what this row binds (architect, 2026-11-19, for E0.06-T01-S01 and S02: Rust edition 2024 makes changing a process's own environment `unsafe`). `agentspace-run` gives every crate that starts a program one function that applies both rules to it (D42). |
+| `AGENTSPACE_DCVVIEWER_CMD` | Read by `desktop`, from v1.15 | Names the program `desktop` starts in place of Amazon DCV's viewer. For tests only ([The test seam](#the-test-seam)). |
+| `AGENTSPACE_TAILSCALE_CMD` | Read by `desktop`, from v1.15 | Names the program `desktop` starts in place of the laptop's Tailscale. For tests only ([The test seam](#the-test-seam)). |
+| `AGENTSPACE_DESKTOP_TEST_SECONDS` | Read by `desktop`, from v1.15 | The seconds between two stamps of the host's proof of life, in place of 5 minutes, and with them `-Join`'s own waits, two of them for a join and for its approval and three for an install, and nothing else, when it is 1 to 4 digits that are not 0; any other value is as if it were unset ([desktop](#desktop)). For tests only: a person MUST NOT set it. |
+| `ProgramFiles`, `ProgramFiles(x86)` | Read by `desktop`, from v1.15 | The folders Amazon DCV's viewer is looked for under, and the first of them for Tailscale ([Programs it starts](#programs-it-starts)). |
 | `GOOS`, `GOARCH`, `CGO_ENABLED` | Set for `go build` only | The host's platform's `<os>` and `<arch>`, and `0`, while `sync` builds the localswim CLI, and removed afterwards: `linux` and `arm64` for a `linux/arm64` host, as before v0.12, and `linux` and `amd64` for a `linux/amd64` host (D94; [The platform seam](#the-platform-seam)). |
 | `USERPROFILE`, `LOCALAPPDATA`, `SystemRoot` | Read | Where the laptop files and Windows programs are. `LOCALAPPDATA` is the only way the operator finds localswim's receipt ([Secrecy](#secrecy)); unset or empty, there is no receipt, so the push is skipped and no command fails ([The receipt](#the-receipt)). |
 | `OneDrive`, `OneDriveConsumer`, `OneDriveCommercial` | Read by `ca` | Folders the CA MUST NOT be inside (D17). |
@@ -975,7 +997,7 @@ removed** (P15, architect, 2026-11-20, for v0.07-T01), so a run never takes a fo
 ProxyCommand line that the command which started it did not use.
 
 So **the test seam's variables (`AGENTSPACE_AWS_CMD`, `AGENTSPACE_SSH_CMD`, `AGENTSPACE_SCP_CMD`,
-`AGENTSPACE_TIMEZONE`) never reach a detached provisioning run**, nor does `AGENTSPACE_DIAGNOSTIC`,
+`AGENTSPACE_DCVVIEWER_CMD`, `AGENTSPACE_TAILSCALE_CMD`, `AGENTSPACE_TIMEZONE`) never reach a detached provisioning run**, nor does `AGENTSPACE_DIAGNOSTIC`,
 and a check reaches a run only by running `provision` itself ([The test seam](#the-test-seam),
 step 8). `AGENTSPACE_NESTED` is unset in a detached run, so its `sync` step pushes as every `sync`
 does.
@@ -996,7 +1018,7 @@ reads the same variables from the person's environment.
 ### The test seam
 
 **Card #0085 is carried in here, and closes [Q11](#open-questions) and [Q12](#open-questions).**
-**Four environment variables let a test stand in for the programs the operator starts and for the
+**Six environment variables let a test stand in for the programs the operator starts and for the
 laptop's time zone**, so that a check can run `up`, `sync` and the ProxyCommand against a host that
 is a script (D34). Without them the operator starts the AWS CLI and `ssh` by fixed paths that
 exist on the laptop ([Programs it starts](#programs-it-starts)), and the push can be reached only
@@ -1007,6 +1029,8 @@ by a real host.
 | `AGENTSPACE_AWS_CMD` | A program | The AWS CLI: every AWS call of every command, and the ProxyCommand's tunnel ([Calls by command](#calls-by-command)) |
 | `AGENTSPACE_SSH_CMD` | A program | `ssh`: every ssh the operator starts, the token push's included |
 | `AGENTSPACE_SCP_CMD` | A program | `scp`: every scp the operator starts, `sync`'s copies |
+| `AGENTSPACE_DCVVIEWER_CMD` (from v1.15) | A program | Amazon DCV's viewer, which [`desktop`](#desktop) starts |
+| `AGENTSPACE_TAILSCALE_CMD` (from v1.15) | A program | The laptop's Tailscale, which [`desktop`](#desktop) starts |
 | `AGENTSPACE_TIMEZONE` | An IANA zone name, such as `America/New_York` | The laptop's zone, in the token push ([The time zone](#the-time-zone)) |
 
 **What each one does:**
@@ -1149,6 +1173,7 @@ names](#a-hosts-platform-and-its-names)).
 | `%USERPROFILE%\.agentspace\hosts\<host folder>\localswim-pushed.json` | `up` | `up`, `sync`; removed by `retire` | A host's push stamp, every host's (D50, D128; [state.md, A host's folder](state.md#a-hosts-folder)) |
 | `%USERPROFILE%\.agentspace\hosts\<host folder>\id_ed25519`, its `.pub`, and `id_ed25519-cert.pub` | The ssh client, through the host's operator alias | Every command given `-Host`, or `-All`, but `retire`, and but `disk` when it reaches no host ([How the operator reaches a host](#how-the-operator-reaches-a-host)); removed by `retire` ([retire](#retire), step 9) | The operator's own key for that host, and its one-hour certificate (D47; [state.md, A host's folder](state.md#a-hosts-folder)). Whether the key's folder holds the public half as `id_ed25519.pub` is state.md's |
 | `%USERPROFILE%\.agentspace\hosts\<host folder>\provision.log`, `provision.lock` | People and checks; `provision`; from v0.09 `deploy`, which holds the lock for its life as a run does, creating the lock and its folder when missing (architect, 2026-11-23, for v0.09-T01, pin P34); from v0.12-T06 `retire`, which holds the lock for its life in the same way ([retire](#retire), step 3); from v1.15 `disk`, but for its list, in the same way ([disk](#disk)); the driver and `guard`, which try the lock, `guard` without creating it or its folder; from v1.2 `up` and the ProxyCommand's `up`, which try it as `guard` does, without creating it or its folder, before they start a stopped host, and hold nothing ([up](#up), step 1a; D138, O1; #0342) | `provision` alone, which opens the log itself and writes every line of it, its own lines alone (architect, 2026-11-21, for v0.07-T03); the driver makes the host's folder before a start, and never opens the log (P14, architect, 2026-11-20, for v0.07-T01); `retire` removes the log, then releases the lock and removes its file, then the folder when it is empty ([retire](#retire), steps 9 and 11; architect, 2026-11-28, for v0.12-T06, pin P17) | The provisioning run's log and its lock, held for the run's life ([provision](#provision); [state.md, A host's folder](state.md#a-hosts-folder)) |
+| `%USERPROFILE%\.agentspace\hosts\<host folder>\desktop-<hex>.dcv` (from v1.15) | Amazon DCV's viewer | [`desktop`](#desktop), which removes it as it ends, and one older than a day that an ended command left; removed by `retire` | The connection file the viewer is given ([state.md, A host's folder](state.md#a-hosts-folder)) |
 | `%USERPROFILE%\.agentspace\guard.log` | People | `guard` alone, a line at a time; created at its first line | The guard's log: one line per host per stop, unexplained host or failure, and one per failure of the run itself ([guard](#guard); [state.md, The guard's log](state.md#the-guards-log)) |
 | `<state folder>\release.log` | People | From v1.08 `down -Unleased` alone of the operator's commands, one line as it ends, through the EC2 driver's writer; created at its first line, but never its folder ([down](#down)). The lease CLI's `release` writes its own lines there | The release log: how each release ended its connections and, from v1.08, how each stop that `down -Unleased` was asked for ended ([state.md, The release log](state.md#the-release-log)) |
 | `%USERPROFILE%\.agentspace\guard.lock` | The keeper, which tries it before it starts a guard (P3, architect, 2026-11-21, for v0.08-T01) | `guard`, which holds it for its run's life; created if missing, never deleted | The guard's lock ([guard](#guard); [state.md, The guard's lock](state.md#the-guards-lock)) |
@@ -2351,10 +2376,12 @@ Windows spec's choice it rests on (N3 to N23; architect, 2026-11-26, for v0.12-T
 | **Its patch check's question**, the command `up`'s wait and `sync`'s patch wait send (N6) | The question of [What up waits for](#what-up-waits-for), answered from `/run/agentspace/patched` and `agentspace-patch.service` | The same | A command that runs `C:\ProgramData\agentspace\agentspace-patch-check.ps1` under PowerShell 7, named by its full path, `C:\Program Files\PowerShell\7\pwsh.exe`, never `pwsh` by name (architect, 2026-11-26, for v0.12-T02, pin P18), and prints its one word, answered from the patch task and its markers ([The patch run and its restart rule](#the-patch-run-and-its-restart-rule)). It is sent to Run Command as a JSON value of `--parameters`, `{"commands":["<command>"]}`, as the horizon command is (pin P17), since the full path's quotes are read by the shorthand syntax. The answers and how they are read are unchanged |
 | **Its patch messages**: the phase message of a `pending` answer, and the command named in the deadline's and a failed run's messages (N19) | `Patching Ubuntu (dist-upgrade, reboot if the kernel changed)...`; `journalctl -u agentspace-patch` | The same | `Patching Windows (Windows Update, restart if an update needs one)...`; `cat C:/ProgramData/agentspace/patch.log`, which both Git Bash and Windows PowerShell read |
 | **Its GPU setup** (from v1.15; D206 N2, N3; [The GPU setup](#the-gpu-setup)): for each part, the command that checks it and the command that installs it, and the commands that make the restart's mark, ask for the restart and ask whether the mark is still there | None | None | Each part's script under PowerShell 7 by its full path, inside a command that exits 0 whatever the script's exit code and prints `agentspace-result <code> <line>`; the mark, the volatile registry key `HKLM\SOFTWARE\agentspace-restart`; and `shutdown.exe /r /t 5` by its full path. Each is sent to Run Command as a JSON value of `--parameters`, as the patch check is |
+| **Its desktop's certificate script** (from v1.15, #0552), which prints the SHA-1 of the certificate DCV presents on the host at the address given, one of its own ([desktop](#desktop)) | None, as its proof script | The same | Windows PowerShell 5.1 lines that open TLS to port 8443 there. It MUST end with 3 only when the connection is refused, and with 4 only when it is not taken within 10 seconds, or an answer over it takes longer than 10. It ran on GPU hosts on 2026-12-26, for 127.0.0.1 and for the host's Tailscale address: its SHA-1 was the one DCV's viewer had shown, and it ended with 3 on a host with no DCV. Its exit 4 has not been seen on a host |
 | **Its horizon command**, the guard's send (N7) | Writes `/run/agentspace/lease-horizon` ([guard](#guard), step 7) | The same | Writes `C:\ProgramData\agentspace\lease-horizon` as the digits and an LF, or the digits alone, never with a CR, with `[IO.File]::WriteAllText` and the exact bytes (architect, 2026-11-26, for v0.12-T02, pin P12; [The horizon on a Windows host](#the-horizon-on-a-windows-host)). It is sent to Run Command as a JSON value of `--parameters`, `{"commands":["<command>"]}`, never the shorthand `commands=`, so its brackets, commas and quotes reach the host whole (architect, 2026-11-26, for v0.12-T02, pin P17). Its failure is the guard's failed send, as on Linux |
 | **Its online grow**, `grow`'s remote step (N4) | Grows the root partition and filesystem ([grow](#grow), step 3) | The same | Extends the `C:` partition, and its NTFS filesystem with it, to the largest size it supports ([grow on a Windows host](#grow-on-a-windows-host)) |
 | **Its disk step**, `disk`'s remote step (from v1.15; D206 E2, E4) | None: it fails as not built, and `disk` is refused before it | The same | Runs `C:\ProgramData\agentspace\agentspace-disk.ps1` under PowerShell 7 by its full path, `C:\Program Files\PowerShell\7\pwsh.exe`, and exits with its code: `-SetUp -Volume <vol> -Letter <letter> -GiB <n>`, or `-Release -Volume <vol>` ([disk on a Windows host](#disk-on-a-windows-host)). A volume ID not of the form `vol-<hex>` or a letter that is not D to G is refused before any text is made. A host without the script answers with one line, `agentspace-disk.ps1 is not on this host; run agentspace-operator sync first`, and exit 1 |
 | **Its push's zone and remote half** (N17, N23) | An IANA name, converted from the laptop's zone ([The time zone](#the-time-zone)); the half of [What the host does](#what-the-host-does) in a POSIX shell | The same | The laptop's Windows zone ID itself, checked by its own pattern and never converted (D96); the same half under Windows PowerShell 5.1, the zone set with `Set-TimeZone` ([The token push to a Windows host](#the-token-push-to-a-windows-host)) |
+| **Its desktop's proof command** (from v1.15, D206 V4), the whole remote command of [`desktop`](#desktop)'s one connection | None: its hosts have no desktop, and asking for one fails with `agentspace: desktop is for a windows/amd64 host alone.` | The same | For each line of its stdin, `C:\ProgramData\agentspace\bin\agentspace-touch.ps1` run once and one line answered, `ok` or `failed`; it ends when its stdin does. **It is run by `pwsh`, not in the remote command form above** ([desktop](#desktop) says why). It ran on a GPU host on 2026-12-25 under `pwsh`, with its stdin held open and lines 8 seconds apart, and from the finished command on 2026-12-26 |
 
 - **What the seam leaves shared, on every platform:** the command line and its checks; the host
   registry, its lock and its order; a host's names, by [A host's platform and its
@@ -2832,13 +2859,14 @@ operator github-token -Project <project> [-Remove] [-Quiet]
 operator region [-Set <region>] [-Quiet]
 operator network -Region <region> [-Quiet]
 operator disk -Host <project> -Platform windows/amd64 [-Add <letter> -GiB <n> | -Grow <letter> -GiB <n> | -Remove <letter> -Confirm <host name>:<letter>] [-Quiet]
+operator desktop -Host <project> [-Platform windows/amd64] [-Join] [-Quiet]
 operator -h | --help
 ```
 
-**Help** (v1.15's change to it, `disk`, `-Add`, `-Grow` and `-Remove <letter>`, E1.15-T01-S03's text under D206 E2; v1.11's change to it, `region`, `network`, `-Set` and `-Region`, E1.11-T01-S02's text under D183 R4; v1.10's change to it, `github-token`, `-Project` and `-Remove`, E1.10-T01-S04's text under D181 G4; v0.12-T06's change to it, `retire` and `-Confirm`, E0.12-T06-S01's text, under the architect's rulings, 2026-11-28, for v0.12-T06, pins P1 and P11; architect, 2026-11-21, for v0.08-T01, as every help text v0.08 changes or adds is; v0.07's were for v0.07-T01; v0.09's change to it, and to `deploy`'s and `provision`'s, are architect, 2026-11-23, for v0.09-T01, pin P25; v0.12's change to it, and to the help of `deploy`, `up`, `sync`, `bootstrap`, `provision`, `down`, `status` and `grow`, written in E0.12-T01-S04 for the behaviour the architect ruled, 2026-11-26, for v0.12-T01, pins P9, P39 and P41 (the help's wording settled by the dev lead's review under a delegation, architect, 2026-11-26, for v0.12-T01, pin P53)):
+**Help** (v1.15's change to it, `disk`, `-Add`, `-Grow` and `-Remove <letter>`, E1.15-T01-S03's text under D206 E2; v1.15's change to it, `desktop` and `-Platform`'s text, E1.15-T01-S09's under D206 V4; v1.11's change to it, `region`, `network`, `-Set` and `-Region`, E1.11-T01-S02's text under D183 R4; v1.10's change to it, `github-token`, `-Project` and `-Remove`, E1.10-T01-S04's text under D181 G4; v0.12-T06's change to it, `retire` and `-Confirm`, E0.12-T06-S01's text, under the architect's rulings, 2026-11-28, for v0.12-T06, pins P1 and P11; architect, 2026-11-21, for v0.08-T01, as every help text v0.08 changes or adds is; v0.07's were for v0.07-T01; v0.09's change to it, and to `deploy`'s and `provision`'s, are architect, 2026-11-23, for v0.09-T01, pin P25; v0.12's change to it, and to the help of `deploy`, `up`, `sync`, `bootstrap`, `provision`, `down`, `status` and `grow`, written in E0.12-T01-S04 for the behaviour the architect ruled, 2026-11-26, for v0.12-T01, pins P9, P39 and P41 (the help's wording settled by the dev lead's review under a delegation, architect, 2026-11-26, for v0.12-T01, pin P53)):
 
 ```
-Usage: agentspace-operator <command> [-Host <project> | -All] [-Platform <os/arch>] [-GiB <n>] [-Alias <alias>] [-InstanceType <type>] [-Confirm <host name>] [-Unleased] [-Project <project>] [-Remove] [-Set <region>] [-Region <region>] [-Add <letter>] [-Grow <letter>] [-Quiet] [--help]
+Usage: agentspace-operator <command> [-Host <project> | -All] [-Platform <os/arch>] [-GiB <n>] [-Alias <alias>] [-InstanceType <type>] [-Confirm <host name>] [-Unleased] [-Project <project>] [-Remove] [-Set <region>] [-Region <region>] [-Add <letter>] [-Grow <letter>] [-Join] [-Quiet] [--help]
 
 Manages agentspace's hosts from the laptop: each host's stack, its power, its
 system files and toolchain, the SSH CA they trust, the localswim Bot token
@@ -2872,13 +2900,16 @@ Commands:
   network    Make agentspace's network in a region that has none
   disk       List, add, grow or remove the disks a project adds to its
              Windows host
+  desktop    Open the desktop of a project's Windows GPU host in Amazon
+             DCV's viewer
 
 Parameters:
   -Host <project>  The project whose host to act on; every command but ca
                    and guard needs it, or -All where -All applies
   -Platform <os/arch>
                    With -Host: that host's platform, linux/arm64 (default),
-                   linux/amd64 or windows/amd64; ca, guard and -All take none
+                   linux/amd64 or windows/amd64, the one desktop is for and
+                   means without it; ca, guard and -All take none
   -All             For status, down and sync: every host, one at a time
   -GiB <n>         For grow: the GiB to add (default 2); for disk -Add: the
                    new disk's size; for disk -Grow: the GiB to add
@@ -2900,6 +2931,7 @@ Parameters:
   -Region <region> For network: the region to make the network in
   -Add <letter>    For disk: the disk to make, D, E, F or G
   -Grow <letter>   For disk: the disk to grow
+  -Join            For desktop: let the host join Tailscale first
   -Quiet           Print no progress or warnings; failures, status and
                    disk's list still print
   -h, --help       Print this help, or a command's, and exit
@@ -6376,7 +6408,8 @@ is the host's record's `stack`, and `<host alias>` its operator alias and host-k
       names, `id_ed25519`, `id_ed25519.pub`, `id_ed25519-cert.pub`, `provision.log`,
       `localswim-pushed.json`, `install-warnings` (a copy a provisioning run's resync left, D138
       S1, ruled a third time for #0350), `run-refused` (the note a run that failed left, D195 R4, D197 W1), and the temporary files state.md names beside them
-      (`sign-<hex>.pub`, `sign-<hex>-cert.pub`, `localswim-pushed.json.<hex>.tmp`). **Any other
+      (`sign-<hex>.pub`, `sign-<hex>-cert.pub`, `localswim-pushed.json.<hex>.tmp`, and from v1.15
+      `desktop-<hex>.dcv`, [`desktop`](#desktop)'s). **Any other
       file there is a person's, and is left** (pin P20).
 
    **A file that cannot be removed** fails `retire`, exit 1, with `agentspace: Cannot remove <path>.`,
@@ -7054,6 +7087,410 @@ own tests, against a stand-in `aws` and a stand-in ssh, for the command line, ea
 in order and a command stopped after each step; and `box/windows/tests/test-agentspace-disk.ps1`, for the
 host's script against stand-ins for the Storage cmdlets. **What a real disk alone shows** is the live
 check of D207 L5: the raw read, the serial number's form and the cmdlets themselves.
+
+### desktop
+
+```
+operator desktop -Host <project> [-Platform windows/amd64] [-Join] [-Quiet]
+```
+
+**Opens the desktop of a project's Windows GPU host in Amazon DCV's viewer on the laptop, by one
+command** (D206 V1 to V4, D208 S4 to S6; from E1.15-T01-S09, #0552). The desktop is seen over
+Tailscale when the host has joined it and the laptop reaches it there, and through an ssh tunnel
+otherwise. **It is a person's command**:
+it lasts as long as the desktop is open, and nothing of agentspace's starts it.
+
+**What has been tried on a host, on 2026-12-26, is each way with a stand-in for the viewer**, from the
+laptop: the questions, the held connection, the proof of life with its 5 minutes between stamps, the
+fingerprint, and the ends by a viewer that closes and by a killed command, both over Tailscale and
+through the tunnel. `-Join` was tried on two hosts that had joined before: on one it installed Tailscale
+again, and on one it started Tailscale's stopped service, and DCV after it. **Not tried on a host: DCV's
+own viewer opened by this command, so what a person then sees; a first join, with its link and its
+approval; an install that needs a restart; and a relayed connection.** What is known of those is what
+the tests show against stand-in programs. Each thing below that a live run MUST still confirm says so.
+
+**Help:**
+
+```
+Usage: agentspace-operator desktop -Host <project> [-Platform windows/amd64] [-Join] [-Quiet]
+
+Opens the desktop of a project's Windows GPU host in Amazon DCV's viewer on
+this laptop: over Tailscale when the host has joined it, and through an ssh
+tunnel, which is slower, when it has not. The viewer must be installed here.
+
+  -Host <project>  The project whose host's desktop to open; required.
+  -Platform <os/arch>
+                   Only windows/amd64, which is also the default.
+  -Join            Let the host join Tailscale first, which is installed on
+                   a host that has none: print a link for you to open and
+                   approve, wait for at most 10 minutes, and then open the
+                   desktop over Tailscale. It stops the desktop until the
+                   host has joined, so who is looking at it loses the
+                   picture. It also starts a desktop that does not run on a
+                   host that has joined. This laptop needs Tailscale too.
+  -Quiet           Print no progress or warnings; a link to join Tailscale,
+                   the certificate's fingerprint, what the command holds
+                   open and failures still print.
+
+It needs a ready lease of the project on windows/amd64 whose host has a GPU
+and is running, and starts no host. While it runs, it keeps the host's proof
+of life, so the host does not stop for idleness. Closing the viewer ends it
+and changes nothing on the desktop.
+
+Exit codes: 0 the viewer was closed; 1 failure, or the connection was lost.
+```
+
+**Its command line** ([Command line](#command-line)): `desktop` needs `-Host`, and takes `-Platform`,
+`-Join` and `-Quiet`. **Without `-Platform` it means `windows/amd64`**, since a desktop is a Windows host's
+alone, and any other platform is refused by [`desktop`'s platform check](#command-line). The checks
+that were there before it refuse every other parameter in their own words, but `-GiB`, whose form
+alone they check, as for every command but `grow`.
+
+**It checks four things before it starts any ssh, in this order**, and each failure is one line and
+exit 1:
+
+| Check | Message |
+|---|---|
+| 1. The project has a host on `windows/amd64` in the host registry | [From the command line](#from-the-command-line)'s, for a host with no record |
+| 2. The host has a GPU: its record's `instance_type` is of the family `g6` or `g6e` exactly, the family being the part before the dot. A record with no `instance_type` has none | `agentspace: Host '<host name>' has no GPU, so it has no desktop to open. Ask for a lease with --gpu l4 or --gpu l40s.` |
+| 3. The project has a ready lease on `windows/amd64`. It reads the lease state file as `status -All` does, with no lock, writing nothing, and chooses the lease [state.md's stable alias](state.md#a-projects-stable-alias) would name: stored `ready`, not expired and the EC2 driver's, the one that expires last. A missing file is no lease | `agentspace: Project '<project>' has no ready lease on windows/amd64, and desktop starts no host. Make a lease first.` A file that cannot be read or is not valid gives [`status -All`](#status)'s message, `agentspace: The lease state file <path> cannot be read: <reason>.` A chosen lease with no `ssh.host_alias`, or one that is not a valid alias, gives `agentspace: The ready lease of project '<project>' has no usable ssh name. Release it and make another.` |
+| 4. The host's instance is `running`, by one `ec2 describe-instances` | `agentspace: Host '<host name>' is <state>, and desktop starts no host.` |
+
+**Check 4 MUST come before any ssh**, because the ProxyCommand of a live lease's name starts a stopped
+host. **`desktop` also sets `AGENTSPACE_NO_START=1` for each ssh it starts**, so a host that stops
+after the check is not started either ([A host starts only for a live
+lease](#a-host-starts-only-for-a-live-lease)). Then it finds `ssh`, DCV's viewer and
+Tailscale ([Programs it starts](#programs-it-starts)), so that a wrong path fails before the first connection.
+**Two that are missing end it there too**, with exit 1 and one line:
+
+| Missing on the laptop | Message |
+|---|---|
+| DCV's viewer, with `-Join` or without | `agentspace: Amazon DCV's viewer, which opens the desktop, is not installed on this laptop. Install its client from https://www.amazondcv.com/ and run this again.` **No browser is offered in its place** (D208 S10): DCV asks for no password, and a browser that trusts its certificate would let a web page open a connection to it ([The desktop's viewer](#the-desktops-viewer-dcv)) |
+| Tailscale, with `-Join` alone | `agentspace: Tailscale is not installed on this laptop, so the host's desktop cannot be seen over it. Install it here first, and then run agentspace-operator desktop -Host <project> -Join again.` A join stops the host's desktop, which MUST NOT be for nothing |
+
+Every ssh goes over the chosen lease's `ssh.host_alias`, `<alias>` below.
+
+**Each step that can take long is said before it starts**, by a progress line: `Connecting to <host
+name>.` before the first ssh, `Trying for a direct
+connection over Tailscale, for at most 15 seconds.` before the ping, and `Opening the connection that
+keeps the host up.` before each ssh that is held. `-Join`'s own are below.
+
+**It asks the host for its address on Tailscale**, by one ssh with its stdin closed, for at most 120
+seconds, after which that ssh is ended:
+
+```
+ssh -T -o BatchMode=yes -o ClearAllForwardings=yes <alias> "pwsh -NoProfile -File C:/ProgramData/agentspace/agentspace-tailscale.ps1 -Address"
+```
+
+| Its exit | What `desktop` does |
+|---|---|
+| 0 | Stdout MUST be one line, an IPv4 address in 100.64.0.0/10 in plain dotted form with no leading zeros, and the desktop is opened there. Anything else fails with `agentspace: The host's answer about Tailscale could not be read.`, and the answer MUST NOT be shown |
+| 10 | The host has not joined, or has no address there for another reason. The progress line `The host said about Tailscale: <its last line>`, masked, says which. The tunnel is used, and the line that says so names `-Join` |
+| 255, `ssh`'s own | The connection failed, and no tunnel is tried: `agentspace: The connection to the host failed: <ssh's last line on stderr>`, masked, or `agentspace: The connection to the host failed.` when it said nothing |
+| 11 | Tailscale is not installed there. The progress line of 10, and the tunnel is used, by a line that names `-Join` |
+| 64, PowerShell 7's own for a `-File` that is not there | The host has no such script, since its last full run or `sync` came before v1.15. **That MUST NOT be said as Tailscale missing**, which it was until a live run on such a host (2026-12-26). PowerShell's words, its help text, are not shown, and the tunnel is used |
+| Every other | The host could not say. The progress line of 10, and the tunnel is used |
+| None in 120 seconds | `agentspace: The host did not answer within 120 seconds, so the desktop was not opened.` |
+
+**Without `-Join` that question is all it asks about Tailscale, and it MUST NOT have the host join**
+(D208 S4). Joining stops the host's DCV until the host has joined, so a plain `desktop` that asked for
+it would leave a host with no desktop whenever nobody approved.
+
+**With `-Join` it lets the host join, and then goes on as the plain form does.** By the answer above:
+
+| The answer | What `desktop -Join` does |
+|---|---|
+| 11 | It has the host install Tailscale, below, and then asks it to join, after the progress line `Asking the host to join Tailscale. This can take some minutes, and its desktop is stopped meanwhile.` |
+| 10 | The same, since an install that was cut off can leave Tailscale's program there with no service, which is 10 and which no join mends. On a host where all is right that install changes nothing and stops nothing |
+| 0 and an address, but [nothing listens there](#a-host-with-no-desktop-to-see), which it asks after `Asking whether the host's desktop runs.` | It runs the script's `-Join`, which is what starts DCV, with no install before it, after `Asking the host to start its desktop on Tailscale. This can take some minutes.` |
+| 0 and an address, and any other result there, a certificate that could not be read and a DCV that hangs among them | Nothing more: it is the plain form, and who is looking at the desktop keeps the picture. The script would leave a hung DCV as it is |
+| Every other that would use the tunnel | It fails with `agentspace: The host cannot join Tailscale: <why>`, `<why>` being what the plain form's line says after its colon |
+
+**It holds one ssh from then on until the host has joined and its DCV was started**, Tailscale's form
+of the one below, which stamps the host's proof of life at once and every 5 minutes. It is ended before
+the desktop's own is started. When it is lost while the host's script works, the script MUST NOT be cut
+off for that.
+
+**It has the host install Tailscale first** (D208 S9), after the progress line `Installing Tailscale on
+the host. This takes a few minutes, and its desktop is stopped meanwhile.` on 11, and on 10 `Having the
+host check its Tailscale, and set it up again when it is not right. That can take a few minutes, and its
+desktop is then stopped meanwhile.` It runs the same script with `-Install`, in the same way, for at most
+15 minutes: that is a download of 171 MB, and an installer that the script never stops. **No join is
+asked unless it ends with 0, and the held connection still holds then**, since a join stops the desktop;
+one that was lost fails as in the wait below:
+
+| Its exit | What `desktop -Join` does |
+|---|---|
+| 0 | It asks the host to join |
+| 3010, or 194, which is what ssh makes of it where an exit code has 8 bits | It fails with `agentspace: Tailscale was installed on the host, which needs a restart before it can join. Restart it, and then run agentspace-operator desktop -Host <project> -Join again.` |
+| Every other | It fails with `agentspace: Installing Tailscale on the host failed: <the script's last line>`, masked, or `the host did not say why.` |
+| 255 | It fails with `agentspace: Installing Tailscale on the host failed: the connection to the host has ended (<ssh's last line>). It may still be going on there. Its desktop may stay stopped until that is done. Run agentspace-operator desktop -Host <project> -Join again; a second run does no harm.` The part in parentheses is left out when ssh said nothing |
+| None in 15 minutes | It fails with `agentspace: Installing Tailscale on the host did not end within 15 minutes, and may still be going on there.` and the same last three sentences |
+
+**To ask for the join, it runs the same script with `-Join -Name <project>-windows-amd64`** in place of
+`-Address`, in the same way, for at most 10 minutes. The name is the host's own with a hyphen for its
+dot, and is what Tailscale's console shows; the longest one has 46 characters. **The limit MUST NOT be
+short**: the script MAY need 2 minutes to stop DCV and 5 to start it, and one that is cut off between
+the two leaves DCV stopped. **It MUST go over this ssh and MUST NOT go through Run
+Command**, which would keep the link in AWS (architect, 2026-12-26):
+
+| Its exit | What `desktop -Join` does |
+|---|---|
+| 0 | The host has joined, and DCV's start was asked for. **It does not say that DCV runs**: the script's last line says what came of it, which is shown as `The host said about Tailscale: <that line>`, masked, and [the certificate](#a-host-with-no-desktop-to-see) shows it. It asks `-Address` once more, which MUST give the address, or it fails with `agentspace: The host said that it has joined Tailscale, and then gave no address there. Run agentspace-operator desktop -Host <project> -Join again.` |
+| 12 | The last line of stdout is a link, and DCV is stopped until the host has joined. The link is used only when it starts with `https://login.tailscale.com/` and is printable ASCII with no space; else the command fails with `agentspace: Joining Tailscale failed: the host gave no link that can be used.` and the last sentence below |
+| 255 | It fails with `agentspace: Joining Tailscale failed: the connection to the host has ended (<ssh's last line>).`, the parentheses as above, and the last sentence below |
+| Every other | It asks `-Address` once more, since the script also ends with 1 when the host has joined, with DCV's start asked for, and something else of Tailscale's is not right. With an address it goes on as for 0, after the warning `agentspace: The host has joined Tailscale, and said: <the script's last line>`. Else it fails with `agentspace: Joining Tailscale failed: <the script's last line>`. The line is masked, or `the host did not say why.` |
+| None in 10 minutes | It fails with `agentspace: Joining Tailscale failed: the host did not answer within 10 minutes.` and the last sentence below |
+
+**A join that was cut off, or gave no usable link, may have left DCV stopped**, so those three failures
+end with `Its desktop may stay stopped until agentspace-operator desktop -Host <project> -Join is run
+again.`
+
+**With a link it prints three lines, whatever `-Quiet` says**: `To let this host join Tailscale, open
+this link and approve it:`, the link, and `The host's desktop cannot be seen until it has joined. If
+this command ends before that, run agentspace-operator desktop -Host <project> -Join once you have
+approved it.` The last is said then because a command ended with Ctrl+C says nothing more. **The link
+is for the person at the terminal alone: it MUST NOT be written to any log or file, or be in the text
+of any failure.**
+
+**It then waits for the person, for at most 10 minutes**, after the progress line `Waiting for the host
+to join, for at most 10 minutes.`:
+- **It asks `-Address` 5 seconds after the last answer.** An address on Tailscale ends the wait. Every
+  other answer, a connection that failed among them, is a host that has not joined yet, and is not
+  shown.
+- **After 10 minutes** it fails with `agentspace: The host did not join Tailscale within 10 minutes.
+  Its desktop cannot be seen until it has joined and agentspace-operator desktop -Host <project> -Join
+  was run again.`
+- **When the held connection is lost**, as below, it fails with `agentspace: The connection to the host
+  has ended before the host joined Tailscale, so its desktop cannot be seen. Run agentspace-operator
+  desktop -Host <project> -Join again.`
+
+**Once the host has joined it runs the script's `-Join` once more, which starts DCV**, after the
+progress lines `The host has joined Tailscale.` and `Asking the host to start its desktop on Tailscale.
+This can take some minutes.` Its exits are the table's. A failure then starts `agentspace: The host has joined
+Tailscale, and starting its desktop there failed:`, as every failure does of a `-Join` asked only to
+start DCV, and a second link is not shown: `it asked to be approved again.` and the last sentence above.
+
+**Who is looking at the host's desktop while somebody runs `-Join` on a host that has not joined loses
+the picture**, since DCV is stopped. That is the act of the person who runs it.
+
+**`-Join` SHOULD wait until 2 minutes after the host's boot.** The boot's own start of DCV MAY still be
+waiting for Tailscale then, and would start DCV under the join, which can hang it. The command does not
+look at the host's uptime, so this is the person's to keep.
+
+**With an address, it finds out whether this laptop reaches it, and gives the connection time to turn
+direct** (D208 S6), since one over Tailscale starts relayed for some seconds. It runs the laptop's
+Tailscale for at most 15 seconds, after which that program is ended:
+
+```
+tailscale ping --c 30 --timeout 2s <address>
+```
+
+It stops by itself as soon as the connection is direct. **The route is read from its last line of the
+form `pong from <name> (<address>) via <endpoint> in <time>`, and its exit code MUST NOT be used**: by
+Tailscale's source at v1.106.6 it also exits 0 when every answer was relayed and the last ping timed
+out. Its output names the host and its addresses, and MUST NOT be shown.
+
+| The last answer | What `desktop` does |
+|---|---|
+| `<endpoint>` is an address and a port: direct | The desktop is opened over Tailscale |
+| `<endpoint>` is anything else, such as `DERP(<region>)`: relayed | The desktop is opened over Tailscale, and the progress line says that it is relayed |
+| None: Tailscale is not running here, or the host did not answer | The tunnel is used, and the progress line says why |
+| The laptop has no Tailscale, so nothing was asked | The same |
+
+**With no Tailscale on the laptop that is the line's reason, whether the host has joined or not**, since a
+join would not help. **The tunnel's way waits for none of this.** An answer to the ping does not show that DCV's port is
+open to the laptop; only the viewer shows that.
+
+**What it shows of another program's output is one line, the last, and it is masked**: each control
+character is written `?`, and an AWS ID, an account, an ARN, a UUID, a lease's or a host's alias, an
+IP address, a name on Tailscale, an e-mail address, a Windows account, a home folder and any URL are
+each replaced by a word in angle brackets, such as `<id>`. A path's separators are `/`, `\` or a run of
+them, since Windows' ssh prints each `\` twice. It masks too much rather than too little: any word holding 8 or more
+hexadecimal digits in a row is taken for an ID. The line is then cut at 200 characters.
+
+**It then holds exactly one ssh for as long as the desktop is open**, whichever way is used:
+
+```
+ssh -T -o BatchMode=yes -o ClearAllForwardings=yes <alias> <remote>
+ssh -T -o BatchMode=yes -o LogLevel=DEBUG1 -L 127.0.0.1:<port>:127.0.0.1:8443 <alias> <remote>
+```
+
+- **The first is Tailscale's, and the second the tunnel's.** The tunnel's MUST NOT have
+  `ClearAllForwardings=yes`, which would clear its own `-L`, nor `ExitOnForwardFailure=yes`: the
+  lease's alias asks for two `RemoteForward`s that the keeper's connection usually holds already, and
+  their failure MUST NOT end this one. **That option MUST NOT be added for the `-L`'s sake either**,
+  since it covers both kinds; the next two rules do its work.
+- **`<port>` is a free port of the laptop's that the system gives, a new one for each run, and MUST NOT
+  be a fixed one** (architect, 2026-12-25, for #0552). It replaces 8443 where that was free: two
+  commands started together both found it free, and the second then showed the first project's desktop
+  with nothing said.
+- **ssh goes on when it cannot listen on `<port>`**, and what answers there is then another program's.
+  **So a viewer MUST NOT open through the tunnel before ssh itself has shown that the port is its own**
+  (architect, 2026-12-25). Once the host has answered, the command connects to `<port>`, and waits, for
+  up to 10 seconds in all, for ssh to say `Connection to port <port> forwarding to 127.0.0.1 port 8443
+  requested.` on its stderr. OpenSSH says that at `LogLevel=DEBUG1`, and only when its own listener is
+  given a connection. A line that ends with `cannot listen to port: <port>` or `Could not request local
+  forwarding.` ends the wait at once. Those, or nothing in time, fail with `agentspace: The tunnel's
+  port on this machine could not be opened.`
+- **Two weaker signs MUST NOT take its place.** `Local forwarding listening on 127.0.0.1 port <port>.`
+  is said before ssh tries the port, so a taken one gets it too. And that no bad word was read proves
+  nothing, since ssh's words and the host's answer come on two streams: the command did it that way
+  first, and on a loaded machine it opened the viewer toward another program in 10 runs of 240. The
+  three lines are as OpenSSH 10.2 on Linux gave them that day, and Windows' own ssh gave the same on the
+  laptop, against a real host (2026-12-26). There an ssh whose port was taken still ended with 0, so its
+  exit code says nothing of the port.
+- **What ssh says at that level of how it works is never shown as the reason of a failure**: a line that
+  starts with `debug1: `, `debug2: `, `debug3: `, `Transferred: sent `, `Bytes per second: sent `,
+  `Authenticated to ` or `Authenticated using ` is passed over when its last line is looked for.
+- **`<remote>` is the host's proof script, run by PowerShell 7**: `pwsh -NoProfile -NonInteractive
+  -ExecutionPolicy Bypass -EncodedCommand <b64>`, `<b64>` made as for [every other remote
+  command](#the-remote-command-on-windows). **It MUST NOT be `powershell`, Windows PowerShell 5.1**
+  (architect, 2026-12-25). On a real host that day, over Windows' own ssh, 5.1 answered no line that
+  came while its stdin was held open: it stamped nothing, and stayed on the host after ssh had gone.
+  `pwsh` answered each in 0.1 seconds. Why 5.1 does so is not known, and it shows on a Windows host
+  alone, so no test here can see it. **For each line that arrives on its stdin it runs
+  `C:\ProgramData\agentspace\bin\agentspace-touch.ps1` once and answers one line, `ok` or `failed`,
+  and it ends when its stdin does.** It MUST NOT stamp the proof of life by itself or on a timer, so
+  nothing left on the host can keep it up once the laptop's command has ended. The laptop sends one
+  line at once and one every 5 minutes.
+- **The first answer says that the connection is up**, and is waited for up to 120 seconds, with the
+  message above when none comes. An ssh that ends before it is a connection that failed, as above.
+  Through the tunnel, `<port>` MUST then take a TCP connection within 10 seconds; else the command
+  fails with the same line as for a port that ssh could not listen on.
+- **`failed` is warned about once and ends nothing**:
+  `agentspace: The host's proof of life could not be stamped; the host may stop within the hour.`
+
+**Then it opens the viewer.** A progress line says which way is used, and is one of:
+- `Opening the desktop of <host name> over Tailscale.`
+- `Opening the desktop of <host name> over Tailscale, relayed for now, which is slower: no direct connection came in time.`
+- `Opening the desktop of <host name> through the ssh tunnel, which is slower: this host has not joined Tailscale. To let it join, run agentspace-operator desktop -Host <project> -Join.`
+- `Opening the desktop of <host name> through the ssh tunnel, which is slower: Tailscale is not installed on this host. To install it and let the host join, run agentspace-operator desktop -Host <project> -Join.`
+- `Opening the desktop of <host name> through the ssh tunnel, which is slower: this host does not have agentspace's Tailscale script yet. To add it, run agentspace-operator sync -Host <project> -Platform windows/amd64.`
+- `Opening the desktop of <host name> through the ssh tunnel, which is slower: this host could not say whether it is on Tailscale.`
+- `Opening the desktop of <host name> through the ssh tunnel, which is slower: Tailscale is not installed on this laptop.`
+- `Opening the desktop of <host name> through the ssh tunnel, which is slower: this laptop got no answer from the host over Tailscale.`
+
+**Then, before the viewer opens, it prints the fingerprint of the host's certificate**, whatever
+`-Quiet` says, as the viewer shows it: 20 pairs of capital hexadecimal digits joined by hyphens, in two
+rows of ten, the first ending in its hyphen.
+
+```
+The SHA-1 fingerprint of the host's certificate, read on the host:
+<10 pairs>-
+<10 pairs>
+If the viewer asks about the certificate, trust it only when all 20 pairs match. If any pair differs, go back and stop.
+```
+
+- **It is read over ssh**, by one more ssh in the form of the question about Tailscale, for at most 30
+  seconds. The host's certificate script opens TLS to port 8443 at the address where the desktop is
+  seen, the host's own on Tailscale or `127.0.0.1` for the tunnel, and prints one line, the
+  SHA-1 of the certificate DCV presents there. On a real host it was the one that
+  DCV's viewer showed (2026-12-25 and 2026-12-26).
+- **Exit 3 and exit 4 say that there is no desktop to see**, and are [below](#a-host-with-no-desktop-to-see).
+- **Without those, or exit 0 and one line of 40 hexadecimal digits**, it prints, whatever `-Quiet` says, `The
+  host's certificate could not be read, so there is no fingerprint to compare. Do not trust a
+  certificate that you are asked about: close that window and run desktop again.` (one line), and goes
+  on.
+- **A connection that was lost meanwhile opens no viewer**: the command fails as
+  for any lost connection, since another program MAY have the tunnel's port by then.
+
+#### A host with no desktop to see
+
+**The certificate script also says whether DCV runs and answers**, since it asks on the host itself,
+where a refused connection means that nothing listens. The laptop could not tell that from a port that
+is closed to it. **Then no viewer is opened, and the command ends with exit 1**
+(architect, 2026-12-26):
+
+| The script's exit | Message |
+|---|---|
+| 3: the connection was refused | `agentspace: DCV does not run <where>, or has not started yet, so the desktop cannot be seen there.` |
+| 4: the connection was not taken within 10 seconds, or an answer over it took longer than 10 | `agentspace: DCV does not answer <where>, so the desktop cannot be seen there. It may hang, and Windows then starts it again within about a minute. Run agentspace-operator desktop -Host <project> again in a minute.` |
+
+**The first names `-Join` where it helps**, on the same line, **and the second never does**: the host's
+script leaves a DCV that runs as it is, a hung one too, and Windows is what starts that again:
+
+| The host | After 3 |
+|---|---|
+| Has joined, and the laptop has Tailscale, whether or not it reaches the host | `To start it, run agentspace-operator desktop -Host <project> -Join.` |
+| Has not joined, or has no Tailscale | `To let the host join Tailscale, which starts it once you have approved the host, run agentspace-operator desktop -Host <project> -Join.` |
+| Any, and the laptop has no Tailscale | `To start it, install Tailscale on this laptop, and then run agentspace-operator desktop -Host <project> -Join.` |
+| Has no script for Tailscale, or could not say; `-Join` refuses both | Nothing |
+| Any, after a `-Join` that has just had the host start DCV | Nothing |
+
+- **`<where>` is `on the host's Tailscale address`, or `on the host` for the tunnel.**
+- **A `desktop -Join` that had the host start DCV gives it up to 60 seconds to listen**, after `Waiting
+  for the host's desktop to start, for at most 60 seconds.`, and asks again 5 seconds after each such
+  answer, before it says so.
+- **A DCV that hangs was seen on a real host** (laptop, 2026-12-26): it took connections and answered
+  none for about a minute, until Windows started it again. That the script ends with 4 for it, and with
+  3 for one that is stopped, is shown against stand-ins alone.
+
+**The viewer gets one argument, `--connection-file=<file>`**, a [connection
+file](https://docs.aws.amazon.com/dcv/latest/userguide/using-connection-file.md) written in the
+host's folder and removed when the command ends ([state.md, A host's
+folder](state.md#a-hosts-folder)), with these lines, `<address>` and `<port>` being the host's
+Tailscale address and 8443, or `127.0.0.1` and the tunnel's port:
+
+```
+[version]
+format=1.0
+[connect]
+host=<address>
+port=<port>
+webport=<port>
+quicport=<port>
+proxytype=NONE
+transport=auto
+certificatevalidationpolicy=ask-user
+[options]
+promptreconnect=false
+```
+
+- **`transport` is `websocket` through the tunnel**, since ssh carries no UDP, which QUIC is.
+- **`ask-user` keeps the viewer's own question**: DCV signs its own certificate, so the viewer says at
+  the first connection that it is not secure, shows the certificate's SHA-1 fingerprint, and offers
+  `Go Back` and `Trust and Connect` (seen on the laptop, 2026-12-25, DCV Client 2026.0). **That
+  question MUST NOT be turned off**; the fingerprint above is what to compare.
+- **It holds no user and no password**: DCV on a host asks for neither (D206 V2), and the viewer asked
+  for neither from such a file (seen on the laptop, 2026-12-25).
+
+**No line of its own holds the host's Tailscale address.**
+
+**How it ends:**
+- **The viewer closes:** ssh's stdin is closed, which ends the host's proof script; ssh has 10 seconds
+  to end and is then ended; exit 0.
+- **DCV's viewer is one process from its start until its window closes** (seen on the laptop,
+  2026-12-25, DCV Client 2026.0, with no other viewer open). **One that ends within 5 seconds of its
+  start** may have handed the desktop to one that was already open, or have failed; which it does then
+  is to be confirmed live. The command prints,
+  whatever `-Quiet` says, `The viewer ended right after it started: it may have handed the desktop to
+  a viewer that was already open, or it may have failed. This command keeps the connection open until
+  you end it with Ctrl+C.` (one line), and holds the connection.
+- **The connection is lost**, because ssh ended or an answer did not come within 60 seconds of its
+  line: `agentspace: The connection to the host has ended, so nothing keeps the host up; it may stop
+  within the hour. Run agentspace-operator desktop -Host <project> again.` (one line), exit 1. **Over
+  Tailscale the picture does not go through that connection, so it may stay while the host is no
+  longer kept up**, and the line says so, with `The picture may stay until then.` before `Run`. **The
+  command never reconnects**, and it leaves the viewer as it is.
+- **Ctrl+C or a closed console window** ends the command and its ssh by Windows' own rules for a
+  console's programs; no handler is installed. This too is to be confirmed live. The connection file
+  such an end leaves is harmless, and a later run for the same host removes it once it is older than a
+  day.
+- **A command that is killed, as by its process ID, leaves the viewer it opened**, since it can no longer
+  close or watch it. **The host's proof of life stops at once all the same**: on a real host its proof
+  script was gone within 20 seconds (2026-12-26). So over Tailscale the picture can stay while nothing
+  keeps the host up, and the person closes the viewer.
+- **A command that is killed while the desktop is seen through the tunnel can leave its ssh running
+  until the viewer closes**, since OpenSSH, by its source, stays while a forwarded connection is open.
+  That ssh sends no line, so nothing stamps the host's proof of life, and the host still stops for
+  idleness. With a stand-in for the viewer, which opens no connection, the ssh was gone within 20 seconds
+  and the proof of life did not move for 6 minutes (2026-12-26); with DCV's own viewer this is to be
+  confirmed live.
+
+**No ssh of its own MUST be left running once it has returned, on any path**, and it ends only the
+programs it started itself, by their handles. **It MUST NOT close, sign out or change anything on the
+host's desktop.**
 
 <a id="starting-the-box-and-waiting-for-it"></a>
 
@@ -10314,7 +10751,8 @@ Question 1). The record shows no step 1, 5 or 7 of the list above in it.
 
 **Every remote command the operator sends to a Windows host, over ssh or through Run Command's
 `commands` parameter, is one line of this form** (N4; architect, 2026-11-26, for v0.12-T02, pin
-P16), but the patch check's command and the guard's horizon command, which [The patch run and its
+P16), but the one that [`desktop`](#desktop) holds open, whose stdin Windows PowerShell 5.1 does not
+read, so that `pwsh` runs it, and the patch check's command and the guard's horizon command, which [The patch run and its
 restart rule](#the-patch-run-and-its-restart-rule) and [The horizon on a Windows
 host](#the-horizon-on-a-windows-host) give:
 
@@ -10850,8 +11288,8 @@ reaches the host's desktop** (E1.15-T01-S10, #0560; D208). RFC 2119 keywords. Th
 too little for a desktop; Tailscale carried 104 to 167 between the laptop and a GPU host, from one network
 (2026-12-25). Both ends dial out, so the security group still has no inbound rule. Agents' ssh stays on Session Manager.
 
-**Who calls it** (D208 S9): `desktop -Join` runs `-Install` over ssh, as `agent`, when `-Address` answers 11, and then
-`-Join`. **No full run installs, moves or joins Tailscale** until #0562 makes `-Install` a part of one, so until then a
+**Who calls it** (D208 S9): `desktop -Join` runs `-Install` over ssh, as `agent`, when `-Address` answers 10 or 11, and
+then `-Join`. **No full run installs, moves or joins Tailscale** until #0562 makes `-Install` a part of one, so until then a
 moved pin reaches a host only by an `-Install` there.
 
 **It takes exactly one form**, under PowerShell 7, as SYSTEM or as `agent` with its administrator's rights:
@@ -12584,6 +13022,7 @@ call to `retire`, of a `windows/amd64` host alone**, the read of its disks (D206
 | `retire` (from v0.12-T06) | `cloudformation describe-stacks --stack-name <stack>` (JSON), read for `Stacks[0].StackStatus`, and nothing more when the stack does not exist, is `DELETE_COMPLETE`, or is in another operation; then, unless it is `DELETE_IN_PROGRESS`, `cloudformation delete-stack --stack-name <stack>` (JSON); then `cloudformation describe-stacks --stack-name <stack>` (JSON), read the same way, after each 10-second pause, until the stack is gone, is `DELETE_FAILED` or any status but `DELETE_IN_PROGRESS`, or 30 minutes have passed ([retire](#retire), steps 6 to 8; architect, 2026-11-28, for v0.12-T06, pins P4 and P15). No `ssm` call, no read of the instance ID, and, but for step 4a's, no `ec2` call. **On `windows/amd64`, from v1.15, first the read of the host's disks**, `ec2 describe-volumes --filters Name=tag:agentspace-project,Values=<project> Name=tag:agentspace-platform,Values=windows/amd64` (JSON), and nothing more when it fails or finds one (step 4a; D206 E5). **None at all** when the command line refuses it, the host has no record, its `provision.lock` is held or cannot be taken, the lease state lock is not taken, the lease state file cannot be read, a live lease of the project on the platform exists, or step 5's write fails |
 | `region` (from v1.11) | None |
 | `disk -Host <project> -Platform windows/amd64` (from v1.15) | The list: the read alone, `ec2 describe-volumes --filters Name=tag:agentspace-project,Values=<project> Name=tag:agentspace-platform,Values=windows/amd64` (JSON), each filter one argument. **`-Add`**: `ec2 describe-instances --instance-ids <id>` (JSON), and nothing more for a host that is not running; the read; with no volume of the letter, `ec2 create-volume --availability-zone <zone> --volume-type gp3 --size <n> --iops 16000 --throughput 1000 --encrypted --tag-specifications ResourceType=volume,Tags=[{Key=Name,Value=<host name>-<letter>},{Key=agentspace-project,Value=<project>},{Key=agentspace-platform,Value=windows/amd64},{Key=agentspace-letter,Value=<letter>}]`, the specification one argument, then the read until it is `available`; for one not attached yet, `ec2 attach-volume --volume-id <vol> --instance-id <id> --device <device>`, then the read until it is `attached`. **`-Grow`**: `ec2 describe-instances`, the read, then `ec2 modify-volume --volume-id <vol> --size <total>`. **`-Remove`**: the read; for an attached volume, `ec2 describe-instances --instance-ids <the attachment's instance>` (JSON), then `ec2 detach-volume --volume-id <vol>`; the read until it is detached; then `ec2 delete-volume --volume-id <vol>`. The one ssh of `-Add`, `-Grow` and a running host's `-Remove` makes its own nested `up`'s calls and a tunnel. **None at all** when the command line refuses it, the host has no record, or the host's `provision.lock` is held or cannot be taken ([disk](#disk)) |
+| `desktop` (from v1.15) | `ec2 describe-instances --instance-ids <id>` (JSON), read for `State.Name`, once, before any ssh, and nothing after it ([desktop](#desktop)) |
 | `network -Region <region>` (from v1.11) | `ec2 describe-availability-zones --filters Name=state,Values=available Name=zone-type,Values=availability-zone` (JSON), each filter one argument; then `cloudformation describe-stacks --stack-name agentspace-network` (JSON), the existence check ([network](#network), step 3), and nothing more when its `StackStatus` fails it, when a create finds more than six zones, when an update's `Parameters` are not of their form, or when an update finds a new zone with no empty slot; then `cloudformation deploy --stack-name agentspace-network --template-file %USERPROFILE%\.agentspace\operator\<hex>\agentspace-network.yaml --no-fail-on-empty-changeset --tags project=agentspace-network --parameter-overrides Zone1=<zone or empty> ... Zone6=<zone or empty>` (output passed through), all six slots in slot order, one argument each, `ZoneK=<zone>` for a slot that holds a zone and `ZoneK=` for an empty one; the slots are stable for the stack's life: a create fills them in the order of the zones' names, and an update keeps each zone the stack's `Parameters` hold in its slot, a zone no longer offered included, and puts each new zone in the lowest empty slot; then `cloudformation describe-stacks --stack-name agentspace-network` (JSON). Each passes `--region <region>`. **None at all** when the regions file cannot be read, is not valid or already lists a network for `<region>`; nothing after the first when the region has no available zone; nothing after the existence check when it fails; and nothing after the deploy when it fails ([network](#network)) |
 | The ProxyCommand | `up`'s, then `ssm start-session --target <id> --document-name AWS-StartSSHSession --parameters portNumber=22`, the tunnel |
 

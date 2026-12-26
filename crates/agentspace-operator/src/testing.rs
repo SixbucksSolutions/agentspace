@@ -230,6 +230,8 @@ pub(crate) struct FakeReach {
     pub(crate) state_dir: Option<PathBuf>,
     /// What `AGENTSPACE_READY_INSTANCE` would give, as [`Reach::ready_instance`] answers it.
     pub(crate) ready_instance: Option<String>,
+    /// The variables [`Reach::variable`] answers.
+    pub(crate) variables: Vec<(String, std::ffi::OsString)>,
 }
 
 /// A stand-in for one platform's seam: its online grow, its remote command form and, when
@@ -381,6 +383,10 @@ fn target_text(project: &str) -> String {
 impl Reach for FakeReach {
     fn ready_instance(&self) -> Option<String> {
         self.ready_instance.clone()
+    }
+    fn variable(&self, name: &str) -> Option<std::ffi::OsString> {
+        let found = self.variables.iter().find(|(n, _)| n == name);
+        found.map(|(_, value)| value.clone())
     }
     fn lease_state_dir(&self, ctx: &Context) -> PathBuf {
         self.state_dir

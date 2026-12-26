@@ -28,7 +28,9 @@ pub fn is_ec2_lease(record: &Record) -> bool {
     record.driver.as_deref().is_none_or(|d| d == NAME)
 }
 
-fn view(record: &Record) -> StableLease<'_> {
+/// `record` as the choice of a stable alias reads it ([`agentspace_alias::choose_stable`]), which the
+/// operator's `desktop` chooses its lease by too (#0552).
+pub fn stable_lease(record: &Record) -> StableLease<'_> {
     StableLease {
         id: &record.id,
         project: &record.project,
@@ -65,7 +67,7 @@ pub fn keep_stable_alias(
     platform: &str,
     now: i64,
 ) -> Result<StableDone, StableWhy> {
-    let views: Vec<StableLease<'_>> = leases.iter().map(view).collect();
+    let views: Vec<StableLease<'_>> = leases.iter().map(stable_lease).collect();
     let number = number_in_list(home, project, platform);
     agentspace_alias::keep_stable_alias(ssh_dir, &views, project, platform, number, now)
 }

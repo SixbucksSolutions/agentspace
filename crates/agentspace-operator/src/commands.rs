@@ -10,6 +10,7 @@
 //! reaches beyond those (the token push, `ca`, a host's key, certificate and alias, `sync`,
 //! `deploy`, `bootstrap` and `provision`) is [`Reach`].
 
+use std::ffi::OsString;
 use std::path::PathBuf;
 use std::time::Duration;
 
@@ -225,6 +226,12 @@ pub trait Reach {
     fn clock_time(&self, unix: i64) -> String {
         agentspace_zone::local_clock_time_or_utc(unix)
     }
+    /// A variable of the environment as the program started, which `desktop` finds its programs
+    /// and its test's interval by (operator.md, desktop). The default is none, for a stand-in that
+    /// sets nothing.
+    fn variable(&self, _name: &str) -> Option<OsString> {
+        None
+    }
     /// `guard`'s run (operator.md, guard; D56, D63), which the dispatch calls with the state
     /// folder [`Reach::lease_state_dir`] gives and the clock's reading to the whole second. The
     /// default is the real run, [`agentspace_guard::run`]; a test overrides it with a stand-in.
@@ -434,6 +441,10 @@ fn dispatch_command(request: &Request, parts: &Parts) -> Result<(), Failure> {
         // `retire` finds its own record, and takes its own path when there is none (operator.md,
         // retire, step 2; D104). The command line gives it a `-Host` always.
         Command::Retire => return crate::retire::retire(parts, &named_key(request)?),
+        // From v1.15 (D206 V4, D208 S5): `desktop` reads its host's record itself, for its type.
+        Command::Desktop => {
+            return crate::desktop::desktop(parts, &named_key(request)?, request.join);
+        }
         Command::Sync if request.all => {
             return parts.reach.sync_all(
                 parts.ctx,
@@ -493,7 +504,8 @@ fn dispatch_command(request: &Request, parts: &Parts) -> Result<(), Failure> {
         | Command::Retire
         | Command::GithubToken
         | Command::Region
-        | Command::Network => Ok(()),
+        | Command::Network
+        | Command::Desktop => Ok(()),
     }
 }
 
@@ -736,11 +748,11 @@ pub(crate) fn stop(parts: &Parts, host: &HostRef) -> Result<(), Failure> {
     Ok(())
 }
 
-const DESCRIBE_INSTANCES: &str = "ec2 describe-instances";
+pub(crate) const DESCRIBE_INSTANCES: &str = "ec2 describe-instances";
 const DESCRIBE_VOLUMES: &str = "ec2 describe-volumes";
 const DESCRIBE_INSTANCE_INFORMATION: &str = "ssm describe-instance-information";
 
-const STATE_NAME: Member = Member {
+pub(crate) const STATE_NAME: Member = Member {
     pointer: "/State/Name",
     path: "Reservations[0].Instances[0].State.Name",
 };
@@ -776,14 +788,14 @@ const PING_STATUS: Member = Member {
 /// command writes it. **The path is the same whichever element was read**: `status -All`'s answers
 /// hold every host of a region, and its messages say `[0]` all the same (D191 I2).
 #[derive(Clone, Copy)]
-struct Member {
-    pointer: &'static str,
+pub(crate) struct Member {
+    pub(crate) pointer: &'static str,
     path: &'static str,
 }
 
 /// `agentspace: Unexpected answer from <call>: no <member>.` (operator.md, Calls by command,
 /// FB-08), which a caller sees as "Could not reach the host".
-fn unexpected(call: &str, member: Member) -> Failure {
+pub(crate) fn unexpected(call: &str, member: Member) -> Failure {
     Failure {
         message: format!(
             "agentspace: Unexpected answer from {call}: no {}.",

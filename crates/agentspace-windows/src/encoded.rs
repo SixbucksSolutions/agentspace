@@ -2,7 +2,8 @@
 //!
 //! RFC 2119 keywords, and the capitals are load-bearing.
 //!
-//! Every remote command the operator sends a Windows host over ssh is one line,
+//! Every remote command the operator sends a Windows host over ssh, but the one of
+//! [`remote_command_in_pwsh`], is one line,
 //! `powershell -NoProfile -NonInteractive -ExecutionPolicy Bypass -EncodedCommand <b64>`, where
 //! `<b64>` is the base64 of the script's UTF-16LE bytes with no `=`: the script is given one or
 //! two spaces at its end when needed, so its byte count is a multiple of 3. The whole line MUST be
@@ -14,6 +15,10 @@ use agentspace_operator_api::{CallerFailure, Failure};
 /// The line's fixed start, before the base64.
 pub const PREFIX: &str =
     "powershell -NoProfile -NonInteractive -ExecutionPolicy Bypass -EncodedCommand ";
+
+/// The fixed start of the one line that PowerShell 7 runs ([`remote_command_in_pwsh`]).
+pub const PWSH_PREFIX: &str =
+    "pwsh -NoProfile -NonInteractive -ExecutionPolicy Bypass -EncodedCommand ";
 
 /// The longest line the form allows: cmd.exe's limit on a command line.
 pub const MAX_LINE: usize = 8191;
@@ -28,6 +33,22 @@ const ALPHABET: &[u8; 64] = b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwx
 
 /// The one remote command line that runs `script` on a Windows host, or [`TOO_LONG`]'s failure.
 pub fn remote_command(script: &str) -> Result<String, Failure> {
+    encoded(PREFIX, script)
+}
+
+/// [`remote_command`]'s line for a script that reads its stdin while the laptop holds it open, run by
+/// PowerShell 7, which every host with a ready lease has.
+///
+/// **It MUST NOT go back to Windows PowerShell 5.1** (architect, 2026-12-25, for #0552). On a real
+/// host that day, over Windows' own ssh, `desktop`'s proof script under 5.1 answered a line that came
+/// with the end of its stdin, and none that came 10 seconds in with the stdin still open: it stamped
+/// nothing, and did not end when the stdin closed or ssh was gone. Under `pwsh` the same script and
+/// arguments answered each line in 0.1 seconds and ended with its stdin. Why 5.1 does so is not known.
+pub fn remote_command_in_pwsh(script: &str) -> Result<String, Failure> {
+    encoded(PWSH_PREFIX, script)
+}
+
+fn encoded(prefix: &str, script: &str) -> Result<String, Failure> {
     let mut units: Vec<u16> = script.encode_utf16().collect();
     // An empty script goes as three spaces: an empty `-EncodedCommand` is refused, and three
     // spaces are six bytes, which encode without `=` and do nothing.
@@ -40,14 +61,14 @@ pub fn remote_command(script: &str) -> Result<String, Failure> {
 
     // Each 3 units are 6 bytes, which base64 writes as 8 characters, so the line's length is
     // known before anything is encoded.
-    let length = PREFIX.len() + units.len() / 3 * 8;
+    let length = prefix.len() + units.len() / 3 * 8;
     if length > MAX_LINE {
         return Err(too_long());
     }
 
     let bytes: Vec<u8> = units.iter().flat_map(|unit| unit.to_le_bytes()).collect();
     let mut line = String::with_capacity(length);
-    line.push_str(PREFIX);
+    line.push_str(prefix);
     // The padding made the byte count a multiple of 3, so no bytes are left over.
     let (groups, _) = bytes.as_chunks::<3>();
     for group in groups {
