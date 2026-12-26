@@ -314,12 +314,12 @@ function Get-WtInstalledLine {
   return $lines[0]
 }
 
-# A failure: exit 1 and one `install.ps1: ` line on stderr.
+# A failure: one `install.ps1: warning: ` line on stderr, and the install goes on, so the run ends with 0.
 function Assert-WtStepFailed {
   param([Parameter(Mandatory)]$Result)
-  Assert-Wt ($Result.ExitCode -eq 1) ('A failure MUST exit 1. ' + (Format-WtRun $Result))
+  Assert-Wt ($Result.ExitCode -eq 0) ('A failure MUST NOT end the install. ' + (Format-WtRun $Result))
   $lines = @(Get-WtLines -Text $Result.Stderr)
-  Assert-Wt ($lines.Count -eq 1 -and $lines[0].StartsWith('install.ps1: ', [StringComparison]::Ordinal)) ('A failure MUST be one install.ps1: line on stderr. ' + (Format-WtRun $Result))
+  Assert-Wt ($lines.Count -eq 1 -and $lines[0].StartsWith('install.ps1: warning: ', [StringComparison]::Ordinal)) ('A failure MUST be one install.ps1: warning: line on stderr. ' + (Format-WtRun $Result))
   Assert-Wt (@(Get-WtLines -Text $Result.Stdout | Where-Object { $_.StartsWith('Installed: ') }).Count -eq 0) ('A failure MUST NOT report an install. ' + (Format-WtRun $Result))
 }
 
@@ -466,7 +466,7 @@ try {
     Assert-WtStepDone $r
     [void](Get-WtInstalledLine -Result $r -Case $c)
   }
-  Test-WtCase 'Failure [W-SWALLOW]: A folder that cannot be made is one install.ps1: line and exit 1' {
+  Test-WtCase 'Failure [W-SWALLOW]: A folder that cannot be made is one warning line, and the install goes on' {
     $c = New-WtGhCase
     Write-WtText -TestHome $testHome -Path (Join-Path $c.Profile '.config\agentspace') -Text 'a file where the folder would be'
     $r = Invoke-WtFolderStep -Case $c
@@ -538,7 +538,7 @@ try {
       Assert-WtNotWritten -Case $c -Before $before
     }
   }
-  Test-WtCase 'Helper [W-GITFAIL]: A git that fails is one install.ps1: line and exit 1' {
+  Test-WtCase 'Helper [W-GITFAIL]: A git that fails is one warning line, and the install goes on' {
     $c = New-WtHelperCase
     $failing = Join-Path $c.Dir 'git-standin.cmd'
     Write-WtText -TestHome $testHome -Path $failing -Text "@echo off`r`n>&2 echo stand-in git failed`r`nexit /b 3`r`n"
