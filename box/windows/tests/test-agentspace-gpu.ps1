@@ -13,7 +13,8 @@
 # The stand-ins, each a .cmd that finds its case's folder in WT_GPU_CASE:
 # - nvidia-smi: records its arguments in smi-calls.txt, prints answer.xml, exits with exit-code.txt's number,
 #   and, when next.xml is there, makes it the answer of its next call. slow.txt makes its next call take about 3
-#   seconds, hang.txt makes every call hang, and mode.ps1 is run first.
+#   seconds, hang-once.txt makes it hang, once.txt makes it exit with the number it holds and print nothing,
+#   hang.txt makes every call hang, and mode.ps1 is run first.
 # - The setup program: records its arguments, its folder and what is in gpu-work in setup-*.txt, waits while
 #   hold.txt is there, starts child.cmd and leaves it running, puts the files of installs\ in place as the driver
 #   it installs, and exits with setup-exit.txt's number.
@@ -43,9 +44,12 @@ if ($Only -eq '' -and $Shard -eq 0) {
     if ($ScriptDir -ne '') { $psi.ArgumentList.Add('-ScriptDir'); $psi.ArgumentList.Add((Resolve-WtScriptDir $ScriptDir)) }
     $psi.UseShellExecute = $false
     $psi.CreateNoWindow = $true
+    # A stdin of its own, at its end: one shared with this process can hold every program the part starts.
+    $psi.RedirectStandardInput = $true
     $psi.RedirectStandardOutput = $true
     $psi.RedirectStandardError = $true
     $p = [Diagnostics.Process]::Start($psi)
+    $p.StandardInput.Close()
     [pscustomobject]@{ Number = $n; Process = $p; Out = $p.StandardOutput.ReadToEndAsync(); Err = $p.StandardError.ReadToEndAsync() }
   })
   foreach ($part in $parts) {
@@ -112,12 +116,15 @@ $smiCmd = "@echo off`r`n" +
   ">>`"%WT_GPU_CASE%\smi-calls.txt`" echo [%*]`r`n" +
   "if exist `"%~dp0mode.ps1`" `"%WT_PWSH%`" -NoProfile -NonInteractive -File `"%~dp0mode.ps1`"`r`n" +
   "if exist `"%~dp0slow.txt`" (del `"%~dp0slow.txt`" & ping -n 4 127.0.0.1 >nul)`r`n" +
+  "if exist `"%~dp0hang-once.txt`" (del `"%~dp0hang-once.txt`" & ping -n 90 127.0.0.1 >nul)`r`n" +
+  "if exist `"%~dp0once.txt`" (set /p CODE=<`"%~dp0once.txt`" & del `"%~dp0once.txt`" & goto end)`r`n" +
   "if exist `"%~dp0hang.txt`" set /p HANG=<`"%~dp0hang.txt`"`r`n" +
   "if exist `"%~dp0hang.txt`" ping -n 90 -w %HANG% 127.0.0.1 >nul`r`n" +
   "if exist `"%~dp0noise.txt`" type `"%~dp0noise.txt`" 1>&2`r`n" +
   "type `"%~dp0answer.xml`"`r`n" +
   "set /p CODE=<`"%~dp0exit-code.txt`"`r`n" +
   "if exist `"%~dp0next.xml`" move /y `"%~dp0next.xml`" `"%~dp0answer.xml`" >nul`r`n" +
+  ":end`r`n" +
   "exit /b %CODE%`r`n"
 $setupCmd = "@echo off`r`n" +
   ">>`"%WT_GPU_CASE%\setup-calls.txt`" echo [%*]`r`n" +
@@ -186,7 +193,9 @@ function Start-WtGpu {
   $psi.CreateNoWindow = $true
   $psi.RedirectStandardOutput = $true
   $psi.RedirectStandardError = $true
+  $psi.RedirectStandardInput = $true
   $p = [Diagnostics.Process]::Start($psi)
+  $p.StandardInput.Close()
   return [pscustomobject]@{ Process = $p; Out = $p.StandardOutput.ReadToEndAsync(); Err = $p.StandardError.ReadToEndAsync() }
 }
 
@@ -234,6 +243,38 @@ function Get-WtRecord {
 
 function Get-WtGpuLog { param([Parameter(Mandatory)]$Case) return @(Get-WtRecord -Case $Case -Name 'state\gpu.log') }
 function Get-WtDownloads { param([Parameter(Mandatory)]$Case) return @(Get-WtGpuLog -Case $Case | Where-Object { $_ -match ' Download, try ' }).Count }
+
+# The state folder's files, by a hash each, and the last write of the restart's marker, which is what the script
+# reads of it. A lock file that is held cannot be read, so a case takes this while none is.
+function Get-WtGpuState {
+  param([Parameter(Mandatory)]$Case)
+  $marker = Get-Item -LiteralPath (Join-Path $Case.State 'gpu-restart') -Force -ErrorAction SilentlyContinue
+  $written = if ($null -eq $marker) { 'none' } else { [string]$marker.LastWriteTimeUtc.Ticks }
+  return (Get-WtSnapshot -Path $Case.State) + "`ngpu-restart written " + $written
+}
+
+# A program whose own file is in the case's gpu-work, as an installer that outlived its script: a copy of cmd.exe
+# that waits for a line on its stdin, so it also ends when this process does.
+function Start-WtLeftSetup {
+  param([Parameter(Mandatory)]$Case)
+  $exe = Join-Path $Case.State 'gpu-work\x\left-setup.exe'
+  [void](New-WtFolder -TestHome $testHome -Path (Split-Path -Parent $exe))
+  Copy-Item -LiteralPath (Join-Path $env:SystemRoot 'System32\cmd.exe') -Destination (Assert-ConformancePath -ConformanceHome $testHome -Path $exe)
+  $psi = [Diagnostics.ProcessStartInfo]::new($exe)
+  foreach ($a in @('/d', '/c', 'set /p WAIT=')) { $psi.ArgumentList.Add($a) }
+  $psi.WorkingDirectory = $testHome.UserProfile
+  $psi.UseShellExecute = $false
+  $psi.CreateNoWindow = $true
+  $psi.RedirectStandardInput = $true
+  $psi.RedirectStandardOutput = $true
+  return [Diagnostics.Process]::Start($psi)
+}
+
+function Stop-WtLeftSetup {
+  param([Parameter(Mandatory)][Diagnostics.Process]$Process)
+  $Process.StandardInput.Close()
+  if (-not $Process.WaitForExit(10000)) { $Process.Kill(); [void]$Process.WaitForExit(10000) }
+}
 
 # The setup never ran, and gpu-work is not there.
 function Assert-WtNoSetup {
@@ -368,16 +409,16 @@ try {
     $due = 'GPU check: failed; a restart is still needed, which an install in this boot asked for'
     $c = New-WtGpu -Installs (Get-WtSmiXml) -SetupExit 1
     [void](Assert-WtGpuRun -Case $c -Arguments @('-Install', '-Gpu', 'l4') -Exit 3010 -Last 'GPU install: restart needed; NVIDIA''s setup exited 1, which asks for a restart')
-    $before = Get-WtSnapshot -Path $c.State
+    $before = Get-WtGpuState -Case $c
     [void](Assert-WtGpuRun -Case $c -Arguments @('-Check', '-Gpu', 'l4') -Exit 10 -Last $due)
     [void](Assert-WtGpuRun -Case $c -Arguments @('-Check') -Exit 10 -Last $due)
     Assert-WtEqual (@(Get-WtRecord -Case $c -Name 'smi-calls.txt').Count) 0 'nvidia-smi''s calls'
-    Assert-WtEqual (Get-WtSnapshot -Path $c.State) $before 'The state folder'
+    Assert-WtEqual (Get-WtGpuState -Case $c) $before 'The state folder'
     # The same host after its restart.
     $c.Facts['boot'] = (Get-WtUnixNow) + 60
     Write-WtJson -TestHome $testHome -Path $c.FactsPath -Object $c.Facts
     [void](Assert-WtGpuRun -Case $c -Arguments @('-Check', '-Gpu', 'l4') -Exit 0 -Last ('GPU check: passed; ' + $worksText))
-    Assert-WtEqual (Get-WtSnapshot -Path $c.State) $before 'The state folder, the marker of the last boot in it'
+    Assert-WtEqual (Get-WtGpuState -Case $c) $before 'The state folder, the marker of the last boot in it'
   }
   Test-WtGpuCase 'Check: A host with no NVIDIA device answers so, whatever the marker of a restart says' {
     $c = New-WtGpu -Devices @()
@@ -423,17 +464,58 @@ try {
     Assert-Wt ($r.ExitCode -eq 10 -and $lines.Count -eq 1 -and $lines[0] -cmatch '^GPU check: failed; nvidia-smi could not be run: \S') ('The answer. ' + (Format-WtRun $r))
     Assert-WtEqual $r.Stderr.Trim() '' 'stderr'
   }
-  Test-WtGpuCase 'Check: It changes nothing, passed or failed: no state folder made, and one that is there left as it was' {
+  Test-WtGpuCase 'Check [W-CHECK-LOCK]: While another process holds the install''s lock it fails, whatever the driver answers, and asks nvidia-smi nothing' {
+    $running = 'GPU check: failed; an install is still running on this host'
+    $c = New-WtGpu -Smi (Get-WtSmiXml)
+    $none = New-WtGpu -Devices @()
+    $due = New-WtGpu -Smi (Get-WtSmiXml)
+    Write-WtText -TestHome $testHome -Path (Join-Path $due.State 'gpu-restart') -Text "$(Get-WtUnixNow)`n"
+    $held = @(foreach ($case in @($c, $none, $due)) {
+      $lock = Join-Path $case.State 'gpu-install.lock'
+      Write-WtText -TestHome $testHome -Path $lock -Text ''
+      [pscustomobject]@{ Case = $case; Before = (Get-WtGpuState -Case $case); File = [IO.File]::Open($lock, 'Open', 'ReadWrite', 'None') }
+    })
+    try {
+      [void](Assert-WtGpuRun -Case $c -Arguments @('-Check', '-Gpu', 'l4') -Exit 10 -Last $running)
+      [void](Assert-WtGpuRun -Case $c -Arguments @('-Check') -Exit 10 -Last $running)
+      Assert-WtEqual (@(Get-WtRecord -Case $c -Name 'smi-calls.txt').Count) 0 'nvidia-smi''s calls'
+      # What is answered before it.
+      [void](Assert-WtGpuRun -Case $none -Arguments @('-Check') -Exit 0 -Last 'GPU check: passed; this host has no NVIDIA device')
+      [void](Assert-WtGpuRun -Case $due -Arguments @('-Check') -Exit 10 -Last 'GPU check: failed; a restart is still needed, which an install in this boot asked for')
+    } finally {
+      foreach ($one in $held) { $one.File.Dispose() }
+    }
+    foreach ($one in $held) { Assert-WtEqual (Get-WtGpuState -Case $one.Case) $one.Before 'The state folder' }
+    # The file an ended install left, open in another check, blocks nothing.
+    $other = [IO.File]::Open((Join-Path $c.State 'gpu-install.lock'), 'Open', 'Read', 'ReadWrite, Delete')
+    try { [void](Assert-WtGpuRun -Case $c -Arguments @('-Check') -Exit 0 -Last ('GPU check: passed; ' + $worksText)) } finally { $other.Dispose() }
+    Assert-WtEqual (Get-WtGpuState -Case $c) $held[0].Before 'The state folder, after a check that passed'
+  }
+  Test-WtGpuCase 'Check [W-CHECK-RUNNING]: While a program runs from gpu-work it fails, whatever the driver answers, and deletes nothing; once that has ended it passes' {
+    $c = New-WtGpu -Smi (Get-WtSmiXml)
+    $running = Start-WtLeftSetup -Case $c
+    try {
+      $before = Get-WtGpuState -Case $c
+      [void](Assert-WtGpuRun -Case $c -Arguments @('-Check', '-Gpu', 'l4') -Exit 10 -Last 'GPU check: failed; an install is still running on this host')
+      Assert-Wt (-not $running.HasExited) 'The program MUST be left running'
+      Assert-WtEqual (@(Get-WtRecord -Case $c -Name 'smi-calls.txt').Count) 0 'nvidia-smi''s calls'
+    } finally {
+      Stop-WtLeftSetup -Process $running
+    }
+    [void](Assert-WtGpuRun -Case $c -Arguments @('-Check', '-Gpu', 'l4') -Exit 0 -Last ('GPU check: passed; ' + $worksText))
+    Assert-WtEqual (Get-WtGpuState -Case $c) $before 'The state folder, gpu-work in it'
+  }
+  Test-WtGpuCase 'Check [W-CHECK-WRITES]: It changes nothing, passed or failed: no state folder made, and one that is there left as it was' {
     $c = New-WtGpu -Smi (Get-WtSmiXml) -NoState
     [void](Assert-WtGpuRun -Case $c -Arguments @('-Check') -Exit 0 -Last ('GPU check: passed; ' + $worksText))
     Assert-Wt (-not (Test-Path -LiteralPath $c.State)) 'A check MUST NOT make the state folder'
-    foreach ($license in @('Licensed', 'Unlicensed')) {
-      $c = New-WtGpu -Smi (Get-WtSmiXml -Gpus @((Get-WtGpuXml -License $license)))
+    foreach ($row in @(@('Licensed', 0, ('passed; ' + $worksText)), @('Unlicensed', 10, 'failed; the license of the NVIDIA L4 reads Unlicensed'))) {
+      $c = New-WtGpu -Smi (Get-WtSmiXml -Gpus @((Get-WtGpuXml -License $row[0])))
       Write-WtText -TestHome $testHome -Path (Join-Path $c.State 'gpu-restart') -Text "1`n" -WrittenUnix ($bootUnix - 60)
       Write-WtText -TestHome $testHome -Path (Join-Path $c.State 'gpu-work\left') -Text 'x'
-      $before = Get-WtSnapshot -Path $c.State
-      [void](Invoke-WtGpu -Case $c -Arguments @('-Check'))
-      Assert-WtEqual (Get-WtSnapshot -Path $c.State) $before 'The state folder'
+      $before = Get-WtGpuState -Case $c
+      [void](Assert-WtGpuRun -Case $c -Arguments @('-Check') -Exit $row[1] -Last ('GPU check: ' + $row[2]))
+      Assert-WtEqual (Get-WtGpuState -Case $c) $before 'The state folder'
     }
   }
 
@@ -481,6 +563,30 @@ try {
     [void](Assert-WtGpuRun -Case $c -Arguments @('-Install', '-Gpu', 'l4') -Exit 0 -Last ('GPU install: done; ' + $worksText + '; nothing was changed'))
     Assert-WtEqual (@(Get-WtRecord -Case $c -Name 'smi-calls.txt').Count) 2 'nvidia-smi''s calls'
   }
+  Test-WtGpuCase 'Install [W-ONE-BAD]: An nvidia-smi that exits 6 once, lists no GPU once or gives an unreadable answer once, and then works, is done with nothing changed and no download' {
+    $done = 'GPU install: done; ' + $worksText + '; nothing was changed'
+    $exits = New-WtGpu -Smi (Get-WtSmiXml) -Installs (Get-WtSmiXml)
+    Write-WtText -TestHome $testHome -Path (Join-Path $exits.Smi 'once.txt') -Text "6`r`n"
+    foreach ($c in @($exits, (New-WtGpu -Smi (Get-WtSmiXml -Gpus @()) -SmiNext (Get-WtSmiXml) -Installs (Get-WtSmiXml)), (New-WtGpu -Smi 'Not ready' -SmiNext (Get-WtSmiXml) -Installs (Get-WtSmiXml)))) {
+      [void](Assert-WtGpuRun -Case $c -Arguments @('-Install', '-Gpu', 'l4') -Exit 0 -Last $done)
+      Assert-WtEqual (@(Get-WtRecord -Case $c -Name 'smi-calls.txt').Count) 2 'nvidia-smi''s calls'
+      Assert-WtEqual (Get-WtDownloads -Case $c) 0 'Downloads'
+      Assert-WtNoSetup -Case $c
+    }
+  }
+  Test-WtGpuCase 'Install [W-ONE-HANG]: An nvidia-smi that gives no answer once, and then works, is done with nothing changed and no download' {
+    $c = New-WtGpu -Smi (Get-WtSmiXml) -Installs (Get-WtSmiXml)
+    Write-WtText -TestHome $testHome -Path (Join-Path $c.Smi 'hang-once.txt') -Text 'x'
+    [void](Assert-WtGpuRun -Case $c -Arguments @('-Install', '-Gpu', 'l4') -Exit 0 -Last ('GPU install: done; ' + $worksText + '; nothing was changed'))
+    Assert-WtEqual (@(Get-WtRecord -Case $c -Name 'smi-calls.txt').Count) 2 'nvidia-smi''s calls'
+    Assert-WtEqual (Get-WtDownloads -Case $c) 0 'Downloads'
+    Assert-WtNoSetup -Case $c
+  }
+  Test-WtGpuCase 'Install [W-STILL-BAD]: An nvidia-smi that goes on failing is installed over' {
+    $c = New-WtGpu -Smi (Get-WtSmiXml) -SmiExit 6 -Installs (Get-WtSmiXml)
+    [void](Assert-WtGpuRun -Case $c -Arguments @('-Install', '-Gpu', 'l4') -Exit 0 -Last ('GPU install: done; ' + $worksText))
+    Assert-WtEqual (@(Get-WtRecord -Case $c -Name 'setup-calls.txt').Count) 1 'The setup program''s starts'
+  }
   Test-WtGpuCase 'Install [W-SETTLED]: The pinned driver with another model licensed fails with no download' {
     $c = New-WtGpu -Smi (Get-WtSmiXml -Gpus @((Get-WtGpuXml -Name 'NVIDIA L40S'))) -Installs (Get-WtSmiXml)
     [void](Assert-WtGpuRun -Case $c -Arguments @('-Install', '-Gpu', 'l4') -Exit 1 -Last 'GPU install: failed; nvidia-smi lists NVIDIA L40S and not the asked NVIDIA L4, and the driver is already the pinned 621.40, so nothing was downloaded')
@@ -499,7 +605,7 @@ try {
   # --- -Install: the room, the download, the hash and the unpack --------------------------------------------------------
   Test-WtGpuCase 'Install [W-ROOM]: One byte under 8 GiB free on C: fails before any download, naming what it has and needs' {
     $c = New-WtGpu -Free (8 * $gib - 1) -Installs (Get-WtSmiXml)
-    [void](Assert-WtGpuRun -Case $c -Arguments @('-Install', '-Gpu', 'l4') -Exit 1 -Last 'GPU install: failed; C: has 7.9 GB free, and the driver''s install needs 8 GB; nothing was downloaded')
+    [void](Assert-WtGpuRun -Case $c -Arguments @('-Install', '-Gpu', 'l4') -Exit 1 -Last 'GPU install: failed; C: has 7.9 GiB free, and the driver''s install needs 8 GiB; nothing was downloaded')
     Assert-WtEqual (Get-WtDownloads -Case $c) 0 'Downloads'
     Assert-WtNoSetup -Case $c
   }
@@ -709,6 +815,19 @@ try {
     [void](Assert-WtGpuRun -Case $c -Arguments @('-Install') -Exit 0 -Last ('GPU install: done; ' + $worksText + '; nothing was changed'))
     Assert-WtMarker -Case $c -Present $false
   }
+  Test-WtGpuCase 'Restart [W-MARKER-HELD]: When the marker cannot be written, the answer is 3010 all the same, and the warning names both forms' {
+    $c = New-WtGpu -Installs (Get-WtSmiXml) -SetupExit 1
+    # One of the last boot, open so that nobody can write or remove it.
+    $marker = Join-Path $c.State 'gpu-restart'
+    Write-WtText -TestHome $testHome -Path $marker -Text "1`n" -WrittenUnix ($bootUnix - 60)
+    $held = [IO.File]::Open($marker, 'Open', 'Read', 'Read')
+    try {
+      [void](Assert-WtGpuRun -Case $c -Arguments @('-Install', '-Gpu', 'l4') -Exit 3010 -Last 'GPU install: restart needed; NVIDIA''s setup exited 1, which asks for a restart' -Stderr ('agentspace-gpu: warning: ' + $marker + ' could not be written, so neither -Check nor the next -Install will know that a restart is still needed'))
+    } finally {
+      $held.Dispose()
+    }
+    Assert-WtEqual (@(Get-WtGpuLog -Case $c | Where-Object { $_.EndsWith(' Warning: ' + $marker + ' could not be written') }).Count) 1 'gpu.log''s warning'
+  }
   Test-WtGpuCase 'Restart: A host with no NVIDIA device answers so, whatever the marker says' {
     $c = New-WtGpu -Devices @()
     Write-WtText -TestHome $testHome -Path (Join-Path $c.State 'gpu-restart') -Text "$(Get-WtUnixNow)`n"
@@ -724,7 +843,7 @@ try {
     Assert-WtEqual ((Get-WtRecord -Case $c -Name 'setup-work.txt') -join ',') 'x' 'gpu-work while the setup runs'
     Assert-WtNoWork -Case $c
   }
-  Test-WtGpuCase 'Work folder: One with a file in use fails the install before any download' {
+  Test-WtGpuCase 'Work folder [W-HELD]: One with a file in use fails the install before any download, and a working driver still answers 0 with a warning' {
     $c = New-WtGpu -Installs (Get-WtSmiXml)
     $work = Join-Path $c.State 'gpu-work'
     $heldPath = Join-Path $work 'held.txt'
@@ -732,7 +851,11 @@ try {
     $held = [IO.File]::Open($heldPath, 'Open', 'Read', 'None')
     try {
       $why = $work + ' could not be removed: a file in it is in use or cannot be deleted; '
-      [void](Assert-WtGpuRun -Case $c -Arguments @('-Install') -Exit 1 -Last ('GPU install: failed; ' + $why + 'nothing was installed') -Stderr ('agentspace-gpu: warning: ' + $why + 'the next install tries again'))
+      $warning = 'agentspace-gpu: warning: ' + $why + 'the next install tries again'
+      [void](Assert-WtGpuRun -Case $c -Arguments @('-Install') -Exit 1 -Last ('GPU install: failed; ' + $why + 'nothing was installed') -Stderr $warning)
+      Write-WtSmi -Folder $c.Smi -Answer (Get-WtSmiXml)
+      [void](Assert-WtGpuRun -Case $c -Arguments @('-Install') -Exit 0 -Last ('GPU install: done; ' + $worksText + '; nothing was changed') -Stderr $warning)
+      [void](Assert-WtGpuRun -Case $c -Arguments @('-Check') -Exit 0 -Last ('GPU check: passed; ' + $worksText))
     } finally {
       $held.Dispose()
     }
@@ -753,37 +876,37 @@ try {
       Assert-WtEqual (Get-WtDownloads -Case $row[0]) 0 'Downloads'
     }
   }
-  Test-WtGpuCase 'Work folder [W-RUNNING]: While a program in it runs nothing of it is deleted: an install fails, and a working driver still answers 0 with a warning' {
+  Test-WtGpuCase 'Work folder [W-RUNNING]: While a program in it runs an install fails, whatever the driver answers and with a restart still to come, starts nothing and deletes nothing' {
     $c = New-WtGpu -Installs (Get-WtSmiXml)
     $work = Join-Path $c.State 'gpu-work'
     Write-WtText -TestHome $testHome -Path (Join-Path $work 'x\a.txt') -Text 'x'
     Write-WtText -TestHome $testHome -Path (Join-Path $work 'x\z.txt') -Text 'x'
-    # An installer that outlived its script: a copy of cmd.exe that waits for a line on its stdin, so it also ends
-    # when this process does.
-    $exe = Join-Path $work 'x\left-setup.exe'
-    Copy-Item -LiteralPath (Join-Path $env:SystemRoot 'System32\cmd.exe') -Destination (Assert-ConformancePath -ConformanceHome $testHome -Path $exe)
-    $psi = [Diagnostics.ProcessStartInfo]::new($exe)
-    foreach ($a in @('/d', '/c', 'set /p WAIT=')) { $psi.ArgumentList.Add($a) }
-    $psi.WorkingDirectory = $testHome.UserProfile
-    $psi.UseShellExecute = $false
-    $psi.CreateNoWindow = $true
-    $psi.RedirectStandardInput = $true
-    $psi.RedirectStandardOutput = $true
-    $running = [Diagnostics.Process]::Start($psi)
+    $running = Start-WtLeftSetup -Case $c
     try {
       $before = Get-WtSnapshot -Path $work
-      $why = $work + ' could not be removed: left-setup.exe in it is still running; '
-      $warning = 'agentspace-gpu: warning: ' + $why + 'the next install tries again'
-      [void](Assert-WtGpuRun -Case $c -Arguments @('-Install') -Exit 1 -Last ('GPU install: failed; ' + $why + 'nothing was installed') -Stderr $warning)
-      Assert-Wt (-not $running.HasExited) 'The program MUST be left running'
-      Assert-WtEqual (Get-WtSnapshot -Path $work) $before 'gpu-work, after an install that failed for it'
+      $last = 'GPU install: failed; an earlier install''s setup is still running: left-setup.exe in ' + $work + '; nothing was started'
+      $warning = 'agentspace-gpu: warning: ' + $work + ' could not be removed: left-setup.exe in it is still running; the next install tries again'
+      # With no driver, then with a working one, then with a restart still to come too, which stays to come.
+      [void](Assert-WtGpuRun -Case $c -Arguments @('-Install') -Exit 1 -Last $last -Stderr $warning)
       Write-WtSmi -Folder $c.Smi -Answer (Get-WtSmiXml)
-      [void](Assert-WtGpuRun -Case $c -Arguments @('-Install') -Exit 0 -Last ('GPU install: done; ' + $worksText + '; nothing was changed') -Stderr $warning)
-      Assert-WtEqual (Get-WtSnapshot -Path $work) $before 'gpu-work, after an install with a working driver'
+      [void](Assert-WtGpuRun -Case $c -Arguments @('-Install', '-Gpu', 'l4') -Exit 1 -Last $last -Stderr $warning)
+      Write-WtText -TestHome $testHome -Path (Join-Path $c.State 'gpu-restart') -Text "$(Get-WtUnixNow)`n"
+      [void](Assert-WtGpuRun -Case $c -Arguments @('-Install') -Exit 1 -Last $last -Stderr $warning)
+      Assert-WtMarker -Case $c -Present $true
+      Remove-WtFile -TestHome $testHome -Path (Join-Path $c.State 'gpu-restart')
+      Assert-Wt (-not $running.HasExited) 'The program MUST be left running'
+      Assert-WtEqual (Get-WtSnapshot -Path $work) $before 'gpu-work'
       Assert-WtEqual (Get-WtDownloads -Case $c) 0 'Downloads'
+      Assert-WtEqual (@(Get-WtRecord -Case $c -Name 'setup-calls.txt').Count) 0 'The setup program''s starts'
+      Assert-WtEqual (@(Get-WtRecord -Case $c -Name 'smi-calls.txt').Count) 0 'nvidia-smi''s calls'
+      # A host with no NVIDIA device is answered first.
+      $c.Facts['devices'] = @()
+      Write-WtJson -TestHome $testHome -Path $c.FactsPath -Object $c.Facts
+      [void](Assert-WtGpuRun -Case $c -Arguments @('-Install') -Exit 0 -Last 'GPU install: done; this host has no NVIDIA device, so nothing was installed' -Stderr $warning)
+      $c.Facts['devices'] = @($l4Device)
+      Write-WtJson -TestHome $testHome -Path $c.FactsPath -Object $c.Facts
     } finally {
-      $running.StandardInput.Close()
-      if (-not $running.WaitForExit(10000)) { $running.Kill() ; [void]$running.WaitForExit(10000) }
+      Stop-WtLeftSetup -Process $running
     }
     [void](Assert-WtGpuRun -Case $c -Arguments @('-Install') -Exit 0 -Last ('GPU install: done; ' + $worksText + '; nothing was changed'))
     Assert-WtNoWork -Case $c
@@ -799,6 +922,7 @@ try {
       Wait-WtFile -Path (Join-Path $c.Dir 'setup-work.txt')
       $before = Get-WtSnapshot -Path $work
       Assert-Wt ($before.Contains('setup-standin.cmd')) 'The first install MUST have its files in gpu-work'
+      [void](Assert-WtGpuRun -Case $c -Arguments @('-Check', '-Gpu', 'l4') -Exit 10 -Last 'GPU check: failed; an install is still running on this host')
       $second = Invoke-WtGpu -Case $c -Arguments @('-Install', '-Gpu', 'l4')
       Assert-WtEqual (Get-WtSnapshot -Path $work) $before 'The first install''s files, after the second'
       Assert-Wt ($second.ExitCode -eq 1 -and @(Get-WtLines -Text $second.Stdout)[-1] -ceq 'GPU install: failed; another install is running on this host, so this one did nothing') ('The second install''s answer. ' + (Format-WtRun $second))
@@ -813,6 +937,30 @@ try {
     }
     Assert-WtEqual (@(Get-WtRecord -Case $c -Name 'setup-calls.txt').Count) 1 'The setup program''s starts in the two runs'
     Assert-WtNoWork -Case $c
+  }
+  Test-WtGpuCase 'Two installs [W-LOCK-WAIT]: A lock that a check holds for a moment is waited for, and one that stays held is given up after about 3 seconds' {
+    $c = New-WtGpu -Smi (Get-WtSmiXml)
+    $lock = Join-Path $c.State 'gpu-install.lock'
+    Write-WtText -TestHome $testHome -Path $lock -Text ''
+    # Held as a check holds it, until 2 seconds after the install's start.
+    $held = [IO.File]::Open($lock, 'Open', 'Read', 'ReadWrite, Delete')
+    try {
+      $run = Start-WtGpu -Case $c -Arguments @('-Install')
+      Start-Sleep -Milliseconds 2000
+    } finally {
+      $held.Dispose()
+    }
+    Assert-Wt ($run.Process.WaitForExit(120000)) 'The install MUST end'
+    Assert-WtEqual (@(Get-WtLines -Text $run.Out.Result)[-1]) ('GPU install: done; ' + $worksText + '; nothing was changed') 'The last line, after a lock held for a moment'
+    Assert-WtEqual $run.Process.ExitCode 0 'The exit code, after a lock held for a moment'
+    $held = [IO.File]::Open($lock, 'Open', 'Read', 'ReadWrite, Delete')
+    try {
+      $clock = [Diagnostics.Stopwatch]::StartNew()
+      [void](Assert-WtGpuRun -Case $c -Arguments @('-Install') -Exit 1 -Last 'GPU install: failed; another install is running on this host, so this one did nothing')
+      Assert-Wt ($clock.Elapsed.TotalSeconds -ge 3) 'The lock MUST be tried for about 3 seconds'
+    } finally {
+      $held.Dispose()
+    }
   }
   Test-WtGpuCase 'Two installs: One that was killed leaves no block, and its lock file stays' {
     $c = New-WtGpu -Installs (Get-WtSmiXml)
@@ -905,16 +1053,35 @@ try {
   }
   Test-WtGpuCase 'Host (text): The download''s limits are install.ps1''s, -Check''s limits stay under 60 seconds, and the setup is waited for with no limit' {
     Assert-Wt ($ast.Extent.Text.Contains('$download = @{ UseBasicParsing = $true; Uri = $url; OutFile = $packagePath; TimeoutSec = 600; OperationTimeoutSeconds = 60 }')) 'The download''s call'
-    foreach ($want in @('$cimLimitSeconds = 15', '$smiLimitSeconds = 30', '$stopLimitSeconds = 5', '$checkWaitSeconds = 60', '$gpuNeededGiB = 8', '$downloadTries = 3')) {
+    foreach ($want in @('$cimLimitSeconds = 15', '$programLimitSeconds = 3', '$smiLimitSeconds = 30', '$stopLimitSeconds = 5', '$checkWaitSeconds = 60', '$gpuNeededGiB = 8', '$downloadTries = 3')) {
       Assert-Wt (@($ast.EndBlock.Statements | Where-Object { $_.Extent.Text -ceq $want }).Count -eq 1) ('The script MUST set {0} at its top level' -f $want)
     }
-    # What -Check can wait for is the first three together, 50 seconds.
+    # What -Check can wait for is the first four together, 53 seconds, and 1 more for a second query's least time.
+    Assert-Wt ($ast.Extent.Text.Contains('return ((Get-AgentspaceGpuWorkProgram $programLimitSeconds) -ne '''')')) '-Check''s search for a program in gpu-work MUST have its limit'
     $queries = @($ast.FindAll({ param($n) $n -is [System.Management.Automation.Language.CommandAst] -and $n.GetCommandName() -like '*Cim*' -and $n.GetCommandName() -ne 'Get-AgentspaceCim' }, $true) | ForEach-Object { $_.Extent.Text })
     Assert-WtEqual ($queries -join '|') 'Get-CimInstance -ClassName $ClassName -OperationTimeoutSec ([Math]::Max(1, $script:cimLimitSeconds))' 'The queries, one place that makes them all'
     $install = @($ast.FindAll({ param($n) $n -is [System.Management.Automation.Language.FunctionDefinitionAst] -and $n.Name -eq 'Install-AgentspaceGpuDriver' }, $true))
     Assert-WtEqual $install.Count 1 'Install-AgentspaceGpuDriver''s definitions'
     $waits = @($install[0].FindAll({ param($n) $n -is [System.Management.Automation.Language.InvokeMemberExpressionAst] -and [string]$n.Member.Value -in @('WaitForExit', 'Kill') }, $true) | ForEach-Object { $_.Extent.Text })
     Assert-WtEqual ($waits -join '|') '$process.WaitForExit()' 'The setup program''s waits and stops'
+  }
+  Test-WtGpuCase 'Host (function) [W-SEARCH-LIMIT]: The search for a program in gpu-work ends at its limit and says so, and looks at nothing when there is no gpu-work' {
+    $search = @($ast.FindAll({ param($n) $n -is [System.Management.Automation.Language.FunctionDefinitionAst] -and $n.Name -eq 'Get-AgentspaceGpuWorkProgram' }, $true))
+    Assert-WtEqual $search.Count 1 'Get-AgentspaceGpuWorkProgram''s definitions'
+    . ([scriptblock]::Create($search[0].Extent.Text))
+    $workDir = Join-Path (New-WtCase -TestHome $testHome) 'gpu-work'
+    Assert-WtEqual (Get-AgentspaceGpuWorkProgram 0) '' 'With no gpu-work'
+    Write-WtText -TestHome $testHome -Path (Join-Path $workDir 'x\a.txt') -Text 'x'
+    Assert-WtEqual (Get-AgentspaceGpuWorkProgram) '' 'With no limit'
+    $said = ''
+    try { [void](Get-AgentspaceGpuWorkProgram 0) } catch { $said = [string]$_.Exception.Message }
+    Assert-WtEqual $said ('what runs from ' + $workDir + ' could not be read in 0 seconds') 'Past its limit'
+  }
+  Test-WtGpuCase 'Host (text) [W-ASK-KINDS]: An install asks again for every failure one more ask can change, and for a driver that is not there only after its setup' {
+    $kinds = @($ast.EndBlock.Statements | Where-Object { $_.Extent.Text -clike '$askAgainKinds =*' } | ForEach-Object { $_.Extent.Text })
+    Assert-WtEqual ($kinds -join '|') '$askAgainKinds = @(''license'', ''no-gpu'', ''no-answer'', ''exit'', ''unreadable'')' 'The kinds'
+    $asks = @($ast.FindAll({ param($n) $n -is [System.Management.Automation.Language.CommandAst] -and $n.GetCommandName() -eq 'Wait-AgentspaceGpuCheck' }, $true) | ForEach-Object { $_.Extent.Text })
+    Assert-WtEqual ($asks -join '|') 'Wait-AgentspaceGpuCheck ($askAgainKinds + ''not-installed'')|Wait-AgentspaceGpuCheck $askAgainKinds' 'The asks, after the setup and before a download'
   }
   Test-WtGpuCase 'Host (text): Every program is named by its full path, and nothing restarts the host' {
     foreach ($want in @('C:\Windows\System32\nvidia-smi.exe', 'C:\Windows\System32\tar.exe', 'C:\ProgramData\agentspace')) {

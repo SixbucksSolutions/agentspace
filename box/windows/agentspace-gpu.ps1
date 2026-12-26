@@ -15,7 +15,9 @@
 # beside it.
 #
 # A check answers for a host with no NVIDIA device first, then 10 while a restart that an install asked
-# for in this boot is still to come, whatever nvidia-smi says, and only then asks nvidia-smi.
+# for in this boot is still to come, whatever nvidia-smi says, then 10 while an install still runs, and only
+# then asks nvidia-smi. An install still runs while another process holds the lock below, or while a program
+# whose file is in gpu-work runs.
 #
 # An install holds gpu-install.lock in the state folder open, shared with nobody, from its start to the end
 # of its process, so a second one meanwhile fails with nothing done, and one that was killed leaves no
@@ -23,26 +25,30 @@
 # nothing of gpu-work while a program whose file is in it runs: an installer can outlive the script that
 # started it. When gpu-work cannot be removed it says so on stderr, and only an install that has to
 # download fails for it. Then, in this order:
-#   1. Answers for a host with no NVIDIA device.
+#   1. Answers for a host with no NVIDIA device. On any other it then fails, with nothing started and
+#      whatever the driver answers, while a program still runs from gpu-work: a working driver is no pass
+#      while a setup changes it, and an answer of 3010 would restart the host under that setup.
 #   2. Answers 3010 again, with nothing started, while gpu-restart in the state folder was written this
 #      boot: a restart that an earlier install asked for is still to come (N2). One from before this
 #      boot is removed and counts for nothing.
-#   3. Makes the check. When it passes, nothing is changed and nothing is downloaded. When the GPU is
-#      listed and only its license is not ready, or is another product's, it asks again first, for about
-#      60 seconds and at least twice. It fails here, with nothing downloaded, when the pinned driver is
-#      there already and lists a GPU of another model than the asked one, licensed as the workstation,
-#      since the same driver again would change nothing.
+#   3. Makes the check. When it passes, nothing is changed and nothing is downloaded. When the license is
+#      not ready or is another product's, or nvidia-smi is there and lists no GPU, gives no answer, fails
+#      or cannot be read, it asks again first, for about 60 seconds and at least twice, so that one bad
+#      answer never installs over a working driver. A driver that is not there is not asked again. It
+#      fails here, with nothing downloaded, when the pinned driver is there already and lists a GPU of
+#      another model than the asked one, licensed as the workstation, since the same driver again would
+#      change nothing.
 #   4. Needs gpu-work gone, and 8 GiB free on C:.
 #   5. Downloads the pinned package into gpu-work, in at most 3 tries, and checks its SHA-256 before
 #      anything opens it. The package's Authenticode signer is not checked: the hash is the pin.
 #   6. Unpacks it there with Windows' own tar.exe and deletes the package. Run directly, the package
-#      unpacks 3 GB into C:\Windows\Temp whatever TEMP says.
+#      unpacks 2.9 GiB into C:\Windows\Temp whatever TEMP says.
 #   7. Runs its setup program with -s -noreboot -noeula and waits for it with no limit, since a driver
 #      install MUST NOT be stopped half way.
 #   8. Reads the setup's exit code, makes the check again as in step 3, and answers.
 # It removes gpu-work at its end too, whatever the answer, with the same rule and the same warning. It
 # removes nothing outside the state folder. Every answer of 3010 writes gpu-restart, the time as Unix
-# seconds. Its lines go to C:\ProgramData\agentspace\gpu.log, with the time in UTC.
+# seconds, and warns when it cannot. Its lines go to C:\ProgramData\agentspace\gpu.log, with the time in UTC.
 #
 # The test seam (docs/operator.md, Windows hosts, The tests' seams): AGENTSPACE_GPU_STATE and
 # AGENTSPACE_GPU_FACTS, set together or not at all. Set, they name the state folder and a JSON file
@@ -71,11 +77,12 @@ $seamNames = @('AGENTSPACE_GPU_STATE', 'AGENTSPACE_GPU_FACTS')
 # What an install needs free on C:, in GiB: the package's 0.8, its 2.9 unpacked and the driver's 3, and
 # some to spare.
 $gpuNeededGiB = 8
-# The limits, in seconds: Windows' answers about its devices and its boot, both together, one answer of
-# nvidia-smi, what a program gets to end once it is stopped, the wait for the check to pass, and the
-# unpack. The first three together MUST stay well under 60, which is what -Check promises. The setup
-# program has no limit and MUST NOT get one.
+# The limits, in seconds: Windows' answers about its devices and its boot, both together, -Check's search
+# for a program that runs from gpu-work, one answer of nvidia-smi, what a program gets to end once it is
+# stopped, the wait for the check to pass, and the unpack. The first four together MUST stay well under 60,
+# which is what -Check promises. The setup program has no limit and MUST NOT get one.
 $cimLimitSeconds = 15
+$programLimitSeconds = 3
 $smiLimitSeconds = 30
 $stopLimitSeconds = 5
 $checkWaitSeconds = 60
@@ -215,6 +222,7 @@ if ($underSeam) {
     $smiPath = $facts.smi
     $packageSha256 = $facts.sha256
     $setupName = $facts.setup
+    $programLimitSeconds = 20
     $smiLimitSeconds = 20
     $checkWaitSeconds = 1
     $askAgainMilliseconds = 200
@@ -240,8 +248,17 @@ function Write-AgentspaceWarning([string]$Text) {
 # host can click, and the start waits for it. It adds the bits and clears none. It MUST run before this
 # script starts any program. A program started directly, nvidia-smi or tar, inherits the mode. The setup is
 # started through the shell and may not inherit it, so nothing here promises that it does. The two calls are
-# declared in memory, which takes no compiler.
+# declared in memory, which takes no compiler. A failure here is one warning line on stderr, since -Check
+# writes no log, and it changes no answer.
 function Set-AgentspaceErrorMode {
+    try {
+        Add-AgentspaceErrorMode
+    } catch {
+        Write-AgentspaceError ($scriptName + ': warning: the error mode could not be set, so a damaged program file may wait on a dialog: ' + (Format-AgentspaceOneLine $_.Exception.Message))
+    }
+}
+
+function Add-AgentspaceErrorMode {
     $assembly = [System.Reflection.Emit.AssemblyBuilder]::DefineDynamicAssembly([System.Reflection.AssemblyName]::new('AgentspaceErrorMode'), [System.Reflection.Emit.AssemblyBuilderAccess]::Run)
     $builder = $assembly.DefineDynamicModule('AgentspaceErrorMode').DefineType('AgentspaceErrorMode', [System.Reflection.TypeAttributes]::Public)
     foreach ($call in @(@{ Name = 'GetErrorMode'; Takes = [Type[]]@() }, @{ Name = 'SetErrorMode'; Takes = [Type[]]@([uint32]) })) {
@@ -398,6 +415,9 @@ function Get-AgentspaceGpuCheck {
     return @{ Kind = 'works'; Text = $text }
 }
 
+# The kinds that one more ask can change. not-installed is not one: nothing puts a driver there meanwhile.
+$askAgainKinds = @('license', 'no-gpu', 'no-answer', 'exit', 'unreadable')
+
 # Makes the check, and again while it finds one of the kinds given, until checkWaitSeconds have gone by,
 # and always at least twice, so that one slow answer never ends the wait. The last ask can begin just after
 # checkWaitSeconds and take its own limit.
@@ -412,15 +432,21 @@ function Wait-AgentspaceGpuCheck([string[]]$AskAgainAt) {
 }
 
 # The file name of a running program whose own file is in gpu-work, or '' for none. Only a process with
-# the name of a file there is asked for its path, which is slow to ask of every process.
-function Get-AgentspaceGpuWorkProgram {
+# the name of a file there is asked for its path, which is slow to ask of every process. Past LimitSeconds
+# it throws, since it then knows neither.
+function Get-AgentspaceGpuWorkProgram([double]$LimitSeconds = [double]::PositiveInfinity) {
+    if (-not (Test-Path -LiteralPath $workDir)) { return '' }
+    $clock = [System.Diagnostics.Stopwatch]::StartNew()
+    $late = 'what runs from ' + $workDir + ' could not be read in ' + $LimitSeconds + ' seconds'
     $prefix = [IO.Path]::GetFullPath($workDir) + '\'
     $names = @{}
-    foreach ($file in @(Get-ChildItem -LiteralPath $workDir -Recurse -Force -File -ErrorAction SilentlyContinue)) {
-        $names[$file.Name] = $true
-        $names[$file.BaseName] = $true
+    Get-ChildItem -LiteralPath $workDir -Recurse -Force -File -ErrorAction SilentlyContinue | ForEach-Object {
+        if ($clock.Elapsed.TotalSeconds -gt $LimitSeconds) { throw $late }
+        $names[$_.Name] = $true
+        $names[$_.BaseName] = $true
     }
     foreach ($process in [System.Diagnostics.Process]::GetProcesses()) {
+        if ($clock.Elapsed.TotalSeconds -gt $LimitSeconds) { throw $late }
         $programPath = ''
         try {
             if ($names.ContainsKey($process.ProcessName)) { $programPath = [string]$process.MainModule.FileName }
@@ -434,13 +460,33 @@ function Get-AgentspaceGpuWorkProgram {
     return ''
 }
 
-# Removes gpu-work. The answer is '' once it is gone, and else why it is not. Nothing of it is deleted while
-# a program in it runs; that, and a file that is still held, are waited for a moment.
+# Whether an install still runs on this host, for -Check: another process holds the lock, or a program runs
+# from gpu-work. A lock file that is there is opened to read, sharing it with everyone, and closed at once.
+function Test-AgentspaceInstallRunning {
+    if (Test-Path -LiteralPath $lockPath -PathType Leaf) {
+        try {
+            [IO.File]::Open($lockPath, [IO.FileMode]::Open, [IO.FileAccess]::Read, [IO.FileShare]'ReadWrite, Delete').Dispose()
+        } catch {
+            # 0x80070020: another process has it open.
+            if ($_.Exception.GetBaseException().HResult -ne -2147024864) { throw }
+            return $true
+        }
+    }
+    return ((Get-AgentspaceGpuWorkProgram $programLimitSeconds) -ne '')
+}
+
+# Removes gpu-work. Why is '' once it is gone, and else why it is not, and Program is then the program that
+# still runs in it, or ''. Nothing of it is deleted while one does; that, and a file that is still held, are
+# waited for a moment.
 function Remove-AgentspaceGpuWork {
+    $gone = @{ Why = ''; Program = '' }
     $why = ''
+    $program = ''
     for ($try = 1; $try -le $removeTries; $try++) {
-        if (-not (Test-Path -LiteralPath $workDir)) { return '' }
+        if (-not (Test-Path -LiteralPath $workDir)) { return $gone }
         if ($try -gt 1) { Start-Sleep -Milliseconds $askAgainMilliseconds }
+        $program = ''
+        $why = 'what runs in it could not be read'
         try {
             $program = Get-AgentspaceGpuWorkProgram
             if ($program -ne '') {
@@ -452,8 +498,8 @@ function Remove-AgentspaceGpuWork {
         } catch {
         }
     }
-    if (Test-Path -LiteralPath $workDir) { return $why }
-    return ''
+    if (Test-Path -LiteralPath $workDir) { return @{ Why = $why; Program = $program } }
+    return $gone
 }
 
 # Deletes the package, tried as often as gpu-work is, since a scanner can hold a file it has just seen.
@@ -468,7 +514,7 @@ function Remove-AgentspacePackage([string]$PackagePath) {
 }
 
 # Opens the lock for as long as this process lives, or answers $null while another install has it. It is
-# tried for a second, since a scanner can hold it for a moment.
+# tried for about 3 seconds, since a check or a scanner can hold it for a moment.
 function Open-AgentspaceInstallLock {
     for ($try = 1; $true; $try++) {
         try {
@@ -476,7 +522,7 @@ function Open-AgentspaceInstallLock {
         } catch {
             # 0x80070020: another process has it open.
             if ($_.Exception.GetBaseException().HResult -ne -2147024864) { throw }
-            if ($try -ge 5) { return $null }
+            if ($try -ge 16) { return $null }
             Start-Sleep -Milliseconds 200
         }
     }
@@ -562,7 +608,7 @@ function Install-AgentspaceGpuDriver {
     # NOT seen live, where the setup exited 0 and the driver worked with no restart.
     if ($code -eq 1) { return @{ Code = 3010; Text = 'restart needed; NVIDIA''s setup exited 1, which asks for a restart' } }
     if ($code -ne 0) { return @{ Code = 1; Text = ('failed; NVIDIA''s setup exited ' + $codeText) } }
-    $after = Wait-AgentspaceGpuCheck @('license', 'no-gpu', 'not-installed', 'no-answer', 'exit', 'unreadable')
+    $after = Wait-AgentspaceGpuCheck ($askAgainKinds + 'not-installed')
     if ($after.Kind -ceq 'works') { return @{ Code = 0; Text = ('done; ' + $after.Text) } }
     if ($after.Kind -ceq 'model') { return @{ Code = 1; Text = ('failed; the setup finished, and ' + $after.Text) } }
     return @{ Code = 3010; Text = ('restart needed; the setup finished, and ' + $after.Text) }
@@ -570,13 +616,18 @@ function Install-AgentspaceGpuDriver {
 
 function Get-AgentspaceInstallAnswer {
     # What an earlier install left goes first, whatever the answer is.
-    $left = Remove-AgentspaceGpuWork
+    $removed = Remove-AgentspaceGpuWork
+    $left = $removed.Why
     if ($left -ne '') { Write-AgentspaceWarning ($workDir + ' could not be removed: ' + $left + '; the next install tries again') }
 
-    # 1. No device: nothing to install.
+    # 1. No device: nothing to install. Then a setup that still runs, which nothing below may pass over.
     if (@(Get-AgentspaceNvidiaDevices).Count -eq 0) {
         if ($asked -ne '') { return @{ Code = 1; Text = ('failed; this host has no NVIDIA device, and an ' + $asked + ' was asked') } }
         return @{ Code = 0; Text = 'done; this host has no NVIDIA device, so nothing was installed' }
+    }
+
+    if ($removed.Program -ne '') {
+        return @{ Code = 1; Text = ('failed; an earlier install''s setup is still running: ' + $removed.Program + ' in ' + $workDir + '; nothing was started') }
     }
 
     # 2. A restart asked for in this boot is still to come.
@@ -586,7 +637,7 @@ function Get-AgentspaceInstallAnswer {
     Remove-Item -LiteralPath $restartPath -Force -ErrorAction SilentlyContinue
 
     # 3. A driver that works already is left alone.
-    $before = Wait-AgentspaceGpuCheck @('license')
+    $before = Wait-AgentspaceGpuCheck $askAgainKinds
     if ($before.Kind -ceq 'works') { return @{ Code = 0; Text = ('done; ' + $before.Text + '; nothing was changed') } }
     Write-AgentspaceLog $logPath ('Before the install, ' + $before.Text)
     if ($before.Settled) {
@@ -601,14 +652,14 @@ function Get-AgentspaceInstallAnswer {
     if ($freeBytes -lt $gpuNeededGiB * 1GB) {
         # Rounded down, so a disk just short of the need never reads as enough.
         $freeText = ([Math]::Floor($freeBytes / 1GB * 10) / 10).ToString('0.0', [Globalization.CultureInfo]::InvariantCulture)
-        return @{ Code = 1; Text = ('failed; C: has ' + $freeText + ' GB free, and the driver''s install needs ' + $gpuNeededGiB + ' GB; nothing was downloaded') }
+        return @{ Code = 1; Text = ('failed; C: has ' + $freeText + ' GiB free, and the driver''s install needs ' + $gpuNeededGiB + ' GiB; nothing was downloaded') }
     }
 
     New-Item -ItemType Directory -Path $workDir -Force | Out-Null
     try {
         return (Install-AgentspaceGpuDriver)
     } finally {
-        $kept = Remove-AgentspaceGpuWork
+        $kept = (Remove-AgentspaceGpuWork).Why
         if ($kept -ne '') { Write-AgentspaceWarning ($workDir + ' could not be removed: ' + $kept + '; the next install tries again') }
     }
 }
@@ -626,6 +677,8 @@ if ($action -ceq 'check') {
             }
         } elseif (Test-AgentspaceRestartDue) {
             $line = 'failed; a restart is still needed, which an install in this boot asked for'
+        } elseif (Test-AgentspaceInstallRunning) {
+            $line = 'failed; an install is still running on this host'
         } else {
             $check = Get-AgentspaceGpuCheck
             if ($check.Kind -ceq 'works') {
@@ -664,7 +717,7 @@ if ($result.Code -eq 3010) {
         [IO.File]::WriteAllText($restartPath, ([string](Get-AgentspaceUnixNow) + "`n"))
     } catch {
         Write-AgentspaceLog $logPath ('Warning: ' + $restartPath + ' could not be written')
-        Write-AgentspaceError ($scriptName + ': warning: ' + $restartPath + ' could not be written, so the next install will not know that a restart is still needed')
+        Write-AgentspaceError ($scriptName + ': warning: ' + $restartPath + ' could not be written, so neither -Check nor the next -Install will know that a restart is still needed')
     }
 }
 Write-AgentspaceLog $logPath ('GPU install: ' + $result.Text)
