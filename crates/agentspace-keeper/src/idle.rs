@@ -798,9 +798,10 @@ pub(crate) const TRANSCRIPT_UNREADABLE_EXIT: i32 = 3;
 /// - **An error's text is plain** (`$PSStyle`; D206 W5a).
 /// - **`Test-There` takes only a path with nothing at it as not there.** A missing projects folder or
 ///   proof file is no proof; one whose attributes cannot be read is an error.
-/// - **The projects folder is the login user's own**, by the session's `USERPROFILE`. With none set
-///   it ends with exit 1. A projects path that is not a folder, or a folder below it that cannot be
-///   listed, is an error in reading the transcripts.
+/// - **The projects folder is the login user's own**, by the session's `USERPROFILE`. With none set,
+///   or one that names a folder that is not there, it ends with exit 1. A projects path that is not a folder, or a folder below it that cannot be
+///   listed, is an error in reading the transcripts. A linked folder below it is not followed, as on
+///   Linux and in the host's own check.
 /// - **A transcript counts when it was last written in the last [`TRANSCRIPT_WINDOW_MINUTES`]**, by
 ///   the file's own last write time, asked of each file. The folder's listing MUST NOT be used for
 ///   it: Windows brings a listing's time up to date only once the file is closed, so a session that
@@ -821,7 +822,7 @@ pub(crate) const WINDOWS_READ: &str = r#"$ProgressPreference = 'SilentlyContinue
 $PSStyle.OutputRendering = 'PlainText'
 $ErrorActionPreference = 'Stop'
 function Test-There($p) { try { $null = [IO.File]::GetAttributes($p); $true } catch [IO.FileNotFoundException], [IO.DirectoryNotFoundException] { $false } }
-if (-not $env:USERPROFILE) { throw 'No profile folder.' }
+if (-not [IO.Directory]::Exists($env:USERPROFILE)) { throw 'No profile folder.' }
 $d = [IO.Path]::Combine($env:USERPROFILE, '.claude', 'projects')
 $t = ''
 try {

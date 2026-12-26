@@ -4577,7 +4577,7 @@ which MUST fail on it. A result line of the file carries the ids it MUST fail on
 | The records come first (D156 T10, S2) | `ka5-records-not-first` | The stale filter keeps every host | A4, A11 (no stand-in started) |
 | A resident lease is a lease like any other (D153 F10) | `ka6-resident-skipped` | `live_hosts` drops resident records | A5 |
 | An unreadable host is left (D156 T10, S4) | `ka7-unreadable-released` | A failed read reads as no host proof | A6 (alpha), A7d (p), A7g, A7i, A23 |
-| ssh sends `SetEnv=AGENTSPACE_NO_PROOF=1` (D156 T11) | `ka8-no-setenv` | The pair is removed from `SSH_OPTIONS` | A7a, A7e, A13 |
+| ssh sends `SetEnv=AGENTSPACE_NO_PROOF=1` (D156 T11) | `ka8-no-setenv` | The pair is removed from `SSH_OPTIONS`. The stand-in ssh finds the alias by its place, so it then answers no read | A7a, A7e, A13 (the ten arguments). Every case that needs a read fails too, unnamed: A1 to A3, A7a to A7c, A7e, A7f |
 | A failed release skips the host's later leases (D156 T10, S7) | `ka9-release-goes-on` | `return;` after the failed release becomes `continue;` | A10a |
 | Exit 3 counts as released | `ka10-exit3-fails` | `r.exit == 0 \|\| r.exit == 3` becomes `r.exit == 0` | A10b |
 | A stopped host is judged by its records (D156 T10, S3) | `ka11-stopped-left` | `Reported::Stopped` `continue`s | A7d (q), A8a, A18 and A22 (beta) |

@@ -148,7 +148,9 @@
 #                              (no stand-in started).
 #   ka6-resident-skipped       live_hosts: a resident record is not live. A5.
 #   ka7-unreadable-released    check: an unreadable read reads as no host proof. A6 (alpha's lease), A7d (p's lease), A7g, A7i and A23.
-#   ka8-no-setenv              SSH_OPTIONS: the `-o SetEnv=AGENTSPACE_NO_PROOF=1` pair is removed. A7a, A7e and A13.
+#   ka8-no-setenv              SSH_OPTIONS: the `-o SetEnv=AGENTSPACE_NO_PROOF=1` pair is removed. A7a, A7e and A13. The stand-in ssh finds
+#                              the alias by its place, so under this plant it answers no read, and each case that needs one
+#                              fails too: A1 to A3, A7a to A7c, A7e and A7f. Those results do not name it.
 #   ka9-release-goes-on        release: a failed release `continue`s to the host's next lease. A10a.
 #   ka10-exit3-fails           release: `r.exit == 0 || r.exit == 3` becomes `r.exit == 0`. A10b.
 #   ka11-stopped-left          check: `Reported::Stopped => HostRead::default(),` becomes `Reported::Stopped => continue,`. A7d (q), A8a, A18
@@ -554,7 +556,7 @@ $ProgressPreference = 'SilentlyContinue'
 $PSStyle.OutputRendering = 'PlainText'
 $ErrorActionPreference = 'Stop'
 function Test-There($p) { try { $null = [IO.File]::GetAttributes($p); $true } catch [IO.FileNotFoundException], [IO.DirectoryNotFoundException] { $false } }
-if (-not $env:USERPROFILE) { throw 'No profile folder.' }
+if (-not [IO.Directory]::Exists($env:USERPROFILE)) { throw 'No profile folder.' }
 $d = [IO.Path]::Combine($env:USERPROFILE, '.claude', 'projects')
 $t = ''
 try {

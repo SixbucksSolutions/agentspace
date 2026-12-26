@@ -2393,14 +2393,15 @@ Windows](operator.md#the-remote-command-on-windows)). The script is the constant
 - **The `alive` line is the proof file's last write time**, in whole seconds.
 - **Any error ends the script with no `read-ok`, so the host is unreadable and is left** (D122). A
   projects folder or a proof file that is not there is no proof, not an error, and a file that goes
-  away between the listing and its open is passed over. This differs on purpose from the Linux read,
+  away between the listing and its open is passed over. A linked folder below the projects folder is
+  not followed, so a transcript in one is no proof, as on Linux and in the host's own check. This differs on purpose from the Linux read,
   where a file or a folder that cannot be read is no proof. The host's own check counts one as proof
   now, so the two agree that such a host is not stopped.
 - **The exit says which error it was.** A projects path that is not a folder or cannot be reached, a
   folder below it that cannot be listed, and a file in the window that cannot be read end the script
   with exit 3 and nothing on its stdout, and the host's line says `A transcript on the host, or its
-  folder, could not be read.` Any other error, such as a session with no `USERPROFILE` or a proof
-  file that cannot be reached, ends it with exit 1. Its text goes to stderr as plain text (D206 W5a),
+  folder, could not be read.` Any other error, such as a session whose `USERPROFILE` is not set
+  or names a folder that is not there, or a proof file that cannot be reached, ends it with exit 1. Its text goes to stderr as plain text (D206 W5a),
   which the keeper discards.
 - **A time in another form makes the host unreadable**, and a time ahead of now is taken as it
   stands, as a transcript's is on Linux.
@@ -2762,7 +2763,7 @@ retired. How every case runs:
 | A7d | As A7a, but its ssh exits 1, as the Windows script does on an error that is not a transcript's; a stale `linux/arm64` host beside it | `idle failed step=host host=p.windows-amd64 reason=ssh exited 1.` and its lease left; the other host's released with its line |
 | A7e | Host `p.linux-amd64` running, its lease stale, with no fresh proof | `status -Host p -Platform linux/amd64 -Quiet`, then ssh with the alias `agentspace-host.p.linux-amd64` and the Linux remote; its lease released, `platform=linux/amd64` |
 | A7f | As A7e, but a proof file 10 minutes old | No line and no release |
-| A7g | As A7e, but its ssh exits 255 | `idle failed step=host host=p.linux-amd64 reason=ssh exited 255.`; its lease left |
+| A7g | As A7e, but its ssh exits 3, which names no transcript on a Linux host | `idle failed step=host host=p.linux-amd64 reason=ssh exited 3.`; its lease left |
 | A7h | A running host whose `Platform` line is another platform than its lease's | `idle failed step=host host=<host name> reason=The status report gives another platform for the host.`; only `status -All` runs |
 | A7i | Host `p.windows-amd64` running, its lease stale; its ssh exits 3, as the Windows script does when it cannot read a transcript | `idle failed step=host host=p.windows-amd64 reason=A transcript on the host, or its folder, could not be read.`; its lease left |
 | A8 | `p` stopped with stale records (A8a); `p` stopping (A8b); `p` not in the report (A8c) | A8a: its lease released with no `status -Host` and no ssh, `last=` the record's time; A8b and A8c: one `step=host` line each, with its reason, and only `status -All` runs |

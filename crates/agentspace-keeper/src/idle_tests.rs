@@ -2065,7 +2065,7 @@ fn t17_the_ssh_read_sends_exactly_its_ten_arguments() {
 
 /// `status -Host <project> -Quiet`, exactly, before the read of a `linux/arm64` host: no `-Platform`.
 #[test]
-fn status_host_names_the_host_and_is_quiet() {
+fn status_host_names_the_project_and_is_quiet_on_linux_arm64() {
     let p = stale_place();
     let w = demo_running();
     check(&p, &w);
@@ -4017,7 +4017,7 @@ mod windows_read {
         assert_eq!(text.replace('\r', ""), "read-ok\n");
     }
 
-    /// An empty projects folder, and a transcript with no time in it, are no proof either.
+    /// A projects folder whose one transcript holds no time is no proof either.
     #[test]
     fn a_folder_with_no_time_in_it_is_no_proof() {
         let p = place();
@@ -4178,13 +4178,18 @@ mod windows_read {
         p.cannot_read_a_transcript(&p.script());
     }
 
-    /// A session with no `USERPROFILE` ends it with exit 1, which says nothing of a transcript. The script takes it away itself here: a PowerShell
-    /// started with none would look for the real profile on Windows.
+    /// A session with no `USERPROFILE`, or with one that names a folder that is not there, ends it with
+    /// exit 1, which says nothing of a transcript: neither is a host with no transcript. The script
+    /// sets it itself here, since a PowerShell started with none would look for the real profile on
+    /// Windows.
+    // Plant: the script tests only that USERPROFILE is set.
     #[test]
     fn no_profile_folder_ends_the_read() {
         let p = place();
-        let script = format!("$env:USERPROFILE = $null\n{}", p.script());
-        another_error(&p.answer_to(&script));
+        for set in ["$null", "$env:USERPROFILE + '-not-there'"] {
+            let script = format!("$env:USERPROFILE = {set}\n{}", p.script());
+            another_error(&p.answer_to(&script));
+        }
     }
 
     /// Makes `path` a file that no other open of it can read, for as long as the value lives: of mode
