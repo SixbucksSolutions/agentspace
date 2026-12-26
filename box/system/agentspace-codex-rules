@@ -111,7 +111,8 @@ cat -- "${parts[@]}" >"$new" || reason "$rules_name could not be written (cat ex
 # The mode Codex's own files get, since mktemp makes its file 0600 whatever the umask is.
 chmod -- "$(printf '%04o' $((0666 & ~$(umask))))" "$new" ||
   reason "$rules_name could not be written (chmod exited $?)"
-sync -- "$new" || reason "$rules_name could not be written (sync exited $?)"
+# -d MUST stay: without it uutils' sync, which Ubuntu 26.04 has, waits for every write of the whole machine.
+sync -d -- "$new" || reason "$rules_name could not be written (sync exited $?)"
 
 # No signal is taken from here on, so that the line says what was done.
 trap '' HUP INT TERM
