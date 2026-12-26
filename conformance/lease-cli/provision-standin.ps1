@@ -164,13 +164,16 @@ function Write-PvText {
 }
 
 # swimcoach's ordinary record (D128), first in the registries below unless -NoSwimcoach.
-$script:PvSwimcoachRecord = '{"project":"swimcoach","stack":"agentspace-host-swimcoach","state":"ready"}'
+$script:PvSwimcoachRecord = '{"project":"swimcoach","stack":"agentspace-host-swimcoach","state":"ready","instance_id":"' + $script:ConformanceInstanceId + '"}'
 
 # One host record in the form state.md's table gives, members in its order. The stack is the project's own
-# unless -Stack says otherwise.
+# unless -Stack says otherwise. A `ready` record with no -InstanceId carries the harness's made-up one, since a create
+# that is `ready` names its host by it and warns when there is none (#0585; D210 Y4); the other states get only the one
+# they are given.
 function New-PvHostRecord {
   param([Parameter(Mandatory)][string]$Project, [Parameter(Mandatory)][ValidateSet('creating', 'ready', 'failed')][string]$State, [string]$InstanceId, [string]$LastAttemptAt, [string]$Stack)
   if (-not $Stack) { $Stack = "agentspace-host-$Project" }
+  if (-not $InstanceId -and $State -ceq 'ready') { $InstanceId = $script:ConformanceInstanceId }
   $s = '{"project":"' + $Project + '","stack":"' + $Stack + '","state":"' + $State + '"'
   if ($InstanceId) { $s += ',"instance_id":"' + $InstanceId + '"' }
   if ($LastAttemptAt) { $s += ',"last_attempt_at":"' + $LastAttemptAt + '"' }

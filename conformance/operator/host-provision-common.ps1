@@ -42,6 +42,7 @@
 # the values of the three named Go variables alone, never the values of an environment.
 
 . (Join-Path $PSScriptRoot 'helpers.ps1')
+. (Join-Path $PSScriptRoot '..\console-name-common.ps1')
 
 $script:HpHelpers = Join-Path $PSScriptRoot 'helpers.ps1'
 $script:HpPwsh = [Diagnostics.Process]::GetCurrentProcess().MainModule.FileName

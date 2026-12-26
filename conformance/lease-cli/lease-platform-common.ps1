@@ -71,12 +71,15 @@ function Get-LpProvisionLock {
 
 # One host record in state.md's order: project, platform, stack, state, instance_id, instance_type, last_attempt_at.
 # The platform is written for a host off linux/arm64, and for linux/arm64 only with -ExplicitArm64, which only a
-# person's edit makes (pin P16).
+# person's edit makes (pin P16). A `ready` record with no -InstanceId carries the harness's made-up one, since a create that
+# is `ready` names its host by it and warns when there is none (#0585; D210 Y4), unless -NoInstanceId; the other states get
+# only the one they are given.
 function New-LpHostRecord {
   param(
     [Parameter(Mandatory)][string]$Project, [string]$Platform = 'linux/arm64', [ValidateSet('creating', 'ready', 'failed')][string]$State = 'ready',
-    [string]$InstanceType, [string]$InstanceId, [string]$LastAttemptAt, [switch]$ExplicitArm64
+    [string]$InstanceType, [string]$InstanceId, [string]$LastAttemptAt, [switch]$ExplicitArm64, [switch]$NoInstanceId
   )
+  if (-not $InstanceId -and $State -ceq 'ready' -and -not $NoInstanceId) { $InstanceId = $script:ConformanceInstanceId }
   $s = '{"project":"' + $Project + '"'
   if ($Platform -cne 'linux/arm64' -or $ExplicitArm64) { $s += ',"platform":"' + $Platform + '"' }
   $s += ',"stack":"' + (Get-LpStack -Project $Project -Platform $Platform) + '","state":"' + $State + '"'

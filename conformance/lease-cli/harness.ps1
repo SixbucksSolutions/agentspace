@@ -34,6 +34,8 @@
 #   E1.12-T01-S01 (#0502; D187, D188) adds Get-ConformanceDefaultAws, New-ConformanceAwsStandIn,
 #   Get-ConformanceAwsStandInCalls, Get-ConformanceAwsStandInChildPath, Get-ConformanceMissingAws and
 #   Get-ConformanceAwsMistakes, and gives every lease CLI run a default AGENTSPACE_AWS_CMD (below).
+#   E1.15-T02-S14 (#0585; D210 Y4) has those stand-ins take the call that names a lease's host too, with an answer of its
+#   own (New-ConformanceAwsStandIn -NameAnswer), and has Add-ConformanceReadyHost give each record an instance ID.
 #
 # The provisioning-run tripwire (E0.07-T04-S01, D48, D54; docs/driver.md, "Conformance cases for
 # v0.07", pin P12). Under D48 a lease CLI that places a lease for a project whose host is not ready can
@@ -68,15 +70,21 @@
 #
 # The AWS stand-in (E1.12-T01-S01, #0502; D187, D188). From v1.12 `create`, `renew`, `touch` and every `--wait` check the
 # caller's sign-in: one `aws sts get-caller-identity --region <region> --output json`, started as AGENTSPACE_AWS_CMD
-# names it. A home's AWS files name nothing, so without a stand-in each such command would fail with sign_in_expired,
+# names it. From v1.15 (#0585; D210 Y4) a `create` whose lease is `ready` then names the lease's host with one more call:
+# `aws ec2 create-tags --region <region> --output json --resources <instance> --tags`, and one argument for each tag.
+# A home's AWS files name nothing, so without a stand-in each such command would fail with sign_in_expired,
 # and an unset variable would start the real AWS CLI. So every lease CLI run the harness starts also gets
-# AGENTSPACE_AWS_CMD set to a third program in the home, tripwire\aws-default.cmd, which answers that call with a made-up
-# document and exit 0.
+# AGENTSPACE_AWS_CMD set to a third program in the home, tripwire\aws-default.cmd, which answers the first call with a
+# made-up document, the second with nothing, and each with exit 0.
 # - A check MAY name another value through -Environment, and MUST NOT name an empty value or $null (this throws),
 #   since either would start the real AWS CLI.
-# - Every AWS stand-in this file makes takes only the call above, and records one line a start: its arguments, and never
-#   a variable or a value of one. Any other call is a mistake: it is recorded, the stand-in exits 1, and
+# - Every AWS stand-in this file makes takes only the two calls above, and records one line a start: its arguments, and
+#   never a variable or a value of one. Any other call is a mistake: it is recorded, the stand-in exits 1, and
 #   Remove-ConformanceHome reports FAIL by count.
+# - The naming call is taken only in its whole form: `--tags` is followed by `Key=Name,Value=agentspace - project: ...` and
+#   `Key=agentspace,Value=true`, or by the second alone, each one argument, and by nothing else. A tag that came apart at
+#   its `=`, `,` or spaces, which cmd.exe does to one that is not quoted, is a mistake. The rest of the name is a check's
+#   to compare, with what console-name-common.ps1 says the name is.
 # - No file in the home holds the stand-in's account ID as one text, so a check can search a whole home for it.
 # - A stand-in with another answer is made with New-ConformanceAwsStandIn, and read with Get-ConformanceAwsStandInCalls.
 # - A route that starts the lease CLI without Invoke-ConformanceProgram MUST give it Get-ConformanceDefaultAws itself, or
@@ -296,6 +304,10 @@ $script:ConformanceDefaultAwsName = 'default'
 # a home and a check can search the home for it.
 $script:ConformanceAwsAccountPieces = @('1111', '2222', '3333')
 
+# The made-up instance ID of every host record these checks seed `ready`, of the form state.md gives. A `ready` lease's
+# host is named by its record's instance ID (D210 Y4), and a record with none makes the create warn on stderr.
+$script:ConformanceInstanceId = 'i-1234567890abcdef0'
+
 # The stand-ins' answers other than `works`, by name: the line each writes to stderr and its exit code. The texts are the
 # AWS CLI's. The first three are an expired or missing sign-in (lease-api.md, "The sign-in check"; driver.md,
 # check_sign_in), and none of the others is one: the last four hold the word `expired` in a text that names a
@@ -312,6 +324,14 @@ $script:ConformanceAwsFailures = [ordered]@{
   'signature-upper'   = @{ Exit = 254; Text = 'AN ERROR OCCURRED (SIGNATUREDOESNOTMATCH): SIGNATURE EXPIRED: 20261222T120000Z IS NOW EARLIER THAN 20261222T121500Z' }
 }
 
+# The stand-ins' answers other than `works` and `hang` to the call that names a lease's host, in the same form. A refusal
+# names an instance and an account, as AWS's own does, so that a check can see that neither reaches the command's output;
+# the account is in the stand-in's three pieces.
+$script:ConformanceAwsNameFailures = [ordered]@{
+  'refused' = @{ Exit = 254; Text = "An error occurred (UnauthorizedOperation) when calling the CreateTags operation: User arn:aws:iam::%AsA%%AsB%%AsC%:user/stand-in is not authorized to tag instance/$($script:ConformanceInstanceId)" }
+  'expired' = @{ Exit = 255; Text = 'Your session has expired. Please reauthenticate using ''aws login''.' }
+}
+
 # The folder the AWS stand-ins and their records are in: the tripwires' folder, outside the profile.
 function Get-ConformanceAwsDir {
   param([Parameter(Mandatory)]$ConformanceHome)
@@ -319,8 +339,9 @@ function Get-ConformanceAwsDir {
 }
 
 # Makes an AWS stand-in in the home, tripwire\aws-<Name>.cmd, and returns its full path. Each start appends the raw %* of
-# the call to aws-<Name>-calls.txt beside it. A call that is not `sts get-caller-identity --region <one value> --output
-# json` appends one line to aws-unexpected.txt and exits 1. To that call it answers:
+# the call to aws-<Name>-calls.txt beside it, so the file holds the calls in their order. A call that is neither
+# `sts get-caller-identity --region <one value> --output json` nor the naming call in the header's form appends one line to
+# aws-unexpected.txt and exits 1. To the first it answers:
 # - `works`: a made-up caller identity on stdout, exit 0;
 # - a name of $script:ConformanceAwsFailures: that line on stderr and that exit code;
 # - `hang`: it starts a pwsh child that writes its process ID and start time to the file
@@ -329,6 +350,17 @@ function Get-ConformanceAwsDir {
 # one after another, so a stand-in with -WorksFirst MUST NOT be shared by commands that run at once.
 # -BeforeAnswer is PowerShell text that a pwsh child runs, its output dropped, each time before -Answer is given, for a
 # check that changes the home while the command waits on the stand-in.
+# The naming call has an answer of its own, -NameAnswer, and takes nothing from -Answer, -WorksFirst or -BeforeAnswer:
+# - `works`: nothing, exit 0;
+# - a name of $script:ConformanceAwsNameFailures: that line on stderr and that exit code;
+# - `hang`: as above, its child's file being Get-ConformanceAwsStandInChildPath's for the name `<Name>-naming`.
+#
+# How cmd.exe hands the naming call to the script. The program starts the script as `cmd.exe /e:ON /v:OFF /d /c ""<script>"
+# <arguments>"` (Rust's std::process::Command), and an argument with any character but a letter, a digit and #$*+-./:?@\_
+# is put in double quotes. So the two tags are in quotes and the rest are bare, and %* holds:
+#   ec2 create-tags --region <r> --output json --resources <i> --tags "Key=Name,Value=agentspace - ..." "Key=agentspace,Value=true"
+# cmd.exe splits a script's arguments at spaces, tabs, `,`, `;` and `=` outside quotes, so each tag is one argument, and
+# after nine shifts %~1 and %~2 are the tags without their quotes. Unquoted, %~1 would be `Key`. `shift` leaves %* as it is.
 # A name is letters, digits and hyphens.
 function New-ConformanceAwsStandIn {
   param(
@@ -336,10 +368,12 @@ function New-ConformanceAwsStandIn {
     [Parameter(Mandatory)][string]$Name,
     [string]$Answer = 'works',
     [ValidateRange(0, 9)][int]$WorksFirst = 0,
-    [string]$BeforeAnswer = ''
+    [string]$BeforeAnswer = '',
+    [string]$NameAnswer = 'works'
   )
   if ($Name -cnotmatch '\A[A-Za-z0-9-]+\z') { throw 'Refusing an AWS stand-in name that is not letters, digits and hyphens.' }
   if ($Answer -cne 'works' -and $Answer -cne 'hang' -and -not $script:ConformanceAwsFailures.Contains($Answer)) { throw "There is no AWS stand-in answer '$Answer'." }
+  if ($NameAnswer -cne 'works' -and $NameAnswer -cne 'hang' -and -not $script:ConformanceAwsNameFailures.Contains($NameAnswer)) { throw "There is no AWS stand-in answer '$NameAnswer' to the naming call." }
   $dir = Get-ConformanceAwsDir -ConformanceHome $ConformanceHome
   New-Item -ItemType Directory -Force -Path (Assert-ConformancePath -ConformanceHome $ConformanceHome -Path $dir) | Out-Null
   $pwshExe = [Diagnostics.Process]::GetCurrentProcess().MainModule.FileName
@@ -348,6 +382,7 @@ function New-ConformanceAwsStandIn {
   $lines.Add('@echo off')
   $lines.Add('setlocal DisableDelayedExpansion')
   $lines.Add(">>`"%~dp0aws-$Name-calls.txt`" echo(%*")
+  $lines.Add('if "%~1"=="ec2" goto naming')
   $lines.Add('if not "%~1"=="sts" goto mistake')
   $lines.Add('if not "%~2"=="get-caller-identity" goto mistake')
   $lines.Add('if not "%~3"=="--region" goto mistake')
@@ -368,31 +403,70 @@ function New-ConformanceAwsStandIn {
   if ($Answer -ceq 'works') {
     $lines.Add('goto works')
   } elseif ($Answer -ceq 'hang') {
-    $child = @(
-      '$self = Get-Process -Id $PID',
-      "[IO.File]::WriteAllText((Join-Path `$PSScriptRoot 'aws-$Name-child.txt'), (`"`$PID `" + `$self.StartTime.ToFileTimeUtc()))",
-      'Start-Sleep -Seconds 600') -join "`n"
-    [IO.File]::WriteAllBytes((Assert-ConformancePath -ConformanceHome $ConformanceHome -Path (Join-Path $dir "aws-$Name-child.ps1")), $utf8.GetBytes($child + "`n"))
-    $lines.Add("`"$pwshExe`" -NoProfile -NonInteractive -File `"%~dp0aws-$Name-child.ps1`"")
-    $lines.Add('exit /b 255')
+    foreach ($line in (Get-ConformanceAwsHangLines -ConformanceHome $ConformanceHome -Name $Name)) { $lines.Add($line) }
   } else {
     $failure = $script:ConformanceAwsFailures[$Answer]
     $lines.Add(">&2 echo($($failure.Text)")
     $lines.Add("exit /b $($failure.Exit)")
   }
   $a, $b, $c = $script:ConformanceAwsAccountPieces
+  $pieces = @("set `"AsA=$a`"", "set `"AsB=$b`"", "set `"AsC=$c`"")
   $lines.Add(':works')
-  $lines.Add("set `"AsA=$a`"")
-  $lines.Add("set `"AsB=$b`"")
-  $lines.Add("set `"AsC=$c`"")
+  foreach ($line in $pieces) { $lines.Add($line) }
   $lines.Add('echo({"UserId": "AIDASTANDIN", "Account": "%AsA%%AsB%%AsC%", "Arn": "arn:aws:iam::%AsA%%AsB%%AsC%:user/stand-in"}')
   $lines.Add('exit /b 0')
+  # The naming call: its first nine arguments, then one or two tags, whole, and nothing more.
+  $prefix = 'Key=Name,Value=agentspace - project: '
+  $mark = 'Key=agentspace,Value=true'
+  $lines.Add(':naming')
+  $lines.Add('if not "%~2"=="create-tags" goto mistake')
+  $lines.Add('if not "%~3"=="--region" goto mistake')
+  $lines.Add('if "%~4"=="" goto mistake')
+  $lines.Add('if not "%~5"=="--output" goto mistake')
+  $lines.Add('if not "%~6"=="json" goto mistake')
+  $lines.Add('if not "%~7"=="--resources" goto mistake')
+  $lines.Add('if "%~8"=="" goto mistake')
+  $lines.Add('if not "%~9"=="--tags" goto mistake')
+  for ($n = 1; $n -le 9; $n++) { $lines.Add('shift') }
+  $lines.Add("if `"%~1`"==`"$mark`" goto lasttag")
+  $lines.Add('set "AsT=%~1"')
+  $lines.Add('if not defined AsT goto mistake')
+  $lines.Add("if not `"%AsT:~0,$($prefix.Length)%`"==`"$prefix`" goto mistake")
+  $lines.Add('shift')
+  $lines.Add("if not `"%~1`"==`"$mark`" goto mistake")
+  $lines.Add(':lasttag')
+  $lines.Add('if not "%~2"=="" goto mistake')
+  if ($NameAnswer -ceq 'works') {
+    $lines.Add('exit /b 0')
+  } elseif ($NameAnswer -ceq 'hang') {
+    foreach ($line in (Get-ConformanceAwsHangLines -ConformanceHome $ConformanceHome -Name "$Name-naming")) { $lines.Add($line) }
+  } else {
+    $failure = $script:ConformanceAwsNameFailures[$NameAnswer]
+    foreach ($line in $pieces) { $lines.Add($line) }
+    $lines.Add(">&2 echo($($failure.Text)")
+    $lines.Add("exit /b $($failure.Exit)")
+  }
   $lines.Add(':mistake')
   $lines.Add(">>`"%~dp0aws-unexpected.txt`" echo($Name")
   $lines.Add('exit /b 1')
   $path = Join-Path $dir "aws-$Name.cmd"
   [IO.File]::WriteAllBytes((Assert-ConformancePath -ConformanceHome $ConformanceHome -Path $path), [Text.Encoding]::ASCII.GetBytes((($lines -join "`r`n") + "`r`n")))
   return (Assert-ConformancePath -ConformanceHome $ConformanceHome -Path $path)
+}
+
+# The lines of a stand-in that answers nothing, for New-ConformanceAwsStandIn: a pwsh child, whose script this writes, says
+# in aws-<Name>-child.txt who it is and sleeps 600 seconds.
+function Get-ConformanceAwsHangLines {
+  param([Parameter(Mandatory)]$ConformanceHome, [Parameter(Mandatory)][string]$Name)
+  $dir = Get-ConformanceAwsDir -ConformanceHome $ConformanceHome
+  $child = @(
+    '$self = Get-Process -Id $PID',
+    "[IO.File]::WriteAllText((Join-Path `$PSScriptRoot 'aws-$Name-child.txt'), (`"`$PID `" + `$self.StartTime.ToFileTimeUtc()))",
+    'Start-Sleep -Seconds 600') -join "`n"
+  [IO.File]::WriteAllBytes((Assert-ConformancePath -ConformanceHome $ConformanceHome -Path (Join-Path $dir "aws-$Name-child.ps1")), [Text.UTF8Encoding]::new($false).GetBytes($child + "`n"))
+  $pwshExe = [Diagnostics.Process]::GetCurrentProcess().MainModule.FileName
+  "`"$pwshExe`" -NoProfile -NonInteractive -File `"%~dp0aws-$Name-child.ps1`""
+  'exit /b 255'
 }
 
 # The calls an AWS stand-in recorded, in order, each as its arguments in one line, with the quotes around an argument
@@ -412,7 +486,7 @@ function Get-ConformanceAwsStandInChildPath {
   Join-Path (Get-ConformanceAwsDir -ConformanceHome $ConformanceHome) "aws-$Name-child.txt"
 }
 
-# How many starts of any AWS stand-in of this home were not the sign-in check's call.
+# How many starts of any AWS stand-in of this home were neither the sign-in check's call nor the naming call.
 function Get-ConformanceAwsMistakes {
   param([Parameter(Mandatory)]$ConformanceHome)
   $marker = Join-Path (Get-ConformanceAwsDir -ConformanceHome $ConformanceHome) 'aws-unexpected.txt'
@@ -943,11 +1017,12 @@ function Remove-ConformanceHome {
     Write-ConformanceResult -Name 'Remove-ConformanceHome: No ssh was started without a stand-in' -Status FAIL `
       -Reason "A program started the ssh tripwire $sshStarts time(s): a check reached an ssh connection without naming its own AGENTSPACE_SSH_CMD stand-in"
   }
-  # And an AWS stand-in asked for anything but the sign-in check's call (D188). Counted and reported by number alone.
+  # And an AWS stand-in asked for anything but the sign-in check's call and the naming call (D188, D210). Counted and
+  # reported by number alone.
   $awsMistakes = Get-ConformanceAwsMistakes -ConformanceHome $ConformanceHome
   if ($awsMistakes -gt 0) {
-    Write-ConformanceResult -Name 'Remove-ConformanceHome: The AWS stand-in was asked only for the sign-in check' -Status FAIL `
-      -Reason "An AWS stand-in was started $awsMistakes time(s) with a call that is not 'sts get-caller-identity --region <region> --output json'"
+    Write-ConformanceResult -Name 'Remove-ConformanceHome: The AWS stand-in was asked only for the sign-in check and a host''s name' -Status FAIL `
+      -Reason "An AWS stand-in was started $awsMistakes time(s) with a call that is neither 'sts get-caller-identity --region <region> --output json' nor the ec2 create-tags call that names a host"
   }
   # A home this run locked is emptied while the lock is held, so no sweep takes it meanwhile, and the lock is
   # then released for the removal below (D147 E3). A home with no lock of this run's, one whose lock could not be
@@ -997,8 +1072,10 @@ function Assert-ConformancePath {
 # `unsatisfiable` with `no_capacity` for a supported create of every project, swimcoach included
 # (a missing hosts.json reads as a registry with no records, D128), so a case that expects `ready`
 # for project P needs a host record for P in state `ready`. Place reads a ready record's `project`,
-# `stack`, `state` and, from v0.09, `instance_type`, and makes no AWS call, so the record carries no
-# instance_id.
+# `stack`, `state` and, from v0.09, `instance_type`, and makes no AWS call.
+# From v1.15 (#0585; D210 Y4) a create that answers `ready` then names the host by its record's
+# `instance_id`, and warns on stderr when the record has none, so each record added carries the made-up
+# $script:ConformanceInstanceId; -NoInstanceId leaves it out, for a case about such a record.
 # It never touches projects.json: a seeded record is not a project list entry.
 #
 # - Each name is normalized as the contract normalizes a project (trimmed, lower case) and MUST match
@@ -1023,7 +1100,7 @@ function Assert-ConformancePath {
 #   A case about F1 itself passes -NoHolder.
 # Returns the names it added, as an array (empty when none).
 function Add-ConformanceReadyHost {
-  param([Parameter(Mandatory)]$ConformanceHome, [Parameter(Mandatory)][string[]]$Project, [switch]$NoInstanceType, [switch]$NoHolder, [string]$StateDir)
+  param([Parameter(Mandatory)]$ConformanceHome, [Parameter(Mandatory)][string[]]$Project, [switch]$NoInstanceType, [switch]$NoInstanceId, [switch]$NoHolder, [string]$StateDir)
   $dir = Join-Path $ConformanceHome.UserProfile '.agentspace'
   $path = Join-Path $dir 'hosts.json'
   $records = [System.Collections.Generic.List[object]]::new()
@@ -1044,6 +1121,7 @@ function Add-ConformanceReadyHost {
     if ($p -cnotmatch '\A[a-z0-9]([a-z0-9-]{0,30}[a-z0-9])?\z') { throw "Refusing to seed a host for a project that is not a normalized project name: '$p'." }
     if (@($records | Where-Object { $_['project'] -ceq $p }).Count -gt 0) { continue }
     $rec = [ordered]@{ project = $p; stack = "agentspace-host-$p"; state = 'ready' }
+    if (-not $NoInstanceId) { $rec['instance_id'] = $script:ConformanceInstanceId }
     if (-not $NoInstanceType) { $rec['instance_type'] = 'm9g.xlarge' }
     $records.Add($rec)
     $added.Add($p)

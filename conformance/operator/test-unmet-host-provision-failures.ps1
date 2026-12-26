@@ -50,9 +50,10 @@ $deployFailed = 'Stack deploy failed; see the stack events in the console.'
 $signInReason = $script:HpSignIn.Substring('agentspace: '.Length)
 # A stack that does not exist is created: the existence check, the read of the linux/arm64 image's public parameter
 # (dev lead, 2026-11-28, for v1.0-T00, pin L2), the deploy and the read of the stack. One that exists is updated, with
-# no read of the image.
-$stackNew = @('aws cloudformation describe-stacks', 'aws ssm get-parameter', 'aws cloudformation deploy', 'aws cloudformation describe-stacks')
-$stackOld = @('aws cloudformation describe-stacks', 'aws cloudformation deploy', 'aws cloudformation describe-stacks')
+# no read of the image. Either deploy, once it has succeeded, is followed by the call that names the host in the EC2 console
+# (E1.15-T02-S14, #0585).
+$stackNew = @('aws cloudformation describe-stacks', 'aws ssm get-parameter', 'aws cloudformation deploy', 'aws cloudformation describe-stacks', 'aws ec2 create-tags')
+$stackOld = @('aws cloudformation describe-stacks', 'aws cloudformation deploy', 'aws cloudformation describe-stacks', 'aws ec2 create-tags')
 $dsc = 'aws ec2 describe-instances'
 # The one read a provisioning run makes after its cloudformation deploy failed with AWS's refusal (D193 X6). The
 # stand-in answers it with nothing unless a case answers it, so no `deploy aws` line is written here; the line is

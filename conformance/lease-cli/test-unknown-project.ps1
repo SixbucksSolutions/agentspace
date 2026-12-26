@@ -37,6 +37,7 @@ $ErrorActionPreference = 'Stop'
 . (Join-Path $PSScriptRoot 'lease-check-support.ps1')
 . (Join-Path $PSScriptRoot 'provision-standin.ps1')
 . (Join-Path $PSScriptRoot 'lease-platform-common.ps1')
+. (Join-Path $PSScriptRoot '..\console-name-common.ps1')
 Assert-ConformanceCanRun
 
 $script:UkProject = 'conf'
@@ -232,14 +233,18 @@ foreach ($arm in @(
     @{ Id = 'KP2'; What = 'and no project list'; List = $null; Plants = 'plant up4-list-alone' }
     @{ Id = 'KP3'; What = 'beside a project list that is not valid'; List = '{not json'; Plants = 'no plant: the registry is read first, so this project''s list is never opened' })) {
   $sub = $arm
-  Use-PvLab -Name "$($sub.Id) ($stays): A create for an unlisted project that has a ready host on the lease's platform, $($sub.What), is served: exit 0 and a ready lease ($($sub.Plants))" -Body {
+  Use-PvLab -Name "$($sub.Id) ($stays): A create for an unlisted project that has a ready host on the lease's platform, $($sub.What), is served: exit 0 and a ready lease, after the sign-in check's call and the one that names its host ($($sub.Plants))" -Body {
     param($lab)
     [void](Add-ConformanceReadyHost -ConformanceHome $lab -Project $script:UkProject)
     if ($null -ne $sub.List) { Write-PvText -Lab $lab -Path (Get-PvProjectsPath $lab) -Text $sub.List }
     $made = Invoke-UkCommand -Lab $lab -Arguments @('create', '--project', $script:UkProject)
     $p = Get-ConformanceSuccessProblems -Run $made.Run
     if ($made.Run.Json -isnot [hashtable] -or $made.Run.Json['state'] -cne 'ready') { $p.Add("The create printed no ready lease: $(Format-CcRun $made.Run)") }
-    foreach ($x in (Get-UkCallProblems -Lab $lab -Count 1)) { $p.Add($x) }
+    # The second call names the lease's host (#0585; D210 Y4), which has no number, since no list that can be read has the project.
+    foreach ($x in (Get-UkCallProblems -Lab $lab -Count 2)) { $p.Add($x) }
+    $calls = Get-ConformanceAwsStandInCalls -ConformanceHome $lab -Name 'uk'
+    $naming = Get-CnCallLine -InstanceId $script:ConformanceInstanceId -Project $script:UkProject -Platform 'linux/arm64'
+    if ($calls.Count -ne 2 -or $calls[1] -cne $naming) { $p.Add('The second call is not the one that names the lease''s host') }
     foreach ($x in (Get-PvNoStartProblems -StandIn $made.StandIn)) { $p.Add($x) }
     return , $p
   }

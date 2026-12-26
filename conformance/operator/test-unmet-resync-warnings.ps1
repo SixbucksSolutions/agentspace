@@ -74,7 +74,8 @@ function Get-RwShape([int]$Warnings) { $stepsHead + (',resync warning' * $Warnin
 # install fails.
 function Get-RwWant([bool]$Ready, [switch]$UpToInstall) {
   $stack = if ($Ready) { @('aws cloudformation describe-stacks', 'aws cloudformation deploy', 'aws cloudformation describe-stacks') } else { @('aws cloudformation describe-stacks', 'aws ssm get-parameter', 'aws cloudformation deploy', 'aws cloudformation describe-stacks') }
-  $want = $stack + @(1..4 | ForEach-Object { $dsc }) + @('ssh:sync', 'scp', 'scp', 'ssh:sync') + $script:HpPatchWaitSequence + @('ssh:sync', 'scp', 'ssh:sync', 'ssh:push') + @(1..2 | ForEach-Object { $dsc }) + @('ssh:bootstrap') + @(1..2 | ForEach-Object { $dsc })
+  # Once the deploy has succeeded, one call names the host in the EC2 console.
+  $want = $stack + @('aws ec2 create-tags') + @(1..4 | ForEach-Object { $dsc }) + @('ssh:sync', 'scp', 'scp', 'ssh:sync') + $script:HpPatchWaitSequence + @('ssh:sync', 'scp', 'ssh:sync', 'ssh:push') + @(1..2 | ForEach-Object { $dsc }) + @('ssh:bootstrap') + @(1..2 | ForEach-Object { $dsc })
   if ($UpToInstall) { return @($want + @('ssh:sync', 'scp', 'scp', 'ssh:sync')) }
   @($want + @('ssh:sync', 'scp', 'scp', 'ssh:sync', 'scp') + $script:HpPatchWaitSequence + @('ssh:sync', 'scp', 'ssh:sync', 'ssh:push'))
 }

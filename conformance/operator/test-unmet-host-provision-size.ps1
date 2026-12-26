@@ -49,6 +49,8 @@ $oldTime = '2026-01-01T00:00:00Z'
 $ec2Error = 'An error occurred (UnauthorizedOperation) when calling the DescribeInstances operation: You are not authorized to perform this operation.'
 $deployFailed = 'Stack deploy failed; see the stack events in the console.'
 $dsc = 'aws ec2 describe-instances'
+# The call that names the host in the EC2 console, after a deploy that succeeded and after a placing step that made a lease ready.
+$tag = 'aws ec2 create-tags'
 # The last ssh of each is row 6a, Codex's rules, which runs with no CLAUDE.md too (#0530).
 $syncCalls = @('ssh:sync', 'scp', 'scp', 'ssh:sync') + $script:HpPatchWaitSequence + @('ssh:sync')
 # The resync's sync: the same, with the one scp that reads back the install's warnings right after the install and
@@ -183,8 +185,8 @@ function Test-SzType($C) {
     $p = New-HpProblems
     Add-HpRunProblems $p $r 1
     # The deploy makes the existence check first, and a stack the run creates is given its platform's image, read once
-    # after the check (pin L2).
-    $wantSeq = if ($kind -eq 'new') { @('aws cloudformation describe-stacks', 'aws ssm get-parameter', 'aws cloudformation deploy', 'aws cloudformation describe-stacks', $dsc) } else { @('aws cloudformation describe-stacks', 'aws cloudformation deploy', 'aws cloudformation describe-stacks', $dsc) }
+    # after the check (pin L2). A deploy that succeeded is followed by the call that names the host.
+    $wantSeq = if ($kind -eq 'new') { @('aws cloudformation describe-stacks', 'aws ssm get-parameter', 'aws cloudformation deploy', 'aws cloudformation describe-stacks', $tag, $dsc) } else { @('aws cloudformation describe-stacks', 'aws cloudformation deploy', 'aws cloudformation describe-stacks', $tag, $dsc) }
     if (((Get-HpSequence $calls) -join ',') -cne ($wantSeq -join ',')) { $p.Add("The calls are not the deploy's and the start's up to its failure ($($calls.Count) calls)") }
     foreach ($m in (Get-SzDeployProblems $calls $kind $C.Want $h)) { $p.Add($m) }
     Write-HpProblems "type: $($C.N): the deploy passes $(if ($C.Want) { "InstanceType=$($C.Want)" } else { 'no InstanceType' })" $p
@@ -634,8 +636,8 @@ function Test-SzPlace($C) {
 
     if ($C.Full) {
       $p = New-HpProblems
-      $wantSeq = @('aws cloudformation describe-stacks', 'aws cloudformation deploy', 'aws cloudformation describe-stacks') + @(1..4 | ForEach-Object { $dsc }) + $syncCalls + @($dsc, $dsc, 'ssh:bootstrap') + @($dsc, $dsc) + $resyncCalls
-      if (((Get-HpSequence $calls) -join ',') -cne ($wantSeq -join ',')) { $p.Add("The calls are not every step of the run: the deploy, the start, sync, the start again, bootstrap, then the start again and sync again, the resync ($($calls.Count) calls)") }
+      $wantSeq = @('aws cloudformation describe-stacks', 'aws cloudformation deploy', 'aws cloudformation describe-stacks', $tag) + @(1..4 | ForEach-Object { $dsc }) + $syncCalls + @($dsc, $dsc, 'ssh:bootstrap') + @($dsc, $dsc) + $resyncCalls + @($tag)
+      if (((Get-HpSequence $calls) -join ',') -cne ($wantSeq -join ',')) { $p.Add("The calls are not every step of the run: the deploy, the start, sync, the start again, bootstrap, then the start again and sync again, the resync, with the call that names the host after the deploy and again after the lease was placed ($($calls.Count) calls)") }
       foreach ($call in $calls) {
         $sn = Get-HpSnapshotText $s $call['n']
         $rc = if ($sn) { Get-HpRecordFromText $sn 'agentspace' } else { $null }
@@ -645,7 +647,7 @@ function Test-SzPlace($C) {
       if ($dc) { $rd = Get-HpRecordFromText (Get-HpSnapshotText $s $dc['n']) 'agentspace'; if ($null -eq $rd -or $rd.ContainsKey('instance_type')) { $p.Add('The record held a type while the stack''s type was changing') } }
       $lastLine = if ($lines.Count -gt 0) { $lines[-1] } else { '' }
       if ($lastLine -like '*gh in on this host once*') { $p.Add('The sign-in line was printed for a host that was already ready') }
-      Write-HpProblems "resize: a resize on a ready host runs every step (deploy, start, sync, bootstrap, resync, record, place), its record ready at every call, with no type while the stack's changes" $p
+      Write-HpProblems "resize: a resize on a ready host runs every step (deploy, start, sync, bootstrap, resync, record, place) and names the host after the deploy and after the placing, its record ready at every call, with no type while the stack's changes (plants nt2-run-unnamed, nt3-deploy-unnamed)" $p
     }
   }
 }

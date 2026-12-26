@@ -25,17 +25,23 @@
 #
 # The cases:
 #   SI1 to SI11   An expired or missing sign-in: `sign_in_expired`, the pinned message, and nothing written.
-#   SG1 to SG5    A sign-in that works: the command as without the check, and exactly one call, for the current region.
+#   SG1 to SG5    A sign-in that works: the command as without the check, and exactly one check, for the current region.
 #   OF1 to OF8    A check that fails for any other reason, or does not end: the command goes on, and says nothing.
 #   NC1 to NC6    The commands that make no check.
 #   W1 to W7      A `--wait`: when it checks again, and what it does when the sign-in has expired by then.
 #   AI1           The account ID the check's call answers is in no output and no file.
+#
+# From v1.15 (#0585; D210 Y4) a `create` whose lease is `ready` makes one call more, after the check: the one that names the lease's
+# host. The stand-in answers it by itself, whatever it answers to the check, and records it, so a case whose create is `ready`
+# counts it too (Get-SiCallProblems -Named). What the call holds, and what a create does when it fails, is
+# test-host-name-tags.ps1's.
 
 $ErrorActionPreference = 'Stop'
 . (Join-Path $PSScriptRoot 'harness.ps1')
 . (Join-Path $PSScriptRoot 'lease-cli-common.ps1')
 . (Join-Path $PSScriptRoot 'lease-check-support.ps1')
 . (Join-Path $PSScriptRoot 'provision-standin.ps1')
+. (Join-Path $PSScriptRoot '..\console-name-common.ps1')
 Assert-ConformanceCanRun
 
 $script:SiProject = 'conf'
@@ -78,11 +84,18 @@ function Get-SiMapProblems {
   return , $p
 }
 
-# The problems with the calls an AWS stand-in recorded: $Count of them, each the sign-in check's for $Region.
+# The problems with the calls an AWS stand-in recorded: $Count of them, each the sign-in check's for $Region. With -Named the first
+# command was a `create` that answered `ready`, so the call that names its host comes right after the first check, and no other. No
+# case here has a project list, so the host has no number, and its record names no region, so the call goes to us-east-2.
 function Get-SiCallProblems {
-  param([Parameter(Mandatory)]$Lab, [Parameter(Mandatory)][string]$Name, [Parameter(Mandatory)][int]$Count, [string]$Region = 'us-east-2')
+  param([Parameter(Mandatory)]$Lab, [Parameter(Mandatory)][string]$Name, [Parameter(Mandatory)][int]$Count, [string]$Region = 'us-east-2', [switch]$Named)
   $p = New-SiProblems
   $calls = Get-ConformanceAwsStandInCalls -ConformanceHome $Lab -Name $Name
+  if ($Named) {
+    $naming = Get-CnCallLine -InstanceId $script:ConformanceInstanceId -Project $script:SiProject -Platform 'linux/arm64'
+    if ($calls.Count -lt 2 -or $calls[1] -cne $naming) { $p.Add('The call after the first check is not the one that names the lease''s host') }
+    $calls = @(for ($i = 0; $i -lt $calls.Count; $i++) { if ($i -ne 1) { $calls[$i] } })
+  }
   if ($calls.Count -ne $Count) { $p.Add("The sign-in was checked $($calls.Count) time(s), not $Count") }
   $want = "sts get-caller-identity --region $Region --output json"
   $wrong = @($calls | Where-Object { $_ -cne $want })
@@ -256,14 +269,14 @@ Use-PvLab -Name "SI11 ($expired; D188 L2): With an expired session and a release
 
 $works = 'lease-api.md#the-sign-in-check; driver.md#check_sign_in'
 
-Use-PvLab -Name "SG1 ($works): With a sign-in that works, a create prints its ready lease as before, after exactly one call, sts get-caller-identity for us-east-2 (plant pl18-no-check)" -Body {
+Use-PvLab -Name "SG1 ($works): With a sign-in that works, a create prints its ready lease as before, after exactly one check, sts get-caller-identity for us-east-2, and the call that names its host (plants pl18-no-check, nt1-create-unnamed)" -Body {
   param($lab)
   Set-SiHeldHost -Lab $lab
   $run = New-PvStandIn -Lab $lab -Name 'run'
   $aws = New-ConformanceAwsStandIn -ConformanceHome $lab -Name 'si'
   $r = Invoke-PvLease -Lab $lab -Arguments @('create', '--project', $script:SiProject) -StandIn $run -EnvVars @{ AGENTSPACE_AWS_CMD = $aws }
   $p = Get-SiSuccessProblems -Run $r -State 'ready'
-  foreach ($x in (Get-SiCallProblems -Lab $lab -Name 'si' -Count 1)) { $p.Add($x) }
+  foreach ($x in (Get-SiCallProblems -Lab $lab -Name 'si' -Count 1 -Named)) { $p.Add($x) }
   return , $p
 }
 
@@ -295,7 +308,7 @@ Use-PvLab -Name "SG4 ($works): With a sign-in that works, a get --wait of a read
   return , $p
 }
 
-Use-PvLab -Name "SG5 ($works, the current region; state.md#the-regions-file): With a regions.json whose current region is us-east-1, a create asks us-east-1 (plant pl18-no-check)" -Body {
+Use-PvLab -Name "SG5 ($works, the current region; state.md#the-regions-file): With a regions.json whose current region is us-east-1, a create asks us-east-1, and names its host in the host's own region, us-east-2 (plants pl18-no-check, nt1-create-unnamed)" -Body {
   param($lab)
   Set-SiHeldHost -Lab $lab
   Write-PvText -Lab $lab -Path (Join-Path $lab.UserProfile '.agentspace\regions.json') -Text "{`n  `"version`": 0,`n  `"current`": `"us-east-1`",`n  `"networks`": []`n}`n"
@@ -304,7 +317,7 @@ Use-PvLab -Name "SG5 ($works, the current region; state.md#the-regions-file): Wi
   $r = Invoke-PvLease -Lab $lab -Arguments @('create', '--project', $script:SiProject) -StandIn $run -EnvVars @{ AGENTSPACE_AWS_CMD = $aws }
   $p = New-SiProblems
   if ($r.ExitCode -ne 0 -or $r.Stderr) { $p.Add("The create did not succeed in silence: $(Format-CcRun $r)") }
-  foreach ($x in (Get-SiCallProblems -Lab $lab -Name 'si' -Count 1 -Region 'us-east-1')) { $p.Add($x) }
+  foreach ($x in (Get-SiCallProblems -Lab $lab -Name 'si' -Count 1 -Region 'us-east-1' -Named)) { $p.Add($x) }
   return , $p
 }
 
@@ -333,26 +346,31 @@ foreach ($arm in @(
     @{ Id = 'OF5'; Answer = 'signature'; What = 'Signature expired'; Kept = 'Signature expired' }
     @{ Id = 'OF6'; Answer = 'signature-upper'; What = 'SIGNATURE EXPIRED in capital letters'; Kept = 'SIGNATURE EXPIRED' })) {
   $sub = $arm
-  Use-PvLab -Name "$($sub.Id) ($other): A create whose check answers $($sub.What) goes on: exit 0, the ready lease, an empty stderr and the answer kept nowhere (plants pl18-no-check, pl21-all-expired)" -Body {
+  Use-PvLab -Name "$($sub.Id) ($other): A create whose check answers $($sub.What) goes on: exit 0, the ready lease, an empty stderr and the answer kept nowhere (plants pl18-no-check, pl21-all-expired, nt1-create-unnamed)" -Body {
     param($lab)
     Set-SiHeldHost -Lab $lab
     $run = New-PvStandIn -Lab $lab -Name 'run'
     $aws = New-ConformanceAwsStandIn -ConformanceHome $lab -Name 'si' -Answer $sub.Answer
     $r = Invoke-PvLease -Lab $lab -Arguments @('create', '--project', $script:SiProject) -StandIn $run -EnvVars @{ AGENTSPACE_AWS_CMD = $aws }
     $p = Get-SiSuccessProblems -Run $r -State 'ready'
-    foreach ($x in (Get-SiCallProblems -Lab $lab -Name 'si' -Count 1)) { $p.Add($x) }
+    foreach ($x in (Get-SiCallProblems -Lab $lab -Name 'si' -Count 1 -Named)) { $p.Add($x) }
     if (Test-SiHomeHolds -Lab $lab -Text $sub.Kept) { $p.Add('A file of the home holds what the call answered') }
     return , $p
   }
 }
 
-Use-PvLab -Name "OF7 ($other; D188 L1): With AGENTSPACE_AWS_CMD naming a program that cannot be run, a create goes on: exit 0, the ready lease and an empty stderr (plant pl21-all-expired)" -Body {
+Use-PvLab -Name "OF7 ($other; D188 L1): With AGENTSPACE_AWS_CMD naming a program that cannot be run, a create goes on: exit 0, the ready lease, and on stderr only the one line that its host could not be named (plants pl21-all-expired, nt1-create-unnamed)" -Body {
   param($lab)
   Set-SiHeldHost -Lab $lab
   $run = New-PvStandIn -Lab $lab -Name 'run'
   $missing = Get-ConformanceMissingAws -ConformanceHome $lab
   $r = Invoke-PvLease -Lab $lab -Arguments @('create', '--project', $script:SiProject) -StandIn $run -EnvVars @{ AGENTSPACE_AWS_CMD = $missing }
-  return , (Get-SiSuccessProblems -Run $r -State 'ready')
+  # The program that checks the sign-in is the one that names the host, so this create says that it could not (#0585; D210 Y4).
+  $said = $r.Stderr
+  if ($r.ExitCode -eq 0) { $r.Stderr = ''; $r.StderrBytes = [byte[]]@() }
+  $p = Get-SiSuccessProblems -Run $r -State 'ready'
+  if ($r.ExitCode -eq 0 -and $said -cne (Get-CnCreateWarning -Why 'not-started')) { $p.Add("Stderr is not exactly the one line that the host could not be named: $(ConvertTo-ConformanceMasked $said.Trim())") }
+  return , $p
 }
 
 # The problem with the child a `hang` stand-in started: it MUST have been started, and MUST be gone, found by its
@@ -374,14 +392,14 @@ function Get-SiChildProblem {
   $null
 }
 
-Use-PvLab -Name "OF8 ($other; the 20-second bound): A create whose check does not end goes on after about 20 seconds: exit 0, the ready lease, an empty stderr, and the call's whole process tree ended (plants pl18-no-check, pl21-all-expired)" -Body {
+Use-PvLab -Name "OF8 ($other; the 20-second bound): A create whose check does not end goes on after about 20 seconds: exit 0, the ready lease, an empty stderr, and the call's whole process tree ended (plants pl18-no-check, pl21-all-expired, nt1-create-unnamed)" -Body {
   param($lab)
   Set-SiHeldHost -Lab $lab
   $run = New-PvStandIn -Lab $lab -Name 'run'
   $aws = New-ConformanceAwsStandIn -ConformanceHome $lab -Name 'si' -Answer 'hang'
   $r = Invoke-PvLease -Lab $lab -Arguments @('create', '--project', $script:SiProject) -StandIn $run -EnvVars @{ AGENTSPACE_AWS_CMD = $aws }
   $p = Get-SiSuccessProblems -Run $r -State 'ready'
-  foreach ($x in (Get-SiCallProblems -Lab $lab -Name 'si' -Count 1)) { $p.Add($x) }
+  foreach ($x in (Get-SiCallProblems -Lab $lab -Name 'si' -Count 1 -Named)) { $p.Add($x) }
   if ($r.Seconds -lt 18 -or $r.Seconds -gt 60) { $p.Add("The command took $([int]$r.Seconds) seconds, not about 20") }
   $child = Get-SiChildProblem -Lab $lab -Name 'si'
   if ($child) { $p.Add($child) }
@@ -613,7 +631,7 @@ Use-PvLab -Name "W7 ($wait; D187 F3): A wait whose second check fails for anothe
 
 # --- The account ID ---------------------------------------------------------------------------------------------
 
-Use-PvLab -Name "AI1 (lease-api.md#the-sign-in-check, what the call answers; D5): The account ID the check's call answers is in no output of create, renew, touch or get --wait, and in no file of the home (plant pl18-no-check; only its setup, that the four commands made their calls, fails there, since no plant prints or keeps the answer)" -Body {
+Use-PvLab -Name "AI1 (lease-api.md#the-sign-in-check, what the call answers; D5): The account ID the check's call answers is in no output of create, renew, touch or get --wait, and in no file of the home (plants pl18-no-check, nt1-create-unnamed; only its setup, that the four commands made their calls, fails there, since no plant prints or keeps the answer)" -Body {
   param($lab)
   [void](Enable-ConformanceQuietSsh -ConformanceHome $lab)
   Set-SiHeldHost -Lab $lab
@@ -626,7 +644,7 @@ Use-PvLab -Name "AI1 (lease-api.md#the-sign-in-check, what the call answers; D5)
   $id = [string]$made.Json['id']
   $runs = @($made)
   foreach ($line in @(@('renew', $id), @('touch', $id), @('get', $id, '--wait'))) { $runs += Invoke-PvLease -Lab $lab -Arguments $line -StandIn $run -EnvVars $e }
-  foreach ($x in (Get-SiCallProblems -Lab $lab -Name 'si' -Count 4)) { $p.Add("Setup: $x") }
+  foreach ($x in (Get-SiCallProblems -Lab $lab -Name 'si' -Count 4 -Named)) { $p.Add("Setup: $x") }
   foreach ($r in $runs) { if (([string]$r.Stdout + [string]$r.Stderr).Contains($script:SiAccount)) { $p.Add('An output holds the account ID') } }
   $root = Assert-ConformancePath -ConformanceHome $lab -Path $lab.Root
   $holds = 0

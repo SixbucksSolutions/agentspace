@@ -79,10 +79,11 @@ $script:SpDriver = 'ec2'
 $script:SpProject = 'sizecase'
 # The six sizes' types on linux/arm64 (driver.md, "Sizes and instance types"), written here as the cases' own data.
 $script:SpType = @{ xs = 'c9g.large'; s = 'm9g.large'; m = 'm9g.xlarge'; l = 'm9g.2xlarge'; xl = 'm9g.4xlarge'; '2xl' = 'm9g.8xlarge' }
-# A made-up instance ID of the form the schema accepts, for a record that must keep its instance_id.
+# A made-up instance ID of the form the schema accepts. Every ready record has it, since a ready create names its host by
+# it (#0585; D210 Y4), and a run that starts must keep it.
 $script:SpInstanceId = 'i-1234567890abcdef0'
 # swimcoach's record, an ordinary host's (D128; state.md, "The host registry"), first in every registry written.
-$script:SpSwimcoach = '{"project":"swimcoach","stack":"agentspace-host-swimcoach","state":"ready","instance_type":"m9g.xlarge"}'
+$script:SpSwimcoach = '{"project":"swimcoach","stack":"agentspace-host-swimcoach","state":"ready","instance_id":"' + $script:ConformanceInstanceId + '","instance_type":"m9g.xlarge"}'
 # The message of a create with no CA (lease-api.md, "Messages").
 $script:SpNoCaMessage = "agentspace lease create failed: agentspace's certificate authority has not been set up, so no certificate can be issued. Nothing was changed; the operator sets it up."
 
@@ -94,6 +95,7 @@ function Get-SpTime { param([double]$Seconds) ConvertTo-CcTime ([DateTime]::UtcN
 # One host record in state.md's order: project, stack, state, instance_id, instance_type, last_attempt_at.
 function New-SpHostRecord {
   param([string]$Project = $script:SpProject, [string]$State = 'ready', [string]$InstanceType, [string]$InstanceId, [string]$LastAttemptAt)
+  if (-not $InstanceId -and $State -ceq 'ready') { $InstanceId = $script:SpInstanceId }
   $s = '{"project":"' + $Project + '","stack":"agentspace-host-' + $Project + '","state":"' + $State + '"'
   if ($InstanceId) { $s += ',"instance_id":"' + $InstanceId + '"' }
   if ($InstanceType) { $s += ',"instance_type":"' + $InstanceType + '"' }

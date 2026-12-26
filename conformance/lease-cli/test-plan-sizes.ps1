@@ -62,7 +62,7 @@ $script:PlProject = 'plansizes'
 # 2xl is asked with --size and no plan picks it (D193 X3), so no table here holds it.
 $script:PlType = @{ s = 'm9g.large'; m = 'm9g.xlarge'; l = 'm9g.2xlarge'; xl = 'm9g.4xlarge' }
 # swimcoach's record, an ordinary host's (D128), first in every registry written (state.md, "The host registry").
-$script:PlSwimcoach = '{"project":"swimcoach","stack":"agentspace-host-swimcoach","state":"ready","instance_type":"m9g.xlarge"}'
+$script:PlSwimcoach = '{"project":"swimcoach","stack":"agentspace-host-swimcoach","state":"ready","instance_id":"' + $script:ConformanceInstanceId + '","instance_type":"m9g.xlarge"}'
 
 # --- A lab that reports each result by its whole name ------------------------------------------------------
 
@@ -96,10 +96,11 @@ function Use-PlLab {
 
 # --- What the cases write ------------------------------------------------------------------------------------
 
-# The host registry's text: swimcoach's record, then the project's, ready at the type given.
+# The host registry's text: swimcoach's record, then the project's, ready at the type given, each with the harness's made-up
+# instance ID, by which a ready create names its host (#0585; D210 Y4).
 function Set-PlHost {
   param([Parameter(Mandatory)]$Lab, [Parameter(Mandatory)][string]$InstanceType)
-  $record = '{"project":"' + $script:PlProject + '","stack":"agentspace-host-' + $script:PlProject + '","state":"ready","instance_type":"' + $InstanceType + '"}'
+  $record = '{"project":"' + $script:PlProject + '","stack":"agentspace-host-' + $script:PlProject + '","state":"ready","instance_id":"' + $script:ConformanceInstanceId + '","instance_type":"' + $InstanceType + '"}'
   $text = '{"version":0,"hosts":[' + $script:PlSwimcoach + ',' + $record + ']}' + "`n"
   if (-not (Test-ConformanceSchema -Json $text.TrimEnd("`n") -Schema 'state/hosts.state.schema.json')) { throw 'The case wrote a hosts.json that does not validate against its schema.' }
   Write-PvText -Lab $Lab -Path (Get-PvHostsPath $Lab) -Text $text

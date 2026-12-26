@@ -104,7 +104,8 @@ $script:RiyTunnel = 'aws ssm start-session'
 function Get-RiyRunPlan {
   $plan = [System.Collections.Generic.List[object]]::new()
   $add = { param([string]$Part, [string[]]$Names) foreach ($x in $Names) { $plan.Add([pscustomobject]@{ Part = $Part; Name = $x }) } }
-  & $add 'wait' @('aws cloudformation describe-stacks', 'aws cloudformation deploy', 'aws cloudformation describe-stacks')
+  # The deploy's calls, and the one that names the host in the EC2 console once it has succeeded.
+  & $add 'wait' @('aws cloudformation describe-stacks', 'aws cloudformation deploy', 'aws cloudformation describe-stacks', 'aws ec2 create-tags')
   # Step 5's start and wait, then `sync`'s own.
   & $add 'wait' ($script:RiyWaited + $script:RiyWaited)
   & $add 'install' @('ssh:sync', 'scp', 'scp', 'ssh:sync')

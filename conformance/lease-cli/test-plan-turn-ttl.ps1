@@ -528,10 +528,11 @@ function Test-TtError {
 }
 
 # The host registry for the ready cases: swimcoach's record, then one record per size, each ready at the size's own type.
+# Each has the harness's made-up instance ID, by which a ready create names its host (#0585; D210 Y4).
 function Set-TtHosts {
   param([Parameter(Mandatory)]$Lab)
-  $recs = @('{"project":"swimcoach","stack":"agentspace-host-swimcoach","state":"ready","instance_type":"m9g.xlarge"}')
-  foreach ($s in 's', 'm', 'l', 'xl') { $recs += '{"project":"tt-' + $s + '","stack":"agentspace-host-tt-' + $s + '","state":"ready","instance_type":"' + $script:TtType[$s] + '"}' }
+  $recs = @(('{"project":"swimcoach","stack":"agentspace-host-swimcoach","state":"ready","instance_id":"' + $script:ConformanceInstanceId + '","instance_type":"m9g.xlarge"}'))
+  foreach ($s in 's', 'm', 'l', 'xl') { $recs += '{"project":"tt-' + $s + '","stack":"agentspace-host-tt-' + $s + '","state":"ready","instance_id":"' + $script:ConformanceInstanceId + '","instance_type":"' + $script:TtType[$s] + '"}' }
   $text = '{"version":0,"hosts":[' + ($recs -join ',') + ']}' + "`n"
   if (-not (Test-ConformanceSchema -Json $text.TrimEnd("`n") -Schema 'state/hosts.state.schema.json')) { throw 'The case wrote a hosts.json that does not validate against its schema.' }
   Write-PvText -Lab $Lab -Path (Get-PvHostsPath $Lab) -Text $text
