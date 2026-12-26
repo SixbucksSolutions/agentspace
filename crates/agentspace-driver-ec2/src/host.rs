@@ -2783,6 +2783,52 @@ mod tests {
         }
     }
 
+    /// A GPU lease this driver can meet, each model on `windows/amd64` at each size a GPU lease takes, is
+    /// `pending` and starts one provisioning run, as a plain lease of that size is (D206 G3), for a
+    /// listed project with no host and for one whose host is `ready` and held by no lease. No
+    /// credential, alias or lease record is made.
+    ///
+    /// It does not show that the run would make a host with a GPU: the request's model reaches no part of
+    /// the registry or the run.
+    #[test]
+    fn a_gpu_lease_on_windows_at_a_gpu_size_is_pending_and_starts_one_run() {
+        for gpu in ["l4", "l40s"] {
+            for size in ["m", "l", "xl", "2xl"] {
+                for with_host in [false, true] {
+                    let what = format!("{gpu} at {size}, a ready host: {with_host}");
+                    let f = fx();
+                    f.list_platforms(&["linux/arm64", WIN]);
+                    if with_host {
+                        f.hosts_with(&[&ready_m_host(WIN)]);
+                    }
+                    let mut r = request("other");
+                    r.id = ID2;
+                    r.platform = WIN;
+                    r.profile = the_profile(WIN);
+                    r.size = size;
+                    r.gpu = Some(gpu);
+                    assert_eq!(
+                        place_checked(&f.ctx, &r, &f.detach, ca_passes).unwrap(),
+                        Placed::Pending,
+                        "{what}"
+                    );
+                    let starts = f.starts();
+                    assert_eq!(starts.len(), 1, "{what}");
+                    assert_eq!(starts[0].args, five(WIN).to_vec(), "{what}");
+                    let host = f.host_on(WIN).unwrap();
+                    let state = if with_host {
+                        HostState::Ready
+                    } else {
+                        HostState::Creating
+                    };
+                    assert_eq!(host.state, state, "{what}");
+                    f.nothing_issued();
+                    assert!(!f.ctx.state_dir.join("leases.json").exists(), "{what}");
+                }
+            }
+        }
+    }
+
     /// (ii) With another live `ready` lease of the project on the platform, the same lease is
     /// placed at once, as before v1.05: it goes on to issue (which fails here for want of a CA),
     /// and starts nothing and writes nothing to the registry. No plant is named for it: P-b and P-c
