@@ -10104,6 +10104,10 @@ load-bearing. Each fault was read against the code at bb4159d, and each held.
   CloudFormation at 2:36am that day, on a sign-in over 18 hours old, was `deploy done`, and no agentspace stack had a failed
   event in either time past 12 hours. So of the calls agentspace makes, only Run Command is known to be refused. The fix is
   designed next, and nothing on the laptop uses the test role.
+  - **Corrected 2026-12-25: "Stacks are not affected" was wrong.** It rested on a resize of a host that was there already. On a sign-in about 28
+    hours old, CloudFormation was refused both new stacks asked of it: the `agentspace-requests` stack at 7:08pm Eastern, whose topic and queue
+    failed with "The security token included in the request is invalid", and a new host's at 7:12pm, with `AccessDenied` on
+    `ec2:DescribeSubnets`. Topics and queues were listed directly at 7:11pm with no error. So #0509 fixed Run Command alone. #0540 carries the rest.
 - **What it costs:** whoever can use Terry's Windows account has his AWS rights for up to 90 days, not 12 hours.
   `aws signin batch-revoke-sessions` ends a session early, in up to an hour.
 - **Not taken:** GitHub secrets, whose values GitHub's API does not give back; an access key that never ends, which works
@@ -10310,6 +10314,7 @@ keywords; the capitals are load-bearing. It is the rest of #0509.
   reaches a host. The test role goes once the real one works.
 - **Not taken:** the role for every call, since stacks and every other call work past 12 hours, and it would need every right
   Terry has; signing in every 12 hours; a stored key.
+  **Corrected 2026-12-25:** a new stack is refused on an old sign-in (D191, its correction of that day; #0540), so the first reason does not hold.
 - **The layout:** #0509's own story, E1.13-T01-S05, gains one dev lead on agentspace's EC2 host, cap 3 hours, 4 agents at once
   (`m`), and a Windows check.
 - **As built** (#0509, merged as aa9f7230 at 8:40pm Eastern, 2026-12-24), under the architect's rulings that day:
@@ -10624,6 +10629,8 @@ breakdown and says so**, and T02 takes a word of its own.
   - **Step 5 looks for the group and the deduplication ID on a delivered message, by name,** since no page of AWS's says in one sentence that raw delivery passes them.
   - **An old Codex session is opened again and works,** and its session file is a `.jsonl`, since the proof's readers take no `.jsonl.zst`.
   - **A second `sync` leaves `~/.codex/AGENTS.md` as it was,** and a lease on a host whose setup failed says so in one line.
+  **Changed 2026-12-25, the evening of the check:** v1.14 MUST NOT be installed until every kind of AWS call agentspace makes has worked more than 12
+  hours after a sign-in (#0540), since a new host's stack was refused on one about 28 hours old. The live check itself goes on, on a new sign-in.
 - **N6, what needs Terry's typed word to the keeper:** the `agentspace-requests` stack, the throwaway host made and retired, the
   install, and the keeper program's restart. Each host's role changes at its next full run after the install.
 - **N7, after the install:** agentspace's own host is synced, then CitiesSpire's, on Terry's word, since it is the real case; its stopgap

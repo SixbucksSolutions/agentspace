@@ -501,6 +501,9 @@ lease API: projects ask for compute and get a way to SSH in, without knowing wha
   For Review**, all 13 of its stories merged, and its milestones are ended, so `milestones.json` holds none. **Nothing of v1.14 is installed:** the
   keeper's live check on a throwaway `linux/arm64` host (D198 N5) comes first, on Terry's word, then the install in N7's order. Its found card, #0539, is in
   Backlog until Terry says which release takes it.
+- **v1.14's install is held by #0540** (2026-12-25): on an AWS sign-in about 28 hours old, CloudFormation refused a new host's stack and the
+  `agentspace-requests` stack, though the sign-in lasts 90 days, so #0509 fixed Run Command alone (D191 and D195 as corrected). **A new host's stack that fails with
+  `AccessDenied` or an invalid security token SHOULD be taken for this first**, and a new `aws login --remote` asked of Terry. The live check began that evening on his word.
 - **v1.15 is now Support GPU instance types (#0536), and the releases after it moved down one** (Terry, 1:06pm Eastern, 2026-12-25: "push 1.15
   and 1.16 up a version. The new 1.15 is 'support GPU instance types'"; D201): a lease MAY ask for a g6 or g6e host, for Unreal Engine work, on Windows.
   #0337 is v1.16 and #0338 is v1.17; the bullets above name them as they were numbered then. **#0337's Windows work moved into v1.15** (Terry, the
