@@ -287,8 +287,8 @@ agentspace-operator desktop -Host <project>
 - **A GPU host joins Tailscale by itself once a Tailscale client is stored on the laptop** (from v1.15, #0562;
   D208 S8, S12), by `agentspace-operator tailscale-client`, a person's command, run once for every project: the host's next
   full run on which no lease holds it lets it join, with nobody clicking ([operator.md, Joining Tailscale by a
-  key](operator.md#joining-tailscale-by-a-key)). A host that did not join is `ready` all the same. No new host has joined
-  so yet.
+  key](operator.md#joining-tailscale-by-a-key)). A host that did not join is `ready` all the same. One host has joined so, with nobody
+  clicking (2026-12-26); it was not one that a GPU lease made from nothing.
 - **To let a host join Tailscale by hand, add `-Join`.** The command installs Tailscale on a host that has none,
   which takes a few minutes, prints a link to open and approve, waits for at most 10 minutes, and then
   opens the desktop over Tailscale. **The desktop is stopped until the host has joined**, so who is
@@ -896,8 +896,8 @@ agentspace-desktop -- pwsh -NoProfile -File build-and-check.ps1 > build.log 2>&1
 
 - **`C:` is 100 GiB on a new Windows host** (D206 E1), for Windows and tools. A host made earlier keeps the size it
   had. **About 35.5 GiB of it was used before a project had put anything on it**, as read on 2026-12-26 on a test
-  host with a 64 GiB `C:`, the GPU's driver, the viewer's server and Tailscale. It was not read at 100 GiB, nor on a
-  host with no GPU.
+  host with a 64 GiB `C:`, the GPU's driver, the viewer's server and Tailscale. With no GPU and a 100 GB
+  `C:`, a host made the same day had 73 of 99 GB free. No host made at 100 GiB has been read with a GPU's software on it.
   Growing `C:` is agentspace's keeper's, on Terry's word each time.
 - **A project MAY have up to four disks of its own, `D:` to `G:`**, each from 32 to 16,384 GiB (D206 E1 to
   E5). It asks agentspace's keeper, and **a project's session MUST NOT run the `disk` command** (D155).

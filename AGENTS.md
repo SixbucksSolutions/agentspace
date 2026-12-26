@@ -534,7 +534,8 @@ lease API: projects ask for compute and get a way to SSH in, without knowing wha
   [docs/runs/v1.15-t01.md](docs/runs/v1.15-t01.md), which marks what is still OPEN. Nothing of it is installed. Its found cards, #0563 to #0566, are in Backlog until Terry says which release takes them.
 - **T02 is held, and starts only when Terry says so** (7:49am Eastern, 2026-12-26: "actually hold the start"), which replaces his earlier word for it. It has a ninth story on his word that morning, #0567: new Linux hosts get a small boot disk, and
   a project adds data disks of up to 512 GiB (D209). **The architect who runs it reads [docs/handoff-v1.15-t02.md](docs/handoff-v1.15-t02.md) first**; it stands alone, and holds what T01 left open with Terry.
-- **T02 started on Terry's word at 8:00am Eastern, 2026-12-26,** with seven dev leads, and has sixteen stories: #0553 to #0559, #0562, #0567, #0568, #0588, a fault its gates found (architect), and five he added that morning, #0573 to #0575, for the sizes of a host (D206 G4b to G4d), and #0585 and #0586, for the names the EC2 console shows and the ticket or keyword a client gives a host (D210). Its cap is 14 hours, to 10:00pm, on his word ("raise cap from 1500/3pm to give plenty of breathing room").
+- **T02 started on Terry's word at 8:00am Eastern, 2026-12-26,** with seven dev leads, and has nineteen stories: #0553 to #0559, #0562, #0567, #0568, two faults it found itself, #0588 and #0595, and seven he added that day: #0573 to #0575, #0593 and #0594, for the sizes of a host (D206 G4b to G4f, E1), and #0585 and #0586, for the names the EC2 console shows and the ticket or keyword a client gives a host (D210).
+  **All nineteen were merged by 5:57pm that day**, the last as 5ecf4403, and are in Ready For Review. #0536 stays In Progress until the turn's last Windows run is clean. Its cap is 28 hours: **every agentspace host MUST be stopped by 12:00pm Eastern, 2026-12-27** (Terry: "extend all your leases for v1.15 dev to 12 noon EST tomorrow"). Its Windows checks ran on EC2 test hosts from the afternoon on (D211).
 - **v1.16 is now Actual long-lived AWS logins (#0543), and the releases after it moved down one** (Terry, 2026-12-25: "Let's make _actual_ long lived logins be 1.16 and
   push 1.16+ down"; D205): the parent of #0540, #0541 and #0542, all P0. #0337 is v1.17 and #0338 is v1.18; the bullets above name them as they were numbered then.
   **v1.15 (#0536) stays next**, since another project waits on it. Neither MAY be laid out until Terry says so.
@@ -887,8 +888,10 @@ as needed, up to 64 GiB, "so it stays a minimum of 60% used".**
   takes 1,500 MB/s. **No template sets it**, so a host made anew starts at gp3's own speed.
 - **v1.15's two throwaway Windows hosts, `v115-a` and `v115-b`, on Terry's word** (2026-12-25, typed to the
   keeper: "Grow C: on v115-a and v115-b (windows/amd64) from 30 to 64 GiB each"): the GPU driver's install
-  failed for want of room on a 30 GiB C:. Below the floor on his word. A new Windows host's C: is 64 GiB from
-  v1.15 on (D206 E1).
+  failed for want of room on a 30 GiB C:. Below the floor on his word. A new Windows host's C: is 100 GiB from
+  v1.15 on (Terry, 2026-12-26: "C: at 100GB"; D206 E1).
+- **v1.15-T02's Windows test hosts, on Terry's word** (2026-12-26, typed to the keeper; D211): each has a C: of
+  100 GiB at 1,000 MiB/s and 16,000 IOPS, set by hand, for the time of the turn's checks.
 
 ## Sizing a host before it runs agents
 
@@ -910,10 +913,11 @@ D127's per-agent figure; Terry left the choice of option (a) to the architect.
   (`c9g`, `m9g`, `r9g`); no 10th was listed. The class SHOULD be the one whose vCPU-to-memory ratio
   fits the measured load best: CPU from the p95, memory from the peak (D127). **The one exception,
   from v1.15 (D206 G4), is a lease that asks for a GPU, on `windows/amd64` alone**: its host is `g6`
-  for `l4` and `g6e` for `l40s`, `4xlarge` for `xl` and `8xlarge` for `2xl`.
-- **Every Windows host MUST have at least 64 GiB of memory, with a GPU or without** (Terry, 2026-12-26: "no let's set 64 GB as smallest RAM
-  for any Windows instances, GPU or not"; D206 G4b). So a Windows lease is `xl`, `2xl` or, from #0575, `4xl`, and `xl` when it names no size. #0573 builds it;
-  until it is installed, a Windows lease MUST be asked with `--size xl` or `--size 2xl`.
+  for `l4` and `g6e` for `l40s`, `4xlarge` for `xl`, `8xlarge` for `2xl` and `16xlarge` for `4xl`.
+- **Every Windows host MUST have at least 16 vCPUs, 64 GiB of memory and a C: of 100 GiB, with a GPU or without** (Terry, 2026-12-26: "no let's set 64 GB as smallest RAM
+  for any Windows instances, GPU or not", then "Let's make the following minimums on Windows"; D206 G4b, E1). So a Windows lease is `xl`, `2xl` or `4xl`, and `xl` when it names no size.
+  **A size there is a minimum, 16 vCPUs and 64 GiB, 32 and 64, or 64 and 128, and `--class m` or `--class r` asks for more memory** (Terry: "tshirt sets CPU count and memory floor"; D206 G4f).
+  Until v1.15 is installed, a Windows lease MUST be asked with `--size xl` or `--size 2xl`, and with no class.
 - **Cents an hour SHOULD NOT outweigh speed or Terry's time** (Terry, 2026-11-30: "We're messing
   around at single digit cents per hour and I'm spending $200/month on claude so I need to
   remember my time literally is money."). Between two sizes that both fit, the one that keeps
