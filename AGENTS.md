@@ -530,6 +530,10 @@ lease API: projects ask for compute and get a way to SSH in, without knowing wha
   **It no longer waits for all of T01** (Terry, 10:19pm: "yes turn down EC2 including the architect host when all T01 work that is possible has landed"): #0549 needs his own look at a host's desktop, and his laptop's
   screen is locked until the morning. So the stop comes once all that is left of T01 needs him or that screen, and T01 is finished in the next work session, before T02 starts.
   **The latest time for that stop is 10:00pm Eastern, 2026-12-26** (Terry, a little before 12:54am that day: "yeah go ahead and extend to 10pm tomorrow rather than 0453"); it was 4:53am, T01's first cap.
+- **v1.15-T01 ran 8:52pm, 2026-12-25, to 7:07am Eastern, 2026-12-26:** it merged all ten of its stories, #0544 to #0552 and #0560, the last as 2163cf00, and they are in Ready For Review with #0561. Its run record is
+  [docs/runs/v1.15-t01.md](docs/runs/v1.15-t01.md), which marks what is still OPEN. Nothing of it is installed. Its found cards, #0563 to #0566, are in Backlog until Terry says which release takes them.
+- **T02 is held, and starts only when Terry says so** (7:49am Eastern, 2026-12-26: "actually hold the start"), which replaces his earlier word for it. It has a ninth story on his word that morning, #0567: new Linux hosts get a small boot disk, and
+  a project adds data disks of up to 512 GiB (D209). **The architect who runs it reads [docs/handoff-v1.15-t02.md](docs/handoff-v1.15-t02.md) first**; it stands alone, and holds what T01 left open with Terry.
 - **v1.16 is now Actual long-lived AWS logins (#0543), and the releases after it moved down one** (Terry, 2026-12-25: "Let's make _actual_ long lived logins be 1.16 and
   push 1.16+ down"; D205): the parent of #0540, #0541 and #0542, all P0. #0337 is v1.17 and #0338 is v1.18; the bullets above name them as they were numbered then.
   **v1.15 (#0536) stays next**, since another project waits on it. Neither MAY be laid out until Terry says so.
