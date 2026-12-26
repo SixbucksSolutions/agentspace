@@ -4400,14 +4400,14 @@ failure logged in `provision.log` and the leases `pending` for the next run. The
     failed** (#0529, D197 W2): it is the run's last act, a quick start's too, and a `success failed` does
     not stop it.
     **For a `windows/amd64` host the line names the README's Windows procedure, and is exactly**
-    `Sign gh in on this host once, by hand, under a lease: see "Signing in on a new Windows host" in the agentspace README.`
-    (architect, 2026-11-26, for v0.12-T02, pin P14, worded for v0.12-T03). Both Linux platforms keep
+    `If the project has no GitHub token stored (agentspace-operator github-token), sign gh in on this host once, by hand, under a lease: see "Signing in on a new Windows host" in the agentspace README.`
+    (architect, 2026-11-26, for v0.12-T02, pin P14; its condition from v1.15, D206 K, #0551). Both Linux platforms keep
     the line above, byte for byte. **From v1.10 both lines name gh alone** (D181 G1, worded by the
     architect for #0491): Claude Code needs no sign-in on a host, and Codex needs Terry's, once
     per new host, only for a project that runs it (D197 A1), which
-    [using-agentspace.md](using-agentspace.md#signing-codex-in) gives and the lines do not name; a Linux
-    host needs gh's only when its project has no GitHub token stored on the laptop, and a Windows host keeps its hand
-    sign-in of gh (D181 G9).
+    [using-agentspace.md](using-agentspace.md#signing-codex-in) gives and the lines do not name; a host,
+    on Linux or, from v1.15, on Windows (D206 K), needs gh's only when its project has no GitHub token
+    stored on the laptop.
 
 **A host is `ready` for leases before the sign-ins** (D52): `ready` means a connection is expected
 to succeed (lease-api.md, States), not that an agent can work there yet.
@@ -7143,9 +7143,11 @@ ProxyCommand then exits with the tunnel's code. A tunnel that cannot be started 
 **The push puts the laptop's localswim service URL and its current Bot token on a host, where the
 host's `localswim` wrapper reads them, and sets the host's time zone to the laptop's** (D9, D12,
 D32). localswim makes a new token at every cold start, so the push runs on every connection and
-sends only when something has changed. **From v1.10 it also puts the project's GitHub token on a
-Linux host, when the laptop holds one** (D181 G5), where the host's `gh` and `git` wrappers use it
-([A Linux host's files](#a-linux-hosts-files)); a Windows host is never sent it (D181 G9).
+sends only when something has changed. **It also puts the project's GitHub token on the host, when
+the laptop holds one**: on a Linux host from v1.10 (D181 G5), where the host's `gh` and `git` wrappers
+use it ([A Linux host's files](#a-linux-hosts-files)), and on a Windows host from v1.15 (D206 K;
+#0551), in gh's own sign-in file, which gh reads itself and git asks gh for ([The token push to a
+Windows host](#the-token-push-to-a-windows-host)).
 
 ### When it runs
 
@@ -7177,7 +7179,7 @@ stamp covers the token and so cannot be computed without it:
    credentials ([The receipt](#the-receipt)).
 2. **The Bot credential, `bot.json` in that folder, and from it the Bot token**
    ([The Bot credential](#the-bot-credential)).
-3. **For a `linux/*` host alone, the project's GitHub token**, once the first two were read and
+3. **The project's GitHub token**, for a host of every platform, once the first two were read and
    accepted ([The project's GitHub token](#the-projects-github-token)).
 4. **The laptop's time zone**, as an IANA name ([The time zone](#the-time-zone)).
 
@@ -7403,8 +7405,8 @@ LOCALSWIM_URL=<base URL>
 LOCALSWIM_TOKEN=<token>
 ```
 
-**For a `linux/*` host whose project has a GitHub token that can be sent, it is three lines**, the
-third `GITHUB_TOKEN=<GitHub token>` and an LF (D181 G5):
+**For a host whose project has a GitHub token that can be sent, it is three lines**, the third
+`GITHUB_TOKEN=<GitHub token>` and an LF (D181 G5; a `windows/*` host's too from v1.15, D206 K):
 
 ```
 LOCALSWIM_URL=<base URL>
@@ -7412,10 +7414,7 @@ LOCALSWIM_TOKEN=<token>
 GITHUB_TOKEN=<GitHub token>
 ```
 
-**A `windows/*` host MUST NEVER be sent the third line**, and its project's GitHub token MUST NOT
-even be read for it (D181 G9): its half reads two lines and hashes them
-([The token push to a Windows host](#the-token-push-to-a-windows-host)). Every other host, a
-project with no GitHub token, and one whose token cannot be read or sent, gets the two lines.
+A host whose project has no GitHub token, or one that cannot be read or sent, gets the two lines.
 
 #### The project's GitHub token
 
@@ -7423,10 +7422,10 @@ project with no GitHub token, and one whose token cannot be read or sent, gets t
 on the laptop, encrypted for Terry's Windows user, with the time it was stored** (D181 G4). Its file
 and its reader are [docs/state.md](state.md)'s and `agentspace-state`'s; the push reads it only
 through that reader, never the file itself.
-- **It is read at most once per push, for a `linux/*` host alone**, for the project the host's name
+- **It is read at most once per push, for a host of every platform**, for the project the host's name
   names (`<project>` of `<project>.linux-amd64` too), after the receipt and the Bot credential were
   read and accepted, and before the zone. A push that stops earlier, a nested `up` that does not
-  push, a host name or an alias that is refused, and a `windows/*` host never read it.
+  push, and a host name or an alias that is refused never read it.
 - **No token stored:** the two lines, and no warning.
 - **A token that can be sent** is the third line. It cannot be sent when it is empty or holds a CR,
   an LF or a NUL, any of which would break the content's framing.
@@ -7457,20 +7456,20 @@ through that reader, never the file itself.
   localswim token took over 20 seconds`, and `Could not send the localswim token` for a remote half
   that cannot be built or an ssh that cannot be started ([What the laptop
   checks](#what-the-laptop-checks)).
-  - **It MUST NOT be printed for two lines**: no token stored, one that cannot be read or sent, and
-    every `windows/*` host. **Nor before the content is built**: a host name or an alias that is
-    refused, or a receipt or Bot credential that cannot be read. **Nor once the host confirmed the
-    content's hash**, which covers `github.env`: a zone the host did not take, or a stamp that
-    cannot be written.
+  - **It MUST NOT be printed for two lines**: no token stored, or one that cannot be read or sent.
+    **Nor before the content is built**: a host name or an alias that is refused, or a receipt or Bot
+    credential that cannot be read. **Nor once the host confirmed the content's hash**, which covers
+    the GitHub token's line: a zone the host did not take, or a stamp that cannot be written.
   - **It prints wherever the warning it follows prints**: in a person's `up`, `up -Host` and `sync`,
     and in the ProxyCommand's caller mode. `-Quiet` suppresses it with that warning, since both go
     through the same warning call.
-  - **A failed push leaves the Bot token and `github.env` on the host as they were**, unless the
-    host's half got past its first rename ([What the host does](#what-the-host-does)): a failure
+  - **A failed push leaves the Bot token and the GitHub token's file on the host as they were**
+    (`github.env` on a Linux host, `hosts.yml` on a Windows host), unless the host's half got past its
+    first rename ([What the host does](#what-the-host-does)): a failure
     between its two renames or at its hash, a push that timed out after that, or an answer the
     laptop does not confirm though the host's half finished. Either file can then be the new one.
     The laptop records nothing in every case, so the next connection pushes again, and gh and git
-    on the host use whichever `github.env` is there meanwhile.
+    on the host use whichever of that file is there meanwhile.
 
 ### The time zone
 
@@ -7675,11 +7674,11 @@ When the push is due, the laptop:
 shell command run by the login user's shell; on another platform it is that platform's
 equivalent.
 
-**A Linux host takes two or three lines; a Windows host, which is never sent a third (D181 G9),
-takes two**, and reads, writes and hashes no GitHub token. Each step below says which.
+**Every host takes two or three lines**, a Windows host three from v1.15 (D206 K; #0551). Where the
+two differ, each step below says how.
 
-1. **Read at most three lines from stdin on a Linux host, two on a Windows host, and stop reading
-   after 30 seconds.** It MUST NOT wait for the end of its input beyond those lines. Whatever was
+1. **Read at most three lines from stdin, and stop reading after 30 seconds.** It MUST stop at once at
+   the end of its input, and MUST NOT wait for that end beyond the three lines. Whatever was
    read when the limit hit, if anything, goes on to the next steps and is refused at step 4 unless
    it is complete. The host's 30 seconds are longer than the laptop's 20, so in a push the laptop's
    limit comes first; the host's bounds a read whose laptop end has gone without closing the
@@ -7687,35 +7686,36 @@ takes two**, and reads, writes and hashes no GitHub token. Each step below says 
 2. **Normalize them, in this order:** remove every CR, then remove a UTF-8 BOM (the bytes
    `EF BB BF`) at the start of the first line only, then drop every line left empty. The lines are
    counted as step 1 reads them, before empty lines are dropped, so an empty line among them takes
-   the place of a line that is never read:
-   - **On a Windows host**, an empty line among the first two leaves fewer than two lines, and the
-     content is refused at step 4.
-   - **On a Linux host**, two empty lines among the first three leave fewer than two, and the
-     content is refused at step 4. One empty line among them leaves the other two: a two-line
-     content with one empty line ahead of or between its lines is accepted, and a three-line
-     content with one empty line ahead of its third line loses that line, which is never read. The
-     host then installs the two lines, removes `github.env` (step 5) and prints their hash, which
-     the laptop does not confirm for three lines, so it records nothing and pushes again at the
-     next connection. Such a push fails safe: it leaves no GitHub token on the host.
+   the place of a line that is never read. Two empty lines among the first three leave fewer than
+   two, and the content is refused at step 4. One empty line among them leaves the other two: a
+   two-line content with one empty line ahead of or between its lines is accepted, and a three-line
+   content with one empty line ahead of its third line loses that line, which is never read. The host
+   then installs the two lines, removes the pushed GitHub token (step 5) and prints their hash, which
+   the laptop does not confirm for three lines, so it records nothing and pushes again at the next
+   connection. Such a push fails safe: it leaves no pushed GitHub token on the host.
 
    The laptop MUST send nothing ahead of the lines but, at most, a BOM.
 3. **Write the result to a new temporary file, with a name no other run uses, in the credential
    file's folder**, each line ending in LF, creating the folder if it does not exist. The temporary
    file and the credential file MUST be readable by the login user alone from the moment they
    exist, and so MUST a folder the host creates (today: file mode 0600, and a new folder 0700). A
-   folder that already exists is used as it is, its mode unchanged.
-4. **Accept it only if it has exactly two lines, or on a Linux host two or three**: among the first
+   folder that already exists is used as it is, its mode unchanged. A Windows host makes the
+   temporary file only once step 4 has accepted the lines, and lets the accounts that [The token
+   push to a Windows host](#the-token-push-to-a-windows-host) names read the files.
+4. **Accept it only if it has exactly two lines or three**: among the first
    two, one starting `LOCALSWIM_URL=` and one starting `LOCALSWIM_TOKEN=`, each followed by at
    least one character, and a third line, when there is one, starting `GITHUB_TOKEN=` and followed
-   by at least one character. A Linux host checks the count and that each prefix is present among
+   by at least one character, which on a Windows host MUST all be ASCII letters, digits or `_`, since
+   it writes them into a YAML file. A host checks the count and that each prefix is present among
    the first two lines, not their order, and refuses any other third line and a last line with no
    LF after it, which is not known to be whole, whether it is the second line or the third. The
    content the laptop sends ends every line in LF, the last included ([What the laptop
    reads](#what-the-laptop-reads), "The content"), so this refusal never meets it.
 5. **Rename a temporary file holding the first two lines over the credential file**, in one atomic
-   step. The credential file is `~/.config/localswim/bot.env` on a Linux host, and holds the two
-   `LOCALSWIM_` lines alone. **On a Linux host, the GitHub token is put in place, or removed,
-   first** (D181 G5):
+   step. The credential file is `~/.config/localswim/bot.env` on a Linux host and its counterpart in
+   `agent`'s profile on a Windows host, and holds the two `LOCALSWIM_` lines alone. **The GitHub token
+   is put in place, or removed, first** (D181 G5), on a Windows host as [The token push to a Windows
+   host](#the-token-push-to-a-windows-host) says, and on a Linux host so:
    - **With a third line**, it is written to a new temporary file in `~/.config/agentspace` (made
      0700 when it does not exist, a folder that exists used as it is), readable by the login user
      alone from the moment it exists, and renamed over `~/.config/agentspace/github.env` in one
@@ -7723,10 +7723,11 @@ takes two**, and reads, writes and hashes no GitHub token. Each step below says 
    - **With two lines**, `~/.config/agentspace/github.env` is removed, so a token the laptop no
      longer sends leaves the host at the next push. A file that is not there is no failure; one
      that cannot be removed is.
-6. **Print the SHA-256 of the installed credential file's bytes, followed on a Linux host by
-   `github.env`'s when step 5 wrote one**, on a line of its own: 64 lowercase hex digits, then
-   whitespace (today `sha256sum`'s `<hash>  -`). So it is the hash of the content as the laptop
-   sent it, two lines or three.
+6. **Print the SHA-256 of the installed credential file's bytes, followed, when there was a third
+   line, by that line and its LF**, on a line of its own: 64 lowercase hex digits, then whitespace
+   (today `sha256sum`'s `<hash>  -`). On a Linux host those last bytes are `github.env`'s; a Windows
+   host adds the line as it was sent, only once it has read `hosts.yml` back and found it byte for
+   byte what it wrote. So it is the hash of the content as the laptop sent it, two lines or three.
 7. **If a zone was given, and only after step 6:** set the system time zone to it, with the
    privilege that takes but never prompting for a password, with no input, printing nothing of its
    own, and giving up after 5 seconds (a setter still running 1 second later is killed). A Linux
@@ -7741,8 +7742,8 @@ takes two**, and reads, writes and hashes no GitHub token. Each step below says 
 
 **On any failure before step 6**, the host MUST remove every temporary file and exit non-zero (1
 today), with no hash line. A failure before the credential file's rename leaves the old credential
-file as it was. On a Linux host `github.env` is put in place or removed first, so a failure between
-that and the credential file's rename leaves `github.env` new, or gone, beside the old credential
+file as it was. The GitHub token's file is put in place or removed first, so a failure between
+that and the credential file's rename leaves it new, or gone, beside the old credential
 file; the laptop, with no hash line, records nothing and pushes again. If step 6 itself fails, the
 new files stay in place, no hash line is printed, and the host exits non-zero. Neither file is ever
 left empty or partial, whatever happens to the connection. **The host MUST NOT write the content,
@@ -7759,9 +7760,9 @@ or any part of it, to stdout or stderr.**
 | Token installed, but step 6 failed | No hash line | Non-zero (1 today) |
 | The ssh itself failed: no login, an alias that needs a prompt, no tunnel | Nothing | 255, ssh's own |
 
-"Token installed" means the credential file and, on a Linux host, `github.env` as the content
-says: written from a third line, or removed for two lines. The hash covers both files' bytes when a
-third line was sent.
+"Token installed" means the credential file and the GitHub token's file, `github.env` on a Linux host
+and `hosts.yml` on a Windows host, as the content says: written from a third line, or the pushed one
+removed for two lines. The hash covers the third line when one was sent.
 
 **Other lines MAY come before or among these**, such as a banner that the login user's shell or
 its startup files print. The laptop skips every line it is not looking for
@@ -7777,7 +7778,7 @@ end.
    or `A-F`) and whose 65th is a space, a tab, a CR or the LF that ends it. The hash is compared
    with the expected one without regard to case. The expected hash is the SHA-256, as hex, of the
    content as the host writes it: CRs removed, a leading BOM removed, empty lines dropped, and every
-   remaining line ending in LF, in `bot.env` and, for a third line, `github.env` after it. Content
+   remaining line ending in LF, the two of `bot.env` and then a third line's. Content
    the laptop has accepted holds none of those, so that is the SHA-256 of the content's own bytes,
    two lines or three.
    **Otherwise, for any non-zero exit (255 included) or no matching hash line**, it warns
@@ -7796,14 +7797,14 @@ this session.` and records nothing. **A push never fails the command**: every ou
 warning, and `up` and `sync` go on as if the push had succeeded. `-Quiet` suppresses these
 warnings with the rest ([Messages](#messages); [Q21](#open-questions)).
 
-**When the content held the project's GitHub token** (three lines, a `linux/*` host alone), a
+**When the content held the project's GitHub token** (three lines), a
 push that fails before the host confirmed its hash, by step 1's `did not confirm` warning, the
 20-second limit's warning ([What the laptop sends](#what-the-laptop-sends), step 4), or `Could not
 send` for an ssh that cannot be started or a remote half that cannot be built, MUST print one more
 warning right after its own: `agentspace: <project>'s GitHub token may not have reached the host
 either; gh and git there use whatever copy it had before, if any.` A zone the host did not take and a stamp that cannot
-be written come after a confirmed hash, which covers `github.env`, so they MUST NOT print it. Such a
-failed push leaves the Bot token and `github.env` on the host as they were, but for the cases
+be written come after a confirmed hash, which covers the GitHub token, so they MUST NOT print it. Such a
+failed push leaves the Bot token and the GitHub token on the host as they were, but for the cases
 [The project's GitHub token](#the-projects-github-token) names.
 
 **Rulings for the rewrite's push** (architect, 2026-11-19, for E0.06-T01-S04):
@@ -7837,12 +7838,15 @@ token" below is either.
   arguments, on the laptop or the host; in any environment variable the operator sets or any
   program it starts inherits; in any message, warning or log; or in any file on the laptop that the
   push writes. On the host, only a wrapper puts it in the environment, of the one CLI run it
-  starts: `localswim`'s for the Bot token, and `gh`'s, as `GH_TOKEN`, for the GitHub token. The
-  `git` wrapper passes it in no argument and no environment variable; git asks the `gh` wrapper
-  for it as its credential helper ([A Linux host's files](#a-linux-hosts-files)).
+  starts: `localswim`'s for the Bot token, and on a Linux host `gh`'s, as `GH_TOKEN`, for the GitHub
+  token. The `git` wrapper passes it in no argument and no environment variable; git asks the `gh`
+  wrapper for it as its credential helper ([A Linux host's files](#a-linux-hosts-files)). A Windows
+  host has no wrapper for either: gh reads the GitHub token from its own file, and git asks gh for it
+  as its credential helper.
 - **On the host it lives only in its file**, the Bot token in the credential file and the GitHub
   token in `~/.config/agentspace/github.env`, and briefly in their temporary files, all readable by
-  the login user alone. A Windows host is never sent the GitHub token.
+  the login user alone. On a Windows host the GitHub token's file is gh's `hosts.yml`, and who can read
+  each file is [The token push to a Windows host](#the-token-push-to-a-windows-host)'s.
 - **On the laptop the operator keeps only the stamp**, a hash that covers both tokens
   ([Q27](#open-questions)). It MUST NOT keep either token in a file, a cache or a temporary file,
   and SHOULD drop it from memory once the push ends. The GitHub token's own file, encrypted, is
@@ -9868,7 +9872,7 @@ powershell -NoProfile -NonInteractive -ExecutionPolicy Bypass -EncodedCommand <b
   so a path relative to the home, such as `.agentspace-system`, names the same folder to `scp` and
   to the script. The scripts use full paths, built from `$HOME`.
 - **Its exit code is the script's**, and its stdout and stderr are the script's, passed through.
-  **Its stdin is the ssh's**, which the push relies on: the script reads its two lines from it
+  **Its stdin is the ssh's**, which the push relies on: the script reads its two or three lines from it
   ([The token push to a Windows host](#the-token-push-to-a-windows-host)). With Git Bash as the login
   shell, `bash -c` runs the line as its one command, and the program gets the session's stdin; with
   Windows PowerShell 5.1 as the login shell, that it is passed on to a program the shell starts is
@@ -9985,7 +9989,34 @@ still installs it on a host that lacks it. The install, in this order:
 8. **Registers the scheduled tasks** of [The host agent's tasks](#the-host-agents-tasks), replacing
    each one that exists, and prints
    `Installed: idle check (task <state>), patch at boot (task <state>)`, each `<state>` as Task
-   Scheduler reports it.
+   Scheduler reports it. **It then has gh and git use the project's GitHub token** (D206 K; #0551),
+   which the token push keeps in gh's own sign-in file, `hosts.yml` ([The token push to a Windows
+   host](#the-token-push-to-a-windows-host)). It MUST NOT read, print or write that file. Before step
+   9, which restarts sshd when it changes `sshd_config`:
+   - **gh's folder:** it makes `<agent's profile>\.config\agentspace\gh`, the profile found as step 6
+     finds it, with inheritance off and full control for `agent`, SYSTEM and Administrators alone,
+     inherited by what is made in it; a folder that exists gets the same rules again. It writes
+     `config.yml` there, the one line `version: "1"` and an LF, only when none is there, which stops
+     gh from changing `hosts.yml` to a newer form. It sets the machine variable `GH_CONFIG_DIR` to the
+     folder's full path when it differs. It prints `Installed: gh keeps its sign-in in agentspace's own
+     folder, which GH_CONFIG_DIR names (added)`, or `(already there)` when it wrote nothing but the
+     access rules.
+   - **git's credential helper:** when `C:\Program Files\Git\cmd\git.exe` and `C:\Program Files\GitHub
+     CLI\gh.exe` are both there, Git's system configuration gets exactly two values of
+     `credential.https://github.com.helper`, in this order: the empty one, which drops every helper
+     named before it, Git for Windows' own included, and
+     `!'C:/Program Files/GitHub CLI/gh.exe' auth git-credential`. Other values of that key in the
+     system file are replaced, every other key is left, and nothing is written when the two are
+     already right. It prints `Installed: git asks gh for github.com's credentials (added)`, or
+     `(already there)`. **With either program missing**, as on a new host's first `sync`, before its
+     bootstrap, it changes nothing, fails nothing and prints `Installed: git does not ask gh for
+     github.com's credentials yet, as Git or gh is not there; the next sync sets it`; the run's second
+     `sync`, after the bootstrap, sets it.
+   - **A failure of either exits 1** with one line on stderr, `install.ps1: gh's folder could not be
+     set up: <error>` or `install.ps1: git could not be set to ask gh for github.com's credentials:
+     <error>`.
+   - **Whether an ssh session opened after `GH_CONFIG_DIR` is set sees it, when sshd was already
+     running, is not known yet.** The install restarts sshd for `sshd_config` alone.
 9. **Installs the CA's public key and the agentspace lines of `sshd_config` as one transaction**
    ([sshd's settings on a Windows host](#sshds-settings-on-a-windows-host)), and checks sshd's
    effective settings, with that section's lines.
@@ -10165,6 +10196,10 @@ install writes `sshd_config`'s lines with its own.
 | `C:\ProgramData\ssh\agentspace_ca.pub` | The first boot, then `sync` | The CA sshd trusts for user certificates |
 | `C:\ProgramData\ssh\administrators_authorized_keys` | The first boot | The user's own key, for the CA's recovery |
 | `<home>\.config\localswim\bot.env` | The token push | The board's URL and Bot token, readable by `agent` and Administrators alone (D96) |
+| `<home>\.config\agentspace\gh\hosts.yml`, readable by `agent`, SYSTEM and Administrators alone | The token push, when the laptop holds the project's GitHub token; removed by a push that sends none, when a push wrote it. Otherwise `gh auth login` on the host | gh's sign-in file, holding the project's GitHub token (D206 K) |
+| `<home>\.config\agentspace\gh\config.yml` | `sync`'s install, step 8, when there is none | gh's settings, `version: "1"` alone, so that gh leaves `hosts.yml` in its form |
+| The machine variable `GH_CONFIG_DIR` | `sync`'s install, step 8 | Names that folder, so that `gh.exe` reads it from any shell or program |
+| Git's system configuration, `credential.https://github.com.helper` alone | `sync`'s install, step 8 | Has git ask gh for github.com's credentials |
 | `<home>\.claude\CLAUDE.md` | `sync` | A copy of the laptop's; MUST NOT be edited on the host (D96) |
 | The system time zone | The token push | The laptop's Windows zone (D96) |
 | `C:\Program Files\Amazon\AmazonCloudWatchAgent\` (the agent, its ctl `amazon-cloudwatch-agent-ctl.ps1` and `CWAGENT_VERSION`) | `sync`'s install, step 10, through `msiexec` | The Amazon CloudWatch agent (D120, D121) |
@@ -10696,6 +10731,33 @@ and the remote half** (D96; N17 and N23; architect, 2026-11-26, for v0.12-T02, p
     off, and exactly two rules, full control for `agent` and for `BUILTIN\Administrators`. A folder
     that already exists is used as it is, and each file is given those rules itself.
   - **The rename is one step**, the temporary file replacing the credential file in place.
+  - **The GitHub token's file is gh's own sign-in file, `<home>\.config\agentspace\gh\hosts.yml`** (D206
+    K; #0551), and there is no `github.env` and no wrapper. **With a third line**, it is replaced,
+    whatever it held, by exactly these three lines, each ending in LF, in UTF-8 with no BOM:
+
+    ```
+    github.com:
+        oauth_token: <GitHub token>
+        git_protocol: https
+    ```
+
+    **With two lines**, it is deleted only when its whole content has exactly that form, with some
+    token. Any other `hosts.yml`, which gh wrote after a sign-in by hand, is left. A file that is not
+    there is no failure; one that cannot be read, or has the form and cannot be deleted, fails the push.
+  - **`hosts.yml`, its temporary file from the moment it exists, and its folder when the half creates
+    it, MUST be readable by `agent`, SYSTEM and Administrators alone**: inheritance off, and exactly
+    three rules, full control each. A folder that already exists is used as it is, and an old
+    `hosts.yml` is given those rules before it is replaced. The credential file's two rules are as
+    above.
+  - **gh finds it through the machine variable `GH_CONFIG_DIR`, and git asks gh for it**, both set by
+    the install ([What the install does](#what-the-install-does), step 8). On a host whose install is
+    from before v1.15, the half still writes the file, making its folder, and nothing reads it until
+    the next `sync`; the push MUST NOT fail there.
+  - **A github.com credential helper in `agent`'s own global git configuration wins over the
+    install's**, when it starts with an empty value, as the pair `gh auth setup-git` writes does: git
+    reads that file after the system's, and an empty value drops every helper read before it. One that
+    names gh reads the same token. Any other asks its own store, and the project's token is then not
+    used. A helper there with no empty value ahead of it is asked only when gh has no answer.
   - **The hash line is 64 lowercase hex digits, two spaces and `-`**, as Linux's, so the laptop's
     check reads it unchanged; the lines MAY end in CR LF, which the laptop's check allows.
   - **The zone is set with `Set-TimeZone -Id <zone>`** (D96), with the session's own full token and
@@ -10883,6 +10945,13 @@ keeper's test
   is the second exception, beside `test-agentspace-guard.ps1`'s case 6, to the rule that a test
   runs a script only as a subprocess ([conformance.md, `box/windows/`'s
   tests](conformance.md#boxwindowss-tests)).
+- **Step 8's two GitHub functions have no environment seam** (D206 K; #0551): the seam skips them, and
+  a test takes them, with the helpers they call, from the script's parse tree alone.
+  `Install-AgentspaceGhFolder` takes the profile folder and two script blocks, one that gives
+  `GH_CONFIG_DIR`'s value and one that sets it, so that only the script's own call names the machine's
+  variable. `Set-AgentspaceGitHubHelper` takes git's path and gh's, and a test points
+  `GIT_CONFIG_SYSTEM` at a throwaway file. Each returns its `Installed:` line or throws, and neither
+  names a path or a program of its own.
 - **The CloudWatch agent's step has no environment seam either** (D121, option A; E1.0-T00-S03,
   #0287): `install.ps1`'s seam skips step 10, and no new variable is added, so the account guard
   and its seam names are unchanged. Its test takes `Install-AgentspaceCloudWatchAgent` and the

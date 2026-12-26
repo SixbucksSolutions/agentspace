@@ -130,9 +130,9 @@ pub(crate) const SIGN_IN_LINE: &str = "If the project has no GitHub token stored
 
 /// Step 10's line for a `windows/amd64` host, which names README's own procedure for a Windows host
 /// (pin P14 of v0.12-T02), exactly as operator.md's step 10 gives it. From v1.10 it names gh alone
-/// (D181 G1), and it has no GitHub token condition, since a Windows host keeps its hand sign-in of
-/// gh (D181 G9).
-pub(crate) const SIGN_IN_LINE_WINDOWS: &str = "Sign gh in on this host once, by hand, under a lease: see \"Signing in on a new Windows host\" in the agentspace README.";
+/// (D181 G1), and from v1.15 gh needs a sign-in only when the project has no GitHub token stored on
+/// the laptop, as on Linux, since the token push puts it on a Windows host too (D206 K; #0551).
+pub(crate) const SIGN_IN_LINE_WINDOWS: &str = "If the project has no GitHub token stored (agentspace-operator github-token), sign gh in on this host once, by hand, under a lease: see \"Signing in on a new Windows host\" in the agentspace README.";
 
 /// How many times a log line is tried, and the pause between tries (keeper.md, Log lines).
 const LOG_TRIES: u32 = 5;

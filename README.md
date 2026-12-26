@@ -989,8 +989,9 @@ RFC 2119 keywords; the capitals are load-bearing.
 **A Windows host is signed in as a Linux host is** (D52, above): by hand, once, by Terry, on his
 laptop, under a lease (D56), and `ready` for leases before any tool on it is signed in. Claude Code
 needs no sign-in there either, but for a script or hook that runs `claude` on the host, and Codex is
-not on a Windows host (D181 G1). **gh keeps its hand sign-in on a Windows host**: the project's
-GitHub token reaches Linux hosts alone until v1.15 (#0536) adds a Windows host's wrapper (D181 G9).
+not on a Windows host (D181 G1). **gh needs no hand sign-in when the project's GitHub token is
+stored on the laptop**, from v1.15, as on a Linux host (D206 K): the token push puts it in gh's own
+sign-in file on the host, and git asks gh for it. Without a stored token, gh is signed in by hand.
 It is done as `agent` over the operator's alias, `agentspace-host.<project>.windows-amd64`
 ([D91](docs/decisions.md#d91-a-host-per-project-and-platform)). How the host is made, and what its
 files do, is [operator.md, Windows hosts](docs/operator.md#windows-hosts)'s. What differs from the
@@ -1007,10 +1008,12 @@ Linux procedure:
   change then goes back to D97. Every command below that runs at the host's prompt is typed in Git
   Bash.
 - **Codex is not on a Windows host** (D97), where a Linux host has it installed.
-- **Sign-ins are kept as files in `agent`'s profile, readable by `agent` and Administrators
+- **Sign-ins are kept as files in `agent`'s profile, readable by `agent`, Administrators and SYSTEM
   alone** (Q23, in [decisions.md](docs/decisions.md), closed by Terry on 2026-11-26): gh's token in
-  its config file, `hosts.yml` in `%APPDATA%\GitHub CLI`, and, on a host whose scripts run
-  `claude`, Claude Code's own credentials file, `.credentials.json` in `.claude`. **A key-based logon cannot use the Windows Credential
+  its config file, `hosts.yml` in the folder that the machine variable `GH_CONFIG_DIR` names,
+  `.config\agentspace\gh`, whether the token push or `gh auth login` wrote it (D206 K), and, on a host
+  whose scripts run `claude`, Claude Code's own credentials file, `.credentials.json` in `.claude`. **A
+  key-based logon cannot use the Windows Credential
   Manager** (D95): it has no password, so Windows gives it no saved credentials and no DPAPI. The
   spike's `cmdkey` was refused with "Credentials cannot be saved from this logon session.", DPAPI
   with "Access is denied.", and files written under `.claude`, `%APPDATA%\GitHub CLI` and
@@ -1062,15 +1065,18 @@ Linux procedure:
    The alias is written by the provisioning run, and written again by any operator command given
    `-Host <project> -Platform windows/amd64`, step 3's `status` included, whenever its bytes
    differ. The prompt is Git Bash's.
-5. **Sign gh in at the host's prompt:** `gh auth login`, HTTPS and the web browser. Claude Code is
+5. **Sign gh in at the host's prompt, only when the project has no GitHub token stored**: `gh auth
+   login`, HTTPS and the web browser. It is kept in the folder that `GH_CONFIG_DIR` names. A sign-in
+   from before v1.15, in `%APPDATA%\GitHub CLI`, is not read once `GH_CONFIG_DIR` is set, so without a
+   stored token gh MUST be signed in again. Claude Code is
    signed in (`claude`, then its URL-and-code option) only for a script or hook that runs `claude`
    on the host, and Codex is not signed in on a Windows host. **Then check who can read each file a
-   sign-in wrote**, which MUST name no account but `agent`, Administrators and SYSTEM: the `icacls`
+   sign-in or the token push wrote**, which MUST name no account but `agent`, Administrators and SYSTEM: the `icacls`
    check accepts those three, the three a profile's own access list holds, and nothing else
    (architect, 2026-11-26, for v0.12-T02, pin P13):
 
    ```sh
-   pwsh -NoProfile -Command 'icacls "$env:APPDATA\GitHub CLI\hosts.yml"'
+   pwsh -NoProfile -Command 'icacls "$env:USERPROFILE\.config\agentspace\gh\hosts.yml"'
    ```
 
    ```sh
@@ -1089,8 +1095,8 @@ Linux procedure:
    - **gh's own fallback to its file was not shown by the spike**, which had neither tool
      installed: the live check of E0.12-T05-S02 shows it first, and a different result there
      changes this step.
-6. **Clone the project's checkout after gh's sign-in**, never before it, since a private
-   repository needs gh's credential (D52). `~` is `agent`'s profile, `%USERPROFILE%`:
+6. **Clone the project's checkout once gh has the project's token or a sign-in**, never before, since
+   a private repository needs gh's credential (D52). `~` is `agent`'s profile, `%USERPROFILE%`:
 
    ```sh
    gh repo clone <owner>/<repo> ~/<project>
@@ -1455,9 +1461,11 @@ done once per host, by Terry, at the host's shell prompt, under the steps of
   <project>`. The token push puts it on the host at the next connection, and the host's `gh` and `git`
   wrappers use it ([operator.md, A Linux host's files](docs/operator.md#a-linux-hosts-files)). gh SHOULD
   NOT then be signed in by hand.
-- **gh on a Windows host**, which the project's token does not reach (D181 G9), **and on a Linux
-  host until the token is stored:** `gh auth login`, choosing HTTPS and the web browser; it prints
-  a code to enter at `https://github.com/login/device`.
+- **gh on a Windows host**, from v1.15: the same stored token replaces gh's sign-in there. The token
+  push keeps it in gh's own sign-in file, and git asks gh for it, with no wrapper
+  ([operator.md, The token push to a Windows host](docs/operator.md#the-token-push-to-a-windows-host)).
+- **gh on any host until the token is stored:** `gh auth login`, choosing HTTPS and the web browser; it
+  prints a code to enter at `https://github.com/login/device`.
 - **Claude Code needs no sign-in on a host**: the desktop app signs each SSH session in itself. It
   is signed in on a host only for a script or hook that runs `claude` there: run `claude` and
   choose the option that shows a URL and a code.
