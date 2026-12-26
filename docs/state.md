@@ -3106,6 +3106,7 @@ own folder, and every rule of this section binds each. It holds:
 | `provision.lock` | The provisioning run's lock: held while a run is running, and from v0.09 while a person's `deploy` of the host is (pin P34) | [The provisioning run's lock](#the-provisioning-runs-lock) |
 | `localswim-pushed.json` | The host's push stamp, for every host (D128) | [A host's push stamp](#a-hosts-push-stamp) |
 | `install-warnings` | A provisioning run's local copy of the host's `/var/lib/agentspace/install-warnings`, or a Windows host's `C:\ProgramData\agentspace\install-warnings`, written by its resync by one `scp` after its install exits 0 and read by it; removed by it before the `scp` and after the read, a failure of either removal ignored, so a copy a killed run or a failed removal left can be there; `retire` removes such a copy like the folder's other files (D138 S1, ruled a third time for #0350; architect, 2026-12-05) | [operator.md, provision](operator.md#provision), step 7 |
+| `desktop-<hex>.dcv` (from v1.15) | The connection file `agentspace-operator desktop` gives Amazon DCV's viewer: the address and port of the host's desktop, and no user or password. One for each running `desktop`, `<hex>` one or more hexadecimal digits, removed as the command ends. A command ended by Ctrl+C can leave one, and a later `desktop` for the host removes it once it is older than a day. It holds the host's address on Tailscale, so it MUST NOT be committed or printed. DCV's viewer has opened a host's desktop from a file of this form (2026-12-25), and not yet from one this command wrote | [operator.md, desktop](operator.md#desktop) |
 | `run-refused` | The note a provisioning run leaves when it fails: from v1.13 when AWS refused a command that sets the host up (D195 R4), and from v1.14 for every cause (#0529, D197 W1) | [The provisioning run's refused note](#the-provisioning-runs-refused-note) |
 
 - **The folder is created by the first writer of a file in it**, `%USERPROFILE%\.agentspace\hosts\`
@@ -3116,8 +3117,8 @@ own folder, and every rule of this section binds each. It holds:
   opens `provision.log`**: the run does, as its first step
   ([The provisioning run's log](#the-provisioning-runs-log)). A missing folder means its files do not
   exist. **The folder is never removed by agentspace**, nor is any file in it but the temporary
-  files their sections name, the resync's `install-warnings` copy (D138 S1) and the `run-refused` note
-  (D195 R4), **but by
+  files their sections name, the resync's `install-warnings` copy (D138 S1), the `run-refused` note
+  (D195 R4) and `desktop`'s connection files, **but by
   `agentspace-operator retire`** (D104). A provisioning run is
   started with no files of its own
   ([The provisioning run's start](#the-provisioning-runs-start)). **A record need not have a
@@ -3126,7 +3127,8 @@ own folder, and every rule of this section binds each. It holds:
 - **From v0.12-T06, `retire` removes a retired host's folder** ([operator.md,
   retire](operator.md#retire), steps 9 and 11): holding the host's `provision.lock`, it removes
   every file the table above names and every temporary file their sections name (`sign-<hex>.pub`,
-  `sign-<hex>-cert.pub`, `localswim-pushed.json.<hex>.tmp`), but the lock; then it releases the
+  `sign-<hex>-cert.pub`, `localswim-pushed.json.<hex>.tmp`, and from v1.15 `desktop-<hex>.dcv`), but
+  the lock; then it releases the
   lock, removes the lock file, and then removes the folder, **only when it is empty** (architect,
   2026-11-28, for v0.12-T06, pin P17). **Any other file is a person's, and `retire` leaves it**,
   and the folder with it, with a `Left` line, not a failure (pin P20).

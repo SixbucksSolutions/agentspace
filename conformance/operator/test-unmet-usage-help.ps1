@@ -56,7 +56,7 @@ $ErrorActionPreference = 'Stop'
 # Copied from docs/operator.md, the Help block of each section, by key: the top level, then each command.
 $helpText = [ordered]@{
   'top' = @'
-Usage: agentspace-operator <command> [-Host <project> | -All] [-Platform <os/arch>] [-GiB <n>] [-Alias <alias>] [-InstanceType <type>] [-Confirm <host name>] [-Unleased] [-Project <project>] [-Remove] [-Set <region>] [-Region <region>] [-Add <letter>] [-Grow <letter>] [-Quiet] [--help]
+Usage: agentspace-operator <command> [-Host <project> | -All] [-Platform <os/arch>] [-GiB <n>] [-Alias <alias>] [-InstanceType <type>] [-Confirm <host name>] [-Unleased] [-Project <project>] [-Remove] [-Set <region>] [-Region <region>] [-Add <letter>] [-Grow <letter>] [-Join] [-Quiet] [--help]
 
 Manages agentspace's hosts from the laptop: each host's stack, its power, its
 system files and toolchain, the SSH CA they trust, the localswim Bot token
@@ -90,13 +90,16 @@ Commands:
   network    Make agentspace's network in a region that has none
   disk       List, add, grow or remove the disks a project adds to its
              Windows host
+  desktop    Open the desktop of a project's Windows GPU host in Amazon
+             DCV's viewer
 
 Parameters:
   -Host <project>  The project whose host to act on; every command but ca
                    and guard needs it, or -All where -All applies
   -Platform <os/arch>
                    With -Host: that host's platform, linux/arm64 (default),
-                   linux/amd64 or windows/amd64; ca, guard and -All take none
+                   linux/amd64 or windows/amd64, the one desktop is for and
+                   means without it; ca, guard and -All take none
   -All             For status, down and sync: every host, one at a time
   -GiB <n>         For grow: the GiB to add (default 2); for disk -Add: the
                    new disk's size; for disk -Grow: the GiB to add
@@ -118,6 +121,7 @@ Parameters:
   -Region <region> For network: the region to make the network in
   -Add <letter>    For disk: the disk to make, D, E, F or G
   -Grow <letter>   For disk: the disk to grow
+  -Join            For desktop: let the host join Tailscale first
   -Quiet           Print no progress or warnings; failures, status and
                    disk's list still print
   -h, --help       Print this help, or a command's, and exit
@@ -302,7 +306,7 @@ Exit codes: 0 success, or another guard is running; 1 failure.
 # The ten commands whose help and system-folder refusal this file shows. Retire's help, and its refusals, which come before
 # the system folder, are test-unmet-host-retire.ps1's (docs/conformance.md, v0.12-T06's case X1).
 $commands = 'deploy', 'up', 'sync', 'bootstrap', 'provision', 'ca', 'down', 'status', 'grow', 'guard'
-$noCommand = 'agentspace: No command given. The commands are deploy, up, sync, bootstrap, provision, ca, down, status, grow, guard, retire, github-token, region, network and disk.'
+$noCommand = 'agentspace: No command given. The commands are deploy, up, sync, bootstrap, provision, ca, down, status, grow, guard, retire, github-token, region, network, disk and desktop.'
 $tab = [string][char]9
 $lf = [string][char]10
 $soh = [string][char]1
@@ -432,7 +436,7 @@ try {
 
     # =============== Usage errors, one each (Command line, the table) ===============
     $c = 'operator.md#command-line'
-    $unknown = { param([string]$A) "agentspace: Unknown command '$A'. The commands are deploy, up, sync, bootstrap, provision, ca, down, status, grow, guard, retire, github-token, region, network and disk." }
+    $unknown = { param([string]$A) "agentspace: Unknown command '$A'. The commands are deploy, up, sync, bootstrap, provision, ca, down, status, grow, guard, retire, github-token, region, network, disk and desktop." }
     $cases = @(
       @{ N = 'no arguments is No command given'; A = @(); M = $noCommand }
       @{ N = '-Quiet alone is No command given (the command is found missing once the whole line is read)'; A = @('-Quiet'); M = $noCommand }

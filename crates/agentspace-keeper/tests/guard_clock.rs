@@ -1123,6 +1123,8 @@ fn what_the_keeper_does_not_have_is_removed_from_the_guards_environment() {
         "AGENTSPACE_AWS_CMD",
         "AGENTSPACE_SSH_CMD",
         "AGENTSPACE_SCP_CMD",
+        "AGENTSPACE_DCVVIEWER_CMD",
+        "AGENTSPACE_TAILSCALE_CMD",
     ] {
         starts[0].assert_removed(name);
     }

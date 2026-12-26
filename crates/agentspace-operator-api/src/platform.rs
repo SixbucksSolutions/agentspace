@@ -10,6 +10,8 @@
 //! `windows/amd64`'s is `agentspace-windows`' (E0.12-T03-S06); every caller picks one by the host's
 //! platform through `agentspace_platforms::for_platform`. A change to this trait is the architect's, on a dev lead's pin.
 
+use std::net::Ipv4Addr;
+
 use crate::{CallerFailure, Failure};
 
 /// How one script reaches a host and runs there (operator.md, The platform seam, the bootstrap
@@ -252,5 +254,41 @@ pub trait HostPlatform: Sync {
             message: NO_DISK_STEP.to_string(),
             caller: CallerFailure::NotAvailable,
         })
+    }
+
+    /// Its desktop's proof command: the whole remote command of the one connection that `desktop`
+    /// holds (D206 V4; #0552). **It is not [`HostPlatform::remote_command`]'s form**, whose shell on
+    /// `windows/amd64` does not read a stdin that is held open. For each line of its stdin it
+    /// stamps the host's proof of life once and answers `ok` or `failed`, and it ends when its
+    /// stdin does. **It MUST NOT stamp on a timer or by itself.** The default is the failure of a
+    /// platform whose hosts have no desktop, which is every one but `windows/amd64`.
+    fn desktop_proof_command(&self) -> Result<String, Failure> {
+        Err(no_desktop())
+    }
+
+    /// Its desktop's certificate script: it prints one line, the SHA-1 of the certificate the
+    /// host's DCV presents at `address`, one of the host's own, as 40 hexadecimal digits, or fails.
+    /// **It ends with [`NOTHING_LISTENS`] when nothing listens on DCV's port there, with
+    /// [`NOTHING_ANSWERS`] when an answer took more than 10 seconds, and MUST NOT end with either
+    /// for any other failure.** A person compares it with what DCV's viewer shows. Its default is
+    /// [`HostPlatform::desktop_proof_command`]'s.
+    fn desktop_certificate_script(&self, _address: Ipv4Addr) -> Result<String, Failure> {
+        Err(no_desktop())
+    }
+}
+
+/// The exit code of [`HostPlatform::desktop_certificate_script`] that says that the host's DCV does
+/// not run at the address. PowerShell itself ends with 1 when a script fails.
+pub const NOTHING_LISTENS: i32 = 3;
+
+/// The one that says that the host's DCV was given a connection and did not answer it, as one that
+/// hangs does.
+pub const NOTHING_ANSWERS: i32 = 4;
+
+/// The failure of a platform whose hosts have no desktop.
+fn no_desktop() -> Failure {
+    Failure {
+        message: "agentspace: desktop is for a windows/amd64 host alone.".to_string(),
+        caller: CallerFailure::Same,
     }
 }

@@ -20,6 +20,8 @@
 //! - [`aws_found_with`]: the AWS CLI a [`Runner`]'s call starts, as a [`Program`], over an injectable
 //!   variable lookup, and [`is_sign_in_failure`], the sign-in test of its error text, for a caller
 //!   that starts the AWS CLI itself under a bound (the EC2 driver's sign-in check, #0502).
+//! - [`seam_program_with`]: the program a test's variable of another command names (`desktop`'s
+//!   viewer, #0552), as a [`Program`], by the rules of the three seam variables above.
 //! - [`start_guarded`]: starts a caller's own prepared [`std::process::Command`] the way this crate
 //!   starts every program, under the same guard against a dialog. **`bootstrap`'s ssh MUST be
 //!   started through this** (the architect's ruling P7 for E0.10-T03-S03). The other starts that a
@@ -211,7 +213,9 @@ pub struct Program {
 }
 
 impl Program {
-    fn default(path: PathBuf) -> Self {
+    /// A default program, found at `path` by its finder: its failed start gives `Could not run`
+    /// (operator.md, "When a default program cannot be run").
+    pub fn default(path: PathBuf) -> Self {
         let cannot_start = cannot_run_message(&path);
         Self { path, cannot_start }
     }
@@ -254,6 +258,23 @@ pub fn ssh_found_with(
     lookup: &dyn Fn(&str) -> Option<OsString>,
 ) -> Result<Program, Failure> {
     program_or_default(ctx, lookup, SSH_VAR, "ssh.exe")
+}
+
+/// The program the seam variable `name` names, over an injectable variable lookup, or `None` when it
+/// is unset, empty or only whitespace, and the caller then finds its default itself. The value is
+/// taken as `AGENTSPACE_SSH_CMD`'s is (operator.md, The test seam): one path, whole, never looked up
+/// on `PATH`. A value that names nothing runnable fails, and MUST NOT fall back to the default.
+pub fn seam_program_with(
+    name: &str,
+    lookup: &dyn Fn(&str) -> Option<OsString>,
+) -> Result<Option<Program>, Failure> {
+    seam(lookup, name)
+        .map(|value| Program::from_seam(name, &value))
+        .transpose()
+        .map_err(|message| Failure {
+            message,
+            caller: CallerFailure::Same,
+        })
 }
 
 /// The AWS CLI every call starts, found over an injectable variable lookup: the program

@@ -17,7 +17,10 @@
 //! (D183 R4): `-Set` is `region`'s alone and `-Region` `network`'s alone, each a region's name, and
 //! neither command takes any other parameter but `-Quiet`; `network` needs `-Region`. From v1.15 the
 //! checks of `disk` follow those (D206 E2): `-Add` and `-Grow` are its alone, `-Remove` takes a value
-//! on its line, and it takes no `-All`, `-Alias`, `-InstanceType` or `-Unleased`.
+//! on its line, and it takes no `-All`, `-Alias`, `-InstanceType` or `-Unleased`. From v1.15
+//! `desktop` is for a `windows/amd64` host alone, which it means without `-Platform` too (D206 V4):
+//! any other platform is refused right after `retire`'s checks 6 and 7. `-Join` is `desktop`'s alone
+//! (D208 S4), checked right after `-Region`.
 
 use agentspace_hosts::{HostKey, LINUX_ARM64};
 
@@ -47,11 +50,14 @@ pub enum Command {
     Network,
     /// From v1.15 (D206 E2): lists, adds, grows or removes a Windows host's own disks.
     Disk,
+    /// From v1.15 (D206 V4, D208 S5): opens the desktop of a project's Windows GPU host in Amazon
+    /// DCV's viewer.
+    Desktop,
 }
 
 impl Command {
     /// Every command, in operator.md's order.
-    pub const ALL: [Command; 15] = [
+    pub const ALL: [Command; 16] = [
         Command::Deploy,
         Command::Up,
         Command::Sync,
@@ -67,6 +73,7 @@ impl Command {
         Command::Region,
         Command::Network,
         Command::Disk,
+        Command::Desktop,
     ];
 
     /// The command's name as operator.md spells it: lowercase.
@@ -87,6 +94,7 @@ impl Command {
             Command::Region => "region",
             Command::Network => "network",
             Command::Disk => "disk",
+            Command::Desktop => "desktop",
         }
     }
 
@@ -127,6 +135,7 @@ pub fn help(level: HelpLevel) -> &'static str {
         HelpLevel::Command(Command::Region) => help_text::REGION,
         HelpLevel::Command(Command::Network) => help_text::NETWORK,
         HelpLevel::Command(Command::Disk) => help_text::DISK,
+        HelpLevel::Command(Command::Desktop) => help_text::DESKTOP,
     }
 }
 
@@ -161,7 +170,7 @@ pub struct Request {
     pub instance_type: Option<String>,
     pub quiet: bool,
     /// `-Platform`, normalized by the lease CLI's own parser, and one of [`PLATFORMS`];
-    /// `linux/arm64` without it (D91). It is given only with `-Host`, so with no `-Host` it is
+    /// `linux/arm64` without it (D91), and `windows/amd64` for `desktop` (D206 V4). It is given only with `-Host`, so with no `-Host` it is
     /// always `linux/arm64`, and with `-Host`, `-Platform linux/arm64` is the same as none.
     pub platform: String,
     /// `-Confirm`, as given: `retire`'s, which compares it byte for byte with the host's name
@@ -187,6 +196,9 @@ pub struct Request {
     pub network_region: Option<String>,
     /// From v1.15 (D206 E2): what `disk` is to do. `None` for every other command.
     pub disk: Option<DiskAction>,
+    /// `-Join`, from v1.15 (D208 S4): `desktop`'s alone. The host joins Tailscale first, once a
+    /// person has approved it.
+    pub join: bool,
 }
 
 impl Request {
@@ -219,17 +231,20 @@ pub enum Parsed {
 /// The default `-GiB`.
 pub const DEFAULT_GIB: i32 = 2;
 
-const COMMANDS_TEXT: &str = "The commands are deploy, up, sync, bootstrap, provision, ca, down, status, grow, guard, retire, github-token, region, network and disk.";
+const COMMANDS_TEXT: &str = "The commands are deploy, up, sync, bootstrap, provision, ca, down, status, grow, guard, retire, github-token, region, network, disk and desktop.";
 const ALIAS_APPLIES: &str = "agentspace: -Alias applies to up alone.";
 const ALL_APPLIES: &str = "agentspace: -All applies to status, down and sync alone.";
 const HOST_AND_ALL: &str = "agentspace: -Host and -All cannot be given together.";
 const PROVISION_NEEDS_HOST: &str = "agentspace: provision needs -Host <project>.";
 const INSTANCE_TYPE_APPLIES: &str = "agentspace: -InstanceType applies to deploy alone.";
 const PLATFORM_AND_ALL: &str = "agentspace: -Platform and -All cannot be given together.";
+/// The one platform `desktop` is for, and the one it means without `-Platform` (D206 V4).
+const WINDOWS_AMD64: &str = "windows/amd64";
 const PLATFORM_NEEDS_HOST: &str = "agentspace: -Platform needs -Host <project>.";
 const RETIRE_NEEDS_HOST: &str = "agentspace: retire needs -Host <project>.";
 const CONFIRM_APPLIES: &str = "agentspace: -Confirm applies to retire and disk alone.";
 const RETIRE_NEEDS_CONFIRM: &str = "agentspace: retire needs -Confirm <host name>.";
+const DESKTOP_PLATFORM: &str = "agentspace: desktop is for a windows/amd64 host alone.";
 const UNLEASED_APPLIES: &str = "agentspace: -Unleased applies to down alone.";
 const UNLEASED_AND_ALL: &str = "agentspace: -Unleased and -All cannot be given together.";
 const UNLEASED_NEEDS_HOST: &str = "agentspace: down -Unleased needs -Host <project>.";
@@ -286,6 +301,8 @@ enum Param {
     Add,
     /// From v1.15: the letter of the disk `disk` grows (D206 E2).
     Grow,
+    /// From v1.15: `desktop`'s switch that lets the host join Tailscale (D208 S4).
+    Join,
 }
 
 impl Param {
@@ -320,6 +337,8 @@ impl Param {
             Some(Param::Add)
         } else if arg.eq_ignore_ascii_case("-Grow") {
             Some(Param::Grow)
+        } else if arg.eq_ignore_ascii_case("-Join") {
+            Some(Param::Join)
         } else {
             None
         }
@@ -343,6 +362,7 @@ impl Param {
             Param::Region => "-Region",
             Param::Add => "-Add",
             Param::Grow => "-Grow",
+            Param::Join => "-Join",
         }
     }
 
@@ -350,7 +370,7 @@ impl Param {
     /// command is `disk` ([`names_disk`]), and is a switch on every other.
     fn takes_value(self, for_disk: bool) -> bool {
         match self {
-            Param::Quiet | Param::All | Param::Unleased => false,
+            Param::Quiet | Param::All | Param::Unleased | Param::Join => false,
             Param::Remove => for_disk,
             _ => true,
         }
@@ -566,6 +586,7 @@ pub fn parse(args: &[String]) -> Parsed {
     let mut unleased = false;
     let mut project: Option<String> = None;
     let mut remove = false;
+    let mut join = false;
     let mut seen_project = false;
     let mut seen_gib = false;
     let mut seen_alias = false;
@@ -605,6 +626,7 @@ pub fn parse(args: &[String]) -> Parsed {
                 Param::Region => &mut seen_region,
                 Param::Add => &mut seen_add,
                 Param::Grow => &mut seen_grow,
+                Param::Join => &mut join,
             };
             // At each argument a repeated name is found before a missing value, so
             // `-GiB 1 -GiB` reports the repeat.
@@ -765,6 +787,13 @@ pub fn parse(args: &[String]) -> Parsed {
             ));
         }
     }
+    // `desktop`'s `-Join`, from v1.15 (D208 S4), right after them for the same reason.
+    if join && command != Command::Desktop {
+        return Parsed::Failure(format!(
+            "agentspace: -Join does not apply to {}.",
+            command.name()
+        ));
+    }
     if matches!(command, Command::Region | Command::Network) {
         // `-Project` and `-Remove` were refused just above, with the same words.
         let given = [
@@ -803,6 +832,7 @@ pub fn parse(args: &[String]) -> Parsed {
             set,
             network_region,
             disk: None,
+            join: false,
         });
     }
     if command == Command::Disk {
@@ -845,6 +875,7 @@ pub fn parse(args: &[String]) -> Parsed {
             set: None,
             network_region: None,
             disk: Some(action),
+            join: false,
         });
     }
     if command == Command::GithubToken {
@@ -883,6 +914,7 @@ pub fn parse(args: &[String]) -> Parsed {
             set: None,
             network_region: None,
             disk: None,
+            join: false,
         });
     }
 
@@ -970,6 +1002,11 @@ pub fn parse(args: &[String]) -> Parsed {
         return Parsed::Failure(RETIRE_NEEDS_CONFIRM.to_string());
     }
 
+    // `desktop`'s platform, from v1.15 (D206 V4): a desktop is a Windows host's alone.
+    if command == Command::Desktop && platform.as_deref().is_some_and(|p| p != WINDOWS_AMD64) {
+        return Parsed::Failure(DESKTOP_PLATFORM.to_string());
+    }
+
     // Then `grow`'s `-GiB` check (D61, #0164; operator.md, Command line): a value of 0 or less is a
     // usage error, found after the host checks and before anything runs. Every other command
     // checks the form alone.
@@ -983,7 +1020,14 @@ pub fn parse(args: &[String]) -> Parsed {
         ));
     }
 
-    let platform = platform.unwrap_or_else(|| LINUX_ARM64.to_string());
+    let platform = platform.unwrap_or_else(|| {
+        let default = if command == Command::Desktop {
+            WINDOWS_AMD64
+        } else {
+            LINUX_ARM64
+        };
+        default.to_string()
+    });
 
     // Then `retire`'s own check, by the command line alone, before the home and the system folder
     // (operator.md, retire, its command line; pins P2, P3 and P21 of v0.12-T06; D128): the
@@ -1026,6 +1070,7 @@ pub fn parse(args: &[String]) -> Parsed {
         set: None,
         network_region: None,
         disk: None,
+        join,
     })
 }
 
@@ -1207,7 +1252,7 @@ mod tests {
         assert!(matches!(p(&["STATUS", "-All"]), Parsed::Run(r) if r.command == Command::Status));
         assert_eq!(
             fails(&["st"]),
-            "agentspace: Unknown command 'st'. The commands are deploy, up, sync, bootstrap, provision, ca, down, status, grow, guard, retire, github-token, region, network and disk."
+            "agentspace: Unknown command 'st'. The commands are deploy, up, sync, bootstrap, provision, ca, down, status, grow, guard, retire, github-token, region, network, disk and desktop."
         );
     }
 
@@ -1215,7 +1260,7 @@ mod tests {
     fn usage_errors_have_their_texts() {
         assert_eq!(
             fails(&[]),
-            "agentspace: No command given. The commands are deploy, up, sync, bootstrap, provision, ca, down, status, grow, guard, retire, github-token, region, network and disk."
+            "agentspace: No command given. The commands are deploy, up, sync, bootstrap, provision, ca, down, status, grow, guard, retire, github-token, region, network, disk and desktop."
         );
         assert_eq!(
             fails(&["up", "down"]),
@@ -1306,7 +1351,7 @@ mod tests {
         );
         assert_eq!(
             fails(&["foo", "-GiB", "abc"]),
-            "agentspace: Unknown command 'foo'. The commands are deploy, up, sync, bootstrap, provision, ca, down, status, grow, guard, retire, github-token, region, network and disk."
+            "agentspace: Unknown command 'foo'. The commands are deploy, up, sync, bootstrap, provision, ca, down, status, grow, guard, retire, github-token, region, network, disk and desktop."
         );
         assert_eq!(
             fails(&["-GiB", "abc"]),
@@ -1915,7 +1960,7 @@ mod tests {
         levels.extend(Command::ALL.map(HelpLevel::Command));
         assert_eq!(blocks.len(), levels.len(), "One block per level");
         // Doc order: the top level, then deploy, up, sync, bootstrap, provision, ca, down, status,
-        // grow, guard, retire, github-token, region, network and disk, which is `Command::ALL`'s
+        // grow, guard, retire, github-token, region, network, disk and desktop, which is `Command::ALL`'s
         // order.
         for (block, level) in blocks.iter().zip(levels) {
             assert_eq!(help(level), block, "{level:?}");
@@ -2702,5 +2747,67 @@ mod tests {
             fails(&["status", "-Host", "x", "-Confirm", "x"]),
             CONFIRM_APPLIES
         );
+    }
+
+    /// D206 V4; #0552, C1: `desktop` names a Windows host with or without `-Platform`, and refuses
+    /// every other platform in its own words, after the checks that were there before it.
+    #[test]
+    fn desktop_means_the_windows_host_and_refuses_any_other_platform() {
+        for line in [
+            &["desktop", "-Host", "Xpired"][..],
+            &["DESKTOP", "-Platform", "Windows/x86_64", "-Host", "xpired"],
+        ] {
+            let r = run(line);
+            assert_eq!(r.command, Command::Desktop);
+            assert_eq!(r.host_key(), Some(HostKey::new("xpired", "windows/amd64")));
+            assert!(!r.quiet);
+        }
+        assert!(run(&["desktop", "-Host", "x", "-Quiet"]).quiet);
+        // `-Join` is a switch, and `desktop`'s alone (D208 S4).
+        assert!(!run(&["desktop", "-Host", "x"]).join);
+        let joining = run(&["desktop", "-join", "-Host", "x", "-Quiet"]);
+        assert!(joining.join && joining.quiet && joining.host.as_deref() == Some("x"));
+        assert_eq!(
+            fails(&["desktop", "-Join", "-Host", "x", "-JOIN"]),
+            "agentspace: -Join is given more than once."
+        );
+        for command in Command::ALL.iter().filter(|c| **c != Command::Desktop) {
+            assert_eq!(
+                fails(&[command.name(), "-Join"]),
+                format!("agentspace: -Join does not apply to {}.", command.name())
+            );
+        }
+        for other in ["linux/arm64", "linux/amd64"] {
+            assert_eq!(
+                fails(&["desktop", "-Host", "x", "-Platform", other]),
+                "agentspace: desktop is for a windows/amd64 host alone."
+            );
+        }
+        for (line, message) in [
+            (
+                &["desktop"][..],
+                "agentspace: desktop needs -Host <project>.",
+            ),
+            (
+                &["desktop", "-Platform", "linux/arm64"],
+                PLATFORM_NEEDS_HOST,
+            ),
+            (&["desktop", "-All"], ALL_APPLIES),
+            (&["desktop", "-Host", "x", "-Alias", "y"], ALIAS_APPLIES),
+            (
+                &["desktop", "-Host", "x", "-InstanceType", "m8a.large"],
+                INSTANCE_TYPE_APPLIES,
+            ),
+            (&["desktop", "-Host", "x", "-Confirm", "x"], CONFIRM_APPLIES),
+            (&["desktop", "-Host", "x", "-Unleased"], UNLEASED_APPLIES),
+            (
+                &["desktop", "-Host", "x", "-Remove"],
+                "agentspace: -Remove does not apply to desktop.",
+            ),
+        ] {
+            assert_eq!(fails(line), message, "{line:?}");
+        }
+        // No other command's default moved.
+        assert_eq!(run(&["status", "-Host", "x"]).platform, LINUX_ARM64);
     }
 }

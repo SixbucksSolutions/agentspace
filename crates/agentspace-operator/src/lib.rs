@@ -7,9 +7,9 @@
 //! - [`parse`] reads a command line into [`Parsed`]: help ([`HelpLevel`]), a [`Request`] to run,
 //!   or the whole `agentspace: ` line of a usage error or an `-Alias` refusal.
 //! - [`help`] gives the help text of a [`HelpLevel`], byte for byte as operator.md gives it.
-//! - [`Command`] names the fifteen commands, `retire` from v0.12-T06 (D104), `github-token` from
-//!   v1.10 (D181 G4), `region` and `network` from v1.11 (D183 R4), and `disk` last from v1.15 (D206
-//!   E2), whose line's action is a [`DiskAction`]; [`Command::name`] is operator.md's spelling.
+//! - [`Command`] names the sixteen commands, `retire` from v0.12-T06 (D104), `github-token` from
+//!   v1.10 (D181 G4), `region` and `network` from v1.11 (D183 R4), and `disk` (D206 E2)
+//!   and `desktop` (D206 V4) last, from v1.15, a line of `disk`'s having a [`DiskAction`]; [`Command::name`] is operator.md's spelling.
 //! - [`Printer`] implements the pinned [`Say`] for a person's command and for caller mode, to any
 //!   writer, and prints a [`Failure`] with [`Printer::failure`].
 //! - [`context_from`] builds the pinned [`Context`] from an injectable variable lookup, or fails
@@ -46,6 +46,7 @@ mod access;
 mod cache;
 mod cli;
 mod commands;
+mod desktop;
 mod disk;
 mod github_token;
 mod guard;

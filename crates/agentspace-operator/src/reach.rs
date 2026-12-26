@@ -19,8 +19,11 @@ use crate::access::Access;
 /// a host's operator alias and a placed lease's alias file are written), `AGENTSPACE_STATE_DIR` (the lease state
 /// file's folder, which `status -All` and `guard` read), `AGENTSPACE_READY_INSTANCE` (the instance
 /// a nested `up` does not wait for again), and `AWS_CONFIG_FILE` and `HOME`, which with `USERPROFILE`
-/// find the AWS CLI's settings file, looked in for the Run Command profile (D195 R3).
-const VARIABLES: [&str; 19] = [
+/// find the AWS CLI's settings file, looked in for the Run Command profile (D195 R3). From v1.15
+/// `ProgramFiles` and `ProgramFiles(x86)`, `AGENTSPACE_DCVVIEWER_CMD`, `AGENTSPACE_TAILSCALE_CMD` and
+/// `AGENTSPACE_DESKTOP_TEST_SECONDS` are `desktop`'s, for DCV's viewer, for Tailscale and for its
+/// tests.
+const VARIABLES: [&str; 24] = [
     "USERPROFILE",
     "LOCALAPPDATA",
     "SystemRoot",
@@ -40,6 +43,11 @@ const VARIABLES: [&str; 19] = [
     agentspace_run::READY_INSTANCE_VAR,
     "AWS_CONFIG_FILE",
     "HOME",
+    "ProgramFiles",
+    "ProgramFiles(x86)",
+    crate::desktop::VIEWER_VAR,
+    crate::desktop::TAILSCALE_VAR,
+    crate::desktop::TEST_SECONDS_VAR,
 ];
 
 /// The program's environment as it started: the variables it reads, copied once from a lookup
@@ -123,6 +131,10 @@ impl Reach for SystemReach {
     fn ready_instance(&self) -> Option<String> {
         let id = self.env.get(agentspace_run::READY_INSTANCE_VAR)?;
         id.into_string().ok().filter(|id| !id.is_empty())
+    }
+
+    fn variable(&self, name: &str) -> Option<OsString> {
+        self.env.get(name)
     }
 
     fn lease_state_dir(&self, ctx: &Context) -> std::path::PathBuf {

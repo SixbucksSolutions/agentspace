@@ -55,6 +55,13 @@ fn every_encoded_row_fits_the_form() {
             .remote_command(&WINDOWS.push_script("").unwrap())
             .unwrap(),
         WINDOWS
+            .remote_command(
+                &WINDOWS
+                    .desktop_certificate_script(Ipv4Addr::new(100, 127, 255, 255))
+                    .unwrap(),
+            )
+            .unwrap(),
+        WINDOWS
             .remote_command(&WINDOWS.push_script(&longest_zone()).unwrap())
             .unwrap(),
     ];
@@ -63,6 +70,43 @@ fn every_encoded_row_fits_the_form() {
         assert!(line.len() <= MAX_LINE, "{} characters", line.len());
         assert!(!line.contains('='));
     }
+}
+
+/// Windows PowerShell 5.1 does not read a stdin that is held open over ssh, which only a Windows host
+/// shows (2026-12-25), so the one command that holds its stdin open names `pwsh`.
+#[test]
+fn the_desktops_proof_command_is_run_by_powershell_7_alone() {
+    let line = WINDOWS.desktop_proof_command().unwrap();
+    assert!(line.starts_with("pwsh -NoProfile -NonInteractive "));
+    assert_eq!(
+        line.strip_prefix(encoded::PWSH_PREFIX),
+        encoded::remote_command(scripts::DESKTOP_PROOF)
+            .unwrap()
+            .strip_prefix(PREFIX)
+    );
+    assert!(line.len() <= MAX_LINE && !line.contains('='));
+}
+
+/// D206 V4; #0552, H2: the script stamps for a line of its stdin alone, and answers in one word.
+#[test]
+fn the_desktops_proof_script_stamps_for_a_line_and_on_no_timer() {
+    let script = scripts::DESKTOP_PROOF;
+    assert!(script.is_ascii() && !script.contains('\r'));
+    let touch = format!("& '{PROGRAM_DATA}\\bin\\agentspace-touch.ps1'");
+    assert_eq!(script.matches(&touch).count(), 1);
+    assert_eq!(script.matches("agentspace-touch").count(), 1);
+    let (read, stamp) = (script.find(".ReadByte()"), script.find(&touch));
+    assert!(read.is_some() && read < stamp, "it reads before it stamps");
+    for timer in [
+        "Start-Sleep",
+        "Timer",
+        "Start-Job",
+        "Start-Process",
+        "BeginInvoke",
+    ] {
+        assert!(!script.contains(timer), "{timer}");
+    }
+    assert!(script.contains("'ok'") && script.contains("'failed'"));
 }
 
 /// Pin P9 of v0.12-T03: row 5's folder step is the script the run tests below run, encoded, and

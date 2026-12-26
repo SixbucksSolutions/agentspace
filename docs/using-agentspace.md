@@ -240,6 +240,43 @@ agentspace lease create --project <project> --plan <file> --turn <turn> --wait
 - **From Git Bash, `ssh` MUST be called by its full path**,
   `C:\Windows\System32\OpenSSH\ssh.exe` ([README](../README.md#use-a-lease-from-a-project), step 3).
 
+### Seeing a Windows host's desktop
+
+**On the laptop, a person opens the desktop of a project's Windows GPU host with one command**, while
+the project has a ready lease on `windows/amd64` (from v1.15; D206 V4, D208;
+[operator.md, desktop](operator.md#desktop)):
+
+```bat
+agentspace-operator desktop -Host <project>
+```
+
+- **Only the ssh tunnel's way has been tried on a host**, with a stand-in for the viewer (2026-12-26).
+- **It opens Amazon DCV's viewer**, which MUST be installed on the laptop first, from
+  <https://www.amazondcv.com/>. DCV's certificate SHOULD NOT be accepted in a browser.
+- **The desktop is seen over Tailscale when the host has joined it and the laptop runs it too**, and
+  through an ssh tunnel, which is slower, when not. The command says which way it used, and when
+  Tailscale goes through a relay, which is slower too.
+- **To let a host join Tailscale, add `-Join`.** The command installs Tailscale on a host that has none,
+  which takes a few minutes, prints a link to open and approve, waits for at most 10 minutes, and then
+  opens the desktop over Tailscale. **The desktop is stopped until the host has joined**, so who is
+  looking at it loses the picture, and one that was not approved in time needs `-Join` again. It SHOULD
+  wait until 2 minutes after the host's boot. The link is for the person who runs the command, and MUST
+  NOT be passed on.
+- **When the command says that DCV does not run or does not answer, it opens nothing**, and says what to
+  run.
+- **At the first connection the viewer says that it is not secure**, since DCV signs its own
+  certificate. The command prints the certificate's fingerprint first, read on the host. Choose `Trust
+  and Connect` only when all 20 pairs match, and `Go Back` when any differs. When the command says that
+  it could not read the certificate, choose `Go Back` and run it again. Through the ssh tunnel the
+  viewer MAY ask each time, since each run has a new port, and the fingerprint is printed each time for
+  that.
+- **It keeps the host's proof of life up while it runs**, and closing the viewer ends it. Nothing on
+  the desktop is closed or signed out.
+- **When the command says that the connection to the host has ended, the picture may stay, and the
+  host may stop within the hour all the same.** Run the command again to keep it up.
+- **It starts no host**, and a host with no GPU has no desktop to open. It is a person's command: a
+  project's session runs no operator command (D155), and asks for what it needs to see.
+
 ## Signing in on a host
 
 **A project's session signs in to nothing for GitHub on its host** (D181 G1 to G9, closing card

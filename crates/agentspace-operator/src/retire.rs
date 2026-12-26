@@ -34,6 +34,7 @@ use serde_json::Value;
 
 use crate::cache::{read_registry, registry_failure};
 use crate::commands::Parts;
+use crate::desktop::viewer::{FILE_END, FILE_START};
 use crate::status;
 
 /// The pause after each check of the delete's wait (pin P4).
@@ -427,7 +428,7 @@ fn remove_file(path: &Path, tally: &mut Tally) -> Result<(), Failure> {
 }
 
 /// Whether `name` is `<prefix><hex><suffix>`, `<hex>` one or more hexadecimal digits.
-fn is_temporary(name: &str, prefix: &str, suffix: &str) -> bool {
+pub(crate) fn is_temporary(name: &str, prefix: &str, suffix: &str) -> bool {
     name.strip_prefix(prefix)
         .and_then(|rest| rest.strip_suffix(suffix))
         .is_some_and(|hex| !hex.is_empty() && hex.bytes().all(|b| b.is_ascii_hexdigit()))
@@ -613,6 +614,7 @@ fn remove_folder_files(home: &Path, key: &HostKey, tally: &mut Tally) -> Result<
         if is_temporary(&name, "sign-", ".pub")
             || is_temporary(&name, "sign-", "-cert.pub")
             || is_temporary(&name, "localswim-pushed.json.", ".tmp")
+            || is_temporary(&name, FILE_START, FILE_END)
         {
             remove_file(&dir.join(name), tally)?;
         }

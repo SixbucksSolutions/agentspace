@@ -89,6 +89,11 @@ impl LeaseView {
         LeaseView { leases, now }
     }
 
+    /// The file's records, for `desktop`'s choice of a lease.
+    pub(crate) fn records(&self) -> &[Record] {
+        &self.leases
+    }
+
     /// The report's time, in Unix seconds.
     #[cfg(test)]
     pub(crate) fn now(&self) -> i64 {

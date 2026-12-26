@@ -40,7 +40,7 @@ const OTHER_ZONE: &str = "us-east-2b";
 const VOL_D: &str = "vol-0d00000000000000d";
 const VOL_D2: &str = "vol-0d22222222222222d";
 const VOL_E: &str = "vol-0e00000000000000e";
-const COMMANDS: &str = "The commands are deploy, up, sync, bootstrap, provision, ca, down, status, grow, guard, retire, github-token, region, network and disk.";
+const COMMANDS: &str = "The commands are deploy, up, sync, bootstrap, provision, ca, down, status, grow, guard, retire, github-token, region, network, disk and desktop.";
 const NOT_RUNNING: &str = "agentspace: Host 'xpired.windows-amd64' is not running, so no disk was changed; take a lease first, then run this again.";
 const LOCK_HELD: &str = "agentspace: A provisioning run or deploy for 'xpired.windows-amd64' is already running; no disk was changed.";
 const NO_HOST: &str = "agentspace: Project 'xpired.windows-amd64' has no host; provision -Host xpired -Platform windows/amd64 makes one.";
@@ -468,7 +468,7 @@ fn line<'a>(rest: &[&'a str]) -> Vec<&'a str> {
 }
 
 #[test]
-fn the_command_list_ends_with_disk() {
+fn the_command_list_has_disk_before_desktop() {
     cli::assert_failure(
         &["frobnicate"],
         &format!("agentspace: Unknown command 'frobnicate'. {COMMANDS}"),
