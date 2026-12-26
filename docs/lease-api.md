@@ -3617,8 +3617,9 @@ of one lease is proof for every lease of its host
     started`, `ssh exited <n>` or `ssh did not end within 90 seconds`. A stamp that failed on a
     Windows host is `ssh exited 1`.
   - **A stopped Windows host may take longer than 90 seconds to answer, in which case the touch
-    warns** (D206 W4a). How long one takes has not been timed, and the connection has not been run
-    on a Windows host.
+    warns** (D206 W4a). On 2026-12-26 a stopped one with no GPU answered an ssh that started it in 92.6
+    seconds, so a second touch is likely to be needed. A stopped GPU host's start has not been timed. The
+    connection's command was run on a real Windows host that day, and `lease touch` itself has not been.
 - **A `pending` lease starts no connection, and keeps the gap D158 U8 described** (D171 G4),
   because it has no host alias yet. Its proof is recorded
   in the lease's record on the caller's machine alone, and it holds off the keeper's release of the host's leases (D153 F13), not the

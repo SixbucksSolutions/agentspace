@@ -1,0 +1,13 @@
+diff --git a/box/windows/agentspace-touch.ps1 b/box/windows/agentspace-touch.ps1
+index 1121985c..6856a5e5 100644
+--- a/box/windows/agentspace-touch.ps1
++++ b/box/windows/agentspace-touch.ps1
+@@ -131,7 +131,7 @@ if (-not $byFile) {
+     # name after a dollar sign: PowerShell reads this process's own input up for any -File script that does so, and the
+     # command would get none.
+     $piped = $(if ($MyInvocation.ExpectingInput) { Get-Variable -Name input -ValueOnly })
+-    if ($MyInvocation.ExpectingInput) { $piped | & $shell @self } else { & $shell @self }
++    & $shell @self
+     exit $LASTEXITCODE
+ }
+ 

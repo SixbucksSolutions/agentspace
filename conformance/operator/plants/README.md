@@ -1,8 +1,8 @@
-# The plants of E1.15-T01-S07, E1.0-T04-S01, E1.08-T01-S01, E1.08-T02-S01, E1.08-T02-S02, E1.08-T02-S04, E1.10-T01-S04, E1.11-T01-S03, E1.13-T01-S03, E1.13-T01-S05, E1.13-T01-S08, E1.14-T01-S08, E1.14-T02-S01, E1.15-T01-S02, E1.15-T01-S03, E1.15-T02-S04, E1.15-T02-S05, E1.15-T02-S06, E1.15-T02-S08, E1.15-T02-S14, E1.15-T02-S15, E1.15-T02-S17 and E1.15-T02-S18
+# The plants of E1.15-T01-S07, E1.0-T04-S01, E1.08-T01-S01, E1.08-T02-S01, E1.08-T02-S02, E1.08-T02-S04, E1.10-T01-S04, E1.11-T01-S03, E1.13-T01-S03, E1.13-T01-S05, E1.13-T01-S08, E1.14-T01-S08, E1.14-T02-S01, E1.15-T01-S02, E1.15-T01-S03, E1.15-T02-S04, E1.15-T02-S05, E1.15-T02-S06, E1.15-T02-S07, E1.15-T02-S08, E1.15-T02-S14, E1.15-T02-S15, E1.15-T02-S17 and E1.15-T02-S18
 
 RFC 2119 keywords; the capitals are load-bearing.
 
-**Twenty-three stories' plants are here.** E1.15-T01-S07's, `gs1` to `gs20`, have their own section,
+**Twenty-four stories' plants are here.** E1.15-T01-S07's, `gs1` to `gs20`, have their own section,
 [The v1.15 GPU setup plants](#the-v115-gpu-setup-plants). E1.08-T01-S01's, `sl1` to `sl11`, have their own section,
 [The v1.08 start gate plants](#the-v108-start-gate-plants), and so have E1.08-T02-S01's, `st1` to
 `st16`, [The v1.08 start log plants](#the-v108-start-log-plants), E1.08-T02-S04's, `ul1` to
@@ -20,12 +20,13 @@ and E1.15-T01-S03's and E1.15-T02-S09's, `dk1` to `dk10`, [The v1.15 disk plants
 and E1.15-T02-S04's, `ws1` to `ws8`, [The v1.15 Windows step message plants](#the-v115-windows-step-message-plants),
 and E1.15-T02-S05's, `fw1` to `fw15`, [The v1.15 board ports plants](#the-v115-board-ports-plants),
 and E1.15-T02-S06's, `nc1` to `nc41`, [The v1.15 no capacity plants](#the-v115-no-capacity-plants),
+and E1.15-T02-S07's, `at1` to `at10`, [The v1.15 proof of life plants](#the-v115-proof-of-life-plants),
 and E1.15-T02-S08's, `ts1` to `ts42`, [The v1.15 Tailscale plants](#the-v115-tailscale-plants),
 and E1.15-T02-S14's, `nt1` to `nt14`, [The v1.15 host name plants](#the-v115-host-name-plants),
 and E1.15-T02-S15's, `lb10` to `lb18`, [The v1.15 label plants](#the-v115-label-plants),
 and E1.15-T02-S17's, `wd1` and `wd2`, [The v1.15 Windows C: plants](#the-v115-windows-c-plants),
 and E1.15-T02-S18's, `rt1` to `rt7` and `rt9`, [The v1.15 Windows minimum and class r plants](#the-v115-windows-minimum-and-class-r-plants).
-Everything else on this page is E1.0-T04-S01's, and its rules for a tag, a patch and a run bind all twenty-three.
+Everything else on this page is E1.0-T04-S01's, and its rules for a tag, a patch and a run bind all twenty-four.
 
 These are the plants of #0306 (E1.0-T04-S01; D128, "the box ends") that #0308 (E1.0-T05-S01) kept: R1,
 R1b, R3, R6 and R7 for the rules that make swimcoach an ordinary project, and S1 to S9 for
@@ -1165,6 +1166,39 @@ its plant.
   an unplanted run of the same build. No plant was built for `x86_64-pc-windows-msvc`, and no planted run was made on Windows.
 - **A file was not run under a plant whose code it cannot reach:** `test-instance-type-class.ps1` ends before any zone, lease or
   refusal code, `test-gpu-host-type.ps1` makes no new host, and `test-unmet-host-deploy-zone.ps1` has no Windows host and no lease.
+
+## The v1.15 proof of life plants
+
+**RFC 2119 keywords again.** E1.15-T02-S07 (#0559) fixes three faults of `box/windows/agentspace-touch.ps1`, a Windows
+host's `agentspace-touch`: a call by name lost its command's `--`, a call by `-File` split `-name:value` in two, and a
+call by name printed the command's output past a redirection or a pipeline. Its plants are `patches/at1.patch` to
+`at10.patch`. Their tags are on the results of
+[`test-agentspace-touch.ps1`](../../../box/windows/tests/test-agentspace-touch.ps1), and
+[conformance.md](../../../docs/conformance.md#e115-t02-s07s-cases-and-plants) lists the cases.
+
+- **Each is one fault in that one file, made by one edit**, and none needs a build: apply one to an extraction with
+  `git apply --ignore-whitespace` and give the test that extraction's `box/windows` as `-ScriptDir`.
+- **`-Only <id>-`, such as `-Only at1-`, runs the cases tagged with the plant and no other**, and each MUST fail.
+- **`at4` MUST be run with `-Only at4-`.** Under it the program never ends, so any other case that runs a command
+  waits out its time limit and fails with no tag, as collateral.
+- **`at9` reads the calling process by a property that Windows PowerShell 5.1 does not have**, so the cases by name
+  under 5.1 do not fail under it and carry no tag of it.
+- **The test has no Linux lane.** Each plant was run on `linux/arm64` with stand-ins kept outside the repository:
+  a `cmd.exe` of a few lines, and PowerShell 7 in the place of Windows PowerShell 5.1. So nothing of 5.1 was shown
+  there, nor an exit code over 255, which Linux cuts to one byte.
+
+| Plant | Tag | The fault | Tagged results |
+|---|---|---|---|
+| at1 | `at1-by-name-dashes` | A call by name is read as one by `-File` is, so without the `--` that PowerShell took away it is the usage line | 30: every case by name that types an unquoted `--` or none |
+| at2 | `at2-file-words-args` | The words of a call by `-File` are taken from `$args` again | 1: the arguments by `-File` |
+| at3 | `at3-in-caller-process` | The command of a call by name runs in the caller's process again | 12: the four places the output goes and the piped input, each under both PowerShells, and the killed shell by name under both |
+| at4 | `at4-stamps-after-end` | The loop goes on stamping after the command has ended | 6: every case of how long the stamping lasts |
+| at5 | `at5-dash-word-runs` | A first word that starts with `-` is taken as the command | 2: the usage line by name |
+| at6 | `at6-piped-input-dropped` | What is piped to a call by name is not passed on | 2: the piped input |
+| at7 | `at7-list-not-joined` | `a,b` typed by name reaches the command as `a b` | 2: the arguments by name |
+| at8 | `at8-loop-never-stamps` | The loop stamps nothing after the first stamp | 9: the 1-second case by `-File`, the two by name and the six of how long the stamping lasts |
+| at9 | `at9-ends-with-caller` | The stamping ends once the calling process has gone | 2: the killed shell by name under PowerShell 7 and by `-File` |
+| at10 | `at10-last-code-kept` | A call by name whose process cannot start answers the last program's exit code | 2: the command line too long to start |
 
 ## Retired by #0308
 

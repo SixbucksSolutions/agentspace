@@ -1,0 +1,13 @@
+diff --git a/box/windows/agentspace-touch.ps1 b/box/windows/agentspace-touch.ps1
+index 1121985c..ff1e2cf7 100644
+--- a/box/windows/agentspace-touch.ps1
++++ b/box/windows/agentspace-touch.ps1
+@@ -103,7 +103,7 @@ if ($byFile) {
+     }
+ } else {
+     # PowerShell hands a script a,b as one array, and a program the word a,b.
+-    $words = @($args | ForEach-Object { if ($_ -is [array]) { $_ -join ',' } else { [string]$_ } })
++    $words = @($args | ForEach-Object { [string]$_ })
+     if ($words.Count -gt 0 -and $words[0] -cne '--' -and -not $words[0].StartsWith('-')) { $words = @('--') + $words }
+ }
+ 

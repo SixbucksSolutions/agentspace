@@ -11018,6 +11018,34 @@ boot task stamps the file at every boot ([The boot task](#the-boot-task)), and f
 it at every `sync` (#0553). **Windows has no sshrc in v1.05-T01**: its SSH connections are not stamped by
 the install.
 
+**On a Windows host `agentspace-touch` is typed the same way in Git Bash and in PowerShell** (from v1.15;
+#0559). Its shim runs it by `-File`, and PowerShell runs it by name, inside the calling PowerShell. The rules by name come from PowerShell, which
+reads the line before the program does.
+
+- **By name, the first word is the command, with `--` or without it**, since PowerShell takes an unquoted
+  `--` away before a script sees it. A first word that starts with `-` is the usage line and exit 2, so a
+  mistyped option never runs. **A command that has a `--` of its own MUST have the first `--` typed too,
+  unquoted**: PowerShell takes away the first unquoted one wherever it stands, and the program cannot see that it
+  did, so `agentspace-touch git checkout -- file` runs `git checkout file`. **By `-File` a missing `--` is the usage line and exit 2**, as on Linux.
+- **Every argument reaches the command whole**: one with spaces, an empty one, one with quotes in it, one that
+  is itself `--`, and by `-File` one such as `-name:value`. **By name, `-name:value` MUST be quoted**, since
+  PowerShell splits an unquoted one before the script runs, **and a list in a variable MUST be given as `@list`**,
+  since `$list` reaches the command as one word joined by commas, as a typed `a,b` does.
+- **By name, the command runs under a process of its own, a second PowerShell**, so its output goes where
+  the caller sends it (a variable, a pipeline, a file), what is piped in reaches it, and its exit code comes
+  back whole in `$LASTEXITCODE`. The words of the line go to it in base64, a third longer, so a command line of
+  more than about 24,000 characters cannot start by name. That is exit 127.
+- **The stamping lasts as long as the command does**, in both forms: it goes on when the shell that
+  started it is gone and the command still runs, and through a Ctrl+C that the command ignores, and stops when the
+  command ends or is killed. After such a Ctrl+C the wait begins anew, so one stamp is left out and two can be
+  10 minutes apart. **It ends early only when the program's own process is killed.** PowerShell does that
+  by name when a pipeline after it stops early, as `| Select-Object -First 1` does, and when `Stop-Job` ends a
+  thread job that holds it: the command can then run on with no stamp.
+- **With input piped to it by name, nothing starts and nothing is stamped until what is piped has ended.** So the
+  program goes before the long command, never after it in a pipeline.
+- **Its internal form is `--words <base64>`**, which only the call by name uses. It MUST NOT be
+  typed.
+
 **Its seams, for `box/tests` and `box/windows/tests` alone** (D63): `AGENTSPACE_ALIVE_FILE` replaces
 the proof file's path and `AGENTSPACE_TOUCH_SECONDS` the 300 seconds between stamps (a value that
 is not 1 to 6 digits, or is 0, is 300), both read by `agentspace-touch`; `AGENTSPACE_ALIVE_FILE` and
@@ -13251,6 +13279,10 @@ which `-Check` fails.
   were right after them.
 - **The server's process, ended five times in a row**, listened on both addresses again after 10.8 to 11.6 seconds each
   time, by the recovery alone.
+
+**A viewer left the desktop's size alone**, on another host with a GPU, 2026-12-26 (#0559): 1920 by 1080 in each of 790
+readings, 5 seconds apart, from before Terry's viewer connected until after it closed. A resized viewer window, another
+size and a second screen were not tried.
 
 **Not seen on a real host**: an msiexec that asks for a restart (3010), a viewer's connection lost to a restart for
 changed addresses, the stop of a server on another address, a real loss of power during an install, and a host whose
