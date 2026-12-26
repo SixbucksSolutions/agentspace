@@ -501,6 +501,8 @@ lease API: projects ask for compute and get a way to SSH in, without knowing wha
   For Review**, all 13 of its stories merged, and its milestones are ended, so `milestones.json` holds none. **Nothing of v1.14 is installed:** the
   keeper's live check on a throwaway `linux/arm64` host (D198 N5) comes first, on Terry's word, then the install in N7's order. Its found card, #0539, is in
   Backlog until Terry says which release takes it.
+- **v1.14 is in Completed** (Terry, "Reviewed & approved" on the board, 7:44pm Eastern, 2026-12-25): #0499 and its 13 stories, while its live check was still under way
+  and with nothing installed. What the check finds is a card of its own. v1.15 (#0536) is next in order; it MUST NOT be laid out until Terry says so.
 - **v1.14's install was held for #0540, #0541 and #0542, each P0 on Terry's word and now v1.16's (D205), and whether it still waits is Terry's to say** (2026-12-25): on an AWS sign-in about 28 hours old, CloudFormation refused a new host's stack and the
   `agentspace-requests` stack, though the sign-in lasts 90 days, so #0509 fixed Run Command alone (D191 and D195 as corrected). **A new host's stack that fails with
   `AccessDenied` or an invalid security token SHOULD be taken for this first**, and a new `aws login --remote` asked of Terry. The live check began that evening on his word.
