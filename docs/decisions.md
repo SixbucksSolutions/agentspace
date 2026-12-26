@@ -11025,8 +11025,12 @@ about 58 GB on Terry's laptop for Unreal, the compilers and one built copy, and 
   - **W4a, on a Windows host the one connection runs the host's own stamp program,** `agentspace-touch.ps1` under PowerShell 7, and not `true` (architect, 2026-12-26, for #0555, on dev lead 2's reading). A Windows host has no `sshrc`, so a connection alone stamps nothing there. A stamp that fails is the usual warning, and
     the 90 seconds, the exit code and the document stay as they are. **Whether 90 seconds is enough to start a stopped Windows host is not known** until the live check times it.
 - **W5 (#0272):** `sync` names what it copies, and a failed Windows step's error reads as text.
-  - **W5a, both encoded remote forms carry `-OutputFormat Text`, and each script turns progress off in its first statement** (architect, 2026-12-26, for #0556, on dev lead 3's reading). Without it a PowerShell writes its errors and progress as CLIXML, and a PowerShell 7 that reads them takes every later line for XML,
-    so one early progress record hid all the errors after it. That was shown with PowerShell 7.7.1 on Linux. **Windows PowerShell 5.1 is measured on a host before it is relied on.** The push's command keeps at least 40 characters free.
+  - **W5a, what a script sends back over ssh is plain text** (architect, 2026-12-26, for #0556, on dev lead 3's reading, changed the same morning after a measurement on the laptop). A PowerShell given `-EncodedCommand` writes its errors and progress as CLIXML, and a PowerShell 7 that reads them takes every later line for XML,
+    so one early progress record hid all the errors after it. As first ruled, `-OutputFormat Text` was to cure both forms. **Windows PowerShell 5.1 ignores it**, in every case measured; PowerShell 7 obeys it. So:
+    - Every encoded script turns progress off in its first statement.
+    - The PowerShell 7 form alone carries `-OutputFormat Text`, with its color codes off.
+    - A script that runs under 5.1 MUST let no error record reach stderr: it catches its own errors and writes one plain line. A case holds it for every such script.
+    - Measured on the laptop through `cmd.exe`. The same on a host, over ssh, is measured before the story merges.
   - **W5b, a Windows step that fails says why in one line on stderr**, the clearing and the removal of the staging folder, the `.claude` folder and the localswim install included, which said nothing. The push's silence stays, since it is its contract.
   - **W5c, `sync` names the folder it copies:** "Copying box/windows to the instance..." on a Windows host.
 - **W6:** a dead board connection frees its ports on a Windows host as on a Linux one (D191 F1 to F6). Whether Microsoft's sshd has the fault is shown first; if it has not, the story is that finding.
