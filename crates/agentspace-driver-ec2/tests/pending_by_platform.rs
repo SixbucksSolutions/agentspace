@@ -193,6 +193,22 @@ fn a_placed_gpu_lease_keeps_the_gpu_it_asked_for() {
 }
 
 #[test]
+fn a_placed_class_lease_keeps_the_class_it_asked_for() {
+    // state.md, What a class lease adds: a run keeps `class` exactly as it read it, and adds none to a
+    // record without it. A `c8a.8xlarge` host meets class c at 2xl and a plain xl (D206 G4c).
+    let fx = world();
+    fx.write_hosts(&[H::ready(PROJECT).on(WIN).typed("c8a.8xlarge")]);
+    let c = L::pending(A, PROJECT).on(WIN).size("2xl").class("c");
+    let plain = L::pending(B, PROJECT).on(WIN);
+    fx.write_leases(&[c.clone(), plain.clone()]);
+    assert_eq!(call(&fx, WIN), (2, Vec::new()));
+    assert_eq!(fx.lease_value(A)["class"], "c");
+    assert!(fx.lease_value(B).get("class").is_none());
+    assert_placed(&fx, &c);
+    assert_placed(&fx, &plain);
+}
+
+#[test]
 fn place_pending_with_no_platform_means_linux_arm64() {
     // driver.md: a call that names no platform is the `linux/arm64` host's, and keeps its
     // signature (D101).

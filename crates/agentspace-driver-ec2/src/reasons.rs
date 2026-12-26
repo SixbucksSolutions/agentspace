@@ -19,16 +19,24 @@
 //!   included, it is `unsupported_platform`, and at a size no GPU lease takes ([`gpu_takes`]) it is
 //!   `unsupported_size` whatever the platform. Each has a message that names the GPU and says what to
 //!   ask for. The profile's rule is unchanged.
-//! - **The sizes that `windows/amd64`'s message and the GPU's list MUST be the map's**, never typed
-//!   again here (D206 G4b).
-//! - **A request that asks for no GPU, on any platform but `windows/amd64`, MUST give the reasons and
+//! - **A request that asks for a class MUST be judged by the class's rules** (D206 G4c): on any platform
+//!   but `windows/amd64` it is `unsupported_platform`, with a message that names the class. Class `c` at
+//!   a size its table has no type for is `unsupported_size` whatever the platform, with a message that
+//!   names the class; class `m` is judged by the platform's own size rule. The profile's rule is
+//!   unchanged.
+//! - **The sizes that `windows/amd64`'s message, the GPU's and the class's list MUST be the map's**,
+//!   never typed again here (D206 G4b).
+//! - **A request that asks for no GPU and no class, on any platform but `windows/amd64`, MUST give the reasons and
 //!   messages it gave before v1.15.**
 //! - **A reason's message MUST quote the value that cannot be met, MUST name no backend, and MUST
 //!   be driver.md's byte for byte.**
 
 use agentspace_driver_api::Reason;
 
-use crate::sizes::{GPU_PLATFORM, gpu_sizes_on, gpu_type_on, instance_type_on, sizes_on};
+use crate::sizes::{
+    CLASS_PLATFORM, CLASSES, GPU_PLATFORM, class_sizes_on, class_type_on, gpu_sizes_on,
+    gpu_type_on, instance_type_on, sizes_on,
+};
 use crate::text::quote;
 
 /// One supported platform: its normalized name, its one profile, which has no version, and the
@@ -84,14 +92,21 @@ fn gpu_takes(gpu: &str, size: &str) -> bool {
 }
 
 /// The reasons a request cannot be met, in lease-api.md's order: empty when nothing in the request is
-/// unsupported. `gpu` is the GPU model asked for, or `None` for none. `no_capacity` is decided by the
-/// host, never here.
-pub fn reasons(platform: &str, profile: &str, size: &str, gpu: Option<&str>) -> Vec<Reason> {
+/// unsupported. `gpu` is the GPU model asked for and `class` the class, each `None` for none; a request
+/// has at most one of the two. `no_capacity` is decided by the host, never here.
+pub fn reasons(
+    platform: &str,
+    profile: &str,
+    size: &str,
+    gpu: Option<&str>,
+    class: Option<&str>,
+) -> Vec<Reason> {
     let mut out = Vec::new();
     let on = supported(platform);
-    let platform_unmet = match gpu {
-        Some(gpu) => (platform != GPU_PLATFORM).then(|| no_gpu_on(platform, gpu)),
-        None => on.is_none().then(|| unsupported_platform(platform)),
+    let platform_unmet = match (gpu, class) {
+        (Some(gpu), _) => (platform != GPU_PLATFORM).then(|| no_gpu_on(platform, gpu)),
+        (None, Some(class)) => (platform != CLASS_PLATFORM).then(|| no_class_on(platform, class)),
+        (None, None) => on.is_none().then(|| unsupported_platform(platform)),
     };
     if let Some(message) = platform_unmet {
         out.push(Reason {
@@ -116,13 +131,18 @@ pub fn reasons(platform: &str, profile: &str, size: &str, gpu: Option<&str>) -> 
     // A size is met on a supported platform when that platform's column has a type for it, so `l`
     // on `windows/amd64` is `unsupported_size` (D206 G4b). On a platform that is not supported, as
     // for the profile, the size is `unsupported_size` only when no supported platform takes it. With
-    // a GPU asked, the GPU's sizes alone decide, whatever the platform (D206 G3).
-    let size_unmet = match (gpu, on) {
-        (Some(gpu), _) => (!gpu_takes(gpu, size)).then(|| no_gpu_at(size, gpu)),
-        (None, Some(p)) => instance_type_on(p.name, size)
+    // a GPU asked, the GPU's sizes alone decide, whatever the platform (D206 G3), and so do class `c`'s
+    // with it asked (D206 G4c). Class `m` is the platform's own types, so it has no size rule of its own.
+    let own_sizes = class.filter(|class| *class != CLASSES[1]);
+    let size_unmet = match (gpu, own_sizes, on) {
+        (Some(gpu), ..) => (!gpu_takes(gpu, size)).then(|| no_gpu_at(size, gpu)),
+        (None, Some(class), _) => class_type_on(CLASS_PLATFORM, class, size)
+            .is_none()
+            .then(|| no_class_at(size, class)),
+        (None, None, Some(p)) => instance_type_on(p.name, size)
             .is_none()
             .then(|| unsupported_size_on(p.name, size)),
-        (None, None) => (!PLATFORMS
+        (None, None, None) => (!PLATFORMS
             .iter()
             .any(|p| instance_type_on(p.name, size).is_some()))
         .then(|| unsupported_size(size)),
@@ -136,7 +156,7 @@ pub fn reasons(platform: &str, profile: &str, size: &str, gpu: Option<&str>) -> 
     out
 }
 
-/// `unsupported_platform`'s message for `platform`, with no GPU asked.
+/// `unsupported_platform`'s message for `platform`, with no GPU and no class asked.
 fn unsupported_platform(platform: &str) -> String {
     format!(
         "Platform '{}' is not supported; agentspace supports linux/arm64, linux/amd64 and windows/amd64.",
@@ -153,16 +173,57 @@ fn no_gpu_on(platform: &str, gpu: &str) -> String {
     )
 }
 
+/// `unsupported_platform`'s message for a class asked on any platform but `windows/amd64` (D206 G4c).
+fn no_class_on(platform: &str, class: &str) -> String {
+    format!(
+        "Platform '{}' has no class '{}'; a class is for {CLASS_PLATFORM} alone. Ask for one with --platform {CLASS_PLATFORM}, or leave --class out.",
+        quote(platform),
+        quote(class)
+    )
+}
+
+/// `sizes`, smallest first, as a message lists them: `xl and 2xl`.
+fn listed(sizes: &[&str]) -> String {
+    match sizes.split_last() {
+        Some((last, rest)) if !rest.is_empty() => format!("{} and {last}", rest.join(", ")),
+        _ => sizes.concat(),
+    }
+}
+
 /// The sizes a message says to ask for, smallest first, as `takes sizes xl and 2xl. Ask for one with
 /// --size xl, or a larger size.`
 fn takes_sizes(sizes: &[&str]) -> String {
-    let listed = match sizes.split_last() {
-        Some((last, rest)) if !rest.is_empty() => format!("{} and {last}", rest.join(", ")),
-        _ => sizes.concat(),
+    format!(
+        "takes sizes {}. Ask for one with --size {}, or a larger size.",
+        listed(sizes),
+        sizes.first().unwrap_or(&"")
+    )
+}
+
+/// The sizes the class message says to ask for, smallest first, as `takes size 2xl. Ask for it with
+/// --size 2xl, or for --class m.`, and with more than one as `takes sizes 2xl and 4xl. Ask for one with
+/// --size 2xl, or for --class m.`
+fn class_takes_sizes(sizes: &[&str]) -> String {
+    let (sizes_word, it) = match sizes {
+        [_] => ("size", "it"),
+        _ => ("sizes", "one"),
     };
     format!(
-        "takes sizes {listed}. Ask for one with --size {}, or a larger size.",
-        sizes.first().unwrap_or(&"")
+        "takes {sizes_word} {}. Ask for {it} with --size {}, or for --class {}.",
+        listed(sizes),
+        sizes.first().unwrap_or(&""),
+        CLASSES[1]
+    )
+}
+
+/// `unsupported_size`'s message for a class asked at a size it has no type for (D206 G4c).
+fn no_class_at(size: &str, class: &str) -> String {
+    format!(
+        "Size '{}' has no class '{}' on {CLASS_PLATFORM}, where every host has at least 64 GiB of memory; class {} {}",
+        quote(size),
+        quote(class),
+        quote(class),
+        class_takes_sizes(&class_sizes_on(CLASS_PLATFORM, class))
     )
 }
 
@@ -176,7 +237,8 @@ fn no_gpu_at(size: &str, gpu: &str) -> String {
     )
 }
 
-/// `unsupported_size`'s message for `size` on the supported platform `platform`, with no GPU asked:
+/// `unsupported_size`'s message for `size` on the supported platform `platform`, with no GPU asked, and
+/// no class but `m`:
 /// `windows/amd64`'s own, which gives the reason and what to ask for (D206 G4b), and
 /// [`unsupported_size`]'s on every other.
 fn unsupported_size_on(platform: &str, size: &str) -> String {
@@ -237,7 +299,7 @@ mod tests {
         ] {
             for size in sizes {
                 assert!(
-                    reasons(platform, profile, size, None).is_empty(),
+                    reasons(platform, profile, size, None, None).is_empty(),
                     "{platform} {profile} {size}"
                 );
             }
@@ -248,7 +310,7 @@ mod tests {
     fn xs_on_each_linux_platform_has_no_reason() {
         for platform in ["linux/arm64", "linux/amd64"] {
             assert!(
-                reasons(platform, "agent-linux", "xs", None).is_empty(),
+                reasons(platform, "agent-linux", "xs", None, None).is_empty(),
                 "{platform}"
             );
         }
@@ -259,23 +321,29 @@ mod tests {
         // D206 G4b: windows/amd64 takes xl and 2xl alone, and an unknown size gives the same message.
         for size in ["xs", "s", "m", "l", "xxl", "XL", "4xl", ""] {
             assert_eq!(
-                told(reasons("windows/amd64", "agent-windows", size, None)),
+                told(reasons("windows/amd64", "agent-windows", size, None, None)),
                 [windows_size(size)],
                 "{size:?}"
             );
         }
         // Written out whole, once.
         assert_eq!(
-            reasons("windows/amd64", "agent-windows", "m", None)[0].message,
+            reasons("windows/amd64", "agent-windows", "m", None, None)[0].message,
             "Size 'm' is not supported on windows/amd64, where every host has at least 64 GiB of memory; it takes sizes xl and 2xl. Ask for one with --size xl, or a larger size."
         );
         // After the profile's reason, and with a control character escaped.
         assert_eq!(
-            codes(&reasons("windows/amd64", "agent-linux", "m", None)),
+            codes(&reasons("windows/amd64", "agent-linux", "m", None, None)),
             ["unsupported_profile", "unsupported_size"]
         );
         assert_eq!(
-            told(reasons("windows/amd64", "agent-windows", "a\nb", None)),
+            told(reasons(
+                "windows/amd64",
+                "agent-windows",
+                "a\nb",
+                None,
+                None
+            )),
             [windows_size("a\\u000ab")]
         );
     }
@@ -284,7 +352,7 @@ mod tests {
     #[test]
     fn the_sizes_windows_amd64s_message_lists_are_its_columns() {
         for size in SIZES {
-            let unmet = !reasons("windows/amd64", "agent-windows", size, None).is_empty();
+            let unmet = !reasons("windows/amd64", "agent-windows", size, None, None).is_empty();
             assert_eq!(
                 unmet,
                 instance_type_on("windows/amd64", size).is_none(),
@@ -312,7 +380,7 @@ mod tests {
     fn xs_on_an_unsupported_platform_lists_the_platform_alone() {
         // As for the profile: a size some supported platform takes is no reason of its own there.
         assert_eq!(
-            codes(&reasons("windows/arm64", "agent-windows", "xs", None)),
+            codes(&reasons("windows/arm64", "agent-windows", "xs", None, None)),
             ["unsupported_platform"]
         );
     }
@@ -320,7 +388,7 @@ mod tests {
     #[test]
     fn every_unsupported_size_gives_the_one_message() {
         for size in ["xxl", "XS", "x", ""] {
-            let r = reasons("linux/arm64", "agent-linux", size, None);
+            let r = reasons("linux/arm64", "agent-linux", size, None, None);
             assert_eq!(codes(&r), ["unsupported_size"], "{size:?}");
             assert_eq!(
                 r[0].message,
@@ -341,7 +409,7 @@ mod tests {
             ("linux/amd64", "agent-linux@1"),
         ] {
             assert_eq!(
-                codes(&reasons(platform, profile, "xl", None)),
+                codes(&reasons(platform, profile, "xl", None, None)),
                 ["unsupported_profile"],
                 "{platform} {profile}"
             );
@@ -358,7 +426,7 @@ mod tests {
             "linux/aarch64",
         ] {
             assert_eq!(
-                codes(&reasons(platform, "agent-linux", "l", None)),
+                codes(&reasons(platform, "agent-linux", "l", None, None)),
                 ["unsupported_platform"],
                 "{platform}"
             );
@@ -370,17 +438,17 @@ mod tests {
         // Pin P2: `windows/arm64` with `agent-linux` or `agent-windows` lists the platform alone.
         for profile in ["agent-linux", "agent-windows"] {
             assert_eq!(
-                codes(&reasons("windows/arm64", profile, "m", None)),
+                codes(&reasons("windows/arm64", profile, "m", None, None)),
                 ["unsupported_platform"],
                 "{profile}"
             );
         }
         assert_eq!(
-            codes(&reasons("windows/arm64", "agent-linux@1", "m", None)),
+            codes(&reasons("windows/arm64", "agent-linux@1", "m", None, None)),
             ["unsupported_platform", "unsupported_profile"]
         );
         assert_eq!(
-            codes(&reasons("windows/arm64", "agent-linux", "xxl", None)),
+            codes(&reasons("windows/arm64", "agent-linux", "xxl", None, None)),
             ["unsupported_platform", "unsupported_size"]
         );
     }
@@ -404,7 +472,7 @@ mod tests {
                 "agent-windows"
             };
             let size = if mask & 4 != 0 { "xxl" } else { "xl" };
-            let got = codes(&reasons(platform, profile, size, None));
+            let got = codes(&reasons(platform, profile, size, None, None));
             let want: Vec<&str> = order
                 .iter()
                 .enumerate()
@@ -417,7 +485,7 @@ mod tests {
 
     #[test]
     fn messages_are_driver_mds_byte_for_byte() {
-        let r = reasons("windows/arm64", "agent-linux@1", "xxl", None);
+        let r = reasons("windows/arm64", "agent-linux@1", "xxl", None, None);
         assert_eq!(
             r[0].message,
             "Platform 'windows/arm64' is not supported; agentspace supports linux/arm64, linux/amd64 and windows/amd64."
@@ -431,7 +499,7 @@ mod tests {
             "Size 'xxl' is not supported; v0 supports sizes s, m, l, xl and 2xl, and xs on linux/arm64 and linux/amd64."
         );
         // The profile's message names the request's platform when it is supported too.
-        let r = reasons("windows/amd64", "agent-linux", "xl", None);
+        let r = reasons("windows/amd64", "agent-linux", "xl", None, None);
         assert_eq!(
             r[0].message,
             "Profile 'agent-linux' is not supported on platform 'windows/amd64'; agentspace supports agent-linux on linux/arm64 and linux/amd64, and agent-windows on windows/amd64, each with no version only."
@@ -440,12 +508,12 @@ mod tests {
 
     #[test]
     fn a_control_character_in_a_value_is_escaped() {
-        let r = reasons("linux/arm64", "agent-linux", "a\nb", None);
+        let r = reasons("linux/arm64", "agent-linux", "a\nb", None, None);
         assert_eq!(
             r[0].message,
             "Size 'a\\u000ab' is not supported; v0 supports sizes s, m, l, xl and 2xl, and xs on linux/arm64 and linux/amd64."
         );
-        let r = reasons("a\u{1}b", "agent-linux", "m", None);
+        let r = reasons("a\u{1}b", "agent-linux", "m", None, None);
         assert_eq!(
             r[0].message,
             "Platform 'a\\u0001b' is not supported; agentspace supports linux/arm64, linux/amd64 and windows/amd64."
@@ -481,7 +549,13 @@ mod tests {
         for gpu in ["l4", "l40s"] {
             for size in ["xl", "2xl"] {
                 assert_eq!(
-                    told(reasons("windows/amd64", "agent-windows", size, Some(gpu))),
+                    told(reasons(
+                        "windows/amd64",
+                        "agent-windows",
+                        size,
+                        Some(gpu),
+                        None
+                    )),
                     [],
                     "{gpu} {size}"
                 );
@@ -500,7 +574,7 @@ mod tests {
                 "Windows/amd64",
             ] {
                 assert_eq!(
-                    told(reasons(platform, "agent-linux", "xl", Some(gpu))),
+                    told(reasons(platform, "agent-linux", "xl", Some(gpu), None)),
                     [gpu_platform(platform, gpu)],
                     "{platform} {gpu}"
                 );
@@ -508,7 +582,7 @@ mod tests {
         }
         // Written out whole, once.
         assert_eq!(
-            reasons("linux/arm64", "agent-linux", "xl", Some("l4"))[0].message,
+            reasons("linux/arm64", "agent-linux", "xl", Some("l4"), None)[0].message,
             "Platform 'linux/arm64' has no GPU 'l4'; a GPU lease is for windows/amd64 alone. Ask for one with --platform windows/amd64."
         );
     }
@@ -518,14 +592,20 @@ mod tests {
         for gpu in ["l4", "l40s"] {
             for size in ["xs", "s", "m", "l", "xxl", "XL", "4xl", ""] {
                 assert_eq!(
-                    told(reasons("windows/amd64", "agent-windows", size, Some(gpu))),
+                    told(reasons(
+                        "windows/amd64",
+                        "agent-windows",
+                        size,
+                        Some(gpu),
+                        None
+                    )),
                     [gpu_size(size, gpu)],
                     "{size:?} {gpu}"
                 );
             }
         }
         assert_eq!(
-            reasons("windows/amd64", "agent-windows", "s", Some("l40s"))[0].message,
+            reasons("windows/amd64", "agent-windows", "s", Some("l40s"), None)[0].message,
             "Size 's' has no GPU 'l40s'; a GPU lease takes sizes xl and 2xl. Ask for one with --size xl, or a larger size."
         );
     }
@@ -536,7 +616,7 @@ mod tests {
         for platform in ["linux/arm64", "linux/amd64", "windows/arm64"] {
             for size in ["xs", "s", "m", "l", "xxl"] {
                 assert_eq!(
-                    told(reasons(platform, "agent-linux", size, Some("l4"))),
+                    told(reasons(platform, "agent-linux", size, Some("l4"), None)),
                     [gpu_platform(platform, "l4"), gpu_size(size, "l4")],
                     "{platform} {size}"
                 );
@@ -556,7 +636,7 @@ mod tests {
                     takes.push(size);
                 }
                 for platform in ["windows/amd64", "linux/arm64"] {
-                    let unmet = codes(&reasons(platform, "agent-windows", size, Some(gpu)))
+                    let unmet = codes(&reasons(platform, "agent-windows", size, Some(gpu), None))
                         .contains(&"unsupported_size");
                     assert_eq!(unmet, !has_type, "{platform} {gpu} {size}");
                 }
@@ -580,10 +660,10 @@ mod tests {
         let mut unmet = 0;
         for platform in ["linux/arm64", "windows/amd64", "windows/arm64"] {
             for profile in ["agent-linux", "agent-windows", "agent-windows@1", "x"] {
-                let with = profile_of(reasons(platform, profile, "xl", Some("l4")));
+                let with = profile_of(reasons(platform, profile, "xl", Some("l4"), None));
                 assert_eq!(
                     with,
-                    profile_of(reasons(platform, profile, "xl", None)),
+                    profile_of(reasons(platform, profile, "xl", None, None)),
                     "{platform} {profile}"
                 );
                 unmet += with.len();
@@ -592,7 +672,105 @@ mod tests {
         assert_eq!(unmet, 3 + 3 + 2);
         // Between the other two, in lease-api.md's order.
         assert_eq!(
-            codes(&reasons("linux/arm64", "x", "s", Some("l4"))),
+            codes(&reasons("linux/arm64", "x", "s", Some("l4"), None)),
+            [
+                "unsupported_platform",
+                "unsupported_profile",
+                "unsupported_size"
+            ]
+        );
+    }
+
+    // A class asked (D206 G4c). The messages are written out here, never taken from the code.
+
+    fn class_platform(platform: &str, class: &str) -> (&'static str, String) {
+        (
+            "unsupported_platform",
+            format!(
+                "Platform '{platform}' has no class '{class}'; a class is for windows/amd64 alone. Ask for one with --platform windows/amd64, or leave --class out."
+            ),
+        )
+    }
+
+    fn class_c_size(size: &str) -> (&'static str, String) {
+        (
+            "unsupported_size",
+            format!(
+                "Size '{size}' has no class 'c' on windows/amd64, where every host has at least 64 GiB of memory; class c takes size 2xl. Ask for it with --size 2xl, or for --class m."
+            ),
+        )
+    }
+
+    #[test]
+    fn a_class_on_windows_amd64_at_a_size_it_takes_has_no_reason() {
+        for (class, size) in [("c", "2xl"), ("m", "xl"), ("m", "2xl")] {
+            assert_eq!(
+                told(reasons(
+                    "windows/amd64",
+                    "agent-windows",
+                    size,
+                    None,
+                    Some(class)
+                )),
+                [],
+                "{class} {size}"
+            );
+        }
+    }
+
+    #[test]
+    fn a_class_on_any_other_platform_is_unsupported_platform_with_the_classs_message_alone() {
+        for class in ["c", "m"] {
+            for platform in [
+                "linux/arm64",
+                "linux/amd64",
+                "windows/arm64",
+                "windows/amd64/v3",
+                "Windows/amd64",
+            ] {
+                assert_eq!(
+                    told(reasons(platform, "agent-linux", "2xl", None, Some(class))),
+                    [class_platform(platform, class)],
+                    "{platform} {class}"
+                );
+            }
+        }
+        // Written out whole, once.
+        assert_eq!(
+            reasons("linux/arm64", "agent-linux", "2xl", None, Some("c"))[0].message,
+            "Platform 'linux/arm64' has no class 'c'; a class is for windows/amd64 alone. Ask for one with --platform windows/amd64, or leave --class out."
+        );
+    }
+
+    #[test]
+    fn class_c_at_any_other_size_is_unsupported_size_with_the_classs_message() {
+        for size in ["xs", "s", "m", "l", "xl", "xxl", "2XL", "4xl", ""] {
+            assert_eq!(
+                told(reasons(
+                    "windows/amd64",
+                    "agent-windows",
+                    size,
+                    None,
+                    Some("c")
+                )),
+                [class_c_size(size)],
+                "{size:?}"
+            );
+            // Whatever the platform, both rules are listed, as for a GPU.
+            for platform in ["linux/arm64", "linux/amd64", "windows/arm64"] {
+                assert_eq!(
+                    told(reasons(platform, "agent-linux", size, None, Some("c"))),
+                    [class_platform(platform, "c"), class_c_size(size)],
+                    "{platform} {size:?}"
+                );
+            }
+        }
+        assert_eq!(
+            reasons("windows/amd64", "agent-windows", "xl", None, Some("c"))[0].message,
+            "Size 'xl' has no class 'c' on windows/amd64, where every host has at least 64 GiB of memory; class c takes size 2xl. Ask for it with --size 2xl, or for --class m."
+        );
+        assert_eq!(
+            codes(&reasons("linux/arm64", "x", "s", None, Some("c"))),
             [
                 "unsupported_platform",
                 "unsupported_profile",
@@ -602,8 +780,81 @@ mod tests {
     }
 
     #[test]
+    fn class_m_at_a_size_its_platform_has_none_of_gives_that_platforms_own_message() {
+        for size in ["xs", "s", "m", "l", "xxl", "4xl"] {
+            assert_eq!(
+                told(reasons(
+                    "windows/amd64",
+                    "agent-windows",
+                    size,
+                    None,
+                    Some("m")
+                )),
+                [windows_size(size)],
+                "{size}"
+            );
+        }
+        // A Linux platform takes xs to 2xl, so the platform is the one reason there.
+        for size in SIZES {
+            assert_eq!(
+                told(reasons("linux/amd64", "agent-linux", size, None, Some("m"))),
+                [class_platform("linux/amd64", "m")],
+                "{size}"
+            );
+        }
+        for platform in ["linux/arm64", "windows/arm64"] {
+            assert_eq!(
+                told(reasons(platform, "agent-linux", "xxl", None, Some("m"))),
+                [
+                    class_platform(platform, "m"),
+                    (
+                        "unsupported_size",
+                        format!("Size 'xxl' is not supported; {XS_ON_LINUX}")
+                    )
+                ],
+                "{platform}"
+            );
+        }
+    }
+
+    /// The sizes class `c`'s message lists are its table's, one or several.
+    #[test]
+    fn the_sizes_the_classs_message_lists_are_its_tables() {
+        let mut takes = Vec::new();
+        for size in SIZES {
+            let has_type = class_type_on("windows/amd64", "c", size).is_some();
+            if has_type {
+                takes.push(size);
+            }
+            let unmet =
+                !reasons("windows/amd64", "agent-windows", size, None, Some("c")).is_empty();
+            assert_eq!(unmet, !has_type, "{size}");
+        }
+        let message = no_class_at("s", "c");
+        assert!(message.ends_with(&class_takes_sizes(&takes)), "{message}");
+        assert_eq!(
+            class_takes_sizes(&["2xl"]),
+            "takes size 2xl. Ask for it with --size 2xl, or for --class m."
+        );
+        assert_eq!(
+            class_takes_sizes(&["xl", "2xl"]),
+            "takes sizes xl and 2xl. Ask for one with --size xl, or for --class m."
+        );
+        assert!(!class_takes_sizes(&[]).is_empty());
+    }
+
+    #[test]
+    fn a_control_character_beside_a_class_is_escaped() {
+        let r = reasons("a\u{1}b", "agent-linux", "c\nd", None, Some("c"));
+        assert_eq!(
+            told(r),
+            [class_platform("a\\u0001b", "c"), class_c_size("c\\u000ad")]
+        );
+    }
+
+    #[test]
     fn a_control_character_beside_a_gpu_is_escaped() {
-        let r = reasons("a\u{1}b", "agent-linux", "c\nd", Some("l4"));
+        let r = reasons("a\u{1}b", "agent-linux", "c\nd", Some("l4"), None);
         assert_eq!(
             told(r),
             [gpu_platform("a\\u0001b", "l4"), gpu_size("c\\u000ad", "l4")]

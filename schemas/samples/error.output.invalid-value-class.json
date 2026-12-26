@@ -1,0 +1,5 @@
+{
+  "code": "invalid_value",
+  "message": "Class 'r' is not a class that agentspace offers. Use c or m.",
+  "field": "class"
+}

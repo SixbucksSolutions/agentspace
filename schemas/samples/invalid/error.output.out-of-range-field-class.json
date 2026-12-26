@@ -1,0 +1,5 @@
+{
+  "code": "out_of_range",
+  "message": "Class 'r' is out of range.",
+  "field": "class"
+}

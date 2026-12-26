@@ -277,6 +277,7 @@ impl Fx {
             size,
             ttl_seconds: ttl,
             gpu: None,
+            class: None,
         }
     }
 

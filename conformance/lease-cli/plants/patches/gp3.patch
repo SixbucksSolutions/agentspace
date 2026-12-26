@@ -1,14 +1,17 @@
 diff --git a/crates/agentspace-cli/src/commands/create.rs b/crates/agentspace-cli/src/commands/create.rs
-index 7fd1815..6e4e91d 100644
+index bc71eae..99b4bd4 100644
 --- a/crates/agentspace-cli/src/commands/create.rs
 +++ b/crates/agentspace-cli/src/commands/create.rs
-@@ -176,12 +176,12 @@ fn request(
+@@ -186,15 +186,15 @@ fn request(
      let size = flag(cmd, "size")
          .map(|v| check_value(v, "size", agentspace_values::size))
          .transpose()?;
 -    let gpu = flag(cmd, "gpu")
 -        .map(|v| check_value(v, "gpu", agentspace_values::gpu))
 -        .transpose()?;
+     let class = flag(cmd, "class")
+         .map(|v| check_value(v, "class", agentspace_values::class))
+         .transpose()?;
      let ttl = flag(cmd, "ttl")
          .map(|v| check_value(v, "ttl", agentspace_values::ttl))
          .transpose()?;

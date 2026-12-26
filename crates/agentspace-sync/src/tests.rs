@@ -2758,6 +2758,7 @@ mod host_deploy_and_provision {
                 plan_source: None,
                 resident: false,
                 gpu: None,
+                class: None,
                 touched_at: None,
                 id: format!("8d41b6a2-0c3e-4f57-a1d9-2e6b7c8f90{n:02x}"),
                 project: PROJECT.to_string(),
@@ -2945,9 +2946,9 @@ mod host_deploy_and_provision {
 
             const WIN: &str = "windows/amd64";
             const WIN_STACK: &str = "agentspace-windows-amd64-host-example";
-            const PLAIN: [&str; 2] = ["m8a.4xlarge", "m8a.8xlarge"];
+            const PLAIN: [&str; 3] = ["m8a.4xlarge", "m8a.8xlarge", "c8a.8xlarge"];
             const L4: [&str; 2] = ["g6.4xlarge", "g6.8xlarge"];
-            const PLAIN_CALL: &str = "ec2 describe-instance-type-offerings [json] --location-type | availability-zone | --filters | Name=instance-type,Values=m8a.4xlarge,m8a.8xlarge";
+            const PLAIN_CALL: &str = "ec2 describe-instance-type-offerings [json] --location-type | availability-zone | --filters | Name=instance-type,Values=m8a.4xlarge,m8a.8xlarge,c8a.8xlarge";
 
             /// Answers the zone reads from its own answers, and every other call as [`ScriptedAws`]
             /// does; `at_offerings` runs once, at the first offerings read.
@@ -3430,6 +3431,100 @@ mod host_deploy_and_provision {
                     let record = agentspace_hosts::host_for_keyed(&hosts, &key).unwrap();
                     assert_eq!(record.state, HostState::Ready);
                     assert_eq!(record.instance_type, None);
+                }
+            }
+
+            // ---- A lease that asks for a class (D206 G4c) ----------------------------------------
+
+            /// The two plain types alone, as a zone with no class type offers them.
+            const M8A: [&str; 2] = ["m8a.4xlarge", "m8a.8xlarge"];
+
+            fn of_class(n: u32, size: &str, class: &str) -> agentspace_state::Record {
+                agentspace_state::Record {
+                    class: Some(class.to_string()),
+                    ..waits(n, size, None)
+                }
+            }
+
+            const NONE_AT_2XL: &str = "No capacity for project 'example' at size '2xl': no zone of agentspace's current region offers it.";
+
+            /// A run makes the host class `c` asks for, in a zone that offers the class's type and the
+            /// platform's own, past an emptier one that lacks the class's. A plain lease's host goes there
+            /// too, since a host keeps its zone for life.
+            #[test]
+            fn a_new_windows_host_goes_where_the_class_type_is_offered_too() {
+                for (lease, want) in [
+                    (of_class(1, "2xl", "c"), "c8a.8xlarge"),
+                    (of_class(1, "2xl", "m"), "m8a.8xlarge"),
+                    (waits(1, "xl", None), "m8a.4xlarge"),
+                ] {
+                    let (w, key) = world("class-create", HostState::Creating, None);
+                    write_leases(&home(&w).join(".agentspace"), vec![lease]);
+                    let answer = by_zone(&M8A, &PLAIN, &M8A);
+                    let aws = GpuAws::new(vec![missing(), outputs()], answer);
+                    run(&w, &key, &aws, &FakeRemote::default());
+                    assert_eq!(aws.calls()[1], PLAIN_CALL);
+                    let deployed = aws.deploy_call();
+                    let subnet = format!(" | SubnetId={SUBNET_2B} | ");
+                    assert!(deployed.contains(&subnet), "{want}: {deployed}");
+                    assert!(deployed.ends_with(&format!(" | InstanceType={want}")));
+                }
+            }
+
+            /// With the class's type in no zone, a plain host is still made, where its own type is.
+            #[test]
+            fn a_plain_windows_host_needs_no_zone_with_the_class_type() {
+                let (w, key) = world("class-fallback", HostState::Creating, None);
+                let aws = GpuAws::new(vec![missing(), outputs()], by_zone(&M8A, &M8A, &M8A));
+                gpu_stack(&w, &key, &aws, None).unwrap();
+                let subnet = format!(" | SubnetId={SUBNET_2A} | ");
+                assert!(aws.deploy_call().contains(&subnet));
+            }
+
+            /// Class `c`'s type is decided and offered nowhere: its lease alone is refused and no stack is
+            /// made, and the next run makes the plain lease's host.
+            #[test]
+            fn a_run_no_zone_can_make_a_class_c_host_for_refuses_that_lease_alone() {
+                let (w, key) = world("class-run-none", HostState::Creating, None);
+                let seed = [waits(1, "xl", None), of_class(2, "2xl", "c")];
+                write_leases(&home(&w).join(".agentspace"), seed.to_vec());
+                let offered = by_zone(&M8A, &M8A, &M8A);
+                let remote = FakeRemote::default();
+                let aws = GpuAws::new(vec![missing()], offered.clone());
+                assert_eq!(
+                    run(&w, &key, &aws, &remote).message,
+                    "agentspace: No zone of region 'us-east-2' offers instance type 'c8a.8xlarge'; no stack was made."
+                );
+                let after = [seed[0].clone(), refused(&seed[1], NONE_AT_2XL)];
+                assert_eq!(leases(&w), after);
+                let aws = GpuAws::new(vec![missing(), outputs()], offered);
+                run(&w, &key, &aws, &remote);
+                assert!(aws.deploy_call().ends_with(" | InstanceType=m8a.4xlarge"));
+                assert_eq!(leases(&w), after);
+            }
+
+            /// A class `c` lease made after a plain type was decided, here as the zones are read, is
+            /// judged by its own type: left `pending` where that is offered, and refused where it is not.
+            #[test]
+            fn a_class_lease_made_after_a_plain_decision_is_judged_by_its_own_type() {
+                for offered in [&["c8a.8xlarge"][..], &["m8a.8xlarge"][..]] {
+                    let (w, key) = world("class-run-late", HostState::Creating, None);
+                    let state = home(&w).join(".agentspace");
+                    let plain = waits(1, "xl", None);
+                    let late = of_class(2, "2xl", "c");
+                    write_leases(&state, vec![plain.clone()]);
+                    let aws = GpuAws::new(vec![missing()], by_zone(offered, &[], &[]));
+                    let both = vec![plain.clone(), late.clone()];
+                    *aws.at_offerings.borrow_mut() =
+                        Some(Box::new(move || write_leases(&state, both)));
+                    run(&w, &key, &aws, &FakeRemote::default());
+                    let plain = refused(&plain, &NONE_AT_2XL.replace("'2xl'", "'xl'"));
+                    let late = if offered == ["c8a.8xlarge"] {
+                        late
+                    } else {
+                        refused(&late, NONE_AT_2XL)
+                    };
+                    assert_eq!(leases(&w), [plain, late], "{offered:?}");
                 }
             }
         }
@@ -5153,6 +5248,7 @@ mod host_deploy_and_provision {
             let ready = state == "ready";
             agentspace_state::Record {
                 gpu: gpu.map(str::to_string),
+                class: None,
                 sized_for: None,
                 plan: None,
                 plan_source: None,
@@ -5495,6 +5591,7 @@ mod host_deploy_and_provision {
                 plan_source: None,
                 resident: false,
                 gpu: None,
+                class: None,
                 touched_at: None,
                 id: "8d41b6a2-0c3e-4f57-a1d9-2e6b7c8f9001".to_string(),
                 project: PROJECT.to_string(),
@@ -6744,6 +6841,7 @@ mod host_deploy_and_provision {
                 plan_source: None,
                 resident: false,
                 gpu: None,
+                class: None,
                 touched_at: None,
                 id: format!("8d41b6a2-0c3e-4f57-a1d9-2e6b7c8f90{n:02x}"),
                 project: project.to_string(),

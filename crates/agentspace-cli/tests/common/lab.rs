@@ -912,6 +912,10 @@ pub fn msg_bad_gpu(v: &str) -> String {
     format!("GPU '{v}' is not a GPU that agentspace offers. Use l4 or l40s.")
 }
 
+pub fn msg_bad_class(v: &str) -> String {
+    format!("Class '{v}' is not a class that agentspace offers. Use c or m.")
+}
+
 pub fn msg_ttl_no_unit(v: &str) -> String {
     format!("TTL '{v}' has no unit. Give one, as in '8h'.")
 }

@@ -343,7 +343,7 @@ under.
 
 | Operation | Called by | Asked of the driver for | Called only when |
 |---|---|---|---|
-| [Place a lease](#place-a-lease) | `create` | A lease ID, project, platform, profile, size, TTL and, from v1.15, GPU | The CLI has chosen an ID whose alias no kept lease uses |
+| [Place a lease](#place-a-lease) | `create` | A lease ID, project, platform, profile, size, TTL and, from v1.15, GPU and class | The CLI has chosen an ID whose alias no kept lease uses |
 | [Renew a lease](#renew-a-lease) | `renew` | A lease's new certificate | The lease is `ready` |
 | [Release a lease](#release-a-lease) | `release`, and `create` when it fails after a `ready` place | In two steps: a check that the alias's place holds no other lease's file, then the lease's connections on the caller's machine ended and its local credential and alias gone | The lease's stored state is `ready` or `released`, or `pending` with a `driver`, or it has just been placed |
 | [Check the project](#check_project) | `create` | Whether agentspace knows the project | Before the sign-in is checked and the lease records are read; from v1.13 |
@@ -366,6 +366,7 @@ credential, makes the lease reachable, and says how.**
 | Profile | A normalized [profile](lease-api.md#profile) | Any well-formed one, supported or not. From v0.12, when the caller named none, it is the platform's default profile, which the CLI fills in before it asks: `agent-windows` for `windows/amd64`, and `agent-linux` for every other platform, supported or not (D93; architect, 2026-11-26, for v0.12-T01, pin P2). A driver cannot tell a profile named from one filled in, and judges both alike. A stored record keeps the profile it was placed with, and is never re-derived (architect, 2026-11-26, for v0.12-T01, pin P25). |
 | Size | A normalized [size](lease-api.md#size) | Any well-formed one, supported or not. |
 | GPU | `l4`, `l40s` or none, a normalized [GPU](lease-api.md#gpu) | From v1.15 (D206 G1, G2; #0544): the model the lease asks for, from the record's `gpu` or `create --gpu`, never re-derived. None says that the lease asks for no GPU, and is a request as it was before v1.15. |
+| Class | `c`, `m` or none, a normalized [class](lease-api.md#class) | From v1.15 (D206 G4c; #0574): the class the lease asks for, from the record's `class` or `create --class`, never re-derived, and never beside a GPU. None is judged as `m`. |
 | TTL | A whole number of seconds, from 60 to 86400 | The CLI has refused anything else. A driver MUST NOT clamp it. |
 | OpenSSH client folder | Optional text | The caller's `AGENTSPACE_SSH_DIR` when it is set and not empty, and otherwise absent. The folder whose configuration the alias is added to. For tests and worktrees ([lease-api.md](lease-api.md#environment)). |
 | Transport override | Optional text | The caller's `AGENTSPACE_PROXY_COMMAND` when it is set and not empty, and otherwise absent. Replaces the driver's own way to reach the host ([Reachability](#reachability)). For tests and worktrees. |
@@ -1011,7 +1012,7 @@ cannot meet, and never be met by something else (D5).**
   for a project that has no host and no entry (D54), which is now unknown, and no lease
   (D191 U1; [`check_project`](#check_project)). From v0.09 it also answers it for a size
   larger than the recorded type of the project's `ready` host, and from v1.15 for a GPU that host
-  does not have (D206 G5), while another live `ready` lease of
+  does not have (D206 G5) or for more memory than it has (D206 G4c), while another live `ready` lease of
   the project holds that host, from place at once ([On a `ready` host](#on-a-ready-host), row 5),
   and from [`place_pending`](#place_pending) after a run (D66, D68; architect, 2026-11-23, for
   v0.09-T01, pins P1 and P2). A host with no recorded type is never refused so: it answers
@@ -1024,7 +1025,8 @@ cannot meet, and never be met by something else (D5).**
   the run calls the driver's `refuse_unoffered_keyed` for its host, with every type such a zone
   offers. **It answers `unsatisfiable`, with exactly one reason, `no_capacity`, each `pending`
   lease of the host's project on its platform, placed by this driver, whose size's type in the
-  platform's column ([Sizes and instance types](#sizes-and-instance-types)) is not offered**, and
+  platform's column ([Sizes and instance types](#sizes-and-instance-types)), or from v1.15 its class's type
+  (D206 G4c), is not offered**, and
   MUST leave every other record as it is: a lease whose type is offered stays `pending`, and a
   size with no type in the column, one under `xl` on `windows/amd64`, is never answered so. **From v1.15 it
   MUST leave every lease that asks for a GPU too** (D206 G6): one in the file then was made after
@@ -1112,7 +1114,8 @@ cannot meet, and never be met by something else (D5).**
 **What a driver supports is its own,** and the CLI never reads it. The EC2 driver supports, from
 v0.12, three platforms, each with one profile, and, from v0.09, four sizes, with a fifth, `xs`, on
 the two Linux platforms from v1.0 ([What it supports](#what-it-supports); D131), and a sixth,
-`2xl`, from v1.13 (D193); from v1.15 `windows/amd64` takes `xl` and `2xl` alone (D206 G4b). The
+`2xl`, from v1.13 (D193); from v1.15 `windows/amd64` takes `xl` and `2xl` alone (D206 G4b), and class `c`
+at `2xl` (D206 G4c). The
 contract never says which values a driver supports, so a later driver adds platforms, profiles and
 sizes without a new contract version ([lease-api.md](lease-api.md#versioning)). Supporting a size
 that v0 answered `unsatisfiable` is not a new contract version either
@@ -1231,7 +1234,8 @@ D93, D94, D97, D98); from v1.0, a fifth size, `xs`, on the two Linux platforms a
 v1.13, a sixth, `2xl`, on all three (D193).** **From v1.15 a lease MAY also ask for a GPU, `l4` or
 `l40s`, on `windows/amd64` alone** (D206 G3, G4), **and every `windows/amd64` host has at least 64 GiB of
 memory, so that platform takes `xl` and `2xl` alone, with a GPU or without** (D206 G4b). That is not
-measured: no Windows host over 16 GiB had run when it was set.
+measured: no Windows host over 16 GiB had run when it was set. **From v1.15 a lease MAY ask there for a class
+too, `m` or `c`, `c` at `2xl` alone** (D206 G4c). No Windows host of a C type has run yet (2026-12-26).
 Until v0.12 the driver supported `linux/arm64` and `agent-linux` alone.
 
 | Platform | Its profile, with no version | Sizes ([Sizes and instance types](#sizes-and-instance-types)) | Its login user |
@@ -1282,6 +1286,12 @@ once, in lease-api.md's order: the platform, then the profile, then the size**
     `linux/arm64` with size `s` lists `unsupported_platform` then `unsupported_size`.
   - **A request that asks for no GPU, on any platform but `windows/amd64`, MUST get the reasons and the
     messages it got before v1.15**, to the byte. On `windows/amd64` only the size's are new (D206 G4b).
+- **From v1.15, a request that asks for a class is judged by two rules of its own too**, the profile's
+  unchanged (D206 G4c; #0574):
+  - **Any platform but `windows/amd64` MUST be `unsupported_platform`**, for class `m` as for `c`.
+  - **For class `c`, any size the class table has no type for ([Sizes and instance
+    types](#sizes-and-instance-types)) MUST be `unsupported_size`, whatever the platform**, so `linux/arm64`
+    with size `s` lists both. For class `m` the size is judged as for a request that asks for no class.
 
 **The login user is the platform's** (D95; architect, 2026-11-26, for v0.12-T01, pin P19): the
 driver writes `ubuntu` on both Linux platforms, as before v0.12, and `agent`, the Windows host's one
@@ -1321,6 +1331,15 @@ Platform '<platform>' has no GPU '<gpu>'; a GPU lease is for windows/amd64 alone
 Size '<size>' has no GPU '<gpu>'; a GPU lease takes sizes xl and 2xl. Ask for one with --size xl, or a larger size.
 ```
 
+**From v1.15, for a request that asks for a class, it MUST emit the first of these byte for byte in place of
+the platform's, and for class `c` the second in place of the size's** (D206 G4c), where `<class>` is the class
+asked for:
+
+```
+Platform '<platform>' has no class '<class>'; a class is for windows/amd64 alone. Ask for one with --platform windows/amd64, or leave --class out.
+Size '<size>' has no class '<class>' on windows/amd64, where every host has at least 64 GiB of memory; class c takes size 2xl. Ask for it with --size 2xl, or for --class m.
+```
+
 `<platform>`, `<profile>` and `<size>` are the request's normalized values, quoted as lease-api.md
 says, so `--size XXL` gives
 `Size 'xxl' is not supported; v0 supports sizes s, m, l, xl and 2xl, and xs on linux/arm64 and linux/amd64.`,
@@ -1350,8 +1369,10 @@ by its project's host on the lease's platform
 **The map from a size to an instance type is the EC2 driver's alone** (D67). lease-api.md names a
 size by its vCPUs and memory and never by a type ([lease-api.md, Size](lease-api.md#size); D1), and
 the operator takes a type and knows no size ([operator.md, deploy](operator.md#deploy)). **The map is
-two tables: a column per platform, and from v1.15 the GPU types** (D206 G4). The six
-sizes, smallest first, and each one's type on each platform for a lease that asks for no GPU, **a
+three tables: a column per platform, and from v1.15 the GPU types** (D206 G4) **and the class types** (D206
+G4c). The six
+sizes, smallest first, and each one's type on each platform for a lease that asks for no GPU and not for
+class `c`, **a
 column per platform from v0.12**
 (D65, D94), **`xs` from v1.0** (D131) **and `2xl` from v1.13** (D193):
 
@@ -1390,6 +1411,22 @@ other platform has a GPU type:
 made from them are families of no plain host, and no lease without a GPU sets a GPU type. **A GPU type
 recorded for a Linux host is a type the map does not hold.**
 
+**The class table, from v1.15** (D206 G4c), is class `c`'s type for each size on `windows/amd64`. No other
+platform has a class type, and class `m` is the platform's column:
+
+| Size | `c` |
+|---|---|
+| `xs`, `s`, `m`, `l` and `xl` | None: `unsupported_size` |
+| `2xl` | `c8a.8xlarge` |
+
+- **A class type's row MUST give its own memory**, which is less than its size's floor, and MUST be at least 64
+  GiB (D206 G4b). A C type has 2 GiB for each vCPU, so none under 32 vCPUs has that. Its vCPUs MUST be its
+  size's.
+- **The class table MUST NOT become a column**, for the reasons the GPU table is none. Its types are in
+  `types_on`, so a person's `deploy -InstanceType` takes them on `windows/amd64`.
+- **No Windows host of a C type has run yet (2026-12-26)**, so how fast one is, and how it does with 64 GiB, are
+  not measured.
+
 **Each mapped type's vCPUs and memory** (D65, D94, D131, D193, D206):
 
 | Type | vCPUs | Memory | Is the type of |
@@ -1406,13 +1443,15 @@ recorded for a Linux host is a type the map does not hold.**
 | `m8a.2xlarge` | 8 | 32 GiB | `l` on `linux/amd64` |
 | `m8a.4xlarge` | 16 | 64 GiB | `xl` on `linux/amd64` and `windows/amd64` |
 | `m8a.8xlarge` | 32 | 128 GiB | `2xl` on `linux/amd64` and `windows/amd64` |
+| `c8a.8xlarge` | 32 | 64 GiB | `2xl` with class `c` on `windows/amd64` |
 | `g6.4xlarge` | 16 | 64 GiB | `xl` with `l4` on `windows/amd64` |
 | `g6.8xlarge` | 32 | 128 GiB | `2xl` with `l4` on `windows/amd64` |
 | `g6e.4xlarge` | 16 | 128 GiB | `xl` with `l40s` on `windows/amd64` |
 | `g6e.8xlarge` | 32 | 256 GiB | `2xl` with `l40s` on `windows/amd64` |
 
 - **Every type in the map MUST meet both floors of its size** ([lease-api.md, Size](lease-api.md#size)):
-  at least its vCPUs and at least its memory.
+  at least its vCPUs and at least its memory. **A class type meets its size's vCPUs and its class's memory**
+  instead (D206 G4c).
 - **Every type in a column MUST be the cheapest type that meets both floors among the latest
   generation of C, M and R class for its platform's architecture**, at on-demand prices in the
   stacks' region (D131, option (a); AGENTS.md, "Sizing a host before it runs agents"): on
@@ -1433,7 +1472,9 @@ recorded for a Linux host is a type the map does not hold.**
 
 **Each step up doubles the vCPUs and the memory, in every column, but one: `xs` to `s` keeps the
 2 vCPUs and doubles the memory** (D131). So a type later in a column is at least as large as an
-earlier one in both, which is what makes "meets" below a comparison of places within a column.
+earlier one in both, which made "meets" below a comparison of places within a column until v1.15, when
+the class types, with a size's vCPUs and less than its memory, made it one of vCPUs and memory
+(D206 G4c). In a column the two give the same answers.
 The sizes and their floors are the contract's, the same on every platform
 ([lease-api.md, Size](lease-api.md#size)); a column is the driver's alone, and a platform's column
 MAY have no type for a size, which that platform then does not support
@@ -1445,7 +1486,7 @@ registry, and a record without one is `linux/arm64`'s (D91, D101;
 [state.md, The host registry](state.md#the-host-registry), which owns the member). **A type is
 judged only against its host's own column**: a type that another column holds, such as
 `m9g.xlarge` recorded for a `linux/amd64` host, is a type the map does not hold for that host, and
-meets no size (from v1.15 a `windows/amd64` host is also judged against the GPU table), as `m9g.16xlarge` meets none on `linux/arm64` (D67; architect, 2026-11-26, for
+meets no size (from v1.15 a `windows/amd64` host is also judged against the GPU table and the class table), as `m9g.16xlarge` meets none on `linux/arm64` (D67; architect, 2026-11-26, for
 v0.12-T01, pin P28: `meets` reads only the host platform's column). Only a hand edit, of
 `hosts.json` or by a person's `deploy`, or on `windows/amd64` a build from before D206 G4b, can record one; a run then records the type its host has,
 as for a record with no type ([On a `ready` host](#on-a-ready-host), row 2).
@@ -1529,15 +1570,16 @@ story gives them:
   **It is none, too, for a size in `SIZES` that the platform's column has no type for** (D131):
   `instance_type_on("windows/amd64", "l")` is none (D206 G4b), and `instance_type_on("linux/amd64", "xs")`
   is `c8a.large`.
-- **`meets_on(<platform>, <instance type>, <size>)`** judges a lease that asks for no GPU. It is true
-  when, and only when, the platform
-  has a column, the instance type is one that column holds, or from v1.15 one the GPU table holds for
-  the platform, the size is in `SIZES` and that
-  column has a type for it, and the type's place in its column or its model's is at or after the
-  size's place in
-  `SIZES`. **So a GPU host meets a lease that asks for no GPU, up to its size** (D206 G5):
+- **`meets_on(<platform>, <instance type>, <size>)`** judges a lease that asks for no GPU and no class. It is
+  true when, and only when, the platform
+  has a column, the instance type is one that column holds, or from v1.15 one the GPU table or the class table
+  holds for the platform, the size is in `SIZES` and that
+  column has a type for it, and the type has at least the size's vCPUs and at least its memory. What a type
+  has is taken as its size's floors, and for a class type its row's memory (D206 G4c). **So a GPU host meets a lease that asks for no GPU, up to its size** (D206 G5):
   `meets_on("windows/amd64", "g6.4xlarge", "xl")` is true, and `meets_on("windows/amd64",
-  "g6.4xlarge", "2xl")` is false. **A type that only another column holds meets no size**, **no type meets a size its
+  "g6.4xlarge", "2xl")` is false. **So does a class `c` host, up to its memory**:
+  `meets_on("windows/amd64", "c8a.8xlarge", "xl")` is true, and with `"2xl"` it is false.
+  **A type that only another column holds meets no size**, **no type meets a size its
   platform's column has no type for** (D131), and the comparisons are exact, as for `meets`. So
   `meets_on("linux/amd64", "m8a.2xlarge", "m")` is true, `meets_on("linux/amd64", "m9g.2xlarge",
   "m")` is false, `meets_on("windows/amd64", "m8a.4xlarge", "2xl")` is false,
@@ -1562,28 +1604,42 @@ story gives them:
     in the file's order. Its size is the largest among the records that ask for no GPU and those that
     ask for that model. A record of the other model sets no size. So a plain `2xl` beside an `xl` with
     `l4` gives `g6.8xlarge`.
+  - **From v1.15 it reads `class` too** (D206 G4c). With no record that asks for a GPU, the answer is the
+    class type of a record at the largest size, when that type meets every one of those records, and else the
+    column's type for that size. So class `c` at `2xl`, alone or beside a plain `xl`,
+    gives `c8a.8xlarge`, and beside a plain or class `m` `2xl` gives `m8a.8xlarge`, whatever the file's order.
+    **It is never a class type when no record asks for that class.** With one that asks for a GPU, a class
+    lease counts by its size, as a plain one does.
   - **A record that asks for a GPU where the GPU table has no type for it**, on a Linux platform, at
     a size under `xl`, or for another model, sets no type and no model. Only a hand edit makes one, or a
     build from before D206 G4b.
 
-**From v1.15 a judgment of a lease MUST take the GPU it asks for beside its size** (D206 G5), and the
-crate gives these for it, each comparing exactly:
+**From v1.15 a judgment of a lease MUST take the GPU and the class it asks for beside its size** (D206 G5,
+G4c), and the crate gives these for it, each comparing exactly:
 
 - **`gpu_type_on(<platform>, <gpu>, <size>)`** is the GPU table's type, or none where it has none,
   and **`gpu_ladder_on(<platform>, <gpu>)`** is the model's types, smallest first.
 - **`gpu_of_type(<platform>, <instance type>)`** is the model a host of that type has, `l4` or
   `l40s`, and none for a type that is not in the GPU table for the platform.
-- **`lease_type_on(<platform>, <size>, <gpu or none>)`** is the type a lease asks for:
-  `gpu_type_on`'s when it asks for a GPU, else `instance_type_on`'s.
-- **`meets_lease_on(<platform>, <instance type>, <size>, <gpu or none>)`** is `meets_on` for a lease
-  that asks for no GPU. **A lease that asks for one is met only by a type of its own model at or
+- **`CLASSES`** is `["c", "m"]`. **`class_type_on(<platform>, <class>, <size>)`** is the class table's type for
+  `c`, which has none on a platform but `windows/amd64`, `instance_type_on`'s for `m`, on every platform, since
+  the refusal of a class elsewhere is [What it supports](#what-it-supports)'s, and none for any other class; and
+  **`class_ladder_on(<platform>)`** is the class table's types, smallest first.
+- **`lease_type_on(<platform>, <size>, <gpu or none>, <class or none>)`** is the type a lease asks for:
+  `gpu_type_on`'s when it asks for a GPU, the class table's when it asks for class `c`, else
+  `instance_type_on`'s.
+- **`meets_lease_on(<platform>, <instance type>, <size>, <gpu or none>, <class or none>)`** is `meets_on` for a
+  lease that asks for no GPU, with the vCPUs and the memory of the type its class and size ask for in place of
+  the size's (D206 G4c). So `c8a.8xlarge`, `m8a.8xlarge`, `g6.8xlarge` and `g6e.8xlarge` each meet class `c` at
+  `2xl`, and no `4xlarge` does. **No class type meets a lease that asks for a GPU. A lease that asks for one is met only by a type of its own model at or
   after its size**: no plain type and no type of the other model meets it, however large.
 - **`is_mapped_on(<platform>, <instance type>)`** is whether the map holds the type for the platform,
-  in its column or in the GPU table.
+  in its column, in the class table or in the GPU table.
 - **`sizes_on(<platform>)`** is the sizes the platform's column has a type for, smallest first;
-  **`gpu_sizes_on(<platform>, <gpu>)`** is the sizes the GPU table has a type of that model for, the same
-  way; and **`types_on(<platform>)`** is every type the map holds for the platform, its column's and
-  then each model's, each once. Each is empty for a platform with none. **A message or a check that names
+  **`gpu_sizes_on(<platform>, <gpu>)`** is the sizes the GPU table has a type of that model for, and
+  **`class_sizes_on(<platform>, <class>)`** those the class has one for, the same
+  way; and **`types_on(<platform>)`** is every type the map holds for the platform, its column's, then the
+  class table's and then each model's, each once. Each is empty for a platform with none. **A message or a check that names
   the sizes or the types a platform takes MUST read them from here**, so a size added to the map
   is one row (D206 G4b).
 
@@ -1591,9 +1647,10 @@ crate gives these for it, each comparing exactly:
 host registry ([state.md, The host registry](state.md#the-host-registry), which owns the member and
 its schema; D67). **A record with no `instance_type` meets no size** (D67), and neither does one
 whose `instance_type` the map does not hold for the record's platform. From here on, "the
-map holds" a host's type means its own platform's column holds it, or from v1.15 the GPU table does
-for that platform, and `meets(<type>, <size>)`
-means `meets_lease_on(<the host's platform>, <type>, <size>, <the GPU the lease asks for, or none>)`. The driver reads the member and never writes it: it is
+map holds" a host's type means its own platform's column holds it, or from v1.15 the GPU table or the class table
+does for that platform, and `meets(<type>, <size>)`
+means `meets_lease_on(<the host's platform>, <type>, <size>, <the GPU the lease asks for, or none>,
+<the class it asks for, or none>)`. The driver reads the member and never writes it: it is
 written by every `deploy` that names or implies a host, `provision`'s deploy step included, after
 the stack's deploy succeeds (D71; [operator.md, deploy](operator.md#deploy)). Who removes it, and
 when:
@@ -1745,7 +1802,7 @@ things** (D66, D67, and D71's pins), **and from v1.15, for a lease that asks for
 fifth**, whether the record holds a `full_run_at` (row 7):
 - **The size asked for**, the request's normalized size, which is one of `SIZES` and has a type
   in the host's platform's column (an unsupported size, `l` on `windows/amd64` among them, never
-  reaches here; D131), **and from v1.15 the GPU asked for with it, or that none is** (D206 G5).
+  reaches here; D131), **and from v1.15 the GPU or the class asked for with it, or that none is** (D206 G5, G4c).
 - **The host's type**, the record's `instance_type`. **A record with none, or with a type the map
   does not hold, meets no size** (D67; [Sizes and instance types](#sizes-and-instance-types)).
 - **Whether another live `ready` lease of the project exists**, read from the lease state file as
@@ -1765,7 +1822,7 @@ fifth**, whether the record holds a `full_run_at` (row 7):
   lease being placed has no record yet.
 - **Whether the project has a `pending` lease that a run would place**, read from the same file:
   a record stored `pending`, of the project on the request's platform, whose `driver` is this
-  driver's name and whose `size` is in `SIZES`, with a type for the GPU it asks for when it asks for
+  driver's name and whose `size` is in `SIZES`, with a type for the GPU or the class it asks for when it asks for
   one, the selection `resize_target_on` reads for that
   platform ([Sizes and instance types](#sizes-and-instance-types); D66; architect, 2026-11-23, for
   v0.09-T01, pins P2, P18 and P20; D91). A `pending` record with another driver, no `driver` or a
@@ -1773,9 +1830,9 @@ fifth**, whether the record holds a `full_run_at` (row 7):
   leases `pending` for good; nor is a `pending` lease of the project on another platform, which
   its own host's run places.
 
-**Where "exactly" means `instance_type` equals `lease_type_on(<the request's platform>, <size>, <gpu or none>)`, "larger" means
+**Where "exactly" means `instance_type` equals `lease_type_on(<the request's platform>, <size>, <gpu or none>, <class or none>)`, "larger" means
 `meets(<instance_type>, <size>)` and not exactly, and "smaller" means a type the map holds for
-which `meets(<instance_type>, <size>)` is false, one without the GPU asked for included, place answers by the first row of this table that
+which `meets(<instance_type>, <size>)` is false, one without the GPU asked for or with too little memory included, place answers by the first row of this table that
 applies, and by nothing else:**
 
 | Row | When | Place answers | Writes to the host registry | Starts |
@@ -1899,6 +1956,15 @@ applies, and by nothing else:**
 
   ```
   No capacity can be found for project '<project>' at size '<size>' with GPU '<gpu>': its host is serving other leases without that GPU. Release them first.
+  ```
+
+  **From v1.15, when the lease asks for no GPU and the host's type is of its size or a larger one and has less
+  memory than the lease asks, the message MUST be this one instead**, byte for byte (D206 G4c), as for a `2xl`
+  lease of class `m` or of none on a held `c8a.8xlarge` host. A host of a smaller size keeps the first message,
+  a Linux host at `xs` for an `s` lease among them, though the two sizes have the same vCPUs:
+
+  ```
+  No capacity can be found for project '<project>' at size '<size>': its host is serving other leases with less memory. Release them, or ask for a size or a class they fit.
   ```
 
   It answers at once and changes nothing: no lease folder, no alias, no host registry write and no
@@ -2348,7 +2414,8 @@ states what the driver's functions decide in it, and what place sees of it:
    - **Otherwise it gives the type `resize_target_on(<the records>, <project>, <platform>)`
      returns**, with the run's project and platform, the type in the platform's column of the
      largest size among the project's `pending` leases on that platform that a run would place, or
-     from v1.15 a GPU type when one of them asks for a GPU
+     from v1.15 a GPU type when one of them asks for a GPU, or a class type when one of them asks for that
+     class and every one of them fits it
      ([Sizes and instance types](#sizes-and-instance-types)), **or none when it returns none**.
      For `linux/arm64` that is `resize_target(<the records>, <project>)`, which v0.09's run calls.
      This holds for a run that makes a host as for one that runs again on a `ready` host: a host
@@ -2497,8 +2564,8 @@ from its own folder, by a `create` or `get` that names that folder.
       `project` is the project, from v0.12 whose `platform` is the platform, compared exactly,
       whose `driver` is this driver's name, that this call has not
       tried yet, and, from v0.09, whose `size` the host meets**, `meets_on(<platform>,
-      <instance_type>, <size>)`, and from v1.15 `meets_lease_on` with the GPU the lease asks for
-      (D206 G5), with the type step 1 read ([Sizes and instance types](#sizes-and-instance-types)). When
+      <instance_type>, <size>)`, and from v1.15 `meets_lease_on` with the GPU and the class the lease asks
+      for (D206 G5, G4c), with the type step 1 read ([Sizes and instance types](#sizes-and-instance-types)). When
       there is none, it releases the lock and goes on to step 3. A record with no
       `instance_type` in step 1 meets nothing, so step 2 then places nothing.
    4. **Removes that lease's leftover credential files first** (pin P14.5, architect, 2026-11-20, for v0.07-T01): a
@@ -2551,8 +2618,8 @@ from its own folder, by a `create` or `get` that names that folder.
       (D66; architect, 2026-11-23, for v0.09-T01, pin P20; [On a `ready` host](#on-a-ready-host),
       row 1). **From v1.15 a record at a size with no type on the platform is treated the same way**: one
       with no GPU at a size the platform's column has no type for, which a build from before D206 G4b
-      could leave at `s`, `m` or `l` on `windows/amd64`, and one that asks for a GPU the GPU table has no
-      type for (D206 G4b, G5).
+      could leave at `s`, `m` or `l` on `windows/amd64`, and one that asks for a GPU or a class
+      at a size with no type for it (D206 G4b, G4c, G5).
    4. **Decides by the file it has just read, at a reading's time taken in this hold:**
       - **When a live `ready` lease of the project on the platform exists**, by the words of
         [On a `ready` host](#on-a-ready-host), **and the record step 1 read holds a type the map
@@ -2561,7 +2628,7 @@ from its own folder, by a `create` or `get` that names that folder.
         (architect, 2026-11-23, for v0.09-T01, pin P21), and then writes the record
         `unsatisfiable`, with `reasons` holding exactly one reason, code `no_capacity`, with the
         message of [On a `ready` host](#on-a-ready-host) that place would give, byte for byte, for
-        the lease's project, its `size` and, from v1.15, its `gpu`. It adds `reasons` and changes `state`, and no other member, `created_at`,
+        the lease's project, its `size` and, from v1.15, its `gpu` and its `class`. It adds `reasons` and changes `state`, and no other member, `created_at`,
         `platform`, `size`, `ttl_seconds` and `driver` included; the file is checked against its schema and
         replaced atomically, as every write of it is ([state.md, The lease state
         file](state.md#the-lease-state-file)). A removal or a write that fails leaves the lease

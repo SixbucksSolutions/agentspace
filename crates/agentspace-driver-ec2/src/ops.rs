@@ -440,6 +440,7 @@ mod tests {
             size: "m",
             ttl_seconds: 3600,
             gpu: None,
+            class: None,
         }
     }
 

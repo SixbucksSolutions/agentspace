@@ -2,11 +2,12 @@
 # RFC 2119 keywords in these comments; the capitals are load-bearing.
 #
 # Shared code of the two GPU host files of this folder, test-gpu-host-type.ps1 and test-gpu-host-zone.ps1
-# (E1.15-T01-S02, card #0545; D206 G4 to G6). It dot-sources host-provision-common.ps1, and so helpers.ps1 and
+# (E1.15-T01-S02, card #0545; D206 G4 to G6), and from #0574 their cases of a lease that asks for a class (D206 G4c).
+# It dot-sources host-provision-common.ps1, and so helpers.ps1 and
 # the harness, and reuses its stand-ins, its seeding and its runners. It starts no program of its own. Every
 # function here has the prefix Gp.
 #
-# What it adds: a `windows/amd64` host record of the project `agentspace`, lease records that ask a GPU, the
+# What it adds: a `windows/amd64` host record of the project `agentspace`, lease records that ask a GPU or a class, the
 # answers of the two zone reads an update makes, and the checks of what a run or a `deploy` did.
 #
 # SAFETY. As host-provision-common.ps1: stand-ins for `aws`, `ssh` and `scp` alone, and every write under the
@@ -26,9 +27,12 @@ $script:GpSizes = @('xl', '2xl')
 $script:GpPlain = @('m8a.4xlarge', 'm8a.8xlarge')
 $script:GpL4 = @('g6.4xlarge', 'g6.8xlarge')
 $script:GpL40s = @('g6e.4xlarge', 'g6e.8xlarge')
+# Class c's type at each size that has one (D206 G4c): the class table, a row for each size. Class m's types are
+# $GpPlain's.
+$script:GpClassC = [ordered]@{ '2xl' = 'c8a.8xlarge' }
 # windows/amd64 types that the map held before D206 G4b and holds no more: a host of one meets no lease.
 $script:GpUnmapped = @('m8a.large', 'm8a.xlarge', 'm8a.2xlarge', 'g6.xlarge', 'g6.2xlarge', 'g6e.xlarge', 'g6e.2xlarge')
-$script:GpAll = @($script:GpPlain) + @($script:GpL4) + @($script:GpL40s)
+$script:GpAll = @($script:GpPlain) + @($script:GpClassC.Values) + @($script:GpL4) + @($script:GpL40s)
 
 function New-GpId([string]$Prefix, [string]$Tail) { $Prefix + '-' + $Tail }
 $script:GpVpc = New-GpId 'vpc' '0c0c0c0c0c0c0c0c2'
@@ -51,18 +55,20 @@ function New-GpRecord {
   $t + ',"last_attempt_at":"2026-01-01T00:00:00Z"}'
 }
 # One lease record, its members in the order the program writes them, so that a record the program leaves as it
-# was is the same text. -N is one hex digit, its place in the made-up IDs. -Gpu is `l4`, `l40s` or empty. A
-# `ready` one expires far in the future and so holds the host.
+# was is the same text. -N is one hex digit, its place in the made-up IDs. -Gpu is `l4`, `l40s` or empty, and
+# -Class `c`, `m` or empty; a lease has at most one of the two. A `ready` one expires far in the future and so
+# holds the host.
 function New-GpLease {
   param(
     [Parameter(Mandatory)][string]$N, [Parameter(Mandatory)][string]$Size, [string]$Gpu = '',
     [string]$Platform = 'windows/amd64', [string]$State = 'pending', [string]$Created = '2026-11-21T00:00:00Z',
-    [string]$Project = 'agentspace'
+    [string]$Project = 'agentspace', [string]$Class = ''
   )
   $id = ($N * 8) + '-4545-4545-8545-' + ($N * 12)
   $profile1 = if ($Platform -ceq 'windows/amd64') { 'agent-windows' } else { 'agent-linux' }
   $r = [ordered]@{ id = $id; project = $Project; state = $State; platform = $Platform; profile = $profile1; size = $Size }
   if ($Gpu) { $r['gpu'] = $Gpu }
+  if ($Class) { $r['class'] = $Class }
   $r['ttl_seconds'] = 3600
   $r['created_at'] = $Created
   if ($State -ceq 'ready') { $r['expires_at'] = '2099-01-01T00:00:00Z' }

@@ -1,6 +1,7 @@
 //! The zone a stack `deploy` creates goes in (docs/operator.md, deploy, "Where a new host goes";
 //! D183 R7, Z1 to Z5; #0315): the current region's least-used zone that offers the host's
-//! platform's whole size ladder, and from v1.15, for a GPU type, that GPU model's ladder too; and
+//! platform's whole size ladder, a class's types included from v1.15 (D206 G4c), and for a GPU type
+//! that GPU model's ladder too; and
 //! whether the zone of a host that exists offers the GPU type it is to become (D206 G6).
 //!
 //! RFC 2119 keywords, and the capitals are load-bearing.
@@ -27,7 +28,7 @@
 use std::path::Path;
 use std::time::SystemTime;
 
-use agentspace_driver_ec2::{SIZES, gpu_ladder_on, gpu_of_type, instance_type_on};
+use agentspace_driver_ec2::{SIZES, class_ladder_on, gpu_ladder_on, gpu_of_type, instance_type_on};
 use agentspace_operator_api::{Aws, Call, Failure, Output};
 use serde_json::Value;
 
@@ -86,7 +87,8 @@ pub(crate) struct NoZone {
     /// The size asked: the type the deploy would have passed, or the template's default.
     pub instance_type: String,
     /// Every type some zone of the region with a subnet in its network offers, in the order the
-    /// offerings read asked for them, each once. A lease whose size's type is not in it is refused.
+    /// offerings read asked for them, each once. A lease with no GPU whose own type, its class's
+    /// included, is not in it is refused.
     pub offered: Vec<String>,
 }
 
@@ -123,10 +125,14 @@ impl HostZone {
 }
 
 /// `platform`'s size ladder (Z2): [`instance_type_on`] over [`SIZES`], smallest first, a size with
-/// no type on the platform left out (one under `xl` on `windows/amd64`), each type once.
+/// no type on the platform left out (one under `xl` on `windows/amd64`), then the class table's types
+/// there ([`class_ladder_on`]; D206 G4c), each type once. A host keeps its zone for life, so the class
+/// types are in it whatever the lease the host is made for asks, and so a run's offerings read always
+/// asks for them, which its refusal of a class lease needs ([`NoZone::offered`]).
 pub(crate) fn ladder(platform: &str) -> Vec<&'static str> {
     let mut types: Vec<&'static str> = Vec::new();
-    for t in SIZES.iter().filter_map(|s| instance_type_on(platform, s)) {
+    let plain = SIZES.iter().filter_map(|s| instance_type_on(platform, s));
+    for t in plain.chain(class_ladder_on(platform)) {
         if !types.contains(&t) {
             types.push(t);
         }
@@ -135,8 +141,8 @@ pub(crate) fn ladder(platform: &str) -> Vec<&'static str> {
 }
 
 /// The ladder a creation at `size_asked` holds a zone to: [`ladder`], and for a GPU type its model's
-/// types after it, smallest first (D206 G6), so that no later resize, to a plain type or to that
-/// model's, meets a type its zone lacks. A plain type's is [`ladder`] alone.
+/// types after it, smallest first (D206 G6), so that no later resize, to a plain type, to a class's or
+/// to that model's, meets a type its zone lacks. Any other type's is [`ladder`] alone.
 pub(crate) fn creation_ladder(platform: &str, size_asked: &str) -> Vec<&'static str> {
     let mut types = ladder(platform);
     if let Some(gpu) = gpu_of_type(platform, size_asked) {
@@ -156,7 +162,7 @@ pub(crate) fn size_asked<'a>(
         .unwrap_or(TEMPLATE_INSTANCE_TYPE)
 }
 
-/// The types the offerings read asks for: the ladder's, in [`SIZES`]'s order, then the size asked
+/// The types the offerings read asks for: the ladder's, in its own order, then the size asked
 /// when it is not one of them.
 pub(crate) fn asked_types<'a>(ladder: &[&'a str], size_asked: &'a str) -> Vec<&'a str> {
     let mut types = ladder.to_vec();
@@ -186,30 +192,38 @@ fn offers(offerings: &[(String, String)], zone: &str, instance_type: &str) -> bo
 }
 
 /// Z2's candidates, as (zone, subnet), in the byte order of the zone's name: of the zones with a
-/// subnet, those that offer every ladder type and the size asked; with none, those that offer the
-/// size asked; with none of those, none.
+/// subnet, those that offer every ladder type and the size asked; with none, those that offer every
+/// ladder type but `class_types` ([`class_ladder_on`]) and the size asked, so that where no zone has a
+/// class's type a new host goes where it would with no class (D206 G4c); with none, those that offer
+/// the size asked; with none of those, none.
 pub(crate) fn candidates<'s>(
     ladder: &[&str],
+    class_types: &[&str],
     size_asked: &str,
     subnets: &[(&'s str, &'s str)],
     offerings: &[(String, String)],
 ) -> Vec<(&'s str, &'s str)> {
     let mut zones = zones_with_subnet(subnets);
     zones.sort_by(|a, b| a.0.cmp(b.0));
-    let whole: Vec<(&str, &str)> = zones
+    let without_class: Vec<&str> = ladder
         .iter()
         .copied()
-        .filter(|(zone, _)| {
-            offers(offerings, zone, size_asked) && ladder.iter().all(|t| offers(offerings, zone, t))
-        })
+        .filter(|t| !class_types.contains(t))
         .collect();
-    if !whole.is_empty() {
-        return whole;
+    for wanted in [ladder, &without_class, &[]] {
+        let offering: Vec<(&str, &str)> = zones
+            .iter()
+            .copied()
+            .filter(|(zone, _)| {
+                offers(offerings, zone, size_asked)
+                    && wanted.iter().all(|t| offers(offerings, zone, t))
+            })
+            .collect();
+        if !offering.is_empty() {
+            return offering;
+        }
     }
-    zones
-        .into_iter()
-        .filter(|(zone, _)| offers(offerings, zone, size_asked))
-        .collect()
+    Vec::new()
 }
 
 /// Z1: of `candidates`, in the byte order of their names, the first that holds the fewest of the
@@ -231,7 +245,8 @@ pub(crate) fn pick<'s>(
 }
 
 /// The whole decision, pure (Z1, Z2): the (zone, subnet) a creation goes in, or `None` for no zone.
-/// `ladder` is the platform's, `size_asked` the type the deploy would pass, `subnets` the network's
+/// `ladder` is the platform's, with no class's type in it, `size_asked` the type the deploy would pass,
+/// `subnets` the network's
 /// (zone, subnet) pairs, `offerings` the (type, zone) pairs offered, and `counted` the zone of each
 /// agentspace instance counted. The run makes [`candidates`] and [`pick`] apart, so that it counts
 /// only when there is a candidate.
@@ -243,7 +258,10 @@ pub(crate) fn choose<'s>(
     offerings: &[(String, String)],
     counted: &[String],
 ) -> Option<(&'s str, &'s str)> {
-    pick(&candidates(ladder, size_asked, subnets, offerings), counted)
+    pick(
+        &candidates(ladder, &[], size_asked, subnets, offerings),
+        counted,
+    )
 }
 
 /// Every type of `asked` that some zone with a subnet offers, in `asked`'s order, each once: what a
@@ -395,7 +413,8 @@ pub(crate) fn creation_placement(
     let ladder = creation_ladder(platform, size_asked);
     let asked = asked_types(&ladder, size_asked);
     let offerings = read_offerings(aws, region, &asked)?;
-    let candidates = candidates(&ladder, size_asked, subnets, &offerings);
+    let class_types = class_ladder_on(platform);
+    let candidates = candidates(&ladder, &class_types, size_asked, subnets, &offerings);
     let no_zone = || {
         Creation::NoZone(NoZone {
             region: region.to_string(),
@@ -526,12 +545,26 @@ mod tests {
                 "m8a.8xlarge"
             ]
         );
-        // windows/amd64 has no type under xl (D131, D206 G4b), so its ladder has two types.
-        assert_eq!(ladder("windows/amd64"), ["m8a.4xlarge", "m8a.8xlarge"]);
+        // windows/amd64 has no type under xl (D131, D206 G4b), and class c's type after its own (G4c).
+        assert_eq!(
+            ladder("windows/amd64"),
+            ["m8a.4xlarge", "m8a.8xlarge", "c8a.8xlarge"]
+        );
         // A GPU type adds its model's two there, after them (D206 G6).
         assert_eq!(
             creation_ladder("windows/amd64", "g6e.8xlarge"),
-            ["m8a.4xlarge", "m8a.8xlarge", "g6e.4xlarge", "g6e.8xlarge"]
+            [
+                "m8a.4xlarge",
+                "m8a.8xlarge",
+                "c8a.8xlarge",
+                "g6e.4xlarge",
+                "g6e.8xlarge"
+            ]
+        );
+        // Class c's type is in the ladder already, so a creation at it adds none.
+        assert_eq!(
+            creation_ladder("windows/amd64", "c8a.8xlarge"),
+            ladder("windows/amd64")
         );
         assert!(ladder("windows/arm64").is_empty());
     }
@@ -638,7 +671,7 @@ mod tests {
             &["us-east-2b"],
         ));
         assert_eq!(
-            candidates(&l, "m9g.xlarge", &three(), &offerings),
+            candidates(&l, &[], "m9g.xlarge", &three(), &offerings),
             [("us-east-2a", SUBNET_A), ("us-east-2c", SUBNET_C)]
         );
         assert_eq!(
@@ -723,22 +756,95 @@ mod tests {
         let offerings = offered(&l, &["us-east-1a"]);
         let subnets = [("us-east-1a", SUBNET_A), ("us-east-1f", SUBNET_B)];
         assert_eq!(
-            candidates(&l, "m8a.4xlarge", &subnets, &offerings),
+            candidates(&l, &[], "m8a.4xlarge", &subnets, &offerings),
             [("us-east-1a", SUBNET_A)]
         );
         // linux/amd64's ladder holds smaller types, so 1a is no whole-ladder zone there; it is still
         // a candidate by the size asked.
         let amd = ladder("linux/amd64");
         assert_eq!(
-            candidates(&amd, "m8a.4xlarge", &subnets, &offerings),
+            candidates(&amd, &[], "m8a.4xlarge", &subnets, &offerings),
             [("us-east-1a", SUBNET_A)]
         );
         let mut both = offerings.clone();
         both.extend(offered(&amd, &["us-east-1f"]));
         assert_eq!(
-            candidates(&amd, "m8a.4xlarge", &subnets, &both),
+            candidates(&amd, &[], "m8a.4xlarge", &subnets, &both),
             [("us-east-1f", SUBNET_B)]
         );
+    }
+
+    #[test]
+    fn a_zone_lacking_a_class_type_alone_comes_after_the_whole_ladder_and_before_the_size_asked() {
+        const WIN: &str = "windows/amd64";
+        let class = class_ladder_on(WIN);
+        assert_eq!(class, ["c8a.8xlarge"]);
+        // A plain creation and a GPU one: the ladder of each, without the class's type.
+        for size in ["m8a.4xlarge", "g6.4xlarge"] {
+            let whole = creation_ladder(WIN, size);
+            let without: Vec<&str> = whole.iter().copied().filter(|t| *t != class[0]).collect();
+            assert_eq!(without.len() + 1, whole.len());
+            let of = |a: &[&str], b: &[&str], c: &[&str]| {
+                let mut offerings = offered(a, &["us-east-2a"]);
+                offerings.extend(offered(b, &["us-east-2b"]));
+                offerings.extend(offered(c, &["us-east-2c"]));
+                candidates(&whole, &class, size, &three(), &offerings)
+            };
+            // One zone has the whole ladder: that one alone.
+            assert_eq!(of(&[size], &without, &whole), [("us-east-2c", SUBNET_C)]);
+            // No zone has the class's type: those with the rest, never the one with the size alone.
+            assert_eq!(
+                of(&[size], &without, &without),
+                [("us-east-2b", SUBNET_B), ("us-east-2c", SUBNET_C)]
+            );
+            // The class's type in a zone that lacks another type counts for nothing.
+            assert_eq!(
+                of(&[size, class[0]], &without, &[]),
+                [("us-east-2b", SUBNET_B)]
+            );
+            // No zone has the rest of the ladder: those with the size asked.
+            assert_eq!(
+                of(&[size], &[size, class[0]], &class),
+                [("us-east-2a", SUBNET_A), ("us-east-2b", SUBNET_B)]
+            );
+            assert!(of(&class, &[], &[]).is_empty());
+        }
+        // A creation at the class's type always needs a zone that offers it.
+        let whole = creation_ladder(WIN, class[0]);
+        let mut offerings = offered(&whole[..2], &["us-east-2a"]);
+        assert!(candidates(&whole, &class, class[0], &three(), &offerings).is_empty());
+        offerings.extend(offered(&class, &["us-east-2b"]));
+        assert_eq!(
+            candidates(&whole, &class, class[0], &three(), &offerings),
+            [("us-east-2b", SUBNET_B)]
+        );
+    }
+
+    #[test]
+    fn a_creation_reads_the_class_type_and_goes_on_without_it() {
+        // No zone offers c8a.8xlarge, and the least used, 2a, lacks m8a.8xlarge too.
+        let mut offerings = offered(&["m8a.4xlarge"], &["us-east-2a"]);
+        offerings.extend(offered(
+            &["m8a.4xlarge", "m8a.8xlarge"],
+            &["us-east-2b", "us-east-2c"],
+        ));
+        let aws = Recording::default();
+        aws.offerings
+            .borrow_mut()
+            .push(offerings_answer(&offerings));
+        aws.instances.borrow_mut().push(Ok(json!({"Reservations": [
+            {"Instances": [{"Placement": {"AvailabilityZone": "us-east-2b"}}]}
+        ]})));
+        let placed = creation_placement(
+            &aws,
+            "us-east-2",
+            Some((VPC, &three())),
+            "windows/amd64",
+            "m8a.4xlarge",
+            Path::new("not-read"),
+        );
+        assert_eq!(placed, Ok((SUBNET_C.to_string(), VPC.to_string())));
+        assert!(aws.calls.borrow()[0].ends_with("Values=m8a.4xlarge,m8a.8xlarge,c8a.8xlarge"));
     }
 
     #[test]
@@ -848,7 +954,7 @@ mod tests {
         assert_eq!(*aws.calls.borrow(), [OFFERINGS_CALL, COUNT_CALL]);
         // Each names the region it is given, the current region (R7).
         assert_eq!(*aws.regions.borrow(), ["us-east-1", "us-east-1"]);
-        // A size asked outside the ladder comes last; windows/amd64's ladder has two types.
+        // A size asked outside the ladder comes last; windows/amd64's ladder has three types.
         let aws = Recording::default();
         aws.offerings.borrow_mut().push(offerings_answer(&[]));
         aws.offerings.borrow_mut().push(offerings_answer(&[]));
@@ -863,7 +969,7 @@ mod tests {
             *aws.calls.borrow(),
             [
                 format!("{OFFERINGS_CALL},r9g.large"),
-                "ec2 describe-instance-type-offerings [json] --location-type | availability-zone | --filters | Name=instance-type,Values=m8a.4xlarge,m8a.8xlarge".to_string(),
+                "ec2 describe-instance-type-offerings [json] --location-type | availability-zone | --filters | Name=instance-type,Values=m8a.4xlarge,m8a.8xlarge,c8a.8xlarge".to_string(),
             ]
         );
     }

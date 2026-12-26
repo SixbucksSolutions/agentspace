@@ -1,7 +1,8 @@
 #Requires -Version 7
 # RFC 2119 keywords in these comments; the capitals are load-bearing.
 #
-# Conformance check of the instance type a provisioning run gives a host when leases wait for a GPU
+# Conformance check of the instance type a provisioning run gives a host when leases wait for a GPU, and from #0574 for
+# a class (D206 G4c)
 # (docs/driver.md, "Sizes and instance types", its GPU types, and "On a `ready` host"; docs/operator.md,
 # provision, step 4), run through the test seam. D206 G4 and G5 (E1.15-T01-S02, card #0545). Its sibling,
 # test-gpu-host-zone.ps1, shows which zone takes such a host.
@@ -87,6 +88,29 @@ foreach ($c in @(@{ Have = 'm8a.xlarge'; Gpu = ''; Want = 'm8a.4xlarge' }, @{ Ha
 }
 Test-GpType -Case "M: ${sec}: a live ready lease holds a host recorded at m8a.xlarge, which the map holds no more, and a lease at xl waits: the run passes no type (plant gp8-held-host-resized)" `
   -Leases @((New-GpLease -N '1' -Size 'm' -State 'ready'), (New-GpLease -N '2' -Size 'xl')) -Have 'm8a.xlarge' -Want '' -NoReads
+
+# ---- Leases that ask for a class (D206 G4c; #0574) ----
+# Class c's type only when a waiting lease of the largest size asked asks for class c and that type meets every
+# waiting lease; else the plain column's. With a GPU lease waiting, a class lease counts by its size as a plain one.
+$classC = $script:GpClassC['2xl']
+Test-GpType -Case "N: ${sec}: a class c lease at 2xl alone makes the host $classC (plants ct5-class-type-never-chosen, ct6-class-type-not-mapped, gp7-plain-lease-takes-l4)" `
+  -Leases @((New-GpLease -N '1' -Size '2xl' -Class 'c')) -Want $classC
+Test-GpType -Case "O: ${sec}: a class c lease at 2xl beside a plain lease at xl, which $classC meets, makes the host $classC (plants ct5-class-type-never-chosen, ct6-class-type-not-mapped, gp6-smallest-size-wins, gp7-plain-lease-takes-l4)" `
+  -Leases @((New-GpLease -N '1' -Size '2xl' -Class 'c' -Created '2026-11-21T00:00:01Z'), (New-GpLease -N '2' -Size 'xl' -Created '2026-11-21T00:00:02Z')) -Want $classC
+Test-GpType -Case "P: ${sec}: a class c lease at 2xl beside a plain lease at 2xl, which $classC does not meet, makes the host m8a.8xlarge (plants ct1-class-type-beside-plain-2xl, gp7-plain-lease-takes-l4)" `
+  -Leases @((New-GpLease -N '1' -Size '2xl' -Class 'c' -Created '2026-11-21T00:00:01Z'), (New-GpLease -N '2' -Size '2xl' -Created '2026-11-21T00:00:02Z')) -Want 'm8a.8xlarge'
+Test-GpType -Case "Q: ${sec}: a class c lease beside a class m lease at 2xl makes the host m8a.8xlarge (plants ct1-class-type-beside-plain-2xl, gp7-plain-lease-takes-l4)" `
+  -Leases @((New-GpLease -N '1' -Size '2xl' -Class 'c' -Created '2026-11-21T00:00:01Z'), (New-GpLease -N '2' -Size '2xl' -Class 'm' -Created '2026-11-21T00:00:02Z')) -Want 'm8a.8xlarge'
+Test-GpType -Case "R: ${sec}: a class m lease at 2xl alone makes the host m8a.8xlarge (plant gp7-plain-lease-takes-l4)" `
+  -Leases @((New-GpLease -N '1' -Size '2xl' -Class 'm')) -Want 'm8a.8xlarge'
+Test-GpType -Case "S: ${sec}: a plain lease at 2xl alone, on a host recorded at $classC with no live lease, makes it m8a.8xlarge: plain leases never give a class type (plant gp7-plain-lease-takes-l4)" `
+  -Leases @((New-GpLease -N '1' -Size '2xl')) -Have $classC -Want 'm8a.8xlarge'
+Test-GpType -Case "T: ${sec}: a class c lease at 2xl beside an l4 lease at xl: the class lease's size counts and its class does not, g6.8xlarge (plants gp1-2xl-gets-xl-type, gp5-plain-size-not-counted, gp6-smallest-size-wins)" `
+  -Leases @((New-GpLease -N '1' -Size '2xl' -Class 'c' -Created '2026-11-21T00:00:01Z'), (New-GpLease -N '2' -Size 'xl' -Gpu 'l4' -Created '2026-11-21T00:00:02Z')) -Want 'g6.8xlarge'
+Test-GpType -Case "U: ${sec}: a live ready lease holds the host and a class c lease waits: no InstanceType is passed, and no zone read is made (plant gp8-held-host-resized)" `
+  -Leases @((New-GpLease -N '1' -Size 'xl' -State 'ready'), (New-GpLease -N '2' -Size '2xl' -Class 'c')) -Want '' -NoReads
+Test-GpType -Case "V: ${sec}: a class c lease at 2xl alone, on a host recorded at m8a.8xlarge with no live lease, makes it $classC, though the larger type would hold the lease: a run sizes such a host for what waits (plants ct5-class-type-never-chosen, ct6-class-type-not-mapped, gp7-plain-lease-takes-l4)" `
+  -Leases @((New-GpLease -N '1' -Size '2xl' -Class 'c')) -Have 'm8a.8xlarge' -Want $classC
 
 # ---- The same project's Linux host, whose run a GPU lease MUST NOT change ----
 function Test-GpLinux {

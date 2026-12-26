@@ -1,7 +1,8 @@
 #Requires -Version 7
 # RFC 2119 keywords in these comments; the capitals are load-bearing.
 #
-# Conformance check of which zone a GPU host goes in, and of what a host's zone that lacks its GPU does
+# Conformance check of which zone a GPU host goes in, and of what a host's zone that lacks its GPU does, and from
+# #0574 of the class types a new Windows host's zone is held to (D206 G4c)
 # (docs/operator.md, deploy, "Where a new host goes"; provision, step 4; docs/driver.md, "Unsatisfiable
 # requests"), run through the test seam. D206 G6 (E1.15-T01-S02, card #0545). Its sibling,
 # test-gpu-host-type.ps1, shows which type a run asks for.
@@ -48,9 +49,12 @@ function Get-GpReasonHostZone([string]$Size, [string]$Gpu, [string]$Zone, [strin
   "No capacity for project 'agentspace' at size '$Size' with GPU '$Gpu': its host is in zone '$Zone', which does not offer that GPU at size '$Asked', the largest the waiting leases ask."
 }
 function Get-GpHostZoneMessage([string]$Zone, [string]$Type) { "Zone '$Zone', where the host is, does not offer instance type '$Type'; nothing was changed." }
-# The types a creation at a GPU type asks about: the plain ladder, then that model's two.
-$askedL4 = @($script:GpPlain) + @($script:GpL4)
-$askedL40s = @($script:GpPlain) + @($script:GpL40s)
+# The types a creation asks about (D206 G4c, G6): the plain ladder, then the class types, then, at a GPU type, that
+# model's two.
+$askedPlain = @($script:GpPlain) + @($script:GpClassC.Values)
+$askedL4 = @($askedPlain) + @($script:GpL4)
+$askedL40s = @($askedPlain) + @($script:GpL40s)
+$classC = $script:GpClassC['2xl']
 
 # ==== Part 1: a creation ==========================================================================
 
@@ -75,7 +79,7 @@ function Add-GpCreatedProblem {
   }
 }
 
-$case = "A: ${dep}: a creation at a GPU type reads the offerings once, of the plain ladder and that model's two types, then counts, and puts the host in the least-used zone with InstanceType=g6.4xlarge (plants gp10-creation-drops-plain, gp11-creation-drops-gpu-ladder, zn1-fewest-most)"
+$case = "A: ${dep}: a creation at a GPU type reads the offerings once, of the plain ladder, the class type and that model's two types, then counts, and puts the host in the least-used zone with InstanceType=g6.4xlarge (plants ct2-ladder-no-class, gp10-creation-drops-plain, gp11-creation-drops-gpu-ladder, zn1-fewest-most)"
 Invoke-HpInHome -Name $case -Body {
   param($h, $s)
   Initialize-GpCreation $h $s @((New-GpLease -N '1' -Size 'xl' -Gpu 'l4')) -Counts @{ 'us-east-2a' = 2; 'us-east-2b' = 1; 'us-east-2c' = 2 }
@@ -85,12 +89,12 @@ Invoke-HpInHome -Name $case -Body {
   Add-HpRunProblems $p $run 1
   $got = Get-GpCallTexts $calls
   $want = @((Get-GpCallStack), (Get-GpCallOfferings $askedL4), (Get-GpCallCount))
-  if ($got.Count -lt 3 -or ($got[0..2] -join "`n") -cne ($want -join "`n")) { $p.Add("The first three calls are not the existence check, the offerings read of the four types and the count; the calls: $(Get-GpNames $calls)") }
+  if ($got.Count -lt 3 -or ($got[0..2] -join "`n") -cne ($want -join "`n")) { $p.Add("The first three calls are not the existence check, the offerings read of the five types and the count; the calls: $(Get-GpNames $calls)") }
   Add-GpCreatedProblem $p $calls 'us-east-2b' 'g6.4xlarge'
   Write-HpProblems $case $p
 }
 
-$case = "B: ${dep}: a creation for an l40s lease asks the offerings of the g6e types with the plain ladder, and passes InstanceType=g6e.8xlarge for a lease at 2xl (plants gp1-2xl-gets-xl-type, gp10-creation-drops-plain, gp11-creation-drops-gpu-ladder, zn1-fewest-most)"
+$case = "B: ${dep}: a creation for an l40s lease asks the offerings of the g6e types with the plain ladder and the class type, and passes InstanceType=g6e.8xlarge for a lease at 2xl (plants ct2-ladder-no-class, gp1-2xl-gets-xl-type, gp10-creation-drops-plain, gp11-creation-drops-gpu-ladder, zn1-fewest-most)"
 Invoke-HpInHome -Name $case -Body {
   param($h, $s)
   Initialize-GpCreation $h $s @((New-GpLease -N '1' -Size '2xl' -Gpu 'l40s')) -Counts @{ 'us-east-2a' = 1; 'us-east-2b' = 2; 'us-east-2c' = 2 }
@@ -99,7 +103,7 @@ Invoke-HpInHome -Name $case -Body {
   $p = New-HpProblems
   Add-HpRunProblems $p $run 1
   $got = Get-GpCallTexts $calls
-  if ($got.Count -lt 2 -or $got[1] -cne (Get-GpCallOfferings $askedL40s)) { $p.Add("The offerings read is not of the plain ladder and the two g6e types; the calls: $(Get-GpNames $calls)") }
+  if ($got.Count -lt 2 -or $got[1] -cne (Get-GpCallOfferings $askedL40s)) { $p.Add("The offerings read is not of the plain ladder, the class type and the two g6e types; the calls: $(Get-GpNames $calls)") }
   Add-GpCreatedProblem $p $calls 'us-east-2a' 'g6e.8xlarge'
   Write-HpProblems $case $p
 }
@@ -183,7 +187,7 @@ Invoke-HpInHome -Name $case -Body {
   Write-HpProblems $case $p
 }
 
-$case = "I: ${sec}: no zone offers the GPU type decided: the run makes the existence check and the offerings read alone, exits 1 with today's no-zone message, and logs a place refused line for each refused lease, then deploy failed (plants gp1-2xl-gets-xl-type, gp2-newest-model-wins, gp6-smallest-size-wins, gp10-creation-drops-plain, gp11-creation-drops-gpu-ladder, gp12-no-zone-refused-as-plain, gp13-mix-plain-lease-refused, gp14-other-model-refused, gp15-only-asked-size-refused, zn5-count-no-zone)"
+$case = "I: ${sec}: no zone offers the GPU type decided: the run makes the existence check and the offerings read alone, exits 1 with today's no-zone message, and logs a place refused line for each refused lease, then deploy failed (plants ct2-ladder-no-class, gp1-2xl-gets-xl-type, gp2-newest-model-wins, gp6-smallest-size-wins, gp10-creation-drops-plain, gp11-creation-drops-gpu-ladder, gp12-no-zone-refused-as-plain, gp13-mix-plain-lease-refused, gp14-other-model-refused, gp15-only-asked-size-refused, zn5-count-no-zone)"
 Invoke-HpInHome -Name $case -Body {
   param($h, $s)
   $run = & $noZoneRun $h $s
@@ -245,6 +249,120 @@ Invoke-HpInHome -Name $case -Body {
   if (-not $reached) { $p.Add("The run never made the offerings read; the calls: $(Get-GpNames @(Get-HpCalls $s))") }
   Add-GpRefusedProblem $p $h $plain "No capacity for project 'agentspace' at size 'xl': no zone of agentspace's current region offers it." 'The plain lease'
   Add-GpUnchangedProblem $p $h $late 'The GPU lease made later'
+  Write-HpProblems $case $p
+}
+
+# ---- The class types (D206 G4c) ----
+
+$case = "T: ${dep}: a creation for a plain lease at xl reads the offerings of the plain ladder and the class type, and passes over the least-used zone, which lacks only $classC (plants ct2-ladder-no-class, gp7-plain-lease-takes-l4, zn1-fewest-most, zn3-no-ladder)"
+Invoke-HpInHome -Name $case -Body {
+  param($h, $s)
+  Initialize-GpCreation $h $s @((New-GpLease -N '1' -Size 'xl')) -Offerings (New-GpOfferingsBut @{ 'us-east-2a' = @($classC) }) -Counts @{ 'us-east-2b' = 1; 'us-east-2c' = 2 }
+  $run = Invoke-HpOperator -H $h -S $s -Arguments $script:GpArgs
+  $calls = @(Get-HpCalls $s)
+  $p = New-HpProblems
+  Add-HpRunProblems $p $run 1
+  $got = Get-GpCallTexts $calls
+  if ($got.Count -lt 2 -or $got[1] -cne (Get-GpCallOfferings $askedPlain)) { $p.Add("The offerings read is not of the plain ladder and the class type; the calls: $(Get-GpNames $calls)") }
+  Add-GpCreatedProblem $p $calls 'us-east-2b' 'm8a.4xlarge'
+  Write-HpProblems $case $p
+}
+
+$case = "U: ${dep}: a creation for a class c lease at 2xl passes InstanceType=$classC, and passes over the least-used zone, which lacks a plain type of the ladder (plants ct5-class-type-never-chosen, ct6-class-type-not-mapped, gp7-plain-lease-takes-l4, zn1-fewest-most, zn3-no-ladder)"
+Invoke-HpInHome -Name $case -Body {
+  param($h, $s)
+  Initialize-GpCreation $h $s @((New-GpLease -N '1' -Size '2xl' -Class 'c')) -Offerings (New-GpOfferingsBut @{ 'us-east-2a' = @('m8a.8xlarge') }) -Counts @{ 'us-east-2b' = 1; 'us-east-2c' = 2 }
+  $run = Invoke-HpOperator -H $h -S $s -Arguments $script:GpArgs
+  $calls = @(Get-HpCalls $s)
+  $p = New-HpProblems
+  Add-HpRunProblems $p $run 1
+  $got = Get-GpCallTexts $calls
+  if ($got.Count -lt 2 -or $got[1] -cne (Get-GpCallOfferings $askedPlain)) { $p.Add("The offerings read is not of the plain ladder and the class type; the calls: $(Get-GpNames $calls)") }
+  Add-GpCreatedProblem $p $calls 'us-east-2b' $classC
+  Write-HpProblems $case $p
+}
+
+$case = "Y: ${dep}: with $classC offered nowhere, a creation for a plain lease at xl goes where it would with no class: in the least-used zone of those that offer the plain ladder, past the least-used zone of all, which lacks m8a.8xlarge (plants ct7-no-step-without-class, gp7-plain-lease-takes-l4, zn1-fewest-most, zn3-no-ladder)"
+Invoke-HpInHome -Name $case -Body {
+  param($h, $s)
+  Initialize-GpCreation $h $s @((New-GpLease -N '1' -Size 'xl')) -Offerings (New-GpOfferingsBut @{ 'us-east-2a' = @($classC, 'm8a.8xlarge'); 'us-east-2b' = @($classC); 'us-east-2c' = @($classC) }) -Counts @{ 'us-east-2b' = 1; 'us-east-2c' = 2 }
+  $run = Invoke-HpOperator -H $h -S $s -Arguments $script:GpArgs
+  $p = New-HpProblems
+  Add-HpRunProblems $p $run 1
+  Add-GpCreatedProblem $p @(Get-HpCalls $s) 'us-east-2b' 'm8a.4xlarge'
+  Write-HpProblems $case $p
+}
+
+$case = "Z: ${dep}: with $classC offered nowhere, a creation for an l4 lease at xl does the same with the g6 types, past the least-used zone, which lacks g6.8xlarge (plants ct7-no-step-without-class, gp11-creation-drops-gpu-ladder, zn1-fewest-most, zn3-no-ladder)"
+Invoke-HpInHome -Name $case -Body {
+  param($h, $s)
+  Initialize-GpCreation $h $s @((New-GpLease -N '1' -Size 'xl' -Gpu 'l4')) -Offerings (New-GpOfferingsBut @{ 'us-east-2a' = @($classC, 'g6.8xlarge'); 'us-east-2b' = @($classC); 'us-east-2c' = @($classC) }) -Counts @{ 'us-east-2b' = 1; 'us-east-2c' = 2 }
+  $run = Invoke-HpOperator -H $h -S $s -Arguments $script:GpArgs
+  $p = New-HpProblems
+  Add-HpRunProblems $p $run 1
+  Add-GpCreatedProblem $p @(Get-HpCalls $s) 'us-east-2b' 'g6.4xlarge'
+  Write-HpProblems $case $p
+}
+
+# The message of a lease whose own type no zone offers, as for a plain lease.
+function Get-GpReasonPlainNoZone([string]$Size) { "No capacity for project 'agentspace' at size '$Size': no zone of agentspace's current region offers it." }
+function New-GpLacksEverywhere([string]$Type) { $lack = @{}; foreach ($z in $script:GpZones) { $lack[$z] = @($Type) }; New-GpOfferingsBut $lack }
+
+$case = "V: ${sec}: a class c lease at 2xl beside a plain lease at xl, $classC offered nowhere: the run decides $classC, which the class c lease is refused for, and the plain lease, whose own type is offered, stays pending (plants ct4-unoffered-judges-plain-type, ct5-class-type-never-chosen, ct6-class-type-not-mapped, gp6-smallest-size-wins, gp7-plain-lease-takes-l4, zn11-refuse-none, zn12-refuse-all)"
+Invoke-HpInHome -Name $case -Body {
+  param($h, $s)
+  $asks = New-GpLease -N '1' -Size '2xl' -Class 'c' -Created '2026-11-21T00:00:01Z'
+  $plain = New-GpLease -N '2' -Size 'xl' -Created '2026-11-21T00:00:02Z'
+  Initialize-GpCreation $h $s @($asks, $plain) -Offerings (New-GpLacksEverywhere $classC)
+  $run = Invoke-HpOperator -H $h -S $s -Arguments $script:GpArgs
+  $p = New-HpProblems
+  Add-HpRunProblems $p $run 1
+  $lines = Get-HpLines $run.Stderr
+  if ($lines.Count -eq 0 -or $lines[-1] -cne "agentspace: $(Get-GpNoZone $classC)") { $p.Add("The last line of stderr is not the no-zone message for $classC") }
+  Add-GpRefusedProblem $p $h $asks (Get-GpReasonPlainNoZone '2xl') 'The class c lease'
+  Add-GpUnchangedProblem $p $h $plain 'The plain lease'
+  Write-HpProblems $case $p
+}
+
+$case = "W: ${sec}: a plain lease at 2xl beside a class c lease, m8a.8xlarge offered nowhere: the plain lease is refused, the class c lease, whose own type is offered, stays pending, and the next run gives it $classC (plants ct1-class-type-beside-plain-2xl, ct2-ladder-no-class, ct4-unoffered-judges-plain-type, ct5-class-type-never-chosen, ct6-class-type-not-mapped, gp7-plain-lease-takes-l4, zn4-no-fallback, zn11-refuse-none, zn12-refuse-all)"
+Invoke-HpInHome -Name $case -Body {
+  param($h, $s)
+  $plain = New-GpLease -N '1' -Size '2xl' -Created '2026-11-21T00:00:01Z'
+  $asks = New-GpLease -N '2' -Size '2xl' -Class 'c' -Created '2026-11-21T00:00:02Z'
+  Initialize-GpCreation $h $s @($plain, $asks) -Offerings (New-GpLacksEverywhere 'm8a.8xlarge')
+  $run = Invoke-HpOperator -H $h -S $s -Arguments $script:GpArgs
+  $p = New-HpProblems
+  Add-HpRunProblems $p $run 1
+  Add-GpRefusedProblem $p $h $plain (Get-GpReasonPlainNoZone '2xl') 'The plain lease'
+  Add-GpUnchangedProblem $p $h $asks 'The class c lease'
+  Set-HpScenario -H $h -S $s -LockProject $script:GpHostName -Scenario @{ aws = (Get-GpCreating -Offerings (New-GpLacksEverywhere 'm8a.8xlarge')); rules = @() }
+  $next = Invoke-HpOperator -H $h -S $s -Arguments $script:GpArgs
+  Add-HpRunProblems $p $next 1
+  Add-GpTypeProblem $p @(Get-HpCalls $s) $classC -Creating
+  Write-HpProblems $case $p
+}
+
+# A class lease made while the offerings are read, when the run had decided a plain type (D206 G4c).
+$case = "X: ${sec}: a plain type that no zone offers refuses the plain lease, and a class c lease made after the run decided stays pending, its type having been asked about (plants ct2-ladder-no-class, gp7-plain-lease-takes-l4, zn11-refuse-none, zn12-refuse-all)"
+Invoke-HpInHome -Name $case -Body {
+  param($h, $s)
+  $plain = New-GpLease -N '1' -Size 'xl'
+  $late = New-GpLease -N '2' -Size '2xl' -Class 'c' -Created '2026-11-21T00:00:02Z'
+  $offers = New-GpLacksEverywhere 'm8a.4xlarge'
+  $offers['hook'] = 'offerings'
+  Initialize-GpCreation $h $s @($plain) -Offerings $offers
+  $job = Start-HpOperatorJob -H $h -S $s -Arguments $script:GpArgs
+  $reached = Wait-HpHook -S $s -Name 'offerings' -Job $job
+  if ($reached) {
+    Write-HpFile -H $h -Path (Get-HpLeasesFile $h) -Text ('{"version":0,"leases":[' + (Get-GpText $plain) + ',' + (Get-GpText $late) + ']}' + "`n")
+    Release-HpHook -H $h -S $s -Name 'offerings'
+  }
+  $run = Wait-HpOperatorJob $job
+  $p = New-HpProblems
+  Add-HpRunProblems $p $run 1
+  if (-not $reached) { $p.Add("The run never made the offerings read; the calls: $(Get-GpNames @(Get-HpCalls $s))") }
+  Add-GpRefusedProblem $p $h $plain (Get-GpReasonPlainNoZone 'xl') 'The plain lease'
+  Add-GpUnchangedProblem $p $h $late 'The class c lease made later'
   Write-HpProblems $case $p
 }
 

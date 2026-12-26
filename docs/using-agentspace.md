@@ -164,7 +164,11 @@ agentspace lease create --project <project> --plan <file> --turn <turn> --wait
   picks it. **On `windows/amd64` a size is `xl` or `2xl` alone, and `xl` by default**, with a GPU or without
   (from v1.15; D206 G4a, G4b): every Windows host has at least 64 GiB of memory, so a smaller size there is
   `unsatisfiable`, and a plan there gets `xl` at least. No Windows host over 16 GiB had run when that
-  figure was set, so it is not measured. `--plan <file>` sizes the lease for a plan's turn, which `--turn`
+  figure was set, so it is not measured. **`--class c` there asks for 2 GiB of memory for each vCPU in place of
+  4** (D206 G4c): 32 vCPUs and 64 GiB, at `2xl` alone, its default size, for work that needs vCPUs more than
+  memory. It asks for vCPUs and memory, not for a C type by name, so a larger host that serves the project's other
+  leases, a GPU host among them, MAY meet it. No Windows host of that kind has run yet (2026-12-26), so a project SHOULD check that 64 GiB is
+  enough for its work ([lease-api.md, Class](lease-api.md#class)). `--plan <file>` sizes the lease for a plan's turn, which `--turn`
   names, and `--size` with `--plan` is a usage error
   ([lease-api.md, Size](lease-api.md#size) and [Plan](lease-api.md#plan)).
 - **A lease's TTL is 8 hours by default**, or the turn's budget and half again with a plan, and

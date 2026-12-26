@@ -125,11 +125,12 @@ impl Driver for Fake {
         self.name
     }
     fn place(&self, ctx: &Context, req: &PlaceRequest) -> Result<Placed, Failure> {
-        // The GPU is logged only when one is asked, so a test that compares a whole line without it
-        // fails when a lease that asked for none passes one (D206 G1).
+        // The GPU and the class are logged only when one is asked, so a test that compares a whole line
+        // without them fails when a lease that asked for none passes one (D206 G1, G4c).
         let gpu = req.gpu.map(|g| format!(" gpu={g}")).unwrap_or_default();
+        let class = req.class.map(|c| format!(" class={c}")).unwrap_or_default();
         self.log.borrow_mut().push(format!(
-            "place {} {} {} {} {} {} proxy={:?}{gpu}",
+            "place {} {} {} {} {} {} proxy={:?}{gpu}{class}",
             req.id,
             req.project,
             req.platform,
@@ -333,6 +334,7 @@ fn record(id: &str, state: &str, driver: Option<&str>) -> Record {
         plan_source: None,
         resident: false,
         gpu: None,
+        class: None,
         touched_at: None,
         id: id.to_owned(),
         project: "demo".to_owned(),
@@ -1263,6 +1265,9 @@ mod touch;
 mod board;
 /// The lease CLI's `--gpu` (E1.15-T01-S01, #0544).
 mod gpu;
+
+/// The lease CLI's `--class` (E1.15-T02-S12, #0574).
+mod class;
 /// The project check (E1.13-T01-S07, #0515).
 mod known_project;
 /// The lease CLI's `--plan` (E0.10-T03-S01, #0219).

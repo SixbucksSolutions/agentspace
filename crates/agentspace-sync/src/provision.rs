@@ -687,8 +687,8 @@ fn log_unplaced(log: &Log, unplaced: &[Unplaced]) {
 /// Step 4's refusal when its creating deploy found no zone for the host (D183 Z2; operator.md,
 /// provision, step 4): the EC2 driver's `refuse_unoffered_keyed` for the host `key`, `offered`
 /// being every type some zone of the region with a subnet offers, which answers `unsatisfiable`
-/// each `pending` lease of the key whose size's type is not among them. It takes the lease state
-/// lock again, since step 4.4 released it before any call to AWS. Each lease it answered is logged
+/// each `pending` lease of the key whose own type, its class's included, is not among them. It takes the
+/// lease state lock again, since step 4.4 released it before any call to AWS. Each lease it answered is logged
 /// `place refused lease=<id>`, and each it could not `place failed lease=<id> reason=<message>`, as
 /// step 9 logs them; a failure of the whole call is logged `place failed reason=<message>`. It
 /// changes nothing else, and the run's `deploy failed` line follows it.
@@ -1737,6 +1737,7 @@ mod tests {
             plan_source: None,
             resident: false,
             gpu: None,
+            class: None,
             touched_at: None,
             id: "8d41b6a2-0c3e-4f57-a1d9-2e6b7c8f9a01".to_string(),
             project: "example".to_string(),
@@ -2886,6 +2887,7 @@ mod tests {
             touched_at: None,
             resident: false,
             gpu: None,
+            class: None,
             id: format!("8d41b6a2-0c3e-4f57-a1d9-2e6b7c8f90{n:02x}"),
             project: BOX_PROJECT.to_string(),
             state: state.to_string(),

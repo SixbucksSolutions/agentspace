@@ -95,6 +95,12 @@ pub struct Record {
     /// is written back byte for byte. Only `create` sets it, and it says what was asked, not that the
     /// lease could be met. A program older than v1.15 refuses a file that holds it.
     pub gpu: Option<String>,
+    /// The class the lease was asked with, from `create --class` (docs/state.md, What a class lease
+    /// adds; D206 G4c): `c` or `m`. Stored, and printed in the lease document, right after `size`, and
+    /// left out when none was asked, `m` never filled in, so a record written before it was built reads
+    /// as `None` and is written back byte for byte. Only `create` sets it, never beside `gpu`. A program
+    /// that does not know it refuses a file that holds it.
+    pub class: Option<String>,
     /// The lease's recorded proof of life (docs/state.md, What a recorded touch adds; D153 F11,
     /// D156 T10): a UTC time in the record's time form, stored right after `created_at`, in the
     /// lease state file alone and never in the lease document or any other output. A record without
@@ -275,6 +281,7 @@ fn record_from(v: &Value) -> Option<Record> {
         plan_source,
         resident,
         gpu: optional("gpu")?,
+        class: optional("class")?,
         id: text(o, "id")?,
         project: text(o, "project")?,
         state: text(o, "state")?,
@@ -294,7 +301,7 @@ fn record_from(v: &Value) -> Option<Record> {
 
 /// The members of a record that a lease document shares, as stored, in lease-api.md's order
 /// (Fields): `sized_for` right after `size`, then `resident` on a resident lease alone (D138 R2),
-/// or `gpu` on a GPU lease alone (D206 G2).
+/// or `gpu` on a GPU lease alone (D206 G2), or `class` on a class lease alone (D206 G4c).
 /// `driver`, `plan` and `plan_source` are never among them (D1; pin P25).
 fn base_members(r: &Record) -> Map<String, Value> {
     let mut o = Map::new();
@@ -312,6 +319,9 @@ fn base_members(r: &Record) -> Map<String, Value> {
     }
     if let Some(g) = &r.gpu {
         o.insert("gpu".into(), g.clone().into());
+    }
+    if let Some(c) = &r.class {
+        o.insert("class".into(), c.clone().into());
     }
     o.insert("ttl_seconds".into(), r.ttl_seconds.into());
     o.insert("created_at".into(), r.created_at.clone().into());
@@ -534,6 +544,11 @@ fn push_record(out: &mut String, r: &Record) {
     if let Some(g) = &r.gpu {
         push_member(out, &mut first, "gpu", |o| push_string(o, g));
     }
+    // A class lease's alone, in the same place (state.md, What a class lease adds; D206 G4c). It is
+    // never beside `gpu` either.
+    if let Some(c) = &r.class {
+        push_member(out, &mut first, "class", |o| push_string(o, c));
+    }
     push_member(out, &mut first, "ttl_seconds", |o| {
         o.push_str(&r.ttl_seconds.to_string())
     });
@@ -754,6 +769,7 @@ mod tests {
             plan_source: None,
             resident: false,
             gpu: None,
+            class: None,
             touched_at: None,
         }
     }
@@ -766,6 +782,7 @@ mod tests {
             plan_source: None,
             resident: false,
             gpu: None,
+            class: None,
             ..plain()
         }
     }
@@ -992,6 +1009,7 @@ mod tests {
             plan_source: None,
             resident: false,
             gpu: None,
+            class: None,
             ..too_large()
         };
         assert_eq!(change(without), not_valid);
@@ -1625,6 +1643,146 @@ mod tests {
             Record {
                 gpu: Some("a10g".to_string()),
                 ..with_gpu()
+            },
+        ] {
+            assert_eq!(serialize(&one(refused)).unwrap_err(), not_valid);
+        }
+    }
+
+    // A class lease (state.md, What a class lease adds; D206 G4c).
+
+    /// A `ready` lease made with `create --class c --platform windows/amd64`.
+    fn with_class() -> Record {
+        Record {
+            gpu: None,
+            class: Some("c".to_string()),
+            size: "2xl".to_string(),
+            ..with_gpu()
+        }
+    }
+
+    /// A class lease's record is written with `class` right after `size`, and read back with it, for each
+    /// class, `m` included, whatever its state and platform.
+    #[test]
+    fn a_class_record_is_written_after_size_and_read_back() {
+        for class in ["c", "m"] {
+            for before in [
+                with_class(),
+                Record {
+                    size: "2xl".to_string(),
+                    ..plain()
+                },
+            ] {
+                let before = Record {
+                    class: Some(class.to_string()),
+                    ..before
+                };
+                let text = text_of(&one(before.clone()));
+                assert!(
+                    text.contains(&format!(
+                        "\"size\":\"2xl\",\"class\":\"{class}\",\"ttl_seconds\":"
+                    )),
+                    "{text}"
+                );
+                assert_eq!(parse(text.as_bytes()).unwrap().leases, [before]);
+            }
+        }
+    }
+
+    /// A record without the member reads as asking for no class, never as `m`, and neither it nor its
+    /// document gains a byte.
+    #[test]
+    fn a_record_without_class_reads_as_none_and_is_written_as_before() {
+        for before in [plain(), ready(plain()), planned(), resident(), with_gpu()] {
+            let text = text_of(&one(before.clone()));
+            assert!(!text.contains("class"), "{text}");
+            let r = parse(text.as_bytes()).unwrap().leases.remove(0);
+            assert_eq!(r.class, None);
+            assert_eq!(r, before);
+            let doc = lease_document(&r, at(CREATED));
+            assert!(doc.get("class").is_none(), "{doc}");
+            assert!(validate_output(OutputKind::Lease, &doc));
+        }
+    }
+
+    /// The lease and list documents carry `class` right after `size` for a class lease, expired included,
+    /// and no member for another.
+    #[test]
+    fn the_documents_carry_the_class_asked() {
+        for (now, state) in [(CREATED, "ready"), (EXPIRES, "expired")] {
+            let doc = lease_document(&with_class(), at(now));
+            assert_eq!(doc["state"], state);
+            assert_eq!(doc["class"], "c");
+            let keys: Vec<&String> = doc.as_object().unwrap().keys().collect();
+            let size = keys.iter().position(|k| *k == "size").unwrap();
+            assert_eq!(keys[size + 1], "class", "{doc}");
+            assert!(validate_output(OutputKind::Lease, &doc));
+        }
+        let file = StateFile {
+            leases: vec![
+                with_class(),
+                Record {
+                    id: "9a8b7c6d-5e4f-4a3b-8c2d-1e0f9a8b7c6d".to_string(),
+                    ..plain()
+                },
+            ],
+        };
+        let list = list_document(&file, None, &[], at(CREATED));
+        let classes: Vec<Option<&str>> = list["leases"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|l| l.get("class").and_then(|v| v.as_str()))
+            .collect();
+        assert_eq!(classes.len(), 2);
+        assert!(classes.contains(&Some("c")) && classes.contains(&None));
+        assert!(validate_output(OutputKind::LeaseList, &list));
+    }
+
+    /// A stored `class` that is not one of the two makes the file not valid, and a class lease with a GPU,
+    /// with a plan or that is resident is never written, nor read.
+    #[test]
+    fn a_class_member_out_of_its_rules_is_refused() {
+        let text = text_of(&one(with_class()));
+        let asked = "\"class\":\"c\"";
+        for to in [
+            "\"class\":null",
+            "\"class\":\"\"",
+            "\"class\":\"C\"",
+            "\"class\":\"r\"",
+            "\"class\":\"c\\n\"",
+            "\"class\":true",
+            "\"class\":1",
+            "\"class\":[\"c\"]",
+            "\"gpu\":\"l4\",\"class\":\"c\"",
+            "\"resident\":true,\"class\":\"c\"",
+        ] {
+            let bad = text.replace(asked, to);
+            assert_ne!(bad, text);
+            assert_eq!(
+                parse(bad.as_bytes()),
+                Err(NotValid(WHY_FILE.to_string())),
+                "{to}"
+            );
+        }
+        let not_valid = NotValid(WHY_CHANGE.to_string());
+        let class = Some("m".to_string());
+        for refused in [
+            Record {
+                class: class.clone(),
+                ..planned()
+            },
+            Record {
+                class: class.clone(),
+                ..resident()
+            },
+            Record {
+                class,
+                ..with_gpu()
+            },
+            Record {
+                class: Some("r".to_string()),
+                ..with_class()
             },
         ] {
             assert_eq!(serialize(&one(refused)).unwrap_err(), not_valid);

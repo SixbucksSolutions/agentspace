@@ -1,0 +1,13 @@
+diff --git a/crates/agentspace-driver-ec2/src/reasons.rs b/crates/agentspace-driver-ec2/src/reasons.rs
+index 821d542..c8f3920 100644
+--- a/crates/agentspace-driver-ec2/src/reasons.rs
++++ b/crates/agentspace-driver-ec2/src/reasons.rs
+@@ -138,7 +138,7 @@ pub fn reasons(
+         (Some(gpu), ..) => (!gpu_takes(gpu, size)).then(|| no_gpu_at(size, gpu)),
+         (None, Some(class), _) => class_type_on(CLASS_PLATFORM, class, size)
+             .is_none()
+-            .then(|| no_class_at(size, class)),
++            .then(|| unsupported_size_on(CLASS_PLATFORM, size)),
+         (None, None, Some(p)) => instance_type_on(p.name, size)
+             .is_none()
+             .then(|| unsupported_size_on(p.name, size)),

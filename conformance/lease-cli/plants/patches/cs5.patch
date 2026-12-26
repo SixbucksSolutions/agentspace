@@ -1,0 +1,13 @@
+diff --git a/crates/agentspace-driver-ec2/src/host.rs b/crates/agentspace-driver-ec2/src/host.rs
+index be3605c..21c930e 100644
+--- a/crates/agentspace-driver-ec2/src/host.rs
++++ b/crates/agentspace-driver-ec2/src/host.rs
+@@ -333,7 +333,7 @@ pub(crate) fn no_capacity_held(
+         Some(gpu) if gpu_of_type(platform, instance_type) != Some(gpu) => {
+             no_capacity_without_gpu(project, size, gpu)
+         }
+-        None if !is_smaller_on(platform, instance_type, size) => {
++        None if false && !is_smaller_on(platform, instance_type, size) => {
+             no_capacity_less_memory(project, size)
+         }
+         _ => no_capacity_at_size(project, size),

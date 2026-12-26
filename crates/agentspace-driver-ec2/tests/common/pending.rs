@@ -301,6 +301,7 @@ impl Fx {
             size,
             ttl_seconds: ttl,
             gpu: None,
+            class: None,
         }
     }
 
@@ -604,6 +605,7 @@ pub struct L {
     pub profile: String,
     /// The GPU model it asked for, none unless a test says otherwise (D206 G2).
     pub gpu: Option<String>,
+    pub class: Option<String>,
 }
 
 /// The message of D66's `no_capacity` for a project and a size, byte for byte as lease-api.md and
@@ -628,11 +630,17 @@ impl L {
             platform: "linux/arm64".to_string(),
             profile: "agent-linux".to_string(),
             gpu: None,
+            class: None,
         }
     }
     /// The GPU model asked for.
     pub fn gpu(mut self, model: &str) -> L {
         self.gpu = Some(model.to_string());
+        self
+    }
+    /// The class asked for.
+    pub fn class(mut self, class: &str) -> L {
+        self.class = Some(class.to_string());
         self
     }
     /// On this platform, with its default profile and its default size, as the lease CLI records it
@@ -688,7 +696,7 @@ impl L {
     }
     pub fn json(&self) -> String {
         let mut out = format!(
-            "{{\"id\":\"{}\",\"project\":\"{}\",\"state\":\"{}\",\"platform\":\"{}\",\"profile\":\"{}\",\"size\":\"{}\"{},\"ttl_seconds\":{},\"created_at\":\"{}\"",
+            "{{\"id\":\"{}\",\"project\":\"{}\",\"state\":\"{}\",\"platform\":\"{}\",\"profile\":\"{}\",\"size\":\"{}\"{}{},\"ttl_seconds\":{},\"created_at\":\"{}\"",
             self.id,
             self.project,
             self.state,
@@ -698,6 +706,10 @@ impl L {
             self.gpu
                 .as_ref()
                 .map(|g| format!(",\"gpu\":\"{g}\""))
+                .unwrap_or_default(),
+            self.class
+                .as_ref()
+                .map(|c| format!(",\"class\":\"{c}\""))
                 .unwrap_or_default(),
             self.ttl,
             iso(self.created_at)

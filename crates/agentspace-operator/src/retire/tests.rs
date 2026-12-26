@@ -317,6 +317,7 @@ fn lease(
         plan_source: None,
         resident: false,
         gpu: None,
+        class: None,
         touched_at: None,
         id: "00000000-0000-4000-8000-000000000001".into(),
         project: project.into(),
@@ -1834,6 +1835,7 @@ fn a_lease_created_while_the_stack_is_deleted_answers_pending_never_ready() {
                     size: "m",
                     ttl_seconds: 3600,
                     gpu: None,
+                    class: None,
                 };
                 *placed.borrow_mut() = Some(driver.place(&driver_ctx, &request));
                 drop(held);

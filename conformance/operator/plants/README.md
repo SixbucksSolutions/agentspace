@@ -428,20 +428,20 @@ when no zone offers their type. Their tags, `zn1-fewest-most` to
   S01's schema member and with `-- --include-ignored`; **`zn8` and `zn9` were remade for the rebased
   `deploy.rs`**, with the same faults, and run at the rebased head, where no test of the story is ignored.
 
-| Plant | File | The fault | Results of `test-gpu-host-zone.ps1` it MUST fail (#0545) |
+| Plant | File | The fault | Results of `test-gpu-host-zone.ps1` it MUST fail (#0545, and T to Z from #0574) |
 |---|---|---|---|
-| zn1-fewest-most | `agentspace-sync/src/zone.rs` | `pick` takes the zone with the most hosts: `n < least` becomes `n > least` | 5: A to E |
+| zn1-fewest-most | `agentspace-sync/src/zone.rs` | `pick` takes the zone with the most hosts: `n < least` becomes `n > least` | 9: A to E, T, U, Y, Z |
 | zn2-tie-last | `agentspace-sync/src/zone.rs` | `pick` takes the last zone of a tie: `n < least` becomes `n <= least` | None |
-| zn3-no-ladder | `agentspace-sync/src/zone.rs` | `candidates` asks only that a zone offer the size asked, not the whole ladder | 2: C, D |
-| zn4-no-fallback | `agentspace-sync/src/zone.rs` | `candidates` has no fallback to the zones offering the size asked | 1: E |
+| zn3-no-ladder | `agentspace-sync/src/zone.rs` | `candidates` asks only that a zone offer the size asked, not the whole ladder | 6: C, D, T, U, Y, Z |
+| zn4-no-fallback | `agentspace-sync/src/zone.rs` | `candidates` has no fallback to the zones offering the size asked | 2: E, W |
 | zn5-count-no-zone | `agentspace-sync/src/zone.rs` | `creation_placement` reads the hosts when there is no candidate, before the no-zone refusal | 1: I |
 | zn6-no-net-reads | `agentspace-sync/src/zone.rs` | `creation_placement` makes both reads with no network listed, in place of taking `stack-parameters.json`'s pair | 1: F |
 | zn7-no-refusal | `agentspace-sync/src/deploy.rs` | `creation_regions` never refuses a current region with no network | None |
 | zn8-no-record-region | `agentspace-sync/src/deploy.rs` | A creation writes no `region` to the record | None |
 | zn9-create-default | `agentspace-sync/src/deploy.rs` | A creation's calls name us-east-2, the default, not the current region | None |
 | zn10-offerings-empty | `agentspace-sync/src/zone.rs` | `read_offerings` takes an answer with no `InstanceTypeOfferings` list as an empty one | None |
-| zn11-refuse-none | `agentspace-driver-ec2/src/pending.rs` | `refuse_unoffered` refuses no lease: its filter takes a type only when `false` holds besides | 1: K |
-| zn12-refuse-all | `agentspace-driver-ec2/src/pending.rs` | `refuse_unoffered` refuses every pending lease of the host's project and platform, whatever the zones offer | None |
+| zn11-refuse-none | `agentspace-driver-ec2/src/pending.rs` | `refuse_unoffered` refuses no lease: its filter takes a type only when `false` holds besides | 4: K, V, W, X |
+| zn12-refuse-all | `agentspace-driver-ec2/src/pending.rs` | `refuse_unoffered` refuses every pending lease of the host's project and platform, whatever the zones offer | 3: V, W, X |
 
 ## The v1.13 region read plants
 
@@ -736,6 +736,28 @@ These are the plants of the GPU setup of a provisioning run (E1.15-T01-S07, #055
 | dk5 | `dk5-second-volume` | `-Add` makes a volume though the letter has one | DK3 | `an_add_stopped_after_the_create_attaches_the_same_volume` and 3 more |
 | dk6 | `dk6-noise-unchecked` | Only a disk's first and last 4 KiB are looked at | Four of the script's: Content \[noise\], Content \[wiped\], Content \[written-since\] and Stopped \[later-write\] | The same four, in a scratch driver |
 | dk7 | `dk7-hash-late` | A partition found with no hash is hashed as it is, then formatted | Four of the script's: Content \[no-hash\], Content \[written-since\], Content \[outside\] and Stopped \[unread\] | The same four, in a scratch driver |
+
+## The v1.15 class plants
+
+**RFC 2119 keywords again.** E1.15-T02-S12 (#0574; D206 G4c) gives a lease the class `c`, whose type at `2xl` is
+`c8a.8xlarge`. Its operator plants are `ct1` to `ct7`, each one edit to one file under `crates/`, in `patches`. Their
+cases are in `test-gpu-host-type.ps1` (type), `test-gpu-host-zone.ps1` (zone) and `test-instance-type-class.ps1`
+(instance type). A tagged result MUST fail under its plant.
+
+| Plant | File | The fault | Results it MUST fail |
+|---|---|---|---|
+| ct1 (`ct1-class-type-beside-plain-2xl`) | `agentspace-driver-ec2/src/sizes.rs` | `resize_target_keyed` takes a waiting class lease's type without asking that it meets every waiting lease | 3: type P, Q; zone W |
+| ct2 (`ct2-ladder-no-class`) | `agentspace-sync/src/zone.rs` | `ladder` leaves out the class table's types | 6: zone A, B, I, T, W, X |
+| ct3 (`ct3-class-type-not-listed`) | `agentspace-driver-ec2/src/sizes.rs` | `types_on` leaves out the class table's types | Instance type file: every refusal on `windows/amd64` |
+| ct4 (`ct4-unoffered-judges-plain-type`) | `agentspace-driver-ec2/src/pending.rs` | `refuse_unoffered` judges a class lease by its platform's plain type | 2: zone V, W |
+| ct5 (`ct5-class-type-never-chosen`) | `agentspace-driver-ec2/src/sizes.rs` | `resize_target_keyed` takes the plain column's type whatever class waits | 6: type N, O, V; zone U, V, W |
+| ct6 (`ct6-class-type-not-mapped`) | `agentspace-driver-ec2/src/sizes.rs` | `type_place` does not look in the class table | 7: type N, O, V; zone U, V, W; instance type file, `c8a.8xlarge` on `windows/amd64` |
+| ct7 (`ct7-no-step-without-class`) | `agentspace-sync/src/zone.rs` | `candidates` goes from the whole ladder straight to the size asked | 2: zone Y, Z |
+
+- **The results #0574 adds to these files carry the `gp` and `zn` plants that they fail under too:** type N to S and V
+  (`gp7`), O (`gp6`), T (`gp1`, `gp5`, `gp6`), U (`gp8`); zone T and U (`gp7`, `zn1`, `zn3`), V (`gp6`, `gp7`,
+  `zn11`, `zn12`), W (`gp7`, `zn4`, `zn11`, `zn12`), X (`gp7`, `zn11`, `zn12`), Y (`gp7`, `zn1`, `zn3`) and Z (`gp11`, `zn1`, `zn3`). Zone K does not carry
+  `zn12`, since its late lease asks a GPU.
 
 ## Retired by #0308
 

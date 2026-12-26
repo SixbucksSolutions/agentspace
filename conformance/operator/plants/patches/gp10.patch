@@ -1,10 +1,10 @@
 diff --git a/crates/agentspace-sync/src/zone.rs b/crates/agentspace-sync/src/zone.rs
-index 50ea153..c4df69e 100644
+index d01018d..734edeb 100644
 --- a/crates/agentspace-sync/src/zone.rs
 +++ b/crates/agentspace-sync/src/zone.rs
-@@ -138,7 +138,11 @@ pub(crate) fn ladder(platform: &str) -> Vec<&'static str> {
- /// types after it, smallest first (D206 G6), so that no later resize, to a plain type or to that
- /// model's, meets a type its zone lacks. A plain type's is [`ladder`] alone.
+@@ -144,7 +144,11 @@ pub(crate) fn ladder(platform: &str) -> Vec<&'static str> {
+ /// types after it, smallest first (D206 G6), so that no later resize, to a plain type, to a class's or
+ /// to that model's, meets a type its zone lacks. Any other type's is [`ladder`] alone.
  pub(crate) fn creation_ladder(platform: &str, size_asked: &str) -> Vec<&'static str> {
 -    let mut types = ladder(platform);
 +    let mut types = if gpu_of_type(platform, size_asked).is_some() {

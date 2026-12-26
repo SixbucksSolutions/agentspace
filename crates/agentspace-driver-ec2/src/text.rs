@@ -184,6 +184,19 @@ pub fn no_capacity_at_size(project: &str, size: &str) -> String {
     )
 }
 
+/// D206 G4c's `no_capacity` message (v1.15; driver.md, "On a `ready` host"), for a lease that asks for
+/// no GPU while another live `ready` lease of its project holds the host, and the host has the vCPUs of
+/// the size asked for and less memory than the lease asks. **It MUST be emitted byte for byte.** It
+/// names no instance type (D1). `project` and `size` are the normalized values, quoted as every reason
+/// quotes.
+pub fn no_capacity_less_memory(project: &str, size: &str) -> String {
+    format!(
+        "No capacity can be found for project '{}' at size '{}': its host is serving other leases with less memory. Release them, or ask for a size or a class they fit.",
+        quote(project),
+        quote(size)
+    )
+}
+
 /// D183 Z2's `no_capacity` message (v1.11; driver.md, "Unsatisfiable requests"), for a `pending`
 /// lease whose size's instance type no zone of the current region with a subnet in agentspace's
 /// network offers, so that no host can be made for it there and no stack is made. `project` and
@@ -324,6 +337,15 @@ mod tests {
         assert_eq!(f.leftovers, ["~/x"]);
         let f = failure("It failed.".to_string(), Vec::new());
         assert_eq!(f.message, "It failed.");
+    }
+
+    #[test]
+    fn the_no_capacity_message_for_less_memory_is_d206s_byte_for_byte() {
+        assert_eq!(
+            no_capacity_less_memory("demo", "2xl"),
+            "No capacity can be found for project 'demo' at size '2xl': its host is serving other leases with less memory. Release them, or ask for a size or a class they fit."
+        );
+        assert!(no_capacity_less_memory("a\nb", "2xl").contains("'a\\u000ab'"));
     }
 
     #[test]

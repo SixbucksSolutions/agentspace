@@ -118,6 +118,9 @@ and each ruling is cited "architect, 2026-12-05, for v1.2-T04, pin Pn" where it 
 **A GPU lease (v1.15, D206 G2, #0544).** A lease created with `create --gpu` keeps one more member in its
 record, `gpu`, which its lease document prints too ([What a GPU lease adds](#what-a-gpu-lease-adds)).
 
+**A class lease (v1.15, D206 G4c, #0574).** A lease created with `create --class` keeps one more member in the
+same way, `class` ([What a class lease adds](#what-a-class-lease-adds)).
+
 **A project list that agentspace writes (v1.13, D191 P1 to P7, #0510).** `agentspace project create`
 adds an entry to the project list, which until then a person alone wrote. Its form does not change
 ([The project list](#the-project-list)).
@@ -170,7 +173,8 @@ the conformance file for each of these points passes against it. The last column
   [what a plan lease adds](#what-a-plan-lease-adds),
   [what a resident lease adds](#what-a-resident-lease-adds),
   [what a recorded touch adds](#what-a-recorded-touch-adds),
-  [what a GPU lease adds](#what-a-gpu-lease-adds), and
+  [what a GPU lease adds](#what-a-gpu-lease-adds),
+  [what a class lease adds](#what-a-class-lease-adds), and
   [live leases and the lease horizon](#live-leases-and-the-lease-horizon)
 - [The host registry](#the-host-registry), with
   [a host's platform and names](#a-hosts-platform-and-names), [the instance type](#the-instance-type)
@@ -626,6 +630,10 @@ differences:
   ([lease-api.md](lease-api.md#fields)), `l4` or `l40s`, on the record of every lease created with
   `create --gpu`, in every state, and on no other (D206 G2). Its rules are in
   [What a GPU lease adds](#what-a-gpu-lease-adds).
+- **`class`**, from v1.15, is the lease document's member of that name
+  ([lease-api.md](lease-api.md#fields)), `c` or `m`, on the record of every lease created with
+  `create --class`, in every state, and on no other (D206 G4c). Its rules are in
+  [What a class lease adds](#what-a-class-lease-adds).
 - **`ssh.user` in a record MUST match the state schema's pattern**, a lowercase letter or `_`, then
   up to 31 lowercase letters, digits, `_` or `-`. That is narrower than lease-api.md's `ssh.user`
   ([lease-api.md](lease-api.md#fields)), and the record's pattern is the one that binds, because
@@ -670,7 +678,8 @@ beside `sized_for` and `plan` ([What a plan lease adds](#what-a-plan-lease-adds)
 carries it in every state ([What a resident lease adds](#what-a-resident-lease-adds); architect, 2026-12-05, for v1.2-T04,
 pin P7). **Nor is `touched_at`, from v1.05**: any record MAY carry it, in every state
 ([What a recorded touch adds](#what-a-recorded-touch-adds)). **Nor is `gpu`, from v1.15**: a GPU lease's
-record carries it in every state ([What a GPU lease adds](#what-a-gpu-lease-adds)). **An `unsatisfiable` record whose
+record carries it in every state ([What a GPU lease adds](#what-a-gpu-lease-adds)), **nor is `class`**, a class
+lease's ([What a class lease adds](#what-a-class-lease-adds)). **An `unsatisfiable` record whose
 `reasons` hold `plan_too_large` has rules of its own**
 ([What a plan lease adds](#what-a-plan-lease-adds)).
 
@@ -700,7 +709,7 @@ point (2026-11-18):
 **How each command changes it:**
 - **`create`** appends one record. It writes `id`, `project`, `state`, `platform`, `profile`,
   `size`, then, from v0.10, `sized_for` for a lease created with a plan, then, from v1.2,
-  `resident` for a lease created with `--resident`, or from v1.15 `gpu` for one created with `--gpu`, then
+  `resident` for a lease created with `--resident`, or from v1.15 `gpu` for one created with `--gpu` or `class` for one created with `--class`, then
   `ttl_seconds` and
   `created_at`, then `expires_at` and `ssh` for a `ready` lease or `reasons` for an `unsatisfiable`
   one, then `driver`, then, from v0.10, `plan` for a lease created with a plan
@@ -731,7 +740,7 @@ point (2026-11-18):
   v0.10, `sized_for` and `plan` (architect, 2026-11-24, for v0.10-T01, pin P17), from v0.11
   `plan_source` (architect, 2026-11-25, for v0.11-T01, pin P7), from v1.2 `resident`
   (architect, 2026-12-05, for v1.2-T04, pin P7), from v1.05 `touched_at` (D156 T10), and from v1.15
-  `gpu` (D206 G2).
+  `gpu` (D206 G2) and `class` (D206 G4c).
   **A record
   that is not `pending` when the run re-reads the file for it under the lock is skipped, and never
   changed by the run**, so a lease released meanwhile is never placed. Which leases it places, and in what steps, is
@@ -744,7 +753,7 @@ point (2026-11-18):
   `unsatisfiable` and adds `reasons`, in one write, and keeps every other member as it was, `driver`
   included, from v0.10 `sized_for` and `plan` (pin P17), from v0.11 `plan_source` (architect,
   2026-11-25, for v0.11-T01, pin P7), from v1.2 `resident` (architect, 2026-12-05, for v1.2-T04, pin P7), and
-  from v1.15 `gpu` (D206 G2); it adds no
+  from v1.15 `gpu` (D206 G2) and `class` (D206 G4c); it adds no
   `expires_at` and no `ssh`. A record that is not `pending` at that re-read is
   skipped, as above. Which leases it answers so, and the reason's message, are
   [driver.md](driver.md#place_pending)'s; the files it removes for such a lease are its own
@@ -756,7 +765,7 @@ point (2026-11-18):
   TTL used, and from v1.05 `touched_at` to the time it runs (D156 T10), and changes nothing else,
   `sized_for` and `plan` included (pin P17), from v0.11 `plan_source` (architect, 2026-11-25, for
   v0.11-T01, pin P7), from v1.2 `resident` (architect, 2026-12-05, for v1.2-T04, pin P7), and from v1.15
-  `gpu` (D206 G2).
+  `gpu` (D206 G2) and `class` (D206 G4c).
   Without `--ttl` the TTL used is the record's own `ttl_seconds`, a resident lease's included.
 - **`lease touch`**, from v1.05, sets `touched_at` to the time it runs, on a `ready` record that
   has not expired or a `pending` one, and changes nothing else (D153 F11, D156 T10). On any other
@@ -769,7 +778,7 @@ point (2026-11-18):
   `unsatisfiable` record** changes nothing. **Every `release` keeps `sized_for` and `plan` as they
   were** (pin P17), **from v0.11 `plan_source`** (architect, 2026-11-25, for v0.11-T01, pin
   P7), **from v1.2 `resident`** (architect, 2026-12-05, for v1.2-T04, pin P7), **from v1.05
-`touched_at`** (D156 T10), **and from v1.15 `gpu`** (D206 G2).
+`touched_at`** (D156 T10), **and from v1.15 `gpu`** (D206 G2) **and `class`** (D206 G4c).
 - **`get` and `list` MUST NOT write it, and the keeper, the ProxyCommand and the guard MUST NOT
   write it either** (the guard's: D56). `get`'s `check_pending` MAY start a provisioning run, which writes it later in a
   process of its own ([driver.md](driver.md#check_pending)); `get` itself never does (card #0143,
@@ -1109,6 +1118,30 @@ program then does).
   ([operator.md, A lease state file that holds a GPU lease](operator.md#a-lease-state-file-that-holds-a-gpu-lease)).
 - **A build older than v1.15 MUST NOT be installed again while any record holds `gpu`**, a `released` one
   included, since no command forgets a lease. The same section says how that is undone.
+
+### What a class lease adds
+
+**From v1.15 the record of a lease created with `create --class` says which class it asked for** (D206 G4c;
+#0574). RFC 2119 keywords; the capitals are load-bearing. A record without it is what a build before #0574
+wrote, byte for byte.
+
+**`class`** is the lease document's member of that name ([lease-api.md](lease-api.md#fields)):
+- **It is `c` or `m`, and nothing else.** `null` and any other value make the file not valid
+  ([The lease state file](#the-lease-state-file)). **A reader MUST read a missing member as no class asked**,
+  which is judged as `m`, and MUST NOT write `m` in its place.
+- **It stands right after `size`**, and before `ttl_seconds`. This fixes a record's bytes; a reader MUST
+  NOT depend on member order.
+- **A record that holds it holds no `gpu`, `sized_for`, `plan`, `plan_source` or `resident`**, since `--class`
+  goes with none of them. The schema refuses each. It ties `class` to no platform or size: an
+  `unsatisfiable` record keeps what was asked.
+- **Only `create` writes it, once, in the record it appends**, and every other command keeps it as it does
+  `gpu`.
+
+**A program built before #0574 refuses a lease state file that holds `class` as not valid, by its schema**, one
+of v1.15 among them, and the file's `version` stays `0`. So the install rules of `gpu` above hold for `class`
+too: **the keeper program MUST be running on a build that knows `class` before the first class lease is made,
+and a build that does not know it MUST NOT be installed again while any record holds one**
+([operator.md, A lease state file that holds a GPU lease](operator.md#a-lease-state-file-that-holds-a-gpu-lease)).
 
 ## Live leases and the lease horizon
 
@@ -1788,7 +1821,8 @@ it:
        types](driver.md#sizes-and-instance-types)). `resize_target` counts only the project's
        `pending` records whose `driver` is the EC2 driver's name and whose size is in `SIZES`, the
        leases a run would place (pins P18 and P20), and from v1.15 gives a GPU type when one of them
-       asks for a GPU (D206 G5).
+       asks for a GPU (D206 G5), or a class type when one of them asks for that class and every one of
+       them fits it (D206 G4c).
   4. **It releases the lease state lock, and only then calls AWS**, holding no lock of this page's
      but its own during the calls.
   5. **Once the stack's deploy has succeeded, it writes the type `describe-stacks` reads back**,
