@@ -812,6 +812,7 @@ try { [IO.File]::WriteAllText($installWarnings, '') } catch { }
 $installs = @(
     @('agentspace-boot.ps1', $agentspaceDir),
     @('agentspace-dcv.ps1', $agentspaceDir),
+    @('agentspace-disk.ps1', $agentspaceDir),
     @('agentspace-patch.ps1', $agentspaceDir),
     @('agentspace-patch-check.ps1', $agentspaceDir),
     @('agentspace-idle-check.ps1', $agentspaceDir),

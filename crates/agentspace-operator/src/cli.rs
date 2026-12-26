@@ -15,7 +15,9 @@
 //! `-Project` and `-Remove` are its alone, and it takes no other parameter but `-Quiet`, which
 //! every command takes (D181 G4). From v1.11 the checks of `region` and `network` follow them
 //! (D183 R4): `-Set` is `region`'s alone and `-Region` `network`'s alone, each a region's name, and
-//! neither command takes any other parameter but `-Quiet`; `network` needs `-Region`.
+//! neither command takes any other parameter but `-Quiet`; `network` needs `-Region`. From v1.15 the
+//! checks of `disk` follow those (D206 E2): `-Add` and `-Grow` are its alone, `-Remove` takes a value
+//! on its line, and it takes no `-All`, `-Alias`, `-InstanceType` or `-Unleased`.
 
 use agentspace_hosts::{HostKey, LINUX_ARM64};
 
@@ -43,11 +45,13 @@ pub enum Command {
     Region,
     /// From v1.11 (D183 R4, R5): makes agentspace's network in a region that has none.
     Network,
+    /// From v1.15 (D206 E2): lists, adds, grows or removes a Windows host's own disks.
+    Disk,
 }
 
 impl Command {
     /// Every command, in operator.md's order.
-    pub const ALL: [Command; 14] = [
+    pub const ALL: [Command; 15] = [
         Command::Deploy,
         Command::Up,
         Command::Sync,
@@ -62,6 +66,7 @@ impl Command {
         Command::GithubToken,
         Command::Region,
         Command::Network,
+        Command::Disk,
     ];
 
     /// The command's name as operator.md spells it: lowercase.
@@ -81,6 +86,7 @@ impl Command {
             Command::GithubToken => "github-token",
             Command::Region => "region",
             Command::Network => "network",
+            Command::Disk => "disk",
         }
     }
 
@@ -120,7 +126,21 @@ pub fn help(level: HelpLevel) -> &'static str {
         HelpLevel::Command(Command::GithubToken) => help_text::GITHUB_TOKEN,
         HelpLevel::Command(Command::Region) => help_text::REGION,
         HelpLevel::Command(Command::Network) => help_text::NETWORK,
+        HelpLevel::Command(Command::Disk) => help_text::DISK,
     }
+}
+
+/// What a `disk` line asks for (D206 E2, E4). A letter is `D` to `G`, in upper case.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum DiskAction {
+    /// None of `-Add`, `-Grow` and `-Remove`: the host's disks are listed.
+    List,
+    /// `-Add <letter> -GiB <n>`: a disk of `gib` GiB, 32 to 16384.
+    Add { letter: char, gib: i32 },
+    /// `-Grow <letter> -GiB <n>`: `gib` GiB more, 1 to 16384.
+    Grow { letter: char, gib: i32 },
+    /// `-Remove <letter>`, confirmed: the disk and everything on it.
+    Remove { letter: char },
 }
 
 /// A command line that passed every check.
@@ -144,8 +164,9 @@ pub struct Request {
     /// `linux/arm64` without it (D91). It is given only with `-Host`, so with no `-Host` it is
     /// always `linux/arm64`, and with `-Host`, `-Platform linux/arm64` is the same as none.
     pub platform: String,
-    /// `-Confirm`, as given: `retire`'s alone, which compares it byte for byte with the host's name
-    /// (D104; pins P1 and P2 of v0.12-T06). Every other command given it is refused by check 6.
+    /// `-Confirm`, as given: `retire`'s, which compares it byte for byte with the host's name
+    /// (D104; pins P1 and P2 of v0.12-T06), and from v1.15 `disk -Remove`'s, which compares it with
+    /// the disk's (D206 E2). Every other command given it is refused by check 6.
     pub confirm: Option<String>,
     /// `-Unleased`, from v1.05 (D153 F3, D158 U4): `down`'s alone, with `-Host`. The stop stops
     /// nothing when a live lease of the project on the platform exists, or the host's
@@ -155,7 +176,8 @@ pub struct Request {
     /// form as `-Host`'s is. `None` for every other command.
     pub project: Option<String>,
     /// `-Remove`, from v1.10 (D181 G4): `github-token`'s alone, which then deletes the project's
-    /// token in place of storing one.
+    /// token in place of storing one. `disk`'s `-Remove`, which takes a letter, is in
+    /// [`Request::disk`].
     pub remove: bool,
     /// `-Set`, from v1.11 (D183 R4): `region`'s alone, a region's name as given, which becomes the
     /// current region. `None` for every other command, and for `region` without it.
@@ -163,6 +185,8 @@ pub struct Request {
     /// `-Region`, from v1.11 (D183 R4, R5): `network`'s alone, which needs it, a region's name as
     /// given. `None` for every other command.
     pub network_region: Option<String>,
+    /// From v1.15 (D206 E2): what `disk` is to do. `None` for every other command.
+    pub disk: Option<DiskAction>,
 }
 
 impl Request {
@@ -195,7 +219,7 @@ pub enum Parsed {
 /// The default `-GiB`.
 pub const DEFAULT_GIB: i32 = 2;
 
-const COMMANDS_TEXT: &str = "The commands are deploy, up, sync, bootstrap, provision, ca, down, status, grow, guard, retire, github-token, region and network.";
+const COMMANDS_TEXT: &str = "The commands are deploy, up, sync, bootstrap, provision, ca, down, status, grow, guard, retire, github-token, region, network and disk.";
 const ALIAS_APPLIES: &str = "agentspace: -Alias applies to up alone.";
 const ALL_APPLIES: &str = "agentspace: -All applies to status, down and sync alone.";
 const HOST_AND_ALL: &str = "agentspace: -Host and -All cannot be given together.";
@@ -204,7 +228,7 @@ const INSTANCE_TYPE_APPLIES: &str = "agentspace: -InstanceType applies to deploy
 const PLATFORM_AND_ALL: &str = "agentspace: -Platform and -All cannot be given together.";
 const PLATFORM_NEEDS_HOST: &str = "agentspace: -Platform needs -Host <project>.";
 const RETIRE_NEEDS_HOST: &str = "agentspace: retire needs -Host <project>.";
-const CONFIRM_APPLIES: &str = "agentspace: -Confirm applies to retire alone.";
+const CONFIRM_APPLIES: &str = "agentspace: -Confirm applies to retire and disk alone.";
 const RETIRE_NEEDS_CONFIRM: &str = "agentspace: retire needs -Confirm <host name>.";
 const UNLEASED_APPLIES: &str = "agentspace: -Unleased applies to down alone.";
 const UNLEASED_AND_ALL: &str = "agentspace: -Unleased and -All cannot be given together.";
@@ -215,6 +239,19 @@ const TOKEN_ON_LINE: &str = "agentspace: A GitHub token MUST NOT be given on the
 const GITHUB_TOKEN_NEEDS_PROJECT: &str = "agentspace: github-token needs -Project <project>.";
 /// From v1.11 (D183 R4): `network` without `-Region`.
 const NETWORK_NEEDS_REGION: &str = "agentspace: network needs -Region <region>.";
+/// `disk`'s own refusals, from v1.15 (D206 E2).
+const DISK_PLATFORM: &str =
+    "agentspace: disk is for windows/amd64 hosts alone; give -Platform windows/amd64.";
+const DISK_ONE_OF: &str = "agentspace: disk takes one of -Add, -Grow and -Remove.";
+const DISK_GIB_APPLIES: &str = "agentspace: -GiB applies to disk's -Add and -Grow alone.";
+const DISK_CONFIRM_APPLIES: &str = "agentspace: -Confirm applies to disk's -Remove alone.";
+const DISK_NEEDS_CONFIRM: &str = "agentspace: disk -Remove needs -Confirm <host name>:<letter>.";
+/// The one platform whose hosts have disks of their own (D206 E2).
+const DISK_HOST_PLATFORM: &str = "windows/amd64";
+/// The largest gp3 volume `disk` asks for, and the smallest that carries its speed: AWS allows 500
+/// IOPS a GiB, and a disk asks for 16,000 (D206, the rulings on E2 to E5).
+pub const DISK_MAX_GIB: i32 = 16384;
+const DISK_MIN_GIB: i32 = 32;
 /// What a region's name is, for the refusal of a `-Set` or `-Region` value that is not one
 /// (`agentspace_state::is_region`).
 const REGION_FORM: &str = "an AWS region's name such as us-east-1: two lowercase letters, one or more lowercase words and one or two digits, joined by hyphens";
@@ -238,12 +275,17 @@ enum Param {
     Unleased,
     /// From v1.10: `github-token`'s project (D181 G4).
     Project,
-    /// From v1.10: `github-token`'s switch that deletes the token (D181 G4).
+    /// From v1.10: `github-token`'s switch that deletes the token (D181 G4). From v1.15, on a line
+    /// whose command is `disk`, it takes the letter of the disk to remove (D206 E2).
     Remove,
     /// From v1.11: `region`'s new current region (D183 R4).
     Set,
     /// From v1.11: `network`'s region (D183 R4, R5).
     Region,
+    /// From v1.15: the letter of the disk `disk` makes (D206 E2).
+    Add,
+    /// From v1.15: the letter of the disk `disk` grows (D206 E2).
+    Grow,
 }
 
 impl Param {
@@ -274,6 +316,10 @@ impl Param {
             Some(Param::Set)
         } else if arg.eq_ignore_ascii_case("-Region") {
             Some(Param::Region)
+        } else if arg.eq_ignore_ascii_case("-Add") {
+            Some(Param::Add)
+        } else if arg.eq_ignore_ascii_case("-Grow") {
+            Some(Param::Grow)
         } else {
             None
         }
@@ -295,14 +341,50 @@ impl Param {
             Param::Remove => "-Remove",
             Param::Set => "-Set",
             Param::Region => "-Region",
+            Param::Add => "-Add",
+            Param::Grow => "-Grow",
         }
     }
 
-    fn takes_value(self) -> bool {
-        !matches!(
-            self,
-            Param::Quiet | Param::All | Param::Unleased | Param::Remove
-        )
+    /// Whether the next argument is this parameter's value. `-Remove` takes one on a line whose
+    /// command is `disk` ([`names_disk`]), and is a switch on every other.
+    fn takes_value(self, for_disk: bool) -> bool {
+        match self {
+            Param::Quiet | Param::All | Param::Unleased => false,
+            Param::Remove => for_disk,
+            _ => true,
+        }
+    }
+}
+
+/// Whether the line's command is `disk`, found before the line is read, since `-Remove` takes a
+/// value for `disk` alone and may stand before the command (D206 E2): the command is the first
+/// argument that is a command's name and is not another parameter's value. `-Remove` is read as a
+/// switch here, so its letter is passed over as an argument that names no command.
+fn names_disk(args: &[String]) -> bool {
+    let mut i = 0;
+    while i < args.len() {
+        let arg = args[i].as_str();
+        i += 1;
+        if let Some(p) = Param::from_arg(arg) {
+            if p.takes_value(false) && i < args.len() && !is_help(&args[i]) {
+                i += 1;
+            }
+        } else if let Some(command) = Command::from_arg(arg) {
+            return command == Command::Disk;
+        }
+    }
+    false
+}
+
+/// A disk's letter, D to G in any case, in upper case (D206 E2).
+fn parse_letter(value: &str) -> Option<char> {
+    let mut chars = value.chars();
+    match (chars.next(), chars.next()) {
+        (Some(c), None) if matches!(c.to_ascii_uppercase(), 'D'..='G') => {
+            Some(c.to_ascii_uppercase())
+        }
+        _ => None,
     }
 }
 
@@ -336,11 +418,12 @@ fn shown(arg: &str) -> String {
 
 /// Which help a line that holds a help argument gets (gap FB-11): the line is read from left to
 /// right, the argument after `-GiB`, `-Alias`, `-Host`, `-InstanceType`, `-Platform`, `-Confirm`,
-/// from v1.10 `-Project`, or from v1.11 `-Set` or `-Region` is that parameter's value unless it is
-/// help, an
+/// from v1.10 `-Project`, from v1.11 `-Set` or `-Region`, or from v1.15 `-Add` or `-Grow`, and
+/// `-Remove` on a line whose command is `disk`, is that parameter's value unless it is help, an
 /// argument that starts with `-` and is not a value counts as a parameter, known or not, and the
 /// command is the first argument that is none of a parameter, a parameter's value and help.
 fn help_level(args: &[String]) -> HelpLevel {
+    let for_disk = names_disk(args);
     let mut i = 0;
     while i < args.len() {
         let arg = args[i].as_str();
@@ -350,7 +433,7 @@ fn help_level(args: &[String]) -> HelpLevel {
         }
         if let Some(p) = Param::from_arg(arg) {
             i += 1;
-            if p.takes_value() && i < args.len() && !is_help(&args[i]) {
+            if p.takes_value(for_disk) && i < args.len() && !is_help(&args[i]) {
                 i += 1;
             }
             continue;
@@ -494,6 +577,12 @@ pub fn parse(args: &[String]) -> Parsed {
     let mut network_region: Option<String> = None;
     let mut seen_set = false;
     let mut seen_region = false;
+    let for_disk = names_disk(args);
+    let mut add: Option<char> = None;
+    let mut grow: Option<char> = None;
+    let mut remove_disk: Option<char> = None;
+    let mut seen_add = false;
+    let mut seen_grow = false;
 
     let mut i = 0;
     while i < args.len() {
@@ -514,6 +603,8 @@ pub fn parse(args: &[String]) -> Parsed {
                 Param::Remove => &mut remove,
                 Param::Set => &mut seen_set,
                 Param::Region => &mut seen_region,
+                Param::Add => &mut seen_add,
+                Param::Grow => &mut seen_grow,
             };
             // At each argument a repeated name is found before a missing value, so
             // `-GiB 1 -GiB` reports the repeat.
@@ -524,7 +615,7 @@ pub fn parse(args: &[String]) -> Parsed {
                 ));
             }
             *seen = true;
-            if p.takes_value() {
+            if p.takes_value(for_disk) {
                 let Some(value) = args.get(i) else {
                     return Parsed::Failure(format!("agentspace: {} needs a value.", p.name()));
                 };
@@ -591,6 +682,21 @@ pub fn parse(args: &[String]) -> Parsed {
                             network_region = Some(value.clone());
                         }
                     }
+                    // A disk's letter, from v1.15 (D206 E2). `-Remove` is here for `disk` alone.
+                    Param::Add | Param::Grow | Param::Remove => {
+                        let Some(letter) = parse_letter(value) else {
+                            return Parsed::Failure(format!(
+                                "agentspace: {} MUST be a disk's letter, D, E, F or G, not '{}'.",
+                                p.name(),
+                                shown(value)
+                            ));
+                        };
+                        match p {
+                            Param::Add => add = Some(letter),
+                            Param::Grow => grow = Some(letter),
+                            _ => remove_disk = Some(letter),
+                        }
+                    }
                     // Any argument, with no form of its own to check (operator.md, Command line).
                     Param::Confirm => confirm = Some(value.clone()),
                     _ => alias = Some(value.clone()),
@@ -627,7 +733,7 @@ pub fn parse(args: &[String]) -> Parsed {
                 command.name()
             ));
         }
-        if remove {
+        if remove && command != Command::Disk {
             return Parsed::Failure(format!(
                 "agentspace: -Remove does not apply to {}.",
                 command.name()
@@ -648,6 +754,16 @@ pub fn parse(args: &[String]) -> Parsed {
             "agentspace: -Region does not apply to {}.",
             command.name()
         ));
+    }
+    // `-Add` and `-Grow`, from v1.15 (D206 E2), in the same words and beside them.
+    for (given, p) in [(seen_add, Param::Add), (seen_grow, Param::Grow)] {
+        if given && command != Command::Disk {
+            return Parsed::Failure(format!(
+                "agentspace: {} does not apply to {}.",
+                p.name(),
+                command.name()
+            ));
+        }
     }
     if matches!(command, Command::Region | Command::Network) {
         // `-Project` and `-Remove` were refused just above, with the same words.
@@ -686,6 +802,49 @@ pub fn parse(args: &[String]) -> Parsed {
             remove: false,
             set,
             network_region,
+            disk: None,
+        });
+    }
+    if command == Command::Disk {
+        // `-Project`, `-Set` and `-Region` were refused just above.
+        let given = [
+            (all, Param::All),
+            (alias.is_some(), Param::Alias),
+            (instance_type.is_some(), Param::InstanceType),
+            (unleased, Param::Unleased),
+        ];
+        if let Some((_, p)) = given.iter().find(|(is_given, _)| *is_given) {
+            return Parsed::Failure(format!("agentspace: {} does not apply to disk.", p.name()));
+        }
+        let Some(project) = host else {
+            return Parsed::Failure(needs_host(command).unwrap_or_default());
+        };
+        if platform.as_deref() != Some(DISK_HOST_PLATFORM) {
+            return Parsed::Failure(DISK_PLATFORM.to_string());
+        }
+        let host_name = HostKey::new(&project, DISK_HOST_PLATFORM).host_name();
+        let size = gib.zip(gib_text.as_deref());
+        let action = match disk_action(add, grow, remove_disk, size, confirm.as_deref(), &host_name)
+        {
+            Ok(action) => action,
+            Err(message) => return Parsed::Failure(message),
+        };
+        return Parsed::Run(Request {
+            command,
+            gib: gib.unwrap_or(DEFAULT_GIB),
+            alias: None,
+            host: Some(project),
+            all: false,
+            instance_type: None,
+            quiet,
+            platform: DISK_HOST_PLATFORM.to_string(),
+            confirm,
+            unleased: false,
+            project: None,
+            remove: false,
+            set: None,
+            network_region: None,
+            disk: Some(action),
         });
     }
     if command == Command::GithubToken {
@@ -723,6 +882,7 @@ pub fn parse(args: &[String]) -> Parsed {
             remove,
             set: None,
             network_region: None,
+            disk: None,
         });
     }
 
@@ -865,7 +1025,68 @@ pub fn parse(args: &[String]) -> Parsed {
         remove: false,
         set: None,
         network_region: None,
+        disk: None,
     })
+}
+
+/// `disk`'s own checks from its fourth on (D206 E2; operator.md, Command line), in their order, with
+/// `size` the `-GiB` as read and as given: what the line asks for, or its whole usage error.
+fn disk_action(
+    add: Option<char>,
+    grow: Option<char>,
+    remove: Option<char>,
+    size: Option<(i32, &str)>,
+    confirm: Option<&str>,
+    host_name: &str,
+) -> Result<DiskAction, String> {
+    if [add, grow, remove].iter().flatten().count() > 1 {
+        return Err(DISK_ONE_OF.to_string());
+    }
+    if size.is_some() && add.is_none() && grow.is_none() {
+        return Err(DISK_GIB_APPLIES.to_string());
+    }
+    let sized = |name: &str| {
+        size.ok_or_else(|| format!("agentspace: disk {name} needs -GiB <n>."))
+            .map(|(gib, text)| (gib, shown(text)))
+    };
+    let action = if let Some(letter) = add {
+        let (gib, text) = sized("-Add")?;
+        if !(DISK_MIN_GIB..=DISK_MAX_GIB).contains(&gib) {
+            return Err(format!(
+                "agentspace: -GiB MUST be from {DISK_MIN_GIB} to {DISK_MAX_GIB} for disk -Add, not '{text}'; the disk's speed needs {DISK_MIN_GIB} GiB or more."
+            ));
+        }
+        DiskAction::Add { letter, gib }
+    } else if let Some(letter) = grow {
+        let (gib, text) = sized("-Grow")?;
+        if !(1..=DISK_MAX_GIB).contains(&gib) {
+            return Err(format!(
+                "agentspace: -GiB MUST be from 1 to {DISK_MAX_GIB} for disk -Grow, not '{text}'."
+            ));
+        }
+        DiskAction::Grow { letter, gib }
+    } else if let Some(letter) = remove {
+        DiskAction::Remove { letter }
+    } else {
+        DiskAction::List
+    };
+    match (action, confirm) {
+        (DiskAction::Remove { .. }, None) => Err(DISK_NEEDS_CONFIRM.to_string()),
+        // Compared byte for byte, with no trim and no case fold, as `retire` compares its own.
+        (DiskAction::Remove { letter }, Some(given)) => {
+            let name = format!("{host_name}:{letter}");
+            if given == name {
+                Ok(action)
+            } else {
+                Err(format!(
+                    "agentspace: -Confirm '{}' is not the disk's name, '{name}'; nothing was removed.",
+                    shown(given)
+                ))
+            }
+        }
+        (_, Some(_)) => Err(DISK_CONFIRM_APPLIES.to_string()),
+        (_, None) => Ok(action),
+    }
 }
 
 /// The refusal of a command given neither `-Host` nor `-All` (D128; operator.md, Command line), or
@@ -986,7 +1207,7 @@ mod tests {
         assert!(matches!(p(&["STATUS", "-All"]), Parsed::Run(r) if r.command == Command::Status));
         assert_eq!(
             fails(&["st"]),
-            "agentspace: Unknown command 'st'. The commands are deploy, up, sync, bootstrap, provision, ca, down, status, grow, guard, retire, github-token, region and network."
+            "agentspace: Unknown command 'st'. The commands are deploy, up, sync, bootstrap, provision, ca, down, status, grow, guard, retire, github-token, region, network and disk."
         );
     }
 
@@ -994,7 +1215,7 @@ mod tests {
     fn usage_errors_have_their_texts() {
         assert_eq!(
             fails(&[]),
-            "agentspace: No command given. The commands are deploy, up, sync, bootstrap, provision, ca, down, status, grow, guard, retire, github-token, region and network."
+            "agentspace: No command given. The commands are deploy, up, sync, bootstrap, provision, ca, down, status, grow, guard, retire, github-token, region, network and disk."
         );
         assert_eq!(
             fails(&["up", "down"]),
@@ -1085,7 +1306,7 @@ mod tests {
         );
         assert_eq!(
             fails(&["foo", "-GiB", "abc"]),
-            "agentspace: Unknown command 'foo'. The commands are deploy, up, sync, bootstrap, provision, ca, down, status, grow, guard, retire, github-token, region and network."
+            "agentspace: Unknown command 'foo'. The commands are deploy, up, sync, bootstrap, provision, ca, down, status, grow, guard, retire, github-token, region, network and disk."
         );
         assert_eq!(
             fails(&["-GiB", "abc"]),
@@ -1694,7 +1915,8 @@ mod tests {
         levels.extend(Command::ALL.map(HelpLevel::Command));
         assert_eq!(blocks.len(), levels.len(), "One block per level");
         // Doc order: the top level, then deploy, up, sync, bootstrap, provision, ca, down, status,
-        // grow, guard, retire, github-token, region and network, which is `Command::ALL`'s order.
+        // grow, guard, retire, github-token, region, network and disk, which is `Command::ALL`'s
+        // order.
         for (block, level) in blocks.iter().zip(levels) {
             assert_eq!(help(level), block, "{level:?}");
         }
@@ -2222,5 +2444,263 @@ mod tests {
         );
         assert_eq!(needs_host(Command::Region), None);
         assert_eq!(needs_host(Command::Network), None);
+    }
+
+    // ---- disk (D206 E2) ----
+
+    const ON: [&str; 5] = ["disk", "-Host", "Xpired", "-Platform", "windows/amd64"];
+
+    fn disk(rest: &[&str]) -> Vec<String> {
+        ON.iter().chain(rest).map(|s| s.to_string()).collect()
+    }
+
+    fn disk_fails(rest: &[&str]) -> String {
+        match parse(&disk(rest)) {
+            Parsed::Failure(m) => m,
+            other => panic!("expected a failure for {rest:?}, got {other:?}"),
+        }
+    }
+
+    fn action(rest: &[&str]) -> DiskAction {
+        match parse(&disk(rest)) {
+            Parsed::Run(r) => {
+                assert_eq!(r.command, Command::Disk);
+                assert_eq!(r.host.as_deref(), Some("xpired"));
+                assert_eq!(r.platform, "windows/amd64");
+                assert!(!r.remove);
+                r.disk.expect("an action")
+            }
+            other => panic!("expected a request for {rest:?}, got {other:?}"),
+        }
+    }
+
+    #[test]
+    fn disk_reads_each_of_its_forms_and_holds_a_letter_in_upper_case() {
+        assert_eq!(action(&[]), DiskAction::List);
+        for (letter, held) in [("D", 'D'), ("e", 'E'), ("F", 'F'), ("g", 'G')] {
+            for (size, gib) in [("32", 32), ("16384", 16384), ("+200", 200)] {
+                assert_eq!(
+                    action(&["-Add", letter, "-GiB", size]),
+                    DiskAction::Add { letter: held, gib }
+                );
+            }
+            let name = format!("xpired.windows-amd64:{held}");
+            assert_eq!(
+                action(&["-remove", letter, "-Confirm", &name, "-Quiet"]),
+                DiskAction::Remove { letter: held }
+            );
+        }
+        assert_eq!(
+            action(&["-GiB", "1", "-Grow", "d"]),
+            DiskAction::Grow {
+                letter: 'D',
+                gib: 1
+            }
+        );
+        // Every other command has none.
+        assert!(matches!(p(&["ca"]), Parsed::Run(r) if r.disk.is_none()));
+    }
+
+    /// The command is found first, so `-Remove` takes its letter wherever `disk` stands, and is
+    /// `github-token`'s switch on every other line.
+    #[test]
+    fn remove_takes_a_value_on_a_line_whose_command_is_disk_alone() {
+        for line in [
+            &[
+                "-Remove",
+                "D",
+                "disk",
+                "-Host",
+                "xpired",
+                "-Platform",
+                "windows/amd64",
+                "-Confirm",
+                "xpired.windows-amd64:D",
+            ][..],
+            &[
+                "-Host",
+                "disk",
+                "-Remove",
+                "D",
+                "disk",
+                "-Platform",
+                "windows/amd64",
+                "-Confirm",
+                "disk.windows-amd64:D",
+            ],
+        ] {
+            assert!(
+                matches!(p(line), Parsed::Run(r) if r.disk == Some(DiskAction::Remove { letter: 'D' })),
+                "{line:?}"
+            );
+        }
+        // `disk` as another command's value or later argument makes no line `disk`'s.
+        assert!(
+            matches!(p(&["github-token", "-Remove", "-Project", "disk"]), Parsed::Run(r) if r.remove && r.disk.is_none())
+        );
+        assert_eq!(
+            fails(&["github-token", "-Remove", "disk"]),
+            "agentspace: Unexpected argument 'disk'."
+        );
+        assert_eq!(
+            fails(&["up", "-Host", "disk", "-Remove"]),
+            "agentspace: -Remove does not apply to up."
+        );
+        assert_eq!(
+            disk_fails(&["-Remove"]),
+            "agentspace: -Remove needs a value."
+        );
+        assert_eq!(
+            disk_fails(&["-Remove", "D", "-Remove"]),
+            "agentspace: -Remove is given more than once."
+        );
+        // Help reads the line by the same rule.
+        for line in [
+            &["-Remove", "D", "disk", "-h"][..],
+            &["disk", "-Remove", "up", "--help"],
+            &["-Remove", "-h", "disk"],
+            &["-Add", "up", "-h", "disk"],
+            &["-Grow", "up", "disk", "-h"],
+        ] {
+            assert_eq!(
+                p(line),
+                Parsed::Help(HelpLevel::Command(Command::Disk)),
+                "{line:?}"
+            );
+        }
+        assert_eq!(
+            p(&["-Remove", "github-token", "-h"]),
+            Parsed::Help(HelpLevel::Command(Command::GithubToken))
+        );
+    }
+
+    #[test]
+    fn disks_refusals_have_their_texts_and_their_order() {
+        for name in ["-Add", "-Grow", "-Remove"] {
+            for value in ["C", "H", "DD", "D:", "", "-GiB", "\u{d8}"] {
+                assert_eq!(
+                    disk_fails(&[name, value]),
+                    format!(
+                        "agentspace: {name} MUST be a disk's letter, D, E, F or G, not '{value}'."
+                    )
+                );
+            }
+        }
+        assert_eq!(
+            disk_fails(&["-Add", "D\n"]),
+            "agentspace: -Add MUST be a disk's letter, D, E, F or G, not 'D?'."
+        );
+        // 1, before everything after it.
+        for (rest, name) in [
+            (&["-All"][..], "-All"),
+            (&["-Alias", "x"], "-Alias"),
+            (&["-InstanceType", "t4g.nano"], "-InstanceType"),
+            (&["-Unleased"], "-Unleased"),
+        ] {
+            let mut line = vec!["disk", "-GiB", "1"];
+            line.extend(rest);
+            assert_eq!(
+                fails(&line),
+                format!("agentspace: {name} does not apply to disk.")
+            );
+        }
+        for (rest, name) in [
+            (["-Project", "x"], "-Project"),
+            (["-Set", "us-east-1"], "-Set"),
+            (["-Region", "us-east-1"], "-Region"),
+        ] {
+            assert_eq!(
+                disk_fails(&rest),
+                format!("agentspace: {name} does not apply to disk.")
+            );
+        }
+        // 2 and 3.
+        assert_eq!(
+            fails(&["disk", "-Platform", "linux/arm64"]),
+            "agentspace: disk needs -Host <project>."
+        );
+        for line in [
+            &["disk", "-Host", "x", "-GiB", "1"][..],
+            &["disk", "-Host", "x", "-Platform", "linux/amd64"],
+        ] {
+            assert_eq!(fails(line), DISK_PLATFORM);
+        }
+        // 4 to 10.
+        let below = "agentspace: -GiB MUST be from 32 to 16384 for disk -Add, not '31'; the disk's speed needs 32 GiB or more.";
+        for (rest, message) in [
+            (&["-Add", "D", "-Grow", "D"][..], DISK_ONE_OF),
+            (&["-Add", "D", "-Remove", "E"], DISK_ONE_OF),
+            (&["-GiB", "64", "-Confirm", "x"], DISK_GIB_APPLIES),
+            (&["-Remove", "D", "-GiB", "64"], DISK_GIB_APPLIES),
+            (
+                &["-Add", "D", "-Confirm", "x"],
+                "agentspace: disk -Add needs -GiB <n>.",
+            ),
+            (&["-Grow", "D"], "agentspace: disk -Grow needs -GiB <n>."),
+            (&["-Add", "D", "-GiB", "31", "-Confirm", "x"], below),
+            (
+                &["-Add", "D", "-GiB", "16385"],
+                "agentspace: -GiB MUST be from 32 to 16384 for disk -Add, not '16385'; the disk's speed needs 32 GiB or more.",
+            ),
+            (
+                &["-Grow", "D", "-GiB", "0"],
+                "agentspace: -GiB MUST be from 1 to 16384 for disk -Grow, not '0'.",
+            ),
+            (
+                &["-Grow", "D", "-GiB", "+16385"],
+                "agentspace: -GiB MUST be from 1 to 16384 for disk -Grow, not '+16385'.",
+            ),
+            (&["-Confirm", "x"], DISK_CONFIRM_APPLIES),
+            (
+                &["-Add", "D", "-GiB", "64", "-Confirm", "x"],
+                DISK_CONFIRM_APPLIES,
+            ),
+            (&["-Remove", "D"], DISK_NEEDS_CONFIRM),
+        ] {
+            assert_eq!(disk_fails(rest), message, "{rest:?}");
+        }
+        for given in [
+            "xpired.windows-amd64",
+            "xpired.windows-amd64:d",
+            "xpired.windows-amd64:E",
+            "Xpired.windows-amd64:D",
+            " xpired.windows-amd64:D",
+            "xpired:D",
+        ] {
+            assert_eq!(
+                disk_fails(&["-Remove", "D", "-Confirm", given]),
+                format!(
+                    "agentspace: -Confirm '{given}' is not the disk's name, 'xpired.windows-amd64:D'; nothing was removed."
+                )
+            );
+        }
+    }
+
+    #[test]
+    fn add_and_grow_are_disks_alone() {
+        for (line, message) in [
+            (
+                &["up", "-Host", "x", "-Add", "D"][..],
+                "agentspace: -Add does not apply to up.",
+            ),
+            (
+                &["grow", "-Host", "x", "-Grow", "D"],
+                "agentspace: -Grow does not apply to grow.",
+            ),
+            (
+                &["region", "-Add", "D"],
+                "agentspace: -Add does not apply to region.",
+            ),
+            (
+                &["github-token", "-Project", "x", "-Grow", "D"],
+                "agentspace: -Grow does not apply to github-token.",
+            ),
+        ] {
+            assert_eq!(fails(line), message);
+        }
+        assert_eq!(
+            fails(&["status", "-Host", "x", "-Confirm", "x"]),
+            CONFIRM_APPLIES
+        );
     }
 }

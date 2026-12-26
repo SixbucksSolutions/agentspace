@@ -15,10 +15,10 @@ use std::process::{Command, Stdio};
 use std::sync::OnceLock;
 
 /// The text every unknown-command and no-command message ends with.
-pub const COMMANDS_SENTENCE: &str = "The commands are deploy, up, sync, bootstrap, provision, ca, down, status, grow, guard, retire, github-token, region and network.";
+pub const COMMANDS_SENTENCE: &str = "The commands are deploy, up, sync, bootstrap, provision, ca, down, status, grow, guard, retire, github-token, region, network and disk.";
 pub const ALIAS_APPLIES: &str = "agentspace: -Alias applies to up alone.";
 pub const ALIAS_INVALID: &str = "agentspace: -Alias MUST be an SSH host alias of letters, digits, '.', '_' and '-' that does not start with '-'.";
-pub const COMMANDS: [&str; 14] = [
+pub const COMMANDS: [&str; 15] = [
     "deploy",
     "up",
     "sync",
@@ -33,6 +33,7 @@ pub const COMMANDS: [&str; 14] = [
     "github-token",
     "region",
     "network",
+    "disk",
 ];
 
 /// The host checks' messages (docs/operator.md, Command line, "The host checks run next").
@@ -75,6 +76,9 @@ pub fn command_args(command: &str) -> Vec<&str> {
     } else if command.eq_ignore_ascii_case("network") {
         // From v1.11 (D183 R4): no host, and `-Region` is required.
         vec![command, "-Region", "us-east-1"]
+    } else if command.eq_ignore_ascii_case("disk") {
+        // From v1.15 (D206 E2): `windows/amd64` alone, and with no action it lists.
+        vec![command, "-Host", "x", "-Platform", "windows/amd64"]
     } else {
         vec![command, "-Host", "x"]
     }

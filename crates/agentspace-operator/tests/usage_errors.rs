@@ -189,7 +189,7 @@ fn gib_takes_a_decimal_integer_in_the_32_bit_range() {
 
 #[test]
 fn every_command_checks_gib_s_form() {
-    // `status -GiB abc` is a usage error, and every command but grow then ignores the value.
+    // `status -GiB abc` is a usage error, and every command but grow and disk then ignores the value.
     for command in COMMANDS {
         assert_line_fails(&format!("{command} -GiB abc"), &not_a_number("abc"));
         let line = format!("{} -GiB 7", command_args(command).join(" "));
@@ -199,6 +199,14 @@ fn every_command_checks_gib_s_form() {
             assert_line_fails(
                 &line,
                 &format!("agentspace: -GiB does not apply to {command}."),
+            );
+            continue;
+        }
+        if command == "disk" {
+            // From v1.15 `disk` takes it with `-Add` and `-Grow` alone (D206 E2).
+            assert_line_fails(
+                &line,
+                "agentspace: -GiB applies to disk's -Add and -Grow alone.",
             );
             continue;
         }

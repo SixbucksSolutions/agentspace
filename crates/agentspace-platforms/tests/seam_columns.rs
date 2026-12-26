@@ -7,8 +7,8 @@
 //! user, its Session Manager document, its patch messages, its localswim target and its bootstrap's
 //! delivery, and shows the two Linux columns equal where the table says they share a row.
 
-use agentspace_operator_api::ScriptDelivery;
-use agentspace_platforms::for_platform;
+use agentspace_operator_api::{DiskStep, ScriptDelivery};
+use agentspace_platforms::{NOT_BUILT, for_platform};
 
 /// Each Linux platform's image: Canonical's `server-minimal` parameter (D183 M1, M2).
 const LINUX_ARM64_IMAGE: &str =
@@ -55,8 +55,8 @@ fn the_other_creation_parameters_row_is_empty_but_for_windows_two_in_their_order
     assert!(seam("linux/amd64").new_stack_extra_parameters().is_empty());
     assert_eq!(
         seam("windows/amd64").new_stack_extra_parameters(),
-        &["RootVolumeGiB=30", "HostOs=windows"],
-        "RootVolumeGiB=30, then HostOs=windows, each one argument (N3)"
+        &["RootVolumeGiB=64", "HostOs=windows"],
+        "RootVolumeGiB=64, then HostOs=windows, each one argument (N3)"
     );
 }
 
@@ -166,4 +166,18 @@ fn the_linux_remote_command_form_gives_the_script_back_unchanged() {
             );
         }
     }
+}
+
+/// D206, the rulings on E2 to E5: `windows/amd64` alone has a disk step, and a Linux platform's fails
+/// as every step that is not built does.
+#[test]
+fn the_disk_row_is_windows_alone() {
+    let step = DiskStep::Release {
+        volume: "vol-0a40b1c2d3e4f5a60",
+    };
+    for platform in ["linux/arm64", "linux/amd64"] {
+        let failure = seam(platform).disk_script(step).unwrap_err();
+        assert_eq!(failure.message, NOT_BUILT, "{platform}");
+    }
+    assert!(seam("windows/amd64").disk_script(step).is_ok());
 }

@@ -1,6 +1,6 @@
 //! The commands: `up`, `down`, `status`, `grow`, and the dispatch of `ca`, `deploy`, `sync`,
 //! `bootstrap` and `provision`, for one host and for every host, and from v1.11 of `region` and
-//! `network`, which name no host (regions.rs) (docs/operator.md, Commands; Which host a command
+//! `network`, which name no host (regions.rs), and from v1.15 of `disk` (disk.rs) (docs/operator.md, Commands; Which host a command
 //! acts on; Starting a host and waiting for it; Calls by command).
 //!
 //! RFC 2119 keywords, and the capitals are load-bearing.
@@ -474,6 +474,11 @@ fn dispatch_command(request: &Request, parts: &Parts) -> Result<(), Failure> {
             parts.aws,
             parts.remote,
         ),
+        // The command line gives `disk` an action always (D206 E2).
+        Command::Disk => {
+            let action = request.disk.unwrap_or(crate::cli::DiskAction::List);
+            crate::disk::disk(parts, &host, action)
+        }
         Command::Bootstrap => parts.reach.bootstrap_keyed(
             parts.ctx,
             parts.ca_env,
@@ -678,7 +683,7 @@ fn start_and_wait(parts: &Parts, host: &HostRef, cache: &HostCache) -> Result<St
 /// The host's instance ID: from its record, or from its stack's output when the record has none,
 /// writing it into the record then. The record is the host's own, by its key, and the stack's read
 /// is made in the host's region (D183 R2).
-fn instance_id(parts: &Parts, host: &HostRef) -> Result<String, Failure> {
+pub(crate) fn instance_id(parts: &Parts, host: &HostRef) -> Result<String, Failure> {
     let cache = HostCache::keyed(&parts.ctx.home, &host.key);
     agentspace_box::instance_id(
         parts.aws,
@@ -689,7 +694,7 @@ fn instance_id(parts: &Parts, host: &HostRef) -> Result<String, Failure> {
 }
 
 /// The host's key, certificate and alias, by its key.
-fn sign(parts: &Parts, host: &HostRef) -> Result<(), Failure> {
+pub(crate) fn sign(parts: &Parts, host: &HostRef) -> Result<(), Failure> {
     parts.reach.access_keyed(parts.ctx, parts.ca_env, &host.key)
 }
 

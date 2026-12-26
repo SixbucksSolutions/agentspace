@@ -4,7 +4,7 @@ RFC 2119 keywords; the capitals are load-bearing.
 
 **The reference for the operator: the laptop-side commands that manage agentspace's hosts
 (`deploy`, `up`, `sync`, `bootstrap`, `provision`, `ca`, `down`, `status`, `grow`, `guard`,
-`retire`, `github-token`), the
+`retire`, `github-token`, `region`, `network`, `disk`), the
 SSH ProxyCommand, and the localswim token push.** It is written so that the operator can be rebuilt
 without reading any of its code (D20, D34). It names every command, parameter, message, stream and
 exit code, which host each command and each connection reaches, the protocol of the token push,
@@ -119,7 +119,8 @@ the one part of this page that a lease's client sees, so D1 binds it, and everyt
 - [Commands](#commands): [the top level](#the-top-level), [`deploy`](#deploy), [`up`](#up),
   [`sync`](#sync), [`bootstrap`](#bootstrap), [`provision`](#provision), [`ca`](#ca),
   [`down`](#down), [`status`](#status), [`grow`](#grow), [`guard`](#guard), [`retire`](#retire),
-  [`github-token`](#github-token), [`region`](#region), [`network`](#network)
+  [`github-token`](#github-token), [`region`](#region), [`network`](#network),
+  [`disk`](#disk)
 - [Starting a host and waiting for it](#starting-a-host-and-waiting-for-it)
 - [The ProxyCommand](#the-proxycommand)
 - [The token push](#the-token-push)
@@ -176,6 +177,7 @@ operator <command> [-Host <project> | -All] [-Platform <os/arch>] [-GiB <n>] [-A
 operator github-token -Project <project> [-Remove] [-Quiet]
 operator region [-Set <region>] [-Quiet]
 operator network -Region <region> [-Quiet]
+operator disk -Host <project> -Platform windows/amd64 [-Add <letter> -GiB <n> | -Grow <letter> -GiB <n> | -Remove <letter> -Confirm <host name>:<letter>] [-Quiet]
 operator -h | --help
 operator <command> -h | --help
 ```
@@ -188,30 +190,36 @@ which its ProxyCommand adds `-ExecutionPolicy Bypass`.
 
 - **`<command>` is the first positional argument** and MUST be one of `deploy`, `up`, `sync`,
   `bootstrap`, `provision`, `ca`, `down`, `status`, `grow`, `guard`, from v0.12-T06 `retire`
-  (D104), from v1.10 `github-token` (D181 G4) and from v1.11 `region` and `network` (D183 R4),
-  whole: it is matched without regard to case, and never as an abbreviation (`st` is
+  (D104), from v1.10 `github-token` (D181 G4), from v1.11 `region` and `network` (D183 R4) and from
+  v1.15 `disk` (D206 E2), whole: it is matched without regard to case, and never as an abbreviation (`st` is
   unknown).
 - **Parameter names are matched without regard to case**, and a value follows its name as the next
   argument (`-GiB 4`). **The argument after `-GiB`, `-Alias`, `-Host`, `-InstanceType`,
-  `-Platform`, `-Confirm`, from v1.10 `-Project` or, from v1.11, `-Set` or `-Region` is its value,
-  whatever it looks like**, so
+  `-Platform`, `-Confirm`, from v1.10 `-Project`, from v1.11 `-Set` or `-Region` or, from v1.15,
+  `-Add` or `-Grow` is its value, whatever it looks like**, so
   `-Alias -Fx` gives `-Alias` the value `-Fx`, and `-GiB -1` gives `-GiB` the value -1.
-  `-All`, `-Quiet`, `-Unleased` and `-Remove` are switches, and take no value.
+  `-All`, `-Quiet`, `-Unleased` and `-Remove` are switches, and take no value, **but for `-Remove` on
+  a line whose command is `disk`, from v1.15, where it takes a value as `-Add` does** (D206 E2). The
+  command is found first for this: the first argument that is a command's name, in any case, and is
+  not the value of another parameter. So no line that names no `disk` is read in another way than
+  before, and `-Remove D disk` reads as `disk -Remove D` does.
   The one exception is help, below. The rewrite MAY accept other spellings the prototype's shell
   accepts (a unique prefix such as `-Q`, `-GiB:4`, `-Command status`, or a common parameter such as
   `-Verbose`, accepted and ignored), and a caller MUST NOT depend on them. **`-Confirm` is
-  `retire`'s own parameter, and MUST NOT be read as a common parameter accepted and ignored**,
+  `retire`'s and, from v1.15, `disk`'s own parameter, and MUST NOT be read as a common parameter accepted and ignored**,
   though PowerShell names one so.
 - **`-Confirm`'s value is any argument**, compared byte for byte with the host's name by `retire`'s
   check ([retire](#retire)); it has no form of its own to check, so an empty value is refused only
-  as a value that is not the host's name.
+  as a value that is not the host's name. `disk`'s check compares it the same way with the disk's
+  name, `<host name>:<letter>` ([disk](#disk)).
 - **`-GiB`'s value MUST be a decimal integer:** an optional `+` or `-`, then one or more ASCII
   digits, from -2147483648 to 2147483647. Anything else is a usage error. The rewrite MAY accept
   other forms the prototype's shell converts (`0x10` as 16, `1e1` as 10, `2.5` as 2, an empty value
   as 0), and a caller MUST NOT depend on them. **For `grow`, the value MUST also be 1 or more**
   (D61, #0164): `grow` given a `-GiB` of 0 or less, `-1` and every other negative included, is a
   usage error, found by [`grow`'s check](#command-line) below, after the host checks, and no AWS
-  call is made (D61 as corrected; P7, architect, 2026-11-21, for v0.08-T01). **Every other command
+  call is made (D61 as corrected; P7, architect, 2026-11-21, for v0.08-T01). **`disk` checks its range
+  too**, from v1.15, by its own checks 5 to 7 below. **Every other command
   checks the form alone** and ignores the value, so `status -GiB 0` is not an error
   (architect, 2026-11-21, for v0.08-T01, S01 batch) ([grow](#grow); [Q22](#open-questions), closed).
 - **`-Host`'s value MUST be a project name in the form the lease CLI accepts**
@@ -235,6 +243,10 @@ which its ProxyCommand adds `-ExecutionPolicy Bypass`.
   else is a usage error, with the message in the table below. Whether AWS has such a region is not
   checked here: `region -Set` records any name of the form, and `network`'s first AWS call fails
   for one AWS does not have ([network](#network)).
+- **`-Add`'s and `-Grow`'s values, and `-Remove`'s on a `disk` line, from v1.15, MUST each be a disk's
+  letter** (D206 E2): `D`, `E`, `F` or `G`, one character, in either case, and held in upper case, so
+  `-Add d` names disk `D`. Anything else, `D:` included, is a usage error, with the message in the
+  table below.
 - **The token guard comes first, from v1.10, before help and before any other reading of the line**
   (D181 G4): **an argument that holds `github_pat_` anywhere, or holds `ghp_`, `gho_`, `ghu_`,
   `ghs_` or `ghr_` at its start or right after a character that is not an ASCII letter, a digit or
@@ -320,7 +332,8 @@ which its ProxyCommand adds `-ExecutionPolicy Bypass`.
   otherwise. So `sync -Alias x --help` prints `sync`'s help and exits 0.
   **Which argument is the command, for help** (architect, 2026-11-19, for v0.06, gap FB-11): the
   line is read from left to right, the argument after `-GiB`, `-Alias`, `-Host`, `-InstanceType`,
-  `-Platform`, `-Confirm`, `-Project`, `-Set` or `-Region` is that parameter's value unless it is
+  `-Platform`, `-Confirm`, `-Project`, `-Set`, `-Region`, `-Add` or `-Grow`, or after `-Remove` on a
+  `disk` line, is that parameter's value unless it is
   `-h` or `--help`, and the command is the first argument
   that is none of a parameter, a parameter's value and help. A value never names a command, so
   `-Alias up -h` prints the top level's help, and `-Alias -h up` prints `up`'s. **An argument that
@@ -342,24 +355,26 @@ which its ProxyCommand adds `-ExecutionPolicy Bypass`.
   | Problem | Message |
   |---|---|
   | An argument that looks like a GitHub token, by the token guard above, before everything else | `agentspace: A GitHub token MUST NOT be given on the command line. github-token reads it from stdin.` |
-  | No command | `agentspace: No command given. The commands are deploy, up, sync, bootstrap, provision, ca, down, status, grow, guard, retire, github-token, region and network.` |
-  | An unknown command `<arg>` | `agentspace: Unknown command '<arg>'. The commands are deploy, up, sync, bootstrap, provision, ca, down, status, grow, guard, retire, github-token, region and network.` |
+  | No command | `agentspace: No command given. The commands are deploy, up, sync, bootstrap, provision, ca, down, status, grow, guard, retire, github-token, region, network and disk.` |
+  | An unknown command `<arg>` | `agentspace: Unknown command '<arg>'. The commands are deploy, up, sync, bootstrap, provision, ca, down, status, grow, guard, retire, github-token, region, network and disk.` |
   | A second positional argument `<arg>` | `agentspace: Unexpected argument '<arg>'.` |
   | An unknown parameter `<arg>` (an argument that starts with `-` and is not a parameter's value) | `agentspace: Unknown parameter '<arg>'.` |
   | A parameter given twice, `-Quiet` and `-All` included | `agentspace: <name> is given more than once.` |
-  | `-GiB`, `-Alias`, `-Host`, `-InstanceType`, `-Platform`, `-Confirm`, `-Project`, `-Set` or `-Region` as the last argument, with no value | `agentspace: <name> needs a value.` |
+  | `-GiB`, `-Alias`, `-Host`, `-InstanceType`, `-Platform`, `-Confirm`, `-Project`, `-Set`, `-Region`, `-Add` or `-Grow`, or `-Remove` on a `disk` line, as the last argument, with no value | `agentspace: <name> needs a value.` |
   | A `-GiB` value that is not a decimal integer in range | `agentspace: -GiB MUST be a whole number, not '<arg>'.` |
   | `grow` given a `-GiB` value of 0 or less, by `grow`'s check below | `agentspace: -GiB MUST be 1 or more for grow, not '<arg>'.` |
   | A `-Host` value that is not a project name in the form above | `agentspace: -Host MUST be a project name of 1 to 32 letters, digits and '-' that starts and ends with a letter or digit, not '<arg>'.` |
   | A `-Project` value that is not a project name in `-Host`'s form, from v1.10 | `agentspace: -Project MUST be a project name of 1 to 32 letters, digits and '-' that starts and ends with a letter or digit, not '<arg>'.` |
   | A `-Set` or `-Region` value that is not an AWS region's name in the form above, from v1.11 | `agentspace: <name> MUST be an AWS region's name such as us-east-1: two lowercase letters, one or more lowercase words and one or two digits, joined by hyphens, not '<arg>'.` |
+  | An `-Add` or `-Grow` value, or a `-Remove` value on a `disk` line, that is not a disk's letter, from v1.15 | `agentspace: <name> MUST be a disk's letter, D, E, F or G, not '<arg>'.` |
   | A `-Platform` value that the lease CLI's parser accepts and that is not a supported platform (architect, 2026-11-26, for v0.12-T01, pins P2 and P9) | `agentspace: Platform '<platform>' is not supported; agentspace supports linux/arm64, linux/amd64 and windows/amd64.` |
   | A `-Platform` value that the lease CLI's parser refuses as not an `os/arch` pair (architect, 2026-11-26, for v0.12-T01, pin P54) | `agentspace: Platform '<arg>' is not an os/arch pair. Give one as in 'linux/arm64'.` |
   | An `-InstanceType` value that is not of the form above | `agentspace: -InstanceType MUST be an EC2 instance type such as m9g.xlarge, not '<arg>'.` |
   | `deploy` given an `-InstanceType` value of the form above whose family is not one of its platform's: `c9g`, `m9g` and `r9g` on `linux/arm64`; `c8a`, `m8a` and `r8a` on `linux/amd64` and `windows/amd64` (from v1.2; D138, O2), and from v1.15 on `windows/amd64` that is no GPU type of the driver's either (D206 G7) | On a Linux platform, `agentspace: -InstanceType MUST be of a latest-generation C, M or R family for <platform> (<families>; never T class), not '<arg>'.` On `windows/amd64`, from v1.15, `agentspace: -InstanceType MUST be of a latest-generation C, M or R family for windows/amd64 (c8a, m8a or r8a; never T class), or a GPU type from g6.xlarge to g6.8xlarge or g6e.xlarge to g6e.8xlarge, not '<arg>'.` Here `<platform>` is the platform as normalized, `linux/arm64` when none was given, and `<families>` its three families joined as `c9g, m9g or r9g` or `c8a, m8a or r8a`. |
 
   `<name>` is the parameter as this page spells it (`-GiB`, `-Alias`, `-Host`, `-InstanceType`,
-  `-Platform`, `-Confirm`, `-All`, `-Quiet`, `-Unleased`, `-Project`, `-Remove`, `-Set`, `-Region`),
+  `-Platform`, `-Confirm`, `-All`, `-Quiet`, `-Unleased`, `-Project`, `-Remove`, `-Set`, `-Region`,
+  `-Add`, `-Grow`),
   whatever case was given. `<platform>` is the value as the lease
   CLI's parser normalizes it, for a value that parser accepts; such a value holds only ASCII
   letters, digits and `/`. A value it refuses is reported as `<arg>`, the argument as given, as in
@@ -372,15 +387,16 @@ which its ProxyCommand adds `-ExecutionPolicy Bypass`.
   command-list messages' `guard`, added for v0.08, and the `-GiB` message for `grow`, which keeps
   its "MUST", are confirmed by the architect, 2026-11-21, for v0.08-T01, S01 batch; the
   command-list messages' `retire`, last, is E0.12-T06-S01's, added in the order the commands were
-  added, its `github-token` is E1.10-T01-S04's, and its `region` and `network`, last, are
-  E1.11-T01-S02's. `<arg>` is the argument as given, with each control character in it
+  added, its `github-token` is E1.10-T01-S04's, and its `region` and `network` are
+  E1.11-T01-S02's, and its `disk`, last, is E1.15-T01-S03's. `<arg>` is the argument as given, with each control character in it
   written as `?`, so that the message stays one line: so `grow -GiB -0` reports `'-0'` and
   `grow -GiB +0` reports `'+0'`.
 - **The checks run in this order, and the first failure ends the command:** from v1.10 the token
   guard above; then help; then the
   arguments read from left to right, the first usage error found among them reported (a missing
   command is found only once the whole line is read); then, from v1.10, `github-token`'s checks
-  below; then, from v1.11, the checks of `region` and `network` below; then the two `-Alias` checks
+  below; then, from v1.11, the checks of `region` and `network` below; then, from v1.15, `disk`'s
+  checks below; then the two `-Alias` checks
   below, in their
   order; then the host checks below, in their order, with v0.12's three among them and
   v0.12-T06's two; then `grow`'s `-GiB` check below; then `retire`'s check
@@ -413,19 +429,22 @@ which its ProxyCommand adds `-ExecutionPolicy Bypass`.
 
 | Parameter | Type | Default | Applies to | Notes |
 |---|---|---|---|---|
-| `-GiB <n>` | Integer | `2` | `grow` | The GiB to add to the root volume, 1 or more (D61). Every command checks its form ([Command line](#command-line)), so `status -GiB abc` is a usage error; `grow` then refuses a value of 0 or less before any AWS call, and every other command, `guard` included, ignores the value ([grow](#grow)). |
+| `-GiB <n>` | Integer | `2` for `grow`; none for `disk`, whose `-Add` and `-Grow` need it | `grow`, `disk` | For `grow`, the GiB to add to the root volume, 1 or more (D61); from v1.15, for `disk -Add` the new disk's size and for `disk -Grow` the GiB to add ([disk](#disk)). Every command checks its form ([Command line](#command-line)), so `status -GiB abc` is a usage error; `grow` then refuses a value of 0 or less before any AWS call, `disk` refuses one outside its range or with neither `-Add` nor `-Grow`, and every other command, `guard` included, ignores the value ([grow](#grow)). |
 | `-Alias <alias>` | SSH host alias | The host's own alias: `agentspace-host.<project>` for a `linux/arm64` host, swimcoach's included, `agentspace-host.<project>.<os>-<arch>` for a host of another platform (D91) | `up` | The SSH host alias the token push connects with (D9, card #0057). Any other command given `-Alias` fails. |
-| `-Host <project>` | Project name | None: every command that takes it needs it, or `-All` where `-All` applies (D128) | `deploy`, `up`, `sync`, `bootstrap`, `provision`, `down`, `status`, `grow`, `retire` (D104, D128) | The project whose host the command acts on (D49, D55). `-Host swimcoach` names swimcoach's record, an ordinary host's (D128). `ca` and `guard` given `-Host` fail. [Which host a command acts on](#which-host-a-command-acts-on). |
-| `-Platform <os/arch>` | Platform | `linux/arm64` | `deploy`, `up`, `sync`, `bootstrap`, `provision`, `down`, `status`, `grow`, `retire` (D91, D101, D104) | The platform of the project's host the command acts on: `linux/arm64`, `linux/amd64` or `windows/amd64`, normalized, in every form the lease CLI's `--platform` takes ([Command line](#command-line); architect, 2026-11-26, for v0.12-T01, pins P1, P9 and P38). With `-Host`, `-Platform linux/arm64` is the same as no `-Platform` in every respect. **It needs `-Host`**: `-Platform` without `-Host` fails, so swimcoach's host on another platform is named `-Host swimcoach -Platform <platform>`. `ca` and `guard` given `-Platform` fail, and so does `-Platform` with `-All`, which acts on every platform's hosts (architect, 2026-11-26, for v0.12-T01, pin P39). [A host's platform and its names](#a-hosts-platform-and-its-names). |
+| `-Host <project>` | Project name | None: every command that takes it needs it, or `-All` where `-All` applies (D128) | `deploy`, `up`, `sync`, `bootstrap`, `provision`, `down`, `status`, `grow`, `retire` (D104, D128), `disk` (D206) | The project whose host the command acts on (D49, D55). `-Host swimcoach` names swimcoach's record, an ordinary host's (D128). `ca` and `guard` given `-Host` fail. [Which host a command acts on](#which-host-a-command-acts-on). |
+| `-Platform <os/arch>` | Platform | `linux/arm64` | `deploy`, `up`, `sync`, `bootstrap`, `provision`, `down`, `status`, `grow`, `retire` (D91, D101, D104), `disk`, which takes `windows/amd64` alone (D206 E2) | The platform of the project's host the command acts on: `linux/arm64`, `linux/amd64` or `windows/amd64`, normalized, in every form the lease CLI's `--platform` takes ([Command line](#command-line); architect, 2026-11-26, for v0.12-T01, pins P1, P9 and P38). With `-Host`, `-Platform linux/arm64` is the same as no `-Platform` in every respect. **It needs `-Host`**: `-Platform` without `-Host` fails, so swimcoach's host on another platform is named `-Host swimcoach -Platform <platform>`. `ca` and `guard` given `-Platform` fail, and so does `-Platform` with `-All`, which acts on every platform's hosts (architect, 2026-11-26, for v0.12-T01, pin P39). [A host's platform and its names](#a-hosts-platform-and-its-names). |
 | `-InstanceType <type>` | EC2 instance type | None: the stack's previous value, or the template's default for a stack `deploy` creates | `deploy`, for every host | The instance type the host's stack is deployed with (P13, architect, 2026-11-20, for v0.07-T01; D67, D71). **It is the one way any host changes size** (D67): `stack-parameters.json`'s `InstanceType` is not passed and not used ([deploy](#deploy), step 2; architect, 2026-11-23, for v0.09-T01, pin P6). A provisioning run gives its deploy step one from its project's `pending` leases when no live `ready` lease holds the host ([provision](#provision), step 4), and its command line takes none. Any other command given `-InstanceType` fails. |
-| `-Confirm <host name>` (from v0.12-T06) | A host's name | None | `retire`, which requires it (D104; architect, 2026-11-28, for v0.12-T06, pin P1) | The host's name, typed out: `<project>` on `linux/arm64`, `<project>.<os>-<arch>` on any other platform, compared byte for byte with the name `-Host` and `-Platform` give ([retire](#retire)). Any other command given `-Confirm` fails (host check 6). |
+| `-Confirm <host name>` (from v0.12-T06), or for `disk`, `<host name>:<letter>` (from v1.15) | A host's name, or a disk's | None | `retire`, which requires it (D104; architect, 2026-11-28, for v0.12-T06, pin P1); `disk -Remove`, which requires it (D206 E2) | The host's name, typed out: `<project>` on `linux/arm64`, `<project>.<os>-<arch>` on any other platform, compared byte for byte with the name `-Host` and `-Platform` give ([retire](#retire)); for `disk -Remove`, that name, a colon and the disk's letter in upper case, such as `xpired.windows-amd64:D` ([disk](#disk)). Any other command given `-Confirm` fails (host check 6). |
 | `-All` | Switch | Off | `status`, `down`, `sync` | Every host in the host registry, one at a time ([Every host at once](#every-host-at-once--all)). Any other command given `-All` fails, and so does `-All` with `-Host`. |
 | `-Unleased` (from v1.05) | Switch | Off | `down`, with `-Host` | Stop the host only when no live lease of the project on its platform exists and no provisioning run or deploy is making it (D153 F3, D158 U4; [down](#down)). Any other command given `-Unleased` fails, and so does `-Unleased` with `-All` or without `-Host`. The lease CLI's last release asks for it. |
 | `-Project <project>` (from v1.10) | Project name | None | `github-token`, which requires it (D181 G4) | The project whose GitHub token `github-token` stores or removes, normalized as `-Host`'s value is ([github-token](#github-token)). Any other command given `-Project` fails. |
-| `-Remove` (from v1.10) | Switch | Off | `github-token` | Deletes the project's stored GitHub token in place of storing one; the project list and stdin are not read ([github-token](#github-token)). Any other command given `-Remove` fails. |
+| `-Remove` (from v1.10) | Switch | Off | `github-token` | Deletes the project's stored GitHub token in place of storing one; the project list and stdin are not read ([github-token](#github-token)). Any other command but `disk` given `-Remove` fails. |
+| `-Remove <letter>` (from v1.15) | Disk's letter, `D` to `G` | None | `disk` | The disk to delete, with everything on it ([disk](#disk)). It takes a value on a line whose command is `disk`, and on no other. |
+| `-Add <letter>` (from v1.15) | Disk's letter, `D` to `G` | None | `disk` | The disk to make, of `-GiB` GiB ([disk](#disk)). Any other command given `-Add` fails. |
+| `-Grow <letter>` (from v1.15) | Disk's letter, `D` to `G` | None | `disk` | The disk to add `-GiB` GiB to ([disk](#disk)). Any other command given `-Grow` fails. |
 | `-Set <region>` (from v1.11) | AWS region's name | None: `region` then only lists | `region` | The region to make current, the one a new host's stack is made in (D183 R1, R4; [region](#region)). Any other command given `-Set` fails. |
 | `-Region <region>` (from v1.11) | AWS region's name | None | `network`, which requires it (D183 R4) | The region to make agentspace's network in ([network](#network)). Any other command given `-Region` fails. |
-| `-Quiet` | Switch | Off | Every command | Suppresses every message that is not a failure and not `status`'s report, warnings included ([Messages](#messages)); for `github-token`, every line it prints to stdout ([github-token](#github-token)); for `region`, every line but its listing ([region](#region)). |
+| `-Quiet` | Switch | Off | Every command | Suppresses every message that is not a failure and not `status`'s report, warnings included ([Messages](#messages)); for `github-token`, every line it prints to stdout ([github-token](#github-token)); for `region`, every line but its listing ([region](#region)); for `disk`, every line but its list ([disk](#disk)). |
 | `-h`, `--help` | Switch | | Every level | Prints the help of the level it is at to stdout and exits 0, doing nothing else. The prototype has no help of its own ([Q2](#open-questions)); the texts below are what the rewrite MUST print, naming the operator `agentspace-operator` ([Programs and install layout](#the-programs)). |
 
 **`github-token`'s checks come right after the command is found, from v1.10** (D181 G4), before
@@ -448,7 +467,9 @@ before the `-Alias` checks, so a line refused before v1.11 keeps its message: a 
 `region`, `network`, `-Set` or `-Region` was an unknown command or parameter before.
 1. **Any command but `region` given `-Set`** fails with
    `agentspace: -Set does not apply to <command>.`, and **any command but `network` given
-   `-Region`** with `agentspace: -Region does not apply to <command>.`, checked in that order.
+   `-Region`** with `agentspace: -Region does not apply to <command>.`, checked in that order. **From
+   v1.15, any command but `disk` given `-Add`, then `-Grow`,** fails right after them with
+   `agentspace: <name> does not apply to <command>.` (D206 E2).
 2. **`region` or `network` given any other parameter** fails with
    `agentspace: <name> does not apply to <command>.`, the first given of `-Host`, `-Platform`,
    `-All`, `-GiB`, `-Alias`, `-InstanceType`, `-Confirm` and `-Unleased`, in that order, whatever
@@ -458,6 +479,34 @@ before the `-Alias` checks, so a line refused before v1.11 keeps its message: a 
    `<region>` written as those eight characters. A line that passes runs its command, after the
    home and the system folder; no other check below applies to it, and neither command looks up a
    host.
+
+**`disk`'s checks come right after those, from v1.15** (D206 E2), in this order, and a line that
+passes them runs `disk`, after the home and the system folder; no other check below applies to it:
+1. **`-All`, `-Alias`, `-InstanceType` or `-Unleased`**, the first given of them in that order, fails
+   with `agentspace: <name> does not apply to disk.` `-Project`, `-Set` and `-Region` are refused by
+   the checks above, with the same words.
+2. **No `-Host`** fails with `agentspace: disk needs -Host <project>.`, with `<project>` written as
+   those nine characters, as the last check of the command line words it.
+3. **A platform that is not `windows/amd64`**, `linux/arm64` with no `-Platform` included, fails with
+   `agentspace: disk is for windows/amd64 hosts alone; give -Platform windows/amd64.`
+4. **More than one of `-Add`, `-Grow` and `-Remove`** fails with
+   `agentspace: disk takes one of -Add, -Grow and -Remove.`
+5. **`-GiB` with neither `-Add` nor `-Grow`** fails with
+   `agentspace: -GiB applies to disk's -Add and -Grow alone.`
+6. **`-Add` or `-Grow` without `-GiB`** fails with `agentspace: disk -Add needs -GiB <n>.` or
+   `agentspace: disk -Grow needs -GiB <n>.`, with `<n>` written as those three characters.
+7. **`-GiB` outside its range** fails: for `-Add`, 32 to 16384, with
+   `agentspace: -GiB MUST be from 32 to 16384 for disk -Add, not '<arg>'; the disk's speed needs 32 GiB or more.`,
+   since AWS allows 500 IOPS a GiB and a disk has 16,000; and for `-Grow`, 1 to 16384, with
+   `agentspace: -GiB MUST be from 1 to 16384 for disk -Grow, not '<arg>'.`
+8. **`-Confirm` without `-Remove`** fails with
+   `agentspace: -Confirm applies to disk's -Remove alone.`
+9. **`-Remove` without `-Confirm`** fails with
+   `agentspace: disk -Remove needs -Confirm <host name>:<letter>.`, with the last part written as
+   given here.
+10. **A `-Confirm` value that is not the disk's name**, compared byte for byte with
+    `<host name>:<letter>`, the letter in upper case, such as `xpired.windows-amd64:D`, fails with
+    `agentspace: -Confirm '<arg>' is not the disk's name, '<host name>:<letter>'; nothing was removed.`
 
 **`-Alias` is checked before anything but help and the usage errors runs**, for every command:
 1. **Given with any command but `up`**, the operator fails with `agentspace: -Alias applies to up
@@ -510,8 +559,9 @@ before the `-Alias` checks, so a line refused before v1.11 keeps its message: a 
    after check 5 and before any AWS call, so no line refused before v1.2 changes its message but
    a `deploy` line whose type is outside its platform's families.
 6. **From v0.12-T06: `-Confirm` given with any command but `retire`** fails with
-   `agentspace: -Confirm applies to retire alone.`, in the form of check 5's message (D104;
-   architect, 2026-11-28, for v0.12-T06, pins P1 and P21).
+   `agentspace: -Confirm applies to retire and disk alone.`, in the form of check 5's message (D104;
+   architect, 2026-11-28, for v0.12-T06, pins P1 and P21). Until v1.15 it read `agentspace: -Confirm
+   applies to retire alone.` (D206 E2); `disk`'s own checks, above, decide its `-Confirm`.
 7. **From v0.12-T06: `retire` without `-Confirm`** fails with
    `agentspace: retire needs -Confirm <host name>.`, with `<host name>` written as those eleven
    characters, in the form of check 4's message (architect, 2026-11-28, for v0.12-T06, pins P1
@@ -567,7 +617,7 @@ Every command but `ca` and `guard`, given neither `-Host` nor `-All`, fails with
 | `grow` | `agentspace: grow needs -Host <project>.` |
 
 `<project>` is written as those nine characters, in the form of check 4's message, which
-`provision` and `retire` meet first. **It is the last check of the command line, and renumbers
+`provision` and `retire` meet first, and `disk` by its own check 2. **It is the last check of the command line, and renumbers
 none**, so every line refused before v1.0-T04 keeps its message: `status -InstanceType m9g.xlarge`
 check 5's, `grow -GiB 0` `grow`'s, `up -Platform linux/amd64` check 4a's, and an `-Alias` refusal
 its own.
@@ -587,10 +637,10 @@ Nothing is started before these checks either, and none reads a file.
   AWS CLI inherit `up`'s stdin ([Requirements the prototype does not meet
   yet](#requirements-the-prototype-does-not-meet-yet)).
 - **Output of programs the operator runs is passed through as they write it**, for `deploy`,
-  `sync`, `bootstrap`, `provision`, `grow` and, from v1.11, `network`: the AWS CLI's
+  `sync`, `bootstrap`, `provision`, `grow`, from v1.11 `network` and from v1.15 `disk`: the AWS CLI's
   `cloudformation deploy` output,
-  `go build`'s, the host's `install.sh` lines, the bootstrap's output and `grow`'s `df` table
-  reach the operator's stdout or stderr as those programs wrote them. A caller MUST NOT parse
+  `go build`'s, the host's `install.sh` lines, the bootstrap's output, `grow`'s `df` table and the
+  one line of a host's disk step ([disk](#disk)) reach the operator's stdout or stderr as those programs wrote them. A caller MUST NOT parse
   that output; it is for a person.
 - **A pass-through call MUST return once the program it runs exits**, with everything that
   program wrote already passed through, as the bullet above says (architect, 2026-11-20, for
@@ -646,7 +696,7 @@ some cases
   v1.10 ([github-token](#github-token)), and `-Quiet` withholds every one of them, its link
   included, as it withholds a progress message.
 - **`-Quiet` suppresses progress messages and warnings.** Failures, `status`'s report, from v1.11
-  `region`'s listing ([region](#region)), and the `Host` line that `-All` prints before each host
+  `region`'s listing ([region](#region)), from v1.15 `disk`'s list ([disk](#disk)), and the `Host` line that `-All` prints before each host
   always print. `guard`'s progress lines are
   suppressed, and its log is not ([guard](#guard)). Output passed through from other
   programs is not affected by `-Quiet`. **Nor is the detail `AGENTSPACE_DIAGNOSTIC` asks for**
@@ -707,7 +757,7 @@ some cases
   `%SystemRoot%\System32\OpenSSH\ssh.exe` and `scp.exe`. It MUST NOT be found through `PATH`.
   Started from Git Bash, `PATH` finds MSYS's ssh, which runs the ProxyCommand through `/bin/sh`
   and mangles its Windows path (`exec: C:WindowsSystem32cmd.exe: not found`).
-- **So `deploy`, `up`, `sync`, `bootstrap`, `provision`, `status`, `grow` and `retire` MUST work
+- **So `deploy`, `up`, `sync`, `bootstrap`, `provision`, `status`, `grow`, `retire` and `disk` MUST work
   when the operator is started from Git Bash**, with or without `-Host` or `-All`.
   That is #0027's done-when, and this requirement closes it once the rewrite meets it.
 - **Source:** in the prototype only the token push's ssh and the CA key's scp are by full path;
@@ -732,7 +782,7 @@ Windows' execution-speed power throttling turned off** (D161 P1).
 
 | Program | Found as | Used by |
 |---|---|---|
-| Windows OpenSSH `ssh.exe`, `scp.exe` | `%SystemRoot%\System32\OpenSSH\`, by full path (#0027) | `sync`, `bootstrap`, `provision`, `grow`, the token push |
+| Windows OpenSSH `ssh.exe`, `scp.exe` | `%SystemRoot%\System32\OpenSSH\`, by full path (#0027) | `sync`, `bootstrap`, `provision`, `grow`, `disk`, the token push |
 | `ssh-keygen.exe` | `%SystemRoot%\System32\OpenSSH\ssh-keygen.exe` | `ca`; `sync`'s CA check; and `deploy`'s CA check and the operator's key and certificate ([How the operator reaches a host](#how-the-operator-reaches-a-host)). Like the CA's own steps, the key and the certificate MAY be made without starting it, by any tool that writes state.md's formats. **The product starts it for none of these**: it looks for the file, and makes and reads them itself. From v0.12-T06, `retire`'s `-F` and `-R` of a host's lines in agentspace's known-hosts file, always by this full path and through no seam, and never replaced by another tool ([retire](#retire), step 9; architect, 2026-11-28, for v0.12-T06, pins P6 and P18) |
 | AWS CLI v2 | `C:\Program Files\Amazon\AWSCLIV2\aws.exe`; when that file is missing, `aws` on `PATH`. The tunnel alone has no fallback ([The ProxyCommand](#the-proxycommand), step 6) | Every command but `ca`, and `retire` only for a host that has a record ([retire](#retire)); the ProxyCommand's tunnel |
 | Session Manager plugin | Found by the AWS CLI on `PATH`; the ProxyCommand puts `C:\Program Files\Amazon\SessionManagerPlugin\bin` first | The ProxyCommand's tunnel |
@@ -1027,7 +1077,7 @@ by a real host.
    home, the messages on stderr, the exit code, and that stdout is empty.
 6. **It runs `sync` or the ProxyCommand the same way**, adding a stand-in `scp`, or one whose
    tunnel exits at once. `sync`'s stand-ins see the calls of [sync's table](#sync), in its order,
-   and `grow`'s the one ssh of [grow](#grow); a stand-in that exits non-zero for one of them
+   `grow`'s the one ssh of [grow](#grow), and `disk`'s the one of [disk](#disk); a stand-in that exits non-zero for one of them
    reaches that step's failure message.
 7. **It runs a command with `-Host <project>` or `-All` the same way**, with the registry of step 2
    holding the hosts it names: the stand-ins see that host's stack name and instance ID, and the
@@ -1097,13 +1147,13 @@ names](#a-hosts-platform-and-its-names)).
 | `%USERPROFILE%\.agentspace\regions.json`, and its temporary file | From v1.11 `region` and `network`; from v1.11 a stack deploy that creates a host, for the current region and its network (D183 R1, R2) | From v1.11 `region -Set`, which writes `current` alone, and `network`, which adds its region's network; `scripts/set-v111-us-east-2-zones.ps1`, once, for `us-east-2`'s network made before v1.11 (D184 L4) | The regions file: the current region, the one a new host is made in, and each region's network, its VPC and one subnet per zone, never printed (D183 R1, R3; [state.md, The regions file](state.md#the-regions-file)) |
 | `%USERPROFILE%\.agentspace\localswim-pushed.sha256` and `localswim-pushed.json` | Nothing, from v1.0-T05 | Nothing, from v1.0-T05 | v0.06's root push stamp, no host's: no program reads or writes either, and one left behind stays as it is (D128; [The stamp](#the-stamp)) |
 | `%USERPROFILE%\.agentspace\hosts\<host folder>\localswim-pushed.json` | `up` | `up`, `sync`; removed by `retire` | A host's push stamp, every host's (D50, D128; [state.md, A host's folder](state.md#a-hosts-folder)) |
-| `%USERPROFILE%\.agentspace\hosts\<host folder>\id_ed25519`, its `.pub`, and `id_ed25519-cert.pub` | The ssh client, through the host's operator alias | Every command given `-Host`, or `-All`, but `retire` ([How the operator reaches a host](#how-the-operator-reaches-a-host)); removed by `retire` ([retire](#retire), step 9) | The operator's own key for that host, and its one-hour certificate (D47; [state.md, A host's folder](state.md#a-hosts-folder)). Whether the key's folder holds the public half as `id_ed25519.pub` is state.md's |
-| `%USERPROFILE%\.agentspace\hosts\<host folder>\provision.log`, `provision.lock` | People and checks; `provision`; from v0.09 `deploy`, which holds the lock for its life as a run does, creating the lock and its folder when missing (architect, 2026-11-23, for v0.09-T01, pin P34); from v0.12-T06 `retire`, which holds the lock for its life in the same way ([retire](#retire), step 3); the driver and `guard`, which try the lock, `guard` without creating it or its folder; from v1.2 `up` and the ProxyCommand's `up`, which try it as `guard` does, without creating it or its folder, before they start a stopped host, and hold nothing ([up](#up), step 1a; D138, O1; #0342) | `provision` alone, which opens the log itself and writes every line of it, its own lines alone (architect, 2026-11-21, for v0.07-T03); the driver makes the host's folder before a start, and never opens the log (P14, architect, 2026-11-20, for v0.07-T01); `retire` removes the log, then releases the lock and removes its file, then the folder when it is empty ([retire](#retire), steps 9 and 11; architect, 2026-11-28, for v0.12-T06, pin P17) | The provisioning run's log and its lock, held for the run's life ([provision](#provision); [state.md, A host's folder](state.md#a-hosts-folder)) |
+| `%USERPROFILE%\.agentspace\hosts\<host folder>\id_ed25519`, its `.pub`, and `id_ed25519-cert.pub` | The ssh client, through the host's operator alias | Every command given `-Host`, or `-All`, but `retire`, and but `disk` when it reaches no host ([How the operator reaches a host](#how-the-operator-reaches-a-host)); removed by `retire` ([retire](#retire), step 9) | The operator's own key for that host, and its one-hour certificate (D47; [state.md, A host's folder](state.md#a-hosts-folder)). Whether the key's folder holds the public half as `id_ed25519.pub` is state.md's |
+| `%USERPROFILE%\.agentspace\hosts\<host folder>\provision.log`, `provision.lock` | People and checks; `provision`; from v0.09 `deploy`, which holds the lock for its life as a run does, creating the lock and its folder when missing (architect, 2026-11-23, for v0.09-T01, pin P34); from v0.12-T06 `retire`, which holds the lock for its life in the same way ([retire](#retire), step 3); from v1.15 `disk`, but for its list, in the same way ([disk](#disk)); the driver and `guard`, which try the lock, `guard` without creating it or its folder; from v1.2 `up` and the ProxyCommand's `up`, which try it as `guard` does, without creating it or its folder, before they start a stopped host, and hold nothing ([up](#up), step 1a; D138, O1; #0342) | `provision` alone, which opens the log itself and writes every line of it, its own lines alone (architect, 2026-11-21, for v0.07-T03); the driver makes the host's folder before a start, and never opens the log (P14, architect, 2026-11-20, for v0.07-T01); `retire` removes the log, then releases the lock and removes its file, then the folder when it is empty ([retire](#retire), steps 9 and 11; architect, 2026-11-28, for v0.12-T06, pin P17) | The provisioning run's log and its lock, held for the run's life ([provision](#provision); [state.md, A host's folder](state.md#a-hosts-folder)) |
 | `%USERPROFILE%\.agentspace\guard.log` | People | `guard` alone, a line at a time; created at its first line | The guard's log: one line per host per stop, unexplained host or failure, and one per failure of the run itself ([guard](#guard); [state.md, The guard's log](state.md#the-guards-log)) |
 | `<state folder>\release.log` | People | From v1.08 `down -Unleased` alone of the operator's commands, one line as it ends, through the EC2 driver's writer; created at its first line, but never its folder ([down](#down)). The lease CLI's `release` writes its own lines there | The release log: how each release ended its connections and, from v1.08, how each stop that `down -Unleased` was asked for ended ([state.md, The release log](state.md#the-release-log)) |
 | `%USERPROFILE%\.agentspace\guard.lock` | The keeper, which tries it before it starts a guard (P3, architect, 2026-11-21, for v0.08-T01) | `guard`, which holds it for its run's life; created if missing, never deleted | The guard's lock ([guard](#guard); [state.md, The guard's lock](state.md#the-guards-lock)) |
 | `%USERPROFILE%\.agentspace\start.log` | People | The ProxyCommand, and `up`, `sync`, `deploy` (in its `sync` step), `bootstrap` and `provision`, one line right before each `ec2 start-instances` they ask for, created at the first line; never read by a program (D171 G3, D172 K12; E1.08-T02-S01) | The start log: the time, the host's name, the program, the kind of alias, whether the call was nested, and the image names of the processes above the program. A line that cannot be written is dropped, and the start goes on ([state.md, The start log](state.md#the-start-log)) |
-| `<ssh folder>\agentspace.d\<host alias>` | The ssh client | Every command given `-Host`, or `-All`, but `retire`, which removes it ([retire](#retire), step 9) | The host's operator alias ([state.md, A host's operator alias](state.md#a-hosts-operator-alias)) |
+| `<ssh folder>\agentspace.d\<host alias>` | The ssh client | Every command given `-Host`, or `-All`, but `retire`, which removes it ([retire](#retire), step 9), and but `disk` when it reaches no host ([disk](#disk)) | The host's operator alias ([state.md, A host's operator alias](state.md#a-hosts-operator-alias)) |
 | `%USERPROFILE%\.agentspace\known_hosts`, and `known_hosts.old` beside it | The ssh client, through a host alias; `retire`'s `ssh-keygen -F` | The ssh client, never the operator (D47), but for the lines of a host `retire` removes, through `ssh-keygen -R`, which leaves `known_hosts.old` and which `retire` then removes (D104; architect, 2026-11-28, for v0.12-T06, pins P6 and P18) | The host keys of every host, each under its `<host alias>` ([state.md, Agentspace's host keys](state.md#agentspaces-host-keys)) |
 | `%USERPROFILE%\.agentspace\ca\agentspace_ca` | `ca`, `sync`; `deploy` and every command that signs the operator's certificate | `ca`, once | The CA's private key (D17), one for every host (D50) |
 | `%USERPROFILE%\.agentspace\ca\agentspace_ca.pub` | `ca`, `sync`; `deploy`, when it creates a host's stack | `ca`, once | The CA's public key, which `sync` sends to every host, and `deploy -Host` passes as `CaPublicKey` to every stack it creates |
@@ -1211,7 +1261,7 @@ settles [Q10](#open-questions) here, and keeper.md's [Q3, Q8 and Q10](keeper.md#
 |---|---|---|---|---|
 | `agentspace.exe` | The lease CLI, run as `agentspace` | [lease-api.md](lease-api.md) | Console program | `AGENTSPACE_CMD` |
 | `agentspace` | The lease CLI's wrapper for Git Bash and other POSIX shells: it runs `agentspace.exe` from its own folder with its arguments unchanged and MSYS path conversion off, as [lease-api.md, The program](lease-api.md#the-program) allows | lease-api.md | POSIX `sh` script, no extension, with LF line ends and `#!/bin/sh` as its first line, which is what makes Git Bash run a file with no extension | None |
-| `agentspace-operator.exe` | The operator: `deploy`, `up`, `sync`, `bootstrap`, `provision`, `ca`, `down`, `status`, `grow`, `guard`, `retire`, `github-token` and, from v1.11, `region` and `network` | [Command line](#command-line) | Console program | `AGENTSPACE_OPERATOR_CMD` |
+| `agentspace-operator.exe` | The operator: `deploy`, `up`, `sync`, `bootstrap`, `provision`, `ca`, `down`, `status`, `grow`, `guard`, `retire`, `github-token`, from v1.11 `region` and `network`, and from v1.15 `disk` | [Command line](#command-line) | Console program | `AGENTSPACE_OPERATOR_CMD` |
 | `agentspace-ssh-proxy.exe` | The ProxyCommand | [The ProxyCommand](#the-proxycommand) | Console program | `AGENTSPACE_SSH_PROXY_CMD` |
 | `agentspace-keeper.exe` | The keeper | [keeper.md, Command line](keeper.md#command-line) | Console program | `AGENTSPACE_KEEPER_CMD` |
 | `agentspace-keeper-task.exe` | The keeper task's launcher, which the logon task runs | [keeper.md, The task's launcher](keeper.md#the-tasks-launcher) | Windows program, with no console | None |
@@ -1452,7 +1502,8 @@ P36).
   which it creates new, never reusing a folder that exists. A name that exists is drawn again.
 - **One folder per command line**: a command's steps share it, so `deploy`'s `sync` step and
   `provision`'s `deploy` and `sync` steps write into their command's folder. A command that sends
-  no file (`up`, `bootstrap`, `ca`, `down`, `status`, `grow`, and from v1.11 `region`) makes none,
+  no file (`up`, `bootstrap`, `ca`, `down`, `status`, `grow`, from v1.11 `region` and from v1.15 `disk`)
+  makes none,
   and nor does the ProxyCommand.
 - **It is made just before its first file is written**, and removed, with everything in it, as the
   command ends, whether it succeeded or failed. A folder that cannot be removed then is left, and
@@ -1971,7 +2022,9 @@ Every other such command does these, in this order, once per command, except tha
 does them for its `sync`, its `bootstrap` and its second `sync` ([provision](#provision), steps 6 and 7):
 - **Before its first ssh or scp to the host**, for a command that reaches it: `sync`, `bootstrap`,
   `grow` (before its online step, or after its step 2 when the host is not running), a person's
-  `up` (before its push), and `deploy` and `provision` through their `sync` step.
+  `up` (before its push), and `deploy` and `provision` through their `sync` step. **From v1.15 `disk`
+  does them before its one ssh, and only then** (D206 E3): its list, and a `-Remove` of a disk that is
+  attached to no running host, reach no host, sign nothing and write no alias.
 - **After its own work**, for `status` and `down`, which reach no host over SSH: after the five
   lines are printed, or the stop is requested, so a CA that fails its check never keeps a person
   from seeing or stopping a host. A failure there fails the command, exit 1, and the stop already
@@ -2288,7 +2341,7 @@ Windows spec's choice it rests on (N3 to N23; architect, 2026-11-26, for v0.12-T
 |---|---|---|---|
 | **Its image parameter**: the `ImageId` a stack that `deploy` creates is given | The Ubuntu 26.04 LTS **`server-minimal`** `arm64` image that Canonical's public Systems Manager parameter `/aws/service/canonical/ubuntu/server-minimal/26.04/stable/current/arm64/hvm/ebs-gp3/ami-id` names (D183 M1), read exactly as `linux/amd64`'s is: one `ssm get-parameter --name <parameter>` (JSON), once, as the stack is created, and passed as `ImageId=<image>`; never passed again, so an update keeps its previous value and a live host keeps its image; the same two failure messages, and the image ID in no printed line. The full image's parameter (D111) is kept beside it in `agentspace-platforms`, as `LINUX_ARM64_FULL_IMAGE`, so a return to the full image is one line (D183 M2). **A build that names the minimal image MUST NOT be installed on the laptop before the keeper's live gate on a throwaway `linux/arm64` host has passed** (D183 M4; D184 L5, L6): until then the installed programs keep making new hosts from the full image. **A gate that fails MUST return this setting to `LINUX_ARM64_FULL_IMAGE` before any install** (D183 M2, M4). It replaces the template's default image, which named an image of one region only and is removed ([The stack](#the-stack); D111; D183 M1 to M4; dev lead, 2026-11-28, for v1.0-T00, pins L2 and L5) | The Ubuntu 26.04 LTS **`server-minimal`** `amd64` image that Canonical's public Systems Manager parameter `/aws/service/canonical/ubuntu/server-minimal/26.04/stable/current/amd64/hvm/ebs-gp3/ami-id` names (D183 M1), read with `ssm get-parameter` once, as the stack is created, and passed as `ImageId=<image>`; never passed again, so an update keeps its previous value and a live host keeps its image (architect, 2026-11-26, for v0.12-T01, pin P43). The full image's parameter (D91's reading, D94) is kept beside it in `agentspace-platforms`, as `LINUX_AMD64_FULL_IMAGE`, so a return to the full image is one line (D183 M2). **A build that names the minimal image MUST NOT be installed on the laptop before the keeper's live gate on a throwaway `linux/arm64` host has passed**, which stands for `linux/amd64` too (D183 M4; D184 L5, L6). **A gate that fails MUST return this setting to `LINUX_AMD64_FULL_IMAGE` before any install** (D183 M2, M4) | The Windows Server 2025 Datacenter English Full Base image (D97) that Amazon's public Systems Manager parameter `/aws/service/ami-windows-latest/Windows_Server-2025-English-Full-Base` names, read and passed exactly as `linux/amd64`'s is: input, the parameter's name; output, `ImageId=<image>`; failure, `deploy`'s step 3 messages for a failed or malformed read, before any call that changes anything (pin P43) |
 | **A new stack's instance type, when `deploy` is given no `-InstanceType`** (architect, 2026-11-26, for v0.12-T01, pin P41) | None: the template's default, `m9g.xlarge`, `m`'s type in the `linux/arm64` map, applies, as before v0.12 | `m8a.xlarge`, `m`'s type in the EC2 driver's `linux/amd64` map (D94; [driver.md, Sizes and instance types](driver.md#sizes-and-instance-types)), passed as `InstanceType=m8a.xlarge` | `m8a.xlarge`, `m`'s type in the EC2 driver's `windows/amd64` map (D94, D101), passed as `InstanceType=m8a.xlarge`, last, as on `linux/amd64` |
-| **A new stack's other creation parameters**, after `ImageId=<image>` and before `InstanceType` (N3) | None | None | `RootVolumeGiB=30`, the Windows image's own minimum (D97), then `HostOs=windows`, which picks the template's Windows first boot ([The template's Windows first boot](#the-templates-windows-first-boot)); each one argument. No failure of its own: a template that lacks `HostOs` fails `cloudformation deploy`, as any parameter it does not know does |
+| **A new stack's other creation parameters**, after `ImageId=<image>` and before `InstanceType` (N3) | None | None | `RootVolumeGiB=64` from v1.15 (D206 E1), `30`, the Windows image's own minimum, before it (D97), then `HostOs=windows`, which picks the template's Windows first boot ([The template's Windows first boot](#the-templates-windows-first-boot)); each one argument. No failure of its own: a template that lacks `HostOs` fails `cloudformation deploy`, as any parameter it does not know does |
 | **Its first-boot user data** | The template's, unchanged: it updates and upgrades packages, installs `git`, `tmux`, `jq`, `ripgrep` and `unzip`, adds `SshPublicKey` for `ubuntu`, and installs `CaPublicKey` with its sshd drop-in when it is not empty ([The stack](#the-stack)) | The same, since it names no architecture (D94) | The template's Windows branch, which `HostOs=windows` picks, run once by EC2Launch under Windows PowerShell 5.1 as SYSTEM ([The template's Windows first boot](#the-templates-windows-first-boot)). The operator passes nothing else for it |
 | **Its bootstrap** | `box/bootstrap.sh`, carried in the operator, sent on one ssh's stdin and run by bash as `ubuntu` ([bootstrap](#bootstrap)) | The same (D94) | `box/windows/bootstrap.ps1`, carried in the operator: copied with one `scp` into the login user's home as `.agentspace-bootstrap.ps1`, then run under Windows PowerShell 5.1 with `-File` by one ssh, which removes the copy and exits with the script's status, never sent on stdin (finding 5 of the spike). A failed copy or a non-zero exit fails with `bootstrap`'s own message ([bootstrap on a Windows host](#bootstrap-on-a-windows-host)) |
 | **Its sync** | `box/system` and the CA's public key staged at `.agentspace-system` in the login user's home (D181 H8) and installed by its `install.sh` as root, the patch wait, `CLAUDE.md` copied to `~/.claude/CLAUDE.md`, Codex's rules joined into `~/.codex/AGENTS.md` by `/usr/local/bin/agentspace-codex-rules 2>/dev/null` (D197 R3), the localswim CLI built with `GOOS=linux` and `GOARCH=arm64` into `localswim-linux-arm64` and installed at `/usr/local/lib/localswim/localswim`, then the push ([sync](#sync)); the install warnings file a provisioning run's `resync` copies back, `/var/lib/agentspace/install-warnings` (D138 S1; [provision](#provision), step 7) | The same, but the localswim CLI is built with `GOARCH=amd64` into `localswim-linux-amd64` (D94) | `box/windows` and the CA's public key staged at `.agentspace-system` in the login user's home and installed by its `install.ps1`, the patch wait, `CLAUDE.md` copied to `.claude/CLAUDE.md` in that home, the localswim CLI built with `GOOS=windows` and `GOARCH=amd64` into `localswim-windows-amd64.exe` and installed at `C:\ProgramData\agentspace\localswim\localswim.exe`, then the push: Linux's rows but 6a, each with the same message and failure as Linux's ([sync on a Windows host](#sync-on-a-windows-host)); no command for Codex's rules (D97); the install warnings file a provisioning run's `resync` copies back, from v1.15, `C:/ProgramData/agentspace/install-warnings` (D138 S1; #0551) |
@@ -2300,6 +2353,7 @@ Windows spec's choice it rests on (N3 to N23; architect, 2026-11-26, for v0.12-T
 | **Its GPU setup** (from v1.15; D206 N2, N3; [The GPU setup](#the-gpu-setup)): for each part, the command that checks it and the command that installs it, and the commands that make the restart's mark, ask for the restart and ask whether the mark is still there | None | None | Each part's script under PowerShell 7 by its full path, inside a command that exits 0 whatever the script's exit code and prints `agentspace-result <code> <line>`; the mark, the volatile registry key `HKLM\SOFTWARE\agentspace-restart`; and `shutdown.exe /r /t 5` by its full path. Each is sent to Run Command as a JSON value of `--parameters`, as the patch check is |
 | **Its horizon command**, the guard's send (N7) | Writes `/run/agentspace/lease-horizon` ([guard](#guard), step 7) | The same | Writes `C:\ProgramData\agentspace\lease-horizon` as the digits and an LF, or the digits alone, never with a CR, with `[IO.File]::WriteAllText` and the exact bytes (architect, 2026-11-26, for v0.12-T02, pin P12; [The horizon on a Windows host](#the-horizon-on-a-windows-host)). It is sent to Run Command as a JSON value of `--parameters`, `{"commands":["<command>"]}`, never the shorthand `commands=`, so its brackets, commas and quotes reach the host whole (architect, 2026-11-26, for v0.12-T02, pin P17). Its failure is the guard's failed send, as on Linux |
 | **Its online grow**, `grow`'s remote step (N4) | Grows the root partition and filesystem ([grow](#grow), step 3) | The same | Extends the `C:` partition, and its NTFS filesystem with it, to the largest size it supports ([grow on a Windows host](#grow-on-a-windows-host)) |
+| **Its disk step**, `disk`'s remote step (from v1.15; D206 E2, E4) | None: it fails as not built, and `disk` is refused before it | The same | Runs `C:\ProgramData\agentspace\agentspace-disk.ps1` under PowerShell 7 by its full path, `C:\Program Files\PowerShell\7\pwsh.exe`, and exits with its code: `-SetUp -Volume <vol> -Letter <letter> -GiB <n>`, or `-Release -Volume <vol>` ([disk on a Windows host](#disk-on-a-windows-host)). A volume ID not of the form `vol-<hex>` or a letter that is not D to G is refused before any text is made. A host without the script answers with one line, `agentspace-disk.ps1 is not on this host; run agentspace-operator sync first`, and exit 1 |
 | **Its push's zone and remote half** (N17, N23) | An IANA name, converted from the laptop's zone ([The time zone](#the-time-zone)); the half of [What the host does](#what-the-host-does) in a POSIX shell | The same | The laptop's Windows zone ID itself, checked by its own pattern and never converted (D96); the same half under Windows PowerShell 5.1, the zone set with `Set-TimeZone` ([The token push to a Windows host](#the-token-push-to-a-windows-host)) |
 
 - **What the seam leaves shared, on every platform:** the command line and its checks; the host
@@ -2777,18 +2831,20 @@ operator <command> [-Host <project> | -All] [-Platform <os/arch>] [-GiB <n>] [-A
 operator github-token -Project <project> [-Remove] [-Quiet]
 operator region [-Set <region>] [-Quiet]
 operator network -Region <region> [-Quiet]
+operator disk -Host <project> -Platform windows/amd64 [-Add <letter> -GiB <n> | -Grow <letter> -GiB <n> | -Remove <letter> -Confirm <host name>:<letter>] [-Quiet]
 operator -h | --help
 ```
 
-**Help** (v1.11's change to it, `region`, `network`, `-Set` and `-Region`, E1.11-T01-S02's text under D183 R4; v1.10's change to it, `github-token`, `-Project` and `-Remove`, E1.10-T01-S04's text under D181 G4; v0.12-T06's change to it, `retire` and `-Confirm`, E0.12-T06-S01's text, under the architect's rulings, 2026-11-28, for v0.12-T06, pins P1 and P11; architect, 2026-11-21, for v0.08-T01, as every help text v0.08 changes or adds is; v0.07's were for v0.07-T01; v0.09's change to it, and to `deploy`'s and `provision`'s, are architect, 2026-11-23, for v0.09-T01, pin P25; v0.12's change to it, and to the help of `deploy`, `up`, `sync`, `bootstrap`, `provision`, `down`, `status` and `grow`, written in E0.12-T01-S04 for the behaviour the architect ruled, 2026-11-26, for v0.12-T01, pins P9, P39 and P41 (the help's wording settled by the dev lead's review under a delegation, architect, 2026-11-26, for v0.12-T01, pin P53)):
+**Help** (v1.15's change to it, `disk`, `-Add`, `-Grow` and `-Remove <letter>`, E1.15-T01-S03's text under D206 E2; v1.11's change to it, `region`, `network`, `-Set` and `-Region`, E1.11-T01-S02's text under D183 R4; v1.10's change to it, `github-token`, `-Project` and `-Remove`, E1.10-T01-S04's text under D181 G4; v0.12-T06's change to it, `retire` and `-Confirm`, E0.12-T06-S01's text, under the architect's rulings, 2026-11-28, for v0.12-T06, pins P1 and P11; architect, 2026-11-21, for v0.08-T01, as every help text v0.08 changes or adds is; v0.07's were for v0.07-T01; v0.09's change to it, and to `deploy`'s and `provision`'s, are architect, 2026-11-23, for v0.09-T01, pin P25; v0.12's change to it, and to the help of `deploy`, `up`, `sync`, `bootstrap`, `provision`, `down`, `status` and `grow`, written in E0.12-T01-S04 for the behaviour the architect ruled, 2026-11-26, for v0.12-T01, pins P9, P39 and P41 (the help's wording settled by the dev lead's review under a delegation, architect, 2026-11-26, for v0.12-T01, pin P53)):
 
 ```
-Usage: agentspace-operator <command> [-Host <project> | -All] [-Platform <os/arch>] [-GiB <n>] [-Alias <alias>] [-InstanceType <type>] [-Confirm <host name>] [-Unleased] [-Project <project>] [-Remove] [-Set <region>] [-Region <region>] [-Quiet] [--help]
+Usage: agentspace-operator <command> [-Host <project> | -All] [-Platform <os/arch>] [-GiB <n>] [-Alias <alias>] [-InstanceType <type>] [-Confirm <host name>] [-Unleased] [-Project <project>] [-Remove] [-Set <region>] [-Region <region>] [-Add <letter>] [-Grow <letter>] [-Quiet] [--help]
 
 Manages agentspace's hosts from the laptop: each host's stack, its power, its
 system files and toolchain, the SSH CA they trust, the localswim Bot token
-and each project's GitHub token they use, and the region and network new
-hosts are made in. A project has a host on each platform it uses. Every
+and each project's GitHub token they use, the region and network new hosts are
+made in, and the disks a project adds to its Windows host. A project has a
+host on each platform it uses. Every
 command but ca, guard, github-token, region and network names its host with
 -Host, or every host with -All.
 
@@ -2814,6 +2870,8 @@ Commands:
   region     Show the current region and the regions with a network, or
              set the current region
   network    Make agentspace's network in a region that has none
+  disk       List, add, grow or remove the disks a project adds to its
+             Windows host
 
 Parameters:
   -Host <project>  The project whose host to act on; every command but ca
@@ -2822,27 +2880,32 @@ Parameters:
                    With -Host: that host's platform, linux/arm64 (default),
                    linux/amd64 or windows/amd64; ca, guard and -All take none
   -All             For status, down and sync: every host, one at a time
-  -GiB <n>         For grow: the GiB to add (default 2)
+  -GiB <n>         For grow: the GiB to add (default 2); for disk -Add: the
+                   new disk's size; for disk -Grow: the GiB to add
   -Alias <alias>   For up: the SSH host alias the token push uses
                    (default: the host's own)
   -InstanceType <type>
                    For deploy: the instance type to give the host
   -Confirm <host name>
-                   For retire: the host's name, typed out
+                   For retire: the host's name, typed out; for disk
+                   -Remove: <host name>:<letter>
   -Unleased        For down: stop the host only if no live lease of the
                    project on its platform exists and no run is making it
   -Project <project>
                    For github-token: the project whose GitHub token to store
                    or remove
   -Remove          For github-token: remove the project's token
+  -Remove <letter> For disk: the disk to remove, with everything on it
   -Set <region>    For region: the region new hosts are made in
   -Region <region> For network: the region to make the network in
-  -Quiet           Print no progress or warnings; failures and status
-                   still print
+  -Add <letter>    For disk: the disk to make, D, E, F or G
+  -Grow <letter>   For disk: the disk to grow
+  -Quiet           Print no progress or warnings; failures, status and
+                   disk's list still print
   -h, --help       Print this help, or a command's, and exit
 
 The operator's own messages go to stderr; deploy, sync, bootstrap, provision,
-grow and network pass other programs' output through. up writes nothing to
+grow, network and disk pass other programs' output through. up writes nothing to
 stdout, so it is safe in an SSH ProxyCommand. github-token prints its link
 and its result to stdout. A GitHub token on the command line is refused, by
 every command.
@@ -3127,7 +3190,7 @@ names no way to remove it at all.
      platform's type from [the platform seam](#the-platform-seam) otherwise, `m8a.xlarge` on
      `linux/amd64` (architect, 2026-11-26, for v0.12-T01, pins P41 and P43); on `linux/arm64`, a new
      stack's `InstanceType` is passed only with `-InstanceType`, as before. Such a stack's `RootVolumeGiB` is the
-     template's default as on `linux/arm64`; **on `windows/amd64`, `RootVolumeGiB=30` and
+     template's default as on `linux/arm64`; **on `windows/amd64`, `RootVolumeGiB=64` (D206 E1; `30` until v1.15) and
      `HostOs=windows` follow `ImageId=<image>`, in that order, before `InstanceType`** (D97; the
      seam's Windows column; N3; architect, 2026-11-26, for v0.12-T02, pin P16).
    - **A host's stack it updates:** every parameter keeps its previous value, as
@@ -5576,6 +5639,9 @@ every command ([Command line](#command-line)).
 
 **A volume never shrinks**, and EBS allows one change per volume every 6 hours.
 
+**`grow` changes the root volume alone.** The disks a project adds to its Windows host are
+[disk](#disk)'s, `disk -Grow` among them (D206 E2).
+
 **Stdout:** the remote step's stdout. **Stderr:** its stderr, the messages above, and the nested
 ProxyCommand's lines, `The host is ready.` among them
 ([Every ssh runs the ProxyCommand](#every-ssh-runs-the-proxycommand)). **Exit codes:** 0 and 1.
@@ -6095,7 +6161,8 @@ this section's plain text.
   P1). **`-Platform <os/arch>` is optional, and picks the project's
   host on that platform**, `linux/arm64` without it, exactly as for every other command
   ([Command line](#command-line); pin P1).
-- **`-Confirm <host name>` is required**, and is `retire`'s alone (pin P1): `retire` without it is
+- **`-Confirm <host name>` is required**, and is `retire`'s and, with another value, `disk`'s alone
+  (pin P1; D206 E2): `retire` without it is
   refused by host check 7, and any other command given it by host check 6
   ([Command line](#command-line)). **The argument after `-Confirm` is its value, whatever it looks
   like**, as for `-Alias`, so `-Confirm -x` gives it the value `-x`.
@@ -6126,11 +6193,14 @@ with no record having nothing to retire.
 #### Its steps
 
 **Every refusal D104 names comes before any call to AWS, and changes no file** (D104; pin P3): the
-confirmation, a held `provision.lock` and a live lease. **The one exception is step 3's**:
-a refusal at step 4 MAY leave the host's folder and its `provision.lock`, which step 3 makes when
+confirmation, a held `provision.lock` and a live lease. **From v1.15 a `windows/amd64` host has one
+more, step 4a's, whose one `ec2 describe-volumes` is the only call to AWS before the first change**
+(D206 E5): a host that still has a disk of its own, or whose disks cannot be read. It changes no file
+either. **The one exception is step 3's**:
+a refusal at step 4 or 4a MAY leave the host's folder and its `provision.lock`, which step 3 makes when
 they are missing, as a `deploy` refused after it took its lock does (architect, 2026-11-28, for
 v0.12-T06, pin P25). The first change is step 5's
-removal of the record's `instance_type`, made only once all three have passed (pin P16). `<stack>`
+removal of the record's `instance_type`, made only once every one of them has passed (pin P16). `<stack>`
 is the host's record's `stack`, and `<host alias>` its operator alias and host-key name,
 `agentspace-host.<host name>` ([A host's platform and its names](#a-hosts-platform-and-its-names)).
 
@@ -6184,6 +6254,20 @@ is the host's record's `stack`, and `<host alias>` its operator alias and host-k
    - **Only the leases of that one state folder count**, as for the guard ([What the guard can
      race](#what-the-guard-can-race)): a person who keeps leases under another state folder runs
      `retire` with it set.
+   - **Step 4a, from v1.15, on `windows/amd64` alone: refuses a host that still has a disk a project
+     added** ([disk](#disk); D206 E5). Once step 4 has found no live lease, **it releases the lease
+     state lock**, since no call to AWS is made under it, and reads the host's disks with [disk](#disk)'s
+     one `ec2 describe-volumes`, in the host's region. **Any disk refuses `retire`**, exit 1, with
+     `agentspace: Host '<host name>' still has disk <letter>: (<n> GiB), so it is not retired. Remove it first with 'agentspace-operator disk -Host <project> -Platform windows/amd64 -Remove <letter> -Confirm <host name>:<letter>'.`
+     With more than one it names each, in the order of their letters, as
+     `still has disks D: (200 GiB) and E: (64 GiB)` or, of three, `disks D: (<n> GiB), E: (<n> GiB) and F: (<n> GiB)`,
+     and its command names the first. **A read that fails refuses `retire` too**, with the call's own
+     failure ([AWS failures](#aws-failures)) or its `Unexpected answer` message: a read that failed
+     MUST NOT be taken for a host with no disk. **Why it is refused**: a disk is no part of the
+     host's stack, so the stack's delete would leave it in AWS, paid for and with nothing on the
+     laptop that names it. **Then step 4 is made again**, whole, in the hold of the lease state lock
+     that step 5 needs, so a lease made during the read refuses `retire` as any live lease does. A
+     Linux host has no such disk, and its `retire` makes the calls it made before v1.15.
 5. **With no live lease, removes the record's `instance_type`, in the same hold of the lease state
    lock** (pin P16): it takes `hosts.lock` within the lease state lock, in the order of the locks
    ([state.md, The order of the locks](state.md#the-order-of-the-locks)), re-reads the registry,
@@ -6348,7 +6432,7 @@ rerun after a success has nothing to retire.
 
 | Failure | What it leaves | A rerun |
 |---|---|---|
-| Any refusal of the command line, steps 2 to 4, or a lock or write failing at step 5 | Nothing changed, the host and its files as they were, but for the host's folder and `provision.lock` when step 3 made them and step 4 refused (pin P25) | Runs whole, once the cause is gone |
+| Any refusal of the command line, steps 2 to 4a, or a lock or write failing at step 5 | Nothing changed, the host, its disks and its files as they were, but for the host's folder and `provision.lock` when step 3 made them and step 4 or 4a refused (pin P25) | Runs whole, once the cause is gone |
 | Step 6 or 7 failing, a sign-in that has expired included, or step 6's `_IN_PROGRESS` refusal | The stack as it was; the record without its `instance_type` (step 5), every file kept. A lease made meanwhile answers `pending`, and its run records the type again: that costs one run (pin P16) | Reads the stack again and deletes it |
 | Step 8's `DELETE_FAILED`, its other status, its deadline, or a failed check | The stack `DELETE_FAILED` or still being deleted; the record without its type, every file kept | Step 6 finds `DELETE_FAILED` and asks the delete again, which CloudFormation tries again; or finds `DELETE_IN_PROGRESS` and waits; or finds it gone and goes to step 9 |
 | Step 9 failing at a file | The stack gone; the files before that one removed; the record kept | Step 6 finds no stack, and step 9 removes the rest |
@@ -6376,7 +6460,8 @@ by its holder (D104).
 - **It never signs a certificate, makes a key or writes an alias**, though it names a host:
   every other command given `-Host` does ([How the operator reaches a
   host](#how-the-operator-reaches-a-host)), and `retire` removes them. **It never reads the host's
-  instance ID**, makes no `ec2` or `ssm` call, and starts no `ssh` or `scp`.
+  instance ID**, makes no `ssm` call and no `ec2` call but step 4a's one read, and starts no `ssh` or
+  `scp`. **It never removes a disk a project added**, which `disk -Remove` alone does (D206 E5).
 
 #### Its streams, exit codes and help
 
@@ -6424,8 +6509,10 @@ that platform makes a new host.
 
 Refuses, before any AWS call, a host with a live lease of its project on
 its platform, and a host that a provisioning run or a deploy is working
-on. A host with no record has nothing to retire. Run it again to
-finish a retire that stopped part way.
+on. It then reads a windows/amd64 host's own disks, the one AWS call before
+its first change, and refuses a host that still has one, or whose disks
+cannot be read; disk -Remove removes one. A host with no record has nothing
+to retire. Run it again to finish a retire that stopped part way.
 
 Exit codes: 0 retired, or nothing to retire; 1 failure.
 ```
@@ -6788,6 +6875,185 @@ zones alone, and its failures count what is wrong. The deploy's passed-through o
 CLI's own, and names the stack alone. **A person runs it once per region**, before the first host is
 made there; `us-east-2`'s network, made by hand before v1.11, is recorded by
 `scripts/set-v111-us-east-2-zones.ps1` instead (D184 L4; [state.md, The regions file](state.md#the-regions-file)).
+
+### disk
+
+```
+operator disk -Host <project> -Platform windows/amd64 [-Add <letter> -GiB <n> | -Grow <letter> -GiB <n> | -Remove <letter> -Confirm <host name>:<letter>] [-Quiet]
+```
+
+**Lists, adds, grows or removes the disks a project adds to its Windows host** (D206 E2 to E6; from
+E1.15-T01-S03, #0546). `C:` is the host's root volume, 64 GiB at its start, for Windows and its tools;
+a project's own data and tools go on disks of its own, up to four, `D:`, `E:`, `F:` and `G:`. Each is
+an EBS volume of its own, no part of the host's stack, encrypted, `gp3` at 16,000 IOPS and 1,000
+MiB/s. **It stays when the host stops, resizes or is patched, and only `disk -Remove` deletes it.**
+`disk` is a person's command, or the keeper's for a project that asks: no agentspace program starts
+it.
+
+**Help** (E1.15-T01-S03's text, under D206 E2):
+
+```
+Usage: agentspace-operator disk -Host <project> -Platform windows/amd64 [-Add <letter> -GiB <n> | -Grow <letter> -GiB <n> | -Remove <letter> -Confirm <host name>:<letter>] [-Quiet]
+
+Lists, adds, grows or removes the disks a project adds to its Windows host.
+Each is an EBS volume of its own, encrypted, gp3 at 16,000 IOPS and 1,000
+MiB/s, and stays when the host stops. A letter is D, E, F or G, and stays the
+disk's own. With none of -Add, -Grow and -Remove it lists the host's disks.
+
+  -Host <project>   The project whose host it is; required.
+  -Platform windows/amd64
+                    Required: no other platform's host has such disks.
+  -Add <letter>     Make a disk of -GiB GiB, 32 to 16384, and give it its
+                    letter on the host. Run it again to finish an add that
+                    stopped part way.
+  -Grow <letter>    Add -GiB GiB to the disk, and to its file system. AWS
+                    allows four changes per disk in 24 hours.
+  -Remove <letter>  Delete the disk and everything on it, for good.
+  -GiB <n>          For -Add, the disk's size; for -Grow, the GiB to add.
+  -Confirm <host name>:<letter>
+                    For -Remove: the disk's name, typed out, such as
+                    <project>.windows-amd64:D.
+  -Quiet            Print no progress; the list and failures still print.
+
+-Add and -Grow need the host running: take a lease first. The list and
+-Remove do not. All but the list refuse a host that a provisioning run, a
+deploy or another disk command is working on. A disk that holds anything is
+never formatted. retire refuses a host that still has a disk.
+
+Exit codes: 0 success, or no disk to remove; 1 failure.
+```
+
+**Its command line** ([Command line](#command-line)): `disk` needs `-Host` and
+`-Platform windows/amd64`, and takes one of `-Add`, `-Grow` and `-Remove`, or none for the list. Its
+ten checks and their messages are the Command line's. `<name>` below is the host's name,
+`<project>.windows-amd64`, and `<letter>` the disk's letter in upper case.
+
+**A volume's tags are the one record of it** (D206 E3): `Name=<name>-<letter>`,
+`agentspace-project=<project>`, `agentspace-platform=windows/amd64` and `agentspace-letter=<letter>`.
+No file on the laptop says what disks a host has. **Every read of them is one call**, those of the
+waits included: `ec2 describe-volumes` in the host's region, filtered on the `agentspace-project` and
+`agentspace-platform` tags. What the answer gives is held to this:
+- **A volume whose `State` is `deleting` or `deleted` is not there.**
+- **A `State`, `Size` or `VolumeId` that is missing, a `VolumeId` not of the form `vol-<hex>`, or an
+  `agentspace-letter` tag that is missing or not `D` to `G`** fails the command with
+  `agentspace: Unexpected answer from ec2 describe-volumes: no Volumes[<n>].<member>.`, before any of
+  it is used in a call or in what a host runs. `<n>` is the volume's place in the answer.
+- **Two volumes of one letter** are never told apart by `disk`: each command but the list refuses with
+  `agentspace: Host '<name>' has more than one disk <letter>: (<vol> and <vol>), so no disk was changed; delete the one that is not wanted by hand first.`
+  The list shows both.
+
+**The host's record is found first, as for every command**, and a project with no record on
+`windows/amd64` fails with the message every command gives ([From the command
+line](#from-the-command-line)).
+**Every form but the list then takes the host's `provision.lock`**, one try, held to the command's
+end, as [retire](#retire)'s step 3 takes it. A held one refuses with
+`agentspace: A provisioning run or deploy for '<name>' is already running; no disk was changed.`,
+before any AWS call.
+
+**Its waits** read the disks every 5 seconds, the first time at once, for at most 5 minutes, and a
+disk that no read shows yet is waited for like any other. A wait that ends without what it waited for
+fails with
+`agentspace: Waited 5 minutes for disk <letter>: of '<name>' to be <what>, and it is not; running the same command again goes on from there.`,
+`<what>` being `available`, `attached` or `detached`.
+
+#### The list
+
+**With none of `-Add`, `-Grow` and `-Remove`**, it reads the disks once and prints, on stderr and
+whatever `-Quiet` says, one line for each in the order of their letters, the letter and its colon
+padded to 10 characters: `D:        200 GiB gp3 (<vol>), attached`. A `State` of `in-use` reads
+`attached`, `available` reads `not attached`, and any other is printed as it is. With no disk it
+prints `Disks     none`. It takes no lock, signs nothing and does not reach the host, which need not
+be running.
+
+#### `-Add`: a new disk
+
+1. **Reads the instance** with `ec2 describe-instances`, its `State.Name` and
+   `Placement.AvailabilityZone`. One that is not `running` fails with
+   `agentspace: Host '<name>' is not running, so no disk was changed; take a lease first, then run this again.`
+2. **Reads the disks, and brings the letter's volume to `available`**:
+   - **No volume of the letter**: prints `Making disk <letter>: of <n> GiB for '<name>'...`, makes it in
+     the instance's zone, tagged in the same call, and waits until it is `available`.
+   - **One larger than `-GiB`** fails with
+     `agentspace: Host '<name>' already has a <letter>: of <m> GiB; disk -Grow <letter> adds to it.`
+   - **One smaller than `-GiB`** fails with
+     `agentspace: Host '<name>' already has a <letter>: of <m> GiB, not <n>. If a -Grow to <n> GiB was just run, run this again in a minute; if none was, disk -Grow <letter> adds to it.`,
+     since AWS can still give the old size for some seconds after a `-Grow`, and a second one would add
+     again.
+   - **One in another zone** fails with
+     `agentspace: Disk <letter>: of '<name>' is in <zone> and the host is in <zone>, so it cannot be attached to this host; nothing was changed.`
+   - **One in the state `error`**, which was never made, fails with
+     `agentspace: Disk <letter>: of '<name>' is in the state error, so it cannot be used; remove it with 'agentspace-operator disk -Host <project> -Platform windows/amd64 -Remove <letter> -Confirm <name>:<letter>', then add it again.`
+   - **One attached to another instance** fails with
+     `agentspace: Disk <letter>: of '<name>' is attached to another instance, so it was not attached to this one.`
+   - **One that is `creating`, `attaching` or `detaching`** is waited for; one that is `available` goes
+     on to step 3; and one already attached to this instance goes on to step 4.
+3. **Attaches it**: prints `Attaching disk <letter>:...`, attaches it as `xvdf`, `xvdg`, `xvdh` or
+   `xvdi` for `D` to `G`, and waits until it is `attached` to this instance. Windows does not use the
+   device's name.
+4. **Sets it up on the host**: signs the operator's certificate and writes the host's alias, as
+   [grow](#grow) does, prints `Setting disk <letter>: up on the host...`, and runs the host's own step
+   over one ssh, `ssh -o ClearAllForwardings=yes <alias> <remote command>`
+   ([disk on a Windows host](#disk-on-a-windows-host)). A non-zero exit, 255 for an ssh that could not
+   connect included, fails with
+   `agentspace: The host did not set disk <letter>: up; the volume is made and attached, and running the same command again goes on from there. The line above says why.`
+5. **Prints `Disk <letter>: is ready on '<name>'.`** and exits 0.
+
+**An add that stopped at any point is finished by the same command**, and run again on a finished disk
+it makes no volume, attaches nothing and changes nothing on the host: step 4 always runs, and finds its
+work done. **One gap is left:** a command killed right after its `ec2 create-volume`, and run again before
+AWS shows the new volume, makes a second one. Every form but the list then refuses the letter and names
+both, and the one that is not wanted is deleted by hand.
+
+#### `-Grow`: more room on a disk
+
+It **adds** `-GiB` to the size the disk has, as `grow` does. It reads the instance, which MUST be
+running, as `-Add`'s step 1 does, then the disks. **Before anything is changed it refuses**:
+- **No disk of the letter**, with `agentspace: Host '<name>' has no disk <letter>:; disk -Add <letter> makes one.`
+- **A disk not attached to this instance**, with
+  `agentspace: Disk <letter>: of '<name>' is not attached to it, so it was not grown; run 'agentspace-operator disk -Host <project> -Platform windows/amd64 -Add <letter> -GiB <m>' first.`
+- **A total over 16384 GiB**, with
+  `agentspace: Disk <letter>: is <m> GiB and would be <t> GiB, more than the 16384 GiB a disk can be; nothing was changed.`
+
+Then it prints `Growing disk <letter>: from <m> to <t> GiB...`, changes the volume's size, and runs
+`-Add`'s step 4 with the new size, and its step 5. AWS allows a volume four
+changes in any 24 hours, each once the one before it has completed (its page, read 2026-12-25). One it
+refuses fails with the AWS CLI's error. **Once the volume has grown, every failure ends with
+`agentspace: Disk <letter>: is already <t> GiB, but its file system was not grown; do not grow it again. Run 'agentspace-operator disk -Host <project> -Platform windows/amd64 -Add <letter> -GiB <t>' to finish.`**,
+since a second `-Grow` would add again. A failure to sign or to start the ssh prints its own message on
+the line before it.
+
+#### `-Remove`: a disk deleted for good
+
+**The disk and everything on it are gone for good**, with no snapshot kept, which is why `-Confirm`
+names the disk. It needs no host running.
+1. **Reads the disks.** With none of the letter it prints
+   `Host '<name>' has no disk <letter>:; there is nothing to remove.` and exits 0.
+2. **Has a running host let go of it.** When the volume is attached, and is not already on its way off,
+   it reads the attachment's own instance. When that is `running`, it signs and writes the alias, and
+   runs the host's release step over one ssh, which takes the disk offline. **A running instance that is
+   not the host's own is refused first**, with nothing changed, since this host cannot let go of it there:
+   `agentspace: Disk <letter>: of '<name>' is attached to another instance, which is running, so it was not removed; detach it from that one first.` **A non-zero exit fails,
+   with neither a detach nor a delete made**, with
+   `agentspace: The host did not let go of disk <letter>:, so it was not removed. Stop the host with down, then run this again.`
+3. **Detaches it**: prints `Removing disk <letter>: and everything on it...`, detaches a volume that is
+   attached, and waits until it is read as `available` with no attachment. **A delete MUST NOT follow a
+   detach that was not read as finished**, since AWS would refuse it and a write could still be under
+   way. A volume in the state `error` was never attached, so it is deleted with no wait.
+4. **Deletes it**, prints `Disk <letter>: of '<name>' is gone.` and exits 0.
+
+**A remove that stopped at any point is finished by the same command.**
+
+**Stdout:** the host's one line, from its disk step. **Stderr:** its line when it fails, the messages
+above, and the nested ProxyCommand's lines ([Every ssh runs the
+ProxyCommand](#every-ssh-runs-the-proxycommand)). `-Quiet` hides the progress lines, never the list or
+a failure. **Exit codes:** 0 when the command did what was asked, or there was no disk to remove; 1 for
+everything else.
+
+**Which checks show it** (D206's #0546): `conformance/operator/test-disk.ps1` and the operator crate's
+own tests, against a stand-in `aws` and a stand-in ssh, for the command line, each refusal, the calls
+in order and a command stopped after each step; and `box/windows/tests/test-agentspace-disk.ps1`, for the
+host's script against stand-ins for the Storage cmdlets. **What a real disk alone shows** is the live
+check of D207 L5: the raw read, the serial number's form and the cmdlets themselves.
 
 <a id="starting-the-box-and-waiting-for-it"></a>
 
@@ -9882,7 +10148,8 @@ and how Windows PowerShell 5.1 as the login shell passes on the push's stdin.
 ### What a Windows host is
 
 - **Windows Server 2025 Datacenter, Desktop Experience**, from Amazon's Full Base image (D97), on
-  an `m8a` instance type (D94), with a 30 GiB root volume at its start (D97). Every instance type
+  an `m8a` instance type (D94), with a 64 GiB root volume at its start (D206 E1; 30 GiB
+  until v1.15, D97), and the disks its project adds ([disk](#disk)). Every instance type
   of the `m8a` ladder has a whole core per vCPU (D94). The spike's host was build 26100 and ran
   Windows PowerShell 5.1, cmd.exe and Microsoft's OpenSSH 9.5p2 for Windows, with the OpenSSH
   Server capability already on the image, stopped and set to start by hand.
@@ -10383,6 +10650,7 @@ PowerShell 7 alone; those two, and the first step of `install.ps1`, run under Wi
 | `agentspace-idle-check.ps1` | `C:\ProgramData\agentspace\agentspace-idle-check.ps1` | Every 5 minutes, by its task, as SYSTEM | The proof stop, D57's horizon stop and D78's sessions ([The idle check on a Windows host](#the-idle-check-on-a-windows-host)) |
 | `agentspace-tools.ps1` | `C:\ProgramData\agentspace\agentspace-tools.ps1` | By the patch run, as SYSTEM | Moves the tools forward, best effort ([The tools](#the-tools)) |
 | `agentspace-gpu.ps1` (E1.15-T01-S04) | `C:\ProgramData\agentspace\agentspace-gpu.ps1` | By a GPU host's full run, as SYSTEM | Checks NVIDIA's driver, or installs the pinned one ([The NVIDIA driver on a GPU host](#the-nvidia-driver-on-a-gpu-host)) |
+| `agentspace-disk.ps1` (from v1.15) | `C:\ProgramData\agentspace\agentspace-disk.ps1` | By `disk`, over ssh, as `agent` | Sets up or lets go of one disk a project added ([disk on a Windows host](#disk-on-a-windows-host)) |
 | `localswim.ps1` | `C:\ProgramData\agentspace\bin\localswim.ps1` | By an agent, as `agent`, from PowerShell | The board's wrapper (D96) ([The board's wrapper](#the-boards-wrapper)) |
 | `localswim` | `C:\ProgramData\agentspace\bin\localswim` | By an agent, as `agent`, from Git Bash | A bash script that runs `localswim.ps1` (N13) |
 | `agentspace-touch.ps1` | `C:\ProgramData\agentspace\bin\agentspace-touch.ps1` | By an agent, as `agent`, from PowerShell, or by a script | Stamps the proof of life, alone or around a command ([The proof of life](#the-proof-of-life)); runs under Windows PowerShell 5.1 and PowerShell 7 alike |
@@ -10395,7 +10663,7 @@ PowerShell 7 alone; those two, and the first step of `install.ps1`, run under Wi
 | `sshd_config.agentspace` | Its lines, at the top of `C:\ProgramData\ssh\sshd_config` | Read by the install and copied by the template | The agentspace lines of sshd's settings (D7, D96) |
 | `idle.conf` | `C:\ProgramData\agentspace\idle.conf` | Read by the idle check | The horizon's grace, as Linux's, alone: `HORIZON_GRACE_MINUTES=15` (N14; D156 T8 removed `IDLE_MINUTES` and `BUSY_CPU_SECONDS`) |
 | `cloudwatch-agent.json` | Applied from the staging folder by the agent's ctl, then copied to `C:\ProgramData\agentspace\cloudwatch-agent.json` as the record | By the install's step 10 | The CloudWatch agent's config: `Memory % Committed Bytes In Use` and `C:`'s `LogicalDisk % Free Space` to `CWAgent` every 60 seconds (D120; [Which CloudWatch agent a host gets](#which-cloudwatch-agent-a-host-gets)), its bytes that section's block |
-| `tests\test-agentspace-idle-check.ps1`, `tests\test-agentspace-install.ps1`, `tests\test-agentspace-patch.ps1`, `tests\test-agentspace-boot.ps1`, `tests\test-agentspace-patch-check.ps1` (the last two architect, 2026-11-26, for v0.12-T02, pin P17), `tests\test-agentspace-touch.ps1` (E1.05-T01-S02), `tests\test-agentspace-gpu.ps1` (E1.15-T01-S04), `tests\test-agentspace-desktop.ps1` and `tests\test-agentspace-desktop-setup.ps1` (E1.15-T01-S05), `tests\test-agentspace-github.ps1` (E1.15-T01-S08), `tests\test-agentspace-tailscale.ps1` (E1.15-T01-S10) | Not installed | On the laptop, under PowerShell 7, in a conformance-harness home (D96) | [The tests' seams](#the-tests-seams) |
+| `tests\test-agentspace-idle-check.ps1`, `tests\test-agentspace-install.ps1`, `tests\test-agentspace-patch.ps1`, `tests\test-agentspace-boot.ps1`, `tests\test-agentspace-patch-check.ps1` (the last two architect, 2026-11-26, for v0.12-T02, pin P17), `tests\test-agentspace-touch.ps1` (E1.05-T01-S02), `tests\test-agentspace-gpu.ps1` (E1.15-T01-S04), `tests\test-agentspace-desktop.ps1` and `tests\test-agentspace-desktop-setup.ps1` (E1.15-T01-S05), `tests\test-agentspace-github.ps1` (E1.15-T01-S08), `tests\test-agentspace-tailscale.ps1` (E1.15-T01-S10), `tests\test-agentspace-disk.ps1` (E1.15-T01-S03) | Not installed | On the laptop, under PowerShell 7, in a conformance-harness home (D96) | [The tests' seams](#the-tests-seams) |
 
 **Three files are added to the dev lead's draft list, each with its reason** (N6, N13, N14):
 `agentspace-patch-check.ps1`, since an answer needs a branch, which a file on the host holds and
@@ -10421,6 +10689,7 @@ install writes `sshd_config`'s lines with its own.
 | `C:\ProgramData\agentspace\gpu-restart`, `gpu-install.lock`, and `gpu-work` while an install runs (E1.15-T01-S04) | The GPU install | A restart is still needed, as Unix seconds; the file a running install has open; the driver's package and what it unpacks to ([The NVIDIA driver on a GPU host](#the-nvidia-driver-on-a-gpu-host)) |
 | `C:\ProgramData\agentspace\first-boot.log`, `boot.log`, `patch.log`, `idle.log`, `gpu.log` | The first boot, the boot task, the patch run, the idle check, the GPU install | Each one's lines, with the time in UTC (N18) |
 | `C:\ProgramData\agentspace\install-warnings` | `sync`'s install, which empties it at step 3 and adds each `install.ps1: warning: ` line to it | This install's warnings, which a provisioning run's `resync` copies back and logs ([provision](#provision), step 7; #0551) |
+| `C:\ProgramData\agentspace\disks\<vol>.new` (from v1.15) | `agentspace-disk.ps1`, which removes it once the disk has its letter | The marker of a disk that was read as new and is being set up ([disk on a Windows host](#disk-on-a-windows-host)) |
 | `C:\ProgramData\agentspace\localswim\localswim.exe` | `sync`, built on the laptop | The real localswim CLI for `windows/amd64` |
 | `C:\ProgramData\ssh\agentspace_ca.pub` | The first boot, then `sync` | The CA sshd trusts for user certificates |
 | `C:\ProgramData\ssh\administrators_authorized_keys` | The first boot | The user's own key, for the CA's recovery |
@@ -11701,6 +11970,86 @@ form, MUST, as `agent` and never prompting:
 **A stopped host grows at its next boot**, by the boot task's step 2, so `grow`'s message for a
 stopped host holds on Windows too.
 
+### disk on a Windows host
+
+**`disk`'s steps and messages are [disk](#disk)'s**; its step on the host is
+`C:\ProgramData\agentspace\agentspace-disk.ps1`, from v1.15 (D206 E2, E4, E6), run as `agent` under
+PowerShell 7 in the encoded form:
+
+```
+agentspace-disk.ps1 -SetUp -Volume <vol> -Letter <letter> -GiB <n>
+agentspace-disk.ps1 -Release -Volume <vol>
+```
+
+It exits 0 when it is done, 1 when it is not and 2 for a usage error, and prints one line: on stdout
+when done, on stderr when not. A line names a volume by its ID and a disk by its number, and holds
+nothing else but Windows' own words for a step that failed. **The encoded script that starts it MUST
+turn progress off in its first line, and MUST run no cmdlet**: Windows PowerShell 5.1 writes a progress
+record to stderr as XML, that of its own first module load included, and a PowerShell 7 that runs the
+operator then shows an XML error in place of the line (found live, #0546).
+
+**It finds the disk by its serial number alone**, which is the volume's ID without its hyphen: the
+disk whose `SerialNumber`, cut at its first `_` and trimmed, equals it in any case. It looks every 2
+seconds, refreshing Windows' storage cache, for at most 60 seconds. **It MUST NOT find a disk by its
+number, size or place**, so a GPU instance's own local disks, whose serials are no volume's, are never
+touched (D206 E6). Two matches are refused, and so is a disk Windows started from.
+
+**`-SetUp`**, in this order, each step finding its work done or doing it:
+1. **The letter MUST be free or this disk's own.** One that another disk, or a drive on no disk, holds
+   is refused, and nothing is changed.
+2. Brings the disk online and clears its read-only setting.
+3. **Waits up to 60 seconds for the disk to show the size `-GiB` names**, when it shows less, before
+   anything on it is read, and fails when it never does, or when the disk goes away or comes back under
+   another number while it waits.
+4. **A disk with no partition table** has its first 32 MiB and its last 2 MiB read, which took about 10
+   seconds on a live host. When they read as never written (below), the disk is new: the script writes the marker,
+   `C:\ProgramData\agentspace\disks\<vol>.new`, and initializes the disk as GPT. Anything else is refused,
+   a read that fails included.
+5. **One partition**, the reserved one Windows makes not counted. With none, it makes one over the whole
+   disk, with no letter, when the marker is there, and refuses otherwise. **Right after it makes one, it
+   writes the SHA-256 of the partition's first MiB and then its last into the marker**, to a temporary file
+   and by a rename; an older hash there goes before the partition is made. Those two MiB MUST lie inside
+   what step 4 read. When it was an earlier run that read the disk as new, they MUST be noise. It refuses
+   otherwise, and it refuses more than one partition.
+6. **A file system.** A partition with none is formatted as NTFS only when the marker holds that hash and
+   the same two MiB, read again, give the same one, and refused otherwise. **A run that did not itself read
+   the disk as new in step 4 looks as far as that step does:** the rest of the partition that lies in the
+   disk's first 32 MiB and last 2 MiB MUST be noise too. The hash holds the partition's first and last MiB,
+   where Windows may write when it makes a partition.
+7. Grows the partition, and its file system with it, to the largest size it supports.
+8. **Gives the partition its letter, last**, so no window ever offers to format it.
+9. Removes the marker and prints `<letter>: <size> GiB, <free> GiB free`.
+
+**A disk reads as never written when it reads as an encrypted EBS volume does until it is written**
+(architect, 2026-12-25; measured on a live host, D206's rulings on E2 to E5): its first 4 KiB and its last
+4 KiB are all zero, and every other 4 KiB block that is read is noise. A block is not noise when one byte
+value is there more than 64 times, where chance gives 16, or when 64 bytes in a row are all under 0x80, as
+English text and zeros are. **A disk that reads as all zero is refused**, since a wiped one reads so. A
+refusal says what was seen, and at which byte.
+
+**What still passes for new** is compressed or encrypted data that somebody wrote raw to the volume, with no
+partition table, a write of fewer than 64 bytes, short text in which letters other than English ones come
+often (samples of 200 bytes of French, German and Japanese passed and 400 did not; of Chinese, most of 400 passed and 600 did not), a write that is all
+outside what is read, and, on a volume that was grown after a run was stopped before it made the partition, what
+somebody wrote near the volume's old end in between.
+Such a disk has no letter from agentspace.
+
+**A partition ends before its disk does**, and what lies past its end is no part of it. On a live host, a new
+partition on a 32 GiB disk ended 1,048,576 bytes before the disk's end and, once the disk was grown to 40 GiB,
+16,896 bytes before it (measured 2026-12-26).
+
+**What a disk holds decides whether it is formatted, every time** (architect, 2026-12-25):
+- **A partition that has a file system MUST NOT be formatted**, marker or not.
+- **A marker with another hash MUST refuse**, and so MUST a read that fails.
+- **A marker with no hash MUST refuse a partition that is already there**: the run stopped before it read
+  the partition, and somebody may have written to it since, so the script MUST NOT hash what it finds.
+- **So a format that was itself stopped is refused**, since the partition then reads otherwise.
+- **A refusal for what the disk holds names the way on, and what it costs:** `disk -Remove` deletes the
+  volume and all it holds, and `disk -Add` then makes a new one.
+
+**`-Release`** takes the disk offline and removes its marker, so the volume can be detached. It MUST NOT
+delete anything. A volume that is no disk of the host is nothing to let go of, and exits 0.
+
 ### The tests' seams
 
 **The tests of `box/windows/` run on the laptop, under PowerShell 7, in a conformance-harness
@@ -11731,6 +12080,7 @@ keeper's test
 | `agentspace-desktop.ps1` | `AGENTSPACE_DESKTOP_SIGNED_IN`, `AGENTSPACE_DESKTOP_CONNECTION`, `AGENTSPACE_DESKTOP_WORKER`, and `agentspace-touch.ps1`'s two (E1.15-T01-S05; each alone or together) | Whether anybody is signed in, `yes`, `no`, `here` for a caller already on the desktop, or `other`, which is `yes` for a caller that counts as whoever it is, where with `yes` it counts as `agent`; the ID of the process whose end means that the ssh connection was lost, in place of the nearest ancestor whose name begins with `sshd`, one that has ended counting as lost; and the task's start, `child` for a worker started as the client's own child process, `none` for one that never starts. The pipes, the bytes, the exit codes and the loss of a client are the real ones. It has no account guard, since it changes nothing on the machine |
 | `agentspace-desktop-setup.ps1` | `AGENTSPACE_DESKTOP_SETUP_STANDIN` (E1.15-T01-S05) | Every function that touches the machine: it names a file that is dot-sourced in their place, and none of the real ones is then defined. With it unset the script refuses to run as anyone but SYSTEM or the machine's own `agent` |
 | `agentspace-tailscale.ps1` | `AGENTSPACE_TAILSCALE_STANDIN` (E1.15-T01-S10) | Every function that touches the machine or runs Tailscale, in the same way, and with the same refusal when it is unset. The stand-in also gives the pin's hash and the download's folder, and what `agentspace-dcv.ps1` answers to `-Stop` and to `-Start`; it logs every effect in order, DCV's among them. **The laptop has a Tailscale of its own, which no test may call, start, configure or read** |
+| `agentspace-disk.ps1` | `AGENTSPACE_DISK_TEST_DIR` (E1.15-T01-S03; for `box/windows/tests` alone, D63) | The raw bytes of disk `<n>`, read from the file `<folder>\raw\<n>` in place of `\\.\PhysicalDrive<n>`, and the markers' folder, `<folder>\disks`. Unset or empty, each is the host's, and no task, script or file the install puts on a host sets it. The Storage cmdlets are called by their plain names, so a test defines functions of those names before it calls the script. The script has no account guard, since it changes only a disk whose serial is the volume's it was given |
 | `agentspace-patch-check.ps1` | `AGENTSPACE_PATCH_STATE`, `AGENTSPACE_PATCH_FACTS` (pin P17; its facts' members and values as named here, pin P18) | The state folder, which holds `patched` and `patch-failed`; and the patch task and this boot's start: a JSON file holding `boot`, this boot's start as Unix seconds, `task_state`, one of `running`, `queued`, `ready`, `disabled` and `missing`, the last for a task not registered, `task_last_run`, the task's last run's start as Unix seconds or `null`, and `task_last_result`, its last result as a number or `null`. A marker counts as written this boot when its last write is at or after `boot`. It prints its one word as on a host |
 | `agentspace-gpu.ps1` | `AGENTSPACE_GPU_STATE`, `AGENTSPACE_GPU_FACTS` (E1.15-T01-S04) | The state folder, which holds `gpu.log`, `gpu-restart`, `gpu-install.lock` and `gpu-work`; and the devices, the room, the programs and the download: a JSON file holding `boot`, this boot's start as Unix seconds, `devices`, an array of PNP device IDs, `free_bytes`, a count, `smi`, the path of `nvidia-smi`'s stand-in, or `null` for none, `package`, the path of the file the download gives, or `null` for a download that fails, `sha256`, 64 lower-case hex digits in place of the pin's, and `setup`, the setup program's file name in the package. **`C:\Windows\System32\tar.exe` runs for real**, on the test's own archive. The waits are others: 20 seconds for `nvidia-smi`, which its line then names, and for `-Check`'s search for a program that runs from `gpu-work`, 1 for the check to pass, still asked at least twice, a fifth of a second between asks and between tries to delete, and none between downloads. **It opens no address, and starts no program but `tar`, the stand-in and the setup program the test packed** |
 
@@ -11861,7 +12211,7 @@ operator sends and how it reads the answers; only the live check shows a Windows
 
 | Behavior | Shown by |
 |---|---|
-| `deploy -Host <project> -Platform windows/amd64` creating a stack: `ssm get-parameter` for `/aws/service/ami-windows-latest/Windows_Server-2025-English-Full-Base`, then `ImageId=<image>`, `RootVolumeGiB=30`, `HostOs=windows` and `InstanceType` last, each one argument; updating it: no `ImageId`, `RootVolumeGiB` or `HostOs`; the stack `agentspace-windows-amd64-host-<project>` | Conformance case, E0.12-T04-S02, through the stand-in `aws`'s log |
+| `deploy -Host <project> -Platform windows/amd64` creating a stack: `ssm get-parameter` for `/aws/service/ami-windows-latest/Windows_Server-2025-English-Full-Base`, then `ImageId=<image>`, `RootVolumeGiB=64`, `HostOs=windows` and `InstanceType` last, each one argument; updating it: no `ImageId`, `RootVolumeGiB` or `HostOs`; the stack `agentspace-windows-amd64-host-<project>` | Conformance case, E0.12-T04-S02, through the stand-in `aws`'s log |
 | `stack-parameters.json` naming `HostOs` refused for the original host and for a new host | Conformance case, E0.12-T04-S02 |
 | The template's Windows branch: its agentspace lines byte for byte `box/windows/sshd_config.agentspace`'s; the original host's stack's change set empty with `HostOs` added | A test of the template by E0.12-T03-S03; the change set live, by the same story, before its merge (D44, D94) |
 | The operator's certificate for a Windows host: principal `agent`, key ID `operator-<project>.windows-amd64`; the alias file's `User agent` | Conformance case, E0.12-T04-S02, with a throwaway CA |
@@ -11932,7 +12282,9 @@ D183 R1): `us-east-2` for every host made before v1.11 and for every stack `depl
   `agentspace-<os>-<arch>-host-<project>`**, at most 62 characters (D91; [A host's platform and
   its names](#a-hosts-platform-and-its-names)), from the same template.
 - **Each stack holds its own role, instance profile, security group, instance and alarm**, and
-  nothing is shared between stacks, so deleting one host's stack touches no other (D44). **Only
+  nothing is shared between stacks, so deleting one host's stack touches no other (D44). **A disk a
+  project adds to its Windows host is in no stack** ([disk](#disk); D206 E3), so no deploy changes it
+  and no stack's delete removes it. **Only
   `retire` deletes a stack, one host's at a time** ([retire](#retire); D104, D128).
 
 **Parameters:**
@@ -11943,7 +12295,7 @@ D183 R1): `us-east-2` for every host made before v1.11 and for every stack `depl
 | `ImageId` | EC2 image ID | None (dev lead, 2026-11-28, for v1.0-T00, pin L5; D111). The template's default, a pinned Ubuntu 26.04 LTS arm64 image of one region, is removed | `deploy`, when it creates a stack, on every platform, `linux/arm64` included: the image that platform's public parameter names, read with `ssm get-parameter` once then ([The platform seam](#the-platform-seam); D94; architect, 2026-11-26, for v0.12-T01, pin P43; dev lead, 2026-11-28, for v1.0-T00, pin L2) | MUST NOT be changed on a live stack: it replaces the instance and destroys its disk. So no `deploy` passes it to a stack that exists, and an update keeps its previous value on every platform, since a kept host patches itself (D46). The resolved ID is never printed unmasked or written to the repository (architect, 2026-11-26, for v0.12-T01, pin P43). **The template MUST NOT give it a default**: an image ID exists in one region only, so every stack `deploy` creates is given its platform's image, and a creation without `ImageId` is refused by CloudFormation, never served by an image of another region (D111; pin L5). **The stack parameters file MUST NOT name it** ([deploy](#deploy), step 2; pin L4). |
 | `SubnetId` | Subnet ID | None | The stack parameters file, for a stack `deploy` creates | A subnet that assigns a public IPv4 address at launch, as a default VPC's do. |
 | `VpcId` | VPC ID | None | The stack parameters file, for a stack `deploy` creates | The subnet's VPC. |
-| `RootVolumeGiB` | Number, at least 8 | `20` | The template; from v0.12, `deploy`, when it creates a `windows/amd64` stack: `30`, the Windows image's minimum (D97; [The platform seam](#the-platform-seam); N3; architect, 2026-11-26, for v0.12-T02, pin P16); its default, `8` until D132, is `20`, a new Linux host's root; an update MUST NOT pass it (D132) | A new host's root. Grown later with `grow`; an update keeps the stack's own value. |
+| `RootVolumeGiB` | Number, at least 8 | `20` | The template; from v0.12, `deploy`, when it creates a `windows/amd64` stack: `64` from v1.15 (D206 E1), and until then `30`, the Windows image's minimum (D97; [The platform seam](#the-platform-seam); N3; architect, 2026-11-26, for v0.12-T02, pin P16); its default, `8` until D132, is `20`, a new Linux host's root; an update MUST NOT pass it (D132) | A new host's root. Grown later with `grow`; an update keeps the stack's own value. |
 | `HostOs` (from v0.12) | String, `linux` or `windows` | `linux` | `deploy`, when it creates a `windows/amd64` stack: `windows`; never passed otherwise, so a Linux stack keeps its first boot (N2; architect, 2026-11-26, for v0.12-T02, pin P15) | Picks the first-boot user data: `windows` the Windows branch ([The template's Windows first boot](#the-templates-windows-first-boot)), `linux` the two branches below, unchanged. A stack parameters file naming it is not valid ([deploy](#deploy), step 2). |
 | `SshPublicKey` | String | None | `deploy`, from `%USERPROFILE%\.ssh\id_ed25519.pub`, when it creates a host's stack (P13) | Installed for the login user at first boot only ([Q13](#open-questions)). |
 | `HostName` | String | None (D128) | `deploy`, whenever it creates a stack: the stack's name | The alarm's name and the `Name` and `project` tags. **The template MUST NOT give it a default** (D128): every stack names its host, and an update passes none, so every stack keeps the value it has (D44; P5, architect, 2026-11-20, for v0.07-T01). |
@@ -12158,7 +12510,9 @@ with it the stack's role, instance profile, security group, instance, volume and
 today's administrator sign-in already has. **The role's inline policy adds one right** (D120):
 putting an inline policy on the stack's role (`iam:PutRolePolicy`, and `iam:DeleteRolePolicy` when
 a stack is deleted), which today's administrator sign-in already has. The laptop itself makes no
-CloudWatch call for the agent. **#0283's role and options add two** (D134): detaching the managed policy
+CloudWatch call for the agent. **`disk` adds five rights** (D206 E3): to create a volume and to tag it,
+and to attach, detach and delete one, which today's administrator sign-in already has. The host's
+own role gains none. **#0283's role and options add two** (D134): detaching the managed policy
 from each stack's role at its first update after the install (`iam:DetachRolePolicy`), and
 setting the instance's metadata options (`ec2:ModifyInstanceMetadataOptions`), both of which
 today's administrator sign-in already has; its second inline policy is put with the same
@@ -12206,9 +12560,13 @@ names no host and whose every call passes `--region <region>`, the region its `-
 place of `us-east-2` ([network](#network)). It adds one call no command made before,
 `ec2 describe-availability-zones`.
 
+**v1.15 adds one command, `disk`** (D206 E2, E3), and four calls no command made before:
+`ec2 create-volume`, `ec2 attach-volume`, `ec2 detach-volume` and `ec2 delete-volume`. **It adds one
+call to `retire`, of a `windows/amd64` host alone**, the read of its disks (D206 E5).
+
 | Command | AWS CLI calls, in order |
 |---|---|
-| Any but `ca` and `retire`, and the ProxyCommand, when the host's record holds no instance ID | `cloudformation describe-stacks --stack-name <stack>` (JSON) |
+| Any but `ca`, `retire` and `disk`'s list and `-Remove`, and the ProxyCommand, when the host's record holds no instance ID | `cloudformation describe-stacks --stack-name <stack>` (JSON) |
 | `deploy -Host` | `cloudformation describe-stacks --stack-name <stack>` (JSON), the existence check ([deploy](#deploy)), and nothing more when its `StackStatus` fails it; then `cloudformation deploy --stack-name <stack> --template-file %USERPROFILE%\.agentspace\operator\<hex>\agentspace.yaml --capabilities CAPABILITY_IAM --no-fail-on-empty-changeset --tags project=<stack>`, the template in the command's own folder ([The operator's folder, one per command](#the-operators-folder-one-per-command)), and then: creating the stack, `--parameter-overrides SshPublicKey=<key> SubnetId=<subnet> VpcId=<vpc> HostName=<stack> CaPublicKey=<CA key>`, with `InstanceType=<type>` last when `-InstanceType` is given, and, on every platform, `linux/arm64` included (dev lead, 2026-11-28, for v1.0-T00, pin L2), first `ssm get-parameter --name <parameter>` (JSON) for the platform's image, after the existence check and before `cloudformation deploy`, then `ImageId=<image>` after `CaPublicKey=<CA key>` and, from v0.12, on a platform other than `linux/arm64`, `InstanceType=<type>` always last, `-InstanceType`'s or the platform's (architect, 2026-11-26, for v0.12-T01, pins P41 and P43), each `Name=value` one argument, `CaPublicKey=<CA key>` included though the key holds a space; updating it, no `--parameter-overrides` at all, or `--parameter-overrides InstanceType=<type>` when `-InstanceType` is given (output passed through); then `cloudformation describe-stacks --stack-name <stack>` (JSON), read for `InstanceId` and `InstanceType`; then `sync`'s. The order of the overrides is confirmed by the architect, 2026-11-20, for v0.07-T01. A failure before `cloudformation deploy`, deploy's step 4's removal from the record included, makes no later call. **None at all** when the host's `provision.lock` is held or cannot be taken, which `deploy` finds before the existence check (architect, 2026-11-23, for v0.09-T01, pin P34) |
 | `deploy -Host`, creating a stack with a network listed for the current region (from v1.11) | Between the existence check and the image's `ssm get-parameter`, at step 2's place: `ec2 describe-instance-type-offerings --location-type availability-zone --filters Name=instance-type,Values=<types>` (JSON), `<types>` the platform's ladder, then from v1.15 the model's four types when the size asked is a GPU type, then the size asked when it is not one of them, joined by commas; then, only when a zone is a candidate, `ec2 describe-instances --filters Name=tag:project,Values=agentspace-host-*,agentspace-*-host-* Name=instance-state-name,Values=pending,running,shutting-down,stopping,stopped` (JSON); then the rest of the row above, `SubnetId=<subnet>` and `VpcId=<vpc>` being the chosen zone's subnet and the network's VPC. **With no zone, nothing more** ([Where a new host goes](#where-a-new-host-goes); D183 Z1, Z2). **With no network listed, neither call**, and the row above as it is (Z3); an update makes neither (Z4), but one to a GPU type makes two of its own, the next row's. **From v1.11 every call of a creation after the existence check, with a network listed or without, names the current region as `--region`, and the existence check the record's** (D183 R7); with another region than us-east-2 current and no network listed, the existence check is the only call |
 | `deploy -Host`, updating a stack to a GPU type (from v1.15) | Right after the existence check: `ec2 describe-instances --filters Name=tag:project,Values=<stack> Name=instance-state-name,Values=pending,running,shutting-down,stopping,stopped` (JSON); then, only when it holds an instance, `ec2 describe-instance-type-offerings --location-type availability-zone --filters Name=instance-type,Values=<type>` (JSON), both in the record's region; then the rest of `deploy -Host`'s row above. **With a zone that does not offer the type, nothing more** ([A host that becomes a GPU host](#a-host-that-becomes-a-gpu-host); D206 G6) |
@@ -12223,8 +12581,9 @@ place of `us-east-2` ([network](#network)). It adds one call no command made bef
 | `grow` | `ec2 describe-instances --instance-ids <id>` (JSON); `ec2 describe-volumes --volume-ids <vol>` (JSON); `ec2 modify-volume --volume-id <vol> --size <new>` (JSON). None when `-GiB` is 0 or less, which is refused first ([grow](#grow)) |
 | `guard` | For each `ready` record with no instance ID, in the registry's order, `cloudformation describe-stacks --stack-name <stack>` (JSON); then, when any host has an instance ID, one `ec2 describe-instances --filters Name=instance-id,Values=<id>,<id>,...` (JSON), the IDs in the registry's order joined by commas, `Name=instance-id,Values=...` one argument (architect, 2026-11-21, for v0.08-T01, S01 batch); then, for each due host whose provisioning lock is free, in the registry's order, `ec2 stop-instances --instance-ids <id>` (JSON); then, for each running host the run did not stop, in the registry's order, `ssm send-command --instance-ids <id> --document-name AWS-RunShellScript --comment "agentspace guard: lease horizon" --parameters commands=<command>` (JSON); then, from v1.13, for each command those sends named, `ssm get-command-invocation --command-id <command id> --instance-id <id>` (JSON), in rounds a second apart until each has ended, for at most 20 seconds in all (D195 R4). One call never stops or sends to two instances ([guard](#guard)). **No call at all** when `guard.lock` is held or cannot be taken, when the host registry cannot be read or is not valid, or when the lease state file is missing, cannot be read or is not valid (steps 1 to 3; P18, architect, 2026-11-21, for v0.08-T01) |
 | `ca` | None |
-| `retire` (from v0.12-T06) | `cloudformation describe-stacks --stack-name <stack>` (JSON), read for `Stacks[0].StackStatus`, and nothing more when the stack does not exist, is `DELETE_COMPLETE`, or is in another operation; then, unless it is `DELETE_IN_PROGRESS`, `cloudformation delete-stack --stack-name <stack>` (JSON); then `cloudformation describe-stacks --stack-name <stack>` (JSON), read the same way, after each 10-second pause, until the stack is gone, is `DELETE_FAILED` or any status but `DELETE_IN_PROGRESS`, or 30 minutes have passed ([retire](#retire), steps 6 to 8; architect, 2026-11-28, for v0.12-T06, pins P4 and P15). No `ec2` or `ssm` call, and no read of the instance ID. **None at all** when the command line refuses it, the host has no record, its `provision.lock` is held or cannot be taken, the lease state lock is not taken, the lease state file cannot be read, a live lease of the project on the platform exists, or step 5's write fails |
+| `retire` (from v0.12-T06) | `cloudformation describe-stacks --stack-name <stack>` (JSON), read for `Stacks[0].StackStatus`, and nothing more when the stack does not exist, is `DELETE_COMPLETE`, or is in another operation; then, unless it is `DELETE_IN_PROGRESS`, `cloudformation delete-stack --stack-name <stack>` (JSON); then `cloudformation describe-stacks --stack-name <stack>` (JSON), read the same way, after each 10-second pause, until the stack is gone, is `DELETE_FAILED` or any status but `DELETE_IN_PROGRESS`, or 30 minutes have passed ([retire](#retire), steps 6 to 8; architect, 2026-11-28, for v0.12-T06, pins P4 and P15). No `ssm` call, no read of the instance ID, and, but for step 4a's, no `ec2` call. **On `windows/amd64`, from v1.15, first the read of the host's disks**, `ec2 describe-volumes --filters Name=tag:agentspace-project,Values=<project> Name=tag:agentspace-platform,Values=windows/amd64` (JSON), and nothing more when it fails or finds one (step 4a; D206 E5). **None at all** when the command line refuses it, the host has no record, its `provision.lock` is held or cannot be taken, the lease state lock is not taken, the lease state file cannot be read, a live lease of the project on the platform exists, or step 5's write fails |
 | `region` (from v1.11) | None |
+| `disk -Host <project> -Platform windows/amd64` (from v1.15) | The list: the read alone, `ec2 describe-volumes --filters Name=tag:agentspace-project,Values=<project> Name=tag:agentspace-platform,Values=windows/amd64` (JSON), each filter one argument. **`-Add`**: `ec2 describe-instances --instance-ids <id>` (JSON), and nothing more for a host that is not running; the read; with no volume of the letter, `ec2 create-volume --availability-zone <zone> --volume-type gp3 --size <n> --iops 16000 --throughput 1000 --encrypted --tag-specifications ResourceType=volume,Tags=[{Key=Name,Value=<host name>-<letter>},{Key=agentspace-project,Value=<project>},{Key=agentspace-platform,Value=windows/amd64},{Key=agentspace-letter,Value=<letter>}]`, the specification one argument, then the read until it is `available`; for one not attached yet, `ec2 attach-volume --volume-id <vol> --instance-id <id> --device <device>`, then the read until it is `attached`. **`-Grow`**: `ec2 describe-instances`, the read, then `ec2 modify-volume --volume-id <vol> --size <total>`. **`-Remove`**: the read; for an attached volume, `ec2 describe-instances --instance-ids <the attachment's instance>` (JSON), then `ec2 detach-volume --volume-id <vol>`; the read until it is detached; then `ec2 delete-volume --volume-id <vol>`. The one ssh of `-Add`, `-Grow` and a running host's `-Remove` makes its own nested `up`'s calls and a tunnel. **None at all** when the command line refuses it, the host has no record, or the host's `provision.lock` is held or cannot be taken ([disk](#disk)) |
 | `network -Region <region>` (from v1.11) | `ec2 describe-availability-zones --filters Name=state,Values=available Name=zone-type,Values=availability-zone` (JSON), each filter one argument; then `cloudformation describe-stacks --stack-name agentspace-network` (JSON), the existence check ([network](#network), step 3), and nothing more when its `StackStatus` fails it, when a create finds more than six zones, when an update's `Parameters` are not of their form, or when an update finds a new zone with no empty slot; then `cloudformation deploy --stack-name agentspace-network --template-file %USERPROFILE%\.agentspace\operator\<hex>\agentspace-network.yaml --no-fail-on-empty-changeset --tags project=agentspace-network --parameter-overrides Zone1=<zone or empty> ... Zone6=<zone or empty>` (output passed through), all six slots in slot order, one argument each, `ZoneK=<zone>` for a slot that holds a zone and `ZoneK=` for an empty one; the slots are stable for the stack's life: a create fills them in the order of the zones' names, and an update keeps each zone the stack's `Parameters` hold in its slot, a zone no longer offered included, and puts each new zone in the lowest empty slot; then `cloudformation describe-stacks --stack-name agentspace-network` (JSON). Each passes `--region <region>`. **None at all** when the regions file cannot be read, is not valid or already lists a network for `<region>`; nothing after the first when the region has no available zone; nothing after the existence check when it fails; and nothing after the deploy when it fails ([network](#network)) |
 | The ProxyCommand | `up`'s, then `ssm start-session --target <id> --document-name AWS-StartSSHSession --parameters portNumber=22`, the tunnel |
 
@@ -12250,8 +12609,9 @@ fails the command, under [AWS failures](#aws-failures).
 
 **What is read from each answer** (B-32). Members are named by their path in the JSON the AWS CLI
 prints; `[0]` is the first element of an array. Every other member is ignored, and the answers of
-`ec2 start-instances`, `ec2 stop-instances`, `ec2 modify-volume` and, from v0.12-T06,
-`cloudformation delete-stack` are not read beyond their exit code.
+`ec2 start-instances`, `ec2 stop-instances`, `ec2 modify-volume`, from v0.12-T06
+`cloudformation delete-stack` and, from v1.15, `ec2 create-volume`, `ec2 attach-volume`,
+`ec2 detach-volume` and `ec2 delete-volume` are not read beyond their exit code.
 
 | Call | Members read | Used for |
 |---|---|---|
@@ -12270,6 +12630,7 @@ prints; `[0]` is the first element of an array. Every other member is ignored, a
 | `ssm get-command-invocation`, as `guard`'s (from v1.13) | `Status` and `StatusDetails` | Whether AWS refused the horizon ([guard](#guard), step 7) |
 | `ec2 describe-volumes` | `Volumes[0].Size` (GiB) | `status`'s size, and `grow`'s `<size>` |
 | `ec2 describe-volumes`, as `status -All`'s (from v1.13) | Every element of `Volumes[]`: `VolumeId`; and of the element whose `VolumeId` is a host's root volume, `Size`. A volume in no element fails its host as a missing `Volumes[0].Size` does | Each host's size |
+| `ec2 describe-volumes`, as `disk`'s and `retire`'s read of a host's disks (from v1.15) | Every element of `Volumes[]`: `State`, and of each that is not `deleting` or `deleted`, `VolumeId`, a string of the form `vol-<hex>`, `Size`, the `agentspace-letter` element of `Tags`, one of `D` to `G`, `VolumeType`, `gp3` when it is missing, and of `Attachments[0]`, when there is one, `InstanceId` and `State`; for `-Add` alone, `AvailabilityZone` | The host's disks ([disk](#disk)). A missing one fails with `agentspace: Unexpected answer from ec2 describe-volumes: no Volumes[<n>].<member>.`, `<n>` the element's place, and `Volumes` itself with `no Volumes.` |
 | `ssm describe-instance-information` | `InstanceInformationList[0].PingStatus`; online only when it is `Online`, and an empty list is not online | The wait, and `status`'s `<ssm>` |
 | `ssm describe-instance-information`, as `status -All`'s (from v1.13) | Every element of `InstanceInformationList[]`: `InstanceId`; and of the element whose `InstanceId` is a running host's ID, `PingStatus`. An instance in no element is not online, and a missing `InstanceInformationList` fails each running host as a missing `InstanceInformationList[0].PingStatus` | Each running host's `<ssm>` |
 | `ssm send-command` | `Command.CommandId` | The poll |
@@ -12291,6 +12652,7 @@ missing or of another form:
 | The start-and-wait step (`up`, `sync`, `bootstrap`, `provision`, the ProxyCommand's `up`) | `State.Name` in its first call; `LaunchTime` in its second, which runs only for a `running` host (FB-09), and not for the instance a nested `up` was told is ready (D172 K13) |
 | `status` | `State.Name`, `InstanceType`, `RootDeviceName`, and the root volume's `Ebs.VolumeId`; and with `-All`, from v1.13 `InstanceId` of every element, and `LaunchTime`, only for a running host whose project holds no live lease, and never when the lease state file is missing, cannot be read or is not valid ([status](#status); P18) |
 | `grow` | `State.Name`, `RootDeviceName`, and the root volume's `Ebs.VolumeId` |
+| `disk` (from v1.15) | `State.Name`; and for `-Add` alone, `Placement.AvailabilityZone` |
 | `guard` | `InstanceId` of every element; `State.Name`; `LaunchTime` for every `running` instance, explained or not, and for no other |
 | `deploy`'s count of a creation's zone (from v1.11), and its read of the zone of a host that is to become a GPU host (from v1.15) | `Placement.AvailabilityZone` of every element, and nothing else |
 
@@ -12333,7 +12695,8 @@ for E0.06-T01-S03):
   the same timing with its 30-minute deadline ([The patch wait](#the-patch-wait)), and from
   v0.12-T06 `retire`'s wait for a stack's delete the same form with a 10-second pause and a
   30-minute deadline, counted from the wait's start ([retire](#retire), step 8; architect,
-  2026-11-28, for v0.12-T06, pin P4).
+  2026-11-28, for v0.12-T06, pin P4). From v1.15 `disk`'s waits have it with a 5-second pause and a
+  5-minute deadline ([disk](#disk)).
 - **`sync`'s patch wait reads the same members as `up`'s wait**, and an invocation that has ended
   with no `StandardOutputContent` is the empty answer, which in this wait alone is not ready
   ([The patch wait](#the-patch-wait)). The answer `failed` is the trimmed `StandardOutputContent`

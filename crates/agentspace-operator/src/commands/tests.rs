@@ -224,6 +224,7 @@ fn request(command: Command) -> Request {
         remove: false,
         set: None,
         network_region: None,
+        disk: None,
     }
 }
 

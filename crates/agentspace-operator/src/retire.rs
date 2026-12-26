@@ -6,6 +6,9 @@
 //! - **Every refusal comes before any call to AWS, and changes no file** (pin P3): the
 //!   confirmation is the command line's ([`crate::parse`]), and this module refuses a held
 //!   `provision.lock` (step 3) and a live lease of the host's project on its platform (step 4).
+//!   **The one exception is step 4a's, from v1.15** (D206 E5): on `windows/amd64` alone, once step 4
+//!   has found no live lease and let go of its lock, one read of the host's own disks, and a host
+//!   that has one, or whose disks cannot be read, is refused, still before the first change.
 //! - **The first change is step 5's removal of the record's `instance_type`**, under `hosts.lock`
 //!   taken within the lease state lock, both released before any call to AWS, so that a lease made
 //!   while the stack is deleted answers `pending`, never `ready` (pin P16).
@@ -118,7 +121,15 @@ pub(crate) fn retire(parts: &Parts, key: &HostKey) -> Result<(), Failure> {
     let region = record.region().to_string();
 
     // Step 3: provision.lock, held until step 11.
-    let run_lock = take_run_lock(home, key)?;
+    let run_lock = take_run_lock(home, key, "the retire did not run")?;
+
+    // Step 4a: a Windows host's own disks (D206 E5). A host whose lease is live is refused before
+    // that call, so step 4's check is made here too, its lock let go of before the call, and made
+    // again below in the one hold step 5 needs.
+    if key.platform == crate::disk::PLATFORM {
+        drop(refuse_a_live_lease(parts, key)?);
+        crate::disk::refuse_a_host_with_disks(parts, key, &region)?;
+    }
 
     // Steps 4 and 5, under the lease state lock, released before any call to AWS.
     refuse_a_live_lease_then_remove_the_type(parts, key)?;
@@ -192,7 +203,10 @@ fn no_record(parts: &Parts, key: &HostKey) -> Result<(), Failure> {
     let home = &parts.ctx.home;
     let (run_lock, lock_was_there) = if host_dir_keyed(home, key).is_dir() {
         let was_there = host_run_lock_path_keyed(home, key).is_file();
-        (Some(take_run_lock(home, key)?), was_there)
+        (
+            Some(take_run_lock(home, key, "the retire did not run")?),
+            was_there,
+        )
     } else {
         (None, false)
     };
@@ -210,12 +224,13 @@ fn no_record(parts: &Parts, key: &HostKey) -> Result<(), Failure> {
 }
 
 /// Step 3: the host's `provision.lock`, one try, creating the host's folder and the file when they
-/// are missing, as a person's `deploy` takes it.
-fn take_run_lock(home: &Path, key: &HostKey) -> Result<RunLock, Failure> {
+/// are missing, as a person's `deploy` takes it. `outcome` ends the refusal of a held one: what the
+/// command that asked did not do. `disk` takes the lock through here too.
+pub(crate) fn take_run_lock(home: &Path, key: &HostKey, outcome: &str) -> Result<RunLock, Failure> {
     match agentspace_hosts::try_run_lock_keyed(home, key) {
         Ok(Some(lock)) => Ok(lock),
         Ok(None) => Err(fail(format!(
-            "agentspace: A provisioning run or deploy for '{}' is already running; the retire did not run.",
+            "agentspace: A provisioning run or deploy for '{}' is already running; {outcome}.",
             key.host_name()
         ))),
         Err(e) => Err(fail(format!(
@@ -226,15 +241,16 @@ fn take_run_lock(home: &Path, key: &HostKey) -> Result<RunLock, Failure> {
     }
 }
 
-/// Steps 4 and 5: a lockless check that the lease state file exists, a missing one refused as the
+/// Step 4: a lockless check that the lease state file exists, a missing one refused as the
 /// guard refuses it, with no lock taken, so the refusal leaves no `leases.lock` and no state folder
 /// behind (pins P19 and P24); the lease state lock, waited for up to its 30 seconds, with
 /// `provision`'s step 4.1's two messages; the lease state file read whole under it, refused there
-/// too when it vanished meanwhile; a live lease of the project on the platform refused; then,
-/// within the same hold, `hosts.lock`, and the record's `instance_type` removed. `hosts.lock` is
-/// released first, then the lease state lock (pins P3 and P16).
-fn refuse_a_live_lease_then_remove_the_type(parts: &Parts, key: &HostKey) -> Result<(), Failure> {
-    let home = &parts.ctx.home;
+/// too when it vanished meanwhile; a live lease of the project on the platform refused. With none,
+/// the lock is given back still held.
+fn refuse_a_live_lease(
+    parts: &Parts,
+    key: &HostKey,
+) -> Result<agentspace_state::LockGuard, Failure> {
     let state_dir = parts.reach.lease_state_dir(parts.ctx);
     if matches!(
         fs::metadata(state_dir.join("leases.json")),
@@ -257,6 +273,15 @@ fn refuse_a_live_lease_then_remove_the_type(parts: &Parts, key: &HostKey) -> Res
             key.host_name()
         )));
     }
+    Ok(lease_lock)
+}
+
+/// Steps 4 and 5: step 4's check, then, within the same hold of the lease state lock, `hosts.lock`,
+/// and the record's `instance_type` removed. `hosts.lock` is released first, then the lease state
+/// lock (pins P3 and P16).
+fn refuse_a_live_lease_then_remove_the_type(parts: &Parts, key: &HostKey) -> Result<(), Failure> {
+    let home = &parts.ctx.home;
+    let lease_lock = refuse_a_live_lease(parts, key)?;
     let held = agentspace_hosts::lock(home).map_err(|e| registry_failure(home, e))?;
     let mut hosts = read_registry(home)?;
     if let Some(record) = hosts.hosts.iter_mut().find(|h| h.is_for(key))

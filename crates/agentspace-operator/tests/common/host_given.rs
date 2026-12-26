@@ -33,6 +33,8 @@ pub fn host_given_words(words: Vec<String>) -> Vec<String> {
         "-Project",
         "-Set",
         "-Region",
+        "-Add",
+        "-Grow",
     ];
     let mut command = None;
     let mut next = words.iter();

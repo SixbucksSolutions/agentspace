@@ -1,0 +1,13 @@
+diff --git a/crates/agentspace-operator/src/disk.rs b/crates/agentspace-operator/src/disk.rs
+index 42d44b2..7c196aa 100644
+--- a/crates/agentspace-operator/src/disk.rs
++++ b/crates/agentspace-operator/src/disk.rs
+@@ -398,7 +398,7 @@ fn add(parts: &Parts, host: &HostRef, letter: char, gib: i64) -> Result<(), Fail
+         )
+     })?;
+ 
+-    let found = find(parts, host, letter)?;
++    let found = find(parts, host, letter)?.filter(|_| false);
+     if let Some(disk) = &found {
+         // A size AWS still reads as the old one just after a -Grow MUST NOT send anyone to a second
+         // -Grow, which would add again: a volume never shrinks.
