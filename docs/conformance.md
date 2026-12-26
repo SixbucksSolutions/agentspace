@@ -4997,7 +4997,7 @@ conformance case changed but the provisioning runs' step lists (below).
 |---|---|---|---|
 | `ds01-default-8` | `RootVolumeGiB`'s `Default: 20` made `Default: 8` | `infra/agentspace.yaml` line 33 | `template.rs`'s `root_volume_defaults_to_20`; `embedded.rs`'s `the_new_parameters_default_and_neither_image_nor_host_name_has_one`, which reads the carried template. **2 cases** |
 | `ds02-min-20` | `MinValue: 8` made `MinValue: 20` | `infra/agentspace.yaml` line 34 | `root_volume_keeps_its_minimum_of_8`; the carried template's check, as for `ds01`; `nothing_of_the_template_but_user_data_was_taken_away_or_changed`, whose kept baseline lines hold `    MinValue: 8`. **3 cases** |
-| `ds03-update-default` | `Existence::Update` passes `RootVolumeGiB=20`, then `InstanceType` when given | `crates/agentspace-sync/src/deploy.rs` line 273, the update arm of `host_stack_keyed` (the box's `box_stack` is not planted) | `host_deploy.rs`'s five `*_is_updated_with_no_parameter`; `platform_deploy.rs`'s five update cases; `src/tests.rs`'s `instance_type_comes_last_on_a_create_and_alone_on_an_update`, `an_existing_stack_is_updated_with_no_parameter_and_reads_no_file`, `a_run_gives_its_deploy_the_type_of_the_largest_pending_size` and `a_new_stack_on_another_platform_gets_its_image_parameters_and_type`, whose last part is an update. **14 cases** |
+| `ds03-update-default` | `Existence::Update` passes `RootVolumeGiB=20`, then `InstanceType` when given | `crates/agentspace-sync/src/deploy.rs` line 273, the update arm of `host_stack_keyed` (the box's `box_stack` is not planted) | `host_deploy.rs`'s five `*_is_updated_with_no_parameter`; `platform_deploy.rs`'s five update cases; `src/tests.rs`'s `instance_type_comes_last_on_a_create_and_alone_on_an_update`, `an_existing_stack_is_updated_with_no_parameter_and_reads_no_file`, `a_run_gives_its_deploy_the_type_of_the_largest_pending_size` and `a_new_stack_on_another_platform_gets_its_image_parameters_and_type`, whose last part is an update; and from v1.15 `an_update_to_a_gpu_type_asks_the_hosts_zone_first_in_the_hosts_region`. **15 cases** |
 | `ds04-wait-removed` | The gate's five lines removed | `box/system/install.sh` lines 440 to 444 | `SwapBeforeBootstrap`'s `test_no_marker_starts_only_the_readings`, `test_no_marker_warns_once_on_stderr`, `test_no_marker_writes_nothing`, `test_no_marker_leaves_an_unlisted_root_file`, `test_no_marker_replaces_no_listed_file_of_another_size`, `test_a_folder_at_the_marker_is_not_the_marker` and `test_the_marker_lets_the_next_run_make_it`. **7 cases** |
 | `ds05-wait-always` | The gate moved before the "already there" test, line 425 | `install.sh` line 425: a host as pinned, or one whose settings need putting right, is warned with no marker | `test_no_marker_with_swap_as_pinned_says_already_there`, `test_no_marker_puts_a_listed_files_settings_right`. **2 cases** |
 | `ds06-wait-after-rm` | The gate moved after the unlisted file's `rm`, before line 459's `df` | `install.sh` line 452's `rm` runs with no marker | `test_no_marker_leaves_an_unlisted_root_file`. **1 case** |
@@ -5785,13 +5785,13 @@ fails.
 | `zn3-no-ladder` | `zone.rs`'s `candidates` asks only for the size asked, not the whole ladder | 1: case 3a | None | `a_zone_lacking_one_ladder_type_is_passed_over_however_empty`, `windows_ladder_is_judged_without_xs` |
 | `zn4-no-fallback` | `zone.rs`'s `candidates` has no fall-back to the zones that offer the size asked | 1: case 4 | None | `with_no_full_ladder_zone_the_zones_offering_the_size_asked_are_the_candidates`, `windows_ladder_is_judged_without_xs` |
 | `zn5-count-no-zone` | `zone.rs`'s `creation_placement` has no refusal before the hosts read, so a count is read with no candidate | 15: cases 5a, 5b, and 13 of `test-unmet-host-provision-zone.ps1`'s, every result of scenarios A to C but each one's record result, and scenario B's one on the leases left as they were | None | `a_run_whose_type_no_zone_offers_refuses_its_leases_and_makes_no_stack`, `with_no_candidate_no_count_is_made_and_the_answer_is_no_zone` |
-| `zn6-no-net-reads` | `zone.rs`'s `creation_placement` reads for a network that is not listed, in place of taking the file's pair | 3: cases 6a, 6b, 8d | None | Eight: `a_creation_with_no_network_takes_the_files_pair_and_makes_no_zone_read`, `a_missing_stack_is_created_with_the_creation_parameters_alone`, `a_new_stack_needs_subnet_and_vpc_before_any_change`, `a_new_stack_on_another_platform_gets_its_image_parameters_and_type`, `an_image_that_cannot_be_read_fails_before_any_change`, `instance_type_comes_last_on_a_create_and_alone_on_an_update`, `deploys_file_failures_come_after_the_existence_check_alone`, `with_no_network_the_files_pair_is_used_and_neither_read_is_made` |
+| `zn6-no-net-reads` | `zone.rs`'s `creation_placement` reads for a network that is not listed, in place of taking the file's pair | 3: cases 6a, 6b, 8d | None | Nine: `a_creation_with_no_network_takes_the_files_pair_and_makes_no_zone_read`, `a_missing_stack_is_created_with_the_creation_parameters_alone`, `a_new_stack_needs_subnet_and_vpc_before_any_change`, `a_new_stack_on_another_platform_gets_its_image_parameters_and_type`, `an_image_that_cannot_be_read_fails_before_any_change`, `instance_type_comes_last_on_a_create_and_alone_on_an_update`, `deploys_file_failures_come_after_the_existence_check_alone`, `with_no_network_the_files_pair_is_used_and_neither_read_is_made`, `a_new_gpu_host_with_no_network_listed_makes_no_zone_read` |
 | `zn7-no-refusal` | `deploy.rs`'s `creation_regions` never refuses a current region that has no network | 2: cases 7a, 7b | None | `a_current_region_with_no_network_is_refused_before_anything_changes` |
 | `zn8-no-record-region` | `deploy.rs`'s creation writes no `region` to the record | 2: cases 8a, 8b | None | `a_creation_in_another_region_names_it_in_every_call_and_records_it_first`, `a_run_that_creates_its_host_in_another_region_starts_it_there` |
 | `zn9-create-default` | `deploy.rs`'s creation names us-east-2, the default, in its calls and record, not the current region | 7: cases 8a, 8b, 11a, and scenario C's exit, calls, lease and log results of `test-unmet-host-provision-zone.ps1` | None | `a_creation_in_another_region_names_it_in_every_call_and_records_it_first`, `a_run_that_creates_its_host_in_another_region_starts_it_there`, `a_run_whose_type_no_zone_offers_refuses_its_leases_and_makes_no_stack` |
 | `zn10-offerings-empty` | `zone.rs`'s `read_offerings` takes an answer with no list as an empty one | 2: cases 10's answer with no member and answer whose member is not a list | None | `a_malformed_offerings_answer_names_its_member_and_nothing_of_the_answer` |
-| `zn11-refuse-none` | `pending.rs`'s `refuse_unoffered` refuses no lease: its filter takes a type only when `false` holds besides | 7 of `test-unmet-host-provision-zone.ps1`: scenarios A, B and C's lease and log results, and scenario B's later run | None | `a_lease_refused_for_no_zone_is_never_tried_again`, `a_size_with_no_type_in_the_column_is_never_refused`, `an_unoffered_lease_whose_leftovers_cannot_go_stays_pending_and_the_rest_go_on`, `every_unoffered_lease_is_refused_and_its_leftovers_removed`, `only_the_keys_pending_leases_whose_type_is_unoffered_are_refused`, `a_creation_with_no_zone_refuses_the_unoffered_leases_then_fails_the_deploy`, `a_run_whose_type_no_zone_offers_refuses_its_leases_and_makes_no_stack` |
-| `zn12-refuse-all` | `pending.rs`'s `refuse_unoffered` refuses every pending lease of the host's project and platform, whatever the zones offer: its filter takes a type whether or not it is offered | 3 of `test-unmet-host-provision-zone.ps1`: scenario B's log result, its result on the leases left as they were, and its later run | None | `a_lease_refused_for_no_zone_is_never_tried_again`, `a_size_with_no_type_in_the_column_is_never_refused`, `only_the_keys_pending_leases_whose_type_is_unoffered_are_refused`, `a_creation_with_no_zone_refuses_the_unoffered_leases_then_fails_the_deploy`, `a_run_whose_type_no_zone_offers_refuses_its_leases_and_makes_no_stack` |
+| `zn11-refuse-none` | `pending.rs`'s `refuse_unoffered` refuses no lease: its filter takes a type only when `false` holds besides | 7 of `test-unmet-host-provision-zone.ps1`: scenarios A, B and C's lease and log results, and scenario B's later run | None | `a_lease_refused_for_no_zone_is_never_tried_again`, `a_size_with_no_type_in_the_column_is_never_refused`, `an_unoffered_lease_whose_leftovers_cannot_go_stays_pending_and_the_rest_go_on`, `every_unoffered_lease_is_refused_and_its_leftovers_removed`, `only_the_keys_pending_leases_whose_type_is_unoffered_are_refused`, `a_creation_with_no_zone_refuses_the_unoffered_leases_then_fails_the_deploy`, `a_run_whose_type_no_zone_offers_refuses_its_leases_and_makes_no_stack`, `a_refusal_for_a_plain_type_leaves_every_gpu_lease`, `a_gpu_lease_made_after_a_plain_decision_stays_pending` |
+| `zn12-refuse-all` | `pending.rs`'s `refuse_unoffered` refuses every pending lease of the host's project and platform, whatever the zones offer: its filter takes a type whether or not it is offered | 3 of `test-unmet-host-provision-zone.ps1`: scenario B's log result, its result on the leases left as they were, and its later run | None | `a_lease_refused_for_no_zone_is_never_tried_again`, `a_size_with_no_type_in_the_column_is_never_refused`, `only_the_keys_pending_leases_whose_type_is_unoffered_are_refused`, `a_creation_with_no_zone_refuses_the_unoffered_leases_then_fails_the_deploy`, `a_run_whose_type_no_zone_offers_refuses_its_leases_and_makes_no_stack`, `a_refusal_for_a_plain_type_leaves_every_gpu_lease` |
 
 **What was run, and what was not.** The Windows lane runs only on Windows, and this file has not run there: its
 runs, plants included, are the turn's Windows runner's. On the EC2 host a driver that is not committed ran the
@@ -6403,6 +6403,94 @@ over `test-gpu.ps1`'s masked output.
   is met only by its own model.
 - **`p17`'s text was rewritten for this story** (`make-plants.ps1`): R7.1's check is now the `(None, None)` arm of
   `size_unmet` in `reasons.rs`, and the fault is the same.
+
+### v1.15-T01-S02's cases and plants
+
+**RFC 2119 keywords again.** E1.15-T01-S02 (#0545; D206 G4 to G7) gives a lease that asks for a GPU a `g6` or
+`g6e` Windows host: a run sizes the host by the oldest waiting GPU lease's model, a new host goes only in a zone
+that offers the plain ladder and that model's types, a host whose zone lacks the type decided is left unchanged,
+and `deploy -InstanceType` takes the eight GPU types on `windows/amd64` alone. Its cases are below, with the
+plants `gp1` to `gp30`, whose patches are `conformance/operator/plants/patches/gp1.patch` to `gp30.patch`
+([their README](../conformance/operator/plants/README.md#the-v115-gpu-host-plants)). **A build older than this
+story's fails the cases that ask a GPU**: it reads the member `gpu` of a lease and sizes no host by it. **A
+v1.15 build MUST pass every result line.**
+
+| File | Cases it holds, or what changed | Spec section | Card |
+|---|---|---|---|
+| `conformance/operator/test-gpu-host-type.ps1`, new | 17 results, A to K: the type a run passes to `cloudformation deploy` | [driver.md, Sizes and instance types](driver.md#sizes-and-instance-types); [operator.md, provision](operator.md#provision), step 4 | #0545 |
+| `conformance/operator/test-gpu-host-zone.ps1`, new | 19 results, A to S: the zone of a new GPU host, the leases when no zone takes it, and the check of the zone of a host that exists | [operator.md, deploy](operator.md#deploy); [provision](operator.md#provision), step 4; [driver.md, Unsatisfiable requests](driver.md#unsatisfiable-requests) | #0545 |
+| `conformance/operator/gpu-host-common.ps1`, new | No results of its own: the Windows host's records, leases, answers and checks of the two files above | | #0545 |
+| `conformance/operator/test-instance-type-class.ps1`, changed | 16 results added to its 42, 58 in all: the eight GPU types accepted on `windows/amd64`, four others refused there with the pinned message, and two of the eight refused on each Linux platform with that platform's message | [operator.md, Command line](operator.md#command-line), `-InstanceType` | #0545 |
+
+| Result | What it shows |
+|---|---|
+| Type A and B | A lease of each size from `m` to `2xl` makes the host `g6.<size>` for `l4` and `g6e.<size>` for `l40s` |
+| Type C and D | A plain lease beside an `l4` one: the larger size wins, `g6.4xlarge`, whichever of the two has it |
+| Type E and F | Two models waiting: the oldest GPU lease's by `created_at`, then by the file's order, and the other's size does not count |
+| Type G | A plain Windows lease alone on a host recorded at `g6.xlarge` gives `m8a.xlarge`, with no zone read |
+| Type H | With a live ready lease, no `InstanceType` is passed and no zone read is made |
+| Type I and K | A GPU lease no run could place (at `s`, or on Linux) sets no model and no size |
+| Type J | A Linux run of the same project takes today's type, whatever its Windows host waits for |
+| Zone A and B | A creation at a GPU type reads the offerings once, of the plain ladder and that model's four types, and passes the zone's subnet |
+| Zone C and D | A zone that lacks one plain type, or one other type of the model, is passed over though it is the least used |
+| Zone E and F | The fallback to the zones offering the type asked; and no zone read with no network listed |
+| Zone G, H and I | No zone offers the type: every waiting `l4` lease of the host is refused with the GPU's no-zone reason at the decided size, only `state` and `reasons` change, plain, `l40s`, Linux and other projects' leases stay byte for byte, and no count, image read or deploy is made |
+| Zone J | The ruling on a mix: a plain `xl` beside an `l4` `m` with `g6.4xlarge` offered nowhere refuses the `l4` lease, keeps the plain one, and the next run gives it `m8a.4xlarge` |
+| Zone K | A GPU lease made after a plain type was decided stays `pending` when that type is refused |
+| Zone L, M, N and O | An existing host: the two reads in its region before the deploy; a zone lacking the type refuses every `l4` lease with the zone's name, exits 1 with the message last and calls nothing more; no instance, no offerings read |
+| Zone P, Q, R and S | A person's `deploy -InstanceType`: a zone lacking the type leaves `hosts.json` byte for byte; an offered type deploys; a plain type or none reads nothing |
+
+**What the cases do not show.** A run that reaches the host: a lease `ready` on a GPU host, `place_pending`'s own
+judgment after a run, and a quick start of a GPU host at its decided type are shown by the crates' tests alone
+(`agentspace-driver-ec2`'s `pending.rs` and `host.rs`, and `agentspace-sync`'s `quick.rs`), since every case here
+ends at the `cloudformation deploy` call. Nothing has run against a GPU host.
+
+**The plants.** Each is one fault in one file under `crates/`, so its patch is applied with a plain `git apply`.
+`gp1` to `gp7` and `gp9` are in `sizes.rs`, `gp13` to `gp17` in `pending.rs`, `gp10`, `gp11` and `gp20` to `gp23`
+in `zone.rs`, `gp18`, `gp19`, `gp24` and `gp26` in `deploy.rs`, `gp8`, `gp12` and `gp25` in `provision.rs` and
+`gp27` to `gp30` in `cli.rs`. The story's Rust tests carry no plant's id and were not run against these plants. A
+result's name ends in one `(plants ...)` tag naming every plant that makes it fail, and a planted run of the three
+files MUST show an untagged `FAIL` count of 0. `gp1` faults the table's lookup at one size; each other cell is
+held by the crate's own test.
+
+| Plant | The fault | Results tagged with it, which MUST fail |
+|---|---|---|
+| `gp1-2xl-gets-xl-type` | `gpu_type_on` gives a `2xl` lease the `xl` type (`sizes.rs`) | 2: type A, B |
+| `gp2-newest-model-wins` | The model is the newest GPU lease's, not the oldest (`sizes.rs`) | 6: type E, F; zone G, I, M, N |
+| `gp3-tie-by-model-name` | Two GPU leases of one time are told apart by the model's name, not the file's order (`sizes.rs`) | 1: type F |
+| `gp4-other-model-sizes` | A lease of the other model sets the size too (`sizes.rs`) | 1: type E |
+| `gp5-plain-size-not-counted` | A plain lease sets no size once a GPU lease waits (`sizes.rs`) | 2: type C; zone J |
+| `gp6-smallest-size-wins` | The smallest size waiting wins (`sizes.rs`) | 7: type C, D; zone G, I, J, M, N |
+| `gp7-plain-lease-takes-l4` | With no GPU lease waiting on Windows, the model is `l4` (`sizes.rs`) | 3: type G; zone J, K |
+| `gp8-held-host-resized` | A live ready lease no longer keeps a run from passing a type (`provision.rs`) | 1: type H |
+| `gp9-unplaceable-gpu-lease-counts` | A lease no run could place counts (`sizes.rs`) | 2: type I, K |
+| `gp10-creation-drops-plain-ladder` | A creation at a GPU type holds a zone to that model's ladder alone, without the plain one (`zone.rs`) | 4: zone A, B, C, I |
+| `gp11-creation-drops-gpu-ladder` | A creation at a GPU type holds a zone to the plain ladder alone (`zone.rs`) | 4: zone A, B, D, I |
+| `gp12-no-zone-refused-as-plain` | A creation with no zone for a GPU type refuses as for a plain type (`provision.rs`) | 3: zone G, I, J |
+| `gp13-mix-plain-lease-refused` | The GPU refusal takes the plain leases too (`pending.rs`) | 5: zone H, I, J, M, N |
+| `gp14-other-model-refused` | The GPU refusal takes both models (`pending.rs`) | 4: zone H, I, M, N |
+| `gp15-only-the-asked-size-refused` | The GPU refusal takes only the leases whose own type is the one decided (`pending.rs`) | 5: zone G, I, J, M, N |
+| `gp16-reason-names-own-size` | The no-zone reason names the lease's own size in place of the decided type's (`pending.rs`) | 2: zone G, J |
+| `gp17-plain-refusal-takes-gpu-leases` | The plain refusal takes GPU leases too (`pending.rs`) | 1: zone K |
+| `gp18-no-host-zone-check` | An update at a GPU type makes no zone check (`deploy.rs`) | 6: zone L, M, N, O, P, Q |
+| `gp19-zone-reads-for-plain-types` | A Windows update at a plain type makes the zone check too (`deploy.rs`) | 2: type G; zone R |
+| `gp20-any-zone-will-do` | The type offered in any zone will do (`zone.rs`) | 3: zone M, N, P |
+| `gp21-host-zone-read-takes-every-host` | The host's zone is read from every agentspace host (`zone.rs`) | 5: zone L, N, O, P, Q |
+| `gp22-no-instance-refused` | A stack with no instance is refused (`zone.rs`) | 1: zone O |
+| `gp23-host-zone-message-changed` | The host zone's message lacks "; nothing was changed" (`zone.rs`) | 2: zone N, P |
+| `gp24-host-zone-read-in-wrong-region` | The two reads name us-east-2, not the host's region (`deploy.rs`) | 1: zone L |
+| `gp25-host-zone-refused-as-no-zone` | A run refuses a host zone's leases with the no-zone reason (`provision.rs`) | 1: zone M |
+| `gp26-zone-checked-after-the-record-changes` | The zone check comes after the record's removal (`deploy.rs`) | 1: zone P |
+| `gp27-gpu-types-refused` | `-InstanceType` takes no GPU type (`cli.rs`) | 10: zone P, Q; instance type file, 8: the eight GPU types on windows/amd64 |
+| `gp28-gpu-types-on-linux` | `-InstanceType` takes a GPU type on every platform (`cli.rs`) | 4: instance type file, 4: `g6.xlarge` on `linux/amd64`, `g6e.4xlarge` on `linux/amd64`, `g6.xlarge` on `linux/arm64`, `g6e.4xlarge` on `linux/arm64` |
+| `gp29-gpu-types-not-named` | The Windows refusal names no GPU type (`cli.rs`) | 4: instance type file, 4: `g6.12xlarge` on `windows/amd64`, `g6.large` on `windows/amd64`, `g6e.large` on `windows/amd64`, `g5.xlarge` on `windows/amd64` |
+| `gp30-any-g6-type-taken` | `-InstanceType` takes any `g6.` or `g6e.` type on Windows (`cli.rs`) | 3: instance type file, 3: `g6.12xlarge` on `windows/amd64`, `g6.large` on `windows/amd64`, `g6e.large` on `windows/amd64` |
+
+**Plants this story re-made**, each with the same fault, since its change moved the code: `zn6`, `zn11` and `zn12`
+([v1.11-T01-S03's](#v111-t01-s03s-cases-and-plants)) and `ds03-update-default`. Each still fails its tagged results
+and no other, and the story's own tests that fail under it are added to its row.
+`a_run_of_swimcoach_finds_its_own_leases_and_ignores_the_files_type`, which is older than this story and was in
+no row, also fails under `ds03-update-default`.
 
 ## The gaps
 

@@ -1,8 +1,8 @@
-# The plants of E1.0-T04-S01, E1.08-T01-S01, E1.08-T02-S01, E1.08-T02-S02, E1.08-T02-S04, E1.10-T01-S04, E1.11-T01-S03, E1.13-T01-S03, E1.13-T01-S05, E1.13-T01-S08, E1.14-T01-S08 and E1.14-T02-S01
+# The plants of E1.0-T04-S01, E1.08-T01-S01, E1.08-T02-S01, E1.08-T02-S02, E1.08-T02-S04, E1.10-T01-S04, E1.11-T01-S03, E1.13-T01-S03, E1.13-T01-S05, E1.13-T01-S08, E1.14-T01-S08, E1.14-T02-S01 and E1.15-T01-S02
 
 RFC 2119 keywords; the capitals are load-bearing.
 
-**Twelve stories' plants are here.** E1.08-T01-S01's, `sl1` to `sl11`, have their own section,
+**Thirteen stories' plants are here.** E1.08-T01-S01's, `sl1` to `sl11`, have their own section,
 [The v1.08 start gate plants](#the-v108-start-gate-plants), and so have E1.08-T02-S01's, `st1` to
 `st16`, [The v1.08 start log plants](#the-v108-start-log-plants), E1.08-T02-S04's, `ul1` to
 `ul13`, [The v1.08 stop line plants](#the-v108-stop-line-plants), E1.08-T02-S02's, `ri1` to
@@ -13,8 +13,9 @@ RFC 2119 keywords; the capitals are load-bearing.
 [The v1.13 failed deploy reason plants](#the-v113-failed-deploy-reason-plants), and E1.13-T01-S05's,
 `rc1` to `rc26`, `rc36` to `rc39`, `rc41` and `rc42`, [The v1.13 Run Command plants](#the-v113-run-command-plants),
 and E1.14-T01-S08's, `sn1` to `sn13`, [The v1.14 failed setup note plants](#the-v114-failed-setup-note-plants),
-and E1.14-T02-S01's, `cr1` to `cr5`, [The v1.14 Codex rules plants](#the-v114-codex-rules-plants).
-Everything else on this page is E1.0-T04-S01's, and its rules for a tag, a patch and a run bind all twelve.
+and E1.14-T02-S01's, `cr1` to `cr5`, [The v1.14 Codex rules plants](#the-v114-codex-rules-plants),
+and E1.15-T01-S02's, `gp1` to `gp30`, [The v1.15 GPU host plants](#the-v115-gpu-host-plants).
+Everything else on this page is E1.0-T04-S01's, and its rules for a tag, a patch and a run bind all thirteen.
 
 These are the plants of #0306 (E1.0-T04-S01; D128, "the box ends") that #0308 (E1.0-T05-S01) kept: R1,
 R1b, R3, R6 and R7 for the rules that make swimcoach an ordinary project, and S1 to S9 for
@@ -615,6 +616,24 @@ tags, and [conformance.md](../../../docs/conformance.md) has its row.
 | cr3 | `cr3-foreign-as-failed` | `agentspace-sync/src/syncing.rs` | Exit 3 is given the general warning |
 | cr4 | `cr4-only-with-claude-md` | `agentspace-sync/src/syncing.rs` | The step runs only when the laptop has a `CLAUDE.md` |
 | cr5 | `cr5-rules-on-windows` | `agentspace-windows/src/lib.rs` | The plan of `windows/amd64` holds the command |
+
+## The v1.15 GPU host plants
+
+**RFC 2119 keywords again.** E1.15-T01-S02 (#0545; D206 G4 to G7) gives a lease that asks for a GPU a `g6` or
+`g6e` Windows host. Its plants are `patches/gp1.patch` to `gp30.patch`, one fault in one file under `crates/`
+each, so each is applied with a plain `git apply`. Their cases are `test-gpu-host-type.ps1`'s,
+`test-gpu-host-zone.ps1`'s and the GPU results of `test-instance-type-class.ps1`, and
+[conformance.md](../../../docs/conformance.md#v115-t01-s02s-cases-and-plants) has each plant's fault and the
+results it MUST fail.
+
+- **A result of those files carries every plant it MUST fail under, in one tag**, and a planted run of the three
+  files MUST show no untagged `FAIL`. The program under test is `agentspace-operator`, built from the planted
+  tree; each plant was also compiled with `cargo check -p agentspace-operator --target x86_64-pc-windows-msvc`.
+- **The files were run against a Linux build on `linux/arm64`, which the harness skips**, in a driver kept
+  outside the repository, as [the v1.11 zone plants](#the-v111-zone-plants) describe it. **It needs two scratch
+  edits, neither part of any plant**: a stand-in for the CA check, which fails closed on a Linux build, and for
+  `agentspace-credential`'s Windows access rules, which `sync` needs. The cases that end at
+  `cloudformation deploy`, which are all of the two new files', do not reach the second.
 
 ## Retired by #0308
 
