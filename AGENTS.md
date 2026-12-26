@@ -501,7 +501,7 @@ lease API: projects ask for compute and get a way to SSH in, without knowing wha
   For Review**, all 13 of its stories merged, and its milestones are ended, so `milestones.json` holds none. **Nothing of v1.14 is installed:** the
   keeper's live check on a throwaway `linux/arm64` host (D198 N5) comes first, on Terry's word, then the install in N7's order. Its found card, #0539, is in
   Backlog until Terry says which release takes it.
-- **v1.14's install is held by #0540, #0541 and #0542, each P0 on Terry's word** (2026-12-25): on an AWS sign-in about 28 hours old, CloudFormation refused a new host's stack and the
+- **v1.14's install was held for #0540, #0541 and #0542, each P0 on Terry's word and now v1.16's (D205), and whether it still waits is Terry's to say** (2026-12-25): on an AWS sign-in about 28 hours old, CloudFormation refused a new host's stack and the
   `agentspace-requests` stack, though the sign-in lasts 90 days, so #0509 fixed Run Command alone (D191 and D195 as corrected). **A new host's stack that fails with
   `AccessDenied` or an invalid security token SHOULD be taken for this first**, and a new `aws login --remote` asked of Terry. The live check began that evening on his word.
 - **v1.15 is now Support GPU instance types (#0536), and the releases after it moved down one** (Terry, 1:06pm Eastern, 2026-12-25: "push 1.15
@@ -510,6 +510,9 @@ lease API: projects ask for compute and get a way to SSH in, without knowing wha
   same day: "1.16 (wiindows hosts) into 1.15"; D202): #0274, #0313, #0275, #0272 and a Windows host's GitHub token. v1.16 keeps #0535 and #0498,
   and takes #0537, the laptop's message queue retired for Amazon SNS and SQS (Terry, the same day: "fold 0537 into the best release for it"; D203).
   None of the three MAY be broken into stories until Terry says so.
+- **v1.16 is now Actual long-lived AWS logins (#0543), and the releases after it moved down one** (Terry, 2026-12-25: "Let's make _actual_ long lived logins be 1.16 and
+  push 1.16+ down"; D205): the parent of #0540, #0541 and #0542, all P0. #0337 is v1.17 and #0338 is v1.18; the bullets above name them as they were numbered then.
+  **v1.15 (#0536) stays next**, since another project waits on it. Neither MAY be laid out until Terry says so.
 - **agentspace's own old connection name, `agentspace-project.agentspace`, is switched off** on Terry's word (done by 12:07pm Eastern, 2026-12-25; D199), by ssh
   configuration on the laptop alone, with no code change. Sessions MUST be started on `host-001.agentspace.project.agentspace`. No
   other project's old name is touched. #0534, a code change for it, is dropped.

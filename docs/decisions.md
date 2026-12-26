@@ -47,7 +47,7 @@ line's text after `Status:`, without its full stop.
 - [D7. SSH access through short-lived certificates from an agentspace CA](#d7-ssh-access-through-short-lived-certificates-from-an-agentspace-ca): Decided
 - [D8. The MVP control plane is a CLI on the laptop](#d8-the-mvp-control-plane-is-a-cli-on-the-laptop): MVP only; replaced by card #0011
 - [D9. Reachability belongs to the driver](#d9-reachability-belongs-to-the-driver): Decided
-- [D10. Releasing a lease does not revoke its certificate](#d10-releasing-a-lease-does-not-revoke-its-certificate): MVP only; replaced by card #0010, which D181 moved to v1.13, now v1.17 (#0338)
+- [D10. Releasing a lease does not revoke its certificate](#d10-releasing-a-lease-does-not-revoke-its-certificate): MVP only; replaced by card #0010, which D181 moved to v1.13, now v1.18 (#0338)
 - [D11. Today's idle stop stays](#d11-todays-idle-stop-stays): MVP only; replaced by v0.08 (#0048), as D56 and D57 design
 - [D12. Board access is unchanged](#d12-board-access-is-unchanged): MVP only; replaced by card #0008, and its hand-run holder by D30
 - [D13. arm64 is the default platform](#d13-arm64-is-the-default-platform): Decided
@@ -1062,7 +1062,7 @@ alias, the desktop app included. The evidence is in
 
 ### D10. Releasing a lease does not revoke its certificate
 
-**Status: MVP only; replaced by card #0010, which D181 moved to v1.13, v1.17 since D201 (#0338); until it lands, D181 R3 keeps this as it is.**
+**Status: MVP only; replaced by card #0010, which D181 moved to v1.13, v1.18 since D205 (#0338); until it lands, D181 R3 keeps this as it is.**
 
 **MVP only.** Release deletes the lease's key on the laptop, and the certificate stays valid until
 it expires. TTLs are short, so the exposure is bounded. **Replaced by card #0010**, which pushes a
@@ -10874,3 +10874,15 @@ standard topic and queue.
 - **Why now:** AWS does not turn a standard queue into a FIFO one, and this one is not made before v1.14's install, so today it is a code change alone.
 - **The story is E1.14-T02-S05, #0538,** with a dev lead of its own, and it `blocks` #0533, the guide. T02's cap stays 5 hours and the release's 12.
   T02 then peaks at 14 agents, 9 subagents and five dev leads, which the `2xl` lease holds.
+
+### D205. v1.16 is actual long-lived AWS logins, and the releases after it move down one
+
+**Terry, 2026-12-25: "Let's make _actual_ long lived logins be 1.16 and push 1.16+ down. 1.15 is a blocker for another project. 1.16 is a point of anger for
+me. Create a 1.16 epic as parent of those three stories in backlog".** RFC 2119 keywords; the capitals are load-bearing.
+- **O1, the epic is #0543, v1.16, in Backlog at P0**, the parent of #0540, #0541 and #0542, each P0 on his word. None is laid out, and none MAY be until he says so.
+- **O2, the order:** v1.15 (#0536) stays next, since another project waits on it, and `blocks` #0543, which `blocks` #0337. #0536's `blocks` of #0337 is removed.
+- **O3, the names:** #0337 is renamed v1.16 to v1.17 and #0338 v1.17 to v1.18, each keeping its card and folded cards. **Text written before this decision
+  that names v1.16 or v1.17 means the release each card held then.**
+- **O4, what done means:** every kind of AWS call agentspace makes has worked at more than 12 hours after a sign-in and again at more than 28, with no newer
+  one. #0509 was called done on Run Command alone, and that MUST NOT be repeated.
+- **O5, open:** v1.14's install was held for this fix by the architect (D198 N6 as changed), when it looked like v1.14's next turn. Whether it still waits is Terry's to say.

@@ -40,7 +40,7 @@ a lease. Where it stands is [handoff-mvp.md](handoff-mvp.md), and the contract i
 | Size limits | Size classes, v0.09, sized from a plan in v0.10 |
 | A second host and placement | A host per project, v0.07 |
 | A per-lease worktree | After 1.0 (#0005) |
-| Revocation | v1.17 (#0338), moved from v1.10 by D181 (#0010), renamed by D185, D186, D190 and D201 |
+| Revocation | v1.18 (#0338), moved from v1.10 by D181 (#0010), renamed by D185, D186, D190, D201 and D205 |
 | A hosted API | After 1.0 (#0011) |
 
 ## The road to 1.0
@@ -135,7 +135,7 @@ v1.1"); its plan is #0329's plan block and [plans/v1.1.json](plans/v1.1.json).
 epic is in Ready For Review. All four are installed: #0283, #0324 and #0326 ([runs/v1.1-t01.md](runs/v1.1-t01.md), The install);
 #0341 was installed at 9:00am Eastern on 2026-12-03 ([runs/v1.1-t02.md](runs/v1.1-t02.md), The install).
 
-## After v1.1: v1.2 to v1.17
+## After v1.1: v1.2 to v1.18
 
 **Terry, 2026-12-02: the Backlog is release epics, not loose cards** (D136). The architect
 triaged every card into eight releases, most pressing first. Each folds its cards in whole, and
@@ -179,6 +179,8 @@ It was laid out the same day, in one turn (D191, D192), with Terry's #0509 and #
 "push 1.15 and 1.16 up a version. The new 1.15 is 'support GPU instance types'"): #0337 is v1.16 and #0338 is v1.17. It is not laid out.
 **v1.16's Windows work moved into v1.15 the same day** (D202), since Unreal's hosts are Windows.
 **#0537, Terry's own card, was folded into v1.16 the same day** (D203): the laptop's message queue gives way to Amazon SNS and SQS.
+**That evening a new release, v1.16 (#0543), actual long-lived AWS logins, went in after v1.15, and the releases after it moved down one** (D205; Terry: "Let's
+make _actual_ long lived logins be 1.16 and push 1.16+ down"): #0337 is v1.17 and #0338 is v1.18. It is not laid out.
 
 | Release | Epic | What | Cards |
 |---|---|---|---|
@@ -196,8 +198,9 @@ It was laid out the same day, in one turn (D191, D192), with Terry's #0509 and #
 | **v1.13** (done) | #0508 | **Fixes from real use** (D190 to D192): a real gh on every new Linux host, a board that comes back however often a host asks for it, an idle check that does not give up on a slow listing, an AWS sign-in that lasts 90 days, with commands to a host sent through a small AWS role (D195), and projects created with one command | #0500, #0506, #0507; Terry's #0509 and #0510; #0505, dropped by Terry (D191); laid out as #0511 to #0515, #0509 and #0510, in one turn (D192); Terry's #0518, a `2xl` lease size (D193), and #0519, the name a session connects to (D194), added to it on 2026-12-24 |
 | **v1.14** | #0499 | **Codex support** (D185; laid out by D197 and D198 as two turns of twelve stories, #0522 to #0533, and by D204 a thirteenth, #0538): Codex's work as proof of life, its sign-in on a host, agentspace's rules where Codex reads them, its route to agentspace's keeper, its sandbox, and the sampler's count; and [using-agentspace.md](using-agentspace.md) for both agents | #0516, #0520 and #0521, found in v1.13-T01 (D196); its own findings are in its description |
 | **v1.15** | #0536 | **Support GPU instance types** (D201): a lease can ask for a Windows host with an NVIDIA GPU, on AWS's g6 and g6e instances, for Unreal Engine work; **and Windows hosts, finished** (D202): the idle check's first boot, the keeper's read of a Windows host, Windows Update, sync's text, and the project's GitHub token there | Asked for by Terry, 2026-12-25; #0274, #0313, #0275, #0272, moved from #0337 by D202; not laid out |
-| **v1.16** | #0337 | **Hosts nobody can reach, a region with no network that says so, and messages on AWS's own queues** (D202, D203): no connection from the internet reaches a host, checked at every start (D200); pending leases answered where a region has no network; and the laptop's message queue retired for Amazon SNS and SQS | #0535 and #0537, asked for by Terry, 2026-12-25; found in v1.11-T01: #0498; its Windows cards moved to v1.15 by D202 |
-| **v1.17** | #0338 | **Beyond one host a project** (D1, D25): a worktree per lease, board access for many leases, a hosted control plane, revoking a released lease's certificate, a container driver, more backends and a placement policy; MAY be split when pulled in | #0005, #0008, #0011, #0015, #0016, #0017, #0010 (D181), #0014 (D183); renamed from v1.13 by D185 |
+| **v1.16** | #0543 | **Actual long-lived AWS logins** (D205): every AWS call agentspace makes works for as long as the sign-in lasts, shown past 12 hours and past 28, and a refusal caused by an old sign-in says so | #0540, #0541 and #0542, found in v1.14's live check, P0 on Terry's word; not laid out |
+| **v1.17** | #0337 | **Hosts nobody can reach, a region with no network that says so, and messages on AWS's own queues** (D202, D203): no connection from the internet reaches a host, checked at every start (D200); pending leases answered where a region has no network; and the laptop's message queue retired for Amazon SNS and SQS | #0535 and #0537, asked for by Terry, 2026-12-25; found in v1.11-T01: #0498; its Windows cards moved to v1.15 by D202 |
+| **v1.18** | #0338 | **Beyond one host a project** (D1, D25): a worktree per lease, board access for many leases, a hosted control plane, revoking a released lease's certificate, a container driver, more backends and a placement policy; MAY be split when pulled in | #0005, #0008, #0011, #0015, #0016, #0017, #0010 (D181), #0014 (D183); renamed from v1.13 by D185 |
 
 ## Someday, maybe
 
