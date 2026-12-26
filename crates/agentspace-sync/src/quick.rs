@@ -80,11 +80,10 @@ pub(crate) struct Inputs<'a> {
     pub(crate) now: i64,
 }
 
-/// Whether the EC2 driver's map holds `instance_type` for `platform`.
+/// Whether the EC2 driver's map holds `instance_type` for `platform`, a GPU type on `windows/amd64`
+/// included (D206 G4).
 fn is_mapped(platform: &str, instance_type: &str) -> bool {
-    agentspace_driver_ec2::SIZES
-        .iter()
-        .any(|size| agentspace_driver_ec2::instance_type_on(platform, size) == Some(instance_type))
+    agentspace_driver_ec2::is_mapped_on(platform, instance_type)
 }
 
 /// The choice (D162 Q4, Q5).
@@ -177,6 +176,39 @@ mod tests {
         assert_eq!(choice(&record(), Ok(print()), at() + 3600), Choice::Quick);
         // The same instant as the full run is 0 seconds old.
         assert_eq!(choice(&record(), Ok(print()), at()), Choice::Quick);
+    }
+
+    #[test]
+    fn a_gpu_host_at_the_type_decided_is_a_quick_start_and_only_on_windows() {
+        // D206 G4: a GPU type is one the map holds on windows/amd64, and on no Linux platform.
+        let on = |platform: &str, have: &str, decided: Option<&str>| {
+            let mut h = Host::new(&HostKey::new("example", platform), HostState::Ready);
+            h.instance_type = Some(have.to_string());
+            h.full_run_at = Some(AT.to_string());
+            h.fingerprint = Some(print());
+            choose(&Inputs {
+                was_ready: true,
+                record: Some(&h),
+                decided,
+                now_print: &Ok(print()),
+                now: at(),
+            })
+        };
+        let win = "windows/amd64";
+        for t in ["g6.xlarge", "g6.4xlarge", "g6e.xlarge", "g6e.8xlarge"] {
+            assert_eq!(on(win, t, Some(t)), Choice::Quick, "{t}");
+            assert_eq!(on(win, t, None), Choice::Quick, "{t}");
+            assert_eq!(on("linux/amd64", t, None), skipped(NOT_AT_SIZE), "{t}");
+        }
+        // Another type decided, a plain one or the other model's, is a full run.
+        for decided in ["g6.2xlarge", "g6e.xlarge", "m8a.xlarge"] {
+            assert_eq!(
+                on(win, "g6.xlarge", Some(decided)),
+                skipped(NOT_AT_SIZE),
+                "{decided}"
+            );
+        }
+        assert_eq!(on(win, "g6.12xlarge", None), skipped(NOT_AT_SIZE));
     }
 
     #[test]

@@ -1,11 +1,15 @@
 //! The zone a stack `deploy` creates goes in (docs/operator.md, deploy, "Where a new host goes";
 //! D183 R7, Z1 to Z5; #0315): the current region's least-used zone that offers the host's
-//! platform's whole size ladder.
+//! platform's whole size ladder, and from v1.15, for a GPU type, that GPU model's ladder too; and
+//! whether the zone of a host that exists offers the GPU type it is to become (D206 G6).
 //!
 //! RFC 2119 keywords, and the capitals are load-bearing.
 //!
-//! - **Only a creation reads it.** A stack `deploy` updates is given no subnet, ever (Z4), so a
+//! - **Only a creation chooses a zone.** A stack `deploy` updates is given no subnet, ever (Z4), so a
 //!   host is never moved.
+//! - **An update that passes a GPU type MUST be refused, before anything is changed, when the host's
+//!   zone does not offer that type** (D206 G6; [`host_zone_offers`]). One that passes a plain type, or
+//!   none, makes no read here.
 //! - **With no network listed for the region, the subnet and VPC are `stack-parameters.json`'s**,
 //!   read and checked exactly as before v1.11, and neither read below is made (Z3).
 //! - **With a network, the candidates are its zones alone** (a zone with one of its subnets): those
@@ -23,7 +27,7 @@
 use std::path::Path;
 use std::time::SystemTime;
 
-use agentspace_driver_ec2::{SIZES, instance_type_on};
+use agentspace_driver_ec2::{SIZES, gpu_ladder_on, gpu_of_type, instance_type_on};
 use agentspace_operator_api::{Aws, Call, Failure, Output};
 use serde_json::Value;
 
@@ -34,11 +38,11 @@ use crate::{params, step_failed};
 /// names no new stack type. A test reads it from the embedded template.
 pub(crate) const TEMPLATE_INSTANCE_TYPE: &str = "m9g.xlarge";
 
-/// Why a creating deploy stopped: a failure as every step has, the deploy call's own refusal, or
-/// no zone to put the host in.
+/// Why a deploy stopped: a failure as every step has, the deploy call's own refusal, no zone to put
+/// a new host in, or a host whose zone does not offer the GPU type it was to become.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) enum Creation {
-    /// Any failure but the two below, its message and exit unchanged.
+    /// Any failure but those below, its message and exit unchanged.
     Failed(Failure),
     /// `cloudformation deploy` itself failed, for a stack it creates or updates: the step's
     /// failure, the region and the stack it acted on, where a provisioning run reads AWS's
@@ -52,6 +56,8 @@ pub(crate) enum Creation {
     },
     /// No zone of the region with a subnet in its network offers the size asked (Z2).
     NoZone(NoZone),
+    /// The zone the host is in does not offer the GPU type an update was to give it (D206 G6).
+    HostZone(HostZone),
 }
 
 impl From<Failure> for Creation {
@@ -61,11 +67,13 @@ impl From<Failure> for Creation {
 }
 
 impl Creation {
-    /// The failure a person's `deploy` gives: the failure itself, or [`NoZone::failure`].
+    /// The failure a person's `deploy` gives: the failure itself, [`NoZone::failure`] or
+    /// [`HostZone::failure`].
     pub(crate) fn into_failure(self) -> Failure {
         match self {
             Creation::Failed(f) | Creation::Deploy { failure: f, .. } => f,
             Creation::NoZone(no_zone) => no_zone.failure(),
+            Creation::HostZone(host_zone) => host_zone.failure(),
         }
     }
 }
@@ -93,6 +101,27 @@ impl NoZone {
     }
 }
 
+/// What an update refused for its host's zone knows (D206 G6), for the person's message and the run's
+/// refusals.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(crate) struct HostZone {
+    /// The zone the host's instance is in.
+    pub zone: String,
+    /// The GPU type the update was to pass, which that zone does not offer.
+    pub instance_type: String,
+}
+
+impl HostZone {
+    /// The step's failure: `agentspace: Zone '<zone>', where the host is, does not offer instance type
+    /// '<type>'; nothing was changed.`
+    pub(crate) fn failure(&self) -> Failure {
+        step_failed(&format!(
+            "agentspace: Zone '{}', where the host is, does not offer instance type '{}'; nothing was changed.",
+            self.zone, self.instance_type
+        ))
+    }
+}
+
 /// `platform`'s size ladder (Z2): [`instance_type_on`] over [`SIZES`], smallest first, a size with
 /// no type on the platform left out (`xs` on `windows/amd64`), each type once.
 pub(crate) fn ladder(platform: &str) -> Vec<&'static str> {
@@ -101,6 +130,17 @@ pub(crate) fn ladder(platform: &str) -> Vec<&'static str> {
         if !types.contains(&t) {
             types.push(t);
         }
+    }
+    types
+}
+
+/// The ladder a creation at `size_asked` holds a zone to: [`ladder`], and for a GPU type its model's
+/// four types after it, smallest first (D206 G6), so that no later resize, to a plain type or to that
+/// model's, meets a type its zone lacks. A plain type's is [`ladder`] alone.
+pub(crate) fn creation_ladder(platform: &str, size_asked: &str) -> Vec<&'static str> {
+    let mut types = ladder(platform);
+    if let Some(gpu) = gpu_of_type(platform, size_asked) {
+        types.extend(gpu_ladder_on(platform, gpu));
     }
     types
 }
@@ -283,19 +323,23 @@ pub(crate) fn read_offerings(
         .collect()
 }
 
-/// Z1's read: one `ec2 describe-instances --filters <tag filter> <state filter>` (JSON) in `region`,
-/// the current region, the zone
-/// of each agentspace instance not terminated, from `Reservations[].Instances[].Placement
+/// Z1's read: [`read_zones`] in `region`, the current region, of every agentspace instance.
+pub(crate) fn read_counted(aws: &dyn Aws, region: &str) -> Result<Vec<String>, Failure> {
+    read_zones(aws, region, COUNT_TAG_FILTER)
+}
+
+/// One `ec2 describe-instances --filters <tag filter> <state filter>` (JSON) in `region`: the zone of
+/// each instance `tag_filter` takes that is not terminated, from `Reservations[].Instances[].Placement
 /// .AvailabilityZone`. An answer with no `Reservations` array, a reservation with no `Instances`
 /// array, or an instance with no string zone fails with its member named.
-pub(crate) fn read_counted(aws: &dyn Aws, region: &str) -> Result<Vec<String>, Failure> {
+fn read_zones(aws: &dyn Aws, region: &str, tag_filter: &str) -> Result<Vec<String>, Failure> {
     const OPERATION: &str = "describe-instances";
     let answer = aws
         .call(&Call {
             region,
             service: "ec2",
             operation: OPERATION,
-            args: &["--filters", COUNT_TAG_FILTER, COUNT_STATE_FILTER],
+            args: &["--filters", tag_filter, COUNT_STATE_FILTER],
             output: Output::Json,
         })
         .map_err(Failure::from)?;
@@ -331,7 +375,7 @@ pub(crate) fn read_counted(aws: &dyn Aws, region: &str) -> Result<Vec<String>, F
 /// - **`network` `None`**, no network listed for `region`: `stack_parameters`' `SubnetId` and
 ///   `VpcId`, read and checked as before v1.11, and no call is made (Z3).
 /// - **`network` `Some((vpc, subnets))`**, the region's VPC and its (zone, subnet) pairs: one
-///   offerings read for `platform`'s ladder and `size_asked`, then, only when there is a candidate,
+///   offerings read for [`creation_ladder`] and `size_asked`, then, only when there is a candidate,
 ///   one count; the chosen zone's subnet and the network's VPC. With no candidate,
 ///   [`Creation::NoZone`], and no count is made.
 ///
@@ -348,7 +392,7 @@ pub(crate) fn creation_placement(
     let Some((vpc, subnets)) = network else {
         return Ok(file_pair(stack_parameters)?);
     };
-    let ladder = ladder(platform);
+    let ladder = creation_ladder(platform, size_asked);
     let asked = asked_types(&ladder, size_asked);
     let offerings = read_offerings(aws, region, &asked)?;
     let candidates = candidates(&ladder, size_asked, subnets, &offerings);
@@ -366,6 +410,33 @@ pub(crate) fn creation_placement(
     // `pick` answers a zone whenever there is a candidate.
     let (_, subnet) = pick(&candidates, &counted).ok_or_else(no_zone)?;
     Ok((subnet.to_string(), vpc.to_string()))
+}
+
+/// D206 G6 for a host that exists: whether the zone it is in offers `instance_type`, the GPU type an
+/// update is to give it. Two reads in `region`, the host's: [`read_zones`] of `stack`'s own instances,
+/// then the offerings of `instance_type` alone, judged for that zone alone.
+///
+/// A stack with no instance has no zone to judge by, so no second read is made and the update goes
+/// on. A stack has one subnet, which no update changes, so its instances are all in one zone and the
+/// first names it. A zone that does not offer the type is [`Creation::HostZone`].
+pub(crate) fn host_zone_offers(
+    aws: &dyn Aws,
+    region: &str,
+    stack: &str,
+    instance_type: &str,
+) -> Result<(), Creation> {
+    let zones = read_zones(aws, region, &format!("Name=tag:project,Values={stack}"))?;
+    let Some(zone) = zones.into_iter().next() else {
+        return Ok(());
+    };
+    let offerings = read_offerings(aws, region, &[instance_type])?;
+    if offers(&offerings, &zone, instance_type) {
+        return Ok(());
+    }
+    Err(Creation::HostZone(HostZone {
+        zone,
+        instance_type: instance_type.to_string(),
+    }))
 }
 
 /// `stack-parameters.json`'s `SubnetId` and `VpcId`, as a creation took them before v1.11: the
