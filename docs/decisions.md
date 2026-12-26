@@ -10959,6 +10959,8 @@ about 58 GB on Terry's laptop for Unreal, the compilers and one built copy, and 
 - **V1:** Amazon DCV, on the console session, so what a person sees is what the agents' windows draw on, and leaving changes nothing there. Remote Desktop takes the desktop over, which is why it is not taken.
 - **V2:** it listens on the host's loopback alone, its UDP side included, and asks for no password, since only a session that came through ssh can reach it. The host's role gains the read of DCV's license bucket, on Windows stacks alone, so no Linux stack changes.
 - **V3, the frame rate is measured, not assumed:** frames a second and delay at 1920 by 1080, through the tunnel, from the laptop. **60 is the target.** When the tunnel falls short, the architect brings Terry the numbers and the faster route, DCV's own UDP straight to the host, which needs either an inbound rule for his laptop's address alone or a private network of its own. Either changes what he asked in D200, so **neither MAY be built without his word**.
+  - **The tunnel, measured by the keeper on 2026-12-25 to agentspace's Linux host, 8:48pm to 8:58pm:** 50 MB took 71 to 77 seconds in each of five copies, about 5.6 Mbit/s, with a round trip of 27 ms. The laptop's own
+    download was about 300 Mbit/s in the same minutes and its CPU was at 24 to 38%, so the limit is Session Manager and not the laptop. **No frame rate was measured, and no GPU host was tried yet.**
 - **V4, `agentspace-operator desktop -Host <project>`,** on the laptop: holds the tunnel through the lease's own name, keeps the proof of life while it is open, and opens DCV's client, or prints the address when the client is not installed. It starts no host.
 
 **E, the disks:**
