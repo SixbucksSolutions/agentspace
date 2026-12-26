@@ -198,6 +198,32 @@ fn another_gpu_is_invalid_value_with_nothing_asked_or_recorded() {
     }
 }
 
+/// The models `--gpu` takes, the message that names them and the help's line on what is met are fixed
+/// texts here and in `agentspace-values`, and each is what the EC2 driver has GPU types for (D206 G1, G4).
+#[test]
+fn the_models_and_sizes_named_are_the_drivers() {
+    use agentspace_driver_ec2::{GPUS, SIZES, gpu_type_on};
+    for model in GPUS {
+        assert_eq!(agentspace_values::gpu(model).as_deref(), Ok(model));
+    }
+    let refused = agentspace_values::gpu("a10g").unwrap_err().message;
+    let named = format!("Use {}.", GPUS.join(" or "));
+    assert!(refused.ends_with(&named), "{refused}");
+    for model in GPUS {
+        let met: Vec<&str> = SIZES
+            .into_iter()
+            .filter(|size| gpu_type_on("windows/amd64", model, size).is_some())
+            .collect();
+        let (last, rest) = met.split_last().unwrap();
+        let line = format!(
+            "A GPU, {}, is met on windows/amd64 alone, at {} and {last}.\n",
+            GPUS.join(" or "),
+            rest.join(", ")
+        );
+        assert!(crate::help::CREATE.contains(&line), "{line}");
+    }
+}
+
 /// The GPU is checked right after the size and before the TTL, wherever each stands on the line.
 #[test]
 fn a_bad_gpu_comes_after_a_bad_size_and_before_a_bad_ttl() {

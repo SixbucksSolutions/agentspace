@@ -179,8 +179,9 @@ fn a_windows_lease_is_placed_with_agent_as_its_user_and_not_ubuntu() {
 #[test]
 fn a_placed_gpu_lease_keeps_the_gpu_it_asked_for() {
     // state.md, What a GPU lease adds: a run keeps `gpu` exactly as it read it, and adds none to a record
-    // without it (D206 G2). It shows nothing about the host's GPU.
-    let fx = world();
+    // without it (D206 G2). The host's type is the GPU's, by its record alone (D206 G5).
+    let mut fx = world();
+    fx.write_hosts(&[H::ready(PROJECT).on(WIN).typed("g6.xlarge")]);
     let g = L::pending(A, PROJECT).on(WIN).gpu("l4");
     let plain = L::pending(B, PROJECT).on(WIN);
     fx.write_leases(&[g.clone(), plain.clone()]);

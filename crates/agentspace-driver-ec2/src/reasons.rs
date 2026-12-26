@@ -24,7 +24,7 @@
 
 use agentspace_driver_api::Reason;
 
-use crate::sizes::instance_type_on;
+use crate::sizes::{GPU_PLATFORM, gpu_type_on, instance_type_on};
 use crate::text::quote;
 
 /// One supported platform: its normalized name, its one profile, which has no version, and the
@@ -69,14 +69,11 @@ pub fn login_user(platform: &str) -> &'static str {
     supported(platform).map_or("ubuntu", |p| p.user)
 }
 
-/// The one platform a GPU lease is for (D206 G3).
-const GPU_PLATFORM: &str = "windows/amd64";
-
-/// Whether a lease that asks for a GPU MAY be of `size`, compared exactly: `m`, `l`, `xl` or `2xl`,
-/// for each model (D206 G3). It is the one place the driver holds the GPU sizes; once `sizes.rs` has a
-/// table of GPU instance types (E1.15-T01-S02), this MUST ask that table in place of its own list.
-fn gpu_takes(size: &str) -> bool {
-    matches!(size, "m" | "l" | "xl" | "2xl")
+/// Whether a lease that asks for the GPU `gpu` MAY be of `size`, compared exactly: `m`, `l`, `xl` or
+/// `2xl`, for each model (D206 G3). The answer is the GPU table's (`sizes.rs`, D206 G4), the one place
+/// the GPU sizes are written, and never depends on the platform asked for.
+fn gpu_takes(gpu: &str, size: &str) -> bool {
+    gpu_type_on(GPU_PLATFORM, gpu, size).is_some()
 }
 
 /// The reasons a request cannot be met, in lease-api.md's order: empty when nothing in the request is
@@ -114,7 +111,7 @@ pub fn reasons(platform: &str, profile: &str, size: &str, gpu: Option<&str>) -> 
     // the profile, the size is `unsupported_size` only when no supported platform takes it. With a
     // GPU asked, the GPU's sizes alone decide, whatever the platform (D206 G3).
     let size_unmet = match (gpu, on) {
-        (Some(gpu), _) => (!gpu_takes(size)).then(|| no_gpu_at(size, gpu)),
+        (Some(gpu), _) => (!gpu_takes(gpu, size)).then(|| no_gpu_at(size, gpu)),
         (None, Some(p)) => instance_type_on(p.name, size)
             .is_none()
             .then(|| unsupported_size(size)),
@@ -170,6 +167,7 @@ fn unsupported_size(size: &str) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::sizes::{GPUS, SIZES};
 
     fn codes(r: &[Reason]) -> Vec<&'static str> {
         r.iter().map(|r| r.code).collect()
@@ -449,6 +447,30 @@ mod tests {
                     "{platform} {size}"
                 );
             }
+        }
+    }
+
+    /// The GPU's sizes are the table's, for each model and on every platform asked for (D206 G3, G4), and
+    /// the size's message, which is a fixed text, lists just those.
+    #[test]
+    fn the_sizes_a_gpu_takes_and_the_message_that_lists_them_are_the_gpu_tables() {
+        for gpu in GPUS {
+            let mut takes = Vec::new();
+            for size in SIZES {
+                let has_type = gpu_type_on("windows/amd64", gpu, size).is_some();
+                if has_type {
+                    takes.push(size);
+                }
+                for platform in ["windows/amd64", "linux/arm64"] {
+                    let unmet = codes(&reasons(platform, "agent-windows", size, Some(gpu)))
+                        .contains(&"unsupported_size");
+                    assert_eq!(unmet, !has_type, "{platform} {gpu} {size}");
+                }
+            }
+            let (last, rest) = takes.split_last().unwrap();
+            let listed = format!("takes sizes {} and {last}. ", rest.join(", "));
+            let message = no_gpu_at("s", gpu);
+            assert!(message.contains(&listed), "{message}: {listed}");
         }
     }
 

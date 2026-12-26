@@ -830,42 +830,22 @@ mod tests {
     /// places is `tests/pending_by_platform.rs`'s, since that needs a CA.
     #[test]
     fn a_run_keeps_the_gpu_of_a_lease_it_refuses_and_of_one_that_fails() {
-        const WIN: &str = "windows/amd64";
-        let on_windows = |r: String| on(WIN, r).replace("agent-linux", "agent-windows");
-        let with_gpu = |r: String, size: &str, gpu: &str| {
-            on_windows(r).replace(
-                &format!(r#""size":"{size}""#),
-                &format!(r#""size":"{size}","gpu":"{gpu}""#),
-            )
-        };
         let dir = tempfile::tempdir().unwrap();
         let c = ctx(dir.path());
-        fs::create_dir_all(c.home.join(".agentspace")).unwrap();
-        fs::write(
-            c.home.join(".agentspace").join("hosts.json"),
-            r#"{"version":0,"hosts":[{"project":"other","platform":"windows/amd64","stack":"agentspace-windows-amd64-host-other","state":"ready","instance_type":"m8a.xlarge"}]}"#,
-        )
-        .unwrap();
+        other_windows(&c, "g6.xlarge");
         let path = write_state(
             &c,
             &[
-                with_gpu(pending_sized(A, "other", Some("ec2"), "l"), "l", "l40s"),
-                with_gpu(pending_sized(C, "other", Some("ec2"), "m"), "m", "l4"),
-                on_windows(ready(HELD, "other", 3600)),
+                waits(A, "l", Some("l40s")),
+                waits(C, "m", Some("l4")),
+                holds_windows(),
             ],
         );
         let before = records(&path);
         assert_eq!(before[0].gpu.as_deref(), Some("l40s"));
         assert_eq!(before[1].gpu.as_deref(), Some("l4"));
         // There is no CA, so the one the host meets fails.
-        let done = super::place_pending(
-            &c,
-            &HostKey {
-                project: "other".to_string(),
-                platform: WIN.to_string(),
-            },
-        )
-        .unwrap();
+        let done = super::place_pending(&c, &HostKey::new("other", WIN)).unwrap();
         assert_eq!(done.placed, 0);
         assert_eq!(kinds(&done), [("failed", C), ("refused", A)]);
         let after = records(&path);

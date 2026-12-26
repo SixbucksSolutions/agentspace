@@ -2848,21 +2848,22 @@ mod tests {
 
     /// A GPU lease this driver can meet, each model on `windows/amd64` at each size a GPU lease takes, is
     /// `pending` and starts one provisioning run, as a plain lease of that size is (D206 G3), for a
-    /// listed project with no host and for one whose host is `ready` and held by no lease. No
-    /// credential, alias or lease record is made.
+    /// listed project with no host and for one whose host is `ready` and held by no lease, a plain one
+    /// or one already of the lease's own GPU type (D206 G5). No credential, alias or lease record is made.
     ///
     /// It does not show that the run would make a host with a GPU: the request's model reaches no part of
-    /// the registry or the run.
+    /// the registry or the run's command line, and the run reads it from the lease's record.
     #[test]
     fn a_gpu_lease_on_windows_at_a_gpu_size_is_pending_and_starts_one_run() {
         for gpu in ["l4", "l40s"] {
             for size in ["m", "l", "xl", "2xl"] {
-                for with_host in [false, true] {
-                    let what = format!("{gpu} at {size}, a ready host: {with_host}");
+                let own = lease_type_on(WIN, size, Some(gpu)).unwrap();
+                for host_type in [None, Some("m8a.xlarge"), Some(own)] {
+                    let what = format!("{gpu} at {size}, a ready host: {host_type:?}");
                     let f = fx();
                     f.list_platforms(&["linux/arm64", WIN]);
-                    if with_host {
-                        f.hosts_with(&[&ready_m_host(WIN)]);
+                    if let Some(have) = host_type {
+                        f.hosts_with(&[&ready_m_host(WIN).replace("m8a.xlarge", have)]);
                     }
                     let mut r = request("other");
                     r.id = ID2;
@@ -2879,7 +2880,7 @@ mod tests {
                     assert_eq!(starts.len(), 1, "{what}");
                     assert_eq!(starts[0].args, five(WIN).to_vec(), "{what}");
                     let host = f.host_on(WIN).unwrap();
-                    let state = if with_host {
+                    let state = if host_type.is_some() {
                         HostState::Ready
                     } else {
                         HostState::Creating

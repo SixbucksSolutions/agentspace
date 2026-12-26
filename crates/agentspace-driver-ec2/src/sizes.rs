@@ -85,7 +85,7 @@ const COLUMNS: [(&str, Column); 3] = [
 ];
 
 /// The one platform a lease that asks for a GPU is placed on (D206 G3).
-const GPU_PLATFORM: &str = "windows/amd64";
+pub(crate) const GPU_PLATFORM: &str = "windows/amd64";
 
 /// The GPU models a lease can ask for, as its record holds them (D206 G1).
 pub const GPUS: [&str; 2] = ["l4", "l40s"];
