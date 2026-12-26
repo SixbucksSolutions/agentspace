@@ -48,13 +48,15 @@ pub enum SetupCause {
     Sync,
     /// The `bootstrap` step.
     Bootstrap,
+    /// The setup of the host's GPU (D206 N3).
+    Gpu,
     /// The host is ready, and a pending lease could not be placed on it.
     Place,
 }
 
 impl SetupCause {
     /// Every cause, in the order a run can meet them, after `Refused`.
-    pub const ALL: [SetupCause; 11] = [
+    pub const ALL: [SetupCause; 12] = [
         SetupCause::Refused,
         SetupCause::NotListed,
         SetupCause::NotApproved,
@@ -65,6 +67,7 @@ impl SetupCause {
         SetupCause::Start,
         SetupCause::Sync,
         SetupCause::Bootstrap,
+        SetupCause::Gpu,
         SetupCause::Place,
     ];
 
@@ -81,6 +84,7 @@ impl SetupCause {
             SetupCause::Start => "start",
             SetupCause::Sync => "sync",
             SetupCause::Bootstrap => "bootstrap",
+            SetupCause::Gpu => "gpu",
             SetupCause::Place => "place",
         }
     }
@@ -140,7 +144,7 @@ mod tests {
     const T0: i64 = 1_795_075_954;
 
     /// Each cause's whole note as of [`T0`], written out, so that a changed word fails here.
-    const LINES: [(SetupCause, &str); 11] = [
+    const LINES: [(SetupCause, &str); 12] = [
         (
             SetupCause::Refused,
             "2026-11-19T08:12:34Z AWS refused a command that sets this host up.\n",
@@ -180,6 +184,10 @@ mod tests {
         (
             SetupCause::Bootstrap,
             "2026-11-19T08:12:34Z This host's setup failed: bootstrap.\n",
+        ),
+        (
+            SetupCause::Gpu,
+            "2026-11-19T08:12:34Z This host's setup failed: gpu.\n",
         ),
         (
             SetupCause::Place,

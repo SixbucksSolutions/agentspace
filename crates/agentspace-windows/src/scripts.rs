@@ -3,12 +3,14 @@
 //! RFC 2119 keywords, and the capitals are load-bearing.
 //!
 //! operator.md says what each remote step MUST do, never its text, and this module is that text,
-//! written from the page alone. Every script here but the patch check's and the horizon's runs
-//! under Windows PowerShell 5.1, wrapped in the encoded form by the caller or by
-//! [`crate::encoded::remote_command`], and MUST NOT assume Git Bash or PowerShell 7 (operator.md,
-//! What a Windows host is: every operator step before the bootstrap ends works under Windows
-//! PowerShell 5.1). Each starts in the login user's profile folder and builds its paths from
+//! written from the page alone. Every script here but the patch check's, the horizon's and the GPU
+//! setup's, which go by Run Command, runs under Windows PowerShell 5.1, wrapped in the encoded form
+//! by the caller or by [`crate::encoded::remote_command`], and MUST NOT assume Git Bash or
+//! PowerShell 7 (operator.md, What a Windows host is: every operator step before the bootstrap ends
+//! works under Windows PowerShell 5.1). Each starts in the login user's profile folder and builds its paths from
 //! `$HOME` (The remote command on Windows). Each script's lines end in LF alone.
+
+use agentspace_operator_api::{GpuPart, GpuSetup};
 
 /// The folder of the host agent's files and its state, on the host.
 pub const PROGRAM_DATA: &str = r"C:\ProgramData\agentspace";
@@ -281,3 +283,171 @@ if($a.AsyncWaitHandle.WaitOne(5000)){[void]$p.EndInvoke($a);$ok=!$p.HadErrors}el
 if($ok){[Console]::Out.Write("zone <ZONE>`n")}else{[Console]::Out.Write("zone-failed`n")}
 if($z){[Console]::Out.Flush();[Environment]::Exit(0)}
 "#;
+
+/// The GPU setup's command of one part (D206 N2, N3): `script`, a file of [`PROGRAM_DATA`], run with
+/// `arguments` under PowerShell 7 by its full path, its exit code and last line printed as the one line
+/// `agentspace-result <code> <line>`. Run by Run Command under Windows PowerShell 5.1 as SYSTEM, never
+/// prompting. Not the encoded form; the caller sends it as a JSON value of `--parameters`.
+///
+/// - **It MUST exit 0 whatever the script did.** The SSM Agent takes a command that exits 3010 as an
+///   order to restart the host and run the command again, so the script's own code is only printed.
+/// - `<code>` is the script's exit code, or `none` when it did not start: PowerShell 7 or the script is
+///   not there, or another install did not end in time.
+/// - `<line>` is the last line that is not blank of its stdout, or of its stderr when its stdout has
+///   none, its color sequences dropped, each control character made a space and every other character
+///   outside ASCII a `?`, at most 300 characters.
+/// - **The script writes to two files, and its own process alone is waited for.** It is started through
+///   the Windows shell, which hands down none of this command's own handles, so that a program an install
+///   leaves running cannot hold this command open.
+/// - With `install` it first does what [`GPU_INSTALL_FIRST`] says.
+/// - **It MUST NOT hold two braces in a row**, which Run Command reads as a parameter of its own.
+fn gpu_part(script: &str, arguments: &str, install: bool) -> String {
+    GPU_PART
+        .replace("<FIRST>", if install { GPU_INSTALL_FIRST } else { "" })
+        .replace("<SCRIPT>", &format!("{PROGRAM_DATA}\\{script}"))
+        .replace("<ARGUMENTS>", arguments)
+}
+
+/// [`gpu_part`]'s text, `<FIRST>`, `<SCRIPT>` and `<ARGUMENTS>` standing for what it fills in.
+const GPU_PART: &str = r#"$ErrorActionPreference = 'Continue'
+$ProgressPreference = 'SilentlyContinue'
+$resultCode = 'none'
+$line = ''
+$clear = $true
+$held = $false
+$outPath = $null
+$errPath = $null
+<FIRST>try {
+if (-not $clear) { $line = 'Another install of the GPU setup may still be running.' }
+elseif (-not (Test-Path -LiteralPath '<SCRIPT>' -PathType Leaf)) { $line = 'The script <SCRIPT> is not there.' }
+elseif (-not (Test-Path -LiteralPath 'C:\Program Files\PowerShell\7\pwsh.exe' -PathType Leaf)) { $line = 'PowerShell 7 is not there.' }
+else {
+$outPath = [IO.Path]::GetTempFileName()
+$errPath = [IO.Path]::GetTempFileName()
+$run = '/d /s /c ""C:\Program Files\PowerShell\7\pwsh.exe" -NoProfile -NonInteractive -File "<SCRIPT>" <ARGUMENTS> > "' + $outPath + '" 2> "' + $errPath + '""'
+$child = Start-Process -FilePath ($env:SystemRoot + '\System32\cmd.exe') -ArgumentList $run -WindowStyle Hidden -PassThru -ErrorAction Stop
+$null = $child.Handle
+$child.WaitForExit()
+$resultCode = [string]$child.ExitCode
+foreach ($path in $outPath, $errPath) {
+if ($line -eq '') {
+foreach ($text in @(Get-Content -LiteralPath $path -Tail 100 -ErrorAction SilentlyContinue)) {
+$piece = (([string]$text -replace '\x1b\[[0-9;]*[A-Za-z]', '') -replace '[\x00-\x1f\x7f-\x9f]', ' ' -replace '[^\x20-\x7e]', '?').Trim()
+if ($piece -ne '') { $line = $piece }
+}
+}
+}
+}
+} catch { $line = ([string]$_.Exception.Message -replace '[\x00-\x1f\x7f-\x9f]', ' ' -replace '[^\x20-\x7e]', '?').Trim() }
+if ($held) { try { $gate.ReleaseMutex() } catch { } }
+foreach ($path in $outPath, $errPath) { if ($path) { Remove-Item -LiteralPath $path -Force -ErrorAction SilentlyContinue } }
+if ($resultCode -eq '') { $resultCode = 'none' }
+if ($line.Length -gt 300) { $line = $line.Substring(0, 300) }
+[Console]::Out.WriteLine('agentspace-result ' + $resultCode + ' ' + $line)
+exit 0
+"#;
+
+/// What an install's command does before its script:
+/// - **It stamps the host's proof of life**: it makes `alive` when it is missing and sets its last write
+///   time to now, as `agentspace-boot.ps1` does, so that the host's own idle stop cannot fall in a long
+///   setup. A stamp that fails changes nothing else.
+/// - **It MUST NOT run beside another install.** A run that died or lost its sign-in leaves its install
+///   running, and the AWS CLI can send one command twice by its own retries. So it takes a mutex of the
+///   whole machine, and then waits for any PowerShell 7 that still runs an install whose own command is
+///   gone, 15 minutes in all, which leaves its script the other 15 of its execution time. **Processes
+///   that cannot be listed MUST NOT be taken for none**: they are asked for again. An install that did not
+///   end by then is answered `none`, and the script is not run.
+const GPU_INSTALL_FIRST: &str = r#"try {
+$aliveFile = 'C:\ProgramData\agentspace\alive'
+if (-not (Test-Path -LiteralPath $aliveFile -PathType Leaf)) { [IO.File]::WriteAllBytes($aliveFile, [byte[]]@()) }
+[IO.File]::SetLastWriteTimeUtc($aliveFile, [DateTime]::UtcNow)
+} catch { }
+$until = [DateTime]::UtcNow.AddMinutes(15)
+try {
+$gate = New-Object System.Threading.Mutex($false, 'Global\agentspace-gpu-install')
+try { $held = $gate.WaitOne(900000) } catch [System.Threading.AbandonedMutexException] { $held = $true }
+} catch { }
+$clear = $held
+while ($clear) {
+$others = @('not known')
+try { $others = @(Get-CimInstance -ClassName Win32_Process -Filter "Name = 'pwsh.exe'" -ErrorAction Stop | Where-Object { [string]$_.CommandLine -like '*\agentspace-*.ps1* -Install*' }) } catch { }
+if ($others.Count -eq 0) { break }
+if ([DateTime]::UtcNow -ge $until) { $clear = $false } else { Start-Sleep -Seconds 5 }
+}
+"#;
+
+/// The GPU setup's three parts, in the order they are checked and installed: each one's name, its
+/// script in [`PROGRAM_DATA`], and whether the script takes the GPU's model.
+const GPU_PARTS: [(&str, &str, bool); 3] = [
+    ("driver", "agentspace-gpu.ps1", true),
+    ("desktop", "agentspace-desktop-setup.ps1", false),
+    ("viewer", "agentspace-dcv.ps1", false),
+];
+
+/// The host's GPU setup for `gpu`, `l4` or `l40s` (D206 N2, N3); `None` for any other word, which so
+/// never reaches a command.
+pub fn gpu_setup(gpu: &str) -> Option<GpuSetup> {
+    if gpu != "l4" && gpu != "l40s" {
+        return None;
+    }
+    let parts = GPU_PARTS.map(|(name, script, takes_gpu)| {
+        let with = |switch: &str| {
+            if takes_gpu {
+                format!("{switch} -Gpu {gpu}")
+            } else {
+                switch.to_string()
+            }
+        };
+        GpuPart {
+            name,
+            check_command: gpu_part(script, &with("-Check"), false),
+            install_command: gpu_part(script, &with("-Install"), true),
+        }
+    });
+    Some(GpuSetup {
+        parts: parts.into(),
+        mark_command: RESTART_MARK.to_string(),
+        restart_command: RESTART.to_string(),
+        boot_command: RESTART_BOOT.to_string(),
+    })
+}
+
+/// The boot mark (D206 N3): the volatile registry key `HKLM\SOFTWARE\agentspace-restart`, which Windows
+/// holds in memory alone and so drops at a restart. One that is there already, from an earlier try in this
+/// boot, is kept, so that a mark sent twice never takes it away for a moment; nothing else makes a key of
+/// that name. It prints `marked` only when the key is read back. No clock is read. The 64-bit view is
+/// named, so that the three commands read one key.
+const RESTART_MARK: &str = r"$ErrorActionPreference = 'Stop'
+try {
+$root = [Microsoft.Win32.RegistryKey]::OpenBaseKey([Microsoft.Win32.RegistryHive]::LocalMachine, [Microsoft.Win32.RegistryView]::Registry64)
+$made = $root.CreateSubKey('SOFTWARE\agentspace-restart', [Microsoft.Win32.RegistryKeyPermissionCheck]::ReadWriteSubTree, [Microsoft.Win32.RegistryOptions]::Volatile)
+$made.Close()
+$mark = $root.OpenSubKey('SOFTWARE\agentspace-restart')
+if ($null -ne $mark) { [Console]::Out.WriteLine('marked') } else { [Console]::Out.WriteLine('not-marked') }
+} catch { [Console]::Out.WriteLine('not-marked') }
+exit 0
+";
+
+/// The restart, 5 seconds from now, so that this command can end first. **A host whose mark is gone MUST
+/// NOT be restarted**: it has restarted since it was marked, as when Run Command runs this command again
+/// after the restart it asked for. A mark that cannot be read is not one that is gone.
+const RESTART: &str = r"$ErrorActionPreference = 'Stop'
+$gone = $false
+try {
+$root = [Microsoft.Win32.RegistryKey]::OpenBaseKey([Microsoft.Win32.RegistryHive]::LocalMachine, [Microsoft.Win32.RegistryView]::Registry64)
+$gone = $null -eq $root.OpenSubKey('SOFTWARE\agentspace-restart')
+} catch { }
+if (-not $gone) { try { & ($env:SystemRoot + '\System32\shutdown.exe') /r /t 5 } catch { } }
+exit 0
+";
+
+/// The boot question: `same-boot` while the mark is there, `restarted` when it is not, and `unknown` when
+/// that cannot be read, which is never the new boot.
+const RESTART_BOOT: &str = r"$ErrorActionPreference = 'Stop'
+try {
+$root = [Microsoft.Win32.RegistryKey]::OpenBaseKey([Microsoft.Win32.RegistryHive]::LocalMachine, [Microsoft.Win32.RegistryView]::Registry64)
+$mark = $root.OpenSubKey('SOFTWARE\agentspace-restart')
+if ($null -ne $mark) { [Console]::Out.WriteLine('same-boot') } else { [Console]::Out.WriteLine('restarted') }
+} catch { [Console]::Out.WriteLine('unknown') }
+exit 0
+";

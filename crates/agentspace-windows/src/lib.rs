@@ -15,7 +15,8 @@
 #![forbid(unsafe_code)]
 
 use agentspace_operator_api::{
-    Bootstrap, Failure, HostPlatform, LocalswimTarget, PatchMessages, ScriptDelivery, SyncPlan,
+    Bootstrap, Failure, GpuSetup, HostPlatform, LocalswimTarget, PatchMessages, ScriptDelivery,
+    SyncPlan,
 };
 
 // The build script's own rule (D138, B1), compiled here so its unit tests run.
@@ -147,6 +148,10 @@ impl HostPlatform for Windows {
             return Err(zone::no_zone());
         }
         Ok(scripts::push(zone))
+    }
+
+    fn gpu_setup(&self, gpu: &str) -> Option<GpuSetup> {
+        scripts::gpu_setup(gpu)
     }
 }
 

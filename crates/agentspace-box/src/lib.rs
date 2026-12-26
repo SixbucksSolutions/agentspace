@@ -38,7 +38,8 @@
 //!   the command that started it has already found ready, which a `running` host is not waited for
 //!   again (D171 G7, D172 K13). **This crate reads no environment:** the caller passes the ID.
 //! - [`run_command_parameters`]: the `--parameters` value of a Run Command to a host of a
-//!   platform, the shorthand on `AWS-RunShellScript` and the JSON value on every other document.
+//!   platform, the shorthand on `AWS-RunShellScript` and the JSON value on every other document;
+//!   [`run_command_parameters_within`], the JSON value with an execution time.
 //! - [`instance_id`]: the instance ID from the cache, or from the given stack's output when the cache
 //!   counts as missing, handing the cache's new bytes to [`InstanceIdCache::write`].
 //!
@@ -71,8 +72,8 @@
 //!
 //! A command AWS refuses (operator.md, AWS failures; D195 R4): [`refused_in_result`] and
 //! [`refused_at_send`] decide it for every program, and [`refused_check`], [`unsent_check`],
-//! [`refused_horizon`], [`unsent_horizon`], [`refused_cause`] and [`through`] word it;
-//! [`is_refused_check`] knows the first two again.
+//! [`refused_gpu`], [`unsent_gpu`], [`refused_horizon`], [`unsent_horizon`], [`refused_cause`] and
+//! [`through`] word it; [`is_refused_check`] knows the first four again.
 //!
 //! The seams and helpers:
 //! - [`Clock`], with [`SystemClock`] the real one.
@@ -110,11 +111,12 @@ pub use guard::{
 };
 pub use launch_time::{nanos_since_epoch, parse as parse_aws_time};
 pub use refused::{
-    is_refused_check, refused_at_send, refused_cause, refused_check, refused_horizon,
-    refused_in_result, through, unsent_check, unsent_horizon,
+    is_refused_check, refused_at_send, refused_cause, refused_check, refused_gpu, refused_horizon,
+    refused_in_result, through, unsent_check, unsent_gpu, unsent_horizon,
 };
 pub use region_read::{ById, instance_information_by_id, instances_by_id, volumes_by_id};
 pub use run_command::parameters as run_command_parameters;
+pub use run_command::parameters_within as run_command_parameters_within;
 pub use wait::{PATCH_COMMENT, start_and_wait_for, start_and_wait_for_on, would_start};
 
 use agentspace_operator_api::{Aws, Failure, HostPlatform, Say};

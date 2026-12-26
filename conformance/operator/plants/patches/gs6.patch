@@ -1,0 +1,13 @@
+diff --git a/crates/agentspace-sync/src/gpu.rs b/crates/agentspace-sync/src/gpu.rs
+--- a/crates/agentspace-sync/src/gpu.rs
++++ b/crates/agentspace-sync/src/gpu.rs
+@@ -193,8 +193,7 @@
+         match said.code.as_str() {
+             WORKS => {}
+             DOES_NOT_WORK => due.push((part, said.line)),
+-            _ if held()? => return Err(held_at(on, part.name, NOT_INSTALLED, &said.line)),
+-            _ => return Err(ended(on, part.name, "check", &said).into()),
++            _ => {}
+         }
+     }
+     if due.is_empty() {

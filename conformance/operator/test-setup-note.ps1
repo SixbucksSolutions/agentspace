@@ -6,7 +6,7 @@
 # note"). The note is `run-refused` in the host's folder: one line, a UTC time, a space, one fixed sentence and one
 # line feed. The sentence of a refused command is `AWS refused a command that sets this host up.`, and of every
 # other cause `This host's setup failed: <word>.`, with the word not-listed, not-approved, unreadable, log, record,
-# deploy, start, sync, bootstrap or place. The refused cause's runs are in test-run-command-role.ps1; the lease CLI's
+# deploy, start, sync, bootstrap, gpu or place. The refused cause's runs are in test-run-command-role.ps1; the lease CLI's
 # reading of the note is ..\lease-cli\test-run-refused-note.ps1.
 #
 # A build before #0529 reports a FAIL for every result that expects a note of another cause than refused. A build of

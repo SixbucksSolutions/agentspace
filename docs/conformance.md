@@ -3174,6 +3174,7 @@ page gives no count of v0.08's.
 | `box/tests/test_agentspace_install.py` | Not a `test-unmet-*` file and not run by the harness: `install.sh`'s own test, the edges of its `/etc/environment` `PATH` edit, through its two seam variables, and from #0487 the CA check, through `AGENTSPACE_INSTALL_ONLY=ca` ([The idle check's test](#the-idle-checks-test)) | [operator.md, What sync installs](operator.md#what-sync-installs) | #0193 (E0.12-T02-S03, #0252) |
 | `box/tests/test_agentspace_ask.py` | Not a `test-unmet-*` file and not run by the harness: `agentspace-ask`'s own test, its refusals, its metadata calls, its message and signature, its group and its deduplication ID, its tries and its outcomes, through its three seams ([The idle check's test](#the-idle-checks-test)) | [operator.md, Requests to the keeper](operator.md#requests-to-the-keeper) | #0526 (E1.14-T01-S05), changed by #0538 (E1.14-T02-S05) |
 | `box/tests/test_agentspace_answer.py` | Not a `test-unmet-*` file and not run by the harness: `agentspace-answer`'s own test, its refusals, the Codex it runs and how, and its exit codes, through its one seam ([The idle check's test](#the-idle-checks-test)) | [operator.md, Requests to the keeper](operator.md#requests-to-the-keeper) | #0526 (E1.14-T01-S05) |
+| `conformance/operator/test-gpu-setup.ps1` | The GPU setup of a provisioning run on a `windows/amd64` host, and the quick start's check of the driver: [E1.15-T01-S07's cases and plants](#e115-t01-s07s-cases-and-plants) | [operator.md, The GPU setup](operator.md#the-gpu-setup); D206 N2, N3 | #0550 (E1.15-T01-S07) |
 | `conformance/operator/test-codex-rules.ps1` | `sync`'s row 6a, which brings Codex's rules up to date on a Linux host: its one ssh's exact arguments, its place after the `CLAUDE.md` copy and before the localswim build, and no line about it; the call still made with no `CLAUDE.md`; the call alone exiting 1, 255 or 3, each giving exactly its one warning, exit 0 and every later call, and with `-Quiet` no warning; a provisioning run printing the warning once and logging the resync's as `resync warning reason=<message>`, the host recorded `ready`; and a `windows/amd64` host's `sync` making no such call. Each result names its plant, `cr1` to `cr5`. An ssh that cannot be started on that call alone has no stand-in and is the crate's test | [operator.md, sync](operator.md#sync); D197 R1 to R3 | #0530 (E1.14-T02-S01) |
 | `box/tests/test_agentspace_codex_rules.py` | Not a `test-unmet-*` file and not run by the harness: `agentspace-codex-rules`'s own test, what it writes to `~/.codex/AGENTS.md` from the preface and `~/.claude/CLAUDE.md`, the file it leaves alone, its whole-or-nothing write, its lines and exit codes ([The idle check's test](#the-idle-checks-test)) | [operator.md, What sync installs](operator.md#what-sync-installs); D197 R1 to R3 | #0530 (E1.14-T02-S01) |
 | `scripts/test-watch-requests.ps1` | Not a `test-unmet-*` file and not run by the harness: the test of the keeper's request watch, `scripts/watch-requests.ps1`, on throwaway homes under `target/test-watch-requests/` with a stand-in `aws` whose queue is FIFO. It holds each line the watch prints, the record and the mark before each delete, a repeat printed once, the order of a project's requests when one cannot be finished, the failed reads and the window. Run it on Windows or on Linux with `pwsh -NoProfile -File scripts/test-watch-requests.ps1`, PowerShell 7.5 or later, which takes about two and a half minutes; `-Script <path>` tries a planted copy | [operator.md, Requests to the keeper](operator.md#requests-to-the-keeper), [handoff-v1.0-keeper.md, When a host sends a request](handoff-v1.0-keeper.md#when-a-host-sends-a-request) | #0527 (E1.14-T01-S06), changed by #0538 (E1.14-T02-S05) |
@@ -6360,7 +6361,7 @@ the create's lease appears.
 
 | File | Cases it holds, or what changed | Spec section | Card |
 |---|---|---|---|
-| `conformance/lease-cli/test-setup-cause-notes.ps1`, new | 51 results, in about 5 minutes: a note of each of the eleven words, older than the record's `last_attempt_at` and written since, for `get` and `get --wait` (44); the same for `create --wait` with a note of `refused`, `bootstrap` and `not-listed` alone, since it waits through the same code (6); and a plain `create` (1) | [lease-api.md, agentspace lease get](lease-api.md#agentspace-lease-get), [driver.md, check_setup](driver.md#check_setup) | #0532 |
+| `conformance/lease-cli/test-setup-cause-notes.ps1`, new | 55 results (51 until #0550 added the word `gpu`), in about 5 minutes: a note of each of the twelve words, older than the record's `last_attempt_at` and written since, for `get` and `get --wait` (48); the same for `create --wait` with a note of `refused`, `bootstrap` and `not-listed` alone, since it waits through the same code (6); and a plain `create` (1) | [lease-api.md, agentspace lease get](lease-api.md#agentspace-lease-get), [driver.md, check_setup](driver.md#check_setup) | #0532 |
 | `conformance/lease-cli/test-setup-cause.ps1`, new | 34 results, in about 7 minutes: not listed, not approved, an unreadable registry and an unreadable project list, for the three commands (12); no operator program, for the three commands, and a `hosts.lock` that cannot be opened (5); two waits on one host (1); one bad read, two, and two that are not in a row or not of one cause (5); a lease that becomes ready, a note that goes and one that changes (3); which line wins (7); and a wait that fails (1) | [lease-api.md, agentspace lease get](lease-api.md#agentspace-lease-get), [driver.md, check_setup](driver.md#check_setup) and [check_pending](driver.md#check_pending) | #0532 |
 | `conformance/lease-cli/lease-setup-common.ps1`, new | No results of its own: the exact warning lines, the helpers that `test-run-refused-note.ps1` held, moved here, and the writers of a note of any word, for the three files | [lease-api.md, agentspace lease get](lease-api.md#agentspace-lease-get) | #0532 |
 | `conformance/lease-cli/test-run-refused-note.ps1`, changed | 24 results, as before. Seven expect a line where they expected an empty stderr: the four of a refusal's note older than `last_attempt_at`, and the three of a note of `bootstrap` | [lease-api.md, agentspace lease get](lease-api.md#agentspace-lease-get) | #0532 |
@@ -6372,10 +6373,10 @@ fails. A result under "Also fails" carries no tag of the plant, and `scripts\pla
 
 | Plant | The fault | The results tagged with it | Also fails |
 |---|---|---|---|
-| `wl1-step-note-ends-wait` | A note of a step ends a wait, as a refusal's does | In the notes file, `get --wait` for each of the seven step words written since, and `create --wait` for `bootstrap`; in the other, the lease that becomes ready, the note that goes, the note that changes, the registry that becomes unreadable, the `get --wait` with a `bootstrap` note and a start that fails, the note that replaces a failed start, and the wait that fails | `test-run-refused-note.ps1`'s `get --wait` and `create --wait` for a note of `bootstrap` |
+| `wl1-step-note-ends-wait` | A note of a step ends a wait, as a refusal's does | In the notes file, `get --wait` for each of the eight step words written since, and `create --wait` for `bootstrap`; in the other, the lease that becomes ready, the note that goes, the note that changes, the registry that becomes unreadable, the `get --wait` with a `bootstrap` note and a start that fails, the note that replaces a failed start, and the wait that fails | `test-run-refused-note.ps1`'s `get --wait` and `create --wait` for a note of `bootstrap` |
 | `wl2-one-bad-read-ends-wait` | One read that finds what only a person can cure ends a wait | The `get --wait` of the four checks; the registry unreadable at one poll, at two, and at the first and third; the project list unreadable at one; not listed, unreadable, not listed; and the registry that becomes unreadable | The `create --wait` of the four checks, where the create's own start is quick enough |
 | `wl3-count-not-restarted` | Another answer between two does not start the count again | The registry unreadable at the first and third polls; and not listed, unreadable, not listed | None |
-| `wl4-old-note-silent` | A note older than `last_attempt_at` says nothing | The notes file's 25 results of an older note | `test-run-refused-note.ps1`'s four results of an older refused note |
+| `wl4-old-note-silent` | A note older than `last_attempt_at` says nothing | The notes file's 27 results of an older note | `test-run-refused-note.ps1`'s four results of an older refused note |
 | `wl5-start-error-dropped` | The check's answer drops a try that could not be started: a program that cannot be found is nothing to say, and a start that answered an error reads as started | The three commands with no operator program; `get` and `get --wait` with a `bootstrap` note and no program; and the failed start that stays the line | `test-unmet-pending-get-list-release.ps1`'s C13 and C19 with no program |
 | `wl6-line-written-twice` | The warning line is written twice | The plain `get` of every word, older and newer | Every other result that expects a line |
 | `wl7-listed-note-ends-wait` | A note of `not-listed`, `not-approved` or `unreadable` ends a wait | The `get --wait` of those three words written since, and the `create --wait` of `not-listed` | None |
@@ -6460,8 +6461,8 @@ v1.15 build MUST pass every result line.**
 own judgment after it, and a quick start of a GPU host at its decided type are shown by the crates' tests alone
 (`agentspace-driver-ec2`'s `pending.rs` and `host.rs`, and `agentspace-sync`'s `quick.rs`), since every operator case
 here ends at the `cloudformation deploy` call, and every lease CLI case ends at its answer, its stand-in for a run
-making no host. `refuse_gpu_held_keyed` and `place_plain_keyed` are the crates' tests' alone too: no program calls
-them until E1.15-T01-S07 (#0550) merges. Nothing has run against a GPU host.
+making no host. `refuse_gpu_held_keyed` and `place_plain_keyed` are called by the GPU setup of a run, whose case is
+[`test-gpu-setup.ps1`](#e115-t01-s07s-cases-and-plants) (#0550). Nothing has run against a GPU host.
 
 **The lease CLI plants** are `conformance/lease-cli/plants/patches/gp4.patch` to `gp6.patch`, each one fault in one
 file of `agentspace-driver-ec2`, read with `scripts\plant-verdict.ps1 -Plant gp<n>` over `test-gpu.ps1`'s masked
@@ -6519,7 +6520,7 @@ size; each other cell is held by the crate's own test.
 | `gp30-any-g6-type-taken` | `-InstanceType` takes any `g6.` or `g6e.` type on Windows (`cli.rs`) | 3: instance type file, 3: `g6.12xlarge` on `windows/amd64`, `g6.large` on `windows/amd64`, `g6e.large` on `windows/amd64` |
 
 **`gp31-plain-places-gpu` has no result of a conformance file**: `place_plain_keyed` places the GPU leases too
-(`pending.rs`), and no operator command reaches that function until E1.15-T01-S07 (#0550) merges. It MUST fail three
+(`pending.rs`), and the one run that calls that function has refused every waiting GPU lease first (#0550). It MUST fail three
 tests of `agentspace-driver-ec2`, and no other: `pending::tests::placing_the_plain_leases_never_tries_a_gpu_lease_the_host_meets`,
 `pending::tests::placing_the_plain_leases_never_answers_a_gpu_lease_the_host_does_not_meet` and
 `pending::tests::the_public_placing_of_the_plain_leases_is_this_one`.
@@ -6531,6 +6532,33 @@ gives. Over this story's three operator files `zn6` and `zn11` each fail the one
 under each are added to its row, as they are to the rows of `zn1` to `zn5`.
 `a_run_of_swimcoach_finds_its_own_leases_and_ignores_the_files_type`, which is older than this story and was in
 no row, also fails under `ds03-update-default`.
+
+### E1.15-T01-S07's cases and plants
+
+**RFC 2119 keywords again.** E1.15-T01-S07 (#0550) has a full run on a host with a GPU check the driver, the desktop and
+the viewer, install what does not work, restart the host once when an install asks, and check all three again, before the
+host is recorded and a lease placed; a host that serves another lease checked and nothing more; and a quick start check
+the driver. **A build before #0550 fails every result but the
+one of a host with no GPU, and a build with it MUST pass every result line.**
+
+| File | Cases it holds, or what changed | Spec section | Card |
+|---|---|---|---|
+| `conformance/operator/test-gpu-setup.ps1`, new | 11 results: all three parts working; one part missing whose install asks for a restart, the old boot still answering, and a first check after it that fails (about 20 seconds); an install whose send names no command; a check with an exit code outside the contract; a check AWS refused; a host another ready lease holds, whose parts work, and one of whose checks fails, with the leases each leaves; a failed setup on a host no lease holds; a host with no GPU; and a quick start whose driver works, and one whose check fails once | [operator.md, The GPU setup](operator.md#the-gpu-setup) | #0550 |
+| `conformance/operator/host-provision-common.ps1`, changed | A `gpu` key in a scenario, which answers each command of the setup by what it asks, and a list of what was asked | The same | #0550 |
+| `conformance/lease-cli/test-setup-cause-notes.ps1` and `lease-setup-common.ps1`, changed | The word `gpu`, 4 results more | [lease-api.md, Why a lease stays pending](lease-api.md#why-a-lease-stays-pending) | #0550 |
+
+- **The two quick start results need the GPU types in the EC2 driver's map** (D206 G4, #0545), without which no run on
+  such a host is a quick start. The result of a held host whose check fails needs its refusal of the waiting lease.
+- **The plants are `gs1` to `gs20`**, in `conformance/operator/plants/patches`; that folder's README gives each one's fault,
+  file and Rust test. Each result's tag names the plants it MUST fail under. `gs10`, `gs11` and `gs18` fail no Rust test,
+  and `gs13`, `gs16` and `gs17` fail their Rust tests alone.
+- **Each failure says what was wanted and what was found**, the log's lines among it, through [the shared
+  mask](#the-shared-mask).
+- **What the cases leave to the crate's tests** (`crates/agentspace-sync/src/gpu_tests.rs`), since the real clock runs in a
+  case: every bound, the host that does not restart and the one that does not come back, a part that never works, and the
+  text of each command, which `agentspace-windows` tests.
+- **What no check shows:** the three scripts themselves, the mark, the restart and a real new boot. They are the live
+  check's (D207 L5).
 
 ## The gaps
 

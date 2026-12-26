@@ -1,0 +1,11 @@
+diff --git a/crates/agentspace-sync/src/provision.rs b/crates/agentspace-sync/src/provision.rs
+--- a/crates/agentspace-sync/src/provision.rs
++++ b/crates/agentspace-sync/src/provision.rs
+@@ -1302,6 +1302,7 @@
+             &key.platform,
+             instance_type,
+         )
++        .or(sets_gpus_up.then_some("l4"))
+         .map(|gpu| (gpu, record.region().to_string()))),
+         None if !sets_gpus_up => Ok(None),
+         None => Err(step_failed(&format!(

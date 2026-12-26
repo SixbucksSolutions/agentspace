@@ -843,7 +843,7 @@ caller why the lease stays `pending`. It changes nothing. The code's boundary ha
 - **`unsure`**: what decides it is missing or could not be read. The CLI goes on, says nothing of it, and keeps
   what an earlier poll of the same wait found.
 
-**The cause is one of eleven** (`SetupCause` in the code's boundary). The CLI's words for each are
+**The cause is one of twelve** (`SetupCause` in the code's boundary; eleven until v1.15). The CLI's words for each are
 [lease-api.md, Why a lease stays pending](lease-api.md#why-a-lease-stays-pending)'s:
 
 | Cause | The try |
@@ -851,7 +851,7 @@ caller why the lease stays `pending`. It changes nothing. The code's boundary ha
 | `refused` | Ended because the backend refused a command |
 | `not_listed`, `not_approved` | Found the project off the project list, or not approved for the platform |
 | `unreadable` | Could not read the host registry or the project list |
-| `log`, `record`, `deploy`, `start`, `sync`, `bootstrap`, `place` | Failed at that step |
+| `log`, `record`, `deploy`, `start`, `sync`, `bootstrap`, `gpu` (from v1.15), `place` | Failed at that step |
 
 **What a driver MUST and MUST NOT do in it:**
 - **It MUST NOT write anything, take any lock, call its backend or start a program.**
@@ -1083,7 +1083,6 @@ cannot meet, and never be met by something else (D5).**
   on a host whose GPU setup another lease stands in the way of** (D206 N3). A run MUST NOT install a
   part of that setup, or restart the host, while another lease is `ready` there, so when a part does
   not work on such a host the run calls the driver's `refuse_gpu_held_keyed` for it, and then fails.
-  **Until #0550 merges, a full run does not check the GPU, and nothing calls that function.**
   **It answers `unsatisfiable`, with exactly one reason, `no_capacity`, every `pending` lease of the
   host's project on its platform, placed by this driver, that asks for a GPU and that some run could
   place, of either model**, and MUST leave every other record as it is, so no lease that asks for no
@@ -2357,7 +2356,7 @@ between them: a `pending` lease released and a new lease placed `ready` at the r
 inside it would be cut by the resize (D68's change notes).
 
 - **A resize runs provision's steps entire** (D71, changing D68's probe): deploy, start and wait,
-  `sync`, `bootstrap`, `resync` (a second `sync`, from D132), record, and `place_pending`, as a full
+  `sync`, `bootstrap`, the GPU's setup on a host that has one (from v1.15, D206 N3), `resync` (a second `sync`, from D132), record, and `place_pending`, as a full
   run on a `ready` host does,
   each step safe to repeat. **A resize is always a full run**, and a run at size MAY take the
   faster path, [operator.md, The quick start](operator.md#the-quick-start) (D160 L2, D162); D70's

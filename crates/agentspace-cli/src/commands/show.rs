@@ -275,6 +275,7 @@ fn is_step(cause: SetupCause) -> bool {
         | SetupCause::Start
         | SetupCause::Sync
         | SetupCause::Bootstrap
+        | SetupCause::Gpu
         | SetupCause::Place => true,
     }
 }
@@ -295,6 +296,7 @@ fn how(cause: SetupCause) -> &'static str {
         SetupCause::Start => "failed at its start step",
         SetupCause::Sync => "failed at its sync step",
         SetupCause::Bootstrap => "failed at its bootstrap step",
+        SetupCause::Gpu => "failed at its gpu step",
         SetupCause::Place => "failed at its place step",
     }
 }

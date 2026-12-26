@@ -1,12 +1,11 @@
 diff --git a/crates/agentspace-sync/src/provision.rs b/crates/agentspace-sync/src/provision.rs
-index c9d4537..e6d5ea4 100644
 --- a/crates/agentspace-sync/src/provision.rs
 +++ b/crates/agentspace-sync/src/provision.rs
-@@ -1197,7 +1197,6 @@ fn quick_start(
+@@ -1321,7 +1321,6 @@
              return Ok(false);
          }
      };
 -    agentspace_run::note_ready_instance(&instance_id);
      log.line("start", "done", None);
-     record_ready_for(home, key, &instance_id).inspect_err(|f| {
-         log.failed("record", f);
+     // A GPU whose driver does not work makes a full run, which sets it up (D206 N3). An expired sign-in
+     // or a refused command there makes one too, which then meets it for itself.

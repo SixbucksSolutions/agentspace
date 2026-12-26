@@ -1,0 +1,12 @@
+diff --git a/crates/agentspace-sync/src/gpu.rs b/crates/agentspace-sync/src/gpu.rs
+--- a/crates/agentspace-sync/src/gpu.rs
++++ b/crates/agentspace-sync/src/gpu.rs
+@@ -67,7 +67,7 @@
+ pub(crate) const RECHECK_INTERVAL: Duration = Duration::from_secs(10);
+ /// How long one check of a retried pass is waited for, so that one whose end is lost leaves time for
+ /// another.
+-pub(crate) const RECHECK_WAIT: Duration = Duration::from_secs(60);
++pub(crate) const RECHECK_WAIT: Duration = Duration::from_secs(3600);
+ /// How long the quick start's driver check is retried, from the first.
+ pub(crate) const DRIVER_LIMIT: Duration = Duration::from_secs(2 * 60);
+ 

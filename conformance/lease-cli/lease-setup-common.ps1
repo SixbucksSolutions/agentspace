@@ -22,7 +22,7 @@ function Get-ScWarning {
     'not-approved' = "found that its project is not approved for the lease's platform"
     'unreadable'   = "could not read agentspace's host records or project list"
   }
-  $steps = 'log', 'record', 'deploy', 'start', 'sync', 'bootstrap', 'place'
+  $steps = 'log', 'record', 'deploy', 'start', 'sync', 'bootstrap', 'gpu', 'place'
   $keeper = "agentspace's keeper can put that right. The lease stays pending; ask again once that is put right."
   $what = if ($word -cin $steps) { "failed at its $word step" } elseif ($word) { $found[$word] }
   $rest = switch -CaseSensitive ($kind) {

@@ -2,9 +2,9 @@ diff --git a/crates/agentspace-sync/src/provision.rs b/crates/agentspace-sync/sr
 index c9d4537..adf06d7 100644
 --- a/crates/agentspace-sync/src/provision.rs
 +++ b/crates/agentspace-sync/src/provision.rs
-@@ -1217,11 +1217,7 @@ fn quick_start(
- /// The cause of a run that `failure` ended at `step` (D195 R4, D197 W1): `refused` when it is a patch
- /// check AWS refused, at its send or in its result, whatever the step, and the step itself otherwise.
+@@ -1442,11 +1442,7 @@
+ /// check, or a command of the GPU setup, that AWS refused, at its send or in its result, whatever the
+ /// step, and the step itself otherwise.
  fn cause_of(step: SetupCause, failure: &Failure) -> SetupCause {
 -    if agentspace_box::is_refused_check(&failure.message) {
 -        SetupCause::Refused

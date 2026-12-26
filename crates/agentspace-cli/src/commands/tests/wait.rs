@@ -981,7 +981,7 @@ fn a_failed_command_writes_its_error_document_alone_beside_a_refusal() {
 
 /// Every cause of a failed try, with the end of its line when the last try failed for it, and when a
 /// later one has begun since, each written out from lease-api.md's Output.
-const CAUSES: [(Cause, &str, &str); 11] = [
+const CAUSES: [(Cause, &str, &str); 12] = [
     (
         Cause::Refused,
         REFUSED,
@@ -1031,6 +1031,11 @@ const CAUSES: [(Cause, &str, &str); 11] = [
         Cause::Bootstrap,
         "the last try at setting it up failed at its bootstrap step. agentspace's keeper can say why. The lease stays pending, and a later try can still place it.",
         "an earlier try at setting it up failed at its bootstrap step, and a new try has begun since. The lease stays pending.",
+    ),
+    (
+        Cause::Gpu,
+        "the last try at setting it up failed at its gpu step. agentspace's keeper can say why. The lease stays pending, and a later try can still place it.",
+        "an earlier try at setting it up failed at its gpu step, and a new try has begun since. The lease stays pending.",
     ),
     (
         Cause::Place,

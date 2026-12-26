@@ -1,0 +1,12 @@
+diff --git a/crates/agentspace-sync/src/gpu.rs b/crates/agentspace-sync/src/gpu.rs
+--- a/crates/agentspace-sync/src/gpu.rs
++++ b/crates/agentspace-sync/src/gpu.rs
+@@ -74,7 +74,7 @@
+ /// The `until` of a command the restart can take the end of, the restart itself and the boot question:
+ /// already past, so its end is waited for only as long as the quick polls take, and a lost end costs
+ /// some seconds of the wait for the new boot and not minutes.
+-const QUICK_POLLS_ALONE: Option<Duration> = Some(Duration::ZERO);
++const QUICK_POLLS_ALONE: Option<Duration> = None;
+ 
+ /// The warning of a patch run that failed in the boot the restart made, which fails nothing.
+ const PATCH_FAILED: &str = "The patch run after the GPU setup's restart failed; the setup goes on. See the host's patch log.";

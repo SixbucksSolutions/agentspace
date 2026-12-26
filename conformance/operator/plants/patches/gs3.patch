@@ -1,0 +1,12 @@
+diff --git a/crates/agentspace-sync/src/gpu.rs b/crates/agentspace-sync/src/gpu.rs
+--- a/crates/agentspace-sync/src/gpu.rs
++++ b/crates/agentspace-sync/src/gpu.rs
+@@ -223,7 +223,7 @@
+         )?;
+         match said.code.as_str() {
+             DONE => {}
+-            NEEDS_RESTART => restart = true,
++            NEEDS_RESTART => restart = false,
+             _ => return Err(ended(on, part.name, "install", &said).into()),
+         }
+         note("installed", Some(&format!("{}: {}", part.name, said.line)));

@@ -20,6 +20,10 @@
 #     check can change the throwaway home at a given point of a run.
 #     The three `ssm` calls of a finished patch check have default answers, `Online`, a command ID of
 #     zeros and `patched` (docs/operator.md, The patch wait), which a scenario's own key replaces.
+#     With a scenario's `gpu` key, the Run Commands of the GPU setup (docs/operator.md, The GPU setup; #0550) are
+#     answered by what each asks and not by the order of the calls: `<part> check`, `<part> install`, `mark`,
+#     `restart` and `boot`, one answer per send with the last one repeating, and healthy by default. Each is noted in
+#     gpu-calls.log, one line a send.
 #     A download `scp`, whose arguments hold `<alias>:<remote path>` and then a local path, is logged with the
 #     class `download`, and when it exits 0 it creates the local file: empty by default, or holding the text of
 #     its rule's `file` member, written as given in UTF-8 with no byte order mark, so that a case can put
@@ -186,6 +190,45 @@ if ($kind -eq 'aws') {
     }
     if ($null -ne $default) { $step = @{ out = $default; code = 0 } }
   }
+  # The Run Commands of the GPU setup, for a scenario with a `gpu` key alone (#0550).
+  if ($cfg.ContainsKey('gpu')) {
+    $at = [Array]::IndexOf($a, '--comment')
+    if ($key -ceq 'ssm send-command' -and $at -ge 0 -and $a[$at + 1] -ceq 'agentspace provision: gpu') {
+      $text = [string](ConvertFrom-Json -InputObject $a[[Array]::IndexOf($a, '--parameters') + 1]).commands[0]
+      $part = if ($text -match 'agentspace-gpu\.ps1') { 'driver' } elseif ($text -match 'agentspace-desktop-setup\.ps1') { 'desktop' } elseif ($text -match 'agentspace-dcv\.ps1') { 'viewer' } else { '' }
+      # The restart is told first: its command may also ask of the mark's key.
+      $what = if ($text -match 'shutdown\.exe') { 'restart' }
+      elseif ($text -match 'agentspace-restart') { if ($text -match 'Volatile') { 'mark' } else { 'boot' } }
+      elseif ($part -and $text -match '-Install\b') { "$part install" }
+      elseif ($part -and $text -match '-Check\b') { "$part check" }
+      else { 'unknown' }
+      $log = Join-Path $dir 'gpu-calls.log'
+      $asked = @(); if (Test-Path -LiteralPath $log) { $asked = @(Get-Content -LiteralPath $log) }
+      $same = @($asked | Where-Object { $_ -ceq $what }).Count
+      [IO.File]::AppendAllText($log, "$what`n")
+      $answers = @(); if ($cfg['gpu'].ContainsKey($what)) { $answers = @($cfg['gpu'][$what]) }
+      $answer = if ($answers.Count -gt 0) { $answers[[Math]::Min($same, $answers.Count - 1)] }
+      elseif ($what -like '* check') { "agentspace-result 0 The $part works.`r`n" }
+      elseif ($what -like '* install') { "agentspace-result 0 The $part is installed.`r`n" }
+      elseif ($what -ceq 'mark') { "marked`r`n" }
+      elseif ($what -ceq 'boot') { "restarted`r`n" }
+      else { '' }
+      if ($answer -is [string]) { $answer = @{ status = 'Success'; details = 'Success'; out = $answer } }
+      if ($answer['noid']) {
+        # A send that names no command, so that whether AWS took it is not known.
+        $step = @{ out = '{"Command":{}}'; code = 0 }
+      } else {
+        $id = '99999999-0000-4000-8000-{0:d12}' -f $n
+        [IO.File]::WriteAllText((Join-Path $dir "gpu-$id.json"), (ConvertTo-Json -Compress -InputObject ([ordered]@{ Status = $answer['status']; StatusDetails = $answer['details']; ResponseCode = $(if ($answer['status'] -ceq 'Success') { 0 } else { -1 }); StandardOutputContent = [string]$answer['out']; StandardErrorContent = '' })))
+        $step = @{ out = ('{"Command":{"CommandId":"' + $id + '"}}'); code = 0 }
+      }
+    } elseif ($key -ceq 'ssm get-command-invocation') {
+      $at = [Array]::IndexOf($a, '--command-id')
+      if ($at -ge 0 -and $a[$at + 1].StartsWith('99999999-')) {
+        $step = @{ out = [IO.File]::ReadAllText((Join-Path $dir ('gpu-' + $a[$at + 1] + '.json'))); code = 0 }
+      }
+    }
+  }
 } elseif ($kind -eq 'go') {
   $step = if ($cfg.ContainsKey('go')) { $cfg['go'] } else { @{} }
 } else {
@@ -294,7 +337,8 @@ function New-HpStandIns {
 
 # Writes the scenario and forgets the calls, the snapshots, the hook flags and the counters of the last
 # run. $Scenario holds aws (a hashtable of '<service> <operation>' to a list of steps), rules (ssh and
-# scp), go (one step), zone and readyInstance (the made-up instance a call's `ready` is `match` for). A step
+# scp), go (one step), gpu (a hashtable of what a GPU setup command asks to a list of answers, each the
+# command's output, @{ status; details; out } or @{ noid } for a send that names no command), zone and readyInstance (the made-up instance a call's `ready` is `match` for). A step
 # is @{ out; err; code; hook }, and a rule for a download scp (class 'download') MAY add file, the text the
 # local copy holds when the scp exits 0.
 function Set-HpScenario {
@@ -472,6 +516,12 @@ function Get-HpCalls($S) {
   $log = Join-Path $S.Dir 'calls.jsonl'
   if (-not (Test-Path -LiteralPath $log -PathType Leaf)) { return @() }
   @(Get-Content -LiteralPath $log | Where-Object { $_.Trim() -ne '' } | ForEach-Object { ConvertFrom-Json -InputObject $_ -AsHashtable })
+}
+# What each Run Command of the GPU setup asked, in order (the stand-in's gpu-calls.log).
+function Get-HpGpuAsked($S) {
+  $log = Join-Path $S.Dir 'gpu-calls.log'
+  if (-not (Test-Path -LiteralPath $log -PathType Leaf)) { return @() }
+  @(Get-Content -LiteralPath $log | Where-Object { $_ -ne '' })
 }
 # The name a call goes by: `aws <service> <operation>`, `ssh`, `scp`, `go`.
 function Get-HpCallName($Call) {

@@ -434,6 +434,7 @@ fn boundary_cause(cause: SetupCause) -> Cause {
         SetupCause::Start => Cause::Start,
         SetupCause::Sync => Cause::Sync,
         SetupCause::Bootstrap => Cause::Bootstrap,
+        SetupCause::Gpu => Cause::Gpu,
         SetupCause::Place => Cause::Place,
     }
 }
@@ -3594,7 +3595,7 @@ mod tests {
     }
 
     /// Every cause of a note, with the boundary's own beside it, written out.
-    const CAUSES: [(SetupCause, Cause); 11] = [
+    const CAUSES: [(SetupCause, Cause); 12] = [
         (SetupCause::Refused, Cause::Refused),
         (SetupCause::NotListed, Cause::NotListed),
         (SetupCause::NotApproved, Cause::NotApproved),
@@ -3605,6 +3606,7 @@ mod tests {
         (SetupCause::Start, Cause::Start),
         (SetupCause::Sync, Cause::Sync),
         (SetupCause::Bootstrap, Cause::Bootstrap),
+        (SetupCause::Gpu, Cause::Gpu),
         (SetupCause::Place, Cause::Place),
     ];
 

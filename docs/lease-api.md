@@ -566,7 +566,7 @@ agentspace lease <get or create>: warning: The lease's host is not ready: <why>
 is not approved for the lease's platform` or `could not read agentspace's host records or project list`, each on
 one line.
 
-`<step>` is one of seven words, each a step of the run that sets the host up
+`<step>` is one of eight words (seven until v1.15, which added `gpu`), each a step of the run that sets the host up
 ([operator.md, provision](operator.md#provision)):
 
 | `<step>` | The try failed |
@@ -577,6 +577,7 @@ one line.
 | `start` | Starting the host, or waiting for it to be reached |
 | `sync` | Putting agentspace's files and settings on the host |
 | `bootstrap` | Putting the host's programs and tools on it |
+| `gpu` | Making the GPU the lease asked for work, or checking that it does |
 | `place` | Giving the lease its credential and alias on a host that is ready |
 
 - **The line tells how things stand as the command ends**, never all that a wait saw on the way. A wait
@@ -1432,7 +1433,8 @@ quote the same normalized platform.
   normalized size asked for. It is the message of both v0.09 cases above, unchanged in v0.12,
   where "its host" is the project's host on the lease's platform (architect, 2026-11-26, for
   v0.12-T01, pin P23). A lease that asks for a GPU gets it too, when the host has that GPU and is only
-  too small.
+  too small, unless a full setup has found that the GPU does not work: every lease that waits for a GPU
+  there then gets the message for a host without that GPU, whatever its size.
 - **From v1.15, for a lease that asks for a GPU, `no_capacity` has three messages more** (D206 G5, G6, N3),
   one for each of the three cases above, in their order. agentspace's driver MUST emit each byte for byte.
   `<project>`, `<size>` and `<gpu>` are the lease's own normalized values, `<asked>` is the size asked of
@@ -1643,8 +1645,7 @@ the guide a project follows:
   - **A lease that asks for a GPU is `pending`, where the rules above would meet it at once**, until a
     full setup of the compute as it now is has succeeded, which shows that its GPU works. agentspace
     starts one, which places the lease, or refuses it with `no_capacity` when the GPU does not work and
-    cannot be set up under the other lease ([Fields](#fields)). **Until #0550 merges, a full setup does not
-    check the GPU, and this refusal is not given.**
+    cannot be set up under the other lease ([Fields](#fields)).
   - **For a lease that asks for none, compute with a GPU counts by its size alone**, and it is met at once
     as before. With no other lease of the project `ready`, and none waiting that asks for a GPU, the
     compute is changed to compute without one.

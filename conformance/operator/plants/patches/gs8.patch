@@ -1,0 +1,12 @@
+diff --git a/crates/agentspace-sync/src/gpu.rs b/crates/agentspace-sync/src/gpu.rs
+--- a/crates/agentspace-sync/src/gpu.rs
++++ b/crates/agentspace-sync/src/gpu.rs
+@@ -62,7 +62,7 @@
+ /// The pause between two boot questions.
+ pub(crate) const RESTART_INTERVAL: Duration = Duration::from_secs(5);
+ /// How long the checks after an install are retried, from the first pass.
+-pub(crate) const RECHECK_LIMIT: Duration = Duration::from_secs(5 * 60);
++pub(crate) const RECHECK_LIMIT: Duration = Duration::from_secs(0);
+ /// The pause between two passes.
+ pub(crate) const RECHECK_INTERVAL: Duration = Duration::from_secs(10);
+ /// How long one check of a retried pass is waited for, so that one whose end is lost leaves time for

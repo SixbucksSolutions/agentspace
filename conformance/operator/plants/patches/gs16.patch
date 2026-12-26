@@ -1,0 +1,12 @@
+diff --git a/crates/agentspace-sync/src/gpu.rs b/crates/agentspace-sync/src/gpu.rs
+--- a/crates/agentspace-sync/src/gpu.rs
++++ b/crates/agentspace-sync/src/gpu.rs
+@@ -229,7 +229,7 @@
+         note("installed", Some(&format!("{}: {}", part.name, said.line)));
+     }
+     if restart {
+-        if held()? {
++        if false {
+             return Err(held_at(
+                 on,
+                 "restart",

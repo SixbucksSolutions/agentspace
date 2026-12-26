@@ -111,6 +111,34 @@ pub struct PatchMessages {
     pub log_command: String,
 }
 
+/// One part of a platform's GPU setup (D206 N2): each command is the whole text of one Run Command,
+/// which prints one `agentspace-result <code> <line>` line and never exits with the part's own code.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct GpuPart {
+    /// Its name in the run's messages and log: `driver`, `desktop` or `viewer`.
+    pub name: &'static str,
+    /// Asks whether the part works: `0` when it does, `10` when it does not.
+    pub check_command: String,
+    /// Installs the part: `0` when done, `3010` when it needs a restart, `1` when it failed.
+    pub install_command: String,
+}
+
+/// A platform's GPU setup (D206 N2, N3), whose commands are Run Commands sent through
+/// [`HostPlatform::ssm_document`].
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct GpuSetup {
+    /// The parts, in the order they are checked and installed: the driver, which MUST be the first,
+    /// then the desktop and the viewer.
+    pub parts: Vec<GpuPart>,
+    /// Marks this boot, and prints `marked` only once the mark is there. The mark MUST be one the
+    /// host loses at a restart.
+    pub mark_command: String,
+    /// Asks for the restart. Its result is not judged, since the restart can end it.
+    pub restart_command: String,
+    /// Prints `same-boot` while the mark is there, else `restarted`.
+    pub boot_command: String,
+}
+
 /// One platform's rows of the seam (operator.md, The platform seam). Every method is pure: it
 /// reads only its arguments and the platform's own constants, writes nothing, starts nothing, and
 /// never panics. A method that can fail returns the [`Failure`] the row names, or, where the row
@@ -181,4 +209,11 @@ pub trait HostPlatform: Sync {
     /// Its push's remote half: the script that, given the token on its stdin, writes the board's
     /// credential and sets `zone`, before [`HostPlatform::remote_command`] wraps it.
     fn push_script(&self, zone: &str) -> Result<String, Failure>;
+
+    /// Its GPU setup for a host whose GPU is `gpu`, `l4` or `l40s` (D206 N2, N3). `None`, the
+    /// default and both Linux platforms' answer, when the platform can set no such GPU up.
+    fn gpu_setup(&self, gpu: &str) -> Option<GpuSetup> {
+        let _ = gpu;
+        None
+    }
 }

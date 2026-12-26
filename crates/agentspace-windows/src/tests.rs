@@ -222,6 +222,149 @@ fn the_tests_folder_is_left_out_by_the_lists_own_lines_and_a_planted_cache_in_it
     );
 }
 
+const GPUS: [&str; 2] = ["l4", "l40s"];
+
+/// Every command of `gpu`'s setup, each with whether it is an install.
+fn gpu_commands(gpu: &str) -> Vec<(String, bool)> {
+    let setup = WINDOWS.gpu_setup(gpu).unwrap();
+    let mut commands: Vec<(String, bool)> = Vec::new();
+    for part in setup.parts {
+        commands.push((part.check_command, false));
+        commands.push((part.install_command, true));
+    }
+    commands.push((setup.mark_command, false));
+    commands.push((setup.restart_command, false));
+    commands.push((setup.boot_command, false));
+    commands
+}
+
+#[test]
+fn the_gpu_setup_is_of_the_two_gpus_and_of_no_other_word() {
+    for gpu in GPUS {
+        assert!(WINDOWS.gpu_setup(gpu).is_some());
+    }
+    for word in [
+        "",
+        "L4",
+        "l4 ",
+        "l40",
+        "a10g",
+        "t4",
+        "l4; exit",
+        "g6.xlarge",
+    ] {
+        assert!(WINDOWS.gpu_setup(word).is_none(), "{word}");
+    }
+}
+
+/// D206 N2: the three parts in order, each its own script, checked and installed; the GPU's model goes
+/// to the driver's alone.
+#[test]
+fn the_gpu_setups_parts_are_the_three_scripts_in_order() {
+    for gpu in GPUS {
+        let setup = WINDOWS.gpu_setup(gpu).unwrap();
+        let names: Vec<&str> = setup.parts.iter().map(|p| p.name).collect();
+        assert_eq!(names, ["driver", "desktop", "viewer"]);
+        let model = format!(" -Gpu {gpu}");
+        for (part, (script, model)) in setup.parts.iter().zip([
+            ("agentspace-gpu.ps1", model.as_str()),
+            ("agentspace-desktop-setup.ps1", ""),
+            ("agentspace-dcv.ps1", ""),
+        ]) {
+            for (command, switch) in [
+                (&part.check_command, "-Check"),
+                (&part.install_command, "-Install"),
+            ] {
+                let run = format!(
+                    "'/d /s /c \"\"C:\\Program Files\\PowerShell\\7\\pwsh.exe\" -NoProfile -NonInteractive -File \"C:\\ProgramData\\agentspace\\{script}\" {switch}{model} > \"' + $outPath + '\" 2> \"' + $errPath + '\"\"'"
+                );
+                assert_eq!(command.matches(&run).count(), 1, "{script} {switch}");
+                assert_eq!(command.contains("-Gpu"), !model.is_empty(), "{script}");
+            }
+        }
+    }
+}
+
+/// The SSM Agent on Windows takes an exit code of 3010 as an order to restart the host and run the
+/// command again, so no command MAY pass a script's code on; and Run Command reads two braces in a row
+/// as a parameter.
+#[test]
+fn every_gpu_command_ends_by_exiting_zero_and_holds_no_double_brace() {
+    for gpu in GPUS {
+        for (command, _) in gpu_commands(gpu) {
+            assert!(command.ends_with("\nexit 0\n"), "{command}");
+            assert_eq!(command.matches("exit ").count(), 1, "{command}");
+            assert!(!command.contains("{{") && !command.contains("}}"));
+            assert!(!command.contains("3010"));
+            assert!(!command.contains('\r') && command.is_ascii());
+            for left in ["<FIRST>", "<SCRIPT>", "<ARGUMENTS>"] {
+                assert!(!command.contains(left), "{left}");
+            }
+        }
+    }
+}
+
+/// The host's proof of life is stamped by an install, first, and by nothing else.
+#[test]
+fn an_install_alone_stamps_the_proof_of_life() {
+    for gpu in GPUS {
+        for (command, installs) in gpu_commands(gpu) {
+            let stamp = command.find("SetLastWriteTimeUtc");
+            assert_eq!(stamp.is_some(), installs, "{command}");
+            assert_eq!(command.contains(r"agentspace\alive"), installs);
+            if let Some(stamp) = stamp {
+                assert!(stamp < command.find("Start-Process").unwrap());
+            }
+        }
+    }
+}
+
+/// Two installs MUST NOT run at once: an install alone takes the machine's mutex, before its script, and
+/// what it waits for leaves the script half its execution time.
+#[test]
+fn an_install_alone_waits_for_any_other_install() {
+    for gpu in GPUS {
+        for (command, installs) in gpu_commands(gpu) {
+            let lock = command.find(r"'Global\agentspace-gpu-install'");
+            assert_eq!(lock.is_some(), installs, "{command}");
+            assert_eq!(command.contains("Win32_Process"), installs);
+            if let Some(lock) = lock {
+                assert!(lock < command.find("Start-Process").unwrap());
+                assert!(command.contains("WaitOne(900000)"));
+                assert!(command.contains("AddMinutes(15)"));
+                assert!(command.contains("AbandonedMutexException"));
+                // A list that fails leaves `$others` as it was, which is not empty.
+                assert!(command.contains("$others = @('not known')\ntry { $others = "));
+            }
+        }
+    }
+}
+
+/// D206 N3: one volatile key is the boot mark. The three commands name it alike, the mark alone makes
+/// it, and the restart alone restarts, in 5 seconds and by the program's full path.
+#[test]
+fn the_restarts_three_commands_read_one_volatile_key() {
+    let setup = WINDOWS.gpu_setup("l4").unwrap();
+    let (mark, restart, boot) = (
+        &setup.mark_command,
+        &setup.restart_command,
+        &setup.boot_command,
+    );
+    for command in [mark, restart, boot] {
+        assert!(command.contains(r"'SOFTWARE\agentspace-restart'"));
+        assert!(command.contains("[Microsoft.Win32.RegistryHive]::LocalMachine"));
+        assert!(command.contains("[Microsoft.Win32.RegistryView]::Registry64"));
+    }
+    assert!(mark.contains("[Microsoft.Win32.RegistryOptions]::Volatile"));
+    // Made, then read back, and only then `marked`.
+    let at = |text: &str| mark.find(text).unwrap();
+    assert!(at("CreateSubKey") < at("OpenSubKey") && at("OpenSubKey") < at("'marked'"));
+    assert!(!restart.contains("CreateSubKey") && !boot.contains("CreateSubKey"));
+    assert!(restart.contains(r"($env:SystemRoot + '\System32\shutdown.exe') /r /t 5"));
+    assert!(!mark.contains("shutdown") && !boot.contains("shutdown"));
+    assert!(boot.contains("'same-boot'") && boot.contains("'restarted'"));
+}
+
 #[cfg(windows)]
 mod run {
     //! Each script run by Windows PowerShell 5.1, as a host would run it, in a throwaway folder.
@@ -319,7 +462,7 @@ mod run {
     #[test]
     fn every_script_parses_under_windows_powershell() {
         let dir = scratch("parse");
-        let scripts = [
+        let mut scripts = vec![
             scripts::bootstrap_run(),
             scripts::install(),
             scripts::CLEAR_STAGING.to_string(),
@@ -331,6 +474,7 @@ mod run {
             scripts::horizon(1_795_000_000),
             scripts::PATCH_CHECK.to_string(),
         ];
+        scripts.extend(super::gpu_commands("l40s").into_iter().map(|(c, _)| c));
         for (n, script) in scripts.iter().enumerate() {
             std::fs::write(dir.join(format!("s{n}.txt")), script).unwrap();
         }
@@ -353,6 +497,196 @@ mod run {
             "scripts that do not parse: {}",
             stdout(&output)
         );
+    }
+
+    /// Runs a part's command of the GPU setup under Windows PowerShell 5.1, as Run Command does, from a
+    /// script file, with `script` in place of the part's script (none there for `None`). Its PowerShell
+    /// 7 is Windows PowerShell's own program, or one that is not there, and its `alive` file is in the
+    /// throwaway folder; it gives the command's stdout. The host's registry and its restart are never
+    /// reached: only a part's command is run here.
+    fn gpu_part(
+        dir: &Path,
+        install: bool,
+        script: Option<&str>,
+        interpreter: Option<&Path>,
+    ) -> String {
+        let part = &WINDOWS.gpu_setup("l4").unwrap().parts[0];
+        let command = if install {
+            &part.install_command
+        } else {
+            &part.check_command
+        };
+        let stand_in = dir.join("part.ps1");
+        let _ = std::fs::remove_file(&stand_in);
+        if let Some(script) = script {
+            let params = "param([switch]$Check, [switch]$Install, [string]$Gpu)\r\n";
+            std::fs::write(&stand_in, format!("{params}{script}\r\n")).unwrap();
+        }
+        let missing = dir.join("no-pwsh.exe");
+        let text = command
+            .replace(
+                r"C:\ProgramData\agentspace\agentspace-gpu.ps1",
+                &plain(&stand_in),
+            )
+            .replace(
+                r"C:\Program Files\PowerShell\7\pwsh.exe",
+                &plain(interpreter.unwrap_or(&missing)),
+            )
+            .replace(
+                r"C:\ProgramData\agentspace\alive",
+                &plain(&dir.join("alive")),
+            );
+        let file = dir.join("command.ps1");
+        std::fs::write(&file, isolated(&text)).unwrap();
+        let output = self::command(dir)
+            .args([
+                "-NoProfile",
+                "-NonInteractive",
+                "-ExecutionPolicy",
+                "Bypass",
+                "-File",
+            ])
+            .arg(plain(&file))
+            .env("PSExecutionPolicyPreference", "Bypass")
+            .stdin(Stdio::null())
+            .output()
+            .unwrap();
+        // The agent would restart the host for a command that exits 3010.
+        assert_eq!(code(&output), Some(0), "{}", stdout(&output));
+        stdout(&output)
+    }
+
+    #[test]
+    fn a_gpu_parts_command_exits_zero_and_prints_its_scripts_code_and_last_line() {
+        let dir = scratch("gpu-part");
+        let powershell = powershell();
+        for (script, want) in [
+            ("Write-Output 'It works.'; exit 0", "0 It works."),
+            (
+                "Write-Output ('Checked ' + $Gpu + ' ' + $Check); exit 10",
+                "10 Checked l4 True",
+            ),
+            (
+                "Write-Output 'It needs a restart.'; exit 3010",
+                "3010 It needs a restart.",
+            ),
+            (
+                "Write-Output 'One.'; [Console]::Error.WriteLine('Two.'); exit 1",
+                "1 One.",
+            ),
+            ("[Console]::Error.WriteLine('Broken.'); exit 1", "1 Broken."),
+            (
+                "Write-Output 'Last.'; Write-Output ''; Write-Output '  '; exit 0",
+                "0 Last.",
+            ),
+            (
+                "Write-Output ('A' + [char]9 + 'B' + [char]7 + 'C'); exit 0",
+                "0 A B C",
+            ),
+            ("Write-Output 'No exit.'", "0 No exit."),
+        ] {
+            let printed = gpu_part(&dir, false, Some(script), Some(&powershell));
+            assert_eq!(printed, format!("agentspace-result {want}\r\n"), "{script}");
+            assert!(!dir.join("alive").exists(), "A check stamps nothing");
+        }
+        let long = gpu_part(
+            &dir,
+            false,
+            Some("[Console]::Out.WriteLine('x' * 1000); exit 0"),
+            Some(&powershell),
+        );
+        assert_eq!(long, format!("agentspace-result 0 {}\r\n", "x".repeat(300)));
+        let thrown = gpu_part(&dir, false, Some("throw 'It broke'"), Some(&powershell));
+        assert!(thrown.starts_with("agentspace-result 1 "), "{thrown}");
+        assert_eq!(thrown.lines().count(), 1, "{thrown}");
+    }
+
+    #[test]
+    fn a_gpu_parts_command_whose_script_or_powershell_is_not_there_answers_none() {
+        let dir = scratch("gpu-part-none");
+        let powershell = powershell();
+        for (script, interpreter) in [(None, Some(powershell.as_path())), (Some("exit 0"), None)] {
+            let printed = gpu_part(&dir, false, script, interpreter);
+            assert!(printed.starts_with("agentspace-result none "), "{printed}");
+            assert_eq!(printed.lines().count(), 1, "{printed}");
+        }
+    }
+
+    /// A program an install leaves running holds the output it inherited, which MUST NOT hold the command.
+    #[test]
+    fn a_program_a_gpu_parts_script_leaves_running_does_not_hold_its_command() {
+        let dir = scratch("gpu-part-left");
+        let powershell = powershell();
+        let script = format!(
+            "Start-Process -FilePath '{}' -ArgumentList '-NoProfile -Command Start-Sleep 60' -NoNewWindow\r\nWrite-Output 'Done.'; exit 3010",
+            plain(&powershell)
+        );
+        let began = std::time::Instant::now();
+        let printed = gpu_part(&dir, false, Some(&script), Some(&powershell));
+        assert_eq!(printed, "agentspace-result 3010 Done.\r\n");
+        assert!(began.elapsed().as_secs() < 45, "{:?}", began.elapsed());
+    }
+
+    /// Two installs asked at once run one after the other.
+    #[test]
+    fn two_gpu_installs_never_run_at_once() {
+        let dir = scratch("gpu-part-two");
+        let powershell = powershell();
+        let marker = dir.join("running");
+        let script = format!(
+            "if (Test-Path -LiteralPath '{0}') {{ Write-Output 'Beside another.'; exit 1 }}\r\n\
+             [IO.File]::WriteAllText('{0}', 'x'); Start-Sleep -Seconds 5\r\n\
+             Remove-Item -LiteralPath '{0}'; Write-Output 'Alone.'; exit 0",
+            plain(&marker)
+        );
+        let (one, two) = (dir.join("one"), dir.join("two"));
+        for folder in [&one, &two] {
+            std::fs::create_dir_all(folder).unwrap();
+        }
+        std::thread::scope(|scope| {
+            let runs = [&one, &two].map(|folder| {
+                scope.spawn(|| gpu_part(folder, true, Some(&script), Some(&powershell)))
+            });
+            for run in runs {
+                assert_eq!(run.join().unwrap(), "agentspace-result 0 Alone.\r\n");
+            }
+        });
+    }
+
+    #[test]
+    fn a_gpu_parts_install_stamps_alive_and_a_stamp_that_fails_changes_nothing() {
+        let dir = scratch("gpu-part-stamp");
+        let powershell = powershell();
+        let alive = dir.join("alive");
+        let install = || {
+            gpu_part(
+                &dir,
+                true,
+                Some("Write-Output 'Done.'; exit 0"),
+                Some(&powershell),
+            )
+        };
+        assert_eq!(install(), "agentspace-result 0 Done.\r\n");
+        // Made when it is missing, and its time moved to now when it is old.
+        let old = std::time::SystemTime::now() - std::time::Duration::from_secs(7200);
+        std::fs::File::options()
+            .write(true)
+            .open(&alive)
+            .unwrap()
+            .set_modified(old)
+            .unwrap();
+        assert_eq!(install(), "agentspace-result 0 Done.\r\n");
+        let age = std::fs::metadata(&alive)
+            .unwrap()
+            .modified()
+            .unwrap()
+            .elapsed()
+            .unwrap_or_default();
+        assert!(age.as_secs() < 600);
+        // A folder in its place cannot be written as a file.
+        std::fs::remove_file(&alive).unwrap();
+        std::fs::create_dir(&alive).unwrap();
+        assert_eq!(install(), "agentspace-result 0 Done.\r\n");
     }
 
     #[test]
