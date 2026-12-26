@@ -529,6 +529,7 @@ lease API: projects ask for compute and get a way to SSH in, without knowing wha
   every lease of agentspace's is released, its throwaway hosts' among them, every host is read as stopped, and T02 waits for the next work session.
   **It no longer waits for all of T01** (Terry, 10:19pm: "yes turn down EC2 including the architect host when all T01 work that is possible has landed"): #0549 needs his own look at a host's desktop, and his laptop's
   screen is locked until the morning. So the stop comes once all that is left of T01 needs him or that screen, and T01 is finished in the next work session, before T02 starts.
+  **The latest time for that stop is 10:00pm Eastern, 2026-12-26** (Terry, a little before 12:54am that day: "yeah go ahead and extend to 10pm tomorrow rather than 0453"); it was 4:53am, T01's first cap.
 - **v1.16 is now Actual long-lived AWS logins (#0543), and the releases after it moved down one** (Terry, 2026-12-25: "Let's make _actual_ long lived logins be 1.16 and
   push 1.16+ down"; D205): the parent of #0540, #0541 and #0542, all P0. #0337 is v1.17 and #0338 is v1.18; the bullets above name them as they were numbered then.
   **v1.15 (#0536) stays next**, since another project waits on it. Neither MAY be laid out until Terry says so.
