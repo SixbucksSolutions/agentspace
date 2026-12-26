@@ -4,7 +4,7 @@ RFC 2119 keywords; the capitals are load-bearing.
 
 **The reference for the operator: the laptop-side commands that manage agentspace's hosts
 (`deploy`, `up`, `sync`, `bootstrap`, `provision`, `ca`, `down`, `status`, `grow`, `guard`,
-`retire`, `github-token`, `region`, `network`, `disk`), the
+`retire`, `github-token`, `region`, `network`, `disk`, `desktop`, `tailscale-client`), the
 SSH ProxyCommand, and the localswim token push.** It is written so that the operator can be rebuilt
 without reading any of its code (D20, D34). It names every command, parameter, message, stream and
 exit code, which host each command and each connection reaches, the protocol of the token push,
@@ -121,7 +121,7 @@ the one part of this page that a lease's client sees, so D1 binds it, and everyt
   [`down`](#down), [`status`](#status), [`grow`](#grow), [`guard`](#guard), [`retire`](#retire),
   [`github-token`](#github-token), [`region`](#region), [`network`](#network),
   [`disk`](#disk),
-  [`desktop`](#desktop)
+  [`desktop`](#desktop), [`tailscale-client`](#tailscale-client)
 - [Starting a host and waiting for it](#starting-a-host-and-waiting-for-it)
 - [The ProxyCommand](#the-proxycommand)
 - [The token push](#the-token-push)
@@ -180,6 +180,7 @@ operator region [-Set <region>] [-Quiet]
 operator network -Region <region> [-Quiet]
 operator disk -Host <project> -Platform <os/arch> [-Add <letter> -GiB <n> | -Grow <letter> -GiB <n> | -Remove <letter> -Confirm <host name>:<letter> [-DiscardWork]] [-Quiet]
 operator desktop -Host <project> [-Platform windows/amd64] [-Join] [-Quiet]
+operator tailscale-client [-Remove] [-Quiet]
 operator -h | --help
 operator <command> -h | --help
 ```
@@ -193,7 +194,7 @@ which its ProxyCommand adds `-ExecutionPolicy Bypass`.
 - **`<command>` is the first positional argument** and MUST be one of `deploy`, `up`, `sync`,
   `bootstrap`, `provision`, `ca`, `down`, `status`, `grow`, `guard`, from v0.12-T06 `retire`
   (D104), from v1.10 `github-token` (D181 G4), from v1.11 `region` and `network` (D183 R4) and from
-  v1.15 `disk` (D206 E2) and `desktop` (D206 V4), whole: it is matched without regard to case, and never as an abbreviation (`st` is
+  v1.15 `disk` (D206 E2), `desktop` (D206 V4) and `tailscale-client` (D208 S11), whole: it is matched without regard to case, and never as an abbreviation (`st` is
   unknown).
 - **Parameter names are matched without regard to case**, and a value follows its name as the next
   argument (`-GiB 4`). **The argument after `-GiB`, `-Alias`, `-Host`, `-InstanceType`,
@@ -258,6 +259,10 @@ which its ProxyCommand adds `-ExecutionPolicy Bypass`.
   from stdin.` (one line) on stderr, nothing on stdout, and exit 1. **The message MUST NOT echo the
   argument**, and nothing else of the line is read, so `-h` beside a token gets this refusal, not
   help. A token belongs on `github-token`'s stdin alone ([github-token](#github-token)).
+  **From v1.15 the guard refuses an argument that holds `tskey-` anywhere, compared exactly, the same
+  way** (D208 S11, #0562), since each of Tailscale's secrets starts so, with
+  exactly `agentspace: A Tailscale secret MUST NOT be given on the command line. tailscale-client reads it
+  from stdin.` (one line). A line that holds both gets the GitHub token's message.
 - **`-Platform`'s value MUST name a platform agentspace supports** (D91, D98; architect,
   2026-11-26, for v0.12-T01, pin P9). **It takes every form the lease CLI's `--platform` takes, and
   is normalized the same way, through the same parser** ([lease-api.md,
@@ -354,14 +359,16 @@ which its ProxyCommand adds `-ExecutionPolicy Bypass`.
   ([Exit codes](#exit-codes)). **The operator MUST NOT prompt for anything**, a missing command
   included, because it runs where nobody can answer (inside a ProxyCommand, and under the lease
   CLI). **The one exception is `github-token`, from v1.10**, a person's command, which
-  asks for its token on stdin ([github-token](#github-token); D181 G4). From v1.13 `agentspace project
+  asks for its token on stdin ([github-token](#github-token); D181 G4), **and from v1.15
+  `tailscale-client`**, which asks for its secret there ([tailscale-client](#tailscale-client)). From v1.13 `agentspace project
   create` starts it too, at a console alone, for the person who typed it (D191 P6).
 
   | Problem | Message |
   |---|---|
   | An argument that looks like a GitHub token, by the token guard above, before everything else | `agentspace: A GitHub token MUST NOT be given on the command line. github-token reads it from stdin.` |
-  | No command | `agentspace: No command given. The commands are deploy, up, sync, bootstrap, provision, ca, down, status, grow, guard, retire, github-token, region, network, disk and desktop.` |
-  | An unknown command `<arg>` | `agentspace: Unknown command '<arg>'. The commands are deploy, up, sync, bootstrap, provision, ca, down, status, grow, guard, retire, github-token, region, network, disk and desktop.` |
+  | An argument that holds a Tailscale secret, by the same guard, right after it, from v1.15 | `agentspace: A Tailscale secret MUST NOT be given on the command line. tailscale-client reads it from stdin.` |
+  | No command | `agentspace: No command given. The commands are deploy, up, sync, bootstrap, provision, ca, down, status, grow, guard, retire, github-token, region, network, disk, desktop and tailscale-client.` |
+  | An unknown command `<arg>` | `agentspace: Unknown command '<arg>'. The commands are deploy, up, sync, bootstrap, provision, ca, down, status, grow, guard, retire, github-token, region, network, disk, desktop and tailscale-client.` |
   | A second positional argument `<arg>` | `agentspace: Unexpected argument '<arg>'.` |
   | An unknown parameter `<arg>` (an argument that starts with `-` and is not a parameter's value) | `agentspace: Unknown parameter '<arg>'.` |
   | A parameter given twice, `-Quiet` and `-All` included | `agentspace: <name> is given more than once.` |
@@ -393,7 +400,7 @@ which its ProxyCommand adds `-ExecutionPolicy Bypass`.
   its "MUST", are confirmed by the architect, 2026-11-21, for v0.08-T01, S01 batch; the
   command-list messages' `retire`, last, is E0.12-T06-S01's, added in the order the commands were
   added, its `github-token` is E1.10-T01-S04's, its `region` and `network` are E1.11-T01-S02's, and
-  its `disk` and its `desktop`, last, are E1.15-T01-S03's and E1.15-T01-S09's. `<arg>` is the argument as given, with each control character in it
+  its `disk`, its `desktop` and its `tailscale-client`, last, are E1.15-T01-S03's, E1.15-T01-S09's and E1.15-T02-S08's. `<arg>` is the argument as given, with each control character in it
   written as `?`, so that the message stays one line: so `grow -GiB -0` reports `'-0'` and
   `grow -GiB +0` reports `'+0'`.
 - **The checks run in this order, and the first failure ends the command:** from v1.10 the token
@@ -444,7 +451,7 @@ which its ProxyCommand adds `-ExecutionPolicy Bypass`.
 | `-All` | Switch | Off | `status`, `down`, `sync` | Every host in the host registry, one at a time ([Every host at once](#every-host-at-once--all)). Any other command given `-All` fails, and so does `-All` with `-Host`. |
 | `-Unleased` (from v1.05) | Switch | Off | `down`, with `-Host` | Stop the host only when no live lease of the project on its platform exists and no provisioning run or deploy is making it (D153 F3, D158 U4; [down](#down)). Any other command given `-Unleased` fails, and so does `-Unleased` with `-All` or without `-Host`. The lease CLI's last release asks for it. |
 | `-Project <project>` (from v1.10) | Project name | None | `github-token`, which requires it (D181 G4) | The project whose GitHub token `github-token` stores or removes, normalized as `-Host`'s value is ([github-token](#github-token)). Any other command given `-Project` fails. |
-| `-Remove` (from v1.10) | Switch | Off | `github-token` | Deletes the project's stored GitHub token in place of storing one; the project list and stdin are not read ([github-token](#github-token)). Any other command but `disk` given `-Remove` fails. |
+| `-Remove` (from v1.10) | Switch | Off | `github-token`; from v1.15 `tailscale-client` | Deletes the project's stored GitHub token in place of storing one; the project list and stdin are not read ([github-token](#github-token)). For `tailscale-client`, deletes the stored Tailscale client, and stdin is not read ([tailscale-client](#tailscale-client)). Any other command but `disk` given `-Remove` fails. |
 | `-Remove <letter>` (from v1.15) | Disk's letter, `D` to `G` | None | `disk` | The disk to delete, with everything on it ([disk](#disk)). It takes a value on a line whose command is `disk`, and on no other. |
 | `-Add <letter>` (from v1.15) | Disk's letter, `D` to `G` | None | `disk` | The disk to make, of `-GiB` GiB ([disk](#disk)). Any other command given `-Add` fails. |
 | `-Grow <letter>` (from v1.15) | Disk's letter, `D` to `G` | None | `disk` | The disk to add `-GiB` GiB to ([disk](#disk)). Any other command given `-Grow` fails. |
@@ -452,7 +459,7 @@ which its ProxyCommand adds `-ExecutionPolicy Bypass`.
 | `-Set <region>` (from v1.11) | AWS region's name | None: `region` then only lists | `region` | The region to make current, the one a new host's stack is made in (D183 R1, R4; [region](#region)). Any other command given `-Set` fails. |
 | `-Region <region>` (from v1.11) | AWS region's name | None | `network`, which requires it (D183 R4) | The region to make agentspace's network in ([network](#network)). Any other command given `-Region` fails. |
 | `-Join` (from v1.15) | Switch | Off | `desktop` | Lets the host join Tailscale, which a person approves, before the desktop is opened (D208 S4; [desktop](#desktop)). Any other command given `-Join` fails. |
-| `-Quiet` | Switch | Off | Every command | Suppresses every message that is not a failure and not `status`'s report, warnings included ([Messages](#messages)); for `github-token`, every line it prints to stdout ([github-token](#github-token)); for `region`, every line but its listing ([region](#region)); for `disk`, every line but its list ([disk](#disk)). |
+| `-Quiet` | Switch | Off | Every command | Suppresses every message that is not a failure and not `status`'s report, warnings included ([Messages](#messages)); for `github-token` and `tailscale-client`, every line it prints to stdout ([github-token](#github-token)); for `region`, every line but its listing ([region](#region)); for `disk`, every line but its list ([disk](#disk)). |
 | `-h`, `--help` | Switch | | Every level | Prints the help of the level it is at to stdout and exits 0, doing nothing else. The prototype has no help of its own ([Q2](#open-questions)); the texts below are what the rewrite MUST print, naming the operator `agentspace-operator` ([Programs and install layout](#the-programs)). |
 
 **`github-token`'s checks come right after the command is found, from v1.10** (D181 G4), before
@@ -460,7 +467,8 @@ the `-Alias` checks, so a line refused before v1.10 keeps its message: a line ho
 `github-token`, `-Project` or `-Remove` was an unknown command or parameter before.
 1. **Any command but `github-token` given `-Project`** fails with
    `agentspace: -Project does not apply to <command>.`, and **given `-Remove`** with
-   `agentspace: -Remove does not apply to <command>.`, checked in that order.
+   `agentspace: -Remove does not apply to <command>.`, checked in that order. From v1.15
+   `tailscale-client` takes `-Remove`, and refuses `-Project` as every other command does.
 2. **`github-token` given any other parameter** fails with
    `agentspace: <name> does not apply to github-token.`, the first given of `-Host`, `-Platform`,
    `-All`, `-GiB`, `-Alias`, `-InstanceType`, `-Confirm` and `-Unleased`, in that order,
@@ -478,11 +486,13 @@ before the `-Alias` checks, so a line refused before v1.11 keeps its message: a 
    `-Region`** with `agentspace: -Region does not apply to <command>.`, checked in that order. **From
    v1.15, any command but `disk` given `-Add`, then `-Grow`, then `-DiscardWork`,** fails right after
    them with `agentspace: <name> does not apply to <command>.` (D206 E2, D209 X13).
-2. **`region` or `network` given any other parameter** fails with
+2. **`region`, `network` or, from v1.15, `tailscale-client` given any other parameter** fails with
    `agentspace: <name> does not apply to <command>.`, the first given of `-Host`, `-Platform`,
    `-All`, `-GiB`, `-Alias`, `-InstanceType`, `-Confirm` and `-Unleased`, in that order, whatever
    order the line gives them in. `-Project` and `-Remove` are refused by `github-token`'s check 1,
-   with the same words, and `-Quiet` is not among them: every command takes it.
+   with the same words, and `-Quiet` is not among them: every command takes it. **A `tailscale-client`
+   line that passes `-Join`'s check, below, runs it**, after the home and the system folder; no other check applies
+   to it, and it looks up no host.
 3. **`network` without `-Region`** fails with `agentspace: network needs -Region <region>.`, with
    `<region>` written as those eight characters. A line that passes runs its command, after the
    home and the system folder; no other check below applies to it, and neither command looks up a
@@ -675,7 +685,8 @@ Nothing is started before these checks either, and none reads a file.
   ([github-token](#github-token)). Its failures go to stderr, as every command's do. From v1.13
   `agentspace project create` starts it, at a console alone and with its stdout sent to stderr (D191 P6),
   and no other agentspace program does, so it never runs inside a ProxyCommand, under the keeper or under
-  `agentspace lease`.
+  `agentspace lease`. **`tailscale-client` is the other exception, from v1.15**, in the same way, and no
+  agentspace program starts it ([tailscale-client](#tailscale-client)).
 - **Help goes to stdout**, with exit 0. **Help that cannot be written**, to a full or closed
   stdout, fails with `agentspace: Could not write the help to stdout.` on stderr and exit 1
   (architect, 2026-11-19, for E0.06-T01-S01).
@@ -715,9 +726,11 @@ some cases
 - **A warning starts `agentspace: ` too**, and does not change the exit code. Only the token push,
   `provision`'s last step, which places the project's pending leases ([provision](#provision)),
   `sync`'s patch wait, for a patch run that failed ([The patch wait](#the-patch-wait); P21), and
-  from v1.15 [`desktop`](#desktop), for a proof of life that could not be stamped, warn.
+  from v1.15 [`desktop`](#desktop), for a proof of life that could not be stamped, and `provision`'s
+  `tailscale` step, for a host that did not join ([Joining Tailscale by a key](#joining-tailscale-by-a-key)), warn.
 - **A progress message has no prefix.** So has each line `github-token` prints to stdout, from
-  v1.10 ([github-token](#github-token)), and `-Quiet` withholds every one of them, its link
+  v1.10 ([github-token](#github-token)), and each line `tailscale-client` prints there, from v1.15
+  ([tailscale-client](#tailscale-client)), and `-Quiet` withholds every one of them, its link
   included, as it withholds a progress message.
 - **`-Quiet` suppresses progress messages and warnings.** Failures, `status`'s report, from v1.11
   `region`'s listing ([region](#region)), from v1.15 `disk`'s list ([disk](#disk)), from v1.15 [`desktop`](#desktop)'s link to join Tailscale
@@ -809,6 +822,7 @@ Windows' execution-speed power throttling turned off** (D161 P1).
 | Program | Found as | Used by |
 |---|---|---|
 | Windows OpenSSH `ssh.exe`, `scp.exe` | `%SystemRoot%\System32\OpenSSH\`, by full path (#0027) | `sync`, `bootstrap`, `provision`, `grow`, `disk`, the token push; from v1.15 `ssh.exe` alone by `desktop` |
+| Windows' own `curl.exe` (from v1.15) | `%SystemRoot%\System32\curl.exe`, by full path and never through `PATH`, always as `curl -q --config -` ([Joining Tailscale by a key](#joining-tailscale-by-a-key)) | `provision`, on a host with a GPU and with a Tailscale client stored |
 | Amazon DCV's viewer, `dcvviewer.exe` (from v1.15) | `NICE\DCV\Client\bin\dcvviewer.exe` under the folder `ProgramFiles` names, then under the one `ProgramFiles(x86)` names. The installer of DCV Client 2026.0 used the second (seen on the laptop, 2026-12-25); AWS's page of the client gives no folder. With neither there, [`desktop`](#desktop) fails before any ssh | `desktop` |
 | Tailscale's `tailscale.exe`, on the laptop (from v1.15) | `Tailscale\tailscale.exe` under the folder `ProgramFiles` names (seen on the laptop, 2026-12-26). With none there, [`desktop`](#desktop) uses the ssh tunnel and says so | `desktop` |
 | `ssh-keygen.exe` | `%SystemRoot%\System32\OpenSSH\ssh-keygen.exe` | `ca`; `sync`'s CA check; and `deploy`'s CA check and the operator's key and certificate ([How the operator reaches a host](#how-the-operator-reaches-a-host)). Like the CA's own steps, the key and the certificate MAY be made without starting it, by any tool that writes state.md's formats. **The product starts it for none of these**: it looks for the file, and makes and reads them itself. From v0.12-T06, `retire`'s `-F` and `-R` of a host's lines in agentspace's known-hosts file, always by this full path and through no seam, and never replaced by another tool ([retire](#retire), step 9; architect, 2026-11-28, for v0.12-T06, pins P6 and P18) |
@@ -841,8 +855,8 @@ executable is passed over, and the answer is "not installed". **A remote command
 sent**, and fails with `agentspace: The remote command cannot be sent: <reason>.`, without the
 command, and caller mode's "Could not reach the host".
 
-**A test MAY name the AWS CLI, `ssh`, `scp` and, from v1.15, DCV's viewer and Tailscale that the
-operator runs in place of the ones above**, through five environment variables, and nothing else MAY ([The test seam](#the-test-seam)). The
+**A test MAY name the AWS CLI, `ssh`, `scp` and, from v1.15, DCV's viewer, Tailscale and `curl` that the
+operator runs in place of the ones above**, through six environment variables, and nothing else MAY ([The test seam](#the-test-seam)). The
 table is what runs when none is set, and the full-path rule above binds that default alone.
 
 **The operator's and the ProxyCommand's `main` MUST each set the process's error mode to
@@ -973,6 +987,7 @@ is exactly the one of v1.12.
 | `*_POSIX_FD_STATE` | Removed at start | Windows OpenSSH gives each process it starts, the ProxyCommand included, a variable named `<GUID>_POSIX_FD_STATE`. Inherited by an ssh that the operator starts, it makes that ssh never read its stdin, so the token push never sent its input and hung (card #0026). **The operator MUST remove every variable whose name ends `_POSIX_FD_STATE`, whatever the GUID, before it starts any program.** The rewrite MAY meet this, and `AGENTSPACE_NESTED`'s row, on each program's own environment rather than its own: the environment every program it starts sees is what this row binds (architect, 2026-11-19, for E0.06-T01-S01 and S02: Rust edition 2024 makes changing a process's own environment `unsafe`). `agentspace-run` gives every crate that starts a program one function that applies both rules to it (D42). |
 | `AGENTSPACE_DCVVIEWER_CMD` | Read by `desktop`, from v1.15 | Names the program `desktop` starts in place of Amazon DCV's viewer. For tests only ([The test seam](#the-test-seam)). |
 | `AGENTSPACE_TAILSCALE_CMD` | Read by `desktop`, from v1.15 | Names the program `desktop` starts in place of the laptop's Tailscale. For tests only ([The test seam](#the-test-seam)). |
+| `AGENTSPACE_CURL_CMD` | Read by `provision`, from v1.15 | Names the program `provision` starts in place of Windows' own `curl.exe`. For tests only ([The test seam](#the-test-seam)). |
 | `AGENTSPACE_DESKTOP_TEST_SECONDS` | Read by `desktop`, from v1.15 | The seconds between two stamps of the host's proof of life, in place of 5 minutes, and with them `-Join`'s own waits, two of them for a join and for its approval and three for an install, and nothing else, when it is 1 to 4 digits that are not 0; any other value is as if it were unset ([desktop](#desktop)). For tests only: a person MUST NOT set it. |
 | `ProgramFiles`, `ProgramFiles(x86)` | Read by `desktop`, from v1.15 | The folders Amazon DCV's viewer is looked for under, and the first of them for Tailscale ([Programs it starts](#programs-it-starts)). |
 | `GOOS`, `GOARCH`, `CGO_ENABLED` | Set for `go build` only | The host's platform's `<os>` and `<arch>`, and `0`, while `sync` builds the localswim CLI, and removed afterwards: `linux` and `arm64` for a `linux/arm64` host, as before v0.12, and `linux` and `amd64` for a `linux/amd64` host (D94; [The platform seam](#the-platform-seam)). |
@@ -1007,7 +1022,7 @@ removed** (P15, architect, 2026-11-20, for v0.07-T01), so a run never takes a fo
 ProxyCommand line that the command which started it did not use.
 
 So **the test seam's variables (`AGENTSPACE_AWS_CMD`, `AGENTSPACE_SSH_CMD`, `AGENTSPACE_SCP_CMD`,
-`AGENTSPACE_DCVVIEWER_CMD`, `AGENTSPACE_TAILSCALE_CMD`, `AGENTSPACE_TIMEZONE`) never reach a detached provisioning run**, nor does `AGENTSPACE_DIAGNOSTIC`,
+`AGENTSPACE_DCVVIEWER_CMD`, `AGENTSPACE_TAILSCALE_CMD`, `AGENTSPACE_CURL_CMD`, `AGENTSPACE_TIMEZONE`) never reach a detached provisioning run**, nor does `AGENTSPACE_DIAGNOSTIC`,
 and a check reaches a run only by running `provision` itself ([The test seam](#the-test-seam),
 step 8). `AGENTSPACE_NESTED` is unset in a detached run, so its `sync` step pushes as every `sync`
 does.
@@ -1028,7 +1043,7 @@ reads the same variables from the person's environment.
 ### The test seam
 
 **Card #0085 is carried in here, and closes [Q11](#open-questions) and [Q12](#open-questions).**
-**Six environment variables let a test stand in for the programs the operator starts and for the
+**Seven environment variables let a test stand in for the programs the operator starts and for the
 laptop's time zone**, so that a check can run `up`, `sync` and the ProxyCommand against a host that
 is a script (D34). Without them the operator starts the AWS CLI and `ssh` by fixed paths that
 exist on the laptop ([Programs it starts](#programs-it-starts)), and the push can be reached only
@@ -1041,6 +1056,7 @@ by a real host.
 | `AGENTSPACE_SCP_CMD` | A program | `scp`: every scp the operator starts, `sync`'s copies |
 | `AGENTSPACE_DCVVIEWER_CMD` (from v1.15) | A program | Amazon DCV's viewer, which [`desktop`](#desktop) starts |
 | `AGENTSPACE_TAILSCALE_CMD` (from v1.15) | A program | The laptop's Tailscale, which [`desktop`](#desktop) starts |
+| `AGENTSPACE_CURL_CMD` (from v1.15) | A program | Windows' own `curl.exe`, which `provision` asks Tailscale for a host's key with ([Joining Tailscale by a key](#joining-tailscale-by-a-key)) |
 | `AGENTSPACE_TIMEZONE` | An IANA zone name, such as `America/New_York` | The laptop's zone, in the token push ([The time zone](#the-time-zone)) |
 
 **What each one does:**
@@ -1065,7 +1081,8 @@ by a real host.
   exist, a folder, or a file the system cannot start, fails the command with `agentspace:
   <variable> names <value>, which cannot be run.` and exit 1, as the program is first needed. The
   one exception is the token push, which never fails a command: a push whose `ssh` cannot be
-  started warns as [any other failure](#what-the-laptop-checks) does. A mistyped variable
+  started warns as [any other failure](#what-the-laptop-checks) does. From v1.15 `provision`'s
+  `tailscale` step is another: its `ssh` or its `curl` that cannot be started is its warning. A mistyped variable
   therefore never reaches the real AWS or a real host.
 - **`AGENTSPACE_TIMEZONE`'s value is read as the push works out its zone**, and replaces the
   laptop's zone as [The time zone](#the-time-zone) says: the legacy names are mapped, and the
@@ -1178,6 +1195,7 @@ names](#a-hosts-platform-and-its-names)).
 | `%USERPROFILE%\.agentspace\hosts.json`, and its lock `hosts.lock` beside it | Every command but `ca`, `guard` without its lock; the ProxyCommand | `deploy`, `provision`, which alone of the operator's commands write a record's `instance_type` (D67, D71); any command that finds a record's instance ID missing, and the ProxyCommand's `up`, which writes that member alone (P13, architect, 2026-11-20, for v0.07-T01); from v0.12-T06 `retire`, which removes a record's `instance_type` and then the record (D104; [retire](#retire), steps 5 and 10); the EC2 driver ([driver.md](driver.md)) | The host registry: one record per host, with its project, from v0.12 its platform, stack, state, instance ID, instance type and last attempt (D45, D67, D91; [state.md, The host registry](state.md#the-host-registry); [below](#the-host-registry-as-the-operator-uses-it)) |
 | `%USERPROFILE%\.agentspace\projects.json` | `provision` (and the EC2 driver); from v1.10 `github-token`, for the project's `repository` | Never; from v1.13 `agentspace project create` adds a project ([lease-api.md](lease-api.md#agentspace-project-create), D191 P1), and agentspace's keeper changes an entry on Terry's word (D54, D181 G3) | The project list: the projects that MAY have a host made, from v0.12 on which platforms (D91), and from v1.10 each project's GitHub repository ([state.md, The project list](state.md#the-project-list)) |
 | `%USERPROFILE%\.agentspace\github\<project>.json`, its folder and its temporary file | `agentspace-state`'s `github_token`, through which the token push reads it (D181 G5, D182 L4) | `github-token`, which makes the folder owner-only when it is missing; removed by `github-token -Remove` alone | A project's GitHub token, encrypted with DPAPI for the Windows user alone, owner-only, and the time it was stored (D181 G4; [state.md, A project's GitHub token](state.md#a-projects-github-token)) |
+| `%USERPROFILE%\.agentspace\tailscale-client.json`, and its temporary file, from v1.15 | `agentspace-state`'s `tailscale_client`, through which `provision`'s `tailscale` step reads it | `tailscale-client`; removed by `tailscale-client -Remove` alone | The secret of the one Tailscale client that makes a key for each new Windows GPU host, encrypted with DPAPI for the Windows user alone, owner-only, and the time it was stored (D208 S11; [state.md, The Tailscale client](state.md#the-tailscale-client)) |
 | `%USERPROFILE%\.agentspace\regions.json`, and its temporary file | From v1.11 `region` and `network`; from v1.11 a stack deploy that creates a host, for the current region and its network (D183 R1, R2) | From v1.11 `region -Set`, which writes `current` alone, and `network`, which adds its region's network; `scripts/set-v111-us-east-2-zones.ps1`, once, for `us-east-2`'s network made before v1.11 (D184 L4) | The regions file: the current region, the one a new host is made in, and each region's network, its VPC and one subnet per zone, never printed (D183 R1, R3; [state.md, The regions file](state.md#the-regions-file)) |
 | `%USERPROFILE%\.agentspace\localswim-pushed.sha256` and `localswim-pushed.json` | Nothing, from v1.0-T05 | Nothing, from v1.0-T05 | v0.06's root push stamp, no host's: no program reads or writes either, and one left behind stays as it is (D128; [The stamp](#the-stamp)) |
 | `%USERPROFILE%\.agentspace\hosts\<host folder>\localswim-pushed.json` | `up` | `up`, `sync`; removed by `retire` | A host's push stamp, every host's (D50, D128; [state.md, A host's folder](state.md#a-hosts-folder)) |
@@ -1209,7 +1227,9 @@ names](#a-hosts-platform-and-its-names)).
 | `bot.json` in the folder the receipt names | `up` and `sync`, after the receipt | Never | The localswim Bot credential, which holds the Bot token protected with DPAPI. Its format is localswim's, and what the push checks in it is [The Bot credential](#the-bot-credential)'s |
 
 **The token is never in any of the operator's own files** ([Secrecy](#secrecy)), and from v1.10 a
-project's GitHub token is in none but its encrypted file ([github-token](#github-token)).
+project's GitHub token is in none but its encrypted file ([github-token](#github-token)). From v1.15 the
+Tailscale client's secret is in none but its own encrypted file ([tailscale-client](#tailscale-client)), and
+the access token it is traded for and a host's key are in none.
 
 **The instance-ID cache was retired by D45.** Until v0.07 the instance ID was cached alone in
 `%USERPROFILE%\.agentspace\instance-id.json` (D21, D40, which settled [Q7](#open-questions)). From
@@ -1296,7 +1316,7 @@ settles [Q10](#open-questions) here, and keeper.md's [Q3, Q8 and Q10](keeper.md#
 |---|---|---|---|---|
 | `agentspace.exe` | The lease CLI, run as `agentspace` | [lease-api.md](lease-api.md) | Console program | `AGENTSPACE_CMD` |
 | `agentspace` | The lease CLI's wrapper for Git Bash and other POSIX shells: it runs `agentspace.exe` from its own folder with its arguments unchanged and MSYS path conversion off, as [lease-api.md, The program](lease-api.md#the-program) allows | lease-api.md | POSIX `sh` script, no extension, with LF line ends and `#!/bin/sh` as its first line, which is what makes Git Bash run a file with no extension | None |
-| `agentspace-operator.exe` | The operator: `deploy`, `up`, `sync`, `bootstrap`, `provision`, `ca`, `down`, `status`, `grow`, `guard`, `retire`, `github-token`, from v1.11 `region` and `network`, and from v1.15 `disk` | [Command line](#command-line) | Console program | `AGENTSPACE_OPERATOR_CMD` |
+| `agentspace-operator.exe` | The operator: `deploy`, `up`, `sync`, `bootstrap`, `provision`, `ca`, `down`, `status`, `grow`, `guard`, `retire`, `github-token`, from v1.11 `region` and `network`, and from v1.15 `disk`, `desktop` and `tailscale-client` | [Command line](#command-line) | Console program | `AGENTSPACE_OPERATOR_CMD` |
 | `agentspace-ssh-proxy.exe` | The ProxyCommand | [The ProxyCommand](#the-proxycommand) | Console program | `AGENTSPACE_SSH_PROXY_CMD` |
 | `agentspace-keeper.exe` | The keeper | [keeper.md, Command line](keeper.md#command-line) | Console program | `AGENTSPACE_KEEPER_CMD` |
 | `agentspace-keeper-task.exe` | The keeper task's launcher, which the logon task runs | [keeper.md, The task's launcher](keeper.md#the-tasks-launcher) | Windows program, with no console | None |
@@ -2430,6 +2450,7 @@ Windows spec's choice it rests on (N3 to N23; architect, 2026-11-26, for v0.12-T
 | **Its patch check's question**, the command `up`'s wait and `sync`'s patch wait send (N6) | The question of [What up waits for](#what-up-waits-for), answered from `/run/agentspace/patched` and `agentspace-patch.service` | The same | A command that runs `C:\ProgramData\agentspace\agentspace-patch-check.ps1` under PowerShell 7, named by its full path, `C:\Program Files\PowerShell\7\pwsh.exe`, never `pwsh` by name (architect, 2026-11-26, for v0.12-T02, pin P18), and prints its one word, answered from the patch task and its markers ([The patch run and its restart rule](#the-patch-run-and-its-restart-rule)). It is sent to Run Command as a JSON value of `--parameters`, `{"commands":["<command>"]}`, as the horizon command is (pin P17), since the full path's quotes are read by the shorthand syntax. The answers and how they are read are unchanged |
 | **Its patch messages**: the phase message of a `pending` answer, and the command named in the deadline's and a failed run's messages (N19) | `Patching Ubuntu (dist-upgrade, reboot if the kernel changed)...`; `journalctl -u agentspace-patch` | The same | `Patching Windows (Windows Update, restart if an update needs one)...`; `cat C:/ProgramData/agentspace/patch.log`, which both Git Bash and Windows PowerShell read |
 | **Its GPU setup** (from v1.15; D206 N2, N3; [The GPU setup](#the-gpu-setup)): for each part, the command that checks it and the command that installs it, and the commands that make the restart's mark, ask for the restart and ask whether the mark is still there | None | None | Each part's script under PowerShell 7 by its full path, inside a command that exits 0 whatever the script's exit code and prints `agentspace-result <code> <line>`; the mark, the volatile registry key `HKLM\SOFTWARE\agentspace-restart`; and `shutdown.exe /r /t 5` by its full path. Each is sent to Run Command as a JSON value of `--parameters`, as the patch check is |
+| **Its Tailscale step** (from v1.15; D208 S9, S11; [Joining Tailscale by a key](#joining-tailscale-by-a-key)): the commands that ask for its address, install Tailscale and join it by a key | None: no Linux host has a GPU, so the step asks it nothing | None | `pwsh -NoProfile -File C:/ProgramData/agentspace/agentspace-tailscale.ps1` with `-Address`, `-Install` or `-Join -Name <name> -KeyStdin`, over ssh as the login user, whose shell is Git Bash by then |
 | **Its desktop's certificate script** (from v1.15, #0552), which prints the SHA-1 of the certificate DCV presents on the host at the address given, one of its own ([desktop](#desktop)) | None, as its proof script | The same | Windows PowerShell 5.1 lines that open TLS to port 8443 there. It MUST end with 3 only when the connection is refused, and with 4 only when it is not taken within 10 seconds, or an answer over it takes longer than 10. It ran on GPU hosts on 2026-12-26, for 127.0.0.1 and for the host's Tailscale address: its SHA-1 was the one DCV's viewer had shown, and it ended with 3 on a host with no DCV. Its exit 4 has not been seen on a host |
 | **Its horizon command**, the guard's send (N7) | Writes `/run/agentspace/lease-horizon` ([guard](#guard), step 7) | The same | Writes `C:\ProgramData\agentspace\lease-horizon` as the digits and an LF, or the digits alone, never with a CR, with `[IO.File]::WriteAllText` and the exact bytes (architect, 2026-11-26, for v0.12-T02, pin P12; [The horizon on a Windows host](#the-horizon-on-a-windows-host)). It is sent to Run Command as a JSON value of `--parameters`, `{"commands":["<command>"]}`, never the shorthand `commands=`, so its brackets, commas and quotes reach the host whole (architect, 2026-11-26, for v0.12-T02, pin P17). Its failure is the guard's failed send, as on Linux |
 | **Its online grow**, `grow`'s remote step (N4) | Grows the root partition and filesystem ([grow](#grow), step 3) | The same | Extends the `C:` partition, and its NTFS filesystem with it, to the largest size it supports ([grow on a Windows host](#grow-on-a-windows-host)) |
@@ -2916,6 +2937,18 @@ plants](conformance.md#e115-t01-s07s-cases-and-plants) lists them. No test makes
 | The three scripts, the restart and the new boot on a real host | Not shown by a check: the live check of D207 L5 |
 | A real account's vCPU limit, and the events a real CloudFormation writes for it | Not shown by a check: no stand-in is AWS |
 
+**What E1.15-T02-S08 adds, [joining Tailscale by a key](#joining-tailscale-by-a-key) and
+[`tailscale-client`](#tailscale-client) (#0562), is shown against stand-ins alone** (D208 S11, S12). No test
+reaches Tailscale, AWS or a host.
+
+| Behavior | Shown by |
+|---|---|
+| The step's lines, its three commands, the two requests byte for byte, each failure as a warning, the leases read again before each act, and DCV checked again | Crate tests of `agentspace-sync`, `tailscale_tests.rs` and `tailscale_key_tests.rs` |
+| No secret in an argument, an environment, the log, a message or a file left behind | The same tests, whose stand-ins record what they are given |
+| The stored client's form, its command line and its messages | Crate tests of `agentspace-state` and `agentspace-operator`; DPAPI, the file's access rules and the echo on Windows alone |
+| The script's `-Join -KeyStdin`, its key file's rules and its deletion | `box/windows/tests/test-agentspace-tailscale.ps1`, on Windows alone |
+| Tailscale's own answers, and a new host that joins with nobody clicking | Not shown by a check: a live run on a new GPU host |
+
 ## Commands
 
 ### The top level
@@ -2927,10 +2960,11 @@ operator region [-Set <region>] [-Quiet]
 operator network -Region <region> [-Quiet]
 operator disk -Host <project> -Platform <os/arch> [-Add <letter> -GiB <n> | -Grow <letter> -GiB <n> | -Remove <letter> -Confirm <host name>:<letter> [-DiscardWork]] [-Quiet]
 operator desktop -Host <project> [-Platform windows/amd64] [-Join] [-Quiet]
+operator tailscale-client [-Remove] [-Quiet]
 operator -h | --help
 ```
 
-**Help** (v1.15's change to it, `disk`, `-Add`, `-Grow` and `-Remove <letter>`, E1.15-T01-S03's text under D206 E2; v1.15's change to it, `desktop` and `-Platform`'s text, E1.15-T01-S09's under D206 V4; v1.11's change to it, `region`, `network`, `-Set` and `-Region`, E1.11-T01-S02's text under D183 R4; v1.10's change to it, `github-token`, `-Project` and `-Remove`, E1.10-T01-S04's text under D181 G4; v0.12-T06's change to it, `retire` and `-Confirm`, E0.12-T06-S01's text, under the architect's rulings, 2026-11-28, for v0.12-T06, pins P1 and P11; architect, 2026-11-21, for v0.08-T01, as every help text v0.08 changes or adds is; v0.07's were for v0.07-T01; v0.09's change to it, and to `deploy`'s and `provision`'s, are architect, 2026-11-23, for v0.09-T01, pin P25; v0.12's change to it, and to the help of `deploy`, `up`, `sync`, `bootstrap`, `provision`, `down`, `status` and `grow`, written in E0.12-T01-S04 for the behaviour the architect ruled, 2026-11-26, for v0.12-T01, pins P9, P39 and P41 (the help's wording settled by the dev lead's review under a delegation, architect, 2026-11-26, for v0.12-T01, pin P53)):
+**Help** (v1.15's last change to it, `tailscale-client`, E1.15-T02-S08's text under D208 S11; v1.15's change to it, `disk`, `-Add`, `-Grow` and `-Remove <letter>`, E1.15-T01-S03's text under D206 E2; v1.15's change to it, `desktop` and `-Platform`'s text, E1.15-T01-S09's under D206 V4; v1.11's change to it, `region`, `network`, `-Set` and `-Region`, E1.11-T01-S02's text under D183 R4; v1.10's change to it, `github-token`, `-Project` and `-Remove`, E1.10-T01-S04's text under D181 G4; v0.12-T06's change to it, `retire` and `-Confirm`, E0.12-T06-S01's text, under the architect's rulings, 2026-11-28, for v0.12-T06, pins P1 and P11; architect, 2026-11-21, for v0.08-T01, as every help text v0.08 changes or adds is; v0.07's were for v0.07-T01; v0.09's change to it, and to `deploy`'s and `provision`'s, are architect, 2026-11-23, for v0.09-T01, pin P25; v0.12's change to it, and to the help of `deploy`, `up`, `sync`, `bootstrap`, `provision`, `down`, `status` and `grow`, written in E0.12-T01-S04 for the behaviour the architect ruled, 2026-11-26, for v0.12-T01, pins P9, P39 and P41 (the help's wording settled by the dev lead's review under a delegation, architect, 2026-11-26, for v0.12-T01, pin P53)):
 
 ```
 Usage: agentspace-operator <command> [-Host <project> | -All] [-Platform <os/arch>] [-GiB <n>] [-Alias <alias>] [-InstanceType <type>] [-Confirm <host name>] [-Unleased] [-Project <project>] [-Remove] [-Set <region>] [-Region <region>] [-Add <letter>] [-Grow <letter>] [-DiscardWork] [-Join] [-Quiet] [--help]
@@ -2939,8 +2973,9 @@ Manages agentspace's hosts from the laptop: each host's stack, its power, its
 system files and toolchain, the SSH CA they trust, the localswim Bot token
 and each project's GitHub token they use, the region and network new hosts are
 made in, and the disks a project adds to its host. A project has a host on
-each platform it uses. Every command but ca, guard, github-token, region and
-network names its host with -Host, or every host with -All.
+each platform it uses. Every command but ca, guard, github-token, region,
+network and tailscale-client names its host with -Host, or every host with
+-All.
 
 Commands:
   deploy     Create or update a host's stack, then run sync
@@ -2967,6 +3002,10 @@ Commands:
   disk       List, add, grow or remove the disks a project adds to its host
   desktop    Open the desktop of a project's Windows GPU host in Amazon
              DCV's viewer
+  tailscale-client
+             Store the Tailscale client that lets a new Windows GPU host
+             join your Tailscale network, encrypted, read from stdin; or
+             remove it
 
 Parameters:
   -Host <project>  The project whose host to act on; every command but ca
@@ -2991,7 +3030,8 @@ Parameters:
   -Project <project>
                    For github-token: the project whose GitHub token to store
                    or remove
-  -Remove          For github-token: remove the project's token
+  -Remove          For github-token: remove the project's token; for
+                   tailscale-client: remove the client
   -Remove <letter> For disk: the disk to remove, with everything on it
   -Set <region>    For region: the region new hosts are made in
   -Region <region> For network: the region to make the network in
@@ -3005,9 +3045,9 @@ Parameters:
 
 The operator's own messages go to stderr; deploy, sync, bootstrap, provision,
 grow, network and disk pass other programs' output through. up writes nothing to
-stdout, so it is safe in an SSH ProxyCommand. github-token prints its link
-and its result to stdout. A GitHub token on the command line is refused, by
-every command.
+stdout, so it is safe in an SSH ProxyCommand. github-token and
+tailscale-client print their link and their result to stdout. A GitHub token
+or a Tailscale secret on the command line is refused, by every command.
 
 Exit codes:
   0  Success
@@ -4525,7 +4565,9 @@ failure logged in `provision.log` and the leases `pending` for the next run. The
    warning reaches no one ([Its log](#provision), below).
 7. **Runs `bootstrap`**: every step of [bootstrap](#bootstrap), with `-Host <project>`. **Then, from
    v1.15, on a host whose type has a GPU, it sets the GPU up**, through one restart when an install
-   asks for one ([The GPU setup](#the-gpu-setup); D206 N3). **Then it
+   asks for one ([The GPU setup](#the-gpu-setup); D206 N3), **and right after that lets the host join
+   Tailscale by a key, with nobody clicking** ([Joining Tailscale by a key](#joining-tailscale-by-a-key); D208 S11,
+   #0562), which fails nothing but by a desktop that no longer works. **Then it
    runs `resync`: `sync` once more, every step of [sync](#sync) with `-Host <project>`, as `sync
    -Quiet` runs it** (D132; the architect's ruling Q1 for v1.0-T05), so none of its progress lines
    or warnings is printed, whatever the run's own `-Quiet` says, while its programs' output passes
@@ -4741,7 +4783,7 @@ never rotated. **A line is** (architect, 2026-11-20, for v0.07-T01):
 - **`<step>`** is one of `run`, `deploy`, `start`, `sync`, `bootstrap`, `record` and `place`, from
   v1.13 `note` (D195 R4; below), and,
   from v0.10, `success` (architect, 2026-11-24, for v0.10-T01, pin P23), and, from v1.06, `quick`
-  (D162 Q5; below), and, from v1.15, `gpu` (D206 N3; below), and, from v1.0-T05,
+  (D162 Q5; below), and, from v1.15, `gpu` (D206 N3; below) and `tailscale` (D208 S11; below), and, from v1.0-T05,
   `resync`, whose line comes after `bootstrap done` and before step 8's: `resync done`, or
   `resync failed reason=<message>`, after which the run goes on (D132; step 7), either of them
   preceded by one `resync warning reason=<message>` line for each `install.sh: warning: ` line, on a
@@ -4754,7 +4796,7 @@ never rotated. **A line is** (architect, 2026-11-20, for v0.07-T01):
   write that succeeds has no line, so no log line says that a run recorded its success.
 - **`<outcome>`** is `begun` (for `run` and, from v1.06, `quick`), `done`, `failed`, or, from v0.09,
   `refused` or `left` (for `place` alone; architect, 2026-11-23, for v0.09-T01, pin P37), or, from
-  v1.06, `skipped` (for `quick` alone; D162 Q5), or, from v1.13, `aws` (for `deploy` alone; D193
+  v1.06, `skipped` (for `quick`, D162 Q5, and, from v1.15, for `tailscale`, D208 S11), or, from v1.13, `aws` (for `deploy` alone; D193
   X6; below), or, from v1.15, `full` (for `deploy` and `start`), `removed`, `kept` or `unremoved` (for `deploy` alone;
   D206 W7; below), none of which is a step's closing line, or, from v1.2,
   `warning` (for `resync`, D138 S1, and, from v1.13, for `quick`, D195 R5, below), which is no step's
@@ -4829,7 +4871,18 @@ never rotated. **A line is** (architect, 2026-11-20, for v0.07-T01):
     install asked for a restart. **`gpu warning reason=<message>`** comes between the two when that patch
     run failed, which fails nothing.
   - **`gpu done`, or `gpu failed reason=<message>`**, last. After `gpu failed` the run ends as at any
-    failed step.
+    failed step. **A `gpu failed` line also comes after `gpu done`**, and after the `tailscale` lines, when the
+    `viewer` part no longer works once Tailscale was touched.
+- **The `tailscale` step, from v1.15, logs what came of joining the host** (D208 S11, S12; [Joining Tailscale by
+  a key](#joining-tailscale-by-a-key)). Its lines come between `gpu done` and the first `resync` line, on a host
+  whose type has a GPU alone, in a full run alone:
+  - **`tailscale begun`** comes first.
+  - **`tailscale installed reason=<line>`** when the host's `-Install` ended with 0, whether it changed anything
+    or not, `<line>` being the last line it printed.
+  - **Exactly one of three closes the step**: `tailscale done reason=<why>`, `<why>` being `The host had joined
+    already.` or the last line that the host's `-Join` printed; `tailscale skipped reason=<why>`; or `tailscale
+    warning reason=<message>`. The section above gives every `<why>` and `<message>`. None of them is a failure of
+    the run.
 - **The `quick` step, from v1.06, logs the quick start's choice and its end** (D162 Q5, R3; [The
   quick start](#the-quick-start)), its lines coming after `run begun` and before the run's first
   `deploy` line:
@@ -5271,6 +5324,147 @@ AWS refused fails it at once with the cause `refused`**, as a refused patch chec
 **A full run's setup can take longer than a 30-minute `--wait`** on a new host, since the driver, the
 desktop and the viewer are each downloaded and installed. The lease then stays `pending`, and the run goes
 on.
+
+#### Joining Tailscale by a key
+
+**From E1.15-T02-S08 a full run lets a host with a GPU join Terry's Tailscale network with nobody clicking a link**
+(#0562; D208 S9, S11, S12), as step `tailscale`, after [the GPU setup](#the-gpu-setup) and before the `resync`. RFC 2119
+keywords; the capitals are load-bearing. It needs the client that [`tailscale-client`](#tailscale-client) stored on the
+laptop. Without one the step still installs Tailscale, and the host joins by [`desktop -Join`](#desktop) as before.
+
+**A full run alone does it, on a host whose recorded type has a GPU**, by the same decision as the GPU setup's. A quick
+start, a Linux host and a host of a plain type make no call for it, and a person's `sync`, `bootstrap` or `up` makes none.
+
+**What the step does, in order:**
+1. **Asks whether the host is serving another lease**, as the GPU setup asks it, and skips everything when a live
+   `ready` lease of the project holds it. It asks again right before 3, before 4 and right before 5, since a join and an
+   install stop the host's desktop.
+2. **Asks the host for its Tailscale address**, for at most 120 seconds. 0 is a host that has joined; 10 and 11 are one
+   that has not.
+3. **Has the host install Tailscale**, for at most 15 minutes, on a host that has joined too: that is how a moved pin
+   arrives, and where all is right it changes nothing and stops nothing. Only an exit of 0 goes on. **It never restarts
+   the host.** A host that has joined is then done.
+4. **Asks Tailscale for a key**, below, when a client is stored.
+5. **Has the host join by that key**, for at most 10 minutes, with the key as one line on ssh's stdin.
+6. **Checks the `viewer` part of the GPU setup again whenever 3 or 5 was started at all**, whatever came of it, one whose
+   answer was lost included, since both can stop Amazon DCV. It is asked and tried again as [the GPU
+   setup](#the-gpu-setup)'s step 4 is, for 5 minutes.
+
+**Every failure of 1 to 5 is a warning and one log line, and never the run's failure**: the host is `ready` all the same,
+and its desktop is seen through the ssh tunnel (D208 S4). **A failure of 6 IS the run's**, with the step `gpu`, the cause
+`gpu` and `agentspace: The GPU setup of <instance ID> failed at its viewer: it still does not work after Tailscale was set
+up: <line>`, since a host whose desktop does not work MUST NOT be `ready` for a lease that asked for a GPU.
+
+**The three commands on the host** go over ssh, as its login user, by its operator alias, and MUST NOT go through Run
+Command, which keeps what it is given and what it answers. Each is run as `ssh -T -o BatchMode=yes -o
+ClearAllForwardings=yes <alias> "<command>"`, its stdin closed but for the last, and is ended at its limit:
+
+| Step | `<command>` |
+|---|---|
+| 2 | `pwsh -NoProfile -File C:/ProgramData/agentspace/agentspace-tailscale.ps1 -Address` |
+| 3 | `pwsh -NoProfile -File C:/ProgramData/agentspace/agentspace-tailscale.ps1 -Install` |
+| 5 | `pwsh -NoProfile -File C:/ProgramData/agentspace/agentspace-tailscale.ps1 -Join -Name <project>-windows-amd64 -KeyStdin` |
+
+**The key is asked for by two requests**, each one run of [Windows' own `curl`](#programs-it-starts), given exactly the
+arguments `-q --config -`. Everything else is in the config on its stdin:
+
+| | The first | The second |
+|---|---|---|
+| Asked for | An access token | A key |
+| Address | `https://api.tailscale.com/api/v2/oauth/token` | `https://api.tailscale.com/api/v2/tailnet/-/keys` |
+| Headers | `Content-Type: application/x-www-form-urlencoded` | `Content-Type: application/json` and `Authorization: Bearer <access token>` |
+| Body | `client_id=<id>&client_secret=<secret>` | The JSON below |
+| Read of the answer | `access_token` | `key` |
+
+`<secret>` is the stored one, and `<id>` is what stands in it between `tskey-client-` and the next `-`. The JSON is one line,
+with no space and no line end:
+
+```
+{"keyType":"auth","description":"<project>-windows-amd64","expirySeconds":600,"capabilities":{"devices":{"create":{"reusable":false,"ephemeral":false,"preauthorized":true,"tags":["tag:agentspace-gpu"]}}}}
+```
+
+**So the key joins one host once, as `tag:agentspace-gpu` and nothing else, needs no device approval, and is worth
+nothing after 10 minutes** (D208 S11). The device is not ephemeral, so it is still there after the host was stopped.
+
+**Each config is these lines, in this order, each ended by one LF**, a `"` or a `\` inside a value written with a `\` before it:
+
+```
+url = "<address>"
+proto = "=https"
+connect-timeout = 10
+max-time = 30
+max-filesize = 65536
+silent
+header = "<each header, a line each, in the order above>"
+data = "<body>"
+write-out = "\n%{http_code}"
+```
+
+- **`https` alone, and no redirect is followed**, since none is asked for. A program that has not ended after 40 seconds is
+  ended.
+- **The answer is read only when curl ended with 0 and the status is 200.** Its own last line is the status. An answer
+  over 65,536 bytes, or that is no JSON object with the one member as a string in the form below, is one that cannot be read.
+- **Every value put in a config or sent to the host MUST have its form checked first**, so that no quote and no line end can
+  change what is asked: the secret as [state.md](state.md#the-tailscale-client) gives it; the access token, 1 to 1,024
+  ASCII letters, digits and `-._~+/=`; and the key, `tskey-auth-` and then 1 to 200 ASCII letters, digits and hyphens.
+
+**The secrecy of the three, each a MUST** (D208 S11, S12):
+- **The client's secret, the access token and the key MUST NOT be in an argument of any program, an environment variable,
+  a log line, a message, a Run Command or a file**, but for the client's encrypted file and the host's own key file, which
+  its script deletes ([The desktop's private route](#the-desktops-private-route)).
+- **The client's secret and the access token MUST NOT reach a host.** A host gets its own key alone, on ssh's stdin.
+- **What `curl` prints on its stderr, and any answer of Tailscale's, MUST NOT be shown or logged**, nor ssh's stderr in this
+  step. A line of the host's that holds `tskey-`, `://` or eight characters in a row of what follows `tskey-auth-` in the key
+  MUST NOT be either.
+- **In memory each is held so that it is zeroed when it is dropped.**
+
+**What it says**, `-Quiet` withholding all of it, as it does every warning and progress message. The progress line
+`Setting up Tailscale on the host of '<host name>'...` comes first. **A `skipped` line's `<why>` is a progress line too:**
+
+| When | `<why>` |
+|---|---|
+| A live `ready` lease holds the host | `The host is serving other leases, so its Tailscale was left as it is.` |
+| The host has not joined, and no client is stored | `No Tailscale client is stored, so the host was not joined. To join it, run agentspace-operator desktop -Host <project> -Join.` |
+
+**A warning is `agentspace: <message>` on stderr and `tailscale warning reason=<message>` in the log:**
+
+| At | `<message>` |
+|---|---|
+| 1, or a later read of the leases | `Whether the host is serving other leases could not be read, so its Tailscale was left as it is: <the read's own message>` |
+| 2 | `The host could not be asked about Tailscale: <what came of it>` |
+| 3 | `Tailscale was not set up on the host: <what came of it>` |
+| 3, exit 3010, or 194, which is what ssh makes of it where an exit code has 8 bits | `Tailscale was installed on the host, which needs a restart before it can join, so it was not joined.` For a host that had joined: `Tailscale was installed on the host, which has joined and needs a restart.` |
+| 4, a stored client that cannot be used | `The stored Tailscale client could not be used, so the host was not joined: <reason>`, `<reason>` being a sentence of [`tailscale-client`](#tailscale-client)'s table |
+| 4, the requests | `Tailscale gave no key for the host, so it was not joined: <what came of it>` |
+| 5 | `The host did not join Tailscale: <what came of it>` |
+
+**What came of a command on the host**, the first that holds:
+
+| When | The words |
+|---|---|
+| ssh cannot be started | The line of [Programs it starts](#programs-it-starts) for it, without its `agentspace: ` |
+| It had not ended at its limit | `it did not end within 120 seconds.` for 2, `within 15 minutes.` for 3 and `within 10 minutes.` for 5 |
+| It ended with 255, which is ssh's own, or with no exit code | `the connection failed.` |
+| 2 ended with 0 and no address in 100.64.0.0/10 as its one line | `its answer could not be read.` |
+| It printed nothing, or it was 2 | `its script ended with <exit code>.` |
+| Its last line MUST NOT be shown, as above | `its script ended with <exit code>, and what it said is not shown.` |
+| Any other | Its last line of stdout, each control character written as `?` |
+
+**What came of a request**, `<what>` being `an access token` or `a key`:
+
+| When | The words |
+|---|---|
+| `curl` cannot be started | `Could not run <path>.`, or the test seam's own line without its `agentspace: ` |
+| It ended with another code than 0 | `curl ended with <code> when asked for <what>.` With 6, 7, 28, 35 and 60 the reason stands before the last period, in parentheses: `(the server's name was not found)`, `(the server could not be reached)`, `(no answer in time)`, `(no secure connection)` and `(the server's certificate was refused)` |
+| It had not ended after 40 seconds | `no answer came within 40 seconds when asked for <what>.` |
+| Another status than 200 | `it answered HTTP <status> when asked for <what>.` For an access token with 400, 401 or 403 it goes on: ` The stored client may have been revoked: agentspace-operator tailscale-client stores another.` For a key with one of the three it goes on: ` The stored client needs Write for Auth Keys and the tag tag:agentspace-gpu, which must be in the tailnet's policy.` |
+| An answer that cannot be read | `its answer could not be read when asked for <what>.` |
+
+**A key that was made and not used**, since a lease came to hold the host or the join failed first, is worth nothing after its
+10 minutes, and nothing revokes it sooner.
+
+**Not shown on a host:** a first join by a key, and Tailscale's own answers. Both are what its published API says, and
+Tailscale MAY refuse a request in a way this section does not name.
 
 ### ca
 
@@ -6638,7 +6832,16 @@ is the host's record's `stack`, and `<host alias>` its operator alias and host-k
     free. Neither is a failure. No program of agentspace's that takes the lock is changed for this
     (pin P17).
 12. **Prints `Retired '<host name>': its stack '<stack>', its record and its laptop files are gone.`**
-    and exits 0 (pin P21).
+    and exits 0 (pin P21). **For a `windows/amd64` host, from v1.15, two more lines come last** (D208 S12, #0562),
+    since a host that joined Tailscale leaves its device there:
+
+    ```
+    If this host had joined Tailscale, its device '<project>-windows-amd64' is still listed there; agentspace does not remove it.
+    Remove it in Tailscale's admin console, if it is there: https://console.tailscale.com/admin/machines
+    ```
+
+    **`retire` makes no call to Tailscale and does not know whether the host had joined**, so it says so for each
+    such host, one with no GPU too. A new host of the project that joins while the old device is there gets another name.
 
 #### A host with no record
 
@@ -6654,7 +6857,9 @@ or when a run was killed after step 10; so the files of step 9 are removed here 
 - **Then step 9's three removals, then step 11's**, with their messages and failures.
 - **Then it prints one line and exits 0** (pin P21):
   `Host '<host name>' has no record; there is nothing to retire.` when it removed no file, or
-  `Host '<host name>' had no record; removed the laptop files it left.` when it removed any.
+  `Host '<host name>' had no record; removed the laptop files it left.` when it removed any. **From v1.15, step
+  12's two lines about Tailscale follow the second of these**, for a `windows/amd64` host, and never the first, since
+  then there was no host to speak of.
 
 The command line's checks, the confirmation's among them, come first, as for any `retire`. A
 missing host registry holds no record, so `retire` of any host finds none (D128).
@@ -6766,8 +6971,8 @@ read, expiring after 366 days (D181 G2). Where and how it is kept is state.md's 
 token](state.md#a-projects-github-token)); the token push carries it to the project's hosts (D181
 G5; [The token push](#the-token-push)). **It is a person's command**: from v1.13 `agentspace project
 create` starts it at a console alone, for the person who typed it ([lease-api.md, `project
-create`](lease-api.md#agentspace-project-create); D191 P6), and no other agentspace program does. It is
-the one command that reads its stdin. It reaches no host, makes no AWS call, starts
+create`](lease-api.md#agentspace-project-create); D191 P6), and no other agentspace program does. With
+[`tailscale-client`](#tailscale-client), from v1.15, it is one of the two commands that read their stdin. It reaches no host, makes no AWS call, starts
 no program and reads no host's record.
 
 **Help:**
@@ -7757,6 +7962,107 @@ promptreconnect=false
 **No ssh of its own MUST be left running once it has returned, on any path**, and it ends only the
 programs it started itself, by their handles. **It MUST NOT close, sign out or change anything on the
 host's desktop.**
+
+### tailscale-client
+
+```
+operator tailscale-client [-Remove] [-Quiet]
+```
+
+**Stores the secret of a Tailscale client on the laptop, encrypted for the Windows user alone, or removes it** (D208 S11; from
+E1.15-T02-S08, #0562). RFC 2119 keywords; the capitals are load-bearing. The client is one OAuth client of Terry's Tailscale
+network, which he makes in Tailscale's admin console with the scope to write auth keys and the tag `tag:agentspace-gpu`, each alone.
+Every full run on a Windows host with a GPU that has not joined makes a key with it ([Joining Tailscale by a
+key](#joining-tailscale-by-a-key)). **There is one for the laptop, for every project**, so the command takes no `-Project`.
+Where and how it is kept is state.md's ([The Tailscale client](state.md#the-tailscale-client)). **It is a person's command**: no
+agentspace program starts it. It reaches no host, makes no AWS call, starts no program, and asks Tailscale nothing.
+
+**How the client is made, in Tailscale's admin console** (its pages as Terry saw them on 2026-12-26):
+1. **The tag MUST be in the tailnet's policy first**, under `tagOwners`, with the rules [What holds the
+   ports](#what-holds-the-ports) gives. The client cannot be made without it. The console shows the tag and its owner under
+   Access controls, Definitions, Tags (`/admin/acls/visual/tags`); `/admin/acls` itself opens on Policies, which does not.
+2. On the Trust credentials page, the button Credential, then OAuth and Continue.
+3. On its Scopes page, the list at the top stays at Custom scopes. Under Keys, Write is ticked for **Auth Keys** and for nothing else:
+   **OAuth Keys, the line right below it, MUST NOT be ticked**, since a client with it could make other clients. Read then ticks itself.
+4. In "Tags (required for write scope)", `tag:agentspace-gpu` is added, and no other tag.
+5. Generate credential. The page then shows a client ID and a client secret. **The secret alone is wanted**: it starts with
+   `tskey-client-`, is shown once, and goes to this command and nowhere else.
+
+**Help:**
+
+```
+Usage: agentspace-operator tailscale-client [-Remove] [-Quiet]
+
+Stores the secret of a Tailscale OAuth client on this laptop, in
+%USERPROFILE%\.agentspace\tailscale-client.json, encrypted with DPAPI for this
+Windows user alone. There is one for the laptop, for every project. With it, a
+new Windows GPU host joins your Tailscale network with nobody clicking, by a
+key made for that host, which works once and for 10 minutes. The secret is
+read from stdin, one line, never from the command line, and never reaches a
+host.
+
+  -Remove  Delete the stored client instead; nothing is read from stdin.
+  -Quiet   Print nothing to stdout; failures still print.
+
+Give the client the scope to write auth keys and the tag tag:agentspace-gpu,
+each alone. Refuses a secret that does not start with tskey-client-, and one
+given on the command line, by every command. The secret is never printed, and
+Tailscale is not asked whether it is good.
+
+Exit codes: 0 stored or removed, or nothing to remove; 1 failure.
+```
+
+**Its command line** ([Command line](#command-line)): `tailscale-client` takes `-Remove` and `-Quiet`, and no other parameter.
+**`-Quiet` withholds every line it prints to stdout**, and stdin is read the same way with it as without it. Before any of it,
+the token guard refuses a line that holds a Tailscale secret, whatever the command.
+
+**With `-Remove`** it deletes the file, reading no stdin, on every system. It prints to stdout `Removed the Tailscale client.`
+when it deleted one, or `No Tailscale client is stored.` when there was none, and exits 0. A file that cannot be deleted fails with
+`agentspace: The Tailscale client was not removed: <reason>`, exit 1. **It revokes nothing**: a client that is no longer wanted
+MUST be deleted in Tailscale's admin console too.
+
+**Without `-Remove`, it stores one, in this order**, and the first failure ends it with exit 1:
+1. **It prints to stdout exactly these four lines:**
+
+   ```
+   Make an OAuth client in Tailscale's admin console, under Trust credentials (Credential, then OAuth):
+   https://console.tailscale.com/admin/settings/trust-credentials
+   Under Keys, give it Write for Auth Keys alone, and the tag tag:agentspace-gpu alone.
+   Then paste its secret here and press Enter, or pipe it to this command.
+   ```
+
+2. **It reads one line from stdin**, exactly as [`github-token`](#github-token)'s step 3 does, the 4096 bytes, the echo that is off
+   while a console's line is read and the memory that zeroes itself included. A read that fails fails with
+   `agentspace: No client's secret could be read from stdin. Nothing was stored.`
+3. **An empty line, or no input at all, fails with** `agentspace: No client's secret was given on stdin. Nothing was stored.`
+4. **A line that is not a client's secret in form fails with** `agentspace: That is not a Tailscale client's secret, which starts with
+   tskey-client- and holds only letters, digits and hyphens. Nothing was stored.` (one line). The form is
+   [state.md](state.md#the-tailscale-client)'s. **The message MUST NOT quote what was read.** Its form alone is checked: a client that
+   was revoked, or that has another scope or tag, is found by the first run that uses it.
+5. **It stores the secret**, over one that is there, with the time now as `stored_at`. On success it prints to stdout
+   `Stored the Tailscale client, encrypted for this Windows user, on <YYYY-MM-DD>.`, the date being `stored_at`'s, UTC, and exits 0.
+   **On a system that is not Windows** it fails with `agentspace: Tailscale clients are kept only on Windows. Nothing was stored.`, and
+   writes nothing. Any other failure of the store fails with `agentspace: The Tailscale client was not stored: <reason>`, `<reason>`
+   being one of these sentences, which name no path and no secret:
+
+   | Failure | `<reason>` |
+   |---|---|
+   | The file could not be read | `The Tailscale client's file could not be read.` |
+   | A secret or a file not in agentspace's form | `The Tailscale client's secret or its file is not in agentspace's form.` |
+   | The file not owner-only | `The Tailscale client's file is not owner-only, so it was not used.` |
+   | A blob that does not decrypt for this user | `The Tailscale client could not be decrypted for this Windows user.` |
+   | The file could not be written or deleted | `The Tailscale client's file could not be written.` |
+   | Not Windows | `Tailscale clients are kept only on Windows.` |
+
+**A stdout it cannot write to** fails with exit 1 and one line on stderr that says what was done: `agentspace: Could not write to stdout.
+Nothing was stored.` at step 1, before stdin is read; `agentspace: Could not write to stdout. The Tailscale client was stored.` at step
+5; and with `-Remove`, `agentspace: Could not write to stdout. ` followed by the line it could not print. Under `-Quiet` none of these
+can happen.
+
+**Its secrecy is [Joining Tailscale by a key](#joining-tailscale-by-a-key)'s**, and a test MUST use a made-up secret (`tskey-client-`
+followed by a test marker) and MUST NOT print it or an environment it captured.
+
+**What only Windows shows:** DPAPI's round trip, the owner-only file, and the console's echo.
 
 <a id="starting-the-box-and-waiting-for-it"></a>
 
@@ -11570,6 +11876,7 @@ install writes `sshd_config`'s lines with its own.
 | `C:\ProgramData\agentspace\desktop-password-set` | `agentspace-desktop-setup.ps1 -Install`, on a GPU host | The marker that `agent`'s password was set once; it holds no password ([The signed-in desktop](#the-signed-in-desktop)) |
 | The registry key `HKLM\SOFTWARE\agentspace-desktop-this-boot` | `agentspace-desktop-setup.ps1` | This boot's notes, the restart that is needed and the screen as the sign-in's step saw it; Windows drops the key when it stops |
 | `C:\Program Files\Tailscale\`, the service `Tailscale`, and the policies in `HKLM\SOFTWARE\Policies\Tailscale` | `agentspace-tailscale.ps1 -Install`, through `msiexec`, on a GPU host | Tailscale, at the pinned version ([The desktop's private route](#the-desktops-private-route)) |
+| `C:\ProgramData\agentspace\tailscale-join-key` (from E1.15-T02-S08) | `agentspace-tailscale.ps1 -Join -KeyStdin`, on a GPU host | One host's Tailscale key, which works once and for 10 minutes, for as long as its join takes; SYSTEM, Administrators and `agent` alone. The same script deletes it, and one a power cut or a cut-off join left at its next `-Install` or `-Join` ([The desktop's private route](#the-desktops-private-route)) |
 | The registry key `HKLM\SOFTWARE\agentspace-tailscale-this-boot` | `agentspace-tailscale.ps1 -Install`, when the installer asked for a restart | A restart is still needed; Windows drops the key when it stops |
 | `C:\ProgramData\Amazon\EC2Launch\config\agent-config.yml` | EC2Launch, in the image; `agentspace-desktop-setup.ps1 -Install` takes its `setWallpaper` task out, on a GPU host | What EC2Launch does at each boot ([The signed-in desktop](#the-signed-in-desktop)) |
 | `C:\ProgramData\agentspace\last-patch-reboot` | The patch run | Keeps the patch run from restarting more than once per 15 minutes; kept across boots |
@@ -11739,8 +12046,9 @@ too little for a desktop; Tailscale carried 104 to 167 between the laptop and a 
 (2026-12-25). Both ends dial out, so the security group still has no inbound rule. Agents' ssh stays on Session Manager.
 
 **Who calls it** (D208 S9): `desktop -Join` runs `-Install` over ssh, as `agent`, when `-Address` answers 10 or 11, and
-then `-Join`. **No full run installs, moves or joins Tailscale** until #0562 makes `-Install` a part of one, so until then a
-moved pin reaches a host only by an `-Install` there.
+then `-Join`. **From E1.15-T02-S08 a full run on a host with a GPU does too** ([Joining Tailscale by a
+key](#joining-tailscale-by-a-key)): `-Install` each time, which is how a moved pin arrives, and `-Join -KeyStdin` on a host that
+has not joined, when a Tailscale client is stored. A host in use, and a quick start, get neither.
 
 **It takes exactly one form**, under PowerShell 7, as SYSTEM or as `agent` with its administrator's rights:
 
@@ -11757,6 +12065,7 @@ moved pin reaches a host only by an `-Install` there.
 | `-Join -Name <name>` | 0 | Joined, now or already; DCV may still not run, which the line says |
 | `-Join -Name <name>` | 12 | It waits for approval, with DCV stopped: the link is the last line of stdout |
 | `-Join -Name <name>` | 1 | It failed, DCV could not be stopped first, the host was joined without the tag each time and so was logged out, or the host is joined and Tailscale's own updates could not be turned off; the line says why |
+| `-Join -Name <name> -KeyStdin` (from E1.15-T02-S08) | 0 or 1 | As `-Join`'s, joined by the key on its stdin; also 1 when no key came or Tailscale did not take it. **It is never 12, and no link is ever printed** |
 | Any | 2 | Bad usage, or a name that is not allowed; one line on stderr, and nothing was done |
 
 - **The last line of stdout says the result in words**, but for the link and for `-Address`, which says 10 and 11 on
@@ -11764,7 +12073,7 @@ moved pin reaches a host only by an `-Install` there.
   194.
 - **Not being joined is no fault of the installation:** `-Check` is 0 all the same, and its line says how the host stands
   and what to do. Joining is no part of `ready` (D208 S4).
-- **Joining is one approval for each host.** `-Join` gives a link, a person opens it where they are signed in to
+- **Without `-KeyStdin`, joining is one approval for each host.** `-Join` gives a link, a person opens it where they are signed in to
   Tailscale, and the host is joined, with nothing waiting for it. It joins again by itself after a restart. `-Join`
   MUST then be run once more, since that is what starts DCV (below).
 - **A host joins as `tag:agentspace-gpu` and as nothing else**, with unattended mode, no DNS settings or routes taken from
@@ -11777,12 +12086,42 @@ moved pin reaches a host only by an `-Install` there.
 - **The name is what the tailnet shows**, and MUST be the project's name for the host: 1 to 63 letters, digits and
   hyphens, with no hyphen first or last. EC2's own name for the host is refused.
 - **The link MUST NOT be written to a file, a log, a card or a message to anybody but the person who approves.** `-Join`
-  prints it once, on stdout, and only when Tailscale holds the tag that was asked. What Tailscale's own program prints is
+  without `-KeyStdin` prints it once, on stdout, and only when Tailscale holds the tag that was asked. What Tailscale's own program prints is
   never passed on, in an error either, since it can hold the link, an address or a node's ID.
 - **A device approval that the tailnet asks for has no link**, so it is `-Join`'s 1, and is given in Tailscale's admin
   console.
 - **`-Address` and `-Join` do not look for an NVIDIA device**, so a joined host whose GPU a plain lease took off still
   answers.
+
+**`-Join -Name <name> -KeyStdin` joins the host by a key, with nobody clicking** (D208 S11, S12, #0562). It is `-Join` in every
+way but these:
+
+- **It waits for a Tailscale that is still starting first**, for at most 15 waits of 2 seconds between its reads of the state, before it stops DCV or reads anything: a
+  host that restarted a moment ago can have joined long since, and MUST NOT be joined again. A host that has joined is as for
+  every `-Join`, and no key is read.
+- **The key is one line on stdin, and is read only once the script knows that it needs one**, before DCV is stopped, for at most
+  30 seconds. It MUST be `tskey-auth-` and then 1 to 200 ASCII letters, digits and hyphens, with an LF, a CR and an LF, or the end of
+  stdin after it.
+- **Tailscale is given it by a file**, as `--auth-key=file:C:\ProgramData\agentspace\tailscale-join-key`, and never as an argument.
+  The file is made with its access rules in its one create call, never replacing one that is there: SYSTEM, Administrators and
+  `agent`, each with full control, nobody else, and nothing inherited. **It is deleted whatever came of the join**, a throw included.
+- **Every `-Install`, and every `-Join`, with `-KeyStdin` or without, first deletes a key file that is there**, which a power cut
+  can leave, and a join that was cut off with its ssh connection. One that cannot be deleted ends a `-Join` with 1, before
+  anything else is done, and does not stop an `-Install`: its key is worth nothing after 10 minutes.
+- **A key that Tailscale does not take is 1**, with DCV started again.
+- **Every word it says of the key is this script's own and fixed.** The key, any part of it, and the text of an error MUST NOT be
+  printed.
+
+| When | Its last line, before what DCV's start answered |
+|---|---|
+| The key joined it | `This host is joined, as tag:agentspace-gpu.` |
+| It had joined already | `This host was joined already, as tag:agentspace-gpu.` |
+| Nothing came on stdin in 30 seconds, or it ended with nothing on it | `This host was not joined: no key came on stdin, so nothing was changed.` DCV was not stopped, so nothing follows it |
+| What came is not a key | `This host was not joined: what came on stdin is not a key in Tailscale's form, so nothing was changed.` The same |
+| The key file could not be made | `This host was not joined: the key's file could not be made.` |
+| Tailscale did not take the key | `This host was not joined: Tailscale did not take the key, or its servers may be out of reach.` |
+| The key file could not be deleted after the join | The line above that holds, and then ` The key's file could not be deleted.`; always 1 |
+| A key file of an earlier join could not be deleted | `This host was not joined: the key's file of an earlier join could not be deleted, so nothing was changed.` Nothing follows it |
 
 **DCV is stopped before Tailscale is touched, and started after.** Amazon's DCV server can hang, and take memory without
 end, when Tailscale comes up while it runs. With Tailscale's service off for 3 seconds and on again on a GPU host, DCV hung in
@@ -11794,7 +12133,7 @@ DCV MUST be stopped, and it MUST be started again after:
 |---|---|---|
 | `-Join` | It is joined already, as the tag alone | `agentspace-dcv.ps1 -Start` alone; nothing is stopped, since Tailscale is up |
 | `-Join` | It is not joined, Tailscale is stopped, or its tags are not that one alone | `agentspace-dcv.ps1 -Stop`; the log-out, when its tags are wrong; the join; the log-out again, when they still are; `agentspace-dcv.ps1 -Start`, also when the join failed |
-| `-Join` | It then waits for approval, exit 12 | `-Stop` and the join; **DCV stays stopped until the next `-Join`** |
+| `-Join` without `-KeyStdin` | It then waits for approval, exit 12 | `-Stop` and the join; **DCV stays stopped until the next `-Join`** |
 | `-Install` | Tailscale is not installed yet, its service is missing, or another version is replaced | `-Stop`; the download and the installer; `-Start`, also when it failed or needs a restart |
 | `-Install` | The service does not run, or unattended mode is off | `-Stop`; the service's start, or unattended mode put back, since an idle Tailscale may then come up (not shown on a host); `-Start`, also when it failed |
 | Either | Tailscale's program is missing for `-Join`, its service does not run for `-Join`, the name is refused, or `-Install` finds nothing wrong, or only a start type, the shortcut or Tailscale's own updates | Nothing of DCV's |
@@ -11830,6 +12169,8 @@ DCV MUST be stopped, and it MUST be started again after:
 - **A Tailscale that restarts with no join, under a running DCV, is not this script's**: it is `agentspace-dcv.ps1`'s
   (#0549).
 
+<a id="what-holds-the-ports"></a>
+
 **What holds the ports, and what does not** (D208 S3, S6):
 
 - **On a joined host Windows' firewall does not hold the ports. The tailnet's policy does, alone.** Once joined, Tailscale
@@ -11840,6 +12181,9 @@ DCV MUST be stopped, and it MUST be started again after:
   reach nothing.** Agents run on the host, so nothing there may open a connection to his laptop or another device. It is
   held in the tailnet and not on the host, where an agent could undo it. The laptop's own switch, "Allow incoming
   connections" off, is the second lock.
+- **The policy MUST NOT name `tag:agentspace-gpu` as an owner of another tag.** Tailscale lets a key or a client give a device
+  any tag that its own tag directly owns, so a host's key, or a client's secret that got out, could then join a device under
+  that other tag (Tailscale's page on tags, read 2026-12-26).
 - **A change to that policy opens or shuts ports on every joined host at once**, and nothing on a host shows it.
 - **Tailscale's own firewall rules are left as Tailscale made them**, and agentspace adds and removes none. The
   installer's `Tailscale-Process`, inbound UDP for `tailscaled.exe`, is not needed for a direct connection, but Tailscale
@@ -13759,7 +14103,7 @@ call to `retire`, of a `windows/amd64` host alone**, the read of its disks (D206
 | `deploy -Host`, creating a stack with a network listed for the current region (from v1.11) | Between the existence check and the image's `ssm get-parameter`, at step 2's place: `ec2 describe-instance-type-offerings --location-type availability-zone --filters Name=instance-type,Values=<types>` (JSON), `<types>` the platform's ladder, its class types included from v1.15 (D206 G4c), then from v1.15 the model's two types when the size asked is a GPU type, then the size asked when it is not one of them, joined by commas; then, only when a zone is a candidate, `ec2 describe-instances --filters Name=tag:project,Values=agentspace-host-*,agentspace-*-host-* Name=instance-state-name,Values=pending,running,shutting-down,stopping,stopped` (JSON); then the rest of the row above, `SubnetId=<subnet>` and `VpcId=<vpc>` being the chosen zone's subnet and the network's VPC. **With no zone, nothing more** ([Where a new host goes](#where-a-new-host-goes); D183 Z1, Z2). **With no network listed, neither call**, and the row above as it is (Z3); an update makes neither (Z4), but one to a GPU type makes two of its own, the next row's. **From v1.11 every call of a creation after the existence check, with a network listed or without, names the current region as `--region`, and the existence check the record's** (D183 R7); with another region than us-east-2 current and no network listed, the existence check is the only call |
 | `deploy -Host`, updating a stack to a GPU type (from v1.15) | Right after the existence check: `ec2 describe-instances --filters Name=tag:project,Values=<stack> Name=instance-state-name,Values=pending,running,shutting-down,stopping,stopped` (JSON); then, only when it holds an instance, `ec2 describe-instance-type-offerings --location-type availability-zone --filters Name=instance-type,Values=<type>` (JSON), both in the record's region; then the rest of `deploy -Host`'s row above. **With a zone that does not offer the type, nothing more** ([A host that becomes a GPU host](#a-host-that-becomes-a-gpu-host); D206 G6) |
 | `bootstrap` | The start and wait's below, then nothing more from AWS: the bootstrap goes over SSH, whose nested `up` makes its own calls and a tunnel |
-| `provision` | `deploy -Host`'s, without its `sync`, with `-InstanceType <type>` when its step 4 found a type and without it otherwise (D68, D71); then the start and wait's; then `sync`'s, its patch wait included, and `bootstrap`'s; then, from v1.15 on a host whose type has a GPU, [the GPU setup](#the-gpu-setup)'s: for each command `ssm describe-instance-information`, `ssm send-command` with the comment `agentspace provision: gpu` and `--timeout-seconds 300`, and `ssm get-command-invocation` until it ends, and the patch wait's again after a restart; then the `resync`'s `sync`, the same calls again. **A quick start on such a host** makes those of the driver's check alone, after its start and wait's. From v1.13, a `cloudformation deploy` there that AWS refuses is followed by one `cloudformation describe-stack-events --stack-name <stack> --max-items 100 --cli-connect-timeout 5 --cli-read-timeout 10` (JSON), and nothing more (D193 X6). **From v1.15, when that says AWS has no host free** ([No capacity](#no-capacity)): for a creation, `cloudformation describe-stacks --stack-name <the stack's ID>` (JSON), `cloudformation delete-stack --stack-name <the stack's ID>` (JSON), `cloudformation wait stack-delete-complete --stack-name <the stack's ID>` (JSON), and, with a zone left to try, `cloudformation describe-stacks --stack-name <stack>` (JSON) and `cloudformation deploy` again with the next zone's `SubnetId`, and so on; for a resize, or a start that failed so, a quick start's included, `ec2 describe-instances --filters Name=tag:project,Values=<stack> Name=instance-state-name,Values=pending,running,shutting-down,stopping,stopped` (JSON). The `resync` alone adds one `scp` right after its install, the read-back of the install's warnings ([provision](#provision), step 7; D138 S1), which makes no AWS call of its own beyond the nested `up` and tunnel every scp makes. Its first and last steps, the registry and `place_pending`, make none (D48), nor does its reading of the lease state file, under the lease state lock it releases before its first call (pin P26); a lease state lock not taken, or a lease state file that cannot be read or is not valid, fails the deploy step before any call |
+| `provision` | `deploy -Host`'s, without its `sync`, with `-InstanceType <type>` when its step 4 found a type and without it otherwise (D68, D71); then the start and wait's; then `sync`'s, its patch wait included, and `bootstrap`'s; then, from v1.15 on a host whose type has a GPU, [the GPU setup](#the-gpu-setup)'s: for each command `ssm describe-instance-information`, `ssm send-command` with the comment `agentspace provision: gpu` and `--timeout-seconds 300`, and `ssm get-command-invocation` until it ends, and the patch wait's again after a restart; then, once Tailscale was touched, those of its `viewer` check again ([Joining Tailscale by a key](#joining-tailscale-by-a-key)); then the `resync`'s `sync`, the same calls again. **A quick start on such a host** makes those of the driver's check alone, after its start and wait's. From v1.13, a `cloudformation deploy` there that AWS refuses is followed by one `cloudformation describe-stack-events --stack-name <stack> --max-items 100 --cli-connect-timeout 5 --cli-read-timeout 10` (JSON), and nothing more (D193 X6). **From v1.15, when that says AWS has no host free** ([No capacity](#no-capacity)): for a creation, `cloudformation describe-stacks --stack-name <the stack's ID>` (JSON), `cloudformation delete-stack --stack-name <the stack's ID>` (JSON), `cloudformation wait stack-delete-complete --stack-name <the stack's ID>` (JSON), and, with a zone left to try, `cloudformation describe-stacks --stack-name <stack>` (JSON) and `cloudformation deploy` again with the next zone's `SubnetId`, and so on; for a resize, or a start that failed so, a quick start's included, `ec2 describe-instances --filters Name=tag:project,Values=<stack> Name=instance-state-name,Values=pending,running,shutting-down,stopping,stopped` (JSON). The `resync` alone adds one `scp` right after its install, the read-back of the install's warnings ([provision](#provision), step 7; D138 S1), which makes no AWS call of its own beyond the nested `up` and tunnel every scp makes. Its first and last steps, the registry and `place_pending`, make none (D48), nor does its reading of the lease state file, under the lease state lock it releases before its first call (pin P26); a lease state lock not taken, or a lease state file that cannot be read or is not valid, fails the deploy step before any call |
 | `up`, `sync`: [start and wait](#starting-a-host-and-waiting-for-it) | `ec2 describe-instances --instance-ids <id>` (JSON); if stopped, `ec2 start-instances --instance-ids <id>` (JSON); if stopping, `ec2 wait instance-stopped --instance-ids <id>`, then `ec2 start-instances`; `ec2 describe-instances` again, for the launch time, only if it was `running` (FB-09) and is not the instance a nested `up` was told is ready (D172 K13), for which it makes no further call; while waiting, every 5 seconds, `ssm describe-instance-information --filters Key=InstanceIds,Values=<id>` (JSON), and once that is `Online`, `ssm send-command --instance-ids <id> --document-name AWS-RunShellScript --comment "agentspace up: patch check" --parameters commands=<question>` (JSON) and up to 20 of `ssm get-command-invocation --command-id <command id> --instance-id <id>` (JSON) |
 | `sync` | The above; then, after its install, [the patch wait](#the-patch-wait)'s: every 5 seconds `ssm describe-instance-information --filters Key=InstanceIds,Values=<id>` (JSON), and while that is `Online`, `ssm send-command --instance-ids <id> --document-name AWS-RunShellScript --comment "agentspace sync: patch check" --parameters commands=<question>` (JSON) and up to 20 of `ssm get-command-invocation --command-id <command id> --instance-id <id>` (JSON), until the answer is `patched`, or `failed`, after which no other check is made (P21). No `ec2 describe-instances` of its own: the wait never reads the launch time. The rest goes over SSH, and each ssh or scp makes its own nested `up`'s calls and a tunnel |
 | `down` | `ec2 stop-instances --instance-ids <id>` (JSON) |

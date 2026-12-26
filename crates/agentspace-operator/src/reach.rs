@@ -14,7 +14,8 @@ use agentspace_operator_api::{Aws, Context, Failure, Remote, Say};
 use crate::Reach;
 use crate::access::Access;
 
-/// Every variable the program reads, by name. The context's, `ca`'s, the seam's four, `PATH`
+/// Every variable the program reads, by name, but for `AGENTSPACE_CURL_CMD`, which provision reads from
+/// the process's environment itself. The context's, `ca`'s, the seam's four, `PATH`
 /// (the AWS CLI's fallback), `AGENTSPACE_DIAGNOSTIC`, `AGENTSPACE_SSH_DIR` (the ssh folder, where
 /// a host's operator alias and a placed lease's alias file are written), `AGENTSPACE_STATE_DIR` (the lease state
 /// file's folder, which `status -All` and `guard` read), `AGENTSPACE_READY_INSTANCE` (the instance

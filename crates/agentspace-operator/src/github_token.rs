@@ -55,10 +55,11 @@ pub(crate) fn run(
     store(home, project, stdin, &mut out, now, echo_off)
 }
 
-/// Stdout, and whether `-Quiet` withholds what would be printed to it.
-struct Out<'a> {
-    stdout: &'a mut dyn Write,
-    quiet: bool,
+/// Stdout, and whether `-Quiet` withholds what would be printed to it. `tailscale-client` prints through
+/// it too.
+pub(crate) struct Out<'a> {
+    pub(crate) stdout: &'a mut dyn Write,
+    pub(crate) quiet: bool,
 }
 
 /// `-Remove`: deletes the file, whether or not the project is listed.
@@ -77,11 +78,11 @@ fn remove(home: &Path, project: &str, out: &mut Out) -> Result<(), Refusal> {
 }
 
 /// The start of the failure when stdout cannot be written; what was done, or not, follows it.
-const UNWRITABLE_STDOUT: &str = "agentspace: Could not write to stdout.";
+pub(crate) const UNWRITABLE_STDOUT: &str = "agentspace: Could not write to stdout.";
 
 /// Prints `lines` to stdout, each with a line feed, and flushes; under `-Quiet` it prints nothing.
 /// `Err` is a write or a flush that failed, which the caller words for what it had done.
-fn say(out: &mut Out, lines: &[String]) -> Result<(), ()> {
+pub(crate) fn say(out: &mut Out, lines: &[String]) -> Result<(), ()> {
     if out.quiet {
         return Ok(());
     }
@@ -205,7 +206,7 @@ fn store(
 /// Reads one line from `stdin`, up to [`LINE_LIMIT`] bytes, and drops one trailing LF, then one
 /// CR before it; nothing else is trimmed. End of input with nothing read is an empty line. `Err`
 /// is a read that failed.
-fn read_line(stdin: &mut dyn BufRead) -> Result<Zeroizing<Vec<u8>>, ()> {
+pub(crate) fn read_line(stdin: &mut dyn BufRead) -> Result<Zeroizing<Vec<u8>>, ()> {
     // Room for the whole limit at once, so the vector never grows: a growth would move the bytes
     // read so far and free the old block unzeroed, leaving a copy of part of the token behind.
     let mut line = Zeroizing::new(Vec::with_capacity(LINE_LIMIT as usize));

@@ -1,0 +1,11 @@
+diff --git a/crates/agentspace-sync/src/tailscale.rs b/crates/agentspace-sync/src/tailscale.rs
+--- a/crates/agentspace-sync/src/tailscale.rs
++++ b/crates/agentspace-sync/src/tailscale.rs
+@@ -156,7 +156,6 @@
+             crate::provision::log_reason(&f.message)
+         ))),
+     };
+-    free()?;
+     let host = Host {
+         ssh: (tools.ssh)(),
+         alias: key.operator_alias(),

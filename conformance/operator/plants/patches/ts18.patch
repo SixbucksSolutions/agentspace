@@ -1,0 +1,12 @@
+diff --git a/crates/agentspace-operator/src/cli.rs b/crates/agentspace-operator/src/cli.rs
+--- a/crates/agentspace-operator/src/cli.rs
++++ b/crates/agentspace-operator/src/cli.rs
+@@ -580,7 +580,7 @@
+     if args.iter().any(|a| looks_like_a_token(a)) {
+         return Parsed::Failure(TOKEN_ON_LINE.to_string());
+     }
+-    if args.iter().any(|a| a.contains(TAILSCALE_MARK)) {
++    if false && args.iter().any(|a| a.contains(TAILSCALE_MARK)) {
+         return Parsed::Failure(TAILSCALE_ON_LINE.to_string());
+     }
+     if args.iter().any(|a| is_help(a)) {

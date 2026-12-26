@@ -71,6 +71,13 @@ impl HostKey {
         }
     }
 
+    /// The host's name on Tailscale, `<project>-windows-amd64` (D208 S5): the host's own, with no dot,
+    /// which a name there has not. The longest project's name makes it 46 characters, and the host's
+    /// script takes 63.
+    pub fn tailscale_name(&self) -> String {
+        self.host_name().replace('.', "-")
+    }
+
     /// The CloudFormation stack a writer gives the host `key` when it adds its record (D44, D91,
     /// D128): `agentspace-host-<project>` for every `linux/arm64` host, swimcoach's included, and
     /// `agentspace-<os>-<arch>-host-<project>` on any other platform. A record's stack is always
@@ -170,6 +177,21 @@ mod tests {
         let k = HostKey::new("a".repeat(32), "windows/amd64");
         assert_eq!(k.stack_name().len(), 62);
         assert_eq!(k.operator_alias().len(), 62);
+    }
+
+    /// The host's script takes a name of 1 to 63 letters, digits and hyphens, with no hyphen first or
+    /// last.
+    #[test]
+    fn a_name_on_tailscale_has_no_dot_and_the_longest_fits() {
+        let name = |project: &str| HostKey::new(project, "windows/amd64").tailscale_name();
+        assert_eq!(name("gpu"), "gpu-windows-amd64");
+        let longest = name(&"a".repeat(32));
+        assert_eq!(longest.len(), 46);
+        assert!(
+            longest
+                .bytes()
+                .all(|b| b.is_ascii_alphanumeric() || b == b'-')
+        );
     }
 
     #[test]

@@ -267,7 +267,11 @@ agentspace-operator desktop -Host <project>
 - **The desktop is seen over Tailscale when the host has joined it and the laptop runs it too**, and
   through an ssh tunnel, which is slower, when not. The command says which way it used, and when
   Tailscale goes through a relay, which is slower too.
-- **To let a host join Tailscale, add `-Join`.** The command installs Tailscale on a host that has none,
+- **A new host joins Tailscale by itself once a Tailscale client is stored on the laptop** (from v1.15, #0562), by
+  `agentspace-operator tailscale-client`, a person's command, run once for every project: the host's next full run on which no
+  lease holds it lets it join, with nobody clicking ([operator.md, Joining Tailscale by a
+  key](operator.md#joining-tailscale-by-a-key)). A host that did not join is `ready` all the same. No new host has joined so yet.
+- **To let a host join Tailscale by hand, add `-Join`.** The command installs Tailscale on a host that has none,
   which takes a few minutes, prints a link to open and approve, waits for at most 10 minutes, and then
   opens the desktop over Tailscale. **The desktop is stopped until the host has joined**, so who is
   looking at it loses the picture, and one that was not approved in time needs `-Join` again. It SHOULD

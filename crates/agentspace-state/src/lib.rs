@@ -24,6 +24,7 @@ mod regions;
 mod schemas;
 mod store;
 mod sys;
+mod tailscale;
 mod time;
 
 use serde::de::{self, DeserializeSeed, MapAccess, SeqAccess, Visitor};
@@ -43,6 +44,10 @@ pub use regions::{
     is_zone_of, read_regions, regions_path, write_regions,
 };
 pub use store::{LockGuard, StoreError, lock, read, write};
+pub use tailscale::{
+    TailscaleClient, TailscaleFailure, is_tailscale_client_secret, remove_tailscale_client,
+    store_tailscale_client, tailscale_client, tailscale_client_path,
+};
 pub use time::{format_time, now, parse_time};
 
 /// One lease's `ssh` object.

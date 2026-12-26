@@ -352,6 +352,7 @@ dependencies = [
  "ssh-key",
  "tempfile",
  "windows-sys",
+ "zeroize",
 ]
 
 [[package]]

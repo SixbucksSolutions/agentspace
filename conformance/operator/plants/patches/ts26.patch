@@ -1,0 +1,13 @@
+diff --git a/crates/agentspace-operator/src/retire.rs b/crates/agentspace-operator/src/retire.rs
+--- a/crates/agentspace-operator/src/retire.rs
++++ b/crates/agentspace-operator/src/retire.rs
+@@ -208,9 +208,6 @@
+ 
+ /// [`say_tailscale`]'s two lines, and none for a Linux host, which never joins.
+ fn tailscale_lines(key: &HostKey) -> Vec<String> {
+-    if key.platform != "windows/amd64" {
+-        return Vec::new();
+-    }
+     vec![
+         format!(
+             "If this host had joined Tailscale, its device '{}' is still listed there; agentspace does not remove it.",

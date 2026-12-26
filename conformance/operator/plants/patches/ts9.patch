@@ -1,0 +1,21 @@
+diff --git a/crates/agentspace-sync/src/tailscale.rs b/crates/agentspace-sync/src/tailscale.rs
+--- a/crates/agentspace-sync/src/tailscale.rs
++++ b/crates/agentspace-sync/src/tailscale.rs
+@@ -181,16 +181,8 @@
+         .inspect(|_| *disturbed = true)
+         .and_then(|ran| ran.ended("15 minutes"))
+         .map_err(|what| warning(not_set_up, &what))?;
+-    if RESTART_CODES.contains(&installed.code) {
+-        let due = if has_joined {
+-            NEEDS_RESTART_JOINED
+-        } else {
+-            NEEDS_RESTART
+-        };
+-        return Err(End::Warning(due.to_string()));
+-    }
+     let line = installed.shown(None);
+-    if installed.code != 0 {
++    if installed.code != 0 && !RESTART_CODES.contains(&installed.code) {
+         return Err(warning(not_set_up, &line));
+     }
+     (told.note)("installed", Some(&line));

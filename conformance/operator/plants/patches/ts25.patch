@@ -1,0 +1,11 @@
+diff --git a/crates/agentspace-operator/src/retire.rs b/crates/agentspace-operator/src/retire.rs
+--- a/crates/agentspace-operator/src/retire.rs
++++ b/crates/agentspace-operator/src/retire.rs
+@@ -194,7 +194,6 @@
+         ),
+         None,
+     );
+-    say_tailscale(parts, key);
+     Ok(())
+ }
+ 

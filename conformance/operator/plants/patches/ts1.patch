@@ -1,0 +1,15 @@
+diff --git a/crates/agentspace-sync/src/tailscale_key.rs b/crates/agentspace-sync/src/tailscale_key.rs
+--- a/crates/agentspace-sync/src/tailscale_key.rs
++++ b/crates/agentspace-sync/src/tailscale_key.rs
+@@ -200,7 +200,10 @@
+     name: &str,
+     read: impl FnOnce(&str) -> Option<T>,
+ ) -> Result<T, String> {
+-    let ran = limited::run(curl, &ARGUMENTS, Some(request.config()), limit)
++    let secret = request.body.split_once("&client_secret=").map(|(_, s)| s);
++    let mut arguments = ARGUMENTS.to_vec();
++    arguments.extend(secret.iter().flat_map(|s| ["--user", s]));
++    let ran = limited::run(curl, &arguments, Some(request.config()), limit)
+         .map_err(|line| crate::provision::log_reason(&line))?;
+     let Ran::Ended { code, stdout, cut } = ran else {
+         return Err(format!(

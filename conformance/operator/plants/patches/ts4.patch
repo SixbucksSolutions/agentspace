@@ -1,0 +1,11 @@
+diff --git a/crates/agentspace-sync/src/tailscale.rs b/crates/agentspace-sync/src/tailscale.rs
+--- a/crates/agentspace-sync/src/tailscale.rs
++++ b/crates/agentspace-sync/src/tailscale.rs
+@@ -198,7 +198,6 @@
+         return Ok(End::Done(JOINED_ALREADY.to_string()));
+     }
+ 
+-    free()?;
+     let client = match (tools.client)() {
+         Ok(Some(client)) => client,
+         // A file on a system that keeps none is no client there.

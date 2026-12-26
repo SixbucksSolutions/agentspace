@@ -7,9 +7,9 @@
 //! - [`parse`] reads a command line into [`Parsed`]: help ([`HelpLevel`]), a [`Request`] to run,
 //!   or the whole `agentspace: ` line of a usage error or an `-Alias` refusal.
 //! - [`help`] gives the help text of a [`HelpLevel`], byte for byte as operator.md gives it.
-//! - [`Command`] names the sixteen commands, `retire` from v0.12-T06 (D104), `github-token` from
-//!   v1.10 (D181 G4), `region` and `network` from v1.11 (D183 R4), and `disk` (D206 E2)
-//!   and `desktop` (D206 V4) last, from v1.15, a line of `disk`'s having a [`DiskAction`]; [`Command::name`] is operator.md's spelling.
+//! - [`Command`] names the seventeen commands, `retire` from v0.12-T06 (D104), `github-token` from
+//!   v1.10 (D181 G4), `region` and `network` from v1.11 (D183 R4), and `disk` (D206 E2),
+//!   `desktop` (D206 V4) and `tailscale-client` (D208 S11) last, from v1.15, a line of `disk`'s having a [`DiskAction`]; [`Command::name`] is operator.md's spelling.
 //! - [`Printer`] implements the pinned [`Say`] for a person's command and for caller mode, to any
 //!   writer, and prints a [`Failure`] with [`Printer::failure`].
 //! - [`context_from`] builds the pinned [`Context`] from an injectable variable lookup, or fails
@@ -19,8 +19,8 @@
 //!   `AGENTSPACE_DIAGNOSTIC` the same way. [`process_env`] is the process's own environment as
 //!   such a lookup.
 //! - [`run`] is the program: it parses, checks the home and the system folder, prints and
-//!   dispatches, and returns the exit code, 0 or 1. `github-token` runs there, not through
-//!   [`dispatch`], since it reads stdin; [`run_with_stdin`] gives it a test's input.
+//!   dispatches, and returns the exit code, 0 or 1. `github-token` and `tailscale-client` run there, not
+//!   through [`dispatch`], since they read stdin; [`run_with_stdin`] gives them a test's input.
 //! - [`dispatch`] is where a parsed command runs and gives an [`Outcome`] or a [`Failure`], over
 //!   [`Parts`]: the pinned [`Aws`], [`Remote`]
 //!   and [`Say`], a [`Clock`], a [`Report`] for `status`'s lines and a [`Reach`] for the token
@@ -57,6 +57,7 @@ mod regions;
 mod retire;
 mod say;
 mod status;
+mod tailscale_client;
 #[cfg(test)]
 mod testing;
 mod unleased;
@@ -151,8 +152,8 @@ pub fn run(
     run_reading(args, lookup, stdout, stderr, None)
 }
 
-/// [`run`], with `stdin` in place of the process's own for `github-token`, the one command that
-/// reads it (operator.md, github-token; D181 G4), so that a test gives it its input. The console's
+/// [`run`], with `stdin` in place of the process's own for `github-token` and `tailscale-client`, the
+/// two commands that read it (operator.md, each one's section), so that a test gives them their input. The console's
 /// echo is left alone, since `stdin` is not the console.
 pub fn run_with_stdin(
     args: &[String],
@@ -199,18 +200,26 @@ fn run_reading(
             });
             1
         }
-        Parsed::Run(request) if request.command == Command::GithubToken => {
+        Parsed::Run(request)
+            if matches!(
+                request.command,
+                Command::GithubToken | Command::TailscaleClient
+            ) =>
+        {
+            let run = if request.command == Command::GithubToken {
+                github_token::run
+            } else {
+                tailscale_client::run
+            };
             let say = Printer::new(Mode::Person, false, false, stderr);
             // The home's check, as for every command; nothing else of the environment is read.
             let result = context_from(lookup).and_then(|context| {
                 let now = agentspace_state::now();
                 let outcome = match stdin {
-                    Some(input) => {
-                        github_token::run(&request, &context.home, input, stdout, now, false)
-                    }
+                    Some(input) => run(&request, &context.home, input, stdout, now, false),
                     None => {
                         let mut input = std::io::stdin().lock();
-                        github_token::run(&request, &context.home, &mut input, stdout, now, true)
+                        run(&request, &context.home, &mut input, stdout, now, true)
                     }
                 };
                 outcome.map_err(|message| Failure {
@@ -463,6 +472,9 @@ mod tests {
             } else if c == Command::GithubToken {
                 // It takes `-Project` alone, and with `-Remove` reads no stdin (D181 G4).
                 vec![c.name(), "-Project", "agentspace", "-Remove"]
+            } else if c == Command::TailscaleClient {
+                // It takes no host, and with `-Remove` reads no stdin (D208 S11).
+                vec![c.name(), "-Remove"]
             } else if c == Command::Region {
                 // It takes no host, and `-Set` alone (D183 R4).
                 vec![c.name()]

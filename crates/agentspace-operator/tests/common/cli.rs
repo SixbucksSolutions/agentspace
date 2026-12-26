@@ -15,10 +15,10 @@ use std::process::{Command, Stdio};
 use std::sync::OnceLock;
 
 /// The text every unknown-command and no-command message ends with.
-pub const COMMANDS_SENTENCE: &str = "The commands are deploy, up, sync, bootstrap, provision, ca, down, status, grow, guard, retire, github-token, region, network, disk and desktop.";
+pub const COMMANDS_SENTENCE: &str = "The commands are deploy, up, sync, bootstrap, provision, ca, down, status, grow, guard, retire, github-token, region, network, disk, desktop and tailscale-client.";
 pub const ALIAS_APPLIES: &str = "agentspace: -Alias applies to up alone.";
 pub const ALIAS_INVALID: &str = "agentspace: -Alias MUST be an SSH host alias of letters, digits, '.', '_' and '-' that does not start with '-'.";
-pub const COMMANDS: [&str; 16] = [
+pub const COMMANDS: [&str; 17] = [
     "deploy",
     "up",
     "sync",
@@ -35,6 +35,7 @@ pub const COMMANDS: [&str; 16] = [
     "network",
     "disk",
     "desktop",
+    "tailscale-client",
 ];
 
 /// The host checks' messages (docs/operator.md, Command line, "The host checks run next").
@@ -71,6 +72,9 @@ pub fn command_args(command: &str) -> Vec<&str> {
     } else if command.eq_ignore_ascii_case("github-token") {
         // From v1.10 (D181 G4): `-Project` alone, and `-Remove`, so no stdin is read.
         vec![command, "-Project", "x", "-Remove"]
+    } else if command.eq_ignore_ascii_case("tailscale-client") {
+        // From v1.15 (D208 S11): no host, and `-Remove`, so no stdin is read.
+        vec![command, "-Remove"]
     } else if command.eq_ignore_ascii_case("region") {
         // From v1.11 (D183 R4): no host, and `-Set` is optional.
         vec![command]
@@ -554,7 +558,11 @@ pub fn assert_reaches_command<S: AsRef<OsStr> + std::fmt::Debug>(args: &[S], com
         return;
     }
     if command == "github-token" {
-        assert_reaches_github_token(args);
+        assert_reaches_a_removal(args, "No GitHub token is stored for x.\n");
+        return;
+    }
+    if command == "tailscale-client" {
+        assert_reaches_a_removal(args, "No Tailscale client is stored.\n");
         return;
     }
     if command == "region" {
@@ -658,10 +666,10 @@ pub fn assert_reaches_sync_crate<S: AsRef<OsStr> + std::fmt::Debug>(args: &[S], 
 ///
 /// So the run gives exit 1, that one line on stderr, nothing on stdout, and leaves exactly two
 /// files in the home, both in `profile\.agentspace`: `guard.lock`, empty, and `guard.log`, one line.
-/// `github-token -Project x -Remove` runs in a throwaway home with no token stored, and says so:
-/// stdout `No GitHub token is stored for x.`, or nothing under `-Quiet`, nothing on stderr, exit 0
-/// (operator.md, github-token; D181 G4). It reaches no program and writes nothing.
-pub fn assert_reaches_github_token<S: AsRef<OsStr> + std::fmt::Debug>(args: &[S]) {
+/// `github-token -Project x -Remove`, or `tailscale-client -Remove`, runs in a throwaway home with
+/// nothing stored, and says so: stdout `nothing`, or nothing at all under `-Quiet`, nothing on stderr,
+/// exit 0 (operator.md, each one's section; D181 G4, D208 S11). It reaches no program and writes nothing.
+pub fn assert_reaches_a_removal<S: AsRef<OsStr> + std::fmt::Debug>(args: &[S], nothing: &str) {
     let home = Home::new();
     let r = home.run(args);
     let shown = format!("{args:?}");
@@ -674,15 +682,7 @@ pub fn assert_reaches_github_token<S: AsRef<OsStr> + std::fmt::Debug>(args: &[S]
         "{shown}: exit code; stderr was {:?}",
         r.err()
     );
-    assert_eq!(
-        r.out(),
-        if quiet {
-            ""
-        } else {
-            "No GitHub token is stored for x.\n"
-        },
-        "{shown}: stdout"
-    );
+    assert_eq!(r.out(), if quiet { "" } else { nothing }, "{shown}: stdout");
     assert_eq!(r.err(), "", "{shown}: stderr");
 }
 

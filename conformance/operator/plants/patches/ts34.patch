@@ -1,0 +1,11 @@
+diff --git a/crates/agentspace-sync/src/tailscale.rs b/crates/agentspace-sync/src/tailscale.rs
+--- a/crates/agentspace-sync/src/tailscale.rs
++++ b/crates/agentspace-sync/src/tailscale.rs
+@@ -227,6 +227,7 @@
+         })?;
+     drop(client);
+ 
++    (told.note)("key", Some(made.text()));
+     free()?;
+     let did_not_join = "The host did not join Tailscale";
+     let joined = host

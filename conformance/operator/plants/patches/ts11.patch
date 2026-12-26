@@ -1,0 +1,11 @@
+diff --git a/crates/agentspace-sync/src/tailscale_key.rs b/crates/agentspace-sync/src/tailscale_key.rs
+--- a/crates/agentspace-sync/src/tailscale_key.rs
++++ b/crates/agentspace-sync/src/tailscale_key.rs
+@@ -165,7 +165,6 @@
+         let mut config = Zeroizing::new(Vec::with_capacity(512 + 2 * values));
+         setting(&mut config, "url", self.address);
+         // `https` alone, and no redirect is followed, since none is asked for.
+-        setting(&mut config, "proto", "=https");
+         config.extend_from_slice(
+             b"connect-timeout = 10\nmax-time = 30\nmax-filesize = 65536\nsilent\n",
+         );

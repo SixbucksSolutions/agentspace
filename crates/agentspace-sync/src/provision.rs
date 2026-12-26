@@ -1306,6 +1306,12 @@ pub(crate) fn run_keyed(
     };
     set_gpu_up(ctx, env, &home, key, &instance_id, &reach, &log)
         .map_err(|f| fail(SetupCause::Gpu, f))?;
+    // Then its Tailscale (D208 S11), whose own failure is a warning; what fails the run is a desktop
+    // that no longer works after it.
+    crate::tailscale::with_real_tools(ctx, env, &home, |tools| {
+        set_tailscale_up(ctx, env, &home, key, &instance_id, &reach, tools, &log)
+    })
+    .map_err(|f| fail(SetupCause::Gpu, f))?;
 
     // Step 7's resync (D132; Q1's ruling): a second `sync`, after the bootstrap and before the
     // record, run as `sync -Quiet` runs, so the swap step, which makes nothing until the bootstrap's
@@ -1436,6 +1442,33 @@ fn set_gpu_up(
     }
     log.line("gpu", "done", None);
     Ok(())
+}
+
+/// A full run's `tailscale` step ([`crate::tailscale::set_up`]; D208 S11), on the hosts that
+/// [`set_gpu_up`] sets up and no other: **a host with no GPU gets no line and no call.** The caller logs a
+/// failure.
+#[allow(clippy::too_many_arguments)]
+fn set_tailscale_up(
+    ctx: &Context,
+    env: Env<'_>,
+    home: &Path,
+    key: &HostKey,
+    id: &str,
+    reach: &GpuReach<'_>,
+    tools: &crate::tailscale::Tools<'_>,
+    log: &Log,
+) -> Result<(), Failure> {
+    let Some((gpu, region)) = gpu_due(home, key, id, reach.platform)? else {
+        return Ok(());
+    };
+    let told = crate::tailscale::Told {
+        say: reach.say,
+        note: &|outcome, reason| log.line("tailscale", outcome, reason),
+        held: &|| is_held_now(ctx, env, key),
+    };
+    crate::tailscale::set_up(tools, &told, key, &|| {
+        reach.on(key, id, &region, gpu, gpu::check_viewer)
+    })
 }
 
 /// The GPU due on the host `key`, by the family of its record's `instance_type` as the deploy left it
@@ -1677,6 +1710,29 @@ pub(crate) fn set_gpu_up_of(
     };
     let env = |_: &str| None;
     set_gpu_up(ctx, &env, &home, key, id, &reach, &log)
+}
+
+/// [`set_tailscale_up`] for the host `key`, with `tools` and a log of its own opened as a run opens it.
+#[cfg(test)]
+pub(crate) fn set_tailscale_up_of(
+    ctx: &Context,
+    key: &HostKey,
+    id: &str,
+    say: &dyn Say,
+    aws: &dyn Aws,
+    seams: &Seams,
+    tools: &crate::tailscale::Tools<'_>,
+) -> Result<(), Failure> {
+    let home = full_home(ctx);
+    let log = open_log(&agentspace_hosts::host_log_path_keyed(&home, key))?;
+    let reach = GpuReach {
+        aws,
+        say,
+        seams,
+        platform: crate::seam_for(&key.platform)?,
+    };
+    let env = |_: &str| None;
+    set_tailscale_up(ctx, &env, &home, key, id, &reach, tools, &log)
 }
 
 /// The cause of a run that `failure` ended at `step` (D195 R4, D197 W1): `refused` when it is a patch

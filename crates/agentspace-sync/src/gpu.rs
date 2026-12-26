@@ -224,6 +224,26 @@ pub(crate) fn check_driver(on: &On<'_>) -> Result<(), Failure> {
     })
 }
 
+/// The check of the `viewer` part alone, after something else than the setup could have stopped it: the
+/// host's Tailscale (D208 S11). It is retried for [`RECHECK_LIMIT`], since Amazon DCV takes a moment to
+/// come back. It installs nothing and restarts nothing.
+pub(crate) fn check_viewer(on: &On<'_>) -> Result<(), Failure> {
+    let setup = setup_of(on)?;
+    let viewer = setup.parts.iter().position(|part| part.name == "viewer");
+    // A setup with no part of that name has every part checked, so that none is passed over.
+    let parts = viewer.map_or(&setup.parts[..], |at| &setup.parts[at..=at]);
+    until_working(on, parts, RECHECK_LIMIT)?.map_err(|bad| {
+        failed_at(
+            on,
+            bad.part,
+            &format!(
+                "it still does not work after Tailscale was set up: {}",
+                bad.line()
+            ),
+        )
+    })
+}
+
 /// A part's exit codes (D206 N2), as its command's one line gives them.
 const WORKS: &str = "0";
 const DOES_NOT_WORK: &str = "10";

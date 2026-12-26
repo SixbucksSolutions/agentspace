@@ -62,7 +62,7 @@ const ASK_ADDRESS: &str =
     "pwsh -NoProfile -File C:/ProgramData/agentspace/agentspace-tailscale.ps1 -Address";
 const ASK_INSTALL: &str =
     "pwsh -NoProfile -File C:/ProgramData/agentspace/agentspace-tailscale.ps1 -Install";
-/// The host's name on Tailscale follows it ([`tailscale_name`]).
+/// The host's name on Tailscale follows it ([`HostKey::tailscale_name`]).
 const ASK_JOIN: &str =
     "pwsh -NoProfile -File C:/ProgramData/agentspace/agentspace-tailscale.ps1 -Join -Name";
 /// The script's exit codes, beside 0.
@@ -406,12 +406,6 @@ fn span(limit: Duration) -> String {
         seconds if seconds % 60 == 0 => format!("{} minutes", seconds / 60),
         seconds => format!("{seconds} seconds"),
     }
-}
-
-/// The host's name on Tailscale, `<project>-windows-amd64`: the host's own, with no dot, which a name
-/// there has not. The longest project's name makes it 46 characters, and the host's script takes 63.
-fn tailscale_name(key: &HostKey) -> String {
-    key.host_name().replace('.', "-")
 }
 
 /// The command that lets a project's host join Tailscale and starts its desktop there.
@@ -873,7 +867,7 @@ impl Connection<'_> {
         let stopped = stopped_until(&self.key.project);
         let failed = |why: &str| Err(fail(format!("{failing} {why}")));
         self.parts.say.progress(saying, None);
-        let remote = format!("{ASK_JOIN} {}", tailscale_name(self.key));
+        let remote = format!("{ASK_JOIN} {}", self.key.tailscale_name());
         let (code, stdout, stderr) = match self.ask_kept_up(&remote, limit, up)? {
             Asked::NoAnswer => {
                 return failed(&format!(

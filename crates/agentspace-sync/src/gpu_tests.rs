@@ -18,7 +18,7 @@ use agentspace_operator_api::{
 };
 use serde_json::{Value, json};
 
-use crate::gpu::{On, Stop, check_driver, set_up};
+use crate::gpu::{On, Stop, check_driver, check_viewer, set_up};
 
 const ID: &str = "i-0123456789abcdef0";
 const REGION: &str = "eu-west-3";
@@ -1467,5 +1467,37 @@ fn a_platform_with_no_gpu_setup_fails_both_with_no_call() {
     let note = |_: &str, _: Option<&str>| {};
     assert!(set_up(&on, &note, &|| Ok(false)).is_err());
     assert!(check_driver(&on).is_err());
+    assert!(check_viewer(&on).is_err());
     assert_eq!(host.with(|s| s.calls.len()), 0);
+}
+
+// ---- The viewer alone, after the host's Tailscale was set up ------------------------------------
+
+/// DCV can be stopped by a join and come back a moment later.
+#[test]
+fn the_viewer_check_asks_of_the_viewer_alone_and_passes_later() {
+    let host = Host::missing(0, "0");
+    host.next(
+        Cmd::Check(2),
+        &[Reply::Result("10", "Not yet."), Reply::Hang],
+    );
+    assert_eq!(check_viewer(&host.on("l40s")), Ok(()));
+    assert_eq!(host.count(Cmd::Check(2)), 3);
+    assert_eq!(host.sends().len(), 3, "Nothing else is asked or installed");
+}
+
+#[test]
+fn a_viewer_that_stays_broken_fails_at_five_minutes_and_says_after_what() {
+    let host = Host::missing(2, "0");
+    let message = check_viewer(&host.on("l4")).unwrap_err().message;
+    assert_eq!(
+        message,
+        format!(
+            "agentspace: The GPU setup of {ID} failed at its viewer: it still does not work after Tailscale was set up: {}",
+            MISSING[2]
+        )
+    );
+    assert_eq!(host.sends().len(), host.count(Cmd::Check(2)));
+    let elapsed = host.since(Cmd::Check(2));
+    assert!(elapsed >= secs(300) && elapsed <= secs(320), "{elapsed:?}");
 }

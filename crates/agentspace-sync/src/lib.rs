@@ -55,7 +55,8 @@
 //! - **The library reads no environment variable but `PATH`, only to find `go`,
 //!   `AGENTSPACE_SSH_DIR`, only to find the ssh folder, and, in [`fn@provision`] alone,
 //!   `AGENTSPACE_STATE_DIR`, `AGENTSPACE_SSH_DIR` and `AGENTSPACE_PROXY_COMMAND` for its last
-//!   step's driver context**, and takes every other path from the [`Context`]. It writes to stdout and stderr only through [`Say`] and the streams the spec
+//!   step's driver context, and `AGENTSPACE_SSH_CMD` and `AGENTSPACE_CURL_CMD`, which name the two
+//!   programs of its `tailscale` step**, and takes every other path from the [`Context`]. It writes to stdout and stderr only through [`Say`] and the streams the spec
 //!   passes through (`sync -All`'s `Host` lines and its failed hosts' messages, and the passed-through
 //!   output of the programs it starts), and never panics on bad input.
 //! - **A test MUST NOT reach the real `go` or `C:\Projects\localswim`** (operator.md, The test
@@ -78,6 +79,7 @@ mod gpu;
 #[cfg(test)]
 mod gpu_tests;
 mod host;
+mod limited;
 mod logged_start;
 mod params;
 mod patch_wait;
@@ -86,6 +88,12 @@ mod quick;
 mod registry;
 mod steps;
 mod syncing;
+mod tailscale;
+mod tailscale_key;
+#[cfg(test)]
+mod tailscale_key_tests;
+#[cfg(test)]
+mod tailscale_tests;
 mod zone;
 
 #[cfg(test)]
@@ -502,8 +510,9 @@ pub fn provision_using(
 }
 
 /// A variable of the process's environment, which step 9's driver context of the pinned
-/// [`fn@provision`] and [`provision_keyed`] reads: AGENTSPACE_STATE_DIR, AGENTSPACE_SSH_DIR and
-/// AGENTSPACE_PROXY_COMMAND (operator.md, Environment variables).
+/// [`fn@provision`] and [`provision_keyed`] reads, AGENTSPACE_STATE_DIR, AGENTSPACE_SSH_DIR and
+/// AGENTSPACE_PROXY_COMMAND, and a full run's `tailscale` step, AGENTSPACE_SSH_CMD and
+/// AGENTSPACE_CURL_CMD (operator.md, Environment variables).
 const PROCESS_ENV: fn(&str) -> Option<std::ffi::OsString> = |name: &str| std::env::var_os(name);
 
 /// The platforms agentspace supports, as the unsupported platform's message lists them.

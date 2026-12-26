@@ -1,0 +1,12 @@
+diff --git a/crates/agentspace-sync/src/tailscale_key.rs b/crates/agentspace-sync/src/tailscale_key.rs
+--- a/crates/agentspace-sync/src/tailscale_key.rs
++++ b/crates/agentspace-sync/src/tailscale_key.rs
+@@ -29,7 +29,7 @@
+ /// The variable that names the program run in place of Windows' own `curl.exe`. For tests only.
+ pub(crate) const CURL_VAR: &str = "AGENTSPACE_CURL_CMD";
+ /// How long one request MAY take, after which its program is ended. `curl` itself gives up sooner.
+-pub(crate) const REQUEST_LIMIT: Duration = Duration::from_secs(40);
++pub(crate) const REQUEST_LIMIT: Duration = Duration::from_secs(300);
+ /// `curl`'s whole command line. `-q`, first, keeps a person's own `.curlrc` out of it.
+ const ARGUMENTS: [&str; 3] = ["-q", "--config", "-"];
+ 

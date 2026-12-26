@@ -1,0 +1,11 @@
+diff --git a/crates/agentspace-sync/src/tailscale.rs b/crates/agentspace-sync/src/tailscale.rs
+--- a/crates/agentspace-sync/src/tailscale.rs
++++ b/crates/agentspace-sync/src/tailscale.rs
+@@ -174,7 +174,6 @@
+         code => return Err(warning(asked, &ended_with(code))),
+     };
+ 
+-    free()?;
+     let not_set_up = "Tailscale was not set up on the host";
+     let installed = host
+         .run(ASK_INSTALL, None, tools.limits.install)

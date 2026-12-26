@@ -1544,7 +1544,8 @@ fn the_library_reads_no_environment_variable_but_path_and_the_ssh_folder() {
     for entry in std::fs::read_dir(&src).unwrap() {
         let path = entry.unwrap().path();
         let name = path.file_name().unwrap().to_string_lossy().into_owned();
-        if name == "tests.rs" {
+        // The tests' own modules, and the program they build.
+        if name.ends_with("tests.rs") || name == "tailscale_stand_in.rs.txt" {
             continue;
         }
         let text = std::fs::read_to_string(&path).unwrap();
@@ -6381,6 +6382,111 @@ mod host_deploy_and_provision {
             assert_eq!(aws.sent(), 3);
         }
 
+        /// The run's `tailscale` step on `key`'s host, with stand-ins that let it join: how it ended, and
+        /// how many times `ssh` and `curl` ran. Nothing under the throwaway home may hold a secret.
+        fn tailscale(
+            w: &World,
+            key: &HostKey,
+            aws: &dyn Aws,
+        ) -> (Result<(), String>, Vec<String>, [usize; 2]) {
+            let (say, mut ended, mut runs) = (FakeSay::default(), Ok(()), [0, 0]);
+            crate::tailscale_tests::with_stand_ins(|tools, ssh, curl| {
+                ended = w.run(|seams| {
+                    crate::provision::set_tailscale_up_of(&w.ctx, key, ID, &say, aws, seams, tools)
+                });
+                runs = [ssh.runs(), curl.runs()];
+            });
+            assert!(
+                !crate::tailscale_tests::any_holds(&home(w)),
+                "A secret is in a file of the home's"
+            );
+            (ended.map_err(|f| f.message), say.lines(), runs)
+        }
+
+        /// The step's lines in the run's log, and the desktop checked again through Run Command, which
+        /// carries nothing of Tailscale's.
+        #[test]
+        fn a_gpu_host_joins_tailscale_and_its_viewer_is_checked_again() {
+            let w = World::new("tailscale-step");
+            let (key, _) = typed(&w, WINDOWS, Some("g6.xlarge"));
+            let aws = GpuAws::saying(WORKS);
+            let (ended, _, runs) = tailscale(&w, &key, &aws);
+            assert_eq!((ended, runs), (Ok(()), [3, 2]));
+            assert_eq!(
+                log_lines_of(&w, &key),
+                [
+                    "tailscale begun",
+                    "tailscale installed reason=Tailscale is set up.",
+                    "tailscale done reason=The host is joined."
+                ]
+            );
+            let sent = aws.gpu_sent.borrow();
+            assert_eq!(sent.len(), 1, "The viewer's check alone");
+            assert!(sent[0].contains("agentspace-dcv.ps1") && sent[0].contains("-Check"));
+            assert!(
+                !aws.inner
+                    .calls
+                    .borrow()
+                    .iter()
+                    .any(|c| c.contains("tailscale")),
+                "The step went through Run Command"
+            );
+        }
+
+        /// It is tried again for five minutes, by the fake clock, and then it is the run's failure.
+        #[test]
+        fn a_viewer_that_a_join_broke_fails_the_run() {
+            let w = World::new("tailscale-viewer");
+            let (key, _) = typed(&w, WINDOWS, Some("g6.xlarge"));
+            let aws = GpuAws::saying(BROKEN);
+            let (ended, _, runs) = tailscale(&w, &key, &aws);
+            assert_eq!(
+                ended.unwrap_err(),
+                format!(
+                    "agentspace: The GPU setup of {ID} failed at its viewer: it still does not work after Tailscale was set up: It does not work."
+                )
+            );
+            assert_eq!(runs, [3, 2]);
+            assert!(aws.sent() > 5, "It was not tried again");
+        }
+
+        /// A host of a type with no GPU, and any Linux host, is asked nothing, and nothing is asked for it.
+        #[test]
+        fn a_host_with_no_gpu_is_not_joined_and_makes_no_call() {
+            for (platform, instance_type) in [
+                (WINDOWS, "m8a.xlarge"),
+                ("linux/amd64", "g6.xlarge"),
+                ("linux/amd64", "m8a.xlarge"),
+                ("linux/arm64", "m9g.xlarge"),
+            ] {
+                let w = World::new("tailscale-none");
+                let (key, _) = typed(&w, platform, Some(instance_type));
+                let aws = GpuAws::saying(WORKS);
+                let (ended, said, runs) = tailscale(&w, &key, &aws);
+                assert_eq!((ended, runs), (Ok(()), [0, 0]), "{platform}");
+                assert!(said.is_empty() && log_lines_of(&w, &key).is_empty());
+                assert!(aws.inner.calls.borrow().is_empty());
+            }
+        }
+
+        /// The leases in the state file decide it.
+        #[test]
+        fn a_gpu_host_another_ready_lease_holds_is_not_joined() {
+            let w = World::new("tailscale-held");
+            let (key, _) = typed(&w, WINDOWS, Some("g6.xlarge"));
+            write_lease(&w, PROJECT, WINDOWS, "ready", "2099-01-01T00:00:00Z");
+            let aws = GpuAws::saying(WORKS);
+            let (ended, _, runs) = tailscale(&w, &key, &aws);
+            assert_eq!((ended, runs, aws.sent()), (Ok(()), [0, 0], 0));
+            assert_eq!(
+                log_lines_of(&w, &key),
+                [
+                    "tailscale begun",
+                    "tailscale skipped reason=The host is serving other leases, so its Tailscale was left as it is."
+                ]
+            );
+        }
+
         #[test]
         fn a_quick_start_checks_the_driver_alone_before_its_record() {
             let _clean = Clean::start();
@@ -6393,6 +6499,12 @@ mod host_deploy_and_provision {
             assert_eq!(
                 log_lines_of(&w, &key)[..3],
                 ["quick begun", "start done", "record done"]
+            );
+            assert!(
+                !log_lines_of(&w, &key)
+                    .iter()
+                    .any(|l| l.starts_with("tailscale")),
+                "A quick start does nothing of Tailscale's"
             );
             assert_eq!(state(&w, &key), HostState::Ready);
             assert_eq!(agentspace_run::ready_instance().as_deref(), Some(ID));
