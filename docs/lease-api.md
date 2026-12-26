@@ -186,7 +186,7 @@ code changes; the contract's version stays v3, and its schemas keep their `$id`s
 |---|---|---|
 | Every `create`, `renew` and `touch`, and every `--wait`, checks that the caller's sign-in works before it reads or writes the lease records, whatever the lease's state would be (D188 L2). One whose sign-in has expired or is missing fails with `sign_in_expired`, exit 1, and writes nothing | [The sign-in check](#the-sign-in-check), [Exit codes and errors](#exit-codes-and-errors) | Yes: v3's `code` was an enum of six until v1.12, and the error schema gains `sign_in_expired` in place, by D188 L4's ruling |
 | A `--wait` checks again after a poll's sleep once 20 seconds have passed since its last check, and ends with the same code when the sign-in expires while it waits: `create --wait` releases the lease it made, and `get --wait` leaves its lease as it is (D187 F4, D188 L3) | [The sign-in check](#the-sign-in-check), [`create`](#agentspace-lease-create), [`get`](#agentspace-lease-get) | Yes, as above |
-| A `sign_in_expired` message names AWS and the command that signs in, the one exception to D1 (D187 F5) | [Messages](#messages) | No: a message is text |
+| A `sign_in_expired` message names AWS and the command that signs in, an exception to D1 (D187 F5) | [Messages](#messages) | No: a message is text |
 | `AGENTSPACE_AWS_CMD`, a check's variable that names the program the sign-in check starts; a caller in normal use MUST NOT set it | [Environment](#environment) | No |
 | The help of `agentspace lease`: exit code 1's line | [`agentspace lease`](#agentspace-lease) | No: help is text, not a document |
 
@@ -1436,7 +1436,9 @@ quote the same normalized platform.
 - **From v1.15, for a lease that asks for a GPU, `no_capacity` has three messages more** (D206 G5, G6, N3),
   one for each of the three cases above, in their order. agentspace's driver MUST emit each byte for byte.
   `<project>`, `<size>` and `<gpu>` are the lease's own normalized values, `<asked>` is the size asked of
-  the host, which can be larger than the lease's, and `<zone>` is the host's zone:
+  the host, which can be larger than the lease's, and `<zone>` is the host's zone. "The largest" is the
+  largest among the waiting leases that ask for no GPU and those of the same GPU model; a waiting lease of the
+  other model is not counted:
   - `No capacity can be found for project '<project>' at size '<size>' with GPU '<gpu>': its host is serving other leases without that GPU. Release them first.`
   - `No capacity for project '<project>' at size '<size>' with GPU '<gpu>': no zone of agentspace's current region offers that GPU at size '<asked>', the largest the waiting leases ask.`
   - `No capacity for project '<project>' at size '<size>' with GPU '<gpu>': its host is in zone '<zone>', which does not offer that GPU at size '<asked>', the largest the waiting leases ask.`
@@ -1641,7 +1643,8 @@ the guide a project follows:
   - **A lease that asks for a GPU is `pending`, where the rules above would meet it at once**, until a
     full setup of the compute as it now is has succeeded, which shows that its GPU works. agentspace
     starts one, which places the lease, or refuses it with `no_capacity` when the GPU does not work and
-    cannot be set up under the other lease ([Fields](#fields)).
+    cannot be set up under the other lease ([Fields](#fields)). **Until #0550 merges, a full setup does not
+    check the GPU, and this refusal is not given.**
   - **For a lease that asks for none, compute with a GPU counts by its size alone**, and it is met at once
     as before. With no other lease of the project `ready`, and none waiting that asks for a GPU, the
     compute is changed to compute without one.

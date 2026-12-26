@@ -1071,7 +1071,9 @@ cannot meet, and never be met by something else (D5).**
   - **The EC2 driver MUST emit these two messages byte for byte**, the first when no zone can take
     a new host, the second when the host's own zone does not offer the type. `<project>`, `<size>`
     and `<gpu>` are the lease's own normalized values, `<zone>` the host's zone, and `<asked>` the
-    size of the type the run was to give the host, which can be larger than the lease's:
+    size of the type the run was to give the host, which can be larger than the lease's. "The largest"
+    is the largest among the waiting leases that ask for no GPU and those of the same GPU model; a
+    waiting lease of the other model is not counted:
 
     ```
     No capacity for project '<project>' at size '<size>' with GPU '<gpu>': no zone of agentspace's current region offers that GPU at size '<asked>', the largest the waiting leases ask.
@@ -1081,6 +1083,7 @@ cannot meet, and never be met by something else (D5).**
   on a host whose GPU setup another lease stands in the way of** (D206 N3). A run MUST NOT install a
   part of that setup, or restart the host, while another lease is `ready` there, so when a part does
   not work on such a host the run calls the driver's `refuse_gpu_held_keyed` for it, and then fails.
+  **Until #0550 merges, a full run does not check the GPU, and nothing calls that function.**
   **It answers `unsatisfiable`, with exactly one reason, `no_capacity`, every `pending` lease of the
   host's project on its platform, placed by this driver, that asks for a GPU and that some run could
   place, of either model**, and MUST leave every other record as it is, so no lease that asks for no

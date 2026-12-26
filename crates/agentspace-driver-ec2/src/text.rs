@@ -226,7 +226,7 @@ pub fn no_capacity_gpu_no_zone(project: &str, size: &str, gpu: &str, asked: &str
 }
 
 /// As [`no_capacity_gpu_no_zone`], for a host that exists in `zone`, which does not offer the type
-/// it was to become. **The zone's name is D1's one exception** (D206 G6; driver.md, "What a driver
+/// it was to become. **The zone's name is an exception to D1** (D206 G6; driver.md, "What a driver
 /// never exposes"), since the caller can do nothing without it.
 pub fn no_capacity_gpu_host_zone(
     project: &str,
