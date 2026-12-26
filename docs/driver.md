@@ -1064,7 +1064,10 @@ cannot meet, and never be met by something else (D5).**
   - **It answers each lease as the item above says `refuse_unoffered_keyed` does**, and a lease so
     answered MUST NOT be tried again, by the same rule.
   - **A known limit: each run refuses one model only.** With an `l4`, an `l40s` and a plain lease
-    waiting and neither GPU offered, the plain lease gets its host on the third run.
+    waiting and neither GPU offered, the plain lease gets its host on the third run. A run
+    follows a refusal as it follows any failed run, at a later `get` or `create` and no sooner than
+    5 minutes after the start of the run that refused
+    ([Starting a provisioning run](#starting-a-provisioning-run), step 2; D77).
   - **The EC2 driver MUST emit these two messages byte for byte**, the first when no zone can take
     a new host, the second when the host's own zone does not offer the type. `<project>`, `<size>`
     and `<gpu>` are the lease's own normalized values, `<zone>` the host's zone, and `<asked>` the
@@ -1837,9 +1840,11 @@ applies, and by nothing else:**
     each new lease of the project `pending` until that run ends.
   - **[`place_pending`](#place_pending) MUST NOT take this rule**: a run calls it before its own end
     writes `full_run_at`, so there the rule would leave every host's first such lease unplaced.
-  - **The accepted cost** (architect, 2026-12-25, for #0545): a full run whose `resync` failed
-    succeeds without writing `full_run_at`, so on such a host each new lease that asks for a GPU
-    gets one more full run.
+  - **The accepted cost** (architect, 2026-12-25, for #0545): a full run whose `resync` failed, or
+    whose fingerprint could not be made at its start, such as with uncommitted changes in the
+    localswim checkout ([operator.md, The quick start](operator.md#the-quick-start)), succeeds
+    without writing `full_run_at`, so on such a host each new lease that asks for a GPU gets one more
+    full run.
 - **Row 5: a smaller host, with another live `ready` lease, is refused at once** (D66). Resizing a
   running host stops it (D39, D40), which ends every session on it, and waiting could last the
   other lease's whole TTL, up to 24 hours (D24).

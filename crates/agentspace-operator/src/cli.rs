@@ -1380,6 +1380,14 @@ mod tests {
             fails(&["deploy", "-Host", "p", "-InstanceType", "m8a.large"]),
             arm("m8a.large")
         );
+        // From v1.15 a GPU type too: with no `-Platform` it is refused as for linux/arm64 (D206 G7).
+        for gpu in ["g6.xlarge", "g6e.8xlarge"] {
+            assert_eq!(
+                fails(&["deploy", "-Host", "p", "-InstanceType", gpu]),
+                arm(gpu),
+                "{gpu}"
+            );
+        }
         assert_eq!(
             fails(&[
                 "deploy",

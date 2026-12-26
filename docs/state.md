@@ -1459,8 +1459,10 @@ person wrote with `"platform":"linux/arm64"` keeps it. A program built before v0
 that holds it as not valid, by its schema, and so never drops it.
 
 **Who reads it:** the driver, in `create` and in `get` of a `pending` lease, its place reading
-`instance_type` from v0.09 ([The instance type](#the-instance-type)), and its decision whether a run
-is due reading `last_attempt_at` and, from v0.10, `last_success_at`
+`instance_type` from v0.09 ([The instance type](#the-instance-type)) and, from v1.15, for a lease
+that asks for a GPU alone, whether `full_run_at` is there (D206 N3; [driver.md, On a `ready`
+host](driver.md#on-a-ready-host), row 7), and its decision whether a run is due
+reading `last_attempt_at` and, from v0.10, `last_success_at`
 ([The last success](#the-last-success)); every operator
 command that acts on a host, to find it, and `status -All`, `down -All` and `sync -All` for
 every record; the guard, for every record, read-only and without its lock (architect, 2026-11-21,
