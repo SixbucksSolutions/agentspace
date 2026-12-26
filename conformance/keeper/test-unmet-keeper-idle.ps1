@@ -550,8 +550,9 @@ $remoteText = @'
 # -o pairs; AGENTSPACE_NO_PROOF does not arrive on a Windows host, and nothing needs it there, since the script writes and stamps nothing.
 $windowsPrefix = 'pwsh -NoProfile -NonInteractive -ExecutionPolicy Bypass -EncodedCommand '
 $windowsScript = (@'
-$ErrorActionPreference = 'Stop'
 $ProgressPreference = 'SilentlyContinue'
+$PSStyle.OutputRendering = 'PlainText'
+$ErrorActionPreference = 'Stop'
 function Test-There($p) { try { $null = [IO.File]::GetAttributes($p); $true } catch [IO.FileNotFoundException], [IO.DirectoryNotFoundException] { $false } }
 if (-not $env:USERPROFILE) { throw 'No profile folder.' }
 $d = [IO.Path]::Combine($env:USERPROFILE, '.claude', 'projects')
@@ -565,8 +566,12 @@ try {
         if ([IO.File]::GetLastWriteTimeUtc($f.FullName) -lt $after) { continue }
         $s = [IO.FileStream]::new($f.FullName, 'Open', 'Read', 'ReadWrite, Delete')
       } catch [IO.FileNotFoundException], [IO.DirectoryNotFoundException] { continue }
-      try { $x = [IO.StreamReader]::new($s).ReadToEnd() } finally { $s.Dispose() }
-      foreach ($m in [regex]::Matches($x, '"timestamp":"[^"\r\n]*Z"')) { if ([string]::CompareOrdinal($m.Value, $t) -gt 0) { $t = $m.Value } }
+      try {
+        $r = [IO.StreamReader]::new($s)
+        while ($null -ne ($x = $r.ReadLine())) {
+          foreach ($m in [regex]::Matches($x, '"timestamp":"[^"]*Z"')) { if ([string]::CompareOrdinal($m.Value, $t) -gt 0) { $t = $m.Value } }
+        }
+      } finally { $s.Dispose() }
     }
   }
 } catch { exit 3 }
