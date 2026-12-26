@@ -187,6 +187,26 @@ try {
     $r = Invoke-WtIdle -TestHome $testHome -Case $c -ScriptPath $scriptPath
     Assert-WtPoweredOff -Case $c -Result $r
   }
+  # Windows brings a folder's listing up to date when a file's writer closes it, so while an agent holds its
+  # transcript open the listing's time may be old, and the file's own is not (#0553). Plant: W-LISTTIME.
+  Test-WtCase 'F11 [W-LISTTIME]: A transcript 3 hours old in the listing, held open by a writer that has just added a line, holds the host' {
+    $c = New-WtIdle -TestHome $testHome
+    Set-WtBootedAgo -TestHome $testHome -Case $c -Seconds (3 * 3600)
+    Add-WtTranscript -TestHome $testHome -Case $c -LineUnix @(($c.Now - 3 * 3600)) -FileAgoSeconds (3 * 3600)
+    $path = Join-Path $c.Projects 'proj\s1.jsonl'
+    $writer = [IO.FileStream]::new($path, [IO.FileMode]::Append, [IO.FileAccess]::Write, ([IO.FileShare]::ReadWrite -bor [IO.FileShare]::Delete))
+    try {
+      $bytes = [Text.Encoding]::ASCII.GetBytes(('{{"type":"assistant","timestamp":"{0}","message":"x"}}' -f (Format-WtIso -Unix $c.Now)) + "`n")
+      $writer.Write($bytes, 0, $bytes.Length)
+      # Handed to Windows and not forced to the disk, as a program writes: Flush($true) would bring the listing up to date.
+      $writer.Flush()
+      $r = Invoke-WtIdle -TestHome $testHome -Case $c -ScriptPath $scriptPath
+    } finally {
+      $writer.Dispose()
+    }
+    Assert-WtNotPoweredOff -Case $c -Result $r
+    Assert-WtStdoutLine -Result $r -Pattern '^Proof of life [01] min ago \(limit 60\)$'
+  }
   Test-WtCase 'F11: A line more than 5 minutes ahead of the clock is no proof' {
     $c = New-WtIdle -TestHome $testHome
     Set-WtBootedAgo -TestHome $testHome -Case $c -Seconds (3 * 3600)

@@ -404,7 +404,8 @@ function Get-AgentspaceTranscriptProof([string]$ProjectsPath, [long]$NowSeconds)
     }
     $earliest = $NowSeconds - 3900
     foreach ($file in $files) {
-        $written = [DateTimeOffset]::new($file.LastWriteTimeUtc).ToUnixTimeSeconds()
+        # The file's own time: the listing's stays old while a writer holds the file open (#0553).
+        $written = [DateTimeOffset]::new([IO.File]::GetLastWriteTimeUtc($file.FullName)).ToUnixTimeSeconds()
         if ($written -lt $earliest) { continue }
         try {
             $stream = [IO.FileStream]::new($file.FullName, [IO.FileMode]::Open, [IO.FileAccess]::Read, ([IO.FileShare]::ReadWrite -bor [IO.FileShare]::Delete))
