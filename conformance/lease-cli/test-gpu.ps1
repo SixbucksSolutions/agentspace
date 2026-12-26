@@ -18,19 +18,28 @@
 #   C7  With a GPU, a platform other than windows/amd64 and a size other than m, l, xl and 2xl are unsatisfiable, exit 0,
 #       each with its own message in place of the plain one, both listed when both apply; the profile's rule is unchanged.
 #
-# NO CASE HERE CLAIMS THAT A GPU LEASE GETS A GPU HOST. Which host meets a GPU lease is story S02's (#0545). THE READY
-# CASES REST ON THE GAP THAT S02 CLOSES: until it merges, the driver places a GPU lease it can meet as a plain Windows
-# lease, so a `ready` windows/amd64 host of the type $script:GpHostType answers it `ready`. S02 MUST set that type, and
-# the holder lease beside it, to a host that meets a GPU lease, when it changes placement. The ready cases assert what the
-# lease holds and keeps, never what host it is on.
+# WHICH HOST MEETS A GPU LEASE is story S02's (E1.15-T01-S02, #0545; D206 G5, N3). The ready cases of C5 seed a ready
+# host of the model each asks for, at or above its size, whose record holds a `full_run_at`, and assert what the lease
+# holds and keeps. The cases after them, one home each, give a `create` to a `windows/amd64` host that another live ready
+# lease holds, and assert the exit code, the state, each reason byte for byte, and whether a provisioning run was
+# started: a GPU lease the host meets while its record has no `full_run_at` (pending, one run), the same with one (ready,
+# none), a plain lease either way (ready, none), a larger host of the model (ready), and each refusal (the other model, a
+# plain host, the model's own type too small, a plain lease larger than the GPU host). WHAT NO CASE HERE SHOWS: a run
+# itself, `place_pending` after it, a host the run resizes, and a host that no lease holds. The stand-in for a run makes
+# no host, and no case reaches a GPU host.
 #
-# THE PLANTS (gp1 to gp3; each is one edit to the lease CLI, made in a `git archive` extraction and never in a worktree;
-# a plant's verdict is its tagged cases failing AND no case tagged with it passing). Their patches are
+# THE PLANTS (gp1 to gp6; each is one edit to one file under crates/, made in a `git archive` extraction and never in a
+# worktree; a plant's verdict is its tagged cases failing AND no case tagged with it passing). Their patches are
 # conformance/lease-cli/plants/patches/gp<n>.patch:
-#   gp1-driver-no-gpu   create gives the driver no GPU (PlaceRequest.gpu is None), so the driver judges a GPU lease as a
-#                       plain one: no reason of a GPU's is given. The record still holds `gpu`.
-#   gp2-renew-drops     renew drops `gpu` from the record it keeps, and so from its document.
-#   gp3-gpu-after-ttl   `gpu` is checked after the TTL, so a bad TTL is reported in place of a bad GPU.
+#   gp1-driver-no-gpu      create gives the driver no GPU (PlaceRequest.gpu is None), so the driver judges a GPU lease as
+#                          a plain one: no reason of a GPU's is given, no GPU lease waits for a full run, and no GPU
+#                          lease is refused for its host's GPU. The record still holds `gpu`.
+#   gp2-renew-drops        renew drops `gpu` from the record it keeps, and so from its document.
+#   gp3-gpu-after-ttl      `gpu` is checked after the TTL, so a bad TTL is reported in place of a bad GPU.
+#   gp4-no-full-run-wait   on a ready host, a GPU lease does not wait while the record has no `full_run_at`.
+#   gp5-gpu-not-judged     what a host meets is judged without the GPU the lease asks for, so a host of the other model,
+#                          or with no GPU, meets a GPU lease.
+#   gp6-plain-text-for-t1  a lease refused for its host's GPU is given the reason of a host too small.
 #
 # SAFETY. The harness points USERPROFILE, HOME, LOCALAPPDATA and APPDATA into a throwaway home. Every create here is
 # given AGENTSPACE_PROVISION_CMD naming a stand-in under the home that records what it is given and makes no host. Every
@@ -39,8 +48,8 @@
 # that gives `--board` is refused as a usage error before any request is made.
 #
 # Run: pwsh -NoProfile -File conformance/lease-cli/test-gpu.ps1
-# Exit: 0 when every check passed, 1 when any failed, 2 when none failed and any was skipped (no CA, for the pending and
-# ready cases).
+# Exit: 0 when every check passed, 1 when any failed, 2 when none failed and any was skipped (no CA, for the pending,
+# ready and held-host cases).
 
 $ErrorActionPreference = 'Stop'
 . (Join-Path $PSScriptRoot 'harness.ps1')
@@ -60,8 +69,9 @@ $values = 'lease-api.md#values'
 $fields = 'lease-api.md#fields'
 $state = 'state.md#the-lease-state-file'
 
-# The type of the throwaway windows/amd64 host of the ready cases: m's. See the header's note on S02.
-$script:GpHostType = 'm8a.xlarge'
+# The types of the throwaway windows/amd64 hosts of the ready cases, one for each model: m's (D206 G4).
+$script:GpHostTypeL4 = 'g6.xlarge'
+$script:GpHostTypeL40s = 'g6e.xlarge'
 $script:GpLocalswimNames = @([Environment]::GetEnvironmentVariables().Keys | ForEach-Object { [string]$_ } | Where-Object { $_ -like 'LOCALSWIM_*' })
 $script:GpLab = $null
 $script:GpStandIn = $null
@@ -82,6 +92,66 @@ $givenTwice = 'Option --gpu is given twice. Give it once.'
 function Get-GpNotGpuMessage { param([Parameter(Mandatory)][string]$Given) "GPU '$Given' is not a GPU that agentspace offers. Use l4 or l40s." }
 function Get-GpPlatformMessage { param([Parameter(Mandatory)][string]$Platform, [Parameter(Mandatory)][string]$Gpu) "Platform '$Platform' has no GPU '$Gpu'; a GPU lease is for windows/amd64 alone. Ask for one with --platform windows/amd64." }
 function Get-GpSizeMessage { param([Parameter(Mandatory)][string]$Size, [Parameter(Mandatory)][string]$Gpu) "Size '$Size' has no GPU '$Gpu'; a GPU lease takes sizes m, l, xl and 2xl. Ask for one with --size m, or a larger size." }
+# D206 G5's, for a host that other leases hold and that has no GPU, or the other model.
+function Get-GpWithoutMessage { param([Parameter(Mandatory)][string]$Project, [Parameter(Mandatory)][string]$Size, [Parameter(Mandatory)][string]$Gpu) "No capacity can be found for project '$Project' at size '$Size' with GPU '$Gpu': its host is serving other leases without that GPU. Release them first." }
+
+# A ready windows/amd64 host record of $InstanceType, with a `full_run_at` of an hour ago (state.md's last but one
+# member, so it stands after every member New-LpHostRecord writes) unless -NoFullRun.
+function New-GpHostRecord {
+  param([Parameter(Mandatory)][string]$Project, [Parameter(Mandatory)][string]$InstanceType, [switch]$NoFullRun)
+  $record = New-LpHostRecord -Project $Project -Platform 'windows/amd64' -InstanceType $InstanceType
+  if ($NoFullRun) { return $record }
+  return $record.Substring(0, $record.Length - 1) + ',"full_run_at":"' + (Get-PvAgo 3600) + '"}'
+}
+
+# One `create --platform windows/amd64` in a home of its own, on a ready host of $HostType that a live ready lease of the
+# project holds (the harness's holder lease, a plain one). -Gpu '' is a line without --gpu. $Want is the state the
+# document and the stored record MUST have: ready and unsatisfiable start no run, and write no hosts.json; pending starts
+# the stand-in once, with the run's five arguments. An unsatisfiable one has one reason, no_capacity, with $Message.
+function Test-GpHeld {
+  param(
+    [Parameter(Mandatory)][string]$Name, [Parameter(Mandatory)][string]$HostType, [switch]$NoFullRun, [string]$Size = 'm',
+    [AllowEmptyString()][string]$Gpu = '', [Parameter(Mandatory)][ValidateSet('ready', 'pending', 'unsatisfiable')][string]$Want,
+    [string]$Message = ''
+  )
+  $sub = @{ HostType = $HostType; NoFullRun = [bool]$NoFullRun; Size = $Size; Gpu = $Gpu; Want = $Want; Message = $Message }
+  Use-PvLab -Name $Name -Body {
+    param($lab)
+    [void](Set-LpHosts -Lab $lab -Records @((New-GpHostRecord -Project 'gpheld' -InstanceType $sub.HostType -NoFullRun:$sub.NoFullRun)))
+    [void](Add-ConformanceHolderLease -ConformanceHome $lab -Project 'gpheld' -Platform 'windows/amd64')
+    $standIn = New-PvStandIn -Lab $lab -Name 'run'
+    $hostsBefore = Get-PvHostsHash $lab
+    $line = @('create', '--project', 'gpheld', '--platform', 'windows/amd64', '--size', $sub.Size)
+    if ($sub.Gpu) { $line += @('--gpu', $sub.Gpu) }
+    $run = Invoke-PvLease -Lab $lab -Arguments $line -StandIn $standIn
+    if ($sub.Want -ceq 'unsatisfiable') {
+      $p = Get-LpUnsatProblems -Run $run -Project 'gpheld' -Codes @('no_capacity') -Messages @($sub.Message) -Platform 'windows/amd64' -Size $sub.Size
+      if ($run.Json -is [hashtable] -and @($run.Json['reasons']).Count -ne 1) { $p.Add('There is not exactly one reason') }
+    } elseif ($sub.Want -ceq 'pending') {
+      $p = Get-PvPendingDocProblems -Run $run -Project 'gpheld'
+    } else {
+      $p = [System.Collections.Generic.List[string]]::new()
+      foreach ($x in (Get-ConformanceSuccessProblems -Run $run)) { $p.Add($x) }
+    }
+    $doc = $run.Json
+    if ($doc -isnot [hashtable] -or -not $doc.ContainsKey('id')) { $p.Add('The run printed no lease document') }
+    else {
+      if ($doc['state'] -cne $sub.Want) { $p.Add("The state is '$(ConvertTo-ConformanceMasked $doc['state'])', not $($sub.Want)") }
+      $m = Get-GpMemberProblem -Text $run.Stdout -Id ([string]$doc['id']) -Gpu $sub.Gpu -What 'The document'
+      if ($m) { $p.Add($m) }
+      $rec = Get-CcRecord $lab ([string]$doc['id'])
+      if ($null -eq $rec) { $p.Add('The lease is not in the lease state file') }
+      elseif ($rec['state'] -cne $sub.Want) { $p.Add("The stored state is '$($rec['state'])', not $($sub.Want)") }
+    }
+    if ($sub.Want -ceq 'pending') {
+      foreach ($x in (Get-LpStartedOnceProblems -StandIn $standIn -Project 'gpheld' -Platform 'windows/amd64')) { $p.Add($x) }
+    } else {
+      foreach ($x in (Get-PvNoStartProblems -StandIn $standIn)) { $p.Add($x) }
+      if ((Get-PvHostsHash $lab) -ne $hostsBefore) { $p.Add('hosts.json was written') }
+    }
+    return , $p
+  }
+}
 
 # --- Running and comparing --------------------------------------------------------------------------------------
 
@@ -214,11 +284,12 @@ try {
   [Environment]::CurrentDirectory = (Assert-ConformancePath -ConformanceHome $lab -Path $work)
 
   # gpucase has no host and is listed for linux/amd64 alone: agentspace knows it, so each line reaches its reasons, and
-  # it is approved for no windows/amd64 host. gpwin has a ready windows/amd64 host, and gppend one whose size is not
-  # recorded, which answers pending.
+  # it is approved for no windows/amd64 host. gpwin has a ready windows/amd64 host with an L4, gpwin40 one with an L40S,
+  # each after a full run, and gppend one whose size is not recorded, which answers pending.
   Set-ConformanceListedElsewhere -ConformanceHome $lab -Name 'gpucase'
   [void](Set-LpHosts -Lab $lab -Records @(
-      (New-LpHostRecord -Project 'gpwin' -Platform 'windows/amd64' -InstanceType $script:GpHostType),
+      (New-GpHostRecord -Project 'gpwin' -InstanceType $script:GpHostTypeL4),
+      (New-GpHostRecord -Project 'gpwin40' -InstanceType $script:GpHostTypeL40s),
       (New-LpHostRecord -Project 'gppend' -Platform 'windows/amd64')))
 
   $W = @('create', '--project', 'gpucase')
@@ -431,15 +502,16 @@ try {
       Get-GpLeaseProblem -Run (Invoke-GpLease -Arguments @('release', $pendId)) -State released -Gpu 'l4'
     }
 
-    # The holder lease holds the host (D153 F1), so that each create answers ready and starts no run.
+    # The holder leases hold the hosts (D153 F1), so that each create answers ready and starts no run.
     [void](Add-ConformanceHolderLease -ConformanceHome $lab -Project 'gpwin' -Platform 'windows/amd64')
+    [void](Add-ConformanceHolderLease -ConformanceHome $lab -Project 'gpwin40' -Platform 'windows/amd64')
     $w = @('--platform', 'windows/amd64')
     # One lease for each command that keeps the member, so that a command that drops it fails its own case alone.
     $read = New-GpCreate ($w + @('--gpu', 'l4'))
     Test-Cc "$create`: create --platform windows/amd64 --gpu l4 prints a ready lease with gpu right after size (no plant: no plant of this file leaves gpu out of what create prints)" {
       Get-GpLeaseProblem -Run $read.Run -State ready -Gpu 'l4'
     }
-    $big = New-GpCreate ($w + @('--GPU= L40S '))
+    $big = New-GpCreate ($w + @('--GPU= L40S ')) -Project 'gpwin40'
     Test-Cc "$create`: create --platform windows/amd64 --GPU=' L40S ' is a ready lease whose document and record hold gpu l40s (no plant: no plant of this file changes how a value is normalized)" {
       Get-GpLeaseProblem -Run $big.Run -State ready -Gpu 'l40s'
     }
@@ -456,7 +528,7 @@ try {
       if ((ConvertTo-CcCanonical (ConvertFrom-CcJson $g.Stdout)) -cne (ConvertTo-CcCanonical (ConvertFrom-CcJson $read.Run.Stdout))) { return 'get printed another document than create did' }
       $true
     }
-    $l = Invoke-GpLease -Arguments @('list', '--project', 'gpwin')
+    $l = Invoke-GpLease -Arguments @('list')
     Test-Cc "$list`: list prints gpu right after size for each GPU lease, and no gpu member for the plain one (no plant: list writes nothing and prints what is stored)" {
       if (-not ($read.Ok -and $big.Ok -and $plain.Ok)) { return 'A lease the case made is missing' }
       if (-not (Test-CcSuccess $l -Schema 'lease-list.output.schema.json')) { return "list was not a valid success: $(Format-CcRun $l)" }
@@ -486,7 +558,7 @@ try {
       if ((ConvertFrom-CcJson $r.Stdout)['ttl_seconds'] -ne 7200) { return 'renew did not set ttl_seconds 7200' }
       $true
     }
-    $tc = New-GpCreate ($w + @('--gpu', 'l40s'))
+    $tc = New-GpCreate ($w + @('--gpu', 'l40s')) -Project 'gpwin40'
     Test-Cc "$touch`: touch of a GPU lease keeps gpu right after size, in its document and its record (no plant: no plant of this file changes touch)" {
       if (-not $tc.Ok) { return 'There was no ready GPU lease to touch' }
       Get-GpLeaseProblem -Run (Invoke-GpLease -Arguments @('touch', $tc.Id)) -State ready -Gpu 'l40s'
@@ -514,4 +586,35 @@ try {
     Remove-ConformanceHome -ConformanceHome $lab
   }
 }
+
+# ===== D206 G5 and N3: a create on a windows/amd64 host that another live ready lease holds =====
+
+$held = 'driver.md#on-a-ready-host'
+$wait = '(plants gp1-driver-no-gpu, gp4-no-full-run-wait)'
+$without = '(plants gp1-driver-no-gpu, gp5-gpu-not-judged, gp6-plain-text-for-t1)'
+
+# N3: no full_run_at.
+Test-GpHeld "$held`: With no full_run_at, a held g6.xlarge answers an l4 lease at m pending and starts one run $wait" -HostType g6.xlarge -NoFullRun -Gpu l4 -Want pending
+Test-GpHeld "$held`: With no full_run_at, a held g6e.xlarge answers an l40s lease at m pending and starts one run $wait" -HostType g6e.xlarge -NoFullRun -Gpu l40s -Want pending
+Test-GpHeld "$held`: With no full_run_at, a held g6.2xlarge, larger than the lease asks, answers an l4 lease at m pending and starts one run $wait" -HostType g6.2xlarge -NoFullRun -Gpu l4 -Want pending
+Test-GpHeld "$held`: With no full_run_at, a held g6.xlarge answers a plain lease at m ready and starts no run (no plant: no plant of this file makes a plain lease wait)" -HostType g6.xlarge -NoFullRun -Want ready
+
+# With full_run_at: both are ready, and so is a lease the larger host of its model meets.
+Test-GpHeld "$held`: With full_run_at, a held g6.xlarge answers an l4 lease at m ready and starts no run (no plant: no plant of this file changes a GPU lease that its host meets after a full run)" -HostType g6.xlarge -Gpu l4 -Want ready
+Test-GpHeld "$held`: With full_run_at, a held g6.xlarge answers a plain lease at m ready and starts no run (no plant: no plant of this file changes a plain lease a GPU host meets)" -HostType g6.xlarge -Want ready
+Test-GpHeld "$held`: A held g6.2xlarge, larger than the lease asks, answers an l4 lease at m ready and starts no run (no plant: no plant of this file changes a GPU lease that its host meets after a full run)" -HostType g6.2xlarge -Gpu l4 -Want ready
+Test-GpHeld "$held`: A held g6e.4xlarge, larger than the lease asks, answers an l40s lease at l ready and starts no run (no plant: no plant of this file changes a GPU lease that its host meets after a full run)" -HostType g6e.4xlarge -Size l -Gpu l40s -Want ready
+
+# The other model, and a plain host: D206 G5's reason, at once, with or without full_run_at.
+Test-GpHeld "$held`: A held g6e.xlarge refuses an l4 lease at m with the reason that names the GPU, and starts no run $without" -HostType g6e.xlarge -Gpu l4 -Want unsatisfiable -Message (Get-GpWithoutMessage 'gpheld' 'm' 'l4')
+Test-GpHeld "$held`: With no full_run_at, a held g6.2xlarge refuses an l40s lease at m at once with the reason that names the GPU, and starts no run $without" -HostType g6.2xlarge -NoFullRun -Gpu l40s -Want unsatisfiable -Message (Get-GpWithoutMessage 'gpheld' 'm' 'l40s')
+Test-GpHeld "$held`: A held m8a.8xlarge, a larger host with no GPU, refuses an l4 lease at m with the reason that names the GPU, and starts no run $without" -HostType m8a.8xlarge -Gpu l4 -Want unsatisfiable -Message (Get-GpWithoutMessage 'gpheld' 'm' 'l4')
+Test-GpHeld "$held`: With no full_run_at, a held m8a.xlarge refuses an l40s lease at m at once with the reason that names the GPU, and starts no run $without" -HostType m8a.xlarge -NoFullRun -Gpu l40s -Want unsatisfiable -Message (Get-GpWithoutMessage 'gpheld' 'm' 'l40s')
+
+# The model's own type too small, and a plain lease larger than the GPU host: D66's reason, as it was.
+$tooSmall = '(no plant: every plant of this file leaves a host too small refused, with this reason)'
+Test-GpHeld "$held`: A held g6.xlarge refuses an l4 lease at l with the reason of a host too small, and starts no run $tooSmall" -HostType g6.xlarge -Size l -Gpu l4 -Want unsatisfiable -Message (Get-LpSmallerMessage 'gpheld' 'l')
+Test-GpHeld "$held`: With no full_run_at, a held g6e.2xlarge refuses an l40s lease at xl at once with the reason of a host too small, and starts no run $tooSmall" -HostType g6e.2xlarge -NoFullRun -Size xl -Gpu l40s -Want unsatisfiable -Message (Get-LpSmallerMessage 'gpheld' 'xl')
+Test-GpHeld "$held`: A held g6.xlarge refuses a plain lease at l with the reason of a host too small, byte for byte, and starts no run (no plant: no plant of this file changes a plain lease a GPU host is too small for)" -HostType g6.xlarge -Size l -Want unsatisfiable -Message (Get-LpSmallerMessage 'gpheld' 'l')
+
 Exit-ConformanceRun

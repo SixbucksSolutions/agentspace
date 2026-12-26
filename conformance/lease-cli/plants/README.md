@@ -446,14 +446,19 @@ plants".
 
 ## The v1.15 GPU lease plants
 
-**RFC 2119 keywords again.** These are the plants of `conformance/lease-cli/test-gpu.ps1` (E1.15-T01-S01, #0544;
-D206 G1 to G3): `patches\gp1.patch` to `gp3.patch`. Their tags and the results each one MUST fail are in
-[conformance.md](../../../docs/conformance.md), "E1.15-T01-S01's cases and plants".
+**RFC 2119 keywords again.** These are the plants of `conformance/lease-cli/test-gpu.ps1`: `patches\gp1.patch` to
+`gp3.patch` of E1.15-T01-S01 (#0544; D206 G1 to G3), and `gp4.patch` to `gp6.patch` of E1.15-T01-S02 (#0545; D206
+G5 and N3). Their tags and the results each one MUST fail are in [conformance.md](../../../docs/conformance.md),
+"E1.15-T01-S01's cases and plants" and "v1.15-T01-S02's cases and plants". The operator lane's `gp` plants are
+others, though some share a number.
 
-- **Each is one fault in one file of `agentspace-cli`**, so its patch is applied with a plain `git apply`.
+- **Each is one fault in one file under `crates/`**, so its patch is applied with a plain `git apply`.
 
 | Plant | File | The fault |
 |---|---|---|
 | gp1 (`gp1-driver-no-gpu`) | `agentspace-cli/src/commands/create.rs` | `create` gives the driver no GPU, so the driver judges a GPU lease as a plain one, while the record keeps `gpu` |
 | gp2 (`gp2-renew-drops`) | `agentspace-cli/src/commands/renew.rs` | `renew` drops `gpu` from the record it keeps, and so from its document |
 | gp3 (`gp3-gpu-after-ttl`) | `agentspace-cli/src/commands/create.rs` | `gpu` is checked after the TTL, so a bad TTL is reported in place of a bad GPU |
+| gp4 (`gp4-no-full-run-wait`) | `agentspace-driver-ec2/src/host.rs` | On a ready host, a GPU lease does not wait while the record has no `full_run_at` |
+| gp5 (`gp5-gpu-not-judged`) | `agentspace-driver-ec2/src/sizes.rs` | What a host meets is judged without the GPU the lease asks for |
+| gp6 (`gp6-plain-text-for-t1`) | `agentspace-driver-ec2/src/host.rs` | A lease refused for its host's GPU is given the reason of a host too small |

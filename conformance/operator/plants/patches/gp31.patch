@@ -1,0 +1,11 @@
+--- a/crates/agentspace-driver-ec2/src/pending.rs
++++ b/crates/agentspace-driver-ec2/src/pending.rs
+@@ -172,7 +172,7 @@
+ /// A lease that asks for a GPU is passed over at step 2 and at step 3, whether or not the host meets
+ /// it: its record and its files are left as they are, and it is not in the result.
+ pub fn place_plain(ctx: &Context, key: &HostKey) -> Result<PendingPlaced, Failure> {
+-    place_those(ctx, key, &|r| r.gpu.is_none())
++    place_those(ctx, key, &|_| true)
+ }
+ 
+ /// [`place_pending`]'s steps 1 to 3, for the `pending` leases of the host `key` that `takes` takes.
