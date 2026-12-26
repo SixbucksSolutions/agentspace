@@ -1,8 +1,8 @@
-# The plants of E1.15-T01-S07, E1.0-T04-S01, E1.08-T01-S01, E1.08-T02-S01, E1.08-T02-S02, E1.08-T02-S04, E1.10-T01-S04, E1.11-T01-S03, E1.13-T01-S03, E1.13-T01-S05, E1.13-T01-S08, E1.14-T01-S08, E1.14-T02-S01, E1.15-T01-S02, E1.15-T01-S03 and E1.15-T02-S04
+# The plants of E1.15-T01-S07, E1.0-T04-S01, E1.08-T01-S01, E1.08-T02-S01, E1.08-T02-S02, E1.08-T02-S04, E1.10-T01-S04, E1.11-T01-S03, E1.13-T01-S03, E1.13-T01-S05, E1.13-T01-S08, E1.14-T01-S08, E1.14-T02-S01, E1.15-T01-S02, E1.15-T01-S03, E1.15-T02-S04 and E1.15-T02-S06
 
 RFC 2119 keywords; the capitals are load-bearing.
 
-**Sixteen stories' plants are here.** E1.15-T01-S07's, `gs1` to `gs20`, have their own section,
+**Seventeen stories' plants are here.** E1.15-T01-S07's, `gs1` to `gs20`, have their own section,
 [The v1.15 GPU setup plants](#the-v115-gpu-setup-plants). E1.08-T01-S01's, `sl1` to `sl11`, have their own section,
 [The v1.08 start gate plants](#the-v108-start-gate-plants), and so have E1.08-T02-S01's, `st1` to
 `st16`, [The v1.08 start log plants](#the-v108-start-log-plants), E1.08-T02-S04's, `ul1` to
@@ -17,8 +17,9 @@ and E1.14-T01-S08's, `sn1` to `sn13`, [The v1.14 failed setup note plants](#the-
 and E1.14-T02-S01's, `cr1` to `cr5`, [The v1.14 Codex rules plants](#the-v114-codex-rules-plants),
 and E1.15-T01-S02's, `gp1` to `gp31`, [The v1.15 GPU host plants](#the-v115-gpu-host-plants),
 and E1.15-T01-S03's and E1.15-T02-S09's, `dk1` to `dk10`, [The v1.15 disk plants](#the-v115-disk-plants),
-and E1.15-T02-S04's, `ws1` to `ws8`, [The v1.15 Windows step message plants](#the-v115-windows-step-message-plants).
-Everything else on this page is E1.0-T04-S01's, and its rules for a tag, a patch and a run bind all sixteen.
+and E1.15-T02-S04's, `ws1` to `ws8`, [The v1.15 Windows step message plants](#the-v115-windows-step-message-plants),
+and E1.15-T02-S06's, `nc1` to `nc41`, [The v1.15 no capacity plants](#the-v115-no-capacity-plants).
+Everything else on this page is E1.0-T04-S01's, and its rules for a tag, a patch and a run bind all seventeen.
 
 These are the plants of #0306 (E1.0-T04-S01; D128, "the box ends") that #0308 (E1.0-T05-S01) kept: R1,
 R1b, R3, R6 and R7 for the rules that make swimcoach an ordinary project, and S1 to S9 for
@@ -779,6 +780,76 @@ and [conformance.md](../../../docs/conformance.md#e115-t02-s04s-cases-and-plants
 | ws6 | `ws6-reason-over-lines` | `agentspace-windows/src/scripts.rs` | The header's trap leaves the reason over its lines | The three of `ws1` |
 | ws7 | `ws7-clear-reason-lines` | `agentspace-windows/src/scripts.rs` | Row 1's own line leaves the reason over its lines | None |
 | ws8 | `ws8-pwsh-no-format` | `agentspace-windows/src/encoded.rs` | The PowerShell 7 line has no `-OutputFormat Text` | `the_pwsh_form_alone_asks_for_text_output` |
+
+## The v1.15 no capacity plants
+
+**RFC 2119 keywords again.** E1.15-T02-S06 (#0558; D206 W7) has a provisioning run try the next zone when a creation
+meets no capacity, remove the stack of a creation that was its own, and end a creation, a resize or a start that AWS has
+no host free for with the cause `no-capacity`. Its plants are `patches/nc1.patch` to `nc41.patch`, one fault in one
+file under `crates/` each, so each is applied with a plain `git apply`. Their cases are
+[`test-unmet-host-provision-capacity.ps1`](../test-unmet-host-provision-capacity.ps1)'s and, for the lease CLI's line,
+[`test-setup-cause-notes.ps1`](../../lease-cli/test-setup-cause-notes.ps1)'s and
+[`test-run-refused-note.ps1`](../../lease-cli/test-run-refused-note.ps1)'s.
+[conformance.md](../../../docs/conformance.md#e115-t02-s06s-cases-and-plants) has the results each MUST fail.
+
+- **`nc23` to `nc29` are the reader's and the lease CLI's:** the program under test is `agentspace`, and their results
+  are the lease CLI files'. The other 34 are run over `test-unmet-host-provision-capacity.ps1`, under
+  `agentspace-operator`. Each was also compiled with
+  `cargo check -p agentspace-operator -p agentspace-cli --target x86_64-pc-windows-msvc`.
+- **A result of those files carries every plant of `nc1` to `nc41` that it MUST fail under, in one tag**, and a run of
+  the operator's file under one of them MUST show no untagged `FAIL`.
+- **`nc4`, `nc11`, `nc35`, `nc38` and `nc39` leave code that is never used.** The build warns of it and MUST NOT be given
+  `-D warnings`.
+- **`nc38` is the same fault as [`vl3`](#the-v113-failed-deploy-reason-plants)**, which the results of
+  `test-unmet-host-provision-size.ps1` carry.
+- **The files were run against a Linux build on `linux/arm64`, which the harness skips**, in a driver kept outside the
+  repository, as [the v1.11 zone plants](#the-v111-zone-plants) describe it. **It needs scratch edits, none part of any
+  plant**: a stand-in for the CA check, one for `agentspace-credential`'s Windows access rules and, for the lease CLI's
+  files, one for the start of the detached provisioning run.
+
+| Plant | Tag | File | The fault | Rust test that fails under it |
+|---|---|---|---|---|
+| nc1 | `nc1-no-next-zone` | `agentspace-sync/src/provision.rs` | No next zone is tried after a full one | `a_full_zones_stack_is_removed_and_the_next_zone_is_used`, `a_stack_made_between_two_tries_is_left` and 3 more |
+| nc2 | `nc2-same-zone-again` | `agentspace-sync/src/deploy.rs` | The next try keeps the zone and subnet found full | `a_full_zones_stack_is_removed_and_the_next_zone_is_used`, `every_call_names_the_region_of_the_stack` and 1 more |
+| nc3 | `nc3-next-rule-taken` | `agentspace-sync/src/zone.rs` | The next rule's zones are tried after the first rule's are full | `a_zone_with_the_size_alone_is_not_used_once_the_others_are_full` and `a_zone_with_the_size_alone_is_no_place_beside_one_with_the_whole_ladder` |
+| nc4 | `nc4-stack-left` | `agentspace-sync/src/capacity.rs` | No `delete-stack` or wait is made, though the log says the stack was removed | `a_removal_that_fails_ends_the_run_with_no_other_zone_tried`, `a_full_zones_stack_is_removed_and_the_next_zone_is_used` and 6 more |
+| nc5 | `nc5-last-stack-left` | `agentspace-sync/src/provision.rs` | With no further zone, the stack is not removed | `a_zone_with_the_size_alone_is_not_used_once_the_others_are_full`, `with_every_zone_full_no_stack_is_left_and_the_note_names_them` and 2 more |
+| nc6 | `nc6-delete-by-name` | `agentspace-sync/src/capacity.rs` | The delete and wait name the stack's name, not its ID | `a_full_zones_stack_is_removed_and_the_next_zone_is_used` |
+| nc7 | `nc7-review-counts-as-none` | `agentspace-sync/src/deploy.rs` | A `REVIEW_IN_PROGRESS` stack counts as none | `a_stack_that_was_there_before_the_try_is_left` |
+| nc8 | `nc8-any-beginning` | `agentspace-sync/src/deploy_events.rs` | Any beginning of the operation counts as a creation | `an_operation_says_whether_it_is_a_creation_and_whether_its_rollback_failed` and `a_stack_whose_operation_is_not_this_trys_creation_is_left` |
+| nc9 | `nc9-any-failure-removed` | `agentspace-sync/src/provision.rs` | A creation that fails for any reason is taken for no capacity | `a_second_zones_other_failure_is_its_own_and_its_stack_is_left` and `a_stack_that_failed_for_anything_else_is_left` |
+| nc10 | `nc10-status-unread` | `agentspace-sync/src/capacity.rs` | The status the read by ID answers is not checked | `a_stack_its_id_does_not_show_rolled_back_is_left` |
+| nc11 | `nc11-failed-removal-goes-on` | `agentspace-sync/src/capacity.rs` | A failed delete or wait is ignored | `a_removal_that_fails_ends_the_run_with_no_other_zone_tried` |
+| nc12 | `nc12-id-logged` | `agentspace-sync/src/provision.rs` | The `deploy removed` line names the stack's ID | `a_second_zones_other_failure_is_its_own_and_its_stack_is_left`, `a_full_zones_stack_is_removed_and_the_next_zone_is_used` and 3 more |
+| nc13 | `nc13-vcpu-is-capacity` | `agentspace-sync/src/capacity.rs` | The vCPU limit is taken for no capacity | `awss_words_for_no_free_host_match_and_no_others_do`, `a_runs_refused_deploy_logs_awss_reason_before_deploy_failed` and 5 more |
+| nc14 | `nc14-resize-stays-deploy` | `agentspace-sync/src/provision.rs` | A resize is not looked at for capacity | `a_resize_with_no_host_free_is_noted_with_the_hosts_zone`, `a_resize_whose_zone_cannot_be_read_is_noted_without_it` and 2 more |
+| nc15 | `nc15-rollback-failed-unread` | `agentspace-sync/src/provision.rs` | `UPDATE_ROLLBACK_FAILED` is not checked | `a_resize_not_rolled_back_or_past_the_vcpu_limit_stays_the_steps` |
+| nc16 | `nc16-start-stays-start` | `agentspace-sync/src/provision.rs` | A start on a full run is not looked at for capacity | `a_quick_start_with_no_host_free_ends_the_run` and `a_full_runs_start_with_no_host_free_is_noted` |
+| nc17 | `nc17-quick-goes-on` | `agentspace-sync/src/provision.rs` | A quick start with no capacity goes on in full | `a_quick_start_with_no_host_free_ends_the_run` |
+| nc18 | `nc18-any-quick-failure-ends` | `agentspace-sync/src/provision.rs` | Any failed start ends a quick start's run | `a_quick_start_aws_refuses_logs_awss_text`, `a_quick_start_that_fails_goes_on_as_a_full_run_under_the_same_lock` and 4 more |
+| nc19 | `nc19-failed-read-loses-cause` | `agentspace-sync/src/provision.rs` | A failed instance read keeps the step's cause | `a_resize_whose_zone_cannot_be_read_is_noted_without_it` and `a_full_runs_start_with_no_host_free_is_noted` |
+| nc20 | `nc20-note-without-zones` | `agentspace-hosts/src/runrefused.rs` | The note leaves the zones out | `a_no_capacity_note_holds_its_type_and_zones_and_is_read_back`, `a_resize_with_no_host_free_is_noted_with_the_hosts_zone` and 6 more |
+| nc21 | `nc21-zones-misjoined` | `agentspace-sync/src/capacity.rs` | The message joins the zones with commas alone | `zones_are_named_as_a_sentence_names_them` and `with_every_zone_full_no_stack_is_left_and_the_note_names_them` |
+| nc22 | `nc22-type-of-deploy-only` | `agentspace-sync/src/provision.rs` | An update with no type passed is not looked at for capacity | `an_update_with_no_type_known_stays_the_steps` |
+| nc23 | `nc23-no-capacity-unread` | `agentspace-hosts/src/runrefused.rs` | The note of the cause is read as no note | `a_no_capacity_note_holds_its_type_and_zones_and_is_read_back`, `a_run_drops_a_note_not_older_than_its_start_and_no_other` and 9 more |
+| nc24 | `nc24-zones-joined-wrong` | `agentspace-cli/src/commands/show.rs` | The CLI's line joins the zones with commas alone | `a_try_with_no_host_free_names_its_type_and_zones_and_a_wait_goes_on` |
+| nc25 | `nc25-no-zone-unread` | `agentspace-hosts/src/runrefused.rs` | A note with no zone is read as no note | `a_no_capacity_note_holds_its_type_and_zones_and_is_read_back`, `a_resize_whose_zone_cannot_be_read_is_noted_without_it` and 2 more |
+| nc26 | `nc26-no-capacity-ends-wait` | `agentspace-cli/src/commands/show.rs` | The note ends a wait | `a_try_with_no_host_free_names_its_type_and_zones_and_a_wait_goes_on` |
+| nc27 | `nc27-old-read-as-last` | `agentspace-cli/src/commands/show.rs` | An older note gives the last try's line | `a_try_with_no_host_free_names_its_type_and_zones_and_a_wait_goes_on` |
+| nc28 | `nc28-note-characters-unchecked` | `agentspace-hosts/src/runrefused.rs` | The note's type and zones may hold any character | `a_no_capacity_note_not_of_its_form_is_none` |
+| nc29 | `nc29-note-rest-unread` | `agentspace-hosts/src/runrefused.rs` | What follows the zones is ignored | `a_no_capacity_note_not_of_its_form_is_none` |
+| nc30 | `nc30-one-words-form` | `agentspace-sync/src/capacity.rs` | The matcher does not know `Insufficient capacity` | `awss_words_for_no_free_host_match_and_no_others_do` |
+| nc31 | `nc31-full-refuses-lease` | `agentspace-sync/src/provision.rs` | Every zone full answers the lease `unsatisfiable` | `with_every_zone_full_no_stack_is_left_and_the_note_names_them` |
+| nc32 | `nc32-no-network-tried-again` | `agentspace-sync/src/zone.rs` | With no network, the full place is tried again | `with_no_network_listed_the_one_place_has_no_zone_to_name` and `with_no_network_the_files_pair_is_used_and_neither_read_is_made` |
+| nc33 | `nc33-answered-id-unread` | `agentspace-sync/src/capacity.rs` | The ID the read answers is not checked | `a_stack_its_id_does_not_show_rolled_back_is_left` |
+| nc34 | `nc34-failed-read-removes` | `agentspace-sync/src/capacity.rs` | A failed read by ID removes the stack | `a_stack_its_id_does_not_show_rolled_back_is_left` |
+| nc35 | `nc35-arn-name-unchecked` | `agentspace-sync/src/capacity.rs` | The stack name in the ID is not checked | `a_stack_its_id_does_not_show_rolled_back_is_left` |
+| nc36 | `nc36-no-record-fallback` | `agentspace-sync/src/provision.rs` | The record's type is not taken when the read fails | `a_full_runs_start_with_no_host_free_is_noted` |
+| nc37 | `nc37-type-of-instance-first` | `agentspace-sync/src/provision.rs` | A resize's type is the instance's, not the one passed | `a_resize_with_no_host_free_is_noted_with_the_hosts_zone` |
+| nc38 | `nc38-old-beginning-taken` | `agentspace-sync/src/deploy_events.rs` | The age of the operation's first event is not checked | `a_beginning_event_with_no_timestamp_of_its_form_gives_no_reason`, `an_operation_begun_over_60_seconds_before_the_deploy_gives_no_reason` and 2 more |
+| nc39 | `nc39-made-between-unread` | `agentspace-sync/src/provision.rs` | The second existence check's answer is ignored | `a_stack_made_between_two_tries_is_left` |
+| nc40 | `nc40-began-before-unchecked` | `agentspace-sync/src/capacity.rs` | A creation stamped before this try's deploy is taken for this try's | `a_stack_whose_operation_is_not_this_trys_creation_is_left` |
+| nc41 | `nc41-unremoved-said-kept` | `agentspace-sync/src/provision.rs` | A removal that failed is logged `deploy kept` | `a_removal_that_fails_ends_the_run_with_no_other_zone_tried` |
 
 ## Retired by #0308
 

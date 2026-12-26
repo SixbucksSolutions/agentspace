@@ -1,14 +1,16 @@
 //! A host's `run-refused` note: why its last provisioning run failed, in one fixed word
-//! (docs/state.md, A host's folder; D195 R4; from v1.14 for every cause, D197 W1, W2, W5).
+//! (docs/state.md, A host's folder; D195 R4; from v1.14 for every cause, D197 W1, W2, W5), and from
+//! v1.15 the instance type and the zones after the word of [`SetupCause::NoCapacity`] (D206 W7).
 //!
 //! RFC 2119 keywords, and the capitals are load-bearing.
 //!
-//! - **The note holds one fixed sentence and the time it was written, and MUST NOT hold AWS's words
-//!   or an ID.** Why the run failed is in its `provision.log`, when it could open one.
+//! - **The note holds one sentence and the time it was written, and MUST NOT hold AWS's words or an
+//!   ID.** The sentence is fixed but for the type and zones of [`SetupCause::NoCapacity`]. Why the run
+//!   failed is in its `provision.log`, when it could open one.
 //! - **The sentence of [`SetupCause::Refused`] MUST stay the one v1.13 wrote, byte for byte**, and a
 //!   build of v1.13 MUST read no other cause's: it knows that one sentence alone, so it takes every
 //!   other note as one it cannot read (D197 W5). The file keeps its name, `run-refused`, for the same
-//!   reason.
+//!   reason. A build before v1.15 reads no [`SetupCause::NoCapacity`] note, for the same reason.
 //! - **Only a provisioning run writes or removes it, under its host's `provision.lock`** (one whose
 //!   lock cannot be opened writes it without): a run that fails writes it, over the one that is
 //!   there, and a run that ends with no failure removes it, as its last act (D197 W2). **A run MUST
@@ -26,7 +28,7 @@ use crate::key::HostKey;
 use crate::paths::host_run_refused_path_keyed;
 
 /// Why a host's provisioning run failed: the fixed list a note's word is from (D197 W1).
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq, Eq)]
 pub enum SetupCause {
     /// AWS refused a command that sets the host up (D195 R4).
     Refused,
@@ -52,10 +54,18 @@ pub enum SetupCause {
     Gpu,
     /// The host is ready, and a pending lease could not be placed on it.
     Place,
+    /// AWS had no host of `instance_type` free, at a creation, a resize or a start (D206 W7).
+    /// `instance_type` MUST be of the host registry's form, and each of `zones` one that
+    /// [`is_zone_name`] takes, or the note cannot be read back. `zones` is empty when none is known.
+    NoCapacity {
+        instance_type: String,
+        zones: Vec<String>,
+    },
 }
 
 impl SetupCause {
-    /// Every cause, in the order a run can meet them, after `Refused`.
+    /// Every cause whose note is one fixed sentence, which is all but [`SetupCause::NoCapacity`], in
+    /// the order a run can meet them, after `Refused`.
     pub const ALL: [SetupCause; 12] = [
         SetupCause::Refused,
         SetupCause::NotListed,
@@ -72,7 +82,7 @@ impl SetupCause {
     ];
 
     /// The cause's fixed word.
-    pub fn word(self) -> &'static str {
+    pub fn word(&self) -> &'static str {
         match self {
             SetupCause::Refused => "refused",
             SetupCause::NotListed => "not-listed",
@@ -86,20 +96,66 @@ impl SetupCause {
             SetupCause::Bootstrap => "bootstrap",
             SetupCause::Gpu => "gpu",
             SetupCause::Place => "place",
+            SetupCause::NoCapacity { .. } => "no-capacity",
         }
     }
 
     /// What follows the time and a space on the note's one line, without its line feed.
-    fn sentence(self) -> String {
+    fn sentence(&self) -> String {
         match self {
             SetupCause::Refused => "AWS refused a command that sets this host up.".to_string(),
+            SetupCause::NoCapacity {
+                instance_type,
+                zones,
+            } => {
+                let zones = match zones.as_slice() {
+                    [] => String::new(),
+                    zones => format!(" {}", zones.join(",")),
+                };
+                format!("{NO_CAPACITY}{instance_type}{zones}.")
+            }
             other => format!("This host's setup failed: {}.", other.word()),
         }
     }
+
+    /// The cause whose [`sentence`](SetupCause::sentence) is `sentence`, or `None`.
+    fn of_sentence(sentence: &str) -> Option<SetupCause> {
+        if let Some(rest) = sentence.strip_prefix(NO_CAPACITY) {
+            let rest = rest.strip_suffix('.')?;
+            let (instance_type, zones) = match rest.split_once(' ') {
+                Some((instance_type, zones)) => (instance_type, zones.split(',').collect()),
+                None => (rest, Vec::new()),
+            };
+            let (family, size) = instance_type.split_once('.')?;
+            let whole = [family, size]
+                .iter()
+                .chain(&zones)
+                .all(|word| is_zone_name(word));
+            return whole.then(|| SetupCause::NoCapacity {
+                instance_type: instance_type.to_string(),
+                zones: zones.into_iter().map(str::to_string).collect(),
+            });
+        }
+        SetupCause::ALL
+            .into_iter()
+            .find(|cause| cause.sentence() == sentence)
+    }
+}
+
+/// What a [`SetupCause::NoCapacity`] note's sentence starts with, before its type.
+const NO_CAPACITY: &str = "This host's setup failed: no-capacity ";
+
+/// Whether `text` can be a zone in a [`SetupCause::NoCapacity`] note: lowercase letters, digits and
+/// `-` alone, and at least one. Each half of its type, on either side of the `.`, is held to the same.
+pub fn is_zone_name(text: &str) -> bool {
+    !text.is_empty()
+        && text
+            .bytes()
+            .all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || b == b'-')
 }
 
 /// A host's note: why its last failed run failed, and the Unix second the note was written.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq, Eq)]
 pub struct RunNote {
     pub at: i64,
     pub cause: SetupCause,
@@ -123,14 +179,12 @@ pub fn remove_run_note(home: &Path, key: &HostKey) -> io::Result<()> {
 }
 
 /// The host `key`'s note, or `None` when there is none, or it cannot be read or is not a whole note
-/// as [`write_run_note`] writes it: its line feed missing, a word that is not on the list, or a time
-/// that is none.
+/// as [`write_run_note`] writes it: its line feed missing, a word that is not on the list, a type or a
+/// zone that is not of its form, or a time that is none.
 pub fn read_run_note(home: &Path, key: &HostKey) -> Option<RunNote> {
     let text = std::fs::read_to_string(host_run_refused_path_keyed(home, key)).ok()?;
     let (time, sentence) = text.strip_suffix('\n')?.split_once(' ')?;
-    let cause = SetupCause::ALL
-        .into_iter()
-        .find(|cause| cause.sentence() == sentence)?;
+    let cause = SetupCause::of_sentence(sentence)?;
     Some(RunNote {
         at: parse_time(time)?,
         cause,
@@ -203,6 +257,78 @@ mod tests {
         (home, key, path)
     }
 
+    /// No capacity for an `m9g.xlarge` in `zones`.
+    fn full(zones: &[&str]) -> SetupCause {
+        SetupCause::NoCapacity {
+            instance_type: "m9g.xlarge".to_string(),
+            zones: zones.iter().map(|z| z.to_string()).collect(),
+        }
+    }
+
+    /// D206 W7: a no-capacity note holds its type and its zones, in their order, or no zone, and is
+    /// read back as itself.
+    #[test]
+    fn a_no_capacity_note_holds_its_type_and_zones_and_is_read_back() {
+        let (home, key, path) = host();
+        for (zones, rest) in [
+            (&[][..], ""),
+            (&["us-east-2b"], " us-east-2b"),
+            (
+                &["us-east-2b", "us-east-2a", "us-east-2c"],
+                " us-east-2b,us-east-2a,us-east-2c",
+            ),
+        ] {
+            write_run_note(home.path(), &key, full(zones), T0).unwrap();
+            assert_eq!(
+                std::fs::read_to_string(&path).unwrap(),
+                format!(
+                    "2026-11-19T08:12:34Z This host's setup failed: no-capacity m9g.xlarge{rest}.\n"
+                )
+            );
+            let want = Some(RunNote {
+                at: T0,
+                cause: full(zones),
+            });
+            assert_eq!(read_run_note(home.path(), &key), want);
+        }
+    }
+
+    /// D206 W7: a no-capacity note whose type or zones are not of their form is none.
+    #[test]
+    fn a_no_capacity_note_not_of_its_form_is_none() {
+        let (home, key, path) = host();
+        for rest in [
+            "",
+            ".",
+            " .",
+            " m9g.",
+            " m9gxlarge.",
+            " .xlarge.",
+            " m9g..",
+            " m9g.xlarge",
+            " m9g.xlarge..",
+            " m9g.x.large.",
+            " M9g.xlarge.",
+            " m9g.x_large.",
+            " m9g.xlarge .",
+            " m9g.xlarge  us-east-2a.",
+            " m9g.xlarge ,us-east-2a.",
+            " m9g.xlarge us-east-2a,.",
+            " m9g.xlarge us-east-2a,,us-east-2b.",
+            " m9g.xlarge us-east-2a, us-east-2b.",
+            " m9g.xlarge us-east-2a us-east-2b.",
+            " m9g.xlarge us-east-2A.",
+            " m9g.xlarge us-east-2.a.",
+            "  m9g.xlarge.",
+            " m9g.xlarge us-east-2a.\n",
+        ] {
+            let text =
+                format!("2026-11-19T08:12:34Z This host's setup failed: no-capacity{rest}\n");
+            std::fs::write(&path, &text).unwrap();
+            assert_eq!(read_run_note(home.path(), &key), None, "{text:?}");
+        }
+    }
+
     /// Every cause's note is one fixed line with its time, and is read back as itself.
     #[test]
     fn each_causes_note_is_its_one_fixed_line_and_is_read_back() {
@@ -210,10 +336,11 @@ mod tests {
         let (home, key, path) = host();
         assert_eq!(read_run_note(home.path(), &key), None);
         for (cause, line) in LINES {
-            write_run_note(home.path(), &key, cause, T0).unwrap();
+            write_run_note(home.path(), &key, cause.clone(), T0).unwrap();
             assert_eq!(std::fs::read_to_string(&path).unwrap(), line);
+            let word = cause.word();
             let want = Some(RunNote { at: T0, cause });
-            assert_eq!(read_run_note(home.path(), &key), want, "{}", cause.word());
+            assert_eq!(read_run_note(home.path(), &key), want, "{word}");
         }
         // Written again, it holds the later time and cause alone.
         write_run_note(home.path(), &key, SetupCause::Sync, T0 + 60).unwrap();
@@ -257,7 +384,9 @@ mod tests {
     #[test]
     fn a_half_written_note_is_none() {
         let (home, key, path) = host();
-        for (cause, line) in LINES {
+        let full = full(&["us-east-2a", "us-east-2b"]);
+        let line = "2026-11-19T08:12:34Z This host's setup failed: no-capacity m9g.xlarge us-east-2a,us-east-2b.\n";
+        for (cause, line) in LINES.into_iter().chain([(full, line)]) {
             for end in 0..line.len() {
                 std::fs::write(&path, &line[..end]).unwrap();
                 assert_eq!(
@@ -310,8 +439,8 @@ mod tests {
     #[test]
     fn the_build_before_reads_refused_alone_and_its_own_note_is_read() {
         let (home, key, path) = host();
-        for cause in SetupCause::ALL {
-            write_run_note(home.path(), &key, cause, T0).unwrap();
+        for cause in SetupCause::ALL.into_iter().chain([full(&["us-east-2a"])]) {
+            write_run_note(home.path(), &key, cause.clone(), T0).unwrap();
             let read = v1_13_reads(&std::fs::read_to_string(&path).unwrap());
             let want = (cause == SetupCause::Refused).then_some(T0);
             assert_eq!(read, want, "{}", cause.word());

@@ -1,0 +1,13 @@
+diff --git a/crates/agentspace-sync/src/provision.rs b/crates/agentspace-sync/src/provision.rs
+index 89d221c..b88cea8 100644
+--- a/crates/agentspace-sync/src/provision.rs
++++ b/crates/agentspace-sync/src/provision.rs
+@@ -866,7 +866,7 @@ fn end_deploy(
+             }
+         }
+         log.line_with("deploy", "removed", Some(&stack_field), None);
+-        if !attempt.go_on() {
++        if true || !attempt.go_on() {
+             let message = format!(
+                 "agentspace: AWS has no {instance_type} host free in {}; no stack was left.",
+                 capacity::in_zones(&full)

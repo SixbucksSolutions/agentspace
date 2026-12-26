@@ -1,0 +1,14 @@
+diff --git a/crates/agentspace-hosts/src/runrefused.rs b/crates/agentspace-hosts/src/runrefused.rs
+index c52bd73..ed7e521 100644
+--- a/crates/agentspace-hosts/src/runrefused.rs
++++ b/crates/agentspace-hosts/src/runrefused.rs
+@@ -126,6 +126,9 @@ impl SetupCause {
+                 Some((instance_type, zones)) => (instance_type, zones.split(',').collect()),
+                 None => (rest, Vec::new()),
+             };
++            if zones.is_empty() {
++                return None;
++            }
+             let (family, size) = instance_type.split_once('.')?;
+             let whole = [family, size]
+                 .iter()

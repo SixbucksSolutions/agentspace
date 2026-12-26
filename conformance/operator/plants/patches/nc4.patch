@@ -1,0 +1,19 @@
+diff --git a/crates/agentspace-sync/src/capacity.rs b/crates/agentspace-sync/src/capacity.rs
+index a6926e7..aba8429 100644
+--- a/crates/agentspace-sync/src/capacity.rs
++++ b/crates/agentspace-sync/src/capacity.rs
+@@ -112,13 +112,7 @@ pub(crate) fn remove_own_stack(
+         &format!("Removing stack '{stack}', which this try left empty..."),
+         None,
+     );
+-    call("delete-stack", &["--stack-name", id], Output::Checked)
+-        .and_then(|_| {
+-            let args = ["stack-delete-complete", "--stack-name", id];
+-            call("wait", &args, Output::Checked)
+-        })
+-        .map(|_| ())
+-        .map_err(NotRemoved::Unremoved)
++    Ok(())
+ }
+ 
+ /// Whether `id` is an ID CloudFormation gives a stack named `stack`:

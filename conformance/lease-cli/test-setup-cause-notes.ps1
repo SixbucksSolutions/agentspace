@@ -11,6 +11,12 @@
 # `refused`, `bootstrap` and `not-listed` alone, a refusal, a step and a thing only a person can put right, since
 # `create --wait` waits through the same code. A plain `create` says nothing.
 #
+# From #0558 (E1.15-T02-S06; D206 W7) a note MAY say `no-capacity`, with the type that AWS had no host of and the zones
+# tried: with one zone, three and none, each with its line of the last try and of an earlier one. Such a note ends no
+# wait. `create --wait` is run for the one-zone note alone. A build before #0558 reads such a note as of no cause and
+# fails every result that expects its line. Their plants are in docs/conformance.md, "E1.15-T02-S06's cases and
+# plants".
+#
 # The exact lines are Get-ScWarning's (lease-setup-common.ps1). test-setup-cause.ps1 holds the other cases of the
 # story, and test-run-refused-note.ps1 those of a refusal. A build before #0532 fails every result that expects a line
 # other than a refusal's. A build of the story MUST pass every result line. The plants are in docs/conformance.md,
@@ -26,7 +32,7 @@
 #
 # Run: pwsh -NoProfile -File conformance/lease-cli/test-setup-cause-notes.ps1
 # Exit: 0 when every check passed, 1 when any failed, 2 when none failed and any was skipped.
-# Time: about 5 minutes.
+# Time: about 6 minutes.
 
 $ErrorActionPreference = 'Stop'
 . (Join-Path $PSScriptRoot 'harness.ps1')
@@ -36,7 +42,11 @@ $ErrorActionPreference = 'Stop'
 . (Join-Path $PSScriptRoot 'lease-platform-common.ps1')
 . (Join-Path $PSScriptRoot 'lease-setup-common.ps1')
 
-$script:ScCreateWords = 'refused', 'bootstrap', 'not-listed'
+# The notes of no capacity (#0558). The types are not the lease's own, so that a line shows the note's type was read.
+$script:ScFullOne = 'no-capacity m9g.4xlarge us-east-2b'
+$script:ScFullThree = 'no-capacity m9g.2xlarge us-east-2c,us-east-2a,us-east-2b'
+$script:ScFullNone = 'no-capacity g6.4xlarge'
+$script:ScCreateWords = 'refused', 'bootstrap', 'not-listed', $script:ScFullOne
 $getSec = 'lease-api.md#agentspace-lease-get'
 $createSec = 'lease-api.md#agentspace-lease-create'
 
@@ -44,6 +54,15 @@ $createSec = 'lease-api.md#agentspace-lease-create'
 # line, and the plain gets alone carry its tag.
 function Get-ScNoteTag([string]$Word, [string]$Kind, [string]$Command) {
   $plants = @()
+  if ($Word -clike 'no-capacity *') {
+    $plants += 'nc23-no-capacity-unread'
+    if ($Word -ceq $script:ScFullThree) { $plants += 'nc24-zones-joined-wrong' }
+    if ($Word -ceq $script:ScFullNone) { $plants += 'nc25-no-zone-unread' }
+    if ($Kind -ceq 'old') { $plants += 'nc27-old-read-as-last', 'wl4-old-note-silent' }
+    elseif ($Command -cne 'get') { $plants += 'nc26-no-capacity-ends-wait' }
+    if ($Command -ceq 'get') { $plants += 'wl6-line-written-twice' }
+    return " (plant$(if ($plants.Count -gt 1) { 's' }) $($plants -join ', '))"
+  }
   if ($Kind -ceq 'old') { $plants += 'wl4-old-note-silent' }
   elseif ($Command -cne 'get' -and $Word -cin 'log', 'record', 'deploy', 'start', 'sync', 'bootstrap', 'gpu', 'place') { $plants += 'wl1-step-note-ends-wait' }
   elseif ($Command -cne 'get' -and $Word -cin 'not-listed', 'not-approved', 'unreadable') { $plants += 'wl7-listed-note-ends-wait' }
@@ -56,7 +75,7 @@ function Get-ScNoteTag([string]$Word, [string]$Kind, [string]$Command) {
 # One home a word. No run is due for the 4 minutes a home's cases take, so nothing starts and the note stands as it was
 # written. A wait that MUST NOT end is let run to a second poll, and one whose note names what a check also finds to a
 # third, since two polls in a row of the check's own answer end a wait.
-foreach ($word in 'refused', 'not-listed', 'not-approved', 'unreadable', 'log', 'record', 'deploy', 'start', 'sync', 'bootstrap', 'gpu', 'place') {
+foreach ($word in 'refused', 'not-listed', 'not-approved', 'unreadable', 'log', 'record', 'deploy', 'start', 'sync', 'bootstrap', 'gpu', 'place', $script:ScFullOne, $script:ScFullThree, $script:ScFullNone) {
   Use-PvLab -Name "A note of '$word' ($getSec; D197 W1 to W5): With a pending lease on a ready host and no run due," -Body {
     param($lab)
     $lease = Initialize-RrHome -Lab $lab

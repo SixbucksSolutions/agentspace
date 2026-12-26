@@ -1,5 +1,5 @@
 diff --git a/crates/agentspace-cli/src/commands/show.rs b/crates/agentspace-cli/src/commands/show.rs
-index 462aff9..0b279a3 100644
+index b53ca51..c9ebf89 100644
 --- a/crates/agentspace-cli/src/commands/show.rs
 +++ b/crates/agentspace-cli/src/commands/show.rs
 @@ -221,14 +221,14 @@ impl Heard {
@@ -18,5 +18,5 @@ index 462aff9..0b279a3 100644
 -        } else if self.not_started {
 -            format!("a try at setting it up could not be started. {LATER}")
          } else {
-             match self.note? {
+             match self.note.as_ref()? {
                  SetupCheck::Failed(cause) if is_step(cause) => {

@@ -151,7 +151,7 @@ pub fn show(
 }
 
 /// What a lease's driver answered at one read that found it stored `pending`.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq)]
 struct Answers {
     /// What the last failed try at its host's setup says (driver.md, check_setup).
     setup: SetupCheck,
@@ -188,7 +188,7 @@ impl Heard {
     fn poll(&mut self, answers: Answers) -> bool {
         let Answers { setup, pending } = answers;
         match setup {
-            SetupCheck::Failed(_) | SetupCheck::Retrying(_) => self.note = Some(setup),
+            SetupCheck::Failed(_) | SetupCheck::Retrying(_) => self.note = Some(setup.clone()),
             SetupCheck::NotFailed => self.note = None,
             SetupCheck::Unsure => {}
         }
@@ -230,10 +230,14 @@ impl Heard {
         } else if self.not_started {
             format!("a try at setting it up could not be started. {LATER}")
         } else {
-            match self.note? {
+            match self.note.as_ref()? {
                 SetupCheck::Failed(cause) if is_step(cause) => {
                     format!("the last try at setting it up {}. {LATER}", how(cause))
                 }
+                SetupCheck::Failed(cause @ SetupCause::NoCapacity { .. }) => format!(
+                    "the last try at setting it up {}. The lease stays pending, and a later try can still place it: run agentspace lease get <id> --wait to start one, at most one every 5 minutes.",
+                    how(cause)
+                ),
                 SetupCheck::Failed(cause) => format!(
                     "the last try at setting it up {}. The lease stays pending.",
                     how(cause)
@@ -262,13 +266,14 @@ fn only_a_person_cures(pending: PendingCheck) -> bool {
 }
 
 /// Whether a cause is one of a try's own steps, and not a refusal or something the try read before its
-/// first step. The others MUST NOT be told as a step.
-fn is_step(cause: SetupCause) -> bool {
+/// first step, nor AWS having no host free. The others MUST NOT be told as a step.
+fn is_step(cause: &SetupCause) -> bool {
     match cause {
         SetupCause::Refused
         | SetupCause::NotListed
         | SetupCause::NotApproved
-        | SetupCause::Unreadable => false,
+        | SetupCause::Unreadable
+        | SetupCause::NoCapacity { .. } => false,
         SetupCause::Log
         | SetupCause::Record
         | SetupCause::Deploy
@@ -282,8 +287,17 @@ fn is_step(cause: SetupCause) -> bool {
 
 /// What became of a try that failed for `cause`, as the end of a sentence about it (lease-api.md,
 /// Output). [`Heard::line`] words a refusal itself.
-fn how(cause: SetupCause) -> &'static str {
-    match cause {
+fn how(cause: &SetupCause) -> String {
+    let fixed = match cause {
+        SetupCause::NoCapacity {
+            instance_type,
+            zones,
+        } => {
+            return format!(
+                "found that AWS has no {instance_type} host free in {}",
+                in_zones(zones)
+            );
+        }
         SetupCause::Refused => "was refused by AWS",
         SetupCause::NotListed => "found that its project is not on agentspace's project list",
         SetupCause::NotApproved => {
@@ -298,6 +312,17 @@ fn how(cause: SetupCause) -> &'static str {
         SetupCause::Bootstrap => "failed at its bootstrap step",
         SetupCause::Gpu => "failed at its gpu step",
         SetupCause::Place => "failed at its place step",
+    };
+    fixed.to_owned()
+}
+
+/// `zones` as a sentence names them: `a`, `a and b`, or `a, b and c`, and `the host's zone` when none
+/// is known, as the operator's own message does.
+fn in_zones(zones: &[String]) -> String {
+    match zones {
+        [] => "the host's zone".to_owned(),
+        [zone] => zone.clone(),
+        [zones @ .., last] => format!("{} and {last}", zones.join(", ")),
     }
 }
 

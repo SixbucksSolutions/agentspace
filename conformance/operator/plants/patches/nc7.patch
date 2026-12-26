@@ -1,0 +1,13 @@
+diff --git a/crates/agentspace-sync/src/deploy.rs b/crates/agentspace-sync/src/deploy.rs
+index db83581..bb414aa 100644
+--- a/crates/agentspace-sync/src/deploy.rs
++++ b/crates/agentspace-sync/src/deploy.rs
+@@ -359,7 +359,7 @@ pub(crate) fn host_stack_creating(
+                 overrides.push(format!("InstanceType={t}"));
+             }
+             let creation = NewStack {
+-                none_there: found.is_none(),
++                none_there: found.as_deref().is_none_or(|s| s == "REVIEW_IN_PROGRESS"),
+                 zone,
+                 others: places_to_try,
+             };

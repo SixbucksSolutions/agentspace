@@ -1,8 +1,9 @@
 diff --git a/crates/agentspace-sync/src/provision.rs b/crates/agentspace-sync/src/provision.rs
+index 96b9b8e..f3b6f83 100644
 --- a/crates/agentspace-sync/src/provision.rs
 +++ b/crates/agentspace-sync/src/provision.rs
-@@ -1321,7 +1321,6 @@
-             return Ok(false);
+@@ -1594,7 +1594,6 @@ fn start_quickly(
+             return Err(f);
          }
      };
 -    agentspace_run::note_ready_instance(&instance_id);

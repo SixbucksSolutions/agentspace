@@ -1108,7 +1108,7 @@ fn polled(by: By, polls: &[Poll], ready_at: Option<u32>) -> Waited {
     let log = Log::default();
     let placed = (by == By::CreateWait).then_some(Placed::Pending);
     let (mut fake, _) = checking_fake(&env, &log, placed, ready_at, None, Box::new(|| {}));
-    let at = |polls: &[Poll], n: usize| polls[n.min(polls.len() - 1)];
+    let at = |polls: &[Poll], n: usize| polls[n.min(polls.len() - 1)].clone();
     let (setups, checks) = (Cell::new(0), Cell::new(0));
     let (first, second) = (polls.to_vec(), polls.to_vec());
     fake.on_setup = Box::new(move || at(&first, setups.replace(setups.get() + 1)).0);
@@ -1145,10 +1145,10 @@ const TO_THE_BOUND: u32 = 3;
 fn every_cause_of_a_failed_try_is_told_once_and_a_refusal_alone_ends_a_wait() {
     for (cause, failed, retried) in CAUSES {
         for (setup, rest) in [
-            (SetupCheck::Failed(cause), failed),
+            (SetupCheck::Failed(cause.clone()), failed),
             (SetupCheck::Retrying(cause), retried),
         ] {
-            let polls = [(setup, PendingCheck::Nothing)];
+            let polls = [(setup.clone(), PendingCheck::Nothing)];
             assert_told(By::Get, &polls, 0, Some(rest));
             let sleeps = if setup == SetupCheck::Failed(Cause::Refused) {
                 0
@@ -1157,6 +1157,42 @@ fn every_cause_of_a_failed_try_is_told_once_and_a_refusal_alone_ends_a_wait() {
             };
             for by in WAITS {
                 assert_told(by, &polls, sleeps, Some(rest));
+            }
+        }
+    }
+}
+
+/// D206 W7: a try AWS had no free host for is told with its type and its zones, or with none known, and a
+/// wait goes on to its bound, since a later try can still place the lease.
+#[test]
+fn a_try_with_no_host_free_names_its_type_and_zones_and_a_wait_goes_on() {
+    for (zones, said) in [
+        (&[][..], "the host's zone"),
+        (&["us-east-2a"], "us-east-2a"),
+        (&["us-east-2b", "us-east-2a"], "us-east-2b and us-east-2a"),
+        (
+            &["us-east-2c", "us-east-2a", "us-east-2b"],
+            "us-east-2c, us-east-2a and us-east-2b",
+        ),
+    ] {
+        let cause = Cause::NoCapacity {
+            instance_type: "g6e.4xlarge".to_string(),
+            zones: zones.iter().map(|z| z.to_string()).collect(),
+        };
+        let failed = format!(
+            "the last try at setting it up found that AWS has no g6e.4xlarge host free in {said}. The lease stays pending, and a later try can still place it: run agentspace lease get <id> --wait to start one, at most one every 5 minutes."
+        );
+        let retried = format!(
+            "an earlier try at setting it up found that AWS has no g6e.4xlarge host free in {said}, and a new try has begun since. The lease stays pending."
+        );
+        for (setup, rest) in [
+            (SetupCheck::Failed(cause.clone()), failed),
+            (SetupCheck::Retrying(cause), retried),
+        ] {
+            let polls = [(setup, PendingCheck::Nothing)];
+            assert_told(By::Get, &polls, 0, Some(&rest));
+            for by in WAITS {
+                assert_told(by, &polls, TO_THE_BOUND, Some(&rest));
             }
         }
     }
@@ -1181,9 +1217,10 @@ fn every_answer_of_the_check_is_told_once_and_three_of_them_end_a_wait_when_foun
     }
     for answer in [PendingCheck::Nothing, PendingCheck::Started] {
         for setup in [SetupCheck::NotFailed, SetupCheck::Unsure] {
-            assert_told(By::Get, &[(setup, answer)], 0, None);
+            let polls = [(setup, answer)];
+            assert_told(By::Get, &polls, 0, None);
             for by in WAITS {
-                assert_told(by, &[(setup, answer)], TO_THE_BOUND, None);
+                assert_told(by, &polls, TO_THE_BOUND, None);
             }
         }
     }
@@ -1218,9 +1255,9 @@ fn one_bad_read_alone_does_not_end_a_wait() {
 fn two_bad_reads_in_a_row_end_a_wait_and_another_answer_between_starts_the_count_again() {
     for by in WAITS {
         for (answer, rest) in FOUND {
-            let bad = check_says(answer);
-            assert_told(by, &[bad, bad, QUIET], 1, Some(rest));
-            assert_told(by, &[QUIET, bad, bad, QUIET], 2, Some(rest));
+            let bad = || check_says(answer);
+            assert_told(by, &[bad(), bad(), QUIET], 1, Some(rest));
+            assert_told(by, &[QUIET, bad(), bad(), QUIET], 2, Some(rest));
             let others = [
                 PendingCheck::Nothing,
                 PendingCheck::Started,
@@ -1230,10 +1267,10 @@ fn two_bad_reads_in_a_row_end_a_wait_and_another_answer_between_starts_the_count
                 PendingCheck::Unreadable,
             ];
             for other in others.into_iter().filter(|o| *o != answer) {
-                let between = [bad, check_says(other), bad, QUIET];
+                let between = [bad(), check_says(other), bad(), QUIET];
                 let last = (other == PendingCheck::NotStarted).then_some(NOT_STARTED);
                 assert_told(by, &between, TO_THE_BOUND, last);
-                let again = [bad, check_says(other), bad, bad];
+                let again = [bad(), check_says(other), bad(), bad()];
                 assert_told(by, &again, TO_THE_BOUND, Some(rest));
             }
         }
@@ -1252,32 +1289,32 @@ fn two_bad_reads_in_a_row_end_a_wait_and_another_answer_between_starts_the_count
 /// stand as the command ends, and is one however many things were heard.
 #[test]
 fn a_wait_tells_how_things_stand_as_it_ends() {
-    let failed = failed_for(Cause::Sync);
-    let retried = (SetupCheck::Retrying(Cause::Sync), PendingCheck::Nothing);
-    let unsure = (SetupCheck::Unsure, PendingCheck::Nothing);
-    let no_start = check_says(PendingCheck::NotStarted);
-    let started = check_says(PendingCheck::Started);
-    let failed_no_start = (failed.0, PendingCheck::NotStarted);
-    let failed_and_started = (failed.0, PendingCheck::Started);
-    let retried_no_start = (retried.0, PendingCheck::NotStarted);
+    const FAILED: Poll = (SetupCheck::Failed(Cause::Sync), PendingCheck::Nothing);
+    const RETRIED: Poll = (SetupCheck::Retrying(Cause::Sync), PendingCheck::Nothing);
+    const UNSURE: Poll = (SetupCheck::Unsure, PendingCheck::Nothing);
+    const NO_START: Poll = (SetupCheck::NotFailed, PendingCheck::NotStarted);
+    const STARTED: Poll = (SetupCheck::NotFailed, PendingCheck::Started);
+    const FAILED_NO_START: Poll = (FAILED.0, PendingCheck::NotStarted);
+    const FAILED_AND_STARTED: Poll = (FAILED.0, PendingCheck::Started);
+    const RETRIED_NO_START: Poll = (RETRIED.0, PendingCheck::NotStarted);
     let cases: [(&[Poll], Option<&str>); 13] = [
         // The note: the last answer that could tell.
-        (&[failed, unsure], Some(SYNC)),
-        (&[failed, QUIET], None),
-        (&[failed, retried], Some(SYNC_RETRIED)),
-        (&[failed_for(Cause::Deploy), failed], Some(SYNC)),
-        (&[failed_and_started, retried], Some(SYNC_RETRIED)),
+        (&[FAILED, UNSURE], Some(SYNC)),
+        (&[FAILED, QUIET], None),
+        (&[FAILED, RETRIED], Some(SYNC_RETRIED)),
+        (&[failed_for(Cause::Deploy), FAILED], Some(SYNC)),
+        (&[FAILED_AND_STARTED, RETRIED], Some(SYNC_RETRIED)),
         // The start: kept through a poll with nothing to say, cleared by one that was made, or by a try
         // that has failed since.
-        (&[no_start, QUIET], Some(NOT_STARTED)),
-        (&[no_start, retried], Some(NOT_STARTED)),
-        (&[no_start, unsure], Some(NOT_STARTED)),
-        (&[no_start, started, QUIET], None),
-        (&[no_start, failed], Some(SYNC)),
-        (&[no_start, failed_and_started, retried], Some(SYNC_RETRIED)),
+        (&[NO_START, QUIET], Some(NOT_STARTED)),
+        (&[NO_START, RETRIED], Some(NOT_STARTED)),
+        (&[NO_START, UNSURE], Some(NOT_STARTED)),
+        (&[NO_START, STARTED, QUIET], None),
+        (&[NO_START, FAILED], Some(SYNC)),
+        (&[NO_START, FAILED_AND_STARTED, RETRIED], Some(SYNC_RETRIED)),
         // A start that failed in the very poll that read the note is still a start that failed.
-        (&[failed_no_start], Some(NOT_STARTED)),
-        (&[failed, retried_no_start, retried], Some(NOT_STARTED)),
+        (&[FAILED_NO_START], Some(NOT_STARTED)),
+        (&[FAILED, RETRIED_NO_START, RETRIED], Some(NOT_STARTED)),
     ];
     for by in WAITS {
         for (polls, rest) in cases {
@@ -1289,10 +1326,10 @@ fn a_wait_tells_how_things_stand_as_it_ends() {
 /// A wait that saw a failure, and then a refusal, ends there and names the refusal alone.
 #[test]
 fn a_wait_that_saw_a_failure_and_then_a_refusal_names_the_refusal() {
-    let refused = failed_for(Cause::Refused);
-    let no_start = check_says(PendingCheck::NotStarted);
+    let refused = || failed_for(Cause::Refused);
+    let no_start = || check_says(PendingCheck::NotStarted);
     for by in WAITS {
-        let polls = [failed_for(Cause::Sync), no_start, refused];
+        let polls = [failed_for(Cause::Sync), no_start(), refused()];
         assert_told(by, &polls, 2, Some(REFUSED));
     }
 }
@@ -1308,9 +1345,10 @@ fn one_line_is_told_when_more_than_one_thing_applies() {
             SetupCheck::Failed(Cause::Sync),
             SetupCheck::Retrying(Cause::Refused),
         ] {
-            assert_told(By::Get, &[(setup, answer)], 0, Some(rest));
+            let polls = [(setup, answer)];
+            assert_told(By::Get, &polls, 0, Some(rest));
             for by in WAITS {
-                assert_told(by, &[(setup, answer)], 1, Some(rest));
+                assert_told(by, &polls, 1, Some(rest));
             }
         }
         // A start that failed at the poll before is not told over what this one found.
@@ -1330,8 +1368,8 @@ fn a_lease_that_is_ready_at_the_end_says_nothing() {
     for by in WAITS {
         for polls in [
             [failed_for(Cause::Sync), failed_for(Cause::Sync)],
-            [(SetupCheck::Retrying(Cause::Refused), PendingCheck::Nothing); 2],
-            [check_says(PendingCheck::NotStarted); 2],
+            [const { (SetupCheck::Retrying(Cause::Refused), PendingCheck::Nothing) }; 2],
+            [PendingCheck::NotStarted; 2].map(check_says),
             [check_says(PendingCheck::Unreadable), QUIET],
         ] {
             let w = polled(by, &polls, Some(2));
@@ -1354,7 +1392,7 @@ fn a_wait_that_fails_writes_its_error_document_alone_whatever_it_heard() {
         pending_a(&env);
         let log = Log::default();
         let (mut fake, _) = checking_fake(&env, &log, None, None, Some(2), Box::new(|| {}));
-        fake.on_setup = Box::new(move || poll.0);
+        fake.on_setup = Box::new(move || poll.0.clone());
         fake.on_pending = Box::new(move || poll.1);
         let args = ["lease", "get", ID_A, "--wait"];
         let w = run_waiting(&env, &args, &[Box::new(fake)], &[], &[]);
@@ -1426,7 +1464,7 @@ fn two_watchers_of_one_host_both_learn_of_one_failure() {
                     registry_comes_free(&w);
                     if sleep == 2 {
                         assert_eq!(w.starts.0.load(Ordering::SeqCst), 0);
-                        run_fails(&w, &run, cause);
+                        run_fails(&w, &run, cause.clone());
                     }
                 });
                 *first.borrow_mut() = Some(waited);

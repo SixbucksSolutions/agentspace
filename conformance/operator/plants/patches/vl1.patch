@@ -1,23 +1,43 @@
 diff --git a/crates/agentspace-sync/src/deploy_events.rs b/crates/agentspace-sync/src/deploy_events.rs
-index 3daa531..986bfeb 100644
+index 43f2074..66b2181 100644
 --- a/crates/agentspace-sync/src/deploy_events.rs
 +++ b/crates/agentspace-sync/src/deploy_events.rs
-@@ -73,9 +73,6 @@ pub(crate) fn reason(answer: &Value, started: SystemTime) -> Option<&str> {
+@@ -92,19 +92,15 @@ pub(crate) fn read(
+ pub(crate) fn failed_operation(answer: &Value, started: SystemTime) -> Option<FailedOperation> {
      let mut oldest = None;
+     let mut newest_own = None;
++    let mut created = None;
++    let mut began_since = false;
      for event in answer.get("StackEvents")?.as_array()? {
          let status = member(event, "ResourceStatus")?;
--        if begins_the_operation(event, status) {
--            return oldest.filter(|_| is_since(event, started));
--        }
+         if is_the_stacks_own(event) {
+             newest_own.get_or_insert(status);
+-            if matches!(status, "CREATE_IN_PROGRESS" | "UPDATE_IN_PROGRESS") {
+-                let reason = oldest.filter(|_| is_since(event, started, CLOCK_DIFFERENCE))?;
+-                let created = member(event, "StackId").filter(|_| status == "CREATE_IN_PROGRESS");
+-                return Some(FailedOperation {
+-                    reason: String::from(reason),
+-                    created: created.map(str::to_string),
+-                    began_since: is_since(event, started, Duration::ZERO),
+-                    rollback_failed: newest_own == Some("UPDATE_ROLLBACK_FAILED"),
+-                });
++            if status == "CREATE_IN_PROGRESS" {
++                created = created.or(member(event, "StackId"));
++                began_since = is_since(event, started, Duration::ZERO);
+             }
+         }
          if status.ends_with("_FAILED")
-             && let Some(reason) = member(event, "ResourceStatusReason")
-             && !reason.is_empty()
-@@ -83,7 +80,7 @@ pub(crate) fn reason(answer: &Value, started: SystemTime) -> Option<&str> {
+@@ -114,7 +110,12 @@ pub(crate) fn failed_operation(answer: &Value, started: SystemTime) -> Option<Fa
              oldest = Some(reason);
          }
      }
 -    None
-+    oldest
++    Some(FailedOperation {
++        reason: String::from(oldest?),
++        created: created.map(str::to_string),
++        began_since,
++        rollback_failed: newest_own == Some("UPDATE_ROLLBACK_FAILED"),
++    })
  }
  
- /// Whether `event` is the stack's own `CREATE_IN_PROGRESS` or `UPDATE_IN_PROGRESS`, which begins an
+ /// Whether `event` is the stack's own: one of type `AWS::CloudFormation::Stack` whose

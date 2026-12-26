@@ -843,7 +843,7 @@ caller why the lease stays `pending`. It changes nothing. The code's boundary ha
 - **`unsure`**: what decides it is missing or could not be read. The CLI goes on, says nothing of it, and keeps
   what an earlier poll of the same wait found.
 
-**The cause is one of twelve** (`SetupCause` in the code's boundary; eleven until v1.15). The CLI's words for each are
+**The cause is one of thirteen** (`SetupCause` in the code's boundary; eleven until v1.15). The CLI's words for each are
 [lease-api.md, Why a lease stays pending](lease-api.md#why-a-lease-stays-pending)'s:
 
 | Cause | The try |
@@ -852,12 +852,14 @@ caller why the lease stays `pending`. It changes nothing. The code's boundary ha
 | `not_listed`, `not_approved` | Found the project off the project list, or not approved for the platform |
 | `unreadable` | Could not read the host registry or the project list |
 | `log`, `record`, `deploy`, `start`, `sync`, `bootstrap`, `gpu` (from v1.15), `place` | Failed at that step |
+| `no_capacity` (from v1.15; #0558, D206 W7) | Found that the backend has no host of the type free. It carries that type and the zones that had none, in the order they were tried, and no zones when none is known |
 
 **What a driver MUST and MUST NOT do in it:**
 - **It MUST NOT write anything, take any lock, call its backend or start a program.**
 - **It MUST NOT answer `failed` of a try that a later one has followed**, since a `--wait` ends on
   `failed` with `refused`. It answers `retrying`.
-- **The answer carries no detail.** The backend's words, and any ID, stay in the driver's own log.
+- **The answer carries no detail but `no_capacity`'s type and zones.** The backend's words, and any ID, stay in the
+  driver's own log.
 
 **When the CLI asks:** at each read of a lease whose stored state is `pending`, by `get`, `get --wait` and
 `create --wait`, outside the lease state lock. Its place beside [`check_pending`](#check_pending), which MAY
@@ -886,7 +888,8 @@ note](state.md#the-provisioning-runs-refused-note), then the host's record:
   with no failure, or fails and writes over it (D197 W2). So two waits that watch one host both learn of one
   failure, whichever of them starts the next run.
 - **Each of the note's words is the cause of the same name**
-  ([state.md](state.md#the-provisioning-runs-refused-note)). Until v1.14 a note that did not say `refused`, and an older
+  ([state.md](state.md#the-provisioning-runs-refused-note)), and `no-capacity`'s type and zones are passed on as the
+  note gives them. Until v1.14 a note that did not say `refused`, and an older
   one, were told of to nobody.
 - **`unsure`** when there is no home folder, when the project or platform is not one a host can have, when
   the note cannot be read, is not whole or holds a word the driver does not know, or when the registry cannot be read or holds no such record, or

@@ -1,0 +1,13 @@
+diff --git a/crates/agentspace-cli/src/commands/show.rs b/crates/agentspace-cli/src/commands/show.rs
+index b53ca51..22e322d 100644
+--- a/crates/agentspace-cli/src/commands/show.rs
++++ b/crates/agentspace-cli/src/commands/show.rs
+@@ -322,7 +322,7 @@ fn in_zones(zones: &[String]) -> String {
+     match zones {
+         [] => "the host's zone".to_owned(),
+         [zone] => zone.clone(),
+-        [zones @ .., last] => format!("{} and {last}", zones.join(", ")),
++        zones => zones.join(", "),
+     }
+ }
+ 

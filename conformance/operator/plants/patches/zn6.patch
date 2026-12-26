@@ -1,13 +1,14 @@
 diff --git a/crates/agentspace-sync/src/zone.rs b/crates/agentspace-sync/src/zone.rs
-index e4bbaaa..c0c89f3 100644
+index 7a46e6e..5c910dc 100644
 --- a/crates/agentspace-sync/src/zone.rs
 +++ b/crates/agentspace-sync/src/zone.rs
-@@ -389,9 +389,7 @@ pub(crate) fn creation_placement(
+@@ -418,10 +418,7 @@ pub(crate) fn creation_placement(
      size_asked: &str,
      stack_parameters: &Path,
- ) -> Result<(String, String), Creation> {
+ ) -> Result<(Vec<Place>, String), Creation> {
 -    let Some((vpc, subnets)) = network else {
--        return Ok(file_pair(stack_parameters)?);
+-        let (subnet, vpc) = file_pair(stack_parameters)?;
+-        return Ok((vec![Place { zone: None, subnet }], vpc));
 -    };
 +    let (vpc, subnets) = network.unwrap_or(("", &[][..]));
      let ladder = creation_ladder(platform, size_asked);

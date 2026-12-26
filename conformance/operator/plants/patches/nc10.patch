@@ -1,0 +1,13 @@
+diff --git a/crates/agentspace-sync/src/capacity.rs b/crates/agentspace-sync/src/capacity.rs
+index a6926e7..f6556f0 100644
+--- a/crates/agentspace-sync/src/capacity.rs
++++ b/crates/agentspace-sync/src/capacity.rs
+@@ -105,7 +105,7 @@ pub(crate) fn remove_own_stack(
+     if member("StackId") != Some(id) {
+         return kept("The stack's ID did not answer with that same stack.");
+     }
+-    if member("StackStatus") != Some("ROLLBACK_COMPLETE") {
++    if member("StackStatus").is_none() {
+         return kept("The stack is not ROLLBACK_COMPLETE.");
+     }
+     say.progress(

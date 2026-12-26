@@ -298,7 +298,9 @@ log](operator.md#provision)):
 - **A live check of the quick start MUST begin by reading `git status --porcelain` in that
   checkout** (D162 R3): an entry that counts under that rule is the reason the run would be full.
 - **`quick failed reason=<message>`, then the full run's lines,** is a quick start whose start
-  failed. The run went on in full, under the same lock (D162 Q6).
+  failed. The run went on in full, under the same lock (D162 Q6). **As the run's last line, after a `start full`
+  one,** it is a start AWS had no host free for, which ends the run (from v1.15; [operator.md, No
+  capacity](operator.md#no-capacity)).
 - **A run with no `quick` line** is one of these, and each goes on in full:
   - a run on a record that was not `ready`;
   - a run on a `ready` record that holds no fingerprint, whose fingerprint was made, so its first

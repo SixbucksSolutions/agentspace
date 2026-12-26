@@ -11,7 +11,9 @@
 //!   only when `-InstanceType` or a provisioning run's deploy step gives one (pin P32).
 //! - **`CaPublicKey` MUST carry the CA's public key without its comment** (P8): the comment holds
 //!   the computer's name, and a stack parameter is kept and shown by CloudFormation.
-//! - **The existence check's failures come before any call that changes anything.**
+//! - **The existence check's failures come before any call that changes anything.** The one a
+//!   provisioning run makes again before a creation in the next zone comes after it has removed its own
+//!   empty stack (D206 W7).
 //! - **A deploy that passes `InstanceType` MUST remove the record's `instance_type` under
 //!   `hosts.lock` before `cloudformation deploy` runs** (step 4; P11), so a killed or failed
 //!   deploy leaves no type that the host might not have.
@@ -29,6 +31,7 @@
 //!   there and the next existence check looks where the stack was made.
 
 use std::path::{Path, PathBuf};
+use std::time::SystemTime;
 
 use agentspace_ca::CaEnv;
 use agentspace_hosts::{Host, HostKey, Hosts, HostsLock};
@@ -39,7 +42,7 @@ use agentspace_state::{Regions, RegionsFailure, read_regions, regions_path};
 use serde_json::Value;
 
 use crate::files::{self, Places};
-use crate::zone::{self, Creation};
+use crate::zone::{self, Creation, Place};
 use crate::{Seams, read_public_key, registry, step_failed, text};
 
 /// What the existence check found (operator.md, deploy).
@@ -49,6 +52,60 @@ pub(crate) enum Existence {
     Create,
     /// A state an update can start from: update it with every previous value.
     Update,
+}
+
+/// One `cloudformation deploy` of a host's stack: what it is given, and where.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(crate) struct Attempt {
+    pub region: String,
+    pub stack: String,
+    /// The type a creation makes the host at, or the one an update passes, if any.
+    pub instance_type: Option<String>,
+    /// What only a creation has.
+    pub creation: Option<NewStack>,
+    /// `None` for no `--parameter-overrides` at all.
+    pub overrides: Option<Vec<String>>,
+}
+
+impl Attempt {
+    /// Moves a creation on to the next of its places, everything else it is given unchanged (D206 W7).
+    /// Whether there was one.
+    pub(crate) fn go_on(&mut self) -> bool {
+        let Some(creation) = self.creation.as_mut().filter(|c| !c.others.is_empty()) else {
+            return false;
+        };
+        let next = creation.others.remove(0);
+        creation.zone = next.zone;
+        for parameter in self.overrides.iter_mut().flatten() {
+            if parameter.starts_with("SubnetId=") {
+                *parameter = format!("SubnetId={}", next.subnet);
+            }
+        }
+        true
+    }
+}
+
+/// What a creation knows of its stack before `cloudformation deploy` is called.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(crate) struct NewStack {
+    /// Whether the existence check found no stack at all. A `REVIEW_IN_PROGRESS` one is created too,
+    /// and is not this deploy's own.
+    pub none_there: bool,
+    /// The zone it goes in, when it is known.
+    pub zone: Option<String>,
+    /// The places left to try, in order, when AWS has no host free in this one (D206 W7).
+    pub others: Vec<Place>,
+}
+
+/// A `cloudformation deploy` AWS refused.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(crate) struct FailedDeploy {
+    /// The step's failure, and all that a person's `deploy` gives.
+    pub failure: Failure,
+    /// The wall clock's time right before the call, which tells this operation's events from an older
+    /// one's.
+    pub started: SystemTime,
+    pub attempt: Attempt,
 }
 
 /// The home folder made full, as every path of the registry is built from it.
@@ -192,9 +249,9 @@ pub(crate) fn host_stack_keyed(
 /// [`host_stack_keyed`], whose creation that finds no zone of the region to put the host in (D183
 /// Z2) is told apart from every other failure, as [`Creation::NoZone`], before any call that
 /// changes anything, so a provisioning run can answer its leases `unsatisfiable`. **A failed
-/// `cloudformation deploy` call is [`Creation::Deploy`]**, with where it acted, so the run can read
-/// AWS's reason (D193 X6). Every other failure is [`Creation::Failed`]. Neither changes a message
-/// or an exit.
+/// `cloudformation deploy` call is [`Creation::Deploy`]**, with what it was given, so the run can read
+/// AWS's reason (D193 X6) and try a creation in another zone ([`Attempt::go_on`], [`make`]; D206 W7).
+/// Every other failure is [`Creation::Failed`]. Neither changes a message or an exit.
 ///
 /// **From v1.15 an update given a GPU type first asks whether the host's zone offers it**
 /// ([`zone::host_zone_offers`]; D206 G6), after the existence check and before anything is changed,
@@ -229,7 +286,12 @@ pub(crate) fn host_stack_creating(
     // Whether the record holds a full run's members, which this deploy then removes (D162 R1).
     let holds_full_run = record.full_run_at.is_some() || record.fingerprint.is_some();
 
-    let existing = existence(aws, record.region(), &stack, &registry::host_flags(key))?;
+    // The existence check.
+    let found = stack_status(aws, record.region(), &stack)?;
+    let existing = match &found {
+        None => Existence::Create,
+        Some(status) => decide(status, record.region(), &stack, &registry::host_flags(key))?,
+    };
     // An update acts in the host's own region; a stack this deploy creates is made in the current
     // region, read with its network from regions.json (D183 R1 to R3, R7). An update reads no such
     // file.
@@ -241,7 +303,7 @@ pub(crate) fn host_stack_creating(
         Existence::Create => regions.current.as_str(),
         Existence::Update => record.region(),
     };
-    let overrides = match existing {
+    let (overrides, made_at, creation) = match existing {
         Existence::Create => {
             // Steps 1 and 2.
             let public_key = read_public_key(&places)?;
@@ -256,7 +318,7 @@ pub(crate) fn host_stack_creating(
                     .collect();
                 (n.vpc.as_str(), subnets)
             });
-            let (subnet, vpc) = zone::creation_placement(
+            let (mut places_to_try, vpc) = zone::creation_placement(
                 aws,
                 region,
                 network
@@ -266,6 +328,8 @@ pub(crate) fn host_stack_creating(
                 size,
                 &places.stack_parameters(),
             )?;
+            // `creation_placement` answers at least one.
+            let Place { zone, subnet } = places_to_try.remove(0);
             // Step 3: the CA check, then its public key without its comment.
             (seams.ca_check)(ctx, ca_env)?;
             let ca_key = ca_key_for_stack(&places.ca_public_key())?;
@@ -294,7 +358,12 @@ pub(crate) fn host_stack_creating(
             if let Some(t) = instance_type.or(platform.new_stack_instance_type()) {
                 overrides.push(format!("InstanceType={t}"));
             }
-            Some(overrides)
+            let creation = NewStack {
+                none_there: found.is_none(),
+                zone,
+                others: places_to_try,
+            };
+            (Some(overrides), Some(size), Some(creation))
         }
         Existence::Update => {
             if let Some(t) = instance_type
@@ -302,7 +371,8 @@ pub(crate) fn host_stack_creating(
             {
                 zone::host_zone_offers(aws, region, &stack, t)?;
             }
-            instance_type.map(|t| vec![format!("InstanceType={t}")])
+            let overrides = instance_type.map(|t| vec![format!("InstanceType={t}")]);
+            (overrides, instance_type, None)
         }
     };
 
@@ -312,11 +382,30 @@ pub(crate) fn host_stack_creating(
     let writes_region =
         (existing == Existence::Create && record.region.as_deref() != member).then_some(member);
     remove_before_deploy(&home, key, instance_type, holds_full_run, writes_region)?;
-    say.progress(&format!("Deploying stack '{stack}' in {region}..."), None);
-    run_deploy(&places, region, &stack, overrides.as_deref(), aws, seams)?;
+    let attempt = Attempt {
+        region: region.to_string(),
+        stack,
+        instance_type: made_at.map(str::to_string),
+        creation,
+        overrides,
+    };
+    make(ctx, key, attempt, say, aws, seams)
+}
 
-    // Step 5.
-    Ok(refresh_instance(ctx, key, region, &stack, say, aws)?)
+/// Step 4's `cloudformation deploy` of `attempt`, and step 5 after it. A provisioning run calls it for
+/// each zone after the first, once it has removed the stack its last try left and has found none there.
+pub(crate) fn make(
+    ctx: &Context,
+    key: &HostKey,
+    attempt: Attempt,
+    say: &dyn Say,
+    aws: &dyn Aws,
+    seams: &Seams,
+) -> Result<String, Creation> {
+    let (region, stack) = (attempt.region.clone(), attempt.stack.clone());
+    say.progress(&format!("Deploying stack '{stack}' in {region}..."), None);
+    run_deploy(&Places::new(ctx), attempt, aws, seams)?;
+    Ok(refresh_instance(ctx, key, &region, &stack, say, aws)?)
 }
 
 /// The current region and the networks a stack `deploy` creates reads (D183 R3, R7): the laptop's
@@ -384,17 +473,14 @@ pub(crate) fn is_image_id(text: &str) -> bool {
     })
 }
 
-/// The existence check: `cloudformation describe-stacks --stack-name <stack>` in `region`, the
-/// record's, read for `Stacks[0].StackStatus` alone (operator.md, deploy; P17 and P19). `project` is what the
-/// `ROLLBACK_COMPLETE` message's `provision -Host` takes: the project, then ` -Platform
-/// <platform>` for a host not on `linux/arm64` (Messages; pins P12 and P44 of v0.12-T01). The read
-/// is made in `region`, the host's (D183 R2), which the `ROLLBACK_COMPLETE` message names.
-pub(crate) fn existence(
+/// The existence check's read: `cloudformation describe-stacks --stack-name <stack>` in `region`, the
+/// host's (D183 R2), read for `Stacks[0].StackStatus` alone (operator.md, deploy; P17 and P19), or
+/// `None` for no stack.
+pub(crate) fn stack_status(
     aws: &dyn Aws,
     region: &str,
     stack: &str,
-    project: &str,
-) -> Result<Existence, Failure> {
+) -> Result<Option<String>, Failure> {
     let answer = match aws.call(&Call {
         region,
         service: "cloudformation",
@@ -404,23 +490,25 @@ pub(crate) fn existence(
     }) {
         Ok(answer) => answer,
         Err(AwsError::Failed(text)) if text.to_lowercase().contains("does not exist") => {
-            return Ok(Existence::Create);
+            return Ok(None);
         }
         Err(e) => return Err(Failure::from(e)),
     };
-    let Some(status) = answer
+    match answer
         .pointer("/Stacks/0/StackStatus")
         .and_then(Value::as_str)
-    else {
-        return Err(step_failed(
+    {
+        Some(status) => Ok(Some(status.to_string())),
+        None => Err(step_failed(
             "agentspace: Unexpected answer from cloudformation describe-stacks: no Stacks[0].StackStatus.",
-        ));
-    };
-    decide(status, region, stack, project)
+        )),
+    }
 }
 
 /// What a `StackStatus` makes `deploy` do (operator.md, deploy). `region` is the stack's, which the
-/// `ROLLBACK_COMPLETE` message's `delete-stack` names.
+/// `ROLLBACK_COMPLETE` message's `delete-stack` names, and `project` is what its `provision -Host`
+/// takes: the project, then ` -Platform <platform>` for a host not on `linux/arm64` (Messages; pins P12
+/// and P44 of v0.12-T01).
 pub(crate) fn decide(
     status: &str,
     region: &str,
@@ -478,16 +566,14 @@ fn ca_key_from_text(text: &str) -> Option<String> {
 
 /// Step 4's `cloudformation deploy`: the template written into the command's folder just before
 /// the call, its output passed through, and its error text scanned for the sign-in test.
-/// `overrides` is `None` for no `--parameter-overrides` at all. `region` is the stack's. A call
-/// AWS refused is [`Creation::Deploy`]; every other failure is [`Creation::Failed`].
+/// A call AWS refused is [`Creation::Deploy`]; every other failure is [`Creation::Failed`].
 fn run_deploy(
     places: &Places,
-    region: &str,
-    stack: &str,
-    overrides: Option<&[String]>,
+    attempt: Attempt,
     aws: &dyn Aws,
     seams: &Seams,
 ) -> Result<(), Creation> {
+    let stack = attempt.stack.as_str();
     let folder = seams.folder.path(places)?;
     let template = text(&files::write_template(places, &folder)?);
     let tag = format!("project={stack}");
@@ -502,32 +588,31 @@ fn run_deploy(
         "--tags",
         &tag,
     ];
-    if let Some(overrides) = overrides {
+    if let Some(overrides) = &attempt.overrides {
         args.push("--parameter-overrides");
         args.extend(overrides.iter().map(String::as_str));
     }
     // Taken right before the call: a stack event begun well before it is an older operation's.
     let started = seams.clock.utc_now();
-    aws.call(&Call {
-        region,
+    let answer = aws.call(&Call {
+        region: &attempt.region,
         service: "cloudformation",
         operation: "deploy",
         args: &args,
         output: Output::PassThrough,
-    })
-    .map(|_| ())
-    .map_err(|e| match e {
-        AwsError::Failed(_) => Creation::Deploy {
+    });
+    match answer {
+        Ok(_) => Ok(()),
+        Err(AwsError::Failed(_)) => Err(Creation::Deploy(Box::new(FailedDeploy {
             failure: step_failed(
                 "agentspace: Stack deploy failed; see the stack events in the console.",
             ),
-            region: region.to_string(),
-            stack: stack.to_string(),
             started,
-        },
+            attempt,
+        }))),
         // #0034's message, or the whole message for a program that cannot be run.
-        other => Creation::Failed(Failure::from(other)),
-    })
+        Err(other) => Err(Creation::Failed(Failure::from(other))),
+    }
 }
 
 /// Step 5 (operator.md, deploy; docs/state.md, The instance type; pins P11, P22, P23 and P30): the

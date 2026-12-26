@@ -436,6 +436,13 @@ fn boundary_cause(cause: SetupCause) -> Cause {
         SetupCause::Bootstrap => Cause::Bootstrap,
         SetupCause::Gpu => Cause::Gpu,
         SetupCause::Place => Cause::Place,
+        SetupCause::NoCapacity {
+            instance_type,
+            zones,
+        } => Cause::NoCapacity {
+            instance_type,
+            zones,
+        },
     }
 }
 
@@ -3712,14 +3719,36 @@ mod tests {
         assert_eq!(CAUSES.map(|(noted, _)| noted), SetupCause::ALL);
         for (cause, at_the_boundary) in CAUSES {
             for noted in ["2026-12-24T09:12:00Z", ATTEMPT, "2026-12-24T08:59:59Z"] {
-                let f = tried_for(ARM, ATTEMPT, noted, cause);
+                let f = tried_for(ARM, ATTEMPT, noted, cause.clone());
                 let want = if noted >= ATTEMPT {
-                    SetupCheck::Failed(at_the_boundary)
+                    SetupCheck::Failed(at_the_boundary.clone())
                 } else {
-                    SetupCheck::Retrying(at_the_boundary)
+                    SetupCheck::Retrying(at_the_boundary.clone())
                 };
                 assert_eq!(setup(&f, ARM), want, "{} {noted}", cause.word());
             }
+        }
+    }
+
+    /// D206 W7: a no-capacity note's type and zones reach the boundary as they are, in their order, and
+    /// so does a note that names no zone.
+    #[test]
+    fn a_no_capacity_note_carries_its_type_and_zones_to_the_boundary() {
+        const ATTEMPT: &str = "2026-12-24T09:00:00Z";
+        for zones in [&["us-east-2c", "us-east-2a"][..], &[]] {
+            let zones: Vec<String> = zones.iter().map(|z| z.to_string()).collect();
+            let noted = SetupCause::NoCapacity {
+                instance_type: "g6e.4xlarge".to_string(),
+                zones: zones.clone(),
+            };
+            let want = Cause::NoCapacity {
+                instance_type: "g6e.4xlarge".to_string(),
+                zones,
+            };
+            let f = tried_for(WIN, ATTEMPT, ATTEMPT, noted.clone());
+            assert_eq!(setup(&f, WIN), SetupCheck::Failed(want.clone()));
+            let f = tried_for(WIN, ATTEMPT, "2026-12-24T08:59:59Z", noted);
+            assert_eq!(setup(&f, WIN), SetupCheck::Retrying(want));
         }
     }
 
@@ -3729,15 +3758,15 @@ mod tests {
         const ATTEMPT: &str = "2026-12-24T09:00:00Z";
         const NOTED: &str = "2026-12-24T09:12:00Z";
         for cause in SetupCause::ALL {
-            let f = tried_for(ARM, ATTEMPT, NOTED, cause);
-            let at = parse_time(NOTED).unwrap();
+            let f = tried_for(ARM, ATTEMPT, NOTED, cause.clone());
+            let (at, word) = (parse_time(NOTED).unwrap(), cause.word());
+            let want = RunNote { at, cause };
             assert!(
                 matches!(
                     setup_note(&f.ctx.home, &HostKey::linux_arm64("other")),
-                    SetupNote::Counts(note) if note == RunNote { at, cause }
+                    SetupNote::Counts(note) if note == want
                 ),
-                "{}",
-                cause.word()
+                "{word}"
             );
         }
     }

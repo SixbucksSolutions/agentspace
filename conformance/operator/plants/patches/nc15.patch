@@ -1,0 +1,13 @@
+diff --git a/crates/agentspace-sync/src/provision.rs b/crates/agentspace-sync/src/provision.rs
+index 89d221c..8f12f36 100644
+--- a/crates/agentspace-sync/src/provision.rs
++++ b/crates/agentspace-sync/src/provision.rs
+@@ -836,7 +836,7 @@ fn end_deploy(
+             return end(failed, SetupCause::Deploy);
+         };
+         log.line("deploy", "aws", Some(&operation.reason));
+-        if !capacity::is_no_capacity(&operation.reason) || operation.rollback_failed {
++        if !capacity::is_no_capacity(&operation.reason) {
+             return end(failed, SetupCause::Deploy);
+         }
+         let Some(creation) = &attempt.creation else {

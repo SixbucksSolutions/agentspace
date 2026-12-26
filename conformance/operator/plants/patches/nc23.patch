@@ -1,0 +1,13 @@
+diff --git a/crates/agentspace-hosts/src/runrefused.rs b/crates/agentspace-hosts/src/runrefused.rs
+index c52bd73..2588767 100644
+--- a/crates/agentspace-hosts/src/runrefused.rs
++++ b/crates/agentspace-hosts/src/runrefused.rs
+@@ -120,7 +120,7 @@ impl SetupCause {
+ 
+     /// The cause whose [`sentence`](SetupCause::sentence) is `sentence`, or `None`.
+     fn of_sentence(sentence: &str) -> Option<SetupCause> {
+-        if let Some(rest) = sentence.strip_prefix(NO_CAPACITY) {
++        if let Some(rest) = sentence.strip_prefix(NO_CAPACITY).filter(|_| false) {
+             let rest = rest.strip_suffix('.')?;
+             let (instance_type, zones) = match rest.split_once(' ') {
+                 Some((instance_type, zones)) => (instance_type, zones.split(',').collect()),

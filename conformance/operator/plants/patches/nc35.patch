@@ -1,0 +1,13 @@
+diff --git a/crates/agentspace-sync/src/capacity.rs b/crates/agentspace-sync/src/capacity.rs
+index a6926e7..a1bc10e 100644
+--- a/crates/agentspace-sync/src/capacity.rs
++++ b/crates/agentspace-sync/src/capacity.rs
+@@ -80,7 +80,7 @@ pub(crate) fn remove_own_stack(
+     if !operation.began_since {
+         return kept("The creation began before this try's deploy.");
+     }
+-    if !is_id_of(id, stack) {
++    if !id.starts_with("arn:") {
+         return kept("The creation's event holds no ID of this stack.");
+     }
+     // AWS's own text can hold the ID.

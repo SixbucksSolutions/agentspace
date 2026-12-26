@@ -1,0 +1,12 @@
+diff --git a/crates/agentspace-sync/src/capacity.rs b/crates/agentspace-sync/src/capacity.rs
+index a6926e7..8b09ecf 100644
+--- a/crates/agentspace-sync/src/capacity.rs
++++ b/crates/agentspace-sync/src/capacity.rs
+@@ -32,7 +32,6 @@ use crate::provision::log_reason;
+ /// of the type free.
+ pub(crate) fn is_no_capacity(text: &str) -> bool {
+     text.contains("InsufficientInstanceCapacity")
+-        || text.contains("Insufficient capacity")
+         || text
+             .split_once("We currently do not have sufficient ")
+             .is_some_and(|(_, rest)| {

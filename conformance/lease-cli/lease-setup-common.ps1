@@ -13,7 +13,8 @@ $script:RrLong = 40
 # The one warning line of -Command for -Key, word for word (docs/lease-api.md, Output; D197 W1 to W5). The keys:
 # `note:<word>`, the note's word, where the last try failed and no later one has begun; `old:<word>`, where a later one
 # has begun since; `check:not-listed`, `check:not-approved` and `check:unreadable`, what the driver's check of a pending
-# lease found; and `not-started`, a try that could not be started.
+# lease found; and `not-started`, a try that could not be started. From #0558 (D206 W7) a note's word MAY also be
+# `no-capacity <type>[ <zone>[,<zone>]...]`, the cause and its values as the note holds them.
 function Get-ScWarning {
   param([Parameter(Mandatory)][ValidateSet('get', 'create')][string]$Command, [Parameter(Mandatory)][string]$Key)
   $kind, $word = $Key -split ':', 2
@@ -25,10 +26,17 @@ function Get-ScWarning {
   $steps = 'log', 'record', 'deploy', 'start', 'sync', 'bootstrap', 'gpu', 'place'
   $keeper = "agentspace's keeper can put that right. The lease stays pending; ask again once that is put right."
   $what = if ($word -cin $steps) { "failed at its $word step" } elseif ($word) { $found[$word] }
+  if ($word -clike 'no-capacity *') {
+    $parts = $word.Split(' ')
+    $zones = @(if ($parts.Count -gt 2) { $parts[2].Split(',') })
+    $in = if ($zones.Count -eq 0) { "the host's zone" } elseif ($zones.Count -eq 1) { $zones[0] } else { ($zones[0..($zones.Count - 2)] -join ', ') + ' and ' + $zones[-1] }
+    $what = "found that AWS has no $($parts[1]) host free in $in"
+  }
   $rest = switch -CaseSensitive ($kind) {
     'note' {
       if ($word -ceq 'refused') { "AWS refused a command that sets it up. agentspace's keeper can say why. The lease stays pending; ask again once that is put right." }
       elseif ($word -cin $steps) { "the last try at setting it up $what. agentspace's keeper can say why. The lease stays pending, and a later try can still place it." }
+      elseif ($word -clike 'no-capacity *') { "the last try at setting it up $what. The lease stays pending, and a later try can still place it: run agentspace lease get <id> --wait to start one, at most one every 5 minutes." }
       elseif ($found.ContainsKey($word)) { "the last try at setting it up $what. The lease stays pending." }
     }
     'old' {

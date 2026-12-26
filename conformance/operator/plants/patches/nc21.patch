@@ -1,0 +1,13 @@
+diff --git a/crates/agentspace-sync/src/capacity.rs b/crates/agentspace-sync/src/capacity.rs
+index a6926e7..289ce7a 100644
+--- a/crates/agentspace-sync/src/capacity.rs
++++ b/crates/agentspace-sync/src/capacity.rs
+@@ -46,7 +46,7 @@ pub(crate) fn in_zones(zones: &[String]) -> String {
+     match zones {
+         [] => "the host's zone".to_string(),
+         [zone] => zone.clone(),
+-        [zones @ .., last] => format!("{} and {last}", zones.join(", ")),
++        zones => zones.join(", "),
+     }
+ }
+ 

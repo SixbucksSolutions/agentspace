@@ -17,7 +17,8 @@
 //!   offer the size asked; with none of those, no zone, and no stack is made.
 //! - **Among the candidates, the zone holding the fewest agentspace hosts wins** (Z1), counted from
 //!   one `ec2 describe-instances` made only when there is a candidate; a tie goes to the first zone
-//!   in the byte order of its name.
+//!   in the byte order of its name. A provisioning run tries the others after it, in that same order,
+//!   when AWS has no host free there (D206 W7; [`mod@crate::provision`]).
 //! - **Each read is one call, and its answer is read strictly**: a member missing or not of its
 //!   form fails with `agentspace: Unexpected answer from ec2 <operation>: no <member>.`, which holds
 //!   no part of the answer. A failed call fails as every call does, #0034's sign-in message first.
@@ -25,12 +26,12 @@
 //!   alone.
 
 use std::path::Path;
-use std::time::SystemTime;
 
 use agentspace_driver_ec2::{SIZES, gpu_ladder_on, gpu_of_type, instance_type_on};
 use agentspace_operator_api::{Aws, Call, Failure, Output};
 use serde_json::Value;
 
+use crate::deploy::FailedDeploy;
 use crate::{params, step_failed};
 
 /// The template's own `InstanceType` default (infra/agentspace.yaml, `Parameters.InstanceType`), the
@@ -44,16 +45,10 @@ pub(crate) const TEMPLATE_INSTANCE_TYPE: &str = "m9g.xlarge";
 pub(crate) enum Creation {
     /// Any failure but those below, its message and exit unchanged.
     Failed(Failure),
-    /// `cloudformation deploy` itself failed, for a stack it creates or updates: the step's
-    /// failure, the region and the stack it acted on, where a provisioning run reads AWS's
-    /// reason (D193 X6), and the wall clock's time right before the call, which tells this
-    /// operation's events from an older one's. A person's `deploy` gives the failure alone.
-    Deploy {
-        failure: Failure,
-        region: String,
-        stack: String,
-        started: SystemTime,
-    },
+    /// `cloudformation deploy` itself failed, for a stack it creates or updates: what a provisioning
+    /// run reads AWS's reason with (D193 X6), and tries a creation in another zone with (D206 W7). A
+    /// person's `deploy` gives its failure alone.
+    Deploy(Box<FailedDeploy>),
     /// No zone of the region with a subnet in its network offers the size asked (Z2).
     NoZone(NoZone),
     /// The zone the host is in does not offer the GPU type an update was to give it (D206 G6).
@@ -71,7 +66,8 @@ impl Creation {
     /// [`HostZone::failure`].
     pub(crate) fn into_failure(self) -> Failure {
         match self {
-            Creation::Failed(f) | Creation::Deploy { failure: f, .. } => f,
+            Creation::Failed(f) => f,
+            Creation::Deploy(failed) => failed.failure,
             Creation::NoZone(no_zone) => no_zone.failure(),
             Creation::HostZone(host_zone) => host_zone.failure(),
         }
@@ -212,28 +208,21 @@ pub(crate) fn candidates<'s>(
         .collect()
 }
 
-/// Z1: of `candidates`, in the byte order of their names, the first that holds the fewest of the
-/// `counted` instances' zones; `None` when there is no candidate.
-pub(crate) fn pick<'s>(
+/// Z1: `candidates` in the order they are tried, those that hold the fewest of the `counted`
+/// instances' zones first, and in the byte order of their names where they hold as many.
+pub(crate) fn in_order<'s>(
     candidates: &[(&'s str, &'s str)],
     counted: &[String],
-) -> Option<(&'s str, &'s str)> {
-    let mut sorted = candidates.to_vec();
-    sorted.sort_by(|a, b| a.0.cmp(b.0));
-    let mut best: Option<((&'s str, &'s str), usize)> = None;
-    for candidate in sorted {
-        let n = counted.iter().filter(|z| z.as_str() == candidate.0).count();
-        if best.is_none_or(|(_, least)| n < least) {
-            best = Some((candidate, n));
-        }
-    }
-    best.map(|(chosen, _)| chosen)
+) -> Vec<(&'s str, &'s str)> {
+    let mut ordered = candidates.to_vec();
+    ordered.sort_by_key(|(zone, _)| (counted.iter().filter(|z| z == zone).count(), *zone));
+    ordered
 }
 
 /// The whole decision, pure (Z1, Z2): the (zone, subnet) a creation goes in, or `None` for no zone.
 /// `ladder` is the platform's, `size_asked` the type the deploy would pass, `subnets` the network's
 /// (zone, subnet) pairs, `offerings` the (type, zone) pairs offered, and `counted` the zone of each
-/// agentspace instance counted. The run makes [`candidates`] and [`pick`] apart, so that it counts
+/// agentspace instance counted. The run makes [`candidates`] and [`in_order`] apart, so that it counts
 /// only when there is a candidate.
 #[cfg(test)]
 pub(crate) fn choose<'s>(
@@ -243,7 +232,9 @@ pub(crate) fn choose<'s>(
     offerings: &[(String, String)],
     counted: &[String],
 ) -> Option<(&'s str, &'s str)> {
-    pick(&candidates(ladder, size_asked, subnets, offerings), counted)
+    in_order(&candidates(ladder, size_asked, subnets, offerings), counted)
+        .first()
+        .copied()
 }
 
 /// Every type of `asked` that some zone with a subnet offers, in `asked`'s order, each once: what a
@@ -333,6 +324,33 @@ pub(crate) fn read_counted(aws: &dyn Aws, region: &str) -> Result<Vec<String>, F
 /// .AvailabilityZone`. An answer with no `Reservations` array, a reservation with no `Instances`
 /// array, or an instance with no string zone fails with its member named.
 fn read_zones(aws: &dyn Aws, region: &str, tag_filter: &str) -> Result<Vec<String>, Failure> {
+    let instances = read_instances(aws, region, tag_filter)?;
+    Ok(instances.into_iter().map(|(zone, _)| zone).collect())
+}
+
+/// The zone of `stack`'s instance, and its type when the answer names one, by [`read_zones`]' call in
+/// `region`, the host's. `None` for a stack with no instance.
+pub(crate) fn host_place(
+    aws: &dyn Aws,
+    region: &str,
+    stack: &str,
+) -> Result<Option<(String, Option<String>)>, Failure> {
+    let instances = read_instances(aws, region, &host_tag_filter(stack))?;
+    Ok(instances.into_iter().next())
+}
+
+/// The tag filter of one host's stack.
+fn host_tag_filter(stack: &str) -> String {
+    format!("Name=tag:project,Values={stack}")
+}
+
+/// [`read_zones`]' call and its strict reading, with each instance's `InstanceType` after its zone,
+/// `None` when it is missing or no string.
+fn read_instances(
+    aws: &dyn Aws,
+    region: &str,
+    tag_filter: &str,
+) -> Result<Vec<(String, Option<String>)>, Failure> {
     const OPERATION: &str = "describe-instances";
     let answer = aws
         .call(&Call {
@@ -347,7 +365,7 @@ fn read_zones(aws: &dyn Aws, region: &str, tag_filter: &str) -> Result<Vec<Strin
         .get("Reservations")
         .and_then(Value::as_array)
         .ok_or_else(|| unexpected(OPERATION, "Reservations"))?;
-    let mut zones = Vec::new();
+    let mut read = Vec::new();
     for reservation in reservations {
         let instances = reservation
             .get("Instances")
@@ -363,21 +381,32 @@ fn read_zones(aws: &dyn Aws, region: &str, tag_filter: &str) -> Result<Vec<Strin
                         "Reservations[].Instances[].Placement.AvailabilityZone",
                     )
                 })?;
-            zones.push(zone.to_string());
+            let instance_type = instance.get("InstanceType").and_then(Value::as_str);
+            read.push((zone.to_string(), instance_type.map(str::to_string)));
         }
     }
-    Ok(zones)
+    Ok(read)
 }
 
-/// The subnet and VPC a stack `deploy` creates is given (operator.md, deploy, step 2; D183 Z1 to
-/// Z3), as (subnet, VPC).
+/// One place a creation can go.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(crate) struct Place {
+    /// The zone's name, or `None` for `stack-parameters.json`'s subnet, whose zone it does not name.
+    pub zone: Option<String>,
+    pub subnet: String,
+}
+
+/// The places a stack `deploy` creates can go and its VPC (operator.md, deploy, step 2; D183 Z1 to
+/// Z3), at least one place. **The first is where it goes**; the others are for a provisioning run whose
+/// first has no host free (D206 W7).
 ///
 /// - **`network` `None`**, no network listed for `region`: `stack_parameters`' `SubnetId` and
 ///   `VpcId`, read and checked as before v1.11, and no call is made (Z3).
 /// - **`network` `Some((vpc, subnets))`**, the region's VPC and its (zone, subnet) pairs: one
 ///   offerings read for [`creation_ladder`] and `size_asked`, then, only when there is a candidate,
-///   one count; the chosen zone's subnet and the network's VPC. With no candidate,
-///   [`Creation::NoZone`], and no count is made.
+///   one count; the candidates' subnets, [`in_order`], and the network's VPC. **A zone that offers the
+///   size asked and not the whole ladder MUST NOT be among them when another offers it all**, however
+///   full that one is. With no candidate, [`Creation::NoZone`], and no count is made.
 ///
 /// `region` is the current region (R7), which both reads name, and `network` its network in
 /// `regions.json`, as the creating deploy reads them ([`mod@crate::deploy`]).
@@ -388,28 +417,31 @@ pub(crate) fn creation_placement(
     platform: &str,
     size_asked: &str,
     stack_parameters: &Path,
-) -> Result<(String, String), Creation> {
+) -> Result<(Vec<Place>, String), Creation> {
     let Some((vpc, subnets)) = network else {
-        return Ok(file_pair(stack_parameters)?);
+        let (subnet, vpc) = file_pair(stack_parameters)?;
+        return Ok((vec![Place { zone: None, subnet }], vpc));
     };
     let ladder = creation_ladder(platform, size_asked);
     let asked = asked_types(&ladder, size_asked);
     let offerings = read_offerings(aws, region, &asked)?;
     let candidates = candidates(&ladder, size_asked, subnets, &offerings);
-    let no_zone = || {
-        Creation::NoZone(NoZone {
+    if candidates.is_empty() {
+        return Err(Creation::NoZone(NoZone {
             region: region.to_string(),
             instance_type: size_asked.to_string(),
             offered: offered_types(&asked, subnets, &offerings),
-        })
-    };
-    if candidates.is_empty() {
-        return Err(no_zone());
+        }));
     }
     let counted = read_counted(aws, region)?;
-    // `pick` answers a zone whenever there is a candidate.
-    let (_, subnet) = pick(&candidates, &counted).ok_or_else(no_zone)?;
-    Ok((subnet.to_string(), vpc.to_string()))
+    let places = in_order(&candidates, &counted)
+        .into_iter()
+        .map(|(zone, subnet)| Place {
+            zone: Some(zone.to_string()),
+            subnet: subnet.to_string(),
+        })
+        .collect();
+    Ok((places, vpc.to_string()))
 }
 
 /// D206 G6 for a host that exists: whether the zone it is in offers `instance_type`, the GPU type an
@@ -425,7 +457,7 @@ pub(crate) fn host_zone_offers(
     stack: &str,
     instance_type: &str,
 ) -> Result<(), Creation> {
-    let zones = read_zones(aws, region, &format!("Name=tag:project,Values={stack}"))?;
+    let zones = read_zones(aws, region, &host_tag_filter(stack))?;
     let Some(zone) = zones.into_iter().next() else {
         return Ok(());
     };
@@ -969,7 +1001,13 @@ mod tests {
         let aws = Recording::default();
         assert_eq!(
             creation_placement(&aws, "us-east-2", None, ARM, "m9g.xlarge", &path),
-            Ok((SUBNET_A.to_string(), VPC.to_string()))
+            Ok((
+                vec![Place {
+                    zone: None,
+                    subnet: SUBNET_A.to_string()
+                }],
+                VPC.to_string()
+            ))
         );
         assert!(aws.calls.borrow().is_empty());
         // A file that names neither fails as before v1.11, and still makes no call.
@@ -983,6 +1021,51 @@ mod tests {
             )))
         );
         assert!(aws.calls.borrow().is_empty());
+    }
+
+    fn places(zones: &[(&str, &str)]) -> Vec<Place> {
+        zones
+            .iter()
+            .map(|(zone, subnet)| Place {
+                zone: Some(zone.to_string()),
+                subnet: subnet.to_string(),
+            })
+            .collect()
+    }
+
+    /// D206 W7: the places after the first are the other candidates of the rule that gave it, so a zone
+    /// that offers the size asked alone is none of them while another offers the whole ladder.
+    #[test]
+    fn a_zone_with_the_size_alone_is_no_place_beside_one_with_the_whole_ladder() {
+        let l = ladder(ARM);
+        let subnets = three();
+        let path = Path::new("not-read");
+        let ask = |offerings: &[(String, String)], held: &[&str]| {
+            let aws = Recording::default();
+            aws.offerings.borrow_mut().push(offerings_answer(offerings));
+            aws.instances.borrow_mut().push(instances_answer(held));
+            creation_placement(
+                &aws,
+                "us-east-2",
+                Some((VPC, &subnets)),
+                ARM,
+                "m9g.xlarge",
+                path,
+            )
+            .unwrap()
+            .0
+        };
+        let mut offerings = offered(&l, &["us-east-2a", "us-east-2c"]);
+        offerings.extend(offered(&["m9g.xlarge"], &["us-east-2b"]));
+        let (a, b, c) = (
+            ("us-east-2a", SUBNET_A),
+            ("us-east-2b", SUBNET_B),
+            ("us-east-2c", SUBNET_C),
+        );
+        assert_eq!(ask(&offerings, &["us-east-2a"; 2]), places(&[c, a]));
+        // With no zone that offers it all, every zone with the size is one.
+        let size_alone = offered(&["m9g.xlarge"], &["us-east-2a", "us-east-2b"]);
+        assert_eq!(ask(&size_alone, &[]), places(&[a, b]));
     }
 
     #[test]
@@ -1009,7 +1092,14 @@ mod tests {
                 "m9g.xlarge",
                 &path
             ),
-            Ok((SUBNET_B.to_string(), VPC.to_string()))
+            Ok((
+                places(&[
+                    ("us-east-2b", SUBNET_B),
+                    ("us-east-2c", SUBNET_C),
+                    ("us-east-2a", SUBNET_A)
+                ]),
+                VPC.to_string()
+            ))
         );
         assert_eq!(*aws.calls.borrow(), [OFFERINGS_CALL, COUNT_CALL]);
         assert_eq!(*aws.regions.borrow(), ["us-east-2", "us-east-2"]);

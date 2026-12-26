@@ -1,0 +1,12 @@
+diff --git a/crates/agentspace-sync/src/provision.rs b/crates/agentspace-sync/src/provision.rs
+index 89d221c..b6f0ca8 100644
+--- a/crates/agentspace-sync/src/provision.rs
++++ b/crates/agentspace-sync/src/provision.rs
+@@ -875,6 +875,7 @@ fn end_deploy(
+                 instance_type,
+                 zones: full,
+             };
++            refuse_unoffered_for(ctx, env, at.key, at.log, &[]);
+             return end(Creation::Failed(step_failed(&message)), cause);
+         }
+         // Somebody else can have made a stack of that name since.

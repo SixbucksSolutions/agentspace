@@ -1,0 +1,16 @@
+diff --git a/crates/agentspace-sync/src/provision.rs b/crates/agentspace-sync/src/provision.rs
+index 89d221c..ad013af 100644
+--- a/crates/agentspace-sync/src/provision.rs
++++ b/crates/agentspace-sync/src/provision.rs
+@@ -938,9 +938,8 @@ fn full_host(at: &Failing<'_>, step: &str, passed: Option<&str>) -> Option<Setup
+ /// [`full_host`] for a start and its wait that failed with `failure`, or `None` when that is not for
+ /// want of a free host.
+ fn full_start(at: &Failing<'_>, failure: &Failure) -> Option<SetupCause> {
+-    capacity::is_no_capacity(&failure.message)
+-        .then(|| full_host(at, "start", None))
+-        .flatten()
++    let _ = (at, failure);
++    None
+ }
+ 
+ /// Step 4's end for a deploy that failed (operator.md, provision, step 4): **a creation with no
