@@ -23,11 +23,17 @@ use std::fs;
 use std::sync::Arc;
 
 /// A lab whose one driver is a fake named `ec2`, the EC2 driver's name, which writes each `ready`
-/// lease's alias file and deletes it on release.
+/// lease's alias file and deletes it on release. Each of its projects has a host in the registry, and
+/// the AWS CLI is a stand-in that works, since a `ready` `create` names its host (#0585).
 fn ec2_lab() -> (Lab, Handle) {
     let mut lab = Lab::new();
     let h = lab.fake("ec2");
     h.write_alias_files();
+    lab.know_hosts(&[
+        ("swim", "linux/arm64"),
+        ("swim", "linux/amd64"),
+        ("swimcoach", "linux/arm64"),
+    ]);
     (lab, h)
 }
 

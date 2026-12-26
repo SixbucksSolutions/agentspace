@@ -261,7 +261,7 @@ fn without_os_error(text: &str) -> &str {
 
 /// A host's name as the run's messages name it (operator.md, Messages): its project on
 /// `linux/arm64`, and `<project>.<os>-<arch>` on every other platform.
-fn shown_host(key: &HostKey) -> String {
+pub(crate) fn shown_host(key: &HostKey) -> String {
     key.host_name()
 }
 
@@ -326,7 +326,7 @@ pub(crate) fn take_person_lock_keyed(home: &Path, key: &HostKey) -> Result<RunLo
 /// The state folder the run's leases are in: `AGENTSPACE_STATE_DIR` when the run has it set and
 /// not empty, made full, else `%USERPROFILE%\.agentspace` (operator.md, Environment variables),
 /// the folder whose leases step 9 places.
-fn state_dir_for(ctx: &Context, env: Env<'_>) -> Result<PathBuf, Failure> {
+pub(crate) fn state_dir_for(ctx: &Context, env: Env<'_>) -> Result<PathBuf, Failure> {
     let home = full_home(ctx);
     let home_value = home.clone().into_os_string();
     let var = |name: &str| -> Option<OsString> {
@@ -749,16 +749,54 @@ fn refuse_gpu_held_for(ctx: &Context, env: Env<'_>, key: &HostKey, log: &Log) {
 /// The placing of the plain leases that wait on a host another lease holds, whose GPU setup failed (D206
 /// N3): the EC2 driver's `place_plain_keyed`, logged as step 9 logs its own. **`place_pending` MUST NOT
 /// be called here**: it judges by type, and so would place a GPU lease on a GPU that does not work.
-fn place_plain_for(ctx: &Context, env: Env<'_>, key: &HostKey, log: &Log) {
+fn place_plain_for(
+    ctx: &Context,
+    env: Env<'_>,
+    key: &HostKey,
+    say: &dyn Say,
+    aws: &dyn Aws,
+    log: &Log,
+) {
     let placed = driver_context(ctx, env).and_then(|d| {
         agentspace_driver_ec2::place_plain_keyed(&d, key).map_err(|f| Failure {
             message: format!("agentspace: {}", f.message),
             caller: agentspace_operator_api::CallerFailure::Same,
         })
     });
-    match placed {
-        Ok(placed) => log_placed(log, &placed),
-        Err(f) => log.failed("place", &f),
+    match &placed {
+        Ok(placed) => log_placed(log, placed),
+        Err(f) => log.failed("place", f),
+    }
+    name_placed(ctx, env, key, say, aws, log, &placed);
+}
+
+/// Names the host in the EC2 console when the placing step made a lease `ready` (D210 Y4). A failure is
+/// one warning and [`name_logged`]'s line, and changes nothing of the run.
+fn name_placed(
+    ctx: &Context,
+    env: Env<'_>,
+    key: &HostKey,
+    say: &dyn Say,
+    aws: &dyn Aws,
+    log: &Log,
+    placed: &Result<PendingPlaced, Failure>,
+) {
+    if placed.as_ref().is_ok_and(|p| p.placed > 0) {
+        name_logged(ctx, env, key, say, aws, log);
+    }
+}
+
+/// [`crate::console::name_host`] in a run, whose failure is also `name failed reason=<why>` in its log.
+fn name_logged(
+    ctx: &Context,
+    env: Env<'_>,
+    key: &HostKey,
+    say: &dyn Say,
+    aws: &dyn Aws,
+    log: &Log,
+) {
+    if let Err(why) = crate::console::name_host(ctx, env, key, say, aws) {
+        log.line("name", "failed", Some(why.text()));
     }
 }
 
@@ -835,6 +873,7 @@ fn place_and_record(
     home: &Path,
     project: &str,
     say: &dyn Say,
+    aws: &dyn Aws,
     log: &Log,
     full: Option<&Fingerprint>,
 ) {
@@ -844,6 +883,7 @@ fn place_and_record(
         home,
         &HostKey::linux_arm64(project),
         say,
+        aws,
         log,
         full,
     );
@@ -862,6 +902,7 @@ fn place_and_record_for(
     home: &Path,
     key: &HostKey,
     say: &dyn Say,
+    aws: &dyn Aws,
     log: &Log,
     full: Option<&Fingerprint>,
 ) -> bool {
@@ -877,6 +918,8 @@ fn place_and_record_for(
             ));
         }
     }
+    // Before the success, which is the last thing a run writes: no program sees it (pin P24).
+    name_placed(ctx, env, key, say, aws, log, &placed);
     if succeeded(&placed) {
         record_success_for(home, key, log, full);
     }
@@ -895,12 +938,13 @@ fn finish_full_run(
     home: &Path,
     key: &HostKey,
     say: &dyn Say,
+    aws: &dyn Aws,
     log: &Log,
     now_print: &Result<Fingerprint, NoFingerprint>,
     resynced: bool,
 ) -> bool {
     let full = now_print.as_ref().ok().filter(|_| resynced);
-    place_and_record_for(ctx, env, home, key, say, log, full)
+    place_and_record_for(ctx, env, home, key, say, aws, log, full)
 }
 
 /// Whether step 9 failed, by its result, for the run's note (D197 W1): the call as a whole, or the
@@ -1104,6 +1148,7 @@ pub(crate) fn run_keyed(
         }
     };
     log.line_with("deploy", "done", type_field.as_deref(), None);
+    name_logged(ctx, env, key, say, aws, &log);
 
     // Step 5: start and wait, with no push, on the host's platform. A host's deadline hint names
     // its own operator alias, which the step is given (operator.md, From the command line, "What a
@@ -1191,7 +1236,7 @@ pub(crate) fn run_keyed(
     );
 
     // Step 9, and the run's success when it succeeded, with its fingerprint (D162 Q2).
-    let unplaced = finish_full_run(ctx, env, &home, key, say, &log, &now_print, resynced);
+    let unplaced = finish_full_run(ctx, env, &home, key, say, aws, &log, &now_print, resynced);
 
     // Step 10: the sign-in line, only for a host that was not ready. From v0.08 a host runs only
     // while its project holds a live lease (D56), so the sign-ins are made under one (pin P20). A
@@ -1272,7 +1317,7 @@ fn set_gpu_up(
     if let Err(stop) = set {
         if matches!(stop, gpu::Stop::Held(_)) {
             refuse_gpu_held_for(ctx, env, key, log);
-            place_plain_for(ctx, env, key, log);
+            place_plain_for(ctx, env, key, reach.say, reach.aws, log);
         }
         return Err(stop.failure());
     }
@@ -1455,7 +1500,7 @@ fn start_quickly(
         &format!("Recorded the host of '{}' as ready.", shown_host(key)),
         None,
     );
-    let unplaced = place_and_record_for(ctx, env, home, key, say, log, None);
+    let unplaced = place_and_record_for(ctx, env, home, key, say, aws, log, None);
     settle_note(home, key, unplaced, log);
     log.line("run", "done", None);
     Ok(true)
@@ -2220,6 +2265,7 @@ mod tests {
                     &home,
                     &key,
                     &Warnings::default(),
+                    &NoCall,
                     &log,
                     &Ok(full_print()),
                     resynced,
@@ -2932,7 +2978,7 @@ mod tests {
         let path = dir.path().join("provision.log");
         let log = open_log(&path).unwrap();
         let say = Warnings::default();
-        place_and_record(&ctx, &no_env, &home, BOX_PROJECT, &say, &log, None);
+        place_and_record(&ctx, &no_env, &home, BOX_PROJECT, &say, &NoCall, &log, None);
         drop(log);
         let hosts = read_hosts(&home).unwrap();
         let record = agentspace_hosts::host_for(&hosts, BOX_PROJECT)
@@ -3050,6 +3096,85 @@ mod tests {
                 .state,
             HostState::Failed
         );
+    }
+
+    /// An `aws` that no part under test may call: where no lease becomes `ready`, no host is named.
+    struct NoCall;
+
+    impl Aws for NoCall {
+        fn call(
+            &self,
+            call: &agentspace_operator_api::Call,
+        ) -> Result<serde_json::Value, agentspace_operator_api::AwsError> {
+            panic!("No call was expected: {} {}", call.service, call.operation);
+        }
+    }
+
+    /// The placing step names its host when it made a lease `ready`, and only then (D210 Y4): not when it
+    /// placed none, answered or left every one, or failed as a whole. A whole run that places a lease
+    /// needs a certificate authority, so it is checked in tests/provision_success.rs, on Windows.
+    #[test]
+    fn placing_names_the_host_only_when_a_lease_became_ready() {
+        let placed = |placed| {
+            Ok(PendingPlaced {
+                placed,
+                unplaced: Vec::new(),
+                stable_alias: None,
+            })
+        };
+        let failed = Err(Failure {
+            message: "agentspace: No.".to_string(),
+            caller: agentspace_operator_api::CallerFailure::Same,
+        });
+        for (what, result, named) in [
+            ("One lease", placed(1), true),
+            ("Three leases", placed(3), true),
+            ("None", placed(0), false),
+            ("Failed", failed, false),
+        ] {
+            for answer in [
+                Ok(serde_json::Value::Null),
+                Err(agentspace_operator_api::AwsError::Failed("No.".to_string())),
+            ] {
+                let dir = Scratch::new("name-placed");
+                let ctx = crate::tests::ctx_in(dir.path());
+                let home = full_home(&ctx);
+                legacy(&home);
+                agentspace_hosts::set_instance(
+                    &home,
+                    BOX_PROJECT,
+                    Some("i-1234567890abcdef0"),
+                    Some("m9g.xlarge"),
+                )
+                .unwrap();
+                let path = dir.path().join("provision.log");
+                let log = open_log(&path).unwrap();
+                let say = Warnings::default();
+                let fails = answer.is_err();
+                let aws = Events {
+                    answer,
+                    calls: std::cell::RefCell::default(),
+                };
+                let key = HostKey::linux_arm64(BOX_PROJECT);
+                name_placed(&ctx, &no_env, &key, &say, &aws, &log, &result);
+                drop(log);
+                let calls = aws.calls.into_inner();
+                assert_eq!(calls.len(), usize::from(named), "{what}: {calls:?}");
+                assert!(calls.iter().all(|c| c.contains("create-tags")), "{calls:?}");
+                let lines: Vec<String> = std::fs::read_to_string(&path)
+                    .unwrap()
+                    .lines()
+                    .map(|l| l.split_once(' ').unwrap().1.to_string())
+                    .collect();
+                let warnings = say.0.into_inner();
+                if named && fails {
+                    assert_eq!(lines, ["name failed reason=AWS refused the call"], "{what}");
+                    assert_eq!(warnings.len(), 1, "{what}");
+                } else {
+                    assert!(lines.is_empty() && warnings.is_empty(), "{what}: {lines:?}");
+                }
+            }
+        }
     }
 
     /// An `aws` that answers every call with `answer` and records each.
@@ -3304,6 +3429,7 @@ mod tests {
             &home,
             &HostKey::linux_arm64(BOX_PROJECT),
             &Warnings::default(),
+            &NoCall,
             &log,
             &now_print,
             resynced,
@@ -3441,7 +3567,7 @@ mod tests {
         let path = dir.path().join("provision.log");
         let log = open_log(&path).unwrap();
         let say = Warnings::default();
-        place_and_record(&ctx, &no_env, &home, BOX_PROJECT, &say, &log, None);
+        place_and_record(&ctx, &no_env, &home, BOX_PROJECT, &say, &NoCall, &log, None);
         drop(log);
         let text = std::fs::read_to_string(&path).unwrap();
         assert!(text.contains(" place failed reason="), "{text}");

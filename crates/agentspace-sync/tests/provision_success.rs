@@ -309,6 +309,25 @@ fn a_run_that_placed_its_pending_lease_records_its_success_after_placing_it() {
             lease.contains("\"state\":\"ready\"") && !lease.contains("\"state\":\"pending\""),
             "The lease MUST be placed `ready` before the run's success is recorded",
         );
+        // The host is named after the deploy, and again once a lease is `ready` (D210 Y4).
+        let named: Vec<Vec<String>> = rig
+            .log()
+            .calls("aws")
+            .iter()
+            .filter(|c| c.args.get(1).map(String::as_str) == Some("create-tags"))
+            .map(|c| c.args[6..].to_vec())
+            .collect();
+        let want = svec(&[
+            "--resources",
+            ID2,
+            "--tags",
+            &format!("Key=Name,Value=agentspace - project: {PROJECT} - Linux/arm64 - host-001"),
+            "Key=agentspace,Value=true",
+        ]);
+        rig.check(
+            named == [want.clone(), want],
+            &format!("The run MUST name its host after its deploy and after placing: {named:?}"),
+        );
         let success = check_success_recorded(rig);
         let placed_at = lines.first().map_or(0, |l| l.time);
         rig.check(

@@ -245,7 +245,7 @@ fn a_windows_deploy_goes_on_to_sync_over_the_hosts_alias() {
         );
         rig.same_list(
             "The first call of sync's start-and-wait, for the instance the stack made",
-            &log.calls("aws")[4].args,
+            &log.calls("aws")[5].args,
             &describe_instances_args(ID2),
         );
     });

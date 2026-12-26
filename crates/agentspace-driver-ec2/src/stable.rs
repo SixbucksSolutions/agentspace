@@ -45,8 +45,9 @@ pub fn stable_lease(record: &Record) -> StableLease<'_> {
 
 /// The number of `project`'s stable alias on `platform`, as the project list under `home` gives it. A
 /// list that cannot be read or is not valid is [`StableNumber::Unreadable`], and so is one with no
-/// `home` to read it under. A missing list lists nothing.
-fn number_in_list(home: Option<&Path>, project: &str, platform: &str) -> StableNumber {
+/// `home` to read it under. A missing list lists nothing. A host's name in the EC2 console is given the
+/// same number ([`crate::console_name`]).
+pub(crate) fn number_in_list(home: Option<&Path>, project: &str, platform: &str) -> StableNumber {
     match home.map(read_projects) {
         Some(Ok(list)) => platform_place(&list, project, platform)
             .map_or(StableNumber::NotListed, StableNumber::Listed),

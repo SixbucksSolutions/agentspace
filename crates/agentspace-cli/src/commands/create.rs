@@ -21,7 +21,7 @@ use super::show::{Wait, show, wait_bound};
 use super::sign_in;
 use super::support::{
     Purpose, alias_of, check_value, context, driver_failure, failed, flag, keep_stable,
-    lease_document_is_valid, paths, state_dir, store_error, unwritable_why,
+    lease_document_is_valid, name_host, paths, state_dir, store_error, unwritable_why,
 };
 use crate::parse::WAIT;
 use crate::quote::escape_controls;
@@ -509,6 +509,10 @@ fn create_once(
         );
     }
     drop(held);
+    // With the lock let go, since the call can take seconds (D210 Y4). Its failure fails no `create`.
+    if ready && let Some(record) = next.leases.last() {
+        name_host(world, &paths, dir, record);
+    }
     Ok((doc, checked))
 }
 

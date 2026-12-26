@@ -133,8 +133,9 @@ fn an_update_records_the_type_the_stack_holds_after_it_and_keeps_the_old_one_unt
             &describe_stacks_args(&stack),
         );
         rig.check(
-            aws[3].args.get(1).map(String::as_str) == Some("describe-instances"),
-            "deploy MUST make no AWS call that it did not before v0.09: the one read gives the instance ID and the type (pin P23)",
+            aws[3].args.get(1).map(String::as_str) == Some("create-tags")
+                && aws[4].args.get(1).map(String::as_str) == Some("describe-instances"),
+            "deploy MUST make no AWS call that it did not before v0.09, but the one that names the host (D210): the one read gives the instance ID and the type (pin P23)",
         );
         // A deploy that passes no InstanceType writes nothing to the record at step 4: the type
         // is kept until the read-back (pin P30).

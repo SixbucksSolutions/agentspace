@@ -225,7 +225,8 @@ impl Driver for Fake {
 /// `AGENTSPACE_SSH_CMD` names a [`Tripwire`] in it, which fails a test whose command starts an ssh
 /// the test did not name ([`Env::quiet_ssh`] and [`Env::name_ssh`] name one; D172 K7), and
 /// `AGENTSPACE_AWS_CMD` names one for the AWS CLI, which no command here starts, since the fake driver
-/// answers its sign-in check itself (#0502). They are the first fields, so that they are checked
+/// answers its sign-in check itself (#0502): only console_name.rs names a stand-in, for the call that a
+/// `ready` `create` of the driver named `ec2` makes (#0585). They are the first fields, so that they are checked
 /// before the folder they record in is removed.
 struct Env {
     tripwire: Tripwire,
@@ -1261,6 +1262,8 @@ fn the_operator_program_is_agentspace_provision_cmd_made_full() {
 mod touch;
 
 mod board;
+/// The name a `ready` `create` gives its host in the console (E1.15-T02-S14, #0585).
+mod console_name;
 /// The lease CLI's `--gpu` (E1.15-T01-S01, #0544).
 mod gpu;
 /// The project check (E1.13-T01-S07, #0515).

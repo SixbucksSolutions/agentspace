@@ -182,9 +182,18 @@ impl AwsStandIn {
         self.lines("starts.txt").len()
     }
 
-    /// The arguments its last start got.
+    /// The arguments its last start got. The Windows stand-in records an argument as `cmd.exe` got it,
+    /// in quotes when it holds a space, `=` or `,`, so one pair is taken off there.
     pub fn args(&self) -> Vec<String> {
-        self.lines("args.txt")
+        let mut args = self.lines("args.txt");
+        if cfg!(windows) {
+            for arg in &mut args {
+                if let Some(bare) = arg.strip_prefix('"').and_then(|a| a.strip_suffix('"')) {
+                    *arg = bare.to_owned();
+                }
+            }
+        }
+        args
     }
 
     /// The process ID on Unix of one that hangs, or of the process that one that lingers left.

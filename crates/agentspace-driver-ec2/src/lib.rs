@@ -23,6 +23,7 @@
 
 #![forbid(unsafe_code)]
 
+pub mod console_name;
 mod host;
 #[cfg(test)]
 #[path = "../tests/common/look.rs"]

@@ -185,8 +185,11 @@ pub(crate) fn host_stack_keyed(
     aws: &dyn Aws,
     seams: &Seams,
 ) -> Result<String, Failure> {
-    host_stack_creating(ctx, ca_env, key, platform, instance_type, say, aws, seams)
-        .map_err(Creation::into_failure)
+    let id = host_stack_creating(ctx, ca_env, key, platform, instance_type, say, aws, seams)
+        .map_err(Creation::into_failure)?;
+    // The host's name in the EC2 console, whose failure warns and fails nothing (D210 Y4).
+    let _ = crate::console::name_host(ctx, &crate::PROCESS_ENV, key, say, aws);
+    Ok(id)
 }
 
 /// [`host_stack_keyed`], whose creation that finds no zone of the region to put the host in (D183

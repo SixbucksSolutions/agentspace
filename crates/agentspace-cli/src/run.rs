@@ -27,8 +27,9 @@ pub struct Outcome {
     /// a line and a line feed for each warning (lease-api.md, Output): from v1.0-T00, for a
     /// `create`, `renew` or `release` that could not update its project's stable alias (pin
     /// S-WARN), from v1.08, after it, for a `renew` or `touch` that could not reach the lease's
-    /// host (D172 K6), and from v1.13, for a `project create` whose project has no usable GitHub token
-    /// (D191 P6).
+    /// host (D172 K6), from v1.13, for a `project create` whose project has no usable GitHub token
+    /// (D191 P6), and from v1.15, last, for a `create` that could not name its lease's host in the
+    /// console (#0585).
     pub stderr: Vec<u8>,
     /// The subcommand the run reached, which a failure to write stdout names in its message.
     pub sub: Option<Sub>,
@@ -45,8 +46,8 @@ thread_local! {
     static SILENT: Cell<bool> = const { Cell::new(false) };
     /// The warning lines a run raised, in order and without their line feeds: from v1.0-T00,
     /// S-WARN's line when a project's stable alias could not be updated, from v1.08 the line of
-    /// a host that could not be reached, and from v1.13 `project create`'s line on a GitHub token that
-    /// is missing. Emptied when a run starts.
+    /// a host that could not be reached, from v1.13 `project create`'s line on a GitHub token that
+    /// is missing, and from v1.15 `create`'s line on a host it could not name. Emptied when a run starts.
     static WARNINGS: RefCell<Vec<String>> = const { RefCell::new(Vec::new()) };
 }
 
@@ -272,7 +273,7 @@ pub(crate) fn execute_with(args: &[OsString], world: &World<'_>, runner: Runner<
             let mut stdout = value.to_string().into_bytes();
             stdout.push(b'\n');
             // Neither a failed write of the stable alias (pin S-WARN) nor a host that could not be
-            // reached fails a command: the exit code and the document stay as they are, and each
+            // reached or named fails a command: the exit code and the document stay as they are, and each
             // one's warning line goes to stderr, in the order they were raised.
             Outcome {
                 exit_code: 0,

@@ -248,6 +248,8 @@ struct FakeAws {
     start: RefCell<Result<Value, AwsError>>,
     /// `cloudformation describe-stack-events`' answer.
     events: RefCell<Result<Value, AwsError>>,
+    /// `ec2 create-tags`' answer, which names a host (D210).
+    tags: RefCell<Result<Value, AwsError>>,
 }
 
 impl Default for FakeAws {
@@ -275,6 +277,7 @@ impl Default for FakeAws {
             image: RefCell::new(Ok(json!({"Parameter": {"Value": "ami-0a0a0a0a"}}))),
             start: RefCell::new(Err(AwsError::Failed("unexpected call".into()))),
             events: RefCell::new(Err(AwsError::Failed("unexpected call".into()))),
+            tags: RefCell::new(Ok(Value::Null)),
         }
     }
 }
@@ -304,6 +307,7 @@ impl Aws for FakeAws {
             ("ssm", "get-parameter") => self.image.borrow().clone(),
             ("ec2", "start-instances") => self.start.borrow().clone(),
             ("cloudformation", "describe-stack-events") => self.events.borrow().clone(),
+            ("ec2", "create-tags") => self.tags.borrow().clone(),
             ("ssm", "get-command-invocation") => Ok(json!({
                 "Status": "Success",
                 "StandardOutputContent": format!("{}\n", self.answer.borrow())
@@ -1160,10 +1164,15 @@ fn deploy_passes_its_arguments_in_order_then_refreshes_the_cache_and_syncs() {
         "cloudformation describe-stacks [json] --stack-name | agentspace-host-swimcoach"
     );
     // The old cache was deleted, so sync read the new one and asked the stack nothing more.
-    assert!(calls[3].starts_with("ec2 describe-instances"));
+    // Before it, the host is named in the console (D210): this home has no project list.
+    assert_eq!(
+        calls[3],
+        "ec2 create-tags [checked] --resources | i-1234567890abcdef0 | --tags | Key=agentspace,Value=true"
+    );
     assert!(calls[4].starts_with("ec2 describe-instances"));
+    assert!(calls[5].starts_with("ec2 describe-instances"));
     // Then sync's patch wait.
-    assert_eq!(patch_calls(&calls[5..]), PATCH_CHECK.to_vec());
+    assert_eq!(patch_calls(&calls[6..]), PATCH_CHECK.to_vec());
     assert!(std::fs::read(&template).unwrap() == crate::embedded::TEMPLATE);
     // swimcoach's record holds the ID the stack gave, and the retired cache is never written.
     assert_eq!(w.box_instance_id().as_deref(), Some(ID));
@@ -2036,6 +2045,10 @@ mod host_deploy_and_provision {
     const PROJECT: &str = "example";
     const STACK: &str = "agentspace-host-example";
 
+    /// The call that names a host whose project the list does not have, as [`FakeAws`] records it: the
+    /// tag `agentspace` alone (D210 Y2).
+    const TAGGED: &str = "ec2 create-tags [checked] --resources | i-1234567890abcdef0 | --tags | Key=agentspace,Value=true";
+
     fn missing() -> Result<Value, AwsError> {
         Err(AwsError::Failed(
             "An error occurred (ValidationError): Stack with id x does not exist".into(),
@@ -2123,7 +2136,7 @@ mod host_deploy_and_provision {
              ImageId=ami-0a0a0a0a"
         )));
         assert!(!calls[2].contains("InstanceType") && !calls[2].contains("NAME"));
-        assert_eq!(calls.len(), 4);
+        assert_eq!(calls[4..], [TAGGED]);
         assert!(w.ca_checked.get());
         let r = record(&w, PROJECT);
         assert_eq!(r.instance_id.as_deref(), Some(ID));
@@ -2228,7 +2241,7 @@ mod host_deploy_and_provision {
                  SubnetId=SUBNET_Y | VpcId=VPC_X | HostName={stack} | CaPublicKey=ssh-ed25519 AAAAcakey | \
                  ImageId=ami-0a0a0a0a{extras} | InstanceType=m8a.xlarge"
             )), "{}", calls[2]);
-            assert_eq!(calls.len(), 4);
+            assert_eq!(calls[4..], [TAGGED]);
             assert!(
                 say.lines().iter().all(|l| !l.contains("ami-")),
                 "{:?}",
@@ -2371,7 +2384,7 @@ mod host_deploy_and_provision {
                 calls[2].contains(" | SubnetId=SUBNET_Y | VpcId=VPC_X | "),
                 "{instance_type:?}"
             );
-            assert_eq!(calls.len(), 4, "{instance_type:?}");
+            assert_eq!(calls[4..], [TAGGED], "{instance_type:?}");
         }
     }
 
@@ -2565,6 +2578,7 @@ mod host_deploy_and_provision {
                     "ssm get-parameter us-east-1",
                     "cloudformation deploy us-east-1",
                     "cloudformation describe-stacks us-east-1",
+                    "ec2 create-tags us-east-1",
                 ]
             );
             // us-east-1a holds the one instance counted: us-east-1b's subnet, the network's VPC.
@@ -2630,7 +2644,8 @@ mod host_deploy_and_provision {
             aws.counted = counted(&["us-east-2a"; 6]);
             deploy_of(&w, &aws, &FakeSay::default()).unwrap();
             assert!(aws.regions().iter().all(|c| c.ends_with(" us-east-2")));
-            assert_eq!(aws.regions().len(), 6);
+            assert_eq!(aws.regions().len(), 7);
+            assert_eq!(aws.inner.calls()[6], TAGGED);
             assert!(
                 aws.inner.calls()[4]
                     .contains(&format!(" | SubnetId={SUBNET_2B} | VpcId={VPC_2} | "))
@@ -2732,6 +2747,7 @@ mod host_deploy_and_provision {
                         format!("cloudformation describe-stacks {region}"),
                         format!("cloudformation deploy {region}"),
                         format!("cloudformation describe-stacks {region}"),
+                        format!("ec2 create-tags {region}"),
                     ]
                 );
                 assert!(
@@ -3217,7 +3233,7 @@ mod host_deploy_and_provision {
                         "ec2 describe-instance-type-offerings [json] --location-type | availability-zone | --filters | Name=instance-type,Values=g6.4xlarge".to_string(),
                     ]
                 );
-                assert_eq!(calls.len(), 5);
+                assert_eq!(calls[5..], [TAGGED]);
                 assert!(calls[3].ends_with(" | --parameter-overrides | InstanceType=g6.4xlarge"));
                 assert!(aws.regions.borrow().iter().all(|r| r == "us-east-1"));
             }
@@ -3291,7 +3307,7 @@ mod host_deploy_and_provision {
                     );
                     gpu_stack(&w, &key, &aws, instance_type).unwrap();
                     assert!(!aws.calls().iter().any(|c| is_zone_read(c)));
-                    assert_eq!(aws.calls().len(), 3, "{instance_type:?}");
+                    assert_eq!(aws.calls()[3..], [TAGGED], "{instance_type:?}");
                 }
             }
 
@@ -3773,6 +3789,158 @@ mod host_deploy_and_provision {
             log_lines(&w).last(),
             Some(&format!("start failed reason={VCPU_START}"))
         );
+    }
+
+    /// The host's name in the console after a deploy (docs/operator.md, "The host's name in the EC2
+    /// console"; D210; E1.15-T02-S14, #0585). What the tags hold is checked in
+    /// agentspace-driver-ec2/tests/console_name.rs; the region of the call is in the pins of `region`.
+    mod console_name {
+        use super::*;
+
+        /// The call for a listed `PROJECT`'s `linux/arm64` host.
+        const NAMED: &str = "ec2 create-tags [checked] --resources | i-1234567890abcdef0 | --tags | Key=Name,Value=agentspace - project: example - Linux/arm64 - host-001 | Key=agentspace,Value=true";
+
+        /// The warning's one line.
+        fn warned(why: &str) -> String {
+            format!(
+                "warning: agentspace: The name of the host of 'example' in the EC2 console could not be set: {why}; its next deploy or ready lease sets it."
+            )
+        }
+
+        /// Each failure of the call, with an ID in what AWS said, and its reason.
+        fn failures() -> [(AwsError, &'static str); 3] {
+            [
+                (
+                    AwsError::Failed(format!("UnauthorizedOperation on {ID}")),
+                    "AWS refused the call",
+                ),
+                (AwsError::SignIn, "the AWS sign-in has expired"),
+                (
+                    AwsError::CannotRun(format!("agentspace: Could not run {ID}.")),
+                    "the AWS CLI could not be started",
+                ),
+            ]
+        }
+
+        /// A listed `PROJECT` with a `ready` host.
+        fn world(name: &str) -> World {
+            let w = with_ca(World::new(name).with_deploy_files());
+            w.seed_registry(None, &[(PROJECT, HostState::Ready)]);
+            std::fs::write(
+                home(&w).join(".agentspace").join("projects.json"),
+                r#"{"version":0,"projects":[{"name":"example","approved":"2026-11-20"}]}"#,
+            )
+            .unwrap();
+            w
+        }
+
+        fn deploy_host(w: &World, aws: &ScriptedAws, say: &FakeSay) -> Result<String, Failure> {
+            w.run(|seams| {
+                crate::deploy::host_stack(&w.ctx, &CaEnv::default(), PROJECT, None, say, aws, seams)
+            })
+        }
+
+        /// A stand-in whose start fails, so a full run ends at step 5, after its deploy.
+        fn until_start() -> ScriptedAws {
+            let aws = ScriptedAws::new(vec![status("UPDATE_COMPLETE"), outputs()]);
+            *aws.inner.describe.borrow_mut() = Err(AwsError::Failed("no such instance".into()));
+            aws
+        }
+
+        fn tags(aws: &ScriptedAws) -> Vec<String> {
+            aws.calls()
+                .into_iter()
+                .filter(|c| c.starts_with("ec2 create-tags"))
+                .collect()
+        }
+
+        /// A deploy that creates the stack and one that updates it name the host once, last, and say
+        /// nothing of it.
+        #[test]
+        fn a_deploy_that_succeeded_names_its_host() {
+            for first in [missing(), status("UPDATE_COMPLETE")] {
+                let w = world("name-deploy");
+                let (aws, say) = (ScriptedAws::new(vec![first, outputs()]), FakeSay::default());
+                assert_eq!(deploy_host(&w, &aws, &say).unwrap(), ID);
+                assert_eq!(aws.calls().last().unwrap(), NAMED);
+                assert_eq!(tags(&aws).len(), 1);
+                assert!(say.lines().iter().all(|l| l.starts_with("progress: ")));
+            }
+        }
+
+        /// A deploy whose call fails has succeeded all the same, with one warning that holds nothing of
+        /// AWS's.
+        #[test]
+        fn a_deploy_whose_host_cannot_be_named_succeeds_with_one_warning() {
+            for (error, why) in failures() {
+                let w = world("name-deploy-fails");
+                let aws = ScriptedAws::new(vec![status("UPDATE_COMPLETE"), outputs()]);
+                *aws.inner.tags.borrow_mut() = Err(error);
+                let say = FakeSay::default();
+                assert_eq!(deploy_host(&w, &aws, &say).unwrap(), ID, "{why}");
+                assert_eq!(say.lines().last(), Some(&warned(why)));
+                assert_eq!(tags(&aws).len(), 1, "No second try: {why}");
+                let r = record(&w, PROJECT);
+                assert_eq!(r.instance_id.as_deref(), Some(ID));
+            }
+        }
+
+        /// A deploy that failed names nothing, a person's or a run's.
+        #[test]
+        fn a_deploy_that_failed_names_nothing() {
+            let refused = || {
+                let mut aws = ScriptedAws::new(vec![status("UPDATE_COMPLETE")]);
+                aws.deploy = Err(AwsError::Failed("boom".into()));
+                aws
+            };
+            let (w, aws) = (world("name-refused"), refused());
+            deploy_host(&w, &aws, &FakeSay::default()).unwrap_err();
+            assert_eq!(tags(&aws), Vec::<String>::new());
+            let (w, aws) = (world("name-refused-run"), refused());
+            provision(&w, &aws, &FakeSay::default()).unwrap_err();
+            assert_eq!(tags(&aws), Vec::<String>::new());
+        }
+
+        /// A full run names its host once its deploy is done, before it starts it, and logs nothing of
+        /// it.
+        #[test]
+        fn a_runs_deploy_names_its_host_and_logs_nothing_of_it() {
+            let (w, aws) = (world("name-run"), until_start());
+            provision(&w, &aws, &FakeSay::default()).unwrap_err();
+            assert_eq!(tags(&aws), [NAMED]);
+            let calls = aws.calls();
+            let at = |head: &str| calls.iter().position(|c| c.starts_with(head));
+            assert!(at("ec2 create-tags") < at("ec2 describe-instances"));
+            let lines = log_lines(&w);
+            assert!(lines.contains(&"deploy done".to_owned()), "{lines:?}");
+            assert!(!lines.iter().any(|l| l.starts_with("name ")), "{lines:?}");
+        }
+
+        /// A run whose call fails goes on to its next step, with the one warning and one log line.
+        #[test]
+        fn a_run_whose_host_cannot_be_named_goes_on_and_logs_why() {
+            for (error, why) in failures() {
+                let (w, aws) = (world("name-run-fails"), until_start());
+                *aws.inner.tags.borrow_mut() = Err(error);
+                let say = FakeSay::default();
+                let f = provision(&w, &aws, &say).unwrap_err();
+                assert_eq!(f.message, "agentspace: no such instance", "{why}");
+                assert_eq!(
+                    log_lines(&w)[2..],
+                    [
+                        "deploy done".to_owned(),
+                        format!("name failed reason={why}"),
+                        "start failed reason=no such instance".to_owned(),
+                    ]
+                );
+                let warnings: Vec<String> = say
+                    .lines()
+                    .into_iter()
+                    .filter(|l| l.starts_with("warning: "))
+                    .collect();
+                assert_eq!(warnings, [warned(why)]);
+            }
+        }
     }
 
     /// The lines of the host `key`'s `provision.log`, each without its time.
@@ -6327,12 +6495,9 @@ mod host_deploy_and_provision {
             let at_deploy = aws.at("cloudformation deploy");
             let text = at_deploy.hosts.unwrap();
             assert!(!text.contains("instance_type"), "{text}");
-            assert!(
-                aws.calls()
-                    .last()
-                    .unwrap()
-                    .starts_with("cloudformation describe-stacks")
-            );
+            let calls = aws.calls();
+            assert!(calls[calls.len() - 2].starts_with("cloudformation describe-stacks"));
+            assert_eq!(calls[calls.len() - 1], TAGGED);
             let r = record(&w, PROJECT);
             assert_eq!(r.instance_type.as_deref(), Some("m9g.xlarge"));
             assert_eq!(r.instance_id.as_deref(), Some(ID));

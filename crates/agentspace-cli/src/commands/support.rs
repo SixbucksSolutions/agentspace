@@ -517,6 +517,28 @@ pub fn keep_stable(
     }
 }
 
+/// Names the host of `lease`, a lease that `create` has just recorded `ready`, in the EC2 console
+/// (docs/operator.md, "The host's name in the EC2 console"; D210; #0585). Only a lease of the EC2 driver
+/// has such a host. **The lease state lock MUST NOT be held**, since the call can take its whole
+/// [`BOUND`](agentspace_driver_ec2::console_name::BOUND). A failure fails nothing: it raises one line,
+/// and the command's exit code, document and records stay as they are. `state_dir` is the folder the
+/// lease is recorded in.
+pub fn name_host(world: &World<'_>, paths: &Paths, state_dir: &Path, lease: &Record) {
+    use agentspace_driver_ec2::console_name::{BOUND, Named, create_warning, name_within};
+    if !agentspace_driver_ec2::is_ec2_lease(lease) {
+        return;
+    }
+    let key = agentspace_hosts::HostKey::new(&lease.project, &lease.platform);
+    let host = Named {
+        home: paths.home(),
+        state_dir: Some(state_dir),
+        key: &key,
+    };
+    if let Err(why) = name_within(&host, world.var, BOUND) {
+        crate::run::warn(create_warning(why));
+    }
+}
+
 /// A lease's host alias: `agentspace-<project>-<first 8 hex digits of id>` (lease-api.md, Fields).
 pub fn alias_of(project: &str, id: &str) -> String {
     format!("agentspace-{project}-{}", id.get(..8).unwrap_or(id))

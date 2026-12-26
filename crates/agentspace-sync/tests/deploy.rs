@@ -65,6 +65,23 @@ fn deploy_args(rig: &Rig) -> Vec<String> {
     v
 }
 
+/// The call that names swimcoach's host in the console, whose project this rig does not list, so it
+/// has the tag `agentspace` alone (operator.md, "The host's name in the EC2 console"; D210; #0585).
+fn name_args() -> Vec<String> {
+    svec(&[
+        "ec2",
+        "create-tags",
+        "--region",
+        "us-east-2",
+        "--output",
+        "json",
+        "--resources",
+        ID2,
+        "--tags",
+        "Key=agentspace,Value=true",
+    ])
+}
+
 /// Nothing was started but the host's existence check, `cloudformation describe-stacks` of
 /// `agentspace-host-swimcoach`, which comes before step 1 (D111): one for each `deploy` the rig's
 /// child has run.
@@ -105,13 +122,14 @@ fn deploy_makes_its_calls_in_order_and_runs_sync_last() {
 
             // The AWS calls, in order, with their arguments (Calls by command; FB-07).
             let aws = log.calls("aws");
-            // The existence check (D111), the deploy, the read of the stack's output, sync's two
-            // `ec2 describe-instances`, and from v0.08 the three calls of sync's patch wait
-            // (operator.md, The patch wait).
-            rig.check(aws.len() == 8, &format!("deploy and sync MUST make 8 AWS calls here, and made {}", aws.len()));
+            // The existence check (D111), the deploy, the read of the stack's output, from v1.15 the
+            // host's name in the console (D210), sync's two `ec2 describe-instances`, and from v0.08
+            // the three calls of sync's patch wait (operator.md, The patch wait).
+            rig.check(aws.len() == 9, &format!("deploy and sync MUST make 9 AWS calls here, and made {}", aws.len()));
+            rig.same_list("The call that names the host", &aws[3].args, &name_args());
             rig.same_list(
                 "The calls of sync's patch wait, after its start-and-wait",
-                &aws[5..].iter().map(|c| format!("{} {}", c.args[0], c.args[1])).collect::<Vec<_>>(),
+                &aws[6..].iter().map(|c| format!("{} {}", c.args[0], c.args[1])).collect::<Vec<_>>(),
                 &svec(&["ssm describe-instance-information", "ssm send-command", "ssm get-command-invocation"]),
             );
             rig.same_list(
@@ -148,7 +166,7 @@ fn deploy_makes_its_calls_in_order_and_runs_sync_last() {
                 ]),
             );
             // sync starts the host named by the new stack output, not by the old one the record held.
-            rig.same_list("The first call of sync's start-and-wait", &aws[3].args, &describe_instances_args(ID2));
+            rig.same_list("The first call of sync's start-and-wait", &aws[4].args, &describe_instances_args(ID2));
 
             // The template is written before the call that reads it, and is the repository's.
             let snap = log.file_snap("aws", 2);
@@ -345,19 +363,19 @@ fn the_pinned_deploy_is_that_deploy_when_no_go_is_on_path() {
         rig.succeeded(rig.do_pinned_deploy(&say), "The pinned deploy");
         let log = rig.log();
         let aws = log.calls("aws");
-        // The existence check (D111), the deploy, the read of the stack's output, sync's two
-        // `ec2 describe-instances`, and from v0.08 the three calls of sync's patch wait
-        // (operator.md, The patch wait).
+        // The existence check (D111), the deploy, the read of the stack's output, from v1.15 the
+        // host's name in the console (D210), sync's two `ec2 describe-instances`, and from v0.08 the
+        // three calls of sync's patch wait (operator.md, The patch wait).
         rig.check(
-            aws.len() == 8,
+            aws.len() == 9,
             &format!(
-                "The pinned deploy and its sync MUST make 8 AWS calls here, and made {}",
+                "The pinned deploy and its sync MUST make 9 AWS calls here, and made {}",
                 aws.len()
             ),
         );
         rig.same_list(
             "The calls of its sync's patch wait, after its start-and-wait",
-            &aws[5..]
+            &aws[6..]
                 .iter()
                 .map(|c| format!("{} {}", c.args[0], c.args[1]))
                 .collect::<Vec<_>>(),
@@ -374,7 +392,7 @@ fn the_pinned_deploy_is_that_deploy_when_no_go_is_on_path() {
         );
         rig.same_list(
             "The first call of its sync's start-and-wait",
-            &aws[3].args,
+            &aws[4].args,
             &describe_instances_args(ID2),
         );
         rig.check(
@@ -492,8 +510,8 @@ fn step_6_deploy_fails_with_the_ca_check_when_there_is_no_ca_after_the_stack_is_
         rig.same("deploy's failure is its sync's CA check", &f.message, &want.message);
         let log = rig.log();
         rig.check(
-            log.calls("aws").len() == 3 && log.remote_calls().is_empty(),
-            "The stack is checked, deployed and its output read, and sync then stops at the CA before the host is touched",
+            log.calls("aws").len() == 4 && log.remote_calls().is_empty(),
+            "The stack is checked, deployed and its output read, its host is named, and sync then stops at the CA before the host is touched",
         );
     });
 }

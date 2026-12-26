@@ -12,6 +12,8 @@
 //!   its whole process tree, and a pipe that something else still holds open is not waited for.
 //! - **`Expired` fails the caller's command, so it MUST be answered only for a text that is sure.**
 //!   Everything else but an exit of 0 is `Unknown`.
+//! - **The call that names a lease's host is made through the same bounded call** ([`call`]; #0585), so
+//!   the rules on what is kept and on the bound hold for it too.
 
 use std::ffi::OsString;
 use std::io::Read;
@@ -35,39 +37,76 @@ const REAP: Duration = Duration::from_secs(1);
 /// call, and dropped.
 const KEPT: usize = 64 * 1024;
 
-/// Makes the call and judges it, within `bound`.
+/// Makes the check's call and judges it, within `bound`.
 pub(crate) fn check(
     home: Option<&Path>,
     var: &dyn Fn(&str) -> Option<OsString>,
     bound: Duration,
 ) -> SignIn {
+    let region = region(home);
+    let args = [
+        "sts",
+        "get-caller-identity",
+        "--region",
+        &region,
+        "--output",
+        "json",
+    ];
+    match call(&args, var, bound) {
+        Answer::Works => SignIn::Works,
+        Answer::Expired => SignIn::Expired,
+        Answer::NotStarted | Answer::Failed | Answer::NoAnswer => SignIn::Unknown,
+    }
+}
+
+/// How one bounded call of the AWS CLI ended. It holds nothing of what AWS wrote.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum Answer {
+    /// It exited 0.
+    Works,
+    /// It failed, and its text is sure that the sign-in has expired or is missing.
+    Expired,
+    /// It failed in any other way.
+    Failed,
+    /// There is no AWS CLI, or it could not be started.
+    NotStarted,
+    /// It had not ended by the bound, and was ended.
+    NoAnswer,
+}
+
+/// One call of the AWS CLI with `args`, whole, ended after `bound` with its process tree: the sign-in
+/// check's, and the one that names a lease's host ([`crate::console_name`]; #0585). It is given no
+/// stdin, and its stdout is null.
+pub(crate) fn call(
+    args: &[&str],
+    var: &dyn Fn(&str) -> Option<OsString>,
+    bound: Duration,
+) -> Answer {
     let deadline = Instant::now() + bound;
     let Ok(program) = agentspace_run::aws_found_with(var) else {
-        return SignIn::Unknown;
+        return Answer::NotStarted;
     };
     let mut cmd = Command::new(program.path);
-    cmd.args(["sts", "get-caller-identity", "--region"]);
-    cmd.arg(region(home));
-    cmd.args(["--output", "json"]);
+    cmd.args(args);
     cmd.stdin(Stdio::null())
         .stdout(Stdio::null())
         .stderr(Stdio::piped());
     agentspace_run::prepare_child_env(&mut cmd);
     let Ok(mut child) = agentspace_run::start_guarded(&mut cmd) else {
-        return SignIn::Unknown;
+        return Answer::NotStarted;
     };
     let said = child.stderr.take().and_then(reader);
     match ended_by(&mut child, deadline) {
-        Some(status) if status.success() => SignIn::Works,
+        Some(status) if status.success() => Answer::Works,
         Some(_) => match said.map(|chunks| text_by(&chunks, deadline)) {
-            Some(text) if is_expired(&text) => SignIn::Expired,
-            _ => SignIn::Unknown,
+            Some(text) if is_expired(&text) => Answer::Expired,
+            _ => Answer::Failed,
         },
         None => {
             agentspace_push::end_process_tree(&mut child);
             // Ending a process does not wait for it, so it is waited for here, for a moment.
             let _ = ended_by(&mut child, Instant::now() + REAP);
-            SignIn::Unknown
+            Answer::NoAnswer
         }
     }
 }
