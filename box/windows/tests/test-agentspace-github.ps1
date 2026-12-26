@@ -182,6 +182,7 @@ function New-WtGhCase {
     Hosts = Join-Path $agentProfile '.config\agentspace\gh\hosts.yml'
     Variable = Join-Path $dir 'variable'
     Sets = Join-Path $dir 'variable-sets'
+    RuleWrites = Join-Path $dir 'rule-writes'
   }
 }
 
@@ -195,7 +196,9 @@ function Invoke-WtFolderStep {
   $read = '{ if (Test-Path -LiteralPath ' + (ConvertTo-WtLiteral $Case.Variable) + ') { [IO.File]::ReadAllText(' + (ConvertTo-WtLiteral $Case.Variable) + ') } else { $null } }'
   $set = '{ param($value) [IO.File]::WriteAllText(' + (ConvertTo-WtLiteral $Case.Variable) + ', [string]$value); [IO.File]::AppendAllText(' + (ConvertTo-WtLiteral $Case.Sets) + ", `"set``n`") }"
   $setup = '${' + $profileName + '} = ' + (ConvertTo-WtLiteral $Case.Profile) + "`n" +
-    'function ' + $ghFolderFunction + ' { Invoke-WtRealGhFolder $args[0] ' + $read + ' ' + $set + ' }'
+    'function ' + $ghFolderFunction + ' { Invoke-WtRealGhFolder $args[0] ' + $read + ' ' + $set + " }`n" +
+    # The real Set-Acl, each call counted in a file of the case's.
+    'function Set-Acl { [IO.File]::AppendAllText(' + (ConvertTo-WtLiteral $Case.RuleWrites) + ", `"write``n`"); Microsoft.PowerShell.Security\Set-Acl @args }"
   $text = Get-WtGhDriver -Ast $ast -Names @($ghFolderFunction, 'Write-AgentspaceOut', 'Write-AgentspaceError') -Setup $setup -Statement $statement.Extent.Text -Rename @{ $ghFolderFunction = 'Invoke-WtRealGhFolder' }
   return Invoke-WtGhDriver -Folder $Case.Dir -Text $text
 }
@@ -409,6 +412,23 @@ try {
     Assert-Wt (-not (Get-Acl -LiteralPath $c.Folder).AreAccessRulesProtected) 'The case''s folder MUST start with inheritance on'
     Assert-WtStepDone (Invoke-WtFolderStep -Case $c)
     Assert-WtThreeRules -Path $c.Folder -Protected -What 'The folder'
+  }
+  Test-WtCase 'Folder [W-RULESONCE]: Rules that are right already are not written again, and rules that are not are' {
+    $c = New-WtGhCase
+    $writes = { @(Get-WtLines -Text (Read-WtText -Path $c.RuleWrites)).Count }
+    Assert-WtStepDone (Invoke-WtFolderStep -Case $c)
+    Assert-WtEqual (& $writes) 1 'The number of writes of the rules after the first run'
+    Assert-WtStepDone (Invoke-WtFolderStep -Case $c)
+    Assert-WtEqual (& $writes) 1 'The number of writes of the rules after a second run'
+    Assert-WtThreeRules -Path $c.Folder -Protected -What 'The folder'
+    # Inheritance on again, which the running user may write with no privilege.
+    $acl = Get-Acl -LiteralPath $c.Folder
+    $acl.SetAccessRuleProtection($false, $false)
+    [System.IO.FileSystemAclExtensions]::SetAccessControl([System.IO.DirectoryInfo]::new($c.Folder), $acl)
+    Assert-Wt (-not (Get-Acl -LiteralPath $c.Folder).AreAccessRulesProtected) 'The case MUST turn the folder''s inheritance on'
+    Assert-WtStepDone (Invoke-WtFolderStep -Case $c)
+    Assert-WtEqual (& $writes) 2 'The number of writes of the rules after they were changed'
+    Assert-WtThreeRules -Path $c.Folder -Protected -What 'The folder, put right'
   }
   Test-WtCase 'Config [W-CONFIG]: config.yml is made with the one line version: "1" and an LF, and no byte order mark' {
     $c = New-WtGhCase

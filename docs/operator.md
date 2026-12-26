@@ -9976,7 +9976,10 @@ still installs it on a host that lacks it. The install, in this order:
 3. **Makes `C:\ProgramData\agentspace\` with its own access rules**: inheritance off, full control
    for SYSTEM and Administrators, and read and execute for Users, so no account but an
    administrator can change a script that SYSTEM runs. A folder that exists gets the same rules
-   again. It holds `bin\`, `localswim\` and every file of [The host agent's files](#the-host-agents-files).
+   when its own differ, and rules that are right already MUST NOT be written again: on a folder whose
+   inheritance is off, PowerShell's `Set-Acl` also writes the audit section, which fails in a session
+   without `SeSecurityPrivilege` (the Windows check of #0551, 2026-12-26). It holds `bin\`,
+   `localswim\` and every file of [The host agent's files](#the-host-agents-files).
    **It then empties `install-warnings` there**, so that file holds this run's warnings alone (#0551).
 4. **Installs the host agent's files** from beside itself into that folder, replacing each, and
    writes `idle.conf` only when the file there differs. Each replaced file is written whole to a
@@ -10005,12 +10008,12 @@ still installs it on a host that lacks it. The install, in this order:
    9, which restarts sshd when it changes `sshd_config`:
    - **gh's folder:** it makes `<agent's profile>\.config\agentspace\gh`, the profile found as step 6
      finds it, with inheritance off and full control for `agent`, SYSTEM and Administrators alone,
-     inherited by what is made in it; a folder that exists gets the same rules again. It writes
+     inherited by what is made in it; a folder that exists is treated as step 3's is. It writes
      `config.yml` there, the one line `version: "1"` and an LF, only when none is there, which stops
      gh from changing `hosts.yml` to a newer form. It sets the machine variable `GH_CONFIG_DIR` to the
      folder's full path when it differs. It prints `Installed: gh keeps its sign-in in agentspace's own
-     folder, which GH_CONFIG_DIR names (added)`, or `(already there)` when it wrote nothing but the
-     access rules.
+     folder, which GH_CONFIG_DIR names (added)`, or `(already there)` when it wrote nothing, or
+     the access rules alone.
    - **git's credential helper:** when `C:\Program Files\Git\cmd\git.exe` and `C:\Program Files\GitHub
      CLI\gh.exe` are both there, Git's system configuration gets exactly two values of
      `credential.https://github.com.helper`, in this order: the empty one, which drops every helper

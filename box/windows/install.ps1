@@ -277,9 +277,12 @@ function Test-AgentspaceSameBytes([byte[]]$Left, [byte[]]$Right) {
 }
 
 # Inheritance off, and one rule for each grant, a SID and its rights, inherited by what is made in the
-# folder: by default full control for SYSTEM and Administrators, read and execute for Users.
+# folder: by default full control for SYSTEM and Administrators, read and execute for Users. Rules that
+# are right already are not written: on a folder whose inheritance is off, Set-Acl also writes the audit
+# section, which fails in a session without SeSecurityPrivilege (#0551).
 function Set-AgentspaceFolderRules([string]$FolderPath, [object[]]$Grants = @(@('S-1-5-18', 'FullControl'), @('S-1-5-32-544', 'FullControl'), @('S-1-5-32-545', 'ReadAndExecute'))) {
     $acl = Get-Acl -LiteralPath $FolderPath
+    $before = $acl.GetSecurityDescriptorSddlForm('Access')
     $acl.SetAccessRuleProtection($true, $false)
     foreach ($rule in @($acl.GetAccessRules($true, $false, [System.Security.Principal.SecurityIdentifier]))) {
         [void]$acl.RemoveAccessRuleSpecific($rule)
@@ -292,6 +295,7 @@ function Set-AgentspaceFolderRules([string]$FolderPath, [object[]]$Grants = @(@(
         $rights = [System.Security.AccessControl.FileSystemRights]$grant[1]
         $acl.AddAccessRule((New-Object System.Security.AccessControl.FileSystemAccessRule($sid, $rights, $inherit, $propagate, $allow)))
     }
+    if ($acl.GetSecurityDescriptorSddlForm('Access') -ceq $before) { return }
     Set-Acl -LiteralPath $FolderPath -AclObject $acl
 }
 
