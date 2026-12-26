@@ -2358,9 +2358,9 @@ are every record stored `ready` whose `expires_at` is strictly after `now`, and 
    rollout file in the window, no proof file and no thread history reads as neither, not as
    unreadable.
 
-**No program is started for a running host whose platform does not fit** (D206 W3; [A check](#a-check),
-step 5): its leases' platform is none of the three, or the report's `Platform` line is not that
-platform's.
+**No program is started for a running host whose platform does not fit** (D206 W3;
+[A check](#a-check), step 5): its leases' platform is none of the three, or the report's `Platform`
+line is not that platform's.
 
 **A host is unreadable** when step 1 fails; when ssh cannot be found or started, passes its bound,
 or exits other than 0; when its stdout has no `read-ok` as its last line; when an `alive` line is
@@ -2771,21 +2771,22 @@ retired. How every case runs:
 | A22 | `status -All` exits 1 and names `beta` alone, stopped; `alpha` and `beta` have a stale lease each | `idle failed step=host host=alpha reason=The host is not in the status report.`, then `beta`'s `alive acted` line; `beta`'s lease released, `alpha`'s never (D191 I4) |
 | A23 | Host `p` on `linux/arm64` running, its lease stale; its ssh exits 0 and prints a time line and no `read-ok` | `idle failed step=host host=p reason=The read gave no read-ok line.`; its lease left |
 
-**What the keeper crate's own tests show, and no case does**: the hour's exact edge (a proof
-exactly 60 minutes old is released, one a second younger kept), a ready lease past its
-`expires_at`, an unreadable `leases.json`, each unreadable read but ssh's exit, the parse of every
-read form, a failed host reported after a silent one as well as before it, a silent running host read
-beside a failed one, the sign-in message with CRLF, inside a longer line, at another exit and with no
-host before it, an exit below 0 (D191 I4, I5), the exact remote command of a Linux host and that every argument of the read can be given to a batch
-(no `%`), on each platform the exact arguments of `status -Host` and of ssh, every form of a platform
-that does not fit and a platform that is none of the three, the Windows line's script and length, the
-Windows script itself run by a real PowerShell 7 against a throwaway home (its window, its latest
-time, its errors, and on Windows alone a file its writer holds open), the second read of step 7 (a touch, a release by hand and an unreadable file written
-while `status -All` runs, which no stand-in can do, since none writes `leases.json` while a check
-runs), the panic's catch, a release that fails as the keeper ends, a thread that cannot be started,
-and the throttling of the keeper and of each program it starts (D171 G6). The crate's tests T1 to T17
-are E1.05-T01-S03's, and the `reread_`
-tests and the read's cmd quoting test are from its review.
+**What the keeper crate's own tests show, and no case does**: the hour's exact edge (a proof exactly
+60 minutes old is released, one a second younger kept), a ready lease past its `expires_at`, an
+unreadable `leases.json`, each unreadable read but ssh's exit and a missing `read-ok`, the parse of
+every read form, a failed host reported after a silent one as well as before it, a silent running host
+read beside a failed one, the sign-in message with CRLF, inside a longer line, at another exit and
+with no host before it, an exit below 0 (D191 I4, I5), the exact remote command of a Linux host and
+that every argument of the read can be given to a batch (no `%`), on each platform the exact arguments
+of `status -Host` and of ssh, every form of a platform that does not fit and a platform that is none
+of the three, the Windows line's script and length, the Windows script itself run by a real PowerShell
+7 against a throwaway home (its window, its latest time, its errors, and on Windows alone a file its
+writer holds open), the second read of step 7 (a touch, a release by hand and an unreadable file
+written while `status -All` runs, which no stand-in can do, since none writes `leases.json` while a
+check runs), the panic's catch, a release that fails as the keeper ends, a thread that cannot be
+started, and the throttling of the keeper and of each program it starts (D171 G6). The crate's tests
+T1 to T17 are E1.05-T01-S03's, and the `reread_` tests and the read's cmd quoting test are from its
+review.
 
 **A14 runs only on Windows, as every case here does; on Linux the same chain is shown by two crate
 tests together**: the lease CLI's

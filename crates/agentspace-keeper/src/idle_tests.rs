@@ -990,7 +990,7 @@ const ARM64_RELEASED: &str =
 
 /// T7: a transcript time 10 minutes ago keeps a host off `linux/arm64`: it is read, no line is
 /// written for it, and its lease stays.
-// Plants: w1-windows-unread, w2-linux-amd64-unread.
+// Plants: ka30-windows-left, ka31-linux-amd64-left.
 #[test]
 fn t7_a_fresh_transcript_time_keeps_a_host_of_another_platform() {
     for (platform, name) in OFF_ARM64 {
@@ -1103,7 +1103,7 @@ fn t7_a_refused_status_host_leaves_a_host_of_another_platform_before_ssh() {
 /// T7: a running host whose `Platform` line is not its leases' platform is left with its line, and
 /// no program is started for it: another value, none where there MUST be one, and any at all for a
 /// `linux/arm64` host.
-// Plant: w5-platform-mismatch-ignored.
+// Plant: ka34-platform-line-unread.
 #[test]
 fn t7_a_report_of_another_platform_leaves_the_host_with_no_program() {
     for (platform, name, reported) in [
@@ -1135,7 +1135,7 @@ fn t7_a_report_of_another_platform_leaves_the_host_with_no_program() {
 
 /// T7: a running host of a platform that is none of the three is left the same way, though the
 /// report agrees with its leases.
-// Plant: w10-unknown-platform-read.
+// Plant: both `match`es take any platform as a Linux one.
 #[test]
 fn t7_a_host_of_an_unknown_platform_is_left_with_no_program() {
     for (platform, name) in [
@@ -2051,7 +2051,7 @@ fn read_calls(platform: &'static str, name: &str) -> (Vec<String>, Vec<String>) 
 
 /// D206 W3: off `linux/arm64`, `status -Host <project> -Platform <os/arch> -Quiet`. The `-Host`
 /// value is in the project form the operator asks for, which holds no `.`; the host's name is not.
-// Plants: w1-windows-unread, w2-linux-amd64-unread, w3-host-name-to-status.
+// Plants: ka30-windows-left, ka31-linux-amd64-left, ka32-host-name-passed.
 #[test]
 fn status_host_gives_the_project_and_the_platform_off_linux_arm64() {
     for (platform, name) in OFF_ARM64 {
@@ -2071,7 +2071,7 @@ fn status_host_gives_the_project_and_the_platform_off_linux_arm64() {
 
 /// D206 W3: and ssh gets the ten arguments of T17, the alias the host's own; the remote is the
 /// `linux/arm64` one for `linux/amd64`, and the Windows script's line for `windows/amd64`.
-// Plants: w1-windows-unread, w2-linux-amd64-unread, w4-linux-remote-to-windows.
+// Plants: ka30-windows-left, ka31-linux-amd64-left, ka33-linux-remote-to-windows.
 #[test]
 fn the_ssh_read_off_linux_arm64_sends_its_own_alias_and_remote() {
     let windows = idle::windows_remote_command(idle::WINDOWS_READ).unwrap();
@@ -3965,7 +3965,7 @@ mod windows_read {
 
     /// The latest time wins, whichever file has it and wherever in the file: here a line in the middle
     /// of a subagent's.
-    // Plant: w9-first-match.
+    // Plant: the first time found is kept, not the latest.
     #[test]
     fn the_latest_time_wins_in_a_subagents_file() {
         let p = place();
@@ -3975,7 +3975,7 @@ mod windows_read {
     }
 
     /// And in a deeper folder of another project.
-    // Plant: w9-first-match.
+    // Plant: the first time found is kept, not the latest.
     #[test]
     fn the_latest_time_wins_in_a_deeper_folder() {
         let p = place();
@@ -4008,7 +4008,7 @@ mod windows_read {
     }
 
     /// A file last written 3 hours ago is out of the window, and one written 110 minutes ago is in it.
-    // Plant: w7-no-window.
+    // Plant: the script's window is taken out.
     #[test]
     fn a_file_out_of_the_window_is_not_read() {
         let p = place();
@@ -4101,7 +4101,7 @@ mod windows_read {
     }
 
     /// A file in the window that cannot be read ends the read, though another says a time.
-    // Plant: w6-unreadable-passed-over.
+    // Plant: the script passes over any file it cannot open.
     #[test]
     fn an_unreadable_file_in_the_window_ends_the_read() {
         let p = place();
@@ -4112,7 +4112,7 @@ mod windows_read {
     }
 
     /// The same file out of the window is never opened, and ends nothing.
-    // Plant: w7-no-window.
+    // Plant: the script's window is taken out.
     #[test]
     fn an_unreadable_file_out_of_the_window_ends_nothing() {
         let p = place();
@@ -4122,25 +4122,47 @@ mod windows_read {
         assert_eq!(p.windows_read(), found(Some(TEN), None));
     }
 
-    /// A folder that cannot be listed ends the read too.
+    /// Runs the script while this user has no access to `folder`, and shows that it ends on an error.
     #[cfg(unix)]
-    #[test]
-    fn a_folder_that_cannot_be_listed_ends_the_read() {
+    fn a_shut_folder_ends_the_read(p: &Place, folder: &Path) {
         use std::os::unix::fs::PermissionsExt;
-        let p = place();
-        p.transcript(SESSION, &line(TEN), 0);
-        let file = p.transcript(DEEPER, &line(ELEVEN), 0);
-        let folder = file.parent().unwrap();
-        let mode =
-            |m| std::fs::set_permissions(folder, std::fs::Permissions::from_mode(m)).unwrap();
-        mode(0o000);
-        assert!(std::fs::read_dir(folder).is_err());
+        let mode = |m| {
+            std::fs::set_permissions(folder, std::fs::Permissions::from_mode(m)).unwrap();
+        };
         let script = p.script();
+        mode(0o000);
+        let shut = std::fs::read_dir(folder).is_err();
         let out = p.answer_to(&script);
         // Before any assertion, so that the throwaway folder can be deleted.
         mode(0o700);
-        assert_eq!(out.status.code(), Some(1));
-        assert!(!String::from_utf8_lossy(&out.stdout).contains("read-ok"));
+        assert!(
+            shut,
+            "This user reads a folder of mode 0, so the test shows nothing"
+        );
+        let text = String::from_utf8_lossy(&out.stdout);
+        assert_eq!(out.status.code(), Some(1), "{text}");
+        assert!(!text.contains("read-ok"), "{text}");
+    }
+
+    /// A folder below the projects folder that cannot be listed ends the read too.
+    // Plant: the script goes on after an error.
+    #[cfg(unix)]
+    #[test]
+    fn a_folder_that_cannot_be_listed_ends_the_read() {
+        let p = place();
+        p.transcript(SESSION, &line(TEN), 0);
+        let file = p.transcript(DEEPER, &line(ELEVEN), 0);
+        a_shut_folder_ends_the_read(&p, file.parent().unwrap());
+    }
+
+    /// And so does a projects folder that cannot be asked about: it is not one that is not there.
+    // Plant: `Test-There` takes any error as not there.
+    #[cfg(unix)]
+    #[test]
+    fn a_projects_folder_that_cannot_be_reached_ends_the_read() {
+        let p = place();
+        p.transcript(SESSION, &line(TEN), 0);
+        a_shut_folder_ends_the_read(&p, &p.home.join(".claude"));
     }
 
     /// What only Windows shows: how a file that a session holds open is shared and dated.
@@ -4163,7 +4185,7 @@ mod windows_read {
         }
 
         /// A transcript whose writer still has it open is read.
-        // Plant: w8-no-write-sharing, which only a Windows run can show.
+        // Plant: the file is opened sharing read alone, which only a Windows run can show.
         #[test]
         fn a_file_its_writer_holds_open_is_read() {
             let p = place();
@@ -4174,6 +4196,7 @@ mod windows_read {
 
         /// A transcript made and last closed 3 hours ago, written now by a holder that still has it
         /// open, counts as written now, though the folder's listing MAY still give the old time.
+        // Plant: the time is taken from the listing, which only a Windows run can show.
         #[test]
         fn a_file_written_now_by_its_holder_is_in_the_window() {
             let p = place();
