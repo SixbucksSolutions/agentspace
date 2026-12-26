@@ -1,13 +1,14 @@
 diff --git a/crates/agentspace-driver-ec2/src/pending.rs b/crates/agentspace-driver-ec2/src/pending.rs
-index 12fa9ca..9aaa5fe 100644
+index 6833ff2..9069629 100644
 --- a/crates/agentspace-driver-ec2/src/pending.rs
 +++ b/crates/agentspace-driver-ec2/src/pending.rs
-@@ -321,7 +321,7 @@ pub fn refuse_unoffered(
-     }
+@@ -328,7 +328,8 @@ pub fn refuse_unoffered(
      let platform = key.platform.as_str();
      let unoffered = |r: &Record| {
--        instance_type_on(platform, &r.size).is_some_and(|t| !offered.iter().any(|o| o == t))
-+        instance_type_on(platform, &r.size).is_some_and(|t| !offered.iter().any(|o| o == t) && false)
+         r.gpu.is_none()
+-            && instance_type_on(platform, &r.size).is_some_and(|t| !offered.iter().any(|o| o == t))
++            && instance_type_on(platform, &r.size)
++                .is_some_and(|t| !offered.iter().any(|o| o == t) && false)
      };
-     let mut judged = HashSet::new();
-     let mut out = Vec::new();
+     refuse_each(ctx, key, &unoffered, &|r| {
+         no_capacity_no_place(&r.project, &r.size)

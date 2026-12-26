@@ -1,0 +1,13 @@
+diff --git a/crates/agentspace-sync/src/zone.rs b/crates/agentspace-sync/src/zone.rs
+index e4bbaaa..7c88771 100644
+--- a/crates/agentspace-sync/src/zone.rs
++++ b/crates/agentspace-sync/src/zone.rs
+@@ -116,7 +116,7 @@ impl HostZone {
+     /// '<type>'; nothing was changed.`
+     pub(crate) fn failure(&self) -> Failure {
+         step_failed(&format!(
+-            "agentspace: Zone '{}', where the host is, does not offer instance type '{}'; nothing was changed.",
++            "agentspace: Zone '{}', where the host is, does not offer instance type '{}'.",
+             self.zone, self.instance_type
+         ))
+     }

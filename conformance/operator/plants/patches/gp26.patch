@@ -1,0 +1,26 @@
+diff --git a/crates/agentspace-sync/src/deploy.rs b/crates/agentspace-sync/src/deploy.rs
+index 4bcf297..744c882 100644
+--- a/crates/agentspace-sync/src/deploy.rs
++++ b/crates/agentspace-sync/src/deploy.rs
+@@ -300,7 +300,7 @@ pub(crate) fn host_stack_creating(
+             if let Some(t) = instance_type
+                 && agentspace_driver_ec2::gpu_of_type(&key.platform, t).is_some()
+             {
+-                zone::host_zone_offers(aws, region, &stack, t)?;
++                let _ = t;
+             }
+             instance_type.map(|t| vec![format!("InstanceType={t}")])
+         }
+@@ -312,6 +312,12 @@ pub(crate) fn host_stack_creating(
+     let writes_region =
+         (existing == Existence::Create && record.region.as_deref() != member).then_some(member);
+     remove_before_deploy(&home, key, instance_type, holds_full_run, writes_region)?;
++    if existing == Existence::Update
++        && let Some(t) = instance_type
++        && agentspace_driver_ec2::gpu_of_type(&key.platform, t).is_some()
++    {
++        zone::host_zone_offers(aws, region, &stack, t)?;
++    }
+     say.progress(&format!("Deploying stack '{stack}' in {region}..."), None);
+     run_deploy(&places, region, &stack, overrides.as_deref(), aws, seams)?;
+ 

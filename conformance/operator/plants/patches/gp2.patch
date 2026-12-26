@@ -1,0 +1,13 @@
+diff --git a/crates/agentspace-driver-ec2/src/sizes.rs b/crates/agentspace-driver-ec2/src/sizes.rs
+index 8da5270..f94f6b8 100644
+--- a/crates/agentspace-driver-ec2/src/sizes.rs
++++ b/crates/agentspace-driver-ec2/src/sizes.rs
+@@ -312,7 +312,7 @@ pub fn resize_target_keyed(leases: &[Record], key: &HostKey) -> Option<&'static
+     // `min_by_key` keeps the first of equals, so a tie goes to the file's order.
+     let model = waiting()
+         .filter(|r| r.gpu.is_some())
+-        .min_by_key(|r| age_key(r))
++        .max_by_key(|r| age_key(r))
+         .and_then(|r| r.gpu.as_deref());
+     waiting()
+         .filter(|r| r.gpu.is_none() || r.gpu.as_deref() == model)

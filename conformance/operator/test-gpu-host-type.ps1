@@ -1,0 +1,105 @@
+#Requires -Version 7
+# RFC 2119 keywords in these comments; the capitals are load-bearing.
+#
+# Conformance check of the instance type a provisioning run gives a host when leases wait for a GPU
+# (docs/driver.md, "Sizes and instance types", its GPU types, and "On a `ready` host"; docs/operator.md,
+# provision, step 4), run through the test seam. D206 G4 and G5 (E1.15-T01-S02, card #0545). Its sibling,
+# test-gpu-host-zone.ps1, shows which zone takes such a host.
+#
+# What it does: each case makes its own throwaway home with the stand-ins of
+# host-provision-common.ps1 and gpu-host-common.ps1, seeds the project `agentspace`'s `windows/amd64` host
+# record (`ready`) and a lease state file, and runs `provision`. The stand-in `aws` answers that the stack
+# exists, gives the two zone reads an update at a GPU type makes a zone that offers everything, and
+# **refuses the `cloudformation deploy`**, so the run ends there, with exit 1. A result reads the type
+# from that call's `InstanceType=` parameter. The stand-in `ssh` and `scp` answer nothing and no run here
+# reaches them.
+#
+# Each result's name ends in `(plants gp<k>-<name>, ...)`, naming each plant of
+# conformance/operator/plants/patches that it MUST fail under, or in `(no plant: <why>)`.
+#
+# SAFETY. See host-provision-common.ps1: the harness's isolation, the AWS gate, stand-ins for `aws`, `ssh`,
+# `scp` and `go`. Every ID is made up. No real hosts.json or leases.json is read or written: each is the
+# throwaway home's own. A failure reason never quotes the program's output, an ID or a path: it names the
+# instance types, the counts and what differs.
+#
+# The program under test is the one AGENTSPACE_OPERATOR_CMD names; unset, it takes its default from
+# conformance/defaults.ps1 (docs/conformance.md, "Naming the program under test").
+#
+# Run as: pwsh -NoProfile -File conformance/operator/test-gpu-host-type.ps1
+. (Join-Path $PSScriptRoot 'gpu-host-common.ps1')
+
+$ErrorActionPreference = 'Stop'
+$sec = 'driver.md#sizes-and-instance-types'
+
+# One run over a `ready` Windows host of -Have with -Leases waiting: the one `cloudformation deploy` MUST pass
+# InstanceType=<-Want>, or no parameter for ''. With -NoReads it MUST make no zone read.
+function Test-GpType {
+  param(
+    [Parameter(Mandatory)][string]$Case, [Parameter(Mandatory)]$Leases, [Parameter(Mandatory)][AllowEmptyString()][string]$Want,
+    [string]$Have = 'm8a.xlarge', [switch]$NoReads
+  )
+  Invoke-HpInHome -Name $Case -Body {
+    param($h, $s)
+    Initialize-Gp -H $h -S $s -Record (New-GpRecord -Type $Have) -Leases $Leases -Aws (Get-GpExisting -Type $Have)
+    $run = Invoke-HpOperator -H $h -S $s -Arguments $script:GpArgs
+    $calls = @(Get-HpCalls $s)
+    $p = New-HpProblems
+    Add-HpRunProblems $p $run 1
+    Add-GpTypeProblem $p $calls $Want
+    if ($NoReads -and @(Get-GpZoneReads $calls).Count -ne 0) { $p.Add("A zone read was made; the calls: $(Get-GpNames $calls)") }
+    Write-HpProblems $Case $p
+  }
+}
+
+# ---- The table: one lease of each model at each size that has a GPU type ----
+$sizes = @('m', 'l', 'xl', '2xl')
+for ($i = 0; $i -lt $sizes.Count; $i++) {
+  $size = $sizes[$i]
+  $plant = if ($size -ceq 'l') { '(plants gp1-l4-l-wrong-type)' } else { '(no plant: gp1 faults the table at one cell, and the eight cells are the implementer''s unit test)' }
+  Test-GpType -Case "A: ${sec}: a lease of size $size asking l4 makes the host $($script:GpL4[$i]) $plant" `
+    -Leases @((New-GpLease -N '1' -Size $size -Gpu 'l4')) -Want $script:GpL4[$i]
+  Test-GpType -Case "B: ${sec}: a lease of size $size asking l40s makes the host $($script:GpL40s[$i]) (no plant: gp1 faults the table at one cell, and the eight cells are the implementer's unit test)" `
+    -Leases @((New-GpLease -N '1' -Size $size -Gpu 'l40s')) -Want $script:GpL40s[$i]
+}
+
+# ---- Several leases waiting ----
+Test-GpType -Case "C: ${sec}: a plain lease at xl beside an l4 lease at m: the l4 model at the larger size, g6.4xlarge (plants gp5-plain-size-not-counted, gp6-smallest-size-wins)" `
+  -Leases @((New-GpLease -N '1' -Size 'xl' -Created '2026-11-21T00:00:01Z'), (New-GpLease -N '2' -Size 'm' -Gpu 'l4' -Created '2026-11-21T00:00:02Z')) -Want 'g6.4xlarge'
+Test-GpType -Case "D: ${sec}: a plain lease at m beside an l4 lease at xl: the l4 lease's larger size wins, g6.4xlarge (plants gp6-smallest-size-wins)" `
+  -Leases @((New-GpLease -N '1' -Size 'm' -Created '2026-11-21T00:00:01Z'), (New-GpLease -N '2' -Size 'xl' -Gpu 'l4' -Created '2026-11-21T00:00:02Z')) -Want 'g6.4xlarge'
+Test-GpType -Case "E: ${sec}: two models waiting: the oldest GPU lease by created_at, l4 at l, wins though it is later in the file, and the l40s lease's larger size does not count, g6.2xlarge (plants gp1-l4-l-wrong-type, gp2-newest-model-wins, gp4-other-model-sizes)" `
+  -Leases @((New-GpLease -N '1' -Size '2xl' -Gpu 'l40s' -Created '2026-11-21T00:00:09Z'), (New-GpLease -N '2' -Size 'l' -Gpu 'l4' -Created '2026-11-21T00:00:02Z')) -Want 'g6.2xlarge'
+Test-GpType -Case "F: ${sec}: two models made at the same time: the file's order decides, l40s first, g6e.xlarge (plants gp2-newest-model-wins, gp3-tie-by-model-name)" `
+  -Leases @((New-GpLease -N '1' -Size 'm' -Gpu 'l40s'), (New-GpLease -N '2' -Size 'm' -Gpu 'l4')) -Want 'g6e.xlarge'
+Test-GpType -Case "G: ${sec}: a plain Windows lease alone on a host recorded at g6.xlarge: today's type, m8a.xlarge, so the GPU host becomes a plain one, with no zone read (plants gp7-plain-lease-takes-l4, gp19-zone-reads-for-plain-types)" `
+  -Leases @((New-GpLease -N '1' -Size 'm')) -Have 'g6.xlarge' -Want 'm8a.xlarge' -NoReads
+Test-GpType -Case "H: ${sec}: a live ready lease holds the host and an l4 lease at xl waits: no InstanceType is passed, and no zone read is made (plants gp8-held-host-resized)" `
+  -Leases @((New-GpLease -N '1' -Size 'm' -State 'ready'), (New-GpLease -N '2' -Size 'xl' -Gpu 'l4')) -Want '' -NoReads
+Test-GpType -Case "I: ${sec}: an l4 lease at s, which no run could place, sets neither the model nor the size: the l40s lease at m decides, g6e.xlarge (plants gp9-unplaceable-gpu-lease-counts)" `
+  -Leases @((New-GpLease -N '1' -Size 's' -Gpu 'l4' -Created '2026-11-21T00:00:01Z'), (New-GpLease -N '2' -Size 'm' -Gpu 'l40s' -Created '2026-11-21T00:00:02Z')) -Want 'g6e.xlarge'
+
+# ---- The same project's Linux host, whose run a GPU lease MUST NOT change ----
+function Test-GpLinux {
+  param([Parameter(Mandatory)][string]$Case, [Parameter(Mandatory)]$Leases, [Parameter(Mandatory)][string]$Want)
+  Invoke-HpInHome -Name $Case -Body {
+    param($h, $s)
+    $linuxStack = 'agentspace-host-agentspace'
+    Initialize-Gp -H $h -S $s -Record (New-HpRecord 'agentspace' 'ready' $script:HpHostId) -Leases $Leases -Aws @{
+      'cloudformation describe-stacks' = @((New-HpStack $linuxStack 'UPDATE_COMPLETE' $script:HpHostId 'm9g.xlarge'))
+      'cloudformation deploy' = @((New-GpRefusedDeploy))
+    }
+    $run = Invoke-HpOperator -H $h -S $s -Arguments @('provision', '-Host', 'agentspace')
+    $calls = @(Get-HpCalls $s)
+    $p = New-HpProblems
+    Add-HpRunProblems $p $run 1
+    Add-GpTypeProblem $p $calls $Want
+    if (@(Get-GpZoneReads $calls).Count -ne 0) { $p.Add("A zone read was made; the calls: $(Get-GpNames $calls)") }
+    Write-HpProblems $Case $p
+  }
+}
+Test-GpLinux -Case "J: ${sec}: a Linux run of a project whose Windows host waits for an l4 lease at 2xl: the Linux host's type is today's, m9g.2xlarge (plants gp19-zone-reads-for-plain-types)" `
+  -Leases @((New-GpLease -N '1' -Size '2xl' -Gpu 'l4'), (New-GpLease -N '2' -Size 'l' -Platform 'linux/arm64')) -Want 'm9g.2xlarge'
+Test-GpLinux -Case "K: ${sec}: a Linux lease that a hand edit gave a GPU sets no type: the plain lease at s decides, m9g.large (plants gp9-unplaceable-gpu-lease-counts, gp19-zone-reads-for-plain-types)" `
+  -Leases @((New-GpLease -N '1' -Size 's' -Platform 'linux/arm64'), (New-GpLease -N '2' -Size 'm' -Gpu 'l4' -Platform 'linux/arm64')) -Want 'm9g.large'
+
+Exit-ConformanceRun

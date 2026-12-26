@@ -1,0 +1,15 @@
+diff --git a/crates/agentspace-sync/src/deploy.rs b/crates/agentspace-sync/src/deploy.rs
+index 4bcf297..9298d04 100644
+--- a/crates/agentspace-sync/src/deploy.rs
++++ b/crates/agentspace-sync/src/deploy.rs
+@@ -297,9 +297,7 @@ pub(crate) fn host_stack_creating(
+             Some(overrides)
+         }
+         Existence::Update => {
+-            if let Some(t) = instance_type
+-                && agentspace_driver_ec2::gpu_of_type(&key.platform, t).is_some()
+-            {
++            if let Some(t) = instance_type {
+                 zone::host_zone_offers(aws, region, &stack, t)?;
+             }
+             instance_type.map(|t| vec![format!("InstanceType={t}")])
