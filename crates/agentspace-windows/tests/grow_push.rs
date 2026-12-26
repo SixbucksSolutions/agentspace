@@ -384,10 +384,14 @@ fn the_push_script_takes_a_third_line_that_is_the_github_token_by_case() {
             script.contains("[A-Za-z0-9_]"),
             "the token's characters, and no others"
         );
+        // The operator on the line that names the third line, not one elsewhere in the script.
         assert!(
-            script.contains("-cmatch")
-                || script.contains("-cnotmatch")
-                || script.contains("[regex]::"),
+            script
+                .lines()
+                .filter(|line| line.contains("GITHUB_TOKEN="))
+                .any(|line| line.contains("-cmatch")
+                    || line.contains("-cnotmatch")
+                    || line.contains("[regex]::")),
             "compared case-sensitively"
         );
     }

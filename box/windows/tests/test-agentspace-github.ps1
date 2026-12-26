@@ -502,11 +502,13 @@ try {
       Assert-WtHelperValues -Case $c
     }
   }
-  Test-WtCase 'Helper [W-ORDERVALUES]: The two values in the wrong order, and the second alone, are put right' {
-    foreach ($old in @(
-        "[credential `"https://github.com`"]`n`thelper = !'C:/Program Files/GitHub CLI/gh.exe' auth git-credential`n`thelper = `n",
-        "[credential `"https://github.com`"]`n`thelper = !'C:/Program Files/GitHub CLI/gh.exe' auth git-credential`n")) {
-      $c = New-WtHelperCase -Text $old
+  Test-WtCase 'Helper [W-ORDERVALUES]: The two values in the wrong order, the second alone, and the two with a third, are put right' {
+    foreach ($old in @('second,empty', 'second', 'empty,second,third')) {
+      $c = New-WtHelperCase
+      $second = @(Get-WtHelperValues -Gh $c.Gh)[1]
+      $lines = @{ empty = 'helper = '; second = ('helper = ' + $second); third = 'helper = store' }
+      $text = "[credential `"https://github.com`"]`n" + (@($old -split ',' | ForEach-Object { "`t" + $lines[$_] + "`n" }) -join '')
+      Write-WtText -TestHome $testHome -Path $c.System -Text $text -WrittenUnix $c.Written
       Assert-WtStepDone (Invoke-WtHelperStep -Case $c)
       Assert-WtHelperValues -Case $c
     }
