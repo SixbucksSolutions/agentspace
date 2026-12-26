@@ -2721,7 +2721,7 @@ host, never a program of the laptop that the harness starts, so the harness, the
     `AGENTSPACE_CLOUDWATCH_RECORD`, the file the step writes in place of
     `/etc/agentspace/cloudwatch-agent.json`. Messages name the real path whatever the seam names.
     **Any other value of `AGENTSPACE_INSTALL_ONLY` is refused** with
-    `install.sh: AGENTSPACE_INSTALL_ONLY names no step it can run alone; the ones it takes are environment, cloudwatch, swap, alive, ca, sshd, gh, forwards, codex and disk`
+    `install.sh: AGENTSPACE_INSTALL_ONLY names no step it can run alone; the ones it takes are environment, cloudwatch, swap, alive, ca, sshd, gh, forwards, codex, disk and journal`
     on stderr and exit 1, and a case MUST assert that text (`swap` added by E1.0-T01-S03, #0302). No unit, script or file that `sync`
     installs or runs sets either, and `install.sh`'s header comment names both.
   - **A case runs a copy of `install.sh` and `cloudwatch-agent.json` from a throwaway folder that
@@ -5049,8 +5049,8 @@ conformance case changed but the provisioning runs' step lists (below).
 
 | Plant | The edit | The line it breaks | Held by |
 |---|---|---|---|
-| `ds01-default-8` | `RootVolumeGiB`'s `Default: 20` made `Default: 8` | `infra/agentspace.yaml` line 33 | `template.rs`'s `root_volume_defaults_to_20`; `embedded.rs`'s `the_new_parameters_default_and_neither_image_nor_host_name_has_one`, which reads the carried template. **2 cases** |
-| `ds02-min-20` | `MinValue: 8` made `MinValue: 20` | `infra/agentspace.yaml` line 34 | `root_volume_keeps_its_minimum_of_8`; the carried template's check, as for `ds01`; `nothing_of_the_template_but_user_data_was_taken_away_or_changed`, whose kept baseline lines hold `    MinValue: 8`. **3 cases** |
+| `ds01-default-8` | `RootVolumeGiB`'s `Default: 12` (20 until E1.15-T02-S10, #0568) made `Default: 8` | `infra/agentspace.yaml` line 33 | `template.rs`'s `root_volume_defaults_to_12`; `embedded.rs`'s `the_new_parameters_default_and_neither_image_nor_host_name_has_one`, which reads the carried template. **2 cases** |
+| `ds02-min-12` (`ds02-min-20` until E1.15-T02-S10) | `MinValue: 8` made `MinValue: 12` | `infra/agentspace.yaml` line 34 | `root_volume_keeps_its_minimum_of_8`; the carried template's check, as for `ds01`; `nothing_of_the_template_but_user_data_was_taken_away_or_changed`, whose kept baseline lines hold `    MinValue: 8`. **3 cases** |
 | `ds03-update-default` | `Existence::Update` passes `RootVolumeGiB=20`, then `InstanceType` when given | `crates/agentspace-sync/src/deploy.rs` line 273, the update arm of `host_stack_keyed` (the box's `box_stack` is not planted) | `host_deploy.rs`'s five `*_is_updated_with_no_parameter`; `platform_deploy.rs`'s five update cases; `src/tests.rs`'s `instance_type_comes_last_on_a_create_and_alone_on_an_update`, `an_existing_stack_is_updated_with_no_parameter_and_reads_no_file`, `a_run_gives_its_deploy_the_type_of_the_largest_pending_size` and `a_new_stack_on_another_platform_gets_its_image_parameters_and_type`, whose last part is an update; and from v1.15 `an_update_to_a_gpu_type_asks_the_hosts_zone_first_in_the_hosts_region`. **15 cases.** From v1.15 it also fails every result of `test-gpu-host-type.ps1` and `test-gpu-host-zone.ps1` whose run reaches an update's `cloudformation deploy`, 22 results that carry no tag of it ([v1.15-T01-S02's](#v115-t01-s02s-cases-and-plants)) |
 | `ds04-wait-removed` | The gate's five lines removed | `box/system/install.sh` lines 440 to 444 | `SwapBeforeBootstrap`'s `test_no_marker_starts_only_the_readings`, `test_no_marker_warns_once_on_stderr`, `test_no_marker_writes_nothing`, `test_no_marker_leaves_an_unlisted_root_file`, `test_no_marker_replaces_no_listed_file_of_another_size`, `test_a_folder_at_the_marker_is_not_the_marker` and `test_the_marker_lets_the_next_run_make_it`. **7 cases** |
 | `ds05-wait-always` | The gate moved before the "already there" test, line 425 | `install.sh` line 425: a host as pinned, or one whose settings need putting right, is warned with no marker | `test_no_marker_with_swap_as_pinned_says_already_there`, `test_no_marker_puts_a_listed_files_settings_right`. **2 cases** |
@@ -6857,7 +6857,7 @@ these files is made up.
 | File | Cases it holds, or what changed | Spec section | Card |
 |---|---|---|---|
 | `box/tests/test_agentspace_disk.py`, new | 138 cases in 12 classes: the command line (1), finding the disk (9), the place and the record (7), what a disk holds (20), setting up (15), the look for work (44), letting go (18), the boot (7), the files and the unit (5) and `install.sh`'s `disk` step (12) | [operator.md, disk on a Linux host](operator.md#disk-on-a-linux-host) | #0567 |
-| `box/tests/test_agentspace_install.py`, changed | The refusal of an `AGENTSPACE_INSTALL_ONLY` value names `disk` last | [operator.md, What sync installs](operator.md#what-sync-installs) | #0567 |
+| `box/tests/test_agentspace_install.py`, changed | The refusal of an `AGENTSPACE_INSTALL_ONLY` value names `disk` | [operator.md, What sync installs](operator.md#what-sync-installs) | #0567 |
 | `crates/agentspace-operator/tests/disk.rs`, changed | 67 cases, 57 of them on every system and 10 in its `signed` module, which runs on Windows alone (47 and 5 before): the Linux platforms' command line and limits, `-DiscardWork`, each form's calls with the platform's tag and device names, each refusal of a removal that nobody can look for, a removal with `-DiscardWork` of an unattached disk whose host is gone, and its refusal when a read of the host failed, the host's one command, the line that says how to finish a removal, and `retire` of a Linux host. The case of a Linux `retire` that read no disk is gone | [operator.md, disk](operator.md#disk), [retire](operator.md#retire) | #0567 |
 | `conformance/operator/test-disk.ps1`, changed | DK6 changed, and DK7c and DK8 to DK11 below, new: 14 results (9 before) | The same | #0567 |
 | `conformance/operator/test-unmet-host-retire.ps1`, changed | Every platform's `retire` reads its disks before the calls about its stack (X4, X5); the top-level and `retire` help take `disk`'s new text | [operator.md, retire](operator.md#retire) | #0567 |
@@ -7002,6 +7002,33 @@ test alone catches, failed the results tagged with it in the files that tag it, 
 zone with the most hosts first, and `zn2` the last by name of those that hold as many.
 
 **What no case shows here:** A real zone with no capacity, AWS's own event text for it, and a real stack's delete.
+
+### E1.15-T02-S10's cases and plants
+
+**RFC 2119 keywords again.** E1.15-T02-S10 (#0568; D209 X16) has `install.sh` keep the systemd journal of a Linux
+host to 200 MiB, by the drop-in `box/system/60-agentspace-journal.conf`. Its cases are the `Journal` classes of
+`box/tests/test_agentspace_install.py`, which drive the step under `AGENTSPACE_INSTALL_ONLY=journal` and
+`AGENTSPACE_JOURNAL_ROOT` with stand-ins for `install`, `mv`, `timeout`, `systemctl` and `journalctl`, and skip as
+root. **A build before this story fails them, and a build with it MUST pass every one.**
+
+| Class | What it shows |
+|---|---|
+| `JournalFresh` | The file's bytes and mode 644; the calls, in order and by their exact words; no program handed the script's stdin, and none of their output shown; nothing written outside the journal root |
+| `JournalAlreadyThere` | A second run starts nothing; a changed file, a wrong mode and a symlink at the path are each put right, the symlink's target left |
+| `JournalFailures` | Each of the four failures, with the real status and 124 and 137 for a program stopped at its limit: one warning on stderr and in the warnings file, no `Installed:` line, no `.agentspace-new`, exit 0, and nothing started after it; a folder at the path; the next run after each |
+| `JournalScript` | The shipped bytes; the limit in the file, the step's lines and operator.md; the step's place and its `\|\| true`; the header; no file that `sync` installs or runs setting a seam; the embed list |
+
+The plants are `js01` to `js06`, made by `conformance/new-host/plants/make-plants.ps1`
+([their README](../conformance/new-host/plants/README.md#the-plants-of-e115-t02-s10-0568), which says how one is run).
+
+| Plant | The fault | Cases tagged with it, which MUST fail |
+|---|---|---|
+| `js01-limit-2g` | The limit is 2 GiB | 3: the fresh file's bytes, the shipped bytes, and the limit as said |
+| `js02-no-restart` | No restart of journald | 7: the fresh calls, the three put right, a failed restart, a stopped one and the run after |
+| `js03-no-vacuum` | No deletion of old entries | 7: the fresh calls, the three put right, a failed deletion, a stopped one and the run after |
+| `js04-always-restarts` | The already-there branch is never taken | 3: the second run, and the run after a failed restart or deletion |
+| `js05-failure-ends-install` | `journal_step` has no `\|\| true` | 13: every case of `JournalFailures`, and the step's `\|\| true` |
+| `js06-half-file` | The file is written in place | 8: the fresh calls, the three put right, an install that fails part way, the two rename cases and the folder at the path |
 
 ## The gaps
 

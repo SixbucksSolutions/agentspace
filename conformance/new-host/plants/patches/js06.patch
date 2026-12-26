@@ -1,0 +1,25 @@
+diff --git a/box/system/install.sh b/box/system/install.sh
+index 15af883e..37440b8d 100644
+--- a/box/system/install.sh
++++ b/box/system/install.sh
+@@ -1232,19 +1232,11 @@ install_journal() {
+     echo "Installed: the systemd journal takes 200 MiB at most (already there)"
+     return 0
+   fi
+-  install -D -m 0644 "$staged" "$new" </dev/null >/dev/null 2>&1 || rc=$?
++  install -D -m 0644 "$staged" "$journal_conf" </dev/null >/dev/null 2>&1 || rc=$?
+   if [ "$rc" -ne 0 ]; then
+-    rm -f -- "$new" >/dev/null 2>&1 || true
+     journal_warn "$journal_conf_name could not be written (install exited $rc); the host is usable, and the next sync tries again"
+     return 1
+   fi
+-  # -T: a folder at the destination is refused, never written into.
+-  mv -fT -- "$new" "$journal_conf" </dev/null >/dev/null 2>&1 || rc=$?
+-  if [ "$rc" -ne 0 ]; then
+-    rm -f -- "$new" >/dev/null 2>&1 || true
+-    journal_warn "$journal_conf_name could not be replaced (mv exited $rc); the host is usable, and the next sync tries again"
+-    return 1
+-  fi
+   timeout -k 10 60 systemctl restart systemd-journald.service </dev/null >/dev/null 2>&1 || rc=$?
+   if [ "$rc" -ne 0 ]; then
+     journal_warn "systemctl restart systemd-journald.service exited $rc; the file is in place, so the limit holds from the next boot"
