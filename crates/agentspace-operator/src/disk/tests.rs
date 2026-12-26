@@ -256,7 +256,7 @@ impl World {
         let ctx = home.ctx();
         let mut record = Host::new(&HostKey::new(PROJECT, platform), HostState::Ready);
         record.instance_id = Some(INSTANCE.to_string());
-        record.instance_type = Some("m8a.xlarge".to_string());
+        record.instance_type = Some("m8a.4xlarge".to_string());
         record.region = Some(REGION.to_string());
         let held = agentspace_hosts::lock(&ctx.home).unwrap();
         agentspace_hosts::write(

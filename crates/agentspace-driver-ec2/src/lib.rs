@@ -53,9 +53,10 @@ use agentspace_driver_api::{
 use crate::walk::Walker;
 
 pub use crate::sizes::{
-    GPUS, SIZES, gpu_ladder_on, gpu_of_type, gpu_type_on, instance_type_for, instance_type_on,
-    is_latest_family_on, is_mapped_on, latest_families_on, lease_type_on, meets, meets_lease_on,
-    meets_on, resize_target, resize_target_keyed,
+    GPUS, SIZES, gpu_ladder_on, gpu_of_family_on, gpu_of_type, gpu_sizes_on, gpu_type_on,
+    instance_type_for, instance_type_on, is_latest_family_on, is_mapped_on, latest_families_on,
+    lease_type_on, meets, meets_lease_on, meets_on, resize_target, resize_target_keyed, sizes_on,
+    types_on,
 };
 // A project's stable alias (docs/state.md, "A project's stable alias"; D118), which the lease CLI
 // keeps for `create`, `renew` and `release` and `place_pending` for a run: not a driver operation.

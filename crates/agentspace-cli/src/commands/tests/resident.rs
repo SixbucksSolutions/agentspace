@@ -150,10 +150,10 @@ fn a_resident_lease_takes_size_m() {
     }
 }
 
-/// No plant is named for it: `xs` on `windows/amd64` is the driver's to judge, as
-/// for any `--size xs`, so `create --resident` asks it for `xs` there too (pin P4).
+/// No plant is named for it: a resident lease on `windows/amd64` with no size is `xl`, that platform's
+/// smallest, with the resident TTL; `xs` stays the default on Linux (D206 G4b).
 #[test]
-fn a_resident_lease_on_windows_amd64_asks_the_driver_for_xs() {
+fn a_resident_lease_on_windows_amd64_asks_the_driver_for_xl() {
     let env = Env::new();
     let log = Log::default();
     doc(&env.run(
@@ -170,9 +170,10 @@ fn a_resident_lease_on_windows_amd64_asks_the_driver_for_xs() {
         &[ID_A],
     ));
     let words = placed(&log);
+    assert_eq!(words[6], "86400");
     assert_eq!(
         (words[3].as_str(), words[4].as_str(), words[5].as_str()),
-        ("windows/amd64", "agent-windows", "xs")
+        ("windows/amd64", "agent-windows", "xl")
     );
 }
 

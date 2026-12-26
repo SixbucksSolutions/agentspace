@@ -37,7 +37,7 @@ fn the_image_parameter_row_is_each_platforms_public_parameter() {
 }
 
 #[test]
-fn the_new_stacks_instance_type_row_is_none_for_arm64_and_m8a_xlarge_for_the_others() {
+fn the_new_stacks_instance_type_row_is_none_for_arm64_and_each_other_platforms_own_type() {
     assert_eq!(seam("linux/arm64").new_stack_instance_type(), None);
     assert_eq!(
         seam("linux/amd64").new_stack_instance_type(),
@@ -45,7 +45,8 @@ fn the_new_stacks_instance_type_row_is_none_for_arm64_and_m8a_xlarge_for_the_oth
     );
     assert_eq!(
         seam("windows/amd64").new_stack_instance_type(),
-        Some("m8a.xlarge")
+        Some("m8a.4xlarge"),
+        "At least 64 GiB of memory (D206 G4b)"
     );
 }
 

@@ -49,7 +49,7 @@ function Get-WnStack([string]$Project, [string]$Platform = 'linux/arm64') {
 }
 function Get-WnAlias([string]$Project, [string]$Platform = 'linux/arm64') { 'agentspace-host.' + (Get-WnHostName $Project $Platform) }
 function Get-WnLoginUser([string]$Platform) { if ($Platform -ceq 'windows/amd64') { 'agent' } else { 'ubuntu' } }
-function Get-WnType([string]$Platform) { if ($Platform -ceq 'linux/arm64') { 'm9g.xlarge' } else { 'm8a.xlarge' } }
+function Get-WnType([string]$Platform) { switch -CaseSensitive ($Platform) { 'linux/arm64' { 'm9g.xlarge' } 'windows/amd64' { 'm8a.4xlarge' } default { 'm8a.xlarge' } } }
 
 # ---- The registry ----
 
@@ -130,7 +130,7 @@ function New-WnLease {
   $script:WnLeaseN++
   $n = $script:WnLeaseN
   $profile1 = if ($Platform -ceq 'windows/amd64') { 'agent-windows' } else { 'agent-linux' }
-  $r = [ordered]@{ id = ('{0:x8}-0000-4000-8000-{1:x12}' -f ($n + 4096), ($n + 4096)); project = $Project; state = $State; platform = $Platform; profile = $profile1; size = 'm'; ttl_seconds = 3600; created_at = '2026-01-01T00:00:00Z' }
+  $r = [ordered]@{ id = ('{0:x8}-0000-4000-8000-{1:x12}' -f ($n + 4096), ($n + 4096)); project = $Project; state = $State; platform = $Platform; profile = $profile1; size = $(if ($Platform -ceq 'windows/amd64') { 'xl' } else { 'm' }); ttl_seconds = 3600; created_at = '2026-01-01T00:00:00Z' }
   if ($null -ne $Expires) { $r.expires_at = Format-WnTime $Expires }
   if ($null -ne $Released) { $r.released_at = Format-WnTime $Released }
   if ($State -eq 'ready') { $r.ssh = [ordered]@{ host_alias = ('agentspace-{0}-{1:x8}' -f $Project, ($n + 4096)); user = (Get-WnLoginUser $Platform) } }

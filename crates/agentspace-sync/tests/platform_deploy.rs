@@ -11,7 +11,8 @@
 //! - **A new stack on any platform reads its image parameter once** (D111 for `linux/arm64`), by
 //!   the parameter's name, after the existence check and before `cloudformation deploy`, and passes
 //!   `ImageId=<image>` after `CaPublicKey=<CA key>`; `windows/amd64` then passes `RootVolumeGiB=64`
-//!   and `HostOs=windows`; `InstanceType` is last, `-InstanceType`'s value or `m8a.xlarge`, and on
+//!   and `HostOs=windows`; `InstanceType` is last, `-InstanceType`'s value or the platform's
+//!   (`m8a.xlarge` on `linux/amd64`, `m8a.4xlarge` on `windows/amd64`, D206 G4b), and on
 //!   `linux/arm64` only `-InstanceType`'s.
 //! - **An update passes no `ImageId`**, makes no `ssm` call, and passes `InstanceType` alone when
 //!   `-InstanceType` is given, on every platform.
@@ -54,9 +55,18 @@ fn creation(rig: &Rig, platform: &str, instance_type: Option<&str>) -> Vec<Strin
     match (platform, instance_type) {
         (_, Some(t)) => v.push(format!("InstanceType={t}")),
         (ARM64, None) => {}
-        (_, None) => v.push("InstanceType=m8a.xlarge".to_string()),
+        (_, None) => v.push(format!("InstanceType={}", new_type(platform))),
     }
     v
+}
+
+/// The type of a new stack on `platform` with no `-InstanceType`.
+fn new_type(platform: &str) -> &'static str {
+    match platform {
+        ARM64 => "m9g.xlarge",
+        WINDOWS => "m8a.4xlarge",
+        _ => "m8a.xlarge",
+    }
 }
 
 /// A rig for a new stack on `platform`: the host's record `creating`, no stack, the image
@@ -80,12 +90,7 @@ fn new_stack_rig(platform: &'static str, stack_type: &'static str) -> Rig {
 /// creation: the existence check, the image's one read, the `cloudformation deploy` and the
 /// read-back, in that order.
 fn creates(platform: &'static str, instance_type: Option<&'static str>) {
-    let default_type = if platform == ARM64 {
-        "m9g.xlarge"
-    } else {
-        "m8a.xlarge"
-    };
-    let rig = new_stack_rig(platform, instance_type.unwrap_or(default_type));
+    let rig = new_stack_rig(platform, instance_type.unwrap_or(new_type(platform)));
     rig.run(move |rig| {
         let stack = stack(platform);
         let say = rig.say();
@@ -142,7 +147,7 @@ fn creates(platform: &'static str, instance_type: Option<&'static str>) {
         let record = rig.record_on(platform);
         rig.check(
             record.instance_id.as_deref() == Some(ID2)
-                && record.instance_type.as_deref() == Some(instance_type.unwrap_or(default_type))
+                && record.instance_type.as_deref() == Some(instance_type.unwrap_or(new_type(platform)))
                 && record.state.as_str() == "creating"
                 && record.stack == stack,
             "deploy MUST record the instance ID and the type the stack reports in its own record, never a state",
@@ -177,7 +182,7 @@ fn an_instance_type_given_replaces_the_platforms_type_and_stays_last_on_linux_am
 
 #[test]
 fn an_instance_type_given_replaces_the_platforms_type_and_stays_last_on_windows() {
-    creates(WINDOWS, Some("m8a.4xlarge"));
+    creates(WINDOWS, Some("m8a.8xlarge"));
 }
 
 #[test]
@@ -193,7 +198,7 @@ fn a_new_linux_arm64_stack_given_a_type_passes_it_last_after_the_image() {
 /// The file names InstanceType (m9g.16xlarge) and RootVolumeGiB (40); a new host takes only
 /// SubnetId and VpcId from it, so neither reaches the stack, and windows' volume is 64.
 fn the_file_sets_neither_volume_nor_type(platform: &'static str) {
-    let rig = new_stack_rig(platform, "m8a.xlarge");
+    let rig = new_stack_rig(platform, new_type(platform));
     rig.run(move |rig| {
         let say = rig.say();
         let _ = rig.do_deploy_keyed(&say, &key(platform), None);
@@ -230,7 +235,7 @@ fn the_parameters_file_never_sets_a_new_windows_stacks_volume_or_type() {
 #[test]
 fn a_windows_deploy_goes_on_to_sync_over_the_hosts_alias() {
     // Depends on E0.12-T03-S06's rows: a Windows host's sync is the seam's.
-    let rig = new_stack_rig(WINDOWS, "m8a.xlarge");
+    let rig = new_stack_rig(WINDOWS, new_type(WINDOWS));
     rig.run(|rig| {
         let say = rig.say();
         rig.succeeded(
@@ -332,7 +337,7 @@ fn a_linux_amd64_update_given_a_type_passes_that_type_alone() {
 /// An update passes no `RootVolumeGiB`, ever (D132, pin P2). (plant ds03-update-default)
 #[test]
 fn a_windows_update_given_a_type_passes_that_type_alone() {
-    updates(WINDOWS, Some("m8a.2xlarge"));
+    updates(WINDOWS, Some("m8a.8xlarge"));
 }
 
 /// An update passes no `RootVolumeGiB`, ever (D132, pin P2). (plant ds03-update-default)
@@ -375,7 +380,9 @@ fn read_matrix(platform: &'static str, variants: Vec<Variant>) {
     // The record holds a type, which a deploy that got as far as step 4 would have removed.
     let rig = plat_rig(
         false,
-        &[PRec::new(platform, "creating").id(ID).itype("m8a.xlarge")],
+        &[PRec::new(platform, "creating")
+            .id(ID)
+            .itype(new_type(platform))],
     );
     let missing = format!(
         "An error occurred (ValidationError) when calling the DescribeStacks operation: Stack with id {} does not exist\\n",
@@ -572,7 +579,7 @@ fn an_image_id_of_seventeen_digits_is_passed_whole() {
 /// image ID in it. (The stand-in `aws` is given the ID as an argument, which is a call and no
 /// message.)
 fn the_image_id_is_in_no_message(platform: &'static str) {
-    let rig = new_stack_rig(platform, "m8a.xlarge");
+    let rig = new_stack_rig(platform, new_type(platform));
     let Some(out) = rig.run(move |rig| {
         let say = rig.say();
         let result = rig.do_deploy_keyed(&say, &key(platform), None);

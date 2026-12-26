@@ -1085,7 +1085,7 @@ mod tests {
             t.path(),
             &win,
             Some("i-0123456789abcdef0"),
-            Some("m8a.large"),
+            Some("m8a.4xlarge"),
         )
         .unwrap();
         let after = String::from_utf8(bytes_of(&t)).unwrap();
@@ -1093,7 +1093,7 @@ mod tests {
             after,
             String::from_utf8(TWO_PLATFORMS.to_vec()).unwrap().replace(
                 "\"stack\":\"agentspace-windows-amd64-host-agentspace\",\"state\":\"ready\"}",
-                "\"stack\":\"agentspace-windows-amd64-host-agentspace\",\"state\":\"ready\",\"instance_id\":\"i-0123456789abcdef0\",\"instance_type\":\"m8a.large\"}"
+                "\"stack\":\"agentspace-windows-amd64-host-agentspace\",\"state\":\"ready\",\"instance_id\":\"i-0123456789abcdef0\",\"instance_type\":\"m8a.4xlarge\"}"
             )
         );
         // The project-only setter means linux/arm64, and the written `linux/arm64` stays written.

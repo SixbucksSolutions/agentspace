@@ -191,7 +191,7 @@ Invoke-HpInHome -Name "${pv}: a resync whose row 6a fails" -Body {
 # ---- 7. A Windows host ----
 Invoke-HpInHome -Name "${sy}: a windows/amd64 host" -Body {
   param($h, $s)
-  $record = '{"project":"agentspace","platform":"windows/amd64","stack":"agentspace-windows-amd64-host-agentspace","state":"ready","instance_id":"' + $hostId + '","instance_type":"m8a.xlarge","last_attempt_at":"2026-01-01T00:00:00Z"}'
+  $record = '{"project":"agentspace","platform":"windows/amd64","stack":"agentspace-windows-amd64-host-agentspace","state":"ready","instance_id":"' + $hostId + '","instance_type":"m8a.4xlarge","last_attempt_at":"2026-01-01T00:00:00Z"}'
   Initialize-HpHome -H $h -HostsText (Get-HpHostsText -BoxId $script:HpBoxId -Records @($record))
   New-HpClaudeMd $h
   Set-HpScenario -H $h -S $s -Scenario @{ aws = @{ 'ec2 describe-instances' = @((New-HpDescribe)) } }

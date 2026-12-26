@@ -323,7 +323,7 @@ function Initialize-RtWorld {
   $platform2 = if ($Platform -ceq 'linux/arm64') { 'windows/amd64' } else { 'linux/arm64' }
   $o2 = Get-PfFiles $Project $platform2
   $o1 = Get-PfFiles 'bravo' 'linux/arm64'
-  $type = if ($Platform -ceq 'linux/arm64') { 'm9g.xlarge' } else { 'm8a.xlarge' }
+  $type = if ($Platform -ceq 'linux/arm64') { 'm9g.xlarge' } elseif ($Platform -ceq 'windows/amd64') { 'm8a.4xlarge' } else { 'm8a.xlarge' }
   # The registry: swimcoach's host, the target, the project's other host, another project's host.
   $recT = New-PfRecord -Project $Project -Platform $Platform -InstanceId $script:IdA -InstanceType $type -NoInstanceType:$NoType
   $recTBare = New-PfRecord -Project $Project -Platform $Platform -InstanceId $script:IdA -NoInstanceType

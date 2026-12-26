@@ -108,7 +108,7 @@ if ($argv[1] -ceq 'describe-volumes' -and (Test-Path -LiteralPath (Join-Path $di
 }
 switch ($argv[1]) {
   'describe-instances' {
-    $out = [ordered]@{ Reservations = @([ordered]@{ Instances = @([ordered]@{ InstanceId = (Get-Option '--instance-ids'); State = [ordered]@{ Name = $state.running }; Placement = [ordered]@{ AvailabilityZone = $state.zone }; InstanceType = 'g6.xlarge' }) }) }
+    $out = [ordered]@{ Reservations = @([ordered]@{ Instances = @([ordered]@{ InstanceId = (Get-Option '--instance-ids'); State = [ordered]@{ Name = $state.running }; Placement = [ordered]@{ AvailabilityZone = $state.zone }; InstanceType = 'g6.4xlarge' }) }) }
   }
   'describe-volumes' { $out = [ordered]@{ Volumes = @($state.volumes | ForEach-Object { ConvertTo-VolumeDoc $_ }) } }
   'create-volume' {
@@ -261,7 +261,7 @@ try {
     $utf8 = [Text.UTF8Encoding]::new($false)
     New-Item -ItemType Directory -Force -Path (Assert-ConformancePath -ConformanceHome $h -Path $h.StateDir) | Out-Null
     [IO.File]::WriteAllBytes((Assert-ConformancePath -ConformanceHome $h -Path (Join-Path $h.StateDir 'leases.json')), $utf8.GetBytes('{"version":0,"leases":[]}' + "`n"))
-    $hostsText = '{"version":0,"hosts":[{"project":"' + $project + '","platform":"windows/amd64","stack":"' + $stack + '","state":"ready","instance_id":"' + $instance + '","instance_type":"g6.xlarge"}]}' + "`n"
+    $hostsText = '{"version":0,"hosts":[{"project":"' + $project + '","platform":"windows/amd64","stack":"' + $stack + '","state":"ready","instance_id":"' + $instance + '","instance_type":"g6.4xlarge"}]}' + "`n"
 
     # A volume of the stand-in: attached to the host's instance, or -Free.
     function New-DkVolume([string]$Id, [string]$Letter, [int]$Size, [switch]$Free) {

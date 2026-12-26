@@ -75,7 +75,7 @@ fails on, or says `(no plant: <why>)` (E1.0-T02-S04, #0285; [conformance.md](../
 | pl13 | `agentspace-alias/src/stable.rs` | The owner mark writes the platform with `-` for `/` |
 | pl14 | `agentspace-alias/src/stable.rs` | The copied tail's ProxyCommand names the stable alias |
 | pl15 | `agentspace-alias/src/stable.rs` | A file where the ssh folder or `agentspace.d` belongs is not refused |
-| p17 | `agentspace-driver-ec2/src/reasons.rs` | On a platform that is not supported, a size is `unsupported_size` unless every supported platform takes it, so `xs`, which `windows/amd64` lacks, gains `unsupported_size` there |
+| p17 | `agentspace-driver-ec2/src/reasons.rs` | On a platform that is not supported, a size is `unsupported_size` unless every supported platform takes it, `windows/amd64` counted as taking every size but `xs` (#0573), so `xs` gains `unsupported_size` there |
 
 ## The v1.05 ready plants
 
@@ -465,3 +465,30 @@ others, though some share a number.
 | gp4 (`gp4-no-full-run-wait`) | `agentspace-driver-ec2/src/host.rs` | On a ready host, a GPU lease does not wait while the record has no `full_run_at` |
 | gp5 (`gp5-gpu-not-judged`) | `agentspace-driver-ec2/src/sizes.rs` | What a host meets is judged without the GPU the lease asks for |
 | gp6 (`gp6-plain-text-for-t1`) | `agentspace-driver-ec2/src/host.rs` | A lease refused for its host's GPU is given the reason of a host too small |
+
+## The v1.15 Windows size plants
+
+**RFC 2119 keywords again.** E1.15-T02-S11 (#0573; D206 G4b) makes `xl` and `2xl` the only sizes of `windows/amd64`.
+Its lease CLI plants are `ws1` to `ws11`, each one edit to one file under `crates/`, in `patches`. A tagged result MUST fail under its plant.
+
+| Plant | File | The fault |
+|---|---|---|
+| ws1 (`ws1-win-column-keeps-l`) | `agentspace-driver-ec2/src/sizes.rs` | `windows/amd64` has `m8a.2xlarge` at `l` |
+| ws2 (`ws2-gpu-table-keeps-l`) | `agentspace-driver-ec2/src/sizes.rs` | `l4` has `g6.2xlarge` at `l` |
+| ws3 (`ws3-win-default-size-m`) | `agentspace-cli/src/commands/create.rs` | The default size does not look at the platform |
+| ws4 (`ws4-gpu-no-xl-default`) | `agentspace-cli/src/commands/create.rs` | The default size does not look at `--gpu` |
+| ws5 (`ws5-plan-keeps-size`) | `agentspace-cli/src/commands/create.rs` | A plan on `windows/amd64` keeps the size the plan picks |
+| ws6 (`ws6-plan-xl-everywhere`) | `agentspace-cli/src/commands/create.rs` | A plan is `xl` on every platform |
+| ws7 (`ws7-win-message-linux-form`) | `agentspace-driver-ec2/src/reasons.rs` | `windows/amd64` gets the size message of every other platform |
+| ws8 (`ws8-help-no-windows`) | `agentspace-cli/src/help.rs` | The `--resident` rows say nothing of `windows/amd64` |
+| ws9 (`ws9-held-unmapped-refused`) | `agentspace-driver-ec2/src/host.rs` | A held host of a type the map does not hold is judged, and refuses the lease, in place of leaving it pending |
+| ws10 (`ws10-default-size-xl-always`) | `agentspace-cli/src/commands/create.rs` | The default size is `xl` on every line |
+| ws11 (`ws11-untyped-plain-judged`) | `agentspace-driver-ec2/src/pending.rs` | A run judges a lease with no GPU at a size the platform has no type for |
+
+**`ws11` has no result of a conformance file**, since only an older build or a hand edit leaves such a lease. It MUST
+fail two tests of `agentspace-driver-ec2`, and no other:
+`pending::tests::a_plain_lease_at_a_size_with_no_type_there_is_neither_placed_nor_answered` and
+`pending::tests::a_size_outside_sizes_is_neither_placed_nor_answered`.
+
+**`ws3` and `ws6` fail untagged results too:** `ws3` every other `windows/amd64` create with no `--size`, and `ws6`
+Linux plan results of the plan files.

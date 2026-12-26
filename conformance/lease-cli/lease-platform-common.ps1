@@ -22,21 +22,25 @@
 # The EC2 driver's name, as state.md gives it (the lease state file). A stored record of the driver names it.
 $script:LpDriver = 'ec2'
 
-# The three platforms (docs/driver.md, "What it supports"): the profile with no version, the login user, and
-# the six sizes' types ("Sizes and instance types"; 2xl is D193's). windows/amd64 has no type for xs (D131), so its table has no
-# xs key, and a case that asks for it there finds none.
+# The three platforms (docs/driver.md, "What it supports"): the profile with no version, the login user, the size
+# a create with no --size and no plan asks for, and each size's type ("Sizes and instance types"; 2xl is D193's).
+# Every Windows host has at least 64 GiB of memory (D206 G4b), so windows/amd64's table holds no size under xl, and a
+# case that asks for one there finds no key. A size added at the end of the platform's table is one more entry.
 $script:LpPlatform = @{
-  'linux/arm64'   = @{ Profile = 'agent-linux'; User = 'ubuntu'; Type = @{ xs = 'c9g.large'; s = 'm9g.large'; m = 'm9g.xlarge'; l = 'm9g.2xlarge'; xl = 'm9g.4xlarge'; '2xl' = 'm9g.8xlarge' } }
-  'linux/amd64'   = @{ Profile = 'agent-linux'; User = 'ubuntu'; Type = @{ xs = 'c8a.large'; s = 'm8a.large'; m = 'm8a.xlarge'; l = 'm8a.2xlarge'; xl = 'm8a.4xlarge'; '2xl' = 'm8a.8xlarge' } }
-  'windows/amd64' = @{ Profile = 'agent-windows'; User = 'agent'; Type = @{ s = 'm8a.large'; m = 'm8a.xlarge'; l = 'm8a.2xlarge'; xl = 'm8a.4xlarge'; '2xl' = 'm8a.8xlarge' } }
+  'linux/arm64'   = @{ Profile = 'agent-linux'; User = 'ubuntu'; Default = 'm'; Type = @{ xs = 'c9g.large'; s = 'm9g.large'; m = 'm9g.xlarge'; l = 'm9g.2xlarge'; xl = 'm9g.4xlarge'; '2xl' = 'm9g.8xlarge' } }
+  'linux/amd64'   = @{ Profile = 'agent-linux'; User = 'ubuntu'; Default = 'm'; Type = @{ xs = 'c8a.large'; s = 'm8a.large'; m = 'm8a.xlarge'; l = 'm8a.2xlarge'; xl = 'm8a.4xlarge'; '2xl' = 'm8a.8xlarge' } }
+  'windows/amd64' = @{ Profile = 'agent-windows'; User = 'agent'; Default = 'xl'; Type = @{ xl = 'm8a.4xlarge'; '2xl' = 'm8a.8xlarge' } }
 }
 
 # --- The messages, byte for byte (docs/lease-api.md, "Fields"; docs/driver.md, "What it supports" and "Where it places a lease")
 
 function Get-LpPlatformMessage { param([Parameter(Mandatory)][string]$Platform) "Platform '$Platform' is not supported; agentspace supports linux/arm64, linux/amd64 and windows/amd64." }
 function Get-LpProfileMessage { param([Parameter(Mandatory)][string]$ProfileName, [Parameter(Mandatory)][string]$Platform) "Profile '$ProfileName' is not supported on platform '$Platform'; agentspace supports agent-linux on linux/arm64 and linux/amd64, and agent-windows on windows/amd64, each with no version only." }
-# One form for every size that cannot be met, `xs` on windows/amd64 among them (docs/lease-api.md, "Fields"; D131).
+# The form for a size that cannot be met on a Linux platform or on one that is not supported (docs/lease-api.md,
+# "Fields"; D131).
 function Get-LpSizeMessage { param([Parameter(Mandatory)][string]$Size) "Size '$Size' is not supported; v0 supports sizes s, m, l, xl and 2xl, and xs on linux/arm64 and linux/amd64." }
+# windows/amd64's own, which gives the reason and the size to ask for (docs/lease-api.md, "Fields"; D206 G4b).
+function Get-LpWindowsSizeMessage { param([Parameter(Mandatory)][string]$Size) "Size '$Size' is not supported on windows/amd64, where every host has at least 64 GiB of memory; it takes sizes xl and 2xl. Ask for one with --size xl, or a larger size." }
 # A project that no entry of the project list names, with no host on the lease's platform, has no message here: from
 # v1.13 it is the error unknown_project (Get-ConformanceUnknownProjectProblems, lease-cli-common.ps1).
 # v0.12's, for a project that has an entry that does not approve the lease's platform, and no host there.
@@ -128,8 +132,9 @@ function Set-LpProjects {
 function New-LpLeaseRecord {
   param(
     [Parameter(Mandatory)][ValidateSet('pending', 'ready', 'released', 'unsatisfiable')][string]$State, [Parameter(Mandatory)][string]$Project,
-    [string]$Platform = 'linux/arm64', [string]$Size = 'm', [int]$CreatedAgo = 60, [string]$ExpiresAt, [string]$ReleasedAt
+    [string]$Platform = 'linux/arm64', [string]$Size = '', [int]$CreatedAgo = 60, [string]$ExpiresAt, [string]$ReleasedAt
   )
+  if (-not $Size) { $Size = $script:LpPlatform[$Platform].Default }
   $id = [guid]::NewGuid().ToString()
   $r = [ordered]@{
     id = $id; project = $Project; state = $State; platform = $Platform; profile = $script:LpPlatform[$Platform].Profile
@@ -212,7 +217,8 @@ function Get-LpChangeProblems {
 # The problems with a stored lease: it is in the lease state file in the state given, with the platform, the
 # profile the platform's own (or the profile asked for), the size, and a driver, and the file validates against its schema.
 function Get-LpStoredProblems {
-  param([Parameter(Mandatory)]$Lab, [Parameter(Mandatory)][string]$Id, [Parameter(Mandatory)][string]$State, [Parameter(Mandatory)][string]$Platform, [Parameter(Mandatory)][string]$ProfileName, [string]$Size = 'm')
+  param([Parameter(Mandatory)]$Lab, [Parameter(Mandatory)][string]$Id, [Parameter(Mandatory)][string]$State, [Parameter(Mandatory)][string]$Platform, [Parameter(Mandatory)][string]$ProfileName, [string]$Size = '')
+  if (-not $Size) { $Size = $script:LpPlatform[$Platform].Default }
   $p = [System.Collections.Generic.List[string]]::new()
   $rec = Get-CcRecord $Lab $Id
   if ($null -eq $rec) { $p.Add('The lease is not in the lease state file'); return , $p }
@@ -230,7 +236,8 @@ function Get-LpStoredProblems {
 # with the same, and an alias file that logs in as the user and names the host's own host-key name (state.md, "A
 # lease alias for a host"; docs/driver.md, "What it supports" and "Where it places a lease").
 function Get-LpReadyProblems {
-  param([Parameter(Mandatory)]$Lab, [Parameter(Mandatory)]$Run, [Parameter(Mandatory)][string]$Project, [Parameter(Mandatory)][string]$Platform, [string]$Size = 'm')
+  param([Parameter(Mandatory)]$Lab, [Parameter(Mandatory)]$Run, [Parameter(Mandatory)][string]$Project, [Parameter(Mandatory)][string]$Platform, [string]$Size = '')
+  if (-not $Size) { $Size = $script:LpPlatform[$Platform].Default }
   $p = [System.Collections.Generic.List[string]]::new()
   foreach ($x in (Get-ConformanceSuccessProblems -Run $Run)) { $p.Add($x) }
   $doc = $Run.Json
@@ -283,7 +290,8 @@ function Get-LpUnsatProblems {
 # The problems with a run that answered pending for a lease on $Platform: the pending document, with the platform
 # and its profile the platform's own, and a stored pending record of the same.
 function Get-LpPendingProblems {
-  param([Parameter(Mandatory)]$Lab, [Parameter(Mandatory)]$Run, [Parameter(Mandatory)][string]$Project, [Parameter(Mandatory)][string]$Platform, [string]$Size = 'm')
+  param([Parameter(Mandatory)]$Lab, [Parameter(Mandatory)]$Run, [Parameter(Mandatory)][string]$Project, [Parameter(Mandatory)][string]$Platform, [string]$Size = '')
+  if (-not $Size) { $Size = $script:LpPlatform[$Platform].Default }
   $p = Get-PvPendingDocProblems -Run $Run -Project $Project
   $doc = $Run.Json
   if ($doc -is [hashtable]) {
