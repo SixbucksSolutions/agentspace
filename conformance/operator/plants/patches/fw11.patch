@@ -1,0 +1,13 @@
+diff --git a/box/windows/install.ps1 b/box/windows/install.ps1
+index 335de70..3277531 100644
+--- a/box/windows/install.ps1
++++ b/box/windows/install.ps1
+@@ -953,7 +953,7 @@ try {
+     $forwardsNow = [BitConverter]::ToString($forwardsHash).Replace('-', '').ToLowerInvariant() + "`n"
+     $forwardsStarted = ''
+     if ([IO.File]::Exists($forwardsRecord)) { $forwardsStarted = [IO.File]::ReadAllText($forwardsRecord) }
+-    if ($forwardsStarted -cne $forwardsNow) {
++    if ($true) {
+         [IO.File]::Delete($forwardsRecord)
+         if ([string](Get-ScheduledTask -TaskPath $taskPath -TaskName 'agentspace-forwards' -ErrorAction Stop).State -eq 'Running') { Stop-ScheduledTask -TaskPath $taskPath -TaskName 'agentspace-forwards' -ErrorAction Stop }
+         for ($i = 0; $i -lt 60 -and [string](Get-ScheduledTask -TaskPath $taskPath -TaskName 'agentspace-forwards' -ErrorAction Stop).State -eq 'Running'; $i++) { Start-Sleep -Milliseconds 500 }

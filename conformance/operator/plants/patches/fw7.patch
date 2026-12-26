@@ -1,0 +1,12 @@
+diff --git a/box/windows/agentspace-forwards.ps1 b/box/windows/agentspace-forwards.ps1
+index 582c5da..3246709 100644
+--- a/box/windows/agentspace-forwards.ps1
++++ b/box/windows/agentspace-forwards.ps1
+@@ -425,7 +425,6 @@ function Stop-ForwardsSession($Record, [double]$Now) {
+         if ($null -eq $row) { return 'left' }
+         $bytes = Read-ForwardsBytes $row
+         if ($null -eq $bytes) { $Record.Counted = $false; Reset-ForwardsCount $Record; return 'left' }
+-        if ($bytes -ne $Record.Bytes) { return 'left' }
+         $came = Stop-ForwardsHolder $handle
+     } finally {
+         Close-ForwardsHolder $handle

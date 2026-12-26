@@ -1,0 +1,12 @@
+diff --git a/box/windows/agentspace-forwards.ps1 b/box/windows/agentspace-forwards.ps1
+index 582c5da..c9c1208 100644
+--- a/box/windows/agentspace-forwards.ps1
++++ b/box/windows/agentspace-forwards.ps1
+@@ -483,6 +483,7 @@ function Invoke-ForwardsLook([double]$Now, [string[]]$Late) {
+     $state.LastLook = $Now
+     $held = Get-ForwardsHolders $rows
+     Update-ForwardsKnown $held $rows $Now
++    foreach ($row in $rows) { if ($row.State -eq $established -and $row.LocalPort -eq $sshdPort) { [void](Enable-ForwardsCounter $row) } }
+ 
+     $left = [Collections.Generic.List[string]]::new()
+     foreach ($line in $Late) { $left.Add($line) }

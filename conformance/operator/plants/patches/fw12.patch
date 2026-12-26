@@ -1,0 +1,13 @@
+diff --git a/box/windows/agentspace-forwards.ps1 b/box/windows/agentspace-forwards.ps1
+index 582c5da..37a77a2 100644
+--- a/box/windows/agentspace-forwards.ps1
++++ b/box/windows/agentspace-forwards.ps1
+@@ -200,7 +200,7 @@ public static class AgentspaceTcp {
+         uint error = row.V6
+             ? GetPerTcp6ConnectionEStats(row.Raw, StatsData, on, 0, 1, IntPtr.Zero, 0, 0, data, 0, 96)
+             : GetPerTcpConnectionEStats(row.Raw, StatsData, on, 0, 1, IntPtr.Zero, 0, 0, data, 0, 96);
+-        if (error != 0 || on[0] != 1) return null;
++        if (error != 0) return null;
+         return BitConverter.ToUInt64(data, 16);
+     }
+ }

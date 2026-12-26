@@ -683,7 +683,7 @@ try {
       if ($isWarning) { $warnings++ }
       Assert-WtEqual ($call.GetCommandName() -ieq 'Write-AgentspaceWarning') $isWarning ('Line {0} written as a warning' -f $call.Extent.StartLineNumber)
     }
-    Assert-WtEqual $warnings 3 'The warning lines: gh''s folder, git''s helper and the CloudWatch agent'
+    Assert-WtEqual $warnings 4 'The warning lines: agentspace-forwards, gh''s folder, git''s helper and the CloudWatch agent'
   }
 
   # --- Nothing of the machine's -------------------------------------------------------------------------

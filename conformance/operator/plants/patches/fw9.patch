@@ -1,0 +1,13 @@
+diff --git a/box/windows/agentspace-forwards.ps1 b/box/windows/agentspace-forwards.ps1
+index 582c5da..a64ddec 100644
+--- a/box/windows/agentspace-forwards.ps1
++++ b/box/windows/agentspace-forwards.ps1
+@@ -355,7 +355,7 @@ function Find-ForwardsConnection($Record, $Rows) {
+         }
+         # The log can hold lines of an earlier process with the parent's number.
+         $clientPorts = @(Read-ForwardsLogins $Record.Parent.Id | Where-Object { $_.At -ge $Record.Parent.Started } | ForEach-Object { $_.Port })
+-        if ($clientPorts.Count -ne 1) { return }
++        if ($clientPorts.Count -lt 1) { return }
+         $found = @($Rows | Where-Object { $_.State -eq $established -and $_.LocalPort -eq $sshdPort -and $_.RemotePort -eq $clientPorts[0] })
+         if ($found.Count -eq 1) { $Record.Connection = $found[0].Key }
+     } catch {

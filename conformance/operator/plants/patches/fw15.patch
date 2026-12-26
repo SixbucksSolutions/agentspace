@@ -1,0 +1,13 @@
+diff --git a/box/windows/agentspace-forwards.ps1 b/box/windows/agentspace-forwards.ps1
+index 582c5da..9e3f3df 100644
+--- a/box/windows/agentspace-forwards.ps1
++++ b/box/windows/agentspace-forwards.ps1
+@@ -64,7 +64,7 @@ $lookSeconds = 5
+ $heldUpSeconds = 15
+ $matchAgainSeconds = 60
+ # sshd's login line can be read only about a second after the session listens, so a first try can come too early.
+-$matchSoonSeconds = 2
++$matchSoonSeconds = 60
+ 
+ # Windows' numbers for a TCP connection's state.
+ $listening = 2

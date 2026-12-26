@@ -11338,7 +11338,15 @@ still installs it on a host that lacks it. The install, in this order:
 8. **Stamps the proof file, then registers the scheduled tasks** of [The host agent's tasks](#the-host-agents-tasks), replacing
    each one that exists, and prints
    `Installed: idle check (task <state>), patch at boot (task <state>)`, each `<state>` as Task
-   Scheduler reports it. **It then has gh and git use the project's GitHub token** (D206 K; #0551),
+   Scheduler reports it. **It starts `agentspace-forwards`**, whose loop ends a dead session that holds the board's ports
+   ([The board's ports on a Windows host](#the-boards-ports-on-a-windows-host)), after it has stopped it when the script
+   differs from the one last started, and prints `Installed: agentspace-forwards ends a dead session that holds the board's
+   ports (task <state>)`. A failure of that task is one warning line on stderr and stops no step after it:
+   `install.ps1: warning: agentspace-forwards was not started: <reason>; a dead session may hold the board's ports, the host
+   is usable, and the next sync tries again`. The script last started is known by its SHA-256 in
+   `C:\ProgramData\agentspace\forwards-started`, written only once the task was started and read as `Running`, then and 5
+   seconds later, and removed before another script replaces the installed one, so an install that stopped half way is
+   mended by the next. **It then has gh and git use the project's GitHub token** (D206 K; #0551),
    which the token push keeps in gh's own sign-in file, `hosts.yml` ([The token push to a Windows
    host](#the-token-push-to-a-windows-host)). It MUST NOT read, print or write that file. Before step
    9, which restarts sshd when it changes `sshd_config`:
@@ -11526,6 +11534,7 @@ PowerShell 7 alone; those two, and the first step of `install.ps1`, run under Wi
 | `agentspace-patch.ps1` | `C:\ProgramData\agentspace\agentspace-patch.ps1` | By its task, as SYSTEM, at each boot and when the install starts it | Windows Update through the Windows Update Agent's API, the restart rule, then the tools ([The patch run and its restart rule](#the-patch-run-and-its-restart-rule)) |
 | `agentspace-patch-check.ps1` | `C:\ProgramData\agentspace\agentspace-patch-check.ps1` | By Run Command, as SYSTEM, for `up`'s and `sync`'s patch check | Prints one word: `patched`, `failed`, `pending` or `unknown` (N6) |
 | `agentspace-idle-check.ps1` | `C:\ProgramData\agentspace\agentspace-idle-check.ps1` | Every 5 minutes, by its task, as SYSTEM | The proof stop, D57's horizon stop and D78's sessions ([The idle check on a Windows host](#the-idle-check-on-a-windows-host)) |
+| `agentspace-forwards.ps1` (from v1.15) | `C:\ProgramData\agentspace\agentspace-forwards.ps1` | For as long as the host runs, by its task, as SYSTEM | Ends a dead ssh session that still holds the board's ports ([The board's ports on a Windows host](#the-boards-ports-on-a-windows-host)) |
 | `agentspace-tools.ps1` | `C:\ProgramData\agentspace\agentspace-tools.ps1` | By the patch run, as SYSTEM | Moves the tools forward, best effort ([The tools](#the-tools)) |
 | `agentspace-gpu.ps1` (E1.15-T01-S04) | `C:\ProgramData\agentspace\agentspace-gpu.ps1` | By a GPU host's full run, as SYSTEM | Checks NVIDIA's driver, or installs the pinned one ([The NVIDIA driver on a GPU host](#the-nvidia-driver-on-a-gpu-host)) |
 | `agentspace-disk.ps1` (from v1.15) | `C:\ProgramData\agentspace\agentspace-disk.ps1` | By `disk`, over ssh, as `agent` | Sets up or lets go of one disk a project added ([disk on a Windows host](#disk-on-a-windows-host)) |
@@ -11541,7 +11550,7 @@ PowerShell 7 alone; those two, and the first step of `install.ps1`, run under Wi
 | `sshd_config.agentspace` | Its lines, at the top of `C:\ProgramData\ssh\sshd_config` | Read by the install and copied by the template | The agentspace lines of sshd's settings (D7, D96) |
 | `idle.conf` | `C:\ProgramData\agentspace\idle.conf` | Read by the idle check | The horizon's grace, as Linux's, alone: `HORIZON_GRACE_MINUTES=15` (N14; D156 T8 removed `IDLE_MINUTES` and `BUSY_CPU_SECONDS`) |
 | `cloudwatch-agent.json` | Applied from the staging folder by the agent's ctl, then copied to `C:\ProgramData\agentspace\cloudwatch-agent.json` as the record | By the install's step 10 | The CloudWatch agent's config: `Memory % Committed Bytes In Use` and `C:`'s `LogicalDisk % Free Space` to `CWAgent` every 60 seconds (D120; [Which CloudWatch agent a host gets](#which-cloudwatch-agent-a-host-gets)), its bytes that section's block |
-| `tests\test-agentspace-idle-check.ps1`, `tests\test-agentspace-install.ps1`, `tests\test-agentspace-patch.ps1`, `tests\test-agentspace-boot.ps1`, `tests\test-agentspace-patch-check.ps1` (the last two architect, 2026-11-26, for v0.12-T02, pin P17), `tests\test-agentspace-touch.ps1` (E1.05-T01-S02), `tests\test-agentspace-gpu.ps1` (E1.15-T01-S04), `tests\test-agentspace-desktop.ps1` and `tests\test-agentspace-desktop-setup.ps1` (E1.15-T01-S05), `tests\test-agentspace-github.ps1` (E1.15-T01-S08), `tests\test-agentspace-tailscale.ps1` (E1.15-T01-S10), `tests\test-agentspace-disk.ps1` (E1.15-T01-S03) | Not installed | On the laptop, under PowerShell 7, in a conformance-harness home (D96) | [The tests' seams](#the-tests-seams) |
+| `tests\test-agentspace-idle-check.ps1`, `tests\test-agentspace-install.ps1`, `tests\test-agentspace-patch.ps1`, `tests\test-agentspace-boot.ps1`, `tests\test-agentspace-patch-check.ps1` (the last two architect, 2026-11-26, for v0.12-T02, pin P17), `tests\test-agentspace-touch.ps1` (E1.05-T01-S02), `tests\test-agentspace-gpu.ps1` (E1.15-T01-S04), `tests\test-agentspace-desktop.ps1` and `tests\test-agentspace-desktop-setup.ps1` (E1.15-T01-S05), `tests\test-agentspace-github.ps1` (E1.15-T01-S08), `tests\test-agentspace-tailscale.ps1` (E1.15-T01-S10), `tests\test-agentspace-disk.ps1` (E1.15-T01-S03), `tests\test-agentspace-forwards.ps1` (E1.15-T02-S05) | Not installed | On the laptop, under PowerShell 7, in a conformance-harness home (D96) | [The tests' seams](#the-tests-seams) |
 
 **Three files are added to the dev lead's draft list, each with its reason** (N6, N13, N14):
 `agentspace-patch-check.ps1`, since an answer needs a branch, which a file on the host holds and
@@ -11565,7 +11574,8 @@ install writes `sshd_config`'s lines with its own.
 | `C:\ProgramData\Amazon\EC2Launch\config\agent-config.yml` | EC2Launch, in the image; `agentspace-desktop-setup.ps1 -Install` takes its `setWallpaper` task out, on a GPU host | What EC2Launch does at each boot ([The signed-in desktop](#the-signed-in-desktop)) |
 | `C:\ProgramData\agentspace\last-patch-reboot` | The patch run | Keeps the patch run from restarting more than once per 15 minutes; kept across boots |
 | `C:\ProgramData\agentspace\gpu-restart`, `gpu-install.lock`, and `gpu-work` while an install runs (E1.15-T01-S04) | The GPU install | A restart is still needed, as Unix seconds; the file a running install has open; the driver's package and what it unpacks to ([The NVIDIA driver on a GPU host](#the-nvidia-driver-on-a-gpu-host)) |
-| `C:\ProgramData\agentspace\first-boot.log`, `boot.log`, `patch.log`, `idle.log`, `gpu.log` | The first boot, the boot task, the patch run, the idle check, the GPU install | Each one's lines, with the time in UTC (N18) |
+| `C:\ProgramData\agentspace\first-boot.log`, `boot.log`, `patch.log`, `idle.log`, `gpu.log`, `forwards.log` | The first boot, the boot task, the patch run, the idle check, the GPU install, the program for [the board's ports](#the-boards-ports-on-a-windows-host) | Each one's lines, with the time in UTC (N18) |
+| `C:\ProgramData\agentspace\forwards-started` (from v1.15) | `sync`'s install, step 8, only once the task `agentspace-forwards` was started and read as `Running`, then and 5 seconds later; removed at step 4 when another script replaces the installed one, and before it stops that task | The record: the SHA-256 of the `agentspace-forwards.ps1` last started, in lowercase, and an LF, so the next `sync` leaves a running loop alone when its script is the same ([The board's ports on a Windows host](#the-boards-ports-on-a-windows-host)) |
 | `C:\ProgramData\agentspace\install-warnings` | `sync`'s install, which empties it at step 3 and adds each `install.ps1: warning: ` line to it | This install's warnings, which a provisioning run's `resync` copies back and logs ([provision](#provision), step 7; #0551) |
 | `C:\ProgramData\agentspace\disks\<vol>.new` (from v1.15) | `agentspace-disk.ps1`, which removes it once the disk has its letter | The marker of a disk that was read as new and is being set up ([disk on a Windows host](#disk-on-a-windows-host)) |
 | `C:\ProgramData\agentspace\localswim\localswim.exe` | `sync`, built on the laptop | The real localswim CLI for `windows/amd64` |
@@ -11861,7 +11871,7 @@ DCV MUST be stopped, and it MUST be started again after:
 
 ### The host agent's tasks
 
-**The install registers three scheduled tasks in Task Scheduler's folder `\agentspace\`**, each run
+**The install registers four scheduled tasks in Task Scheduler's folder `\agentspace\`**, each run
 as SYSTEM with the highest privileges, each starting
 `C:\Program Files\PowerShell\7\pwsh.exe -NoProfile -NonInteractive -ExecutionPolicy Bypass -File <script>`,
 and each set to start a second instance of nothing while one runs (N21; architect, 2026-11-26,
@@ -11874,6 +11884,7 @@ keeps its old `PATH`:
 | `agentspace-boot` | At startup | `agentspace-boot.ps1` | 10 minutes |
 | `agentspace-patch` | None of its own: the boot task and the install start it | `agentspace-patch.ps1` | 20 minutes, the patch unit's limit on Linux, which [Starting a host](#starting-a-host-and-waiting-for-it)'s 20-minute rule leans on |
 | `agentspace-idle` | Two: at startup, 5 minutes after it, and when the install registers it, 1 minute after that; each then repeats every 5 minutes | `agentspace-idle-check.ps1` | 4 minutes |
+| `agentspace-forwards` (from v1.15) | At startup with no delay, and by the idle check's two triggers, so one that ended starts again within 5 minutes, on the boot it is registered in too | `agentspace-forwards.ps1` | None: it is a loop |
 
 **The idle task MUST keep both triggers** (D206 W1; #0553). Windows does not fire a startup trigger that
 was registered after the boot until the next boot, and a new host's first `sync` registers the task after
@@ -11888,7 +11899,8 @@ proof can still be powered off by its own check in the first part of a `sync`, b
 
 **A task that reaches its limit is stopped by Task Scheduler**, and its last result is then not 0.
 A start of a task that is already running does nothing, which is how the install's start merges
-into a run under way.
+into a run under way. **The install starts `agentspace-forwards` too, and stops it first only when the script differs from
+the one last started**, so a `sync` that brings the same script leaves the running loop alone.
 
 **On a GPU host `agentspace-desktop-setup.ps1 -Install` registers two more in the same folder**, each run as `agent` on
 its desktop with the highest rights, under `conhost.exe --headless` so that no window appears, at priority 4, an
@@ -12106,6 +12118,101 @@ PowerShell 5.1, and the digits MUST stay readable in it. **The JSON the guard pa
 `agentspace-guard`'s tests in T03, and the bytes the command writes by `agentspace-windows`' tests
 in T03** (pins P12 and P17). **A send to a host whose Session Manager agent
 is not online fails and is retried at the next run**, as on Linux.
+
+### The board's ports on a Windows host
+
+**RFC 2119 keywords in this section; the capitals are load-bearing.** The laptop's board connection forwards
+`127.0.0.1:8811` and `127.0.0.1:53147` to a Windows host as to a Linux one ([The board's ports](#the-boards-ports)).
+**`agentspace-forwards.ps1` ends that connection's session on the host when its client is gone** (D206 W6, W6a, W6b;
+#0557). Its task, `agentspace-forwards`, runs it as SYSTEM for as long as the host runs
+([The host agent's tasks](#the-host-agents-tasks)).
+
+**Why it is needed**, measured on a Windows Server 2025 host with OpenSSH 9.5p2, on 2026-12-26, on spare ports:
+
+- **Two sessions can listen on one port at once there, and nothing refuses the second.** Microsoft's sshd asks Windows
+  to share the port. The older session took every request: 50 of 50, on each of two ports.
+- **So a session whose client died silently starves a live newer one.** 60 of 60 requests got no answer in 4 seconds,
+  while the newer session listened beside it and looked well.
+- **sshd's keepalive drops a dead client only when it is asked rarely.** After a kill with no goodbye the port was free
+  in 88 seconds with no request and in 101 with one every 30 seconds. With one every 10 seconds it was still held
+  after 11 minutes 14 seconds.
+
+**A live second session by the lease's name is no fault.** Any plain ssh by that name listens on both ports too. While
+it is the older one, it answers the board's requests by its own forward, and when it ends the next oldest takes them.
+
+**What it reads.** Every 5 seconds, one read of Windows' TCP tables:
+
+- **A holder** is a process that listens on exactly `127.0.0.1:8811` or `127.0.0.1:53147`. It MUST be `sshd.exe`, the
+  child of an `sshd.exe` whose command line ends in ` -R`: that pair is one session. A port can have several holders.
+- **Its connection** is found when the holder is first seen, and kept for as long as that process lives, since sshd's log
+  reached back only 10.5 hours on that host. It is the client port in the one `Accepted publickey` line that the
+  session's parent wrote to the log `OpenSSH/Operational` after it started, and then the one established connection
+  with that remote port at the host's port 22. A holder with none, or with more than one, is not matched. It is
+  tried again at the next look, and then once a minute: sshd's login line can be read only from about a second after
+  the session listens, so a first try can come too early.
+  **A known limit:** that log is 1 MB, which held about 10 hours on a busy host. A program that starts again later than
+  that after a session's login cannot match it, and leaves it to sshd until it ends.
+- **Its silence** is the time since the bytes received on that connection last changed, by Windows' own counter for the
+  connection, counted from this program's first reading of it. A live session gains some every 15 seconds, by its
+  answers to sshd's keepalive. The program turns that counter on for the connections it has matched, and MUST NOT
+  turn it on for any other. **Each reading MUST show that the counter is on**, since one that is off gives a number that
+  does not move, as a dead client's does. One that is off is no reading, and is turned on again at the next look.
+- **It looks up one holder at most at each look**, so slow lookups cannot hold the looks up. A parent whose command line
+  could not be read is not yet known, and is tried again as an unmatched holder is.
+
+**What it does with the silence:**
+
+| Silence | What it does |
+|---|---|
+| Under 30 seconds | Nothing. Bytes received end a silence, and every probe counted for that session is forgotten |
+| From 30 seconds, for any matched holder of a port | Probes: opens one connection to the port, sends nothing, reads from the TCP table which holder took it, and closes it. The probe counts for that holder alone |
+| From 90 seconds, when the session itself took 3 probes or more in this silence, the first of them 55 seconds old or more | Ends the session |
+
+- **Probes MUST be at least 20 seconds apart, over both ports together.** sshd counts a dead client only through whole
+  intervals of 15 seconds with nothing to do, so closer probes would themselves keep a dead session alive. When both
+  ports have a silent holder, they take turns.
+- **A session that was not shown to have taken the probes MUST NOT be ended**, the newest and the oldest alike. A dead
+  one that takes none is asked nothing, so sshd's own limit drops it.
+- **A dead session that is the only holder is ended too.**
+- **The end:** it opens a handle to the holder's process, reads the tables and the counter once more, and ends that
+  process only when the second read shows the same process, by its number and its start time, still listening on the
+  port over the same connection, with not one byte more. Otherwise it does nothing. It ends the listening process, the
+  child: the connection and the parent went with it, while ending the parent left the port held.
+- **A look that comes more than 15 seconds after the one before starts every count again**, since the program itself
+  was held up and cannot tell a silence from its own. **Its task runs at priority 4, an ordinary program's**: at Task
+  Scheduler's own 7, builds that filled the processor kept its looks over 15 seconds apart, and it ended nothing.
+- **An end that was asked and not seen within 2 seconds is not lost:** the log's `Ended` line is written at the look that
+  finds the process gone.
+
+**Its log** is `C:\ProgramData\agentspace\forwards.log`, kept as the idle check's is: the time in UTC, then the line, and
+a log past 1 MiB is renamed over `forwards.log.1` first. No line holds an address, a user, or a process's number, name
+or owner:
+
+| Line | When |
+|---|---|
+| `Started: watches ports 8811 and 53147` | At each start |
+| `Ended a dead session on port 8811: nothing received for <n> s, <n> probes unanswered` | It ended one. A session that held both is named once, `on ports 8811 and 53147` |
+| `Left port <port>: a holder is not an sshd session` | Another program listens there |
+| `Left port <port>: a session's connection could not be matched` | No log line or connection fits, or more than one does |
+| `Left port <port>: a session's received bytes could not be read` | The counter gave nothing |
+| `Left port <port>: which session took a probe could not be read` | The probe was opened, and the table named no holder of the port as its taker |
+| `Left port <port>: a dead session could not be ended` | The handle could not be opened, Windows refused the end, or the process was still there 2 seconds after it |
+| `Left every port: its looks often come more than 15 seconds apart` | The program is held up: two such looks came less than 90 seconds apart, so no count could reach 90 seconds. It holds until 90 seconds pass without one |
+| `Left every port: the look failed (<exception type>)` | Anything else went wrong |
+| `Could not start (<exception type>)` | The program could not be set up. It then exits 1, and its task starts it again |
+
+- **It MUST NOT act on a guess.** What a `Left` line names is left to sshd's own limit. One holder that is left does not
+  stop the others of the port from being judged.
+- **A `Left` line is written once what it says has held for two looks in a row**, and again only after a look at which it
+  did not hold.
+- **The next look MUST come, whatever a look did.**
+
+**What it MUST NOT do:** make an ssh connection, stamp the proof of life or write any file but its log, change a setting
+of sshd's or Windows', or end any process but such a holder. Neither it nor a probe is proof of life: a probe is a
+loopback connection to a forwarded port, and the idle check counts sessions at port 22 alone, for the horizon's stop.
+
+**It takes no arguments.** Without its test seam it runs only as SYSTEM ([The tests' seams](#the-tests-seams)). It holds
+about 100 MB of memory.
 
 ### The tools
 
@@ -13157,6 +13264,7 @@ keeper's test
 | `agentspace-touch.ps1` | `AGENTSPACE_ALIVE_FILE`, `AGENTSPACE_TOUCH_SECONDS` (E1.05-T01-S02; for `box/windows/tests` alone, D63; each alone or both) | The proof file's path, and the seconds between stamps (300 unless 1 to 6 digits and not 0). Unset or empty, each is its default, and no task, script or file the install puts on a host sets either. The script has no account guard, since it stamps the file only and runs as whoever calls it |
 | `agentspace-desktop.ps1` | `AGENTSPACE_DESKTOP_SIGNED_IN`, `AGENTSPACE_DESKTOP_CONNECTION`, `AGENTSPACE_DESKTOP_WORKER`, and `agentspace-touch.ps1`'s two (E1.15-T01-S05; each alone or together) | Whether anybody is signed in, `yes`, `no`, `here` for a caller already on the desktop, or `other`, which is `yes` for a caller that counts as whoever it is, where with `yes` it counts as `agent`; the ID of the process whose end means that the ssh connection was lost, in place of the nearest ancestor whose name begins with `sshd`, one that has ended counting as lost; and the task's start, `child` for a worker started as the client's own child process, `none` for one that never starts. The pipes, the bytes, the exit codes and the loss of a client are the real ones. It has no account guard, since it changes nothing on the machine |
 | `agentspace-desktop-setup.ps1` | `AGENTSPACE_DESKTOP_SETUP_STANDIN` (E1.15-T01-S05) | Every function that touches the machine: it names a file that is dot-sourced in their place, and none of the real ones is then defined. With it unset the script refuses to run as anyone but SYSTEM or the machine's own `agent` |
+| `agentspace-forwards.ps1` | `AGENTSPACE_FORWARDS_STANDIN` (E1.15-T02-S05) | Every function that touches the machine, in the same way: the TCP tables, the processes, sshd's log, the counter, the probe, the handle and the end, the log file, the clock and the wait. It names a file that is dot-sourced in their place, and none of the real ones is then defined. With it unset the script refuses to run as anyone but SYSTEM |
 | `agentspace-tailscale.ps1` | `AGENTSPACE_TAILSCALE_STANDIN` (E1.15-T01-S10) | Every function that touches the machine or runs Tailscale, in the same way, and with the same refusal when it is unset. The stand-in also gives the pin's hash and the download's folder, and what `agentspace-dcv.ps1` answers to `-Stop` and to `-Start`; it logs every effect in order, DCV's among them. **The laptop has a Tailscale of its own, which no test may call, start, configure or read** |
 | `agentspace-disk.ps1` | `AGENTSPACE_DISK_TEST_DIR` (E1.15-T01-S03; for `box/windows/tests` alone, D63) | The raw bytes of disk `<n>`, read from the file `<folder>\raw\<n>` in place of `\\.\PhysicalDrive<n>`, and the markers' folder, `<folder>\disks`. Unset or empty, each is the host's, and no task, script or file the install puts on a host sets it. The Storage cmdlets are called by their plain names, so a test defines functions of those names before it calls the script. The script has no account guard, since it changes only a disk whose serial is the volume's it was given |
 | `agentspace-patch-check.ps1` | `AGENTSPACE_PATCH_STATE`, `AGENTSPACE_PATCH_FACTS` (pin P17; its facts' members and values as named here, pin P18) | The state folder, which holds `patched` and `patch-failed`; and the patch task and this boot's start: a JSON file holding `boot`, this boot's start as Unix seconds, `task_state`, one of `running`, `queued`, `ready`, `disabled` and `missing`, the last for a task not registered, `task_last_run`, the task's last run's start as Unix seconds or `null`, and `task_last_result`, its last result as a number or `null`. A marker counts as written this boot when its last write is at or after `boot`. It prints its one word as on a host |

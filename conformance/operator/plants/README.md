@@ -1,8 +1,8 @@
-# The plants of E1.15-T01-S07, E1.0-T04-S01, E1.08-T01-S01, E1.08-T02-S01, E1.08-T02-S02, E1.08-T02-S04, E1.10-T01-S04, E1.11-T01-S03, E1.13-T01-S03, E1.13-T01-S05, E1.13-T01-S08, E1.14-T01-S08, E1.14-T02-S01, E1.15-T01-S02, E1.15-T01-S03, E1.15-T02-S04 and E1.15-T02-S06
+# The plants of E1.15-T01-S07, E1.0-T04-S01, E1.08-T01-S01, E1.08-T02-S01, E1.08-T02-S02, E1.08-T02-S04, E1.10-T01-S04, E1.11-T01-S03, E1.13-T01-S03, E1.13-T01-S05, E1.13-T01-S08, E1.14-T01-S08, E1.14-T02-S01, E1.15-T01-S02, E1.15-T01-S03, E1.15-T02-S04, E1.15-T02-S05 and E1.15-T02-S06
 
 RFC 2119 keywords; the capitals are load-bearing.
 
-**Seventeen stories' plants are here.** E1.15-T01-S07's, `gs1` to `gs20`, have their own section,
+**Eighteen stories' plants are here.** E1.15-T01-S07's, `gs1` to `gs20`, have their own section,
 [The v1.15 GPU setup plants](#the-v115-gpu-setup-plants). E1.08-T01-S01's, `sl1` to `sl11`, have their own section,
 [The v1.08 start gate plants](#the-v108-start-gate-plants), and so have E1.08-T02-S01's, `st1` to
 `st16`, [The v1.08 start log plants](#the-v108-start-log-plants), E1.08-T02-S04's, `ul1` to
@@ -18,8 +18,9 @@ and E1.14-T02-S01's, `cr1` to `cr5`, [The v1.14 Codex rules plants](#the-v114-co
 and E1.15-T01-S02's, `gp1` to `gp31`, [The v1.15 GPU host plants](#the-v115-gpu-host-plants),
 and E1.15-T01-S03's and E1.15-T02-S09's, `dk1` to `dk10`, [The v1.15 disk plants](#the-v115-disk-plants),
 and E1.15-T02-S04's, `ws1` to `ws8`, [The v1.15 Windows step message plants](#the-v115-windows-step-message-plants),
+and E1.15-T02-S05's, `fw1` to `fw15`, [The v1.15 board ports plants](#the-v115-board-ports-plants),
 and E1.15-T02-S06's, `nc1` to `nc41`, [The v1.15 no capacity plants](#the-v115-no-capacity-plants).
-Everything else on this page is E1.0-T04-S01's, and its rules for a tag, a patch and a run bind all seventeen.
+Everything else on this page is E1.0-T04-S01's, and its rules for a tag, a patch and a run bind all eighteen.
 
 These are the plants of #0306 (E1.0-T04-S01; D128, "the box ends") that #0308 (E1.0-T05-S01) kept: R1,
 R1b, R3, R6 and R7 for the rules that make swimcoach an ordinary project, and S1 to S9 for
@@ -895,6 +896,41 @@ cases are in `test-gpu-host-type.ps1` (type), `test-gpu-host-zone.ps1` (zone) an
   `gp7`), X (`ct5`, `ct6`, `gp6`, `gp7`), Y (`ct1`, `gp7`), Z (`gp6`, `gp7`), AA and AD (`ct5`, `ct6`, `gp7`; AA
   also `gp6`), AB (`gp7`), AC (`gp5`, `gp6`); zone AA (`gp10`, `zn1`, `zn3`), AB (`ct2`, `zn1`, `zn3`), AC (`gp11`,
   `zn1`, `zn3`); deploy zone's zone that lacks only `m9g.16xlarge` (`zn1`, `zn3`).
+
+## The v1.15 board ports plants
+
+**RFC 2119 keywords again.** E1.15-T02-S05 (#0557; D206 W6 to W6b) adds `box/windows/agentspace-forwards.ps1`, which
+ends a dead ssh session that still holds the board's forwarded ports on a Windows host, and has the install register and
+start its task. Its plants are `patches/fw1.patch` to `fw15.patch`. Their tags are on the results of
+[`test-agentspace-forwards.ps1`](../../../box/windows/tests/test-agentspace-forwards.ps1), and `fw11`'s on one of
+[`test-agentspace-files.ps1`](../../../box/windows/tests/test-agentspace-files.ps1).
+[conformance.md](../../../docs/conformance.md), "E1.15-T02-S05's cases and plants", lists them.
+
+- **Each is one fault in one file**, `agentspace-forwards.ps1` or, for `fw11`, `install.ps1`, and each patch is named for
+  its number alone.
+- **None needs a build:** apply one to an extraction and give the test the extraction's `box/windows` as `-ScriptDir`. The
+  tests run on Windows alone. The program under a plant MUST be run through the test alone, whose stand-in keeps it from
+  the machine.
+- **A plant that moves when a session is ended, or what is ended, fails most results that end one**, since each compares
+  the whole log. The tagged result is the one that shows the fault's own harm.
+
+| Plant | Tag | The fault | Tagged result | How it fails there | Results that fail under it |
+|---|---|---|---|---|---|
+| fw1 | `fw1-only-holder` | A session is ended only while another process holds a port too | End, the only holder | Nothing is ended | 24 of 75 |
+| fw2 | `fw2-parent` | The end opens the session's parent in place of the process that listens | End, the only holder | The parent is ended | 26 of 75 |
+| fw3 | `fw3-taker` | A probe counts for every holder of the port, not for its taker alone | End, a dead newer session beside a live older one | The newer is ended at 95 seconds with no probe of its own | 2 of 75 |
+| fw4 | `fw4-three-probes` | 2 probes are enough | End, at 90 seconds with 2 probes taken | It is ended at 90 seconds with 2 | 2 of 75 |
+| fw5 | `fw5-ninety` | 60 seconds of silence are enough | End, a client that comes back after 88 seconds | It is ended at 85 seconds | 25 of 75 |
+| fw6 | `fw6-first-probe` | The first probe need be only 40 seconds old | End, the first of 3 probes under 55 seconds old | It is ended at 95 seconds, not 105 | 3 of 75 |
+| fw7 | `fw7-second-read` | The bytes are not read again before the end | Second read, bytes received since the last look | A session that had just answered is ended | 1 of 75 |
+| fw8 | `fw8-spacing` | Probes are 10 seconds apart | Probes, both ports held by dead sessions of their own | They come every 10 seconds | 26 of 75 |
+| fw9 | `fw9-match` | Two login lines are taken for one | Match, two login lines | The session is ended by a guess | 1 of 75 |
+| fw10 | `fw10-scope` | The counter is turned on for every ssh connection | Counter, once for each matched connection | It is turned on for the two others, at every look | 14 of 75 |
+| fw11 | `fw11-stop-always` | The install stops the program though its script is the one last started | Forwards (run), a script that is the one last started | It is stopped | 1 of the file's 9 `Forwards` results |
+| fw12 | `fw12-flag` | A reading of the counter is taken though Windows says the counter is not on | Real, a connection whose counter is not on | It gives a number | 1 of 75 |
+| fw13 | `fw13-no-command-line` | A parent whose command line could not be read makes the holder another program | Match, a parent's command line that cannot be read at first | It is said to be no sshd session, and is never ended | 1 of 75 |
+| fw14 | `fw14-ssh-port` | The session's connection may be at any port of the host | Match, a connection from the same remote port to another port | The session is not matched, and is never ended | 1 of 75 |
+| fw15 | `fw15-second-try` | A session that is not matched at first waits a minute for its second try, not a look | Match, a login line that cannot be read for the first second | It is said to be unmatched, and is matched only at 60 seconds | 11 of 75 |
 
 ## Retired by #0308
 

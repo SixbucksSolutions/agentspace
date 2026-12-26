@@ -3,7 +3,7 @@
 #
 # Tests pin P13 of v0.12-T03 (E0.12-T03-S07, #0260), written from docs/operator.md, "The tests' seams":
 # - With its seam unset, agentspace-idle-check.ps1, agentspace-patch.ps1, agentspace-boot.ps1 and
-#   agentspace-gpu.ps1 (E1.15-T01-S04, #0547) run only as SYSTEM (S-1-5-18), and install.ps1
+#   agentspace-gpu.ps1 (E1.15-T01-S04, #0547), and agentspace-forwards.ps1 (E1.15-T02-S05, #0557), run only as SYSTEM (S-1-5-18), and install.ps1
 #   only as agent. Otherwise each writes
 #   `<script>: without its test seam it runs only as <account>; nothing was done`, `<script>` its file
 #   name without .ps1, and exits 1, having done nothing.
@@ -56,7 +56,8 @@
 #    guard broken on a bare call is caught too. agentspace-dcv.ps1 MUST NOT be started on the laptop
 #    without its seam, since DCV and Tailscale may really be there, so its case runs a copy cut right
 #    after the guard (New-WtGuardOnlyCopy): a guard that let the run through ends it with exit 99. It is
-#    given -Start, a form that agent may run and the laptop's user may not.
+#    given -Start, a form that agent may run and the laptop's user may not. agentspace-forwards.ps1 is run
+#    the same way, with no argument, since it can end processes.
 # 4. Bare name: each box/windows script, parsed so comments are left out, starts neither program by
 #    bare name: no command, and no string whose first word is shutdown, shutdown.exe, sshd or sshd.exe
 #    unless it is the full path. The one string kept is a *-Service cmdlet's argument, which names the
@@ -94,10 +95,11 @@ $guarded = [ordered]@{
   'install' = @{ Account = 'agent'; Seam = @('AGENTSPACE_INSTALL_ONLY', 'AGENTSPACE_SSHD_CONFIG', 'AGENTSPACE_SSHD_TEST_PROGRAM') }
   # CutCopy: never started here without its seam; its refusal is shown by a copy cut after the guard.
   'agentspace-dcv' = @{ Account = 'SYSTEM, and as agent for -Start and -Stop alone'; Arguments = @('-Start'); Seam = @('AGENTSPACE_DCV_STATE', 'AGENTSPACE_DCV_FACTS'); CutCopy = $true }
+  'agentspace-forwards' = @{ Account = 'SYSTEM'; Seam = @('AGENTSPACE_FORWARDS_STANDIN'); CutCopy = $true }
   # No seam (pin P17): its guard is unconditional.
   'agentspace-tools' = @{ Account = 'SYSTEM'; Seam = @() }
 }
-$allScripts = @('agentspace-boot.ps1', 'agentspace-dcv.ps1', 'agentspace-desktop-setup.ps1', 'agentspace-desktop.ps1', 'agentspace-disk.ps1', 'agentspace-gpu.ps1', 'agentspace-idle-check.ps1', 'agentspace-patch-check.ps1', 'agentspace-patch.ps1', 'agentspace-tailscale.ps1', 'agentspace-tools.ps1', 'agentspace-touch.ps1', 'bootstrap.ps1', 'install.ps1', 'localswim.ps1')
+$allScripts = @('agentspace-boot.ps1', 'agentspace-dcv.ps1', 'agentspace-desktop-setup.ps1', 'agentspace-desktop.ps1', 'agentspace-disk.ps1', 'agentspace-forwards.ps1', 'agentspace-gpu.ps1', 'agentspace-idle-check.ps1', 'agentspace-patch-check.ps1', 'agentspace-patch.ps1', 'agentspace-tailscale.ps1', 'agentspace-tools.ps1', 'agentspace-touch.ps1', 'bootstrap.ps1', 'install.ps1', 'localswim.ps1')
 $fullShutdown = 'C:\Windows\System32\shutdown.exe'
 $fullSshd = 'C:\Windows\System32\OpenSSH\sshd.exe'
 

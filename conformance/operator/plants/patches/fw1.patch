@@ -1,0 +1,13 @@
+diff --git a/box/windows/agentspace-forwards.ps1 b/box/windows/agentspace-forwards.ps1
+index 582c5da..7cfc054 100644
+--- a/box/windows/agentspace-forwards.ps1
++++ b/box/windows/agentspace-forwards.ps1
+@@ -511,7 +511,7 @@ function Invoke-ForwardsLook([double]$Now, [string[]]$Late) {
+     # little time to be answered, since the wait after a slow look is short; the first has had 55 seconds.
+     foreach ($record in $silent.ToArray()) {
+         if ($Now - $record.Since -lt $endFromSeconds) { continue }
+-        if ($record.Probes -lt $probesNeeded) { continue }
++        if ($record.Probes -lt $probesNeeded -or $held.Count -lt 2) { continue }
+         if ($Now - $record.FirstProbe -lt $firstProbeSeconds) { continue }
+         $came = Stop-ForwardsSession $record $Now
+         if ($came -ceq 'ended') { [void]$known.Remove($record.Id); [void]$silent.Remove($record) }

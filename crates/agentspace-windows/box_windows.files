@@ -12,6 +12,7 @@ agentspace-desktop
 agentspace-desktop-setup.ps1
 agentspace-desktop.ps1
 agentspace-disk.ps1
+agentspace-forwards.ps1
 agentspace-gpu.ps1
 agentspace-idle-check.ps1
 agentspace-patch-check.ps1
@@ -33,6 +34,7 @@ sshd_config.agentspace
 !tests/test-agentspace-desktop.ps1
 !tests/test-agentspace-disk.ps1
 !tests/test-agentspace-files.ps1
+!tests/test-agentspace-forwards.ps1
 !tests/test-agentspace-github.ps1
 !tests/test-agentspace-gpu.ps1
 !tests/test-agentspace-guard.ps1
