@@ -1,8 +1,8 @@
-# The plants of E1.15-T01-S07, E1.0-T04-S01, E1.08-T01-S01, E1.08-T02-S01, E1.08-T02-S02, E1.08-T02-S04, E1.10-T01-S04, E1.11-T01-S03, E1.13-T01-S03, E1.13-T01-S05, E1.13-T01-S08, E1.14-T01-S08, E1.14-T02-S01, E1.15-T01-S02, E1.15-T01-S03 and E1.15-T02-S04
+# The plants of E1.15-T01-S07, E1.0-T04-S01, E1.08-T01-S01, E1.08-T02-S01, E1.08-T02-S02, E1.08-T02-S04, E1.10-T01-S04, E1.11-T01-S03, E1.13-T01-S03, E1.13-T01-S05, E1.13-T01-S08, E1.14-T01-S08, E1.14-T02-S01, E1.15-T01-S02, E1.15-T01-S03, E1.15-T02-S04 and E1.15-T02-S14
 
 RFC 2119 keywords; the capitals are load-bearing.
 
-**Sixteen stories' plants are here.** E1.15-T01-S07's, `gs1` to `gs20`, have their own section,
+**Seventeen stories' plants are here.** E1.15-T01-S07's, `gs1` to `gs20`, have their own section,
 [The v1.15 GPU setup plants](#the-v115-gpu-setup-plants). E1.08-T01-S01's, `sl1` to `sl11`, have their own section,
 [The v1.08 start gate plants](#the-v108-start-gate-plants), and so have E1.08-T02-S01's, `st1` to
 `st16`, [The v1.08 start log plants](#the-v108-start-log-plants), E1.08-T02-S04's, `ul1` to
@@ -17,8 +17,9 @@ and E1.14-T01-S08's, `sn1` to `sn13`, [The v1.14 failed setup note plants](#the-
 and E1.14-T02-S01's, `cr1` to `cr5`, [The v1.14 Codex rules plants](#the-v114-codex-rules-plants),
 and E1.15-T01-S02's, `gp1` to `gp31`, [The v1.15 GPU host plants](#the-v115-gpu-host-plants),
 and E1.15-T01-S03's, `dk1` to `dk7`, [The v1.15 disk plants](#the-v115-disk-plants),
-and E1.15-T02-S04's, `ws1` to `ws8`, [The v1.15 Windows step message plants](#the-v115-windows-step-message-plants).
-Everything else on this page is E1.0-T04-S01's, and its rules for a tag, a patch and a run bind all sixteen.
+and E1.15-T02-S04's, `ws1` to `ws8`, [The v1.15 Windows step message plants](#the-v115-windows-step-message-plants),
+and E1.15-T02-S14's, `nt1` to `nt14`, [The v1.15 host name plants](#the-v115-host-name-plants).
+Everything else on this page is E1.0-T04-S01's, and its rules for a tag, a patch and a run bind all seventeen.
 
 These are the plants of #0306 (E1.0-T04-S01; D128, "the box ends") that #0308 (E1.0-T05-S01) kept: R1,
 R1b, R3, R6 and R7 for the rules that make swimcoach an ordinary project, and S1 to S9 for
@@ -754,6 +755,41 @@ and [conformance.md](../../../docs/conformance.md#e115-t02-s04s-cases-and-plants
 | ws6 | `ws6-reason-over-lines` | `agentspace-windows/src/scripts.rs` | The header's trap leaves the reason over its lines | The three of `ws1` |
 | ws7 | `ws7-clear-reason-lines` | `agentspace-windows/src/scripts.rs` | Row 1's own line leaves the reason over its lines | None |
 | ws8 | `ws8-pwsh-no-format` | `agentspace-windows/src/encoded.rs` | The PowerShell 7 line has no `-OutputFormat Text` | `the_pwsh_form_alone_asks_for_text_output` |
+
+## The v1.15 host name plants
+
+**RFC 2119 keywords again.** E1.15-T02-S14 (#0585; D210 Y1, Y2, Y4) names a host's instance in the EC2 console with one
+`ec2 create-tags` call. Its plants are `patches/nt1.patch` to `nt14.patch`, the lease CLI's among them, so that the story's
+faults are in one folder. Their tags are on the results of [`test-host-name-tags.ps1`](../test-host-name-tags.ps1), of
+[the lease CLI's file of the same name](../../lease-cli/test-host-name-tags.ps1) and of the older files that
+[conformance.md](../../../docs/conformance.md), "v1.15-T02-S14's cases and plants", names.
+
+- **Each is one fault, and each patch is named for its number alone.** All but two are one edit in one file. `nt3`
+  takes a line out of each of the two places that name a host after a deploy, a person's and a run's. `nt14` has
+  several edits in one file, since a reason holds no instance ID until something gives it one.
+- **Every one fails a crate test on `linux/arm64`**, in the crates `agentspace-driver-ec2`, `agentspace-sync` and
+  `agentspace-cli`, and compiles for `x86_64-pc-windows-msvc`.
+- **Any plant that fails a test of `agentspace-cli` fails
+  `the_whole_suite_creates_nothing_in_a_home_that_does_not_exist` too**, which runs that crate's tests again under a moved
+  home. The table leaves it out.
+- **`nt11` ends the call after 120 seconds, not never**, so that a run of it ends.
+
+| Plant | Tag | File, under `crates/` | The fault | Tests that fail under it on `linux/arm64` |
+|---|---|---|---|---|
+| nt1 | `nt1-create-unnamed` | `agentspace-cli/src/commands/create.rs` | A `ready` `create` makes no call | `a_ready_create_names_its_host_by_one_call_and_says_nothing` and 4 more of the CLI's `console_name` |
+| nt2 | `nt2-run-unnamed` | `agentspace-sync/src/provision.rs` | A run whose placing step made a lease `ready` makes no call for it | `placing_names_the_host_only_when_a_lease_became_ready` |
+| nt3 | `nt3-deploy-unnamed` | `agentspace-sync/src/deploy.rs` and `provision.rs` | A deploy that succeeded, a person's or a run's, makes no call | `a_deploy_that_succeeded_names_its_host`, `a_runs_deploy_names_its_host_and_logs_nothing_of_it` and 11 more that count a deploy's calls |
+| nt4 | `nt4-always-first` | `agentspace-driver-ec2/src/console_name.rs` | The number is always 001 | `two_platforms_of_one_project_are_001_and_002_on_their_own_instances`, `a_third_platform_is_003_though_the_second_has_no_host` and 1 more |
+| nt5 | `nt5-arch-before-system` | The same | The architecture comes before the system | `the_name_has_the_project_first_then_the_system_and_the_architecture` and 8 more that compare a whole name |
+| nt6 | `nt6-unlisted-named` | The same | A host with no number is named `host-001` | `a_host_with_no_number_gets_the_other_tag_alone` and 8 more |
+| nt7 | `nt7-tag-missing` | The same | The call has no tag `agentspace` | `the_arguments_are_the_instance_and_one_for_each_tag` and 16 more |
+| nt8 | `nt8-failure-fails-create` | `agentspace-cli/src/commands/create.rs` | A call that fails, fails the `create` | `a_call_that_fails_fails_no_create_and_is_one_warning` and `a_call_that_cannot_be_made_is_one_warning` |
+| nt9 | `nt9-failure-fails-run` | `agentspace-sync/src/provision.rs` | A call that fails after a run's deploy, fails the run | `a_run_whose_host_cannot_be_named_goes_on_and_logs_why` and 1 more |
+| nt10 | `nt10-under-the-lock` | `agentspace-cli/src/commands/create.rs` | The call is made before the lease state lock is let go | `the_call_is_made_after_the_record_and_the_stable_alias_with_the_lock_let_go` |
+| nt11 | `nt11-no-bound` | `agentspace-driver-ec2/src/console_name.rs` | The `create`'s call is ended after 120 seconds and not 10 | `a_call_that_hangs_is_ended_at_the_bound` |
+| nt12 | `nt12-pending-named` | `agentspace-cli/src/commands/create.rs` | A `create` that is not `ready` makes the call too | `a_create_that_is_not_ready_and_every_other_command_make_no_call` and 3 more |
+| nt13 | `nt13-region-default` | `agentspace-driver-ec2/src/console_name.rs` | The call goes to `us-east-2` whatever the host's record says | `the_call_is_made_in_the_hosts_own_region` and 5 more |
+| nt14 | `nt14-id-in-warning` | The same | The reason in the warning and in a run's log holds the instance ID | `the_operators_reasons_are_agentspaces_own_words` and 6 more |
 
 ## Retired by #0308
 
